@@ -26,7 +26,16 @@ import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import type * as Redacted from "effect/Redacted";
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import {
+  createContext,
+  type Dispatch,
+  type SetStateAction,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { forkMobileEffect, fromMobilePromise } from "./request-intent";
 
 export type ApiCredentials =
@@ -94,6 +103,74 @@ export interface RemoteHandle<A> {
   readonly set: (value: A) => void;
 }
 
+interface WorkspaceApiRead<A, E> {
+  readonly call: ApiCall<A, E> | null;
+  readonly workspaceId: string;
+  readonly collections?: ReadonlyArray<CachedCollection>;
+}
+
+interface ApiReadParts<A, E> {
+  readonly call: ApiCall<A, E> | null;
+  readonly filter: StoreChangeFilter | undefined;
+}
+
+const apiReadParts = <A, E>(
+  request: ApiCall<A, E> | null | WorkspaceApiRead<A, E>,
+): ApiReadParts<A, E> => {
+  if (request === null) return { call: null, filter: undefined };
+  if (!("workspaceId" in request)) return { call: request, filter: undefined };
+  return {
+    call: request.call,
+    filter: { workspaceId: request.workspaceId, collections: request.collections },
+  };
+};
+
+const useWorkspaceCacheWatch = (
+  enabled: boolean,
+  filter: StoreChangeFilter | undefined,
+  subscribe: ApiRunner["subscribe"],
+  reload: () => void,
+) => {
+  const filterRef = useRef(filter);
+  filterRef.current = filter;
+  useEffect(() => {
+    if (!enabled) return;
+    const onChange = (change: LocalChange) => {
+      if (change._tag !== "Cache") return;
+      if (!matchesStoreChange(change, filterRef.current)) return;
+      reload();
+    };
+    return subscribe(onChange);
+  }, [enabled, subscribe, reload]);
+};
+
+const useApiReadEffect = <A, E>(input: {
+  readonly call: ApiCall<A, E> | null;
+  readonly signal: AbortSignal;
+  readonly run: ApiRunner["run"];
+  readonly setState: Dispatch<SetStateAction<Remote<A>>>;
+}) => {
+  const { call, signal, run, setState } = input;
+  useEffect(() => {
+    if (call === null || signal.aborted) return;
+    let live = true;
+    setState((current) => RemoteOps.load(current));
+    const update = (result: ApiResult<A>) => {
+      if (!live || signal.aborted) return;
+      setState((current) => remoteFromResult(current, result));
+    };
+    forkMobileEffect(
+      fromMobilePromise(() => run(call)).pipe(
+        Effect.orElseSucceed(() => err(UiError.offline)),
+        Effect.tap((result) => Effect.sync(() => update(result))),
+      ),
+    );
+    return () => {
+      live = false;
+    };
+  }, [call, run, signal, setState]);
+};
+
 export function useReloadSignal() {
   const [controller, setController] = useState(() => new AbortController());
   const latest = useRef(controller);
@@ -110,30 +187,18 @@ export function useReloadSignal() {
  * Loads a stable online `call` on mount and when it changes, keeping the stale value while
  * reloading. Pass `null` to stay idle (a missing parameter).
  */
-export function useRemote<A, E>(call: ApiCall<A, E> | null): RemoteHandle<A> {
-  const { run } = useApi();
+export function useRemote<A, E>(
+  request: ApiCall<A, E> | null | WorkspaceApiRead<A, E>,
+): RemoteHandle<A> {
+  const { call, filter } = apiReadParts(request);
+  const { run, subscribe } = useApi();
   const [state, setState] = useState<Remote<A>>(() =>
     call === null ? RemoteOps.idle : RemoteOps.load(RemoteOps.idle),
   );
   const [signal, reload] = useReloadSignal();
-  useEffect(() => {
-    if (call === null || signal.aborted) return;
-    let live = true;
-    setState((s) => RemoteOps.load(s));
-    forkMobileEffect(
-      fromMobilePromise(() => run(call)).pipe(
-        Effect.orElseSucceed(() => err(UiError.offline)),
-        Effect.tap((result) =>
-          Effect.sync(() => {
-            if (live && !signal.aborted) setState((s) => RemoteOps.fromResult(s, result));
-          }),
-        ),
-      ),
-    );
-    return () => {
-      live = false;
-    };
-  }, [call, run, signal]);
+  const watchScope = call !== null && filter?.workspaceId !== undefined;
+  useWorkspaceCacheWatch(watchScope, filter, subscribe, reload);
+  useApiReadEffect({ call, signal, run, setState });
   const set = useCallback((value: A) => setState(RemoteOps.ready(value)), []);
   return { state, reload, set };
 }
@@ -153,7 +218,7 @@ export function useManualStoreRemote<A, E>(call: StoreCall<A, E>): RemoteHandle<
 
 export interface StoreChangeFilter {
   readonly workspaceId: string | undefined;
-  readonly collections: ReadonlyArray<CachedCollection> | undefined;
+  readonly collections?: ReadonlyArray<CachedCollection> | undefined;
 }
 
 export interface ScopedStoreRemoteRequest<A, E> extends StoreChangeFilter {
@@ -167,6 +232,14 @@ export interface StoreChangeWatchRequest {
   readonly filter: StoreChangeFilter | undefined;
   readonly onChange: () => void;
 }
+
+const clearsRemoteValue = (error: UiError): boolean =>
+  error._tag === "Forbidden" || error._tag === "NotFound" || error._tag === "Unauthorized";
+
+const remoteFromResult = <A>(current: Remote<A>, result: ApiResult<A>): Remote<A> =>
+  result._tag === "Err" && clearsRemoteValue(result.error)
+    ? RemoteOps.fail(RemoteOps.idle, result.error)
+    : RemoteOps.fromResult(current, result);
 
 export function useStoreChanges(request: StoreChangeWatchRequest): void {
   const { subscribe } = useApi();
@@ -209,7 +282,7 @@ function useStoreRemoteInternal<A, E>(
         Effect.orElseSucceed(() => err(UiError.offline)),
         Effect.tap((result) =>
           Effect.sync(() => {
-            if (live && !signal.aborted) setState((s) => RemoteOps.fromResult(s, result));
+            if (live && !signal.aborted) setState((s) => remoteFromResult(s, result));
           }),
         ),
       ),

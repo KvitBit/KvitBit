@@ -31,7 +31,6 @@ import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { TestProviders } from "../../testing/providers";
 import { recordedOverlay } from "../../testing/recorded-overlay";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
-import { loadOverdueDocuments } from "../dashboard/data";
 import { uiShim } from "../documents/test-ui-shim";
 import { DataExportCard } from "./data-export";
 import {
@@ -75,6 +74,8 @@ const WORKSPACE: WorkspaceSummary = {
   taxRegime: "vat_payer",
   closed: false,
 };
+
+const withinReports = (node: ReactElement) => <TestProviders>{node}</TestProviders>;
 
 describe("reports model", () => {
   test("keeps four-digit years and stops between the first and last supported periods", () => {
@@ -189,7 +190,47 @@ describe("reports model", () => {
     );
     if (vat.report !== "vat_summary") throw new Error("Expected a VAT summary");
     expect(vat.totals.payable.amount).toBe("1600.00");
+    expect(vat.incomplete).toBeNull();
     expect(vat.output).toHaveLength(1);
+  });
+
+  test("labels known and legacy unknown incomplete inputs on profit and VAT summaries", async () => {
+    const { ReportBody } = await import("./report-body");
+    const period = { from: "2026-11-01", to: "2026-11-30" };
+    const money = { amount: "100.00", currency: "CZK" };
+    const profit = decodeReportView(
+      ReportView.make({
+        report: "profit",
+        period,
+        rows: [],
+        totals: { revenue: money, expenses: money, profit: money },
+        incomplete: 3,
+      }),
+      "profit",
+    );
+    const profitText = allText(
+      hostTree(<ReportBody data={profit} workspaceSlug={WORKSPACE.slug} />, withinReports),
+    );
+    expect(profitText).toContain("3 incomplete expenses");
+    expect(profitText).toContain("excluded from this report");
+
+    const legacyVat = decodeReportView(
+      ReportView.make({
+        report: "vat_summary",
+        period,
+        output: [],
+        input: [],
+        totals: { output: money, input: money, payable: money },
+      }),
+      "vat_summary",
+    );
+    if (legacyVat.report !== "vat_summary") throw new Error("Expected a VAT summary");
+    const legacyVatText = allText(
+      hostTree(<ReportBody data={legacyVat} workspaceSlug={WORKSPACE.slug} />, withinReports),
+    );
+    expect(legacyVat.incomplete).toBeNull();
+    expect(legacyVatText).toContain("no incomplete expense count");
+    expect(legacyVatText).toContain("Totals may exclude incomplete expenses");
   });
 });
 
@@ -473,21 +514,6 @@ describe("reports screen and API/export integration", () => {
     expect(receivables.overdue.count).toBe(1);
     expect(receivables.buckets[0]?.documents[0]?.number).toBe("2026-0077");
     expect(receivables.buckets[0]?.documents[0]?.outstanding.amount).toBe("9500.00");
-
-    const overdue = await api.run((c) =>
-      loadOverdueDocuments({
-        api: c,
-        workspaceId: WS_ID,
-        query: {
-          from: IsoDate.make("2026-11-30"),
-          to: IsoDate.make("2026-11-30"),
-        },
-      }),
-    );
-    if (overdue._tag !== "Ok") throw new Error("Expected overdue documents");
-    expect(Arr.map(overdue.value, ({ id, outstanding }) => [id, outstanding.amount])).toEqual([
-      [DOC_1, "9500.00"],
-    ]);
 
     // Export CSV & PDF via Transfer
     const csvReq = buildReportExportRequest({

@@ -1,6 +1,7 @@
 export { BackdropModal, type BackdropModalProps } from "./backdrop-modal";
 export { MarkLoader, type MarkLoaderProps } from "./brand-loader";
 export { Button, type ButtonKind, IconButton } from "./button";
+export { CachedReadNotice } from "./cached-read-notice";
 export { type Choice, SegmentedChoice, SwitchRow } from "./controls";
 export { TextField, type TextFieldProps } from "./field";
 export {

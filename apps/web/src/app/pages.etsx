@@ -143,8 +143,8 @@ const DocumentDetailPage: RoutePageComponent = Component.lazy("DocumentDetail", 
 );
 const TemplatesPage: RoutePageComponent = Component.lazy("Templates", () =>
   import("../page/documents/templates.etsx").then(
-    ({ Route, Model, Message, init, update, view, title }) =>
-      definePage("Templates", { Route, Model, Message, init, update, view, title }),
+    ({ Route, Model, Message, init, update, subscriptions, view, title }) =>
+      definePage("Templates", { Route, Model, Message, init, update, subscriptions, view, title }),
   ),
 );
 const ContactsPage: RoutePageComponent = Component.lazy("Contacts", () =>

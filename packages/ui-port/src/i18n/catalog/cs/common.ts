@@ -71,6 +71,7 @@ export const common = {
   "common.state.saving": "Ukládání…",
   "common.state.saved": "Uloženo",
   "common.state.savedAt": "Uloženo v {time}",
+  "common.state.lastConfirmedAt": "Naposledy ověřeno {time}",
   "common.state.unsaved": "Neuložené změny",
   "common.state.saveFailed": "Uložení se nezdařilo",
   "common.state.waitingToSync": "Čeká na synchronizaci",

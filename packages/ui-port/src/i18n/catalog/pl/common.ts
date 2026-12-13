@@ -71,6 +71,7 @@ export const common = {
   "common.state.saving": "Zapisywanie…",
   "common.state.saved": "Zapisano",
   "common.state.savedAt": "Zapisano o {time}",
+  "common.state.lastConfirmedAt": "Ostatnio potwierdzone {time}",
   "common.state.unsaved": "Niezapisane zmiany",
   "common.state.saveFailed": "Nie udało się zapisać",
   "common.state.waitingToSync": "Oczekuje na synchronizację",

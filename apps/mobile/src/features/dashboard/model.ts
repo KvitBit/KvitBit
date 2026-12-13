@@ -5,9 +5,7 @@ import {
   DocumentKind,
   DocumentSettlement,
   DocumentStatus,
-  type DocumentView,
   IsoDate,
-  type ShareViewEvent,
   type WorkspaceSummary,
 } from "@kvitbit/domain/contract";
 import { type Remote, Remote as RemoteOps } from "@kvitbit/ui-port/api";
@@ -20,7 +18,6 @@ import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-import type { ReceivablesReportData } from "../reports/model";
 
 export const DASHBOARD_LIST_LIMIT = 5;
 
@@ -51,12 +48,23 @@ export interface RecentDashboardDocuments {
   readonly hasDocuments: boolean;
 }
 
-export interface DashboardActivity {
-  readonly id: string;
-  readonly document: DashboardDocument;
-  readonly kind: "sent" | "viewed" | "paid";
-  readonly at: string;
-}
+export type DashboardActivity = DashboardView["recentActivity"][number];
+
+export const projectRemote: {
+  <A, B, E>(project: (value: A) => B): (remote: Remote<A, E>) => Remote<B, E>;
+  <A, B, E>(remote: Remote<A, E>, project: (value: A) => B): Remote<B, E>;
+} = Fn.dual(2, <A, B, E>(remote: Remote<A, E>, project: (value: A) => B): Remote<B, E> => {
+  switch (remote._tag) {
+    case "Idle":
+      return remote;
+    case "Loading":
+      return { ...remote, stale: Option.map(remote.stale, project) };
+    case "Ready":
+      return { ...remote, value: project(remote.value) };
+    case "Failed":
+      return { ...remote, stale: Option.map(remote.stale, project) };
+  }
+});
 
 const pad2 = (n: number): string => Str.padStart(2, "0")(String(n));
 
@@ -149,10 +157,6 @@ const decodeDocumentSummary = Schema.decodeUnknownOption(
 );
 const decodeContactName = Schema.decodeUnknownOption(Schema.Struct({ name: Schema.String }));
 const decodeDocumentNumber = Schema.decodeUnknownOption(Schema.String);
-const decodePaymentActivity = Schema.decodeUnknownOption(
-  Schema.Struct({ id: Schema.String, createdAt: Schema.String }),
-);
-
 export const parseDocumentSummaries = (
   items: ReadonlyArray<unknown>,
 ): ReadonlyArray<DashboardDocument> =>
@@ -184,55 +188,6 @@ export const parseDocumentSummaries = (
       },
     ];
   });
-
-export const mostOverdueDocuments = (report: ReceivablesReportData) =>
-  Arr.flatMap(report.buckets, (bucket) =>
-    Arr.filter(bucket.documents, (document) => document.daysOverdue > 0),
-  )
-    .sort((a, b) => b.daysOverdue - a.daysOverdue)
-    .slice(0, DASHBOARD_LIST_LIMIT);
-
-export const documentActivity: {
-  (
-    detail: Pick<DocumentView, "deliveries">,
-    payments: ReadonlyArray<unknown>,
-    views: ReadonlyArray<ShareViewEvent>,
-  ): (document: DashboardDocument) => ReadonlyArray<DashboardActivity>;
-  (
-    document: DashboardDocument,
-    detail: Pick<DocumentView, "deliveries">,
-    payments: ReadonlyArray<unknown>,
-    views: ReadonlyArray<ShareViewEvent>,
-  ): ReadonlyArray<DashboardActivity>;
-} = Fn.dual(
-  4,
-  (
-    document: DashboardDocument,
-    detail: Pick<DocumentView, "deliveries">,
-    payments: ReadonlyArray<unknown>,
-    views: ReadonlyArray<ShareViewEvent>,
-  ): ReadonlyArray<DashboardActivity> => {
-    const events: DashboardActivity[] = [];
-    for (const delivery of detail.deliveries) {
-      if (delivery.status === "sent" && delivery.purpose === "document") {
-        events.push({ id: `sent:${delivery.id}`, document, kind: "sent", at: delivery.at });
-      }
-    }
-    for (const view of views) {
-      if (view.kind === "view") {
-        events.push({ id: `viewed:${view.id}`, document, kind: "viewed", at: view.at });
-      }
-    }
-    for (const payment of payments) {
-      const decoded = decodePaymentActivity(payment);
-      if (decoded._tag === "Some") {
-        const { id, createdAt } = decoded.value;
-        events.push({ id: `paid:${id}`, document, kind: "paid", at: createdAt });
-      }
-    }
-    return Arr.filter(events, ({ at }) => Option.isSome(DateTime.make(at)));
-  },
-);
 
 /** Returns a clamped 0..1 ratio for rendering cashflow bars without NaN/Infinity. */
 export const cashflowBarRatio: {

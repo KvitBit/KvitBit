@@ -1,6 +1,6 @@
 import type { TemplateId, TemplateView } from "@kvitbit/domain/contract";
 import { formatDate } from "@kvitbit/ui-port/format";
-import type { OnlineClient } from "@kvitbit/ui-port/local";
+import { CachedCollection, type OnlineClient } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import { CalendarClock, FileText, Plus } from "lucide-react-native";
 import { useCallback, useMemo, useState } from "react";
@@ -150,12 +150,14 @@ export function TemplatesListScreen() {
   const { t, local } = useI18n();
   const [filter, setFilter] = useState<TemplateFilter>("all");
 
-  const remote = useRemote(
-    useCallback(
+  const remote = useRemote({
+    call: useCallback(
       (client: OnlineClient) => client.templates.list({ params: { workspaceId: workspace.id } }),
       [workspace.id],
     ),
-  );
+    workspaceId: workspace.id,
+    collections: CachedCollection.literals,
+  });
 
   const openNew = useCallback(() => {
     navigate({ _tag: "Template", ws: workspace.slug, id: "new", tab: "template" });
@@ -204,6 +206,7 @@ export function TemplatesListScreen() {
         state={remote.state}
         onRetry={remote.reload}
         loading={<ListSkeleton rows={4} label={t("common.state.loading")} />}
+        cachedNotice={true}
       >
         {(items) => (
           <TemplateListResults

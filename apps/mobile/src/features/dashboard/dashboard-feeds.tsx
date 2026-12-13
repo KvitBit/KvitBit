@@ -1,4 +1,4 @@
-import type { WorkspaceSlug, WorkspaceSummary } from "@kvitbit/domain/contract";
+import type { DashboardView, WorkspaceSlug, WorkspaceSummary } from "@kvitbit/domain/contract";
 import type { Remote } from "@kvitbit/ui-port/api";
 import { documentRowTitle, formatDate, formatDateTime, formatMoney } from "@kvitbit/ui-port/format";
 import { type EnumKey, enumKey } from "@kvitbit/ui-port/i18n";
@@ -19,7 +19,6 @@ import {
   Section,
 } from "../../ui";
 import { DocumentQuickActions } from "../documents/quick-actions";
-import type { ReceivableDocumentRow } from "../reports/model";
 import {
   canWriteWorkspace,
   type DashboardActivity,
@@ -56,7 +55,7 @@ export function OverdueDocuments({
   readonly workspace: WorkspaceSummary;
   readonly canWrite: boolean;
   readonly onNavigate: (route: Route) => void;
-  readonly state: Remote<ReadonlyArray<ReceivableDocumentRow>>;
+  readonly state: Remote<DashboardView["overdueDocuments"]>;
   readonly onRetry: () => void;
   readonly openReceivables: () => void;
   readonly onActionComplete: () => void;
@@ -71,6 +70,7 @@ export function OverdueDocuments({
       <RemoteView
         state={state}
         onRetry={onRetry}
+        cachedNotice={false}
         loading={<ListSkeleton rows={3} label={t("common.state.loading")} />}
       >
         {(docs) =>
@@ -143,6 +143,7 @@ export function RecentActivity({
       <RemoteView
         state={state}
         onRetry={onRetry}
+        cachedNotice={false}
         loading={<ListSkeleton rows={3} label={t("common.state.loading")} />}
       >
         {(events) =>
@@ -154,7 +155,7 @@ export function RecentActivity({
             <Card density="list" className="flex-1">
               {Arr.map(events, ({ id, document, kind, at }) => {
                 const row = documentRowTitle({
-                  contactName: document.contactName,
+                  contactName: document.contact.name,
                   number: document.number,
                   date: formatDateTime({ locale, instant: at }),
                   fallbackLabel: t(enumKey({ name: "documentKind", value: document.kind })),
@@ -165,7 +166,6 @@ export function RecentActivity({
                     leading={FileText}
                     title={row.title}
                     subtitle={row.meta}
-                    trailing={formatMoney(locale, document.total)}
                     badge={
                       <Badge
                         tone={kind === "paid" ? "success" : "info"}

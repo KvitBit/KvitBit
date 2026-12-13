@@ -300,6 +300,7 @@ export type ExpensesReportRecord = typeof ExpensesReportRecord.Type;
 export const ProfitReportRecord = Schema.Struct({
   report: Schema.Literal("profit"),
   period: ReportPeriodRecord,
+  incomplete: Schema.NullOr(Schema.Int),
   rows: Schema.Array(
     Schema.Struct({
       month: Schema.String,
@@ -382,6 +383,7 @@ type VatLineRecord = typeof VatLineRecord.Type;
 export const VatSummaryReportRecord = Schema.Struct({
   report: Schema.Literal("vat_summary"),
   period: ReportPeriodRecord,
+  incomplete: Schema.NullOr(Schema.Int),
   output: Schema.Array(VatLineRecord),
   input: Schema.Array(VatLineRecord),
   totals: Schema.Struct({ output: MoneyRecord, input: MoneyRecord, payable: MoneyRecord }),
@@ -418,11 +420,13 @@ const asRecord = Fn.compose(
 const readString = Schema.is(Schema.String);
 const readPaymentMethod = Schema.is(PaymentMethod);
 const readNumber = Schema.is(Schema.Finite);
+const readInt = Schema.is(Schema.Int);
 const readBoolean = Schema.is(Schema.Boolean);
 const str = (u: WireField, fallback = ""): string => (readString(u) ? u : fallback);
 const optStr = (u: WireField): string | null => (readString(u) ? u : null);
 const num = (u: WireField, fallback = 0): number => (readNumber(u) ? u : fallback);
 const int = (u: WireField, fallback = 0): number => Math.trunc(num(u, fallback));
+const optionalInt = (u: WireField): number | null => (readInt(u) ? u : null);
 const bool = (u: WireField, fallback = false): boolean => (readBoolean(u) ? u : fallback);
 
 export const decimalToString = (u: WireField): string => optDecimalToString(u) ?? "0";
@@ -810,6 +814,7 @@ const parseProfitReport = (
   return {
     report: "profit",
     period,
+    incomplete: optionalInt(r["incomplete"]),
     rows: Arr.isArray(r["rows"])
       ? Arr.map(r["rows"], (row) => {
           const rr = asRecord(row);
@@ -856,6 +861,25 @@ const parseCashflowReport = (
   };
 };
 
+const parseVatSummaryReport = (
+  r: ReturnType<typeof asRecord>,
+  period: VatSummaryReportRecord["period"],
+): VatSummaryReportRecord => {
+  const totalsRaw = asRecord(r["totals"]);
+  return {
+    report: "vat_summary",
+    period,
+    incomplete: optionalInt(r["incomplete"]),
+    output: Arr.isArray(r["output"]) ? Arr.map(r["output"], parseVatLine) : [],
+    input: Arr.isArray(r["input"]) ? Arr.map(r["input"], parseVatLine) : [],
+    totals: {
+      output: parseMoney(totalsRaw["output"]),
+      input: parseMoney(totalsRaw["input"]),
+      payable: parseMoney(totalsRaw["payable"]),
+    },
+  };
+};
+
 export const normalizeReport: {
   (fallbackKind: ReportKind): (raw: ReportView) => ReportDataRecord;
   (raw: ReportView, fallbackKind: ReportKind): ReportDataRecord;
@@ -883,20 +907,8 @@ export const normalizeReport: {
       return parseCashflowReport(r, period);
     case "receivables":
       return parseReceivables(r, period);
-    case "vat_summary": {
-      const totalsRaw = asRecord(r["totals"]);
-      return {
-        report: "vat_summary",
-        period,
-        output: Arr.isArray(r["output"]) ? Arr.map(r["output"], parseVatLine) : [],
-        input: Arr.isArray(r["input"]) ? Arr.map(r["input"], parseVatLine) : [],
-        totals: {
-          output: parseMoney(totalsRaw["output"]),
-          input: parseMoney(totalsRaw["input"]),
-          payable: parseMoney(totalsRaw["payable"]),
-        },
-      };
-    }
+    case "vat_summary":
+      return parseVatSummaryReport(r, period);
     default:
       return {
         report: "revenue",

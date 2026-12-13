@@ -95,6 +95,7 @@ export function TemplateRuns({
       state={state}
       onRetry={reload}
       loading={<ListSkeleton rows={3} showLeading={false} />}
+      cachedNotice={true}
     >
       {(page) => (
         <TemplateRunResults items={page.items} reload={reload} workspaceSlug={workspaceSlug} />

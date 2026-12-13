@@ -1,7 +1,7 @@
 /** Workspace Settings → Notifications: own overrides (ADR-0011). */
 import type { WorkspaceId } from "@kvitbit/domain/contract";
 import { describeError, inWorkspace, type UiError } from "@kvitbit/ui-port/api";
-import type { OnlineClient } from "@kvitbit/ui-port/local";
+import { CachedCollection, type OnlineClient } from "@kvitbit/ui-port/local";
 import {
   notificationChannels,
   type OverrideIntent,
@@ -14,7 +14,16 @@ import { useMemo } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { useRemote } from "../../runtime/api-runtime";
-import { Banner, Button, RemoteView, Section, SwitchRow, Text, ToggleListSkeleton } from "../../ui";
+import {
+  Banner,
+  Button,
+  CachedReadNotice,
+  RemoteView,
+  Section,
+  SwitchRow,
+  Text,
+  ToggleListSkeleton,
+} from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { useWorkspaceOverrides } from "./use-workspace-overrides";
 
@@ -93,7 +102,11 @@ const loadOverrides = (workspaceId: WorkspaceId) => (api: OnlineClient) =>
 export function WorkspaceNotifications() {
   const { workspace } = useWorkspace();
   const { t } = useI18n();
-  const remote = useRemote(useMemo(() => loadOverrides(workspace.id), [workspace.id]));
+  const remote = useRemote({
+    call: useMemo(() => loadOverrides(workspace.id), [workspace.id]),
+    workspaceId: workspace.id,
+    collections: CachedCollection.literals,
+  });
   return (
     <View className="gap-4">
       <Text variant="titleMedium">{t("workspace.notifications.title")}</Text>
@@ -105,11 +118,14 @@ export function WorkspaceNotifications() {
         {({ prefs, push }) => {
           const channels = notificationChannels(push);
           return (
-            <LoadedOverrides
-              workspaceId={workspace.id}
-              loaded={overrideRows({ prefs, channels })}
-              channels={channels}
-            />
+            <>
+              <CachedReadNotice value={prefs} />
+              <LoadedOverrides
+                workspaceId={workspace.id}
+                loaded={overrideRows({ prefs, channels })}
+                channels={channels}
+              />
+            </>
           );
         }}
       </RemoteView>

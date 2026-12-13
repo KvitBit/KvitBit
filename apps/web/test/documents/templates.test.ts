@@ -87,6 +87,27 @@ describe("Templates & Recurring page (Screen 12)", () => {
     expect(Templates.title(res.model, ctxEn)).toBe("Templates & Recurring");
   });
 
+  test("shows when a cached template list was last confirmed", async () => {
+    const ctx = ctxFor({ route: listRoute, locale: "en" });
+    const loaded = Templates.update(
+      Templates.init(listRoute, ctx).model,
+      Templates.Message.Loaded({
+        seq: 1,
+        data: {
+          templates: [],
+          templatesConfirmedAt: 1_800_000_000_000,
+          contacts: [],
+          activeTemplate: null,
+          activeTemplateConfirmedAt: null,
+          sourceDoc: null,
+        },
+      }),
+      ctx,
+    );
+
+    expect((await renderTemplates(loaded.model, ctx)).html).toContain("Last confirmed");
+  });
+
   test("a new template from a document prefills the form and opens the chosen tab", () => {
     const route: Templates.Route = {
       _tag: "Template",
@@ -103,8 +124,10 @@ describe("Templates & Recurring page (Screen 12)", () => {
         seq: 1,
         data: {
           templates: [],
+          templatesConfirmedAt: null,
           contacts: [],
           activeTemplate: null,
+          activeTemplateConfirmedAt: null,
           sourceDoc: sampleProforma,
         },
       }),
@@ -127,14 +150,17 @@ describe("Templates & Recurring page (Screen 12)", () => {
         seq: 5,
         data: {
           templates: [sampleTemplate],
+          templatesConfirmedAt: null,
           contacts: [],
           activeTemplate: sampleTemplate,
+          activeTemplateConfirmedAt: null,
           sourceDoc: null,
         },
       }),
       ctx,
     );
     expect(stale.model.data._tag).toBe("Loading");
+    expect(stale.model.name).toBe(model.name);
 
     const loaded = Templates.update(
       stale.model,
@@ -142,8 +168,10 @@ describe("Templates & Recurring page (Screen 12)", () => {
         seq: 1,
         data: {
           templates: [sampleTemplate],
+          templatesConfirmedAt: null,
           contacts: [],
           activeTemplate: sampleTemplate,
+          activeTemplateConfirmedAt: null,
           sourceDoc: null,
         },
       }),
@@ -252,7 +280,7 @@ describe("Templates & Recurring page (Screen 12)", () => {
       retry.model,
       Templates.Message.RunsLoaded({
         seq: 2,
-        page: { items: [], nextCursor: null },
+        page: { items: [], nextCursor: null, confirmedAt: null },
         append: false,
       }),
       ctx,
@@ -391,8 +419,10 @@ describe("Templates & Recurring page (Screen 12)", () => {
         seq: 1,
         data: {
           templates: [pausedTemplate],
+          templatesConfirmedAt: null,
           contacts: [],
           activeTemplate: pausedTemplate,
+          activeTemplateConfirmedAt: null,
           sourceDoc: null,
         },
       }),
@@ -414,6 +444,9 @@ describe("Templates & Recurring page (Screen 12)", () => {
       ctx,
     );
     expect(edited.commands?.length).toBe(1);
+    const refresh = Templates.update(edited.model, Templates.Message.CacheChanged(), ctx);
+    expect(refresh.commands ?? []).toHaveLength(0);
+    expect(refresh.model.name).toBe("Renamed");
     const flushed = Templates.update(edited.model, Templates.Message.BlurredTemplateForm(), ctx);
     expect(flushed.commands?.length).toBe(1);
     expect(flushed.model.busy).toBe(false);
@@ -475,8 +508,10 @@ describe("Templates & Recurring page (Screen 12)", () => {
         seq: 1,
         data: {
           templates: [activeTemplate],
+          templatesConfirmedAt: null,
           contacts: [],
           activeTemplate,
+          activeTemplateConfirmedAt: null,
           sourceDoc: null,
         },
       }),
@@ -500,8 +535,10 @@ describe("Templates & Recurring page (Screen 12)", () => {
         seq: 1,
         data: {
           templates: [sampleTemplate],
+          templatesConfirmedAt: null,
           contacts: [],
           activeTemplate: sampleTemplate,
+          activeTemplateConfirmedAt: null,
           sourceDoc: null,
         },
       }),
@@ -647,8 +684,10 @@ describe("Templates & Recurring page (Screen 12)", () => {
         seq: 1,
         data: {
           templates: [sampleTemplate],
+          templatesConfirmedAt: null,
           contacts: [],
           activeTemplate: sampleTemplate,
+          activeTemplateConfirmedAt: null,
           sourceDoc: null,
         },
       }),
@@ -679,6 +718,7 @@ describe("Templates & Recurring page (Screen 12)", () => {
             },
           ],
           nextCursor: null,
+          confirmedAt: null,
         },
       }),
       ctxEn,

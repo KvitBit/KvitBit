@@ -26,7 +26,7 @@ import {
   type WorkspaceSettingsPatch,
 } from "@kvitbit/domain";
 import { Api, I18n, Theme, ViewModels } from "@kvitbit/ui-port";
-import { LocalStore } from "@kvitbit/ui-port/local";
+import { CachedCollection, LocalStore } from "@kvitbit/ui-port/local";
 import { Autosave, type AutosaveInput } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -58,6 +58,7 @@ import type { PageCommand } from "../../app/commands";
 import { apiCommand as cmd } from "../../app/commands";
 import { translator } from "../../app/i18n";
 import { Intent_ } from "../../app/intent";
+import { localCacheChanges } from "../../app/local-cache-subscription";
 import type { MessageHandlers, PageContext, PageReturn } from "../../app/page";
 import { type PendingEdit, pendingEdits, pendingLabels } from "../../app/pending";
 import * as Remote from "../../app/remote";
@@ -1015,14 +1016,32 @@ const initialSettingsForms = (ctx: PageContext) =>
 
 export { instanceKey } from "./instance-key";
 
-export const subscriptions = ({ route }: PageContext) =>
-  route._tag === "Settings"
-    ? [
-        Subscription.make("settings-section", route.section, (section) =>
-          Stream.make(Message.OpenedSection({ section })),
-        ),
-      ]
-    : [];
+export const subscriptions = (ctx: PageContext) => {
+  const { route, workspace } = ctx;
+  const sectionReads =
+    route._tag === "Settings"
+      ? [
+          Subscription.make("settings-section", route.section, (section) =>
+            Stream.make(Message.OpenedSection({ section })),
+          ),
+        ]
+      : [];
+  if (
+    route._tag !== "Settings" ||
+    workspace === null ||
+    (route.section !== "team" && route.section !== "notifications")
+  ) {
+    return sectionReads;
+  }
+  return [
+    ...sectionReads,
+    Subscription.make("settings-view-cache", workspace.id, (workspaceId) =>
+      Stream.map(localCacheChanges(workspaceId, CachedCollection.literals), () =>
+        Message.ClickedRetry(),
+      ),
+    ),
+  ];
+};
 
 const initialModel = (route: Route, ctx: PageContext): Model => ({
   route,
@@ -1128,6 +1147,9 @@ type UpdateHandlers = MessageHandlers<Message, PageReturn<Model, Message>>;
 const failedRead = <A>(remote: Remote.Remote<A>, seq: number, failure: Failure) => {
   const next = Remote.fail(remote, seq, failure);
   if (next === remote || remote._tag !== "Refreshing") return next;
+  if (["Forbidden", "NotFound", "Unauthorized"].includes(failure.tag)) {
+    return { _tag: "Failed", seq, failure } as const;
+  }
   return { _tag: "Loaded", seq, data: remote.data } as const;
 };
 

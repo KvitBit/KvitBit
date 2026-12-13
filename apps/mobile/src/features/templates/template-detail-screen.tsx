@@ -6,10 +6,11 @@ import {
   type WorkspaceId,
 } from "@kvitbit/domain/contract";
 import type { Remote } from "@kvitbit/ui-port/api";
-import type { LocalStoreShape, OnlineClient } from "@kvitbit/ui-port/local";
+import { CachedCollection, type LocalStoreShape, type OnlineClient } from "@kvitbit/ui-port/local";
 import type { AutosaveInput } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { Archive, Check } from "lucide-react-native";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -216,9 +217,18 @@ function useTemplateScreenHandlers({
 function useTemplateDetails(workspaceId: WorkspaceId, templateId: TemplateId | null) {
   const query = useMemo(() => {
     if (templateId === null) return null;
-    return (client: OnlineClient) => client.templates.get({ params: { workspaceId, templateId } });
+    return (client: OnlineClient) =>
+      Effect.flatMap(client.templates.list({ params: { workspaceId } }), (templates) =>
+        Option.match(
+          Arr.findFirst(templates, (template) => template["id"] === templateId),
+          {
+            onSome: Effect.succeed,
+            onNone: () => client.templates.get({ params: { workspaceId, templateId } }),
+          },
+        ),
+      );
   }, [workspaceId, templateId]);
-  const remote = useRemote(query);
+  const remote = useRemote({ call: query, workspaceId, collections: CachedCollection.literals });
   const ready = remote.state._tag === "Ready" ? remote.state.value : null;
   // Keep the form sync tied to the server response across local edits.
   const loaded = useMemo(() => (ready === null ? null : decodeTemplate(ready)), [ready]);
@@ -238,7 +248,7 @@ function useTemplateRunHistory(
         query: { limit: 30 },
       });
   }, [workspaceId, templateId, tab]);
-  return useRemote(query);
+  return useRemote({ call: query, workspaceId, collections: CachedCollection.literals });
 }
 
 const decodeContactChoice = Schema.decodeUnknownOption(
@@ -367,7 +377,12 @@ function TemplateDetailContent({
   return (
     <>
       <TemplateTabs tab={tab} onChange={onTabChange} />
-      <RemoteView state={state} onRetry={reload} loading={<DetailCardSkeleton rows={4} />}>
+      <RemoteView
+        state={state}
+        onRetry={reload}
+        loading={<DetailCardSkeleton rows={4} />}
+        cachedNotice={true}
+      >
         {(raw) => (
           <SavedTemplateContent
             raw={raw}

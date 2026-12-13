@@ -13,6 +13,38 @@ const agingTone = (bucket: AgingBucketKey): BadgeTone => {
   return "danger";
 };
 
+function IncompleteExpenseNotice({ count }: { readonly count: number | null }) {
+  const { local } = useI18n();
+  const text =
+    count === null
+      ? local({
+          cs: "Počet neúplných nákladů v této odpovědi chybí. Součty mohou neúplné náklady vynechávat.",
+          en: "This response has no incomplete expense count. Totals may exclude incomplete expenses.",
+          pl: "W tej odpowiedzi brakuje liczby niekompletnych wydatków. Sumy mogą je pomijać.",
+          sk: "V tejto odpovedi chýba počet neúplných nákladov. Súhrny ich môžu vynechávať.",
+          uk: "У цій відповіді немає кількості неповних витрат. Підсумки можуть їх не враховувати.",
+          vi: "Phản hồi này không có số lượng chi phí chưa đầy đủ. Tổng có thể chưa tính các chi phí đó.",
+        })
+      : count === 0
+        ? local({
+            cs: "Při vytvoření přehledu nebyly v pracovním prostoru žádné neúplné náklady.",
+            en: "No incomplete expenses were present in this workspace when the report was generated.",
+            pl: "W chwili tworzenia raportu w obszarze roboczym nie było niekompletnych wydatków.",
+            sk: "Pri vytvorení prehľadu neboli v pracovnom priestore žiadne neúplné náklady.",
+            uk: "На момент створення звіту в робочому просторі не було неповних витрат.",
+            vi: "Khi tạo báo cáo, không có chi phí chưa đầy đủ trong không gian làm việc này.",
+          })
+        : local({
+            cs: `V pracovním prostoru je ${count} neúplných nákladů, které tento přehled nezahrnuje.`,
+            en: `${count} incomplete expenses exist in this workspace and are excluded from this report.`,
+            pl: `W obszarze roboczym jest ${count} niekompletnych wydatków, które raport pomija.`,
+            sk: `V pracovnom priestore je ${count} neúplných nákladov, ktoré tento prehľad nezahŕňa.`,
+            uk: `У робочому просторі є ${count} неповних витрат, які не враховано у звіті.`,
+            vi: `Không gian làm việc có ${count} chi phí chưa đầy đủ và báo cáo này không tính chúng.`,
+          });
+  return <Banner tone={count === 0 ? "info" : "warning"} text={text} />;
+}
+
 const agingLabel = (local: ReturnType<typeof useI18n>["local"], bucket: AgingBucketKey): string => {
   switch (bucket) {
     case "not_due":
@@ -82,6 +114,7 @@ function VatSummaryReportBody({
           vi: "Tổng hợp thuế GTGT bằng CZK chỉ để tham khảo. Không thay thế tờ khai thuế.",
         })}
       />
+      <IncompleteExpenseNotice count={data.incomplete} />
       <View className="flex-row flex-wrap gap-2">
         <Card className="min-w-35 flex-1">
           <Text variant="labelMedium" color="onSurfaceVariant">
@@ -154,6 +187,7 @@ function ProfitReportBody({
   const { t, locale } = useI18n();
   return (
     <>
+      <IncompleteExpenseNotice count={data.incomplete} />
       <View className="flex-row flex-wrap gap-2">
         <Card className="min-w-35 flex-1">
           <Text variant="labelMedium" color="onSurfaceVariant">
@@ -295,22 +329,10 @@ function AmountsReportBody({
 }: {
   readonly data: Extract<DecodedReport, { report: "expenses" | "revenue" }>;
 }) {
-  const { t, local, locale } = useI18n();
+  const { t, locale } = useI18n();
   return (
     <>
-      {data.report === "expenses" && data.incomplete > 0 && (
-        <Banner
-          tone="warning"
-          text={local({
-            cs: `Neúplné náklady mimo součet: ${data.incomplete}`,
-            en: `Incomplete expenses excluded: ${data.incomplete}`,
-            pl: `Niekompletne wydatki pominięte w sumie: ${data.incomplete}`,
-            sk: `Neúplné náklady mimo súčtu: ${data.incomplete}`,
-            uk: `Неповні витрати не враховано: ${data.incomplete}`,
-            vi: `Chi phí chưa đầy đủ không được tính: ${data.incomplete}`,
-          })}
-        />
-      )}
+      {data.report === "expenses" && <IncompleteExpenseNotice count={data.incomplete} />}
       <View className="flex-row flex-wrap gap-2">
         <Card className="min-w-35 flex-1">
           <Text variant="labelMedium" color="onSurfaceVariant">

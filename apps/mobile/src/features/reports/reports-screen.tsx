@@ -64,8 +64,8 @@ export function ReportsScreen(props: {
 
   const effectiveGroupBy = reportGrouping(props.report, groupBy);
 
-  const remote = useRemote(
-    useCallback(
+  const remote = useRemote({
+    call: useCallback(
       (client: OnlineClient) =>
         client.reports.run({
           params: { workspaceId: workspace.id, report: props.report },
@@ -77,7 +77,9 @@ export function ReportsScreen(props: {
         }),
       [workspace.id, props.report, range.from, range.to, effectiveGroupBy],
     ),
-  );
+    workspaceId: workspace.id,
+    collections: ["contacts", "documents", "expenses", "priceListItems"],
+  });
 
   const selectReport = useCallback(
     (next: ReportKind) => {
@@ -161,6 +163,7 @@ export function ReportsScreen(props: {
       <RemoteView
         state={remote.state}
         onRetry={remote.reload}
+        cachedNotice={true}
         loading={<ListSkeleton rows={5} label={t("common.state.loading")} />}
       >
         {(raw) => (
