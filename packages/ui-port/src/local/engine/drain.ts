@@ -26,6 +26,7 @@ const { cursorBefore, guardCache, openStorage, publish, tagRead } = EngineContex
 const MAX_STEPS = 200;
 
 export interface Drained {
+  readonly scope: StorageScope;
   readonly intentId: string;
   readonly outcome: IntentOutcome;
   /** The live failure of this send, for an interactive caller; never persisted. */
@@ -145,6 +146,7 @@ const denied = ({ reply }: SendResult) =>
 
 const requeued = (intent: Intent) => {
   const drained: Drained = {
+    scope: intent.scope,
     intentId: intent.id,
     outcome: { _tag: "Pending", state: { _tag: "Queued" } },
     error: null,
@@ -217,13 +219,20 @@ const settleSend = Effect.fn("LocalEngine.settleSend")(function* (
     yield* publish(engine, { _tag: "Outbox", scope });
     return requeued(intent);
   }
+  // Subscribers can request the acknowledged id and revision as soon as the row disappears.
+  const drained: Drained = {
+    scope,
+    intentId: intent.id,
+    outcome: settled.outcome,
+    error: sent.error,
+  };
+  if (drained.outcome._tag === "Confirmed") yield* remember(engine, drained);
   yield* publish(engine, { _tag: "Outbox", scope });
   yield* Effect.forEach(
     settled.effects,
     (effect) => runEffect(engine, scope, storage, intent, effect, sentAt, dispatch),
     { concurrency: 1, discard: true },
   );
-  const drained: Drained = { intentId: intent.id, outcome: settled.outcome, error: sent.error };
   return {
     drained,
     halt:
@@ -254,7 +263,7 @@ const drainHeld = Effect.fn("LocalEngine.drainHeld")(function* (
     const picked = yield* pick(engine, storage);
     if (Option.isNone(picked)) break;
     const { drained, halt } = yield* step(engine, scope, storage, picked.value);
-    yield* remember(engine, drained);
+    if (drained.outcome._tag !== "Confirmed") yield* remember(engine, drained);
     results.push(drained);
     if (halt) break;
   }

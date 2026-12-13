@@ -36,6 +36,7 @@ import {
   type LocalSessionShape,
   LocalStore,
   type LocalStoreShape,
+  type OutboxScope,
   type SyncStatus,
 } from "../store";
 import { type Engine, EngineContext } from "./context";
@@ -80,6 +81,24 @@ const online = Effect.fn("LocalEngine.online")(function* <A, E>(
   return result;
 });
 
+const confirmation = (engine: Engine) =>
+  Effect.fn("LocalEngine.confirmation")(function* (scope: OutboxScope, intentId: string) {
+    if (scope._tag !== "Workspace") return null;
+    const owner = yield* EngineContext.workspaceScope(engine, scope.workspaceId);
+    if (Option.isNone(owner)) return null;
+    const settled = yield* Ref.get(engine.settled);
+    const result = settled.get(intentId);
+    if (
+      result?.scope._tag !== "Workspace" ||
+      result.scope.workspaceId !== scope.workspaceId ||
+      result.scope.userId !== owner.value.userId ||
+      result.outcome._tag !== "Confirmed"
+    )
+      return null;
+    const { id, revision } = result.outcome.reply;
+    return revision === null ? null : { id, revision };
+  });
+
 const makeStore = (engine: Engine): LocalStoreShape => ({
   online: (call) => online(engine, call),
   recordForCapture: Effect.fn("LocalEngine.recordForCapture")(function* (
@@ -116,6 +135,7 @@ const makeStore = (engine: Engine): LocalStoreShape => ({
   get: (request) => Reads.getThrough(engine, request),
   snapshot: (workspaceId) => snapshot(engine, workspaceId),
   write: (kind, input) => Writes.write(engine, kind, input),
+  confirmation: confirmation(engine),
   outbox: (scope) => Intents.outbox(engine, scope),
   discard: (scope, intentId) => Intents.discard(engine, scope, intentId),
   resolve: (scope, intentId, revision) => Intents.resolve(engine, scope, intentId, revision),

@@ -105,6 +105,14 @@ test("expense edits preserve user input on conflict until explicit retry", async
       if (edit !== undefined) yield* tab.store.resolve(scope, edit.id, 6);
       yield* LocalEngine.drainAll(tab.engine);
       expect(server.sent.at(-1)?.expectedRevision).toBe(6);
+      if (edit === undefined) return yield* Effect.die("expected expense edit");
+      const acknowledged = yield* tab.store.confirmation(scope, edit.id);
+      expect(acknowledged).toEqual({ id: "expense", revision: 7 });
+      const other = yield* tab.store.confirmation({ ...scope, workspaceId: WS2 }, edit.id);
+      expect(other).toBeNull();
+      yield* tab.session.onSessionLost;
+      const paused = yield* tab.store.confirmation(scope, edit.id);
+      expect(paused).toBeNull();
       const afterRetry = yield* tab.store.outbox(scope);
       expect(afterRetry).toEqual([]);
     }),

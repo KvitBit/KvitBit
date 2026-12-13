@@ -144,6 +144,11 @@ export interface LocalStoreShape {
     kind: K,
     input: WriteInput<K>,
   ) => Effect.Effect<Written<K>, UiError>;
+  /** A recent acknowledgement in this engine. Never substitute the newest server revision. */
+  readonly confirmation: (
+    scope: OutboxScope,
+    intentId: string,
+  ) => Effect.Effect<{ readonly id: string; readonly revision: number } | null>;
   /** The signed-in user's intents in a scope, in creation order. */
   readonly outbox: (scope: OutboxScope) => Effect.Effect<ReadonlyArray<Intent>, UiError>;
   /** Drops an intent; the intents behind it on its aggregate become `Stale`. */
