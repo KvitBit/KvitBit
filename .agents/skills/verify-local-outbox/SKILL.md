@@ -408,6 +408,8 @@ Commit verification and digest updates separately from product fixes.
 
 ## Coverage record
 
+- At `e613a2257`, all local outbox, cache, session, retention, resume and sign-in models and replays remain in sync after integration with workspace lookups. A resolved edit retains the create id even when its confirmation expires between lookup and admission. The model sees the same server target and revision. Removing the link failed the restart regression. Removing the server target failed `W_ChainedCreate` at step 7. Both passed after restoration, as did the normal bounds, mutants and replays.
+
 - At `1ff102d49`, the outbox, cache, session, retention, resume and sign-in models and their replays remain in sync. Admission maps an editor’s exact predecessor to the server target before the modeled enqueue. A queued predecessor still chains. A confirmed predecessor supplies its acknowledged revision. No modeled cache or session transition changes.
 - The model does not track open editors or the bounded acknowledgement history. Record and adapter tests cover peer reads, recovery after eviction, backoff, conflict handling and storage compatibility. At `7f160b616`, corrupting the follower’s create id failed both tests with 199 intervening acknowledgements. At `1ff102d49`, dropping the server target during drain failed `W_ChainedCreate` at step 7. Restored tests, normal bounds, mutants and replays passed.
 
