@@ -99,10 +99,13 @@ const crashingRunRepo = Layer.effectContext(
         updateRun: (next, expected) =>
           next.send !== "queued"
             ? repo.updateRun(next, expected)
-            : Effect.flatMap(Ref.getAndSet(armed, false), (die) =>
-                die
-                  ? Effect.die("process died before the send transaction committed")
-                  : repo.updateRun(next, expected),
+            : armed.pipe(
+                Ref.getAndSet(false),
+                Effect.flatMap((die) =>
+                  die
+                    ? Effect.die("process died before the send transaction committed")
+                    : repo.updateRun(next, expected),
+                ),
               ),
       }),
     ).pipe(Context.add(CrashInSend, armed));
@@ -150,10 +153,13 @@ const captureJobCaller = Effect.flatMap(RecurringIssuance, (r) =>
             }),
       ),
       () =>
-        Effect.map(Ref.get(ref), (caller) => {
-          if (caller === null) throw new Error("the sweep did not start TODAY's occurrence");
-          return caller;
-        }),
+        ref.pipe(
+          Ref.get,
+          Effect.map((caller) => {
+            if (caller === null) throw new Error("the sweep did not start TODAY's occurrence");
+            return caller;
+          }),
+        ),
     ),
   ),
 );
@@ -238,9 +244,9 @@ const runOccurrence = (w: World) =>
 
 /** Issued invoices in the Workspace (OneDocumentPerOccurrence counts documents, not runs). */
 const invoices = (w: World) =>
-  Effect.map(
-    Effect.flatMap(Documents, (d) => d.list(w.owner, { kind: "invoice" })),
-    (page) => page.items.length,
+  Documents.pipe(
+    Effect.flatMap((d) => d.list(w.owner, { kind: "invoice" })),
+    Effect.map((page) => page.items.length),
   );
 
 /** One RecurringSweep tick whose start runs the workflow body inline (as the sweep's caller). */
@@ -251,9 +257,9 @@ const sweep = Effect.flatMap(RecurringIssuance, (r) =>
 );
 
 const runs = (w: World) =>
-  Effect.map(
-    Effect.flatMap(Templates, (t) => t.runs(w.owner, w.templateId)),
-    (page) => page.items,
+  Templates.pipe(
+    Effect.flatMap((t) => t.runs(w.owner, w.templateId)),
+    Effect.map((page) => page.items),
   );
 
 const nextOccurrence = (w: World) =>
@@ -268,9 +274,9 @@ const nextOccurrence = (w: World) =>
 
 const started = Effect.flatMap(StartedDeliveries, Ref.get);
 const status = (w: World, id: DeliveryId) =>
-  Effect.map(
-    Effect.flatMap(DeliveriesRepo, (repo) => repo.get(w.workspaceId, id)),
-    (row) => row.status,
+  DeliveriesRepo.pipe(
+    Effect.flatMap((repo) => repo.get(w.workspaceId, id)),
+    Effect.map((row) => row.status),
   );
 const provider = Effect.flatMap(CaptureEmailSender, (c) =>
   Effect.all({ sent: Ref.get(c.sent), attempts: Ref.get(c.attempts) }, { concurrency: 1 }),
@@ -606,8 +612,9 @@ test("CrashDelivery(record): the provider accepted, the process died; the resend
             Effect.die("process died before the outcome was recorded"),
           ),
       };
-      const crashed = yield* Effect.exit(
-        Effect.provideService(dispatch(w.workspaceId, deliveryId), EmailSender, diesAfterAccept),
+      const crashed = yield* dispatch(w.workspaceId, deliveryId).pipe(
+        Effect.provideService(EmailSender, diesAfterAccept),
+        Effect.exit,
       );
       const afterCrash = yield* status(w, deliveryId);
       const { ends } = yield* reconcileDeliveries();

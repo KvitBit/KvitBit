@@ -253,7 +253,7 @@ const held = <A>(
     yield* Queue.offer(calls, {
       kind,
       cursor,
-      land: (e) => Effect.asVoid(Deferred.complete(answer, reply(e))),
+      land: (e) => answer.pipe(Deferred.complete(reply(e)), Effect.asVoid),
     });
     return yield* Deferred.await(answer);
   });
@@ -277,7 +277,7 @@ const makeTab = (world: World, name: TabName, clock: TestClock) =>
   Effect.gen(function* () {
     const calls = yield* Queue.unbounded<Call>();
     const ports = yield* LocalMemory.tab(world.origin, { locksAvailable: true });
-    const inner = yield* Effect.provide(Effect.service(LocalPersistence), ports);
+    const inner = yield* LocalPersistence.pipe(Effect.service, Effect.provide(ports));
     const base = yield* remoteOf(supportServer());
     const s = world.server;
     const remote = {
@@ -308,11 +308,11 @@ const makeTab = (world: World, name: TabName, clock: TestClock) =>
       Effect.provide(layer),
       Effect.provideService(Scope.Scope, scope),
     );
-    const coordination = yield* Effect.provide(Effect.service(LocalCoordination), ports);
+    const coordination = yield* LocalCoordination.pipe(Effect.service, Effect.provide(ports));
     const inbox = yield* Queue.unbounded<StoreNotice>();
-    yield* Effect.forkIn(
-      Stream.runForEach(coordination.notices, (notice) => Queue.offer(inbox, notice)),
-      scope,
+    yield* coordination.notices.pipe(
+      Stream.runForEach((notice) => Queue.offer(inbox, notice)),
+      Effect.forkIn(scope),
     );
     const tab: Tab = {
       name,
@@ -365,9 +365,9 @@ const makeWorld = Effect.gen(function* () {
 
 /** The next queued item, or none once `fiber` ended without queueing one. */
 const settle = <A, B, E>(queue: Queue.Queue<A>, fiber: Fiber.Fiber<B, E>) =>
-  Effect.raceFirst(
-    Effect.asSome(Queue.take(queue)),
-    Effect.as(Fiber.await(fiber), Option.none<A>()),
+  Queue.take(queue).pipe(
+    Effect.asSome,
+    Effect.raceFirst(fiber.pipe(Fiber.await, Effect.as(Option.none<A>()))),
   );
 
 const tabOf = (world: World, name: string | undefined) =>
@@ -451,9 +451,10 @@ const signOutCount = (tab: Tab, mode: string) =>
     const fiber = yield* Effect.forkChild(
       tab.session.signOut(mode === "keep" ? "keepUnsynced" : "discardUnsynced"),
     );
-    const reached = yield* Effect.raceFirst(
-      Effect.as(Deferred.await(gate.dropping), true),
-      Effect.as(Fiber.await(fiber), false),
+    const reached = yield* gate.dropping.pipe(
+      Deferred.await,
+      Effect.as(true),
+      Effect.raceFirst(fiber.pipe(Fiber.await, Effect.as(false))),
     );
     if (!reached) return yield* diverged(`${tab.name}: sign-out ended before its drop`);
     tab.signOut = { fiber, gate };

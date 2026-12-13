@@ -604,8 +604,9 @@ describe("can: exhaustive against core-ports 2.3", () => {
 // --- Workspace scoping (R2, R4) ----------------------------------------------------------------
 
 const outcomeOf = <A, E>(effect: Effect.Effect<A, E>): A | E =>
-  Effect.runSync(
-    Effect.match(effect, { onFailure: (error) => error, onSuccess: (value) => value }),
+  effect.pipe(
+    Effect.match({ onFailure: (error) => error, onSuccess: (value) => value }),
+    Effect.runSync,
   );
 
 describe("authorizeInWorkspace: a caller is only ever scoped to its own Workspace", () => {

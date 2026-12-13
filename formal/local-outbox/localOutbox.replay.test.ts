@@ -169,24 +169,24 @@ const http = (status: number, code: string): Reply => ({
 });
 
 const indexOf = (world: World, id: string): number =>
-  Option.getOrElse(
-    Option.map(
-      Arr.findFirst([...world.ids.entries()], ([, value]) => value === id),
-      ([i]) => i,
-    ),
-    () => 0,
+  Arr.findFirst([...world.ids.entries()], ([, value]) => value === id).pipe(
+    Option.map(([i]) => i),
+    Option.getOrElse(() => 0),
   );
 
 const gate = (io: Io) =>
-  Effect.flatMap(Effect.serviceOption(InDrain), (inDrain) =>
-    Option.isNone(inDrain)
-      ? Effect.void
-      : Effect.gen(function* () {
-          const permit = yield* Deferred.make<void>();
-          io.gates.push(permit);
-          yield* Queue.offer(io.events, "gate");
-          yield* Deferred.await(permit);
-        }),
+  InDrain.pipe(
+    Effect.serviceOption,
+    Effect.flatMap((inDrain) =>
+      Option.isNone(inDrain)
+        ? Effect.void
+        : Effect.gen(function* () {
+            const permit = yield* Deferred.make<void>();
+            io.gates.push(permit);
+            yield* Queue.offer(io.events, "gate");
+            yield* Deferred.await(permit);
+          }),
+    ),
   );
 
 const gatedPersistence = (base: LocalPersistenceShape, io: Io): LocalPersistenceShape => ({
@@ -262,27 +262,30 @@ const serve = (world: World, wire: Wire, reject: boolean) =>
   });
 
 const fakeSend = (world: World, io: Io) => (intent: Intent, targetId: string | null) =>
-  Effect.flatMap(Effect.serviceOption(InDrain), (inDrain) =>
-    Option.isNone(inDrain)
-      ? Effect.succeed<SendResult>({ reply: { _tag: "Network" }, error: UiError.offline })
-      : Effect.gen(function* () {
-          const answer = yield* Deferred.make<SendResult>();
-          // the drainer sends the row as picked, before `begin` counted this attempt
-          const i = indexOf(world, intent.id);
-          const wire: Wire = {
-            i,
-            gen: keyGen(world, i, intent.requestKey),
-            targetId,
-            att: intent.attempts + 1,
-            tab: io.name,
-            reply: null,
-            intent,
-            answer,
-          };
-          world.wire = Arr.append(world.wire, wire);
-          yield* Queue.offer(io.events, "send");
-          return yield* Deferred.await(answer);
-        }),
+  InDrain.pipe(
+    Effect.serviceOption,
+    Effect.flatMap((inDrain) =>
+      Option.isNone(inDrain)
+        ? Effect.succeed<SendResult>({ reply: { _tag: "Network" }, error: UiError.offline })
+        : Effect.gen(function* () {
+            const answer = yield* Deferred.make<SendResult>();
+            // the drainer sends the row as picked, before `begin` counted this attempt
+            const i = indexOf(world, intent.id);
+            const wire: Wire = {
+              i,
+              gen: keyGen(world, i, intent.requestKey),
+              targetId,
+              att: intent.attempts + 1,
+              tab: io.name,
+              reply: null,
+              intent,
+              answer,
+            };
+            world.wire = Arr.append(world.wire, wire);
+            yield* Queue.offer(io.events, "send");
+            return yield* Deferred.await(answer);
+          }),
+    ),
   );
 
 const openTab = (world: World, name: TabName, locksAvailable: boolean) =>
@@ -329,7 +332,7 @@ const makeWorld = (locksAvailable: boolean) =>
     const origin = yield* LocalMemory.makeOrigin;
     const clock = yield* LocalMemory.clock(T0);
     const ports = yield* LocalMemory.tab(origin, { locksAvailable });
-    const persistence = yield* Effect.provide(Effect.service(LocalPersistence), ports);
+    const persistence = yield* LocalPersistence.pipe(Effect.service, Effect.provide(ports));
     const storage = yield* persistence.open(SCOPE);
     const world: World = {
       origin,
@@ -605,19 +608,17 @@ const targetOf = (row: Intent): string => {
 };
 
 const observeIntent = (world: World, rows: ReadonlyArray<Intent>, i: number) =>
-  Option.getOrNull(
-    Option.map(
-      Arr.findFirst(rows, (r) => r.id === world.ids.get(i)),
-      (row) => ({
-        st: row.state._tag,
-        why: row.state._tag === "Stale" ? row.state.reason : "",
-        gen: keyGen(world, i, row.requestKey),
-        exp: row.expectedRevision ?? 0,
-        tgt: targetOf(row),
-        first: tickOf(row.firstSentAt),
-        att: row.attempts,
-      }),
-    ),
+  Arr.findFirst(rows, (r) => r.id === world.ids.get(i)).pipe(
+    Option.map((row) => ({
+      st: row.state._tag,
+      why: row.state._tag === "Stale" ? row.state.reason : "",
+      gen: keyGen(world, i, row.requestKey),
+      exp: row.expectedRevision ?? 0,
+      tgt: targetOf(row),
+      first: tickOf(row.firstSentAt),
+      att: row.attempts,
+    })),
+    Option.getOrNull,
   );
 
 const wireKey = (w: Wire) =>

@@ -198,7 +198,7 @@ const send = (world: World, name: TabName, intent: Intent) =>
 const makeTab = (world: World, name: TabName) =>
   Effect.gen(function* () {
     const ports = yield* LocalMemory.tab(world.origin, { locksAvailable: true });
-    const persistence = yield* Effect.provide(Effect.service(LocalPersistence), ports);
+    const persistence = yield* LocalPersistence.pipe(Effect.service, Effect.provide(ports));
     const gate: Gate = {
       armed: false,
       arrived: yield* Deferred.make<void>(),
@@ -250,11 +250,11 @@ const makeTab = (world: World, name: TabName) =>
       Effect.provide(layer),
       Effect.provideService(Scope.Scope, scope),
     );
-    const coordination = yield* Effect.provide(Effect.service(LocalCoordination), ports);
+    const coordination = yield* LocalCoordination.pipe(Effect.service, Effect.provide(ports));
     const notices = yield* Queue.unbounded<StoreNotice>();
-    yield* Effect.forkIn(
-      Stream.runForEach(coordination.notices, (notice) => Queue.offer(notices, notice)),
-      scope,
+    yield* coordination.notices.pipe(
+      Stream.runForEach((notice) => Queue.offer(notices, notice)),
+      Effect.forkIn(scope),
     );
     const tab: Tab = {
       name,
@@ -299,7 +299,7 @@ const tabOf = (world: World, name: string | undefined) =>
 /** The value as a one-element array, or none when it is missing. */
 const present = <A>(value: A | undefined): ReadonlyArray<A> => (value === undefined ? [] : [value]);
 
-const userOf = (tab: Tab) => Effect.map(Ref.get(tab.engine.user), Option.getOrUndefined);
+const userOf = (tab: Tab) => tab.engine.user.pipe(Ref.get, Effect.map(Option.getOrUndefined));
 
 /** The outcome the model names for a write or an online call. */
 const outcome = <A>(effect: Effect.Effect<A, UiError>, ok: (a: A) => string) =>
@@ -436,21 +436,24 @@ const STATE: Readonly<Record<string, string>> = {
 const days = (millis: number) => (millis - T0) / DAY;
 
 const observeDatabase = (world: World, u: string) =>
-  Effect.map(Ref.get(world.origin.databases), (all) => {
-    const db = all.get(databaseName(scopeOf(u)));
-    if (db === undefined) return "gone";
-    const cache = db.cache.records.size > 0 || db.cache.lists.size > 0;
-    const out = Arr.sort(
-      Arr.map(
-        db.outbox,
-        (i) =>
-          `${world.names.get(i.id) ?? i.id}:${STATE[i.state._tag] ?? i.state._tag}@${days(i.createdAt)}`,
-      ),
-      Order.String,
-    );
-    const lost = Option.match(db.lostAt, { onNone: () => -1, onSome: days });
-    return `cache=${cache} lost=${lost} out=[${Arr.join(out, ",")}]`;
-  });
+  world.origin.databases.pipe(
+    Ref.get,
+    Effect.map((all) => {
+      const db = all.get(databaseName(scopeOf(u)));
+      if (db === undefined) return "gone";
+      const cache = db.cache.records.size > 0 || db.cache.lists.size > 0;
+      const out = Arr.sort(
+        Arr.map(
+          db.outbox,
+          (i) =>
+            `${world.names.get(i.id) ?? i.id}:${STATE[i.state._tag] ?? i.state._tag}@${days(i.createdAt)}`,
+        ),
+        Order.String,
+      );
+      const lost = Option.match(db.lostAt, { onNone: () => -1, onSome: days });
+      return `cache=${cache} lost=${lost} out=[${Arr.join(out, ",")}]`;
+    }),
+  );
 
 /** One tab's session state with its epochs raw; `ranked` turns epochs into ranks. */
 interface TabView {

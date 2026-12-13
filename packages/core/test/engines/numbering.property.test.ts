@@ -48,8 +48,14 @@ const oracleParse = (p: string): OracleResult => {
   if (p.length === 0) return { ok: false, reason: "empty" };
   for (const ch of p) if (isControl(ch)) return { ok: false, reason: "control_character" };
   if (
-    isSpace(Option.getOrElse(EffectString.charAt(p, 0), () => "")) ||
-    isSpace(Option.getOrElse(EffectString.charAt(p, p.length - 1), () => ""))
+    EffectString.charAt(p, 0).pipe(
+      Option.getOrElse(() => ""),
+      isSpace,
+    ) ||
+    EffectString.charAt(p, p.length - 1).pipe(
+      Option.getOrElse(() => ""),
+      isSpace,
+    )
   ) {
     return { ok: false, reason: "whitespace_edge" };
   }
@@ -62,13 +68,28 @@ const oracleParse = (p: string): OracleResult => {
   };
   let i = 0;
   while (i < p.length) {
-    if (!isLetter(Option.getOrElse(EffectString.charAt(p, i), () => ""))) {
-      literal(Option.getOrElse(EffectString.charAt(p, i), () => ""));
+    if (
+      !EffectString.charAt(p, i).pipe(
+        Option.getOrElse(() => ""),
+        isLetter,
+      )
+    ) {
+      EffectString.charAt(p, i).pipe(
+        Option.getOrElse(() => ""),
+        literal,
+      );
       i++;
       continue;
     }
     let j = i;
-    while (j < p.length && isLetter(Option.getOrElse(EffectString.charAt(p, j), () => ""))) j++;
+    while (
+      j < p.length &&
+      EffectString.charAt(p, j).pipe(
+        Option.getOrElse(() => ""),
+        isLetter,
+      )
+    )
+      j++;
     const word = EffectString.slice(i, j)(p);
     if (EffectArray.some(Array.from(word), (c) => c !== "Y" && c !== "M" && c !== "N")) {
       literal(word);
