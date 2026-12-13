@@ -4,6 +4,7 @@ import * as Str from "effect/String";
 import { fromMobilePromise, runMobileEffect } from "../../runtime/request-intent";
 import { PlatformOperationFailed } from "../platform-effect";
 import { currentBinding } from "./capture-binding";
+import { prefix as PREFIX } from "./capture-keys";
 import { legacyCapture } from "./capture-legacy";
 import { isCaptureEphemeral, registerCapturePurgeHook } from "./capture-session";
 import type { CaptureStorage } from "./capture-storage-port";
@@ -11,7 +12,7 @@ import type { CaptureStorage } from "./capture-storage-port";
 const storage = fromMobilePromise(() => import("@react-native-async-storage/async-storage")).pipe(
   Effect.map((module) => module.default),
 );
-const PREFIX = "expense-capture:v1:";
+
 const keyFor = (scope: string) => `${PREFIX}${scope}`;
 const locks = new Map<string, Promise<unknown>>();
 
@@ -83,6 +84,7 @@ const legacy: CaptureStorage = {
 
 const selected = () => currentBinding()?.storage ?? legacy;
 export const captureStorage: CaptureStorage = {
+  select: selected,
   get rows() {
     return selected().rows;
   },

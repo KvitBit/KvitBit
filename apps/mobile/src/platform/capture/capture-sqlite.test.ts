@@ -3,10 +3,13 @@ import { ExpenseId, WorkspaceId, WorkspaceSlug } from "@kvitbit/domain/contract"
 import * as Effect from "effect/Effect";
 import type { CaptureJob } from "../../features/expenses/capture-journal";
 import { encodeCaptureJournal } from "../../features/expenses/capture-journal";
+import { makeCaptureQueue } from "../../features/expenses/capture-queue";
 import { makeSqliteLocks } from "../../local/sqlite-lock-factory";
 import { initialize, transaction } from "../../local/sqlite-store";
 import { database } from "../../testing/sqlite";
-import { captureRows, lost, newest, prefix, valueAt } from "./capture-rows";
+import { done } from "../transfer/http";
+import { lost, newest, prefix, unavailableRef } from "./capture-keys";
+import { captureRows, valueAt } from "./capture-rows";
 import {
   onCaptureSessionActivate,
   onCaptureSessionLost,
@@ -46,9 +49,17 @@ const photos: CaptureJob = {
 const valid = (owner: string, key: string, ref: string) =>
   Promise.resolve(ref === owner + "/" + key);
 const slot = prefix + Effect.runSync(encodeCaptureJournal([scope.principalId, scope.workspaceId]));
+let held = false;
 const locks = makeSqliteLocks({
-  tryAcquire: () => Promise.resolve(true),
-  release: () => Promise.resolve(),
+  tryAcquire: (name) => {
+    if (held || name !== "receipt-capture") return Promise.reject(new Error("Unexpected lock"));
+    held = true;
+    return Promise.resolve(true);
+  },
+  release: () => {
+    held = false;
+    return Promise.resolve();
+  },
 });
 const options = (values: Map<string, string>, refs: Set<string>) => ({
   locks,
@@ -135,7 +146,7 @@ test("row updates compare only touched jobs and roll back stale changes atomical
     }),
   ));
 
-test("wrong owner, workspace, path, duplicate keys and impossible partial progress preserve legacy input", () =>
+test("wrong owner, workspace, duplicate keys and impossible partial progress preserve legacy input", () =>
   database(
     Effect.fnUntraced(function* (a) {
       yield* initialize(a);
@@ -148,7 +159,6 @@ test("wrong owner, workspace, path, duplicate keys and impossible partial progre
             workspaceId: WorkspaceId.make("01937c7a-0000-7000-8000-000000000003"),
           },
         },
-        { ...pdf, files: [{ ...receipt("bad"), key: "other" }] },
         { ...pdf, files: [receipt("one"), receipt("one")] },
         { ...photos, expenseId: null },
       ]) {
@@ -208,6 +218,73 @@ test("session changes fence late workers, shared devices and rejected names", ()
           yield* activate("member");
           const empty = yield* Effect.promise(() => rows.list(scope));
           expect(empty).toEqual([]);
+          yield* Effect.promise(() => onCaptureSessionSignOut());
+        }),
+      );
+    }),
+  ));
+
+test("SQLite replay isolates historical unowned paths and resumes valid siblings", () =>
+  database(
+    Effect.fnUntraced(function* (sql) {
+      const expense = ExpenseId.make("01937c7a-0000-7000-8000-000000000002");
+      const old = (key: string, path: string) => ({
+        ...receipt(key),
+        file: { ...receipt(key).file, ref: `file:///files/expense-capture/${path}` },
+      });
+      const mixed = {
+        ...photos,
+        files: [
+          ...photos.files,
+          old("three", "anon/three/scan.jpg"),
+          old("four", "four/photo.jpg"),
+          old("five", "other/five/photo.jpg"),
+        ],
+      };
+      const text = yield* encodeCaptureJournal([pdf, mixed]);
+      const values = new Map([[slot, text]]);
+      const sent: string[] = [];
+      const read: string[] = [];
+      const queue = makeCaptureQueue({
+        storage: captureStorage,
+        saveBytes: () => Promise.reject(new Error("Unexpected write")),
+        removeBytes: () => Promise.resolve(),
+        read: (file) => {
+          read.push(file.ref);
+          return Promise.resolve({
+            file: { ...file, sha256: `hash-${file.name}` },
+            bytes: new Uint8Array(8),
+          });
+        },
+      });
+      yield* initialize(sql);
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          yield* openCapture(sql, options(values, new Set()));
+          yield* Effect.promise(() => onCaptureSessionActivate({ userId: "member" }));
+          const jobs = yield* Effect.promise(() => queue.load(scope));
+          expect(jobs[1]?.files[2]?.file.ref).toBe(unavailableRef("three"));
+          yield* Effect.promise(() =>
+            queue.drain(
+              { scope, canWrite: () => true },
+              {
+                record: (_scope, key) => {
+                  sent.push(key);
+                  return Promise.resolve(done(expense));
+                },
+                upload: ({ file }) => {
+                  sent.push(file.ref);
+                  return Promise.resolve(done({}));
+                },
+              },
+            ),
+          );
+          expect(read).toEqual(["member/file", "member/two"]);
+          expect(sent).toEqual(["pdf", "member/file", "member/two"]);
+          const rejected = yield* Effect.promise(() => queue.loadRejected(scope, expense));
+          expect(rejected).toHaveLength(3);
+          const remaining = yield* Effect.promise(() => queue.load(scope));
+          expect(remaining).toEqual([]);
           yield* Effect.promise(() => onCaptureSessionSignOut());
         }),
       );

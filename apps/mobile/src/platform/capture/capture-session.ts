@@ -15,10 +15,9 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { fromMobilePromise, runMobileEffect } from "../../runtime/request-intent";
 import { captureStamps, currentBinding } from "./capture-binding";
+import { lost as LOST_AT_KEY, newest as NEWEST_AT_KEY } from "./capture-keys";
 import { legacyCapture } from "./capture-legacy";
 
-const LOST_AT_KEY = "kvitbit.capture-lost-at";
-const NEWEST_AT_KEY = "kvitbit.capture-newest-at";
 const LOST_RETENTION_MS = 72 * 60 * 60 * 1000;
 const NEWEST_RETENTION_MS = 168 * 60 * 60 * 1000;
 const decodeStamp = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Finite));

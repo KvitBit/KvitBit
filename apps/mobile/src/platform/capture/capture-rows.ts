@@ -17,14 +17,12 @@ import {
   encodeCaptureRow,
 } from "../../features/expenses/capture-journal";
 import { statement } from "../../local/sqlite-store";
+import { lost, newest, prefix, unavailableRef } from "./capture-keys";
 
 type Database = SqlClient.SqlClient;
 type Owner = Pick<CaptureScope, "principalId" | "workspaceId">;
 export const invalidCapture = () =>
   StorageAborted.make({ reason: "Receipt storage changed or is unreadable" });
-export const newest = "kvitbit.capture-newest-at";
-export const lost = "kvitbit.capture-lost-at";
-export const prefix = "expense-capture:v1:";
 const decodeSlot = Schema.decodeEffect(
   Schema.fromJsonString(
     Schema.Union([
@@ -67,6 +65,7 @@ const validateJob = Effect.fn("Capture.validate")(function* (
   for (const entry of job.files) {
     if (entry.result !== undefined && (job.submission === undefined || job.expenseId === null))
       return yield* invalidCapture();
+    if (entry.file.ref === unavailableRef(entry.key)) continue;
     const owned = yield* Effect.tryPromise({
       try: () => valid(scope.principalId, entry.key, entry.file.ref),
       catch: invalidCapture,
@@ -170,6 +169,23 @@ const transferValue = Effect.fn("Capture.transferValue")(function* (
   if ((yield* valueAt(sql, slot)) !== body) return yield* invalidCapture();
 });
 
+// Older Android builds wrote under anon/ or directly under the receipt root.
+// Keep identity and completed results, but never access a path we cannot attribute.
+const importJob = Effect.fn("Capture.importJob")(function* (job: CaptureJob, valid: Validate) {
+  const files = yield* Effect.forEach(
+    job.files,
+    Effect.fnUntraced(function* (entry) {
+      const owned = yield* Effect.tryPromise({
+        try: () => valid(job.scope.principalId, entry.key, entry.file.ref),
+        catch: invalidCapture,
+      });
+      return owned ? entry : { ...entry, file: { ...entry.file, ref: unavailableRef(entry.key) } };
+    }),
+    { concurrency: 1 },
+  );
+  return { ...job, files };
+});
+
 const transfer = Effect.fn("Capture.transfer")(function* (
   sql: Database,
   valid: Validate,
@@ -188,7 +204,8 @@ const transfer = Effect.fn("Capture.transfer")(function* (
     yield* decodeRejectedReceipts(body).pipe(Effect.mapError(invalidCapture));
     return yield* transferValue(sql, slot, scope.principalId, body, verify);
   }
-  const jobs = yield* decode(body);
+  const original = yield* decode(body);
+  const jobs = yield* Effect.forEach(original, (job) => importJob(job, valid), { concurrency: 1 });
   if (!verify) {
     for (const job of jobs) yield* update(sql, scope, job, undefined, valid);
   } else {

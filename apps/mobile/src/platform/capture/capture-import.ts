@@ -1,17 +1,13 @@
-import {
-  StorageAborted,
-  type StorageError,
-  StorageQuota,
-  StorageUnavailable,
-  StorageVersionChanged,
-} from "@kvitbit/ui-port/local";
+import { StorageAborted, type StorageError, StorageVersionChanged } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import type * as SqlClient from "effect/sql/SqlClient";
+import { legacyCall as call } from "../../local/legacy-fence";
 import { statement, transaction } from "../../local/sqlite-store";
+import { lost, newest, prefix } from "./capture-keys";
 
 /** The AsyncStorage subset the capture handoff reads and retires. */
 export interface CaptureSource {
@@ -32,22 +28,8 @@ type Probe = (step: CaptureBoundary) => Effect.Effect<void, StorageError>;
 type Entry = readonly [key: string, value: string];
 type Database = SqlClient.SqlClient;
 
-const PREFIX = "expense-capture:v1:";
-const singletons: ReadonlySet<string> = new Set([
-  "kvitbit.capture-lost-at",
-  "kvitbit.capture-newest-at",
-]);
-export const isCaptureKey = (key: string) => Str.startsWith(PREFIX)(key) || singletons.has(key);
-
-const full = /quota|SQLITE_FULL|disk is full|no space left/i;
-const call = <A>(work: () => Promise<A>) =>
-  Effect.tryPromise({
-    try: work,
-    catch: (cause) =>
-      cause instanceof Error && full.test(cause.message)
-        ? StorageQuota.make({})
-        : StorageUnavailable.make({ reason: "Legacy capture storage unavailable. Retry." }),
-  }).pipe(Effect.uninterruptible);
+const singletons: ReadonlySet<string> = new Set([lost, newest]);
+export const isCaptureKey = (key: string) => Str.startsWith(prefix)(key) || singletons.has(key);
 const invalid = () =>
   StorageAborted.make({ reason: "Capture upgrade verification failed. Repair storage and retry." });
 const changed = () =>

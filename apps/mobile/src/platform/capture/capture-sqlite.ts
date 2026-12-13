@@ -7,8 +7,9 @@ import { checkVersion, statement, transaction } from "../../local/sqlite-store";
 import { fromMobilePromise, runMobileEffect } from "../../runtime/request-intent";
 import { bindCapture, type CaptureBinding } from "./capture-binding";
 import { type CaptureSource, importCaptures } from "./capture-import";
+import { lost } from "./capture-keys";
 import { captureLock } from "./capture-lock";
-import { captureRows, invalidCapture, lost, parseSlot, setValue, valueAt } from "./capture-rows";
+import { captureRows, invalidCapture, parseSlot, setValue, valueAt } from "./capture-rows";
 import { activeCaptureUserId, isCaptureEphemeral } from "./capture-session";
 
 type Database = SqlClient.SqlClient;

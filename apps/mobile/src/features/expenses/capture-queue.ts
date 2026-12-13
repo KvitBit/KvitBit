@@ -21,6 +21,7 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Str from "effect/String";
+import { unavailableRef } from "../../platform/capture/capture-keys";
 import { recordCaptureActivity } from "../../platform/capture/capture-session";
 import type { CaptureStorage } from "../../platform/capture/capture-storage-port";
 import type { SavedFile, TransferResult, UploadRequest } from "../../platform/transfer";
@@ -358,10 +359,12 @@ const matchesStoredReceipt = Effect.fn("CaptureQueue.matchesStoredReceipt")(func
   read: typeof readReceipt,
   receipt: CaptureFile,
 ) {
-  const actual = yield* fromMobilePromise(() => read(receipt.file)).pipe(
-    Effect.orElseSucceed(() => null),
-  );
-  return actual?.file.sha256 === receipt.file.sha256 && actual.file.size === receipt.file.size;
+  if (receipt.file.ref === unavailableRef(receipt.key)) return false;
+  const result = yield* Effect.result(fromMobilePromise(() => read(receipt.file)));
+  if (Result.isFailure(result))
+    return Schema.is(InvalidReceipt)(result.failure.cause) ? false : null;
+  const actual = result.success.file;
+  return actual.sha256 === receipt.file.sha256 && actual.size === receipt.file.size;
 });
 
 const uploadReceipt = Effect.fn("CaptureQueue.upload")(function* (
@@ -407,10 +410,11 @@ const attachReceipt = Effect.fn("CaptureQueue.attach")(function* (
     yield* finishReceipt(replay, receipt, { kind: "rejected", error });
     return true;
   }
-  if (!(yield* matchesStoredReceipt(replay.queue.read, receipt))) {
-    // Native files are app-owned, so a missing or altered file cannot recover; reject it alone.
-    // Legacy web reads can fail transiently and keep blocking the job instead.
-    if (replay.queue.storage.rows === undefined) {
+  const matches = yield* matchesStoredReceipt(replay.queue.read, receipt);
+  if (matches !== true) {
+    // Only confirmed missing or altered native files are terminal. Preserve
+    // the bytes after an I/O or hashing error and on legacy storage.
+    if (matches === null || replay.queue.storage.rows === undefined) {
       yield* failReplay(replay, UiError.unexpected());
       return false;
     }
@@ -660,10 +664,11 @@ interface DrainOptions {
 function canDrain(job: CaptureJob, options: DrainOptions) {
   if (job.submission === undefined) return false;
   const failure = job.submission.failure;
+  if (failure === undefined) return true;
   return (
-    failure?.kind !== "blocked" &&
-    failure?.kind !== "expired" &&
-    (failure?.kind !== "needsSignIn" || options.signedIn === true)
+    failure.kind !== "blocked" &&
+    failure.kind !== "expired" &&
+    (failure.kind !== "needsSignIn" || options.signedIn === true)
   );
 }
 
@@ -738,7 +743,8 @@ function withWorkspaceLock<Args extends unknown[], A>(
   return (access: CaptureAccess, ...args: Args) => {
     // Serialize each Workspace even if another principal's request is still in flight.
     const slot = access.scope.workspaceId;
-    const work = operation(queue, access, ...args);
+    const storage = queue.storage.select?.() ?? queue.storage;
+    const work = operation({ ...queue, storage }, access, ...args);
     return runQueueEffect(
       Effect.acquireUseRelease(
         Effect.sync(() => {
@@ -749,7 +755,7 @@ function withWorkspaceLock<Args extends unknown[], A>(
         }),
         (lock) =>
           lock.semaphore.withPermits(1)(
-            fromMobilePromise(() => queue.storage.lock(slot, () => runQueueEffect(work))),
+            fromMobilePromise(() => storage.lock(slot, () => runQueueEffect(work))),
           ),
         (lock) =>
           Effect.sync(() => {

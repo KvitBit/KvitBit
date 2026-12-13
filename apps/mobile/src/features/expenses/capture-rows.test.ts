@@ -206,7 +206,7 @@ function makeWorld(hooks: Hooks = quiet) {
         readReceipt(file, (ref) =>
           run(() => {
             const bytes = files.get(ref);
-            if (bytes === undefined) throw new Error("Missing receipt file");
+            if (bytes === undefined) return null;
             return bytes.slice();
           }),
         ),
@@ -381,6 +381,22 @@ describe("row-backed capture replay", () => {
       ["receipt-1.pdf", "Unexpected"],
     ]);
     expect(world.staged()).toEqual([]);
+  });
+
+  test("a temporary read failure keeps the original bytes and job", async () => {
+    const world = makeWorld();
+    const job = await world.stage(["a"]);
+    const faulty = makeCaptureQueue({
+      storage: world.storage,
+      saveBytes: () => run(() => "unused"),
+      removeBytes: () => run(() => undefined),
+      read: () => Promise.reject(new Error("temporary read error")),
+    });
+    await faulty.submit(access, world.network(), job.key, fields, noProgress);
+    const [remaining] = await world.start().load(scope);
+    expect(remaining?.files).toEqual(job.files);
+    expect(world.staged()).toHaveLength(1);
+    expect(world.server.uploadsSent).toEqual([]);
   });
 
   test("a stale worker cannot settle a job another worker already finished", async () => {

@@ -12,7 +12,7 @@ import type { SqliteLocks } from "./sqlite-lock-factory";
 
 const full = /quota|SQLITE_FULL|disk is full|no space left/i;
 const marker = "kvitbit-native:sqlite-import";
-const call = <A>(work: () => Promise<A>) =>
+export const legacyCall = <A>(work: () => Promise<A>) =>
   Effect.tryPromise({
     try: work,
     catch: (cause) =>
@@ -26,11 +26,11 @@ export interface ImportSource extends LegacySource {
   readonly mark: (phase: "frozen" | "sealed") => Effect.Effect<void, StorageError>;
 }
 export const legacySource: ImportSource = {
-  keys: call(() => AsyncStorage.getAllKeys()),
-  get: (key) => call(() => AsyncStorage.getItem(key)),
-  remove: (key) => call(() => AsyncStorage.removeItem(key)),
-  marker: call(() => AsyncStorage.getItem(marker)),
-  mark: (phase) => call(() => AsyncStorage.setItem(marker, phase)),
+  keys: legacyCall(() => AsyncStorage.getAllKeys()),
+  get: (key) => legacyCall(() => AsyncStorage.getItem(key)),
+  remove: (key) => legacyCall(() => AsyncStorage.removeItem(key)),
+  marker: legacyCall(() => AsyncStorage.getItem(marker)),
+  mark: (phase) => legacyCall(() => AsyncStorage.setItem(marker, phase)),
 };
 
 export const exclusive =

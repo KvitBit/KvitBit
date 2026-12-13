@@ -53,8 +53,9 @@ registerCapturePurgeHook({
 });
 
 const read = Effect.fn("ReceiptFiles.read")(function* (ref: string, limit: number) {
-  const { File } = yield* fs;
+  const { File, Paths } = yield* fs;
   const file = yield* tryPlatform(() => new File(ref));
+  if (!file.exists && Option.isSome(receiptPaths(Paths.document.uri).locate(ref))) return null;
   return file.size > limit ? null : yield* fromMobilePromise(() => file.bytes());
 });
 
@@ -75,8 +76,8 @@ const save = Effect.fn("ReceiptFiles.save")(function* (
   }
   if (!isSafeKey(key)) return yield* unsafeKey;
   const { Directory, File, Paths } = yield* fs;
-  const userSegment = activeCaptureUserId() ?? "anon";
-  if (!isSafeKey(userSegment)) return yield* unsafeKey;
+  const userSegment = activeCaptureUserId();
+  if (userSegment === null || !isSafeKey(userSegment)) return yield* unsafeKey;
   const userRoot = yield* tryPlatform(
     () => new Directory(Paths.document, RECEIPT_ROOT, userSegment),
   );
