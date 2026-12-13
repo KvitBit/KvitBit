@@ -2,17 +2,15 @@ import {
   type DocumentId,
   type DocumentSummary,
   type DocumentView,
-  IsoDate,
   type Locale,
   MoneyMath,
   type WorkspaceSummary,
 } from "@kvitbit/domain/contract";
-import { idempotencyHeaders } from "@kvitbit/ui-port/api";
-import { documentRowTitle, formatDate, formatMoney, parseIsoDate } from "@kvitbit/ui-port/format";
+import { documentRowTitle, formatDate, formatMoney } from "@kvitbit/ui-port/format";
 import type { LocalStoreShape } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
-import * as Str from "effect/String";
+import * as Result from "effect/Result";
 import { router } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
 import type { I18n } from "../../i18n/i18n-context";
@@ -37,7 +35,11 @@ import {
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { runFeatureEffect } from "../ui-effect";
 import { parseDocumentSummary, parseLineView, todayIsoPrague } from "./codecs";
-import { requestErrorText, useRequestMutation } from "./request-mutation";
+import { creditNoteErrorCopy, creditNoteValues } from "./credit-form";
+import { issueCredit, reviewFailure, useCreditReview } from "./credit-review";
+import { useRequestMutation } from "./request-mutation";
+import { TOTALS_ROWS } from "./server-preview";
+import { PreviewTotalsRows, ServerPreviewCard } from "./server-preview-view";
 
 function useCreditSourceQueries(
   workspaceId: WorkspaceSummary["id"],
@@ -77,9 +79,6 @@ function useCreditSourceQueries(
 
 export function CreditNoteCreatorScreen() {
   const { workspace } = useWorkspace();
-  const i18n = useI18n();
-  const { t, locale, local } = i18n;
-  const submit = useCreditNoteSubmission(workspace, i18n);
 
   const [selectedDocId, setSelectedDocId] = useState<DocumentId | null>(null);
   const [reason, setReason] = useState("");
@@ -87,8 +86,29 @@ export function CreditNoteCreatorScreen() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const values = creditNoteValues({
+    reason,
+    correctedOn,
+    mode: "full",
+    parsedLines: [],
+    quantities: {},
+  });
+  const { preview, review } = useCreditReview({
+    workspaceId: workspace.id,
+    documentId: selectedDocId,
+    values: Result.isSuccess(values) ? values.success : null,
+  });
+  const submit = useCreditSubmission({
+    workspace,
+    selectedDocId,
+    values,
+    review,
+    busy,
+    setBusy,
+    setError,
+  });
+  const { t, locale, local } = useI18n();
   const { issuedRemote, selectedDocRemote } = useCreditSourceQueries(workspace.id, selectedDocId);
-
   return (
     <Screen
       title={local({
@@ -105,9 +125,9 @@ export function CreditNoteCreatorScreen() {
           kind="filled"
           label={t("documents.creditNote.submit")}
           busy={busy}
-          disabled={selectedDocId === null}
+          disabled={selectedDocId === null || (Result.isSuccess(values) && review === null)}
           testID="credit-note-create-submit"
-          onPress={() => submit({ selectedDocId, reason, correctedOn, setBusy, setError })}
+          onPress={() => submit()}
         />
       }
     >
@@ -162,94 +182,11 @@ export function CreditNoteCreatorScreen() {
           placeholder="YYYY-MM-DD"
         />
       </Card>
+      <ServerPreviewCard preview={preview} rows={TOTALS_ROWS} testID="credit-note-preview">
+        {(value) => <PreviewTotalsRows totals={value.totals} testID="credit-note-preview" />}
+      </ServerPreviewCard>
     </Screen>
   );
-}
-
-function useCreditNoteSubmission(workspace: WorkspaceSummary, i18n: I18n) {
-  const { t, local, text: resolveText } = i18n;
-  const runMutation = useRequestMutation(workspace.id);
-  const overlay = useOverlay();
-
-  return Effect.fn("submit")(function* ({
-    selectedDocId,
-    reason,
-    correctedOn,
-    setBusy,
-    setError,
-  }: {
-    readonly selectedDocId: DocumentId | null;
-    readonly reason: string;
-    readonly correctedOn: string;
-    readonly setBusy: (busy: boolean) => void;
-    readonly setError: (error: string | null) => void;
-  }) {
-    if (selectedDocId === null) {
-      setError(
-        local({
-          cs: "Vyberte původní doklad.",
-          en: "Select the original document.",
-          pl: "Wybierz dokument pierwotny.",
-          sk: "Vyberte pôvodný doklad.",
-          uk: "Виберіть початковий документ.",
-          vi: "Chọn chứng từ gốc.",
-        }),
-      );
-      return;
-    }
-    if (Str.trim(reason) === "") {
-      setError(
-        local({
-          cs: "Zadejte důvod opravy.",
-          en: "Enter a correction reason.",
-          pl: "Wpisz przyczynę korekty.",
-          sk: "Zadajte dôvod opravy.",
-          uk: "Введіть причину коригування.",
-          vi: "Nhập lý do điều chỉnh.",
-        }),
-      );
-      return;
-    }
-    if (Str.trim(correctedOn) !== "" && parseIsoDate(correctedOn) === undefined) {
-      setError(
-        local({
-          cs: "Použijte formát RRRR-MM-DD.",
-          en: "Use YYYY-MM-DD format.",
-          pl: "Użyj formatu RRRR-MM-DD.",
-          sk: "Použite formát RRRR-MM-DD.",
-          uk: "Використовуйте формат РРРР-ММ-ДД.",
-          vi: "Dùng định dạng YYYY-MM-DD.",
-        }),
-      );
-      return;
-    }
-    setBusy(true);
-    setError(null);
-    const correction = { reason: Str.trim(reason), lines: "full" as const };
-    const payload =
-      Str.trim(correctedOn) === ""
-        ? correction
-        : { ...correction, correctedOn: IsoDate.make(correctedOn) };
-    const res = yield* fromMobilePromise(() =>
-      runMutation(`documents.correct:${selectedDocId}`, payload, (api, key) =>
-        api.documents.correct({
-          params: { workspaceId: workspace.id, documentId: selectedDocId },
-          headers: idempotencyHeaders(key),
-          payload,
-        }),
-      ),
-    );
-    setBusy(false);
-    if (res._tag === "Err") {
-      setError(requestErrorText(res.error, { local, text: resolveText }));
-      return;
-    }
-    overlay.toast(t("documents.creditNote.issued", { number: res.value.number ?? "" }));
-    navigate(
-      { _tag: "Document", ws: workspace.slug, id: res.value.id, tab: "preview" },
-      { replace: true },
-    );
-  }, runFeatureEffect);
 }
 
 function CreditSourceList({
@@ -343,4 +280,54 @@ function CreditSourceLines({
 function leaveCreditNoteCreator(workspaceSlug: WorkspaceSummary["slug"]) {
   if (router.canGoBack()) router.back();
   else navigate({ _tag: "Documents", ws: workspaceSlug, query: {} }, { replace: true });
+}
+
+function useCreditSubmission({
+  workspace,
+  selectedDocId,
+  values,
+  review,
+  busy,
+  setBusy,
+  setError,
+}: {
+  workspace: WorkspaceSummary;
+  selectedDocId: DocumentId | null;
+  values: ReturnType<typeof creditNoteValues>;
+  review: ReturnType<typeof useCreditReview>["review"];
+  busy: boolean;
+  setBusy: (busy: boolean) => void;
+  setError: (message: string | null) => void;
+}) {
+  const i18n = useI18n();
+  const { t, local } = i18n;
+  const runMutation = useRequestMutation(workspace.id);
+  const overlay = useOverlay();
+  return Effect.fn("submitCreditNote")(function* () {
+    if (Result.isFailure(values)) {
+      setError(local(creditNoteErrorCopy[values.failure]));
+      return;
+    }
+    if (selectedDocId === null || review === null || busy) return;
+    setBusy(true);
+    setError(null);
+    const res = yield* fromMobilePromise(() =>
+      issueCredit({
+        runMutation,
+        params: { workspaceId: workspace.id, documentId: selectedDocId },
+        values: values.success,
+        revision: review.revision,
+      }),
+    );
+    setBusy(false);
+    if (res._tag === "Err") {
+      setError(reviewFailure({ error: res.error, review, i18n }));
+      return;
+    }
+    overlay.toast(t("documents.creditNote.issued", { number: res.value.number ?? "" }));
+    navigate(
+      { _tag: "Document", ws: workspace.slug, id: res.value.id, tab: "preview" },
+      { replace: true },
+    );
+  }, runFeatureEffect);
 }

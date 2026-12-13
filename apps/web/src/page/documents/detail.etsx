@@ -226,12 +226,10 @@ const CopyTable: Copy<
   | "dlgRemovePaySubmit"
   | "dlgFinalTitle"
   | "dlgFinalBody"
-  | "dlgFinalStale"
   | "dlgFinalSubmit"
   | "dlgIssueTitle"
   | "dlgIssueBody"
   | "dlgIssueSubmit"
-  | "toastSent"
   | "toastPaid"
   | "toastLocked"
   | "toastUnlocked"
@@ -348,12 +346,10 @@ const CopyTable: Copy<
     dlgRemovePaySubmit: "Odebrat platbu",
     dlgFinalTitle: "Vystavit vyúčtovací fakturu",
     dlgFinalBody: "Vystaví konečnou fakturu k této záloze a odečte zaplacené zálohy (§37a).",
-    dlgFinalStale: "Záloha se změnila. Před vystavením znovu zkontrolujte náhled faktury.",
     dlgFinalSubmit: "Vystavit vyúčtovací fakturu",
     dlgIssueTitle: "Vystavit koncept",
     dlgIssueBody: "Konceptu bude přiděleno číslo z číselné řady a doklad bude vystaven.",
     dlgIssueSubmit: "Vystavit doklad",
-    toastSent: "E-mail byl zařazen k odeslání.",
     toastPaid: "Platba byla zaznamenána.",
     toastLocked: "Doklad byl uzamčen.",
     toastUnlocked: "Doklad byl odemčen.",
@@ -470,12 +466,10 @@ const CopyTable: Copy<
     dlgRemovePaySubmit: "Remove payment",
     dlgFinalTitle: "Issue final invoice",
     dlgFinalBody: "Issues the final invoice for this proforma and deducts paid advances (§37a).",
-    dlgFinalStale: "The proforma changed. Review the invoice preview again before issuing.",
     dlgFinalSubmit: "Issue final invoice",
     dlgIssueTitle: "Issue draft",
     dlgIssueBody: "Assigns the next number from the numbering series and issues this document.",
     dlgIssueSubmit: "Issue document",
-    toastSent: "Email queued for delivery.",
     toastPaid: "Payment recorded.",
     toastLocked: "Document locked.",
     toastUnlocked: "Document unlocked.",
@@ -593,12 +587,10 @@ const CopyTable: Copy<
     dlgFinalTitle: "Wystaw fakturę końcową",
     dlgFinalBody:
       "Wystawia fakturę końcową do tej faktury proforma i odlicza wpłacone zaliczki (§37a).",
-    dlgFinalStale: "Pro forma uległa zmianie. Przed wystawieniem ponownie sprawdź podgląd faktury.",
     dlgFinalSubmit: "Wystaw fakturę końcową",
     dlgIssueTitle: "Wystaw wersję roboczą",
     dlgIssueBody: "Dokument otrzyma kolejny numer z serii numeracji i zostanie wystawiony.",
     dlgIssueSubmit: "Wystaw dokument",
-    toastSent: "E-mail dodano do kolejki wysyłki.",
     toastPaid: "Płatność zarejestrowana.",
     toastLocked: "Dokument zablokowany.",
     toastUnlocked: "Dokument odblokowany.",
@@ -716,13 +708,10 @@ const CopyTable: Copy<
     dlgFinalTitle: "Vystaviť vyúčtovaciu faktúru",
     dlgFinalBody:
       "Vystaví vyúčtovaciu faktúru k tejto zálohovej faktúre a odpočíta uhradené zálohy (§37a).",
-    dlgFinalStale:
-      "Zálohová faktúra sa zmenila. Pred vystavením znova skontrolujte náhľad faktúry.",
     dlgFinalSubmit: "Vystaviť vyúčtovaciu faktúru",
     dlgIssueTitle: "Vystaviť koncept",
     dlgIssueBody: "Konceptu sa pridelí číslo z číselného radu a doklad sa vystaví.",
     dlgIssueSubmit: "Vystaviť doklad",
-    toastSent: "E-mail bol zaradený na odoslanie.",
     toastPaid: "Platba bola zapísaná.",
     toastLocked: "Doklad bol uzamknutý.",
     toastUnlocked: "Doklad bol odomknutý.",
@@ -841,13 +830,11 @@ const CopyTable: Copy<
     dlgFinalTitle: "Виставити підсумковий рахунок",
     dlgFinalBody:
       "Виставляє підсумковий рахунок до цієї проформи та вираховує вже сплачені аванси (§37a).",
-    dlgFinalStale: "Проформа змінилася. Перед виставленням ще раз перегляньте рахунок.",
     dlgFinalSubmit: "Виставити підсумковий рахунок",
     dlgIssueTitle: "Виставити чернетку",
     dlgIssueBody:
       "Документу буде присвоєно наступний номер із серії нумерації, і його буде виставлено.",
     dlgIssueSubmit: "Виставити документ",
-    toastSent: "Лист поставлено в чергу на надсилання.",
     toastPaid: "Платіж записано.",
     toastLocked: "Документ заблоковано.",
     toastUnlocked: "Документ розблоковано.",
@@ -965,12 +952,10 @@ const CopyTable: Copy<
     dlgFinalTitle: "Phát hành hóa đơn quyết toán",
     dlgFinalBody:
       "Phát hành hóa đơn quyết toán cho hóa đơn chiếu lệ này và khấu trừ các khoản tạm ứng đã thanh toán (§37a).",
-    dlgFinalStale: "Hóa đơn tạm tính đã thay đổi. Hãy xem lại bản xem trước trước khi phát hành.",
     dlgFinalSubmit: "Phát hành hóa đơn quyết toán",
     dlgIssueTitle: "Phát hành bản nháp",
     dlgIssueBody: "Chứng từ sẽ được cấp số tiếp theo trong dãy đánh số và được phát hành.",
     dlgIssueSubmit: "Phát hành chứng từ",
-    toastSent: "Email đã được đưa vào hàng đợi gửi.",
     toastPaid: "Đã ghi nhận thanh toán.",
     toastLocked: "Đã khóa chứng từ.",
     toastUnlocked: "Đã mở khóa chứng từ.",
@@ -1020,13 +1005,15 @@ const SendPreview = Schema.Struct({
   armsReminders: Schema.Boolean,
 });
 
-/** Server-calculated preview shown in the send, final invoice and credit note dialogs. */
+/** Reviewed preview, including the displayed source document for cancellation. */
 const DialogPreview = Schema.Union([
   Schema.TaggedStruct("Send", { email: SendPreview }),
   Schema.TaggedStruct("Document", { doc: DocumentView }),
 ]);
 type DialogPreview = typeof DialogPreview.Type;
 type PreviewDialog = "send" | "final" | "correct";
+const reviewsDocument = (dialog: typeof ActiveDialog.Type) =>
+  dialog === "final" || dialog === "correct" || dialog === "cancel";
 const isPreviewDialog = (d: typeof ActiveDialog.Type): d is PreviewDialog =>
   d === "send" || d === "final" || d === "correct";
 const PREVIEW_DEBOUNCE_MS = 300;
@@ -1416,6 +1403,16 @@ const requestDialogPreview = (
 ): PageReturn<Model, Message> => {
   const seq = model.dialogPreviewSeq + 1;
   const dialog = model.activeDialog;
+  // Keep the displayed source fixed even if the cache refreshes while the user types.
+  const source = Remote.dataOf(model.detail);
+  if (dialog === "cancel" && source !== undefined)
+    return {
+      model: {
+        ...model,
+        dialogPreviewSeq: seq,
+        dialogPreview: { _tag: "Loaded", seq, data: { _tag: "Document", doc: source.doc } },
+      },
+    };
   const ready =
     ws !== null &&
     isPreviewDialog(dialog) &&
@@ -1482,7 +1479,11 @@ const writeSend = (
             headers,
             payload,
           }),
-        (): Message => Message.ActionSucceeded({ toast: txt(locale, "toastSent"), reload: true }),
+        (): Message =>
+          Message.ActionSucceeded({
+            toast: translator(locale).t("documents.send.queued"),
+            reload: true,
+          }),
         (failure): Message => Message.ActionFailed({ failure }),
       ),
     ],
@@ -1601,6 +1602,8 @@ const writeCancel = (
   headers: ReturnType<typeof idempotencyHeaders>,
   locale: PageContext["locale"],
 ) => {
+  const revision = model.pendingRevision;
+  if (revision === null) return { model: { ...model, busy: false } };
   const reason = Str.trim(model.reasonText);
   return {
     model: base,
@@ -1611,7 +1614,7 @@ const writeCancel = (
         (c) =>
           c.documents.cancel({
             params: { workspaceId: ws.id, documentId: route.id },
-            headers,
+            headers: { ...headers, ...ifMatch(revision) },
             payload: { reason },
           }),
         (): Message =>
@@ -1633,6 +1636,8 @@ const writeCorrect = (
   headers: ReturnType<typeof idempotencyHeaders>,
   locale: PageContext["locale"],
 ) => {
+  const revision = model.pendingRevision;
+  if (revision === null) return { model: { ...model, busy: false } };
   const reason = Str.trim(model.reasonText);
   return {
     model: base,
@@ -1643,7 +1648,7 @@ const writeCorrect = (
         (c) =>
           c.documents.correct({
             params: { workspaceId: ws.id, documentId: route.id },
-            headers,
+            headers: { ...headers, ...ifMatch(revision) },
             payload: { reason, lines: "full" },
           }),
         (creditNote): Message =>
@@ -1734,7 +1739,7 @@ const confirmedRevision = (
 ) => {
   if (action === "issue" || action === "payment") return bundle?.doc.revision ?? null;
   const preview = Remote.dataOf(model.dialogPreview);
-  return action === "final" && preview?._tag === "Document" ? preview.doc.revision : null;
+  return reviewsDocument(action) && preview?._tag === "Document" ? preview.doc.revision : null;
 };
 
 const startIdempotentWrite = (
@@ -2014,7 +2019,7 @@ const detailActionHandlers = (
 const onClosedDialog = (model: Model, ws: PageContext["workspace"]) =>
   model.busy
     ? { model }
-    : model.pendingAction === "final"
+    : reviewsDocument(model.pendingAction)
       ? { model: { ...model, activeDialog: null } }
       : requestDialogPreview(
           {
@@ -2050,6 +2055,20 @@ const onCopiedShare = (
   ),
 });
 
+const refreshReviewedDocument = (model: Model, ctx: PageContext): PageReturn<Model, Message> => {
+  const dialogError = translator(ctx.locale).t(
+    model.activeDialog === "final"
+      ? "documents.settlement.staleFinal"
+      : "documents.settlement.staleDocument",
+  );
+  if (model.activeDialog !== "cancel")
+    return requestDialogPreview({ ...model, dialogError }, ctx.workspace, false);
+  const next = { ...model, dialogError, dialogPreview: Remote.idle };
+  return ctx.workspace === null
+    ? { model: next }
+    : reloadDetail(next, ctx.workspace.id, model.route.id, "networkFirst");
+};
+
 const onActionFailed = (
   model: Model,
   ctx: PageContext,
@@ -2067,12 +2086,8 @@ const onActionFailed = (
     pendingAction: keep ? model.pendingAction : null,
     pendingRevision: keep ? model.pendingRevision : null,
   };
-  if (failure.staleRevision && model.activeDialog === "final")
-    return requestDialogPreview(
-      { ...next, dialogError: txt(ctx.locale, "dlgFinalStale") },
-      ctx.workspace,
-      false,
-    );
+  if (failure.staleRevision && reviewsDocument(model.activeDialog))
+    return refreshReviewedDocument(next, ctx);
   if (failure.staleRevision && model.activeDialog === "payment" && ctx.workspace !== null)
     return reloadDetail(next, ctx.workspace.id, model.route.id, "networkFirst");
   return {
@@ -2106,7 +2121,8 @@ const submitIdempotentWrite = (
   if ((action === "cancel" || action === "correct") && Str.trim(model.reasonText) === "") {
     return { model };
   }
-  if (isPreviewDialog(action) && model.dialogPreview._tag !== "Loaded") return { model };
+  if ((action === "send" || reviewsDocument(action)) && model.dialogPreview._tag !== "Loaded")
+    return { model };
   return startIdempotentWrite(model, action, ctx.workspace, model.route, bundle, ctx.locale);
 };
 
@@ -2176,7 +2192,7 @@ const onOpenedDialog = (
   if (dlg === null || !canOpen(dlg)) return { model };
   if (dlg === "payment" && ws !== null && model.pendingAction === null)
     return openPayment(model, ws.id);
-  if (model.pendingAction === "final") return { model: { ...model, activeDialog: dlg } };
+  if (reviewsDocument(model.pendingAction)) return { model: { ...model, activeDialog: dlg } };
   if (model.pendingAction === dlg)
     return requestDialogPreview({ ...model, activeDialog: dlg }, ws, false);
   return requestDialogPreview(
@@ -2811,6 +2827,9 @@ const renderDialogCancel = (
     alert={true}
     body={[
       ...err,
+      model.dialogPreview._tag === "Idle"
+        ? renderPreviewSkeleton(3)
+        : renderDialogPreview(send, locale, model),
       <TextField
         disabled={fieldsDisabled}
         id="cancel-reason"
@@ -2826,7 +2845,7 @@ const renderDialogCancel = (
         label={txt(locale, "dlgCancelSubmit")}
         onClick={send(Message.SubmittedCancel())}
         variant="danger"
-        disabled={model.detail._tag !== "Loaded" || Str.trim(model.reasonText) === ""}
+        disabled={!previewReady(model) || Str.trim(model.reasonText) === ""}
         busy={model.busy}
       />,
     ]}

@@ -341,9 +341,12 @@ describe("palette runners", () => {
     expect(outcome).toMatchObject({ _tag: "Done", toast: "Payment recorded", refresh: true });
   });
 
-  test("final invoice opens the preview for confirmation without issuing", async () => {
+  test.each([
+    { id: "document.finalInvoice", dialog: "final" },
+    { id: "document.cancel", dialog: "cancel" },
+  ] as const)("%s opens the detail dialog without writing", async ({ id, dialog }) => {
     const seen = answering(() => jsonDocument(sampleProforma));
-    const outcome = await run(request({ id: "document.finalInvoice", subject: issuedDoc }));
+    const outcome = await run(request({ id, subject: issuedDoc }));
     expect(seen).toEqual([]);
     expect(outcome).toMatchObject({
       _tag: "Done",
@@ -352,7 +355,7 @@ describe("palette runners", () => {
         ws: ws.slug,
         id: DOC_ID,
         tab: "preview",
-        dialog: "final",
+        dialog,
       }),
     });
   });

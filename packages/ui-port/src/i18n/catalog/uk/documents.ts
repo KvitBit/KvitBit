@@ -177,8 +177,8 @@ export const documents = {
   "documents.send.body": "Повідомлення",
   "documents.send.attachPdf": "PDF додано як вкладення, а в листі є посилання для доступу.",
   "documents.send.submit": "Надіслати лист",
+  "documents.send.queued": "Лист поставлено в чергу на надсилання.",
   "documents.send.sent": "Лист надіслано на {email}",
-  "documents.send.queued": "Лист буде надіслано, щойно з’явиться з’єднання.",
 
   "documents.payment.title": "Записати платіж",
   "documents.payment.amount": "Отримана сума",
@@ -203,6 +203,10 @@ export const documents = {
   "documents.settlement.deductionPreview":
     "У підсумковому рахунку буде вираховано вже сплачену суму {amount}.",
   "documents.settlement.notPaidYet": "Підсумковий рахунок можна виставити після оплати проформи.",
+  "documents.settlement.staleDocument":
+    "Документ змінився. Перегляньте його ще раз перед підтвердженням.",
+  "documents.settlement.staleFinal":
+    "Проформа змінилася. Перед виставленням ще раз перегляньте рахунок.",
   "documents.settlement.finalIssued": "Підсумковий рахунок {number} виставлено",
 
   "documents.creditNote.title": "Коригувальний податковий документ до {number}",

@@ -45,7 +45,11 @@ A document payment form can save its amount and incomplete date as text, method 
 
 Keep free text, recipients, credentials, invitation details and access changes out of this store. Send, cancellation, correction, credit and final invoice dialogs, expense payments, tax and numbering settings and team actions keep unfinished fields in the current screen only. A draft invoice can use the existing queued draft edits, but issuance and its number still require a separate online decision.
 
-At confirmation, read current workspace membership from the server. For an existing document, fetch its current revision and check its contact and related documents against undrained edits as well as the original request. Check the session again after these reads. The server authorizes each operation. For a conditional payment, it checks the request key before comparing the revision under the target lock. This lets a lost reply replay and prevents a new key from applying to the old balance. Once a Proforma has a Final Invoice, record a conditional payment against the Final Invoice itself because only its revision advances. A changed document requires review, never automatic resubmission.
+At confirmation, read current workspace membership from the server. For an existing document, fetch its current revision and check its contact and related documents against undrained edits as well as the original request. For payment removal, verify the payment belongs to the selected document or expense using its live payment list. Check the session again after these reads. The server authorizes each operation.
+
+Send the reviewed revision when recording a payment, cancelling a document or issuing a Credit Note or Final Invoice. A preview is unsaved, so its revision identifies the source document. Crediting a Payment Tax Document also advances its Proforma revision under lock because the Final Invoice deductions can change without changing the amount due. Record a conditional payment against the Final Invoice directly once it exists.
+
+The server checks for a replay of the request key before comparing the revision under the target lock. This lets a lost reply replay and prevents a new key from applying to the old balance. A changed document requires review, never automatic resubmission.
 
 ### Confirmed state and the pending overlay
 

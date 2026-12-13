@@ -690,7 +690,12 @@ export const CancelResultCodec = Schema.Struct({
  * document already fully credited fail with `Conflict{illegal_transition}`.
  */
 export const cancel = Effect.fn("cancel")(
-  function* (caller: Caller, id: DocumentId, input: CancelInput, opts?: RequestOptions) {
+  function* (
+    caller: Caller,
+    id: DocumentId,
+    input: CancelInput,
+    opts?: RequestOptions & { readonly expectedRevision?: number },
+  ) {
     const { workspaceId } = yield* authorizeInWorkspace(caller, "document.cancel");
     const reason = yield* reasonOf(input.reason);
     return yield* withIdempotency(
@@ -708,7 +713,8 @@ export const cancel = Effect.fn("cancel")(
         const repo = yield* DocumentsRepo;
         const { today, at } = yield* now;
         // S4: a PTD's Proforma first; a PTD a live Final Invoice deducts waits for it (D8).
-        const { row, deductedBy } = yield* loadForCredit(workspaceId, id, true);
+        const source = yield* loadForCredit(workspaceId, id, true, opts?.expectedRevision);
+        const { row, deductedBy } = source;
         yield* guard(row, "cancel");
         if (deductedBy !== null) return yield* illegal();
         // A Credit Note is corrected by issuing another document, never cancelled.
@@ -734,7 +740,7 @@ export const cancel = Effect.fn("cancel")(
               (l) => l.id,
             ),
           );
-          const { original, creditNote } = yield* issueCreditNote(caller, row, {
+          const { original, creditNote } = yield* issueCreditNote(caller, source, {
             reason,
             issuedOn: today,
             correctedOn: on,

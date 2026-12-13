@@ -186,7 +186,20 @@ test("explicit confirmation requires current membership, revision and drained de
       expect(blockedRemoval).toMatchObject({ _tag: "PendingSync" });
       server.contacts.set(WS, { revision: 1, body: { contact: null, related: [] } });
       yield* remove(WS);
+      const expenseRemoval = guardConfirmation(engine, {
+        group: "payments",
+        endpoint: "remove",
+        method: "POST",
+        request: {
+          params: { workspaceId: WS, paymentId: "p-1" },
+          target: { expense: WS2 },
+          payload: { reason: "error" },
+        },
+      });
+      yield* expenseRemoval;
       livePayments.length = 0;
+      const missingExpensePayment = yield* Effect.flip(expenseRemoval);
+      expect(missingExpensePayment).toMatchObject({ _tag: "NotFound", entity: "Payment" });
       const mismatched = yield* Effect.flip(remove(WS));
       expect(mismatched).toMatchObject({ _tag: "NotFound", entity: "Payment" });
       yield* tab.store.paymentDraft(save);

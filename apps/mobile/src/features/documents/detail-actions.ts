@@ -20,7 +20,9 @@ import { fromMobilePromise } from "../../runtime/request-intent";
 import type { Overlay } from "../../ui/overlay-context";
 import { runFeatureEffect } from "../ui-effect";
 import { copyText } from "./clipboard";
-import type { CreditNoteFormValues, SendEmailFormValues } from "./modals";
+import type { CreditNoteFormValues } from "./credit-form";
+import { issueCredit, type ReviewedRevision, reviewFailure } from "./credit-review";
+import type { SendEmailFormValues } from "./modals";
 import {
   requestErrorText,
   type useRequestMutation,
@@ -251,6 +253,7 @@ const handleCancel = Effect.fn("handleCancel")(function* (
   context: DetailActionContext,
   doc: DocumentView,
   values: { readonly reason: string; readonly on?: DocumentView["dates"]["issuedOn"] },
+  review: ReviewedRevision,
 ) {
   const {
     workspace,
@@ -269,17 +272,17 @@ const handleCancel = Effect.fn("handleCancel")(function* (
   const reason = { reason: values.reason };
   const payload = values.on === undefined ? reason : { ...reason, on: values.on };
   const result = yield* fromMobilePromise(() =>
-    runMutation(`documents.cancel:${doc.id}`, payload, (api, key) =>
+    runMutation(`documents.cancel:${doc.id}`, { payload, revision: review.revision }, (api, key) =>
       api.documents.cancel({
         params: { workspaceId: workspace.id, documentId: doc.id },
-        headers: idempotencyHeaders(key),
+        headers: { ...ifMatchHeaders(review.revision), ...idempotencyHeaders(key) },
         payload,
       }),
     ),
   );
   setBusyAction(null);
   if (result._tag === "Err") {
-    reportError(requestErrorText(result.error, i18n));
+    reportError(reviewFailure({ error: result.error, review, i18n }));
     return;
   }
   setActiveDialog(null);
@@ -305,14 +308,6 @@ export const sendPayload = (values: SendEmailFormValues) => {
   return values.purpose === "document"
     ? { ...destination, reminders: values.reminders }
     : destination;
-};
-
-/** Shared by the credit note preview and the correction itself. */
-export const correctionPayload = (values: CreditNoteFormValues) => {
-  const correction = { reason: values.reason, lines: values.lines };
-  return values.correctedOn === undefined
-    ? correction
-    : { ...correction, correctedOn: values.correctedOn };
 };
 
 const handleIssueFinalInvoice = Effect.fn("handleIssueFinalInvoice")(function* (
@@ -376,16 +371,7 @@ const handleIssueFinalInvoice = Effect.fn("handleIssueFinalInvoice")(function* (
   if (result._tag === "Err") {
     if (describeError(result.error).staleRevision) {
       reloadDocument();
-      reportError(
-        local({
-          cs: "Zálohová faktura se změnila. Před vystavením znovu zkontrolujte náhled faktury.",
-          en: "The proforma changed. Review the invoice preview again before issuing.",
-          pl: "Pro forma uległa zmianie. Przed wystawieniem ponownie sprawdź podgląd faktury.",
-          sk: "Zálohová faktúra sa zmenila. Pred vystavením znova skontrolujte náhľad faktúry.",
-          uk: "Проформа змінилася. Перед виставленням ще раз перегляньте рахунок.",
-          vi: "Hóa đơn tạm tính đã thay đổi. Hãy kiểm tra lại hóa đơn trước khi phát hành.",
-        }),
-      );
+      reportError(t("documents.settlement.staleFinal"));
     } else {
       reportError(requestErrorText(result.error, i18n));
     }
@@ -405,6 +391,7 @@ const handleCreateCreditNote = Effect.fn("handleCreateCreditNote")(function* (
   context: DetailActionContext,
   doc: DocumentView,
   values: CreditNoteFormValues,
+  review: ReviewedRevision,
 ) {
   const {
     workspace,
@@ -420,19 +407,17 @@ const handleCreateCreditNote = Effect.fn("handleCreateCreditNote")(function* (
   const { t } = i18n;
   setBusyAction("creditNote");
   setActionError(null);
-  const payload = correctionPayload(values);
   const result = yield* fromMobilePromise(() =>
-    runMutation(`documents.correct:${doc.id}`, payload, (api, key) =>
-      api.documents.correct({
-        params: { workspaceId: workspace.id, documentId: doc.id },
-        headers: idempotencyHeaders(key),
-        payload,
-      }),
-    ),
+    issueCredit({
+      runMutation,
+      params: { workspaceId: workspace.id, documentId: doc.id },
+      values,
+      revision: review.revision,
+    }),
   );
   setBusyAction(null);
   if (result._tag === "Err") {
-    reportError(requestErrorText(result.error, i18n));
+    reportError(reviewFailure({ error: result.error, review, i18n }));
     return;
   }
   setActiveDialog(null);
@@ -503,7 +488,7 @@ const handleSendEmail = Effect.fn("handleSendEmail")(function* (
     reportError,
     reloadDocument,
   } = context;
-  const { local } = i18n;
+  const { t } = i18n;
   setBusyAction("send");
   setActionError(null);
   const payload = sendPayload(values);
@@ -523,16 +508,7 @@ const handleSendEmail = Effect.fn("handleSendEmail")(function* (
   }
   setActiveDialog(null);
   reloadDocument();
-  overlay.toast(
-    local({
-      cs: "E-mail byl zařazen k odeslání.",
-      en: "Email queued for delivery.",
-      pl: "E-mail dodano do kolejki wysyłki.",
-      sk: "E-mail bol zaradený na odoslanie.",
-      uk: "Лист поставлено в чергу на надсилання.",
-      vi: "Email đã được đưa vào hàng đợi gửi.",
-    }),
-  );
+  overlay.toast(t("documents.send.queued"));
 }, runFeatureEffect);
 
 const handleCreateShareLink = Effect.fn("handleCreateShareLink")(function* (

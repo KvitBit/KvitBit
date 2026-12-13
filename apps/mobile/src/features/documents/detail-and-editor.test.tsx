@@ -45,7 +45,7 @@ import { SignedInFixture, TestProviders } from "../../testing/providers";
 import { recordedOverlay } from "../../testing/recorded-overlay";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
 import { parseLineView } from "./codecs";
-import type { CreditNoteFormValues } from "./modals";
+import type { CreditNoteFormValues } from "./credit-form";
 import { reactEventHandler } from "./react-event.test-utils";
 import { uiShim } from "./test-ui-shim";
 
@@ -86,10 +86,10 @@ registerFakeTransfer(transferFake);
 
 const { DocumentQuickActions } = await import("./quick-actions");
 const { DocumentDetailScreen } = await import("./detail-screen");
-const { DocumentEditorScreen } = await import("./editor-screen");
+const { DocumentEditorScreen, CreditNoteCreatorScreen } = await import("./editor-screen");
 const { DocumentsListScreen } = await import("./list-screen");
 const { CreditNoteModal, RecordPaymentModal, SendEmailModal } = await import("./modals");
-const { correctionPayload } = await import("./detail-actions");
+
 const { default: DocumentNewRoute } = await import("../../../app/w/[ws]/documents/new/[kind]");
 const { default: DocumentEditRoute } = await import("../../../app/w/[ws]/documents/[id]/edit");
 
@@ -224,6 +224,7 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
   let server: ReturnType<typeof Bun.serve>;
   let wireDoc = makeWireDoc();
   const paymentId = "01930000-0000-7000-8000-000000000501";
+  let creditRevision = 7;
   let finalRevision = 7;
   let conflictRead: (() => Promise<Response>) | null = null;
   let calls: Array<{
@@ -325,10 +326,61 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
               }),
             );
           }
-          const kind = Str.endsWith("/credit-notes/preview")(url.pathname)
-            ? "credit_note"
-            : "invoice";
-          return Response.json(makeWireDoc({ kind, number: null, status: "draft" }));
+          if (Str.endsWith("/credit-notes/preview")(url.pathname)) {
+            const credit = makeWireDoc({
+              kind: "credit_note",
+              number: null,
+              status: "draft",
+              revision: creditRevision,
+            });
+            credit.totals.gross.amount = creditRevision === 7 ? "1210" : "605";
+            return Response.json(credit);
+          }
+          return Response.json(makeWireDoc({ kind: "invoice", number: null, status: "draft" }));
+        }
+        if (req.method === "GET" && Str.endsWith("/documents")(url.pathname)) {
+          return Response.json({
+            items: [
+              {
+                ...wireDoc,
+                contact: { id: CON_ID, name: "Beta s.r.o." },
+                ...wireDoc.dates,
+                total: wireDoc.totals.gross,
+              },
+            ],
+            nextCursor: null,
+          });
+        }
+        if (
+          req.method === "POST" &&
+          (Str.endsWith("/credit-notes")(url.pathname) || Str.endsWith("/cancel")(url.pathname))
+        ) {
+          const cancel = Str.endsWith("/cancel")(url.pathname);
+          if (dropNext === url.pathname) {
+            dropNext = null;
+            creditRevision += 1;
+            wireDoc = { ...wireDoc, revision: wireDoc.revision + 1 };
+            wireDoc.totals.gross.amount = "605";
+            return Response.json(
+              {
+                _tag: "PreconditionFailed",
+                currentRevision: cancel ? wireDoc.revision : creditRevision,
+              },
+              { status: 412 },
+            );
+          }
+          if (key === null) return new Response(null, { status: 400 });
+          const replay = committed.get(key);
+          if (replay === undefined) {
+            committed.set(
+              key,
+              makeWireDoc({ id: FINAL_ID, kind: "credit_note", number: "CN-2026-001" }),
+            );
+            return new Response(null, { status: 503 });
+          }
+          return cancel
+            ? Response.json({ document: wireDoc, creditNote: replay })
+            : Response.json(replay, { status: 201 });
         }
         if (req.method === "POST" && Str.endsWith("/deliveries")(url.pathname)) {
           return Response.json(
@@ -719,6 +771,7 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
     holdCreate = null;
     templateTerms = null;
     wireDoc = makeWireDoc();
+    creditRevision = 7;
     finalRevision = 7;
     mockParams = { id: DOC_ID };
   });
@@ -770,6 +823,81 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
         target: { value },
       });
     });
+
+  test.each(["correct", "creator", "cancel"] as const)(
+    "%s requires review after 412 and replays a lost response",
+    async (flow) => {
+      const creator = flow === "creator";
+      const cancel = flow === "cancel";
+      wireDoc = makeWireDoc({ kind: "invoice" });
+      const path = `/api/v1/workspaces/${WS_ID}/documents/${DOC_ID}/${cancel ? "cancel" : "credit-notes"}`;
+      const attempts = () => Arr.filter(calls, (c) => c.path === path);
+      const reasonId = creator
+        ? "credit-note-create-reason"
+        : cancel
+          ? "cancel-reason-input"
+          : "credit-note-reason";
+      const submit = creator
+        ? "credit-note-create-submit"
+        : cancel
+          ? "cancel-document-submit"
+          : "credit-note-submit";
+      const reason = () =>
+        root.container().querySelector<HTMLInputElement>(`[data-testid="${reasonId}"]`);
+      const total = () =>
+        root
+          .container()
+          .querySelector(`[data-testid="${cancel ? "cancel" : "credit-note"}-preview-total"]`)
+          ?.textContent;
+      if (creator) {
+        await show(<CreditNoteCreatorScreen />);
+        await waitFor(
+          () => root.container().querySelector(`[data-testid="credit-source-${DOC_ID}"]`) !== null,
+          "source invoice",
+        );
+        await act(() => {
+          reactEventHandler(
+            root.container().querySelector(`[data-testid="credit-source-${DOC_ID}"] button`),
+            "onClick",
+          )();
+        });
+      } else {
+        mockParams = { id: DOC_ID, dialog: flow };
+        await show(<DocumentDetailScreen />);
+      }
+      await waitFor(() => reason() !== null, "reason");
+      await change(reasonId, "Returned items");
+      await waitFor(() => Boolean(total()), "opening amounts");
+      dropNext = path;
+      await click(submit);
+      await waitFor(() => Str.includes("605")(total() ?? ""), "updated amounts");
+      expect(reason()?.value).toBe("Returned items");
+      expect(attempts()).toHaveLength(1);
+      expect(attempts()[0]?.ifMatch).toBe(cancel ? '"3"' : '"7"');
+      expect(attempts()[0]?.key).toBeTruthy();
+      await click(submit);
+      await waitFor(
+        () =>
+          committed.size === 1 &&
+          (creator
+            ? Str.includes("Please try again")(root.container().textContent ?? "")
+            : overlay.toasts.length >= 2),
+        "lost response",
+      );
+      expect(attempts()).toHaveLength(2);
+      expect(attempts()[1]?.ifMatch).toBe(cancel ? '"4"' : '"8"');
+      expect(attempts()[1]?.key).toBeTruthy();
+      expect(attempts()[1]?.key).not.toBe(attempts()[0]?.key);
+      expect(attempts()[1]?.body).toEqual(attempts()[0]?.body);
+      await click(submit);
+      await waitFor(
+        () => Arr.some(creator ? replaced : pushed, (href) => Str.includes(FINAL_ID)(href)),
+        "replayed",
+      );
+      expect(attempts()[2]).toEqual(attempts()[1]);
+      expect(committed.size).toBe(1);
+    },
+  );
 
   test("a failed correction preview can be retried without losing the reason or issuing credit", async () => {
     mockParams = { id: DOC_ID, dialog: "correct" };
@@ -826,12 +954,7 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
         doc={doc}
         parsedLines={parsedLines}
         busy={false}
-        previewCall={(values) => (api) =>
-          api.documents.previewCorrection({
-            params: { workspaceId: WS_ID, documentId: DOC_ID },
-            payload: correctionPayload(values),
-          })
-        }
+        workspaceId={WS_ID}
         onClose={() => undefined}
         onSubmit={onSubmit}
       />,

@@ -142,7 +142,7 @@ const lock = runner(
 );
 
 /**
- * Unlock and cancel need a reason. Without one (an older catalog without the `reason` step) the
+ * Unlock needs a reason. Without one (an older catalog without the `reason` step) the
  * command opens the document, whose dialog asks for it.
  */
 const unlock = runner(
@@ -156,32 +156,15 @@ const unlock = runner(
   }),
 );
 
-const cancel = runner(
-  Effect.fn("palette.document.cancel")(function* (request: RunRequest) {
-    const { ws, params } = yield* target(request);
-    const reason = yield* param(request, "reason", optional(text));
-    if (reason === undefined) return done({ navigate: detail(ws, params.documentId) });
-    const headers = idempotent(request);
-    const store = yield* LocalStore;
-    yield* store.online((c) => c.documents.cancel({ params, headers, payload: { reason } }));
-    return done({ toast: toast(request.locale, "cancelled"), refresh: true });
-  }),
-);
-
-const finalInvoice = runner(
-  Effect.fn("palette.document.finalInvoice")(function* (request: RunRequest) {
-    const { ws, doc } = yield* target(request);
-    return done({
-      navigate: href({
-        _tag: "Document",
-        ws: ws.slug,
-        id: doc.id,
-        tab: "preview",
-        dialog: "final",
-      }),
-    });
-  }),
-);
+const openConfirmation = (dialog: "cancel" | "final") =>
+  runner(
+    Effect.fn("palette.document.openConfirmation")(function* (request: RunRequest) {
+      const { ws, doc } = yield* target(request);
+      return done({
+        navigate: href({ _tag: "Document", ws: ws.slug, id: doc.id, tab: "preview", dialog }),
+      });
+    }),
+  );
 
 /** Creates the public link and copies it, so it can be pasted straight away. */
 const share = runner(
@@ -218,8 +201,8 @@ export const DOCUMENT_RUNNERS = {
   "document.recordPayment": recordPayment,
   "document.lock": lock,
   "document.unlock": unlock,
-  "document.cancel": cancel,
-  "document.finalInvoice": finalInvoice,
+  "document.cancel": openConfirmation("cancel"),
+  "document.finalInvoice": openConfirmation("final"),
   "document.share": share,
   "document.revokeShare": revokeShare,
 } satisfies Partial<Record<CommandId, Runner>>;

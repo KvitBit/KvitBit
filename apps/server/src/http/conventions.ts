@@ -14,6 +14,7 @@ import {
   PreconditionRequired,
   parseEntityTag,
   strongTag,
+  type WriteHeaders,
 } from "@kvitbit/api-contract";
 import {
   type Caller,
@@ -56,7 +57,7 @@ export const withRevision = Effect.fnUntraced(function* <A, E, R>(
   return yield* withEntityTag(ifMatch, run);
 });
 
-export const withEntityTag = Effect.fnUntraced(function* <A, E, R>(
+const withEntityTag = Effect.fnUntraced(function* <A, E, R>(
   ifMatch: EntityTag,
   run: (expectedRevision: number) => Effect.Effect<A, E, R>,
 ) {
@@ -80,6 +81,17 @@ export const requestOptions = (headers: {
   const key = headers["idempotency-key"];
   return key === undefined ? {} : { requestKey: RequestKey.make(key) };
 };
+
+/** Optional source precondition. Core resolves keyed retries before checking the locked row. */
+export const conditionalWrite = Effect.fnUntraced(function* <A, E, R>(
+  headers: typeof WriteHeaders.Type,
+  run: (opts: RequestOptions & { readonly expectedRevision?: number }) => Effect.Effect<A, E, R>,
+) {
+  const opts = requestOptions(headers);
+  const tag = headers["if-match"];
+  if (tag === undefined) return yield* run(opts);
+  return yield* withEntityTag(tag, (expectedRevision) => run({ ...opts, expectedRevision }));
+});
 
 /** Sets `Location` on the response (201 creates, section 3.2). `path` is absolute, e.g. `/api/v1/...`. */
 export const setLocation = (path: string) =>

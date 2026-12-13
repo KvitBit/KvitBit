@@ -5,7 +5,7 @@ import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as Predicate from "effect/Predicate";
-import { requestOptions, setLocation, withEntityTag } from "../conventions";
+import { conditionalWrite, setLocation } from "../conventions";
 import { jsonizeDocumentView } from "./documents/jsonize";
 import { jsonizePayment } from "./records/json";
 
@@ -22,14 +22,9 @@ export const PaymentsGroupLive = HttpApiBuilder.group(
     return handlers
       .handle("record", ({ params, headers, payload }) =>
         Effect.flatMap(RequestCaller, (caller) => {
-          const opts = requestOptions(headers);
-          const tag = headers["if-match"];
-          const record =
-            tag === undefined
-              ? payments.record(caller, payload, opts)
-              : withEntityTag(tag, (expectedRevision) =>
-                  payments.record(caller, payload, { ...opts, expectedRevision }),
-                );
+          const record = conditionalWrite(headers, (opts) =>
+            payments.record(caller, payload, opts),
+          );
           return record.pipe(
             Effect.map((result) => ({
               ...result,

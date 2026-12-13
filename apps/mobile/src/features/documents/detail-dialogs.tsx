@@ -4,7 +4,6 @@ import * as BigDecimal from "effect/BigDecimal";
 import type { I18n } from "../../i18n/i18n-context";
 import { type ContactSnapshotView, type LineItemView, parsePaymentView } from "./codecs";
 import {
-  correctionPayload,
   type DetailActions,
   type DetailDialog,
   type RemovingPayment,
@@ -119,11 +118,11 @@ export function DetailDialogs({
 
       <CancelDocumentModal
         visible={activeDialog === "cancel"}
-        numberLabel={numberLabel}
-        isTaxDocument={doc.taxDocument}
+        doc={doc}
+        workspaceId={workspace.id}
         busy={busyAction === "cancel"}
         onClose={closeDialog}
-        onSubmit={(values) => handleCancel(doc, values)}
+        onSubmit={(values, review) => handleCancel(doc, values, review)}
       />
 
       <CreditNoteModal
@@ -131,11 +130,9 @@ export function DetailDialogs({
         doc={doc}
         parsedLines={lines}
         busy={busyAction === "creditNote"}
-        previewCall={(values) => (api) =>
-          api.documents.previewCorrection({ params, payload: correctionPayload(values) })
-        }
+        workspaceId={workspace.id}
         onClose={closeDialog}
-        onSubmit={(values) => handleCreateCreditNote(doc, values)}
+        onSubmit={(values, review) => handleCreateCreditNote(doc, values, review)}
       />
 
       <UnlockDocumentModal

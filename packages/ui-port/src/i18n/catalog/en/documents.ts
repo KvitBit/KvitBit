@@ -167,8 +167,8 @@ export const documents = {
   "documents.send.body": "Message",
   "documents.send.attachPdf": "The PDF is attached and a share link is included.",
   "documents.send.submit": "Send email",
+  "documents.send.queued": "Email queued for delivery.",
   "documents.send.sent": "Email sent to {email}",
-  "documents.send.queued": "The email will be sent when you are back online.",
 
   "documents.payment.title": "Record payment",
   "documents.payment.amount": "Amount received",
@@ -192,6 +192,9 @@ export const documents = {
   "documents.settlement.issueFinal": "Issue final invoice",
   "documents.settlement.deductionPreview": "The final invoice deducts {amount} already paid.",
   "documents.settlement.notPaidYet": "The final invoice can be issued once the proforma is paid.",
+  "documents.settlement.staleDocument": "The document changed. Review it again before confirming.",
+  "documents.settlement.staleFinal":
+    "The proforma changed. Review the invoice preview again before issuing.",
   "documents.settlement.finalIssued": "Final invoice {number} issued",
 
   "documents.creditNote.title": "Credit note for {number}",

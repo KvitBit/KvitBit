@@ -205,19 +205,19 @@ export class DocumentsGroup extends HttpApiGroup.make("documents")
   .add(
     HttpApiEndpoint.post("cancel", "/:documentId/cancel", {
       params: DocParams,
-      headers: IdempotencyHeaders,
+      headers: WriteHeaders,
       payload: CancelInput,
       success: CancelResult,
-      error: CoreErrors,
+      error: [...CoreErrors, PreconditionFailed.schema],
     }).annotate(OpenApi.Summary, "Cancel a document"),
   )
   .add(
     HttpApiEndpoint.post("correct", "/:documentId/credit-notes", {
       params: DocParams,
-      headers: IdempotencyHeaders,
+      headers: WriteHeaders,
       payload: CorrectionInput,
       success: Created(DocumentView),
-      error: CoreErrors,
+      error: [...CoreErrors, PreconditionFailed.schema],
     })
       .annotate(OpenApi.Summary, "Issue a credit note")
       .annotate(Revisioned, true),

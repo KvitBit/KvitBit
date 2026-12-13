@@ -145,8 +145,8 @@ documents discardDraft DELETE {ws}/documents/:documentId 204 M
 documents issueDraft POST {ws}/documents/:documentId/issue 200 MIE
 documents lock POST {ws}/documents/:documentId/lock 200 E
 documents unlock POST {ws}/documents/:documentId/unlock 200 E
-documents cancel POST {ws}/documents/:documentId/cancel 200 I
-documents correct POST {ws}/documents/:documentId/credit-notes 201 IE
+documents cancel POST {ws}/documents/:documentId/cancel 200 Im
+documents correct POST {ws}/documents/:documentId/credit-notes 201 ImE
 documents issueFinalInvoice POST {ws}/documents/:documentId/final-invoice 201 ImE
 documents previewSend POST {ws}/documents/:documentId/deliveries/preview 200 -
 documents previewFinalInvoice POST {ws}/documents/:documentId/final-invoice/preview 200 -

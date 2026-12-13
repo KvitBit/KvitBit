@@ -13,6 +13,7 @@ import {
 import { createSend, renderActions } from "@kvitbit/effect-ui-jsx/runtime";
 import { Api } from "@kvitbit/ui-port";
 import type { PaymentDraft, PaymentDraftRequest } from "@kvitbit/ui-port/local";
+import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
@@ -21,6 +22,7 @@ import type { PaymentViewData } from "../../src/page/documents/shared.etsx";
 import { ctxFor, renderPath, WS } from "../support";
 import {
   DOC_ID,
+  jsonDocument,
   queuingStore,
   type RecordedWrite,
   runCommand,
@@ -133,6 +135,158 @@ describe("DocumentDetail page (Screen 11)", () => {
     expect(loaded.model.payAmount).toBe("14520");
     expect(Detail.title(loaded.model, ctx)).toBe("ZF-2026-0011");
   });
+
+  test("the palette final invoice route previews without issuing", async () => {
+    const destination = { ...route, dialog: "final" as const };
+    const ctx = ctxFor({ route: destination, locale: "en" });
+    const initial = Detail.init(destination, ctx);
+    const loaded = Detail.update(
+      initial.model,
+      Detail.Message.LoadedDetail({
+        seq: 1,
+        data: { doc: sampleProforma, pending: [] },
+      }),
+      ctx,
+    );
+    expect(loaded.model.activeDialog).toBe("final");
+    expect(loaded.commands).toHaveLength(2);
+    const paths: string[] = [];
+    const reply = await runCommand({
+      commands: loaded.commands?.slice(0, 1),
+      fetch: (request) => {
+        paths.push(new URL(request.url).pathname);
+        return jsonDocument({ ...sampleProforma, kind: "invoice", revision: 8 });
+      },
+    });
+    await runCommand({
+      commands: loaded.commands?.slice(1),
+      fetch: (request) => {
+        if (request.method !== "GET") paths.push(new URL(request.url).pathname);
+        return Response.json([]);
+      },
+    });
+    expect(paths).toEqual([expect.stringContaining("/final-invoice/preview")]);
+    const previewed = Detail.update(loaded.model, reply, ctx);
+    expect(previewed.model.dialogPreview._tag).toBe("Loaded");
+    expect(previewed.model.pendingAction).toBeNull();
+    expect(previewed.commands).toBeUndefined();
+  });
+
+  const reasonDialog = (dialog: "cancel" | "correct") => {
+    const doc = { ...sampleProforma, kind: "invoice" as const, revision: 7 };
+    const { model, update } = loadedDetail(doc);
+    const opened = update(model, Detail.Message.OpenedDialog({ dialog }));
+    const typed = update(opened.model, Detail.Message.ChangedReason({ value: "Discount" }));
+    const ready =
+      dialog === "correct"
+        ? update(
+            typed.model,
+            Detail.Message.LoadedDialogPreview({
+              seq: typed.model.dialogPreviewSeq,
+              data: { _tag: "Document", doc: { ...doc, kind: "credit_note", revision: 8 } },
+            }),
+          )
+        : typed;
+    const refreshed = update(ready.model, Detail.Message.CacheChanged());
+    const current = update(
+      refreshed.model,
+      Detail.Message.LoadedDetail({
+        seq: 2,
+        data: { doc: { ...doc, revision: 9 }, pending: [] },
+      }),
+    );
+    const submit =
+      dialog === "correct"
+        ? Detail.Message.SubmittedCreditNote()
+        : Detail.Message.SubmittedCancel();
+    const confirm = async (before: Detail.Model) => {
+      const mint = update(before, submit);
+      return update(mint.model, await runCommand({ commands: mint.commands }));
+    };
+    return { doc, update, submit, confirm, current: current.model };
+  };
+
+  test.each(["correct", "cancel"] as const)(
+    "%s requires renewed confirmation after 412",
+    async (dialog) => {
+      const { doc, update, submit, confirm, current } = reasonDialog(dialog);
+      const first = await confirm(current);
+      const headers: Headers[] = [];
+      const stale = update(
+        first.model,
+        await runCommand({
+          commands: first.commands,
+          fetch: (request) => {
+            headers.push(request.headers);
+            return Response.json(
+              { _tag: "PreconditionFailed", currentRevision: 10 },
+              { status: 412 },
+            );
+          },
+        }),
+      );
+      expect(headers[0]?.get("if-match")).toBe(dialog === "correct" ? '"8"' : '"7"');
+      expect(headers[0]?.get("idempotency-key")).toMatch(requestKeyPattern);
+      expect(stale.model.dialogError).toContain("Review it again");
+      expect(stale.model.pendingRequestKey).toBeNull();
+      expect(update(stale.model, submit).commands).toBeUndefined();
+      const paths: string[] = [];
+      const refreshed = update(
+        stale.model,
+        await runCommand({
+          commands: stale.commands,
+          fetch: (request) => {
+            paths.push(new URL(request.url).pathname);
+            return jsonDocument({
+              ...doc,
+              kind: dialog === "correct" ? "credit_note" : "invoice",
+              revision: 10,
+            });
+          },
+        }),
+      );
+      expect(paths).toEqual([
+        expect.stringContaining(dialog === "correct" ? "/credit-notes/preview" : `/${DOC_ID}`),
+      ]);
+      expect(refreshed.model.reasonText).toBe("Discount");
+      expect(refreshed.model.pendingAction).toBeNull();
+      expect(refreshed.model.busy).toBe(false);
+      const second = await confirm(refreshed.model);
+      expect(second.model.pendingRevision).toBe(10);
+      expect(second.model.pendingRequestKey).not.toBe(first.model.pendingRequestKey);
+    },
+  );
+
+  test.each(["correct", "cancel"] as const)(
+    "%s replays the reviewed write after a lost response",
+    async (dialog) => {
+      const { update, submit, confirm, current } = reasonDialog(dialog);
+      const first = await confirm(current);
+      const attempts: Request[] = [];
+      const loseReply = (request: Request): Response => {
+        attempts.push(request);
+        throw new TypeError("lost reply");
+      };
+      const failed = update(
+        first.model,
+        await runCommand({ commands: first.commands, fetch: loseReply }),
+      );
+      const closed = update(failed.model, Detail.Message.ClosedDialog());
+      const reopened = update(closed.model, Detail.Message.OpenedDialog({ dialog }));
+      expect(reopened.commands).toBeUndefined();
+      expect(reopened.model.dialogPreview).toEqual(current.dialogPreview);
+      const retry = update(reopened.model, submit);
+      await runCommand({ commands: retry.commands, fetch: loseReply });
+      expect(attempts).toHaveLength(2);
+      for (const attempt of attempts) {
+        expect(attempt.headers.get("if-match")).toBe(dialog === "correct" ? '"8"' : '"7"');
+        expect(attempt.headers.get("idempotency-key")).toBe(first.model.pendingRequestKey);
+      }
+      const bodies = await Promise.all(Arr.map(attempts, (attempt) => attempt.json()));
+      expect(bodies[0]).toMatchObject({ reason: "Discount" });
+      expect(bodies[1]).toEqual(bodies[0]);
+    },
+  );
 
   test("stale final invoice confirmation requires review of the new proforma revision", async () => {
     const { model, update } = loadedDetail(sampleProforma);
