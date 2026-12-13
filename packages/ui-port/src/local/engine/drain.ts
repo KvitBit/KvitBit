@@ -14,7 +14,7 @@ import { UiError } from "../../api/errors";
 import { CachePlanner } from "../cache";
 import { type IntentOutcome, OutboxReducer, type SettleEffect } from "../outbox";
 import type { LockOutcome, RecordConfirmations, ScopeStorage, SendResult } from "../ports";
-import { databaseName, type Intent, type StorageScope } from "../schema";
+import { databaseName, type Intent, isCreateKind, type StorageScope } from "../schema";
 import { INTENT_SPECS } from "../specs";
 import { isGettable } from "./codecs";
 import { type Engine, EngineContext } from "./context";
@@ -45,10 +45,9 @@ const confirmedRecords = (
     id,
     revision,
   };
+  const createIntentId = isCreateKind(intent.kind) ? intent.id : intent.createIntentId;
   const entry =
-    intent.createIntentId === undefined
-      ? acknowledgement
-      : { ...acknowledgement, createIntentId: intent.createIntentId };
+    createIntentId === undefined ? acknowledgement : { ...acknowledgement, createIntentId };
   return [...current.slice(-199), entry];
 };
 

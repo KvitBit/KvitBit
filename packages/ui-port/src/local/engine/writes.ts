@@ -111,22 +111,52 @@ const stampOpen = (storage: ScopeStorage, now: number) =>
     .updateLostAt((current) => (Option.isSome(current) ? current : Option.some(now)))
     .pipe(Effect.mapError(EngineContext.storageFailure));
 
-// A long drain can evict the create before its follower confirms. Only a
-// follower linked to this create can supply its server identity in that case.
-const matchingConfirmation = (
-  target: NonNullable<NewIntent["target"]>,
-  latest: RecordConfirmations[number] | undefined,
-  lookup: (key: string) => RecordConfirmations[number] | undefined,
-) => {
-  if (target._tag === "Server") return latest?.id === target.id ? latest : undefined;
-  if (latest?.createIntentId === target.intentId) return latest;
-  return lookup(target.intentId);
+// A retained follower can prove its original create even after the create
+// acknowledgement expires. Unrelated records and cached revisions never qualify.
+interface Predecessor {
+  readonly id: string;
+  readonly revision: number | null;
+  readonly createIntentId?: string | undefined;
+}
+
+const matchesTarget = (target: NonNullable<NewIntent["target"]>, row: Predecessor) =>
+  target._tag === "Pending" ? row.createIntentId === target.intentId : row.id === target.id;
+
+const queuedPredecessor = (
+  rows: readonly Intent[],
+  kind: IntentKind,
+  after: string | undefined,
+): Predecessor | undefined => {
+  const prior = Option.getOrUndefined(
+    Arr.findFirst(rows, (row) => row.id === after && row.kind === kind),
+  );
+  if (prior?.target?._tag !== "Server") return;
+  // enqueue chains behind this row and fills the revision only once it confirms.
+  return { id: prior.target.id, revision: null, createIntentId: prior.createIntentId };
 };
 
-// Lookup and enqueue share the transaction with settlement. A cache revision could
-// include someone else's update, so only follow this editor's exact predecessor.
-const followConfirmed = (
+const followRecord = (draft: NewIntent, previous: Predecessor): NewIntent => {
+  const server = { _tag: "Server", id: previous.id } as const;
+  const linked =
+    previous.createIntentId === undefined
+      ? draft
+      : { ...draft, createIntentId: previous.createIntentId };
+  const known = draft.expectedRevision;
+  const revision = previous.revision;
+  return {
+    ...linked,
+    target: server,
+    expectedRevision: known === null || revision === null ? revision : Math.max(known, revision),
+    aggregate:
+      draft.kind === "expenses.edit" ? aggregateKey.expense(server) : aggregateKey.item(server),
+  };
+};
+
+// Lookup and enqueue share the transaction with settlement. A predecessor may
+// have advanced from pending create to server target to confirmed since lookup.
+const followPredecessor = (
   draft: NewIntent,
+  rows: readonly Intent[],
   proofs: RecordConfirmations,
   after: string | undefined,
 ): NewIntent => {
@@ -138,20 +168,12 @@ const followConfirmed = (
     Option.getOrUndefined(
       Arr.findFirst(proofs, (row) => row.intentId === key && row.collection === collection),
     );
-  const confirmed = matchingConfirmation(target, lookup(after), lookup);
-  if (
-    confirmed === undefined ||
-    (draft.expectedRevision !== null && draft.expectedRevision >= confirmed.revision)
-  )
-    return draft;
-  const server = { _tag: "Server", id: confirmed.id } as const;
-  const linked = target._tag === "Pending" ? { ...draft, createIntentId: target.intentId } : draft;
-  return {
-    ...linked,
-    target: server,
-    expectedRevision: confirmed.revision,
-    aggregate: collection === "expenses" ? aggregateKey.expense(server) : aggregateKey.item(server),
-  };
+  const previous = queuedPredecessor(rows, draft.kind, after) ?? lookup(after);
+  if (previous !== undefined && matchesTarget(target, previous))
+    return followRecord(draft, previous);
+  if (target._tag === "Server") return draft;
+  const created = lookup(target.intentId);
+  return created?.createIntentId === target.intentId ? followRecord(draft, created) : draft;
 };
 
 /** Where admission ended: queued (or a duplicate), an orphan edit, or no queue to admit into. */
@@ -191,8 +213,9 @@ const enqueueIntent = <K extends IntentKind>(
     const admit = (storage: ScopeStorage) =>
       storage
         .updateOutbox((rows, proofs): readonly [ReadonlyArray<Intent>, Admission] => {
-          const draft = followConfirmed(
+          const draft = followPredecessor(
             initial,
+            rows,
             proofs,
             "afterIntentId" in input ? input.afterIntentId : undefined,
           );

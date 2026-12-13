@@ -222,3 +222,68 @@ for (const price of [true, false]) {
     );
   });
 }
+
+for (const confirmed of [false, true]) {
+  test(`restart keeps the latest expense after the create expires and its follower is ${confirmed ? "confirmed" : "in backoff"}`, async () => {
+    await run(
+      Effect.gen(function* () {
+        const { tab, origin, server, clock } = yield* setup();
+        yield* Effect.yieldNow;
+        yield* Ref.set(origin.online, false);
+        const created = yield* tab.store.write("expenses.record", {
+          workspaceId: WS,
+          payload: receipt,
+        });
+        if (created._tag !== "Queued") return yield* Effect.die("expected create");
+        const createIntentId = created.intent.id;
+        const pending = { pendingIntentId: createIntentId };
+        const replay = Effect.gen(function* () {
+          yield* Ref.set(origin.online, true);
+          yield* LocalEngine.drainAll(tab.engine);
+          yield* Ref.set(origin.online, false);
+        });
+        server.next.push(ok("record", 1));
+        if (confirmed) yield* replay;
+        const edit = yield* tab.store.write("expenses.edit", {
+          workspaceId: WS,
+          expenseId: confirmed ? "record" : pending,
+          expectedRevision: confirmed ? 1 : null,
+          afterIntentId: createIntentId,
+          payload: { note: "second" },
+        });
+        if (edit._tag !== "Queued") return yield* Effect.die("expected edit");
+        if (!confirmed) {
+          server.next.push({ _tag: "Network" });
+          yield* replay;
+        }
+        // Simulate eviction after the first edit learned the server id.
+        const storage = yield* tab.engine.persistence.open({ ...scope, userId: USER });
+        yield* storage.updateOutbox((current) => [current, undefined, []]);
+        if (confirmed) {
+          server.next.push(ok("record", 2));
+          yield* replay;
+        }
+        const last = yield* tab.store.write("expenses.edit", {
+          workspaceId: WS,
+          expenseId: pending,
+          expectedRevision: null,
+          afterIntentId: edit.intent.id,
+          payload: { note: "latest" },
+        });
+        expect(last._tag).toBe("Queued");
+        const reopened = yield* Fake.openTab(origin, server, clock);
+        yield* reopened.session.activate(USER);
+        const rows = yield* reopened.store.outbox(scope);
+        expect(rows.at(-1)).toMatchObject({
+          createIntentId,
+          target: { _tag: "Server", id: "record" },
+          expectedRevision: confirmed ? 2 : null,
+          payload: { note: "latest" },
+        });
+        expect(Arr.map(rows.slice(0, -1), (row) => row.state._tag)).toEqual(
+          confirmed ? [] : ["Backoff"],
+        );
+      }),
+    );
+  });
+}
