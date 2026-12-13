@@ -10,6 +10,7 @@ import { CachePlanner } from "../cache";
 import { LOOKUP_SCHEMAS, type LookupKind, type LookupRequest, type LookupValue } from "../lookups";
 import type { ScopeStorage } from "../ports";
 import { databaseName, type Intent, type Reply, type StorageScope } from "../schema";
+import { TemplateOverlay } from "../templateOverlay";
 import { type Engine, EngineContext } from "./context";
 import { Reads } from "./reads";
 import { type Dispatch, Sync } from "./sync";
@@ -59,6 +60,31 @@ const requireCurrent = Effect.fn("LocalEngine.requireCurrentLookup")(function* (
     return yield* Forbidden.make({ action: "workspace.read" });
 });
 
+const withPending = Effect.fn("LocalEngine.pendingLookups")(function* (
+  engine: Engine,
+  sent: Dispatch,
+  storage: ScopeStorage | null,
+  request: LookupRequest,
+  entries: Entries,
+) {
+  const entry = entries.templates;
+  if (
+    request.kind !== "templates" ||
+    request.policy === "serverOnly" ||
+    storage === null ||
+    entry === undefined ||
+    entry === null
+  )
+    return entries;
+  const intents = yield* storage.readOutbox.pipe(Effect.mapError(EngineContext.storageFailure));
+  yield* requireCurrent(engine, sent);
+  if (!(yield* Tracking.snapshotsAllowed(engine, sent.scope))) return yield* UiError.offline;
+  return {
+    ...entries,
+    templates: { ...entry, body: TemplateOverlay.overlayTemplates(entry.body, intents) },
+  };
+});
+
 const lookup = <K extends LookupKind>(
   engine: Engine,
   request: LookupRequest<K>,
@@ -77,7 +103,9 @@ const lookup = <K extends LookupKind>(
     const cached = yield* read(engine, scope, storage);
     yield* requireCurrent(engine, sent);
     if (cacheFirst && cached.entries[request.kind] !== undefined)
-      return yield* lookupValue(request.kind, cached.entries);
+      return yield* withPending(engine, sent, storage, request, cached.entries).pipe(
+        Effect.flatMap((values) => lookupValue(request.kind, values)),
+      );
     const work = refresh(engine, sent, storage, request);
     const entries = yield* locked(engine, scope, work).pipe(
       Effect.catchIf(
@@ -89,7 +117,9 @@ const lookup = <K extends LookupKind>(
       ),
     );
     yield* requireCurrent(engine, sent);
-    return yield* lookupValue(request.kind, entries);
+    return yield* withPending(engine, sent, storage, request, entries).pipe(
+      Effect.flatMap((values) => lookupValue(request.kind, values)),
+    );
   });
 
 const refresh = Effect.fn("LocalEngine.refreshLookups")(function* (
@@ -313,6 +343,10 @@ const sync = Effect.fn("LocalEngine.syncLookups")(
 
 const confirmedKind = (kind: Intent["kind"]) => {
   switch (kind) {
+    case "templates.create":
+    case "templates.update":
+    case "templates.removeSchedule":
+      return "templates";
     case "account.updatePreferences":
       return "preferences";
     case "workspace.updateSettings":
@@ -344,6 +378,19 @@ const confirmed = Effect.fn("LocalEngine.confirmedLookup")(
       if (storage === null) return {};
       const before = yield* read(engine, scope, storage);
       if (before.entries[kind] === null) return before.entries;
+      if (kind === "templates") {
+        const current = before.entries.templates;
+        if (current === undefined || current === null) return before.entries;
+        const body = TemplateOverlay.confirmTemplate(
+          current.body,
+          reply.body,
+          intent.kind === "templates.create",
+        );
+        if (body === current.body) return before.entries;
+        const entries = { ...before.entries, templates: { body, tag: "" } };
+        yield* persist(engine, sent, storage, before, entries, cursor).pipe(Effect.ignore);
+        return entries;
+      }
       const previous = revisionOf(before.entries[kind]?.body);
       const revision = revisionOf(reply.body);
       if (
@@ -364,4 +411,8 @@ const confirmed = Effect.fn("LocalEngine.confirmedLookup")(
 const syncWorkspace = (engine: Engine, id: string, maintenance?: "poll" | "repair") =>
   Sync.syncWorkspace(engine, id, maintenance).pipe(Effect.andThen(sync(engine, id)));
 
-export const Lookups = { lookup, sync, syncWorkspace, confirmed };
+// Keep the original dispatch so a session change during a 412 cannot refresh another account.
+const refreshConflict = (engine: Engine, sent: Dispatch, storage: ScopeStorage) =>
+  locked(engine, sent.scope, refresh(engine, sent, storage)).pipe(Effect.asVoid);
+
+export const Lookups = { refreshConflict, lookup, sync, syncWorkspace, confirmed };

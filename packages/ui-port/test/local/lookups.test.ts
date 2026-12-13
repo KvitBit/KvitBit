@@ -23,6 +23,7 @@ import {
   type LocalRemoteShape,
   pendingDraftInput,
   StorageQuota,
+  TemplateConflicts,
 } from "../../src/local";
 import { Fake, run, setup, USER, WS, WS2 } from "./support";
 
@@ -39,12 +40,13 @@ const preferences = (revision: number): AccountPreferences => ({
   },
 });
 const denied = { _tag: "Denied" } as const;
-const template = TemplateView.make({ name: "Saved", revision: 1, schedule: null });
+const template = TemplateView.make({ id: WS2, name: "Saved", revision: 1, schedule: null });
 const request = { kind: "templates", workspaceId: WS } as const;
 const fixture = Effect.gen(function* () {
-  const { tab, server, origin } = yield* setup();
+  const { tab, server, origin, clock } = yield* setup();
   const state = {
     revision: 1,
+    current: Option.none<TemplateView>(),
     denied: Boolean(false),
     profiles: Arr.empty<string | undefined>(),
     calls: 0,
@@ -67,7 +69,16 @@ const fixture = Effect.gen(function* () {
           ? denied
           : tags.templates === tag
             ? { _tag: "Current" }
-            : { _tag: "Fresh", tag, value: state.revision === 1 && id === WS ? [template] : [] };
+            : {
+                _tag: "Fresh",
+                tag,
+                value:
+                  id === WS
+                    ? state.revision === 1
+                      ? [template]
+                      : Option.toArray(state.current)
+                    : [],
+              };
         yield* state.delay;
         return {
           taxDefaults: denied,
@@ -93,6 +104,7 @@ const fixture = Effect.gen(function* () {
   return {
     server,
     origin,
+    clock,
     state,
     engine,
     session: LocalEngine.makeSession(engine),
@@ -456,52 +468,57 @@ test("concurrent lookup commits without locks cannot restore a revoked field", (
   expect(next.records.get("lookups/v1")).toMatchObject({ stale: true, body: null });
 });
 
-test("an in-flight cached lookup cannot return a denied template after quarantine", () =>
-  run(
-    Effect.gen(function* () {
-      const { engine, state, session, store, server } = yield* fixture;
-      yield* session.sync(WS);
-      const warmed = yield* store.lookup(request);
-      expect(warmed).toEqual([template]);
+test.each(["record", "outbox"])(
+  "a delayed %s read cannot return a denied template after quarantine",
+  (stage) =>
+    run(
+      Effect.gen(function* () {
+        const { engine, state, session, store, server } = yield* fixture;
+        yield* session.sync(WS);
+        const warmed = yield* store.lookup(request);
+        expect(warmed).toEqual([template]);
 
-      const entered = yield* Deferred.make<void>();
-      const resume = yield* Deferred.make<void>();
-      const delayed: LocalPersistenceShape = {
-        ...engine.persistence,
-        open: (owner) =>
-          engine.persistence.open(owner).pipe(
-            Effect.map((db) => ({
-              ...db,
-              readRecord: (collection, id) =>
-                collection === "lookups"
-                  ? Deferred.succeed(entered, undefined).pipe(
-                      Effect.andThen(Deferred.await(resume)),
-                      Effect.andThen(db.readRecord(collection, id)),
-                    )
-                  : db.readRecord(collection, id),
-            })),
-          ),
-      };
-      const pending = yield* LocalEngine.makeStore({ ...engine, persistence: delayed })
-        .lookup(request)
-        .pipe(Effect.result, Effect.forkScoped);
-      yield* Deferred.await(entered).pipe(Effect.timeout("5 seconds"));
-      const broken = rejectLookupWrites(engine.persistence, Effect.fail(StorageQuota.make({})));
-      state.denied = true;
-      const denial = yield* Effect.flip(
-        LocalEngine.makeStore({ ...engine, persistence: broken }).lookup({
-          ...request,
-          policy: "serverOnly",
-        }),
-      );
-      expect(denial._tag).toBe("Forbidden");
-      server.up = false;
-      expect((yield* Effect.flip(store.lookup(request)))._tag).toBe("Offline");
-      yield* Deferred.succeed(resume, undefined);
-      const result = yield* Fiber.join(pending);
-      expect(result).toMatchObject({ _tag: "Failure", failure: { _tag: "Offline" } });
-    }).pipe(Effect.scoped),
-  ));
+        const entered = yield* Deferred.make<void>();
+        const resume = yield* Deferred.make<void>();
+        const wait = Deferred.succeed(entered, undefined).pipe(
+          Effect.andThen(Deferred.await(resume)),
+        );
+        const delayed: LocalPersistenceShape = {
+          ...engine.persistence,
+          open: (owner) =>
+            engine.persistence.open(owner).pipe(
+              Effect.map((db) => ({
+                ...db,
+                readOutbox:
+                  stage === "outbox" ? Effect.andThen(wait, db.readOutbox) : db.readOutbox,
+                readRecord: (collection, id) =>
+                  stage === "record" && collection === "lookups"
+                    ? Effect.andThen(wait, db.readRecord(collection, id))
+                    : db.readRecord(collection, id),
+              })),
+            ),
+        };
+        const pending = yield* LocalEngine.makeStore({ ...engine, persistence: delayed })
+          .lookup(request)
+          .pipe(Effect.result, Effect.forkScoped);
+        yield* Deferred.await(entered).pipe(Effect.timeout("5 seconds"));
+        const broken = rejectLookupWrites(engine.persistence, Effect.fail(StorageQuota.make({})));
+        state.denied = true;
+        const denial = yield* Effect.flip(
+          LocalEngine.makeStore({ ...engine, persistence: broken }).lookup({
+            ...request,
+            policy: "serverOnly",
+          }),
+        );
+        expect(denial._tag).toBe("Forbidden");
+        server.up = false;
+        expect((yield* Effect.flip(store.lookup(request)))._tag).toBe("Offline");
+        yield* Deferred.succeed(resume, undefined);
+        const result = yield* Fiber.join(pending);
+        expect(result).toMatchObject({ _tag: "Failure", failure: { _tag: "Offline" } });
+      }).pipe(Effect.scoped),
+    ),
+);
 
 test("a peer sign-in during lookup cleanup cannot preserve a denied template", () =>
   run(
@@ -557,5 +574,160 @@ test("a peer sign-in before a lookup reply still clears newly denied data", () =
       server.up = false;
       const offline = yield* Effect.result(store.lookup(request));
       expect(offline).toMatchObject({ _tag: "Failure", failure: { _tag: "Offline" } });
+    }),
+  ));
+
+const templateScope = { _tag: "Workspace", workspaceId: WS } as const;
+const target = { workspaceId: WS, templateId: WS2, expectedRevision: 1 };
+const edit = (name: string) => ({
+  ...target,
+  payload: {
+    name,
+    kind: "invoice" as const,
+    contact: ContactId.make(WS),
+    lines: [{ description: "Work" }] as const,
+  },
+});
+test("offline template edits survive restart, overlay only the local lookup and chain confirmed revisions", () =>
+  run(
+    Effect.gen(function* () {
+      const { session, store, server, origin, clock } = yield* fixture;
+      yield* session.sync(WS);
+      server.up = false;
+      yield* store.write("templates.update", edit("First"));
+      yield* store.write("templates.update", edit("Last"));
+      const restarted = yield* Fake.openTab(origin, server, clock);
+      yield* restarted.session.activate(USER);
+      const pending = yield* restarted.store.lookup(request);
+      expect(pending).toMatchObject([{ name: "Last", revision: 1 }]);
+      server.up = true;
+      yield* clock.advance(60000);
+      for (const [name, revision] of [
+        ["First", 2],
+        ["Last", 3],
+      ] as const)
+        server.next.push({
+          _tag: "Ok",
+          id: WS2,
+          revision,
+          body: { name, revision, id: WS2, schedule: null },
+        });
+      yield* LocalEngine.drainAll(restarted.engine);
+      expect(Arr.map(Arr.takeRight(server.sent, 2), (i) => i.expectedRevision)).toEqual([1, 2]);
+      const remaining = yield* restarted.store.outbox(templateScope);
+      expect(remaining).toEqual([]);
+      const confirmed = yield* restarted.store.lookup(request);
+      expect(confirmed).toMatchObject([{ name: "Last", revision: 3 }]);
+    }),
+  ));
+
+test("a concurrent schedule change stops removal, and discard leaves confirmed data intact", () =>
+  run(
+    Effect.gen(function* () {
+      const { session, store, server } = yield* fixture;
+      yield* session.sync(WS);
+      server.next.push({ _tag: "Http", status: 412, code: null, lostWorkspace: false });
+      const written = yield* store.write("templates.removeSchedule", target);
+      if (written._tag !== "Stale") throw new Error("expected conflict");
+      yield* store.resolve(templateScope, written.intent.id, null);
+      expect((yield* store.outbox(templateScope))[0]?.state._tag).toBe("Stale");
+      yield* store.discard(templateScope, written.intent.id);
+      const remaining = yield* store.outbox(templateScope);
+      expect(remaining).toEqual([]);
+      const confirmed = yield* store.lookup(request);
+      expect(confirmed).toEqual([template]);
+    }),
+  ));
+
+test("workspace revocation blocks queued template writes and wipes the overlay", () =>
+  run(
+    Effect.gen(function* () {
+      const { session, store, server } = yield* fixture;
+      yield* session.sync(WS);
+      server.next.push({ _tag: "Http", status: 404, code: null, lostWorkspace: true });
+      yield* store.write("templates.update", edit("Offline"));
+      expect((yield* store.outbox(templateScope))[0]?.state._tag).toBe("Blocked");
+      expect((yield* Effect.flip(store.lookup(request)))._tag).toBe("Forbidden");
+    }),
+  ));
+
+test("a pending template fences scheduling, issuance and archive only in its workspace", () =>
+  run(
+    Effect.gen(function* () {
+      const { engine, store, server } = yield* fixture;
+      server.up = false;
+      yield* store.write("templates.update", edit("Waiting"));
+      for (const endpoint of ["setSchedule", "resume", "use", "archive"]) {
+        const guard = (workspaceId: string) =>
+          LocalEngine.guard(engine, {
+            group: "templates",
+            endpoint,
+            method: endpoint === "setSchedule" ? "PUT" : "POST",
+            request: { params: { workspaceId, templateId: WS2 } },
+          });
+        const failure = yield* Effect.flip(guard(WS));
+        expect(failure._tag).toBe("PendingSync");
+        yield* guard(WS2);
+      }
+    }),
+  ));
+
+test("a revisionless acknowledgement drains in account scope after a lost response", () =>
+  run(
+    Effect.gen(function* () {
+      const { engine, store, server, clock } = yield* fixture;
+      server.up = false;
+      const queued = yield* store.write("notifications.markRead", { id: WS2 });
+      expect(queued._tag).toBe("Queued");
+      server.up = true;
+      yield* clock.advance(60000);
+      server.next.push({ _tag: "Ok", id: USER, revision: null, body: null });
+      yield* LocalEngine.drainAll(engine);
+      const remaining = yield* store.outbox({ _tag: "Account" });
+      expect(remaining).toEqual([]);
+      expect(Arr.map(server.sent, (i) => i.payload)).toEqual([WS2, WS2]);
+    }),
+  ));
+
+test("a rejected template update fetches the latest server record", () =>
+  run(
+    Effect.gen(function* () {
+      const { session, store, state, server, engine, clock } = yield* fixture;
+      yield* session.sync(WS);
+      server.up = false;
+      const queued = yield* store.write("templates.update", edit("My offline edit"));
+      expect(queued._tag).toBe("Queued");
+      state.current = Option.some(
+        TemplateView.make({ ...template, revision: 2, name: "Another device" }),
+      );
+      state.revision = 2;
+      server.up = true;
+      yield* clock.advance(60000);
+      server.next.push({ _tag: "Http", status: 412, code: null, lostWorkspace: false });
+      yield* LocalEngine.drainAll(engine);
+      const [stale] = yield* store.outbox(templateScope);
+      expect(stale).toMatchObject({
+        state: { _tag: "Stale" },
+        payload: { name: "My offline edit" },
+      });
+      const cached = yield* store.lookup(request);
+      expect(cached).toMatchObject([{ revision: 2, name: "Another device" }]);
+      if (stale === undefined) return yield* Effect.die("Missing conflict");
+      const fresh = yield* TemplateConflicts.read(store, WS);
+      expect(TemplateConflicts.compare(stale, fresh)).toMatchObject({
+        revision: 2,
+        canRetry: true,
+      });
+      const attached = [{ ...template, schedule: { pausedReason: null } }];
+      expect(TemplateConflicts.compare(stale, attached)?.canRetry).toBe(false);
+      const removal = { ...stale, kind: "templates.removeSchedule" } as const;
+      expect(TemplateConflicts.compare(removal, attached)).toMatchObject({
+        attempted: null,
+        canRetry: true,
+      });
+      expect(TemplateConflicts.compare(removal, fresh)?.canRetry).toBe(false);
+      state.denied = true;
+      const revoked = yield* TemplateConflicts.read(store, WS);
+      expect(TemplateConflicts.compare(stale, revoked)).toBeUndefined();
     }),
   ));

@@ -14,3 +14,4 @@ export { ExpenseSearch } from "./query-index";
 export * from "./schema";
 export * from "./specs";
 export * from "./store";
+export * from "./templateConflict";

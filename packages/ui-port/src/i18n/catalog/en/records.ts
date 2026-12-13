@@ -21,6 +21,8 @@ export const records = {
   "templates.schedule.autoSend": "Send automatically after issuing",
   "templates.schedule.nextDates": "Next three dates",
   "templates.schedule.periodText": "Period on the invoice: {period}",
+  "templates.conflict.current": "Current server version",
+  "templates.conflict.attempted": "Your change",
   "templates.schedule.detach": "Stop repeating",
   "templates.runs.title": "Run history",
   "templates.runs.empty": "No runs yet.",

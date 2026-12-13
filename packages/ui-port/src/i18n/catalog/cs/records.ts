@@ -22,6 +22,8 @@ export const records = {
   "templates.schedule.autoSend": "Po vystavení automaticky odeslat",
   "templates.schedule.nextDates": "Další tři termíny",
   "templates.schedule.periodText": "Období na faktuře: {period}",
+  "templates.conflict.current": "Aktuální verze na serveru",
+  "templates.conflict.attempted": "Vaše změna",
   "templates.schedule.detach": "Ukončit opakování",
   "templates.runs.title": "Historie běhů",
   "templates.runs.empty": "Zatím žádné běhy.",

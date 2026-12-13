@@ -2,7 +2,7 @@ import { UiSchema } from "@effect/ui";
 import { NotificationView, SystemNoticeView } from "@kvitbit/api-contract";
 import { NotificationId, WorkspaceId } from "@kvitbit/domain/contract";
 import { ViewModels } from "@kvitbit/ui-port";
-import { IntentKind } from "@kvitbit/ui-port/local";
+import { IntentKind, TemplateConflict } from "@kvitbit/ui-port/local";
 import * as Schema from "effect/Schema";
 import { Failure } from "./api";
 import { InitialPageData } from "./initial-data";
@@ -58,6 +58,7 @@ export const SyncIntent = Schema.Struct({
   scope: SyncScope,
   intentId: Schema.String,
   kind: IntentKind,
+  comparison: Schema.optionalKey(TemplateConflict),
   state: IntentStateTag,
   targetId: Schema.NullOr(Schema.String),
 });
@@ -155,10 +156,12 @@ export const Message = UiSchema.TaggedEnum({
   ClickedNotification: { id: NotificationId },
   ClickedMarkAllRead: {},
   MarkedRead: {},
+  QueuedMarkRead: {},
+  FailedMarkRead: { id: NotificationId },
   GotSyncStatus: { status: SyncStatus },
   ToggledSyncPanel: {},
   ClosedSyncPanel: {},
-  LoadedSyncIntents: { intents: Schema.Array(SyncIntent) },
+  LoadedSyncIntents: { sessionSeq: Schema.Int, intents: Schema.Array(SyncIntent) },
   ClickedDiscardIntent: { intent: SyncIntent },
   ClickedResolveIntent: { intent: SyncIntent },
   SettledSyncIntent: {},

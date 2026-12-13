@@ -6,7 +6,8 @@ import type { StorageScope } from "@kvitbit/ui-port/local";
  * an earlier one, because a database may skip any number of versions.
  */
 
-export const SCOPE_VERSION = 2;
+// v3 closes tabs that cannot decode the new intent kinds. Existing rows need no migration.
+export const SCOPE_VERSION = 3;
 
 export const STORES = {
   /** `CachedRecord`, keyed `[collection, id]`. */

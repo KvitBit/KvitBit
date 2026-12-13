@@ -17,6 +17,7 @@ import {
   Screen,
   SegmentedChoice,
 } from "../../ui";
+import { PendingWrites } from "../shared/pending-writes";
 import { workspaceName } from "./model";
 import { type Inbox, useInbox } from "./use-inbox";
 
@@ -58,7 +59,7 @@ function InboxBody(props: {
   const { t, text } = useI18n();
   const { inbox } = props;
   const { items, nextCursor } = inbox.page;
-  if (items.length === 0) {
+  if (items.length === 0 && nextCursor === null) {
     if (inbox.loading)
       return <ListSkeleton rows={4} showLeading={false} label={t("common.state.loading")} />;
     if (inbox.error !== null) return null;
@@ -119,6 +120,7 @@ export function InboxView(props: {
           action={{ label: t("common.action.retry"), onPress: inbox.reload }}
         />
       )}
+      <PendingWrites />
       <InboxBody inbox={inbox} workspaces={props.workspaces} />
     </Screen>
   );

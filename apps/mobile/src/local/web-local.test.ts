@@ -134,10 +134,7 @@ class FakeTx {
   onabort: ((ev: Event) => void) | null = null;
   onerror: ((ev: Event) => void) | null = null;
   #pending = 0;
-  #settled = false;
-  #isSettled(): boolean {
-    return this.#settled;
-  }
+  #settled = Boolean(false);
   readonly #stores: Map<string, FakeStoreState>;
 
   constructor(stores: Map<string, FakeStoreState>) {
@@ -145,7 +142,7 @@ class FakeTx {
   }
 
   abort() {
-    if (this.#isSettled()) return;
+    if (this.#settled) return;
     this.#settled = true;
     queueMicrotask(() => this.onabort?.(new Event("abort")));
   }
@@ -159,7 +156,7 @@ class FakeTx {
       this.#pending += 1;
       const req = new FakeReq<T>();
       queueMicrotask(() => {
-        if (this.#isSettled()) return;
+        if (this.#settled) return;
         req.result = compute();
         req.onsuccess?.(new Event("success"));
         this.#pending -= 1;
@@ -256,7 +253,11 @@ class FakeDb {
 
 class FakeIDBFactory {
   readonly #dbs = new Map<string, { version: number; stores: Map<string, FakeStoreState> }>();
-  readonly openedDbs: Array<{ triggerVersionChange: () => void; triggerClose: () => void }> = [];
+  readonly openedDbs: Array<{
+    version: number;
+    triggerVersionChange: () => void;
+    triggerClose: () => void;
+  }> = [];
 
   open(name: string, version = 1): IDBOpenDBRequest {
     const req = new FakeOpenReq();
@@ -273,6 +274,7 @@ class FakeIDBFactory {
       }
       const db = new FakeDb(name, version, dbEntry.stores);
       this.openedDbs.push({
+        version,
         triggerVersionChange: () => db.onversionchange?.(new Event("versionchange")),
         triggerClose: () => db.onclose?.(new Event("close")),
       });
@@ -450,8 +452,11 @@ describe("mobile web local adapters", () => {
         const scopes = yield* p.scopes;
         expect(scopes).toEqual([scope]);
 
-        // Exercise versionchange + close handling
+        // A v2 tab cannot decode the expanded outbox and must receive versionchange.
+        expect(fake.openedDbs[0]?.version).toBeGreaterThan(2);
         fake.openedDbs[0]?.triggerVersionChange();
+        const failure = yield* Effect.flip(storage.readOutbox);
+        expect(failure._tag).toBe("StorageVersionChanged");
 
         yield* p.drop(scope);
         const after = yield* p.scopes;

@@ -169,7 +169,8 @@ export const queuingStore = ({
   write: (kind, input) =>
     Effect.sync(() => {
       writes.push({ kind, input });
-      const target = Predicate.isObject(input) && "documentId" in input ? input.documentId : null;
+      const target =
+        "documentId" in input ? input.documentId : "templateId" in input ? input.templateId : null;
       return {
         _tag: "Queued" as const,
         intent: queuedIntent({ kind, targetId: Predicate.isString(target) ? target : null, id }),

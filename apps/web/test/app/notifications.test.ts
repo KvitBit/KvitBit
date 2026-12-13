@@ -13,6 +13,7 @@ import { defaultPrefs } from "../../src/app/prefs";
 import { Message, type Model } from "../../src/app/root";
 import { init } from "../../src/main.etsx";
 import type { Markup } from "../../src/ui/html";
+import { queuingStore, type RecordedWrite, runCommand } from "../documents/fixtures";
 import { anonymous, ctxFor, DEMO_WORKSPACE, signedIn, testLocalStore, WS } from "../support";
 
 const decodeView = Fn.flow(Schema.decodeUnknownEffect(NotificationView), Effect.runSync);
@@ -188,6 +189,25 @@ describe("shell notifications", () => {
     } finally {
       fetch.mockRestore();
     }
+  });
+
+  test("queued mark-read keeps the optimistic count until the next regular poll", async () => {
+    const clicked = updateNotifications(
+      withInbox([KNOWN, FOREIGN], 2),
+      Message.ClickedNotification({ id: KNOWN.id }),
+    );
+    const writes: Array<RecordedWrite> = [];
+    const reply = await runCommand({ commands: clicked.commands, store: queuingStore({ writes }) });
+    expect(writes).toEqual([{ kind: "notifications.markRead", input: { id: KNOWN.id } }]);
+    expect(reply).toEqual(Message.QueuedMarkRead());
+    const queued = updateNotifications(clicked.model, Message.QueuedMarkRead());
+    expect(queued.model.notifications.unread).toBe(1);
+    expect(queued.commands).toBeUndefined();
+    const refused = updateNotifications(clicked.model, Message.FailedMarkRead({ id: KNOWN.id }));
+    expect(refused.model.notifications.unread).toBe(2);
+    expect(refused.model.notifications.items).toMatchObject({
+      data: [{ readAt: null }, { readAt: null }],
+    });
   });
 
   test("clicking a row in a known workspace marks it read and opens its target", () => {

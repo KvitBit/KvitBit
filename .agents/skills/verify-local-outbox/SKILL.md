@@ -495,6 +495,10 @@ Commit verification and digest updates separately from product fixes.
   The models do not establish progress under repeated invalidation, storage capacity,
   query equivalence or adapter performance. Adapter and query tests cover examples.
 
+- In sync at `11b80e1c9` for all nine PR checks. After a template 412, the existing FetchCurrent effect refreshes the lookup under the original dispatch, session, lock and cursor guards. This changes neither the stale transition nor cache admission. All PR models, mutants and replays passed with unchanged bounds. The template-specific refresh is outside the TLC models. Removing that branch in a disposable copy failed `bun test packages/ui-port/test/local/lookups.test.ts -t "rejected template"` by returning revision 1 instead of 2. Restoring it passed.
+
+- In sync at `78aad4199` for all nine PR checks. Template creates use the modeled request-key path. Template edits and schedule removal share the revisioned aggregate path. The schedule read precedes the guarded write within one send. Its second session check can cancel that send as a network failure. Template overlays never persist, and confirmed replies use the existing lookup cursor and snapshot guards.
+- The contact witnesses do not exercise schedule semantics or revisionless, idempotent inbox acknowledgements. Run `bun test packages/ui-port/test/local/lookups.test.ts apps/web/test/local/remote/send.test.ts` for these cases, including a schedule attached before replay, session replacement, revocation, restart, and single-id retries. A scratch change replacing the key in `begin` failed `W_ChainedCreate` at step 4. Restoring it passed. Bounds, mutants and invariants are unchanged.
 
 - At `31215281c`, the updated cache replay covers both lookup revocation and saved replies racing with invalidation. Removing the cursor and version guard in a disposable copy let stale replies survive advances, partial pages and denials. The merged reconnect path uses the existing checkpoint and session guards. All models and the outbox and session replays remain in sync. The PR bounds, seeded mutants and replays passed.
 
