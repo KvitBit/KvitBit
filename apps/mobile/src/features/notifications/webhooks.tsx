@@ -238,7 +238,13 @@ export function WebhooksPanel(props: { readonly workspaceId: WorkspaceId }) {
       loading={<ListSkeleton rows={3} showLeading={false} />}
       preserveStaleOnFailure={false}
     >
-      {(value) => <LoadedWebhooks workspaceId={props.workspaceId} loaded={value.webhooks} />}
+      {(value) => (
+        <LoadedWebhooks
+          workspaceId={props.workspaceId}
+          loaded={value.webhooks}
+          confirmWrite={remote.confirmWrite}
+        />
+      )}
     </RemoteView>
   );
 }

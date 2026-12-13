@@ -151,12 +151,16 @@ const useApiReadEffect = <A, E>(input: {
   readonly setState: Dispatch<SetStateAction<Remote<A>>>;
 }) => {
   const { call, signal, run, setState } = input;
+  const writes = useRef(0);
   useEffect(() => {
     if (call === null || signal.aborted) return;
+    const atStart = writes.current;
     let live = true;
     setState((current) => RemoteOps.load(current));
     const update = (result: ApiResult<A>) => {
       if (!live || signal.aborted) return;
+      // A confirmed mutation supersedes earlier reads, but never a live access denial.
+      if (atStart !== writes.current && !isAccessFailure(result)) return;
       setState((current) => remoteFromResult(current, result));
     };
     forkMobileEffect(
@@ -169,6 +173,10 @@ const useApiReadEffect = <A, E>(input: {
       live = false;
     };
   }, [call, run, signal, setState]);
+  return useCallback(() => {
+    writes.current += 1;
+    setState((current) => (current._tag === "Ready" ? RemoteOps.ready(current.value) : current));
+  }, [setState]);
 };
 
 export function useReloadSignal() {
@@ -189,7 +197,7 @@ export function useReloadSignal() {
  */
 export function useRemote<A, E>(
   request: ApiCall<A, E> | null | WorkspaceApiRead<A, E>,
-): RemoteHandle<A> {
+): RemoteHandle<A> & { readonly confirmWrite: () => void } {
   const { call, filter } = apiReadParts(request);
   const { run, subscribe } = useApi();
   const [state, setState] = useState<Remote<A>>(() =>
@@ -198,9 +206,15 @@ export function useRemote<A, E>(
   const [signal, reload] = useReloadSignal();
   const watchScope = call !== null && filter?.workspaceId !== undefined;
   useWorkspaceCacheWatch(watchScope, filter, subscribe, reload);
-  useApiReadEffect({ call, signal, run, setState });
-  const set = useCallback((value: A) => setState(RemoteOps.ready(value)), []);
-  return { state, reload, set };
+  const confirmWrite = useApiReadEffect({ call, signal, run, setState });
+  const set = useCallback(
+    (value: A) => {
+      confirmWrite();
+      setState(RemoteOps.ready(value));
+    },
+    [confirmWrite],
+  );
+  return { state, reload, set, confirmWrite };
 }
 
 /**
@@ -235,6 +249,9 @@ export interface StoreChangeWatchRequest {
 
 const clearsRemoteValue = (error: UiError): boolean =>
   error._tag === "Forbidden" || error._tag === "NotFound" || error._tag === "Unauthorized";
+
+const isAccessFailure = <A>(result: ApiResult<A>) =>
+  result._tag === "Err" && clearsRemoteValue(result.error);
 
 const remoteFromResult = <A>(current: Remote<A>, result: ApiResult<A>): Remote<A> =>
   result._tag === "Err" && clearsRemoteValue(result.error)

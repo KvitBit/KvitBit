@@ -63,7 +63,7 @@ function useWebhookRows(workspaceId: WorkspaceId, loaded: ReadonlyArray<WebhookV
 }
 
 /** Runs one webhook call, tracking which webhook is busy and the last failure. */
-function useWebhookRunner() {
+function useWebhookRunner(confirmWrite: (() => void) | undefined) {
   const api = useApi();
   const [state, setState] = useState<WebhooksState>(idle);
   const [error, setError] = useState<UiError | null>(null);
@@ -81,11 +81,12 @@ function useWebhookRunner() {
           // Clear only our own busy marker; another call may have started since.
           setState((s) => (s.busy === busy ? { ...s, busy: null } : s));
           if (result._tag !== "Ok") return setError(result.error);
+          confirmWrite?.();
           onOk(result.value);
         }),
       );
     },
-    [api],
+    [api, confirmWrite],
   );
   return { state, setState, error, run };
 }
@@ -93,11 +94,12 @@ function useWebhookRunner() {
 export function useWebhooks(props: {
   readonly workspaceId: WorkspaceId;
   readonly loaded: ReadonlyArray<WebhookView>;
+  readonly confirmWrite?: () => void;
 }) {
   const { workspaceId } = props;
   const rows = useWebhookRows(workspaceId, props.loaded);
   const [draft, setDraft] = useState<WebhookDraft | null>(null);
-  const { state, setState, error, run } = useWebhookRunner();
+  const { state, setState, error, run } = useWebhookRunner(props.confirmWrite);
   const onCreated = (created: { readonly webhook: WebhookView; readonly secret: string }) => {
     upsertInto(rows.setWebhooks)(created.webhook);
     setDraft(null);

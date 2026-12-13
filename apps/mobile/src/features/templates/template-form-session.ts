@@ -47,6 +47,9 @@ export interface TemplateFormSession {
 
 const isDirty = (dirty: TemplateFormDirty) => dirty.body || dirty.schedule;
 
+const olderRevision = (base: TemplateViewData | null, incoming: TemplateViewData) =>
+  base?.id === incoming.id && base.revision > incoming.revision;
+
 const shouldSync = (initialized: boolean, forceSync: boolean, dirty: TemplateFormDirty) =>
   !initialized || forceSync || !isDirty(dirty);
 
@@ -108,6 +111,7 @@ export function useTemplateFormSession(loaded: TemplateViewData | null): Templat
   useEffect(() => {
     if (
       loaded === null ||
+      olderRevision(baseRef.current, loaded) ||
       !shouldSync(initializedRef.current, forceSyncRef.current, dirtyRef.current)
     )
       return;

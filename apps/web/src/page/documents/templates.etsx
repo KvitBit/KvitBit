@@ -743,6 +743,7 @@ export const Message = UiSchema.TaggedEnum({
     toast: Schema.String,
     navigateTo: Schema.optionalKey(Schema.String),
     reload: Schema.Boolean,
+    confirmed: Schema.optional(TemplateViewData),
     savedTemplate: Schema.optionalKey(Schema.Int),
     savedSchedule: Schema.optionalKey(Schema.Int),
   },
@@ -1073,7 +1074,7 @@ const buildSchedulePayload = (model: Model) => {
 };
 
 const replaceTemplateInData = (data: Model["data"], saved: TemplateViewData): Model["data"] => {
-  if (data._tag !== "Loaded") return data;
+  if (data._tag !== "Loaded" && data._tag !== "Refreshing") return data;
   return {
     ...data,
     data: {
@@ -1632,6 +1633,7 @@ const onSubmittedTemplate = (
           const result = {
             toast: txt(ctx.locale, "toastSaved"),
             reload: existing !== null,
+            confirmed: saved,
             savedTemplate: model.manualTemplate,
           };
           return Message.MutationSucceeded(
@@ -1693,8 +1695,9 @@ const onSubmittedSchedule = (
             headers: ifMatch(existing.revision),
             payload,
           }),
-        (): Message =>
+        (saved): Message =>
           Message.MutationSucceeded({
+            confirmed: readTemplate(saved),
             toast: txt(ctx.locale, "toastScheduleSaved"),
             savedSchedule: model.manualSchedule,
             reload: true,
@@ -1724,8 +1727,9 @@ const onClickedRemoveSchedule = (
             params: { workspaceId: ws.id, templateId: existing.id },
             headers: ifMatch(existing.revision),
           }),
-        (): Message =>
+        (saved): Message =>
           Message.MutationSucceeded({
+            confirmed: readTemplate(saved),
             toast: txt(ctx.locale, "toastScheduleRemoved"),
             reload: true,
           }),
@@ -1803,6 +1807,7 @@ const onMutationSucceeded = (
     toast,
     navigateTo,
     reload,
+    confirmed,
     savedTemplate,
     savedSchedule,
   }: Extract<Message, { readonly _tag: "MutationSucceeded" }>,
@@ -1811,6 +1816,7 @@ const onMutationSucceeded = (
     ...model,
     busy: false,
     formError: null,
+    data: confirmed === undefined ? model.data : replaceTemplateInData(model.data, confirmed),
     manualTemplate: savedTemplate === model.manualTemplate ? 0 : model.manualTemplate,
     manualSchedule: savedSchedule === model.manualSchedule ? 0 : model.manualSchedule,
   };
@@ -1818,7 +1824,7 @@ const onMutationSucceeded = (
     return { model: nextBase, outMessage: Intent_.navigate(navigateTo) };
   }
   if (reload && ws !== null) {
-    const nextData = Remote.load(model.data);
+    const nextData = Remote.load(nextBase.data);
     const withRuns = reloadRuns({ ...nextBase, data: nextData, cacheRefresh: true }, ws);
     return {
       model: withRuns.model,

@@ -395,13 +395,13 @@ describe("reports screen and API/export integration", () => {
     clear: () => Promise.resolve(),
   });
 
-  const within = (node: ReactElement) => (
+  const within = (node: ReactElement, workspace = WORKSPACE) => (
     <TestProviders overlay={recordedOverlay()}>
       <SessionContext.Provider value={session(server.url.origin)}>
         <ApiProvider token="tok" origin={server.url.origin}>
           <WorkspaceProvider
-            workspace={WORKSPACE}
-            workspaces={[WORKSPACE]}
+            workspace={workspace}
+            workspaces={[workspace]}
             reload={() => undefined}
           >
             {node}
@@ -590,6 +590,26 @@ describe("reports screen and API/export integration", () => {
         label: "offline December profit report",
       });
 
+      expect(Str.includes("777")(text())).toBe(false);
+    } finally {
+      profitOfflineFrom = null;
+      profitAmount = "38000.00";
+      await root.render(null);
+    }
+  });
+
+  test("switching workspaces clears the previous profit on an offline miss", async () => {
+    const other = { ...WORKSPACE, id: WorkspaceId.make("0193a0b0-0000-7000-8000-0000000000d3") };
+    const screen = <ReportsScreen report="profit" initialPeriod={Period.make("2026-11")} />;
+    const text = () => root.container().textContent ?? "";
+    profitCalls = 0;
+    profitAmount = "777.00";
+    try {
+      await root.render(within(screen));
+      await waitForRender({ check: () => Str.includes("777")(text()), attempts: 100 });
+      profitOfflineFrom = "2026-11-01";
+      await root.render(within(screen, other));
+      await waitForRender({ check: () => profitCalls === 2, attempts: 100 });
       expect(Str.includes("777")(text())).toBe(false);
     } finally {
       profitOfflineFrom = null;

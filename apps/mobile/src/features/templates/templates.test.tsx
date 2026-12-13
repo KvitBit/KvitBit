@@ -678,6 +678,14 @@ describe("templates screens and API integration", () => {
       expect(update.ifMatch).toBe('"3"');
       expect(Option.isSome(payload) && payload.value.name).toBe("Updated elsewhere");
       expect(Option.isSome(payload) && payload.value.due).toEqual({ inDays: 60 });
+      await waitForRender({
+        check: () => probe.current().forms.baseLoaded?.revision === 4,
+        attempts: 100,
+      });
+      // A list read dispatched before the save completes arrives after its receipt.
+      await probe.render(initial);
+      expect(probe.current().forms.baseLoaded?.revision).toBe(4);
+      expect(probe.current().forms.form.dueInDays).toBe("60");
     } finally {
       await root.render(null);
       fixture.server.stop(true);

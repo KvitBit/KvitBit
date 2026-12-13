@@ -99,8 +99,14 @@ describe("mounted notifications refresh", () => {
   const watchedRunner = (origin: string) => {
     const base = makeApiRunner(origin, sessionCookie, () => "en");
     const listeners = new Set<Parameters<ApiRunner["subscribe"]>[0]>();
+    let completed = 0;
     const runner: ApiRunner = {
       ...base,
+      run: async (call) => {
+        const result = await base.run(call);
+        completed += 1;
+        return result;
+      },
       subscribe: (listener) => {
         listeners.add(listener);
         return () => listeners.delete(listener);
@@ -116,7 +122,7 @@ describe("mounted notifications refresh", () => {
         for (const listener of listeners) listener(change);
       });
     };
-    return { runner, dispose: base.dispose, notifyCache };
+    return { runner, dispose: base.dispose, notifyCache, completed: () => completed };
   };
 
   const pushStatus = {
@@ -351,6 +357,127 @@ describe("mounted notifications refresh", () => {
       });
       expect(hasText("Remote hook")).toBe(false);
     } finally {
+      await root.render(null);
+      await api.dispose();
+      server.stop(true);
+    }
+  });
+  test("a GET started before the toggle write does not revert the confirmed switch", async () => {
+    let listReads = 0;
+    let patch: unknown;
+    let patches = 0;
+    const listStarted = Deferred.makeUnsafe<void>();
+    const listGate = Deferred.makeUnsafe<void>();
+    const server = Bun.serve({
+      port: 0,
+      async fetch(request) {
+        const path = new URL(request.url).pathname;
+        if (Str.endsWith("/webhooks")(path) && request.method === "GET") {
+          listReads += 1;
+          if (listReads === 1) return Response.json({ webhooks: [webhook] });
+          Deferred.succeed(listStarted, undefined).pipe(Effect.runSync);
+          await Deferred.await(listGate).pipe(Effect.runPromise);
+          return Response.json({ webhooks: [webhook, secondWebhook] });
+        }
+        if (Str.endsWith(`/webhooks/${HOOK_ID}`)(path) && request.method === "PATCH") {
+          patches += 1;
+          patch = await request.json();
+          return Response.json({ ...webhook, enabled: false });
+        }
+        return Response.json({ _tag: "NotFound", entity: "Route" }, { status: 404 });
+      },
+    });
+    const api = watchedRunner(server.url.origin);
+
+    try {
+      await root.render(mount(api.runner, <WebhooksPanel workspaceId={WORKSPACE.id} />));
+      await waitForRender({
+        check: () => listReads === 1 && hasText("Remote hook"),
+        attempts: 100,
+        label: "initial webhook row",
+      });
+      const toggle = () =>
+        root.container().querySelector<HTMLInputElement>('input[type="checkbox"]');
+      expect(toggle()?.checked).toBe(true);
+      await api.notifyCache();
+      await Deferred.await(listStarted).pipe(Effect.runPromise);
+
+      await act(() => toggle()?.click());
+      await waitForRender({
+        check: () => patches === 1 && toggle()?.checked === false && toggle()?.disabled === false,
+        attempts: 100,
+        label: "confirmed webhook toggle",
+      });
+
+      Deferred.succeed(listGate, undefined).pipe(Effect.runSync);
+      await waitForRender({ check: () => api.completed() === 3, attempts: 100 });
+      expect(patch).toMatchObject({ enabled: false });
+      expect(toggle()?.checked).toBe(false);
+      await api.notifyCache();
+      await waitForRender({ check: () => hasText("New remote hook"), attempts: 100 });
+      expect(toggle()?.checked).toBe(true);
+    } finally {
+      Deferred.succeed(listGate, undefined).pipe(Effect.runSync);
+      await root.render(null);
+      await api.dispose();
+      server.stop(true);
+    }
+  });
+
+  test("a GET started before the override write does not revert confirmed preferences", async () => {
+    let reads = 0;
+    let patches = 0;
+    const listStarted = Deferred.makeUnsafe<void>();
+    const listGate = Deferred.makeUnsafe<void>();
+    const server = Bun.serve({
+      port: 0,
+      async fetch(request) {
+        const path = new URL(request.url).pathname;
+        if (Str.endsWith("/push/vapid-public-key")(path)) return Response.json(pushStatus);
+        if (Str.endsWith("/notification-preferences")(path) && request.method === "PATCH") {
+          patches += 1;
+          return Response.json(workspacePreferences(false));
+        }
+        if (Str.endsWith("/notification-preferences")(path) && request.method === "GET") {
+          reads += 1;
+          if (reads > 1) {
+            Deferred.succeed(listStarted, undefined).pipe(Effect.runSync);
+            await Deferred.await(listGate).pipe(Effect.runPromise);
+          }
+          return Response.json(workspacePreferences(true));
+        }
+        return Response.json({ _tag: "NotFound", entity: "Route" }, { status: 404 });
+      },
+    });
+    const api = watchedRunner(server.url.origin);
+
+    try {
+      await root.render(mount(api.runner, <WorkspaceNotifications />));
+      await waitForRender({
+        check: () => reads === 1 && hasText("Account default"),
+        attempts: 100,
+        label: "initial notification override row",
+      });
+      const toggle = () =>
+        root.container().querySelector<HTMLInputElement>('input[type="checkbox"]');
+      expect(toggle()).not.toBeNull();
+      await api.notifyCache();
+      await Deferred.await(listStarted).pipe(Effect.runPromise);
+
+      await act(() => toggle()?.click());
+      await waitForRender({
+        check: () => patches === 1 && hasText("Custom for this workspace"),
+        attempts: 100,
+        label: "confirmed preferences",
+      });
+
+      Deferred.succeed(listGate, undefined).pipe(Effect.runSync);
+      await waitForRender({ check: () => api.completed() === 3, attempts: 100 });
+      expect(hasText("Custom for this workspace")).toBe(true);
+      await api.notifyCache();
+      await waitForRender({ check: () => hasText("Account default"), attempts: 100 });
+    } finally {
+      Deferred.succeed(listGate, undefined).pipe(Effect.runSync);
       await root.render(null);
       await api.dispose();
       server.stop(true);

@@ -90,6 +90,7 @@ function LoadedWorkspaceOverrides(props: {
   readonly workspaceId: WorkspaceId;
   readonly prefs: Parameters<typeof overrideRows>[0]["prefs"];
   readonly push: boolean;
+  readonly confirmWrite: () => void;
 }) {
   const channels = useMemo(() => notificationChannels(props.push), [props.push]);
   const loaded = useMemo(
@@ -99,7 +100,12 @@ function LoadedWorkspaceOverrides(props: {
   return (
     <>
       <CachedReadNotice value={props.prefs} />
-      <LoadedOverrides workspaceId={props.workspaceId} loaded={loaded} channels={channels} />
+      <LoadedOverrides
+        workspaceId={props.workspaceId}
+        loaded={loaded}
+        channels={channels}
+        confirmWrite={props.confirmWrite}
+      />
     </>
   );
 }
@@ -134,7 +140,12 @@ export function WorkspaceNotifications() {
         loading={<ToggleListSkeleton rows={4} label={t("common.state.loading")} />}
       >
         {({ prefs, push }) => (
-          <LoadedWorkspaceOverrides workspaceId={workspace.id} prefs={prefs} push={push} />
+          <LoadedWorkspaceOverrides
+            workspaceId={workspace.id}
+            prefs={prefs}
+            push={push}
+            confirmWrite={remote.confirmWrite}
+          />
         )}
       </RemoteView>
     </View>

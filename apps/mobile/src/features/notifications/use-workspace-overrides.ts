@@ -20,6 +20,7 @@ type Patch = typeof WorkspaceNotificationPreferencesPatch.Type;
 export function useWorkspaceOverrides(props: {
   readonly workspaceId: WorkspaceId;
   readonly loaded: ReadonlyArray<OverrideRow>;
+  readonly confirmWrite?: () => void;
   readonly channels: ReadonlyArray<NotificationChannel>;
 }) {
   const api = useApi();
@@ -56,6 +57,7 @@ export function useWorkspaceOverrides(props: {
             setRows(latestPropsRef.current.loaded);
             return setError(result.error);
           }
+          latestPropsRef.current.confirmWrite?.();
           setRows(overrideRows({ prefs: result.value, channels: latestPropsRef.current.channels }));
         }),
       );

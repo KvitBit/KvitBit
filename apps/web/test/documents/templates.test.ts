@@ -754,4 +754,75 @@ describe("Templates & Recurring page (Screen 12)", () => {
     expect(htmlCs).toContain("Tento režim DPH není pro váš daňový režim dostupný.");
     expect(htmlCs).toContain("Upravit šablonu");
   });
+
+  test("a trailing manual edit uses the revision returned by the first save", async () => {
+    const active: TemplateViewData = {
+      ...sampleTemplate,
+      schedule:
+        sampleTemplate.schedule === null
+          ? null
+          : { ...sampleTemplate.schedule, paused: false, pausedReason: null },
+    };
+    const route: Templates.Route = { ...editRoute, tab: "template" };
+    const ctx = ctxFor({ route, locale: "en" });
+    const data = (template: TemplateViewData) => ({
+      templates: [template],
+      templatesConfirmedAt: null,
+      contacts: [],
+      activeTemplate: template,
+      activeTemplateConfirmedAt: null,
+      sourceDoc: null,
+    });
+    const opened = Templates.update(
+      Templates.init(route, ctx).model,
+      Templates.Message.Loaded({ seq: 1, data: data(active) }),
+      ctx,
+    ).model;
+    const edited = Templates.update(opened, Templates.Message.ChangedName({ value: "First" }), ctx);
+    const save = Templates.update(edited.model, Templates.Message.SubmittedTemplate(), ctx);
+    const trailing = Templates.update(
+      save.model,
+      Templates.Message.ChangedName({ value: "Second" }),
+      ctx,
+    );
+    const confirmed: TemplateViewData = {
+      ...active,
+      revision: 3,
+      name: "First",
+      input: { ...active.input, name: "First" },
+    };
+    const headers: Array<string | null> = [];
+    const wire = await Effect.runPromise(
+      Schema.encodeEffect(Schema.toCodecJson(TemplateViewData))(confirmed),
+    );
+    const firstReply = await runCommand({
+      commands: save.commands,
+      fetch: (request) => {
+        headers.push(request.headers.get("if-match"));
+        return Response.json(wire);
+      },
+    });
+    expect(firstReply._tag).toBe("MutationSucceeded");
+    const reloading = Templates.update(trailing.model, firstReply, ctx);
+    if (reloading.model.data._tag !== "Refreshing") throw new Error("expected post-save refresh");
+    const afterReload = Templates.update(
+      reloading.model,
+      Templates.Message.Loaded({ seq: reloading.model.data.seq, data: data(confirmed) }),
+      ctx,
+    );
+    expect(afterReload.model.name).toBe("Second");
+    const nextSave = Templates.update(
+      afterReload.model,
+      Templates.Message.SubmittedTemplate(),
+      ctx,
+    );
+    await runCommand({
+      commands: nextSave.commands,
+      fetch: (request) => {
+        headers.push(request.headers.get("if-match"));
+        return Response.json(wire);
+      },
+    });
+    expect(headers).toEqual(['"2"', '"3"']);
+  });
 });
