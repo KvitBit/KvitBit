@@ -89,7 +89,7 @@ const preloadShare = Effect.fn("preloadSsrShare")(function* (
     .open(caller)
     .pipe(Effect.provideService(ShareVisitorDevice, deviceFromUserAgent(userAgent)), Effect.option);
   if (Option.isNone(view)) return undefined;
-  if (Option.isSome(deps.analytics)) {
+  if (Option.isSome(deps.analytics) && !view.value.viewerIsIssuer) {
     yield* deps.analytics.value.capture({ event: "share_link_opened" });
   }
   return { _tag: "Share", token, doc: jsonizeSharedDocumentView(view.value) };

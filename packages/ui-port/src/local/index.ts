@@ -1,8 +1,11 @@
 export * from "./cache";
 export { LocalEngine } from "./engine/layer";
+export * from "./facade";
+export * from "./files";
 export { LocalMemory, type MemoryDatabase, type Origin, type TestClock } from "./memory";
 export * from "./online";
 export * from "./outbox";
+export * from "./policy";
 export * from "./ports";
 export { ExpenseSearch } from "./query-index";
 export * from "./schema";

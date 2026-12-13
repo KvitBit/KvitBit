@@ -147,7 +147,7 @@ const layers = Layer.mergeAll(
   RunApi.fromClient,
   RunShell.fromServices,
   Navigate.layer,
-  browserAnalytics(location.origin),
+  browserAnalytics({ origin: location.origin, runSync: Effect.runSync }),
 ).pipe(
   Layer.provideMerge(webServices),
   Layer.provideMerge(routerLayer),

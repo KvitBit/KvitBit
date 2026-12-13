@@ -1,5 +1,6 @@
 import { AccessMode, ExportFormat } from "@kvitbit/api-contract";
 import {
+  Channel,
   DocumentKind,
   ReportKind,
   Role,
@@ -13,15 +14,25 @@ import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
 import * as Layer from "effect/Layer";
 import * as Predicate from "effect/Predicate";
+import * as Record from "effect/Record";
 import * as Schema from "effect/Schema";
 import { type EventMessage, PostHog } from "posthog-node";
 import { PostHogConfig, type PostHogSettings } from "../config";
+import { isProductAction, type ProductAction } from "./productActions";
 
-export type SignUpMethod = "email" | "invitation";
+export type SignUpMethod = "email" | "invitation" | "oauth" | "magic_link";
 type SaveMode = "created" | "updated";
 
 type AnalyticsEvent =
   | { readonly event: "share_link_opened" }
+  | { readonly event: "shared_pdf_requested" }
+  | {
+      readonly event: "product_action";
+      readonly action: ProductAction;
+      readonly userId: string;
+      readonly channel?: Channel;
+      readonly workspaceId?: WorkspaceId | undefined;
+    }
   | { readonly event: "user_signed_up"; readonly userId: string; readonly method: SignUpMethod }
   | {
       readonly event:
@@ -103,9 +114,21 @@ const isExportFormat = Schema.is(ExportFormat);
 const isTaxForm = Schema.is(TaxForm);
 const isSaveMode = (value: string): value is SaveMode => value === "created" || value === "updated";
 
+const isChannel = Schema.is(Channel);
+const productMessage = (
+  input: Extract<AnalyticsEvent, { event: "product_action" }>,
+): EventMessage | undefined => {
+  const { action, userId, workspaceId, channel } = input;
+  if (!isProductAction(action)) return undefined;
+  if (workspaceId !== undefined && !isWorkspaceId(workspaceId)) return undefined;
+  if (channel !== undefined && !isChannel(channel)) return undefined;
+  const properties = Record.filter({ workspaceId, channel }, Predicate.isNotUndefined);
+  return { event: action, distinctId: userId, properties };
+};
+
 const toPostHogEvent = (input: AnalyticsEvent): EventMessage | undefined => {
   const event = input.event;
-  if (event === "share_link_opened") {
+  if (event === "share_link_opened" || event === "shared_pdf_requested") {
     return {
       event,
       distinctId: SecureRandom.uuidV4Unsafe(),
@@ -117,8 +140,10 @@ const toPostHogEvent = (input: AnalyticsEvent): EventMessage | undefined => {
   if (!isUserId(distinctId)) return undefined;
 
   switch (event) {
+    case "product_action":
+      return productMessage(input);
     case "user_signed_up":
-      return input.method === "email" || input.method === "invitation"
+      return ["email", "invitation", "oauth", "magic_link"].includes(input.method)
         ? { event, distinctId, properties: { method: input.method } }
         : undefined;
     case "workspace_created":

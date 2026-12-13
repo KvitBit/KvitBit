@@ -367,6 +367,10 @@ describe("documents group", () => {
     expect(replay.status).toBe(201);
     expect(replay.headers.get("idempotent-replayed")).toBe("true");
     expect(await replay.json()).toEqual(issueBody);
+    expect(Arr.map(analytics.capture.mock.calls, ([message]) => message.event)).toEqual([
+      "document_issued",
+      "document_send_requested",
+    ]);
   });
 
   test("lock, unlock, cancel, correct, send, pdf, list, and history work end-to-end", async () => {
@@ -419,6 +423,12 @@ describe("documents group", () => {
     expect(sendReplay.status).toBe(202);
     expect(sendReplay.headers.get("idempotent-replayed")).toBe("true");
     expect(await sendReplay.json()).toEqual(queuedBody);
+    expect(Arr.map(analytics.capture.mock.calls, ([message]) => message.event)).toEqual([
+      "document_issued",
+      "document_locked",
+      "document_unlocked",
+      "document_send_requested",
+    ]);
 
     // PDF download: attachment default + inline override + template/language forwarded
     const pdfDefault = await req(`${base}/${issued.id}/pdf`);

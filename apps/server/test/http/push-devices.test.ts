@@ -11,6 +11,7 @@ import * as Fn from "effect/Function";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import * as SqlClient from "effect/sql/SqlClient";
+import { captureAnalytics } from "../analytics-fixture";
 import { as, type Harness, makeHarness, type TestUser } from "./harness";
 
 const decodeView = Fn.flow(Schema.decodeUnknownEffect(PushDeviceView), Effect.runSync);
@@ -38,9 +39,11 @@ const authUser = (user: TestUser) =>
     ),
   );
 
-const start = async (enabled: boolean) => {
+const start = async (enabled: boolean, analytics = captureAnalytics()) => {
   capture = Effect.runSync(makeCapturePushSender("BVAPIDPUBLICKEY"));
-  h = enabled ? makeHarness({ pushSender: layerCapturePush(capture) }) : makeHarness();
+  h = enabled
+    ? makeHarness({ pushSender: layerCapturePush(capture), analytics: analytics.layer })
+    : makeHarness();
   olga = h.addUser("Olga");
   petr = h.addUser("Petr");
   await authUser(olga);
@@ -192,4 +195,29 @@ describe("push devices (session only)", () => {
     );
     expect(statuses).toEqual(Arr.map(routes, (route) => `${route} 401`));
   });
+});
+
+test("only explicit push enrollment and removal count, excluding restore and rotation", async () => {
+  const analytics = captureAnalytics();
+  await start(true, analytics);
+  const headers = {
+    ...as.mobile(olga),
+    "content-type": "application/json",
+    "x-kvitbit-push-intent": "user",
+  };
+  const base = "/api/v1/account/push-devices";
+  const first = await h.fetch(base, {
+    headers,
+    method: "POST",
+    body: encodeBody({ platform: "android_fcm", token: "original", deviceLabel: "Pixel 9" }),
+  });
+  const device = decodeView(await first.json());
+  expect(decodeView(await (await register("original")).json()).id).toBe(device.id);
+  const rotated = decodeView(await (await register("rotated")).json());
+  expect((await call(`/account/push-devices/${device.id}`, { method: "DELETE" })).status).toBe(204);
+  expect((await h.fetch(`${base}/${rotated.id}`, { method: "DELETE", headers })).status).toBe(204);
+  expect(Arr.map(analytics.capture.mock.calls, ([message]) => message.event)).toEqual([
+    "push_device_registered",
+    "push_device_revoked",
+  ]);
 });

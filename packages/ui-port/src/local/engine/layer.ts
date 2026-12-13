@@ -15,10 +15,10 @@ import * as Schedule from "effect/Schedule";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
-import * as Str from "effect/String";
-import * as SubscriptionRef from "effect/SubscriptionRef";
 
+import * as SubscriptionRef from "effect/SubscriptionRef";
 import { UiError } from "../../api/errors";
+import { allowsSite } from "../files";
 import { type OnlineClient, touchedAggregates } from "../online";
 import {
   KeyValue,
@@ -27,7 +27,6 @@ import {
   LocalPersistence,
   LocalRemote,
   type PersistenceEvent,
-  type SiteRequest,
   type StoreNotice,
 } from "../ports";
 import { scopeFromDatabase } from "../schema";
@@ -63,14 +62,6 @@ const initialStatus = (locksAvailable: boolean): SyncStatus => ({
   needsSession: false,
 });
 
-/**
- * Contract writes go through `online` (behind the guard); `site` may only download from
- * `/api/v1` (GET), so no write reaches the API around the guard.
- */
-const isContractWrite = (request: SiteRequest): boolean =>
-  request.method !== "GET" &&
-  (request.path === "/api/v1" || Str.startsWith("/api/v1/")(request.path));
-
 /** Refresh after the guarded server operation commits, never from its preflight guard. */
 const online = Effect.fn("LocalEngine.online")(function* <A, E>(
   engine: Engine,
@@ -100,7 +91,7 @@ const makeStore = (engine: Engine): LocalStoreShape => ({
   discard: (scope, intentId) => Intents.discard(engine, scope, intentId),
   resolve: (scope, intentId, revision) => Intents.resolve(engine, scope, intentId, revision),
   site: (request) =>
-    isContractWrite(request) ? Effect.fail(UiError.unexpected()) : engine.remote.site(request),
+    allowsSite(request) ? engine.remote.site(request) : Effect.fail(UiError.unexpected()),
   keyValue: engine.keyValue,
   changes: Stream.fromPubSub(engine.changes),
   deviceUnsynced: Revoke.deviceUnsynced(engine).pipe(Effect.orElseSucceed(() => false)),

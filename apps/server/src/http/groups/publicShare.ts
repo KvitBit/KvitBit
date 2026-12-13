@@ -68,7 +68,11 @@ export const PublicShareGroupLive = HttpApiBuilder.group(
       .handle("open", () =>
         Effect.flatMap(RequestCaller, (caller) =>
           withVisitorDevice(shareLinks.open(caller)).pipe(
-            Effect.tap(() => analytics.capture({ event: "share_link_opened" })),
+            Effect.tap((view) =>
+              analytics
+                .capture({ event: "share_link_opened" })
+                .pipe(Effect.when(Effect.succeed(!view.viewerIsIssuer))),
+            ),
             Effect.map(jsonizeSharedDocumentView),
           ),
         ),
@@ -77,6 +81,7 @@ export const PublicShareGroupLive = HttpApiBuilder.group(
         Effect.flatMap(RequestCaller, (caller) =>
           shareLinks.pdf(caller, compact(query)).pipe(
             Effect.map((file) => fileDownload(file)),
+            Effect.tap(() => analytics.capture({ event: "shared_pdf_requested" })),
             withVisitorDevice,
           ),
         ),

@@ -440,6 +440,8 @@ Commit verification and digest updates separately from product fixes.
   The models do not establish progress under repeated invalidation, storage capacity,
   query equivalence or adapter performance. Adapter and query tests cover examples.
 
+- In sync at `ba408c69a` for the outbox, cache, session, retention, resume and sign-ins models and all three replays. The only change in the covered engine layer restricts site requests before dispatch. It changes no modeled transition or bound. The bounded suites passed with their seeded mutants. The operation policy and file route matching are covered by adapter and engine tests outside TLC.
+
 - Updated at `67840f367`. A pick cancelled before dispatch restores the previous attempt count and first-send time. The push suite checks an unsent create after 23 hours. `HeldAgain` replays two drains after cookie expiry. A held drain receives no 401 and leaves the peer marker intact.
 
 - Updated at `4c71a3296`. The checkpoint-delay regression covers activation while a queued send is being prepared. The session model and replay distinguish a known peer account change (`StaleHeld`) from an unseen one (`StaleRefused`). The first preserves the original queued edit without sending. The second still checks the server’s 403 response. No invariant or mutant was removed.

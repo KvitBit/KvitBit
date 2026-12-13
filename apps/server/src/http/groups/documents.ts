@@ -1,7 +1,13 @@
 /** `documents` group handlers (http-mcp-contracts 3.4 & 3.5.4): one Documents method per endpoint. */
 
 import { API_PREFIX, Api, RequestCaller } from "@kvitbit/api-contract";
-import { type DocumentKind, Documents, Sync, type WorkspaceId } from "@kvitbit/domain/contract";
+import {
+  type DeliveryPurpose,
+  type DocumentKind,
+  Documents,
+  Sync,
+  type WorkspaceId,
+} from "@kvitbit/domain/contract";
 import * as Effect from "effect/Effect";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import { Analytics } from "../../runtime/analytics";
@@ -24,7 +30,7 @@ export const DocumentsGroupLive = HttpApiBuilder.group(
     const analytics = yield* Analytics;
     const sync = yield* Sync;
     const captureDocument = makeCaptureDocument(analytics);
-    const captureDraftSaved = makeCaptureDraftSaved(analytics);
+    const captureSave = makeCaptureSave(analytics);
     return handlers
       .handle(
         "list",
@@ -41,7 +47,7 @@ export const DocumentsGroupLive = HttpApiBuilder.group(
           return yield* Effect.map(documents.preview(caller, payload), jsonizeDocumentView);
         }),
       )
-      .handle("createDraft", createDraftHandler(documents, captureDocument, captureDraftSaved))
+      .handle("createDraft", createDraftHandler(documents, captureDocument, captureSave))
       .handle("issueFromInput", issueFromInputHandler(documents, captureDocument))
       .handle(
         "get",
@@ -50,7 +56,7 @@ export const DocumentsGroupLive = HttpApiBuilder.group(
           return yield* Effect.map(documents.get(caller, params.documentId), jsonizeDocumentView);
         }),
       )
-      .handle("edit", editHandler(documents, captureDraftSaved))
+      .handle("edit", editHandler(documents, captureSave))
       .handle("discardDraft", ({ params, headers }) =>
         Effect.flatMap(RequestCaller, (caller) =>
           withRevision(headers["if-match"], (expectedRevision) =>
@@ -104,7 +110,14 @@ export const DocumentsGroupLive = HttpApiBuilder.group(
         "send",
         Effect.fnUntraced(function* ({ params, headers, payload }) {
           const caller = yield* RequestCaller;
-          return yield* documents.send(caller, params.documentId, payload, requestOptions(headers));
+          const queued = yield* documents.send(
+            caller,
+            params.documentId,
+            payload,
+            requestOptions(headers),
+          );
+          yield* captureDelivery(analytics, payload);
+          return queued;
         }),
       )
       .handle(
@@ -137,27 +150,52 @@ export const DocumentsGroupLive = HttpApiBuilder.group(
 const documentLocation = (workspaceId: string, documentId: string) =>
   `${API_PREFIX}/workspaces/${workspaceId}/documents/${documentId}`;
 
+const captureDelivery = Effect.fn("Analytics.delivery")(function* (
+  analytics: Analytics["Service"],
+  send: { readonly purpose?: DeliveryPurpose },
+) {
+  const caller = yield* RequestCaller;
+  if (caller._tag !== "Member" || (yield* requestWasReplayed)) return;
+  yield* analytics.capture({
+    event: "product_action",
+    action: send.purpose === "reminder" ? "reminder_send_requested" : "document_send_requested",
+    userId: caller.userId,
+    workspaceId: caller.workspaceId,
+    channel: caller.channel,
+  });
+});
+
 const makeCaptureDocument = (analytics: Analytics["Service"]) =>
   Effect.fn("captureDocument")(function* (
     event: "document_created" | "document_issued",
     workspaceId: WorkspaceId,
     kind: DocumentKind,
     source: "draft" | "direct",
+    send?: { readonly purpose?: DeliveryPurpose },
   ) {
     const caller = yield* RequestCaller;
     if (caller._tag === "Member" && !(yield* requestWasReplayed)) {
       yield* analytics.capture({ event, userId: caller.userId, workspaceId, kind, source });
+      if (send !== undefined) yield* captureDelivery(analytics, send);
     }
   });
 
-const makeCaptureDraftSaved = (analytics: Analytics["Service"]) =>
-  Effect.fn("captureDraftSaved")(function* (
+const makeCaptureSave = (analytics: Analytics["Service"]) =>
+  Effect.fn("captureSave")(function* (
     workspaceId: WorkspaceId,
     kind: DocumentKind,
-    mode: "created" | "updated",
+    mode: "created" | "updated" | "issued",
   ) {
     const caller = yield* RequestCaller;
     if (caller._tag === "Member" && !(yield* requestWasReplayed)) {
+      if (mode === "issued")
+        return yield* analytics.capture({
+          event: "product_action",
+          action: "issued_document_updated",
+          userId: caller.userId,
+          workspaceId,
+          channel: caller.channel,
+        });
       yield* analytics.capture({
         event: "document_draft_saved",
         userId: caller.userId,
@@ -171,7 +209,7 @@ const makeCaptureDraftSaved = (analytics: Analytics["Service"]) =>
 const createDraftHandler = (
   documents: Documents["Service"],
   captureDocument: ReturnType<typeof makeCaptureDocument>,
-  captureDraftSaved: ReturnType<typeof makeCaptureDraftSaved>,
+  captureSave: ReturnType<typeof makeCaptureSave>,
 ) =>
   HttpApiBuilder.handler(Api, "documents", "createDraft", ({ params, headers, payload }) =>
     Effect.flatMap(RequestCaller, (caller) =>
@@ -180,7 +218,7 @@ const createDraftHandler = (
         Effect.tap((view) =>
           Effect.andThen(
             captureDocument("document_created", params.workspaceId, view.kind, "draft"),
-            captureDraftSaved(params.workspaceId, view.kind, "created"),
+            captureSave(params.workspaceId, view.kind, "created"),
           ),
         ),
         Effect.map(jsonizeDocumentView),
@@ -206,7 +244,13 @@ const issueFromInputHandler = (
         .pipe(
           Effect.tap((view) => setLocation(documentLocation(params.workspaceId, view.id))),
           Effect.tap((view) =>
-            captureDocument("document_issued", params.workspaceId, view.kind, "direct"),
+            captureDocument(
+              "document_issued",
+              params.workspaceId,
+              view.kind,
+              "direct",
+              payload.send,
+            ),
           ),
           Effect.map(jsonizeDocumentView),
         ),
@@ -215,7 +259,7 @@ const issueFromInputHandler = (
 
 const editHandler = (
   documents: Documents["Service"],
-  captureDraftSaved: ReturnType<typeof makeCaptureDraftSaved>,
+  captureSave: ReturnType<typeof makeCaptureSave>,
 ) =>
   HttpApiBuilder.handler(Api, "documents", "edit", ({ params, headers, payload }) =>
     Effect.flatMap(RequestCaller, (caller) =>
@@ -223,8 +267,10 @@ const editHandler = (
         documents.edit(caller, params.documentId, payload, expectedRevision),
       ).pipe(
         Effect.tap((view) =>
-          captureDraftSaved(params.workspaceId, view.kind, "updated").pipe(
-            Effect.when(Effect.succeed(view.status === "draft")),
+          captureSave(
+            params.workspaceId,
+            view.kind,
+            view.status === "draft" ? "updated" : "issued",
           ),
         ),
         Effect.map(jsonizeDocumentView),
@@ -249,7 +295,7 @@ const issueDraftHandler = (
         ),
       ).pipe(
         Effect.tap((view) =>
-          captureDocument("document_issued", params.workspaceId, view.kind, "draft"),
+          captureDocument("document_issued", params.workspaceId, view.kind, "draft", payload.send),
         ),
         Effect.map(jsonizeDocumentView),
       ),

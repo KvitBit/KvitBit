@@ -66,12 +66,19 @@ import { webMcpSubscriptions } from "./webmcp/subscription";
 
 export { Flags, Message, Model } from "./app/root";
 
-export const browserAnalytics = (origin: string) =>
+export const browserAnalytics = ({
+  origin,
+  runSync,
+}: {
+  readonly origin: string;
+  readonly runSync: (effect: Effect.Effect<void>) => void;
+}) =>
   Layer.effectDiscard(
     Effect.gen(function* () {
       const router = yield* Router.Router;
       const config = yield* StartupConfig;
       const track = createPageviewTracker({
+        runSync,
         origin,
         loadConfig: config.pipe(
           Effect.map((value) => value.analytics),

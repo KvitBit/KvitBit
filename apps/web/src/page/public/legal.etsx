@@ -52,7 +52,7 @@ const local = copy({
       "Používáme pouze technicky nezbytné soubory cookie pro přihlášenou relaci a uložení předvoleb rozhraní (jazyk, motiv, kontrast). Nepoužíváme reklamní ani sledovací soubory cookie.",
     privacyS3Title: "3. Analytika bez souborů cookie",
     privacyS3Body:
-      "Na webu a v mobilní webové aplikaci měříme návštěvy stránek pomocí PostHog EU (Frankfurt nad Mohanem, Německo). Do analytiky posíláme jen zobecněné adresy stránek bez parametrů a přístupových tokenů. PostHog používá IP adresu a informace o prohlížeči k výpočtu denní statistiky návštěvnosti bez souborů cookie. Obsah faktur ani osobní údaje vašich zákazníků do PostHog neposíláme.",
+      "Na webu a v mobilní webové aplikaci měříme návštěvnost, dobu návštěvy a výkon stránek pomocí PostHog EU (Frankfurt nad Mohanem, Německo). Adresy stránek posíláme jen v zobecněné podobě bez parametrů a přístupových tokenů. PostHog používá IP adresu a informace o prohlížeči k výpočtu denní statistiky návštěvnosti bez souborů cookie. U přihlášených uživatelů zaznamenáváme také používání funkcí s interním ID uživatele a případně pracovního prostoru. Obsah faktur ani osobní údaje vašich zákazníků do PostHog neposíláme.",
     privacyS4Title: "4. Veřejné odkazy a vaše práva",
     privacyS4Body:
       "Veřejné odkazy na doklady (/i/:token) jsou neveřejné a neindexované vyhledávači. Máte právo na přístup ke svým údajům, jejich opravu, export a smazání účtu v sekci Účet.",
@@ -85,7 +85,7 @@ const local = copy({
       "We use strictly necessary cookies for your authenticated session and UI preferences (language, theme, contrast). We do not use advertising or tracking cookies.",
     privacyS3Title: "3. Cookieless analytics",
     privacyS3Body:
-      "We measure page visits on our website and mobile web app using PostHog EU (Frankfurt, Germany). We send only generalised page addresses with parameters and access tokens removed. PostHog uses IP addresses and browser information to calculate daily visit statistics without cookies. We do not send invoice contents or your customers' personal data to PostHog.",
+      "We measure page visits, time on page and page performance on our website and mobile web app using PostHog EU (Frankfurt, Germany). We generalise page addresses and remove parameters and access tokens before sending them. PostHog uses IP addresses and browser information to calculate daily visit statistics without cookies. For signed-in activity, we also record which features are used with internal user and, where applicable, workspace IDs. We do not send invoice contents or your customers' personal data to PostHog.",
     privacyS4Title: "4. Shared links and your rights",
     privacyS4Body:
       "Public document share links (/i/:token) are unindexed and revocable at any time. You have the right to access, correct, export, or delete your account data from Account settings.",
@@ -118,7 +118,7 @@ const local = copy({
       "Używamy wyłącznie niezbędnych plików cookie do obsługi sesji po zalogowaniu i zapamiętania preferencji interfejsu (język, motyw, kontrast). Nie używamy reklamowych ani śledzących plików cookie.",
     privacyS3Title: "3. Analityka bez plików cookie",
     privacyS3Body:
-      "Odwiedziny stron w witrynie i w mobilnej aplikacji webowej mierzymy za pomocą PostHog EU (Frankfurt nad Menem, Niemcy). Do analityki przesyłamy wyłącznie uogólnione adresy stron, bez parametrów i tokenów dostępu. PostHog wykorzystuje adres IP i informacje o przeglądarce do obliczania dziennych statystyk odwiedzin bez użycia plików cookie. Nie przesyłamy do PostHog treści faktur ani danych osobowych Twoich klientów.",
+      "Odwiedziny, czas spędzony na stronach i ich wydajność w witrynie i w mobilnej aplikacji webowej mierzymy za pomocą PostHog EU (Frankfurt nad Menem, Niemcy). Adresy stron przesyłamy wyłącznie w uogólnionej formie, bez parametrów i tokenów dostępu. PostHog wykorzystuje adres IP i informacje o przeglądarce do obliczania dziennych statystyk odwiedzin bez użycia plików cookie. W przypadku zalogowanych użytkowników rejestrujemy też korzystanie z funkcji wraz z wewnętrznymi identyfikatorami użytkownika i, w stosownych przypadkach, obszaru roboczego. Nie przesyłamy do PostHog treści faktur ani danych osobowych Twoich klientów.",
     privacyS4Title: "4. Linki publiczne i Twoje prawa",
     privacyS4Body:
       "Publiczne linki do dokumentów (/i/:token) nie są nigdzie publikowane ani indeksowane przez wyszukiwarki i można je w każdej chwili unieważnić. Masz prawo dostępu do swoich danych, ich sprostowania i eksportu oraz usunięcia konta w sekcji Konto.",
@@ -151,7 +151,7 @@ const local = copy({
       "Používame iba technicky nevyhnutné súbory cookie pre prihlásenú reláciu a uloženie predvolieb rozhrania (jazyk, motív, kontrast). Nepoužívame reklamné ani sledovacie súbory cookie.",
     privacyS3Title: "3. Analytika bez súborov cookie",
     privacyS3Body:
-      "Na webe a v mobilnej webovej aplikácii meriame návštevy stránok pomocou PostHog EU (Frankfurt nad Mohanom, Nemecko). Do analytiky posielame iba zovšeobecnené adresy stránok bez parametrov a prístupových tokenov. PostHog používa IP adresu a informácie o prehliadači na výpočet dennej štatistiky návštevnosti bez súborov cookie. Obsah faktúr ani osobné údaje vašich zákazníkov do PostHog neposielame.",
+      "Na webe a v mobilnej webovej aplikácii meriame návštevnosť, čas strávený na stránkach a ich výkon pomocou PostHog EU (Frankfurt nad Mohanom, Nemecko). Adresy stránok posielame iba v zovšeobecnenej podobe bez parametrov a prístupových tokenov. PostHog používa IP adresu a informácie o prehliadači na výpočet dennej štatistiky návštevnosti bez súborov cookie. Pri prihlásených používateľoch zaznamenávame aj používanie funkcií s interným ID používateľa a prípadne pracovného priestoru. Obsah faktúr ani osobné údaje vašich zákazníkov do PostHog neposielame.",
     privacyS4Title: "4. Verejné odkazy a vaše práva",
     privacyS4Body:
       "Verejné odkazy na doklady (/i/:token) nie sú nikde zverejnené, vyhľadávače ich neindexujú a môžete ich kedykoľvek zrušiť. Máte právo na prístup k svojim údajom, ich opravu, export a vymazanie účtu v sekcii Účet.",
@@ -184,7 +184,7 @@ const local = copy({
       "Ми використовуємо лише технічно необхідні файли cookie для сеансу після входу та збереження налаштувань інтерфейсу (мова, тема, контраст). Рекламних і відстежувальних файлів cookie ми не використовуємо.",
     privacyS3Title: "3. Аналітика без файлів cookie",
     privacyS3Body:
-      "На вебсайті та в мобільному вебзастосунку ми вимірюємо відвідування сторінок за допомогою PostHog EU (Франкфурт-на-Майні, Німеччина). До аналітики ми надсилаємо лише узагальнені адреси сторінок без параметрів і токенів доступу. PostHog використовує IP-адресу та інформацію про браузер, щоб обчислювати щоденну статистику відвідуваності без файлів cookie. Вміст рахунків і персональні дані ваших клієнтів ми до PostHog не надсилаємо.",
+      "На вебсайті та в мобільному вебзастосунку ми вимірюємо відвідуваність, час перебування на сторінках та їхню швидкодію за допомогою PostHog EU (Франкфурт-на-Майні, Німеччина). Адреси сторінок надсилаємо лише в узагальненому вигляді без параметрів і токенів доступу. PostHog використовує IP-адресу та інформацію про браузер, щоб обчислювати щоденну статистику відвідуваності без файлів cookie. Для авторизованих користувачів також фіксуємо використання функцій із внутрішнім ідентифікатором користувача та, за потреби, робочого простору. Вміст рахунків і персональні дані ваших клієнтів ми до PostHog не надсилаємо.",
     privacyS4Title: "4. Публічні посилання та ваші права",
     privacyS4Body:
       "Публічні посилання на документи (/i/:token) ніде не публікуються, не індексуються пошуковими системами, і ви можете будь-коли їх відкликати. Ви маєте право на доступ до своїх даних, їх виправлення й експорт, а також на видалення облікового запису в розділі «Обліковий запис».",
@@ -217,7 +217,7 @@ const local = copy({
       "Chúng tôi chỉ dùng các cookie thực sự cần thiết cho phiên đăng nhập và để lưu tùy chọn giao diện (ngôn ngữ, chủ đề, độ tương phản). Chúng tôi không dùng cookie quảng cáo hay cookie theo dõi.",
     privacyS3Title: "3. Phân tích không dùng cookie",
     privacyS3Body:
-      "Chúng tôi đo lượt truy cập trang trên website và ứng dụng web di động bằng PostHog EU (Frankfurt am Main, Đức). Chúng tôi chỉ gửi địa chỉ trang đã được khái quát hóa, đã loại bỏ tham số và token truy cập. PostHog dùng địa chỉ IP và thông tin trình duyệt để tính thống kê lượt truy cập hằng ngày mà không cần cookie. Chúng tôi không gửi nội dung hóa đơn hay dữ liệu cá nhân của khách hàng của bạn tới PostHog.",
+      "Chúng tôi đo lượt truy cập, thời gian trên trang và hiệu suất trang trên website và ứng dụng web di động bằng PostHog EU (Frankfurt am Main, Đức). Địa chỉ trang chỉ được gửi dưới dạng khái quát, đã loại bỏ tham số và token truy cập. PostHog dùng địa chỉ IP và thông tin trình duyệt để tính thống kê lượt truy cập hằng ngày mà không cần cookie. Khi bạn đăng nhập, chúng tôi cũng ghi nhận việc sử dụng các tính năng kèm theo mã người dùng nội bộ và mã không gian làm việc nếu có. Chúng tôi không gửi nội dung hóa đơn hay dữ liệu cá nhân của khách hàng của bạn tới PostHog.",
     privacyS4Title: "4. Liên kết công khai và quyền của bạn",
     privacyS4Body:
       "Liên kết công khai tới chứng từ (/i/:token) không được công bố ở bất cứ đâu, không được công cụ tìm kiếm lập chỉ mục và có thể thu hồi bất cứ lúc nào. Bạn có quyền truy cập, chỉnh sửa, xuất dữ liệu của mình và xóa tài khoản trong mục Tài khoản.",

@@ -16,6 +16,14 @@ The server already has the write-side primitives an outbox needs: per-row revisi
 
 The web client and the mobile PWA keep two stores in IndexedDB: a cache of server-confirmed records read before HTTP and a durable outbox of user intents. The server stays the only authority for money, numbers, payments, VAT, and document lifecycle.
 
+### Operation coverage
+
+Every operation in the generated client must have a decision in [LOCAL_POLICY](../../packages/ui-port/src/local/policy.ts). A new group or operation has no online access by default. Local list and detail reads name their feed collection. Queued writes name the intent dispatched by both clients. Online exceptions record the server dependency or an open migration issue. Review the [generated coverage report](../../apps/web/test/verify/__snapshots__/local-policy.test.ts.snap) with the policy diff. Regenerate it from `apps/web` with `bun test -u test/verify/local-policy.test.ts` after reviewing the contract and adapter changes.
+
+Web, PWA and native use the same online facade. Draft and issued edits share a patch schema, so an issued save explicitly declares its status and reads the current document before sending. The guard checks session and pending edits before and after that read. The PATCH still carries the editor's original If-Match revision. A stale editor cannot silently adopt a later revision.
+
+`site` serves requests outside the contract such as Better Auth. Under the contract prefix it accepts only GET downloads matching the approved method and route. Mobile transfers also check direction, method and path, including multipart uploads and JSON preview downloads. These file adapters carry bytes outside the record outbox. The separate mobile capture queue keeps its session and replay rules.
+
 ### What may be written offline
 
 | Write | Offline | Reason |

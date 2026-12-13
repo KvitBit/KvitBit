@@ -359,12 +359,18 @@ describe("fail closed", () => {
       Effect.gen(function* () {
         const { tab } = yield* setup();
         return {
+          read: yield* Effect.exit(
+            tab.store.site({ method: "GET", path: "/api/v1/workspaces/w/contacts" }),
+          ),
           post: yield* Effect.exit(tab.store.site({ method: "POST", path: "/api/v1/workspaces" })),
-          get: yield* Effect.exit(tab.store.site({ method: "GET", path: "/api/v1/x/file" })),
+          get: yield* Effect.exit(
+            tab.store.site({ method: "GET", path: "/api/v1/workspaces/w/exports/x/file" }),
+          ),
           auth: yield* Effect.exit(tab.store.site({ method: "POST", path: "/api/auth/sign-out" })),
         };
       }),
     );
+    expect(Exit.isFailure(result.read)).toBe(true);
     expect(Exit.isFailure(result.post)).toBe(true);
     expect(Exit.isSuccess(result.get)).toBe(true);
     expect(Exit.isSuccess(result.auth)).toBe(true);

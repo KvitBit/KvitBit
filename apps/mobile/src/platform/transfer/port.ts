@@ -1,3 +1,4 @@
+import { allowsFile } from "@kvitbit/ui-port/local";
 /** The Transfer port (ui-port-contracts 5.3) as the app uses it: promise-based, results as data. */
 import type * as Schema from "effect/Schema";
 import type { LocalFile, SavedFile, TransferResult } from "./http";
@@ -31,3 +32,10 @@ export interface Transfer {
   /** Share or save: Android share sheet (share-to-save), Web Share with files or a download. */
   readonly share: (file: SavedFile) => Promise<TransferResult<void>>;
 }
+
+export const allowsDownload = (req: DownloadRequest) =>
+  allowsFile({
+    kind: "download",
+    method: req.json === undefined ? "GET" : "POST",
+    path: `/api/v1${req.path}`,
+  });

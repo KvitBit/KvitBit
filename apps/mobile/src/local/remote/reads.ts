@@ -93,7 +93,7 @@ type Lister = {
   ) => Effect.Effect<Schema.Json, NotModified | UiError | UnexpectedBody>;
 };
 
-const LISTS: Lister = {
+export const LISTS: Lister = {
   contacts: (api, workspaceId, query) =>
     api.contacts
       .search({ params: { workspaceId }, query })
@@ -132,7 +132,7 @@ type Getter = {
   ) => Effect.Effect<Schema.Json, UiError | UnexpectedBody>;
 };
 
-const GETS: Getter = {
+export const GETS: Getter = {
   contacts: (api, workspaceId, id) =>
     decodeId(ContactId, id).pipe(
       Effect.flatMap((contactId) =>

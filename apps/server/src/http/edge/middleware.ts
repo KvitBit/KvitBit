@@ -46,9 +46,11 @@ import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { PrincipalResolver } from "../../auth/PrincipalResolver";
+import { Analytics } from "../../runtime/analytics";
 import { HttpConfig } from "../config";
 import { requireFreshSession } from "../groups/workspace/freshSession";
 import { internalApiCaller } from "./internalCaller";
+import { captureOperation } from "./productAnalytics";
 import { RateLimiter, type RateLimiterShape } from "./RateLimiter";
 import {
   type CheckedRatePolicy,
@@ -269,6 +271,7 @@ const EdgeGuardLive = Layer.effect(
   Effect.gen(function* () {
     const config = yield* HttpConfig;
     const limiter = yield* RateLimiter;
+    const analytics = yield* Analytics;
     return EdgeGuard.of(
       Effect.fnUntraced(function* (handler, { endpoint, group }) {
         const principal = yield* CurrentPrincipal;
@@ -277,7 +280,11 @@ const EdgeGuardLive = Layer.effect(
 
         yield* checkWriteOrigin(request, principal, config.trustedOrigins);
         yield* checkRateLimits(limiter, principal, endpointKey);
-        return yield* withBodyLimit(handler, request, endpointKey);
+        const response = yield* withBodyLimit(handler, request, endpointKey);
+        yield* captureOperation(endpointKey, principal, response.status).pipe(
+          Effect.provideService(Analytics, analytics),
+        );
+        return response;
       }),
     );
   }),

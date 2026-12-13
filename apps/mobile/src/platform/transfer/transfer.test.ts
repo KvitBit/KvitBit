@@ -13,7 +13,7 @@ interface Seen {
   readonly appVersion: string | null;
 }
 
-const missingPath = /\/missing$/;
+const missingPath = /\/workspaces\/missing\//;
 const seen: Array<Seen> = [];
 const written = new Map<string, string>();
 
@@ -105,6 +105,21 @@ describe("Transfer downloads", () => {
   test.each([
     ["native", native.makeTransfer],
     ["web", web.makeTransfer],
+  ])("%s refuses non-file routes without dispatch", async (_name, make) => {
+    const transfer = make(targets());
+    for (const path of [
+      "/workspaces/w/contacts",
+      "/workspaces/w/expenses/e/attachments",
+      "/workspaces/w/documents/../contacts/pdf",
+    ]) {
+      expect((await transfer.download({ path, filename: "x" }))._tag).toBe("Err");
+      expect((await transfer.download({ ...preview, path }))._tag).toBe("Err");
+    }
+    expect(seen).toHaveLength(0);
+  });
+  test.each([
+    ["native", native.makeTransfer],
+    ["web", web.makeTransfer],
   ])("%s POSTs a JSON body and GETs without one", async (_name, make) => {
     seen.length = 0;
     const appInfoModule = "KvitbitAppInfo";
@@ -150,8 +165,14 @@ describe("Transfer downloads", () => {
     ["web", web.makeTransfer],
   ])("%s maps a failed POST or GET to the API error", async (_name, make) => {
     const transfer = make(targets());
-    const posted = await transfer.download({ ...preview, path: "/missing" });
-    const got = await transfer.download({ path: "/missing", filename: "x" });
+    const posted = await transfer.download({
+      ...preview,
+      path: "/workspaces/missing/branding/preview-pdf",
+    });
+    const got = await transfer.download({
+      path: "/workspaces/missing/branding/logo",
+      filename: "x",
+    });
     expect(posted._tag).toBe("Err");
     expect(got._tag).toBe("Err");
     const tags = Arr.map([posted, got], (r) => (r._tag === "Err" ? r.error._tag : null));

@@ -1050,6 +1050,7 @@ const transportGuarded = (path: string) =>
   !Arr.some(transportAllowlist, (entry) =>
     Str.endsWith("/")(entry) ? Str.startsWith(entry)(path) : path === entry,
   );
+const mobileTransport = /mobileApiFetch|effect\/http\/(?:Fetch)?HttpClient/;
 const transportGlobals = new Set([
   "fetch",
   "XMLHttpRequest",
@@ -1519,6 +1520,34 @@ describe("static architecture invariants", () => {
     expect(sourceViolations("fixture.etsx", source, true)).toEqual([
       "fixture.etsx:1 imports react/dom",
     ]);
+  });
+
+  test("mobile features leave raw network access to adapters", async () => {
+    const root = resolve(WEB_SRC, "../../mobile/src/features");
+    const files = Arr.flatMap([".ts", ".tsx"], (ext) => walkFiles(root, ext));
+    expect(files.length).toBeGreaterThan(0);
+    const violations: string[] = [];
+    for (const file of files) {
+      const path = relative(root, file);
+      if (Str.includes(".test.")(path)) continue;
+      const source = await Bun.file(file).text();
+      violations.push(
+        ...Arr.filter(
+          sourceViolations(path, source, false, true),
+          (line) =>
+            Str.includes("outside the adapter")(line) &&
+            !Str.includes("uses navigator.locks ")(line),
+        ),
+      );
+      // Only OAuth bootstrap and the multipart branding adapter need the authenticated fetch service.
+      if (
+        path !== "auth/use-google-sign-in.ts" &&
+        path !== "settings/platform-helpers.ts" &&
+        mobileTransport.test(source)
+      )
+        violations.push(path);
+    }
+    expect(violations).toEqual([]);
   });
 
   test("web source and tests use the Effect UI runtime and page effects own DOM access", async () => {
