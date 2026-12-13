@@ -341,8 +341,8 @@ export const LOCAL_POLICY = {
     },
   },
   templates: {
-    list: { kind: "read", ...migration(712, "This view has no synchronized projection") },
-    get: { kind: "read", ...migration(712, "This view has no synchronized projection") },
+    list: { kind: "read", ...migration(711, "Editor templates are absent from the change feed") },
+    get: { kind: "read", ...migration(711, "Editor templates are absent from the change feed") },
     create: { kind: "write", ...migration(714, "This edit has no replay and conflict handler") },
     update: { kind: "write", ...migration(714, "This edit has no replay and conflict handler") },
     archive: { kind: "write", ...migration(714, "This edit has no replay and conflict handler") },

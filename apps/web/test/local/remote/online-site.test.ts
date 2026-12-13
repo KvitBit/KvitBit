@@ -69,8 +69,8 @@ describe("LocalRemote.online", () => {
     expect(Arr.map(remote.calls, (c) => c.method)).toEqual(["GET"]);
   });
   test("issued edits recheck the guard after reading and preserve If-Match", async () => {
-    const issued = Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Json))(
-      documentJson,
+    const issued = await Effect.runPromise(
+      Schema.decodeUnknownEffect(Schema.Record(Schema.String, Schema.Json))(documentJson),
     );
     const response = { ...issued, status: "issued", number: "2026-001" };
     const remote = withRemote(() => json(200)(response));
