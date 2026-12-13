@@ -24,7 +24,7 @@ Covered files and guarded symbols:
 - Through the existing example tests in the same command: `packages/core/src/store/**` Workspace-scoped repository reads and writes (`test/store.test.ts`, "another Workspace's row is NotFound for every operation") and `packages/core/src/modules/contacts/live.ts` (`test/modules/contacts/contacts.test.ts`, "another Workspace's Contact is NotFound for get, save and archive", next to the own-Workspace cases). These are example tests, not enumeration.
 - Oracle source: `docs/design/core-ports.md` lines 157-301 (2.1 Caller, 2.3 table rows 272-286, rules R1-R5) and the MCP tool scope column in `docs/design/http-mcp-contracts.md` lines 1474-1503 (the 6.5 tool catalog table).
 
-If `git diff 4cb75225b -- <those paths>` is non-empty, run the check.
+If `git diff 31215281c -- <those paths>` is non-empty, run the check.
 
 ## Run
 
@@ -87,6 +87,8 @@ A failure prints up to five `role [scopes] action: can=…` lines (or `expected 
 When the policy or the spec changes on purpose: edit `SPEC`, `AREA_OF_NOUN`, `READS` or `isSessionOnly` in `packages/core/test/policy/can.property.test.ts` from the spec text, never from `table.ts`; update the asserted counts; run the check; break the change once (for example grant `contact.write` to `accountant` in `table.ts`) to see it fail; revert; then move the sync commit below.
 
 ## Coverage record
+
+- In sync at `31215281c`. Combining the lookup and feed contracts leaves the role matrix, Actions and MCP scopes unchanged. The standard and wide checks passed.
 
 - In sync at `31f06a998` for `auth-policy.can`. The contract edits cover the workspace feed cursor and cache invalidation. The role table, tool scopes and membership rules are unchanged.
 - In sync at `4cb75225b` against `7a6aa3a28`. The match helper uses the equivalent pipe form. HTTP 3.5.5 adds an authorized lookup read and shifts the MCP table without changing its scopes, the role matrix or any Action. The standard and wide checks passed on Bun 1.4.4. The HTTP tests check that a known tag cannot bypass a permission downgrade.
