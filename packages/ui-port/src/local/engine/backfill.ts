@@ -10,6 +10,7 @@ import type { CachePlan, ListReply, ScopeStorage, StorageError } from "../ports"
 import { CachedCollection, type CachedList, type StorageScope } from "../schema";
 import type { BackfillStatus } from "../store";
 import { type Engine, EngineContext } from "./context";
+import { Tracking } from "./tracking";
 
 type Workspace = StorageScope & { readonly _tag: "Workspace" };
 type Summary = "documents" | "expenses";
@@ -257,9 +258,11 @@ const finished = (row: CachedList, now: number) =>
 const complete = Effect.fn("Backfill.complete")(function* (
   engine: Engine,
   storage: ScopeStorage,
+  scope: Workspace,
   head?: string,
 ) {
   const now = yield* engine.clock.now;
+  if (!(yield* Tracking.snapshotsAllowed(engine, scope))) return false;
   const snapshot = yield* Effect.option(storage.readCoverage(KEY));
   if (Option.isNone(snapshot)) return false;
   const { checkpoint, markers } = snapshot.value;
@@ -288,7 +291,7 @@ const batch = Effect.fn("Backfill.batch")(function* (job: Backfill, head: string
     job.scope.workspaceId,
     error ?? (more ? "incomplete" : "complete"),
     !more && error === undefined
-      ? complete(job.engine, job.storage, head)
+      ? complete(job.engine, job.storage, job.scope, head)
       : job.storage.readCheckpoint.pipe(
           Effect.map((stored) => Option.exists(stored, (checkpoint) => checkpoint.cursor === head)),
           Effect.orElseSucceed(() => error !== undefined),

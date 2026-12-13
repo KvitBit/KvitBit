@@ -200,8 +200,8 @@ export interface StoreNotice {
     | "signedOut"
     | "activated"
     | "activatedEphemeral";
-  /** A committed cache wipe. Receivers recheck durable coverage before warning. */
-  readonly eviction?: "quota" | "interrupted";
+  /** Cache eviction or an unpersisted redaction marker. Never carries record data. */
+  readonly eviction?: "quota" | "interrupted" | "quarantine";
   /** For sseHealth, the leader's heartbeat time in ms, or zero on close. */
   readonly generation: number;
   /**

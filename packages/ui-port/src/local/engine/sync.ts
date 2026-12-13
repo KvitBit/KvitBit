@@ -346,6 +346,43 @@ const followFeed = Effect.fn("LocalEngine.followFeed")(function* (
   return false as const;
 });
 
+/** Failed redactions quarantine saved views and lookups without touching the outbox. */
+const evictSnapshots = Effect.fn("LocalEngine.evictSnapshots")(
+  function* (
+    engine: Engine,
+    sent: Dispatch,
+    storage: ScopeStorage,
+    reason: "quota" | "interrupted",
+  ) {
+    const { scope } = sent;
+    if (!(yield* stillCurrent(engine, sent))) return;
+    if (scope._tag !== "Workspace") return yield* storage.wipeCache;
+    yield* EngineContext.report(engine, scope.workspaceId, reason);
+    const wiped = yield* Effect.isSuccess(storage.wipeCache);
+    const shared = wiped || (yield* Tracking.markRedaction(engine, scope));
+    if (yield* stillCurrent(engine, sent))
+      yield* EngineContext.report(engine, scope.workspaceId, reason);
+    yield* publish(
+      engine,
+      { _tag: "Cache", scope, collections: [] },
+      shared ? reason : "quarantine",
+    );
+  },
+  (effect) => Effect.uninterruptible(effect),
+);
+
+const retryRedaction = Effect.fn("LocalEngine.retryRedaction")(function* (
+  engine: Engine,
+  scope: StorageScope,
+  storage: ScopeStorage,
+) {
+  const pending = yield* Tracking.redaction(engine, scope);
+  if (!Option.contains(pending, true)) return;
+  yield* storage.wipeCache;
+  yield* Tracking.clearRedaction(engine, scope);
+  yield* publish(engine, { _tag: "Cache", scope, collections: [] }, "interrupted");
+});
+
 /** Calls `navigator.storage.persist()` once, after the first successful sync (invariant 4). */
 const persistOnce = (engine: Engine) =>
   engine.persisted.pipe(
@@ -359,6 +396,7 @@ const pull = Effect.fn("LocalEngine.pull")(
     const scope = yield* scopeForPull(engine, workspaceId);
     if (scope === null) return null;
     const storage = yield* cacheStorage(engine, scope);
+    yield* retryRedaction(engine, scope, storage);
     const anchored = maintenance === "repair" ? yield* storage.readCheckpoint : Option.none();
     if (Option.isNone(anchored)) {
       const completed = yield* followFeed(engine, scope, storage);
@@ -404,6 +442,7 @@ const syncWorkspace = (engine: Engine, workspaceId: string, maintenance?: "poll"
   Effect.asVoid(pull(engine, workspaceId, maintenance));
 
 export const Sync = {
+  evictSnapshots,
   retryCleanup,
   retryPending,
   pull,

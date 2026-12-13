@@ -79,6 +79,7 @@ const anchor = Effect.fn("LocalEngine.viewAnchor")(
   function* (engine: Engine, sent: Dispatch, id: string, key: string) {
     if (!(yield* EngineContext.mayCache(engine, sent.scope))) return null;
     yield* Tracking.track(engine, id);
+    if (!(yield* Tracking.snapshotsAllowed(engine, sent.scope))) return null;
     const storage = yield* EngineContext.cacheStorage(engine, sent.scope);
     let current = yield* storage.readCheckpoint;
     if (Option.isNone(current)) {
@@ -112,10 +113,8 @@ const commit = Effect.fn("LocalEngine.commitView")(
     const reason = saved.failure._tag === "StorageQuota" ? "quota" : "interrupted";
     // A failed warm-up must leave collections intact. A failed permission
     // redaction cannot leave the old saved view available offline.
-    if (value === null) yield* at.storage.wipeCache;
+    if (value === null) return yield* Sync.evictSnapshots(engine, at.sent, at.storage, reason);
     yield* EngineContext.report(engine, scope.workspaceId, reason);
-    if (value === null)
-      yield* EngineContext.publish(engine, { _tag: "Cache", scope, collections: [] }, reason);
   },
   (effect) => Effect.ignore(effect),
 );
@@ -145,6 +144,7 @@ const restore = Effect.fn("LocalEngine.restoreView")(
     if (!(Predicate.isObjectOrArray(reply) && (yield* Sync.stillCurrent(engine, at.sent))))
       return null;
     if (!(yield* EngineContext.mayCache(engine, at.sent.scope))) return null;
+    if (!(yield* Tracking.snapshotsAllowed(engine, at.sent.scope))) return null;
     times.set(reply, row.value.savedAt);
     if (Arr.isArray(reply)) {
       for (const record of reply) {

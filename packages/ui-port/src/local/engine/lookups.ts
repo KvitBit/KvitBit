@@ -7,7 +7,7 @@ import * as Schema from "effect/Schema";
 import { UiError } from "../../api/errors";
 import { CachePlanner } from "../cache";
 import { LOOKUP_SCHEMAS, type LookupKind, type LookupRequest, type LookupValue } from "../lookups";
-import type { ScopeStorage, StoreNotice } from "../ports";
+import type { ScopeStorage } from "../ports";
 import { databaseName, type Intent, type Reply, type StorageScope } from "../schema";
 import { type Engine, EngineContext } from "./context";
 import { Reads } from "./reads";
@@ -224,30 +224,18 @@ const persist = Effect.fn("LocalEngine.persistLookups")(function* (
     const plan = CachePlanner.planRecord("lookups", ROW, before.revision + 1, body, now);
     return storage.commitCache(EngineContext.tagRead(plan, cursor));
   };
-  let eviction: StoreNotice["eviction"];
   const saved = yield* Effect.result(replace(entries));
   if (saved._tag === "Failure") {
     const reason = saved.failure._tag === "StorageQuota" ? "quota" : "interrupted";
-    const warn = Effect.fn("LocalEngine.warnLookupFailure")(function* () {
-      if (sent.scope._tag === "Workspace" && (yield* Sync.stillCurrent(engine, sent))) {
-        yield* EngineContext.report(engine, sent.scope.workspaceId, reason);
-      }
-    });
-    yield* warn();
+    if (sent.scope._tag === "Workspace" && (yield* Sync.stillCurrent(engine, sent)))
+      yield* EngineContext.report(engine, sent.scope.workspaceId, reason);
     // Never retain a denied value. Advance the lookup generation even when
     // clearing it so a concurrent stale refresh cannot restore its contents.
     const cleared = yield* Effect.result(replace({}));
-    if (cleared._tag === "Failure") {
-      yield* storage.wipeCache;
-      eviction = reason;
-      yield* warn();
-    }
+    if (cleared._tag === "Failure")
+      return yield* Sync.evictSnapshots(engine, sent, storage, reason);
   }
-  yield* EngineContext.publish(
-    engine,
-    { _tag: "Cache", scope: sent.scope, collections: [] },
-    eviction,
-  );
+  yield* EngineContext.publish(engine, { _tag: "Cache", scope: sent.scope, collections: [] });
 });
 
 const locked = (engine: Engine, scope: StorageScope, work: Effect.Effect<Entries, UiError>) =>
@@ -271,6 +259,7 @@ const open = Effect.fn("LocalEngine.openLookups")(function* (engine: Engine, sco
     [scope],
     Effect.gen(function* () {
       if (!(yield* EngineContext.mayCache(engine, scope))) return null;
+      if (!(yield* Tracking.snapshotsAllowed(engine, scope))) return null;
       return yield* EngineContext.cacheStorage(engine, scope);
     }),
   ).pipe(Effect.orElseSucceed(() => null));

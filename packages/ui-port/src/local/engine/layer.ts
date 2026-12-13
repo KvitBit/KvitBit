@@ -123,9 +123,15 @@ const onEviction = Effect.fn("LocalEngine.onEviction")(function* (
   scope: StorageScope,
   reason: NonNullable<StoreNotice["eviction"]>,
 ) {
-  if (scope._tag !== "Workspace" || !(yield* Ref.get(engine.coverage)).has(scope.workspaceId))
-    return;
-  if (!(yield* EngineContext.mayCache(engine, scope))) return;
+  if (scope._tag !== "Workspace" || !(yield* EngineContext.mayCache(engine, scope))) return;
+  if (reason === "quarantine") yield* Tracking.rememberRedaction(engine, scope);
+  if (!(yield* Ref.get(engine.active)).has(scope.workspaceId)) return;
+  if (!(yield* Tracking.snapshotsAllowed(engine, scope)))
+    return yield* EngineContext.report(
+      engine,
+      scope.workspaceId,
+      reason === "quarantine" ? "interrupted" : reason,
+    );
   // A delayed notice must not undo a successful rehydrate or reopen a dropped database.
   const listed = yield* EngineContext.withAdmission(
     engine,
@@ -136,8 +142,8 @@ const onEviction = Effect.fn("LocalEngine.onEviction")(function* (
   yield* EngineContext.report(
     engine,
     scope.workspaceId,
-    reason,
-    Effect.map(Backfill.complete(engine, listed.value), (ready) => !ready),
+    reason === "quarantine" ? "interrupted" : reason,
+    Effect.map(Backfill.complete(engine, listed.value, scope), (ready) => !ready),
   );
 });
 

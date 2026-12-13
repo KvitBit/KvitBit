@@ -34,38 +34,37 @@ const epoch = (engine: Engine) =>
 // IndexedDB may itself be unavailable when access is denied.
 const cleanupKey = (scope: StorageScope) => `kvitbit.cleanup:${databaseName(scope)}`;
 
-const cleanupMarker = Effect.fn("LocalEngine.cleanupMarker")(function* (
-  engine: Engine,
-  scope: StorageScope,
-) {
-  const key = cleanupKey(scope);
+// A failed snapshot redaction needs only a cache wipe. Workspace loss also
+// blocks queued writes, so the two cleanup markers must never be conflated.
+const redactionKey = (scope: StorageScope) => `kvitbit.redact:${databaseName(scope)}`;
+
+const readMarker = Effect.fn("LocalEngine.cleanupMarker")(function* (engine: Engine, key: string) {
   if ((yield* Ref.get(engine.push.pendingCleanup)).has(key)) return Option.some(true);
   return yield* engine.keyValue.localPresence(key);
 });
+
+const cleanupMarker = (engine: Engine, scope: StorageScope) =>
+  readMarker(engine, cleanupKey(scope));
+const redaction = (engine: Engine, scope: StorageScope) => readMarker(engine, redactionKey(scope));
 
 // An unreadable marker blocks access but does not authorize wiping an unrelated cache.
 const pending = (engine: Engine, scope: StorageScope) =>
   Effect.map(cleanupMarker(engine, scope), Option.contains(true));
 
+const remember = (engine: Engine, key: string) =>
+  Ref.update(engine.push.pendingCleanup, (keys) => new Set([...keys, key]));
+
 // KeyValue can silently drop writes at quota. Keep a tab-local fallback across activations
 // only when the marker did not stick, so a peer can otherwise complete cleanup for us.
-const markPending = Effect.fn("LocalEngine.markPending")(function* (
-  engine: Engine,
-  scope: StorageScope,
-) {
-  const key = cleanupKey(scope);
+const mark = Effect.fn("LocalEngine.markPending")(function* (engine: Engine, key: string) {
   yield* engine.keyValue.set("local", key, "pending");
   const saved = yield* engine.keyValue.localPresence(key);
-  if (!Option.contains(saved, true)) {
-    yield* Ref.update(engine.push.pendingCleanup, (keys) => new Set([...keys, key]));
-  }
+  if (Option.contains(saved, true)) return true;
+  yield* remember(engine, key);
+  return false;
 });
 
-const clearPending = Effect.fn("LocalEngine.clearPending")(function* (
-  engine: Engine,
-  scope: StorageScope,
-) {
-  const key = cleanupKey(scope);
+const clear = Effect.fn("LocalEngine.clearPending")(function* (engine: Engine, key: string) {
   yield* engine.keyValue.remove("local", key);
   yield* Ref.update(engine.push.pendingCleanup, (keys) => {
     const next = new Set(keys);
@@ -73,6 +72,18 @@ const clearPending = Effect.fn("LocalEngine.clearPending")(function* (
     return next;
   });
 });
+
+const markPending = (engine: Engine, scope: StorageScope) =>
+  Effect.asVoid(mark(engine, cleanupKey(scope)));
+const clearPending = (engine: Engine, scope: StorageScope) => clear(engine, cleanupKey(scope));
+const markRedaction = (engine: Engine, scope: StorageScope) => mark(engine, redactionKey(scope));
+const rememberRedaction = (engine: Engine, scope: StorageScope) =>
+  remember(engine, redactionKey(scope));
+const clearRedaction = (engine: Engine, scope: StorageScope) => clear(engine, redactionKey(scope));
+const snapshotsAllowed = (engine: Engine, scope: StorageScope) =>
+  scope._tag !== "Workspace"
+    ? Effect.succeed(true)
+    : Effect.map(redaction(engine, scope), Option.contains(false));
 
 const access = Effect.fn("LocalEngine.access")(function* (engine: Engine, scope: StorageScope) {
   if (scope._tag !== "Workspace") return "allowed" as const;
@@ -139,6 +150,11 @@ const revoke = Effect.fn("LocalEngine.revokeWorkspace")(function* (
 export const Tracking = {
   epoch,
   markPending,
+  redaction,
+  markRedaction,
+  rememberRedaction,
+  clearRedaction,
+  snapshotsAllowed,
   clearPending,
   pending,
   access,
