@@ -131,18 +131,43 @@ describe("Landing page (Screen 01)", () => {
   });
 
   test("the SSR title and single H1 identify Kvitbit and both workflows in every locale", async () => {
-    const topics = {
-      cs: "Fakturace a evidence výdajů pro české podnikatele",
-      en: "Czech invoicing and expense management",
-      pl: "Fakturowanie i zarządzanie wydatkami w Czechach",
-      sk: "Fakturácia a evidencia výdavkov v Česku",
-      uk: "Виставлення рахунків та облік витрат у Чехії",
-      vi: "Lập hóa đơn và quản lý chi phí tại Séc",
+    const hero = {
+      cs: {
+        topic: "Fakturace a evidence výdajů pro české podnikatele",
+        subtitle:
+          "Živnostníci a malé firmy mohou zdarma vystavovat faktury, evidovat výdaje a přikládat účtenky.",
+      },
+      en: {
+        topic: "Czech invoicing and expense management",
+        subtitle:
+          "Freelancers and small businesses can issue invoices, record expenses and attach receipts for free.",
+      },
+      pl: {
+        topic: "Fakturowanie i zarządzanie wydatkami w Czechach",
+        subtitle:
+          "Freelancerzy i małe firmy mogą bezpłatnie wystawiać faktury, rejestrować wydatki i dołączać paragony.",
+      },
+      sk: {
+        topic: "Fakturácia a evidencia výdavkov v Česku",
+        subtitle:
+          "Živnostníci a malé firmy môžu zadarmo vystavovať faktúry, evidovať výdavky a prikladať účtenky.",
+      },
+      uk: {
+        topic: "Виставлення рахунків та облік витрат у Чехії",
+        subtitle:
+          "Фрилансери й малі підприємства можуть безкоштовно виставляти рахунки, обліковувати витрати й додавати чеки.",
+      },
+      vi: {
+        topic: "Lập hóa đơn và quản lý chi phí tại Séc",
+        subtitle:
+          "Người làm tự do và doanh nghiệp nhỏ có thể lập hóa đơn, ghi lại chi phí và đính kèm biên lai miễn phí.",
+      },
     };
     for (const locale of I18n.LOCALES) {
       const rendered = await renderPath("/", { locale, session: anonymous });
-      const topic = topics[locale];
+      const { topic, subtitle } = hero[locale];
       expect(rendered.title).toBe(`${topic} · Kvitbit`);
+      expect(rendered.html).toContain(`>${subtitle}</p>`);
       expect(Str.split(rendered.html, "<h1")).toHaveLength(2);
       expect(rendered.html).toContain(`data-slot="landing-title">Kvitbit · ${topic}</h1>`);
       expect(rendered.html).toContain(
