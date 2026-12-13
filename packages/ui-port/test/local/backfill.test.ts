@@ -158,3 +158,43 @@ test("an expired continuation restarts just that collection on maintenance", asy
     resumed: "complete",
   });
 });
+
+test("stale empty searches cannot hide an upsert before or after repair", async () => {
+  const result = await run(
+    Effect.gen(function* () {
+      const { tab, server } = yield* setup();
+      yield* tab.session.sync(WS);
+      const request = {
+        collection: "contacts",
+        workspaceId: WS,
+        localAll: true,
+        query: { text: "Acme", role: undefined, cursor: undefined, limit: 25 },
+      } as const;
+      yield* tab.store.list({ ...request, policy: "networkFirst" });
+      server.contacts.set("c", {
+        revision: 1,
+        body: {
+          id: "c",
+          name: "Acme",
+          archived: false,
+          roles: ["customer"],
+          ico: null,
+          dic: null,
+          billingEmails: [],
+          revision: 1,
+          defaults: {},
+        },
+      });
+      server.feed.push({ seq: 1, collection: "contacts", op: "upsert", id: "c", revision: 1 });
+      yield* tab.session.sync(WS);
+      server.up = false;
+      const before = yield* Effect.result(tab.store.list(request));
+      server.up = true;
+      yield* LocalEngine.tick(tab.engine);
+      server.up = false;
+      const after = yield* tab.store.list({ ...request, localAll: false });
+      return { before: before._tag, after: after.value.items[0]?.["name"] };
+    }),
+  );
+  expect(result).toEqual({ before: "Failure", after: "Acme" });
+});

@@ -296,6 +296,7 @@ function useExpensePageLoadMore(
 }
 
 interface ExpensePageValue {
+  readonly stale?: boolean;
   readonly items: ReadonlyArray<ExpenseSummary>;
   readonly nextCursor: string | null;
 }
@@ -362,6 +363,7 @@ const refreshExpensePages = Effect.fn("ExpenseList.refreshPages")(function* (
 
   const extras: Array<ExpenseSummaryData> = [];
   let cursor = first.value.value.nextCursor;
+  let stale = first.value.stale === true;
   let pageCount = 1;
   while (pageCount < targetPages && cursor !== null) {
     const currentCursor = cursor;
@@ -376,13 +378,14 @@ const refreshExpensePages = Effect.fn("ExpenseList.refreshPages")(function* (
     }
     extras.push(...decodeExpensePage(next.value.value.items));
     cursor = next.value.value.nextCursor;
+    stale ||= next.value.stale === true;
     pageCount += 1;
   }
 
   finish();
   session.loadedPages = pageCount;
   session.nextCursor = cursor;
-  publish.setRemoteState(RemoteOps.ready(first.value.value));
+  publish.setRemoteState(RemoteOps.ready({ ...first.value.value, stale }));
   publish.setExtraPages(extras);
   publish.setNextCursor(cursor);
   publish.setLoadedPages(pageCount);
@@ -420,7 +423,7 @@ function ExpenseStatusChoice({
 }
 
 interface ExpenseListPageProps {
-  readonly page: { readonly items: readonly ExpenseSummary[]; readonly nextCursor: string | null };
+  readonly page: ExpensePageValue;
   readonly extraPages: readonly ExpenseSummaryData[];
   readonly loadedPages: number;
   readonly nextCursor: string | null;
@@ -437,8 +440,19 @@ interface ExpenseListPageProps {
 function ExpenseListPage(props: ExpenseListPageProps) {
   const { page, extraPages, loadedPages, nextCursor, filters } = props;
   const { t } = useI18n();
-  const allItems = [...decodeExpensePage(page.items), ...extraPages];
-  if (allItems.length === 0 && Str.trim(filters.search) === "" && filters.category === null) {
+  const allItems = useMemo(
+    () => [...decodeExpensePage(page.items), ...extraPages],
+    [page.items, extraPages],
+  );
+  const cursor = loadedPages > 1 ? nextCursor : page.nextCursor;
+  const complete = cursor === null && page.stale !== true;
+  const matches = filterExpenses(allItems, filters);
+  if (
+    complete &&
+    allItems.length === 0 &&
+    Str.trim(filters.search) === "" &&
+    filters.category === null
+  ) {
     const action = { label: t("expenses.capture.title"), onPress: props.openCapture };
     return (
       <EmptyState
@@ -455,16 +469,10 @@ function ExpenseListPage(props: ExpenseListPageProps) {
         category={filters.category}
         onChange={props.onCategoryChange}
       />
-      <ExpenseListResults
-        items={filterExpenses(allItems, filters)}
-        onClear={props.onClear}
-        openDetail={props.openDetail}
-      />
-      <ExpenseLoadMore
-        cursor={loadedPages > 1 ? nextCursor : page.nextCursor}
-        busy={props.loadingMore}
-        loadMore={props.loadMore}
-      />
+      {(complete || matches.length > 0) && (
+        <ExpenseListResults items={matches} onClear={props.onClear} openDetail={props.openDetail} />
+      )}
+      <ExpenseLoadMore cursor={cursor} busy={props.loadingMore} loadMore={props.loadMore} />
     </>
   );
 }

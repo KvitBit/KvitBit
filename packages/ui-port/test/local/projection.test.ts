@@ -391,3 +391,18 @@ test("indexed filters preserve server order and distinguish unknown fields from 
     Option.some({ body: { items: [], nextCursor: null }, stale: false }),
   );
 });
+
+test("screen queries omit undefined fields from price-list filtering and indexing", () => {
+  const price = { name: "Consulting", archived: false, description: null };
+  const page = { ...cached("priceListItems", [price]), stale: false };
+  const query = { text: "Cons", includeArchived: undefined };
+  expect(projectList("priceListItems", query, page)).toEqual(Option.some([price]));
+  expect(
+    projectPages(new Map(), "priceListItems", query, [page], {
+      complete: true,
+      offset: 0,
+      cacheKey: "prices",
+      now: 0,
+    }),
+  ).toEqual(Option.some({ body: [price], stale: false }));
+});

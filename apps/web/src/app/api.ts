@@ -163,6 +163,7 @@ export const request: {
 
 /** How a cached read was answered, and the queued edits to show over it. */
 export interface ReadMeta {
+  readonly stale?: boolean;
   readonly source: ReadSource;
   readonly nextLocalOffset?: number | null;
   readonly pending: ReadonlyArray<PendingEdit>;
@@ -179,6 +180,7 @@ const cachedListImpl = <C extends CachedCollection, M>(
       (listed) =>
         onSuccess(listed.value, {
           source: listed.source,
+          stale: listed.stale === true,
           nextLocalOffset: listed.nextLocalOffset ?? null,
           pending: pendingEdits(listed.pending),
         }),

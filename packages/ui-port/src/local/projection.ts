@@ -217,7 +217,7 @@ const validQueryField = (key: string, value: Schema.Json | undefined): boolean =
 };
 
 const supportedQuery = (collection: CachedCollection, query: Query): boolean => {
-  const fields = decodeRecord(query);
+  const fields = QueryIndexing.queryFields(query);
   if (Option.isNone(fields)) return false;
   for (const key of Rec.keys(fields.value)) {
     if (!(allowedKeys[collection].includes(key) && validQueryField(key, fields.value[key]))) {
@@ -240,7 +240,7 @@ const fitsLimit = (collection: CachedCollection, query: Query, size: number): bo
 };
 
 const queryValue = (query: Query, key: string): Schema.Json | undefined => {
-  const fields = decodeRecord(query);
+  const fields = QueryIndexing.queryFields(query);
   return fields.pipe(
     Option.flatMap((record) => Option.fromNullishOr(record[key])),
     Option.getOrUndefined,
@@ -367,7 +367,7 @@ const matchesFor = (collection: CachedCollection, row: JsonRecord, query: Query)
 };
 
 const hasFilter = (collection: CachedCollection, query: Query): boolean => {
-  const fields = decodeRecord(query);
+  const fields = QueryIndexing.queryFields(query);
   if (Option.isNone(fields)) return true;
   return Arr.some(allowedKeys[collection], (key) => {
     if (key === "cursor" || key === "limit") return false;

@@ -50,6 +50,8 @@ export interface ListRequest<C extends CachedCollection> {
 }
 
 export interface Listed<C extends CachedCollection> {
+  /** A stale page may display known rows but cannot prove there are no matches. */
+  readonly stale?: boolean;
   readonly value: ListValue<C>;
   readonly nextLocalOffset?: number;
   readonly source: ReadSource;

@@ -4,6 +4,7 @@ export { LocalMemory, type MemoryDatabase, type Origin, type TestClock } from ".
 export * from "./online";
 export * from "./outbox";
 export * from "./ports";
+export { ExpenseSearch } from "./query-index";
 export * from "./schema";
 export * from "./specs";
 export * from "./store";

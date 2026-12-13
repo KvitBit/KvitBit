@@ -5,6 +5,7 @@ import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import * as Predicate from "effect/Predicate";
+import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 
@@ -87,8 +88,11 @@ const textsFor = (collection: CachedCollection, row: Row): ReadonlyArray<string>
     }
     case "priceListItems":
       return Arr.filter([row["name"], row["description"]], Predicate.isString);
-    case "expenses":
-      return [];
+    case "expenses": {
+      const tags = row["tags"];
+      const values = [row["supplierName"], row["supplierDocumentNumber"], row["category"]];
+      return Arr.filter(Arr.appendAll(values, Arr.isArray(tags) ? tags : []), Predicate.isString);
+    }
     case "documents":
       return Arr.filter(
         [stringAt(row, "number"), nestedString(row, "contact", "name")],
@@ -223,9 +227,17 @@ const indexFor = (
   return built;
 };
 
+// Match listKey and HTTP, where explicitly undefined optionals are absent.
+const queryFields = (query: Query) =>
+  decodeRecord(
+    Rec.fromEntries(
+      Arr.filter(Rec.toEntries<string, unknown>({ ...query }), ([, value]) => value !== undefined),
+    ),
+  );
+
 const queryValue = (query: Query, key: string): Schema.Json | undefined =>
   Fn.pipe(
-    decodeRecord({ ...query }),
+    queryFields(query),
     Option.flatMap((record) => Option.fromNullishOr(record[key])),
     Option.getOrUndefined,
   );
@@ -247,7 +259,7 @@ const intersect = (
 const textPostings = (
   collection: CachedCollection,
   queryTextValue: string,
-  index: QueryIndex,
+  index: Pick<QueryIndex, "text">,
 ): ReadonlySet<number> | null => {
   const queryGrams = grams(normalizedText(collection, queryTextValue));
   if (queryGrams.length === 0) return null;
@@ -405,4 +417,54 @@ const selectIndexed = (
   return Option.some(selected);
 };
 
-export const QueryIndexing = { selectIndexed } as const;
+export const QueryIndexing = { selectIndexed, queryFields } as const;
+
+interface ExpenseFields {
+  readonly supplierName: string | null;
+  readonly supplierDocumentNumber: string | null;
+  readonly category: string | null;
+  readonly tags: ReadonlyArray<string>;
+}
+
+// Screens can also search partially loaded server pages. Key the index by the immutable
+// displayed rows, so replacing the page releases the index with it.
+const expenseIndexes = new WeakMap<ReadonlyArray<ExpenseFields>, Map<string, Set<number>>>();
+const expenseText = (item: ExpenseFields) =>
+  Str.toLowerCase(
+    Arr.join(
+      [
+        item.supplierName ?? "",
+        item.supplierDocumentNumber ?? "",
+        item.category ?? "",
+        ...item.tags,
+      ],
+      " ",
+    ),
+  );
+
+const expenseIndex = (items: ReadonlyArray<ExpenseFields>) => {
+  const cached = expenseIndexes.get(items);
+  if (cached !== undefined) return cached;
+  const text = new Map<string, Set<number>>();
+  for (const [position, item] of items.entries()) {
+    for (const gram of grams(expenseText(item))) addText(text, gram, position);
+  }
+  expenseIndexes.set(items, text);
+  return text;
+};
+
+const search = <A extends ExpenseFields>(
+  items: ReadonlyArray<A>,
+  input: string,
+): ReadonlyArray<A> => {
+  const needle = Str.toLowerCase(Str.trim(input));
+  if (needle === "") return items;
+  const positions = textPostings("expenses", needle, { text: expenseIndex(items) });
+  const candidates =
+    positions === null
+      ? items
+      : Arr.getSomes(Arr.map([...positions], (position) => Arr.get(items, position)));
+  return Arr.filter(candidates, (item) => Str.includes(needle)(expenseText(item)));
+};
+
+export const ExpenseSearch = { search } as const;

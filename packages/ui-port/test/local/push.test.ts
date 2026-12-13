@@ -7,6 +7,7 @@ import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as TestClock from "effect/testing/TestClock";
 import { UiError } from "../../src/api/errors";
 import {
@@ -352,6 +353,7 @@ test("the newest tab leads and the older follower accepts only current health an
       yield* LocalEngine.onNotice(follower.engine, { ...stale, store: "sseHealth" });
       yield* LocalEngine.onNotice(follower.engine, { ...stale, store: "accessLost" });
       const staleLive = yield* Push.live(follower.engine, WS);
+      expect((yield* SubscriptionRef.get(follower.engine.status)).backfill).not.toBe("denied");
       expect(staleLive).toBe(false);
       yield* Queue.offer(leader.events, { _tag: "Heartbeat" });
       yield* observe("sseHealth");
@@ -360,6 +362,8 @@ test("the newest tab leads and the older follower accepts only current health an
       yield* Ref.set(origin.online, false);
       yield* Queue.offer(leader.events, { _tag: "AccessLost" });
       yield* observe("accessLost");
+      yield* LocalEngine.tick(follower.engine);
+      expect((yield* SubscriptionRef.get(follower.engine.status)).backfill).toBe("denied");
       const write = yield* Effect.result(
         tab.store.write("contacts.create", { workspaceId: WS, payload: { name: "Denied" } }),
       );

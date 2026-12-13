@@ -122,7 +122,12 @@ const refresh = Effect.fn("LocalEngine.refresh")(function* (
 });
 
 const localList = Effect.fn("LocalEngine.localList")(
-  function* <C extends CachedCollection>(request: ListRequest<C>, opened: Opened, key: string) {
+  function* <C extends CachedCollection>(
+    engine: Engine,
+    request: ListRequest<C>,
+    opened: Opened,
+    key: string,
+  ) {
     if (Option.isNone(opened) || (request.localOffset ?? 0) > 0) return Option.none();
     const storage = opened.value[1];
     const exact = yield* storage.readList(request.collection, key);
@@ -130,7 +135,9 @@ const localList = Effect.fn("LocalEngine.localList")(
     const canonical = CachePlanner.listKey(CachePlanner.defaultQuery(request.collection));
     if (key === canonical) return Option.none();
     const page = yield* storage.readList(request.collection, canonical);
-    return Option.flatMap(page, (list) =>
+    const now = yield* engine.clock.now;
+    const usable = Option.filter(page, (list) => CachePlanner.isListFresh(list, now));
+    return Option.flatMap(usable, (list) =>
       Option.map(projectList(request.collection, request.query, list), (body) => ({
         ...list,
         body,
@@ -148,6 +155,7 @@ const localList = Effect.fn("LocalEngine.localList")(
 );
 
 interface ListAnswer {
+  readonly stale?: boolean;
   readonly body: Schema.Json;
   readonly nextLocalOffset?: number;
   readonly source: ReadSource;
@@ -195,14 +203,14 @@ const fetchList = <C extends CachedCollection>(
   Effect.gen(function* () {
     const { opened } = read;
     const key = listKeyOf(request);
-    const cached = yield* localList(request, opened, key);
+    const exact = yield* localList(engine, request, opened, key);
+    const now = yield* engine.clock.now;
+    const { cached, fresh } = availablePage(exact, now);
     const projected =
-      request.localAll === true || request.localOffset !== undefined || Option.isNone(cached)
+      request.localAll === true || request.localOffset !== undefined || !fresh
         ? yield* localProjection(engine, request, opened)
         : Option.none<ProjectedPages>();
     if ((request.localOffset ?? 0) > 0) return yield* continuation(projected);
-    const now = yield* engine.clock.now;
-    const fresh = Option.exists(cached, (list) => CachePlanner.isListFresh(list, now));
     if ((request.policy ?? "cacheFirst") === "cacheFirst") {
       if (Option.isSome(projected)) return { ...projected.value, source: "cache" };
       if (Option.isSome(cached)) {
@@ -213,12 +221,18 @@ const fetchList = <C extends CachedCollection>(
             `${request.collection}/list/${key}`,
             fetchList(engine, { ...request, policy: "networkFirst" }, read),
           );
-        return { body: cached.value.body, source: "cache" };
+        return { body: cached.value.body, source: "cache", stale: !fresh };
       }
     }
     const tag = requestTag(cached, fresh, key);
     return yield* requestList(engine, request, read, key, cached, tag, projected);
   });
+
+// Stale pages can show known records but cannot prove a query has no matches.
+const availablePage = (exact: Option.Option<CachedList>, now: number) => {
+  const fresh = Option.exists(exact, (list) => CachePlanner.isListFresh(list, now));
+  return { fresh, cached: Option.filter(exact, (list) => fresh || list.ids.length > 0) };
+};
 
 const continuation = (
   projected: Option.Option<ProjectedPages>,
@@ -268,7 +282,12 @@ const requestList = <C extends CachedCollection>(
         Option.isSome(cached) &&
         isUnreachable(reply.failure)
       ) {
-        return { body: cached.value.body, source: "cache" };
+        const now = yield* engine.clock.now;
+        return {
+          body: cached.value.body,
+          source: "cache",
+          stale: !CachePlanner.isListFresh(cached.value, now),
+        };
       }
       return yield* Effect.fail(reply.failure);
     }
@@ -308,7 +327,7 @@ const listThrough = <C extends CachedCollection>(
     );
     const storage = Option.map(read.opened, ([, open]) => open);
     const pending = yield* pendingOf(storage, inCollection(request.collection));
-    const listed = { value, source: answer.source, pending };
+    const listed = { value, source: answer.source, pending, stale: answer.stale === true };
     return answer.nextLocalOffset === undefined
       ? listed
       : { ...listed, nextLocalOffset: answer.nextLocalOffset };

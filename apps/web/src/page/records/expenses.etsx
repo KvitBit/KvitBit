@@ -25,6 +25,7 @@ import {
 } from "@kvitbit/domain/contract";
 import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
 import { Format } from "@kvitbit/ui-port";
+import { ExpenseSearch } from "@kvitbit/ui-port/local";
 import { Autosave, type AutosaveInput } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
@@ -134,6 +135,7 @@ const tLocal = copy({
   cs: {
     subtitle: "Přijaté faktury a účtenky s rozpisem DPH, odpočtem, kurzem ČNB a přílohami.",
     snapUpload: "Vyfotit / Nahrát",
+    partialList: "Výsledky zahrnují jen načtené výdaje.",
     filterAll: "Vše ({count})",
     filterIncomplete: "Neúplné ({count})",
     filterUnpaid: "Nezaplaceno",
@@ -189,6 +191,7 @@ const tLocal = copy({
     subtitle:
       "Received invoices and receipts with VAT breakdown, deductibility, CNB FX and attachments.",
     snapUpload: "Snap / Upload",
+    partialList: "Results include only the expenses loaded so far.",
     filterAll: "All ({count})",
     filterIncomplete: "Incomplete ({count})",
     filterUnpaid: "Unpaid",
@@ -244,6 +247,7 @@ const tLocal = copy({
     subtitle:
       "Otrzymane faktury i paragony z rozbiciem VAT, odliczeniem, kursem ČNB i załącznikami.",
     snapUpload: "Zdjęcie / Prześlij",
+    partialList: "Wyniki obejmują tylko wczytane wydatki.",
     filterAll: "Wszystkie ({count})",
     filterIncomplete: "Niekompletne ({count})",
     filterUnpaid: "Nieopłacone",
@@ -300,6 +304,7 @@ const tLocal = copy({
   sk: {
     subtitle: "Prijaté faktúry a účtenky s rozpisom DPH, odpočtom, kurzom ČNB a prílohami.",
     snapUpload: "Odfotiť / Nahrať",
+    partialList: "Výsledky zahŕňajú iba načítané výdavky.",
     filterAll: "Všetky ({count})",
     filterIncomplete: "Neúplné ({count})",
     filterUnpaid: "Neuhradené",
@@ -355,6 +360,7 @@ const tLocal = copy({
     subtitle:
       "Отримані рахунки й чеки з розбивкою ПДВ, податковим кредитом, курсом ЧНБ і вкладеннями.",
     snapUpload: "Сфотографувати / вивантажити",
+    partialList: "Результати містять лише завантажені витрати.",
     filterAll: "Усі ({count})",
     filterIncomplete: "Неповні ({count})",
     filterUnpaid: "Не оплачено",
@@ -411,6 +417,7 @@ const tLocal = copy({
     subtitle:
       "Hóa đơn và biên lai nhận được, kèm chi tiết thuế GTGT, khấu trừ, tỷ giá CNB và tệp đính kèm.",
     snapUpload: "Chụp / Tải lên",
+    partialList: "Kết quả chỉ bao gồm các chi phí đã tải.",
     filterAll: "Tất cả ({count})",
     filterIncomplete: "Chưa đầy đủ ({count})",
     filterUnpaid: "Chưa thanh toán",
@@ -538,6 +545,7 @@ export const Model = Schema.Struct({
   search: Schema.String,
   filter: ListFilterLiteral,
   dragActive: Schema.Boolean,
+  partialList: Schema.Boolean,
   list: ExpenseSummaryRecord.pipe(Schema.Array, Remote.remoteSchema),
   captureJobs: Schema.Array(CaptureJob),
   detail: Remote.remoteSchema(ExpenseViewRecord),
@@ -560,7 +568,11 @@ export type Model = typeof Model.Type;
 
 export const Message = UiSchema.TaggedEnum({
   ChangedExpenseRoute: { route: RouteCases.Expense },
-  LoadedList: { seq: Schema.Int, items: Schema.Array(ExpenseSummaryRecord) },
+  LoadedList: {
+    seq: Schema.Int,
+    partialList: Schema.optionalKey(Schema.Boolean),
+    items: Schema.Array(ExpenseSummaryRecord),
+  },
   FailedList: { seq: Schema.Int, failure: Failure },
   CacheChanged: {},
   ChangedSearch: { value: Schema.String },
@@ -704,8 +716,12 @@ const loadListCommand = (
         policy: policy ?? "cacheFirst",
         query: incompleteOnly ? { incomplete: true } : {},
       },
-      (pageRes): Message =>
-        Message.LoadedList({ seq, items: Arr.map(pageRes.items, normalizeExpenseSummary) }),
+      (pageRes, meta): Message =>
+        Message.LoadedList({
+          seq,
+          partialList: meta.stale === true || pageRes.nextCursor !== null,
+          items: Arr.map(pageRes.items, normalizeExpenseSummary),
+        }),
       (failure): Message => Message.FailedList({ seq, failure }),
     ),
   );
@@ -1286,6 +1302,7 @@ export const init: {
     Model,
     "route" | "list" | "detail" | "payments" | "editor" | "filter" | "search"
   > = {
+    partialList: false,
     dragActive: false,
     captureJobs: [],
     selectedAttachmentId: null,
@@ -1382,8 +1399,12 @@ type UpdateHandlers = MessageHandlers<Message, PageReturn<Model, Message>>;
 
 const expenseListHandlers = (model: Model, wsId: string | undefined) =>
   ({
-    LoadedList: ({ seq, items }) => ({
-      model: { ...model, list: Remote.succeed(model.list, seq, items) },
+    LoadedList: ({ seq, items, partialList }) => ({
+      model: {
+        ...model,
+        partialList: seq === Remote.seqOf(model.list) ? partialList === true : model.partialList,
+        list: Remote.succeed(model.list, seq, items),
+      },
     }),
 
     FailedList: ({ seq, failure }) => ({
@@ -2726,6 +2747,8 @@ const viewExpenseListBody = (
       />
     );
   }
+  if (filtered.length === 0 && model.partialList)
+    return <Banner text={tLocal(ctx.locale, "partialList")} tone={"info"} />;
   if (filtered.length === 0) {
     const action = writable
       ? {
@@ -2817,7 +2840,7 @@ const filterExpenseList = (
   allItems: ReadonlyArray<ExpenseSummaryRecord>,
   query: string,
 ): ReadonlyArray<ExpenseSummaryRecord> =>
-  Arr.filter(allItems, (item) => {
+  Arr.filter(ExpenseSearch.search(allItems, query), (item) => {
     if (model.filter === "incomplete" && item.status !== "incomplete") return false;
     if (
       model.filter === "unpaid" &&
@@ -2827,12 +2850,7 @@ const filterExpenseList = (
       return false;
     if (model.filter === "paid" && item.settlement !== "paid" && item.settlement !== "overpaid")
       return false;
-    if (query === "") return true;
-    return (
-      Str.includes(query)(Str.toLowerCase(item.supplierName ?? "")) ||
-      Str.includes(query)(Str.toLowerCase(item.supplierDocumentNumber ?? "")) ||
-      Str.includes(query)(Str.toLowerCase(item.category ?? ""))
-    );
+    return true;
   });
 
 const viewExpenseList = (
@@ -2962,6 +2980,9 @@ const viewExpenseList = (
           />
         </div>
       </div>
+      {model.partialList && filtered.length > 0 && (
+        <Banner text={tLocal(ctx.locale, "partialList")} tone={"info"} />
+      )}
       {listBody}
     </Page>
   );
