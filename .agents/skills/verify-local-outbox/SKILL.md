@@ -408,6 +408,13 @@ Commit verification and digest updates separately from product fixes.
 
 ## Coverage record
 
+- Sync commit `e7ffa4945`. The cache and session models and replays, retention,
+  resume and sign-in checks remain in sync at their PR bounds. A delayed feed
+  response after peer revocation used to replace denied with incomplete. The
+  two-tab push regression failed before the fix and now checks both the late
+  response and the following tick. Serializing shell updates changes no durable
+  transition. TLC does not model the displayed status.
+
 - Sync commit `4c2baf97c`. In sync with `local-cache.model`, `local-cache.replay`,
   `local-session.model` and `local-session.replay` at the PR bounds. Reads prefer
   a fresh complete projection to a stale exact page. An accepted peer denial now
