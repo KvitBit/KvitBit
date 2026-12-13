@@ -203,4 +203,24 @@ describe("SystemNoticeFrameView", () => {
       paddingTop: 59 + 16,
     });
   });
+
+  test("shows an offline completeness warning and hides it after backfill completes", () => {
+    const warning = hostTree(
+      <SystemNoticeFrameView notices={[]} backfill="quota" onDismiss={() => undefined}>
+        <View />
+      </SystemNoticeFrameView>,
+      within,
+    );
+    expect(allText(warning)).toContain(
+      "Offline data is incomplete because device storage is full.",
+    );
+
+    const complete = hostTree(
+      <SystemNoticeFrameView notices={[]} backfill="complete" onDismiss={() => undefined}>
+        <View />
+      </SystemNoticeFrameView>,
+      within,
+    );
+    expect(allText(complete)).not.toContain("Offline data is incomplete");
+  });
 });

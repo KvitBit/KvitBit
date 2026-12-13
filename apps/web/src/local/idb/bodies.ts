@@ -6,6 +6,8 @@
  */
 
 import {
+  type CacheCoverage,
+  CachedCollection,
   CachedList,
   CachedRecord,
   Checkpoint,
@@ -43,6 +45,26 @@ const readList = (collection: string, key: string) =>
   readOne(STORES.lists, [collection, key], CachedList);
 
 const readCheckpoint = readOne(STORES.meta, CHECKPOINT_KEY, Checkpoint);
+
+// IndexedDB delivers results in request order. Read the checkpoint last so
+// the markers and feed head all belong to the same readonly transaction.
+const readCoverage =
+  (key: string): TxBody<CacheCoverage> =>
+  (tx, settle) => {
+    const markers: CachedList[] = [];
+    for (const collection of CachedCollection.literals) {
+      readList(collection, key)(tx, {
+        abort: settle.abort,
+        ok: (row) => {
+          if (Option.isSome(row)) markers.push(row.value);
+        },
+      });
+    }
+    readCheckpoint(tx, {
+      abort: settle.abort,
+      ok: (checkpoint) => settle.ok({ checkpoint, markers }),
+    });
+  };
 
 /** Reads and decodes every intent, in creation order; `onIntents` runs inside the transaction. */
 const withIntents =
@@ -150,6 +172,7 @@ export const Bodies = {
   readRecord,
   readList,
   readCheckpoint,
+  readCoverage,
   readOutbox,
   readConfirmations,
   updateOutbox,

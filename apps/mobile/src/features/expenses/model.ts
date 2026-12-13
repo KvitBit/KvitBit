@@ -14,6 +14,7 @@ import {
   type PaymentMethod,
   type VatTreatment,
 } from "@kvitbit/domain/contract";
+import { ExpenseSearch } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as DateTime from "effect/DateTime";
 import * as Fn from "effect/Function";
@@ -441,26 +442,13 @@ export const filterExpenses: {
   (
     items: ReadonlyArray<ExpenseSummaryData>,
     filter: ExpenseFilterState,
-  ): ReadonlyArray<ExpenseSummaryData> => {
-    const needle = Str.toLowerCase(Str.trim(filter.search));
-    return Arr.filter(items, (item) => {
-      if (filter.status !== "all" && item.status !== filter.status) return false;
-      if (filter.category !== null && (item.category ?? "") !== filter.category) return false;
-      if (needle === "") return true;
-      const haystack = Str.toLowerCase(
-        Arr.join(
-          [
-            item.supplierName ?? "",
-            item.supplierDocumentNumber ?? "",
-            item.category ?? "",
-            ...item.tags,
-          ],
-          " ",
-        ),
-      );
-      return Str.includes(needle)(haystack);
-    });
-  },
+  ): ReadonlyArray<ExpenseSummaryData> =>
+    Arr.filter(
+      ExpenseSearch.search(items, filter.search),
+      (item) =>
+        (filter.status === "all" || item.status === filter.status) &&
+        (filter.category === null || (item.category ?? "") === filter.category),
+    ),
 );
 
 export const extractCategories = (

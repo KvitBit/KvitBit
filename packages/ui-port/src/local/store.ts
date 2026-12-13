@@ -44,11 +44,18 @@ export interface ListRequest<C extends CachedCollection> {
   readonly collection: C;
   readonly workspaceId: WorkspaceId;
   readonly query: ListQuery<C>;
+  /** Offset into a local projection. Never sent to a server endpoint. */
+  readonly localOffset?: number;
+  /** Screens with client-side sorting need the whole local result when available. */
+  readonly localAll?: boolean;
   readonly policy?: ReadPolicy;
 }
 
 export interface Listed<C extends CachedCollection> {
+  /** A stale page may display known rows but cannot prove there are no matches. */
+  readonly stale?: boolean;
   readonly value: ListValue<C>;
+  readonly nextLocalOffset?: number;
   readonly source: ReadSource;
   /** Undrained intents of this collection's records, shown as pending over the confirmed rows. */
   readonly pending: ReadonlyArray<Intent>;
@@ -98,10 +105,9 @@ export type PendingCreate =
 /**
  * What this device holds for a Workspace, read without the network: the cached list pages the
  * sync stored (summaries for documents and expenses) and the queued creates, oldest first.
- * It is a hint, never a substitute for `list`: pages reflect the last rehydration, a feed
- * tombstone drops the page that held the record (and the pages after it), and later creates
- * reach it only on the next rehydration. `incomplete` names the collections whose stored pages
- * did not reach their last page; search those on the server too.
+ * The palette can show partial results while backfill runs. A tombstone drops the affected
+ * page, and the next maintenance pass rebuilds the chain. Search incomplete collections on
+ * the server too, since a missing or stale page cannot establish an empty result.
  */
 export interface LocalSnapshot {
   readonly contacts: ReadonlyArray<ContactView>;
@@ -202,7 +208,10 @@ export type SyncMode =
   /** An older bundle met a newer database (`VersionError`) or another tab upgraded it. */
   | "readOnly";
 
+export type BackfillStatus = "incomplete" | "interrupted" | "quota" | "denied" | "complete";
+
 export interface SyncStatus {
+  readonly backfill?: BackfillStatus;
   readonly mode: SyncMode;
   /** Intents not yet confirmed, across the user's scopes (the shell shows this count). */
   readonly unsynced: number;
