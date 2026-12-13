@@ -408,6 +408,8 @@ Commit verification and digest updates separately from product fixes.
 
 ## Coverage record
 
+- At `8a1ccd1cc`, the outbox, cache, session, retention, resume and sign-in models and the three replays remain in sync after merging template and notification writes. Template followers use the template aggregate. Only single notification acknowledgements can drain as revisionless non-create writes. Removing that exception in a disposable copy failed the lost-response acknowledgement test and restoring it passed. Models, mutants and replays passed at the [base bounds](#bounds).
+
 - At `8b071cd22`, all local models and replays remain in sync. The reachability probe precedes the final session and workspace checks. Cancellation only touches a still-listed scope. Previously, ending the session during the probe allowed an expense request after sign-out or session loss. Both regressions failed before the fix. After it, the discarded scope stayed absent and the retained expense synced on reactivation. The client tests cover this pause inside dispatch. The bounded models, mutants and replays passed.
 
 - At `a4f8d15c4`, the outbox, cache, session, retention, resume and sign-in models and all three replays remain in sync. A disconnection while the pick waits now cancels the unsent attempt just like a superseded session. The model sees no send. Without the dispatch check, the activation regressions for both record types observed Backoff with a first-send timestamp. With the check, unsent creates keep their keys and a lost reply keeps its cutoff. Normal bounds, mutants and replays passed.
