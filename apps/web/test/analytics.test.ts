@@ -17,6 +17,7 @@ test("initializes once and restricts analytics to sanitized visits and performan
   const loadConfig = mock(async () => ({ posthog: { apiKey, host } }));
   const loadSdk = mock(async () => ({ init, capture }));
   const track = createPageviewTracker({
+    runSync: Effect.runSync,
     origin,
     loadConfig: Effect.promise(loadConfig),
     loadSdk: Effect.promise(loadSdk),
@@ -141,6 +142,7 @@ test.each([undefined, { posthog: null }, {}])(
     const loadSdk = mock(() => Promise.reject(new Error("SDK loaded unexpectedly")));
     const loadConfig = mock(async () => config);
     const track = createPageviewTracker({
+      runSync: Effect.runSync,
       origin,
       loadConfig: Effect.promise(loadConfig),
       loadSdk: Effect.promise(loadSdk),
@@ -170,6 +172,7 @@ test.each([
 ])("turns %s into %s before calling PostHog", async (path, expected) => {
   const capture = mock((_event: "$pageview", _properties: Properties) => undefined);
   const track = createPageviewTracker({
+    runSync: Effect.runSync,
     origin,
     loadConfig: Effect.succeed({ posthog: { apiKey, host } }),
     loadSdk: Effect.succeed({ init: () => undefined, capture }),
@@ -188,6 +191,7 @@ test("reports document vitals once against the initial sanitized route", async (
   const capture = mock(() => undefined);
   const observeVitals = mock((_report: (name: string, value: number) => void) => undefined);
   const track = createPageviewTracker({
+    runSync: Effect.runSync,
     origin,
     loadConfig: Effect.succeed({ posthog: { apiKey, host } }),
     loadSdk: Effect.succeed({ init: () => undefined, capture, observeVitals }),
@@ -206,4 +210,22 @@ test("reports document vitals once against the initial sanitized route", async (
     },
     { send_instantly: true },
   );
+});
+
+test("contains SDK failures when a deferred vitals callback fires", async () => {
+  const observeVitals = mock((_report: (name: string, value: number) => void) => undefined);
+  const capture = mock((event: string) => {
+    if (event === "$web_vitals") throw new Error("SDK failed");
+  });
+  const track = createPageviewTracker({
+    runSync: Effect.runSync,
+    origin,
+    loadConfig: Effect.succeed({ posthog: { apiKey, host } }),
+    loadSdk: Effect.succeed({ init: () => undefined, capture, observeVitals }),
+  });
+  await Effect.runPromise(track("/about"));
+  await nextTurn();
+  const report = observeVitals.mock.calls[0]?.[0];
+  expect(() => report?.("LCP", 100)).not.toThrow();
+  expect(capture).toHaveBeenCalledTimes(2);
 });

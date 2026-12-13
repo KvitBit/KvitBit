@@ -156,9 +156,9 @@ const makeSanitizer = (origin: string, apiKey: string, apiHost: string) => {
   };
 };
 
-const capture = (client: PageviewSdk, origin: string, path: string) =>
+const capture = (client: PageviewSdk, ...args: Parameters<PageviewSdk["capture"]>) =>
   Effect.try({
-    try: () => client.capture("$pageview", pageview(origin, path)),
+    try: () => client.capture(...args),
     catch: () => "AnalyticsCaptureFailed" as const,
   }).pipe(Effect.ignore);
 
@@ -212,8 +212,29 @@ const initializeSdk = Effect.fn("initializeSdk")(
   Effect.orElseSucceed(() => null),
 );
 
+// Core Web Vitals describe the loaded document, even after SPA navigation.
+const observeVitals = ({
+  client,
+  initialPage,
+  runSync,
+}: {
+  readonly client: PageviewSdk;
+  readonly initialPage: Properties;
+  readonly runSync: (effect: Effect.Effect<void>) => void;
+}) => {
+  const report = (name: string, value: number) => {
+    const properties = { ...initialPage, [`$web_vitals_${name}_value`]: value };
+    runSync(capture(client, "$web_vitals", properties, { send_instantly: true }));
+  };
+  return Effect.try({
+    try: () => client.observeVitals?.(report),
+    catch: () => "VitalsUnavailable" as const,
+  }).pipe(Effect.ignore);
+};
+
 export const createPageviewTracker = ({
   origin,
+  runSync,
   loadConfig,
   loadSdk = Effect.tryPromise({
     try: () => import("./analyticsSdk"),
@@ -221,6 +242,7 @@ export const createPageviewTracker = ({
   }).pipe(Effect.map((module) => module.analyticsSdk)),
 }: {
   readonly origin: string;
+  readonly runSync: (effect: Effect.Effect<void>) => void;
   readonly loadConfig: Effect.Effect<AnalyticsConfig | undefined>;
   readonly loadSdk?: Effect.Effect<PageviewSdk, "AnalyticsImportFailed">;
 }) => {
@@ -233,26 +255,15 @@ export const createPageviewTracker = ({
     sdk = client;
     const queued = pending.splice(0);
     if (client !== null && queued[0] !== undefined) {
-      yield* Effect.forEach(queued, (pendingPath) => capture(client, origin, pendingPath), {
-        discard: true,
-        concurrency: 1,
-      });
-      // Core Web Vitals describe the loaded document, even after SPA navigation.
-      const initialPage = pageview(origin, queued[0]);
-      yield* Effect.try({
-        try: () =>
-          client.observeVitals?.((name, value) => {
-            client.capture(
-              "$web_vitals",
-              {
-                ...initialPage,
-                [`$web_vitals_${name}_value`]: value,
-              },
-              { send_instantly: true },
-            );
-          }),
-        catch: () => "VitalsUnavailable" as const,
-      }).pipe(Effect.ignore);
+      yield* Effect.forEach(
+        queued,
+        (pendingPath) => capture(client, "$pageview", pageview(origin, pendingPath)),
+        {
+          discard: true,
+          concurrency: 1,
+        },
+      );
+      yield* observeVitals({ client, initialPage: pageview(origin, queued[0]), runSync });
     }
   });
 
@@ -262,7 +273,7 @@ export const createPageviewTracker = ({
     lastPath = pathname;
     const safePath = analyticsPathname(pathname);
     if (sdk !== undefined) {
-      yield* capture(sdk, origin, safePath);
+      yield* capture(sdk, "$pageview", pageview(origin, safePath));
       return;
     }
 
