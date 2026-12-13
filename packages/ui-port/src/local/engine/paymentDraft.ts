@@ -54,6 +54,9 @@ export const paymentDraft = Effect.fn("LocalEngine.paymentDraft")(function* (
   engine: Engine,
   request: PaymentDraftRequest,
 ) {
+  // A screen may mount while its runner is still activating. A temporary pause
+  // must not look like a missing draft and replace the saved amount with the full balance.
+  yield* EngineContext.settled(engine);
   const scope = yield* EngineContext.workspaceScope(engine, request.workspaceId);
   if (Option.isNone(scope) || !engine.coordination.locksAvailable) return null;
   const sent = yield* Sync.dispatch(engine, scope.value);

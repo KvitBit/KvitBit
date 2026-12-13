@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { Api, entityTag } from "@kvitbit/api-contract";
 import { DocumentId } from "@kvitbit/domain/contract";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as HttpApiClient from "effect/http-api/HttpApiClient";
@@ -171,5 +172,25 @@ test("explicit confirmation requires current membership, revision and drained de
       expect(denied).toMatchObject({ _tag: "NotFound" });
       const revoked = yield* tab.store.paymentDraft(read);
       expect(revoked).toBeNull();
+    }),
+  ));
+
+test("opening during activation waits for the saved amount", () =>
+  run(
+    Effect.gen(function* () {
+      const { tab } = yield* setup();
+      yield* tab.store.paymentDraft(save);
+      const opening = yield* tab.engine.activation.withPermits(1)(
+        Effect.gen(function* () {
+          yield* Ref.set(tab.engine.paused, true);
+          const reading = yield* Effect.forkChild(tab.store.paymentDraft(read), {
+            startImmediately: true,
+          });
+          yield* Ref.set(tab.engine.paused, false);
+          return reading;
+        }),
+      );
+      const restored = yield* Fiber.join(opening);
+      expect(restored).toEqual(draft);
     }),
   ));
