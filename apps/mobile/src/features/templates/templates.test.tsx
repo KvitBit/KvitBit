@@ -873,6 +873,69 @@ describe("templates screens and API integration", () => {
     });
   }
 
+  test("a stale removal shows the current schedule and an explicit retry", async () => {
+    const live = Bun.serve({
+      port: 0,
+      fetch: () => lookupResponse({ templates: [activeTemplateWire] }),
+    });
+    const api = makeSessionApiRunner({
+      origin: live.url.origin,
+      credentials: sessionCookie,
+      acceptLanguage: () => "en",
+      userId: "conflicted-removal",
+    });
+    const conflicted: ApiRunner = {
+      ...api,
+      store: (call) =>
+        api.store((store) =>
+          call({
+            ...store,
+            outbox: () =>
+              Effect.succeed([
+                {
+                  id: "detach",
+                  kind: "templates.removeSchedule",
+                  scope: { _tag: "Workspace", workspaceId: WS_ID, userId: "conflicted-removal" },
+                  aggregate: `template:${TPL_1}`,
+                  target: { _tag: "Server", id: TPL_1 },
+                  requestKey: "detach",
+                  expectedRevision: 1,
+                  payload: null,
+                  attempts: 1,
+                  firstSentAt: 1,
+                  createdAt: 1,
+                  seq: 1,
+                  state: { _tag: "Stale", reason: "revisionChanged" },
+                },
+              ]),
+          }),
+        ),
+    };
+    try {
+      await root.render(
+        <ApiContext.Provider value={conflicted}>
+          <TestProviders overlay={recordedOverlay()}>
+            <PendingWrites workspaceId={WS_ID} />
+          </TestProviders>
+        </ApiContext.Provider>,
+      );
+      await waitForRender({
+        check: () => Str.includes(root.container().textContent ?? "", "Current server version"),
+        attempts: 100,
+        label: "current schedule",
+      });
+      const text = root.container().textContent;
+      expect(text).toContain("Monthly Hosting");
+      expect(text).toContain("Stop repeating");
+      expect(text).toContain("Try again");
+      expect(text).toContain("Discard");
+    } finally {
+      await root.render(null);
+      await api.dispose();
+      live.stop(true);
+    }
+  });
+
   test("trailing body and schedule autosave edits use the updated revision in If-Match", async () => {
     const loaded = decodeTemplate(activeTemplateWire);
     if (loaded === null) throw new Error("Expected decoded template");

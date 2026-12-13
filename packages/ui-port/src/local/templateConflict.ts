@@ -19,12 +19,14 @@ export const isTemplateConflict = (intent: Intent) =>
   (intent.kind === "templates.update" || intent.kind === "templates.removeSchedule");
 
 // A retry accepts exactly the revision displayed, never a pending overlay or an offline fallback.
-export const conflictTemplates = (store: LocalStoreShape, workspaceId: WorkspaceId) =>
+const conflictTemplates = (store: LocalStoreShape, workspaceId: WorkspaceId) =>
   store
     .lookup({ kind: "templates", workspaceId, policy: "serverOnly" })
     .pipe(Effect.orElseSucceed((): ReadonlyArray<TemplateView> => []));
 
-export const compareTemplate = (
+const encode = Schema.encodeOption(Schema.fromJsonString(Schema.Unknown, { space: 2 }));
+
+const compareTemplate = (
   intent: Intent,
   templates: ReadonlyArray<TemplateView>,
 ): TemplateConflict | undefined => {
@@ -34,14 +36,15 @@ export const compareTemplate = (
   if (Option.isNone(current)) return;
   const row = current.value;
   const detach = intent.kind === "templates.removeSchedule";
+  const server = encode({ name: row["name"], input: row["input"], schedule: row.schedule });
+  const attempted = encode(intent.payload);
+  if (Option.isNone(server) || Option.isNone(attempted)) return;
   return {
-    current: JSON.stringify(
-      { name: row["name"], input: row["input"], schedule: row.schedule },
-      null,
-      2,
-    ),
-    attempted: detach ? null : JSON.stringify(intent.payload, null, 2),
+    current: server.value,
+    attempted: detach ? null : attempted.value,
     revision: row.revision,
     canRetry: row["archived"] !== true && detach === (row.schedule !== null),
   };
 };
+
+export const TemplateConflicts = { read: conflictTemplates, compare: compareTemplate };

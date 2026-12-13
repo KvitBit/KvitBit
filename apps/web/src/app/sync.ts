@@ -7,14 +7,13 @@
 import { Command, type Component, Subscription } from "@effect/ui";
 import { WorkspaceId } from "@kvitbit/domain/contract";
 import {
-  compareTemplate,
-  conflictTemplates,
   type Intent,
   isTemplateConflict,
   LocalSession,
   LocalStore,
   type LocalStoreShape,
   type OutboxScope,
+  TemplateConflicts,
 } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -149,13 +148,13 @@ const panelRows = Effect.fn("Sync.panelRows")(function* (store: LocalStoreShape,
   const rows = yield* store.outbox(toScope(scope));
   const templates =
     scope._tag === "Workspace" && Arr.some(rows, isTemplateConflict)
-      ? yield* conflictTemplates(store, scope.workspaceId)
+      ? yield* TemplateConflicts.read(store, scope.workspaceId)
       : [];
   return Arr.map(
     Arr.filter(rows, (intent) => intent.state._tag !== "InFlight"),
     (intent) => {
       const row = syncIntent(scope, intent);
-      const comparison = compareTemplate(intent, templates);
+      const comparison = TemplateConflicts.compare(intent, templates);
       return comparison === undefined ? row : { ...row, comparison };
     },
   );

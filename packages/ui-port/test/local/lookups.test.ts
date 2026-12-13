@@ -14,12 +14,11 @@ import * as Option from "effect/Option";
 import { UiError } from "../../src/api/errors";
 import {
   CachePlanner,
-  compareTemplate,
-  conflictTemplates,
   emptyCache,
   LocalEngine,
   type LocalRemoteShape,
   pendingDraftInput,
+  TemplateConflicts,
 } from "../../src/local";
 import { Fake, run, setup, USER, WS, WS2 } from "./support";
 
@@ -440,16 +439,22 @@ test("a rejected template update fetches the latest server record", () =>
       });
       const cached = yield* store.lookup(request);
       expect(cached).toMatchObject([{ revision: 2, name: "Another device" }]);
-      if (!stale) return yield* Effect.die("Missing conflict");
-      const fresh = yield* conflictTemplates(store, WS);
-      expect(compareTemplate(stale, fresh)).toMatchObject({ revision: 2, canRetry: true });
+      if (stale === undefined) return yield* Effect.die("Missing conflict");
+      const fresh = yield* TemplateConflicts.read(store, WS);
+      expect(TemplateConflicts.compare(stale, fresh)).toMatchObject({
+        revision: 2,
+        canRetry: true,
+      });
       const attached = [{ ...template, schedule: { pausedReason: null } }];
-      expect(compareTemplate(stale, attached)?.canRetry).toBe(false);
+      expect(TemplateConflicts.compare(stale, attached)?.canRetry).toBe(false);
       const removal = { ...stale, kind: "templates.removeSchedule" } as const;
-      expect(compareTemplate(removal, attached)).toMatchObject({ attempted: null, canRetry: true });
-      expect(compareTemplate(removal, fresh)?.canRetry).toBe(false);
+      expect(TemplateConflicts.compare(removal, attached)).toMatchObject({
+        attempted: null,
+        canRetry: true,
+      });
+      expect(TemplateConflicts.compare(removal, fresh)?.canRetry).toBe(false);
       state.denied = true;
-      const revoked = yield* conflictTemplates(store, WS);
-      expect(compareTemplate(stale, revoked)).toBeUndefined();
+      const revoked = yield* TemplateConflicts.read(store, WS);
+      expect(TemplateConflicts.compare(stale, revoked)).toBeUndefined();
     }),
   ));

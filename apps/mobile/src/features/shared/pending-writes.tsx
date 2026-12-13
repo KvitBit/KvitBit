@@ -1,14 +1,13 @@
 import type { WorkspaceId } from "@kvitbit/domain/contract";
 import { describeError } from "@kvitbit/ui-port/api";
 import {
-  compareTemplate,
-  conflictTemplates,
   type Intent,
   isTemplateConflict,
   type LocalStoreShape,
   OutboxReducer,
   type OutboxScope,
   type TemplateConflict,
+  TemplateConflicts,
 } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -38,11 +37,12 @@ function ConflictRow({
   readonly workspaceId: WorkspaceId;
 }) {
   const read = useCallback(
-    (store: LocalStoreShape) => conflictTemplates(store, workspaceId),
+    (store: LocalStoreShape) => TemplateConflicts.read(store, workspaceId),
     [workspaceId],
   );
   const { state } = useManualStoreRemote(read);
-  const comparison = state._tag === "Ready" ? compareTemplate(intent, state.value) : undefined;
+  const comparison =
+    state._tag === "Ready" ? TemplateConflicts.compare(intent, state.value) : undefined;
   return (
     <PendingRow
       intent={intent}
@@ -76,7 +76,7 @@ function PendingRow({ intent, scope, comparison }: RowProps) {
       <Text variant="bodyMedium">
         {label} · {status}
       </Text>
-      {comparison && (
+      {comparison !== undefined && (
         <View className="gap-1">
           <Text variant="bodyMedium">
             {t("templates.conflict.current")} · {comparison.revision}
@@ -87,7 +87,7 @@ function PendingRow({ intent, scope, comparison }: RowProps) {
         </View>
       )}
       <View className="flex-row">
-        {(intent.state._tag === "Blocked" || comparison?.canRetry) && (
+        {(intent.state._tag === "Blocked" || comparison?.canRetry === true) && (
           <Button kind="text" label={t("common.action.retry")} onPress={() => settle(true)} />
         )}
         {intent.state._tag !== "InFlight" && (

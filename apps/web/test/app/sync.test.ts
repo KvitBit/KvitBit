@@ -507,7 +507,7 @@ test("template conflicts show both inputs and retry only the displayed server re
   expect(html).toContain("Other edit");
   expect(html).toContain("Try again");
   const row = model.sync.intents[0];
-  if (!row) throw new Error("Missing row");
+  if (row === undefined) throw new Error("Missing row");
   const revisions: Array<number | null> = [];
   await runOnly(updateSync(model, Message.ClickedResolveIntent({ intent: row })), {
     store: {

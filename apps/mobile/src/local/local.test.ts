@@ -184,7 +184,10 @@ describe("mobile local adapters", () => {
       requestKey: "0190a1b2-c3d4-7e5f-8a9b-000000000002",
       seq: 2,
     };
-    await AsyncStorage.setItem("kvitbit-native:scope:u-upgrade:w1:outbox", JSON.stringify([prior]));
+    const encoded = await Effect.runPromise(
+      Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))([prior]),
+    );
+    await AsyncStorage.setItem("kvitbit-native:scope:u-upgrade:w1:outbox", encoded);
     await Effect.runPromise(
       Effect.gen(function* () {
         const persistence = yield* LocalPersistence;

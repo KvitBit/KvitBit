@@ -6,6 +6,7 @@
 import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
 import { I18n } from "@kvitbit/ui-port";
 import * as Arr from "effect/Array";
+import * as Option from "effect/Option";
 import type { Markup } from "../ui/html";
 import { Icon } from "../ui/icons.etsx";
 import { ActionButton, Button, Dialog } from "../ui/kit.etsx";
@@ -225,17 +226,21 @@ const rowLabel = (model: Model, intent: SyncIntent, locale: Locale) => {
       : intent.kind;
   const scope = intent.scope;
   if (scope._tag !== "Workspace" || model.session._tag !== "SignedIn") return operation;
-  const workspace = model.session.workspaces.find((item) => item.id === scope.workspaceId);
-  return [workspace?.name, operation, intent.targetId].filter(Boolean).join(" · ");
+  const workspace = Arr.findFirst(
+    model.session.workspaces,
+    (item) => item.id === scope.workspaceId,
+  );
+  const title = Option.isSome(workspace) ? `${workspace.value.name} · ${operation}` : operation;
+  return intent.targetId === null ? title : `${title} · ${intent.targetId}`;
 };
 
 const IntentRow = ({ model, intent, ctx, send }: { intent: SyncIntent } & Props): Markup => (
   <li class="flex flex-col gap-1.5 border-b border-outline-variant py-2 last:border-b-0">
     <span class="text-sm font-medium break-all">{rowLabel(model, intent, ctx.locale)}</span>
     <span class="text-xs text-on-surface-variant">{stateLabel(intent, ctx.locale)}</span>
-    {intent.comparison && Comparison(intent.comparison, ctx.locale)}
+    {intent.comparison !== undefined && Comparison(intent.comparison, ctx.locale)}
     <span class="flex gap-2">
-      {(intent.state === "Blocked" || intent.comparison?.canRetry) &&
+      {(intent.state === "Blocked" || intent.comparison?.canRetry === true) &&
         Button({
           label: text(ctx.locale, "resolve"),
           variant: "secondary",
