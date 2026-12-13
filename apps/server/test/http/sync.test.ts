@@ -160,7 +160,7 @@ describe("GET /workspaces/:workspaceId/lookups", () => {
     expect(current.taxProfile).toEqual({ _tag: "Current" });
   });
 
-  test("hashes a populated template with decimal prices and omitted optional fields", async () => {
+  test("a populated template tag respects a downgrade and another client archiving the template", async () => {
     const contactId = await createTaxContact();
     const created = await h.fetch(`${api}/templates`, {
       ...json({
@@ -182,6 +182,22 @@ describe("GET /workspaces/:workspaceId/lookups", () => {
       await (await get(`/lookups?templates=${first.templates.tag}`)).json(),
     );
     expect(second.templates).toEqual({ _tag: "Current" });
+
+    const limited = await h.fetch(`${api}/lookups?templates=${first.templates.tag}`, {
+      headers: as.apiKey(owner, workspaceId, ["workspace:read"]),
+    });
+    expect(decodeLookups(await limited.json()).templates).toEqual({ _tag: "Denied" });
+
+    const { id } = decodeId(await created.json());
+    const archived = await h.fetch(`${api}/templates/${id}/archive`, {
+      method: "POST",
+      headers: as.mobile(owner),
+    });
+    expect(archived.status).toBe(204);
+    const changed = decodeLookups(
+      await (await get(`/lookups?templates=${first.templates.tag}`)).json(),
+    );
+    expect(changed.templates).toMatchObject({ _tag: "Fresh", value: [] });
   });
 
   test("customer tax details remain in Contact records covered by the contacts feed", async () => {
