@@ -121,38 +121,23 @@ function makeScopeStorage(
 ): ScopeStorage {
   const locked = <A>(effect: Effect.Effect<A, StorageError>) => lock.withPermits(1)(effect);
   const indexed = indexedCache(base, indexes);
+  const read = <A>(select: (state: CacheState) => A) => locked(Effect.map(indexed, select));
   return {
     readRecord: (collection, id) =>
-      locked(
-        indexed.pipe(
-          Effect.map((state) =>
-            Option.fromNullishOr(state.records.get(CachePlanner.recordKey(collection, id))),
-          ),
-        ),
+      read((state) =>
+        Option.fromNullishOr(state.records.get(CachePlanner.recordKey(collection, id))),
       ),
     readList: (collection, key) =>
-      locked(
-        indexed.pipe(
-          Effect.map((state) =>
-            Option.fromNullishOr(state.lists.get(CachePlanner.recordKey(collection, key))),
-          ),
-        ),
+      read((state) =>
+        Option.fromNullishOr(state.lists.get(CachePlanner.recordKey(collection, key))),
       ),
-    readCheckpoint: locked(indexed.pipe(Effect.map((state) => state.checkpoint))),
+    readCoverage: (key) => read((state) => CachePlanner.coverage(state, key)),
+    readCheckpoint: read((state) => state.checkpoint),
     commitCache: (plan: CachePlan) =>
       locked(
         indexed.pipe(
           Effect.map((state) => CachePlanner.applyCachePlan(state, plan)),
-          Effect.flatMap((next) =>
-            saveCache(base, fromCacheState(next)).pipe(
-              Effect.andThen(
-                Effect.sync(() => {
-                  indexes.set(base, next);
-                }),
-              ),
-              Effect.uninterruptible,
-            ),
-          ),
+          Effect.flatMap((next) => persistIndexedCache(base, indexes, next)),
         ),
       ),
     readOutbox: locked(loadOutbox(base)),
@@ -177,6 +162,18 @@ function makeScopeStorage(
         ),
       ),
   };
+}
+
+function persistIndexedCache(base: string, indexes: Map<string, CacheState>, next: CacheState) {
+  // Readers must see the previous index if the durable write fails.
+  return saveCache(base, fromCacheState(next)).pipe(
+    Effect.andThen(
+      Effect.sync(() => {
+        indexes.set(base, next);
+      }),
+    ),
+    Effect.uninterruptible,
+  );
 }
 
 function emptyCache(): CachePayload {

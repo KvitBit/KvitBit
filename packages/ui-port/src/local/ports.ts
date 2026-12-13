@@ -106,6 +106,12 @@ export interface CachePlan {
   readonly checkpointAfter: Option.Option<string | null>;
 }
 
+/** One atomic observation of the feed head and durable collection progress. */
+export interface CacheCoverage {
+  readonly checkpoint: Option.Option<Checkpoint>;
+  readonly markers: ReadonlyArray<CachedList>;
+}
+
 /**
  * One scope's database. Every method is one transaction; `updateOutbox` runs `f` synchronously
  * inside its read-write transaction, so the pure reducer sees and replaces the current rows with
@@ -120,6 +126,7 @@ export interface ScopeStorage {
     collection: CachedCollection,
     key: string,
   ) => Effect.Effect<Option.Option<CachedList>, StorageError>;
+  readonly readCoverage: (key: string) => Effect.Effect<CacheCoverage, StorageError>;
   readonly readCheckpoint: Effect.Effect<Option.Option<Checkpoint>, StorageError>;
   readonly commitCache: (plan: CachePlan) => Effect.Effect<void, StorageError>;
   readonly readOutbox: Effect.Effect<ReadonlyArray<Intent>, StorageError>;
@@ -185,7 +192,7 @@ export interface StoreNotice {
     | "signedOut"
     | "activated"
     | "activatedEphemeral";
-  /** A committed cache wipe. Receivers recheck their checkpoint before warning. */
+  /** A committed cache wipe. Receivers recheck durable coverage before warning. */
   readonly eviction?: "quota" | "interrupted";
   /** For sseHealth, the leader's heartbeat time in ms, or zero on close. */
   readonly generation: number;

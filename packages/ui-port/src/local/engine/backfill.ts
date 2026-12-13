@@ -244,6 +244,33 @@ const failure = (error: StorageError | UiError): BackfillStatus => {
   return "interrupted";
 };
 
+const finished = (row: CachedList, now: number) =>
+  row.key === KEY &&
+  CachePlanner.isListFresh(row, now) &&
+  Option.exists(
+    decode(row.body),
+    (progress) => progress.cursor === null && progress.pending.length === 0,
+  );
+
+// Rehydrating an unchanged feed restores the same cursor before any pages.
+// Only current, finished markers for every collection establish readiness.
+const complete = Effect.fn("Backfill.complete")(function* (
+  engine: Engine,
+  storage: ScopeStorage,
+  head?: string,
+) {
+  const now = yield* engine.clock.now;
+  const snapshot = yield* Effect.option(storage.readCoverage(KEY));
+  if (Option.isNone(snapshot)) return false;
+  const { checkpoint, markers } = snapshot.value;
+  return (
+    Option.exists(checkpoint, (value) => head === undefined || value.cursor === head) &&
+    Arr.every(CachedCollection.literals, (collection) =>
+      Arr.some(markers, (row) => row.collection === collection && finished(row, now)),
+    )
+  );
+});
+
 const batch = Effect.fn("Backfill.batch")(function* (job: Backfill, head: string) {
   let more = false;
   let error: BackfillStatus | undefined;
@@ -260,12 +287,14 @@ const batch = Effect.fn("Backfill.batch")(function* (job: Backfill, head: string
     job.engine,
     job.scope.workspaceId,
     error ?? (more ? "incomplete" : "complete"),
-    job.storage.readCheckpoint.pipe(
-      Effect.map((stored) => Option.exists(stored, (checkpoint) => checkpoint.cursor === head)),
-      Effect.orElseSucceed(() => error !== undefined),
-    ),
+    !more && error === undefined
+      ? complete(job.engine, job.storage, head)
+      : job.storage.readCheckpoint.pipe(
+          Effect.map((stored) => Option.exists(stored, (checkpoint) => checkpoint.cursor === head)),
+          Effect.orElseSucceed(() => error !== undefined),
+        ),
   );
   return more && error === undefined;
 });
 
-export const Backfill = { batch, current, failure } as const;
+export const Backfill = { batch, complete, current, failure } as const;

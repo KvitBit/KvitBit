@@ -28,6 +28,7 @@ export const scopeStorage = (connection: Connection): ScopeStorage => {
   return {
     readRecord: (collection, id) => connection.run(CACHE_READ, Bodies.readRecord(collection, id)),
     readList: (collection, key) => connection.run(CACHE_READ, Bodies.readList(collection, key)),
+    readCoverage: (key) => connection.run(CACHE_READ, Bodies.readCoverage(key)),
     readCheckpoint: connection.run(CACHE_READ, Bodies.readCheckpoint),
     commitCache: (plan) =>
       CachePlanner.preserveOnQuota(plan)

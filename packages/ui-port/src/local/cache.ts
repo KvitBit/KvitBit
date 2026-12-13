@@ -13,8 +13,8 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 
 import { stringifyJson } from "../json";
-import type { CachePlan, ChangesReply, ListReply } from "./ports";
-import type { CachedCollection, CachedList, CachedRecord, Checkpoint } from "./schema";
+import type { CacheCoverage, CachePlan, ChangesReply, ListReply } from "./ports";
+import { CachedCollection, type CachedList, type CachedRecord, type Checkpoint } from "./schema";
 import type { ListQuery } from "./specs";
 
 export const emptyPlan: CachePlan = {
@@ -232,6 +232,15 @@ export const emptyCache: CacheState = {
 const recordKey = (collection: CachedRecord["collection"], id: string): string =>
   `${collection}/${id}`;
 
+const coverage = (state: CacheState, key: string): CacheCoverage => ({
+  checkpoint: state.checkpoint,
+  markers: Arr.getSomes(
+    Arr.map(CachedCollection.literals, (collection) =>
+      Option.fromNullishOr(state.lists.get(recordKey(collection, key))),
+    ),
+  ),
+});
+
 const applyRecords = (
   records: ReadonlyMap<string, CachedRecord>,
   plan: CachePlan,
@@ -355,6 +364,7 @@ const preserveOnQuota = (plan: CachePlan) =>
   plan.backfill !== undefined || Arr.some(plan.putRecords, (row) => row.collection === "lookups");
 
 export const CachePlanner = {
+  coverage,
   preserveOnQuota,
   mergeRecord,
   markStale,

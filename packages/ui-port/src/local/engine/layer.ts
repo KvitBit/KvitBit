@@ -39,6 +39,7 @@ import {
   type LocalStoreShape,
   type SyncStatus,
 } from "../store";
+import { Backfill } from "./backfill";
 import { type Engine, EngineContext } from "./context";
 import type { Drained } from "./drain";
 import { Intents } from "./intents";
@@ -133,10 +134,7 @@ const onEviction = Effect.fn("LocalEngine.onEviction")(function* (
     engine,
     scope.workspaceId,
     reason,
-    listed.value.readCheckpoint.pipe(
-      Effect.map(Option.isNone),
-      Effect.orElseSucceed(() => true),
-    ),
+    Effect.map(Backfill.complete(engine, listed.value), (ready) => !ready),
   );
 });
 

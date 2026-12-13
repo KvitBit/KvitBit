@@ -108,6 +108,8 @@ const scopeStorage = (origin: Origin, name: string): ScopeStorage => ({
     Effect.map(readDatabase(origin, name), (db) =>
       Option.fromNullishOr(db.cache.lists.get(CachePlanner.recordKey(collection, key))),
     ),
+  readCoverage: (key) =>
+    Effect.map(readDatabase(origin, name), (db) => CachePlanner.coverage(db.cache, key)),
   readCheckpoint: Effect.map(readDatabase(origin, name), (db) => db.cache.checkpoint),
   commitCache: (plan) =>
     modifyDatabase(origin, name, (db) => [

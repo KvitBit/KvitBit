@@ -306,10 +306,16 @@ const report = Effect.fn("LocalEngine.report")(function* (
     Effect.fn("LocalEngine.reportCoverage")(function* (status: SyncStatus) {
       // Validate inside the status lock so a committed eviction always wins
       // over a batch that read its markers before the wipe.
-      if (!(yield* valid)) return status;
+      const accepted = yield* valid;
+      if (
+        !accepted &&
+        (state !== "complete" || (yield* Ref.get(engine.coverage)).get(id) !== "complete")
+      )
+        return status;
+      const next = accepted ? state : "incomplete";
       const revoked = yield* Ref.get(engine.push.revoked);
       const values = yield* Ref.updateAndGet(engine.coverage, (old) =>
-        new Map(old).set(id, revoked.has(id) ? "denied" : state),
+        new Map(old).set(id, revoked.has(id) ? "denied" : next),
       );
       return { ...status, ...aggregate(values) };
     }),

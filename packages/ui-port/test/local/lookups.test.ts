@@ -118,102 +118,126 @@ const rejectLookupWrites = (
     ),
 });
 
-test("a completed repair during a pending quota wipe cannot leave either tab ready", () =>
-  run(
-    Effect.gen(function* () {
-      const { engine, origin, server, state, session } = yield* fixture;
-      yield* session.sync(WS);
-      const clock = yield* LocalMemory.clock(1_700_000_000_000);
-      const peer = yield* Fake.openTab(origin, server, clock);
-      yield* peer.session.activate(USER);
-      yield* peer.session.sync(WS);
-      yield* LocalEngine.tick(peer.engine);
-      expect((yield* SubscriptionRef.get(peer.engine.status)).backfill).toBe("complete");
+// A peer can reacquire the same feed head before its first collection page arrives.
+const checkpointOnly = Effect.fn("Test.checkpointOnly")(function* (
+  persistence: LocalPersistenceShape,
+  restore: boolean,
+) {
+  const storage = yield* persistence.open({ _tag: "Workspace", workspaceId: WS, userId: USER });
+  const previous = yield* storage.readCheckpoint;
+  const { cursor, tag, syncedAt } = Option.getOrThrow(previous);
+  const restoreHead = restore
+    ? storage.commitCache(CachePlanner.planCheckpoint(cursor, tag, syncedAt))
+    : Effect.void;
+  return { storage, restoreHead };
+});
 
-      const peerNotice = yield* peer.engine.coordination.notices.pipe(
-        Stream.filter((notice) => notice.store === "cache"),
-        Stream.take(1),
-        Stream.runForEach((notice) => LocalEngine.onNotice(peer.engine, notice)),
-        Effect.forkScoped({ startImmediately: true }),
-      );
-      const started = yield* Deferred.make<void>();
-      const release = yield* Deferred.make<void>();
-      const persistence = rejectLookupWrites(
-        engine.persistence,
-        Deferred.succeed(started, undefined).pipe(Effect.andThen(Deferred.await(release))),
-      );
-      state.denied = true;
-      const renewal = yield* LocalEngine.makeStore({ ...engine, persistence })
-        .lookup({ ...request, policy: "serverOnly" })
-        .pipe(Effect.flip, Effect.forkScoped);
-      yield* Deferred.await(started).pipe(Effect.timeout("5 seconds"));
-      expect((yield* SubscriptionRef.get(engine.status)).backfill).toBe("quota");
-      const repair = yield* LocalEngine.tick(engine).pipe(Effect.forkScoped);
-      yield* session.status.pipe(
-        Stream.filter((status) => status.backfill === "complete"),
-        Stream.runHead,
-        Effect.timeout("5 seconds"),
-      );
-      server.up = false;
-      yield* Deferred.succeed(release, undefined);
-      expect((yield* Fiber.join(renewal))._tag).toBe("Forbidden");
-      yield* Fiber.join(repair);
-      yield* Fiber.join(peerNotice).pipe(Effect.timeout("5 seconds"));
-      const db = yield* engine.persistence.open({
-        _tag: "Workspace",
-        workspaceId: WS,
-        userId: USER,
-      });
-      const checkpoint = yield* db.readCheckpoint;
-      expect(Option.isNone(checkpoint)).toBe(true);
-      expect((yield* SubscriptionRef.get(engine.status)).backfill).toBe("quota");
-      expect((yield* SubscriptionRef.get(peer.engine.status)).backfill).toBe("quota");
-    }).pipe(Effect.scoped),
-  ));
+test.each([false, true])(
+  "a delayed eviction notice clears readiness after concurrent repair (cursor restored: %p)",
+  (restore) =>
+    run(
+      Effect.gen(function* () {
+        const { engine, origin, server, state, session } = yield* fixture;
+        yield* session.sync(WS);
+        const { storage, restoreHead } = yield* checkpointOnly(engine.persistence, restore);
+        const clock = yield* LocalMemory.clock(1_700_000_000_000);
+        const peer = yield* Fake.openTab(origin, server, clock);
+        yield* peer.session.activate(USER);
+        yield* peer.session.sync(WS);
+        yield* LocalEngine.tick(peer.engine);
+        expect((yield* SubscriptionRef.get(peer.engine.status)).backfill).toBe("complete");
 
-test("repair cannot publish completed markers read before the quota wipe", () =>
-  run(
-    Effect.gen(function* () {
-      const { engine, server, state, session } = yield* fixture;
-      yield* session.sync(WS);
-      const read = yield* Deferred.make<void>();
-      const resume = yield* Deferred.make<void>();
-      const persistence: LocalPersistenceShape = {
-        ...engine.persistence,
-        open: (scope) =>
-          engine.persistence.open(scope).pipe(
-            Effect.map((db) => ({
-              ...db,
-              readList: (collection, key) =>
-                db
-                  .readList(collection, key)
-                  .pipe(
-                    Effect.tap(() =>
-                      collection === "documents" && key === "backfill:v1"
-                        ? Deferred.succeed(read, undefined).pipe(
-                            Effect.andThen(Deferred.await(resume)),
-                          )
-                        : Effect.void,
+        const peerNotice = yield* peer.engine.coordination.notices.pipe(
+          Stream.filter((event) => event.store === "cache" && event.eviction === "quota"),
+          Stream.runHead,
+          Effect.forkScoped({ startImmediately: true }),
+        );
+        const started = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+        const persistence = rejectLookupWrites(
+          engine.persistence,
+          Deferred.succeed(started, undefined).pipe(Effect.andThen(Deferred.await(release))),
+        );
+        state.denied = true;
+        const renewal = yield* LocalEngine.makeStore({ ...engine, persistence })
+          .lookup({ ...request, policy: "serverOnly" })
+          .pipe(Effect.flip, Effect.forkScoped);
+        yield* Deferred.await(started).pipe(Effect.timeout("5 seconds"));
+        expect((yield* SubscriptionRef.get(engine.status)).backfill).toBe("quota");
+        const repair = yield* LocalEngine.tick(engine).pipe(Effect.forkScoped);
+        yield* session.status.pipe(
+          Stream.filter((status) => status.backfill === "complete"),
+          Stream.runHead,
+          Effect.timeout("5 seconds"),
+        );
+        server.up = false;
+        yield* Deferred.succeed(release, undefined);
+        expect((yield* Fiber.join(renewal))._tag).toBe("Forbidden");
+        yield* Fiber.join(repair);
+        const received = yield* Fiber.join(peerNotice).pipe(Effect.timeout("5 seconds"));
+        const notice = Option.getOrThrow(received);
+        const checkpoint = yield* storage.readCheckpoint;
+        expect(Option.isNone(checkpoint)).toBe(true);
+        yield* restoreHead;
+        yield* LocalEngine.onNotice(peer.engine, notice);
+        expect((yield* SubscriptionRef.get(engine.status)).backfill).toBe("quota");
+        expect((yield* SubscriptionRef.get(peer.engine.status)).backfill).toBe("quota");
+        server.up = true;
+        yield* LocalEngine.tick(peer.engine);
+        yield* LocalEngine.onNotice(peer.engine, notice);
+        expect((yield* SubscriptionRef.get(peer.engine.status)).backfill).toBe("complete");
+      }).pipe(Effect.scoped),
+    ),
+);
+
+test.each([false, true])(
+  "repair cannot publish pre-wipe markers (cursor restored: %p)",
+  (restore) =>
+    run(
+      Effect.gen(function* () {
+        const { engine, server, state, session } = yield* fixture;
+        yield* session.sync(WS);
+        const { restoreHead } = yield* checkpointOnly(engine.persistence, restore);
+        const read = yield* Deferred.make<void>();
+        const resume = yield* Deferred.make<void>();
+        const persistence: LocalPersistenceShape = {
+          ...engine.persistence,
+          open: (scope) =>
+            engine.persistence.open(scope).pipe(
+              Effect.map((db) => ({
+                ...db,
+                readList: (collection, key) =>
+                  db
+                    .readList(collection, key)
+                    .pipe(
+                      Effect.tap(() =>
+                        collection === "documents" && key === "backfill:v1"
+                          ? Deferred.succeed(read, undefined).pipe(
+                              Effect.andThen(Deferred.await(resume)),
+                            )
+                          : Effect.void,
+                      ),
                     ),
-                  ),
-            })),
-          ),
-      };
-      const repair = yield* LocalEngine.tick({ ...engine, persistence }).pipe(Effect.forkScoped);
-      yield* Deferred.await(read).pipe(Effect.timeout("5 seconds"));
-      state.denied = true;
-      const store = LocalEngine.makeStore({
-        ...engine,
-        persistence: rejectLookupWrites(engine.persistence),
-      });
-      const denial = yield* Effect.flip(store.lookup({ ...request, policy: "serverOnly" }));
-      expect(denial._tag).toBe("Forbidden");
-      server.up = false;
-      yield* Deferred.succeed(resume, undefined);
-      yield* Fiber.join(repair);
-      expect((yield* SubscriptionRef.get(engine.status)).backfill).toBe("quota");
-    }).pipe(Effect.scoped),
-  ));
+              })),
+            ),
+        };
+        const repair = yield* LocalEngine.tick({ ...engine, persistence }).pipe(Effect.forkScoped);
+        yield* Deferred.await(read).pipe(Effect.timeout("5 seconds"));
+        state.denied = true;
+        const store = LocalEngine.makeStore({
+          ...engine,
+          persistence: rejectLookupWrites(engine.persistence),
+        });
+        const denial = yield* Effect.flip(store.lookup({ ...request, policy: "serverOnly" }));
+        expect(denial._tag).toBe("Forbidden");
+        server.up = false;
+        yield* restoreHead;
+        yield* Deferred.succeed(resume, undefined);
+        yield* Fiber.join(repair);
+        expect((yield* SubscriptionRef.get(engine.status)).backfill).toBe("quota");
+      }).pipe(Effect.scoped),
+    ),
+);
 
 test("maintenance reports quota if even an empty replacement for revoked lookups fails", () =>
   run(
