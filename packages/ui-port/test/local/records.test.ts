@@ -4,6 +4,7 @@ import { PriceListItemInput } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Ref from "effect/Ref";
 import type * as Schema from "effect/Schema";
 import { LocalEngine, type Reply, type ScopeStorage, touchedAggregates } from "../../src/local";
@@ -411,3 +412,51 @@ test("cancelling an offline retry preserves the replay cutoff of a lost reply", 
       expect(server.sent).toHaveLength(1);
     }),
   ));
+
+test.each(["discardUnsynced", "sessionLost"] as const)(
+  "a pending connectivity probe cannot dispatch after %s",
+  (action) =>
+    run(
+      Effect.gen(function* () {
+        const { tab, origin, server, clock } = yield* setup();
+        yield* Ref.set(origin.online, false);
+        yield* tab.store.write("expenses.record", { workspaceId: WS, payload: receipt });
+        const storage = yield* tab.engine.persistence.open({ ...scope, userId: USER });
+        const probing = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+        const online = Effect.gen(function* () {
+          const [row] = yield* storage.readOutbox.pipe(Effect.orDie);
+          if (row?.state._tag === "InFlight") {
+            yield* Deferred.succeed(probing, undefined);
+            yield* Deferred.await(release);
+          }
+          return true;
+        });
+        const engine = {
+          ...tab.engine,
+          coordination: { ...tab.engine.coordination, online },
+        };
+        const draining = yield* Effect.forkChild(LocalEngine.drainAll(engine));
+        yield* Deferred.await(probing);
+        const session = LocalEngine.makeSession(engine);
+        if (action === "sessionLost") yield* session.onSessionLost;
+        else yield* session.signOut(action);
+        yield* Deferred.succeed(release, undefined);
+        yield* Fiber.join(draining);
+        expect(server.sent).toHaveLength(0);
+        const scopes = yield* engine.persistence.scopes;
+        expect(scopes).toHaveLength(action === "discardUnsynced" ? 0 : 1);
+        if (action === "discardUnsynced") return;
+        const [paused] = yield* storage.readOutbox;
+        expect(paused).toMatchObject({ firstSentAt: null, attempts: 0 });
+        yield* clock.advance(24 * 60 * 60 * 1000);
+        server.next.push(ok("expense", 1));
+        yield* session.activate(USER);
+        yield* LocalEngine.drainAll(engine);
+        expect(server.sent).toHaveLength(1);
+        expect(server.sent[0]?.requestKey).toBe(paused?.requestKey);
+        const remaining = yield* storage.readOutbox;
+        expect(remaining).toEqual([]);
+      }),
+    ),
+);

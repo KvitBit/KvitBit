@@ -19,6 +19,7 @@ import { INTENT_SPECS } from "../specs";
 import { isGettable } from "./codecs";
 import { type Engine, EngineContext } from "./context";
 import { Lookups } from "./lookups";
+import { Revoke } from "./revoke";
 import { type Dispatch, Sync } from "./sync";
 
 const { cursorBefore, guardCache, openStorage, publish, tagRead } = EngineContext;
@@ -182,17 +183,19 @@ const requeued = (intent: Intent) => {
 // Activation can start while reading the checkpoint. Recheck the picked scope
 // and capture the session together, releasing the permit before network I/O.
 const prepareSend = Effect.fn("LocalEngine.prepareSend")(
-  function* (engine: Engine, scope: StorageScope, storage: ScopeStorage, intent: Intent) {
+  function* (engine: Engine, scope: StorageScope, intent: Intent) {
     const dispatch = yield* Sync.dispatch(engine, scope);
+    // Connectivity can change during the pick, and the session can end during the probe.
     if (
+      (yield* engine.coordination.online) &&
       (yield* Sync.stillCurrent(engine, dispatch)) &&
       (yield* EngineContext.mayCache(engine, scope)) &&
-      // A pick can wait on storage long enough to lose connectivity before HTTP.
-      (yield* engine.coordination.online)
+      !(yield* Ref.get(engine.paused))
     )
       return dispatch;
-    yield* storage.updateOutbox(
-      (rows) => [OutboxReducer.cancelBegin(rows, intent), undefined] as const,
+    // Sign-out may already have dropped the database. Only undo a retained pick.
+    yield* Revoke.withListed(engine, scope, (storage) =>
+      storage.updateOutbox((rows) => [OutboxReducer.cancelBegin(rows, intent), undefined] as const),
     );
     yield* publish(engine, { _tag: "Outbox", scope });
     return null;
@@ -209,7 +212,7 @@ const step = Effect.fn("LocalEngine.step")(function* (
   yield* publish(engine, { _tag: "Outbox", scope });
   const targetId = intent.target?._tag === "Server" ? intent.target.id : null;
   const sentAt = yield* cursorBefore(scope, storage);
-  const dispatch = yield* prepareSend(engine, scope, storage, intent);
+  const dispatch = yield* prepareSend(engine, scope, intent);
   if (dispatch === null) return requeued(intent);
   const sent = yield* boundedSend(engine, intent, targetId);
   const finish = settleSend(engine, storage, intent, sentAt, dispatch, sent);
