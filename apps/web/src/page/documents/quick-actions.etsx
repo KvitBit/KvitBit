@@ -283,7 +283,10 @@ const recordQuickPayment = (
       (client) =>
         client.payments.record({
           params: { workspaceId },
-          headers: idempotencyHeaders(action.requestKey),
+          headers: {
+            ...idempotencyHeaders(action.requestKey),
+            ...Api.ifMatchHeaders(action.document.revision),
+          },
           payload: {
             target: { document: action.document.id },
             amount: outstanding,

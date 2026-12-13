@@ -127,6 +127,8 @@ export interface ScopeStorage {
   readonly updateOutbox: <A>(
     f: (current: ReadonlyArray<Intent>) => readonly [ReadonlyArray<Intent>, A],
   ) => Effect.Effect<A, StorageError>;
+  /** Feed reset removes server data only. Session cleanup uses wipeCache. */
+  readonly resetFeed: Effect.Effect<void, StorageError>;
   /** Deletes every cached record, list and the checkpoint; the outbox stays. */
   readonly wipeCache: Effect.Effect<void, StorageError>;
   /**

@@ -147,6 +147,35 @@ describe("payments group", () => {
     expect(Arr.map(items, (p) => p.id)).toEqual([body.payment.id]);
   });
 
+  test("If-Match allows a replay but rejects another confirmation of the same balance", async () => {
+    const doc = await h.run(Effect.flatMap(Documents, (d) => d.get(member, documentId)));
+    const body = { target: { document: documentId }, amount: { amount: "400", currency: "CZK" } };
+    const headers = { "if-match": `"${doc.revision}"`, "idempotency-key": "payment-first" };
+    const first = await postPayment(body, headers);
+    expect(first.status).toBe(201);
+    const replay = await postPayment(body, headers);
+    expect(replay.status).toBe(201);
+    expect(replay.headers.get("idempotent-replayed")).toBe("true");
+    expect(await replay.json()).toEqual(await first.json());
+
+    const stale = await postPayment(body, { ...headers, "idempotency-key": "payment-second" });
+    expect(stale.status).toBe(412);
+    expect(stale.headers.get("etag")).toBe(`"${doc.revision + 1}"`);
+    expect(await stale.json()).toMatchObject({
+      _tag: "PreconditionFailed",
+      currentRevision: doc.revision + 1,
+    });
+    const listed = await h.fetch(`${wsBase}/documents/${documentId}/payments`, {
+      headers: as.mobile(owner),
+    });
+    expect(decodeIds(await listed.json())).toHaveLength(1);
+  });
+
+  test("If-Match also guards the locked expense when recording a payment", async () => {
+    const res = await postPayment({ target: { expense: expenseId } }, { "if-match": '"0"' });
+    expect(res.status).toBe(412);
+  });
+
   test("record for a Proforma returns the issued Payment Tax Document", async () => {
     const proforma = await h.run(
       Effect.flatMap(Documents, (documents) =>

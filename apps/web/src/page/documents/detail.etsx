@@ -19,6 +19,7 @@ import {
 } from "@kvitbit/domain";
 import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
 import { Format, I18n } from "@kvitbit/ui-port";
+import type { PaymentDraft } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
@@ -29,7 +30,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 import type * as Types from "effect/Types";
-import { type Client, Failure, queuedWrite } from "../../app/api";
+import { type Client, Failure, queuedWrite, request, settle } from "../../app/api";
 import { type PageCommand, apiCommand as storeCommand } from "../../app/commands";
 import { type Copy, copy, textOf, translator } from "../../app/i18n";
 import { Intent_ } from "../../app/intent";
@@ -82,6 +83,7 @@ import {
 } from "../../ui/skeletons.etsx";
 import { buttonVariants, cn, ui } from "../../ui/styles";
 import { historyActionLabel, historyDetails } from "./history";
+import { Draft, draftCopy, localPayment } from "./payment-draft";
 import {
   apiCommand,
   canRole,
@@ -973,6 +975,7 @@ const CopyTable: Copy<
 };
 
 const txt = copy(CopyTable);
+const draftText = copy(draftCopy);
 
 const ActiveDialog = Schema.NullOr(
   Schema.Literals([
@@ -1039,7 +1042,7 @@ export const Model = Schema.Struct({
   dialogError: Schema.NullOr(Schema.String),
   pendingRequestKey: Schema.NullOr(Schema.String),
   pendingAction: Schema.NullOr(PendingWriteKind),
-  pendingIssueRevision: Schema.NullOr(Schema.Int),
+  pendingRevision: Schema.NullOr(Schema.Int),
   // Send dialog
   sendTo: Schema.String,
   sendLanguage: Locale,
@@ -1049,6 +1052,16 @@ export const Model = Schema.Struct({
   sendTextEdited: Schema.Boolean,
   sendReminders: Schema.Boolean,
   // Payment dialog
+  draftStatus: Schema.Literals([
+    "idle",
+    "reading",
+    "saving",
+    "saved",
+    "restored",
+    "unavailable",
+    "readFailed",
+  ]),
+  payRevision: Schema.NullOr(Schema.Int),
   payAmount: Schema.String,
   payDate: Schema.String,
   payMethod: Schema.Literals(["bank_transfer", "cash", "card", "other"]),
@@ -1083,6 +1096,10 @@ export const Message = UiSchema.TaggedEnum({
   ChangedPayDate: { value: Schema.String },
   ChangedPayMethod: { value: Schema.String },
   ChangedPayNote: { value: Schema.String },
+  SavePaymentDraft: {},
+  ReviewedPaymentDraft: {},
+  ReadPaymentDraft: { draft: Schema.NullOr(Draft), failed: Schema.Boolean },
+  SavedPaymentDraft: { saved: Schema.Boolean },
   SubmittedPayment: {},
   ChangedReason: { value: Schema.String },
   SubmittedCancel: {},
@@ -1102,7 +1119,7 @@ export const Message = UiSchema.TaggedEnum({
     navigateTo: Schema.optionalKey(Schema.String),
     reload: Schema.Boolean,
   },
-  ActionFailed: { failure: Failure },
+  ActionFailed: { failure: Failure, saved: Schema.optionalKey(Schema.Boolean) },
   DebouncedDialogPreview: { seq: Remote.Seq },
   LoadedDialogPreview: { seq: Remote.Seq, data: DialogPreview },
   FailedDialogPreview: { seq: Remote.Seq, failure: Failure },
@@ -1192,7 +1209,7 @@ const documentActions = (
     edit: (draft || issued) && !doc.locked && canRole(role, "document.edit"),
     payment:
       issued &&
-      (doc.kind === "invoice" || doc.kind === "proforma") &&
+      (doc.kind === "invoice" || (doc.kind === "proforma" && !documentHasFinalInvoice(doc))) &&
       canRole(role, "payment.write"),
     final:
       issued &&
@@ -1234,7 +1251,7 @@ const initImpl = (route: Route, ctx: PageContext): PageReturn<Model, Message> =>
     dialogError: null,
     pendingRequestKey: null,
     pendingAction: null,
-    pendingIssueRevision: null,
+    pendingRevision: null,
     sendTo: "",
     sendLanguage: ctx.locale,
     sendPurpose: "document",
@@ -1242,6 +1259,8 @@ const initImpl = (route: Route, ctx: PageContext): PageReturn<Model, Message> =>
     sendBody: "",
     sendTextEdited: false,
     sendReminders: true,
+    draftStatus: "idle",
+    payRevision: null,
     payAmount: "",
     payDate: today,
     payMethod: "bank_transfer",
@@ -1460,6 +1479,61 @@ const writeSend = (
   };
 };
 
+const paymentInput = (model: Model, revision: number): PaymentDraft => ({
+  amount: model.payAmount,
+  paidOn: model.payDate,
+  method: model.payMethod,
+  revision,
+});
+
+const finishPayment = (
+  reply: Message,
+  target: { readonly workspaceId: WorkspaceId; readonly documentId: DocumentId },
+  input: PaymentDraft,
+  locale: PageContext["locale"],
+) => {
+  if (reply._tag === "ActionSucceeded") {
+    return localPayment({ ...target, action: "clear" }).pipe(
+      settle(
+        (): Message => reply,
+        (): Message =>
+          Message.ActionSucceeded({
+            ...reply,
+            toast: `${reply.toast} ${draftText(locale, "clearFailed")}`,
+          }),
+      ),
+    );
+  }
+  if (reply._tag !== "ActionFailed" || reply.failure.tag !== "Offline")
+    return Effect.succeed(reply);
+  return localPayment({
+    ...target,
+    action: "save",
+    draft: input,
+  }).pipe(
+    settle(
+      (draft): Message => Message.ActionFailed({ failure: reply.failure, saved: draft !== null }),
+      (): Message => Message.ActionFailed({ failure: reply.failure, saved: false }),
+    ),
+  );
+};
+
+const paymentPayload = (model: Model, doc: DocumentView) => {
+  const parsed = parseDecimalText(model.payAmount);
+  const amountVal =
+    parsed !== undefined ? MoneyMath.make(parsed, doc.totals.gross.currency) : undefined;
+  const paidOn = isIsoDateString(model.payDate) ? model.payDate : undefined;
+  const payload: Types.Mutable<RecordPaymentInput> = {
+    target: { document: doc.id },
+    method: PaymentMethod.make(model.payMethod),
+  };
+  if (amountVal !== undefined) payload.amount = amountVal;
+  if (paidOn !== undefined) payload.paidOn = paidOn;
+  const note = Str.trim(model.payNote);
+  if (note !== "") payload.note = note;
+  return payload;
+};
+
 const writePayment = (
   bundle: typeof DetailBundle.Type | undefined,
   model: Model,
@@ -1470,32 +1544,29 @@ const writePayment = (
   locale: PageContext["locale"],
 ) => {
   if (bundle === undefined) return { model: { ...model, busy: false } };
-  const parsed = parseDecimalText(model.payAmount);
-  const amountVal =
-    parsed !== undefined ? MoneyMath.make(parsed, bundle.doc.totals.gross.currency) : undefined;
-  const paidOn = isIsoDateString(model.payDate) ? model.payDate : undefined;
-  const payload: Types.Mutable<RecordPaymentInput> = {
-    target: { document: route.id },
-    method: PaymentMethod.make(model.payMethod),
-  };
-  if (amountVal !== undefined) payload.amount = amountVal;
-  if (paidOn !== undefined) payload.paidOn = paidOn;
-  const note = Str.trim(model.payNote);
-  if (note !== "") payload.note = note;
+  const revision = model.pendingRevision ?? bundle.doc.revision;
+  const target = { workspaceId: ws.id, documentId: route.id };
+  const payload = paymentPayload(model, bundle.doc);
   return {
     model: base,
     commands: [
-      apiCommand(
+      storeCommand(
         Message,
         "RecordPayment",
-        (c) =>
-          c.payments.record({
-            params: { workspaceId: ws.id },
-            headers,
-            payload,
-          }),
-        (res): Message => recordedPayment(locale, res.issued[0]),
-        (failure): Message => Message.ActionFailed({ failure }),
+        request(
+          (c) =>
+            c.payments.record({
+              params: { workspaceId: ws.id },
+              headers: { ...headers, ...ifMatch(revision) },
+              payload,
+            }),
+          (res) => recordedPayment(locale, res.issued[0]),
+          (failure) => Message.ActionFailed({ failure }),
+        ).pipe(
+          Effect.flatMap((reply) =>
+            finishPayment(reply, target, paymentInput(model, revision), locale),
+          ),
+        ),
       ),
     ],
   };
@@ -1624,7 +1695,7 @@ const writeIssue = (
   headers: ReturnType<typeof idempotencyHeaders>,
   locale: PageContext["locale"],
 ) => {
-  const revision = model.pendingIssueRevision;
+  const revision = model.pendingRevision;
   if (revision === null) return { model: { ...model, busy: false } };
   return {
     model: base,
@@ -1671,7 +1742,8 @@ const startIdempotentWrite = (
       dialogError: null,
       pendingAction: action,
       // Key generation and retries can outlive the revision the user confirmed.
-      pendingIssueRevision: action === "issue" ? (bundle?.doc.revision ?? null) : null,
+      pendingRevision:
+        action === "issue" || action === "payment" ? (bundle?.doc.revision ?? null) : null,
     },
     commands: [
       mintRequestKeyCommand(`MintKey_${action}`, (key) => Message.GotRequestKey({ action, key })),
@@ -1723,6 +1795,7 @@ const updateImpl = (
     OpenedDialog: (reply) => onOpenedDialog(canOpen, model, ws, reply),
     ClosedDialog: () => onClosedDialog(model, ws),
     GotRequestKey: (reply) => onGotRequestKey(model, ws, actions, route, bundle, ctx, reply),
+    ...paymentDraftHandlers(model, ws, canSubmit),
     ...detailDialogHandlers(model, ws, canSubmit, submitWrite, route, ctx),
     ...detailActionHandlers(model, ws, bundle, canStart, route, ctx),
     ActionSucceeded: (reply) => onActionSucceeded(model, ws, route, reply),
@@ -1749,6 +1822,102 @@ const dialogPreviewHandlers = (model: Model, ws: PageContext["workspace"]) =>
     }),
     ClickedRetryPreview: () =>
       model.dialogPreview._tag === "Failed" ? requestDialogPreview(model, ws, false) : { model },
+  }) satisfies Partial<MessageHandlers<Message, PageReturn<Model, Message>>>;
+
+const openPayment = (model: Model, workspaceId: WorkspaceId): PageReturn<Model, Message> => ({
+  model: {
+    ...model,
+    activeDialog: "payment",
+    dialogError: null,
+    busy: true,
+    draftStatus: "reading",
+    payNote: "",
+    payRevision: Remote.dataOf(model.detail)?.doc.revision ?? null,
+  },
+  commands: [
+    storeCommand(
+      Message,
+      "ReadPaymentDraft",
+      localPayment({ action: "read", workspaceId, documentId: model.route.id }).pipe(
+        settle(
+          (draft) => Message.ReadPaymentDraft({ draft, failed: false }),
+          () => Message.ReadPaymentDraft({ draft: null, failed: true }),
+        ),
+      ),
+    ),
+  ],
+});
+
+const stalePayment = (model: Model) =>
+  model.payRevision !== null && model.payRevision !== Remote.dataOf(model.detail)?.doc.revision;
+
+const paymentDraftHandlers = (
+  model: Model,
+  ws: PageContext["workspace"],
+  canSubmit: (dialog: "payment") => boolean,
+) =>
+  ({
+    ReadPaymentDraft: ({ draft, failed }) => {
+      if (model.draftStatus !== "reading") return { model };
+      const next = { ...model, busy: false };
+      if (draft === null || model.activeDialog !== "payment")
+        return { model: { ...next, draftStatus: failed ? "readFailed" : "idle" } };
+      return {
+        model: {
+          ...next,
+          draftStatus: "restored",
+          payAmount: draft.amount,
+          payDate: draft.paidOn,
+          payMethod: draft.method,
+          payRevision: draft.revision,
+        },
+      };
+    },
+    ReviewedPaymentDraft: () =>
+      canSubmit("payment") && stalePayment(model) && model.pendingAction === null
+        ? {
+            model: {
+              ...model,
+              payRevision: Remote.dataOf(model.detail)?.doc.revision ?? null,
+              draftStatus: "idle",
+              dialogError: null,
+            },
+          }
+        : { model },
+    SavePaymentDraft: () => {
+      if (
+        ws === null ||
+        !canSubmit("payment") ||
+        model.pendingAction !== null ||
+        model.detail._tag !== "Loaded"
+      )
+        return { model };
+      const draft = paymentInput(model, model.payRevision ?? model.detail.data.doc.revision);
+      return {
+        model: { ...model, busy: true, draftStatus: "saving" },
+        commands: [
+          storeCommand(
+            Message,
+            "SavePaymentDraft",
+            localPayment({
+              action: "save",
+              workspaceId: ws.id,
+              documentId: model.route.id,
+              draft,
+            }).pipe(
+              settle(
+                (result) => Message.SavedPaymentDraft({ saved: result !== null }),
+                () => Message.SavedPaymentDraft({ saved: false }),
+              ),
+            ),
+          ),
+        ],
+      };
+    },
+    SavedPaymentDraft: ({ saved }) =>
+      model.draftStatus === "saving"
+        ? { model: { ...model, busy: false, draftStatus: saved ? "saved" : "unavailable" } }
+        : { model },
   }) satisfies Partial<MessageHandlers<Message, PageReturn<Model, Message>>>;
 
 const detailDialogHandlers = (
@@ -1780,10 +1949,10 @@ const detailDialogHandlers = (
     }),
     SubmittedSend: () => submitWrite("send"),
     ChangedPayAmount: ({ value }) => ({
-      model: { ...model, payAmount: value },
+      model: { ...model, draftStatus: "idle", payAmount: value },
     }),
     ChangedPayDate: ({ value }) => ({
-      model: { ...model, payDate: value },
+      model: { ...model, draftStatus: "idle", payDate: value },
     }),
     ChangedPayMethod: (reply) => onChangedPayMethod(model, reply),
     ChangedPayNote: ({ value }) => ({
@@ -1842,6 +2011,7 @@ const onChangedPayMethod = (
 ): PageReturn<Model, Message> => ({
   model: {
     ...model,
+    draftStatus: "idle",
     payMethod: value === "cash" || value === "card" || value === "other" ? value : "bank_transfer",
   },
 });
@@ -1861,24 +2031,34 @@ const onCopiedShare = (
 const onActionFailed = (
   model: Model,
   ctx: PageContext,
-  { failure }: Extract<Message, { readonly _tag: "ActionFailed" }>,
-) =>
-  model.busy
-    ? {
-        model: {
-          ...model,
-          busy: false,
-          dialogError: textOf(translator(ctx.locale), failure.text),
-          pendingRequestKey: preserveRequestKey(failure) ? model.pendingRequestKey : null,
-          pendingAction: preserveRequestKey(failure) ? model.pendingAction : null,
-          pendingIssueRevision: preserveRequestKey(failure) ? model.pendingIssueRevision : null,
-        },
-        outMessage:
-          model.activeDialog === null
-            ? Intent_.toast(textOf(translator(ctx.locale), failure.text), "error")
-            : undefined,
-      }
-    : { model };
+  { failure, saved }: Extract<Message, { readonly _tag: "ActionFailed" }>,
+): PageReturn<Model, Message> => {
+  if (!model.busy) return { model };
+  const keep = preserveRequestKey(failure);
+  const error = textOf(translator(ctx.locale), failure.text);
+  const next: Model = {
+    ...model,
+    busy: false,
+    draftStatus: saved === undefined ? model.draftStatus : saved ? "saved" : "unavailable",
+    dialogError: error,
+    pendingRequestKey: keep ? model.pendingRequestKey : null,
+    pendingAction: keep ? model.pendingAction : null,
+    pendingRevision: keep ? model.pendingRevision : null,
+  };
+  if (failure.staleRevision && model.activeDialog === "payment" && ctx.workspace !== null)
+    return reloadDetail(next, ctx.workspace.id, model.route.id, "networkFirst");
+  return {
+    model: next,
+    outMessage: model.activeDialog === null ? Intent_.toast(error, "error") : undefined,
+  };
+};
+
+const paymentProblem = (model: Model, bundle: typeof DetailBundle.Type | undefined) => {
+  if ((bundle?.pending.length ?? 0) > 0) return "error.pendingSync";
+  if (parseDecimalText(model.payAmount) === undefined || !isIsoDateString(model.payDate))
+    return "error.invalid";
+  return null;
+};
 
 const submitIdempotentWrite = (
   model: Model,
@@ -1889,12 +2069,25 @@ const submitIdempotentWrite = (
 ): PageReturn<Model, Message> => {
   if (ctx.workspace === null || !canSubmit(action)) return { model };
   if ((action === "payment" || action === "issue") && bundle === undefined) return { model };
+  if (action === "payment" && model.pendingAction === null) {
+    if (stalePayment(model)) return { model };
+    const key = paymentProblem(model, bundle);
+    if (key !== null)
+      return { model: { ...model, dialogError: textOf(translator(ctx.locale), { key }) } };
+  }
   if ((action === "cancel" || action === "correct") && Str.trim(model.reasonText) === "") {
     return { model };
   }
   if (isPreviewDialog(action) && model.dialogPreview._tag !== "Loaded") return { model };
   return startIdempotentWrite(model, action, ctx.workspace, model.route, bundle, ctx.locale);
 };
+
+const loadOpenDialog = (next: Model, ws: PageContext["workspace"]): PageReturn<Model, Message> =>
+  next.activeDialog === "payment" && ws !== null && next.payRevision === null && !next.busy
+    ? openPayment(next, ws.id)
+    : next.activeDialog !== null && next.dialogPreview._tag === "Idle"
+      ? requestDialogPreview(next, ws, false)
+      : { model: next };
 
 const onLoadedDetail = (
   model: Model,
@@ -1912,16 +2105,13 @@ const onLoadedDetail = (
       model.activeDialog !== null && allowed[model.activeDialog] ? model.activeDialog : null,
     sendTo: model.sendTo === "" ? Arr.join(contact?.billingEmails ?? [], ", ") : model.sendTo,
     payAmount:
-      model.payAmount === ""
+      model.payAmount === "" && model.payRevision === null
         ? data.doc.totals.gross.amount.pipe(BigDecimal.normalize, BigDecimal.format)
         : model.payAmount,
     payMethod: Remote.dataOf(model.detail) === undefined ? data.doc.paymentMethod : model.payMethod,
   };
   // Render the confirmed document before any online-only history or payment read.
-  const followup: PageReturn<Model, Message> =
-    next.activeDialog !== null && next.dialogPreview._tag === "Idle"
-      ? requestDialogPreview(next, ws, false)
-      : { model: next };
+  const followup = loadOpenDialog(next, ws);
   if (ws === null) return followup;
   const activity = Remote.load(model.activity);
   return {
@@ -1956,6 +2146,8 @@ const onOpenedDialog = (
   { dialog: dlg, paymentId }: Extract<Message, { readonly _tag: "OpenedDialog" }>,
 ): PageReturn<Model, Message> => {
   if (dlg === null || !canOpen(dlg)) return { model };
+  if (dlg === "payment" && ws !== null && model.pendingAction === null)
+    return openPayment(model, ws.id);
   if (model.pendingAction === dlg)
     return requestDialogPreview({ ...model, activeDialog: dlg }, ws, false);
   return requestDialogPreview(
@@ -1983,7 +2175,7 @@ const onGotRequestKey = (
   if (!model.busy || model.pendingAction !== action || model.pendingRequestKey !== null)
     return { model };
   if (ws === null || actions?.[action] !== true || model.activeDialog !== action) {
-    return { model: { ...model, busy: false, pendingAction: null, pendingIssueRevision: null } };
+    return { model: { ...model, busy: false, pendingAction: null, pendingRevision: null } };
   }
   return executeIdempotentWrite(model, action, key, ws, route, bundle, ctx.locale);
 };
@@ -2174,6 +2366,18 @@ const onClickedRevokeShare = (
   };
 };
 
+const resetConfirmedPayment = (model: Model): Model =>
+  model.pendingAction === "payment"
+    ? {
+        ...model,
+        payNote: "",
+        payAmount: "",
+        payDate: todayPrague(),
+        draftStatus: "idle",
+        payRevision: null,
+      }
+    : model;
+
 const onActionSucceeded = (
   model: Model,
   ws: PageContext["workspace"],
@@ -2182,14 +2386,14 @@ const onActionSucceeded = (
 ) => {
   if (!model.busy) return { model };
   const nextBase: Model = {
-    ...model,
+    ...resetConfirmedPayment(model),
     busy: false,
     activeDialog: null,
     dialogError: null,
     removingPaymentId: null,
     pendingRequestKey: null,
     pendingAction: null,
-    pendingIssueRevision: null,
+    pendingRevision: null,
     dialogPreview: Remote.idle,
     dialogPreviewSeq: model.dialogPreviewSeq + 1,
   };
@@ -2456,6 +2660,13 @@ const renderDialogPreview = (
   </section>
 );
 
+const paymentStatus = (model: Model, locale: PageContext["locale"]) => {
+  const status = model.draftStatus;
+  return status === "idle" || status === "reading" || status === "saving"
+    ? ""
+    : draftText(locale, status);
+};
+
 const renderDialogPayment = (
   send: Send<Message>,
   locale: PageContext["locale"],
@@ -2470,6 +2681,18 @@ const renderDialogPayment = (
     onClose={send(Message.ClosedDialog())}
     body={[
       ...err,
+      <p>{draftText(locale, "hint")}</p>,
+      <p role="status">{paymentStatus(model, locale)}</p>,
+      ...(stalePayment(model) && model.pendingAction === null
+        ? [
+            <Banner text={draftText(locale, "stale")} tone="warning" />,
+            <Button
+              label={draftText(locale, "review")}
+              disabled={fieldsDisabled}
+              onClick={send(Message.ReviewedPaymentDraft())}
+            />,
+          ]
+        : []),
       <TextField
         disabled={fieldsDisabled}
         id="pay-amount"
@@ -2522,12 +2745,23 @@ const renderDialogPayment = (
     actions={[
       <Button label={sharedCopy(locale, "cancel")} onClick={send(Message.ClosedDialog())} />,
       <Button
+        label={draftText(locale, "save")}
+        testId="document-payment-save-draft"
+        onClick={send(Message.SavePaymentDraft())}
+        disabled={fieldsDisabled || model.detail._tag !== "Loaded"}
+        busy={model.draftStatus === "saving"}
+      />,
+      <Button
         label={txt(locale, "dlgPaySubmit")}
         testId="document-payment-submit"
         onClick={send(Message.SubmittedPayment())}
         variant="primary"
-        disabled={model.detail._tag !== "Loaded"}
-        busy={model.busy}
+        disabled={
+          model.detail._tag !== "Loaded" ||
+          model.busy ||
+          (model.pendingAction === null && stalePayment(model))
+        }
+        busy={model.busy && model.pendingAction === "payment"}
       />,
     ]}
   />,

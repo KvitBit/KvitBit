@@ -20,6 +20,7 @@ import type * as Schema from "effect/Schema";
 import type * as Stream from "effect/Stream";
 
 import type { UiError } from "../api/errors";
+import type { PaymentDraft, PaymentDraftRequest } from "./engine/paymentDraft";
 import type { LookupKind, LookupRequest, LookupValue } from "./lookups";
 import type { OnlineClient } from "./online";
 import type { KeyValueShape, SiteRequest, SiteResponse } from "./ports";
@@ -122,6 +123,10 @@ export const EMPTY_SNAPSHOT: LocalSnapshot = {
 };
 
 export interface LocalStoreShape {
+  /** Device-only form fields, never dispatched. Null when storage is unavailable or empty. */
+  readonly paymentDraft: (
+    request: PaymentDraftRequest,
+  ) => Effect.Effect<PaymentDraft | null, UiError>;
   /** Only explicitly approved online operations; fails `PendingSync` on a queued aggregate. */
   readonly online: <A, E>(
     call: (client: OnlineClient) => Effect.Effect<A, E>,

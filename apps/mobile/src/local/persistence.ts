@@ -131,6 +131,17 @@ function makeScopeStorage(base: string, lock: Semaphore.Semaphore): ScopeStorage
           }),
         ),
       ),
+    resetFeed: locked(
+      loadCache(base).pipe(
+        Effect.flatMap((current) =>
+          saveCache(base, {
+            records: Arr.filter(current.records, (row) => row.collection === "paymentDraft"),
+            lists: [],
+            checkpoint: null,
+          }),
+        ),
+      ),
+    ),
     wipeCache: locked(removeItem(cacheKeyFor(base))),
     readLostAt: locked(loadLostAt(base)),
     updateLostAt: (f) =>

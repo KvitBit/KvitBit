@@ -228,7 +228,17 @@ describe("IndexedDB persistence: cache", () => {
           checkpoint: Option.some(checkpoint("c9")),
         });
         const before = yield* storage.readCheckpoint;
+        yield* storage.commitCache(
+          CachePlanner.planRecord("paymentDraft", "d1", 1, { amount: "12" }, 1),
+        );
+        yield* storage.resetFeed;
+        const kept = yield* storage.readRecord("paymentDraft", "d1");
+        expect(Option.isSome(kept)).toBe(true);
+        const reset = yield* storage.readCheckpoint;
+        expect(Option.isNone(reset)).toBe(true);
         yield* storage.wipeCache;
+        const erased = yield* storage.readRecord("paymentDraft", "d1");
+        expect(Option.isNone(erased)).toBe(true);
         return {
           before,
           after: yield* storage.readCheckpoint,

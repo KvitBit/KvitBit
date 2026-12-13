@@ -38,10 +38,12 @@ import {
   type LocalStoreShape,
   type SyncStatus,
 } from "../store";
+import { guardConfirmation } from "./confirmation";
 import { type Engine, EngineContext } from "./context";
 import type { Drained } from "./drain";
 import { Intents } from "./intents";
 import { Lookups } from "./lookups";
+import { paymentDraft } from "./paymentDraft";
 import { Push } from "./push";
 import { Reads } from "./reads";
 import { Revoke } from "./revoke";
@@ -71,7 +73,7 @@ const online = Effect.fn("LocalEngine.online")(function* <A, E>(
   const changed = new Set<string>();
   const client = engine.remote.online(
     (request) =>
-      Effect.tap(Intents.guard(engine, request), () =>
+      Effect.tap(guardConfirmation(engine, request), () =>
         Effect.sync(() => {
           const { workspaceId } = touchedAggregates(request);
           if (workspaceId !== null) changed.add(workspaceId);
@@ -86,6 +88,7 @@ const online = Effect.fn("LocalEngine.online")(function* <A, E>(
 
 const makeStore = (engine: Engine): LocalStoreShape => ({
   online: (call) => online(engine, call),
+  paymentDraft: (request) => paymentDraft(engine, request),
   lookup: (request) => Lookups.lookup(engine, request),
   list: (request) => Reads.listThrough(engine, request),
   get: (request) => Reads.getThrough(engine, request),

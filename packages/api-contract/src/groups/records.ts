@@ -56,7 +56,12 @@ import * as OpenApi from "effect/http-api/OpenApi";
 import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 import { deprecateEndpoint } from "../deprecation";
-import { PayloadTooLarge, RateLimited, RevisionedEdgeErrors } from "../edge-errors";
+import {
+  PayloadTooLarge,
+  PreconditionFailed,
+  RateLimited,
+  RevisionedEdgeErrors,
+} from "../edge-errors";
 import {
   Accepted,
   AttachmentBytes,
@@ -71,6 +76,7 @@ import {
   ReportExportBytes,
   Revisioned,
   TaxExportXmlBytes,
+  WriteHeaders,
   ZipBytes,
 } from "../http";
 import { Authentication, EdgeGuard, WorkspaceMember } from "../security";
@@ -249,10 +255,10 @@ export class PaymentsGroup extends HttpApiGroup.make("payments")
   .add(
     HttpApiEndpoint.post("record", "/payments", {
       params: WorkspaceParams,
-      headers: IdempotencyHeaders,
+      headers: WriteHeaders,
       payload: RecordPaymentInput,
       success: Created(RecordPaymentResult),
-      error: CoreErrors,
+      error: [...CoreErrors, PreconditionFailed.schema],
     }).annotate(OpenApi.Summary, "Record a payment"),
   )
   .add(

@@ -1,5 +1,6 @@
 export * from "./cache";
 export { LocalEngine } from "./engine/layer";
+export type { PaymentDraft, PaymentDraftRequest } from "./engine/paymentDraft";
 export { snapshotTime } from "./engine/views";
 export * from "./facade";
 export * from "./files";

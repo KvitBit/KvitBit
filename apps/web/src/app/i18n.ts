@@ -44,7 +44,10 @@ export const copy =
     );
   };
 
-const textOfImpl = (t: Translator, text: Text): string => t.translate(text);
+const textOfImpl = (t: Translator, text: Text): string =>
+  text.key === "error.offline"
+    ? `${t.translate(text)} ${t.t("public.error.offline.body")}`
+    : t.translate(text);
 
 export const textOf: {
   (text: Text): (t: Translator) => string;

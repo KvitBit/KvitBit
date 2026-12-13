@@ -12,7 +12,6 @@ import {
 } from "bun:test";
 import {
   ContactId,
-  CurrencyCode,
   DocumentId,
   DocumentView,
   LineId,
@@ -244,6 +243,7 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
   let committed: Map<string, ReturnType<typeof makeWireDoc>>;
   let templateTerms: { language: string; series: string; pricesIncludeVat: boolean } | null = null;
   let testSessionId = 0;
+  let membershipRevoked = false;
 
   beforeAll(() => {
     mock.module("../../ui", () => uiShim);
@@ -266,6 +266,9 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
         });
 
         if (offline) return new Response(null, { status: 503 });
+        if (req.method === "GET" && url.pathname === "/api/v1/workspaces") {
+          return Response.json(membershipRevoked ? [] : [WORKSPACE]);
+        }
         if (conflictRead !== null && Str.endsWith("/changes")(url.pathname)) {
           if (documentChanged) {
             return Response.json({
@@ -295,6 +298,10 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
         }
 
         if (req.method === "POST" && Str.endsWith("/preview")(url.pathname)) {
+          if (dropNext === url.pathname) {
+            dropNext = null;
+            return new Response(null, { status: 503 });
+          }
           if (Str.endsWith("/deliveries/preview")(url.pathname)) {
             return Response.json({
               purpose: body.purpose,
@@ -658,6 +665,7 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
 
   beforeEach(async () => {
     testSessionId += 1;
+    membershipRevoked = false;
     await tokenStore.write("docs-test-session");
     pushed.length = 0;
     replaced.length = 0;
@@ -732,6 +740,31 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
         target: { value },
       });
     });
+
+  test("a failed correction preview can be retried without losing the reason or issuing credit", async () => {
+    mockParams = { id: DOC_ID, dialog: "correct" };
+    await show(<DocumentDetailScreen />);
+    const reason = () =>
+      root.container().querySelector<HTMLInputElement>('[data-testid="credit-note-reason"]');
+    await waitFor(() => reason() !== null);
+    dropNext = `/api/v1/workspaces/${WS_ID}/documents/${DOC_ID}/credit-notes/preview`;
+    await change("credit-note-reason", "Correct this invoice");
+    const retry = () => root.container().querySelector<HTMLButtonElement>('[role="alert"] button');
+    await waitFor(() => retry() !== null, "retry preview");
+    await act(() => {
+      reactEventHandler(retry(), "onClick")();
+    });
+    const previewReady = () =>
+      root.container().querySelector('[data-testid="credit-note-preview-total"]') !== null;
+    await waitFor(previewReady, "preview after reconnect");
+    expect(reason()?.value).toBe("Correct this invoice");
+    expect(Arr.some(calls, (c) => Str.endsWith("/credit-notes")(c.path))).toBe(false);
+    offline = true;
+    await click("credit-note-submit");
+    await waitFor(() => overlay.toasts.length > 0, "offline correction error");
+    expect(reason()?.value).toBe("Correct this invoice");
+    expect(Arr.some(calls, (c) => Str.endsWith("/credit-notes")(c.path))).toBe(false);
+  });
 
   test("partial credit keeps quantities across mode changes and submits positive lines in order", async () => {
     const doc = await Schema.decodeEffect(Schema.toCodecJson(DocumentView))(makeWireDoc()).pipe(
@@ -1751,17 +1784,19 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
   });
 
   test("a refreshed balance with the same value preserves a partial payment", async () => {
+    const doc = await Schema.decodeEffect(Schema.toCodecJson(DocumentView))(makeWireDoc()).pipe(
+      Effect.runPromise,
+    );
     const renderPayment = () =>
       show(
         <RecordPaymentModal
           visible
-          currency={CurrencyCode.make("EUR")}
+          doc={doc}
+          workspaceId={WS_ID}
           defaultAmount={BigDecimal.fromBigInt(1210n)}
-          defaultMethod="bank_transfer"
           showPtdNotice={false}
-          busy={false}
           onClose={() => undefined}
-          onSubmit={() => undefined}
+          onRecorded={() => undefined}
         />,
       );
     await renderPayment();
@@ -1830,7 +1865,9 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
     await change("payment-amount-input", "200");
     await click("payment-modal-submit");
     await waitFor(() => overlay.toasts.includes("Payment recorded"));
-    await waitFor(paymentReady);
+    await waitFor(
+      () => root.container().querySelector('[data-testid="payments-tab-record"]') !== null,
+    );
     await settle();
     await click("payments-tab-record");
     await waitFor(paymentReady);
@@ -1953,6 +1990,84 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
     await click("payment-modal-submit");
   };
 
+  const paymentInput = (field: string) =>
+    root.container().querySelector<HTMLInputElement>(`[data-testid="payment-${field}-input"]`)
+      ?.value;
+  const draftSaved = () => Str.includes("Local draft saved")(root.container().textContent ?? "");
+
+  test("a local payment draft reopens without notes and clears only after online confirmation", async () => {
+    mockParams = { id: DOC_ID, tab: "payments", dialog: "payment" };
+    await openPaymentForm();
+    await change("payment-amount-input", "42");
+    await change("payment-date-input", "2026-11-24");
+    await change("payment-note-input", "private note");
+    await click("payment-draft-save");
+    await waitFor(draftSaved, "saved draft");
+    await openPaymentForm();
+    expect(paymentInput("amount")).toBe("42");
+    expect(paymentInput("date")).toBe("2026-11-24");
+    expect(paymentInput("note")).toBe("");
+    expect(paymentAttempts()).toHaveLength(0);
+    expect(recordedToasts()).toBe(0);
+    await click("payment-modal-submit");
+    await waitFor(() => recordedToasts() === 1, "payment confirmed");
+    expect(paymentAttempts()[0]?.ifMatch).toBe('"3"');
+    await openPaymentForm();
+    expect(draftSaved()).toBe(false);
+    expect(paymentInput("amount")).not.toBe("42");
+  });
+
+  test("an offline confirmation leaves a draft and never submits it on reconnect", async () => {
+    mockParams = { id: DOC_ID, tab: "payments", dialog: "payment" };
+    await openPaymentForm();
+    offline = true;
+    await submitPayment("63");
+    await waitFor(draftSaved, "offline draft");
+    expect(paymentInput("amount")).toBe("63");
+    offline = false;
+    await openPaymentForm();
+    expect(paymentInput("amount")).toBe("63");
+    expect(paymentAttempts()).toHaveLength(0);
+    expect(recordedToasts()).toBe(0);
+  });
+
+  test("lost workspace access blocks a restored payment before posting", async () => {
+    mockParams = { id: DOC_ID, tab: "payments", dialog: "payment" };
+    await openPaymentForm();
+    await change("payment-amount-input", "84");
+    await click("payment-draft-save");
+    await waitFor(draftSaved);
+    await openPaymentForm();
+    membershipRevoked = true;
+    await click("payment-modal-submit");
+    await waitFor(() => overlay.toasts.length > 0, "membership error");
+    expect(paymentAttempts()).toHaveLength(0);
+    expect(recordedToasts()).toBe(0);
+  });
+
+  test("a payment draft for an older revision needs to be discarded before recording", async () => {
+    mockParams = { id: DOC_ID, tab: "payments", dialog: "payment" };
+    await openPaymentForm();
+    await change("payment-amount-input", "70");
+    await click("payment-draft-save");
+    await waitFor(draftSaved);
+    await root.render(null);
+    await openInvoiceActions("member", { revision: 4 });
+    await click("quick-action-record-payment");
+    await waitFor(
+      () => Str.includes("The document changed.")(root.container().textContent ?? ""),
+      "revision warning",
+    );
+    expect(paymentInput("amount")).toBe("70");
+    expect(
+      root.container().querySelector<HTMLButtonElement>('[data-testid="payment-modal-submit"]')
+        ?.disabled,
+    ).toBe(true);
+    await click("payment-draft-discard");
+    await waitFor(() => paymentInput("amount") === undefined);
+    expect(paymentAttempts()).toHaveLength(0);
+  });
+
   test("a reopened payment form retries an unresolved payment with its exact key", async () => {
     mockParams = { id: DOC_ID, tab: "payments", dialog: "payment" };
     dropNext = paymentPath;
@@ -2005,7 +2120,7 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
       await submitPayment("300");
       // The payment committed, but the client could not record that. It reports an unknown outcome.
       await waitFor(
-        () => overlay.toasts.includes("You are offline."),
+        () => overlay.toasts.includes("Connect to the internet to continue."),
         "scope commit failure reported",
       );
       await openPaymentForm();

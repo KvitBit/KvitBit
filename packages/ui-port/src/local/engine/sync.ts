@@ -341,7 +341,7 @@ const rehydrate = Effect.fn("LocalEngine.rehydrate")(function* (
   scope: StorageScope & { readonly _tag: "Workspace" },
   storage: ScopeStorage,
 ) {
-  yield* storage.wipeCache;
+  yield* storage.resetFeed;
   const head = yield* request(
     engine,
     scope,

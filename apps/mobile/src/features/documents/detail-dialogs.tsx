@@ -41,10 +41,8 @@ interface DialogProps {
 }
 
 function paymentDefault(doc: DocumentView, paymentsRemote: DetailRemotes["paymentsRemote"]) {
-  const payments =
-    paymentsRemote.state._tag === "Ready"
-      ? Arr.map(paymentsRemote.state.value, parsePaymentView)
-      : [];
+  if (paymentsRemote.state._tag !== "Ready") return null;
+  const payments = Arr.map(paymentsRemote.state.value, parsePaymentView);
   const currency = doc.totals.gross.currency;
   const paidTotal = BigDecimal.sumAll(
     Arr.map(
@@ -71,7 +69,7 @@ export function DetailDialogs({
   dialogs,
 }: DialogProps) {
   const {
-    handleRecordPayment,
+    paymentRecorded,
     handleRemovePayment,
     handleSendEmail,
     handleCancel,
@@ -80,20 +78,18 @@ export function DetailDialogs({
   } = handlers;
   const { activeDialog, setActiveDialog, removingPayment, setRemovingPayment } = dialogs;
   const closeDialog = () => setActiveDialog(null);
-  const currency = doc.totals.gross.currency;
   const defaultPaymentAmount = paymentDefault(doc, paymentsRemote);
   const params = { workspaceId: workspace.id, documentId: doc.id };
   return (
     <>
       <RecordPaymentModal
         visible={activeDialog === "payment"}
-        currency={currency}
+        doc={doc}
+        workspaceId={workspace.id}
         defaultAmount={defaultPaymentAmount}
-        defaultMethod={doc.paymentMethod}
         showPtdNotice={doc.kind === "proforma" && workspace.taxRegime === "vat_payer"}
-        busy={busyAction === "payment"}
         onClose={closeDialog}
-        onSubmit={(values) => handleRecordPayment(doc, values)}
+        onRecorded={paymentRecorded}
       />
 
       <RemovePaymentModal

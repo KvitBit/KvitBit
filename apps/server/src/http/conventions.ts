@@ -53,6 +53,13 @@ export const withRevision = Effect.fnUntraced(function* <A, E, R>(
   run: (expectedRevision: number) => Effect.Effect<A, E, R>,
 ) {
   if (ifMatch === undefined) return yield* PreconditionRequired.make({});
+  return yield* withEntityTag(ifMatch, run);
+});
+
+export const withEntityTag = Effect.fnUntraced(function* <A, E, R>(
+  ifMatch: EntityTag,
+  run: (expectedRevision: number) => Effect.Effect<A, E, R>,
+) {
   const isConflict = Schema.is(Conflict);
   return yield* run(parseEntityTag(ifMatch)).pipe(
     Effect.catchFilter(

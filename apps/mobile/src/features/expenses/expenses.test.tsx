@@ -335,6 +335,9 @@ describe("expenses screens and API/transfer integration", () => {
               ifMatch: req.headers.get("if-match"),
               body,
             });
+            if (url.pathname === "/api/v1/workspaces" && req.method === "GET") {
+              return Response.json([WORKSPACE]);
+            }
             if (Str.endsWith("/get-session")(url.pathname)) {
               return Response.json({
                 user: { id: "expenses-test-user", email: "expenses@example.test" },
@@ -559,6 +562,7 @@ describe("expenses screens and API/transfer integration", () => {
       ({ path, method }) => Str.endsWith("/payments")(path) && method === "POST",
     );
     expect(attempts).toHaveLength(2);
+    expect(attempts[0]?.ifMatch).toBe('"3"');
     expect(attempts[0]?.idempotencyKey).toBeTruthy();
     expect(attempts[1]?.idempotencyKey).toBe(attempts[0]?.idempotencyKey);
   });

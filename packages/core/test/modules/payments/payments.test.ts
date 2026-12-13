@@ -631,6 +631,33 @@ describe("Proformas: Payment Tax Documents (P2) and the Final Invoice (D8)", () 
     expect(view(result.payment).taxDocument).toBeNull();
   });
 
+  test("a Proforma revision cannot authorize payment on a different document", async () => {
+    const [blocked, rows] = ok(
+      await run({
+        body: Effect.gen(function* () {
+          const caller = yield* TestCaller;
+          const documents = yield* Documents;
+          const payments = yield* Payments;
+          const pf = yield* issuePlainProforma();
+          yield* pay(pf.id, "1000");
+          const final = yield* documents.issueFinalInvoice(caller, pf.id);
+          const current = yield* documents.get(caller, pf.id);
+          const result = yield* Effect.flip(
+            payments.record(
+              caller,
+              { target: { document: pf.id } },
+              { expectedRevision: current.revision },
+            ),
+          );
+          return [result, yield* payments.listFor(caller, { document: final.id })] as const;
+        }),
+        regimeA: "non_vat_payer",
+      }),
+    );
+    expect(blocked).toEqual(Conflict.make({ reason: "illegal_transition" }));
+    expect(rows).toEqual([]);
+  });
+
   test("D8: a payment on a Proforma with a Final Invoice settles the Final Invoice", async () => {
     const [result, fi, finalSettlement, proformaList, fiList] = ok(
       await run({

@@ -48,7 +48,7 @@ export const scopeFromDatabase = (name: string): StorageScope | null => {
 
 /** A server-confirmed record (ADR-0014 "Confirmed state"): the server's body and revision only. */
 export const CachedRecord = Schema.Struct({
-  collection: Schema.Union([CachedCollection, Schema.Literal("lookups")]),
+  collection: Schema.Union([CachedCollection, Schema.Literals(["lookups", "paymentDraft"])]),
   id: Schema.String,
   revision: NonNegativeInt,
   /** Encoded server body (`Schema.toCodecJson` of the collection's record schema). */

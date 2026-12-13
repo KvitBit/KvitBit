@@ -64,6 +64,9 @@ export const apiDoc: DocPage = {
       ),
       code("sh", updateExample),
       p(
+        `When recording a payment, you can send the document or expense ETag in ${c("If-Match")}. If the Proforma already has a Final Invoice, a matching Proforma tag returns HTTP 409. Submit the payment against the Final Invoice with its own ETag. Without the header, payments on that Proforma still go to the Final Invoice automatically.`,
+      ),
+      p(
         `A create or issue request can carry ${c("Idempotency-Key")}: 8 to 128 letters, digits, ${c("-")} or ${c("_")}, such as a UUID. Repeat the request with the same key within 24 hours, and the server answers with the first result instead of acting again.`,
       ),
       code("sh", createExample),

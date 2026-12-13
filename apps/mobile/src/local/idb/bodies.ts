@@ -83,6 +83,21 @@ const updateLostAt =
     };
   };
 
+// Only a session wipe may discard unsubmitted forms during a feed rebuild.
+const resetFeed: TxBody<void> = (tx, settle) => {
+  tx.objectStore(STORES.lists).clear();
+  tx.objectStore(STORES.meta).clear();
+  const request = tx.objectStore(STORES.records).openKeyCursor();
+  request.onsuccess = () => {
+    const cursor = request.result;
+    if (cursor === null) return settle.ok(undefined);
+    const key = cursor.primaryKey;
+    if (!(Arr.isArray(key) && key[0] === "paymentDraft"))
+      tx.objectStore(STORES.records).delete(key);
+    cursor.continue();
+  };
+};
+
 const wipeCache: TxBody<void> = (tx, settle) => {
   for (const store of CACHE_STORES) tx.objectStore(store).clear();
   settle.ok(undefined);
@@ -127,6 +142,7 @@ export const Bodies = {
   readCheckpoint,
   readOutbox,
   updateOutbox,
+  resetFeed,
   wipeCache,
   readLostAt,
   updateLostAt,

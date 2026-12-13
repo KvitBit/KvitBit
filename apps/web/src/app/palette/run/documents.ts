@@ -118,7 +118,7 @@ const recordPayment = runner(
     const paidOn = yield* param("paidOn", optional(date))(request);
     const { ws, params } = yield* target(request);
     const doc = yield* current(ws, params.documentId);
-    const headers = idempotent(request);
+    const headers = { ...idempotent(request), ...Api.ifMatchHeaders(doc.revision) };
     const payment = {
       target: { document: params.documentId },
       amount: MoneyMath.make(value, doc.totals.gross.currency),

@@ -1,11 +1,9 @@
-import type { RecordPaymentInput } from "@kvitbit/api-contract";
-import {
-  type DocumentView,
-  type Locale,
-  MoneyMath,
-  type PaymentId,
-  type PdfTemplate,
-  type WorkspaceSummary,
+import type {
+  DocumentView,
+  Locale,
+  PaymentId,
+  PdfTemplate,
+  WorkspaceSummary,
 } from "@kvitbit/domain/contract";
 import { describeError, idempotencyHeaders, ifMatchHeaders } from "@kvitbit/ui-port/api";
 import { formatMoney } from "@kvitbit/ui-port/format";
@@ -14,7 +12,6 @@ import type { DocumentDialog } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
-import type * as Types from "effect/Types";
 import { Share } from "react-native";
 import type { I18n } from "../../i18n/i18n-context";
 import { navigate } from "../../navigation/routes";
@@ -24,10 +21,9 @@ import { fromMobilePromise } from "../../runtime/request-intent";
 import type { Overlay } from "../../ui/overlay-context";
 import { runFeatureEffect } from "../ui-effect";
 import { copyText } from "./clipboard";
-import type { CreditNoteFormValues, RecordPaymentFormValues, SendEmailFormValues } from "./modals";
+import type { CreditNoteFormValues, SendEmailFormValues } from "./modals";
 import {
   requestErrorText,
-  type usePaymentMutation,
   type useRequestMutation,
   type useRequestOwner,
 } from "./request-mutation";
@@ -47,7 +43,6 @@ interface DetailActionContext {
   readonly store: ApiRunner["store"];
   readonly requestOwner: ReturnType<typeof useRequestOwner>;
   readonly runMutation: ReturnType<typeof useRequestMutation>;
-  readonly runPayment: ReturnType<typeof usePaymentMutation>;
   readonly transfer: Transfer;
   readonly overlay: Overlay;
   readonly setActiveDialog: (dialog: DetailDialog) => void;
@@ -435,58 +430,6 @@ const handleCreateCreditNote = Effect.fn("handleCreateCreditNote")(function* (
   });
 }, runFeatureEffect);
 
-const handleRecordPayment = Effect.fn("handleRecordPayment")(function* (
-  context: DetailActionContext,
-  doc: DocumentView,
-  values: RecordPaymentFormValues,
-) {
-  const {
-    workspace,
-    i18n,
-    runPayment,
-    overlay,
-    setActiveDialog,
-    setBusyAction,
-    setActionError,
-    reportError,
-    reloadDocument,
-    reloadPayments,
-  } = context;
-  const { t } = i18n;
-  setBusyAction("payment");
-  setActionError(null);
-  const payload: Types.Mutable<RecordPaymentInput> = {
-    target: { document: doc.id },
-    amount: MoneyMath.make(values.amount, doc.totals.gross.currency),
-    paidOn: values.paidOn,
-    method: values.method,
-  };
-  if (values.note !== "") payload.note = values.note;
-  const result = yield* fromMobilePromise(() =>
-    runPayment(`payments.record:document:${doc.id}`, payload, (api, key) =>
-      api.payments.record({
-        params: { workspaceId: workspace.id },
-        headers: idempotencyHeaders(key),
-        payload,
-      }),
-    ),
-  );
-  setBusyAction(null);
-  if (result._tag === "Err") {
-    reportError(requestErrorText(result.error, i18n));
-    return;
-  }
-  setActiveDialog(null);
-  reloadDocument();
-  reloadPayments();
-  const issuedPtd = result.value.issued[0];
-  overlay.toast(
-    issuedPtd !== undefined
-      ? `${t("documents.payment.recorded")} · ${issuedPtd.number ?? ""}`
-      : t("documents.payment.recorded"),
-  );
-}, runFeatureEffect);
-
 const handleRemovePayment = Effect.fn("handleRemovePayment")(function* (
   context: DetailActionContext,
   paymentId: PaymentId,
@@ -730,7 +673,11 @@ export const makeDetailActions = (context: DetailActionContext) => ({
   handleCancel: handleCancel.bind(null, context),
   handleIssueFinalInvoice: handleIssueFinalInvoice.bind(null, context),
   handleCreateCreditNote: handleCreateCreditNote.bind(null, context),
-  handleRecordPayment: handleRecordPayment.bind(null, context),
+  paymentRecorded: () => {
+    context.setActionError(null);
+    context.reloadDocument();
+    context.reloadPayments();
+  },
   handleRemovePayment: handleRemovePayment.bind(null, context),
   handleSendEmail: handleSendEmail.bind(null, context),
   handleCreateShareLink: handleCreateShareLink.bind(null, context),

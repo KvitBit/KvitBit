@@ -1,17 +1,10 @@
-import type { RecordPaymentInput, RecordPaymentResult } from "@kvitbit/api-contract";
-import {
-  type DocumentId,
-  type DocumentView,
-  MoneyMath,
-  type ReportView,
-  type WorkspaceSummary,
+import type {
+  DocumentId,
+  DocumentView,
+  ReportView,
+  WorkspaceSummary,
 } from "@kvitbit/domain/contract";
-import {
-  type ApiResult,
-  describeError,
-  idempotencyHeaders,
-  type Remote,
-} from "@kvitbit/ui-port/api";
+import { describeError, isAutoRetryable, type Remote } from "@kvitbit/ui-port/api";
 import type { LocalStoreShape } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
@@ -37,8 +30,7 @@ import { canWriteWorkspace } from "../dashboard/model";
 import { decodeReportView } from "../reports/model";
 import { runFeatureEffect } from "../ui-effect";
 import { todayIsoPrague } from "./codecs";
-import { type RecordPaymentFormValues, RecordPaymentModal } from "./modals";
-import { requestErrorText, usePaymentMutation } from "./request-mutation";
+import { RecordPaymentModal } from "./modals";
 
 export function DocumentQuickActions({
   documentId,
@@ -105,9 +97,14 @@ const canShare = (doc: DocumentView, workspace: WorkspaceSummary) =>
   doc.share !== null || canWriteWorkspace(workspace);
 
 const currentDocument =
-  (workspaceId: WorkspaceSummary["id"], id: DocumentId) => (store: LocalStoreShape) =>
+  (
+    workspaceId: WorkspaceSummary["id"],
+    id: DocumentId,
+    policy: "networkFirst" | "serverOnly" = "serverOnly",
+  ) =>
+  (store: LocalStoreShape) =>
     store
-      .get({ collection: "documents", workspaceId, id, policy: "serverOnly" })
+      .get({ collection: "documents", workspaceId, id, policy })
       .pipe(Effect.map((got) => got.value));
 
 function QuickActionsSheet({
@@ -133,7 +130,10 @@ function QuickActionsSheet({
   const [mode, setMode] = useState<"menu" | "payment" | "copy">("menu");
   const [error, setError] = useState<string | null>(null);
   const docRemote = useManualStoreRemote(
-    useMemo(() => currentDocument(workspace.id, documentId), [workspace.id, documentId]),
+    useMemo(
+      () => currentDocument(workspace.id, documentId, "networkFirst"),
+      [workspace.id, documentId],
+    ),
   );
   const doc = docRemote.state._tag === "Ready" ? docRemote.state.value : null;
   return (
@@ -329,20 +329,18 @@ function PaymentQuickAction({
   readonly onActionComplete: () => void;
   readonly onClose: () => void;
 }) {
-  const { t, local, text } = useI18n();
-  const overlay = useOverlay();
-  const runPayment = usePaymentMutation(workspace.id);
-  const [busy, setBusy] = useState(false);
+  const { t } = useI18n();
   const today = useMemo(() => todayIsoPrague(), []);
   const receivablesRemote = useReceivables(workspace.id, today);
   const receivable = getReceivable(receivablesRemote.state, doc.id);
-  // The modal resets edited fields when its default changes, including during a retry.
+  const offline =
+    receivablesRemote.state._tag === "Failed" && isAutoRetryable(receivablesRemote.state.error);
   const balance = receivable?.outstanding.amount;
   const defaultAmount = useMemo(() => amountOf(balance ?? "0"), [balance]);
   return (
     <>
       <FilterSheet
-        visible={receivable === null}
+        visible={receivable === null && !offline}
         title={t("documents.payment.title")}
         closeLabel={t("common.action.close")}
         onClose={onClose}
@@ -356,32 +354,15 @@ function PaymentQuickAction({
           {() => <NoOutstandingBalance />}
         </RemoteView>
       </FilterSheet>
-      {receivable !== null && (
+      {(receivable !== null || offline) && (
         <RecordPaymentModal
           visible
-          currency={doc.totals.gross.currency}
-          defaultAmount={defaultAmount}
-          defaultMethod={doc.paymentMethod}
+          doc={doc}
+          workspaceId={workspace.id}
+          defaultAmount={offline ? null : defaultAmount}
           showPtdNotice={false}
-          busy={busy}
           onClose={onClose}
-          onSubmit={(values) => {
-            setBusy(true);
-            runFeatureEffect(
-              recordPayment({
-                doc,
-                workspace,
-                values,
-                runPayment,
-                t,
-                errorTranslator: { local, text },
-                overlay,
-                onActionComplete,
-                onClose,
-                setBusy,
-              }),
-            );
-          }}
+          onRecorded={onActionComplete}
         />
       )}
     </>
@@ -431,51 +412,3 @@ function NoOutstandingBalance() {
     />
   );
 }
-
-const recordPayment = (params: {
-  readonly doc: DocumentView;
-  readonly workspace: WorkspaceSummary;
-  readonly values: RecordPaymentFormValues;
-  readonly runPayment: ReturnType<typeof usePaymentMutation>;
-  readonly t: I18n["t"];
-  readonly errorTranslator: Pick<I18n, "local" | "text">;
-  readonly overlay: ReturnType<typeof useOverlay>;
-  readonly onActionComplete: () => void;
-  readonly onClose: () => void;
-  readonly setBusy: (busy: boolean) => void;
-}) => {
-  const payload = paymentPayload(params.doc, params.values);
-  return fromMobilePromise(() =>
-    params.runPayment(`payments.record:document:${params.doc.id}`, payload, (api, key) =>
-      api.payments.record({
-        params: { workspaceId: params.workspace.id },
-        headers: idempotencyHeaders(key),
-        payload,
-      }),
-    ),
-  ).pipe(Effect.tap((result) => Effect.sync(() => finishPayment(result, params))));
-};
-
-const finishPayment = (
-  result: ApiResult<RecordPaymentResult>,
-  params: Parameters<typeof recordPayment>[0],
-) => {
-  params.setBusy(false);
-  if (result._tag === "Err") {
-    params.overlay.toast(requestErrorText(result.error, params.errorTranslator));
-    return;
-  }
-  params.overlay.toast(params.t("documents.payment.recorded"));
-  params.onActionComplete();
-  params.onClose();
-};
-
-const paymentPayload = (doc: DocumentView, values: RecordPaymentFormValues): RecordPaymentInput => {
-  const common = {
-    target: { document: doc.id },
-    amount: MoneyMath.make(values.amount, doc.totals.gross.currency),
-    paidOn: values.paidOn,
-    method: values.method,
-  };
-  return values.note === "" ? common : { ...common, note: values.note };
-};

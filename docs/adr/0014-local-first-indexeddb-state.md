@@ -39,9 +39,17 @@ Web, PWA and native use the same online facade. Draft and issued edits share a p
 
 The client refuses an online-only action while the document or `Workspace` it touches has undrained intents, so the server never issues from a state that lacks the user's queued edits. Decision 5 of the UI port contracts still applies to the online-only rows. Local `VatMath`, `Numbering`, and `PaymentQr` results remain previews (decision 4) and are never written to the confirmed store.
 
+### Input awaiting confirmation
+
+A document payment form can save its amount and incomplete date as text, method and starting document revision on this device. These fields live under the user, workspace and document in a separate `paymentDraft` collection. Nothing reads this collection to compute a balance, report sync progress or send a request. A feed rebuild or quota retry keeps the forms. Loss of session or workspace access, sign-out and shared-device activation clear them with the cache. Without coordination locks or in a shared session, keep the form in memory only.
+
+Keep free text, recipients, credentials, invitation details and access changes out of this store. Send, cancellation, correction, credit and final invoice dialogs, expense payments, tax and numbering settings and team actions keep unfinished fields in the current screen only. A draft invoice can use the existing queued draft edits, but issuance and its number still require a separate online decision.
+
+At confirmation, read current workspace membership from the server. For an existing document, fetch its current revision and check its contact and related documents against undrained edits as well as the original request. Check the session again after these reads. The server authorizes each operation. For a conditional payment, it checks the request key before comparing the revision under the target lock. This lets a lost reply replay and prevents a new key from applying to the old balance. Once a Proforma has a Final Invoice, record a conditional payment against the Final Invoice itself because only its revision advances. A changed document requires review, never automatic resubmission.
+
 ### Confirmed state and the pending overlay
 
-- The cache stores server responses only, keyed by workspace, entity, and id, with the server revision. Client code never writes a computed total, VAT amount, number, or status into it, and never replaces a cached record with a lower revision.
+- The confirmed collections store server responses only, keyed by workspace, entity, and id, with the server revision. Client code never writes a computed total, VAT amount, number, or status into it, and never replaces a cached record with a lower revision.
 - A rendered record is the confirmed record plus its pending intents, shown as pending.
 - The client never re-runs business logic to rebase an intent. When the server rejects one, the client keeps the user's input and shows the server's answer.
 

@@ -135,7 +135,7 @@ export const documentActions: {
     canLock: canWrite && isIssued && !doc.locked,
     canUnlock: canAdmin && isIssued && doc.locked,
     canCancel: canWrite && isIssued,
-    canRecordPayment: canWrite && isIssued && !isPtd,
+    canRecordPayment: canWrite && isIssued && !isPtd && !(isProforma && hasFinalInvoice),
     canRemovePayment: canWrite && isIssued,
     canIssueFinalInvoice:
       canWrite && isIssued && isProforma && proformaHasPayment && !hasFinalInvoice,
