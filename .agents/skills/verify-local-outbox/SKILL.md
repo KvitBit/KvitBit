@@ -408,6 +408,8 @@ Commit verification and digest updates separately from product fixes.
 
 ## Coverage record
 
+- At `aaaabc5af` the models, mutants and replays remain in sync at the [base bounds](#bounds) after integrating queued expense edits. Payment removals verify the parent on the server and use the same aggregate guard as payment recording. Regression tests cover the dependency checks and draft retention outside TLC.
+
 - In sync at `8d48ac12a` for the base outbox, cache and session models, variants and replays. A feed reset still deletes all server rows and the checkpoint. Unsubmitted payment fields live outside the modeled server records and outbox. Session wipes still remove them. In a disposable copy skipping the reset failed `W_MismatchResync`. Using a full wipe instead failed the draft reconnect test. Removing the activation wait failed the concurrent open test. Draft retention and online preflight have regression tests, outside the TLC bounds.
 
 - At `8a1ccd1cc`, the outbox, cache, session, retention, resume and sign-in models and the three replays remain in sync after merging template and notification writes. Template followers use the template aggregate. Only single notification acknowledgements can drain as revisionless non-create writes. Removing that exception in a disposable copy failed the lost-response acknowledgement test and restoring it passed. Models, mutants and replays passed at the [base bounds](#bounds).
