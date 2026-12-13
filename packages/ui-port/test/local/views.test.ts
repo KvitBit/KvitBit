@@ -1,0 +1,191 @@
+import { expect, test } from "bun:test";
+import { Api } from "@kvitbit/api-contract";
+import { IsoDate, NotFound, UserId } from "@kvitbit/domain/contract";
+import * as Effect from "effect/Effect";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientError from "effect/http/HttpClientError";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
+import * as HttpApiClient from "effect/http-api/HttpApiClient";
+import * as Option from "effect/Option";
+import * as Str from "effect/String";
+import { stringifyJson } from "../../src/json";
+import { LocalEngine, type LocalRemoteShape, onlineClient, snapshotTime } from "../../src/local";
+import { Fake, run, setup, type Tab, USER, WS, WS2 } from "./support";
+
+const scope = { _tag: "Workspace", workspaceId: WS, userId: USER } as const;
+const members = [
+  {
+    userId: UserId.make(WS),
+    name: "User",
+    email: "user@example.test",
+    role: "admin" as const,
+    joinedAt: "2026-01-02",
+  },
+];
+
+const withViews = (
+  tab: Tab,
+  state: { online: boolean; version: number; revoked?: boolean; forbidden?: boolean },
+) =>
+  Effect.gen(function* () {
+    const http = HttpClient.make((request) => {
+      if (!state.online)
+        return Effect.fail(
+          new HttpClientError.HttpClientError({
+            reason: new HttpClientError.TransportError({ request }),
+          }),
+        );
+      const body =
+        state.forbidden === true
+          ? { _tag: "Forbidden", action: "member.read" }
+          : Str.includes(request.url, "/members")
+            ? members
+            : [];
+      return Effect.succeed(
+        HttpClientResponse.fromWeb(
+          request,
+          new Response(stringifyJson(body), {
+            status: state.forbidden === true ? 403 : 200,
+            headers: { "content-type": "application/json" },
+          }),
+        ),
+      );
+    });
+    const client = yield* HttpApiClient.make(Api, { baseUrl: "http://fake" }).pipe(
+      Effect.provideService(HttpClient.HttpClient, http),
+    );
+    const remote: LocalRemoteShape = {
+      ...tab.engine.remote,
+      online: (guard, read) => onlineClient(guard)(client, read),
+      changes: () =>
+        state.revoked === true
+          ? Effect.fail(NotFound.make({ entity: "Workspace", id: WS }))
+          : Effect.succeed({
+              _tag: "Page",
+              changes: [],
+              nextCursor: String(state.version),
+              hasMore: false,
+              tag: String(state.version),
+              viewTag: String(state.version),
+            }),
+    };
+    const engine = { ...tab.engine, remote };
+    const store = LocalEngine.makeStore(engine);
+    const session = LocalEngine.makeSession(engine);
+    return {
+      session,
+      roster: (workspaceId = WS) =>
+        store.online((api) => api.team.listMembers({ params: { workspaceId } })),
+      invitations: store.online((api) => api.team.listInvitations({ params: { workspaceId: WS } })),
+      report: (from: string) =>
+        store.online((api) =>
+          api.reports.run({
+            params: { workspaceId: WS, report: "revenue" },
+            query: { from: IsoDate.make(from), to: IsoDate.make("2026-02-28") },
+          }),
+        ),
+      templates: store.online((api) => api.templates.list({ params: { workspaceId: WS } })),
+    };
+  });
+
+test("confirmed workspace replies survive restart and retain the original fetch time", () =>
+  run(
+    Effect.gen(function* () {
+      const { tab, origin, server, clock } = yield* setup();
+      const state = { online: true, version: 1 };
+      const live = yield* withViews(tab, state);
+      const roster = yield* live.roster();
+      expect(snapshotTime(roster)).toBeUndefined();
+      yield* live.templates;
+      yield* live.invitations;
+      yield* live.session.sync(WS);
+      state.online = false;
+      const restart = yield* Fake.openTab(origin, server, clock);
+      yield* restart.session.activate(USER);
+      const offline = yield* withViews(restart, state);
+      const saved = yield* offline.roster();
+      expect(saved).toEqual(members);
+      expect(snapshotTime(saved)).toBe(1_700_000_000_000);
+      const templates = yield* offline.templates;
+      expect(snapshotTime(templates)).toBeDefined();
+      const missedInvitation = yield* Effect.isFailure(offline.invitations);
+      expect(missedInvitation).toBe(true);
+      const missedWorkspace = yield* Effect.isFailure(offline.roster(WS2));
+      expect(missedWorkspace).toBe(true);
+      yield* restart.session.activate("other");
+      const missedAccount = yield* Effect.isFailure(offline.roster());
+      expect(missedAccount).toBe(true);
+    }),
+  ));
+
+test("reconnect invalidates views on a projection-only change and revocation wipes the scope", () =>
+  run(
+    Effect.gen(function* () {
+      const { tab } = yield* setup();
+      const state = { online: true, version: 1, revoked: false };
+      const api = yield* withViews(tab, state);
+      yield* api.roster();
+      state.version++;
+      yield* api.session.sync(WS);
+      state.online = false;
+      const changed = yield* Effect.isFailure(api.roster());
+      expect(changed).toBe(true);
+      state.online = true;
+      yield* api.roster();
+      state.revoked = true;
+      yield* api.session.sync(WS);
+      state.online = false;
+      const removed = yield* Effect.isFailure(api.roster());
+      expect(removed).toBe(true);
+      const storage = yield* tab.engine.persistence.open(scope);
+      const checkpoint = yield* storage.readCheckpoint;
+      expect(Option.isNone(checkpoint)).toBe(true);
+    }),
+  ));
+
+test("shared-device reads never warm a workspace view", () =>
+  run(
+    Effect.gen(function* () {
+      const { tab } = yield* setup();
+      yield* tab.session.activate(USER, { ephemeral: true });
+      const state = { online: true, version: 1 };
+      const api = yield* withViews(tab, state);
+      yield* api.roster();
+      state.online = false;
+      const missed = yield* Effect.isFailure(api.roster());
+      expect(missed).toBe(true);
+      const scopes = yield* tab.engine.persistence.scopes;
+      expect(scopes).toEqual([]);
+    }),
+  ));
+
+test("an offline report requires the complete server response for the requested period", () =>
+  run(
+    Effect.gen(function* () {
+      const { tab } = yield* setup();
+      const state = { online: true, version: 1 };
+      const api = yield* withViews(tab, state);
+      yield* api.report("2026-01-01");
+      state.online = false;
+      const same = yield* api.report("2026-01-01");
+      const other = yield* Effect.isFailure(api.report("2026-02-01"));
+      expect(snapshotTime(same)).toBeDefined();
+      expect(other).toBe(true);
+    }),
+  ));
+
+test("an explicit denial removes warmed data before the next offline read", () =>
+  run(
+    Effect.gen(function* () {
+      const { tab } = yield* setup();
+      const state = { online: true, version: 1, forbidden: false };
+      const api = yield* withViews(tab, state);
+      yield* api.roster();
+      state.forbidden = true;
+      const rejected = yield* Effect.isFailure(api.roster());
+      state.online = false;
+      const missed = yield* Effect.isFailure(api.roster());
+      expect(rejected).toBe(true);
+      expect(missed).toBe(true);
+    }),
+  ));

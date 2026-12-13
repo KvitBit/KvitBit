@@ -28,7 +28,7 @@ export const LocalRemoteLive: Layer.Layer<LocalRemote, never, KvitbitApi | HttpC
         get: getWith(api),
         changes: changesWith(api),
         subscribeChanges: subscribeChangesWith(api),
-        online: (guard) => onlineClient(guard)(api),
+        online: (guard, read) => onlineClient(guard)(api, read),
         site: makeSite({ http, origin }),
       });
     }),

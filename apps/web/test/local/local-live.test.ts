@@ -6,7 +6,7 @@
 import { describe, expect, test } from "bun:test";
 import { WorkspaceId } from "@kvitbit/domain/contract";
 import { layer as apiLayer, sessionCookie } from "@kvitbit/ui-port/api/transport";
-import { LocalPersistence, LocalSession, LocalStore } from "@kvitbit/ui-port/local";
+import { LocalPersistence, LocalSession, LocalStore, snapshotTime } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
@@ -59,6 +59,7 @@ const makeServer = () => {
     return json(200)({
       changes: [],
       nextCursor: state.head,
+      viewTag: state.head,
       hasMore: false,
       tag: `"${state.head}"`,
     });
@@ -74,6 +75,7 @@ const makeServer = () => {
     if (!state.up) return Promise.reject(new TypeError("fetch failed"));
     const path = request.url.pathname;
     if (path === CHANGES) return feed(request);
+    if (path === `/api/v1/workspaces/${WS}/members`) return json(200)([]);
     if (request.method === "POST" && path === CONTACTS) {
       state.revision = 1;
       return json(201)(contact(CONTACT), { etag: '"1"' });
@@ -134,6 +136,23 @@ const outboxEmpty = Effect.gen(function* () {
 );
 
 describe("LocalLive over IndexedDB, Web Locks and the typed client", () => {
+  test("a fresh engine can read a warmed roster from IndexedDB without a network", async () => {
+    const { server, run } = setup();
+    const roster = Effect.gen(function* () {
+      const session = yield* LocalSession;
+      const store = yield* LocalStore;
+      yield* session.activate(USER);
+      return yield* store.online((client) => client.team.listMembers({ params: { workspaceId } }));
+    });
+    server.state.up = true;
+    const live = await run(roster);
+    expect(snapshotTime(live)).toBeUndefined();
+    server.state.up = false;
+    const saved = await run(roster);
+    expect(saved).toEqual([]);
+    expect(snapshotTime(saved)).toBeDefined();
+  });
+
   test("queues offline, drains on reconnect, and answers a 412 with Stale", async () => {
     const { server, calls, goOnline, run } = setup();
     const result = await run(

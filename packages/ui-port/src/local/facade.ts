@@ -9,6 +9,8 @@ import type { ContractClient } from "./specs";
 
 type MemberOf<T> = T extends object ? T[keyof T] : never;
 type EndpointCall = ReturnType<MemberOf<MemberOf<ContractClient>>>;
+type Response = Effect.Effect<unknown, Effect.Error<EndpointCall>>;
+export type ViewRead = (call: OnlineCall, remote: Response) => Response;
 type Guard = (call: OnlineCall) => Effect.Effect<void, UiError>;
 
 // The patch shapes overlap. A caller's assertion alone cannot distinguish a draft.
@@ -49,7 +51,7 @@ for (const [group, definition] of Rec.toEntries(Api.groups)) {
 
 export const onlineClient =
   (guard: Guard) =>
-  (client: ContractClient): OnlineClient =>
+  (client: ContractClient, read?: ViewRead): OnlineClient =>
     project(client, (group, members) => {
       if (!(methodsByGroup.has(group) && Predicate.isObject(members))) return;
       return project(members, (endpoint, member) => {
@@ -70,7 +72,9 @@ export const onlineClient =
               members,
               args,
             );
-            return action;
+            return read !== undefined && "view" in decision
+              ? read({ group, endpoint, method, request: args[0] }, action)
+              : action;
           });
       });
     });

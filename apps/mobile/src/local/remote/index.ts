@@ -34,7 +34,7 @@ export const LocalRemoteLive: Layer.Layer<LocalRemote, never, KvitbitApi | HttpC
           subscribeChangesWith(api)(workspaceId, cursor).pipe(
             Stream.provideServiceEffect(FetchHttpClient.Fetch, streamFetch),
           ),
-        online: (guard) => onlineClient(guard)(api),
+        online: (guard, read) => onlineClient(guard)(api, read),
         site: makeSite({ http, origin }),
       });
     }),

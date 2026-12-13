@@ -1,12 +1,34 @@
+import { WorkspaceNotificationPreferences } from "@kvitbit/api-contract";
+import {
+  AuditEntry,
+  DashboardView,
+  MemberView,
+  Page,
+  PaymentView,
+  RecurringRunView,
+  ReportView,
+  TemplateView,
+} from "@kvitbit/domain/contract";
 import * as Rec from "effect/Record";
+import * as Schema from "effect/Schema";
 import type { CachedCollection, IntentKind } from "./schema";
 import type { ContractClient, GettableCollection } from "./specs";
 
+export type ViewCodec = Schema.Top & {
+  readonly DecodingServices: never;
+  readonly EncodingServices: never;
+};
 type Exception = { readonly reason: string } & (
   | { readonly authority: "server" }
   | { readonly authority: "migration"; readonly issue: number }
 );
 type Operation =
+  | {
+      readonly kind: "read";
+      readonly authority: "server";
+      readonly reason: string;
+      readonly view: ViewCodec;
+    }
   | { readonly kind: "list"; readonly collection: CachedCollection }
   | { readonly kind: "get"; readonly collection: GettableCollection }
   | { readonly kind: "queue"; readonly intent: IntentKind }
@@ -19,6 +41,12 @@ export type LocalPolicy<Client> = {
 };
 
 const server = (reason: string) => ({ authority: "server", reason }) as const;
+const snapshot = (view: ViewCodec) =>
+  ({
+    kind: "read",
+    ...server("Exact workspace snapshot on connection loss, invalidated by the change feed"),
+    view,
+  }) as const;
 const migration = (issue: number, reason: string) =>
   ({ authority: "migration", issue, reason }) as const;
 
@@ -73,14 +101,23 @@ export const LOCAL_POLICY = {
     },
   },
   notifications: {
-    list: { kind: "read", ...migration(712, "This view has no synchronized projection") },
-    unreadCount: { kind: "read", ...migration(712, "This view has no synchronized projection") },
+    list: {
+      kind: "read",
+      ...server("Account notification state spans workspaces and has no account change feed"),
+    },
+    unreadCount: {
+      kind: "read",
+      ...server("Account notification state spans workspaces and has no account change feed"),
+    },
     markRead: { kind: "write", ...migration(714, "This edit has no replay and conflict handler") },
     markAllRead: {
       kind: "write",
       ...migration(714, "This edit has no replay and conflict handler"),
     },
-    getPreferences: { kind: "read", ...migration(712, "This view has no synchronized projection") },
+    getPreferences: {
+      kind: "read",
+      ...server("Account notification state spans workspaces and has no account change feed"),
+    },
     updatePreferences: {
       kind: "write",
       ...server("Delivery and device subscriptions belong to the notification service"),
@@ -111,7 +148,7 @@ export const LOCAL_POLICY = {
     },
   },
   workspaceNotifications: {
-    getPreferences: { kind: "read", ...migration(712, "This view has no synchronized projection") },
+    getPreferences: snapshot(WorkspaceNotificationPreferences),
     updatePreferences: {
       kind: "write",
       ...server("Webhook delivery and notification routing run on the server"),
@@ -181,7 +218,7 @@ export const LOCAL_POLICY = {
     },
   },
   team: {
-    listMembers: { kind: "read", ...migration(712, "This view has no synchronized projection") },
+    listMembers: MemberView.pipe(Schema.Array, snapshot),
     setRole: { kind: "write", ...server("Membership and role policy must be current") },
     removeMember: { kind: "write", ...server("Membership and role policy must be current") },
     leave: { kind: "write", ...server("Membership and role policy must be current") },
@@ -299,7 +336,7 @@ export const LOCAL_POLICY = {
       ...server("Numbering, lifecycle and delivery require current document state"),
     },
     pdf: { kind: "download", ...server("The server renders the canonical PDF") },
-    history: { kind: "read", ...migration(712, "This view has no synchronized projection") },
+    history: AuditEntry.pipe(Schema.Array, snapshot),
   },
   shareLinks: {
     create: { kind: "write", ...server("Sharing requires current access and revocation state") },
@@ -309,11 +346,8 @@ export const LOCAL_POLICY = {
   payments: {
     record: { kind: "write", ...server("Settlement depends on current balances and locks") },
     remove: { kind: "write", ...server("Settlement depends on current balances and locks") },
-    listForDocument: {
-      kind: "read",
-      ...migration(712, "This view has no synchronized projection"),
-    },
-    listForExpense: { kind: "read", ...migration(712, "This view has no synchronized projection") },
+    listForDocument: PaymentView.pipe(Schema.Array, snapshot),
+    listForExpense: PaymentView.pipe(Schema.Array, snapshot),
   },
   expenses: {
     list: { kind: "list", collection: "expenses" },
@@ -344,8 +378,8 @@ export const LOCAL_POLICY = {
     },
   },
   templates: {
-    list: { kind: "read", ...migration(711, "Editor templates are absent from the change feed") },
-    get: { kind: "read", ...migration(711, "Editor templates are absent from the change feed") },
+    list: TemplateView.pipe(Schema.Array, snapshot),
+    get: snapshot(TemplateView),
     create: { kind: "write", ...migration(714, "This edit has no replay and conflict handler") },
     update: { kind: "write", ...migration(714, "This edit has no replay and conflict handler") },
     archive: { kind: "write", ...migration(714, "This edit has no replay and conflict handler") },
@@ -358,15 +392,15 @@ export const LOCAL_POLICY = {
       ...migration(714, "This edit has no replay and conflict handler"),
     },
     resume: { kind: "write", ...migration(714, "This edit has no replay and conflict handler") },
-    runs: { kind: "read", ...migration(712, "This view has no synchronized projection") },
+    runs: RecurringRunView.pipe(Page, snapshot),
     use: {
       kind: "write",
       ...server("Instantiation resolves current template and document defaults"),
     },
   },
   reports: {
-    dashboard: { kind: "read", ...migration(712, "This view has no synchronized projection") },
-    run: { kind: "read", ...migration(712, "This view has no synchronized projection") },
+    dashboard: snapshot(DashboardView),
+    run: snapshot(ReportView),
     export: {
       kind: "download",
       ...server("Exports and exchange rates use authoritative financial data"),
@@ -417,12 +451,21 @@ export const LOCAL_POLICY = {
     },
   },
   addressBooks: {
-    list: { kind: "read", ...migration(712, "This view has no synchronized projection") },
-    get: { kind: "read", ...migration(712, "This view has no synchronized projection") },
+    list: {
+      kind: "read",
+      ...server("External address book configuration requires live backend and credential checks"),
+    },
+    get: {
+      kind: "read",
+      ...server("External address book configuration requires live backend and credential checks"),
+    },
     create: { kind: "write", ...migration(714, "This edit has no replay and conflict handler") },
     update: { kind: "write", ...migration(714, "This edit has no replay and conflict handler") },
     remove: { kind: "write", ...migration(714, "This edit has no replay and conflict handler") },
-    getBackend: { kind: "read", ...migration(712, "This view has no synchronized projection") },
+    getBackend: {
+      kind: "read",
+      ...server("External address book configuration requires live backend and credential checks"),
+    },
     setBackend: {
       kind: "write",
       ...server("External address book access requires server credentials"),

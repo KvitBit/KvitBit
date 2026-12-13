@@ -349,7 +349,7 @@ const rehydrate = Effect.fn("LocalEngine.rehydrate")(function* (
   );
   if (head._tag !== "Page") return;
   const now = yield* engine.clock.now;
-  yield* storage.commitCache(CachePlanner.planCheckpoint(head.nextCursor, null, now));
+  yield* storage.commitCache(CachePlanner.planCheckpoint(head.nextCursor, null, now, head.viewTag));
   yield* Effect.forEach(
     CachedCollection.literals,
     (collection) => rehydrateCollection(engine, scope, storage, collection, head.nextCursor),

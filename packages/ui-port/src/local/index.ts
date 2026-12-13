@@ -1,5 +1,6 @@
 export * from "./cache";
 export { LocalEngine } from "./engine/layer";
+export { snapshotTime } from "./engine/views";
 export * from "./facade";
 export * from "./files";
 export { LocalMemory, type MemoryDatabase, type Origin, type TestClock } from "./memory";

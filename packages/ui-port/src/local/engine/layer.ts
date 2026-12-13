@@ -48,6 +48,7 @@ import { Session } from "./session";
 import { snapshot } from "./snapshot";
 import { Sync } from "./sync";
 import { Tracking } from "./tracking";
+import { readView } from "./views";
 import { Writes } from "./writes";
 
 /** How often a tab retries its drains and follows the feed of the Workspaces it read. */
@@ -67,13 +68,15 @@ const online = Effect.fn("LocalEngine.online")(function* <A, E>(
   call: (client: OnlineClient) => Effect.Effect<A, E>,
 ) {
   const changed = new Set<string>();
-  const client = engine.remote.online((request) =>
-    Effect.tap(Intents.guard(engine, request), () =>
-      Effect.sync(() => {
-        const { workspaceId } = touchedAggregates(request);
-        if (workspaceId !== null) changed.add(workspaceId);
-      }),
-    ),
+  const client = engine.remote.online(
+    (request) =>
+      Effect.tap(Intents.guard(engine, request), () =>
+        Effect.sync(() => {
+          const { workspaceId } = touchedAggregates(request);
+          if (workspaceId !== null) changed.add(workspaceId);
+        }),
+      ),
+    readView(engine),
   );
   const result = yield* call(client);
   for (const id of changed) yield* Effect.forkIn(Sync.syncWorkspace(engine, id), engine.fibers);

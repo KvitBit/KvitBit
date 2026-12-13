@@ -76,12 +76,21 @@ export const CachedList = Schema.Struct({
 });
 export type CachedList = typeof CachedList.Type;
 
+export const SavedView = Schema.Struct({
+  key: Schema.String,
+  savedAt: EpochMillis,
+  body: Schema.Json,
+});
+export type SavedView = typeof SavedView.Type;
+
 /** The change-feed position the cache has applied (ADR-0014 read-sync contract item 2). */
 export const Checkpoint = Schema.Struct({
   cursor: Schema.String,
   /** The last feed tag, sent back in `If-None-Match`. */
   tag: Schema.NullOr(Schema.String),
   syncedAt: EpochMillis,
+  viewTag: Schema.optional(Schema.String),
+  views: SavedView.pipe(Schema.Array, Schema.optionalKey),
 });
 export type Checkpoint = typeof Checkpoint.Type;
 
