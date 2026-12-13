@@ -407,6 +407,8 @@ Commit verification and digest updates separately from product fixes.
 
 ## Coverage record
 
+- At `5b174c0ae`, the outbox, cache, session, retention, resume and sign-in models and their replays remain in sync. A scoped acknowledgement is committed with settlement. Admission can use it to translate a pending record reference into the same server edit the model accepts after a drain. The models do not track open editors or the acknowledgement list. Record and adapter tests exercise peer reads, admission after lookup, exact revisions, conflict handling and storage compatibility. Normal bounds, mutants and replays passed. Removing the server target during drain failed `W_ChainedCreate` at step 7 and the restored version passed.
+
 - At `9399c631e`, all local outbox, cache, session, retention, resume and sign-in models and their replays remain in sync. The engine exposes the existing scoped acknowledgement before publishing the outbox change. This leaves durable transitions and cache writes unchanged. The record tests cover the in-memory lookup and isolation. The normal bounds, mutants and replays passed. Dropping the server target during drain failed `W_ChainedCreate` at step 7. Restoring it passed.
 
 - At `18bf2f3a5`, updated the outbox replay to compare the aggregate on every row. Routing a confirmed Contact create’s follower to the document aggregate used to pass. It now fails `W_ChainedCreate` at step 6 and the restored implementation passes. The outbox model remains in sync. Contacts still represent each revisioned collection. The record tests cover the concrete price list and expense keys and rejection of cross-collection pending references.
