@@ -407,6 +407,8 @@ Commit verification and digest updates separately from product fixes.
 
 ## Coverage record
 
+- At `9399c631e`, all local outbox, cache, session, retention, resume and sign-in models and their replays remain in sync. The engine exposes the existing scoped acknowledgement before publishing the outbox change. This leaves durable transitions and cache writes unchanged. The record tests cover the in-memory lookup and isolation. The normal bounds, mutants and replays passed. Dropping the server target during drain failed `W_ChainedCreate` at step 7. Restoring it passed.
+
 - At `18bf2f3a5`, updated the outbox replay to compare the aggregate on every row. Routing a confirmed Contact create’s follower to the document aggregate used to pass. It now fails `W_ChainedCreate` at step 6 and the restored implementation passes. The outbox model remains in sync. Contacts still represent each revisioned collection. The record tests cover the concrete price list and expense keys and rejection of cross-collection pending references.
 - The cache, session, retention, resume and sign-ins models and the cache and session replays are in sync at the same revision. Filtering the pending overlay by collection leaves cache commits unchanged. Capture uses the guarded direct send and never adds an outbox row. Blob storage and upload retries remain outside the models. The normal bounds, mutants and replays passed on rerun, including the isolated expiry witness.
 
