@@ -1,4 +1,4 @@
-import type { DocumentId, WorkspaceId } from "@kvitbit/domain/contract";
+import type { DocumentId, TemplateId, WorkspaceId } from "@kvitbit/domain/contract";
 import { describeError } from "@kvitbit/ui-port/api";
 import type { LocalStoreShape } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
@@ -25,6 +25,7 @@ import { AutosaveStatus } from "../shared/autosave-status";
 import { useAutosave } from "../shared/use-autosave";
 import { useConflictReload } from "../shared/use-conflict-reload";
 import { useEditorCalculation, useEditorFx, useEditorServerPreview } from "./editor-calculation";
+import { TemplateImportScreen } from "./editor-from-template";
 import { EditorLinesSection } from "./editor-lines";
 import type { EditorDraft } from "./editor-model";
 import {
@@ -47,7 +48,21 @@ import { editorWrites } from "./editor-write";
 import { useRequestMutation, useRequestOwner } from "./request-mutation";
 
 export { CreditNoteCreatorScreen } from "./editor-credit-note";
-export { DocumentFromTemplateScreen } from "./editor-from-template";
+export function DocumentFromTemplateScreen({ templateId }: { readonly templateId: TemplateId }) {
+  return (
+    <TemplateImportScreen
+      templateId={templateId}
+      renderDraft={(input) => (
+        <DocumentEditorScreen
+          mode="new"
+          kind={input.kind}
+          contactId={input.contact}
+          prefill={input}
+        />
+      )}
+    />
+  );
+}
 export type { DocumentEditorProps } from "./editor-state";
 
 const validatedDocument = (workspaceId: WorkspaceId, id: DocumentId) => (store: LocalStoreShape) =>
@@ -98,7 +113,6 @@ function useDocumentEditor(props: DocumentEditorProps) {
   const writes = editorWrites({
     context: {
       mode: props.mode,
-      pendingIntentId: props.mode === "new" ? props.pendingIntentId : undefined,
       pendingDraftBaseline: form.pendingDraftBaseline,
       workspace,
       i18n,
@@ -364,15 +378,7 @@ interface EditorContentProps {
 
 function EditorContent({ editor, isLocked, isIssued, hasSavedTerms }: EditorContentProps) {
   const { t, local, text } = useI18n();
-  const {
-    wsRemote,
-    contactsRemote,
-    bankAccountsRemote,
-    seriesRemote,
-    sourceDocRemote,
-    templateContactId,
-    templateContactRemote,
-  } = editor.references;
+  const { sourceDocRemote, templateContactId, templateContactRemote } = editor.references;
   const { draft, templateLoadFailure, pendingDraftMissing } = editor.form;
   if (sourceDocRemote.state._tag === "Failed") {
     return (
@@ -396,29 +402,8 @@ function EditorContent({ editor, isLocked, isIssued, hasSavedTerms }: EditorCont
       </RemoteView>
     );
   }
-  const failedLookup = Arr.findFirst(
-    [wsRemote, contactsRemote, bankAccountsRemote, seriesRemote],
-    (remote) => remote.state._tag === "Failed",
-  );
-  if (draft === null && Option.isSome(failedLookup) && failedLookup.value.state._tag === "Failed") {
-    const error = describeError(failedLookup.value.state.error);
-    return (
-      <Banner
-        text={`${local({
-          cs: "Některá uložená nastavení faktury nejsou dostupná. Po obnovení připojení zkuste načtení znovu.",
-          en: "Some saved invoice settings are unavailable. Reconnect and retry before continuing.",
-          pl: "Niektóre zapisane ustawienia faktury są niedostępne. Po ponownym połączeniu spróbuj ponownie.",
-          sk: "Niektoré uložené nastavenia faktúry nie sú dostupné. Po obnovení pripojenia skúste načítanie znova.",
-          uk: "Деякі збережені налаштування рахунку недоступні. Відновіть з’єднання та повторіть спробу.",
-          vi: "Một số cài đặt hóa đơn đã lưu hiện không khả dụng. Hãy kết nối lại rồi thử lại.",
-        })} ${text(error.text)}`}
-        tone="error"
-        {...(error.retryable
-          ? { action: { label: t("common.action.retry"), onPress: failedLookup.value.reload } }
-          : {})}
-      />
-    );
-  }
+  const lookupFailure = lookupFailureBanner(editor.references, { t, local, text });
+  if (draft === null && lookupFailure !== null) return lookupFailure;
   if (draft === null && pendingDraftMissing) {
     return (
       <Banner
@@ -453,19 +438,57 @@ function EditorContent({ editor, isLocked, isIssued, hasSavedTerms }: EditorCont
     return <CheckpointRecovery writes={editor.writes} />;
   if (draft !== null) {
     return (
-      <EditorForm
-        editor={editor}
-        draft={draft}
-        isLocked={isLocked}
-        isIssued={isIssued}
-        hasSavedTerms={hasSavedTerms}
-      />
+      <>
+        {lookupFailure}
+        <EditorForm
+          editor={editor}
+          draft={draft}
+          isLocked={isLocked}
+          isIssued={isIssued}
+          hasSavedTerms={hasSavedTerms}
+        />
+      </>
     );
   }
   if (templateLoadFailure !== null) {
     return <TemplateLoadError editor={editor} failure={templateLoadFailure} />;
   }
   return <DocumentEditorSkeleton label={t("common.state.loading")} />;
+}
+
+function lookupFailureBanner(
+  { wsRemote, contactsRemote, bankAccountsRemote, seriesRemote }: DocumentEditor["references"],
+  { t, local, text }: Pick<ReturnType<typeof useI18n>, "t" | "local" | "text">,
+) {
+  const lookups = [wsRemote, contactsRemote, bankAccountsRemote, seriesRemote];
+  const failedLookup = Arr.findFirst(lookups, (remote) => remote.state._tag === "Failed");
+  if (Option.isSome(failedLookup) && failedLookup.value.state._tag === "Failed") {
+    const error = describeError(failedLookup.value.state.error);
+    return (
+      <Banner
+        text={`${local({
+          cs: "Některá uložená nastavení faktury nejsou dostupná. Po obnovení připojení zkuste načtení znovu.",
+          en: "Some saved invoice settings are unavailable. Reconnect and retry before continuing.",
+          pl: "Niektóre zapisane ustawienia faktury są niedostępne. Po ponownym połączeniu spróbuj ponownie.",
+          sk: "Niektoré uložené nastavenia faktúry nie sú dostupné. Po obnovení pripojenia skúste načítanie znova.",
+          uk: "Деякі збережені налаштування рахунку недоступні. Відновіть з’єднання та повторіть спробу.",
+          vi: "Một số cài đặt hóa đơn đã lưu hiện không khả dụng. Hãy kết nối lại rồi thử lại.",
+        })} ${text(error.text)}`}
+        tone="error"
+        {...(error.retryable
+          ? {
+              action: {
+                label: t("common.action.retry"),
+                onPress: () => {
+                  for (const remote of lookups) if (remote.state._tag === "Failed") remote.reload();
+                },
+              },
+            }
+          : {})}
+      />
+    );
+  }
+  return null;
 }
 
 function CheckpointRecovery({ writes }: { readonly writes: DocumentEditor["writes"] }) {

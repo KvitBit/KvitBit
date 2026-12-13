@@ -45,8 +45,7 @@ import { recordImportedDraftWrite } from "./template-import";
 type WriteIntent = "save" | "issue";
 
 interface EditorWriteContext {
-  pendingIntentId: string | undefined;
-  pendingDraftBaseline: { current: EditorDraft | null };
+  pendingDraftBaseline: { current: { intentId: string; draft: EditorDraft } | null };
   mode: DocumentEditorProps["mode"];
   workspace: ReturnType<typeof useWorkspace>["workspace"];
   i18n: ReturnType<typeof useI18n>;
@@ -95,7 +94,7 @@ export function editorWrites({
       pendingCheckpoint !== null
     )
       return;
-    if (intent === "issue" && context.pendingIntentId !== undefined) {
+    if (intent === "issue" && context.pendingDraftBaseline.current !== null) {
       setBannerError(
         context.i18n.local({
           cs: "Nejdřív se musí návrh synchronizovat. Potom jej otevřete ze seznamu dokladů a vystavte.",
@@ -150,7 +149,7 @@ function autosaveDraftWrite(
       setBannerError(null);
       setServerIssues([]);
     }
-    if (context.pendingIntentId !== undefined) {
+    if (context.pendingDraftBaseline.current !== null) {
       return yield* autosavePendingDraft(context, currentDraft, isCurrent);
     }
     if (isNewDocument(context)) return yield* autosaveNewDocument(context, currentDraft, isCurrent);
@@ -213,7 +212,7 @@ function queueNewDocument(
   intentId: string,
   isCurrent: () => boolean,
 ): AutosaveAdapterResult<DocumentView> {
-  context.pendingDraftBaseline.current = draft;
+  context.pendingDraftBaseline.current = { intentId, draft };
   if (isCurrent())
     navigate(
       {
@@ -343,10 +342,10 @@ function autosavePendingDraft(
   draft: EditorDraft,
   isCurrent: () => boolean,
 ): Effect.Effect<AutosaveAdapterResult<DocumentView>> {
-  const pendingIntentId = context.pendingIntentId;
-  const baseline = context.pendingDraftBaseline.current;
-  if (baseline === null || pendingIntentId === undefined)
+  const pending = context.pendingDraftBaseline.current;
+  if (pending === null)
     return Effect.succeed({ _tag: "Failed" as const, error: { _tag: "Offline" as const } });
+  const { intentId: pendingIntentId, draft: baseline } = pending;
   const patch = buildPendingDocumentPatch(draft, baseline);
   if (EffectRecord.keys<string, DocumentPatch[keyof DocumentPatch]>(patch).length === 0)
     return Effect.succeed({ _tag: "Confirmed" as const });
@@ -367,7 +366,7 @@ function autosavePendingDraft(
     }
     const written = result.value;
     if (written._tag === "Queued") {
-      context.pendingDraftBaseline.current = draft;
+      context.pendingDraftBaseline.current = { intentId: pendingIntentId, draft };
       return { _tag: "Queued" as const, intentId: written.intent.id };
     }
     if (written._tag === "Stale" || written._tag === "Rejected") {

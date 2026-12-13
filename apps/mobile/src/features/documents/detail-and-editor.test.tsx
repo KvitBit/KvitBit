@@ -236,6 +236,9 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
   let documentChanged = false;
   let holdWorkspaceResponse: Promise<void> | null = null;
   let queueDraftCreate = false;
+  let holdCreate: Promise<void> | null = null;
+  let denyLookups = false;
+  let offline = false;
   let committed: Map<string, ReturnType<typeof makeWireDoc>>;
   let templateTerms: { language: string; series: string; pricesIncludeVat: boolean } | null = null;
   let testSessionId = 0;
@@ -260,6 +263,7 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
           ifMatch: req.headers.get("If-Match"),
         });
 
+        if (offline) return new Response(null, { status: 503 });
         if (conflictRead !== null && Str.endsWith("/changes")(url.pathname)) {
           if (documentChanged) {
             return Response.json({
@@ -476,6 +480,7 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
             holdWorkspaceResponse = null;
             await held;
           }
+          if (denyLookups) return new Response(null, { status: 503 });
           return lookupResponse({
             workspace: {
               slug: WS_SLUG,
@@ -531,6 +536,10 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
                   contact: CON_ID,
                   kind: "invoice",
                   pricesIncludeVat: true,
+                  lines: [
+                    { description: "Audit", unitPrice: "1000", quantity: "1", vat: "standard" },
+                  ],
+                  name: "Sample",
                   note: dropNext === null ? "Newer template note" : "Imported template note",
                 },
               },
@@ -633,6 +642,7 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
           await held;
         }
         if (req.method === "POST" && Str.endsWith("/documents")(url.pathname)) {
+          if (holdCreate !== null) await holdCreate;
           if (queueDraftCreate) return new Response(null, { status: 503 });
           return Response.json(
             makeWireDoc({ id: FINAL_ID, kind: "invoice", number: null, status: "draft" }),
@@ -665,6 +675,9 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
     holdFxResponse = null;
     holdWorkspaceResponse = null;
     queueDraftCreate = false;
+    offline = false;
+    denyLookups = false;
+    holdCreate = null;
     templateTerms = null;
     wireDoc = makeWireDoc();
     mockParams = { id: DOC_ID };
@@ -1146,6 +1159,102 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
       () => Arr.some(calls, (c) => c.method === "POST" && Str.endsWith("/documents")(c.path)),
       "draft autosaved",
     );
+  });
+
+  test("a synchronized template prefills an editable draft offline without instantiating it", async () => {
+    const { CaptureApi } = await import("../expenses/expenses-probe");
+    const clients: MountedApi = {};
+    await show(<CaptureApi clients={clients} />);
+    await waitFor(() => clients.current !== undefined);
+    const api = clients.current;
+    if (api === undefined) throw new Error("Missing API");
+    await act(async () => {
+      await api.store((store) => store.lookup({ kind: "templates", workspaceId: WS_ID }));
+      await api.session((session) => session.sync(WS_ID));
+    });
+    offline = true;
+    mockParams = { kind: "invoice", template: TEMPLATE_ID };
+    await show(<DocumentNewRoute />);
+    const description = () =>
+      root.container().querySelector<HTMLInputElement>('[data-testid="editor-line-desc-0"]')?.value;
+    await waitFor(() => description() === "Audit", "cached template lines");
+    expect(noteValue()).toBe("Newer template note");
+    await change("editor-line-desc-0", "Edited audit");
+    expect(description()).toBe("Edited audit");
+    expect(Arr.some(calls, (c) => c.method === "POST" && Str.endsWith("/documents")(c.path))).toBe(
+      false,
+    );
+  });
+
+  test("an edit during a delayed queued create targets the same pending draft", async () => {
+    queueDraftCreate = true;
+    const wait = Promise.withResolvers<void>();
+    holdCreate = wait.promise;
+    const { CaptureApi } = await import("../expenses/expenses-probe");
+    const clients: MountedApi = {};
+    await show(
+      <>
+        <CaptureApi clients={clients} />
+        <DocumentEditorScreen mode="new" kind="invoice" contactId={CON_ID} />
+      </>,
+    );
+    await waitFor(
+      () => root.container().querySelector('[data-testid="editor-issue-button"]') !== null,
+    );
+    await change("editor-line-desc-0", "Before");
+    await change("editor-line-price-0", "1000");
+    await waitFor(() =>
+      Arr.some(calls, (c) => c.method === "POST" && Str.endsWith("/documents")(c.path)),
+    );
+    await change("editor-line-desc-0", "After");
+    wait.resolve();
+    await waitFor(() => Arr.some(replaced, (h) => Str.includes("pending=")(h)));
+    await waitFor(() =>
+      Str.includes("Waiting to sync")(
+        root.container().querySelector('[testid="autosave-status"]')?.textContent ?? "",
+      ),
+    );
+    const api = clients.current;
+    if (api === undefined) throw new Error("Missing API");
+    const outbox = await api.store((store) =>
+      store.outbox({ _tag: "Workspace", workspaceId: WS_ID }),
+    );
+    if (outbox._tag !== "Ok") throw new Error("Missing pending outbox");
+    expect(Arr.map(outbox.value, (r) => r.kind)).toEqual([
+      "documents.createDraft",
+      "documents.editDraft",
+    ]);
+    expect(outbox.value[1]).toMatchObject({
+      target: { _tag: "Pending", intentId: outbox.value[0]?.id },
+      payload: { lines: [{ description: "After" }] },
+    });
+  });
+
+  test("failed lookups can be retried alongside a new draft without losing edits", async () => {
+    denyLookups = true;
+    await show(<DocumentEditorScreen mode="new" kind="invoice" contactId={CON_ID} />);
+    const warning = () =>
+      Str.includes("Some saved invoice settings are unavailable")(
+        root.container().textContent ?? "",
+      );
+    await waitFor(warning, "lookup failure");
+    await change("editor-line-desc-0", "Keep this");
+    await waitFor(
+      () => root.container().querySelector('[role="alert"] button') !== null,
+      "retry available",
+    );
+    denyLookups = false;
+    const retry = root.container().querySelector('[role="alert"] button');
+    await act(() => reactEventHandler(retry, "onClick")());
+    await waitFor(
+      () =>
+        !warning() &&
+        root.container().querySelector('[data-testid="editor-issue-button"]') !== null,
+      "lookup recovery",
+    );
+    expect(
+      root.container().querySelector<HTMLInputElement>('[data-testid="editor-line-desc-0"]')?.value,
+    ).toBe("Keep this");
   });
 
   test("a queued draft reopens from Documents and chains edits to its pending create", async () => {

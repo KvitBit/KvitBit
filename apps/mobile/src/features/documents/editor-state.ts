@@ -4,6 +4,7 @@ import {
   type DocumentView,
   type FxRateView,
   IsoDate,
+  type TemplateInput,
 } from "@kvitbit/domain/contract";
 import type { describeError } from "@kvitbit/ui-port/api";
 import { parseIsoDate } from "@kvitbit/ui-port/format";
@@ -50,6 +51,7 @@ export type DocumentEditorProps =
       readonly contactId?: ContactId;
       readonly duplicateId?: DocumentId;
       readonly pendingIntentId?: string;
+      readonly prefill?: TemplateInput;
     }
   | {
       readonly mode: "edit";
@@ -71,6 +73,8 @@ function initialNewDraft(
   if (props.mode !== "new" || props.duplicateId !== undefined) return null;
   if (props.pendingIntentId !== undefined) return null;
   const preselected = findEditorContact({ contacts: references.contacts, id: props.contactId });
+  if (props.prefill !== undefined)
+    return draftFromPendingInput(props.prefill, { ...references, contact: preselected });
   const base = draftForNew({
     kind: props.kind,
     workspaceDefaults: references.workspaceDefaults,
@@ -102,6 +106,19 @@ const NEW_DRAFT_DEFAULT_FIELDS: ReadonlyArray<NewDraftDefaultField> = [
   "note",
 ];
 
+function prefilledFields(props: DocumentEditorProps) {
+  const fields = new Set<NewDraftDefaultField>();
+  if (props.mode !== "new" || props.prefill === undefined) return fields;
+  const input = props.prefill;
+  for (const field of ["currency", "language", "paymentMethod", "note"] as const) {
+    if (input[field] !== undefined) fields.add(field);
+  }
+  if (input.due !== undefined) fields.add("dueOn");
+  if (input.series !== undefined) fields.add("seriesId");
+  if (input.bankAccount !== undefined) fields.add("bankAccountId");
+  return fields;
+}
+
 export function useEditorDraft({
   props,
   references,
@@ -115,7 +132,7 @@ export function useEditorDraft({
   const [draft, setRawDraft] = useState<EditorDraft | null>(() =>
     initialNewDraft(props, references),
   );
-  const touchedFields = useRef<Set<NewDraftDefaultField>>(new Set());
+  const touchedFields = useRef<Set<NewDraftDefaultField>>(prefilledFields(props));
   const [userEditVersion, setUserEditVersion] = useState(0);
   const setDraft = useCallback<SetEditorDraft>((update) => {
     setRawDraft((prev) => {
@@ -168,7 +185,7 @@ function usePendingDraft(
   setRawDraft: Dispatch<SetStateAction<EditorDraft | null>>,
 ) {
   const pendingIntentId = props.mode === "new" ? props.pendingIntentId : undefined;
-  const pendingDraftBaseline = useRef<EditorDraft | null>(null);
+  const pendingDraftBaseline = useRef<{ intentId: string; draft: EditorDraft } | null>(null);
   const [pendingDraftMissing, setPendingDraftMissing] = useState(false);
 
   useEffect(() => {
@@ -190,7 +207,7 @@ function usePendingDraft(
       bankAccounts: references.bankAccounts,
       seriesList: references.seriesList,
     });
-    pendingDraftBaseline.current = loaded;
+    pendingDraftBaseline.current = { intentId: pendingIntentId, draft: loaded };
     setPendingDraftMissing(false);
     setRawDraft(loaded);
   }, [draft, pendingIntentId, references, setRawDraft]);
