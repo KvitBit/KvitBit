@@ -78,7 +78,8 @@ const withPending = Effect.fn("LocalEngine.pendingLookups")(function* (
     return entries;
   const intents = yield* storage.readOutbox.pipe(Effect.mapError(EngineContext.storageFailure));
   yield* requireCurrent(engine, sent);
-  if (!(yield* Tracking.snapshotsAllowed(engine, sent.scope))) return yield* UiError.offline;
+  if (!(yield* Tracking.snapshotsAllowed(engine, sent.scope)))
+    return yield* Effect.fail(UiError.offline);
   return {
     ...entries,
     templates: { ...entry, body: TemplateOverlay.overlayTemplates(entry.body, intents) },
