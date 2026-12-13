@@ -20,7 +20,7 @@ import * as Stream from "effect/Stream";
 import * as Network from "expo-network";
 import { AppState } from "react-native";
 
-import { sqliteLocks } from "./sqlite-lock";
+import { sqliteLocks } from "../platform/sqlite-lock";
 
 const foreground = Stream.callback<boolean>((queue) =>
   Effect.acquireRelease(

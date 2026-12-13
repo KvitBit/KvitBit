@@ -40,7 +40,7 @@ test("native capture locks serialize work per scope and release after a failure"
 
 test("the native fence takes the receipt lock before checking the cutover marker", async () => {
   const { guardLegacyCapture } = await import("./capture-legacy.native");
-  const { makeSqliteLocks } = await import("../../local/sqlite-lock-factory");
+  const { makeSqliteLocks } = await import("../sqlite-lock-factory");
   const { default: source } = await import("@react-native-async-storage/async-storage");
   const marker = "kvitbit-native:sqlite-import";
   const before = await source.getItem(marker);

@@ -5,8 +5,8 @@ import * as Equal from "effect/Equal";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import type * as SqlClient from "effect/sql/SqlClient";
-import { legacyCall as call } from "../../local/legacy-fence";
 import { statement, transaction } from "../../local/sqlite-store";
+import { legacyCall as call } from "../legacy-storage";
 import { lost, newest, prefix } from "./capture-keys";
 
 /** The AsyncStorage subset the capture handoff reads and retires. */

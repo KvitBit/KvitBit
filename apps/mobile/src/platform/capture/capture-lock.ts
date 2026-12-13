@@ -1,6 +1,6 @@
 import { StorageAborted } from "@kvitbit/ui-port/local";
 import * as Effect from "effect/Effect";
-import type { SqliteLocks } from "../../local/sqlite-lock-factory";
+import type { SqliteLocks } from "../sqlite-lock-factory";
 export const captureLock =
   (locks: SqliteLocks) =>
   <A, E>(work: Effect.Effect<A, E>) =>

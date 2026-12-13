@@ -33,9 +33,8 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
-
+import { sqliteLocks } from "../platform/sqlite-lock";
 import { legacyAccess } from "./legacy-fence";
-import { sqliteLocks } from "./sqlite-lock";
 
 const PREFIX = "kvitbit-native:scope:";
 const REGISTRY_KEY = "kvitbit-native:scopes";

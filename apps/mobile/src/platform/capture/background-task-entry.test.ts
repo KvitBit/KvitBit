@@ -12,16 +12,14 @@ mock.module("expo-task-manager", () => ({
 mock.module("expo-background-task", () => ({
   BackgroundTaskResult: { Success: 1, Failed: 2 },
 }));
-mock.module("../../local/sqlite.native", () => ({
-  openNativeDatabase: () =>
+test("the cold Expo task reopens sealed storage and releases it even when signed out", async () => {
+  const { registerCaptureTask } = await import("./register-capture-task");
+  registerCaptureTask(
     Effect.acquireRelease(
       Effect.sync(() => events.push("open")),
       () => Effect.sync(() => events.push("close")),
     ),
-}));
-
-test("the cold Expo task reopens sealed storage and releases it even when signed out", async () => {
-  await import("./background-task-entry");
+  );
   const task = tasks.get(BACKGROUND_CAPTURE_DRAIN_TASK);
   if (task === undefined) throw new Error("Missing capture task");
   const marker = "kvitbit-native:sqlite-import";

@@ -19,12 +19,12 @@ import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import { makeServer, remoteOf, USER, WS } from "../../../../packages/ui-port/test/local/support";
+import { makeSqliteLocks } from "../platform/sqlite-lock-factory";
 import { database } from "../testing/sqlite";
 import { type ImportSource, legacyAccess, legacySource } from "./legacy-fence";
 import type { LegacyCache } from "./legacy-import";
 import { defaultLayer } from "./persistence";
 import { type Boundary, upgradePersistence } from "./sqlite-import";
-import { makeSqliteLocks } from "./sqlite-lock-factory";
 
 const scope = { _tag: "Workspace", userId: USER, workspaceId: WS } as const;
 const base = `kvitbit-native:scope:${USER}:${WS}`;

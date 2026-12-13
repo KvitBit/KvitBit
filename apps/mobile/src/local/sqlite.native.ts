@@ -5,9 +5,9 @@ import * as Effect from "effect/Effect";
 import * as Reactivity from "effect/reactivity/Reactivity";
 import { openCapture } from "../platform/capture/capture-sqlite";
 import { collectReceiptFiles, validReceiptRef } from "../platform/capture/receipt-files";
+import { sqliteLocks } from "../platform/sqlite-lock.native";
 import { legacySource } from "./legacy-fence";
 import { upgradePersistence } from "./sqlite-import";
-import { sqliteLocks } from "./sqlite-lock.native";
 import { storageFailure } from "./sqlite-store";
 
 export const openNativeDatabase = Effect.fn("SQLite.open")(function* () {
