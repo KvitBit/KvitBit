@@ -1,17 +1,12 @@
 import type { WorkspaceId } from "@kvitbit/domain/contract";
 import { UiError } from "@kvitbit/ui-port/api";
-import type {
-  Intent,
-  IntentKind,
-  LocalStoreShape,
-  RecordRef,
-  Written,
-} from "@kvitbit/ui-port/local";
+import type { Intent, LocalStoreShape, RecordRef } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Predicate from "effect/Predicate";
 import { useCallback, useEffect, useEffectEvent } from "react";
+import { editorWrite } from "../../runtime/api-context";
 import { useApi, useScopedStoreRemote } from "../../runtime/api-runtime";
 import { runFeatureCallback } from "../ui-effect";
 import type { UseAutosaveResult } from "./use-autosave";
@@ -70,21 +65,13 @@ export function usePendingRecords({
 
 // The editor retains a synchronously rejected draft. Leave conflicts and all
 // asynchronous failures in the outbox for explicit resolution.
-export const acceptEditorWrite =
-  ({
-    store,
-    workspaceId,
-  }: {
-    readonly store: LocalStoreShape;
-    readonly workspaceId: WorkspaceId;
-  }) =>
-  <K extends IntentKind>(written: Written<K>) => {
-    if (written._tag === "Confirmed" || written._tag === "Queued") return Effect.succeed(written);
-    if (written._tag === "Stale" || written.intent === null) return Effect.fail(written.error);
-    return store
-      .discard({ _tag: "Workspace", workspaceId }, written.intent.id)
-      .pipe(Effect.andThen(Effect.fail(written.error)));
-  };
+export const acceptEditorWrite = ({
+  store,
+  workspaceId,
+}: {
+  readonly store: LocalStoreShape;
+  readonly workspaceId: WorkspaceId;
+}) => editorWrite({ store, scope: { _tag: "Workspace", workspaceId } });
 
 // A queued write is durable, while PendingSync still has unsent input.
 export const closeStatus = (status: UseAutosaveResult["state"]["status"]) =>

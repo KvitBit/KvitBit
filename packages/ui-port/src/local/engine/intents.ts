@@ -9,13 +9,15 @@ import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 
 import { UiError } from "../../api/errors";
+import { validEdit } from "../editComparison";
 import { isReadOnly, type OnlineCall, touchedAggregates } from "../online";
-import { OutboxReducer } from "../outbox";
+import { OutboxReducer, type ReviewedEdit } from "../outbox";
 import type { ScopeStorage } from "../ports";
 import type { Intent, StorageScope } from "../schema";
 import type { OutboxScope } from "../store";
 import { type Engine, EngineContext } from "./context";
 import { Drainer } from "./drain";
+import { Tracking } from "./tracking";
 
 const { openStorage, publish, storageFailure } = EngineContext;
 
@@ -59,10 +61,16 @@ const drainLater = (engine: Engine, scope: StorageScope) =>
     Effect.asVoid,
   );
 
-const discard = (engine: Engine, scope: OutboxScope, intentId: string) =>
+const discard = (engine: Engine, scope: OutboxScope, intentId: string, previousKey?: string) =>
   withStorage(engine, scope, undefined, (resolved, storage) =>
     storage
       .updateOutbox((rows) => {
+        // An open reminder can outlive a replacement in another tab.
+        if (
+          previousKey !== undefined &&
+          !Arr.some(rows, (row) => row.id === intentId && row.requestKey === previousKey)
+        )
+          return [rows, "Missing"] as const;
         const result = OutboxReducer.discard(rows, intentId);
         return [result._tag === "Discarded" ? result.outbox : rows, result._tag] as const;
       })
@@ -83,23 +91,62 @@ const resolveIn = Effect.fn("LocalEngine.resolve")(function* (
   storage: ScopeStorage,
   intentId: string,
   revision: number | null,
+  edit?: ReviewedEdit,
 ) {
   const requestKey = yield* engine.clock.uuid;
   const changed = yield* storage
     .updateOutbox((rows) => {
-      const next = OutboxReducer.resolve(rows, intentId, { revision, requestKey });
+      const next = OutboxReducer.resolve(rows, intentId, {
+        revision,
+        requestKey,
+        edit,
+      });
       return [Option.getOrElse(next, () => rows), Option.isSome(next)] as const;
     })
     .pipe(Effect.mapError(storageFailure));
+  if (!changed && edit !== undefined) return yield* Effect.fail(UiError.pendingSync);
   if (!changed) return;
   yield* publish(engine, { _tag: "Outbox", scope });
   yield* drainLater(engine, scope);
 });
 
-const resolve = (engine: Engine, scope: OutboxScope, intentId: string, revision: number | null) =>
-  withStorage(engine, scope, undefined, (resolved, storage) =>
+const resolve = (
+  engine: Engine,
+  scope: OutboxScope,
+  intentId: string,
+  revision: number | null,
+  edit?: ReviewedEdit,
+) => {
+  if (edit !== undefined) {
+    const owner = edit.scope;
+    if (
+      scope._tag !== "Workspace" ||
+      scope.workspaceId !== owner.workspaceId ||
+      !validEdit(edit.kind, edit.payload)
+    )
+      return Effect.fail(UiError.pendingSync);
+    return engine.activation.withPermits(1)(
+      EngineContext.withAdmission(
+        engine,
+        [owner],
+        Effect.gen(function* () {
+          const current = yield* EngineContext.requestScope(engine, owner.workspaceId);
+          if (
+            Option.isNone(current) ||
+            current.value.userId !== owner.userId ||
+            (yield* Tracking.access(engine, owner)) !== "allowed"
+          )
+            return yield* UiError.signedOut;
+          const storage = yield* openStorage(engine, owner).pipe(Effect.mapError(storageFailure));
+          yield* resolveIn(engine, owner, storage, intentId, revision, edit);
+        }),
+      ),
+    );
+  }
+  return withStorage(engine, scope, undefined, (resolved, storage) =>
     resolveIn(engine, resolved, storage, intentId, revision),
   );
+};
 
 /** Whether an intent in `scope` collides with what the call touches. */
 const collides = (

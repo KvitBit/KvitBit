@@ -3,12 +3,14 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
+import type * as Schema from "effect/Schema";
 
 import { databaseName, type StorageScope } from "../schema";
 import type { Engine } from "./context";
 
 export const makeTracking = Effect.fn("LocalEngine.tracking")(function* (foreground: boolean) {
   return {
+    editBases: yield* Ref.make<ReadonlyMap<string, Schema.Json>>(new Map()),
     foreground: yield* Ref.make(foreground),
     // Tab-local fallback for both workspace revocations and snapshot redactions.
     pendingCleanup: yield* Ref.make<ReadonlySet<string>>(new Set()),
@@ -97,6 +99,7 @@ const access = Effect.fn("LocalEngine.access")(function* (engine: Engine, scope:
 const wake = (engine: Engine) => Effect.asVoid(Queue.offer(engine.push.wake, undefined));
 
 const restart = Effect.fn("LocalEngine.restart")(function* (engine: Engine) {
+  if (yield* Ref.get(engine.paused)) yield* Ref.set(engine.push.editBases, new Map());
   yield* Ref.update(engine.push.revision, (n) => n + 1);
   yield* Ref.set(engine.push.health, new Map());
   yield* wake(engine);
@@ -135,6 +138,7 @@ const revoke = Effect.fn("LocalEngine.revokeWorkspace")(function* (
   id: string,
   at: number,
 ) {
+  yield* Ref.set(engine.push.editBases, new Map());
   engine.queryIndexes.clear();
   yield* Ref.update(engine.push.revoked, (ids) =>
     new Map(ids).set(id, Math.max(at, ids.get(id) ?? 0)),

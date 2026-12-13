@@ -5,12 +5,14 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { useLocalSearchParams } from "expo-router";
 import { Archive, Pencil } from "lucide-react-native";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useI18n } from "../../i18n/i18n-provider";
 import { navigate, param } from "../../navigation/routes";
 import { DetailCardSkeleton, EmptyState, IconButton, RemoteView, Screen } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { ErrorScreen } from "../auth/error-screen";
+import { useEditReview } from "../shared/edit-model";
+import { InlineReview } from "../shared/edit-review";
 import { useConflictReload } from "../shared/use-conflict-reload";
 import { useContactDetailData } from "./contact-detail-data";
 import {
@@ -21,6 +23,7 @@ import {
 import { ContactDetailView as DetailView } from "./contact-detail-view";
 import { useContactDraft } from "./contact-draft";
 import { ContactEditorView as EditorView } from "./contact-editor-view";
+import { contactEdits } from "./contact-review";
 import { type ContactRecord, parseContactView } from "./model";
 import { RefreshSourceContact } from "./refresh-source-contact";
 
@@ -74,7 +77,18 @@ function WorkspaceContactDetail({
     invalidateLookup: lookup.invalidateLookup,
     clearLookupNotice: () => lookup.setAresNotice(null),
   });
+  const conflict = useEditReview({
+    workspaceId: workspace.id,
+    kind: "contacts.update",
+    draft: draft.form,
+    id: draft.mode === "edit" ? contactId : null,
+  });
+  const attempted = useRef<typeof draft.form | null>(null);
+  if (attempted.current === null && draft.form.editingRevision !== null)
+    attempted.current = draft.form;
   const context = {
+    attempted,
+    reviewing: conflict.active,
     workspace,
     contactId,
     savingRef: guards.savingRef,
@@ -89,6 +103,61 @@ function WorkspaceContactDetail({
       markDirty("discrete");
     }
   }, [contactId, draft.restoredRegistryDraft, markDirty]);
+  const reload = useContactReload({ workspace, contactId, guards, draft, data, requests });
+  const editor = contactEditorProps(reload, draft, lookup, requests, contactId !== null);
+
+  if (contactId === null) {
+    return (
+      <Screen title={t("contacts.list.new")} back>
+        <NewContactEditor editable={data.editable} editor={editor} />
+      </Screen>
+    );
+  }
+  const { archiving, onArchive, ...registry } = requests.detail;
+  return (
+    <ExistingContactScreen
+      data={data}
+      archive={{ archiving, onArchive }}
+      detail={{ workspace, ...registry }}
+      draft={draft}
+      editor={
+        conflict.active
+          ? {
+              ...editor,
+              autosave: conflict.review === null && !conflict.waiting ? editor.autosave : undefined,
+              staleRevision: false,
+              review: (
+                <InlineReview
+                  conflict={conflict}
+                  edits={contactEdits({
+                    form: draft.form,
+                    baseline: attempted.current ?? draft.form,
+                  })}
+                  onResolved={reload}
+                />
+              ),
+            }
+          : editor
+      }
+    />
+  );
+}
+
+function useContactReload({
+  workspace,
+  contactId,
+  guards,
+  draft,
+  data,
+  requests,
+}: {
+  readonly workspace: WorkspaceSummary;
+  readonly contactId: ContactId | null;
+  readonly guards: ReturnType<typeof useContactRequestGuards>;
+  readonly draft: ContactDraft;
+  readonly data: ContactData;
+  readonly requests: ContactRequests;
+}) {
   const validate = useConflictReload({ scope: workspace.id, draft: draft.form });
   const reload = () => {
     if (contactId === null || guards.savingRef.current) return;
@@ -110,25 +179,7 @@ function WorkspaceContactDetail({
       },
     );
   };
-  const editor = contactEditorProps(reload, draft, lookup, requests, contactId !== null);
-
-  if (contactId === null) {
-    return (
-      <Screen title={t("contacts.list.new")} back>
-        <NewContactEditor editable={data.editable} editor={editor} />
-      </Screen>
-    );
-  }
-  const { archiving, onArchive, ...registry } = requests.detail;
-  return (
-    <ExistingContactScreen
-      data={data}
-      archive={{ archiving, onArchive }}
-      detail={{ workspace, ...registry }}
-      draft={draft}
-      editor={editor}
-    />
-  );
+  return reload;
 }
 
 type ContactData = ReturnType<typeof useContactDetailData>;

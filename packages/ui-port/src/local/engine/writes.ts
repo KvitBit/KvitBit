@@ -13,9 +13,10 @@ import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 
 import { UiError } from "../../api/errors";
+import { baseKey, editBase } from "../editBase";
 import { type NewIntent, OutboxReducer } from "../outbox";
 import type { RecordConfirmations, ScopeStorage, SendResult } from "../ports";
-import type { Intent, IntentKind, StorageScope } from "../schema";
+import { type Intent, type IntentKind, isReviewKind, type StorageScope } from "../schema";
 import { aggregateKey, type WriteInput, type WriteValue } from "../specs";
 import type { Written } from "../store";
 import { KIND_OPS, type KindOps } from "./codecs";
@@ -219,6 +220,29 @@ const admit = (
     })
     .pipe(Effect.mapError(EngineContext.storageFailure));
 
+// A refresh may have overtaken the editor. Never present a different revision as its original.
+const pinBase = Effect.fn("LocalEngine.pinBase")(function* (
+  engine: Engine,
+  storage: ScopeStorage,
+  draft: NewIntent,
+) {
+  if (
+    draft.expectedRevision === null ||
+    draft.target?._tag !== "Server" ||
+    !isReviewKind(draft.kind)
+  )
+    return draft;
+  const collection = draft.kind === "contacts.update" ? "contacts" : "documents";
+  const key = baseKey(draft.scope)(collection, draft.target.id, draft.expectedRevision);
+  const base = (yield* Ref.get(engine.push.editBases)).get(key);
+  if (base !== undefined) return { ...draft, base };
+  const record = yield* storage
+    .readRecord(collection, draft.target.id)
+    .pipe(Effect.orElseSucceed(() => Option.none()));
+  if (Option.isNone(record) || record.value.revision !== draft.expectedRevision) return draft;
+  return { ...draft, base: editBase(draft.kind)(record.value.body) };
+});
+
 /**
  * Admits the intent holding the scope's admission lock, which sign-out and every drop hold: the
  * tab's user is checked again inside it, and storage is opened only then, so a tab another sign-in
@@ -256,7 +280,8 @@ const enqueueIntent = <K extends IntentKind>(
           return yield* NotFound.make({ entity: "Workspace", id: scope.workspaceId });
         const storage = yield* Effect.option(openStorage(engine, scope));
         if (Option.isNone(storage)) return { _tag: "Direct" } as const;
-        const admission = yield* admit(storage.value, initial, input, now);
+        const pinned = yield* pinBase(engine, storage.value, initial);
+        const admission = yield* admit(storage.value, pinned, input, now);
         // queued while the session is gone: the database may be new, so start its clock
         if (yield* Ref.get(engine.paused)) yield* stampOpen(storage.value, now);
         return admission;

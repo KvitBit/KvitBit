@@ -28,7 +28,7 @@ import {
 import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
 import { Api, Format, I18n, ViewModels } from "@kvitbit/ui-port";
 import {
-  type DraftPatch,
+  DraftPatch,
   type LocalChange,
   LocalStore,
   pendingDraftInput,
@@ -58,6 +58,8 @@ import {
   queuedWrite,
 } from "../../app/api";
 import { type PageCommand, apiCommand as storeCommand } from "../../app/commands";
+import { EditReviewFlow, ReviewAction, ReviewState } from "../../app/edit-review";
+import { InlineReview } from "../../app/edit-review.etsx";
 import { type Copy, copy, textOf, translator } from "../../app/i18n";
 import { Intent_ } from "../../app/intent";
 import { localCacheChanges } from "../../app/local-cache-subscription";
@@ -70,6 +72,7 @@ import {
 } from "../../app/page";
 import { PendingEdit, pendingEdits, pendingFor, pendingLabels } from "../../app/pending";
 import * as Remote from "../../app/remote";
+import { encodeForm } from "../../app/review-form";
 import { href } from "../../app/routing";
 import { type Markup, svgImage } from "../../ui/html";
 import {
@@ -901,6 +904,9 @@ const DraftWrite = Schema.Struct({
 type DraftWrite = typeof DraftWrite.Type;
 
 export const Model = Schema.Struct({
+  conflict: Schema.optional(ReviewState),
+  reviewEpoch: Schema.optionalKey(Schema.Int),
+  reviewBaseline: Schema.optional(DocumentInput),
   route: Route,
   sourceDocument: Remote.remoteSchema(SourceDocumentData),
   pendingDraft: Remote.remoteSchema(PendingDraftData),
@@ -966,6 +972,7 @@ export const Model = Schema.Struct({
 export type Model = typeof Model.Type;
 
 export const Message = UiSchema.TaggedEnum({
+  ReviewEdit: { action: ReviewAction },
   LoadedSourceDocument: { seq: Remote.Seq, data: SourceDocumentData },
   FailedSourceDocument: { seq: Remote.Seq, failure: Failure },
   LoadedPendingDraft: { seq: Remote.Seq, data: PendingDraftData },
@@ -1653,6 +1660,100 @@ const buildDraftPatch = (input: DocumentInput, savedInput: DocumentInput | null)
   );
 };
 
+const draftReviewMessage = (action: ReviewAction): Message => Message.ReviewEdit({ action });
+
+const draftField = (model: Model) => (key: string) => {
+  if (key === "lines") return `line-qty-${model.lines[0]?.key}`;
+  if (key === "terms") return "editor-contact";
+  return key === "orderNumber" ? "editor-order" : `editor-${key}`;
+};
+
+// The review projection includes nullable clears. The normal preview accepts a DocumentInput.
+const draftCandidate = (model: Model, candidate: Schema.Json) => {
+  const patch = Option.getOrUndefined(
+    Schema.decodeOption(Schema.toCodecJson(DraftPatch))(candidate),
+  );
+  if (patch?.contact === undefined || patch.lines === undefined) return undefined;
+  const { fx, emailTexts, ...fields } = patch;
+  const input: DocumentInput = {
+    ...fields,
+    kind: model.kind,
+    contact: patch.contact,
+    lines: patch.lines,
+    fx: fx ?? undefined,
+    emailTexts: emailTexts ?? undefined,
+  };
+  return hydrateFromInput(model, input);
+};
+
+const encodeDraft = encodeForm(DraftPatch);
+const asReviewFields = (value: Schema.Json): Schema.JsonObject | undefined =>
+  Schema.is(Schema.JsonObject)(value) ? value : undefined;
+const stageDraft = (
+  model: Model,
+  next: Model,
+  candidate: Schema.Json,
+  ctx: PageContext,
+): PageReturn<Model, Message> => {
+  const current = buildDocumentInput(model, ctx.locale);
+  if (!current.ok) return { model: { ...model, submitError: current.error } };
+  const proposed = draftCandidate(next, candidate);
+  const fields = asReviewFields(candidate);
+  if (proposed === undefined || fields === undefined) return { model };
+  const baseline = model.reviewBaseline ?? model.savedInput;
+  const delta = encodeDraft(buildDraftPatch(current.input, baseline));
+  const merged = draftCandidate(next, { ...fields, ...delta });
+  const built = buildDocumentInput(proposed, ctx.locale);
+  if (!built.ok || merged === undefined || delta === undefined) return { model };
+  return scheduleAfterEdit(
+    { ...merged, reviewBaseline: built.input, submitError: null, autosaveError: null },
+    ctx.workspace?.id,
+  );
+};
+
+const reviewedDraftPayload = (model: Model, candidate: Schema.Json, ctx: PageContext) => {
+  const fields = asReviewFields(candidate);
+  if (
+    model.serverPreview._tag !== "Loaded" ||
+    model.serverPreview.seq !== model.previewSeq ||
+    model.reviewBaseline === undefined ||
+    fields === undefined
+  )
+    return undefined;
+  const live = buildDocumentInput(model, ctx.locale);
+  if (!live.ok) return undefined;
+  const delta = encodeDraft(buildDraftPatch(live.input, model.reviewBaseline));
+  return delta !== undefined ? { ...fields, ...delta } : undefined;
+};
+
+const draftReview = (
+  model: Model,
+  ctx: PageContext,
+  action: ReviewAction,
+): PageReturn<Model, Message> => {
+  const doc = model.savedDoc;
+  if (
+    doc?.status !== "draft" ||
+    ctx.workspace === null ||
+    !canRole(ctx.workspace.role, "document.edit")
+  )
+    return { model };
+  return EditReviewFlow.update<Model, Message>(model, action, ctx, {
+    kind: "documents.editDraft",
+    id: doc.id,
+    schema: Message,
+    message: draftReviewMessage,
+    stage: (next, candidate) => stageDraft(model, next, candidate, ctx),
+    payload: (candidate) => reviewedDraftPayload(model, candidate, ctx),
+    done: () => ({
+      model: { ...model, conflict: undefined },
+      outMessage: Intent_.navigate(
+        href({ _tag: "Document", ws: model.route.ws, id: doc.id, tab: "preview" }),
+      ),
+    }),
+  });
+};
+
 const scheduleAfterEdit = (
   model: Model,
   workspaceId: WorkspaceId | undefined,
@@ -1660,6 +1761,7 @@ const scheduleAfterEdit = (
 ): PageReturn<Model, Message> => {
   const previewSeq = model.previewSeq + 1;
   const shouldAutosave =
+    model.conflict === undefined &&
     workspaceId !== undefined &&
     model.revisionState === "current" &&
     (model.savedDoc === null || model.savedDoc.status === "draft");
@@ -1697,7 +1799,8 @@ const scheduleAfterEdit = (
 };
 
 /** A re-read or queued edits from an earlier session hold this editor's writes. */
-const writesWait = (model: Model): boolean => model.rereading || model.waitForSync;
+const writesWait = (model: Model): boolean =>
+  model.conflict !== undefined || model.rereading || model.waitForSync;
 
 const waitingForPendingDraft = (model: Model): boolean =>
   model.route._tag === "DocumentNew" &&
@@ -1943,6 +2046,7 @@ const draftOperation = (
 };
 
 const writeFreezesForm = (model: Model): boolean =>
+  model.conflict?.saving === true ||
   waitingForPendingDraft(model) ||
   model.submitting ||
   (model.draftWrite !== null && model.draftWrite.intent !== "autosave");
@@ -2015,9 +2119,11 @@ const updateImpl = (
   const route = model.route;
   const regime: TaxRegime = ws?.taxRegime ?? "vat_payer";
 
+  if (model.conflict !== undefined && message._tag === "ClickedReloadRevision") return { model };
   if (writeFreezesForm(model) && editedFieldTag.test(message._tag)) return { model };
 
   return Message.match(message, {
+    ReviewEdit: ({ action }) => draftReview(model, ctx, action),
     LocalLookupsChanged: () => refreshLocalLookups(model, ws?.id),
     SyncedLookupsChanged: () => refreshSyncedLookups(model, ws?.id),
     LoadedSourceDocument: (reply) => onLoadedSourceDocument(model, route, ctx, ws, reply),
@@ -2612,7 +2718,8 @@ const onDebouncedPreview = (
   ctx: PageContext,
   { seq }: Extract<Message, { readonly _tag: "DebouncedPreview" }>,
 ): PageReturn<Model, Message> => {
-  if (ws === null || seq !== model.previewSeq || model.serverPreview._tag !== "Idle") {
+  const retry = model.serverPreview._tag === "Failed";
+  if (ws === null || seq !== model.previewSeq || (!retry && model.serverPreview._tag !== "Idle")) {
     return { model };
   }
   const built = buildDocumentInput(model, ctx.locale);
@@ -2944,6 +3051,10 @@ const onDraftWriteFailed = (
   const failed: Model = {
     ...model,
     draftWrite,
+    reviewBaseline:
+      failure.staleRevision && write.operation._tag === "Edit"
+        ? write.operation.input
+        : model.reviewBaseline,
     revisionState: failure.staleRevision ? "stale" : model.revisionState,
     ...(write.intent === "autosave" ? { autosaveError: error } : { submitError: error }),
   };
@@ -3153,6 +3264,42 @@ const manualFxRate = (model: Model): ViewModels.FxRate | null => {
     : null;
 };
 
+const editorNotices = (model: Model, ctx: PageContext, send: Send<Message>) => {
+  const { locale } = ctx;
+  if (model.conflict === undefined) return renderEditorError(send, locale, model);
+  return (
+    <div class={ui.stack}>
+      {
+        <InlineReview
+          ctx={ctx}
+          state={model.conflict}
+          act={(action) => send(draftReviewMessage(action))}
+          field={draftField(model)}
+          ready={
+            model.conflict.staged !== null &&
+            reviewedDraftPayload(model, model.conflict.staged, ctx) !== undefined
+          }
+        />
+      }
+      {model.serverPreview._tag === "Failed" && (
+        <Banner
+          tone="error"
+          text={textOf(translator(locale), model.serverPreview.failure.text)}
+          action={
+            <Button
+              label={sharedCopy(locale, "retry")}
+              onClick={send(Message.DebouncedPreview({ seq: model.previewSeq }))}
+            />
+          }
+        />
+      )}
+      {model.submitError !== null && model.revisionState !== "stale" && (
+        <Banner tone="error" text={model.submitError} />
+      )}
+    </div>
+  );
+};
+
 const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
   const { locale } = ctx;
   const ws = ctx.workspace;
@@ -3172,6 +3319,12 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup =
       (!model.savedDoc.locked && model.savedDoc.status !== "cancelled")) &&
     model.revisionState !== "blocked";
   const retainedSymbol = retainedVariableSymbol(model);
+  if (model.conflict !== undefined && (!mayEdit || EditReviewFlow.denied(model.conflict, ctx)))
+    return (
+      <Page>
+        <Banner text={translator(locale).t("error.forbidden")} tone="error" />
+      </Page>
+    );
 
   return (
     <Page>
@@ -3180,10 +3333,10 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup =
         subtitle={txt(locale, "subtitle")}
         actions={renderEditorActions(send, locale, model, ws, mayEdit, retainedSymbol)}
       />
-      {renderEditorError(send, locale, model)}
+      {editorNotices(model, ctx, send)}
       {!mayEdit && <Banner text={txt(locale, "readOnly")} tone="info" />}
       {renderSyncedNotice(locale, model, ws)}
-      {renderWaitNotice(locale, model)}
+      {model.conflict === undefined && renderWaitNotice(locale, model)}
       {renderRevisionNotice(locale, model)}
       {renderDraftStatus(locale, model)}
       {renderRegimeNotice(locale, ws.taxRegime)}
@@ -3226,6 +3379,13 @@ const cacheSubscriptionsImpl = (ctx: PageContext, model: Model): EditorSubscript
   const ws = ctx.workspace;
   if (ws === null) return [];
   return [
+    ...EditReviewFlow.subscriptions(
+      ctx,
+      "documents.editDraft",
+      doc?.status === "draft" && canRole(ws.role, "document.edit") ? doc.id : undefined,
+      model.reviewEpoch ?? 0,
+      draftReviewMessage,
+    ),
     Subscription.make("editor-local-lookups", [ws.id] as const, ([workspaceId]) =>
       Stream.map(localCacheChanges(workspaceId, ["contacts", "priceListItems"]), () =>
         Message.LocalLookupsChanged(),

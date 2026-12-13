@@ -28,10 +28,11 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
+import type { ReviewAction } from "../../src/app/edit-review";
 import type { PendingEdit } from "../../src/app/pending";
 import * as Editor from "../../src/page/documents/editor.etsx";
 import { ContactOptionData } from "../../src/page/documents/shared.etsx";
-import { ctxFor, renderPath, WS } from "../support";
+import { ctxFor, DEMO_USER, DEMO_WORKSPACE, renderPath, WS } from "../support";
 import { testLocalStore, testRunApi } from "../support/local-store";
 import {
   commandEffect,
@@ -1721,4 +1722,65 @@ describe("DocumentEditor due term toggle", () => {
       expect(due.model.draftWrite?.operation._tag).toBe("Create");
     });
   });
+});
+
+test("conflicting draft lines stay atomic and a manual combination needs a fresh preview", async () => {
+  const { model, update, ctx } = preparedEditor(draft, ctxFor({ route: editRoute, locale: "en" }));
+  const version = (quantity: string, unitPrice: string) => ({
+    contact: sampleContact.id,
+    lines: [{ description: "Design", quantity, unitPrice, unit: "h", vat: "standard" }],
+  });
+  const mine = version("3", "100");
+  const latest = version("2", "120");
+  const act = (current: Editor.Model, action: ReviewAction) =>
+    update(current, Editor.Message.ReviewEdit({ action }));
+  const typed = update(model, Editor.Message.ChangedNote({ value: "Keep this" }));
+  const opened = act(typed.model, {
+    _tag: "Read",
+    failure: null,
+    review: {
+      id: draft.id,
+      kind: "documents.editDraft",
+      intentId: "draft",
+      requestKey: "key",
+      userId: DEMO_USER.id,
+      workspaceId: DEMO_WORKSPACE.id,
+      revision: 4,
+      groups: [
+        {
+          key: "lines",
+          fields: ["lines"],
+          original: "2 × 100",
+          mine: "3 × 100",
+          latest: "2 × 120",
+          conflict: true,
+        },
+      ],
+      mine,
+      latest,
+      suggested: mine,
+    },
+  });
+  expect(act(opened.model, { _tag: "Stage" }).model.conflict?.staged).toBeNull();
+  const selected = act(opened.model, { _tag: "Choose", key: "lines", latest: true });
+  const staged = act(selected.model, { _tag: "Stage" });
+  expect(staged.model.lines[0]).toMatchObject({ quantity: "2", unitPrice: "120" });
+  expect(staged.model.noteOverride).toBe("Keep this");
+  const edited = update(
+    staged.model,
+    Editor.Message.UpdatedLineField({
+      key: staged.model.lines[0]?.key ?? "",
+      field: "quantity",
+      value: "3",
+    }),
+  );
+  expect(edited.model.lines[0]).toMatchObject({ quantity: "3", unitPrice: "120" });
+  expect(act(edited.model, { _tag: "Submit" }).commands).toBeUndefined();
+  const seq = edited.model.previewSeq;
+  const loading = update(edited.model, Editor.Message.DebouncedPreview({ seq }));
+  const preview = update(loading.model, Editor.Message.GotPreview({ seq, doc: draft }));
+  expect(act(preview.model, { _tag: "Submit" }).commands).toHaveLength(1);
+  const changed = update(preview.model, Editor.Message.ChangedNote({ value: "Changed again" }));
+  expect(act(changed.model, { _tag: "Submit" }).commands).toBeUndefined();
+  expect((await renderEditor(changed.model, ctx)).html).toContain("I reviewed the preview");
 });

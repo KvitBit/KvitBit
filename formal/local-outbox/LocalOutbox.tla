@@ -201,9 +201,11 @@ Write(t) ==
             THEN ob' = [ob EXCEPT ![i].st = "refused"]   \* admit: Orphan -> PendingSync
           ELSE ob' = [ob EXCEPT ![i] = [Row0 EXCEPT !.st = "Queued", !.tgt = TargetOf(i),
                                                     !.exp = ExpectedOf(i)]]
+       /\ flags' = [flags EXCEPT !.invented = @ \/
+               (ob'[i].st = "Queued" /\ Chained(i) /\ ob'[i].exp # 0)]
        /\ act' = <<"Write", t, i>>
   /\ UNCHANGED <<locks, now, holders, alive, cur, msgs, srv, keys, created, applied,
-                 cacheRev, returned, createdId, flags, faults, crashes, userOps>>
+                 cacheRev, returned, createdId, faults, crashes, userOps>>
 
 \* drainScope: take the Web Lock, then recover + expire in one transaction.
 Acquire(t) ==
@@ -402,12 +404,15 @@ Resolve(i, rev) ==
   /\ ~(ob[i].tgt = "pending" /\ ~Present(ob, 1)) \/ Bug = "resolve_requeues_orphans"
   /\ ~(ob[i].st = "Stale" /\ ob[i].why = "rev" /\ rev = 0)
   /\ rev # 0 => ob[i].tgt \in Recs
-  /\ LET un == ob[i].st = "Unconfirmed"
-     IN ob' = [StaleFollowers(ob, i) EXCEPT
+  /\ LET reviewed == ob[i].st = "Stale" /\ ob[i].tgt \in Recs
+         fresh == reviewed \/ ob[i].st = "Unconfirmed"
+     IN /\ reviewed => (IsHead(ob, i) /\ rev # 0)
+        /\ ob' = [StaleFollowers(ob, i) EXCEPT
+                 ![i].att = IF reviewed THEN 0 ELSE @,
                  ![i].st = "Queued", ![i].why = "",
                  ![i].exp = IF rev # 0 THEN rev ELSE @,
-                 ![i].gen = IF un THEN @ + 1 ELSE @,
-                 ![i].first = IF un THEN -1 ELSE @]
+                 ![i].gen = IF fresh THEN @ + 1 ELSE @,
+                 ![i].first = IF fresh THEN -1 ELSE @]
   /\ created' = [created EXCEPT ![i] = 0]
   /\ applied' = [applied EXCEPT ![i] = 0]
   /\ act' = <<"Resolve", i, rev>>
@@ -518,6 +523,8 @@ OrphanEditsNeedUser ==
     (Present(ob, i) /\ ob[i].tgt = "pending" /\ ~Present(ob, 1)) => ob[i].st = "Stale"
 
 \* Every If-Match the client sends is a revision the server returned.
+\* A follower cannot predict its predecessor's revision, even if a later review
+\* would replace the prediction before Pick could observe it.
 NoInventedRevision == ~flags.invented
 
 \* Retries reuse the request key: one create intent makes at most one record.
@@ -542,6 +549,7 @@ CacheMonotone == [][\A r \in Recs : cacheRev'[r] >= cacheRev[r]]_vars
 (* Replay witnesses: the replay asks TLC for the shortest path to each.    *)
 
 W_ChainedCreate == ob[2].st = "Done" /\ ob[1].st = "Done"
+W_Reviewed == ob[3].gen = 1 /\ ob[3].st = "Queued" /\ ob[3].exp = 2
 W_LostUpdateStale == ob[3].st = "Stale" /\ ob[3].why = "rev" /\ applied[3] = 1
 W_CrashResend == crashes = 1 /\ ob[1].st = "Done" /\ ob[1].att = 2
 W_Unconfirmed == ob[1].st = "Unconfirmed"
@@ -557,6 +565,7 @@ W_ForeignStale == ob[3].st = "Stale" /\ ob[3].why = "rev" /\ applied[3] = 0
 W_NoLocks == ~locks /\ nextW = 4
 
 NotW_ChainedCreate == ~W_ChainedCreate
+NotW_Reviewed == ~W_Reviewed
 NotW_LostUpdateStale == ~W_LostUpdateStale
 NotW_CrashResend == ~W_CrashResend
 NotW_Unconfirmed == ~W_Unconfirmed

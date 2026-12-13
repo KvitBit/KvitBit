@@ -392,7 +392,7 @@ const changeRoute = (model: Model, path: string): UpdateReturn => {
 const updateShell = (model: Model, message: ShellMessage): UpdateReturn => {
   switch (message._tag) {
     case "ChangedUrl":
-      return changeRoute(model, message.path);
+      return changeRoute(updateSync(model, Message.ClosedSyncPanel()).model, message.path);
     case "PageIntent":
       return !model.waitingForSession && message.path === model.path
         ? applyIntent(model, message.intent)

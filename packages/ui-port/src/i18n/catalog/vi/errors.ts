@@ -11,6 +11,10 @@ export const errors = {
   "error.unknown": "Đã xảy ra lỗi từ phía chúng tôi. Vui lòng thử lại.",
   "error.unknownWithId": "Đã xảy ra lỗi từ phía chúng tôi. Mã yêu cầu: {requestId}",
   "error.invalid": "Một số trường cần bạn kiểm tra lại.",
+  "error.review.archived": "Liên hệ này đã được lưu trữ.",
+  "error.review.issued": "Chứng từ này không còn là bản nháp.",
+  "error.review.unknown":
+    "Không xem được giá trị. Chọn phiên bản mới nhất để giữ giá trị trên máy chủ.",
   "error.notFound": "Mục này không tồn tại hoặc đã bị xóa.",
   "error.forbidden": "Vai trò của bạn không được phép thực hiện thao tác này.",
   "error.unauthorized.missing": "Vui lòng đăng nhập để tiếp tục.",

@@ -81,7 +81,7 @@ export const autosaveFailure = (failure: Failure): AutosaveOutcome => {
 /**
  * `queuedWrite` handlers for an autosave write. `confirmed` gets the server's value (the page
  * applies it and settles `Confirmed`); queued and failed writes settle with their outcome.
- * `queuedWrite` still withdraws a 412 or refused intent, so it never wedges the aggregate.
+ * Editors with inline review retain their stale intent for an explicit decision.
  */
 export const autosaveHandlers = <K extends IntentKind, M>(on: {
   readonly confirmed: (value: WriteValue<K>) => M;

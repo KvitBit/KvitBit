@@ -30,6 +30,7 @@ import {
   TextField,
 } from "../../ui";
 import { AutosaveStatus } from "../shared/autosave-status";
+import { ReviewField, ReviewFields } from "../shared/review-fields";
 import {
   COMMON_COUNTRIES,
   CONTACT_PAYMENT_METHODS,
@@ -51,6 +52,7 @@ interface ContactEditorViewProps {
   readonly serverIssues: ReadonlyArray<FieldIssue>;
   readonly bannerError: string | null;
   readonly staleRevision: boolean;
+  readonly review?: import("react").ReactNode;
   readonly duplicateIco: boolean;
   readonly onReloadLatest: () => void;
   readonly onOpenContactsSearch: () => void;
@@ -83,16 +85,21 @@ export function ContactEditorView(props: ContactEditorViewProps) {
   const czech = country === "CZ";
 
   return (
-    <View className="gap-4">
-      <ContactEditorNotices {...props} />
-      <ContactCountry {...fields} country={country} />
-      <ContactRegistryFields {...fields} {...props} czech={czech} />
-      <ContactIdentityFields {...fields} czech={czech} />
-      <ContactAddressFields {...fields} czech={czech} />
-      <ContactBillingEmails {...fields} saving={props.saving} />
-      <ContactBillingOverrides {...fields} />
-      <ContactEditorActions {...props} />
-    </View>
+    <ReviewFields>
+      <View className="gap-4">
+        {props.review}
+        <ContactEditorNotices {...props} />
+        <ContactCountry {...fields} country={country} />
+        <ContactRegistryFields {...fields} {...props} czech={czech} />
+        <ContactIdentityFields {...fields} czech={czech} />
+        <ContactAddressFields {...fields} czech={czech} />
+        <ReviewField name="billingEmails">
+          <ContactBillingEmails {...fields} saving={props.saving} />
+        </ReviewField>
+        <ContactBillingOverrides {...fields} />
+        <ContactEditorActions {...props} />
+      </View>
+    </ReviewFields>
   );
 }
 
@@ -367,13 +374,15 @@ function ContactIdentityFields({
   return (
     <Section title={t("contacts.detail.particulars")}>
       <Card>
-        <TextField
-          label={t("contacts.editor.companyName")}
-          value={form.name}
-          onChangeText={(name) => onChangeForm((prev) => ({ ...prev, name }))}
-          error={fieldError(["name"])}
-          testID="contact-name-input"
-        />
+        <ReviewField name="identity">
+          <TextField
+            label={t("contacts.editor.companyName")}
+            value={form.name}
+            onChangeText={(name) => onChangeForm((prev) => ({ ...prev, name }))}
+            error={fieldError(["name"])}
+            testID="contact-name-input"
+          />
+        </ReviewField>
         <TextField
           label={
             czech
@@ -407,11 +416,13 @@ function ContactIdentityFields({
           onChangeText={(legalForm) => onChangeForm((prev) => ({ ...prev, legalForm }))}
           error={fieldError(["legalForm"])}
         />
-        <SwitchRow
-          label={t(enumKey({ name: "contactRole", value: "customer" }))}
-          value={form.roles.includes("customer")}
-          onChange={(v) => toggleRole("customer", v)}
-        />
+        <ReviewField name="roles">
+          <SwitchRow
+            label={t(enumKey({ name: "contactRole", value: "customer" }))}
+            value={form.roles.includes("customer")}
+            onChange={(v) => toggleRole("customer", v)}
+          />
+        </ReviewField>
         <SwitchRow
           label={t(enumKey({ name: "contactRole", value: "supplier" }))}
           value={form.roles.includes("supplier")}
@@ -422,18 +433,22 @@ function ContactIdentityFields({
             {fieldError(["roles"])}
           </Text>
         )}
-        <TextField
-          label={t("common.field.phone")}
-          value={form.phone}
-          onChangeText={(phone) => onChangeForm((prev) => ({ ...prev, phone }))}
-          keyboardType="phone-pad"
-        />
-        <TextField
-          label={t("common.field.note")}
-          value={form.note}
-          onChangeText={(note) => onChangeForm((prev) => ({ ...prev, note }))}
-          multiline
-        />
+        <ReviewField name="phone">
+          <TextField
+            label={t("common.field.phone")}
+            value={form.phone}
+            onChangeText={(phone) => onChangeForm((prev) => ({ ...prev, phone }))}
+            keyboardType="phone-pad"
+          />
+        </ReviewField>
+        <ReviewField name="note">
+          <TextField
+            label={t("common.field.note")}
+            value={form.note}
+            onChangeText={(note) => onChangeForm((prev) => ({ ...prev, note }))}
+            multiline
+          />
+        </ReviewField>
       </Card>
     </Section>
   );
@@ -590,40 +605,44 @@ function ContactBillingOverrides({ form, onChangeForm, fieldError }: ValidatedCo
           {t("contacts.editor.defaults.intro")}
         </Text>
 
-        <SearchableSelect
-          label={t("contacts.editor.defaults.currency")}
-          value={form.overrides.current.currency ?? INHERIT}
-          options={currencyChoices}
-          onChange={(val) =>
-            onChangeForm((prev) => ({
-              ...prev,
-              overrides:
-                val === INHERIT
-                  ? OverrideForm.clear(prev.overrides, "currency")
-                  : OverrideForm.set(prev.overrides, "currency", val),
-            }))
-          }
-        />
-
-        <LocaleSelect
-          label={t("contacts.editor.defaults.language")}
-          value={form.overrides.current.language ?? null}
-          testID="contact-language"
-          onChange={(language) =>
-            onChangeForm((prev) => ({
-              ...prev,
-              overrides: OverrideForm.set(prev.overrides, "language", language),
-            }))
-          }
-          clear={{
-            label: t("contacts.override.workspaceDefault"),
-            onSelect: () =>
+        <ReviewField name="billing">
+          <SearchableSelect
+            label={t("contacts.editor.defaults.currency")}
+            value={form.overrides.current.currency ?? INHERIT}
+            options={currencyChoices}
+            onChange={(val) =>
               onChangeForm((prev) => ({
                 ...prev,
-                overrides: OverrideForm.clear(prev.overrides, "language"),
-              })),
-          }}
-        />
+                overrides:
+                  val === INHERIT
+                    ? OverrideForm.clear(prev.overrides, "currency")
+                    : OverrideForm.set(prev.overrides, "currency", val),
+              }))
+            }
+          />
+        </ReviewField>
+
+        <ReviewField name="language">
+          <LocaleSelect
+            label={t("contacts.editor.defaults.language")}
+            value={form.overrides.current.language ?? null}
+            testID="contact-language"
+            onChange={(language) =>
+              onChangeForm((prev) => ({
+                ...prev,
+                overrides: OverrideForm.set(prev.overrides, "language", language),
+              }))
+            }
+            clear={{
+              label: t("contacts.override.workspaceDefault"),
+              onSelect: () =>
+                onChangeForm((prev) => ({
+                  ...prev,
+                  overrides: OverrideForm.clear(prev.overrides, "language"),
+                })),
+            }}
+          />
+        </ReviewField>
 
         <TextField
           label={t("contacts.editor.defaults.dueDays")}
@@ -649,22 +668,26 @@ function ContactBillingOverrides({ form, onChangeForm, fieldError }: ValidatedCo
           }
         />
 
-        <TextField
-          label={t("contacts.editor.defaults.note")}
-          value={form.overrides.current.defaultNote ?? ""}
-          onChangeText={(val) =>
-            onChangeForm((prev) => ({
-              ...prev,
-              overrides:
-                Str.trim(val) === ""
-                  ? OverrideForm.clear(prev.overrides, "defaultNote")
-                  : OverrideForm.set(prev.overrides, "defaultNote", val),
-            }))
-          }
-          placeholder={t("contacts.override.workspaceDefault")}
-          multiline
-        />
-        <ContactReminderOverride {...{ form, onChangeForm, fieldError }} />
+        <ReviewField name="defaultNote">
+          <TextField
+            label={t("contacts.editor.defaults.note")}
+            value={form.overrides.current.defaultNote ?? ""}
+            onChangeText={(val) =>
+              onChangeForm((prev) => ({
+                ...prev,
+                overrides:
+                  Str.trim(val) === ""
+                    ? OverrideForm.clear(prev.overrides, "defaultNote")
+                    : OverrideForm.set(prev.overrides, "defaultNote", val),
+              }))
+            }
+            placeholder={t("contacts.override.workspaceDefault")}
+            multiline
+          />
+        </ReviewField>
+        <ReviewField name="reminderPolicy">
+          <ContactReminderOverride {...{ form, onChangeForm, fieldError }} />
+        </ReviewField>
       </Card>
     </Section>
   );

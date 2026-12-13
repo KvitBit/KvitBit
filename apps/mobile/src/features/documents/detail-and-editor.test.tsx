@@ -266,6 +266,8 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
         });
 
         if (offline) return new Response(null, { status: 503 });
+        if (req.method === "GET" && Str.endsWith("/workspaces")(url.pathname))
+          return Response.json([WORKSPACE]);
         if (conflictRead !== null && Str.endsWith("/changes")(url.pathname)) {
           if (documentChanged) {
             return Response.json({
@@ -1503,6 +1505,36 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
     );
   });
 
+  test("a 412 opens review inline and only sends a manually combined line after preview", async () => {
+    wireDoc = makeWireDoc({ kind: "invoice", status: "draft", number: null, settlement: "unpaid" });
+    conflictRead = () => Promise.resolve(Response.json(wireDoc));
+    await show(<DocumentEditorScreen mode="edit" documentId={DOC_ID} />);
+    const field = (id: string) =>
+      root.container().querySelector<HTMLInputElement>(`[data-testid="${id}"]`);
+    await waitFor(() => field("editor-line-qty-0") !== null, "draft ready");
+    await change("editor-line-qty-0", "3");
+    wireDoc = {
+      ...wireDoc,
+      revision: 4,
+      lines: Arr.map(wireDoc.lines, (line) => ({ ...line, unitPrice: "120" })),
+    };
+    await waitFor(() => field("review-lines-mine") !== null, "inline line review");
+    expect(field("editor-line-qty-0")?.value).toBe("3");
+    expect(field("review-submit")?.disabled).toBe(true);
+    await change("editor-line-price-0", "120");
+    await click("review-lines-manual");
+    expect(field("review-submit")?.disabled).toBe(false);
+    expect(root.container().textContent).toContain("435.60");
+    const patches = () => Arr.filter(calls, (c) => c.method === "PATCH");
+    expect(patches()).toHaveLength(1);
+    await click("review-submit");
+    await waitFor(() => patches().length === 2, "reviewed replacement");
+    expect(patches()[1]?.ifMatch).toBe('"4"');
+    expect(patches()[1]?.body).toMatchObject({
+      lines: [expect.objectContaining({ quantity: "3", unitPrice: "120" })],
+    });
+  }, 10000);
+
   test("document conflict reload validates the revision and ignores superseded edits", async () => {
     wireDoc = makeWireDoc({ kind: "invoice", status: "draft", number: null, settlement: "unpaid" });
     const clients: MountedApi = {};
@@ -1516,7 +1548,7 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
     );
     const field = () =>
       root.container().querySelector<HTMLInputElement>('[data-testid="editor-line-desc-0"]');
-    const reload = () => root.container().querySelector('[data-testid="autosave-reload"]');
+    const reload = () => root.container().querySelector('[data-testid="review-retry"]');
     await waitFor(() => field() !== null, "document ready");
     const api = clients.current;
     if (api === undefined) throw new Error("Missing mounted API");
@@ -1540,17 +1572,17 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
     });
     await waitFor(() => reload() !== null, "stale draft");
     const before = failed;
-    await click("autosave-reload");
-    await waitFor(() => failed > before, "failed server reload");
+    await click("review-retry");
+    await waitFor(() => failed > before && reload() !== null, "failed server reload");
     expect(field()?.value).toBe("Unsaved edits");
     expect(reload()).not.toBeNull();
     const held = Promise.withResolvers<Response>();
     let pending = false;
     conflictRead = () => {
       pending = true;
-      return held.promise;
+      return held.promise.then((response) => response.clone());
     };
-    await click("autosave-reload");
+    await click("review-retry");
     await waitFor(() => pending, "reload started");
     await change("editor-line-desc-0", "Typed while reloading");
     await act(async () => {
@@ -1558,9 +1590,14 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
       await Bun.sleep(100);
     });
     expect(field()?.value).toBe("Typed while reloading");
-    expect(reload()).not.toBeNull();
     conflictRead = () => Promise.resolve(Response.json(wireDoc));
-    await click("autosave-reload");
+    await waitFor(
+      () => root.container().querySelector('[data-testid="review-lines-latest"]') !== null,
+      "restored review",
+    );
+    expect(field()?.value).toBe("Typed while reloading");
+    await click("review-lines-latest");
+    await click("review-submit");
     await waitFor(() => field()?.value === "server edit", "validated draft");
     expect(reload()).toBeNull();
   });
@@ -1630,10 +1667,14 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
     expect(field()?.value).toBe("Unsaved edits");
     expect(reload()).not.toBeNull();
     const setItem = AsyncStorage.setItem.bind(AsyncStorage);
-    let refused = false;
+    const refused: string[] = [];
     const storage = spyOn(AsyncStorage, "setItem").mockImplementation((key, value) => {
-      if (!refused && Str.endsWith(":cache")(key) && Str.includes("server edit")(value)) {
-        refused = true;
+      if (
+        refused.length === 0 &&
+        Str.endsWith(":cache")(key) &&
+        Str.includes("server edit")(value)
+      ) {
+        refused.push(key);
         return Promise.reject(new Error("storage full"));
       }
       return setItem(key, value);
@@ -1679,7 +1720,7 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
     } finally {
       storage.mockRestore();
     }
-    expect(refused).toBe(true);
+    expect(refused).toHaveLength(1);
     await waitFor(() => field()?.value === "server edit", "validated draft on destination");
     expect(reload()).toBeNull();
   }, 10000);

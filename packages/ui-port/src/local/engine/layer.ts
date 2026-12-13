@@ -147,8 +147,9 @@ const makeStore = (engine: Engine): LocalStoreShape => ({
   write: (kind, input) => Writes.write(engine, kind, input),
   confirmation: confirmation(engine),
   outbox: (scope) => Intents.outbox(engine, scope),
-  discard: (scope, intentId) => Intents.discard(engine, scope, intentId),
-  resolve: (scope, intentId, revision) => Intents.resolve(engine, scope, intentId, revision),
+  discard: (scope, intentId, previousKey) => Intents.discard(engine, scope, intentId, previousKey),
+  resolve: (scope, intentId, revision, edit) =>
+    Intents.resolve(engine, scope, intentId, revision, edit),
   site: (request) =>
     allowsSite(request) ? engine.remote.site(request) : Effect.fail(UiError.unexpected()),
   keyValue: engine.keyValue,

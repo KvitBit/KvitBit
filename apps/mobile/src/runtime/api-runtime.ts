@@ -3,6 +3,7 @@ export {
   ApiContext,
   type ApiCredentials,
   type ApiRunner,
+  editorWrite,
   type RemoteHandle,
   type ScopedStoreRemoteRequest,
   type SessionCall,

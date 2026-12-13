@@ -1,5 +1,10 @@
 import { afterAll, beforeAll, beforeEach, expect, mock, test } from "bun:test";
-import { WorkspaceId, WorkspaceSlug, type WorkspaceSummary } from "@kvitbit/domain/contract";
+import {
+  ContactId,
+  WorkspaceId,
+  WorkspaceSlug,
+  type WorkspaceSummary,
+} from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import * as Str from "effect/String";
@@ -20,8 +25,10 @@ interface MountedApi {
 }
 
 const createdId = "01937c7a-0000-7000-8000-000000000009";
+let fixtureId = "";
 let openId: string | null = null;
 const replaced: string[] = [];
+const pushed: string[] = [];
 const mockRouter = () => ({
   ...expoRouterStandIn({
     useLocalSearchParams: (): Record<string, string> =>
@@ -29,7 +36,7 @@ const mockRouter = () => ({
   }),
   router: {
     ...expoRouterStandIn().router,
-    push: () => undefined,
+    push: (href: string) => pushed.push(href),
     replace: (href: string) => replaced.push(href),
   },
 });
@@ -90,6 +97,7 @@ beforeAll(() => {
         await pending.promise;
         return Response.json(created);
       }
+      if (Str.endsWith("/workspaces")(url.pathname)) return Response.json([workspace]);
       if (Str.endsWith("/changes")(url.pathname))
         return Response.json({ changes: [], nextCursor: "0", hasMore: false, tag: "feed-v1" });
       if (Str.endsWith(`/contacts/${createdId}`)(url.pathname)) {
@@ -110,11 +118,13 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
+  fixtureId = Bun.randomUUIDv7();
   openId = null;
   conflict = false;
   offline = false;
   failedReads = 0;
   replaced.length = 0;
+  pushed.length = 0;
   fromIcoCalls.length = 0;
   release = null;
 });
@@ -131,8 +141,11 @@ const button = (label: string) =>
   );
 const field = (label: string) =>
   Option.getOrNull(
-    Arr.findFirst(container().querySelectorAll("span"), (node) => node.textContent === label),
-  )?.nextElementSibling ?? null;
+    Arr.findFirst(
+      container().querySelectorAll("input"),
+      (node) => node.previousElementSibling?.textContent === label,
+    ),
+  ) ?? null;
 const icoInput = () => container().querySelector('[data-testid="contact-ico-input"]');
 const type = (input: Element | null, value: string) =>
   act(async () => reactEventHandler(input, "onChange")({ target: { value } }));
@@ -146,7 +159,7 @@ function renderScreen(screen: ReactNode) {
   const session = {
     state: {
       status: "signed-in",
-      user: { id: "from-ico-fixture", name: "Test", email: "t@example.test", emailVerified: true },
+      user: { id: fixtureId, name: "Test", email: "t@example.test", emailVerified: true },
       token: null,
     } as const,
     origin,
@@ -232,6 +245,46 @@ test("a found company opens the saved contact in the editor with typed values ke
   expect(button("Cancel")).toBeNull();
 });
 
+test("a remounted device reminder rechecks access, opens the editor and clears after discard", async () => {
+  const { EditReminders } = await import("../shared/edit-reminders");
+  const { CaptureApi } = await import("../expenses/expenses-probe");
+  const clients: MountedApi = {};
+  await renderScreen(<CaptureApi clients={clients} />);
+  const api = clients.current;
+  if (api === undefined) throw new Error("Missing mounted API");
+  await api.session((session) => session.sync(workspace.id));
+  conflict = true;
+  const response = await api.store((store) =>
+    store.write("contacts.update", {
+      workspaceId: workspace.id,
+      contactId: ContactId.make(createdId),
+      expectedRevision: 1,
+      payload: { phone: "+420 777 000 111" },
+    }),
+  );
+  expect(response._tag).toBe("Ok");
+  await api.session((session) => session.sync(workspace.id));
+  await renderScreen(<EditReminders workspace={workspace} />);
+  await waitFor(() => button("Discard") !== null, "pending reminder");
+  expect(container().textContent).not.toContain("777");
+  const open = () =>
+    act(async () => reactEventHandler(container().querySelector("button"), "onClick")());
+  offline = true;
+  await open();
+  await waitFor(() => failedReads > 0, "offline reminder check");
+  expect(pushed).toEqual([]);
+  offline = false;
+  await open();
+  await waitFor(() => pushed.length === 1, "checked contact navigation");
+  expect(pushed[0]).toContain(`/contacts/${createdId}`);
+  expect(pushed[0]).not.toContain("777");
+  await click("Discard");
+  await waitFor(() => button("Discard") === null, "discarded reminder");
+  expect(
+    await api.store((store) => store.outbox({ _tag: "Workspace", workspaceId: workspace.id })),
+  ).toMatchObject({ _tag: "Ok", value: [] });
+});
+
 test("contact conflict reload keeps the typed phone until a validated response", async () => {
   openId = createdId;
   const clients: MountedApi = {};
@@ -272,4 +325,23 @@ test("contact conflict reload keeps the typed phone until a validated response",
   await act(async () => reactEventHandler(reload(), "onClick")());
   await waitFor(() => inputValue(field("Phone")) === "+420 777 000 222", "validated contact");
   expect(reload()).toBeNull();
+});
+
+test("an immediate signed-in contact conflict keeps typing when review is deferred", async () => {
+  openId = createdId;
+  await renderScreen(<ContactDetailScreen key="review-now" />);
+  await waitFor(() => inputValue(icoInput()) === "27074358", "contact ready");
+  conflict = true;
+  await type(field("Phone"), "+420 777 000 111");
+  await act(async () => {
+    await Bun.sleep(1100);
+  });
+  await waitFor(() => button("Review later") !== null, "inline contact review");
+  expect(container().textContent).toContain("+420 777 000 222");
+  expect(inputValue(field("Phone"))).toBe("+420 777 000 111");
+  await type(field("Note"), "Still typing");
+  await click("Review later");
+  expect(button("Review later")).toBeNull();
+  expect(inputValue(field("Note"))).toBe("Still typing");
+  expect(inputValue(field("Phone"))).toBe("+420 777 000 111");
 });

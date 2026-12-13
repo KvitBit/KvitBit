@@ -20,6 +20,7 @@ import * as Arr from "effect/Array";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -493,7 +494,26 @@ const resolve = (world: World, i: number, rev: number) =>
     world.applied[i] = 0;
     const tab = yield* anyTab(world);
     const store = LocalEngine.makeStore(tab.engine);
-    yield* store.resolve(OUTBOX_SCOPE, world.ids.get(i) ?? "", rev === 0 ? null : rev);
+    const intentId = world.ids.get(i) ?? "";
+    const rows = yield* store.outbox(OUTBOX_SCOPE);
+    const row = Option.getOrNull(Arr.findFirst(rows, (candidate) => candidate.id === intentId));
+    if (row?.state._tag === "Stale" && row.target?._tag === "Server") {
+      const id = row.target.id;
+      const payload = { name: "reviewed" };
+      yield* store.resolve(OUTBOX_SCOPE, intentId, rev, {
+        kind: "contacts.update",
+        scope: SCOPE,
+        id,
+        previousKey: row.requestKey,
+        payload,
+        base: body(id, rev),
+      });
+      const after = yield* store.outbox(OUTBOX_SCOPE);
+      const changed = Option.getOrNull(
+        Arr.findFirst(after, (candidate) => candidate.id === intentId),
+      );
+      if (!Equal.equals(changed?.payload, payload)) return yield* diverged("review lost payload");
+    } else yield* store.resolve(OUTBOX_SCOPE, intentId, rev === 0 ? null : rev);
     yield* settle;
   });
 
@@ -749,6 +769,10 @@ const witness = (name: string) =>
 
 const WITNESSES: ReadonlyArray<readonly [string, string]> = [
   ["ChainedCreate", "an edit behind a pending create drains after it, with its id and revision"],
+  [
+    "Reviewed",
+    "a reviewed stale edit binds its replacement to the observed revision and a fresh key",
+  ],
   ["LostUpdateStale", "a lost-reply update retries with If-Match and lands Stale, applied once"],
   ["CrashResend", "after a crash mid-send the other tab recovers the create and resends its key"],
   ["Unconfirmed", "a create first sent 22 h ago without a reply turns Unconfirmed, not resent"],

@@ -29,7 +29,7 @@ import {
   updateSync,
 } from "../../src/app/sync";
 import { SignOutConsent, SyncIndicator } from "../../src/app/sync.etsx";
-import { init, Navigate } from "../../src/main.etsx";
+import { init, Navigate, update } from "../../src/main.etsx";
 import type { Markup } from "../../src/ui/html";
 import {
   anonymous,
@@ -443,7 +443,7 @@ describe("sync status", () => {
     ]);
   });
 
-  test("Stale rows offer only discard; Blocked rows also offer a retry", async () => {
+  test("Stale contact rows link to review and offer discard; Blocked rows also offer a retry", async () => {
     const row = (state: SyncIntent["state"]): SyncIntent => ({
       scope: { _tag: "Workspace", workspaceId: DEMO_WORKSPACE.id },
       intentId: state,
@@ -458,6 +458,11 @@ describe("sync status", () => {
       sync: { ...base.sync, status, panelOpen: true, intents: [row("Stale"), row("Blocked")] },
     };
     const html = await renderHtml((send) => SyncIndicator({ model, ctx, send }));
+    const path = `/w/${WS}/contacts/${CONTACT.id}?mode=edit`;
+    expect(html).toContain(`href="${path}"`);
+    const routed = update(model, Message.ChangedUrl({ path })).model;
+    expect(routed.sync.panelOpen).toBe(false);
+    expect(routed.sync.status.attention).toBe(2);
     expect(Str.split(html, ">Discard<")).toHaveLength(3);
     expect(Str.split(html, ">Try again<")).toHaveLength(2);
     expect(html).not.toContain('data-slot="sync-hidden"');
