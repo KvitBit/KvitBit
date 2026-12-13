@@ -1133,3 +1133,77 @@ test("a workspace update during a refresh loads the newer template once the firs
   expect(final.model.name).toBe(name);
   expect(final.commands ?? []).toHaveLength(0);
 });
+
+for (const notice of ["before edit", "during save"] as const) {
+  for (const first of ["load", "save"] as const) {
+    test(`cache notice ${notice} survives autosave when the ${first} settles first`, async () => {
+      const route: Templates.Route = { _tag: "Template", ws: WS, id: TPL_ID, tab: "template" };
+      const ctx = ctxFor({ route, locale: "en" });
+      const update = (model: Templates.Model, message: Templates.Message) =>
+        Templates.update(model, message, ctx);
+      const loaded = (seq: number) =>
+        Templates.Message.Loaded({
+          seq,
+          data: {
+            activeTemplate: sampleTemplate,
+            templates: [sampleTemplate],
+            contacts: [],
+            sourceDoc: null,
+          },
+        });
+      const open = update(Templates.init(route, ctx).model, loaded(1));
+      const refresh = update(open.model, Templates.Message.CacheChanged());
+      const initial =
+        notice === "before edit"
+          ? update(refresh.model, Templates.Message.CacheChanged())
+          : refresh;
+      const name = "First device save";
+      const edited = update(initial.model, Templates.Message.ChangedName({ value: name }));
+      const saving = update(edited.model, Templates.Message.BlurredTemplateForm());
+      const saved = {
+        ...sampleTemplate,
+        revision: 3,
+        name,
+        input: { ...sampleTemplate.input, name },
+      };
+      const wire = await Effect.runPromise(
+        Schema.encodeEffect(Schema.toCodecJson(TemplateViewData))(saved),
+      );
+      const receipt = await runCommand({
+        commands: saving.commands,
+        fetch: () => Response.json(wire),
+      });
+      expect(receipt._tag).toBe("TemplateAutosaveConfirmed");
+      const pending =
+        notice === "during save" ? update(saving.model, Templates.Message.CacheChanged()) : saving;
+      const midway = update(pending.model, first === "load" ? loaded(2) : receipt);
+      expect(midway.model.name).toBe(name);
+      expect(midway.commands ?? []).toHaveLength(0);
+      const settled = update(midway.model, first === "load" ? receipt : loaded(2));
+      expect(settled.model.name).toBe(name);
+      expect(settled.model.templateAutosave.status._tag).toBe("Saved");
+      const newerName = "Second device save";
+      const newer = {
+        ...saved,
+        revision: 4,
+        name: newerName,
+        input: { ...saved.input, name: newerName },
+      };
+      const newerWire = await Effect.runPromise(
+        Schema.encodeEffect(Schema.toCodecJson(TemplateViewData))(newer),
+      );
+      const reply = await runCommand({
+        commands: settled.commands?.slice(0, 1),
+        fetch: (request) =>
+          Response.json(
+            Str.endsWith("/templates")(new URL(request.url).pathname)
+              ? [newerWire]
+              : { items: [], nextCursor: null },
+          ),
+      });
+      const final = update(settled.model, reply);
+      expect(final.model.name).toBe(newerName);
+      expect(final.commands ?? []).toHaveLength(0);
+    });
+  }
+}

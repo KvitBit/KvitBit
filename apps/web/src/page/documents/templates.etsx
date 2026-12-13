@@ -895,7 +895,6 @@ const hydrateTemplateForm = (
     manualTemplate: 0,
     manualSchedule: 0,
     cacheRefresh: false,
-    refreshQueued: false,
     templateAutosave: Autosave.init(),
     scheduleAutosave: Autosave.init(),
   };
@@ -1468,11 +1467,11 @@ const updateImpl = (
   const loaded = Remote.dataOf(model.data);
   if (awaitingFormData(model) && formEdit.test(message._tag)) return { model };
 
-  return Message.match(message, {
-    Loaded: (reply) => finishRefresh(model, ws, onLoaded(model, ws, reply)),
-    Failed: (reply) => finishRefresh(model, ws, onLoadFailed(model, ctx, reply)),
+  const result = Message.match(message, {
+    Loaded: (reply) => onLoaded(model, ws, reply),
+    Failed: (reply) => onLoadFailed(model, ctx, reply),
     ClickedRetry: () => onClickedRetry(ws, model, route, true),
-    CacheChanged: () => refreshTemplate(model, ws),
+    CacheChanged: () => ({ model: { ...model, refreshQueued: true } }),
     RunsLoaded: (reply) => onRunsLoaded(model, reply),
     RunsFailed: ({ seq, failure }) => ({
       model: { ...model, runs: Remote.fail(model.runs, seq, failure), runsLoadingMore: false },
@@ -1513,6 +1512,7 @@ const updateImpl = (
       },
     }),
   } satisfies MessageHandlers<Message, PageReturn<Model, Message>>);
+  return finishRefresh(ws, result);
 };
 
 const hasPendingEdits = (model: Model) =>
@@ -1524,29 +1524,31 @@ const hasPendingEdits = (model: Model) =>
     ({ status }) => status._tag !== "Clean" && status._tag !== "Saved",
   );
 
-const refreshTemplate = (model: Model, ws: PageContext["workspace"]) => {
-  const { route } = model;
-  if (ws === null || model.pendingDestination !== null || hasPendingEdits(model)) return { model };
-  if (route._tag === "Template" && route.id === "new") return { model };
-  if (Remote.isPending(model.data)) return { model: { ...model, refreshQueued: true } };
-  return onClickedRetry(ws, model, route, true, "networkFirst");
-};
-
-// A lookup can change while the same command is still fetching contacts.
-// Collapse those notices into one read after the current reply settles.
+// A lookup can change during a load or a save. Keep one notice until both
+// have settled and the editor can accept a newer revision without losing input.
 const finishRefresh = (
-  previous: Model,
   ws: PageContext["workspace"],
   result: PageReturn<Model, Message>,
 ): PageReturn<Model, Message> => {
-  if (!previous.refreshQueued || Remote.isPending(result.model.data)) return result;
-  const model = { ...result.model, refreshQueued: false };
+  const { model } = result;
+  if (!model.refreshQueued) return result;
+  const { route, data } = model;
+  const cleared = { ...model, refreshQueued: false };
   if (
-    result.outMessage !== undefined ||
-    (model.data._tag === "Failed" && !model.data.failure.retryable)
+    ws === null ||
+    model.pendingDestination !== null ||
+    (route._tag === "Template" && route.id === "new") ||
+    result.outMessage?._tag === "Navigate" ||
+    (data._tag === "Failed" && !data.failure.retryable)
   )
-    return { ...result, model };
-  return refreshTemplate(model, ws);
+    return { ...result, model: cleared };
+  if (Remote.isPending(data) || hasPendingEdits(model)) return result;
+  const refresh = reloadTemplates(ws, cleared, route, true, "networkFirst");
+  return {
+    ...result,
+    model: refresh.model,
+    commands: [...(result.commands ?? []), ...refresh.commands],
+  };
 };
 
 const onLoadFailed = (
@@ -1645,6 +1647,16 @@ const onClickedRetry = (
   if (ws === null) return { model };
   if (model.pendingDestination !== null)
     return validateDestination(model, ws.id, model.pendingDestination);
+  return reloadTemplates(ws, model, route, cacheRefresh, policy);
+};
+
+const reloadTemplates = (
+  ws: NonNullable<PageContext["workspace"]>,
+  model: Model,
+  route: Route,
+  cacheRefresh: boolean,
+  policy: "networkFirst" | "serverOnly",
+) => {
   const data = Remote.load(model.data);
   const withRuns = reloadRuns({ ...model, data, cacheRefresh }, ws);
   return {
