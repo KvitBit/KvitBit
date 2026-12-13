@@ -409,6 +409,12 @@ Commit verification and digest updates separately from product fixes.
 
 ## Coverage record
 
+- At `3e442176c` the cache and session models and replays, retention, resume,
+  sign-ins and outbox checks remain in sync. Failed snapshot redaction retries
+  the existing cache-only wipe without changing outbox or session transitions.
+  The separate workspace marker, peer warning and offline read block are outside
+  TLC and covered by the two-tab deletion regression in `views.test.ts`.
+
 - Sync commit `fb5823a97` integrates the atomic coverage read from
   `d4eb02d95` with saved views. Updated the cache replay to retain the
   view invalidation cases alongside the resumed detail cases. The cache,
