@@ -211,7 +211,8 @@ const readReport = Effect.fnUntraced(function* (
       const docs = yield* source.documents(workspaceId, { ...period, field: "issuedOn" });
       const rows = yield* source.expenses(workspaceId, { ...period, field: "issuedOn" });
       const regimes = yield* source.taxRegimes(workspaceId);
-      return Compute.profit(docs, rows, regimes, period);
+      const incomplete = yield* source.incompleteExpenses(workspaceId);
+      return { ...Compute.profit(docs, rows, regimes, period), incomplete };
     }
     case "cashflow": {
       const value_1 = yield* source.payments(workspaceId, period);
@@ -226,7 +227,8 @@ const readReport = Effect.fnUntraced(function* (
       const docs = yield* source.documents(workspaceId, { ...period, field: "taxPoint" });
       const rows = yield* source.expenses(workspaceId, { ...period, field: "taxPoint" });
       const regimes = yield* source.taxRegimes(workspaceId);
-      return Compute.vatSummary(docs, rows, regimes, period);
+      const incomplete = yield* source.incompleteExpenses(workspaceId);
+      return { ...Compute.vatSummary(docs, rows, regimes, period), incomplete };
     }
   }
 });

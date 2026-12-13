@@ -1,0 +1,47 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "a9335811-b799-455a-8762-c7195d08ae17",
+  "prevIds": [
+    "b0d4f133-656f-4be8-823c-b5cdf0b6a96c"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "sync_watermarks",
+        "view_seq"
+      ],
+      "writes": [
+        "s|col|public.sync_watermarks.view_seq",
+        "n|col|public.sync_watermarks.view_seq",
+        "e|col|public.sync_watermarks.view_seq"
+      ],
+      "reads": [
+        "n|tbl|public.sync_watermarks",
+        "n|sch|public"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sync_watermarks",
+        "name": "view_seq",
+        "type": "bigint",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

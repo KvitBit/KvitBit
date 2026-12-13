@@ -241,12 +241,65 @@ describe("Sync.changes over module writes", () => {
     ]);
     const paged = EffectArray.flatMap(pages, (p) => [...p.changes]);
     expect(paged).toEqual([...all.changes]);
-    expect(pages[0]?.nextCursor).toBe("1.2");
+    expect(pages[0]?.nextCursor).toBe("1.2.0");
     expect(pages[2]?.nextCursor).toBe(all.nextCursor);
-    expect(head).toEqual({ changes: [], nextCursor: "1.5", hasMore: false, tag: "5.1" });
+    expect(pages[0]?.viewTag).toBeUndefined();
+    expect(pages[2]?.viewTag).toBe("6");
+    expect(head).toEqual({
+      changes: [],
+      nextCursor: "1.5.6",
+      hasMore: false,
+      tag: "5.1.6",
+      viewTag: "6",
+    });
     expect(caughtUp).toEqual(head);
     expect(EffectArray.map(next.changes, (e) => [e.seq, e.op])).toEqual([[6, "upsert"]]);
-    expect(next.nextCursor).toBe("1.6");
+    expect(next.nextCursor).toBe("1.6.7");
+    expect(next.viewTag).toBe("7");
+  });
+
+  test("projection changes wake probes and advance without replaying feed entries", async () => {
+    const exit = await runCore(
+      account(),
+      Effect.gen(function* () {
+        const owner = yield* openWorkspace("Alfa s.r.o.");
+        yield* asCaller(owner, saveContact(owner, "A"));
+        const store = yield* CoreStore;
+        const sync = yield* makeSync.pipe(
+          Effect.provideService(CoreStore, {
+            ...store,
+            changes: {
+              ...store.changes,
+              snapshot: (workspaceId, collections) =>
+                Effect.map(store.changes.snapshot(workspaceId, collections), (snapshot) => ({
+                  ...snapshot,
+                  viewTag: "2",
+                })),
+            },
+          }),
+        );
+        return yield* asCaller(
+          owner,
+          Effect.gen(function* () {
+            const probe = yield* sync.changes(owner, {
+              collections: ["contacts"],
+              cursor: "1.1.1",
+              limit: 0,
+            });
+            const page = yield* sync.changes(owner, {
+              collections: ["contacts"],
+              cursor: "1.1.1",
+            });
+            return { probe, page };
+          }),
+        );
+      }),
+    );
+    const { probe, page } = successOf(exit);
+    expect(probe).toMatchObject({ nextCursor: "1.1.1", hasMore: true, tag: "1.1.2" });
+    expect(probe.viewTag).toBeUndefined();
+    expect(page.changes).toHaveLength(0);
+    expect(page).toMatchObject({ nextCursor: "1.1.2", hasMore: false, viewTag: "2" });
   });
 
   test("a malformed, foreign or ahead cursor is Invalid{page.cursor_mismatch}", async () => {
@@ -279,7 +332,7 @@ describe("Sync.changes over module writes", () => {
       }),
     );
     const { head, results } = successOf(exit);
-    expect(head).toBe("1.1");
+    expect(head).toBe("1.1.2");
     for (const result of results) {
       const error = failureOf(result);
       expect(error).toEqual(cursorMismatch);
@@ -297,7 +350,11 @@ describe("Sync.changes access", () => {
         const sync = yield* makeSync.pipe(
           Effect.provideService(CoreStore, {
             ...store,
-            changes: { ...store.changes, watermark: () => Effect.fail(StoreUnavailable.make({})) },
+            changes: {
+              ...store.changes,
+              snapshot: () => Effect.fail(StoreUnavailable.make({})),
+              watermark: () => Effect.fail(StoreUnavailable.make({})),
+            },
           }),
         );
         return {
@@ -333,7 +390,7 @@ describe("Sync.changes access", () => {
     );
     const { pages, systemPage } = successOf(exit);
     for (const page of [...pages, systemPage]) {
-      expect(page.tag).toBe("1.15");
+      expect(page.tag).toBe("1.15.2");
       expect(page.changes).toHaveLength(1);
     }
   });
@@ -373,7 +430,7 @@ describe("Sync.changes access", () => {
     );
     const { page, documents, mixed, reversed, empty, tag } = successOf(exit);
     expect(EffectArray.map(page.changes, (e) => e.collection)).toEqual(["contacts"]);
-    expect(page.tag).toBe("1.1");
+    expect(page.tag).toBe("1.1.3");
     const errors = [failureOf(documents), failureOf(mixed), failureOf(empty), failureOf(tag)];
     for (const error of errors) expect(error).toMatchObject({ _tag: "Forbidden" });
     const reversedError = failureOf(reversed);

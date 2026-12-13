@@ -225,6 +225,7 @@ const changesPage = (page: ChangeFeedPage, response: ObservedResponse | null): C
     revision,
   })),
   nextCursor: page.nextCursor,
+  viewTag: page.viewTag,
   hasMore: page.hasMore,
   tag: tagOf(response) ?? strongTag(page.tag),
 });

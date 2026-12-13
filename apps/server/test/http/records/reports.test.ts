@@ -168,6 +168,7 @@ describe("reports group", () => {
     expect(vat.status).toBe(200);
     expect(await vat.json()).toEqual({
       report: "vat_summary",
+      incomplete: 0,
       period,
       output: [
         {

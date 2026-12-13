@@ -65,6 +65,8 @@ export const ProfitRow = Schema.Struct({
 });
 export const ProfitView = Schema.Struct({
   report: Schema.Literal("profit"),
+  /** Added by the report service. A missing count means coverage is unknown. */
+  incomplete: Schema.optionalKey(Schema.Int),
   period: Period,
   rows: Schema.Array(ProfitRow),
   totals: Schema.Struct({ revenue: Money, expenses: Money, profit: Money }),
@@ -120,6 +122,8 @@ export type VatLine = typeof VatLine.Type;
 
 export const VatSummaryView = Schema.Struct({
   report: Schema.Literal("vat_summary"),
+  /** Added by the report service. A missing count means coverage is unknown. */
+  incomplete: Schema.optionalKey(Schema.Int),
   period: Period,
   /** Issued documents, Payment Tax Documents and Credit Notes (Final Invoice advances netted), plus self-assessed reverse charge on Expenses. */
   output: Schema.Array(VatLine),

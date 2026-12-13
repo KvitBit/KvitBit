@@ -83,12 +83,16 @@ const sampleRecent = Effect.runSync(
 describe("Dashboard page (Screen 08)", () => {
   const route: Dashboard.Route = { _tag: "Dashboard", ws: WS };
 
-  const renderLoaded = (locale: "cs" | "en", data: DashboardView) => {
+  const renderLoaded = (
+    locale: "cs" | "en",
+    data: DashboardView,
+    snapshotAt: number | null = null,
+  ) => {
     const ctx = ctxFor({ route, locale });
     const initial = Dashboard.init(route, ctx).model;
     const { model } = Dashboard.update(
       initial,
-      Dashboard.Message.LoadedDashboard({ seq: 1, data }),
+      Dashboard.Message.LoadedDashboard({ seq: 1, data, snapshotAt }),
       ctx,
     );
     const send = createSend<Dashboard.Message>(Symbol("DashboardTest"));
@@ -123,6 +127,13 @@ describe("Dashboard page (Screen 08)", () => {
     expect(cs.html).toContain("Zaznamenána platba k 2026-0041");
     expect(cs.html).toContain("2026-0041 zobrazeno");
     expect(cs.html).toContain("2026-0041 odesláno");
+  });
+
+  test("labels an offline dashboard with its last confirmed time", async () => {
+    const { html } = await renderLoaded("en", sampleDashboard, Date.parse("2026-12-13T10:15:00Z"));
+    expect(html).toContain('role="status"');
+    expect(html).toContain("Last confirmed");
+    expect(html).toContain("2026");
   });
 
   test("renders the empty lists and keeps the overdue documents link and checklist", async () => {

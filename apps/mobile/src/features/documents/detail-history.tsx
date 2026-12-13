@@ -19,6 +19,7 @@ export function DetailHistory({
         state={historyRemote.state}
         onRetry={historyRemote.reload}
         loading={<ListSkeleton rows={3} showLeading={false} label={t("common.state.loading")} />}
+        cachedNotice={true}
       >
         {(entries) =>
           entries.length === 0 ? (

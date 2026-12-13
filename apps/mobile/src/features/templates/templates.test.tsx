@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 import {
   IsoDate,
   TemplateId,
+  type TemplateView,
   WorkspaceId,
   WorkspaceSlug,
   type WorkspaceSummary,
@@ -13,11 +14,14 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Rec from "effect/Record";
+import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { act, type ReactElement } from "react";
 import { makeSessionApiRunner } from "../../runtime/api-client-runtime";
 import { ApiProvider } from "../../runtime/api-provider-view";
 import { ApiContext, type ApiRunner } from "../../runtime/api-runtime";
+import { makeAuthFetch } from "../../session/auth-http";
+import { type Session, SessionContext } from "../../session/session-context";
 import { SessionProvider } from "../../session/session-provider";
 import { backButtonsAt } from "../../testing/back-buttons";
 import { clientRoot, waitForRender } from "../../testing/client-root";
@@ -41,6 +45,8 @@ import {
   scheduleStateOf,
   templateFormFromView,
 } from "./model";
+import type { useTemplateActions } from "./template-actions";
+import type { TemplateFormActionsProbeState } from "./template-actions.test-probe";
 
 mock.module("expo-router", () => ({
   ...expoRouterStandIn(),
@@ -54,9 +60,9 @@ mock.module("expo-router", () => ({
 
 const { TemplatesListScreen } = await import("./templates-list-screen");
 const { TemplateDetailScreen } = await import("./template-detail-screen");
-const { TemplateActionsProbe } = await import("./template-actions.test-probe");
-
-import type { useTemplateActions } from "./template-actions";
+const { TemplateActionsProbe, TemplateFormActionsProbe } = await import(
+  "./template-actions.test-probe"
+);
 
 const WS_ID = WorkspaceId.make("01937c7a-0000-7000-8000-000000000001");
 const TPL_1 = TemplateId.make("01937c7a-0000-7000-8000-000000000401");
@@ -113,6 +119,73 @@ const activeTemplateWire = {
     pausedError: null,
   },
 };
+
+const refreshedTemplateWire: TemplateView = {
+  ...activeTemplateWire,
+  name: "Updated elsewhere",
+  revision: 3,
+  input: {
+    ...activeTemplateWire.input,
+    name: "Updated elsewhere",
+    due: { inDays: 60 },
+  },
+};
+
+const decodeTemplateWrite = Schema.decodeUnknownOption(
+  Schema.Struct({
+    name: Schema.String,
+    due: Schema.optional(Schema.Struct({ inDays: Schema.Int })),
+  }),
+);
+
+const makeTemplateUpdateServer = (initial: TemplateView) => {
+  let template = initial;
+  const updates: Array<{ readonly ifMatch: string | null; readonly payload: unknown }> = [];
+  const server = Bun.serve({
+    port: 0,
+    fetch: async (req) => {
+      const { pathname } = new URL(req.url);
+      if (!Str.endsWith(`/templates/${TPL_1}`)(pathname) || req.method !== "PUT") {
+        return Response.json({ _tag: "NotFound" }, { status: 404 });
+      }
+      const payload: unknown = await req.json();
+      const ifMatch = req.headers.get("if-match");
+      updates.push({ ifMatch, payload });
+      if (ifMatch !== `"${template.revision}"`) {
+        return Response.json(
+          { _tag: "PreconditionFailed", currentRevision: template.revision },
+          { status: 412 },
+        );
+      }
+      const decoded = decodeTemplateWrite(payload);
+      if (Option.isNone(decoded)) return Response.json({ _tag: "Invalid" }, { status: 400 });
+      template = {
+        ...template,
+        revision: template.revision + 1,
+      };
+      return Response.json(template);
+    },
+  });
+  return { server, updates };
+};
+
+const templateTestSession = (origin: string): Session => ({
+  state: {
+    status: "signed-in",
+    user: {
+      id: "template-test-user",
+      name: "Template test",
+      email: "template@example.test",
+      emailVerified: true,
+    },
+    token: "tok",
+  },
+  origin,
+  auth: makeAuthFetch(origin, () => "tok"),
+  signedIn: async () => true,
+  refresh: async () => undefined,
+  clear: async () => undefined,
+});
 
 const pausedTemplateWire = {
   ...activeTemplateWire,
@@ -301,6 +374,53 @@ describe("templates screens and API integration", () => {
     </TestProviders>
   );
 
+  const withTemplateActions = (origin: string, node: ReactElement) => (
+    <TestProviders overlay={recordedOverlay()}>
+      <SessionContext.Provider value={templateTestSession(origin)}>
+        <ApiProvider token="tok" origin={origin}>
+          <WorkspaceProvider
+            workspace={WORKSPACE}
+            workspaces={[WORKSPACE]}
+            reload={() => undefined}
+          >
+            {node}
+          </WorkspaceProvider>
+        </ApiProvider>
+      </SessionContext.Provider>
+    </TestProviders>
+  );
+
+  const createTemplateActionsProbe = (testRoot: ReturnType<typeof clientRoot>, origin: string) => {
+    let state: TemplateFormActionsProbeState | null = null;
+    const render = (loaded: NonNullable<ReturnType<typeof decodeTemplate>>) =>
+      testRoot.render(
+        withTemplateActions(
+          origin,
+          <TemplateFormActionsProbe
+            templateId={TPL_1}
+            loaded={loaded}
+            sink={(next) => {
+              state = next;
+            }}
+          />,
+        ),
+      );
+    const current = () => {
+      if (state === null) throw new Error("Template forms did not render");
+      return state;
+    };
+    return { render, current };
+  };
+
+  const editTemplateName = (probe: ReturnType<typeof createTemplateActionsProbe>, name: string) =>
+    act(() => {
+      const forms = probe.current().forms;
+      const next = { ...forms.form, name };
+      forms.formRef.current = next;
+      forms.setForm(next);
+      forms.markBodyDirty();
+    });
+
   test("phones reach templates from More, so the list offers Back; the wide rail lists it", () => {
     expect(backButtonsAt(390, <TemplatesListScreen />, within)).toBe(1);
     expect(backButtonsAt(600, <TemplatesListScreen />, within)).toBe(0);
@@ -332,6 +452,122 @@ describe("templates screens and API integration", () => {
       label: "scheduled template actions",
     });
     expect(controls()[0]?.getAttribute("testid")).toBe("template-apply");
+  });
+
+  test("an older write acknowledgement preserves a newer synchronized template", async () => {
+    const local = {
+      ...activeTemplateWire,
+      name: "Local edit",
+      revision: 3,
+      input: { ...activeTemplateWire.input, name: "Local edit" },
+    };
+    const newer = {
+      ...local,
+      name: "Updated from another device",
+      revision: 4,
+      input: { ...local.input, name: "Updated from another device" },
+    };
+    const pendingWrite = Promise.withResolvers<void>();
+    let current = activeTemplateWire;
+    let writeRevision: string | null | undefined;
+    const delayedServer = Bun.serve({
+      port: 0,
+      fetch: async (req) => {
+        const url = new URL(req.url);
+        if (req.method === "PUT") {
+          writeRevision = req.headers.get("if-match");
+          current = local;
+          await pendingWrite.promise;
+          return Response.json(local);
+        }
+        if (Str.endsWith("/changes")(url.pathname))
+          return Response.json({
+            changes: [],
+            nextCursor: "0",
+            hasMore: false,
+            tag: "v1",
+            viewTag: "0",
+          });
+        if (Str.endsWith("/lookups")(url.pathname)) {
+          const tag = String(current.revision);
+          return Response.json({
+            ...(await lookupResponse({ templates: [current] }).json()),
+            templates:
+              url.searchParams.get("templates") === tag
+                ? { _tag: "Current" }
+                : { _tag: "Fresh", tag, value: [current] },
+          });
+        }
+        return Response.json({ items: [], nextCursor: null });
+      },
+    });
+    const api = makeSessionApiRunner({
+      origin: delayedServer.url.origin,
+      credentials: sessionCookie,
+      acceptLanguage: () => "en",
+      userId: "template-test-owner",
+    });
+    const field = () => root.container().querySelector('[testid="template-name"]');
+    const apply = () => root.container().querySelector('[testid="template-apply"]');
+    const conflict = () => Str.includes("Someone else changed")(root.container().textContent ?? "");
+    const overlay = recordedOverlay();
+    try {
+      await api.store((store) => store.lookup({ kind: "templates", workspaceId: WS_ID }));
+      await api.session((session) => session.sync(WS_ID));
+      await root.render(
+        <ApiContext.Provider value={api}>
+          <SessionContext.Provider value={templateTestSession(delayedServer.url.origin)}>
+            <TestProviders overlay={overlay}>
+              <WorkspaceProvider
+                workspace={WORKSPACE}
+                workspaces={[WORKSPACE]}
+                reload={() => undefined}
+              >
+                <TemplateDetailScreen id={TPL_1} />
+              </WorkspaceProvider>
+            </TestProviders>
+          </SessionContext.Provider>
+        </ApiContext.Provider>,
+      );
+      await waitForRender({
+        check: () => field()?.getAttribute("value") === activeTemplateWire.name,
+        attempts: 150,
+        label: "initial value",
+      });
+      await act(() => {
+        nativeHandler(field(), "onChangeText")(local.name);
+      });
+      await act(() => {
+        nativeHandler(apply(), "onPress")();
+      });
+      await waitForRender({
+        check: () => writeRevision !== undefined,
+        attempts: 150,
+        label: "write in flight",
+      });
+      expect(writeRevision).toBe('"2"');
+      current = newer;
+      await act(async () => {
+        await api.session((session) => session.sync(WS_ID));
+      });
+      await waitForRender({ check: conflict, attempts: 150, label: "cross-device conflict" });
+      expect(field()?.getAttribute("value")).toBe(local.name);
+      await act(() => {
+        pendingWrite.resolve();
+      });
+      await waitForRender({
+        check: () => overlay.toasts.length > 0,
+        attempts: 150,
+        label: "write acknowledged",
+      });
+      expect(field()?.getAttribute("value")).toBe(newer.name);
+      expect(conflict()).toBe(false);
+    } finally {
+      pendingWrite.resolve();
+      await root.render(null);
+      await api.dispose();
+      delayedServer.stop(true);
+    }
   });
 
   for (const [tab, testId, original, edit, latest] of [
@@ -394,6 +630,9 @@ describe("templates screens and API integration", () => {
           attempts: 150,
           label: "initial draft",
         });
+        await act(() => {
+          nativeHandler(field(), "onChangeText")(edit);
+        });
         current = {
           ...pausedTemplateWire,
           revision: 3,
@@ -409,10 +648,7 @@ describe("templates screens and API integration", () => {
           attempts: 150,
           label: "concurrent update",
         });
-        expect(value()).toBe(original);
-        await act(() => {
-          nativeHandler(field(), "onChangeText")(edit);
-        });
+        expect(value()).toBe(edit);
         await act(() => {
           nativeHandler(field(), "onBlur")();
         });
@@ -650,6 +886,130 @@ describe("templates screens and API integration", () => {
       expect(scheduleIfMatches).toEqual(['"4"', '"5"']);
     } finally {
       trailingServer.stop(true);
+    }
+  });
+
+  test("refreshes a clean template body and revision together before saving", async () => {
+    const initial = decodeTemplate(activeTemplateWire);
+    const refreshed = decodeTemplate(refreshedTemplateWire);
+    if (initial === null || refreshed === null) throw new Error("Expected decoded templates");
+    const fixture = makeTemplateUpdateServer(refreshedTemplateWire);
+    const probe = createTemplateActionsProbe(root, fixture.server.url.origin);
+
+    try {
+      await probe.render(initial);
+      await waitForRender({
+        check: () => probe.current().forms.baseLoaded?.revision === 2,
+        attempts: 100,
+        label: "the initial template revision",
+      });
+      await probe.render(refreshed);
+      await waitForRender({
+        check: () =>
+          probe.current().forms.baseLoaded?.revision === 3 &&
+          probe.current().forms.form.name === "Updated elsewhere" &&
+          probe.current().forms.form.dueInDays === "60",
+        attempts: 100,
+        label: "the refreshed template form and revision",
+      });
+      await act(() => probe.current().actions.save());
+      await waitForRender({ check: () => fixture.updates.length === 1, attempts: 100 });
+
+      const update = fixture.updates[0];
+      if (update === undefined) throw new Error("Template update was not captured");
+      const payload = decodeTemplateWrite(update.payload);
+      expect(update.ifMatch).toBe('"3"');
+      expect(Option.isSome(payload) && payload.value.name).toBe("Updated elsewhere");
+      expect(Option.isSome(payload) && payload.value.due).toEqual({ inDays: 60 });
+      await waitForRender({
+        check: () => probe.current().forms.baseLoaded?.revision === 4,
+        attempts: 100,
+      });
+      // A list read dispatched before the save completes arrives after its receipt.
+      await probe.render(initial);
+      expect(probe.current().forms.baseLoaded?.revision).toBe(4);
+      expect(probe.current().forms.form.dueInDays).toBe("60");
+    } finally {
+      await root.render(null);
+      fixture.server.stop(true);
+    }
+  });
+
+  test("keeps a dirty manual template form on its previous revision through refresh", async () => {
+    const initial = decodeTemplate(activeTemplateWire);
+    const refreshed = decodeTemplate(refreshedTemplateWire);
+    if (initial === null || refreshed === null) throw new Error("Expected decoded templates");
+    const fixture = makeTemplateUpdateServer(refreshedTemplateWire);
+    const probe = createTemplateActionsProbe(root, fixture.server.url.origin);
+
+    try {
+      await probe.render(initial);
+      await waitForRender({
+        check: () => probe.current().forms.baseLoaded?.revision === 2,
+        attempts: 100,
+        label: "the initial template revision",
+      });
+      editTemplateName(probe, "My local draft");
+      await probe.render(refreshed);
+      await waitForRender({
+        check: () =>
+          probe.current().forms.baseLoaded?.revision === 2 &&
+          probe.current().forms.form.name === "My local draft",
+        attempts: 100,
+        label: "the retained manual draft and revision",
+      });
+      await act(() => probe.current().actions.save());
+      await waitForRender({ check: () => fixture.updates.length === 1, attempts: 100 });
+
+      const update = fixture.updates[0];
+      if (update === undefined) throw new Error("Template update was not captured");
+      const payload = decodeTemplateWrite(update.payload);
+      expect(update.ifMatch).toBe('"2"');
+      expect(Option.isSome(payload) && payload.value.name).toBe("My local draft");
+    } finally {
+      await root.render(null);
+      fixture.server.stop(true);
+    }
+  });
+
+  test("keeps a dirty autosaved template form on its previous revision through refresh", async () => {
+    const initial = decodeTemplate(activeTemplateWire);
+    const refreshed = decodeTemplate(refreshedTemplateWire);
+    if (initial === null || refreshed === null) throw new Error("Expected decoded templates");
+    const fixture = makeTemplateUpdateServer(refreshedTemplateWire);
+    const probe = createTemplateActionsProbe(root, fixture.server.url.origin);
+
+    try {
+      await probe.render(initial);
+      await waitForRender({
+        check: () => probe.current().forms.baseLoaded?.revision === 2,
+        attempts: 100,
+        label: "the initial template revision",
+      });
+      editTemplateName(probe, "My autosave draft");
+      await probe.render(refreshed);
+      await waitForRender({
+        check: () =>
+          probe.current().forms.baseLoaded?.revision === 2 &&
+          probe.current().forms.form.name === "My autosave draft",
+        attempts: 100,
+        label: "the retained autosave draft and revision",
+      });
+      await act(() => {
+        const autosave = probe.current().actions.templateAutosave;
+        autosave.markDirty("text");
+        autosave.flush();
+      });
+      await waitForRender({ check: () => fixture.updates.length === 1, attempts: 150 });
+
+      const update = fixture.updates[0];
+      if (update === undefined) throw new Error("Template autosave was not captured");
+      const payload = decodeTemplateWrite(update.payload);
+      expect(update.ifMatch).toBe('"2"');
+      expect(Option.isSome(payload) && payload.value.name).toBe("My autosave draft");
+    } finally {
+      await root.render(null);
+      fixture.server.stop(true);
     }
   });
 });

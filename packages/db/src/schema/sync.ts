@@ -23,6 +23,8 @@ export const syncWatermarks = pgTable("sync_watermarks", {
     .primaryKey()
     .references(() => workspaces.id, { onDelete: "cascade" }),
   seq: bigint("seq", { mode: "number" }).notNull(),
+  /** Contentless invalidation version for Workspace views outside the entity change feed. */
+  viewSeq: bigint("view_seq", { mode: "number" }).notNull().default(0),
 });
 
 /**

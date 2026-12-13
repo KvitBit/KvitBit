@@ -1,4 +1,4 @@
-import { UiSchema } from "@effect/ui";
+import { Subscription, UiSchema } from "@effect/ui";
 /**
  * Screen 12 — Invoice Templates & Recurring Schedules: lists, Template editor, Recurring Schedule
  * editor with cadence/issueAs/autoSend, pause/resume, Run history & failed-run attention.
@@ -21,12 +21,14 @@ import {
 } from "@kvitbit/domain";
 import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
 import { I18n } from "@kvitbit/ui-port";
+import { CachedCollection, snapshotTime } from "@kvitbit/ui-port/local";
 import { Autosave, type AutosaveInput } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 import type * as Types from "effect/Types";
 import { Failure, lookupStrict } from "../../app/api";
@@ -38,9 +40,11 @@ import {
   autosaveGate,
 } from "../../app/autosave";
 import { AutosaveStatus } from "../../app/autosave-view.etsx";
+import { CachedReadNotice } from "../../app/cached-read-notice.etsx";
 import { type PageCommand, apiCommand as storeCommand } from "../../app/commands";
 import { type Copy, copy, textOf, translator } from "../../app/i18n";
 import { Intent_ } from "../../app/intent";
+import { localCacheChanges } from "../../app/local-cache-subscription";
 import {
   type MessageHandlers,
   type PageContext,
@@ -629,6 +633,7 @@ type TemplateLineForm = typeof TemplateLineForm.Type;
 const RunsPage = Schema.Struct({
   items: Schema.Array(RecurringRunView),
   nextCursor: Schema.NullOr(Schema.String),
+  confirmedAt: Schema.NullOr(Schema.Int),
 });
 type RunsPage = typeof RunsPage.Type;
 
@@ -665,6 +670,10 @@ export const Model = Schema.Struct({
   // UI state
   archiveDialogOpen: Schema.Boolean,
   busy: Schema.Boolean,
+  manualTemplate: Schema.Int,
+  manualSchedule: Schema.Int,
+  cacheRefresh: Schema.Boolean,
+  refreshQueued: Schema.Boolean,
   templateAutosave: AutosaveModel,
   scheduleAutosave: AutosaveModel,
   pendingDestination: Schema.NullOr(Schema.String),
@@ -680,6 +689,7 @@ export const Message = UiSchema.TaggedEnum({
   Failed: { seq: Remote.Seq, failure: Failure },
   ClickedRetry: {},
   RunsLoaded: { seq: Remote.Seq, page: RunsPage, append: Schema.Boolean },
+  CacheChanged: {},
   RunsFailed: { seq: Remote.Seq, failure: Failure },
   ClickedRetryRuns: {},
   ClickedLoadMoreRuns: {},
@@ -731,6 +741,9 @@ export const Message = UiSchema.TaggedEnum({
     toast: Schema.String,
     navigateTo: Schema.optionalKey(Schema.String),
     reload: Schema.Boolean,
+    confirmed: Schema.optional(TemplateViewData),
+    savedTemplate: Schema.optionalKey(Schema.Int),
+    savedSchedule: Schema.optionalKey(Schema.Int),
   },
   MutationFailed: { failure: Failure },
 });
@@ -829,7 +842,11 @@ const loadRunsCommand = (
     (page): Message =>
       Message.RunsLoaded({
         seq,
-        page: { items: page.items, nextCursor: page.nextCursor },
+        page: {
+          items: page.items,
+          nextCursor: page.nextCursor,
+          confirmedAt: snapshotTime(page) ?? null,
+        },
         append: cursor !== null,
       }),
     (failure): Message => Message.RunsFailed({ seq, failure }),
@@ -875,6 +892,9 @@ const hydrateTemplateForm = (
     endOn: tpl.schedule?.endOn ?? "",
     issueAs: tpl.schedule?.issueAs ?? tpl.input.kind,
     autoSend: tpl.schedule?.autoSend ?? false,
+    manualTemplate: 0,
+    manualSchedule: 0,
+    cacheRefresh: false,
     templateAutosave: Autosave.init(),
     scheduleAutosave: Autosave.init(),
   };
@@ -935,6 +955,10 @@ const initImpl = (route: Route, ctx: PageContext): PageReturn<Model, Message> =>
     autoSend: false,
     archiveDialogOpen: false,
     busy: false,
+    manualTemplate: 0,
+    manualSchedule: 0,
+    cacheRefresh: false,
+    refreshQueued: false,
     templateAutosave: Autosave.init(),
     scheduleAutosave: Autosave.init(),
     pendingDestination: null,
@@ -1028,7 +1052,7 @@ const buildSchedulePayload = (model: Model) => {
 };
 
 const replaceTemplateInData = (data: Model["data"], saved: TemplateViewData): Model["data"] => {
-  if (data._tag !== "Loaded") return data;
+  if (data._tag !== "Loaded" && data._tag !== "Refreshing") return data;
   return {
     ...data,
     data: {
@@ -1173,7 +1197,8 @@ const scheduleTemplateEdit = (
   input: AutosaveInput,
 ): PageReturn<Model, Message> => {
   const existing = canAutosaveTemplate(loaded);
-  if (ws === null || existing === null) return { model };
+  if (ws === null || existing === null)
+    return { model: { ...model, manualTemplate: model.manualTemplate + 1 } };
   return applyTemplateAutosaveStep(
     model,
     ws.id,
@@ -1189,7 +1214,8 @@ const scheduleScheduleEdit = (
   input: AutosaveInput,
 ): PageReturn<Model, Message> => {
   const existing = canAutosaveSchedule(loaded);
-  if (ws === null || existing === null) return { model };
+  if (ws === null || existing === null)
+    return { model: { ...model, manualSchedule: model.manualSchedule + 1 } };
   return applyScheduleAutosaveStep(
     model,
     ws.id,
@@ -1441,12 +1467,11 @@ const updateImpl = (
   const loaded = Remote.dataOf(model.data);
   if (awaitingFormData(model) && formEdit.test(message._tag)) return { model };
 
-  return Message.match(message, {
+  const result = Message.match(message, {
     Loaded: (reply) => onLoaded(model, ws, reply),
-    Failed: ({ seq, failure }) => ({
-      model: { ...model, data: Remote.fail(model.data, seq, failure) },
-    }),
-    ClickedRetry: () => onClickedRetry(ws, model, route),
+    Failed: (reply) => onLoadFailed(model, ctx, reply),
+    ClickedRetry: () => onClickedRetry(ws, model, route, true),
+    CacheChanged: () => ({ model: { ...model, refreshQueued: true } }),
     RunsLoaded: (reply) => onRunsLoaded(model, reply),
     RunsFailed: ({ seq, failure }) => ({
       model: { ...model, runs: Remote.fail(model.runs, seq, failure), runsLoadingMore: false },
@@ -1487,7 +1512,69 @@ const updateImpl = (
       },
     }),
   } satisfies MessageHandlers<Message, PageReturn<Model, Message>>);
+  return finishRefresh(ws, result);
 };
+
+const hasPendingEdits = (model: Model) =>
+  model.busy ||
+  model.manualTemplate > 0 ||
+  model.manualSchedule > 0 ||
+  Arr.some(
+    [model.templateAutosave, model.scheduleAutosave],
+    ({ status }) => status._tag !== "Clean" && status._tag !== "Saved",
+  );
+
+// A lookup can change during a load or a save. Keep one notice until both
+// have settled and the editor can accept a newer revision without losing input.
+const finishRefresh = (
+  ws: PageContext["workspace"],
+  result: PageReturn<Model, Message>,
+): PageReturn<Model, Message> => {
+  const { model } = result;
+  if (!model.refreshQueued) return result;
+  const { route, data } = model;
+  const cleared = { ...model, refreshQueued: false };
+  if (
+    ws === null ||
+    model.pendingDestination !== null ||
+    (route._tag === "Template" && route.id === "new") ||
+    result.outMessage?._tag === "Navigate" ||
+    (data._tag === "Failed" && !data.failure.retryable)
+  )
+    return { ...result, model: cleared };
+  if (Remote.isPending(data) || hasPendingEdits(model)) return result;
+  const refresh = reloadTemplates(ws, cleared, route, true, "networkFirst");
+  return {
+    ...result,
+    model: refresh.model,
+    commands: [...(result.commands ?? []), ...refresh.commands],
+  };
+};
+
+const onLoadFailed = (
+  model: Model,
+  ctx: PageContext,
+  { seq, failure }: Extract<Message, { readonly _tag: "Failed" }>,
+) => {
+  const data = Remote.fail(model.data, seq, failure);
+  // A transient refresh failure must leave pending writes their confirmed editor baseline.
+  if (
+    data !== model.data &&
+    model.data._tag === "Refreshing" &&
+    model.pendingDestination === null &&
+    failure.retryable &&
+    hasPendingEdits(model)
+  ) {
+    return {
+      model: { ...model, data: Remote.succeed(model.data, seq, model.data.data) },
+      outMessage: Intent_.toast(textOf(translator(ctx.locale), failure.text)),
+    };
+  }
+  return { model: { ...model, data } };
+};
+
+const isOlderTemplate = (current: TemplateViewData | null, incoming: TemplateViewData | null) =>
+  current !== null && incoming?.id === current.id && incoming.revision < current.revision;
 
 const onLoaded = (
   model: Model,
@@ -1501,6 +1588,14 @@ const onLoaded = (
       model: { ...model, data: nextData, pendingDestination: null, busy: false },
       outMessage: Intent_.navigate(model.pendingDestination),
     };
+  }
+  // An offline refresh may return the snapshot from before the last confirmed write.
+  if (
+    model.data._tag === "Refreshing" &&
+    (isOlderTemplate(model.data.data.activeTemplate, data.activeTemplate) ||
+      (model.cacheRefresh && hasPendingEdits(model)))
+  ) {
+    return { model: { ...model, data: { _tag: "Loaded", seq, data: model.data.data } as const } };
   }
   let next: Model = { ...model, data: nextData };
   if (data.activeTemplate !== null) {
@@ -1542,15 +1637,31 @@ const validateDestination = (
   return { model: { ...model, busy: true, data, pendingDestination }, commands: [command] };
 };
 
-const onClickedRetry = (ws: PageContext["workspace"], model: Model, route: Route) => {
+const onClickedRetry = (
+  ws: PageContext["workspace"],
+  model: Model,
+  route: Route,
+  cacheRefresh = false,
+  policy: "networkFirst" | "serverOnly" = "serverOnly",
+) => {
   if (ws === null) return { model };
   if (model.pendingDestination !== null)
     return validateDestination(model, ws.id, model.pendingDestination);
+  return reloadTemplates(ws, model, route, cacheRefresh, policy);
+};
+
+const reloadTemplates = (
+  ws: NonNullable<PageContext["workspace"]>,
+  model: Model,
+  route: Route,
+  cacheRefresh: boolean,
+  policy: "networkFirst" | "serverOnly",
+) => {
   const data = Remote.load(model.data);
-  const withRuns = reloadRuns({ ...model, data }, ws);
+  const withRuns = reloadRuns({ ...model, data, cacheRefresh }, ws);
   return {
     model: withRuns.model,
-    commands: [loadCommand(ws.id, route, Remote.seqOf(data), "serverOnly"), ...withRuns.commands],
+    commands: [loadCommand(ws.id, route, Remote.seqOf(data), policy), ...withRuns.commands],
   };
 };
 
@@ -1598,7 +1709,12 @@ const onSubmittedTemplate = (
                   tab: tabAfterCreate(route),
                 })
               : undefined;
-          const result = { toast: txt(ctx.locale, "toastSaved"), reload: existing !== null };
+          const result = {
+            toast: txt(ctx.locale, "toastSaved"),
+            reload: existing !== null,
+            confirmed: saved,
+            savedTemplate: model.manualTemplate,
+          };
           return Message.MutationSucceeded(
             nav === undefined ? result : { ...result, navigateTo: nav },
           );
@@ -1658,9 +1774,11 @@ const onSubmittedSchedule = (
             headers: ifMatch(existing.revision),
             payload,
           }),
-        (): Message =>
+        (saved): Message =>
           Message.MutationSucceeded({
+            confirmed: readTemplate(saved),
             toast: txt(ctx.locale, "toastScheduleSaved"),
+            savedSchedule: model.manualSchedule,
             reload: true,
           }),
         (failure): Message => Message.MutationFailed({ failure }),
@@ -1688,8 +1806,9 @@ const onClickedRemoveSchedule = (
             params: { workspaceId: ws.id, templateId: existing.id },
             headers: ifMatch(existing.revision),
           }),
-        (): Message =>
+        (saved): Message =>
           Message.MutationSucceeded({
+            confirmed: readTemplate(saved),
             toast: txt(ctx.locale, "toastScheduleRemoved"),
             reload: true,
           }),
@@ -1759,24 +1878,55 @@ const onGotTemplateUseKey = (
   return useTemplate(model, ws.id, model.pendingUse.templateId, key);
 };
 
+const continueScheduleEdit = (
+  model: Model,
+  ws: NonNullable<PageContext["workspace"]>,
+  savedSchedule: number | undefined,
+): PageReturn<Model, Message> => {
+  // The first save creates the schedule. Edits made during that write now belong to autosave.
+  if (savedSchedule === undefined || model.manualSchedule === 0) return { model };
+  return scheduleScheduleEdit(
+    { ...model, manualSchedule: 0 },
+    ws,
+    Remote.dataOf(model.data),
+    "text",
+  );
+};
+
 const onMutationSucceeded = (
   model: Model,
   ws: PageContext["workspace"],
   route: Route,
-  { toast, navigateTo, reload }: Extract<Message, { readonly _tag: "MutationSucceeded" }>,
+  {
+    toast,
+    navigateTo,
+    reload,
+    confirmed,
+    savedTemplate,
+    savedSchedule,
+  }: Extract<Message, { readonly _tag: "MutationSucceeded" }>,
 ) => {
-  const nextBase: Model = { ...model, busy: false, formError: null };
+  const nextBase: Model = {
+    ...model,
+    busy: false,
+    formError: null,
+    data: confirmed === undefined ? model.data : replaceTemplateInData(model.data, confirmed),
+    manualTemplate: savedTemplate === model.manualTemplate ? 0 : model.manualTemplate,
+    manualSchedule: savedSchedule === model.manualSchedule ? 0 : model.manualSchedule,
+  };
   if (navigateTo !== undefined && ws !== null) {
     return validateDestination(nextBase, ws.id, navigateTo);
   }
   if (reload && ws !== null) {
-    const nextData = Remote.load(model.data);
-    const withRuns = reloadRuns({ ...nextBase, data: nextData }, ws);
+    const pending = continueScheduleEdit(nextBase, ws, savedSchedule);
+    const nextData = Remote.load(pending.model.data);
+    const withRuns = reloadRuns({ ...pending.model, data: nextData, cacheRefresh: true }, ws);
     return {
       model: withRuns.model,
       commands: [
         loadCommand(ws.id, route, Remote.seqOf(nextData), "serverOnly"),
         ...withRuns.commands,
+        ...(pending.commands ?? []),
       ],
       outMessage: Intent_.toast(toast),
     };
@@ -1805,8 +1955,13 @@ const onRunsLoaded = (
   { seq, page, append }: Extract<Message, { readonly _tag: "RunsLoaded" }>,
 ) => {
   const existing = Remote.dataOf(model.runs)?.items ?? [];
+  const existingConfirmedAt = Remote.dataOf(model.runs)?.confirmedAt ?? null;
   const data: RunsPage = append
-    ? { items: [...existing, ...page.items], nextCursor: page.nextCursor }
+    ? {
+        items: [...existing, ...page.items],
+        nextCursor: page.nextCursor,
+        confirmedAt: existingConfirmedAt ?? page.confirmedAt,
+      }
     : page;
   return {
     model: { ...model, runs: Remote.succeed(model.runs, seq, data), runsLoadingMore: false },
@@ -1844,101 +1999,108 @@ export const title: {
   (model: Model, ctx: PageContext): string;
 } = Fn.dual(2, titleImpl);
 
-const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
+type TemplateRoute = Extract<Route, { readonly _tag: "Template" }>;
+
+const templateTabBar = (
+  route: TemplateRoute,
+  locale: PageContext["locale"],
+  slug: TemplateRoute["ws"],
+  runsPage: RunsPage | undefined,
+): ReadonlyArray<Markup> => {
+  if (route.id === "new") return [];
+  const runLabel =
+    runsPage === undefined
+      ? txt(locale, "tabRuns")
+      : `${txt(locale, "tabRuns")} (${runsPage.items.length}${runsPage.nextCursor === null ? "" : "+"})`;
+  return [
+    <Tabs
+      label={txt(locale, "tabsLabel")}
+      selected={route.tab}
+      items={[
+        {
+          id: "template",
+          label: txt(locale, "tabTemplate"),
+          href: href({ _tag: "Template", ws: slug, id: route.id, tab: "template" }),
+        },
+        {
+          id: "schedule",
+          label: txt(locale, "tabSchedule"),
+          href: href({ _tag: "Template", ws: slug, id: route.id, tab: "schedule" }),
+        },
+        {
+          id: "runs",
+          label: runLabel,
+          href: href({ _tag: "Template", ws: slug, id: route.id, tab: "runs" }),
+        },
+      ]}
+    />,
+  ];
+};
+
+const templateActiveTab = (
+  route: TemplateRoute,
+  model: Model,
+  send: Send<Message>,
+  locale: PageContext["locale"],
+  slug: TemplateRoute["ws"],
+  loaded: typeof TemplatesData.Type | undefined,
+  existing: TemplateViewData | null,
+  runsPage: RunsPage | undefined,
+): Markup => {
+  if (route.id === "new") return renderTemplateForm(send, locale, model, loaded, true);
+  switch (route.tab) {
+    case "schedule":
+      return renderScheduleTab(send, locale, model, existing);
+    case "runs":
+      return (
+        <div class={ui.stack}>
+          <CachedReadNotice locale={locale} confirmedAt={runsPage?.confirmedAt ?? null} />
+          {renderRunsTab(send, locale, slug, model)}
+        </div>
+      );
+    case "template":
+      return renderTemplateForm(send, locale, model, loaded, false);
+  }
+};
+
+const renderTemplateDetailPage = (
+  model: Model,
+  ctx: PageContext,
+  send: Send<Message>,
+  workspace: NonNullable<PageContext["workspace"]>,
+  loaded: typeof TemplatesData.Type | undefined,
+): Markup => {
   const { locale } = ctx;
-
-  const ws = ctx.workspace;
   const route = model.route;
-  if (ws === null) {
-    return (
-      <Page>
-        <Banner text={sharedCopy(locale, "noWorkspace")} tone="error" />
-      </Page>
-    );
-  }
-  const slug = ws.slug;
-  const loaded = Remote.dataOf(model.data);
-
-  if (model.data._tag === "Failed") {
-    return renderTemplatesFailure(send, locale, model.data.failure);
-  }
-
-  if (model.pendingDestination !== null) {
-    return (
-      <Page>
-        <SkeletonTemplateCards cards={3} />
-      </Page>
-    );
-  }
-
-  // --- List view (/w/:ws/templates) ---
-  if (route._tag === "Templates") {
-    return renderTemplateList(send, locale, model, ws, loaded);
-  }
-
-  // --- Detail/Editor view (/w/:ws/templates/:id) ---
+  if (route._tag !== "Template") return renderTemplateList(send, locale, model, workspace, loaded);
   const isNew = route.id === "new";
   const existing = loaded?.activeTemplate ?? null;
   const runsPage = Remote.dataOf(model.runs);
-
-  const tabBar = isNew
-    ? []
-    : [
-        <Tabs
-          label={txt(locale, "tabsLabel")}
-          selected={route.tab}
-          items={[
-            {
-              id: "template",
-              label: txt(locale, "tabTemplate"),
-              href: href({ _tag: "Template", ws: slug, id: route.id, tab: "template" }),
-            },
-            {
-              id: "schedule",
-              label: txt(locale, "tabSchedule"),
-              href: href({ _tag: "Template", ws: slug, id: route.id, tab: "schedule" }),
-            },
-            {
-              id: "runs",
-              label:
-                runsPage === undefined
-                  ? txt(locale, "tabRuns")
-                  : `${txt(locale, "tabRuns")} (${runsPage.items.length}${runsPage.nextCursor === null ? "" : "+"})`,
-              href: href({ _tag: "Template", ws: slug, id: route.id, tab: "runs" }),
-            },
-          ]}
-        />,
-      ];
-
-  const templateTab = renderTemplateForm(send, locale, model, loaded, isNew);
-
-  const scheduleTab = renderScheduleTab(send, locale, model, existing);
-
-  const runsTab = renderRunsTab(send, locale, slug, model);
-
-  // A new template has no schedule or runs yet; `tab=schedule` only picks the tab opened after save.
-  const activeTab = isNew
-    ? templateTab
-    : route.tab === "schedule"
-      ? scheduleTab
-      : route.tab === "runs"
-        ? runsTab
-        : templateTab;
+  const tabBar = templateTabBar(route, locale, workspace.slug, runsPage);
+  const activeTab = templateActiveTab(
+    route,
+    model,
+    send,
+    locale,
+    workspace.slug,
+    loaded,
+    existing,
+    runsPage,
+  );
+  const pageTitle = isNew
+    ? txt(locale, "newTemplate")
+    : model.name === ""
+      ? txt(locale, "listTitle")
+      : model.name;
 
   return (
     <Page>
       <PageHeader
-        title={
-          isNew
-            ? txt(locale, "newTemplate")
-            : model.name === ""
-              ? txt(locale, "listTitle")
-              : model.name
-        }
+        title={pageTitle}
         actions={[
           <LinkButton
             label={txt(locale, "backToList")}
-            href={href({ _tag: "Templates", ws: slug })}
+            href={href({ _tag: "Templates", ws: workspace.slug })}
             variant="ghost"
           />,
         ]}
@@ -1953,8 +2115,33 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup =
   );
 };
 
-const awaitingFormData = ({ data, route }: Model) =>
-  data._tag === "Refreshing" ||
+const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
+  const workspace = ctx.workspace;
+  if (workspace === null) {
+    return (
+      <Page>
+        <Banner text={sharedCopy(ctx.locale, "noWorkspace")} tone="error" />
+      </Page>
+    );
+  }
+  if (model.data._tag === "Failed") {
+    return renderTemplatesFailure(send, ctx.locale, model.data.failure);
+  }
+  const loaded = Remote.dataOf(model.data);
+  if (model.pendingDestination !== null) {
+    return (
+      <Page>
+        <SkeletonTemplateCards cards={3} />
+      </Page>
+    );
+  }
+  if (model.route._tag === "Templates") {
+    return renderTemplateList(send, ctx.locale, model, workspace, loaded);
+  }
+  return renderTemplateDetailPage(model, ctx, send, workspace, loaded);
+};
+const awaitingFormData = ({ data, route, cacheRefresh }: Model) =>
+  (data._tag === "Refreshing" && !cacheRefresh) ||
   (data._tag === "Loading" &&
     route._tag === "Template" &&
     (route.id !== "new" || route.from !== undefined));
@@ -1963,6 +2150,17 @@ export const view: {
   (ctx: PageContext, send: Send<Message>): (model: Model) => Markup;
   (model: Model, ctx: PageContext, send: Send<Message>): Markup;
 } = Fn.dual(3, viewImpl);
+
+export const subscriptions = ({ workspace }: PageContext) =>
+  workspace === null
+    ? []
+    : [
+        Subscription.make("templates-cache", workspace.id, (workspaceId) =>
+          Stream.map(localCacheChanges(workspaceId, CachedCollection.literals), () =>
+            Message.CacheChanged(),
+          ),
+        ),
+      ];
 
 const renderArchiveDialog = (model: Model, send: Send<Message>, locale: PageContext["locale"]) =>
   model.archiveDialogOpen

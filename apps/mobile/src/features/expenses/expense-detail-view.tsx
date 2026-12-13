@@ -246,6 +246,7 @@ function ExpensePayments({
       {writable && props.showPaymentForm && <ExpensePaymentForm detail={detail} {...props} />}
       <RemoteView
         state={paymentsRemote.state}
+        cachedNotice={true}
         onRetry={paymentsRemote.reload}
         loading={<ListSkeleton rows={2} showLeading={false} label={t("common.state.loading")} />}
       >

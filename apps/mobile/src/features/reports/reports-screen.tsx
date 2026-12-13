@@ -1,5 +1,5 @@
 import type { ExportFormat, ReportGroupBy } from "@kvitbit/api-contract";
-import type { ReportKind, WorkspaceId } from "@kvitbit/domain/contract";
+import type { ReportKind, WorkspaceId, WorkspaceSummary } from "@kvitbit/domain/contract";
 import { describeError } from "@kvitbit/ui-port/api";
 import { formatDate } from "@kvitbit/ui-port/format";
 import type { OnlineClient } from "@kvitbit/ui-port/local";
@@ -51,33 +51,69 @@ export function ReportsScreen(props: {
   readonly initialPeriod?: Period;
 }) {
   const { workspace } = useWorkspace();
-  const { t, locale } = useI18n();
-
   const [period, setPeriod] = useState<Period>(() => props.initialPeriod ?? currentMonthPeriod());
   const [groupBy, setGroupBy] = useState<ReportGroupBy>("month");
   const [exportOpen, setExportOpen] = useState(false);
+  const effectiveGroupBy = reportGrouping(props.report, groupBy);
+  const queryKey = `${workspace.id}:${props.report}:${period}:${effectiveGroupBy ?? ""}`;
+
+  return (
+    <ReportsQueryScreen
+      key={queryKey}
+      workspace={workspace}
+      report={props.report}
+      period={period}
+      effectiveGroupBy={effectiveGroupBy}
+      exportOpen={exportOpen}
+      onSelectPeriod={setPeriod}
+      onSelectGroupBy={setGroupBy}
+      onSetExportOpen={setExportOpen}
+    />
+  );
+}
+
+function ReportsQueryScreen({
+  workspace,
+  report,
+  period,
+  effectiveGroupBy,
+  exportOpen,
+  onSelectPeriod,
+  onSelectGroupBy,
+  onSetExportOpen,
+}: {
+  readonly workspace: WorkspaceSummary;
+  readonly report: ReportKind;
+  readonly period: Period;
+  readonly effectiveGroupBy: ReportGroupBy | undefined;
+  readonly exportOpen: boolean;
+  readonly onSelectPeriod: (period: Period) => void;
+  readonly onSelectGroupBy: (groupBy: ReportGroupBy) => void;
+  readonly onSetExportOpen: (open: boolean) => void;
+}) {
+  const { t, locale } = useI18n();
 
   const range = useMemo(() => periodToRange(period), [period]);
   const presets = useMemo(() => periodPresets(), []);
   const previousPeriod = shiftPeriod(period, -1);
   const nextPeriod = shiftPeriod(period, 1);
 
-  const effectiveGroupBy = reportGrouping(props.report, groupBy);
-
-  const remote = useRemote(
-    useCallback(
+  const remote = useRemote({
+    call: useCallback(
       (client: OnlineClient) =>
         client.reports.run({
-          params: { workspaceId: workspace.id, report: props.report },
+          params: { workspaceId: workspace.id, report },
           query: {
             from: range.from,
             to: range.to,
             groupBy: effectiveGroupBy,
           },
         }),
-      [workspace.id, props.report, range.from, range.to, effectiveGroupBy],
+      [workspace.id, report, range.from, range.to, effectiveGroupBy],
     ),
-  );
+    workspaceId: workspace.id,
+    collections: ["contacts", "documents", "expenses", "priceListItems"],
+  });
 
   const selectReport = useCallback(
     (next: ReportKind) => {
@@ -93,9 +129,9 @@ export function ReportsScreen(props: {
 
   const groupChoices: ReadonlyArray<Choice<ReportGroupBy>> = useMemo(() => {
     const base: Array<ReportGroupBy> = ["month", "contact", "currency"];
-    if (props.report === "expenses") base.push("category");
+    if (report === "expenses") base.push("category");
     return Arr.map(base, (g) => ({ value: g, label: t(`enum.reportGroupBy.${g}`) }));
-  }, [props.report, t]);
+  }, [report, t]);
 
   const presetChoices: ReadonlyArray<Choice<Period>> = useMemo(
     () => [
@@ -115,14 +151,14 @@ export function ReportsScreen(props: {
         <IconButton
           icon={Download}
           label={t("reports.suite.export")}
-          onPress={() => setExportOpen(true)}
+          onPress={() => onSetExportOpen(true)}
           testID="report-export-open"
         />
       }
       onRefresh={remote.reload}
       refreshing={remote.state._tag === "Loading"}
     >
-      <SegmentedChoice value={props.report} choices={reportChoices} onChange={selectReport} />
+      <SegmentedChoice value={report} choices={reportChoices} onChange={selectReport} />
 
       <Card>
         <View className="flex-row items-center justify-between">
@@ -130,7 +166,7 @@ export function ReportsScreen(props: {
             icon={ChevronLeft}
             label={t("common.action.back")}
             disabled={previousPeriod === period}
-            onPress={() => setPeriod(previousPeriod)}
+            onPress={() => onSelectPeriod(previousPeriod)}
           />
           <View className="flex-1 items-center">
             <Text variant="titleMedium" numeric>
@@ -144,16 +180,16 @@ export function ReportsScreen(props: {
             icon={ChevronRight}
             label={t("common.action.next")}
             disabled={nextPeriod === period}
-            onPress={() => setPeriod(nextPeriod)}
+            onPress={() => onSelectPeriod(nextPeriod)}
           />
         </View>
-        <SegmentedChoice value={period} choices={presetChoices} onChange={setPeriod} />
+        <SegmentedChoice value={period} choices={presetChoices} onChange={onSelectPeriod} />
         {effectiveGroupBy !== undefined && (
           <SegmentedChoice
             label={t("reports.suite.groupBy")}
             value={effectiveGroupBy}
             choices={groupChoices}
-            onChange={setGroupBy}
+            onChange={onSelectGroupBy}
           />
         )}
       </Card>
@@ -161,18 +197,19 @@ export function ReportsScreen(props: {
       <RemoteView
         state={remote.state}
         onRetry={remote.reload}
+        cachedNotice={true}
         loading={<ListSkeleton rows={5} label={t("common.state.loading")} />}
       >
         {(raw) => (
-          <ReportBody data={decodeReportView(raw, props.report)} workspaceSlug={workspace.slug} />
+          <ReportBody data={decodeReportView(raw, report)} workspaceSlug={workspace.slug} />
         )}
       </RemoteView>
 
       <ReportExportModal
         visible={exportOpen}
-        onClose={() => setExportOpen(false)}
+        onClose={() => onSetExportOpen(false)}
         workspaceId={workspace.id}
-        report={props.report}
+        report={report}
         period={period}
         groupBy={effectiveGroupBy}
       />

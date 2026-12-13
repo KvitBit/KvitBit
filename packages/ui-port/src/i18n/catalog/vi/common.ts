@@ -72,6 +72,7 @@ export const common = {
   "common.state.saving": "Đang lưu…",
   "common.state.saved": "Đã lưu",
   "common.state.savedAt": "Đã lưu lúc {time}",
+  "common.state.lastConfirmedAt": "Xác nhận lần cuối lúc {time}",
   "common.state.unsaved": "Có thay đổi chưa lưu",
   "common.state.saveFailed": "Không thể lưu",
   "common.state.waitingToSync": "Đang chờ đồng bộ",

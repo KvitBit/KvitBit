@@ -129,12 +129,14 @@ export const TemplatesTable = defineCollection<TemplateRow>({
   name: "templates",
   entity: "Template",
   schema: TemplateRow,
+  view: true,
 });
 
 export const SchedulesTable = defineCollection<ScheduleRow>({
   name: "schedules",
   entity: "Schedule",
   schema: ScheduleRow,
+  view: true,
   unique: [
     {
       name: ONE_ATTACHED_PER_TEMPLATE,
@@ -148,6 +150,7 @@ export const ScheduleRunsTable = defineCollection<RunRow>({
   name: "schedule_runs",
   entity: "Schedule",
   schema: RunRow,
+  view: true,
   unique: [
     {
       name: RUN_PER_OCCURRENCE,

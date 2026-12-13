@@ -26,21 +26,20 @@ import {
 } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { NotificationBell } from "../notifications/notification-bell";
-import type { ReceivableDocumentRow } from "../reports/model";
 import { canManageInvitations } from "../settings/permissions";
 import { OverdueDocuments, RecentActivity, RecentDocuments } from "./dashboard-feeds";
 import { DashboardOverview } from "./dashboard-overview";
-import { loadOverdueDocuments, loadRecentDocuments, loadWorkspaceActivity } from "./data";
+import { loadRecentDocuments } from "./data";
 import {
   canWriteWorkspace,
-  type DashboardActivity,
   type DashboardPeriodPreset,
+  type DashboardPeriodRange,
   dashboardViewMode,
   periodRange,
   pragueToday,
+  projectRemote,
   type RecentDashboardDocuments,
 } from "./model";
-import { usePagedFeed } from "./paged-feed";
 
 export interface DashboardContentProps {
   readonly workspace: WorkspaceSummary;
@@ -49,12 +48,8 @@ export interface DashboardContentProps {
   readonly onSelectPreset: (preset: DashboardPeriodPreset) => void;
   readonly dashboard: Remote<DashboardView>;
   readonly onRetryDashboard: () => void;
-  readonly overdueDocs: Remote<ReadonlyArray<ReceivableDocumentRow>>;
-  readonly onRetryOverdue: () => void;
   readonly recentDocs: Remote<RecentDashboardDocuments>;
   readonly onRetryRecent: () => void;
-  readonly activity: Remote<ReadonlyArray<DashboardActivity>>;
-  readonly onRetryActivity: () => void;
   readonly hasExpenses: Remote<boolean>;
   readonly onNavigate: (route: Route) => void;
 }
@@ -65,10 +60,8 @@ function DashboardReadyBody(props: DashboardContentProps & { readonly isWide: bo
   const ws = workspace.slug;
   const refreshAfterDocumentAction = useCallback(() => {
     props.onRetryDashboard();
-    props.onRetryOverdue();
     props.onRetryRecent();
-    props.onRetryActivity();
-  }, [props.onRetryDashboard, props.onRetryOverdue, props.onRetryRecent, props.onRetryActivity]);
+  }, [props.onRetryDashboard, props.onRetryRecent]);
   const openReport = (report: ReportKind) =>
     onNavigate({ _tag: "Reports", ws, report, period: props.reportPeriod });
   const periodChoices: ReadonlyArray<Choice<DashboardPeriodPreset>> = useMemo(
@@ -86,8 +79,8 @@ function DashboardReadyBody(props: DashboardContentProps & { readonly isWide: bo
       workspace={workspace}
       canWrite={canWriteWorkspace(workspace)}
       onNavigate={onNavigate}
-      state={props.overdueDocs}
-      onRetry={props.onRetryOverdue}
+      state={projectRemote(props.dashboard, (data) => data.overdueDocuments)}
+      onRetry={props.onRetryDashboard}
       openReceivables={() => openReport("receivables")}
       onActionComplete={refreshAfterDocumentAction}
     />
@@ -106,8 +99,8 @@ function DashboardReadyBody(props: DashboardContentProps & { readonly isWide: bo
     <RecentActivity
       ws={ws}
       onNavigate={onNavigate}
-      state={props.activity}
-      onRetry={props.onRetryActivity}
+      state={projectRemote(props.dashboard, (data) => data.recentActivity)}
+      onRetry={props.onRetryDashboard}
     />
   );
   return (
@@ -212,12 +205,43 @@ export function DashboardScreen() {
 
 function WorkspaceDashboard({ workspace }: { readonly workspace: WorkspaceSummary }) {
   const [preset, setPreset] = useState<DashboardPeriodPreset>("this_month");
-  const visited = useRef<boolean>(false);
+  return <DashboardPeriod workspace={workspace} preset={preset} onSelectPreset={setPreset} />;
+}
+
+export function DashboardPeriod({
+  workspace,
+  preset,
+  onSelectPreset,
+}: Pick<DashboardContentProps, "workspace" | "preset" | "onSelectPreset">) {
   const today = useMemo(() => pragueToday(), []);
   const range = useMemo(() => periodRange(preset, today), [preset, today]);
+  const queryKey = `${workspace.id}:${range.from}:${range.to}`;
 
-  const dashboard = useRemote(
-    useCallback(
+  return (
+    <WorkspaceDashboardQuery
+      key={queryKey}
+      workspace={workspace}
+      preset={preset}
+      range={range}
+      onSelectPreset={onSelectPreset}
+    />
+  );
+}
+
+function WorkspaceDashboardQuery({
+  workspace,
+  preset,
+  range,
+  onSelectPreset,
+}: {
+  readonly workspace: WorkspaceSummary;
+  readonly preset: DashboardPeriodPreset;
+  readonly range: DashboardPeriodRange;
+  readonly onSelectPreset: (preset: DashboardPeriodPreset) => void;
+}) {
+  const visited = useRef<boolean>(false);
+  const dashboard = useRemote({
+    call: useCallback(
       (api: OnlineClient) =>
         api.reports.dashboard({
           params: inWorkspace(workspace.id),
@@ -225,15 +249,9 @@ function WorkspaceDashboard({ workspace }: { readonly workspace: WorkspaceSummar
         }),
       [workspace.id, range.from, range.to],
     ),
-  );
-
-  const overdueDocs = useRemote(
-    useCallback(
-      (api: OnlineClient) =>
-        loadOverdueDocuments({ api, workspaceId: workspace.id, query: { from: today, to: today } }),
-      [workspace.id, today],
-    ),
-  );
+    workspaceId: workspace.id,
+    collections: ["contacts", "documents", "expenses", "priceListItems"],
+  });
 
   const recentDocs = useScopedStoreRemote({
     call: useCallback(
@@ -244,35 +262,20 @@ function WorkspaceDashboard({ workspace }: { readonly workspace: WorkspaceSummar
     collections: ["documents"],
   });
 
-  const loadActivity = useCallback(
-    (store: LocalStoreShape) => loadWorkspaceActivity({ store, workspaceId: workspace.id }),
-    [workspace.id],
-  );
-  const activity = usePagedFeed({
-    load: loadActivity,
-    workspaceId: workspace.id,
-    collections: ["documents"],
-  });
-
   const hasExpenses = useExpensePresence(workspace);
 
-  const refreshing = Arr.some(
-    [dashboard.state, overdueDocs.state, recentDocs.state, hasExpenses.state],
-    (state) => RemoteOps.isBusy<unknown, unknown>(state),
+  const refreshing = Arr.some([dashboard.state, recentDocs.state, hasExpenses.state], (state) =>
+    RemoteOps.isBusy<unknown, unknown>(state),
   );
 
   const reloadDashboard = dashboard.reload;
-  const reloadOverdue = overdueDocs.reload;
   const reloadRecent = recentDocs.reload;
-  const reloadActivity = activity.reload;
   const reloadExpenses = hasExpenses.reload;
   const onRefresh = useCallback(() => {
     reloadDashboard();
-    reloadOverdue();
     reloadRecent();
     reloadExpenses();
-    reloadActivity();
-  }, [reloadDashboard, reloadOverdue, reloadRecent, reloadExpenses, reloadActivity]);
+  }, [reloadDashboard, reloadRecent, reloadExpenses]);
 
   useFocusEffect(
     useCallback(() => {
@@ -307,15 +310,11 @@ function WorkspaceDashboard({ workspace }: { readonly workspace: WorkspaceSummar
         workspace={workspace}
         preset={preset}
         reportPeriod={range.reportPeriod}
-        onSelectPreset={setPreset}
+        onSelectPreset={onSelectPreset}
         dashboard={dashboard.state}
         onRetryDashboard={reloadDashboard}
-        overdueDocs={overdueDocs.state}
-        onRetryOverdue={reloadOverdue}
         recentDocs={recentDocs.state}
         onRetryRecent={reloadRecent}
-        activity={activity.state}
-        onRetryActivity={reloadActivity}
         hasExpenses={hasExpenses.state}
         onNavigate={(route) => navigate(route)}
       />

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { brandColors, LOADER_VIEW_BOX } from "@kvitbit/brand";
+import { UiError } from "@kvitbit/ui-port/api";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import * as Str from "effect/String";
@@ -275,6 +276,21 @@ describe("ui kit", () => {
     );
     expect(progress?.props.accessibilityLabel).toBe("Skeleton");
     expect(find(tree, "ActivityIndicator")).toBeUndefined();
+  });
+
+  test("RemoteView hides stale live-only data after a failed reload", () => {
+    const tree = hostTree(
+      <RemoteView
+        state={{ _tag: "Failed", error: UiError.offline, stale: Option.some(["Old invitation"]) }}
+        loading={<ListSkeleton rows={2} label="Skeleton" />}
+        preserveStaleOnFailure={false}
+      >
+        {(invitations) => <ListRow title={invitations[0] ?? "Empty"} />}
+      </RemoteView>,
+      within,
+    );
+
+    expect(allText(tree)).not.toContain("Old invitation");
   });
 
   test("MarkLoader renders the Push-Fuse 2:1 mark with the active optical master ink", () => {

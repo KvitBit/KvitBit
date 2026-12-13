@@ -63,6 +63,7 @@ export function DetailPayments({ doc, paymentsRemote, ...props }: PaymentsProps)
         state={paymentsRemote.state}
         onRetry={paymentsRemote.reload}
         loading={<ListSkeleton rows={3} showLeading={false} label={t("common.state.loading")} />}
+        cachedNotice={true}
       >
         {(rawPayments) => <PaymentList {...props} rawPayments={rawPayments} />}
       </RemoteView>
