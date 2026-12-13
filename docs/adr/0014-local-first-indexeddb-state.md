@@ -29,6 +29,10 @@ Web, PWA and native use the same online facade. Draft and issued edits share a p
 | Write | Offline | Reason |
 |---|---|---|
 | Create, edit, or discard a draft document (no number yet) | Queued intent | The server revalidates and recomputes totals and VAT on replay |
+| Create a template, edit an unscheduled template, remove a schedule | Queued intent | Creates reuse a key. Template content and schedule removal share a revision and drain in order. Removal cannot stop an occurrence already due or running on the server. |
+| Mark a single notification read | Queued intent | The server checks the user and current membership and only changes an unread row. Repeating the same acknowledgement has no effect. |
+| Schedule or resume, edit scheduled content, archive or instantiate a template | Online only | Scheduling and resuming can wake issuance and delivery. A paused schedule may resume with edited content. Archive detaches without a revision check. Instantiation creates a document. |
+| Mark all read, connect, edit or remove external address books | Online only | Bulk acknowledgement would include unseen arrivals. External connections can carry credentials or change the live source of contact data. |
 | Create or edit a Contact | Queued intent | Revisioned record with no cross-record invariant |
 | Workspace settings (`updateSettings`), branding without images, account preferences | Queued intent | Revisioned records that feed no number, tax, or payment rule |
 | Expense photo or PDF capture on mobile | Queued intent | Keeps the section 6 job semantics; web keeps direct uploads |
@@ -37,7 +41,9 @@ Web, PWA and native use the same online facade. Draft and issued edits share a p
 | Issuing entity and Tax Regime, numbering series, bank accounts, branding images, notification preferences, contacts backend, closing a workspace | Online only | They feed numbering, VAT, or payment output, upload files, or switch a backend. `updateIssuingEntity` writes the entity and its tax regimes together |
 | Membership, roles, invitations, credentials | Online only | Policy runs on the server |
 
-The client refuses an online-only action while the document or `Workspace` it touches has undrained intents, so the server never issues from a state that lacks the user's queued edits. Decision 5 of the UI port contracts still applies to the online-only rows. Local `VatMath`, `Numbering`, and `PaymentQr` results remain previews (decision 4) and are never written to the confirmed store.
+The client refuses an online-only action while the template, document or `Workspace` it touches has undrained intents, so the server never issues from a state that lacks the user's queued edits. Decision 5 of the UI port contracts still applies to the online-only rows. Local `VatMath`, `Numbering`, and `PaymentQr` results remain previews (decision 4) and are never written to the confirmed store.
+
+A queued content edit reads the current template before replay, including after a user resolves a conflict. Any attached schedule stops the edit. Attaching one between that read and the write changes the template revision, so the server refuses the old If-Match. Schedule removal never posts a replacement rule or calls resume. A pending removal is a local request only. The server may continue running the schedule until it confirms removal.
 
 ### Confirmed state and the pending overlay
 
@@ -86,9 +92,9 @@ A workspace denial can arrive while IndexedDB is unavailable. Record pending cle
 
 ### Outbox intents
 
-An intent records its kind, the workspace (or, for account preferences, the user) pinned at creation, the target id, a UUIDv7 `requestKey` minted once and reused on every retry, the `expectedRevision` for updates, the payload, attempts, `firstSentAt`, state, and creation time. `firstSentAt` is persisted before the first send.
+An intent records its kind, the workspace (or, for account preferences and notification acknowledgements, the user) pinned at creation, the target id, a UUIDv7 `requestKey` minted once and reused on every retry, the `expectedRevision` for updates, the payload, attempts, `firstSentAt`, state, and creation time. `firstSentAt` is persisted before the first send.
 
-- **Ordering.** One drainer per workspace. Intents drain in creation order per revisioned aggregate: the document, the Contact, or the `Workspace` for settings and branding, which share `Workspace.revision`. An intent waits while an earlier one on the same aggregate is pending, blocked, or stale.
+- **Ordering.** One drainer per workspace. Intents drain in creation order per revisioned aggregate: the template and its schedule, the document, the Contact, or the `Workspace` for settings and branding, which share `Workspace.revision`. An intent waits while an earlier one on the same aggregate is pending, blocked, or stale.
 - **Chaining.** An intent after a queued create takes the server id from the create's reply. A chained update takes its `expectedRevision` from the confirmed reply of the intent before it; the drainer never sends a revision the server has not returned. Once sent, an intent's payload is frozen. When the user discards or resolves a blocked or stale head, the intents behind it move to `Stale`.
 - **Replies.**
   - 2xx writes the response into the cache and removes the intent.

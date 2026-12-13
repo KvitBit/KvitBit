@@ -303,7 +303,12 @@ export interface LocalRemoteShape {
     tags: Partial<Record<keyof WorkspaceLookups, string>>,
   ) => Effect.Effect<WorkspaceLookups, UiError>;
   readonly preferences: Effect.Effect<AccountPreferences, UiError>;
-  readonly send: (intent: Intent, targetId: string | null) => Effect.Effect<SendResult>;
+  /** Multi-request sends must recheck the session after a preflight read. */
+  readonly send: (
+    intent: Intent,
+    targetId: string | null,
+    stillCurrent?: Effect.Effect<boolean>,
+  ) => Effect.Effect<SendResult>;
   readonly list: <C extends CachedCollection>(
     workspaceId: string,
     collection: C,

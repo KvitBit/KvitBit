@@ -22,6 +22,7 @@ import {
   SegmentedChoice,
 } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
+import { PendingWrites } from "../shared/pending-writes";
 import {
   cadenceParts,
   decodeTemplate,
@@ -202,6 +203,7 @@ export function TemplatesListScreen() {
         <SegmentedChoice value={filter} choices={filterChoices} onChange={setFilter} />
       </View>
 
+      <PendingWrites workspaceId={workspace.id} />
       <RemoteView
         state={remote.state}
         onRetry={remote.reload}

@@ -152,6 +152,8 @@ export const Message = UiSchema.TaggedEnum({
   ClickedNotification: { id: NotificationId },
   ClickedMarkAllRead: {},
   MarkedRead: {},
+  QueuedMarkRead: {},
+  FailedMarkRead: { id: NotificationId },
   GotSyncStatus: { status: SyncStatus },
   ToggledSyncPanel: {},
   ClosedSyncPanel: {},

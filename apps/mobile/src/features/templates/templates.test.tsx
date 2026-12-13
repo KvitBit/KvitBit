@@ -42,6 +42,7 @@ import {
   occurrenceAt,
   previewOccurrences,
   type ScheduleFormState,
+  scheduleFormFromView,
   scheduleStateOf,
   templateFormFromView,
 } from "./model";
@@ -556,9 +557,9 @@ describe("templates screens and API integration", () => {
         pendingWrite.resolve();
       });
       await waitForRender({
-        check: () => overlay.toasts.length > 0,
+        check: () => overlay.toasts.length > 0 && field()?.getAttribute("value") === newer.name,
         attempts: 150,
-        label: "write acknowledged",
+        label: "write acknowledged and newer revision rendered",
       });
       expect(field()?.getAttribute("value")).toBe(newer.name);
       expect(conflict()).toBe(false);
@@ -763,6 +764,93 @@ describe("templates screens and API integration", () => {
     const key = await Effect.runPromise(uuidV7);
     expect(idempotencyHeaders(key)["idempotency-key"]).toBe(key);
   });
+
+  for (const [operation, expectedFeedback] of [
+    ["create", "Waiting to sync"],
+    ["update", "WaitingToSync"],
+    ["removeSchedule", "Waiting to sync"],
+    ["paused", "Failed"],
+  ] as const) {
+    test(`unavailable template server handles ${operation} without a false save`, async () => {
+      const unavailable = Bun.serve({
+        port: 0,
+        fetch: () => Response.json({ _tag: "Unavailable" }, { status: 503 }),
+      });
+      const origin = unavailable.url.origin;
+      const api = makeSessionApiRunner({
+        origin,
+        credentials: sessionCookie,
+        acceptLanguage: () => "en",
+        userId: `template-${operation}`,
+      });
+      const loaded = decodeTemplate(
+        operation === "paused"
+          ? pausedTemplateWire
+          : {
+              ...activeTemplateWire,
+              schedule: operation === "removeSchedule" ? activeTemplateWire.schedule : null,
+            },
+      );
+      if (loaded === null) throw new Error("Missing template");
+      const overlay = recordedOverlay();
+      let actions: ReturnType<typeof useTemplateActions> | undefined;
+      try {
+        await root.render(
+          <ApiContext.Provider value={api}>
+            <SessionContext.Provider value={templateTestSession(origin)}>
+              <TestProviders overlay={overlay}>
+                <WorkspaceProvider
+                  workspace={WORKSPACE}
+                  workspaces={[WORKSPACE]}
+                  reload={() => undefined}
+                >
+                  <TemplateActionsProbe
+                    templateId={operation === "create" ? null : loaded.id}
+                    loaded={loaded}
+                    formRef={{ current: templateFormFromView(loaded) }}
+                    scheduleFormRef={{
+                      current: scheduleFormFromView(
+                        loaded.schedule,
+                        loaded.kind,
+                        IsoDate.make("2026-11-01"),
+                      ),
+                    }}
+                    sink={(next) => {
+                      actions = next;
+                    }}
+                  />
+                </WorkspaceProvider>
+              </TestProviders>
+            </SessionContext.Provider>
+          </ApiContext.Provider>,
+        );
+        await act(() => {
+          if (operation === "create") actions?.save();
+          else if (operation === "removeSchedule") actions?.removeSchedule();
+          else actions?.templateAutosave.commitNow();
+        });
+        const status = () => actions?.templateAutosave.state.status._tag;
+        await waitForRender({
+          check: () =>
+            overlay.toasts.length > 0 || status() === "WaitingToSync" || status() === "Failed",
+          attempts: 200,
+          label: operation,
+        });
+        const rows = await api.store((store) =>
+          store.outbox({ _tag: "Workspace", workspaceId: WS_ID }),
+        );
+        if (rows._tag === "Err") throw new Error(rows.error._tag);
+        expect(Arr.map(rows.value, (row) => row.kind)).toEqual(
+          operation === "paused" ? [] : [`templates.${operation}`],
+        );
+        expect(overlay.toasts[0] ?? status()).toBe(expectedFeedback);
+      } finally {
+        await root.render(null);
+        await api.dispose();
+        unavailable.stop(true);
+      }
+    });
+  }
 
   test("trailing body and schedule autosave edits use the updated revision in If-Match", async () => {
     const loaded = decodeTemplate(activeTemplateWire);

@@ -14,7 +14,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
-import { request, responseText, site } from "./api";
+import { queuedWrite, request, responseText, settle, site } from "./api";
 import { apiCommand, type RunApi } from "./commands";
 import * as Remote from "./remote";
 import { Message, type Model, type NotificationsState } from "./root";
@@ -36,6 +36,8 @@ export type NotificationMessage = Extract<
       | "FailedInbox"
       | "ClickedNotification"
       | "ClickedMarkAllRead"
+      | "QueuedMarkRead"
+      | "FailedMarkRead"
       | "MarkedRead";
   }
 >;
@@ -53,6 +55,8 @@ export const NOTIFICATION_MESSAGES: ReadonlySet<Message["_tag"]> = new Set([
   "FailedInbox",
   "ClickedNotification",
   "ClickedMarkAllRead",
+  "QueuedMarkRead",
+  "FailedMarkRead",
   "MarkedRead",
 ]);
 
@@ -134,13 +138,30 @@ const cmdLoadNotices = () =>
     ),
   );
 
-const cmdLoadInbox = (seq: number, tab: NotificationsState["tab"]) =>
+const cmdLoadInbox = (seq: number, tab: NotificationsState["tab"], today: string) =>
   apiCommand(
     Message,
     "Notifications.List",
-    request(
-      (c) => c.notifications.list({ query: tab === "unread" ? { unread: "true" } : {} }),
-      (page): Message => Message.GotInbox({ seq, items: page.items }),
+    settle(
+      Effect.gen(function* () {
+        const store = yield* LocalStore;
+        const page = yield* store.online((c) =>
+          c.notifications.list({ query: tab === "unread" ? { unread: "true" } : {} }),
+        );
+        const rows = yield* store.outbox({ _tag: "Account" }).pipe(Effect.orElseSucceed(() => []));
+        const pending = new Set(
+          Arr.flatMap(rows, (row) =>
+            row.kind === "notifications.markRead" && row.state._tag !== "Blocked"
+              ? [row.payload]
+              : [],
+          ),
+        );
+        if (tab === "unread") return Arr.filter(page.items, (item) => !pending.has(item.id));
+        return Arr.map(page.items, (item) =>
+          item.readAt === null && pending.has(item.id) ? { ...item, readAt: today } : item,
+        );
+      }),
+      (items): Message => Message.GotInbox({ seq, items }),
       (failure): Message => Message.FailedInbox({ seq, failure }),
     ),
   );
@@ -149,10 +170,14 @@ const cmdMarkRead = (id: NotificationId) =>
   apiCommand(
     Message,
     "Notifications.MarkRead",
-    request(
-      (c) => c.notifications.markRead({ params: { id } }),
-      () => Message.MarkedRead(),
-      () => Message.MarkedRead(),
+    queuedWrite(
+      "notifications.markRead",
+      { id },
+      {
+        confirmed: (): Message => Message.MarkedRead(),
+        queued: (): Message => Message.QueuedMarkRead(),
+        failed: (): Message => Message.FailedMarkRead({ id }),
+      },
     ),
   );
 
@@ -189,7 +214,7 @@ const loadInbox = (model: Model, tab: NotificationsState["tab"]): NotificationsR
   const items = Remote.load(model.notifications.items);
   return {
     model: withState(model, { tab, items, inboxOpen: true }),
-    commands: [cmdLoadInbox(Remote.seqOf(items), tab)],
+    commands: [cmdLoadInbox(Remote.seqOf(items), tab, model.today)],
   };
 };
 
@@ -277,6 +302,19 @@ const updateInbox = (model: Model, message: NotificationMessage): NotificationsR
   }
 };
 
+const restoreUnread = (model: Model, id: NotificationId): NotificationsReturn => {
+  const { items, unread } = model.notifications;
+  if (items._tag !== "Loaded" && items._tag !== "Refreshing")
+    return { model, commands: [cmdPollUnread(null)] };
+  if (!Arr.some(items.data, (item) => item.id === id && item.readAt === model.today))
+    return { model };
+  const data = Arr.map(items.data, (item) => (item.id === id ? { ...item, readAt: null } : item));
+  return {
+    model: withState(model, { items: { ...items, data }, unread: unread + 1, etag: null }),
+    commands: [cmdPollUnread(null)],
+  };
+};
+
 const updateNotificationsImpl = (
   model: Model,
   message: NotificationMessage,
@@ -308,6 +346,10 @@ const updateNotificationsImpl = (
         model: withState(markLocal(model, "all"), { unread: 0 }),
         commands: [cmdMarkAllRead()],
       };
+    case "QueuedMarkRead":
+      return { model };
+    case "FailedMarkRead":
+      return restoreUnread(model, message.id);
     case "MarkedRead":
       return { model, commands: [cmdPollUnread(model.notifications.etag)] };
     default:

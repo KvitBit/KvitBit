@@ -1,16 +1,23 @@
 /**
  * Sending one queued intent (ADR-0014 "Outbox intents"): decode the stored payload with its
  * kind's schema, call the kind's endpoint (`Idempotency-Key` for creates, `If-Match` for the
- * rest) and classify the outcome. `send` never fails: every outcome is a `Reply`.
+ * revisioned changes) and classify the outcome. `send` never fails: every outcome is a `Reply`.
  */
 
-import { entityTag, IdempotencyKey } from "@kvitbit/api-contract";
-import { ContactId, DocumentId, WorkspaceId } from "@kvitbit/domain/contract";
+import { entityTag, IdempotencyKey, PreconditionFailed } from "@kvitbit/api-contract";
+import {
+  ContactId,
+  DocumentId,
+  NotificationId,
+  TemplateId,
+  WorkspaceId,
+} from "@kvitbit/domain/contract";
 import {
   emptyResponseCell,
   type ObservedResponse,
   ResponseObserver,
   toUiError,
+  UiError,
 } from "@kvitbit/ui-port/api";
 import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
 import {
@@ -38,6 +45,7 @@ type Sender = (
   api: KvitbitApiClient,
   intent: Intent,
   targetId: string | null,
+  stillCurrent: Effect.Effect<boolean>,
 ) => Effect.Effect<Schema.Json, SendFailure>;
 
 const payloadOf = <T, E>(schema: Schema.Codec<T, E>, intent: Intent) =>
@@ -66,6 +74,67 @@ const recordOf = <T, E>(schema: Schema.Codec<T, E>, targetId: string | null) =>
   targetId === null ? Effect.fail(PayloadUndecodable.make()) : decodeStored(schema)(targetId);
 
 const sent = <A, E>(call: Effect.Effect<A, E>) => Effect.mapError(call, toUiError);
+
+const createTemplate = Effect.fn("templates.create")(function* (
+  api: KvitbitApiClient,
+  intent: Intent,
+) {
+  const workspaceId = yield* workspaceOf(intent);
+  const headers = yield* idempotency(intent);
+  const spec = INTENT_SPECS["templates.create"];
+  const payload = yield* payloadOf(spec.payload, intent);
+  const value = yield* sent(api.templates.create({ params: { workspaceId }, headers, payload }));
+  return yield* encodeBody(spec.value)(value);
+});
+
+const updateTemplate = Effect.fn("templates.update")(function* (
+  api: KvitbitApiClient,
+  intent: Intent,
+  targetId: string | null,
+  stillCurrent: Effect.Effect<boolean>,
+) {
+  const headers = yield* ifMatch(intent);
+  const params = {
+    workspaceId: yield* workspaceOf(intent),
+    templateId: yield* recordOf(TemplateId, targetId),
+  };
+  const spec = INTENT_SPECS["templates.update"];
+  const payload = yield* payloadOf(spec.payload, intent);
+  // A manual retry may accept a revision with a newly attached schedule. Attaching
+  // one after this read bumps the template revision, so If-Match still fences the PUT.
+  const current = yield* sent(api.templates.get({ params }));
+  if (!(yield* stillCurrent)) return yield* Effect.fail(UiError.cancelled);
+  if (current.schedule !== null)
+    return yield* PreconditionFailed.make({ currentRevision: current.revision });
+  const value = yield* sent(api.templates.update({ params, headers, payload }));
+  return yield* encodeBody(spec.value)(value);
+});
+
+const removeSchedule = Effect.fn("templates.removeSchedule")(function* (
+  api: KvitbitApiClient,
+  intent: Intent,
+  targetId: string | null,
+) {
+  const headers = yield* ifMatch(intent);
+  const params = {
+    workspaceId: yield* workspaceOf(intent),
+    templateId: yield* recordOf(TemplateId, targetId),
+  };
+  const spec = INTENT_SPECS["templates.removeSchedule"];
+  yield* payloadOf(spec.payload, intent);
+  const value = yield* sent(api.templates.removeSchedule({ params, headers }));
+  return yield* encodeBody(spec.value)(value);
+});
+
+const markRead = Effect.fn("notifications.markRead")(function* (
+  api: KvitbitApiClient,
+  intent: Intent,
+) {
+  yield* accountOf(intent);
+  const id = yield* payloadOf(NotificationId, intent);
+  yield* sent(api.notifications.markRead({ params: { id } }));
+  return null;
+});
 
 const createContact = Effect.fn("contacts.create")(function* (
   api: KvitbitApiClient,
@@ -171,6 +240,10 @@ const updatePreferences = Effect.fn("account.updatePreferences")(function* (
 });
 
 export const SENDERS = {
+  "templates.create": createTemplate,
+  "templates.update": updateTemplate,
+  "templates.removeSchedule": removeSchedule,
+  "notifications.markRead": markRead,
   "contacts.create": createContact,
   "contacts.update": updateContact,
   "documents.createDraft": createDraft,
@@ -204,10 +277,14 @@ const succeeded = (
 };
 
 export const makeSend = (api: KvitbitApiClient) =>
-  Effect.fn("LocalRemote.send")(function* (intent: Intent, targetId: string | null) {
+  Effect.fn("LocalRemote.send")(function* (
+    intent: Intent,
+    targetId: string | null,
+    stillCurrent: Effect.Effect<boolean> = Effect.succeed(false),
+  ) {
     // The cell outlives a failure: an unencodable 2xx still reports its own status.
     const cell = emptyResponseCell();
-    return yield* SENDERS[intent.kind](api, intent, targetId).pipe(
+    return yield* SENDERS[intent.kind](api, intent, targetId, stillCurrent).pipe(
       Effect.provideService(ResponseObserver, cell),
       Effect.match({
         onFailure: (failure) => failedSend(cell.current?.status ?? 200)(failure),

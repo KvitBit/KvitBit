@@ -96,6 +96,10 @@ export type Checkpoint = typeof Checkpoint.Type;
 
 /** Writes that may be queued offline (ADR-0014 "What may be written offline"). */
 export const INTENT_KINDS = [
+  "templates.create",
+  "templates.update",
+  "templates.removeSchedule",
+  "notifications.markRead",
   "contacts.create",
   "contacts.update",
   "documents.createDraft",
@@ -108,8 +112,12 @@ export const INTENT_KINDS = [
 export const IntentKind = Schema.Literals(INTENT_KINDS);
 export type IntentKind = typeof IntentKind.Type;
 
-/** Kinds that create a record and replay by `Idempotency-Key`; the rest send `If-Match`. */
-export const CREATE_KINDS: ReadonlyArray<IntentKind> = ["contacts.create", "documents.createDraft"];
+/** Kinds that create a record and replay by `Idempotency-Key`. */
+export const CREATE_KINDS: ReadonlyArray<IntentKind> = [
+  "templates.create",
+  "contacts.create",
+  "documents.createDraft",
+];
 export const isCreateKind = (kind: IntentKind): boolean => CREATE_KINDS.includes(kind);
 
 /**
