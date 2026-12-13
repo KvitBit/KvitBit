@@ -6,12 +6,15 @@ import { ExpenseDetailScreen } from "../../../../src/features/expenses/expense-d
 import { param } from "../../../../src/navigation/routes";
 
 export default function Route() {
-  const params = useLocalSearchParams<{ id?: string; mode?: string }>();
+  const params = useLocalSearchParams<{ id?: string; mode?: string; pending?: string }>();
   const rawId = param(params.id) ?? "new";
   const mode = param(params.mode) === "edit" ? "edit" : "view";
-  const key = `${rawId}:${mode}`;
+  const pending = param(params.pending);
+  const key = `${rawId}:${mode}:${pending ?? ""}`;
   if (rawId === "new")
-    return <ExpenseDetailScreen key={key} expenseId={rawId} initialMode={mode} />;
+    return (
+      <ExpenseDetailScreen key={key} pendingId={pending} expenseId={rawId} initialMode={mode} />
+    );
   const id = Schema.decodeOption(ExpenseId)(rawId);
   return id._tag === "Some" ? (
     <ExpenseDetailScreen key={key} expenseId={id.value} initialMode={mode} />

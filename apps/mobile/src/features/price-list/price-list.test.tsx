@@ -1,4 +1,4 @@
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, mock, spyOn, test } from "bun:test";
 import {
   CurrencyCode,
   PriceListItemId,
@@ -14,6 +14,7 @@ import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Option from "effect/Option";
 import * as Str from "effect/String";
+import * as Network from "expo-network";
 import { act, type ReactElement } from "react";
 import { makeApiRunner, makeSessionApiRunner } from "../../runtime/api-client-runtime";
 import { ApiProvider } from "../../runtime/api-provider-view";
@@ -28,6 +29,7 @@ import {
   normalizeDecimalInput,
   type PriceListItemRecord,
   parsePriceListItem,
+  pendingPriceListForm,
   priceListFormFromItem,
   reloadPriceListItem,
   validatePriceListForm,
@@ -346,6 +348,105 @@ describe("PriceListContent", () => {
 
 describe("usePriceList autosave", () => {
   const root = clientRoot();
+
+  test("a queued catalog create reopens with the latest edit and keeps the original target", async () => {
+    const offline = spyOn(Network, "getNetworkStateAsync").mockResolvedValue({
+      isConnected: false,
+    });
+    const server = Bun.serve({
+      port: 0,
+      fetch: (req) =>
+        req.method === "GET"
+          ? Response.json([])
+          : Response.json({ _tag: "Unavailable" }, { status: 503 }),
+    });
+    const start = () =>
+      makeSessionApiRunner({
+        origin: server.url.origin,
+        credentials: sessionCookie,
+        acceptLanguage: () => "en",
+        userId: "price-offline",
+      });
+    let api = start();
+    let hook: ReturnType<typeof usePriceList> | undefined;
+    const current = () => {
+      if (hook === undefined) throw new Error("Missing price list");
+      return hook;
+    };
+    const mount = () =>
+      root.render(
+        within(
+          <ApiContext.Provider value={api}>
+            <PriceListProbe
+              api={api}
+              workspaceId={workspace.id}
+              sink={(value) => {
+                hook = value;
+              }}
+            />
+          </ApiContext.Provider>,
+        ),
+      );
+    try {
+      await mount();
+      await act(() => current().draft.openCreate());
+      await act(() => {
+        current().draft.handleChangeForm((form) => ({
+          ...form,
+          name: "Local item",
+          unitPrice: "25.5",
+        }));
+      });
+      await act(async () => {
+        await current().handleSave();
+      });
+      expect(current().draft.bannerError).toBeNull();
+      expect(current().draft.form).toBeNull();
+      await waitForRender({
+        check: () => current().pending.length === 1,
+        attempts: 100,
+        label: "pending create",
+      });
+      const [initial] = current().pending;
+      if (initial === undefined) throw new Error("Missing queued item");
+      const draft = pendingPriceListForm(initial);
+      if (draft === null) throw new Error("Missing draft");
+      await act(() => current().openForm(draft));
+      await act(() => {
+        current().draft.handleChangeForm((form) => ({ ...form, name: "Edited locally" }));
+        current().autosave.flush();
+      });
+      await waitForRender({
+        check: () => current().pending[0]?.latest.kind === "priceList.update",
+        label: "pending edit",
+        attempts: 100,
+      });
+      await root.render(null);
+      await api.dispose();
+      api = start();
+      await mount();
+      await waitForRender({
+        check: () => current().pending.length === 1,
+        attempts: 100,
+        label: "restored pending create",
+      });
+      const [restored] = current().pending;
+      if (restored === undefined) throw new Error("Missing restored item");
+      expect(pendingPriceListForm(restored)).toMatchObject({
+        name: "Edited locally",
+        unitPrice: "25.5",
+        editingId: { pendingIntentId: initial.head.id },
+        editingRevision: null,
+      });
+      expect(restored.latest.target).toEqual({ _tag: "Pending", intentId: initial.head.id });
+    } finally {
+      await root.render(null);
+      await api.session((session) => session.signOut("discardUnsynced"));
+      await api.dispose();
+      offline.mockRestore();
+      server.stop(true);
+    }
+  });
 
   test("a warm price list preserves conflicts and intervening edits until validation", async () => {
     let reads = 0;

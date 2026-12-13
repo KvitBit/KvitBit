@@ -157,7 +157,8 @@ describe("mobile local adapters", () => {
     const restored = await Effect.runPromise(read.pipe(Effect.provide(nativePersistenceLayer)));
     expect(restored).toEqual([create, edit]);
     await Effect.runPromise(
-      Effect.flatMap(LocalPersistence, (p) => p.drop(scope)).pipe(
+      LocalPersistence.pipe(
+        Effect.flatMap((p) => p.drop(scope)),
         Effect.provide(nativePersistenceLayer),
       ),
     );

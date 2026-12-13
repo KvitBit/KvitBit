@@ -3,7 +3,7 @@ import {
   ContactId,
   CurrencyCode,
   ExpenseId,
-  type ExpenseInput,
+  ExpenseInput,
   type ExpenseStatus,
   type ExpenseSummary,
   ExpenseSupplierCountry,
@@ -335,7 +335,7 @@ function decodeExpenseVatBucket(bucket: ReturnType<typeof asRecord>): ExpenseVat
   };
 }
 
-function decodeExpenseTaxDetails(r: ExpenseView) {
+function decodeExpenseTaxDetails(r: ExpenseInput) {
   const totalsRec = asRecord(r["totals"]);
   const fxRec = Option.getOrNull(Schema.decodeUnknownOption(WireRecord)(r["fx"]));
   const rawVat = asList(r["vat"]);
@@ -354,15 +354,8 @@ function decodeExpenseTaxDetails(r: ExpenseView) {
   };
 }
 
-export const decodeExpenseDetail = (r: ExpenseView): ExpenseDetailData | null => {
-  const id = asExpenseId(r["id"]);
-  if (id === null) return null;
-  const supplierRec = Option.getOrNull(Schema.decodeUnknownOption(WireRecord)(r["supplier"]));
+function expenseFields(r: ExpenseInput) {
   return {
-    id,
-    revision: asNumber(r.revision) ?? 1,
-    status: r.status,
-    supplier: decodeExpenseSupplier(supplierRec),
     supplierDocumentNumber: asString(r["supplierDocumentNumber"]),
     issuedOn: asDate(r["issuedOn"]),
     taxableSupplyOn: asDate(r["taxableSupplyOn"]),
@@ -373,6 +366,36 @@ export const decodeExpenseDetail = (r: ExpenseView): ExpenseDetailData | null =>
     category: asString(r["category"]),
     tags: asTags(r["tags"]),
     note: asString(r["note"]),
+  };
+}
+
+export function pendingExpenseForm(payload: Schema.Json): ExpenseFormState | null {
+  const decoded = Schema.decodeUnknownOption(ExpenseInput)(payload);
+  if (Option.isNone(decoded)) return null;
+  const r = decoded.value;
+  const supplier = asRecord(r["supplier"]);
+  const manual = asRecord(supplier["manual"]);
+  return expenseFormFromDetail({
+    ...expenseFields(r),
+    status: r.status ?? "complete",
+    supplier: decodeExpenseSupplier({
+      ...manual,
+      contactId: supplier["contact"],
+      ico: manual["ico"] ?? supplier["ico"],
+    }),
+  });
+}
+
+export const decodeExpenseDetail = (r: ExpenseView): ExpenseDetailData | null => {
+  const id = asExpenseId(r["id"]);
+  if (id === null) return null;
+  const supplierRec = Option.getOrNull(Schema.decodeUnknownOption(WireRecord)(r["supplier"]));
+  return {
+    id,
+    revision: asNumber(r.revision) ?? 1,
+    status: r.status,
+    supplier: decodeExpenseSupplier(supplierRec),
+    ...expenseFields(r),
     attachments: decodeExpenseAttachments(asList(r["attachments"]) ?? []),
     payment: decodeExpensePayment(asRecord(r["payment"])),
     createdAt: asString(r["createdAt"]) ?? "",
@@ -509,7 +532,24 @@ export const emptyExpenseForm = (now?: Date): ExpenseFormState => ({
   note: "",
 });
 
-export const expenseFormFromDetail = (detail: ExpenseDetailData): ExpenseFormState => {
+type ExpenseFormFields = Pick<
+  ExpenseDetailData,
+  | "status"
+  | "supplier"
+  | "supplierDocumentNumber"
+  | "issuedOn"
+  | "taxableSupplyOn"
+  | "dueOn"
+  | "currency"
+  | "total"
+  | "vat"
+  | "deductibility"
+  | "category"
+  | "tags"
+  | "note"
+>;
+
+export const expenseFormFromDetail = (detail: ExpenseFormFields): ExpenseFormState => {
   const deductMode: DeductibilityMode =
     detail.deductibility === "full" ? "full" : detail.deductibility === "none" ? "none" : "partial";
   return {
