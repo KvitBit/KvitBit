@@ -158,6 +158,8 @@ export const Intent = Schema.Struct({
   aggregate: Schema.String,
   /** `null` for creates. */
   target: Schema.NullOr(TargetRef),
+  /** Original pending create, retained when a follower learns its server id. */
+  createIntentId: Schema.optionalKey(Schema.String),
   requestKey: Schema.String,
   /** For updates: the revision to send in `If-Match`; `null` until the intent before it confirms. */
   expectedRevision: Schema.NullOr(NonNegativeInt),

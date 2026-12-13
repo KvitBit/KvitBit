@@ -162,6 +162,8 @@ for (const price of [true, false]) {
         const { tab, origin, server, clock } = yield* setup();
         const peer = yield* Fake.openTab(origin, server, clock);
         yield* peer.session.activate(USER);
+        // Let activation finish its initial drain before staging offline work.
+        yield* Effect.yieldNow;
         yield* Ref.set(origin.online, false);
         const created = yield* price
           ? tab.store.write("priceList.create", { workspaceId: WS, payload: item("first") })
@@ -184,14 +186,29 @@ for (const price of [true, false]) {
                 afterIntentId,
                 payload: { note },
               });
+        // The 200-entry history will retain the follower but evict the create.
+        const intervening = Arr.range(1, 199);
+        yield* Effect.forEach(
+          intervening,
+          () => tab.store.write("expenses.record", { workspaceId: WS, payload: receipt }),
+          { discard: true, concurrency: 1 },
+        );
         const edited = yield* save(created.intent.id, "second");
         if (edited._tag !== "Queued") return yield* Effect.die("expected queued edit");
         const before = yield* tab.store.confirmation(scope, edited.intent.id);
         expect(before).toBeNull();
         const next = save(edited.intent.id, "third");
-        server.next.push(ok("record", 1), ok("record", 2), stale);
+        server.next.push(
+          ok("record", 1),
+          ...Arr.map(intervening, (n) => ok(`other-${n}`, 1)),
+          ok("record", 2),
+          stale,
+        );
         yield* Ref.set(origin.online, true);
         yield* LocalEngine.drainAll(peer.engine);
+        yield* LocalEngine.drainAll(peer.engine);
+        const expired = yield* tab.store.confirmation(scope, created.intent.id);
+        expect(expired).toBeNull();
         const after = yield* tab.store.confirmation(scope, edited.intent.id);
         expect(after).toEqual({
           id: "record",
@@ -199,7 +216,7 @@ for (const price of [true, false]) {
         });
         const result = yield* next;
         expect(result._tag).toBe("Stale");
-        expect(Arr.map(server.sent, (row) => row.expectedRevision)).toEqual([null, 1, 2]);
+        expect(Arr.map(server.sent.slice(-2), (row) => row.expectedRevision)).toEqual([1, 2]);
         expect(server.sent.at(-1)?.target).toEqual({ _tag: "Server", id: "record" });
       }),
     );

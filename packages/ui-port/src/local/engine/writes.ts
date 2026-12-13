@@ -111,6 +111,18 @@ const stampOpen = (storage: ScopeStorage, now: number) =>
     .updateLostAt((current) => (Option.isSome(current) ? current : Option.some(now)))
     .pipe(Effect.mapError(EngineContext.storageFailure));
 
+// A long drain can evict the create before its follower confirms. Only a
+// follower linked to this create can supply its server identity in that case.
+const matchingConfirmation = (
+  target: NonNullable<NewIntent["target"]>,
+  latest: RecordConfirmations[number] | undefined,
+  lookup: (key: string) => RecordConfirmations[number] | undefined,
+) => {
+  if (target._tag === "Server") return latest?.id === target.id ? latest : undefined;
+  if (latest?.createIntentId === target.intentId) return latest;
+  return lookup(target.intentId);
+};
+
 // Lookup and enqueue share the transaction with settlement. A cache revision could
 // include someone else's update, so only follow this editor's exact predecessor.
 const followConfirmed = (
@@ -126,19 +138,16 @@ const followConfirmed = (
     Option.getOrUndefined(
       Arr.findFirst(proofs, (row) => row.intentId === key && row.collection === collection),
     );
-  const created = target._tag === "Pending" ? lookup(target.intentId) : undefined;
-  const id = target._tag === "Server" ? target.id : created?.id;
-  if (id === undefined) return draft;
-  const latest = lookup(after);
-  const confirmed = latest?.id === id ? latest : created;
+  const confirmed = matchingConfirmation(target, lookup(after), lookup);
   if (
     confirmed === undefined ||
     (draft.expectedRevision !== null && draft.expectedRevision >= confirmed.revision)
   )
     return draft;
-  const server = { _tag: "Server", id } as const;
+  const server = { _tag: "Server", id: confirmed.id } as const;
+  const linked = target._tag === "Pending" ? { ...draft, createIntentId: target.intentId } : draft;
   return {
-    ...draft,
+    ...linked,
     target: server,
     expectedRevision: confirmed.revision,
     aggregate: collection === "expenses" ? aggregateKey.expense(server) : aggregateKey.item(server),

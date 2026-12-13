@@ -39,7 +39,17 @@ const confirmedRecords = (
   )
     return;
   const { id, revision } = outcome.reply;
-  return [...current.slice(-199), { collection, intentId: intent.id, id, revision }];
+  const acknowledgement: RecordConfirmations[number] = {
+    collection,
+    intentId: intent.id,
+    id,
+    revision,
+  };
+  const entry =
+    intent.createIntentId === undefined
+      ? acknowledgement
+      : { ...acknowledgement, createIntentId: intent.createIntentId };
+  return [...current.slice(-199), entry];
 };
 
 export interface Drained {

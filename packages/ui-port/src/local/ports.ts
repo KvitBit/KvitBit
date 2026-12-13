@@ -101,6 +101,7 @@ export const RecordConfirmations = Schema.Array(
   Schema.Struct({
     intentId: Schema.String,
     collection: Schema.Literals(["priceListItems", "expenses"]),
+    createIntentId: Schema.optionalKey(Schema.String),
     id: Schema.String,
     revision: Schema.Int,
   }),

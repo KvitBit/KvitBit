@@ -43,6 +43,7 @@ export interface NewIntent {
   /** `null` for creates: their aggregate is their own placeholder. */
   readonly aggregate: string | null;
   readonly target: TargetRef | null;
+  readonly createIntentId?: string;
   readonly requestKey: string;
   readonly expectedRevision: number | null;
   readonly payload: Schema.Json;
@@ -143,14 +144,9 @@ const enqueue = (
   const chained = Arr.isReadonlyArrayNonEmpty(onAggregate(outbox, aggregate));
   const seq = Arr.reduce(outbox, 0, (max, row) => Math.max(max, row.seq + 1));
   const intent: Intent = {
-    id: draft.id,
-    kind: draft.kind,
-    scope: draft.scope,
+    ...draft,
     aggregate,
-    target: draft.target,
-    requestKey: draft.requestKey,
     expectedRevision: chained || isCreateKind(draft.kind) ? null : draft.expectedRevision,
-    payload: draft.payload,
     attempts: 0,
     firstSentAt: null,
     createdAt: now,
@@ -271,7 +267,12 @@ const confirm = (outbox: Outbox, intent: Intent, reply: Extract<Reply, { _tag: "
   const aggregate = created ? serverAggregate(intent.kind, reply.id) : intent.aggregate;
   const retargeted = Arr.map(rest, (other) =>
     created && other.target?._tag === "Pending" && other.target.intentId === intent.id
-      ? { ...other, target: { _tag: "Server" as const, id: reply.id }, aggregate }
+      ? {
+          ...other,
+          createIntentId: intent.id,
+          target: { _tag: "Server" as const, id: reply.id },
+          aggregate,
+        }
       : other,
   );
   return Option.match(Arr.head(onAggregate(retargeted, aggregate)), {
