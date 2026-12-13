@@ -14,5 +14,6 @@ test("native storage resumes a failed detail batch and opens older expenses and 
     status: "complete",
     total: 99,
     firstReads: 1,
+    quota: { denial: "Forbidden", offline: "Offline", checkpoint: true, status: "quota" },
   });
 }, 30000);

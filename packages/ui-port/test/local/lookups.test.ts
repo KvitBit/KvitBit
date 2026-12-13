@@ -11,13 +11,16 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 import { UiError } from "../../src/api/errors";
 import {
   CachePlanner,
   emptyCache,
   LocalEngine,
+  type LocalPersistenceShape,
   type LocalRemoteShape,
   pendingDraftInput,
+  StorageQuota,
 } from "../../src/local";
 import { run, setup, USER, WS, WS2 } from "./support";
 
@@ -94,6 +97,38 @@ const fixture = Effect.gen(function* () {
     store: LocalEngine.makeStore(engine),
   };
 });
+
+test("maintenance reports quota if even an empty replacement for revoked lookups fails", () =>
+  run(
+    Effect.gen(function* () {
+      const { engine, server, state, session, store } = yield* fixture;
+      yield* session.sync(WS);
+      const saved = yield* store.lookup(request);
+      expect(saved).toEqual([template]);
+      state.denied = true;
+      const persistence: LocalPersistenceShape = {
+        ...engine.persistence,
+        open: (scope) =>
+          engine.persistence.open(scope).pipe(
+            Effect.map((db) => ({
+              ...db,
+              commitCache: (plan) =>
+                plan.putRecords[0]?.collection === "lookups"
+                  ? Effect.fail(StorageQuota.make({}))
+                  : db.commitCache(plan),
+            })),
+          ),
+      };
+      yield* LocalEngine.tick({ ...engine, persistence });
+      expect((yield* SubscriptionRef.get(engine.status)).backfill).toBe("quota");
+      server.up = false;
+      expect((yield* Effect.flip(store.lookup(request)))._tag).toBe("Offline");
+      server.up = true;
+      yield* session.sync(WS);
+      expect((yield* SubscriptionRef.get(engine.status)).backfill).toBe("complete");
+      expect((yield* Effect.flip(store.lookup(request)))._tag).toBe("Forbidden");
+    }),
+  ));
 
 test("sync warms saved templates and user preferences, then reconciles another client's deletion even on a feed 304", () =>
   run(

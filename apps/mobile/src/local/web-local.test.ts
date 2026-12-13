@@ -549,6 +549,7 @@ test("PWA resumes a failed batch and opens older expenses and drafts offline", a
     status: "complete",
     total: 99,
     firstReads: 1,
+    quota: { denial: "Forbidden", offline: "Offline", checkpoint: true, status: "quota" },
   });
 }, 30000);
 

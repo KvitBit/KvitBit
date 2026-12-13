@@ -349,7 +349,13 @@ const readAt = (plan: CachePlan, cursor: string | null): CachePlan => ({
   readAtCursor: Option.some(cursor),
 });
 
+// Lookup refreshes and backfill handle quota in the engine. A generic retry
+// after clearing the cache would discard unrelated collection progress.
+const preserveOnQuota = (plan: CachePlan) =>
+  plan.backfill !== undefined || Arr.some(plan.putRecords, (row) => row.collection === "lookups");
+
 export const CachePlanner = {
+  preserveOnQuota,
   mergeRecord,
   markStale,
   isListFresh,

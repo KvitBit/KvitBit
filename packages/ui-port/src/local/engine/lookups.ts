@@ -9,6 +9,7 @@ import { CachePlanner } from "../cache";
 import { LOOKUP_SCHEMAS, type LookupKind, type LookupRequest, type LookupValue } from "../lookups";
 import type { ScopeStorage } from "../ports";
 import { databaseName, type Intent, type Reply, type StorageScope } from "../schema";
+import { Backfill } from "./backfill";
 import { type Engine, EngineContext } from "./context";
 import { Reads } from "./reads";
 import { type Dispatch, Sync } from "./sync";
@@ -220,11 +221,19 @@ const persist = Effect.fn("LocalEngine.persistLookups")(function* (
   cursor: Option.Option<string | null>,
 ) {
   const now = yield* engine.clock.now;
-  const plan = CachePlanner.planRecord("lookups", ROW, before.revision + 1, entries, now);
-  // If a smaller, redacted response cannot replace the old snapshot, evict it.
-  yield* storage
-    .commitCache(EngineContext.tagRead(plan, cursor))
-    .pipe(Effect.catch(() => storage.wipeCache));
+  const replace = (body: Entries) => {
+    const plan = CachePlanner.planRecord("lookups", ROW, before.revision + 1, body, now);
+    return storage.commitCache(EngineContext.tagRead(plan, cursor));
+  };
+  const saved = yield* Effect.result(replace(entries));
+  if (saved._tag === "Failure") {
+    if (sent.scope._tag === "Workspace" && (yield* Sync.stillCurrent(engine, sent))) {
+      yield* EngineContext.report(engine, sent.scope.workspaceId, Backfill.failure(saved.failure));
+    }
+    // Never retain a denied value. Advance the lookup generation even when
+    // clearing it so a concurrent stale refresh cannot restore its contents.
+    yield* replace({}).pipe(Effect.catch(() => storage.wipeCache));
+  }
   yield* EngineContext.publish(engine, { _tag: "Cache", scope: sent.scope, collections: [] });
 });
 

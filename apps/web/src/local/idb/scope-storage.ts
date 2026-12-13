@@ -1,13 +1,13 @@
 /**
  * `ScopeStorage` over one connection: every method is one transaction. Quota (invariant 4):
- * Backfill reports quota without evicting earlier batches. For other writes,
+ * Backfill and lookup writes report quota to the engine. For other writes,
  * a cache commit that hits `QuotaExceededError` wipes the cache and retries once, because the
  * cache rehydrates; an outbox write fails with `StorageQuota`, because the outbox cannot. The
  * retry drops the plan's checkpoint: the wipe cleared the rows behind it, and a missing
  * checkpoint is what makes the engine rehydrate.
  */
 
-import type { CachePlan, ScopeStorage } from "@kvitbit/ui-port/local";
+import { type CachePlan, CachePlanner, type ScopeStorage } from "@kvitbit/ui-port/local";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
@@ -30,7 +30,7 @@ export const scopeStorage = (connection: Connection): ScopeStorage => {
     readList: (collection, key) => connection.run(CACHE_READ, Bodies.readList(collection, key)),
     readCheckpoint: connection.run(CACHE_READ, Bodies.readCheckpoint),
     commitCache: (plan) =>
-      plan.backfill !== undefined
+      CachePlanner.preserveOnQuota(plan)
         ? commit(plan)
         : commit(plan).pipe(
             Effect.catchTag("StorageQuota", () =>

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { emptyPlan, type StorageError, StorageQuota } from "@kvitbit/ui-port/local";
+import { CachePlanner, emptyPlan, type StorageError, StorageQuota } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -46,6 +46,15 @@ describe("quota policy (ADR-0014 invariant 4)", () => {
       storage.commitCache({ ...emptyPlan, backfill: "batch" }),
     );
     expect(exit).toEqual(Exit.fail(StorageQuota.make({})));
+    expect(log).toEqual(["readwrite:records,lists,meta"]);
+  });
+
+  test("lookup quota reaches the engine without wiping collection progress", async () => {
+    const { storage, log } = await Effect.runPromise(quotaConnection(1));
+    const plan = CachePlanner.planRecord("lookups", "v1", 1, {}, 1);
+    expect(await Effect.runPromiseExit(storage.commitCache(plan))).toEqual(
+      Exit.fail(StorageQuota.make({})),
+    );
     expect(log).toEqual(["readwrite:records,lists,meta"]);
   });
 

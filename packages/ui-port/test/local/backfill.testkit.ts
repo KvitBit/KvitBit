@@ -1,11 +1,21 @@
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import type * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 import { UiError } from "../../src/api/errors";
-import { LocalEngine, LocalPersistence, type LocalRemoteShape } from "../../src/local";
+import {
+  CachePlanner,
+  LocalEngine,
+  LocalPersistence,
+  type LocalPersistenceShape,
+  type LocalRemoteShape,
+  StorageQuota,
+} from "../../src/local";
+import type { Engine } from "../../src/local/engine/context";
 import { Fake, setup, USER, WS } from "./support";
 
 const zero = { amount: "0", currency: "CZK" };
@@ -47,6 +57,60 @@ const waitFor = (session: ReturnType<typeof LocalEngine.makeSession>, state: str
     Stream.runHead,
     Effect.timeout("15 seconds"),
   );
+
+const lookupQuota = Effect.fn("Test.lookupQuota")(function* (engine: Engine) {
+  const storage = yield* engine.persistence.open({
+    _tag: "Workspace",
+    workspaceId: WS,
+    userId: USER,
+  });
+  const entries = { templates: { tag: "saved", body: [] } };
+  yield* storage.commitCache(CachePlanner.planRecord("lookups", "v1", 1, entries, 1));
+  let fail = true;
+  const persistence: LocalPersistenceShape = {
+    ...engine.persistence,
+    open: (scope) =>
+      engine.persistence.open(scope).pipe(
+        Effect.map((db) => ({
+          ...db,
+          commitCache: (plan) => {
+            if (fail && plan.putRecords[0]?.collection === "lookups") {
+              fail = false;
+              return Effect.fail(StorageQuota.make({}));
+            }
+            return db.commitCache(plan);
+          },
+        })),
+      ),
+  };
+  const denied = { _tag: "Denied" } as const;
+  const store = LocalEngine.makeStore({
+    ...engine,
+    persistence,
+    remote: {
+      ...engine.remote,
+      lookups: () =>
+        Effect.succeed({
+          templates: denied,
+          workspace: denied,
+          series: denied,
+          branding: denied,
+          bankAccounts: denied,
+          taxDefaults: denied,
+        }),
+    },
+  });
+  const request = { workspaceId: WS, kind: "templates" } as const;
+  const denial = yield* Effect.flip(store.lookup({ ...request, policy: "serverOnly" }));
+  const offline = yield* Effect.flip(LocalEngine.makeStore(engine).lookup(request));
+  const checkpoint = yield* storage.readCheckpoint;
+  return {
+    denial: denial._tag,
+    offline: offline._tag,
+    checkpoint: Option.isSome(checkpoint),
+    status: (yield* SubscriptionRef.get(engine.status)).backfill,
+  };
+});
 
 /** Use a new engine on the same adapter after a failed second batch, then disconnect. */
 export const olderDetails = Effect.fn("Test.olderDetails")(function* (
@@ -114,6 +178,7 @@ export const olderDetails = Effect.fn("Test.olderDetails")(function* (
     yield* session.sync(WS);
     yield* LocalEngine.tick(engine);
     yield* waitFor(session, "complete");
+    const quota = yield* lookupQuota(engine);
 
     yield* Ref.set(network, { online: false, interrupt: false });
     const store = LocalEngine.makeStore(engine);
@@ -137,6 +202,7 @@ export const olderDetails = Effect.fn("Test.olderDetails")(function* (
       id: documentId(8),
     });
     return {
+      quota,
       offset: first.nextLocalOffset,
       firstOnSecondPage: second.value.items[0],
       cursor: second.value.nextCursor,
