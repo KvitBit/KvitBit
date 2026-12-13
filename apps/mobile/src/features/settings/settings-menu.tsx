@@ -2,9 +2,10 @@ import { canManageWebhooks, type SettingsSection } from "@kvitbit/ui-port/view-m
 import * as Arr from "effect/Array";
 import { router } from "expo-router";
 import {
+  AlarmClock,
   AlertTriangle,
-  Bell,
   BellRing,
+  BookUser,
   Building2,
   FileInput,
   FileText,
@@ -16,6 +17,7 @@ import {
   Plug,
   ReceiptText,
   Users,
+  Webhook,
 } from "lucide-react-native";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
@@ -37,9 +39,9 @@ const SETTINGS_ICON: Readonly<Record<SettingsSection, IconComponent>> = {
   branding: Palette,
   numbering: Hash,
   documentDefaults: FileText,
-  reminders: Bell,
+  reminders: AlarmClock,
   team: Users,
-  addressBooks: Users,
+  addressBooks: BookUser,
   apiKeys: Key,
   notifications: BellRing,
   connectedApps: Plug,
@@ -125,7 +127,7 @@ function SettingsGroupCard({
         {group.id === "team" && canManageWebhooks(workspace.role) && (
           <ListRow
             testID={`${testIdPrefix}-webhooks`}
-            leading={Plug}
+            leading={Webhook}
             title={t("workspace.webhooks.title")}
             onPress={() =>
               router.push({
