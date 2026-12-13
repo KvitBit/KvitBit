@@ -5,7 +5,6 @@ import * as Fn from "effect/Function";
 import * as Order from "effect/Order";
 import * as Path from "effect/Path";
 import * as Predicate from "effect/Predicate";
-import * as EffectRecord from "effect/Record";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
@@ -47,6 +46,7 @@ const PackageJsonSchema = Schema.Struct({
 });
 
 const TurboTaskSchema = Schema.Struct({
+  cache: Schema.optionalKey(Schema.Boolean),
   dependsOn: Fn.pipe(Schema.Array(Schema.String), Schema.optionalKey),
   inputs: Fn.pipe(Schema.Array(Schema.String), Schema.optionalKey),
 });
@@ -962,15 +962,15 @@ export const checkScriptCachePolicy = Effect.fn("CacheGuard.checkScriptCachePoli
     decode: decodeTurboConfig,
   });
   const rootTasks = rootTurbo.tasks ?? {};
-  const rootTaskNames = new Set(EffectRecord.keys(rootTasks));
   const issues: Array<GuardIssue> = [];
 
   const rootIssues = yield* checkPackageScriptCachePolicy({
+    rootAbs,
     packageDirAbs: rootAbs,
     location: "root package.json",
     isRoot: true,
     scripts: rootPkg.scripts ?? {},
-    rootTaskNames,
+    rootTasks,
   });
   issues.push(...rootIssues);
 
@@ -983,13 +983,14 @@ export const checkScriptCachePolicy = Effect.fn("CacheGuard.checkScriptCachePoli
     });
     const workspaceTurbo = yield* readOptionalTurboConfig(path.join(wsAbs, "turbo.json"));
     const wsIssues = yield* checkPackageScriptCachePolicy({
+      rootAbs,
       packageDirAbs: wsAbs,
       location: `${wsRel}/package.json`,
       isRoot: false,
       workspaceName: pkg.name,
       scripts: pkg.scripts ?? {},
-      rootTaskNames,
-      workspaceTaskNames: new Set(EffectRecord.keys(workspaceTurbo?.tasks ?? {})),
+      rootTasks,
+      workspaceTasks: workspaceTurbo?.tasks ?? {},
     });
     issues.push(...wsIssues);
   }

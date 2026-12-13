@@ -30,6 +30,7 @@ const execute = Effect.fn("TurboRun.execute")(function* (
     catch: (cause) => TurboError.make({ cause }),
   });
   const forward = () => proc.kill("SIGTERM");
+  process.on("SIGHUP", forward);
   process.on("SIGINT", forward);
   process.on("SIGTERM", forward);
   return yield* Effect.tryPromise({
@@ -38,6 +39,7 @@ const execute = Effect.fn("TurboRun.execute")(function* (
   }).pipe(
     Effect.ensuring(
       Effect.sync(() => {
+        process.off("SIGHUP", forward);
         process.off("SIGINT", forward);
         process.off("SIGTERM", forward);
       }),
@@ -73,10 +75,15 @@ const runScoped = Effect.fn("TurboRun.runTurbo")(function* (params: {
   // Bash otherwise reads the supervisor incrementally during long-running checks.
   const source = yield* fs.readFileString(supervisor);
   const shared = path.resolve(cwd, config.singleflightDir);
-  const tasks = Arr.map(
-    plan.hashes,
-    (hash) => `${hash}:${plan.outputs.has(hash) ? `outputs:${plan.outputs.get(hash)}` : "logs"}`,
-  );
+  const tasks = Arr.flatMap(plan.hashes, (hash) => {
+    const output = plan.outputs.get(hash);
+    if (output === undefined) return [`${hash}:logs`];
+    return [
+      `${hash}:outputs:${output.directory}`,
+      String(output.patterns.length),
+      ...output.patterns,
+    ];
+  });
   return yield* execute(
     ["bash", "-c", source, supervisor, shared, start, ...tasks, "--", ...direct],
     cwd,
