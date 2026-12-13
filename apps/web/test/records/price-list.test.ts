@@ -497,5 +497,6 @@ test("price-list uses its own replayed revision even if blur beats the outbox re
     expect(writes.at(-1)?.input).toMatchObject({ itemId: SAMPLE_ITEM.id, expectedRevision: 4 });
   };
   await assertBlur(changed);
+  expect(writes.at(-1)?.input).toMatchObject({ resolvedCreateId: "create" });
   await assertBlur(adopted);
 });

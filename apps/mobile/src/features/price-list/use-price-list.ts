@@ -292,6 +292,7 @@ const updatePriceListItem = (
         workspaceId,
         itemId: target.id,
         expectedRevision: target.revision,
+        resolvedCreateId: target.resolvedCreateId,
         afterIntentId: form.queuedIntentId,
         payload: buildPriceListInput(form),
       }),

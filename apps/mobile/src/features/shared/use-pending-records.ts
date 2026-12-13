@@ -91,6 +91,7 @@ export const closeStatus = (status: UseAutosaveResult["state"]["status"]) =>
   status._tag === "WaitingToSync" && status.reason === "Queued" ? "Saved" : status._tag;
 
 export interface EditorTarget {
+  readonly resolvedCreateId?: string | undefined;
   readonly id: RecordRef<string>;
   readonly revision: number | null;
   readonly queuedIntentId?: string | undefined;
@@ -113,12 +114,13 @@ export const resolveEditorTarget = Effect.fn("Editor.resolveTarget")(function* (
   const scope = { _tag: "Workspace", workspaceId } as const;
   const rows = yield* store.outbox(scope);
   const confirmed = yield* store.confirmation(scope, intentId);
-  if (confirmed !== null) return confirmed;
+  const resolvedCreateId = Predicate.isString(target.id) ? undefined : target.id.pendingIntentId;
+  if (confirmed !== null) return { ...confirmed, resolvedCreateId };
   if (!Arr.some(rows, (row) => row.id === intentId)) return yield* Effect.fail(UiError.pendingSync);
   // A queued follower may already have been retargeted while its create drained.
   if (!Predicate.isString(target.id) && target.id.pendingIntentId !== intentId) {
     const created = yield* store.confirmation(scope, target.id.pendingIntentId);
-    if (created !== null) return created;
+    if (created !== null) return { ...created, resolvedCreateId };
   }
   return target;
 });

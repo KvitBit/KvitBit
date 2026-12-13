@@ -980,6 +980,7 @@ const writeExpense = (ws: string, ed: ExpenseEditorDraft, seq?: number) => {
                 payload: ExpensePatch.make(payload),
                 expenseId: target.id,
                 expectedRevision: target.revision,
+                resolvedCreateId: target.resolvedCreateId,
                 afterIntentId: ed.autosave.sessionIntents.at(-1),
               },
               handlers,

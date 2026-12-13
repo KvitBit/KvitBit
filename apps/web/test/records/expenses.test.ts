@@ -1300,5 +1300,6 @@ test("expenses uses its own replayed revision even if blur beats the outbox repl
     expect(writes.at(-1)?.input).toMatchObject({ expenseId: SAMPLE_VIEW.id, expectedRevision: 4 });
   };
   await assertBlur(changed);
+  expect(writes.at(-1)?.input).toMatchObject({ resolvedCreateId: "create" });
   await assertBlur(adopted);
 });

@@ -154,6 +154,13 @@ const followRecord = (draft: NewIntent, previous: Predecessor): NewIntent => {
   };
 };
 
+// Settlement history may roll over between the editor's scoped lookup and
+// admission. Preserve that identity alongside the already resolved server pair.
+const withResolvedCreate = (draft: NewIntent, createIntentId: string | undefined): NewIntent =>
+  createIntentId !== undefined && draft.target?._tag === "Server" && draft.expectedRevision !== null
+    ? { ...draft, createIntentId }
+    : draft;
+
 // Lookup and enqueue share the transaction with settlement. A predecessor may
 // have advanced from pending create to server target to confirmed since lookup.
 const followPredecessor = (
@@ -185,6 +192,32 @@ type Admission =
   | { readonly _tag: "Direct" }
   | { readonly _tag: "SignedOut" };
 
+const admit = (
+  storage: ScopeStorage,
+  initial: NewIntent,
+  input: WriteInput<IntentKind>,
+  now: number,
+) =>
+  storage
+    .updateOutbox((rows, proofs): readonly [ReadonlyArray<Intent>, Admission] => {
+      const draft = followPredecessor(
+        withResolvedCreate(
+          initial,
+          "resolvedCreateId" in input ? input.resolvedCreateId : undefined,
+        ),
+        rows,
+        proofs,
+        "afterIntentId" in input ? input.afterIntentId : undefined,
+      );
+      const admission = OutboxReducer.admit(rows, draft);
+      if (admission._tag === "Duplicate")
+        return [rows, { _tag: "Queued", intent: admission.intent }];
+      if (admission._tag === "Orphan") return [rows, { _tag: "Orphan" }];
+      const enqueued = OutboxReducer.enqueue(rows, draft, now);
+      return [enqueued.outbox, { _tag: "Queued", intent: enqueued.intent }];
+    })
+    .pipe(Effect.mapError(EngineContext.storageFailure));
+
 /**
  * Admits the intent holding the scope's admission lock, which sign-out and every drop hold: the
  * tab's user is checked again inside it, and storage is opened only then, so a tab another sign-in
@@ -212,23 +245,6 @@ const enqueueIntent = <K extends IntentKind>(
       expectedRevision: ops.expectedRevision(input),
       payload,
     };
-    const admit = (storage: ScopeStorage) =>
-      storage
-        .updateOutbox((rows, proofs): readonly [ReadonlyArray<Intent>, Admission] => {
-          const draft = followPredecessor(
-            initial,
-            rows,
-            proofs,
-            "afterIntentId" in input ? input.afterIntentId : undefined,
-          );
-          const admission = OutboxReducer.admit(rows, draft);
-          if (admission._tag === "Duplicate")
-            return [rows, { _tag: "Queued", intent: admission.intent }];
-          if (admission._tag === "Orphan") return [rows, { _tag: "Orphan" }];
-          const enqueued = OutboxReducer.enqueue(rows, draft, now);
-          return [enqueued.outbox, { _tag: "Queued", intent: enqueued.intent }];
-        })
-        .pipe(Effect.mapError(EngineContext.storageFailure));
     const admitted = yield* EngineContext.withAdmission(
       engine,
       [scope],
@@ -239,7 +255,7 @@ const enqueueIntent = <K extends IntentKind>(
           return yield* NotFound.make({ entity: "Workspace", id: scope.workspaceId });
         const storage = yield* Effect.option(openStorage(engine, scope));
         if (Option.isNone(storage)) return { _tag: "Direct" } as const;
-        const admission = yield* admit(storage.value);
+        const admission = yield* admit(storage.value, initial, input, now);
         // queued while the session is gone: the database may be new, so start its clock
         if (yield* Ref.get(engine.paused)) yield* stampOpen(storage.value, now);
         return admission;

@@ -138,13 +138,11 @@ export const recordRef = ({
   id: string;
 }) =>
   replayed(workspaceId, editor).pipe(
-    Effect.map(
-      (confirmed) =>
-        confirmed ?? {
-          id: editor.revision === null ? { pendingIntentId: id } : id,
-          revision: editor.revision,
-        },
-    ),
+    Effect.map((confirmed) => ({
+      id: confirmed?.id ?? (editor.revision === null ? { pendingIntentId: id } : id),
+      revision: confirmed?.revision ?? editor.revision,
+      resolvedCreateId: confirmed !== null && editor.revision === null ? id : undefined,
+    })),
   );
 
 export const pendingRows = ({

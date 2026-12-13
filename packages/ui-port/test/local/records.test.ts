@@ -223,8 +223,9 @@ for (const price of [true, false]) {
   });
 }
 
-for (const confirmed of [false, true]) {
-  test(`restart keeps the latest expense after the create expires and its follower is ${confirmed ? "confirmed" : "in backoff"}`, async () => {
+for (const stage of ["backoff", "confirmed", "evicted before admission"] as const) {
+  const confirmed = stage !== "backoff";
+  test(`restart keeps the latest expense after the create expires (${stage})`, async () => {
     await run(
       Effect.gen(function* () {
         const { tab, origin, server, clock } = yield* setup();
@@ -243,12 +244,19 @@ for (const confirmed of [false, true]) {
           yield* Ref.set(origin.online, false);
         });
         server.next.push(ok("record", 1));
+        const storage = yield* tab.engine.persistence.open({ ...scope, userId: USER });
         if (confirmed) yield* replay;
+        const resolved = yield* tab.store.confirmation(scope, createIntentId);
+        expect(resolved).toEqual(confirmed ? { id: "record", revision: 1 } : null);
+        if (stage === "evicted before admission") {
+          yield* storage.updateOutbox((current) => [current, undefined, []]);
+        }
         const edit = yield* tab.store.write("expenses.edit", {
           workspaceId: WS,
           expenseId: confirmed ? "record" : pending,
           expectedRevision: confirmed ? 1 : null,
           afterIntentId: createIntentId,
+          resolvedCreateId: stage === "evicted before admission" ? createIntentId : undefined,
           payload: { note: "second" },
         });
         if (edit._tag !== "Queued") return yield* Effect.die("expected edit");
@@ -256,8 +264,7 @@ for (const confirmed of [false, true]) {
           server.next.push({ _tag: "Network" });
           yield* replay;
         }
-        // Simulate eviction after the first edit learned the server id.
-        const storage = yield* tab.engine.persistence.open({ ...scope, userId: USER });
+        // The next save can rely only on the follower, even across a restart.
         yield* storage.updateOutbox((current) => [current, undefined, []]);
         if (confirmed) {
           server.next.push(ok("record", 2));

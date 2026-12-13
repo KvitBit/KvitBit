@@ -123,6 +123,8 @@ interface PriceListItemCreate {
   readonly payload: PriceListItemInput;
 }
 interface PriceListItemUpdate {
+  /** Original placeholder when this save resolved the server id before admission. */
+  readonly resolvedCreateId?: string | undefined;
   readonly afterIntentId?: string | undefined;
   readonly workspaceId: WorkspaceId;
   readonly itemId: RecordRef<string>;
@@ -136,6 +138,8 @@ interface ExpenseCreate {
   readonly payload: ExpenseInput;
 }
 interface ExpenseUpdate {
+  /** Original placeholder when this save resolved the server id before admission. */
+  readonly resolvedCreateId?: string | undefined;
   readonly afterIntentId?: string | undefined;
   readonly workspaceId: WorkspaceId;
   readonly expenseId: RecordRef<string>;
