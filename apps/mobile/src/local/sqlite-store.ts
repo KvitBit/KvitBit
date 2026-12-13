@@ -6,6 +6,8 @@ import {
   StorageUnavailable,
   StorageVersionChanged,
 } from "@kvitbit/ui-port/local";
+import * as Arr from "effect/Array";
+import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
@@ -18,6 +20,8 @@ const unavailable = () => StorageUnavailable.make({ reason: "SQLite unavailable"
 const mismatch = () => StorageVersionChanged.make({ readOnly: true });
 
 const quota = /SQLITE_FULL|database or disk is full|no space left/i;
+const alreadyRolledBack = /cannot rollback - no transaction is active/i;
+const isQuota = Schema.is(StorageQuota);
 const contention = /SQLITE_(BUSY|LOCKED)|database (?:table )?is locked/i;
 const aborted = /SQLITE_(ABORT|INTERRUPT|CONSTRAINT)|abort|interrupt|constraint failed/i;
 export const storageFailure = (error: Error): StorageError => {
@@ -33,12 +37,31 @@ export const storageFailure = (error: Error): StorageError => {
 // allowing interruption to reach withTransaction and trigger rollback.
 export const statement = <A>(query: Effect.Effect<A, SqlError.SqlError>) =>
   Effect.uninterruptible(query).pipe(Effect.mapError(storageFailure));
+// SQLITE_FULL can roll back the transaction itself. Without an inTransaction
+// probe the native driver retries ROLLBACK and Effect promotes both errors to defects.
+const recoverQuota = (cause: Cause.Cause<StorageError>) => {
+  const [failure, cleanup] = cause.reasons;
+  if (
+    cause.reasons.length === 2 &&
+    failure !== undefined &&
+    cleanup !== undefined &&
+    Cause.isDieReason(failure) &&
+    isQuota(failure.defect) &&
+    Cause.isDieReason(cleanup) &&
+    SqlError.isSqlError(cleanup.defect) &&
+    alreadyRolledBack.test(String(cleanup.defect.reason.cause))
+  )
+    return Effect.fail(failure.defect);
+  return Effect.failCause(cause);
+};
+
 export const transaction =
   (sql: SqlClient.SqlClient) =>
   <A>(work: Effect.Effect<A, StorageError>) =>
     sql.withTransaction(work).pipe(
       Effect.provideService(SqlClient.BeginTransaction, "BEGIN IMMEDIATE"),
       Effect.mapError((error) => (SqlError.isSqlError(error) ? storageFailure(error) : error)),
+      Effect.catchCause(recoverQuota),
       writer.withPermits(1),
     );
 
@@ -60,7 +83,7 @@ const configure = Effect.fn("SQLite.configure")(function* (sql: SqlClient.SqlCli
     return yield* unavailable();
 });
 
-const scopes = `CREATE TABLE local_scope (
+export const scopes = `CREATE TABLE local_scope (
   scope_key TEXT PRIMARY KEY NOT NULL,
   generation INTEGER NOT NULL DEFAULT 0 CHECK (generation >= 0),
   migration_state TEXT NOT NULL DEFAULT 'pending'
@@ -68,19 +91,63 @@ const scopes = `CREATE TABLE local_scope (
 
 const version = (sql: SqlClient.SqlClient) =>
   statement(sql`PRAGMA user_version`).pipe(Effect.map((rows) => rows[0]?.["user_version"]));
-const schema = (sql: SqlClient.SqlClient) =>
-  statement(sql`SELECT sql FROM sqlite_master WHERE name NOT GLOB 'sqlite_*' LIMIT 2`);
+const cacheSchema = [
+  `CREATE TABLE cache_record (
+    scope_key TEXT NOT NULL REFERENCES local_scope(scope_key) ON DELETE CASCADE,
+    collection TEXT NOT NULL, id TEXT NOT NULL, revision INTEGER NOT NULL,
+    payload TEXT NOT NULL, invalidated INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (scope_key, collection, id)
+  ) WITHOUT ROWID`,
+  `CREATE TABLE cache_list (
+    scope_key TEXT NOT NULL REFERENCES local_scope(scope_key) ON DELETE CASCADE,
+    collection TEXT NOT NULL, page TEXT NOT NULL,
+    payload TEXT NOT NULL, invalidated INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (scope_key, collection, page)
+  ) WITHOUT ROWID`,
+  // Summaries can precede their detail records. Membership belongs only to a page.
+  `CREATE TABLE cache_member (
+    scope_key TEXT NOT NULL, collection TEXT NOT NULL, page TEXT NOT NULL, id TEXT NOT NULL,
+    PRIMARY KEY (scope_key, collection, page, id),
+    FOREIGN KEY (scope_key, collection, page) REFERENCES cache_list ON DELETE CASCADE
+  ) WITHOUT ROWID`,
+  "CREATE INDEX cache_reverse ON cache_member(scope_key, collection, id, page)",
+  `CREATE TABLE cache_checkpoint (
+    scope_key TEXT PRIMARY KEY REFERENCES local_scope(scope_key) ON DELETE CASCADE,
+    payload TEXT NOT NULL
+  ) WITHOUT ROWID`,
+];
+
+const validate = Effect.fn("SQLite.validate")(function* (
+  sql: SqlClient.SqlClient,
+  expected: readonly string[],
+) {
+  const objects = yield* statement(
+    sql`SELECT sql FROM sqlite_master WHERE name NOT GLOB 'sqlite_*' LIMIT ${expected.length + 1}`,
+  );
+  if (
+    objects.length !== expected.length ||
+    Arr.some(expected, (ddl) => !Arr.some(objects, (row) => row["sql"] === ddl))
+  )
+    return yield* mismatch();
+});
 
 const migrate = Effect.fn("SQLite.migrate")(function* (sql: SqlClient.SqlClient) {
   const current = yield* version(sql);
   if (current === 0) {
-    if ((yield* schema(sql)).length > 0) return yield* mismatch();
+    yield* validate(sql, []);
     yield* statement(sql.unsafe(scopes));
-    yield* statement(sql`PRAGMA user_version = 1`);
   }
-  const objects = yield* schema(sql);
-  if ((yield* version(sql)) !== 1 || objects.length !== 1 || objects[0]?.["sql"] !== scopes)
-    return yield* mismatch();
+  if (current === 0 || current === 1) {
+    yield* validate(sql, [scopes]);
+    for (const ddl of cacheSchema) yield* statement(sql.unsafe(ddl));
+    yield* statement(sql`PRAGMA user_version = 2`);
+  }
+  yield* checkVersion(sql);
+  yield* validate(sql, [scopes, ...cacheSchema]);
+});
+
+export const checkVersion = Effect.fn("SQLite.checkVersion")(function* (sql: SqlClient.SqlClient) {
+  if ((yield* version(sql)) !== 2) return yield* mismatch();
 });
 
 const encode = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Schema.String)));
@@ -94,7 +161,7 @@ const ensureScope = Effect.fn("SQLite.ensureScope")(function* (
   sql: SqlClient.SqlClient,
   scope: StorageScope,
 ) {
-  if ((yield* version(sql)) !== 1) return yield* mismatch();
+  yield* checkVersion(sql);
   const key = yield* scopeKey(scope).pipe(Effect.mapError(mismatch));
   yield* statement(
     sql`INSERT INTO local_scope(scope_key) VALUES (${key}) ON CONFLICT(scope_key) DO NOTHING`,
