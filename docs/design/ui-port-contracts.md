@@ -865,11 +865,23 @@ HEIC photos are uploaded as captured; the server accepts HEIC (AG-UI-1). The And
 | `ExternalLink` | `open(url)` | `window.open` | `expo-web-browser` / `Linking` | `window.open` |
 | `DeepLinks` | `incoming: Stream<string>`, `initial: Effect<Option<string>>` | Effect UI router: `Router.subscription` on `BrowserRoutes` (`apps/web/src/main.etsx`); initial URL from `router.location()` (`apps/web/src/entry.ts`) | `expo-linking` and Android App Links for `/auth/*`, `/invite/*`, `/s/*` | URL |
 | `KeyValue` | `get`, `set`, `remove` on string keys; for caches only (last workspace, cached preferences, cached theme) | `localStorage` | `react-native-mmkv` or AsyncStorage | `localStorage` |
-| `CaptureStore` | `load: Effect<ReadonlyArray<CaptureJob>>`, `put(job)`, `remove(id)`; durable, transactional per job | not provided (no queue on web) | SQLite (`expo-sqlite`) table, one row per job | IndexedDB |
+| `CaptureStore` | `load: Effect<ReadonlyArray<CaptureJob>>`, `put(job)`, `remove(id)`; durable, transactional per job | not provided (no queue on web) | AsyncStorage for capture jobs, separate from record storage (§5.5) | IndexedDB |
 | `Ids` | `requestKey: Effect<RequestKey>` (UUIDv7), `local: Effect<string>` | `crypto.getRandomValues` | `expo-crypto` | web crypto |
 | `Haptics` (optional) | `tap`, `success`, `warning` | no-op | `expo-haptics` | no-op |
 
 `Clock` uses Effect's own `Clock` service; adapters do not replace it. `today` in `ScreenContext` is derived from it in Europe/Prague by the Shell.
+
+### 5.5 Native record storage
+
+AsyncStorage remains the active Android adapter. No startup or session path opens the new database or copies existing records. Web and PWA continue to use IndexedDB. Only the native persistence adapter may acquire the scoped Effect SQL client. Public sessions, tests and features must never load the native module. The SQLite tests use two Bun connections to a temporary file.
+
+OP-SQLite opens `kvitbit-local.sqlite` in the Android app's private databases directory. Its contents are plaintext inside the sandbox. Never put secrets there. Expo SecureStore allows only shared preferences in legacy backup, cloud backup and device transfer, excluding its own preferences. This omits the entire databases directory, including journal, WAL and SHM files. This does not cover privileged copies or vendor tools that ignore Android's backup rules. Closing the scope releases the connection, leaving data intact. Clear app storage or uninstall to remove the files. A future cutover must implement ADR-0014 retention and cleanup by scope before writing user data.
+
+The scope key encodes a tagged JSON tuple so account and workspace identifiers cannot alias each other. Generation and migration state belong to that scope. Database schema changes use `user_version` as the sole migration history. Keep DDL, version update and exact schema validation together inside one immediate transaction. SqliteMigrator would maintain its own history table and its latest migration alone cannot establish that the installed schema matches the expected one. Never reset an unknown schema. A failed upgrade rolls back and the next open retries.
+
+Use the same writer for configuration and transactions. Verify WAL, FULL synchronization, foreign keys and the 250 ms busy timeout on every open. An in-process semaphore serializes writers across opens, and `BEGIN IMMEDIATE` obtains the SQLite write lock before reading. Keep network work outside the transaction. Never nest writer calls because the semaphore is not reentrant. Apply `withAsyncQuery` to the whole transaction including control statements. Await each native statement uninterruptibly so cancellation can roll back between statements without racing a pending promise. OP-SQLite finalizes non-prepared queries internally. Bind values and page large reads and writes because the driver cannot stream results.
+
+Every OTA bundle built with the new fingerprint requires the matching APK, even while the driver is inactive. Keep the Expo fingerprint policy and match updates to the installed runtime.
 
 ---
 
@@ -1034,7 +1046,7 @@ Components: Kvitbit primitives on React Native core components, styled only from
 
 `MobileUiServices` = `KvitbitApi` over a fetch `HttpClient` with base URL from Expo config and the bearer from `expo-secure-store`, `AuthClient` (Better Auth Expo client), `ThemeEngine` (`RemoteThemeEngine` with `LocalThemeEngine.harmonizeExtended`), and the Android or PWA column of every port in section 5. The PWA build swaps native modules for their web implementations with platform-specific files (`*.web.ts`), so ui-port sees the same ports.
 
-Native bridges summary: passkeys through Credential Manager; ALTCHA through `react-native-altcha` and `react-native-quick-crypto` (Expo prebuild, ADR 0002); camera through `expo-camera`; share intent through a config plugin; App Links for magic link, invitation and share URLs; dynamic colour through the M3 theme module; offline queue in `expo-sqlite` plus app-owned files.
+Native bridges summary: passkeys through Credential Manager; ALTCHA through `react-native-altcha` and `react-native-quick-crypto` (Expo prebuild, ADR 0002); camera through `expo-camera`; share intent through a config plugin; App Links for magic link, invitation and share URLs; dynamic colour through the M3 theme module; capture queue in AsyncStorage plus app-owned files.
 
 ### 7.3 What each adapter must not do
 
