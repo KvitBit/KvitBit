@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   CachePlanner,
+  type Intent,
   KeyValue,
   LocalCoordination,
   LocalPersistence,
@@ -118,6 +119,47 @@ describe("mobile local adapters", () => {
         expect(a2).toEqual(Option.none());
         expect(s2).toEqual(Option.some("789"));
       }).pipe(Effect.provide(nativeKeyValueLayer)),
+    );
+  });
+
+  test("native storage reopens a queued expense followed by its edit", async () => {
+    const scope = { _tag: "Workspace", userId: "restore", workspaceId: "records" } as const;
+    const create: Intent = {
+      id: "record",
+      kind: "expenses.record",
+      scope,
+      aggregate: "pending:record",
+      target: null,
+      requestKey: "original",
+      expectedRevision: null,
+      payload: { status: "incomplete" },
+      attempts: 0,
+      firstSentAt: null,
+      createdAt: 1,
+      seq: 1,
+      state: { _tag: "Queued" },
+    };
+    const edit: Intent = {
+      ...create,
+      kind: "expenses.edit",
+      id: "edit",
+      requestKey: "next",
+      seq: 2,
+      target: { _tag: "Pending", intentId: create.id },
+      payload: { note: "Second" },
+    };
+    const open = Effect.flatMap(LocalPersistence, (p) => p.open(scope));
+    const save = Effect.flatMap(open, (storage) =>
+      storage.updateOutbox(() => [[create, edit], undefined]),
+    );
+    await Effect.runPromise(save.pipe(Effect.provide(nativePersistenceLayer)));
+    const read = Effect.flatMap(open, (storage) => storage.readOutbox);
+    const restored = await Effect.runPromise(read.pipe(Effect.provide(nativePersistenceLayer)));
+    expect(restored).toEqual([create, edit]);
+    await Effect.runPromise(
+      Effect.flatMap(LocalPersistence, (p) => p.drop(scope)).pipe(
+        Effect.provide(nativePersistenceLayer),
+      ),
     );
   });
 
