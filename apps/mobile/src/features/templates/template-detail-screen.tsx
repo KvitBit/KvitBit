@@ -86,6 +86,10 @@ function TemplateDetail({
     loaded: detail.loaded,
     loadedRef: forms.baseRef,
     settleTemplate: forms.settleTemplate,
+    onQueued: (settled) => {
+      forms.markQueued(settled);
+      remote.reload();
+    },
     remote: { set: remote.set, conflict: () => forms.setConflict(true) },
     form: forms.form,
     formRef: forms.formRef,
@@ -211,7 +215,7 @@ function TemplateFeedback({
   readonly actions: ReturnType<typeof useTemplateActions>;
   readonly reload: () => void;
 }) {
-  const { t } = useI18n();
+  const { t, local } = useI18n();
   const inlineConflict =
     (tab === "template" && actions.templateAutosave.state.status._tag === "Stale") ||
     (tab === "schedule" && actions.scheduleAutosave.state.status._tag === "Stale");
@@ -222,6 +226,23 @@ function TemplateFeedback({
           tone="warning"
           text={t("error.conflict.revision_changed")}
           action={{ label: t("common.action.reload"), onPress: reload }}
+        />
+      )}
+      {actions.pending && tab === "schedule" && (
+        <Banner
+          tone="warning"
+          text={
+            actions.removing
+              ? local({
+                  cs: "Zrušení rozvrhu čeká na synchronizaci. Do té doby může rozvrh dál vystavovat doklady.",
+                  en: "Schedule removal is waiting to sync. The schedule can still issue documents until then.",
+                  pl: "Usunięcie harmonogramu czeka na synchronizację. Do tego czasu harmonogram może nadal wystawiać dokumenty.",
+                  sk: "Zrušenie plánu čaká na synchronizáciu. Dovtedy môže plán naďalej vystavovať doklady.",
+                  uk: "Видалення розкладу очікує на синхронізацію. До того часу за розкладом і далі можуть випускатися документи.",
+                  vi: "Thao tác xóa lịch đang chờ đồng bộ. Lịch vẫn có thể phát hành chứng từ cho đến khi đồng bộ xong.",
+                })
+              : t("common.state.waitingToSync")
+          }
         />
       )}
       {actions.bannerError !== null && <Banner text={actions.bannerError} />}

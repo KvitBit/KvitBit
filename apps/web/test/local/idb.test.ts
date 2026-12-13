@@ -440,6 +440,32 @@ describe("IndexedDB persistence: outbox", () => {
 });
 
 describe("IndexedDB persistence: connection lifecycle", () => {
+  test("upgrading a live v2 outbox preserves its queue and fences old reads and writes", async () => {
+    const { factory, environment } = fakeIndexedDb();
+    // Pin the previous tab's open request to the last version with the old intent vocabulary.
+    const previous = layer({
+      ...environment,
+      indexedDB: { ...factory, open: (name) => factory.open(name, 2) },
+    });
+    const prior = intent("prior", 1);
+    const newer: Intent = { ...intent("schedule", 2), kind: "templates.removeSchedule" };
+    await run(environment, (current) =>
+      Effect.gen(function* () {
+        const oldTab = yield* LocalPersistence;
+        const older = yield* oldTab.open(workspace);
+        yield* older.updateOutbox(() => [[prior], undefined]);
+        const updated = yield* current.open(workspace);
+        yield* updated.updateOutbox((rows) => [[...rows, newer], undefined]);
+        const write = yield* Effect.exit(older.updateOutbox(() => [[], undefined]));
+        expect(failureTag(write)).toEqual(Option.some("StorageVersionChanged"));
+        const staleRead = yield* Effect.exit(older.readOutbox);
+        const preserved = yield* updated.readOutbox;
+        expect(failureTag(staleRead)).toEqual(Option.some("StorageVersionChanged"));
+        expect(preserved).toEqual([prior, newer]);
+      }).pipe(Effect.provide(previous)),
+    );
+  });
+
   test("versionchange closes the connection and turns the scope read-only", async () => {
     const { environment, real } = fakeIndexedDb();
     const events: Array<PersistenceEvent> = [];

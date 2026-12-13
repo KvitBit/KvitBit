@@ -2,7 +2,14 @@ import { describe, expect, spyOn, it as test } from "bun:test";
 import { Router } from "@effect/ui";
 import { Html, HtmlServer } from "@effect/ui/html";
 import { createSend, renderActions, type Send } from "@kvitbit/effect-ui-jsx/runtime";
-import type { Intent, LocalSessionShape, LocalStoreShape } from "@kvitbit/ui-port/local";
+import type {
+  Intent,
+  LocalSessionShape,
+  LocalStoreShape,
+  LookupKind,
+  LookupRequest,
+  LookupValue,
+} from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -353,7 +360,7 @@ describe("sync status", () => {
     expect(html).toContain("Unsynced changes: 3");
   });
 
-  test("the panel lists only intents that wait on the user", async () => {
+  test("the panel lists pending and stale intents but excludes in-flight sends", async () => {
     const opened = updateSync(boot(), Message.ToggledSyncPanel());
     expect(opened.model.sync.panelOpen).toBe(true);
     const loaded = await runOnly(opened, {
@@ -363,6 +370,7 @@ describe("sync status", () => {
             scope._tag === "Workspace" && scope.workspaceId === DEMO_WORKSPACE.id
               ? [
                   intent("a", { _tag: "Queued" }),
+                  intent("sending", { _tag: "InFlight", since: 1 }),
                   intent("b", { _tag: "Stale", reason: "revisionChanged" }),
                 ]
               : [],
@@ -372,7 +380,10 @@ describe("sync status", () => {
     if (!Schema.is(Message)(loaded) || loaded._tag !== "LoadedSyncIntents") {
       throw new Error("Expected LoadedSyncIntents");
     }
-    expect(Arr.map(loaded.intents, (i) => [i.intentId, i.state])).toEqual([["b", "Stale"]]);
+    expect(Arr.map(loaded.intents, (i) => [i.intentId, i.state])).toEqual([
+      ["a", "Queued"],
+      ["b", "Stale"],
+    ]);
   });
 
   test("discard and resolve act on the intent's scope", async () => {
@@ -433,4 +444,78 @@ describe("sync status", () => {
     expect(html).toContain('data-slot="sync-hidden"');
     expect(html).toContain("a workspace you can no longer open");
   });
+});
+
+test("a queued schedule removal can be discarded before reconnect", async () => {
+  const queued: Intent = {
+    ...intent("detach-1", { _tag: "Queued" }),
+    kind: "templates.removeSchedule",
+  };
+  const panel = updateSync(boot(), Message.ToggledSyncPanel());
+  const loaded = await runOnly(panel, {
+    store: {
+      outbox: (scope) =>
+        Effect.succeed(
+          scope._tag === "Workspace" && scope.workspaceId === DEMO_WORKSPACE.id ? [queued] : [],
+        ),
+    },
+  });
+  expect(loaded).toMatchObject({
+    _tag: "LoadedSyncIntents",
+    intents: [{ intentId: "detach-1", kind: "templates.removeSchedule" }],
+  });
+});
+
+test("template conflicts show both inputs and retry only the displayed server revision", async () => {
+  const change: Intent = {
+    ...intent("edit", { _tag: "Stale", reason: "revisionChanged" }),
+    kind: "templates.update",
+    payload: { name: "My draft" },
+  };
+  function lookup<K extends LookupKind>(request: LookupRequest<K>): Effect.Effect<LookupValue<K>>;
+  function lookup(request: LookupRequest): Effect.Effect<unknown> {
+    expect(request).toEqual({
+      kind: "templates",
+      workspaceId: DEMO_WORKSPACE.id,
+      policy: "serverOnly",
+    });
+    return Effect.succeed([
+      { id: "c1", input: { name: "Other edit" }, revision: 7, schedule: null },
+    ]);
+  }
+  const panel = updateSync(boot(), Message.ToggledSyncPanel());
+  const loaded = await runOnly(panel, {
+    store: {
+      lookup,
+      outbox: (scope) =>
+        Effect.succeed(
+          scope._tag === "Workspace" && scope.workspaceId === DEMO_WORKSPACE.id ? [change] : [],
+        ),
+    },
+  });
+  if (!Schema.is(Message)(loaded) || loaded._tag !== "LoadedSyncIntents")
+    throw new Error("Missing intents");
+  const model = updateSync(panel.model, loaded).model;
+  const closed = updateSync(model, Message.ClosedSyncPanel()).model;
+  expect(updateSync(closed, loaded).model.sync.intents).toEqual([]);
+  expect(
+    updateSync({ ...panel.model, sessionSeq: panel.model.sessionSeq + 1 }, loaded).model.sync
+      .intents,
+  ).toEqual([]);
+  const html = await renderHtml((send) => SyncIndicator({ model, ctx, send }));
+  expect(html).toContain("My draft");
+  expect(html).toContain("Other edit");
+  expect(html).toContain("Try again");
+  const row = model.sync.intents[0];
+  if (row === undefined) throw new Error("Missing row");
+  const revisions: Array<number | null> = [];
+  await runOnly(updateSync(model, Message.ClickedResolveIntent({ intent: row })), {
+    store: {
+      resolve: (_scope, _id, revision) =>
+        Effect.sync(() => {
+          revisions.push(revision);
+        }),
+    },
+  });
+  expect(revisions).toEqual([7]);
 });

@@ -14,3 +14,4 @@ export * from "./ports";
 export * from "./schema";
 export * from "./specs";
 export * from "./store";
+export * from "./templateConflict";

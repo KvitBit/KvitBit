@@ -60,6 +60,7 @@ export interface TemplateViewData {
   readonly paymentMethod: PaymentMethod | null;
   readonly note: string | null;
   readonly lines: ReadonlyArray<TemplateLineData>;
+  readonly hasSchedule: boolean;
   readonly schedule: ScheduleViewData | null;
 }
 
@@ -158,6 +159,8 @@ export const decodeTemplate = (view: TemplateView): TemplateViewData | null => {
         vat: asVatTreatment(line["vat"]),
       };
     }),
+    // A partial schedule can lack display fields and still drive recurring issuance.
+    hasSchedule: view.schedule !== null,
     schedule: decodeSchedule(r["schedule"]),
   };
 };

@@ -109,6 +109,10 @@ type KindTable = {
 };
 
 export const KIND_OPS: KindTable = {
+  "templates.create": inWorkspace(INTENT_SPECS["templates.create"]),
+  "templates.update": inWorkspace(INTENT_SPECS["templates.update"]),
+  "templates.removeSchedule": inWorkspace(INTENT_SPECS["templates.removeSchedule"]),
+  "notifications.markRead": inAccount(INTENT_SPECS["notifications.markRead"]),
   "contacts.create": inWorkspace(INTENT_SPECS["contacts.create"]),
   "contacts.update": inWorkspace(INTENT_SPECS["contacts.update"]),
   "documents.createDraft": inWorkspace(INTENT_SPECS["documents.createDraft"]),

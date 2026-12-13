@@ -4,6 +4,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as EffectRecord from "effect/Record";
 import * as Str from "effect/String";
+import { hasBypassFlag } from "../turbo-run/config";
 
 export interface ScriptPolicyIssue {
   readonly scope: "script-cache-policy";
@@ -11,11 +12,14 @@ export interface ScriptPolicyIssue {
 }
 
 const CHECK_SCRIPT_NAME_PATTERN =
-  /^(test|lint|typecheck|build|coverage|verify|check|crapload|knip|e2e|format:check)(:|$)/;
+  /^(test|lint|typecheck|build|coverage|verify|check|crapload|knip|e2e|mutants|format:check)(:|$)/;
 
-const TURBO_COMMAND_PATTERN = /^\s*(bunx\s+)?turbo\s+run\b/;
-const TURBO_RUNNER_PATTERN = /^\s*bun\s+scripts\/turbo-run\.ts\b/;
-const BUN_SCRIPT_TARGET_PATTERN = /^\s*bun\s+(scripts\/[^\s]+\.ts)\b/;
+const TOOL_PREFIX = /^\s*(?:\w+=\S+\s+)*(?:bunx?\s+(?:(?:--bun|--cwd(?:=|\s+)\S+|run|x)\s+)*)?/;
+const CHECK_TOOL =
+  /^(?:mutant-cafe|biome\s+(?:check|ci)|(?:effect-tsgo\s+)?tsc|turbo\s+run|(?:\.\.?\/)*scripts\/turbo-run\.ts)(?=\s|$)/;
+const BUN_TEST = /^\s*(?:\w+=\S+\s+)*bun\s+test(?:\s|$)/;
+const WORDS = /\s+/;
+const BUN_SCRIPT_TARGET_PATTERN = /^\s*bun\s+((?:\.\.?\/)*scripts\/[^\s]+\.ts)(?=\s|$)/;
 const BUN_RUN_SUBSCRIPT_PATTERN = /\bbun\s+run\s+(?:--[^\s]+\s+)*([a-zA-Z0-9:_-]+)/g;
 
 const SEGMENT = /\s*(?:&&|\|\||[;|&\n])\s*/;
@@ -24,18 +28,19 @@ const RUNNER_IMPORT = /from\s+["'](?:\.\.?\/)+turbo-run\/runner["']/;
 const RUNNER_CALL = /\brunTurbo\s*\(/;
 
 const isTurboBackedCommand = Effect.fn("CacheGuard.isTurboBackedCommand")(function* (
+  rootAbs: string,
   packageDirAbs: string,
   command: string,
 ) {
-  if (TURBO_COMMAND_PATTERN.test(command) || TURBO_RUNNER_PATTERN.test(command)) {
-    return true;
-  }
+  if (hasBypassFlag(Str.split(WORDS)(command))) return false;
   const scriptMatch = BUN_SCRIPT_TARGET_PATTERN.exec(command);
   if (scriptMatch?.[1] === undefined) return false;
 
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const scriptPath = path.join(packageDirAbs, scriptMatch[1]);
+  const scriptPath = path.resolve(packageDirAbs, scriptMatch[1]);
+  if (scriptPath === path.resolve(rootAbs, "scripts/turbo-run.ts")) return true;
+  if (Str.startsWith("..")(path.relative(rootAbs, scriptPath))) return false;
   const exists = yield* fs.exists(scriptPath);
   if (!exists) return false;
   const source = yield* fs.readFileString(scriptPath).pipe(Effect.orElseSucceed(() => ""));
@@ -59,30 +64,57 @@ const collectHelperSubScripts = (
   return helpers;
 };
 
+interface TaskConfig {
+  readonly cache?: boolean;
+}
+type Tasks = Readonly<Record<string, TaskConfig>>;
+
+interface PackageTasks {
+  readonly isRoot: boolean;
+  readonly rootTasks: Tasks;
+  readonly workspaceName?: string | undefined;
+  readonly workspaceTasks?: Tasks;
+}
+
+const taskFor = (pkg: PackageTasks, name: string): TaskConfig | undefined => {
+  if (pkg.isRoot) return pkg.rootTasks[`//#${name}`];
+  const local = pkg.workspaceTasks?.[name];
+  const root = pkg.rootTasks[`${pkg.workspaceName}#${name}`] ?? pkg.rootTasks[name];
+  return local === undefined ? root : { ...root, ...local };
+};
+
+const collectWiredTasks = (params: PackageTasks, scripts: Readonly<Record<string, string>>) => {
+  const turboWiredNames = new Set<string>();
+
+  const uncached = new Set<string>();
+  for (const name of EffectRecord.keys(scripts)) {
+    const task = taskFor(params, name);
+    if (task === undefined) continue;
+    turboWiredNames.add(name);
+    if (task.cache === false) uncached.add(name);
+  }
+
+  return { turboWiredNames, uncached };
+};
+
+const isCheck = (name: string, segments: readonly string[]) =>
+  CHECK_SCRIPT_NAME_PATTERN.test(name) ||
+  Arr.some(
+    segments,
+    (part) => BUN_TEST.test(part) || CHECK_TOOL.test(Str.replace(TOOL_PREFIX, "")(part)),
+  );
+
 export const checkPackageScriptCachePolicy = Effect.fn("CacheGuard.checkPackageScriptCachePolicy")(
-  function* (params: {
-    readonly packageDirAbs: string;
-    readonly location: string;
-    readonly isRoot: boolean;
-    readonly scripts: Readonly<Record<string, string>>;
-    readonly rootTaskNames: ReadonlySet<string>;
-    readonly workspaceName?: string | undefined;
-    readonly workspaceTaskNames?: ReadonlySet<string> | undefined;
-  }) {
+  function* (
+    params: PackageTasks & {
+      readonly rootAbs: string;
+      readonly packageDirAbs: string;
+      readonly location: string;
+      readonly scripts: Readonly<Record<string, string>>;
+    },
+  ) {
     const issues: Array<ScriptPolicyIssue> = [];
-    const turboWiredNames = new Set<string>();
-
-    for (const name of EffectRecord.keys(params.scripts)) {
-      const isWired = params.isRoot
-        ? params.rootTaskNames.has(`//#${name}`)
-        : (params.workspaceTaskNames?.has(name) ?? false) ||
-          params.rootTaskNames.has(name) ||
-          params.rootTaskNames.has(`${params.workspaceName}#${name}`);
-      if (isWired) {
-        turboWiredNames.add(name);
-      }
-    }
-
+    const { turboWiredNames, uncached } = collectWiredTasks(params, params.scripts);
     const helperSubScripts = collectHelperSubScripts(params.scripts, turboWiredNames);
 
     for (const [name, command] of EffectRecord.toEntries(params.scripts)) {
@@ -94,22 +126,23 @@ export const checkPackageScriptCachePolicy = Effect.fn("CacheGuard.checkPackageS
         continue;
       }
 
-      if (!CHECK_SCRIPT_NAME_PATTERN.test(name)) continue;
+      const segments = Str.split(SEGMENT)(command);
+      if (!isCheck(name, segments)) continue;
       if (Str.endsWith(":uncached")(name)) continue;
       if (turboWiredNames.has(name)) continue;
       if (helperSubScripts.has(name)) continue;
 
       const turboBacked = yield* Effect.forEach(
-        Str.split(SEGMENT)(command),
+        segments,
         (segment, index) => {
           const target = LEAF.exec(segment)?.[1];
           if (
             index > 0 &&
             target !== undefined &&
-            (turboWiredNames.has(target) || Str.endsWith(":uncached")(target))
+            (uncached.has(target) || Str.endsWith(":uncached")(target))
           )
             return Effect.succeed(true);
-          return isTurboBackedCommand(params.packageDirAbs, segment);
+          return isTurboBackedCommand(params.rootAbs, params.packageDirAbs, segment);
         },
         { concurrency: 1 },
       );

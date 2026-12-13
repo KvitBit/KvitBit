@@ -31,6 +31,21 @@ const issuedEdit = (client: ContractClient, guard: Guard) =>
     return yield* client.documents.edit({ params, headers, payload });
   });
 
+declare const update: ContractClient["templates"]["update"];
+type ScheduledEdit = Parameters<typeof update<"decoded-only">>[0];
+
+// A paused schedule is still attached. If it changes after the read, If-Match fences the PUT.
+const scheduledEdit = (client: ContractClient, guard: Guard) =>
+  Effect.fn("LocalRemote.scheduledEdit")(function* (request: ScheduledEdit) {
+    const { params, headers, payload } = request;
+    const call = { group: "templates", endpoint: "update", method: "PUT", request };
+    yield* guard(call);
+    const current = yield* client.templates.get({ params });
+    if (current.schedule === null) return yield* Effect.fail(UiError.unexpected());
+    yield* guard(call);
+    return yield* client.templates.update({ params, headers, payload });
+  });
+
 // Project onto fresh objects so enumeration and property descriptors never reveal raw methods.
 const project = <T extends object>(
   source: T,
@@ -69,6 +84,7 @@ export const onlineClient =
         )
           return;
         if (decision.kind === "issued") return issuedEdit(client, guard);
+        if (decision.kind === "scheduled") return scheduledEdit(client, guard);
         return (...args: ReadonlyArray<unknown>) =>
           Effect.andThen(guard({ group, endpoint, method, request: args[0] }), () => {
             const action: Effect.Effect<unknown, Effect.Error<EndpointCall>> = Reflect.apply(

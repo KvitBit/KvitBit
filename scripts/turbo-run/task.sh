@@ -14,6 +14,7 @@ if [[ ${1:-} != run || ! $hash =~ ^[a-zA-Z0-9_-]+$ ]] ||
 fi
 shared=${run%/*}
 record=$shared/$hash.result
+trap 'trap "" HUP INT TERM; exit 143' HUP INT TERM
 exec 9>"$shared/$hash.lock"
 bash "$run/lock.sh" "$run" 9 "task-$hash" "$KVITBIT_TURBO_HELD_LOCKS" || {
   status=$?
@@ -41,9 +42,10 @@ restore_outputs() {
   archive=$cache/$hash.tar.zst
   for ((i=0; i<500; i++)); do
     if [[ -s $cache/$hash-meta.json && -s $archive ]]; then
-      tar -tf "$archive" >/dev/null || return 1
-      tar -xf "$archive" -C "$root" --exclude='.turbo/turbo-*.log' --exclude='*/.turbo/turbo-*.log'
-      return $?
+      if tar -tf "$archive" >/dev/null 2>&1; then
+        bash "$run/restore.sh" "$archive" "$directory" "$run/$hash.patterns"
+        return $?
+      fi
     fi
     sleep .02
   done
@@ -60,12 +62,12 @@ if [[ $record -nt $run/start ]] && IFS= read -r status < "$record" &&
 fi
 
 set +e
-bun "$(dirname "$(realpath "$0")")/task-status.ts" "$run/$hash.status" "$@" 2>&1 | tee "$run/$hash.log"
+bun "$(dirname "$(realpath "$0")")/task-status.ts" "$run/$hash.status" "$@" 2>&1 | tee "$run/$hash.log" 9>&-
 codes=("${PIPESTATUS[@]}")
 set -e
 status=${codes[0]}
 # Never commit incomplete logs or a process terminated by a signal.
-if [[ -f $run/$hash.status && $(cat "$run/$hash.status") == "$status" ]] && (( codes[1] == 0 )); then
+if [[ ! -e $run/cancelled && -f $run/$hash.status && $(cat "$run/$hash.status") == "$status" ]] && (( codes[1] == 0 )); then
   { printf '%s\n' "$status"; cat "$run/$hash.log"; } > "$run/$hash.result"
   mv -f -- "$run/$hash.result" "$record"
 fi

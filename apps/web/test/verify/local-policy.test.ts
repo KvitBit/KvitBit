@@ -129,7 +129,7 @@ const compatible = (key: string, op: Endpoint, kind: Decision["kind"]) => {
       (op.method === "GET" &&
         ["list", "get", "feed", "lookup", "lookupSync", "templateDetail"].includes(kind))
     );
-  return ["write", "queue", "issued"].includes(kind);
+  return ["write", "queue", "scheduled", "issued"].includes(kind);
 };
 
 const consistent = (key: string, op: Endpoint, d: Decision) => {

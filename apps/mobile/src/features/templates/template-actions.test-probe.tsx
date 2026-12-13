@@ -21,7 +21,7 @@ export function TemplateActionsProbe({
   scheduleFormRef,
   sink,
 }: {
-  readonly templateId: TemplateId;
+  readonly templateId: TemplateId | null;
   readonly loaded: NonNullable<ReturnType<typeof decodeTemplate>>;
   readonly formRef: { readonly current: ReturnType<typeof templateFormFromView> };
   readonly scheduleFormRef: { readonly current: ScheduleFormState };

@@ -5,7 +5,13 @@
  * pending rows pass `overrides`.
  */
 
-import { ContactId, DocumentId, ExpenseId } from "@kvitbit/domain/contract";
+import {
+  ContactId,
+  DocumentId,
+  ExpenseId,
+  NotificationId,
+  TemplateId,
+} from "@kvitbit/domain/contract";
 import { Api } from "@kvitbit/ui-port";
 import {
   KvitbitApi,
@@ -146,6 +152,33 @@ type Writers = {
 };
 
 const writers: Writers = {
+  "templates.create": (client, mintedKey, input) =>
+    ui(
+      client.templates.create({
+        params: { workspaceId: input.workspaceId },
+        headers: Api.idempotencyHeaders(input.requestKey ?? mintedKey),
+        payload: input.payload,
+      }),
+    ),
+  "templates.update": (client, _key, input) =>
+    ui(
+      client.templates.update({
+        params: { workspaceId: input.workspaceId, templateId: TemplateId.make(input.templateId) },
+        headers: ifMatch(input.expectedRevision),
+        payload: input.payload,
+      }),
+    ),
+  "templates.removeSchedule": (client, _key, input) =>
+    ui(
+      client.templates.removeSchedule({
+        params: { workspaceId: input.workspaceId, templateId: TemplateId.make(input.templateId) },
+        headers: ifMatch(input.expectedRevision),
+      }),
+    ),
+  "notifications.markRead": (client, _key, input) =>
+    ui(client.notifications.markRead({ params: { id: NotificationId.make(input.id) } })).pipe(
+      Effect.as(null),
+    ),
   "contacts.create": (client, mintedKey, input) =>
     ui(
       client.contacts.create({
