@@ -369,4 +369,8 @@ const confirmed = Effect.fn("LocalEngine.confirmedLookup")(
 const syncWorkspace = (engine: Engine, id: string, maintenance?: "poll" | "repair") =>
   Sync.syncWorkspace(engine, id, maintenance).pipe(Effect.andThen(sync(engine, id)));
 
-export const Lookups = { lookup, sync, syncWorkspace, confirmed };
+// Keep the original dispatch so a session change during a 412 cannot refresh another account.
+const refreshConflict = (engine: Engine, sent: Dispatch, storage: ScopeStorage) =>
+  locked(engine, sent.scope, refresh(engine, sent, storage)).pipe(Effect.asVoid);
+
+export const Lookups = { refreshConflict, lookup, sync, syncWorkspace, confirmed };

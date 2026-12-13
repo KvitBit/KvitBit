@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { UiError } from "@kvitbit/ui-port/api";
+import { ContactId, TemplateId, WorkspaceId } from "@kvitbit/domain/contract";
+import { ifMatchHeaders, UiError } from "@kvitbit/ui-port/api";
 import type { Intent, Reply } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -325,9 +326,41 @@ describe("offline template and inbox writes", () => {
     name: "Monthly",
     kind: "invoice",
     contact: CONTACT,
-    lines: [{ description: "Service" }],
+    lines: [{ description: "Service" }] as const,
   };
   const saved = { id: DOC, revision: 4, schedule: null, name: payload.name, input: payload };
+  const scheduledRequest = {
+    params: { workspaceId: WorkspaceId.make(WS), templateId: TemplateId.make(DOC) },
+    headers: ifMatchHeaders(3),
+    payload: { ...payload, kind: "invoice" as const, contact: ContactId.make(CONTACT) },
+  };
+  test("the online facade refuses unscheduled template edits before PUT", async () => {
+    const remote = withRemote(() => json(200)(saved));
+    const outcome = await remote.run((r) =>
+      r
+        .online(() => Effect.void)
+        .templates.update(scheduledRequest)
+        .pipe(Effect.exit),
+    );
+    expect(Arr.map(remote.calls, (call) => call.method)).toEqual(["GET"]);
+    expect(outcome._tag).toBe("Failure");
+  });
+  test("scheduled edits repeat the guard after reading and preserve If-Match", async () => {
+    const remote = withRemote(() => json(200)({ ...saved, schedule: { pausedReason: null } }));
+    let guards = 0;
+    await remote.run((r) =>
+      r
+        .online(() =>
+          Effect.sync(() => {
+            guards++;
+          }),
+        )
+        .templates.update(scheduledRequest),
+    );
+    expect(guards).toBe(2);
+    expect(Arr.map(remote.calls, (call) => call.method)).toEqual(["GET", "PUT"]);
+    expect(remote.calls[1]?.headers.get("if-match")).toBe('"3"');
+  });
   test("creates only a template with the original key, then updates against the queued revision", async () => {
     const created = await send(
       () => json(201)(saved),

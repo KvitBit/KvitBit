@@ -98,6 +98,8 @@ const runEffect = Effect.fn("LocalEngine.runEffect")(
       case "WipeCache":
         return yield* Sync.deny(engine, dispatch, "AccessLost");
       case "FetchCurrent":
+        if (intent.kind === "templates.update" || intent.kind === "templates.removeSchedule")
+          return yield* Lookups.refreshConflict(engine, dispatch, storage);
         return yield* fetchCurrent(engine, scope, storage, intent);
       case "NeedsSignIn":
         // a 401 means the origin's cookie is gone: same as the shell reporting a lost session

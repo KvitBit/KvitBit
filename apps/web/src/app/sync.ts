@@ -6,7 +6,16 @@
 
 import { Command, type Component, Subscription } from "@effect/ui";
 import { WorkspaceId } from "@kvitbit/domain/contract";
-import { type Intent, LocalSession, LocalStore, type OutboxScope } from "@kvitbit/ui-port/local";
+import {
+  compareTemplate,
+  conflictTemplates,
+  type Intent,
+  isTemplateConflict,
+  LocalSession,
+  LocalStore,
+  type LocalStoreShape,
+  type OutboxScope,
+} from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
@@ -70,8 +79,6 @@ export interface SyncReturn {
   readonly model: Model;
   readonly commands?: ReadonlyArray<SyncCommand>;
 }
-
-const ATTENTION: ReadonlySet<string> = new Set(["Stale", "Blocked", "Unconfirmed", "NeedsSignIn"]);
 
 const toScope = (scope: SyncScope): OutboxScope =>
   scope._tag === "Account" ? scope : { _tag: "Workspace", workspaceId: scope.workspaceId };
@@ -138,22 +145,36 @@ const activationChanged = (previous: SessionState, next: SignedIn): boolean =>
   previous.user.id !== next.user.id ||
   (previous.sharedDevice === true) !== (next.sharedDevice === true);
 
-const loadIntents = (scopes: ReadonlyArray<SyncScope>): SyncCommand =>
+const panelRows = Effect.fn("Sync.panelRows")(function* (store: LocalStoreShape, scope: SyncScope) {
+  const rows = yield* store.outbox(toScope(scope));
+  const templates =
+    scope._tag === "Workspace" && Arr.some(rows, isTemplateConflict)
+      ? yield* conflictTemplates(store, scope.workspaceId)
+      : [];
+  return Arr.map(
+    Arr.filter(rows, (intent) => intent.state._tag !== "InFlight"),
+    (intent) => {
+      const row = syncIntent(scope, intent);
+      const comparison = compareTemplate(intent, templates);
+      return comparison === undefined ? row : { ...row, comparison };
+    },
+  );
+});
+
+const loadIntents = ({ session, sessionSeq }: Model): SyncCommand =>
   shellCommand(
     Message,
     "Sync.Outbox",
     Effect.flatMap(LocalStore, (store) =>
       Effect.forEach(
-        scopes,
+        scopesOf(session),
         (scope) =>
-          store.outbox(toScope(scope)).pipe(
-            Effect.map(Arr.filter((intent) => ATTENTION.has(intent.state._tag))),
-            Effect.map(Arr.map((intent) => syncIntent(scope, intent))),
-            Effect.orElseSucceed((): ReadonlyArray<SyncIntent> => []),
-          ),
+          panelRows(store, scope).pipe(Effect.orElseSucceed((): ReadonlyArray<SyncIntent> => [])),
         { concurrency: 1 },
       ),
-    ).pipe(Effect.map((lists) => Message.LoadedSyncIntents({ intents: Arr.flatten(lists) }))),
+    ).pipe(
+      Effect.map((lists) => Message.LoadedSyncIntents({ sessionSeq, intents: Arr.flatten(lists) })),
+    ),
   );
 
 const discardCommand = (intent: SyncIntent): SyncCommand =>
@@ -165,17 +186,12 @@ const discardCommand = (intent: SyncIntent): SyncCommand =>
     ).pipe(Effect.ignore, Effect.as(Message.SettledSyncIntent())),
   );
 
-/**
- * "Retry" on a Blocked intent resends it unchanged (`null` keeps its revision). Stale intents
- * only offer discard until the panel can show the user's change beside the server record
- * (ADR-0014 "Confirmed state and the pending overlay"); resending blind could overwrite.
- */
 const resolveCommand = (intent: SyncIntent): SyncCommand =>
   shellCommand(
     Message,
     "Sync.Resolve",
     Effect.flatMap(LocalStore, (store) =>
-      store.resolve(toScope(intent.scope), intent.intentId, null),
+      store.resolve(toScope(intent.scope), intent.intentId, intent.comparison?.revision ?? null),
     ).pipe(Effect.ignore, Effect.as(Message.SettledSyncIntent())),
   );
 
@@ -219,21 +235,22 @@ const updateIntents = (model: Model, message: SyncMessage): SyncReturn | null =>
   switch (message._tag) {
     case "ToggledSyncPanel":
       return model.sync.panelOpen
-        ? { model: withSync(model, { panelOpen: false }) }
+        ? { model: withSync(model, { panelOpen: false, intents: [] }) }
         : {
             model: withSync(model, { panelOpen: true }),
-            commands: [loadIntents(scopesOf(model.session))],
+            commands: [loadIntents(model)],
           };
     case "ClosedSyncPanel":
-      return { model: withSync(model, { panelOpen: false }) };
+      return { model: withSync(model, { panelOpen: false, intents: [] }) };
     case "LoadedSyncIntents":
+      if (!model.sync.panelOpen || message.sessionSeq !== model.sessionSeq) return { model };
       return { model: withSync(model, { intents: message.intents }) };
     case "ClickedDiscardIntent":
       return { model, commands: [discardCommand(message.intent)] };
     case "ClickedResolveIntent":
       return { model, commands: [resolveCommand(message.intent)] };
     case "SettledSyncIntent":
-      return { model, commands: [loadIntents(scopesOf(model.session))] };
+      return { model, commands: [loadIntents(model)] };
     default:
       return null;
   }
@@ -264,7 +281,13 @@ const updateSyncImpl = (model: Model, message: SyncMessage): SyncReturn => {
     const next = withSync(model, { status: message.status });
     // Replies started before another tab changed accounts must not reactivate the old user.
     if (message.status.needsSession && !model.sync.status.needsSession) {
-      return { model: { ...next, sessionSeq: model.sessionSeq + 1, waitingForSession: false } };
+      return {
+        model: {
+          ...withSync(next, { panelOpen: false, intents: [] }),
+          sessionSeq: model.sessionSeq + 1,
+          waitingForSession: false,
+        },
+      };
     }
     return { model: next };
   }

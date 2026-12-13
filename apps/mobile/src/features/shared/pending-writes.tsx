@@ -1,10 +1,14 @@
 import type { WorkspaceId } from "@kvitbit/domain/contract";
 import { describeError } from "@kvitbit/ui-port/api";
 import {
+  compareTemplate,
+  conflictTemplates,
   type Intent,
+  isTemplateConflict,
   type LocalStoreShape,
   OutboxReducer,
   type OutboxScope,
+  type TemplateConflict,
 } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -14,13 +18,41 @@ import * as Str from "effect/String";
 import { useCallback } from "react";
 import { View } from "react-native";
 import { type I18n, useI18n } from "../../i18n/i18n-provider";
-import { useApi, useStoreRemote } from "../../runtime/api-runtime";
+import { useApi, useManualStoreRemote, useStoreRemote } from "../../runtime/api-runtime";
 import { Button, Text, useOverlay } from "../../ui";
 import { forkFeatureEffect } from "../ui-effect";
 
 const named = Schema.decodeUnknownOption(Schema.Struct({ name: Schema.String }));
 
-function PendingRow({ intent, scope }: { readonly intent: Intent; readonly scope: OutboxScope }) {
+interface RowProps {
+  readonly intent: Intent;
+  readonly scope: OutboxScope;
+  readonly comparison?: TemplateConflict | undefined;
+}
+
+function ConflictRow({
+  intent,
+  workspaceId,
+}: {
+  readonly intent: Intent;
+  readonly workspaceId: WorkspaceId;
+}) {
+  const read = useCallback(
+    (store: LocalStoreShape) => conflictTemplates(store, workspaceId),
+    [workspaceId],
+  );
+  const { state } = useManualStoreRemote(read);
+  const comparison = state._tag === "Ready" ? compareTemplate(intent, state.value) : undefined;
+  return (
+    <PendingRow
+      intent={intent}
+      scope={{ _tag: "Workspace", workspaceId }}
+      comparison={comparison}
+    />
+  );
+}
+
+function PendingRow({ intent, scope, comparison }: RowProps) {
   const { t, text } = useI18n();
   const api = useApi();
   const overlay = useOverlay();
@@ -31,7 +63,9 @@ function PendingRow({ intent, scope }: { readonly intent: Intent; readonly scope
       Effect.gen(function* () {
         const result = yield* Effect.promise(() =>
           api.store((store) =>
-            retry ? store.resolve(scope, intent.id, null) : store.discard(scope, intent.id),
+            retry
+              ? store.resolve(scope, intent.id, comparison?.revision ?? null)
+              : store.discard(scope, intent.id),
           ),
         );
         if (result._tag === "Err") overlay.toast(text(describeError(result.error).text));
@@ -42,8 +76,18 @@ function PendingRow({ intent, scope }: { readonly intent: Intent; readonly scope
       <Text variant="bodyMedium">
         {label} · {status}
       </Text>
+      {comparison && (
+        <View className="gap-1">
+          <Text variant="bodyMedium">
+            {t("templates.conflict.current")} · {comparison.revision}
+          </Text>
+          <Text>{comparison.current}</Text>
+          <Text variant="bodyMedium">{t("templates.conflict.attempted")}</Text>
+          <Text>{comparison.attempted ?? t("templates.schedule.detach")}</Text>
+        </View>
+      )}
       <View className="flex-row">
-        {intent.state._tag === "Blocked" && (
+        {(intent.state._tag === "Blocked" || comparison?.canRetry) && (
           <Button kind="text" label={t("common.action.retry")} onPress={() => settle(true)} />
         )}
         {intent.state._tag !== "InFlight" && (
@@ -75,9 +119,13 @@ export function PendingWrites({ workspaceId }: { readonly workspaceId?: Workspac
   );
   return (
     <>
-      {Arr.map(rows, (intent) => (
-        <PendingRow key={intent.id} scope={scope} intent={intent} />
-      ))}
+      {Arr.map(rows, (intent) =>
+        scope._tag === "Workspace" && isTemplateConflict(intent) ? (
+          <ConflictRow key={intent.id} workspaceId={scope.workspaceId} intent={intent} />
+        ) : (
+          <PendingRow key={intent.id} scope={scope} intent={intent} />
+        ),
+      )}
     </>
   );
 }

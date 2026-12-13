@@ -15,7 +15,7 @@ import {
   RecurringRunView,
   type TaxRegime,
   TemplateId,
-  type TemplateInput,
+  TemplateInput,
   type VatTreatment,
   type WorkspaceId,
 } from "@kvitbit/domain";
@@ -25,6 +25,7 @@ import { CachedCollection, LocalStore, snapshotTime } from "@kvitbit/ui-port/loc
 import { Autosave, type AutosaveInput } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -696,6 +697,7 @@ export const Model = Schema.Struct({
   manualSchedule: Schema.Int,
   cacheRefresh: Schema.Boolean,
   refreshQueued: Schema.Boolean,
+  queuedTemplate: Schema.NullOr(Schema.Struct({ input: TemplateInput, revision: Schema.Int })),
   templateAutosave: AutosaveModel,
   scheduleAutosave: AutosaveModel,
   pendingDestination: Schema.NullOr(Schema.String),
@@ -734,7 +736,12 @@ export const Message = UiSchema.TaggedEnum({
   TemplateAutosaveDue: { seq: Schema.Int },
   BlurredTemplateForm: {},
   TemplateAutosaveConfirmed: { seq: Schema.Int, template: TemplateViewData },
-  TemplateAutosaveSettled: { seq: Schema.Int, outcome: AutosaveOutcome },
+  TemplateAutosaveSettled: {
+    seq: Schema.Int,
+    outcome: AutosaveOutcome,
+    queuedInput: Schema.optional(TemplateInput),
+    baseline: Schema.optional(TemplateViewData),
+  },
   ClickedRetryTemplateAutosave: {},
   ClickedReloadTemplateAutosave: {},
   OpenedArchiveDialog: {},
@@ -919,6 +926,7 @@ const hydrateTemplateForm = (
     manualTemplate: 0,
     manualSchedule: 0,
     cacheRefresh: false,
+    queuedTemplate: null,
     templateAutosave: Autosave.init(),
     scheduleAutosave: Autosave.init(),
   };
@@ -984,6 +992,7 @@ const initImpl = (route: Route, ctx: PageContext): PageReturn<Model, Message> =>
     manualSchedule: 0,
     cacheRefresh: false,
     refreshQueued: false,
+    queuedTemplate: null,
     templateAutosave: Autosave.init(),
     scheduleAutosave: Autosave.init(),
     pendingDestination: null,
@@ -1154,6 +1163,29 @@ const writeTemplate = (
   );
 };
 
+// A disappeared row may have been discarded. Only advance to the exact saved
+// draft at its expected revision. While still queued, let the outbox chain writes.
+const templateWriteBaseline = Effect.fn("Templates.writeBaseline")(function* (
+  workspaceId: WorkspaceId,
+  existing: TemplateViewData,
+  queued: Model["queuedTemplate"],
+) {
+  if (queued === null) return existing;
+  const store = yield* LocalStore;
+  const rows = yield* store.outbox({ _tag: "Workspace", workspaceId });
+  if (pendingFor(pendingEdits(rows), existing.id).length > 0) return existing;
+  const templates = yield* store.lookup({ kind: "templates", workspaceId, policy: "networkFirst" });
+  const saved = Arr.findFirst(readTemplates(templates), (item) => item.id === existing.id).pipe(
+    Option.getOrUndefined,
+  );
+  return saved?.revision === queued.revision &&
+    saved.schedule === null &&
+    !saved.archived &&
+    Equal.equals(saved.input, queued.input)
+    ? saved
+    : existing;
+});
+
 const templateAutosaveCommand = (
   wsId: WorkspaceId,
   existing: TemplateViewData,
@@ -1161,24 +1193,35 @@ const templateAutosaveCommand = (
   seq: number,
 ): PageCommand<Message> => {
   const payload = buildTemplateInput(model);
+  const baseline = templateWriteBaseline(wsId, existing, model.queuedTemplate).pipe(
+    Effect.orElseSucceed(() => existing),
+  );
   return storeCommand(
     Message,
     "AutosaveTemplate",
     payload === null
       ? Effect.die("Invalid template input")
-      : writeTemplate(
-          wsId,
-          existing,
-          payload,
-          autosaveHandlers({
-            confirmed: (savedRaw): Message => {
-              const saved = readTemplate(savedRaw);
-              return saved !== undefined
-                ? Message.TemplateAutosaveConfirmed({ seq, template: saved })
-                : Message.TemplateAutosaveSettled({ seq, outcome: { _tag: "Confirmed" } });
-            },
-            settled: (outcome): Message => Message.TemplateAutosaveSettled({ seq, outcome }),
-          }),
+      : Effect.flatMap(baseline, (base) =>
+          writeTemplate(
+            wsId,
+            base,
+            payload,
+            autosaveHandlers({
+              confirmed: (savedRaw): Message => {
+                const saved = readTemplate(savedRaw);
+                return saved !== undefined
+                  ? Message.TemplateAutosaveConfirmed({ seq, template: saved })
+                  : Message.TemplateAutosaveSettled({ seq, outcome: { _tag: "Confirmed" } });
+              },
+              settled: (outcome): Message =>
+                Message.TemplateAutosaveSettled({
+                  seq,
+                  outcome,
+                  queuedInput: outcome._tag === "Queued" ? payload : undefined,
+                  baseline: base === existing ? undefined : base,
+                }),
+            }),
+          ),
         ),
   );
 };
@@ -1314,7 +1357,11 @@ const templateAutosaveHandlers = (
       );
     },
     TemplateAutosaveConfirmed: ({ seq, template }) => {
-      const nextModel: Model = { ...model, data: replaceTemplateInData(model.data, template) };
+      const nextModel: Model = {
+        ...model,
+        queuedTemplate: null,
+        data: replaceTemplateInData(model.data, template),
+      };
       if (ws === null) return { model: nextModel };
       return applyTemplateAutosaveStep(
         nextModel,
@@ -1328,16 +1375,7 @@ const templateAutosaveHandlers = (
         ),
       );
     },
-    TemplateAutosaveSettled: ({ seq, outcome }) => {
-      const existing = canAutosaveTemplate(loaded);
-      if (ws === null || existing === null) return { model };
-      return applyTemplateAutosaveStep(
-        model,
-        ws.id,
-        existing,
-        Autosave.settle(model.templateAutosave, seq, outcome, templateGate(model)),
-      );
-    },
+    TemplateAutosaveSettled: (message) => settleTemplateAutosave(model, ws, message),
     ClickedRetryTemplateAutosave: () => {
       const existing = canAutosaveTemplate(loaded);
       if (ws === null || existing === null) return { model };
@@ -1350,6 +1388,40 @@ const templateAutosaveHandlers = (
     },
     ClickedReloadTemplateAutosave: () => onClickedRetry(ws, model, route),
   }) satisfies Partial<MessageHandlers<Message, PageReturn<Model, Message>>>;
+
+const settleTemplateAutosave = (
+  model: Model,
+  ws: PageContext["workspace"],
+  {
+    seq,
+    outcome,
+    queuedInput,
+    baseline,
+  }: Extract<Message, { readonly _tag: "TemplateAutosaveSettled" }>,
+): PageReturn<Model, Message> => {
+  const existing = baseline ?? canAutosaveTemplate(Remote.dataOf(model.data));
+  const { status } = model.templateAutosave;
+  if (ws === null || existing === null || status._tag !== "Saving" || status.seq !== seq)
+    return { model };
+  const previous = baseline === undefined ? model.queuedTemplate : null;
+  const next = {
+    ...model,
+    data: baseline === undefined ? model.data : replaceTemplateInData(model.data, baseline),
+    queuedTemplate:
+      queuedInput === undefined
+        ? previous
+        : {
+            input: queuedInput,
+            revision: (previous?.revision ?? existing.revision) + 1,
+          },
+  };
+  return applyTemplateAutosaveStep(
+    next,
+    ws.id,
+    existing,
+    Autosave.settle(next.templateAutosave, seq, outcome, templateGate(next)),
+  );
+};
 
 const scheduleAutosaveHandlers = (
   model: Model,
@@ -1606,7 +1678,16 @@ const onTemplateOutbox = (
     model.pending,
     (old) => !Arr.some(pending, (row) => row.intentId === old.intentId),
   );
-  const next = { ...model, pending, refreshQueued: model.refreshQueued || drained };
+  const attention = Arr.some(
+    pending,
+    (row) => row.attention && model.templateAutosave.sessionIntents.includes(row.intentId),
+  );
+  const next = {
+    ...model,
+    pending,
+    refreshQueued: model.refreshQueued || drained,
+    queuedTemplate: attention ? null : model.queuedTemplate,
+  };
   const existing = canAutosaveTemplate(Remote.dataOf(model.data));
   if (ws === null || existing === null) return { model: next };
   return applyTemplateAutosaveStep(

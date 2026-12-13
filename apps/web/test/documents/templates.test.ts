@@ -4,6 +4,7 @@ import { Forbidden, IsoDate, TemplateId, Unavailable } from "@kvitbit/domain";
 import { createSend, renderActions } from "@kvitbit/effect-ui-jsx/runtime";
 import { Api } from "@kvitbit/ui-port";
 import type { LookupKind, LookupRequest, LookupValue } from "@kvitbit/ui-port/local";
+import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
@@ -659,6 +660,79 @@ describe("Templates & Recurring page (Screen 12)", () => {
     );
     expect(drained.model.data._tag).toBe("Refreshing");
   });
+
+  for (const [name, revision, attention, expectedRevision] of [
+    ["First edit", 3, false, 3],
+    ["Someone else's edit", 3, false, 2],
+    ["First edit", 4, false, 2],
+    ["First edit", 3, true, 2],
+  ] as const) {
+    test(`trailing autosave after replay of "${name}" at r${revision} (attention=${attention}) uses r${expectedRevision}`, async () => {
+      const { model, ctx } = openTemplate({ ...sampleTemplate, schedule: null });
+      const update = (current: Templates.Model, message: Templates.Message) =>
+        Templates.update(current, message, ctx);
+      const first = update(model, Templates.Message.ChangedName({ value: "First edit" }));
+      const saving = update(first.model, Templates.Message.BlurredTemplateForm());
+      const queued = await runCommand({
+        commands: saving.commands,
+        store: queuingStore({ writes: [] }),
+      });
+      const waiting = update(saving.model, queued);
+      const pending = update(
+        waiting.model,
+        Templates.Message.ReadTemplateOutbox({
+          pending: [
+            {
+              intentId: "intent-1",
+              kind: "templates.update",
+              targetId: TPL_ID,
+              attention: false,
+            },
+          ],
+        }),
+      );
+      const edited = update(pending.model, Templates.Message.ChangedName({ value: "Second edit" }));
+      const observed = attention
+        ? update(
+            edited.model,
+            Templates.Message.ReadTemplateOutbox({
+              pending: Arr.map(pending.model.pending, (row) => ({ ...row, attention: true })),
+            }),
+          )
+        : edited;
+      const drained = update(observed.model, Templates.Message.ReadTemplateOutbox({ pending: [] }));
+      const changed = update(drained.model, Templates.Message.CacheChanged());
+      const second = update(changed.model, Templates.Message.BlurredTemplateForm());
+      const saved = {
+        ...sampleTemplate,
+        schedule: null,
+        name,
+        revision,
+        input: { ...sampleTemplate.input, name },
+      };
+      function lookup<K extends LookupKind>(
+        request: LookupRequest<K>,
+      ): Effect.Effect<LookupValue<K>>;
+      function lookup(_request: LookupRequest): Effect.Effect<unknown> {
+        return Effect.succeed([saved]);
+      }
+      const writes: Array<RecordedWrite> = [];
+      const result = await runCommand({
+        commands: second.commands,
+        store: { ...queuingStore({ writes, id: "intent-2" }), lookup },
+      });
+      expect(writes).toMatchObject([
+        {
+          kind: "templates.update",
+          input: { expectedRevision, payload: { name: "Second edit" } },
+        },
+      ]);
+      expect(update(second.model, result).model).toMatchObject({
+        name: "Second edit",
+        data: { data: { activeTemplate: { revision: expectedRevision } } },
+      });
+    });
+  }
 
   test("paused templates autosave online and schedule removal queues with the original revision", async () => {
     const { model, ctx } = openTemplate(sampleTemplate);

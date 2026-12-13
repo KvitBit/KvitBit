@@ -14,6 +14,8 @@ import * as Option from "effect/Option";
 import { UiError } from "../../src/api/errors";
 import {
   CachePlanner,
+  compareTemplate,
+  conflictTemplates,
   emptyCache,
   LocalEngine,
   type LocalRemoteShape,
@@ -40,6 +42,7 @@ const fixture = Effect.gen(function* () {
   const { tab, server, origin, clock } = yield* setup();
   const state = {
     revision: 1,
+    current: Option.none<TemplateView>(),
     denied: Boolean(false),
     profiles: Arr.empty<string | undefined>(),
     calls: 0,
@@ -62,7 +65,16 @@ const fixture = Effect.gen(function* () {
           ? denied
           : tags.templates === tag
             ? { _tag: "Current" }
-            : { _tag: "Fresh", tag, value: state.revision === 1 && id === WS ? [template] : [] };
+            : {
+                _tag: "Fresh",
+                tag,
+                value:
+                  id === WS
+                    ? state.revision === 1
+                      ? [template]
+                      : Option.toArray(state.current)
+                    : [],
+              };
         yield* state.delay;
         return {
           taxDefaults: denied,
@@ -402,5 +414,42 @@ test("a revisionless acknowledgement drains in account scope after a lost respon
       const remaining = yield* store.outbox({ _tag: "Account" });
       expect(remaining).toEqual([]);
       expect(Arr.map(server.sent, (i) => i.payload)).toEqual([WS2, WS2]);
+    }),
+  ));
+
+test("a rejected template update fetches the latest server record", () =>
+  run(
+    Effect.gen(function* () {
+      const { session, store, state, server, engine, clock } = yield* fixture;
+      yield* session.sync(WS);
+      server.up = false;
+      const queued = yield* store.write("templates.update", edit("My offline edit"));
+      expect(queued._tag).toBe("Queued");
+      state.current = Option.some(
+        TemplateView.make({ ...template, revision: 2, name: "Another device" }),
+      );
+      state.revision = 2;
+      server.up = true;
+      yield* clock.advance(60000);
+      server.next.push({ _tag: "Http", status: 412, code: null, lostWorkspace: false });
+      yield* LocalEngine.drainAll(engine);
+      const [stale] = yield* store.outbox(templateScope);
+      expect(stale).toMatchObject({
+        state: { _tag: "Stale" },
+        payload: { name: "My offline edit" },
+      });
+      const cached = yield* store.lookup(request);
+      expect(cached).toMatchObject([{ revision: 2, name: "Another device" }]);
+      if (!stale) return yield* Effect.die("Missing conflict");
+      const fresh = yield* conflictTemplates(store, WS);
+      expect(compareTemplate(stale, fresh)).toMatchObject({ revision: 2, canRetry: true });
+      const attached = [{ ...template, schedule: { pausedReason: null } }];
+      expect(compareTemplate(stale, attached)?.canRetry).toBe(false);
+      const removal = { ...stale, kind: "templates.removeSchedule" } as const;
+      expect(compareTemplate(removal, attached)).toMatchObject({ attempted: null, canRetry: true });
+      expect(compareTemplate(removal, fresh)?.canRetry).toBe(false);
+      state.denied = true;
+      const revoked = yield* conflictTemplates(store, WS);
+      expect(compareTemplate(stale, revoked)).toBeUndefined();
     }),
   ));

@@ -147,6 +147,8 @@ const makeTemplateUpdateServer = (initial: TemplateView) => {
     port: 0,
     fetch: async (req) => {
       const { pathname } = new URL(req.url);
+      if (Str.endsWith(`/templates/${TPL_1}`)(pathname) && req.method === "GET")
+        return Response.json(template);
       if (!Str.endsWith(`/templates/${TPL_1}`)(pathname) || req.method !== "PUT") {
         return Response.json({ _tag: "NotFound" }, { status: 404 });
       }
@@ -476,6 +478,8 @@ describe("templates screens and API integration", () => {
       port: 0,
       fetch: async (req) => {
         const url = new URL(req.url);
+        if (req.method === "GET" && Str.endsWith(`/templates/${TPL_1}`)(url.pathname))
+          return Response.json(current);
         if (req.method === "PUT") {
           writeRevision = req.headers.get("if-match");
           current = local;
@@ -585,6 +589,8 @@ describe("templates screens and API integration", () => {
         port: 0,
         fetch: (req) => {
           const path = new URL(req.url).pathname;
+          if (req.method === "GET" && Str.endsWith(`/templates/${TPL_2}`)(path))
+            return Response.json(current);
           if (req.method === "PUT") {
             writes.push(req.headers.get("if-match"));
             return Response.json(
@@ -880,6 +886,7 @@ describe("templates screens and API integration", () => {
       port: 0,
       fetch: async (req) => {
         const path = new URL(req.url).pathname;
+        if (req.method === "GET") return Response.json({ ...activeTemplateWire, revision: rev });
         if (Str.endsWith("/schedule")(path) && req.method === "PUT") {
           scheduleIfMatches.push(req.headers.get("if-match"));
           if (scheduleIfMatches.length === 1) {
