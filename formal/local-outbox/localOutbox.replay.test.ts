@@ -147,6 +147,7 @@ interface Observed {
     readonly gen: number | undefined;
     readonly exp: number | undefined;
     readonly tgt: string | undefined;
+    readonly aggregate: string;
     readonly first: number | undefined;
     readonly att: number | undefined;
   } | null>;
@@ -615,6 +616,7 @@ const observeIntent = (world: World, rows: ReadonlyArray<Intent>, i: number) =>
       gen: keyGen(world, i, row.requestKey),
       exp: row.expectedRevision ?? 0,
       tgt: targetOf(row),
+      aggregate: row.aggregate === `pending:${world.ids.get(1)}` ? "pending" : row.aggregate,
       first: tickOf(row.firstSentAt),
       att: row.attempts,
     })),
@@ -657,12 +659,15 @@ const expectedIntent = (row: TlaValue) => {
   const st = text(field(row, "st")) ?? "";
   if (!UNDRAINED.has(st)) return null;
   const why = text(field(row, "why")) ?? "";
+  const target = text(field(row, "tgt"));
   return {
     st,
     why: why === "rev" || why === "head" ? STALE_REASON[why] : "",
     gen: int(field(row, "gen")),
     exp: int(field(row, "exp")),
-    tgt: text(field(row, "tgt")),
+    tgt: target,
+    // Both the create and its followers share one key until confirmation.
+    aggregate: target === "none" || target === "pending" ? "pending" : `contact:${target}`,
     first: int(field(row, "first")),
     att: int(field(row, "att")),
   };
