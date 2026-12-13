@@ -7,6 +7,7 @@ import {
   type WorkspaceSummary,
 } from "@kvitbit/domain/contract";
 import { idempotencyHeaders, UiError, uuidV7 } from "@kvitbit/ui-port/api";
+import { sessionCookie } from "@kvitbit/ui-port/api/transport";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -19,8 +20,9 @@ import {
   fakeTransfer,
   useFakeTransfer as installFakeTransfer,
 } from "../../platform/transfer/testing";
+import { makeSessionApiRunner } from "../../runtime/api-client-runtime";
 import { ApiProvider } from "../../runtime/api-provider-view";
-import type { ApiRunner } from "../../runtime/api-runtime";
+import { ApiContext, type ApiRunner } from "../../runtime/api-runtime";
 import { SessionProvider } from "../../session/session-provider";
 import { tokenStore } from "../../session/token-store";
 import { clientRoot, waitForRender } from "../../testing/client-root";
@@ -1097,11 +1099,21 @@ describe("expenses screens and API/transfer integration", () => {
         field?.focus();
         field?.blur();
       });
+    // Use a fresh session so a cached detail cannot render during another session's startup drain.
+    const api = makeSessionApiRunner({
+      origin: server.url.origin,
+      credentials: sessionCookie,
+      acceptLanguage: () => "en",
+      userId: "expense-reconnect",
+    });
     try {
       requests.length = 0;
-      await tokenStore.write("expenses-test-session");
       await root.render(
-        within(<ExpenseDetailScreen expenseId={EXP_1} initialMode="edit" />, WORKSPACE, true),
+        within(
+          <ApiContext.Provider value={api}>
+            <ExpenseDetailScreen expenseId={EXP_1} initialMode="edit" />
+          </ApiContext.Provider>,
+        ),
       );
       await waitForScreen(() => input("Hosting") !== null, "expense editor");
       network.disconnect();
@@ -1124,6 +1136,8 @@ describe("expenses screens and API/transfer integration", () => {
       expect(writes()[1]?.body).toContain('"category":"Printing"');
     } finally {
       network.restore();
+      await root.render(null);
+      await api.dispose();
     }
   });
 
@@ -1290,11 +1304,19 @@ describe("expenses screens and API/transfer integration", () => {
         () => Arr.some(calls, (call) => call.method === "GET" && call.path === `${prefix}changes`),
         "post-write delta read",
       );
-      // Bootstrap can also refresh account preferences and Workspace lookups between writes.
+      // Bootstrap may open the change stream and refresh preferences and Workspace lookups.
       const reads = [
         "/api/v1/me/preferences",
         ...Arr.map(
-          ["changes", "lookups", "contacts", "documents", "expenses", "price-list-items"],
+          [
+            "changes",
+            "changes/stream",
+            "lookups",
+            "contacts",
+            "documents",
+            "expenses",
+            "price-list-items",
+          ],
           (name) => prefix + name,
         ),
       ];

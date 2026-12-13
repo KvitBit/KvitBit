@@ -294,3 +294,33 @@ for (const stage of ["backoff", "confirmed", "evicted before admission"] as cons
     );
   });
 }
+
+test("offline activation leaves unsent creates eligible after a day without connectivity", async () => {
+  await run(
+    Effect.gen(function* () {
+      const { tab, origin, server, clock } = yield* setup();
+      yield* Ref.set(origin.online, false);
+      server.up = false;
+      yield* tab.store.write("expenses.record", { workspaceId: WS, payload: receipt });
+      yield* tab.store.write("priceList.create", { workspaceId: WS, payload: item("offline") });
+      const restored = yield* Fake.openTab(origin, server, clock);
+      yield* restored.session.activate(USER);
+      yield* LocalEngine.drainAll(restored.engine);
+      const rows = yield* restored.store.outbox(scope);
+      expect(rows).toHaveLength(2);
+      for (const row of rows) {
+        expect(row).toMatchObject({ attempts: 0, firstSentAt: null, state: { _tag: "Queued" } });
+      }
+      expect(server.sent).toHaveLength(0);
+      yield* clock.advance(24 * 60 * 60 * 1000);
+      server.up = true;
+      server.next.push(ok("expense", 1), ok("item", 1));
+      yield* Ref.set(origin.online, true);
+      yield* LocalEngine.drainAll(restored.engine);
+      expect(Arr.map(server.sent, (row) => row.requestKey)).toEqual(
+        Arr.map(rows, (row) => row.requestKey),
+      );
+      expect(yield* restored.store.outbox(scope)).toEqual([]);
+    }),
+  );
+});

@@ -283,6 +283,8 @@ const drainHeld = Effect.fn("LocalEngine.drainHeld")(function* (
   const results: Array<Drained> = [];
   for (let i = 0; i < MAX_STEPS; i++) {
     if (!(yield* mayDrain(engine, scope))) break;
+    // Activation and manual drains can run offline. Picking starts the replay window.
+    if (!(yield* engine.coordination.online)) break;
     const picked = yield* pick(engine, storage);
     if (Option.isNone(picked)) break;
     const { drained, halt } = yield* step(engine, scope, storage, picked.value);
