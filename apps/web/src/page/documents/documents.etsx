@@ -389,37 +389,23 @@ const refreshDisplayedDocumentsCommand = (
     settle(
       Effect.gen(function* () {
         const store = yield* LocalStore;
-        const first = yield* store.list({
-          collection: "documents",
-          workspaceId,
-          query: { ...query, limit: 25 },
-          localOffset: 0,
-        });
-        const items = [...first.value.items];
-        let cursor = first.value.nextCursor;
-        let localOffset = first.nextLocalOffset ?? null;
-        let pending = first.pending;
-        while (items.length < itemCount && (cursor !== null || localOffset !== null)) {
-          const continuingLocally = localOffset !== null;
-          const nextQuery =
-            continuingLocally || cursor === null
-              ? { ...query, limit: 25 }
-              : { ...query, cursor, limit: 25 };
-          const nextRequest = { collection: "documents" as const, workspaceId, query: nextQuery };
-          const next =
-            continuingLocally && localOffset !== null
-              ? yield* store.list({ ...nextRequest, localOffset })
-              : yield* store.list(nextRequest);
-          items.push(...next.value.items);
-          cursor = continuingLocally ? null : next.value.nextCursor;
-          localOffset = next.nextLocalOffset ?? null;
-          pending = next.pending;
+        let page = yield* store.list(
+          documentsPageRequest(workspaceId, query, undefined, undefined, 0),
+        );
+        const items = [...page.value.items];
+        while (items.length < itemCount) {
+          const cursor = page.value.nextCursor ?? undefined;
+          if (cursor === undefined && page.nextLocalOffset === undefined) break;
+          page = yield* store.list(
+            documentsPageRequest(workspaceId, query, cursor, undefined, page.nextLocalOffset),
+          );
+          items.push(...page.value.items);
         }
         return {
           items: readSummaries(items),
-          nextCursor: cursor,
-          nextLocalOffset: localOffset,
-          pending: pendingEdits(pending),
+          nextCursor: page.value.nextCursor,
+          nextLocalOffset: page.nextLocalOffset ?? null,
+          pending: pendingEdits(page.pending),
         };
       }),
       (data): Message => Message.Loaded({ seq, data, append: false }),

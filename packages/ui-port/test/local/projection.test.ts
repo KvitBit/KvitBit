@@ -339,3 +339,55 @@ describe("projectPages", () => {
     ).toEqual(Option.none());
   });
 });
+
+test("indexed filters preserve server order and distinguish unknown fields from no matches", () => {
+  const options = { complete: true, offset: 0, cacheKey: "docs", now: 0 };
+  const doc = {
+    kind: "invoice",
+    status: "issued",
+    settlement: "unpaid",
+    overdue: true,
+    number: "INV-1",
+    contact: { id: contactId, name: "Acme" },
+    issuedOn: issueDate,
+  };
+  const other = { ...doc, number: "INV-2", overdue: false };
+  const docs = { ...cached("documents", { items: [other, doc], nextCursor: null }), stale: false };
+  const indexes = new Map();
+  const match = projectPages(
+    indexes,
+    "documents",
+    {
+      kind: "invoice",
+      status: "issued",
+      settlement: "unpaid",
+      overdue: true,
+      contact: contactId,
+      from: issueDate,
+      to: issueDate,
+      text: "acm",
+    },
+    [docs],
+    options,
+  );
+  expect(match).toEqual(Option.some({ body: { items: [doc], nextCursor: null }, stale: false }));
+  expect(projectPages(indexes, "documents", { text: "absent" }, [docs], options)).toEqual(
+    Option.some({ body: { items: [], nextCursor: null }, stale: false }),
+  );
+  const missing = { ...cached("documents", { items: [{}], nextCursor: null }), stale: false };
+  expect(projectPages(new Map(), "documents", { overdue: true }, [missing], options)).toEqual(
+    Option.none(),
+  );
+  const price = { name: "Čaj", archived: false, description: null };
+  const prices = { ...cached("priceListItems", [price]), stale: false };
+  expect(projectPages(new Map(), "priceListItems", { text: "caj" }, [prices], options)).toEqual(
+    Option.some({ body: [price], stale: false }),
+  );
+  const expenses = {
+    ...cached("expenses", { items: [{ status: "complete" }], nextCursor: null }),
+    stale: false,
+  };
+  expect(projectPages(new Map(), "expenses", { incomplete: true }, [expenses], options)).toEqual(
+    Option.some({ body: { items: [], nextCursor: null }, stale: false }),
+  );
+});
