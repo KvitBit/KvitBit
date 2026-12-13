@@ -113,8 +113,8 @@ const recordExpense = Effect.fn("BackgroundCapture.recordExpense")(function* (
 ) {
   if (!(yield* authorization.verify())) return { _tag: "Err", error: UiError.offline } as const;
   const response = yield* fromMobilePromise(() =>
-    api.run((client) =>
-      client.expenses.record({
+    api.store((store) =>
+      store.recordForCapture({
         params: { workspaceId: scope.workspaceId },
         headers: idempotencyHeaders(key),
         payload,

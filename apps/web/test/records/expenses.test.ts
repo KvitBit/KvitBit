@@ -3,6 +3,7 @@ import { Command } from "@effect/ui";
 import { HtmlServer } from "@effect/ui/html";
 import { HtmlScene } from "@effect/ui/html/testing";
 import { Locator } from "@effect/ui/testing";
+import { PreconditionFailed } from "@kvitbit/api-contract";
 import { ExpenseId, type ExpensePatch } from "@kvitbit/domain";
 import type { LocalStoreShape } from "@kvitbit/ui-port/local";
 import * as Effect from "effect/Effect";
@@ -19,7 +20,7 @@ import {
   type ExpenseViewRecord,
   normalizeExpenseView,
 } from "../../src/page/records/shared.etsx";
-import { runCommand } from "../documents/fixtures";
+import { queuedIntent, queuingStore, type RecordedWrite, runCommand } from "../documents/fixtures";
 import { ctxFor, renderPath, WS } from "../support";
 import { testRunApi } from "../support/local-store";
 
@@ -145,7 +146,11 @@ describe("Expenses page TEA", () => {
     const expense = { ...SAMPLE_VIEW, revision: 3, note: "Saved note" };
     const saved = Expenses.update(
       saving,
-      Expenses.Message.AutosaveConfirmed({ seq: saving.editor?.autosave.seq ?? 0, expense }),
+      Expenses.Message.AutosaveConfirmed({
+        editorKey: saving.editor?.idempotencyKey ?? "",
+        seq: saving.editor?.autosave.seq ?? 0,
+        expense,
+      }),
       ctx,
     ).model;
     expect(saved.editor?.autosave.status._tag).toBe("Saved");
@@ -356,7 +361,7 @@ describe("Expenses page TEA", () => {
       saving.model,
       Expenses.Message.AutosaveSettled({
         seq: autosaveSeq,
-        expenseId: SAMPLE_VIEW.id,
+        editorKey: saving.model.editor?.idempotencyKey ?? "",
         outcome: { _tag: "Stale" },
       }),
       ctx,
@@ -538,6 +543,43 @@ describe("Expenses page TEA", () => {
     expect(fxLoaded.model.editor?.fxBusy).toBe(false);
   });
 
+  test("payment removal waits for the parent expense and refreshes it only on success", () => {
+    const route: Expenses.Route = {
+      _tag: "Expense",
+      ws: WS,
+      id: ExpenseId.make(SAMPLE_VIEW.id),
+      mode: "view",
+    };
+    const ctx = ctxFor({ route });
+    const id = "0193a000-0000-7000-8000-000000000501";
+    const request = Expenses.Message.RequestedRemovePayment({ id });
+    const confirm = Expenses.Message.ConfirmedRemovePayment();
+    const waiting = Expenses.update(Expenses.init(route, ctx).model, request, ctx).model;
+    expect(Expenses.update(waiting, confirm, ctx).commands ?? []).toEqual([]);
+    const loaded = Expenses.update(
+      waiting,
+      Expenses.Message.LoadedDetail({ seq: 1, expense: SAMPLE_VIEW }),
+      ctx,
+    ).model;
+    const cancelled = Expenses.update(loaded, Expenses.Message.CancelledRemovePayment(), ctx).model;
+    expect(Expenses.update(cancelled, confirm, ctx).commands ?? []).toEqual([]);
+    const reason = Expenses.update(
+      loaded,
+      Expenses.Message.ChangedRemovePaymentReason({ value: "Duplicate" }),
+      ctx,
+    ).model;
+    const sent = Expenses.update(reason, confirm, ctx);
+    expect(sent.model.removingPayment).toBe(true);
+    expect(sent.commands).toHaveLength(1);
+    const removed = Expenses.update(sent.model, Expenses.Message.RemovedPayment({ id }), ctx);
+    expect(removed.model).toMatchObject({
+      removingPayment: false,
+      confirmRemovePaymentId: null,
+      removePaymentReason: "",
+    });
+    expect(removed.commands).toHaveLength(1);
+  });
+
   test("expense detail opens payment dialog and records payment", () => {
     const route: Expenses.Route = {
       _tag: "Expense",
@@ -714,7 +756,11 @@ describe("Expenses page TEA", () => {
 
     const confirmed = Expenses.update(
       model,
-      Expenses.Message.AutosaveConfirmed({ seq: savingSeq, expense: SAMPLE_VIEW }),
+      Expenses.Message.AutosaveConfirmed({
+        editorKey: model.editor?.idempotencyKey ?? "",
+        seq: savingSeq,
+        expense: SAMPLE_VIEW,
+      }),
       ctx,
     );
     expect(confirmed.outMessage?._tag).toBe("Navigate");
@@ -936,6 +982,7 @@ describe("Expenses page TEA", () => {
     const confirmed = Expenses.update(
       due.model,
       Expenses.Message.AutosaveConfirmed({
+        editorKey: due.model.editor?.idempotencyKey ?? "",
         seq: seq1,
         expense: { ...SAMPLE_VIEW, revision: 3 },
       }),
@@ -959,7 +1006,7 @@ describe("Expenses page TEA", () => {
       blurred.model,
       Expenses.Message.AutosaveSettled({
         seq: seq2 + 99,
-        expenseId: SAMPLE_VIEW.id,
+        editorKey: blurred.model.editor?.idempotencyKey ?? "",
         outcome: failOutcome,
       }),
       ctx,
@@ -971,7 +1018,7 @@ describe("Expenses page TEA", () => {
       blurred.model,
       Expenses.Message.AutosaveSettled({
         seq: seq2,
-        expenseId: SAMPLE_VIEW.id,
+        editorKey: blurred.model.editor?.idempotencyKey ?? "",
         outcome: failOutcome,
       }),
       ctx,
@@ -988,7 +1035,7 @@ describe("Expenses page TEA", () => {
       blurred.model,
       Expenses.Message.AutosaveSettled({
         seq: seq2,
-        expenseId: SAMPLE_VIEW.id,
+        editorKey: blurred.model.editor?.idempotencyKey ?? "",
         outcome: { _tag: "Stale" },
       }),
       ctx,
@@ -1147,4 +1194,112 @@ describe("Expenses page TEA", () => {
     expect(due.model.editor?.autosave.status._tag).toBe("ValidationError");
     expect(due.model.editor?.error).not.toBeNull();
   });
+});
+
+const pendingSave = () => {
+  const route: Expenses.Route = { _tag: "Expenses", ws: WS, query: {} };
+  const ctx = ctxFor({ route });
+  const msg = Expenses.Message;
+  const update = (model: Expenses.Model, message: Expenses.Message) =>
+    Expenses.update(model, message, ctx);
+  const pending = [
+    {
+      id: "create",
+      revision: null,
+      intentIds: ["create"],
+      attention: false,
+      payload: { ...SAMPLE_VIEW, supplier: null, vat: null, status: "incomplete" },
+    },
+  ];
+  const loaded = update(Expenses.init(route, ctx).model, msg.PendingChanged({ pending }));
+  const opened = update(loaded.model, msg.EditPending({ id: "create" }));
+  const change = (value: string) => msg.ChangedEditorField({ field: "note", value });
+  const edited = update(opened.model, change("Edited"));
+  const save = update(edited.model, msg.BlurredEditor());
+  const drained = msg.PendingChanged({ pending: [] });
+  return { update, save, change, drained };
+};
+
+test("expenses matches a drained create by editor and save sequence and keeps trailing input", async () => {
+  const { update, save, change, drained } = pendingSave();
+  const reply = Expenses.Message.AutosaveConfirmed({
+    editorKey: save.model.editor?.idempotencyKey ?? "",
+    seq: save.model.editor?.autosave.seq ?? 0,
+    expense: { ...SAMPLE_VIEW, revision: 3 },
+  });
+  const saved = update(update(save.model, drained).model, reply);
+  expect(saved.model.editor).toMatchObject({
+    id: SAMPLE_VIEW.id,
+    revision: 3,
+    autosave: { status: { _tag: "Saved" } },
+  });
+  const other = pendingSave().save.model;
+  expect(update(other, reply).model.editor).toEqual(other.editor);
+  const trailing = update(save.model, change("Latest"));
+  const follow = update(trailing.model, reply);
+  expect(update(follow.model, drained).model.editor?.note).toBe("Latest");
+  const writes: RecordedWrite[] = [];
+  await runCommand({ commands: follow.commands, store: queuingStore({ writes }) });
+  expect(writes[0]?.input).toMatchObject({
+    expenseId: SAMPLE_VIEW.id,
+    expectedRevision: 3,
+    payload: { note: "Latest" },
+  });
+});
+
+test("expenses retains an interactive conflict in the outbox", async () => {
+  const { save } = pendingSave();
+  const discarded: string[] = [];
+  const reply = await runCommand({
+    commands: save.commands,
+    store: {
+      write: (kind) =>
+        Effect.succeed({
+          _tag: "Stale",
+          intent: queuedIntent({
+            kind,
+            targetId: SAMPLE_VIEW.id,
+            state: { _tag: "Stale", reason: "revisionChanged" },
+          }),
+          error: PreconditionFailed.make({ currentRevision: 4 }),
+        }),
+      discard: (_, id) =>
+        Effect.sync(() => {
+          discarded.push(id);
+        }),
+    },
+  });
+  expect(reply).toMatchObject({ _tag: "AutosaveSettled", outcome: { _tag: "Stale" } });
+  expect(discarded).toEqual([]);
+});
+
+test("expenses uses its own replayed revision even if blur beats the outbox reply", async () => {
+  const { update, save, change, drained } = pendingSave();
+  const writes: RecordedWrite[] = [];
+  const store: Partial<LocalStoreShape> = {
+    ...queuingStore({ writes, id: "edit" }),
+    confirmation: (_scope, id) =>
+      Effect.succeed(id === "edit" ? { id: SAMPLE_VIEW.id, revision: 4 } : null),
+  };
+  const queued = update(
+    save.model,
+    await runCommand({ commands: save.commands, store: queuingStore({ writes, id: "edit" }) }),
+  );
+  const refresh = update(queued.model, drained);
+  const changed = update(refresh.model, change("After reconnect"));
+  const replay = await runCommand({ commands: refresh.commands, store });
+  const adopted = update(changed.model, replay);
+  expect(adopted.model.editor).toMatchObject({
+    id: SAMPLE_VIEW.id,
+    revision: 4,
+    note: "After reconnect",
+  });
+  const assertBlur = async (beforeBlur: typeof changed) => {
+    const next = update(beforeBlur.model, Expenses.Message.BlurredEditor());
+    await runCommand({ commands: next.commands, store });
+    expect(writes.at(-1)?.input).toMatchObject({ expenseId: SAMPLE_VIEW.id, expectedRevision: 4 });
+  };
+  await assertBlur(changed);
+  expect(writes.at(-1)?.input).toMatchObject({ resolvedCreateId: "create" });
+  await assertBlur(adopted);
 });

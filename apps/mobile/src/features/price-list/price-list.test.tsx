@@ -1,4 +1,4 @@
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, mock, spyOn, test } from "bun:test";
 import {
   CurrencyCode,
   PriceListItemId,
@@ -14,6 +14,7 @@ import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Option from "effect/Option";
 import * as Str from "effect/String";
+import * as Network from "expo-network";
 import { act, type ReactElement } from "react";
 import { makeApiRunner, makeSessionApiRunner } from "../../runtime/api-client-runtime";
 import { ApiProvider } from "../../runtime/api-provider-view";
@@ -21,13 +22,17 @@ import { ApiContext } from "../../runtime/api-runtime";
 import { SessionProvider } from "../../session/session-provider";
 import { clientRoot, waitForRender } from "../../testing/client-root";
 import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
+import { recordedOverlay } from "../../testing/recorded-overlay";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
+import { PendingRecordRow } from "../shared/pending-records";
+import { reconnectNetwork } from "../shared/reconnect.test-utils";
 import {
   buildPriceListInput,
   emptyPriceListForm,
   normalizeDecimalInput,
   type PriceListItemRecord,
   parsePriceListItem,
+  pendingPriceListForm,
   priceListFormFromItem,
   reloadPriceListItem,
   validatePriceListForm,
@@ -346,6 +351,258 @@ describe("PriceListContent", () => {
 
 describe("usePriceList autosave", () => {
   const root = clientRoot();
+
+  test.each(["existing", "created"])(
+    "reconnect advances only the %s item’s own revision and preserves newer input",
+    async (source) => {
+      const network = reconnectNetwork();
+      const writes: Array<string | null> = [];
+      let revision = sampleItem.revision;
+      const item = () => ({ ...sampleItem, revision, unitPrice: "2400" });
+      const server = Bun.serve({
+        port: 0,
+        fetch: (req) => {
+          if (Str.endsWith("/changes")(new URL(req.url).pathname))
+            return Response.json({ changes: [], nextCursor: "0", hasMore: false, tag: "feed-v1" });
+          if (req.method === "GET") return Response.json([item()]);
+          if (req.method === "POST") return Response.json(item(), { status: 201 });
+          const match = req.headers.get("if-match");
+          writes.push(match);
+          if (match !== `"${revision}"`)
+            return Response.json(
+              { _tag: "PreconditionFailed", currentRevision: revision },
+              { status: 412 },
+            );
+          revision += 1;
+          return Response.json(item());
+        },
+      });
+      const api = makeSessionApiRunner({
+        origin: server.url.origin,
+        credentials: sessionCookie,
+        acceptLanguage: () => "en",
+        userId: `price-reconnect-${source}`,
+      });
+      let hook: ReturnType<typeof usePriceList> | undefined;
+      const current = () => {
+        if (hook === undefined) throw new Error("Missing price list");
+        return hook;
+      };
+      const edit = (name: string, flush: boolean) =>
+        act(() => {
+          current().draft.handleChangeForm((prev) => ({ ...prev, name }));
+          if (flush) current().autosave.flush();
+        });
+      try {
+        await root.render(
+          within(
+            <ApiContext.Provider value={api}>
+              <PriceListProbe
+                api={api}
+                workspaceId={workspace.id}
+                sink={(value) => {
+                  hook = value;
+                }}
+              />
+            </ApiContext.Provider>,
+          ),
+        );
+        await waitForRender({
+          check: () => current().itemsRemote.state._tag === "Ready",
+          attempts: 150,
+          label: "initial list",
+        });
+        network.disconnect();
+        if (source === "created") {
+          await act(() => current().draft.openCreate());
+          await act(() => {
+            current().draft.handleChangeForm((form) => ({
+              ...form,
+              name: "Local item",
+              unitPrice: "2400",
+            }));
+          });
+          await act(async () => {
+            await current().handleSave();
+          });
+          await waitForRender({
+            check: () => current().pending.length === 1,
+            attempts: 150,
+            label: "pending create",
+          });
+          const [record] = current().pending;
+          const draft = record === undefined ? null : pendingPriceListForm(record);
+          if (draft === null) throw new Error("Missing pending draft");
+          await act(() => current().openForm(draft));
+        } else {
+          await act(() => current().draft.openEdit(sampleItem));
+        }
+        await edit("Offline", true);
+        await waitForRender({
+          check: () =>
+            current().pending.length === 1 &&
+            current().autosave.state.status._tag === "WaitingToSync",
+          attempts: 150,
+        });
+        expect(writes).toEqual([]);
+        await edit("Still typing", false);
+        await network.reconnect();
+        await waitForRender({
+          check: () => current().draft.form?.editingRevision === 3,
+          attempts: 150,
+        });
+        expect(current().draft.form?.name).toBe("Still typing");
+        expect(current().draft.form?.editingId).toBe(sampleItem.id);
+        await act(() => current().autosave.flush());
+        await waitForRender({
+          check: () => current().draft.form?.editingRevision === 4,
+          attempts: 150,
+        });
+        revision += 1;
+        await edit("Concurrent change", true);
+        await waitForRender({
+          check: () => current().autosave.state.status._tag === "Stale",
+          attempts: 150,
+        });
+        expect(writes).toEqual(['"2"', '"3"', '"4"']);
+      } finally {
+        await root.render(null);
+        await api.session((session) => session.signOut("discardUnsynced"));
+        await api.dispose();
+        network.restore();
+        server.stop(true);
+      }
+    },
+  );
+
+  test("a queued catalog create reopens with the latest edit and keeps the original target", async () => {
+    const offline = spyOn(Network, "getNetworkStateAsync").mockResolvedValue({
+      isConnected: false,
+    });
+    const server = Bun.serve({
+      port: 0,
+      fetch: (req) =>
+        req.method === "GET"
+          ? Response.json([])
+          : Response.json({ _tag: "Unavailable" }, { status: 503 }),
+    });
+    const start = () =>
+      makeSessionApiRunner({
+        origin: server.url.origin,
+        credentials: sessionCookie,
+        acceptLanguage: () => "en",
+        userId: "price-offline",
+      });
+    let api = start();
+    let hook: ReturnType<typeof usePriceList> | undefined;
+    const current = () => {
+      if (hook === undefined) throw new Error("Missing price list");
+      return hook;
+    };
+    const mount = () =>
+      root.render(
+        within(
+          <ApiContext.Provider value={api}>
+            <PriceListProbe
+              api={api}
+              workspaceId={workspace.id}
+              sink={(value) => {
+                hook = value;
+              }}
+            />
+          </ApiContext.Provider>,
+        ),
+      );
+    try {
+      await mount();
+      await act(() => current().draft.openCreate());
+      await act(() => {
+        current().draft.handleChangeForm((form) => ({
+          ...form,
+          name: "Local item",
+          unitPrice: "25.5",
+        }));
+      });
+      await act(async () => {
+        await current().handleSave();
+      });
+      expect(current().draft.bannerError).toBeNull();
+      expect(current().draft.form).toBeNull();
+      await waitForRender({
+        check: () => current().pending.length === 1,
+        attempts: 100,
+        label: "pending create",
+      });
+      const [initial] = current().pending;
+      if (initial === undefined) throw new Error("Missing queued item");
+      const draft = pendingPriceListForm(initial);
+      if (draft === null) throw new Error("Missing draft");
+      await act(() => current().openForm(draft));
+      await act(() => {
+        current().draft.handleChangeForm((form) => ({ ...form, name: "Edited locally" }));
+        current().autosave.flush();
+      });
+      await waitForRender({
+        check: () => current().pending[0]?.latest.kind === "priceList.update",
+        label: "pending edit",
+        attempts: 100,
+      });
+      await root.render(null);
+      await api.dispose();
+      api = start();
+      await mount();
+      await waitForRender({
+        check: () =>
+          current().pending.length === 1 && current().pending[0]?.head.state._tag !== "InFlight",
+        attempts: 100,
+        label: "restored pending create available for discard",
+      });
+      const [restored] = current().pending;
+      if (restored === undefined) throw new Error("Missing restored item");
+      expect(pendingPriceListForm(restored)).toMatchObject({
+        name: "Edited locally",
+        unitPrice: "25.5",
+        editingId: { pendingIntentId: initial.head.id },
+        editingRevision: null,
+      });
+      expect(restored.latest.target).toEqual({ _tag: "Pending", intentId: initial.head.id });
+      const overlay = recordedOverlay();
+      const tree = hostTree(
+        <PendingRecordRow record={restored} title="Edited locally" />,
+        (node) => (
+          <TestProviders overlay={overlay}>
+            <ApiContext.Provider value={api}>{node}</ApiContext.Provider>
+          </TestProviders>
+        ),
+      );
+      const discard = Arr.findFirst(
+        findAll<{ onPress: () => Promise<void> }>(tree, "Pressable"),
+        (button) => allText(button) === "Discard",
+      );
+      if (Option.isNone(discard)) throw new Error("Missing discard action");
+      overlay.answer = false;
+      await act(async () => {
+        await discard.value.props.onPress();
+      });
+      expect(current().pending[0]?.head.id).toBe(initial.head.id);
+      overlay.answer = true;
+      await act(async () => {
+        await discard.value.props.onPress();
+      });
+      await waitForRender({
+        check: () => current().pending[0]?.head.state._tag === "Stale",
+        label: "discarded create leaves its follow-up for review",
+        attempts: 100,
+      });
+      expect(current().pending[0]?.head.id).toBe(restored.latest.id);
+    } finally {
+      await root.render(null);
+      await api.session((session) => session.signOut("discardUnsynced"));
+      await api.dispose();
+      offline.mockRestore();
+      server.stop(true);
+    }
+  });
 
   test("a warm price list preserves conflicts and intervening edits until validation", async () => {
     let reads = 0;

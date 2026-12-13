@@ -35,11 +35,13 @@ import { useWorkspace } from "../../workspace/workspace-provider";
 import { canWriteWorkspace } from "../dashboard/model";
 import { requestOwner } from "../request-owner";
 import { AutosaveStatus } from "../shared/autosave-status";
+import { PendingRecordRow } from "../shared/pending-records";
 import type { UseAutosaveResult } from "../shared/use-autosave";
 import {
   type PriceListFormErrorCode,
   type PriceListFormState,
   type PriceListItemRecord,
+  pendingPriceListForm,
   VAT_TREATMENTS,
 } from "./model";
 import { usePriceList } from "./use-price-list";
@@ -458,8 +460,24 @@ export function PriceListScreen() {
   const [searchText, setSearchText] = useState("");
   const [includeArchived, setIncludeArchived] = useState<boolean>(false);
 
-  const { itemsRemote, visibleItems, draft, autosave, handleSave, handleArchive, handleReload } =
-    usePriceList({ api, workspaceId: workspace.id, owner, writable, searchText, includeArchived });
+  const {
+    pending,
+    openForm,
+    itemsRemote,
+    visibleItems,
+    draft,
+    autosave,
+    handleSave,
+    handleArchive,
+    handleReload,
+  } = usePriceList({
+    api,
+    workspaceId: workspace.id,
+    owner,
+    writable,
+    searchText,
+    includeArchived,
+  });
   const { openCreate, openEdit } = draft;
 
   return (
@@ -474,6 +492,21 @@ export function PriceListScreen() {
         ) : undefined
       }
     >
+      {Arr.map(pending, (record) => {
+        const form = pendingPriceListForm(record);
+        return (
+          <PendingRecordRow
+            key={record.head.id}
+            record={record}
+            title={
+              form === null
+                ? t("priceList.new")
+                : `${form.name} · ${form.unitPrice} ${form.currency}`
+            }
+            onOpen={writable && form !== null ? () => openForm(form) : undefined}
+          />
+        );
+      })}
       <PriceListContent
         workspace={workspace}
         searchText={searchText}

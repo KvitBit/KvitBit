@@ -78,9 +78,9 @@ contacts.update | PUT | queue contacts.update | store
 contacts.fromIco | POST | write | server — Archival and registry import check live references
 contacts.archive | POST | write | server — Archival and registry import check live references
 priceList.list | GET | list priceListItems | store
-priceList.create | POST | write | migration #713 — The shared outbox lacks replay and reconciliation for this change
-priceList.update | PUT | write | migration #713 — The shared outbox lacks replay and reconciliation for this change
-priceList.archive | POST | write | migration #713 — The shared outbox lacks replay and reconciliation for this change
+priceList.create | POST | queue priceList.create | store
+priceList.update | PUT | queue priceList.update | store
+priceList.archive | POST | write | server — Archiving has no revision precondition
 documents.list | GET | list documents | store
 documents.preview | POST | read | server — The server renders the draft with current settings
 documents.createDraft | POST | queue documents.createDraft | store
@@ -104,15 +104,15 @@ shareLinks.create | PUT | write | server — Sharing requires current access and
 shareLinks.revoke | DELETE | write | server — Sharing requires current access and revocation state
 shareLinks.views | GET | read | server — Sharing requires current access and revocation state
 payments.record | POST | write | server — Settlement depends on current balances and locks
-payments.remove | POST | write | server — Settlement depends on current balances and locks
+payments.remove | POST | paymentRemoval | server — Removal must guard the parent record before changing its balance
 payments.listForDocument | GET | read | server — Exact workspace snapshot on connection loss, invalidated by the change feed
 payments.listForExpense | GET | read | server — Exact workspace snapshot on connection loss, invalidated by the change feed
 expenses.list | GET | list expenses | store
-expenses.record | POST | write | migration #713 — The shared outbox lacks replay and reconciliation for this change
+expenses.record | POST | queue expenses.record | store
 expenses.get | GET | get expenses | store
-expenses.edit | PATCH | write | migration #713 — The shared outbox lacks replay and reconciliation for this change
+expenses.edit | PATCH | queue expenses.edit | store
 expenses.remove | DELETE | write | server — Receipt storage and removal require server reconciliation
-expenses.attach | POST | upload | migration #713 — Mobile capture retries blobs separately. The shared outbox has no blob replay
+expenses.attach | POST | upload | server — The capture job owns blob retries and needs a confirmed expense id
 expenses.attachment | GET | download | server — Attachment bytes live in object storage
 expenses.detach | DELETE | write | server — Receipt storage and removal require server reconciliation
 templates.list | GET | lookup templates | store

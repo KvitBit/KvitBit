@@ -6,14 +6,15 @@
  */
 
 import { NotFound } from "@kvitbit/domain/contract";
+import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 
 import { UiError } from "../../api/errors";
-import { OutboxReducer } from "../outbox";
-import type { ScopeStorage, SendResult } from "../ports";
+import { type NewIntent, OutboxReducer } from "../outbox";
+import type { RecordConfirmations, ScopeStorage, SendResult } from "../ports";
 import type { Intent, IntentKind, StorageScope } from "../schema";
 import { aggregateKey, type WriteInput, type WriteValue } from "../specs";
 import type { Written } from "../store";
@@ -113,12 +114,110 @@ const stampOpen = (storage: ScopeStorage, now: number) =>
     .updateLostAt((current) => (Option.isSome(current) ? current : Option.some(now)))
     .pipe(Effect.mapError(EngineContext.storageFailure));
 
+// A retained follower can prove its original create even after the create
+// acknowledgement expires. Unrelated records and cached revisions never qualify.
+interface Predecessor {
+  readonly id: string;
+  readonly revision: number | null;
+  readonly createIntentId?: string | undefined;
+}
+
+const matchesTarget = (target: NonNullable<NewIntent["target"]>, row: Predecessor) =>
+  target._tag === "Pending" ? row.createIntentId === target.intentId : row.id === target.id;
+
+const queuedPredecessor = (
+  rows: readonly Intent[],
+  kind: IntentKind,
+  after: string | undefined,
+): Predecessor | undefined => {
+  const prior = Option.getOrUndefined(
+    Arr.findFirst(rows, (row) => row.id === after && row.kind === kind),
+  );
+  if (prior?.target?._tag !== "Server") return;
+  // enqueue chains behind this row and fills the revision only once it confirms.
+  return { id: prior.target.id, revision: null, createIntentId: prior.createIntentId };
+};
+
+const followRecord = (draft: NewIntent, previous: Predecessor): NewIntent => {
+  const server = { _tag: "Server", id: previous.id } as const;
+  const linked =
+    previous.createIntentId === undefined
+      ? draft
+      : { ...draft, createIntentId: previous.createIntentId };
+  const known = draft.expectedRevision;
+  const revision = previous.revision;
+  return {
+    ...linked,
+    target: server,
+    expectedRevision: known === null || revision === null ? revision : Math.max(known, revision),
+    aggregate:
+      draft.kind === "expenses.edit" ? aggregateKey.expense(server) : aggregateKey.item(server),
+  };
+};
+
+// Settlement history may roll over between the editor's scoped lookup and
+// admission. Preserve that identity alongside the already resolved server pair.
+const withResolvedCreate = (draft: NewIntent, createIntentId: string | undefined): NewIntent =>
+  createIntentId !== undefined && draft.target?._tag === "Server" && draft.expectedRevision !== null
+    ? { ...draft, createIntentId }
+    : draft;
+
+// Lookup and enqueue share the transaction with settlement. A predecessor may
+// have advanced from pending create to server target to confirmed since lookup.
+const followPredecessor = (
+  draft: NewIntent,
+  rows: readonly Intent[],
+  proofs: RecordConfirmations,
+  after: string | undefined,
+): NewIntent => {
+  const target = draft.target;
+  if (target === null || (draft.kind !== "priceList.update" && draft.kind !== "expenses.edit"))
+    return draft;
+  const collection = draft.kind === "priceList.update" ? "priceListItems" : "expenses";
+  const lookup = (key: string | undefined) =>
+    Option.getOrUndefined(
+      Arr.findFirst(proofs, (row) => row.intentId === key && row.collection === collection),
+    );
+  const previous = queuedPredecessor(rows, draft.kind, after) ?? lookup(after);
+  if (previous !== undefined && matchesTarget(target, previous))
+    return followRecord(draft, previous);
+  if (target._tag === "Server") return draft;
+  const created = lookup(target.intentId);
+  return created?.createIntentId === target.intentId ? followRecord(draft, created) : draft;
+};
+
 /** Where admission ended: queued (or a duplicate), an orphan edit, or no queue to admit into. */
 type Admission =
   | { readonly _tag: "Queued"; readonly intent: Intent }
   | { readonly _tag: "Orphan" }
   | { readonly _tag: "Direct" }
   | { readonly _tag: "SignedOut" };
+
+const admit = (
+  storage: ScopeStorage,
+  initial: NewIntent,
+  input: WriteInput<IntentKind>,
+  now: number,
+) =>
+  storage
+    .updateOutbox((rows, proofs): readonly [ReadonlyArray<Intent>, Admission] => {
+      const draft = followPredecessor(
+        withResolvedCreate(
+          initial,
+          "resolvedCreateId" in input ? input.resolvedCreateId : undefined,
+        ),
+        rows,
+        proofs,
+        "afterIntentId" in input ? input.afterIntentId : undefined,
+      );
+      const admission = OutboxReducer.admit(rows, draft);
+      if (admission._tag === "Duplicate")
+        return [rows, { _tag: "Queued", intent: admission.intent }];
+      if (admission._tag === "Orphan") return [rows, { _tag: "Orphan" }];
+      const enqueued = OutboxReducer.enqueue(rows, draft, now);
+      return [enqueued.outbox, { _tag: "Queued", intent: enqueued.intent }];
+    })
+    .pipe(Effect.mapError(EngineContext.storageFailure));
 
 /**
  * Admits the intent holding the scope's admission lock, which sign-out and every drop hold: the
@@ -137,7 +236,7 @@ const enqueueIntent = <K extends IntentKind>(
     const id = yield* engine.clock.uuid;
     const requestKey = ops.requestKey(input) ?? (yield* engine.clock.uuid);
     const now = yield* engine.clock.now;
-    const draft = {
+    const initial = {
       id,
       kind,
       scope,
@@ -147,17 +246,6 @@ const enqueueIntent = <K extends IntentKind>(
       expectedRevision: ops.expectedRevision(input),
       payload,
     };
-    const admit = (storage: ScopeStorage) =>
-      storage
-        .updateOutbox((rows): readonly [ReadonlyArray<Intent>, Admission] => {
-          const admission = OutboxReducer.admit(rows, draft);
-          if (admission._tag === "Duplicate")
-            return [rows, { _tag: "Queued", intent: admission.intent }];
-          if (admission._tag === "Orphan") return [rows, { _tag: "Orphan" }];
-          const enqueued = OutboxReducer.enqueue(rows, draft, now);
-          return [enqueued.outbox, { _tag: "Queued", intent: enqueued.intent }];
-        })
-        .pipe(Effect.mapError(EngineContext.storageFailure));
     const admitted = yield* EngineContext.withAdmission(
       engine,
       [scope],
@@ -168,7 +256,7 @@ const enqueueIntent = <K extends IntentKind>(
           return yield* NotFound.make({ entity: "Workspace", id: scope.workspaceId });
         const storage = yield* Effect.option(openStorage(engine, scope));
         if (Option.isNone(storage)) return { _tag: "Direct" } as const;
-        const admission = yield* admit(storage.value);
+        const admission = yield* admit(storage.value, initial, input, now);
         // queued while the session is gone: the database may be new, so start its clock
         if (yield* Ref.get(engine.paused)) yield* stampOpen(storage.value, now);
         return admission;
@@ -282,4 +370,4 @@ const write = <K extends IntentKind>(
     return yield* sendDirect(engine, kind, input, scope);
   });
 
-export const Writes = { write } as const;
+export const Writes = { write, sendDirect } as const;
