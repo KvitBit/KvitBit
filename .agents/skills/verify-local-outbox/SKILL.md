@@ -408,6 +408,8 @@ Commit verification and digest updates separately from product fixes.
 
 ## Coverage record
 
+- At `8b071cd22`, all local models and replays remain in sync. The reachability probe precedes the final session and workspace checks. Cancellation only touches a still-listed scope. Previously, ending the session during the probe allowed an expense request after sign-out or session loss. Both regressions failed before the fix. After it, the discarded scope stayed absent and the retained expense synced on reactivation. The client tests cover this pause inside dispatch. The bounded models, mutants and replays passed.
+
 - At `a4f8d15c4`, the outbox, cache, session, retention, resume and sign-in models and all three replays remain in sync. A disconnection while the pick waits now cancels the unsent attempt just like a superseded session. The model sees no send. Without the dispatch check, the activation regressions for both record types observed Backoff with a first-send timestamp. With the check, unsent creates keep their keys and a lost reply keeps its cutoff. Normal bounds, mutants and replays passed.
 
 - At `798ef6174`, the outbox, cache and session replays now supply connectivity at the model's send steps, including session activation and notice handling. Writes intended to queue still run offline. The outbox, cache, session, retention, resume and sign-in models remain in sync. A known-offline drain skips the pick, leaving the queue unchanged. Without this guard the offline activation test observed Backoff and a consumed attempt before reconnect. With the guard, both creates survived a day offline with their original keys. Normal bounds, mutants and replays passed after integration with cached workspace views.
