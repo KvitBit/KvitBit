@@ -22,7 +22,7 @@ import { REVEAL_FADE_MS, toMatrix } from "./splash-reveal-paint";
 
 const root = clientRoot();
 const WIDTH = 360;
-const HEIGHT = 740;
+const HEIGHT = 747;
 
 type Done = (result: { finished: boolean }) => void;
 
@@ -31,15 +31,19 @@ interface Recorded {
   readonly opacity?: number;
 }
 
+const hostProps = (node: Element | undefined = document.createElement("div")) => {
+  const keys = Arr.filter(Reflect.ownKeys(node), Predicate.isString);
+  const key = Arr.findFirst(keys, Str.startsWith("__reactProps"));
+  return Option.match(key, {
+    onNone: () => undefined,
+    onSome: (k): unknown => Reflect.get(node, k),
+  });
+};
+
 /** Calls a host element's React `onLayout`, which Happy DOM never fires. */
-const fireLayout = (node: Element | undefined = document.createElement("div")) =>
+const fireLayout = (node: Element | undefined) =>
   act(() => {
-    const keys = Arr.filter(Reflect.ownKeys(node), Predicate.isString);
-    const key = Arr.findFirst(keys, Str.startsWith("__reactProps"));
-    const props: unknown = Option.match(key, {
-      onNone: () => undefined,
-      onSome: (k) => Reflect.get(node, k),
-    });
+    const props = hostProps(node);
     const onLayout: unknown = props instanceof Object ? Reflect.get(props, "onLayout") : undefined;
     if (onLayout instanceof Function) {
       Reflect.apply(onLayout, undefined, [
@@ -100,12 +104,17 @@ describe("SplashRevealOverlay", () => {
       await fireLayout(tags("svg").at(-1)?.parentElement ?? undefined);
       expect(events).toEqual(["first-frame"]);
 
-      // At 3x density the animated bitmap has a quarter of the screen pixels,
-      // but every transform still uses the original window coordinates.
+      // 747 dp at 3x needs a 1121 px bitmap. Numeric SVG heights truncate to
+      // 373 dp, leaving two physical pixels uncovered at each end after scaling.
       const surface = tags("svg").at(-1);
-      expect(surface?.getAttribute("width")).toBe("180");
-      expect(surface?.getAttribute("height")).toBe("370");
-      expect(surface?.getAttribute("viewBox")).toBe("0 0 360 740");
+      expect(surface?.getAttribute("width")).toBe("50%");
+      expect(surface?.getAttribute("height")).toBe(`${(1121 / 2241) * 100}%`);
+      expect(surface?.getAttribute("viewBox")).toBe("0 0 360 747");
+      expect(hostProps(surface?.parentElement ?? undefined)).toMatchObject({
+        style: expect.arrayContaining([
+          { transform: [{ scaleX: 2 }, { scaleY: expect.closeTo(2241 / 1121, 10) }] },
+        ]),
+      });
       const recorded = record();
       const renders = themeSpy.mock.calls.length;
       // The first frame only stamps time; three steady 16ms frames then start the clock,

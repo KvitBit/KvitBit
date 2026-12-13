@@ -497,8 +497,9 @@ const RevealScene = memo((props: SceneProps) => {
     // RNSVG's Svg does not report onLayout on Fabric, so a plain View tells us the scene is mounted.
     <View style={[StyleSheet.absoluteFill, styles.center, { transform }]} onLayout={props.onLayout}>
       <Svg
-        width={bitmapWidth}
-        height={bitmapHeight}
+        // RNSVG truncates numeric dimensions to integer dp. Percentages reach Yoga intact.
+        width={`${(bitmapWidth / width) * 100}%`}
+        height={`${(bitmapHeight / height) * 100}%`}
         viewBox={`0 0 ${width} ${height}`}
         preserveAspectRatio="none"
       >
