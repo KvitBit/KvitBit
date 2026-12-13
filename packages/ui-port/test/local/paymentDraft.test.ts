@@ -7,6 +7,7 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as HttpApiClient from "effect/http-api/HttpApiClient";
 import * as Ref from "effect/Ref";
+import * as Str from "effect/String";
 import { stringifyJson } from "../../src/json";
 import { onlineClient } from "../../src/local";
 import { guardConfirmation } from "../../src/local/engine/confirmation";
@@ -112,13 +113,17 @@ test("explicit confirmation requires current membership, revision and drained de
     Effect.gen(function* () {
       const { tab, server, origin } = yield* setup();
       const memberships = [membership];
+      const livePayments = [{ id: "p-1" }];
       const http = HttpClient.make((request) =>
         Effect.succeed(
           HttpClientResponse.fromWeb(
             request,
-            new Response(stringifyJson(memberships), {
-              headers: { "content-type": "application/json" },
-            }),
+            new Response(
+              stringifyJson(Str.endsWith("/payments")(request.url) ? livePayments : memberships),
+              {
+                headers: { "content-type": "application/json" },
+              },
+            ),
           ),
         ),
       );
@@ -179,8 +184,11 @@ test("explicit confirmation requires current membership, revision and drained de
         });
       const blockedRemoval = yield* Effect.flip(remove(target.documentId));
       expect(blockedRemoval).toMatchObject({ _tag: "PendingSync" });
-      server.contacts.set("other", { revision: 1, body: { contact: null, related: [] } });
-      yield* remove("other");
+      server.contacts.set(WS, { revision: 1, body: { contact: null, related: [] } });
+      yield* remove(WS);
+      livePayments.length = 0;
+      const mismatched = yield* Effect.flip(remove(WS));
+      expect(mismatched).toMatchObject({ _tag: "NotFound", entity: "Payment" });
       yield* tab.store.paymentDraft(save);
       memberships.length = 0;
       const denied = yield* Effect.flip(confirm);

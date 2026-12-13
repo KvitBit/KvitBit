@@ -1,5 +1,5 @@
-import { entityTag, PreconditionFailed } from "@kvitbit/api-contract";
-import { NotFound } from "@kvitbit/domain/contract";
+import { entityTag, PaymentTarget, PreconditionFailed } from "@kvitbit/api-contract";
+import { NotFound, WorkspaceId } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -7,7 +7,7 @@ import * as Predicate from "effect/Predicate";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import { toUiError, UiError } from "../../api/errors";
-import { isReadOnly, type OnlineCall, touchedAggregates } from "../online";
+import { isReadOnly, type OnlineCall, type OnlineClient, touchedAggregates } from "../online";
 import type { Engine } from "./context";
 import { Intents } from "./intents";
 import { Sync } from "./sync";
@@ -24,16 +24,39 @@ const dependencies = Schema.decodeUnknownOption(
 const field = (value: OnlineCall["request"], key: string): OnlineCall["request"] =>
   Predicate.isReadonlyObject(value) ? value[key] : undefined;
 
+const removal = Schema.decodeUnknownOption(
+  Schema.Struct({
+    params: Schema.Struct({ workspaceId: WorkspaceId, paymentId: Schema.String }),
+    target: PaymentTarget,
+  }),
+);
+
+// Read directly from the server. A cached list can still contain a removed
+// payment, and a payment id alone does not establish which dependencies to guard.
+const removalDocument = Effect.fn("LocalEngine.removalDocument")(function* (
+  client: OnlineClient,
+  call: OnlineCall,
+) {
+  const request = removal(call.request);
+  if (Option.isNone(request)) return yield* Effect.fail(UiError.unexpected());
+  const {
+    params: { workspaceId, paymentId },
+    target,
+  } = request.value;
+  const payments = yield* (
+    "document" in target
+      ? client.payments.listForDocument({ params: { workspaceId, documentId: target.document } })
+      : client.payments.listForExpense({ params: { workspaceId, expenseId: target.expense } })
+  ).pipe(Effect.mapError(toUiError));
+  if (!Arr.some(payments, (payment) => field(payment, "id") === paymentId))
+    return yield* NotFound.make({ entity: "Payment", id: paymentId });
+  return "document" in target ? target.document : null;
+});
+
 const documentOf = (call: OnlineCall) => {
   const id =
     call.group === "payments"
-      ? field(
-          field(
-            call.endpoint === "remove" ? call.request : field(call.request, "payload"),
-            "target",
-          ),
-          "document",
-        )
+      ? field(field(field(call.request, "payload"), "target"), "document")
       : field(field(call.request, "params"), "documentId");
   return Predicate.isString(id) ? id : null;
 };
@@ -49,13 +72,10 @@ const refresh = Effect.fn("LocalEngine.refreshConfirmation")(function* (
   const memberships = yield* client.myWorkspaces.listMine().pipe(Effect.mapError(toUiError));
   if (!Arr.some(memberships, (workspace) => workspace.id === workspaceId))
     return yield* NotFound.make({ entity: "Workspace", id: workspaceId });
-  if (
-    call.group === "payments" &&
-    call.endpoint === "remove" &&
-    field(call.request, "target") === undefined
-  )
-    return yield* Effect.fail(UiError.unexpected());
-  const id = documentOf(call);
+  const id =
+    call.group === "payments" && call.endpoint === "remove"
+      ? yield* removalDocument(client, call)
+      : documentOf(call);
   if (id === null) return call;
   const current = yield* engine.remote.get(workspaceId, "documents", id);
   if (current._tag === "Gone") return yield* Effect.fail(current.error);
