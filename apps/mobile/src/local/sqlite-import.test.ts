@@ -19,12 +19,12 @@ import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import { makeServer, remoteOf, USER, WS } from "../../../../packages/ui-port/test/local/support";
+import { makeSqliteLocks } from "../platform/sqlite-lock-factory";
 import { database } from "../testing/sqlite";
 import { type ImportSource, legacyAccess, legacySource } from "./legacy-fence";
 import type { LegacyCache } from "./legacy-import";
 import { defaultLayer } from "./persistence";
 import { type Boundary, upgradePersistence } from "./sqlite-import";
-import { makeSqliteLocks } from "./sqlite-lock-factory";
 
 const scope = { _tag: "Workspace", userId: USER, workspaceId: WS } as const;
 const base = `kvitbit-native:scope:${USER}:${WS}`;
@@ -309,7 +309,7 @@ test("a sealed source cannot initialize a replacement database or downgrade a fu
       yield* source.mark("sealed");
       const missing = yield* upgradePersistence(a, source, locks).pipe(Effect.flip);
       expect(missing._tag).toBe("StorageVersionChanged");
-      yield* b`PRAGMA user_version=5`;
+      yield* b`PRAGMA user_version=6`;
       const future = yield* upgradePersistence(a, source, locks).pipe(Effect.flip);
       expect(future._tag).toBe("StorageVersionChanged");
       expect(values.has(`${base}:outbox`)).toBe(true);

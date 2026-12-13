@@ -133,6 +133,13 @@ const decodeRejections = Schema.decodeEffect(Schema.fromJsonString(Schema.Array(
 // The journal compares serialized values, including the order of persisted properties.
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
+// Row adapters store one job per row; this codec writes properties in schema order.
+const CaptureRow = Schema.fromJsonString(CaptureJob);
+const decodeRow = Schema.decodeEffect(CaptureRow);
+const encodeRow = Schema.encodeEffect(CaptureRow);
+
+export const decodeCaptureRow = (text: string) => decodeRow(text);
+export const encodeCaptureRow = (job: CaptureJob) => encodeRow(job);
 export const decodeCaptureJournal = (text: string) => decodeJobs(text);
 export const decodeRejectedReceipts = (text: string) => decodeRejections(text);
 export const encodeCaptureJournal = (

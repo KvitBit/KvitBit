@@ -37,3 +37,38 @@ test("native capture locks serialize work per scope and release after a failure"
   expect(whileLocked).toEqual(["first"]);
   expect(started).toEqual(["first", "second"]);
 });
+
+test("the native fence takes the receipt lock before checking the cutover marker", async () => {
+  const { guardLegacyCapture } = await import("./capture-legacy.native");
+  const { makeSqliteLocks } = await import("../sqlite-lock-factory");
+  const { default: source } = await import("@react-native-async-storage/async-storage");
+  const marker = "kvitbit-native:sqlite-import";
+  const before = await source.getItem(marker);
+  let held = false;
+  const guard = guardLegacyCapture(
+    makeSqliteLocks({
+      tryAcquire: (name) => {
+        if (held || name !== "receipt-capture") return Promise.reject(new Error("Unexpected lock"));
+        held = true;
+        return Promise.resolve(true);
+      },
+      release: () => {
+        held = false;
+        return Promise.resolve();
+      },
+    }),
+  );
+  const probe = Effect.sync(() => held).pipe(guard);
+  try {
+    await source.removeItem(marker);
+    expect(await Effect.runPromise(probe)).toBe(true);
+    expect(held).toBe(false);
+    await source.setItem(marker, "sealed");
+    const refusal = await probe.pipe(Effect.flip, Effect.runPromise);
+    expect(refusal._tag).toBe("StorageVersionChanged");
+    expect(held).toBe(false);
+  } finally {
+    if (before === null) await source.removeItem(marker);
+    else await source.setItem(marker, before);
+  }
+});

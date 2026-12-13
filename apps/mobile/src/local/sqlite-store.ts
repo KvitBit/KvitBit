@@ -174,7 +174,27 @@ const ledger = `CREATE TABLE local_import (
   phase TEXT NOT NULL CHECK (phase IN ('copied','cleanup','done'))
 )`;
 
-const migrate = Effect.fn("SQLite.migrate")(function* (sql: SqlClient.SqlClient) {
+const captureSchema = [
+  "CREATE TABLE capture_import (id INTEGER PRIMARY KEY CHECK(id=1), phase TEXT NOT NULL, remaining TEXT NOT NULL)",
+  `CREATE TABLE capture_job (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    owner TEXT NOT NULL,
+    workspace TEXT NOT NULL,
+    id TEXT NOT NULL,
+    body TEXT NOT NULL,
+    UNIQUE(owner, workspace, id)
+  )`,
+  "CREATE INDEX capture_order ON capture_job(owner, workspace, seq)",
+  `CREATE TABLE capture_file (
+    job INTEGER NOT NULL REFERENCES capture_job(seq) ON DELETE CASCADE,
+    id TEXT PRIMARY KEY NOT NULL,
+    ref TEXT UNIQUE NOT NULL
+  )`,
+  "CREATE INDEX capture_files ON capture_file(job)",
+  "CREATE TABLE capture_value (slot TEXT PRIMARY KEY NOT NULL, owner TEXT, body TEXT NOT NULL)",
+];
+
+const migrateRecords = Effect.fn("SQLite.migrateRecords")(function* (sql: SqlClient.SqlClient) {
   yield* migrateCache(sql);
   if ((yield* version(sql)) === 2) {
     yield* validate(sql, [scopes, ...cacheSchema]);
@@ -187,12 +207,21 @@ const migrate = Effect.fn("SQLite.migrate")(function* (sql: SqlClient.SqlClient)
     yield* statement(sql.unsafe(ledger));
     yield* statement(sql`PRAGMA user_version = 4`);
   }
+});
+const migrate = Effect.fn("SQLite.migrate")(function* (sql: SqlClient.SqlClient) {
+  yield* migrateRecords(sql);
+  const previous = [scopes, ...cacheSchema, ...outboxSchema, ledger];
+  if ((yield* version(sql)) === 4) {
+    yield* validate(sql, previous);
+    for (const ddl of captureSchema) yield* statement(sql.unsafe(ddl));
+    yield* statement(sql`PRAGMA user_version = 5`);
+  }
   yield* checkVersion(sql);
-  yield* validate(sql, [scopes, ...cacheSchema, ...outboxSchema, ledger]);
+  yield* validate(sql, [...previous, ...captureSchema]);
 });
 
 export const checkVersion = Effect.fn("SQLite.checkVersion")(function* (sql: SqlClient.SqlClient) {
-  if ((yield* version(sql)) !== 4) return yield* mismatch();
+  if ((yield* version(sql)) !== 5) return yield* mismatch();
 });
 
 const encode = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Schema.String)));

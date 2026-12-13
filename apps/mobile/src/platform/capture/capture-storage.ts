@@ -3,13 +3,16 @@ import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
 import { fromMobilePromise, runMobileEffect } from "../../runtime/request-intent";
 import { PlatformOperationFailed } from "../platform-effect";
+import { currentBinding } from "./capture-binding";
+import { prefix as PREFIX } from "./capture-keys";
+import { legacyCapture } from "./capture-legacy";
 import { isCaptureEphemeral, registerCapturePurgeHook } from "./capture-session";
 import type { CaptureStorage } from "./capture-storage-port";
 
 const storage = fromMobilePromise(() => import("@react-native-async-storage/async-storage")).pipe(
   Effect.map((module) => module.default),
 );
-const PREFIX = "expense-capture:v1:";
+
 const keyFor = (scope: string) => `${PREFIX}${scope}`;
 const locks = new Map<string, Promise<unknown>>();
 
@@ -56,7 +59,7 @@ const save = Effect.fn("CaptureStorage.save")(function* (
   yield* fromMobilePromise(() => store.setItem(key, value));
 });
 
-export const captureStorage: CaptureStorage = {
+const legacy: CaptureStorage = {
   load: (scope) =>
     runMobileEffect(
       storage.pipe(
@@ -72,9 +75,20 @@ export const captureStorage: CaptureStorage = {
       if (locks.get(scope) === next) locks.delete(scope);
     });
     const next: ReturnType<typeof work> = runMobileEffect(
-      wait.pipe(Effect.andThen(fromMobilePromise(work)), Effect.ensuring(clear)),
+      wait.pipe(Effect.andThen(legacyCapture(fromMobilePromise(work))), Effect.ensuring(clear)),
     );
     locks.set(scope, next);
     return next;
   },
+};
+
+const selected = () => currentBinding()?.storage ?? legacy;
+export const captureStorage: CaptureStorage = {
+  select: selected,
+  get rows() {
+    return selected().rows;
+  },
+  load: (slot) => selected().load(slot),
+  save: (slot, value, previous) => selected().save(slot, value, previous),
+  lock: (slot, work) => selected().lock(slot, work),
 };

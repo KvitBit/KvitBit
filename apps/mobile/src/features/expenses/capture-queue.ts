@@ -21,6 +21,7 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Str from "effect/String";
+import { unavailableRef } from "../../platform/capture/capture-keys";
 import { recordCaptureActivity } from "../../platform/capture/capture-session";
 import type { CaptureStorage } from "../../platform/capture/capture-storage-port";
 import type { SavedFile, TransferResult, UploadRequest } from "../../platform/transfer";
@@ -134,8 +135,18 @@ type Queue = Required<QueueOptions> & {
   readonly journalVersions: WeakMap<JournalEntries, string>;
 };
 
-const load = Effect.fn("CaptureQueue.load")(function* (queue: Queue, scope: CaptureScope) {
+const load = Effect.fn("CaptureQueue.load")(function* (
+  queue: Queue,
+  scope: CaptureScope,
+  key?: string,
+) {
   const slot = scopeKey(scope);
+  const { rows } = queue.storage;
+  if (rows !== undefined) {
+    // Never act on a row from another account or Workspace, even if the adapter returns one.
+    const listed = yield* fromMobilePromise(() => rows.list(scope, key));
+    return Arr.filter(listed, (job) => scopeKey(job.scope) === slot);
+  }
   const stored = yield* fromMobilePromise(() => queue.storage.load(slot));
   if (stored === null) return [];
   const jobs = yield* decodeCaptureJournal(stored);
@@ -160,6 +171,29 @@ const save = Effect.fn("CaptureQueue.save")(function* (
   queue.journalVersions.set(entries, value);
   for (const listener of queue.listeners) listener(scope);
 });
+
+const saveJobs = Effect.fn("CaptureQueue.saveJobs")(function* (
+  queue: Queue,
+  scope: CaptureScope,
+  next: readonly CaptureJob[],
+  previous: readonly CaptureJob[],
+) {
+  const { rows } = queue.storage;
+  if (rows === undefined) return yield* save(queue, scope, next, previous);
+  yield* fromMobilePromise(() => rows.change(scope, previous, next));
+  for (const listener of queue.listeners) listener(scope);
+});
+
+// Row storage collects unreferenced files itself, so a failed delete after the reference is gone
+// only leaves garbage. Legacy storage has no collector and reports the failure.
+const releaseFiles = (queue: Queue, refs: readonly string[]) => {
+  const { removeBytes } = queue;
+  const released = Effect.forEach(refs, (ref) => fromMobilePromise(() => removeBytes(ref)), {
+    concurrency: "unbounded",
+    discard: true,
+  });
+  return queue.storage.rows === undefined ? released : Effect.ignore(released);
+};
 
 const loadRejected = Effect.fn("CaptureQueue.loadRejected")(function* (
   queue: Queue,
@@ -216,15 +250,17 @@ const dropFinished = Effect.fn("CaptureQueue.dropFinished")(function* (
 ) {
   // Persist rejected filenames and issues before removing the job so reopening the expense shows them.
   yield* persistRejected(queue, scope, job);
-  // Keep the completed job until its local files have been released, so a restart can finish cleanup.
-  const { removeBytes } = queue;
-  yield* Effect.forEach(
-    job.files,
-    (receipt) => fromMobilePromise(() => removeBytes(receipt.file.ref)),
-    { concurrency: "unbounded", discard: true },
-  );
+  const refs = Arr.map(job.files, (receipt) => receipt.file.ref);
   const remaining = Arr.filter(jobs, (other) => other.key !== job.key);
-  yield* save(queue, scope, remaining, jobs);
+  if (queue.storage.rows !== undefined) {
+    // Drop the reference first; a crash before the delete leaves a file the adapter collects.
+    yield* saveJobs(queue, scope, remaining, jobs);
+    yield* releaseFiles(queue, refs);
+    return remaining;
+  }
+  // Keep the completed job until its local files have been released, so a restart can finish cleanup.
+  yield* releaseFiles(queue, refs);
+  yield* saveJobs(queue, scope, remaining, jobs);
   return remaining;
 });
 
@@ -249,7 +285,7 @@ const updateReplay = Effect.fn("CaptureQueue.update")(function* (
 ) {
   const updated = { ...replay.job, ...changes };
   const next = Arr.map(replay.jobs, (entry) => (entry.key === updated.key ? updated : entry));
-  yield* save(replay.queue, replay.access.scope, next, replay.jobs);
+  yield* saveJobs(replay.queue, replay.access.scope, next, replay.jobs);
   replay.jobs = next;
   replay.job = updated;
 });
@@ -277,6 +313,11 @@ const failIfWritable = Effect.fn("CaptureQueue.failIfWritable")(function* (
   if (yield* canWriteNow(replay.access)) yield* failReplay(replay, error);
 });
 
+// A late native reply must be reconciled by the next authorized worker with
+// the same request key. Legacy journals pin successful replies to their owner.
+const maySettle = (replay: ReplayCursor) =>
+  replay.queue.storage.rows === undefined ? Effect.succeed(true) : canWriteNow(replay.access);
+
 const recordExpense = Effect.fn("CaptureQueue.record")(function* (replay: ReplayCursor) {
   const { queue, access, network, submitted } = replay;
   const { now } = queue;
@@ -299,6 +340,7 @@ const recordExpense = Effect.fn("CaptureQueue.record")(function* (replay: Replay
     yield* failIfWritable(replay, result.error);
     return null;
   }
+  if (!(yield* maySettle(replay))) return null;
   yield* updateReplay(replay, { expenseId: result.value, submission: submitted });
   return result.value;
 });
@@ -317,10 +359,12 @@ const matchesStoredReceipt = Effect.fn("CaptureQueue.matchesStoredReceipt")(func
   read: typeof readReceipt,
   receipt: CaptureFile,
 ) {
-  const actual = yield* fromMobilePromise(() => read(receipt.file)).pipe(
-    Effect.orElseSucceed(() => null),
-  );
-  return actual?.file.sha256 === receipt.file.sha256 && actual.file.size === receipt.file.size;
+  if (receipt.file.ref === unavailableRef(receipt.key)) return false;
+  const result = yield* Effect.result(fromMobilePromise(() => read(receipt.file)));
+  if (Result.isFailure(result))
+    return Schema.is(InvalidReceipt)(result.failure.cause) ? false : null;
+  const actual = result.success.file;
+  return actual.sha256 === receipt.file.sha256 && actual.size === receipt.file.size;
 });
 
 const uploadReceipt = Effect.fn("CaptureQueue.upload")(function* (
@@ -366,9 +410,16 @@ const attachReceipt = Effect.fn("CaptureQueue.attach")(function* (
     yield* finishReceipt(replay, receipt, { kind: "rejected", error });
     return true;
   }
-  if (!(yield* matchesStoredReceipt(replay.queue.read, receipt))) {
-    yield* failReplay(replay, UiError.unexpected());
-    return false;
+  const matches = yield* matchesStoredReceipt(replay.queue.read, receipt);
+  if (matches !== true) {
+    // Only confirmed missing or altered native files are terminal. Preserve
+    // the bytes after an I/O or hashing error and on legacy storage.
+    if (matches === null || replay.queue.storage.rows === undefined) {
+      yield* failReplay(replay, UiError.unexpected());
+      return false;
+    }
+    yield* finishReceipt(replay, receipt, { kind: "rejected", error: UiError.unexpected() });
+    return true;
   }
   if (!(yield* canWriteNow(replay.access))) return false;
   const result = yield* uploadReceipt(replay, expenseId, receipt);
@@ -376,6 +427,7 @@ const attachReceipt = Effect.fn("CaptureQueue.attach")(function* (
     yield* failIfWritable(replay, result.error);
     return false;
   }
+  if (!(yield* maySettle(replay))) return false;
   const fileResult: NonNullable<CaptureFile["result"]> =
     result._tag === "Ok" ? { kind: "uploaded" } : { kind: "rejected", error: result.error };
   yield* finishReceipt(replay, receipt, fileResult);
@@ -391,7 +443,7 @@ const replayJob = Effect.fn("CaptureQueue.replay")(function* (
   options: ReplayOptions,
 ) {
   const submission = job.submission;
-  if (submission === undefined || !access.canWrite()) return { jobs, job };
+  if (submission === undefined || !(yield* canWriteNow(access))) return { jobs, job };
   const { fields, payload } = submission;
   const replay: ReplayCursor = {
     queue,
@@ -410,6 +462,7 @@ const replayJob = Effect.fn("CaptureQueue.replay")(function* (
     if (!(yield* attachReceipt(replay, expenseId, receipt))) return replay;
   }
 
+  if (!(yield* maySettle(replay))) return replay;
   yield* updateReplay(replay, { done: true });
   replay.jobs = yield* dropFinished(queue, access.scope, replay.jobs, replay.job);
   return replay;
@@ -536,8 +589,10 @@ const stage = Effect.fn("CaptureQueue.stage")(function* (
     draft === undefined
       ? [...jobs, job]
       : Arr.map(jobs, (entry) => (entry === draft ? job : entry));
-  yield* save(queue, scope, next, jobs);
-  yield* fromMobilePromise(() => recordCaptureActivity()).pipe(Effect.ignore);
+  yield* saveJobs(queue, scope, next, jobs);
+  // Row storage commits the retention stamp in the same transaction.
+  if (queue.storage.rows === undefined)
+    yield* fromMobilePromise(() => recordCaptureActivity()).pipe(Effect.ignore);
   return { job, ...staged };
 });
 
@@ -548,7 +603,7 @@ const remove = Effect.fn("CaptureQueue.remove")(function* (
   fileKey: string,
 ) {
   if (!access.canWrite()) return;
-  const jobs = yield* load(queue, access.scope);
+  const jobs = yield* load(queue, access.scope, jobKey);
   const job = Option.getOrUndefined(Arr.findFirst(jobs, (entry) => entry.key === jobKey));
   if (job === undefined || job.submission !== undefined) return;
   const receipt = Option.getOrUndefined(Arr.findFirst(job.files, (entry) => entry.key === fileKey));
@@ -557,9 +612,8 @@ const remove = Effect.fn("CaptureQueue.remove")(function* (
   const remaining = Arr.flatMap(jobs, (entry) =>
     entry !== job ? [entry] : files.length === 0 ? [] : [{ ...job, files }],
   );
-  yield* save(queue, access.scope, remaining, jobs);
-  const { removeBytes } = queue;
-  yield* fromMobilePromise(() => removeBytes(receipt.file.ref));
+  yield* saveJobs(queue, access.scope, remaining, jobs);
+  yield* releaseFiles(queue, [receipt.file.ref]);
 });
 
 const discard = Effect.fn("CaptureQueue.discard")(function* (
@@ -568,13 +622,13 @@ const discard = Effect.fn("CaptureQueue.discard")(function* (
   jobKey: string,
 ) {
   if (!access.canWrite()) return;
-  const jobs = yield* load(queue, access.scope);
+  const jobs = yield* load(queue, access.scope, jobKey);
   const job = Option.getOrUndefined(Arr.findFirst(jobs, (entry) => entry.key === jobKey));
   const failure = job?.submission?.failure;
   if (job === undefined || (failure?.kind !== "blocked" && failure?.kind !== "expired")) return;
   const done = { ...job, done: true as const };
   const updated = Arr.map(jobs, (entry) => (entry === job ? done : entry));
-  yield* save(queue, access.scope, updated, jobs);
+  yield* saveJobs(queue, access.scope, updated, jobs);
   yield* dropFinished(queue, access.scope, updated, done);
 });
 
@@ -587,7 +641,7 @@ const submit = Effect.fn("CaptureQueue.submit")(function* (
   onProgress: NonNullable<ReplayOptions["onProgress"]>,
 ) {
   if (!access.canWrite()) return;
-  let jobs: readonly CaptureJob[] = yield* load(queue, access.scope);
+  let jobs: readonly CaptureJob[] = yield* load(queue, access.scope, jobKey);
   let job = Option.getOrUndefined(Arr.findFirst(jobs, (entry) => entry.key === jobKey));
   if (job === undefined || job.files.length === 0 || job.done === true || !canRetryCapture(job)) {
     return job;
@@ -595,20 +649,26 @@ const submit = Effect.fn("CaptureQueue.submit")(function* (
   if (job.submission === undefined) {
     const submitted = { ...job, submission: { fields, payload: capturePayload(fields) } };
     const next = Arr.map(jobs, (entry) => (entry.key === submitted.key ? submitted : entry));
-    yield* save(queue, access.scope, next, jobs);
+    yield* saveJobs(queue, access.scope, next, jobs);
     jobs = next;
     job = submitted;
   }
   return (yield* replayJob(queue, access, network, jobs, job, { onProgress })).job;
 });
 
-function canDrain(job: CaptureJob, options: { readonly signedIn?: boolean }) {
+interface DrainOptions {
+  readonly reconnect?: boolean;
+  readonly signedIn?: boolean;
+}
+
+function canDrain(job: CaptureJob, options: DrainOptions) {
   if (job.submission === undefined) return false;
   const failure = job.submission.failure;
+  if (failure === undefined) return true;
   return (
-    failure?.kind !== "blocked" &&
-    failure?.kind !== "expired" &&
-    (failure?.kind !== "needsSignIn" || options.signedIn === true)
+    failure.kind !== "blocked" &&
+    failure.kind !== "expired" &&
+    (failure.kind !== "needsSignIn" || options.signedIn === true)
   );
 }
 
@@ -617,29 +677,52 @@ function isRetryDue(job: CaptureJob, options: ReplayOptions, now: () => number) 
   return failure?.kind !== "retry" || options.reconnect === true || failure.nextAt <= now();
 }
 
+// Re-read each job when it is claimed, so a job another worker settled is never replayed from the
+// snapshot taken when the drain started.
+const claim = Effect.fn("CaptureQueue.claim")(function* (
+  queue: Queue,
+  access: CaptureAccess,
+  key: string,
+) {
+  if (!(yield* canWriteNow(access))) return "revoked" as const;
+  const jobs = yield* load(queue, access.scope, key);
+  const job = Option.getOrUndefined(Arr.findFirst(jobs, (entry) => entry.key === key));
+  return job === undefined ? undefined : { jobs, job };
+});
+
+const drainJob = Effect.fn("CaptureQueue.drainJob")(function* (
+  queue: Queue,
+  access: CaptureAccess,
+  network: CaptureNetwork,
+  key: string,
+  options: DrainOptions,
+) {
+  const claimed = yield* claim(queue, access, key);
+  if (claimed === "revoked" || claimed === undefined) return claimed;
+  const { jobs, job } = claimed;
+  if (job.done === true) {
+    yield* dropFinished(queue, access.scope, jobs, job);
+    return;
+  }
+  if (!(canDrain(job, options) && isRetryDue(job, options, queue.now))) return job;
+  return (yield* replayJob(queue, access, network, jobs, job, options)).job;
+});
+
 const drain = Effect.fn("CaptureQueue.drain")(function* (
   queue: Queue,
   access: CaptureAccess,
   network: CaptureNetwork,
-  options: { readonly reconnect?: boolean; readonly signedIn?: boolean } = {},
+  options: DrainOptions = {},
 ) {
   const completed: CaptureJob[] = [];
   let nextAt: number | undefined;
   if (!access.canWrite()) return { completed, nextAt };
-  let jobs: readonly CaptureJob[] = yield* load(queue, access.scope);
-  for (let job of jobs) {
-    if (!access.canWrite()) break;
-    if (job.done === true) {
-      jobs = yield* dropFinished(queue, access.scope, jobs, job);
-      continue;
-    }
-    if (!canDrain(job, options)) continue;
-    if (isRetryDue(job, options, queue.now)) {
-      const replayed = yield* replayJob(queue, access, network, jobs, job, options);
-      jobs = replayed.jobs;
-      job = replayed.job;
-      if (job.done === true) completed.push(job);
-    }
+  const loaded = yield* load(queue, access.scope);
+  for (const { key } of loaded) {
+    const job = yield* drainJob(queue, access, network, key, options);
+    if (job === "revoked") break;
+    if (job === undefined) continue;
+    if (job.done === true) completed.push(job);
     const retry = job.submission?.failure;
     if (retry?.kind === "retry") nextAt = Math.min(nextAt ?? retry.nextAt, retry.nextAt);
   }
@@ -660,7 +743,8 @@ function withWorkspaceLock<Args extends unknown[], A>(
   return (access: CaptureAccess, ...args: Args) => {
     // Serialize each Workspace even if another principal's request is still in flight.
     const slot = access.scope.workspaceId;
-    const work = operation(queue, access, ...args);
+    const storage = queue.storage.select?.() ?? queue.storage;
+    const work = operation({ ...queue, storage }, access, ...args);
     return runQueueEffect(
       Effect.acquireUseRelease(
         Effect.sync(() => {
@@ -671,7 +755,7 @@ function withWorkspaceLock<Args extends unknown[], A>(
         }),
         (lock) =>
           lock.semaphore.withPermits(1)(
-            fromMobilePromise(() => queue.storage.lock(slot, () => runQueueEffect(work))),
+            fromMobilePromise(() => storage.lock(slot, () => runQueueEffect(work))),
           ),
         (lock) =>
           Effect.sync(() => {
