@@ -98,7 +98,15 @@ import {
 } from "../../ui/kit.etsx";
 import { SkeletonExpenseSplit, SkeletonPageHeader } from "../../ui/skeletons.etsx";
 import { buttonVariants, cn, dropzoneVariants, ui } from "../../ui/styles";
-import { PendingRecord, pendingRecords, pendingRows, recordRef } from "./pending-records";
+import {
+  adoptReplay,
+  PendingRecord,
+  pendingRecords,
+  pendingRows,
+  Replay,
+  recordRef,
+  replayCommands,
+} from "./pending-records";
 import {
   apiCommand,
   CURRENCY_SELECT_OPTIONS,
@@ -654,10 +662,11 @@ export const Message = UiSchema.TaggedEnum({
   FailedSave: { failure: Failure },
   AutosaveDue: { seq: Schema.Int },
   BlurredEditor: {},
-  AutosaveConfirmed: { seq: Schema.Int, expense: ExpenseViewRecord },
+  Replayed: { replay: Schema.NullOr(Replay) },
+  AutosaveConfirmed: { editorKey: Schema.String, seq: Schema.Int, expense: ExpenseViewRecord },
   AutosaveSettled: {
     seq: Schema.Int,
-    expenseId: Schema.NullOr(Schema.String),
+    editorKey: Schema.String,
     outcome: AutosaveOutcome,
   },
   ClickedRetryAutosave: {},
@@ -931,15 +940,27 @@ const writeExpense = (ws: string, ed: ExpenseEditorDraft, seq?: number) => {
     confirmed: (raw) =>
       seq === undefined
         ? Message.SavedExpense({ expense: normalizeExpenseView(raw) })
-        : Message.AutosaveConfirmed({ seq, expense: normalizeExpenseView(raw) }),
+        : Message.AutosaveConfirmed({
+            editorKey: ed.idempotencyKey,
+            seq,
+            expense: normalizeExpenseView(raw),
+          }),
     queued: ({ intentId }) =>
       seq === undefined
         ? Message.QueuedExpense({ intentId })
-        : Message.AutosaveSettled({ seq, expenseId: ed.id, outcome: { _tag: "Queued", intentId } }),
+        : Message.AutosaveSettled({
+            editorKey: ed.idempotencyKey,
+            seq,
+            outcome: { _tag: "Queued", intentId },
+          }),
     failed: (failure) =>
       seq === undefined
         ? Message.FailedSave({ failure })
-        : Message.AutosaveSettled({ seq, expenseId: ed.id, outcome: autosaveFailure(failure) }),
+        : Message.AutosaveSettled({
+            editorKey: ed.idempotencyKey,
+            seq,
+            outcome: autosaveFailure(failure),
+          }),
   } satisfies WriteHandlers<"expenses.record", Message>;
   return apiCommand(
     Message,
@@ -950,15 +971,19 @@ const writeExpense = (ws: string, ed: ExpenseEditorDraft, seq?: number) => {
           { workspaceId, payload: ExpenseInput.make(payload), requestKey: ed.idempotencyKey },
           handlers,
         )
-      : queuedWrite<"expenses.edit", Message>(
-          "expenses.edit",
-          {
-            workspaceId,
-            payload: ExpensePatch.make(payload),
-            expenseId: recordRef({ id: ed.id, revision: ed.revision }),
-            expectedRevision: ed.revision,
-          },
-          handlers,
+      : recordRef({ workspaceId, editor: ed, id: ed.id }).pipe(
+          Effect.flatMap((target) =>
+            queuedWrite<"expenses.edit", Message>(
+              "expenses.edit",
+              {
+                workspaceId,
+                payload: ExpensePatch.make(payload),
+                expenseId: target.id,
+                expectedRevision: target.revision,
+              },
+              handlers,
+            ),
+          ),
         ),
   );
 };
@@ -1074,6 +1099,7 @@ const recordPaymentCommand = (
 
 const removePaymentCommand = (
   workspaceId: string,
+  expenseId: string,
   paymentId: string,
   reason: string,
 ): PageCommand<Message> =>
@@ -1083,6 +1109,7 @@ const removePaymentCommand = (
     request(
       (client) =>
         client.payments.remove({
+          parent: { expenseId: ExpenseId.make(expenseId) },
           params: {
             workspaceId: WorkspaceId.make(workspaceId),
             paymentId: PaymentId.make(paymentId),
@@ -1457,29 +1484,13 @@ const refreshPendingExpenses = (
   const next = { ...model, pending };
   const ed = model.editor;
   if (ed === null || ed.id === null || wsId === undefined) return { model: next };
-  const row = Option.getOrUndefined(Arr.findFirst(pending, (r) => r.id === ed.id));
-  if (row !== undefined && !hasUnsavedExpenseEdits(ed)) {
-    return { model: { ...next, editor: pendingExpenseEditor(row, ed.autosave.seq) ?? ed } };
-  }
-  const finished = row === undefined && Arr.some(model.pending, (r) => r.id === ed.id);
-  if (finished && !Autosave.needsLeaveGuard(ed.autosave) && ed.autosave.status._tag !== "Dirty") {
-    if (model.route._tag === "Expenses") return { model: { ...next, editor: null } };
-    if (ed.revision === null)
-      return {
-        model: next,
-        outMessage: Intent_.navigate(
-          href({ _tag: "Expenses", ws: model.route.ws, query: {} }),
-          true,
-        ),
-      };
-    const confirmed = Remote.dataOf(model.detail);
-    if (confirmed !== undefined)
-      return { model: { ...next, editor: editorFromExpense(confirmed, ed.autosave.seq + 1) } };
-  }
   const step = Autosave.pendingChanged(ed.autosave, expenseGate(ed, pending));
   return {
     model: { ...next, editor: { ...ed, autosave: step.state } },
-    commands: autosaveCommands(step.directive, expenseAutosaveRun(wsId, ed)),
+    commands: [
+      ...autosaveCommands(step.directive, expenseAutosaveRun(wsId, ed)),
+      ...replayCommands({ message: Message, reply: Message.Replayed, wsId, editor: ed, pending }),
+    ],
   };
 };
 
@@ -2058,8 +2069,7 @@ const applyExpenseAutosaveStep = (
 
 const handleExpenseAutosaveConfirmed = (
   model: Model,
-  seq: number,
-  expense: ExpenseViewRecord,
+  { seq, expense, editorKey }: Extract<Message, { _tag: "AutosaveConfirmed" }>,
   route: Route,
   wsId: string | undefined,
 ): PageReturn<Model, Message> => {
@@ -2069,12 +2079,17 @@ const handleExpenseAutosaveConfirmed = (
     wsId === undefined ||
     ed.autosave.status._tag !== "Saving" ||
     ed.autosave.status.seq !== seq ||
-    (ed.id !== null && ed.id !== expense.id)
+    ed.idempotencyKey !== editorKey
   ) {
     return { model };
   }
   const wasNew = ed.id === null;
-  const withId: ExpenseEditorDraft = { ...ed, id: expense.id, revision: expense.revision };
+  const withId: ExpenseEditorDraft = {
+    ...ed,
+    id: expense.id,
+    revision: expense.revision,
+    autosave: { ...ed.autosave, sessionIntents: [] },
+  };
   const step = Autosave.settle(
     withId.autosave,
     seq,
@@ -2109,6 +2124,9 @@ const expenseAutosaveHandlers = (
   wsId: string | undefined,
 ) =>
   ({
+    Replayed: ({ replay }) => ({
+      model: { ...model, editor: adoptReplay({ editor: model.editor, replay }) },
+    }),
     AutosaveDue: ({ seq }) => {
       const ed = model.editor;
       if (ed === null || wsId === undefined) return { model };
@@ -2133,8 +2151,7 @@ const expenseAutosaveHandlers = (
       );
     },
 
-    AutosaveConfirmed: ({ seq, expense }) =>
-      handleExpenseAutosaveConfirmed(model, seq, expense, route, wsId),
+    AutosaveConfirmed: (message) => handleExpenseAutosaveConfirmed(model, message, route, wsId),
 
     AutosaveSettled: (message) => settleWrite(model, message, wsId, ctx),
     ClickedRetryAutosave: () => {
@@ -2164,7 +2181,7 @@ const expenseAutosaveHandlers = (
 
 const settleWrite = (
   model: Model,
-  { seq, expenseId, outcome }: Extract<Message, { _tag: "AutosaveSettled" }>,
+  { seq, editorKey, outcome }: Extract<Message, { _tag: "AutosaveSettled" }>,
   wsId: string | undefined,
   ctx: PageContext,
 ): PageReturn<Model, Message> => {
@@ -2172,7 +2189,7 @@ const settleWrite = (
   if (
     ed === null ||
     wsId === undefined ||
-    ed.id !== expenseId ||
+    ed.idempotencyKey !== editorKey ||
     ed.autosave.status._tag !== "Saving" ||
     ed.autosave.status.seq !== seq
   ) {
@@ -2535,11 +2552,13 @@ const expenseRemovePaymentHandlers = (
     }),
 
     ConfirmedRemovePayment: () => {
-      if (wsId === undefined || model.confirmRemovePaymentId === null) return { model };
+      const expense = Remote.dataOf(model.detail);
+      if (expense === undefined || wsId === undefined || model.confirmRemovePaymentId === null)
+        return { model };
       const reason = Str.trim(model.removePaymentReason) || "Removed by user";
       return {
         model: { ...model, removingPayment: true },
-        commands: [removePaymentCommand(wsId, model.confirmRemovePaymentId, reason)],
+        commands: [removePaymentCommand(wsId, expense.id, model.confirmRemovePaymentId, reason)],
       };
     },
 

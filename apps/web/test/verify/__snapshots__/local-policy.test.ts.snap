@@ -104,7 +104,7 @@ shareLinks.create | PUT | write | server — Sharing requires current access and
 shareLinks.revoke | DELETE | write | server — Sharing requires current access and revocation state
 shareLinks.views | GET | read | server — Sharing requires current access and revocation state
 payments.record | POST | write | server — Settlement depends on current balances and locks
-payments.remove | POST | write | server — Settlement depends on current balances and locks
+payments.remove | POST | paymentRemoval | server — Removal must guard the parent record before changing its balance
 payments.listForDocument | GET | read | migration #712 — This view has no synchronized projection
 payments.listForExpense | GET | read | migration #712 — This view has no synchronized projection
 expenses.list | GET | list expenses | store

@@ -1,10 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { HtmlServer } from "@effect/ui/html";
+import { PreconditionFailed } from "@kvitbit/api-contract";
+import type { LocalStoreShape } from "@kvitbit/ui-port/local";
 import * as Effect from "effect/Effect";
 import { definePage } from "../../src/app/page";
 import * as PriceList from "../../src/page/records/price-list.etsx";
 import type { PriceListItemRecord } from "../../src/page/records/shared.etsx";
-import { runCommand } from "../documents/fixtures";
+import { queuedIntent, queuingStore, type RecordedWrite, runCommand } from "../documents/fixtures";
 import { ctxFor, renderPath, WS } from "../support";
 import { testRunApi } from "../support/local-store";
 
@@ -227,7 +229,11 @@ describe("PriceList page TEA", () => {
     const seq = flushed.model.editor?.autosave.seq ?? 0;
     const stale = PriceList.update(
       flushed.model,
-      PriceList.Message.AutosaveSettled({ seq, outcome: { _tag: "Stale" } }),
+      PriceList.Message.AutosaveSettled({
+        editorKey: flushed.model.editor?.idempotencyKey ?? "",
+        seq,
+        outcome: { _tag: "Stale" },
+      }),
       ctx,
     ).model;
     expect(stale.editor?.autosave.status._tag).toBe("Stale");
@@ -284,6 +290,7 @@ describe("PriceList page TEA", () => {
     const confirmedInvalid = PriceList.update(
       requestedClose,
       PriceList.Message.AutosaveConfirmed({
+        editorKey: saving.editor?.idempotencyKey ?? "",
         seq,
         item: { ...SAMPLE_ITEM, name: "Valid name", revision: SAMPLE_ITEM.revision + 1 },
       }),
@@ -304,6 +311,7 @@ describe("PriceList page TEA", () => {
     const confirmedClean = PriceList.update(
       requestedCloseClean,
       PriceList.Message.AutosaveConfirmed({
+        editorKey: saving.editor?.idempotencyKey ?? "",
         seq,
         item: { ...SAMPLE_ITEM, name: "Valid name", revision: SAMPLE_ITEM.revision + 1 },
       }),
@@ -383,4 +391,111 @@ describe("PriceList page TEA", () => {
     expect(html).toContain("min-w-[min(100%,18rem)]");
     expect(html).toContain("Standard rate, 21% today");
   });
+});
+
+const pendingSave = () => {
+  const route: PriceList.Route = { _tag: "PriceList", ws: WS };
+  const ctx = ctxFor({ route });
+  const msg = PriceList.Message;
+  const update = (model: PriceList.Model, message: PriceList.Message) =>
+    PriceList.update(model, message, ctx);
+  const pending = [
+    {
+      id: "create",
+      revision: null,
+      intentIds: ["create"],
+      attention: false,
+      payload: { ...SAMPLE_ITEM },
+    },
+  ];
+  const loaded = update(PriceList.init(route, ctx).model, msg.PendingChanged({ pending }));
+  const opened = update(loaded.model, msg.EditPending({ id: "create" }));
+  const change = (value: string) => msg.ChangedField({ field: "name", value });
+  const edited = update(opened.model, change("Edited"));
+  const save = update(edited.model, msg.BlurredEditor());
+  const drained = msg.PendingChanged({ pending: [] });
+  return { update, save, change, drained };
+};
+
+test("price-list matches a drained create by editor and save sequence and keeps trailing input", async () => {
+  const { update, save, change, drained } = pendingSave();
+  const reply = PriceList.Message.AutosaveConfirmed({
+    editorKey: save.model.editor?.idempotencyKey ?? "",
+    seq: save.model.editor?.autosave.seq ?? 0,
+    item: { ...SAMPLE_ITEM, revision: 3 },
+  });
+  const saved = update(update(save.model, drained).model, reply);
+  expect(saved.model.editor).toMatchObject({
+    id: SAMPLE_ITEM.id,
+    revision: 3,
+    autosave: { status: { _tag: "Saved" } },
+  });
+  const other = pendingSave().save.model;
+  expect(update(other, reply).model.editor).toEqual(other.editor);
+  const trailing = update(save.model, change("Latest"));
+  const follow = update(trailing.model, reply);
+  expect(update(follow.model, drained).model.editor?.name).toBe("Latest");
+  const writes: RecordedWrite[] = [];
+  await runCommand({ commands: follow.commands, store: queuingStore({ writes }) });
+  expect(writes[0]?.input).toMatchObject({
+    itemId: SAMPLE_ITEM.id,
+    expectedRevision: 3,
+    payload: { name: "Latest" },
+  });
+});
+
+test("price-list retains an interactive conflict in the outbox", async () => {
+  const { save } = pendingSave();
+  const discarded: string[] = [];
+  const reply = await runCommand({
+    commands: save.commands,
+    store: {
+      write: (kind) =>
+        Effect.succeed({
+          _tag: "Stale",
+          intent: queuedIntent({
+            kind,
+            targetId: SAMPLE_ITEM.id,
+            state: { _tag: "Stale", reason: "revisionChanged" },
+          }),
+          error: PreconditionFailed.make({ currentRevision: 4 }),
+        }),
+      discard: (_, id) =>
+        Effect.sync(() => {
+          discarded.push(id);
+        }),
+    },
+  });
+  expect(reply).toMatchObject({ _tag: "AutosaveSettled", outcome: { _tag: "Stale" } });
+  expect(discarded).toEqual([]);
+});
+
+test("price-list uses its own replayed revision even if blur beats the outbox reply", async () => {
+  const { update, save, change, drained } = pendingSave();
+  const writes: RecordedWrite[] = [];
+  const store: Partial<LocalStoreShape> = {
+    ...queuingStore({ writes, id: "edit" }),
+    confirmation: (_scope, id) =>
+      Effect.succeed(id === "edit" ? { id: SAMPLE_ITEM.id, revision: 4 } : null),
+  };
+  const queued = update(
+    save.model,
+    await runCommand({ commands: save.commands, store: queuingStore({ writes, id: "edit" }) }),
+  );
+  const refresh = update(queued.model, drained);
+  const changed = update(refresh.model, change("After reconnect"));
+  const replay = await runCommand({ commands: refresh.commands, store });
+  const adopted = update(changed.model, replay);
+  expect(adopted.model.editor).toMatchObject({
+    id: SAMPLE_ITEM.id,
+    revision: 4,
+    name: "After reconnect",
+  });
+  const assertBlur = async (beforeBlur: typeof changed) => {
+    const next = update(beforeBlur.model, PriceList.Message.BlurredEditor());
+    await runCommand({ commands: next.commands, store });
+    expect(writes.at(-1)?.input).toMatchObject({ itemId: SAMPLE_ITEM.id, expectedRevision: 4 });
+  };
+  await assertBlur(changed);
+  await assertBlur(adopted);
 });

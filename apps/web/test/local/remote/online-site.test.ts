@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { DocumentId, WorkspaceId } from "@kvitbit/domain/contract";
+import { DocumentId, ExpenseId, PaymentId, WorkspaceId } from "@kvitbit/domain/contract";
 import { ifMatchHeaders, UiError } from "@kvitbit/ui-port/api";
 import { KvitbitApi } from "@kvitbit/ui-port/api/transport";
 import { LOCAL_POLICY, type OnlineCall, onlineClient } from "@kvitbit/ui-port/local";
@@ -89,6 +89,28 @@ describe("LocalRemote.online", () => {
     );
     expect<unknown>(failure).toEqual(UiError.pendingSync);
     expect(Arr.map(blocked.calls, (c) => c.method)).toEqual(["GET"]);
+  });
+  test("payment removal passes its parent expense to the guard before dispatch", async () => {
+    const remote = withRemote(() => new Response(null, { status: 204 }));
+    const parent = { expenseId: ExpenseId.make(DOC) };
+    const seen: Array<OnlineCall> = [];
+    const failure = await remote.run((r) =>
+      Effect.flip(
+        r
+          .online((call) => {
+            seen.push(call);
+            return Effect.fail(UiError.pendingSync);
+          })
+          .payments.remove({
+            parent,
+            params: { workspaceId: WorkspaceId.make(WS), paymentId: PaymentId.make(DOC) },
+            payload: { reason: "Duplicate" },
+          }),
+      ),
+    );
+    expect<unknown>(failure).toEqual(UiError.pendingSync);
+    expect(seen).toMatchObject([{ group: "payments", endpoint: "remove", request: { parent } }]);
+    expect(remote.calls).toEqual([]);
   });
   test("runs the guard with the call before the request", async () => {
     const seen: Array<OnlineCall> = [];

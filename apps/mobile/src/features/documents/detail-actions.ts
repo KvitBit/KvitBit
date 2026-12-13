@@ -489,6 +489,7 @@ const handleRecordPayment = Effect.fn("handleRecordPayment")(function* (
 
 const handleRemovePayment = Effect.fn("handleRemovePayment")(function* (
   context: DetailActionContext,
+  doc: DocumentView,
   paymentId: PaymentId,
   reason: string,
 ) {
@@ -510,6 +511,7 @@ const handleRemovePayment = Effect.fn("handleRemovePayment")(function* (
   const result = yield* fromMobilePromise(() =>
     run((api) =>
       api.payments.remove({
+        parent: { documentId: doc.id },
         params: { workspaceId: workspace.id, paymentId },
         payload: { reason },
       }),

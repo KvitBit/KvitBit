@@ -1,9 +1,19 @@
 import type { WorkspaceId } from "@kvitbit/domain/contract";
-import type { Intent, IntentKind, LocalStoreShape, Written } from "@kvitbit/ui-port/local";
+import { UiError } from "@kvitbit/ui-port/api";
+import type {
+  Intent,
+  IntentKind,
+  LocalStoreShape,
+  RecordRef,
+  Written,
+} from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
-import { useCallback, useEffect, useRef } from "react";
+import * as Exit from "effect/Exit";
+import * as Predicate from "effect/Predicate";
+import { useCallback, useEffect, useEffectEvent } from "react";
 import { useApi, useScopedStoreRemote } from "../../runtime/api-runtime";
+import { runFeatureCallback } from "../ui-effect";
 import type { UseAutosaveResult } from "./use-autosave";
 
 export interface PendingRecord {
@@ -80,28 +90,77 @@ export const acceptEditorWrite =
 export const closeStatus = (status: UseAutosaveResult["state"]["status"]) =>
   status._tag === "WaitingToSync" && status.reason === "Queued" ? "Saved" : status._tag;
 
-// A create has no stable server id until replay. Never turn its old placeholder
-// into a fresh create or replace a draft with unsaved edits after a reconnect.
+export interface EditorTarget {
+  readonly id: RecordRef<string>;
+  readonly revision: number | null;
+  readonly queuedIntentId?: string | undefined;
+}
+
+interface Confirmation {
+  readonly id: string;
+  readonly revision: number;
+}
+
+// A save can race the React subscription. Resolve the last submitted intent again
+// at the write boundary. A missing row alone cannot distinguish replay from discard.
+export const resolveEditorTarget = Effect.fn("Editor.resolveTarget")(function* (
+  store: LocalStoreShape,
+  workspaceId: WorkspaceId,
+  target: EditorTarget,
+) {
+  const intentId = target.queuedIntentId;
+  if (intentId === undefined) return target;
+  const scope = { _tag: "Workspace", workspaceId } as const;
+  const rows = yield* store.outbox(scope);
+  const confirmed = yield* store.confirmation(scope, intentId);
+  if (confirmed !== null) return confirmed;
+  if (!Arr.some(rows, (row) => row.id === intentId)) return yield* Effect.fail(UiError.pendingSync);
+  // A queued follower may already have been retargeted while its create drained.
+  if (!Predicate.isString(target.id) && target.id.pendingIntentId !== intentId) {
+    const created = yield* store.confirmation(scope, target.id.pendingIntentId);
+    if (created !== null) return created;
+  }
+  return target;
+});
+
 export function usePendingCompletion({
-  pending,
+  workspaceId,
+  intentId,
   ready,
+  records,
   autosave,
-  close,
+  accept,
 }: {
-  readonly pending: PendingRecord | undefined;
+  readonly workspaceId: WorkspaceId;
+  readonly intentId: string | undefined;
   readonly ready: boolean;
+  readonly records: readonly PendingRecord[];
   readonly autosave: UseAutosaveResult;
-  readonly close: () => void;
+  readonly accept: (id: string, value: Confirmation) => void;
 }) {
-  const seen = useRef<boolean>(false);
+  const api = useApi();
+  const publish = useEffectEvent((id: string, value: Confirmation) => {
+    if (id !== intentId || autosave.state.status._tag === "Saving") return;
+    accept(id, value);
+    const status = autosave.state.status;
+    if (status._tag === "WaitingToSync" && status.reason === "Queued") autosave.markReloaded();
+  });
   useEffect(() => {
-    if (!ready) return;
-    if (pending !== undefined) {
-      seen.current = true;
+    if (
+      !ready ||
+      intentId === undefined ||
+      Arr.some(records, ({ latest }) => latest.id === intentId)
+    )
       return;
-    }
-    if (!seen.current) return;
-    seen.current = false;
-    if (!autosave.needsLeaveGuard && autosave.state.status._tag !== "Dirty") close();
-  }, [pending, ready, autosave, close]);
+    return runFeatureCallback({
+      effect: Effect.promise(() =>
+        api.store((store) => store.confirmation({ _tag: "Workspace", workspaceId }, intentId)),
+      ),
+      onExit: (exit) => {
+        if (Exit.isFailure(exit)) return;
+        const result = exit.value;
+        if (result._tag === "Ok" && result.value !== null) publish(intentId, result.value);
+      },
+    });
+  }, [api, workspaceId, ready, records, intentId]);
 }

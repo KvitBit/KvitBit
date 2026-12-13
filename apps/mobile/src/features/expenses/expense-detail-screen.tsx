@@ -9,7 +9,7 @@ import type {
 import { IsoDate, MoneyMath } from "@kvitbit/domain/contract";
 import { describeError, idempotencyHeaders, ifMatchHeaders, UiError } from "@kvitbit/ui-port/api";
 import { parseIsoDate } from "@kvitbit/ui-port/format";
-import type { LocalStoreShape, OnlineClient, RecordRef } from "@kvitbit/ui-port/local";
+import type { LocalStoreShape, OnlineClient } from "@kvitbit/ui-port/local";
 import type { AutosaveInput } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
@@ -41,7 +41,9 @@ import {
 import {
   acceptEditorWrite,
   closeStatus,
+  type EditorTarget as ExpenseTarget,
   type PendingRecord,
+  resolveEditorTarget,
   usePendingCompletion,
   usePendingRecords,
 } from "../shared/use-pending-records";
@@ -106,13 +108,12 @@ export function ExpenseDetailScreen(props: ExpenseDetailScreenProps) {
       key={workspace.id}
       {...props}
       pending={pending}
+      records={records}
       ready={ready}
       setCreatedId={setCreatedId}
     />
   );
 }
-
-type ExpenseTarget = { readonly id: RecordRef<string>; readonly revision: number | null };
 
 function pendingTarget(record: PendingRecord): ExpenseTarget | null {
   const { head } = record;
@@ -124,6 +125,7 @@ function pendingTarget(record: PendingRecord): ExpenseTarget | null {
 function ExpenseScreenBody(
   props: ExpenseDetailScreenProps & {
     readonly pending: PendingRecord | undefined;
+    readonly records: readonly PendingRecord[];
     readonly ready: boolean;
     readonly setCreatedId: (id: string) => void;
   },
@@ -145,7 +147,7 @@ function ExpenseScreenBody(
     initialMode: props.initialMode,
     loadedDetail,
   });
-  usePendingExpenseCompletion(props, editor.autosave, workspace);
+  usePendingExpenseCompletion(props, editor, workspace);
   const mutationContext = { ...context, setBannerError: editor.setBannerError };
   const payments = useExpensePayments(mutationContext, paymentsRemote);
   const attachments = useExpenseAttachments(mutationContext, props.picker ?? defaultReceiptPicker);
@@ -246,22 +248,23 @@ function PendingExpenseFallback({ ready }: { readonly ready: boolean }) {
 
 function usePendingExpenseCompletion(
   props: Parameters<typeof ExpenseScreenBody>[0],
-  autosave: ReturnType<typeof useExpenseAutosave>,
+  editor: ReturnType<typeof useExpenseEditor>,
   workspace: WorkspaceSummary,
 ) {
   const { setCreatedId, expenseId } = props;
+  const { autosave, targetRef } = editor;
   const [firstIntent] = autosave.state.sessionIntents;
   useEffect(() => {
     if (expenseId === "new" && firstIntent !== undefined) setCreatedId(firstIntent);
   }, [expenseId, firstIntent, setCreatedId]);
   usePendingCompletion({
-    pending: props.pending,
+    workspaceId: workspace.id,
+    intentId: targetRef.current?.queuedIntentId,
     ready: props.ready,
+    records: props.records,
     autosave,
-    close: () => {
-      if (expenseId === "new")
-        navigate({ _tag: "Expenses", ws: workspace.slug, query: {} }, { replace: true });
-      else autosave.markReloaded();
+    accept: (id, value) => {
+      if (targetRef.current?.queuedIntentId === id) targetRef.current = value;
     },
   });
 }
@@ -339,7 +342,7 @@ function useExpenseEditor(context: ExpenseActionContext, options: ExpenseEditorO
 
   const formRef = useRef(form);
   formRef.current = form;
-  const detailRef = useRef<ExpenseDetailData | null>(null);
+  const detailRef = useRef<ExpenseTarget | null>(null);
   const createdRef = useRef<ExpenseTarget | null>(null);
   const initialized = useRestorePendingExpense(options, createdRef, setForm);
   const [pendingBack, setPendingBack] = useState<boolean>(false);
@@ -382,6 +385,7 @@ function useExpenseEditor(context: ExpenseActionContext, options: ExpenseEditorO
 
   return {
     initialized,
+    targetRef: isNew ? createdRef : detailRef,
     mode,
     form,
     ...callbacks,
@@ -405,7 +409,7 @@ function useRestorePendingExpense(
     const target = pendingTarget(pending);
     const restored = pendingExpenseForm(pending.latest.payload);
     if (target === null || restored === null) return;
-    createdRef.current = target;
+    createdRef.current = { ...target, queuedIntentId: pending.latest.id };
     setForm(restored);
     setInitialized(true);
   }, [initialized, pending, createdRef, setForm]);
@@ -436,7 +440,7 @@ interface ExpenseEditorCallbacks {
   readonly loadedDetail: ExpenseDetailData | null;
   readonly context: ExpenseActionContext;
   readonly formRef: { current: ExpenseFormState };
-  readonly detailRef: { current: ExpenseDetailData | null };
+  readonly detailRef: { current: ExpenseTarget | null };
   readonly autosave: ReturnType<typeof useExpenseAutosave>;
   readonly setForm: (form: ExpenseFormState) => void;
   readonly setFieldErrors: (errors: Readonly<Record<string, string>>) => void;
@@ -569,7 +573,7 @@ function useExpenseAutosave(params: {
   readonly isNew: boolean;
   readonly owner: string | null;
   readonly formRef: { readonly current: ExpenseFormState };
-  readonly detailRef: { current: ExpenseDetailData | null };
+  readonly detailRef: { current: ExpenseTarget | null };
   readonly createdRef: { current: ExpenseTarget | null };
   readonly setFieldErrors: (errors: Readonly<Record<string, string>>) => void;
   readonly setBannerError: (error: string | null) => void;
@@ -644,7 +648,7 @@ function useSyncExpenseForm(
   loadedDetail: ExpenseDetailData | null,
   mode: "view" | "edit",
   setForm: (form: ExpenseFormState) => void,
-  detailRef: { current: ExpenseDetailData | null },
+  detailRef: { current: ExpenseTarget | null },
 ) {
   const formInitialized = useRef(false);
   useEffect(() => {
@@ -734,7 +738,7 @@ const recordExpenseEffect = Effect.fn("ExpenseDetail.record")(function* (
   }
   if (result.value._tag === "Queued") {
     const { id } = result.value.intent;
-    createdRef.current = { id: { pendingIntentId: id }, revision: null };
+    createdRef.current = { id: { pendingIntentId: id }, revision: null, queuedIntentId: id };
     return { _tag: "Queued", intentId: id };
   }
   const created = decodeExpenseDetail(result.value.value);
@@ -754,22 +758,24 @@ const editExpenseEffect = Effect.fn("ExpenseDetail.edit")(function* (
   payload: ExpensePayload,
   isCurrent: () => boolean,
 ): Effect.fn.Return<AutosaveAdapterResult<ExpenseDetailData | null>> {
-  const { workspace, expenseId, api, detailRemote } = context;
+  const { workspace, api, detailRemote } = context;
   const loadedDetail = detailRef.current;
   if (loadedDetail === null) {
     return { _tag: "Failed", error: UiError.unexpected() };
   }
-  const targetId = expenseId ?? loadedDetail.id;
   const result = yield* Effect.promise(() =>
     api.store((store) =>
-      store
-        .write("expenses.edit", {
-          workspaceId: workspace.id,
-          expenseId: targetId,
-          expectedRevision: loadedDetail.revision,
-          payload,
-        })
-        .pipe(Effect.flatMap(acceptEditorWrite({ store, workspaceId: workspace.id }))),
+      resolveEditorTarget(store, workspace.id, loadedDetail).pipe(
+        Effect.flatMap((target) =>
+          store.write("expenses.edit", {
+            workspaceId: workspace.id,
+            expenseId: target.id,
+            expectedRevision: target.revision,
+            payload,
+          }),
+        ),
+        Effect.flatMap(acceptEditorWrite({ store, workspaceId: workspace.id })),
+      ),
     ),
   );
   if (result._tag === "Err") {
@@ -777,7 +783,10 @@ const editExpenseEffect = Effect.fn("ExpenseDetail.edit")(function* (
     return autosaveOutcomeFromError(result.error);
   }
   const written = result.value;
-  if (written._tag === "Queued") return { _tag: "Queued", intentId: written.intent.id };
+  if (written._tag === "Queued") {
+    detailRef.current = { ...loadedDetail, queuedIntentId: written.intent.id };
+    return { _tag: "Queued", intentId: written.intent.id };
+  }
   const updated = decodeExpenseDetail(written.value);
   if (updated !== null) detailRef.current = updated;
   if (isCurrent()) detailRemote.set(written.value);
@@ -1056,6 +1065,7 @@ function useRemoveExpensePayment(
 ) {
   const {
     writable,
+    expenseId,
     workspace,
     i18n: { t, text, local },
     api,
@@ -1067,7 +1077,7 @@ function useRemoveExpensePayment(
     (paymentId: PaymentId) =>
       runFeatureEffect(
         Effect.gen(function* () {
-          if (!writable) return;
+          if (!writable || expenseId === null) return;
           const confirmed = yield* fromMobilePromise(() =>
             overlay.confirm({
               title: local(removePaymentCopy.title),
@@ -1078,13 +1088,11 @@ function useRemoveExpensePayment(
             }),
           );
           if (!confirmed) return;
-          const reason =
-            Str.trim(removeReason) === ""
-              ? local(removePaymentCopy.defaultReason)
-              : Str.trim(removeReason);
+          const reason = paymentRemovalReason(removeReason, local(removePaymentCopy.defaultReason));
           const res = yield* fromMobilePromise(() =>
             api.run((client) =>
               client.payments.remove({
+                parent: { expenseId },
                 params: { workspaceId: workspace.id, paymentId },
                 payload: { reason },
               }),
@@ -1103,6 +1111,7 @@ function useRemoveExpensePayment(
     [
       api,
       detailRemote,
+      expenseId,
       local,
       overlay,
       paymentsRemote,
@@ -1116,6 +1125,11 @@ function useRemoveExpensePayment(
     ],
   );
   return handleRemovePayment;
+}
+
+function paymentRemovalReason(input: string, fallback: string) {
+  const reason = Str.trim(input);
+  return reason === "" ? fallback : reason;
 }
 
 function useExpenseAttachments(context: ExpenseMutationContext, picker: ReceiptPicker) {

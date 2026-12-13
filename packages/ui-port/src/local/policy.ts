@@ -11,7 +11,7 @@ type Operation =
   | { readonly kind: "get"; readonly collection: GettableCollection }
   | { readonly kind: "queue"; readonly intent: IntentKind }
   | { readonly kind: "feed" | "stream" }
-  | ({ readonly kind: "read" | "write" | "download" | "upload" } & Exception)
+  | ({ readonly kind: "paymentRemoval" | "read" | "write" | "download" | "upload" } & Exception)
   | ({ readonly kind: "issued"; readonly intent: "documents.editDraft" } & Exception);
 
 export type LocalPolicy<Client> = {
@@ -302,7 +302,10 @@ export const LOCAL_POLICY = {
   },
   payments: {
     record: { kind: "write", ...server("Settlement depends on current balances and locks") },
-    remove: { kind: "write", ...server("Settlement depends on current balances and locks") },
+    remove: {
+      kind: "paymentRemoval",
+      ...server("Removal must guard the parent record before changing its balance"),
+    },
     listForDocument: {
       kind: "read",
       ...migration(712, "This view has no synchronized projection"),

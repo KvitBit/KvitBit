@@ -109,6 +109,8 @@ const compatible = (key: string, op: Endpoint, kind: Decision["kind"]) => {
     return op.method === "GET" && kind === "stream";
   if (read)
     return kind === "read" || (op.method === "GET" && ["list", "get", "feed"].includes(kind));
+  if (kind === "paymentRemoval" || key === "payments.remove")
+    return kind === "paymentRemoval" && key === "payments.remove";
   return ["write", "queue", "issued"].includes(kind);
 };
 

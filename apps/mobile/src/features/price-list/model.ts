@@ -30,6 +30,7 @@ export interface PriceListItemRecord {
 export interface PriceListFormState {
   readonly editingId: RecordRef<PriceListItemId> | null;
   readonly editingRevision: number | null;
+  readonly queuedIntentId?: string | undefined;
   readonly name: string;
   readonly description: string;
   readonly unit: string;
@@ -214,5 +215,6 @@ export function pendingPriceListForm({
     unit: item.unit ?? "",
     editingId,
     editingRevision: head.expectedRevision,
+    queuedIntentId: latest.id,
   };
 }

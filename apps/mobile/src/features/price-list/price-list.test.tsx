@@ -23,6 +23,7 @@ import { SessionProvider } from "../../session/session-provider";
 import { clientRoot, waitForRender } from "../../testing/client-root";
 import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
+import { reconnectNetwork } from "../shared/reconnect.test-utils";
 import {
   buildPriceListInput,
   emptyPriceListForm,
@@ -348,6 +349,129 @@ describe("PriceListContent", () => {
 
 describe("usePriceList autosave", () => {
   const root = clientRoot();
+
+  test.each(["existing", "created"])(
+    "reconnect advances only the %s item’s own revision and preserves newer input",
+    async (source) => {
+      const network = reconnectNetwork();
+      const writes: Array<string | null> = [];
+      let revision = sampleItem.revision;
+      const item = () => ({ ...sampleItem, revision, unitPrice: "2400" });
+      const server = Bun.serve({
+        port: 0,
+        fetch: (req) => {
+          if (Str.endsWith("/changes")(new URL(req.url).pathname))
+            return Response.json({ changes: [], nextCursor: "0", hasMore: false, tag: "feed-v1" });
+          if (req.method === "GET") return Response.json([item()]);
+          if (req.method === "POST") return Response.json(item(), { status: 201 });
+          const match = req.headers.get("if-match");
+          writes.push(match);
+          if (match !== `"${revision}"`)
+            return Response.json(
+              { _tag: "PreconditionFailed", currentRevision: revision },
+              { status: 412 },
+            );
+          revision += 1;
+          return Response.json(item());
+        },
+      });
+      const api = makeSessionApiRunner({
+        origin: server.url.origin,
+        credentials: sessionCookie,
+        acceptLanguage: () => "en",
+        userId: `price-reconnect-${source}`,
+      });
+      let hook: ReturnType<typeof usePriceList> | undefined;
+      const current = () => {
+        if (hook === undefined) throw new Error("Missing price list");
+        return hook;
+      };
+      const edit = (name: string, flush: boolean) =>
+        act(() => {
+          current().draft.handleChangeForm((prev) => ({ ...prev, name }));
+          if (flush) current().autosave.flush();
+        });
+      try {
+        await root.render(
+          within(
+            <ApiContext.Provider value={api}>
+              <PriceListProbe
+                api={api}
+                workspaceId={workspace.id}
+                sink={(value) => {
+                  hook = value;
+                }}
+              />
+            </ApiContext.Provider>,
+          ),
+        );
+        await waitForRender({
+          check: () => current().itemsRemote.state._tag === "Ready",
+          attempts: 150,
+          label: "initial list",
+        });
+        network.disconnect();
+        if (source === "created") {
+          await act(() => current().draft.openCreate());
+          await act(() => {
+            current().draft.handleChangeForm((form) => ({
+              ...form,
+              name: "Local item",
+              unitPrice: "2400",
+            }));
+          });
+          await act(async () => {
+            await current().handleSave();
+          });
+          await waitForRender({
+            check: () => current().pending.length === 1,
+            attempts: 150,
+            label: "pending create",
+          });
+          const [record] = current().pending;
+          const draft = record === undefined ? null : pendingPriceListForm(record);
+          if (draft === null) throw new Error("Missing pending draft");
+          await act(() => current().openForm(draft));
+        } else {
+          await act(() => current().draft.openEdit(sampleItem));
+        }
+        await edit("Offline", true);
+        await waitForRender({
+          check: () =>
+            current().pending.length === 1 &&
+            current().autosave.state.status._tag === "WaitingToSync",
+          attempts: 150,
+        });
+        expect(writes).toEqual([]);
+        await edit("Still typing", false);
+        await network.reconnect();
+        await waitForRender({
+          check: () => current().draft.form?.editingRevision === 3,
+          attempts: 150,
+        });
+        expect(current().draft.form?.name).toBe("Still typing");
+        expect(current().draft.form?.editingId).toBe(sampleItem.id);
+        await act(() => current().autosave.flush());
+        await waitForRender({
+          check: () => current().draft.form?.editingRevision === 4,
+          attempts: 150,
+        });
+        revision += 1;
+        await edit("Concurrent change", true);
+        await waitForRender({
+          check: () => current().autosave.state.status._tag === "Stale",
+          attempts: 150,
+        });
+        expect(writes).toEqual(['"2"', '"3"', '"4"']);
+      } finally {
+        await root.render(null);
+        await api.session((session) => session.signOut("discardUnsynced"));
+        await api.dispose();
+        network.restore();
+        server.stop(true);
+      }
+    },
+  );
 
   test("a queued catalog create reopens with the latest edit and keeps the original target", async () => {
     const offline = spyOn(Network, "getNetworkStateAsync").mockResolvedValue({

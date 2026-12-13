@@ -43,12 +43,13 @@ Web, PWA and native use the same online facade. Draft and issued edits share a p
 
 A receipt job calls `recordForCapture` with its existing key and waits for a confirmed expense id. It never submits that create to the record outbox. The server deduplicates attachment content by hash within the expense. Retrying a file therefore cannot create a second attachment after a lost reply. The capture job remains responsible for sign-out cleanup and recovery.
 
-The client refuses an online-only action while the document, contact, price list item, expense or `Workspace` it touches has undrained intents, so the server never issues from a state that lacks the user's queued edits. Decision 5 of the UI port contracts still applies to the online-only rows. Local `VatMath`, `Numbering`, and `PaymentQr` results remain previews (decision 4) and are never written to the confirmed store.
+The client refuses an online-only action while the document, contact, price list item, expense or `Workspace` it touches has undrained intents, so the server never issues from a state that lacks the user's queued edits. Payment removal supplies the parent expense or document to this guard because the HTTP route identifies only the payment. Decision 5 of the UI port contracts still applies to the online-only rows. Local `VatMath`, `Numbering`, and `PaymentQr` results remain previews (decision 4) and are never written to the confirmed store.
 
 ### Confirmed state and the pending overlay
 
 - The cache stores server responses only, keyed by workspace, entity, and id, with the server revision. Client code never writes a computed total, VAT amount, number, or status into it, and never replaces a cached record with a lower revision.
 - A rendered record is the confirmed record plus its pending intents, shown as pending.
+- An open editor can adopt the id and revision from its own confirmed write. The engine keeps recent acknowledgements in memory by intent, user and workspace. A newer cached revision alone cannot prove that the edit succeeded.
 - The client never re-runs business logic to rebase an intent. When the server rejects one, the client keeps the user's input and shows the server's answer.
 
 ### Reading a workspace

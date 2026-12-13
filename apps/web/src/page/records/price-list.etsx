@@ -15,6 +15,7 @@ import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
 import { Format } from "@kvitbit/ui-port";
 import { Autosave, type AutosaveInput } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
+import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -65,7 +66,15 @@ import {
   TextField,
 } from "../../ui/kit.etsx";
 import { cn, ui } from "../../ui/styles";
-import { PendingRecord, pendingRecords, pendingRows, recordRef } from "./pending-records";
+import {
+  adoptReplay,
+  PendingRecord,
+  pendingRecords,
+  pendingRows,
+  Replay,
+  recordRef,
+  replayCommands,
+} from "./pending-records";
 import {
   apiCommand,
   CURRENCY_SELECT_OPTIONS,
@@ -232,8 +241,9 @@ export const Message = UiSchema.TaggedEnum({
   FailedSave: { failure: Failure },
   AutosaveDue: { seq: Schema.Int },
   BlurredEditor: {},
-  AutosaveConfirmed: { seq: Schema.Int, item: PriceListItemRecord },
-  AutosaveSettled: { seq: Schema.Int, outcome: AutosaveOutcome },
+  Replayed: { replay: Schema.NullOr(Replay) },
+  AutosaveConfirmed: { editorKey: Schema.String, seq: Schema.Int, item: PriceListItemRecord },
+  AutosaveSettled: { editorKey: Schema.String, seq: Schema.Int, outcome: AutosaveOutcome },
   ClickedRetryAutosave: {},
   ClickedReloadAutosave: {},
   RequestedArchive: { item: PriceListItemRecord },
@@ -288,15 +298,27 @@ const writeItem = (ws: string, draft: EditorDraft, seq?: number) => {
     confirmed: (raw) =>
       seq === undefined
         ? Message.SavedItem({ item: normalizePriceListItem(raw) })
-        : Message.AutosaveConfirmed({ seq, item: normalizePriceListItem(raw) }),
+        : Message.AutosaveConfirmed({
+            editorKey: draft.idempotencyKey,
+            seq,
+            item: normalizePriceListItem(raw),
+          }),
     queued: (edit) =>
       seq === undefined
         ? Message.QueuedItem()
-        : Message.AutosaveSettled({ seq, outcome: { _tag: "Queued", intentId: edit.intentId } }),
+        : Message.AutosaveSettled({
+            editorKey: draft.idempotencyKey,
+            seq,
+            outcome: { _tag: "Queued", intentId: edit.intentId },
+          }),
     failed: (failure) =>
       seq === undefined
         ? Message.FailedSave({ failure })
-        : Message.AutosaveSettled({ seq, outcome: autosaveFailure(failure) }),
+        : Message.AutosaveSettled({
+            editorKey: draft.idempotencyKey,
+            seq,
+            outcome: autosaveFailure(failure),
+          }),
   } satisfies WriteHandlers<"priceList.create", Message>;
   return apiCommand(
     Message,
@@ -307,15 +329,19 @@ const writeItem = (ws: string, draft: EditorDraft, seq?: number) => {
           { workspaceId, payload, requestKey: draft.idempotencyKey },
           handlers,
         )
-      : queuedWrite<"priceList.update", Message>(
-          "priceList.update",
-          {
-            workspaceId,
-            payload,
-            itemId: recordRef({ id: draft.id, revision: draft.revision }),
-            expectedRevision: draft.revision,
-          },
-          handlers,
+      : recordRef({ workspaceId, editor: draft, id: draft.id }).pipe(
+          Effect.flatMap((target) =>
+            queuedWrite<"priceList.update", Message>(
+              "priceList.update",
+              {
+                workspaceId,
+                payload,
+                itemId: target.id,
+                expectedRevision: target.revision,
+              },
+              handlers,
+            ),
+          ),
         ),
   );
 };
@@ -533,8 +559,7 @@ const applyPriceListAutosaveStep = (
 
 const handlePriceListAutosaveConfirmed = (
   model: Model,
-  seq: number,
-  item: PriceListItemRecord,
+  { seq, item, editorKey }: Extract<Message, { _tag: "AutosaveConfirmed" }>,
   wsId: string | undefined,
 ): PageReturn<Model, Message> => {
   const existing = Remote.dataOf(model.items) ?? [];
@@ -545,10 +570,21 @@ const handlePriceListAutosaveConfirmed = (
     data: updatedList,
   };
   const ed = model.editor;
-  if (ed === null || ed.id !== item.id || wsId === undefined) {
+  if (
+    ed === null ||
+    ed.idempotencyKey !== editorKey ||
+    ed.autosave.status._tag !== "Saving" ||
+    ed.autosave.status.seq !== seq ||
+    wsId === undefined
+  ) {
     return { model: { ...model, items: nextItems } };
   }
-  const withRev: EditorDraft = { ...ed, revision: item.revision };
+  const withRev: EditorDraft = {
+    ...ed,
+    id: item.id,
+    revision: item.revision,
+    autosave: { ...ed.autosave, sessionIntents: [] },
+  };
   const step = Autosave.settle(
     withRev.autosave,
     seq,
@@ -569,6 +605,9 @@ const handlePriceListAutosaveConfirmed = (
 
 const priceListAutosaveHandlers = (model: Model, wsId: string | undefined) =>
   ({
+    Replayed: ({ replay }) => ({
+      model: { ...model, editor: adoptReplay({ editor: model.editor, replay }) },
+    }),
     AutosaveDue: ({ seq }) => {
       const ed = model.editor;
       if (ed === null || ed.id === null || wsId === undefined) return { model };
@@ -591,7 +630,7 @@ const priceListAutosaveHandlers = (model: Model, wsId: string | undefined) =>
       );
     },
 
-    AutosaveConfirmed: ({ seq, item }) => handlePriceListAutosaveConfirmed(model, seq, item, wsId),
+    AutosaveConfirmed: (message) => handlePriceListAutosaveConfirmed(model, message, wsId),
 
     AutosaveSettled: (message) => settleWrite(model, message, wsId),
     ClickedRetryAutosave: () => {
@@ -625,12 +664,17 @@ const priceListAutosaveHandlers = (model: Model, wsId: string | undefined) =>
 
 const settleWrite = (
   model: Model,
-  { seq, outcome }: Extract<Message, { _tag: "AutosaveSettled" }>,
+  { seq, editorKey, outcome }: Extract<Message, { _tag: "AutosaveSettled" }>,
   wsId: string | undefined,
 ): PageReturn<Model, Message> => {
   const ed = model.editor;
   if (ed === null || ed.id === null || wsId === undefined) return { model };
-  if (ed.autosave.status._tag !== "Saving" || ed.autosave.status.seq !== seq) return { model };
+  if (
+    ed.idempotencyKey !== editorKey ||
+    ed.autosave.status._tag !== "Saving" ||
+    ed.autosave.status.seq !== seq
+  )
+    return { model };
   if (outcome._tag === "Queued" && ed.closingAfterSave && ed.autosave.status.trailing === "None")
     return { model: { ...model, editor: null } };
   const cleared: EditorDraft = { ...ed, closingAfterSave: false };
@@ -780,16 +824,21 @@ const pendingHandlers = (model: Model, ctx: PageContext, wsId: string | undefine
       const next = { ...model, pending };
       const ed = model.editor;
       if (ed === null || ed.id === null || wsId === undefined) return { model: next };
-      const finished =
-        Arr.some(model.pending, (r) => r.id === ed.id) && !Arr.some(pending, (r) => r.id === ed.id);
-      if (finished && !Autosave.needsLeaveGuard(ed.autosave) && ed.autosave.status._tag !== "Dirty")
-        return { model: { ...next, editor: null } };
-      return applyPriceListAutosaveStep(
-        next,
-        ed,
-        wsId,
-        Autosave.pendingChanged(ed.autosave, priceListGate(ed, pending)),
-      );
+      const step = Autosave.pendingChanged(ed.autosave, priceListGate(ed, pending));
+      const result = applyPriceListAutosaveStep(next, ed, wsId, step);
+      return {
+        ...result,
+        commands: [
+          ...(result.commands ?? []),
+          ...replayCommands({
+            message: Message,
+            reply: Message.Replayed,
+            wsId,
+            editor: ed,
+            pending,
+          }),
+        ],
+      };
     },
     EditPending: ({ id }) => {
       const row = Option.getOrUndefined(Arr.findFirst(model.pending, (r) => r.id === id));

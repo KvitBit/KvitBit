@@ -6,6 +6,7 @@ import * as Order from "effect/Order";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
+import { apiCommand } from "../../app/commands";
 import { pendingEdit } from "../../app/pending";
 
 export const PendingRecord = Schema.Struct({
@@ -69,8 +70,82 @@ export const pendingRecords = ({
     Stream.unwrap,
   );
 
-export const recordRef = ({ id, revision }: { id: string; revision: number | null }) =>
-  revision === null ? { pendingIntentId: id } : id;
+interface RecordEditor {
+  readonly id: string | null;
+  readonly revision: number | null;
+  readonly idempotencyKey: string;
+  readonly autosave: { readonly sessionIntents: readonly string[] };
+}
+
+export const Replay = Schema.Struct({
+  editorKey: Schema.String,
+  intentId: Schema.String,
+  id: Schema.String,
+  revision: Schema.Int,
+});
+
+// A cache refresh could include another user's change. Only advance If-Match
+// from this editor's own writes, newest first in case a chain partially drained.
+const replayed = Effect.fn("Records.replayed")(function* (
+  workspaceId: WorkspaceId,
+  editor: RecordEditor,
+) {
+  const store = yield* LocalStore;
+  const scope = { _tag: "Workspace" as const, workspaceId };
+  for (const intentId of Arr.reverse(editor.autosave.sessionIntents)) {
+    const confirmed = yield* store.confirmation(scope, intentId);
+    if (confirmed === null) continue;
+    if (
+      editor.revision !== null &&
+      (editor.id !== confirmed.id || editor.revision >= confirmed.revision)
+    )
+      return null;
+    return { ...confirmed, intentId, editorKey: editor.idempotencyKey };
+  }
+  return null;
+});
+
+export const adoptReplay = <E extends RecordEditor>({
+  editor,
+  replay,
+}: {
+  editor: E | null;
+  replay: typeof Replay.Type | null;
+}) => {
+  if (editor === null || replay === null || editor.idempotencyKey !== replay.editorKey)
+    return editor;
+  const index = editor.autosave.sessionIntents.indexOf(replay.intentId);
+  if (index < 0 || (editor.revision !== null && editor.revision >= replay.revision)) return editor;
+  return {
+    ...editor,
+    id: replay.id,
+    revision: replay.revision,
+    autosave: {
+      ...editor.autosave,
+      sessionIntents: editor.autosave.sessionIntents.slice(index + 1),
+    },
+  };
+};
+
+// A blur can beat the outbox notification or its confirmation lookup.
+export const recordRef = ({
+  workspaceId,
+  editor,
+  id,
+}: {
+  workspaceId: WorkspaceId;
+  editor: RecordEditor;
+  id: string;
+}) =>
+  replayed(workspaceId, editor).pipe(
+    Effect.map(
+      (confirmed) =>
+        confirmed ?? {
+          id: editor.revision === null ? { pendingIntentId: id } : id,
+          revision: editor.revision,
+        },
+    ),
+  );
 
 export const pendingRows = ({
   pending,
@@ -84,3 +159,30 @@ export const pendingRows = ({
       ? Arr.map(row.intentIds, (intentId) => ({ intentId, attention: row.attention }))
       : [],
   );
+
+export const replayCommands = <M>({
+  message,
+  reply,
+  wsId,
+  editor,
+  pending,
+}: {
+  message: Schema.Codec<M, unknown, never, never>;
+  reply: (value: { replay: typeof Replay.Type | null }) => M;
+  wsId: string;
+  editor: RecordEditor;
+  pending: readonly PendingRecord[];
+}) => {
+  const missing = Arr.some(
+    editor.autosave.sessionIntents,
+    (id) => !Arr.some(pending, (row) => row.intentIds.includes(id)),
+  );
+  if (!missing) return [];
+  return [
+    apiCommand(
+      message,
+      "Records.Replay",
+      replayed(WorkspaceId.make(wsId), editor).pipe(Effect.map((replay) => reply({ replay }))),
+    ),
+  ];
+};

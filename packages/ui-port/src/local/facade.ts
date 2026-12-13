@@ -25,6 +25,24 @@ const issuedEdit = (client: ContractClient, guard: Guard) =>
     return yield* client.documents.edit({ params, headers, payload });
   });
 
+// The parent belongs to the local guard. The HTTP endpoint takes only the payment id.
+const removePayment = (client: ContractClient, guard: Guard, method: string) =>
+  Effect.fn("LocalRemote.removePayment")(function* (
+    request: Parameters<OnlineClient["payments"]["remove"]>[0],
+  ) {
+    const { parent, params, payload } = request;
+    if (
+      !(
+        Predicate.isReadonlyObject(parent) &&
+        (Predicate.isString(Reflect.get(parent, "expenseId")) ||
+          Predicate.isString(Reflect.get(parent, "documentId")))
+      )
+    )
+      return yield* Effect.fail(UiError.pendingSync);
+    yield* guard({ group: "payments", endpoint: "remove", method, request });
+    return yield* client.payments.remove({ params, payload });
+  });
+
 // Project onto fresh objects so enumeration and property descriptors never reveal raw methods.
 const project = <T extends object>(
   source: T,
@@ -63,6 +81,7 @@ export const onlineClient =
         )
           return;
         if (decision.kind === "issued") return issuedEdit(client, guard);
+        if (decision.kind === "paymentRemoval") return removePayment(client, guard, method);
         return (...args: ReadonlyArray<unknown>) =>
           Effect.andThen(guard({ group, endpoint, method, request: args[0] }), () => {
             const action: Effect.Effect<unknown, Effect.Error<EndpointCall>> = Reflect.apply(

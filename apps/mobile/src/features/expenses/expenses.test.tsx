@@ -32,6 +32,7 @@ import { recordedOverlay } from "../../testing/recorded-overlay";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
 import { reactEventHandler } from "../documents/react-event.test-utils";
 import { uiShim } from "../documents/test-ui-shim";
+import { reconnectNetwork } from "../shared/reconnect.test-utils";
 import type { ReceiptPicker } from "./capture-picker";
 import {
   buildExpensePayload,
@@ -1078,6 +1079,52 @@ describe("expenses screens and API/transfer integration", () => {
       },
     });
     expect(failedUp._tag).toBe("Err");
+  });
+
+  test("the open expense editor uses its replayed revision for the next edit", async () => {
+    const network = reconnectNetwork();
+    const writes = () =>
+      Arr.filter(
+        requests,
+        (request) => request.method === "PATCH" && Str.endsWith(`/expenses/${EXP_1}`)(request.path),
+      );
+    const input = (value: string) =>
+      root.container().querySelector<HTMLInputElement>(`input[value="${value}"]`);
+    const edit = (previous: string, value: string) =>
+      act(() => {
+        const field = input(previous);
+        reactEventHandler(field, "onChange")({ target: { value } });
+        field?.focus();
+        field?.blur();
+      });
+    try {
+      requests.length = 0;
+      await tokenStore.write("expenses-test-session");
+      await root.render(
+        within(<ExpenseDetailScreen expenseId={EXP_1} initialMode="edit" />, WORKSPACE, true),
+      );
+      await waitForScreen(() => input("Hosting") !== null, "expense editor");
+      network.disconnect();
+      await edit("Hosting", "Travel");
+      await waitForScreen(
+        () => Str.includes("Waiting to sync")(root.container().textContent ?? ""),
+        "offline edit",
+      );
+      expect(writes()).toHaveLength(0);
+      await network.reconnect();
+      await waitForScreen(
+        () =>
+          writes().length === 1 &&
+          !Str.includes("Waiting to sync")(root.container().textContent ?? ""),
+        "expense acknowledged",
+      );
+      await edit("Travel", "Printing");
+      await waitForScreen(() => writes().length === 2, "next expense edit");
+      expect(Arr.map(writes(), (request) => request.ifMatch)).toEqual(['"3"', '"4"']);
+      expect(writes()[1]?.body).toContain('"category":"Printing"');
+    } finally {
+      network.restore();
+    }
   });
 
   test("reopens a queued expense after restart and chains its next edit without another create", async () => {
