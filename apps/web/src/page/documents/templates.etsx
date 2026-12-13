@@ -1488,10 +1488,8 @@ const updateImpl = (
 
   return Message.match(message, {
     Loaded: (reply) => onLoaded(model, ws, reply),
-    Failed: ({ seq, failure }) => ({
-      model: { ...model, data: Remote.fail(model.data, seq, failure) },
-    }),
-    ClickedRetry: () => onClickedRetry(ws, model, route),
+    Failed: (reply) => onLoadFailed(model, ctx, reply),
+    ClickedRetry: () => onClickedRetry(ws, model, route, true),
     CacheChanged: () => refreshTemplate(model, ws),
     RunsLoaded: (reply) => onRunsLoaded(model, reply),
     RunsFailed: ({ seq, failure }) => ({
@@ -1549,6 +1547,27 @@ const refreshTemplate = (model: Model, ws: PageContext["workspace"]) => {
   if (ws === null || hasPendingEdits(model)) return { model };
   if (route._tag === "Template" && route.id === "new") return { model };
   return onClickedRetry(ws, model, route, true);
+};
+
+const onLoadFailed = (
+  model: Model,
+  ctx: PageContext,
+  { seq, failure }: Extract<Message, { readonly _tag: "Failed" }>,
+) => {
+  const data = Remote.fail(model.data, seq, failure);
+  // A transient refresh failure must leave pending writes their confirmed editor baseline.
+  if (
+    data !== model.data &&
+    model.data._tag === "Refreshing" &&
+    failure.retryable &&
+    hasPendingEdits(model)
+  ) {
+    return {
+      model: { ...model, data: Remote.succeed(model.data, seq, model.data.data) },
+      outMessage: Intent_.toast(textOf(translator(ctx.locale), failure.text)),
+    };
+  }
+  return { model: { ...model, data } };
 };
 
 const isOlderTemplate = (current: TemplateViewData | null, incoming: TemplateViewData | null) =>

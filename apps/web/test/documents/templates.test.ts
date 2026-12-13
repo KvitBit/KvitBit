@@ -883,16 +883,48 @@ describe("Templates & Recurring page (Screen 12)", () => {
     const final = update(refresh.model, reply(refresh.model.data.seq, saved));
     expect(final.model.cadenceCount).toBe("3");
     expect(final.model.scheduleAutosave.status._tag).toBe("Dirty");
-    const blur = update(final.model, Templates.Message.BlurredScheduleForm());
-    const requests: Request[] = [];
-    await runCommand({
-      commands: blur.commands,
-      fetch: (req) => {
-        requests.push(req.clone());
-        return Response.json(body);
-      },
-    });
-    expect(requests[0]?.headers.get("if-match")).toBe('"3"');
-    expect(await requests[0]?.json()).toMatchObject({ every: { months: 3 } });
+    const load = (
+      status: 403 | 503,
+      error: { _tag: "Forbidden"; action: string } | { _tag: "Unavailable"; dependency: string },
+    ) =>
+      runCommand({
+        commands: refresh.commands?.slice(0, 1),
+        fetch: () => Response.json(error, { status }),
+      });
+    const denied = update(
+      refresh.model,
+      await load(403, { _tag: "Forbidden", action: "document.read" }),
+    );
+    expect(denied.model.data).toMatchObject({ _tag: "Failed", failure: { tag: "Forbidden" } });
+    expect(
+      update(denied.model, Templates.Message.BlurredScheduleForm()).commands ?? [],
+    ).toHaveLength(0);
+
+    const unavailable = await load(503, { _tag: "Unavailable", dependency: "database" });
+    expect(unavailable).toMatchObject({ _tag: "Failed", failure: { tag: "Unavailable" } });
+    const interrupted = update(refresh.model, unavailable);
+    const due = await runCommand({ commands: refresh.commands?.slice(2, 3) });
+    expect(due._tag).toBe("ScheduleAutosaveDue");
+    const retry = update(interrupted.model, Templates.Message.ClickedRetry());
+    if (retry.model.data._tag !== "Refreshing")
+      throw new Error("expected retry with confirmed data");
+    const recovered = update(retry.model, reply(retry.model.data.seq, saved));
+    expect(recovered.model.cadenceCount).toBe("3");
+
+    const submit = async (model: Templates.Model, message: Templates.Message) => {
+      const requests: Request[] = [];
+      await runCommand({
+        commands: update(model, message).commands,
+        fetch: (req) => {
+          requests.push(req.clone());
+          return Response.json(body);
+        },
+      });
+      expect(requests[0]?.headers.get("if-match")).toBe('"3"');
+      expect(await requests[0]?.json()).toMatchObject({ every: { months: 3 } });
+    };
+    await submit(final.model, Templates.Message.BlurredScheduleForm());
+    await submit(interrupted.model, due);
+    await submit(recovered.model, due);
   });
 });
