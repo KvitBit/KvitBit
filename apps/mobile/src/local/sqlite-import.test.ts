@@ -20,7 +20,7 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import { makeServer, remoteOf, USER, WS } from "../../../../packages/ui-port/test/local/support";
 import { database } from "../testing/sqlite";
-import { type ImportSource, legacySource } from "./legacy-fence";
+import { type ImportSource, legacyAccess, legacySource } from "./legacy-fence";
 import type { LegacyCache } from "./legacy-import";
 import { defaultLayer } from "./persistence";
 import { type Boundary, upgradePersistence } from "./sqlite-import";
@@ -67,7 +67,7 @@ const confirmations = [
   { intentId: "sent", collection: "expenses", id: "expense", revision: 4 },
 ] as const;
 const cache: LegacyCache = {
-  records: CachePlanner.planRecord("lookups", "config", 1, { profile: "cached" }, now).putRecords,
+  records: CachePlanner.planRecord("lookups", "config", 2, { profile: "cached" }, now).putRecords,
   lists: [
     {
       collection: "documents",
@@ -83,6 +83,15 @@ const cache: LegacyCache = {
     CachePlanner.planCheckpoint("cursor", "tag", now, "view").checkpoint,
   ),
 };
+const other = { ...scope, workspaceId: "other" };
+const redacted = {
+  collection: "lookups",
+  id: "config",
+  revision: 7,
+  body: null,
+  storedAt: now,
+  stale: true,
+} as const;
 const encode = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 const fixture = Effect.fnUntraced(function* (intents: readonly Intent[] = rows) {
   const registry = yield* encode([base]);
@@ -138,6 +147,8 @@ for (const boundary of boundaries)
     database(
       Effect.fnUntraced(function* (a, b) {
         const { source, values, locks } = yield* fixture();
+        const staleCache = yield* encode({ ...cache, records: [redacted] });
+        values.set(`kvitbit-native:scope:${USER}:other:cache`, staleCache);
         const stop = (step: Boundary) =>
           step === boundary ? Effect.fail(StorageQuota.make({})) : Effect.void;
         const failed = yield* upgradePersistence(a, source, locks, undefined, stop).pipe(
@@ -147,6 +158,9 @@ for (const boundary of boundaries)
         expect(values.has(base + ":outbox")).toBe(true);
         const store = yield* upgradePersistence(b, source, locks);
         const db = yield* store.open(scope);
+        const sibling = yield* store.open(other);
+        const stale = yield* sibling.readRecord("lookups", "config");
+        expect(stale).toEqual(Option.some(redacted));
         const saved = yield* db.readOutbox;
         expect(saved).toEqual(rows);
         const confirmed = yield* db.readConfirmations;
@@ -165,6 +179,7 @@ for (const boundary of boundaries)
         const newer = yield* (yield* next.open(scope)).readOutbox;
         expect(newer).toEqual([pending]);
         yield* next.drop(scope);
+        yield* next.drop(other);
         const again = yield* upgradePersistence(b, source, locks);
         const remaining = yield* again.scopes;
         expect(remaining).toEqual([]);
@@ -330,3 +345,26 @@ test("lost acknowledgement after the final removal resumes without discovering a
       expect(retained).toEqual(rows);
     }),
   ));
+
+test("a legacy writer checks the fence after acquiring the native cutover lock", async () => {
+  const marker = "kvitbit-native:sqlite-import";
+  const acquired: string[] = [];
+  const released: string[] = [];
+  const locks = makeSqliteLocks({
+    tryAcquire: async (name) => {
+      acquired.push(name);
+      await AsyncStorage.setItem(marker, "frozen");
+      return true;
+    },
+    release: (name) => {
+      released.push(name);
+      return Promise.resolve();
+    },
+  });
+  const failure = await Effect.runPromise(
+    Effect.die("stale writer ran").pipe(legacyAccess(locks), Effect.flip),
+  ).finally(() => AsyncStorage.removeItem(marker));
+  expect(failure._tag).toBe("StorageVersionChanged");
+  expect(acquired).toEqual(["local-store-cutover"]);
+  expect(released).toEqual(acquired);
+});
