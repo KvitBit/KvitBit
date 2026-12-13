@@ -451,6 +451,10 @@ describe("drift detection on synthetic fixtures", () => {
         scripts: {
           audit: "bun --cwd packages/core mutant-cafe --tsconfig tsconfig.json",
           quality: "bun test src",
+          types: "effect-tsgo tsc -p tsconfig.json",
+          style: "bunx --bun biome check .",
+          pipeline: "biome ci .",
+          mutation: "bun x mutant-cafe",
           raw: "bunx turbo run build",
           forced: "bun scripts/turbo-run.ts build --force",
           "check:cached-tail": "bun scripts/turbo-run.ts build && bun run compile",
@@ -475,7 +479,53 @@ describe("drift detection on synthetic fixtures", () => {
       Effect.runPromise,
     );
     expect(Arr.map(report.issues, (issue) => issue.message)).toEqual(
-      Arr.map(["audit", "quality", "raw", "forced", "check:cached-tail"], (name) =>
+      Arr.map(
+        [
+          "audit",
+          "quality",
+          "types",
+          "style",
+          "pipeline",
+          "mutation",
+          "raw",
+          "forced",
+          "check:cached-tail",
+        ],
+        (name) => expect.stringContaining(`script "${name}" bypasses Turbo`),
+      ),
+    );
+  });
+
+  test("resolves the repository runner and cache overrides from a workspace", async () => {
+    const dir = await makeTempRepo({
+      "package.json": json({ name: "fixture", workspaces: ["packages/*"] }),
+      "turbo.json": json({
+        tasks: {
+          clean: { cache: false },
+          compile: { cache: false },
+          "@fixture/ui#reset": { cache: false },
+        },
+      }),
+      "packages/ui/package.json": json({
+        name: "@fixture/ui",
+        scripts: {
+          clean: "bun clean.ts",
+          compile: "effect-tsgo tsc",
+          reset: "bun reset.ts",
+          types: "bun --bun effect-tsgo tsc",
+          "check:relative": "bun ../../scripts/turbo-run.ts lint && bun run clean && bun run reset",
+          "check:local": "bun scripts/turbo-run.ts lint",
+          "check:tail": "bun ../../scripts/turbo-run.ts lint && bun run compile",
+        },
+      }),
+      "packages/ui/turbo.json": json({ extends: ["//"], tasks: { compile: { cache: true } } }),
+    });
+    const report = await checkScriptCachePolicy(dir).pipe(
+      Effect.provide(BunServices.layer),
+      Effect.runPromise,
+    );
+    expect(Arr.map(report.issues, (issue) => issue.message)).toEqual(
+      Arr.map(["types", "check:local", "check:tail"], (name) =>
         expect.stringContaining(`script "${name}" bypasses Turbo`),
       ),
     );

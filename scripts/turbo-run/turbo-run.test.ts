@@ -407,17 +407,27 @@ exec turbo "$@"
       expect(await readFileText(`${dir}/runs`)).toBe("start\nend\n");
     }, 75000);
     test("mixed graphs share cacheable tasks and run each mutation", async () => {
-      const { dir, shared, spawn } = await fixture(0);
+      const { dir, spawn } = await fixture(0);
       const first = spawn("one", "//#bad", "//#mutate");
       await waitForFile(`${dir}/runs`);
-      const second = spawn("two", "//#bad", "//#mutate");
-      await waitForSupervisors(shared);
-      await Bun.write(`${dir}/finish`, "");
+      const second = spawn("two", "//#bad", "//#mutate", "--log-order=stream");
+      const decoder = new TextDecoder();
+      let output = "";
+      let released = false;
+      for await (const chunk of second.stdout) {
+        output += decoder.decode(chunk);
+        if (!released && Str.includes(output, "bad: cache miss")) {
+          // A cache hit would never exercise the waiting task shim.
+          await Bun.write(`${dir}/finish`, "");
+          released = true;
+        }
+      }
+      expect(released).toBe(true);
       expect(await first.exited).toBe(0);
       expect(await second.exited).toBe(0);
       expect(await readFileText(`${dir}/runs`)).toBe("start\nend\n");
       expect(await readFileText(`${dir}/mutations`)).toBe("ran\nran\n");
-      expect(await new Response(second.stdout).text()).not.toContain("Turbo waiting on task-");
+      expect(output).not.toContain("Turbo waiting on task-");
     }, 75000);
     test("nested wrappers can restore an output locked by the parent", async () => {
       const { dir, spawn } = await fixture();
