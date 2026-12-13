@@ -47,6 +47,7 @@ const NOTHING: Touched = { workspaceId: null, aggregates: [] };
 
 /** Keys whose string values name a record; a scan finds them anywhere in the request. */
 const ID_KEYS: ReadonlyMap<string, (id: string) => string> = new Map([
+  ["templateId", aggregateKey.template],
   ["documentId", (id: string) => aggregateKey.document({ _tag: "Server", id })],
   ["document", (id: string) => aggregateKey.document({ _tag: "Server", id })],
   ["itemId", (id: string) => aggregateKey.item({ _tag: "Server", id })],

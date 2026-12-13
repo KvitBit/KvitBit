@@ -25,6 +25,8 @@ import {
   Page,
   PriceListItemInput,
   PriceListItemView,
+  TemplateInput,
+  TemplateView,
   type WorkspaceId,
   WorkspaceSettingsPatch,
   WorkspaceView,
@@ -103,6 +105,7 @@ const targetOf = (ref: RecordRef<string>): TargetRef =>
 
 /** `document:<id>`, `contact:<id>`, `workspace`, `account` (ADR-0014 "Ordering"). */
 export const aggregateKey = {
+  template: (id: string) => `template:${id}`,
   document: (ref: TargetRef): string =>
     ref._tag === "Server" ? `document:${ref.id}` : `pending:${ref.intentId}`,
   item: (ref: TargetRef): string =>
@@ -114,6 +117,29 @@ export const aggregateKey = {
   pending: (intentId: string): string => `pending:${intentId}`,
   workspace: "workspace",
   account: "account",
+} as const;
+
+interface TemplateCreate {
+  readonly workspaceId: WorkspaceId;
+  readonly payload: TemplateInput;
+  readonly requestKey?: string;
+}
+interface TemplateChange {
+  readonly workspaceId: WorkspaceId;
+  readonly templateId: string;
+  readonly expectedRevision: number;
+}
+interface TemplateUpdate extends TemplateChange {
+  readonly payload: TemplateInput;
+}
+const templateChange = {
+  value: TemplateView,
+  collection: null,
+  scope: "Workspace",
+  target: (input: TemplateChange) => targetOf(input.templateId),
+  aggregate: (input: TemplateChange) => aggregateKey.template(input.templateId),
+  expectedRevision: (input: TemplateChange) => input.expectedRevision,
+  requestKey: () => null,
 } as const;
 
 interface PriceListItemCreate {
@@ -200,6 +226,38 @@ const Empty = Schema.Struct({});
 const NoValue = Schema.Null;
 
 export const INTENT_SPECS = {
+  "templates.create": {
+    payload: TemplateInput,
+    value: TemplateView,
+    collection: null,
+    scope: "Workspace",
+    payloadOf: (input: TemplateCreate) => input.payload,
+    target: () => null,
+    aggregate: () => null,
+    expectedRevision: () => null,
+    requestKey: (input) => input.requestKey ?? null,
+  } satisfies Spec<TemplateCreate, typeof TemplateInput, typeof TemplateView>,
+  "templates.update": {
+    ...templateChange,
+    payload: TemplateInput,
+    payloadOf: (input: TemplateUpdate) => input.payload,
+  },
+  "templates.removeSchedule": {
+    ...templateChange,
+    payload: Empty,
+    payloadOf: (_input: TemplateChange) => ({}),
+  },
+  "notifications.markRead": {
+    payload: Schema.String,
+    value: NoValue,
+    collection: null,
+    scope: "Account",
+    payloadOf: (input: { readonly id: string }) => input.id,
+    target: () => null,
+    aggregate: (input: { readonly id: string }) => `notification:${input.id}`,
+    expectedRevision: () => null,
+    requestKey: () => null,
+  },
   "priceList.create": {
     payload: PriceListItemInput,
     value: PriceListItemView,

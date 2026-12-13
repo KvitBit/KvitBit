@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { UiError } from "@kvitbit/ui-port/api";
+import { ContactId, TemplateId, WorkspaceId } from "@kvitbit/domain/contract";
+import { ifMatchHeaders, UiError } from "@kvitbit/ui-port/api";
 import type { Intent, Reply } from "@kvitbit/ui-port/local";
+import * as Arr from "effect/Array";
+import * as Effect from "effect/Effect";
 import type * as Schema from "effect/Schema";
 import { replyOf } from "../../../src/local/remote/reply";
 import {
@@ -19,7 +22,7 @@ import {
 
 const send = async (respond: Responder, sent: Intent, targetId: string | null = null) => {
   const remote = withRemote(respond);
-  const result = await remote.run((r) => r.send(sent, targetId));
+  const result = await remote.run((r) => r.send(sent, targetId, Effect.succeed(true)));
   return { ...result, calls: remote.calls };
 };
 
@@ -337,5 +340,99 @@ describe("replyOf", () => {
       code: "local.request_unsendable",
       lostWorkspace: false,
     });
+  });
+});
+
+describe("offline template and inbox writes", () => {
+  const payload = {
+    name: "Monthly",
+    kind: "invoice",
+    contact: CONTACT,
+    lines: [{ description: "Service" }] as const,
+  };
+  const saved = { id: DOC, revision: 4, schedule: null, name: payload.name, input: payload };
+  const scheduledRequest = {
+    params: { workspaceId: WorkspaceId.make(WS), templateId: TemplateId.make(DOC) },
+    headers: ifMatchHeaders(3),
+    payload: { ...payload, kind: "invoice" as const, contact: ContactId.make(CONTACT) },
+  };
+  test("the online facade refuses unscheduled template edits before PUT", async () => {
+    const remote = withRemote(() => json(200)(saved));
+    const outcome = await remote.run((r) =>
+      r
+        .online(() => Effect.void)
+        .templates.update(scheduledRequest)
+        .pipe(Effect.exit),
+    );
+    expect(Arr.map(remote.calls, (call) => call.method)).toEqual(["GET"]);
+    expect(outcome._tag).toBe("Failure");
+  });
+  test("scheduled edits repeat the guard after reading and preserve If-Match", async () => {
+    const remote = withRemote(() => json(200)({ ...saved, schedule: { pausedReason: null } }));
+    let guards = 0;
+    await remote.run((r) =>
+      r
+        .online(() =>
+          Effect.sync(() => {
+            guards++;
+          }),
+        )
+        .templates.update(scheduledRequest),
+    );
+    expect(guards).toBe(2);
+    expect(Arr.map(remote.calls, (call) => call.method)).toEqual(["GET", "PUT"]);
+    expect(remote.calls[1]?.headers.get("if-match")).toBe('"3"');
+  });
+  test("creates only a template with the original key, then updates against the queued revision", async () => {
+    const created = await send(
+      () => json(201)(saved),
+      intent("templates.create")({ payload, expectedRevision: null }),
+    );
+    expect(created.reply).toMatchObject({ _tag: "Ok", id: DOC, revision: 4 });
+    expect(created.calls[0]?.headers.get("idempotency-key")).toBe(KEY);
+    const updated = await send(
+      () => json(200)(saved),
+      intent("templates.update")({ payload }),
+      DOC,
+    );
+    expect(Arr.map(updated.calls, (call) => call.method)).toEqual(["GET", "PUT"]);
+    expect(updated.calls[1]?.headers.get("if-match")).toBe('"3"');
+    expect(updated.reply).toMatchObject({ _tag: "Ok", id: DOC, revision: 4 });
+  });
+  test("a session change during preflight cancels the write", async () => {
+    const remote = withRemote(() => json(200)(saved));
+    const result = await remote.run((r) =>
+      r.send(intent("templates.update")({ payload }), DOC, Effect.succeed(false)),
+    );
+    expect(result.error).toEqual(UiError.cancelled);
+    expect(Arr.map(remote.calls, (call) => call.method)).toEqual(["GET"]);
+  });
+  test("a schedule attached before reconnect stops even a user-retried edit", async () => {
+    const result = await send(
+      () => json(200)({ ...saved, schedule: { pausedReason: null } }),
+      intent("templates.update")({ payload, expectedRevision: 4 }),
+      DOC,
+    );
+    expect(result.reply).toMatchObject({ _tag: "Http", status: 412 });
+    expect(Arr.map(result.calls, (call) => call.method)).toEqual(["GET"]);
+  });
+  test("removal only detaches by revision, never sets or resumes a schedule", async () => {
+    const result = await send(() => json(200)(saved), intent("templates.removeSchedule")(), DOC);
+    expect(result.reply).toMatchObject({ _tag: "Ok", revision: 4 });
+    expect(Arr.map(result.calls, (call) => call.method)).toEqual(["DELETE"]);
+    expect(result.calls[0]?.headers.get("if-match")).toBe('"3"');
+    expect(result.calls[0]?.url.pathname).toEndWith("/templates/" + DOC + "/schedule");
+  });
+  test("a read acknowledgement targets one notification in account scope", async () => {
+    const result = await send(
+      () => new Response(null, { status: 204 }),
+      intent("notifications.markRead")({
+        scope: { _tag: "Account", userId: USER },
+        payload: DOC,
+        expectedRevision: null,
+      }),
+    );
+    expect(result.reply).toMatchObject({ _tag: "Ok", body: null });
+    expect(result.calls[0]?.url.pathname).toEndWith("/notifications/" + DOC + "/read");
   });
 });

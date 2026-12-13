@@ -95,6 +95,7 @@ const sendDirect = <K extends IntentKind>(
       engine,
       intent,
       target?._tag === "Server" ? target.id : null,
+      dispatch,
     );
     if (sent.reply._tag === "Ok") {
       if (scope._tag === "Workspace")

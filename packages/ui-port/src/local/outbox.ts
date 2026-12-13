@@ -168,7 +168,9 @@ const sendable = (intent: Intent, now: number): boolean =>
   isDue(intent.state, now) &&
   !replayExpired(intent, now) &&
   intent.target?._tag !== "Pending" &&
-  (isCreateKind(intent.kind) || intent.expectedRevision !== null);
+  (isCreateKind(intent.kind) ||
+    intent.kind === "notifications.markRead" ||
+    intent.expectedRevision !== null);
 
 /** The heads of every aggregate, in creation order. Only a head may drain. */
 const heads = (outbox: Outbox): Outbox => {
@@ -244,6 +246,7 @@ const backoffDelay = (attempts: number): number =>
 
 /** The aggregate a confirmed create's followers move to, keyed by the server id. */
 const serverAggregate = (kind: IntentKind, id: string): string => {
+  if (kind === "templates.create") return aggregateKey.template(id);
   const ref = { _tag: "Server", id } as const;
   switch (INTENT_SPECS[kind].collection) {
     case "contacts":

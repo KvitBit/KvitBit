@@ -275,7 +275,11 @@ const settleSession = (model: Model, session: Model["session"]): UpdateReturn =>
       model: { ...model, waitingForSession: false, sessionNotice: session.failure },
     };
   }
-  const settled = settleSessionRoute(model, session);
+  // Comparisons contain workspace data. Drop them on every session transition.
+  const settled = settleSessionRoute(
+    { ...model, sync: { ...model.sync, panelOpen: false, intents: [] } },
+    session,
+  );
   const workspaceId = contextOf(settled.model).workspace?.id;
   const activation = { session, workspaceId };
   const activated = activationOnSettle(model, activation);

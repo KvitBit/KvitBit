@@ -131,7 +131,7 @@ const compatible = (key: string, op: Endpoint, kind: Decision["kind"]) => {
     );
   if (kind === "paymentRemoval" || key === "payments.remove")
     return kind === "paymentRemoval" && key === "payments.remove";
-  return ["write", "queue", "issued"].includes(kind);
+  return ["write", "queue", "scheduled", "issued"].includes(kind);
 };
 
 const consistent = (key: string, op: Endpoint, d: Decision) => {

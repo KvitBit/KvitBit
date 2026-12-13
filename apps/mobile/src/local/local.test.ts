@@ -219,6 +219,46 @@ describe("mobile local adapters", () => {
     );
   });
 
+  test("native upgrades keep queued intents when appending a new intent kind", async () => {
+    const scope = { _tag: "Workspace", userId: "u-upgrade", workspaceId: "w1" } as const;
+    const prior: Intent = {
+      id: "prior",
+      kind: "contacts.create",
+      scope,
+      aggregate: "pending:prior",
+      target: null,
+      requestKey: "0190a1b2-c3d4-7e5f-8a9b-000000000001",
+      expectedRevision: null,
+      payload: { name: "prior" },
+      attempts: 0,
+      firstSentAt: null,
+      createdAt: 1,
+      seq: 1,
+      state: { _tag: "Queued" },
+    };
+    const newer: Intent = {
+      ...prior,
+      id: "schedule",
+      kind: "templates.removeSchedule",
+      requestKey: "0190a1b2-c3d4-7e5f-8a9b-000000000002",
+      seq: 2,
+    };
+    const encoded = await Effect.runPromise(
+      Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))([prior]),
+    );
+    await AsyncStorage.setItem("kvitbit-native:scope:u-upgrade:w1:outbox", encoded);
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const persistence = yield* LocalPersistence;
+        const storage = yield* persistence.open(scope);
+        yield* storage.updateOutbox((rows) => [[...rows, newer], undefined]);
+        const preserved = yield* storage.readOutbox;
+        expect(preserved).toEqual([prior, newer]);
+        yield* persistence.drop(scope);
+      }).pipe(Effect.provide(nativePersistenceLayer)),
+    );
+  });
+
   test("native LocalPersistence enforces CacheCovered and fails closed on corrupt outbox", async () => {
     const scope = { _tag: "Workspace" as const, userId: "u-persist", workspaceId: "w-persist" };
     await Effect.runPromise(

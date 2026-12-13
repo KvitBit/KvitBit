@@ -125,6 +125,8 @@ const runEffect = Effect.fn("LocalEngine.runEffect")(
       case "WipeCache":
         return yield* Sync.deny(engine, dispatch, "AccessLost");
       case "FetchCurrent":
+        if (intent.kind === "templates.update" || intent.kind === "templates.removeSchedule")
+          return yield* Lookups.refreshConflict(engine, dispatch, storage);
         return yield* fetchCurrent(engine, scope, storage, intent);
       case "NeedsSignIn":
         // a 401 means the origin's cookie is gone: same as the shell reporting a lost session
@@ -152,9 +154,9 @@ const SEND_TIMEOUT = "30 seconds";
 
 const timedOut: SendResult = { reply: { _tag: "Network" }, error: UiError.timeout };
 
-const boundedSend = (engine: Engine, intent: Intent, targetId: string | null) =>
+const boundedSend = (engine: Engine, intent: Intent, targetId: string | null, dispatch: Dispatch) =>
   engine.remote
-    .send(intent, targetId)
+    .send(intent, targetId, Sync.stillCurrent(engine, dispatch))
     .pipe(Effect.timeoutOption(SEND_TIMEOUT), Effect.map(Option.getOrElse(() => timedOut)));
 
 /** Keeps the latest results for writes whose drain another drain ran. */
@@ -214,7 +216,7 @@ const step = Effect.fn("LocalEngine.step")(function* (
   const sentAt = yield* cursorBefore(scope, storage);
   const dispatch = yield* prepareSend(engine, scope, intent);
   if (dispatch === null) return requeued(intent);
-  const sent = yield* boundedSend(engine, intent, targetId);
+  const sent = yield* boundedSend(engine, intent, targetId, dispatch);
   const finish = settleSend(engine, storage, intent, sentAt, dispatch, sent);
   return yield* denied(sent) ? engine.activation.withPermits(1)(finish) : finish;
 });

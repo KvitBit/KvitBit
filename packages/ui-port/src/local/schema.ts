@@ -100,6 +100,10 @@ export const INTENT_KINDS = [
   "priceList.update",
   "expenses.record",
   "expenses.edit",
+  "templates.create",
+  "templates.update",
+  "templates.removeSchedule",
+  "notifications.markRead",
   "contacts.create",
   "contacts.update",
   "documents.createDraft",
@@ -112,8 +116,9 @@ export const INTENT_KINDS = [
 export const IntentKind = Schema.Literals(INTENT_KINDS);
 export type IntentKind = typeof IntentKind.Type;
 
-/** Kinds that create a record and replay by `Idempotency-Key`; the rest send `If-Match`. */
+/** Kinds that create a record and replay by `Idempotency-Key`. */
 export const CREATE_KINDS: ReadonlyArray<IntentKind> = [
+  "templates.create",
   "priceList.create",
   "expenses.record",
   "contacts.create",

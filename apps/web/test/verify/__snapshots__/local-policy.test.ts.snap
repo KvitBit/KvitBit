@@ -23,8 +23,8 @@ registry.lookupCompany | GET | read | server — Company data comes from the liv
 themes.resolve | POST | read | server — Theme resolution uses the server’s current theme catalog
 notifications.list | GET | read | server — Account notification state spans workspaces and has no account change feed
 notifications.unreadCount | GET | read | server — Account notification state spans workspaces and has no account change feed
-notifications.markRead | POST | write | migration #714 — This edit has no replay and conflict handler
-notifications.markAllRead | POST | write | migration #714 — This edit has no replay and conflict handler
+notifications.markRead | POST | queue notifications.markRead | store
+notifications.markAllRead | POST | write | server — Delayed bulk acknowledgement would hide notifications received after the decision
 notifications.getPreferences | GET | read | server — Account notification state spans workspaces and has no account change feed
 notifications.updatePreferences | PATCH | write | server — Delivery and device subscriptions belong to the notification service
 notifications.systemNotices | GET | read | server — Delivery and device subscriptions belong to the notification service
@@ -117,12 +117,12 @@ expenses.attachment | GET | download | server — Attachment bytes live in objec
 expenses.detach | DELETE | write | server — Receipt storage and removal require server reconciliation
 templates.list | GET | lookup templates | store
 templates.get | GET | templateDetail | store
-templates.create | POST | write | migration #714 — This edit has no replay and conflict handler
-templates.update | PUT | write | migration #714 — This edit has no replay and conflict handler
-templates.archive | POST | write | migration #714 — This edit has no replay and conflict handler
-templates.setSchedule | PUT | write | migration #714 — This edit has no replay and conflict handler
-templates.removeSchedule | DELETE | write | migration #714 — This edit has no replay and conflict handler
-templates.resume | POST | write | migration #714 — This edit has no replay and conflict handler
+templates.create | POST | queue templates.create | store
+templates.update | PUT | scheduled templates.update | server — Content feeding an attached schedule requires a live edit
+templates.archive | POST | write | server — Archive has no revision precondition and detaches the current schedule
+templates.setSchedule | PUT | write | server — Setting a schedule activates issuance and can wake an overdue occurrence
+templates.removeSchedule | DELETE | queue templates.removeSchedule | store
+templates.resume | POST | write | server — Resume can issue and send overdue occurrences
 templates.runs | GET | read | server — Exact workspace snapshot on connection loss, invalidated by the change feed
 templates.use | POST | write | server — Instantiation resolves current template and document defaults
 reports.dashboard | GET | read | server — Exact workspace snapshot on connection loss, invalidated by the change feed
@@ -140,9 +140,9 @@ imports.inspect | POST | read | server — The server previews the uploaded bund
 imports.execute | POST | write | server — Bulk import checks existing records and commits as a batch
 addressBooks.list | GET | read | server — External address book configuration requires live backend and credential checks
 addressBooks.get | GET | read | server — External address book configuration requires live backend and credential checks
-addressBooks.create | POST | write | migration #714 — This edit has no replay and conflict handler
-addressBooks.update | PUT | write | migration #714 — This edit has no replay and conflict handler
-addressBooks.remove | DELETE | write | migration #714 — This edit has no replay and conflict handler
+addressBooks.create | POST | write | server — Connecting an external backend requires live credential validation
+addressBooks.update | PUT | write | server — Updating a live external address book changes delivery configuration
+addressBooks.remove | DELETE | write | server — Removal disconnects an external contact source and must check current dependencies
 addressBooks.getBackend | GET | read | server — External address book configuration requires live backend and credential checks
 addressBooks.setBackend | PUT | write | server — External address book access requires server credentials
 addressBooks.browse | GET | read | server — External address book access requires server credentials

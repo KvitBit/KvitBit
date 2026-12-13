@@ -6,6 +6,7 @@ import {
   WorkspaceSlug,
   type WorkspaceSummary,
 } from "@kvitbit/domain/contract";
+import { sessionCookie } from "@kvitbit/ui-port/api/transport";
 import { preferenceRows } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -14,10 +15,13 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import type { ReactNode } from "react";
 import { AppState } from "react-native";
+import { makeSessionApiRunner } from "../../runtime/api-client-runtime";
 import { ApiProvider } from "../../runtime/api-provider-view";
+import { ApiContext } from "../../runtime/api-runtime";
 import { clientRoot, waitForRender } from "../../testing/client-root";
 import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { TestProviders } from "../../testing/providers";
+import { recordedOverlay } from "../../testing/recorded-overlay";
 import { NotificationsContext, type NotificationsState } from "./notifications-context";
 
 mock.module("expo-router", () => expoRouterStandIn());
@@ -263,6 +267,71 @@ describe("notification hooks against a stub API", () => {
     current().reload();
     await waitForRender({ check: () => current().error !== null, attempts: 50 });
     expect(current().loading).toBe(false);
+  });
+
+  test("a queued read updates the inbox without refreshing the server count", async () => {
+    const api = makeSessionApiRunner({
+      origin: server.url.origin,
+      credentials: sessionCookie,
+      acceptLanguage: () => "en",
+      userId: "inbox-test",
+    });
+    const overlay = recordedOverlay();
+    let refreshed = 0;
+    const state: NotificationsState = {
+      signedIn: true,
+      unread: 2,
+      refreshUnread: () => refreshed++,
+      dismissed: new Set(),
+      dismiss: () => undefined,
+    };
+    try {
+      await root.render(
+        <TestProviders overlay={overlay}>
+          <ApiContext.Provider value={api}>
+            <NotificationsContext.Provider value={state}>
+              <InboxProbe
+                workspaces={[WORKSPACE]}
+                sink={(v) => {
+                  seen.inbox = v;
+                }}
+              />
+            </NotificationsContext.Provider>
+          </ApiContext.Provider>
+        </TestProviders>,
+      );
+      const current = () => rendered("inbox");
+      await waitForRender({ check: () => current().page.items.length === 2, attempts: 100 });
+      const [first] = current().page.items;
+      if (first === undefined) throw new Error("Missing notification");
+      failNext = true;
+      current().open(first);
+      await waitForRender({
+        check: () => current().page.items.length === 1 && overlay.toasts.length > 0,
+        attempts: 100,
+      });
+      expect(overlay.toasts).toEqual(["Waiting to sync"]);
+      expect(refreshed).toBe(0);
+      current().setTab("all");
+      await waitForRender({
+        check: () => current().tab === "all" && current().page.items.length === 2,
+        attempts: 100,
+      });
+      expect(current().page.items[0]?.unread).toBe(false);
+      const rows = await api.store((store) => store.outbox({ _tag: "Account" }));
+      if (rows._tag === "Err") throw new Error(rows.error._tag);
+      expect(Arr.map(rows.value, (row) => [row.kind, row.payload])).toEqual([
+        ["notifications.markRead", first.id],
+      ]);
+      const [queued] = rows.value;
+      if (queued === undefined) throw new Error("Missing queued read");
+      await api.store((store) => store.discard({ _tag: "Account" }, queued.id));
+      await waitForRender({ check: () => current().page.items[0]?.unread === true, attempts: 100 });
+    } finally {
+      failNext = false;
+      await root.render(null);
+      await api.dispose();
+    }
   });
 
   test("useNotificationPreferences applies a toggle and reverts it when the save fails", async () => {

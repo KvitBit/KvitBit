@@ -40,17 +40,13 @@ export interface TemplateFormSession {
     template: TemplateViewData,
     settled: { readonly body: boolean; readonly schedule: boolean },
   ) => void;
+  readonly markQueued: (settled: TemplateFormDirty) => void;
   readonly markBodyDirty: () => void;
   readonly markScheduleDirty: () => void;
   readonly conflict: boolean;
   readonly setConflict: (value: boolean) => void;
   readonly hydrate: (template: TemplateViewData) => void;
 }
-
-const isDirty = (dirty: TemplateFormDirty) => dirty.body || dirty.schedule;
-
-const olderRevision = (base: TemplateViewData | null, incoming: TemplateViewData) =>
-  base?.id === incoming.id && base.revision > incoming.revision;
 
 const updateFromRemote = (
   template: TemplateViewData,
@@ -153,6 +149,10 @@ export function useTemplateFormSession(loaded: TemplateViewData | null): Templat
     baseLoaded,
     baseRef,
     settleTemplate,
+    markQueued: (settled) => {
+      if (settled.body) dirtyRef.current.body = false;
+      if (settled.schedule) dirtyRef.current.schedule = false;
+    },
     markBodyDirty,
     markScheduleDirty,
     conflict,
@@ -160,3 +160,8 @@ export function useTemplateFormSession(loaded: TemplateViewData | null): Templat
     hydrate,
   };
 }
+
+const isDirty = (dirty: TemplateFormDirty) => dirty.body || dirty.schedule;
+
+const olderRevision = (base: TemplateViewData | null, incoming: TemplateViewData) =>
+  base?.id === incoming.id && base.revision > incoming.revision;

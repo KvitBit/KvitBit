@@ -17,38 +17,6 @@ export type ViewRead = (
 ) => Effect.Effect<unknown, Effect.Error<Response> | Cause.TimeoutError>;
 type Guard = (call: OnlineCall) => Effect.Effect<void, UiError>;
 
-// The patch shapes overlap. A caller's assertion alone cannot distinguish a draft.
-// Check again after the read so a session change or new queued edit stops the PATCH.
-const issuedEdit = (client: ContractClient, guard: Guard) =>
-  Effect.fn("LocalRemote.issuedEdit")(function* (request: IssuedEdit) {
-    if (request.status !== "issued") return yield* Effect.fail(UiError.unexpected());
-    const { params, headers, payload } = request;
-    const call = { group: "documents", endpoint: "edit", method: "PATCH", request };
-    yield* guard(call);
-    const current = yield* client.documents.get({ params });
-    if (current.status !== "issued") return yield* Effect.fail(UiError.unexpected());
-    yield* guard(call);
-    return yield* client.documents.edit({ params, headers, payload });
-  });
-
-// The parent belongs to the local guard. The HTTP endpoint takes only the payment id.
-const removePayment = (client: ContractClient, guard: Guard, method: string) =>
-  Effect.fn("LocalRemote.removePayment")(function* (
-    request: Parameters<OnlineClient["payments"]["remove"]>[0],
-  ) {
-    const { parent, params, payload } = request;
-    if (
-      !(
-        Predicate.isReadonlyObject(parent) &&
-        (Predicate.isString(Reflect.get(parent, "expenseId")) ||
-          Predicate.isString(Reflect.get(parent, "documentId")))
-      )
-    )
-      return yield* Effect.fail(UiError.pendingSync);
-    yield* guard({ group: "payments", endpoint: "remove", method, request });
-    return yield* client.payments.remove({ params, payload });
-  });
-
 // Project onto fresh objects so enumeration and property descriptors never reveal raw methods.
 const project = <T extends object>(
   source: T,
@@ -88,6 +56,7 @@ export const onlineClient =
           return;
         if (decision.kind === "issued") return issuedEdit(client, guard);
         if (decision.kind === "paymentRemoval") return removePayment(client, guard, method);
+        if (decision.kind === "scheduled") return scheduledEdit(client, guard);
         return (...args: ReadonlyArray<unknown>) =>
           Effect.andThen(guard({ group, endpoint, method, request: args[0] }), () => {
             const action: Effect.Effect<unknown, Effect.Error<EndpointCall>> = Reflect.apply(
@@ -102,3 +71,50 @@ export const onlineClient =
       });
     });
 const methodsByGroup = new Set<string>(Rec.keys(Api.groups));
+
+// The patch shapes overlap. A caller's assertion alone cannot distinguish a draft.
+// Check again after the read so a session change or new queued edit stops the PATCH.
+const issuedEdit = (client: ContractClient, guard: Guard) =>
+  Effect.fn("LocalRemote.issuedEdit")(function* (request: IssuedEdit) {
+    if (request.status !== "issued") return yield* Effect.fail(UiError.unexpected());
+    const { params, headers, payload } = request;
+    const call = { group: "documents", endpoint: "edit", method: "PATCH", request };
+    yield* guard(call);
+    const current = yield* client.documents.get({ params });
+    if (current.status !== "issued") return yield* Effect.fail(UiError.unexpected());
+    yield* guard(call);
+    return yield* client.documents.edit({ params, headers, payload });
+  });
+
+// The parent belongs to the local guard. The HTTP endpoint takes only the payment id.
+const removePayment = (client: ContractClient, guard: Guard, method: string) =>
+  Effect.fn("LocalRemote.removePayment")(function* (
+    request: Parameters<OnlineClient["payments"]["remove"]>[0],
+  ) {
+    const { parent, params, payload } = request;
+    if (
+      !(
+        Predicate.isReadonlyObject(parent) &&
+        (Predicate.isString(Reflect.get(parent, "expenseId")) ||
+          Predicate.isString(Reflect.get(parent, "documentId")))
+      )
+    )
+      return yield* Effect.fail(UiError.pendingSync);
+    yield* guard({ group: "payments", endpoint: "remove", method, request });
+    return yield* client.payments.remove({ params, payload });
+  });
+
+declare const update: ContractClient["templates"]["update"];
+type ScheduledEdit = Parameters<typeof update<"decoded-only">>[0];
+
+// A paused schedule is still attached. If it changes after the read, If-Match fences the PUT.
+const scheduledEdit = (client: ContractClient, guard: Guard) =>
+  Effect.fn("LocalRemote.scheduledEdit")(function* (request: ScheduledEdit) {
+    const { params, headers, payload } = request;
+    const call = { group: "templates", endpoint: "update", method: "PUT", request };
+    yield* guard(call);
+    const current = yield* client.templates.get({ params });
+    if (current.schedule === null) return yield* Effect.fail(UiError.unexpected());
+    yield* guard(call);
+    return yield* client.templates.update({ params, headers, payload });
+  });
