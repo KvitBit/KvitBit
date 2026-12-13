@@ -1,4 +1,5 @@
 /** ADR-0014. Only operations with an explicit online decision reach a page. */
+import type { PaymentTarget } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Predicate from "effect/Predicate";
 import * as Rec from "effect/Record";
@@ -10,15 +11,21 @@ import { aggregateKey, type ContractClient } from "./specs";
 type Policy = typeof LOCAL_POLICY;
 declare const edit: ContractClient["documents"]["edit"];
 export type IssuedEdit = Parameters<typeof edit<"decoded-only">>[0] & { readonly status: "issued" };
-type Approved<Group, Operations> = {
+declare const remove: ContractClient["payments"]["remove"];
+// Payment removal carries only an id on the wire. Keep the owning record
+// alongside it locally so the guard can check its undrained dependencies.
+type Removal = Parameters<typeof remove<"decoded-only">>[0] & { readonly target: PaymentTarget };
+type Approved<Group, Operations, Name> = {
   readonly [K in keyof Operations & keyof Group as Operations[K] extends { authority: string }
     ? K
     : never]: Operations[K] extends { kind: "issued" }
     ? (request: IssuedEdit) => ReturnType<typeof edit<"decoded-only">>
-    : Group[K];
+    : [Name, K] extends ["payments", "remove"]
+      ? (request: Removal) => ReturnType<typeof remove<"decoded-only">>
+      : Group[K];
 };
 export type OnlineClient<Client = ContractClient> = {
-  readonly [G in keyof Policy & keyof Client]: Approved<Client[G], Policy[G]>;
+  readonly [G in keyof Policy & keyof Client]: Approved<Client[G], Policy[G], G>;
 };
 
 export interface OnlineCall {

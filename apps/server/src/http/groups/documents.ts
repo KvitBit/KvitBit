@@ -18,6 +18,7 @@ import {
   requestOptions,
   requestWasReplayed,
   setLocation,
+  withEntityTag,
   withRevision,
 } from "../conventions";
 import { jsonizeAuditEntries, jsonizeDocumentPage, jsonizeDocumentView } from "./documents/jsonize";
@@ -327,10 +328,21 @@ const correctHandler = (documents: Documents["Service"]) =>
 
 const issueFinalInvoiceHandler = (documents: Documents["Service"]) =>
   HttpApiBuilder.handler(Api, "documents", "issueFinalInvoice", ({ params, headers, payload }) =>
-    Effect.flatMap(RequestCaller, (caller) =>
-      documents.issueFinalInvoice(caller, params.documentId, payload, requestOptions(headers)).pipe(
+    Effect.flatMap(RequestCaller, (caller) => {
+      const opts = requestOptions(headers);
+      const tag = headers["if-match"];
+      const issue =
+        tag === undefined
+          ? documents.issueFinalInvoice(caller, params.documentId, payload, opts)
+          : withEntityTag(tag, (expectedRevision) =>
+              documents.issueFinalInvoice(caller, params.documentId, payload, {
+                ...opts,
+                expectedRevision,
+              }),
+            );
+      return issue.pipe(
         Effect.tap((view) => setLocation(documentLocation(params.workspaceId, view.id))),
         Effect.map(jsonizeDocumentView),
-      ),
-    ),
+      );
+    }),
   );

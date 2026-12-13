@@ -278,7 +278,7 @@ export class Documents extends Context.Service<
       caller: Caller,
       proforma: DocumentId,
       input?: { readonly patch?: DocumentPatch },
-      opts?: RequestOptions,
+      opts?: RequestOptions & { readonly expectedRevision?: number },
     ) => Effect.Effect<DocumentView, CoreError>;
     /**
      * Queue email delivery. Never fails on provider outage. purpose "document" arms payment

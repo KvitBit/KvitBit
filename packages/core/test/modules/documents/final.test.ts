@@ -843,6 +843,30 @@ describe("payments seam", () => {
 // Final Invoice -----------------------------------------------------------------------------
 
 describe("issueFinalInvoice (D8)", () => {
+  test("a further advance requires a fresh preview before allocating a number", async () => {
+    const [stale, invoice, replay] = ok(
+      await run(
+        Effect.gen(function* () {
+          const caller = yield* TestCaller;
+          const docs = yield* Documents;
+          const source = yield* issueProforma();
+          yield* pay(source.id, "1000");
+          const preview = yield* docs.previewFinalInvoice(caller, source.id);
+          yield* pay(source.id, "500");
+          const requestKey = RequestKey.make("fi-changed");
+          const issue = (expectedRevision: number) =>
+            docs.issueFinalInvoice(caller, source.id, undefined, { requestKey, expectedRevision });
+          const refused = yield* Effect.flip(issue(preview.revision));
+          const fresh = yield* docs.previewFinalInvoice(caller, source.id);
+          return [refused, yield* issue(fresh.revision), yield* issue(fresh.revision)] as const;
+        }),
+      ),
+    );
+    expect(stale).toMatchObject({ _tag: "Conflict", reason: "revision_changed" });
+    expect(invoice.number).toBe("2026-0001");
+    expect(replay.id).toBe(invoice.id);
+  });
+
   test("deducts each PTD bucket as stored; links; once per Proforma; preview matches", async () => {
     const [ptd, preview, fi, replay, proforma, dup, history] = ok(
       await run(

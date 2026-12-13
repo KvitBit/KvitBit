@@ -166,6 +166,21 @@ test("explicit confirmation requires current membership, revision and drained de
       server.up = true;
       const pending = yield* Effect.flip(confirm);
       expect(pending).toMatchObject({ _tag: "PendingSync" });
+      const remove = (document: string) =>
+        guardConfirmation(engine, {
+          group: "payments",
+          endpoint: "remove",
+          method: "POST",
+          request: {
+            params: { workspaceId: WS, paymentId: "p-1" },
+            target: { document },
+            payload: { reason: "error" },
+          },
+        });
+      const blockedRemoval = yield* Effect.flip(remove(target.documentId));
+      expect(blockedRemoval).toMatchObject({ _tag: "PendingSync" });
+      server.contacts.set("other", { revision: 1, body: { contact: null, related: [] } });
+      yield* remove("other");
       yield* tab.store.paymentDraft(save);
       memberships.length = 0;
       const denied = yield* Effect.flip(confirm);

@@ -170,13 +170,16 @@ const cancel = runner(
 
 const finalInvoice = runner(
   Effect.fn("palette.document.finalInvoice")(function* (request: RunRequest) {
-    const { ws, params } = yield* target(request);
-    const headers = idempotent(request);
-    const store = yield* LocalStore;
-    const created = yield* store.online((c) =>
-      c.documents.issueFinalInvoice({ params, headers, payload: {} }),
-    );
-    return done({ toast: toast(request.locale, "finalIssued"), navigate: detail(ws, created.id) });
+    const { ws, doc } = yield* target(request);
+    return done({
+      navigate: href({
+        _tag: "Document",
+        ws: ws.slug,
+        id: doc.id,
+        tab: "preview",
+        dialog: "final",
+      }),
+    });
   }),
 );
 

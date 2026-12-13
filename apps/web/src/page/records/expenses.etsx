@@ -1044,6 +1044,7 @@ const recordPaymentCommand = (
 
 const removePaymentCommand = (
   workspaceId: string,
+  expenseId: ExpenseId,
   paymentId: string,
   reason: string,
 ): PageCommand<Message> =>
@@ -1053,6 +1054,7 @@ const removePaymentCommand = (
     request(
       (client) =>
         client.payments.remove({
+          target: { expense: expenseId },
           params: {
             workspaceId: WorkspaceId.make(workspaceId),
             paymentId: PaymentId.make(paymentId),
@@ -2385,11 +2387,20 @@ const expenseRemovePaymentHandlers = (
     }),
 
     ConfirmedRemovePayment: () => {
-      if (wsId === undefined || model.confirmRemovePaymentId === null) return { model };
+      const expense = Remote.dataOf(model.detail);
+      if (wsId === undefined || expense === undefined || model.confirmRemovePaymentId === null)
+        return { model };
       const reason = Str.trim(model.removePaymentReason) || "Removed by user";
       return {
         model: { ...model, removingPayment: true },
-        commands: [removePaymentCommand(wsId, model.confirmRemovePaymentId, reason)],
+        commands: [
+          removePaymentCommand(
+            wsId,
+            ExpenseId.make(expense.id),
+            model.confirmRemovePaymentId,
+            reason,
+          ),
+        ],
       };
     },
 

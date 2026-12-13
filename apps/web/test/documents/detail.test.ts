@@ -134,6 +134,92 @@ describe("DocumentDetail page (Screen 11)", () => {
     expect(Detail.title(loaded.model, ctx)).toBe("ZF-2026-0011");
   });
 
+  test("stale final invoice confirmation requires review of the new proforma revision", async () => {
+    const { model, update } = loadedDetail(sampleProforma);
+    const opened = update(model, Detail.Message.OpenedDialog({ dialog: "final" }));
+    const preview = (revision: number) =>
+      Response.json(
+        Effect.runSync(
+          Schema.encodeEffect(Schema.toCodecJson(DocumentView))({
+            ...sampleProforma,
+            kind: "invoice",
+            revision,
+          }),
+        ),
+      );
+    const ready = update(
+      opened.model,
+      await runCommand({
+        commands: opened.commands,
+        fetch: () => preview(8),
+      }),
+    );
+    const confirm = async (current: Detail.Model) => {
+      const mint = update(current, Detail.Message.SubmittedFinalInvoice());
+      return update(mint.model, await runCommand({ commands: mint.commands }));
+    };
+    const first = await confirm(ready.model);
+    const headers: Array<Headers> = [];
+    const stale = update(
+      first.model,
+      await runCommand({
+        commands: first.commands,
+        fetch: (request) => {
+          headers.push(request.headers);
+          return Response.json({ _tag: "PreconditionFailed", currentRevision: 9 }, { status: 412 });
+        },
+      }),
+    );
+    expect(headers[0]?.get("if-match")).toBe('"8"');
+    expect(headers[0]?.get("idempotency-key")).toMatch(requestKeyPattern);
+    expect(stale.model.dialogPreview._tag).toBe("Loading");
+    expect(stale.model.dialogError).toContain("Review the invoice preview again");
+    expect(stale.model.pendingRequestKey).toBeNull();
+    expect(update(stale.model, Detail.Message.SubmittedFinalInvoice()).commands).toBeUndefined();
+    const refreshed = update(
+      stale.model,
+      await runCommand({
+        commands: stale.commands,
+        fetch: () => preview(9),
+      }),
+    );
+    expect(refreshed.commands).toBeUndefined();
+    const second = await confirm(refreshed.model);
+    expect(second.model.pendingRevision).toBe(9);
+    expect(second.model.pendingRequestKey).not.toBe(first.model.pendingRequestKey);
+  });
+
+  test("a lost final invoice reply keeps the confirmed preview and key on reopen", async () => {
+    const { model, update } = loadedDetail(sampleProforma);
+    const opened = update(model, Detail.Message.OpenedDialog({ dialog: "final" }));
+    const ready = update(
+      opened.model,
+      Detail.Message.LoadedDialogPreview({
+        seq: opened.model.dialogPreviewSeq,
+        data: { _tag: "Document", doc: { ...sampleProforma, kind: "invoice", revision: 8 } },
+      }),
+    );
+    const mint = update(ready.model, Detail.Message.SubmittedFinalInvoice());
+    const first = update(mint.model, await runCommand({ commands: mint.commands }));
+    const failed = update(
+      first.model,
+      await runCommand({
+        commands: first.commands,
+        fetch: () => {
+          throw new TypeError("lost reply");
+        },
+      }),
+    );
+    const closed = update(failed.model, Detail.Message.ClosedDialog());
+    const reopened = update(closed.model, Detail.Message.OpenedDialog({ dialog: "final" }));
+    expect(reopened.commands).toBeUndefined();
+    expect(reopened.model.dialogPreview).toEqual(ready.model.dialogPreview);
+    const retry = update(reopened.model, Detail.Message.SubmittedFinalInvoice());
+    expect(retry.model.pendingRequestKey).toBe(first.model.pendingRequestKey);
+    expect(retry.model.pendingRevision).toBe(8);
+    expect(retry.commands).toHaveLength(1);
+  });
+
   test("a settled proforma can issue a Final Invoice and an invoice can issue a Credit Note", () => {
     const ctx = ctxFor({ route, locale: "en" });
     const { model } = Detail.init(route, ctx);

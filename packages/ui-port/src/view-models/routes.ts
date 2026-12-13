@@ -95,7 +95,14 @@ export const SettingsSection = Schema.Literals([
 export type SettingsSection = typeof SettingsSection.Type;
 
 /** Dialogs a Document detail can open from a link (screens 11 and 13). */
-export const DocumentDialog = Schema.Literals(["issue", "payment", "send", "cancel", "correct"]);
+export const DocumentDialog = Schema.Literals([
+  "issue",
+  "payment",
+  "send",
+  "cancel",
+  "correct",
+  "final",
+]);
 export type DocumentDialog = typeof DocumentDialog.Type;
 
 export const ContactRef = Schema.TaggedStruct("Contact", { id: ContactId });

@@ -538,10 +538,22 @@ describe("documents group", () => {
       ),
     );
 
+    const preview = await postJson(`${base}/${proforma.id}/final-invoice/preview`, {
+      patch: { note: "Vyúčtování zálohy" },
+    });
+    expect(preview.status).toBe(200);
+    const { revision } = decodeDocumentKind(await preview.json());
+    const stale = await postJson(
+      `${base}/${proforma.id}/final-invoice`,
+      {},
+      { "if-match": `"${revision - 1}"` },
+    );
+    expect(stale.status).toBe(412);
+    const headers = { "idempotency-key": "fi-key-0001", "if-match": `"${revision}"` };
     const fiRes = await postJson(
       `${base}/${proforma.id}/final-invoice`,
       { patch: { note: "Vyúčtování zálohy" } },
-      { "idempotency-key": "fi-key-0001" },
+      headers,
     );
     expect(fiRes.status).toBe(201);
     const finalInvoiceBody = await fiRes.json();
@@ -553,7 +565,7 @@ describe("documents group", () => {
     const fiReplay = await postJson(
       `${base}/${proforma.id}/final-invoice`,
       { patch: { note: "Vyúčtování zálohy" } },
-      { "idempotency-key": "fi-key-0001" },
+      headers,
     );
     expect(fiReplay.status).toBe(201);
     expect(fiReplay.headers.get("idempotent-replayed")).toBe("true");

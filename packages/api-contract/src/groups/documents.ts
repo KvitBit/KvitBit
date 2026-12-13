@@ -25,7 +25,7 @@ import * as HttpApiEndpoint from "effect/http-api/HttpApiEndpoint";
 import * as HttpApiGroup from "effect/http-api/HttpApiGroup";
 import * as OpenApi from "effect/http-api/OpenApi";
 import * as Schema from "effect/Schema";
-import { RevisionedEdgeErrors } from "../edge-errors";
+import { PreconditionFailed, RevisionedEdgeErrors } from "../edge-errors";
 import {
   Accepted,
   Created,
@@ -225,10 +225,10 @@ export class DocumentsGroup extends HttpApiGroup.make("documents")
   .add(
     HttpApiEndpoint.post("issueFinalInvoice", "/:documentId/final-invoice", {
       params: DocParams,
-      headers: IdempotencyHeaders,
+      headers: WriteHeaders,
       payload: FinalInvoiceInput,
       success: Created(DocumentView),
-      error: CoreErrors,
+      error: [...CoreErrors, PreconditionFailed.schema],
     })
       .annotate(OpenApi.Summary, "Issue the final invoice for a proforma")
       .annotate(Revisioned, true),

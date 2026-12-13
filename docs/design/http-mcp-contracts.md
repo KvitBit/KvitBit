@@ -16,7 +16,7 @@ Effect spellings follow `effect@4.1.4` (`effect/http-api` in the 4.x line; core-
 | Versioning | URL prefix `/api/v1`. Breaking changes ship as `/api/v2` next to v1. Error shapes are part of the contract (ADR 0004). |
 | Wire format | JSON. Money is a decimal string (`BigDecimal` encoded), dates are `IsoDate` (`YYYY-MM-DD`, Europe/Prague), instants are ISO-8601 UTC strings. Views are the core `Schema` classes unchanged. |
 | Workspace in path | `/api/v1/workspaces/{workspaceId}/...`. The id feeds `Workspaces.enter`; it never reaches a domain method. Web URLs use the Workspace slug; the client resolves slug to id from `GET /api/v1/workspaces`. |
-| Concurrency | `ETag: "<revision>"` on every revisioned read and write. Writes that require `expectedRevision` require `If-Match`. A missing required header gives 428, a stale one gives 412. Payment recording accepts an optional target revision. |
+| Concurrency | `ETag: "<revision>"` on every revisioned read and write. Writes that require `expectedRevision` require `If-Match`. A missing required header gives 428, a stale one gives 412. Payment recording and Final Invoice issuance accept an optional target revision. |
 | Retry safety | `Idempotency-Key` header maps to `RequestOptions.requestKey`. MCP derives the key itself. |
 | Pagination | `cursor` + `limit` (1 to 100, default 50) + typed filters; response is core `Page`. Bounded collections return plain arrays. |
 | Errors | The five core `Schema.TaggedError`s keep their own status. The edge adds seven edge errors (section 3.3). |
@@ -964,8 +964,8 @@ Rules for the edge-owned administration endpoints:
 | `documents` | `cancel` | `POST {ws}/documents/{documentId}/cancel` | `Documents.cancel` | Idem | `CancelResult` | core errors |
 | `documents` | `correct` | `POST {ws}/documents/{documentId}/credit-notes` | `Documents.correct` | Idem | 201 `DocumentView` (the Credit Note) | core errors |
 | `documents` | `previewCorrection` | `POST {ws}/documents/{documentId}/credit-notes/preview` | `Documents.previewCorrection` | | `DocumentView` (the Credit Note, not saved) | core errors |
-| `documents` | `issueFinalInvoice` | `POST {ws}/documents/{documentId}/final-invoice` | `Documents.issueFinalInvoice` | Idem | 201 `DocumentView` | core errors |
-| `documents` | `previewFinalInvoice` | `POST {ws}/documents/{documentId}/final-invoice/preview` | `Documents.previewFinalInvoice` | | `DocumentView` (not saved) | core errors |
+| `documents` | `issueFinalInvoice` | `POST {ws}/documents/{documentId}/final-invoice` | `Documents.issueFinalInvoice` | Idem, optional If-Match on Proforma | 201 `DocumentView` | core errors, 412 on stale preview |
+| `documents` | `previewFinalInvoice` | `POST {ws}/documents/{documentId}/final-invoice/preview` | `Documents.previewFinalInvoice` | | `DocumentView` (unsaved, revision of the Proforma) | core errors |
 | `documents` | `send` | `POST {ws}/documents/{documentId}/deliveries` | `Documents.send` (G11 for `purpose`) | Idem | 202 `{ deliveryId, status: "queued" }` | `Conflict`, `Invalid` |
 | `documents` | `previewSend` | `POST {ws}/documents/{documentId}/deliveries/preview` | `Documents.previewSend` | | `{ purpose, to, language, subject, body?, attachments, armsReminders }` | core errors |
 | `documents` | `pdf` | `GET {ws}/documents/{documentId}/pdf?template&language&disposition` | `Documents.pdf` | | PDF bytes | `Unavailable` |
@@ -1093,9 +1093,9 @@ export class DocumentsGroup extends HttpApiGroup.make("documents")
     success: Created(DocumentView), error: CoreErrors,
   }).annotate(Revisioned, true))
   .add(HttpApiEndpoint.post("issueFinalInvoice", "/:documentId/final-invoice", {
-    params: DocParams, headers: IdempotencyHeaders,
+    params: DocParams, headers: WriteHeaders,
     payload: Schema.Struct({ patch: Schema.optional(DocumentPatch) }),
-    success: Created(DocumentView), error: CoreErrors,
+    success: Created(DocumentView), error: [...CoreErrors, PreconditionFailed.schema],
   }).annotate(Revisioned, true))
   .add(HttpApiEndpoint.post("send", "/:documentId/deliveries", {
     params: DocParams, headers: IdempotencyHeaders, payload: SendInput,

@@ -9,7 +9,6 @@ import { describeError, idempotencyHeaders, ifMatchHeaders } from "@kvitbit/ui-p
 import { formatMoney } from "@kvitbit/ui-port/format";
 import { enumKey } from "@kvitbit/ui-port/i18n";
 import type { DocumentDialog } from "@kvitbit/ui-port/view-models";
-import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
 import { Share } from "react-native";
@@ -362,17 +361,34 @@ const handleIssueFinalInvoice = Effect.fn("handleIssueFinalInvoice")(function* (
   setBusyAction("final");
   setActionError(null);
   const result = yield* fromMobilePromise(() =>
-    runMutation(`documents.issueFinalInvoice:${doc.id}`, payload, (api, key) =>
-      api.documents.issueFinalInvoice({
-        params: { workspaceId: workspace.id, documentId: doc.id },
-        headers: idempotencyHeaders(key),
-        payload,
-      }),
+    runMutation(
+      `documents.issueFinalInvoice:${doc.id}`,
+      { revision: preview.value.revision },
+      (api, key) =>
+        api.documents.issueFinalInvoice({
+          params,
+          headers: { ...ifMatchHeaders(preview.value.revision), ...idempotencyHeaders(key) },
+          payload,
+        }),
     ),
   );
   setBusyAction(null);
   if (result._tag === "Err") {
-    reportError(requestErrorText(result.error, i18n));
+    if (describeError(result.error).staleRevision) {
+      reloadDocument();
+      reportError(
+        local({
+          cs: "Zálohová faktura se změnila. Před vystavením znovu zkontrolujte náhled faktury.",
+          en: "The proforma changed. Review the invoice preview again before issuing.",
+          pl: "Pro forma uległa zmianie. Przed wystawieniem ponownie sprawdź podgląd faktury.",
+          sk: "Zálohová faktúra sa zmenila. Pred vystavením znova skontrolujte náhľad faktúry.",
+          uk: "Проформа змінилася. Перед виставленням ще раз перегляньте рахунок.",
+          vi: "Hóa đơn tạm tính đã thay đổi. Hãy kiểm tra lại hóa đơn trước khi phát hành.",
+        }),
+      );
+    } else {
+      reportError(requestErrorText(result.error, i18n));
+    }
     return;
   }
   reloadDocument();
@@ -432,6 +448,7 @@ const handleCreateCreditNote = Effect.fn("handleCreateCreditNote")(function* (
 
 const handleRemovePayment = Effect.fn("handleRemovePayment")(function* (
   context: DetailActionContext,
+  doc: DocumentView,
   paymentId: PaymentId,
   reason: string,
 ) {
@@ -453,6 +470,7 @@ const handleRemovePayment = Effect.fn("handleRemovePayment")(function* (
   const result = yield* fromMobilePromise(() =>
     run((api) =>
       api.payments.remove({
+        target: { document: doc.id },
         params: { workspaceId: workspace.id, paymentId },
         payload: { reason },
       }),
@@ -485,7 +503,7 @@ const handleSendEmail = Effect.fn("handleSendEmail")(function* (
     reportError,
     reloadDocument,
   } = context;
-  const { t } = i18n;
+  const { local } = i18n;
   setBusyAction("send");
   setActionError(null);
   const payload = sendPayload(values);
@@ -505,7 +523,16 @@ const handleSendEmail = Effect.fn("handleSendEmail")(function* (
   }
   setActiveDialog(null);
   reloadDocument();
-  overlay.toast(t("documents.send.sent", { email: Arr.join(values.to, ", ") }));
+  overlay.toast(
+    local({
+      cs: "E-mail byl zařazen k odeslání.",
+      en: "Email queued for delivery.",
+      pl: "E-mail dodano do kolejki wysyłki.",
+      sk: "E-mail bol zaradený na odoslanie.",
+      uk: "Лист поставлено в чергу на надсилання.",
+      vi: "Email đã được đưa vào hàng đợi gửi.",
+    }),
+  );
 }, runFeatureEffect);
 
 const handleCreateShareLink = Effect.fn("handleCreateShareLink")(function* (

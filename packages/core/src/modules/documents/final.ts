@@ -37,6 +37,7 @@ import { orUnavailable } from "../../shared/errors";
 import { fxDryRun } from "../../shared/fx";
 import { withIdempotency } from "../../shared/idempotency";
 import { newId } from "../../shared/ids";
+import { checkRevision } from "../../shared/revision";
 import { CoreStore } from "../../store/CoreStore";
 import type { DocumentSpec, LineSpec } from "./compose";
 import { applyPatch, compose, specFromRecord } from "./compose";
@@ -205,7 +206,7 @@ export const issueFinalInvoice = Effect.fn("issueFinalInvoice")(
     caller: Caller,
     proformaId: DocumentId,
     input?: { readonly patch?: DocumentPatch },
-    opts?: RequestOptions,
+    opts?: RequestOptions & { readonly expectedRevision?: number },
   ) {
     const { workspaceId } = yield* authorizeInWorkspace(caller, "document.finalInvoice");
     return yield* withIdempotency(
@@ -226,6 +227,8 @@ export const issueFinalInvoice = Effect.fn("issueFinalInvoice")(
         const repo = yield* DocumentsRepo;
         const { today, at } = yield* now;
         const proforma = yield* repo.lock(workspaceId, proformaId);
+        if (opts?.expectedRevision !== undefined)
+          yield* checkRevision(proforma, opts.expectedRevision);
         const spec = yield* plan(proforma, input?.patch, true);
         const id = yield* newId(DocumentIdSchema.make);
         const composed = yield* compose(caller, workspaceId, spec, { today });
@@ -290,7 +293,14 @@ export const previewFinalInvoice = Effect.fnUntraced(
         const row = newDraftRecord(id, workspaceId, composed, at);
         // D15: fails like issue would (series exhausted), then rolls the row and allocation back.
         yield* rolledBack(withDraftRow(row, () => numbered(workspaceId, id, composed)));
-        return yield* viewOf(withSettlement({ ...row, links: finalLinks(proforma, spec) }));
+        // This unsaved preview carries the source revision for conditional issuance.
+        return yield* viewOf(
+          withSettlement({
+            ...row,
+            revision: proforma.revision,
+            links: finalLinks(proforma, spec),
+          }),
+        );
       }),
     );
   },

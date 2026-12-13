@@ -916,6 +916,11 @@ const removePaymentCopy = {
   },
 } satisfies Readonly<Record<string, LocalCopy>>;
 
+function paymentRemovalReason(input: string, local: I18n["local"]) {
+  const reason = Str.trim(input);
+  return reason === "" ? local(removePaymentCopy.defaultReason) : reason;
+}
+
 function useRemoveExpensePayment(
   context: ExpenseMutationContext,
   paymentsRemote: Pick<RemoteHandle<unknown>, "reload">,
@@ -923,6 +928,7 @@ function useRemoveExpensePayment(
   setRemoveReason: (reason: string) => void,
 ) {
   const {
+    expenseId,
     writable,
     workspace,
     i18n: { t, text, local },
@@ -935,7 +941,7 @@ function useRemoveExpensePayment(
     (paymentId: PaymentId) =>
       runFeatureEffect(
         Effect.gen(function* () {
-          if (!writable) return;
+          if (!writable || expenseId === null) return;
           const confirmed = yield* fromMobilePromise(() =>
             overlay.confirm({
               title: local(removePaymentCopy.title),
@@ -946,13 +952,11 @@ function useRemoveExpensePayment(
             }),
           );
           if (!confirmed) return;
-          const reason =
-            Str.trim(removeReason) === ""
-              ? local(removePaymentCopy.defaultReason)
-              : Str.trim(removeReason);
+          const reason = paymentRemovalReason(removeReason, local);
           const res = yield* fromMobilePromise(() =>
             api.run((client) =>
               client.payments.remove({
+                target: { expense: expenseId },
                 params: { workspaceId: workspace.id, paymentId },
                 payload: { reason },
               }),
@@ -971,6 +975,7 @@ function useRemoveExpensePayment(
     [
       api,
       detailRemote,
+      expenseId,
       local,
       overlay,
       paymentsRemote,

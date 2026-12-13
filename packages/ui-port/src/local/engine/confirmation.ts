@@ -27,7 +27,13 @@ const field = (value: OnlineCall["request"], key: string): OnlineCall["request"]
 const documentOf = (call: OnlineCall) => {
   const id =
     call.group === "payments"
-      ? field(field(field(call.request, "payload"), "target"), "document")
+      ? field(
+          field(
+            call.endpoint === "remove" ? call.request : field(call.request, "payload"),
+            "target",
+          ),
+          "document",
+        )
       : field(field(call.request, "params"), "documentId");
   return Predicate.isString(id) ? id : null;
 };
@@ -43,6 +49,12 @@ const refresh = Effect.fn("LocalEngine.refreshConfirmation")(function* (
   const memberships = yield* client.myWorkspaces.listMine().pipe(Effect.mapError(toUiError));
   if (!Arr.some(memberships, (workspace) => workspace.id === workspaceId))
     return yield* NotFound.make({ entity: "Workspace", id: workspaceId });
+  if (
+    call.group === "payments" &&
+    call.endpoint === "remove" &&
+    field(call.request, "target") === undefined
+  )
+    return yield* Effect.fail(UiError.unexpected());
   const id = documentOf(call);
   if (id === null) return call;
   const current = yield* engine.remote.get(workspaceId, "documents", id);

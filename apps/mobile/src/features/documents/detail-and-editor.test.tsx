@@ -223,6 +223,8 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
   const root = clientRoot();
   let server: ReturnType<typeof Bun.serve>;
   let wireDoc = makeWireDoc();
+  const paymentId = "01930000-0000-7000-8000-000000000501";
+  let finalRevision = 7;
   let conflictRead: (() => Promise<Response>) | null = null;
   let calls: Array<{
     method: string;
@@ -313,10 +315,26 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
               armsReminders: body.reminders === true,
             });
           }
+          if (Str.endsWith("/final-invoice/preview")(url.pathname)) {
+            return Response.json(
+              makeWireDoc({
+                kind: "invoice",
+                number: null,
+                status: "draft",
+                revision: finalRevision,
+              }),
+            );
+          }
           const kind = Str.endsWith("/credit-notes/preview")(url.pathname)
             ? "credit_note"
             : "invoice";
           return Response.json(makeWireDoc({ kind, number: null, status: "draft" }));
+        }
+        if (req.method === "POST" && Str.endsWith("/deliveries")(url.pathname)) {
+          return Response.json(
+            { deliveryId: "01930000-0000-7000-8000-000000000701", status: "queued" },
+            { status: 202 },
+          );
         }
         if (Str.endsWith("/reports/receivables")(url.pathname)) {
           const outstanding = { amount: "100", currency: "EUR" };
@@ -422,7 +440,7 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
         if (req.method === "GET" && Str.endsWith(`/documents/${DOC_ID}/payments`)(url.pathname)) {
           return Response.json([
             {
-              id: "01930000-0000-7000-8000-000000000501",
+              id: paymentId,
               revision: 1,
               target: { document: DOC_ID },
               amount: { amount: "1210", currency: "EUR" },
@@ -433,6 +451,9 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
               createdAt: "2026-11-21T10:00:00.000Z",
             },
           ]);
+        }
+        if (req.method === "POST" && Str.endsWith(`/payments/${paymentId}/remove`)(url.pathname)) {
+          return new Response(null, { status: 204 });
         }
         if (req.method === "POST" && Str.endsWith("/payments")(url.pathname)) {
           if (dropNext === url.pathname) {
@@ -465,6 +486,14 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
           req.method === "POST" &&
           Str.endsWith(`/documents/${DOC_ID}/final-invoice`)(url.pathname)
         ) {
+          if (dropNext === url.pathname) {
+            dropNext = null;
+            finalRevision += 1;
+            return Response.json(
+              { _tag: "PreconditionFailed", currentRevision: finalRevision },
+              { status: 412 },
+            );
+          }
           return Response.json(
             makeWireDoc({ id: FINAL_ID, kind: "invoice", number: "2026-0099" }),
             { status: 201 },
@@ -690,6 +719,7 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
     holdCreate = null;
     templateTerms = null;
     wireDoc = makeWireDoc();
+    finalRevision = 7;
     mockParams = { id: DOC_ID };
   });
 
@@ -898,6 +928,9 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
         purpose,
         reminders: purpose === "document" ? true : undefined,
       });
+      await click("send-email-submit");
+      await waitFor(() => overlay.toasts.length > 0, "queued delivery");
+      expect(overlay.toasts).toEqual(["Email queued for delivery."]);
     },
   );
 
@@ -977,6 +1010,60 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
       "final invoice issued and navigated",
     );
     expect(Arr.some(pushed, (href) => Str.includes(FINAL_ID)(href))).toBe(true);
+  });
+
+  test("document payment removal keeps the local target out of the request body", async () => {
+    mockParams = { id: DOC_ID, tab: "payments" };
+    await show(<DocumentDetailScreen />);
+    const button = `remove-payment-${paymentId}`;
+    await waitFor(() => root.container().querySelector(`[data-testid="${button}"]`) !== null);
+    await click(button);
+    await change("remove-payment-reason", "Duplicate entry");
+    await click("remove-payment-submit");
+    await waitFor(() => overlay.toasts.includes("Deleted"), "payment removed");
+    const removal = Arr.findLast(calls, (c) =>
+      Str.endsWith(`/payments/${paymentId}/remove`)(c.path),
+    );
+    expect(Option.getOrThrow(removal).body).toEqual({ reason: "Duplicate entry" });
+  });
+
+  test("a stale final invoice requires a fresh preview and confirmation", async () => {
+    await show(<DocumentDetailScreen />);
+    await waitFor(
+      () => root.container().querySelector('[data-testid="detail-action-final"]') !== null,
+    );
+    const path = `/api/v1/workspaces/${WS_ID}/documents/${DOC_ID}/final-invoice`;
+    const attempts = () => Arr.filter(calls, (call) => call.path === path);
+    const confirm = spyOn(overlay, "confirm");
+    try {
+      dropNext = path;
+      await click("detail-action-final");
+      await waitFor(() => overlay.toasts.length > 0, "stale preview rejected");
+      expect(overlay.toasts[0]).toContain("Review the invoice preview again");
+      expect(attempts()).toHaveLength(1);
+      expect(attempts()[0]?.ifMatch).toBe('"7"');
+      expect(attempts()[0]?.key).toBeTruthy();
+      expect(pushed).toHaveLength(0);
+
+      overlay.answer = false;
+      await click("detail-action-final");
+      await waitFor(() => confirm.mock.calls.length === 2, "fresh confirmation");
+      expect(Arr.filter(calls, (call) => call.path === `${path}/preview`)).toHaveLength(2);
+      expect(attempts()).toHaveLength(1);
+
+      overlay.answer = true;
+      await click("detail-action-final");
+      await waitFor(
+        () => Arr.some(pushed, (href) => Str.includes(FINAL_ID)(href)),
+        "issued after review",
+      );
+      expect(attempts()).toHaveLength(2);
+      expect(attempts()[1]?.ifMatch).toBe('"8"');
+      expect(attempts()[1]?.key).toBeTruthy();
+      expect(attempts()[1]?.key).not.toBe(attempts()[0]?.key);
+    } finally {
+      confirm.mockRestore();
+    }
   });
 
   const openInvoiceActions = async (
@@ -2022,7 +2109,8 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
     await openPaymentForm();
     offline = true;
     await submitPayment("63");
-    await waitFor(draftSaved, "offline draft");
+    // Allow the online check to finish before looking for the local draft.
+    await waitForRender({ check: draftSaved, label: "offline draft", attempts: 750 });
     expect(paymentInput("amount")).toBe("63");
     offline = false;
     await openPaymentForm();

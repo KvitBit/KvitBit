@@ -226,6 +226,7 @@ const CopyTable: Copy<
   | "dlgRemovePaySubmit"
   | "dlgFinalTitle"
   | "dlgFinalBody"
+  | "dlgFinalStale"
   | "dlgFinalSubmit"
   | "dlgIssueTitle"
   | "dlgIssueBody"
@@ -347,6 +348,7 @@ const CopyTable: Copy<
     dlgRemovePaySubmit: "Odebrat platbu",
     dlgFinalTitle: "Vystavit vyúčtovací fakturu",
     dlgFinalBody: "Vystaví konečnou fakturu k této záloze a odečte zaplacené zálohy (§37a).",
+    dlgFinalStale: "Záloha se změnila. Před vystavením znovu zkontrolujte náhled faktury.",
     dlgFinalSubmit: "Vystavit vyúčtovací fakturu",
     dlgIssueTitle: "Vystavit koncept",
     dlgIssueBody: "Konceptu bude přiděleno číslo z číselné řady a doklad bude vystaven.",
@@ -468,6 +470,7 @@ const CopyTable: Copy<
     dlgRemovePaySubmit: "Remove payment",
     dlgFinalTitle: "Issue final invoice",
     dlgFinalBody: "Issues the final invoice for this proforma and deducts paid advances (§37a).",
+    dlgFinalStale: "The proforma changed. Review the invoice preview again before issuing.",
     dlgFinalSubmit: "Issue final invoice",
     dlgIssueTitle: "Issue draft",
     dlgIssueBody: "Assigns the next number from the numbering series and issues this document.",
@@ -590,6 +593,7 @@ const CopyTable: Copy<
     dlgFinalTitle: "Wystaw fakturę końcową",
     dlgFinalBody:
       "Wystawia fakturę końcową do tej faktury proforma i odlicza wpłacone zaliczki (§37a).",
+    dlgFinalStale: "Pro forma uległa zmianie. Przed wystawieniem ponownie sprawdź podgląd faktury.",
     dlgFinalSubmit: "Wystaw fakturę końcową",
     dlgIssueTitle: "Wystaw wersję roboczą",
     dlgIssueBody: "Dokument otrzyma kolejny numer z serii numeracji i zostanie wystawiony.",
@@ -712,6 +716,8 @@ const CopyTable: Copy<
     dlgFinalTitle: "Vystaviť vyúčtovaciu faktúru",
     dlgFinalBody:
       "Vystaví vyúčtovaciu faktúru k tejto zálohovej faktúre a odpočíta uhradené zálohy (§37a).",
+    dlgFinalStale:
+      "Zálohová faktúra sa zmenila. Pred vystavením znova skontrolujte náhľad faktúry.",
     dlgFinalSubmit: "Vystaviť vyúčtovaciu faktúru",
     dlgIssueTitle: "Vystaviť koncept",
     dlgIssueBody: "Konceptu sa pridelí číslo z číselného radu a doklad sa vystaví.",
@@ -835,6 +841,7 @@ const CopyTable: Copy<
     dlgFinalTitle: "Виставити підсумковий рахунок",
     dlgFinalBody:
       "Виставляє підсумковий рахунок до цієї проформи та вираховує вже сплачені аванси (§37a).",
+    dlgFinalStale: "Проформа змінилася. Перед виставленням ще раз перегляньте рахунок.",
     dlgFinalSubmit: "Виставити підсумковий рахунок",
     dlgIssueTitle: "Виставити чернетку",
     dlgIssueBody:
@@ -958,6 +965,7 @@ const CopyTable: Copy<
     dlgFinalTitle: "Phát hành hóa đơn quyết toán",
     dlgFinalBody:
       "Phát hành hóa đơn quyết toán cho hóa đơn chiếu lệ này và khấu trừ các khoản tạm ứng đã thanh toán (§37a).",
+    dlgFinalStale: "Hóa đơn tạm tính đã thay đổi. Hãy xem lại bản xem trước trước khi phát hành.",
     dlgFinalSubmit: "Phát hành hóa đơn quyết toán",
     dlgIssueTitle: "Phát hành bản nháp",
     dlgIssueBody: "Chứng từ sẽ được cấp số tiếp theo trong dãy đánh số và được phát hành.",
@@ -1330,7 +1338,9 @@ const executeIdempotentWrite = (
       return writeCorrect(model, base, ws, route, headers, locale);
     }
     case "final":
-      return writeFinal(base, ws, route, headers, locale);
+      return model.pendingRevision === null
+        ? { model: { ...model, busy: false } }
+        : writeFinal(base, ws, route, headers, model.pendingRevision, locale);
     case "issue": {
       return writeIssue(model, base, ws, route, headers, locale);
     }
@@ -1658,6 +1668,7 @@ const writeFinal = (
   ws: NonNullable<PageContext["workspace"]>,
   route: Route,
   headers: ReturnType<typeof idempotencyHeaders>,
+  revision: number,
   locale: PageContext["locale"],
 ): PageReturn<Model, Message> => ({
   model: base,
@@ -1668,7 +1679,7 @@ const writeFinal = (
       (c) =>
         c.documents.issueFinalInvoice({
           params: { workspaceId: ws.id, documentId: route.id },
-          headers,
+          headers: { ...headers, ...ifMatch(revision) },
           payload: {},
         }),
       (finalInv): Message =>
@@ -1716,6 +1727,16 @@ const writeIssue = (
   };
 };
 
+const confirmedRevision = (
+  model: Model,
+  action: PendingWriteKind,
+  bundle: typeof DetailBundle.Type | undefined,
+) => {
+  if (action === "issue" || action === "payment") return bundle?.doc.revision ?? null;
+  const preview = Remote.dataOf(model.dialogPreview);
+  return action === "final" && preview?._tag === "Document" ? preview.doc.revision : null;
+};
+
 const startIdempotentWrite = (
   model: Model,
   action: PendingWriteKind,
@@ -1742,8 +1763,7 @@ const startIdempotentWrite = (
       dialogError: null,
       pendingAction: action,
       // Key generation and retries can outlive the revision the user confirmed.
-      pendingRevision:
-        action === "issue" || action === "payment" ? (bundle?.doc.revision ?? null) : null,
+      pendingRevision: confirmedRevision(model, action, bundle),
     },
     commands: [
       mintRequestKeyCommand(`MintKey_${action}`, (key) => Message.GotRequestKey({ action, key })),
@@ -1994,16 +2014,18 @@ const detailActionHandlers = (
 const onClosedDialog = (model: Model, ws: PageContext["workspace"]) =>
   model.busy
     ? { model }
-    : requestDialogPreview(
-        {
-          ...model,
-          activeDialog: null,
-          dialogError: model.pendingAction === null ? null : model.dialogError,
-          removingPaymentId: null,
-        },
-        ws,
-        false,
-      );
+    : model.pendingAction === "final"
+      ? { model: { ...model, activeDialog: null } }
+      : requestDialogPreview(
+          {
+            ...model,
+            activeDialog: null,
+            dialogError: model.pendingAction === null ? null : model.dialogError,
+            removingPaymentId: null,
+          },
+          ws,
+          false,
+        );
 
 const onChangedPayMethod = (
   model: Model,
@@ -2045,6 +2067,12 @@ const onActionFailed = (
     pendingAction: keep ? model.pendingAction : null,
     pendingRevision: keep ? model.pendingRevision : null,
   };
+  if (failure.staleRevision && model.activeDialog === "final")
+    return requestDialogPreview(
+      { ...next, dialogError: txt(ctx.locale, "dlgFinalStale") },
+      ctx.workspace,
+      false,
+    );
   if (failure.staleRevision && model.activeDialog === "payment" && ctx.workspace !== null)
     return reloadDetail(next, ctx.workspace.id, model.route.id, "networkFirst");
   return {
@@ -2148,6 +2176,7 @@ const onOpenedDialog = (
   if (dlg === null || !canOpen(dlg)) return { model };
   if (dlg === "payment" && ws !== null && model.pendingAction === null)
     return openPayment(model, ws.id);
+  if (model.pendingAction === "final") return { model: { ...model, activeDialog: dlg } };
   if (model.pendingAction === dlg)
     return requestDialogPreview({ ...model, activeDialog: dlg }, ws, false);
   return requestDialogPreview(
@@ -2234,6 +2263,7 @@ const onSubmittedRemovePayment = (
         "RemovePayment",
         (c) =>
           c.payments.remove({
+            target: { document: model.route.id },
             params: { workspaceId: ws.id, paymentId },
             payload: { reason },
           }),
