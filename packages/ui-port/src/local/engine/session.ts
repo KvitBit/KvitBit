@@ -113,6 +113,8 @@ const forgetUser = (engine: Engine) =>
     [
       Ref.set(engine.user, Option.none()),
       Ref.set(engine.ephemeral, false),
+      Effect.sync(() => engine.queryIndexes.clear()),
+      Ref.set(engine.coverage, new Map()),
       Ref.set(engine.active, new Set<string>()),
     ],
     { concurrency: 1, discard: true },

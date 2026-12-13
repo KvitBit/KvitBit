@@ -1,6 +1,6 @@
 ---
 name: verify-local-outbox
-description: Model-check the local-first store (ADR-0014) with three TLC models and replay their traces on the real LocalEngine. LocalOutbox covers per-aggregate FIFO and create-before-edit, request-key reuse and the 22 h Unconfirmed cutoff, If-Match and 412 → Stale, lost replies that never apply twice, the PendingSync guard, and multi-tab Web Lock exclusion, crashes and read-through without locks. LocalCache covers push leadership, reconnect catch-up, contentless nudges, the change-feed checkpoint CAS, cursor_mismatch resync, and the session-loss and sign-out wipes. LocalSession covers the session boundary, including delayed push replies, lost-session retention (stamp once, clamp a clock set back, sweep sites), retiring another user's outbox at sign-in, the signedOut and activated notices and their session epochs, Unauthorized writes without a user, and shared-device sessions that store nothing. Use before merging any change to packages/ui-port/src/local/{outbox,cache,memory,ports}.ts, packages/ui-port/src/local/engine/{drain,writes,intents,context,sync,revoke,session,layer,reads,lookups,push,tracking}.ts, or formal/local-outbox/**.
+description: Model-check the local-first store (ADR-0014) with three TLC models and replay their traces on the real LocalEngine. LocalOutbox covers per-aggregate FIFO and create-before-edit, request-key reuse and the 22 h Unconfirmed cutoff, If-Match and 412 → Stale, lost replies that never apply twice, the PendingSync guard, and multi-tab Web Lock exclusion, crashes and read-through without locks. LocalCache covers push leadership, reconnect catch-up, contentless nudges, the change-feed checkpoint CAS, cursor_mismatch resync, and the session-loss and sign-out wipes. LocalSession covers the session boundary, including delayed push replies, lost-session retention (stamp once, clamp a clock set back, sweep sites), retiring another user's outbox at sign-in, the signedOut and activated notices and their session epochs, Unauthorized writes without a user, and shared-device sessions that store nothing. Use before merging any change to packages/ui-port/src/local/{outbox,cache,memory,ports}.ts, packages/ui-port/src/local/engine/{drain,writes,intents,context,sync,backfill,revoke,session,layer,reads,lookups,push,tracking}.ts, or formal/local-outbox/**.
 ---
 
 # Verify the local-first outbox and cache
@@ -32,7 +32,7 @@ There are nine checks:
 - **`local-outbox.model`** is a bounded TLC model of the outbox reducer and drainer: one step per outbox transaction or network event.
 - **`local-outbox.replay`** asks TLC for the shortest trace to each of 11 witness predicates. It plays each trace on the real `LocalEngine` with two in-memory tabs and compares the real state with the model's after every step.
 - **`local-cache.model`** is a bounded TLC model of the cache, its feed checkpoint and the session end: one step per engine fiber between two remote calls.
-- **`local-cache.replay`** checks 15 cache traces at each step and four push traces at the boundaries of complete pulls.
+- **`local-cache.replay`** checks 15 cache traces at each step and four push traces at the boundaries of complete pulls. It also enumerates an edit, deletion or expiry before, during and after a resumed expense detail batch.
 - **`local-session.model`** is a bounded TLC model of the session boundary (`LocalSession.tla`) with two users and several sign-ins: one step per engine entry point.
 - **`local-retention.model`** checks the same spec with one user over 8 days and a clock set back: the retention clock, clamps and sweeps.
 - **`local-resume.model`** checks it with one user and two sign-ins over 8 days, so `activate`'s sweep and `resume` run after a retention ended.
@@ -55,6 +55,7 @@ Covered files (`formal/manifest.json` holds their sha256):
 - `packages/ui-port/src/local/ports.ts` and `engine/{push,tracking,layer}.ts` cover `subscribeChanges`, foreground changes, lock acquisition, the catch-up pull, the sliding nudge queue, session restarts and workspace revocation.
 - `packages/ui-port/src/local/engine/lookups.ts` checks session and Workspace access before returning or storing lookup replies. The cache replay also exercises revocation while a lookup is in flight.
 - `packages/ui-port/src/local/engine/reads.ts` covers the warm record return in `getThrough` and the foreground list and record replay cases.
+- `packages/ui-port/src/local/engine/backfill.ts`: `Backfill.batch` commits the next list cursor and remaining ids with the page or detail records. A raced detail batch is dropped entirely. The replay covers the checkpoint and session boundary for a single resumed batch. TLC does not model pagination, query indexes, quota, or eventual completion.
 - `packages/ui-port/src/local/engine/sync.ts`: `pull`, `invalidateWorkspace`, `followFeed`, `applyPage`, `refetch`, `rehydrate`.
 - `packages/ui-port/src/local/engine/{revoke,session,layer}.ts`: `sessionLost`, `wipeCaches`, `stampScopes`, `sweepExpired`, `withListed`, `nextEpoch` and `markBoundary` (the origin's session epoch), `activate` (adopt, sweep, retire, resume or wipe the own cache), `onActivated` (`resumeUser`, or `wipeUserCaches` for a shared-device session), `onSignedOut`, `pause`, `signOut` (count, then drop under the admission lock; a shared-device session stamps instead), `freshNotice` and `onSessionNotice` (under the activation permit), `onNotice`, `tick`.
 - `packages/ui-port/src/local/outbox.ts` also holds the retention rules the session model checks: `retentionExpired`, `clampCreated`, `resumeAfterSignIn`, `RETAIN_AFTER_LOSS_MS` (72 h) and `RETAIN_AFTER_NEWEST_MS` (168 h).
@@ -411,6 +412,104 @@ Commit verification and digest updates separately from product fixes.
 - At `aaaabc5af` the models, mutants and replays remain in sync at the [base bounds](#bounds) after integrating queued expense edits. Payment removals verify the parent on the server and use the same aggregate guard as payment recording. Regression tests cover the dependency checks and draft retention outside TLC.
 
 - In sync at `8d48ac12a` for the base outbox, cache and session models, variants and replays. A feed reset still deletes all server rows and the checkpoint. Unsubmitted payment fields live outside the modeled server records and outbox. Session wipes still remove them. In a disposable copy skipping the reset failed `W_MismatchResync`. Using a full wipe instead failed the draft reconnect test. Removing the activation wait failed the concurrent open test. Draft retention and online preflight have regression tests, outside the TLC bounds.
+
+- At `e02ad1659` all nine PR checks remain in sync with queued expense
+  and price list edits. The cache replay retains both the online switch
+  for drain steps and the backfill interleavings. Coverage reads share
+  the scope database with record confirmations but leave the outbox and
+  confirmations untouched. The models and PR bounds are unchanged.
+
+- At `3520dd370` the outbox, cache and session models and replays, retention,
+  resume and sign-ins remain in sync after merging `15ed5d702`. Both parents'
+  covered files remain tracked. The template overlay rechecks availability
+  after reading pending edits. A delayed outbox read test covers this timing
+  outside the models. The queue, checkpoint and session rules are unchanged.
+
+- At `b1aced835` the cache and session models and replays, retention, resume,
+  sign-ins and outbox checks remain in sync. Snapshot removals can finish
+  across same-user activations without admitting stale positive replies.
+  This uses the existing cache wipe and leaves modeled session and outbox
+  transitions intact. Peer activation tests cover the snapshot timing.
+
+- At `80f341d0c` the cache and session models and replays remain in sync.
+  The lookup read rechecks the marker and cleanup serializes marker updates
+  with the existing admission lock. Neither changes checkpoint, session or
+  outbox transitions. The delayed lookup regression covers the read race.
+
+- At `3e442176c` the cache and session models and replays, retention, resume,
+  sign-ins and outbox checks remain in sync. Failed snapshot redaction retries
+  the existing cache-only wipe without changing outbox or session transitions.
+  The separate workspace marker, peer warning and offline read block are outside
+  TLC and covered by the two-tab deletion regression in `views.test.ts`.
+
+- Sync commit `fb5823a97` integrates the atomic coverage read from
+  `d4eb02d95` with saved views. Updated the cache replay to retain the
+  view invalidation cases alongside the resumed detail cases. The cache,
+  session, retention, resume and sign-ins models, outbox replay and session
+  replay remain in sync. The read observes one committed cache state without
+  changing durable rows, session boundaries or outbox transitions. The
+  rehydration checkpoint retains the server view version. UI readiness and
+  storage exhaustion are outside TLC. Tests deliver a delayed eviction or
+  repair both before and after restoring only the same cursor.
+
+- In sync at `ba16a7ae2` for the cache and session models and replays,
+  retention, resume and sign-ins. Eviction notices carry only a failure
+  category and cannot authorize reads. Rechecking the checkpoint during
+  status publication does not change durable cache or session transitions.
+  The models do not check the displayed warning. Lookup tests interleave
+  maintenance before and after the wipe and deliver the notice to a peer.
+
+- In sync at `0b404657f` for `local-cache.model` and `local-cache.replay`.
+  Lookup quota recovery uses the same generation and session guards for
+  an empty snapshot. It advances no feed cursor and changes no outbox rows.
+  The model does not simulate storage exhaustion. Adapter tests inject
+  quota after completed backfill and the maintenance test rejects both
+  lookup commits to exercise the last-resort wipe and subsequent recovery.
+
+- Sync commit `9d81450cb` integrates #723. The cache replay is updated to
+  exercise both lookup revocation and resumed detail batches. The cache,
+  session, retention, resume and sign-ins models and the session replay
+  remain in sync. Lookup snapshot generations apply only to lookup records.
+  Backfill progress compares the previous collection marker in the same
+  transaction as the page or detail batch. Neither guard changes session
+  epochs or the outbox protocol.
+
+- Sync commit `df49c2433`. Cache and session models and replays, retention,
+  resume and sign-ins remain in sync after integrating the operation policy
+  from #709. The site request guard in the shared layer is independent of
+  the per-engine query indexes and coverage state.
+
+- Sync commit `ba7d620e6`. Cache and session models and replays remain in sync
+  at PR bounds. Resume rebuilds denied coverage from the existing revocation
+  epoch comparison. The peer activation regression caught the disappearing
+  warning and checks its release after a newer activation. This observation
+  is outside the models and changes no durable transition.
+
+- Sync commit `e7ffa4945`. The cache and session models and replays, retention,
+  resume and sign-in checks remain in sync at their PR bounds. A delayed feed
+  response after peer revocation used to replace denied with incomplete. The
+  two-tab push regression failed before the fix and now checks both the late
+  response and the following tick. Serializing shell updates changes no durable
+  transition. TLC does not model the displayed status.
+
+- Sync commit `4c2baf97c`. In sync with `local-cache.model`, `local-cache.replay`,
+  `local-session.model` and `local-session.replay` at the PR bounds. Reads prefer
+  a fresh complete projection to a stale exact page. An accepted peer denial now
+  also changes the follower's displayed coverage. The epoch and user guards,
+  checkpoint comparisons and durable session transitions are unchanged. The push
+  test checks the displayed status before and after the current denial, outside TLC.
+
+- Sync commit `8c0811f55` (issue #710, compared with `1a2e5d672`). Updated
+  `local-cache.replay` to enumerate an edit, deletion and session expiry before,
+  during and after a resumed expense detail read. Removing the guard that drops
+  a batch when its feed checkpoint moved made the deletion during a read fail.
+  All nine cases passed again after restoration.
+- In sync at the existing PR bounds: `local-cache.model`, `local-session.model`,
+  `local-retention.model`, `local-resume.model`, `local-signins.model` and
+  `local-session.replay`. The reserved progress row shares collection invalidation
+  and session cleanup. Status and query indexes add no durable session state.
+  The models do not establish progress under repeated invalidation, storage capacity,
+  query equivalence or adapter performance. Adapter and query tests cover examples.
 
 - At `8a1ccd1cc`, the outbox, cache, session, retention, resume and sign-in models and the three replays remain in sync after merging template and notification writes. Template followers use the template aggregate. Only single notification acknowledgements can drain as revisionless non-create writes. Removing that exception in a disposable copy failed the lost-response acknowledgement test and restoring it passed. Models, mutants and replays passed at the [base bounds](#bounds).
 

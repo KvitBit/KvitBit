@@ -10,7 +10,8 @@ import type * as Schema from "effect/Schema";
 import { UiError } from "../../api/errors";
 import { CachePlanner } from "../cache";
 import type { ScopeStorage } from "../ports";
-import { projectList } from "../projection";
+import { type ProjectedPages, projectList, projectPages } from "../projection";
+import { LocalQuery } from "../query";
 import {
   type CachedCollection,
   type CachedList,
@@ -121,15 +122,22 @@ const refresh = Effect.fn("LocalEngine.refresh")(function* (
 });
 
 const localList = Effect.fn("LocalEngine.localList")(
-  function* <C extends CachedCollection>(request: ListRequest<C>, opened: Opened, key: string) {
-    if (Option.isNone(opened)) return Option.none();
+  function* <C extends CachedCollection>(
+    engine: Engine,
+    request: ListRequest<C>,
+    opened: Opened,
+    key: string,
+  ) {
+    if (Option.isNone(opened) || (request.localOffset ?? 0) > 0) return Option.none();
     const storage = opened.value[1];
     const exact = yield* storage.readList(request.collection, key);
     if (Option.isSome(exact)) return exact;
     const canonical = CachePlanner.listKey(CachePlanner.defaultQuery(request.collection));
     if (key === canonical) return Option.none();
     const page = yield* storage.readList(request.collection, canonical);
-    return Option.flatMap(page, (list) =>
+    const now = yield* engine.clock.now;
+    const usable = Option.filter(page, (list) => CachePlanner.isListFresh(list, now));
+    return Option.flatMap(usable, (list) =>
       Option.map(projectList(request.collection, request.query, list), (body) => ({
         ...list,
         body,
@@ -147,9 +155,40 @@ const localList = Effect.fn("LocalEngine.localList")(
 );
 
 interface ListAnswer {
+  readonly stale?: boolean;
   readonly body: Schema.Json;
+  readonly nextLocalOffset?: number;
   readonly source: ReadSource;
 }
+
+const localProjection = Effect.fn("LocalEngine.localProjection")(function* <
+  C extends CachedCollection,
+>(engine: Engine, request: ListRequest<C>, opened: Opened) {
+  if (
+    Option.isNone(opened) ||
+    request.policy === "serverOnly" ||
+    ("cursor" in request.query &&
+      request.query.cursor !== undefined &&
+      request.query.cursor !== null)
+  )
+    return Option.none();
+  const [scope, storage] = opened.value;
+  const chain = yield* LocalQuery.readCachedCollection(storage, request.collection);
+  const now = yield* engine.clock.now;
+  const version = Arr.map(
+    chain.pages,
+    (page) =>
+      `${page.key}@${page.storedAt}:${page.tag ?? ""}:${page.stale === false ? "fresh" : "stale"}`,
+  );
+  const cacheKey = Arr.join([databaseName(scope), request.collection, ...version], "|");
+  return projectPages(engine.queryIndexes, request.collection, request.query, chain.pages, {
+    complete: chain.complete,
+    offset: request.localOffset ?? 0,
+    localAll: request.localAll ?? false,
+    cacheKey,
+    now,
+  });
+});
 
 const readRemote = <A>(engine: Engine, read: ReadContext, request: Effect.Effect<A, UiError>) =>
   Effect.result(
@@ -163,31 +202,55 @@ const fetchList = <C extends CachedCollection>(
 ): Effect.Effect<ListAnswer, UiError> =>
   Effect.gen(function* () {
     const { opened } = read;
-    const key =
-      request.collection === "priceListItems"
-        ? CachePlanner.listKey(request.query)
-        : CachePlanner.listKey({
-            ...request.query,
-            limit:
-              ("limit" in request.query ? request.query.limit : undefined) ?? PAGE_LIMIT_DEFAULT,
-          });
-    const cached: Option.Option<CachedList> = yield* localList(request, opened, key);
+    const key = listKeyOf(request);
+    const exact = yield* localList(engine, request, opened, key);
     const now = yield* engine.clock.now;
-    const fresh = Option.isSome(cached) && CachePlanner.isListFresh(cached.value, now);
-    if (Option.isSome(cached) && (request.policy ?? "cacheFirst") === "cacheFirst") {
-      if (!fresh)
-        yield* refresh(
-          engine,
-          opened,
-          `${request.collection}/list/${key}`,
-          fetchList(engine, { ...request, policy: "networkFirst" }, read),
-        );
-      return { body: cached.value.body, source: "cache" };
+    const { cached, fresh } = availablePage(exact, now);
+    const projected =
+      request.localAll === true || request.localOffset !== undefined || !fresh
+        ? yield* localProjection(engine, request, opened)
+        : Option.none<ProjectedPages>();
+    if ((request.localOffset ?? 0) > 0) return yield* continuation(projected);
+    if ((request.policy ?? "cacheFirst") === "cacheFirst") {
+      if (Option.isSome(projected)) return { ...projected.value, source: "cache" };
+      if (Option.isSome(cached)) {
+        if (!fresh)
+          yield* refresh(
+            engine,
+            opened,
+            `${request.collection}/list/${key}`,
+            fetchList(engine, { ...request, policy: "networkFirst" }, read),
+          );
+        return { body: cached.value.body, source: "cache", stale: !fresh };
+      }
     }
-    const tag =
-      fresh && Option.isSome(cached) && cached.value.key === key ? cached.value.tag : null;
-    return yield* requestList(engine, request, read, key, cached, tag);
+    const tag = requestTag(cached, fresh, key);
+    return yield* requestList(engine, request, read, key, cached, tag, projected);
   });
+
+// Stale pages can show known records but cannot prove a query has no matches.
+const availablePage = (exact: Option.Option<CachedList>, now: number) => {
+  const fresh = Option.exists(exact, (list) => CachePlanner.isListFresh(list, now));
+  return { fresh, cached: Option.filter(exact, (list) => fresh || list.ids.length > 0) };
+};
+
+const continuation = (
+  projected: Option.Option<ProjectedPages>,
+): Effect.Effect<ListAnswer, UiError> =>
+  Option.isSome(projected)
+    ? Effect.succeed({ ...projected.value, source: "cache" })
+    : Effect.fail(UiError.offline);
+
+const requestTag = (cached: Option.Option<CachedList>, fresh: boolean, key: string) =>
+  fresh && Option.isSome(cached) && cached.value.key === key ? cached.value.tag : null;
+
+const listKeyOf = <C extends CachedCollection>(request: ListRequest<C>) =>
+  request.collection === "priceListItems"
+    ? CachePlanner.listKey(request.query)
+    : CachePlanner.listKey({
+        ...request.query,
+        limit: ("limit" in request.query ? request.query.limit : undefined) ?? PAGE_LIMIT_DEFAULT,
+      });
 
 const requestList = <C extends CachedCollection>(
   engine: Engine,
@@ -196,6 +259,7 @@ const requestList = <C extends CachedCollection>(
   key: string,
   cached: Option.Option<CachedList>,
   tag: string | null,
+  projected: Option.Option<ProjectedPages>,
 ): Effect.Effect<ListAnswer, UiError> =>
   Effect.gen(function* () {
     const { opened } = read;
@@ -208,10 +272,22 @@ const requestList = <C extends CachedCollection>(
     if (reply._tag === "Failure") {
       if (
         request.policy !== "serverOnly" &&
+        Option.isSome(projected) &&
+        isUnreachable(reply.failure)
+      ) {
+        return { ...projected.value, source: "cache" };
+      }
+      if (
+        request.policy !== "serverOnly" &&
         Option.isSome(cached) &&
         isUnreachable(reply.failure)
       ) {
-        return { body: cached.value.body, source: "cache" };
+        const now = yield* engine.clock.now;
+        return {
+          body: cached.value.body,
+          source: "cache",
+          stale: !CachePlanner.isListFresh(cached.value, now),
+        };
       }
       return yield* Effect.fail(reply.failure);
     }
@@ -251,7 +327,10 @@ const listThrough = <C extends CachedCollection>(
     );
     const storage = Option.map(read.opened, ([, open]) => open);
     const pending = yield* pendingOf(storage, inCollection(request.collection));
-    return { value, source: answer.source, pending };
+    const listed = { value, source: answer.source, pending, stale: answer.stale === true };
+    return answer.nextLocalOffset === undefined
+      ? listed
+      : { ...listed, nextLocalOffset: answer.nextLocalOffset };
   });
 
 interface RecordAnswer {

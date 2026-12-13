@@ -1196,6 +1196,28 @@ describe("Expenses page TEA", () => {
   });
 });
 
+test("a search with a remaining expense page shows partial coverage instead of an empty workspace", async () => {
+  const route: Expenses.Route = { _tag: "Expenses", ws: WS, query: { text: "Needle" } };
+  const page = definePage("PartialExpenseSearch", {
+    ...Expenses,
+    init(path, ctx) {
+      const { model } = Expenses.init(path, ctx);
+      const loaded = Expenses.Message.LoadedList({
+        seq: 1,
+        items: [SAMPLE_SUMMARY],
+        partialList: true,
+      });
+      return { model: Expenses.update(model, loaded, ctx).model };
+    },
+  });
+  const result = await Effect.runPromise(
+    HtmlServer.renderToHtml(page, ctxFor({ route, locale: "en" })).pipe(
+      Effect.provide(testRunApi()),
+    ),
+  );
+  expect(result.html).toContain("Results include only the expenses loaded so far.");
+});
+
 const pendingSave = () => {
   const route: Expenses.Route = { _tag: "Expenses", ws: WS, query: {} };
   const ctx = ctxFor({ route });

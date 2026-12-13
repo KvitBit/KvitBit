@@ -13,7 +13,9 @@ import * as Str from "effect/String";
 
 // The two apps share session epochs but clean up different IndexedDB databases.
 const keyForPwa = (key: string) =>
-  Str.startsWith("kvitbit.cleanup:")(key) ? `kvitbit-pwa:${key}` : key;
+  Str.startsWith("kvitbit.cleanup:")(key) || Str.startsWith("kvitbit.redact:")(key)
+    ? `kvitbit-pwa:${key}`
+    : key;
 
 type Area = "local" | "session";
 

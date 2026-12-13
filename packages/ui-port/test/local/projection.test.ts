@@ -4,7 +4,7 @@ import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import type * as Schema from "effect/Schema";
 import { type CachedList, CachePlanner } from "../../src/local";
-import { projectList } from "../../src/local/projection";
+import { projectList, projectPages } from "../../src/local/projection";
 
 const contactId = ContactId.make("018f0000-0000-7000-8000-000000000001");
 const issueDate = IsoDate.make("2026-12-01");
@@ -172,4 +172,237 @@ describe("projectList", () => {
     expect(projectList("contacts", { limit: 100 }, list)).toEqual(Option.some(list.body));
     expect(projectList("contacts", {}, list)).toEqual(Option.none());
   });
+});
+
+describe("projectPages", () => {
+  const now = Date.parse("2026-12-13T12:00:00Z");
+  const contact = (id: string, name: string) => ({
+    id,
+    name,
+    ico: null,
+    dic: null,
+    billingEmails: [],
+    roles: ["supplier"],
+    archived: false,
+  });
+  const first: CachedList = {
+    collection: "contacts",
+    key: CachePlanner.listKey({ limit: 100 }),
+    tag: "contact-v1",
+    body: { items: [contact("a", "Acme One"), contact("b", "Beta")], nextCursor: "opaque-1" },
+    ids: ["a", "b"],
+    stale: false,
+    storedAt: now,
+  };
+  const second: CachedList = {
+    collection: "contacts",
+    key: CachePlanner.listKey({ limit: 100, cursor: "opaque-1" }),
+    tag: "contact-v1",
+    body: { items: [contact("c", "Acme Two")], nextCursor: null },
+    ids: ["c"],
+    stale: false,
+    storedAt: now,
+  };
+
+  test("filters a complete multi-page chain and advances only with a local offset", () => {
+    const indexes = new Map();
+    const firstPage = projectPages(
+      indexes,
+      "contacts",
+      { text: "acme", limit: 1 },
+      [first, second],
+      {
+        complete: true,
+        offset: 0,
+        cacheKey: "scope/contacts/pages-v1",
+        now,
+      },
+    );
+    expect(firstPage).toEqual(
+      Option.some({
+        body: { items: [contact("a", "Acme One")], nextCursor: null },
+        nextLocalOffset: 1,
+        stale: false,
+      }),
+    );
+
+    const nextPage = projectPages(
+      indexes,
+      "contacts",
+      { text: "acme", limit: 1 },
+      [first, second],
+      {
+        complete: true,
+        offset: 1,
+        cacheKey: "scope/contacts/pages-v1",
+        now,
+      },
+    );
+    expect(nextPage).toEqual(
+      Option.some({
+        body: { items: [contact("c", "Acme Two")], nextCursor: null },
+        stale: false,
+      }),
+    );
+    expect(indexes.size).toBe(1);
+  });
+
+  test("refuses an incomplete or stale chain and never invents an empty archived-price result", () => {
+    expect(
+      projectPages(new Map(), "contacts", { text: "missing", limit: 10 }, [first], {
+        complete: false,
+        offset: 0,
+        cacheKey: "scope/contacts/partial",
+        now,
+      }),
+    ).toEqual(Option.none());
+    expect(
+      projectPages(
+        new Map(),
+        "contacts",
+        { text: "acme", limit: 10 },
+        [{ ...second, stale: true }],
+        {
+          complete: true,
+          offset: 0,
+          cacheKey: "scope/contacts/stale",
+          now,
+        },
+      ),
+    ).toEqual(Option.none());
+    expect(
+      projectPages(
+        new Map(),
+        "priceListItems",
+        { includeArchived: true },
+        [cached("priceListItems", [])],
+        {
+          complete: true,
+          offset: 0,
+          cacheKey: "scope/prices",
+          now,
+        },
+      ),
+    ).toEqual(Option.none());
+  });
+
+  test("missing indexed fields remain an unavailable projection instead of an empty result", () => {
+    const incompleteContact: CachedList = {
+      ...first,
+      key: CachePlanner.listKey({ limit: 100 }),
+      body: { items: [{ id: "unknown-role", archived: false }], nextCursor: null },
+      ids: ["unknown-role"],
+    };
+    expect(
+      projectPages(new Map(), "contacts", { role: "supplier", limit: 10 }, [incompleteContact], {
+        complete: true,
+        offset: 0,
+        cacheKey: "scope/contacts/missing-roles",
+        now,
+      }),
+    ).toEqual(Option.none());
+
+    const incompleteDocument: CachedList = {
+      ...first,
+      collection: "documents",
+      key: CachePlanner.listKey({ limit: 100 }),
+      body: {
+        items: [
+          {
+            id: "document-a",
+            kind: "invoice",
+            status: "issued",
+            settlement: "unpaid",
+            overdue: false,
+            issuedOn: "2026-12-01",
+            number: "INV-1",
+            contact: { name: "Acme" },
+          },
+        ],
+        nextCursor: null,
+      },
+      ids: ["document-a"],
+    };
+    expect(
+      projectPages(
+        new Map(),
+        "documents",
+        { contact: contactId, limit: 10 },
+        [incompleteDocument],
+        {
+          complete: true,
+          offset: 0,
+          cacheKey: "scope/documents/missing-contact-id",
+          now,
+        },
+      ),
+    ).toEqual(Option.none());
+  });
+});
+
+test("indexed filters preserve server order and distinguish unknown fields from no matches", () => {
+  const options = { complete: true, offset: 0, cacheKey: "docs", now: 0 };
+  const doc = {
+    kind: "invoice",
+    status: "issued",
+    settlement: "unpaid",
+    overdue: true,
+    number: "INV-1",
+    contact: { id: contactId, name: "Acme" },
+    issuedOn: issueDate,
+  };
+  const other = { ...doc, number: "INV-2", overdue: false };
+  const docs = { ...cached("documents", { items: [other, doc], nextCursor: null }), stale: false };
+  const indexes = new Map();
+  const match = projectPages(
+    indexes,
+    "documents",
+    {
+      kind: "invoice",
+      status: "issued",
+      settlement: "unpaid",
+      overdue: true,
+      contact: contactId,
+      from: issueDate,
+      to: issueDate,
+      text: "acm",
+    },
+    [docs],
+    options,
+  );
+  expect(match).toEqual(Option.some({ body: { items: [doc], nextCursor: null }, stale: false }));
+  expect(projectPages(indexes, "documents", { text: "absent" }, [docs], options)).toEqual(
+    Option.some({ body: { items: [], nextCursor: null }, stale: false }),
+  );
+  const missing = { ...cached("documents", { items: [{}], nextCursor: null }), stale: false };
+  expect(projectPages(new Map(), "documents", { overdue: true }, [missing], options)).toEqual(
+    Option.none(),
+  );
+  const price = { name: "Čaj", archived: false, description: null };
+  const prices = { ...cached("priceListItems", [price]), stale: false };
+  expect(projectPages(new Map(), "priceListItems", { text: "caj" }, [prices], options)).toEqual(
+    Option.some({ body: [price], stale: false }),
+  );
+  const expenses = {
+    ...cached("expenses", { items: [{ status: "complete" }], nextCursor: null }),
+    stale: false,
+  };
+  expect(projectPages(new Map(), "expenses", { incomplete: true }, [expenses], options)).toEqual(
+    Option.some({ body: { items: [], nextCursor: null }, stale: false }),
+  );
+});
+
+test("screen queries omit undefined fields from price-list filtering and indexing", () => {
+  const price = { name: "Consulting", archived: false, description: null };
+  const page = { ...cached("priceListItems", [price]), stale: false };
+  const query = { text: "Cons", includeArchived: undefined };
+  expect(projectList("priceListItems", query, page)).toEqual(Option.some([price]));
+  expect(
+    projectPages(new Map(), "priceListItems", query, [page], {
+      complete: true,
+      offset: 0,
+      cacheKey: "prices",
+      now: 0,
+    }),
+  ).toEqual(Option.some({ body: [price], stale: false }));
 });

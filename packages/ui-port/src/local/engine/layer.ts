@@ -30,8 +30,9 @@ import {
   type PersistenceEvent,
   type StoreNotice,
 } from "../ports";
-import { scopeFromDatabase } from "../schema";
+import { type StorageScope, scopeFromDatabase } from "../schema";
 import {
+  type BackfillStatus,
   type LocalChange,
   LocalSession,
   type LocalSessionShape,
@@ -40,6 +41,7 @@ import {
   type OutboxScope,
   type SyncStatus,
 } from "../store";
+import { Backfill } from "./backfill";
 import { guardConfirmation } from "./confirmation";
 import { type Engine, EngineContext } from "./context";
 import type { Drained } from "./drain";
@@ -172,6 +174,37 @@ const makeSession = (engine: Engine): LocalSessionShape => ({
   export: Session.exportIntents(engine),
 });
 
+const onEviction = Effect.fn("LocalEngine.onEviction")(function* (
+  engine: Engine,
+  scope: StorageScope,
+  reason: NonNullable<StoreNotice["eviction"]>,
+) {
+  if (scope._tag !== "Workspace") return;
+  // A paused tab may resume the same user before storage recovers.
+  if (reason === "quarantine") {
+    const user = yield* Ref.get(engine.user);
+    if (Option.contains(user, scope.userId)) yield* Tracking.rememberRedaction(engine, scope);
+  }
+  if (!(yield* EngineContext.mayCache(engine, scope))) return;
+  const warning = reason === "quarantine" ? "interrupted" : reason;
+  if (!(yield* Ref.get(engine.active)).has(scope.workspaceId)) return;
+  if (!(yield* Tracking.snapshotsAllowed(engine, scope)))
+    return yield* EngineContext.report(engine, scope.workspaceId, warning);
+  // A delayed notice must not undo a successful rehydrate or reopen a dropped database.
+  const listed = yield* EngineContext.withAdmission(
+    engine,
+    [scope],
+    EngineContext.openListed(engine, scope),
+  );
+  if (Option.isNone(listed)) return;
+  yield* EngineContext.report(
+    engine,
+    scope.workspaceId,
+    warning,
+    Effect.map(Backfill.complete(engine, listed.value, scope), (ready) => !ready),
+  );
+});
+
 /** Another tab committed: refresh this tab's subscribers (the notice carries no data). */
 const onNotice = Effect.fn("LocalEngine.onNotice")(
   function* (engine: Engine, notice: StoreNotice) {
@@ -186,6 +219,8 @@ const onNotice = Effect.fn("LocalEngine.onNotice")(
       notice.store === "outbox"
         ? { _tag: "Outbox", scope }
         : { _tag: "Cache", scope, collections: [] };
+    if (notice.store === "cache" && notice.eviction !== undefined)
+      yield* onEviction(engine, scope, notice.eviction).pipe(Effect.ignore);
     yield* EngineContext.announce(engine, change);
   },
   (effect) => Effect.ignore(effect),
@@ -283,6 +318,8 @@ const makeEngine = Effect.gen(function* () {
     persisted: yield* Ref.make(false),
     generation: yield* Ref.make(0),
     refreshing: yield* Ref.make<ReadonlySet<string>>(new Set()),
+    queryIndexes: new Map(),
+    coverage: yield* Ref.make<ReadonlyMap<string, BackfillStatus>>(new Map()),
     active: yield* Ref.make<ReadonlySet<string>>(new Set()),
     settled: yield* Ref.make<ReadonlyMap<string, Drained>>(new Map()),
     changes: yield* PubSub.unbounded<LocalChange>(),

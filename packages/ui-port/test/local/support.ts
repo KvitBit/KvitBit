@@ -8,6 +8,7 @@ import { WorkspaceId } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as HttpApiClient from "effect/http-api/HttpApiClient";
@@ -15,6 +16,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
+import * as Stream from "effect/Stream";
 
 import { UiError } from "../../src/api/errors";
 import { stringifyJson } from "../../src/json";
@@ -258,4 +260,16 @@ export const setup = (options: { readonly locksAvailable: boolean } = { locksAva
 
 export const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect);
 
-export const Fake = { contactBody, serverPut, serverDelete, openTab } as const;
+const activatePeer = (engine: Tab["engine"], peer: Tab) =>
+  Effect.gen(function* () {
+    const heard = yield* engine.coordination.notices.pipe(
+      Stream.filter((event) => event.store === "activated"),
+      Stream.runHead,
+      Effect.forkScoped({ startImmediately: true }),
+    );
+    yield* peer.session.activate(USER);
+    const notice = yield* Fiber.join(heard).pipe(Effect.timeout("5 seconds"));
+    yield* LocalEngine.onNotice(engine, Option.getOrThrow(notice));
+  }).pipe(Effect.scoped, Effect.orDie);
+
+export const Fake = { activatePeer, contactBody, serverPut, serverDelete, openTab } as const;

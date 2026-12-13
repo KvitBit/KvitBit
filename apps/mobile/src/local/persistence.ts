@@ -19,6 +19,7 @@ import {
   type ScopeStorage,
   StorageAborted,
   type StorageError,
+  StorageQuota,
   type StorageScope,
   StorageUnavailable,
 } from "@kvitbit/ui-port/local";
@@ -66,17 +67,20 @@ export const defaultLayer: Layer.Layer<LocalPersistence> = Layer.effect(LocalPer
   Effect.gen(function* () {
     const pubsub = yield* PubSub.unbounded<PersistenceEvent>();
     const lock = yield* Semaphore.make(1);
+    // Native has one writer. Share the decoded key indexes across handles and
+    // publish a new snapshot only after its AsyncStorage write succeeds.
+    const indexes = new Map<string, CacheState>();
     const persistence: LocalPersistenceShape = {
       open: (scope) => {
         const key = scopeKey(scope);
         return lock
           .withPermits(1)(recordScope(key))
-          .pipe(Effect.as(makeScopeStorage(key, lock)));
+          .pipe(Effect.as(makeScopeStorage(key, lock, indexes)));
       },
       drop: (scope) => {
         const key = scopeKey(scope);
         return lock.withPermits(1)(
-          removeItem(cacheKeyFor(key)).pipe(
+          clearCache(key, indexes).pipe(
             Effect.andThen(removeItem(outboxKeyFor(key))),
             Effect.andThen(removeItem(lostAtKeyFor(key))),
             Effect.andThen(forgetScope(key)),
@@ -93,39 +97,87 @@ export const defaultLayer: Layer.Layer<LocalPersistence> = Layer.effect(LocalPer
   }),
 );
 
-function makeScopeStorage(base: string, lock: Semaphore.Semaphore): ScopeStorage {
-  const locked = <A>(effect: Effect.Effect<A, StorageError>) => lock.withPermits(1)(effect);
+function clearCache(base: string, indexes: Map<string, CacheState>) {
+  return Effect.suspend(() => {
+    indexes.delete(base);
+    return removeItem(cacheKeyFor(base));
+  });
+}
+
+function indexedCache(base: string, indexes: Map<string, CacheState>) {
+  return Effect.suspend(() => {
+    const current = indexes.get(base);
+    if (current !== undefined) return Effect.succeed(current);
+    return loadCache(base).pipe(
+      Effect.map(toCacheState),
+      Effect.tap((state) =>
+        Effect.sync(() => {
+          indexes.set(base, state);
+        }),
+      ),
+    );
+  });
+}
+
+function draftsOnly(current: CacheState): CacheState {
+  return {
+    records: new Map(
+      Arr.filter([...current.records], ([, row]) => row.collection === "paymentDraft"),
+    ),
+    lists: new Map(),
+    checkpoint: Option.none(),
+  };
+}
+
+function cacheOperations(
+  base: string,
+  indexes: Map<string, CacheState>,
+  locked: <A>(effect: Effect.Effect<A, StorageError>) => Effect.Effect<A, StorageError>,
+): Pick<
+  ScopeStorage,
+  | "readRecord"
+  | "readList"
+  | "readCoverage"
+  | "readCheckpoint"
+  | "commitCache"
+  | "resetFeed"
+  | "wipeCache"
+> {
+  const indexed = indexedCache(base, indexes);
+  const read = <A>(select: (state: CacheState) => A) => indexed.pipe(Effect.map(select), locked);
+  const updateCache = (change: (state: CacheState) => CacheState) =>
+    locked(
+      indexed.pipe(
+        Effect.map(change),
+        Effect.flatMap((next) => persistIndexedCache(base, indexes, next)),
+      ),
+    );
   return {
     readRecord: (collection, id) =>
-      locked(
-        loadCache(base).pipe(
-          Effect.map((c) =>
-            Arr.findFirst(c.records, (r) => r.collection === collection && r.id === id),
-          ),
-        ),
+      read((state) =>
+        Option.fromNullishOr(state.records.get(CachePlanner.recordKey(collection, id))),
       ),
-    readList: (collection, listId) =>
-      locked(
-        loadCache(base).pipe(
-          Effect.map((c) =>
-            Arr.findFirst(c.lists, (l) => l.collection === collection && l.key === listId),
-          ),
-        ),
+    readList: (collection, key) =>
+      read((state) =>
+        Option.fromNullishOr(state.lists.get(CachePlanner.recordKey(collection, key))),
       ),
-    readCheckpoint: locked(
-      loadCache(base).pipe(Effect.map((c) => Option.fromNullishOr(c.checkpoint))),
-    ),
+    readCoverage: (key) => read((state) => CachePlanner.coverage(state, key)),
+    readCheckpoint: read((state) => state.checkpoint),
     commitCache: (plan: CachePlan) =>
-      locked(
-        loadCache(base).pipe(
-          Effect.flatMap((current) =>
-            saveCache(
-              base,
-              fromCacheState(CachePlanner.applyCachePlan(toCacheState(current), plan)),
-            ),
-          ),
-        ),
-      ),
+      updateCache((state) => CachePlanner.applyCachePlan(state, plan)),
+    resetFeed: updateCache(draftsOnly),
+    wipeCache: locked(clearCache(base, indexes)),
+  };
+}
+
+function makeScopeStorage(
+  base: string,
+  lock: Semaphore.Semaphore,
+  indexes: Map<string, CacheState>,
+): ScopeStorage {
+  const locked = <A>(effect: Effect.Effect<A, StorageError>) => lock.withPermits(1)(effect);
+  return {
+    ...cacheOperations(base, indexes, locked),
     readOutbox: loadOutbox(base).pipe(
       Effect.map((x) => x.rows),
       locked,
@@ -146,18 +198,6 @@ function makeScopeStorage(base: string, lock: Semaphore.Semaphore): ScopeStorage
           }),
         ),
       ),
-    resetFeed: locked(
-      loadCache(base).pipe(
-        Effect.flatMap((current) =>
-          saveCache(base, {
-            records: Arr.filter(current.records, (row) => row.collection === "paymentDraft"),
-            lists: [],
-            checkpoint: null,
-          }),
-        ),
-      ),
-    ),
-    wipeCache: locked(removeItem(cacheKeyFor(base))),
     readLostAt: locked(loadLostAt(base)),
     updateLostAt: (f) =>
       locked(
@@ -169,6 +209,18 @@ function makeScopeStorage(base: string, lock: Semaphore.Semaphore): ScopeStorage
         ),
       ),
   };
+}
+
+function persistIndexedCache(base: string, indexes: Map<string, CacheState>, next: CacheState) {
+  // Readers must see the previous index if the durable write fails.
+  return saveCache(base, fromCacheState(next)).pipe(
+    Effect.andThen(
+      Effect.sync(() => {
+        indexes.set(base, next);
+      }),
+    ),
+    Effect.uninterruptible,
+  );
 }
 
 function emptyCache(): CachePayload {
@@ -207,7 +259,10 @@ function parseScopeKey(key: string): Option.Option<StorageScope> {
   );
 }
 
+const FULL = /quota|SQLITE_FULL|disk is full|no space left/i;
+
 function unavailable(cause: unknown): StorageError {
+  if (cause instanceof Error && FULL.test(cause.message)) return StorageQuota.make({});
   return StorageUnavailable.make({
     reason: cause instanceof Error ? cause.message : String(cause),
   });

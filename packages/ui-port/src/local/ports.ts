@@ -67,6 +67,14 @@ export type StorageError =
  * same transaction); `checkpoint` commits with the page it belongs to (read-sync contract item 2).
  */
 export interface CachePlan {
+  /** A batch and its progress must both be dropped on a race or quota failure. */
+  readonly backfill?: "page" | "batch";
+  /** Compare progress inside the transaction, including invalidations without a feed move. */
+  readonly progressAfter?: {
+    readonly collection: CachedCollection;
+    readonly key: string;
+    readonly previous: CachedList | null;
+  };
   readonly putRecords: ReadonlyArray<CachedRecord>;
   readonly deleteRecords: ReadonlyArray<{
     readonly collection: CachedCollection;
@@ -106,6 +114,12 @@ export interface CachePlan {
   readonly checkpointAfter: Option.Option<string | null>;
 }
 
+/** One atomic observation of the feed head and durable collection progress. */
+export interface CacheCoverage {
+  readonly checkpoint: Option.Option<Checkpoint>;
+  readonly markers: ReadonlyArray<CachedList>;
+}
+
 /** Only the identity and revision needed to continue an open editor in another tab. */
 export const RecordConfirmations = Schema.Array(
   Schema.Struct({
@@ -136,6 +150,7 @@ export interface ScopeStorage {
     collection: CachedCollection,
     key: string,
   ) => Effect.Effect<Option.Option<CachedList>, StorageError>;
+  readonly readCoverage: (key: string) => Effect.Effect<CacheCoverage, StorageError>;
   readonly readCheckpoint: Effect.Effect<Option.Option<Checkpoint>, StorageError>;
   readonly commitCache: (plan: CachePlan) => Effect.Effect<void, StorageError>;
   readonly readOutbox: Effect.Effect<ReadonlyArray<Intent>, StorageError>;
@@ -202,6 +217,8 @@ export interface StoreNotice {
     | "signedOut"
     | "activated"
     | "activatedEphemeral";
+  /** Cache eviction or an unpersisted redaction marker. Never carries record data. */
+  readonly eviction?: "quota" | "interrupted" | "quarantine";
   /** For sseHealth, the leader's heartbeat time in ms, or zero on close. */
   readonly generation: number;
   /**

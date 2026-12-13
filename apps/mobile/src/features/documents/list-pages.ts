@@ -1,5 +1,6 @@
 import type { DocumentSummary, Page, WorkspaceId } from "@kvitbit/domain/contract";
 import { type ApiResult, err, Paged, type PagedStep, Remote, UiError } from "@kvitbit/ui-port/api";
+import type { Listed } from "@kvitbit/ui-port/local";
 import type { DocumentListQuery } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -8,6 +9,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { type ApiRunner, useApi, useStoreChanges } from "../../runtime/api-runtime";
 import { fromMobilePromise } from "../../runtime/request-intent";
 import { loadedPageCount } from "../loaded-page-count";
+import { pageContinuation, pageHasContinuation } from "../local-page";
 import { runFeatureEffect } from "../ui-effect";
 import { type DocumentSummaryView, parseDocumentSummary } from "./codecs";
 
@@ -30,6 +32,7 @@ interface PageSession {
   active: boolean;
   page: DocumentPage;
   loadedPages: number;
+  nextLocalOffset: number | null;
   refresh: ReturnType<typeof loadedPageCount.beginRefresh> | null;
   readonly publish: (page: DocumentPage) => void;
 }
@@ -71,27 +74,73 @@ function pageRemote(page: DocumentPage): Remote<ReadonlyArray<DocumentSummaryVie
   return Remote.ready(page.items);
 }
 
+type DocumentListResult = ApiResult<Listed<"documents">>;
+
+const readDocumentPage = (
+  scope: DocumentPageScope,
+  query: NonNullable<DocumentPageStep["fetch"]>["query"],
+  localOffset?: number,
+) =>
+  fromMobilePromise(() =>
+    scope.store((store) =>
+      store.list({
+        collection: "documents",
+        workspaceId: scope.workspaceId,
+        query,
+        ...(localOffset !== undefined
+          ? { localOffset }
+          : query.cursor === undefined
+            ? { localOffset: 0 }
+            : {}),
+      }),
+    ),
+  ).pipe(Effect.orElseSucceed(() => err(UiError.unexpected())));
+
+const mapDocumentListResult = (
+  result: DocumentListResult,
+  session: PageSession,
+): ApiResult<Page<DocumentSummary>> => {
+  if (result._tag === "Err") return result;
+  session.nextLocalOffset =
+    result.value.source === "cache" ? (result.value.nextLocalOffset ?? null) : null;
+  return { ...result, value: result.value.value };
+};
+
 const requestPage = Effect.fn("request")(function* (
   scope: DocumentPageScope,
   session: PageSession,
   step: DocumentPageStep,
   reportError?: ReportError,
   countLoadedPage?: boolean,
+  localOffset?: number,
 ): Effect.fn.Return<void> {
   const { fetch } = step;
   if (fetch === null) return;
   if (step.paged !== session.page) session.publish(step.paged);
 
-  const response = yield* fromMobilePromise(() =>
-    scope.store((store) =>
-      store
-        .list({ collection: "documents", workspaceId: scope.workspaceId, query: fetch.query })
-        .pipe(Effect.map((listed) => listed.value)),
-    ),
-  ).pipe(Effect.orElseSucceed(() => err(UiError.unexpected())));
+  const result = yield* readDocumentPage(scope, fetch.query, localOffset);
   if (!session.active || fetch.seq !== session.page.seq) return;
+  yield* handleDocumentPageResult(
+    scope,
+    session,
+    step,
+    fetch.seq,
+    decodePageResponse(mapDocumentListResult(result, session)),
+    reportError,
+    countLoadedPage,
+  );
+});
 
-  const received = Paged.receive(session.page, fetch.seq, decodePageResponse(response));
+const handleDocumentPageResult = Effect.fn("handlePageResult")(function* (
+  scope: DocumentPageScope,
+  session: PageSession,
+  step: DocumentPageStep,
+  seq: number,
+  response: ApiResult<Page<DocumentSummaryView>>,
+  reportError?: ReportError,
+  countLoadedPage?: boolean,
+): Effect.fn.Return<void> {
+  const received = Paged.receive(session.page, seq, response);
   if (received.fetch !== null) {
     if (received.paged.status === "loading") {
       session.loadedPages = loadedPageCount.update(session.loadedPages, { _tag: "FirstPage" });
@@ -99,11 +148,17 @@ const requestPage = Effect.fn("request")(function* (
     yield* requestPage(scope, session, received, reportError, countLoadedPage);
     return;
   }
-  if (countLoadedPage !== false && step.paged.status === "loading_more" && response._tag === "Ok") {
+  if (shouldCountDocumentPage(countLoadedPage, step, response)) {
     session.loadedPages = loadedPageCount.update(session.loadedPages, { _tag: "AppendPage" });
   }
   publishPageResult(received.paged, session.publish, reportError);
 });
+
+const shouldCountDocumentPage = (
+  countLoadedPage: boolean | undefined,
+  step: DocumentPageStep,
+  response: ApiResult<Page<DocumentSummaryView>>,
+) => countLoadedPage !== false && step.paged.status === "loading_more" && response._tag === "Ok";
 
 const refreshLoadedPages = Effect.fn("refreshLoadedPages")(function* (
   scope: DocumentPageScope,
@@ -119,8 +174,17 @@ const refreshLoadedPages = Effect.fn("refreshLoadedPages")(function* (
   if (session.refresh !== depth) return;
   let refreshedPages = session.page.status === "ready" ? 1 : 0;
   for (let index = 1; index < pageCount; index += 1) {
-    if (session.page.status !== "ready" || !Paged.hasMore(session.page)) break;
-    yield* requestPage(scope, session, Paged.loadMore(session.page), undefined, false);
+    if (session.page.status !== "ready") break;
+    if (!pageHasContinuation(session.page, session.nextLocalOffset)) break;
+    const continuation = pageContinuation(session.page, session.nextLocalOffset);
+    yield* requestPage(
+      scope,
+      session,
+      continuation.step,
+      undefined,
+      false,
+      continuation.localOffset,
+    );
     if (session.refresh !== depth) return;
     if (session.page.status === "ready") refreshedPages += 1;
   }
@@ -156,7 +220,15 @@ export function useDocumentPages({
     }),
     [store, workspaceId, query],
   );
-  const [result, setResult] = useState(() => ({ scope, page: scope.initial.paged }));
+  const [result, setResult] = useState<{
+    readonly scope: typeof scope;
+    readonly page: DocumentPage;
+    readonly nextLocalOffset: number | null;
+  }>(() => ({
+    scope,
+    page: scope.initial.paged,
+    nextLocalOffset: null,
+  }));
   const actions = useRef(idlePageActions);
 
   useLayoutEffect(() => {
@@ -164,10 +236,12 @@ export function useDocumentPages({
       active: true,
       page: scope.initial.paged,
       loadedPages: 1,
+      nextLocalOffset: null,
       refresh: null,
       publish: (next) => {
         session.page = next;
-        if (session.refresh === null) setResult({ scope, page: next });
+        if (session.refresh === null)
+          setResult({ scope, page: next, nextLocalOffset: session.nextLocalOffset });
       },
     };
 
@@ -176,7 +250,19 @@ export function useDocumentPages({
         runFeatureEffect(refreshLoadedPages(scope, session));
       },
       loadMore: (reportError) => {
-        runFeatureEffect(requestPage(scope, session, Paged.loadMore(session.page), reportError));
+        if (session.page.status !== "ready") return;
+        if (!pageHasContinuation(session.page, session.nextLocalOffset)) return;
+        const continuation = pageContinuation(session.page, session.nextLocalOffset);
+        runFeatureEffect(
+          requestPage(
+            scope,
+            session,
+            continuation.step,
+            reportError,
+            undefined,
+            continuation.localOffset,
+          ),
+        );
       },
     };
     runFeatureEffect(requestPage(scope, session, scope.initial));
@@ -196,7 +282,9 @@ export function useDocumentPages({
   return {
     state: pageRemote(page),
     refreshing: page.status === "refreshing",
-    hasMore: page.status !== "failed" && Paged.hasMore(page),
+    hasMore:
+      page.status !== "failed" &&
+      (Paged.hasMore(page) || (result.scope === scope && result.nextLocalOffset !== null)),
     loadingMore: page.status === "loading_more",
     reload: () => actions.current.reload(),
     loadMore: (reportError: ReportError) => actions.current.loadMore(reportError),

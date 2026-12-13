@@ -21,6 +21,24 @@ test("disposing a session runtime resolves an in-flight call as cancelled", asyn
   expect(await pending).toEqual({ _tag: "Err", error: UiError.cancelled });
 });
 
+test("the session runner emits its current offline completeness status", async () => {
+  const runner = makeSessionApiRunner({
+    origin: "https://kvitbit.test",
+    credentials: credentialsFor("tok"),
+    acceptLanguage: () => "en",
+    userId: "user-1",
+  });
+  const current = Promise.withResolvers<{ mode: string; backfill?: string }>();
+  const unsubscribe = runner.subscribeStatus(current.resolve);
+  try {
+    const status = await current.promise;
+    expect(status.mode).toBe("queueing");
+  } finally {
+    unsubscribe();
+    await runner.dispose();
+  }
+});
+
 test("the session API sends the app version with existing auth and locale headers", async () => {
   const received = Promise.withResolvers<Headers>();
   using server = Bun.serve({

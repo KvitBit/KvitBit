@@ -30,8 +30,9 @@ import type {
   StorageError,
   StoreNotice,
 } from "../ports";
+import type { QueryIndex } from "../query-index";
 import { databaseName, type StorageScope } from "../schema";
-import type { LocalChange, SyncStatus } from "../store";
+import type { BackfillStatus, LocalChange, SyncStatus } from "../store";
 import type { Drained } from "./drain";
 import { type makeTracking, Tracking } from "./tracking";
 
@@ -54,6 +55,8 @@ export interface Engine {
   readonly updatePending: Ref.Ref<boolean>;
   readonly persisted: Ref.Ref<boolean>;
   readonly generation: Ref.Ref<number>;
+  readonly queryIndexes: Map<string, QueryIndex>;
+  readonly coverage: Ref.Ref<ReadonlyMap<string, BackfillStatus>>;
   /** Workspaces this tab read since sign-in; the periodic sync follows them. */
   readonly active: Ref.Ref<ReadonlySet<string>>;
   /** In-flight stale reads, shared by mounted subscribers in this tab. */
@@ -234,6 +237,7 @@ const reactivityKeys = (change: LocalChange): ReadonlyArray<string> => {
 
 /** In-tab subscribers and `Reactivity`, after commit. */
 const announce = Effect.fn("LocalEngine.announce")(function* (engine: Engine, change: LocalChange) {
+  if (change._tag === "Cache") engine.queryIndexes.clear();
   yield* PubSub.publish(engine.changes, change);
   if (Option.isSome(engine.reactivity)) {
     yield* engine.reactivity.value.invalidate(reactivityKeys(change));
@@ -241,15 +245,16 @@ const announce = Effect.fn("LocalEngine.announce")(function* (engine: Engine, ch
   if (change._tag === "Outbox") yield* refreshStatus(engine);
 });
 
-/** `announce`, then a notice to other tabs (store name and generation, never data). */
-const publish = Effect.fn("LocalEngine.publish")(function* (engine: Engine, change: LocalChange) {
+/** `announce`, then a notice to other tabs (store name, generation and optional eviction reason). */
+const publish = Effect.fn("LocalEngine.publish")(function* (
+  engine: Engine,
+  change: LocalChange,
+  eviction?: StoreNotice["eviction"],
+) {
   yield* announce(engine, change);
   const generation = yield* Ref.updateAndGet(engine.generation, (n) => n + 1);
-  yield* engine.coordination.notify({
-    database: databaseName(change.scope),
-    store: storeOf(change),
-    generation,
-  });
+  const notice = { database: databaseName(change.scope), store: storeOf(change), generation };
+  yield* engine.coordination.notify(eviction === undefined ? notice : { ...notice, eviction });
 });
 
 const userScopes = Effect.fn("LocalEngine.userScopes")(function* (engine: Engine) {
@@ -280,6 +285,43 @@ const syncMode = (engine: Engine) =>
     },
   );
 
+const aggregate = (values: ReadonlyMap<string, BackfillStatus>) => {
+  const states = new Set(values.values());
+  for (const state of ["denied", "quota", "interrupted", "incomplete", "complete"] as const) {
+    if (states.has(state)) return { backfill: state };
+  }
+  return {};
+};
+
+const report = Effect.fn("LocalEngine.report")(function* (
+  engine: Engine,
+  id: string,
+  state: BackfillStatus,
+  valid: Effect.Effect<boolean> = Effect.succeed(true),
+) {
+  // Serialize coverage and shell updates. A delayed pull cannot undo a revocation
+  // even when its cache commit was already discarded by the storage guard.
+  yield* SubscriptionRef.updateEffect(
+    engine.status,
+    Effect.fn("LocalEngine.reportCoverage")(function* (status: SyncStatus) {
+      // Validate inside the status lock so a committed eviction always wins
+      // over a batch that read its markers before the wipe.
+      const accepted = yield* valid;
+      if (
+        !accepted &&
+        (state !== "complete" || (yield* Ref.get(engine.coverage)).get(id) !== "complete")
+      )
+        return status;
+      const next = accepted ? state : "incomplete";
+      const revoked = yield* Ref.get(engine.push.revoked);
+      const values = yield* Ref.updateAndGet(engine.coverage, (old) =>
+        new Map(old).set(id, revoked.has(id) ? "denied" : next),
+      );
+      return { ...status, ...aggregate(values) };
+    }),
+  );
+});
+
 /** Recomputes the shell status; an unreadable outbox keeps the last counts. */
 const refreshStatus = Effect.fn("LocalEngine.refreshStatus")(function* (engine: Engine) {
   const read = yield* Effect.option(allIntents(engine));
@@ -292,7 +334,12 @@ const refreshStatus = Effect.fn("LocalEngine.refreshStatus")(function* (engine: 
     updatePending: yield* Ref.get(engine.updatePending),
     needsSession: yield* Ref.get(engine.paused),
   };
-  yield* SubscriptionRef.set(engine.status, status);
+  yield* SubscriptionRef.updateEffect(engine.status, () =>
+    engine.coverage.pipe(
+      Ref.get,
+      Effect.map((coverage) => ({ ...status, ...aggregate(coverage) })),
+    ),
+  );
 });
 
 export const EngineContext = {
@@ -316,4 +363,5 @@ export const EngineContext = {
   allIntents,
   syncMode,
   refreshStatus,
+  report,
 } as const;
