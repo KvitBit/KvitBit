@@ -209,6 +209,9 @@ test("publishes when to use Kvitbit and how to connect in both discovery files",
       Arr.map(["/llms.txt", "/llms-full.txt"], async (path) => (await request(path)).text()),
     );
     for (const discovery of discoveryFiles) {
+      for (const path of ["/developers", "/docs/api", "/docs/mcp", "/docs/cli"]) {
+        expect(discovery).toContain(`](${origin}${path})`);
+      }
       const [, whenToUse = ""] = Str.split(discovery, "## When to use Kvitbit\n");
       const [section] = Str.split(whenToUse, "\n## ");
       for (const guidance of [
@@ -464,6 +467,8 @@ test("public pages negotiate Markdown and publish route metadata", () =>
   withSite("production", async (request) => {
     for (const [index, path] of pages.entries()) {
       const html = await request(path);
+      expect(html.status).toBe(200);
+      expect(html.headers.has("x-robots-tag")).toBe(false);
       expect(html.headers.get("vary")).toBe("Accept");
       expect(html.headers.get("origin-trial")).toBe("abc=, def==");
       expect(html.headers.get("link")).toContain(`<${origin}${path}>; rel="canonical"`);

@@ -350,6 +350,21 @@ describe("Error pages (Screen 03)", () => {
 const englishWrapper = /<div [^>]*lang="en"[^>]*>/;
 
 describe("Developer docs", () => {
+  test("titles and main headings identify Kvitbit and the documented tool", async () => {
+    for (const [path, tool] of [
+      ["/developers", "API"],
+      ["/docs/api", "API"],
+      ["/docs/mcp", "MCP server"],
+      ["/docs/cli", "CLI"],
+    ] as const) {
+      const { html, title } = await renderPath(path, { session: anonymous });
+      for (const text of [title, h1Text(html)]) {
+        expect(text).toContain("Kvitbit");
+        expect(text).toContain(tool);
+      }
+    }
+  });
+
   // Block-level content parity lives in docs.parity.test.ts.
   test("render every registry page in English for any locale and session", async () => {
     for (const page of DEVELOPER_DOCS) {
