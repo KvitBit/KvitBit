@@ -543,6 +543,43 @@ describe("Expenses page TEA", () => {
     expect(fxLoaded.model.editor?.fxBusy).toBe(false);
   });
 
+  test("payment removal waits for the parent expense and refreshes it only on success", () => {
+    const route: Expenses.Route = {
+      _tag: "Expense",
+      ws: WS,
+      id: ExpenseId.make(SAMPLE_VIEW.id),
+      mode: "view",
+    };
+    const ctx = ctxFor({ route });
+    const id = "0193a000-0000-7000-8000-000000000501";
+    const request = Expenses.Message.RequestedRemovePayment({ id });
+    const confirm = Expenses.Message.ConfirmedRemovePayment();
+    const waiting = Expenses.update(Expenses.init(route, ctx).model, request, ctx).model;
+    expect(Expenses.update(waiting, confirm, ctx).commands ?? []).toEqual([]);
+    const loaded = Expenses.update(
+      waiting,
+      Expenses.Message.LoadedDetail({ seq: 1, expense: SAMPLE_VIEW }),
+      ctx,
+    ).model;
+    const cancelled = Expenses.update(loaded, Expenses.Message.CancelledRemovePayment(), ctx).model;
+    expect(Expenses.update(cancelled, confirm, ctx).commands ?? []).toEqual([]);
+    const reason = Expenses.update(
+      loaded,
+      Expenses.Message.ChangedRemovePaymentReason({ value: "Duplicate" }),
+      ctx,
+    ).model;
+    const sent = Expenses.update(reason, confirm, ctx);
+    expect(sent.model.removingPayment).toBe(true);
+    expect(sent.commands).toHaveLength(1);
+    const removed = Expenses.update(sent.model, Expenses.Message.RemovedPayment({ id }), ctx);
+    expect(removed.model).toMatchObject({
+      removingPayment: false,
+      confirmRemovePaymentId: null,
+      removePaymentReason: "",
+    });
+    expect(removed.commands).toHaveLength(1);
+  });
+
   test("expense detail opens payment dialog and records payment", () => {
     const route: Expenses.Route = {
       _tag: "Expense",
