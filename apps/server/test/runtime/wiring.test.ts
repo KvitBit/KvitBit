@@ -592,8 +592,8 @@ describe("wiring: email & SMTP URL parsing", () => {
     const spaceBoot = await Effect.runPromise(
       loadBootRuntimeConfig("server").pipe(Effect.provide(spaceLayer)),
     );
-    const spaceLiveSend = await Effect.runPromise(
-      Effect.flatMap(EmailSender, (sender) =>
+    const spaceLiveSend = await EmailSender.pipe(
+      Effect.flatMap((sender) =>
         sender.send(
           {
             to: ["test@example.cz"],
@@ -606,7 +606,9 @@ describe("wiring: email & SMTP URL parsing", () => {
           },
           { idempotencyKey: "parity-space-1" },
         ),
-      ).pipe(Effect.provide(EmailSenderLive.pipe(Layer.provideMerge(spaceLayer)))),
+      ),
+      Effect.provide(EmailSenderLive.pipe(Layer.provideMerge(spaceLayer))),
+      Effect.runPromise,
     );
     expect(spaceBoot.env).toBe("development");
     expect(spaceBoot.email.mode).toBe("capture");
@@ -627,8 +629,8 @@ describe("wiring: email & SMTP URL parsing", () => {
         const resolved = resolveEmailConfig(env, {
           emailMode: cfg.mode,
           emailFrom: cfg.from,
-          resendApiKey: Option.getOrUndefined(Option.map(cfg.resendApiKey, Redacted.value)),
-          smtpUrl: Option.getOrUndefined(Option.map(cfg.smtpUrl, Redacted.value)),
+          resendApiKey: cfg.resendApiKey.pipe(Option.map(Redacted.value), Option.getOrUndefined),
+          smtpUrl: cfg.smtpUrl.pipe(Option.map(Redacted.value), Option.getOrUndefined),
         });
         return { env, resolved };
       }).pipe(Effect.provide(emptyLayer)),
@@ -677,16 +679,16 @@ describe("wiring: email & SMTP URL parsing", () => {
         loadBotProtectionConfig.pipe(Effect.provide(makeRuntimeEnvLayer(env)), Effect.result),
       );
     const buildNoopCheck = (env: Record<string, string>) =>
-      Effect.runPromise(
-        Effect.flatMap(BotProtection, (bp) => bp.issue("sign_up")).pipe(
-          Effect.provide(
-            BotProtectionLive.pipe(
-              Layer.provide(NoQueriesSqlLive),
-              Layer.provideMerge(makeRuntimeEnvLayer(env)),
-            ),
+      BotProtection.pipe(
+        Effect.flatMap((bp) => bp.issue("sign_up")),
+        Effect.provide(
+          BotProtectionLive.pipe(
+            Layer.provide(NoQueriesSqlLive),
+            Layer.provideMerge(makeRuntimeEnvLayer(env)),
           ),
-          Effect.result,
         ),
+        Effect.result,
+        Effect.runPromise,
       );
 
     // Production without ALTCHA_HMAC_KEY or with whitespace-only key or mode=none fails in BOTH HttpConfigLive and BotProtectionLive.
@@ -830,9 +832,8 @@ test("local attachment inventory keeps fractional milliseconds in cutoff compari
 
 test("delivery reconciliation leaves a workflow suspended when failed is false", async () => {
   let resumeCount = 0;
-  const engine = Layer.effect(
-    WorkflowEngine.WorkflowEngine,
-    Effect.map(WorkflowEngine.WorkflowEngine, (base) => ({
+  const engine = WorkflowEngine.WorkflowEngine.pipe(
+    Effect.map((base) => ({
       ...base,
       poll: () => Effect.succeedSome(Workflow.Suspended.make({ failed: false })),
       resume: () =>
@@ -840,7 +841,9 @@ test("delivery reconciliation leaves a workflow suspended when failed is false",
           resumeCount += 1;
         }),
     })),
-  ).pipe(Layer.provide(WorkflowEngine.layerMemory));
+    Layer.effect(WorkflowEngine.WorkflowEngine),
+    Layer.provide(WorkflowEngine.layerMemory),
+  );
   const layer = DeliveryJobsLive.pipe(Layer.provideMerge([engine, PgliteClient.layer({})]));
   const workspaceId = WorkspaceId.make("01950000-0000-7000-8000-000000000001");
   const deliveryId = DeliveryId.make("01950000-0000-7000-8000-000000000002");

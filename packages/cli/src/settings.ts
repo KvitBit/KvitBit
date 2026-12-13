@@ -52,7 +52,10 @@ export interface Settings {
 }
 
 const nonEmpty = (value: Option.Option<string>) =>
-  Option.filter(Option.map(value, Str.trim), (text) => text !== "");
+  value.pipe(
+    Option.map(Str.trim),
+    Option.filter((text) => text !== ""),
+  );
 
 const envValue = (name: string) => Config.String(name).pipe(Config.option, Config.map(nonEmpty));
 

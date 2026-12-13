@@ -10,7 +10,7 @@ const JwtPart = Schema.fromJsonString(
 export type JwtPart = typeof JwtPart.Type;
 
 const encodePart = (part: JwtPart) =>
-  Effect.map(Effect.orDie(Schema.encodeEffect(JwtPart)(part)), Base64Url.encode);
+  Schema.encodeEffect(JwtPart)(part).pipe(Effect.orDie, Effect.map(Base64Url.encode));
 
 /** `header.claims.signature`, signed with `algorithm` over the ASCII signing input. */
 export const signJwt = Effect.fn("Jwt.sign")(function* (input: {

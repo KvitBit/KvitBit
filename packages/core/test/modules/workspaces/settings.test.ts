@@ -472,10 +472,9 @@ describe("bank accounts", () => {
         const refs = yield* BankAccountReferencesFake;
         const s = yield* seed();
         const save = (input: (typeof BankAccountFields)["Encoded"]) =>
-          Effect.flatMap(
-            as(s.admin)(ws.saveBankAccount(s.admin, BankAccountInput.make(input))),
-            bankAccountView,
-          );
+          ws
+            .saveBankAccount(s.admin, BankAccountInput.make(input))
+            .pipe(as(s.admin), Effect.flatMap(bankAccountView));
         const a = yield* save({ iban: IBAN_CZ, currency: "CZK" });
         const b = yield* save({ iban: IBAN_CZ_2, currency: "CZK" });
         const eur = yield* save({ iban: IBAN_DE, currency: "EUR" });

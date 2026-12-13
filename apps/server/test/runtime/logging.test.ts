@@ -217,7 +217,7 @@ describe("server logging", () => {
     }).pipe(Layer.provideMerge(NodeHttpServer.layer(createServer, { host: "127.0.0.1", port: 0 })));
     await Effect.runPromise(
       Effect.gen(function* () {
-        const services = yield* Layer.build(Layer.merge(server, FetchHttpClient.layer));
+        const services = yield* server.pipe(Layer.merge(FetchHttpClient.layer), Layer.build);
         yield* HttpServer.addressFormattedWith(
           Effect.fnUntraced(function* (address) {
             yield* HttpClient.get(`${address}/s/private-share-token`, { headers });

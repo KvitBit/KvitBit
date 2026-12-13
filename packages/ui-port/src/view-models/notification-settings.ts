@@ -215,9 +215,9 @@ export const overrideTogglePatch = ({
   readonly rows: ReadonlyArray<OverrideRow>;
   readonly enabled: boolean;
 }) =>
-  Option.map(
-    Option.filter(findOverrideCell(rows, { topic, channel }), (c) => !c.locked),
-    () => ({ preferences: [{ topic, channel, enabled }] as const }),
+  findOverrideCell(rows, { topic, channel }).pipe(
+    Option.filter((c) => !c.locked),
+    Option.map(() => ({ preferences: [{ topic, channel, enabled }] as const })),
   );
 
 /** PATCH body that drops an override; None when the cell already inherits. */
@@ -226,9 +226,11 @@ export const overrideResetPatch = ({
   topic,
   channel,
 }: OverrideIntent & { readonly rows: ReadonlyArray<OverrideRow> }) =>
-  Option.map(
-    Option.filter(findOverrideCell(rows, { topic, channel }), (c) => !c.inherited),
-    (c) => ({ preferences: [{ topic, channel, enabled: c.enabled, inherit: true }] as const }),
+  findOverrideCell(rows, { topic, channel }).pipe(
+    Option.filter((c) => !c.inherited),
+    Option.map((c) => ({
+      preferences: [{ topic, channel, enabled: c.enabled, inherit: true }] as const,
+    })),
   );
 
 // --- Webhooks ------------------------------------------------------------------------------------

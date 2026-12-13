@@ -111,9 +111,12 @@ const seedBoth = Effect.gen(function* () {
 });
 
 const bodyText = (bytes: Stream.Stream<Uint8Array>) =>
-  Effect.map(Stream.runCollect(bytes), (chunks) =>
-    new TextDecoder("utf-8", { ignoreBOM: true }).decode(
-      Uint8Array.from(EffectArray.flatMap(chunks, (c) => [...c])),
+  bytes.pipe(
+    Stream.runCollect,
+    Effect.map((chunks) =>
+      new TextDecoder("utf-8", { ignoreBOM: true }).decode(
+        Uint8Array.from(EffectArray.flatMap(chunks, (c) => [...c])),
+      ),
     ),
   );
 
@@ -295,22 +298,29 @@ describe("authorization", () => {
     const all = Effect.flatMap(Reports, (r) =>
       Effect.all(
         [
-          Effect.exit(
-            Effect.flatMap(TestCaller, (caller) =>
-              r.export(caller, { report: "revenue", period: NOV }, "csv"),
-            ),
+          TestCaller.pipe(
+            Effect.flatMap((caller) => r.export(caller, { report: "revenue", period: NOV }, "csv")),
+            Effect.exit,
           ),
-          Effect.exit(Effect.flatMap(TestCaller, (caller) => r.startExport(caller))),
-          Effect.exit(Effect.flatMap(TestCaller, (caller) => r.dashboard(caller, NOV))),
-          Effect.exit(
-            Effect.flatMap(TestCaller, (caller) =>
+          TestCaller.pipe(
+            Effect.flatMap((caller) => r.startExport(caller)),
+            Effect.exit,
+          ),
+          TestCaller.pipe(
+            Effect.flatMap((caller) => r.dashboard(caller, NOV)),
+            Effect.exit,
+          ),
+          TestCaller.pipe(
+            Effect.flatMap((caller) =>
               r.fxRate(caller, { currency: EUR, on: IsoDate.make("2026-11-02") }),
             ),
+            Effect.exit,
           ),
-          Effect.exit(
-            Effect.flatMap(TestCaller, (caller) =>
+          TestCaller.pipe(
+            Effect.flatMap((caller) =>
               r.getExport(caller, ExportId.make("01900000-0000-7000-8000-000000000999")),
             ),
+            Effect.exit,
           ),
         ],
         { concurrency: 1 },

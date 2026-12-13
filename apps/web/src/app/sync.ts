@@ -104,9 +104,8 @@ type SignedIn = Extract<SessionState, { readonly _tag: "SignedIn" }>;
  * shared-device session activates ephemeral: online only, nothing cached or queued.
  */
 const activateCommand = (session: SignedIn, workspaceId?: string): SyncCommand =>
-  Command.asNoop(
+  Schema.Undefined.pipe(
     shellCommand(
-      Schema.Undefined,
       "Sync.Activate",
       Effect.flatMap(LocalSession, (local) =>
         local
@@ -118,18 +117,19 @@ const activateCommand = (session: SignedIn, workspaceId?: string): SyncCommand =
           ),
       ).pipe(Effect.as(undefined)),
     ),
+    Command.asNoop,
   );
 
 /** Starts the active Workspace feed when navigation enters a different Workspace. */
 export const syncWorkspaceCommand = (workspaceId: string): SyncCommand =>
-  Command.asNoop(
+  Schema.Undefined.pipe(
     shellCommand(
-      Schema.Undefined,
       "Sync.Workspace",
       Effect.flatMap(LocalSession, (local) => local.sync(WorkspaceId.make(workspaceId))).pipe(
         Effect.as(undefined),
       ),
     ),
+    Command.asNoop,
   );
 
 /** A different user, or the same user switching between shared-device and kept-offline mode. */
@@ -335,24 +335,24 @@ export const activationOnSettle: {
 } = Fn.dual(2, activationOnSettleImpl);
 
 /** The account was deleted: its outbox can never sync, so wipe every local database now. */
-export const accountDeletedCommand: SyncCommand = Command.asNoop(
+export const accountDeletedCommand: SyncCommand = Schema.Undefined.pipe(
   shellCommand(
-    Schema.Undefined,
     "Sync.AccountDeleted",
     Effect.flatMap(LocalSession, (session) => session.signOut("discardUnsynced")).pipe(
       Effect.ignore,
       Effect.as(undefined),
     ),
   ),
+  Command.asNoop,
 );
 
 /** The session ended without a sign-out (expired or revoked): pause syncing, wipe caches. */
-const sessionLostCommand: SyncCommand = Command.asNoop(
+const sessionLostCommand: SyncCommand = Schema.Undefined.pipe(
   shellCommand(
-    Schema.Undefined,
     "Sync.SessionLost",
     Effect.flatMap(LocalSession, (session) => session.onSessionLost).pipe(Effect.as(undefined)),
   ),
+  Command.asNoop,
 );
 
 /**
@@ -378,7 +378,9 @@ export const syncSubscription = ({ session }: Model) =>
   session._tag === "SignedIn"
     ? [
         Subscription.make("sync-status", [session.user.id] as const, () =>
-          Stream.unwrap(Effect.map(LocalSession, (local) => local.status)).pipe(
+          LocalSession.pipe(
+            Effect.map((local) => local.status),
+            Stream.unwrap,
             Stream.tap((status) =>
               Effect.when(invalidateSessionCache, Effect.succeed(status.needsSession)),
             ),

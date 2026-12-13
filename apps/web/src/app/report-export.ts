@@ -22,7 +22,7 @@ const readExportId = Schema.is(ExportId);
 /** The archive export this user last started in a Workspace (survives a reload). */
 export const readReportExport = (key: string) =>
   Effect.flatMap(LocalStore, (store) => store.keyValue.get("local", key)).pipe(
-    Effect.map((id) => Option.getOrNull(Option.filter(id, readExportId))),
+    Effect.map((id) => id.pipe(Option.filter(readExportId), Option.getOrNull)),
   );
 
 export const clearReportExport = Effect.fn("clearReportExport")(function* ({

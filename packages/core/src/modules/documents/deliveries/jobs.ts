@@ -37,15 +37,17 @@ export class StartedDeliveries extends Context.Service<
   Ref.Ref<ReadonlyArray<StartedDelivery>>
 >()("@kvitbit/core/modules/documents/deliveries/jobs/StartedDeliveries") {}
 
-export const DeliveryJobsMemory: Layer.Layer<DeliveryJobs | StartedDeliveries> = Layer.effect(
-  DeliveryJobs,
-  Effect.map(StartedDeliveries, (started) =>
-    DeliveryJobs.of({
-      start: Effect.fn("DeliveryJobs.start")((workspaceId, deliveryId) =>
-        Ref.update(started, (all) => [...all, { workspaceId, deliveryId }]),
-      ),
-    }),
-  ),
-).pipe(
-  Layer.provideMerge(Layer.effect(StartedDeliveries, Ref.make<ReadonlyArray<StartedDelivery>>([]))),
-);
+export const DeliveryJobsMemory: Layer.Layer<DeliveryJobs | StartedDeliveries> =
+  StartedDeliveries.pipe(
+    Effect.map((started) =>
+      DeliveryJobs.of({
+        start: Effect.fn("DeliveryJobs.start")((workspaceId, deliveryId) =>
+          Ref.update(started, (all) => [...all, { workspaceId, deliveryId }]),
+        ),
+      }),
+    ),
+    Layer.effect(DeliveryJobs),
+    Layer.provideMerge(
+      Layer.effect(StartedDeliveries, Ref.make<ReadonlyArray<StartedDelivery>>([])),
+    ),
+  );

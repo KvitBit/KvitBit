@@ -56,7 +56,7 @@ const activeNotices = Effect.gen(function* () {
 
 const setHeader = (name: string, value: string) =>
   HttpEffect.appendPreResponseHandler((_request, response) =>
-    Effect.succeed(HttpServerResponse.setHeader(response, name, value)),
+    response.pipe(HttpServerResponse.setHeader(name, value), Effect.succeed),
   );
 
 const toDeviceView = (row: {
@@ -98,9 +98,12 @@ const currentUserId = Effect.map(CurrentPrincipal, (p) => p.userId);
 /** ADR-0010 push device handlers; tokens go in, only `PushDeviceView`s come out. */
 const pushHandlers = (devices: PushDevices["Service"], sender: PushSender["Service"]) => ({
   list: () =>
-    Effect.map(Effect.flatMap(currentUserId, devices.list), (rows) => ({
-      devices: Arr.map(rows, toDeviceView),
-    })),
+    currentUserId.pipe(
+      Effect.flatMap(devices.list),
+      Effect.map((rows) => ({
+        devices: Arr.map(rows, toDeviceView),
+      })),
+    ),
   register: Effect.fn("PushDevicesHttp.register")(function* ({
     payload,
   }: {
@@ -161,7 +164,10 @@ export const NotificationsGroupLive = HttpApiBuilder.group(
       )
       .handle("markRead", ({ params }) => Effect.flatMap(user, (u) => inbox.markRead(u, params.id)))
       .handle("markAllRead", () =>
-        Effect.map(Effect.flatMap(user, inbox.markAllRead), (updated) => ({ updated })),
+        user.pipe(
+          Effect.flatMap(inbox.markAllRead),
+          Effect.map((updated) => ({ updated })),
+        ),
       )
       .handle("getPreferences", () => Effect.flatMap(user, inbox.preferences))
       .handle("updatePreferences", ({ payload }) =>

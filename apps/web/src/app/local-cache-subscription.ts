@@ -22,12 +22,13 @@ const localCacheChangesImpl = (
   workspaceId: string,
   collections: ReadonlyArray<string>,
 ): CacheChangeStream =>
-  Stream.unwrap(
-    Effect.map(LocalStore, (store) =>
+  LocalStore.pipe(
+    Effect.map((store) =>
       Stream.filter(store.changes, (change) =>
         matchesWorkspaceCache(change, workspaceId, collections),
       ).pipe(Stream.map(() => undefined)),
     ),
+    Stream.unwrap,
   );
 
 export const localCacheChanges: {

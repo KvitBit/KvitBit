@@ -686,16 +686,12 @@ describe("Kvitbit Alchemy stack config", () => {
       const emptyExactRes = await Effect.runPromise(
         loadStackConfig.pipe(
           Effect.provide(
-            Layer.merge(
-              ConfigProvider.layer(
-                ConfigProvider.orElse(
-                  ConfigProvider.fromDotEnvContents(
-                    await Effect.runPromise(fixtureFileSystem.readFileString(emptyExactFile)),
-                  ),
-                  ConfigProvider.fromEnv({ env: PROD_REQUIRED_ENV }),
-                ),
-              ),
-              Layer.succeed(StackEnv, rawWithEnvFile),
+            ConfigProvider.fromDotEnvContents(
+              await Effect.runPromise(fixtureFileSystem.readFileString(emptyExactFile)),
+            ).pipe(
+              ConfigProvider.orElse(ConfigProvider.fromEnv({ env: PROD_REQUIRED_ENV })),
+              ConfigProvider.layer,
+              Layer.merge(Layer.succeed(StackEnv, rawWithEnvFile)),
             ),
           ),
           Effect.result,
@@ -721,18 +717,14 @@ describe("Kvitbit Alchemy stack config", () => {
       const dotEnvRes = await Effect.runPromise(
         loadStackConfig.pipe(
           Effect.provide(
-            Layer.merge(
-              ConfigProvider.layer(
-                ConfigProvider.orElse(
-                  ConfigProvider.fromEnv({ env: shellWithScalar }),
-                  ConfigProvider.fromDotEnvContents(
-                    await Effect.runPromise(
-                      fixtureFileSystem.readFileString(join(sandbox, ".env")),
-                    ),
-                  ),
+            ConfigProvider.fromEnv({ env: shellWithScalar }).pipe(
+              ConfigProvider.orElse(
+                ConfigProvider.fromDotEnvContents(
+                  await Effect.runPromise(fixtureFileSystem.readFileString(join(sandbox, ".env"))),
                 ),
               ),
-              Layer.succeed(StackEnv, rawWithDotEnv),
+              ConfigProvider.layer,
+              Layer.merge(Layer.succeed(StackEnv, rawWithDotEnv)),
             ),
           ),
           Effect.result,

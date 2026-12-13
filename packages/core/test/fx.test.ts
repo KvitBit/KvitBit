@@ -34,9 +34,8 @@ const SATURDAY = IsoDate.make("2026-11-21");
 
 /** A cache whose reads or writes fail on demand, recording what was put. */
 const flakyCache = (fail: { readonly get?: boolean; readonly put?: boolean }) =>
-  Layer.effect(
-    FxFixingCache,
-    Effect.map(Ref.make<ReadonlyArray<IsoDate>>([]), (puts) =>
+  Ref.make<ReadonlyArray<IsoDate>>([]).pipe(
+    Effect.map((puts) =>
       FxFixingCache.of({
         get: () =>
           fail.get === true ? Effect.fail(StoreUnavailable.make({})) : Effect.succeedNone,
@@ -46,6 +45,7 @@ const flakyCache = (fail: { readonly get?: boolean; readonly put?: boolean }) =>
             : Ref.update(puts, (p) => [...p, on]),
       }),
     ),
+    Layer.effect(FxFixingCache),
   );
 
 const fixingOn = (
@@ -118,15 +118,15 @@ describe("FxFixings entry points", () => {
   test("the package root and testing entry export the seam a standalone module layer needs", async () => {
     expect(CoreRoot.FxFixings).toBe(FxFixings);
     expect(CoreRoot.FxFixingsLive).toBe(FxFixingsLive);
-    const fixing = await Effect.runPromise(
-      Effect.flatMap(CoreRoot.FxFixings, (fx) => fx.fixing(SATURDAY)).pipe(
-        Effect.provide(
-          CoreTesting.FxFixingsMemory.pipe(
-            Layer.provideMerge(FixtureRates.layer([FRIDAY])),
-            Layer.provideMerge(TestClock.layer()),
-          ),
+    const fixing = await CoreRoot.FxFixings.pipe(
+      Effect.flatMap((fx) => fx.fixing(SATURDAY)),
+      Effect.provide(
+        CoreTesting.FxFixingsMemory.pipe(
+          Layer.provideMerge(FixtureRates.layer([FRIDAY])),
+          Layer.provideMerge(TestClock.layer()),
         ),
       ),
+      Effect.runPromise,
     );
     expect(fixing).toEqual(FRIDAY);
   });

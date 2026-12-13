@@ -33,11 +33,9 @@ export const bindRemoteAddressBook = (client: Carddav.CarddavClientShape) =>
     ),
   });
 
-const RemoteAddressBookLive = Layer.effect(
-  RemoteAddressBook,
-  Effect.map(loadValidatedAppOrigin, (appOrigin) =>
-    bindRemoteAddressBook(Carddav.makeCarddavClient({ appOrigin })),
-  ),
+const RemoteAddressBookLive = loadValidatedAppOrigin.pipe(
+  Effect.map((appOrigin) => bindRemoteAddressBook(Carddav.makeCarddavClient({ appOrigin }))),
+  Layer.effect(RemoteAddressBook),
 );
 
 const CoreSecretBoxLive = Layer.effect(

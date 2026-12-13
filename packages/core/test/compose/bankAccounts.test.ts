@@ -351,23 +351,23 @@ describe("BankAccountReferencesLive", () => {
           const stale = Layer.fresh(BankAccountReferencesLive).pipe(
             Layer.provide(
               Layer.mergeAll(
-                Layer.effect(
-                  DocumentsRepo,
-                  Effect.map(DocumentsRepo, (repo) =>
+                DocumentsRepo.pipe(
+                  Effect.map((repo) =>
                     DocumentsRepo.of({
                       ...repo,
                       draftsUsingBankAccount: () => Effect.succeed(staleDrafts),
                     }),
                   ),
+                  Layer.effect(DocumentsRepo),
                 ),
-                Layer.effect(
-                  RecurringRepo,
-                  Effect.map(RecurringRepo, (repo) =>
+                RecurringRepo.pipe(
+                  Effect.map((repo) =>
                     RecurringRepo.of({
                       ...repo,
                       templatesUsingBankAccount: () => Effect.succeed(staleTemplates),
                     }),
                   ),
+                  Layer.effect(RecurringRepo),
                 ),
               ),
             ),

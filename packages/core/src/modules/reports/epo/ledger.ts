@@ -117,7 +117,7 @@ const sumWhere = (
       };
 };
 
-const saleLimit = (d: ReportDocument) => abs(toCzk(d.totals.gross.amount, d.currency, d.fx));
+const saleLimit = (d: ReportDocument) => d.totals.gross.amount.pipe(toCzk(d.currency, d.fx), abs);
 
 const toSale = (d: ReportDocument, taxPoint: IsoDate): EpoSale => {
   const buckets = taxableBucketsCzk(d);
@@ -162,12 +162,10 @@ const vatCzk = (b: VatBucket, currency: ReportExpense["currency"], fx: StoredFx 
 const deductibleShare = (vat: BigDecimal.BigDecimal, percent: number) =>
   percent >= 100
     ? vat
-    : roundAt(
-        BigDecimal.divideUnsafe(
-          BigDecimal.multiply(vat, BigDecimal.fromBigInt(BigInt(Math.max(0, Math.round(percent))))),
-          HUNDRED,
-        ),
-        2,
+    : vat.pipe(
+        BigDecimal.multiply(BigDecimal.fromBigInt(BigInt(Math.max(0, Math.round(percent))))),
+        BigDecimal.divideUnsafe(HUNDRED),
+        roundAt(2),
       );
 
 const inputLine = (
@@ -222,7 +220,7 @@ const toPurchase = (e: ReportExpense, regime: TaxRegime): EpoPurchase => {
     reduced: inputLine(e, e.totals.buckets, "reduced", claims),
     selfAssessedStandard: byRate(assessments, false),
     selfAssessedReduced: byRate(assessments, true),
-    limitGross: abs(toCzk(e.totals.gross.amount, e.currency, e.fx)),
+    limitGross: e.totals.gross.amount.pipe(toCzk(e.currency, e.fx), abs),
     proportional: e.deductiblePercent < 100,
   };
 };

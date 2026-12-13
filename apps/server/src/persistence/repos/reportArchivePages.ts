@@ -121,17 +121,18 @@ export const archivePages: {
     filter = sql`true`,
   ) => {
     const source = sql`from ${sql(table)} where workspace_id = ${workspaceId} and (${filter})`;
-    return Stream.unwrap(
-      Effect.map(
-        sql<{ readonly id: string }>`select id ${source} order by id desc limit 1`,
-        ([last]) =>
-          last === undefined
-            ? Stream.empty
-            : Stream.paginate<string | null, ReadonlyArray<A>, E | SqlError.SqlError, R>(
-                null,
-                (after) => readArchivePage(sql, columns, source, project, last.id, after),
-              ),
+    return sql<{
+      readonly id: string;
+    }>`select id ${source} order by id desc limit 1`.pipe(
+      Effect.map(([last]) =>
+        last === undefined
+          ? Stream.empty
+          : Stream.paginate<string | null, ReadonlyArray<A>, E | SqlError.SqlError, R>(
+              null,
+              (after) => readArchivePage(sql, columns, source, project, last.id, after),
+            ),
       ),
+      Stream.unwrap,
     );
   },
 );

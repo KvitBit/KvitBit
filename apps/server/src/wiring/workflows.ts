@@ -199,9 +199,8 @@ const InvitationDeliveryLive: Layer.Layer<
   InvitationDelivery,
   never,
   WorkflowEngine.WorkflowEngine
-> = Layer.effect(
-  InvitationDelivery,
-  Effect.map(Effect.context<WorkflowEngine.WorkflowEngine>(), (ctx) =>
+> = Effect.context<WorkflowEngine.WorkflowEngine>().pipe(
+  Effect.map((ctx) =>
     InvitationDelivery.of({
       start: Effect.fn("InvitationDelivery.start")((send) =>
         MemberInvitationWorkflow.execute(
@@ -215,13 +214,13 @@ const InvitationDeliveryLive: Layer.Layer<
       ),
     }),
   ),
+  Layer.effect(InvitationDelivery),
 );
 
 /** `ExportWorkflow` bound to `DataExportWorkflow` (`exportId`). */
 const ExportWorkflowLive: Layer.Layer<ExportWorkflow, never, WorkflowEngine.WorkflowEngine> =
-  Layer.effect(
-    ExportWorkflow,
-    Effect.map(Effect.context<WorkflowEngine.WorkflowEngine>(), (ctx) =>
+  Effect.context<WorkflowEngine.WorkflowEngine>().pipe(
+    Effect.map((ctx) =>
       ExportWorkflow.of({
         start: Effect.fn("ExportWorkflow.start")((job) =>
           DataExportWorkflow.execute(
@@ -231,6 +230,7 @@ const ExportWorkflowLive: Layer.Layer<ExportWorkflow, never, WorkflowEngine.Work
         ),
       }),
     ),
+    Layer.effect(ExportWorkflow),
   );
 
 /**
@@ -254,9 +254,8 @@ export const AddressBookProbeJobsLive: Layer.Layer<
   AddressBookProbeJobs,
   never,
   WorkflowEngine.WorkflowEngine
-> = Layer.effect(
-  AddressBookProbeJobs,
-  Effect.map(Effect.context<WorkflowEngine.WorkflowEngine>(), (ctx) =>
+> = Effect.context<WorkflowEngine.WorkflowEngine>().pipe(
+  Effect.map((ctx) =>
     AddressBookProbeJobs.of({
       schedule: Effect.fn("AddressBookProbeJobs.schedule")((wake) =>
         AddressBookProbeWorkflow.execute(wake, { discard: true, detached: true }).pipe(
@@ -266,6 +265,7 @@ export const AddressBookProbeJobsLive: Layer.Layer<
       ),
     }),
   ),
+  Layer.effect(AddressBookProbeJobs),
 );
 
 /** `NotificationTimers` bound to `NotificationReleaseWorkflow` and `DigestWakeWorkflow`. */
@@ -273,9 +273,8 @@ export const NotificationTimersLive: Layer.Layer<
   NotificationTimers,
   never,
   WorkflowEngine.WorkflowEngine
-> = Layer.effect(
-  NotificationTimers,
-  Effect.map(Effect.context<WorkflowEngine.WorkflowEngine>(), (ctx) =>
+> = Effect.context<WorkflowEngine.WorkflowEngine>().pipe(
+  Effect.map((ctx) =>
     NotificationTimers.of({
       release: Effect.fn("NotificationTimers.release")((deliverAfter) =>
         NotificationReleaseWorkflow.execute(
@@ -291,6 +290,7 @@ export const NotificationTimersLive: Layer.Layer<
       ),
     }),
   ),
+  Layer.effect(NotificationTimers),
 );
 
 /** `RecurringWakeups` bound to `RecurringIssuanceWorkflow` (`scheduleId:occurrence:revision`). */
@@ -298,9 +298,8 @@ export const RecurringWakeupsLive: Layer.Layer<
   RecurringWakeups,
   never,
   WorkflowEngine.WorkflowEngine
-> = Layer.effect(
-  RecurringWakeups,
-  Effect.map(Effect.context<WorkflowEngine.WorkflowEngine>(), (ctx) =>
+> = Effect.context<WorkflowEngine.WorkflowEngine>().pipe(
+  Effect.map((ctx) =>
     RecurringWakeups.of({
       schedule: Effect.fn("RecurringWakeups.schedule")((wake) =>
         RecurringIssuanceWorkflow.execute(
@@ -315,6 +314,7 @@ export const RecurringWakeupsLive: Layer.Layer<
       ),
     }),
   ),
+  Layer.effect(RecurringWakeups),
 );
 
 /** All workflow starter ports merged. */

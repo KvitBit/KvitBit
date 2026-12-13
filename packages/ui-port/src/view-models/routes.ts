@@ -846,9 +846,9 @@ export const switchWorkspace: {
 } = Fn.dual(
   2,
   (r: Route, slug: WorkspaceSlug): WorkspaceRoute =>
-    Option.getOrElse(
-      Option.flatMap(sectionOf(r), (section) => sectionRoute(section, slug, r)),
-      (): WorkspaceRoute => ({ _tag: "Dashboard", ws: slug }),
+    sectionOf(r).pipe(
+      Option.flatMap((section) => sectionRoute(section, slug, r)),
+      Option.getOrElse((): WorkspaceRoute => ({ _tag: "Dashboard", ws: slug })),
     ),
 );
 

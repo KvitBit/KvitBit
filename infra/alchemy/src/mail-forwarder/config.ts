@@ -84,8 +84,9 @@ export const loadMailForwarderConfig: Effect.Effect<
     Str.replace(trailingDotPattern, ""),
   );
   const forwardTo = Str.toLowerCase(Str.trim(raw.forwardTo));
-  const forwardFrom = Str.toLowerCase(
-    Option.getOrElse(raw.forwardFrom, () => `forwarder@${domain}`),
+  const forwardFrom = raw.forwardFrom.pipe(
+    Option.getOrElse(() => `forwarder@${domain}`),
+    Str.toLowerCase,
   );
   const archiveBucket = Str.trim(raw.archiveBucket);
   const aliases = [

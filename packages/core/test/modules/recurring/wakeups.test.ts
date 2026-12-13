@@ -193,10 +193,11 @@ describe("RecurringIssuance.check", () => {
         // 00:00:30 Prague (CET) on the occurrence: already that date.
         yield* TestClock.setTime(Date.parse("2026-11-30T23:00:30Z"));
         const due = yield* check(wake);
-        yield* as(job(s.scheduleId)(wake.occurrence))(
-          Effect.flatMap(RecurringIssuance, (svc) =>
+        yield* RecurringIssuance.pipe(
+          Effect.flatMap((svc) =>
             svc.run(job(s.scheduleId)(wake.occurrence), s.scheduleId, wake.occurrence),
           ),
+          as(job(s.scheduleId)(wake.occurrence)),
         );
         const afterIssue = yield* check(wake);
         const missing = yield* check({

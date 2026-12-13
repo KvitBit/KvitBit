@@ -118,7 +118,10 @@ const set = Command.make(
   }),
 ).pipe(Command.withDescription(spec.set.description));
 const shown = (resolved: Resolved<string>, redact = false) => ({
-  value: Option.getOrNull(Option.map(resolved.value, redact ? redactApiKey : (value) => value)),
+  value: resolved.value.pipe(
+    Option.map(redact ? redactApiKey : (value) => value),
+    Option.getOrNull,
+  ),
   source: Option.getOrNull(resolved.source),
 });
 

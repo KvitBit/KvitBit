@@ -46,10 +46,9 @@ export const toCzk: {
 } = Fn.dual(
   2,
   (amount: BigDecimal.BigDecimal, fx: Pick<FxRate, "rate" | "quantity">): BigDecimal.BigDecimal =>
-    divideRound(
-      BigDecimal.multiply(amount, fx.rate),
-      BigDecimal.fromBigInt(BigInt(fx.quantity)),
-      2,
+    amount.pipe(
+      BigDecimal.multiply(fx.rate),
+      divideRound(BigDecimal.fromBigInt(BigInt(fx.quantity)), 2),
     ),
 );
 

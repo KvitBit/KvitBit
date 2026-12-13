@@ -248,9 +248,8 @@ const Upserted = defineCollection({
   entity: "Contact",
   schema: ContactRow,
 });
-const UpsertingSuppliers = Layer.effect(
-  ExpenseSuppliers,
-  Effect.map(MemoryTables, (tables) => {
+const UpsertingSuppliers = MemoryTables.pipe(
+  Effect.map((tables): typeof ExpenseSuppliers.Service => {
     const table = tables.collection(Upserted);
     return {
       contact: () => Effect.die("unused"),
@@ -265,11 +264,12 @@ const UpsertingSuppliers = Layer.effect(
         }),
     };
   }),
+  Layer.effect(ExpenseSuppliers),
 );
 
-const EmptyDirectory = Layer.effect(
-  FakeSupplierDirectory,
-  Effect.map(Ref.make<ReadonlyArray<FakeSupplier>>([]), (contacts) => ({ contacts })),
+const EmptyDirectory = Ref.make<ReadonlyArray<FakeSupplier>>([]).pipe(
+  Effect.map((contacts) => ({ contacts })),
+  Layer.effect(FakeSupplierDirectory),
 );
 
 describe("edit and the supplier upsert", () => {
@@ -321,9 +321,8 @@ describe("edit and the supplier upsert", () => {
 describe("attach and an uncertain commit", () => {
   test("a store failure keeps the blob (housekeeping decides); a certain rollback deletes it", async () => {
     const mode = Ref.makeUnsafe<"ok" | "store_down" | "gone">("ok");
-    const FlakyRepo = Layer.effect(
-      ExpensesRepo,
-      Effect.map(ExpensesRepo, (repo) => ({
+    const FlakyRepo = ExpensesRepo.pipe(
+      Effect.map((repo) => ({
         ...repo,
         insertAttachment: (row: Parameters<typeof repo.insertAttachment>[0]) =>
           Ref.get(mode).pipe(
@@ -338,7 +337,9 @@ describe("attach and an uncertain commit", () => {
             current === "gone" ? { ...row, removedAt: "2026-11-23T09:00:00.000Z" } : row,
           ),
       })),
-    ).pipe(Layer.provide(ExpensesRepoMemory));
+      Layer.effect(ExpensesRepo),
+      Layer.provide(ExpensesRepoMemory),
+    );
     const layer = Layer.mergeAll(ExpensesLive, ExpensePayablesLive, ExpenseRecordsLive).pipe(
       Layer.provideMerge(FakeExpenseSuppliers),
       Layer.provideMerge(FlakyRepo),

@@ -126,8 +126,9 @@ describe("push enrollment against a stub API", () => {
       fetch: async (req) => {
         const path = new URL(req.url).pathname;
         const body: unknown = req.method === "POST" ? await req.json() : null;
-        const token = Option.getOrNull(
-          Option.map(decodeRegistration(body), (decoded) => decoded.token),
+        const token = decodeRegistration(body).pipe(
+          Option.map((decoded) => decoded.token),
+          Option.getOrNull,
         );
         hits.push({ method: req.method, path, body, token });
         if (req.method === "GET" && path === VAPID_PATH) {
@@ -396,7 +397,7 @@ describe("push enrollment against a stub API", () => {
 
     accountId++;
     await render(pending);
-    Effect.runSync(Deferred.succeed(permission, "granted"));
+    permission.pipe(Deferred.succeed<PushPermission>("granted"), Effect.runSync);
     await waitForRender({ check: () => !current().enrolling, attempts: 50 });
     expect(fake.calls.token).toBe(0);
     expect(postedTokens()).toEqual([]);

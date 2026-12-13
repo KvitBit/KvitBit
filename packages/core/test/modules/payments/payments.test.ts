@@ -91,9 +91,9 @@ const pay = (document: DocumentId, amount?: string, extra: { paidOn?: IsoDate } 
 };
 
 const settlementOf = (id: DocumentId) =>
-  Effect.map(
-    Effect.flatMap(Documents, (d) => Effect.flatMap(TestCaller, (caller) => d.get(caller, id))),
-    (v) => v.settlement,
+  Documents.pipe(
+    Effect.flatMap((d) => Effect.flatMap(TestCaller, (caller) => d.get(caller, id))),
+    Effect.map((v) => v.settlement),
   );
 
 describe("record on documents", () => {
@@ -710,7 +710,10 @@ describe("remove", () => {
           const d = yield* Documents;
           const p = yield* Payments;
           const attempt = (idInput: PaymentId) =>
-            Effect.exit(Effect.flatMap(TestCaller, (caller) => p.remove(caller, idInput, "chyba")));
+            TestCaller.pipe(
+              Effect.flatMap((caller) => p.remove(caller, idInput, "chyba")),
+              Effect.exit,
+            );
           const pf = yield* issueProforma();
           const paid = yield* pay(pf.id, "500");
           const id = view(paid.payment).id;

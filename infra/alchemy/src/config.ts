@@ -1275,9 +1275,9 @@ export const readAlchemyRawEnv = Effect.fn("Alchemy.readRawEnv")(function* ({
 export const makeStackEnvLayer = (
   env: Readonly<Record<string, string | undefined>>,
 ): Layer.Layer<StackEnv> =>
-  Layer.merge(
-    ConfigProvider.layer(ConfigProvider.fromEnv({ env: definedEnvRecord(env) })),
-    Layer.succeed(StackEnv, env),
+  ConfigProvider.fromEnv({ env: definedEnvRecord(env) }).pipe(
+    ConfigProvider.layer,
+    Layer.merge(Layer.succeed(StackEnv, env)),
   );
 
 const composeStackEnvLayersImpl = (
@@ -1285,9 +1285,9 @@ const composeStackEnvLayersImpl = (
   fallback: Readonly<Record<string, string | undefined>>,
 ): Layer.Layer<StackEnv> => {
   const merged = mergeStackEnvSources(primary, fallback);
-  return Layer.merge(
-    ConfigProvider.layer(ConfigProvider.fromEnv({ env: definedEnvRecord(merged) })),
-    Layer.succeed(StackEnv, merged),
+  return ConfigProvider.fromEnv({ env: definedEnvRecord(merged) }).pipe(
+    ConfigProvider.layer,
+    Layer.merge(Layer.succeed(StackEnv, merged)),
   );
 };
 

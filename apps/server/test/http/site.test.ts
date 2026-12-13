@@ -843,7 +843,8 @@ test("server cards satisfy the MCP Server Card v1 schema constraints", () =>
     for (const path of serverCardPaths) {
       const raw = await (await request(path)).json();
       const card = cardFields(raw).pipe(Effect.runSync);
-      expect(Arr.sort(Rec.keys(cardRecord(raw).pipe(Effect.runSync)), Str.Order)).toEqual([
+      const keys = cardRecord(raw).pipe(Effect.runSync, Rec.keys);
+      expect(Arr.sort(keys, Str.Order)).toEqual([
         "$schema",
         "description",
         "name",

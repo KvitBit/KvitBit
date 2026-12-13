@@ -48,7 +48,9 @@ export const run = <A, E>({
 }: RunOptions & { readonly body: Effect.Effect<A, E, Services> }): Promise<Exit.Exit<A, E>> =>
   runTest(
     caller,
-    Effect.andThen(Effect.andThen(seed(regimeA, { seriesByKind: {} }), series), body).pipe(
+    seed(regimeA, { seriesByKind: {} }).pipe(
+      Effect.andThen(series),
+      Effect.andThen(body),
       Effect.provide(PaymentsTestLayer),
     ),
     { fixings },

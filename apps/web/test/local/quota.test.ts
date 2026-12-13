@@ -41,13 +41,17 @@ const quotaConnection = (quotaFailures: number) =>
 
 describe("quota policy (ADR-0014 invariant 4)", () => {
   test("a cache commit over quota wipes the cache and retries once", async () => {
-    const { exit, log } = await Effect.runPromise(
-      Effect.flatMap(quotaConnection(1), ({ storage, log: calls }) =>
-        Effect.map(Effect.exit(storage.commitCache(emptyPlan)), (outcome) => ({
-          exit: outcome,
-          log: calls,
-        })),
+    const { exit, log } = await quotaConnection(1).pipe(
+      Effect.flatMap(({ storage, log: calls }) =>
+        storage.commitCache(emptyPlan).pipe(
+          Effect.exit,
+          Effect.map((outcome) => ({
+            exit: outcome,
+            log: calls,
+          })),
+        ),
       ),
+      Effect.runPromise,
     );
     expect(Exit.isSuccess(exit)).toBe(true);
     expect(log).toEqual(["readwrite:records,lists,meta", "wipe", "readwrite:records,lists,meta"]);
@@ -59,8 +63,8 @@ describe("quota policy (ADR-0014 invariant 4)", () => {
       putRecords: [Rows.record("contacts", "c1", 2)],
       checkpoint: Option.some(Rows.checkpoint("c2")),
     };
-    const stored = await Effect.runPromise(
-      Effect.flatMap(quotaConnection(1), ({ storage }) =>
+    const stored = await quotaConnection(1).pipe(
+      Effect.flatMap(({ storage }) =>
         Effect.andThen(
           storage.commitCache(plan),
           Effect.all(
@@ -72,32 +76,43 @@ describe("quota policy (ADR-0014 invariant 4)", () => {
           ),
         ),
       ),
+      Effect.runPromise,
     );
     expect(Option.map(stored.record, (row) => row.revision)).toEqual(Option.some(2));
     expect(stored.checkpoint).toEqual(Option.none());
   });
 
   test("a second quota failure after the wipe surfaces as StorageQuota", async () => {
-    const { exit, log } = await Effect.runPromise(
-      Effect.flatMap(quotaConnection(2), ({ storage, log: calls }) =>
-        Effect.map(Effect.exit(storage.commitCache(emptyPlan)), (outcome) => ({
-          exit: outcome,
-          log: calls,
-        })),
+    const { exit, log } = await quotaConnection(2).pipe(
+      Effect.flatMap(({ storage, log: calls }) =>
+        storage.commitCache(emptyPlan).pipe(
+          Effect.exit,
+          Effect.map((outcome) => ({
+            exit: outcome,
+            log: calls,
+          })),
+        ),
       ),
+      Effect.runPromise,
     );
     expect(exit).toEqual(Exit.fail(StorageQuota.make({})));
     expect(log).toHaveLength(3);
   });
 
   test("an outbox write over quota fails without touching the cache", async () => {
-    const { exit, log } = await Effect.runPromise(
-      Effect.flatMap(quotaConnection(1), ({ storage, log: calls }) =>
-        Effect.map(Effect.exit(storage.updateOutbox(() => [[], undefined])), (outcome) => ({
-          exit: outcome,
-          log: calls,
-        })),
+    const { exit, log } = await quotaConnection(1).pipe(
+      Effect.flatMap(({ storage, log: calls }) =>
+        storage
+          .updateOutbox(() => [[], undefined])
+          .pipe(
+            Effect.exit,
+            Effect.map((outcome) => ({
+              exit: outcome,
+              log: calls,
+            })),
+          ),
       ),
+      Effect.runPromise,
     );
     expect(exit).toEqual(Exit.fail(StorageQuota.make({})));
     expect(log).toEqual(["readwrite:outbox"]);

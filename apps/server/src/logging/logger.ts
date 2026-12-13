@@ -57,9 +57,9 @@ const selectLogFormatImpl = (
   const format: string | undefined = explicit === undefined ? undefined : Str.toLowerCase(explicit);
   if (format === "json" || format === "pretty") return format;
   if (format !== undefined)
-    return Result.getOrThrowWith(
-      Result.fail(InvalidLogFormat.make({ message: logFormatErrorMessage })),
-      (error) => error,
+    return InvalidLogFormat.make({ message: logFormatErrorMessage }).pipe(
+      Result.fail,
+      Result.getOrThrowWith((error) => error),
     );
   return isTTY === true && nodeEnv !== "production" ? "pretty" : "json";
 };
@@ -292,17 +292,20 @@ const withServerLogging = Effect.fn("withServerLogging")(function* <A, E>(
     Arr.findFirst(
       Arr.map(
         [env.googleProject, env.gcpProject, env.kvitbitProject, env.storageProject],
-        (value) => Str.trim(Option.getOrElse(value, () => "")),
+        (value) =>
+          value.pipe(
+            Option.getOrElse(() => ""),
+            Str.trim,
+          ),
       ),
       (value) => value !== "",
     ),
   );
   const format = Effect.try({
     try: () =>
-      selectLogFormat(
-        Option.getOrUndefined(env.format),
-        Option.getOrUndefined(env.nodeEnv),
-        process.stdout.isTTY,
+      env.format.pipe(
+        Option.getOrUndefined,
+        selectLogFormat(Option.getOrUndefined(env.nodeEnv), process.stdout.isTTY),
       ),
     catch: () => InvalidLogFormat.make({ message: logFormatErrorMessage }),
   });
@@ -328,14 +331,13 @@ const withServerLogging = Effect.fn("withServerLogging")(function* <A, E>(
 });
 
 export const runServerMain = <A, E>(program: Effect.Effect<A, E>): void =>
-  NodeRuntime.runMain(
-    withServerLogging(program).pipe(
-      Effect.provideService(
-        ConfigProvider.ConfigProvider,
-        ConfigProvider.fromEnv({ preserveEmptyStrings: true }),
-      ),
+  program.pipe(
+    withServerLogging,
+    Effect.provideService(
+      ConfigProvider.ConfigProvider,
+      ConfigProvider.fromEnv({ preserveEmptyStrings: true }),
     ),
-    {
+    NodeRuntime.runMain({
       disableErrorReporting: true,
       teardown: (exit, onExit) => {
         // NodeRuntime explicitly exits on failure and signals, even with writes queued.
@@ -349,5 +351,5 @@ export const runServerMain = <A, E>(program: Effect.Effect<A, E>): void =>
         const timeout = setTimeout(finish, 1000);
         onStdoutDrained = finish;
       },
-    },
+    }),
   );

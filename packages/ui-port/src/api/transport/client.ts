@@ -103,19 +103,22 @@ const recordResponse = HttpClient.transformResponse(
  * request id. Typed wire errors (declared error statuses) and HttpClientErrors carry their response.
  */
 const decodingResponse = <A, E, R>(decoded: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
-  Effect.flatMap(Effect.serviceOption(Exchange), (exchange) => {
-    const response = Option.isSome(exchange) ? exchange.value.response : null;
-    if (response === null) return decoded;
-    return decoded.pipe(
-      Effect.tapError((error) =>
-        Effect.sync(() => {
-          if (!(isUiError(error) || HttpClientError.isHttpClientError(error))) {
-            annotateFailedResponse(error, response);
-          }
-        }),
-      ),
-    );
-  });
+  Exchange.pipe(
+    Effect.serviceOption,
+    Effect.flatMap((exchange) => {
+      const response = Option.isSome(exchange) ? exchange.value.response : null;
+      if (response === null) return decoded;
+      return decoded.pipe(
+        Effect.tapError((error) =>
+          Effect.sync(() => {
+            if (!(isUiError(error) || HttpClientError.isHttpClientError(error))) {
+              annotateFailedResponse(error, response);
+            }
+          }),
+        ),
+      );
+    }),
+  );
 
 /** Publishes a succeeded call's response to the command's observer, in every response mode. */
 const publishResponse = (exchange: ExchangeCell) =>
@@ -133,8 +136,9 @@ const publishResponse = (exchange: ExchangeCell) =>
 const withExchange = <A, E, R>(call: Effect.Effect<A, E, R>) =>
   Effect.suspend(() => {
     const exchange: ExchangeCell = { response: null };
-    return Effect.tap(Effect.provideService(call, Exchange, exchange), () =>
-      publishResponse(exchange),
+    return call.pipe(
+      Effect.provideService(Exchange, exchange),
+      Effect.tap(() => publishResponse(exchange)),
     );
   });
 
@@ -189,11 +193,14 @@ const configureClient =
         : base;
     const authed = withBearer.pipe(
       HttpClient.transformResponse((effect) =>
-        Effect.flatMap(Effect.serviceOption(FetchHttpClient.RequestInit), (init) =>
-          Effect.provideService(effect, FetchHttpClient.RequestInit, {
-            ...Option.getOrElse(init, () => ({})),
-            credentials: fetchCredentials,
-          }),
+        FetchHttpClient.RequestInit.pipe(
+          Effect.serviceOption,
+          Effect.flatMap((init) =>
+            Effect.provideService(effect, FetchHttpClient.RequestInit, {
+              ...Option.getOrElse(init, () => ({})),
+              credentials: fetchCredentials,
+            }),
+          ),
         ),
       ),
     );
@@ -216,14 +223,17 @@ const TASK_BUDGET_MS = 8;
  * zero-delay timers to 4 ms.
  */
 const taskBudget = (budgetMs: number) =>
-  Effect.map(
-    Effect.flatMap(Clock.currentTimeMillis, (now) => Ref.make(now)),
-    (since) => {
+  Clock.currentTimeMillis.pipe(
+    Effect.flatMap((now) => Ref.make(now)),
+    Effect.map((since) => {
       const restart = Effect.flatMap(Clock.currentTimeMillis, (now) => Ref.set(since, now));
-      return Effect.flatMap(Effect.zip(Clock.currentTimeMillis, Ref.get(since)), ([now, start]) =>
-        now - start < budgetMs ? Effect.void : Effect.andThen(Effect.yieldNow, restart),
+      return Clock.currentTimeMillis.pipe(
+        Effect.zip(Ref.get(since)),
+        Effect.flatMap(([now, start]) =>
+          now - start < budgetMs ? Effect.void : Effect.andThen(Effect.yieldNow, restart),
+        ),
       );
-    },
+    }),
   );
 
 const make = (

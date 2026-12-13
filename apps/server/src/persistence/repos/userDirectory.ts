@@ -23,20 +23,24 @@ export const UserDirectorySql: Layer.Layer<UserDirectory, never, SqlClient.SqlCl
         lookup: Effect.fn("UserDirectory.lookup")((ids) =>
           ids.length === 0
             ? Effect.succeed([])
-            : Effect.map(
-                unavailable(
-                  sql<{ id: string; name: string; email: string; locale: string | null }>`
+            : sql<{
+                id: string;
+                name: string;
+                email: string;
+                locale: string | null;
+              }>`
                     select u.id, u.name, u.email, p.locale from auth."user" u
                     left join user_preferences p on p.user_id = u.id
-                    where u.id in ${sql.in([...new Set(ids)])} and u.deleted_at is null`,
-                ),
-                (rows) =>
+                    where u.id in ${sql.in([...new Set(ids)])} and u.deleted_at is null`.pipe(
+                unavailable,
+                Effect.map((rows) =>
                   Arr.map(rows, (row) => ({
                     userId: UserId.make(row.id),
                     name: row.name,
                     email: row.email,
                     locale: isLocale(row.locale) ? row.locale : null,
                   })),
+                ),
               ),
         ),
       };

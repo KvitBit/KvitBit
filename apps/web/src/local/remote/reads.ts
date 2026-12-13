@@ -77,7 +77,9 @@ export const changesWith = (api: KvitbitApiClient) =>
     const query = cursor === null ? { limit } : { cursor, limit };
     const headers = ifNoneMatch === null ? {} : { "if-none-match": ifNoneMatch };
     const call = api.sync.changes({ params: { workspaceId: workspace }, query, headers });
-    return yield* observed(Effect.mapError(call, callFailure)).pipe(
+    return yield* call.pipe(
+      Effect.mapError(callFailure),
+      observed,
       Effect.map(([page, response]) => changesPage(page, response)),
       Effect.catch(changesFailure),
     );
@@ -93,25 +95,33 @@ type Lister = {
 
 const LISTS: Lister = {
   contacts: (api, workspaceId, query) =>
-    Effect.flatMap(
-      Effect.mapError(api.contacts.search({ params: { workspaceId }, query }), callFailure),
-      encodeBody(COLLECTION_SCHEMAS.contacts.list),
-    ),
+    api.contacts
+      .search({ params: { workspaceId }, query })
+      .pipe(
+        Effect.mapError(callFailure),
+        Effect.flatMap(encodeBody(COLLECTION_SCHEMAS.contacts.list)),
+      ),
   priceListItems: (api, workspaceId, query) =>
-    Effect.flatMap(
-      Effect.mapError(api.priceList.list({ params: { workspaceId }, query }), callFailure),
-      encodeBody(COLLECTION_SCHEMAS.priceListItems.list),
-    ),
+    api.priceList
+      .list({ params: { workspaceId }, query })
+      .pipe(
+        Effect.mapError(callFailure),
+        Effect.flatMap(encodeBody(COLLECTION_SCHEMAS.priceListItems.list)),
+      ),
   expenses: (api, workspaceId, query) =>
-    Effect.flatMap(
-      Effect.mapError(api.expenses.list({ params: { workspaceId }, query }), callFailure),
-      encodeBody(COLLECTION_SCHEMAS.expenses.list),
-    ),
+    api.expenses
+      .list({ params: { workspaceId }, query })
+      .pipe(
+        Effect.mapError(callFailure),
+        Effect.flatMap(encodeBody(COLLECTION_SCHEMAS.expenses.list)),
+      ),
   documents: (api, workspaceId, query) =>
-    Effect.flatMap(
-      Effect.mapError(api.documents.list({ params: { workspaceId }, query }), callFailure),
-      encodeBody(COLLECTION_SCHEMAS.documents.list),
-    ),
+    api.documents
+      .list({ params: { workspaceId }, query })
+      .pipe(
+        Effect.mapError(callFailure),
+        Effect.flatMap(encodeBody(COLLECTION_SCHEMAS.documents.list)),
+      ),
 };
 
 type Getter = {

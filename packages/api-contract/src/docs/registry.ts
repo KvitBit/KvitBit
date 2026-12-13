@@ -46,9 +46,7 @@ export const docPageByPath = (path: string): Option.Option<DocPage> =>
 
 /** The `.md` mirror of a doc page path, or undefined for other paths. */
 export const docMirrorOf = (path: string): string | undefined =>
-  Option.getOrUndefined(
-    Option.map(
-      Arr.findFirst(DEVELOPER_DOCS, (page) => page.path === path),
-      (page) => page.mirror,
-    ),
+  Arr.findFirst(DEVELOPER_DOCS, (page) => page.path === path).pipe(
+    Option.map((page) => page.mirror),
+    Option.getOrUndefined,
   );

@@ -112,8 +112,8 @@ const FcmErrorBody = Schema.Struct({
 const decodeFcmError = Schema.decodeUnknownOption(Schema.fromJsonString(FcmErrorBody));
 
 const fcmErrorCode = (body: string): string | undefined =>
-  Option.getOrUndefined(
-    Option.flatMap(decodeFcmError(body), (b) =>
+  decodeFcmError(body).pipe(
+    Option.flatMap((b) =>
       Option.orElse(
         Arr.findFirst(b.error.details ?? [], (d) => d.errorCode !== undefined).pipe(
           Option.flatMap((d) => Option.fromNullishOr(d.errorCode)),
@@ -121,6 +121,7 @@ const fcmErrorCode = (body: string): string | undefined =>
         () => Option.fromNullishOr(b.error.status),
       ),
     ),
+    Option.getOrUndefined,
   );
 
 /**
@@ -245,13 +246,14 @@ const makeMetadataTokens = (client: HttpClient.HttpClient, tokenUrl: string) =>
 
 /** The accepted message's `name`, or `""` when the 2xx body lacks one. */
 const acceptedName = (response: HttpClientResponse.HttpClientResponse) =>
-  Effect.map(
-    Effect.orElseSucceed(response.json, () => null),
-    (body) =>
-      Option.getOrElse(
-        Option.map(decodeMessageName(body), (m) => m.name),
-        () => "",
+  response.json.pipe(
+    Effect.orElseSucceed(() => null),
+    Effect.map((body) =>
+      decodeMessageName(body).pipe(
+        Option.map((m) => m.name),
+        Option.getOrElse(() => ""),
       ),
+    ),
   );
 
 interface AccessTokens {

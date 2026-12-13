@@ -220,55 +220,55 @@ const reportableDocuments = (table: Collection<DocumentRecord>) =>
   );
 
 /** In-memory `DocumentsRepo` on `MemoryTables` (tests). */
-export const DocumentsRepoMemory: Layer.Layer<DocumentsRepo, never, MemoryTables> = Layer.effect(
-  DocumentsRepo,
-  Effect.map(MemoryTables, (tables) => {
-    const table = tables.collection(DocumentsTable);
-    return DocumentsRepo.of({
-      get: Effect.fn("DocumentsRepo.get")((workspaceId, id) => table.get(workspaceId, id)),
-      getMany: Effect.fn("DocumentsRepo.getMany")((workspaceId, ids) =>
-        ids.length === 0 ? Effect.succeed([]) : table.list(workspaceId, { whereIn: { id: ids } }),
-      ),
-      getForUpdate: Effect.fn("DocumentsRepo.getForUpdate")((workspaceId, id, expectedRevision) =>
-        table.getForUpdate(workspaceId, id, expectedRevision),
-      ),
-      lock: Effect.fn("DocumentsRepo.lock")((workspaceId, id) => table.lock(workspaceId, id)),
-      insert: table.insert,
-      update: table.update,
-      remove: Effect.fn("DocumentsRepo.remove")((workspaceId, id, expectedRevision) =>
-        table.remove(workspaceId, id, expectedRevision),
-      ),
-      linkSchedule: Effect.fn("DocumentsRepo.linkSchedule")((workspaceId, id, link) =>
-        Effect.flatMap(table.lock(workspaceId, id), (row) =>
-          table.update({ ...row, ...link }, row.revision).pipe(
-            // The row is locked: its revision cannot have moved.
-            Effect.catchTag("Conflict", (e) => Effect.die(e)),
-            Effect.asVoid,
-          ),
+export const DocumentsRepoMemory: Layer.Layer<DocumentsRepo, never, MemoryTables> =
+  MemoryTables.pipe(
+    Effect.map((tables) => {
+      const table = tables.collection(DocumentsTable);
+      return DocumentsRepo.of({
+        get: Effect.fn("DocumentsRepo.get")((workspaceId, id) => table.get(workspaceId, id)),
+        getMany: Effect.fn("DocumentsRepo.getMany")((workspaceId, ids) =>
+          ids.length === 0 ? Effect.succeed([]) : table.list(workspaceId, { whereIn: { id: ids } }),
         ),
-      ),
-      search: searchDocuments(table),
-
-      // ReportsSource reads ---------------------------------------------------------------
-      reportable: reportableDocuments(table),
-      receivable: Effect.fn("DocumentsRepo.receivable")((workspaceId) =>
-        table.list(workspaceId, {
-          where: { status: "issued" },
-          whereIn: { kind: ["invoice", "proforma"], settlement: ["unpaid", "partially_paid"] },
-        }),
-      ),
-      // Bank account references --------------------------------------------------------------
-      draftsUsingBankAccount: Effect.fn("DocumentsRepo.draftsUsingBankAccount")(
-        (workspaceId, bankAccountId) =>
-          Effect.map(table.list(workspaceId, { where: { status: "draft" } }), (rows) =>
-            EffectArray.filter(
-              rows,
-              (row) =>
-                row.given.bankAccount === bankAccountId ||
-                row.issuer.bankAccount?.id === bankAccountId,
+        getForUpdate: Effect.fn("DocumentsRepo.getForUpdate")((workspaceId, id, expectedRevision) =>
+          table.getForUpdate(workspaceId, id, expectedRevision),
+        ),
+        lock: Effect.fn("DocumentsRepo.lock")((workspaceId, id) => table.lock(workspaceId, id)),
+        insert: table.insert,
+        update: table.update,
+        remove: Effect.fn("DocumentsRepo.remove")((workspaceId, id, expectedRevision) =>
+          table.remove(workspaceId, id, expectedRevision),
+        ),
+        linkSchedule: Effect.fn("DocumentsRepo.linkSchedule")((workspaceId, id, link) =>
+          Effect.flatMap(table.lock(workspaceId, id), (row) =>
+            table.update({ ...row, ...link }, row.revision).pipe(
+              // The row is locked: its revision cannot have moved.
+              Effect.catchTag("Conflict", (e) => Effect.die(e)),
+              Effect.asVoid,
             ),
           ),
-      ),
-    });
-  }),
-);
+        ),
+        search: searchDocuments(table),
+        // ReportsSource reads ---------------------------------------------------------------
+        reportable: reportableDocuments(table),
+        receivable: Effect.fn("DocumentsRepo.receivable")((workspaceId) =>
+          table.list(workspaceId, {
+            where: { status: "issued" },
+            whereIn: { kind: ["invoice", "proforma"], settlement: ["unpaid", "partially_paid"] },
+          }),
+        ),
+        // Bank account references --------------------------------------------------------------
+        draftsUsingBankAccount: Effect.fn("DocumentsRepo.draftsUsingBankAccount")(
+          (workspaceId, bankAccountId) =>
+            Effect.map(table.list(workspaceId, { where: { status: "draft" } }), (rows) =>
+              EffectArray.filter(
+                rows,
+                (row) =>
+                  row.given.bankAccount === bankAccountId ||
+                  row.issuer.bankAccount?.id === bankAccountId,
+              ),
+            ),
+        ),
+      });
+    }),
+    Layer.effect(DocumentsRepo),
+  );

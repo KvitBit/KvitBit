@@ -82,7 +82,7 @@ const makeResponses = (timeout: Duration.Input) => {
       Effect.orElseSucceed(() => ""),
     );
   const drain = (response: HttpClientResponse.HttpClientResponse) =>
-    Effect.ignore(Effect.timeout(response.arrayBuffer, timeout));
+    response.arrayBuffer.pipe(Effect.timeout(timeout), Effect.ignore);
   /**
    * What GCS answered, for `BlobUnavailable.cause`: never a token, and for a resumable
    * session no body at all, since GCS may echo the session URI (an upload credential) in any
@@ -93,12 +93,15 @@ const makeResponses = (timeout: Duration.Input) => {
     response: HttpClientResponse.HttpClientResponse,
   ): Effect.Effect<{ operation: Operation; status: number; body?: string }> =>
     operation === "session"
-      ? Effect.as(drain(response), { operation, status: response.status })
-      : Effect.map(bodyText(response), (body) => ({
-          operation,
-          status: response.status,
-          body: Str.slice(0, 500)(body),
-        }));
+      ? response.pipe(drain, Effect.as({ operation, status: response.status }))
+      : response.pipe(
+          bodyText,
+          Effect.map((body) => ({
+            operation,
+            status: response.status,
+            body: Str.slice(0, 500)(body),
+          })),
+        );
   const refused = (operation: Operation, response: HttpClientResponse.HttpClientResponse) =>
     Effect.flatMap(statusCause(operation, response), (cause) =>
       Effect.fail(BlobUnavailable.make({ cause })),
@@ -505,8 +508,8 @@ export const GcsBlobStorage = {
   layerConfig: (
     bucket: Config.Config<string> = Config.NonEmptyString("BLOB_GCS_BUCKET"),
   ): Layer.Layer<BlobStorage, Config.ConfigError, HttpClient.HttpClient | GcsAccessToken> =>
-    Layer.effect(
-      BlobStorage,
-      Effect.flatMap(bucket, (name) => make({ bucket: name })),
+    bucket.pipe(
+      Effect.flatMap((name) => make({ bucket: name })),
+      Layer.effect(BlobStorage),
     ),
 } as const;

@@ -49,11 +49,11 @@ export const runTest: {
     effect: Effect.Effect<A, E, TestServices>,
     options: InMemoryPortsOptions = {},
   ): Promise<Exit.Exit<A, E>> =>
-    Effect.runPromiseExit(
-      Effect.andThen(TestClock.setTime(TEST_NOW), effect).pipe(
-        Effect.provideService(TestCaller, caller),
-        Effect.provide(Layer.merge(InMemoryPortsLive(options), TestClock.layer())),
-      ),
+    TestClock.setTime(TEST_NOW).pipe(
+      Effect.andThen(effect),
+      Effect.provideService(TestCaller, caller),
+      Effect.provide(Layer.merge(InMemoryPortsLive(options), TestClock.layer())),
+      Effect.runPromiseExit,
     ),
 );
 
@@ -100,10 +100,10 @@ export const runCore: {
     effect: Effect.Effect<A, E, TestCoreServices | TestCaller>,
     options: TestCoreOptions = {},
   ): Promise<Exit.Exit<A, E>> =>
-    Effect.runPromiseExit(
-      Effect.andThen(TestClock.setTime(TEST_NOW), effect).pipe(
-        Effect.provideService(TestCaller, caller),
-        Effect.provide(Layer.merge(TestCore(options), TestClock.layer())),
-      ),
+    TestClock.setTime(TEST_NOW).pipe(
+      Effect.andThen(effect),
+      Effect.provideService(TestCaller, caller),
+      Effect.provide(Layer.merge(TestCore(options), TestClock.layer())),
+      Effect.runPromiseExit,
     ),
 );

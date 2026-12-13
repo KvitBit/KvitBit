@@ -169,9 +169,9 @@ const specExit = (status: number) => {
   const byClass = Arr.findFirst(CLI_EXIT_CODES, (row) =>
     Option.contains(row.statusClass, statusClass),
   );
-  return Option.map(
-    Option.orElse(listed, () => byClass),
-    (row) => row.code,
+  return listed.pipe(
+    Option.orElse(() => byClass),
+    Option.map((row) => row.code),
   );
 };
 

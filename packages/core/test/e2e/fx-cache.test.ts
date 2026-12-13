@@ -64,12 +64,13 @@ describe("FX fixings read through one shared cache", () => {
             ),
           );
           const expense = expenseFields(flatMapResult);
-          const uncached = yield* Effect.exit(
-            Effect.flatMap(Reports, (rep) =>
+          const uncached = yield* Reports.pipe(
+            Effect.flatMap((rep) =>
               Effect.flatMap(TestCaller, (caller) =>
                 rep.fxRate(caller, { currency: EUR, on: IsoDate.make("2026-11-02") }),
               ),
             ),
+            Effect.exit,
           );
           return { rate, invoice, ptds, expense, uncached };
         }),

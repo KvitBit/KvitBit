@@ -88,10 +88,10 @@ describe("CoreLive", () => {
       FakeRemoteBookLayer,
       SecretBoxTest,
     ).pipe(Layer.provideMerge(InMemoryPortsLive()));
-    const exit = await Effect.runPromiseExit(
-      Effect.map(resolveAll, (services) => services.length).pipe(
-        Effect.provide(CoreLive.pipe(Layer.provide(externals))),
-      ),
+    const exit = await resolveAll.pipe(
+      Effect.map((services) => services.length),
+      Effect.provide(CoreLive.pipe(Layer.provide(externals))),
+      Effect.runPromiseExit,
     );
     expect(exit).toEqual(Exit.succeed(11));
   });

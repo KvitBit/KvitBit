@@ -209,8 +209,8 @@ const positive = (value: BigDecimal.BigDecimal) => (BigDecimal.isPositive(value)
 const totalsOf = (outputTax: BigDecimal.BigDecimal, deduction: BigDecimal.BigDecimal) => ({
   outputTax,
   deduction,
-  payable: positive(BigDecimal.subtract(outputTax, deduction)),
-  excess: positive(BigDecimal.subtract(deduction, outputTax)),
+  payable: outputTax.pipe(BigDecimal.subtract(deduction), positive),
+  excess: deduction.pipe(BigDecimal.subtract(outputTax), positive),
 });
 
 type Totals = ReturnType<typeof totalsOf>;

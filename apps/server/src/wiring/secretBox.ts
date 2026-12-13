@@ -23,7 +23,7 @@ export const SecretBoxConfigSchema = Effect.gen(function* () {
   const presentKeys = Option.filter(keys, (value) =>
     Str.isNonEmpty(value.pipe(Redacted.value, Str.trim)),
   );
-  const presentKid = Option.filter(Option.map(activeKid, Str.trim), Str.isNonEmpty);
+  const presentKid = activeKid.pipe(Option.map(Str.trim), Option.filter(Str.isNonEmpty));
   if (Option.isNone(presentKeys)) {
     return Option.none();
   }
@@ -36,4 +36,7 @@ export const SecretBoxConfigSchema = Effect.gen(function* () {
   return Option.some({ keys: presentKeys.value, activeKid: presentKid.value });
 });
 
-export const SecretBoxLive = Layer.unwrap(Effect.map(SecretBoxConfigSchema, makeSecretBoxLayer));
+export const SecretBoxLive = SecretBoxConfigSchema.pipe(
+  Effect.map(makeSecretBoxLayer),
+  Layer.unwrap,
+);

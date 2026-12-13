@@ -168,7 +168,7 @@ const buildCreditedLine = (
     ...rest,
     quantity: keepUnitless ? null : BigDecimal.normalize(quantity),
     unitPrice: BigDecimal.normalize(keepUnitless ? neg(unitPrice) : unitPrice),
-    amount: BigDecimal.normalize(BigDecimal.multiply(quantity, unitPrice)),
+    amount: quantity.pipe(BigDecimal.multiply(unitPrice), BigDecimal.normalize),
     itemPrice: null,
   };
 };
@@ -187,7 +187,7 @@ const withinRemainder = (
     if (r === undefined || BigDecimal.isZero(r)) return false;
     return (
       BigDecimal.sign(c) === -BigDecimal.sign(r) &&
-      BigDecimal.isLessThanOrEqualTo(BigDecimal.abs(c), BigDecimal.abs(r))
+      c.pipe(BigDecimal.abs, BigDecimal.isLessThanOrEqualTo(BigDecimal.abs(r)))
     );
   };
   return EffectArray.every(credit, (c) => {

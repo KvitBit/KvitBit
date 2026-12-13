@@ -302,7 +302,7 @@ const deductedLineGross = (line: RenderLine, pricesIncludeVat: boolean): BigDeci
   if (line.grossTotal !== undefined) return line.grossTotal;
   if (pricesIncludeVat || BigDecimal.isZero(line.ratePercent)) return line.total;
   const vat = BigDecimal.round(
-    BigDecimal.divideUnsafe(BigDecimal.multiply(line.total, line.ratePercent), HUNDRED),
+    line.total.pipe(BigDecimal.multiply(line.ratePercent), BigDecimal.divideUnsafe(HUNDRED)),
     { scale: 2, mode: "half-from-zero" },
   );
   return BigDecimal.sum(line.total, vat);
@@ -323,9 +323,9 @@ const subtotalRows = (
       Arr.map(deductedLines, (line) => deductedLineGross(line, pricesIncludeVat)),
     );
     // Gross already includes payment rounding, which prints as its own row below.
-    const supplies = BigDecimal.subtract(
-      BigDecimal.subtract(totals.gross.amount, rounding),
-      deducted,
+    const supplies = totals.gross.amount.pipe(
+      BigDecimal.subtract(rounding),
+      BigDecimal.subtract(deducted),
     );
     rows.push({ label: t.suppliesTotal, value: money(supplies) });
     rows.push({ label: t.lessDeposit, value: money(deducted), tone: "deduction" });
@@ -375,7 +375,7 @@ const fxDisclosure = (
 
   const perUnit = BigDecimal.divideUnsafe(fx.rate, BigDecimal.fromBigInt(BigInt(fx.quantity)));
   const source = fx.source === "cnb" ? t.cnb : t.manualRate;
-  const converted = formatMoney(BigDecimal.multiply(totals.gross.amount, perUnit), CZK, lang);
+  const converted = totals.gross.amount.pipe(BigDecimal.multiply(perUnit), formatMoney(CZK, lang));
   const pair = `${fx.quantity} ${currency} = ${formatRate(fx.rate, lang)} ${currencyUnit(CZK, lang)}`;
   const fixingDate =
     fx.source === "cnb" && fx.fixingDate !== null ? formatDate(fx.fixingDate, lang) : null;

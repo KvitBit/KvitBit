@@ -149,22 +149,20 @@ function executeInRuntime<A, E>(
  * Never touches AsyncStorage or IndexedDB, so it can never drop a real user's persisted scopes.
  */
 function makeIsolatedMemoryLayer(origin: string) {
-  return Layer.unwrap(
-    Effect.map(
-      Effect.flatMap(LocalMemory.makeOrigin, (memOrigin) =>
-        LocalMemory.tab(memOrigin, { locksAvailable: false }),
-      ),
-      (ports) =>
-        LocalEngine.layer.pipe(
-          Layer.provide(
-            Layer.mergeAll(
-              ports,
-              LocalRemoteLive.pipe(Layer.provide(Layer.succeed(SiteOrigin)(origin))),
-              ClockLive,
-            ),
+  return LocalMemory.makeOrigin.pipe(
+    Effect.flatMap((memOrigin) => LocalMemory.tab(memOrigin, { locksAvailable: false })),
+    Effect.map((ports) =>
+      LocalEngine.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            ports,
+            LocalRemoteLive.pipe(Layer.provide(Layer.succeed(SiteOrigin)(origin))),
+            ClockLive,
           ),
         ),
+      ),
     ),
+    Layer.unwrap,
   );
 }
 

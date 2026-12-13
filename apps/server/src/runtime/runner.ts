@@ -146,9 +146,8 @@ export const countingSqlMessageStorageLayer = (
   never,
   SqlClient.SqlClient | ShardingConfig.ShardingConfig | Digest.Digest
 > =>
-  Layer.effect(
-    MessageStorage.MessageStorage,
-    Effect.map(MessageStorage.MessageStorage, (inner) =>
+  MessageStorage.MessageStorage.pipe(
+    Effect.map((inner) =>
       MessageStorage.MessageStorage.of({
         ...inner,
         saveRequest: Effect.fn("CountingMessageStorage.saveRequest")(function* <R extends Rpc.Any>(
@@ -166,7 +165,9 @@ export const countingSqlMessageStorageLayer = (
         }),
       }),
     ),
-  ).pipe(Layer.provide(SqlMessageStorage.layerStorage({})));
+    Layer.effect(MessageStorage.MessageStorage),
+    Layer.provide(SqlMessageStorage.layerStorage({})),
+  );
 
 type DiscoveredRunners = Array<readonly [runner: string, healthy: boolean]>;
 
@@ -423,24 +424,23 @@ export const makeClusterClientRuntimeLayer = (
     ...options.shardingOverrides,
   };
   const shardingConfig = ShardingConfig.layerFromEnv(shardingOverrides);
-  return Layer.unwrap(
-    Effect.map(
-      Effect.all([Deferred.make<void>(), makeSendCounter], { concurrency: 1 }),
-      ([discovered, sends]) =>
-        Layer.merge(ClusterWorkflowEngine.layer, awaitFirstDiscovery(discovered)).pipe(
-          Layer.provideMerge(clusterClientHttpLayer(shardingOverrides)),
-          Layer.provideMerge(countingSqlMessageStorageLayer(sends)),
-          Layer.provide([
-            readOnlySqlRunnerStorageLayer({
-              runnerCount: options.runnerCount,
-              sends,
-              onDiscovered: Effect.asVoid(Deferred.succeed(discovered, undefined)),
-            }).pipe(Layer.provide(shardingConfig)),
-            shardingConfig,
-            Digest.layerWebCrypto,
-          ]),
-        ),
+  return Effect.all([Deferred.make<void>(), makeSendCounter], { concurrency: 1 }).pipe(
+    Effect.map(([discovered, sends]) =>
+      Layer.merge(ClusterWorkflowEngine.layer, awaitFirstDiscovery(discovered)).pipe(
+        Layer.provideMerge(clusterClientHttpLayer(shardingOverrides)),
+        Layer.provideMerge(countingSqlMessageStorageLayer(sends)),
+        Layer.provide([
+          readOnlySqlRunnerStorageLayer({
+            runnerCount: options.runnerCount,
+            sends,
+            onDiscovered: discovered.pipe(Deferred.succeed<void>(undefined), Effect.asVoid),
+          }).pipe(Layer.provide(shardingConfig)),
+          shardingConfig,
+          Digest.layerWebCrypto,
+        ]),
+      ),
     ),
+    Layer.unwrap,
   );
 };
 

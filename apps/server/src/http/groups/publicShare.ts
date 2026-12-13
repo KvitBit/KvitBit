@@ -75,8 +75,9 @@ export const PublicShareGroupLive = HttpApiBuilder.group(
       )
       .handle("pdf", ({ query }) =>
         Effect.flatMap(RequestCaller, (caller) =>
-          withVisitorDevice(
-            Effect.map(shareLinks.pdf(caller, compact(query)), (file) => fileDownload(file)),
+          shareLinks.pdf(caller, compact(query)).pipe(
+            Effect.map((file) => fileDownload(file)),
+            withVisitorDevice,
           ),
         ),
       )

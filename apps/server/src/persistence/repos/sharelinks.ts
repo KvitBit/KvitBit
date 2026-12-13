@@ -106,24 +106,22 @@ const shareViewEventOperations = (
   ),
   hasEventSince: Effect.fn("ShareLinksRepo.hasEventSince")(
     (workspaceId, link, visitor, kind, since) =>
-      Effect.map(
-        unavailable(
-          sql<{ ok: number }>`
+      sql<{
+        ok: number;
+      }>`
                 select 1 as ok from share_view_events
                 where workspace_id = ${workspaceId} and share_link_id = ${link}
                   and visitor_hash = ${visitor} and kind = ${kind}
                   and at > ${since}::timestamptz
                 limit 1
-              `,
-        ),
-        (rows) => rows.length > 0,
+              `.pipe(
+        unavailable,
+        Effect.map((rows) => rows.length > 0),
       ),
   ),
   events: Effect.fn("ShareLinksRepo.events")((workspaceId, documentId, page) =>
-    Effect.map(
-      unavailable(
-        page.after === undefined
-          ? sql<ShareViewEventSqlRow>`
+    (page.after === undefined
+      ? sql<ShareViewEventSqlRow>`
                     select ${sql.unsafe(EVENT_SELECT)}
                     from share_view_events e
                     join share_links l on l.workspace_id = e.workspace_id and l.id = e.share_link_id
@@ -131,7 +129,7 @@ const shareViewEventOperations = (
                     order by e.at desc, e.id desc
                     limit ${page.limit + 1}
                   `
-          : sql<ShareViewEventSqlRow>`
+      : sql<ShareViewEventSqlRow>`
                     select ${sql.unsafe(EVENT_SELECT)}
                     from share_view_events e
                     join share_links l on l.workspace_id = e.workspace_id and l.id = e.share_link_id
@@ -140,29 +138,31 @@ const shareViewEventOperations = (
                         or (e.at = ${page.after[0]}::timestamptz and e.id < ${page.after[1]}::uuid))
                     order by e.at desc, e.id desc
                     limit ${page.limit + 1}
-                  `,
-      ),
-      (rows) => ({
+                  `
+    ).pipe(
+      unavailable,
+      Effect.map((rows) => ({
         rows: Arr.map(rows.slice(0, page.limit), decodeEvent),
         more: rows.length > page.limit,
-      }),
+      })),
     ),
   ),
   latestDocumentActivity: makeLatestDocumentActivity(sql),
   viewStats: Effect.fn("ShareLinksRepo.viewStats")((workspaceId, link) =>
-    Effect.map(
-      unavailable(
-        sql<{ views: string; last_viewed_at: string | null }>`
+    sql<{
+      views: string;
+      last_viewed_at: string | null;
+    }>`
                 select count(*)::text as views,
                   ${sql.unsafe(col.instant("max(at)", "last_viewed_at"))}
                 from share_view_events
                 where workspace_id = ${workspaceId} and share_link_id = ${link} and kind = 'view'
-              `,
-      ),
-      (rows) => ({
+              `.pipe(
+      unavailable,
+      Effect.map((rows) => ({
         views: Number(rows[0]?.views ?? 0),
         lastViewedAt: rows[0]?.last_viewed_at ?? null,
-      }),
+      })),
     ),
   ),
 });
@@ -176,35 +176,35 @@ const shareLinkOperations = (
   const linkWriteFailure = writeErrors("share_links");
   return {
     activeFor: Effect.fn("ShareLinksRepo.activeFor")((workspaceId, documentId) =>
-      Effect.map(
-        unavailable(
-          sql<ShareLinkSqlRow>`
+      sql<ShareLinkSqlRow>`
                 select ${sql.unsafe(LINK_SELECT)} from share_links
                 where workspace_id = ${workspaceId} and document_id = ${documentId}
                   and revoked_at is null
                 limit 1
-              `,
+              `.pipe(
+        unavailable,
+        Effect.map((rows) =>
+          rows[0] === undefined ? Option.none() : Option.some(decodeLink(rows[0])),
         ),
-        (rows) => (rows[0] === undefined ? Option.none() : Option.some(decodeLink(rows[0]))),
       ),
     ),
     hasHistory: Effect.fn("ShareLinksRepo.hasHistory")((workspaceId, documentId) =>
-      Effect.map(
-        unavailable(sql`select 1 from share_links
-          where workspace_id = ${workspaceId} and document_id = ${documentId} limit 1`),
-        (rows) => rows.length > 0,
+      sql`select 1 from share_links
+          where workspace_id = ${workspaceId} and document_id = ${documentId} limit 1`.pipe(
+        unavailable,
+        Effect.map((rows) => rows.length > 0),
       ),
     ),
     lockByTokenHash: Effect.fn("ShareLinksRepo.lockByHash")((tokenHash) =>
-      Effect.map(
-        unavailable(
-          sql<ShareLinkSqlRow>`
+      sql<ShareLinkSqlRow>`
                 select ${sql.unsafe(LINK_SELECT)} from share_links
                 where token_hash = ${tokenHash}
                 for update
-              `,
+              `.pipe(
+        unavailable,
+        Effect.map((rows) =>
+          rows[0] === undefined ? Option.none() : Option.some(decodeLink(rows[0])),
         ),
-        (rows) => (rows[0] === undefined ? Option.none() : Option.some(decodeLink(rows[0]))),
       ),
     ),
     insert: Effect.fn("ShareLinksRepo.insert")((link) =>
@@ -281,21 +281,24 @@ const makeLatestDocumentActivity = (
   sql: SqlClient.SqlClient,
 ): ShareLinksRepo["Service"]["latestDocumentActivity"] =>
   Effect.fn("ShareLinksRepo.latestDocumentActivity")((workspaceId, through, limit) =>
-    Effect.map(
-      unavailable(
-        sql<ShareViewEventSqlRow & { readonly document_id: string }>`
+    sql<
+      ShareViewEventSqlRow & {
+        readonly document_id: string;
+      }
+    >`
             select ${sql.unsafe(EVENT_SELECT)}, l.document_id
             from share_view_events e
             join share_links l on l.workspace_id = e.workspace_id and l.id = e.share_link_id
             where e.workspace_id = ${workspaceId} and e.kind = 'view' and e.at <= ${through}::timestamptz
             order by e.at desc, e.id desc
             limit ${limit}
-          `,
-      ),
-      (rows) =>
+          `.pipe(
+      unavailable,
+      Effect.map((rows) =>
         Arr.map(rows, (row) => ({
           ...decodeEvent(row),
           documentId: DocumentId.make(row.document_id),
         })),
+      ),
     ),
   );

@@ -189,8 +189,10 @@ describe("MobileStorageLocal", () => {
     const missingRoot = fixturePath.join(root, "does-not-exist");
     const layer = MobileStorageLocal(missingRoot);
 
-    const keys = await Effect.runPromise(
-      Effect.flatMap(MobileStorage, (s) => s.list("mobile/releases/")).pipe(Effect.provide(layer)),
+    const keys = await MobileStorage.pipe(
+      Effect.flatMap((s) => s.list("mobile/releases/")),
+      Effect.provide(layer),
+      Effect.runPromise,
     );
     expect(keys).toEqual([]);
 
@@ -296,7 +298,10 @@ describe("MobileStorageGcs", () => {
               new Response("unauthorized", { status: 401 }),
             );
           }
-          const pageToken = Option.getOrNull(UrlParams.getFirst(request.urlParams, "pageToken"));
+          const pageToken = request.urlParams.pipe(
+            UrlParams.getFirst("pageToken"),
+            Option.getOrNull,
+          );
           const body =
             pageToken === null
               ? { items: [{ name: "mobile/releases/1.0.0/release.json" }], nextPageToken: "p2" }
@@ -330,8 +335,10 @@ describe("MobileStorageGcs", () => {
       endpoint: "https://gcs.test",
     }).pipe(Layer.provide([Layer.succeed(HttpClient.HttpClient, fakeClient), tokensLayer]));
 
-    const listed = await Effect.runPromise(
-      Effect.flatMap(MobileStorage, (s) => s.list("mobile/releases/")).pipe(Effect.provide(layer)),
+    const listed = await MobileStorage.pipe(
+      Effect.flatMap((s) => s.list("mobile/releases/")),
+      Effect.provide(layer),
+      Effect.runPromise,
     );
     expect(listed).toEqual([
       "mobile/releases/1.0.0/release.json",

@@ -644,11 +644,11 @@ const reportPdfInputToRenderModel = (
 };
 
 /** Live `PdfEngine` using Chromium at `KVITBIT_CHROMIUM_PATH` (default `/usr/bin/chromium`). */
-const PdfEngineLive: Layer.Layer<PdfEngine, Config.ConfigError> = Layer.effect(
-  PdfEngine,
-  Effect.flatMap(PdfWiringConfigSchema, ({ chromiumPath }) =>
+const PdfEngineLive: Layer.Layer<PdfEngine, Config.ConfigError> = PdfWiringConfigSchema.pipe(
+  Effect.flatMap(({ chromiumPath }) =>
     makeChromiumPdfEngine({ executablePath: chromiumPath }).pipe(Effect.orDie),
   ),
+  Layer.effect(PdfEngine),
 );
 
 interface DocumentRenderServices {

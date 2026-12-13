@@ -94,7 +94,10 @@ const settingsOps = (
   settings: Ref.Ref<ReadonlyMap<UserId, NotificationSettings>>,
 ): Pick<Service, "settingsOf" | "saveTiming" | "claimDigest"> => {
   const current = (userId: UserId) =>
-    Effect.map(Ref.get(settings), (all) => all.get(userId) ?? defaultSettings(userId));
+    settings.pipe(
+      Ref.get,
+      Effect.map((all) => all.get(userId) ?? defaultSettings(userId)),
+    );
   const put = (next: NotificationSettings) =>
     Ref.update(settings, (all) => new Map(all).set(next.userId, next));
   return {
@@ -134,7 +137,10 @@ const overrideOps = (
   "digestUsers" | "overrides" | "overridesOfUser" | "setOverride" | "removeOverride"
 > => {
   const list = (keep: (r: WorkspacePreferenceRecord) => boolean) =>
-    Effect.map(Ref.get(overrides), (all) => EffectArray.filter([...all.values()], keep));
+    overrides.pipe(
+      Ref.get,
+      Effect.map((all) => EffectArray.filter([...all.values()], keep)),
+    );
   const inScope =
     (workspaceId: WorkspaceId, userIds: ReadonlyArray<UserId>, topic: string | undefined) =>
     (r: WorkspacePreferenceRecord) => {

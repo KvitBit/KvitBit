@@ -15,7 +15,10 @@ const get = Command.make(
   { id: textArgument(workspacesSpec.commands.get.args.id).pipe(Argument.optional) },
   Effect.fn("cli.workspaces.get")(function* ({ id }) {
     const { print, settings } = yield* session();
-    const workspace = yield* requireWorkspace(Option.orElse(id, () => settings.workspaceId.value));
+    const workspace = yield* id.pipe(
+      Option.orElse(() => settings.workspaceId.value),
+      requireWorkspace,
+    );
     const client = yield* connect(settings);
     const view = yield* client.workspace.current({ params: { workspaceId: workspace } });
     yield* print.value(WorkspaceView)(view);

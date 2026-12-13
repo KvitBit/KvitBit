@@ -34,39 +34,39 @@ type Event =
 
 /** Wraps the in-memory CoreStore and the documents collection to log their writes in order. */
 const recorder = (log: Array<Event>) =>
-  Layer.merge(
-    Layer.effect(
-      CoreStore,
-      Effect.map(CoreStore, (store) => ({
-        ...store,
-        reservations: {
-          tryReserve: (reservation: Reservation) =>
-            Effect.suspend(() => {
-              log.push({ op: "reserve", reservation });
-              return store.reservations.tryReserve(reservation);
-            }),
-        },
-      })),
-    ),
-    Layer.effect(
-      MemoryTables,
-      Effect.map(MemoryTables, (tables) => ({
-        collection: <A extends Row>(def: Parameters<typeof tables.collection<A>>[0]) => {
-          const c: Collection<A> = tables.collection(def);
-          if (def.name !== "documents") return c;
-          const append = (op: "insert" | "update", row: A) =>
-            Effect.sync(() => {
-              if (!Schema.is(DocumentRecord)(row)) throw new Error("Expected a stored document");
-              log.push({ op, row });
-            });
-          return {
-            ...c,
-            insert: (row: A) => Effect.tap(c.insert(row), (stored) => append("insert", stored)),
-            update: (next: A, expectedRevision: number) =>
-              Effect.tap(c.update(next, expectedRevision), (stored) => append("update", stored)),
-          };
-        },
-      })),
+  CoreStore.pipe(
+    Effect.map((store) => ({
+      ...store,
+      reservations: {
+        tryReserve: (reservation: Reservation) =>
+          Effect.suspend(() => {
+            log.push({ op: "reserve", reservation });
+            return store.reservations.tryReserve(reservation);
+          }),
+      },
+    })),
+    Layer.effect(CoreStore),
+    Layer.merge(
+      MemoryTables.pipe(
+        Effect.map((tables) => ({
+          collection: <A extends Row>(def: Parameters<typeof tables.collection<A>>[0]) => {
+            const c: Collection<A> = tables.collection(def);
+            if (def.name !== "documents") return c;
+            const append = (op: "insert" | "update", row: A) =>
+              Effect.sync(() => {
+                if (!Schema.is(DocumentRecord)(row)) throw new Error("Expected a stored document");
+                log.push({ op, row });
+              });
+            return {
+              ...c,
+              insert: (row: A) => Effect.tap(c.insert(row), (stored) => append("insert", stored)),
+              update: (next: A, expectedRevision: number) =>
+                Effect.tap(c.update(next, expectedRevision), (stored) => append("update", stored)),
+            };
+          },
+        })),
+        Layer.effect(MemoryTables),
+      ),
     ),
   );
 

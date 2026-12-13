@@ -61,9 +61,10 @@ export const claimedAmounts = (line: EpoInputLine): EpoAmounts => ({
   base:
     BigDecimal.isZero(line.vat) || BigDecimal.equals(line.vat, line.deductible)
       ? line.base
-      : roundAt(
-          BigDecimal.divideUnsafe(BigDecimal.multiply(line.base, line.deductible), line.vat),
-          2,
+      : line.base.pipe(
+          BigDecimal.multiply(line.deductible),
+          BigDecimal.divideUnsafe(line.vat),
+          roundAt(2),
         ),
   vat: line.deductible,
 });

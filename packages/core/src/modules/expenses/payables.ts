@@ -72,7 +72,7 @@ export class ExpensePayables extends Context.Service<
 const money = (amount: BigDecimal.BigDecimal | null, currency: CurrencyCode | null) =>
   amount === null || currency === null
     ? null
-    : MoneyMath.make(BigDecimal.normalize(amount), currency);
+    : amount.pipe(BigDecimal.normalize, MoneyMath.make(currency));
 
 const toPayable = (row: ExpenseRow): Payable => ({
   id: row.id,
@@ -87,40 +87,41 @@ const toPayable = (row: ExpenseRow): Payable => ({
 });
 
 /** `ExpensePayables` on `ExpensesRepo`. */
-export const ExpensePayablesLive: Layer.Layer<ExpensePayables, never, ExpensesRepo> = Layer.effect(
-  ExpensePayables,
-  Effect.map(ExpensesRepo, (repo) => {
-    const lockLive = (workspaceId: WorkspaceId, id: ExpenseId) =>
-      Effect.filterOrFail(
-        repo.lock(workspaceId, id),
-        (row) => row.removedAt === null,
-        () => NotFoundError.make({ entity: "Expense", id }),
-      );
-    return {
-      lock: (workspaceId, id) => Effect.map(lockLive(workspaceId, id), toPayable),
-      settle: Effect.fn("settle")(function* (workspaceId, id, paid) {
-        const row = yield* lockLive(workspaceId, id);
-        const now = yield* Effect.map(DateTime.now, DateTime.formatIso);
-        const next = yield* repo
-          .update(
-            {
-              ...row,
-              paid: BigDecimal.normalize(paid.amount.amount),
-              payments: paid.payments,
-              updatedAt: now,
-            },
-            row.revision,
-          )
-          // The row is locked in this transaction, so neither a revision race nor a unique
-          // index (expenses has none) can fail this update.
-          .pipe(
-            Effect.catchTags({
-              Conflict: (e) => Effect.die(e),
-              UniqueViolation: (e) => Effect.die(e),
-            }),
-          );
-        return settlementOf(next);
-      }),
-    };
-  }),
-);
+export const ExpensePayablesLive: Layer.Layer<ExpensePayables, never, ExpensesRepo> =
+  ExpensesRepo.pipe(
+    Effect.map((repo): typeof ExpensePayables.Service => {
+      const lockLive = (workspaceId: WorkspaceId, id: ExpenseId) =>
+        Effect.filterOrFail(
+          repo.lock(workspaceId, id),
+          (row) => row.removedAt === null,
+          () => NotFoundError.make({ entity: "Expense", id }),
+        );
+      return {
+        lock: (workspaceId, id) => Effect.map(lockLive(workspaceId, id), toPayable),
+        settle: Effect.fn("settle")(function* (workspaceId, id, paid) {
+          const row = yield* lockLive(workspaceId, id);
+          const now = yield* Effect.map(DateTime.now, DateTime.formatIso);
+          const next = yield* repo
+            .update(
+              {
+                ...row,
+                paid: BigDecimal.normalize(paid.amount.amount),
+                payments: paid.payments,
+                updatedAt: now,
+              },
+              row.revision,
+            )
+            // The row is locked in this transaction, so neither a revision race nor a unique
+            // index (expenses has none) can fail this update.
+            .pipe(
+              Effect.catchTags({
+                Conflict: (e) => Effect.die(e),
+                UniqueViolation: (e) => Effect.die(e),
+              }),
+            );
+          return settlementOf(next);
+        }),
+      };
+    }),
+    Layer.effect(ExpensePayables),
+  );

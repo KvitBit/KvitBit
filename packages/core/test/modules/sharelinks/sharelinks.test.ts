@@ -81,11 +81,15 @@ const run = <A, E>(
   body: Effect.Effect<A, E, ShareServices>,
   options: { readonly caller?: Caller } = {},
 ) =>
-  scenario(Effect.andThen(setup, body).pipe(Effect.provide(ShareLinksTestLayer)), {
-    // Every kind gets its Workspace default series (as in the documents lifecycle tests).
-    billingA: { seriesByKind: {} },
-    caller: options.caller ?? member("owner"),
-  });
+  setup.pipe(
+    Effect.andThen(body),
+    Effect.provide(ShareLinksTestLayer),
+    scenario({
+      // Every kind gets its Workspace default series (as in the documents lifecycle tests).
+      billingA: { seriesByKind: {} },
+      caller: options.caller ?? member("owner"),
+    }),
+  );
 
 const issueInvoice = Effect.flatMap(Documents, (d) =>
   Effect.flatMap(TestCaller, (caller) => d.issue(caller, { input: invoiceInput() })),
@@ -112,9 +116,9 @@ const views = (id: DocumentId, page?: { cursor?: string; limit?: number }) =>
     Effect.flatMap(TestCaller, (caller) => s.views(caller, id, page)),
   );
 const historyActions = (id: DocumentId) =>
-  Effect.map(
-    Effect.flatMap(Documents, (d) => Effect.flatMap(TestCaller, (caller) => d.history(caller, id))),
-    (entries) => EffectArray.map(entries, (e) => e.action),
+  Documents.pipe(
+    Effect.flatMap((d) => Effect.flatMap(TestCaller, (caller) => d.history(caller, id))),
+    Effect.map((entries) => EffectArray.map(entries, (e) => e.action)),
   );
 
 /** An issued invoice and its share URL, as the owner. */
@@ -195,7 +199,10 @@ describe("create", () => {
   });
 
   test.each(["owner", "admin", "member"] as const)("%s may create", async (role) => {
-    const exit = await run(Effect.flatMap(issueInvoice, (doc) => as(member(role), share(doc.id))));
+    const exit = await issueInvoice.pipe(
+      Effect.flatMap((doc) => as(member(role), share(doc.id))),
+      run,
+    );
     expect(Exit.isSuccess(exit)).toBe(true);
   });
 
@@ -222,10 +229,9 @@ describe("create", () => {
   });
 
   test("another Workspace's document is NotFound", async () => {
-    const exit = await run(
-      Effect.flatMap(issueInvoice, (doc) =>
-        as(member("owner", { workspaceId: WORKSPACE_B }), share(doc.id)),
-      ),
+    const exit = await issueInvoice.pipe(
+      Effect.flatMap((doc) => as(member("owner", { workspaceId: WORKSPACE_B }), share(doc.id))),
+      run,
     );
     expect(Exit.isFailure(exit)).toBe(true);
     expect(exit.pipe(withoutStackTrace)).toEqual(Exit.fail(expect.any(NotFound)));

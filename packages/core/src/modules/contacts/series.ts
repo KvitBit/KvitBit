@@ -39,27 +39,32 @@ export class FakeContactSeries extends Context.Service<
   FakeContactSeries,
   { readonly series: Ref.Ref<ReadonlyArray<FakeSeries>> }
 >()("@kvitbit/core/modules/contacts/series/FakeContactSeries") {
-  static readonly layer: Layer.Layer<FakeContactSeries | ContactSeriesLookup> = Layer.effect(
-    ContactSeriesLookup,
-    Effect.map(FakeContactSeries, (fake) => ({
-      kindsOf: (workspaceId: WorkspaceId, ids: ReadonlyArray<NumberingSeriesId>) =>
-        Effect.map(
-          Ref.get(fake.series),
-          (all) =>
-            new Map(
-              EffectArray.map(
-                EffectArray.filter(all, (s) => s.workspaceId === workspaceId && ids.includes(s.id)),
-                (s) => [s.id, s.kind] as const,
-              ),
+  static readonly layer: Layer.Layer<FakeContactSeries | ContactSeriesLookup> =
+    FakeContactSeries.pipe(
+      Effect.map((fake) => ({
+        kindsOf: (workspaceId: WorkspaceId, ids: ReadonlyArray<NumberingSeriesId>) =>
+          fake.series.pipe(
+            Ref.get,
+            Effect.map(
+              (all) =>
+                new Map(
+                  EffectArray.map(
+                    EffectArray.filter(
+                      all,
+                      (s) => s.workspaceId === workspaceId && ids.includes(s.id),
+                    ),
+                    (s) => [s.id, s.kind] as const,
+                  ),
+                ),
             ),
+          ),
+      })),
+      Layer.effect(ContactSeriesLookup),
+      Layer.provideMerge(
+        Ref.make<ReadonlyArray<FakeSeries>>([]).pipe(
+          Effect.map((series) => ({ series })),
+          Layer.effect(FakeContactSeries),
         ),
-    })),
-  ).pipe(
-    Layer.provideMerge(
-      Layer.effect(
-        FakeContactSeries,
-        Effect.map(Ref.make<ReadonlyArray<FakeSeries>>([]), (series) => ({ series })),
       ),
-    ),
-  );
+    );
 }

@@ -441,7 +441,7 @@ describe("dynamic colour hardening", () => {
 
 describe("ThemeEngine seam", () => {
   const run = <A, E>(eff: Effect.Effect<A, E, ThemeEngine>) =>
-    Effect.runSyncExit(Effect.provide(eff, LocalThemeEngine));
+    eff.pipe(Effect.provide(LocalThemeEngine), Effect.runSyncExit);
   const withEngine = Effect.fn("withEngine")(function* <A, E>(
     f: (engine: ThemeEngine["Service"]) => Effect.Effect<A, E>,
   ) {
@@ -484,15 +484,12 @@ describe("ThemeEngine seam", () => {
         Effect.fail(UiError.timeout),
       ),
     });
-    const handled = Effect.runSync(
-      Effect.provide(
-        withEngine((e) => e.resolve({ _tag: "Preset", id: "plum" }, "standard")).pipe(
-          Effect.as("resolved"),
-          Effect.catchTag("Offline", () => Effect.succeed("offline")),
-          Effect.orElseSucceed(() => "other"),
-        ),
-        Remote,
-      ),
+    const handled = withEngine((e) => e.resolve({ _tag: "Preset", id: "plum" }, "standard")).pipe(
+      Effect.as("resolved"),
+      Effect.catchTag("Offline", () => Effect.succeed("offline")),
+      Effect.orElseSucceed(() => "other"),
+      Effect.provide(Remote),
+      Effect.runSync,
     );
     expect(handled).toBe("offline");
   });

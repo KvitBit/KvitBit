@@ -47,16 +47,15 @@ export class RequestedRecurringWakes extends Context.Service<
 
 /** Records every requested wake; tests run the occurrences themselves. */
 export const RecurringWakeupsMemory: Layer.Layer<RecurringWakeups | RequestedRecurringWakes> =
-  Layer.effect(
-    RecurringWakeups,
-    Effect.map(RequestedRecurringWakes, (requested) =>
+  RequestedRecurringWakes.pipe(
+    Effect.map((requested) =>
       RecurringWakeups.of({
         schedule: Effect.fn("RecurringWakeups.schedule")((wake) =>
           Ref.update(requested, (all) => [...all, wake]),
         ),
       }),
     ),
-  ).pipe(
+    Layer.effect(RecurringWakeups),
     Layer.provideMerge(
       Layer.effect(RequestedRecurringWakes, Ref.make<ReadonlyArray<RecurringWake>>([])),
     ),

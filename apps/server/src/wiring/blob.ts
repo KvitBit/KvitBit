@@ -37,14 +37,12 @@ const makeBlobStorageLayerImpl = (
       config.driver === "gcs" &&
       (Option.isNone(config.gcsBucket) || Str.trim(config.gcsBucket.value) === "")
     ) {
-      return Layer.effect(
-        BlobStorage,
-        Effect.fail(
-          BlobUnavailable.make({
-            cause: checked.error.reason,
-          }),
-        ),
+      const unavailable = Effect.fail(
+        BlobUnavailable.make({
+          cause: checked.error.reason,
+        }),
       );
+      return Layer.effect(BlobStorage, unavailable);
     }
     const error = toConfigError(checked.error);
     return Layer.effect(BlobStorage)(Effect.fail(error));

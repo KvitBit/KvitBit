@@ -80,21 +80,19 @@ const run = <A, E>(
     readonly billingA?: Partial<IssuerForDocument["billing"]>;
   } = {},
 ) =>
-  scenario(
-    Effect.andThen(
-      Effect.flatMap(CoreStore, (store) =>
-        store.transaction(
-          Effect.flatMap(NumberingSeries, (n) =>
-            n.ensureDefaults(WS, ["invoice", "proforma", "credit_note", "payment_tax_document"]),
-          ),
+  CoreStore.pipe(
+    Effect.flatMap((store) =>
+      store.transaction(
+        Effect.flatMap(NumberingSeries, (n) =>
+          n.ensureDefaults(WS, ["invoice", "proforma", "credit_note", "payment_tax_document"]),
         ),
       ),
-      body,
     ),
-    {
+    Effect.andThen(body),
+    scenario({
       ...options,
       billingA: { seriesByKind: {}, ...options.billingA },
-    },
+    }),
   );
 
 const issueInvoice = (extra: Parameters<typeof invoiceInput>[0] = {}) =>

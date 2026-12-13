@@ -53,15 +53,22 @@ const instant = (args: ReadonlyArray<string>, name: string) =>
   });
 
 const required = (args: ReadonlyArray<string>, name: string) =>
-  Option.match(Option.filter(Option.map(flag(args, name), Str.trim), Str.isNonEmpty), {
-    onNone: () => fail(`--${name} is required`),
-    onSome: Effect.succeed,
-  });
+  flag(args, name).pipe(
+    Option.map(Str.trim),
+    Option.filter(Str.isNonEmpty),
+    Option.match({
+      onNone: () => fail(`--${name} is required`),
+      onSome: Effect.succeed,
+    }),
+  );
 
 const add = Effect.fn("notice.add")(function* (args: ReadonlyArray<string>) {
   const cs = yield* required(args, "cs");
   const en = yield* required(args, "en");
-  const severity = yield* decodeSeverity(Option.getOrElse(flag(args, "severity"), () => "info"));
+  const severity = yield* flag(args, "severity").pipe(
+    Option.getOrElse(() => "info"),
+    decodeSeverity,
+  );
   const startsAt = yield* instant(args, "starts-at");
   const endsAt = yield* instant(args, "ends-at");
   const dismissible = !args.includes("--no-dismiss");

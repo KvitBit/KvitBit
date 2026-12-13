@@ -45,17 +45,12 @@ const reconcileRevision = async (
   const baseline = await Effect.runPromise(
     loadStackConfig.pipe(
       Effect.provide(
-        ConfigProvider.layer(
-          ConfigProvider.orElse(
-            ConfigProvider.fromEnv({
-              env: {
-                KVITBIT_SERVER_ACTIVE_REVISION: mode === "staging" ? active : historic,
-                KVITBIT_SERVER_STAGED_REVISION: mode === "staging" ? historic : "",
-              },
-            }),
-            configEnv,
-          ),
-        ),
+        ConfigProvider.fromEnv({
+          env: {
+            KVITBIT_SERVER_ACTIVE_REVISION: mode === "staging" ? active : historic,
+            KVITBIT_SERVER_STAGED_REVISION: mode === "staging" ? historic : "",
+          },
+        }).pipe(ConfigProvider.orElse(configEnv), ConfigProvider.layer),
       ),
     ),
   );

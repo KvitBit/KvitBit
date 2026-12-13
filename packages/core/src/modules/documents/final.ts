@@ -91,7 +91,7 @@ const uncoveredCashDeduction = (
   label: string,
   covered: BigDecimal.BigDecimal,
 ) => {
-  const cash = BigDecimal.normalize(BigDecimal.subtract(proforma.paidAmount, covered));
+  const cash = proforma.paidAmount.pipe(BigDecimal.subtract(covered), BigDecimal.normalize);
   if (!BigDecimal.isPositive(cash)) return null;
   return deductionLine(proforma, label, {
     treatment: "outside_scope",

@@ -405,7 +405,10 @@ class Lab {
 
   /** Runs `step` (keeping its Exit) and then `check`. */
   step<A>(step: Fx<A>): Fx<Exit.Exit<A, CoreError>> {
-    return Effect.tap(Effect.exit(step), () => this.check());
+    return step.pipe(
+      Effect.exit,
+      Effect.tap(() => this.check()),
+    );
   }
 }
 
@@ -482,27 +485,27 @@ const replay = async <A>(regime: TaxRegime, body: (lab: Lab) => Fx<A>): Promise<
     const lab = new Lab(owner, regime === "vat_payer", contactId);
     return yield* body(lab);
   });
-  const exit = await Effect.runPromiseExit(
-    Effect.andThen(TestClock.setTime(TEST_NOW), program).pipe(
-      Effect.provide(
-        Layer.merge(
-          TestCore({
-            registry: {
-              [ICO]: {
-                name: "Alfa Beta s.r.o.",
-                address: { street: "Dlouhá 1", city: "Praha", postalCode: "11000", country: "CZ" },
-                dic: "CZ27082440",
-                legalForm: "s.r.o.",
-                registerEntry: "C 12345 vedená u Městského soudu v Praze",
-                terminatedOn: null,
-              },
+  const exit = await TestClock.setTime(TEST_NOW).pipe(
+    Effect.andThen(program),
+    Effect.provide(
+      Layer.merge(
+        TestCore({
+          registry: {
+            [ICO]: {
+              name: "Alfa Beta s.r.o.",
+              address: { street: "Dlouhá 1", city: "Praha", postalCode: "11000", country: "CZ" },
+              dic: "CZ27082440",
+              legalForm: "s.r.o.",
+              registerEntry: "C 12345 vedená u Městského soudu v Praze",
+              terminatedOn: null,
             },
-            fixings: [fixing("2026-11-20", "25.000"), fixing("2026-11-23", "25.000")],
-          }),
-          TestClock.layer(),
-        ),
+          },
+          fixings: [fixing("2026-11-20", "25.000"), fixing("2026-11-23", "25.000")],
+        }),
+        TestClock.layer(),
       ),
     ),
+    Effect.runPromiseExit,
   );
   return value(exit);
 };
@@ -1163,8 +1166,8 @@ describe("Crash points (FiAbort, CpAbort, a failed RecordOnProforma)", () => {
         yield* exhaustSeries(lab.caller, "invoice");
         const before = yield* lab.get(lab.p);
         // The series' last number is still free: take it with an unrelated Invoice first.
-        const exit2 = yield* Effect.exit(
-          Effect.flatMap(Documents, (d) =>
+        const exit2 = yield* Documents.pipe(
+          Effect.flatMap((d) =>
             d.issue(lab.caller, {
               input: {
                 kind: "invoice",
@@ -1173,6 +1176,7 @@ describe("Crash points (FiAbort, CpAbort, a failed RecordOnProforma)", () => {
               },
             }),
           ),
+          Effect.exit,
         );
         value(exit2);
         const finalInvoiceResult = yield* lab.step(lab.issueFinal());

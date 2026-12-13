@@ -457,12 +457,12 @@ export const cliExitCodeForStatus = (status: number): CliExitCode => {
     CLI_EXIT_CODES,
     (entry) => Option.isSome(statusClass) && Option.contains(entry.statusClass, statusClass.value),
   );
-  return Option.match(
-    Option.orElse(listed, () => byClass),
-    {
+  return listed.pipe(
+    Option.orElse(() => byClass),
+    Option.match({
       onNone: () => CLI_EXIT_CODE.internal,
       onSome: (entry) => entry.code,
-    },
+    }),
   );
 };
 
@@ -476,12 +476,12 @@ export const cliExitCodeHttp = (entry: CliExitCodeSpec): string => {
     Arr.contains(listedClasses, statusClass) ? `other ${statusClass}` : statusClass,
   );
   const parts = [...Arr.map(entry.statuses, String), ...Option.toArray(classText)];
-  const joined = Arr.join(
-    Option.match(entry.otherwise, {
+  const joined = entry.otherwise.pipe(
+    Option.match({
       onNone: () => parts,
       onSome: (rest) => (parts.length === 0 ? [rest] : [...parts, `or ${rest}`]),
     }),
-    ", ",
+    Arr.join(", "),
   );
   return Str.capitalize(joined);
 };

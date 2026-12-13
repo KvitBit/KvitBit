@@ -265,23 +265,25 @@ describe("(h) workspace isolation", () => {
                   docs.issue(apiKey, { input: invoiceInput(contactIdOf(seeded.contact)) }),
                 ),
                 lock: yield* outcome(docs.lock(apiKey, seeded.doc.id)),
-                contactSave: yield* outcome(
-                  Effect.flatMap(Contacts, (c) => c.save(apiKey, contactInput("Nope"))),
+                contactSave: yield* Contacts.pipe(
+                  Effect.flatMap((c) => c.save(apiKey, contactInput("Nope"))),
+                  outcome,
                 ),
-                paymentRecord: yield* outcome(
-                  Effect.flatMap(Payments, (p) =>
-                    p.record(apiKey, { target: { document: seeded.doc.id } }),
-                  ),
+                paymentRecord: yield* Payments.pipe(
+                  Effect.flatMap((p) => p.record(apiKey, { target: { document: seeded.doc.id } })),
+                  outcome,
                 ),
-                expenseRecord: yield* outcome(
-                  Effect.flatMap(Expenses, (e) =>
+                expenseRecord: yield* Expenses.pipe(
+                  Effect.flatMap((e) =>
                     e.record(apiKey, expenseInput(contactIdOf(seeded.contact))),
                   ),
+                  outcome,
                 ),
               },
               // Read scopes are per area: documents:read does not open contacts.
-              contactGet: yield* outcome(
-                Effect.flatMap(Contacts, (c) => c.get(apiKey, contactIdOf(seeded.contact))),
+              contactGet: yield* Contacts.pipe(
+                Effect.flatMap((c) => c.get(apiKey, contactIdOf(seeded.contact))),
+                outcome,
               ),
             };
           }),

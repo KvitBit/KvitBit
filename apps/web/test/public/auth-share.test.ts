@@ -875,7 +875,10 @@ describe("Public Share Link page (Screen 04)", () => {
   test("calculates overdue state from the supplied render date", async () => {
     const token = "demo-unpaid-czk";
     const due = decodeDemoShare(token).dates.dueOn;
-    const nextDay = DateTime.formatIsoDateUtc(DateTime.add(DateTime.makeUnsafe(due), { days: 1 }));
+    const nextDay = DateTime.makeUnsafe(due).pipe(
+      DateTime.add({ days: 1 }),
+      DateTime.formatIsoDateUtc,
+    );
     const onDueDate = await renderLoadedShare(token, "elegant", due);
     expect(onDueDate).toBe(await renderLoadedShare(token, "elegant", due));
     expect(onDueDate).not.toContain(">Overdue<");

@@ -503,11 +503,9 @@ const linkDocumentSchedule = (sql: SqlClient.SqlClient): DocumentsRepo["Service"
       .pipe(
         Effect.catch(writeErrors("documents")),
         Effect.flatMap((rows) =>
-          Effect.asVoid(
-            Effect.when(
-              NotFound.make({ entity: "Document", id }),
-              Effect.succeed(rows.length === 0),
-            ),
+          NotFound.make({ entity: "Document", id }).pipe(
+            Effect.when(Effect.succeed(rows.length === 0)),
+            Effect.asVoid,
           ),
         ),
       ),

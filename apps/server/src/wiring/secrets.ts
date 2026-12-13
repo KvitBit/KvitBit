@@ -62,9 +62,9 @@ export const makeShareLinkKeysLayer = (config: ShareSecretsConfig) =>
     ShareLinkKeys,
     Effect.gen(function* () {
       const origin = normalizeOrigin(config.appOrigin);
-      const secret = yield* deriveShareLinkKey(
-        Redacted.value(config.authSecret),
-        config.shareKeyVersion,
+      const secret = yield* config.authSecret.pipe(
+        Redacted.value,
+        deriveShareLinkKey(config.shareKeyVersion),
       );
       return ShareLinkKeys.of({
         version: config.shareKeyVersion,
@@ -72,7 +72,7 @@ export const makeShareLinkKeysLayer = (config: ShareSecretsConfig) =>
         deliverySecret: Effect.fn("ShareLinkKeys.deliverySecret")((version: number) =>
           version === config.shareKeyVersion
             ? Effect.succeed(secret)
-            : deriveShareLinkKey(Redacted.value(config.authSecret), version).pipe(Effect.orDie),
+            : config.authSecret.pipe(Redacted.value, deriveShareLinkKey(version), Effect.orDie),
         ),
         pageUrl: (token: ShareToken) => `${origin}/s/${token}`,
         pdfUrl: (token: ShareToken) => `${origin}/api/v1/share/${token}/pdf`,
@@ -95,10 +95,12 @@ export const makeInvitationTokensLayer = (authSecret: Redacted.Redacted<string>)
     }),
   );
 
-export const ShareLinkKeysLive = Layer.unwrap(
-  Effect.map(ShareSecretsConfigSchema, makeShareLinkKeysLayer),
+export const ShareLinkKeysLive = ShareSecretsConfigSchema.pipe(
+  Effect.map(makeShareLinkKeysLayer),
+  Layer.unwrap,
 );
 
-export const InvitationTokensLive = Layer.unwrap(
-  Effect.map(ShareSecretsConfigSchema, (cfg) => makeInvitationTokensLayer(cfg.authSecret)),
+export const InvitationTokensLive = ShareSecretsConfigSchema.pipe(
+  Effect.map((cfg) => makeInvitationTokensLayer(cfg.authSecret)),
+  Layer.unwrap,
 );

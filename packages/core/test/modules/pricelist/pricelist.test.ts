@@ -242,13 +242,14 @@ describe("PriceList.archive and list", () => {
         yield* prices.archive(testCaller, hour.id);
         yield* prices.archive(testCaller, hour.id);
         const names = (q?: Parameters<PriceList["Service"]["list"]>[1]) =>
-          Effect.map(
-            Effect.flatMap(TestCaller, (caller) => prices.list(caller, q)),
-            (items) =>
+          TestCaller.pipe(
+            Effect.flatMap((caller) => prices.list(caller, q)),
+            Effect.map((items) =>
               EffectArray.map(
                 items,
                 (i) => `${view(i).name}${view(i).archived ? " (archived)" : ""}`,
               ),
+            ),
           );
         const includingArchived = yield* prices.list(testCaller, { includeArchived: true });
         return {
@@ -426,29 +427,33 @@ describe("PriceList typed error propagation", () => {
         ) =>
           eff.pipe(
             Effect.provide(
-              Layer.merge(Layer.fresh(PriceListLive), Layer.fresh(PriceListItemsLive)),
+              PriceListLive.pipe(Layer.fresh, Layer.merge(Layer.fresh(PriceListItemsLive))),
             ),
             Effect.provideService(PriceListRepo, failingRepo),
             Effect.flip,
           );
 
         const createErr = yield* withFailingRepo(saveHour());
-        const editErr = yield* withFailingRepo(
-          Effect.flatMap(PriceList, (p) =>
+        const editErr = yield* PriceList.pipe(
+          Effect.flatMap((p) =>
             p.save(
               testCaller,
               PriceListItemInput.make({ id: saved.id, expectedRevision: 1, name: "Y" }),
             ),
           ),
+          withFailingRepo,
         );
-        const archiveErr = yield* withFailingRepo(
-          Effect.flatMap(PriceList, (p) => p.archive(testCaller, saved.id)),
+        const archiveErr = yield* PriceList.pipe(
+          Effect.flatMap((p) => p.archive(testCaller, saved.id)),
+          withFailingRepo,
         );
-        const listErr = yield* withFailingRepo(
-          Effect.flatMap(PriceList, (p) => p.list(testCaller)),
+        const listErr = yield* PriceList.pipe(
+          Effect.flatMap((p) => p.list(testCaller)),
+          withFailingRepo,
         );
-        const forLineErr = yield* withFailingRepo(
-          Effect.flatMap(PriceListItems, (items) => items.forLine(WORKSPACE_A, saved.id)),
+        const forLineErr = yield* PriceListItems.pipe(
+          Effect.flatMap((items) => items.forLine(WORKSPACE_A, saved.id)),
+          withFailingRepo,
         );
         return [createErr, editErr, archiveErr, listErr, forLineErr] as const;
       }).pipe(Effect.provide(PriceListTestLayer)),

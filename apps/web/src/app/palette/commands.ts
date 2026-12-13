@@ -35,7 +35,10 @@ const encodeRecents = Schema.encodeOption(RecentsJson);
 const readRecents = Effect.fn("palette.readRecents")(function* (workspaceId: WorkspaceId | null) {
   const store = yield* LocalStore;
   const raw = yield* store.keyValue.get("local", recentsKey(workspaceId));
-  return Option.getOrElse(Option.flatMap(raw, decodeRecents), () => []);
+  return raw.pipe(
+    Option.flatMap(decodeRecents),
+    Option.getOrElse(() => []),
+  );
 });
 
 const isOnline = Effect.sync(() => globalThis.navigator?.onLine ?? true);

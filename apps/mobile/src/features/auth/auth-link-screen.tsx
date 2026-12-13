@@ -40,26 +40,25 @@ export function AuthLinkScreen(props: {
       return;
     }
     let live = true;
-    forkFeatureEffect(
-      Effect.map(
-        Effect.promise(() => auth.verifyLink(kind, token)),
-        (res) => {
-          if (!live) return;
-          if (res._tag === "Ok") {
-            router.replace(res.value === null ? verifiedSignInHref(returnTo) : (returnTo ?? "/"));
-            return;
-          }
-          if (res._tag === "Err" && res.error._tag === "NotFound") {
-            setStatus("expired");
-            return;
-          }
-          if (res._tag === "Err") {
-            setStatus("error");
-            setErrorMessage(text(describeError(res.error).text));
-          }
-        },
-      ),
+    const verify = Effect.map(
+      Effect.promise(() => auth.verifyLink(kind, token)),
+      (res) => {
+        if (!live) return;
+        if (res._tag === "Ok") {
+          router.replace(res.value === null ? verifiedSignInHref(returnTo) : (returnTo ?? "/"));
+          return;
+        }
+        if (res._tag === "Err" && res.error._tag === "NotFound") {
+          setStatus("expired");
+          return;
+        }
+        if (res._tag === "Err") {
+          setStatus("error");
+          setErrorMessage(text(describeError(res.error).text));
+        }
+      },
     );
+    forkFeatureEffect(verify);
     return () => {
       live = false;
     };

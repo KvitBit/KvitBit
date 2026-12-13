@@ -2416,7 +2416,7 @@ const bindWorkspaceOperation =
     ) => Effect.Effect<A, E, CoreStore | IdGenerator>,
   ) =>
   (...args: Args) =>
-    orUnavailable(Effect.provideContext(operation(services, ...args), services.context));
+    operation(services, ...args).pipe(Effect.provideContext(services.context), orUnavailable);
 
 export const makeWorkspaces = Effect.gen(function* () {
   const repo = yield* WorkspacesRepo;

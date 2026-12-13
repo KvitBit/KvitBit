@@ -38,9 +38,8 @@ export class StartedNotificationTimers extends Context.Service<
 >()("@kvitbit/core/modules/notifications/timers/StartedNotificationTimers") {}
 
 export const NotificationTimersMemory: Layer.Layer<NotificationTimers | StartedNotificationTimers> =
-  Layer.effect(
-    NotificationTimers,
-    Effect.map(StartedNotificationTimers, (started) =>
+  StartedNotificationTimers.pipe(
+    Effect.map((started) =>
       NotificationTimers.of({
         release: Effect.fn("NotificationTimers.release")((deliverAfter) =>
           Ref.update(started, (all) => [...all, { _tag: "Release" as const, deliverAfter }]),
@@ -50,7 +49,7 @@ export const NotificationTimersMemory: Layer.Layer<NotificationTimers | StartedN
         ),
       }),
     ),
-  ).pipe(
+    Layer.effect(NotificationTimers),
     Layer.provideMerge(
       Layer.effect(
         StartedNotificationTimers,

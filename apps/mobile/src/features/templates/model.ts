@@ -202,8 +202,10 @@ export const cadenceParts = (
 const pad2 = (n: number): string => Str.padStart(2, "0")(String(n));
 
 const daysInMonth = (year: number, month1: number): number =>
-  DateTime.toPartsUtc(DateTime.endOf(DateTime.makeUnsafe({ year, month: month1, day: 1 }), "month"))
-    .day;
+  DateTime.makeUnsafe({ year, month: month1, day: 1 }).pipe(
+    DateTime.endOf("month"),
+    DateTime.toPartsUtc,
+  ).day;
 
 const firstIsoDay = DateTime.toEpochMillis(DateTime.makeUnsafe("0000-01-01T00:00:00Z"));
 const lastIsoDay = DateTime.toEpochMillis(DateTime.makeUnsafe("9999-12-31T00:00:00Z"));

@@ -35,23 +35,26 @@ export class FakeDeliveryStatuses extends Context.Service<
     ) => Effect.Effect<void>;
   }
 >()("@kvitbit/core/modules/recurring/deliveries/FakeDeliveryStatuses") {
-  static readonly layer: Layer.Layer<DeliveryStatusLookup | FakeDeliveryStatuses> =
-    Layer.effectContext(
-      Effect.map(Ref.make(new Map<string, DeliveryStatus>()), (ref) => {
-        const key = (ws: WorkspaceId, id: DeliveryId) => `${ws}/${id}`;
-        return Context.make(
-          FakeDeliveryStatuses,
-          FakeDeliveryStatuses.of({
-            set: Effect.fn("FakeDeliveryStatuses.set")((ws, id, status) =>
-              Ref.update(ref, (m) => new Map(m).set(key(ws, id), status)),
-            ),
-          }),
-        ).pipe(
-          Context.add(
-            DeliveryStatusLookup,
-            DeliveryStatusLookup.of({
-              statuses: Effect.fn("DeliveryStatusLookup.statuses")((ws, ids) =>
-                Effect.map(Ref.get(ref), (m) => {
+  static readonly layer: Layer.Layer<DeliveryStatusLookup | FakeDeliveryStatuses> = Ref.make(
+    new Map<string, DeliveryStatus>(),
+  ).pipe(
+    Effect.map((ref) => {
+      const key = (ws: WorkspaceId, id: DeliveryId) => `${ws}/${id}`;
+      return Context.make(
+        FakeDeliveryStatuses,
+        FakeDeliveryStatuses.of({
+          set: Effect.fn("FakeDeliveryStatuses.set")((ws, id, status) =>
+            Ref.update(ref, (m) => new Map(m).set(key(ws, id), status)),
+          ),
+        }),
+      ).pipe(
+        Context.add(
+          DeliveryStatusLookup,
+          DeliveryStatusLookup.of({
+            statuses: Effect.fn("DeliveryStatusLookup.statuses")((ws, ids) =>
+              ref.pipe(
+                Ref.get,
+                Effect.map((m) => {
                   const out = new Map<DeliveryId, DeliveryStatus>();
                   for (const id of ids) {
                     const status = m.get(key(ws, id));
@@ -60,9 +63,11 @@ export class FakeDeliveryStatuses extends Context.Service<
                   return out;
                 }),
               ),
-            }),
-          ),
-        );
-      }),
-    );
+            ),
+          }),
+        ),
+      );
+    }),
+    Layer.effectContext,
+  );
 }

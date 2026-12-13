@@ -32,7 +32,10 @@ const newWorkspace = Effect.flatMap(Workspaces, (ws) =>
 
 /** The tag of the effect's expected failure. */
 const failureTag = <A, E extends { readonly _tag: string }, R>(effect: Effect.Effect<A, E, R>) =>
-  Effect.map(Effect.flip(effect), (e) => e._tag);
+  effect.pipe(
+    Effect.flip,
+    Effect.map((e) => e._tag),
+  );
 
 describe("bindings", () => {
   test("ContactSeriesLookup reads kinds from the numbering module; foreign ids absent (#389)", async () => {

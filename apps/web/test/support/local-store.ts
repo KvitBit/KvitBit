@@ -204,7 +204,7 @@ const siteBody = (request: SiteRequest) => (base: HttpClientRequest.HttpClientRe
       form.append(part.name, part.value);
     }
   }
-  return Effect.succeed(HttpClientRequest.bodyFormData(base, form));
+  return base.pipe(HttpClientRequest.bodyFormData(form), Effect.succeed);
 };
 
 /** `site` over the platform fetch (or a test's `FetchHttpClient.Fetch` override). */
@@ -275,9 +275,9 @@ export const makeTestLocalStore: {
 
 /** `LocalStore` over the typed client and the (mocked) global `fetch`. */
 export const testLocalStore = (overrides: Partial<LocalStoreShape> = {}): Layer.Layer<LocalStore> =>
-  Layer.effect(LocalStore)(
-    Effect.map(KvitbitApi, (client) => makeTestLocalStore(client, overrides)),
-  ).pipe(
+  KvitbitApi.pipe(
+    Effect.map((client) => makeTestLocalStore(client, overrides)),
+    Layer.effect(LocalStore),
     Layer.provide(
       Layer.suspend(() =>
         layerFetch({ baseUrl: ORIGIN, credentials: sessionCookie, acceptLanguage: () => "cs" }),

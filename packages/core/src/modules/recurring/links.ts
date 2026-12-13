@@ -77,8 +77,8 @@ export class FakeDocumentLinks extends Context.Service<
     RecurringDocumentLink | FakeDocumentLinks,
     never,
     MemoryTables
-  > = Layer.effectContext(
-    Effect.map(MemoryTables, (tables) => {
+  > = MemoryTables.pipe(
+    Effect.map((tables) => {
       const links = tables.collection(LinksTable);
       return Context.make(
         FakeDocumentLinks,
@@ -105,5 +105,6 @@ export class FakeDocumentLinks extends Context.Service<
         ),
       );
     }),
+    Layer.effectContext,
   );
 }

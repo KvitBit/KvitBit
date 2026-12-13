@@ -87,7 +87,7 @@ describe("mobile local adapters", () => {
       Effect.gen(function* () {
         const coord = yield* LocalCoordination;
         const online = yield* coord.online;
-        const signals = yield* Stream.runCollect(Stream.take(coord.reconnects, 2));
+        const signals = yield* coord.reconnects.pipe(Stream.take(2), Stream.runCollect);
         return { online, signals };
       }).pipe(Effect.provide(connectivity), Effect.timeout("2 seconds")),
     );

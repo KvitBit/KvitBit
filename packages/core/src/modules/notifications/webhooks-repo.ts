@@ -79,20 +79,25 @@ const findIn = (rows: Rows, workspaceId: WorkspaceId, id: WebhookId) =>
   Option.filter(Option.fromNullishOr(rows.get(id)), (r) => r.workspaceId === workspaceId);
 
 /** In-memory `WebhooksRepo` (tests). */
-export const WebhooksRepoMemory: Layer.Layer<WebhooksRepo> = Layer.effect(
-  WebhooksRepo,
-  Effect.map(Ref.make<Rows>(new Map()), (rows) =>
+export const WebhooksRepoMemory: Layer.Layer<WebhooksRepo> = Ref.make<Rows>(new Map()).pipe(
+  Effect.map((rows) =>
     WebhooksRepo.of({
       list: Effect.fn("WebhooksRepo.list")((workspaceId) =>
-        Effect.map(Ref.get(rows), (m) => inWorkspace(m, workspaceId)),
+        rows.pipe(
+          Ref.get,
+          Effect.map((m) => inWorkspace(m, workspaceId)),
+        ),
       ),
       find: Effect.fn("WebhooksRepo.find")((workspaceId, id) =>
-        Effect.map(Ref.get(rows), (m) => findIn(m, workspaceId, id)),
+        rows.pipe(
+          Ref.get,
+          Effect.map((m) => findIn(m, workspaceId, id)),
+        ),
       ),
       insert: Effect.fn("WebhooksRepo.insert")((row) =>
-        Effect.as(
-          Ref.update(rows, (m) => new Map(m).set(row.id, row)),
-          row,
+        rows.pipe(
+          Ref.update((m) => new Map(m).set(row.id, row)),
+          Effect.as(row),
         ),
       ),
       update: Effect.fn("WebhooksRepo.update")((row) => Ref.modify(rows, (m) => updateIn(m, row))),
@@ -100,13 +105,17 @@ export const WebhooksRepoMemory: Layer.Layer<WebhooksRepo> = Layer.effect(
         Ref.modify(rows, (m) => removeIn(m, workspaceId, id)),
       ),
       enabledForTopic: Effect.fn("WebhooksRepo.enabledForTopic")((workspaceId, topic) =>
-        Effect.map(Ref.get(rows), (m) => subscribed(inWorkspace(m, workspaceId), topic)),
+        rows.pipe(
+          Ref.get,
+          Effect.map((m) => subscribed(inWorkspace(m, workspaceId), topic)),
+        ),
       ),
       recordResult: Effect.fn("WebhooksRepo.recordResult")((workspaceId, id, result) =>
         Ref.update(rows, (m) => recordIn(m, workspaceId, id, result)),
       ),
     }),
   ),
+  Layer.effect(WebhooksRepo),
 );
 
 const subscribed = (rows: ReadonlyArray<WebhookRecord>, topic: string) =>

@@ -13,16 +13,22 @@ export const WorkspaceNotificationsGroupLive = HttpApiBuilder.group(
     const webhooks = yield* Webhooks;
     return handlers
       .handle("getPreferences", () =>
-        Effect.map(Effect.flatMap(RequestCaller, prefs.get), (preferences) => ({ preferences })),
+        RequestCaller.pipe(
+          Effect.flatMap(prefs.get),
+          Effect.map((preferences) => ({ preferences })),
+        ),
       )
       .handle("updatePreferences", ({ payload }) =>
-        Effect.map(
-          Effect.flatMap(RequestCaller, (caller) => prefs.set(caller, payload.preferences)),
-          (preferences) => ({ preferences }),
+        RequestCaller.pipe(
+          Effect.flatMap((caller) => prefs.set(caller, payload.preferences)),
+          Effect.map((preferences) => ({ preferences })),
         ),
       )
       .handle("listWebhooks", () =>
-        Effect.map(Effect.flatMap(RequestCaller, webhooks.list), (list) => ({ webhooks: list })),
+        RequestCaller.pipe(
+          Effect.flatMap(webhooks.list),
+          Effect.map((list) => ({ webhooks: list })),
+        ),
       )
       .handle("createWebhook", ({ payload }) =>
         Effect.flatMap(RequestCaller, (caller) => webhooks.create(caller, payload)),

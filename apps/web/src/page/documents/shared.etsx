@@ -315,7 +315,7 @@ export const todayPrague = (): IsoDate =>
   );
 
 const addDaysIsoImpl = (iso: IsoDate, days: number): IsoDate =>
-  IsoDate.make(DateTime.formatIsoDateUtc(DateTime.add(DateTime.makeUnsafe(iso), { days })));
+  DateTime.makeUnsafe(iso).pipe(DateTime.add({ days }), DateTime.formatIsoDateUtc, IsoDate.make);
 
 export const addDaysIso: {
   (days: number): (iso: IsoDate) => IsoDate;

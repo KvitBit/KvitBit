@@ -256,7 +256,10 @@ const confirmMutation = Effect.fn("confirmMcpMutation")(function* <A, E, R>(
     // The core's storage port fails the transaction with StoreUnavailable. Restore
     // the MCP validation error at the edge once the rollback is complete.
     Effect.catch((error) =>
-      Effect.flatMap(Ref.get(rejection), (rejected) => Effect.fail(rejected ?? error)),
+      rejection.pipe(
+        Ref.get,
+        Effect.flatMap((rejected) => Effect.fail(rejected ?? error)),
+      ),
     ),
   );
 });
@@ -278,7 +281,7 @@ export class McpConfirmations extends Context.Service<
   ReturnType<typeof makeConfirmations>
 >()("@kvitbit/server/mcp/confirmation/McpConfirmations") {}
 
-export const McpConfirmationsLive = Layer.effect(
-  McpConfirmations,
-  Effect.map(SqlClient.SqlClient, makeConfirmations),
+export const McpConfirmationsLive = SqlClient.SqlClient.pipe(
+  Effect.map(makeConfirmations),
+  Layer.effect(McpConfirmations),
 );

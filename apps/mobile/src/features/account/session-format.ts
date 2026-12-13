@@ -99,10 +99,13 @@ const browserDevice = (agent: string): SessionDevice => {
       onNone: () => unknownClient,
       onSome: named,
     }),
-    system: Option.getOrNull(Option.map(system, ([name]) => name)),
-    form: Option.getOrElse(
-      Option.map(system, ([, form]) => form),
-      (): SessionDeviceForm => "unknown",
+    system: system.pipe(
+      Option.map(([name]) => name),
+      Option.getOrNull,
+    ),
+    form: system.pipe(
+      Option.map(([, form]) => form),
+      Option.getOrElse((): SessionDeviceForm => "unknown"),
     ),
   };
 };

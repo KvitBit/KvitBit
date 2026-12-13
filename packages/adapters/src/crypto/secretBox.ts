@@ -198,13 +198,11 @@ export const makeSecretBox = (keyring: Option.Option<Keyring>) =>
 export const makeSecretBoxLayer = (
   config: Option.Option<{ readonly keys: Redacted.Redacted<string>; readonly activeKid: string }>,
 ) =>
-  Layer.effect(
-    SecretBox,
-    Effect.map(
-      Option.match(config, {
-        onNone: () => Effect.succeed(Option.none<Keyring>()),
-        onSome: (cfg) => Effect.asSome(parseKeyring(cfg.keys, cfg.activeKid)),
-      }),
-      makeSecretBox,
-    ),
+  config.pipe(
+    Option.match({
+      onNone: () => Effect.succeed(Option.none<Keyring>()),
+      onSome: (cfg) => Effect.asSome(parseKeyring(cfg.keys, cfg.activeKid)),
+    }),
+    Effect.map(makeSecretBox),
+    Layer.effect(SecretBox),
   );

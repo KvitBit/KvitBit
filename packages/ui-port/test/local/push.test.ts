@@ -33,9 +33,9 @@ const wire = Effect.fn("test.push")(function* (tab: Tab) {
     remote: {
       ...tab.engine.remote,
       changes: (...args: Parameters<typeof tab.engine.remote.changes>) =>
-        Effect.andThen(
-          Ref.update(pulls, (n) => n + 1),
-          tab.engine.remote.changes(...args),
+        pulls.pipe(
+          Ref.update((n) => n + 1),
+          Effect.andThen(tab.engine.remote.changes(...args)),
         ),
       subscribeChanges: (_id: string, cursor: string | null) =>
         Stream.fromQueue(events).pipe(
@@ -575,8 +575,11 @@ test("an unreadable marker after a commit does not erase the checkpoint", () =>
         keyValue: {
           ...tab.engine.keyValue,
           localPresence: (key: string) =>
-            Effect.flatMap(Ref.get(committed), (done) =>
-              done ? Effect.succeedNone : tab.engine.keyValue.localPresence(key),
+            committed.pipe(
+              Ref.get,
+              Effect.flatMap((done) =>
+                done ? Effect.succeedNone : tab.engine.keyValue.localPresence(key),
+              ),
             ),
         },
         persistence: {

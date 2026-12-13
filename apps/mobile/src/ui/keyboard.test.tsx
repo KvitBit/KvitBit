@@ -208,8 +208,9 @@ const readProp = (element: Element | null, name: string) => {
 
 const callProp = (element: Element | null, handler: string, ...args: ReadonlyArray<unknown>) =>
   act(() => {
-    const fn = Option.getOrThrow(
-      Option.filter(Option.some(readProp(element, handler)), Predicate.isFunction),
+    const fn = Option.some(readProp(element, handler)).pipe(
+      Option.filter(Predicate.isFunction),
+      Option.getOrThrow,
     );
     Reflect.apply(fn, undefined, args);
   });

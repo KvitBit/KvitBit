@@ -37,9 +37,11 @@ import * as Schema from "effect/Schema";
 import type * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 
-export const requestWasReplayed = Effect.flatMap(
-  Effect.serviceOption(RequestOutcome),
-  Option.match({ onNone: () => Effect.succeed(false), onSome: (outcome) => outcome.replayed }),
+export const requestWasReplayed = RequestOutcome.pipe(
+  Effect.serviceOption,
+  Effect.flatMap(
+    Option.match({ onNone: () => Effect.succeed(false), onSome: (outcome) => outcome.replayed }),
+  ),
 );
 
 /**
@@ -75,7 +77,7 @@ export const requestOptions = (headers: {
 /** Sets `Location` on the response (201 creates, section 3.2). `path` is absolute, e.g. `/api/v1/...`. */
 export const setLocation = (path: string) =>
   HttpEffect.appendPreResponseHandler((_request, response) =>
-    Effect.succeed(HttpServerResponse.setHeader(response, "location", path)),
+    response.pipe(HttpServerResponse.setHeader("location", path), Effect.succeed),
   );
 
 /**

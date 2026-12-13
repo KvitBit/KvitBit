@@ -747,10 +747,9 @@ describe("session", () => {
         yield* goOffline(origin, server);
         yield* tab.store.write("contacts.create", create("Queued"));
         const other = yield* Fake.openTab(origin, server, clock);
-        yield* Effect.forkChild(
-          Stream.runForEach(tab.engine.coordination.notices, (notice) =>
-            LocalEngine.onNotice(tab.engine, notice),
-          ),
+        yield* tab.engine.coordination.notices.pipe(
+          Stream.runForEach((notice) => LocalEngine.onNotice(tab.engine, notice)),
+          Effect.forkChild,
         );
         yield* Effect.yieldNow;
         yield* goOnline(origin, server);

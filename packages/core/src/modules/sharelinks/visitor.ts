@@ -107,8 +107,9 @@ const recordView = Effect.fn("recordView")(function* (
 ) {
   const repo = yield* ShareLinksRepo;
   const at = yield* nowIso;
-  const since = DateTime.formatIso(
-    DateTime.subtractDuration(DateTime.makeUnsafe(at), VIEW_DEDUP_MILLIS),
+  const since = DateTime.makeUnsafe(at).pipe(
+    DateTime.subtractDuration(VIEW_DEDUP_MILLIS),
+    DateTime.formatIso,
   );
   if (yield* repo.hasEventSince(link.workspaceId, link.id, caller.visitor, "view", since)) return;
   const value_1 = yield* event(caller, link, "view", at);
@@ -118,16 +119,18 @@ const recordView = Effect.fn("recordView")(function* (
 
 /** The last edit after issue (`document.edit` audit entries), for "Updated on D". */
 const lastEditAt = (document: DeliveryDocument) =>
-  Effect.map(
-    Effect.flatMap(CoreStore, (store) =>
+  CoreStore.pipe(
+    Effect.flatMap((store) =>
       store.audit.history(document.record.workspaceId, {
         entity: "Document",
         id: document.record.id,
       }),
     ),
-    (entries) =>
-      Option.getOrUndefined(EffectArray.findLast(entries, (e) => e.action === "document.edit"))
-        ?.at ?? null,
+    Effect.map(
+      (entries) =>
+        Option.getOrUndefined(EffectArray.findLast(entries, (e) => e.action === "document.edit"))
+          ?.at ?? null,
+    ),
   );
 
 const sharedView = Effect.fn("sharedView")(function* (

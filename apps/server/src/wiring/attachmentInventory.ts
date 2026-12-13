@@ -234,8 +234,8 @@ export const gcsAttachmentInventory = (bucket: string) =>
     }),
   );
 
-export const AttachmentInventoryLive = Layer.unwrap(
-  Effect.map(BlobWiringConfigSchema, (config) =>
+export const AttachmentInventoryLive = BlobWiringConfigSchema.pipe(
+  Effect.map((config) =>
     config.driver === "local"
       ? localAttachmentInventory(config.localDir)
       : gcsAttachmentInventory(
@@ -245,4 +245,5 @@ export const AttachmentInventoryLive = Layer.unwrap(
           ),
         ).pipe(Layer.provide(GcsAccessTokens.metadataServer), Layer.provide(FetchHttpClient.layer)),
   ),
+  Layer.unwrap,
 );

@@ -363,7 +363,7 @@ const findOAuthRow = Effect.fn("oauth.findOne")(function* <T>(
           ({ value }) => value,
         )
       : Option.none();
-  const digest = Option.getOrUndefined(Option.filter(refreshDigest, isString));
+  const digest = refreshDigest.pipe(Option.filter(isString), Option.getOrUndefined);
   if (digest !== undefined) {
     // The second request must see the completed rotation and its replay response.
     yield* sql`

@@ -78,23 +78,22 @@ const hookedLayer = (hooks: {
 }) =>
   NumberingSeriesLive.pipe(
     Layer.provide(
-      Layer.effect(
-        NumberingSeriesRepo,
-        Effect.map(NumberingSeriesRepo, (repo) =>
-          NumberingSeriesRepo.of({
-            ...repo,
-            update: hooks.update ?? repo.update,
-            findDefault: (ws, kind) => {
-              const real = repo.findDefault(ws, kind);
-              return hooks.findDefault?.(real) ?? real;
-            },
-            insert: (row) => {
-              const real = repo.insert(row);
-              return hooks.insert?.(row, real) ?? real;
-            },
-          }),
-        ),
-      ).pipe(Layer.provide(NumberingSeriesRepoMemory)),
+      NumberingSeriesRepo.pipe(
+        Effect.map((repo): typeof NumberingSeriesRepo.Service => ({
+          ...repo,
+          update: hooks.update ?? repo.update,
+          findDefault: (ws, kind) => {
+            const real = repo.findDefault(ws, kind);
+            return hooks.findDefault?.(real) ?? real;
+          },
+          insert: (row) => {
+            const real = repo.insert(row);
+            return hooks.insert?.(row, real) ?? real;
+          },
+        })),
+        Layer.effect(NumberingSeriesRepo),
+        Layer.provide(NumberingSeriesRepoMemory),
+      ),
     ),
   );
 
@@ -810,17 +809,20 @@ describe("NumberingSeries typed error propagation", () => {
             Effect.flip,
           );
 
-        const listErr = yield* withFailingRepo(
-          Effect.flatMap(NumberingSeries, (s) => s.list(WORKSPACE_A, TODAY)),
+        const listErr = yield* NumberingSeries.pipe(
+          Effect.flatMap((s) => s.list(WORKSPACE_A, TODAY)),
+          withFailingRepo,
         );
-        const ensureErr = yield* withFailingRepo(
-          Effect.flatMap(NumberingSeries, (s) => s.ensureDefaults(WORKSPACE_A, ["invoice"])),
+        const ensureErr = yield* NumberingSeries.pipe(
+          Effect.flatMap((s) => s.ensureDefaults(WORKSPACE_A, ["invoice"])),
+          withFailingRepo,
         );
-        const resolveErr = yield* withFailingRepo(
-          Effect.flatMap(NumberingSeries, (s) => s.resolve(WORKSPACE_A, "invoice")),
+        const resolveErr = yield* NumberingSeries.pipe(
+          Effect.flatMap((s) => s.resolve(WORKSPACE_A, "invoice")),
+          withFailingRepo,
         );
-        const configureErr = yield* withFailingRepo(
-          Effect.flatMap(NumberingSeries, (s) =>
+        const configureErr = yield* NumberingSeries.pipe(
+          Effect.flatMap((s) =>
             s.configure(
               WORKSPACE_A,
               {
@@ -833,6 +835,7 @@ describe("NumberingSeries typed error propagation", () => {
               TODAY,
             ),
           ),
+          withFailingRepo,
         );
         return [listErr, ensureErr, resolveErr, configureErr] as const;
       }).pipe(Effect.provide(NumberingTestLayer)),

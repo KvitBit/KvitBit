@@ -78,15 +78,12 @@ const sessionFor = async (email: string) => {
   await setVerified(email, true);
   const signin = await authPost("sign-in/email", { email, password });
   if (signin.status !== 200) throw new Error(`Better Auth signin returned ${signin.status}`);
-  const [cookie] = EffectString.split(
-    Option.getOrElse(
-      EffectArray.findFirst(
-        signin.headers.getSetCookie(),
-        EffectString.startsWith("__Secure-kvitbit.session_token="),
-      ),
-      () => "",
-    ),
-    ";",
+  const [cookie] = EffectArray.findFirst(
+    signin.headers.getSetCookie(),
+    EffectString.startsWith("__Secure-kvitbit.session_token="),
+  ).pipe(
+    Option.getOrElse(() => ""),
+    EffectString.split(";"),
   );
   const bearer = signin.headers.get("set-auth-token");
   if (cookie === "" || bearer === null || bearer === "") {

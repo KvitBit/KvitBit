@@ -172,9 +172,9 @@ const pendingRow =
       return { key, section: "documents", title, detail, record };
     }
     const name = Schema.decodeUnknownOption(Schema.Struct({ name: Schema.String }))(pending.input);
-    const title = Option.getOrElse(
-      Option.map(name, (named) => named.name),
-      () => detail,
+    const title = name.pipe(
+      Option.map((named) => named.name),
+      Option.getOrElse(() => detail),
     );
     return { key, section: "contacts", title, detail, record };
   };

@@ -72,7 +72,7 @@ const run = <A, E>(
     E,
     AddressBooksRepo | ContactsBackendRepo | ContactsRepo | SqlClient.SqlClient
   >,
-) => runStore(Effect.provide(effect, Repos));
+) => effect.pipe(Effect.provide(Repos), runStore);
 
 describe("SQL address books", () => {
   test("contacts round-trip remote links, overwrite keeps the revision, anchors", async () => {

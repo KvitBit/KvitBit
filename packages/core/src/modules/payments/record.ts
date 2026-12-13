@@ -140,7 +140,7 @@ export const reportPayment: {
     direction: row.documentId !== null ? "in" : "out",
     target: targetOf(row),
     paidOn: row.paidOn,
-    amount: MoneyMath.make(BigDecimal.normalize(row.amount), row.currency),
+    amount: row.amount.pipe(BigDecimal.normalize, MoneyMath.make(row.currency)),
     fx,
   }),
 );

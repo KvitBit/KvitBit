@@ -90,8 +90,11 @@ const world = (
   });
 
 const register = (userId: UserId, token: string) =>
-  Effect.flatMap(Effect.service(PushDevices), (d) =>
-    d.register(userId, { platform: "android_fcm", token, deviceLabel: "Pixel" }),
+  PushDevices.pipe(
+    Effect.service,
+    Effect.flatMap((d) =>
+      d.register(userId, { platform: "android_fcm", token, deviceLabel: "Pixel" }),
+    ),
   );
 
 const scoped = <A, E>(effect: Effect.Effect<A, E, import("effect/Scope").Scope>) =>
@@ -185,7 +188,10 @@ describe("PushDevices", () => {
         const devices = yield* w.run(Effect.service(PushDevices));
         const own = yield* w.run(register(OLGA, "tok"));
         const tags = <A>(e: Effect.Effect<A, { readonly _tag: string }>) =>
-          Effect.map(Effect.flip(e), (err) => err._tag);
+          e.pipe(
+            Effect.flip,
+            Effect.map((err) => err._tag),
+          );
         const r3 = yield* tags(w.run(devices.revoke(PETR, own.id)));
         expect(r3).toBe("NotFound");
         const r4 = yield* tags(w.run(devices.sendTest(PETR, own.id, "cs")));

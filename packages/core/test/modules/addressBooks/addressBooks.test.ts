@@ -481,10 +481,13 @@ describe("AddressBooks browse and adopt", () => {
           Effect.provideService(ContactsRepo, {
             ...repo,
             findByRemoteUid: (...args) =>
-              Effect.flatMap(Ref.get(attempted), (visible) =>
-                visible ? repo.findByRemoteUid(...args) : Effect.succeedNone,
+              attempted.pipe(
+                Ref.get,
+                Effect.flatMap((visible) =>
+                  visible ? repo.findByRemoteUid(...args) : Effect.succeedNone,
+                ),
               ),
-            insert: (row) => Effect.andThen(Ref.set(attempted, true), repo.insert(row)),
+            insert: (row) => attempted.pipe(Ref.set(true), Effect.andThen(repo.insert(row))),
           }),
         );
         const result = yield* racing.adopt(owner, book.id, { uid: "u1" });

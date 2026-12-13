@@ -13,12 +13,13 @@ const sleepUntilMidnight = Effect.flatMap(Clock.currentTimeMillis, (now) =>
 
 // A background tab can miss its timer. Check its date as soon as it becomes visible again.
 export const browserDates = Stream.suspend(() =>
-  Stream.merge(
-    Stream.concat(Stream.make(undefined), Stream.fromEffectRepeat(sleepUntilMidnight)),
-    Stream.fromEventListener(document, "visibilitychange").pipe(
-      Stream.filter(() => document.visibilityState === "visible"),
+  Stream.make(undefined).pipe(
+    Stream.concat(Stream.fromEffectRepeat(sleepUntilMidnight)),
+    Stream.merge(
+      Stream.fromEventListener(document, "visibilitychange").pipe(
+        Stream.filter(() => document.visibilityState === "visible"),
+      ),
     ),
-  ).pipe(
     Stream.mapEffect(() => Effect.map(Clock.currentTimeMillis, utcDateAt)),
     Stream.changes,
   ),

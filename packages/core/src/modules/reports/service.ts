@@ -588,9 +588,8 @@ export const ReportsLive: Layer.Layer<
   | BlobStorage
   | FxFixings
   | ReportPdfRenderer
-> = Layer.effect(
-  Reports,
-  Effect.map(makeReports, (impl) =>
+> = makeReports.pipe(
+  Effect.map((impl) =>
     Reports.of({
       ...impl,
       run: Effect.fn("Reports.run")((caller, q) =>
@@ -598,4 +597,5 @@ export const ReportsLive: Layer.Layer<
       ),
     }),
   ),
+  Layer.effect(Reports),
 );

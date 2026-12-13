@@ -431,7 +431,7 @@ const supplierBuckets = (
     ratePercent: VatMath.rateFor(treatment, taxPoint),
     base: BigDecimal.normalize(g.base),
     vat: BigDecimal.normalize(g.vat),
-    gross: BigDecimal.normalize(BigDecimal.sum(g.base, g.vat)),
+    gross: g.base.pipe(BigDecimal.sum(g.vat), BigDecimal.normalize),
     vatCzk: foreign ? czkOf(g.vat, fx) : null,
   }));
 };
@@ -460,13 +460,13 @@ const selfAssessedBuckets = (
   );
   return EffectArray.map(ordered, ({ treatment, as, base }) => {
     const ratePercent = VatMath.rateFor(as, taxPoint);
-    const vat = divideRound(BigDecimal.multiply(base, ratePercent), HUNDRED, 2);
+    const vat = base.pipe(BigDecimal.multiply(ratePercent), divideRound(HUNDRED, 2));
     return {
       treatment,
       ratePercent,
       base: BigDecimal.normalize(base),
       vat,
-      gross: BigDecimal.normalize(BigDecimal.sum(base, vat)),
+      gross: base.pipe(BigDecimal.sum(vat), BigDecimal.normalize),
       vatCzk: fx === null ? null : czkOf(vat, fx),
     };
   });
@@ -513,10 +513,9 @@ export const computeFigures: {
           sumAll(EffectArray.map(selfAssessed, (b) => b.vatCzk ?? ZERO)),
         );
   const share = (amount: BigDecimal.BigDecimal) =>
-    divideRound(
-      BigDecimal.multiply(amount, BigDecimal.fromBigInt(BigInt(row.deductiblePercent))),
-      HUNDRED,
-      2,
+    amount.pipe(
+      BigDecimal.multiply(BigDecimal.fromBigInt(BigInt(row.deductiblePercent))),
+      divideRound(HUNDRED, 2),
     );
   return {
     taxPoint,
@@ -613,7 +612,7 @@ export type ExpenseSummaryFields = typeof ExpenseSummaryFields.Type;
 const money = (amount: BigDecimal.BigDecimal | null, currency: CurrencyCode | null) =>
   amount === null || currency === null
     ? null
-    : MoneyMath.make(BigDecimal.normalize(amount), currency);
+    : amount.pipe(BigDecimal.normalize, MoneyMath.make(currency));
 
 const attachmentFields = (a: AttachmentRow): AttachmentViewFields => ({
   id: a.id,

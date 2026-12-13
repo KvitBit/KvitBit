@@ -24,16 +24,15 @@ export default function PasskeySetupRoute() {
     if (busy === true) return;
     setBusy(true);
     setError(null);
-    forkFeatureEffect(
-      Effect.map(
-        Effect.promise(() => auth.passkeyAdd(t("app.name"))),
-        (result) => {
-          setBusy(false);
-          if (result._tag === "Ok") router.replace("/");
-          else if (result._tag === "Err") setError(text(authErrorText(result.error)));
-        },
-      ),
+    const registration = Effect.map(
+      Effect.promise(() => auth.passkeyAdd(t("app.name"))),
+      (result) => {
+        setBusy(false);
+        if (result._tag === "Ok") router.replace("/");
+        else if (result._tag === "Err") setError(text(authErrorText(result.error)));
+      },
     );
+    forkFeatureEffect(registration);
   };
 
   return (

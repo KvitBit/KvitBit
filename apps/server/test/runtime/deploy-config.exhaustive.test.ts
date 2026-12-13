@@ -696,11 +696,11 @@ describe("verify-deploy-config: apps/server runtime contract", () => {
           const envLayer = makeRuntimeEnvLayer(rawEnv);
           const expected = oracleBotProtection(env, "server", mode, keyCase);
 
-          const httpRes = await Effect.runPromise(
-            Effect.map(HttpConfig, (cfg) => cfg.botProtection).pipe(
-              Effect.provide(HttpConfigLive.pipe(Layer.provideMerge(envLayer))),
-              Effect.result,
-            ),
+          const httpRes = await HttpConfig.pipe(
+            Effect.map((cfg) => cfg.botProtection),
+            Effect.provide(HttpConfigLive.pipe(Layer.provideMerge(envLayer))),
+            Effect.result,
+            Effect.runPromise,
           );
           const cfgRes = await Effect.runPromise(
             loadBotProtectionConfig.pipe(Effect.provide(envLayer), Effect.result),
@@ -1079,8 +1079,8 @@ describe("verify-deploy-config: apps/server runtime contract", () => {
             const sent =
               localProvider === undefined
                 ? undefined
-                : await Effect.runPromise(
-                    Effect.flatMap(EmailSender, (sender) =>
+                : await EmailSender.pipe(
+                    Effect.flatMap((sender) =>
                       sender.send(
                         {
                           to: ["u@example.cz"],
@@ -1093,7 +1093,10 @@ describe("verify-deploy-config: apps/server runtime contract", () => {
                         },
                         { idempotencyKey: "verify-k1" },
                       ),
-                    ).pipe(Effect.provide(layer), Effect.result),
+                    ),
+                    Effect.provide(layer),
+                    Effect.result,
+                    Effect.runPromise,
                   );
             expect(sent?._tag).toBe(localProvider === undefined ? undefined : "Success");
             expect(sent?._tag === "Success" ? sent.success.provider : undefined).toBe(
@@ -1937,11 +1940,9 @@ describe("verify-deploy-config: infra/alchemy stack validation & cross-layer sou
       const fallback = await Effect.runPromise(
         loadStackConfig.pipe(
           Effect.provide(
-            ConfigProvider.layer(
-              ConfigProvider.orElse(
-                ConfigProvider.fromEnv({ env: baseStackEnv }),
-                ConfigProvider.fromEnv({ env: { [key]: "true" } }),
-              ),
+            ConfigProvider.fromEnv({ env: baseStackEnv }).pipe(
+              ConfigProvider.orElse(ConfigProvider.fromEnv({ env: { [key]: "true" } })),
+              ConfigProvider.layer,
             ),
           ),
           Effect.result,
@@ -2173,10 +2174,10 @@ describe("verify-deploy-config: deploy.yml preflight & 3-layer soundness", () =>
       const server = validateServerRuntimeEnv(serverEnv, "server");
       expect(server.ok ? server.value.edge.provider : server.error.message).toBe(provider ?? "gcp");
       const serverProvider = ConfigProvider.layer(ConfigProvider.fromEnv({ env: serverEnv }));
-      const httpEdge = await Effect.runPromise(
-        Effect.map(HttpConfig, (httpConfig) => httpConfig.edge).pipe(
-          Effect.provide(HttpConfigLive.pipe(Layer.provide(serverProvider))),
-        ),
+      const httpEdge = await HttpConfig.pipe(
+        Effect.map((httpConfig) => httpConfig.edge),
+        Effect.provide(HttpConfigLive.pipe(Layer.provide(serverProvider))),
+        Effect.runPromise,
       );
       expect(httpEdge.provider).toBe(provider ?? "gcp");
       expect(httpEdge.provider === "cloudflare" && httpEdge.originSecret !== undefined).toBe(
@@ -3025,9 +3026,9 @@ describe("verify-deploy-config: push configuration", () => {
           const program = Effect.gen(function* () {
             const sender = yield* PushSender;
             const cipher = yield* PushTokenCipher;
-            const roundTrip = yield* Effect.exit(
-              Effect.flatMap(cipher.encrypt("tok"), cipher.decrypt),
-            );
+            const roundTrip = yield* cipher
+              .encrypt("tok")
+              .pipe(Effect.flatMap(cipher.decrypt), Effect.exit);
             return { sender, roundTrip };
           });
           const { sender, roundTrip } = await Effect.runPromise(
@@ -3291,9 +3292,9 @@ describe("verify-deploy-config: webhook configuration", () => {
           const program = Effect.gen(function* () {
             const sender = yield* WebhookSender;
             const cipher = yield* WebhookSecretCipher;
-            const roundTrip = yield* Effect.exit(
-              Effect.flatMap(cipher.encrypt("whsec"), cipher.decrypt),
-            );
+            const roundTrip = yield* cipher
+              .encrypt("whsec")
+              .pipe(Effect.flatMap(cipher.decrypt), Effect.exit);
             return { sender, roundTrip };
           });
           const { sender, roundTrip } = await Effect.runPromise(

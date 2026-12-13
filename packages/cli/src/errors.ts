@@ -189,8 +189,11 @@ export const describeFailure = Effect.fn("cli.describeFailure")(function* (cause
   const response = HttpClientError.isHttpClientError(cause) ? cause.response : undefined;
   if (response === undefined) return failure;
   const body = yield* Effect.option(response.json);
-  return Option.match(Option.flatMap(body, decodeApiError), {
-    onNone: () => failure,
-    onSome: (error) => fromApiError(error, response.status),
-  });
+  return body.pipe(
+    Option.flatMap(decodeApiError),
+    Option.match({
+      onNone: () => failure,
+      onSome: (error) => fromApiError(error, response.status),
+    }),
+  );
 });

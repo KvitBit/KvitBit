@@ -68,8 +68,9 @@ export const runCommand: {
         // Detached and uninterruptible: the observer outlives the scope just long enough to see the
         // command's Exit, and it ends with it.
         yield* Effect.forkDetach(
-          Effect.flatMap(Fiber.await(fiber), (exit) =>
-            Effect.sync(() => dispatch(messageFor(command, exit))),
+          fiber.pipe(
+            Fiber.await,
+            Effect.flatMap((exit) => Effect.sync(() => dispatch(messageFor(command, exit)))),
           ),
           { startImmediately: true, uninterruptible: true },
         );
@@ -101,7 +102,7 @@ export const call: {
   ): ApiCommand<Msg> => {
     const command = {
       name,
-      effect: attempt(Effect.flatMap(KvitbitApi, run), options).pipe(Effect.map(toMsg)),
+      effect: KvitbitApi.pipe(Effect.flatMap(run), attempt(options), Effect.map(toMsg)),
       cancelled: toMsg(err(UiError.cancelled)),
       failed: (error: UiError) => toMsg(err(error)),
     };

@@ -64,7 +64,8 @@ const isoOf = (year: number, month: number, day: number): IsoDate =>
   IsoDate.make(`${Str.padStart(4, "0")(String(year))}-${pad2(month)}-${pad2(day)}`);
 
 const lastDayOfMonth = (year: number, month: number): number =>
-  DateTime.toPartsUtc(DateTime.endOf(DateTime.makeUnsafe({ year, month, day: 1 }), "month")).day;
+  DateTime.makeUnsafe({ year, month, day: 1 }).pipe(DateTime.endOf("month"), DateTime.toPartsUtc)
+    .day;
 
 /** The calendar date in Europe/Prague (`YYYY-MM-DD`) of an instant. */
 export const pragueDate = (at: Date): IsoDate => {

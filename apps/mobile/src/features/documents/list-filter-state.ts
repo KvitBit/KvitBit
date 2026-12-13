@@ -147,12 +147,9 @@ export const choiceLabel = <T extends string>({
   readonly choices: ReadonlyArray<Choice<T>>;
   readonly value: T;
 }) =>
-  Option.getOrElse(
-    Option.map(
-      Arr.findFirst(choices, (choice) => choice.value === value),
-      (choice) => choice.label,
-    ),
-    () => value,
+  Arr.findFirst(choices, (choice) => choice.value === value).pipe(
+    Option.map((choice) => choice.label),
+    Option.getOrElse(() => value),
   );
 
 export interface HiddenFilterChip {

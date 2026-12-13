@@ -31,7 +31,7 @@ type EnvelopeFields = typeof EnvelopeJson.Type;
 
 const run = Effect.runPromise;
 const envelopeOf = (fields: EnvelopeFields) =>
-  run(Effect.map(Schema.encodeEffect(EnvelopeJson)(fields), Base64.encode));
+  Schema.encodeEffect(EnvelopeJson)(fields).pipe(Effect.map(Base64.encode), run);
 const fieldsOf = (envelope: string) =>
   run(
     Base64.decodeString(envelope).pipe(
@@ -41,10 +41,9 @@ const fieldsOf = (envelope: string) =>
   );
 
 const boxFor = (raw: string, activeKid: string) =>
-  run(
-    Effect.map(parseKeyring(Redacted.make(raw), activeKid), (ring) =>
-      makeSecretBox(Option.some(ring)),
-    ),
+  parseKeyring(Redacted.make(raw), activeKid).pipe(
+    Effect.map((ring) => makeSecretBox(Option.some(ring))),
+    run,
   );
 
 const reasonOf = (effect: Effect.Effect<unknown, SecretBoxError | SecretBoxKeyringError>) =>
@@ -146,9 +145,9 @@ describe("SecretBox", () => {
     const configured = makeSecretBoxLayer(
       Option.some({ keys: Redacted.make(`k1:${keyOf(1)}`), activeKid: "k1" }),
     );
-    const sealed = await run(Effect.provide(program, configured));
+    const sealed = await program.pipe(Effect.provide(configured), run);
     expect((await fieldsOf(sealed)).kid).toBe("k1");
-    expect(await reasonOf(Effect.provide(program, makeSecretBoxLayer(Option.none())))).toBe(
+    expect(await program.pipe(Effect.provide(makeSecretBoxLayer(Option.none())), reasonOf)).toBe(
       "no_key",
     );
   });

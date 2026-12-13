@@ -38,7 +38,7 @@ export default function Index() {
   );
 
   useEffect(() => {
-    forkFeatureEffect(Effect.map(Effect.promise(lastWorkspace.read), setRemembered));
+    Effect.promise(lastWorkspace.read).pipe(Effect.map(setRemembered), forkFeatureEffect);
   }, []);
 
   useRestoreOnboarding(session.origin, userId, onboardingScopeKey, setPendingOnboarding);
@@ -64,15 +64,13 @@ function useRestoreOnboarding(
       return;
     }
     let cancelled = false;
-    forkFeatureEffect(
-      Effect.map(
-        Effect.promise(() => onboardingStore.read(origin, userId)),
-        (record) => {
-          if (!cancelled)
-            setPendingOnboarding({ key: onboardingScopeKey, pending: record !== null });
-        },
-      ),
+    const restore = Effect.map(
+      Effect.promise(() => onboardingStore.read(origin, userId)),
+      (record) => {
+        if (!cancelled) setPendingOnboarding({ key: onboardingScopeKey, pending: record !== null });
+      },
     );
+    forkFeatureEffect(restore);
     return () => {
       cancelled = true;
     };

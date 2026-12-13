@@ -42,13 +42,19 @@ export class FxFixingCache extends Context.Service<
 >()("@kvitbit/core/shared/fx/FxFixingCache") {}
 
 /** In-memory `FxFixingCache` (tests and single-process dev). */
-export const FxFixingCacheMemory: Layer.Layer<FxFixingCache> = Layer.effect(
-  FxFixingCache,
-  Effect.map(Ref.make<ReadonlyMap<IsoDate, CnbFixing>>(new Map()), (entries) => ({
-    get: (on: IsoDate) => Effect.map(Ref.get(entries), (all) => Option.fromNullishOr(all.get(on))),
+export const FxFixingCacheMemory: Layer.Layer<FxFixingCache> = Ref.make<
+  ReadonlyMap<IsoDate, CnbFixing>
+>(new Map()).pipe(
+  Effect.map((entries) => ({
+    get: (on: IsoDate) =>
+      entries.pipe(
+        Ref.get,
+        Effect.map((all) => Option.fromNullishOr(all.get(on))),
+      ),
     put: (on: IsoDate, fixing: CnbFixing) =>
       Ref.update(entries, (all) => (all.has(on) ? all : new Map(all).set(on, fixing))),
   })),
+  Layer.effect(FxFixingCache),
 );
 
 type FixingEffect = Effect.Effect<

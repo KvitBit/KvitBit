@@ -26,7 +26,7 @@ const whole = (value: number) => BigDecimal.fromBigInt(BigInt(value));
 const sum = (values: ReadonlyArray<BigDecimal.BigDecimal>) =>
   EffectArray.reduce(values, ZERO, BigDecimal.sum);
 const percentOf = (value: BigDecimal.BigDecimal, percent: number) =>
-  BigDecimal.divideUnsafe(BigDecimal.multiply(value, whole(percent)), HUNDRED);
+  value.pipe(BigDecimal.multiply(whole(percent)), BigDecimal.divideUnsafe(HUNDRED));
 
 interface ReliefYear {
   /** §35c(4): the least §6 or §7 income for a tax bonus, 6× the minimum wage. */

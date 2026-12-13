@@ -110,7 +110,7 @@ const rateFor: {
 const vatOfGross = (gross: BigDecimal.BigDecimal, rate: BigDecimal.BigDecimal, scale: number) =>
   BigDecimal.isZero(rate)
     ? ZERO
-    : divideRound(BigDecimal.multiply(gross, rate), BigDecimal.sum(HUNDRED, rate), scale);
+    : gross.pipe(BigDecimal.multiply(rate), divideRound(BigDecimal.sum(HUNDRED, rate), scale));
 
 const czkOrNull = (
   vat: BigDecimal.BigDecimal,
@@ -130,12 +130,12 @@ const assemble = (
   const total = BigDecimal.sum(net, vat);
   const toPay = paymentRounding === "whole_unit" ? roundAt(total, 0) : total;
   const money = (amount: BigDecimal.BigDecimal) =>
-    MoneyMath.make(BigDecimal.normalize(amount), currency);
+    amount.pipe(BigDecimal.normalize, MoneyMath.make(currency));
   return {
     buckets,
     net: money(net),
     vat: money(vat),
-    roundingAdjustment: money(BigDecimal.subtract(toPay, total)),
+    roundingAdjustment: toPay.pipe(BigDecimal.subtract(total), money),
     gross: money(toPay),
     vatCzk: foreign
       ? MoneyMath.make(
@@ -165,11 +165,11 @@ const calculate = (input: VatInput): VatBreakdown => {
     if (input.pricesIncludeVat) {
       gross = roundAt(sum, VAT_SCALE);
       vat = vatOfGross(gross, ratePercent, VAT_SCALE);
-      base = BigDecimal.normalize(BigDecimal.subtract(gross, vat));
+      base = gross.pipe(BigDecimal.subtract(vat), BigDecimal.normalize);
     } else {
       base = roundAt(sum, VAT_SCALE);
-      vat = divideRound(BigDecimal.multiply(base, ratePercent), HUNDRED, VAT_SCALE);
-      gross = BigDecimal.normalize(BigDecimal.sum(base, vat));
+      vat = base.pipe(BigDecimal.multiply(ratePercent), divideRound(HUNDRED, VAT_SCALE));
+      gross = base.pipe(BigDecimal.sum(vat), BigDecimal.normalize);
     }
     buckets.push({
       treatment,
@@ -197,17 +197,17 @@ const negate = (breakdown: VatBreakdown): VatBreakdown => ({
     gross: neg(b.gross),
     vatCzk: b.vatCzk === null ? null : neg(b.vatCzk),
   })),
-  net: MoneyMath.make(neg(breakdown.net.amount), breakdown.net.currency),
-  vat: MoneyMath.make(neg(breakdown.vat.amount), breakdown.vat.currency),
-  roundingAdjustment: MoneyMath.make(
-    neg(breakdown.roundingAdjustment.amount),
-    breakdown.roundingAdjustment.currency,
+  net: breakdown.net.amount.pipe(neg, MoneyMath.make(breakdown.net.currency)),
+  vat: breakdown.vat.amount.pipe(neg, MoneyMath.make(breakdown.vat.currency)),
+  roundingAdjustment: breakdown.roundingAdjustment.amount.pipe(
+    neg,
+    MoneyMath.make(breakdown.roundingAdjustment.currency),
   ),
-  gross: MoneyMath.make(neg(breakdown.gross.amount), breakdown.gross.currency),
+  gross: breakdown.gross.amount.pipe(neg, MoneyMath.make(breakdown.gross.currency)),
   vatCzk:
     breakdown.vatCzk === null
       ? null
-      : MoneyMath.make(neg(breakdown.vatCzk.amount), breakdown.vatCzk.currency),
+      : breakdown.vatCzk.amount.pipe(neg, MoneyMath.make(breakdown.vatCzk.currency)),
 });
 
 /**
@@ -232,16 +232,18 @@ const splitAdvance = (
   const paidScale = Math.max(0, BigDecimal.normalize(paid).scale);
   const shareScale = Math.max(MoneyMath.minorUnitScale(currency), VAT_SCALE, paidScale);
   const gross = sumAll(EffectArray.map(proforma.buckets, (b) => b.gross));
-  const total = Option.getOrThrowWith(
-    Option.liftPredicate((value: BigDecimal.BigDecimal) => !BigDecimal.isZero(value))(gross),
-    () => new Error("VatMath.splitAdvance: the proforma has no gross amount to split"),
+  const total = gross.pipe(
+    Option.liftPredicate((value: BigDecimal.BigDecimal) => !BigDecimal.isZero(value)),
+    Option.getOrThrowWith(
+      () => new Error("VatMath.splitAdvance: the proforma has no gross amount to split"),
+    ),
   );
-  const units = BigDecimal.scale(roundAt(paid, shareScale), shareScale).value;
+  const units = paid.pipe(roundAt(shareScale), BigDecimal.scale(shareScale)).value;
   // Exact share in minor units = units x gross / total, as floor + fractional remainder.
   const raw = EffectArray.map(proforma.buckets, (b) => {
-    const exact = BigDecimal.divideUnsafe(
-      BigDecimal.multiply(BigDecimal.fromBigInt(units), b.gross),
-      total,
+    const exact = BigDecimal.fromBigInt(units).pipe(
+      BigDecimal.multiply(b.gross),
+      BigDecimal.divideUnsafe(total),
     );
     const floor = BigDecimal.scale(BigDecimal.floor(exact, 0), 0).value;
     return { floor, fraction: BigDecimal.subtract(exact, BigDecimal.fromBigInt(floor)) };
@@ -265,7 +267,7 @@ const splitAdvance = (
     return {
       treatment: b.treatment,
       ratePercent,
-      base: BigDecimal.normalize(BigDecimal.subtract(shareGross, vat)),
+      base: shareGross.pipe(BigDecimal.subtract(vat), BigDecimal.normalize),
       vat,
       gross: shareGross,
       vatCzk: czkOrNull(vat, currency, fx),
@@ -309,9 +311,9 @@ const netDeductions: {
           ? b
           : {
               ...prev,
-              base: BigDecimal.normalize(BigDecimal.sum(prev.base, b.base)),
-              vat: BigDecimal.normalize(BigDecimal.sum(prev.vat, b.vat)),
-              gross: BigDecimal.normalize(BigDecimal.sum(prev.gross, b.gross)),
+              base: prev.base.pipe(BigDecimal.sum(b.base), BigDecimal.normalize),
+              vat: prev.vat.pipe(BigDecimal.sum(b.vat), BigDecimal.normalize),
+              gross: prev.gross.pipe(BigDecimal.sum(b.gross), BigDecimal.normalize),
             },
       );
     }

@@ -167,7 +167,7 @@ export const owedOf: {
     row: Pick<DocumentRecord, "totals">,
     creditNotes: ReadonlyArray<Pick<DocumentRecord, "totals">> = [],
   ): BigDecimal.BigDecimal =>
-    BigDecimal.normalize(BigDecimal.sum(row.totals.gross.amount, sumGross(creditNotes))),
+    row.totals.gross.amount.pipe(BigDecimal.sum(sumGross(creditNotes)), BigDecimal.normalize),
 );
 
 /** The open amount: owed minus paid, never below zero (ReportsSource `outstanding`). */
@@ -244,7 +244,7 @@ export const negateBucket = (b: VatBucket): VatBucket => ({
 /** A deduction line's base (its stored amount is gross when prices include VAT). */
 const deductionBase = (row: Pick<DocumentRecord, "pricesIncludeVat">, line: CreditLine) =>
   row.pricesIncludeVat
-    ? BigDecimal.normalize(BigDecimal.subtract(line.amount, line.deductedVat ?? ZERO))
+    ? line.amount.pipe(BigDecimal.subtract(line.deductedVat ?? ZERO), BigDecimal.normalize)
     : line.amount;
 
 /**
@@ -266,7 +266,7 @@ export const deductionBucketsOf = (
           ratePercent: l.ratePercent,
           base,
           vat: BigDecimal.normalize(vat),
-          gross: BigDecimal.normalize(BigDecimal.sum(base, vat)),
+          gross: base.pipe(BigDecimal.sum(vat), BigDecimal.normalize),
           vatCzk: row.currency === "CZK" ? null : l.deductedVatCzk,
         };
       },
@@ -284,11 +284,10 @@ export const withRounding: {
     roundingAdjustment: { ...totals.roundingAdjustment, amount: BigDecimal.normalize(adjustment) },
     gross: {
       ...totals.gross,
-      amount: BigDecimal.normalize(
-        BigDecimal.sum(
-          BigDecimal.subtract(totals.gross.amount, totals.roundingAdjustment.amount),
-          adjustment,
-        ),
+      amount: totals.gross.amount.pipe(
+        BigDecimal.subtract(totals.roundingAdjustment.amount),
+        BigDecimal.sum(adjustment),
+        BigDecimal.normalize,
       ),
     },
   }),

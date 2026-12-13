@@ -282,7 +282,10 @@ const audit = (
 
 const existing = (repo: Deps["repo"], workspaceId: WorkspaceId, id: WebhookId) =>
   Effect.flatMap(repo.find(workspaceId, id), (row) =>
-    Effect.mapError(Effect.fromOption(row), () => notFound(id)),
+    row.pipe(
+      Effect.fromOption,
+      Effect.mapError(() => notFound(id)),
+    ),
   );
 
 const DISABLED: WebhookTestResult = { delivered: false, status: null, error: "disabled" };

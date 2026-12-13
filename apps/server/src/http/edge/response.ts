@@ -31,7 +31,7 @@ import { logUnavailable } from "../../logging/dependency";
 
 const header = (name: string, value: string) =>
   HttpEffect.appendPreResponseHandler((_request, response) =>
-    Effect.succeed(HttpServerResponse.setHeader(response, name, value)),
+    response.pipe(HttpServerResponse.setHeader(name, value), Effect.succeed),
   );
 
 const tagOf = (error: Invalid | Types.unhandled): string | undefined =>
@@ -59,13 +59,13 @@ const errorHeaders = (
       if (revision !== undefined) return header("etag", entityTag(revision));
       return Effect.void;
     }
-    case "Unauthorized":
-      return Effect.asVoid(
-        Effect.when(
-          header("www-authenticate", 'Bearer realm="kvitbit"'),
-          Effect.succeed(hasAuthorization),
-        ),
+    case "Unauthorized": {
+      const challenge = Effect.when(
+        header("www-authenticate", 'Bearer realm="kvitbit"'),
+        Effect.succeed(hasAuthorization),
       );
+      return Effect.asVoid(challenge);
+    }
     default:
       return Effect.void;
   }

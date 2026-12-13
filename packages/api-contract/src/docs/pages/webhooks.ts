@@ -66,7 +66,12 @@ const typeOf = (json: JsonInput): string => {
   if (property.anyOf !== undefined) return Arr.join(Arr.map(property.anyOf, typeOf), " or ");
   if (property.enum !== undefined) {
     return Arr.join(
-      Arr.map(property.enum, (value) => c(Result.getOrElse(encodeJson(value), () => ""))),
+      Arr.map(property.enum, (value) =>
+        encodeJson(value).pipe(
+          Result.getOrElse(() => ""),
+          c,
+        ),
+      ),
       " or ",
     );
   }
@@ -254,7 +259,10 @@ const webhookEndpoints = (): ReadonlyArray<readonly [string, string, string]> =>
       [
         endpoint.method,
         c(`${API_PREFIX}${endpoint.path}`),
-        Option.getOrElse(Context.getOption(endpoint.annotations, OpenApi.Summary), () => ""),
+        endpoint.annotations.pipe(
+          Context.getOption(OpenApi.Summary),
+          Option.getOrElse(() => ""),
+        ),
       ] as const,
   );
 

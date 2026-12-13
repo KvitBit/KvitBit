@@ -103,15 +103,15 @@ const workspaceIdOf = (model: Model) => currentWorkspace(model)?.id ?? null;
 
 // --- Open and close ------------------------------------------------------------------------------
 
-const release = Command.asNoop(
+const release = Schema.Undefined.pipe(
   shellCommand(
-    Schema.Undefined,
     "Palette.Release",
     Effect.sync((): undefined => {
       releaseRows();
       releaseSearchCaches();
     }),
   ),
+  Command.asNoop,
 );
 
 const open = (model: Model): PaletteReturn => {
@@ -242,14 +242,14 @@ const setPrefs = (model: Model, change: PreferenceChange): PaletteReturn => {
 };
 
 /** Commands the shell performs itself (sign-out through `signOutCommand`, the inbox, prefs). */
-const openFeedback = Command.asNoop(
+const openFeedback = Schema.Undefined.pipe(
   shellCommand(
-    Schema.Undefined,
     "Palette.OpenFeedback",
     Effect.sync((): undefined => {
       globalThis.dispatchEvent(new Event(FEEDBACK_OPEN_EVENT));
     }),
   ),
+  Command.asNoop,
 );
 
 const feedback = (model: Model): PaletteReturn => {

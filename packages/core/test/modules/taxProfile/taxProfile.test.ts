@@ -32,8 +32,10 @@ import { ruleOf } from "./ruleOf";
 const layer = TestCore({ users: USERS }).pipe(Layer.provideMerge(TestClock.layer()));
 
 const scenario = <A, E>(effect: Effect.Effect<A, E, Layer.Success<typeof layer>>) =>
-  Effect.runPromise(
-    Effect.andThen(TestClock.setTime(TEST_NOW), effect).pipe(Effect.provide(layer)),
+  TestClock.setTime(TEST_NOW).pipe(
+    Effect.andThen(effect),
+    Effect.provide(layer),
+    Effect.runPromise,
   );
 
 const T = Effect.service(TaxProfiles);

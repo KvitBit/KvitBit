@@ -44,16 +44,15 @@ export class FakeCompanyRegistry extends Context.Service<
   static readonly layer = (
     fixtures: Readonly<Record<string, RegistryRecord>> = {},
   ): Layer.Layer<FakeCompanyRegistry | CompanyRegistry> =>
-    Layer.effect(
-      CompanyRegistry,
-      Effect.map(FakeCompanyRegistry, (fake) => ({
+    FakeCompanyRegistry.pipe(
+      Effect.map((fake) => ({
         lookup: Effect.fn("lookup")(function* (ico: string) {
           yield* Ref.update(fake.lookups, (all) => [...all, ico]);
           if (yield* Ref.get(fake.unavailable)) return yield* RegistryUnavailable.make({});
           return (yield* Ref.get(fake.records)).get(ico) ?? null;
         }),
       })),
-    ).pipe(
+      Layer.effect(CompanyRegistry),
       Layer.provideMerge(
         Layer.effect(
           FakeCompanyRegistry,
@@ -88,9 +87,8 @@ export class FixtureRates extends Context.Service<
   static readonly layer = (
     fixings: ReadonlyArray<CnbFixing> = [],
   ): Layer.Layer<FixtureRates | ExchangeRates> =>
-    Layer.effect(
-      ExchangeRates,
-      Effect.map(FixtureRates, (fake) => ({
+    FixtureRates.pipe(
+      Effect.map((fake) => ({
         fixing: Effect.fn("fixing")(function* (date: IsoDate) {
           if (yield* Ref.get(fake.unavailable)) return yield* RatesUnavailable.make({});
           let best: CnbFixing | undefined;
@@ -105,7 +103,7 @@ export class FixtureRates extends Context.Service<
           return best;
         }),
       })),
-    ).pipe(
+      Layer.effect(ExchangeRates),
       Layer.provideMerge(
         Layer.effect(
           FixtureRates,
@@ -155,12 +153,13 @@ export class CaptureEmailSender extends Context.Service<
       ]),
     );
 
-  static readonly layer: Layer.Layer<CaptureEmailSender | EmailSender> = Layer.effect(
-    EmailSender,
-    Effect.map(CaptureEmailSender, (capture) => ({
+  static readonly layer: Layer.Layer<CaptureEmailSender | EmailSender> = CaptureEmailSender.pipe(
+    Effect.map((capture) => ({
       send: Effect.fn("send")(function* (
         message: OutboundEmail,
-        opts: { readonly idempotencyKey: string },
+        opts: {
+          readonly idempotencyKey: string;
+        },
       ) {
         yield* Ref.update(capture.attempts, (n) => n + 1);
         const failure = yield* Ref.modify(capture.failures, (queue) => [queue[0], queue.slice(1)]);
@@ -180,7 +179,7 @@ export class CaptureEmailSender extends Context.Service<
         return { provider: "capture", providerMessageId };
       }),
     })),
-  ).pipe(
+    Layer.effect(EmailSender),
     Layer.provideMerge(
       Layer.effect(
         CaptureEmailSender,
@@ -212,17 +211,20 @@ export class MemoryBlobStorage extends Context.Service<
     readonly unavailable: Ref.Ref<boolean>;
   }
 >()("@kvitbit/core/testing/ports/MemoryBlobStorage") {
-  static readonly layer: Layer.Layer<MemoryBlobStorage | BlobStorage> = Layer.effect(
-    BlobStorage,
-    Effect.map(MemoryBlobStorage, (memory) => {
-      const guard = Effect.flatMap(Ref.get(memory.unavailable), (down) =>
-        down ? Effect.fail(BlobUnavailable.make({})) : Effect.void,
+  static readonly layer: Layer.Layer<MemoryBlobStorage | BlobStorage> = MemoryBlobStorage.pipe(
+    Effect.map((memory) => {
+      const guard = memory.unavailable.pipe(
+        Ref.get,
+        Effect.flatMap((down) => (down ? Effect.fail(BlobUnavailable.make({})) : Effect.void)),
       );
       return {
         put: Effect.fn("put")(function* (
           key: BlobKey,
           body: Stream.Stream<Uint8Array>,
-          meta: { readonly contentType: string; readonly maxBytes: number },
+          meta: {
+            readonly contentType: string;
+            readonly maxBytes: number;
+          },
         ) {
           yield* guard;
           // Stop reading at the first chunk past the limit, like a streaming upload.
@@ -265,7 +267,7 @@ export class MemoryBlobStorage extends Context.Service<
           ),
       };
     }),
-  ).pipe(
+    Layer.effect(BlobStorage),
     Layer.provideMerge(
       Layer.effect(
         MemoryBlobStorage,

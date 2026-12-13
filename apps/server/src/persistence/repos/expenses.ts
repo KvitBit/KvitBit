@@ -373,14 +373,14 @@ export const ExpensesRepoSql: Layer.Layer<ExpensesRepo, never, SqlClient.SqlClie
         ),
       ),
       countIncomplete: Effect.fn("ExpensesRepo.countIncomplete")((ws) =>
-        Effect.map(
-          unavailable(
-            sql<{ n: string }>`
+        sql<{
+          n: string;
+        }>`
               select count(*)::text as n from expenses
               where workspace_id = ${ws} and status = 'incomplete' and removed_at is null
-            `,
-          ),
-          (rows) => Number(rows[0]?.n ?? 0),
+            `.pipe(
+          unavailable,
+          Effect.map((rows) => Number(rows[0]?.n ?? 0)),
         ),
       ),
       getAttachment: Effect.fn("ExpensesRepo.getAttachment")((ws, id) => attachments.get(ws, id)),

@@ -2689,17 +2689,17 @@ const isWorkspaceOutbox =
  * read runs alongside the change feed, so a drain committed during that read still yields a read.
  */
 const outboxMessages = ([workspaceId, epoch]: readonly [WorkspaceId, number]) =>
-  Stream.unwrap(
-    Effect.map(LocalStore, (store) =>
-      Stream.merge(
-        Stream.filter(store.changes, isWorkspaceOutbox(workspaceId)),
-        Stream.succeed(null),
-      ).pipe(
+  LocalStore.pipe(
+    Effect.map((store) =>
+      store.changes.pipe(
+        Stream.filter(isWorkspaceOutbox(workspaceId)),
+        Stream.merge(Stream.succeed(null)),
         Stream.mapEffect(() => Effect.option(store.outbox({ _tag: "Workspace", workspaceId }))),
         Stream.filter(Option.isSome),
         Stream.map((read) => Message.ReadOutbox({ epoch, edits: pendingEdits(read.value) })),
       ),
     ),
+    Stream.unwrap,
   );
 
 /** Offline: the write is accepted locally, so the editor settles as after a save and keeps going. */

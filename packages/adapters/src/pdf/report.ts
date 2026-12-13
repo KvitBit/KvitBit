@@ -23,7 +23,7 @@ const cell = (c: ReportCell, align: "left" | "right", lang: Locale): string => {
   const cls = align === "right" ? ' class="r"' : "";
   if ("text" in c) return `<td${cls}>${e(c.text)}</td>`;
   if ("count" in c) return `<td class="r mono">${e(String(c.count))}</td>`;
-  return `<td${cls}>${e(formatMoney(c.money.amount, c.money.currency, lang))}</td>`;
+  return `<td${cls}>${c.money.amount.pipe(formatMoney(c.money.currency, lang), e)}</td>`;
 };
 
 const reportHeader = (model: ReportRenderModel, brand: BrandingView, lang: Locale): string => {
@@ -57,7 +57,7 @@ const reportKpis = (kpis: ReportRenderModel["kpis"], lang: Locale): string => {
     Arr.map(
       kpis,
       (k) =>
-        `<div class="rk"><div class="k-lbl">${e(k.label)}</div><div class="rk-v${k.emphasis === true ? " accent" : ""}">${e(formatMoney(k.value.amount, k.value.currency, lang))}</div></div>`,
+        `<div class="rk"><div class="k-lbl">${e(k.label)}</div><div class="rk-v${k.emphasis === true ? " accent" : ""}">${k.value.amount.pipe(formatMoney(k.value.currency, lang), e)}</div></div>`,
     ),
     "",
   )}</div>`;
@@ -106,7 +106,7 @@ ${reportTable(model.table, lang)}
 ${
   model.total === null
     ? ""
-    : `<div class="sum-grand rep-total keep"><span class="lbl" style="font-size:10px;">${e(model.total.label)}</span><span class="hd val" style="font-size:16px;" data-section="grand-total">${e(formatMoney(model.total.value.amount, model.total.value.currency, lang))}</span></div>`
+    : `<div class="sum-grand rep-total keep"><span class="lbl" style="font-size:10px;">${e(model.total.label)}</span><span class="hd val" style="font-size:16px;" data-section="grand-total">${model.total.value.amount.pipe(formatMoney(model.total.value.currency, lang), e)}</span></div>`
 }
 <footer class="doc-footer">
   <span>${e(footer)}</span>

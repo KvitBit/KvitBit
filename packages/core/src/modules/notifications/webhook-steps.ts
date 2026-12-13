@@ -77,7 +77,10 @@ const isAlertTopic = Schema.is(AlertTopic);
  * always encode, so that is an error; a newer topic or version is expected during rollouts.
  */
 const logUntypedSend = Effect.fn("logUntypedSend")(function* (event: AlertEventRecord) {
-  const version = Option.getOrNull(Option.map(decodeVersion(event.params), (p) => p.version));
+  const version = decodeVersion(event.params).pipe(
+    Option.map((p) => p.version),
+    Option.getOrNull,
+  );
   const known =
     isAlertTopic(event.topic) &&
     version === WEBHOOK_TOPIC_EVENTS[event.topic].fields.params.fields.version.literal;

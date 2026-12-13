@@ -196,9 +196,12 @@ const runGoogleApiAttempt = <A, E>(
         Effect.timeoutOrElse({
           duration: options.policy.attemptTimeout,
           orElse: () =>
-            Effect.flatMap(Ref.get(dispatched), (sent) =>
-              Effect.fail(
-                transient(options.noAnswer(sent ? "no-answer-in-time" : "credentials-stalled")),
+            dispatched.pipe(
+              Ref.get,
+              Effect.flatMap((sent) =>
+                Effect.fail(
+                  transient(options.noAnswer(sent ? "no-answer-in-time" : "credentials-stalled")),
+                ),
               ),
             ),
         }),

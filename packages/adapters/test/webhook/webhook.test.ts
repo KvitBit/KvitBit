@@ -157,10 +157,10 @@ describe("WebhookSecretCipher", () => {
   });
 
   test("unconfigured cipher dies on use", async () => {
-    const exit = await run(
-      Effect.flatMap(WebhookSecretCipher, (c) => c.encrypt("x")).pipe(
-        Effect.provide(layerUnconfiguredWebhookSecretCipher),
-      ),
+    const exit = await WebhookSecretCipher.pipe(
+      Effect.flatMap((c) => c.encrypt("x")),
+      Effect.provide(layerUnconfiguredWebhookSecretCipher),
+      run,
     );
     expect(Exit.isFailure(exit)).toBe(true);
   });

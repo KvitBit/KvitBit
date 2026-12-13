@@ -76,7 +76,7 @@ export const fromMinorUnits: {
 } = Fn.dual(
   2,
   (units: bigint, currency: CurrencyCode): Money =>
-    make(BigDecimal.normalize(BigDecimal.make(units, minorUnitScale(currency))), currency),
+    BigDecimal.make(units, minorUnitScale(currency)).pipe(BigDecimal.normalize, make(currency)),
 );
 
 /** Rounds half away from zero to the currency's minor unit, then returns the minor unit count. */
@@ -92,14 +92,14 @@ export const round: {
 } = Fn.dual(
   (args) => Predicate.isObjectOrArray(args[0]) || args[0] === null,
   (money: Money, scale = minorUnitScale(money.currency)): Money =>
-    make(
-      BigDecimal.normalize(BigDecimal.round(money.amount, { scale, mode: "half-from-zero" })),
-      money.currency,
+    BigDecimal.round(money.amount, { scale, mode: "half-from-zero" }).pipe(
+      BigDecimal.normalize,
+      make(money.currency),
     ),
 );
 
 export const negate = (money: Money): Money =>
-  make(BigDecimal.negate(money.amount), money.currency);
+  money.amount.pipe(BigDecimal.negate, make(money.currency));
 
 export const isZero = (money: Money): boolean => BigDecimal.isZero(money.amount);
 
@@ -124,7 +124,9 @@ export const add: {
   (b: Money): (a: Money) => Result.Result<Money, CurrencyMismatch>;
   (a: Money, b: Money): Result.Result<Money, CurrencyMismatch>;
 } = Fn.dual(2, (a: Money, b: Money) =>
-  Result.map(sameCurrency(a, b), (currency) => make(BigDecimal.sum(a.amount, b.amount), currency)),
+  Result.map(sameCurrency(a, b), (currency) =>
+    a.amount.pipe(BigDecimal.sum(b.amount), make(currency)),
+  ),
 );
 
 export const subtract: {
@@ -132,7 +134,7 @@ export const subtract: {
   (a: Money, b: Money): Result.Result<Money, CurrencyMismatch>;
 } = Fn.dual(2, (a: Money, b: Money) =>
   Result.map(sameCurrency(a, b), (currency) =>
-    make(BigDecimal.subtract(a.amount, b.amount), currency),
+    a.amount.pipe(BigDecimal.subtract(b.amount), make(currency)),
   ),
 );
 
@@ -143,7 +145,7 @@ export const multiply: {
 } = Fn.dual(
   2,
   (money: Money, factor: BigDecimal.BigDecimal): Money =>
-    make(BigDecimal.multiply(money.amount, factor), money.currency),
+    money.amount.pipe(BigDecimal.multiply(factor), make(money.currency)),
 );
 
 /** Sums amounts in `currency`. An empty list is zero; any other currency fails. */
@@ -160,7 +162,7 @@ export const sum: {
       }
       total = BigDecimal.sum(total, item.amount);
     }
-    return Result.succeed(make(total, currency));
+    return total.pipe(make(currency), Result.succeed);
   },
 );
 

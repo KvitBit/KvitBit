@@ -103,8 +103,11 @@ const makeFakes = (contacts: ReadonlyArray<ContactId>) =>
       AddressBookProbeJobsMemory,
       Layer.succeed(AddressBookHealthRepo, {
         listDue: (until) =>
-          Effect.map(Ref.get(fakes.row), (r) =>
-            r.nextProbeAt !== null && Date.parse(r.nextProbeAt) <= Date.parse(until) ? [r] : [],
+          fakes.row.pipe(
+            Ref.get,
+            Effect.map((r) =>
+              r.nextProbeAt !== null && Date.parse(r.nextProbeAt) <= Date.parse(until) ? [r] : [],
+            ),
           ),
         get: () => Ref.get(fakes.row),
         writeHealth: (_ws, _book, patch) => Ref.update(fakes.row, (r) => ({ ...r, ...patch })),
@@ -113,23 +116,29 @@ const makeFakes = (contacts: ReadonlyArray<ContactId>) =>
       Layer.succeed(AddressBookAnchors, {
         contactsOnBook: () => Effect.succeed(contacts),
         connect: (row) =>
-          Effect.flatMap(Ref.get(fakes.sealOk), (sealed) =>
-            sealed
-              ? Effect.succeed({
-                  kind: row.connection.kind,
-                  url: row.connection.url,
-                  basic: null,
-                  timeout: "workflow" as const,
-                })
-              : Effect.fail(SecretBoxError.make({ reason: "auth_failed" })),
+          fakes.sealOk.pipe(
+            Ref.get,
+            Effect.flatMap((sealed) =>
+              sealed
+                ? Effect.succeed({
+                    kind: row.connection.kind,
+                    url: row.connection.url,
+                    basic: null,
+                    timeout: "workflow" as const,
+                  })
+                : Effect.fail(SecretBoxError.make({ reason: "auth_failed" })),
+            ),
           ),
       }),
       Layer.succeed(RemoteAddressBook, {
         probe: () =>
-          Effect.flatMap(Ref.get(fakes.reachable), (up) =>
-            up
-              ? Effect.void
-              : Effect.fail(RemoteUnavailable.make({ reason: "server", detail: "503" })),
+          fakes.reachable.pipe(
+            Ref.get,
+            Effect.flatMap((up) =>
+              up
+                ? Effect.void
+                : Effect.fail(RemoteUnavailable.make({ reason: "server", detail: "503" })),
+            ),
           ),
         list: () => Effect.succeed([]),
         fetchCard: () => Effect.succeed({ _tag: "Missing" as const }),
@@ -175,14 +184,16 @@ const probeUntil = (
   fakes: Fakes,
   until: number,
 ): Effect.Effect<AddressBookHealthRow, Effect.Error<ProbeEffect>, Effect.Services<ProbeEffect>> =>
-  Effect.filterOrElse(
-    Ref.get(fakes.row),
-    (row) => row.nextProbeAt === null || Date.parse(row.nextProbeAt) > until,
-    (row) =>
-      TestClock.setTime(Date.parse(defined(row.nextProbeAt))).pipe(
-        Effect.andThen(probeBook(WORKSPACE_A, BOOK, row.probeAttempt, row.nextProbeAt)),
-        Effect.andThen(Effect.suspend(() => probeUntil(fakes, until))),
-      ),
+  fakes.row.pipe(
+    Ref.get,
+    Effect.filterOrElse(
+      (row) => row.nextProbeAt === null || Date.parse(row.nextProbeAt) > until,
+      (row) =>
+        TestClock.setTime(Date.parse(defined(row.nextProbeAt))).pipe(
+          Effect.andThen(probeBook(WORKSPACE_A, BOOK, row.probeAttempt, row.nextProbeAt)),
+          Effect.andThen(Effect.suspend(() => probeUntil(fakes, until))),
+        ),
+    ),
   );
 
 const documents = Effect.flatMap(DocumentsStub, (s) => s.documents(WORKSPACE_A));

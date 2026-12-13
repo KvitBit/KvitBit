@@ -28,7 +28,7 @@ test("native capture locks serialize work per scope and release after a failure"
     Effect.runPromise(Effect.succeed("other scope")),
   );
   const whileLocked = [...started];
-  await Effect.runPromise(Deferred.succeed(gate, undefined));
+  await gate.pipe(Deferred.succeed<void>(undefined), Effect.runPromise);
   const firstResult = await firstSettled;
   await second;
 

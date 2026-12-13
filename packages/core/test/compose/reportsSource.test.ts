@@ -150,13 +150,12 @@ const run = <A, E>(
 ) =>
   runTest(
     member("owner"),
-    Effect.andThen(
-      Effect.andThen(
-        Effect.andThen(seed("vat_payer", { seriesByKind: {} }), issuerB),
-        Effect.andThen(series, suppliers),
-      ),
-      body,
-    ).pipe(Effect.provide(layer)),
+    seed("vat_payer", { seriesByKind: {} }).pipe(
+      Effect.andThen(issuerB),
+      Effect.andThen(Effect.andThen(series, suppliers)),
+      Effect.andThen(body),
+      Effect.provide(layer),
+    ),
     { fixings: [fixing("2026-11-23", "25.000"), EUR_FIXING] },
   );
 

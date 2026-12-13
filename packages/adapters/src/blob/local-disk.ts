@@ -285,8 +285,9 @@ export const LocalDiskBlobStorage = {
   layerConfig: (
     root: Config.Config<string> = Config.NonEmptyString("BLOB_LOCAL_ROOT"),
   ): Layer.Layer<BlobStorage, BlobUnavailable | Config.ConfigError> =>
-    Layer.effect(
-      BlobStorage,
-      Effect.flatMap(root, (dir) => makeLocalDiskBlobStorage({ root: dir })),
-    ).pipe(Layer.provide(platform)),
+    root.pipe(
+      Effect.flatMap((dir) => makeLocalDiskBlobStorage({ root: dir })),
+      Layer.effect(BlobStorage),
+      Layer.provide(platform),
+    ),
 } as const;

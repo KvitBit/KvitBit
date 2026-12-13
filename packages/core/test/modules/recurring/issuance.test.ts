@@ -78,10 +78,9 @@ const setup = (schedule: TemplateSchedule, input: TemplateInput = templateInput(
   });
 
 const runOccurrence = (scheduleId: ScheduleId, occurrence: IsoDate) =>
-  as(job(scheduleId)(occurrence))(
-    Effect.flatMap(RecurringIssuance, (r) =>
-      r.run(job(scheduleId)(occurrence), scheduleId, occurrence),
-    ),
+  RecurringIssuance.pipe(
+    Effect.flatMap((r) => r.run(job(scheduleId)(occurrence), scheduleId, occurrence)),
+    as(job(scheduleId)(occurrence)),
   );
 
 /** One sweep tick whose `start` runs the workflow body inline. */
@@ -267,8 +266,11 @@ describe("RecurringIssuance: exactly once", () => {
           RecurringRepo.of({
             ...repo,
             insertRun: (row) =>
-              Effect.flatMap(Ref.getAndSet(crash, false), (die) =>
-                die ? Effect.die("crash before the run row") : repo.insertRun(row),
+              crash.pipe(
+                Ref.getAndSet(false),
+                Effect.flatMap((die) =>
+                  die ? Effect.die("crash before the run row") : repo.insertRun(row),
+                ),
               ),
           }),
         ).pipe(Context.add(Crash, crash));
@@ -312,10 +314,11 @@ describe("RecurringIssuance: exactly once", () => {
         const { templateId, scheduleId } = yield* setup({ ...MONTHLY, autoSend: true });
         const occurrence = d("2026-11-23");
         // The workflow died after the "issue" Activity committed.
-        const issuedOnly = yield* as(job(scheduleId)(occurrence))(
-          Effect.flatMap(RecurringIssuance, (issuance) =>
+        const issuedOnly = yield* RecurringIssuance.pipe(
+          Effect.flatMap((issuance) =>
             issuance.issue(job(scheduleId)(occurrence), scheduleId, occurrence),
           ),
+          as(job(scheduleId)(occurrence)),
         );
         const pendingRuns = yield* runsOf(templateId);
         const resumed = yield* runOccurrence(scheduleId, occurrence);
@@ -613,20 +616,22 @@ describe("RecurringSweep: due occurrences on the Prague calendar", () => {
         const missed = yield* setup(weekly);
         yield* at("2026-11-08T09:00:00Z");
         // `late`: 2026-11-01 is exactly 7 days late; pause `missed` by hand via the cap later.
-        const onTime = yield* as(job(late.scheduleId)(d("2026-11-01")))(
-          Effect.flatMap(RecurringIssuance, (issuance) =>
+        const onTime = yield* RecurringIssuance.pipe(
+          Effect.flatMap((issuance) =>
             issuance.run(job(late.scheduleId)(d("2026-11-01")), late.scheduleId, d("2026-11-01")),
           ),
+          as(job(late.scheduleId)(d("2026-11-01"))),
         );
         yield* at("2026-11-23T09:00:00Z");
-        const capped = yield* as(job(missed.scheduleId)(d("2026-11-01")))(
-          Effect.flatMap(RecurringIssuance, (issuance) =>
+        const capped = yield* RecurringIssuance.pipe(
+          Effect.flatMap((issuance) =>
             issuance.pauseMissed(
               job(missed.scheduleId)(d("2026-11-01")),
               missed.scheduleId,
               d("2026-11-01"),
             ),
           ),
+          as(job(missed.scheduleId)(d("2026-11-01"))),
         );
         const pausedView = yield* getTemplate(missed.templateId);
         const cappedRuns = yield* runsOf(missed.templateId);

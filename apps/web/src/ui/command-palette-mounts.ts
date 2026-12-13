@@ -27,9 +27,12 @@ export const FocusOnStep = Mount.make(
   { args: { key: Schema.String } },
   // `changes` starts with the current args, so this also focuses on mount.
   (node: HTMLElement, _initial, changes) =>
-    Stream.runForEach(Stream.changes(Stream.map(changes, ({ key }) => key)), () =>
-      Effect.sync(() => node.focus({ preventScroll: true })),
-    ).pipe(Effect.as(Component.noop)),
+    changes.pipe(
+      Stream.map(({ key }) => key),
+      Stream.changes,
+      Stream.runForEach(() => Effect.sync(() => node.focus({ preventScroll: true }))),
+      Effect.as(Component.noop),
+    ),
 );
 
 const reveal = (list: HTMLElement, id: string): void => {

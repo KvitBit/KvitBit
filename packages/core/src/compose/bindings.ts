@@ -30,13 +30,13 @@ import { today } from "../modules/workspaces/rules";
 
 /** Workspaces' series operations are the numbering module's (#335). */
 export const WorkspaceSeriesLive: Layer.Layer<WorkspaceSeries, never, NumberingSeries> =
-  Layer.effect(WorkspaceSeries, Effect.service(NumberingSeries));
+  NumberingSeries.pipe(Effect.service, Layer.effect(WorkspaceSeries));
 
 /** Kind of each existing series of the Workspace, from the numbering repository (#389). */
 export const ContactSeriesLookupLive: Layer.Layer<ContactSeriesLookup, never, NumberingSeriesRepo> =
-  Layer.effect(
-    ContactSeriesLookup,
-    Effect.map(Effect.service(NumberingSeriesRepo), (repo) => ({
+  NumberingSeriesRepo.pipe(
+    Effect.service,
+    Effect.map((repo) => ({
       kindsOf: (workspaceId: WorkspaceId, ids: ReadonlyArray<NumberingSeriesId>) =>
         Effect.map(repo.list(workspaceId), (rows) => {
           const wanted = new Set<string>(ids);
@@ -48,30 +48,31 @@ export const ContactSeriesLookupLive: Layer.Layer<ContactSeriesLookup, never, Nu
           );
         }),
     })),
+    Layer.effect(ContactSeriesLookup),
   );
 
 /** Documents read Contacts, Price List items and the Issuing Entity through identity's read ports (#402, #407, #418). */
 export const DocumentContactsLive: Layer.Layer<DocumentContacts, never, ContactSnapshots> =
-  Layer.effect(DocumentContacts, Effect.service(ContactSnapshots));
+  ContactSnapshots.pipe(Effect.service, Layer.effect(DocumentContacts));
 
 export const DocumentPriceListLive: Layer.Layer<DocumentPriceList, never, PriceListItems> =
-  Layer.effect(DocumentPriceList, Effect.service(PriceListItems));
+  PriceListItems.pipe(Effect.service, Layer.effect(DocumentPriceList));
 
 export const DocumentIssuersLive: Layer.Layer<DocumentIssuers, never, IssuerSnapshots> =
-  Layer.effect(DocumentIssuers, Effect.service(IssuerSnapshots));
+  IssuerSnapshots.pipe(Effect.service, Layer.effect(DocumentIssuers));
 
 /** Payments' view of an Expense payable is the expenses module's (#395, #579). */
 export const PaymentExpensePayablesLive: Layer.Layer<ExpensePayables, never, ExpensesPayables> =
-  Layer.effect(ExpensePayables, Effect.service(ExpensesPayables));
+  ExpensesPayables.pipe(Effect.service, Layer.effect(ExpensePayables));
 
 /**
  * The Workspace setting `autoSendPaymentTaxDocument` (#581) from `WorkspaceSnapshots`, as of
  * today (Prague). Only the current Member or System caller's Workspace is visible (R2).
  */
 export const PaymentSettingsLive: Layer.Layer<PaymentSettings, never, WorkspaceSnapshots> =
-  Layer.effect(
-    PaymentSettings,
-    Effect.map(Effect.service(WorkspaceSnapshots), (snapshots) => ({
+  WorkspaceSnapshots.pipe(
+    Effect.service,
+    Effect.map((snapshots) => ({
       autoSendPaymentTaxDocument: Effect.fn("autoSendPaymentTaxDocument")(function* (
         caller: Caller,
         workspaceId: WorkspaceId,
@@ -85,15 +86,16 @@ export const PaymentSettingsLive: Layer.Layer<PaymentSettings, never, WorkspaceS
         return snapshot.paymentTaxDocumentAutoSend;
       }),
     })),
+    Layer.effect(PaymentSettings),
   );
 
 /**
  * Expenses link a supplier through the domain `Contacts` tag as the current caller, so the
  * Contacts policy applies (`contact.read` for an id, `contact.write` for an IČO).
  */
-export const ExpenseSuppliersLive: Layer.Layer<ExpenseSuppliers, never, Contacts> = Layer.effect(
-  ExpenseSuppliers,
-  Effect.map(Effect.service(Contacts), (contacts) => {
+export const ExpenseSuppliersLive: Layer.Layer<ExpenseSuppliers, never, Contacts> = Contacts.pipe(
+  Effect.service,
+  Effect.map((contacts): typeof ExpenseSuppliers.Service => {
     // The domain ContactView is a placeholder schema; the contacts module returns ContactViewData.
     const supplier = ({ id, name, ico, dic }: typeof ContactViewSchema.Type) => ({
       contactId: id,
@@ -109,13 +111,15 @@ export const ExpenseSuppliersLive: Layer.Layer<ExpenseSuppliers, never, Contacts
         contacts.fromIco(caller, ico, { role: "supplier" }).pipe(Effect.flatMap(decodeSupplier)),
     };
   }),
+  Layer.effect(ExpenseSuppliers),
 );
 
 /** Recurring reads delivery statuses from the deliveries repository (#399). */
 export const DeliveryStatusLookupLive: Layer.Layer<DeliveryStatusLookup, never, DeliveriesRepo> =
-  Layer.effect(
-    DeliveryStatusLookup,
-    Effect.map(Effect.service(DeliveriesRepo), (repo) => ({ statuses: repo.statuses })),
+  DeliveriesRepo.pipe(
+    Effect.service,
+    Effect.map((repo) => ({ statuses: repo.statuses })),
+    Layer.effect(DeliveryStatusLookup),
   );
 
 /**
@@ -123,12 +127,13 @@ export const DeliveryStatusLookupLive: Layer.Layer<DeliveryStatusLookup, never, 
  * (#450, #461). The document was created in the same transaction, so NotFound is a defect.
  */
 export const RecurringDocumentLinkLive: Layer.Layer<RecurringDocumentLink, never, DocumentsRepo> =
-  Layer.effect(
-    RecurringDocumentLink,
-    Effect.map(Effect.service(DocumentsRepo), (repo) => ({
+  DocumentsRepo.pipe(
+    Effect.service,
+    Effect.map((repo): typeof RecurringDocumentLink.Service => ({
       link: (workspaceId, document, occurrence) =>
         repo
           .linkSchedule(workspaceId, document, occurrence)
           .pipe(Effect.catchTag("NotFound", (e) => Effect.die(e))),
     })),
+    Layer.effect(RecurringDocumentLink),
   );

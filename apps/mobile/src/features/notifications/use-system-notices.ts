@@ -34,7 +34,10 @@ export function useSystemNotices({
   const failed = state._tag === "Failed";
   useEffect(() => {
     if (!(signedIn && failed)) return;
-    const retry = forkFeatureEffect(Effect.andThen(Effect.sleep(retryAfter), Effect.sync(reload)));
+    const retry = Effect.sleep(retryAfter).pipe(
+      Effect.andThen(Effect.sync(reload)),
+      forkFeatureEffect,
+    );
     return () => {
       retry.pipe(Fiber.interrupt, forkFeatureEffect);
     };

@@ -37,12 +37,12 @@ const key = RequestKey.make("key-1");
 
 /** A body that counts its runs and returns a fresh id. */
 const counted = (runs: Ref.Ref<number>) =>
-  Effect.map(
-    Ref.updateAndGet(runs, (n) => n + 1),
-    (n) => ({
+  runs.pipe(
+    Ref.updateAndGet((n) => n + 1),
+    Effect.map((n) => ({
       id: `result-${n}`,
       total: BigDecimal.fromStringUnsafe("10.50"),
-    }),
+    })),
   );
 
 const call = (
@@ -187,9 +187,9 @@ describe("withIdempotency (rule C3)", () => {
             payload: { schema: Payload, value: { amount: amount("1") } },
             result: Result,
           },
-          Effect.andThen(
-            Ref.update(runs, (n) => n + 1),
-            Effect.fail("nope" as const),
+          runs.pipe(
+            Ref.update((n) => n + 1),
+            Effect.andThen(Effect.fail("nope" as const)),
           ),
         );
         const error = yield* Effect.flip(failing);

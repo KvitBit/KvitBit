@@ -46,21 +46,28 @@ export interface PdfWiringConfig {
 const optionalTrimmedString = (
   name: string,
 ): Effect.Effect<string | undefined, Config.ConfigError> =>
-  Effect.map(Config.option(Config.String(name)), (opt) =>
-    Option.getOrUndefined(
-      Option.flatMap(opt, (v) => {
-        const trimmed = Str.trim(v);
-        return trimmed.length > 0 ? Option.some(trimmed) : Option.none();
-      }),
+  Config.String(name).pipe(
+    Config.option,
+    Effect.map((opt) =>
+      opt.pipe(
+        Option.flatMap((v) => {
+          const trimmed = Str.trim(v);
+          return trimmed.length > 0 ? Option.some(trimmed) : Option.none();
+        }),
+        Option.getOrUndefined,
+      ),
     ),
   );
 
 const optionalNonEmptyRedacted = (
   name: string,
 ): Effect.Effect<Option.Option<Redacted.Redacted<string>>, Config.ConfigError> =>
-  Effect.map(Config.option(Config.Redacted(name)), (opt) =>
-    Option.flatMap(opt, (secret) =>
-      secret.pipe(Redacted.value, Str.trim).length > 0 ? Option.some(secret) : Option.none(),
+  Config.Redacted(name).pipe(
+    Config.option,
+    Effect.map((opt) =>
+      Option.flatMap(opt, (secret) =>
+        secret.pipe(Redacted.value, Str.trim).length > 0 ? Option.some(secret) : Option.none(),
+      ),
     ),
   );
 

@@ -88,7 +88,12 @@ const cursorBefore = (opened: Option.Option<readonly [StorageScope, ScopeStorage
     onNone: () => Effect.succeed<string | null>(null),
     onSome: ([, storage]) =>
       storage.readCheckpoint.pipe(
-        Effect.map((checkpoint) => Option.getOrNull(Option.map(checkpoint, (c) => c.cursor))),
+        Effect.map((checkpoint) =>
+          checkpoint.pipe(
+            Option.map((c) => c.cursor),
+            Option.getOrNull,
+          ),
+        ),
         Effect.orElseSucceed((): string | null => null),
       ),
   });

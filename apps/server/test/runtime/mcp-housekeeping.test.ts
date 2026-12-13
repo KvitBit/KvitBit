@@ -56,7 +56,7 @@ test("GCS inventory follows page tokens and selects only older attachment object
   const pageTokens: (string | null)[] = [];
   const client = HttpClient.make((request) =>
     Effect.sync(() => {
-      const token = Option.getOrNull(UrlParams.getFirst(request.urlParams, "pageToken"));
+      const token = request.urlParams.pipe(UrlParams.getFirst("pageToken"), Option.getOrNull);
       pageTokens.push(token);
       expect(new URL(request.url).pathname).toBe("/storage/v1/b/fixture/o");
       expect(UrlParams.getFirst(request.urlParams, "matchGlob")).toEqual(
@@ -83,10 +83,12 @@ test("GCS inventory follows page tokens and selects only older attachment object
       }),
     ]),
   );
-  const keys = await Effect.runPromise(
-    Effect.flatMap(AttachmentInventory, (storage) =>
+  const keys = await AttachmentInventory.pipe(
+    Effect.flatMap((storage) =>
       Stream.runCollect(storage.olderThan(Date.parse("2020-01-15T00:00:00Z"))),
-    ).pipe(Effect.provide(inventory)),
+    ),
+    Effect.provide(inventory),
+    Effect.runPromise,
   );
   expect(pageTokens).toEqual([null, "p2"]);
   expect(keys).toEqual([BlobKey.make(old)]);

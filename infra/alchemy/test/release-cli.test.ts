@@ -187,7 +187,7 @@ test("a release and recovery failure reports both failures with their causes, re
   });
   const error = ReleaseError.make({
     message: "Release and recovery failed",
-    cause: [Cause.combine(Cause.fail(primary), Cause.die("worker defect")), recovery],
+    cause: [primary.pipe(Cause.fail, Cause.combine(Cause.die("worker defect"))), recovery],
   });
 
   const report = await formatReleaseFailure(error).pipe(

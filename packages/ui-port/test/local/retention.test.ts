@@ -37,7 +37,10 @@ const goOnline = (origin: Origin, server: Server) =>
   }).pipe(Effect.andThen(Ref.set(origin.online, true)));
 
 const database = (origin: Origin, name = DB) =>
-  Effect.map(Ref.get(origin.databases), (all) => all.get(name));
+  origin.databases.pipe(
+    Ref.get,
+    Effect.map((all) => all.get(name)),
+  );
 
 /** One queued create, then the session is lost: the outbox is stamped and kept. */
 const lostWithQueued = Effect.gen(function* () {
@@ -279,10 +282,9 @@ describe("session boundary", () => {
         yield* tab.store.get({ collection: "contacts", workspaceId: WS, id: "c-1" });
         const other = yield* Fake.openTab(origin, server, clock);
         yield* other.session.activate(USER);
-        yield* Effect.forkChild(
-          Stream.runForEach(tab.engine.coordination.notices, (notice) =>
-            LocalEngine.onNotice(tab.engine, notice),
-          ),
+        yield* tab.engine.coordination.notices.pipe(
+          Stream.runForEach((notice) => LocalEngine.onNotice(tab.engine, notice)),
+          Effect.forkChild,
         );
         yield* Effect.yieldNow;
         yield* other.session.signOut("discardUnsynced");
@@ -302,11 +304,11 @@ describe("session boundary", () => {
 });
 
 const listen = (tab: { readonly engine: Parameters<typeof LocalEngine.onNotice>[0] }) =>
-  Effect.forkChild(
-    Stream.runForEach(tab.engine.coordination.notices, (notice) =>
-      LocalEngine.onNotice(tab.engine, notice),
-    ),
-  ).pipe(Effect.andThen(Effect.yieldNow));
+  tab.engine.coordination.notices.pipe(
+    Stream.runForEach((notice) => LocalEngine.onNotice(tab.engine, notice)),
+    Effect.forkChild,
+    Effect.andThen(Effect.yieldNow),
+  );
 
 describe("council fixes", () => {
   test("a same-user tab hearing a shared-device sign-in stops caching and draining", async () => {
@@ -515,14 +517,14 @@ describe("council fixes", () => {
           generation: 1,
           epoch: since - 1,
         });
-        const kept = yield* Effect.map(Ref.get(tab.engine.user), Option.isSome);
+        const kept = yield* tab.engine.user.pipe(Ref.get, Effect.map(Option.isSome));
         yield* LocalEngine.onNotice(tab.engine, {
           database: `kvitbit-web:${USER}:account`,
           store: "signedOut",
           generation: 2,
           epoch: since + 1,
         });
-        const forgotten = yield* Effect.map(Ref.get(tab.engine.user), Option.isNone);
+        const forgotten = yield* tab.engine.user.pipe(Ref.get, Effect.map(Option.isNone));
         return { since: since > 0, kept, forgotten };
       }),
     );
@@ -547,7 +549,7 @@ describe("council fixes", () => {
         if (signedOut !== undefined) yield* LocalEngine.onNotice(tab.engine, signedOut);
         return {
           store: signedOut?.store,
-          forgotten: yield* Effect.map(Ref.get(tab.engine.user), Option.isNone),
+          forgotten: yield* tab.engine.user.pipe(Ref.get, Effect.map(Option.isNone)),
         };
       }),
     );
@@ -665,12 +667,12 @@ describe("council fixes", () => {
               generation: 1,
             }).pipe(Effect.forkChild);
             yield* Effect.yieldNow;
-            const during = yield* Effect.map(Ref.get(tab.engine.user), Option.isSome);
+            const during = yield* tab.engine.user.pipe(Ref.get, Effect.map(Option.isSome));
             return { heard, during };
           }),
         );
         yield* Fiber.join(fiber.heard);
-        const after = yield* Effect.map(Ref.get(tab.engine.user), Option.isNone);
+        const after = yield* tab.engine.user.pipe(Ref.get, Effect.map(Option.isNone));
         return { during: fiber.during, after };
       }),
     );

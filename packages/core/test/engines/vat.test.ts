@@ -329,7 +329,7 @@ const exact = (lines: ReadonlyArray<VatInputLine>, t: VatTreatment) =>
   );
 
 const within = (a: BigDecimal.BigDecimal, b: BigDecimal.BigDecimal, bound: string) =>
-  BigDecimal.isLessThanOrEqualTo(BigDecimal.abs(BigDecimal.subtract(a, b)), d(bound));
+  a.pipe(BigDecimal.subtract(b), BigDecimal.abs, BigDecimal.isLessThanOrEqualTo(d(bound)));
 
 const randomInput = (seed: number): VatInput => {
   const r = rng(seed);
@@ -370,7 +370,7 @@ describe("VatMath properties (seeded)", () => {
         ),
       ]).toEqual([seed, true]);
       for (const k of b.buckets) {
-        expect([seed, BigDecimal.equals(BigDecimal.sum(k.base, k.vat), k.gross)]).toEqual([
+        expect([seed, k.base.pipe(BigDecimal.sum(k.vat), BigDecimal.equals(k.gross))]).toEqual([
           seed,
           true,
         ]);
@@ -378,7 +378,7 @@ describe("VatMath properties (seeded)", () => {
       const total = BigDecimal.sum(b.net.amount, b.vat.amount);
       expect([
         seed,
-        BigDecimal.equals(BigDecimal.sum(total, b.roundingAdjustment.amount), b.gross.amount),
+        total.pipe(BigDecimal.sum(b.roundingAdjustment.amount), BigDecimal.equals(b.gross.amount)),
       ]).toEqual([seed, true]);
       const czkVatMatches =
         b.vatCzk === null ||
@@ -413,7 +413,7 @@ describe("VatMath properties (seeded)", () => {
         const rate = k.ratePercent;
         const basis = input.pricesIncludeVat ? k.gross : k.base;
         const divisor = input.pricesIncludeVat ? BigDecimal.sum(d("100"), rate) : d("100");
-        const vat = BigDecimal.divideUnsafe(BigDecimal.multiply(basis, rate), divisor);
+        const vat = basis.pipe(BigDecimal.multiply(rate), BigDecimal.divideUnsafe(divisor));
         expect([seed, within(basis, sum, "0.005")]).toEqual([seed, true]);
         expect([seed, within(k.vat, vat, "0.005")]).toEqual([seed, true]);
         const czkVatWithinBounds =
@@ -421,9 +421,9 @@ describe("VatMath properties (seeded)", () => {
           k.vatCzk === null ||
           within(
             k.vatCzk,
-            BigDecimal.divideUnsafe(
-              BigDecimal.multiply(k.vat, input.fx.rate),
-              BigDecimal.fromBigInt(BigInt(input.fx.quantity)),
+            k.vat.pipe(
+              BigDecimal.multiply(input.fx.rate),
+              BigDecimal.divideUnsafe(BigDecimal.fromBigInt(BigInt(input.fx.quantity))),
             ),
             "0.005",
           );

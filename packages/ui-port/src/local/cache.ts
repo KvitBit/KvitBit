@@ -279,14 +279,22 @@ const movedSinceRead = (current: Option.Option<Checkpoint>, plan: CachePlan): bo
   Option.match(plan.readAtCursor, {
     onNone: () => false,
     onSome: (cursor) =>
-      cursor === null || Option.getOrNull(Option.map(current, (c) => c.cursor)) !== cursor,
+      cursor === null ||
+      current.pipe(
+        Option.map((c) => c.cursor),
+        Option.getOrNull,
+      ) !== cursor,
   });
 
 /** Whether the stored cursor is no longer the one the plan's checkpoint advances from. */
 const checkpointRaced = (current: Option.Option<Checkpoint>, plan: CachePlan): boolean =>
   Option.match(plan.checkpointAfter, {
     onNone: () => false,
-    onSome: (cursor) => Option.getOrNull(Option.map(current, (c) => c.cursor)) !== cursor,
+    onSome: (cursor) =>
+      current.pipe(
+        Option.map((c) => c.cursor),
+        Option.getOrNull,
+      ) !== cursor,
   });
 
 /**

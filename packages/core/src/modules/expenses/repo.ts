@@ -170,9 +170,8 @@ const fallsInRange = (row: ExpenseRow, range: ExpenseReportRange) => {
 };
 
 /** In-memory `ExpensesRepo` on `MemoryTables` (tests). */
-export const ExpensesRepoMemory: Layer.Layer<ExpensesRepo, never, MemoryTables> = Layer.effect(
-  ExpensesRepo,
-  Effect.map(MemoryTables, (tables) => {
+export const ExpensesRepoMemory: Layer.Layer<ExpensesRepo, never, MemoryTables> = MemoryTables.pipe(
+  Effect.map((tables): typeof ExpensesRepo.Service => {
     const expenses = tables.collection(ExpensesTable);
     const attachments = tables.collection(AttachmentsTable);
     const attachmentsOf = (ws: WorkspaceId, expenseIds: ReadonlyArray<ExpenseId>) =>
@@ -213,4 +212,5 @@ export const ExpensesRepoMemory: Layer.Layer<ExpensesRepo, never, MemoryTables> 
       attachmentsOf,
     };
   }),
+  Layer.effect(ExpensesRepo),
 );

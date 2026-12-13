@@ -146,9 +146,9 @@ const sendTestOp = ({ repo, sender, cipher, ids }: Deps) =>
         Effect.catchTags({
           PushNotAccepted: () => Effect.succeed(false),
           PushTokenInvalid: () =>
-            Effect.as(
-              Effect.flatMap(now, (at) => repo.revoke(id, at)),
-              false,
+            now.pipe(
+              Effect.flatMap((at) => repo.revoke(id, at)),
+              Effect.as(false),
             ),
         }),
       );

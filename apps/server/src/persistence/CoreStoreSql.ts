@@ -141,10 +141,13 @@ const isEncodedView = Schema.is(EncodedView);
 const withStoreSql =
   (sql: SqlClient.SqlClient) =>
   <A, E>(self: Effect.Effect<A, E, SqlClient.SqlClient>) =>
-    unavailable(Effect.provideService(self, SqlClient.SqlClient, sql));
+    self.pipe(Effect.provideService(SqlClient.SqlClient, sql), unavailable);
 
 const transactionOperations = (sql: SqlClient.SqlClient) => {
-  const inTransaction = Effect.map(Effect.serviceOption(sql.transactionService), Option.isSome);
+  const inTransaction = sql.transactionService.pipe(
+    Effect.serviceOption,
+    Effect.map(Option.isSome),
+  );
 
   const requireTransaction = (operation: string) =>
     Effect.flatMap(inTransaction, (open) =>
@@ -199,7 +202,7 @@ const claimLoggedRequest = (db: ReturnType<typeof withStoreSql>): RequestLog["cl
       fingerprint: outcome.entry.payloadHash,
       result: outcome.entry.result,
       createdAt: DateTime.formatIso(createdAt),
-      expiresAt: DateTime.formatIso(DateTime.addDuration(createdAt, TTL_MS)),
+      expiresAt: createdAt.pipe(DateTime.addDuration(TTL_MS), DateTime.formatIso),
     };
     return { _tag: "Existing" as const, entry };
   });
@@ -300,17 +303,15 @@ const makeCoreStoreSql = Effect.gen(function* () {
           ),
         ),
       history: (workspaceId: WorkspaceId, subject) =>
-        Effect.map(
-          unavailable(
-            sql<DbRow>`select id, ${sql.unsafe(col.instant("at"))}, actor_user_id, actor_channel,
+        sql<DbRow>`select id, ${sql.unsafe(col.instant("at"))}, actor_user_id, actor_channel,
                 actor_client_kind, actor_client_id, actor_client_name, actor_system_job, actor_job,
                 subject_entity, subject_id, subject_revision, action, changes, reason
               from audit_entries
               where workspace_id = ${workspaceId} and subject_entity = ${subject.entity}
                 and subject_id = ${subject.id}
-              order by at, id`,
-          ),
-          (rows) => Arr.map(rows, toAuditEntry),
+              order by at, id`.pipe(
+          unavailable,
+          Effect.map((rows) => Arr.map(rows, toAuditEntry)),
         ),
     },
   };

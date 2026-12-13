@@ -205,8 +205,11 @@ export const expenseInput = (supplier: ContactId) => ({
 export const expenseFields = (view: ExpenseView) => decodeView(view);
 
 export const bodyText = (bytes: Stream.Stream<Uint8Array>) =>
-  Effect.map(Stream.runCollect(bytes), (chunks) =>
-    new TextDecoder("utf-8", { ignoreBOM: true }).decode(
-      Uint8Array.from(EffectArray.flatMap(chunks, (c) => [...c])),
+  bytes.pipe(
+    Stream.runCollect,
+    Effect.map((chunks) =>
+      new TextDecoder("utf-8", { ignoreBOM: true }).decode(
+        Uint8Array.from(EffectArray.flatMap(chunks, (c) => [...c])),
+      ),
     ),
   );

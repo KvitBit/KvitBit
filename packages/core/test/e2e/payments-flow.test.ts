@@ -56,11 +56,11 @@ const at = (date: string) =>
   TestClock.setTime(Date.parse(`${date}T09:00:00Z`)).pipe(Effect.as(IsoDate.make(date)));
 
 const report = <S extends Schema.Constraint>(kind: ReportKind, schema: S) =>
-  Effect.flatMap(
-    Effect.flatMap(Reports, (r) =>
+  Reports.pipe(
+    Effect.flatMap((r) =>
       Effect.flatMap(TestCaller, (caller) => r.run(caller, { report: kind, period: NOV })),
     ),
-    Schema.decodeUnknownEffect(Schema.toType(schema)),
+    Effect.flatMap(Schema.decodeUnknownEffect(Schema.toType(schema))),
   );
 
 const outstandingOf = (id: DocumentId) =>
@@ -161,11 +161,13 @@ const sweep = Effect.flatMap(RecurringIssuance, (r) =>
 );
 
 const decodeSummary = Schema.decodeUnknownResult(Schema.toType(DocumentSummaryData));
-const invoices = Effect.map(
-  Effect.flatMap(Documents, (d) =>
+const invoices = Documents.pipe(
+  Effect.flatMap((d) =>
     Effect.flatMap(TestCaller, (caller) => d.list(caller, { kind: "invoice" })),
   ),
-  (page) => EffectArray.map(page.items, (summary) => Result.getOrThrow(decodeSummary(summary)).id),
+  Effect.map((page) =>
+    EffectArray.map(page.items, (summary) => Result.getOrThrow(decodeSummary(summary)).id),
+  ),
 );
 
 const decodeTemplate = Schema.decodeUnknownEffect(Schema.toType(TemplateViewSchema));
@@ -266,8 +268,11 @@ describe("recurring issuance (e)", () => {
 // ---------------------------------------------------------------------------------------------
 
 const reminderEmails = Effect.flatMap(CaptureEmailSender, (c) =>
-  Effect.map(Ref.get(c.sent), (sent) =>
-    EffectArray.filter(sent, (e) => EffectString.startsWith("Upomínka")(e.message.subject)),
+  c.sent.pipe(
+    Ref.get,
+    Effect.map((sent) =>
+      EffectArray.filter(sent, (e) => EffectString.startsWith("Upomínka")(e.message.subject)),
+    ),
   ),
 );
 

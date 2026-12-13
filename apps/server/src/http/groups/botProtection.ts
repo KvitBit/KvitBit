@@ -42,7 +42,7 @@ export const BotProtectionGroupLive = HttpApiBuilder.group(
           );
 
         yield* HttpEffect.appendPreResponseHandler((_req, res) =>
-          Effect.succeed(HttpServerResponse.setHeader(res, "cache-control", "no-store")),
+          res.pipe(HttpServerResponse.setHeader("cache-control", "no-store"), Effect.succeed),
         );
 
         // NoopBotProtection returns algorithm "NONE" -> 204 No Content so clients skip the widget.
