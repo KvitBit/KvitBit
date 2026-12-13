@@ -98,8 +98,30 @@ const hidesLast = (updates: readonly PaintUpdate[]) => {
 describe("paintUpdates", () => {
   test("the first frame sets every node, visible ones before hidden ones", () => {
     const updates = paintUpdates({ previous: undefined, paint: paintAt(0) });
-    expect(updates).toHaveLength(17 + layout.strips.length);
+    expect(updates).toHaveLength(15 + layout.strips.length);
     expect(hidesLast(updates)).toBe(true);
+  });
+
+  test("a 60 Hz splash stays within the native update budget", () => {
+    // 950 ms at 60 Hz. Before freezing the hidden strip artwork this sent 371 updates.
+    let previous = paintAt(0);
+    let writes = 0;
+    for (let i = 1; i <= 57; i++) {
+      const paint = paintAt(i / 57);
+      writes += paintUpdates({ previous, paint }).length;
+      previous = paint;
+    }
+    expect(writes).toBeLessThanOrEqual(300);
+  });
+
+  test("the artwork inside each moving strip stays fixed after the split", () => {
+    const at = (progress: number) => sampleSplashReveal({ layout, progress });
+    const split = at(SPLASH_REVEAL_U.slash);
+    for (let i = 70; i <= 100; i++) {
+      const frame = at(i / 100);
+      expect(frame.stripStem).toEqual(split.stripStem);
+      expect(frame.stripChevron).toEqual(split.stripChevron);
+    }
   });
 
   test("an unchanged frame sends nothing", () => {
