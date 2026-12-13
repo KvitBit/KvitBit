@@ -42,6 +42,9 @@ const NOTHING: Touched = { workspaceId: null, aggregates: [] };
 const ID_KEYS: ReadonlyMap<string, (id: string) => string> = new Map([
   ["documentId", (id: string) => aggregateKey.document({ _tag: "Server", id })],
   ["document", (id: string) => aggregateKey.document({ _tag: "Server", id })],
+  ["itemId", (id: string) => aggregateKey.item({ _tag: "Server", id })],
+  ["expense", (id: string) => aggregateKey.expense({ _tag: "Server", id })],
+  ["expenseId", (id: string) => aggregateKey.expense({ _tag: "Server", id })],
   ["contactId", (id: string) => aggregateKey.contact({ _tag: "Server", id })],
   ["contact", (id: string) => aggregateKey.contact({ _tag: "Server", id })],
 ]);

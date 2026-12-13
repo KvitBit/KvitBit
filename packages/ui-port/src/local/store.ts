@@ -24,6 +24,7 @@ import type { OnlineClient } from "./online";
 import type { KeyValueShape, SiteRequest, SiteResponse } from "./ports";
 import type { CachedCollection, Intent, IntentKind, StorageScope } from "./schema";
 import type {
+  ContractClient,
   GettableCollection,
   ListQuery,
   ListValue,
@@ -120,7 +121,12 @@ export const EMPTY_SNAPSHOT: LocalSnapshot = {
   incomplete: ["contacts", "documents", "expenses", "priceListItems"],
 };
 
+declare const record: ContractClient["expenses"]["record"];
 export interface LocalStoreShape {
+  /** The receipt job already owns the durable request key and needs a confirmed id. */
+  readonly recordForCapture: (
+    request: Parameters<typeof record<"decoded-only">>[0],
+  ) => Effect.Effect<WriteValue<"expenses.record">, UiError>;
   /** Only explicitly approved online operations; fails `PendingSync` on a queued aggregate. */
   readonly online: <A, E>(
     call: (client: OnlineClient) => Effect.Effect<A, E>,

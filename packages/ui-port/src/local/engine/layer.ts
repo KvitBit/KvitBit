@@ -82,6 +82,36 @@ const online = Effect.fn("LocalEngine.online")(function* <A, E>(
 
 const makeStore = (engine: Engine): LocalStoreShape => ({
   online: (call) => online(engine, call),
+  recordForCapture: Effect.fn("LocalEngine.recordForCapture")(function* (
+    request: Parameters<LocalStoreShape["recordForCapture"]>[0],
+  ) {
+    const requestKey = request.headers["idempotency-key"];
+    if (requestKey === undefined) return yield* Effect.fail(UiError.unexpected());
+    const before = yield* Ref.get(engine.user);
+    yield* Intents.guard(engine, {
+      group: "expenses",
+      endpoint: "record",
+      method: "POST",
+      request,
+    });
+    const user = yield* Ref.get(engine.user);
+    if (
+      Option.isNone(user) ||
+      Option.isNone(before) ||
+      before.value !== user.value ||
+      (yield* Ref.get(engine.paused))
+    )
+      return yield* UiError.signedOut;
+    const { workspaceId } = request.params;
+    const result = yield* Writes.sendDirect(
+      engine,
+      "expenses.record",
+      { workspaceId, payload: request.payload, requestKey },
+      { _tag: "Workspace", workspaceId, userId: user.value },
+    );
+    if (result._tag === "Confirmed") return result.value;
+    return yield* Effect.fail(result._tag === "Rejected" ? result.error : UiError.unexpected());
+  }),
   list: (request) => Reads.listThrough(engine, request),
   get: (request) => Reads.getThrough(engine, request),
   snapshot: (workspaceId) => snapshot(engine, workspaceId),

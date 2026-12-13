@@ -5,7 +5,7 @@
  * pending rows pass `overrides`.
  */
 
-import { ContactId, DocumentId, ExpenseId } from "@kvitbit/domain/contract";
+import { ContactId, DocumentId, ExpenseId, PriceListItemId } from "@kvitbit/domain/contract";
 import { Api } from "@kvitbit/ui-port";
 import {
   KvitbitApi,
@@ -115,6 +115,44 @@ type Writers = {
 };
 
 const writers: Writers = {
+  "priceList.create": (client, mintedKey, input) =>
+    ui(
+      client.priceList.create({
+        params: { workspaceId: input.workspaceId },
+        headers: Api.idempotencyHeaders(input.requestKey ?? mintedKey),
+        payload: input.payload,
+      }),
+    ),
+  "priceList.update": (client, _requestKey, input) =>
+    ui(
+      client.priceList.update({
+        params: {
+          workspaceId: input.workspaceId,
+          itemId: PriceListItemId.make(serverId(input.itemId)),
+        },
+        headers: ifMatch(input.expectedRevision),
+        payload: input.payload,
+      }),
+    ),
+  "expenses.record": (client, mintedKey, input) =>
+    ui(
+      client.expenses.record({
+        params: { workspaceId: input.workspaceId },
+        headers: Api.idempotencyHeaders(input.requestKey ?? mintedKey),
+        payload: input.payload,
+      }),
+    ),
+  "expenses.edit": (client, _requestKey, input) =>
+    ui(
+      client.expenses.edit({
+        params: {
+          workspaceId: input.workspaceId,
+          expenseId: ExpenseId.make(serverId(input.expenseId)),
+        },
+        headers: ifMatch(input.expectedRevision),
+        payload: input.payload,
+      }),
+    ),
   "contacts.create": (client, mintedKey, input) =>
     ui(
       client.contacts.create({
@@ -234,6 +272,7 @@ const makeTestLocalStoreImpl = (
   overrides: Partial<LocalStoreShape>,
 ): LocalStoreShape => ({
   online: (call) => call(client),
+  recordForCapture: (request) => ui(client.expenses.record(request)),
   list: (request) => Effect.map(listFrom(client, request), read),
   get: (request) => Effect.map(getFrom(client, request), read),
   snapshot: () => Effect.succeed(EMPTY_SNAPSHOT),

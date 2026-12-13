@@ -31,13 +31,19 @@ Web, PWA and native use the same online facade. Draft and issued edits share a p
 | Create, edit, or discard a draft document (no number yet) | Queued intent | The server revalidates and recomputes totals and VAT on replay |
 | Create or edit a Contact | Queued intent | Revisioned record with no cross-record invariant |
 | Workspace settings (`updateSettings`), branding without images, account preferences | Queued intent | Revisioned records that feed no number, tax, or payment rule |
-| Expense photo or PDF capture on mobile | Queued intent | Keeps the section 6 job semantics; web keeps direct uploads |
+| Create or edit a price list item | Queued intent | Creates reuse their key. Edits require the confirmed revision. Existing document lines retain their copied values |
+| Archive a price list item | Online only | The endpoint has no revision precondition |
+| Record or edit an expense | Queued intent | The server validates the record on replay and checks the revision for edits. Payment operations remain separate |
+| Remove an expense or detach a receipt | Online only | Deletion and blob cleanup need server confirmation |
+| Expense photo or PDF capture on mobile | Capture job | The job owns the create key, file order, per-file failures and retention. Web uploads require a connection |
 | Issue, send, cancel, correct, Payment Tax Document, Final Invoice, Credit Note | Online only | Gapless numbering (D1, S3) and lifecycle locks (S4) need the server transaction |
 | Record or remove a payment | Online only | Payment rules lock the Proforma first (P2a) |
 | Issuing entity and Tax Regime, numbering series, bank accounts, branding images, notification preferences, contacts backend, closing a workspace | Online only | They feed numbering, VAT, or payment output, upload files, or switch a backend. `updateIssuingEntity` writes the entity and its tax regimes together |
 | Membership, roles, invitations, credentials | Online only | Policy runs on the server |
 
-The client refuses an online-only action while the document or `Workspace` it touches has undrained intents, so the server never issues from a state that lacks the user's queued edits. Decision 5 of the UI port contracts still applies to the online-only rows. Local `VatMath`, `Numbering`, and `PaymentQr` results remain previews (decision 4) and are never written to the confirmed store.
+A receipt job calls `recordForCapture` with its existing key and waits for a confirmed expense id. It never submits that create to the record outbox. The server deduplicates attachment content by hash within the expense. Retrying a file therefore cannot create a second attachment after a lost reply. The capture job remains responsible for sign-out cleanup and recovery.
+
+The client refuses an online-only action while the document, contact, price list item, expense or `Workspace` it touches has undrained intents, so the server never issues from a state that lacks the user's queued edits. Decision 5 of the UI port contracts still applies to the online-only rows. Local `VatMath`, `Numbering`, and `PaymentQr` results remain previews (decision 4) and are never written to the confirmed store.
 
 ### Confirmed state and the pending overlay
 
@@ -69,7 +75,7 @@ A workspace denial can arrive while IndexedDB is unavailable. Record pending cle
 
 An intent records its kind, the workspace (or, for account preferences, the user) pinned at creation, the target id, a UUIDv7 `requestKey` minted once and reused on every retry, the `expectedRevision` for updates, the payload, attempts, `firstSentAt`, state, and creation time. `firstSentAt` is persisted before the first send.
 
-- **Ordering.** One drainer per workspace. Intents drain in creation order per revisioned aggregate: the document, the Contact, or the `Workspace` for settings and branding, which share `Workspace.revision`. An intent waits while an earlier one on the same aggregate is pending, blocked, or stale.
+- **Ordering.** One drainer per workspace. Intents drain in creation order per revisioned aggregate: the document, contact, price list item, expense, or the `Workspace` for settings and branding, which share `Workspace.revision`. An intent waits while an earlier one on the same aggregate is pending, blocked, or stale.
 - **Chaining.** An intent after a queued create takes the server id from the create's reply. A chained update takes its `expectedRevision` from the confirmed reply of the intent before it; the drainer never sends a revision the server has not returned. Once sent, an intent's payload is frozen. When the user discards or resolves a blocked or stale head, the intents behind it move to `Stale`.
 - **Replies.**
   - 2xx writes the response into the cache and removes the intent.
@@ -137,4 +143,3 @@ Existing direct storage callers move to the `KeyValue` port before these rules b
 
 - Draft, Contact, and settings edits show a pending state until the server confirms them, and stale or unconfirmed ones need the user.
 - The read-sync contract is a server dependency: the cache ships behind the collection ETags, change feed, and tombstones.
-- The Q9 line in the decision list of `docs/design/user-flows.md` still says other actions require connectivity, and its capture flow still points to "open question Q9"; this ADR supersedes both. The Expense capture flow described there and in `docs/design/http-mcp-contracts.md` is unchanged.

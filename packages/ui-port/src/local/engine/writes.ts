@@ -279,4 +279,4 @@ const write = <K extends IntentKind>(
     return yield* sendDirect(engine, kind, input, scope);
   });
 
-export const Writes = { write } as const;
+export const Writes = { write, sendDirect } as const;

@@ -31,6 +31,28 @@ const replyTo = async (status: number, body: Schema.Json): Promise<Reply> =>
   (await send(() => json(status)(body), update(), CONTACT)).reply;
 
 describe("LocalRemote.send routes each kind to its endpoint", () => {
+  for (const [create, edit, path, method] of [
+    ["priceList.create", "priceList.update", "price-list-items", "PUT"],
+    ["expenses.record", "expenses.edit", "expenses", "PATCH"],
+  ] as const) {
+    test(`${create} and ${edit} preserve the key, body and revision`, async () => {
+      const payload = { status: "incomplete", note: "offline" };
+      const body = { ...payload, id: CONTACT, revision: 4 };
+      const created = await send(
+        () => json(201)(body),
+        intent(create)({ payload, expectedRevision: null }),
+      );
+      expect(created.reply).toEqual({ _tag: "Ok", id: CONTACT, revision: 4, body });
+      expect(created.calls[0]?.headers.get("idempotency-key")).toBe(KEY);
+      expect(created.calls[0]?.url.pathname).toBe(`/api/v1/workspaces/${WS}/${path}`);
+      const updated = await send(() => json(200)(body), intent(edit)({ payload }), CONTACT);
+      expect(updated.calls[0]?.method).toBe(method);
+      expect(updated.calls[0]?.url.pathname).toBe(`/api/v1/workspaces/${WS}/${path}/${CONTACT}`);
+      expect(updated.calls[0]?.headers.get("if-match")).toBe('"3"');
+      expect(updated.calls[0]?.body).toContain('"note":"offline"');
+    });
+  }
+
   test("contacts.create posts with the intent's Idempotency-Key and takes the new id", async () => {
     const result = await send(
       () => json(201)(contactJson),

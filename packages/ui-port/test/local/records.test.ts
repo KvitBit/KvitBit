@@ -1,0 +1,148 @@
+import { expect, test } from "bun:test";
+import { IdempotencyKey } from "@kvitbit/api-contract";
+import { PriceListItemInput } from "@kvitbit/domain/contract";
+import * as Arr from "effect/Array";
+import * as Effect from "effect/Effect";
+import * as Ref from "effect/Ref";
+import type * as Schema from "effect/Schema";
+import { LocalEngine, type Reply, touchedAggregates } from "../../src/local";
+import { Fake, run, setup, USER, WS, WS2 } from "./support";
+
+const scope = { _tag: "Workspace", workspaceId: WS } as const;
+const ok = (id: string, revision: number): Reply => ({
+  _tag: "Ok",
+  id,
+  revision,
+  body: { id, revision, status: "incomplete" },
+});
+const stale: Reply = { _tag: "Http", status: 412, code: null, lostWorkspace: false };
+const item = (name: string) => PriceListItemInput.make({ name });
+const receipt = { status: "incomplete", note: "first" } as const;
+
+test("restart preserves a price edit behind its create and a lost reply reuses the key", async () => {
+  await run(
+    Effect.gen(function* () {
+      const { tab, origin, server, clock } = yield* setup();
+      yield* Ref.set(origin.online, false);
+      const created = yield* tab.store.write("priceList.create", {
+        workspaceId: WS,
+        payload: item("first"),
+      });
+      if (created._tag !== "Queued") return yield* Effect.die("expected queued create");
+      const pending = { pendingIntentId: created.intent.id };
+      const wrong = yield* tab.store.write("expenses.edit", {
+        workspaceId: WS,
+        expenseId: pending,
+        expectedRevision: null,
+        payload: receipt,
+      });
+      expect(wrong._tag).toBe("Rejected");
+      yield* tab.store.write("priceList.update", {
+        workspaceId: WS,
+        itemId: pending,
+        expectedRevision: null,
+        payload: item("second"),
+      });
+      const restored = yield* Fake.openTab(origin, server, clock);
+      yield* restored.session.activate(USER);
+      const otherWorkspace = yield* restored.store.outbox({ ...scope, workspaceId: WS2 });
+      expect(otherWorkspace).toEqual([]);
+      const pendingRows = yield* restored.store.outbox(scope);
+      expect(pendingRows).toHaveLength(2);
+      server.next.push({ _tag: "Network" }, ok("item", 4), stale);
+      yield* Ref.set(origin.online, true);
+      yield* LocalEngine.drainAll(restored.engine);
+      yield* clock.advance(60000);
+      yield* LocalEngine.drainAll(restored.engine);
+      expect(Arr.map(server.sent, (row) => row.kind)).toEqual([
+        "priceList.create",
+        "priceList.create",
+        "priceList.update",
+      ]);
+      expect(server.sent[1]?.requestKey).toBe(created.intent.requestKey);
+      const [edit] = yield* restored.store.outbox(scope);
+      expect(edit).toMatchObject({
+        aggregate: "item:item",
+        expectedRevision: 4,
+        target: { _tag: "Server", id: "item" },
+        state: { _tag: "Stale" },
+        payload: { name: "second" },
+      });
+      if (edit !== undefined) yield* restored.store.discard(scope, edit.id);
+      const afterDiscard = yield* restored.store.outbox(scope);
+      expect(afterDiscard).toEqual([]);
+    }),
+  );
+});
+
+test("expense edits preserve user input on conflict until explicit retry", async () => {
+  await run(
+    Effect.gen(function* () {
+      const { tab, origin, server } = yield* setup();
+      yield* Ref.set(origin.online, false);
+      const created = yield* tab.store.write("expenses.record", {
+        workspaceId: WS,
+        payload: receipt,
+      });
+      if (created._tag !== "Queued") return yield* Effect.die("expected queued create");
+      yield* tab.store.write("expenses.edit", {
+        workspaceId: WS,
+        expenseId: { pendingIntentId: created.intent.id },
+        expectedRevision: null,
+        payload: { note: "second" },
+      });
+      server.next.push(ok("expense", 5), stale);
+      yield* Ref.set(origin.online, true);
+      yield* LocalEngine.drainAll(tab.engine);
+      const [edit] = yield* tab.store.outbox(scope);
+      expect(edit).toMatchObject({
+        aggregate: "expense:expense",
+        expectedRevision: 5,
+        state: { _tag: "Stale" },
+        payload: { note: "second" },
+      });
+      server.next.push(ok("expense", 7));
+      if (edit !== undefined) yield* tab.store.resolve(scope, edit.id, 6);
+      yield* LocalEngine.drainAll(tab.engine);
+      expect(server.sent.at(-1)?.expectedRevision).toBe(6);
+      const afterRetry = yield* tab.store.outbox(scope);
+      expect(afterRetry).toEqual([]);
+    }),
+  );
+});
+
+test("only the capture job retries its create, including after a lost reply", async () => {
+  await run(
+    Effect.gen(function* () {
+      const { tab, server } = yield* setup();
+      const key = IdempotencyKey.make("01932f5e-7b6a-7c3d-8e9f-0a1b2c3d4e5f");
+      const request = {
+        params: { workspaceId: WS },
+        headers: { "idempotency-key": key },
+        payload: receipt,
+      };
+      server.next.push({ _tag: "Network" }, ok("capture", 1));
+      const lost = yield* Effect.flip(tab.store.recordForCapture(request));
+      expect(lost).toBeDefined();
+      const outbox = yield* tab.store.outbox(scope);
+      expect(outbox).toEqual([]);
+      const confirmed = yield* tab.store.recordForCapture(request);
+      expect(confirmed).toMatchObject({ id: "capture" });
+      expect(Arr.map(server.sent, (row) => row.requestKey)).toEqual([key, key]);
+      yield* tab.session.onSessionLost;
+      const paused = yield* Effect.flip(tab.store.recordForCapture(request));
+      expect(paused).toBeDefined();
+      expect(server.sent).toHaveLength(2);
+    }),
+  );
+});
+
+test("archive, removal and expense payments guard their record aggregates", () => {
+  const touched = (group: string, endpoint: string, request: Schema.Json) =>
+    touchedAggregates({ group, endpoint, method: "POST", request }).aggregates;
+  expect(touched("priceList", "archive", { params: { itemId: "i" } })).toContain("item:i");
+  expect(touched("expenses", "remove", { params: { expenseId: "e" } })).toContain("expense:e");
+  expect(touched("payments", "record", { payload: { target: { expense: "e" } } })).toContain(
+    "expense:e",
+  );
+});
