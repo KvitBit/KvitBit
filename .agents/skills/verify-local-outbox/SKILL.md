@@ -409,6 +409,11 @@ Commit verification and digest updates separately from product fixes.
 
 ## Coverage record
 
+- At `80f341d0c` the cache and session models and replays remain in sync.
+  The lookup read rechecks the marker and cleanup serializes marker updates
+  with the existing admission lock. Neither changes checkpoint, session or
+  outbox transitions. The delayed lookup regression covers the read race.
+
 - At `3e442176c` the cache and session models and replays, retention, resume,
   sign-ins and outbox checks remain in sync. Failed snapshot redaction retries
   the existing cache-only wipe without changing outbox or session transitions.
