@@ -5,6 +5,7 @@ import {
   planSplashReveal,
   SPLASH_REVEAL_DURATION_MS,
   SPLASH_REVEAL_U,
+  type SplashRevealFrame,
   type SplashRevealLayout,
   sampleSplashReveal,
 } from "@kvitbit/brand";
@@ -228,14 +229,14 @@ const useKineticReveal = (input: KineticInput): (() => void) => {
     staticOpacity.setValue(0);
     let last = sampleSplashReveal({ layout, progress: 0 });
     let previous = revealPaint({ layout, frame: last, tinted });
+    // A theme change can restart the scene with the previous caption still mounted.
+    if (tinted) updateCaption(caption, last);
     callbacks.current.appScale?.setValue(last.appScale);
     const apply = (progress: number) => {
       const frame = sampleSplashReveal({ layout, progress });
       const paint = revealPaint({ layout, frame, tinted });
       applyRevealPaint({ nodes: nodesRef.current, updates: paintUpdates({ previous, paint }) });
-      if (tinted && frame.captionOpacity !== last.captionOpacity)
-        caption.opacity.setValue(frame.captionOpacity);
-      if (tinted && frame.captionDy !== last.captionDy) caption.dy.setValue(frame.captionDy);
+      if (tinted) updateCaption(caption, frame, last);
       if (frame.appScale !== last.appScale) callbacks.current.appScale?.setValue(frame.appScale);
       last = frame;
       previous = paint;
@@ -255,6 +256,15 @@ const useKineticReveal = (input: KineticInput): (() => void) => {
   }, [layout, tinted, laidOut, nodesRef, staticOpacity, caption, callbacks]);
   // Stable, so the memoized scene does not re-render when the overlay does.
   return useCallback(() => setLaidOut(true), []);
+};
+
+const updateCaption = (
+  caption: CaptionMotion,
+  frame: SplashRevealFrame,
+  last?: SplashRevealFrame,
+) => {
+  if (frame.captionOpacity !== last?.captionOpacity) caption.opacity.setValue(frame.captionOpacity);
+  if (frame.captionDy !== last?.captionDy) caption.dy.setValue(frame.captionDy);
 };
 
 const StaticMark = (props: {

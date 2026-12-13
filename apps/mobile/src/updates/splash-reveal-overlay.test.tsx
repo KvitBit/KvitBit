@@ -11,6 +11,7 @@ import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Str from "effect/String";
 import { act } from "react";
+import * as Native from "react-native";
 import { AccessibilityInfo, Animated } from "react-native";
 import { clientRoot, waitForRender } from "../testing/client-root";
 import { manualFrames } from "../testing/frame-driver";
@@ -131,9 +132,14 @@ describe("SplashRevealOverlay", () => {
       const slashFrames = framesTo(0.15);
       frames.step(slashFrames, 16);
       const seams = tags("path[opacity]");
-      expect(seams).toHaveLength(2);
-      for (const seam of seams) {
-        const writes = recorded.get(seam) ?? [];
+      const half = layout.sMax / 2;
+      const seam = (x: number) => `M${x} ${-half} V${half}`;
+      expect(Arr.map(seams, (path) => path.getAttribute("d"))).toEqual([
+        seam(-87.5),
+        Arr.join(Arr.map([-361.5, 49.5, 186.5, 323.5, -224.5], seam), " "),
+      ]);
+      for (const path of seams) {
+        const writes = recorded.get(path) ?? [];
         expect(Arr.some(writes, (write) => (write.opacity ?? 0) > 0)).toBe(true);
         expect(writes.at(-1)?.opacity).toBe(0);
       }
@@ -150,6 +156,41 @@ describe("SplashRevealOverlay", () => {
       frames.restore();
       scaleWrites.mockRestore();
       themeSpy.mockRestore();
+      await root.render(null);
+    }
+  });
+
+  test("a theme change restarts the faded update caption with the mark", async () => {
+    const reducedSpy = reduceMotion(false);
+    const frames = manualFrames();
+    const scheme = spyOn(Native, "useColorScheme").mockReturnValue("light");
+    const render = () =>
+      root.render(
+        <TestProviders>
+          <SplashRevealOverlay entry="updating" onDone={() => undefined} />
+        </TestProviders>,
+      );
+    const writes = spyOn(Animated.Value.prototype, "setValue");
+    try {
+      await render();
+      await fireLayout(root.container().firstElementChild ?? undefined);
+      await waitForRender({
+        label: "kinetic scene",
+        attempts: 40,
+        check: () => tags("clippath").length === 1,
+      });
+      await fireLayout(tags("svg").at(-1)?.parentElement ?? undefined);
+      frames.step(19, 16);
+      expect(writes.mock.calls.at(-1)).toEqual([14]);
+      scheme.mockReturnValue("dark");
+      await render();
+      expect(tags("path")[0]?.getAttribute("d")).toBe(markMasters.dark.paths[0]);
+      expect(writes.mock.calls.slice(-2)).toEqual([[1], [0]]);
+    } finally {
+      writes.mockRestore();
+      scheme.mockRestore();
+      reducedSpy.mockRestore();
+      frames.restore();
       await root.render(null);
     }
   });
