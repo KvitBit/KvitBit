@@ -409,6 +409,12 @@ Commit verification and digest updates separately from product fixes.
 
 ## Coverage record
 
+- At `b1aced835` the cache and session models and replays, retention, resume,
+  sign-ins and outbox checks remain in sync. Snapshot removals can finish
+  across same-user activations without admitting stale positive replies.
+  This uses the existing cache wipe and leaves modeled session and outbox
+  transitions intact. Peer activation tests cover the snapshot timing.
+
 - At `80f341d0c` the cache and session models and replays remain in sync.
   The lookup read rechecks the marker and cleanup serializes marker updates
   with the existing admission lock. Neither changes checkpoint, session or
