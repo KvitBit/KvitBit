@@ -32,6 +32,7 @@ import { lookupResponse } from "../../testing/lookups";
 import { TestProviders } from "../../testing/providers";
 import { recordedOverlay } from "../../testing/recorded-overlay";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
+import { PendingWrites } from "../shared/pending-writes";
 import { TemplatesProbe } from "../test-probes";
 import {
   buildScheduleEvery,
@@ -844,6 +845,20 @@ describe("templates screens and API integration", () => {
           operation === "paused" ? [] : [`templates.${operation}`],
         );
         expect(overlay.toasts[0] ?? status()).toBe(expectedFeedback);
+        if (operation === "paused") return;
+        await root.render(
+          <ApiContext.Provider value={api}>
+            <TestProviders overlay={overlay}>
+              <PendingWrites workspaceId={WS_ID} />
+            </TestProviders>
+          </ApiContext.Provider>,
+        );
+        await waitForRender({
+          check: () => Str.includes(root.container().textContent ?? "", "Waiting to sync"),
+          attempts: 100,
+          label: "durable pending row",
+        });
+        expect(root.container().textContent).toContain("Discard");
       } finally {
         await root.render(null);
         await api.dispose();
