@@ -33,7 +33,8 @@
     "effect": "4.2.0",
     "hash-wasm": "4.13.0",
     "posthog-js": "^1.455.4",
-    "uqr": "^0.1.3"
+    "uqr": "^0.1.3",
+    "web-vitals": "6.2.1"
   },
   "devDependencies": {
     "@kvitbit/adapters": "workspace:*",
