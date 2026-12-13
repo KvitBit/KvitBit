@@ -6,7 +6,8 @@ import { instanceKey as documentsInstanceKey } from "../page/documents/instance-
 import { instanceKey as expenseInstanceKey } from "../page/records/expense-instance-key";
 import { instanceKey as settingsInstanceKey } from "../page/settings/instance-key";
 import type { Markup } from "../ui/html";
-import { EmptyState } from "../ui/kit.etsx";
+import { PageHeader } from "../ui/kit.etsx";
+import { buttonVariants } from "../ui/styles";
 import type { RunApi } from "./commands";
 import { copy } from "./i18n";
 import type { Intent } from "./intent";
@@ -88,19 +89,28 @@ const OnboardingPage: RoutePageComponent = Component.lazy("Onboarding", () =>
 );
 const DashboardPage: RoutePageComponent = Component.lazy("Dashboard", () =>
   import("../page/documents/dashboard.etsx").then(
-    ({ Route, Model, Message, init, update, view, title }) =>
-      definePage("Dashboard", { Route, Model, Message, init, update, view, title }),
+    ({ Route, Model, Message, init, update, subscriptions, view, title }) =>
+      definePage("Dashboard", { Route, Model, Message, init, update, subscriptions, view, title }),
   ),
 );
 const DocumentsPage: RoutePageComponent = Component.lazy("Documents", () =>
   import("../page/documents/documents.etsx").then(
-    ({ Route, Model, Message, init, update, view, title, subscriptions }) =>
-      definePage("Documents", { Route, Model, Message, init, update, view, title, subscriptions }),
+    ({ Route, Model, Message, init, update, view, title, subscriptions, cacheSubscriptions }) =>
+      definePage("Documents", {
+        Route,
+        Model,
+        Message,
+        init,
+        update,
+        view,
+        title,
+        subscriptions: (ctx) => [...subscriptions(ctx), ...cacheSubscriptions(ctx)],
+      }),
   ),
 );
 const DocumentEditorPage: RoutePageComponent = Component.lazy("DocumentEditor", () =>
   import("../page/documents/editor.etsx").then(
-    ({ Route, Model, Message, init, update, view, title, subscriptions }) =>
+    ({ Route, Model, Message, init, update, view, title, subscriptions, cacheSubscriptions }) =>
       definePage("DocumentEditor", {
         Route,
         Model,
@@ -109,14 +119,26 @@ const DocumentEditorPage: RoutePageComponent = Component.lazy("DocumentEditor", 
         update,
         view,
         title,
-        subscriptions,
+        subscriptions: (ctx, model) => [
+          ...subscriptions(ctx, model),
+          ...cacheSubscriptions(ctx, model),
+        ],
       }),
   ),
 );
 const DocumentDetailPage: RoutePageComponent = Component.lazy("DocumentDetail", () =>
   import("../page/documents/detail.etsx").then(
-    ({ Route, Model, Message, init, update, view, title }) =>
-      definePage("DocumentDetail", { Route, Model, Message, init, update, view, title }),
+    ({ Route, Model, Message, init, update, subscriptions, view, title }) =>
+      definePage("DocumentDetail", {
+        Route,
+        Model,
+        Message,
+        init,
+        update,
+        subscriptions,
+        view,
+        title,
+      }),
   ),
 );
 const TemplatesPage: RoutePageComponent = Component.lazy("Templates", () =>
@@ -127,14 +149,14 @@ const TemplatesPage: RoutePageComponent = Component.lazy("Templates", () =>
 );
 const ContactsPage: RoutePageComponent = Component.lazy("Contacts", () =>
   import("../page/records/contacts.etsx").then(
-    ({ Route, Model, Message, init, update, view, title }) =>
-      definePage("Contacts", { Route, Model, Message, init, update, view, title }),
+    ({ Route, Model, Message, init, update, subscriptions, view, title }) =>
+      definePage("Contacts", { Route, Model, Message, init, update, subscriptions, view, title }),
   ),
 );
 const PriceListPage: RoutePageComponent = Component.lazy("PriceList", () =>
   import("../page/records/price-list.etsx").then(
-    ({ Route, Model, Message, init, update, view, title }) =>
-      definePage("PriceList", { Route, Model, Message, init, update, view, title }),
+    ({ Route, Model, Message, init, update, subscriptions, view, title }) =>
+      definePage("PriceList", { Route, Model, Message, init, update, subscriptions, view, title }),
   ),
 );
 const ExpensesPage: RoutePageComponent = Component.lazy("Expenses", () =>
@@ -269,13 +291,17 @@ const local = copy({
   },
 });
 
-// A failed chunk load would otherwise leave the skeleton up for good. The link is a full page
-// load, which also picks up the chunk names of a newer deployment.
+// BrowserRouter intercepts same-path links. Target the top document so a failed module
+// can load again, including under a different filename after a deployment.
 const PageLoadFailed = ({ ctx, path }: { readonly ctx: PageContext; readonly path: string }) => (
-  <EmptyState
+  <PageHeader
     title={local(ctx.locale, "failedTitle")}
-    body={local(ctx.locale, "failedBody")}
-    action={<a href={path}>{local(ctx.locale, "reload")}</a>}
+    subtitle={local(ctx.locale, "failedBody")}
+    actions={[
+      <a class={buttonVariants({ variant: "secondary" })} href={path} {...{ target: "_top" }}>
+        {local(ctx.locale, "reload")}
+      </a>,
+    ]}
   />
 );
 

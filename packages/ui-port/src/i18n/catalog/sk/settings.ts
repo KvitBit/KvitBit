@@ -4,7 +4,7 @@ import type { settings as en } from "../en/settings";
 export const settings = {
   "settings.title": "Nastavenia",
   "settings.readOnly": "Tieto nastavenia môžu meniť iba vlastníci a správcovia.",
-  "settings.nav.issuingEntity": "Údaje o firme",
+  "settings.nav.issuingEntity": "Vystavujúci subjekt",
   "settings.nav.taxRegime": "Daňový režim",
   "settings.nav.taxProfile": "Daňový profil",
   "settings.nav.bankAccounts": "Bankové účty",

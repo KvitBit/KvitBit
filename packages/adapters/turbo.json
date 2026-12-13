@@ -101,7 +101,7 @@
       "outputs": []
     },
     "test:fx": {
-      "dependsOn": ["^transit"],
+      "dependsOn": ["^transit", "//#check:cnb"],
       "inputs": [
         "package.json",
         "tsconfig.json",

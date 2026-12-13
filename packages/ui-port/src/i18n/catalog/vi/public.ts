@@ -3,10 +3,9 @@ import type { publicScreens as en } from "../en/public";
 
 /** Screens 01-05: landing, legal, auth, /android, error pages, share link, MCP consent, invitation. */
 export const publicScreens = {
-  "public.landing.documentTitle": "Lập hóa đơn cho chuyên gia IT tại Séc",
-  "public.landing.title": "Lập hóa đơn cho người làm tự do và doanh nghiệp nhỏ tại Séc",
+  "public.landing.documentTitle": "Lập hóa đơn và quản lý chi phí tại Séc",
   "public.landing.subtitle":
-    "Phát hành hóa đơn hợp lệ chỉ trong vài giây từ máy tính, điện thoại hoặc trợ lý AI.",
+    "Người làm tự do và doanh nghiệp nhỏ có thể lập hóa đơn, ghi lại chi phí và đính kèm biên lai miễn phí.",
   "public.landing.cta.signUp": "Bắt đầu miễn phí",
   "public.landing.cta.signIn": "Tôi đã có tài khoản",
   "public.landing.feature.compliance.title": "Tuân thủ quy định Séc và EU",

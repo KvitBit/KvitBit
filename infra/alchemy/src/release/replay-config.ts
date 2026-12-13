@@ -1,9 +1,30 @@
+import * as Arr from "effect/Array";
 import * as Config from "effect/Config";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { loadStackConfig } from "../config";
+import { type KvitbitStackConfig, loadStackConfig } from "../config";
 import { failure } from "./support";
+
+// Only native replay of pre-SSE manifests selects the historical binding. Both
+// the seal and the deployed graph must use it, including on rollback.
+export const DirectDatabaseBinding = Context.Reference<"shared" | "runner-only">(
+  "kvitbit/release/DirectDatabaseBinding",
+  { defaultValue: () => "shared" },
+);
+
+export const releaseWorkloadConfig = Effect.fn(function* (config: KvitbitStackConfig) {
+  if ((yield* DirectDatabaseBinding) === "shared") return config;
+  return {
+    ...config,
+    secrets: Arr.map(config.secrets, (secret) =>
+      secret.environmentVariable === "DATABASE_URL_UNPOOLED"
+        ? { ...secret, consumers: ["runner"] as const }
+        : secret,
+    ),
+  };
+});
 
 const cloudflareAccountIdPattern = /^[a-f0-9]{32}$/i;
 
@@ -13,7 +34,7 @@ export const releaseConfigurationFingerprint = Effect.fn(
       serverActiveRevision: _active,
       serverStagedRevision: _staged,
       ...config
-    } = yield* loadStackConfig;
+    } = yield* loadStackConfig.pipe(Effect.flatMap(releaseWorkloadConfig));
     const resend = yield* Config.Boolean("KVITBIT_MANAGE_RESEND_DOMAIN").pipe(
       Config.withDefault(false),
     );

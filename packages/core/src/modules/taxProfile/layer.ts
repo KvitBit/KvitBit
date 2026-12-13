@@ -7,7 +7,7 @@ import { orUnavailable } from "../../shared/errors";
 import { IdGenerator } from "../../shared/ids";
 import { CoreStore } from "../../store/CoreStore";
 import { WorkspacesRepo } from "../workspaces/repo";
-import { get, type Services, save } from "./live";
+import { defaults, get, type Services, save } from "./live";
 import { TaxProfilesRepo } from "./repo";
 
 export const makeTaxProfiles = Effect.gen(function* () {
@@ -23,6 +23,7 @@ export const makeTaxProfiles = Effect.gen(function* () {
   const run = <A, E>(effect: Effect.Effect<A, E, Services>) =>
     orUnavailable(Effect.provide(effect, context));
   return TaxProfiles.of({
+    defaults: Effect.fn("TaxProfiles.defaults")((caller) => run(defaults(caller))),
     get: Effect.fn("TaxProfiles.get")((caller) => run(get(caller))),
     save: Effect.fn("TaxProfiles.save")((caller, profile, expectedRevision) =>
       run(save(caller, profile, expectedRevision)),

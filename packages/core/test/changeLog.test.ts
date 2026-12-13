@@ -122,6 +122,24 @@ const entry = (
 const boom = Effect.fail("boom" as const);
 
 describe("in-memory change log: recording (rule S8)", () => {
+  test("equal ids in different collections produce separate changes in one transaction", async () => {
+    const exit = await run(({ store, parents, others }) =>
+      Effect.gen(function* () {
+        yield* store.transaction(
+          Effect.gen(function* () {
+            yield* parents.insert(parent("shared"));
+            yield* others.insert(parent("shared"));
+          }),
+        );
+        return yield* log(store);
+      }),
+    );
+    const result = successOf(exit);
+    expect(result).toHaveLength(2);
+    expect(result).toContainEqual(entry(1, "shared", "upsert", 1, "contacts"));
+    expect(result).toContainEqual(entry(2, "shared", "upsert", 1, "documents"));
+  });
+
   test("a transaction records one entry per entity, from its state at commit", async () => {
     const exit = await run(({ store, parents }) =>
       Effect.gen(function* () {

@@ -20,6 +20,7 @@ const within = (node: ReactElement) => (
 );
 
 interface PressableProps {
+  readonly testID?: string;
   readonly accessibilityRole?: string;
   readonly accessibilityLabel?: string;
 }
@@ -42,6 +43,11 @@ describe("SendEmailModal language", () => {
       within,
     );
     expect(findAll(tree, "Modal")).toHaveLength(1);
+    const [dismiss] = Arr.filter(
+      findAll<PressableProps>(tree, "Pressable"),
+      (node) => node.props.testID === "send-email-dismiss",
+    );
+    expect(dismiss?.props.accessibilityLabel).toBe("Close");
     const language = Arr.filter(
       findAll<PressableProps>(tree, "Pressable"),
       (node) => node.props.accessibilityRole === "combobox",

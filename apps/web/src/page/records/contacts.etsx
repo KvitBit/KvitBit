@@ -1,4 +1,4 @@
-import { UiSchema, View } from "@effect/ui";
+import { Subscription, UiSchema, View } from "@effect/ui";
 import { BrowseCard, RefreshResult } from "@kvitbit/api-contract";
 /**
  * Contacts screen (Screen 15, routes `Contacts` | `Contact`).
@@ -28,6 +28,7 @@ import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 import { cachedGet, cachedList, Failure, queuedWrite, request } from "../../app/api";
 import {
@@ -41,6 +42,7 @@ import { AutosaveStatus } from "../../app/autosave-view.etsx";
 import type { PageCommand } from "../../app/commands";
 import { copy, textOf, translator } from "../../app/i18n";
 import { Intent_ } from "../../app/intent";
+import { localCacheChanges } from "../../app/local-cache-subscription";
 import { localeOptions } from "../../app/locales";
 import {
   canManageWorkspaceSettings,
@@ -167,6 +169,7 @@ const tLocal = copy({
     emailDocBodyLabel: "Text e-mailu dokladu",
     emailRemSubjectLabel: "Předmět e-mailu upomínky",
     emailRemBodyLabel: "Text e-mailu upomínky",
+    advancedOverrides: "Pokročilé fakturační a e-mailové předvolby",
   },
   en: {
     subtitle: "Customers and suppliers with ARES registry lookup and per-contact billing defaults.",
@@ -221,6 +224,7 @@ const tLocal = copy({
     emailDocBodyLabel: "Document email text",
     emailRemSubjectLabel: "Reminder email subject",
     emailRemBodyLabel: "Reminder email text",
+    advancedOverrides: "Advanced billing and email overrides",
   },
   pl: {
     pendingBlocksEdit:
@@ -277,6 +281,7 @@ const tLocal = copy({
     emailDocBodyLabel: "Treść e-maila z dokumentem",
     emailRemSubjectLabel: "Temat e-maila z przypomnieniem",
     emailRemBodyLabel: "Treść e-maila z przypomnieniem",
+    advancedOverrides: "Zaawansowane ustawienia faktur i wiadomości e-mail",
     pendingNew: "Nowe kontakty oczekujące na synchronizację: {count}",
   },
   sk: {
@@ -334,6 +339,7 @@ const tLocal = copy({
     emailDocBodyLabel: "Text e-mailu s dokladom",
     emailRemSubjectLabel: "Predmet e-mailu s upomienkou",
     emailRemBodyLabel: "Text e-mailu s upomienkou",
+    advancedOverrides: "Rozšírené fakturačné a e-mailové nastavenia",
     pendingNew: "Nové kontakty čakajúce na synchronizáciu: {count}",
   },
   uk: {
@@ -392,6 +398,7 @@ const tLocal = copy({
     emailDocBodyLabel: "Текст листа з документом",
     emailRemSubjectLabel: "Тема листа-нагадування",
     emailRemBodyLabel: "Текст листа-нагадування",
+    advancedOverrides: "Розширені налаштування рахунків і листів",
     pendingNew: "Нові контакти, що очікують на синхронізацію: {count}",
   },
   vi: {
@@ -448,6 +455,7 @@ const tLocal = copy({
     emailDocBodyLabel: "Nội dung email gửi chứng từ",
     emailRemSubjectLabel: "Tiêu đề email nhắc thanh toán",
     emailRemBodyLabel: "Nội dung email nhắc thanh toán",
+    advancedOverrides: "Tùy chỉnh nâng cao cho hóa đơn và email",
     pendingNew: "Liên hệ mới đang chờ đồng bộ: {count}",
   },
 });
@@ -575,6 +583,7 @@ export const Message = UiSchema.TaggedEnum({
     pending: Schema.Array(PendingEdit),
   },
   FailedList: { seq: Schema.Int, failure: Failure },
+  CacheChanged: { collection: Schema.Literals(["contacts", "documents", "expenses"]) },
   ChangedSearch: { value: Schema.String },
   SelectedRoleFilter: { role: Schema.NullOr(Schema.Literals(["customer", "supplier"])) },
   ToggledShowArchived: { checked: Schema.Boolean },
@@ -678,6 +687,7 @@ const loadListCommand = (
   seq: number,
   text: string,
   role: "customer" | "supplier" | null,
+  policy?: "cacheFirst" | "networkFirst" | "serverOnly",
 ): PageCommand<Message> =>
   apiCommand(
     Message,
@@ -686,6 +696,7 @@ const loadListCommand = (
       {
         collection: "contacts",
         workspaceId: WorkspaceId.make(workspaceId),
+        policy: policy ?? "cacheFirst",
         query: { ...textQuery(Str.trim(text)), ...(role === null ? undefined : { role }) },
       },
       (pageRes, { pending }): Message =>
@@ -698,12 +709,18 @@ const loadDetailCommand = (
   workspaceId: string,
   contactId: string,
   seq: number,
+  policy?: "cacheFirst" | "networkFirst" | "serverOnly",
 ): PageCommand<Message> =>
   apiCommand(
     Message,
     "ContactsGet",
     cachedGet(
-      { collection: "contacts", workspaceId: WorkspaceId.make(workspaceId), id: contactId },
+      {
+        collection: "contacts",
+        workspaceId: WorkspaceId.make(workspaceId),
+        id: contactId,
+        policy: policy ?? "cacheFirst",
+      },
       (raw, { pending }): Message =>
         Message.LoadedDetail({ seq, contact: normalizeContact(raw), pending }),
       (failure): Message => Message.FailedDetail({ seq, failure }),
@@ -1240,7 +1257,15 @@ const contactListHandlers = (model: Model, wsId: string | undefined) =>
         commands:
           wsId === undefined
             ? []
-            : [loadListCommand(wsId, Remote.seqOf(nextList), model.search, model.roleFilter)],
+            : [
+                loadListCommand(
+                  wsId,
+                  Remote.seqOf(nextList),
+                  model.search,
+                  model.roleFilter,
+                  "networkFirst",
+                ),
+              ],
       };
     },
   }) satisfies Partial<UpdateHandlers>;
@@ -1254,6 +1279,7 @@ const handleLoadedContactDetail = (
   wsId: string | undefined,
 ): PageReturn<Model, Message> => {
   const nextDetail = Remote.succeed(model.detail, seq, contact);
+  if (nextDetail === model.detail) return { model };
   const nextPending = answered(model.detail, nextDetail) ? pending : model.pending;
   const shouldEdit = route._tag === "Contact" && route.mode === "edit";
   const existing = model.editor;
@@ -1327,7 +1353,7 @@ const contactDetailHandlers = (
       const nextDetail = Remote.load(model.detail);
       return {
         model: { ...model, detail: nextDetail },
-        commands: [loadDetailCommand(wsId, route.id, Remote.seqOf(nextDetail))],
+        commands: [loadDetailCommand(wsId, route.id, Remote.seqOf(nextDetail), "networkFirst")],
       };
     },
 
@@ -1591,7 +1617,7 @@ const contactAutosaveHandlers = (model: Model, wsId: string | undefined) =>
       const nextDetail = Remote.load(model.detail);
       return {
         model: { ...model, detail: nextDetail },
-        commands: [loadDetailCommand(wsId, ed.id, Remote.seqOf(nextDetail))],
+        commands: [loadDetailCommand(wsId, ed.id, Remote.seqOf(nextDetail), "serverOnly")],
       };
     },
   }) satisfies Partial<UpdateHandlers>;
@@ -1939,6 +1965,50 @@ const refreshAddressBookContact = (workspaceId: WorkspaceId, contactId: ContactI
     ),
   );
 
+const refreshContactsAfterCacheChange = (
+  model: Model,
+  route: Route,
+  workspaceId: string | undefined,
+  collection: Extract<Message, { readonly _tag: "CacheChanged" }>["collection"],
+): PageReturn<Model, Message> => {
+  if (workspaceId === undefined) return { model };
+  if (route._tag === "Contacts") {
+    if (collection !== "contacts") return { model };
+    const list = Remote.load(model.list);
+    return {
+      model: { ...model, list },
+      commands: [loadListCommand(workspaceId, Remote.seqOf(list), model.search, model.roleFilter)],
+    };
+  }
+  if (route._tag !== "Contact" || route.id === "new") return { model };
+  if (collection === "contacts") {
+    if (model.editor?.autosave.status._tag === "Stale") return { model };
+    const detail = Remote.load(model.detail);
+    return {
+      model: { ...model, detail },
+      commands: [loadDetailCommand(workspaceId, route.id, Remote.seqOf(detail))],
+    };
+  }
+  if (collection === "documents") {
+    const relatedDocs = Remote.load(model.relatedDocs);
+    return {
+      model: { ...model, relatedDocs },
+      commands: [loadRelatedDocsCommand(workspaceId, route.id, Remote.seqOf(relatedDocs))],
+    };
+  }
+  const relatedExpenses = Remote.load(model.relatedExpenses);
+  return {
+    model: { ...model, relatedExpenses },
+    commands: [loadRelatedExpensesCommand(workspaceId, Remote.seqOf(relatedExpenses))],
+  };
+};
+
+const cacheChangeHandlers = (model: Model, route: Route, workspaceId: string | undefined) =>
+  ({
+    CacheChanged: ({ collection }) =>
+      refreshContactsAfterCacheChange(model, route, workspaceId, collection),
+  }) satisfies Partial<UpdateHandlers>;
+
 export const update: {
   (message: Message, ctx: PageContext): (model: Model) => PageReturn<Model, Message>;
   (model: Model, message: Message, ctx: PageContext): PageReturn<Model, Message>;
@@ -1948,6 +2018,7 @@ export const update: {
   const wsId = ctx.workspace?.id;
 
   return Message.match(message, {
+    ...cacheChangeHandlers(model, route, wsId),
     ...contactListHandlers(model, wsId),
     ...addressBookBrowseHandlers(model, ctx),
     ...addressBookWriteHandlers(model, ctx),
@@ -1959,6 +2030,26 @@ export const update: {
     ...contactArchiveHandlers(model, tr, route, wsId),
   } satisfies UpdateHandlers);
 });
+
+export const subscriptions = ({ route, workspace }: PageContext) => {
+  if (workspace === null) return [];
+  const collections =
+    route._tag === "Contacts"
+      ? (["contacts"] as const)
+      : route._tag === "Contact" && route.id !== "new"
+        ? (["contacts", "documents", "expenses"] as const)
+        : ([] as const);
+  return Arr.map(collections, (collection) =>
+    Subscription.make(
+      `contacts-cache-${collection}`,
+      [workspace.id, collection] as const,
+      ([workspaceId, changedCollection]) =>
+        Stream.map(localCacheChanges(workspaceId, [changedCollection]), () =>
+          Message.CacheChanged({ collection: changedCollection }),
+        ),
+    ),
+  );
+};
 
 export const title: {
   (ctx: PageContext): (model: Model) => string;
@@ -2179,38 +2270,28 @@ const viewAddressBooks = (
   ctx: PageContext,
   send: Send<Message>,
   writable: boolean,
-): Markup => {
+): Markup | null => {
   const state = model.addressBook;
+  if (!state.open) return null;
   const label = tLocal(ctx.locale, "browseBooks");
   const tr = translator(ctx.locale);
   return (
     <section aria-label={label} class={"grid gap-3"}>
-      <div>
-        <Button
-          label={label}
-          busy={state.busy && state.books === null}
-          onClick={send(Message.OpenedAddressBooks())}
-        />
-      </div>
-      {state.open && (
-        <Card>
-          {state.failure !== null && (
-            <Banner tone={"error"} text={textOf(tr, state.failure.text)} />
-          )}
-          {state.books === null && state.busy && <SkeletonTable headers={[label]} rows={2} />}
-          {state.books?.length === 0 && <EmptyState title={tLocal(ctx.locale, "noBooks")} />}
-          <div class={ui.row}>
-            {Arr.map(state.books ?? [], (book) => (
-              <ToggleChip
-                label={book.name ?? tLocal(ctx.locale, "activeBook")}
-                pressed={state.bookId === book.id}
-                onPress={send(Message.RequestedCards({ bookId: book.id, append: false }))}
-              />
-            ))}
-          </div>
-          {viewAddressBookCards(model, ctx, send, writable)}
-        </Card>
-      )}
+      <Card>
+        {state.failure !== null && <Banner tone={"error"} text={textOf(tr, state.failure.text)} />}
+        {state.books === null && state.busy && <SkeletonTable headers={[label]} rows={2} />}
+        {state.books?.length === 0 && <EmptyState title={tLocal(ctx.locale, "noBooks")} />}
+        <div class={ui.row}>
+          {Arr.map(state.books ?? [], (book) => (
+            <ToggleChip
+              label={book.name ?? tLocal(ctx.locale, "activeBook")}
+              pressed={state.bookId === book.id}
+              onPress={send(Message.RequestedCards({ bookId: book.id, append: false }))}
+            />
+          ))}
+        </div>
+        {viewAddressBookCards(model, ctx, send, writable)}
+      </Card>
     </section>
   );
 };
@@ -2267,6 +2348,14 @@ const viewContactList = (
     visibleContacts,
   );
 
+  const browseBooksButton = (
+    <Button
+      label={tLocal(ctx.locale, "browseBooks")}
+      busy={model.addressBook.busy && model.addressBook.books === null}
+      onClick={send(Message.OpenedAddressBooks())}
+    />
+  );
+
   return (
     <Page>
       <PageHeader
@@ -2275,13 +2364,14 @@ const viewContactList = (
         actions={
           writable
             ? [
+                browseBooksButton,
                 <LinkButton
                   label={tr.t("contacts.list.new")}
                   href={href({ _tag: "Contact", ws: route.ws, id: "new", mode: "edit" })}
                   variant={"primary"}
                 />,
               ]
-            : []
+            : [browseBooksButton]
         }
       />
       {viewAddressBooks(model, ctx, send, writable)}
@@ -2472,9 +2562,7 @@ const viewContactEditBilling = (
   tr: ReturnType<typeof translator>,
   ed: ContactEditor,
 ): Markup => (
-  <Card>
-    <CardTitle title={tr.t("contacts.editor.defaults.title")} />
-    <p class={cn(ui.small, ui.muted)}>{tr.t("contacts.editor.defaults.intro")}</p>
+  <div class="mt-4 flex flex-col gap-3">
     <div
       class={
         "grid grid-cols-1 items-center gap-2.5 border-b border-outline-variant py-2.5 last:border-b-0 @[540px]:grid-cols-[minmax(140px,1fr)_minmax(0,1.4fr)_auto]"
@@ -2708,7 +2796,7 @@ const viewContactEditBilling = (
       value={ed.emailRemBody}
       onInput={(value) => send(Message.ChangedEditorField({ field: "emailRemBody", value }))}
     />
-  </Card>
+  </div>
 );
 
 const viewContactEditor = (
@@ -2828,7 +2916,17 @@ const viewContactEditor = (
       >
         {ed.error !== null && <Banner text={ed.error} tone={"error"} />}
         {viewContactEditParticulars(ctx, send, tr, ed, pasteAddress)}
-        {viewContactEditBilling(ctx, send, tr, ed)}
+        <Card>
+          <details data-testid="contact-advanced-overrides">
+            <summary class="cursor-pointer rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+              <span class="font-semibold">{tLocal(ctx.locale, "advancedOverrides")}</span>
+              <span class={cn(ui.small, ui.muted, "block")}>
+                {tr.t("contacts.editor.defaults.intro")}
+              </span>
+            </summary>
+            {viewContactEditBilling(ctx, send, tr, ed)}
+          </details>
+        </Card>
       </form>
     </Page>
   );

@@ -1,12 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import type { Caller, TaxExportQuery, TaxProfile } from "@kvitbit/domain/contract";
-import { Forbidden, Invalid, IsoDate, Reports } from "@kvitbit/domain/contract";
+import { Forbidden, Invalid, IsoDate, Reports, Unavailable } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import type * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 import * as EffectString from "effect/String";
 import { ReportsSourceFake, ReportsTestLayer } from "../../../src/modules/reports";
@@ -228,15 +229,33 @@ describe("Reports.taxExportPreview / taxExportFile", () => {
     expect(Exit.isSuccess(exit) && exit.value.taxProfile).toBeUndefined();
   });
 
+  test("tax preview and download surface a source outage before building an export", async () => {
+    const caller = member("owner");
+    const exit = await run(
+      caller,
+      Effect.gen(function* () {
+        const fake = yield* ReportsSourceFake;
+        yield* Ref.set(fake.unavailable, true);
+        const reports = yield* Reports;
+        const previewError = yield* Effect.flip(reports.taxExportPreview(caller, NOV));
+        const fileError = yield* Effect.flip(reports.taxExportFile(caller, NOV));
+        return [previewError, fileError];
+      }),
+    );
+    const outage = Unavailable.make({ dependency: "database" });
+    expect(exit).toEqual(Exit.succeed([outage, outage]));
+  });
+
   test("tax exports need report.export", async () => {
     const exits = await Promise.all([
       preview(account()),
       preview(member("member", { scopes: ["documents:read"] })),
     ]);
+    const denied = Exit.fail(Forbidden.make({ action: "report.export" }));
+    const download = await file(account());
+    expect(download.pipe(withoutStackTrace)).toEqual(denied);
     for (const exit of exits) {
-      expect(exit.pipe(withoutStackTrace)).toEqual(
-        Exit.fail(Forbidden.make({ action: "report.export" })),
-      );
+      expect(exit.pipe(withoutStackTrace)).toEqual(denied);
     }
   });
 
@@ -278,7 +297,7 @@ describe("Reports.taxExport: the Tax Profile needs taxProfile.export", () => {
   };
   const DPFO: TaxExportQuery = { form: "DPFDP7", year: 2025, office: "451" };
 
-  const dpfo = (caller: Caller, profile: TaxProfile | null) =>
+  const dpfo = (caller: Caller, profile: TaxProfile | null, query = DPFO) =>
     run(
       caller,
       Effect.gen(function* () {
@@ -288,8 +307,8 @@ describe("Reports.taxExport: the Tax Profile needs taxProfile.export", () => {
         });
         yield* seed(true);
         const reports = yield* Reports;
-        const view = yield* reports.taxExportPreview(caller, DPFO);
-        const download = yield* reports.taxExportFile(caller, DPFO);
+        const view = yield* reports.taxExportPreview(caller, query);
+        const download = yield* reports.taxExportFile(caller, query);
         const chunks = yield* Stream.runCollect(download.bytes);
         const xml = new TextDecoder().decode(
           Uint8Array.from(EffectArray.flatMap(chunks, (c) => [...c])),
@@ -300,6 +319,20 @@ describe("Reports.taxExport: the Tax Profile needs taxProfile.export", () => {
   const codes = (view: { readonly warnings: ReadonlyArray<{ readonly code: string }> }) =>
     EffectArray.map(view.warnings, (w) => w.code);
   const PERSONAL_DATA = ["8001011234", "1506011239", "Nováková", "Eva", "Petr"];
+
+  test("only a compatible, uncleared workplace default reaches the XML", async () => {
+    const office = { ...DPFO, office: "461" as const };
+    const exportXml = async (profile: TaxProfile, query: TaxExportQuery) => {
+      const exit = await dpfo(member("owner"), profile, query);
+      if (!Exit.isSuccess(exit)) throw Cause.squash(exit.cause);
+      return exit.value.xml;
+    };
+    expect(await exportXml(PERSONAL, office)).toContain('c_pracufo="3001"');
+    expect(await exportXml(PERSONAL, { ...office, workplace: "" })).not.toContain("c_pracufo");
+    expect(await exportXml(PERSONAL, DPFO)).not.toContain("c_pracufo");
+    expect(await exportXml({ ...PERSONAL, officeCode: "451" }, DPFO)).not.toContain("c_pracufo");
+    expect(await exportXml({ workplaceCode: "9999" }, DPFO)).toContain('c_pracufo="9999"');
+  });
 
   test("an owner or admin session, an accountant session and a workspace:write token get it", async () => {
     const exits = await Promise.all(

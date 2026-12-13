@@ -193,7 +193,7 @@ export const taxRegimePeriods = pgTable(
     position: integer("position").notNull().default(0),
     createdAt: createdAt(),
   },
-  (t) => [primaryKey({ columns: [t.workspaceId, t.effectiveFrom] })],
+  (t) => [primaryKey({ columns: [t.workspaceId, t.effectiveFrom, t.position] })],
 );
 
 export const memberships = pgTable(

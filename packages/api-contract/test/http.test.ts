@@ -299,11 +299,20 @@ describe("OpenAPI (section 3.7)", () => {
   );
 
   test("the description explains free self-serve API keys and the local sandbox", () => {
+    expect(Arr.map(spec.servers ?? [], (server) => server.url)).toEqual([
+      "/",
+      "http://localhost:8080",
+    ]);
     const description = spec.info.description ?? "";
     for (const fact of [
       "free personal project",
       "no pricing tiers, no sales form, and no paid plan",
-      "`/sign-up`",
+      "[sign up](/sign-up)",
+      "POST /api/v1/workspaces/{workspaceId}/api-keys",
+      "[OAuth server metadata](/.well-known/oauth-authorization-server)",
+      "[dynamic client registration](/api/auth/oauth2/register)",
+      "invalid_client_metadata",
+      "http://localhost:8080/readyz",
       "`/onboarding`",
       "Workspace Settings → API keys (`/w/<workspace-slug>/settings/api-keys`)",
       "`read`, `read_write`, or `custom` access",
@@ -332,7 +341,7 @@ describe("OpenAPI (section 3.7)", () => {
   });
 
   test("every endpoint is an operation with an English summary", () => {
-    expect(operations.length).toBe(150);
+    expect(operations.length).toBe(152);
     for (const op of operations) {
       expect([op.operationId, Predicate.isString(op.summary) && op.summary.length > 0]).toEqual([
         op.operationId,

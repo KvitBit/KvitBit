@@ -501,6 +501,7 @@ const taxExport = Effect.fnUntraced(function* (
   source: ReportsData,
   caller: Caller,
   q: TaxExportQuery,
+  mode: "preview" | "file",
 ) {
   const { caller: workspaceCaller, workspaceId } = yield* authorizeInWorkspace(
     caller,
@@ -512,9 +513,13 @@ const taxExport = Effect.fnUntraced(function* (
   const withheld = read.taxProfile !== null && !can(workspaceCaller, "taxProfile.export");
   const data = withheld ? { ...read, taxProfile: null } : read;
   const settled = yield* settleSubjectType(q, query, data.taxpayer);
-  const built = buildTaxExport(
-    epoContext(withProfileDefaults({ request: q, query: settled, profile: data.taxProfile }), data),
-  );
+  const built = buildTaxExport({
+    ...epoContext(
+      withProfileDefaults({ request: q, query: settled, profile: data.taxProfile }),
+      data,
+    ),
+    includePurchaseDetails: mode === "preview" && can(workspaceCaller, "expense.read"),
+  });
   return withheld ? withWarning(built, PROFILE_WITHHELD) : built;
 });
 
@@ -525,7 +530,7 @@ const makeTaxExportPreview = (
   source: ReportsData,
 ): ReportsImpl["taxExportPreview"] =>
   Effect.fn("taxExportPreview")(function* (caller: Caller, q) {
-    const { view } = yield* taxExport(store, source, caller, q);
+    const { view } = yield* taxExport(store, source, caller, q, "preview");
     return view;
   });
 
@@ -534,7 +539,7 @@ const makeTaxExportFile = (
   source: ReportsData,
 ): ReportsImpl["taxExportFile"] =>
   Effect.fn("taxExportFile")(function* (caller: Caller, q) {
-    const { view, xml } = yield* taxExport(store, source, caller, q);
+    const { view, xml } = yield* taxExport(store, source, caller, q, "file");
     // A blocked export (an `error` warning) would be rejected by EPO, so no file is produced.
     if (view.blocked) return yield* malformed(["form"], "tax_export_blocked");
     return {

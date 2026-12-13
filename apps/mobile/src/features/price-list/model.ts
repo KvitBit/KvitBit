@@ -172,11 +172,13 @@ export const reloadPriceListItem = ({
   readonly workspaceId: WorkspaceId;
   readonly editingId: PriceListItemId;
 }) =>
-  Effect.map(store.list({ collection: "priceListItems", workspaceId, query: {} }), (listed) =>
-    Option.getOrUndefined(
-      Arr.findFirst(
-        parsePriceListItems(listed.value),
-        (item) => item.id === editingId && !item.archived,
+  Effect.map(
+    store.list({ collection: "priceListItems", workspaceId, query: {}, policy: "serverOnly" }),
+    (listed) =>
+      Option.getOrUndefined(
+        Arr.findFirst(
+          parsePriceListItems(listed.value),
+          (item) => item.id === editingId && !item.archived,
+        ),
       ),
-    ),
   );

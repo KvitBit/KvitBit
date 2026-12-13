@@ -105,6 +105,7 @@ export const CORE_OPERATION_COMMANDS = {
   "AddressBooks.browse": "settings.addressBooks",
   "AddressBooks.adopt": "settings.addressBooks",
   "AddressBooks.refresh": "contact.refresh",
+  "TaxProfiles.defaults": "report.taxExport",
   "TaxProfiles.get": "settings.taxProfile",
   "TaxProfiles.save": "settings.taxProfile",
   "Inbox.list": "notifications.open",

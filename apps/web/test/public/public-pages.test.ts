@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { ConfigView, DEVELOPER_DOCS, ReleaseInfo } from "@kvitbit/api-contract";
 import { I18n } from "@kvitbit/ui-port";
+import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
@@ -51,6 +52,8 @@ const sampleRelease: ReleaseInfo = Effect.runSync(
   }),
 );
 
+const mainRegion = /<main\b[^>]*>.*?<\/main>/s;
+
 describe("Landing page (Screen 01)", () => {
   test("init loads config with seq=1 and ignores stale seq replies", () => {
     const ctx = ctxFor({ route: { _tag: "Landing" }, locale: "en", session: anonymous });
@@ -93,23 +96,80 @@ describe("Landing page (Screen 01)", () => {
     expect(en.html).toContain('href="/developers"');
     expect(en.html).toContain('href="https://github.com/KvitBit"');
 
-    for (const [html, tagline, heading] of [
-      [cs.html, "Buď si kvit", "Fakturace pro české živnostníky a malé firmy"],
-      [en.html, "Stay square", "Invoicing for Czech freelancers and small companies"],
+    for (const [html, tagline] of [
+      [cs.html, "Buď si kvit"],
+      [en.html, "Stay square"],
     ] as const) {
       expect(html).toMatch(new RegExp(`data-slot="landing-tagline"[^>]*>${tagline}</span>`));
-      expect(html).toMatch(new RegExp(`data-slot="landing-title"[^>]*>${heading}</h1>`));
-      expect(Str.split(html, heading)).toHaveLength(2);
     }
   });
 
-  test("SSR document title names the product and the footer links to GitHub", async () => {
-    for (const [locale, title] of [
-      ["cs", "Fakturace pro české IT profesionály · Kvitbit"],
-      ["en", "Invoicing for Czech IT professionals · Kvitbit"],
-    ] as const) {
+  test("the main invoice guide stays readable without JavaScript in every locale", async () => {
+    for (const locale of I18n.LOCALES) {
+      const { html } = await renderPath("/", { locale, session: anonymous });
+      // Track the SSR main region independently of the external scanner's page extraction.
+      const main = mainRegion.exec(html)?.[0] ?? "";
+      const text = mainText(main);
+      expect(text.length).toBeGreaterThanOrEqual(1800);
+      expect(text.length / main.length).toBeGreaterThanOrEqual(0.1);
+    }
+  });
+
+  test("public pages and every developer guide have direct anchors and server-rendered text", async () => {
+    const { html } = await renderPath("/", { session: anonymous });
+    const paths = [
+      "/about",
+      "/contact",
+      "/android",
+      ...Arr.map(DEVELOPER_DOCS, (page) => page.path),
+    ];
+    for (const path of paths) {
+      expect(html).toMatch(new RegExp(`<a\\b[^>]*href="${path}"`));
+      const page = await renderPath(path, { session: anonymous });
+      expect(mainText(page.html).length).toBeGreaterThanOrEqual(500);
+    }
+  });
+
+  test("the SSR title and single H1 identify Kvitbit and both workflows in every locale", async () => {
+    const hero = {
+      cs: {
+        topic: "Fakturace a evidence výdajů pro české podnikatele",
+        subtitle:
+          "Živnostníci a malé firmy mohou zdarma vystavovat faktury, evidovat výdaje a přikládat účtenky.",
+      },
+      en: {
+        topic: "Czech invoicing and expense management",
+        subtitle:
+          "Freelancers and small businesses can issue invoices, record expenses and attach receipts for free.",
+      },
+      pl: {
+        topic: "Fakturowanie i zarządzanie wydatkami w Czechach",
+        subtitle:
+          "Freelancerzy i małe firmy mogą bezpłatnie wystawiać faktury, rejestrować wydatki i dołączać paragony.",
+      },
+      sk: {
+        topic: "Fakturácia a evidencia výdavkov v Česku",
+        subtitle:
+          "Živnostníci a malé firmy môžu zadarmo vystavovať faktúry, evidovať výdavky a prikladať účtenky.",
+      },
+      uk: {
+        topic: "Виставлення рахунків та облік витрат у Чехії",
+        subtitle:
+          "Фрилансери й малі підприємства можуть безкоштовно виставляти рахунки, обліковувати витрати й додавати чеки.",
+      },
+      vi: {
+        topic: "Lập hóa đơn và quản lý chi phí tại Séc",
+        subtitle:
+          "Người làm tự do và doanh nghiệp nhỏ có thể lập hóa đơn, ghi lại chi phí và đính kèm biên lai miễn phí.",
+      },
+    };
+    for (const locale of I18n.LOCALES) {
       const rendered = await renderPath("/", { locale, session: anonymous });
-      expect(rendered.title).toBe(title);
+      const { topic, subtitle } = hero[locale];
+      expect(rendered.title).toBe(`${topic} · Kvitbit`);
+      expect(rendered.html).toContain(`>${subtitle}</p>`);
+      expect(Str.split(rendered.html, "<h1")).toHaveLength(2);
+      expect(rendered.html).toContain(`data-slot="landing-title">Kvitbit · ${topic}</h1>`);
       expect(rendered.html).toContain(
         '<a href="https://github.com/KvitBit" target="_blank" rel="noopener noreferrer">GitHub</a>',
       );
@@ -180,6 +240,20 @@ describe("Trust pages", () => {
     }
   });
 
+  test("secondary public headings use the larger page heading size", async () => {
+    for (const path of [
+      "/about",
+      "/contact",
+      "/legal/terms",
+      "/legal/privacy",
+      "/android",
+      "/reset-password",
+    ]) {
+      const page = await renderPath(path, { locale: "en", session: anonymous });
+      expect(page.html).toContain('<h1 class="text-2xl leading-8">');
+    }
+  });
+
   test("the public footer links to about, contact, and privacy", async () => {
     for (const [locale, about, contact] of [
       ["cs", "O projektu", "Kontakt"],
@@ -236,6 +310,14 @@ describe("Android Download page (Screen 03)", () => {
     expect(empty.model.release._tag).toBe("Loaded");
     if (empty.model.release._tag !== "Loaded") throw new Error("Expected Loaded");
     expect(empty.model.release.data).toBeNull();
+
+    const route = { _tag: "AndroidDownload" } as const;
+    const preloadedEmpty = Android.init(route, {
+      ...ctxFor({ route, locale: "en", session: anonymous }),
+      initialData: { _tag: "AndroidRelease", release: null },
+    });
+    expect(preloadedEmpty.model.release).toMatchObject({ _tag: "Loaded", data: null });
+    expect(preloadedEmpty.commands).toBeUndefined();
   });
 
   test("SSR renders /android with Obtainium redirect URL targeting com.kvitbit.app and /app/ PWA link", async () => {
@@ -245,6 +327,28 @@ describe("Android Download page (Screen 03)", () => {
     expect(html).toContain("https://apps.obtainium.imranr.dev/redirect?r=");
     expect(html).toContain("com.kvitbit.app");
     expect(html).toContain('href="/app/"');
+  });
+});
+
+describe("Incomplete OAuth and CLI links", () => {
+  test("bare and empty authorization routes explain how to restart", async () => {
+    const consent = await renderPath("/oauth/consent", { locale: "en", session: anonymous });
+    expect(consent.html).toContain("This permission request is incomplete");
+    expect(consent.html).toContain("Return to the AI assistant or MCP client");
+    const cli = await renderPath("/cli/authorize", { locale: "en", session: anonymous });
+    expect(cli.html).toContain("This CLI authorization link is incomplete");
+    expect(cli.html).toContain("Run `kvitbit login` in your terminal again");
+
+    const consentEmpty = await renderPath("/oauth/consent?consent_id=", {
+      locale: "cs",
+      session: anonymous,
+    });
+    expect(consentEmpty.html).toContain("Žádost o oprávnění není úplná");
+    const cliEmpty = await renderPath("/cli/authorize?token=", {
+      locale: "cs",
+      session: anonymous,
+    });
+    expect(cliEmpty.html).toContain("Odkaz pro přihlášení CLI není úplný");
   });
 });
 
@@ -277,6 +381,21 @@ describe("Error pages (Screen 03)", () => {
 const englishWrapper = /<div [^>]*lang="en"[^>]*>/;
 
 describe("Developer docs", () => {
+  test("titles and main headings identify Kvitbit and the documented tool", async () => {
+    for (const [path, tool] of [
+      ["/developers", "API"],
+      ["/docs/api", "API"],
+      ["/docs/mcp", "MCP server"],
+      ["/docs/cli", "CLI"],
+    ] as const) {
+      const { html, title } = await renderPath(path, { session: anonymous });
+      for (const text of [title, h1Text(html)]) {
+        expect(text).toContain("Kvitbit");
+        expect(text).toContain(tool);
+      }
+    }
+  });
+
   // Block-level content parity lives in docs.parity.test.ts.
   test("render every registry page in English for any locale and session", async () => {
     for (const page of DEVELOPER_DOCS) {
@@ -287,7 +406,8 @@ describe("Developer docs", () => {
         ["vi", anonymous],
       ] as const) {
         const { html, title } = await renderPath(page.path, { locale, session });
-        expect(title).toBe(`${page.title} · Kvitbit`);
+        const needsBrand = page.id === "auth" || page.id === "carddav";
+        expect(title).toBe(needsBrand ? `${page.title} · Kvitbit` : page.title);
         expect(Str.split(html, "<h1")).toHaveLength(2);
         expect(html).toContain('<nav aria-label="Developer docs"');
         expect(html).toMatch(englishWrapper);
@@ -303,11 +423,12 @@ describe("Developer docs", () => {
     }
   });
 
-  test("the landing page and public footer link to the developer hub", async () => {
+  test("the landing page and public footer link to the developer hub and REST API", async () => {
     const { html } = await renderPath("/", { locale: "en", session: anonymous });
     const [main = "", footer = ""] = Str.split(html, "<footer");
     expect(main).toContain('href="/developers"');
     expect(footer).toContain('<a href="/developers">Developers</a>');
+    expect(footer).toContain('<a href="/docs/api">REST API</a>');
     expect(html).not.toContain('href="/cli"');
   });
 });

@@ -14,7 +14,7 @@ export const taxProfile = {
 
   "settings.taxProfile.taxpayer.title": "Người nộp thuế và giá trị mặc định khi nộp",
   "settings.taxProfile.taxpayer.intro":
-    "Nếu để trống họ tên, tên doanh nghiệp của bạn sẽ được dùng. Chi cục thuế khu vực và chế độ chi phí mặc định được điền sẵn vào tệp xuất; cơ quan thuế bạn chọn ngay trong tệp xuất.",
+    "Để trống tên để dùng tên doanh nghiệp. Cơ quan thuế, chi cục và loại người nộp thuế được điền sẵn khi xuất tờ khai. Bạn có thể thay đổi cho từng lần nộp.",
   "settings.taxProfile.field.firstName": "Tên",
   "settings.taxProfile.field.lastName": "Họ",
   "settings.taxProfile.field.title": "Học vị",
@@ -24,7 +24,6 @@ export const taxProfile = {
   "settings.taxProfile.field.birthDateHint": "Chỉ khi chưa được cấp mã số cá nhân.",
   "settings.taxProfile.field.office": "Cơ quan thuế",
   "settings.taxProfile.field.workplace": "Chi cục thuế khu vực mặc định",
-  "settings.taxProfile.field.workplaceHint": "4 chữ số, ví dụ 2001.",
   "settings.taxProfile.field.expenseMode": "Cách tính chi phí mặc định",
   "settings.taxProfile.field.czNace": "Hoạt động chính (CZ-NACE)",
   "settings.taxProfile.field.czNaceHint": "Tối đa 6 chữ số, ví dụ 62010.",

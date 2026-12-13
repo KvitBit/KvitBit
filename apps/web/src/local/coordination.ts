@@ -78,6 +78,8 @@ const StoreNoticeSchema = Schema.Struct({
   database: Schema.String,
   store: Schema.Literals([
     "cache",
+    "sseHealth",
+    "accessLost",
     "outbox",
     "session",
     "signedOut",
@@ -172,6 +174,30 @@ const noticesFrom = (channel: NoticeChannel): Stream.Stream<StoreNotice> =>
     ),
   );
 
+const foreground = Stream.callback<boolean>((queue) =>
+  Effect.acquireRelease(
+    Effect.sync(() => {
+      const page: Window | undefined = globalThis.window;
+      const visible = () => {
+        Queue.offerUnsafe(queue, page?.document.visibilityState !== "hidden");
+      };
+      const hide = () => {
+        Queue.offerUnsafe(queue, false);
+      };
+      page?.addEventListener("pagehide", hide);
+      page?.addEventListener("pageshow", visible);
+      page?.document.addEventListener("visibilitychange", visible);
+      visible();
+      return () => {
+        page?.removeEventListener("pagehide", hide);
+        page?.removeEventListener("pageshow", visible);
+        page?.document.removeEventListener("visibilitychange", visible);
+      };
+    }),
+    (remove) => Effect.sync(remove),
+  ),
+).pipe(Stream.changes);
+
 const reconnectsFrom = (target: ConnectivityTarget): Stream.Stream<void> =>
   Stream.callback<void>((queue) =>
     Effect.acquireRelease(
@@ -201,6 +227,7 @@ const make = Effect.fn("LocalCoordination.browser")(function* (
       readBrowser(() => environment.onLine()),
       (online) => online ?? true,
     ),
+    foreground,
     reconnects: reconnectsOf(connectivity),
   };
   return coordination;

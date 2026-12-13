@@ -19,6 +19,7 @@ import * as Str from "effect/String";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import { UiError } from "../../api/errors";
+import { type OnlineClient, touchedAggregates } from "../online";
 import {
   KeyValue,
   LocalClock,
@@ -41,11 +42,13 @@ import {
 import { type Engine, EngineContext } from "./context";
 import type { Drained } from "./drain";
 import { Intents } from "./intents";
+import { Push } from "./push";
 import { Reads } from "./reads";
 import { Revoke } from "./revoke";
 import { Session } from "./session";
 import { snapshot } from "./snapshot";
 import { Sync } from "./sync";
+import { Tracking } from "./tracking";
 import { Writes } from "./writes";
 
 /** How often a tab retries its drains and follows the feed of the Workspaces it read. */
@@ -67,8 +70,27 @@ const isContractWrite = (request: SiteRequest): boolean =>
   request.method !== "GET" &&
   (request.path === "/api/v1" || Str.startsWith("/api/v1/")(request.path));
 
+/** Refresh after the guarded server operation commits, never from its preflight guard. */
+const online = Effect.fn("LocalEngine.online")(function* <A, E>(
+  engine: Engine,
+  call: (client: OnlineClient) => Effect.Effect<A, E>,
+) {
+  const changed = new Set<string>();
+  const client = engine.remote.online((request) =>
+    Effect.tap(Intents.guard(engine, request), () =>
+      Effect.sync(() => {
+        const { workspaceId } = touchedAggregates(request);
+        if (workspaceId !== null) changed.add(workspaceId);
+      }),
+    ),
+  );
+  const result = yield* call(client);
+  for (const id of changed) yield* Effect.forkIn(Sync.syncWorkspace(engine, id), engine.fibers);
+  return result;
+});
+
 const makeStore = (engine: Engine): LocalStoreShape => ({
-  online: (call) => call(engine.remote.online((request) => Intents.guard(engine, request))),
+  online: (call) => online(engine, call),
   list: (request) => Reads.listThrough(engine, request),
   get: (request) => Reads.getThrough(engine, request),
   snapshot: (workspaceId) => snapshot(engine, workspaceId),
@@ -100,6 +122,10 @@ const onNotice = Effect.fn("LocalEngine.onNotice")(
     if (Session.isSessionNotice(notice)) return yield* Session.onSessionNotice(engine, notice);
     const scope = scopeFromDatabase(notice.database);
     if (scope === null) return;
+    if (notice.store === "sseHealth" || notice.store === "accessLost") {
+      if (scope._tag === "Workspace") yield* Push.hear(engine, scope, notice);
+      return;
+    }
     const change: LocalChange =
       notice.store === "outbox"
         ? { _tag: "Outbox", scope }
@@ -125,23 +151,38 @@ const onPersistence = (engine: Engine, event: PersistenceEvent) => {
  * paused or signed-out tab only drops the outboxes whose lost-session retention ended.
  */
 const tick = Effect.fn("LocalEngine.tick")(function* (engine: Engine) {
+  yield* Sync.retryPending(engine);
   const paused = yield* Ref.get(engine.paused);
   const user = yield* Ref.get(engine.user);
   if (paused || Option.isNone(user)) return yield* Revoke.sweepExpired(engine);
   if (!(yield* engine.coordination.online)) return;
   yield* Session.drainAll(engine);
+  if (!(yield* Ref.get(engine.push.foreground))) return;
   const active = yield* Ref.get(engine.active);
-  yield* Effect.forEach(active, (workspaceId) => Sync.syncWorkspace(engine, workspaceId), {
-    concurrency: 1,
-    discard: true,
-  });
+  yield* Effect.forEach(
+    active,
+    (workspaceId) =>
+      Effect.flatMap(Push.live(engine, workspaceId), (live) =>
+        Sync.syncWorkspace(engine, workspaceId, live ? "repair" : "poll"),
+      ),
+    {
+      concurrency: 1,
+      discard: true,
+    },
+  );
 });
 
 const background = (engine: Engine) =>
   Effect.all(
     [
       Stream.runForEach(engine.coordination.notices, (notice) => onNotice(engine, notice)),
-      Stream.runForEach(engine.coordination.reconnects, () => Session.drainAll(engine)),
+      Push.run(engine),
+      Stream.runForEach(engine.coordination.foreground ?? Stream.empty, (visible) =>
+        Effect.andThen(Ref.set(engine.push.foreground, visible), Tracking.restart(engine)),
+      ),
+      Stream.runForEach(engine.coordination.reconnects, () =>
+        Effect.andThen(Tracking.restart(engine), tick(engine)),
+      ),
       Stream.runForEach(engine.persistence.events, (event) =>
         onPersistence(engine, event).pipe(
           Effect.andThen(EngineContext.refreshStatus(engine)),
@@ -160,6 +201,7 @@ const makeEngine = Effect.gen(function* () {
   const engine: Engine = {
     persistence: yield* LocalPersistence,
     coordination,
+    push: yield* Tracking.make(coordination.foreground === undefined),
     remote: yield* LocalRemote,
     keyValue: yield* KeyValue,
     clock: yield* LocalClock,
@@ -172,6 +214,7 @@ const makeEngine = Effect.gen(function* () {
     updatePending: yield* Ref.make(false),
     persisted: yield* Ref.make(false),
     generation: yield* Ref.make(0),
+    refreshing: yield* Ref.make<ReadonlySet<string>>(new Set()),
     active: yield* Ref.make<ReadonlySet<string>>(new Set()),
     settled: yield* Ref.make<ReadonlyMap<string, Drained>>(new Map()),
     changes: yield* PubSub.unbounded<LocalChange>(),
@@ -208,5 +251,6 @@ export const LocalEngine = {
   drainAll: Session.drainAll,
   guard: Intents.guard,
   onNotice,
+  background,
   tick,
 } as const;

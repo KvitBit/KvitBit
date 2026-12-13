@@ -1,0 +1,143 @@
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
+import * as Ref from "effect/Ref";
+
+import { databaseName, type StorageScope } from "../schema";
+import type { Engine } from "./context";
+
+export const makeTracking = Effect.fn("LocalEngine.tracking")(function* (foreground: boolean) {
+  return {
+    foreground: yield* Ref.make(foreground),
+    pendingCleanup: yield* Ref.make<ReadonlySet<string>>(new Set()),
+    activationEpoch: yield* Ref.make(0),
+    // A local generation still advances when storage cannot persist the shared epoch.
+    sessionGeneration: yield* Ref.make(0),
+    revision: yield* Ref.make(0),
+    revoked: yield* Ref.make<ReadonlyMap<string, number>>(new Map()),
+    health: yield* Ref.make<ReadonlyMap<string, number>>(new Map()),
+    wake: yield* Queue.sliding<void>(1),
+  };
+});
+
+// The poster crosses its session boundary before cleanup. Push peers share the later
+// activation notice epoch, without advancing sessionAt past intervening session notices.
+const epoch = (engine: Engine) =>
+  Effect.map(
+    Effect.all([Ref.get(engine.sessionAt), Ref.get(engine.push.activationEpoch)], {
+      concurrency: 1,
+    }),
+    ([boundary, activation]) => Math.max(boundary, activation),
+  );
+
+// IndexedDB may itself be unavailable when access is denied.
+const cleanupKey = (scope: StorageScope) => `kvitbit.cleanup:${databaseName(scope)}`;
+
+const cleanupMarker = Effect.fn("LocalEngine.cleanupMarker")(function* (
+  engine: Engine,
+  scope: StorageScope,
+) {
+  const key = cleanupKey(scope);
+  if ((yield* Ref.get(engine.push.pendingCleanup)).has(key)) return Option.some(true);
+  return yield* engine.keyValue.localPresence(key);
+});
+
+// An unreadable marker blocks access but does not authorize wiping an unrelated cache.
+const pending = (engine: Engine, scope: StorageScope) =>
+  Effect.map(cleanupMarker(engine, scope), Option.contains(true));
+
+// KeyValue can silently drop writes at quota. Keep a tab-local fallback across activations
+// only when the marker did not stick, so a peer can otherwise complete cleanup for us.
+const markPending = Effect.fn("LocalEngine.markPending")(function* (
+  engine: Engine,
+  scope: StorageScope,
+) {
+  const key = cleanupKey(scope);
+  yield* engine.keyValue.set("local", key, "pending");
+  const saved = yield* engine.keyValue.localPresence(key);
+  if (!Option.contains(saved, true)) {
+    yield* Ref.update(engine.push.pendingCleanup, (keys) => new Set([...keys, key]));
+  }
+});
+
+const clearPending = Effect.fn("LocalEngine.clearPending")(function* (
+  engine: Engine,
+  scope: StorageScope,
+) {
+  const key = cleanupKey(scope);
+  yield* engine.keyValue.remove("local", key);
+  yield* Ref.update(engine.push.pendingCleanup, (keys) => {
+    const next = new Set(keys);
+    next.delete(key);
+    return next;
+  });
+});
+
+const access = Effect.fn("LocalEngine.access")(function* (engine: Engine, scope: StorageScope) {
+  if (scope._tag !== "Workspace") return "allowed" as const;
+  if ((yield* Ref.get(engine.push.revoked)).has(scope.workspaceId)) return "denied" as const;
+  const marker = yield* cleanupMarker(engine, scope);
+  if (Option.isNone(marker)) return "unknown" as const;
+  return marker.value ? ("denied" as const) : ("allowed" as const);
+});
+
+const wake = (engine: Engine) => Effect.asVoid(Queue.offer(engine.push.wake, undefined));
+
+const restart = Effect.fn("LocalEngine.restart")(function* (engine: Engine) {
+  yield* Ref.update(engine.push.revision, (n) => n + 1);
+  yield* Ref.set(engine.push.health, new Map());
+  yield* wake(engine);
+});
+
+const resume = Effect.fn("LocalEngine.resumePush")(function* (
+  engine: Engine,
+  noticeEpoch?: number,
+) {
+  yield* Ref.update(engine.push.sessionGeneration, (n) => n + 1);
+  // Only an activation posted after a denial can release it. Local sign-in starts fresh.
+  yield* Ref.update(engine.push.revoked, (previous) => {
+    const retained = new Map<string, number>();
+    if (noticeEpoch !== undefined) {
+      for (const [id, at] of previous) if (at >= noticeEpoch) retained.set(id, at);
+    }
+    return retained;
+  });
+  yield* restart(engine);
+});
+
+const track = Effect.fn("LocalEngine.track")(function* (engine: Engine, id: string) {
+  if ((yield* Ref.get(engine.active)).has(id)) return;
+  if ((yield* Ref.get(engine.push.revoked)).has(id)) return;
+  yield* Ref.update(engine.active, (active) => new Set([...active, id]));
+  yield* wake(engine);
+});
+
+const revoke = Effect.fn("LocalEngine.revokeWorkspace")(function* (
+  engine: Engine,
+  id: string,
+  at: number,
+) {
+  yield* Ref.update(engine.push.revoked, (ids) =>
+    new Map(ids).set(id, Math.max(at, ids.get(id) ?? 0)),
+  );
+  yield* Ref.update(engine.active, (ids) => {
+    const next = new Set(ids);
+    next.delete(id);
+    return next;
+  });
+  yield* Ref.update(engine.push.health, (health) => new Map(health).set(id, 0));
+  yield* wake(engine);
+});
+
+export const Tracking = {
+  epoch,
+  markPending,
+  clearPending,
+  pending,
+  access,
+  make: makeTracking,
+  restart,
+  resume,
+  track,
+  revoke,
+} as const;

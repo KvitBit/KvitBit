@@ -216,9 +216,45 @@ describe("Edge routes: health, config, botProtection, invitations, oauthConsent,
     );
     expect(info.description).toContain("Kvitbit gives at least 90 days of public notice");
     expect(info.description).toContain('"api-key";q=600;w=60');
+    const headers = {
+      RateLimit: { $ref: "#/components/headers/RateLimit" },
+      "RateLimit-Policy": { $ref: "#/components/headers/RateLimit-Policy" },
+    };
+    const meteredError = { description: expect.stringContaining("RateLimit and RateLimit-Policy") };
+    expect(document).toMatchObject({
+      components: {
+        headers: {
+          RateLimit: { schema: { type: "string" } },
+          "RateLimit-Policy": { schema: { type: "string" } },
+        },
+      },
+      paths: {
+        "/api/v1/config": {
+          get: {
+            description: expect.stringContaining(
+              "HTTP 429 (RateLimited) with RateLimit, RateLimit-Policy and Retry-After",
+            ),
+            responses: { 200: { headers } },
+          },
+        },
+        "/api/v1/workspaces": {
+          get: {
+            responses: {
+              200: { headers },
+              429: {
+                description: expect.stringContaining("Retry-After gives the wait in seconds"),
+              },
+              426: { description: "Upgrade required" },
+            },
+          },
+        },
+        "/api/v1/invitations/{token}": { get: { responses: { 404: meteredError } } },
+        "/api/v1/registry/companies/{ico}": { get: { responses: { 422: meteredError } } },
+      },
+    });
     for (const onboarding of [
       "Kvitbit is a free personal project",
-      "sign up at `/sign-up`",
+      "[sign up](/sign-up)",
       "`/w/<workspace-slug>/settings/api-keys`",
       "`Authorization: Bearer <key>`",
       "There is no hosted write sandbox API",
@@ -667,6 +703,21 @@ describe("Edge routes: health, config, botProtection, invitations, oauthConsent,
     harness = makeHarness({
       config: { webDir: Option.some(mounts.webDir), pwaDir: Option.some(mounts.pwaDir) },
     });
+
+    const canonical = await harness.fetch("/api/v1/openapi.json");
+    const spec = await canonical.text();
+    expect(spec).toContain('"openapi":"3.1.0"');
+    for (const path of ["/openapi.json", "/.well-known/openapi.json", "/api/openapi.json"]) {
+      const response = await harness.fetch(path, { headers: { accept: "text/html" } });
+      expect(response.status).toBe(200);
+      expect(response.headers.get("content-type")).toContain("application/json");
+      expect(await response.text()).toBe(spec);
+
+      const unsupported = await harness.fetch(path, { method: "POST" });
+      expect(unsupported.status).toBe(405);
+      expect(unsupported.headers.get("allow")).toBe("GET, HEAD");
+      expect(await unsupported.json()).toMatchObject({ _tag: "MethodNotAllowed" });
+    }
 
     // Web SPA fallback on client route
     const webSpa = await harness.fetch("/w/some-ws/documents");

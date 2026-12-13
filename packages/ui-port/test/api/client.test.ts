@@ -13,6 +13,7 @@ import * as Rec from "effect/Record";
 import * as Scheduler from "effect/Scheduler";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
+import * as Stream from "effect/Stream";
 import {
   attempt,
   describeError,
@@ -34,6 +35,7 @@ import {
   layerFetch,
   runCommand,
   sessionCookie,
+  subscribeChangesWith,
 } from "../../src/api/transport";
 import { stringifyJson } from "../../src/json";
 import { hangingFetch, json, mockFetch } from "./mock-fetch";
@@ -785,4 +787,24 @@ describe("review round 4 regressions", () => {
     );
     expect(result._tag === "Ok" && result.meta).toEqual({ etag: 7, replayed: true });
   });
+});
+
+test("SSE follows the authenticated transport and decodes only wakeups", async () => {
+  const { calls, fetch } = mockFetch(
+    () =>
+      new Response(
+        ": keep-alive\n\nevent: change\ndata: {}\n\nevent: heartbeat\ndata: {}\n\nevent: reconnect\ndata: {}\n\n",
+        { headers: { "content-type": "text/event-stream; charset=utf-8" } },
+      ),
+  );
+  const events = await run(
+    Effect.flatMap(KvitbitApi, (api) => Stream.runCollect(subscribeChangesWith(api)(ws, "15.42"))),
+    fetch,
+    bearerConfig,
+  );
+  expect(calls[0]?.url.pathname).toBe(`/api/v1/workspaces/${ws}/changes/stream`);
+  expect(calls[0]?.url.searchParams.get("cursor")).toBe("15.42");
+  expect(calls[0]?.credentials).toBe("omit");
+  expect(calls[0]?.headers.get("authorization")).toBe("Bearer kvb_key1_secret");
+  expect(events).toEqual([{ _tag: "Nudge" }, { _tag: "Heartbeat" }, { _tag: "Reconnect" }]);
 });

@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { WorkspaceId } from "@kvitbit/domain/contract";
 import { UiError } from "@kvitbit/ui-port/api";
+import type { LocalChange } from "@kvitbit/ui-port/local";
 import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
 import { NativeModules } from "react-native";
@@ -100,13 +101,22 @@ test("LocalStore sends If-None-Match for 304 list caching after sync and wipes c
   });
   try {
     await runner.session((s) => s.activate("user-1"));
-    await runner.session((s) => s.sync(workspaceId));
+    const firstChange = Promise.withResolvers<LocalChange>();
+    const unsubscribe = runner.subscribe(firstChange.resolve);
+    try {
+      await runner.session((s) => s.sync(workspaceId));
+      const change = await firstChange.promise;
+      expect(change._tag).toBe("Cache");
+      expect(change.scope).toEqual({ _tag: "Workspace", userId: "user-1", workspaceId });
+    } finally {
+      unsubscribe();
+    }
 
     const snap = await runner.store((s) => s.snapshot(workspaceId));
     expect(snap._tag === "Ok" ? snap.value.priceListItems.length : -1).toBe(1);
 
     const listed = await runner.store((s) =>
-      s.list({ collection: "priceListItems", workspaceId, query: {} }),
+      s.list({ collection: "priceListItems", workspaceId, query: {}, policy: "networkFirst" }),
     );
     expect(listed._tag === "Ok" ? listed.value.source : null).toBe("notModified");
     expect(ifNoneMatchHeaders).toEqual([null, '"pl-v1"']);
@@ -116,5 +126,58 @@ test("LocalStore sends If-None-Match for 304 list caching after sync and wipes c
     expect(afterLoss._tag === "Ok" ? afterLoss.value.priceListItems.length : -1).toBe(0);
   } finally {
     await runner.dispose();
+  }
+});
+
+test("Android sends version and bearer headers on connection, catch-up and nudged pulls", async () => {
+  const requests: Headers[] = [];
+  const pulled = Promise.withResolvers<void>();
+  let connected = false;
+  using server = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    fetch(request) {
+      requests.push(request.headers);
+      const path = new URL(request.url).pathname;
+      if (Str.endsWith("/stream")(path)) {
+        connected = true;
+        const body = new ReadableStream({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode("event: change\ndata: {}\n\n"));
+          },
+        });
+        return new Response(body, { headers: { "content-type": "text/event-stream" } });
+      }
+      if (Str.endsWith("/changes")(path)) {
+        if (connected) pulled.resolve();
+        return Response.json({ changes: [], nextCursor: "0", hasMore: false, tag: "feed-v1" });
+      }
+      return Response.json(
+        Str.endsWith("/price-list-items")(path) ? [] : { items: [], nextCursor: null },
+      );
+    },
+  });
+  const appInfoModule = "KvitbitAppInfo";
+  const initial = NativeModules[appInfoModule];
+  NativeModules[appInfoModule] = { versionCode: "15" };
+  const runtime = makeSessionApiRunner({
+    origin: server.url.origin,
+    credentials: credentialsFor("token"),
+    acceptLanguage: () => "en",
+    userId: "push-user",
+  });
+  try {
+    await runtime.session((session) => session.activate("push-user"));
+    await runtime.session((session) =>
+      session.sync(WorkspaceId.make("01930000-0000-7000-8000-000000000002")),
+    );
+    await pulled.promise;
+    for (const headers of requests) {
+      expect(headers.get("x-kvitbit-app-version")).toBe(`15/${JS_API_VERSION}`);
+      expect(headers.get("authorization")).toBe("Bearer token");
+    }
+  } finally {
+    NativeModules[appInfoModule] = initial;
+    await runtime.dispose();
   }
 });

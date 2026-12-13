@@ -4,7 +4,7 @@ import type { EnSection } from "../../types";
 export const settings = {
   "settings.title": "Settings",
   "settings.readOnly": "Only owners and admins can change these settings.",
-  "settings.nav.issuingEntity": "Business details",
+  "settings.nav.issuingEntity": "Issuing entity",
   "settings.nav.taxRegime": "Tax regime",
   "settings.nav.taxProfile": "Tax profile",
   "settings.nav.bankAccounts": "Bank accounts",

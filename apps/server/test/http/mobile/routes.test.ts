@@ -649,7 +649,7 @@ describe("android releases routes", () => {
     }
   });
 
-  test("GET /api/mobile/releases/latest returns 404 when no releases exist", async () => {
+  test("GET /api/mobile/releases/latest supports an opt-in 204 when no release exists", async () => {
     const { handler, dispose } = makeWebHandler();
     try {
       const res = await handler(new Request(`${ORIGIN}/api/mobile/releases/latest`));
@@ -660,6 +660,12 @@ describe("android releases routes", () => {
         code: "NotFound",
         message: expect.any(String),
       });
+      const noRelease = await handler(
+        new Request(`${ORIGIN}/api/mobile/releases/latest?allowMissing=1`),
+      );
+      expect(noRelease.status).toBe(204);
+      expect(noRelease.headers.get("cache-control")).toBe("no-store");
+      expect(await noRelease.text()).toBe("");
       const wrongMethod = await handler(
         new Request(`${ORIGIN}/api/mobile/releases/latest`, { method: "POST" }),
       );

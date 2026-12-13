@@ -14,7 +14,7 @@ import * as Str from "effect/String";
 import { Lockup, Mark } from "../ui/brand.etsx";
 import type { Markup } from "../ui/html";
 import { Icon, type IconName } from "../ui/icons.etsx";
-import { ActionButton, Button, LinkButton } from "../ui/kit.etsx";
+import { ActionButton, Banner, Button, LinkButton } from "../ui/kit.etsx";
 import {
   SyncToasts,
   UiButton,
@@ -26,7 +26,7 @@ import {
   UiToastRegion,
 } from "../ui/sdk";
 import { buttonVariants, cn, ui } from "../ui/styles";
-import type { PageServices } from "./api";
+import type { Failure, PageServices } from "./api";
 import type { RunApi } from "./commands";
 import { copy, type Translator, textOf, translator } from "./i18n";
 import type { Intent } from "./intent";
@@ -228,10 +228,10 @@ const Breadcrumbs = ({ ctx }: { readonly ctx: PageContext }): Markup => {
                 ),
                 onSome: (route) => (
                   <a
-                    class="truncate text-on-surface-variant no-underline hover:text-on-surface hover:underline"
+                    class="grid min-h-11 min-w-11 items-center text-on-surface-variant no-underline hover:text-on-surface hover:underline md:min-h-8 md:min-w-8"
                     href={href(route)}
                   >
-                    {label}
+                    <span class="truncate">{label}</span>
                   </a>
                 ),
               })}
@@ -365,23 +365,54 @@ const ToastRegion = ({
   />
 );
 
+const SessionFailureBanner = ({
+  ctx,
+  failure,
+  send,
+}: {
+  readonly ctx: PageContext;
+  readonly failure: Failure;
+  readonly send: Send<Message>;
+}): ShellMarkup => (
+  <div class="mx-auto flex w-full max-w-7xl flex-col gap-3 px-4 pt-4 pb-2 @[768px]:px-7 @[768px]:pt-6">
+    <Banner
+      tone={failure.tag === "RateLimited" ? "warning" : "error"}
+      text={textOf(tr(ctx), failure.text)}
+      action={
+        <Button
+          {...{
+            label: tr(ctx).t("common.action.retry"),
+            onClick: send(Message.ClickedRetrySession()),
+            small: true,
+          }}
+        />
+      }
+    />
+  </div>
+);
+
+const inlineSessionFailure = (model: Model): Failure | null =>
+  model.sessionNotice ??
+  (model.session._tag === "Unavailable" && model.session.failure.tag === "RateLimited"
+    ? model.session.failure
+    : null);
+
 const PageOrSplash = ({
   model,
   ctx,
   send,
   handle,
-}: ChromeProps & { readonly handle: Html.H<Message> }): ShellMarkup =>
-  !model.waitingForSession && model.pendingNav !== null && model.session._tag === "Unavailable" ? (
-    <div class="mx-auto flex w-full max-w-7xl flex-col gap-3 px-4 pt-4 pb-8 @[768px]:px-7 @[768px]:pt-6 @[768px]:pb-12">
-      <p role="alert">{textOf(tr(ctx), model.session.failure.text)}</p>
-      <Button
-        {...{
-          label: tr(ctx).t("common.action.retry"),
-          onClick: send(Message.ClickedRetrySession()),
-        }}
-      />
-    </div>
-  ) : !model.waitingForSession ? (
+}: ChromeProps & { readonly handle: Html.H<Message> }): ShellMarkup => {
+  if (
+    !model.waitingForSession &&
+    model.pendingNav !== null &&
+    model.session._tag === "Unavailable"
+  ) {
+    return <SessionFailureBanner ctx={ctx} failure={model.session.failure} send={send} />;
+  }
+  if (model.waitingForSession) return <RouteSkeleton ctx={ctx} />;
+  const notice = inlineSessionFailure(model);
+  const page = (
     <RoutePage
       handle={handle}
       ctx={ctx}
@@ -389,9 +420,17 @@ const PageOrSplash = ({
       refresh={model.pageRefresh}
       onIntent={(intent: Intent) => Message.PageIntent({ path: model.path, intent })}
     />
-  ) : (
-    <RouteSkeleton ctx={ctx} />
   );
+  // Keep the page in the same slot when a background refresh adds or clears a notice.
+  return (
+    <div class="contents">
+      <div class="contents">
+        {notice !== null && <SessionFailureBanner ctx={ctx} failure={notice} send={send} />}
+      </div>
+      {page}
+    </div>
+  );
+};
 
 /** Share links take the shortcut only; signed-in pages get the labelled trigger. */
 const publicTrigger = (
@@ -423,7 +462,11 @@ const PublicChrome = ({
   return (
     <div class="@container flex min-h-dvh flex-col" data-slot="public">
       <header class="@container sticky top-0 z-20 flex items-center justify-between gap-2 border-b border-outline-variant bg-[color-mix(in_srgb,var(--md-sys-color-surface)_92%,transparent)] [--kb-gutter:0.75rem] px-safe pt-[calc(0.75rem+var(--kb-inset-top))] pb-3 backdrop-blur-sm @[480px]:gap-3 @[480px]:[--kb-gutter:1rem] @[768px]:[--kb-gutter:1.75rem] @[768px]:pt-[calc(0.875rem+var(--kb-inset-top))] @[768px]:pb-3.5">
-        <a class="inline-flex shrink-0 items-center" href={home} aria-label="Kvitbit">
+        <a
+          class="inline-flex min-h-11 min-w-11 shrink-0 items-center md:min-h-9 md:min-w-9"
+          href={home}
+          aria-label="Kvitbit"
+        >
           <span class="inline-flex @[500px]:hidden" data-slot="brand-mark">
             <Mark size={22} />
           </span>
@@ -431,7 +474,7 @@ const PublicChrome = ({
             <Lockup layout="horizontal" height={22} />
           </span>
         </a>
-        <div class="flex shrink-0 flex-nowrap items-center gap-1.5 @[480px]:gap-2">
+        <div class="flex min-w-0 flex-wrap items-center justify-end gap-1.5 @[480px]:gap-2">
           {[
             ...publicTrigger(model, ctx, send),
             <CompactPrefs
@@ -500,7 +543,13 @@ const PublicChrome = ({
           <Mark size={16} />
           {text(ctx.locale, "rights", { year: Number(Str.slice(0, 4)(ctx.today)) })}
         </span>
-        <nav class={ui.row} aria-label="Legal">
+        <nav
+          class={cn(
+            ui.row,
+            "[&_a]:inline-flex [&_a]:min-h-11 [&_a]:min-w-11 [&_a]:items-center md:[&_a]:min-h-8 md:[&_a]:min-w-8",
+          )}
+          aria-label="Legal"
+        >
           <a href={href({ _tag: "About" })}>{text(ctx.locale, "about")}</a>
           <a href={href({ _tag: "SiteContact" })}>{text(ctx.locale, "contact")}</a>
           <a href={href({ _tag: "Legal", page: "terms" })}>{text(ctx.locale, "terms")}</a>
@@ -508,6 +557,7 @@ const PublicChrome = ({
           <a href={href({ _tag: "DeveloperDocs", page: "developers" })}>
             {text(ctx.locale, "developers")}
           </a>
+          <a href={href({ _tag: "DeveloperDocs", page: "api" })}>REST API</a>
           <a href={href({ _tag: "AndroidDownload" })}>{text(ctx.locale, "android")}</a>
           {/* @effect/ui types omit target and rel; the spread passes them through. */}
           <a

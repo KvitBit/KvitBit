@@ -66,7 +66,7 @@ import {
 
 // --- Authentication ----------------------------------------------------------------------------
 
-const principalCaller = (principal: Principal) =>
+export const principalCaller = (principal: Principal) =>
   Caller.account({
     userId: principal.userId,
     email: principal.email,
@@ -320,6 +320,28 @@ const clientOf = (principal: Principal): ClientRef | undefined => {
   }
 };
 
+export const enterWorkspace = Effect.fnUntraced(function* (
+  workspaces: Workspaces["Service"],
+  account: Caller,
+  principal: Principal,
+  workspaceId: WorkspaceId,
+) {
+  const c = principal.credential;
+  if (c._tag !== "Session" && c.workspaceId !== workspaceId) {
+    return yield* NotFound.make({ entity: "Workspace", id: workspaceId }); // A3
+  }
+  const client = clientOf(principal);
+  const enterOptions = {
+    scopes: c._tag === "Session" ? ("all" as const) : c.scopes,
+    channel: principal.channel,
+  };
+  return yield* workspaces.enter(
+    account,
+    workspaceId,
+    client === undefined ? enterOptions : { ...enterOptions, client },
+  );
+});
+
 /** Section 2.3 steps 3: rule A3, then `Workspaces.enter` replaces the Account caller. */
 const WorkspaceMemberLive = Layer.effect(
   WorkspaceMember,
@@ -334,21 +356,8 @@ const WorkspaceMemberLive = Layer.effect(
         if (Option.isNone(workspaceId)) {
           return yield* NotFound.make({ entity: "Workspace", id: raw });
         }
-        const c = principal.credential;
-        if (c._tag !== "Session" && c.workspaceId !== workspaceId.value) {
-          return yield* NotFound.make({ entity: "Workspace", id: workspaceId.value }); // A3
-        }
-        const client = clientOf(principal);
-        const enterOptions = {
-          scopes: c._tag === "Session" ? ("all" as const) : c.scopes,
-          channel: principal.channel,
-        };
         const account = yield* RequestCaller;
-        const member = yield* workspaces.enter(
-          account,
-          workspaceId.value,
-          client === undefined ? enterOptions : { ...enterOptions, client },
-        );
+        const member = yield* enterWorkspace(workspaces, account, principal, workspaceId.value);
         return yield* Effect.provideService(handler, RequestCaller, member);
       }),
     );

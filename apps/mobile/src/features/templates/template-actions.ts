@@ -385,7 +385,7 @@ function useTemplateBodyAutosave(params: {
   const { api, workspaceId, templateId, loadedRef, formRef, remote, setFieldErrors } = params;
   const adapter = useMemo<WriteAdapter<TemplateInput | null>>(
     () => ({
-      write: (payload): Effect.Effect<AutosaveAdapterResult> =>
+      write: (payload, isCurrent): Effect.Effect<AutosaveAdapterResult> =>
         Effect.gen(function* () {
           const loaded = loadedRef.current;
           if (templateId === null || loaded === null || payload === null) {
@@ -403,7 +403,7 @@ function useTemplateBodyAutosave(params: {
           if (result._tag === "Err") return autosaveOutcomeFromError(result.error);
           const updated = decodeTemplate(result.value);
           if (updated !== null) loadedRef.current = updated;
-          remote.set(result.value);
+          if (isCurrent()) remote.set(result.value);
           return { _tag: "Confirmed" };
         }),
     }),
@@ -413,9 +413,9 @@ function useTemplateBodyAutosave(params: {
   return useAutosave<TemplateInput | null>({
     adapter,
     getPayload: () => buildTemplateInput(formRef.current).input,
-    validate: () => {
+    validate: (mounted) => {
       const { input, errors } = buildTemplateInput(formRef.current);
-      setFieldErrors(errors);
+      if (mounted) setFieldErrors(errors);
       return { valid: input !== null };
     },
   });
@@ -432,7 +432,7 @@ function useTemplateScheduleAutosave(params: {
   const { api, workspaceId, templateId, loadedRef, scheduleFormRef, remote } = params;
   const adapter = useMemo<WriteAdapter<SchedulePayload | null>>(
     () => ({
-      write: (payload): Effect.Effect<AutosaveAdapterResult> =>
+      write: (payload, isCurrent): Effect.Effect<AutosaveAdapterResult> =>
         Effect.gen(function* () {
           const loaded = loadedRef.current;
           if (templateId === null || loaded === null || payload === null) {
@@ -450,7 +450,7 @@ function useTemplateScheduleAutosave(params: {
           if (result._tag === "Err") return autosaveOutcomeFromError(result.error);
           const updated = decodeTemplate(result.value);
           if (updated !== null) loadedRef.current = updated;
-          remote.set(result.value);
+          if (isCurrent()) remote.set(result.value);
           return { _tag: "Confirmed" };
         }),
     }),

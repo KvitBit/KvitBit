@@ -544,6 +544,20 @@ describe("Workspace Onboarding Wizard (Screen 07)", () => {
     const cs = await renderPath("/onboarding", { locale: "cs", session: signedIn });
     expect(cs.html).toContain('data-slot="onboarding"');
     expect(cs.html).toContain("ARES");
+    for (const id of [
+      "onb-ico",
+      "onb-legal-name",
+      "onb-ws-name",
+      "onb-slug",
+      "onb-dic",
+      "onb-street",
+      "onb-city",
+      "onb-postal",
+      "onb-legal-form",
+      "onb-register",
+    ]) {
+      expect(cs.html).toContain(`for="${id}"`);
+    }
 
     const step4En = await renderPath("/onboarding?step=4", { locale: "en", session: signedIn });
     expect(step4En.html).toContain('data-slot="series-ledger"');

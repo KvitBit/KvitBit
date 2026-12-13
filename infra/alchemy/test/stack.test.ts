@@ -58,6 +58,7 @@ import {
 import { validateDeployPreflight } from "../src/deploy-preflight";
 import { type PlainEnvVar, runnerPlainEnv, serverPlainEnv, serverSecretEnv } from "../src/env";
 import { makeConvergence } from "../src/release/convergence";
+import { DirectDatabaseBinding } from "../src/release/replay-config";
 import { declareReleaseAdoption } from "../src/resources/adoption";
 import {
   declareKvitbitEdge,
@@ -1567,7 +1568,9 @@ describe("Foundation resources", () => {
       grants,
       (g) => g.secretId === "kvitbit-prod-runner-database-url-unpooled",
     );
-    expect(Arr.map(runnerUnpooledGrants, (g) => g.workload)).toEqual(["runner"]);
+    expect(Arr.map(runnerUnpooledGrants, (g) => g.workload)).toEqual(["runner", "server"]);
+    expect(serverEnvSecretNames).toContain("SERVER_DATABASE_URL_DIRECT");
+    expect(runnerSecretNames).not.toContain("SERVER_DATABASE_URL_DIRECT");
   });
 
   test("constructs the full Alchemy stack with real Output proxies without coercion errors and wires explicit DAG dependencies", async () => {
@@ -1656,7 +1659,7 @@ describe("Foundation resources", () => {
         "SecretAccess-kvitbit-prod-better-auth-secret-server",
       ]),
     );
-    expect(serverUpstreams).not.toContain(
+    expect(serverUpstreams).toContain(
       "SecretAccess-kvitbit-prod-runner-database-url-unpooled-server",
     );
 
@@ -2865,7 +2868,8 @@ describe("Cloud Run server service", () => {
     ]) {
       expect(secretNames).toContain(requiredSecret);
     }
-    // S5: Cloud Run server never receives runner direct-connection credentials
+    // S5 reserves the direct connection on Cloud Run for LISTEN.
+    expect(secretNames).toContain("SERVER_DATABASE_URL_DIRECT");
     expect(secretNames).not.toContain("DATABASE_URL_UNPOOLED");
   });
 });
@@ -3032,6 +3036,38 @@ describe("Pure-Alchemy Edge (Cloud Armor + Cloud CDN + Token Log Exclusion)", ()
     expect(tokenRoutePatterns.length).toBeGreaterThanOrEqual(7);
   });
 });
+
+test.each(["runner-only", "shared"] as const)(
+  "replays the %s database binding without deleting shared IAM",
+  async (binding) => {
+    const stack = Stack.Stack(
+      KVITBIT_STACK_NAME,
+      { state: State.inMemoryState(), providers: Layer.empty },
+      declareKvitbitStack(sampleProdConfig()).pipe(Effect.orDie),
+    );
+    const { resources } = await Effect.scoped(stack).pipe(
+      Effect.provideService(Stage, "prod"),
+      Effect.provideService(DirectDatabaseBinding, binding),
+      Effect.runPromise,
+    );
+    expect(
+      resources["SecretAccess-kvitbit-prod-runner-database-url-unpooled-server"],
+    ).toBeDefined();
+    const direct = expect.objectContaining({ name: "SERVER_DATABASE_URL_DIRECT" });
+    expect(resources["KvitbitServer"]?.Props).toMatchObject({
+      template: {
+        containers: [
+          {
+            env:
+              binding === "shared"
+                ? expect.arrayContaining([direct])
+                : expect.not.arrayContaining([direct]),
+          },
+        ],
+      },
+    });
+  },
+);
 
 describe("Pure-Alchemy Cloud DNS", () => {
   const compile = (config: KvitbitStackConfig, manageResend = false, servingEdge = config.edge) =>
@@ -3679,7 +3715,37 @@ describe("Cloud Monitoring", () => {
       KvitbitServer: { serviceId: "kvitbit-prod-server" },
       MonitoringEmail: { name: channel },
       MonitoringReadinessCheck: { resourceId: "kvitbit-ready-123" },
+      DependencyFailures: { metricId: "kvitbit-prod-dependency-failures" },
     };
+    expect(
+      await resolveOutputs(configured.resources["DependencyFailures"]?.Props, upstream),
+    ).toMatchObject({
+      metricId: "kvitbit-prod-dependency-failures",
+      filter:
+        'resource.type="cloud_run_revision" AND resource.labels.service_name="kvitbit-prod-server" AND severity=ERROR AND jsonPayload.annotations.event="dependency_unavailable" AND jsonPayload.annotations.dependency:*',
+      labelExtractors: { dependency: "EXTRACT(jsonPayload.annotations.dependency)" },
+    });
+    expect(
+      await resolveOutputs(configured.resources["MonitoringDependencyFailures"]?.Props, upstream),
+    ).toMatchObject({
+      notificationChannels: [channel],
+      condition: {
+        conditionThreshold: {
+          filter:
+            'metric.type="logging.googleapis.com/user/kvitbit-prod-dependency-failures" AND resource.type="cloud_run_revision"',
+          aggregations: [
+            {
+              alignmentPeriod: "1200s",
+              perSeriesAligner: "ALIGN_SUM",
+              crossSeriesReducer: "REDUCE_SUM",
+              groupByFields: ["metric.label.dependency"],
+            },
+          ],
+          comparison: "COMPARISON_GT",
+          thresholdValue: 2,
+        },
+      },
+    });
     const denominatorFilter =
       'metric.type="run.googleapis.com/request_count" AND resource.type="cloud_run_revision" AND resource.label.service_name="kvitbit-prod-server"';
     const aggregations = [

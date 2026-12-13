@@ -123,7 +123,10 @@ const fillForeignContact = async (page: Page, contact: ForeignContact) => {
   await page.locator("#contact-postal").fill(contact.postalCode);
   await page.locator("#contact-country").fill(contact.country);
   await page.locator("#contact-email-0").fill(contact.email);
-  await selectUiOption(page.locator("#contact-def-currency"), "EUR");
+  const currency = page.locator("#contact-def-currency");
+  await expect(currency).toBeHidden();
+  await page.getByTestId("contact-advanced-overrides").locator("summary").click();
+  await selectUiOption(currency, "EUR");
 };
 
 interface PriceItemInput {
@@ -222,6 +225,44 @@ const stubRemoteCards = async (page: Page, adoptedContactId: string) => {
 };
 
 test.describe("Group 6: Contacts (live ARES), Address Books & Price List", () => {
+  test("6.2 both tabs follow external commits through one workspace stream", async ({
+    browser,
+  }) => {
+    await withSession(browser, "push", async ({ ws, page, user }) => {
+      const sibling = await page.context().newPage();
+      const streamPath = `/api/v1/workspaces/${ws.id}/changes/stream`;
+      const connected = page.waitForResponse(
+        (response) => new URL(response.url()).pathname === streamPath && response.status() === 200,
+      );
+      await page.goto(contactsPath(ws.slug), { waitUntil: "domcontentloaded" });
+      await connected;
+      await sibling.goto(contactsPath(ws.slug), { waitUntil: "domcontentloaded" });
+      for (const tab of [page, sibling]) {
+        await expect(tab.getByText("No contacts yet", { exact: true })).toBeVisible();
+      }
+      // A second activation may close and replace the first stream.
+      await expect
+        .poll(() =>
+          page.evaluate(async (id) => {
+            const { held } = await navigator.locks.query();
+            return held?.filter(
+              ({ name }) => name?.startsWith("sse:kvitbit-web:") && name.endsWith(`:${id}`),
+            ).length;
+          }, ws.id),
+        )
+        .toBe(1);
+      // A separate API client cannot notify either tab through the local outbox.
+      const added = await bootstrapContact(user, ws.id, env, "push");
+      await Promise.all(
+        [page, sibling].map((tab) =>
+          expect(tab.getByText(added.name, { exact: true }).first()).toBeVisible({
+            timeout: 10_000,
+          }),
+        ),
+      );
+    });
+  });
+
   test("6.1 W21 live ARES lookup fills and saves a Czech contact; an invalid IČO shows an error", async ({
     browser,
   }) => {
@@ -298,6 +339,7 @@ test.describe("Group 6: Contacts (live ARES), Address Books & Price List", () =>
         await page.getByRole("link", { name: "Edit", exact: true }).click();
         await expect(page.locator("#contact-name")).toHaveValue(acme.name);
         await expect(page.locator("#contact-country")).toHaveValue(acme.country);
+        await page.getByTestId("contact-advanced-overrides").locator("summary").click();
         await expect(page.locator("#contact-def-currency ui-select-trigger button")).toContainText(
           "EUR",
         );

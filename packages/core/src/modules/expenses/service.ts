@@ -264,6 +264,7 @@ const resolveSupplier = (
           name: ref.manual.name,
           ico: ref.manual.ico ?? null,
           dic: ref.manual.dic ?? null,
+          country: ref.manual.country ?? null,
         });
 
 /** Applies the given fields onto `base` (absent keys keep, null clears). */

@@ -77,6 +77,9 @@ describe("AdaptiveWorkspaceNav", () => {
       const pane = findAll<PaneProps>(tree, "SafeAreaView")[0];
       expect(pane?.props.edges).toEqual(["top", "left", "bottom"]);
       expect(pane?.props.className).not.toMatch(FIXED_WIDTH);
+      for (const item of findAll<PaneProps>(tree, "Pressable")) {
+        expect(item.props.className).toContain("min-h-12");
+      }
       const width = mode === "rail" ? "w-20" : "w-55";
       expect(findAll<PaneProps>(tree, "View")[0]?.props.className).toContain(width);
     },

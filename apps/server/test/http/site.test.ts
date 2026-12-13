@@ -136,6 +136,7 @@ const endpoints = [
   ["/.well-known/api-catalog", "application/linkset+json"],
   ["/.well-known/ai-catalog.json", "application/ai-catalog+json"],
   ["/mcp/server-card", "application/mcp-server-card+json"],
+  ["/.well-known/mcp.json", "application/json"],
   ["/.well-known/mcp/server-card.json", "application/mcp-server-card+json"],
   ["/.well-known/agent-skills/index.json", "application/json"],
   [skillPath, "text/markdown"],
@@ -208,6 +209,9 @@ test("publishes when to use Kvitbit and how to connect in both discovery files",
       Arr.map(["/llms.txt", "/llms-full.txt"], async (path) => (await request(path)).text()),
     );
     for (const discovery of discoveryFiles) {
+      for (const path of ["/developers", "/docs/api", "/docs/mcp", "/docs/cli"]) {
+        expect(discovery).toContain(`](${origin}${path})`);
+      }
       const [, whenToUse = ""] = Str.split(discovery, "## When to use Kvitbit\n");
       const [section] = Str.split(whenToUse, "\n## ");
       for (const guidance of [
@@ -227,10 +231,27 @@ test("publishes when to use Kvitbit and how to connect in both discovery files",
     }
   }));
 
+test("registration aliases lead to the canonical sign-up form", () =>
+  withSite("production", async (request) => {
+    for (const alias of ["/register", "/signup"]) {
+      const response = await request(`${alias}?next=https://other.example`, { redirect: "manual" });
+      expect(response.status).toBe(308);
+      expect(response.headers.get("location")).toBe("/sign-up");
+      expect((await request(alias, { method: "HEAD" })).status).toBe(308);
+    }
+    expect((await request("/sign-up")).status).toBe(200);
+  }));
+
 const onboardingFacts = [
   "Kvitbit is a free personal project",
   "no pricing tiers, no sales form, and no paid plan",
   `[Sign up](${origin}/sign-up)`,
+  "POST /api/v1/workspaces/{workspaceId}/api-keys",
+  `[OAuth server metadata](${origin}/.well-known/oauth-authorization-server)`,
+  `[dynamic client registration](${origin}/api/auth/oauth2/register)`,
+  "invalid_client_metadata",
+  "[local sandbox readiness](http://localhost:8080/readyz)",
+  "[local sign-up](http://localhost:8080/sign-up)",
   "`/onboarding`",
   "Workspace Settings → API keys (`/w/<workspace-slug>/settings/api-keys`",
   "Workspace owners and admins create keys from a signed-in session",
@@ -446,6 +467,8 @@ test("public pages negotiate Markdown and publish route metadata", () =>
   withSite("production", async (request) => {
     for (const [index, path] of pages.entries()) {
       const html = await request(path);
+      expect(html.status).toBe(200);
+      expect(html.headers.has("x-robots-tag")).toBe(false);
       expect(html.headers.get("vary")).toBe("Accept");
       expect(html.headers.get("origin-trial")).toBe("abc=, def==");
       expect(html.headers.get("link")).toContain(`<${origin}${path}>; rel="canonical"`);
@@ -494,6 +517,7 @@ test("public pages negotiate Markdown and publish route metadata", () =>
     }
   }));
 
+const keywordsPattern = /<meta name="keywords" content="([^"]+)">/;
 const jsonLdPattern = /<script type="application\/ld\+json">([\s\S]*?)<\/script>/;
 const JsonLdGraph = Schema.Struct({
   "@context": Schema.Literal("https://schema.org"),
@@ -524,21 +548,24 @@ const expectedOrganization = {
 test("homepage has a descriptive title and WebApplication JSON-LD for a free app", () =>
   withSite("production", async (request) => {
     const body = await (await request("/")).text();
-    expect(body).toContain("<title>Invoicing for Czech IT professionals · Kvitbit</title>");
+    expect(body).toContain("<title>Czech invoicing and expense management · Kvitbit</title>");
     expect(body).toContain(
-      '<meta property="og:title" content="Invoicing for Czech IT professionals · Kvitbit">',
+      '<meta property="og:title" content="Czech invoicing and expense management · Kvitbit">',
     );
     expect(await (await request("/index.md")).text()).toStartWith("# Kvitbit\n");
+    const keywords = keywordsPattern.exec(body)?.[1] ?? "";
+    expect(keywords).toStartWith("Czech invoicing, expense management, ");
+    expect(keywords).toContain("QR Platba");
     expect(await jsonLd(body)).toEqual({
       "@context": "https://schema.org",
       "@graph": [
         {
-          "@type": "WebApplication",
+          "@type": ["SoftwareApplication", "WebApplication"],
           name: "Kvitbit",
-          description: expect.stringContaining("invoicing"),
+          description: expect.stringContaining("Czech invoicing and expense management"),
           url: `${origin}/`,
           image: `${origin}/assets/brand/web/og-image.png`,
-          keywords: expect.stringContaining("QR Platba"),
+          keywords,
           publisher: { "@id": `${origin}/#organization` },
           applicationCategory: "BusinessApplication",
           operatingSystem: "Web, Android",
@@ -549,6 +576,30 @@ test("homepage has a descriptive title and WebApplication JSON-LD for a free app
     });
     const docs = await jsonLd(await (await request("/docs/mcp")).text());
     expect(graphNode(docs, "TechArticle")).not.toHaveProperty("offers");
+  }));
+
+test("the developer portal and REST reference describe the same API", () =>
+  withSite("production", async (request) => {
+    for (const [path, title] of [
+      ["/developers", "Kvitbit API documentation and developer guides"],
+      ["/docs/api", "Kvitbit REST API reference"],
+    ] as const) {
+      const body = await (await request(path)).text();
+      expect(body).toContain(`<title>${title}</title>`);
+      expect(body).toContain(`<meta property="og:title" content="${title}">`);
+      expect(body).toContain(`<meta property="og:url" content="${origin}${path}">`);
+      expect(graphNode(await jsonLd(body), "TechArticle")).toMatchObject({
+        headline: title,
+        url: origin + path,
+        inLanguage: "en",
+        about: {
+          "@type": "WebAPI",
+          name: "Kvitbit REST API",
+          url: `${origin}/api/v1`,
+          documentation: `${origin}/docs/api`,
+        },
+      });
+    }
   }));
 
 test("every public page publishes the project Organization without a legal entity", () =>
@@ -634,7 +685,7 @@ test("homepage social metadata survives the SSR title splice", () =>
       expect(body).toContain('<html lang="en"');
       expect(Str.match(/<title\b/g)(body).pipe(Option.getOrUndefined)).toHaveLength(1);
       expect(body).toContain(
-        "<title data-eui>Invoicing for Czech IT professionals · Kvitbit</title>",
+        "<title data-eui>Czech invoicing and expense management · Kvitbit</title>",
       );
       expect(body).toContain(`<link rel="canonical" href="${origin}/">`);
       expect(body).toContain(`<meta property="og:image" content="${origin}${siteImage.path}">`);
@@ -643,7 +694,7 @@ test("homepage social metadata survives the SSR title splice", () =>
     origin,
     `export const renderSsr = async () => ({
       html: "<main>landing</main>",
-      head: "<title data-eui>Invoicing for Czech IT professionals · Kvitbit</title>",
+      head: "<title data-eui>Czech invoicing and expense management · Kvitbit</title>",
       hydration: "{}",
       locale: "en",
       style: "elegant",
@@ -728,10 +779,16 @@ test("only production advertises public URLs and private routes opt out of index
   });
 });
 
-test("both server card URLs support cross-origin conditional requests", () =>
+const serverCardPaths = [
+  "/mcp/server-card",
+  "/.well-known/mcp/server-card.json",
+  "/.well-known/mcp.json",
+] as const;
+
+test("all server card URLs support cross-origin conditional requests", () =>
   withSite("production", async (request) => {
     await Promise.all(
-      Arr.map(["/mcp/server-card", "/.well-known/mcp/server-card.json"], async (path) => {
+      Arr.map(serverCardPaths, async (path) => {
         const client = "https://agent.example";
         const response = await request(path, { headers: { origin: client } });
         expect(response.headers.get("access-control-allow-origin")).toBe("*");
@@ -777,7 +834,6 @@ const cardFields = Schema.decodeUnknownEffect(
     ),
   }),
 );
-const serverCardPaths = ["/mcp/server-card", "/.well-known/mcp/server-card.json"] as const;
 const between = (value: string, min: number, max: number) =>
   value.length >= min && value.length <= max;
 
@@ -849,10 +905,14 @@ test("server cards carry a strong ETag and answer If-None-Match with 304", () =>
     expect(etags.size).toBe(1);
   }));
 
-test("robots.txt lets crawlers fetch the server card while /mcp stays disallowed", () =>
+test("robots.txt allows public discovery documents within restricted paths", () =>
   withSite("production", async (request) => {
     const robots = await (await request("/robots.txt")).text();
+    expect(robots).toContain("Disallow: /api/\n");
+    expect(robots).toContain("Allow: /api/v1/openapi.json\n");
+    expect(robots).toContain("Allow: /api/openapi.json\n");
     expect(robots).toContain("Allow: /mcp/server-card\n");
+    expect(robots).not.toContain("Disallow: /.well-known");
     expect(robots).toContain("Disallow: /mcp\n");
   }));
 
@@ -1085,3 +1145,14 @@ test("/android HTML exposes the latest APK link for Obtainium when a release is 
     );
   }
 });
+
+test("/android SSR receives an empty release when mobile storage is absent", () =>
+  withSite(
+    "development",
+    async (request) => {
+      const html = await (await request("/android")).text();
+      expect(html).toContain('{"_tag":"AndroidRelease","release":null}');
+    },
+    origin,
+    `export const renderSsr = async ({ initialData }) => ({ html: "", head: "", hydration: JSON.stringify(initialData), locale: "en", style: "light" });`,
+  ));

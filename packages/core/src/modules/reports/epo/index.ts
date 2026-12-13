@@ -13,11 +13,12 @@ import type {
   TaxProfile,
   TaxSubjectType,
 } from "@kvitbit/domain/contract";
-import { Invalid, TAX_FILING_TYPES } from "@kvitbit/domain/contract";
+import { compatibleWorkplace, Invalid, TAX_FILING_TYPES } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
+import * as Struct from "effect/Struct";
 import { profit, regimeOn } from "../compute";
 import type { ReportDocument, ReportExpense, ReportTaxpayer, TaxRegimePeriod } from "../source";
 import { correctionIssues, correctionOf, isDeltaFiling, triggerWarnings } from "./correction";
@@ -66,8 +67,15 @@ const periodIssues = (q: TaxExportQuery): ReadonlyArray<QueryIssue> => {
 
 const optionIssues = (q: TaxExportQuery): ReadonlyArray<QueryIssue> => {
   const issues: Array<QueryIssue> = [];
-  if (q.workplace !== undefined && !WORKPLACE.test(q.workplace)) {
+  if (
+    q.workplace !== undefined &&
+    !(q.form === "DPFDP7" && q.workplace === "") &&
+    !WORKPLACE.test(q.workplace)
+  ) {
     issues.push({ path: "workplace", reason: "four_digits" });
+  }
+  if (compatibleWorkplace({ office: q.office, code: q.workplace }) !== q.workplace) {
+    issues.push({ path: "workplace", reason: "office_mismatch" });
   }
   if (q.filingType !== undefined && !TAX_FILING_TYPES[q.form].includes(q.filingType)) {
     issues.push({ path: "filingType", reason: "not_supported" });
@@ -108,7 +116,7 @@ export const resolveTaxQuery = Effect.fn("resolveTaxQuery")(function* (q: TaxExp
     form: q.form,
     period: periodOf(q),
     office: q.office,
-    workplace: q.workplace,
+    workplace: q.workplace === "" ? undefined : q.workplace,
     subjectType: q.subjectType ?? "F",
     filingType,
     expenseMode: q.expenseMode ?? "flat_60",
@@ -134,7 +142,13 @@ export const withProfileDefaults = ({
     ? query
     : {
         ...query,
-        workplace: request.workplace ?? profile.workplaceCode,
+        workplace:
+          request.workplace === ""
+            ? undefined
+            : (request.workplace ??
+              (profile.officeCode === undefined || profile.officeCode === request.office
+                ? compatibleWorkplace({ office: request.office, code: profile.workplaceCode })
+                : undefined)),
         expenseMode: request.expenseMode ?? profile.defaultExpenseMode ?? query.expenseMode,
       };
 
@@ -272,6 +286,7 @@ export const buildTaxExport = (
       },
       filename: taxExportFilename(ctx.query),
       summary: result.summary,
+      ...Struct.pick(result, ["dphdp3Rows", "dphdp3Purchases", "dphkh1A2"]),
       warnings,
       blocked: EffectArray.some(warnings, (w) => w.severity === "error"),
       taxProfile: result.taxProfile,

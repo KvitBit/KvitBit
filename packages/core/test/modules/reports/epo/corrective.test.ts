@@ -235,6 +235,16 @@ describe("DPHDP3 dodatečné", () => {
       odp_sum_nar: "-84",
     });
     expect(single(xml)("Veta6")).toEqual({ dan_zocelk: "-60", odp_zocelk: "-84", dano: "24" });
+    expect(EffectArray.map(view.dphdp3Rows ?? [], (f) => [f.row, f.valueCzk])).toEqual([
+      [2, "-500"],
+      [2, "-60"],
+      [40, "-400"],
+      [40, "-84"],
+      [46, "-84"],
+      [62, "-60"],
+      [63, "-84"],
+      [66, "24"],
+    ]);
     expect(records(xml)("VetaR")).toEqual([
       { kod_sekce: "D", poradi: "1", t_prilohy: "Chybně uplatněný odpočet." },
     ]);
@@ -268,6 +278,10 @@ describe("DPHDP3 dodatečné", () => {
       }),
     });
     expect(blocking(same.view)).toEqual(["discovery_date_invalid", "no_changes"]);
+    expect(same.view.dphdp3Purchases).toBeUndefined();
+    expect(same.view.dphdp3Rows).toEqual([
+      { row: 66, record: "Veta6", column: "total", attribute: "dano", valueCzk: "0" },
+    ]);
   });
 
   test("blocks earlier filings that are unreadable, foreign or not one baseline", () => {
@@ -452,6 +466,36 @@ describe("DPHSHV následné", () => {
     expect(view.blocked).toBe(false);
   });
 
+  test("cancelling all earlier rows is a change even with no current sales", () => {
+    const result = vatExport({
+      form: "DPHSHV",
+      filingType: "N",
+      documents: [],
+      correction: { previousFilings: [filedR] },
+    });
+    expect(result.errors).toEqual([]);
+    expect(rowsOf(result.xml)).toHaveLength(3);
+    expect(codes(result.view)).not.toContain("no_activity");
+  });
+
+  test("distinct filing dates order successive corrections even when uploaded backwards", () => {
+    const corrected = (amount: string, previousFilings: ReadonlyArray<string>) =>
+      vatExport({
+        form: "DPHSHV",
+        filingType: "N",
+        documents: [goods(1, "DE123456789", amount)],
+        correction: { previousFilings },
+      });
+    const first = corrected("1100", [filedR]).xml;
+    const second = EffectString.replace(
+      "08.12.2026",
+      "09.12.2026",
+    )(corrected("1200", [filedR, first]).xml);
+    const same = corrected("1200", [filedR, second, first]);
+    expect(blocking(same.view)).toEqual(["no_changes"]);
+    expect(codes(same.view)).not.toContain("previous_filing_order");
+  });
+
   test("replays earlier následné filings in filing order", () => {
     const filedN = vatExport({
       form: "DPHSHV",
@@ -600,6 +644,12 @@ describe("DPFDP7 dodatečné", () => {
     expect(at("<VetaR")).toBeGreaterThan(at("<VetaT"));
     expect(summaryOf(result.view)["tax_difference"]).toBe("-10840");
     expect(codes(result.view)).toContain("dpfo_difference_provisional");
+    expect(codes(result.view)).not.toContain("supplementary_reason_missing");
+  });
+
+  test("a higher tax with no loss change needs no supplementary reason", () => {
+    const result = dpfo("500000", "100000", { discoveredOn: DISCOVERED, lastKnownTax: 20000 });
+    expect(summaryOf(result.view)["tax_difference"]).toBe("9160");
     expect(codes(result.view)).not.toContain("supplementary_reason_missing");
   });
 

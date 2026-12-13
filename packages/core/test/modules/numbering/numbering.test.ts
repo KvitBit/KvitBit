@@ -9,6 +9,7 @@ import {
   NumberingSeriesId,
 } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
+import * as Cause from "effect/Cause";
 import type * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -66,6 +67,7 @@ type SeriesRepo = Context.Service.Shape<typeof NumberingSeriesRepo>;
 
 /** The memory repo with hooks, to replay READ COMMITTED interleavings the memory store serializes. */
 const hookedLayer = (hooks: {
+  update?: SeriesRepo["update"];
   findDefault?: (
     real: ReturnType<SeriesRepo["findDefault"]>,
   ) => ReturnType<SeriesRepo["findDefault"]>;
@@ -81,6 +83,7 @@ const hookedLayer = (hooks: {
         Effect.map(NumberingSeriesRepo, (repo) =>
           NumberingSeriesRepo.of({
             ...repo,
+            update: hooks.update ?? repo.update,
             findDefault: (ws, kind) => {
               const real = repo.findDefault(ws, kind);
               return hooks.findDefault?.(real) ?? real;
@@ -635,6 +638,130 @@ describe("NumberingSeries.override (D4)", () => {
 
 describe("NumberingSeries typed error propagation", () => {
   const storeDown = StoreUnavailable.make({ cause: "db_down" });
+
+  const outage = () => Effect.fail(storeDown);
+
+  test("the memory repository preserves table outages on reads and locks", async () => {
+    const exit = await runTest(
+      member("owner"),
+      Effect.gen(function* () {
+        const tables = yield* MemoryTables;
+        const store = yield* CoreStore;
+        const broken = MemoryTables.of({
+          collection: (def) => ({
+            ...tables.collection(def),
+            get: outage,
+            lock: outage,
+            findUnique: outage,
+            list: outage,
+          }),
+        });
+        const id = NumberingSeriesId.make("01900000-0000-7000-8000-000000000099");
+        return yield* Effect.gen(function* () {
+          const repo = yield* NumberingSeriesRepo;
+          return {
+            get: yield* Effect.flip(repo.get(WORKSPACE_A, id)),
+            lock: yield* Effect.flip(store.transaction(repo.lock(WORKSPACE_A, id))),
+            findDefault: yield* Effect.flip(repo.findDefault(WORKSPACE_A, "invoice")),
+            list: yield* Effect.flip(repo.list(WORKSPACE_A)),
+          };
+        }).pipe(
+          Effect.provide(NumberingSeriesRepoMemory),
+          Effect.provideService(MemoryTables, broken),
+        );
+      }),
+    );
+    expect(exit).toEqual(
+      Exit.succeed({ get: storeDown, lock: storeDown, findDefault: storeDown, list: storeDown }),
+    );
+  });
+
+  test("failed default demotion and series edits leave the original series intact", async () => {
+    const exit = await scenario(
+      (s, tx) =>
+        Effect.gen(function* () {
+          const original = yield* tx(create(s, "A-YYYY-NNNN"));
+          const demote = yield* Effect.flip(tx(create(s, "B-YYYY-NNNN", { isDefault: true })));
+          const edit = yield* Effect.flip(tx(create(s, "C-YYYY-NNNN", { id: original.id })));
+          return { original, demote, edit, rows: yield* s.list(WORKSPACE_A, TODAY) };
+        }),
+      hookedLayer({ update: outage }),
+    );
+    if (Exit.isFailure(exit)) throw Cause.squash(exit.cause);
+    expect(exit.value.demote).toEqual(storeDown);
+    expect(exit.value.edit).toEqual(storeDown);
+    expect(exit.value.rows).toEqual([exit.value.original]);
+  });
+
+  test("a store outage on retry after a default index race remains a typed failure", async () => {
+    let attempts = 0;
+    const layer = hookedLayer({
+      insert: () =>
+        ++attempts === 1
+          ? Effect.fail(
+              UniqueViolation.make({
+                collection: "numbering_series",
+                constraint: DEFAULT_PER_KIND,
+              }),
+            )
+          : outage(),
+    });
+    const exit = await scenario((s, tx) => Effect.flip(tx(create(s, "YYYY-NNNN"))), layer);
+    expect(exit).toEqual(Exit.succeed(storeDown));
+    expect(attempts).toBe(2);
+  });
+
+  test("unavailable counters and reservations abort configuration, allocation and override", async () => {
+    const exit = await runTest(
+      member("owner"),
+      Effect.gen(function* () {
+        const store = yield* CoreStore;
+        const real = yield* NumberingSeries;
+        const tx = store.transaction;
+        const original = yield* tx(create(real, "A-YYYY-NNNN"));
+        const withStore = (overrides: Partial<CoreStoreShape>) =>
+          NumberingSeries.pipe(
+            Effect.provide(Layer.fresh(NumberingSeriesLive)),
+            Effect.provideService(CoreStore, { ...store, ...overrides }),
+          );
+        const reads = yield* withStore({ counters: { ...store.counters, peek: outage } });
+        const list = yield* Effect.flip(reads.list(WORKSPACE_A, TODAY));
+        const writes = yield* withStore({ counters: { ...store.counters, set: outage } });
+        const configure = yield* create(writes, "B-YYYY-NNNN", { nextNumber: 9 }).pipe(
+          tx,
+          Effect.flip,
+        );
+        yield* tx(ensureDocumentRow(WORKSPACE_A, doc(1)));
+        const reservations = yield* withStore({
+          reservations: { ...store.reservations, tryReserve: outage },
+        });
+        const automatic = yield* allocate(reservations, original.id, 1).pipe(tx, Effect.flip);
+        const manual = yield* reservations
+          .override({
+            workspaceId: WORKSPACE_A,
+            kind: "invoice",
+            documentId: doc(1),
+            number: "MANUAL-1",
+          })
+          .pipe(tx, Effect.flip);
+        const rows = yield* real.list(WORKSPACE_A, TODAY);
+        const retry = yield* tx(allocate(real, original.id, 1));
+        return { list, configure, automatic, manual, original, rows, retry };
+      }).pipe(
+        Effect.provide(NumberingSeriesLive.pipe(Layer.provideMerge(NumberingSeriesRepoMemory))),
+      ),
+    );
+    if (Exit.isFailure(exit)) throw Cause.squash(exit.cause);
+    const { rows, original, retry, ...errors } = exit.value;
+    expect(errors).toEqual({
+      list: storeDown,
+      configure: storeDown,
+      automatic: storeDown,
+      manual: storeDown,
+    });
+    expect(rows).toEqual([original]);
+    expect(retry).toBe(original.nextNumber);
+  });
 
   test("override rejects invalid number strings with Invalid", async () => {
     const exit = await scenario((s, tx) =>

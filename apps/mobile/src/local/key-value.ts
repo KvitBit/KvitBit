@@ -12,14 +12,22 @@ import * as Option from "effect/Option";
 const PREFIX = "kvitbit-native:kv:local:";
 const sessionMemory = new Map<string, string>();
 
+const readLocal = (key: string) =>
+  Effect.tryPromise({
+    try: () => AsyncStorage.getItem(`${PREFIX}${key}`),
+    catch: () => "storage unavailable",
+  });
+
 const shape: KeyValueShape = {
+  localPresence: (key) =>
+    readLocal(key).pipe(
+      Effect.map((value) => value !== null),
+      Effect.option,
+    ),
   get: (area, key) =>
     area === "session"
       ? Effect.sync(() => Option.fromNullishOr(sessionMemory.get(key)))
-      : Effect.tryPromise({
-          try: () => AsyncStorage.getItem(`${PREFIX}${key}`),
-          catch: () => null,
-        }).pipe(
+      : readLocal(key).pipe(
           Effect.map(Option.fromNullishOr),
           Effect.orElseSucceed(() => Option.none<string>()),
         ),

@@ -210,8 +210,15 @@ export const listTools = (caller: MemberCaller): ReadonlyArray<McpToolListEntry>
 
 const formatSchemaIssues = SchemaIssue.makeFormatterStandardSchemaV1();
 
-const decodeArgs = <S extends Schema.Top>(schema: S, raw: Schema.JsonObject) =>
-  Schema.decodeEffect(Schema.toCodecJson(schema))(raw).pipe(
+const decodeArgs = <S extends Schema.Top>(
+  schema: S,
+  raw: Schema.JsonObject,
+  options?: { readonly onExcessProperty: "error" },
+) =>
+  Schema.decodeEffect(
+    Schema.toCodecJson(schema),
+    options,
+  )(raw).pipe(
     Effect.mapError((err) => {
       const formatted = formatSchemaIssues(err.issue);
       const summary = Arr.join(
@@ -716,7 +723,7 @@ const recordExpense = Effect.fnUntraced(function* ({
   normalizedInput,
   grant,
 }: ToolRequest) {
-  const args = yield* decodeArgs(RecordExpenseArgs, normalizedInput);
+  const args = yield* decodeArgs(RecordExpenseArgs, normalizedInput, { onExcessProperty: "error" });
   const expenses = yield* Expenses;
   const expense = yield* expenses.record(
     caller,

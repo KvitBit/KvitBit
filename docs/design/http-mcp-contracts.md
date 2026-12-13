@@ -41,16 +41,18 @@ Effect spellings follow `effect@4.1.4` (`effect/http-api` in the 4.x line; core-
 | `/app/*` | GET | Static Expo web export (PWA) | None (the app signs in through the API) | `index.html` is `no-cache`; hashed assets are `public, max-age=31536000, immutable`. Unknown paths under `/app/` fall back to `/app/index.html`. |
 | `/api/mobile/updates/manifest` | GET | Expo Updates protocol v1 (section 5) | None | Code-signed manifest per platform, runtime version and channel. |
 | `/api/mobile/updates/assets/:hash` | GET | Expo update assets | None | Content-addressed, immutable. |
-| `/api/mobile/releases/latest` | GET | Android release JSON (section 5) | None | Feeds `/android` and Obtainium. |
+| `/api/mobile/releases/latest` | GET | Android release JSON (section 5), or `204 No Content` with `?allowMissing=1` when no release exists | None | Feeds `/android` and Obtainium. |
 | `/api/mobile/releases/:version/apk` | GET | Signed APK download | None | `Content-Disposition: attachment; filename="kvitbit-<version>.apk"`. |
-| `/healthz` | GET | Raw route | None | 200 `{ "status": "ok" }` when the process is up and `SELECT 1` answers within 1 s, else 503. No other detail. |
+| `/healthz` | GET | Raw route | None | Internal Cloud Run liveness probe. Returns 200 without querying the database. |
+| `/ops/liveness` | GET | Raw route | None | Public HTTPS uptime probe through the edge. Returns the same uncached JSON as the internal probe. |
+| `/readyz` | GET | Raw route | None | 200 `{ "status": "ok" }` when the process is up and `SELECT 1` answers within 1 s, else 503. No other detail. |
 | everything else | GET, HEAD (POST for SSR form actions) | Effect UI SSR (ADR 0006) | Session cookie when present | Public Web, App Web, `/android`, P10 invitation page at `/invite/:token`, P16 consent page at `/oauth/consent`. |
 
 Cross-cutting edge behaviour:
 
 - TLS terminates at Cloud Run or the self-host reverse proxy. The server trusts `X-Forwarded-For` only from the configured proxy hops, for rate limits and `VisitorHash`.
 - Every response carries `X-Request-Id` (generated, or echoed when the client sent a valid UUID). Logs and traces carry it too.
-- CORS: `/api/v1/*` and `/mcp` allow no cross-origin browser calls by default. Self-hosters can list extra origins. `/mcp` validates `Origin` when present (MCP Streamable HTTP security rule) and rejects unknown origins with 403.
+- CORS: `/api/v1/*`, the OpenAPI discovery aliases and `/mcp` allow no cross-origin browser calls by default. Self-hosters can list extra origins. `/mcp` validates `Origin` when present (MCP Streamable HTTP security rule) and rejects unknown origins with 403.
 - Request size limits: JSON bodies 1 MB, multipart uploads 20 MB plus 64 KB of overhead, theme JSON 64 KB, tax export bodies 8 MB (up to 12 earlier EPO files of 512 KiB). Larger bodies get 413 before the handler runs.
 
 ---
@@ -209,7 +211,7 @@ When both credential and endpoint limits are checked, the fields report the one 
 | Surface | Key | Limit |
 |---|---|---|
 | `/api/auth/*` sign-up, sign-in, magic link, password reset | IP and email | Better Auth `rateLimit`: 5 per minute per email, 20 per minute per IP |
-| `GET /api/v1/{config,openapi.json,docs}` | IP | 120 per minute shared across all three endpoints |
+| `GET /api/v1/{config,openapi.json,docs}` | IP | 120 per minute shared with the OpenAPI discovery aliases |
 | `GET /api/v1/bot-protection/challenges/{scope}` | IP | 30 per minute |
 | `GET /api/v1/registry/companies/{ico}`, `POST .../contacts/from-ico` | user | 20 per minute (protects ARES) |
 | `POST /api/v1/themes/resolve`, `POST .../branding/preview-pdf` | user | 60 and 30 per minute |
@@ -488,7 +490,7 @@ Downloads:
 
 ### 3.5 Groups
 
-29 groups, 150 endpoints. In the tables, `{ws}` is `/api/v1/workspaces/{workspaceId}`, "If-Match" marks a required `If-Match` (412 and 428 apply), "Idem" marks an accepted `Idempotency-Key`, and "G<n>" marks an endpoint that waits on a core gap from section 9. Every Workspace group runs `Authentication` then `WorkspaceMember`, so its endpoints can also fail with `Unauthorized`, `OriginRejected`, `RateLimited`, `NotFound{Workspace}` and `Forbidden`; the tables list only the errors beyond those.
+29 groups, 152 endpoints. In the tables, `{ws}` is `/api/v1/workspaces/{workspaceId}`, "If-Match" marks a required `If-Match` (412 and 428 apply), "Idem" marks an accepted `Idempotency-Key`, and "G<n>" marks an endpoint that waits on a core gap from section 9. Every Workspace group runs `Authentication` then `WorkspaceMember`, so its endpoints can also fail with `Unauthorized`, `OriginRejected`, `RateLimited`, `NotFound{Workspace}` and `Forbidden`; the tables list only the errors beyond those.
 
 #### 3.5.1 Public groups (no credential)
 
@@ -755,6 +757,7 @@ Theme rules:
 | `workspace` | `current` | `GET {ws}` | `Workspaces.current` | | `WorkspaceView` (ETag) | |
 | `workspace` | `updateIssuingEntity` | `PATCH {ws}/issuing-entity` | `Workspaces.updateIssuingEntity` | If-Match | `WorkspaceView` (ETag) | `Invalid`, `Conflict` |
 | `workspace` | `updateSettings` | `PATCH {ws}/settings` | `Workspaces.updateSettings` | If-Match | `WorkspaceView` (ETag) | `Invalid`, `Conflict` |
+| `taxProfile` | `defaults` | `GET {ws}/tax-profile/defaults` | `TaxProfiles.defaults` | `taxProfile.export` | `TaxFilingDefaults` | |
 | `taxProfile` | `get` | `GET {ws}/tax-profile` | `TaxProfiles.get` | | `TaxProfileView` (ETag) | |
 | `taxProfile` | `save` | `PUT {ws}/tax-profile` | `TaxProfiles.save` (expectedRevision) | If-Match (`"0"` creates) | `TaxProfileView` (ETag) | `Invalid`, `Conflict` |
 | `workspace` | `listBankAccounts` | `GET {ws}/bank-accounts` | `Workspaces.current` (projection of its bank accounts) | | `BankAccountView[]` | |
@@ -922,7 +925,7 @@ Rules for the edge-owned administration endpoints:
 - `listConnectedApps` returns the caller's own grants, or every grant in the Workspace for `owner` and `admin` (flow 10.9). `revokeConnectedApp` revokes the grant and every access and refresh token under it; the client gets 401 on its next call.
 - `removeMember` and `leave` revoke the affected Member's API Keys and grants in the same request, after core commits the membership change (flow 2.6, 2.7). The response of `removeMember` is 204; the dialog count in flow 2.6 comes from `listApiKeys` and `listConnectedApps` before the call.
 - `setRole` to `admin` and `removeMember` of an `admin` are `owner` only (user-flows section 4). Core enforces this with the owner-only action `member.manageAdmins` (core-ports rule R1c).
-- The `taxProfile` group (`workspace.settings`: owner and admin) keeps the Tax Profile in `workspace_tax_profiles` with its own revision, apart from `WorkspaceView`, because it holds personal and health data. Until the first save `get` returns `{profile: null, revision: 0}`, and `save` with `If-Match: "0"` creates it; a concurrent first save gets 412. The Workspace export and a DPFDP7 `reports.taxExport` carry it only for a caller with `taxProfile.export` (owner, admin or accountant sessions; tokens need `workspace:write`); for others the export omits it and DPFDP7 adds the `dpfo_profile_withheld` warning.
+- The `taxProfile` group (`workspace.settings` for full reads and writes) keeps the Tax Profile in `workspace_tax_profiles` with its own revision, apart from `WorkspaceView`, because it holds personal and health data. Until the first save `get` returns `{profile: null, revision: 0}`, and `save` with `If-Match: "0"` creates it; a concurrent first save gets 412. The Workspace export and a DPFDP7 `reports.taxExport` carry it only for a caller with `taxProfile.export` (owner, admin or accountant sessions; tokens need `workspace:write`); for others the export omits it and DPFDP7 adds the `dpfo_profile_withheld` warning.
 
 #### 3.5.4 Domain groups
 
@@ -1005,6 +1008,8 @@ Rules for the edge-owned administration endpoints:
 | `reports` | `legacyTaxExport` | `GET {ws}/tax-exports/{form}?…` (same query) | `Reports.taxExportFile` | | EPO XML bytes | as `taxExport`, and as `legacyTaxExportPreview` for filing types D, E and N. Deprecated query-string alias |
 | `imports` | `inspect` | `POST {ws}/imports/inspect` | import adapter over core services | | `ImportInspectResponse` (dry run) | core errors, `PayloadTooLarge`, `RateLimited` |
 | `imports` | `execute` | `POST {ws}/imports/execute` | import adapter over core services | | `ImportExecuteResponse` | core errors, `PayloadTooLarge`, `RateLimited` |
+
+The POST preview and MCP `reports_tax_export_preview` return `dphdp3Rows` for DPHDP3 only. Each entry identifies one populated field in form order, for example `{"row":43,"record":"Veta4","column":"deduction","attribute":"od_zdp23","valueCzk":"40"}`. Group entries by `row` to pair a `base` with its `tax` or `deduction`. Totals use `column: "total"`. The signed whole-CZK strings match the XML attributes after row rounding. B/O show period values, D/E show differences including ř.66 even when zero. Fields omitted from XML are absent, so an empty regular return has `[]`. The deprecated GET preview omits the breakdown.
 
 The `addressBooks` group (owner or admin for book management, owner only for the backend switch, `contact.read` for browse, `contact.write` for adopt and refresh) takes `credentials` on create and update but returns only `hasCredentials`; no response carries a username or password. Refresh never bumps the Contact's revision. A changed `url` or `kind` drops stored credentials unless new ones are sent, and URLs with userinfo are rejected. `setBackend` switches the backend in one transaction with no data move; it is owner only (`contact.setBackend`), and an MCP token also needs `contacts:write`. The owner approved dropping the dry run, reconciliation and fresh confirmation of carddav-design §9 while production held no address books ([#229](https://github.com/KvitBit/KvitBit/issues/229)).
 
@@ -1238,7 +1243,10 @@ const ContactDefaults = Schema.Struct({
 
 | Group | Endpoint | Method and path | Core method | Headers | Success | Errors |
 |---|---|---|---|---|---|---|
+| `sync` | `subscribeChanges` | `GET {ws}/changes/stream?cursor` | `Sync.changes` probe | authenticated SSE | Contentless wakeups, heartbeat and terminal events. Resume through the durable feed. | `Forbidden` |
 | `sync` | `changes` | `GET {ws}/changes?cursor&collection*&limit` | `Sync.changes` (core-ports 4.11) | If-None-Match | `ChangeFeedPage` (ETag = `"<tag>"`) or 304 | `Invalid{page.cursor_mismatch}`, `Forbidden` |
+
+`subscribeChanges` takes the last committed cursor in the query or `Last-Event-ID`. A lagging or unusable cursor triggers an immediate `change`. The client follows the regular feed to check permissions and recover invalid cursors. Each event carries `{}`. A `heartbeat` renews liveness, `reconnect` requests a new subscription, `unauthorized` ends the session and `access_lost` invalidates only this workspace.
 
 `collection` repeats (`?collection=contacts&collection=documents`); absent means every collection the credential can read. `limit` is 0 to 100 (default 50); `limit=0` without a cursor returns only the head cursor, so a client bootstraps by reading it, fetching full lists, then following the feed from it (replaying a change it already has is harmless); with a cursor it echoes the cursor and sets `hasMore` when entries follow it. Entries are references; clients fetch each upserted entity with the module's `get` (price list items have none: refetch `priceList.list` with its tag), and a 404 there means a later tombstone is coming. `nextCursor` is bound to the page's collection set: changing the set, or a cursor the log does not know (malformed, or ahead of the log), is `422 Invalid{page.cursor_mismatch}`, and the client rehydrates. A point-in-time restore moves the log back without such a signal once it regrows (core-ports S8): clients must resync after one. The cursor is validated before any 304. MCP has no tool for the feed (channel policy in `mcpDiscovery.ts`).
 
@@ -1260,7 +1268,7 @@ The [HTTP capability map](../../apps/server/src/http/coreCapabilities.ts) connec
 
 ### 3.7 OpenAPI
 
-- `GET /api/v1/openapi.json` serves `OpenApi.fromApi(Api)`. `GET /api/v1/docs` serves Scalar (`HttpApiScalar.layer`). Both are public in hosted and self-hosted installs.
+- `GET /api/v1/openapi.json` serves `OpenApi.fromApi(Api)`. The same document is available at `/openapi.json`, `/.well-known/openapi.json` and `/api/openapi.json`. `GET /api/v1/docs` serves Scalar (`HttpApiScalar.layer`). Both are public in hosted and self-hosted installs.
 - Security schemes: `session` (cookie `__Secure-kvitbit.session_token`) and `bearer` (session token or API Key). Each group's middleware annotation lists the schemes it accepts.
 - Each endpoint carries an `operationId` of `<group>.<endpoint>` (for example `documents.issueDraft`), a summary in English, and its error responses from the error schemas, so generated clients get typed errors.
 - `IssueCode` and `Action` are emitted as enums, so integrators can switch on them.
@@ -1322,7 +1330,7 @@ These are raw `HttpRouter` routes, not `HttpApi` endpoints, because the Expo Upd
 |---|---|---|
 | `GET /api/mobile/updates/manifest` | Headers `expo-protocol-version: 1`, `expo-platform: android | ios`, `expo-runtime-version`, `expo-channel-name` (default `production`), `expo-current-update-id`, `expo-expect-signature` | `multipart/mixed` with a `manifest` part (id, createdAt, runtimeVersion, launchAsset, assets, metadata, extra) or a `directive` part (`noUpdateAvailable`, `rollBackToEmbedded`). Each part signed: `expo-signature: sig="...", keyid="main", alg="rsa-v1_5-sha256"`. Response headers `expo-protocol-version: 1`, `expo-sfv-version: 0`, `cache-control: private, max-age=0`. Unknown runtime version: `noUpdateAvailable`. |
 | `GET /api/mobile/updates/assets/{sha256}` | | Asset bytes with the content type from the manifest, `Cache-Control: public, max-age=31536000, immutable`. 404 for unknown hashes. |
-| `GET /api/mobile/releases/latest` | | `ReleaseInfo` JSON, `Cache-Control: public, max-age=300`. |
+| `GET /api/mobile/releases/latest` | | `ReleaseInfo` JSON with `Cache-Control: public, max-age=300`. When no release exists, the default response is `404 Not Found`; clients may request `?allowMissing=1` to receive `204 No Content` with `Cache-Control: no-store`. |
 | `GET /api/mobile/releases/{version}/apk` | | The signed APK, `application/vnd.android.package-archive`. |
 
 ```ts

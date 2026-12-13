@@ -37,6 +37,8 @@ import {
   type AutosaveAdapterResult,
   autosaveOutcomeFromError,
   useAutosave,
+  useAutosaveRefresh,
+  whileCurrent,
 } from "../shared/use-autosave";
 import { forkFeatureEffect } from "../ui-effect";
 import { canEditWorkspaceSettings } from "./permissions";
@@ -77,6 +79,7 @@ export function BankAccountsSection() {
     ),
   );
 
+  const refreshList = useAutosaveRefresh(remote.reload);
   const [errorState, setErrorState] = useState<FormErrorState>(noFormError);
   const readyAccounts = remote.state._tag === "Ready" ? remote.state.value : null;
   const parsedAccounts = useMemo(
@@ -107,7 +110,7 @@ export function BankAccountsSection() {
           removal={removal}
           errorState={errorState}
           setErrorState={setErrorState}
-          onReload={remote.reload}
+          onReload={refreshList}
         />
       )}
     </RemoteView>
@@ -638,8 +641,10 @@ function BankAccountAutosaveForm({
     adapter: {
       write: Effect.fnUntraced(function* (
         current: ExistingBankAccountDraft,
+        isCurrent: () => boolean,
       ): Effect.fn.Return<AutosaveAdapterResult<number>> {
-        setErrorState(noFormError);
+        const publishError = whileCurrent(isCurrent)(setErrorState);
+        publishError(noFormError);
         const result = yield* updateBankAccount(
           api,
           workspaceId,
@@ -652,22 +657,17 @@ function BankAccountAutosaveForm({
           onSaved();
           return { _tag: "Confirmed", value: parsed?.revision };
         }
-        setErrorState(formErrorFrom(result.error, i18n));
+        publishError(formErrorFrom(result.error, i18n));
         return autosaveOutcomeFromError(result.error);
       }),
     },
     getPayload: () => draftRef.current,
     validate: () => ({ valid: Str.trim(draftRef.current.iban) !== "" }),
-    onConfirmed: (nextRevision) => {
-      if (nextRevision !== undefined) {
-        const updated: ExistingBankAccountDraft = {
-          ...draftRef.current,
-          editing: { ...draftRef.current.editing, revision: nextRevision },
-        };
-        draftRef.current = updated;
-        setDraft(updated);
-      }
+    onAcknowledged: (revision) => {
+      const current = draftRef.current;
+      draftRef.current = { ...current, editing: { ...current.editing, revision } };
     },
+    onConfirmed: () => setDraft(draftRef.current),
   });
 
   const handleChange = (next: BankAccountDraft, kind: "text" | "discrete") => {

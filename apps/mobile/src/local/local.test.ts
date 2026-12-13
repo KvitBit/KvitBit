@@ -12,6 +12,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import {
   activeCaptureUserId,
   captureSessionLostAt,
@@ -24,7 +25,10 @@ import {
   sweepCaptureRetention,
 } from "../platform/capture/capture-session";
 import { fromMobilePromise, runMobileEffect, runMobileSync } from "../runtime/request-intent";
-import { defaultLayer as nativeCoordinationLayer } from "./coordination";
+import {
+  layer as coordinationLayer,
+  defaultLayer as nativeCoordinationLayer,
+} from "./coordination";
 import { NOTICE_CHANNEL } from "./coordination.web";
 import { parseScope } from "./idb/persistence.web";
 import { PWA_DATABASE_PREFIX, pwaDatabaseName, REGISTRY_NAME } from "./idb/schema";
@@ -58,6 +62,39 @@ describe("mobile local adapters", () => {
     expect(result).toEqual({ _tag: "Acquired", value: 42 });
   });
 
+  test("native reconnects emit once per recovery and release the listener", async () => {
+    let removed = false;
+    const connectivity = coordinationLayer({
+      getNetworkStateAsync: () =>
+        Promise.resolve({ isConnected: true, isInternetReachable: false }),
+      addNetworkStateListener: (changed) => {
+        changed({ isConnected: true });
+        changed({ isConnected: false });
+        changed({ isConnected: true, isInternetReachable: false });
+        changed({});
+        changed({ isConnected: true, isInternetReachable: true });
+        changed({ isConnected: true });
+        changed({ isConnected: false });
+        changed({ isConnected: true });
+        return {
+          remove: () => {
+            removed = true;
+          },
+        };
+      },
+    });
+    const result = await Effect.runPromise(
+      Effect.gen(function* () {
+        const coord = yield* LocalCoordination;
+        const online = yield* coord.online;
+        const signals = yield* Stream.runCollect(Stream.take(coord.reconnects, 2));
+        return { online, signals };
+      }).pipe(Effect.provide(connectivity), Effect.timeout("2 seconds")),
+    );
+    expect(result).toEqual({ online: false, signals: [undefined, undefined] });
+    expect(removed).toBe(true);
+  });
+
   test("native KeyValue isolates (area, key) pairs cleanly", async () => {
     await Effect.runPromise(
       Effect.gen(function* () {
@@ -65,6 +102,8 @@ describe("mobile local adapters", () => {
         yield* kv.set("local", "alpha", "123");
         yield* kv.set("local", "beta", "456");
         yield* kv.set("session", "alpha", "789");
+        const present = yield* kv.localPresence("alpha");
+        expect(present).toEqual(Option.some(true));
         const a1 = yield* kv.get("local", "alpha");
         const b1 = yield* kv.get("local", "beta");
         const s1 = yield* kv.get("session", "alpha");
@@ -72,6 +111,8 @@ describe("mobile local adapters", () => {
         expect(b1).toEqual(Option.some("456"));
         expect(s1).toEqual(Option.some("789"));
         yield* kv.remove("local", "alpha");
+        const absent = yield* kv.localPresence("alpha");
+        expect(absent).toEqual(Option.some(false));
         const a2 = yield* kv.get("local", "alpha");
         const s2 = yield* kv.get("session", "alpha");
         expect(a2).toEqual(Option.none());
@@ -101,6 +142,7 @@ describe("mobile local adapters", () => {
             deleteRecords: [],
             staleRecords: [],
             putLists: [],
+            staleLists: [],
             dropListsWith: [],
             checkpoint: Option.none(),
             readAtCursor: Option.none(),
@@ -110,7 +152,8 @@ describe("mobile local adapters", () => {
         );
         yield* storage.commitCache(plan);
         const stored = yield* storage.readRecord("contacts", "c1");
-        expect(Option.isSome(stored) && stored.value.stale).toBe(true);
+        expect(Option.isNone(stored)).toBe(true);
+        yield* storage.commitCache({ ...plan, readAtCursor: Option.none() });
 
         // Multi-commit: update rev 1 -> 2, reject lower rev 1, mark stale, and delete.
         yield* storage.commitCache({

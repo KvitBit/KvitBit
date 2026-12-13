@@ -39,3 +39,36 @@ the workflow version, answer or cancel the pool's waiting and paused runs
 
 `gh` reads the GitHub App credentials from
 `/home/dev/.config/issue-pool/issue-pool.env`.
+
+## Production dependency incidents
+
+The scheduled Dependency Incidents workflow reads Cloud Monitoring directly.
+It runs independently of the email triage agent, which cannot publish email
+content. The server logs each user-facing `Unavailable` with a bounded dependency
+label. Three failures of one dependency in twenty minutes open an incident
+across server revisions, even for MCP calls that return HTTP 200.
+
+The workflow checks open incidents and the previous day of openings so it can
+catch brief outages between runs. It files the newest incident per dependency,
+reuses open work, and recognizes a closed ticket by its hashed incident marker.
+Preserve the marker and `alert` label when editing a ticket. Keep the allowlist
+in `incidents.mjs` aligned with `UnavailableDependency`. The reserved `simulation`
+label exercises the route without asking a worker to change production.
+
+GitHub can delay scheduled workflows for hours. The IPD host runs a fallback
+timer that reads the newest matching incident every five minutes. It dispatches
+the same workflow if no successful main run started at least two minutes after
+the incident opened. The overlap allows for Monitoring ingestion delay, so an
+extra dispatch can occur. The workflow serializes runs and deduplicates tickets.
+The timer needs the host's existing kvitbit gcloud configuration and gh login.
+It never receives notification content or creates tickets itself.
+
+Check the dispatch boundaries, then install or refresh the fallback from the repository root on the IPD host.
+
+```sh
+bash scripts/issue-pool/dependency-incidents.test.sh
+install -Dm755 scripts/issue-pool/dependency-incidents.sh ~/.local/libexec/kvitbit/dependency-incidents.sh
+install -Dm644 -t ~/.config/systemd/user scripts/issue-pool/kvitbit-dependency-incidents.{service,timer}
+systemctl --user daemon-reload
+systemctl --user enable --now kvitbit-dependency-incidents.timer
+```

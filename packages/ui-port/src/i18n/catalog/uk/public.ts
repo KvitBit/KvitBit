@@ -2,10 +2,9 @@ import type { LocaleSection } from "../../types";
 import type { publicScreens as en } from "../en/public";
 
 export const publicScreens = {
-  "public.landing.documentTitle": "Виставлення рахунків для IT-фахівців у Чехії",
-  "public.landing.title": "Виставлення рахунків для фрилансерів і малих компаній у Чехії",
+  "public.landing.documentTitle": "Виставлення рахунків та облік витрат у Чехії",
   "public.landing.subtitle":
-    "Виставляйте рахунки відповідно до вимог законодавства за лічені секунди з комп’ютера, телефона або ШІ-асистента.",
+    "Фрилансери й малі підприємства можуть безкоштовно виставляти рахунки, обліковувати витрати й додавати чеки.",
   "public.landing.cta.signUp": "Почати безкоштовно",
   "public.landing.cta.signIn": "У мене вже є обліковий запис",
   "public.landing.feature.compliance.title": "Відповідає вимогам Чехії та ЄС",

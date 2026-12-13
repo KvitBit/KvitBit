@@ -651,6 +651,7 @@ describe("effects", () => {
                   return SNAPSHOT;
                 }),
               keyValue: {
+                localPresence: () => Effect.succeedSome(true),
                 get: () => Effect.succeedSome(stored),
                 set: () => Effect.void,
                 remove: () => Effect.void,
@@ -679,6 +680,7 @@ describe("effects", () => {
           testRunApi({
             store: {
               keyValue: {
+                localPresence: (k) => Effect.sync(() => Option.some(memory.has(k))),
                 get: (_area, k) => Effect.sync(() => Option.fromNullishOr(memory.get(k))),
                 set: (_area, k, v) =>
                   Effect.sync(() => {

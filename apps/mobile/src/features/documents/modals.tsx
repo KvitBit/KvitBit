@@ -110,7 +110,8 @@ export function RecordPaymentModal(props: {
   readonly onSubmit: (values: RecordPaymentFormValues) => void;
 }) {
   const { t, local } = useI18n();
-  const [amountText, setAmountText] = useState(() => decimalToInputString(props.defaultAmount));
+  const defaultAmountText = decimalToInputString(props.defaultAmount);
+  const [amountText, setAmountText] = useState(defaultAmountText);
   const [paidOn, setPaidOn] = useState<string>(() => todayIsoPrague());
   const [method, setMethod] = useState<PaymentMethod>(props.defaultMethod);
   const [note, setNote] = useState("");
@@ -118,13 +119,13 @@ export function RecordPaymentModal(props: {
 
   useEffect(() => {
     if (props.visible) {
-      setAmountText(decimalToInputString(props.defaultAmount));
+      setAmountText(defaultAmountText);
       setPaidOn(todayIsoPrague());
       setMethod(props.defaultMethod);
       setNote("");
       setError(null);
     }
-  }, [props.visible, props.defaultAmount, props.defaultMethod]);
+  }, [props.visible, defaultAmountText, props.defaultMethod]);
 
   const submit = () => {
     const parsedAmount = parseDecimalInput(amountText);
@@ -373,7 +374,13 @@ export function SendEmailModal(props: {
       onClose={props.onClose}
       actions={
         <>
-          <Button kind="text" label={t("common.action.cancel")} onPress={props.onClose} />
+          <Button
+            kind="text"
+            label={t("common.action.close")}
+            accessibilityLabel={t("common.action.close")}
+            testID="send-email-dismiss"
+            onPress={props.onClose}
+          />
           <Button
             kind="filled"
             label={t("documents.send.submit")}

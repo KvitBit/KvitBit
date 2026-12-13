@@ -35,8 +35,8 @@ import { decodeReflectedSchema } from "./reflected-http-schema";
 /**
  * The endpoint tables of http-mcp-contracts section 3.5, one row per endpoint:
  * group, endpoint, method, path, success status, flags (M = If-Match, I = Idempotency-Key,
- * E = ETag/Revisioned). `{ws}` is `/api/v1/workspaces/:workspaceId`. Binary successes are
- * streamed and carry status 200 implicitly ("bin").
+ * E = ETag/Revisioned). `{ws}` is `/api/v1/workspaces/:workspaceId`. Binary and SSE successes are
+ * streamed and carry status 200 implicitly ("bin" and "sse").
  */
 const SPEC = `
 config getConfig GET /api/v1/config 200 -
@@ -120,6 +120,8 @@ addressBooks browse GET {ws}/address-books/:bookId/cards 200 -
 addressBooks adopt POST {ws}/address-books/:bookId/cards/adopt 200 IE
 addressBooks refresh POST {ws}/contacts/:contactId/refresh 200 -
 sync changes GET {ws}/changes 200 -
+sync subscribeChanges GET {ws}/changes/stream sse -
+taxProfile defaults GET {ws}/tax-profile/defaults 200 -
 taxProfile get GET {ws}/tax-profile 200 E
 taxProfile save PUT {ws}/tax-profile 200 ME
 contacts search GET {ws}/contacts 200 -
@@ -292,10 +294,10 @@ const hasError = (r: Reflected, status: number, sample: ErrorSample): boolean =>
   Arr.some(r.errors.get(status) ?? [], (schema) => Schema.is(schema)(sample));
 
 describe("Api definition integrity", () => {
-  test("has exactly the spec's 29 groups and 150 endpoints", () => {
+  test("has exactly the spec's 29 groups and 152 endpoints", () => {
     expect(new Set(Arr.map(reflected, (r) => r.group)).size).toBe(29);
-    expect(reflected.length).toBe(150);
-    expect(spec.length).toBe(150);
+    expect(reflected.length).toBe(152);
+    expect(spec.length).toBe(152);
   });
 
   test.each(Arr.map(spec, (row) => [`${row.group}.${row.name}`, row] as const))(
@@ -303,7 +305,10 @@ describe("Api definition integrity", () => {
     (_, row) => {
       const r = find(row.group, row.name);
       expect(`${r.method} ${r.path}`).toBe(`${row.method} ${row.path}`);
-      const expected = row.status === "bin" ? [] : Arr.map(Str.split(row.status, ","), Number);
+      const expected =
+        row.status === "bin" || row.status === "sse"
+          ? []
+          : Arr.map(Str.split(row.status, ","), Number);
       expect(r.successes).toEqual(expected);
     },
   );
@@ -583,6 +588,8 @@ addressBooks.browse AddressBooks.browse Invalid,NotFound,Unavailable,Forbidden
 addressBooks.adopt AddressBooks.adopt Invalid,NotFound,Conflict,Unavailable,Forbidden
 addressBooks.refresh AddressBooks.refresh Invalid,NotFound,Unavailable,Forbidden
 sync.changes Sync.changes Invalid,Unavailable,Forbidden
+sync.subscribeChanges Sync.changes Invalid,Unavailable,Forbidden
+taxProfile.defaults TaxProfiles.defaults Unavailable,Forbidden
 taxProfile.get TaxProfiles.get Unavailable,Forbidden
 taxProfile.save TaxProfiles.save Invalid,Conflict,Unavailable,Forbidden
 contacts.search Contacts.search Invalid,Unavailable,Forbidden

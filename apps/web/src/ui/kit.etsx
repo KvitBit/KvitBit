@@ -154,6 +154,7 @@ export interface FieldOptions {
   readonly onPaste?: (text: string) => Action | undefined;
   readonly type?: string;
   readonly placeholder?: string;
+  readonly ariaLabel?: string | undefined;
   readonly hint?: string | undefined;
   readonly nativeLabel?: boolean;
   readonly error?: string | undefined;
@@ -244,52 +245,47 @@ const FieldShell = ({
   );
 };
 
-export const TextField = (o: FieldOptions): Markup => (
-  <FieldShell
-    options={o}
-    control={
-      <UiInput
-        value={o.value}
-        onValuechange={({ value }: { readonly value: string }) =>
-          value === o.value ? undefined : o.onInput(value)
-        }
-      >
-        <input
-          use={(builder) =>
-            withAttributes(builder.class(), [
-              (element) =>
-                element.class(cn(controlVariants({ kind: "input" }), o.mono === true && ui.mono)),
-              (element) => element.id(o.id),
-              (element) => element.attr("name", o.id),
-              (element) => element.attr("type", o.type ?? "text"),
-              (element) => element.value(o.value),
-              (element) =>
-                element.on("input", ({ value }) =>
-                  value === o.value ? undefined : o.onInput(value),
-                ),
-              (node) =>
-                o.onPaste === undefined
-                  ? node
-                  : node.on("paste", ({ text }) => o.onPaste?.(text), { preventDefault: true }),
-              (node) =>
-                o.placeholder === undefined ? node : node.attr("placeholder", o.placeholder),
-              (node) => (o.required === true ? node.attr("required", "") : node),
-              (node) => (o.disabled === true ? node.disabled(true) : node),
-              (node) =>
-                o.autocomplete === undefined ? node : node.attr("autocomplete", o.autocomplete),
-              (node) => (o.inputMode === undefined ? node : node.attr("inputmode", o.inputMode)),
-              (node) =>
-                o.error === undefined
-                  ? node
-                  : node
-                      .attr("aria-invalid", String(true))
-                      .attr("aria-describedby", `${o.id}-error`),
-            ])
-          }
-        />
-      </UiInput>
+const textFieldInput = (o: FieldOptions): Markup => (
+  <UiInput
+    value={o.value}
+    onValuechange={({ value }: { readonly value: string }) =>
+      value === o.value ? undefined : o.onInput(value)
     }
-  />
+  >
+    <input
+      use={(builder) =>
+        withAttributes(builder.class(), [
+          (element) =>
+            element.class(cn(controlVariants({ kind: "input" }), o.mono === true && ui.mono)),
+          (element) => element.id(o.id),
+          (element) => element.attr("name", o.id),
+          (element) => element.attr("type", o.type ?? "text"),
+          (element) => element.value(o.value),
+          (element) =>
+            element.on("input", ({ value }) => (value === o.value ? undefined : o.onInput(value))),
+          (node) =>
+            o.onPaste === undefined
+              ? node
+              : node.on("paste", ({ text }) => o.onPaste?.(text), { preventDefault: true }),
+          (node) => (o.placeholder === undefined ? node : node.attr("placeholder", o.placeholder)),
+          (node) => (o.ariaLabel === undefined ? node : node.attr("aria-label", o.ariaLabel)),
+          (node) => (o.required === true ? node.attr("required", "") : node),
+          (node) => (o.disabled === true ? node.disabled(true) : node),
+          (node) =>
+            o.autocomplete === undefined ? node : node.attr("autocomplete", o.autocomplete),
+          (node) => (o.inputMode === undefined ? node : node.attr("inputmode", o.inputMode)),
+          (node) =>
+            o.error === undefined
+              ? node
+              : node.attr("aria-invalid", String(true)).attr("aria-describedby", `${o.id}-error`),
+        ])
+      }
+    />
+  </UiInput>
+);
+
+export const TextField = (o: FieldOptions): Markup => (
+  <FieldShell options={o} control={textFieldInput(o)} />
 );
 
 export const TextArea = (o: FieldOptions): Markup => (
@@ -373,7 +369,7 @@ export const Select = (o: SelectOptions): Markup => {
     return (
       <UiSelectItem
         key={itemValue}
-        class="flex cursor-pointer select-none items-center justify-between gap-2 rounded-[calc(var(--kb-shape-control)-2px)] px-2.5 py-1.5 text-sm text-on-surface data-[disabled]:cursor-not-allowed data-[highlighted]:bg-surface-container data-[selected]:font-medium data-[selected]:text-primary data-[disabled]:opacity-45"
+        class="flex min-h-11 cursor-pointer select-none items-center justify-between gap-2 rounded-[calc(var(--kb-shape-control)-2px)] md:min-h-8 px-2.5 py-1.5 text-sm text-on-surface data-[disabled]:cursor-not-allowed data-[highlighted]:bg-surface-container data-[selected]:font-medium data-[selected]:text-primary data-[disabled]:opacity-45"
         value={itemValue}
         label={option.label}
       >
@@ -458,34 +454,54 @@ export const Checkbox = (o: {
   readonly checked: boolean;
   readonly onToggle: (checked: boolean) => Action;
   readonly disabled?: boolean;
+  /** Render a native `<input type="checkbox">` associated with `<label for={id}>`. */
+  readonly native?: boolean;
   /** Persistent helper text under the label, announced as the box's description. */
   readonly hint?: string | undefined;
 }): Markup => {
   const hintId = o.hint === undefined ? undefined : `${o.id}-hint`;
-  const box = (
-    // biome-ignore lint/a11y/noLabelWithoutControl: UiCheckbox supplies the control.
-    <label class="inline-flex w-fit cursor-pointer items-center gap-2">
-      <UiCheckbox
-        class="group inline-flex size-4.5 flex-none cursor-pointer items-center justify-center rounded-sm border-2 border-outline bg-surface-container-lowest text-on-primary transition-[background-color,border-color] duration-120 ease-out aria-[checked=true]:border-primary aria-[checked=true]:bg-primary data-[checked]:border-primary data-[checked]:bg-primary data-[disabled]:cursor-not-allowed data-[disabled]:opacity-45"
-        id={o.id}
-        checked={o.checked}
-        role="checkbox"
-        aria-checked={o.checked}
-        aria-labelledby={`${o.id}-label`}
-        aria-describedby={hintId}
-        disabled={o.disabled === true}
-        onCheckedchange={({ value }: { readonly value: boolean | "indeterminate" }) => {
-          const next = value === true;
-          return next === o.checked ? undefined : o.onToggle(next);
-        }}
+  const box =
+    o.native === true ? (
+      <label
+        class="inline-flex min-h-11 w-fit cursor-pointer items-center gap-2 md:min-h-8"
+        for={o.id}
       >
-        <UiCheckboxIndicator class="hidden items-center justify-center group-aria-[checked=true]:inline-flex group-data-[checked]:inline-flex">
-          <Icon name="check" size={12} />
-        </UiCheckboxIndicator>
-      </UiCheckbox>
-      <span id={`${o.id}-label`}>{o.label}</span>
-    </label>
-  );
+        <input
+          class="size-4.5 flex-none cursor-pointer rounded-sm accent-primary disabled:cursor-not-allowed disabled:opacity-45"
+          id={o.id}
+          name={o.id}
+          type="checkbox"
+          checked={o.checked}
+          disabled={o.disabled === true}
+          aria-describedby={hintId}
+          onChange={() => o.onToggle(!o.checked)}
+        />
+        <span id={`${o.id}-label`}>{o.label}</span>
+      </label>
+    ) : (
+      // biome-ignore lint/a11y/noLabelWithoutControl: UiCheckbox supplies the control.
+      <label class="inline-flex min-h-11 w-fit cursor-pointer items-center gap-2 md:min-h-8">
+        <UiCheckbox
+          class="group inline-flex size-4.5 flex-none cursor-pointer items-center justify-center rounded-sm border-2 border-outline bg-surface-container-lowest text-on-primary transition-[background-color,border-color] duration-120 ease-out aria-[checked=true]:border-primary aria-[checked=true]:bg-primary data-[checked]:border-primary data-[checked]:bg-primary data-[disabled]:cursor-not-allowed data-[disabled]:opacity-45"
+          id={o.id}
+          checked={o.checked}
+          role="checkbox"
+          aria-checked={o.checked}
+          aria-labelledby={`${o.id}-label`}
+          aria-describedby={hintId}
+          disabled={o.disabled === true}
+          onCheckedchange={({ value }: { readonly value: boolean | "indeterminate" }) => {
+            const next = value === true;
+            return next === o.checked ? undefined : o.onToggle(next);
+          }}
+        >
+          <UiCheckboxIndicator class="hidden items-center justify-center group-aria-[checked=true]:inline-flex group-data-[checked]:inline-flex">
+            <Icon name="check" size={12} />
+          </UiCheckboxIndicator>
+        </UiCheckbox>
+        <span id={`${o.id}-label`}>{o.label}</span>
+      </label>
+    );
   return o.hint === undefined ? (
     box
   ) : (
@@ -538,14 +554,14 @@ export const Badge = ({
   onClear === undefined ? (
     <span class={badgeVariants({ tone })}>{label}</span>
   ) : (
-    <span class="group/badge relative inline-flex">
+    <span class="inline-flex items-center">
       <span class={badgeVariants({ tone })}>{label}</span>
       <UiButton onAction={onClear}>
         <button
           type="button"
           aria-label={clearLabel}
           title={clearLabel}
-          class="absolute -top-1.5 -right-1.5 inline-flex size-4 cursor-pointer items-center justify-center rounded-full border border-outline-variant bg-surface-container-high text-on-surface-variant opacity-0 transition-opacity hover:text-on-surface focus-visible:opacity-100 group-hover/badge:opacity-100 pointer-coarse:opacity-100 [&_svg]:size-2.5"
+          class="inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-on-surface-variant hover:bg-surface-container-high md:min-h-8 md:min-w-8"
         >
           <Icon name="close" />
         </button>
@@ -631,13 +647,14 @@ export function Page<R = never>({ children }: { readonly children?: Children<R> 
 export const PageHeader = (o: {
   readonly title: string;
   readonly subtitle?: string;
+  readonly headingClass?: string;
   readonly actions?: ReadonlyArray<Child>;
   readonly eyebrow?: Markup;
 }): Markup => (
   <header class="flex flex-wrap items-end justify-between gap-3">
     <div class="flex flex-col gap-1">
       {o.eyebrow !== undefined && o.eyebrow}
-      <h1>{o.title}</h1>
+      <h1 class={o.headingClass}>{o.title}</h1>
       {o.subtitle !== undefined && <p class={ui.muted}>{o.subtitle}</p>}
     </div>
     {o.actions !== undefined && o.actions.length !== 0 && (
@@ -848,7 +865,7 @@ export const Tabs = (o: {
       <UiTabsTab key={it.id} value={it.id}>
         {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: The tab custom element supplies the role on the link. */}
         <a
-          class="cursor-pointer whitespace-nowrap border-0 border-b-2 border-transparent bg-transparent px-3.5 py-2.5 font-medium text-on-surface-variant no-underline hover:text-on-surface focus-visible:-outline-offset-2 aria-[selected=true]:text-on-surface data-[selected]:text-on-surface [&[aria-selected=true]:not([data-selected])]:border-b-primary"
+          class="inline-flex min-h-11 cursor-pointer items-center whitespace-nowrap border-0 border-b-2 border-transparent bg-transparent px-3.5 py-2.5 font-medium text-on-surface-variant no-underline hover:text-on-surface focus-visible:-outline-offset-2 aria-[selected=true]:text-on-surface data-[selected]:text-on-surface md:min-h-9 [&[aria-selected=true]:not([data-selected])]:border-b-primary"
           href={it.href}
           aria-selected={it.id === o.selected}
           aria-current={it.id === o.selected ? "page" : undefined}
@@ -959,7 +976,7 @@ const SearchClearButton = (o: { readonly label: string; readonly onClear: Action
     type="button"
     aria-label={o.label}
     title={o.label}
-    class="absolute top-1/2 right-1.5 inline-flex size-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full text-on-surface-variant transition-colors duration-150 ease-out hover:bg-surface-container-high hover:text-on-surface"
+    class="absolute top-1/2 right-0.5 inline-flex min-h-11 min-w-11 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full text-on-surface-variant transition-colors duration-150 ease-out hover:bg-surface-container-high hover:text-on-surface md:min-h-8 md:min-w-8"
     use={(builder) =>
       builder
         .attr("tabindex", "-1")
@@ -1007,7 +1024,7 @@ export const SearchInput = (o: {
                 element.class(
                   cn(
                     controlVariants({ kind: "input" }),
-                    "pr-8 [&::-webkit-search-cancel-button]:hidden",
+                    "pr-12 md:pr-9 [&::-webkit-search-cancel-button]:hidden",
                     o.inputClassName,
                   ),
                 ),
@@ -1090,16 +1107,36 @@ const DIALOG_CONTENT_CLASS =
 const DIALOG_TITLE_CLASS =
   "mb-3 block font-display text-sm leading-5 font-[var(--kb-font-display-weight)] tracking-[-0.01em]";
 
-/** A modal dialog powered by `@ui-sdk/web/dialog` (or `alert-dialog` when `alert` is true). */
-export const Dialog = (o: {
+interface DialogOptions {
   readonly id: string;
   readonly title: string;
   readonly body: ReadonlyArray<Child>;
   readonly actions: ReadonlyArray<Markup>;
   readonly onClose: Action;
-  readonly alert?: boolean;
   readonly contentClass?: string;
-}): Markup => {
+}
+
+export const NativeDialog = (o: DialogOptions): Markup => (
+  <dialog
+    id={o.id}
+    modal={true}
+    onCancel={o.onClose}
+    aria-labelledby={`${o.id}-title`}
+    class={cn(
+      DIALOG_CONTENT_CLASS,
+      "overscroll-contain backdrop:overflow-hidden backdrop:overscroll-contain backdrop:bg-[color-mix(in_srgb,var(--md-sys-color-scrim)_40%,transparent)]",
+      o.contentClass,
+    )}
+  >
+    <h2 class={DIALOG_TITLE_CLASS} id={`${o.id}-title`}>
+      {o.title}
+    </h2>
+    <div class={ui.stack}>{o.body}</div>
+    <div class="mt-4 flex justify-end gap-2">{o.actions}</div>
+  </dialog>
+);
+
+export const Dialog = (o: DialogOptions & { readonly alert?: boolean }): Markup => {
   if (o.alert === true) {
     return (
       <UiAlertDialog
@@ -1216,14 +1253,16 @@ export const CellCheckbox = ({
   readonly onChange?: (() => Action | undefined) | undefined;
   readonly [name: `aria-${string}`]: string | undefined;
 }): Markup => (
-  <input
-    class="size-4 accent-primary"
-    type="checkbox"
-    checked={checked}
-    disabled={disabled}
-    onChange={onChange}
-    {...aria}
-  />
+  <label class="inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center md:min-h-8 md:min-w-8">
+    <input
+      class="size-4 accent-primary"
+      type="checkbox"
+      checked={checked}
+      disabled={disabled}
+      onChange={onChange}
+      {...aria}
+    />
+  </label>
 );
 
 export type ActionButtonLook =
@@ -1231,6 +1270,8 @@ export type ActionButtonLook =
   | "iconGhost"
   | "menuTrigger"
   | "menuButton"
+  | "menuItem"
+  | "dangerMenuItem"
   | "nav"
   | "step"
   | "choiceCard"
@@ -1246,19 +1287,23 @@ const actionButtonClass = (o: {
   switch (o.look) {
     case "notification":
       return cn(
-        "flex w-full cursor-pointer flex-col gap-0.5 rounded-control border-0 bg-transparent px-3 py-2 text-left text-on-surface hover:bg-surface-container",
+        "flex min-h-11 w-full cursor-pointer flex-col gap-0.5 rounded-control border-0 bg-transparent px-3 py-2 text-left text-on-surface hover:bg-surface-container md:min-h-9",
         o.unread === true ? "font-medium" : "text-on-surface-variant",
       );
     case "iconGhost":
       return cn(buttonVariants({ variant: "ghost", size: "icon" }), "relative");
     case "menuTrigger":
-      return "flex w-full cursor-pointer items-center justify-between gap-2 rounded-control border border-outline-variant bg-surface-container-lowest px-2.5 py-2 text-left";
+      return "flex min-h-11 w-full cursor-pointer items-center justify-between gap-2 rounded-control border border-outline-variant bg-surface-container-lowest px-2.5 py-2 text-left md:min-h-9";
+    case "menuItem":
+      return ui.menuItem;
+    case "dangerMenuItem":
+      return cn(ui.menuItem, "text-error");
     case "menuButton":
       return cn(buttonVariants({ variant: "secondary" }), "gap-1.5");
     case "nav":
       return cn(ui.navItem, "cursor-pointer border-0 bg-transparent");
     case "step":
-      return "flex cursor-pointer items-center gap-2 rounded-control border border-outline-variant bg-surface-container-low px-2.5 py-2 text-left text-xs text-on-surface-variant aria-[current=step]:border-primary aria-[current=step]:bg-primary-container aria-[current=step]:font-semibold aria-[current=step]:text-on-primary-container";
+      return "flex min-h-11 cursor-pointer items-center gap-2 rounded-control border border-outline-variant bg-surface-container-low px-2.5 py-2 text-left text-xs text-on-surface-variant aria-[current=step]:border-primary aria-[current=step]:bg-primary-container aria-[current=step]:font-semibold aria-[current=step]:text-on-primary-container md:min-h-9";
     case "choiceCard":
       return o.layout !== undefined || o.selected !== undefined
         ? selectableCardVariants({
@@ -1267,9 +1312,9 @@ const actionButtonClass = (o: {
           })
         : "flex cursor-pointer flex-col gap-1.5 rounded-panel border border-outline-variant bg-surface-container-lowest p-3.5 text-left aria-[pressed=true]:border-primary aria-[pressed=true]:bg-primary-container aria-[pressed=true]:text-on-primary-container";
     case "pill":
-      return "inline-flex cursor-pointer items-center gap-1.5 rounded-control border border-outline-variant bg-surface-container-lowest px-2.5 py-1.5 text-xs aria-[current=true]:border-primary aria-[current=true]:bg-primary-container aria-[current=true]:text-on-primary-container";
+      return "inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center gap-1.5 rounded-control border border-outline-variant bg-surface-container-lowest px-2.5 py-1.5 text-xs aria-[current=true]:border-primary aria-[current=true]:bg-primary-container aria-[current=true]:text-on-primary-container md:min-h-8 md:min-w-8";
     case "removeChip":
-      return "";
+      return "inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface md:min-h-8 md:min-w-8";
   }
 };
 

@@ -203,6 +203,14 @@ const begin = (outbox: Outbox, id: string, now: number): Outbox =>
       }),
   });
 
+/** Nothing reached HTTP. Undo only this pick, preserving any earlier genuine attempts. */
+const cancelBegin = (outbox: Outbox, picked: Intent): Outbox =>
+  Arr.map(outbox, (row) =>
+    row.id === picked.id && row.state._tag === "InFlight"
+      ? { ...row, state: picked.state, attempts: picked.attempts, firstSentAt: picked.firstSentAt }
+      : row,
+  );
+
 /** Creates past the replay window move to `Unconfirmed`; the server may have forgotten the key. */
 const expire = (outbox: Outbox, now: number): Outbox =>
   Arr.map(outbox, (intent) =>
@@ -282,9 +290,9 @@ const withState = (outbox: Outbox, intent: Intent, state: IntentState): Outbox =
   replace(outbox, { ...intent, state });
 
 /** Every intent of the scope is blocked: the member can no longer reach the Workspace. */
-const blockScope = (outbox: Outbox, scope: StorageScope): Outbox =>
+const blockScope = (outbox: Outbox, scope: StorageScope, preserve?: "InFlight"): Outbox =>
   Arr.map(outbox, (intent) =>
-    sameScope(intent.scope, scope)
+    intent.state._tag !== preserve && sameScope(intent.scope, scope)
       ? { ...intent, state: { _tag: "Blocked", reason: "lostAccess", status: 404, code: null } }
       : intent,
   );
@@ -462,6 +470,7 @@ const clampCreated = (outbox: Outbox, now: number): Outbox =>
     : outbox;
 
 export const OutboxReducer = {
+  blockScope,
   hasUndrained,
   admit,
   enqueue,
@@ -469,6 +478,7 @@ export const OutboxReducer = {
   next: nextIntent,
   nextWakeAt,
   begin,
+  cancelBegin,
   expire,
   recover,
   resumeAfterSignIn,

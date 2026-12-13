@@ -10,9 +10,10 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as HttpApiScalar from "effect/http-api/HttpApiScalar";
+import * as OpenApi from "effect/http-api/OpenApi";
 import * as Layer from "effect/Layer";
 import type * as Types from "effect/Types";
-import { apiDocsRoute, openApiRoute, webhooksSchemaRoute } from "./apiPaths";
+import { apiDocsRoute, openApiPaths, webhooksSchemaRoute } from "./apiPaths";
 import { HttpConfig } from "./config";
 import { DeprecationHeadersLive } from "./edge/deprecation";
 import { EdgeMiddlewareLive } from "./edge/middleware";
@@ -84,10 +85,19 @@ const ApiGroupsLive = Layer.mergeAll(
 
 const metadataPaths = new Set<string>([
   `${API_PREFIX}/config`,
-  openApiRoute[1],
+  ...openApiPaths,
   apiDocsRoute[1],
   webhooksSchemaRoute[1],
 ]);
+
+const OpenApiRoutesLive = HttpRouter.use(
+  Effect.fn("mountOpenApiRoutes")(function* (router: HttpRouter.HttpRouter) {
+    const document = yield* Effect.cached(
+      Effect.sync(() => Api.pipe(OpenApi.fromApi, HttpServerResponse.jsonUnsafe)),
+    );
+    for (const path of openApiPaths) yield* router.add("GET", path, document);
+  }),
+);
 
 const webhooksSchemaResponse = HttpServerResponse.jsonUnsafe(webhooksJsonSchema, {
   contentType: "application/schema+json",
@@ -129,7 +139,8 @@ const PublicMetadataLimitLive = HttpRouter.middleware(
 
 /** Registers the HttpApi, OpenAPI document, webhook JSON Schema and public API reference. */
 export const ApiRoutesLive = Layer.mergeAll(
-  HttpApiBuilder.layer(Api, { openapiPath: openApiRoute[1] }).pipe(Layer.provide(ApiGroupsLive)),
+  HttpApiBuilder.layer(Api).pipe(Layer.provide(ApiGroupsLive)),
   HttpApiScalar.layer(Api, { path: apiDocsRoute[1] }),
+  OpenApiRoutesLive,
   WebhooksSchemaRouteLive,
 ).pipe(Layer.provide(PublicMetadataLimitLive), HttpRouter.provideRequest(Digest.layerWebCrypto));

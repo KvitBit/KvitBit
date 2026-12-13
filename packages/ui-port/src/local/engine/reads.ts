@@ -1,25 +1,31 @@
-/**
- * Read-through cache (ADR-0014 "Confirmed state"): ask the server first, with the collection tag
- * for lists, store what it confirms, and answer from the cache only when the server cannot be
- * reached. Without a signed-in user, reads are network-only.
- */
-
+/** Warm reads use committed rows. Only misses and explicit validation wait for HTTP. */
+import { PAGE_LIMIT_DEFAULT } from "@kvitbit/api-contract";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Rec from "effect/Record";
 import * as Ref from "effect/Ref";
 import type * as Schema from "effect/Schema";
 
 import { UiError } from "../../api/errors";
 import { CachePlanner } from "../cache";
 import type { ScopeStorage } from "../ports";
-import type { CachedCollection, Intent, StorageScope } from "../schema";
+import { projectList } from "../projection";
+import {
+  type CachedCollection,
+  type CachedList,
+  databaseName,
+  type Intent,
+  type StorageScope,
+} from "../schema";
 import { type GettableCollection, INTENT_SPECS } from "../specs";
 import type { GetRequest, Got, Listed, ListRequest, ReadSource } from "../store";
 import { decodeList, decodeRecord } from "./codecs";
 import { type Engine, EngineContext } from "./context";
+import { Sync } from "./sync";
+import { Tracking } from "./tracking";
 
-const { cacheStorage, publish, workspaceScope } = EngineContext;
+const { cacheStorage, publish } = EngineContext;
 
 /** Failures that mean "the server could not answer", so the cache may stand in. */
 const isUnreachable = (error: UiError): boolean => {
@@ -52,19 +58,28 @@ const pendingOf = (storage: Option.Option<ScopeStorage>, matches: (intent: Inten
 const inCollection = (collection: CachedCollection) => (intent: Intent) =>
   INTENT_SPECS[intent.kind].collection === collection;
 
-const markActive = (engine: Engine, workspaceId: string) =>
-  Ref.update(engine.active, (active) => new Set([...active, workspaceId]));
+interface ReadContext {
+  readonly owner: Option.Option<StorageScope>;
+  readonly generation: number;
+  readonly epoch: number;
+  readonly opened: Opened;
+}
 
-/** The scope's storage, or none when signed out or storage is unusable (reads go network-only). */
+// Bind the request and its background refresh to the session that began the read,
+// even when the cache is inaccessible and only the server can answer.
 const scopeStorage = Effect.fn("LocalEngine.scopeStorage")(function* (
   engine: Engine,
   workspaceId: string,
 ) {
-  const scope = yield* workspaceScope(engine, workspaceId);
-  if (Option.isNone(scope)) return Option.none<readonly [StorageScope, ScopeStorage]>();
-  yield* markActive(engine, workspaceId);
-  const storage = yield* Effect.option(cacheStorage(engine, scope.value));
-  return Option.map(storage, (open) => [scope.value, open] as const);
+  const generation = yield* Ref.get(engine.push.sessionGeneration);
+  const epoch = yield* Tracking.epoch(engine);
+  const owner = yield* EngineContext.requestScope(engine, workspaceId);
+  const read: ReadContext = { owner, epoch, generation, opened: Option.none() };
+  if (Option.isNone(owner) || (yield* Tracking.access(engine, owner.value)) !== "allowed")
+    return read;
+  yield* Tracking.track(engine, workspaceId);
+  const storage = yield* Effect.option(cacheStorage(engine, owner.value));
+  return { ...read, opened: Option.map(storage, (open) => [owner.value, open] as const) };
 });
 
 /** The checkpoint cursor before a read, so a feed page that lands meanwhile wins (staleness). */
@@ -78,30 +93,119 @@ const cursorBefore = (opened: Option.Option<readonly [StorageScope, ScopeStorage
       ),
   });
 
+type Opened = Option.Option<readonly [StorageScope, ScopeStorage]>;
+
+const refresh = Effect.fn("LocalEngine.refresh")(function* (
+  engine: Engine,
+  opened: Opened,
+  key: string,
+  read: Effect.Effect<unknown, UiError>,
+) {
+  if (Option.isNone(opened)) return;
+  const id = `${databaseName(opened.value[0])}/${key}`;
+  const start = yield* Ref.modify(engine.refreshing, (keys) =>
+    keys.has(id) ? [false, keys] : [true, new Set([...keys, id])],
+  );
+  if (!start) return;
+  const release = Ref.update(engine.refreshing, (keys) => {
+    const next = new Set(keys);
+    next.delete(id);
+    return next;
+  });
+  yield* Effect.forkIn(read.pipe(Effect.ignore, Effect.ensuring(release)), engine.fibers);
+});
+
+const localList = Effect.fn("LocalEngine.localList")(
+  function* <C extends CachedCollection>(request: ListRequest<C>, opened: Opened, key: string) {
+    if (Option.isNone(opened)) return Option.none();
+    const storage = opened.value[1];
+    const exact = yield* storage.readList(request.collection, key);
+    if (Option.isSome(exact)) return exact;
+    const canonical = CachePlanner.listKey(CachePlanner.defaultQuery(request.collection));
+    if (key === canonical) return Option.none();
+    const page = yield* storage.readList(request.collection, canonical);
+    return Option.flatMap(page, (list) =>
+      Option.map(projectList(request.collection, request.query, list), (body) => ({
+        ...list,
+        body,
+        stale:
+          list.stale !== false ||
+          Arr.some(
+            Rec.toEntries<string, unknown>({ ...request.query }),
+            ([field, value]) => field !== "limit" && value !== undefined,
+          ),
+        tag: list.tag,
+      })),
+    );
+  },
+  (effect) => effect.pipe(Effect.orElseSucceed(() => Option.none<CachedList>())),
+);
+
 interface ListAnswer {
   readonly body: Schema.Json;
   readonly source: ReadSource;
 }
 
+const readRemote = <A>(engine: Engine, read: ReadContext, request: Effect.Effect<A, UiError>) =>
+  Effect.result(
+    Option.isNone(read.owner) ? request : Sync.request(engine, read.owner.value, request, read),
+  );
+
 const fetchList = <C extends CachedCollection>(
   engine: Engine,
   request: ListRequest<C>,
-  opened: Option.Option<readonly [StorageScope, ScopeStorage]>,
+  read: ReadContext,
 ): Effect.Effect<ListAnswer, UiError> =>
   Effect.gen(function* () {
-    const key = CachePlanner.listKey(request.query);
-    const cached = yield* Option.match(opened, {
-      onNone: () => Effect.succeedNone,
-      onSome: ([, storage]) =>
-        storage.readList(request.collection, key).pipe(Effect.orElseSucceed(() => Option.none())),
-    });
-    const tag = Option.getOrNull(Option.flatMapNullishOr(cached, (list) => list.tag));
+    const { opened } = read;
+    const key =
+      request.collection === "priceListItems"
+        ? CachePlanner.listKey(request.query)
+        : CachePlanner.listKey({
+            ...request.query,
+            limit:
+              ("limit" in request.query ? request.query.limit : undefined) ?? PAGE_LIMIT_DEFAULT,
+          });
+    const cached: Option.Option<CachedList> = yield* localList(request, opened, key);
+    const now = yield* engine.clock.now;
+    const fresh = Option.isSome(cached) && CachePlanner.isListFresh(cached.value, now);
+    if (Option.isSome(cached) && (request.policy ?? "cacheFirst") === "cacheFirst") {
+      if (!fresh)
+        yield* refresh(
+          engine,
+          opened,
+          `${request.collection}/list/${key}`,
+          fetchList(engine, { ...request, policy: "networkFirst" }, read),
+        );
+      return { body: cached.value.body, source: "cache" };
+    }
+    const tag =
+      fresh && Option.isSome(cached) && cached.value.key === key ? cached.value.tag : null;
+    return yield* requestList(engine, request, read, key, cached, tag);
+  });
+
+const requestList = <C extends CachedCollection>(
+  engine: Engine,
+  request: ListRequest<C>,
+  read: ReadContext,
+  key: string,
+  cached: Option.Option<CachedList>,
+  tag: string | null,
+): Effect.Effect<ListAnswer, UiError> =>
+  Effect.gen(function* () {
+    const { opened } = read;
     const readAt = yield* cursorBefore(opened);
-    const reply = yield* Effect.result(
+    const reply = yield* readRemote(
+      engine,
+      read,
       engine.remote.list(request.workspaceId, request.collection, request.query, tag),
     );
     if (reply._tag === "Failure") {
-      if (Option.isSome(cached) && isUnreachable(reply.failure)) {
+      if (
+        request.policy !== "serverOnly" &&
+        Option.isSome(cached) &&
+        isUnreachable(reply.failure)
+      ) {
         return { body: cached.value.body, source: "cache" };
       }
       return yield* Effect.fail(reply.failure);
@@ -111,7 +215,7 @@ const fetchList = <C extends CachedCollection>(
         ? { body: cached.value.body, source: "notModified" }
         : yield* Effect.fail(UiError.unexpected(304));
     }
-    if (Option.isSome(opened)) {
+    if (Option.isSome(opened) && readAt !== null) {
       const [scope, storage] = opened.value;
       const now = yield* engine.clock.now;
       const plan = CachePlanner.planList(request.collection, key, reply.success, now);
@@ -119,7 +223,10 @@ const fetchList = <C extends CachedCollection>(
         .commitCache(CachePlanner.readAt(plan, readAt))
         .pipe(
           Effect.andThen(
-            publish(engine, { _tag: "Cache", scope, collections: [request.collection] }),
+            Effect.when(
+              publish(engine, { _tag: "Cache", scope, collections: [request.collection] }),
+              Effect.succeed(Option.isSome(cached)),
+            ),
           ),
           Effect.ignore,
         );
@@ -132,12 +239,12 @@ const listThrough = <C extends CachedCollection>(
   request: ListRequest<C>,
 ): Effect.Effect<Listed<C>, UiError> =>
   Effect.gen(function* () {
-    const opened = yield* scopeStorage(engine, request.workspaceId);
-    const answer = yield* fetchList(engine, request, opened);
+    const read = yield* scopeStorage(engine, request.workspaceId);
+    const answer = yield* fetchList(engine, request, read);
     const value = yield* decodeList[request.collection](answer.body).pipe(
       Effect.mapError(decodeFailure),
     );
-    const storage = Option.map(opened, ([, open]) => open);
+    const storage = Option.map(read.opened, ([, open]) => open);
     const pending = yield* pendingOf(storage, inCollection(request.collection));
     return { value, source: answer.source, pending };
   });
@@ -154,6 +261,7 @@ const commitRecord = (
   id: string,
   found: { readonly revision: number; readonly body: Schema.Json } | null,
   readAt: string | null,
+  notify: boolean,
 ) =>
   Option.match(opened, {
     onNone: () => Effect.void,
@@ -168,7 +276,12 @@ const commitRecord = (
               ),
         ),
       ).pipe(
-        Effect.andThen(publish(engine, { _tag: "Cache", scope, collections: [collection] })),
+        Effect.andThen(
+          Effect.when(
+            publish(engine, { _tag: "Cache", scope, collections: [collection] }),
+            Effect.succeed(notify && readAt !== null),
+          ),
+        ),
         Effect.ignore,
       ),
   });
@@ -176,31 +289,61 @@ const commitRecord = (
 const fetchRecord = <C extends GettableCollection>(
   engine: Engine,
   request: GetRequest<C>,
-  opened: Option.Option<readonly [StorageScope, ScopeStorage]>,
+  read: ReadContext,
 ): Effect.Effect<RecordAnswer, UiError> =>
   Effect.gen(function* () {
+    const { opened } = read;
     const cached = yield* Option.match(opened, {
       onNone: () => Effect.succeedNone,
       onSome: ([, storage]) =>
-        storage
-          .readRecord(request.collection, request.id)
-          .pipe(Effect.orElseSucceed(() => Option.none())),
+        storage.readRecord(request.collection, request.id).pipe(
+          Effect.map(Option.filter((record) => record.raced !== true)),
+          Effect.orElseSucceed(() => Option.none()),
+        ),
     });
+    if (Option.isSome(cached) && (request.policy ?? "cacheFirst") === "cacheFirst") {
+      if (cached.value.stale)
+        yield* refresh(
+          engine,
+          opened,
+          `${request.collection}/get/${request.id}`,
+          fetchRecord(engine, { ...request, policy: "networkFirst" }, read),
+        );
+      return { body: cached.value.body, source: "cache" };
+    }
     const readAt = yield* cursorBefore(opened);
-    const reply = yield* Effect.result(
+    const reply = yield* readRemote(
+      engine,
+      read,
       engine.remote.get(request.workspaceId, request.collection, request.id),
     );
     if (reply._tag === "Failure") {
-      if (Option.isSome(cached) && isUnreachable(reply.failure)) {
+      if (
+        request.policy !== "serverOnly" &&
+        Option.isSome(cached) &&
+        isUnreachable(reply.failure)
+      ) {
         return { body: cached.value.body, source: "cache" };
       }
       return yield* Effect.fail(reply.failure);
     }
     if (reply.success._tag === "Gone") {
-      yield* commitRecord(engine, opened, request.collection, request.id, null, readAt);
+      if (Option.isSome(cached))
+        yield* commitRecord(engine, opened, request.collection, request.id, null, readAt, true);
       return yield* Effect.fail(reply.success.error);
     }
-    yield* commitRecord(engine, opened, request.collection, request.id, reply.success, readAt);
+    // Without a checkpoint there is no way to distinguish a late reply from a new
+    // session after a wipe. Only anchored foreground reads may populate storage.
+    if (readAt !== null)
+      yield* commitRecord(
+        engine,
+        opened,
+        request.collection,
+        request.id,
+        reply.success,
+        readAt,
+        Option.isSome(cached),
+      );
     return { body: reply.success.body, source: "server" };
   });
 
@@ -212,12 +355,12 @@ const getThrough = <C extends GettableCollection>(
   request: GetRequest<C>,
 ): Effect.Effect<Got<C>, UiError> =>
   Effect.gen(function* () {
-    const opened = yield* scopeStorage(engine, request.workspaceId);
-    const answer = yield* fetchRecord(engine, request, opened);
+    const read = yield* scopeStorage(engine, request.workspaceId);
+    const answer = yield* fetchRecord(engine, request, read);
     const value = yield* decodeRecord[request.collection](answer.body).pipe(
       Effect.mapError(decodeFailure),
     );
-    const storage = Option.map(opened, ([, open]) => open);
+    const storage = Option.map(read.opened, ([, open]) => open);
     const pending = yield* pendingOf(storage, targets(request.id));
     return { value, source: answer.source, pending };
   });

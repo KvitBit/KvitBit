@@ -17,13 +17,16 @@ Before you change a file below, read the skill it maps to; after the change, run
 | `packages/core/src/modules/recurring/**`, `packages/core/src/modules/documents/deliveries/**`, `packages/core/src/modules/documents/record.ts`, `packages/core/src/store/{CoreStore,memory}.ts`, `packages/core/src/modules/notifications/{emit,steps,jobs,repo,topics}.ts`, `formal/outbox/**` | `verify-outbox-recurring` |
 | `apps/server/src/{app,config-contract,config,main,worker}.ts`, `apps/server/src/wiring/{config,email,blob,push,webhook}.ts`, `apps/server/src/http/{config,mobile/config}.ts`, `apps/server/src/runtime/workflows.ts`, `infra/alchemy/src/{deploy-preflight,preflight-cli,config,env,bootstrap}.ts`, `infra/alchemy/alchemy.run.ts`, `infra/alchemy/src/resources/foundation.ts`, `.github/workflows/deploy.yml` | `verify-deploy-config` |
 | `infra/alchemy/src/release/{ledger,orchestrator}.ts`, `scripts/release/{backend-relevant-diff,mobile-production-source}.sh`, `formal/release/**` | `verify-release-rollback` |
-| `packages/ui-port/src/local/{outbox,cache,memory}.ts`, `packages/ui-port/src/local/engine/{drain,writes,intents,context,sync,revoke,session,layer}.ts`, `formal/local-outbox/**` | `verify-local-outbox` |
+| `packages/ui-port/src/local/{outbox,cache,memory}.ts`, `packages/ui-port/src/local/engine/{drain,writes,intents,context,sync,revoke,session,layer,reads}.ts`, `packages/ui-port/test/local/support.ts`, `formal/local-outbox/**` | `verify-local-outbox` |
 | `apps/server/src/http/groups/cliAuth.ts`, `packages/adapters/src/sql/transaction.ts`, `packages/api-contract/src/cliAuth.ts`, `packages/api-contract/src/groups/cliAuth.ts`, `apps/server/test/http/harness.ts`, `packages/cli/src/{keyring,settings}.ts`, `packages/cli/src/commands/{login,config}.ts`, `formal/cli-auth/**` | `verify-cli-auth` |
 
 A path in several rows needs every listed skill. `formal/manifest.json` is the exact coverage (covered files with sha256, guarded symbols); when it and this table disagree, the manifest wins.
 
 ## Checks
 
+- Route check scripts through `bun scripts/turbo-run.ts <tasks>` or register them as Turbo leaves. Use `:uncached` for direct opt-outs and `cache: false` for mutating tasks. The cache guard checks root and workspace scripts.
+- Local runs share Turbo artifacts under the user cache directory. On hosts with Bash and flock, matching task hashes also share concurrent runs. Set `KVITBIT_TURBO_SINGLEFLIGHT=0` to disable locking. CI keeps its configured Turbo cache.
+- `bun run verify:formal` dispatches through Turbo. Use `--wide`, repeated `--only <id>`, or `--check-digests` to select tasks. Digest updates always run directly. Use `bun run verify:formal:uncached` for raw execution.
 - `bun run verify:formal` runs TLC models with their mutants, replay harnesses and the digest check. Property and exhaustive checks run under `bun run test`.
 - When `bun run verify:formal --check-digests` reports drift, run `/maintain-formal-verification-skill` on the named skills and classify each check (in sync, updated, bug, blocked). Put verification and digest updates (`bun run verify:formal --update-digests`) in a commit separate from product fixes.
 - A check that finds a bug in product code stays strict: report the counterexample and leave the property as written.

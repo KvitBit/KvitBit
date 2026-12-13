@@ -293,11 +293,13 @@ const endpointPolicies: EndpointPolicies = {
     refresh: write("contact.write", true),
   },
   sync: {
+    subscribeChanges: channel("Only HTTP clients subscribe to change notifications."),
     changes: channel(
       "The change feed keeps HTTP client caches current; agents read entities through their own tools.",
     ),
   },
   taxProfile: {
+    defaults: read("taxProfile.export"),
     get: read("workspace.settings"),
     save: confirm("workspace.settings"),
   },

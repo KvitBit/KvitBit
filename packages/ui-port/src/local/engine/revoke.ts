@@ -9,11 +9,11 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Str from "effect/String";
-
 import { OutboxReducer } from "../outbox";
 import type { ScopeStorage, StorageError } from "../ports";
 import { databaseName, type StorageScope } from "../schema";
 import { type Engine, EngineContext } from "./context";
+import { Tracking } from "./tracking";
 
 const { announce, openListed, refreshStatus, withAdmission } = EngineContext;
 
@@ -27,6 +27,9 @@ const parseEpoch = (stored: Option.Option<string>): number => {
   const value = Number(Option.getOrElse(stored, () => "0"));
   return Number.isSafeInteger(value) && value > 0 ? value : 0;
 };
+
+const originEpoch = (engine: Engine) =>
+  Effect.map(engine.keyValue.get("local", EPOCH_KEY), parseEpoch);
 
 const bumpEpoch = (engine: Engine) =>
   Effect.flatMap(engine.keyValue.get("local", EPOCH_KEY), (stored) => {
@@ -82,6 +85,9 @@ const markResumed = (engine: Engine, userId: string, epoch: number) =>
       .set("local", RESUMED_KEY, `${userId}:${epoch}`)
       .pipe(Effect.when(Effect.succeed(!keep)), Effect.asVoid);
   });
+
+const resumed = (engine: Engine) =>
+  Effect.map(engine.keyValue.get("local", RESUMED_KEY), parseResumed);
 
 /** Drops the origin's live-stored-user marker when the session ends or another user signs in. */
 const clearResumed = (engine: Engine) => engine.keyValue.remove("local", RESUMED_KEY);
@@ -232,6 +238,7 @@ const deviceUnsynced = Effect.fn("LocalEngine.deviceUnsynced")(function* (engine
 
 const sessionLost = Effect.fn("LocalEngine.sessionLost")(function* (engine: Engine) {
   yield* Ref.set(engine.paused, true);
+  yield* Tracking.restart(engine);
   yield* clearResumed(engine);
   yield* wipeCaches(engine);
   const scopes = yield* originScopes(engine);
@@ -243,11 +250,13 @@ const sessionLost = Effect.fn("LocalEngine.sessionLost")(function* (engine: Engi
 });
 
 export const Revoke = {
+  originEpoch,
   originScopes,
   noticeSession,
   markBoundary,
   markResumed,
   clearResumed,
+  resumed,
   isCurrentForUser,
   isLiveForUser,
   withListed,

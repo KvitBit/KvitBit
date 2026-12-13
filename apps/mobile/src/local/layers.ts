@@ -6,8 +6,10 @@
 
 import type { KvitbitApi } from "@kvitbit/ui-port/api/transport";
 import { LocalEngine, type LocalSession, type LocalStore } from "@kvitbit/ui-port/local";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import type * as HttpClient from "effect/http/HttpClient";
 import * as Layer from "effect/Layer";
+import { mobileApiFetch } from "../updates/app-version";
 
 import { ClockLive } from "./clock";
 import * as Coordination from "./coordination";
@@ -25,6 +27,8 @@ export const makeMobileLocalLayer = (origin: string): MobileLocalLayer =>
   LocalEngine.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
+        // Background workers inherit the layer context before any interactive request.
+        Layer.effect(FetchHttpClient.Fetch)(mobileApiFetch),
         Persistence.defaultLayer,
         Coordination.defaultLayer,
         KeyValueStorage.defaultLayer,

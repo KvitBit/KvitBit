@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from "bun:test";
 import {
+  ContactId,
   ExpenseId,
   WorkspaceId,
   WorkspaceSlug,
@@ -8,6 +9,7 @@ import {
 import { idempotencyHeaders, ifMatchHeaders, UiError, uuidV7 } from "@kvitbit/ui-port/api";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Rec from "effect/Record";
 import * as Str from "effect/String";
@@ -36,6 +38,7 @@ import {
   decodeExpenseSummary,
   decodePayment,
   emptyExpenseForm,
+  expenseFormFromDetail,
   extractCategories,
   filterExpenses,
   remainingAmount,
@@ -71,7 +74,7 @@ const { ExpensesListScreen } = await import("./expenses-list-screen");
 const { ExpenseDetailScreen } = await import("./expense-detail-screen");
 const { ExpenseCaptureScreen } = await import("./expense-capture-screen");
 const { useTransfer } = await import("../../platform/transfer");
-const { ExpensesProbe } = await import("./expenses-probe");
+const { CaptureApi, ExpensesProbe, ExpenseRevisionProbe } = await import("./expenses-probe");
 const { default: ExpenseRoute } = await import("../../../app/w/[ws]/expenses/[id]");
 
 const WS_ID = WorkspaceId.make("01937c7a-0000-7000-8000-000000000001");
@@ -142,6 +145,10 @@ const sampleExpenseView = {
   createdAt: "2026-11-10T10:00:00Z",
   updatedAt: "2026-11-10T10:00:00Z",
 };
+
+interface MountedExpenseApi {
+  current?: ApiRunner;
+}
 
 describe("expenses model", () => {
   test("filters by status, category and search text", () => {
@@ -218,6 +225,50 @@ describe("expenses model", () => {
       total: "",
     });
     expect(Rec.keys(incomplete.errors)).toHaveLength(0);
+  });
+
+  test("a country-only edit keeps reduced self-assessment on services and EU goods", () => {
+    for (const treatment of ["reverse_charge", "exempt_intra_eu_goods"] as const) {
+      const vat = [{ treatment, base: "100", vat: "0", selfAssessed: "reduced" as const }];
+      const detail = decodeExpenseDetail({ ...sampleExpenseView, total: "100", vat });
+      if (detail === null) throw new Error("Missing expense");
+      const form = expenseFormFromDetail(detail);
+      const saved = buildExpensePayload({ ...form, supplierCountry: "IE" });
+      expect(saved.errors).toEqual({});
+      expect(saved.payload.vat).toEqual(vat);
+      const changed = buildExpensePayload({
+        ...form,
+        vatRows: Arr.map(form.vatRows, (row) => ({ ...row, treatment: "standard" as const })),
+      });
+      expect(changed.payload.vat).toEqual([{ treatment: "standard", base: "100", vat: "0" }]);
+    }
+  });
+
+  test("manual supplier country survives edits, normalizes, clears and rejects unknown codes", () => {
+    const detail = decodeExpenseDetail({
+      ...sampleExpenseView,
+      supplier: { ...sampleExpenseView.supplier, country: "CZ" },
+    });
+    if (detail === null) throw new Error("Missing expense");
+    const form = expenseFormFromDetail(detail);
+    const save = (supplierCountry: string) => buildExpensePayload({ ...form, supplierCountry });
+    expect(form.supplierCountry).toBe("CZ");
+    expect(save(" de ").payload.supplier).toMatchObject({ manual: { country: "DE" } });
+    expect(save("").payload.supplier).toMatchObject({ manual: { country: null } });
+    expect(save("ZZ").errors["supplier.manual.country"]).toBe("invalid_country");
+  });
+
+  test("an unrelated edit keeps the linked supplier", () => {
+    const contactId = ContactId.make("01937c7a-0000-7000-8000-000000000201");
+    const detail = decodeExpenseDetail({
+      ...sampleExpenseView,
+      supplier: { ...sampleExpenseView.supplier, contactId, country: "CZ" },
+    });
+    if (detail === null) throw new Error("Missing expense");
+    const form = expenseFormFromDetail(detail);
+    expect(buildExpensePayload({ ...form, note: "Edited" }).payload.supplier).toEqual({
+      contact: contactId,
+    });
   });
 
   test("computes VAT breakdown difference, remaining amount, and attachment validation", () => {
@@ -425,7 +476,8 @@ describe("expenses screens and API/transfer integration", () => {
     );
   };
 
-  const waitForScreen = (check: () => boolean) => waitForRender({ check, attempts: 100 });
+  const waitForScreen = (check: () => boolean, label = "condition") =>
+    waitForRender({ check, attempts: 100, label });
 
   const element = (id: string) =>
     root.container().querySelector<HTMLElement>(`[data-testid="${id}"]`);
@@ -573,6 +625,340 @@ describe("expenses screens and API/transfer integration", () => {
     expect(root.container().querySelector("h1")?.parentElement === screen).toBe(true);
   });
 
+  test("keeps the expense edit revision pinned across a reactive cache refresh", async () => {
+    const expenseId = ExpenseId.make("01937c7a-0000-7000-8000-000000000121");
+    let revision = 3;
+    let rejectReload = false;
+    let failedReads = 0;
+    const writes: Array<{
+      readonly method: string;
+      readonly ifMatch: string | null;
+      readonly body: string;
+    }> = [];
+    const localServer = Bun.serve({
+      port: 0,
+      fetch: async (req) => {
+        const path = new URL(req.url).pathname;
+        if (Str.endsWith("/get-session")(path)) {
+          return Response.json({
+            user: { id: "expense-revision-user", email: "expense-revision@example.test" },
+            session: { id: "expense-revision-session" },
+          });
+        }
+        if (req.method === "GET" && Str.endsWith("/expenses")(path)) {
+          return Response.json({ items: [], nextCursor: null });
+        }
+        if (req.method === "GET" && Str.endsWith(`/expenses/${expenseId}`)(path)) {
+          if (rejectReload) {
+            failedReads += 1;
+            return new Response(null, { status: 503 });
+          }
+          return Response.json({
+            ...sampleExpenseView,
+            id: expenseId,
+            revision,
+            category:
+              revision === 3 ? "Hosting" : revision === 4 ? "Remote category" : "Server category",
+            note: revision === 3 ? sampleExpenseView.note : "Remote note",
+            attachments: Arr.map(sampleExpenseView.attachments, (attachment) => ({
+              ...attachment,
+              expenseId,
+            })),
+          });
+        }
+        if (req.method === "GET" && Str.endsWith("/payments")(path)) {
+          return Response.json([]);
+        }
+        if (req.method === "PATCH") {
+          writes.push({
+            method: req.method,
+            ifMatch: req.headers.get("if-match"),
+            body: await req.text(),
+          });
+          return Response.json(
+            { _tag: "PreconditionFailed", currentRevision: revision },
+            { status: 412 },
+          );
+        }
+        if (req.method === "GET" && Str.endsWith("/changes")(path)) {
+          return Response.json({ changes: [], nextCursor: "0", hasMore: false, tag: "feed-v1" });
+        }
+        return Response.json({ _tag: "NotFound" }, { status: 404 });
+      },
+    });
+
+    try {
+      await tokenStore.write("expense-revision-session");
+      const clients: MountedExpenseApi = {};
+      await root.render(
+        <TestProviders>
+          <SessionProvider origin={localServer.url.origin}>
+            <ApiProvider token="tok" origin={localServer.url.origin}>
+              <WorkspaceProvider
+                workspace={WORKSPACE}
+                workspaces={[WORKSPACE]}
+                reload={() => undefined}
+              >
+                <ExpensesProbe
+                  key="expense-api"
+                  workspaceId={WS_ID}
+                  onReady={(client) => {
+                    clients.current = client;
+                  }}
+                />
+                <ExpenseDetailScreen
+                  key="expense-detail"
+                  expenseId={expenseId}
+                  initialMode="edit"
+                />
+                <ExpenseRevisionProbe workspaceId={WS_ID} expenseId={expenseId} />
+              </WorkspaceProvider>
+            </ApiProvider>
+          </SessionProvider>
+        </TestProviders>,
+      );
+
+      const categoryInput = () =>
+        root.container().querySelector<HTMLInputElement>('input[value="Hosting"]');
+      const expenseTotal = () =>
+        root.container().querySelector<HTMLInputElement>('[data-testid="expense-total"]');
+      await waitForScreen(
+        () => expenseTotal() !== null && categoryInput() !== null,
+        "expense form",
+      );
+      const category = categoryInput();
+      if (category === null) throw new Error("Missing expense category input");
+      const note = root
+        .container()
+        .querySelector<HTMLInputElement>('input[value="November server bill"]');
+      if (note === null) throw new Error("Missing expense note input");
+
+      await act(() => {
+        reactEventHandler(category, "onChange")({ target: { value: "Supplies" } });
+      });
+      const api = clients.current;
+      if (api === undefined) throw new Error("Expense API did not mount");
+      revision = 4;
+      const refreshed = await api.store((store) =>
+        store
+          .get({
+            collection: "expenses",
+            workspaceId: WS_ID,
+            id: expenseId,
+            policy: "networkFirst",
+          })
+          .pipe(Effect.map((got) => got.value)),
+      );
+      expect(refreshed._tag).toBe("Ok");
+      await waitForScreen(
+        () =>
+          root.container().querySelector('[data-testid="expense-revision"]')?.textContent === "4",
+        "reactive expense revision",
+      );
+      await Effect.runPromise(Effect.sleep(850));
+      await waitForScreen(() => writes.length === 1, "expense edit save");
+
+      expect(writes[0]?.ifMatch).toBe('"3"');
+      expect(writes[0]?.body).toContain('"category":"Supplies"');
+      expect(writes[0]?.body).toContain('"note":"November server bill"');
+      expect(category.value).toBe("Supplies");
+      expect(note.value).toBe("November server bill");
+      await waitForScreen(() => element("autosave-reload") !== null, "expense conflict");
+      rejectReload = true;
+      await press("autosave-reload");
+      await waitForScreen(() => failedReads > 0, "offline reload");
+      expect(element("autosave-reload")).not.toBeNull();
+      expect(category.value).toBe("Supplies");
+      rejectReload = false;
+      revision = 5;
+      await press("autosave-reload");
+      await waitForScreen(() => element("autosave-reload") === null, "validated reload");
+      expect(category.value).toBe("Server category");
+      expect(note.value).toBe("Remote note");
+    } finally {
+      localServer.stop(true);
+    }
+  });
+
+  test("expense list rebuilds only loaded pages after cache changes", async () => {
+    const userId = await Effect.runPromise(uuidV7);
+    let revision = 1;
+    let offline = true;
+    let removedPageTwoRow = false;
+    let firstPageEnds = false;
+    const rows = Arr.makeBy(350, (index) => {
+      const number = index + 101;
+      return {
+        id: `01937c7a-0000-7000-8000-${Str.padStart(12, "0")(String(number))}`,
+        status: "complete" as const,
+        supplierName: `Vendor${number}`,
+        supplierDocumentNumber: `INV-${number}`,
+        issuedOn: "2026-11-10",
+        total: "1210.00",
+        currency: "CZK",
+        category: "Hosting",
+        tags: ["infra"],
+        attachments: 0,
+        settlement: "unpaid",
+      };
+    });
+    const localServer = Bun.serve({
+      port: 0,
+      fetch: (req) => {
+        const url = new URL(req.url);
+        if (Str.endsWith("/get-session")(url.pathname)) {
+          return Response.json({
+            user: { id: userId, email: "expense-list@example.test" },
+            session: { id: "expense-list-session" },
+          });
+        }
+        if (req.method === "GET" && Str.endsWith("/expenses")(url.pathname)) {
+          if (offline) return new Response(null, { status: 503 });
+          const visible = removedPageTwoRow
+            ? Arr.filter(rows, (row) => row.supplierName !== "Vendor151")
+            : rows;
+          const page = Number(url.searchParams.get("cursor") ?? "0");
+          const start = page * 50;
+          const items = Arr.map(visible.slice(start, start + 50), (row) => ({
+            ...row,
+            revision,
+            supplierDocumentNumber:
+              row.supplierName === "Vendor101"
+                ? `First-page-v${revision}`
+                : row.supplierDocumentNumber,
+          }));
+          const hasNext = start + 50 < visible.length;
+          return Response.json({
+            items,
+            nextCursor: page === 0 && firstPageEnds ? null : hasNext ? String(page + 1) : null,
+          });
+        }
+        if (req.method === "GET" && Str.endsWith("/changes")(url.pathname)) {
+          if (offline) return new Response(null, { status: 503 });
+          return Response.json({ changes: [], nextCursor: "0", hasMore: false, tag: "feed-v1" });
+        }
+        return Response.json({ _tag: "NotFound" }, { status: 404 });
+      },
+    });
+
+    try {
+      await tokenStore.write("expense-list-session");
+      const clients: MountedExpenseApi = {};
+      await root.render(
+        <TestProviders>
+          <SessionProvider origin={localServer.url.origin}>
+            <ApiProvider token="tok" origin={localServer.url.origin}>
+              <WorkspaceProvider
+                workspace={WORKSPACE}
+                workspaces={[WORKSPACE]}
+                reload={() => undefined}
+              >
+                <SignedInFixture>
+                  <ExpensesListScreen key="expense-list" />
+                  <CaptureApi key="expense-api" clients={clients} />
+                </SignedInFixture>
+              </WorkspaceProvider>
+            </ApiProvider>
+          </SessionProvider>
+        </TestProviders>,
+      );
+
+      await waitForScreen(
+        () => Str.includes("Try again")(root.container().textContent ?? ""),
+        "offline first read",
+      );
+      const api = clients.current;
+      if (api === undefined) throw new Error("Expense list API did not mount");
+      offline = false;
+      // A cold foreground read has no checkpoint. Reconnect commits the first page via sync.
+      const recovered = await api.session((session) => session.sync(WS_ID));
+      expect(recovered._tag).toBe("Ok");
+      const rowsInView = () =>
+        root.container().querySelectorAll('[data-testid^="expense-row-"]').length;
+      const loadMore = () =>
+        Arr.findFirst(
+          [...root.container().querySelectorAll("button")],
+          (button) => button.textContent === "Load more",
+        );
+      await waitForScreen(
+        () => rowsInView() === 50 && Option.isSome(loadMore()),
+        "expense page one",
+      );
+      const refresh = Arr.findFirst(
+        [...root.container().querySelectorAll("button")],
+        (button) => button.textContent === "Refresh screen",
+      );
+      await act(() => {
+        Option.getOrThrow(loadMore()).click();
+        // Supersede the append before its cache read resolves.
+        Option.getOrThrow(refresh).click();
+      });
+      await waitForScreen(() => rowsInView() === 100, "expense page two");
+
+      const refreshFirstPage = async (nextRevision: number) => {
+        revision = nextRevision;
+        const refreshed = await api.store((store) =>
+          store
+            .list({
+              collection: "expenses",
+              workspaceId: WS_ID,
+              query: {},
+              policy: "networkFirst",
+            })
+            .pipe(Effect.map((listed) => listed.value)),
+        );
+        expect(refreshed._tag).toBe("Ok");
+        await waitForScreen(
+          () => Str.includes(`First-page-v${nextRevision}`)(root.container().textContent ?? ""),
+          `expense page one revision ${nextRevision}`,
+        );
+        expect(rowsInView()).toBe(100);
+        expect(root.container().textContent).not.toContain("Vendor201");
+      };
+      await refreshFirstPage(2);
+      await refreshFirstPage(3);
+      await refreshFirstPage(4);
+
+      removedPageTwoRow = true;
+      revision = 5;
+      const refreshedPageTwo = await api.store((store) =>
+        store
+          .list({
+            collection: "expenses",
+            workspaceId: WS_ID,
+            query: { cursor: "1" },
+            policy: "networkFirst",
+          })
+          .pipe(Effect.map((listed) => listed.value)),
+      );
+      expect(refreshedPageTwo._tag).toBe("Ok");
+      await waitForScreen(() => !Str.includes("Vendor151")(root.container().textContent ?? ""));
+
+      firstPageEnds = true;
+      revision = 6;
+      const shorter = await api.store((store) =>
+        store
+          .list({ collection: "expenses", workspaceId: WS_ID, query: {}, policy: "networkFirst" })
+          .pipe(Effect.map((listed) => listed.value)),
+      );
+      expect(shorter._tag).toBe("Ok");
+      await waitForScreen(() => Option.isNone(loadMore()));
+
+      firstPageEnds = false;
+      revision = 7;
+      const longer = await api.store((store) =>
+        store
+          .list({ collection: "expenses", workspaceId: WS_ID, query: {}, policy: "networkFirst" })
+          .pipe(Effect.map((listed) => listed.value)),
+      );
+      expect(longer._tag).toBe("Ok");
+      await waitForScreen(() => Option.isSome(loadMore()));
+      expect(rowsInView()).toBe(50);
+    } finally {
+      localServer.stop(true);
+    }
+  });
+
   test("end-to-end API + Transfer runtime loads, edits, pays, uploads and downloads attachments", async () => {
     installFakeTransfer(transferFake);
     transferFake.uploads.length = 0;
@@ -715,6 +1101,9 @@ describe("expenses screens and API/transfer integration", () => {
           rev += 1;
           return Response.json({ ...sampleExpenseView, id: EXP_2, revision: rev });
         }
+        if (req.method === "GET" && Str.endsWith("/changes")(path)) {
+          return Response.json({ changes: [], nextCursor: "0", hasMore: false, tag: "feed-v1" });
+        }
         return Response.json({ _tag: "NotFound" }, { status: 404 });
       },
     });
@@ -739,13 +1128,13 @@ describe("expenses screens and API/transfer integration", () => {
 
       const totalInput = () =>
         root.container().querySelector<HTMLInputElement>('[data-testid="expense-total"]');
-      await waitForScreen(() => totalInput() !== null);
+      await waitForScreen(() => totalInput() !== null, "expense total input");
 
       await act(() => {
         reactEventHandler(totalInput(), "onChange")({ target: { value: "100" } });
       });
       await Effect.runPromise(Effect.sleep(800));
-      await waitForScreen(() => releasePost !== null);
+      await waitForScreen(() => releasePost !== null, "expense POST start");
 
       // Trailing edit while POST is still in-flight.
       await act(() => {
@@ -754,14 +1143,30 @@ describe("expenses screens and API/transfer integration", () => {
       await act(() => {
         releasePost?.();
       });
-      await waitForScreen(() => calls.length === 2);
+      const writes = () =>
+        Arr.filter(calls, (call) => call.method === "POST" || call.method === "PATCH");
+      await waitForScreen(() => writes().length === 2, "expense POST and trailing PATCH");
 
-      expect(calls[0]?.method).toBe("POST");
-      expect(calls[1]).toEqual({
+      expect(writes()[0]?.method).toBe("POST");
+      expect(writes()[1]).toEqual({
         method: "PATCH",
         path: `/api/v1/workspaces/${WS_ID}/expenses/${EXP_2}`,
         ifMatch: '"1"',
       });
+      const prefix = `/api/v1/workspaces/${WS_ID}/`;
+      await waitForScreen(
+        () => Arr.some(calls, (call) => call.method === "GET" && call.path === `${prefix}changes`),
+        "post-write delta read",
+      );
+      // The bootstrap may progress to any collection before the second write completes.
+      const reads = Arr.map(
+        ["changes", "contacts", "documents", "expenses", "price-list-items"],
+        (name) => prefix + name,
+      );
+      expect(Arr.every(calls, (call) => call.method !== "GET" || reads.includes(call.path))).toBe(
+        true,
+      );
+      expect(writes()).toHaveLength(2);
     } finally {
       localServer.stop(true);
     }
@@ -837,6 +1242,10 @@ describe("expenses screens and API/transfer integration", () => {
       await waitForScreen(() => ifMatches.length === 2);
       expect(ifMatches).toEqual(['"3"', '"4"']);
 
+      // The server records If-Match before the client applies the response.
+      const saved = () => Str.includes("Saved")(root.container().textContent ?? "");
+      await waitForRender({ check: saved, attempts: 100, label: "trailing save" });
+
       // Back while dirty when flush fails -> stays in edit mode.
       failNextPatch = true;
       await act(() => {
@@ -860,7 +1269,8 @@ describe("expenses screens and API/transfer integration", () => {
         if (retryBtn._tag === "Some") retryBtn.value.click();
       });
       await waitForScreen(() => ifMatches.length === 4);
-      await waitForScreen(() => !Str.includes("Try again")(root.container().textContent ?? ""));
+      await waitForRender({ check: saved, attempts: 100, label: "retry save" });
+      expect(root.container().textContent).not.toContain("Try again");
       await act(() => {
         backBtn()?.click();
       });

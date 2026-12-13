@@ -37,6 +37,8 @@ import {
   type AutosaveAdapterResult,
   autosaveOutcomeFromError,
   useAutosave,
+  useAutosaveRefresh,
+  whileCurrent,
 } from "../shared/use-autosave";
 import { forkFeatureEffect } from "../ui-effect";
 import { hasCounterToken, previewSeriesNumbers } from "./numbering-preview";
@@ -89,6 +91,7 @@ export function NumberingSection() {
 
   const [draft, setDraft] = useState<SeriesDraft | null>(null);
   const [saving, setSaving] = useState(false);
+  const refreshList = useAutosaveRefresh(remote.reload);
   const [errorState, setErrorState] = useState<FormErrorState>(noFormError);
 
   const openEditor = (nextDraft: SeriesDraft | null) => {
@@ -142,7 +145,7 @@ export function NumberingSection() {
           onOpenEditor={openEditor}
           onChangeDraft={setDraft}
           onCreate={() => forkFeatureEffect(handleCreate())}
-          onReload={remote.reload}
+          onReload={refreshList}
         />
       )}
     </RemoteView>
@@ -328,14 +331,16 @@ function NumberingSeriesAutosaveEditor({
     adapter: {
       write: Effect.fnUntraced(function* (
         current: ExistingSeriesDraft,
+        isCurrent: () => boolean,
       ): Effect.fn.Return<AutosaveAdapterResult<void>> {
-        setErrorState(noFormError);
+        const publishError = whileCurrent(isCurrent)(setErrorState);
+        publishError(noFormError);
         const result = yield* updateSeries(api, workspaceId, current);
         if (result._tag === "Ok") {
           onSaved();
           return { _tag: "Confirmed" };
         }
-        setErrorState(formErrorFrom(result.error, i18n));
+        publishError(formErrorFrom(result.error, i18n));
         return autosaveOutcomeFromError(result.error);
       }),
     },

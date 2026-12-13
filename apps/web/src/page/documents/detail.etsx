@@ -1,4 +1,4 @@
-import { UiSchema } from "@effect/ui";
+import { Subscription, UiSchema } from "@effect/ui";
 import type { RecordPaymentInput, SendInput } from "@kvitbit/api-contract";
 /**
  * Screen 11 — Document Detail & Action Dialogs: invoice preview, Payments list, Share Link
@@ -23,14 +23,17 @@ import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
+import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 import type * as Types from "effect/Types";
 import { type Client, Failure, queuedWrite } from "../../app/api";
 import { type PageCommand, apiCommand as storeCommand } from "../../app/commands";
 import { type Copy, copy, textOf, translator } from "../../app/i18n";
 import { Intent_ } from "../../app/intent";
+import { localCacheChanges } from "../../app/local-cache-subscription";
 import { localeOptions } from "../../app/locales";
 import {
   type MessageHandlers,
@@ -57,6 +60,7 @@ import {
   EmptyState,
   LinkButton,
   Mono,
+  NativeDialog,
   Page,
   PageHeader,
   PendingBadge,
@@ -174,7 +178,6 @@ const CopyTable: Copy<
   | "shareCreate"
   | "shareCopy"
   | "shareRevoke"
-  | "shareNone"
   | "shareDraftBlocked"
   | "shareStats"
   | "shareEventsTitle"
@@ -296,7 +299,6 @@ const CopyTable: Copy<
     shareCreate: "Vytvořit sdílený odkaz",
     shareCopy: "Kopírovat odkaz",
     shareRevoke: "Zneplatnit odkaz",
-    shareNone: "Sdílený odkaz zatím nebyl vytvořen.",
     shareDraftBlocked: "Sdílený odkaz lze vytvořit až po vystavení dokladu.",
     shareStats: "Zobrazení: {views}",
     shareEventsTitle: "Poslední přístupy",
@@ -418,7 +420,6 @@ const CopyTable: Copy<
     shareCreate: "Create share link",
     shareCopy: "Copy link",
     shareRevoke: "Revoke link",
-    shareNone: "No active share link yet.",
     shareDraftBlocked: "Share links are available once the document is issued.",
     shareStats: "Views: {views}",
     shareEventsTitle: "Recent activity",
@@ -540,7 +541,6 @@ const CopyTable: Copy<
     shareCreate: "Utwórz link do udostępnienia",
     shareCopy: "Kopiuj link",
     shareRevoke: "Unieważnij link",
-    shareNone: "Link do udostępnienia nie został jeszcze utworzony.",
     shareDraftBlocked: "Link do udostępnienia możesz utworzyć dopiero po wystawieniu dokumentu.",
     shareStats: "Wyświetlenia: {views}",
     shareEventsTitle: "Ostatnia aktywność",
@@ -663,7 +663,6 @@ const CopyTable: Copy<
     shareCreate: "Vytvoriť zdieľaný odkaz",
     shareCopy: "Kopírovať odkaz",
     shareRevoke: "Zrušiť odkaz",
-    shareNone: "Zdieľaný odkaz zatiaľ nebol vytvorený.",
     shareDraftBlocked: "Zdieľaný odkaz môžete vytvoriť až po vystavení dokladu.",
     shareStats: "Zobrazenia: {views}",
     shareEventsTitle: "Posledné prístupy",
@@ -786,7 +785,6 @@ const CopyTable: Copy<
     shareCreate: "Створити посилання для доступу",
     shareCopy: "Копіювати посилання",
     shareRevoke: "Відкликати посилання",
-    shareNone: "Посилання для доступу ще не створено.",
     shareDraftBlocked: "Посилання для доступу можна створити лише після виставлення документа.",
     shareStats: "Перегляди: {views}",
     shareEventsTitle: "Остання активність",
@@ -911,7 +909,6 @@ const CopyTable: Copy<
     shareCreate: "Tạo liên kết chia sẻ",
     shareCopy: "Sao chép liên kết",
     shareRevoke: "Thu hồi liên kết",
-    shareNone: "Chưa có liên kết chia sẻ nào.",
     shareDraftBlocked: "Bạn chỉ có thể tạo liên kết chia sẻ sau khi chứng từ được phát hành.",
     shareStats: "Lượt xem: {views}",
     shareEventsTitle: "Hoạt động gần đây",
@@ -992,11 +989,14 @@ const ActiveDialog = Schema.NullOr(
 
 const DetailBundle = Schema.Struct({
   doc: DocumentView,
-  payments: Schema.Array(PaymentViewData),
-  history: Schema.Array(AuditEntry),
-  shareViews: ShareViewEvent.pipe(Schema.Array, Schema.NullOr), // null: the activity read failed
   /** Queued edits of this document (ADR-0014 pending overlay); `doc` stays the confirmed value. */
   pending: Schema.Array(PendingEdit),
+});
+
+const DetailActivity = Schema.Struct({
+  payments: Schema.Array(PaymentViewData),
+  history: Schema.Array(AuditEntry),
+  shareViews: ShareViewEvent.pipe(Schema.Array, Schema.NullOr),
 });
 
 const SendPreview = Schema.Struct({
@@ -1033,11 +1033,13 @@ type PendingWriteKind = typeof PendingWriteKind.Type;
 export const Model = Schema.Struct({
   route: Route,
   detail: Remote.remoteSchema(DetailBundle),
+  activity: Remote.remoteSchema(DetailActivity),
   activeDialog: ActiveDialog,
   busy: Schema.Boolean,
   dialogError: Schema.NullOr(Schema.String),
   pendingRequestKey: Schema.NullOr(Schema.String),
   pendingAction: Schema.NullOr(PendingWriteKind),
+  pendingIssueRevision: Schema.NullOr(Schema.Int),
   // Send dialog
   sendTo: Schema.String,
   sendLanguage: Locale,
@@ -1063,6 +1065,9 @@ export type Model = typeof Model.Type;
 export const Message = UiSchema.TaggedEnum({
   LoadedDetail: { seq: Remote.Seq, data: DetailBundle },
   FailedDetail: { seq: Remote.Seq, failure: Failure },
+  LoadedActivity: { seq: Remote.Seq, data: DetailActivity },
+  FailedActivity: { seq: Remote.Seq, failure: Failure },
+  CacheChanged: {},
   ClickedRetry: {},
   OpenedDialog: { dialog: ActiveDialog, paymentId: Schema.optionalKey(Schema.String) },
   ClosedDialog: {},
@@ -1109,46 +1114,58 @@ const loadDetailCommand = (
   workspaceId: WorkspaceId,
   documentId: DocumentId,
   seq: Remote.Seq,
+  policy?: "cacheFirst" | "networkFirst",
 ): PageCommand<Message> =>
   storeCommand(
     Message,
     "LoadDocumentDetail",
-    Effect.all(
-      {
-        doc: getStrict({ collection: "documents", workspaceId, id: documentId }),
-        // Payments, history and share views are online only; the document itself is cached.
-        online: requestStrict((c: Client) =>
-          Effect.all(
-            {
-              payments: c.payments.listForDocument({ params: { workspaceId, documentId } }),
-              history: c.documents.history({ params: { workspaceId, documentId } }),
-              shareViews: c.shareLinks
-                .views({ params: { workspaceId, documentId }, query: { limit: 25 } })
-                .pipe(
-                  Effect.map((p): ReadonlyArray<ShareViewEvent> | null => p.items),
-                  // Activity is secondary; a failed read shows a retry instead of blocking the page.
-                  Effect.orElseSucceed(() => null),
-                ),
-            },
-            { concurrency: 1 },
-          ),
-        ),
-      },
-      { concurrency: 1 },
-    ).pipe(
+    getStrict({
+      collection: "documents",
+      workspaceId,
+      id: documentId,
+      policy: policy ?? "cacheFirst",
+    }).pipe(
       Effect.match({
-        onSuccess: ({ doc, online }): Message =>
+        onSuccess: (doc): Message =>
           Message.LoadedDetail({
             seq,
             data: {
               doc: doc.value,
-              payments: readPayments(online.payments),
-              history: online.history,
-              shareViews: online.shareViews,
               pending: doc.pending,
             },
           }),
         onFailure: (failure): Message => Message.FailedDetail({ seq, failure }),
+      }),
+    ),
+  );
+
+const loadActivityCommand = (
+  workspaceId: WorkspaceId,
+  documentId: DocumentId,
+  seq: Remote.Seq,
+): PageCommand<Message> =>
+  storeCommand(
+    Message,
+    "LoadDocumentActivity",
+    requestStrict((c: Client) =>
+      Effect.all(
+        {
+          payments: c.payments.listForDocument({ params: { workspaceId, documentId } }),
+          history: c.documents.history({ params: { workspaceId, documentId } }),
+          shareViews: c.shareLinks
+            .views({ params: { workspaceId, documentId }, query: { limit: 25 } })
+            .pipe(
+              Effect.map((p): ReadonlyArray<ShareViewEvent> | null => p.items),
+              Effect.orElseSucceed(() => null),
+            ),
+        },
+        { concurrency: 1 },
+      ),
+    ).pipe(
+      Effect.match({
+        onSuccess: (data): Message =>
+          Message.LoadedActivity({ seq, data: { ...data, payments: readPayments(data.payments) } }),
+        onFailure: (failure): Message => Message.FailedActivity({ seq, failure }),
       }),
     ),
   );
@@ -1211,11 +1228,13 @@ const initImpl = (route: Route, ctx: PageContext): PageReturn<Model, Message> =>
   const base: Model = {
     route,
     detail: Remote.idle,
+    activity: Remote.idle,
     activeDialog: allowedDialog,
     busy: false,
     dialogError: null,
     pendingRequestKey: null,
     pendingAction: null,
+    pendingIssueRevision: null,
     sendTo: "",
     sendLanguage: ctx.locale,
     sendPurpose: "document",
@@ -1249,6 +1268,7 @@ const reloadDetail = (
   model: Model,
   workspaceId: WorkspaceId,
   documentId: DocumentId,
+  policy?: "cacheFirst" | "networkFirst",
 ): {
   readonly model: Model;
   readonly commands: ReadonlyArray<PageCommand<Message>>;
@@ -1256,7 +1276,7 @@ const reloadDetail = (
   const detail = Remote.load(model.detail);
   return {
     model: { ...model, detail },
-    commands: [loadDetailCommand(workspaceId, documentId, Remote.seqOf(detail))],
+    commands: [loadDetailCommand(workspaceId, documentId, Remote.seqOf(detail), policy)],
   };
 };
 
@@ -1293,7 +1313,7 @@ const executeIdempotentWrite = (
     case "final":
       return writeFinal(base, ws, route, headers, locale);
     case "issue": {
-      return writeIssue(bundle, model, base, ws, route, headers, locale);
+      return writeIssue(model, base, ws, route, headers, locale);
     }
   }
 };
@@ -1597,7 +1617,6 @@ const writeFinal = (
 });
 
 const writeIssue = (
-  bundle: typeof DetailBundle.Type | undefined,
   model: Model,
   base: Model,
   ws: NonNullable<PageContext["workspace"]>,
@@ -1605,7 +1624,8 @@ const writeIssue = (
   headers: ReturnType<typeof idempotencyHeaders>,
   locale: PageContext["locale"],
 ) => {
-  if (bundle === undefined) return { model: { ...model, busy: false } };
+  const revision = model.pendingIssueRevision;
+  if (revision === null) return { model: { ...model, busy: false } };
   return {
     model: base,
     commands: [
@@ -1615,7 +1635,7 @@ const writeIssue = (
         (c) =>
           c.documents.issueDraft({
             params: { workspaceId: ws.id, documentId: route.id },
-            headers: { ...headers, ...ifMatch(bundle.doc.revision) },
+            headers: { ...headers, ...ifMatch(revision) },
             payload: {},
           }),
         (): Message => Message.ActionSucceeded({ toast: txt(locale, "toastIssued"), reload: true }),
@@ -1645,11 +1665,34 @@ const startIdempotentWrite = (
     );
   }
   return {
-    model: { ...model, busy: true, dialogError: null, pendingAction: action },
+    model: {
+      ...model,
+      busy: true,
+      dialogError: null,
+      pendingAction: action,
+      // Key generation and retries can outlive the revision the user confirmed.
+      pendingIssueRevision: action === "issue" ? (bundle?.doc.revision ?? null) : null,
+    },
     commands: [
       mintRequestKeyCommand(`MintKey_${action}`, (key) => Message.GotRequestKey({ action, key })),
     ],
   };
+};
+
+const availableActions = (
+  model: Model,
+  actions: ReturnType<typeof documentActions> | undefined,
+) => {
+  type Action = keyof ReturnType<typeof documentActions>;
+  // A refresh keeps the document visible. Opening a dialog is safe before its revision settles.
+  const canOpen = (action: Action) =>
+    !model.busy &&
+    actions?.[action] === true &&
+    (model.pendingAction === null || model.pendingAction === action);
+  // Sharing uses the ID alone. Issuing pins the displayed revision for server-side If-Match.
+  const canStart = (action: Action) =>
+    canOpen(action) && (action === "share" || action === "issue" || model.detail._tag === "Loaded");
+  return { canOpen, canStart };
 };
 
 const updateImpl = (
@@ -1662,11 +1705,7 @@ const updateImpl = (
   const bundle = Remote.dataOf(model.detail);
 
   const actions = bundle === undefined ? undefined : documentActions(bundle.doc, ws?.role);
-  const canStart = (action: keyof ReturnType<typeof documentActions>) =>
-    actions?.[action] === true &&
-    model.detail._tag === "Loaded" &&
-    !model.busy &&
-    (model.pendingAction === null || model.pendingAction === action);
+  const { canOpen, canStart } = availableActions(model, actions);
   const canSubmit = (currentDialog: NonNullable<typeof ActiveDialog.Type>) =>
     model.activeDialog === currentDialog && canStart(currentDialog);
   if ((model.busy || model.pendingAction !== null) && editedFieldTag.test(message._tag))
@@ -1675,12 +1714,13 @@ const updateImpl = (
   const submitWrite = (action: PendingWriteKind) =>
     submitIdempotentWrite(model, ctx, bundle, canSubmit, action);
   return Message.match(message, {
+    ...cacheChangeHandlers(model, ws, route),
     LoadedDetail: (reply) => onLoadedDetail(model, ws, reply),
     FailedDetail: ({ seq, failure }) => ({
       model: { ...model, detail: Remote.fail(model.detail, seq, failure) },
     }),
     ClickedRetry: () => onClickedRetry(ws, model, route),
-    OpenedDialog: (reply) => onOpenedDialog(canStart, model, ws, reply),
+    OpenedDialog: (reply) => onOpenedDialog(canOpen, model, ws, reply),
     ClosedDialog: () => onClosedDialog(model, ws),
     GotRequestKey: (reply) => onGotRequestKey(model, ws, actions, route, bundle, ctx, reply),
     ...detailDialogHandlers(model, ws, canSubmit, submitWrite, route, ctx),
@@ -1831,6 +1871,7 @@ const onActionFailed = (
           dialogError: textOf(translator(ctx.locale), failure.text),
           pendingRequestKey: preserveRequestKey(failure) ? model.pendingRequestKey : null,
           pendingAction: preserveRequestKey(failure) ? model.pendingAction : null,
+          pendingIssueRevision: preserveRequestKey(failure) ? model.pendingIssueRevision : null,
         },
         outMessage:
           model.activeDialog === null
@@ -1859,7 +1900,7 @@ const onLoadedDetail = (
   model: Model,
   ws: PageContext["workspace"],
   { seq, data }: Extract<Message, { readonly _tag: "LoadedDetail" }>,
-) => {
+): PageReturn<Model, Message> => {
   const detail = Remote.succeed(model.detail, seq, data);
   if (detail === model.detail) return { model };
   const contact = readContactSnapshot(data.doc.contact);
@@ -1874,26 +1915,47 @@ const onLoadedDetail = (
       model.payAmount === ""
         ? data.doc.totals.gross.amount.pipe(BigDecimal.normalize, BigDecimal.format)
         : model.payAmount,
-    payMethod: data.doc.paymentMethod,
+    payMethod: Remote.dataOf(model.detail) === undefined ? data.doc.paymentMethod : model.payMethod,
   };
-  // A dialog opened from the route waits for the document before its first preview.
-  return next.activeDialog !== null && next.dialogPreview._tag === "Idle"
-    ? requestDialogPreview(next, ws, false)
-    : { model: next };
+  // Render the confirmed document before any online-only history or payment read.
+  const followup: PageReturn<Model, Message> =
+    next.activeDialog !== null && next.dialogPreview._tag === "Idle"
+      ? requestDialogPreview(next, ws, false)
+      : { model: next };
+  if (ws === null) return followup;
+  const activity = Remote.load(model.activity);
+  return {
+    model: { ...followup.model, activity },
+    commands: [
+      ...(followup.commands ?? []),
+      loadActivityCommand(ws.id, model.route.id, Remote.seqOf(activity)),
+    ],
+  };
 };
 
 const onClickedRetry = (ws: PageContext["workspace"], model: Model, route: Route) => {
   if (ws === null || model.busy || model.pendingAction !== null) return { model };
-  return reloadDetail(model, ws.id, route.id);
+  return reloadDetail(model, ws.id, route.id, "networkFirst");
 };
 
+const cacheChangeHandlers = (model: Model, ws: PageContext["workspace"], route: Route) =>
+  ({
+    LoadedActivity: ({ seq, data }) => ({
+      model: { ...model, activity: Remote.succeed(model.activity, seq, data) },
+    }),
+    FailedActivity: ({ seq, failure }) => ({
+      model: { ...model, activity: Remote.fail(model.activity, seq, failure) },
+    }),
+    CacheChanged: () => (ws === null ? { model } : reloadDetail(model, ws.id, route.id)),
+  }) satisfies Partial<MessageHandlers<Message, PageReturn<Model, Message>>>;
+
 const onOpenedDialog = (
-  canStart: (action: keyof ReturnType<typeof documentActions>) => boolean,
+  canOpen: (action: keyof ReturnType<typeof documentActions>) => boolean,
   model: Model,
   ws: PageContext["workspace"],
   { dialog: dlg, paymentId }: Extract<Message, { readonly _tag: "OpenedDialog" }>,
 ): PageReturn<Model, Message> => {
-  if (dlg === null || !canStart(dlg)) return { model };
+  if (dlg === null || !canOpen(dlg)) return { model };
   if (model.pendingAction === dlg)
     return requestDialogPreview({ ...model, activeDialog: dlg }, ws, false);
   return requestDialogPreview(
@@ -1921,7 +1983,7 @@ const onGotRequestKey = (
   if (!model.busy || model.pendingAction !== action || model.pendingRequestKey !== null)
     return { model };
   if (ws === null || actions?.[action] !== true || model.activeDialog !== action) {
-    return { model: { ...model, busy: false, pendingAction: null } };
+    return { model: { ...model, busy: false, pendingAction: null, pendingIssueRevision: null } };
   }
   return executeIdempotentWrite(model, action, key, ws, route, bundle, ctx.locale);
 };
@@ -2127,6 +2189,7 @@ const onActionSucceeded = (
     removingPaymentId: null,
     pendingRequestKey: null,
     pendingAction: null,
+    pendingIssueRevision: null,
     dialogPreview: Remote.idle,
     dialogPreviewSeq: model.dialogPreviewSeq + 1,
   };
@@ -2134,7 +2197,7 @@ const onActionSucceeded = (
     return { model: nextBase, outMessage: Intent_.navigate(navigateTo) };
   }
   if (reload && ws !== null) {
-    const refreshed = reloadDetail(nextBase, ws.id, route.id);
+    const refreshed = reloadDetail(nextBase, ws.id, route.id, "networkFirst");
     return { ...refreshed, outMessage: Intent_.toast(toast) };
   }
   return { model: nextBase, outMessage: Intent_.toast(toast) };
@@ -2144,6 +2207,15 @@ export const update: {
   (message: Message, ctx: PageContext): (model: Model) => PageReturn<Model, Message>;
   (model: Model, message: Message, ctx: PageContext): PageReturn<Model, Message>;
 } = Fn.dual(3, updateImpl);
+
+export const subscriptions = ({ workspace }: PageContext) =>
+  workspace === null
+    ? []
+    : [
+        Subscription.make("document-detail-cache", workspace.id, (workspaceId) =>
+          Stream.map(localCacheChanges(workspaceId, ["documents"]), () => Message.CacheChanged()),
+        ),
+      ];
 
 const titleImpl = (model: Model, ctx: PageContext): string => {
   const bundle = Remote.dataOf(model.detail);
@@ -2269,7 +2341,8 @@ const renderDialogSend = (
   />,
 ];
 
-const previewReady = (model: Model): boolean => model.dialogPreview._tag === "Loaded";
+const previewReady = (model: Model): boolean =>
+  model.detail._tag === "Loaded" && model.dialogPreview._tag === "Loaded";
 
 const PREVIEW_REGION_CLASS =
   "rounded-control border border-outline-variant bg-surface-container-low p-3";
@@ -2453,6 +2526,7 @@ const renderDialogPayment = (
         testId="document-payment-submit"
         onClick={send(Message.SubmittedPayment())}
         variant="primary"
+        disabled={model.detail._tag !== "Loaded"}
         busy={model.busy}
       />,
     ]}
@@ -2488,7 +2562,7 @@ const renderDialogCancel = (
         label={txt(locale, "dlgCancelSubmit")}
         onClick={send(Message.SubmittedCancel())}
         variant="danger"
-        disabled={Str.trim(model.reasonText) === ""}
+        disabled={model.detail._tag !== "Loaded" || Str.trim(model.reasonText) === ""}
         busy={model.busy}
       />,
     ]}
@@ -2560,7 +2634,7 @@ const renderDialogUnlock = (
         label={txt(locale, "dlgUnlockSubmit")}
         onClick={send(Message.SubmittedUnlock())}
         variant="primary"
-        disabled={Str.trim(model.reasonText) === ""}
+        disabled={model.detail._tag !== "Loaded" || Str.trim(model.reasonText) === ""}
         busy={model.busy}
       />,
     ]}
@@ -2574,11 +2648,10 @@ const renderDialogRemovePayment = (
   fieldsDisabled: boolean,
   model: Model,
 ) => [
-  <Dialog
+  <NativeDialog
     id="dlg-remove-pay"
     title={txt(locale, "dlgRemovePayTitle")}
     onClose={send(Message.ClosedDialog())}
-    alert={true}
     body={[
       ...err,
       <TextField
@@ -2596,7 +2669,7 @@ const renderDialogRemovePayment = (
         label={txt(locale, "dlgRemovePaySubmit")}
         onClick={send(Message.SubmittedRemovePayment())}
         variant="danger"
-        disabled={Str.trim(model.reasonText) === ""}
+        disabled={model.detail._tag !== "Loaded" || Str.trim(model.reasonText) === ""}
         busy={model.busy}
       />,
     ]}
@@ -2675,7 +2748,7 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>) => {
     return renderDetailLoading(locale, route);
   }
 
-  const { doc, payments } = bundle;
+  const { doc } = bundle;
   const contact = readContactSnapshot(doc.contact);
   const permissions = documentActions(doc, ws.role);
 
@@ -2692,8 +2765,8 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>) => {
         {...(contact === undefined ? {} : { subtitle: contact.name })}
         actions={renderDocumentActions(send, locale, model.busy, doc, ws, permissions)}
       />
-      {renderDetailTabs(locale, route, slug, doc, payments)}
-      {renderDetailTab(send, locale, model, ws, bundle, permissions)}
+      {renderDetailTabs(locale, route, slug, doc, Remote.dataOf(model.activity)?.payments)}
+      {renderDetailTab(send, locale, model, ws, bundle, model.activity, permissions)}
       {model.activeDialog !== null &&
         permissions[model.activeDialog] &&
         renderActiveDialog(send, model, locale)}
@@ -2707,27 +2780,55 @@ const renderDetailTab = (
   model: Model,
   ws: NonNullable<PageContext["workspace"]>,
   bundle: typeof DetailBundle.Type,
+  activity: Remote.Remote<typeof DetailActivity.Type>,
   permissions: ReturnType<typeof documentActions>,
 ) => {
-  const { doc, payments, history, shareViews } = bundle;
+  const { doc } = bundle;
+  if (model.route.tab === "preview") return renderPreviewTab(locale, doc, ws);
+  const data = Remote.dataOf(activity);
+  if (data === undefined) {
+    return activity._tag === "Failed"
+      ? renderActivityFailure(send, locale, activity.failure)
+      : renderDetailTabLoading(locale, model.route.tab);
+  }
   switch (model.route.tab) {
     case "payments":
       return renderPaymentsTab(
         send,
         locale,
-        payments,
+        data.payments,
         ws.slug,
         permissions.payment,
         permissions.removePayment,
       );
     case "share":
-      return renderShareTab(send, locale, doc, shareViews, model.busy, permissions.share);
+      return renderShareTab(send, locale, doc, data.shareViews, model.busy, permissions.share);
     case "history":
-      return renderHistoryTab(locale, history);
+      return renderHistoryTab(locale, data.history);
     default:
       return renderPreviewTab(locale, doc, ws);
   }
 };
+
+const renderActivityFailure = (
+  send: Send<Message>,
+  locale: PageContext["locale"],
+  failure: Failure,
+) => (
+  <Card>
+    <Banner
+      text={textOf(translator(locale), failure.text)}
+      tone="error"
+      action={
+        <Button
+          label={sharedCopy(locale, "retry")}
+          onClick={send(Message.ClickedRetry())}
+          small={true}
+        />
+      }
+    />
+  </Card>
+);
 
 const primaryActions = [
   { dialog: "issue", label: "issueAction", variant: "primary" },
@@ -2756,72 +2857,129 @@ const renderDocumentActions = (
         ]
       : [],
   ),
-  ...renderDocumentLinks(send, locale, doc, ws, permissions),
-  ...renderDocumentStateActions(send, locale, busy, permissions),
+  ...renderMoreActions(send, locale, busy, doc, ws, permissions),
 ];
 
-const renderDocumentLinks = (
-  send: Send<Message>,
-  locale: PageContext["locale"],
-  doc: DocumentView,
-  ws: NonNullable<PageContext["workspace"]>,
-  { edit: canEdit, correct: canCreditNote, template }: ReturnType<typeof documentActions>,
-) => {
-  const slug = ws.slug;
-  const pdfUrl = `/api/v1/workspaces/${ws.id}/documents/${doc.id}/pdf`;
-  const actions: Array<Markup> = [];
-  if (canEdit) {
-    actions.push(
-      <LinkButton
-        label={txt(locale, "editAction")}
-        testId="document-action-edit"
-        href={href({ _tag: "DocumentEdit", ws: slug, id: doc.id })}
-      />,
-    );
-  }
-  if (canCreditNote) {
-    actions.push(
-      <Button
-        label={txt(locale, "creditNoteAction")}
-        testId="document-action-correct"
-        onClick={send(Message.OpenedDialog({ dialog: "correct" }))}
-      />,
-    );
-  }
-  if (template) actions.push(renderCreateMenu(locale, doc, slug));
-  if (doc.status === "issued") {
-    actions.push(
-      <a
-        class={buttonVariants({ variant: "secondary" })}
-        href={pdfUrl}
-        {...{ target: "_blank" }}
-        {...{ rel: "noopener" }}
-      >
-        {txt(locale, "pdfAction")}
-      </a>,
-    );
-  }
-  return actions;
-};
-
-const createMenuItem = (value: string, label: string, target: string) => (
+const menuLink = (value: string, label: string, target: string) => (
   <UiMenuItem value={value} label={label} as-child>
-    <a class={ui.menuItem} href={target}>
+    <a class={ui.menuItem} href={target} data-testid={`document-action-${value}`}>
       {label}
     </a>
   </UiMenuItem>
 );
 
-// Template and recurring creation share the new-template page; `from` prefills it from this document.
-const renderCreateMenu = (
+const documentCommands = [
+  ["correct", "creditNoteAction", Message.OpenedDialog({ dialog: "correct" })],
+  ["unlock", "unlockAction", Message.OpenedDialog({ dialog: "unlock" })],
+  ["lock", "lockAction", Message.ClickedLock()],
+  ["cancel", "cancelAction", Message.OpenedDialog({ dialog: "cancel" })],
+  ["discard", "discardDraftAction", Message.ClickedDiscardDraft()],
+] as const;
+
+const renderMenuCommand = (
+  locale: PageContext["locale"],
+  busy: boolean,
+  [value, key]: (typeof documentCommands)[number],
+) => {
+  const danger = value === "cancel" || value === "discard";
+  return (
+    <UiMenuItem
+      value={value}
+      label={txt(locale, key)}
+      disabled={busy}
+      destructive={danger}
+      as-child
+    >
+      <ActionButton
+        look={danger ? "dangerMenuItem" : "menuItem"}
+        data-testid={`document-action-${value}`}
+      >
+        {txt(locale, key)}
+      </ActionButton>
+    </UiMenuItem>
+  );
+};
+
+const documentMenuLinks = (
   locale: PageContext["locale"],
   doc: DocumentView,
   slug: NonNullable<PageContext["workspace"]>["slug"],
-) => (
-  <UiMenu class="relative inline-block">
+  permissions: ReturnType<typeof documentActions>,
+) => {
+  const items: Array<Markup> = [];
+  if (permissions.edit)
+    items.push(
+      menuLink(
+        "edit",
+        txt(locale, "editAction"),
+        href({ _tag: "DocumentEdit", ws: slug, id: doc.id }),
+      ),
+    );
+  if (!permissions.template) return items;
+  for (const [tab, label] of [
+    ["template", "createTemplateAction"],
+    ["schedule", "createRecurringAction"],
+  ] as const) {
+    items.push(
+      menuLink(
+        tab,
+        `${txt(locale, "createAction")} ${txt(locale, label)}`,
+        href({ _tag: "Template", ws: slug, id: "new", tab, from: doc.id }),
+      ),
+    );
+  }
+
+  return items;
+};
+
+const renderMoreActions = (
+  send: Send<Message>,
+  locale: PageContext["locale"],
+  busy: boolean,
+  doc: DocumentView,
+  ws: NonNullable<PageContext["workspace"]>,
+  permissions: ReturnType<typeof documentActions>,
+) => {
+  const items = documentMenuLinks(locale, doc, ws.slug, permissions);
+  const commands = Arr.filter(documentCommands, ([value]) => permissions[value]);
+  if (doc.status === "issued") {
+    const pdf = (style: string) => (
+      <a
+        class={style}
+        href={`/api/v1/workspaces/${ws.id}/documents/${doc.id}/pdf`}
+        {...{ target: "_blank", rel: "noopener" }}
+      >
+        {txt(locale, "pdfAction")}
+      </a>
+    );
+    if (items.length === 0 && commands.length === 0)
+      return [pdf(buttonVariants({ variant: "secondary" }))];
+    items.push(
+      <UiMenuItem value="pdf" label={txt(locale, "pdfAction")} as-child>
+        {pdf(ui.menuItem)}
+      </UiMenuItem>,
+    );
+  }
+  for (const command of commands) items.push(renderMenuCommand(locale, busy, command));
+  if (items.length === 0) return [];
+  return renderActionMenu(send, locale, items);
+};
+
+const renderActionMenu = (
+  send: Send<Message>,
+  locale: PageContext["locale"],
+  items: ReadonlyArray<Markup>,
+) => [
+  <UiMenu
+    class="relative inline-block"
+    onAction={({ value }: { readonly value: string }) => {
+      const command = Arr.findFirst(documentCommands, ([id]) => id === value);
+      return Option.isSome(command) ? send(command.value[2]) : undefined;
+    }}
+  >
     <UiMenuTrigger>
-      <ActionButton look="menuButton" aria-haspopup="menu" data-testid="document-create-menu">
-        {txt(locale, "createAction")}
+      <ActionButton look="menuButton" aria-haspopup="menu" data-testid="document-more">
+        {translator(locale).t("common.action.more")}
         <Icon name="chevron" />
       </ActionButton>
     </UiMenuTrigger>
@@ -2832,76 +2990,15 @@ const renderCreateMenu = (
             "min-w-[180px] rounded-control border border-outline-variant bg-surface-container-lowest p-1 text-on-surface shadow-[0_8px_24px_-12px_color-mix(in_srgb,var(--md-sys-color-shadow)_40%,transparent)]",
           )
           .attr("side", "bottom")
-          .attr("align", "start")
+          .attr("align", "end")
           .attr("side-offset", "4")
           .attr("hidden", "")
       }
     >
-      {createMenuItem(
-        "template",
-        txt(locale, "createTemplateAction"),
-        href({ _tag: "Template", ws: slug, id: "new", tab: "template", from: doc.id }),
-      )}
-      {createMenuItem(
-        "recurring",
-        txt(locale, "createRecurringAction"),
-        href({ _tag: "Template", ws: slug, id: "new", tab: "schedule", from: doc.id }),
-      )}
+      {items}
     </UiMenuContent>
-  </UiMenu>
-);
-
-const renderDocumentStateActions = (
-  send: Send<Message>,
-  locale: PageContext["locale"],
-  busy: boolean,
-  {
-    unlock: canUnlock,
-    lock: canLock,
-    cancel: canCancel,
-    discard: canDiscardDraft,
-  }: ReturnType<typeof documentActions>,
-) => {
-  const actions: Array<Markup> = [];
-  if (canUnlock) {
-    actions.push(
-      <Button
-        label={txt(locale, "unlockAction")}
-        onClick={send(Message.OpenedDialog({ dialog: "unlock" }))}
-        variant="ghost"
-      />,
-    );
-  } else if (canLock) {
-    actions.push(
-      <Button
-        label={txt(locale, "lockAction")}
-        onClick={send(Message.ClickedLock())}
-        variant="ghost"
-        busy={busy}
-      />,
-    );
-  }
-  if (canCancel) {
-    actions.push(
-      <Button
-        label={txt(locale, "cancelAction")}
-        onClick={send(Message.OpenedDialog({ dialog: "cancel" }))}
-        variant="danger"
-      />,
-    );
-  }
-  if (canDiscardDraft) {
-    actions.push(
-      <Button
-        label={txt(locale, "discardDraftAction")}
-        onClick={send(Message.ClickedDiscardDraft())}
-        variant="danger"
-        busy={busy}
-      />,
-    );
-  }
-  return actions;
-};
+  </UiMenu>,
+];
 
 const renderDetailFailure = (
   send: Send<Message>,
@@ -3020,7 +3117,7 @@ const renderDetailTabs = (
   route: Route,
   slug: NonNullable<PageContext["workspace"]>["slug"],
   doc: DocumentView,
-  payments: (typeof DetailBundle.Type)["payments"],
+  payments: (typeof DetailActivity.Type)["payments"] | undefined,
 ) => (
   <Tabs
     label={txt(locale, "tabsLabel")}
@@ -3033,7 +3130,10 @@ const renderDetailTabs = (
       },
       {
         id: "payments",
-        label: `${txt(locale, "tabPayments")} (${payments.length})`,
+        label:
+          payments === undefined
+            ? txt(locale, "tabPayments")
+            : `${txt(locale, "tabPayments")} (${payments.length})`,
         href: href({ _tag: "Document", ws: slug, id: doc.id, tab: "payments" }),
       },
       {
@@ -3053,7 +3153,7 @@ const renderDetailTabs = (
 const renderPaymentsTab = (
   send: Send<Message>,
   locale: PageContext["locale"],
-  payments: (typeof DetailBundle.Type)["payments"],
+  payments: (typeof DetailActivity.Type)["payments"],
   slug: NonNullable<PageContext["workspace"]>["slug"],
   canRecordPayment: boolean,
   canRemovePayment: boolean,
@@ -3147,7 +3247,7 @@ const renderShareTab = (
   send: Send<Message>,
   locale: PageContext["locale"],
   doc: DocumentView,
-  shareViews: (typeof DetailBundle.Type)["shareViews"],
+  shareViews: (typeof DetailActivity.Type)["shareViews"],
   busy: boolean,
   canWriteShare: boolean,
 ) => (
@@ -3157,7 +3257,7 @@ const renderShareTab = (
       <Banner text={txt(locale, "shareDraftBlocked")} tone="info" />
     ) : doc.share === null ? (
       <EmptyState
-        title={txt(locale, "shareNone")}
+        title={translator(locale).t("documents.share.none")}
         action={
           canWriteShare ? (
             <Button
@@ -3205,7 +3305,7 @@ const renderShareTab = (
 
 const renderShareEvents = (
   send: Send<Message>,
-  shareViews: (typeof DetailBundle.Type)["shareViews"],
+  shareViews: (typeof DetailActivity.Type)["shareViews"],
   locale: PageContext["locale"],
 ) =>
   shareViews === null ? (
@@ -3237,7 +3337,7 @@ const renderShareEvents = (
 
 const renderHistoryTab = (
   locale: PageContext["locale"],
-  history: (typeof DetailBundle.Type)["history"],
+  history: (typeof DetailActivity.Type)["history"],
 ) => (
   <Card>
     <CardTitle title={txt(locale, "tabHistory")} />

@@ -65,6 +65,7 @@ export interface ServerConfigShape {
   readonly appOrigin: string;
   /** Pooled runtime-role URL (DATABASE_URL). */
   readonly databaseUrl: Redacted.Redacted<string>;
+  readonly listenerUrl: Redacted.Redacted<string>;
   readonly runnerMode: RunnerMode;
   readonly authSecret: Redacted.Redacted<string>;
   /** Static roots; absent directories are simply not mounted. */
@@ -114,6 +115,10 @@ export const ServerConfig: Effect.Effect<ServerConfigShape, Config.ConfigError> 
       appOrigin,
       databaseUrl,
       runnerMode,
+      listenerUrl:
+        runnerMode === "cluster"
+          ? yield* requireNonEmptyRedacted("SERVER_DATABASE_URL_DIRECT")
+          : databaseUrl,
       authSecret,
       webDir,
       pwaDir,

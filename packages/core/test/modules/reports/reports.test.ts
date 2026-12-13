@@ -14,33 +14,44 @@ import {
   Unavailable,
 } from "@kvitbit/domain/contract";
 import type { CnbFixing } from "@kvitbit/domain/ports";
-import { BlobStorage } from "@kvitbit/domain/ports";
+import { BlobStorage, BlobUnavailable } from "@kvitbit/domain/ports";
 import * as EffectArray from "effect/Array";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
-import type * as Layer from "effect/Layer";
+import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as EffectString from "effect/String";
 import * as TestClock from "effect/testing/TestClock";
+import { Alerts, StartedAlertJobs } from "../../../src/modules/notifications";
 import {
   EXPORT_RETENTION_MILLIS,
   exportBlobKey,
   FakeExportWorkflow,
   FakeReportPdfRenderer,
+  ReportsSource,
   ReportsSourceFake,
   ReportsTestLayer,
 } from "../../../src/modules/reports";
-import { ExportJobs, ExportsRepo } from "../../../src/modules/reports/exports";
+import {
+  ExportJobs,
+  ExportJobsLive,
+  ExportsRepo,
+  ExportsRepoMemory,
+} from "../../../src/modules/reports/exports";
+import { makeReports } from "../../../src/modules/reports/service";
 import { ReceivablesView, ReportViewData, RevenueView } from "../../../src/modules/reports/views";
-import { CoreStore } from "../../../src/store/CoreStore";
+import { withIdempotency } from "../../../src/shared/idempotency";
+import { CoreStore, StoreUnavailable } from "../../../src/store/CoreStore";
 import type { InMemoryPortsLive } from "../../../src/testing";
 import { FixtureRates } from "../../../src/testing";
 import {
   account,
+  MemoryBlobStorage,
+  MemoryTables,
   member,
   runTest,
   shareVisitor,
@@ -105,6 +116,82 @@ const bodyText = (bytes: Stream.Stream<Uint8Array>) =>
       Uint8Array.from(EffectArray.flatMap(chunks, (c) => [...c])),
     ),
   );
+
+describe("report source", () => {
+  test("filters by inclusive tax point and keeps counts and tax regimes workspace scoped", async () => {
+    const body = Effect.gen(function* () {
+      yield* seedBoth;
+      const fake = yield* ReportsSourceFake;
+      yield* fake.seed({
+        documents: [
+          document(3, { taxPoint: NOV.from }),
+          document(4, { taxPoint: NOV.to }),
+          document(5, { taxPoint: IsoDate.make("2026-10-31") }),
+          document(6, { taxPoint: IsoDate.make("2026-12-01") }),
+          document(7, { kind: "proforma", taxPoint: null }),
+        ],
+        taxRegimes: [
+          { workspaceId: WORKSPACE_B, effectiveFrom: NOV.from, regime: "non_vat_payer" },
+        ],
+      });
+      const source = yield* ReportsSource;
+      const rows = yield* source.documents(WORKSPACE_A, { ...NOV, field: "taxPoint" });
+      const regimes = yield* source.taxRegimes(WORKSPACE_A);
+      const incomplete = yield* source.incompleteExpenses(WORKSPACE_B);
+      return { ids: EffectArray.map(rows, (row) => row.id).sort(), regimes, incomplete };
+    });
+    const exit = await run(member("owner"), body);
+    expect(exit).toEqual(
+      Exit.succeed({
+        ids: [docId(1), docId(3), docId(4)],
+        regimes: [{ effectiveFrom: IsoDate.make("2024-01-01"), regime: "vat_payer" }],
+        incomplete: 0,
+      }),
+    );
+  });
+
+  test("unavailable source reads cannot return empty or default data", async () => {
+    const body = Effect.gen(function* () {
+      const fake = yield* ReportsSourceFake;
+      yield* Ref.set(fake.unavailable, true);
+      const source = yield* ReportsSource;
+      const range = { ...NOV, field: "issuedOn" } as const;
+      const failures = [
+        yield* Effect.flip(
+          source.recentActivity(WORKSPACE_A, new Set(), "2026-12-01T00:00:00Z", 10),
+        ),
+        yield* Effect.flip(source.documents(WORKSPACE_A, range)),
+        yield* Effect.flip(source.openReceivables(WORKSPACE_A)),
+        yield* Effect.flip(source.expenses(WORKSPACE_A, range)),
+        yield* Effect.flip(source.payments(WORKSPACE_A, NOV)),
+        yield* Effect.flip(source.incompleteExpenses(WORKSPACE_A)),
+        yield* Effect.flip(source.taxRegimes(WORKSPACE_A)),
+        yield* Effect.flip(source.taxpayer(WORKSPACE_A)),
+        yield* Effect.flip(source.taxProfile(WORKSPACE_A)),
+      ];
+      for (const error of failures) expect(error).toEqual(StoreUnavailable.make({}));
+    });
+    const exit = await run(member("owner"), body);
+    expect(exit).toEqual(Exit.succeed(undefined));
+  });
+
+  test("dashboard and CSV export expose database outages", async () => {
+    const body = Effect.gen(function* () {
+      const caller = yield* TestCaller;
+      const fake = yield* ReportsSourceFake;
+      yield* Ref.set(fake.unavailable, true);
+      const reports = yield* Reports;
+      const dashboard = yield* Effect.flip(reports.dashboard(caller, NOV));
+      const csv = yield* Effect.flip(
+        reports.export(caller, { report: "revenue", period: NOV }, "csv"),
+      );
+      return { dashboard, csv };
+    });
+    const exit = await run(member("owner"), body);
+    const outage = Unavailable.make({ dependency: "database" });
+    expect(exit).toEqual(Exit.succeed({ dashboard: outage, csv: outage }));
+  });
+});
 
 describe("authorization", () => {
   const runReport = Effect.flatMap(Reports, (r) =>
@@ -355,13 +442,17 @@ describe("run", () => {
       member("owner"),
       Effect.flatMap(Reports, (r) => Effect.flatMap(TestCaller, (caller) => r.run(caller, query))),
     );
-    expect(exit.pipe(withoutStackTrace)).toEqual(
-      Exit.fail(
-        Invalid.make({
-          issues: [{ path: [...path], code: "request.malformed", params: { reason } }],
-        }),
-      ),
+    const download = await run(
+      member("owner"),
+      Effect.flatMap(Reports, (r) => r.export(member("owner"), query, "csv")),
     );
+    const invalid = Exit.fail(
+      Invalid.make({
+        issues: [{ path: [...path], code: "request.malformed", params: { reason } }],
+      }),
+    );
+    expect(download.pipe(withoutStackTrace)).toEqual(invalid);
+    expect(exit.pipe(withoutStackTrace)).toEqual(invalid);
   });
 
   test.each(["revenue", "vat_summary", "receivables", "expenses", "profit", "cashflow"] as const)(
@@ -874,4 +965,169 @@ describe("review round 1 (service level)", () => {
       Exit.succeed(["25.115", "2026-11-20", "25.2", "2026-11-23"]),
     );
   });
+});
+
+describe("archive failures", () => {
+  const owner = member("owner");
+  const outage = StoreUnavailable.make({});
+  const down = () => Effect.fail(outage);
+  const database = Unavailable.make({ dependency: "database" });
+  const check = async <E>(body: Effect.Effect<void, E, Services>) => {
+    const exit = await run(owner, body);
+    if (Exit.isFailure(exit)) throw new Error(String(exit));
+  };
+
+  test("a request key used by another method conflicts before a workflow starts", () =>
+    check(
+      Effect.gen(function* () {
+        const key = RequestKey.make("archive-request-1");
+        yield* withIdempotency(
+          {
+            scope: { _tag: "Workspace", workspaceId: WORKSPACE_A },
+            key,
+            method: "Other.create",
+            payload: { schema: Schema.String, value: "input" },
+            result: Schema.String,
+          },
+          Effect.succeed("stored"),
+        );
+        const reports = yield* Reports;
+        const error = yield* Effect.flip(reports.startExport(owner, { requestKey: key }));
+        expect(error).toEqual(Conflict.make({ reason: "idempotency_mismatch" }));
+        const started = yield* Ref.get((yield* FakeExportWorkflow).started);
+        expect(started).toEqual([]);
+      }),
+    ));
+
+  test("a failed insert does not start a workflow or leave a running export", () =>
+    check(
+      Effect.gen(function* () {
+        const repo = yield* ExportsRepo;
+        let offline = true;
+        const reports = yield* makeReports.pipe(
+          Effect.provideService(ExportsRepo, {
+            ...repo,
+            insert: (row) => {
+              if (!offline) return repo.insert(row);
+              offline = false;
+              return down();
+            },
+          }),
+        );
+        const error = yield* Effect.flip(reports.startExport(owner));
+        expect(error).toEqual(database);
+        const started = yield* Ref.get((yield* FakeExportWorkflow).started);
+        expect(started).toEqual([]);
+        const running = yield* repo.findRunning(WORKSPACE_A);
+        expect(running).toEqual(Option.none());
+        const retry = yield* reports.startExport(owner);
+        expect(retry.status).toBe("running");
+      }),
+    ));
+
+  test("unavailable archive reads fail lookups, downloads, transitions and cleanup", () =>
+    check(
+      Effect.gen(function* () {
+        const tables = yield* MemoryTables;
+        const offline = Layer.succeed(MemoryTables, {
+          collection: (def) => ({
+            ...tables.collection(def),
+            get: down,
+            lock: down,
+            findUnique: down,
+            listGlobal: down,
+          }),
+        });
+        const repo = yield* ExportsRepo.pipe(
+          Effect.provide(ExportsRepoMemory.pipe(Layer.provide(offline), Layer.fresh)),
+        );
+        const reports = yield* makeReports.pipe(Effect.provideService(ExportsRepo, repo));
+        const jobs = yield* ExportJobs.pipe(
+          Effect.provide(ExportJobsLive.pipe(Layer.fresh)),
+          Effect.provideService(ExportsRepo, repo),
+        );
+        const id = ExportId.make("01900000-0000-7000-8000-000000000999");
+        const errors = [
+          yield* Effect.flip(reports.startExport(owner)),
+          yield* Effect.flip(reports.getExport(owner, id)),
+          yield* Effect.flip(reports.exportFile(owner, id)),
+        ];
+        for (const error of errors) expect(error).toEqual(database);
+        const finish = yield* Effect.flip(jobs.finish(WORKSPACE_A, id, 42));
+        const purge = yield* Effect.flip(jobs.purgeExpired);
+        expect(finish).toEqual(outage);
+        expect(purge).toEqual(outage);
+      }),
+    ));
+
+  test("a failed status update preserves typed errors and can be retried", () =>
+    check(
+      Effect.gen(function* () {
+        const reports = yield* Reports;
+        const repo = yield* ExportsRepo;
+        const { id } = yield* reports.startExport(owner);
+        for (const error of [outage, NotFound.make({ entity: "Export", id })]) {
+          const jobs = yield* ExportJobs.pipe(
+            Effect.provide(ExportJobsLive.pipe(Layer.fresh)),
+            Effect.provideService(ExportsRepo, { ...repo, update: () => Effect.fail(error) }),
+          );
+          const failed = yield* Effect.flip(jobs.finish(WORKSPACE_A, id, 42));
+          expect(failed).toEqual(error);
+        }
+        const jobs = yield* ExportJobs;
+        const ready = yield* jobs.finish(WORKSPACE_A, id, 42);
+        expect(ready.status).toBe("ready");
+      }),
+    ));
+
+  test("a failed alert rolls back the transition and retry starts fan-out once", () =>
+    check(
+      Effect.gen(function* () {
+        const reports = yield* Reports;
+        const { id } = yield* reports.startExport(owner);
+        const jobs = yield* ExportJobs.pipe(
+          Effect.provide(ExportJobsLive.pipe(Layer.fresh)),
+          Effect.provideService(Alerts, { emit: down }),
+        );
+        const failed = yield* Effect.flip(jobs.fail(WORKSPACE_A, id));
+        expect(failed).toEqual(outage);
+        const row = yield* reports.getExport(owner, id);
+        expect(row.status).toBe("running");
+        const live = yield* ExportJobs;
+        yield* live.fail(WORKSPACE_A, id);
+        yield* live.fail(WORKSPACE_A, id);
+        const started = yield* Effect.flatMap(StartedAlertJobs, Ref.get);
+        expect(started).toMatchObject([{ _tag: "Fanout", workspaceId: WORKSPACE_A }]);
+      }),
+    ));
+
+  test("a blob outage blocks download and leaves expired archives for another cleanup", () =>
+    check(
+      Effect.gen(function* () {
+        const reports = yield* Reports;
+        const { id } = yield* reports.startExport(owner);
+        const jobs = yield* ExportJobs;
+        const blobs = yield* BlobStorage;
+        const memory = yield* MemoryBlobStorage;
+        const key = exportBlobKey(WORKSPACE_A, id);
+        yield* blobs.put(key, Stream.succeed(new Uint8Array([1])), {
+          contentType: "application/zip",
+          maxBytes: 1,
+        });
+        yield* jobs.finish(WORKSPACE_A, id, 1);
+        yield* Ref.set(memory.unavailable, true);
+        const download = yield* Effect.flip(reports.exportFile(owner, id));
+        expect(download).toEqual(Unavailable.make({ dependency: "blob_storage" }));
+        yield* TestClock.adjust(EXPORT_RETENTION_MILLIS);
+        const purge = yield* Effect.flip(jobs.purgeExpired);
+        expect(purge).toEqual(BlobUnavailable.make({}));
+        yield* Ref.set(memory.unavailable, false);
+        const retained = yield* Ref.get(memory.blobs);
+        expect(retained.has(key)).toBe(true);
+        const count = yield* jobs.purgeExpired;
+        expect(count).toBe(1);
+        const remaining = yield* Ref.get(memory.blobs);
+        expect(remaining.has(key)).toBe(false);
+      }),
+    ));
 });

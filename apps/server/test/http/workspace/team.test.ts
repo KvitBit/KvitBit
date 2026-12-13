@@ -215,6 +215,33 @@ describe("team group", () => {
     expect(revokeRes.status).toBe(204);
   });
 
+  test.each([
+    ["DELETE", "", "access_lost"],
+    ["PUT", "/role", "reconnect"],
+  ] as const)("membership %s ends the open change stream", async (method, suffix, event) => {
+    const invite = await req(owner, "/invitations", "POST", {
+      email: teammate.email,
+      role: "member",
+    });
+    await acceptInvitation(teammate, decodeInvitation(await invite.json()).id);
+    const response = await req(teammate, "/changes/stream", "GET");
+    expect(response.status).toBe(200);
+    if (response.body === null) throw new Error("Missing stream");
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    try {
+      expect((await reader.read()).value).toContain("heartbeat");
+      const body = method === "PUT" ? { role: "accountant" } : undefined;
+      expect((await req(owner, `/members/${teammate.id}${suffix}`, method, body)).status).toBe(204);
+      await h.run(TestClock.adjust("60 seconds"));
+      expect((await reader.read()).value).toContain("heartbeat");
+      expect((await reader.read()).value).toContain("heartbeat");
+      expect((await reader.read()).value).toBe(`event: ${event}\ndata: {}\n\n`);
+      expect((await reader.read()).done).toBe(true);
+    } finally {
+      await reader.cancel();
+    }
+  });
+
   test("setRole and removeMember revoke member API keys and OAuth grants", async () => {
     const invite = await req(owner, "/invitations", "POST", {
       email: teammate.email,

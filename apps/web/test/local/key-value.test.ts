@@ -4,28 +4,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
 import { type KeyValueEnvironment, layer } from "../../src/local/key-value";
-
-class MemoryStorage implements Storage {
-  readonly #items = new Map<string, string>();
-  get length() {
-    return this.#items.size;
-  }
-  clear() {
-    this.#items.clear();
-  }
-  getItem(key: string) {
-    return this.#items.get(key) ?? null;
-  }
-  key(index: number) {
-    return [...this.#items.keys()][index] ?? null;
-  }
-  removeItem(key: string) {
-    this.#items.delete(key);
-  }
-  setItem(key: string, value: string) {
-    this.#items.set(key, value);
-  }
-}
+import { MemoryStorage } from "./fixtures";
 
 const run = <A>(
   environment: KeyValueEnvironment,
@@ -52,6 +31,19 @@ describe("browser key-value", () => {
       }),
     );
     expect(result).toEqual([Option.some("dark"), Option.some("light"), Option.none()]);
+  });
+
+  test("cleanup probes distinguish missing keys from inaccessible storage", async () => {
+    const local = new MemoryStorage();
+    const probe = () =>
+      run({ local: () => local, session: () => undefined }, (kv) => kv.localPresence("marker"));
+    expect(await probe()).toEqual(Option.some(false));
+    local.setItem("marker", "pending");
+    expect(await probe()).toEqual(Option.some(true));
+    local.getItem = () => {
+      throw new DOMException("denied", "SecurityError");
+    };
+    expect(await probe()).toEqual(Option.none());
   });
 
   test("blocked or missing storage reads as absent and drops writes", async () => {

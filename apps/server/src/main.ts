@@ -32,6 +32,7 @@ import {
   WorkflowHandlersLive,
 } from "./runtime";
 import { AnalyticsLive } from "./runtime/analytics";
+import { pgSyncBroadcaster } from "./runtime/syncBroadcaster";
 import { CoreExternalPortsLive } from "./wiring";
 
 const ServerCoreLive = Layer.mergeAll(
@@ -50,6 +51,7 @@ const ServerRuntimeLive = Layer.unwrap(
       middleware: (handle) => handle.pipe(HttpMiddleware.logger, withRequestLogging),
     }).pipe(
       Layer.provide(EdgeServicesLive),
+      Layer.provide(pgSyncBroadcaster(config.listenerUrl)),
       Layer.provide(
         NodeHttpServer.layer(createServer, {
           host: config.host,

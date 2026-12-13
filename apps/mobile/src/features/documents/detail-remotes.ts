@@ -2,7 +2,7 @@ import type { DocumentId, WorkspaceId } from "@kvitbit/domain/contract";
 import type { LocalStoreShape, OnlineClient } from "@kvitbit/ui-port/local";
 import * as Effect from "effect/Effect";
 import { useCallback, useMemo } from "react";
-import { useRemote, useStoreRemote } from "../../runtime/api-runtime";
+import { useRemote, useScopedStoreRemote } from "../../runtime/api-runtime";
 
 export type DetailTab = "preview" | "payments" | "share" | "history";
 
@@ -15,8 +15,8 @@ export function useDetailRemotes({
   readonly documentId: DocumentId | null;
   readonly tab: DetailTab;
 }) {
-  const docRemote = useStoreRemote(
-    useMemo(
+  const docRemote = useScopedStoreRemote({
+    call: useMemo(
       () =>
         documentId === null
           ? null
@@ -26,7 +26,9 @@ export function useDetailRemotes({
                 .pipe(Effect.map((got) => got.value)),
       [workspaceId, documentId],
     ),
-  );
+    workspaceId,
+    collections: ["documents"],
+  });
 
   const paymentsRemote = useRemote(
     useMemo(

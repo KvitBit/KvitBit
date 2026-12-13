@@ -25,7 +25,7 @@ export const STORE_ENDPOINTS = {
   workspace: ["updateSettings"],
   branding: ["updateBranding"],
   me: ["updatePreferences"],
-  sync: ["changes"],
+  sync: ["changes", "subscribeChanges"],
 } as const satisfies {
   readonly [G in keyof ContractClient]?: ReadonlyArray<keyof ContractClient[G]>;
 };

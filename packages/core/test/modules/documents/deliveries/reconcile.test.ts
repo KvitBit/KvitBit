@@ -7,14 +7,18 @@ import { Documents } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
 import * as TestClock from "effect/testing/TestClock";
 import { DeliveriesRepo, DeliveryJobs, StartedDeliveries } from "../../../../src/modules/documents";
+import { DeliveriesRepoMemory } from "../../../../src/modules/documents/deliveries";
 import {
   claim,
   deliver,
   reconcileStaleDeliveries,
 } from "../../../../src/modules/documents/deliveries/steps";
+import { StoreUnavailable } from "../../../../src/store/CoreStore";
+import { MemoryTables } from "../../../../src/store/tables";
 import { CaptureEmailSender } from "../../../../src/testing";
 import { member, system, WORKSPACE_A, WORKSPACE_B } from "../../../helpers";
 import { as, B_BUYER, dec, invoiceInput } from "../fixtures";
@@ -41,6 +45,36 @@ const sentKeys = Effect.map(
 const reconcile = reconcileStaleDeliveries(THRESHOLD);
 
 describe("reconcileStaleDeliveries (J1a)", () => {
+  test("storage failures cannot look like empty status or stale delivery results", async () => {
+    const exit = await run(
+      Effect.gen(function* () {
+        const id = yield* queued;
+        const tables = yield* MemoryTables;
+        const failure = StoreUnavailable.make({});
+        const failing = yield* Effect.provide(
+          DeliveriesRepo,
+          Layer.fresh(DeliveriesRepoMemory),
+        ).pipe(
+          Effect.provideService(MemoryTables, {
+            collection: (def) => ({
+              ...tables.collection(def),
+              list: () => Effect.fail(failure),
+              listGlobal: () => Effect.fail(failure),
+            }),
+          }),
+        );
+        const statuses = yield* Effect.flip(failing.statuses(WORKSPACE_A, [id]));
+        expect(statuses).toEqual(failure);
+        const stale = yield* reconcile.pipe(
+          Effect.provideService(DeliveriesRepo, failing),
+          Effect.flip,
+        );
+        expect(stale).toEqual(failure);
+      }),
+    );
+    expect(Exit.isSuccess(exit)).toBe(true);
+  });
+
   test("restarts stale queued and sending deliveries of every Workspace, oldest first, by id", async () => {
     const exit = await run(
       Effect.gen(function* () {
@@ -70,6 +104,15 @@ describe("reconcileStaleDeliveries (J1a)", () => {
         const done = yield* queued;
         const result2 = yield* as(worker, deliver(worker, WORKSPACE_A, done));
         expect(result2).toBe("sent");
+        const repo = yield* DeliveriesRepo;
+        const statuses = yield* repo.statuses(WORKSPACE_A, [lostStart, inB, claimed, done]);
+        expect(statuses).toEqual(
+          new Map([
+            [lostStart, "queued"],
+            [claimed, "sending"],
+            [done, "sent"],
+          ]),
+        );
         yield* clearStarted;
 
         // t0+150s: only the row last changed before t0+30s is stale.

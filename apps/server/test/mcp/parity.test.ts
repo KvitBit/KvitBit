@@ -81,8 +81,8 @@ test("the legacy tool names, schemas, and annotations match the published contra
     annotations,
   }));
   const encode = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
-  // Re-pinned when LOCALES grew to cs, en, pl, sk, uk, vi (Locale enums, Localized email texts).
+  // record_expense advertises contact, IČO and manual supplier details including country.
   expect(CryptoHasher.hash("sha256", Effect.runSync(encode(snapshot)), "hex")).toBe(
-    "715d826fc233c33077e4791f306e77ab1d93aa2d18fdb840f38d8f1a446ff719",
+    "d1c63608e04d0552f14cf1a3bd088a0d3ccd6da15cdda27a1b652ca390f1517e",
   );
 });

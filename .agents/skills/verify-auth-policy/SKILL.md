@@ -22,9 +22,9 @@ Covered files and guarded symbols:
 - `packages/core/src/internal/system.ts`: `systemCaller`, `isSealedSystem`
 - `packages/domain/src/action.ts` (`Action`), `packages/domain/src/scope.ts` (`SCOPE_AREAS`, `Scope`), `packages/domain/src/caller.ts` (`Caller`, `SystemJob`), `packages/domain/src/vocabulary.ts` (`Role`)
 - Through the existing example tests in the same command: `packages/core/src/store/**` Workspace-scoped repository reads and writes (`test/store.test.ts`, "another Workspace's row is NotFound for every operation") and `packages/core/src/modules/contacts/live.ts` (`test/modules/contacts/contacts.test.ts`, "another Workspace's Contact is NotFound for get, save and archive", next to the own-Workspace cases). These are example tests, not enumeration.
-- Oracle source: `docs/design/core-ports.md` lines 157-301 (2.1 Caller, 2.3 table rows 272-286, rules R1-R5) and the MCP tool scope column in `docs/design/http-mcp-contracts.md` lines 1463-1492 (the 6.5 tool catalog table).
+- Oracle source: `docs/design/core-ports.md` lines 157-301 (2.1 Caller, 2.3 table rows 272-286, rules R1-R5) and the MCP tool scope column in `docs/design/http-mcp-contracts.md` lines 1471-1500 (the 6.5 tool catalog table).
 
-If `git diff c603068c -- <those paths>` is non-empty, run the check.
+If `git diff 8e61f2b1f -- <those paths>` is non-empty, run the check.
 
 ## Run
 
@@ -46,7 +46,7 @@ Wide bound (accepted by the ADR-0005 orchestration as nightly/sync-time per its 
 KVITBIT_FORMAL_WIDE=1 bun test --cwd packages/core ./test/policy/can.property.test.ts -t wide
 ```
 
-Tool: bun 1.4.2 (root `packageManager`; also confirmed on bun 1.4.4), effect 4.1.4. `bun run test` runs it with the rest of `@kvitbit/core`.
+Tool: bun 1.4.2 (root `packageManager`; also confirmed on bun 1.4.4), effect 4.2.0. `bun run test` runs it with the rest of `@kvitbit/core`.
 
 The repo-wide coverage record is `formal/manifest.json`; this skill's entry is `auth-policy.can`. `bun run verify:formal --check-digests` reports checks whose covered files changed since they were last confirmed. Update the entry there when you move the sync commit (`bun run verify:formal --update-digests --only auth-policy.can`).
 
@@ -87,6 +87,20 @@ A failure prints up to five `role [scopes] action: can=…` lines (or `expected 
 When the policy or the spec changes on purpose: edit `SPEC`, `AREA_OF_NOUN`, `READS` or `isSessionOnly` in `packages/core/test/policy/can.property.test.ts` from the spec text, never from `table.ts`; update the asserted counts; run the check; break the change once (for example grant `contact.write` to `accountant` in `table.ts`) to see it fail; revert; then move the sync commit below.
 
 ## Coverage record
+
+- In sync at `8e61f2b1f`. The uptime and sync documentation moves the MCP scope table without changing it. The standard and wide policy checks passed on Bun 1.4.2.
+
+- In sync at `eebaae9a8`. The combined contract includes both tax profile defaults and sync subscriptions. Neither changes the role matrix or MCP scopes. The standard and wide permission checks passed on Bun 1.4.2.
+
+- In sync at `9d2811628`. Rule S5 and HTTP 3.5.5 add the direct listener and authenticated wakeups. The core role table and MCP tool scopes are unchanged. The ordinary and wide permission checks passed on Bun 1.4.2.
+
+- In sync at `4d5b0908b`. Since `0eec3023d`, the routing table separates public liveness, internal liveness and SQL readiness. The MCP scope table moved without changing. Standard and wide checks passed on Bun 1.4.2. Granting accountants `contact.write` in an isolated copy failed the grant checks.
+
+- In sync at `0eec3023d`. Since `8dd9f5db9`, the filing defaults documentation in `b3bf40afd` reuses `taxProfile.export`. The role matrix and MCP scope table are unchanged. Standard and wide enumeration passed on Bun 1.4.4. Granting ordinary members `taxProfile.export` in an isolated copy failed the normalized grant check. The projection of filing fields is covered by example tests in the Tax Profile module.
+
+- In sync at `8dd9f5db9`. Since `fd5e7069`, only expense supplier origin and DP3 preview documentation changed among covered inputs. The MCP scope table and policy are unchanged. Standard and wide checks passed on Bun 1.4.4. Granting accountants `contact.write` in an isolated copy failed the normalized grant check.
+
+- In sync at `fda9f632`. Since the last recorded check at `20a5600d`, the shared-device, bank account and Android release edits leave the MCP scope table and core policy unchanged. The manifest now reflects the 57 Actions already checked since `535cb148`. The standard and wide runs passed on Bun 1.4.2. Granting accountants `contact.write` in a temporary copy failed both normalized and raw grant checks.
 
 - Sync on `feat/local-first-indexeddb-state` merge `20a5600d` of `origin/main` `7c39d297` (in sync: core-ports 2.1-2.3 is identical to main's, which `535cb148` already synced with the `taxProfile.export` row, and http-mcp-contracts 6.3-6.5 is identical in both parents and the merge. The merged files differ from main only outside the oracle: core-ports gains the branch's 4.11 `Sync` section and rule S8, and http-mcp-contracts gains the branch's 3.2 and 3.5.5 sync text with the 3.5 count now 29 groups and 150 endpoints. The tool table line range above now points at the merged file. The three-file check (74 tests) passes on Bun 1.4.4.)
 - Sync on `feat/local-first-indexeddb-state` merge `9a033ad3` of `origin/main` `f017f510` (in sync: the oracle content, core-ports 2.1-2.3 and http-mcp-contracts 6.3-6.5, is identical in both parents and the merge. Against the branch, `docs/design/core-ports.md` gains only main's 4.9 corrective-filings paragraph, and `docs/design/http-mcp-contracts.md` gains only main's section 1 tax export body limit, its 3.5.4 tax export rows, the 6.10 transfer row and the 3.5 count, now 28 groups and 148 endpoints. The three-file check (74 tests) passes on Bun 1.4.4.)

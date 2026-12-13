@@ -18,6 +18,7 @@ const formatUpdateValue = (
   info: AppAboutInfo,
   labels: { readonly embedded: string; readonly ota: string },
 ): string => {
+  if (info.updateKind === "web") return "Web / PWA";
   const kind = info.updateKind === "ota" ? labels.ota : labels.embedded;
   return info.updateId === null ? kind : `${kind} · ${info.updateId}`;
 };
@@ -29,9 +30,18 @@ const formatVersionText = (info: AppAboutInfo, unknown: string): string => {
 
 const formatPasskeyText = (
   passkeyStatus: PasskeyAvailability | null,
-  t: ReturnType<typeof useI18n>["t"],
+  { t, local }: ReturnType<typeof useI18n>,
 ): string => {
   if (passkeyStatus === null) return t("settings.about.unknown");
+  if (passkeyStatus === "hybrid_only")
+    return local({
+      cs: "Přes jiné zařízení",
+      en: "Via another device",
+      pl: "Przez inne urządzenie",
+      sk: "Cez iné zariadenie",
+      uk: "Через інший пристрій",
+      vi: "Qua thiết bị khác",
+    });
   return passkeyStatus === "available"
     ? t("settings.about.passkeysAvailable")
     : t("settings.about.passkeysUnavailable");
@@ -45,8 +55,9 @@ const isRow = (row: AboutRow | null): row is AboutRow => row !== null;
 const buildAboutRows = (
   info: AppAboutInfo,
   passkeyStatus: PasskeyAvailability | null,
-  t: ReturnType<typeof useI18n>["t"],
+  i18n: ReturnType<typeof useI18n>,
 ): ReadonlyArray<AboutRow> => {
+  const { t } = i18n;
   const unknown = t("settings.about.unknown");
   const updateValue =
     info.updateKind === null && info.updateId === null
@@ -77,7 +88,7 @@ const buildAboutRows = (
       {
         id: "passkeys",
         label: t("settings.about.passkeys"),
-        value: formatPasskeyText(passkeyStatus, t),
+        value: formatPasskeyText(passkeyStatus, i18n),
       },
       optionalRow("packageId", t("settings.about.packageId"), info.packageId),
       optionalRow("installer", t("settings.about.installer"), info.installer),
@@ -91,7 +102,7 @@ const buildAboutRows = (
 
 /** Settings -> About: displays app, build, platform, OTA update, and passkey diagnostics. */
 export function AboutSection(props: { readonly info?: AppAboutInfo } = {}) {
-  const { t } = useI18n();
+  const i18n = useI18n();
   const [info] = useState(() => props.info ?? collectAppAboutInfo());
   const [passkeyStatus, setPasskeyStatus] = useState<PasskeyAvailability | null>(null);
 
@@ -112,10 +123,10 @@ export function AboutSection(props: { readonly info?: AppAboutInfo } = {}) {
     };
   }, []);
 
-  const rows = buildAboutRows(info, passkeyStatus, t);
+  const rows = buildAboutRows(info, passkeyStatus, i18n);
 
   return (
-    <Section title={t("settings.about.title")}>
+    <Section title={i18n.t("settings.about.title")}>
       <Card>
         <View className="gap-3">
           {Arr.map(rows, (row) => (

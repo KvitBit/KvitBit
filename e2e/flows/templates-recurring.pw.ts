@@ -360,6 +360,32 @@ test.describe("Group 4: Invoice Templates & Recurring Schedules (real Cluster ru
         });
         expect(delivered.Attachments.some((a) => a.FileName.endsWith(".pdf"))).toBe(true);
       });
+
+      // Reuse the issued document and active schedule so the PWA shows both populated screens.
+      await test.step("at phone width, periods stay on one row and Apply stays above the editor", async () => {
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.goto(`/app/w/${ws.slug}`, { waitUntil: "domcontentloaded" });
+        const periods = page.getByTestId("dashboard-periods").getByRole("radio");
+        await expect(periods).toHaveCount(4);
+        const tops = await periods.evaluateAll((items) =>
+          items.map((item) => Math.round(item.getBoundingClientRect().top)),
+        );
+        expect(new Set(tops).size).toBe(1);
+
+        await page.goto(`/app/w/${ws.slug}/templates/${templateId}`, {
+          waitUntil: "domcontentloaded",
+        });
+        const apply = page.getByTestId("template-apply");
+        const name = page.getByTestId("template-name");
+        await expect(apply).toBeInViewport();
+        await expect(name).toBeInViewport();
+        const top = await apply.evaluate((button) => button.getBoundingClientRect().top);
+        await name.hover();
+        await page.mouse.wheel(0, 700);
+        await expect(name).not.toBeInViewport();
+        await expect(apply).toBeInViewport();
+        expect(await apply.evaluate((button) => button.getBoundingClientRect().top)).toBe(top);
+      });
     });
   });
 
