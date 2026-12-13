@@ -1,3 +1,4 @@
+import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
@@ -94,16 +95,19 @@ const resume = Effect.fn("LocalEngine.resumePush")(function* (
   noticeEpoch?: number,
 ) {
   engine.queryIndexes.clear();
-  yield* Ref.set(engine.coverage, new Map());
   yield* Ref.update(engine.push.sessionGeneration, (n) => n + 1);
   // Only an activation posted after a denial can release it. Local sign-in starts fresh.
-  yield* Ref.update(engine.push.revoked, (previous) => {
+  const revoked = yield* Ref.updateAndGet(engine.push.revoked, (previous) => {
     const retained = new Map<string, number>();
     if (noticeEpoch !== undefined) {
       for (const [id, at] of previous) if (at >= noticeEpoch) retained.set(id, at);
     }
     return retained;
   });
+  // Revoked workspaces are excluded from polling, so their warnings must survive
+  // any activation that retained the denial.
+  const denied = Arr.map([...revoked.keys()], (id) => [id, "denied"] as const);
+  yield* Ref.set(engine.coverage, new Map(denied));
   yield* restart(engine);
 });
 

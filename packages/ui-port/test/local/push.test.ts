@@ -742,8 +742,12 @@ test("a peer activation posted before a denial cannot re-enable offline edits wh
       expect(result._tag).toBe("Failure");
       const after = yield* storage.readCheckpoint;
       expect(after).toEqual(Option.none());
-      yield* Ref.set(origin.online, false);
       yield* LocalEngine.onNotice(tab.engine, Option.getOrThrow(notice));
+      expect((yield* SubscriptionRef.get(tab.engine.status)).backfill).toBe("denied");
+      yield* LocalEngine.tick(tab.engine);
+      yield* tab.session.sync(WS);
+      expect((yield* SubscriptionRef.get(tab.engine.status)).backfill).toBe("denied");
+      yield* Ref.set(origin.online, false);
       const input = { workspaceId: WS, payload: { name: "Pending" } };
       const denied = yield* Effect.result(tab.store.write("contacts.create", input));
       expect(denied).toMatchObject({ _tag: "Failure", failure: { _tag: "NotFound" } });
@@ -753,6 +757,7 @@ test("a peer activation posted before a denial cannot re-enable offline edits wh
       yield* peer.session.activate(USER);
       const next = yield* Fiber.join(later);
       yield* LocalEngine.onNotice(tab.engine, Option.getOrThrow(next));
+      expect((yield* SubscriptionRef.get(tab.engine.status)).backfill).not.toBe("denied");
       const edit = yield* tab.store.write("contacts.create", input);
       expect(edit._tag).toBe("Queued");
     }),
