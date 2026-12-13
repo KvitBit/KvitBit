@@ -22,6 +22,7 @@ import { KIND_OPS, type KindOps } from "./codecs";
 import { type Engine, EngineContext } from "./context";
 import type { Drained } from "./drain";
 import { Drainer } from "./drain";
+import { Lookups } from "./lookups";
 import { type Dispatch, Sync } from "./sync";
 import { Tracking } from "./tracking";
 
@@ -97,7 +98,8 @@ const sendDirect = <K extends IntentKind>(
     );
     if (sent.reply._tag === "Ok") {
       if (scope._tag === "Workspace")
-        yield* Effect.forkIn(Sync.syncWorkspace(engine, scope.workspaceId), engine.fibers);
+        yield* Effect.forkIn(Lookups.syncWorkspace(engine, scope.workspaceId), engine.fibers);
+      else yield* Lookups.confirmed(engine, dispatch, intent, sent.reply, Option.none());
       return yield* decodeConfirmed(ops, id, sent.reply.body);
     }
     yield* engine.activation.withPermits(1)(invalidateDirect(engine, dispatch, sent));

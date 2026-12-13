@@ -1,13 +1,13 @@
 import { IssuingEntityPatch, type TaxRegime, type WorkspaceView } from "@kvitbit/domain/contract";
 import { ifMatchHeaders, inWorkspace, type Remote, type UiError } from "@kvitbit/ui-port/api";
-import type { OnlineClient } from "@kvitbit/ui-port/local";
+import type { LocalStoreShape } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
-import { useApi, useRemote } from "../../runtime/api-runtime";
+import { useApi, useScopedStoreRemote } from "../../runtime/api-runtime";
 import {
   Badge,
   Card,
@@ -211,12 +211,15 @@ function useTaxRegimeSettings() {
   const i18n = useI18n();
 
   const editable = canEditWorkspaceSettings(workspace.role, workspace.closed);
-  const remote = useRemote(
-    useCallback(
-      (client: OnlineClient) => client.workspace.current({ params: inWorkspace(workspace.id) }),
+  const remote = useScopedStoreRemote({
+    call: useCallback(
+      (store: LocalStoreShape) =>
+        store.lookup({ kind: "workspace", workspaceId: workspace.id, policy: "networkFirst" }),
       [workspace.id],
     ),
-  );
+    workspaceId: workspace.id,
+    collections: [],
+  });
 
   const { draft, updateDraft, errorState, setErrorState, resetHydration } = useTaxRegimeDraft(
     remote.state,
@@ -284,7 +287,9 @@ function useTaxRegimeSettings() {
 
   const handleReload = () => {
     resetHydration();
-    remote.reload();
+    remote.reloadWith((store) =>
+      store.lookup({ kind: "workspace", workspaceId: workspace.id, policy: "serverOnly" }),
+    );
     autosave.markReloaded();
   };
 

@@ -43,6 +43,7 @@ import {
 import { type Engine, EngineContext } from "./context";
 import type { Drained } from "./drain";
 import { Intents } from "./intents";
+import { Lookups } from "./lookups";
 import { Push } from "./push";
 import { Reads } from "./reads";
 import { Revoke } from "./revoke";
@@ -78,7 +79,7 @@ const online = Effect.fn("LocalEngine.online")(function* <A, E>(
     ),
   );
   const result = yield* call(client);
-  for (const id of changed) yield* Effect.forkIn(Sync.syncWorkspace(engine, id), engine.fibers);
+  for (const id of changed) yield* Effect.forkIn(Lookups.syncWorkspace(engine, id), engine.fibers);
   return result;
 });
 
@@ -134,6 +135,7 @@ const makeStore = (engine: Engine): LocalStoreShape => ({
     if (result._tag === "Confirmed") return result.value;
     return yield* Effect.fail(result._tag === "Rejected" ? result.error : UiError.unexpected());
   }),
+  lookup: (request) => Lookups.lookup(engine, request),
   list: (request) => Reads.listThrough(engine, request),
   get: (request) => Reads.getThrough(engine, request),
   snapshot: (workspaceId) => snapshot(engine, workspaceId),
@@ -156,7 +158,11 @@ const makeSession = (engine: Engine): LocalSessionShape => ({
   signOut: (mode) => Session.signOut(engine, mode),
   onSessionLost: Session.onSessionLost(engine),
   status: SubscriptionRef.changes(engine.status),
-  sync: (workspaceId) => Sync.syncWorkspace(engine, workspaceId),
+  sync: (workspaceId) =>
+    Effect.all([Lookups.syncWorkspace(engine, workspaceId), Lookups.sync(engine)], {
+      concurrency: 2,
+      discard: true,
+    }),
   export: Session.exportIntents(engine),
 });
 
@@ -202,12 +208,13 @@ const tick = Effect.fn("LocalEngine.tick")(function* (engine: Engine) {
   if (!(yield* engine.coordination.online)) return;
   yield* Session.drainAll(engine);
   if (!(yield* Ref.get(engine.push.foreground))) return;
+  yield* Lookups.sync(engine);
   const active = yield* Ref.get(engine.active);
   yield* Effect.forEach(
     active,
     (workspaceId) =>
       Effect.flatMap(Push.live(engine, workspaceId), (live) =>
-        Sync.syncWorkspace(engine, workspaceId, live ? "repair" : "poll"),
+        Lookups.syncWorkspace(engine, workspaceId, live ? "repair" : "poll"),
       ),
     {
       concurrency: 1,

@@ -16,8 +16,8 @@ import type {
   PdfTemplate,
   WorkspaceId,
 } from "@kvitbit/domain/contract";
-import { inWorkspace } from "@kvitbit/ui-port/api";
-import type { OnlineClient } from "@kvitbit/ui-port/local";
+import { inWorkspace, type UiError } from "@kvitbit/ui-port/api";
+import type { LocalStoreShape } from "@kvitbit/ui-port/local";
 import {
   contrastNameText,
   modeNameText,
@@ -34,8 +34,15 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 import type { LocalCopy } from "../../i18n/i18n-context";
 import { useI18n } from "../../i18n/i18n-provider";
-import type { RemoteHandle } from "../../runtime/api-runtime";
-import { type ApiRunner, unwrapWritten, useApi, useRemote } from "../../runtime/api-runtime";
+import type { RemoteHandle, StoreRemoteHandle } from "../../runtime/api-runtime";
+import {
+  type ApiRunner,
+  unwrapWritten,
+  useApi,
+  useScopedStoreRemote,
+  useStoreChanges,
+  useStoreRemote,
+} from "../../runtime/api-runtime";
 import { useAppTheme, useTheme } from "../../theme/theme-provider";
 import {
   Badge,
@@ -93,12 +100,15 @@ export function BrandingSection() {
   const { workspace } = useWorkspace();
   const { t } = useI18n();
   const editable = canEditWorkspaceSettings(workspace.role, workspace.closed);
-  const remote = useRemote(
-    useCallback(
-      (client: OnlineClient) => client.branding.getBranding({ params: inWorkspace(workspace.id) }),
+  const remote = useScopedStoreRemote({
+    call: useCallback(
+      (store: LocalStoreShape) =>
+        store.lookup({ kind: "branding", workspaceId: workspace.id, policy: "networkFirst" }),
       [workspace.id],
     ),
-  );
+    workspaceId: workspace.id,
+    collections: [],
+  });
   const [errorState, setErrorState] = useState<FormErrorState>(noFormError);
 
   const form = useBrandingForm(workspace.id, editable, remote, setErrorState);
@@ -185,9 +195,13 @@ function useSyncAccountPreferences() {
   const api = useApi();
   const { setLocale } = useI18n();
   const appTheme = useAppTheme();
-  const prefsRemote = useRemote(
-    useCallback((client: OnlineClient) => client.me.getPreferences({}), []),
+  const prefsRemote = useStoreRemote(
+    useCallback(
+      (store: LocalStoreShape) => store.lookup({ kind: "preferences", policy: "networkFirst" }),
+      [],
+    ),
   );
+  useStoreChanges({ filter: undefined, onChange: prefsRemote.reload });
   const prefsRef = useRef(prefsRemote.state._tag === "Ready" ? prefsRemote.state.value : null);
   syncPrefsRef(prefsRef, prefsRemote.state);
 
@@ -226,7 +240,7 @@ function useSyncAccountPreferences() {
 
   const onReload = () => {
     prefsRef.current = null;
-    prefsRemote.reload();
+    prefsRemote.reloadWith((store) => store.lookup({ kind: "preferences", policy: "serverOnly" }));
     autosave.markReloaded();
   };
 
@@ -356,7 +370,7 @@ function PersonalAppearanceSection() {
 function useBrandingForm(
   workspaceId: WorkspaceId,
   editable: boolean,
-  remote: RemoteHandle<BrandingView>,
+  remote: StoreRemoteHandle<BrandingView, UiError>,
   setErrorState: (error: FormErrorState) => void,
 ) {
   const [pdfTemplate, setPdfTemplateState] = useState<PdfTemplate>("classic");
@@ -435,7 +449,9 @@ function useBrandingForm(
     onReload: () => {
       reloadingFromRef.current = remote.state._tag === "Ready" ? remote.state.value : null;
       hydratedRef.current = false;
-      remote.reload();
+      remote.reloadWith((store) =>
+        store.lookup({ kind: "branding", workspaceId, policy: "serverOnly" }),
+      );
       autosave.markReloaded();
     },
   };
@@ -460,7 +476,7 @@ function useBrandingAutosave({
       readonly revision: number;
     };
   };
-  readonly remote: RemoteHandle<BrandingView>;
+  readonly remote: StoreRemoteHandle<BrandingView, UiError>;
   readonly setRevision: (revision: number) => void;
   readonly setErrorState: (error: FormErrorState) => void;
 }) {

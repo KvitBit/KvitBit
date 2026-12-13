@@ -24,7 +24,7 @@ import {
 } from "@kvitbit/domain";
 import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
 import { Api, Format, I18n } from "@kvitbit/ui-port";
-import { type KeyValueShape, LocalStore } from "@kvitbit/ui-port/local";
+import { type KeyValueShape, LocalStore, type LocalStoreShape } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
@@ -583,9 +583,10 @@ type ApplySetupArgs = typeof ApplySetupArgs.Type;
 const saveOnboardingIssuer = Effect.fnUntraced(function* (
   client: Client,
   workspaceId: WorkspaceId,
+  lookup: LocalStoreShape["lookup"],
   args: ApplySetupArgs,
 ) {
-  const current = yield* client.workspace.current({ params: { workspaceId } });
+  const current = yield* lookup({ kind: "workspace", workspaceId, policy: "serverOnly" });
   const address = {
     street: Str.trim(args.street),
     city: Str.trim(args.city),
@@ -676,9 +677,10 @@ const saveOnboardingSeries = Effect.fnUntraced(function* (
 const saveOnboardingNumbering = Effect.fnUntraced(function* (
   client: Client,
   workspaceId: WorkspaceId,
+  lookup: LocalStoreShape["lookup"],
   entries: ApplySetupArgs["series"],
 ) {
-  const existing = yield* client.workspace.listSeries({ params: { workspaceId } });
+  const existing = yield* lookup({ kind: "series", workspaceId, policy: "serverOnly" });
   for (const entry of entries) {
     yield* saveOnboardingSeries(client, workspaceId, existing, entry);
   }
@@ -690,13 +692,13 @@ const ApplyOnboardingSetupCmd = defineApiCommand({
   args: ApplySetupArgs.fields,
   execute: Effect.fn("apply onboarding setup")(function* (args) {
     const progress = { ...args.setupDone };
-    const { keyValue } = yield* LocalStore;
+    const { keyValue, lookup } = yield* LocalStore;
     return yield* callApi(
       Effect.fn("apply workspace setup")(function* (client: Client) {
         yield* storeDraft(keyValue, args.draftKey, args.draft);
         const workspaceId = yield* Schema.decodeUnknownEffect(WorkspaceId)(args.workspace["id"]);
         if (!progress.issuingEntity) {
-          yield* saveOnboardingIssuer(client, workspaceId, args);
+          yield* saveOnboardingIssuer(client, workspaceId, lookup, args);
           progress.issuingEntity = true;
         }
 
@@ -706,7 +708,7 @@ const ApplyOnboardingSetupCmd = defineApiCommand({
         }
 
         if (!progress.series) {
-          yield* saveOnboardingNumbering(client, workspaceId, args.series);
+          yield* saveOnboardingNumbering(client, workspaceId, lookup, args.series);
           progress.series = true;
         }
 

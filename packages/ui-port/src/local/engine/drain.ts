@@ -18,6 +18,7 @@ import { databaseName, type Intent, isCreateKind, type StorageScope } from "../s
 import { INTENT_SPECS } from "../specs";
 import { isGettable } from "./codecs";
 import { type Engine, EngineContext } from "./context";
+import { Lookups } from "./lookups";
 import { type Dispatch, Sync } from "./sync";
 
 const { cursorBefore, guardCache, openStorage, publish, tagRead } = EngineContext;
@@ -253,6 +254,7 @@ const settleSend = Effect.fn("LocalEngine.settleSend")(function* (
     (effect) => runEffect(engine, scope, storage, intent, effect, sentAt, dispatch),
     { concurrency: 1, discard: true },
   );
+  yield* Lookups.confirmed(engine, dispatch, intent, sent.reply, sentAt);
   const drained: Drained = { intentId: intent.id, outcome: settled.outcome, error: sent.error };
   return {
     drained,

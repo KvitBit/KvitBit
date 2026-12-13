@@ -1,6 +1,6 @@
 import { describe, expect, expectTypeOf, test } from "bun:test";
 import { Api } from "@kvitbit/api-contract";
-import { SYNC_COLLECTIONS } from "@kvitbit/domain/contract";
+import { SYNC_COLLECTIONS, WORKSPACE_LOOKUPS } from "@kvitbit/domain/contract";
 import {
   COLLECTION_SCHEMAS,
   type ContractClient,
@@ -8,6 +8,7 @@ import {
   INTENT_KINDS,
   INTENT_SPECS,
   LOCAL_POLICY,
+  LOOKUP_SCHEMAS,
   type LocalPolicy,
   type OnlineClient,
   policyFor,
@@ -44,9 +45,11 @@ const coverage = () => {
       const target =
         "collection" in decision
           ? decision.collection
-          : "intent" in decision
-            ? decision.intent
-            : "";
+          : "lookup" in decision
+            ? decision.lookup
+            : "intent" in decision
+              ? decision.intent
+              : "";
       const reason =
         "authority" in decision
           ? `${decision.authority === "server" ? "server" : `migration #${decision.issue}`} — ${decision.reason}`
@@ -70,6 +73,19 @@ const localOperation = (d: Decision): string | undefined => {
       "documents.editDraft",
       "documents.edit",
     )(Str.replace("account.", "me.")(d.intent));
+  if (d.kind === "lookupSync") return "sync.lookups";
+  if (d.kind === "templateDetail") return "templates.get";
+  if (d.kind === "lookup")
+    return {
+      workspace: "workspace.current",
+      series: "workspace.listSeries",
+      bankAccounts: "workspace.listBankAccounts",
+      templates: "templates.list",
+      branding: "branding.getBranding",
+      preferences: "me.getPreferences",
+      taxProfile: "taxProfile.get",
+      taxDefaults: "taxProfile.defaults",
+    }[d.lookup];
   if (d.kind === "feed") return "sync.changes";
   if (d.kind === "stream") return "sync.subscribeChanges";
 };
@@ -108,7 +124,11 @@ const compatible = (key: string, op: Endpoint, kind: Decision["kind"]) => {
   )
     return op.method === "GET" && kind === "stream";
   if (read)
-    return kind === "read" || (op.method === "GET" && ["list", "get", "feed"].includes(kind));
+    return (
+      kind === "read" ||
+      (op.method === "GET" &&
+        ["list", "get", "feed", "lookup", "lookupSync", "templateDetail"].includes(kind))
+    );
   if (kind === "paymentRemoval" || key === "payments.remove")
     return kind === "paymentRemoval" && key === "payments.remove";
   return ["write", "queue", "issued"].includes(kind);
@@ -125,6 +145,7 @@ const consistent = (key: string, op: Endpoint, d: Decision) => {
 const bindings = () => {
   const lists: string[] = [],
     gets: string[] = [],
+    lookups: string[] = [],
     intents: string[] = [],
     online: string[] = [];
   for (const [group, definition] of Rec.toEntries(Api.groups)) {
@@ -135,10 +156,12 @@ const bindings = () => {
       if (!consistent(key, op, d)) throw new Error(`Contradictory policy for ${key}`);
       if ("authority" in d) online.push(key);
       if ("collection" in d) (d.kind === "list" ? lists : gets).push(d.collection);
+      if ("lookup" in d) lookups.push(d.lookup);
       if ("intent" in d) intents.push(d.intent);
     }
   }
   return {
+    lookups: lookups.sort(Order.String),
     lists: lists.sort(Order.String),
     gets: gets.sort(Order.String),
     intents: intents.sort(Order.String),
@@ -159,7 +182,11 @@ describe("ADR-0014 operation coverage", () => {
     expect(policyFor({ group: "documents", endpoint: "edit" })?.kind).toBe("issued");
   });
   test("local decisions match feed, codecs and both adapter dispatch tables", () => {
-    const { lists, gets, intents } = bindings();
+    const { lists, gets, intents, lookups } = bindings();
+    expect(lookups).toEqual(names(LOOKUP_SCHEMAS));
+    expect(lookups).toEqual([...WORKSPACE_LOOKUPS, "preferences"].sort(Order.String));
+    expect(LOCAL_POLICY.sync.lookups.kind).toBe("lookupSync");
+    expect(LOCAL_POLICY.templates.get.kind).toBe("templateDetail");
     expect(lists).toEqual([...SYNC_COLLECTIONS].sort(Order.String));
     expect(lists).toEqual(names(COLLECTION_SCHEMAS));
     expect(gets).toEqual([...GETTABLE_COLLECTIONS].sort(Order.String));

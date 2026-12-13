@@ -33,7 +33,14 @@ import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-import { authFetch, Failure, failureFromUnknown, queuedWrite, request } from "../../app/api";
+import {
+  authFetch,
+  Failure,
+  failureFromUnknown,
+  lookupStrict,
+  queuedWrite,
+  request,
+} from "../../app/api";
 import {
   AutosaveModel,
   AutosaveOutcome,
@@ -359,14 +366,13 @@ export type Message = typeof Message.Type;
 
 // --- Commands -----------------------------------------------------------------------------------
 
-const cmdLoadPreferences = (seq: number) =>
+const cmdLoadPreferences = (seq: number, policy: "networkFirst" | "serverOnly" = "networkFirst") =>
   cmd(
     Message,
     "Account.LoadPreferences",
-    request(
-      (c) => c.me.getPreferences(),
-      (data): Message => Message.GotPreferences({ seq, data }),
-      (failure): Message => Message.FailedPreferences({ seq, failure }),
+    lookupStrict({ kind: "preferences", policy }).pipe(
+      Effect.map((data): Message => Message.GotPreferences({ seq, data })),
+      Effect.catch((failure) => Effect.succeed(Message.FailedPreferences({ seq, failure }))),
     ),
   );
 
@@ -1012,7 +1018,7 @@ const reloadStalePreferences = (model: Model, failure: Failure): PageReturn<Mode
   const preferences = Remote.load(model.preferences);
   return {
     model: { ...model, preferences },
-    commands: [cmdLoadPreferences(Remote.seqOf(preferences))],
+    commands: [cmdLoadPreferences(Remote.seqOf(preferences), "serverOnly")],
   };
 };
 
@@ -1092,7 +1098,7 @@ const appearanceAutosaveHandlers = (model: Model, ctx: PageContext) =>
             autosave: Autosave.reloaded(model.appearance.autosave),
           },
         },
-        commands: [cmdLoadPreferences(Remote.seqOf(preferences))],
+        commands: [cmdLoadPreferences(Remote.seqOf(preferences), "serverOnly")],
       };
     },
   }) satisfies Partial<UpdateHandlers>;

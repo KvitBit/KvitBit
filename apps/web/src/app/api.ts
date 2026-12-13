@@ -18,6 +18,9 @@ import {
   type ListValue,
   LocalStore,
   type LocalStoreShape,
+  type LookupKind,
+  type LookupRequest,
+  type LookupValue,
   type OnlineClient,
   type OutboxScope,
   type ReadSource,
@@ -160,6 +163,15 @@ export const request: {
     onFailure: (f: Failure) => M,
   ): Effect.Effect<M, never, PageServices>;
 } = Fn.dual(3, requestImpl);
+
+/** A synchronized settings or editor lookup that fails with the page's typed failure. */
+export const lookupStrict = <K extends LookupKind>(
+  read: LookupRequest<K>,
+): Effect.Effect<LookupValue<K>, Failure, PageServices> =>
+  LocalStore.pipe(
+    Effect.flatMap((store) => store.lookup(read)),
+    Effect.mapError(failureOf),
+  );
 
 /** How a cached read was answered, and the queued edits to show over it. */
 export interface ReadMeta {

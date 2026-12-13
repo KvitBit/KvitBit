@@ -101,7 +101,10 @@ export type DocumentDialog = typeof DocumentDialog.Type;
 export const ContactRef = Schema.TaggedStruct("Contact", { id: ContactId });
 export const TemplateRef = Schema.TaggedStruct("Template", { id: TemplateId });
 export const DuplicateRef = Schema.TaggedStruct("Duplicate", { id: DocumentId });
-export const EditorSource = Schema.Union([ContactRef, TemplateRef, DuplicateRef]);
+const PendingRef = Schema.TaggedStruct("Pending", {
+  id: Schema.String.pipe(Schema.check(Schema.isUUID(7))),
+});
+export const EditorSource = Schema.Union([ContactRef, TemplateRef, DuplicateRef, PendingRef]);
 export type EditorSource = typeof EditorSource.Type;
 
 // --- Route ---------------------------------------------------------------------------------------
@@ -353,15 +356,14 @@ const pathOf = (r: Route): string => {
   }
 };
 
+const sourceKeys = {
+  Contact: "contact",
+  Template: "template",
+  Duplicate: "duplicate",
+  Pending: "pending",
+} as const;
 const sourceQuery = (from: EditorSource | undefined): Query =>
-  from === undefined
-    ? []
-    : [
-        [
-          from._tag === "Contact" ? "contact" : from._tag === "Template" ? "template" : "duplicate",
-          from.id,
-        ],
-      ];
+  from === undefined ? [] : [[sourceKeys[from._tag], from.id]];
 
 const parseQuery = (search: string): Map<string, string> | undefined => {
   const out = new Map<string, string>();
@@ -605,6 +607,7 @@ const documentRoute = (
 };
 
 const documentSource = (query: Map<string, string>) => {
+  if (query.has("pending")) return { _tag: "Pending", id: query.get("pending") };
   if (query.has("contact")) return { _tag: "Contact", id: query.get("contact") };
   if (query.has("template")) return { _tag: "Template", id: query.get("template") };
   if (query.has("duplicate")) return { _tag: "Duplicate", id: query.get("duplicate") };

@@ -3,6 +3,7 @@
  * store sees it. Transport types stay inside `apps/mobile/src/local`.
  */
 
+import { toUiError } from "@kvitbit/ui-port/api";
 import { KvitbitApi, subscribeChangesWith } from "@kvitbit/ui-port/api/transport";
 import { LocalRemote, onlineClient } from "@kvitbit/ui-port/local";
 import * as Effect from "effect/Effect";
@@ -27,6 +28,12 @@ export const LocalRemoteLive: Layer.Layer<LocalRemote, never, KvitbitApi | HttpC
       const origin = yield* SiteOrigin;
       return LocalRemote.of({
         send: makeSend(api),
+        lookups: Effect.fn("LocalRemote.lookups")(function* (workspaceId, query) {
+          return yield* api.sync
+            .lookups({ params: { workspaceId }, query })
+            .pipe(Effect.mapError(toUiError));
+        }),
+        preferences: Effect.suspend(() => api.me.getPreferences()).pipe(Effect.mapError(toUiError)),
         list: listWith(api),
         get: getWith(api),
         changes: changesWith(api),

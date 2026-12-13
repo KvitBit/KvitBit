@@ -1290,14 +1290,17 @@ describe("expenses screens and API/transfer integration", () => {
         () => Arr.some(calls, (call) => call.method === "GET" && call.path === `${prefix}changes`),
         "post-write delta read",
       );
-      // The bootstrap may progress to any collection before the second write completes.
-      const reads = Arr.map(
-        ["changes", "contacts", "documents", "expenses", "price-list-items"],
-        (name) => prefix + name,
-      );
-      expect(Arr.every(calls, (call) => call.method !== "GET" || reads.includes(call.path))).toBe(
-        true,
-      );
+      // Bootstrap can also refresh account preferences and Workspace lookups between writes.
+      const reads = [
+        "/api/v1/me/preferences",
+        ...Arr.map(
+          ["changes", "lookups", "contacts", "documents", "expenses", "price-list-items"],
+          (name) => prefix + name,
+        ),
+      ];
+      expect(
+        Arr.filter(calls, (call) => call.method === "GET" && !reads.includes(call.path)),
+      ).toEqual([]);
       expect(writes()).toHaveLength(2);
     } finally {
       localServer.stop(true);

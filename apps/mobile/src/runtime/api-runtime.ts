@@ -9,6 +9,7 @@ export {
   type StoreCall,
   type StoreChangeFilter,
   type StoreChangeWatchRequest,
+  type StoreRemoteHandle,
   unwrapWritten,
   useApi,
   useManualStoreRemote,

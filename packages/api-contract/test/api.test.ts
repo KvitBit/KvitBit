@@ -119,6 +119,7 @@ addressBooks setBackend PUT {ws}/contacts-backend 200 -
 addressBooks browse GET {ws}/address-books/:bookId/cards 200 -
 addressBooks adopt POST {ws}/address-books/:bookId/cards/adopt 200 IE
 addressBooks refresh POST {ws}/contacts/:contactId/refresh 200 -
+sync lookups GET {ws}/lookups 200 -
 sync changes GET {ws}/changes 200 -
 sync subscribeChanges GET {ws}/changes/stream sse -
 taxProfile defaults GET {ws}/tax-profile/defaults 200 -
@@ -294,10 +295,10 @@ const hasError = (r: Reflected, status: number, sample: ErrorSample): boolean =>
   Arr.some(r.errors.get(status) ?? [], (schema) => Schema.is(schema)(sample));
 
 describe("Api definition integrity", () => {
-  test("has exactly the spec's 29 groups and 152 endpoints", () => {
+  test("has exactly the spec's 29 groups and 153 endpoints", () => {
     expect(new Set(Arr.map(reflected, (r) => r.group)).size).toBe(29);
-    expect(reflected.length).toBe(152);
-    expect(spec.length).toBe(152);
+    expect(reflected.length).toBe(153);
+    expect(spec.length).toBe(153);
   });
 
   test.each(Arr.map(spec, (row) => [`${row.group}.${row.name}`, row] as const))(
@@ -587,6 +588,7 @@ addressBooks.setBackend AddressBooks.setBackend Invalid,NotFound,Unavailable,For
 addressBooks.browse AddressBooks.browse Invalid,NotFound,Unavailable,Forbidden
 addressBooks.adopt AddressBooks.adopt Invalid,NotFound,Conflict,Unavailable,Forbidden
 addressBooks.refresh AddressBooks.refresh Invalid,NotFound,Unavailable,Forbidden
+sync.lookups Workspaces.current+Workspaces.listSeries+Templates.list+TaxProfiles.defaults+TaxProfiles.get Unavailable
 sync.changes Sync.changes Invalid,Unavailable,Forbidden
 sync.subscribeChanges Sync.changes Invalid,Unavailable,Forbidden
 taxProfile.defaults TaxProfiles.defaults Unavailable,Forbidden

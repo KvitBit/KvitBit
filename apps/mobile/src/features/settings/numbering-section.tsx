@@ -5,7 +5,7 @@ import type {
   WorkspaceId,
 } from "@kvitbit/domain/contract";
 import { idempotencyHeaders, inWorkspace } from "@kvitbit/ui-port/api";
-import type { OnlineClient } from "@kvitbit/ui-port/local";
+import type { LocalStoreShape } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
@@ -13,7 +13,7 @@ import { Plus } from "lucide-react-native";
 import { useCallback, useRef, useState } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
-import { type ApiRunner, useApi, useRemote } from "../../runtime/api-runtime";
+import { type ApiRunner, useApi, useScopedStoreRemote } from "../../runtime/api-runtime";
 import { runRequestIntent } from "../../runtime/request-intent";
 import { useSession } from "../../session/session-provider";
 import {
@@ -82,16 +82,28 @@ export function NumberingSection() {
   const overlay = useOverlay();
 
   const editable = canEditWorkspaceSettings(workspace.role, workspace.closed);
-  const remote = useRemote(
-    useCallback(
-      (client: OnlineClient) => client.workspace.listSeries({ params: inWorkspace(workspace.id) }),
+  const remote = useScopedStoreRemote({
+    call: useCallback(
+      (store: LocalStoreShape) =>
+        store.lookup({ kind: "series", workspaceId: workspace.id, policy: "networkFirst" }),
       [workspace.id],
     ),
-  );
+    workspaceId: workspace.id,
+    collections: [],
+  });
 
   const [draft, setDraft] = useState<SeriesDraft | null>(null);
   const [saving, setSaving] = useState(false);
   const refreshList = useAutosaveRefresh(remote.reload);
+  const reloadAfterConflict = useAutosaveRefresh(
+    useCallback(
+      () =>
+        remote.reloadWith((store) =>
+          store.lookup({ kind: "series", workspaceId: workspace.id, policy: "serverOnly" }),
+        ),
+      [remote.reloadWith, workspace.id],
+    ),
+  );
   const [errorState, setErrorState] = useState<FormErrorState>(noFormError);
 
   const openEditor = (nextDraft: SeriesDraft | null) => {
@@ -100,15 +112,8 @@ export function NumberingSection() {
   };
 
   const handleCreate = Effect.fn("numbering-section.handleCreate")(function* () {
-    if (
-      !editable ||
-      draft === null ||
-      draft.id !== undefined ||
-      session.status !== "signed-in" ||
-      saving === true
-    ) {
-      return;
-    }
+    if (session.status !== "signed-in") return;
+    if (!canStartSeriesCreate(draft, editable, session, saving)) return;
     if (!isSeriesDraftValid(draft)) return;
     const owner = requestOwner([api.origin, session.user.id, workspace.id]);
     if (owner === null) return;
@@ -146,9 +151,25 @@ export function NumberingSection() {
           onChangeDraft={setDraft}
           onCreate={() => forkFeatureEffect(handleCreate())}
           onReload={refreshList}
+          onConflictReload={reloadAfterConflict}
         />
       )}
     </RemoteView>
+  );
+}
+
+function canStartSeriesCreate(
+  draft: SeriesDraft | null,
+  editable: boolean,
+  session: ReturnType<typeof useSession>["state"],
+  saving: boolean,
+): draft is SeriesDraft {
+  return (
+    draft !== null &&
+    editable &&
+    draft.id === undefined &&
+    session.status === "signed-in" &&
+    !saving
   );
 }
 
@@ -165,6 +186,7 @@ function NumberingSectionBody({
   onChangeDraft,
   onCreate,
   onReload,
+  onConflictReload,
 }: {
   readonly api: ApiRunner;
   readonly workspaceId: WorkspaceId;
@@ -178,6 +200,7 @@ function NumberingSectionBody({
   readonly onChangeDraft: (draft: SeriesDraft) => void;
   readonly onCreate: () => void;
   readonly onReload: () => void;
+  readonly onConflictReload: () => void;
 }) {
   const { t } = useI18n();
   return (
@@ -196,7 +219,7 @@ function NumberingSectionBody({
           errorState={errorState}
           setErrorState={setErrorState}
           onSaved={onReload}
-          onReload={onReload}
+          onReload={onConflictReload}
         />
       )}
 

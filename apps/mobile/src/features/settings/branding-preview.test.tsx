@@ -13,6 +13,7 @@ import {
 import { ApiProvider } from "../../runtime/api-provider-view";
 import { clientRoot, waitForRender } from "../../testing/client-root";
 import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
+import { lookupResponse } from "../../testing/lookups";
 import { TestProviders } from "../../testing/providers";
 import { recordedOverlay } from "../../testing/recorded-overlay";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
@@ -80,6 +81,9 @@ describe("BrandingSection saved images and PDF preview", () => {
       port: 0,
       fetch: (req) => {
         const path = new URL(req.url).pathname;
+        if (path === `/api/v1/workspaces/${WS}/lookups` && req.method === "GET") {
+          return lookupResponse({ branding });
+        }
         if (path === `/api/v1/workspaces/${WS}/branding`) {
           // A save stands in for an upload elsewhere: the response carries a new stamp, no logo.
           if (req.method === "PATCH" || req.method === "PUT") {

@@ -3,10 +3,11 @@ import type { TaxProfile, WorkspaceId } from "@kvitbit/domain/contract";
 import { Api } from "@kvitbit/ui-port";
 import { Autosave, type AutosaveStep } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
+import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Rec from "effect/Record";
 import * as Str from "effect/String";
-import { type Failure, request } from "../../app/api";
+import { type Failure, lookupStrict, request } from "../../app/api";
 import { autosaveFailure, autosaveGate } from "../../app/autosave";
 import { apiCommand, type PageCommand } from "../../app/commands";
 import {
@@ -36,14 +37,19 @@ import {
 type Result = PageReturn<TaxProfileState, TaxProfileMessage>;
 type Handlers = MessageHandlers<TaxProfileMessage, Result>;
 
-const loadProfile = (workspaceId: WorkspaceId, seq: number) =>
+const loadProfile = (
+  workspaceId: WorkspaceId,
+  seq: number,
+  policy: "networkFirst" | "serverOnly" = "networkFirst",
+) =>
   apiCommand(
     TaxProfileMessage,
     "Settings.LoadTaxProfile",
-    request(
-      (client) => client.taxProfile.get({ params: { workspaceId } }),
-      (data): TaxProfileMessage => TaxProfileMessage.Got({ seq, data }),
-      (failure) => TaxProfileMessage.Failed({ seq, failure }),
+    lookupStrict({ kind: "taxProfile", workspaceId, policy }).pipe(
+      Effect.match({
+        onSuccess: (data): TaxProfileMessage => TaxProfileMessage.Got({ seq, data }),
+        onFailure: (failure) => TaxProfileMessage.Failed({ seq, failure }),
+      }),
     ),
   );
 
@@ -169,7 +175,10 @@ const draftHandlers = (state: TaxProfileState) =>
 const reload = (state: TaxProfileState, id: WorkspaceId | undefined): Result => {
   if (id === undefined || Remote.isPending(state.remote)) return { model: state };
   const remote = Remote.load(state.remote);
-  return { model: { ...state, remote }, commands: [loadProfile(id, Remote.seqOf(remote))] };
+  return {
+    model: { ...state, remote },
+    commands: [loadProfile(id, Remote.seqOf(remote), "serverOnly")],
+  };
 };
 
 /** A hint inside a tax year: Save switches to that year so the field is visible. */

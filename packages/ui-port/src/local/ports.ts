@@ -4,6 +4,8 @@
  * them in memory for tests, demo mode and trace replay. No DOM type appears here.
  */
 
+import type { AccountPreferences, WorkspaceLookups } from "@kvitbit/api-contract";
+import type { WorkspaceId } from "@kvitbit/domain/contract";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 import type * as Option from "effect/Option";
@@ -119,7 +121,7 @@ export type OutboxUpdate<A> = (
  */
 export interface ScopeStorage {
   readonly readRecord: (
-    collection: CachedCollection,
+    collection: CachedRecord["collection"],
     id: string,
   ) => Effect.Effect<Option.Option<CachedRecord>, StorageError>;
   readonly readList: (
@@ -302,6 +304,11 @@ export interface RemotePushEvent {
 
 /** The server, as the store sees it: every reply classified, every body encoded JSON. */
 export interface LocalRemoteShape {
+  readonly lookups: (
+    workspaceId: WorkspaceId,
+    tags: Partial<Record<keyof WorkspaceLookups, string>>,
+  ) => Effect.Effect<WorkspaceLookups, UiError>;
+  readonly preferences: Effect.Effect<AccountPreferences, UiError>;
   readonly send: (intent: Intent, targetId: string | null) => Effect.Effect<SendResult>;
   readonly list: <C extends CachedCollection>(
     workspaceId: string,

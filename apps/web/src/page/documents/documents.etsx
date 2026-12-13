@@ -4,19 +4,25 @@ import { Command, Subscription, UiSchema } from "@effect/ui";
  * Kind/status/settlement/overdue/search filters, badges, cursor pagination, zero-CLS loading
  * skeleton, and empty state.
  */
-import { DocumentSettlement, DocumentStatus, type WorkspaceId } from "@kvitbit/domain";
+import {
+  DocumentInput,
+  DocumentSettlement,
+  DocumentStatus,
+  type WorkspaceId,
+} from "@kvitbit/domain";
 import type { Action, Send } from "@kvitbit/effect-ui-jsx/runtime";
 import { I18n } from "@kvitbit/ui-port";
-import { LocalStore } from "@kvitbit/ui-port/local";
+import { type LocalChange, LocalStore, pendingDraftInput } from "@kvitbit/ui-port/local";
 import { importCopy } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
-import { cachedList, Failure, settle } from "../../app/api";
+import { cachedList, Failure, failureOf, settle } from "../../app/api";
 import { type PageCommand, RunApi, apiCommand as storeCommand } from "../../app/commands";
 import { type Copy, copy, textOf, translator } from "../../app/i18n";
 import { Intent_ } from "../../app/intent";
@@ -107,6 +113,8 @@ const CopyTable: Copy<
   | "emptyFiltered"
   | "loadMore"
   | "showingCount"
+  | "pendingDraftsTitle"
+  | "continuePendingDraft"
 > = {
   cs: {
     title: "Doklady",
@@ -135,6 +143,8 @@ const CopyTable: Copy<
     emptyFiltered: "Žádný doklad neodpovídá zvoleným filtrům.",
     loadMore: "Načíst další",
     showingCount: "Zobrazeno {count} dokladů",
+    pendingDraftsTitle: "Koncepty v tomto zařízení",
+    continuePendingDraft: "Pokračovat v úpravách",
   },
   en: {
     title: "Documents",
@@ -163,6 +173,8 @@ const CopyTable: Copy<
     emptyFiltered: "No documents match the current filters.",
     loadMore: "Load more",
     showingCount: "Showing {count} documents",
+    pendingDraftsTitle: "Drafts on this device",
+    continuePendingDraft: "Continue editing",
   },
   pl: {
     title: "Dokumenty",
@@ -191,6 +203,8 @@ const CopyTable: Copy<
     emptyFiltered: "Żaden dokument nie pasuje do wybranych filtrów.",
     loadMore: "Wczytaj więcej",
     showingCount: "Wyświetlone dokumenty: {count}",
+    pendingDraftsTitle: "Wersje robocze na tym urządzeniu",
+    continuePendingDraft: "Kontynuuj edycję",
   },
   sk: {
     title: "Doklady",
@@ -220,6 +234,8 @@ const CopyTable: Copy<
     emptyFiltered: "Zvoleným filtrom nezodpovedá žiadny doklad.",
     loadMore: "Načítať ďalšie",
     showingCount: "Zobrazené doklady: {count}",
+    pendingDraftsTitle: "Koncepty v tomto zariadení",
+    continuePendingDraft: "Pokračovať v úpravách",
   },
   uk: {
     title: "Документи",
@@ -248,6 +264,8 @@ const CopyTable: Copy<
     emptyFiltered: "Жоден документ не відповідає вибраним фільтрам.",
     loadMore: "Завантажити ще",
     showingCount: "Показано документів: {count}",
+    pendingDraftsTitle: "Чернетки на цьому пристрої",
+    continuePendingDraft: "Продовжити редагування",
   },
   vi: {
     title: "Chứng từ",
@@ -276,6 +294,8 @@ const CopyTable: Copy<
     emptyFiltered: "Không có chứng từ nào khớp với bộ lọc hiện tại.",
     loadMore: "Tải thêm",
     showingCount: "Đang hiển thị {count} chứng từ",
+    pendingDraftsTitle: "Bản nháp trên thiết bị này",
+    continuePendingDraft: "Tiếp tục chỉnh sửa",
   },
 };
 
@@ -289,10 +309,18 @@ const DocumentsPageData = Schema.Struct({
 });
 type DocumentsPageData = typeof DocumentsPageData.Type;
 
+const PendingDraftItem = Schema.Struct({
+  intentId: Schema.String,
+  input: DocumentInput,
+  pending: Schema.Array(PendingEdit),
+});
+type PendingDraftItem = typeof PendingDraftItem.Type;
+
 export const Model = Schema.Struct({
   route: Route,
   searchInput: Schema.String,
   list: Remote.remoteSchema(DocumentsPageData),
+  pendingDrafts: Remote.remoteSchema(PendingDraftItem.pipe(Schema.Array)),
   cacheDirty: Schema.Boolean,
   quickAction: QuickActionModel,
 });
@@ -300,6 +328,8 @@ export type Model = typeof Model.Type;
 
 export const Message = UiSchema.TaggedEnum({
   Loaded: { seq: Remote.Seq, data: DocumentsPageData, append: Schema.Boolean },
+  LoadedPendingDrafts: { seq: Remote.Seq, items: Schema.Array(PendingDraftItem) },
+  FailedPendingDrafts: { seq: Remote.Seq, failure: Failure },
   Failed: { seq: Remote.Seq, failure: Failure },
   ChangedSearch: { value: Schema.String },
   SubmittedSearch: {},
@@ -311,6 +341,8 @@ export const Message = UiSchema.TaggedEnum({
   ClickedClearFilters: {},
   ClickedLoadMore: {},
   CacheChanged: {},
+  PendingDraftsChanged: {},
+  ClickedRetryPendingDrafts: {},
   ClickedRetry: {},
   QuickAction: { message: QuickActionMessage },
 });
@@ -356,6 +388,45 @@ const loadDocumentsCommand = (
           append,
         }),
       (failure): Message => Message.Failed({ seq, failure }),
+    ),
+  );
+
+const pendingDraftItems = (
+  rows: Parameters<typeof pendingEdits>[0],
+): ReadonlyArray<PendingDraftItem> =>
+  Arr.filterMap(rows, (row) => {
+    if (row.kind !== "documents.createDraft") return Result.failVoid;
+    return Option.match(pendingDraftInput(rows, row.id), {
+      onNone: () => Result.failVoid,
+      onSome: (input) =>
+        Result.succeed({
+          intentId: row.id,
+          input,
+          pending: pendingEdits(
+            Arr.filter(
+              rows,
+              (candidate) =>
+                candidate.id === row.id ||
+                (candidate.target?._tag === "Pending" && candidate.target.intentId === row.id),
+            ),
+          ),
+        }),
+    });
+  });
+
+const loadPendingDraftsCommand = (
+  workspaceId: WorkspaceId,
+  seq: Remote.Seq,
+): PageCommand<Message> =>
+  storeCommand(
+    Message,
+    "LoadPendingDrafts",
+    LocalStore.pipe(
+      Effect.flatMap((store) => store.outbox({ _tag: "Workspace", workspaceId })),
+      Effect.map((rows) => Message.LoadedPendingDrafts({ seq, items: pendingDraftItems(rows) })),
+      Effect.catch((error) =>
+        Effect.succeed(Message.FailedPendingDrafts({ seq, failure: failureOf(error) })),
+      ),
     ),
   );
 
@@ -409,21 +480,27 @@ const initImpl = (route: Route, ctx: PageContext): PageReturn<Model, Message> =>
         route,
         searchInput: initialSearch,
         list: Remote.idle,
+        pendingDrafts: Remote.idle,
         cacheDirty: false,
         quickAction: emptyQuickActionModel,
       },
     };
   }
   const list = Remote.load(Remote.idle);
+  const pendingDrafts = Remote.load(Remote.idle);
   return {
     model: {
       route,
       searchInput: initialSearch,
       list,
+      pendingDrafts,
       cacheDirty: false,
       quickAction: emptyQuickActionModel,
     },
-    commands: [loadDocumentsCommand(ws.id, route.query, Remote.seqOf(list), undefined, false)],
+    commands: [
+      loadDocumentsCommand(ws.id, route.query, Remote.seqOf(list), undefined, false),
+      loadPendingDraftsCommand(ws.id, Remote.seqOf(pendingDrafts)),
+    ],
   };
 };
 
@@ -459,8 +536,25 @@ export const cacheSubscriptions = ({ route, workspace }: PageContext) =>
         Subscription.make("documents-cache", workspace.id, (workspaceId) =>
           Stream.map(localCacheChanges(workspaceId, ["documents"]), () => Message.CacheChanged()),
         ),
+        Subscription.make("documents-outbox", workspace.id, pendingDraftMessages),
       ]
     : [];
+
+const isWorkspaceOutbox = (change: LocalChange, workspaceId: WorkspaceId): boolean =>
+  change._tag === "Outbox" &&
+  change.scope._tag === "Workspace" &&
+  change.scope.workspaceId === workspaceId;
+
+const pendingDraftMessages = (workspaceId: WorkspaceId) =>
+  LocalStore.pipe(
+    Effect.map((store) =>
+      Stream.filter(store.changes, (change) => isWorkspaceOutbox(change, workspaceId)).pipe(
+        Stream.merge(Stream.succeed(null)),
+        Stream.map(() => Message.PendingDraftsChanged()),
+      ),
+    ),
+    Stream.unwrap,
+  );
 
 const reloadInPlace = (
   next: Model,
@@ -477,6 +571,31 @@ const reloadInPlace = (
       loadDocumentsCommand(ws.id, next.route.query, Remote.seqOf(list), undefined, false, policy),
     ],
   };
+};
+
+const refreshPendingDrafts = (model: Model, ctx: PageContext): PageReturn<Model, Message> => {
+  const workspaceId = ctx.workspace?.id;
+  if (workspaceId === undefined) return { model };
+  const pendingDrafts = Remote.load(model.pendingDrafts);
+  return {
+    model: { ...model, pendingDrafts },
+    commands: [loadPendingDraftsCommand(workspaceId, Remote.seqOf(pendingDrafts))],
+  };
+};
+
+const onQuickAction = (
+  model: Model,
+  ctx: PageContext,
+  action: QuickActionMessage,
+): PageReturn<Model, Message> => {
+  const result = updateQuickAction(model.quickAction, action, ctx);
+  const next = { ...model, quickAction: result.model };
+  const base =
+    result.paymentSaved === true ? reloadInPlace(next, ctx, "networkFirst") : { model: next };
+  const commands = Arr.map(result.commands ?? [], (command) =>
+    Command.map(command, (nested) => Message.QuickAction({ message: nested })),
+  );
+  return { ...base, commands: base.commands ?? commands, outMessage: result.outMessage };
 };
 
 // Mirrors the applied query in the URL; the replace keeps history clean and the page mounted.
@@ -629,19 +748,18 @@ const filterHandlers = (model: Model, ctx: PageContext) =>
 
 const updateImpl = (model: Model, message: Message, ctx: PageContext): PageReturn<Model, Message> =>
   Message.match(message, {
-    QuickAction: ({ message: action }) => {
-      const result = updateQuickAction(model.quickAction, action, ctx);
-      const next = { ...model, quickAction: result.model };
-      const base =
-        result.paymentSaved === true ? reloadInPlace(next, ctx, "networkFirst") : { model: next };
-      const commands = Arr.map(result.commands ?? [], (command) =>
-        Command.map(command, (nested) => Message.QuickAction({ message: nested })),
-      );
-      return { ...base, commands: base.commands ?? commands, outMessage: result.outMessage };
-    },
+    QuickAction: ({ message: action }) => onQuickAction(model, ctx, action),
     CacheChanged: () => onCacheChanged(model, ctx),
+    PendingDraftsChanged: () => refreshPendingDrafts(model, ctx),
+    ClickedRetryPendingDrafts: () => refreshPendingDrafts(model, ctx),
     Loaded: ({ seq, data, append }) => onLoadedDocuments(model, ctx, seq, data, append),
     Failed: ({ seq, failure }) => onFailedDocuments(model, seq, failure),
+    LoadedPendingDrafts: ({ seq, items }) => ({
+      model: { ...model, pendingDrafts: Remote.succeed(model.pendingDrafts, seq, items) },
+    }),
+    FailedPendingDrafts: ({ seq, failure }) => ({
+      model: { ...model, pendingDrafts: Remote.fail(model.pendingDrafts, seq, failure) },
+    }),
     ...filterHandlers(model, ctx),
     ClickedClearFilters: () => clearFilters(model, ctx),
     ClickedLoadMore: () => loadMore(model, ctx),
@@ -910,40 +1028,98 @@ const renderList = (
   ];
 
   const data = Remote.dataOf(model.list);
+  const pendingDrafts = Remote.dataOf(model.pendingDrafts) ?? [];
+  const pendingDraftsFailed = model.pendingDrafts._tag === "Failed";
+  const failed = model.list._tag === "Failed";
 
-  return model.list._tag === "Failed" ? (
-    <Banner
-      text={textOf(t, model.list.failure.text)}
-      tone="error"
-      action={
-        <Button
-          label={sharedCopy(locale, "retry")}
-          onClick={send(Message.ClickedRetry())}
-          small={true}
-        />
-      }
-    />
-  ) : data === undefined ? (
-    <SkeletonTable headers={headers} rows={6} />
-  ) : data.items.length === 0 ? (
+  return (
     <div class={ui.stack}>
-      {queuedCreatesBadge(locale, data)}
-      {renderEmptyDocuments({ send, locale, slug, hasFilters, canCreateDraft, canImport })}
+      {failed && (
+        <Banner
+          text={textOf(t, model.list.failure.text)}
+          tone="error"
+          action={
+            <Button
+              label={sharedCopy(locale, "retry")}
+              onClick={send(Message.ClickedRetry())}
+              small={true}
+            />
+          }
+        />
+      )}
+      {pendingDraftsFailed && (
+        <Banner
+          text={textOf(t, model.pendingDrafts.failure.text)}
+          tone="error"
+          action={
+            <Button
+              label={sharedCopy(locale, "retry")}
+              onClick={send(Message.ClickedRetryPendingDrafts())}
+              small={true}
+            />
+          }
+        />
+      )}
+      {renderPendingDrafts(locale, slug, pendingDrafts)}
+      {data !== undefined && data.items.length === 0 && queuedCreatesBadge(locale, data)}
+      {data === undefined ? (
+        failed ? (
+          ""
+        ) : (
+          <SkeletonTable headers={headers} rows={6} />
+        )
+      ) : data.items.length === 0 ? (
+        pendingDrafts.length === 0 && !pendingDraftsFailed ? (
+          renderEmptyDocuments({ send, locale, slug, hasFilters, canCreateDraft, canImport })
+        ) : (
+          ""
+        )
+      ) : (
+        renderDocumentTable(
+          send,
+          quickSend,
+          locale,
+          slug,
+          data,
+          Remote.isPending(model.list),
+          canPayment,
+          canShare,
+          model.quickAction,
+        )
+      )}
     </div>
-  ) : (
-    renderDocumentTable(
-      send,
-      quickSend,
-      locale,
-      slug,
-      data,
-      Remote.isPending(model.list),
-      canPayment,
-      canShare,
-      model.quickAction,
-    )
   );
 };
+
+const renderPendingDrafts = (
+  locale: PageContext["locale"],
+  slug: NonNullable<PageContext["workspace"]>["slug"],
+  drafts: ReadonlyArray<PendingDraftItem>,
+) =>
+  drafts.length === 0 ? null : (
+    <section class={ui.stack} aria-label={txt(locale, "pendingDraftsTitle")}>
+      <h2 class={cn(ui.fieldLabel, "text-base")}>{txt(locale, "pendingDraftsTitle")}</h2>
+      <ul class="m-0 flex list-none flex-col gap-2 p-0">
+        {Arr.map(drafts, (draft) => (
+          <li class="flex flex-wrap items-center justify-between gap-3 rounded-control border border-outline-variant bg-surface-container-low p-3">
+            <span class="inline-flex items-center gap-2">
+              {kindBadge(locale, draft.input.kind)}
+              <PendingBadge edits={draft.pending} {...pendingLabels(locale)} />
+            </span>
+            <LinkButton
+              label={txt(locale, "continuePendingDraft")}
+              href={href({
+                _tag: "DocumentNew",
+                ws: slug,
+                kind: draft.input.kind,
+                from: { _tag: "Pending", id: draft.intentId },
+              })}
+            />
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
 
 /** Queued draft creates have no confirmed row yet, so they show as one badge over the list. */
 const queuedCreatesBadge = (locale: PageContext["locale"], data: DocumentsPageData) => (

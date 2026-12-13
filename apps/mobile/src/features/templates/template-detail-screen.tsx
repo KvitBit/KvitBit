@@ -5,7 +5,7 @@ import {
   type TemplateView,
   type WorkspaceId,
 } from "@kvitbit/domain/contract";
-import type { Remote } from "@kvitbit/ui-port/api";
+import { type Remote, UiError } from "@kvitbit/ui-port/api";
 import type { LocalStoreShape, OnlineClient } from "@kvitbit/ui-port/local";
 import type { AutosaveInput } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
@@ -28,6 +28,7 @@ import {
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { todayIsoDate } from "../expenses/model";
 import { AutosaveStatus } from "../shared/autosave-status";
+import { useConflictReload } from "../shared/use-conflict-reload";
 import {
   decodeTemplate,
   emptyTemplateForm,
@@ -43,26 +44,49 @@ import { type ScheduleFormUpdater, TemplateSchedule } from "./template-schedule"
 
 export type TemplateDetailTab = "template" | "schedule" | "runs";
 
-export function TemplateDetailScreen(props: {
+interface TemplateDetailProps {
   readonly id: TemplateId | "new";
   readonly initialTab?: TemplateDetailTab;
+}
+
+export function TemplateDetailScreen(props: TemplateDetailProps) {
+  const { workspace } = useWorkspace();
+  return (
+    <TemplateDetail
+      key={`${workspace.id}/${props.id}`}
+      templateId={props.id === "new" ? null : props.id}
+      initialTab={props.id === "new" ? "template" : (props.initialTab ?? "template")}
+    />
+  );
+}
+
+function TemplateDetail({
+  templateId,
+  initialTab,
+}: {
+  readonly templateId: TemplateId | null;
+  readonly initialTab: TemplateDetailTab;
 }) {
-  const templateId = props.id === "new" ? null : props.id;
   const isNew = templateId === null;
   const { workspace } = useWorkspace();
   const { t, local } = useI18n();
-  const [tab, setTab] = useState<TemplateDetailTab>(
-    isNew ? "template" : (props.initialTab ?? "template"),
-  );
+  const [tab, setTab] = useState(initialTab);
 
-  const { remote, loaded } = useTemplateDetails(workspace.id, templateId);
+  const { remote, loaded: observed } = useTemplateDetails(workspace.id, templateId);
   const contactChoices = useTemplateContactChoices(workspace.id);
   const runs = useTemplateRunHistory(workspace.id, templateId, tab);
-  const forms = useTemplateForms(loaded);
+  const forms = useTemplateForms(observed);
+  const { loaded } = forms;
   const actions = useTemplateActions({
     templateId,
     loaded,
-    remote,
+    remote: {
+      set: (raw) => {
+        forms.setLoaded(decodeTemplate(raw));
+        remote.set(raw);
+      },
+      conflict: () => forms.setConflict(true),
+    },
     form: forms.form,
     formRef: forms.formRef,
     scheduleFormRef: forms.scheduleFormRef,
@@ -115,7 +139,12 @@ export function TemplateDetailScreen(props: {
         ) : undefined
       }
     >
-      {actions.bannerError !== null && <Banner text={actions.bannerError} />}
+      <TemplateFeedback
+        conflict={forms.conflict}
+        tab={tab}
+        actions={actions}
+        reload={handlers.reloadTemplate}
+      />
       <TemplateDetailContent
         isNew={isNew}
         tab={tab}
@@ -145,7 +174,7 @@ export function TemplateDetailScreen(props: {
         }
         schedule={(template) => (
           <TemplateSchedule
-            schedule={template.schedule}
+            schedule={loaded === null ? template.schedule : loaded.schedule}
             scheduleForm={forms.scheduleForm}
             onScheduleChange={handlers.onScheduleFieldChange}
             onBlur={actions.scheduleAutosave.flush}
@@ -169,6 +198,35 @@ export function TemplateDetailScreen(props: {
   );
 }
 
+function TemplateFeedback({
+  conflict,
+  tab,
+  actions,
+  reload,
+}: {
+  readonly conflict: boolean;
+  readonly tab: TemplateDetailTab;
+  readonly actions: ReturnType<typeof useTemplateActions>;
+  readonly reload: () => void;
+}) {
+  const { t } = useI18n();
+  const inlineConflict =
+    (tab === "template" && actions.templateAutosave.state.status._tag === "Stale") ||
+    (tab === "schedule" && actions.scheduleAutosave.state.status._tag === "Stale");
+  return (
+    <>
+      {conflict && !inlineConflict && (
+        <Banner
+          tone="warning"
+          text={t("error.conflict.revision_changed")}
+          action={{ label: t("common.action.reload"), onPress: reload }}
+        />
+      )}
+      {actions.bannerError !== null && <Banner text={actions.bannerError} />}
+    </>
+  );
+}
+
 function useTemplateScreenHandlers({
   forms,
   actions,
@@ -177,10 +235,10 @@ function useTemplateScreenHandlers({
 }: {
   readonly forms: ReturnType<typeof useTemplateForms>;
   readonly actions: ReturnType<typeof useTemplateActions>;
-  readonly remote: { readonly reload: () => void };
+  readonly remote: { readonly set: (raw: TemplateView) => void };
   readonly autosavesBody: boolean;
 }) {
-  const { formRef, setForm, scheduleFormRef, setScheduleForm, requestSync } = forms;
+  const { formRef, setForm, scheduleFormRef, setScheduleForm, hydrate } = forms;
   const { templateAutosave, scheduleAutosave } = actions;
 
   const onTemplateFieldChange = useCallback(
@@ -203,24 +261,59 @@ function useTemplateScreenHandlers({
     [scheduleAutosave, scheduleFormRef, setScheduleForm],
   );
 
-  const reloadTemplate = useCallback(() => {
-    requestSync();
-    remote.reload();
-    templateAutosave.markReloaded();
-    scheduleAutosave.markReloaded();
-  }, [remote, requestSync, scheduleAutosave, templateAutosave]);
+  const { workspace } = useWorkspace();
+  const draft = useMemo(
+    () => [forms.form, forms.scheduleForm, forms.loaded],
+    [forms.form, forms.scheduleForm, forms.loaded],
+  );
+  const validate = useConflictReload({ scope: workspace.id, draft });
+  const reloadTemplate = () => {
+    if (forms.loaded === null) return;
+    const { id } = forms.loaded;
+    validate(
+      (store) => readTemplate(store, workspace.id, id, "serverOnly"),
+      (raw) => {
+        const record = decodeTemplate(raw);
+        if (record === null) return;
+        hydrate(record);
+        remote.set(raw);
+        actions.clearErrors();
+        templateAutosave.markReloaded();
+        scheduleAutosave.markReloaded();
+      },
+    );
+  };
 
   return { onTemplateFieldChange, onScheduleFieldChange, reloadTemplate };
 }
 
+const readTemplate = (
+  store: LocalStoreShape,
+  workspaceId: WorkspaceId,
+  templateId: TemplateId,
+  policy: "cacheFirst" | "serverOnly",
+) =>
+  store
+    .lookup({ kind: "templates", workspaceId, policy })
+    .pipe(
+      Effect.flatMap((templates) =>
+        Effect.fromOption(
+          Arr.findFirst(templates, (template) => template["id"] === templateId),
+        ).pipe(Effect.mapError(() => UiError.unexpected())),
+      ),
+    );
+
 function useTemplateDetails(workspaceId: WorkspaceId, templateId: TemplateId | null) {
   const query = useMemo(() => {
     if (templateId === null) return null;
-    return (client: OnlineClient) => client.templates.get({ params: { workspaceId, templateId } });
+    return (store: LocalStoreShape) => readTemplate(store, workspaceId, templateId, "cacheFirst");
   }, [workspaceId, templateId]);
-  const remote = useRemote(query);
+  const remote = useScopedStoreRemote({
+    call: query,
+    workspaceId,
+    collections: [],
+  });
   const ready = remote.state._tag === "Ready" ? remote.state.value : null;
-  // Keep the form sync tied to the server response across local edits.
   const loaded = useMemo(() => (ready === null ? null : decodeTemplate(ready)), [ready]);
   return { remote, loaded };
 }
@@ -271,7 +364,7 @@ function useTemplateContactChoices(workspaceId: WorkspaceId) {
   );
 }
 
-function useTemplateForms(loaded: TemplateViewData | null) {
+function useTemplateForms(observed: TemplateViewData | null) {
   const [form, setForm] = useState(emptyTemplateForm);
   const [scheduleForm, setScheduleForm] = useState(() =>
     scheduleFormFromView(null, "invoice", todayIsoDate()),
@@ -280,28 +373,38 @@ function useTemplateForms(loaded: TemplateViewData | null) {
   formRef.current = form;
   const scheduleFormRef = useRef(scheduleForm);
   scheduleFormRef.current = scheduleForm;
-  const initializedRef = useRef<boolean>(false);
-  const forceSyncRef = useRef<boolean>(false);
+  const [loaded, setLoaded] = useState<TemplateViewData | null>(null);
+  const [conflict, setConflict] = useState(false);
 
-  useEffect(() => {
-    if (loaded === null) return;
-    if (!initializedRef.current || forceSyncRef.current) {
-      const nextForm = templateFormFromView(loaded);
-      const nextSchedule = scheduleFormFromView(loaded.schedule, loaded.kind, todayIsoDate());
-      formRef.current = nextForm;
-      scheduleFormRef.current = nextSchedule;
-      setForm(nextForm);
-      setScheduleForm(nextSchedule);
-      initializedRef.current = true;
-      forceSyncRef.current = false;
-    }
-  }, [loaded]);
-
-  const requestSync = useCallback(() => {
-    forceSyncRef.current = true;
+  const hydrate = useCallback((record: TemplateViewData) => {
+    formRef.current = templateFormFromView(record);
+    scheduleFormRef.current = scheduleFormFromView(record.schedule, record.kind, todayIsoDate());
+    setForm(formRef.current);
+    setScheduleForm(scheduleFormRef.current);
+    setLoaded(record);
+    setConflict(false);
   }, []);
 
-  return { form, formRef, setForm, scheduleForm, scheduleFormRef, setScheduleForm, requestSync };
+  // A background lookup may warn about newer data, but cannot rebase either draft.
+  useEffect(() => {
+    if (observed === null) return;
+    if (loaded === null) hydrate(observed);
+    else if (observed.revision > loaded.revision) setConflict(true);
+  }, [hydrate, loaded, observed]);
+
+  return {
+    form,
+    formRef,
+    setForm,
+    scheduleForm,
+    scheduleFormRef,
+    setScheduleForm,
+    loaded,
+    setLoaded,
+    hydrate,
+    conflict,
+    setConflict,
+  };
 }
 
 function TemplateTabs({
