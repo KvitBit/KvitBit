@@ -3,9 +3,8 @@ import type { publicScreens as en } from "../en/public";
 
 export const publicScreens = {
   "public.landing.documentTitle": "Fakturace a evidence výdajů pro české podnikatele",
-  "public.landing.title": "Fakturace pro české živnostníky a malé firmy",
   "public.landing.subtitle":
-    "Vystavte správnou fakturu během pár vteřin z počítače, telefonu nebo AI asistenta.",
+    "Živnostníci a malé firmy mohou zdarma vystavovat faktury, evidovat výdaje a přikládat účtenky.",
   "public.landing.cta.signUp": "Začít zdarma",
   "public.landing.cta.signIn": "Už mám účet",
   "public.landing.feature.compliance.title": "V souladu s českými a unijními předpisy",

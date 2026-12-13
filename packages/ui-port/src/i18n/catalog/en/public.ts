@@ -3,9 +3,8 @@ import type { EnSection } from "../../types";
 /** Screens 01-05: landing, legal, auth, /android, error pages, share link, MCP consent, invitation. */
 export const publicScreens = {
   "public.landing.documentTitle": "Czech invoicing and expense management",
-  "public.landing.title": "Invoicing for Czech freelancers and small companies",
   "public.landing.subtitle":
-    "Issue compliant invoices in seconds from your desktop, phone or AI assistant.",
+    "Freelancers and small businesses can issue invoices, record expenses and attach receipts for free.",
   "public.landing.cta.signUp": "Start for free",
   "public.landing.cta.signIn": "I have an account",
   "public.landing.feature.compliance.title": "Czech and EU compliant",
