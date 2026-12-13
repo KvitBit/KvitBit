@@ -409,6 +409,16 @@ Commit verification and digest updates separately from product fixes.
 
 ## Coverage record
 
+- Sync commit `fb5823a97` integrates the atomic coverage read from
+  `d4eb02d95` with saved views. Updated the cache replay to retain the
+  view invalidation cases alongside the resumed detail cases. The cache,
+  session, retention, resume and sign-ins models, outbox replay and session
+  replay remain in sync. The read observes one committed cache state without
+  changing durable rows, session boundaries or outbox transitions. The
+  rehydration checkpoint retains the server view version. UI readiness and
+  storage exhaustion are outside TLC. Tests deliver a delayed eviction or
+  repair both before and after restoring only the same cursor.
+
 - In sync at `ba16a7ae2` for the cache and session models and replays,
   retention, resume and sign-ins. Eviction notices carry only a failure
   category and cannot authorize reads. Rechecking the checkpoint during
