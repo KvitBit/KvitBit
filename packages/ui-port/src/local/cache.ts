@@ -318,10 +318,15 @@ const mergeView = (
     };
   const views = [value, ...Arr.filter(checkpoint.views ?? [], (row) => row.key !== value.key)];
   let remaining = 512 * 1024;
-  const bounded = Arr.takeWhile(Arr.take(views, 32), (row) => {
-    remaining -= stringifyJson(row).length;
-    return remaining >= 0;
-  });
+  const bounded = Arr.take(
+    Arr.filter(views, (row) => {
+      const size = stringifyJson(row).length;
+      if (size > remaining) return false;
+      remaining -= size;
+      return true;
+    }),
+    32,
+  );
   return { ...emptyPlan, checkpoint: Option.some({ ...checkpoint, views: bounded }) };
 };
 

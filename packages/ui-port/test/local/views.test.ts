@@ -2,14 +2,18 @@ import { expect, test } from "bun:test";
 import { Api } from "@kvitbit/api-contract";
 import { IsoDate, NotFound, UserId } from "@kvitbit/domain/contract";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientError from "effect/http/HttpClientError";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as HttpApiClient from "effect/http-api/HttpApiClient";
 import * as Option from "effect/Option";
+import * as PubSub from "effect/PubSub";
+import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 import { stringifyJson } from "../../src/json";
 import { LocalEngine, type LocalRemoteShape, onlineClient, snapshotTime } from "../../src/local";
+import { CachePlanner, emptyCache, emptyPlan } from "../../src/local/cache";
 import { Fake, run, setup, type Tab, USER, WS, WS2 } from "./support";
 
 const scope = { _tag: "Workspace", workspaceId: WS, userId: USER } as const;
@@ -106,6 +110,7 @@ test("confirmed workspace replies survive restart and retain the original fetch 
       const saved = yield* offline.roster();
       expect(saved).toEqual(members);
       expect(snapshotTime(saved)).toBe(1_700_000_000_000);
+      expect(snapshotTime(saved[0])).toBe(snapshotTime(saved));
       const templates = yield* offline.templates;
       expect(snapshotTime(templates)).toBeDefined();
       const missedInvitation = yield* Effect.isFailure(offline.invitations);
@@ -189,3 +194,34 @@ test("an explicit denial removes warmed data before the next offline read", () =
       expect(missed).toBe(true);
     }),
   ));
+
+test("reconnect wakes a mounted view even when the feed is unchanged", () =>
+  run(
+    Effect.gen(function* () {
+      const { tab, origin } = yield* setup({ locksAvailable: false });
+      yield* tab.session.sync(WS);
+      yield* tab.session.sync(WS);
+      yield* Effect.forkChild(LocalEngine.background(tab.engine), { startImmediately: true });
+      const waiting = yield* Effect.forkChild(Stream.runHead(tab.store.changes), {
+        startImmediately: true,
+      });
+      yield* PubSub.publish(origin.reconnects, undefined);
+      const change = yield* Fiber.join(waiting).pipe(Effect.timeout("2 seconds"));
+      expect(Option.getOrNull(change)).toEqual({ _tag: "Cache", scope, collections: [] });
+    }),
+  ));
+
+test("an oversized replacement evicts its stale reply and preserves other warmed screens", () => {
+  const save = (key: string, body: string) => ({
+    ...emptyPlan,
+    view: { cursor: "a", tag: "1", value: { key, savedAt: 1, body } },
+  });
+  const apply = CachePlanner.applyCachePlan;
+  let cache = apply(emptyCache, CachePlanner.planCheckpoint("a", null, 0, "1"));
+  for (let i = 0; i < 33; i++) cache = apply(cache, save(String(i), "small"));
+  const rows = Option.getOrThrow(cache.checkpoint).views;
+  expect(rows?.length).toBe(32);
+  expect(rows?.at(-1)?.key).toBe("1");
+  const replaced = apply(cache, save("32", "x".repeat(512 * 1024)));
+  expect(Option.getOrThrow(replaced.checkpoint).views).toEqual(rows?.slice(1));
+});

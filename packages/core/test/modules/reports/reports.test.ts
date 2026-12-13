@@ -481,6 +481,23 @@ describe("run", () => {
     },
   );
 
+  test.each(["profit", "vat_summary"] as const)(
+    "%s reports the workspace's incomplete expenses alongside the figures",
+    async (report) => {
+      const exit = await run(
+        member("accountant"),
+        Effect.andThen(
+          seedBoth,
+          Effect.flatMap(Reports, (r) =>
+            Effect.flatMap(TestCaller, (caller) => r.run(caller, { report, period: NOV })),
+          ),
+        ),
+      );
+      if (!Exit.isSuccess(exit)) throw new Error(String(exit));
+      expect(reportView(exit.value)).toMatchObject({ report, incomplete: 1 });
+    },
+  );
+
   test("receivables age against today's Prague date", async () => {
     const body = Effect.gen(function* () {
       const testCaller = yield* TestCaller;

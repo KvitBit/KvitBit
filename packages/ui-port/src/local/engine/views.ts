@@ -128,6 +128,11 @@ const restore = Effect.fn("LocalEngine.restoreView")(
       return null;
     if (!(yield* EngineContext.mayCache(engine, at.sent.scope))) return null;
     times.set(reply, row.value.savedAt);
+    if (Arr.isArray(reply)) {
+      for (const record of reply) {
+        if (Predicate.isObject(record)) times.set(record, row.value.savedAt);
+      }
+    }
     return reply;
   },
   (effect) => Effect.orElseSucceed(effect, () => null),
