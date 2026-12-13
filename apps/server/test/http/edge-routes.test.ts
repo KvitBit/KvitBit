@@ -216,6 +216,42 @@ describe("Edge routes: health, config, botProtection, invitations, oauthConsent,
     );
     expect(info.description).toContain("Kvitbit gives at least 90 days of public notice");
     expect(info.description).toContain('"api-key";q=600;w=60');
+    const headers = {
+      RateLimit: { $ref: "#/components/headers/RateLimit" },
+      "RateLimit-Policy": { $ref: "#/components/headers/RateLimit-Policy" },
+    };
+    const meteredError = { description: expect.stringContaining("RateLimit and RateLimit-Policy") };
+    expect(document).toMatchObject({
+      components: {
+        headers: {
+          RateLimit: { schema: { type: "string" } },
+          "RateLimit-Policy": { schema: { type: "string" } },
+        },
+      },
+      paths: {
+        "/api/v1/config": {
+          get: {
+            description: expect.stringContaining(
+              "HTTP 429 (RateLimited) with RateLimit, RateLimit-Policy and Retry-After",
+            ),
+            responses: { 200: { headers } },
+          },
+        },
+        "/api/v1/workspaces": {
+          get: {
+            responses: {
+              200: { headers },
+              429: {
+                description: expect.stringContaining("Retry-After gives the wait in seconds"),
+              },
+              426: { description: "Upgrade required" },
+            },
+          },
+        },
+        "/api/v1/invitations/{token}": { get: { responses: { 404: meteredError } } },
+        "/api/v1/registry/companies/{ico}": { get: { responses: { 422: meteredError } } },
+      },
+    });
     for (const onboarding of [
       "Kvitbit is a free personal project",
       "[sign up](/sign-up)",
