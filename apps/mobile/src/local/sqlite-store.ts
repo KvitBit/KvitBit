@@ -62,6 +62,7 @@ export const transaction =
       Effect.provideService(SqlClient.BeginTransaction, "BEGIN IMMEDIATE"),
       Effect.mapError((error) => (SqlError.isSqlError(error) ? storageFailure(error) : error)),
       Effect.catchCause(recoverQuota),
+      Effect.catchDefect(() => Effect.fail(unavailable())),
       writer.withPermits(1),
     );
 
@@ -88,6 +89,28 @@ export const scopes = `CREATE TABLE local_scope (
   generation INTEGER NOT NULL DEFAULT 0 CHECK (generation >= 0),
   migration_state TEXT NOT NULL DEFAULT 'pending'
 ) WITHOUT ROWID`;
+
+const outboxSchema = [
+  `CREATE TABLE local_session (
+    lifetime INTEGER PRIMARY KEY AUTOINCREMENT,
+    scope_key TEXT UNIQUE NOT NULL REFERENCES local_scope(scope_key) ON DELETE CASCADE,
+    lost_at INTEGER,
+    confirmations TEXT NOT NULL DEFAULT '[]'
+  )`,
+  `CREATE TRIGGER start_session AFTER INSERT ON local_scope BEGIN
+    INSERT INTO local_session(scope_key) VALUES (NEW.scope_key);
+  END`,
+  `CREATE TABLE local_intent (
+    lifetime INTEGER NOT NULL REFERENCES local_session(lifetime) ON DELETE CASCADE,
+    id TEXT NOT NULL,
+    seq INTEGER NOT NULL,
+    aggregate TEXT NOT NULL,
+    body TEXT NOT NULL,
+    PRIMARY KEY (lifetime, id),
+    UNIQUE (lifetime, seq)
+  ) WITHOUT ROWID`,
+  "CREATE INDEX local_aggregate ON local_intent(lifetime, aggregate, seq)",
+];
 
 const version = (sql: SqlClient.SqlClient) =>
   statement(sql`PRAGMA user_version`).pipe(Effect.map((rows) => rows[0]?.["user_version"]));
@@ -131,7 +154,7 @@ const validate = Effect.fn("SQLite.validate")(function* (
     return yield* mismatch();
 });
 
-const migrate = Effect.fn("SQLite.migrate")(function* (sql: SqlClient.SqlClient) {
+const migrateCache = Effect.fn("SQLite.migrateCache")(function* (sql: SqlClient.SqlClient) {
   const current = yield* version(sql);
   if (current === 0) {
     yield* validate(sql, []);
@@ -142,12 +165,22 @@ const migrate = Effect.fn("SQLite.migrate")(function* (sql: SqlClient.SqlClient)
     for (const ddl of cacheSchema) yield* statement(sql.unsafe(ddl));
     yield* statement(sql`PRAGMA user_version = 2`);
   }
+});
+
+const migrate = Effect.fn("SQLite.migrate")(function* (sql: SqlClient.SqlClient) {
+  yield* migrateCache(sql);
+  if ((yield* version(sql)) === 2) {
+    yield* validate(sql, [scopes, ...cacheSchema]);
+    for (const ddl of outboxSchema) yield* statement(sql.unsafe(ddl));
+    yield* statement(sql`INSERT INTO local_session(scope_key) SELECT scope_key FROM local_scope`);
+    yield* statement(sql`PRAGMA user_version = 3`);
+  }
   yield* checkVersion(sql);
-  yield* validate(sql, [scopes, ...cacheSchema]);
+  yield* validate(sql, [scopes, ...cacheSchema, ...outboxSchema]);
 });
 
 export const checkVersion = Effect.fn("SQLite.checkVersion")(function* (sql: SqlClient.SqlClient) {
-  if ((yield* version(sql)) !== 2) return yield* mismatch();
+  if ((yield* version(sql)) !== 3) return yield* mismatch();
 });
 
 const encode = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Schema.String)));
@@ -156,7 +189,11 @@ export const scopeKey = (scope: StorageScope) =>
     ? encode(["Account", scope.userId])
     : encode(["Workspace", scope.userId, scope.workspaceId]);
 
-const Metadata = Schema.Struct({ generation: Schema.Finite, migration_state: Schema.String });
+const Metadata = Schema.Struct({
+  lifetime: Schema.Int,
+  generation: Schema.Int,
+  migration_state: Schema.String,
+});
 const ensureScope = Effect.fn("SQLite.ensureScope")(function* (
   sql: SqlClient.SqlClient,
   scope: StorageScope,
@@ -167,7 +204,7 @@ const ensureScope = Effect.fn("SQLite.ensureScope")(function* (
     sql`INSERT INTO local_scope(scope_key) VALUES (${key}) ON CONFLICT(scope_key) DO NOTHING`,
   );
   const rows = yield* statement(
-    sql`SELECT generation, migration_state FROM local_scope WHERE scope_key = ${key}`,
+    sql`SELECT lifetime, generation, migration_state FROM local_scope JOIN local_session USING(scope_key) WHERE scope_key = ${key}`,
   );
   return yield* Schema.decodeUnknownEffect(Metadata)(rows[0]).pipe(Effect.mapError(mismatch));
 });

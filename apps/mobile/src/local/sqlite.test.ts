@@ -14,7 +14,7 @@ test("concurrent upgrades, isolated scope keys and idempotent opens", () =>
       const other = yield* scopeKey({ ...scope, userId: "a", workspaceId: "b:c'" });
       expect(key).not.toBe(other);
       const initial = yield* first(scope);
-      expect(initial).toEqual({ generation: 0, migration_state: "pending" });
+      expect(initial).toMatchObject({ generation: 0, migration_state: "pending" });
       yield* a`UPDATE local_scope SET generation = 7`;
       expect((yield* second(scope)).generation).toBe(7);
       yield* first({ _tag: "Account", userId: "a:b" });
@@ -123,7 +123,7 @@ test("an open writer refuses a newer schema installed by a second connection", (
   database(
     Effect.fnUntraced(function* (a, b) {
       const ensure = yield* initialize(a);
-      yield* b`PRAGMA user_version=3`;
+      yield* b`PRAGMA user_version=4`;
       const error = yield* ensure({ _tag: "Account", userId: "old" }).pipe(Effect.flip);
       expect(error._tag).toBe("StorageVersionChanged");
       const rows = yield* b`SELECT * FROM local_scope`;
@@ -136,7 +136,7 @@ test("future or malformed databases are preserved", () =>
     Effect.fnUntraced(function* (a, b) {
       yield* a`CREATE TABLE local_scope (value TEXT)`;
       yield* a`INSERT INTO local_scope VALUES ('untouched')`;
-      for (const version of [0, 1, 2, 3]) {
+      for (const version of [0, 1, 2, 3, 4]) {
         yield* a.unsafe(`PRAGMA user_version = ${version}`);
         expect((yield* Effect.flip(initialize(b)))._tag).toBe("StorageVersionChanged");
         const values = yield* a`SELECT value FROM local_scope`;

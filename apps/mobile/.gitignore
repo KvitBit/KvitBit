@@ -1,7 +1,9 @@
 node_modules/
 .expo/
 dist/
-android/
+/android/
+/modules/*/android/build/
+/modules/*/android/.gradle/
 ios/
 *.apk
 *.keystore

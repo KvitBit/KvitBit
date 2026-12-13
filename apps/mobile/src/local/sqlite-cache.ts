@@ -180,11 +180,12 @@ export const openCache = Effect.fn("SQLite.openCache")(function* (
   identity: StorageScope,
   run: <A>(effect: Effect.Effect<A, StorageError>) => Effect.Effect<A, StorageError> = (effect) =>
     effect,
+  guard: Effect.Effect<void, StorageError> = checkVersion(sql),
 ) {
   const scope = yield* scopeKey(identity).pipe(Effect.mapError(invalid));
   const read = readers(sql, scope);
   const atomic = <A>(work: Effect.Effect<A, StorageError>) =>
-    checkVersion(sql).pipe(Effect.andThen(work), transaction(sql), run);
+    guard.pipe(Effect.andThen(work), transaction(sql), run);
   const coverage = Effect.fn("SQLite.coverage")(function* (key: string) {
     const head = yield* read.readCheckpoint;
     const markers = yield* Effect.forEach(CachedCollection.literals, (c) => read.readList(c, key), {
