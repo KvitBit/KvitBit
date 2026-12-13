@@ -1,4 +1,5 @@
 import { Api } from "@kvitbit/api-contract";
+import type * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
 import * as Rec from "effect/Record";
@@ -10,7 +11,10 @@ import type { ContractClient } from "./specs";
 type MemberOf<T> = T extends object ? T[keyof T] : never;
 type EndpointCall = ReturnType<MemberOf<MemberOf<ContractClient>>>;
 type Response = Effect.Effect<unknown, Effect.Error<EndpointCall>>;
-export type ViewRead = (call: OnlineCall, remote: Response) => Response;
+export type ViewRead = (
+  call: OnlineCall,
+  remote: Response,
+) => Effect.Effect<unknown, Effect.Error<Response> | Cause.TimeoutError>;
 type Guard = (call: OnlineCall) => Effect.Effect<void, UiError>;
 
 // The patch shapes overlap. A caller's assertion alone cannot distinguish a draft.

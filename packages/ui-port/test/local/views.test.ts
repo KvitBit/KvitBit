@@ -11,6 +11,8 @@ import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
+import * as TestClock from "effect/testing/TestClock";
+import { attempt } from "../../src/api/result";
 import { stringifyJson } from "../../src/json";
 import { LocalEngine, type LocalRemoteShape, onlineClient, snapshotTime } from "../../src/local";
 import { CachePlanner, emptyCache, emptyPlan } from "../../src/local/cache";
@@ -29,10 +31,17 @@ const members = [
 
 const withViews = (
   tab: Tab,
-  state: { online: boolean; version: number; revoked?: boolean; forbidden?: boolean },
+  state: {
+    online: boolean;
+    version: number;
+    revoked?: boolean;
+    forbidden?: boolean;
+    hang?: boolean;
+  },
 ) =>
   Effect.gen(function* () {
     const http = HttpClient.make((request) => {
+      if (state.hang === true) return Effect.never;
       if (!state.online)
         return Effect.fail(
           new HttpClientError.HttpClientError({
@@ -225,3 +234,27 @@ test("an oversized replacement evicts its stale reply and preserves other warmed
   const replaced = apply(cache, save("32", Str.repeat("x", 512 * 1024)));
   expect(Option.getOrThrow(replaced.checkpoint).views).toEqual(rows?.slice(1));
 });
+
+test("a hung warmed request restores the exact reply before the mobile operation times out", () =>
+  run(
+    Effect.gen(function* () {
+      const { tab } = yield* setup();
+      const state = { online: true, version: 1, hang: false };
+      const api = yield* withViews(tab, state);
+      yield* api.roster();
+      state.hang = true;
+      const pending = yield* Effect.forkChild(attempt(api.roster()), { startImmediately: true });
+      yield* TestClock.adjust("20 seconds");
+      const result = yield* Fiber.join(pending);
+      expect(result._tag).toBe("Ok");
+      const restored = result._tag === "Ok" ? result.value : undefined;
+      expect(restored).toEqual(members);
+      expect(snapshotTime(restored)).toBeDefined();
+      const cancelled = yield* attempt(api.roster(), { timeout: "1 second" }).pipe(
+        Effect.forkChild({ startImmediately: true }),
+      );
+      yield* TestClock.adjust("1 second");
+      const failed = yield* Fiber.join(cancelled);
+      expect(failed).toMatchObject({ _tag: "Err", error: { _tag: "Timeout" } });
+    }).pipe(Effect.provide(TestClock.layer())),
+  ));

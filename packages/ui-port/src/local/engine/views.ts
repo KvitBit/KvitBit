@@ -76,7 +76,7 @@ interface Anchor {
 }
 
 const anchor = Effect.fn("LocalEngine.viewAnchor")(
-  function* (engine: Engine, sent: Dispatch, id: string) {
+  function* (engine: Engine, sent: Dispatch, id: string, key: string) {
     if (!(yield* EngineContext.mayCache(engine, sent.scope))) return null;
     yield* Tracking.track(engine, id);
     const storage = yield* EngineContext.cacheStorage(engine, sent.scope);
@@ -86,7 +86,13 @@ const anchor = Effect.fn("LocalEngine.viewAnchor")(
       current = yield* storage.readCheckpoint;
     }
     if (Option.isNone(current) || current.value.viewTag === undefined) return null;
-    return { sent, storage, cursor: current.value.cursor, tag: current.value.viewTag };
+    return {
+      sent,
+      storage,
+      cursor: current.value.cursor,
+      tag: current.value.viewTag,
+      warm: Arr.some(current.value.views ?? [], (row) => row.key === key),
+    };
   },
   (effect) => Effect.orElseSucceed(effect, () => null),
 );
@@ -161,8 +167,11 @@ export const readView = (engine: Engine): ViewRead =>
     const owner = yield* EngineContext.requestScope(engine, spec.workspaceId);
     if (Option.isNone(owner)) return yield* remote;
     const sent = yield* Sync.dispatch(engine, owner.value);
-    const at = yield* anchor(engine, sent, spec.workspaceId);
-    return yield* remote.pipe(
+    const at = yield* anchor(engine, sent, spec.workspaceId, spec.key);
+    // A mobile operation can contain multiple sequential reads inside a 20s deadline.
+    // Give each warmed request its own deadline so recovery can still read storage.
+    const response = at?.warm === true ? Effect.timeout(remote, "5 seconds") : remote;
+    return yield* response.pipe(
       Effect.tap((value) =>
         at === null ? Effect.void : save(engine, at, spec.key, spec.schema, value),
       ),

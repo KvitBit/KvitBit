@@ -523,6 +523,25 @@ describe("Templates & Recurring page (Screen 12)", () => {
       ctx,
     );
     expect(activeEdit.commands ?? []).toHaveLength(0);
+    const background = Templates.update(activeModel, Templates.Message.CacheChanged(), ctx);
+    const during = Templates.update(
+      background.model,
+      Templates.Message.ChangedName({ value: "In progress" }),
+      ctx,
+    );
+    if (background.model.data._tag !== "Refreshing") throw new Error("expected background refresh");
+    const received = Templates.update(
+      during.model,
+      Templates.Message.Loaded({
+        seq: background.model.data.seq,
+        data: background.model.data.data,
+      }),
+      ctx,
+    );
+    expect(received.model.name).toBe("In progress");
+    expect(
+      Templates.update(activeEdit.model, Templates.Message.CacheChanged(), ctx).commands ?? [],
+    ).toHaveLength(0);
   });
 
   test("scheduleAutosaveHandlers covers due, blur, confirm, settle, retry, reload, and guards", () => {

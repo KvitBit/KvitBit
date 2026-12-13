@@ -5,6 +5,7 @@ import { createSend, renderActions } from "@kvitbit/effect-ui-jsx/runtime";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 
+import { loadReportsPage } from "../../src/app/pages.etsx";
 import * as Reports from "../../src/page/records/reports.etsx";
 import {
   normalizeReport,
@@ -109,6 +110,18 @@ describe("Reports Suite page TEA", () => {
       "0000-Q2",
       "0000-Q1",
     ]);
+  });
+
+  test("the lazy reports page subscribes to workspace invalidation and reloads the current query", async () => {
+    const route: Reports.Route = { _tag: "Reports", ws: WS, report: "revenue", period: "2026" };
+    const ctx = ctxFor({ route, locale: "en" });
+    const { model } = Reports.init(route, ctx);
+    const page = await loadReportsPage();
+    expect(page.subscriptions?.(model, ctx)).toHaveLength(1);
+    expect(page.subscriptions?.(model, { ...ctx, workspace: null })).toHaveLength(0);
+    const refreshed = Reports.update(model, Reports.Message.CacheChanged(), ctx);
+    expect(refreshed.commands).toHaveLength(1);
+    expect(refreshed.model.data).toMatchObject({ _tag: "Loading", seq: 2 });
   });
 
   test("groupBy switch bumps seq and drops stale responses", () => {

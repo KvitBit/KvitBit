@@ -674,6 +674,9 @@ export const Model = Schema.Struct({
   // UI state
   archiveDialogOpen: Schema.Boolean,
   busy: Schema.Boolean,
+  manualTemplate: Schema.Int,
+  manualSchedule: Schema.Int,
+  cacheRefresh: Schema.Boolean,
   templateAutosave: AutosaveModel,
   scheduleAutosave: AutosaveModel,
   pendingUse: Schema.NullOr(
@@ -740,6 +743,8 @@ export const Message = UiSchema.TaggedEnum({
     toast: Schema.String,
     navigateTo: Schema.optionalKey(Schema.String),
     reload: Schema.Boolean,
+    savedTemplate: Schema.optionalKey(Schema.Int),
+    savedSchedule: Schema.optionalKey(Schema.Int),
   },
   MutationFailed: { failure: Failure },
 });
@@ -910,6 +915,9 @@ const hydrateTemplateForm = (
     endOn: tpl.schedule?.endOn ?? "",
     issueAs: tpl.schedule?.issueAs ?? tpl.input.kind,
     autoSend: tpl.schedule?.autoSend ?? false,
+    manualTemplate: 0,
+    manualSchedule: 0,
+    cacheRefresh: false,
     templateAutosave: Autosave.init(),
     scheduleAutosave: Autosave.init(),
   };
@@ -970,6 +978,9 @@ const initImpl = (route: Route, ctx: PageContext): PageReturn<Model, Message> =>
     autoSend: false,
     archiveDialogOpen: false,
     busy: false,
+    manualTemplate: 0,
+    manualSchedule: 0,
+    cacheRefresh: false,
     templateAutosave: Autosave.init(),
     scheduleAutosave: Autosave.init(),
     pendingUse: null,
@@ -1208,7 +1219,8 @@ const scheduleTemplateEdit = (
   input: AutosaveInput,
 ): PageReturn<Model, Message> => {
   const existing = canAutosaveTemplate(loaded);
-  if (ws === null || existing === null) return { model };
+  if (ws === null || existing === null)
+    return { model: { ...model, manualTemplate: model.manualTemplate + 1 } };
   return applyTemplateAutosaveStep(
     model,
     ws.id,
@@ -1224,7 +1236,8 @@ const scheduleScheduleEdit = (
   input: AutosaveInput,
 ): PageReturn<Model, Message> => {
   const existing = canAutosaveSchedule(loaded);
-  if (ws === null || existing === null) return { model };
+  if (ws === null || existing === null)
+    return { model: { ...model, manualSchedule: model.manualSchedule + 1 } };
   return applyScheduleAutosaveStep(
     model,
     ws.id,
@@ -1523,6 +1536,8 @@ const updateImpl = (
 
 const hasPendingEdits = (model: Model) =>
   model.busy ||
+  model.manualTemplate > 0 ||
+  model.manualSchedule > 0 ||
   Arr.some(
     [model.templateAutosave, model.scheduleAutosave],
     ({ status }) => status._tag !== "Clean" && status._tag !== "Saved",
@@ -1532,7 +1547,7 @@ const refreshTemplate = (model: Model, ws: PageContext["workspace"]) => {
   const { route } = model;
   if (ws === null || hasPendingEdits(model)) return { model };
   if (route._tag === "Template" && route.id === "new") return { model };
-  return onClickedRetry(ws, model, route);
+  return onClickedRetry(ws, model, route, true);
 };
 
 const onLoaded = (
@@ -1543,7 +1558,7 @@ const onLoaded = (
   const nextData = Remote.succeed(model.data, seq, data);
   if (nextData === model.data) return { model };
   // Edits can start after a background refresh was dispatched. Keep the revision they used.
-  if (model.data._tag === "Refreshing" && hasPendingEdits(model)) {
+  if (model.cacheRefresh && model.data._tag === "Refreshing" && hasPendingEdits(model)) {
     return { model: { ...model, data: { _tag: "Loaded", seq, data: model.data.data } as const } };
   }
   let next: Model = { ...model, data: nextData };
@@ -1555,10 +1570,15 @@ const onLoaded = (
   return { model: next };
 };
 
-const onClickedRetry = (ws: PageContext["workspace"], model: Model, route: Route) => {
+const onClickedRetry = (
+  ws: PageContext["workspace"],
+  model: Model,
+  route: Route,
+  cacheRefresh = false,
+) => {
   if (ws === null) return { model };
   const data = Remote.load(model.data);
-  const withRuns = reloadRuns({ ...model, data }, ws);
+  const withRuns = reloadRuns({ ...model, data, cacheRefresh }, ws);
   return {
     model: withRuns.model,
     commands: [loadCommand(ws.id, route, Remote.seqOf(data)), ...withRuns.commands],
@@ -1609,7 +1629,11 @@ const onSubmittedTemplate = (
                   tab: tabAfterCreate(route),
                 })
               : undefined;
-          const result = { toast: txt(ctx.locale, "toastSaved"), reload: existing !== null };
+          const result = {
+            toast: txt(ctx.locale, "toastSaved"),
+            reload: existing !== null,
+            savedTemplate: model.manualTemplate,
+          };
           return Message.MutationSucceeded(
             nav === undefined ? result : { ...result, navigateTo: nav },
           );
@@ -1672,6 +1696,7 @@ const onSubmittedSchedule = (
         (): Message =>
           Message.MutationSucceeded({
             toast: txt(ctx.locale, "toastScheduleSaved"),
+            savedSchedule: model.manualSchedule,
             reload: true,
           }),
         (failure): Message => Message.MutationFailed({ failure }),
@@ -1774,15 +1799,27 @@ const onMutationSucceeded = (
   model: Model,
   ws: PageContext["workspace"],
   route: Route,
-  { toast, navigateTo, reload }: Extract<Message, { readonly _tag: "MutationSucceeded" }>,
+  {
+    toast,
+    navigateTo,
+    reload,
+    savedTemplate,
+    savedSchedule,
+  }: Extract<Message, { readonly _tag: "MutationSucceeded" }>,
 ) => {
-  const nextBase: Model = { ...model, busy: false, formError: null };
+  const nextBase: Model = {
+    ...model,
+    busy: false,
+    formError: null,
+    manualTemplate: savedTemplate === model.manualTemplate ? 0 : model.manualTemplate,
+    manualSchedule: savedSchedule === model.manualSchedule ? 0 : model.manualSchedule,
+  };
   if (navigateTo !== undefined) {
     return { model: nextBase, outMessage: Intent_.navigate(navigateTo) };
   }
   if (reload && ws !== null) {
     const nextData = Remote.load(model.data);
-    const withRuns = reloadRuns({ ...nextBase, data: nextData }, ws);
+    const withRuns = reloadRuns({ ...nextBase, data: nextData, cacheRefresh: true }, ws);
     return {
       model: withRuns.model,
       commands: [loadCommand(ws.id, route, Remote.seqOf(nextData)), ...withRuns.commands],
