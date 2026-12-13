@@ -698,6 +698,7 @@ const loadListCommand = (
     "ExpensesList",
     cachedList(
       {
+        localAll: true,
         collection: "expenses",
         workspaceId: WorkspaceId.make(workspaceId),
         policy: policy ?? "cacheFirst",

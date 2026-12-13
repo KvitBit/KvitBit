@@ -32,6 +32,7 @@ import {
 } from "../ports";
 import { scopeFromDatabase } from "../schema";
 import {
+  type BackfillStatus,
   type LocalChange,
   LocalSession,
   type LocalSessionShape,
@@ -215,6 +216,8 @@ const makeEngine = Effect.gen(function* () {
     persisted: yield* Ref.make(false),
     generation: yield* Ref.make(0),
     refreshing: yield* Ref.make<ReadonlySet<string>>(new Set()),
+    queryIndexes: new Map(),
+    coverage: yield* Ref.make<ReadonlyMap<string, BackfillStatus>>(new Map()),
     active: yield* Ref.make<ReadonlySet<string>>(new Set()),
     settled: yield* Ref.make<ReadonlyMap<string, Drained>>(new Map()),
     changes: yield* PubSub.unbounded<LocalChange>(),

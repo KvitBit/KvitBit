@@ -93,6 +93,8 @@ const resume = Effect.fn("LocalEngine.resumePush")(function* (
   engine: Engine,
   noticeEpoch?: number,
 ) {
+  engine.queryIndexes.clear();
+  yield* Ref.set(engine.coverage, new Map());
   yield* Ref.update(engine.push.sessionGeneration, (n) => n + 1);
   // Only an activation posted after a denial can release it. Local sign-in starts fresh.
   yield* Ref.update(engine.push.revoked, (previous) => {
@@ -117,6 +119,7 @@ const revoke = Effect.fn("LocalEngine.revokeWorkspace")(function* (
   id: string,
   at: number,
 ) {
+  engine.queryIndexes.clear();
   yield* Ref.update(engine.push.revoked, (ids) =>
     new Map(ids).set(id, Math.max(at, ids.get(id) ?? 0)),
   );

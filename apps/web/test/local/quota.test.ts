@@ -40,6 +40,15 @@ const quotaConnection = (quotaFailures: number) =>
   });
 
 describe("quota policy (ADR-0014 invariant 4)", () => {
+  test("a failed backfill preserves the partial cache and reports the quota", async () => {
+    const { storage, log } = await Effect.runPromise(quotaConnection(1));
+    const exit = await Effect.runPromiseExit(
+      storage.commitCache({ ...emptyPlan, backfill: "batch" }),
+    );
+    expect(exit).toEqual(Exit.fail(StorageQuota.make({})));
+    expect(log).toEqual(["readwrite:records,lists,meta"]);
+  });
+
   test("a cache commit over quota wipes the cache and retries once", async () => {
     const { exit, log } = await quotaConnection(1).pipe(
       Effect.flatMap(({ storage, log: calls }) =>

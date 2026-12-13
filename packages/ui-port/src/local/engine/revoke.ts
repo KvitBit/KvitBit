@@ -237,6 +237,8 @@ const deviceUnsynced = Effect.fn("LocalEngine.deviceUnsynced")(function* (engine
 });
 
 const sessionLost = Effect.fn("LocalEngine.sessionLost")(function* (engine: Engine) {
+  engine.queryIndexes.clear();
+  yield* Ref.set(engine.coverage, new Map());
   yield* Ref.set(engine.paused, true);
   yield* Tracking.restart(engine);
   yield* clearResumed(engine);

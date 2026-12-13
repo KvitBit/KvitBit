@@ -63,6 +63,14 @@ export type StorageError =
  * same transaction); `checkpoint` commits with the page it belongs to (read-sync contract item 2).
  */
 export interface CachePlan {
+  /** A batch and its progress must both be dropped on a race or quota failure. */
+  readonly backfill?: "page" | "batch";
+  /** Compare progress inside the transaction, including invalidations without a feed move. */
+  readonly progressAfter?: {
+    readonly collection: CachedCollection;
+    readonly key: string;
+    readonly previous: CachedList | null;
+  };
   readonly putRecords: ReadonlyArray<CachedRecord>;
   readonly deleteRecords: ReadonlyArray<{
     readonly collection: CachedCollection;

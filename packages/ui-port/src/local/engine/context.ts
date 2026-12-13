@@ -30,8 +30,9 @@ import type {
   StorageError,
   StoreNotice,
 } from "../ports";
+import type { QueryIndex } from "../query-index";
 import { databaseName, type StorageScope } from "../schema";
-import type { LocalChange, SyncStatus } from "../store";
+import type { BackfillStatus, LocalChange, SyncStatus } from "../store";
 import type { Drained } from "./drain";
 import { type makeTracking, Tracking } from "./tracking";
 
@@ -54,6 +55,8 @@ export interface Engine {
   readonly updatePending: Ref.Ref<boolean>;
   readonly persisted: Ref.Ref<boolean>;
   readonly generation: Ref.Ref<number>;
+  readonly queryIndexes: Map<string, QueryIndex>;
+  readonly coverage: Ref.Ref<ReadonlyMap<string, BackfillStatus>>;
   /** Workspaces this tab read since sign-in; the periodic sync follows them. */
   readonly active: Ref.Ref<ReadonlySet<string>>;
   /** In-flight stale reads, shared by mounted subscribers in this tab. */
@@ -234,6 +237,7 @@ const reactivityKeys = (change: LocalChange): ReadonlyArray<string> => {
 
 /** In-tab subscribers and `Reactivity`, after commit. */
 const announce = Effect.fn("LocalEngine.announce")(function* (engine: Engine, change: LocalChange) {
+  if (change._tag === "Cache") engine.queryIndexes.clear();
   yield* PubSub.publish(engine.changes, change);
   if (Option.isSome(engine.reactivity)) {
     yield* engine.reactivity.value.invalidate(reactivityKeys(change));
@@ -280,12 +284,31 @@ const syncMode = (engine: Engine) =>
     },
   );
 
+const aggregate = (values: ReadonlyMap<string, BackfillStatus>) => {
+  const states = new Set(values.values());
+  for (const state of ["denied", "quota", "interrupted", "incomplete", "complete"] as const) {
+    if (states.has(state)) return { backfill: state };
+  }
+  return {};
+};
+
+const report = Effect.fn("LocalEngine.report")(function* (
+  engine: Engine,
+  id: string,
+  state: BackfillStatus,
+) {
+  const values = yield* Ref.updateAndGet(engine.coverage, (old) => new Map(old).set(id, state));
+  yield* SubscriptionRef.update(engine.status, (status) => ({ ...status, ...aggregate(values) }));
+});
+
 /** Recomputes the shell status; an unreadable outbox keeps the last counts. */
 const refreshStatus = Effect.fn("LocalEngine.refreshStatus")(function* (engine: Engine) {
   const read = yield* Effect.option(allIntents(engine));
   if (Option.isNone(read)) return;
   const intents = read.value;
+  const coverage = yield* Ref.get(engine.coverage);
   const status: SyncStatus = {
+    ...aggregate(coverage),
     mode: yield* syncMode(engine),
     unsynced: intents.length,
     attention: Arr.filter(intents, OutboxReducer.needsAttention).length,
@@ -316,4 +339,5 @@ export const EngineContext = {
   allIntents,
   syncMode,
   refreshStatus,
+  report,
 } as const;

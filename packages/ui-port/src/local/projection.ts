@@ -15,11 +15,113 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 
 import { CachePlanner } from "./cache";
+import { type QueryIndex, QueryIndexing } from "./query-index";
 import type { CachedCollection, CachedList } from "./schema";
 import type { ListQuery } from "./specs";
 
 type JsonRecord = Readonly<Record<string, Schema.Json>>;
 type Query = ListQuery<CachedCollection>;
+
+export interface ProjectedPages {
+  readonly body: Schema.Json;
+  readonly nextLocalOffset?: number;
+  readonly stale: boolean;
+}
+
+const pageItemsForQuery = (
+  collection: CachedCollection,
+  page: CachedList,
+): Option.Option<ReadonlyArray<Schema.Json>> =>
+  collection === "priceListItems"
+    ? decodeArray(page.body)
+    : Option.map(decodeCompletePage(page.body), (body) => body.items);
+
+/** Index complete server-ordered pages, then return one local offset slice. */
+const projectPagesImpl = <C extends CachedCollection>(
+  indexes: Map<string, QueryIndex>,
+  collection: C,
+  query: ListQuery<C>,
+  pages: ReadonlyArray<CachedList>,
+  options: {
+    readonly complete: boolean;
+    readonly offset: number;
+    readonly localAll?: boolean;
+    readonly cacheKey: string;
+    readonly now: number;
+  },
+): Option.Option<ProjectedPages> => {
+  if (
+    !(options.complete && supportedQuery(collection, query) && firstPage(query)) ||
+    pages.length === 0 ||
+    Arr.some(
+      pages,
+      (page) => page.collection !== collection || !CachePlanner.isListFresh(page, options.now),
+    )
+  ) {
+    return Option.none();
+  }
+  if (collection === "priceListItems" && boolQuery(query, "includeArchived") === true) {
+    return Option.none();
+  }
+  if (collection === "priceListItems" && pages.length !== 1) return Option.none();
+  const pageItems = Arr.map(pages, (page) => pageItemsForQuery(collection, page));
+  if (Arr.some(pageItems, Option.isNone)) return Option.none();
+  const items = Arr.flatten(Arr.getSomes(pageItems));
+  const selected = QueryIndexing.selectIndexed(
+    indexes,
+    options.cacheKey,
+    collection,
+    query,
+    items,
+    (row, q) => matchesFor(collection, row, q),
+  );
+  if (Option.isNone(selected)) return Option.none();
+  const requestedLimit = queryValue(query, "limit");
+  const pageSize =
+    options.localAll === true
+      ? selected.value.length
+      : collection === "priceListItems"
+        ? options.offset === 0
+          ? selected.value.length
+          : PAGE_LIMIT_DEFAULT
+        : Predicate.isNumber(requestedLimit)
+          ? requestedLimit
+          : PAGE_LIMIT_DEFAULT;
+  const slice = selected.value.slice(options.offset, options.offset + pageSize);
+  const nextLocalOffset = options.offset + slice.length;
+  const result = { body: pageBody(collection, slice), stale: false };
+  return Option.some(
+    nextLocalOffset < selected.value.length ? { ...result, nextLocalOffset } : result,
+  );
+};
+
+export const projectPages: {
+  <C extends CachedCollection>(
+    indexes: Map<string, QueryIndex>,
+    collection: C,
+    query: ListQuery<C>,
+    pages: ReadonlyArray<CachedList>,
+    options: {
+      readonly complete: boolean;
+      readonly offset: number;
+      readonly localAll?: boolean;
+      readonly cacheKey: string;
+      readonly now: number;
+    },
+  ): Option.Option<ProjectedPages>;
+  <C extends CachedCollection>(
+    indexes: Map<string, QueryIndex>,
+    collection: C,
+    query: ListQuery<C>,
+    pages: ReadonlyArray<CachedList>,
+  ): (options: {
+    readonly complete: boolean;
+    readonly offset: number;
+    readonly localAll?: boolean;
+    readonly cacheKey: string;
+    readonly now: number;
+  }) => Option.Option<ProjectedPages>;
+} = Fn.dual(5, projectPagesImpl);
 
 const JsonRecord = Schema.Record(Schema.String, Schema.Json);
 const JsonArray = Schema.Array(Schema.Json);

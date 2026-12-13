@@ -29,7 +29,12 @@ export const loadSupplierExpenses = Effect.fn("loadSupplierExpenses")(function* 
   yield* scanFeedPages({
     fetchPage: (cursor) =>
       store
-        .list({ collection: "expenses", workspaceId, query: pageQuery({}, cursor) })
+        .list({
+          collection: "expenses",
+          workspaceId,
+          query: pageQuery({}, cursor),
+          localAll: cursor === null,
+        })
         .pipe(Effect.map((listed) => listed.value)),
     visit: Effect.fn("collectExpensePage")(function* (items: ReadonlyArray<ExpenseSummary>) {
       const ids: ExpenseId[] = [];

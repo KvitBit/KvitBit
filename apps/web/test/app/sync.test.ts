@@ -353,6 +353,31 @@ describe("sync status", () => {
     expect(html).toContain("Unsynced changes: 3");
   });
 
+  test("incomplete offline data stays visible until backfill completes", async () => {
+    const model = updateSync(
+      boot(),
+      Message.GotSyncStatus({
+        status: { ...boot().sync.status, backfill: "incomplete" },
+      }),
+    ).model;
+    const html = await renderHtml((send) => SyncIndicator({ model, ctx, send }));
+    expect(html).toContain("Offline data is still loading");
+    expect(html).toContain('aria-label="Offline data is still loading');
+    expect(html).toContain('data-slot="sync-backfill-indicator"');
+
+    const panel = updateSync(model, Message.ToggledSyncPanel()).model;
+    const panelHtml = await renderHtml((send) => SyncIndicator({ model: panel, ctx, send }));
+    expect(panelHtml).toContain('data-slot="sync-backfill"');
+
+    const complete = updateSync(
+      model,
+      Message.GotSyncStatus({ status: { ...model.sync.status, backfill: "complete" } }),
+    ).model;
+    expect(await renderHtml((send) => SyncIndicator({ model: complete, ctx, send }))).not.toContain(
+      "Offline data is still loading",
+    );
+  });
+
   test("the panel lists only intents that wait on the user", async () => {
     const opened = updateSync(boot(), Message.ToggledSyncPanel());
     expect(opened.model.sync.panelOpen).toBe(true);

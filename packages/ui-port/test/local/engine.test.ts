@@ -372,6 +372,65 @@ describe("fail closed", () => {
 });
 
 describe("reads and sync", () => {
+  test("a positive local offset never returns the cached first page or asks HTTP for page one", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        const { tab } = yield* setup();
+        const storage = yield* tab.engine.persistence.open(scope);
+        const key = CachePlanner.listKey({ limit: 100 });
+        const now = yield* tab.engine.clock.now;
+        yield* storage.commitCache(
+          CachePlanner.planList(
+            "contacts",
+            key,
+            {
+              _tag: "Fresh",
+              body: {
+                items: [
+                  {
+                    id: "c-1",
+                    name: "Acme",
+                    ico: null,
+                    dic: null,
+                    billingEmails: [],
+                    roles: ["supplier"],
+                    archived: false,
+                  },
+                ],
+                nextCursor: "opaque-next-page",
+              },
+              ids: ["c-1"],
+              revisions: [1],
+              tag: "contacts-v1",
+            },
+            now,
+          ),
+        );
+        const calls = yield* Ref.make(0);
+        const store = LocalEngine.makeStore({
+          ...tab.engine,
+          remote: {
+            ...tab.engine.remote,
+            list: () =>
+              Ref.update(calls, (count) => count + 1).pipe(
+                Effect.andThen(Effect.fail(UiError.offline)),
+              ),
+          },
+        });
+        const read = yield* Effect.exit(
+          store.list({
+            collection: "contacts",
+            workspaceId: WS,
+            query: { limit: 25 },
+            localOffset: 25,
+          }),
+        );
+        return { failed: Exit.isFailure(read), calls: yield* Ref.get(calls) };
+      }),
+    );
+    expect(result).toEqual({ failed: true, calls: 0 });
+  });
+
   test("a warm page, a different page size and a detail read complete while HTTP is stalled", async () => {
     const result = await run(
       Effect.gen(function* () {

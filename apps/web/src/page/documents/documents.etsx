@@ -284,6 +284,7 @@ const txt = copy(CopyTable);
 const DocumentsPageData = Schema.Struct({
   items: Schema.Array(DocumentSummaryData),
   nextCursor: Schema.NullOr(Schema.String),
+  nextLocalOffset: Schema.Finite.pipe(Schema.NullOr, Schema.optionalKey),
   /** Queued edits over these rows; never merged into them (ADR-0014). */
   pending: Schema.Array(PendingEdit),
 });
@@ -327,6 +328,24 @@ const DebounceSearch = Command.make("documents.search", { args: {}, mode: "switc
 const cancelPendingSearch = () => Command.interrupt(DebounceSearch);
 const cancelLoads = () => Command.interrupt(RunApi, { name: LOAD_DOCUMENTS });
 
+const documentsPageRequest = (
+  workspaceId: WorkspaceId,
+  query: Route["query"],
+  cursor: string | undefined,
+  policy: "cacheFirst" | "networkFirst" | undefined,
+  localOffset: number | undefined,
+) => {
+  const request = {
+    collection: "documents" as const,
+    workspaceId,
+    policy: policy ?? "cacheFirst",
+    query: cursor === undefined ? { ...query, limit: 25 } : { ...query, cursor, limit: 25 },
+  };
+  if (localOffset !== undefined) return { ...request, localOffset };
+  if (cursor === undefined) return { ...request, localOffset: 0 };
+  return request;
+};
+
 const loadDocumentsCommand = (
   workspaceId: WorkspaceId,
   query: Route["query"],
@@ -334,23 +353,21 @@ const loadDocumentsCommand = (
   cursor: string | undefined,
   append: boolean,
   policy?: "cacheFirst" | "networkFirst",
-): PageCommand<Message> =>
-  storeCommand(
+  localOffset?: number,
+): PageCommand<Message> => {
+  const request = documentsPageRequest(workspaceId, query, cursor, policy, localOffset);
+  return storeCommand(
     Message,
     LOAD_DOCUMENTS,
     cachedList(
-      {
-        collection: "documents",
-        workspaceId,
-        policy: policy ?? "cacheFirst",
-        query: cursor === undefined ? { ...query, limit: 25 } : { ...query, cursor, limit: 25 },
-      },
+      request,
       (pageRes, meta): Message =>
         Message.Loaded({
           seq,
           data: {
             items: readSummaries(pageRes.items),
             nextCursor: pageRes.nextCursor,
+            nextLocalOffset: meta.nextLocalOffset ?? null,
             pending: meta.pending,
           },
           append,
@@ -358,6 +375,7 @@ const loadDocumentsCommand = (
       (failure): Message => Message.Failed({ seq, failure }),
     ),
   );
+};
 
 const refreshDisplayedDocumentsCommand = (
   workspaceId: WorkspaceId,
@@ -375,23 +393,32 @@ const refreshDisplayedDocumentsCommand = (
           collection: "documents",
           workspaceId,
           query: { ...query, limit: 25 },
+          localOffset: 0,
         });
         const items = [...first.value.items];
         let cursor = first.value.nextCursor;
+        let localOffset = first.nextLocalOffset ?? null;
         let pending = first.pending;
-        while (items.length < itemCount && cursor !== null) {
-          const next = yield* store.list({
-            collection: "documents",
-            workspaceId,
-            query: { ...query, cursor, limit: 25 },
-          });
+        while (items.length < itemCount && (cursor !== null || localOffset !== null)) {
+          const continuingLocally = localOffset !== null;
+          const nextQuery =
+            continuingLocally || cursor === null
+              ? { ...query, limit: 25 }
+              : { ...query, cursor, limit: 25 };
+          const nextRequest = { collection: "documents" as const, workspaceId, query: nextQuery };
+          const next =
+            continuingLocally && localOffset !== null
+              ? yield* store.list({ ...nextRequest, localOffset })
+              : yield* store.list(nextRequest);
           items.push(...next.value.items);
-          cursor = next.value.nextCursor;
+          cursor = continuingLocally ? null : next.value.nextCursor;
+          localOffset = next.nextLocalOffset ?? null;
           pending = next.pending;
         }
         return {
           items: readSummaries(items),
           nextCursor: cursor,
+          nextLocalOffset: localOffset,
           pending: pendingEdits(pending),
         };
       }),
@@ -530,16 +557,27 @@ const loadMore = (model: Model, ctx: PageContext): PageReturn<Model, Message> =>
   if (
     ws === null ||
     data === undefined ||
-    data.nextCursor === null ||
+    (data.nextCursor === null &&
+      (data.nextLocalOffset === undefined || data.nextLocalOffset === null)) ||
     Remote.isPending(model.list)
   ) {
     return { model };
   }
+  const hasLocalOffset = data.nextLocalOffset !== undefined && data.nextLocalOffset !== null;
+  const cursor = hasLocalOffset ? undefined : (data.nextCursor ?? undefined);
   const list = Remote.load(model.list);
   return {
     model: { ...model, list },
     commands: [
-      loadDocumentsCommand(ws.id, model.route.query, Remote.seqOf(list), data.nextCursor, true),
+      loadDocumentsCommand(
+        ws.id,
+        model.route.query,
+        Remote.seqOf(list),
+        cursor,
+        true,
+        undefined,
+        data.nextLocalOffset ?? undefined,
+      ),
     ],
   };
 };
@@ -583,6 +621,7 @@ const onLoadedDocuments = (
       : {
           items: [...existing.items, ...data.items],
           nextCursor: data.nextCursor,
+          nextLocalOffset: data.nextLocalOffset ?? null,
           pending: data.pending,
         };
   const list = Remote.succeed(model.list, seq, merged);
@@ -1088,7 +1127,8 @@ const renderDocumentTable = (
       <span class={cn(ui.small, ui.muted, ui.num)}>
         {txt(locale, "showingCount", { count: data.items.length })}
       </span>
-      {data.nextCursor !== null && (
+      {(data.nextCursor !== null ||
+        (data.nextLocalOffset !== undefined && data.nextLocalOffset !== null)) && (
         <Button
           label={txt(locale, "loadMore")}
           onClick={send(Message.ClickedLoadMore())}

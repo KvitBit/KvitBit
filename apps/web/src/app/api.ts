@@ -164,6 +164,7 @@ export const request: {
 /** How a cached read was answered, and the queued edits to show over it. */
 export interface ReadMeta {
   readonly source: ReadSource;
+  readonly nextLocalOffset?: number | null;
   readonly pending: ReadonlyArray<PendingEdit>;
 }
 
@@ -176,7 +177,11 @@ const cachedListImpl = <C extends CachedCollection, M>(
     Effect.flatMap((store) => store.list(read)),
     settle(
       (listed) =>
-        onSuccess(listed.value, { source: listed.source, pending: pendingEdits(listed.pending) }),
+        onSuccess(listed.value, {
+          source: listed.source,
+          nextLocalOffset: listed.nextLocalOffset ?? null,
+          pending: pendingEdits(listed.pending),
+        }),
       onFailure,
     ),
   );

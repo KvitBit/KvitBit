@@ -1,0 +1,150 @@
+import * as Arr from "effect/Array";
+import * as Effect from "effect/Effect";
+import type * as Layer from "effect/Layer";
+import * as Ref from "effect/Ref";
+import * as Stream from "effect/Stream";
+import * as Str from "effect/String";
+import { UiError } from "../../src/api/errors";
+import { LocalEngine, LocalPersistence, type LocalRemoteShape } from "../../src/local";
+import { Fake, setup, USER, WS } from "./support";
+
+const zero = { amount: "0", currency: "CZK" };
+const draft = (id: string) => ({
+  id,
+  kind: "invoice",
+  number: null,
+  status: "draft",
+  locked: false,
+  settlement: "unpaid",
+  overdue: false,
+  revision: 1,
+  taxDocument: false,
+  contact: {},
+  issuer: {},
+  dates: { issuedOn: "2026-01-01", taxableSupplyOn: null, dueOn: "2026-01-14" },
+  paymentMethod: "bank_transfer",
+  lines: [],
+  totals: {
+    buckets: [],
+    net: zero,
+    vat: zero,
+    roundingAdjustment: zero,
+    gross: zero,
+    vatCzk: null,
+  },
+  fx: null,
+  statutoryNotes: [],
+  paymentQr: null,
+  related: [],
+  share: null,
+  deliveries: [],
+});
+const documentId = (n: number) => `0193a000-0000-7000-8000-00000000010${n}`;
+
+const waitFor = (session: ReturnType<typeof LocalEngine.makeSession>, state: string) =>
+  session.status.pipe(
+    Stream.filter((status) => status.backfill === state),
+    Stream.runHead,
+    Effect.timeout("15 seconds"),
+  );
+
+/** Use a new engine on the same adapter after a failed second batch, then disconnect. */
+export const olderDetails = Effect.fn("Test.olderDetails")(function* (
+  adapter: Layer.Layer<LocalPersistence>,
+) {
+  const { tab, origin, server, clock } = yield* setup();
+  const calls: string[] = [];
+  const network = yield* Ref.make({ online: true, interrupt: true });
+  const remote: LocalRemoteShape = {
+    ...tab.engine.remote,
+    list: (_ws, collection, query) =>
+      network.pipe(
+        Ref.get,
+        Effect.flatMap((connection) => {
+          if (!connection.online) return Effect.fail(UiError.offline);
+          const index =
+            "cursor" in query && query.cursor !== undefined
+              ? Number(Str.slice(1)(query.cursor))
+              : 0;
+          const ids =
+            collection === "documents"
+              ? Arr.makeBy(9, documentId)
+              : collection === "expenses"
+                ? Arr.makeBy(9, (n) => `e-${index}-${n}`)
+                : [];
+          const items = Arr.map(ids, (id) => ({ id, status: "complete" }));
+          const nextCursor = index < 10 && collection === "expenses" ? `p${index + 1}` : null;
+          return Effect.succeed({
+            _tag: "Fresh" as const,
+            ids,
+            revisions: Arr.map(ids, () => 1),
+            tag: "tag",
+            body: collection === "priceListItems" ? [] : { items, nextCursor },
+          });
+        }),
+      ),
+    get: (_ws, collection, id) =>
+      network.pipe(
+        Ref.get,
+        Effect.flatMap((connection) => {
+          calls.push(id);
+          if (!connection.online || (connection.interrupt && id === "e-0-8"))
+            return Effect.fail(UiError.offline);
+          return Effect.succeed({
+            _tag: "Found" as const,
+            revision: 1,
+            body: collection === "documents" ? draft(id) : { id, status: "complete", revision: 1 },
+          });
+        }),
+      ),
+  };
+  yield* Effect.gen(function* () {
+    const persistence = yield* LocalPersistence;
+    const initial = LocalEngine.makeSession({ ...tab.engine, persistence, remote });
+    yield* initial.sync(WS);
+    yield* waitFor(initial, "interrupted");
+  }).pipe(Effect.provide(adapter));
+  return yield* Effect.gen(function* () {
+    const persistence = yield* LocalPersistence;
+    yield* Ref.set(network, { online: true, interrupt: false });
+    const next = yield* Fake.openTab(origin, server, clock);
+    const engine = { ...next.engine, persistence, remote };
+    const session = LocalEngine.makeSession(engine);
+    yield* session.activate(USER);
+    yield* session.sync(WS);
+    yield* LocalEngine.tick(engine);
+    yield* waitFor(session, "complete");
+
+    yield* Ref.set(network, { online: false, interrupt: false });
+    const store = LocalEngine.makeStore(engine);
+    const first = yield* store.list({
+      workspaceId: WS,
+      collection: "expenses",
+      query: { limit: 50 },
+      localOffset: 0,
+    });
+    if (first.nextLocalOffset === undefined) return yield* Effect.fail(UiError.offline);
+    const second = yield* store.list({
+      workspaceId: WS,
+      collection: "expenses",
+      query: { limit: 50 },
+      localOffset: first.nextLocalOffset,
+    });
+    const detail = yield* store.get({ workspaceId: WS, collection: "expenses", id: "e-10-8" });
+    const olderDraft = yield* store.get({
+      workspaceId: WS,
+      collection: "documents",
+      id: documentId(8),
+    });
+    return {
+      offset: first.nextLocalOffset,
+      firstOnSecondPage: second.value.items[0],
+      cursor: second.value.nextCursor,
+      draft: String(olderDraft.value.id),
+      source: detail.source,
+      status: detail.value.status,
+      total: (yield* store.snapshot(WS)).expenses.length,
+      firstReads: Arr.filter(calls, (id) => id === "e-0-0").length,
+    };
+  }).pipe(Effect.provide(adapter));
+});

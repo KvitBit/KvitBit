@@ -212,7 +212,13 @@ function useExpensePageState(scope: ExpensePageScope) {
   const [loadingMore, setLoadingMore] = useState(false);
   const sessionRef = useRef<ExpensePageSession | null>(null);
   const publishers = useMemo(
-    () => ({ setRemoteState, setExtraPages, setNextCursor, setLoadedPages, setLoadingMore }),
+    () => ({
+      setRemoteState,
+      setExtraPages,
+      setNextCursor,
+      setLoadedPages,
+      setLoadingMore,
+    }),
     [],
   );
 
@@ -237,7 +243,15 @@ function useExpensePageState(scope: ExpensePageScope) {
     };
   }, [scope, publishers]);
 
-  return { remoteState, extraPages, nextCursor, loadedPages, loadingMore, sessionRef, publishers };
+  return {
+    remoteState,
+    extraPages,
+    nextCursor,
+    loadedPages,
+    loadingMore,
+    sessionRef,
+    publishers,
+  };
 }
 
 function useExpensePageRefresh(
@@ -311,13 +325,12 @@ const expensePageQuery = (status: ExpenseStatusFilter, cursor: string | null) =>
 
 const readExpensePage = (session: ExpensePageSession, cursor: string | null) =>
   session.api.store((store) =>
-    store
-      .list({
-        collection: "expenses",
-        workspaceId: session.workspaceId,
-        query: expensePageQuery(session.statusFilter, cursor),
-      })
-      .pipe(Effect.map((listed) => listed.value)),
+    store.list({
+      collection: "expenses",
+      workspaceId: session.workspaceId,
+      query: expensePageQuery(session.statusFilter, cursor),
+      localAll: cursor === null,
+    }),
   );
 
 const currentExpenseRead = (session: ExpensePageSession, generation: number) =>
@@ -348,7 +361,7 @@ const refreshExpensePages = Effect.fn("ExpenseList.refreshPages")(function* (
   }
 
   const extras: Array<ExpenseSummaryData> = [];
-  let cursor = first.value.nextCursor;
+  let cursor = first.value.value.nextCursor;
   let pageCount = 1;
   while (pageCount < targetPages && cursor !== null) {
     const currentCursor = cursor;
@@ -361,15 +374,15 @@ const refreshExpensePages = Effect.fn("ExpenseList.refreshPages")(function* (
       publish.setRemoteState((current) => RemoteOps.fromResult(current, next));
       return;
     }
-    extras.push(...decodeExpensePage(next.value.items));
-    cursor = next.value.nextCursor;
+    extras.push(...decodeExpensePage(next.value.value.items));
+    cursor = next.value.value.nextCursor;
     pageCount += 1;
   }
 
   finish();
   session.loadedPages = pageCount;
   session.nextCursor = cursor;
-  publish.setRemoteState(RemoteOps.ready(first.value));
+  publish.setRemoteState(RemoteOps.ready(first.value.value));
   publish.setExtraPages(extras);
   publish.setNextCursor(cursor);
   publish.setLoadedPages(pageCount);

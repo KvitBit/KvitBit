@@ -307,6 +307,7 @@ const guardPlan = (current: Option.Option<Checkpoint>, plan: CachePlan): CachePl
   if (Option.isNone(current) && Option.isSome(plan.readAtCursor)) {
     return emptyPlan;
   }
+  if (plan.backfill === "batch" && movedSinceRead(current, plan)) return emptyPlan;
   const read = movedSinceRead(current, plan)
     ? {
         ...plan,
@@ -322,6 +323,11 @@ const guardPlan = (current: Option.Option<Checkpoint>, plan: CachePlan): CachePl
 
 const applyCachePlan = (state: CacheState, raw: CachePlan): CacheState => {
   const plan = guardPlan(state.checkpoint, raw);
+  if (plan.progressAfter !== undefined) {
+    const { collection, key, previous } = plan.progressAfter;
+    const saved = state.lists.get(recordKey(collection, key)) ?? null;
+    if (stringifyJson(saved) !== stringifyJson(previous)) return state;
+  }
   return {
     records: applyRecords(state.records, plan),
     lists: applyLists(state.lists, plan),
