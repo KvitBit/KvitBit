@@ -2419,7 +2419,7 @@
       "skill": "verify-local-outbox",
       "tier": 1,
       "kind": "tlc",
-      "syncCommit": "9d81450cb",
+      "syncCommit": "0b404657f",
       "spec": "formal/local-outbox/LocalCache.tla",
       "config": "formal/local-outbox/LocalCache.cfg",
       "wideConfig": "formal/local-outbox/LocalCache_wide.cfg",
@@ -2600,7 +2600,7 @@
       "coveredFiles": [
         {
           "path": "packages/ui-port/src/local/cache.ts",
-          "sha256": "5a182143286cc7f97b5dedeab0adb18cc8db466f92274fef8f7d33e4b2dd5e9e"
+          "sha256": "b616e3388968adc0220ba79b4d14ab459cdd1705dc90ef2ef44cc946de6e40b9"
         },
         {
           "path": "packages/ui-port/src/local/engine/context.ts",
@@ -2716,7 +2716,7 @@
         },
         {
           "path": "packages/ui-port/src/local/engine/lookups.ts",
-          "sha256": "42ef5ef094d13d3596a7ecd082b1b0be010814763ea74f781077516fae31ae06"
+          "sha256": "f4a1d3382a88d1183dbeb6bdb4cc9091e9e0fa232a1fc7d3f47e5be7e0f7fc35"
         },
         {
           "path": "packages/ui-port/src/local/engine/reads.ts",
@@ -2772,13 +2772,13 @@
       "skill": "verify-local-outbox",
       "tier": 1,
       "kind": "replay",
-      "syncCommit": "9d81450cb",
+      "syncCommit": "0b404657f",
       "replay": ["formal/local-outbox/localCache.replay.test.ts"],
       "timeoutSeconds": 300,
       "coveredFiles": [
         {
           "path": "packages/ui-port/src/local/engine/lookups.ts",
-          "sha256": "42ef5ef094d13d3596a7ecd082b1b0be010814763ea74f781077516fae31ae06"
+          "sha256": "f4a1d3382a88d1183dbeb6bdb4cc9091e9e0fa232a1fc7d3f47e5be7e0f7fc35"
         },
         {
           "path": "packages/ui-port/src/local/engine/reads.ts",
@@ -2790,7 +2790,7 @@
         },
         {
           "path": "packages/ui-port/src/local/cache.ts",
-          "sha256": "5a182143286cc7f97b5dedeab0adb18cc8db466f92274fef8f7d33e4b2dd5e9e"
+          "sha256": "b616e3388968adc0220ba79b4d14ab459cdd1705dc90ef2ef44cc946de6e40b9"
         },
         {
           "path": "packages/ui-port/src/local/engine/context.ts",

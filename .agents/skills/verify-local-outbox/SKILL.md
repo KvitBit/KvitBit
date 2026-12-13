@@ -409,6 +409,13 @@ Commit verification and digest updates separately from product fixes.
 
 ## Coverage record
 
+- In sync at `0b404657f` for `local-cache.model` and `local-cache.replay`.
+  Lookup quota recovery uses the same generation and session guards for
+  an empty snapshot. It advances no feed cursor and changes no outbox rows.
+  The model does not simulate storage exhaustion. Adapter tests inject
+  quota after completed backfill and the maintenance test rejects both
+  lookup commits to exercise the last-resort wipe and subsequent recovery.
+
 - Sync commit `9d81450cb` integrates #723. The cache replay is updated to
   exercise both lookup revocation and resumed detail batches. The cache,
   session, retention, resume and sign-ins models and the session replay
