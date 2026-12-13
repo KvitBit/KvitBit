@@ -124,14 +124,25 @@ test("native restart keeps visited details and edits, then drains only for the s
     expect(privateEdit).toMatchObject({ _tag: "Ok", value: { _tag: "Queued" } });
     await recovered.dispose();
     disconnectedAgain.mockRestore();
-    const other = open(disconnected, "native-other");
-    expect(await read(other, older.id)).toMatchObject({ _tag: "Err", error: { _tag: "Offline" } });
-    expect(await other.store((store) => store.outbox(scope))).toMatchObject({
+    const connected = open(live.url.origin, "native-other");
+    expect(await connected.session((s) => s.activate("native-other"))).toMatchObject({
+      _tag: "Ok",
+    });
+    expect(await connected.session((s) => s.sync(workspaceId))).toMatchObject({ _tag: "Ok" });
+    expect(await connected.store((store) => store.outbox(scope))).toMatchObject({
       _tag: "Ok",
       value: [],
     });
-    expect(await other.session((s) => s.signOut("discardUnsynced"))).toMatchObject({ _tag: "Ok" });
     expect(creates).toEqual([queued.value.intent.requestKey]);
+    await connected.dispose();
+
+    const other = open(disconnected, "native-other");
+    expect(await read(other, older.id)).toMatchObject({ _tag: "Err", error: { _tag: "Offline" } });
+    expect(await read(other, recent.id)).toMatchObject({
+      _tag: "Ok",
+      value: { source: "cache", value: recent },
+    });
+    expect(await other.session((s) => s.signOut("discardUnsynced"))).toMatchObject({ _tag: "Ok" });
   } finally {
     await Promise.all(Arr.map(runners, (runner) => runner.dispose()));
   }
