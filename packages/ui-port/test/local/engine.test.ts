@@ -14,6 +14,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { UiError } from "../../src/api/errors";
 import {
   CachePlanner,
+  EditConflicts,
   LocalEngine,
   type Origin,
   OutboxReducer,
@@ -104,6 +105,9 @@ describe("LocalStore writes", () => {
         const stale = yield* tab.store.outbox(workspace);
         const id = stale[0]?.id ?? "";
         yield* tab.store.resolve(workspace, id, 2);
+        const review = yield* EditConflicts.read(tab.store, WS, "contacts.update", "c-9");
+        if (review === null) return yield* Effect.die("revision alone must not replace an edit");
+        yield* EditConflicts.submit(tab.store, review, review.suggested);
         yield* LocalEngine.drainAll(tab.engine);
         const after = yield* tab.store.outbox(workspace);
         return { written: written._tag, stale: stale[0]?.state._tag, after, server };

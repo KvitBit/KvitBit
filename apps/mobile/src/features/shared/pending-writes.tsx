@@ -2,6 +2,7 @@ import type { WorkspaceId } from "@kvitbit/domain/contract";
 import { describeError } from "@kvitbit/ui-port/api";
 import {
   type Intent,
+  type IntentKind,
   isTemplateConflict,
   type LocalStoreShape,
   OutboxReducer,
@@ -18,6 +19,7 @@ import { useCallback } from "react";
 import { View } from "react-native";
 import { type I18n, useI18n } from "../../i18n/i18n-provider";
 import { useApi, useManualStoreRemote, useStoreRemote } from "../../runtime/api-runtime";
+import { requestIntentReconciliationCopy } from "../../runtime/request-intent";
 import { Button, Text, useOverlay } from "../../ui";
 import { forkFeatureEffect } from "../ui-effect";
 
@@ -53,11 +55,14 @@ function ConflictRow({
 }
 
 function PendingRow({ intent, scope, comparison }: RowProps) {
-  const { t, text } = useI18n();
+  const { t, text, local } = useI18n();
   const api = useApi();
   const overlay = useOverlay();
   const label = pendingLabel(intent, t);
-  const status = pendingStatus(intent, t);
+  const status =
+    intent.state._tag === "Unconfirmed"
+      ? local(requestIntentReconciliationCopy)
+      : pendingStatus(intent, t);
   const settle = (retry: boolean) =>
     forkFeatureEffect(
       Effect.gen(function* () {
@@ -65,7 +70,7 @@ function PendingRow({ intent, scope, comparison }: RowProps) {
           api.store((store) =>
             retry
               ? store.resolve(scope, intent.id, comparison?.revision ?? null)
-              : store.discard(scope, intent.id),
+              : store.discard(scope, intent.id, intent.requestKey),
           ),
         );
         if (result._tag === "Err") overlay.toast(text(describeError(result.error).text));
@@ -98,7 +103,34 @@ function PendingRow({ intent, scope, comparison }: RowProps) {
   );
 }
 
-export function PendingWrites({ workspaceId }: { readonly workspaceId?: WorkspaceId }) {
+// Item and expense lists and the template screen already own their recovery rows.
+// Inbox fallbacks expose only operation labels, including for orphaned draft edits.
+const recovery = {
+  "priceList.create": "records",
+  "priceList.update": "records",
+  "expenses.record": "records",
+  "expenses.edit": "records",
+  "templates.create": "templates",
+  "templates.update": "templates",
+  "templates.removeSchedule": "templates",
+  "notifications.markRead": "account",
+  "account.updatePreferences": "account",
+  "contacts.create": "inbox",
+  "contacts.update": "inbox",
+  "documents.createDraft": "inbox",
+  "documents.editDraft": "inbox",
+  "documents.discardDraft": "inbox",
+  "workspace.updateSettings": "inbox",
+  "branding.updateBranding": "inbox",
+} satisfies Record<IntentKind, "records" | "templates" | "account" | "inbox">;
+
+export function PendingWrites({
+  workspaceId,
+  inbox = false,
+}: {
+  readonly workspaceId?: WorkspaceId;
+  readonly inbox?: boolean;
+}) {
   const read = useCallback(
     (store: LocalStoreShape) =>
       store.outbox(
@@ -110,13 +142,13 @@ export function PendingWrites({ workspaceId }: { readonly workspaceId?: Workspac
   if (state._tag !== "Ready") return null;
   const scope: OutboxScope =
     workspaceId === undefined ? { _tag: "Account" } : { _tag: "Workspace", workspaceId };
-  const rows = Arr.filter(state.value, (row) =>
-    scope._tag === "Account"
-      ? row.kind === "notifications.markRead"
-      : row.scope._tag === "Workspace" &&
-        row.scope.workspaceId === workspaceId &&
-        Str.startsWith(row.kind, "templates."),
-  );
+  const rows = Arr.filter(inbox ? OutboxReducer.heads(state.value) : state.value, (row) => {
+    if (scope._tag === "Account") return recovery[row.kind] === "account";
+    if (row.scope._tag !== "Workspace" || row.scope.workspaceId !== workspaceId) return false;
+    if (!inbox) return recovery[row.kind] === "templates";
+    if (hasEditReminder(row)) return false;
+    return recovery[row.kind] === "inbox" && OutboxReducer.needsAttention(row);
+  });
   return (
     <>
       {Arr.map(rows, (intent) =>
@@ -131,6 +163,11 @@ export function PendingWrites({ workspaceId }: { readonly workspaceId?: Workspac
 }
 
 function pendingLabel(intent: Intent, t: I18n["t"]) {
+  if (intent.kind === "account.updatePreferences") return t("account.appearance.title");
+  if (intent.kind === "workspace.updateSettings") return t("settings.title");
+  if (intent.kind === "branding.updateBranding") return t("settings.branding.title");
+  if (Str.startsWith(intent.kind, "contacts.")) return t("contacts.editor.title");
+  if (Str.startsWith(intent.kind, "documents.")) return t("documents.editor.titleDraft");
   const name = named(intent.payload);
   if (Option.isSome(name)) return name.value.name;
   return intent.kind === "templates.removeSchedule"
@@ -142,4 +179,12 @@ function pendingStatus(intent: Intent, t: I18n["t"]) {
   return OutboxReducer.needsAttention(intent)
     ? t("common.state.saveFailed")
     : t("common.state.waitingToSync");
+}
+
+function hasEditReminder(row: Intent) {
+  return (
+    row.state._tag === "Stale" &&
+    row.target?._tag === "Server" &&
+    (row.kind === "contacts.update" || row.kind === "documents.editDraft")
+  );
 }

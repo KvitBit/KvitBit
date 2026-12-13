@@ -96,6 +96,7 @@ const scopesOf = (session: SessionState): ReadonlyArray<SyncScope> =>
 const syncIntent = (scope: SyncScope, intent: Intent): SyncIntent => ({
   scope,
   intentId: intent.id,
+  previousKey: intent.requestKey,
   kind: intent.kind,
   state: intent.state._tag,
   targetId: intent.target?._tag === "Server" ? intent.target.id : null,
@@ -181,7 +182,7 @@ const discardCommand = (intent: SyncIntent): SyncCommand =>
     Message,
     "Sync.Discard",
     Effect.flatMap(LocalStore, (store) =>
-      store.discard(toScope(intent.scope), intent.intentId),
+      store.discard(toScope(intent.scope), intent.intentId, intent.previousKey),
     ).pipe(Effect.ignore, Effect.as(Message.SettledSyncIntent())),
   );
 
@@ -288,7 +289,7 @@ const updateSyncImpl = (model: Model, message: SyncMessage): SyncReturn => {
         },
       };
     }
-    return { model: next };
+    return next.sync.panelOpen ? { model: next, commands: [loadIntents(next)] } : { model: next };
   }
   return updateIntents(model, message) ?? updateSignOut(model, message);
 };

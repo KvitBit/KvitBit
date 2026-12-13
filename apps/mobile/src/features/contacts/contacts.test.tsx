@@ -217,6 +217,113 @@ describe("supplier expense history", () => {
   });
 });
 
+describe("contact conflict review", () => {
+  test("preserves unrelated typing and treats billing recipients as a single choice", async () => {
+    const { contactEdits } = await import("./contact-review");
+    const { candidate } = await import("../shared/edit-model");
+    const baseline = contactFormFromRecord(sampleContact);
+    const form = {
+      ...baseline,
+      billingEmails: ["other@example.com"],
+      note: "Keep typing",
+      dueDaysText: "14",
+    };
+    const edits = contactEdits({ form, baseline });
+    if (edits === null) throw new Error("Missing valid form changes");
+    const review = {
+      workspaceId: workspace.id,
+      userId: "u",
+      intentId: "i",
+      requestKey: "k",
+      id: sampleContact.id,
+      kind: "contacts.update",
+      revision: 5,
+      groups: [
+        {
+          key: "billingEmails",
+          fields: ["billingEmails"],
+          conflict: true,
+          original: "old",
+          mine: "mine",
+          latest: "latest",
+        },
+      ],
+      mine: { billingEmails: ["mine@example.com"] },
+      latest: { billingEmails: ["latest@example.com"] },
+      suggested: {
+        phone: "+420 123 456 789",
+        billingEmails: ["mine@example.com"],
+        defaults: { language: "cs", dueDays: 30 },
+      },
+    } as const;
+    expect(candidate({ review, edits, choices: {} })).toBeNull();
+    expect(candidate({ review, edits, choices: { billingEmails: "latest" } })).toEqual({
+      phone: "+420 123 456 789",
+      billingEmails: ["latest@example.com"],
+      note: "Keep typing",
+      defaults: { language: "cs", dueDays: 14 },
+    });
+    expect(candidate({ review, edits, choices: { billingEmails: "manual" } })).toMatchObject({
+      billingEmails: ["other@example.com"],
+    });
+  });
+  const row = {
+    id: "intent",
+    scope: { _tag: "Workspace", workspaceId: workspace.id, userId: "u" },
+    kind: "contacts.update",
+    target: { _tag: "Server", id: sampleContact.id },
+    state: { _tag: "Stale", reason: "revisionChanged" },
+    aggregate: "contacts",
+    requestKey: "key",
+    attempts: 1,
+    expectedRevision: 4,
+    payload: { note: "private" },
+    seq: 1,
+    firstSentAt: null,
+    createdAt: 1,
+  } as const;
+  test("queued and stale edits survive both write adapters while a rejection allows correction", async () => {
+    const { editorWrite, unwrapWritten } = await import("../../runtime/api-runtime");
+    const discarded: string[] = [];
+    const context = {
+      store: {
+        discard: () =>
+          Effect.sync(() => {
+            discarded.push(row.id);
+          }),
+      },
+      scope: { _tag: "Workspace", workspaceId: workspace.id },
+    } as const;
+    const queued = { _tag: "Queued", intent: { ...row, state: { _tag: "Queued" } } } as const;
+    const stale = { _tag: "Stale", intent: row, error: { _tag: "PendingSync" } } as const;
+    expect(await Effect.runPromise(editorWrite(context)(queued))).toEqual(queued);
+    expect(await Effect.runPromise(unwrapWritten(context)(queued).pipe(Effect.isFailure))).toBe(
+      true,
+    );
+    expect(await Effect.runPromise(unwrapWritten(context)(stale).pipe(Effect.isFailure))).toBe(
+      true,
+    );
+    expect(await Effect.runPromise(editorWrite(context)(stale).pipe(Effect.isFailure))).toBe(true);
+    expect(discarded).toEqual([]);
+    expect(
+      await Effect.runPromise(
+        editorWrite(context)({ ...stale, _tag: "Rejected" }).pipe(Effect.isFailure),
+      ),
+    ).toBe(true);
+    expect(discarded).toEqual([row.id]);
+  });
+  test("deduplicates device reminders and rejects other workspaces and signed out users", async () => {
+    const { editReminders } = await import("../shared/edit-model");
+    const rows = [row, { ...row, id: "follower" }];
+    const reminders = editReminders({ rows, userId: "u", workspaceId: workspace.id });
+    expect(reminders).toHaveLength(1);
+    expect(reminders[0]).not.toHaveProperty("payload");
+    expect(editReminders({ rows, userId: "other", workspaceId: workspace.id })).toEqual([]);
+    expect(editReminders({ rows, userId: "u", workspaceId: "other" })).toEqual([]);
+    expect(editReminders({ rows: [], userId: "u", workspaceId: workspace.id })).toEqual([]);
+  });
+});
+
 describe("contacts model", () => {
   test("equivalent contact role selections produce identical create payloads", () => {
     const form = contactFormFromRecord(sampleContact);

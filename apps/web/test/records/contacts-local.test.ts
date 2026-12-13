@@ -10,15 +10,18 @@ import type {
   ListRequest,
   LocalStoreShape,
 } from "@kvitbit/ui-port/local";
+import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
 import type * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import type { PageCommand } from "../../src/app/commands";
+import type { ReviewAction } from "../../src/app/edit-review";
 import { definePage } from "../../src/app/page";
 import { pendingEdit } from "../../src/app/pending";
 import * as Contacts from "../../src/page/records/contacts.etsx";
 import { normalizeContact } from "../../src/page/records/shared.etsx";
-import { ctxFor, WS } from "../support";
+import { ctxFor, DEMO_USER, DEMO_WORKSPACE, testLocalStore, WS } from "../support";
 import { testRunApi } from "../support/local-store";
 
 const CONTACT_ID = "0193a000-0000-7000-8000-000000000201";
@@ -242,7 +245,7 @@ describe("Contacts over LocalStore", () => {
     expect(keys[0]).toBe(keys[1] ?? "");
   });
 
-  test("a 412 on save withdraws the intent and shows the stale notice", async () => {
+  test("a 412 on save retains the intent and shows the stale notice", async () => {
     const intent = intentOf(CONTACT_ID);
     const discarded: Array<string> = [];
     const { ctx, model, command } = submitted(CONTACT_ID);
@@ -258,7 +261,7 @@ describe("Contacts over LocalStore", () => {
           discarded.push(id);
         }),
     });
-    expect(discarded).toEqual([intent.id]);
+    expect(discarded).toEqual([]);
     const failed = Contacts.update(model, reply, ctx);
     expect(failed.model.editor?.error).toBe(
       "This contact changed elsewhere. Reload to get the latest version.",
@@ -386,3 +389,133 @@ function relatedDocsWithPending(request: {
     pending: [draftEdit],
   });
 }
+
+const reviewIntent: Intent = {
+  ...intentOf(CONTACT_ID, true),
+  scope: { _tag: "Workspace", workspaceId: DEMO_WORKSPACE.id, userId: DEMO_USER.id },
+  base: CONTACT_VIEW,
+  payload: { phone: "123", billingEmails: ["mine@example.org"] },
+};
+const reviewStore: Partial<LocalStoreShape> = {
+  changes: Stream.empty,
+  outbox: () => Effect.succeed([reviewIntent]),
+  get: () =>
+    Effect.succeed({
+      source: "server" as const,
+      value: { ...CONTACT_VIEW, revision: 4, billingEmails: ["latest@example.org"] },
+      pending: [reviewIntent],
+    }),
+};
+const reopenedReview = async () => {
+  serve([DEMO_WORKSPACE]);
+  const { ctx, model } = submitted(CONTACT_ID);
+  const [watch] = Contacts.subscriptions(ctx, model);
+  if (watch?.name !== "edit-review") throw new Error("Missing review watcher");
+  const [message] = await Effect.runPromise(
+    watch.stream.pipe(Stream.runCollect, Effect.provide(testLocalStore(reviewStore))),
+  );
+  if (
+    message?._tag !== "ReviewEdit" ||
+    message.action._tag !== "Read" ||
+    message.action.review === null
+  )
+    throw new Error("Missing stale edit");
+  const apply = (current: Contacts.Model, action: ReviewAction) =>
+    Contacts.update(current, Contacts.Message.ReviewEdit({ action }), ctx);
+  const opened = Contacts.update(model, message, ctx).model;
+  return { ctx, apply, opened, read: message.action.review };
+};
+
+test("a reopened stale contact keeps typing, selects recipients as a list and rechecks the head on submit", async () => {
+  const { ctx, apply, opened } = await reopenedReview();
+  const { html } = await render(opened, ctx);
+  expect(html).toContain("mine@example.org");
+  expect(html).toContain("latest@example.org");
+  expect(html).toContain('href="#contact-email-0"');
+  expect(apply(opened, { _tag: "Stage" }).model.conflict?.staged).toBeNull();
+  const typed = Contacts.update(
+    opened,
+    Contacts.Message.ChangedEditorField({ field: "note", value: "Still typing" }),
+    ctx,
+  );
+  expect(typed.commands).toBeUndefined();
+  const selected = apply(typed.model, { _tag: "Choose", key: "billingEmails", latest: true });
+  const staged = apply(selected.model, { _tag: "Stage" });
+  expect(staged.model.editor).toMatchObject({
+    phone: "123",
+    billingEmails: ["latest@example.org"],
+    note: "Still typing",
+  });
+  const saving = apply(staged.model, { _tag: "Submit" });
+  const resolved: unknown[] = [];
+  const settled = await run(saving.commands?.[0], {
+    ...reviewStore,
+    resolve: (_scope, _intent, revision, edit) =>
+      Effect.sync(() => {
+        resolved.push({ revision, payload: edit?.payload });
+      }),
+  });
+  expect(resolved).toEqual([{ revision: 4, payload: { phone: "123", note: "Still typing" } }]);
+  expect(Contacts.update(saving.model, settled, ctx).outMessage?._tag).toBe("Navigate");
+});
+
+test("review later keeps the intent, stale replies from another account are ignored and a second tab can clear it", async () => {
+  const { ctx, apply, opened, read } = await reopenedReview();
+  const later = apply(opened, { _tag: "Toggle" });
+  expect(later.commands).toBeUndefined();
+  expect((await render(later.model, ctx)).html).not.toContain("mine@example.org");
+  const cleared = apply(later.model, { _tag: "Read", review: null, failure: null });
+  expect(cleared.model.conflict).toBeUndefined();
+  expect(
+    apply(cleared.model, { _tag: "Read", review: { ...read, userId: "different" }, failure: null })
+      .model.conflict,
+  ).toBeUndefined();
+  const signedOut = { ...ctx, session: { _tag: "Anonymous" as const } };
+  expect((await render(opened, signedOut)).html).not.toContain("mine@example.org");
+  expect(Arr.some(Contacts.subscriptions(signedOut, opened), (w) => w.name === "edit-review")).toBe(
+    false,
+  );
+});
+
+test("the outbox watcher ignores cache writes and refreshes after a second tab resolves the head", async () => {
+  serve([DEMO_WORKSPACE]);
+  const { ctx, model } = submitted(CONTACT_ID);
+  const [watch] = Contacts.subscriptions(ctx, model);
+  if (watch === undefined) throw new Error("Missing watcher");
+  const scope = reviewIntent.scope;
+  let reads = 0;
+  const messages = await Effect.runPromise(
+    watch.stream.pipe(
+      Stream.runCollect,
+      Effect.provide(
+        testLocalStore({
+          ...reviewStore,
+          changes: Stream.make(
+            { _tag: "Cache" as const, scope, collections: ["contacts" as const] },
+            { _tag: "Outbox" as const, scope },
+          ),
+          outbox: () => Effect.sync(() => (++reads === 1 ? [reviewIntent] : [])),
+        }),
+      ),
+    ),
+  );
+  expect(reads).toBe(2);
+  const [first, second] = messages;
+  if (first === undefined || second === undefined) throw new Error("Missing update");
+  const opened = Contacts.update(model, first, ctx);
+  expect(opened.model.conflict?.review?.intentId).toBe(reviewIntent.id);
+  expect(Contacts.update(opened.model, second, ctx).model.conflict).toBeUndefined();
+});
+
+test("loss of write access during review hides both comparison and staged fields", async () => {
+  const { ctx, apply, opened } = await reopenedReview();
+  const chosen = apply(opened, { _tag: "Choose", key: "billingEmails", latest: false });
+  const staged = apply(chosen.model, { _tag: "Stage" });
+  const saving = apply(staged.model, { _tag: "Submit" });
+  restoreFetch();
+  serve([{ ...DEMO_WORKSPACE, role: "accountant" }]);
+  const settled = await run(saving.commands?.[0], reviewStore);
+  const denied = Contacts.update(saving.model, settled, ctx);
+  expect(denied.model.conflict?.failure?.tag).toBe("Forbidden");
+  expect((await render(denied.model, ctx)).html).not.toContain("mine@example.org");
+});

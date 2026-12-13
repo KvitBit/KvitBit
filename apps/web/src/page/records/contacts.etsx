@@ -24,12 +24,15 @@ import { Format, I18n, ViewModels } from "@kvitbit/ui-port";
 import { Autosave, type AutosaveInput, importCopy } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
+import * as Rec from "effect/Record";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
+import * as Struct from "effect/Struct";
 import { cachedGet, cachedList, Failure, queuedWrite, request } from "../../app/api";
 import {
   AutosaveModel,
@@ -40,6 +43,8 @@ import {
 } from "../../app/autosave";
 import { AutosaveStatus } from "../../app/autosave-view.etsx";
 import type { PageCommand } from "../../app/commands";
+import { EditReviewFlow, ReviewAction, ReviewState } from "../../app/edit-review";
+import { InlineReview } from "../../app/edit-review.etsx";
 import { copy, textOf, translator } from "../../app/i18n";
 import { Intent_ } from "../../app/intent";
 import { localCacheChanges } from "../../app/local-cache-subscription";
@@ -53,6 +58,7 @@ import {
 } from "../../app/page";
 import { PendingEdit, pendingCreates, pendingFor, pendingLabels } from "../../app/pending";
 import * as Remote from "../../app/remote";
+import { applyFormChanges, encodeForm } from "../../app/review-form";
 import { href } from "../../app/routing";
 import type { Markup } from "../../ui/html";
 import { Icon } from "../../ui/icons.etsx";
@@ -546,6 +552,9 @@ const initialAddressBook: typeof AddressBookState.Type = {
 };
 
 export const Model = Schema.Struct({
+  conflict: Schema.optional(ReviewState),
+  reviewEpoch: Schema.optionalKey(Schema.Int),
+  reviewBaseline: Schema.optional(ContactEditor),
   route: Route,
   search: Schema.String,
   roleFilter: Schema.NullOr(Schema.Literals(["customer", "supplier"])),
@@ -567,6 +576,7 @@ export const Model = Schema.Struct({
 export type Model = typeof Model.Type;
 
 export const Message = UiSchema.TaggedEnum({
+  ReviewEdit: { action: ReviewAction },
   OpenedAddressBooks: {},
   LoadedAddressBooks: { books: Schema.Array(BookChoice) },
   RequestedCards: { bookId: Schema.String, append: Schema.Boolean },
@@ -917,6 +927,100 @@ const buildContactPayload = (ed: ContactEditor): ContactInput => {
   });
 };
 
+const contactReviewMessage = (action: ReviewAction): Message => Message.ReviewEdit({ action });
+
+const contactFields = new Map([
+  ["identity", "name"],
+  ["roles", "role-customer"],
+  ["billingEmails", "email-0"],
+  ["billing", "def-currency"],
+  ["language", "def-language"],
+  ["defaultNote", "def-note"],
+  ["reminderPolicy", "def-reminders"],
+  ["emailTexts", "def-email-doc-subject"],
+]);
+const contactField = (key: string) => `contact-${contactFields.get(key) ?? key}`;
+
+const reviewEditor = (ed: ContactEditor, candidate: Schema.Json) => {
+  if (!Schema.is(Schema.JsonObject)(candidate)) return undefined;
+  const decoded = Option.getOrUndefined(Schema.decodeOption(ContactInput)(candidate));
+  if (decoded === undefined) return undefined;
+  const normalized = normalizeContact({
+    ...decoded,
+    id: ed.id,
+    revision: ed.revision ?? 1,
+    defaults: decoded.defaults ?? {},
+  });
+  return editorFromContact(normalized, ed.requestKey);
+};
+
+const encodeContact = encodeForm(ContactInput);
+const contactPayload = (ed: ContactEditor, candidate: Schema.Json) => {
+  const start = reviewEditor(ed, candidate);
+  if (
+    start === undefined ||
+    !Schema.is(Schema.JsonObject)(candidate) ||
+    Str.trim(ed.name) === "" ||
+    !(ed.isCustomer || ed.isSupplier)
+  )
+    return undefined;
+  const before = encodeContact(buildContactPayload(start));
+  const after = encodeContact(buildContactPayload(ed));
+  return before !== undefined && after !== undefined
+    ? applyFormChanges(candidate)(before, after)
+    : undefined;
+};
+
+const stageContact = (
+  model: Model,
+  next: Model,
+  candidate: Schema.Json,
+): PageReturn<Model, Message> => {
+  const ed = model.editor;
+  if (ed === null) return { model };
+  const proposed = reviewEditor(ed, candidate);
+  if (proposed === undefined) return { model };
+  const baseline = model.reviewBaseline;
+  const changed =
+    baseline !== undefined
+      ? Rec.fromEntries(
+          Arr.map(
+            Arr.filter(Struct.keys(ed), (key) => !Equal.equals(ed[key], baseline[key])),
+            (key) => [key, ed[key]],
+          ),
+        )
+      : {};
+  return {
+    model: {
+      ...next,
+      reviewBaseline: proposed,
+      editor: { ...proposed, ...changed, requestKey: ed.requestKey, error: null, saving: false },
+    },
+  };
+};
+
+const contactReview = (
+  model: Model,
+  ctx: PageContext,
+  action: ReviewAction,
+): PageReturn<Model, Message> => {
+  const ed = model.editor;
+  if (ed === null || ed.id === null || !canWrite(ctx)) return { model };
+  const id = ContactId.make(ed.id);
+  return EditReviewFlow.update<Model, Message>(model, action, ctx, {
+    kind: "contacts.update",
+    id,
+    schema: Message,
+    message: contactReviewMessage,
+    stage: (next, candidate) => stageContact(model, next, candidate),
+    payload: (candidate) => contactPayload(ed, candidate),
+    done: () => ({
+      model: { ...model, conflict: undefined },
+      outMessage: Intent_.navigate(href({ _tag: "Contact", ws: model.route.ws, id, mode: "view" })),
+    }),
+  });
+};
+
 const saveHandlers = {
   confirmed: (raw: ContactView): Message =>
     Message.SavedContact({ contact: normalizeContact(raw) }),
@@ -1017,7 +1121,8 @@ const editContact = (
   wsId: string | undefined,
   input: AutosaveInput,
 ): PageReturn<Model, Message> => {
-  if (nextEd.id === null || wsId === undefined) return { model: { ...model, editor: nextEd } };
+  if (model.conflict !== undefined || nextEd.id === null || wsId === undefined)
+    return { model: { ...model, editor: nextEd } };
   const step = Autosave.edit(nextEd.autosave, input);
   const updated: ContactEditor = { ...nextEd, autosave: step.state };
   return {
@@ -1063,12 +1168,15 @@ const emptyEditor = (): ContactEditor => ({
   autosave: Autosave.init(),
 });
 
-const editorFromContact = (c: ContactRecord): ContactEditor => {
+const editorFromContact = (
+  c: ContactRecord,
+  requestKey = newIdempotencyKey("cnt"),
+): ContactEditor => {
   const rp = c.defaults.reminderPolicy ?? { mode: "inherit" as const };
   return {
     id: c.id,
     revision: c.revision,
-    requestKey: newIdempotencyKey("cnt"),
+    requestKey,
     icoLookup: textOrEmpty(c.ico),
     aresBusy: false,
     aresSeq: 0,
@@ -1287,8 +1395,10 @@ const handleLoadedContactDetail = (
     shouldEdit &&
     existing !== null &&
     existing.id === contact.id &&
-    existing.autosave.status._tag !== "Stale"
+    (model.conflict !== undefined || existing.autosave.status._tag !== "Stale")
   ) {
+    if (model.conflict !== undefined)
+      return { model: { ...model, detail: nextDetail, pending: nextPending } };
     const step = Autosave.pendingChanged(existing.autosave, contactGate(existing, nextPending));
     const nextEd: ContactEditor = { ...existing, autosave: step.state };
     return {
@@ -1305,6 +1415,7 @@ const handleLoadedContactDetail = (
       detail: nextDetail,
       pending: nextPending,
       editor: shouldEdit ? editorFromContact(contact) : model.editor,
+      reviewBaseline: shouldEdit ? editorFromContact(contact) : model.reviewBaseline,
     },
   };
 };
@@ -1539,7 +1650,11 @@ const applyContactAutosaveStep = (
 ): PageReturn<Model, Message> => {
   const nextEd: ContactEditor = { ...ed, autosave: step.state };
   return {
-    model: { ...model, editor: nextEd },
+    model: {
+      ...model,
+      editor: nextEd,
+      reviewBaseline: step.directive._tag === "Write" ? nextEd : model.reviewBaseline,
+    },
     commands: autosaveCommands(step.directive, contactAutosaveRun(wsId, nextEd)),
   };
 };
@@ -1658,7 +1773,7 @@ const contactSaveHandlers = (
       }
       const nextEd: ContactEditor = { ...model.editor, saving: true, error: null };
       return {
-        model: { ...model, editor: nextEd },
+        model: { ...model, editor: nextEd, reviewBaseline: nextEd },
         commands: [saveContactCommand(wsId, nextEd)],
       };
     },
@@ -2009,6 +2124,16 @@ const cacheChangeHandlers = (model: Model, route: Route, workspaceId: string | u
       refreshContactsAfterCacheChange(model, route, workspaceId, collection),
   }) satisfies Partial<UpdateHandlers>;
 
+const blockedDuringReview = new Set([
+  "AutosaveDue",
+  "BlurredEditor",
+  "ClickedReloadAutosave",
+  "ClickedRetryAutosave",
+  "SubmittedEditor",
+  "ClickedLookupAres",
+  "LoadedAresLookup",
+]);
+
 export const update: {
   (message: Message, ctx: PageContext): (model: Model) => PageReturn<Model, Message>;
   (model: Model, message: Message, ctx: PageContext): PageReturn<Model, Message>;
@@ -2017,7 +2142,10 @@ export const update: {
   const route = model.route;
   const wsId = ctx.workspace?.id;
 
+  if (model.conflict?.saving === true && message._tag !== "ReviewEdit") return { model };
+  if (model.conflict !== undefined && blockedDuringReview.has(message._tag)) return { model };
   return Message.match(message, {
+    ReviewEdit: ({ action }) => contactReview(model, ctx, action),
     ...cacheChangeHandlers(model, route, wsId),
     ...contactListHandlers(model, wsId),
     ...addressBookBrowseHandlers(model, ctx),
@@ -2031,7 +2159,8 @@ export const update: {
   } satisfies UpdateHandlers);
 });
 
-export const subscriptions = ({ route, workspace }: PageContext) => {
+const subscriptionsImpl = (ctx: PageContext, model: Model) => {
+  const { route, workspace } = ctx;
   if (workspace === null) return [];
   const collections =
     route._tag === "Contacts"
@@ -2039,17 +2168,31 @@ export const subscriptions = ({ route, workspace }: PageContext) => {
       : route._tag === "Contact" && route.id !== "new"
         ? (["contacts", "documents", "expenses"] as const)
         : ([] as const);
-  return Arr.map(collections, (collection) =>
-    Subscription.make(
-      `contacts-cache-${collection}`,
-      [workspace.id, collection] as const,
-      ([workspaceId, changedCollection]) =>
-        Stream.map(localCacheChanges(workspaceId, [changedCollection]), () =>
-          Message.CacheChanged({ collection: changedCollection }),
-        ),
+  return [
+    ...EditReviewFlow.subscriptions(
+      ctx,
+      "contacts.update",
+      canWrite(ctx) ? (model?.editor?.id ?? undefined) : undefined,
+      model?.reviewEpoch ?? 0,
+      contactReviewMessage,
     ),
-  );
+    ...Arr.map(collections, (collection) =>
+      Subscription.make(
+        `contacts-cache-${collection}`,
+        [workspace.id, collection] as const,
+        ([workspaceId, changedCollection]) =>
+          Stream.map(localCacheChanges(workspaceId, [changedCollection]), () =>
+            Message.CacheChanged({ collection: changedCollection }),
+          ),
+      ),
+    ),
+  ];
 };
+
+export const subscriptions: {
+  (model: Model): (ctx: PageContext) => ReturnType<typeof subscriptionsImpl>;
+  (ctx: PageContext, model: Model): ReturnType<typeof subscriptionsImpl>;
+} = Fn.dual(2, subscriptionsImpl);
 
 export const title: {
   (ctx: PageContext): (model: Model) => string;
@@ -2799,6 +2942,75 @@ const viewContactEditBilling = (
   </div>
 );
 
+const contactEditorHeading = (
+  model: Model,
+  ctx: PageContext,
+  send: Send<Message>,
+  tr: ReturnType<typeof translator>,
+  route: Extract<Route, { _tag: "Contact" }>,
+  ed: ContactEditor,
+) => {
+  const isCreate = route.id === "new";
+  return (
+    <div class={ui.stack}>
+      <PageHeader
+        title={
+          isCreate
+            ? tr.t("contacts.list.new")
+            : ed.name === ""
+              ? tr.t("contacts.editor.title")
+              : ed.name
+        }
+        eyebrow={
+          <LinkButton
+            label={tLocal(ctx.locale, "backToList")}
+            href={
+              isCreate
+                ? href({ _tag: "Contacts", ws: route.ws, query: {} })
+                : href({ _tag: "Contact", ws: route.ws, id: route.id, mode: "view" })
+            }
+            variant={"ghost"}
+            small={true}
+          />
+        }
+        actions={
+          isCreate
+            ? [
+                <Button
+                  label={tr.t("common.action.create")}
+                  variant={"primary"}
+                  busy={ed.saving}
+                  onClick={send(Message.SubmittedEditor())}
+                />,
+              ]
+            : model.conflict !== undefined
+              ? []
+              : [
+                  <AutosaveStatus
+                    locale={ctx.locale}
+                    state={ed.autosave}
+                    onRetry={send(Message.ClickedRetryAutosave())}
+                    onReload={send(Message.ClickedReloadAutosave())}
+                  />,
+                ]
+        }
+      />
+      {model.conflict !== undefined && canWrite(ctx) && (
+        <InlineReview
+          ctx={ctx}
+          state={model.conflict}
+          act={(action) => send(contactReviewMessage(action))}
+          field={contactField}
+          ready={
+            model.conflict.staged !== null &&
+            contactPayload(ed, model.conflict.staged) !== undefined
+          }
+        />
+      )}
+    </div>
+  );
+};
+
 const viewContactEditor = (
   model: Model,
   ctx: PageContext,
@@ -2807,6 +3019,21 @@ const viewContactEditor = (
   route: Extract<Route, { _tag: "Contact" }>,
 ): Markup => {
   const ed = model.editor;
+  if (
+    model.conflict !== undefined &&
+    (!canWrite(ctx) || EditReviewFlow.denied(model.conflict, ctx))
+  )
+    return (
+      <Page>
+        <Banner text={tr.t("error.forbidden")} tone="error" />
+      </Page>
+    );
+  if (model.detail._tag === "Failed" && ed === null)
+    return (
+      <Page>
+        <Banner text={textOf(tr, model.detail.failure.text)} tone="error" />
+      </Page>
+    );
   if (ed === null) {
     return (
       <Page>
@@ -2843,46 +3070,7 @@ const viewContactEditor = (
 
   return (
     <Page>
-      <PageHeader
-        title={
-          isCreate
-            ? tr.t("contacts.list.new")
-            : ed.name === ""
-              ? tr.t("contacts.editor.title")
-              : ed.name
-        }
-        eyebrow={
-          <LinkButton
-            label={tLocal(ctx.locale, "backToList")}
-            href={
-              isCreate
-                ? href({ _tag: "Contacts", ws: route.ws, query: {} })
-                : href({ _tag: "Contact", ws: route.ws, id: route.id, mode: "view" })
-            }
-            variant={"ghost"}
-            small={true}
-          />
-        }
-        actions={
-          isCreate
-            ? [
-                <Button
-                  label={tr.t("common.action.create")}
-                  variant={"primary"}
-                  busy={ed.saving}
-                  onClick={send(Message.SubmittedEditor())}
-                />,
-              ]
-            : [
-                <AutosaveStatus
-                  locale={ctx.locale}
-                  state={ed.autosave}
-                  onRetry={send(Message.ClickedRetryAutosave())}
-                  onReload={send(Message.ClickedReloadAutosave())}
-                />,
-              ]
-        }
-      />
+      {contactEditorHeading(model, ctx, send, tr, route, ed)}
       <Card>
         <CardTitle title={"ARES"} />
         <p class={cn(ui.small, ui.muted)}>{tr.t("contacts.editor.icoFirst")}</p>
@@ -2897,6 +3085,7 @@ const viewContactEditor = (
           action={
             <Button
               label={tr.t("contacts.editor.lookup")}
+              disabled={model.conflict !== undefined}
               busy={ed.aresBusy}
               onClick={send(Message.ClickedLookupAres())}
             />
@@ -2914,19 +3103,26 @@ const viewContactEditor = (
           return isCreate ? withSubmit : withSubmit.on("focusout", send(Message.BlurredEditor()));
         }}
       >
-        {ed.error !== null && <Banner text={ed.error} tone={"error"} />}
-        {viewContactEditParticulars(ctx, send, tr, ed, pasteAddress)}
-        <Card>
-          <details data-testid="contact-advanced-overrides">
-            <summary class="cursor-pointer rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
-              <span class="font-semibold">{tLocal(ctx.locale, "advancedOverrides")}</span>
-              <span class={cn(ui.small, ui.muted, "block")}>
-                {tr.t("contacts.editor.defaults.intro")}
-              </span>
-            </summary>
-            {viewContactEditBilling(ctx, send, tr, ed)}
-          </details>
-        </Card>
+        <fieldset
+          class="m-0 grid min-w-0 gap-4 border-0 p-0"
+          disabled={model.conflict?.saving === true}
+        >
+          {ed.error !== null && model.conflict === undefined && (
+            <Banner text={ed.error} tone={"error"} />
+          )}
+          {viewContactEditParticulars(ctx, send, tr, ed, pasteAddress)}
+          <Card>
+            <details data-testid="contact-advanced-overrides">
+              <summary class="cursor-pointer rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+                <span class="font-semibold">{tLocal(ctx.locale, "advancedOverrides")}</span>
+                <span class={cn(ui.small, ui.muted, "block")}>
+                  {tr.t("contacts.editor.defaults.intro")}
+                </span>
+              </summary>
+              {viewContactEditBilling(ctx, send, tr, ed)}
+            </details>
+          </Card>
+        </fieldset>
       </form>
     </Page>
   );

@@ -3,18 +3,22 @@
  * list of edits waiting on the user, and the sign-out consent when unsynced edits would be lost.
  * State and Commands live in app/sync.ts; these views render it and send Messages.
  */
+import { ContactId, DocumentId } from "@kvitbit/domain";
 import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
 import { I18n } from "@kvitbit/ui-port";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import type { Markup } from "../ui/html";
 import { Icon } from "../ui/icons.etsx";
-import { ActionButton, Button, Dialog } from "../ui/kit.etsx";
+import { ActionButton, Button, Dialog, LinkButton } from "../ui/kit.etsx";
 import { UiButton } from "../ui/sdk";
 import { copy } from "./i18n";
 import type { PageContext } from "./page";
 import type { Locale } from "./prefs";
+import { reviewCopy } from "./review-copy";
 import { Message, type Model, type SyncIntent } from "./root";
+import { href } from "./routing";
 
 interface Props {
   readonly model: Model;
@@ -180,7 +184,11 @@ const statusLine = (model: Model, locale: Locale): string | null => {
 };
 
 const stateLabel = (intent: SyncIntent, locale: Locale): string => {
-  if (intent.comparison !== undefined)
+  if (
+    intent.comparison !== undefined ||
+    (intent.state === "Stale" &&
+      (intent.kind === "contacts.update" || intent.kind === "documents.editDraft"))
+  )
     return I18n.translator(locale).t("error.staleRevision.title");
   switch (intent.state) {
     case "Stale":
@@ -234,12 +242,51 @@ const rowLabel = (model: Model, intent: SyncIntent, locale: Locale) => {
   return intent.targetId === null ? title : `${title} · ${intent.targetId}`;
 };
 
+const reviewPath = (model: Model, intent: SyncIntent) => {
+  const { scope, kind, targetId } = intent;
+  if (
+    intent.state !== "Stale" ||
+    scope._tag !== "Workspace" ||
+    model.session._tag !== "SignedIn" ||
+    model.sync.status.needsSession
+  )
+    return undefined;
+  const workspace = Option.getOrUndefined(
+    Arr.findFirst(model.session.workspaces, (w) => w.id === scope.workspaceId),
+  );
+  if (workspace === undefined || workspace.closed || workspace.role === "accountant")
+    return undefined;
+  const ws = workspace.slug;
+  if (kind === "contacts.update" && Schema.is(ContactId)(targetId))
+    return href({ _tag: "Contact", ws, id: targetId, mode: "edit" });
+  if (kind === "documents.editDraft" && Schema.is(DocumentId)(targetId))
+    return href({ _tag: "DocumentEdit", ws, id: targetId });
+  return undefined;
+};
+
+const ReviewLink = ({
+  model,
+  intent,
+  ctx,
+}: Pick<Props, "model" | "ctx"> & { intent: SyncIntent }) => {
+  const path = reviewPath(model, intent);
+  if (
+    path === undefined ||
+    Option.getOrUndefined(
+      Arr.findFirst(model.sync.intents, (row) => reviewPath(model, row) === path),
+    )?.intentId !== intent.intentId
+  )
+    return null;
+  return <LinkButton label={reviewCopy.text(ctx.locale, "open")} href={path} small={true} />;
+};
+
 const IntentRow = ({ model, intent, ctx, send }: { intent: SyncIntent } & Props): Markup => (
   <li class="flex flex-col gap-1.5 border-b border-outline-variant py-2 last:border-b-0">
     <span class="text-sm font-medium break-all">{rowLabel(model, intent, ctx.locale)}</span>
     <span class="text-xs text-on-surface-variant">{stateLabel(intent, ctx.locale)}</span>
     {intent.comparison !== undefined && Comparison(intent.comparison, ctx.locale)}
-    <span class="flex gap-2">
+    <span class="flex flex-wrap gap-2">
+      <ReviewLink model={model} intent={intent} ctx={ctx} />
       {(intent.state === "Blocked" || intent.comparison?.canRetry === true) &&
         Button({
           label: text(ctx.locale, "resolve"),

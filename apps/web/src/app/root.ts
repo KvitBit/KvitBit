@@ -57,6 +57,7 @@ export const IntentStateTag = Schema.Literals([
 export const SyncIntent = Schema.Struct({
   scope: SyncScope,
   intentId: Schema.String,
+  previousKey: Schema.optionalKey(Schema.String),
   kind: IntentKind,
   comparison: Schema.optionalKey(TemplateConflict),
   state: IntentStateTag,

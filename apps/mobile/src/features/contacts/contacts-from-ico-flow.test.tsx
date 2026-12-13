@@ -90,6 +90,7 @@ beforeAll(() => {
         await pending.promise;
         return Response.json(created);
       }
+      if (Str.endsWith("/workspaces")(url.pathname)) return Response.json([workspace]);
       if (Str.endsWith("/changes")(url.pathname))
         return Response.json({ changes: [], nextCursor: "0", hasMore: false, tag: "feed-v1" });
       if (Str.endsWith(`/contacts/${createdId}`)(url.pathname)) {

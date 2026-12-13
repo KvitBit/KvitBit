@@ -22,8 +22,11 @@ import {
 } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { AutosaveStatus } from "../shared/autosave-status";
+import { useEditReview } from "../shared/edit-model";
+import { InlineReview } from "../shared/edit-review";
 import { useAutosave } from "../shared/use-autosave";
 import { useConflictReload } from "../shared/use-conflict-reload";
+import { draftEdits, reviewTotals } from "./draft-review";
 import { useEditorCalculation, useEditorFx, useEditorServerPreview } from "./editor-calculation";
 import { TemplateImportScreen } from "./editor-from-template";
 import { EditorLinesSection } from "./editor-lines";
@@ -129,14 +132,28 @@ function useDocumentEditor(props: DocumentEditorProps) {
     canSubmit,
   });
 
+  const conflict = useEditReview({
+    workspaceId: workspace.id,
+    kind: "documents.editDraft",
+    draft: form.draft,
+    id: props.mode === "edit" ? props.documentId : (controls.savedDoc.current?.id ?? null),
+  });
+  const attempted = useRef<EditorDraft | null>(null);
+  if (attempted.current === null && form.draft !== null) attempted.current = form.draft;
   const isIssued = references.originalDoc?.status === "issued";
   const isLocked = references.originalDoc?.locked === true;
   const autosave = useDocumentAutosave({
     draft: form.draft,
     userEditVersion: form.userEditVersion,
     validation: calculation.validation,
-    writes,
-    canSubmit,
+    writes: {
+      autosaveWrite: (draft, current) => {
+        if (conflict.active) return Effect.succeed({ _tag: "Stale" });
+        attempted.current = draft;
+        return writes.autosaveWrite(draft, current);
+      },
+    },
+    canSubmit: canSubmit && !conflict.active,
     isIssued,
     isLocked,
   });
@@ -160,6 +177,9 @@ function useDocumentEditor(props: DocumentEditorProps) {
     writes,
     autosave,
     handleReload,
+    conflict,
+    attempted,
+    i18n,
     canSubmit,
     workspace,
     t: i18n.t,
@@ -292,7 +312,11 @@ export function DocumentEditorScreen(props: DocumentEditorProps) {
       editor.references.templateContactRemote.state._tag === "Failed"
     );
   const showFooter =
-    editor.form.draft !== null && !isLocked && editor.controls.pendingCheckpoint === null;
+    !editor.conflict.waiting &&
+    editor.conflict.review === null &&
+    editor.form.draft !== null &&
+    !isLocked &&
+    editor.controls.pendingCheckpoint === null;
 
   return (
     <Screen
@@ -563,6 +587,16 @@ function EditorForm({
   const fields = { draft, setDraft, isLocked };
   return (
     <View className="gap-4">
+      <InlineReview
+        conflict={editor.conflict}
+        edits={
+          editor.conflict.review !== null && calculation.validation?.hasErrors === false
+            ? draftEdits({ draft, baseline: editor.attempted.current ?? draft })
+            : null
+        }
+        preview={(payload) => reviewTotals({ payload, draft, references, i18n: editor.i18n })}
+        onResolved={editor.handleReload}
+      />
       <EditorBanners
         editor={editor}
         isLocked={isLocked}

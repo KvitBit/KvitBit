@@ -51,6 +51,7 @@ interface ContactEditorViewProps {
   readonly serverIssues: ReadonlyArray<FieldIssue>;
   readonly bannerError: string | null;
   readonly staleRevision: boolean;
+  readonly review?: import("react").ReactNode;
   readonly duplicateIco: boolean;
   readonly onReloadLatest: () => void;
   readonly onOpenContactsSearch: () => void;
@@ -84,6 +85,7 @@ export function ContactEditorView(props: ContactEditorViewProps) {
 
   return (
     <View className="gap-4">
+      {props.review}
       <ContactEditorNotices {...props} />
       <ContactCountry {...fields} country={country} />
       <ContactRegistryFields {...fields} {...props} czech={czech} />

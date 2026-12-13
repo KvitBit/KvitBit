@@ -414,7 +414,7 @@ describe("sync status", () => {
     ]);
   });
 
-  test("Stale rows offer only discard; Blocked rows also offer a retry", async () => {
+  test("Stale contact rows link to review and offer discard; Blocked rows also offer a retry", async () => {
     const row = (state: SyncIntent["state"]): SyncIntent => ({
       scope: { _tag: "Workspace", workspaceId: DEMO_WORKSPACE.id },
       intentId: state,
@@ -429,6 +429,7 @@ describe("sync status", () => {
       sync: { ...base.sync, status, panelOpen: true, intents: [row("Stale"), row("Blocked")] },
     };
     const html = await renderHtml((send) => SyncIndicator({ model, ctx, send }));
+    expect(html).toContain(`href="/w/${WS}/contacts/${CONTACT.id}?mode=edit"`);
     expect(Str.split(html, ">Discard<")).toHaveLength(3);
     expect(Str.split(html, ">Try again<")).toHaveLength(2);
     expect(html).not.toContain('data-slot="sync-hidden"');

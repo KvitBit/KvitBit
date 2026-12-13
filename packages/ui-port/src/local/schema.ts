@@ -177,6 +177,8 @@ export const Intent = Schema.Struct({
   requestKey: Schema.String,
   /** For updates: the revision to send in `If-Match`; `null` until the intent before it confirms. */
   expectedRevision: Schema.NullOr(NonNegativeInt),
+  /** Confirmed edit evidence, only when its revision matches the editor. */
+  base: Schema.optionalKey(Schema.Json),
   payload: Schema.Json,
   attempts: NonNegativeInt,
   firstSentAt: Schema.NullOr(EpochMillis),
