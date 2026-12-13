@@ -79,6 +79,8 @@ Found by check 4 at `77a5bb7`, fixed in `2fa0670`. `compose.ts` stored a Final I
 
 ## Coverage record
 
+- At `25ce70cdf` for #715. The advance-chain property and rounding and numbering checks remain in sync. The additional Proforma revision tracks changes to credited deductions without altering bucket or rounding arithmetic.
+
 - At `59d350765` for #715. The advance-chain property and rounding and numbering checks remain in sync. The preview carries the Proforma revision and the conditional check precedes composition and number allocation. Deduction and rounding rules are unchanged.
 
 - Sync commit: `51f978db` (in sync: the advance-chain harness only adds `ContactsRepoMemory` to the `ReportsSourceLive` layer, which now reads supplier Contacts for Expenses; the harness records no Expenses, so no read changes; 10 tests pass on Bun 1.4.4). Before:

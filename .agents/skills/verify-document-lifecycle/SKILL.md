@@ -90,6 +90,8 @@ Mutant `no-proforma-lock` (the PTD's Proforma read without its lock) breaks `Ded
 
 ## Coverage record
 
+- At `25ce70cdf` for #715. The model, mutants and replay remain in sync. Correction and cancellation can refuse a stale request before the modeled transition. A Payment Tax Document credit advances the Proforma revision to invalidate deductions. Removing the revision changes in a disposable copy failed the partial-credit and both stale Final Invoice preview regressions.
+
 - At `59d350765` for #715. The model, mutants and replay remain in sync. Conditional Final Invoice issuance can now stop before the modeled transition if the locked Proforma has changed. Removing this check in a disposable copy made the extra-advance regression issue an invoice from a stale preview.
 
 - In sync at `8d48ac12a` for the model and replay. A supplied payment target revision can refuse the operation under lock before any modeled transition. The existing unconditional transitions and bounds are unchanged. Refusing unconditional payments in a disposable copy broke the Proforma payment and removal replay. HTTP tests cover stale tags and same-key replay separately.

@@ -160,7 +160,7 @@
       "skill": "verify-document-lifecycle",
       "tier": 1,
       "kind": "tlc",
-      "syncCommit": "59d350765",
+      "syncCommit": "25ce70cdf",
       "spec": "formal/lifecycle/DocumentLifecycle.tla",
       "config": "formal/lifecycle/DocumentLifecycle.cfg",
       "wideConfig": "formal/lifecycle/DocumentLifecycle_wide.cfg",
@@ -295,7 +295,7 @@
         },
         {
           "path": "packages/core/src/modules/documents/lifecycle.ts",
-          "sha256": "d6ea6fa8423c75dd87cdfc874b5d016e98450ce8269d24402cbe55e159d324e0"
+          "sha256": "0f78afce37030950bc9c2fdcff162d61eb5683062d063bbf7ab38d73eb41550f"
         },
         {
           "path": "packages/core/src/modules/documents/final.ts",
@@ -303,11 +303,11 @@
         },
         {
           "path": "packages/core/src/modules/documents/corrections.ts",
-          "sha256": "6707005319499584ee78832eff2a63f22552eab0fe5312bc121961131cd454ae"
+          "sha256": "db654043cc58fa8d9de70de0a1522eb9246a4c6d9674ee5704c04a26fd3aac4e"
         },
         {
           "path": "packages/core/src/modules/documents/credit.ts",
-          "sha256": "6f6a9ed80d33fa71592eb5f3d3f6447b369da023956af7bc58a97d76baaf9e15"
+          "sha256": "9944dd1e2788cdbb1f8684c3b1a8dc7417b6c3016a68048fa826b0559b98ca44"
         },
         {
           "path": "packages/core/src/modules/documents/payments.ts",
@@ -438,7 +438,7 @@
       "skill": "verify-document-lifecycle",
       "tier": 1,
       "kind": "replay",
-      "syncCommit": "59d350765",
+      "syncCommit": "25ce70cdf",
       "replay": ["formal/lifecycle/lifecycle.replay.test.ts"],
       "timeoutSeconds": 120,
       "coveredFiles": [
@@ -448,7 +448,7 @@
         },
         {
           "path": "packages/core/src/modules/documents/lifecycle.ts",
-          "sha256": "d6ea6fa8423c75dd87cdfc874b5d016e98450ce8269d24402cbe55e159d324e0"
+          "sha256": "0f78afce37030950bc9c2fdcff162d61eb5683062d063bbf7ab38d73eb41550f"
         },
         {
           "path": "packages/core/src/modules/documents/final.ts",
@@ -456,11 +456,11 @@
         },
         {
           "path": "packages/core/src/modules/documents/corrections.ts",
-          "sha256": "6707005319499584ee78832eff2a63f22552eab0fe5312bc121961131cd454ae"
+          "sha256": "db654043cc58fa8d9de70de0a1522eb9246a4c6d9674ee5704c04a26fd3aac4e"
         },
         {
           "path": "packages/core/src/modules/documents/credit.ts",
-          "sha256": "6f6a9ed80d33fa71592eb5f3d3f6447b369da023956af7bc58a97d76baaf9e15"
+          "sha256": "9944dd1e2788cdbb1f8684c3b1a8dc7417b6c3016a68048fa826b0559b98ca44"
         },
         {
           "path": "packages/core/src/modules/documents/payments.ts",
@@ -1658,7 +1658,7 @@
       "skill": "verify-numbering",
       "tier": 1,
       "kind": "tlc",
-      "syncCommit": "31f06a998",
+      "syncCommit": "25ce70cdf",
       "spec": "formal/numbering/Numbering.tla",
       "config": "formal/numbering/Numbering.cfg",
       "wideConfig": "formal/numbering/Numbering_wide.cfg",
@@ -1741,7 +1741,7 @@
         },
         {
           "path": "packages/core/src/modules/documents/lifecycle.ts",
-          "sha256": "d6ea6fa8423c75dd87cdfc874b5d016e98450ce8269d24402cbe55e159d324e0"
+          "sha256": "0f78afce37030950bc9c2fdcff162d61eb5683062d063bbf7ab38d73eb41550f"
         },
         {
           "path": "packages/core/src/modules/documents/service.ts",
@@ -1837,7 +1837,7 @@
       "skill": "verify-numbering",
       "tier": 1,
       "kind": "replay",
-      "syncCommit": "31f06a998",
+      "syncCommit": "25ce70cdf",
       "replay": ["formal/numbering/numbering.replay.test.ts"],
       "timeoutSeconds": 120,
       "coveredFiles": [
@@ -1859,7 +1859,7 @@
         },
         {
           "path": "packages/core/src/modules/documents/lifecycle.ts",
-          "sha256": "d6ea6fa8423c75dd87cdfc874b5d016e98450ce8269d24402cbe55e159d324e0"
+          "sha256": "0f78afce37030950bc9c2fdcff162d61eb5683062d063bbf7ab38d73eb41550f"
         },
         {
           "path": "packages/core/src/modules/documents/service.ts",
@@ -3737,7 +3737,7 @@
       "skill": "verify-auth-policy",
       "tier": 1,
       "kind": "exhaustive",
-      "syncCommit": "59d350765",
+      "syncCommit": "25ce70cdf",
       "command": "bun test --cwd packages/core ./test/policy/can.property.test.ts ./test/store.test.ts ./test/modules/contacts/contacts.test.ts",
       "coveredFiles": [
         {
@@ -3794,7 +3794,7 @@
         },
         {
           "path": "docs/design/http-mcp-contracts.md",
-          "sha256": "068d72436516ef906539bb77734dd1986934107d3ac1353c69340ea012d96ecc"
+          "sha256": "c48ea469f3430e4edf420076fc176e5e842ec41dfc3afe5337cce9e42f23e79b"
         }
       ],
       "guardedSymbols": [
@@ -4063,7 +4063,7 @@
       "skill": "verify-vat-numbering-math",
       "tier": 1,
       "kind": "property",
-      "syncCommit": "59d350765",
+      "syncCommit": "25ce70cdf",
       "command": "bun test --cwd packages/core ./test/engines/advance-chain.property.test.ts",
       "coveredFiles": [
         {
@@ -4080,11 +4080,11 @@
         },
         {
           "path": "packages/core/src/modules/documents/credit.ts",
-          "sha256": "6f6a9ed80d33fa71592eb5f3d3f6447b369da023956af7bc58a97d76baaf9e15"
+          "sha256": "9944dd1e2788cdbb1f8684c3b1a8dc7417b6c3016a68048fa826b0559b98ca44"
         },
         {
           "path": "packages/core/src/modules/documents/corrections.ts",
-          "sha256": "6707005319499584ee78832eff2a63f22552eab0fe5312bc121961131cd454ae"
+          "sha256": "db654043cc58fa8d9de70de0a1522eb9246a4c6d9674ee5704c04a26fd3aac4e"
         },
         {
           "path": "packages/core/src/modules/documents/payments.ts",

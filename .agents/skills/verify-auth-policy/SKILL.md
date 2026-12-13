@@ -88,6 +88,8 @@ When the policy or the spec changes on purpose: edit `SPEC`, `AREA_OF_NOUN`, `RE
 
 ## Coverage record
 
+- At `25ce70cdf` for #715. Standard and wide enumeration remain in sync. Optional correction and cancellation preconditions change no role, Action, scope or MCP mapping.
+
 - At `59d350765` for #715. Standard and wide enumeration remain in sync. The optional Final Invoice precondition changes no role, Action, scope or MCP mapping.
 
 - In sync at `8d48ac12a` for `auth-policy.can`. The optional payment precondition changes no role, Action, scope or MCP mapping. Both standard and wide enumeration passed.
