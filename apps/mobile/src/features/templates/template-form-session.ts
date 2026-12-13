@@ -119,14 +119,13 @@ export function useTemplateFormSession(loaded: TemplateViewData | null): Templat
   );
 
   useEffect(() => {
-    const base = baseRef.current;
-    if (loaded === null || olderRevision(base, loaded)) return;
-    if (base !== null && isDirty(dirtyRef.current)) {
-      if (loaded.revision > base.revision) setConflict(true);
+    if (loaded === null || loaded === baseLoaded || olderRevision(baseLoaded, loaded)) return;
+    if (baseLoaded !== null && isDirty(dirtyRef.current)) {
+      if (loaded.revision > baseLoaded.revision) setConflict(true);
       return;
     }
     hydrate(loaded);
-  }, [loaded, hydrate]);
+  }, [loaded, baseLoaded, hydrate]);
 
   const settleTemplate = useCallback(
     (template: TemplateViewData, settled: { readonly body: boolean; readonly schedule: boolean }) =>

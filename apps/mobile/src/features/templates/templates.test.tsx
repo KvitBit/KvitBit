@@ -454,6 +454,122 @@ describe("templates screens and API integration", () => {
     expect(controls()[0]?.getAttribute("testid")).toBe("template-apply");
   });
 
+  test("an older write acknowledgement preserves a newer synchronized template", async () => {
+    const local = {
+      ...activeTemplateWire,
+      name: "Local edit",
+      revision: 3,
+      input: { ...activeTemplateWire.input, name: "Local edit" },
+    };
+    const newer = {
+      ...local,
+      name: "Updated from another device",
+      revision: 4,
+      input: { ...local.input, name: "Updated from another device" },
+    };
+    const pendingWrite = Promise.withResolvers<void>();
+    let current = activeTemplateWire;
+    let writeRevision: string | null | undefined;
+    const delayedServer = Bun.serve({
+      port: 0,
+      fetch: async (req) => {
+        const url = new URL(req.url);
+        if (req.method === "PUT") {
+          writeRevision = req.headers.get("if-match");
+          current = local;
+          await pendingWrite.promise;
+          return Response.json(local);
+        }
+        if (Str.endsWith("/changes")(url.pathname))
+          return Response.json({
+            changes: [],
+            nextCursor: "0",
+            hasMore: false,
+            tag: "v1",
+            viewTag: "0",
+          });
+        if (Str.endsWith("/lookups")(url.pathname)) {
+          const tag = String(current.revision);
+          return Response.json({
+            ...(await lookupResponse({ templates: [current] }).json()),
+            templates:
+              url.searchParams.get("templates") === tag
+                ? { _tag: "Current" }
+                : { _tag: "Fresh", tag, value: [current] },
+          });
+        }
+        return Response.json({ items: [], nextCursor: null });
+      },
+    });
+    const api = makeSessionApiRunner({
+      origin: delayedServer.url.origin,
+      credentials: sessionCookie,
+      acceptLanguage: () => "en",
+      userId: "template-test-owner",
+    });
+    const field = () => root.container().querySelector('[testid="template-name"]');
+    const apply = () => root.container().querySelector('[testid="template-apply"]');
+    const conflict = () => Str.includes("Someone else changed")(root.container().textContent ?? "");
+    const overlay = recordedOverlay();
+    try {
+      await api.store((store) => store.lookup({ kind: "templates", workspaceId: WS_ID }));
+      await api.session((session) => session.sync(WS_ID));
+      await root.render(
+        <ApiContext.Provider value={api}>
+          <SessionContext.Provider value={templateTestSession(delayedServer.url.origin)}>
+            <TestProviders overlay={overlay}>
+              <WorkspaceProvider
+                workspace={WORKSPACE}
+                workspaces={[WORKSPACE]}
+                reload={() => undefined}
+              >
+                <TemplateDetailScreen id={TPL_1} />
+              </WorkspaceProvider>
+            </TestProviders>
+          </SessionContext.Provider>
+        </ApiContext.Provider>,
+      );
+      await waitForRender({
+        check: () => field()?.getAttribute("value") === activeTemplateWire.name,
+        attempts: 150,
+        label: "initial value",
+      });
+      await act(() => {
+        nativeHandler(field(), "onChangeText")(local.name);
+      });
+      await act(() => {
+        nativeHandler(apply(), "onPress")();
+      });
+      await waitForRender({
+        check: () => writeRevision !== undefined,
+        attempts: 150,
+        label: "write in flight",
+      });
+      expect(writeRevision).toBe('"2"');
+      current = newer;
+      await act(async () => {
+        await api.session((session) => session.sync(WS_ID));
+      });
+      await waitForRender({ check: conflict, attempts: 150, label: "cross-device conflict" });
+      expect(field()?.getAttribute("value")).toBe(local.name);
+      await act(() => {
+        pendingWrite.resolve();
+      });
+      await waitForRender({
+        check: () => overlay.toasts.length > 0,
+        attempts: 150,
+        label: "write acknowledged",
+      });
+      expect(field()?.getAttribute("value")).toBe(newer.name);
+      expect(conflict()).toBe(false);
+    } finally {
+      pendingWrite.resolve();
+      await root.render(null);
+      await api.dispose();
+      delayedServer.stop(true);
+    }
+  });
+
   for (const [tab, testId, original, edit, latest] of [
     ["template", "template-name", pausedTemplateWire.name, "Local edit", "Remote change"],
     ["schedule", "schedule-count", "3", "5", "6"],

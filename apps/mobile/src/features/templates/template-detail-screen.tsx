@@ -12,7 +12,7 @@ import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { Archive, Check } from "lucide-react-native";
-import { type ReactNode, useCallback, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useMemo, useRef, useState } from "react";
 import { useI18n } from "../../i18n/i18n-provider";
 import { useRemote, useScopedStoreRemote } from "../../runtime/api-runtime";
 import {
@@ -327,7 +327,20 @@ function useTemplateDetails(workspaceId: WorkspaceId, templateId: TemplateId | n
   });
   const ready = remote.state._tag === "Ready" ? remote.state.value : null;
   const loaded = useMemo(() => (ready === null ? null : decodeTemplate(ready)), [ready]);
-  return { remote, loaded };
+  // A sync can observe a later revision before the preceding write is acknowledged.
+  const observed = useRef(loaded);
+  observed.current = loaded;
+  const set = (raw: TemplateView) => {
+    const incoming = decodeTemplate(raw);
+    if (
+      incoming !== null &&
+      observed.current !== null &&
+      observed.current.revision > incoming.revision
+    )
+      return;
+    remote.set(raw);
+  };
+  return { remote: { ...remote, set }, loaded };
 }
 
 function useTemplateRunHistory(

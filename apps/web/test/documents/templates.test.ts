@@ -1098,3 +1098,38 @@ describe("Templates & Recurring page (Screen 12)", () => {
     await submit(recovered.model, due);
   });
 });
+
+test("a workspace update during a refresh loads the newer template once the first reply arrives", async () => {
+  const route: Templates.Route = { _tag: "Template", ws: WS, id: TPL_ID, tab: "template" };
+  const ctx = ctxFor({ route, locale: "en" });
+  const update = (model: Templates.Model, message: Templates.Message) =>
+    Templates.update(model, message, ctx);
+  const loaded = (seq: number, row: TemplateViewData) =>
+    Templates.Message.Loaded({
+      seq,
+      data: { activeTemplate: row, templates: [row], contacts: [], sourceDoc: null },
+    });
+  const open = update(Templates.init(route, ctx).model, loaded(1, sampleTemplate));
+  const first = update(open.model, Templates.Message.CacheChanged());
+  const second = update(first.model, Templates.Message.CacheChanged());
+  const queued = update(second.model, Templates.Message.CacheChanged());
+  expect(queued.commands ?? []).toHaveLength(0);
+  const followUp = update(queued.model, loaded(2, { ...sampleTemplate, revision: 3 }));
+  const name = "Second device change";
+  const newer = { ...sampleTemplate, revision: 4, name, input: { ...sampleTemplate.input, name } };
+  const wire = await Effect.runPromise(
+    Schema.encodeEffect(Schema.toCodecJson(TemplateViewData))(newer),
+  );
+  const reply = await runCommand({
+    commands: followUp.commands?.slice(0, 1),
+    fetch: (request) =>
+      Response.json(
+        Str.endsWith("/templates")(new URL(request.url).pathname)
+          ? [wire]
+          : { items: [], nextCursor: null },
+      ),
+  });
+  const final = update(followUp.model, reply);
+  expect(final.model.name).toBe(name);
+  expect(final.commands ?? []).toHaveLength(0);
+});

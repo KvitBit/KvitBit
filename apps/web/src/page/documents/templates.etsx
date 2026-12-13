@@ -673,6 +673,7 @@ export const Model = Schema.Struct({
   manualTemplate: Schema.Int,
   manualSchedule: Schema.Int,
   cacheRefresh: Schema.Boolean,
+  refreshQueued: Schema.Boolean,
   templateAutosave: AutosaveModel,
   scheduleAutosave: AutosaveModel,
   pendingDestination: Schema.NullOr(Schema.String),
@@ -894,6 +895,7 @@ const hydrateTemplateForm = (
     manualTemplate: 0,
     manualSchedule: 0,
     cacheRefresh: false,
+    refreshQueued: false,
     templateAutosave: Autosave.init(),
     scheduleAutosave: Autosave.init(),
   };
@@ -957,6 +959,7 @@ const initImpl = (route: Route, ctx: PageContext): PageReturn<Model, Message> =>
     manualTemplate: 0,
     manualSchedule: 0,
     cacheRefresh: false,
+    refreshQueued: false,
     templateAutosave: Autosave.init(),
     scheduleAutosave: Autosave.init(),
     pendingDestination: null,
@@ -1466,8 +1469,8 @@ const updateImpl = (
   if (awaitingFormData(model) && formEdit.test(message._tag)) return { model };
 
   return Message.match(message, {
-    Loaded: (reply) => onLoaded(model, ws, reply),
-    Failed: (reply) => onLoadFailed(model, ctx, reply),
+    Loaded: (reply) => finishRefresh(model, ws, onLoaded(model, ws, reply)),
+    Failed: (reply) => finishRefresh(model, ws, onLoadFailed(model, ctx, reply)),
     ClickedRetry: () => onClickedRetry(ws, model, route, true),
     CacheChanged: () => refreshTemplate(model, ws),
     RunsLoaded: (reply) => onRunsLoaded(model, reply),
@@ -1523,9 +1526,27 @@ const hasPendingEdits = (model: Model) =>
 
 const refreshTemplate = (model: Model, ws: PageContext["workspace"]) => {
   const { route } = model;
-  if (ws === null || Remote.isPending(model.data) || hasPendingEdits(model)) return { model };
+  if (ws === null || model.pendingDestination !== null || hasPendingEdits(model)) return { model };
   if (route._tag === "Template" && route.id === "new") return { model };
+  if (Remote.isPending(model.data)) return { model: { ...model, refreshQueued: true } };
   return onClickedRetry(ws, model, route, true, "networkFirst");
+};
+
+// A lookup can change while the same command is still fetching contacts.
+// Collapse those notices into one read after the current reply settles.
+const finishRefresh = (
+  previous: Model,
+  ws: PageContext["workspace"],
+  result: PageReturn<Model, Message>,
+): PageReturn<Model, Message> => {
+  if (!previous.refreshQueued || Remote.isPending(result.model.data)) return result;
+  const model = { ...result.model, refreshQueued: false };
+  if (
+    result.outMessage !== undefined ||
+    (model.data._tag === "Failed" && !model.data.failure.retryable)
+  )
+    return { ...result, model };
+  return refreshTemplate(model, ws);
 };
 
 const onLoadFailed = (
