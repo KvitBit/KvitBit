@@ -16,13 +16,13 @@ import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import { olderDetails } from "../../../../packages/ui-port/test/local/backfill.testkit";
-
 import {
   type CoordinationEnvironment,
   layer as coordinationLayer,
   type LockRequester,
   type NoticeChannel,
 } from "./coordination.web";
+import { exerciseFeedReset, expectedReset } from "./feed-reset.testkit";
 import { type IdbEnvironment, layer as idbLayer } from "./idb/persistence.web";
 import { type KeyValueEnvironment, layer as kvLayer } from "./key-value.web";
 import { makeSite } from "./remote/site";
@@ -320,6 +320,20 @@ class FakeIDBFactory {
 }
 
 describe("mobile web local adapters", () => {
+  test("a feed reset retains only payment drafts and a session wipe clears them", async () => {
+    const result = await Effect.runPromise(
+      exerciseFeedReset.pipe(
+        Effect.provide(
+          idbLayer({
+            indexedDB: asIdb<IDBFactory, FakeIDBFactory>(new FakeIDBFactory()),
+            storage: undefined,
+          }),
+        ),
+      ),
+    );
+    expect(result).toEqual(expectedReset);
+  });
+
   test("key-value.web reads, writes, removes, and tolerates missing/throwing storage", async () => {
     const local = new MemoryStorage();
     const session = new MemoryStorage();

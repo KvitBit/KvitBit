@@ -3,6 +3,7 @@ import type { AccountPreferences, WorkspaceLookups } from "@kvitbit/api-contract
 import {
   BankAccountId,
   ContactId,
+  DocumentId,
   NumberingSeriesId,
   TemplateView,
 } from "@kvitbit/domain/contract";
@@ -125,6 +126,7 @@ const rejectLookupWrites = (
           plan.putRecords[0]?.collection === "lookups"
             ? Effect.fail(StorageQuota.make({}))
             : db.commitCache(plan),
+        resetFeed: Effect.andThen(beforeWipe, db.resetFeed),
         wipeCache: Effect.andThen(beforeWipe, db.wipeCache),
       })),
     ),
@@ -258,10 +260,15 @@ test("maintenance reports quota if even an empty replacement for revoked lookups
       yield* session.sync(WS);
       const saved = yield* store.lookup(request);
       expect(saved).toEqual([template]);
+      const target = { workspaceId: WS, documentId: DocumentId.make(WS2) };
+      const draft = { amount: "12,3", paidOn: "2026-12-", method: "cash", revision: 2 } as const;
+      yield* store.paymentDraft({ ...target, action: "save", draft });
       state.denied = true;
       const persistence = rejectLookupWrites(engine.persistence);
       yield* LocalEngine.tick({ ...engine, persistence });
       expect((yield* SubscriptionRef.get(engine.status)).backfill).toBe("quota");
+      const retained = yield* store.paymentDraft({ ...target, action: "read" });
+      expect(retained).toEqual(draft);
       server.up = false;
       expect((yield* Effect.flip(store.lookup(request)))._tag).toBe("Offline");
       server.up = true;

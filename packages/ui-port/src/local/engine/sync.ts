@@ -346,6 +346,10 @@ const followFeed = Effect.fn("LocalEngine.followFeed")(function* (
   return false as const;
 });
 
+// A denied snapshot must be removed even if retaining the draft rows fails.
+const redactSnapshots = (storage: ScopeStorage) =>
+  storage.resetFeed.pipe(Effect.catch(() => storage.wipeCache));
+
 /** Failed redactions quarantine saved views and lookups without touching the outbox. */
 const evictSnapshots = Effect.fn("LocalEngine.evictSnapshots")(
   function* (
@@ -360,7 +364,7 @@ const evictSnapshots = Effect.fn("LocalEngine.evictSnapshots")(
     if (scope._tag !== "Workspace") return yield* storage.wipeCache;
     if (yield* stillCurrent(engine, sent))
       yield* EngineContext.report(engine, scope.workspaceId, reason);
-    const wiped = yield* Effect.isSuccess(storage.wipeCache);
+    const wiped = yield* Effect.isSuccess(redactSnapshots(storage));
     // Serialize a new marker with the retry's wipe and removal. A prior retry
     // must not clear a marker for data written after its wipe.
     const mark = Tracking.markRedaction(engine, scope);
@@ -391,7 +395,7 @@ const retryRedaction = Effect.fn("LocalEngine.retryRedaction")(function* (
     Effect.gen(function* () {
       const current = yield* Tracking.redaction(engine, scope);
       if (!Option.contains(current, true)) return;
-      yield* storage.wipeCache;
+      yield* redactSnapshots(storage);
       yield* Tracking.clearRedaction(engine, scope);
     }),
   );

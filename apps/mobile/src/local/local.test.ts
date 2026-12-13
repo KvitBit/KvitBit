@@ -32,12 +32,20 @@ import {
   defaultLayer as nativeCoordinationLayer,
 } from "./coordination";
 import { NOTICE_CHANNEL } from "./coordination.web";
+import { exerciseFeedReset, expectedReset } from "./feed-reset.testkit";
 import { parseScope } from "./idb/persistence.web";
 import { PWA_DATABASE_PREFIX, pwaDatabaseName, REGISTRY_NAME } from "./idb/schema";
 import { defaultLayer as nativeKeyValueLayer } from "./key-value";
 import { defaultLayer as nativePersistenceLayer } from "./persistence";
 
 describe("mobile local adapters", () => {
+  test("a feed reset retains only payment drafts and a session wipe clears them", async () => {
+    const result = await Effect.runPromise(
+      exerciseFeedReset.pipe(Effect.provide(nativePersistenceLayer)),
+    );
+    expect(result).toEqual(expectedReset);
+  });
+
   test("PWA IndexedDB names are isolated from kvitbit-web:*", () => {
     expect(PWA_DATABASE_PREFIX).toBe("kvitbit-pwa:");
     expect(REGISTRY_NAME).toBe("kvitbit-pwa-registry");
@@ -214,17 +222,7 @@ describe("mobile local adapters", () => {
         );
         const after = yield* storage.readCheckpoint;
         expect(Option.getOrThrow(after).views).toBeUndefined();
-        yield* storage.commitCache(
-          CachePlanner.planRecord("paymentDraft", "d1", 1, { amount: "12" }, 1),
-        );
-        yield* storage.resetFeed;
-        const kept = yield* storage.readRecord("paymentDraft", "d1");
-        expect(Option.isSome(kept)).toBe(true);
-        const reset = yield* storage.readCheckpoint;
-        expect(Option.isNone(reset)).toBe(true);
         yield* storage.wipeCache;
-        const erased = yield* storage.readRecord("paymentDraft", "d1");
-        expect(Option.isNone(erased)).toBe(true);
       }).pipe(Effect.provide(nativePersistenceLayer)),
     );
   });
