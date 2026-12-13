@@ -96,13 +96,11 @@ describe("Landing page (Screen 01)", () => {
     expect(en.html).toContain('href="/developers"');
     expect(en.html).toContain('href="https://github.com/KvitBit"');
 
-    for (const [html, tagline, heading] of [
-      [cs.html, "Buď si kvit", "Fakturace pro české živnostníky a malé firmy"],
-      [en.html, "Stay square", "Invoicing for Czech freelancers and small companies"],
+    for (const [html, tagline] of [
+      [cs.html, "Buď si kvit"],
+      [en.html, "Stay square"],
     ] as const) {
       expect(html).toMatch(new RegExp(`data-slot="landing-tagline"[^>]*>${tagline}</span>`));
-      expect(html).toMatch(new RegExp(`data-slot="landing-title"[^>]*>${heading}</h1>`));
-      expect(Str.split(html, heading)).toHaveLength(2);
     }
   });
 
@@ -132,13 +130,21 @@ describe("Landing page (Screen 01)", () => {
     }
   });
 
-  test("SSR document title names the product and the footer links to GitHub", async () => {
-    for (const [locale, title] of [
-      ["cs", "Fakturace a evidence výdajů pro české podnikatele · Kvitbit"],
-      ["en", "Czech invoicing and expense management · Kvitbit"],
-    ] as const) {
+  test("the SSR title and single H1 identify Kvitbit and both workflows in every locale", async () => {
+    const topics = {
+      cs: "Fakturace a evidence výdajů pro české podnikatele",
+      en: "Czech invoicing and expense management",
+      pl: "Fakturowanie i zarządzanie wydatkami w Czechach",
+      sk: "Fakturácia a evidencia výdavkov v Česku",
+      uk: "Виставлення рахунків та облік витрат у Чехії",
+      vi: "Lập hóa đơn và quản lý chi phí tại Séc",
+    };
+    for (const locale of I18n.LOCALES) {
       const rendered = await renderPath("/", { locale, session: anonymous });
-      expect(rendered.title).toBe(title);
+      const topic = topics[locale];
+      expect(rendered.title).toBe(`${topic} · Kvitbit`);
+      expect(Str.split(rendered.html, "<h1")).toHaveLength(2);
+      expect(rendered.html).toContain(`data-slot="landing-title">Kvitbit · ${topic}</h1>`);
       expect(rendered.html).toContain(
         '<a href="https://github.com/KvitBit" target="_blank" rel="noopener noreferrer">GitHub</a>',
       );

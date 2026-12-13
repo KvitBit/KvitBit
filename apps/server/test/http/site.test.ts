@@ -512,6 +512,7 @@ test("public pages negotiate Markdown and publish route metadata", () =>
     }
   }));
 
+const keywordsPattern = /<meta name="keywords" content="([^"]+)">/;
 const jsonLdPattern = /<script type="application\/ld\+json">([\s\S]*?)<\/script>/;
 const JsonLdGraph = Schema.Struct({
   "@context": Schema.Literal("https://schema.org"),
@@ -547,6 +548,9 @@ test("homepage has a descriptive title and WebApplication JSON-LD for a free app
       '<meta property="og:title" content="Czech invoicing and expense management · Kvitbit">',
     );
     expect(await (await request("/index.md")).text()).toStartWith("# Kvitbit\n");
+    const keywords = keywordsPattern.exec(body)?.[1] ?? "";
+    expect(keywords).toStartWith("Czech invoicing, expense management, ");
+    expect(keywords).toContain("QR Platba");
     expect(await jsonLd(body)).toEqual({
       "@context": "https://schema.org",
       "@graph": [
@@ -556,7 +560,7 @@ test("homepage has a descriptive title and WebApplication JSON-LD for a free app
           description: expect.stringContaining("Czech invoicing and expense management"),
           url: `${origin}/`,
           image: `${origin}/assets/brand/web/og-image.png`,
-          keywords: expect.stringContaining("QR Platba"),
+          keywords,
           publisher: { "@id": `${origin}/#organization` },
           applicationCategory: "BusinessApplication",
           operatingSystem: "Web, Android",
