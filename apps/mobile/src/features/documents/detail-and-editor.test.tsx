@@ -2109,8 +2109,7 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
     await openPaymentForm();
     offline = true;
     await submitPayment("63");
-    // Allow the online check to finish before looking for the local draft.
-    await waitForRender({ check: draftSaved, label: "offline draft", attempts: 750 });
+    await waitFor(draftSaved, "offline draft");
     expect(paymentInput("amount")).toBe("63");
     offline = false;
     await openPaymentForm();
