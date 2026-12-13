@@ -48,7 +48,7 @@ const liveSession = Effect.fn("SQLite.liveSession")(function* (
   return row;
 });
 
-const metadata = Effect.fn("SQLite.metadata")(function* (
+export const metadata = Effect.fn("SQLite.metadata")(function* (
   sql: SqlClient.SqlClient,
   lifetime: number,
   scope: StorageScope,

@@ -214,3 +214,9 @@ export const openCache = Effect.fn("SQLite.openCache")(function* (
   };
   return cache;
 });
+
+// Import runs inside the caller’s transaction. Never retry quota failures with a partial cache.
+export const importCache = (sql: Database) => (scope: string) => ({
+  ...readers(sql, scope),
+  write: (plan: CachePlan) => apply(sql, scope, plan),
+});

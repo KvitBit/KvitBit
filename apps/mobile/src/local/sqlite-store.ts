@@ -167,6 +167,13 @@ const migrateCache = Effect.fn("SQLite.migrateCache")(function* (sql: SqlClient.
   }
 });
 
+// A database-wide marker outlives every scope, even after the last sign-out.
+const ledger = `CREATE TABLE local_import (
+  version INTEGER PRIMARY KEY CHECK (version = 1),
+  remaining TEXT NOT NULL,
+  phase TEXT NOT NULL CHECK (phase IN ('copied','cleanup','done'))
+)`;
+
 const migrate = Effect.fn("SQLite.migrate")(function* (sql: SqlClient.SqlClient) {
   yield* migrateCache(sql);
   if ((yield* version(sql)) === 2) {
@@ -175,12 +182,17 @@ const migrate = Effect.fn("SQLite.migrate")(function* (sql: SqlClient.SqlClient)
     yield* statement(sql`INSERT INTO local_session(scope_key) SELECT scope_key FROM local_scope`);
     yield* statement(sql`PRAGMA user_version = 3`);
   }
+  if ((yield* version(sql)) === 3) {
+    yield* validate(sql, [scopes, ...cacheSchema, ...outboxSchema]);
+    yield* statement(sql.unsafe(ledger));
+    yield* statement(sql`PRAGMA user_version = 4`);
+  }
   yield* checkVersion(sql);
-  yield* validate(sql, [scopes, ...cacheSchema, ...outboxSchema]);
+  yield* validate(sql, [scopes, ...cacheSchema, ...outboxSchema, ledger]);
 });
 
 export const checkVersion = Effect.fn("SQLite.checkVersion")(function* (sql: SqlClient.SqlClient) {
-  if ((yield* version(sql)) !== 3) return yield* mismatch();
+  if ((yield* version(sql)) !== 4) return yield* mismatch();
 });
 
 const encode = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Schema.String)));
@@ -194,7 +206,7 @@ const Metadata = Schema.Struct({
   generation: Schema.Int,
   migration_state: Schema.String,
 });
-const ensureScope = Effect.fn("SQLite.ensureScope")(function* (
+export const ensureScope = Effect.fn("SQLite.ensureScope")(function* (
   sql: SqlClient.SqlClient,
   scope: StorageScope,
 ) {
