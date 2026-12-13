@@ -42,6 +42,9 @@ import {
   WS,
 } from "../support";
 
+const compactBackfillLabel =
+  /class="[^"]*\bhidden\b[^"]*md:inline-block[^"]*" data-slot="sync-backfill-indicator"/;
+
 const boot = (): Model =>
   init({ path: `/w/${WS}`, prefs: defaultPrefs("en"), session: signedIn, today: "2026-11-30" })
     .model;
@@ -358,6 +361,32 @@ describe("sync status", () => {
     const html = await renderHtml((send) => SyncIndicator({ model: busy, ctx, send }));
     expect(html).toContain('data-testid="sync-status"');
     expect(html).toContain("Unsynced changes: 3");
+  });
+
+  test("incomplete offline data stays visible until backfill completes", async () => {
+    const model = updateSync(
+      boot(),
+      Message.GotSyncStatus({
+        status: { ...boot().sync.status, backfill: "incomplete" },
+      }),
+    ).model;
+    const html = await renderHtml((send) => SyncIndicator({ model, ctx, send }));
+    expect(html).toContain("Offline data is still loading");
+    expect(html).toContain('aria-label="Offline data is still loading');
+    expect(html).toContain('data-slot="sync-backfill-indicator"');
+    expect(html).toMatch(compactBackfillLabel);
+
+    const panel = updateSync(model, Message.ToggledSyncPanel()).model;
+    const panelHtml = await renderHtml((send) => SyncIndicator({ model: panel, ctx, send }));
+    expect(panelHtml).toContain('data-slot="sync-backfill"');
+
+    const complete = updateSync(
+      model,
+      Message.GotSyncStatus({ status: { ...model.sync.status, backfill: "complete" } }),
+    ).model;
+    expect(await renderHtml((send) => SyncIndicator({ model: complete, ctx, send }))).not.toContain(
+      "Offline data is still loading",
+    );
   });
 
   test("the panel lists pending and stale intents but excludes in-flight sends", async () => {

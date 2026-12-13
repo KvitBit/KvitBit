@@ -228,7 +228,13 @@ function useExpensePageState(scope: ExpensePageScope) {
   const [loadingMore, setLoadingMore] = useState(false);
   const sessionRef = useRef<ExpensePageSession | null>(null);
   const publishers = useMemo(
-    () => ({ setRemoteState, setExtraPages, setNextCursor, setLoadedPages, setLoadingMore }),
+    () => ({
+      setRemoteState,
+      setExtraPages,
+      setNextCursor,
+      setLoadedPages,
+      setLoadingMore,
+    }),
     [],
   );
 
@@ -253,7 +259,15 @@ function useExpensePageState(scope: ExpensePageScope) {
     };
   }, [scope, publishers]);
 
-  return { remoteState, extraPages, nextCursor, loadedPages, loadingMore, sessionRef, publishers };
+  return {
+    remoteState,
+    extraPages,
+    nextCursor,
+    loadedPages,
+    loadingMore,
+    sessionRef,
+    publishers,
+  };
 }
 
 function useExpensePageRefresh(
@@ -298,6 +312,7 @@ function useExpensePageLoadMore(
 }
 
 interface ExpensePageValue {
+  readonly stale?: boolean;
   readonly items: ReadonlyArray<ExpenseSummary>;
   readonly nextCursor: string | null;
 }
@@ -327,13 +342,12 @@ const expensePageQuery = (status: ExpenseStatusFilter, cursor: string | null) =>
 
 const readExpensePage = (session: ExpensePageSession, cursor: string | null) =>
   session.api.store((store) =>
-    store
-      .list({
-        collection: "expenses",
-        workspaceId: session.workspaceId,
-        query: expensePageQuery(session.statusFilter, cursor),
-      })
-      .pipe(Effect.map((listed) => listed.value)),
+    store.list({
+      collection: "expenses",
+      workspaceId: session.workspaceId,
+      query: expensePageQuery(session.statusFilter, cursor),
+      localAll: cursor === null,
+    }),
   );
 
 const currentExpenseRead = (session: ExpensePageSession, generation: number) =>
@@ -364,7 +378,8 @@ const refreshExpensePages = Effect.fn("ExpenseList.refreshPages")(function* (
   }
 
   const extras: Array<ExpenseSummaryData> = [];
-  let cursor = first.value.nextCursor;
+  let cursor = first.value.value.nextCursor;
+  let stale = first.value.stale === true;
   let pageCount = 1;
   while (pageCount < targetPages && cursor !== null) {
     const currentCursor = cursor;
@@ -377,15 +392,16 @@ const refreshExpensePages = Effect.fn("ExpenseList.refreshPages")(function* (
       publish.setRemoteState((current) => RemoteOps.fromResult(current, next));
       return;
     }
-    extras.push(...decodeExpensePage(next.value.items));
-    cursor = next.value.nextCursor;
+    extras.push(...decodeExpensePage(next.value.value.items));
+    cursor = next.value.value.nextCursor;
+    stale ||= next.value.stale === true;
     pageCount += 1;
   }
 
   finish();
   session.loadedPages = pageCount;
   session.nextCursor = cursor;
-  publish.setRemoteState(RemoteOps.ready(first.value));
+  publish.setRemoteState(RemoteOps.ready({ ...first.value.value, stale }));
   publish.setExtraPages(extras);
   publish.setNextCursor(cursor);
   publish.setLoadedPages(pageCount);
@@ -424,7 +440,7 @@ function ExpenseStatusChoice({
 
 interface ExpenseListPageProps {
   readonly pending: ReturnType<typeof usePendingRecords>["records"];
-  readonly page: { readonly items: readonly ExpenseSummary[]; readonly nextCursor: string | null };
+  readonly page: ExpensePageValue;
   readonly extraPages: readonly ExpenseSummaryData[];
   readonly loadedPages: number;
   readonly nextCursor: string | null;
@@ -441,16 +457,28 @@ interface ExpenseListPageProps {
 function ExpenseListPage(props: ExpenseListPageProps) {
   const { page, extraPages, loadedPages, nextCursor, filters } = props;
   const { t } = useI18n();
-  const allItems = Arr.filter(
-    [...decodeExpensePage(page.items), ...extraPages],
-    (item) =>
-      !Arr.some(
-        props.pending,
-        ({ head }) => head.target?._tag === "Server" && head.target.id === item.id,
+  const allItems = useMemo(
+    () =>
+      Arr.filter(
+        [...decodeExpensePage(page.items), ...extraPages],
+        (item) =>
+          !Arr.some(
+            props.pending,
+            ({ head }) => head.target?._tag === "Server" && head.target.id === item.id,
+          ),
       ),
+    [page.items, extraPages, props.pending],
   );
-  if (allItems.length === 0 && props.pending.length > 0 && page.nextCursor === null) return null;
-  if (allItems.length === 0 && Str.trim(filters.search) === "" && filters.category === null) {
+  const cursor = loadedPages > 1 ? nextCursor : page.nextCursor;
+  const complete = cursor === null && page.stale !== true;
+  if (complete && allItems.length === 0 && props.pending.length > 0) return null;
+  const matches = filterExpenses(allItems, filters);
+  if (
+    complete &&
+    allItems.length === 0 &&
+    Str.trim(filters.search) === "" &&
+    filters.category === null
+  ) {
     const action = { label: t("expenses.capture.title"), onPress: props.openCapture };
     return (
       <EmptyState
@@ -467,16 +495,10 @@ function ExpenseListPage(props: ExpenseListPageProps) {
         category={filters.category}
         onChange={props.onCategoryChange}
       />
-      <ExpenseListResults
-        items={filterExpenses(allItems, filters)}
-        onClear={props.onClear}
-        openDetail={props.openDetail}
-      />
-      <ExpenseLoadMore
-        cursor={loadedPages > 1 ? nextCursor : page.nextCursor}
-        busy={props.loadingMore}
-        loadMore={props.loadMore}
-      />
+      {(complete || matches.length > 0) && (
+        <ExpenseListResults items={matches} onClear={props.onClear} openDetail={props.openDetail} />
+      )}
+      <ExpenseLoadMore cursor={cursor} busy={props.loadingMore} loadMore={props.loadMore} />
     </>
   );
 }

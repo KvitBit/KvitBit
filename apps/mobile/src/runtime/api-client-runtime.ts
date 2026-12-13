@@ -76,6 +76,24 @@ export const makeSessionApiRunner = (input: SessionApiRunnerInput): SessionApiRu
         runtime.runFork(Fiber.interrupt(fiber));
       };
     },
+    subscribeStatus: (listener) => {
+      let active = true;
+      const fiber = runtime.runFork(
+        LocalSession.pipe(
+          Effect.flatMap((session) =>
+            Stream.runForEach(session.status, (status) =>
+              Effect.sync(() => {
+                if (active) listener(status);
+              }),
+            ),
+          ),
+        ),
+      );
+      return () => {
+        active = false;
+        runtime.runFork(Fiber.interrupt(fiber));
+      };
+    },
     withToken: (token) =>
       makeSessionApiRunner({ origin, credentials: credentialsFor(token), acceptLanguage }),
     dispose: () => runtime.dispose(),

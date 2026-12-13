@@ -9,14 +9,13 @@ import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
-import * as Schema from "effect/Schema";
 
 import type { UiError } from "../../api/errors";
 import { CachePlanner } from "../cache";
 import { OutboxReducer } from "../outbox";
-import type { ChangesReply, ListReply, ScopeStorage } from "../ports";
-import { CachedCollection, databaseName, type StorageScope } from "../schema";
-import type { ListQuery } from "../specs";
+import type { ChangesReply, ScopeStorage } from "../ports";
+import { type CachedCollection, databaseName, type StorageScope } from "../schema";
+import { Backfill } from "./backfill";
 import { isGettable } from "./codecs";
 import { type Engine, EngineContext } from "./context";
 import { Revoke } from "./revoke";
@@ -27,8 +26,6 @@ const { cacheStorage, publish, workspaceScope } = EngineContext;
 export const FEED_PAGE_LIMIT = 100;
 /** Pages per sync run, so one sync never monopolises the connection. */
 const MAX_FEED_PAGES = 50;
-/** Pages per collection a rehydration reads; later pages fill in on demand (read-through). */
-const MAX_BOOTSTRAP_PAGES = 10;
 
 type FeedPage = Extract<ChangesReply, { _tag: "Page" }>;
 
@@ -93,6 +90,7 @@ const invalidateWorkspace = Effect.fn("LocalEngine.invalidateWorkspace")(
     const previous = (yield* Ref.get(engine.push.revoked)).get(scope.workspaceId);
     if (previous !== undefined && previous >= epoch) return yield* retryCleanup(engine, scope);
     yield* Tracking.revoke(engine, scope.workspaceId, epoch);
+    yield* EngineContext.report(engine, scope.workspaceId, "denied");
     const database = databaseName(scope);
     yield* Tracking.markPending(engine, scope);
     const pending = yield* EngineContext.withAdmission(
@@ -192,7 +190,11 @@ const request = Effect.fn("LocalEngine.request")(function* <A>(
   const sent = yield* dispatch(engine, scope, boundary);
   return yield* remote.pipe(
     Effect.tapError((error) =>
-      engine.activation.withPermits(1)(invalidateAccess(engine, sent, error)),
+      engine.activation.withPermits(1)(
+        error._tag === "Forbidden"
+          ? deny(engine, sent, "AccessLost")
+          : invalidateAccess(engine, sent, error),
+      ),
     ),
   );
 });
@@ -203,14 +205,13 @@ const refetch = Effect.fn("LocalEngine.refetch")(
     scope: StorageScope & { readonly _tag: "Workspace" },
     storage: ScopeStorage,
     ref: { readonly collection: CachedCollection; readonly id: string },
-    warm: boolean,
   ) {
     const collection = ref.collection;
     if (!isGettable(collection)) return;
     const cached = yield* storage.readRecord(collection, ref.id);
-    if (Option.isSome(cached) ? !cached.value.stale : !warm) return;
+    if (Option.isNone(cached) || !cached.value.stale) return;
     const checkpoint = yield* storage.readCheckpoint;
-    if (warm && Option.isNone(checkpoint)) return;
+
     const readAt = checkpoint.pipe(
       Option.map((c) => c.cursor),
       Option.getOrNull,
@@ -243,94 +244,61 @@ const applyPage = Effect.fn("LocalEngine.applyPage")(function* (
 ) {
   const now = yield* engine.clock.now;
   yield* storage.commitCache(CachePlanner.planChanges(page, after, now));
+  if (page.changes.length > 0) yield* EngineContext.report(engine, scope.workspaceId, "incomplete");
   const collections = Arr.dedupe(Arr.map(page.changes, (change) => change.collection));
   yield* publish(engine, { _tag: "Cache", scope, collections });
   const refs = CachePlanner.upsertedRefs(page);
-  yield* Effect.forEach(refs, (ref) => refetch(engine, scope, storage, ref, false), {
+  yield* Effect.forEach(refs, (ref) => refetch(engine, scope, storage, ref), {
     concurrency: 4,
     discard: true,
   });
 });
 
-const NextCursor = Schema.Struct({ nextCursor: Schema.NullOr(Schema.String) });
-const decodeNextCursor = Schema.decodeUnknownOption(NextCursor);
+const continueBackfill = Effect.fn("LocalEngine.continueBackfill")(function* (
+  job: Backfill,
+  head: string,
+) {
+  while (yield* Ref.get(job.engine.push.foreground)) {
+    yield* Effect.sleep("50 millis");
+    if (!(yield* Backfill.current(job))) return;
+    if (!(yield* job.engine.coordination.online))
+      return yield* EngineContext.report(job.engine, job.scope.workspaceId, "interrupted");
+    const checkpoint = yield* job.storage.readCheckpoint.pipe(
+      Effect.orElseSucceed(() => Option.none()),
+    );
+    if (!Option.exists(checkpoint, (value) => value.cursor === head)) return;
+    if (!(yield* Backfill.batch(job, head))) return;
+  }
+});
 
-/** Cursors are opaque. Ask for the common shorter first pages only when a slice needs one. */
-const warmFirstPage = Effect.fn("LocalEngine.warmFirstPage")(
-  function* (
-    engine: Engine,
-    scope: Workspace,
-    storage: ScopeStorage,
-    collection: CachedCollection,
-    head: string,
-    ids: ReadonlyArray<string>,
-  ) {
-    if (collection === "priceListItems") return;
-    for (const limit of [25, 50]) {
-      if (ids.length <= limit) continue;
-      const query = { limit };
-      const reply = yield* request(
-        engine,
-        scope,
-        engine.remote.list(scope.workspaceId, collection, query, null),
-      );
-      if (reply._tag !== "Fresh") continue;
-      const now = yield* engine.clock.now;
-      const plan = CachePlanner.planList(collection, CachePlanner.listKey(query), reply, now);
-      yield* storage.commitCache(CachePlanner.readAt(plan, head));
-    }
-    // Summary bodies cannot populate a detail editor. Bound speculative reads on large workspaces.
-    if (collection === "documents" || collection === "expenses") {
-      yield* Effect.forEach(
-        Arr.take(ids, 5),
-        (id) => refetch(engine, scope, storage, { collection, id }, true),
-        { concurrency: 2, discard: true },
-      );
-    }
-  },
-  (effect) => Effect.ignore(effect),
-);
-
-/**
- * One collection's full list read, page by page, into the cache. Each page is tagged with the
- * head cursor: when another tab's feed page moved the checkpoint meanwhile, it lands stale.
- */
-const rehydrateCollection = Effect.fn("LocalEngine.rehydrateCollection")(
-  function* (
-    engine: Engine,
-    scope: StorageScope & { readonly _tag: "Workspace" },
-    storage: ScopeStorage,
-    collection: CachedCollection,
-    head: string,
-  ) {
-    let cursor: string | null = Option.getOrNull(Option.none<string>());
-    for (let page = 0; page < MAX_BOOTSTRAP_PAGES; page++) {
-      const query: ListQuery<typeof collection> = CachePlanner.defaultQuery(collection, cursor);
-      const reply: ListReply = yield* request(
-        engine,
-        scope,
-        engine.remote.list(scope.workspaceId, collection, query, null),
-      );
-      if (reply._tag !== "Fresh") return;
-      const now = yield* engine.clock.now;
-      const key = CachePlanner.listKey(query);
-      yield* storage.commitCache(
-        CachePlanner.readAt(CachePlanner.planList(collection, key, reply, now), head),
-      );
-      if (page === 0) {
-        yield* publish(engine, { _tag: "Cache", scope, collections: [collection] });
-        yield* warmFirstPage(engine, scope, storage, collection, head, reply.ids);
-      }
-      const next: Option.Option<string> = Option.flatMapNullishOr(
-        decodeNextCursor(reply.body),
-        (body) => body.nextCursor,
-      );
-      if (Option.isNone(next)) return;
-      cursor = next.value;
-    }
-  },
-  (effect) => Effect.ignore(effect),
-);
+const repair = Effect.fn("LocalEngine.repair")(function* (
+  engine: Engine,
+  scope: Workspace,
+  storage: ScopeStorage,
+  head: string,
+) {
+  const generation = yield* Ref.get(engine.push.sessionGeneration);
+  const key = `${databaseName(scope)}/backfill/${generation}/${head}`;
+  const start = yield* Ref.modify(engine.refreshing, (keys) =>
+    keys.has(key) ? [false, keys] : [true, new Set([...keys, key])],
+  );
+  if (!start) return;
+  const release = Ref.update(engine.refreshing, (keys) => {
+    const next = new Set(keys);
+    next.delete(key);
+    return next;
+  });
+  const job: Backfill = {
+    engine,
+    scope,
+    storage,
+    generation,
+    request: (remote) => request(engine, scope, remote),
+  };
+  const more = yield* Backfill.batch(job, head).pipe(Effect.onInterrupt(() => release));
+  if (!more) return yield* release;
+  yield* Effect.forkIn(continueBackfill(job, head).pipe(Effect.ensuring(release)), engine.fibers);
+});
 
 /**
  * Drops the cache, takes the head cursor, then reads full lists (read-sync contract item 2:
@@ -341,6 +309,7 @@ const rehydrate = Effect.fn("LocalEngine.rehydrate")(function* (
   scope: StorageScope & { readonly _tag: "Workspace" },
   storage: ScopeStorage,
 ) {
+  yield* EngineContext.report(engine, scope.workspaceId, "incomplete");
   yield* storage.wipeCache;
   const head = yield* request(
     engine,
@@ -350,11 +319,7 @@ const rehydrate = Effect.fn("LocalEngine.rehydrate")(function* (
   if (head._tag !== "Page") return;
   const now = yield* engine.clock.now;
   yield* storage.commitCache(CachePlanner.planCheckpoint(head.nextCursor, null, now, head.viewTag));
-  yield* Effect.forEach(
-    CachedCollection.literals,
-    (collection) => rehydrateCollection(engine, scope, storage, collection, head.nextCursor),
-    { concurrency: 1, discard: true },
-  );
+  yield* repair(engine, scope, storage, head.nextCursor);
   yield* publish(engine, { _tag: "Cache", scope, collections: [] });
 });
 
@@ -381,25 +346,56 @@ const followFeed = Effect.fn("LocalEngine.followFeed")(function* (
   return false as const;
 });
 
-/**
- * A feed can be current while an interrupted bootstrap or a failed refetch left stale pages.
- * Repair those snapshots on a tick even after a 304. In particular a reconnect may have no
- * new changes with which to wake an already mounted view.
- */
-const repair = Effect.fn("LocalEngine.repair")(function* (
+/** Failed redactions quarantine saved views and lookups without touching the outbox. */
+const evictSnapshots = Effect.fn("LocalEngine.evictSnapshots")(
+  function* (
+    engine: Engine,
+    sent: Dispatch,
+    storage: ScopeStorage,
+    reason: "quota" | "interrupted",
+  ) {
+    const { scope } = sent;
+    // Activation can supersede the dispatch while retaining the same user's
+    // database. Only the warning belongs to the old dispatch, not the cleanup.
+    if (scope._tag !== "Workspace") return yield* storage.wipeCache;
+    if (yield* stillCurrent(engine, sent))
+      yield* EngineContext.report(engine, scope.workspaceId, reason);
+    const wiped = yield* Effect.isSuccess(storage.wipeCache);
+    // Serialize a new marker with the retry's wipe and removal. A prior retry
+    // must not clear a marker for data written after its wipe.
+    const mark = Tracking.markRedaction(engine, scope);
+    const shared =
+      wiped ||
+      (yield* EngineContext.withAdmission(engine, [scope], mark).pipe(Effect.catch(() => mark)));
+    if (yield* stillCurrent(engine, sent))
+      yield* EngineContext.report(engine, scope.workspaceId, reason);
+    yield* publish(
+      engine,
+      { _tag: "Cache", scope, collections: [] },
+      shared ? reason : "quarantine",
+    );
+  },
+  (effect) => Effect.uninterruptible(effect),
+);
+
+const retryRedaction = Effect.fn("LocalEngine.retryRedaction")(function* (
   engine: Engine,
-  scope: Workspace,
+  scope: StorageScope,
   storage: ScopeStorage,
 ) {
-  const checkpoint = yield* storage.readCheckpoint;
-  if (Option.isNone(checkpoint)) return;
-  const now = yield* engine.clock.now;
-  for (const collection of CachedCollection.literals) {
-    const key = CachePlanner.listKey(CachePlanner.defaultQuery(collection));
-    const page = yield* storage.readList(collection, key);
-    if (Option.isSome(page) && CachePlanner.isListFresh(page.value, now)) continue;
-    yield* rehydrateCollection(engine, scope, storage, collection, checkpoint.value.cursor);
-  }
+  const pending = yield* Tracking.redaction(engine, scope);
+  if (!Option.contains(pending, true)) return;
+  yield* EngineContext.withAdmission(
+    engine,
+    [scope],
+    Effect.gen(function* () {
+      const current = yield* Tracking.redaction(engine, scope);
+      if (!Option.contains(current, true)) return;
+      yield* storage.wipeCache;
+      yield* Tracking.clearRedaction(engine, scope);
+    }),
+  );
+  yield* publish(engine, { _tag: "Cache", scope, collections: [] }, "interrupted");
 });
 
 /** Calls `navigator.storage.persist()` once, after the first successful sync (invariant 4). */
@@ -415,12 +411,16 @@ const pull = Effect.fn("LocalEngine.pull")(
     const scope = yield* scopeForPull(engine, workspaceId);
     if (scope === null) return null;
     const storage = yield* cacheStorage(engine, scope);
+    yield* retryRedaction(engine, scope, storage);
     const anchored = maintenance === "repair" ? yield* storage.readCheckpoint : Option.none();
     if (Option.isNone(anchored)) {
       const completed = yield* followFeed(engine, scope, storage);
       if (completed === false) return null;
     }
-    if (maintenance !== undefined) yield* repair(engine, scope, storage);
+    if (maintenance !== undefined) {
+      const current = yield* storage.readCheckpoint;
+      if (Option.isSome(current)) yield* repair(engine, scope, storage, current.value.cursor);
+    }
     yield* persistOnce(engine);
     const checkpoint = yield* storage.readCheckpoint;
     return checkpoint.pipe(
@@ -428,8 +428,11 @@ const pull = Effect.fn("LocalEngine.pull")(
       Option.getOrNull,
     );
   },
-  (effect, engine) =>
+  (effect, engine, workspaceId, _maintenance?: "poll" | "repair") =>
     effect.pipe(
+      Effect.tapError((error) =>
+        EngineContext.report(engine, workspaceId, Backfill.failure(error)),
+      ),
       engine.syncGate.withPermits(1),
       Effect.orElseSucceed(() => null),
     ),
@@ -445,6 +448,8 @@ const scopeForPull = Effect.fn("LocalEngine.scopeForPull")(function* (
   const found = yield* workspaceScope(engine, workspaceId);
   if (Option.isNone(found) || found.value._tag !== "Workspace") return null;
   yield* Tracking.track(engine, workspaceId);
+  if (!(yield* Ref.get(engine.coverage)).has(workspaceId))
+    yield* EngineContext.report(engine, workspaceId, "incomplete");
   return found.value;
 });
 
@@ -452,6 +457,7 @@ const syncWorkspace = (engine: Engine, workspaceId: string, maintenance?: "poll"
   Effect.asVoid(pull(engine, workspaceId, maintenance));
 
 export const Sync = {
+  evictSnapshots,
   retryCleanup,
   retryPending,
   pull,

@@ -704,6 +704,7 @@ const loadListCommand = (
     "ContactsSearch",
     cachedList(
       {
+        localAll: true,
         collection: "contacts",
         workspaceId: WorkspaceId.make(workspaceId),
         policy: policy ?? "cacheFirst",

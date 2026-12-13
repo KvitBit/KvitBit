@@ -141,6 +141,19 @@ const readLists = (
   }
 };
 
+const readProgress = (
+  tx: IDBTransaction,
+  progress: NonNullable<CachePlan["progressAfter"]>,
+  read: Snapshot,
+  step: () => void,
+) => {
+  const request = tx.objectStore(STORES.lists).get([progress.collection, progress.key]);
+  request.onsuccess = () => {
+    Option.map(decodeList(request.result), (row) => read.lists.set(listKey(row), row));
+    step();
+  };
+};
+
 export const commitCacheBody =
   (plan: CachePlan): TxBody<void> =>
   (tx, settle) => {
@@ -150,13 +163,15 @@ export const commitCacheBody =
       ...plan.staleLists,
     ]);
     const read: Snapshot = { records: new Map(), lists: new Map(), checkpoint: Option.none() };
-    let pending = refs.length + collections.length + 1;
+    const progress = plan.progressAfter;
+    let pending = refs.length + collections.length + (progress === undefined ? 1 : 2);
     const step = () => {
       pending -= 1;
       if (pending > 0) return;
       finish(tx, plan, refs, read);
       settle.ok(undefined);
     };
+    if (progress !== undefined) readProgress(tx, progress, read, step);
     readCheckpoint(tx, read, step);
     readRecords(tx, refs, read, step);
     readLists(tx, collections, read, step);

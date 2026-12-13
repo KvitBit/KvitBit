@@ -67,6 +67,9 @@ export type SyncIntent = typeof SyncIntent.Type;
 
 export const SyncStatus = Schema.Struct({
   mode: Schema.Literals(["queueing", "readThrough", "readOnly"]),
+  backfill: Schema.optionalKey(
+    Schema.Literals(["incomplete", "interrupted", "quota", "denied", "complete"]),
+  ),
   unsynced: Schema.Int,
   attention: Schema.Int,
   updatePending: Schema.Boolean,

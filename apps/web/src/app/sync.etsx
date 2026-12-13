@@ -35,6 +35,10 @@ const text = copy({
     readThrough: "Bez offline režimu: změny se ukládají přímo na server",
     updatePending: "Aktualizace čeká na zavření ostatních karet",
     needsSession: "Pro synchronizaci se znovu přihlaste",
+    backfillIncomplete: "Offline data se stále načítají. Starší záznamy ještě nemusí být dostupné.",
+    backfillInterrupted: "Načítání offline dat bylo přerušeno. Starší záznamy nemusí být dostupné.",
+    backfillQuota: "Offline data nejsou úplná, protože v zařízení došlo místo.",
+    backfillDenied: "Offline data nejsou úplná, protože se změnil přístup k pracovnímu prostoru.",
     panelTitle: "Synchronizace",
     empty: "Žádná změna nečeká na vás.",
     discard: "Zahodit",
@@ -59,6 +63,10 @@ const text = copy({
     readThrough: "No offline mode: changes save straight to the server",
     updatePending: "An update waits for other tabs to close",
     needsSession: "Sign in again to sync",
+    backfillIncomplete: "Offline data is still loading. Older records may not be available yet.",
+    backfillInterrupted: "Offline data loading was interrupted. Older records may be unavailable.",
+    backfillQuota: "Offline data is incomplete because device storage is full.",
+    backfillDenied: "Offline data is incomplete because workspace access changed.",
     panelTitle: "Sync",
     empty: "No change is waiting on you.",
     discard: "Discard",
@@ -83,6 +91,13 @@ const text = copy({
     readThrough: "Bez trybu offline: zmiany zapisują się bezpośrednio na serwerze",
     updatePending: "Aktualizacja czeka na zamknięcie pozostałych kart",
     needsSession: "Zaloguj się ponownie, aby zsynchronizować",
+    backfillIncomplete:
+      "Dane offline są nadal pobierane. Starsze rekordy mogą być jeszcze niedostępne.",
+    backfillInterrupted:
+      "Pobieranie danych offline zostało przerwane. Starsze rekordy mogą być niedostępne.",
+    backfillQuota: "Dane offline są niekompletne, ponieważ zabrakło miejsca na urządzeniu.",
+    backfillDenied:
+      "Dane offline są niekompletne, ponieważ zmienił się dostęp do obszaru roboczego.",
     panelTitle: "Synchronizacja",
     empty: "Żadna zmiana nie czeka na Ciebie.",
     discard: "Odrzuć",
@@ -107,6 +122,12 @@ const text = copy({
     readThrough: "Bez offline režimu: zmeny sa ukladajú priamo na server",
     updatePending: "Aktualizácia čaká na zatvorenie ostatných kariet",
     needsSession: "Na synchronizáciu sa znova prihláste",
+    backfillIncomplete:
+      "Offline údaje sa stále načítavajú. Staršie záznamy ešte nemusia byť dostupné.",
+    backfillInterrupted:
+      "Načítanie offline údajov bolo prerušené. Staršie záznamy nemusia byť dostupné.",
+    backfillQuota: "Offline údaje nie sú úplné, pretože v zariadení došlo miesto.",
+    backfillDenied: "Offline údaje nie sú úplné, pretože sa zmenil prístup k pracovnému priestoru.",
     panelTitle: "Synchronizácia",
     empty: "Žiadna zmena na vás nečaká.",
     discard: "Zahodiť",
@@ -131,6 +152,12 @@ const text = copy({
     readThrough: "Без офлайн-режиму: зміни зберігаються безпосередньо на сервері",
     updatePending: "Оновлення чекає, доки закриються інші вкладки",
     needsSession: "Увійдіть знову, щоб синхронізувати",
+    backfillIncomplete:
+      "Офлайн-дані ще завантажуються. Старіші записи поки можуть бути недоступні.",
+    backfillInterrupted:
+      "Завантаження офлайн-даних перервано. Старіші записи можуть бути недоступні.",
+    backfillQuota: "Офлайн-дані неповні, бо на пристрої закінчилося місце.",
+    backfillDenied: "Офлайн-дані неповні, бо змінився доступ до робочого простору.",
     panelTitle: "Синхронізація",
     empty: "Жодна зміна не чекає на вас.",
     discard: "Відхилити",
@@ -155,6 +182,12 @@ const text = copy({
     readThrough: "Không có chế độ ngoại tuyến: thay đổi được lưu thẳng lên máy chủ",
     updatePending: "Bản cập nhật đang chờ các thẻ khác đóng lại",
     needsSession: "Đăng nhập lại để đồng bộ",
+    backfillIncomplete: "Dữ liệu ngoại tuyến vẫn đang tải. Có thể chưa mở được các bản ghi cũ.",
+    backfillInterrupted:
+      "Tải dữ liệu ngoại tuyến đã bị gián đoạn. Có thể không mở được các bản ghi cũ.",
+    backfillQuota: "Dữ liệu ngoại tuyến chưa đầy đủ vì thiết bị đã hết dung lượng.",
+    backfillDenied:
+      "Dữ liệu ngoại tuyến chưa đầy đủ vì quyền truy cập không gian làm việc đã thay đổi.",
     panelTitle: "Đồng bộ",
     empty: "Không có thay đổi nào đang chờ bạn.",
     discard: "Hủy bỏ",
@@ -173,10 +206,20 @@ const text = copy({
   },
 });
 
+const backfillLine = (status: Model["sync"]["status"], locale: Locale): string | null => {
+  if (status.backfill === "incomplete") return text(locale, "backfillIncomplete");
+  if (status.backfill === "interrupted") return text(locale, "backfillInterrupted");
+  if (status.backfill === "quota") return text(locale, "backfillQuota");
+  if (status.backfill === "denied") return text(locale, "backfillDenied");
+  return null;
+};
+
 /** One line of state for the header button's label, or `null` when everything is in sync. */
 const statusLine = (model: Model, locale: Locale): string | null => {
   const { status } = model.sync;
   if (status.needsSession) return text(locale, "needsSession");
+  const backfill = backfillLine(status, locale);
+  if (backfill !== null) return backfill;
   if (status.attention > 0) return text(locale, "attention", { count: status.attention });
   if (status.unsynced > 0) return text(locale, "unsynced", { count: status.unsynced });
   if (status.mode === "readOnly") return text(locale, "readOnly");
@@ -309,6 +352,11 @@ const SyncPanel = ({ model, ctx, send }: Props): Markup =>
     onClose: send(Message.ClosedSyncPanel()),
     body: [
       <div class="flex flex-col gap-3">
+        {model.sync.status.backfill !== undefined && model.sync.status.backfill !== "complete" && (
+          <p class="text-sm text-on-surface-variant" data-slot="sync-backfill" role="status">
+            {backfillLine(model.sync.status, ctx.locale)}
+          </p>
+        )}
         {hiddenAttention(model) && (
           <p class="text-sm text-on-surface-variant" data-slot="sync-hidden">
             {text(ctx.locale, "hidden")}
@@ -338,7 +386,8 @@ const SyncPanel = ({ model, ctx, send }: Props): Markup =>
 export const SyncIndicator = ({ model, ctx, send }: Props): Markup | null => {
   const line = statusLine(model, ctx.locale);
   if (line === null && !model.sync.panelOpen) return null;
-  const attention = model.sync.status.attention > 0;
+  const backfill = backfillLine(model.sync.status, ctx.locale);
+  const attention = model.sync.status.attention > 0 || backfill !== null;
   return (
     <div class="relative" data-slot="sync-status">
       <UiButton onAction={send(Message.ToggledSyncPanel())}>
@@ -365,6 +414,15 @@ export const SyncIndicator = ({ model, ctx, send }: Props): Markup | null => {
           )}
         </ActionButton>
       </UiButton>
+      {backfill !== null && (
+        <span
+          class="ml-2 hidden max-w-48 truncate align-middle text-xs text-on-surface-variant md:inline-block"
+          data-slot="sync-backfill-indicator"
+          title={backfill}
+        >
+          {backfill}
+        </span>
+      )}
       {model.sync.panelOpen && <SyncPanel model={model} ctx={ctx} send={send} />}
     </div>
   );

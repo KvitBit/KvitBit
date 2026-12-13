@@ -18,8 +18,9 @@ import {
   openSignedInContext,
 } from "../helpers/bootstrap";
 import { DATABASE_URL_ENV, normalizeDatabaseUrl } from "../helpers/db-expiry";
-import { decodeJson, IdSchema } from "../helpers/decode";
+import { decodeJson, IdNameSchema, IdSchema } from "../helpers/decode";
 import { MailpitClient } from "../helpers/mailpit";
+import { waitForWarmWorkspace } from "../helpers/offline";
 import { extractPdfText } from "../helpers/pdf";
 
 const env = loadE2EEnvironment();
@@ -503,5 +504,30 @@ test.describe("Group 4: Invoice Templates & Recurring Schedules (real Cluster ru
         await expect(page.getByText(attentionBannerPattern)).toBeHidden();
       });
     });
+  });
+});
+
+test("offline journey replays a template rename on the original record", async ({ browser }) => {
+  await withSession(browser, "offline", async (session) => {
+    const { user, ws, page, contact } = session;
+    const id = await seedTemplate(session, "Original template", contact.id);
+    const serverTemplate = async () => {
+      const response = await user.api.get(`/api/v1/workspaces/${ws.id}/templates/${id}`);
+      expect(response.ok()).toBe(true);
+      return decodeJson(response, IdNameSchema);
+    };
+    await openTemplate(page, ws, id, "template");
+    const name = page.locator("#tpl-name");
+    await expect(name).toHaveValue("Original template");
+    await waitForWarmWorkspace(page, { workspaceId: ws.id, contactId: contact.id, templateId: id });
+    await page.context().setOffline(true);
+    await name.fill("Offline template");
+    await name.blur();
+    const pending = page.getByText("Waiting to sync", { exact: true }).first();
+    await expect(pending).toBeVisible();
+    expect(await serverTemplate()).toEqual({ id, name: "Original template" });
+    await page.context().setOffline(false);
+    await expect.poll(serverTemplate, { timeout: 45000 }).toEqual({ id, name: "Offline template" });
+    await expect(pending).toBeHidden();
   });
 });

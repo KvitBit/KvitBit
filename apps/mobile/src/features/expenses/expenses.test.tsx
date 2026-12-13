@@ -891,6 +891,17 @@ describe("expenses screens and API/transfer integration", () => {
         () => rowsInView() === 50 && Option.isSome(loadMore()),
         "expense page one",
       );
+      const search = (value: string) =>
+        act(() => {
+          const input = root
+            .container()
+            .querySelector<HTMLInputElement>('[data-testid="expenses-search"]');
+          reactEventHandler(input, "onChange")({ target: { value } });
+        });
+      await search("Vendor151");
+      expect(rowsInView()).toBe(0);
+      expect(root.container().textContent).not.toContain("No results match your filters");
+      expect(Option.isSome(loadMore())).toBe(true);
       const refresh = Arr.findFirst(
         [...root.container().querySelectorAll("button")],
         (button) => button.textContent === "Refresh screen",
@@ -900,6 +911,9 @@ describe("expenses screens and API/transfer integration", () => {
         // Supersede the append before its cache read resolves.
         Option.getOrThrow(refresh).click();
       });
+      await waitForScreen(() => rowsInView() === 1, "match on expense page two");
+      expect(root.container().textContent).toContain("Vendor151");
+      await search("");
       await waitForScreen(() => rowsInView() === 100, "expense page two");
 
       const refreshFirstPage = async (nextRevision: number) => {

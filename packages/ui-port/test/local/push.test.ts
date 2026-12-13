@@ -7,6 +7,7 @@ import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as TestClock from "effect/testing/TestClock";
 import { UiError } from "../../src/api/errors";
 import {
@@ -77,14 +78,20 @@ test("a single leader catches up on takeover and followers poll only after healt
       yield* LocalEngine.tick(b.engine);
       const before = yield* Ref.get(b.pulls);
       expect(before).toBe(0);
+      // Lose the nudge while the leader still holds the lock. The follower's periodic
+      // pull must commit the missed row before any leadership change or reconnect.
+      Fake.serverPut(server, "c-1", "Missed");
       yield* clock.advance(45_000);
       yield* LocalEngine.tick(b.engine);
       const after = yield* Ref.get(b.pulls);
       expect(after).toBe(1);
-      Fake.serverPut(server, "c-1", "Missed");
+      const storage = yield* a.engine.persistence.open(scope);
+      const caughtUp = yield* storage.readRecord("contacts", "c-1");
+      expect(Option.getOrThrow(caughtUp).body).toEqual(Fake.contactBody("c-1", 1, "Missed"));
+      Fake.serverPut(server, "c-2", "During takeover");
       yield* Fiber.interrupt(leader);
       const next = yield* Queue.take(b.opened);
-      expect(next).toBe("1");
+      expect(next).toBe("2");
     }),
   ));
 
@@ -352,6 +359,7 @@ test("the newest tab leads and the older follower accepts only current health an
       yield* LocalEngine.onNotice(follower.engine, { ...stale, store: "sseHealth" });
       yield* LocalEngine.onNotice(follower.engine, { ...stale, store: "accessLost" });
       const staleLive = yield* Push.live(follower.engine, WS);
+      expect((yield* SubscriptionRef.get(follower.engine.status)).backfill).not.toBe("denied");
       expect(staleLive).toBe(false);
       yield* Queue.offer(leader.events, { _tag: "Heartbeat" });
       yield* observe("sseHealth");
@@ -360,6 +368,8 @@ test("the newest tab leads and the older follower accepts only current health an
       yield* Ref.set(origin.online, false);
       yield* Queue.offer(leader.events, { _tag: "AccessLost" });
       yield* observe("accessLost");
+      yield* LocalEngine.tick(follower.engine);
+      expect((yield* SubscriptionRef.get(follower.engine.status)).backfill).toBe("denied");
       const write = yield* Effect.result(
         tab.store.write("contacts.create", { workspaceId: WS, payload: { name: "Denied" } }),
       );
@@ -738,8 +748,12 @@ test("a peer activation posted before a denial cannot re-enable offline edits wh
       expect(result._tag).toBe("Failure");
       const after = yield* storage.readCheckpoint;
       expect(after).toEqual(Option.none());
-      yield* Ref.set(origin.online, false);
       yield* LocalEngine.onNotice(tab.engine, Option.getOrThrow(notice));
+      expect((yield* SubscriptionRef.get(tab.engine.status)).backfill).toBe("denied");
+      yield* LocalEngine.tick(tab.engine);
+      yield* tab.session.sync(WS);
+      expect((yield* SubscriptionRef.get(tab.engine.status)).backfill).toBe("denied");
+      yield* Ref.set(origin.online, false);
       const input = { workspaceId: WS, payload: { name: "Pending" } };
       const denied = yield* Effect.result(tab.store.write("contacts.create", input));
       expect(denied).toMatchObject({ _tag: "Failure", failure: { _tag: "NotFound" } });
@@ -749,6 +763,7 @@ test("a peer activation posted before a denial cannot re-enable offline edits wh
       yield* peer.session.activate(USER);
       const next = yield* Fiber.join(later);
       yield* LocalEngine.onNotice(tab.engine, Option.getOrThrow(next));
+      expect((yield* SubscriptionRef.get(tab.engine.status)).backfill).not.toBe("denied");
       const edit = yield* tab.store.write("contacts.create", input);
       expect(edit._tag).toBe("Queued");
     }),
@@ -1094,5 +1109,46 @@ test("unsent create drains when the session resumes after 23h", () =>
       expect(server.sent).toHaveLength(1);
       expect(server.sent[0]?.requestKey).toBe(before[0]?.requestKey);
       expect(after).toHaveLength(0);
+    }),
+  ));
+
+test("a delayed feed page cannot replace a peer denial with incomplete coverage", () =>
+  run(
+    Effect.gen(function* () {
+      const { tab, origin, server, clock } = yield* setup();
+      const peer = yield* Fake.openTab(origin, server, clock);
+      const denied = yield* Deferred.make<void>();
+      yield* Effect.forkChild(
+        Stream.runForEach(tab.engine.coordination.notices, (notice) =>
+          LocalEngine.onNotice(tab.engine, notice).pipe(
+            Effect.andThen(
+              notice.store === "accessLost" ? Deferred.succeed(denied, undefined) : Effect.void,
+            ),
+          ),
+        ),
+        { startImmediately: true },
+      );
+      yield* peer.session.activate(USER);
+      yield* tab.session.sync(WS);
+      const leader = LocalEngine.makeSession({
+        ...peer.engine,
+        remote: {
+          ...peer.engine.remote,
+          changes: () => Effect.fail(NotFound.make({ entity: "Workspace", id: WS })),
+        },
+      });
+      Fake.serverPut(server, "c", "Acme");
+      const remote: typeof tab.engine.remote = {
+        ...tab.engine.remote,
+        changes: (...args) =>
+          tab.engine.remote.changes(...args).pipe(
+            Effect.tap(() => leader.sync(WS)),
+            Effect.tap(() => Deferred.await(denied)),
+          ),
+      };
+      yield* LocalEngine.tick({ ...tab.engine, remote });
+      expect((yield* SubscriptionRef.get(tab.engine.status)).backfill).toBe("denied");
+      yield* LocalEngine.tick(tab.engine);
+      expect((yield* SubscriptionRef.get(tab.engine.status)).backfill).toBe("denied");
     }),
   ));

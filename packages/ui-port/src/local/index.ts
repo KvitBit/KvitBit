@@ -12,6 +12,7 @@ export * from "./outbox";
 export * from "./pendingDraft";
 export * from "./policy";
 export * from "./ports";
+export { ExpenseSearch } from "./query-index";
 export * from "./schema";
 export * from "./specs";
 export * from "./store";

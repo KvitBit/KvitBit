@@ -79,6 +79,7 @@ const anchor = Effect.fn("LocalEngine.viewAnchor")(
   function* (engine: Engine, sent: Dispatch, id: string, key: string) {
     if (!(yield* EngineContext.mayCache(engine, sent.scope))) return null;
     yield* Tracking.track(engine, id);
+    if (!(yield* Tracking.snapshotsAllowed(engine, sent.scope))) return null;
     const storage = yield* EngineContext.cacheStorage(engine, sent.scope);
     let current = yield* storage.readCheckpoint;
     if (Option.isNone(current)) {
@@ -99,11 +100,22 @@ const anchor = Effect.fn("LocalEngine.viewAnchor")(
 
 const commit = Effect.fn("LocalEngine.commitView")(
   function* (engine: Engine, at: Anchor, value: SavedView | null) {
-    if (!(yield* Sync.stillCurrent(engine, at.sent))) return;
-    yield* at.storage.commitCache({
-      ...emptyPlan,
-      view: { cursor: at.cursor, tag: at.tag, value },
-    });
+    if (value !== null && !(yield* Sync.stillCurrent(engine, at.sent))) return;
+    const saved = yield* Effect.result(
+      at.storage.commitCache({
+        ...emptyPlan,
+        view: { cursor: at.cursor, tag: at.tag, value },
+      }),
+    );
+    if (saved._tag === "Success") return;
+    const { scope } = at.sent;
+    if (scope._tag !== "Workspace") return;
+    const reason = saved.failure._tag === "StorageQuota" ? "quota" : "interrupted";
+    // A failed warm-up must leave collections intact. A failed permission
+    // redaction cannot leave the old saved view available offline.
+    if (value === null) return yield* Sync.evictSnapshots(engine, at.sent, at.storage, reason);
+    if (yield* Sync.stillCurrent(engine, at.sent))
+      yield* EngineContext.report(engine, scope.workspaceId, reason);
   },
   (effect) => Effect.ignore(effect),
 );
@@ -133,6 +145,7 @@ const restore = Effect.fn("LocalEngine.restoreView")(
     if (!(Predicate.isObjectOrArray(reply) && (yield* Sync.stillCurrent(engine, at.sent))))
       return null;
     if (!(yield* EngineContext.mayCache(engine, at.sent.scope))) return null;
+    if (!(yield* Tracking.snapshotsAllowed(engine, at.sent.scope))) return null;
     times.set(reply, row.value.savedAt);
     if (Arr.isArray(reply)) {
       for (const record of reply) {

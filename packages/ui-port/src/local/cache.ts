@@ -13,8 +13,8 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 
 import { stringifyJson } from "../json";
-import type { CachePlan, ChangesReply, ListReply } from "./ports";
-import type { CachedCollection, CachedList, CachedRecord, Checkpoint } from "./schema";
+import type { CacheCoverage, CachePlan, ChangesReply, ListReply } from "./ports";
+import { CachedCollection, type CachedList, type CachedRecord, type Checkpoint } from "./schema";
 import type { ListQuery } from "./specs";
 
 export const emptyPlan: CachePlan = {
@@ -243,6 +243,15 @@ export const emptyCache: CacheState = {
 const recordKey = (collection: CachedRecord["collection"], id: string): string =>
   `${collection}/${id}`;
 
+const coverage = (state: CacheState, key: string): CacheCoverage => ({
+  checkpoint: state.checkpoint,
+  markers: Arr.getSomes(
+    Arr.map(CachedCollection.literals, (collection) =>
+      Option.fromNullishOr(state.lists.get(recordKey(collection, key))),
+    ),
+  ),
+});
+
 const applyRecords = (
   records: ReadonlyMap<string, CachedRecord>,
   plan: CachePlan,
@@ -373,6 +382,7 @@ const guardPlan = (current: Option.Option<Checkpoint>, plan: CachePlan): CachePl
   if (Option.isNone(current) && Option.isSome(plan.readAtCursor)) {
     return emptyPlan;
   }
+  if (plan.backfill === "batch" && movedSinceRead(current, plan)) return emptyPlan;
   const read = movedSinceRead(current, plan)
     ? {
         ...plan,
@@ -389,6 +399,11 @@ const guardPlan = (current: Option.Option<Checkpoint>, plan: CachePlan): CachePl
 
 const applyCachePlan = (state: CacheState, raw: CachePlan): CacheState => {
   const plan = guardPlan(state.checkpoint, raw);
+  if (plan.progressAfter !== undefined) {
+    const { collection, key, previous } = plan.progressAfter;
+    const saved = state.lists.get(recordKey(collection, key)) ?? null;
+    if (stringifyJson(saved) !== stringifyJson(previous)) return state;
+  }
   return {
     records: applyRecords(state.records, plan),
     lists: applyLists(state.lists, plan),
@@ -402,7 +417,16 @@ const readAt = (plan: CachePlan, cursor: string | null): CachePlan => ({
   readAtCursor: Option.some(cursor),
 });
 
+// Saved views, lookup refreshes and backfill handle quota in the engine. A generic retry
+// after clearing the cache would discard unrelated collection progress.
+const preserveOnQuota = (plan: CachePlan) =>
+  plan.backfill !== undefined ||
+  plan.view !== undefined ||
+  Arr.some(plan.putRecords, (row) => row.collection === "lookups");
+
 export const CachePlanner = {
+  coverage,
+  preserveOnQuota,
   mergeRecord,
   markStale,
   isListFresh,

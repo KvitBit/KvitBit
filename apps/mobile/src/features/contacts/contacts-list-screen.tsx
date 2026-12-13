@@ -1,6 +1,14 @@
-import type { ContactRole, WorkspaceId, WorkspaceSummary } from "@kvitbit/domain/contract";
-import { describeError, err, Paged, type Paged as PagedState, UiError } from "@kvitbit/ui-port/api";
+import type { ContactRole, Page, WorkspaceId, WorkspaceSummary } from "@kvitbit/domain/contract";
+import {
+  type ApiResult,
+  describeError,
+  err,
+  Paged,
+  type Paged as PagedState,
+  UiError,
+} from "@kvitbit/ui-port/api";
 import { enumKey } from "@kvitbit/ui-port/i18n";
+import type { Listed } from "@kvitbit/ui-port/local";
 import type { Route } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -259,6 +267,19 @@ interface ContactPageSession {
   readonly publish: (page: PagedState<ContactRecord, ContactQuery>) => void;
 }
 
+type ContactListResult = ApiResult<Listed<"contacts">>;
+
+const mapContactListResult = (result: ContactListResult): ApiResult<Page<ContactRecord>> => {
+  if (result._tag === "Err") return result;
+  return {
+    ...result,
+    value: {
+      items: parseContactViews(result.value.value.items),
+      nextCursor: result.value.value.nextCursor,
+    },
+  };
+};
+
 const requestContactPage = Effect.fn("Contacts.requestPage")(function* (
   scope: ContactPageScope,
   session: ContactPageSession,
@@ -270,32 +291,39 @@ const requestContactPage = Effect.fn("Contacts.requestPage")(function* (
   if (step.paged !== session.page) session.publish(step.paged);
   const result = yield* fromMobilePromise(() =>
     scope.api.store((store) =>
-      store
-        .list({
-          collection: "contacts",
-          workspaceId: scope.workspaceId,
-          query: {
-            text: fetch.query.text,
-            role: fetch.query.role,
-            cursor: fetch.query.cursor,
-            limit: fetch.query.limit,
-          },
-        })
-        .pipe(Effect.map((listed) => listed.value)),
+      store.list({
+        collection: "contacts",
+        workspaceId: scope.workspaceId,
+        query: {
+          text: fetch.query.text,
+          role: fetch.query.role,
+          cursor: fetch.query.cursor,
+          limit: fetch.query.limit,
+        },
+        localAll: fetch.query.cursor === undefined,
+      }),
     ),
   ).pipe(Effect.orElseSucceed(() => err(UiError.unexpected())));
   if (!session.active || fetch.seq !== session.page.seq) return;
-  const mapped =
-    result._tag === "Ok"
-      ? {
-          ...result,
-          value: {
-            items: parseContactViews(result.value.items),
-            nextCursor: result.value.nextCursor,
-          },
-        }
-      : result;
-  const next = Paged.receive(session.page, fetch.seq, mapped);
+  yield* handleContactPageResult(
+    scope,
+    session,
+    step,
+    fetch.seq,
+    mapContactListResult(result),
+    countLoadedPage,
+  );
+});
+
+const handleContactPageResult = Effect.fn("Contacts.handlePageResult")(function* (
+  scope: ContactPageScope,
+  session: ContactPageSession,
+  step: ContactPageStep,
+  seq: number,
+  result: ApiResult<Page<ContactRecord>>,
+  countLoadedPage?: boolean,
+): Effect.fn.Return<void> {
+  const next = Paged.receive(session.page, seq, result);
   if (next.fetch !== null) {
     if (next.paged.status === "loading") {
       session.loadedPages = loadedPageCount.update(session.loadedPages, { _tag: "FirstPage" });
@@ -303,11 +331,17 @@ const requestContactPage = Effect.fn("Contacts.requestPage")(function* (
     yield* requestContactPage(scope, session, next, countLoadedPage);
     return;
   }
-  if (countLoadedPage !== false && step.paged.status === "loading_more" && result._tag === "Ok") {
+  if (shouldCountContactPage(countLoadedPage, step, result)) {
     session.loadedPages = loadedPageCount.update(session.loadedPages, { _tag: "AppendPage" });
   }
   session.publish(next.paged);
 });
+
+const shouldCountContactPage = (
+  countLoadedPage: boolean | undefined,
+  step: ContactPageStep,
+  result: ApiResult<Page<ContactRecord>>,
+) => countLoadedPage !== false && step.paged.status === "loading_more" && result._tag === "Ok";
 
 const refreshContactPages = Effect.fn("Contacts.refreshPages")(function* (
   scope: ContactPageScope,
@@ -386,6 +420,7 @@ const loadMoreContactPageSession = (
   session: ContactPageSession | null,
 ) => {
   if (session === null || !session.active) return;
+  if (session.page.status !== "ready") return;
   const step = Paged.loadMore(session.page);
   session.publish(step.paged);
   if (step.fetch !== null) forkFeatureEffect(requestContactPage(scope, session, step));

@@ -1,5 +1,6 @@
 import { AccountPreferences, type WorkspaceLookups } from "@kvitbit/api-contract";
 import { Forbidden, WORKSPACE_LOOKUPS, WorkspaceId } from "@kvitbit/domain/contract";
+import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
@@ -77,6 +78,8 @@ const withPending = Effect.fn("LocalEngine.pendingLookups")(function* (
     return entries;
   const intents = yield* storage.readOutbox.pipe(Effect.mapError(EngineContext.storageFailure));
   yield* requireCurrent(engine, sent);
+  if (!(yield* Tracking.snapshotsAllowed(engine, sent.scope)))
+    return yield* Effect.fail(UiError.offline);
   return {
     ...entries,
     templates: { ...entry, body: TemplateOverlay.overlayTemplates(entry.body, intents) },
@@ -98,7 +101,7 @@ const lookup = <K extends LookupKind>(
     const sent = yield* Sync.dispatch(engine, scope);
     const storage = yield* open(engine, scope);
     const cacheFirst = (request.policy ?? "cacheFirst") === "cacheFirst";
-    const cached = yield* read(storage);
+    const cached = yield* read(engine, scope, storage);
     yield* requireCurrent(engine, sent);
     if (cacheFirst && cached.entries[request.kind] !== undefined)
       return yield* withPending(engine, sent, storage, request, cached.entries).pipe(
@@ -111,7 +114,7 @@ const lookup = <K extends LookupKind>(
           request.policy !== "serverOnly" &&
           Reads.isUnreachable(error) &&
           cached.entries[request.kind] !== undefined,
-        () => Effect.map(read(storage), (current) => current.entries),
+        () => Effect.map(read(engine, scope, storage), (current) => current.entries),
       ),
     );
     yield* requireCurrent(engine, sent);
@@ -132,7 +135,7 @@ const refresh = Effect.fn("LocalEngine.refreshLookups")(function* (
     storage === null
       ? Option.none<string | null>()
       : yield* EngineContext.cursorBefore(scope, storage);
-  const before = yield* read(storage);
+  const before = yield* read(engine, scope, storage);
   if (
     request !== undefined &&
     (request.policy ?? "cacheFirst") === "cacheFirst" &&
@@ -148,12 +151,36 @@ const refresh = Effect.fn("LocalEngine.refreshLookups")(function* (
       engine.activation.withPermits(1)(Sync.invalidateAccess(engine, sent, error)),
     ),
   );
-  yield* requireCurrent(engine, sent);
+  return yield* applyRefresh(engine, sent, storage, before, entries, cursor);
+});
+
+const applyRefresh = Effect.fn("LocalEngine.applyLookupRefresh")(function* (
+  engine: Engine,
+  sent: Dispatch,
+  storage: ScopeStorage | null,
+  before: Snapshot,
+  entries: Entries,
+  cursor: Option.Option<string | null>,
+) {
+  // A new activation invalidates positive replies but may retain this cache.
+  // Apply only the removal if the old request lost permission to a saved value.
+  yield* requireCurrent(engine, sent).pipe(
+    Effect.tapError(() => {
+      if (storage === null || !lostLookup(before.entries, entries)) return Effect.void;
+      return persist(engine, sent, storage, before, {}, cursor).pipe(Effect.ignore);
+    }),
+  );
   if (storage !== null && entries !== before.entries && Option.getOrUndefined(cursor) !== null) {
     yield* persist(engine, sent, storage, before, entries, cursor).pipe(Effect.ignore);
   }
   return entries;
 });
+
+const lostLookup = (before: Entries, after: Entries) =>
+  Arr.some(
+    WORKSPACE_LOOKUPS,
+    (kind) => before[kind] !== null && before[kind] !== undefined && after[kind] === null,
+  );
 
 const lookupValue = <K extends LookupKind>(
   kind: K,
@@ -171,12 +198,17 @@ interface Snapshot {
 }
 const empty: Snapshot = { entries: {}, revision: 0 };
 
-const read = Effect.fn("LocalEngine.readLookups")(function* (storage: ScopeStorage | null) {
+const read = Effect.fn("LocalEngine.readLookups")(function* (
+  engine: Engine,
+  scope: StorageScope,
+  storage: ScopeStorage | null,
+) {
   if (storage === null) return empty;
   const row = yield* storage
     .readRecord("lookups", ROW)
     .pipe(Effect.orElseSucceed(() => Option.none()));
-  if (Option.isNone(row)) return empty;
+  // A concurrent redaction can block the snapshot while storage is reading it.
+  if (Option.isNone(row) || !(yield* Tracking.snapshotsAllowed(engine, scope))) return empty;
   const entries = row.value.stale
     ? {}
     : Option.getOrElse(decodeEntries(row.value.body), () => ({}));
@@ -249,11 +281,21 @@ const persist = Effect.fn("LocalEngine.persistLookups")(function* (
   cursor: Option.Option<string | null>,
 ) {
   const now = yield* engine.clock.now;
-  const plan = CachePlanner.planRecord("lookups", ROW, before.revision + 1, entries, now);
-  // If a smaller, redacted response cannot replace the old snapshot, evict it.
-  yield* storage
-    .commitCache(EngineContext.tagRead(plan, cursor))
-    .pipe(Effect.catch(() => storage.wipeCache));
+  const replace = (body: Entries) => {
+    const plan = CachePlanner.planRecord("lookups", ROW, before.revision + 1, body, now);
+    return storage.commitCache(EngineContext.tagRead(plan, cursor));
+  };
+  const saved = yield* Effect.result(replace(entries));
+  if (saved._tag === "Failure") {
+    const reason = saved.failure._tag === "StorageQuota" ? "quota" : "interrupted";
+    if (sent.scope._tag === "Workspace" && (yield* Sync.stillCurrent(engine, sent)))
+      yield* EngineContext.report(engine, sent.scope.workspaceId, reason);
+    // Never retain a denied value. Advance the lookup generation even when
+    // clearing it so a concurrent stale refresh cannot restore its contents.
+    const cleared = yield* Effect.result(replace({}));
+    if (cleared._tag === "Failure")
+      return yield* Sync.evictSnapshots(engine, sent, storage, reason);
+  }
   yield* EngineContext.publish(engine, { _tag: "Cache", scope: sent.scope, collections: [] });
 });
 
@@ -278,6 +320,7 @@ const open = Effect.fn("LocalEngine.openLookups")(function* (engine: Engine, sco
     [scope],
     Effect.gen(function* () {
       if (!(yield* EngineContext.mayCache(engine, scope))) return null;
+      if (!(yield* Tracking.snapshotsAllowed(engine, scope))) return null;
       return yield* EngineContext.cacheStorage(engine, scope);
     }),
   ).pipe(Effect.orElseSucceed(() => null));
@@ -334,7 +377,7 @@ const confirmed = Effect.fn("LocalEngine.confirmedLookup")(
       if (!(yield* Sync.stillCurrent(engine, sent))) return {};
       const storage = yield* open(engine, scope);
       if (storage === null) return {};
-      const before = yield* read(storage);
+      const before = yield* read(engine, scope, storage);
       if (before.entries[kind] === null) return before.entries;
       if (kind === "templates") {
         const current = before.entries.templates;

@@ -15,6 +15,7 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
+import { olderDetails } from "../../../../packages/ui-port/test/local/backfill.testkit";
 
 import {
   type CoordinationEnvironment,
@@ -185,6 +186,15 @@ class FakeTx {
     };
     const storeObj = {
       transaction: this,
+      index: (field: string) => ({
+        getAll: (key: string) =>
+          schedule(() =>
+            Arr.filter(
+              [...state.entries.values()],
+              (row) => Predicate.isObject(row) && Reflect.get(row, field) === key,
+            ),
+          ),
+      }),
       get: (k: IDBValidKey) => schedule(() => getByKey(k)),
       getAll: () => schedule(() => [...state.entries.values()]),
       getAllKeys: () => schedule(() => [...state.entries.keys()]),
@@ -312,19 +322,23 @@ describe("mobile web local adapters", () => {
 
     const out = await runKv({ local: () => local, session: () => session }, (kv) =>
       Effect.gen(function* () {
-        const marker = "kvitbit.cleanup:kvitbit-web:u1:w1";
-        local.setItem(marker, "web");
-        const absent = yield* kv.localPresence(marker);
-        expect(absent).toEqual(Option.some(false));
-        const before = yield* kv.get("local", marker);
-        expect(before).toEqual(Option.none());
-        yield* kv.set("local", marker, "pending");
-        const present = yield* kv.localPresence(marker);
-        expect(present).toEqual(Option.some(true));
-        const during = yield* kv.get("local", marker);
-        expect(during).toEqual(Option.some("pending"));
-        yield* kv.remove("local", marker);
-        expect(local.getItem(marker)).toBe("web");
+        for (const marker of [
+          "kvitbit.cleanup:kvitbit-web:u1:w1",
+          "kvitbit.redact:kvitbit-web:u1:w1",
+        ]) {
+          local.setItem(marker, "web");
+          const absent = yield* kv.localPresence(marker);
+          expect(absent).toEqual(Option.some(false));
+          const before = yield* kv.get("local", marker);
+          expect(before).toEqual(Option.none());
+          yield* kv.set("local", marker, "pending");
+          const present = yield* kv.localPresence(marker);
+          expect(present).toEqual(Option.some(true));
+          const during = yield* kv.get("local", marker);
+          expect(during).toEqual(Option.some("pending"));
+          yield* kv.remove("local", marker);
+          expect(local.getItem(marker)).toBe("web");
+        }
         yield* kv.set("local", "k", "v1");
         yield* kv.set("session", "k", "v2");
         const a = yield* kv.get("local", "k");
@@ -528,6 +542,25 @@ describe("mobile web local adapters", () => {
     expect(rejectedContractWrite._tag).toBe("Unexpected");
   });
 });
+
+test("PWA resumes a failed batch and opens older expenses and drafts offline", async () => {
+  const adapter = idbLayer({
+    indexedDB: asIdb<IDBFactory, FakeIDBFactory>(new FakeIDBFactory()),
+    storage: undefined,
+  });
+  const result = await adapter.pipe(olderDetails, Effect.runPromise);
+  expect(result).toEqual({
+    offset: 50,
+    firstOnSecondPage: { id: "e-5-5", status: "complete" },
+    cursor: null,
+    draft: "0193a000-0000-7000-8000-000000000108",
+    source: "cache",
+    status: "complete",
+    total: 99,
+    firstReads: 1,
+    quota: { denial: "Forbidden", offline: "Offline", checkpoint: true, status: "quota" },
+  });
+}, 30000);
 
 test("mobile LocalRemote exposes exactly the approved operations", async () => {
   const { LocalRemoteLive } = await import("./remote");

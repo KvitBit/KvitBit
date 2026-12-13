@@ -19,6 +19,7 @@ import type {
   LocalStoreShape,
   OnlineClient,
   OutboxScope,
+  SyncStatus,
   WriteValue,
   Written,
 } from "@kvitbit/ui-port/local";
@@ -56,6 +57,8 @@ export interface ApiRunner {
   readonly session: <A, E>(call: SessionCall<A, E>) => Promise<ApiResult<A>>;
   /** Subscribes to commits in this runner's local store. */
   readonly subscribe: (listener: (change: LocalChange) => void) => () => void;
+  /** Subscribes to local sync and offline-data completeness state. */
+  readonly subscribeStatus: (listener: (status: SyncStatus) => void) => () => void;
   /** Creates a short-lived runner with a different bearer/cookie token (e.g. post-signup invite accept). */
   readonly withToken?: (
     token: string | null,
