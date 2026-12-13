@@ -201,6 +201,9 @@ describe("Tax regime, Numbering series, and Bank accounts autosave", () => {
       fetch: async (req) => {
         const url = new URL(req.url);
         const path = Str.replace(TRAILING_SLASH, "")(url.pathname);
+        if (path === "/api/v1/workspaces" && req.method === "GET") {
+          return Response.json([makeWorkspaceSummary()]);
+        }
 
         if (path === `/api/v1/workspaces/${WORKSPACE_ID}/lookups` && req.method === "GET") {
           return lookupResponse({

@@ -19,6 +19,7 @@ import { clientRoot } from "../../testing/client-root";
 import { allText, findAll, hostTree } from "../../testing/element-tree";
 import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { TestProviders } from "../../testing/providers";
+import { ownedWorkspace } from "../../testing/workspace";
 import { uiShim } from "../documents/test-ui-shim";
 import { jsonText, requestIntentSlot, sha256 } from "./onboarding.testkit";
 import { onboardingOwner, onboardingStore } from "./onboarding-persistence";
@@ -245,6 +246,7 @@ describe("OnboardingScreen resume and root launcher", () => {
   test("remounting after a failed bank step resumes at step 3 and skips create and issuer", async () => {
     const userId = "user-screen-resume";
     const { origin, calls } = startFakeServer(userId, {
+      workspaces: [ownedWorkspace(RESUME_WS_ID)],
       onBank: () =>
         Response.json(
           {
@@ -274,7 +276,7 @@ describe("OnboardingScreen resume and root launcher", () => {
     });
     await waitFor(() => replacements.includes(dashboardHref), "dashboard navigation");
 
-    expect(calls).toEqual([`bank:/api/v1/workspaces/${RESUME_WS_ID}/bank-accounts`]);
+    expect(calls).toEqual(["listMine", `bank:/api/v1/workspaces/${RESUME_WS_ID}/bank-accounts`]);
     expect(await onboardingStore.read(origin, userId)).toBeNull();
   });
 
@@ -329,17 +331,7 @@ describe("OnboardingScreen resume and root launcher", () => {
   test("root launcher resumes incomplete onboarding before opening the workspace dashboard", async () => {
     const userId = "user-launcher-resume";
     const { origin } = startFakeServer(userId, {
-      workspaces: [
-        {
-          id: RESUME_WS_ID,
-          slug: RESUME_WS_SLUG,
-          name: "Acme s.r.o.",
-          role: "owner",
-          memberCount: 1,
-          taxRegime: "non_vat_payer",
-          closed: false,
-        },
-      ],
+      workspaces: [ownedWorkspace(RESUME_WS_ID)],
     });
     await tokenStore.write("test-bearer");
     await onboardingStore.write(persistedBankResume(origin, userId));

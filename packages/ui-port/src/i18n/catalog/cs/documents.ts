@@ -173,8 +173,8 @@ export const documents = {
   "documents.send.body": "Zpráva",
   "documents.send.attachPdf": "PDF je v příloze a e-mail obsahuje sdílený odkaz.",
   "documents.send.submit": "Odeslat e-mail",
+  "documents.send.queued": "E-mail byl zařazen k odeslání.",
   "documents.send.sent": "E-mail odeslán na {email}",
-  "documents.send.queued": "E-mail se odešle, až budete opět online.",
 
   "documents.payment.title": "Zapsat platbu",
   "documents.payment.amount": "Přijatá částka",
@@ -197,6 +197,9 @@ export const documents = {
   "documents.settlement.issueFinal": "Vystavit konečnou fakturu",
   "documents.settlement.deductionPreview": "Konečná faktura odečte již uhrazenou zálohu {amount}.",
   "documents.settlement.notPaidYet": "Konečnou fakturu lze vystavit po úhradě zálohové faktury.",
+  "documents.settlement.staleDocument": "Doklad se změnil. Před potvrzením ho znovu zkontrolujte.",
+  "documents.settlement.staleFinal":
+    "Zálohová faktura se změnila. Před vystavením znovu zkontrolujte náhled faktury.",
   "documents.settlement.finalIssued": "Konečná faktura {number} vystavena",
 
   "documents.creditNote.title": "Opravný daňový doklad k {number}",

@@ -6,6 +6,7 @@ import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
 import * as Network from "expo-network";
 import { NativeModules } from "react-native";
+import { ownedWorkspace } from "../testing/workspace";
 import { JS_API_VERSION } from "../updates/app-version";
 import { credentialsFor, makeApiRunner, makeSessionApiRunner } from "./api-client-runtime";
 
@@ -206,13 +207,40 @@ test("payment removal waits for pending changes to its parent expense", async ()
   const workspaceId = WorkspaceId.make("01937c7a-0000-7000-8000-000000000001");
   const expenseId = ExpenseId.make("01937c7a-0000-7000-8000-8f761e425cb5");
   const paymentId = PaymentId.make("01937c7a-0000-7000-8000-8f761e425cb6");
+  let listed = false;
   let calls = 0;
   using server = Bun.serve({
     port: 0,
     hostname: "127.0.0.1",
     fetch(request) {
-      if (Str.endsWith(request.url, "/remove")) calls++;
-      return new Response(null, { status: 204 });
+      const path = new URL(request.url).pathname;
+      if (request.method === "GET" && path === "/api/v1/workspaces") {
+        return Response.json([ownedWorkspace(workspaceId)]);
+      }
+      if (request.method === "GET" && Str.endsWith(path, `/expenses/${expenseId}/payments`)) {
+        return Response.json(
+          listed
+            ? [
+                {
+                  id: paymentId,
+                  revision: 1,
+                  target: { expense: expenseId },
+                  amount: { amount: "500.00", currency: "CZK" },
+                  paidOn: "2026-11-12",
+                  method: "bank_transfer",
+                  note: null,
+                  taxDocument: null,
+                  createdAt: "2026-11-12T09:00:00Z",
+                },
+              ]
+            : [],
+        );
+      }
+      if (Str.endsWith(path, "/remove")) {
+        calls++;
+        return new Response(null, { status: 204 });
+      }
+      return Response.json({}, { status: 404 });
     },
   });
   const runner = makeSessionApiRunner({
@@ -245,6 +273,12 @@ test("payment removal waits for pending changes to its parent expense", async ()
       const id = edit.value.intent.id;
       await runner.store((store) => store.discard({ _tag: "Workspace", workspaceId }, id));
     }
+    expect(await remove()).toMatchObject({
+      _tag: "Err",
+      error: { _tag: "NotFound", entity: "Payment" },
+    });
+    expect(calls).toBe(0);
+    listed = true;
     expect(await remove()).toMatchObject({ _tag: "Ok" });
     expect(calls).toBe(1);
   } finally {

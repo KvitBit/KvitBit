@@ -39,6 +39,7 @@ import { orUnavailable } from "../../shared/errors";
 import { fxDryRun } from "../../shared/fx";
 import { withIdempotency } from "../../shared/idempotency";
 import { newId } from "../../shared/ids";
+import { checkRevision } from "../../shared/revision";
 import { NumberingSeries } from "../numbering";
 import { mergeBuckets } from "./compose";
 import type { CreditLine, CreditSpec } from "./credit";
@@ -207,6 +208,14 @@ const linksOf = (row: DocumentRecord, relation: DocumentRecord["links"][number][
     (l) => l.id,
   );
 
+const activeDeduction = (finalInvoice: DocumentRecord | null, id: DocumentId) =>
+  finalInvoice !== null &&
+  finalInvoice.status === "issued" &&
+  finalInvoice.settlement !== "credited" &&
+  EffectArray.some(finalInvoice.lines, (l) => l.deducts === id)
+    ? finalInvoice
+    : null;
+
 /**
  * Loads (`lock`: row-locks) the document to credit, S4 order: a Payment Tax Document's
  * Proforma first. Returns the Final Invoice that still deducts the PTD, if any.
@@ -215,6 +224,7 @@ export const loadForCredit = Effect.fn("loadForCredit")(function* (
   workspaceId: DocumentRecord["workspaceId"],
   id: DocumentId,
   lock: boolean,
+  expectedRevision?: number,
 ) {
   const repo = yield* DocumentsRepo;
   const read = (docId: DocumentId) =>
@@ -224,16 +234,11 @@ export const loadForCredit = Effect.fn("loadForCredit")(function* (
     peek.kind === "payment_tax_document" ? linksOf(peek, "advance_of")[0] : undefined;
   const proforma = proformaId === undefined ? null : yield* read(proformaId);
   const row = yield* read(id);
+  if (expectedRevision !== undefined) yield* checkRevision(row, expectedRevision);
   const finalId = proforma === null ? undefined : linksOf(proforma, "final_invoice_for")[0];
   const finalInvoice = finalId === undefined ? null : yield* repo.get(workspaceId, finalId);
-  const deductedBy =
-    finalInvoice !== null &&
-    finalInvoice.status === "issued" &&
-    finalInvoice.settlement !== "credited" &&
-    EffectArray.some(finalInvoice.lines, (l) => l.deducts === id)
-      ? finalInvoice
-      : null;
-  return { row, deductedBy };
+  const deductedBy = activeDeduction(finalInvoice, id);
+  return { row, deductedBy, proforma };
 });
 
 /** A partial credit closes whole-unit rounding only when no bucket or deduction remains. */
@@ -349,7 +354,12 @@ const CorrectPayload = Schema.Struct({
 
 /** Credit Note against an issued Invoice or Payment Tax Document (rule D7). */
 export const correct = Effect.fn("correct")(
-  function* (caller: Caller, id: DocumentId, input: CorrectionInput, opts?: RequestOptions) {
+  function* (
+    caller: Caller,
+    id: DocumentId,
+    input: CorrectionInput,
+    opts?: RequestOptions & { readonly expectedRevision?: number },
+  ) {
     const { workspaceId } = yield* authorizeInWorkspace(caller, "document.correct");
     return yield* withIdempotency(
       {
@@ -369,9 +379,10 @@ export const correct = Effect.fn("correct")(
       },
       Effect.gen(function* () {
         const { today } = yield* now;
-        const { row: original, deductedBy } = yield* loadForCredit(workspaceId, id, true);
+        const source = yield* loadForCredit(workspaceId, id, true, opts?.expectedRevision);
+        const { row: original, deductedBy } = source;
         const { reason, correctedOn, credit } = yield* plan(original, deductedBy, input, today);
-        const { original: updated, creditNote } = yield* issueCreditNote(caller, original, {
+        const { original: updated, creditNote } = yield* issueCreditNote(caller, source, {
           reason,
           issuedOn: today,
           correctedOn,
@@ -429,7 +440,12 @@ export const previewCorrection = Effect.fnUntraced(
         }),
       ),
     );
-    return yield* viewOf({ ...record, status: "draft", issuedAt: null });
+    return yield* viewOf({
+      ...record,
+      revision: original.revision,
+      status: "draft",
+      issuedAt: null,
+    });
   },
   fxDryRun,
   orUnavailable,

@@ -31,6 +31,16 @@ const cachedValueOf = <A,>(
   }
 };
 
+// Keep the content in the same child slot through refresh failures. Inserting a
+// banner ahead of an unkeyed form would remount it and lose unfinished input.
+const content = (children: ReactNode, notice: ReactNode, banner: ReactNode = null) => (
+  <>
+    {banner}
+    {notice}
+    {children}
+  </>
+);
+
 const renderFailed = <A,>(
   state: Extract<Remote<A, UiError>, { readonly _tag: "Failed" }>,
   props: RemoteViewProps<A>,
@@ -48,13 +58,7 @@ const renderFailed = <A,>(
     />
   );
   if (props.preserveStaleOnFailure === false || Option.isNone(state.stale)) return banner;
-  return (
-    <>
-      {banner}
-      {notice}
-      {props.children(state.stale.value)}
-    </>
-  );
+  return content(props.children(state.stale.value), notice, banner);
 };
 
 const renderRemote = <A,>(
@@ -68,21 +72,11 @@ const renderRemote = <A,>(
     case "Idle":
       return null;
     case "Ready":
-      return (
-        <>
-          {notice}
-          {props.children(state.value)}
-        </>
-      );
+      return content(props.children(state.value), notice);
     case "Loading":
       return Option.match(state.stale, {
         onNone: () => props.loading,
-        onSome: (value) => (
-          <>
-            {notice}
-            {props.children(value)}
-          </>
-        ),
+        onSome: (value) => content(props.children(value), notice),
       });
     case "Failed":
       return renderFailed(state, props, notice, text, t);

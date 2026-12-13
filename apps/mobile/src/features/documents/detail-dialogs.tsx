@@ -4,7 +4,6 @@ import * as BigDecimal from "effect/BigDecimal";
 import type { I18n } from "../../i18n/i18n-context";
 import { type ContactSnapshotView, type LineItemView, parsePaymentView } from "./codecs";
 import {
-  correctionPayload,
   type DetailActions,
   type DetailDialog,
   type RemovingPayment,
@@ -41,10 +40,8 @@ interface DialogProps {
 }
 
 function paymentDefault(doc: DocumentView, paymentsRemote: DetailRemotes["paymentsRemote"]) {
-  const payments =
-    paymentsRemote.state._tag === "Ready"
-      ? Arr.map(paymentsRemote.state.value, parsePaymentView)
-      : [];
+  if (paymentsRemote.state._tag !== "Ready") return null;
+  const payments = Arr.map(paymentsRemote.state.value, parsePaymentView);
   const currency = doc.totals.gross.currency;
   const paidTotal = BigDecimal.sumAll(
     Arr.map(
@@ -71,7 +68,7 @@ export function DetailDialogs({
   dialogs,
 }: DialogProps) {
   const {
-    handleRecordPayment,
+    paymentRecorded,
     handleRemovePayment,
     handleSendEmail,
     handleCancel,
@@ -80,20 +77,18 @@ export function DetailDialogs({
   } = handlers;
   const { activeDialog, setActiveDialog, removingPayment, setRemovingPayment } = dialogs;
   const closeDialog = () => setActiveDialog(null);
-  const currency = doc.totals.gross.currency;
   const defaultPaymentAmount = paymentDefault(doc, paymentsRemote);
   const params = { workspaceId: workspace.id, documentId: doc.id };
   return (
     <>
       <RecordPaymentModal
         visible={activeDialog === "payment"}
-        currency={currency}
+        doc={doc}
+        workspaceId={workspace.id}
         defaultAmount={defaultPaymentAmount}
-        defaultMethod={doc.paymentMethod}
         showPtdNotice={doc.kind === "proforma" && workspace.taxRegime === "vat_payer"}
-        busy={busyAction === "payment"}
         onClose={closeDialog}
-        onSubmit={(values) => handleRecordPayment(doc, values)}
+        onRecorded={paymentRecorded}
       />
 
       <RemovePaymentModal
@@ -123,11 +118,11 @@ export function DetailDialogs({
 
       <CancelDocumentModal
         visible={activeDialog === "cancel"}
-        numberLabel={numberLabel}
-        isTaxDocument={doc.taxDocument}
+        doc={doc}
+        workspaceId={workspace.id}
         busy={busyAction === "cancel"}
         onClose={closeDialog}
-        onSubmit={(values) => handleCancel(doc, values)}
+        onSubmit={(values, review) => handleCancel(doc, values, review)}
       />
 
       <CreditNoteModal
@@ -135,11 +130,9 @@ export function DetailDialogs({
         doc={doc}
         parsedLines={lines}
         busy={busyAction === "creditNote"}
-        previewCall={(values) => (api) =>
-          api.documents.previewCorrection({ params, payload: correctionPayload(values) })
-        }
+        workspaceId={workspace.id}
         onClose={closeDialog}
-        onSubmit={(values) => handleCreateCreditNote(doc, values)}
+        onSubmit={(values, review) => handleCreateCreditNote(doc, values, review)}
       />
 
       <UnlockDocumentModal

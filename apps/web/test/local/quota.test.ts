@@ -27,7 +27,7 @@ const quotaConnection = (quotaFailures: number) =>
     const run = <A>(spec: TxSpec, body: TxBody<A>): Effect.Effect<A, StorageError> =>
       Effect.suspend(() => {
         const name =
-          body === Bodies.wipeCache ? "wipe" : `${spec.mode}:${Arr.join(spec.stores, ",")}`;
+          body === Bodies.resetFeed ? "wipe" : `${spec.mode}:${Arr.join(spec.stores, ",")}`;
         log.push(name);
         if (spec.mode === "readwrite" && name !== "wipe" && failures > 0) {
           failures -= 1;

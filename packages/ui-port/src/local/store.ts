@@ -20,6 +20,7 @@ import type * as Schema from "effect/Schema";
 import type * as Stream from "effect/Stream";
 
 import type { UiError } from "../api/errors";
+import type { PaymentDraft, PaymentDraftRequest } from "./engine/paymentDraft";
 import type { LookupKind, LookupRequest, LookupValue } from "./lookups";
 import type { OnlineClient } from "./online";
 import type { ReviewedEdit } from "./outbox";
@@ -131,6 +132,10 @@ export const EMPTY_SNAPSHOT: LocalSnapshot = {
 
 declare const record: ContractClient["expenses"]["record"];
 export interface LocalStoreShape {
+  /** Device-only form fields, never dispatched. Null when storage is unavailable or empty. */
+  readonly paymentDraft: (
+    request: PaymentDraftRequest,
+  ) => Effect.Effect<PaymentDraft | null, UiError>;
   /** The receipt job already owns the durable request key and needs a confirmed id. */
   readonly recordForCapture: (
     request: Parameters<typeof record<"decoded-only">>[0],

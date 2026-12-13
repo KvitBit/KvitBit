@@ -1,4 +1,5 @@
 import type { VatBreakdown } from "@kvitbit/domain/contract";
+import { isRetryable } from "@kvitbit/ui-port/api";
 import { formatMoney } from "@kvitbit/ui-port/format";
 import * as Arr from "effect/Array";
 import type { ReactNode } from "react";
@@ -32,8 +33,17 @@ export function ServerPreviewCard<A>({
 }) {
   const i18n = useI18n();
   if (preview._tag === "Off") return null;
-  if (preview._tag === "Failed")
-    return <Banner tone="error" text={requestErrorText(preview.error, i18n)} />;
+  if (preview._tag === "Failed") {
+    const message = requestErrorText(preview.error, i18n);
+    if (preview.retry === undefined || !isRetryable(preview.error))
+      return <Banner text={message} />;
+    return (
+      <Banner
+        text={message}
+        action={{ label: i18n.t("common.action.retry"), onPress: preview.retry }}
+      />
+    );
+  }
   return (
     <View testID={testID}>
       <Card>

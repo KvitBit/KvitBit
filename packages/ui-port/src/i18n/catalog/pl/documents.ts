@@ -174,8 +174,8 @@ export const documents = {
   "documents.send.body": "Wiadomość",
   "documents.send.attachPdf": "Plik PDF jest w załączniku, a e-mail zawiera link do udostępnienia.",
   "documents.send.submit": "Wyślij e-mail",
+  "documents.send.queued": "E-mail dodano do kolejki wysyłki.",
   "documents.send.sent": "Wysłano e-mail na adres {email}",
-  "documents.send.queued": "E-mail zostanie wysłany, gdy znów będziesz online.",
   "documents.payment.title": "Zarejestruj płatność",
   "documents.payment.amount": "Otrzymana kwota",
   "documents.payment.date": "Data płatności",
@@ -199,6 +199,10 @@ export const documents = {
     "Faktura końcowa odliczy wpłaconą już zaliczkę {amount}.",
   "documents.settlement.notPaidYet":
     "Fakturę końcową można wystawić po opłaceniu faktury proforma.",
+  "documents.settlement.staleDocument":
+    "Dokument się zmienił. Sprawdź go ponownie przed potwierdzeniem.",
+  "documents.settlement.staleFinal":
+    "Pro forma uległa zmianie. Przed wystawieniem ponownie sprawdź podgląd faktury.",
   "documents.settlement.finalIssued": "Wystawiono fakturę końcową {number}",
   "documents.creditNote.title": "Faktura korygująca do {number}",
   "documents.creditNote.full": "Korekta całości",

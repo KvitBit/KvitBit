@@ -119,14 +119,39 @@ function indexedCache(base: string, indexes: Map<string, CacheState>) {
   });
 }
 
-function makeScopeStorage(
+function draftsOnly(current: CacheState): CacheState {
+  return {
+    records: new Map(
+      Arr.filter([...current.records], ([, row]) => row.collection === "paymentDraft"),
+    ),
+    lists: new Map(),
+    checkpoint: Option.none(),
+  };
+}
+
+function cacheOperations(
   base: string,
-  lock: Semaphore.Semaphore,
   indexes: Map<string, CacheState>,
-): ScopeStorage {
-  const locked = <A>(effect: Effect.Effect<A, StorageError>) => lock.withPermits(1)(effect);
+  locked: <A>(effect: Effect.Effect<A, StorageError>) => Effect.Effect<A, StorageError>,
+): Pick<
+  ScopeStorage,
+  | "readRecord"
+  | "readList"
+  | "readCoverage"
+  | "readCheckpoint"
+  | "commitCache"
+  | "resetFeed"
+  | "wipeCache"
+> {
   const indexed = indexedCache(base, indexes);
   const read = <A>(select: (state: CacheState) => A) => indexed.pipe(Effect.map(select), locked);
+  const updateCache = (change: (state: CacheState) => CacheState) =>
+    locked(
+      indexed.pipe(
+        Effect.map(change),
+        Effect.flatMap((next) => persistIndexedCache(base, indexes, next)),
+      ),
+    );
   return {
     readRecord: (collection, id) =>
       read((state) =>
@@ -139,12 +164,20 @@ function makeScopeStorage(
     readCoverage: (key) => read((state) => CachePlanner.coverage(state, key)),
     readCheckpoint: read((state) => state.checkpoint),
     commitCache: (plan: CachePlan) =>
-      locked(
-        indexed.pipe(
-          Effect.map((state) => CachePlanner.applyCachePlan(state, plan)),
-          Effect.flatMap((next) => persistIndexedCache(base, indexes, next)),
-        ),
-      ),
+      updateCache((state) => CachePlanner.applyCachePlan(state, plan)),
+    resetFeed: updateCache(draftsOnly),
+    wipeCache: locked(clearCache(base, indexes)),
+  };
+}
+
+function makeScopeStorage(
+  base: string,
+  lock: Semaphore.Semaphore,
+  indexes: Map<string, CacheState>,
+): ScopeStorage {
+  const locked = <A>(effect: Effect.Effect<A, StorageError>) => lock.withPermits(1)(effect);
+  return {
+    ...cacheOperations(base, indexes, locked),
     readOutbox: loadOutbox(base).pipe(
       Effect.map((x) => x.rows),
       locked,
@@ -165,7 +198,6 @@ function makeScopeStorage(
           }),
         ),
       ),
-    wipeCache: locked(clearCache(base, indexes)),
     readLostAt: locked(loadLostAt(base)),
     updateLostAt: (f) =>
       locked(

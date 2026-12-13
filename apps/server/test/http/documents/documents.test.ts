@@ -449,10 +449,22 @@ describe("documents group", () => {
     expect(renders.at(-1)?.options).toEqual({ template: "modern_minimal", language: "en" });
 
     // Correct -> 201 Credit Note with Location + ETag + Idempotency-Key replay
+    const preview = await postJson(`${base}/${issued.id}/credit-notes/preview`, {
+      reason: "Reklamace",
+      lines: "full",
+    });
+    expect(preview.status).toBe(200);
+    const { revision } = decodeDocumentKind(await preview.json());
+    const stale = await postJson(
+      `${base}/${issued.id}/credit-notes`,
+      { reason: "Reklamace", lines: "full" },
+      { "if-match": `"${revision - 1}"` },
+    );
+    expect(stale.status).toBe(412);
     const cnRes = await postJson(
       `${base}/${issued.id}/credit-notes`,
       { reason: "Reklamace", lines: "full" },
-      { "idempotency-key": "correct-key-0001" },
+      { "idempotency-key": "correct-key-0001", "if-match": `"${revision}"` },
     );
     expect(cnRes.status).toBe(201);
     const creditNoteBody = await cnRes.json();
@@ -464,7 +476,7 @@ describe("documents group", () => {
     const cnReplay = await postJson(
       `${base}/${issued.id}/credit-notes`,
       { reason: "Reklamace", lines: "full" },
-      { "idempotency-key": "correct-key-0001" },
+      { "idempotency-key": "correct-key-0001", "if-match": `"${revision}"` },
     );
     expect(cnReplay.status).toBe(201);
     expect(cnReplay.headers.get("idempotent-replayed")).toBe("true");
@@ -492,13 +504,19 @@ describe("documents group", () => {
     expect(Arr.some(entries, (e) => e.action === "document.unlock")).toBe(true);
 
     // Cancel a fresh issued invoice -> 200 CancelResult + Idempotency-Key replay
-    const second = decodeId(
+    const second = decodeDocumentKind(
       await (await postJson(`${base}/issue`, { input: invoiceInput() })).json(),
     );
+    const staleCancel = await postJson(
+      `${base}/${second.id}/cancel`,
+      { reason: "Omyl" },
+      { "if-match": `"${second.revision - 1}"` },
+    );
+    expect(staleCancel.status).toBe(412);
     const cancelRes = await postJson(
       `${base}/${second.id}/cancel`,
       { reason: "Omyl" },
-      { "idempotency-key": "cancel-key-0001" },
+      { "idempotency-key": "cancel-key-0001", "if-match": `"${second.revision}"` },
     );
     expect(cancelRes.status).toBe(200);
     const cancelBody = await cancelRes.json();
@@ -510,7 +528,7 @@ describe("documents group", () => {
     const cancelReplay = await postJson(
       `${base}/${second.id}/cancel`,
       { reason: "Omyl" },
-      { "idempotency-key": "cancel-key-0001" },
+      { "idempotency-key": "cancel-key-0001", "if-match": `"${second.revision}"` },
     );
     expect(cancelReplay.status).toBe(200);
     expect(cancelReplay.headers.get("idempotent-replayed")).toBe("true");
@@ -538,10 +556,22 @@ describe("documents group", () => {
       ),
     );
 
+    const preview = await postJson(`${base}/${proforma.id}/final-invoice/preview`, {
+      patch: { note: "Vyúčtování zálohy" },
+    });
+    expect(preview.status).toBe(200);
+    const { revision } = decodeDocumentKind(await preview.json());
+    const stale = await postJson(
+      `${base}/${proforma.id}/final-invoice`,
+      {},
+      { "if-match": `"${revision - 1}"` },
+    );
+    expect(stale.status).toBe(412);
+    const headers = { "idempotency-key": "fi-key-0001", "if-match": `"${revision}"` };
     const fiRes = await postJson(
       `${base}/${proforma.id}/final-invoice`,
       { patch: { note: "Vyúčtování zálohy" } },
-      { "idempotency-key": "fi-key-0001" },
+      headers,
     );
     expect(fiRes.status).toBe(201);
     const finalInvoiceBody = await fiRes.json();
@@ -553,7 +583,7 @@ describe("documents group", () => {
     const fiReplay = await postJson(
       `${base}/${proforma.id}/final-invoice`,
       { patch: { note: "Vyúčtování zálohy" } },
-      { "idempotency-key": "fi-key-0001" },
+      headers,
     );
     expect(fiReplay.status).toBe(201);
     expect(fiReplay.headers.get("idempotent-replayed")).toBe("true");

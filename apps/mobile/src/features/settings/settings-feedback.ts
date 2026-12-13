@@ -31,6 +31,8 @@ export const formErrorFrom: {
   if (isRequestIntentExpired(error)) {
     return { ...noFormError, banner: i18n.local(requestIntentReconciliationCopy) };
   }
+  if (error._tag === "Offline")
+    return { ...noFormError, banner: i18n.t("public.error.offline.body") };
   const view = describeError(error);
   return {
     banner: view.surface === "silent" ? null : i18n.text(view.text),

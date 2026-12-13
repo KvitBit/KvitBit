@@ -7,13 +7,14 @@ import type {
   CurrencyCode,
   DeliveryPurpose,
   DocumentView,
-  LineId,
   Locale,
-  PaymentMethod,
+  WorkspaceId,
 } from "@kvitbit/domain/contract";
 import { IsoDate, MoneyMath } from "@kvitbit/domain/contract";
+import { describeError } from "@kvitbit/ui-port/api";
 import { formatMoney, parseIsoDate } from "@kvitbit/ui-port/format";
 import { enumKey } from "@kvitbit/ui-port/i18n";
+import type { PaymentDraft } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Predicate from "effect/Predicate";
@@ -44,7 +45,15 @@ import {
   parseDecimalInput,
   todayIsoPrague,
 } from "./codecs";
+import { type CreditNoteFormValues, creditNoteErrorCopy, creditNoteValues } from "./credit-form";
+import { type ReviewedRevision, useCancellationReview, useCreditReview } from "./credit-review";
 import { PAYMENT_METHODS } from "./editor-model";
+import {
+  type PaymentTarget,
+  paymentCopy,
+  useDocumentPayment,
+  useSavedPayment,
+} from "./payment-draft";
 import {
   isPreviewReady,
   type PreviewCall,
@@ -92,115 +101,101 @@ function DialogShell(props: {
 
 // --- Record payment modal -----------------------------------------------------------------------
 
-export interface RecordPaymentFormValues {
-  readonly amount: BigDecimal.BigDecimal;
-  readonly paidOn: IsoDate;
-  readonly method: PaymentMethod;
-  readonly note: string;
+interface PaymentProps extends PaymentTarget {
+  readonly visible: boolean;
+  readonly defaultAmount: BigDecimal.BigDecimal | null;
+  readonly showPtdNotice: boolean;
 }
 
-export function RecordPaymentModal(props: {
-  readonly visible: boolean;
-  readonly currency: CurrencyCode;
-  readonly defaultAmount: BigDecimal.BigDecimal;
-  readonly defaultMethod: PaymentMethod;
-  readonly showPtdNotice: boolean;
-  readonly busy: boolean;
-  readonly onClose: () => void;
-  readonly onSubmit: (values: RecordPaymentFormValues) => void;
-}) {
-  const { t, local } = useI18n();
-  const defaultAmountText = decimalToInputString(props.defaultAmount);
-  const [amountText, setAmountText] = useState(defaultAmountText);
-  const [paidOn, setPaidOn] = useState<string>(() => todayIsoPrague());
-  const [method, setMethod] = useState<PaymentMethod>(props.defaultMethod);
-  const [note, setNote] = useState("");
-  const [error, setError] = useState<string | null>(null);
+export function RecordPaymentModal(props: PaymentProps) {
+  return props.visible ? (
+    <LoadPayment key={`${props.workspaceId}:${props.doc.id}`} {...props} />
+  ) : null;
+}
 
-  useEffect(() => {
-    if (props.visible) {
-      setAmountText(defaultAmountText);
-      setPaidOn(todayIsoPrague());
-      setMethod(props.defaultMethod);
-      setNote("");
-      setError(null);
-    }
-  }, [props.visible, defaultAmountText, props.defaultMethod]);
-
-  const submit = () => {
-    const parsedAmount = parseDecimalInput(amountText);
-    if (
-      parsedAmount === null ||
-      BigDecimal.isLessThanOrEqualTo(parsedAmount, BigDecimal.fromBigInt(0n))
-    ) {
-      setError(
-        local({
-          cs: "Zadejte kladnou částku.",
-          en: "Enter a positive amount.",
-          pl: "Wpisz dodatnią kwotę.",
-          sk: "Zadajte kladnú sumu.",
-          uk: "Введіть додатну суму.",
-          vi: "Nhập số tiền dương.",
-        }),
-      );
-      return;
-    }
-    if (parseIsoDate(paidOn) === undefined) {
-      setError(
-        local({
-          cs: "Použijte datum RRRR-MM-DD.",
-          en: "Use YYYY-MM-DD date format.",
-          pl: "Wpisz datę w formacie RRRR-MM-DD.",
-          sk: "Zadajte dátum vo formáte RRRR-MM-DD.",
-          uk: "Введіть дату у форматі РРРР-ММ-ДД.",
-          vi: "Nhập ngày theo định dạng YYYY-MM-DD.",
-        }),
-      );
-      return;
-    }
-    setError(null);
-    props.onSubmit({
-      amount: parsedAmount,
-      paidOn: IsoDate.make(paidOn),
-      method,
-      note: Str.trim(note),
-    });
-  };
-
+function LoadPayment(props: PaymentProps) {
+  const { t, text } = useI18n();
+  const { state, reload } = useSavedPayment(props);
+  if (state._tag === "Ready") return <PaymentForm {...props} initial={state.value} />;
   return (
     <DialogShell
-      visible={props.visible}
+      visible
       title={t("documents.payment.title")}
       onClose={props.onClose}
+      actions={<Button kind="text" label={t("common.action.cancel")} onPress={props.onClose} />}
+    >
+      {state._tag === "Failed" ? (
+        <>
+          <Banner text={text(describeError(state.error).text)} />
+          <Button kind="text" label={t("common.action.retry")} onPress={reload} />
+        </>
+      ) : (
+        <Text>{t("common.state.loading")}</Text>
+      )}
+    </DialogShell>
+  );
+}
+
+function PaymentForm(props: PaymentProps & { readonly initial: PaymentDraft | null }) {
+  const { t, local } = useI18n();
+  const payment = useDocumentPayment(props);
+  const fields = usePaymentFields(props);
+  const { draft, note, setNote, error, stale, setAmountEdited } = fields;
+  const { amount: amountText, paidOn, method } = draft;
+  const edit = (changes: Parameters<typeof fields.edit>[0]) => {
+    payment.edited();
+    fields.edit(changes);
+  };
+  return (
+    <DialogShell
+      visible
+      title={t("documents.payment.title")}
+      onClose={() => {
+        if (payment.busy === false) props.onClose();
+      }}
       actions={
         <>
-          <Button kind="text" label={t("common.action.cancel")} onPress={props.onClose} />
+          <Button
+            kind="text"
+            disabled={payment.busy}
+            label={t("common.action.cancel")}
+            onPress={props.onClose}
+          />
           <Button
             kind="filled"
             label={t("documents.payment.title")}
-            busy={props.busy}
+            disabled={stale}
+            busy={payment.busy}
             testID="payment-modal-submit"
-            onPress={submit}
+            onPress={() => submitPayment(fields, payment, local)}
           />
         </>
       }
     >
+      <Text variant="meta" color="onSurfaceVariant">
+        {local(paymentCopy.help)}
+      </Text>
+      {stale && <Banner text={local(paymentCopy.stale)} />}
+      {payment.failure !== null && <Banner text={payment.failure} />}
       {error !== null && <Banner text={error} />}
       {props.showPtdNotice && <Banner tone="info" text={t("documents.payment.ptdNotice")} />}
       <Text variant="meta" color="onSurfaceVariant">
-        {t("documents.payment.currencyFixed", { currency: props.currency })}
+        {t("documents.payment.currencyFixed", { currency: props.doc.totals.gross.currency })}
       </Text>
       <TextField
         label={t("documents.payment.amount")}
         value={amountText}
-        onChangeText={setAmountText}
+        onChangeText={(amount) => {
+          setAmountEdited(true);
+          edit({ amount });
+        }}
         keyboardType="decimal-pad"
         testID="payment-amount-input"
       />
       <TextField
         label={t("documents.payment.date")}
         value={paidOn}
-        onChangeText={setPaidOn}
+        onChangeText={(value) => edit({ paidOn: value })}
         placeholder="YYYY-MM-DD"
         testID="payment-date-input"
       />
@@ -211,11 +206,116 @@ export function RecordPaymentModal(props: {
           value: m,
           label: t(enumKey({ name: "paymentMethod", value: m })),
         }))}
-        onChange={setMethod}
+        onChange={(value) => edit({ method: value })}
       />
-      <TextField label={t("common.field.note")} value={note} onChangeText={setNote} />
+      <TextField
+        testID="payment-note-input"
+        label={t("common.field.note")}
+        value={note}
+        onChangeText={setNote}
+      />
+      {payment.message !== null && <Banner tone="info" text={payment.message} />}
+      {stale ? (
+        <Button
+          kind="outlined"
+          disabled={payment.busy}
+          label={local(paymentCopy.discard)}
+          testID="payment-draft-discard"
+          onPress={payment.discard}
+        />
+      ) : (
+        <Button
+          kind="outlined"
+          disabled={payment.busy}
+          label={local(paymentCopy.save)}
+          testID="payment-draft-save"
+          onPress={() => payment.save(draft)}
+        />
+      )}
     </DialogShell>
   );
+}
+
+function usePaymentFields(props: PaymentProps & { readonly initial: PaymentDraft | null }) {
+  const [draft, setDraft] = useState<PaymentDraft>(
+    () =>
+      props.initial ?? {
+        amount: props.defaultAmount === null ? "" : decimalToInputString(props.defaultAmount),
+        method: props.doc.paymentMethod,
+        paidOn: todayIsoPrague(),
+        revision: props.doc.revision,
+      },
+  );
+  const [amountEdited, setAmountEdited] = useState(props.initial !== null);
+  const amountText =
+    amountEdited === true || props.defaultAmount === null
+      ? draft.amount
+      : decimalToInputString(props.defaultAmount);
+  const [note, setNote] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const stale = draft.revision !== props.doc.revision;
+  const edit = (changes: Partial<Pick<PaymentDraft, "amount" | "method" | "paidOn">>) => {
+    setError(null);
+    setDraft((current) => ({ ...current, ...changes }));
+  };
+
+  return {
+    draft: { ...draft, amount: amountText },
+    note,
+    setNote,
+    error,
+    setError,
+    edit,
+    setAmountEdited,
+    stale,
+  };
+}
+
+function submitPayment(
+  fields: ReturnType<typeof usePaymentFields>,
+  payment: ReturnType<typeof useDocumentPayment>,
+  local: ReturnType<typeof useI18n>["local"],
+) {
+  const { draft, note, setError } = fields;
+  const { amount: amountText, paidOn } = draft;
+  const parsedAmount = parseDecimalInput(amountText);
+  if (
+    parsedAmount === null ||
+    BigDecimal.isLessThanOrEqualTo(parsedAmount, BigDecimal.fromBigInt(0n))
+  ) {
+    setError(
+      local({
+        cs: "Zadejte kladnou částku.",
+        en: "Enter a positive amount.",
+        pl: "Wpisz dodatnią kwotę.",
+        sk: "Zadajte kladnú sumu.",
+        uk: "Введіть додатну суму.",
+        vi: "Nhập số tiền dương.",
+      }),
+    );
+    return;
+  }
+  if (parseIsoDate(paidOn) === undefined) {
+    setError(
+      local({
+        cs: "Použijte datum RRRR-MM-DD.",
+        en: "Use YYYY-MM-DD date format.",
+        pl: "Wpisz datę w formacie RRRR-MM-DD.",
+        sk: "Zadajte dátum vo formáte RRRR-MM-DD.",
+        uk: "Введіть дату у форматі РРРР-ММ-ДД.",
+        vi: "Nhập ngày theo định dạng YYYY-MM-DD.",
+      }),
+    );
+    return;
+  }
+  setError(null);
+  const trimmed = Str.trim(note);
+  const date = { paidOn: IsoDate.make(paidOn) };
+  payment.confirm({
+    draft,
+    values: trimmed === "" ? date : { ...date, note: trimmed },
+    amount: parsedAmount,
+  });
 }
 
 // --- Remove payment modal -----------------------------------------------------------------------
@@ -502,63 +602,73 @@ function sendKey(values: SendEmailFormValues) {
 
 // --- Cancel document modal ----------------------------------------------------------------------
 
-export function CancelDocumentModal(props: {
+interface CancelProps {
   readonly visible: boolean;
-  readonly numberLabel: string;
-  readonly isTaxDocument: boolean;
+  readonly doc: DocumentView;
+  readonly workspaceId: WorkspaceId;
   readonly busy: boolean;
   readonly onClose: () => void;
-  readonly onSubmit: (values: { readonly reason: string; readonly on?: IsoDate }) => void;
-}) {
+  readonly onSubmit: (
+    values: { readonly reason: string; readonly on?: IsoDate },
+    review: ReviewedRevision,
+  ) => void;
+}
+
+export function CancelDocumentModal(props: CancelProps) {
+  return props.visible ? <CancelForm key={props.doc.id} {...props} /> : null;
+}
+
+function cancelError(reason: string, onDate: string, local: (copy: LocalCopy) => string) {
+  if (Str.trim(reason) === "") {
+    return local({
+      cs: "Zadejte důvod storna.",
+      en: "Enter a reason.",
+      pl: "Wpisz powód anulowania.",
+      sk: "Zadajte dôvod storna.",
+      uk: "Введіть причину скасування.",
+      vi: "Nhập lý do hủy.",
+    });
+  }
+  if (Str.trim(onDate) !== "" && parseIsoDate(onDate) === undefined) {
+    return local({
+      cs: "Použijte datum RRRR-MM-DD.",
+      en: "Use YYYY-MM-DD date format.",
+      pl: "Wpisz datę w formacie RRRR-MM-DD.",
+      sk: "Zadajte dátum vo formáte RRRR-MM-DD.",
+      uk: "Введіть дату у форматі РРРР-ММ-ДД.",
+      vi: "Nhập ngày theo định dạng YYYY-MM-DD.",
+    });
+  }
+  return null;
+}
+
+function CancelForm(props: CancelProps) {
   const { t, local } = useI18n();
+  const { preview, refresh } = useCancellationReview(props);
+  const doc = isPreviewReady(preview) ? preview.value : null;
   const [reason, setReason] = useState("");
   const [onDate, setOnDate] = useState<string>(() => todayIsoPrague());
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (props.visible) {
-      setReason("");
-      setOnDate(todayIsoPrague());
-      setError(null);
-    }
-  }, [props.visible]);
-
   const submit = () => {
-    if (Str.trim(reason) === "") {
-      setError(
-        local({
-          cs: "Zadejte důvod storna.",
-          en: "Enter a reason.",
-          pl: "Wpisz powód anulowania.",
-          sk: "Zadajte dôvod storna.",
-          uk: "Введіть причину скасування.",
-          vi: "Nhập lý do hủy.",
-        }),
-      );
-      return;
-    }
-    if (Str.trim(onDate) !== "" && parseIsoDate(onDate) === undefined) {
-      setError(
-        local({
-          cs: "Použijte datum RRRR-MM-DD.",
-          en: "Use YYYY-MM-DD date format.",
-          pl: "Wpisz datę w formacie RRRR-MM-DD.",
-          sk: "Zadajte dátum vo formáte RRRR-MM-DD.",
-          uk: "Введіть дату у форматі РРРР-ММ-ДД.",
-          vi: "Nhập ngày theo định dạng YYYY-MM-DD.",
-        }),
-      );
+    if (doc === null || props.busy) return;
+    const validation = cancelError(reason, onDate, local);
+    if (validation !== null) {
+      setError(validation);
       return;
     }
     setError(null);
     const value = { reason: Str.trim(reason) };
-    props.onSubmit(Str.trim(onDate) === "" ? value : { ...value, on: IsoDate.make(onDate) });
+    props.onSubmit(Str.trim(onDate) === "" ? value : { ...value, on: IsoDate.make(onDate) }, {
+      revision: doc.revision,
+      refresh,
+    });
   };
 
   return (
     <DialogShell
       visible={props.visible}
-      title={t("documents.cancel.title", { number: props.numberLabel })}
+      title={t("documents.cancel.title", { number: doc?.number ?? "" })}
       onClose={props.onClose}
       actions={
         <>
@@ -567,18 +677,22 @@ export function CancelDocumentModal(props: {
             kind="danger"
             label={t("documents.cancel.confirm")}
             busy={props.busy}
+            disabled={doc === null}
             testID="cancel-document-submit"
             onPress={submit}
           />
         </>
       }
     >
-      <Banner
-        tone="warning"
-        text={
-          props.isTaxDocument ? t("documents.cancel.taxBody") : t("documents.cancel.nonTaxBody")
-        }
-      />
+      {doc !== null && (
+        <Banner
+          tone="warning"
+          text={doc.taxDocument ? t("documents.cancel.taxBody") : t("documents.cancel.nonTaxBody")}
+        />
+      )}
+      <ServerPreviewCard preview={preview} rows={TOTALS_ROWS} testID="cancel-preview">
+        {(value) => <PreviewTotalsRows totals={value.totals} testID="cancel-preview" />}
+      </ServerPreviewCard>
       <TextField
         label={t("documents.cancel.reason")}
         value={reason}
@@ -598,111 +712,41 @@ export function CancelDocumentModal(props: {
 
 // --- Credit note modal --------------------------------------------------------------------------
 
-export interface CreditNoteFormValues {
-  readonly reason: string;
-  readonly correctedOn?: IsoDate;
-  readonly lines:
-    | "full"
-    | ReadonlyArray<{
-        readonly line: LineId;
-        readonly quantity?: BigDecimal.BigDecimal;
-      }>;
-}
-
-function selectedCreditNoteLines(
-  mode: "full" | "partial",
-  lines: ReadonlyArray<LineItemView>,
-  quantities: Readonly<Record<string, string>>,
-): CreditNoteFormValues["lines"] | null {
-  if (mode === "full") return "full";
-
-  const selected: Array<{ readonly line: LineId; readonly quantity: BigDecimal.BigDecimal }> = [];
-  for (const line of lines) {
-    const parsed = parseDecimalInput(quantities[line.id] ?? "");
-    if (parsed !== null && BigDecimal.isGreaterThan(parsed, BigDecimal.fromBigInt(0n))) {
-      selected.push({ line: line.id, quantity: parsed });
-    }
-  }
-  return selected.length === 0 ? null : selected;
-}
-
-const creditNoteErrorCopy = {
-  reason: {
-    cs: "Zadejte důvod opravy.",
-    en: "Enter a correction reason.",
-    pl: "Wpisz przyczynę korekty.",
-    sk: "Zadajte dôvod opravy.",
-    uk: "Введіть причину коригування.",
-    vi: "Nhập lý do điều chỉnh.",
-  },
-  date: {
-    cs: "Použijte datum RRRR-MM-DD.",
-    en: "Use YYYY-MM-DD date format.",
-    pl: "Wpisz datę w formacie RRRR-MM-DD.",
-    sk: "Zadajte dátum vo formáte RRRR-MM-DD.",
-    uk: "Введіть дату у форматі РРРР-ММ-ДД.",
-    vi: "Nhập ngày theo định dạng YYYY-MM-DD.",
-  },
-  lines: {
-    cs: "Vyberte alespoň jednu položku s kladným množstvím.",
-    en: "Enter a positive quantity on at least one line.",
-    pl: "Wpisz dodatnią ilość w co najmniej jednej pozycji.",
-    sk: "Zadajte kladné množstvo aspoň pri jednej položke.",
-    uk: "Введіть додатну кількість принаймні в одній позиції.",
-    vi: "Nhập số lượng dương cho ít nhất một mục.",
-  },
-} satisfies Readonly<Record<string, LocalCopy>>;
-
-function creditNoteValues(
-  reason: string,
-  correctedOn: string,
-  mode: "full" | "partial",
-  parsedLines: ReadonlyArray<LineItemView>,
-  quantities: Readonly<Record<string, string>>,
-): Result.Result<CreditNoteFormValues, keyof typeof creditNoteErrorCopy> {
-  const trimmedReason = Str.trim(reason);
-  if (trimmedReason === "") return Result.fail("reason");
-
-  const hasCorrectedOn = Str.trim(correctedOn) !== "";
-  if (hasCorrectedOn && parseIsoDate(correctedOn) === undefined) return Result.fail("date");
-
-  const base = { reason: trimmedReason };
-  const values = hasCorrectedOn ? { ...base, correctedOn: IsoDate.make(correctedOn) } : base;
-  const lines = selectedCreditNoteLines(mode, parsedLines, quantities);
-  if (lines === null) return Result.fail("lines");
-  return Result.succeed({ ...values, lines });
-}
-
-export function CreditNoteModal(props: {
+interface CreditNoteProps {
   readonly visible: boolean;
   readonly doc: DocumentView;
   readonly parsedLines: ReadonlyArray<LineItemView>;
   readonly busy: boolean;
-  readonly previewCall: PreviewCall<CreditNoteFormValues, Pick<DocumentView, "totals">>;
+  readonly workspaceId: WorkspaceId;
   readonly onClose: () => void;
-  readonly onSubmit: (values: CreditNoteFormValues) => void;
-}) {
+  readonly onSubmit: (values: CreditNoteFormValues, review: ReviewedRevision) => void;
+}
+
+export function CreditNoteModal(props: CreditNoteProps) {
+  // Cache refreshes can replace line objects without changing the document.
+  return props.visible ? <CreditNoteForm key={props.doc.id} {...props} /> : null;
+}
+
+function CreditNoteForm(props: CreditNoteProps) {
   const { t, local } = useI18n();
-  const form = useCreditNoteForm(props.visible, props.parsedLines);
+  const form = useCreditNoteForm(props.parsedLines);
   const { mode, setMode, reason, setReason, correctedOn, setCorrectedOn, error, setError } = form;
   const { values } = form;
   const valid = Result.isSuccess(values) ? values.success : null;
-  const preview = useValuesPreview({
-    active: props.visible,
+  const { preview, review } = useCreditReview({
+    workspaceId: props.workspaceId,
+    documentId: props.doc.id,
     values: valid,
-    keyOf: creditNoteKey,
-    call: props.previewCall,
   });
-  const confirmable = valid !== null && isPreviewReady(preview);
 
   const submit = () => {
     if (Result.isFailure(values)) {
       setError(local(creditNoteErrorCopy[values.failure]));
       return;
     }
-    if (!confirmable) return;
+    if (review === null || props.busy) return;
     setError(null);
-    props.onSubmit(values.success);
+    props.onSubmit(values.success, review);
   };
 
   return (
@@ -717,7 +761,7 @@ export function CreditNoteModal(props: {
             kind="filled"
             label={t("documents.creditNote.submit")}
             busy={props.busy}
-            disabled={valid !== null && !confirmable}
+            disabled={valid !== null && review === null}
             testID="credit-note-submit"
             onPress={submit}
           />
@@ -762,28 +806,19 @@ export function CreditNoteModal(props: {
   );
 }
 
-function useCreditNoteForm(visible: boolean, parsedLines: ReadonlyArray<LineItemView>) {
+function useCreditNoteForm(parsedLines: ReadonlyArray<LineItemView>) {
   const [mode, setMode] = useState<"full" | "partial">("full");
   const [reason, setReason] = useState("");
   const [correctedOn, setCorrectedOn] = useState<string>(() => todayIsoPrague());
-  const [quantities, setQuantities] = useState<Record<string, string>>({});
+  const [quantities, setQuantities] = useState<Record<string, string>>(() =>
+    EffectRecord.fromEntries(
+      Arr.map(parsedLines, (line) => [line.id, decimalToInputString(line.quantity)] as const),
+    ),
+  );
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (!visible) return;
-    setMode("full");
-    setReason("");
-    setCorrectedOn(todayIsoPrague());
-    setQuantities(
-      EffectRecord.fromEntries(
-        Arr.map(parsedLines, (line) => [line.id, decimalToInputString(line.quantity)] as const),
-      ),
-    );
-    setError(null);
-  }, [visible, parsedLines]);
-
   const values = useMemo(
-    () => creditNoteValues(reason, correctedOn, mode, parsedLines, quantities),
+    () => creditNoteValues({ reason, correctedOn, mode, parsedLines, quantities }),
     [reason, correctedOn, mode, parsedLines, quantities],
   );
   return {
@@ -826,23 +861,6 @@ function CreditNoteLineFields(props: {
         />
       ))}
     </View>
-  );
-}
-
-function creditNoteKey(values: CreditNoteFormValues) {
-  return Arr.join(
-    [
-      values.reason,
-      values.correctedOn ?? "",
-      ...(values.lines === "full"
-        ? ["full"]
-        : Arr.map(values.lines, (l) =>
-            l.quantity === undefined
-              ? l.line
-              : `${l.line}=${l.quantity.value}e-${l.quantity.scale}`,
-          )),
-    ],
-    "\n",
   );
 }
 

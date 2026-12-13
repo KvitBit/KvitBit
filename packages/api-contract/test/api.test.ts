@@ -34,7 +34,7 @@ import { decodeReflectedSchema } from "./reflected-http-schema";
 
 /**
  * The endpoint tables of http-mcp-contracts section 3.5, one row per endpoint:
- * group, endpoint, method, path, success status, flags (M = If-Match, I = Idempotency-Key,
+ * group, endpoint, method, path, success status, flags (M = required If-Match, m = optional If-Match, I = Idempotency-Key,
  * E = ETag/Revisioned). `{ws}` is `/api/v1/workspaces/:workspaceId`. Binary and SSE successes are
  * streamed and carry status 200 implicitly ("bin" and "sse").
  */
@@ -145,9 +145,9 @@ documents discardDraft DELETE {ws}/documents/:documentId 204 M
 documents issueDraft POST {ws}/documents/:documentId/issue 200 MIE
 documents lock POST {ws}/documents/:documentId/lock 200 E
 documents unlock POST {ws}/documents/:documentId/unlock 200 E
-documents cancel POST {ws}/documents/:documentId/cancel 200 I
-documents correct POST {ws}/documents/:documentId/credit-notes 201 IE
-documents issueFinalInvoice POST {ws}/documents/:documentId/final-invoice 201 IE
+documents cancel POST {ws}/documents/:documentId/cancel 200 Im
+documents correct POST {ws}/documents/:documentId/credit-notes 201 ImE
+documents issueFinalInvoice POST {ws}/documents/:documentId/final-invoice 201 ImE
 documents previewSend POST {ws}/documents/:documentId/deliveries/preview 200 -
 documents previewFinalInvoice POST {ws}/documents/:documentId/final-invoice/preview 200 -
 documents previewCorrection POST {ws}/documents/:documentId/credit-notes/preview 200 -
@@ -157,7 +157,7 @@ documents history GET {ws}/documents/:documentId/history 200 -
 shareLinks create PUT {ws}/documents/:documentId/share-link 200 -
 shareLinks revoke DELETE {ws}/documents/:documentId/share-link 204 -
 shareLinks views GET {ws}/documents/:documentId/share-link/views 200 -
-payments record POST {ws}/payments 201 I
+payments record POST {ws}/payments 201 Im
 payments remove POST {ws}/payments/:paymentId/remove 204 -
 payments listForDocument GET {ws}/documents/:documentId/payments 200 -
 payments listForExpense GET {ws}/expenses/:expenseId/payments 200 -
@@ -334,16 +334,17 @@ describe("Api definition integrity", () => {
     }
   });
 
-  test("If-Match endpoints take the header and answer 412 and 428", () => {
+  test("If-Match endpoints answer 412 and only required ones answer 428", () => {
     for (const row of spec) {
       const r = find(row.group, row.name);
-      const ifMatch = Str.includes("M")(row.flags);
+      const required = Str.includes("M")(row.flags);
+      const ifMatch = required || Str.includes("m")(row.flags);
       expect([`${row.group}.${row.name}`, r.headers.includes("if-match")]).toEqual([
         `${row.group}.${row.name}`,
         ifMatch,
       ]);
       expect(hasError(r, 412, PreconditionFailed.make({ currentRevision: 3 }))).toBe(ifMatch);
-      expect(hasError(r, 428, PreconditionRequired.make({}))).toBe(ifMatch);
+      expect(hasError(r, 428, PreconditionRequired.make({}))).toBe(required);
     }
   });
 

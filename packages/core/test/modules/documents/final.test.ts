@@ -180,6 +180,47 @@ const pay = (id: DocumentId, amount: string, paidOn: IsoDate = TODAY) =>
 // Corrections -------------------------------------------------------------------------------
 
 describe("correct (D7)", () => {
+  test("a partial credit invalidates a full credit preview before numbering", async () => {
+    const [before, refused, fresh, result, replay] = ok(
+      await run(
+        Effect.gen(function* () {
+          const caller = yield* TestCaller;
+          const docs = yield* Documents;
+          const original = yield* issueInvoice();
+          const input = { reason: "return", lines: "full" } as const;
+          const preview = yield* docs.previewCorrection(caller, original.id, input);
+          yield* docs.correct(caller, original.id, {
+            reason: "partial",
+            lines: [{ line: lineOf(original, 0), quantity: dec("1") }],
+          });
+          const issue = (expectedRevision: number) =>
+            docs.correct(caller, original.id, input, {
+              requestKey: RequestKey.make("credit-retry"),
+              expectedRevision,
+            });
+          const stale = yield* Effect.flip(issue(preview.revision));
+          const next = yield* docs.previewCorrection(caller, original.id, input);
+          return [
+            preview,
+            stale,
+            next,
+            yield* issue(next.revision),
+            yield* issue(next.revision),
+          ] as const;
+        }),
+      ),
+    );
+    expect(amounts(before).gross).toBe("-2980");
+    expect(refused).toMatchObject({
+      _tag: "Conflict",
+      reason: "revision_changed",
+      currentRevision: fresh.revision,
+    });
+    expect(amounts(fresh).gross).toBe("-1770");
+    expect(amounts(result)).toEqual(amounts(fresh));
+    expect(replay.id).toBe(result.id);
+  });
+
   test("full: the Credit Note negates the original exactly and settles it as credited", async () => {
     const [original, cn, replay, after, history] = ok(
       await run(
@@ -843,6 +884,63 @@ describe("payments seam", () => {
 // Final Invoice -----------------------------------------------------------------------------
 
 describe("issueFinalInvoice (D8)", () => {
+  for (const action of ["cancel", "correct"] as const) {
+    test(`${action} on a Payment Tax Document invalidates a preview even at the same gross`, async () => {
+      const [preview, stale, fresh, invoice] = ok(
+        await run(
+          Effect.gen(function* () {
+            const caller = yield* TestCaller;
+            const docs = yield* Documents;
+            const source = yield* issueProforma();
+            const tax = present((yield* pay(source.id, "1000")).ptd);
+            const first = yield* docs.previewFinalInvoice(caller, source.id);
+            if (action === "correct")
+              yield* docs.correct(caller, tax.id, { reason: "refund", lines: "full" });
+            else yield* docs.cancel(caller, tax.id, { reason: "refund" });
+            const issue = (expectedRevision: number) =>
+              docs.issueFinalInvoice(caller, source.id, undefined, { expectedRevision });
+            const refused = yield* Effect.flip(issue(first.revision));
+            const next = yield* docs.previewFinalInvoice(caller, source.id);
+            return [first, refused, next, yield* issue(next.revision)] as const;
+          }),
+        ),
+      );
+      expect(stale).toMatchObject({
+        _tag: "Conflict",
+        reason: "revision_changed",
+        currentRevision: fresh.revision,
+      });
+      expect(amounts(fresh).gross).toBe(amounts(preview).gross);
+      expect(amounts(fresh).vat).not.toBe(amounts(preview).vat);
+      expect(invoice.number).toBe("2026-0001");
+      expect(amounts(invoice)).toEqual(amounts(fresh));
+    });
+  }
+
+  test("a further advance requires a fresh preview before allocating a number", async () => {
+    const [stale, invoice, replay] = ok(
+      await run(
+        Effect.gen(function* () {
+          const caller = yield* TestCaller;
+          const docs = yield* Documents;
+          const source = yield* issueProforma();
+          yield* pay(source.id, "1000");
+          const preview = yield* docs.previewFinalInvoice(caller, source.id);
+          yield* pay(source.id, "500");
+          const requestKey = RequestKey.make("fi-changed");
+          const issue = (expectedRevision: number) =>
+            docs.issueFinalInvoice(caller, source.id, undefined, { requestKey, expectedRevision });
+          const refused = yield* Effect.flip(issue(preview.revision));
+          const fresh = yield* docs.previewFinalInvoice(caller, source.id);
+          return [refused, yield* issue(fresh.revision), yield* issue(fresh.revision)] as const;
+        }),
+      ),
+    );
+    expect(stale).toMatchObject({ _tag: "Conflict", reason: "revision_changed" });
+    expect(invoice.number).toBe("2026-0001");
+    expect(replay.id).toBe(invoice.id);
+  });
+
   test("deducts each PTD bucket as stored; links; once per Proforma; preview matches", async () => {
     const [ptd, preview, fi, replay, proforma, dup, history] = ok(
       await run(

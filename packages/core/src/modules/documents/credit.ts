@@ -504,7 +504,10 @@ export const creditNoteRecord: {
  */
 export const issueCreditNote = Effect.fn("issueCreditNote")(function* (
   caller: Caller,
-  original: DocumentRecord,
+  {
+    row: original,
+    proforma,
+  }: { readonly row: DocumentRecord; readonly proforma: DocumentRecord | null },
   input: IssueCreditNoteInput,
 ) {
   const repo = yield* DocumentsRepo;
@@ -552,6 +555,13 @@ export const issueCreditNote = Effect.fn("issueCreditNote")(function* (
       original.revision,
     )
     .pipe(Effect.catchTag("UniqueViolation", (e) => Effect.die(e)));
+  // A PTD credit changes the Final Invoice deductions even when gross is
+  // unchanged. Invalidate previews under the Proforma lock taken by loadForCredit.
+  if (proforma !== null) {
+    yield* repo
+      .update({ ...proforma, updatedAt: at }, proforma.revision)
+      .pipe(Effect.catchTag("UniqueViolation", (e) => Effect.die(e)));
+  }
   yield* appendAudit(caller, {
     workspaceId,
     subject: { entity: "Document", id: creditNote.id },

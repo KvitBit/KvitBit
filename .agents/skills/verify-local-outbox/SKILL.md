@@ -412,6 +412,16 @@ Commit verification and digest updates separately from product fixes.
 
 ## Coverage record
 
+- At `731bb14d9` all nine checks remain in sync at the [base bounds](#bounds) after integrating stale-edit review. The live confirmation guard still checks queued work before dispatch. Outside TLC, the quota tests exercise successful feed reset and the full wipe fallback when reset fails. Both remove revoked lookups without leaving a pending cleanup marker.
+
+- At `a6f0be1d5` the cache and session models and replays remain in sync at the [base bounds](#bounds). Eviction and retry still clear server snapshots. Session wipes are unchanged. Outside TLC, a quota regression lost the saved payment amount before the fix. Lookup and saved-view tests now check draft retention alongside denied reads, including cleanup by another tab.
+
+- At `2b28e1569` all nine checks remain in sync at the [base bounds](#bounds) after merging resumable backfill. A feed rebuild reports incomplete coverage and resets server rows and indexes while retaining unsubmitted payment fields. The PWA backfill test timed out without key cursor support in its IndexedDB fake and passed after the fake implemented it. Adapter behavior remains outside TLC.
+
+- At `aaaabc5af` the models, mutants and replays remain in sync at the [base bounds](#bounds) after integrating queued expense edits. Payment removals verify the parent on the server and use the same aggregate guard as payment recording. Regression tests cover the dependency checks and draft retention outside TLC.
+
+- In sync at `8d48ac12a` for the base outbox, cache and session models, variants and replays. A feed reset still deletes all server rows and the checkpoint. Unsubmitted payment fields live outside the modeled server records and outbox. Session wipes still remove them. In a disposable copy skipping the reset failed `W_MismatchResync`. Using a full wipe instead failed the draft reconnect test. Removing the activation wait failed the concurrent open test. Draft retention and online preflight have regression tests, outside the TLC bounds.
+
 - At `1492066e3`, the outbox, cache, session, retention, resume and sign-in models and all three replays remain in sync after merging offline backfill. Revocation clears both query indexes and edit bases. The PR bounds, mutants and replays passed. Reusing the previous key in a disposable copy made `W_Reviewed` diverge at Resolve. The restored replay passed.
 
 - At `fcb8a8541`, the shared review-kind predicate leaves all nine checks in sync. The outbox still requires review for stale server contact and draft edits. A synchronous settings refusal now releases its row so the next edit can drain after reload. The signed-in settings test covers this client behavior. The bounded models, mutants and replays passed. Reusing the previous request key in a disposable copy made `W_Reviewed` diverge at Resolve. The restored replay passed.

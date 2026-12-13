@@ -11,7 +11,7 @@ export type ServerPreview<A> =
   | { readonly _tag: "Off" }
   | { readonly _tag: "Loading" }
   | { readonly _tag: "Ready"; readonly value: A }
-  | { readonly _tag: "Failed"; readonly error: UiError };
+  | { readonly _tag: "Failed"; readonly error: UiError; readonly retry?: () => void };
 
 /**
  * `key` identifies the input and is compared with `===`: a string, or an immutable draft object.
@@ -96,10 +96,14 @@ export function useValuesPreview<V, A>(input: {
   readonly call: PreviewCall<V, A>;
 }): ServerPreview<A> {
   const { active, values, keyOf, call } = input;
-  return useServerPreview(
+  const [attempt, setAttempt] = useState(0);
+  const preview = useServerPreview(
     useMemo(() => {
       if (!active || values === null) return null;
-      return { key: keyOf(values), call: call(values) };
-    }, [active, values, keyOf, call]),
+      return { key: `${attempt}:${keyOf(values)}`, call: call(values) };
+    }, [active, values, keyOf, call, attempt]),
   );
+  return preview._tag === "Failed"
+    ? { ...preview, retry: () => setAttempt((n) => n + 1) }
+    : preview;
 }

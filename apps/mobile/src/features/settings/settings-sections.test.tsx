@@ -209,6 +209,9 @@ describe("Settings sections wired to KvitbitApi", () => {
       fetch: async (req) => {
         const url = new URL(req.url);
         const path = Str.replace(TRAILING_SLASH, "")(url.pathname);
+        if (path === "/api/v1/workspaces" && req.method === "GET") {
+          return Response.json([makeWorkspace()]);
+        }
         if (bookMutations !== null && Str.includes("/address-books")(path)) {
           return bookMutations(req, path);
         }

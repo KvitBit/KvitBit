@@ -14,6 +14,7 @@ import { Analytics } from "../../runtime/analytics";
 import {
   compact,
   conditionalList,
+  conditionalWrite,
   downloadResponse,
   requestOptions,
   requestWasReplayed,
@@ -306,7 +307,9 @@ const cancelHandler = (documents: Documents["Service"]) =>
   HttpApiBuilder.handler(Api, "documents", "cancel", ({ params, headers, payload }) =>
     Effect.flatMap(RequestCaller, (caller) =>
       Effect.map(
-        documents.cancel(caller, params.documentId, payload, requestOptions(headers)),
+        conditionalWrite(headers, (opts) =>
+          documents.cancel(caller, params.documentId, payload, opts),
+        ),
         (result) => ({
           document: jsonizeDocumentView(result.document),
           creditNote: result.creditNote === null ? null : jsonizeDocumentView(result.creditNote),
@@ -318,7 +321,9 @@ const cancelHandler = (documents: Documents["Service"]) =>
 const correctHandler = (documents: Documents["Service"]) =>
   HttpApiBuilder.handler(Api, "documents", "correct", ({ params, headers, payload }) =>
     Effect.flatMap(RequestCaller, (caller) =>
-      documents.correct(caller, params.documentId, payload, requestOptions(headers)).pipe(
+      conditionalWrite(headers, (opts) =>
+        documents.correct(caller, params.documentId, payload, opts),
+      ).pipe(
         Effect.tap((view) => setLocation(documentLocation(params.workspaceId, view.id))),
         Effect.map(jsonizeDocumentView),
       ),
@@ -327,10 +332,13 @@ const correctHandler = (documents: Documents["Service"]) =>
 
 const issueFinalInvoiceHandler = (documents: Documents["Service"]) =>
   HttpApiBuilder.handler(Api, "documents", "issueFinalInvoice", ({ params, headers, payload }) =>
-    Effect.flatMap(RequestCaller, (caller) =>
-      documents.issueFinalInvoice(caller, params.documentId, payload, requestOptions(headers)).pipe(
+    Effect.flatMap(RequestCaller, (caller) => {
+      const issue = conditionalWrite(headers, (opts) =>
+        documents.issueFinalInvoice(caller, params.documentId, payload, opts),
+      );
+      return issue.pipe(
         Effect.tap((view) => setLocation(documentLocation(params.workspaceId, view.id))),
         Effect.map(jsonizeDocumentView),
-      ),
-    ),
+      );
+    }),
   );

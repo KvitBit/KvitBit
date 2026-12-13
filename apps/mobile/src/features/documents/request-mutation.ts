@@ -1,4 +1,5 @@
 import type { RequestKey, WorkspaceId } from "@kvitbit/domain/contract";
+import { text } from "@kvitbit/ui-port";
 import { type ApiResult, describeError, err, UiError, uuidV7 } from "@kvitbit/ui-port/api";
 import type { OnlineClient } from "@kvitbit/ui-port/local";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -125,5 +126,7 @@ export const requestErrorText: {
 } = Fn.dual(2, (error: UiError, i18n: RequestErrorTranslator): string =>
   isRequestIntentExpired(error)
     ? i18n.local(requestIntentReconciliationCopy)
-    : i18n.text(describeError(error).text),
+    : error._tag === "Offline"
+      ? i18n.text(text("public.error.offline.body"))
+      : i18n.text(describeError(error).text),
 );

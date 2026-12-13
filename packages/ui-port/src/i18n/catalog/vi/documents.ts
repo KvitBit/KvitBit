@@ -167,8 +167,8 @@ export const documents = {
   "documents.send.body": "Nội dung",
   "documents.send.attachPdf": "Tệp PDF được đính kèm cùng liên kết chia sẻ.",
   "documents.send.submit": "Gửi email",
+  "documents.send.queued": "Email đã được đưa vào hàng đợi gửi.",
   "documents.send.sent": "Đã gửi email đến {email}",
-  "documents.send.queued": "Email sẽ được gửi khi bạn trực tuyến trở lại.",
 
   "documents.payment.title": "Ghi nhận thanh toán",
   "documents.payment.amount": "Số tiền đã nhận",
@@ -194,6 +194,9 @@ export const documents = {
   "documents.settlement.deductionPreview": "Hóa đơn quyết toán khấu trừ {amount} đã thanh toán.",
   "documents.settlement.notPaidYet":
     "Có thể phát hành hóa đơn quyết toán sau khi hóa đơn chiếu lệ được thanh toán.",
+  "documents.settlement.staleDocument": "Chứng từ đã thay đổi. Hãy xem lại trước khi xác nhận.",
+  "documents.settlement.staleFinal":
+    "Hóa đơn tạm tính đã thay đổi. Hãy kiểm tra lại hóa đơn trước khi phát hành.",
   "documents.settlement.finalIssued": "Đã phát hành hóa đơn quyết toán {number}",
 
   "documents.creditNote.title": "Hóa đơn điều chỉnh cho {number}",

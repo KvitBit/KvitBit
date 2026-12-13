@@ -337,6 +337,7 @@ const makeTestLocalStoreImpl = (
   overrides: Partial<LocalStoreShape>,
 ): LocalStoreShape => ({
   online: (call) => call(client),
+  paymentDraft: () => Effect.succeed(null),
   recordForCapture: (request) => ui(client.expenses.record(request)),
   lookup: (request) => lookupFrom(client, request),
   list: (request) => Effect.map(listFrom(client, request), read),

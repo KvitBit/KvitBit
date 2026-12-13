@@ -27,6 +27,11 @@ export interface RecordPaymentInput {
   readonly note?: string;
 }
 
+export type RecordPaymentOptions = RequestOptions & {
+  /** A conditional payment must settle the named target at this revision. */
+  readonly expectedRevision?: number;
+};
+
 export class Payments extends Context.Service<
   Payments,
   {
@@ -34,7 +39,7 @@ export class Payments extends Context.Service<
     readonly record: (
       caller: Caller,
       input: RecordPaymentInput,
-      opts?: RequestOptions,
+      opts?: RecordPaymentOptions,
     ) => Effect.Effect<
       {
         readonly payment: PaymentView;

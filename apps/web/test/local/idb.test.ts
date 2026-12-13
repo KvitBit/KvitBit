@@ -225,10 +225,27 @@ describe("IndexedDB persistence: cache", () => {
         yield* storage.commitCache({
           ...emptyPlan,
           putRecords: [record("documents", "d1", 1)],
+          putLists: [list("documents", "all", ["d1"])],
           checkpoint: Option.some(checkpoint("c9")),
         });
         const before = yield* storage.readCheckpoint;
+        yield* storage.commitCache(
+          CachePlanner.planRecord("paymentDraft", "d1", 1, { amount: "12" }, 1),
+        );
+        const originalList = yield* storage.readList("documents", "all");
+        expect(Option.isSome(originalList)).toBe(true);
+        yield* storage.resetFeed;
+        const resetRecord = yield* storage.readRecord("documents", "d1");
+        expect(resetRecord).toEqual(Option.none());
+        const resetList = yield* storage.readList("documents", "all");
+        expect(resetList).toEqual(Option.none());
+        const kept = yield* storage.readRecord("paymentDraft", "d1");
+        expect(Option.isSome(kept)).toBe(true);
+        const reset = yield* storage.readCheckpoint;
+        expect(Option.isNone(reset)).toBe(true);
         yield* storage.wipeCache;
+        const erased = yield* storage.readRecord("paymentDraft", "d1");
+        expect(Option.isNone(erased)).toBe(true);
         return {
           before,
           after: yield* storage.readCheckpoint,

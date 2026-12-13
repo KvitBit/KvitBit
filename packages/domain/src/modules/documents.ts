@@ -261,7 +261,7 @@ export class Documents extends Context.Service<
       caller: Caller,
       id: DocumentId,
       input: { readonly reason: string; readonly on?: IsoDate },
-      opts?: RequestOptions,
+      opts?: RequestOptions & { readonly expectedRevision?: number },
     ) => Effect.Effect<
       { readonly document: DocumentView; readonly creditNote: DocumentView | null },
       CoreError
@@ -271,14 +271,14 @@ export class Documents extends Context.Service<
       caller: Caller,
       id: DocumentId,
       input: CorrectionInput,
-      opts?: RequestOptions,
+      opts?: RequestOptions & { readonly expectedRevision?: number },
     ) => Effect.Effect<DocumentView, CoreError>;
     /** The Final Invoice for a paid Proforma, deducting the advance (§37a). Explicit; once per Proforma. */
     readonly issueFinalInvoice: (
       caller: Caller,
       proforma: DocumentId,
       input?: { readonly patch?: DocumentPatch },
-      opts?: RequestOptions,
+      opts?: RequestOptions & { readonly expectedRevision?: number },
     ) => Effect.Effect<DocumentView, CoreError>;
     /**
      * Queue email delivery. Never fails on provider outage. purpose "document" arms payment

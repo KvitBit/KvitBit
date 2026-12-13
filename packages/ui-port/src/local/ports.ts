@@ -157,6 +157,8 @@ export interface ScopeStorage {
   readonly readConfirmations: Effect.Effect<RecordConfirmations, StorageError>;
   /** Strict durability. `f` returns the next rows and a result; it must not throw or yield. */
   readonly updateOutbox: <A>(f: OutboxUpdate<A>) => Effect.Effect<A, StorageError>;
+  /** Feed reset removes server data only. Session cleanup uses wipeCache. */
+  readonly resetFeed: Effect.Effect<void, StorageError>;
   /** Deletes every cached record, list and the checkpoint; the outbox stays. */
   readonly wipeCache: Effect.Effect<void, StorageError>;
   /**

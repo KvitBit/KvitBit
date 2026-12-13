@@ -127,6 +127,12 @@ const scopeStorage = (origin: Origin, name: string): ScopeStorage => ({
         ]),
       ),
     ),
+  resetFeed: modifyDatabase(origin, name, (db) => {
+    const records = new Map(
+      Arr.filter([...db.cache.records], ([, row]) => row.collection === "paymentDraft"),
+    );
+    return [undefined, { ...db, cache: { ...emptyCache, records } }];
+  }),
   wipeCache: modifyDatabase(origin, name, (db) => [undefined, { ...db, cache: emptyCache }]),
   readLostAt: Effect.map(readDatabase(origin, name), (db) => db.lostAt),
   updateLostAt: (f) =>

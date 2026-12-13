@@ -341,6 +341,25 @@ describe("palette runners", () => {
     expect(outcome).toMatchObject({ _tag: "Done", toast: "Payment recorded", refresh: true });
   });
 
+  test.each([
+    { id: "document.finalInvoice", dialog: "final" },
+    { id: "document.cancel", dialog: "cancel" },
+  ] as const)("%s opens the detail dialog without writing", async ({ id, dialog }) => {
+    const seen = answering(() => jsonDocument(sampleProforma));
+    const outcome = await run(request({ id, subject: issuedDoc }));
+    expect(seen).toEqual([]);
+    expect(outcome).toMatchObject({
+      _tag: "Done",
+      navigate: href({
+        _tag: "Document",
+        ws: ws.slug,
+        id: DOC_ID,
+        tab: "preview",
+        dialog,
+      }),
+    });
+  });
+
   test("issue sends If-Match from the record and the submission key", async () => {
     const seen = answering(() => jsonDocument(sampleProforma));
     const outcome = await run(

@@ -171,6 +171,9 @@ test.each([true, false])(
           workspaceId: WS,
           payload: { name: "Pending" },
         });
+        const target = { workspaceId: WS, documentId: DocumentId.make(WS) };
+        const draft = { amount: "12", method: "cash", paidOn: "", revision: 1 } as const;
+        yield* tab.store.paymentDraft({ ...target, action: "save", draft });
         const queued = yield* storage.readOutbox;
         expect(queued.length).toBe(1);
         const persistence: LocalPersistenceShape = {
@@ -179,6 +182,7 @@ test.each([true, false])(
             tab.engine.persistence.open(owner).pipe(
               Effect.map((db) => ({
                 ...db,
+                resetFeed: Effect.fail(StorageAborted.make({ reason: "reset aborted" })),
                 wipeCache: Effect.fail(
                   StorageAborted.make({ reason: "write transaction aborted" }),
                 ),
@@ -228,6 +232,8 @@ test.each([true, false])(
         yield* other.session.sync(WS);
         const afterCleanup = yield* Effect.isFailure(api.payments);
         expect(afterCleanup).toBe(true);
+        const retained = yield* tab.store.paymentDraft({ ...target, action: "read" });
+        expect(retained).toEqual(draft);
         const after = yield* storage.readOutbox;
         expect(after).toEqual(queued);
         if (!saved) yield* api.session.sync(WS);

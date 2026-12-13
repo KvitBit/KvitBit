@@ -16,13 +16,13 @@ import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import { olderDetails } from "../../../../packages/ui-port/test/local/backfill.testkit";
-
 import {
   type CoordinationEnvironment,
   layer as coordinationLayer,
   type LockRequester,
   type NoticeChannel,
 } from "./coordination.web";
+import { exerciseFeedReset, expectedReset } from "./feed-reset.testkit";
 import { type IdbEnvironment, layer as idbLayer } from "./idb/persistence.web";
 import { type KeyValueEnvironment, layer as kvLayer } from "./key-value.web";
 import { makeSite } from "./remote/site";
@@ -152,9 +152,8 @@ class FakeTx {
       entries: new Map(),
       keyPath: null,
     };
-    const schedule = <T>(compute: () => T): IDBRequest<T> => {
+    const schedule = <T>(compute: () => T, req = new FakeReq<T>()): IDBRequest<T> => {
       this.#pending += 1;
-      const req = new FakeReq<T>();
       queueMicrotask(() => {
         if (this.#settled) return;
         req.result = compute();
@@ -198,6 +197,18 @@ class FakeTx {
       get: (k: IDBValidKey) => schedule(() => getByKey(k)),
       getAll: () => schedule(() => [...state.entries.values()]),
       getAllKeys: () => schedule(() => [...state.entries.keys()]),
+      openKeyCursor: () => {
+        const keys = state.entries.keys();
+        const request = new FakeReq<{ primaryKey: IDBValidKey; continue: () => void } | null>();
+        const advance = (): void => {
+          schedule(() => {
+            const next = keys.next();
+            return next.done === true ? null : { primaryKey: next.value, continue: advance };
+          }, request);
+        };
+        advance();
+        return request;
+      },
       put: (value: object | string | number | boolean | null, k?: IDBValidKey) =>
         schedule(() => {
           const resolved = extractKey(value, state.keyPath, k);
@@ -309,6 +320,20 @@ class FakeIDBFactory {
 }
 
 describe("mobile web local adapters", () => {
+  test("a feed reset retains only payment drafts and a session wipe clears them", async () => {
+    const result = await Effect.runPromise(
+      exerciseFeedReset.pipe(
+        Effect.provide(
+          idbLayer({
+            indexedDB: asIdb<IDBFactory, FakeIDBFactory>(new FakeIDBFactory()),
+            storage: undefined,
+          }),
+        ),
+      ),
+    );
+    expect(result).toEqual(expectedReset);
+  });
+
   test("key-value.web reads, writes, removes, and tolerates missing/throwing storage", async () => {
     const local = new MemoryStorage();
     const session = new MemoryStorage();

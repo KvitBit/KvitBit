@@ -22,7 +22,7 @@ import { parseContactSnapshot } from "./codecs";
 import { type DetailDialog, makeDetailActions, type RemovingPayment } from "./detail-actions";
 import { DetailContent } from "./detail-content";
 import { type DetailTab, useDetailRemotes } from "./detail-remotes";
-import { usePaymentMutation, useRequestMutation, useRequestOwner } from "./request-mutation";
+import { useRequestMutation, useRequestOwner } from "./request-mutation";
 
 export function DocumentDetailScreen() {
   const { workspace } = useWorkspace();
@@ -31,7 +31,6 @@ export function DocumentDetailScreen() {
   const { run, store } = useApi();
   const requestOwner = useRequestOwner(workspace.id);
   const runMutation = useRequestMutation(workspace.id);
-  const runPayment = usePaymentMutation(workspace.id);
   const transfer = useTransfer();
   const overlay = useOverlay();
   const params = useLocalSearchParams<{
@@ -79,7 +78,6 @@ export function DocumentDetailScreen() {
     store,
     requestOwner,
     runMutation,
-    runPayment,
     transfer,
     overlay,
     setActiveDialog,

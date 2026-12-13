@@ -732,7 +732,7 @@ const documentCommands: ReadonlyArray<CommandSpec> = [
     when: isLocked,
     core: ["Documents.unlock"],
   }),
-  onDoc("document.cancel", run("destructive", [param("reason", "text")]), {
+  onDoc("document.cancel", run("default"), {
     requires: "document.cancel",
     online: true,
     mutates: true,

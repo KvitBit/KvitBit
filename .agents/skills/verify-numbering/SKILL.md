@@ -139,6 +139,8 @@ After an intended change:
 
 ## Coverage record
 
+- At `25ce70cdf` for #715. The allocator, mutants, replay and PGlite reservation test remain in sync. The source checks precede allocation and the Proforma update uses the lock already held for a Payment Tax Document credit. Allocation and reservation order are unchanged.
+
 - In sync at `31f06a998` for the allocator and replay. The memory transaction promotes a separate set of workspace identifiers. Counter locks, reservations and rollback rules are unchanged.
 
 - Sync commit: `c603068c`. Refreshed the allocator and override source references.

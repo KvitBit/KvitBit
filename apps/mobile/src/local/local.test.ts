@@ -32,12 +32,20 @@ import {
   defaultLayer as nativeCoordinationLayer,
 } from "./coordination";
 import { NOTICE_CHANNEL } from "./coordination.web";
+import { exerciseFeedReset, expectedReset } from "./feed-reset.testkit";
 import { parseScope } from "./idb/persistence.web";
 import { PWA_DATABASE_PREFIX, pwaDatabaseName, REGISTRY_NAME } from "./idb/schema";
 import { defaultLayer as nativeKeyValueLayer } from "./key-value";
 import { defaultLayer as nativePersistenceLayer } from "./persistence";
 
 describe("mobile local adapters", () => {
+  test("a feed reset retains only payment drafts and a session wipe clears them", async () => {
+    const result = await Effect.runPromise(
+      exerciseFeedReset.pipe(Effect.provide(nativePersistenceLayer)),
+    );
+    expect(result).toEqual(expectedReset);
+  });
+
   test("PWA IndexedDB names are isolated from kvitbit-web:*", () => {
     expect(PWA_DATABASE_PREFIX).toBe("kvitbit-pwa:");
     expect(REGISTRY_NAME).toBe("kvitbit-pwa-registry");

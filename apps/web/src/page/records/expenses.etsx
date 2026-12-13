@@ -548,6 +548,7 @@ const ExpenseEditorDraft = Schema.Struct({
 type ExpenseEditorDraft = typeof ExpenseEditorDraft.Type;
 
 const PaymentDialogState = Schema.Struct({
+  revision: Schema.Int,
   amount: Schema.String,
   paidOn: Schema.String,
   method: Schema.String,
@@ -1105,7 +1106,7 @@ const recordPaymentCommand = (
         const paymentNote = note === "" ? undefined : { note };
         return client.payments.record({
           params: { workspaceId: WorkspaceId.make(workspaceId) },
-          headers: { "idempotency-key": dlg.idempotencyKey },
+          headers: { "idempotency-key": dlg.idempotencyKey, "if-match": `"${dlg.revision}"` },
           payload: { ...payload, ...paymentAmount, ...paymentDate, ...paymentNote },
         });
       },
@@ -2480,6 +2481,7 @@ const expenseRecordPaymentHandlers = (
         model: {
           ...model,
           paymentDialog: {
+            revision: expense.revision,
             amount: presetFull ? formatDecimalFixed(remaining, 2) : "",
             paidOn: todayIso(),
             method: "bank_transfer",

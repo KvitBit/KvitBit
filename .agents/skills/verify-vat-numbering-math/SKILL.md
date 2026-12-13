@@ -79,6 +79,10 @@ Found by check 4 at `77a5bb7`, fixed in `2fa0670`. `compose.ts` stored a Final I
 
 ## Coverage record
 
+- At `25ce70cdf` for #715. The advance-chain property and rounding and numbering checks remain in sync. The additional Proforma revision tracks changes to credited deductions without altering bucket or rounding arithmetic.
+
+- At `59d350765` for #715. The advance-chain property and rounding and numbering checks remain in sync. The preview carries the Proforma revision and the conditional check precedes composition and number allocation. Deduction and rounding rules are unchanged.
+
 - Sync commit: `51f978db` (in sync: the advance-chain harness only adds `ContactsRepoMemory` to the `ReportsSourceLive` layer, which now reads supplier Contacts for Expenses; the harness records no Expenses, so no read changes; 10 tests pass on Bun 1.4.4). Before:
 - Sync commit: `8d40efb7`. Extended the advance-chain generator to emit unitless (`null`) supply lines alongside positive integer quantities (1-12) and added the unitless Final Invoice + full Credit Note preservation/reversal assertion. Before: `c603068c` (the advance-chain oracle asserted equality between stored and reported CZK VAT with positive integer quantities only).
 - Sync commit: `fcb0f29` (integration: in sync, F2 only reorders the row insert before the number reservation in `final.ts`, `credit.ts`, `corrections.ts` and `payments.ts`, no amount changes; core property and exhaustive checks green at `fcb0f29`). Before: `2090595` (checks 1, 2, 3a and 3b in sync: `2fa0670`, `5669f20`, `eecb9be` and `2090595` add `netDeductions` to `vat.ts` and leave `calculate`, `assemble`, `toCzk` and `numbering.ts` unchanged; check 4 updated for F1 and its review round 1). The checks describe the covered files as they are at this commit.

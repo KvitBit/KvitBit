@@ -174,8 +174,8 @@ export const documents = {
   "documents.send.body": "Správa",
   "documents.send.attachPdf": "PDF je v prílohe a e-mail obsahuje zdieľaný odkaz.",
   "documents.send.submit": "Odoslať e-mail",
+  "documents.send.queued": "E-mail bol zaradený na odoslanie.",
   "documents.send.sent": "E-mail bol odoslaný na {email}",
-  "documents.send.queued": "E-mail sa odošle, keď budete opäť online.",
 
   "documents.payment.title": "Zapísať platbu",
   "documents.payment.amount": "Prijatá suma",
@@ -200,6 +200,9 @@ export const documents = {
     "Vyúčtovacia faktúra odpočíta už uhradenú zálohu {amount}.",
   "documents.settlement.notPaidYet":
     "Vyúčtovaciu faktúru možno vystaviť po úhrade zálohovej faktúry.",
+  "documents.settlement.staleDocument": "Doklad sa zmenil. Pred potvrdením ho znova skontrolujte.",
+  "documents.settlement.staleFinal":
+    "Zálohová faktúra sa zmenila. Pred vystavením znova skontrolujte náhľad faktúry.",
   "documents.settlement.finalIssued": "Vyúčtovacia faktúra {number} bola vystavená",
 
   "documents.creditNote.title": "Opravný daňový doklad k {number}",

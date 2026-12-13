@@ -1003,7 +1003,14 @@ const recordExpensePayment = Effect.fn("ExpenseDetail.recordPayment")(function* 
       );
       return;
     case "Valid":
-      yield* submitExpensePayment(context, paymentsRemote, options, expenseId, result.payload);
+      yield* submitExpensePayment(
+        context,
+        paymentsRemote,
+        options,
+        expenseId,
+        detail.revision,
+        result.payload,
+      );
   }
 });
 
@@ -1012,6 +1019,7 @@ const submitExpensePayment = Effect.fn("ExpenseDetail.submitPayment")(function* 
   paymentsRemote: Pick<RemoteHandle<unknown>, "reload">,
   options: RecordExpensePaymentOptions,
   expenseId: ExpenseId,
+  revision: number,
   payload: RecordPaymentInput,
 ) {
   const {
@@ -1026,7 +1034,7 @@ const submitExpensePayment = Effect.fn("ExpenseDetail.submitPayment")(function* 
     options.runPayment(`payments.record:expense:${expenseId}`, payload, (client, key) =>
       client.payments.record({
         params: { workspaceId: workspace.id },
-        headers: idempotencyHeaders(key),
+        headers: { ...idempotencyHeaders(key), ...ifMatchHeaders(revision) },
         payload,
       }),
     ),

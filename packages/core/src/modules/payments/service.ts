@@ -16,7 +16,7 @@ import type {
   PaymentMethod,
   PaymentTarget,
   RecordPaymentInput,
-  RequestOptions,
+  RecordPaymentOptions,
   WorkspaceId,
 } from "@kvitbit/domain/contract";
 import {
@@ -40,8 +40,9 @@ import { appendAudit } from "../../shared/audit";
 import { orUnavailable } from "../../shared/errors";
 import { withIdempotency } from "../../shared/idempotency";
 import { IdGenerator, newId } from "../../shared/ids";
+import { checkRevision } from "../../shared/revision";
 import { CoreStore } from "../../store/CoreStore";
-import { DocumentPayments, DocumentSender, now } from "../documents";
+import { DocumentPayments, DocumentSender, now, type PaymentTargets } from "../documents";
 import { PaymentDocuments } from "./documentReads";
 import { ExpensePayables, PaymentSettings } from "./ports";
 import type { PaymentRecord } from "./record";
@@ -253,17 +254,29 @@ const autoSend = Effect.fn("autoSend")(function* (
   return yield* (yield* PaymentDocuments).view(workspaceId, ptdId);
 });
 
+const checkPaymentTarget = Effect.fn("checkPaymentTarget")(function* (
+  { requested, settleOn }: PaymentTargets,
+  expectedRevision: number | undefined,
+) {
+  if (expectedRevision === undefined) return;
+  yield* checkRevision(requested, expectedRevision);
+  // Forwarding bumps only the Final Invoice. The same Proforma tag would remain valid.
+  if (settleOn.id !== requested.id) return yield* Conflict.make({ reason: "illegal_transition" });
+});
+
 const recordOnDocument = Effect.fn("recordOnDocument")(function* (
   caller: Caller,
   workspaceId: WorkspaceId,
   id: DocumentId,
   input: RecordPaymentInput,
+  expectedRevision: number | undefined,
 ) {
   const seam = yield* DocumentPayments;
   const repo = yield* PaymentsRepo;
   // S4/P2a: the Proforma row first; a Proforma with a Final Invoice settles on it (D8).
   const targets = yield* seam.lock(workspaceId, id);
   const on = targets.settleOn;
+  yield* checkPaymentTarget(targets, expectedRevision);
   // State before amounts: only issued Invoices and Proformas that are not fully credited take
   // payments; a document lock does not matter (P4).
   if (
@@ -344,10 +357,12 @@ const recordOnExpense = Effect.fn("recordOnExpense")(function* (
   workspaceId: WorkspaceId,
   id: ExpenseId,
   input: RecordPaymentInput,
+  expectedRevision: number | undefined,
 ) {
   const expenses = yield* ExpensePayables;
   const repo = yield* PaymentsRepo;
   const expense = yield* expenses.lock(workspaceId, id);
+  if (expectedRevision !== undefined) yield* checkRevision(expense, expectedRevision);
   if (expense.status === "incomplete" || expense.currency === null || expense.gross === null) {
     return yield* Invalid.make({ issues: [{ path: ["target"], code: "expense.incomplete" }] });
   }
@@ -389,7 +404,7 @@ const recordOnExpense = Effect.fn("recordOnExpense")(function* (
 });
 
 export const record = Effect.fn("record")(
-  function* (caller: Caller, input: RecordPaymentInput, opts?: RequestOptions) {
+  function* (caller: Caller, input: RecordPaymentInput, opts?: RecordPaymentOptions) {
     const { caller: workspaceCaller, workspaceId } = yield* authorizeInWorkspace(
       caller,
       "payment.write",
@@ -405,8 +420,20 @@ export const record = Effect.fn("record")(
       Effect.gen(function* () {
         const target = input.target;
         return "document" in target
-          ? yield* recordOnDocument(workspaceCaller, workspaceId, target.document, input)
-          : yield* recordOnExpense(workspaceCaller, workspaceId, target.expense, input);
+          ? yield* recordOnDocument(
+              workspaceCaller,
+              workspaceId,
+              target.document,
+              input,
+              opts?.expectedRevision,
+            )
+          : yield* recordOnExpense(
+              workspaceCaller,
+              workspaceId,
+              target.expense,
+              input,
+              opts?.expectedRevision,
+            );
       }),
     );
   },

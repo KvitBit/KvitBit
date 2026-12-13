@@ -24,6 +24,7 @@ import type { Connection } from "./connection";
 
 export const scopeStorage = (connection: Connection): ScopeStorage => {
   const wipeCache = connection.run(CACHE_WRITE, Bodies.wipeCache);
+  const resetFeed = connection.run(CACHE_WRITE, Bodies.resetFeed);
   const commit = (plan: CachePlan) => connection.run(CACHE_WRITE, Bodies.commitCache(plan));
   return {
     readRecord: (collection, id) => connection.run(CACHE_READ, Bodies.readRecord(collection, id)),
@@ -35,12 +36,13 @@ export const scopeStorage = (connection: Connection): ScopeStorage => {
         ? commit(plan)
         : commit(plan).pipe(
             Effect.catchTag("StorageQuota", () =>
-              Effect.andThen(wipeCache, commit({ ...plan, checkpoint: Option.none() })),
+              Effect.andThen(resetFeed, commit({ ...plan, checkpoint: Option.none() })),
             ),
           ),
     readOutbox: connection.run(OUTBOX_READ, Bodies.readOutbox),
     readConfirmations: connection.run(RETENTION_READ, Bodies.readConfirmations),
     updateOutbox: (f) => connection.run(OUTBOX_WRITE, Bodies.updateOutbox(f)),
+    resetFeed,
     wipeCache,
     readLostAt: connection.run(RETENTION_READ, Bodies.readLostAt),
     updateLostAt: (f) => connection.run(RETENTION_WRITE, Bodies.updateLostAt(f)),
