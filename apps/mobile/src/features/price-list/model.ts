@@ -6,7 +6,7 @@ import {
   type PriceListItemView,
   VatTreatment,
 } from "@kvitbit/domain/contract";
-import type { LocalStoreShape } from "@kvitbit/ui-port/local";
+import type { LocalStoreShape, RecordRef } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
@@ -28,8 +28,9 @@ export interface PriceListItemRecord {
 }
 
 export interface PriceListFormState {
-  readonly editingId: PriceListItemId | null;
+  readonly editingId: RecordRef<PriceListItemId> | null;
   readonly editingRevision: number | null;
+  readonly queuedIntentId?: string | undefined;
   readonly name: string;
   readonly description: string;
   readonly unit: string;
@@ -182,3 +183,38 @@ export const reloadPriceListItem = ({
         ),
       ),
   );
+
+const decodePendingItem = Schema.decodeUnknownOption(
+  Schema.Struct({
+    name: Schema.String,
+    description: Schema.NullOr(Schema.String),
+    unit: Schema.NullOr(Schema.String),
+    unitPrice: Schema.String,
+    currency: CurrencyCode,
+    vat: Schema.NullOr(VatTreatment),
+  }),
+);
+
+export function pendingPriceListForm({
+  head,
+  latest,
+}: import("../shared/use-pending-records").PendingRecord): PriceListFormState | null {
+  const decoded = decodePendingItem(latest.payload);
+  if (Option.isNone(decoded)) return null;
+  const item = decoded.value;
+  const editingId =
+    head.target === null
+      ? { pendingIntentId: head.id }
+      : head.target._tag === "Server"
+        ? Option.getOrNull(Schema.decodeOption(PriceListItemId)(head.target.id))
+        : null;
+  if (editingId === null) return null;
+  return {
+    ...item,
+    description: item.description ?? "",
+    unit: item.unit ?? "",
+    editingId,
+    editingRevision: head.expectedRevision,
+    queuedIntentId: latest.id,
+  };
+}

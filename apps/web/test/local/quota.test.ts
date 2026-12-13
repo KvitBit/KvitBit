@@ -142,6 +142,6 @@ describe("quota policy (ADR-0014 invariant 4)", () => {
       Effect.runPromise,
     );
     expect(exit).toEqual(Exit.fail(StorageQuota.make({})));
-    expect(log).toEqual(["readwrite:outbox"]);
+    expect(log).toEqual(["readwrite:outbox,retention"]);
   });
 });

@@ -452,8 +452,8 @@ describe("mobile web local adapters", () => {
         const scopes = yield* p.scopes;
         expect(scopes).toEqual([scope]);
 
-        // A v2 tab cannot decode the expanded outbox and must receive versionchange.
-        expect(fake.openedDbs[0]?.version).toBeGreaterThan(2);
+        // A v3 tab cannot decode price list or expense intents and must receive versionchange.
+        expect(fake.openedDbs[0]?.version).toBeGreaterThan(3);
         fake.openedDbs[0]?.triggerVersionChange();
         const failure = yield* Effect.flip(storage.readOutbox);
         expect(failure._tag).toBe("StorageVersionChanged");

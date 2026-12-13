@@ -196,8 +196,8 @@ export function useCaptureNetwork(): CaptureNetwork {
       record: (scope, key, payload) =>
         runFeatureEffect(
           fromMobilePromise(() =>
-            api.run((client) =>
-              client.expenses.record({
+            api.store((store) =>
+              store.recordForCapture({
                 params: { workspaceId: scope.workspaceId },
                 headers: idempotencyHeaders(key),
                 payload,
@@ -217,4 +217,23 @@ export function useCaptureNetwork(): CaptureNetwork {
     }),
     [api, transfer],
   );
+}
+
+export function useWorkspaceCaptureJobs() {
+  const { current } = useCaptureAccess();
+  const [snapshot, setSnapshot] = useState<{
+    readonly scope: CaptureScope;
+    readonly jobs: readonly import("./capture-queue").CaptureJob[];
+  } | null>(null);
+  useEffect(() => {
+    if (current === null) return;
+    const { scope } = current;
+    return watchCaptureQueue(
+      (changed) =>
+        changed.principalId === scope.principalId && changed.workspaceId === scope.workspaceId,
+      fromMobilePromise(() => captureQueue.load(scope)),
+      (jobs) => setSnapshot({ scope, jobs }),
+    );
+  }, [current]);
+  return snapshot?.scope === current?.scope ? (snapshot?.jobs ?? []) : [];
 }

@@ -1,4 +1,5 @@
 /** ADR-0014. Only operations with an explicit online decision reach a page. */
+import type { DocumentId, ExpenseId } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Predicate from "effect/Predicate";
 import * as Rec from "effect/Record";
@@ -10,12 +11,18 @@ import { aggregateKey, type ContractClient } from "./specs";
 type Policy = typeof LOCAL_POLICY;
 declare const edit: ContractClient["documents"]["edit"];
 export type IssuedEdit = Parameters<typeof edit<"decoded-only">>[0] & { readonly status: "issued" };
+declare const removePayment: ContractClient["payments"]["remove"];
+type PaymentRemoval = Parameters<typeof removePayment<"decoded-only">>[0] & {
+  readonly parent: { readonly expenseId: ExpenseId } | { readonly documentId: DocumentId };
+};
 type Approved<Group, Operations> = {
   readonly [K in keyof Operations & keyof Group as Operations[K] extends { authority: string }
     ? K
     : never]: Operations[K] extends { kind: "issued" }
     ? (request: IssuedEdit) => ReturnType<typeof edit<"decoded-only">>
-    : Group[K];
+    : Operations[K] extends { kind: "paymentRemoval" }
+      ? (request: PaymentRemoval) => ReturnType<typeof removePayment<"decoded-only">>
+      : Group[K];
 };
 export type OnlineClient<Client = ContractClient> = {
   readonly [G in keyof Policy & keyof Client]: Approved<Client[G], Policy[G]>;
@@ -43,6 +50,9 @@ const ID_KEYS: ReadonlyMap<string, (id: string) => string> = new Map([
   ["templateId", aggregateKey.template],
   ["documentId", (id: string) => aggregateKey.document({ _tag: "Server", id })],
   ["document", (id: string) => aggregateKey.document({ _tag: "Server", id })],
+  ["itemId", (id: string) => aggregateKey.item({ _tag: "Server", id })],
+  ["expense", (id: string) => aggregateKey.expense({ _tag: "Server", id })],
+  ["expenseId", (id: string) => aggregateKey.expense({ _tag: "Server", id })],
   ["contactId", (id: string) => aggregateKey.contact({ _tag: "Server", id })],
   ["contact", (id: string) => aggregateKey.contact({ _tag: "Server", id })],
 ]);

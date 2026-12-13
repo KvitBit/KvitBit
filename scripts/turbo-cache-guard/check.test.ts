@@ -52,7 +52,7 @@ const baseFixture = (): Record<string, string> => ({
     private: true,
     workspaces: ["packages/*"],
     scripts: {
-      test: "turbo run test:suite //#test:scripts",
+      test: "bun scripts/turbo-run.ts test:suite //#test:scripts",
       "test:scripts": "bun test scripts/demo",
       "formal:selftest": "bun formal/run-formal.ts --selftest",
       "formal:digests": "bun formal/run-formal.ts --check-digests",
@@ -444,6 +444,93 @@ describe("drift detection on synthetic fixtures", () => {
     expect(Arr.some(messages, (message) => Str.includes("blocked.model")(message))).toBe(false);
   });
 
+  test("checks tools under arbitrary names and requires explicit cache bypasses", async () => {
+    const dir = await makeTempRepo({
+      "package.json": json({
+        name: "fixture",
+        scripts: {
+          audit: "bun --cwd packages/core mutant-cafe --tsconfig tsconfig.json",
+          quality: "bun test src",
+          types: "effect-tsgo tsc -p tsconfig.json",
+          style: "bunx --bun biome check .",
+          pipeline: "biome ci .",
+          mutation: "bun x mutant-cafe",
+          raw: "bunx turbo run build",
+          forced: "bun scripts/turbo-run.ts build --force",
+          "check:cached-tail": "bun scripts/turbo-run.ts build && bun run compile",
+          "check:allowed": "bun scripts/turbo-run.ts build && bun run clean",
+          "check:forward": "bun scripts/turbo-run.ts build -- --force",
+          "mutants:core": "bun --cwd packages/core mutant-cafe",
+          "audit:uncached": "bun test src",
+          compile: "tsc",
+          clean: "bun scripts/clean.ts",
+        },
+      }),
+      "turbo.json": json({
+        tasks: {
+          "//#compile": {},
+          "//#clean": { cache: false },
+          "//#mutants:core": { cache: false },
+        },
+      }),
+    });
+    const report = await checkScriptCachePolicy(dir).pipe(
+      Effect.provide(BunServices.layer),
+      Effect.runPromise,
+    );
+    expect(Arr.map(report.issues, (issue) => issue.message)).toEqual(
+      Arr.map(
+        [
+          "audit",
+          "quality",
+          "types",
+          "style",
+          "pipeline",
+          "mutation",
+          "raw",
+          "forced",
+          "check:cached-tail",
+        ],
+        (name) => expect.stringContaining(`script "${name}" bypasses Turbo`),
+      ),
+    );
+  });
+
+  test("resolves the repository runner and cache overrides from a workspace", async () => {
+    const dir = await makeTempRepo({
+      "package.json": json({ name: "fixture", workspaces: ["packages/*"] }),
+      "turbo.json": json({
+        tasks: {
+          clean: { cache: false },
+          compile: { cache: false },
+          "@fixture/ui#reset": { cache: false },
+        },
+      }),
+      "packages/ui/package.json": json({
+        name: "@fixture/ui",
+        scripts: {
+          clean: "bun clean.ts",
+          compile: "effect-tsgo tsc",
+          reset: "bun reset.ts",
+          types: "bun --bun effect-tsgo tsc",
+          "check:relative": "bun ../../scripts/turbo-run.ts lint && bun run clean && bun run reset",
+          "check:local": "bun scripts/turbo-run.ts lint",
+          "check:tail": "bun ../../scripts/turbo-run.ts lint && bun run compile",
+        },
+      }),
+      "packages/ui/turbo.json": json({ extends: ["//"], tasks: { compile: { cache: true } } }),
+    });
+    const report = await checkScriptCachePolicy(dir).pipe(
+      Effect.provide(BunServices.layer),
+      Effect.runPromise,
+    );
+    expect(Arr.map(report.issues, (issue) => issue.message)).toEqual(
+      Arr.map(["types", "check:local", "check:tail"], (name) =>
+        expect.stringContaining(`script "${name}" bypasses Turbo`),
+      ),
+    );
+  });
+
   test("enforces generic script-cache-policy without hardcoding script targets", async () => {
     const files = baseFixture();
     files["package.json"] = json({
@@ -454,7 +541,7 @@ describe("drift detection on synthetic fixtures", () => {
         test: "bun scripts/turbo-run.ts test:suite //#test:scripts",
         "test:scripts": "bun test scripts/demo",
         "verify:custom": "bun scripts/custom-check.ts",
-        "verify:tail": "turbo run //#test:scripts && bun test ./other.test.ts",
+        "verify:tail": "bun scripts/turbo-run.ts //#test:scripts && bun test ./other.test.ts",
         "verify:alias": "bun run verify:custom:uncached",
         "check:prefixed": "bun scripts/custom-check.ts && turbo run build",
         "verify:custom:uncached": "bun scripts/custom-check.ts",

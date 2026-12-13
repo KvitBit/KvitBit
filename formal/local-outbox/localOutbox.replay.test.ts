@@ -147,6 +147,7 @@ interface Observed {
     readonly gen: number | undefined;
     readonly exp: number | undefined;
     readonly tgt: string | undefined;
+    readonly aggregate: string;
     readonly first: number | undefined;
     readonly att: number | undefined;
   } | null>;
@@ -204,7 +205,8 @@ const gatedPersistence = (base: LocalPersistenceShape, io: Io): LocalPersistence
 /** The scope's drain lock waits for the model's Acquire; other locks (admission) pass through. */
 const gatedCoordination = (base: LocalCoordinationShape, io: Io): LocalCoordinationShape => ({
   ...base,
-  online: Effect.succeed(false),
+  // Queue writes offline. The model grants a connected drain at Acquire.
+  online: InDrain.pipe(Effect.serviceOption, Effect.map(Option.isSome)),
   withLock: (database, options, effect) =>
     database === databaseName(SCOPE)
       ? Effect.gen(function* () {
@@ -615,6 +617,7 @@ const observeIntent = (world: World, rows: ReadonlyArray<Intent>, i: number) =>
       gen: keyGen(world, i, row.requestKey),
       exp: row.expectedRevision ?? 0,
       tgt: targetOf(row),
+      aggregate: row.aggregate === `pending:${world.ids.get(1)}` ? "pending" : row.aggregate,
       first: tickOf(row.firstSentAt),
       att: row.attempts,
     })),
@@ -657,12 +660,15 @@ const expectedIntent = (row: TlaValue) => {
   const st = text(field(row, "st")) ?? "";
   if (!UNDRAINED.has(st)) return null;
   const why = text(field(row, "why")) ?? "";
+  const target = text(field(row, "tgt"));
   return {
     st,
     why: why === "rev" || why === "head" ? STALE_REASON[why] : "",
     gen: int(field(row, "gen")),
     exp: int(field(row, "exp")),
-    tgt: text(field(row, "tgt")),
+    tgt: target,
+    // Both the create and its followers share one key until confirmation.
+    aggregate: target === "none" || target === "pending" ? "pending" : `contact:${target}`,
     first: int(field(row, "first")),
     att: int(field(row, "att")),
   };

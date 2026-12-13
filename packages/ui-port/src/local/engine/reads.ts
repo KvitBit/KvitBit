@@ -431,8 +431,8 @@ const fetchRecord = <C extends GettableCollection>(
     return { body: reply.success.body, source: "server" };
   });
 
-const targets = (id: string) => (intent: Intent) =>
-  intent.target?._tag === "Server" && intent.target.id === id;
+const targets = (collection: CachedCollection, id: string) => (intent: Intent) =>
+  inCollection(collection)(intent) && intent.target?._tag === "Server" && intent.target.id === id;
 
 const getThrough = <C extends GettableCollection>(
   engine: Engine,
@@ -445,7 +445,7 @@ const getThrough = <C extends GettableCollection>(
       Effect.mapError(decodeFailure),
     );
     const storage = Option.map(read.opened, ([, open]) => open);
-    const pending = yield* pendingOf(storage, targets(request.id));
+    const pending = yield* pendingOf(storage, targets(request.collection, request.id));
     return { value, source: answer.source, pending };
   });
 

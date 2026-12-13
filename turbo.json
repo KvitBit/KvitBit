@@ -138,6 +138,7 @@
         "turbo.json",
         "formal/manifest.json",
         "scripts/turbo-cache-guard/**",
+        "scripts/turbo-run/config.ts",
         "!scripts/turbo-cache-guard/*.tsbuildinfo",
         "scripts/*.ts",
         "packages/*/package.json",
@@ -886,6 +887,18 @@
       "outputs": []
     },
     "//#format:check": {
+      "cache": false
+    },
+    "//#mutants:core": {
+      "cache": false
+    },
+    "//#mutants:core:changed": {
+      "cache": false
+    },
+    "//#mutants:domain": {
+      "cache": false
+    },
+    "//#mutants:domain:changed": {
       "cache": false
     },
     "//#e2e:preview": {

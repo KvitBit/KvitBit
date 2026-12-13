@@ -1,9 +1,7 @@
-import type { WorkspaceSummary } from "@kvitbit/domain/contract";
+import { PriceListItemId, type WorkspaceSummary } from "@kvitbit/domain/contract";
 import {
   describeError,
   type FieldIssue,
-  idempotencyHeaders,
-  ifMatchHeaders,
   inWorkspace,
   optimisticList,
   UiError,
@@ -13,7 +11,10 @@ import type { AutosaveInput } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Predicate from "effect/Predicate";
 import * as Rec from "effect/Record";
+import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useI18n } from "../../i18n/i18n-provider";
@@ -34,6 +35,13 @@ import {
   type WriteAdapter,
 } from "../shared/use-autosave";
 import { useConflictReload } from "../shared/use-conflict-reload";
+import {
+  acceptEditorWrite,
+  closeStatus,
+  resolveEditorTarget,
+  usePendingCompletion,
+  usePendingRecords,
+} from "../shared/use-pending-records";
 import { runFeatureEffect } from "../ui-effect";
 import {
   buildPriceListInput,
@@ -49,6 +57,101 @@ import {
 } from "./model";
 
 const listOps = optimisticList<PriceListItemRecord>((item) => item.id);
+
+export function usePriceList({
+  api,
+  workspaceId,
+  owner,
+  writable,
+  searchText,
+  includeArchived,
+}: Pick<PriceListMutationContext, "api" | "workspaceId"> & {
+  readonly owner: string | null;
+  readonly writable: boolean;
+  readonly searchText: string;
+  readonly includeArchived: boolean;
+}) {
+  const { records: pending, ready } = usePendingRecords({
+    workspaceId,
+    collection: "priceListItems",
+  });
+  const rows = usePriceListRows(workspaceId, searchText, includeArchived);
+  const draft = usePriceListDraft();
+  const autosave = usePriceListAutosave({ api, workspaceId, writable, rows, draft });
+  const handleSave = useSavePriceListItem({ api, workspaceId, writable, owner, rows, draft });
+  const handleArchive = useArchivePriceListItem({ api, workspaceId, includeArchived, rows, draft });
+
+  const dirtyRef = useRef(false);
+  const { closeEditor, clearPendingClose } = usePriceListClose(draft, autosave, dirtyRef);
+
+  const handleChangeForm = useCallback(
+    (updater: (prev: PriceListFormState) => PriceListFormState, input: AutosaveInput = "text") => {
+      const next = draft.updateForm(updater);
+      if (next !== null && next.editingId !== null) {
+        dirtyRef.current = true;
+        autosave.markDirty(input);
+      }
+    },
+    [autosave, draft],
+  );
+
+  const openForm = useCallback(
+    (form: PriceListFormState) => {
+      clearPendingClose();
+      dirtyRef.current = false;
+      draft.openForm(form);
+      autosave.markReloaded();
+    },
+    [autosave, clearPendingClose, draft],
+  );
+
+  const openEdit = (item: PriceListItemRecord) => {
+    if (!item.archived) openForm(priceListFormFromItem(item));
+  };
+  usePendingCompletion({
+    workspaceId,
+    intentId: draft.form?.queuedIntentId,
+    ready,
+    records: pending,
+    autosave,
+    accept: (id, value) => {
+      const current = draft.formRef.current;
+      if (current?.queuedIntentId !== id) return;
+      const decoded = Schema.decodeOption(PriceListItemId)(value.id);
+      if (Option.isNone(decoded)) return;
+      updateDraftTarget(
+        draft,
+        current.editingId,
+        {
+          editingId: decoded.value,
+          editingRevision: value.revision,
+          queuedIntentId: undefined,
+        },
+        true,
+      );
+    },
+  });
+  const handleReload = useReloadPriceListItem({ workspaceId, draft, rows, openEdit });
+
+  return {
+    itemsRemote: rows.itemsRemote,
+    pending,
+    openForm,
+    visibleItems: Arr.filter(
+      rows.optimistic.value,
+      (item) =>
+        !Arr.some(
+          pending,
+          ({ head }) => head.target?._tag === "Server" && head.target.id === item.id,
+        ),
+    ),
+    draft: { ...draft, handleChangeForm, openEdit, closeEditor },
+    autosave,
+    handleSave,
+    handleArchive,
+    handleReload,
+  };
+}
 
 function usePriceListRows(
   workspaceId: WorkspaceSummary["id"],
@@ -112,9 +215,8 @@ function usePriceListDraft() {
     setStaleRevision(false);
   }, []);
 
-  const openEdit = useCallback((item: PriceListItemRecord) => {
-    if (savingRef.current || item.archived) return;
-    const next = priceListFormFromItem(item);
+  const openForm = useCallback((next: PriceListFormState) => {
+    if (savingRef.current) return;
     formRef.current = next;
     setForm(next);
     setClientErrors({});
@@ -161,7 +263,7 @@ function usePriceListDraft() {
     setSaving,
     savingRef,
     openCreate,
-    openEdit,
+    openForm,
     closeEditor,
     updateForm,
   };
@@ -173,6 +275,30 @@ interface PriceListMutationContext {
   readonly rows: ReturnType<typeof usePriceListRows>;
   readonly draft: ReturnType<typeof usePriceListDraft>;
 }
+
+const updatePriceListItem = (
+  store: LocalStoreShape,
+  workspaceId: WorkspaceSummary["id"],
+  form: PriceListFormState,
+  id: NonNullable<PriceListFormState["editingId"]>,
+) =>
+  resolveEditorTarget(store, workspaceId, {
+    id,
+    revision: form.editingRevision,
+    queuedIntentId: form.queuedIntentId,
+  }).pipe(
+    Effect.flatMap((target) =>
+      store.write("priceList.update", {
+        workspaceId,
+        itemId: target.id,
+        expectedRevision: target.revision,
+        resolvedCreateId: target.resolvedCreateId,
+        afterIntentId: form.queuedIntentId,
+        payload: buildPriceListInput(form),
+      }),
+    ),
+    Effect.flatMap(acceptEditorWrite({ store, workspaceId })),
+  );
 
 const persistPriceListItem = Effect.fn("PriceList.persist")(function* ({
   api,
@@ -189,28 +315,18 @@ const persistPriceListItem = Effect.fn("PriceList.persist")(function* ({
 }) {
   const editingId = form.editingId;
   if (editingId !== null) {
-    const revision = form.editingRevision;
-    if (revision === null) return null;
     return yield* Effect.promise(() =>
-      api.run((client) =>
-        client.priceList.update({
-          params: inWorkspace(workspaceId, { itemId: editingId }),
-          headers: ifMatchHeaders(revision),
-          payload,
-        }),
-      ),
+      api.store((store) => updatePriceListItem(store, workspaceId, form, editingId)),
     );
   }
   if (owner === null) return null;
   const operation = "priceList.create";
   const key = yield* Effect.promise(() => acquireRequestKey(owner, operation, payload));
   const created = yield* Effect.promise(() =>
-    api.run((client) =>
-      client.priceList.create({
-        params: inWorkspace(workspaceId),
-        headers: idempotencyHeaders(key),
-        payload,
-      }),
+    api.store((store) =>
+      store
+        .write("priceList.create", { workspaceId, requestKey: key, payload })
+        .pipe(Effect.flatMap(acceptEditorWrite({ store, workspaceId }))),
     ),
   );
   if (settlesRequestIntent(created)) {
@@ -220,6 +336,113 @@ const persistPriceListItem = Effect.fn("PriceList.persist")(function* ({
   }
   return created;
 });
+
+function useSavePriceListItem({
+  api,
+  workspaceId,
+  owner,
+  writable,
+  rows,
+  draft,
+}: PriceListMutationContext & { readonly owner: string | null; readonly writable: boolean }) {
+  const overlay = useOverlay();
+  const { t, text, local } = useI18n();
+  const { itemsRemote, optimisticRef, setOptimistic } = rows;
+  const {
+    form,
+    staleRevision,
+    savingRef,
+    closeEditor,
+    setClientErrors,
+    setSaving,
+    setBannerError,
+    setServerIssues,
+    setStaleRevision,
+  } = draft;
+  const handleSave = useCallback(
+    () =>
+      runFeatureEffect(
+        Effect.gen(function* () {
+          const submitted = checkedPriceListDraft(
+            form,
+            writable,
+            staleRevision,
+            savingRef.current,
+            setClientErrors,
+          );
+          if (submitted === null) return;
+          savingRef.current = true;
+          setSaving(true);
+          setBannerError(null);
+          setServerIssues([]);
+          setStaleRevision(false);
+
+          const payload = buildPriceListInput(submitted);
+          const editingExisting = submitted.editingId !== null;
+          const result = yield* savePriceListWithCleanup(
+            {
+              api,
+              workspaceId,
+              owner,
+              form: submitted,
+              payload,
+              onIntentCleanupError: () => overlay.toast(t("error.unknown")),
+            },
+            { savingRef, setSaving, setBannerError },
+            { local, t },
+          );
+          if (result === null) return;
+
+          if (result._tag === "Err") {
+            showPriceListSaveError(
+              result.error,
+              { setBannerError, setServerIssues, setStaleRevision },
+              text,
+            );
+            return;
+          }
+          const written = result.value;
+          if (written._tag === "Queued") {
+            overlay.toast(t("common.state.waitingToSync"));
+            closeEditor();
+            itemsRemote.reload();
+            return;
+          }
+          finishPriceListSave(
+            written.value,
+            editingExisting,
+            { itemsRemote, optimisticRef, setOptimistic },
+            closeEditor,
+            () => overlay.toast(t("common.toast.saved")),
+          );
+        }),
+      ),
+    [
+      api,
+      closeEditor,
+      form,
+      itemsRemote,
+      optimisticRef,
+      setOptimistic,
+      savingRef,
+      setBannerError,
+      setClientErrors,
+      setSaving,
+      setServerIssues,
+      setStaleRevision,
+      local,
+      overlay,
+      owner,
+      staleRevision,
+      t,
+      text,
+      workspaceId,
+      writable,
+    ],
+  );
+
+  return handleSave;
+}
 
 function showPriceListSaveError(
   error: Parameters<typeof describeError>[0],
@@ -316,106 +539,6 @@ const savePriceListWithCleanup = (
       }),
     ),
   );
-
-function useSavePriceListItem({
-  api,
-  workspaceId,
-  owner,
-  writable,
-  rows,
-  draft,
-}: PriceListMutationContext & { readonly owner: string | null; readonly writable: boolean }) {
-  const overlay = useOverlay();
-  const { t, text, local } = useI18n();
-  const { itemsRemote, optimisticRef, setOptimistic } = rows;
-  const {
-    form,
-    staleRevision,
-    savingRef,
-    closeEditor,
-    setClientErrors,
-    setSaving,
-    setBannerError,
-    setServerIssues,
-    setStaleRevision,
-  } = draft;
-  const handleSave = useCallback(
-    () =>
-      runFeatureEffect(
-        Effect.gen(function* () {
-          const submitted = checkedPriceListDraft(
-            form,
-            writable,
-            staleRevision,
-            savingRef.current,
-            setClientErrors,
-          );
-          if (submitted === null) return;
-          savingRef.current = true;
-          setSaving(true);
-          setBannerError(null);
-          setServerIssues([]);
-          setStaleRevision(false);
-
-          const payload = buildPriceListInput(submitted);
-          const editingExisting = submitted.editingId !== null;
-          const result = yield* savePriceListWithCleanup(
-            {
-              api,
-              workspaceId,
-              owner,
-              form: submitted,
-              payload,
-              onIntentCleanupError: () => overlay.toast(t("error.unknown")),
-            },
-            { savingRef, setSaving, setBannerError },
-            { local, t },
-          );
-          if (result === null) return;
-
-          if (result._tag === "Err") {
-            showPriceListSaveError(
-              result.error,
-              { setBannerError, setServerIssues, setStaleRevision },
-              text,
-            );
-            return;
-          }
-          finishPriceListSave(
-            result.value,
-            editingExisting,
-            { itemsRemote, optimisticRef, setOptimistic },
-            closeEditor,
-            () => overlay.toast(t("common.toast.saved")),
-          );
-        }),
-      ),
-    [
-      api,
-      closeEditor,
-      form,
-      itemsRemote,
-      optimisticRef,
-      setOptimistic,
-      savingRef,
-      setBannerError,
-      setClientErrors,
-      setSaving,
-      setServerIssues,
-      setStaleRevision,
-      local,
-      overlay,
-      owner,
-      staleRevision,
-      t,
-      text,
-      workspaceId,
-      writable,
-    ],
-  );
-
-  return handleSave;
-}
 
 const archiveListOperation = (item: PriceListItemRecord, includeArchived: boolean) =>
   includeArchived
@@ -541,44 +664,56 @@ const writePriceListUpdate = Effect.fn("PriceList.autosave")(function* (
   if (!writable || submitted === null || itemId === null) {
     return { _tag: "Failed", error: UiError.unexpected() };
   }
-  const revision = submitted.editingRevision;
-  if (revision === null) return { _tag: "Failed", error: UiError.unexpected() };
-  const payload = buildPriceListInput(submitted);
   const result = yield* Effect.promise(() =>
-    api.run((client) =>
-      client.priceList.update({
-        params: inWorkspace(workspaceId, { itemId }),
-        headers: ifMatchHeaders(revision),
-        payload,
-      }),
-    ),
+    api.store((store) => updatePriceListItem(store, workspaceId, submitted, itemId)),
   );
   if (result._tag === "Err") {
     const view = describeError(result.error);
     if (isCurrent() && view.issues.length > 0) draft.setServerIssues(view.issues);
     return autosaveOutcomeFromError(result.error);
   }
-  applySavedPriceListItem(result.value, rows, draft, isCurrent());
+  const written = result.value;
+  if (written._tag === "Queued") {
+    const intentId = written.intent.id;
+    updateDraftTarget(draft, itemId, { queuedIntentId: intentId }, isCurrent());
+    return { _tag: "Queued", intentId };
+  }
+  applySavedPriceListItem(written.value, rows, draft, itemId, isCurrent());
   return { _tag: "Confirmed" };
 });
+
+function updateDraftTarget(
+  { formRef, setForm }: PriceListMutationContext["draft"],
+  submittedId: PriceListFormState["editingId"],
+  patch: Partial<Pick<PriceListFormState, "editingId" | "editingRevision" | "queuedIntentId">>,
+  mounted: boolean,
+) {
+  const current = formRef.current;
+  if (current === null || current.editingId !== submittedId) return;
+  formRef.current = { ...current, ...patch };
+  if (mounted) setForm(formRef.current);
+}
 
 function applySavedPriceListItem(
   value: Parameters<typeof parsePriceListItem>[0],
   { itemsRemote, optimisticRef, setOptimistic }: PriceListMutationContext["rows"],
-  { formRef, setForm }: Pick<PriceListMutationContext["draft"], "formRef" | "setForm">,
+  draft: PriceListMutationContext["draft"],
+  submittedId: PriceListFormState["editingId"],
   mounted: boolean,
 ) {
   const saved = parsePriceListItem(value);
   if (saved !== null) {
-    if (formRef.current !== null && formRef.current.editingId === saved.id) {
-      formRef.current = { ...formRef.current, editingRevision: saved.revision };
-    }
-    if (!mounted) return;
-    setForm((prev) =>
-      prev !== null && prev.editingId === saved.id
-        ? { ...prev, editingRevision: saved.revision }
-        : prev,
+    updateDraftTarget(
+      draft,
+      submittedId,
+      {
+        editingId: saved.id,
+        editingRevision: saved.revision,
+        queuedIntentId: undefined,
+      },
+      mounted,
     );
+    if (!mounted) return;
     const next = listOps.rebase(
       optimisticRef.current,
       Arr.map(optimisticRef.current.base, (i) => (i.id === saved.id ? saved : i)),
@@ -595,20 +730,16 @@ function usePriceListClose(
   dirtyRef: { current: boolean },
 ) {
   const [pendingClose, setPendingClose] = useState<boolean>(false);
-  const tag = autosave.state.status._tag;
+  const tag = closeStatus(autosave.state.status);
 
+  const busy = tag === "Dirty" || tag === "Saving";
   useEffect(() => {
-    if (tag !== "Dirty" && tag !== "Saving") {
-      dirtyRef.current = false;
-    }
+    if (busy) return;
+    dirtyRef.current = false;
     if (!pendingClose) return;
-    if (tag === "Saved" || tag === "Clean") {
-      setPendingClose(false);
-      draft.closeEditor();
-    } else if (tag !== "Dirty" && tag !== "Saving") {
-      setPendingClose(false);
-    }
-  }, [dirtyRef, draft, pendingClose, tag]);
+    setPendingClose(false);
+    if (tag === "Saved" || tag === "Clean") draft.closeEditor();
+  }, [busy, dirtyRef, draft, pendingClose, tag]);
 
   const closeEditor = useCallback(() => {
     const current = draft.formRef.current;
@@ -616,7 +747,7 @@ function usePriceListClose(
       draft.closeEditor();
       return;
     }
-    if (dirtyRef.current || tag === "Dirty" || tag === "Saving") {
+    if (dirtyRef.current || busy) {
       setPendingClose(true);
       autosave.flush();
       return;
@@ -624,65 +755,9 @@ function usePriceListClose(
     setPendingClose(false);
     draft.closeEditor();
     autosave.markReloaded();
-  }, [autosave, dirtyRef, draft, tag]);
+  }, [autosave, busy, dirtyRef, draft]);
 
   return { closeEditor, clearPendingClose: () => setPendingClose(false) };
-}
-
-export function usePriceList({
-  api,
-  workspaceId,
-  owner,
-  writable,
-  searchText,
-  includeArchived,
-}: Pick<PriceListMutationContext, "api" | "workspaceId"> & {
-  readonly owner: string | null;
-  readonly writable: boolean;
-  readonly searchText: string;
-  readonly includeArchived: boolean;
-}) {
-  const rows = usePriceListRows(workspaceId, searchText, includeArchived);
-  const draft = usePriceListDraft();
-  const autosave = usePriceListAutosave({ api, workspaceId, writable, rows, draft });
-  const handleSave = useSavePriceListItem({ api, workspaceId, writable, owner, rows, draft });
-  const handleArchive = useArchivePriceListItem({ api, workspaceId, includeArchived, rows, draft });
-
-  const dirtyRef = useRef(false);
-  const { closeEditor, clearPendingClose } = usePriceListClose(draft, autosave, dirtyRef);
-
-  const handleChangeForm = useCallback(
-    (updater: (prev: PriceListFormState) => PriceListFormState, input: AutosaveInput = "text") => {
-      const next = draft.updateForm(updater);
-      if (next !== null && next.editingId !== null) {
-        dirtyRef.current = true;
-        autosave.markDirty(input);
-      }
-    },
-    [autosave, draft],
-  );
-
-  const openEdit = useCallback(
-    (item: PriceListItemRecord) => {
-      clearPendingClose();
-      dirtyRef.current = false;
-      draft.openEdit(item);
-      autosave.markReloaded();
-    },
-    [autosave, clearPendingClose, draft],
-  );
-
-  const handleReload = useReloadPriceListItem({ workspaceId, draft, rows, openEdit });
-
-  return {
-    itemsRemote: rows.itemsRemote,
-    visibleItems: rows.optimistic.value,
-    draft: { ...draft, handleChangeForm, openEdit, closeEditor },
-    autosave,
-    handleSave,
-    handleArchive,
-    handleReload,
-  };
 }
 
 function useReloadPriceListItem({
@@ -696,7 +771,7 @@ function useReloadPriceListItem({
   const validate = useConflictReload({ scope: workspaceId, draft: draft.form });
   return () => {
     const editingId = draft.form?.editingId;
-    if (editingId === null || editingId === undefined || draft.savingRef.current) return;
+    if (!Predicate.isString(editingId) || draft.savingRef.current) return;
     validate(
       (store) => reloadPriceListItem({ store, workspaceId, editingId }),
       (item) => {

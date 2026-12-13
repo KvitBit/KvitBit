@@ -120,6 +120,22 @@ export interface CacheCoverage {
   readonly markers: ReadonlyArray<CachedList>;
 }
 
+/** Only the identity and revision needed to continue an open editor in another tab. */
+export const RecordConfirmations = Schema.Array(
+  Schema.Struct({
+    intentId: Schema.String,
+    collection: Schema.Literals(["priceListItems", "expenses"]),
+    createIntentId: Schema.optionalKey(Schema.String),
+    id: Schema.String,
+    revision: Schema.Int,
+  }),
+);
+export type RecordConfirmations = typeof RecordConfirmations.Type;
+export type OutboxUpdate<A> = (
+  current: ReadonlyArray<Intent>,
+  confirmations: RecordConfirmations,
+) => readonly [ReadonlyArray<Intent>, A, (RecordConfirmations | undefined)?];
+
 /**
  * One scope's database. Every method is one transaction; `updateOutbox` runs `f` synchronously
  * inside its read-write transaction, so the pure reducer sees and replaces the current rows with
@@ -138,10 +154,9 @@ export interface ScopeStorage {
   readonly readCheckpoint: Effect.Effect<Option.Option<Checkpoint>, StorageError>;
   readonly commitCache: (plan: CachePlan) => Effect.Effect<void, StorageError>;
   readonly readOutbox: Effect.Effect<ReadonlyArray<Intent>, StorageError>;
+  readonly readConfirmations: Effect.Effect<RecordConfirmations, StorageError>;
   /** Strict durability. `f` returns the next rows and a result; it must not throw or yield. */
-  readonly updateOutbox: <A>(
-    f: (current: ReadonlyArray<Intent>) => readonly [ReadonlyArray<Intent>, A],
-  ) => Effect.Effect<A, StorageError>;
+  readonly updateOutbox: <A>(f: OutboxUpdate<A>) => Effect.Effect<A, StorageError>;
   /** Deletes every cached record, list and the checkpoint; the outbox stays. */
   readonly wipeCache: Effect.Effect<void, StorageError>;
   /**

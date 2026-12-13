@@ -92,6 +92,7 @@ mock.module("expo-document-picker", () => ({
 installFakeTransfer(fakeTransfer());
 
 const realUi = { ...(await import("../../ui")) };
+const { PendingCaptures } = await import("./pending-expenses");
 const { ExpenseDetailScreen } = await import("./expense-detail-screen");
 const { default: WorkspaceLayout } = await import("../../../app/w/[ws]/_layout");
 
@@ -295,7 +296,7 @@ describe("receipt capture shell badge and rejected receipts UI", () => {
             expenseId: null,
             files: [],
             submission: {
-              fields: { supplierName: "", total: "", currency: "CZK", note: "" },
+              fields: { supplierName: "Beta receipt", total: "", currency: "CZK", note: "" },
               payload: { status: "incomplete", currency: "CZK" },
               failure: {
                 kind: "blocked",
@@ -316,6 +317,29 @@ describe("receipt capture shell badge and rejected receipts UI", () => {
           return badge?.count === 2 && badge.blocked;
         }),
       );
+      const renderPending = (workspace: WorkspaceSummary) =>
+        root.render(
+          <TestProviders>
+            <SessionProvider origin={origin}>
+              <ApiProvider token="token-user-shell-1" origin={origin}>
+                <WorkspaceProvider
+                  workspace={workspace}
+                  workspaces={[WORKSPACE_1, WORKSPACE_2]}
+                  reload={() => undefined}
+                >
+                  <PendingCaptures />
+                </WorkspaceProvider>
+              </ApiProvider>
+            </SessionProvider>
+          </TestProviders>,
+        );
+      await renderPending(WORKSPACE_2);
+      await Effect.runPromise(
+        eventually(() => Str.includes("Beta receipt")(root.container().textContent ?? "")),
+      );
+      expect(root.container().textContent).toContain("Needs attention");
+      await renderPending(WORKSPACE_1);
+      expect(root.container().textContent).not.toContain("Beta receipt");
     } finally {
       await AsyncStorage.removeItem(key1);
       await AsyncStorage.removeItem(key2);

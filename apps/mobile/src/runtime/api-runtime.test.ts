@@ -1,9 +1,10 @@
-import { expect, test } from "bun:test";
-import { WorkspaceId } from "@kvitbit/domain/contract";
+import { expect, spyOn, test } from "bun:test";
+import { ExpenseId, PaymentId, WorkspaceId } from "@kvitbit/domain/contract";
 import { UiError } from "@kvitbit/ui-port/api";
 import type { LocalChange } from "@kvitbit/ui-port/local";
 import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
+import * as Network from "expo-network";
 import { NativeModules } from "react-native";
 import { JS_API_VERSION } from "../updates/app-version";
 import { credentialsFor, makeApiRunner, makeSessionApiRunner } from "./api-client-runtime";
@@ -197,5 +198,58 @@ test("Android sends version and bearer headers on connection, catch-up and nudge
   } finally {
     NativeModules[appInfoModule] = initial;
     await runtime.dispose();
+  }
+});
+
+test("payment removal waits for pending changes to its parent expense", async () => {
+  const net = spyOn(Network, "getNetworkStateAsync").mockResolvedValue({ isConnected: false });
+  const workspaceId = WorkspaceId.make("01937c7a-0000-7000-8000-000000000001");
+  const expenseId = ExpenseId.make("01937c7a-0000-7000-8000-8f761e425cb5");
+  const paymentId = PaymentId.make("01937c7a-0000-7000-8000-8f761e425cb6");
+  let calls = 0;
+  using server = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    fetch(request) {
+      if (Str.endsWith(request.url, "/remove")) calls++;
+      return new Response(null, { status: 204 });
+    },
+  });
+  const runner = makeSessionApiRunner({
+    origin: server.url.origin,
+    credentials: credentialsFor(null),
+    acceptLanguage: () => "en",
+    userId: "pending-payment",
+  });
+  try {
+    const edit = await runner.store((store) =>
+      store.write("expenses.edit", {
+        workspaceId,
+        expenseId,
+        expectedRevision: 2,
+        payload: { note: "Pending" },
+      }),
+    );
+    expect(edit).toMatchObject({ _tag: "Ok", value: { _tag: "Queued" } });
+    const remove = () =>
+      runner.run((client) =>
+        client.payments.remove({
+          parent: { expenseId },
+          params: { workspaceId, paymentId },
+          payload: { reason: "Duplicate" },
+        }),
+      );
+    expect(await remove()).toMatchObject({ _tag: "Err", error: { _tag: "PendingSync" } });
+    expect(calls).toBe(0);
+    if (edit._tag === "Ok" && edit.value._tag === "Queued") {
+      const id = edit.value.intent.id;
+      await runner.store((store) => store.discard({ _tag: "Workspace", workspaceId }, id));
+    }
+    expect(await remove()).toMatchObject({ _tag: "Ok" });
+    expect(calls).toBe(1);
+  } finally {
+    net.mockRestore();
+    await runner.session((s) => s.signOut("discardUnsynced"));
+    await runner.dispose();
   }
 });
