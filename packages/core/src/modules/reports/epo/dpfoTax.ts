@@ -74,9 +74,10 @@ interface Expenses {
 
 // Flat-rate expenses round down, so they never exceed the percentage of income.
 const flatExpenses = (revenue: BigDecimal.BigDecimal, flat: FlatRate): Expenses => {
-  const share = BigDecimal.divideUnsafe(
-    BigDecimal.multiply(max0(revenue), BigDecimal.fromBigInt(BigInt(flat.percent))),
-    HUNDRED,
+  const share = revenue.pipe(
+    max0,
+    BigDecimal.multiply(BigDecimal.fromBigInt(BigInt(flat.percent))),
+    BigDecimal.divideUnsafe(HUNDRED),
   );
   const full = roundWholeDown(share);
   const over = BigDecimal.isGreaterThan(full, flat.cap);
@@ -149,9 +150,11 @@ const UPPER_RATE = dec("0.23");
 
 const bandedTax = (rounded: BigDecimal.BigDecimal, threshold: BigDecimal.BigDecimal) => {
   const lower = BigDecimal.min(rounded, threshold);
-  const upper = max0(BigDecimal.subtract(rounded, threshold));
-  return BigDecimal.normalize(
-    BigDecimal.sum(BigDecimal.multiply(lower, LOWER_RATE), BigDecimal.multiply(upper, UPPER_RATE)),
+  const upper = rounded.pipe(BigDecimal.subtract(threshold), max0);
+  return lower.pipe(
+    BigDecimal.multiply(LOWER_RATE),
+    BigDecimal.sum(BigDecimal.multiply(upper, UPPER_RATE)),
+    BigDecimal.normalize,
   );
 };
 
@@ -164,8 +167,8 @@ const childRows = (afterCredits: BigDecimal.BigDecimal, relief: DpfoRelief) => {
     raw: BigDecimal.subtract(childBenefit, childCredit),
     relief,
   });
-  const taxAfterBonus = max0(BigDecimal.subtract(afterChildCredit, bonus));
-  const bonusAfterTax = max0(BigDecimal.subtract(bonus, afterChildCredit));
+  const taxAfterBonus = afterChildCredit.pipe(BigDecimal.subtract(bonus), max0);
+  const bonusAfterTax = bonus.pipe(BigDecimal.subtract(afterChildCredit), max0);
   return {
     childBenefit,
     childCredit,
@@ -190,12 +193,12 @@ export const dpfoTax = ({ partialBase, year, relief = NO_RELIEF }: DpfoTaxInput)
   const { threshold, credit } = dpfoYear(year);
   const base = max0(partialBase);
   const deductions = relief.deductions.total;
-  const reduced = max0(BigDecimal.subtract(base, deductions));
+  const reduced = base.pipe(BigDecimal.subtract(deductions), max0);
   const rounded = hundredsDown(reduced);
   const tax = bandedTax(rounded, threshold);
   const taxWhole = roundWholeUp(tax);
   const credits = BigDecimal.sum(credit, relief.credits.total);
-  const afterCredits = max0(BigDecimal.subtract(taxWhole, credits));
+  const afterCredits = taxWhole.pipe(BigDecimal.subtract(credits), max0);
   const children = childRows(afterCredits, relief);
   const advances = relief.advances.total;
   return {

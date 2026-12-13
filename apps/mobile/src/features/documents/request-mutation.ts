@@ -69,10 +69,11 @@ const submitPayment = Effect.fn("submitPayment")(function* <A, E, P>({
       (key) => run((api) => call(api, key)),
       // A failed scope update leaves the original payment key available for replay.
       () =>
-        runFeatureEffect(
-          Effect.flatMap(uuidV7, (nextScope) =>
+        uuidV7.pipe(
+          Effect.flatMap((nextScope) =>
             fromMobilePromise(() => AsyncStorage.setItem(slot, nextScope)),
           ),
+          runFeatureEffect,
         ),
     ),
   );

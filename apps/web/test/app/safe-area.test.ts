@@ -39,9 +39,9 @@ const insetAware = /--kb-inset-|--kb-below-header/;
 
 /** The first rendered opening tag containing `marker`, or "". */
 const tagOf = (html: string, marker: string) =>
-  Option.getOrElse(
-    Option.flatMap(Str.match(html, tags), Arr.findFirst(Str.includes(marker))),
-    () => "",
+  Str.match(html, tags).pipe(
+    Option.flatMap(Arr.findFirst(Str.includes(marker))),
+    Option.getOrElse(() => ""),
   );
 
 /** Class tokens of the first rendered tag containing `marker`. */

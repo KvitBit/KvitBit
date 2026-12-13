@@ -37,7 +37,7 @@ export const taxExportPrefsKey = ({
 /** The stored choices, or null when absent, malformed or storage is blocked. */
 export const readTaxExportPrefs = (key: string) =>
   Effect.flatMap(LocalStore, (store) => store.keyValue.get("local", key)).pipe(
-    Effect.map((raw) => Option.getOrNull(Option.flatMap(raw, decodePrefs))),
+    Effect.map((raw) => raw.pipe(Option.flatMap(decodePrefs), Option.getOrNull)),
   );
 
 /** Never fails: blocked storage only loses the convenience (`KeyValue` ignores it). */

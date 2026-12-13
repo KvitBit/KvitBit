@@ -147,12 +147,12 @@ const rememberWorkspace = (model: Model): UpdateReturn => {
   return {
     model: { ...model, lastWorkspace: route.ws },
     commands: [
-      Command.asNoop(
-        apiCommand(
-          Schema.Undefined,
+      Schema.Undefined.pipe(
+        apiCommand<undefined>(
           "PersistLastWorkspace",
           Effect.as(persistLastWorkspace(route.ws), undefined),
         ),
+        Command.asNoop,
       ),
     ],
   };
@@ -206,8 +206,9 @@ const pushToast = (model: Model, text: string, tone: Toast["tone"]): Model => ({
 const setPrefs = (model: Model, prefs: Prefs): UpdateReturn => ({
   model: { ...model, prefs },
   commands: [
-    Command.asNoop(
-      apiCommand(Schema.Undefined, "PersistPrefs", Effect.as(persistPrefs(prefs), undefined)),
+    Schema.Undefined.pipe(
+      apiCommand<undefined>("PersistPrefs", Effect.as(persistPrefs(prefs), undefined)),
+      Command.asNoop,
     ),
   ],
 });

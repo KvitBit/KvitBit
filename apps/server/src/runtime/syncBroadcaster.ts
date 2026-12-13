@@ -55,7 +55,7 @@ export const syncBroadcaster = <R>(listen: Listen<R>) =>
               // LISTEN is acknowledged. Resume every open feed across the gap in delivery.
               for (const workspace of subscribers.keys()) notify(workspace);
               yield* Deferred.succeed(ready, undefined);
-              return yield* Effect.forever(Effect.map(take, notify));
+              return yield* take.pipe(Effect.map(notify), Effect.forever);
             }),
           );
           yield* pump.pipe(

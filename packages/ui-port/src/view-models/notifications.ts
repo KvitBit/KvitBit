@@ -319,9 +319,9 @@ export const preferencePatch = (
   ];
 }> => {
   const { topic, channel, enabled } = toggle;
-  return Option.map(
-    Option.filter(findCell(toggle), (cell) => !cell.locked),
-    () => ({ preferences: [{ topic, channel, enabled }] as const }),
+  return findCell(toggle).pipe(
+    Option.filter((cell) => !cell.locked),
+    Option.map(() => ({ preferences: [{ topic, channel, enabled }] as const })),
   );
 };
 

@@ -86,13 +86,12 @@ export const makePushLayers = ({
   readonly env: KvitbitEnv;
   readonly resolved: ResolvedPushConfig;
 }): Layer.Layer<PushSender | PushTokenCipher> =>
-  Layer.merge(
-    Layer.effect(PushSender, acquirePushSender(resolved)).pipe(
-      // A push service never redirects; following one would bypass the endpoint host allowlist.
-      Layer.provide(FetchHttpClient.layer),
-      Layer.provide(Layer.succeed(FetchHttpClient.RequestInit, { redirect: "manual" })),
-    ),
-    cipherLayer(env, resolved),
+  acquirePushSender(resolved).pipe(
+    Layer.effect(PushSender),
+    // A push service never redirects; following one would bypass the endpoint host allowlist.
+    Layer.provide(FetchHttpClient.layer),
+    Layer.provide(Layer.succeed(FetchHttpClient.RequestInit, { redirect: "manual" })),
+    Layer.merge(cipherLayer(env, resolved)),
   );
 
 const readPushEnv = Effect.gen(function* () {

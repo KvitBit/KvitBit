@@ -84,7 +84,10 @@ const modifyDatabase = <A>(
   });
 
 const readDatabase = (origin: Origin, name: string) =>
-  Effect.map(Ref.get(origin.databases), (all) => all.get(name) ?? emptyDatabase);
+  origin.databases.pipe(
+    Ref.get,
+    Effect.map((all) => all.get(name) ?? emptyDatabase),
+  );
 
 /** Runs the caller's outbox function; a throw aborts the write, as an IDB transaction would. */
 const runOutboxUpdate = <A>(
@@ -129,10 +132,13 @@ const scopeStorage = (origin: Origin, name: string): ScopeStorage => ({
 
 const persistence = (origin: Origin): LocalPersistenceShape => ({
   open: (scope: StorageScope): Effect.Effect<ScopeStorage, StorageError> =>
-    Effect.flatMap(Ref.get(origin.available), (available) =>
-      available
-        ? Effect.succeed(scopeStorage(origin, databaseName(scope)))
-        : Effect.fail(StorageUnavailable.make({ reason: "memory storage disabled" })),
+    origin.available.pipe(
+      Ref.get,
+      Effect.flatMap((available) =>
+        available
+          ? Effect.succeed(scopeStorage(origin, databaseName(scope)))
+          : Effect.fail(StorageUnavailable.make({ reason: "memory storage disabled" })),
+      ),
     ),
   drop: (scope) =>
     Ref.update(origin.databases, (all) => {
@@ -140,8 +146,11 @@ const persistence = (origin: Origin): LocalPersistenceShape => ({
       next.delete(databaseName(scope));
       return next;
     }),
-  scopes: Effect.map(Ref.get(origin.databases), (all) =>
-    Arr.filter(Arr.map([...all.keys()], scopeFromDatabase), Predicate.isNotNull),
+  scopes: origin.databases.pipe(
+    Ref.get,
+    Effect.map((all) =>
+      Arr.filter(Arr.map([...all.keys()], scopeFromDatabase), Predicate.isNotNull),
+    ),
   ),
   events: Stream.fromPubSub(origin.events),
   persist: Effect.void,
@@ -172,8 +181,8 @@ const withLock =
     if (!locksAvailable) return Effect.succeed<LockOutcome<A>>({ _tag: "Unsupported" });
     return Effect.flatMap(lockFor(origin, database), (lock) =>
       options.wait
-        ? Effect.map(lock.withPermits(1)(effect), acquired)
-        : Effect.map(lock.withPermitsIfAvailable(1)(effect), busyOr),
+        ? effect.pipe(lock.withPermits(1), Effect.map(acquired))
+        : effect.pipe(lock.withPermitsIfAvailable(1), Effect.map(busyOr)),
     );
   };
 
@@ -182,7 +191,7 @@ const coordination = (origin: Origin, tabId: number, locksAvailable: boolean) =>
   ({
     locksAvailable,
     withLock: withLock(origin, locksAvailable),
-    notify: (notice) => Effect.asVoid(PubSub.publish(origin.notices, { tab: tabId, notice })),
+    notify: (notice) => origin.notices.pipe(PubSub.publish({ tab: tabId, notice }), Effect.asVoid),
     notices: Stream.fromPubSub(origin.notices).pipe(
       Stream.filter((message) => message.tab !== tabId),
       Stream.map((message) => message.notice),
@@ -196,9 +205,15 @@ const keyValue = (origin: Origin) =>
     const store = (area: "local" | "session") => (area === "local" ? origin.localStorage : session);
     return {
       localPresence: (key) =>
-        Effect.map(Ref.get(origin.localStorage), (all) => Option.some(all.has(key))),
+        origin.localStorage.pipe(
+          Ref.get,
+          Effect.map((all) => Option.some(all.has(key))),
+        ),
       get: (area, key) =>
-        Effect.map(Ref.get(store(area)), (all) => Option.fromNullishOr(all.get(key))),
+        store(area).pipe(
+          Ref.get,
+          Effect.map((all) => Option.fromNullishOr(all.get(key))),
+        ),
       set: (area, key, value) => Ref.update(store(area), (all) => new Map(all).set(key, value)),
       remove: (area, key) =>
         Ref.update(store(area), (all) => {
@@ -222,9 +237,9 @@ const clock = Effect.fn("LocalMemory.clock")(function* (start: number) {
   const counter = yield* Ref.make(0);
   const testClock: TestClock = {
     now: Ref.get(now),
-    uuid: Effect.map(
-      Ref.updateAndGet(counter, (n) => n + 1),
-      testId,
+    uuid: counter.pipe(
+      Ref.updateAndGet((n) => n + 1),
+      Effect.map(testId),
     ),
     advance: (millis) => Ref.update(now, (t) => t + millis),
   };

@@ -178,7 +178,7 @@ const background = (engine: Engine) =>
       Stream.runForEach(engine.coordination.notices, (notice) => onNotice(engine, notice)),
       Push.run(engine),
       Stream.runForEach(engine.coordination.foreground ?? Stream.empty, (visible) =>
-        Effect.andThen(Ref.set(engine.push.foreground, visible), Tracking.restart(engine)),
+        engine.push.foreground.pipe(Ref.set(visible), Effect.andThen(Tracking.restart(engine))),
       ),
       Stream.runForEach(engine.coordination.reconnects, () =>
         Effect.andThen(Tracking.restart(engine), tick(engine)),
@@ -232,14 +232,14 @@ const layer: Layer.Layer<
   LocalStore | LocalSession,
   never,
   LocalPersistence | LocalCoordination | LocalRemote | KeyValue | LocalClock
-> = Layer.effectContext(
-  Effect.map(
-    Effect.tap(makeEngine, (engine) => Effect.forkIn(background(engine), engine.fibers)),
-    (engine) =>
-      Context.make(LocalStore, makeStore(engine)).pipe(
-        Context.add(LocalSession, makeSession(engine)),
-      ),
+> = makeEngine.pipe(
+  Effect.tap((engine) => Effect.forkIn(background(engine), engine.fibers)),
+  Effect.map((engine) =>
+    Context.make(LocalStore, makeStore(engine)).pipe(
+      Context.add(LocalSession, makeSession(engine)),
+    ),
   ),
+  Layer.effectContext,
 );
 
 /** The engine pieces, for tests and the Phase 3 trace replay (no browser, no fibers needed). */

@@ -98,12 +98,10 @@ describe("Expenses.record", () => {
   });
 
   test("incomplete skips every check: an empty Expense is valid", async () => {
-    const exit = await scenario(
-      Effect.map(
-        record({ status: "incomplete", vat: [{ treatment: "standard", base: "1", vat: "999" }] }),
-        fields,
-      ),
-    );
+    const exit = await record({
+      status: "incomplete",
+      vat: [{ treatment: "standard", base: "1", vat: "999" }],
+    }).pipe(Effect.map(fields), scenario);
     expect(Exit.isSuccess(exit)).toBe(true);
     if (!Exit.isSuccess(exit)) return;
     expect(exit.value.status).toBe("incomplete");
@@ -141,7 +139,7 @@ describe("Expenses.record", () => {
 
   test("a receipt with a single total is one outside_scope bucket", async () => {
     const { vat: _vat, ...input } = czkInput;
-    const exit = await scenario(Effect.map(record({ ...input, total: "99.90" }), fields));
+    const exit = await record({ ...input, total: "99.90" }).pipe(Effect.map(fields), scenario);
     expect(Exit.isSuccess(exit)).toBe(true);
     if (!Exit.isSuccess(exit)) return;
     const buckets = exit.value.totals?.buckets ?? [];
@@ -215,8 +213,9 @@ describe("input decoding", () => {
   });
 
   test("an incomplete Expense shows its total before a currency is chosen", async () => {
-    const exit = await scenario(
-      Effect.map(record({ status: "incomplete", total: "99.90" }), fields),
+    const exit = await record({ status: "incomplete", total: "99.90" }).pipe(
+      Effect.map(fields),
+      scenario,
     );
     expect(Exit.isSuccess(exit)).toBe(true);
     if (!Exit.isSuccess(exit)) return;
@@ -518,19 +517,14 @@ describe("deductibility, reverse charge and FX", () => {
   });
 
   test("reverse charge: supplier VAT 0, the recipient self-assesses at the tax point's rate", async () => {
-    const exit = await scenario(
-      Effect.map(
-        record({
-          ...czkInput,
-          total: "1000.00",
-          vat: [
-            { treatment: "reverse_charge", base: "600.00" },
-            { treatment: "reverse_charge", base: "400.00", selfAssessed: "reduced" },
-          ],
-        }),
-        fields,
-      ),
-    );
+    const exit = await record({
+      ...czkInput,
+      total: "1000.00",
+      vat: [
+        { treatment: "reverse_charge", base: "600.00" },
+        { treatment: "reverse_charge", base: "400.00", selfAssessed: "reduced" },
+      ],
+    }).pipe(Effect.map(fields), scenario);
     expect(Exit.isSuccess(exit)).toBe(true);
     if (!Exit.isSuccess(exit)) return;
     const v = exit.value;
@@ -561,18 +555,13 @@ describe("deductibility, reverse charge and FX", () => {
   });
 
   test("a non-CZK Expense stores the CNB fixing for its tax point and CZK amounts", async () => {
-    const exit = await scenario(
-      Effect.map(
-        record({
-          ...czkInput,
-          currency: "EUR",
-          total: "121.00",
-          // A Sunday tax point carries back to the Friday fixing.
-          taxableSupplyOn: "2026-11-22",
-        }),
-        fields,
-      ),
-    );
+    const exit = await record({
+      ...czkInput,
+      currency: "EUR",
+      total: "121.00",
+      // A Sunday tax point carries back to the Friday fixing.
+      taxableSupplyOn: "2026-11-22",
+    }).pipe(Effect.map(fields), scenario);
     expect(Exit.isSuccess(exit)).toBe(true);
     if (!Exit.isSuccess(exit)) return;
     const v = exit.value;
@@ -607,7 +596,10 @@ describe("deductibility, reverse charge and FX", () => {
         const exitResult = yield* Effect.exit(record(czkInput));
         const czkStillWorks = Exit.isSuccess(exitResult);
         return {
-          missing: EffectArray.map(issuesOf(missing), (i) => i.code),
+          missing: missing.pipe(
+            issuesOf,
+            EffectArray.map((i) => i.code),
+          ),
           cachedFixing: Exit.isSuccess(cached) ? fields(cached.value).fx?.fixingDate : null,
           down: down.pipe(withoutStackTrace),
           czkStillWorks,
@@ -674,16 +666,11 @@ describe("FX stability and self-assessment scope", () => {
   });
 
   test("an intra-EU acquisition of goods is self-assessed like reverse charge", async () => {
-    const exit = await scenario(
-      Effect.map(
-        record({
-          ...czkInput,
-          total: "500.00",
-          vat: [{ treatment: "exempt_intra_eu_goods", base: "500.00", selfAssessed: "reduced" }],
-        }),
-        fields,
-      ),
-    );
+    const exit = await record({
+      ...czkInput,
+      total: "500.00",
+      vat: [{ treatment: "exempt_intra_eu_goods", base: "500.00", selfAssessed: "reduced" }],
+    }).pipe(Effect.map(fields), scenario);
     expect(Exit.isSuccess(exit)).toBe(true);
     if (!Exit.isSuccess(exit)) return;
     expect(
@@ -723,8 +710,14 @@ describe("Expenses.list", () => {
           second: ids(second),
           end: second.nextCursor,
           incomplete: EffectArray.map(incomplete.items, (i) => decodeSummary(i).status),
-          mismatch: EffectArray.map(issuesOf(mismatch), (i) => i.code),
-          garbage: EffectArray.map(issuesOf(garbage), (i) => i.code),
+          mismatch: mismatch.pipe(
+            issuesOf,
+            EffectArray.map((i) => i.code),
+          ),
+          garbage: garbage.pipe(
+            issuesOf,
+            EffectArray.map((i) => i.code),
+          ),
           expected: [c, b, a],
         };
       }),

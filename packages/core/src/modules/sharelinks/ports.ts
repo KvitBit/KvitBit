@@ -148,44 +148,43 @@ const fixtures = Layer.effect(
 );
 
 /** In-memory `ShareWorkspaces` plus its `ShareFixtures`; branding defaults to `DEFAULT_BRANDING`. */
-export const ShareWorkspacesFake: Layer.Layer<ShareWorkspaces | ShareFixtures> = Layer.provideMerge(
-  Layer.effect(
-    ShareWorkspaces,
-    Effect.map(ShareFixtures, (f) => {
-      const up = <A>(effect: Effect.Effect<A>) =>
-        Effect.flatMap(Ref.get(f.unavailable), (down) =>
-          down ? Effect.fail(StoreUnavailable.make({})) : effect,
-        );
-      return ShareWorkspaces.of({
-        isMember: Effect.fn("ShareWorkspaces.isMember")((workspaceId, userId) =>
-          f.members.pipe(
-            Ref.get,
-            Effect.map((all) => all.has(memberKey(workspaceId, userId))),
-            up,
-          ),
+export const ShareWorkspacesFake: Layer.Layer<ShareWorkspaces | ShareFixtures> = ShareFixtures.pipe(
+  Effect.map((f) => {
+    const up = <A>(effect: Effect.Effect<A>) =>
+      f.unavailable.pipe(
+        Ref.get,
+        Effect.flatMap((down) => (down ? Effect.fail(StoreUnavailable.make({})) : effect)),
+      );
+    return ShareWorkspaces.of({
+      isMember: Effect.fn("ShareWorkspaces.isMember")((workspaceId, userId) =>
+        f.members.pipe(
+          Ref.get,
+          Effect.map((all) => all.has(memberKey(workspaceId, userId))),
+          up,
         ),
-        branding: Effect.fn("ShareWorkspaces.branding")((workspaceId) =>
-          f.brandings.pipe(
-            Ref.get,
-            Effect.map((all) => all.get(workspaceId) ?? DEFAULT_BRANDING),
-            up,
-          ),
+      ),
+      branding: Effect.fn("ShareWorkspaces.branding")((workspaceId) =>
+        f.brandings.pipe(
+          Ref.get,
+          Effect.map((all) => all.get(workspaceId) ?? DEFAULT_BRANDING),
+          up,
         ),
-        logo: Effect.fn("ShareWorkspaces.logo")((workspaceId) =>
-          f.logos.pipe(
-            Ref.get,
-            Effect.map((all) =>
-              Option.map(Option.fromNullishOr(all.get(workspaceId)), (logo) => ({
-                filename: "logo",
-                contentType: logo.contentType,
-                bytes: Stream.make(logo.bytes),
-              })),
-            ),
-            up,
+      ),
+      logo: Effect.fn("ShareWorkspaces.logo")((workspaceId) =>
+        f.logos.pipe(
+          Ref.get,
+          Effect.map((all) =>
+            Option.map(Option.fromNullishOr(all.get(workspaceId)), (logo) => ({
+              filename: "logo",
+              contentType: logo.contentType,
+              bytes: Stream.make(logo.bytes),
+            })),
           ),
+          up,
         ),
-      });
-    }),
-  ),
-  fixtures,
+      ),
+    });
+  }),
+  Layer.effect(ShareWorkspaces),
+  Layer.provideMerge(fixtures),
 );

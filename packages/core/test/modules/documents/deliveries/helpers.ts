@@ -36,20 +36,20 @@ const NO_SERIES = { seriesByKind: {} };
 
 /** Every kind gets its Workspace default series in both Workspaces (NumberingSeries). */
 const defaultSeries = Effect.flatMap(CoreStore, (store) =>
-  Effect.andThen(
-    Effect.flatMap(DocumentFixtures, (f) =>
-      f.putIssuer(issuer(WORKSPACE_B, "non_vat_payer", NO_SERIES)),
-    ),
-    store.transaction(
-      Effect.flatMap(NumberingSeries, (n) =>
-        Effect.andThen(
-          n.ensureDefaults(WORKSPACE_A, [
-            "invoice",
-            "proforma",
-            "credit_note",
-            "payment_tax_document",
-          ]),
-          n.ensureDefaults(WORKSPACE_B, ["invoice", "proforma", "credit_note"]),
+  DocumentFixtures.pipe(
+    Effect.flatMap((f) => f.putIssuer(issuer(WORKSPACE_B, "non_vat_payer", NO_SERIES))),
+    Effect.andThen(
+      store.transaction(
+        Effect.flatMap(NumberingSeries, (n) =>
+          Effect.andThen(
+            n.ensureDefaults(WORKSPACE_A, [
+              "invoice",
+              "proforma",
+              "credit_note",
+              "payment_tax_document",
+            ]),
+            n.ensureDefaults(WORKSPACE_B, ["invoice", "proforma", "credit_note"]),
+          ),
         ),
       ),
     ),

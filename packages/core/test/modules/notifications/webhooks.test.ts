@@ -56,9 +56,8 @@ const fakes = (enabled: boolean, keyless = false) => {
       { concurrency: 1 },
     ),
   );
-  const sender = Layer.effect(
-    WebhookSender,
-    Effect.map(CaptureWebhooks, (c) =>
+  const sender = CaptureWebhooks.pipe(
+    Effect.map((c) =>
       WebhookSender.of({
         enabled,
         send: Effect.fn("WebhookSender.send")(function* (message: OutboundWebhook) {
@@ -70,7 +69,9 @@ const fakes = (enabled: boolean, keyless = false) => {
         }),
       }),
     ),
-  ).pipe(Layer.provideMerge(capture));
+    Layer.effect(WebhookSender),
+    Layer.provideMerge(capture),
+  );
   const cipher = Layer.succeed(
     WebhookSecretCipher,
     WebhookSecretCipher.of({
@@ -99,7 +100,7 @@ type Services =
 const run =
   (enabled = true, keyless = false) =>
   <A, E>(effect: Effect.Effect<A, E, Env | Services>) =>
-    scenario(Effect.provide(effect, fakes(enabled, keyless)));
+    effect.pipe(Effect.provide(fakes(enabled, keyless)), scenario);
 
 const H = Effect.service(Webhooks);
 const failNext = (...kinds: ReadonlyArray<Failure>) =>

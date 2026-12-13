@@ -67,9 +67,8 @@ const byPaidOn: Order.Order<PaymentRecord> = Order.combine(
   Order.mapInput(Order.String, (row: PaymentRecord) => row.id),
 );
 
-export const PaymentsRepoMemory: Layer.Layer<PaymentsRepo, never, MemoryTables> = Layer.effect(
-  PaymentsRepo,
-  Effect.map(MemoryTables, (tables) => {
+export const PaymentsRepoMemory: Layer.Layer<PaymentsRepo, never, MemoryTables> = MemoryTables.pipe(
+  Effect.map((tables) => {
     const table = tables.collection(PaymentsTable);
     return PaymentsRepo.of({
       get: Effect.fn("PaymentsRepo.get")((workspaceId, id) => table.get(workspaceId, id)),
@@ -108,4 +107,5 @@ export const PaymentsRepoMemory: Layer.Layer<PaymentsRepo, never, MemoryTables> 
       ),
     });
   }),
+  Layer.effect(PaymentsRepo),
 );

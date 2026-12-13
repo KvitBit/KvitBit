@@ -21,12 +21,13 @@ import { McpConfigLive, McpRoutesLive } from "./mcp";
  * `HttpConfigLive.botProtection`). Fails fast in production/staging/preview when
  * `ALTCHA_HMAC_KEY` is missing or whitespace-only without an allowed explicit mode.
  */
-export const BotProtectionLive = Layer.unwrap(
-  Effect.map(loadBotProtectionConfig, (resolved) =>
+export const BotProtectionLive = loadBotProtectionConfig.pipe(
+  Effect.map((resolved) =>
     resolved.mode === "altcha" && resolved.hmacKey !== undefined
       ? AltchaBotProtection({ hmacKey: Redacted.make(resolved.hmacKey) })
       : NoopBotProtection,
   ),
+  Layer.unwrap,
 );
 
 /** All route groups registered on the `effect/http` `HttpRouter`. */

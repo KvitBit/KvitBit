@@ -342,7 +342,7 @@ export const specFromRecord = (row: DocumentRecord): DocumentSpec => ({
             ratePercent: l.ratePercent,
             // The stored amount is gross when prices include VAT.
             base: row.pricesIncludeVat
-              ? BigDecimal.normalize(BigDecimal.subtract(l.amount, l.deductedVat ?? ZERO))
+              ? l.amount.pipe(BigDecimal.subtract(l.deductedVat ?? ZERO), BigDecimal.normalize)
               : l.amount,
             vat: l.deductedVat ?? ZERO,
             vatCzk: l.deductedVatCzk,
@@ -542,7 +542,7 @@ const bucketKey = (b: Pick<VatBucket, "treatment" | "ratePercent">) =>
   `${b.treatment}|${b.ratePercent.pipe(BigDecimal.normalize, BigDecimal.format)}`;
 
 const addOpt = (a: BigDecimal.BigDecimal | null, b: BigDecimal.BigDecimal | null) =>
-  a === null ? b : b === null ? a : BigDecimal.normalize(BigDecimal.sum(a, b));
+  a === null ? b : b === null ? a : a.pipe(BigDecimal.sum(b), BigDecimal.normalize);
 
 /** Sums buckets per (treatment, rate), first-seen order. */
 export const mergeBuckets = (
@@ -558,9 +558,9 @@ export const mergeBuckets = (
         ? b
         : {
             ...prev,
-            base: BigDecimal.normalize(BigDecimal.sum(prev.base, b.base)),
-            vat: BigDecimal.normalize(BigDecimal.sum(prev.vat, b.vat)),
-            gross: BigDecimal.normalize(BigDecimal.sum(prev.gross, b.gross)),
+            base: prev.base.pipe(BigDecimal.sum(b.base), BigDecimal.normalize),
+            vat: prev.vat.pipe(BigDecimal.sum(b.vat), BigDecimal.normalize),
+            gross: prev.gross.pipe(BigDecimal.sum(b.gross), BigDecimal.normalize),
             vatCzk: addOpt(prev.vatCzk, b.vatCzk),
           },
     );
@@ -860,11 +860,10 @@ const lineUnitPrice = (
   if (line.itemPrice === null) return line.unitPrice;
   if (!pricesIncludeVat) return line.itemPrice.net;
   const rate = VatMath.rateFor(treatment, taxPoint);
-  return BigDecimal.normalize(
-    BigDecimal.divideUnsafe(
-      BigDecimal.multiply(line.itemPrice.net, BigDecimal.sum(HUNDRED, rate)),
-      HUNDRED,
-    ),
+  return line.itemPrice.net.pipe(
+    BigDecimal.multiply(BigDecimal.sum(HUNDRED, rate)),
+    BigDecimal.divideUnsafe(HUNDRED),
+    BigDecimal.normalize,
   );
 };
 
@@ -907,7 +906,7 @@ const calculateComposition = (
               ratePercent: d.ratePercent,
               base: d.base,
               vat: d.vat,
-              gross: BigDecimal.normalize(BigDecimal.sum(d.base, d.vat)),
+              gross: d.base.pipe(BigDecimal.sum(d.vat), BigDecimal.normalize),
               vatCzk: null,
             })),
             currency,
@@ -944,7 +943,7 @@ const composeLineRecords = Effect.fnUntraced(function* (
       amount:
         l.quantity === null
           ? BigDecimal.normalize(unitPrice)
-          : BigDecimal.normalize(BigDecimal.multiply(l.quantity, unitPrice)),
+          : l.quantity.pipe(BigDecimal.multiply(unitPrice), BigDecimal.normalize),
       deducts: l.deducts,
       deductedVat: l.deduction?.vat ?? null,
       deductedVatCzk: l.deduction?.vatCzk ?? null,

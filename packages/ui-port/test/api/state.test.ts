@@ -214,7 +214,7 @@ describe("retry and connectivity", () => {
       return calls < 3 ? Effect.fail(UiError.offline) : Effect.succeed("ok");
     });
     const fast = { baseMillis: 1, factor: 1, maxMillis: 1, maxAttempts: 5 };
-    expect(await Effect.runPromise(retryTransient(flaky, fast))).toBe("ok");
+    expect(await flaky.pipe(retryTransient(fast), Effect.runPromise)).toBe("ok");
     expect(calls).toBe(3);
     calls = 0;
     const fatal = Effect.suspend(() => {

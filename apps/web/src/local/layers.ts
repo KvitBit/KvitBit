@@ -56,20 +56,20 @@ const memory = (
   options: { readonly locksAvailable: boolean },
   keyValue: Layer.Layer<KeyValue> | null,
 ): LocalLayer =>
-  Layer.unwrap(
-    Effect.map(
-      Effect.flatMap(LocalMemory.makeOrigin, (origin) => LocalMemory.tab(origin, options)),
-      (ports) =>
-        LocalEngine.layer.pipe(
-          Layer.provide(
-            Layer.mergeAll(
-              keyValue === null ? ports : Layer.merge(ports, keyValue),
-              LocalRemoteLive,
-              ClockLive,
-            ),
+  LocalMemory.makeOrigin.pipe(
+    Effect.flatMap((origin) => LocalMemory.tab(origin, options)),
+    Effect.map((ports) =>
+      LocalEngine.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            keyValue === null ? ports : Layer.merge(ports, keyValue),
+            LocalRemoteLive,
+            ClockLive,
           ),
         ),
+      ),
     ),
+    Layer.unwrap,
   );
 
 /** Demo mode: memory storage with Web Locks semantics, Web Storage preferences, faked fetch. */

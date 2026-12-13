@@ -95,16 +95,17 @@ type ConfigEffect = Effect.Effect<
 export class StartupConfig extends Context.Service<StartupConfig, ConfigEffect>()(
   "@kvitbit/web/app/api/StartupConfig",
 ) {
-  static readonly layer = Layer.effect(this)(
-    Effect.flatMap(LocalStore, (store) => Effect.cached(store.online(fetchConfig))),
+  static readonly layer = LocalStore.pipe(
+    Effect.flatMap((store) => Effect.cached(store.online(fetchConfig))),
+    Layer.effect(this),
   );
 }
 
 /** Browser analytics, the landing page and sign-in share the startup config request. */
 export const getPublicConfig = (client: Client) =>
-  Effect.flatMap(
-    Effect.serviceOption(StartupConfig),
-    Option.getOrElse(() => fetchConfig(client)),
+  StartupConfig.pipe(
+    Effect.serviceOption,
+    Effect.flatMap(Option.getOrElse(() => fetchConfig(client))),
   );
 
 const settleImpl = <A, E, M>(
@@ -143,10 +144,9 @@ const requestImpl = <A, E, M>(
   onSuccess: (a: A) => M,
   onFailure: (f: Failure) => M,
 ): Effect.Effect<M, never, PageServices> =>
-  settle(
-    Effect.flatMap(LocalStore, (store) => store.online(call)),
-    onSuccess,
-    onFailure,
+  LocalStore.pipe(
+    Effect.flatMap((store) => store.online(call)),
+    settle(onSuccess, onFailure),
   );
 
 export const request: {
@@ -172,11 +172,13 @@ const cachedListImpl = <C extends CachedCollection, M>(
   onSuccess: (value: ListValue<C>, meta: ReadMeta) => M,
   onFailure: (f: Failure) => M,
 ): Effect.Effect<M, never, PageServices> =>
-  settle(
-    Effect.flatMap(LocalStore, (store) => store.list(read)),
-    (listed) =>
-      onSuccess(listed.value, { source: listed.source, pending: pendingEdits(listed.pending) }),
-    onFailure,
+  LocalStore.pipe(
+    Effect.flatMap((store) => store.list(read)),
+    settle(
+      (listed) =>
+        onSuccess(listed.value, { source: listed.source, pending: pendingEdits(listed.pending) }),
+      onFailure,
+    ),
   );
 
 /** A cache-first collection read. Cached values return immediately and revalidate in the background. */
@@ -197,10 +199,12 @@ const cachedGetImpl = <C extends GettableCollection, M>(
   onSuccess: (value: RecordValue<C>, meta: ReadMeta) => M,
   onFailure: (f: Failure) => M,
 ): Effect.Effect<M, never, PageServices> =>
-  settle(
-    Effect.flatMap(LocalStore, (store) => store.get(read)),
-    (got) => onSuccess(got.value, { source: got.source, pending: pendingEdits(got.pending) }),
-    onFailure,
+  LocalStore.pipe(
+    Effect.flatMap((store) => store.get(read)),
+    settle(
+      (got) => onSuccess(got.value, { source: got.source, pending: pendingEdits(got.pending) }),
+      onFailure,
+    ),
   );
 
 /** A cache-first record read. Cached values return immediately and revalidate in the background. */

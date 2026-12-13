@@ -30,5 +30,9 @@ export const importSharedReceipts = Effect.fn("CaptureShare.import")(
     }
     return staged;
   },
-  (effect) => runFeatureEffect(Effect.catch(effect, (error) => Effect.die(error.cause))),
+  (effect) =>
+    effect.pipe(
+      Effect.catch((error) => Effect.die(error.cause)),
+      runFeatureEffect,
+    ),
 );

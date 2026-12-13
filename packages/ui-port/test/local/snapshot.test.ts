@@ -13,7 +13,12 @@ const scope = { _tag: "Workspace", userId: USER, workspaceId: WS } as const;
 const field = (name: "name" | "id") => {
   const decode = Schema.decodeUnknownOption(Schema.Struct({ [name]: Schema.String }));
   return (rows: ReadonlyArray<unknown>) =>
-    Arr.map(rows, (row) => Option.getOrNull(Option.map(decode(row), (fields) => fields[name])));
+    Arr.map(rows, (row) =>
+      decode(row).pipe(
+        Option.map((fields) => fields[name]),
+        Option.getOrNull,
+      ),
+    );
 };
 const named = field("name");
 const ids = field("id");

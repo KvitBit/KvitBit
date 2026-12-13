@@ -99,9 +99,9 @@ const ownWorkspace = (caller: Caller, workspaceId: WorkspaceId): Effect.Effect<v
     : Effect.fail(NotFoundError.make({ entity: "Workspace", id: workspaceId }));
 
 export const IssuerSnapshotsLive: Layer.Layer<IssuerSnapshots, never, WorkspaceSnapshots> =
-  Layer.effect(
-    IssuerSnapshots,
-    Effect.map(Effect.service(WorkspaceSnapshots), (snapshots) => ({
+  WorkspaceSnapshots.pipe(
+    Effect.service,
+    Effect.map((snapshots): typeof IssuerSnapshots.Service => ({
       forDocument: (caller, workspaceId, on) =>
         Effect.andThen(ownWorkspace(caller, workspaceId), snapshots.get(workspaceId, on)).pipe(
           Effect.map((s) => ({
@@ -134,4 +134,5 @@ export const IssuerSnapshotsLive: Layer.Layer<IssuerSnapshots, never, WorkspaceS
           })),
         ),
     })),
+    Layer.effect(IssuerSnapshots),
   );

@@ -218,7 +218,7 @@ const readDraft = (key: string) =>
     Message,
     "OnboardingReadDraft",
     Effect.flatMap(LocalStore, (store) => store.keyValue.get("session", key)).pipe(
-      Effect.map((stored) => Option.getOrNull(Option.flatMap(stored, decodeDraft))),
+      Effect.map((stored) => stored.pipe(Option.flatMap(decodeDraft), Option.getOrNull)),
       Effect.map((draft) => Message.RestoredDraft({ draft })),
     ),
   );

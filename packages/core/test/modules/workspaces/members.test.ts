@@ -298,8 +298,9 @@ describe("invitations", () => {
         const invitation = yield* as(s.admin)(ws.invite(s.admin, "outsider@example.cz", "member"));
         const first = yield* lastToken;
         const sent = () =>
-          Effect.map(Ref.get(capture.sent), (all) =>
-            EffectArray.filter(all, (x) => x.invitationId === invitation.id),
+          capture.sent.pipe(
+            Ref.get,
+            Effect.map((all) => EffectArray.filter(all, (x) => x.invitationId === invitation.id)),
           );
         // Within 60 s of the last send a resend is a no-op (C6).
         yield* as(s.admin)(ws.resendInvitation(s.admin, invitation.id));

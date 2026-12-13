@@ -172,9 +172,12 @@ describe("browser coordination: notices and connectivity", () => {
     const received = await Effect.runPromise(
       Effect.gen(function* () {
         const other = yield* LocalCoordination;
-        const seen = yield* Effect.forkChild(Stream.runCollect(Stream.take(other.notices, 1)), {
-          startImmediately: true,
-        });
+        const seen = yield* Effect.forkChild(
+          other.notices.pipe(Stream.take(1), Stream.runCollect),
+          {
+            startImmediately: true,
+          },
+        );
         yield* Effect.sleep("5 millis");
         const raw = new BroadcastChannel(NOTICE_CHANNEL);
         raw.postMessage({ database: 1 });
@@ -218,13 +221,16 @@ describe("browser coordination: notices and connectivity", () => {
       const received = await Effect.runPromise(
         Effect.gen(function* () {
           const other = yield* LocalCoordination;
-          const seen = yield* Effect.forkChild(Stream.runCollect(Stream.take(other.notices, 1)), {
-            startImmediately: true,
-          });
+          const seen = yield* Effect.forkChild(
+            other.notices.pipe(Stream.take(1), Stream.runCollect),
+            {
+              startImmediately: true,
+            },
+          );
           yield* Effect.sleep("5 millis");
-          yield* Effect.provide(
-            Effect.flatMap(LocalCoordination, (tab) => tab.notify(notice)),
-            layer(environment({ channel })),
+          yield* LocalCoordination.pipe(
+            Effect.flatMap((tab) => tab.notify(notice)),
+            Effect.provide(layer(environment({ channel }))),
           );
           return yield* Fiber.join(seen);
         }).pipe(Effect.provide(layer(environment({ channel }))), Effect.timeout("2 seconds")),
@@ -242,7 +248,7 @@ describe("browser coordination: notices and connectivity", () => {
         Effect.gen(function* () {
           const before = yield* coordination.online;
           const fired = yield* Effect.forkChild(
-            Stream.runCollect(Stream.take(coordination.reconnects, 1)),
+            coordination.reconnects.pipe(Stream.take(1), Stream.runCollect),
             {
               startImmediately: true,
             },

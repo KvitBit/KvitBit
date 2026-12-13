@@ -1087,9 +1087,8 @@ describe("document storage and rollback", () => {
   });
 
   test("a StoreUnavailable from the repo is Unavailable{database} on reads and writes", async () => {
-    const failing = Layer.effect(
-      DocumentsRepo,
-      Effect.map(DocumentsRepo, (repo) =>
+    const failing = DocumentsRepo.pipe(
+      Effect.map((repo) =>
         DocumentsRepo.of({
           ...repo,
           get: () => Effect.fail(StoreUnavailable.make({})),
@@ -1099,7 +1098,9 @@ describe("document storage and rollback", () => {
           search: () => Effect.fail(StoreUnavailable.make({})),
         }),
       ),
-    ).pipe(Layer.provide(DocumentsRepoMemory));
+      Layer.effect(DocumentsRepo),
+      Layer.provide(DocumentsRepoMemory),
+    );
     const layer = DocumentsLive.pipe(
       Layer.provideMerge(
         Layer.mergeAll(

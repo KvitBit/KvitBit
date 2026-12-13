@@ -102,7 +102,10 @@ const invalidateWorkspace = Effect.fn("LocalEngine.invalidateWorkspace")(
     ).pipe(Effect.orElseSucceed(() => false));
     if (pending) {
       const finish = finishCleanup(engine, scope, true);
-      yield* Effect.forkIn(Effect.interruptible(finish), engine.fibers, { startImmediately: true });
+      yield* finish.pipe(
+        Effect.interruptible,
+        Effect.forkIn(engine.fibers, { startImmediately: true }),
+      );
     }
     yield* engine.coordination.notify({
       database,
@@ -208,7 +211,10 @@ const refetch = Effect.fn("LocalEngine.refetch")(
     if (Option.isSome(cached) ? !cached.value.stale : !warm) return;
     const checkpoint = yield* storage.readCheckpoint;
     if (warm && Option.isNone(checkpoint)) return;
-    const readAt = Option.getOrNull(Option.map(checkpoint, (c) => c.cursor));
+    const readAt = checkpoint.pipe(
+      Option.map((c) => c.cursor),
+      Option.getOrNull,
+    );
     const reply = yield* request(
       engine,
       scope,
@@ -398,8 +404,9 @@ const repair = Effect.fn("LocalEngine.repair")(function* (
 
 /** Calls `navigator.storage.persist()` once, after the first successful sync (invariant 4). */
 const persistOnce = (engine: Engine) =>
-  Effect.flatMap(Ref.getAndSet(engine.persisted, true), (done) =>
-    done ? Effect.void : engine.persistence.persist,
+  engine.persisted.pipe(
+    Ref.getAndSet(true),
+    Effect.flatMap((done) => (done ? Effect.void : engine.persistence.persist)),
   );
 
 /** Only a completed pull with a committed cursor can anchor a push subscription. */
@@ -416,7 +423,10 @@ const pull = Effect.fn("LocalEngine.pull")(
     if (maintenance !== undefined) yield* repair(engine, scope, storage);
     yield* persistOnce(engine);
     const checkpoint = yield* storage.readCheckpoint;
-    return Option.getOrNull(Option.map(checkpoint, (value) => value.cursor));
+    return checkpoint.pipe(
+      Option.map((value) => value.cursor),
+      Option.getOrNull,
+    );
   },
   (effect, engine) =>
     effect.pipe(

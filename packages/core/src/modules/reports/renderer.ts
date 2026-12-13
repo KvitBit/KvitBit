@@ -27,23 +27,25 @@ export class FakeReportPdfRenderer extends Context.Service<
   { readonly calls: Ref.Ref<ReadonlyArray<ReportPdfInput>> }
 >()("@kvitbit/core/modules/reports/renderer/FakeReportPdfRenderer") {
   /** Bytes: `%PDF-FAKE <report> <locale> <workspaceId>`. */
-  static readonly layer: Layer.Layer<ReportPdfRenderer | FakeReportPdfRenderer> = Layer.effect(
-    ReportPdfRenderer,
-    Effect.map(FakeReportPdfRenderer, (fake) => ({
-      render: (input: ReportPdfInput) =>
-        Effect.as(
-          Ref.update(fake.calls, (calls) => [...calls, input]),
-          new TextEncoder().encode(
-            `%PDF-FAKE ${input.view.report} ${input.locale} ${input.workspaceId}`,
+  static readonly layer: Layer.Layer<ReportPdfRenderer | FakeReportPdfRenderer> =
+    FakeReportPdfRenderer.pipe(
+      Effect.map((fake) => ({
+        render: (input: ReportPdfInput) =>
+          fake.calls.pipe(
+            Ref.update((calls) => [...calls, input]),
+            Effect.as(
+              new TextEncoder().encode(
+                `%PDF-FAKE ${input.view.report} ${input.locale} ${input.workspaceId}`,
+              ),
+            ),
           ),
+      })),
+      Layer.effect(ReportPdfRenderer),
+      Layer.provideMerge(
+        Ref.make<ReadonlyArray<ReportPdfInput>>([]).pipe(
+          Effect.map((calls) => ({ calls })),
+          Layer.effect(FakeReportPdfRenderer),
         ),
-    })),
-  ).pipe(
-    Layer.provideMerge(
-      Layer.effect(
-        FakeReportPdfRenderer,
-        Effect.map(Ref.make<ReadonlyArray<ReportPdfInput>>([]), (calls) => ({ calls })),
       ),
-    ),
-  );
+    );
 }

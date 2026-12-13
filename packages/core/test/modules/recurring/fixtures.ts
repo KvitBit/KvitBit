@@ -296,23 +296,25 @@ export const DocumentsStubLayer = Layer.effectContext(
       forDocument: (_workspaceId, id) =>
         id === MISSING_CONTACT
           ? Effect.fail(NotFound.make({ entity: "Contact", id }))
-          : Effect.map(
-              Ref.get(billingEmails),
-              (emails): ContactForDocument => ({
-                party: {
-                  contactId: id,
-                  name: "Customer s.r.o.",
-                  ico: null,
-                  dic: null,
-                  legalForm: null,
-                  address: { street: null, city: "Brno", postalCode: null, country: "CZ" },
-                },
-                defaults: { reminderPolicy: { mode: "inherit" } },
-                roles: ["customer"],
-                billingEmails: emails,
-                archived: false,
-                revision: 1,
-              }),
+          : billingEmails.pipe(
+              Ref.get,
+              Effect.map(
+                (emails): ContactForDocument => ({
+                  party: {
+                    contactId: id,
+                    name: "Customer s.r.o.",
+                    ico: null,
+                    dic: null,
+                    legalForm: null,
+                    address: { street: null, city: "Brno", postalCode: null, country: "CZ" },
+                  },
+                  defaults: { reminderPolicy: { mode: "inherit" } },
+                  roles: ["customer"],
+                  billingEmails: emails,
+                  archived: false,
+                  revision: 1,
+                }),
+              ),
             ),
     });
 

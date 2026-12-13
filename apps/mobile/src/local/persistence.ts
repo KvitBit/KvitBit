@@ -243,7 +243,10 @@ function loadLostAt(base: string): Effect.Effect<Option.Option<number>, StorageE
     Effect.map((raw) =>
       raw === null
         ? Option.none()
-        : Option.fromNullishOr(Option.getOrElse(decodeLostAt(raw), () => null)),
+        : decodeLostAt(raw).pipe(
+            Option.getOrElse(() => null),
+            Option.fromNullishOr,
+          ),
     ),
   );
 }

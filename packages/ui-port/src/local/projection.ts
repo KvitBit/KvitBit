@@ -139,8 +139,9 @@ const fitsLimit = (collection: CachedCollection, query: Query, size: number): bo
 
 const queryValue = (query: Query, key: string): Schema.Json | undefined => {
   const fields = decodeRecord(query);
-  return Option.getOrUndefined(
-    Option.flatMap(fields, (record) => Option.fromNullishOr(record[key])),
+  return fields.pipe(
+    Option.flatMap((record) => Option.fromNullishOr(record[key])),
+    Option.getOrUndefined,
   );
 };
 

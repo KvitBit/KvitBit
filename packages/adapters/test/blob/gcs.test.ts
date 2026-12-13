@@ -203,7 +203,7 @@ const layerFor = (
   );
 
 const run = <A, E>(layer: Layer.Layer<BlobStorage>, effect: Effect.Effect<A, E, BlobStorage>) =>
-  Effect.runPromise(Effect.provide(effect, layer));
+  effect.pipe(Effect.provide(layer), Effect.runPromise);
 
 describeBlobStorageContract({
   name: "GcsBlobStorage (fake JSON API)",
@@ -573,7 +573,7 @@ describe("GcsBlobStorage review fixes", () => {
         return pulls === 1 ? undefined : finishPull.pipe(Deferred.await, Effect.runPromise);
       },
       cancel: () => {
-        Effect.runSync(Deferred.succeed(finishPull, undefined));
+        finishPull.pipe(Deferred.succeed<void>(undefined), Effect.runSync);
       },
     });
     const fake = fakeGcs([() => new Response(stalled, { status: 200 })]);

@@ -228,11 +228,9 @@ describe("boot splash", () => {
 });
 
 describe("worker registration script", () => {
-  const script = Option.getOrThrow(
-    Option.flatMapNullishOr(
-      EffectString.match(INLINE_SCRIPT)(injectPwaHead(expoShell, pwaThemeColors)),
-      (match) => match[1],
-    ),
+  const script = EffectString.match(INLINE_SCRIPT)(injectPwaHead(expoShell, pwaThemeColors)).pipe(
+    Option.flatMapNullishOr((match) => match[1]),
+    Option.getOrThrow,
   );
 
   /** Runs the inline registration script against a stand-in page. */

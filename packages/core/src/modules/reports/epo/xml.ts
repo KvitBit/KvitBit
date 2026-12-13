@@ -148,8 +148,9 @@ export const roundWholeDown = (value: BigDecimal.BigDecimal): BigDecimal.BigDeci
 export const hundredsDown = (value: BigDecimal.BigDecimal): BigDecimal.BigDecimal =>
   BigDecimal.isNegative(value)
     ? ZERO
-    : BigDecimal.normalize(
-        BigDecimal.multiply(wholeOf(BigDecimal.divideUnsafe(value, HUNDRED), "floor"), HUNDRED),
+    : wholeOf(BigDecimal.divideUnsafe(value, HUNDRED), "floor").pipe(
+        BigDecimal.multiply(HUNDRED),
+        BigDecimal.normalize,
       );
 
 /** Integer text of a value already rounded to whole CZK (`1600000`, `-250`). */

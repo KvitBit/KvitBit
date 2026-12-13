@@ -125,9 +125,8 @@ const makeLivePdfCore = (
   const baseRepos =
     rejectDocumentRead === undefined
       ? repos
-      : Layer.effect(
-          DocumentsRepo,
-          Effect.map(DocumentsRepo, (repo) =>
+      : DocumentsRepo.pipe(
+          Effect.map((repo) =>
             DocumentsRepo.of({
               ...repo,
               get: (workspaceId, id) =>
@@ -138,7 +137,9 @@ const makeLivePdfCore = (
                 ),
             }),
           ),
-        ).pipe(Layer.provideMerge(repos));
+          Layer.effect(DocumentsRepo),
+          Layer.provideMerge(repos),
+        );
   const otherFakes = Layer.mergeAll(
     UserDirectoryFake.layer([{ userId, name: "Eva", email: "eva@example.cz" }]),
     CaptureInvitationDelivery.layer,
@@ -1046,9 +1047,8 @@ describe("Phase 3A Round 1 fixes 6–8: PDF, branding, and document/share read p
     let failSqlAudit = false;
     const persistenceWithAuditSpy = Layer.merge(
       persistence,
-      Layer.effect(
-        CoreStore,
-        Effect.map(CoreStore, (store) =>
+      CoreStore.pipe(
+        Effect.map((store) =>
           CoreStore.of({
             ...store,
             audit: {
@@ -1060,7 +1060,9 @@ describe("Phase 3A Round 1 fixes 6–8: PDF, branding, and document/share read p
             },
           }),
         ),
-      ).pipe(Layer.provide(persistence)),
+        Layer.effect(CoreStore),
+        Layer.provide(persistence),
+      ),
     );
 
     const otherPorts = Layer.mergeAll(
@@ -1460,9 +1462,8 @@ describe("Phase 3A Round 1 fixes 6–8: PDF, branding, and document/share read p
     let workspaceReads = 0;
     const basePorts = InMemoryCorePorts();
     const baseRepos = CoreReposMemory.pipe(Layer.provideMerge(basePorts));
-    const spyWorkspacesRepo = Layer.effect(
-      WorkspacesRepo,
-      Effect.map(WorkspacesRepo, (repo) =>
+    const spyWorkspacesRepo = WorkspacesRepo.pipe(
+      Effect.map((repo) =>
         WorkspacesRepo.of({
           ...repo,
           getWorkspace: (id) =>
@@ -1471,22 +1472,24 @@ describe("Phase 3A Round 1 fixes 6–8: PDF, branding, and document/share read p
             }).pipe(Effect.andThen(repo.getWorkspace(id))),
         }),
       ),
-    ).pipe(Layer.provide(baseRepos));
+      Layer.effect(WorkspacesRepo),
+      Layer.provide(baseRepos),
+    );
     let failGetMany = false;
-    const spyDocumentsRepo = Layer.effect(
-      DocumentsRepo,
-      Effect.map(DocumentsRepo, (repo) =>
+    const spyDocumentsRepo = DocumentsRepo.pipe(
+      Effect.map((repo) =>
         DocumentsRepo.of({
           ...repo,
           getMany: (ws, ids) =>
             failGetMany ? Effect.fail(StoreUnavailable.make({})) : repo.getMany(ws, ids),
         }),
       ),
-    ).pipe(Layer.provide(baseRepos));
+      Layer.effect(DocumentsRepo),
+      Layer.provide(baseRepos),
+    );
     let failAudit = false;
-    const spyCoreStore = Layer.effect(
-      CoreStore,
-      Effect.map(CoreStore, (store) =>
+    const spyCoreStore = CoreStore.pipe(
+      Effect.map((store) =>
         CoreStore.of({
           ...store,
           audit: {
@@ -1496,7 +1499,9 @@ describe("Phase 3A Round 1 fixes 6–8: PDF, branding, and document/share read p
           },
         }),
       ),
-    ).pipe(Layer.provide(baseRepos));
+      Layer.effect(CoreStore),
+      Layer.provide(baseRepos),
+    );
 
     const spyRepos = Layer.mergeAll(baseRepos, spyWorkspacesRepo, spyDocumentsRepo, spyCoreStore);
     const spyFakes = Layer.mergeAll(

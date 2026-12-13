@@ -30,15 +30,14 @@ export class ScheduledProbeWakes extends Context.Service<
 >()("@kvitbit/core/modules/addressBooks/jobs/ScheduledProbeWakes") {}
 
 export const AddressBookProbeJobsMemory: Layer.Layer<AddressBookProbeJobs | ScheduledProbeWakes> =
-  Layer.effect(
-    AddressBookProbeJobs,
-    Effect.map(ScheduledProbeWakes, (scheduled) =>
+  ScheduledProbeWakes.pipe(
+    Effect.map((scheduled) =>
       AddressBookProbeJobs.of({
         schedule: Effect.fn("AddressBookProbeJobs.schedule")((wake) =>
           Ref.update(scheduled, (all) => [...all, wake]),
         ),
       }),
     ),
-  ).pipe(
+    Layer.effect(AddressBookProbeJobs),
     Layer.provideMerge(Layer.effect(ScheduledProbeWakes, Ref.make<ReadonlyArray<ProbeWake>>([]))),
   );

@@ -218,8 +218,9 @@ const exportsMap = (exports: ExportTarget | undefined, main: string | undefined)
       : Arr.filter(Rec.toEntries(exports), ([key]) => Str.startsWith(".")(key));
   const root = exports === undefined ? main : conditionTarget(exports);
   const entries = Arr.flatMap(subpaths, ([key, value]) =>
-    Option.toArray(
-      Option.map(Option.fromUndefinedOr(conditionTarget(value)), (to) => [key, to] as const),
+    Option.fromUndefinedOr(conditionTarget(value)).pipe(
+      Option.map((to) => [key, to] as const),
+      Option.toArray,
     ),
   );
   return new Map(root === undefined || subpaths.length > 0 ? entries : [[".", root]]);

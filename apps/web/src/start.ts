@@ -126,11 +126,9 @@ const host = (pageLoaded: Fiber.Fiber<void>) =>
 // at build time, so production bundles drop the fixtures chunk.
 const demoFetch =
   import.meta.env.VITE_KVITBIT_DEMO === "1"
-    ? Layer.effectDiscard(
-        Effect.map(
-          Effect.promise(() => import("./demo/install")),
-          ({ installDemo }) => installDemo(Effect.runPromise),
-        ),
+    ? Effect.promise(() => import("./demo/install")).pipe(
+        Effect.map(({ installDemo }) => installDemo(Effect.runPromise)),
+        Layer.effectDiscard,
       )
     : Layer.empty;
 
@@ -141,8 +139,9 @@ const routerLayer = BrowserRouter.layer({ routes: BrowserRoutes });
 const local = (import.meta.env.VITE_KVITBIT_DEMO === "1" ? LocalDemo : LocalLive).pipe(
   Layer.provide(ShellTransportLive),
 );
-const webServices = Layer.unwrap(
-  Effect.as(Effect.yieldNow, StartupConfig.layer.pipe(Layer.provideMerge(local))),
+const webServices = Effect.yieldNow.pipe(
+  Effect.as(StartupConfig.layer.pipe(Layer.provideMerge(local))),
+  Layer.unwrap,
 );
 const layers = Layer.mergeAll(
   RunApi.fromClient,

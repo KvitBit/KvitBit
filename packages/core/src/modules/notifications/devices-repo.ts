@@ -53,7 +53,10 @@ export const PushDevicesRepoMemory: Layer.Layer<PushDevicesRepo> = Layer.effect(
   PushDevicesRepo,
   Effect.gen(function* () {
     const rows = yield* Ref.make<ReadonlyMap<PushDeviceId, PushDeviceRecord>>(new Map());
-    const all = Effect.map(Ref.get(rows), (m) => [...m.values()]);
+    const all = rows.pipe(
+      Ref.get,
+      Effect.map((m) => [...m.values()]),
+    );
     return PushDevicesRepo.of({
       upsert: Effect.fn("PushDevicesRepo.upsert")(function* (row: PushDeviceRecord) {
         return yield* Ref.modify(rows, (m) => {

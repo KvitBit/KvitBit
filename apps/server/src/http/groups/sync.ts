@@ -46,11 +46,12 @@ export const SyncGroupLive = HttpApiBuilder.group(
           );
           const { check } = yield* makeRecheck(params.workspaceId);
           yield* HttpEffect.appendPreResponseHandler((_request, response) =>
-            Effect.succeed(
-              HttpServerResponse.setHeaders(response, {
+            response.pipe(
+              HttpServerResponse.setHeaders({
                 "cache-control": "no-cache, no-transform",
                 "x-accel-buffering": "no",
               }),
+              Effect.succeed,
             ),
           );
           return changeStream({ subscription, catchUp, check });

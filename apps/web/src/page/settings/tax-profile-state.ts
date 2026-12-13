@@ -262,11 +262,9 @@ export const childYearOf: {
   3,
   (children: ReadonlyArray<ChildDraft>, year: YearDraft, id: string): ChildYearDraft =>
     Option.getOrElse(Rec.get(year.children, id), () => ({
-      order: defaultOrderOf(
-        Option.getOrElse(
-          Arr.findFirstIndex(children, (child) => child.id === id),
-          () => children.length,
-        ),
+      order: Arr.findFirstIndex(children, (child) => child.id === id).pipe(
+        Option.getOrElse(() => children.length),
+        defaultOrderOf,
       ),
       months: "",
       ztppMonths: "",

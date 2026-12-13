@@ -69,10 +69,10 @@ export class ContactSnapshots extends Context.Service<
 >()("@kvitbit/core/modules/contacts/snapshots/ContactSnapshots") {}
 
 export const ContactSnapshotsLive: Layer.Layer<ContactSnapshots, never, ContactsRepo> =
-  Layer.effect(
-    ContactSnapshots,
-    Effect.map(ContactsRepo, (repo) => ({
+  ContactsRepo.pipe(
+    Effect.map((repo) => ({
       forDocument: (workspaceId: WorkspaceId, id: ContactId) =>
         Effect.map(repo.get(workspaceId, id), toContactForDocument),
     })),
+    Layer.effect(ContactSnapshots),
   );

@@ -71,10 +71,11 @@ export const makeMemoryStore: Effect.Effect<MemoryStore> = Effect.sync(() => {
 });
 
 /** The in-memory CoreStore and the MemoryTables that share its transactions. */
-export const CoreStoreMemory: Layer.Layer<CoreStore | MemoryTables> = Layer.effectContext(
-  Effect.map(makeMemoryStore, ({ store, tables }) =>
+export const CoreStoreMemory: Layer.Layer<CoreStore | MemoryTables> = makeMemoryStore.pipe(
+  Effect.map(({ store, tables }) =>
     Context.make(CoreStore, store).pipe(Context.add(MemoryTables, tables)),
   ),
+  Layer.effectContext,
 );
 
 // Transactions and savepoints
@@ -159,13 +160,13 @@ const holdsCounter = (frame: Frame | null, key: string): boolean =>
 const transaction = <A, E, R>(transactions: MemoryTransactions, effect: Effect.Effect<A, E, R>) =>
   Effect.flatMap(transactions.currentFrame, (parent) =>
     parent === null
-      ? Effect.flatMap(
-          transactions.lock.withPermits(1)(runFrame(transactions, null, effect)),
-          ({ value, frame }) => Effect.as(drainAfterCommit(frame), value),
+      ? runFrame(transactions, null, effect).pipe(
+          transactions.lock.withPermits(1),
+          Effect.flatMap(({ value, frame }) => Effect.as(drainAfterCommit(frame), value)),
         )
-      : Effect.map(
-          parent.savepoints.withPermits(1)(runFrame(transactions, parent, effect)),
-          ({ value }) => value,
+      : runFrame(transactions, parent, effect).pipe(
+          parent.savepoints.withPermits(1),
+          Effect.map(({ value }) => value),
         ),
   );
 
@@ -218,9 +219,9 @@ const runFrame = <A, E, R>(
       if (problem !== undefined) return memoryDefect(problem);
       const frame = openFrame(parent);
       const snapshot = copyState(transactions.state);
-      return Effect.flatMap(
-        Effect.exit(restore(Effect.provideService(effect, transactions.currentFrame, frame))),
-        (exit) => closeFrame(transactions, frame, snapshot, exit),
+      return restore(Effect.provideService(effect, transactions.currentFrame, frame)).pipe(
+        Effect.exit,
+        Effect.flatMap((exit) => closeFrame(transactions, frame, snapshot, exit)),
       );
     }),
   );
@@ -293,10 +294,13 @@ const drainAfterCommit = (frame: Frame) =>
     Effect.forEach(
       frame.afterCommit,
       (hook) =>
-        Effect.flatMap(Effect.exit(hook), (exit) => {
-          if (Exit.isSuccess(exit)) return Effect.void;
-          return Effect.logError("CoreStore.afterCommit failed", Cause.pretty(exit.cause));
-        }),
+        hook.pipe(
+          Effect.exit,
+          Effect.flatMap((exit) => {
+            if (Exit.isSuccess(exit)) return Effect.void;
+            return Effect.logError("CoreStore.afterCommit failed", Cause.pretty(exit.cause));
+          }),
+        ),
       { discard: true, concurrency: 1 },
     ),
   );

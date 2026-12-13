@@ -227,7 +227,9 @@ const DELIVERY_RETRY_WINDOW_MS = Duration.toMillis(Duration.hours(24));
  * up to 24 h total elapsed time.
  */
 export const DEFAULT_DELIVERY_RETRY_SCHEDULE = Schedule.exponential(Duration.seconds(30)).pipe(
-  Schedule.modifyDelay(({ duration }) => Effect.succeed(Duration.min(duration, Duration.hours(1)))),
+  Schedule.modifyDelay(({ duration }) =>
+    duration.pipe(Duration.min(Duration.hours(1)), Effect.succeed),
+  ),
   Schedule.while(
     ({ elapsed, duration }) => elapsed + Duration.toMillis(duration) <= DELIVERY_RETRY_WINDOW_MS,
   ),
@@ -699,7 +701,10 @@ const archivePdfs = (sql: SqlClient.SqlClient, workspaceId: WorkspaceId, exportI
       const pdf = exportJob.documentPdf(workspaceId, exportId, doc.id);
       return {
         name: `pdfs/${number}-${doc.id}.pdf`,
-        bytes: Stream.unwrap(Effect.map(pdf, (file) => file.bytes)),
+        bytes: pdf.pipe(
+          Effect.map((file) => file.bytes),
+          Stream.unwrap,
+        ),
       };
     }),
   );
@@ -916,8 +921,9 @@ export const DisabledPushPortsForTests = Layer.mergeAll(
 );
 
 /** Live workflow handlers reading validated `APP_ORIGIN` from environment. */
-export const WorkflowHandlersLive = Layer.unwrap(
-  Effect.map(loadValidatedAppOrigin, (appOrigin) => makeWorkflowHandlersLayer({ appOrigin })),
+export const WorkflowHandlersLive = loadValidatedAppOrigin.pipe(
+  Effect.map((appOrigin) => makeWorkflowHandlersLayer({ appOrigin })),
+  Layer.unwrap,
 );
 
 /**

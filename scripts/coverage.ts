@@ -122,8 +122,9 @@ const mapEtsxCoverage = Effect.fn("Coverage.mapEtsx")(function* (record: string,
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const lines = Str.split("\n")(record);
-  const source = Option.getOrUndefined(
-    Option.map(Arr.findFirst(lines, Str.startsWith("SF:")), Str.slice(3)),
+  const source = Arr.findFirst(lines, Str.startsWith("SF:")).pipe(
+    Option.map(Str.slice(3)),
+    Option.getOrUndefined,
   );
   if (source === undefined || !Str.endsWith(".etsx")(source)) return record;
   const contents = yield* fs.readFileString(path.resolve(root, source));

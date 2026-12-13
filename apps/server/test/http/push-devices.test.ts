@@ -29,10 +29,12 @@ let capture: CapturePushSender;
 // push_devices.user_id references auth.user, which the fake principal resolver never writes.
 const authUser = (user: TestUser) =>
   h.run(
-    Effect.flatMap(
-      Effect.service(SqlClient.SqlClient),
-      (sql) =>
-        sql`INSERT INTO auth."user" (id, name, email) VALUES (${user.id}, ${user.name}, ${user.email})`,
+    SqlClient.SqlClient.pipe(
+      Effect.service,
+      Effect.flatMap(
+        (sql) =>
+          sql`INSERT INTO auth."user" (id, name, email) VALUES (${user.id}, ${user.name}, ${user.email})`,
+      ),
     ),
   );
 
@@ -85,10 +87,15 @@ describe("push devices (session only)", () => {
 
     // Stored encrypted with a hash, never in clear.
     const rows = await h.run(
-      Effect.flatMap(
-        Effect.service(SqlClient.SqlClient),
-        (sql) => sql<{ token_ciphertext: string; token_hash: string }>`
+      SqlClient.SqlClient.pipe(
+        Effect.service,
+        Effect.flatMap(
+          (sql) => sql<{
+            token_ciphertext: string;
+            token_hash: string;
+          }>`
           SELECT token_ciphertext, token_hash FROM push_devices`,
+        ),
       ),
     );
     expect(rows).toHaveLength(1);

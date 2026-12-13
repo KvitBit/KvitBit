@@ -132,9 +132,8 @@ export class ExportsRepo extends Context.Service<
 >()("@kvitbit/core/modules/reports/exports/ExportsRepo") {}
 
 /** In-memory `ExportsRepo` on `MemoryTables` (tests). */
-export const ExportsRepoMemory: Layer.Layer<ExportsRepo, never, MemoryTables> = Layer.effect(
-  ExportsRepo,
-  Effect.map(MemoryTables, (tables) => {
+export const ExportsRepoMemory: Layer.Layer<ExportsRepo, never, MemoryTables> = MemoryTables.pipe(
+  Effect.map((tables): typeof ExportsRepo.Service => {
     const table = tables.collection(ExportsTable);
     return {
       get: (workspaceId, id) => table.get(workspaceId, id),
@@ -154,6 +153,7 @@ export const ExportsRepoMemory: Layer.Layer<ExportsRepo, never, MemoryTables> = 
       remove: table.remove,
     };
   }),
+  Layer.effect(ExportsRepo),
 );
 
 // Workflow starter ----------------------------------------------------------------------------
@@ -180,22 +180,21 @@ export class FakeExportWorkflow extends Context.Service<
     >;
   }
 >()("@kvitbit/core/modules/reports/exports/FakeExportWorkflow") {
-  static readonly layer: Layer.Layer<ExportWorkflow | FakeExportWorkflow> = Layer.effect(
-    ExportWorkflow,
-    Effect.map(FakeExportWorkflow, (fake) => ({
+  static readonly layer: Layer.Layer<ExportWorkflow | FakeExportWorkflow> = FakeExportWorkflow.pipe(
+    Effect.map((fake) => ({
       start: (job: { readonly workspaceId: WorkspaceId; readonly exportId: ExportId }) =>
         Ref.update(fake.started, (all) => [...all, job]),
     })),
-  ).pipe(
+    Layer.effect(ExportWorkflow),
     Layer.provideMerge(
-      Layer.effect(
-        FakeExportWorkflow,
-        Effect.map(
-          Ref.make<
-            ReadonlyArray<{ readonly workspaceId: WorkspaceId; readonly exportId: ExportId }>
-          >([]),
-          (started) => ({ started }),
-        ),
+      Ref.make<
+        ReadonlyArray<{
+          readonly workspaceId: WorkspaceId;
+          readonly exportId: ExportId;
+        }>
+      >([]).pipe(
+        Effect.map((started) => ({ started })),
+        Layer.effect(FakeExportWorkflow),
       ),
     ),
   );

@@ -582,21 +582,21 @@ const securityNoticeOf = Effect.fn("securityNoticeOf")(function* (
 export const securityNoticeHook = (config: AuthConfig): AfterHook => ({
   matcher: (ctx) => ctx.path === "/change-password" || ctx.path === "/passkey/verify-registration",
   handler: createAuthMiddleware((ctx) =>
-    runAuthPromise(
-      Option.match(decodeReturned(ctx.context.returned), {
+    decodeReturned(ctx.context.returned).pipe(
+      Option.match({
         onNone: () => Effect.succeed<SecurityNotice | undefined>(undefined),
         onSome: (returned) =>
           securityNoticeOf(ctx.path, returned, (id) =>
             ctx.context.internalAdapter.findUserById(id),
           ),
-      }).pipe(
-        Effect.flatMap((notice) =>
-          notice === undefined
-            ? Effect.void
-            : Effect.promise(() => notifySecurity(config, notice, ctx.request)),
-        ),
-        Effect.catch(({ cause }) => logNoticeFailure(undefined)(cause)),
+      }),
+      Effect.flatMap((notice) =>
+        notice === undefined
+          ? Effect.void
+          : Effect.promise(() => notifySecurity(config, notice, ctx.request)),
       ),
+      Effect.catch(({ cause }) => logNoticeFailure(undefined)(cause)),
+      runAuthPromise,
     ),
   ),
 });
@@ -783,7 +783,7 @@ const markSharedDeviceSession =
         return {
           data: {
             sharedDevice: true,
-            expiresAt: DateTime.toDateUtc(DateTime.add(now, { days: 1 })),
+            expiresAt: now.pipe(DateTime.add({ days: 1 }), DateTime.toDateUtc),
           },
         };
       }),

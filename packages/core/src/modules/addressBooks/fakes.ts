@@ -38,10 +38,16 @@ export const FakeRemoteBookLayer: Layer.Layer<RemoteAddressBook | FakeRemoteBook
       const remote = RemoteAddressBook.of({
         probe: Effect.fn("RemoteAddressBook.probe")(() => Effect.void),
         list: Effect.fn("RemoteAddressBook.list")(() =>
-          Effect.map(Ref.get(cards), (map) => [...map.values()]),
+          cards.pipe(
+            Ref.get,
+            Effect.map((map) => [...map.values()]),
+          ),
         ),
         fetchCard: Effect.fn("RemoteAddressBook.fetchCard")((_book, ref) =>
-          Effect.map(Ref.get(cards), (map) => fetchFrom(map, ref.uid, ref.etag)),
+          cards.pipe(
+            Ref.get,
+            Effect.map((map) => fetchFrom(map, ref.uid, ref.etag)),
+          ),
         ),
       });
       const control = FakeRemoteBook.of({

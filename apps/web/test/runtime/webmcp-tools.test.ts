@@ -70,13 +70,13 @@ const draftTool = async (write?: LocalStoreShape["write"], listSource: ReadSourc
       discards.push({ scope, intentId });
     });
   // Re-labels each list answer's source, as the store does when it answers from its cache.
-  const layer = Layer.effect(LocalStore)(
-    Effect.map(LocalStore, (base) => ({
+  const layer = LocalStore.pipe(
+    Effect.map((base) => ({
       ...base,
       list: <C extends CachedCollection>(request: ListRequest<C>) =>
         Effect.map(base.list(request), (listed) => ({ ...listed, source: listSource })),
     })),
-  ).pipe(
+    Layer.effect(LocalStore),
     Layer.provide(
       testLocalStore(recorded === undefined ? { discard } : { discard, write: recorded }),
     ),

@@ -262,85 +262,85 @@ export class RecurringRepo extends Context.Service<
 >()("@kvitbit/core/modules/recurring/repo/RecurringRepo") {}
 
 /** In-memory `RecurringRepo` on `MemoryTables` (tests). */
-export const RecurringRepoMemory: Layer.Layer<RecurringRepo, never, MemoryTables> = Layer.effect(
-  RecurringRepo,
-  Effect.map(MemoryTables, (tables) => {
-    const templates = tables.collection(TemplatesTable);
-    const schedules = tables.collection(SchedulesTable);
-    const runs = tables.collection(ScheduleRunsTable);
-    return RecurringRepo.of({
-      getTemplate: Effect.fn("RecurringRepo.getTemplate")((ws, id) => templates.get(ws, id)),
-      lockTemplate: Effect.fn("RecurringRepo.lockTemplate")((ws, id, expectedRevision) =>
-        templates.getForUpdate(ws, id, expectedRevision),
-      ),
-      lockTemplateState: Effect.fn("RecurringRepo.lockTemplateState")((ws, id) =>
-        templates.lock(ws, id),
-      ),
-      listTemplates: Effect.fn("RecurringRepo.listTemplates")((ws) =>
-        templates.list(ws, { where: { archivedAt: null }, orderBy: ["name"] }),
-      ),
-      insertTemplate: templates.insert,
-      updateTemplate: templates.update,
-      attachedSchedule: Effect.fn("RecurringRepo.attachedSchedule")((ws, templateId) =>
-        schedules.findUnique(ONE_ATTACHED_PER_TEMPLATE, [templateId], ws),
-      ),
-      schedulesOfTemplate: Effect.fn("RecurringRepo.schedulesOfTemplate")((ws, templateId) =>
-        schedules.list(ws, { where: { templateId }, orderBy: ["createdAt"] }),
-      ),
-      lockSchedule: Effect.fn("RecurringRepo.lockSchedule")((ws, id) => schedules.lock(ws, id)),
-      insertSchedule: schedules.insert,
-      updateSchedule: schedules.update,
-      dueSchedules: Effect.fn("RecurringRepo.dueSchedules")((today) =>
-        schedules.listGlobal({
-          where: { detachedAt: null, pausedAt: null },
-          range: { nextOccurrence: { lte: today } },
-          orderBy: ["nextOccurrence"],
-        }),
-      ),
-      findRun: Effect.fn("RecurringRepo.findRun")((ws, scheduleId, occurrence) =>
-        runs.findUnique(RUN_PER_OCCURRENCE, [scheduleId, occurrence], ws),
-      ),
-      lastIssuedRun: Effect.fn("RecurringRepo.lastIssuedRun")((ws, scheduleId) =>
-        Effect.map(
-          runs.list(ws, {
-            where: { scheduleId, outcome: "issued" },
+export const RecurringRepoMemory: Layer.Layer<RecurringRepo, never, MemoryTables> =
+  MemoryTables.pipe(
+    Effect.map((tables) => {
+      const templates = tables.collection(TemplatesTable);
+      const schedules = tables.collection(SchedulesTable);
+      const runs = tables.collection(ScheduleRunsTable);
+      return RecurringRepo.of({
+        getTemplate: Effect.fn("RecurringRepo.getTemplate")((ws, id) => templates.get(ws, id)),
+        lockTemplate: Effect.fn("RecurringRepo.lockTemplate")((ws, id, expectedRevision) =>
+          templates.getForUpdate(ws, id, expectedRevision),
+        ),
+        lockTemplateState: Effect.fn("RecurringRepo.lockTemplateState")((ws, id) =>
+          templates.lock(ws, id),
+        ),
+        listTemplates: Effect.fn("RecurringRepo.listTemplates")((ws) =>
+          templates.list(ws, { where: { archivedAt: null }, orderBy: ["name"] }),
+        ),
+        insertTemplate: templates.insert,
+        updateTemplate: templates.update,
+        attachedSchedule: Effect.fn("RecurringRepo.attachedSchedule")((ws, templateId) =>
+          schedules.findUnique(ONE_ATTACHED_PER_TEMPLATE, [templateId], ws),
+        ),
+        schedulesOfTemplate: Effect.fn("RecurringRepo.schedulesOfTemplate")((ws, templateId) =>
+          schedules.list(ws, { where: { templateId }, orderBy: ["createdAt"] }),
+        ),
+        lockSchedule: Effect.fn("RecurringRepo.lockSchedule")((ws, id) => schedules.lock(ws, id)),
+        insertSchedule: schedules.insert,
+        updateSchedule: schedules.update,
+        dueSchedules: Effect.fn("RecurringRepo.dueSchedules")((today) =>
+          schedules.listGlobal({
+            where: { detachedAt: null, pausedAt: null },
+            range: { nextOccurrence: { lte: today } },
+            orderBy: ["nextOccurrence"],
+          }),
+        ),
+        findRun: Effect.fn("RecurringRepo.findRun")((ws, scheduleId, occurrence) =>
+          runs.findUnique(RUN_PER_OCCURRENCE, [scheduleId, occurrence], ws),
+        ),
+        lastIssuedRun: Effect.fn("RecurringRepo.lastIssuedRun")((ws, scheduleId) =>
+          Effect.map(
+            runs.list(ws, {
+              where: { scheduleId, outcome: "issued" },
+              orderBy: ["occurrence"],
+              direction: "desc",
+              limit: 1,
+            }),
+            (rows) => Option.fromNullishOr(rows[0]),
+          ),
+        ),
+        pendingSendRuns: Effect.fn("RecurringRepo.pendingSendRuns")((before) =>
+          runs.listGlobal({
+            where: { outcome: "issued", send: "pending" },
+            range: { at: { lt: before } },
+            orderBy: ["at"],
+          }),
+        ),
+        insertRun: runs.insert,
+        updateRun: runs.update,
+        listRuns: Effect.fn("RecurringRepo.listRuns")((ws, query) => {
+          const spec: Query<RunRow> = {
+            whereIn: { scheduleId: query.scheduleIds },
             orderBy: ["occurrence"],
             direction: "desc",
-            limit: 1,
-          }),
-          (rows) => Option.fromNullishOr(rows[0]),
-        ),
-      ),
-      pendingSendRuns: Effect.fn("RecurringRepo.pendingSendRuns")((before) =>
-        runs.listGlobal({
-          where: { outcome: "issued", send: "pending" },
-          range: { at: { lt: before } },
-          orderBy: ["at"],
+            limit: query.limit,
+          };
+          return runs.list(ws, query.after === undefined ? spec : { ...spec, after: query.after });
         }),
-      ),
-      insertRun: runs.insert,
-      updateRun: runs.update,
-      listRuns: Effect.fn("RecurringRepo.listRuns")((ws, query) => {
-        const spec: Query<RunRow> = {
-          whereIn: { scheduleId: query.scheduleIds },
-          orderBy: ["occurrence"],
-          direction: "desc",
-          limit: query.limit,
-        };
-        return runs.list(ws, query.after === undefined ? spec : { ...spec, after: query.after });
-      }),
-
-      // Bank account references --------------------------------------------------------------
-      templatesUsingBankAccount: Effect.fn("RecurringRepo.templatesUsingBankAccount")(
-        (ws, bankAccountId) =>
-          Effect.map(
-            templates.list(ws, { where: { archivedAt: null }, orderBy: ["name"] }),
-            (rows) => EffectArray.filter(rows, (row) => row.input.bankAccount === bankAccountId),
-          ),
-      ),
-    });
-  }),
-);
+        // Bank account references --------------------------------------------------------------
+        templatesUsingBankAccount: Effect.fn("RecurringRepo.templatesUsingBankAccount")(
+          (ws, bankAccountId) =>
+            Effect.map(
+              templates.list(ws, { where: { archivedAt: null }, orderBy: ["name"] }),
+              (rows) => EffectArray.filter(rows, (row) => row.input.bankAccount === bankAccountId),
+            ),
+        ),
+      });
+    }),
+    Layer.effect(RecurringRepo),
+  );
 
 const isUniqueViolation = Schema.is(UniqueViolation);
 

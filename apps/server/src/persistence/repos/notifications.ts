@@ -145,7 +145,10 @@ const decodeDelivery = (row: DbRow): DeliveryRecord => ({
 const notFound = (id: string) => NotFound.make({ entity: "Workspace", id });
 
 const single = <A>(rows: ReadonlyArray<A>, id: string) =>
-  Effect.mapError(Effect.fromOption(Arr.head(rows)), () => notFound(id));
+  Arr.head(rows).pipe(
+    Effect.fromOption,
+    Effect.mapError(() => notFound(id)),
+  );
 
 export const NotificationsRepoSql: Layer.Layer<NotificationsRepo, never, SqlClient.SqlClient> =
   Layer.effect(
@@ -237,7 +240,10 @@ const inboxOps = (
           ON CONFLICT (user_id, alert_event_id) DO NOTHING
         `;
       const rows = yield* findNotification(row.userId, row.alertEventId);
-      return Option.getOrElse(Option.map(Arr.head(rows), decodeNotification), () => row);
+      return Arr.head(rows).pipe(
+        Option.map(decodeNotification),
+        Option.getOrElse(() => row),
+      );
     }, unavailable),
     getNotification: Effect.fn("NotificationsRepo.getNotification")((workspaceId, id) =>
       sql<DbRow>`SELECT ${inbox} FROM notifications
@@ -389,7 +395,10 @@ const deliveryOps = (
           ON CONFLICT (notification_id, channel, target_address) DO NOTHING
         `;
       const rows = yield* findDelivery(row);
-      return Option.getOrElse(Option.map(Arr.head(rows), decodeDelivery), () => row);
+      return Arr.head(rows).pipe(
+        Option.map(decodeDelivery),
+        Option.getOrElse(() => row),
+      );
     }, unavailable),
     lockDelivery: Effect.fn("NotificationsRepo.lockDelivery")((workspaceId, id) =>
       sql<DbRow>`SELECT ${sends} FROM notification_deliveries

@@ -70,8 +70,9 @@ const failure = (reason: FailureReason): HealthEvent => ({
 const reach = Effect.fn("AddressBookProbe.reach")(function* (row: AddressBookHealthRow) {
   const anchors = yield* AddressBookAnchors;
   const remote = yield* RemoteAddressBook;
-  const result = yield* Effect.result(
-    Effect.flatMap(anchors.connect(row), (connection) => remote.probe(connection)),
+  const result = yield* anchors.connect(row).pipe(
+    Effect.flatMap((connection) => remote.probe(connection)),
+    Effect.result,
   );
   if (Result.isSuccess(result)) return { _tag: "Success", source: "probe" } satisfies HealthEvent;
   const error = result.failure;

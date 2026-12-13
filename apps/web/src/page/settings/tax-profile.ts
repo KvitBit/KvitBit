@@ -191,9 +191,9 @@ const gateOf = (state: TaxProfileState, ctx: PageContext) => {
 };
 
 const yearFromHint = (first: Option.Option<{ readonly path: string }>, fallback: string): string =>
-  Option.getOrElse(
-    Option.flatMap(first, (hint) => Option.fromNullishOr(YEAR_PATH.exec(hint.path)?.[1])),
-    () => fallback,
+  first.pipe(
+    Option.flatMap((hint) => Option.fromNullishOr(YEAR_PATH.exec(hint.path)?.[1])),
+    Option.getOrElse(() => fallback),
   );
 
 const applyAutosaveStep = (

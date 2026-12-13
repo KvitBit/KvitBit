@@ -267,7 +267,9 @@ const dropHeld = Effect.fn("LocalEngine.signOutHeld")(function* (
     concurrency: 1,
     discard: true,
   }).pipe(
-    Effect.tapError(() => Effect.andThen(Ref.set(engine.paused, before), Tracking.restart(engine))),
+    Effect.tapError(() =>
+      engine.paused.pipe(Ref.set(before), Effect.andThen(Tracking.restart(engine))),
+    ),
     Effect.mapError(storageFailure),
   );
 });
@@ -376,10 +378,13 @@ const toJson = Schema.decodeUnknownEffect(Schema.Json);
 
 /** Every intent, encoded, so the user can keep a copy before discarding (ADR-0014 "Sign-out"). */
 const exportIntents = (engine: Engine) =>
-  Effect.flatMap(Effect.mapError(allIntents(engine), storageFailure), (rows) =>
-    Effect.forEach(rows, (intent) => Effect.flatMap(encodeIntent(intent), toJson), {
-      concurrency: 1,
-    }).pipe(Effect.mapError(() => UiError.unexpected())),
+  allIntents(engine).pipe(
+    Effect.mapError(storageFailure),
+    Effect.flatMap((rows) =>
+      Effect.forEach(rows, (intent) => Effect.flatMap(encodeIntent(intent), toJson), {
+        concurrency: 1,
+      }).pipe(Effect.mapError(() => UiError.unexpected())),
+    ),
   );
 
 export const Session = {

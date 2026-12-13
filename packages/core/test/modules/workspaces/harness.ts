@@ -136,15 +136,20 @@ export const scoped =
   });
 
 export const historyOf = (subject: AuditEntry["subject"]) => (workspaceId: WorkspaceId) =>
-  Effect.flatMap(Effect.service(CoreStore), (store) => store.audit.history(workspaceId, subject));
+  CoreStore.pipe(
+    Effect.service,
+    Effect.flatMap((store) => store.audit.history(workspaceId, subject)),
+  );
 
 export const history = (workspaceId: WorkspaceId) =>
   historyOf({ entity: "Workspace", id: workspaceId })(workspaceId);
 
 /** Runs a scenario whose `expect`s run inside; rejects on any failure or defect. */
 export const scenario = <A, E>(effect: Effect.Effect<A, E, Env>): Promise<A> =>
-  Effect.runPromise(
-    Effect.andThen(TestClock.setTime(TEST_NOW), effect).pipe(Effect.provide(layer)),
+  TestClock.setTime(TEST_NOW).pipe(
+    Effect.andThen(effect),
+    Effect.provide(layer),
+    Effect.runPromise,
   );
 
 /** The expected failure of `effect`; a success fails the scenario. */

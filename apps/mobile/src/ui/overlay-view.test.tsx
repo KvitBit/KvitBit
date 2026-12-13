@@ -44,14 +44,12 @@ const reactProp = (node: Element, name: string): unknown => {
 const tags = (name: string) => Arr.fromIterable(root.container().querySelectorAll(name));
 
 const toastStyle = () =>
-  Option.getOrUndefined(
-    Option.map(
-      Arr.findFirst(
-        tags("View"),
-        (node) => reactProp(node, "accessibilityLiveRegion") === "polite",
-      ),
-      (node) => reactProp(node, "style"),
-    ),
+  Arr.findFirst(
+    tags("View"),
+    (node) => reactProp(node, "accessibilityLiveRegion") === "polite",
+  ).pipe(
+    Option.map((node) => reactProp(node, "style")),
+    Option.getOrUndefined,
   );
 
 // biome-ignore lint/style/useComponentExportOnlyModules: Test-only hook fixture.
@@ -137,8 +135,9 @@ describe("OverlayProvider toast placement", () => {
       Option.some({ paddingBottom: 46 }),
     );
     await act(() => {
-      const onLayout = Option.getOrUndefined(
-        Option.map(footer, (node) => reactProp(node, "onLayout")),
+      const onLayout = footer.pipe(
+        Option.map((node) => reactProp(node, "onLayout")),
+        Option.getOrUndefined,
       );
       if (Predicate.isFunction(onLayout)) {
         onLayout({ nativeEvent: { layout: { x: 0, y: 700, width: 900, height: 106 } } });

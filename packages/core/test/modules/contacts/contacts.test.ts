@@ -488,9 +488,9 @@ describe("Contacts authorization and tenancy", () => {
     );
     const exit = await runTest(
       owner,
-      Effect.provide(
-        Effect.flatMap(Contacts, (c) => c.fromIco(owner, ACME_ICO)),
-        layer,
+      Contacts.pipe(
+        Effect.flatMap((c) => c.fromIco(owner, ACME_ICO)),
+        Effect.provide(layer),
       ),
       { registry },
     );
@@ -520,11 +520,9 @@ describe("Contacts authorization and tenancy", () => {
     );
     const exit = await runTest(
       owner,
-      Effect.provide(
-        Effect.flatMap(Contacts, (c) =>
-          c.get(owner, ContactId.make("01900000-0000-7000-8000-000000000099")),
-        ),
-        layer,
+      Contacts.pipe(
+        Effect.flatMap((c) => c.get(owner, ContactId.make("01900000-0000-7000-8000-000000000099"))),
+        Effect.provide(layer),
       ),
     );
     const failure = failureOf<unknown, CoreError>(exit);
@@ -840,7 +838,10 @@ describe("Contacts.search paging edges", () => {
         const bad = yield* Effect.forEach(
           [0, 101, 1.5],
           (limit) =>
-            Effect.flip(Effect.flatMap(TestCaller, (caller) => contacts.search(caller, { limit }))),
+            TestCaller.pipe(
+              Effect.flatMap((caller) => contacts.search(caller, { limit })),
+              Effect.flip,
+            ),
           { concurrency: 1 },
         );
         return { one, rest, bad };
@@ -1025,11 +1026,11 @@ describe("Contact overrides", () => {
       Effect.gen(function* () {
         const contacts = yield* Contacts;
         const save = (name: string, defaults?: ContactDefaults) =>
-          Effect.map(
-            Effect.flatMap(TestCaller, (caller) =>
+          TestCaller.pipe(
+            Effect.flatMap((caller) =>
               contacts.save(caller, defaults === undefined ? { name } : { name, defaults }),
             ),
-            view,
+            Effect.map(view),
           );
         return {
           inherit: yield* save("Inherit"),

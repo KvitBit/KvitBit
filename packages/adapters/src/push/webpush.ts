@@ -52,7 +52,7 @@ const Subscription = Schema.fromJsonString(
 const decodeSubscription = Schema.decodeUnknownOption(Subscription);
 
 const b64url = (text: string): Option.Option<Uint8Array<ArrayBuffer>> =>
-  Option.map(Result.getSuccess(Base64Url.decode(text)), bytes);
+  Base64Url.decode(text).pipe(Result.getSuccess, Option.map(bytes));
 
 export interface ParsedSubscription {
   readonly endpoint: URL;

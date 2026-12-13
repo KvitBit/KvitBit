@@ -128,8 +128,9 @@ const handleManifest = (config: MobileConfigShape, storage: MobileStorageShape) 
     const latest = yield* Effect.result(loadManifestPublication(storage, prefix));
     if (latest._tag === "Failure") return latest.failure;
 
-    const signingKeyPem = Option.getOrUndefined(
-      Option.map(config.signingKeyPem, (redacted) => Redacted.value(redacted)),
+    const signingKeyPem = config.signingKeyPem.pipe(
+      Option.map((redacted) => Redacted.value(redacted)),
+      Option.getOrUndefined,
     );
     const built = yield* buildManifestResponse({
       request: parsed,

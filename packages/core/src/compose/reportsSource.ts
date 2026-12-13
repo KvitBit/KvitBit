@@ -370,11 +370,9 @@ export const ReportsSourceLive: Layer.Layer<
       );
 
     const openReceivables: ReportsSourceShape["openReceivables"] = (workspaceId) =>
-      Effect.map(
-        Effect.flatMap(documentsRepo.receivable(workspaceId), (rows) =>
-          toReportDocuments(documentsRepo, workspaceId, rows),
-        ),
-        (docs) => EffectArray.filter(docs, (d) => BigDecimal.isPositive(d.outstanding)),
+      documentsRepo.receivable(workspaceId).pipe(
+        Effect.flatMap((rows) => toReportDocuments(documentsRepo, workspaceId, rows)),
+        Effect.map((docs) => EffectArray.filter(docs, (d) => BigDecimal.isPositive(d.outstanding))),
       );
 
     const taxRegimes: ReportsSourceShape["taxRegimes"] = (workspaceId) =>

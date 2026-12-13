@@ -139,10 +139,9 @@ describe("idempotent by state (C6)", () => {
         const ws = yield* W;
         const s = yield* seed();
         const save = (input: (typeof BankAccountFields)["Encoded"]) =>
-          Effect.flatMap(
-            as(s.admin)(ws.saveBankAccount(s.admin, BankAccountInput.make(input))),
-            bankAccountView,
-          );
+          ws
+            .saveBankAccount(s.admin, BankAccountInput.make(input))
+            .pipe(as(s.admin), Effect.flatMap(bankAccountView));
         const a = yield* save({ iban: IBAN, currency: "CZK", name: "Hlavní", bic: "GIBACZPX" });
         const same = {
           id: a.id,

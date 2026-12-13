@@ -113,11 +113,9 @@ export const subjectTitle = ({
   const snapshot = merged(model);
   if (snapshot === null) return null;
   const copy = copyLocale(model.prefs.locale);
-  return Option.getOrNull(
-    Option.map(
-      Arr.findFirst(recordEntries(snapshot, { copy, focus: null }), (e) => e.key === key),
-      (e) => e.title,
-    ),
+  return Arr.findFirst(recordEntries(snapshot, { copy, focus: null }), (e) => e.key === key).pipe(
+    Option.map((e) => e.title),
+    Option.getOrNull,
   );
 };
 

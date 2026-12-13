@@ -763,8 +763,8 @@ const downloadCommand = (input: {
   apiCommand(
     Message,
     "TaxExportDownload",
-    settle(
-      Effect.flatMap(LocalStore, (store) =>
+    LocalStore.pipe(
+      Effect.flatMap((store) =>
         store.online((client) =>
           client.reports
             .taxExport({
@@ -773,17 +773,18 @@ const downloadCommand = (input: {
             })
             .pipe(Effect.flatMap(Stream.mkUint8Array)),
         ),
-      ).pipe(
-        Effect.flatMap((bytes) =>
-          saveBytes({
-            bytes,
-            filename: input.filename,
-            contentType: TaxExportXmlBytes.contentType,
-          }),
-        ),
       ),
-      (): Message => Message.CompletedDownload(),
-      (failure): Message => Message.FailedDownload({ failure }),
+      Effect.flatMap((bytes) =>
+        saveBytes({
+          bytes,
+          filename: input.filename,
+          contentType: TaxExportXmlBytes.contentType,
+        }),
+      ),
+      settle(
+        (): Message => Message.CompletedDownload(),
+        (failure): Message => Message.FailedDownload({ failure }),
+      ),
     ),
   );
 

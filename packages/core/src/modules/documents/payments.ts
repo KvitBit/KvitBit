@@ -175,7 +175,7 @@ const creditsOf = (row: DocumentRecord) =>
   );
 
 const money = (amount: BigDecimal.BigDecimal, currency: CurrencyCode) =>
-  MoneyMath.make(BigDecimal.normalize(amount), currency);
+  amount.pipe(BigDecimal.normalize, MoneyMath.make(currency));
 
 /** The Payable view of a stored record. */
 export const payableOf: {

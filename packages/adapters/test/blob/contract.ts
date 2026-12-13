@@ -47,7 +47,7 @@ export const describeBlobStorageContract = ({
   readonly layer: () => Layer.Layer<BlobStorage, BlobUnavailable>;
 }) => {
   const run = <A, E>(effect: Effect.Effect<A, E, BlobStorage>) =>
-    Effect.runPromise(Effect.provide(effect, layer()));
+    effect.pipe(Effect.provide(layer()), Effect.runPromise);
 
   describe(`${name} (BlobStorage contract)`, () => {
     test("round-trips a multi-chunk body and reports bytes and sha256", () =>

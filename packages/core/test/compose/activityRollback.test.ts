@@ -67,7 +67,10 @@ const switchable = Layer.effect(
     const inner = yield* DocumentActivity;
     const down = yield* ActivityDown;
     const gate = <A>(read: Effect.Effect<A, StoreUnavailable>) =>
-      Effect.flatMap(Ref.get(down), (d) => (d ? Effect.fail(StoreUnavailable.make({})) : read));
+      down.pipe(
+        Ref.get,
+        Effect.flatMap((d) => (d ? Effect.fail(StoreUnavailable.make({})) : read)),
+      );
     return DocumentActivity.of({
       share: (w, id) => gate(inner.share(w, id)),
       deliveries: (w, id) => gate(inner.deliveries(w, id)),
@@ -114,7 +117,9 @@ const series = Effect.flatMap(CoreStore, (store) =>
 const run = <A, E>(body: Effect.Effect<A, E, Services>) =>
   runTest(
     member("owner"),
-    Effect.andThen(Effect.andThen(seed("vat_payer", { seriesByKind: {} }), series), body).pipe(
+    seed("vat_payer", { seriesByKind: {} }).pipe(
+      Effect.andThen(series),
+      Effect.andThen(body),
       Effect.provide(world),
     ),
   );
@@ -131,7 +136,7 @@ const setDown = (down: boolean) => Effect.flatMap(ActivityDown, (r) => Ref.set(r
 const call = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   Effect.gen(function* () {
     const outcome = yield* makeRequestOutcome;
-    const exit = yield* Effect.exit(Effect.provideService(effect, RequestOutcome, outcome));
+    const exit = yield* effect.pipe(Effect.provideService(RequestOutcome, outcome), Effect.exit);
     return { exit, replayed: yield* outcome.replayed };
   });
 

@@ -67,10 +67,13 @@ test("fromIco retries a lost insert race and refreshes the winning contact", asy
         Effect.provideService(ContactsRepo, {
           ...repo,
           findActiveByIco: (...args) =>
-            Effect.flatMap(Ref.get(attempted), (visible) =>
-              visible ? repo.findActiveByIco(...args) : Effect.succeedNone,
+            attempted.pipe(
+              Ref.get,
+              Effect.flatMap((visible) =>
+                visible ? repo.findActiveByIco(...args) : Effect.succeedNone,
+              ),
             ),
-          insert: (row) => Effect.andThen(Ref.set(attempted, true), repo.insert(row)),
+          insert: (row) => attempted.pipe(Ref.set(true), Effect.andThen(repo.insert(row))),
         }),
       );
       const refreshed = yield* racing.fromIco(owner, ACME_ICO, { role: "supplier" });
@@ -169,9 +172,9 @@ test("failed refresh, archive and search preserve the original contact and repor
         Effect.provideService(ContactsRepo, {
           ...repo,
           update: () =>
-            Effect.andThen(
-              Ref.update(attempts, (n) => n + 1),
-              outage(),
+            attempts.pipe(
+              Ref.update((n) => n + 1),
+              Effect.andThen(outage()),
             ),
           search: outage,
         }),

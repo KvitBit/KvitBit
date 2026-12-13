@@ -72,9 +72,8 @@ const findSupplier = Effect.fn("find")(function* (
 
 /** In-memory `ExpenseSuppliers`: Workspace-scoped like Contacts; an unknown IČO fails `ico.checksum`. */
 export const FakeExpenseSuppliers: Layer.Layer<ExpenseSuppliers | FakeSupplierDirectory> =
-  Layer.effect(
-    ExpenseSuppliers,
-    Effect.map(FakeSupplierDirectory, (directory) => ({
+  FakeSupplierDirectory.pipe(
+    Effect.map((directory) => ({
       contact: (caller: Caller, id: ContactId) =>
         Effect.flatMap(
           findSupplier(directory, caller, "contact.read", (c) => c.contactId === id),
@@ -92,11 +91,11 @@ export const FakeExpenseSuppliers: Layer.Layer<ExpenseSuppliers | FakeSupplierDi
               : Effect.succeed(strip(found.value)),
         ),
     })),
-  ).pipe(
+    Layer.effect(ExpenseSuppliers),
     Layer.provideMerge(
-      Layer.effect(
-        FakeSupplierDirectory,
-        Effect.map(Ref.make<ReadonlyArray<FakeSupplier>>([]), (contacts) => ({ contacts })),
+      Ref.make<ReadonlyArray<FakeSupplier>>([]).pipe(
+        Effect.map((contacts) => ({ contacts })),
+        Layer.effect(FakeSupplierDirectory),
       ),
     ),
   );

@@ -45,7 +45,7 @@ const withBody = (
   if (body === undefined) return Effect.succeed(request);
   if (body._tag === "Json") return HttpClientRequest.bodyJson(request, body.value);
   const form = Arr.reduce(body.parts, new FormData(), appendPart);
-  return Effect.succeed(HttpClientRequest.bodyFormData(request, form));
+  return request.pipe(HttpClientRequest.bodyFormData(form), Effect.succeed);
 };
 
 const parseUrl = Option.liftThrowable((path: string, base: string) => new URL(path, base));
@@ -68,10 +68,13 @@ const isContractPathname = (pathname: string): boolean =>
 /** Neither encoding, case nor slashes can hide a contract path; an unparsable one counts as one. */
 const isContractPath = (url: URL): boolean =>
   Arr.some([Option.some(url.pathname), decodePath(url.pathname)], (candidate) =>
-    Option.match(Option.flatMap(candidate, routed), {
-      onNone: () => true,
-      onSome: isContractPathname,
-    }),
+    candidate.pipe(
+      Option.flatMap(routed),
+      Option.match({
+        onNone: () => true,
+        onSome: isContractPathname,
+      }),
+    ),
   );
 
 /**
@@ -91,12 +94,15 @@ const siteUrl = (request: SiteRequest, origin: string): Option.Option<URL> =>
  * options: a redirect must not land a POST on a login page or read a cross-origin target.
  */
 const withCredentials = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  Effect.flatMap(Effect.serviceOption(FetchHttpClient.RequestInit), (init) =>
-    Effect.provideService(effect, FetchHttpClient.RequestInit, {
-      ...Option.getOrElse(init, () => ({})),
-      credentials: "include",
-      redirect: "error",
-    }),
+  FetchHttpClient.RequestInit.pipe(
+    Effect.serviceOption,
+    Effect.flatMap((init) =>
+      Effect.provideService(effect, FetchHttpClient.RequestInit, {
+        ...Option.getOrElse(init, () => ({})),
+        credentials: "include",
+        redirect: "error",
+      }),
+    ),
   );
 
 export const makeSite = ({ http, origin }: { http: HttpClient.HttpClient; origin: string }) =>

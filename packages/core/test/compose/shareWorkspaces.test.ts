@@ -30,8 +30,9 @@ const png = (byteLength = 64) => {
   return bytes;
 };
 const size = (bytes: Stream.Stream<Uint8Array>) =>
-  Effect.map(Stream.runCollect(bytes), (all) =>
-    EffectArray.reduce(all, 0, (n, c) => n + c.byteLength),
+  bytes.pipe(
+    Stream.runCollect,
+    Effect.map((all) => EffectArray.reduce(all, 0, (n, c) => n + c.byteLength)),
   );
 const SW = Effect.service(ShareWorkspaces);
 
@@ -111,10 +112,10 @@ describe("ShareWorkspacesLive", () => {
           ...real,
           get: () => Effect.fail(BlobUnavailable.make({ cause: "down" })),
         });
-        const exit = yield* Effect.exit(
-          Effect.flatMap(SW, (share) => share.logo(s.workspaceId)).pipe(
-            Effect.provide(ShareWorkspacesLive.pipe(Layer.provide(failing))),
-          ),
+        const exit = yield* SW.pipe(
+          Effect.flatMap((share) => share.logo(s.workspaceId)),
+          Effect.provide(ShareWorkspacesLive.pipe(Layer.provide(failing))),
+          Effect.exit,
         );
         expect(exit.pipe(withoutStackTrace)).toEqual(
           Exit.fail(BlobUnavailable.make({ cause: "down" })),

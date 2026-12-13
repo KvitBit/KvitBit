@@ -37,7 +37,7 @@ export const divideRound: {
     numerator: BigDecimal.BigDecimal,
     denominator: BigDecimal.BigDecimal,
     scale: number,
-  ): BigDecimal.BigDecimal => roundAt(BigDecimal.divideUnsafe(numerator, denominator), scale),
+  ): BigDecimal.BigDecimal => numerator.pipe(BigDecimal.divideUnsafe(denominator), roundAt(scale)),
 );
 
 export const sumAll = (values: Iterable<BigDecimal.BigDecimal>): BigDecimal.BigDecimal => {

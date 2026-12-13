@@ -46,9 +46,8 @@ const AFTER_WAKE = Date.parse("2026-11-30T23:01:30Z");
 
 /** A memory engine that also records the execution id of every start it receives. */
 const recordingEngine = (started: Array<string>) =>
-  Layer.effect(
-    WorkflowEngine.WorkflowEngine,
-    Effect.map(WorkflowEngine.WorkflowEngine, (engine) =>
+  WorkflowEngine.WorkflowEngine.pipe(
+    Effect.map((engine) =>
       WorkflowEngine.WorkflowEngine.of({
         ...engine,
         execute: (workflow, options) =>
@@ -58,7 +57,9 @@ const recordingEngine = (started: Array<string>) =>
           ),
       }),
     ),
-  ).pipe(Layer.provide(WorkflowEngine.layerMemory));
+    Layer.effect(WorkflowEngine.WorkflowEngine),
+    Layer.provide(WorkflowEngine.layerMemory),
+  );
 
 /** The RecurringIssuance handler and the real `RecurringWakeups` binding on one memory engine. */
 const workflowsRecording = (started: Array<string>) =>

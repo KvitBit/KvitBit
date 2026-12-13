@@ -50,7 +50,12 @@ const runExit = <A, E>(
 ) => run(environment, (persistence) => Effect.exit(program(persistence)));
 
 const failureTag = <A, E extends { readonly _tag: string }>(exit: Exit.Exit<A, E>) =>
-  Exit.isFailure(exit) ? Option.map(Exit.findErrorOption(exit), (e) => e._tag) : Option.none();
+  Exit.isFailure(exit)
+    ? exit.pipe(
+        Exit.findErrorOption,
+        Option.map((e) => e._tag),
+      )
+    : Option.none();
 
 const idsOf = (rows: ReadonlyArray<{ readonly id: string }>) => Arr.map(rows, (row) => row.id);
 

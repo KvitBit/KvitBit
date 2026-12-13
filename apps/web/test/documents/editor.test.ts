@@ -1033,8 +1033,8 @@ describe("DocumentEditor due term toggle", () => {
       const ctx = ctxFor({ route: editRoute, locale: "en" });
       const { queued } = await queuedEdit(ctx);
       const edit = queuedIntent({ kind: "documents.editDraft", targetId: draft.id, id: "edit-1" });
-      const messages = await Effect.runPromise(
-        Effect.flatMap(PubSub.unbounded<LocalChange>(), (pubsub) => {
+      const messages = await PubSub.unbounded<LocalChange>().pipe(
+        Effect.flatMap((pubsub) => {
           let reads = 0;
           return Effect.promise(() =>
             outboxMessages(
@@ -1055,6 +1055,7 @@ describe("DocumentEditor due term toggle", () => {
             ),
           );
         }),
+        Effect.runPromise,
       );
       expect(Arr.map(messages, (m) => (m._tag === "ReadOutbox" ? m.edits.length : -1))).toEqual([
         1, 0,

@@ -154,7 +154,10 @@ const parseDate = Fn.flow(
     onNone: () => DateTime.formatIso(unixEpoch),
     onSome: (value) =>
       jsonString(value) ??
-      DateTime.formatIso(Option.getOrElse(DateTime.make(value), () => unixEpoch)),
+      DateTime.make(value).pipe(
+        Option.getOrElse(() => unixEpoch),
+        DateTime.formatIso,
+      ),
   }),
 );
 
@@ -188,7 +191,10 @@ const parseSession = (currentSessionId: string) =>
   });
 
 const guard = <A>(workflow: Effect.Effect<AuthResult<A>>): Promise<AuthResult<A>> =>
-  runFeatureEffect(Effect.catchCause(workflow, () => Effect.succeed(err(UiError.offline))));
+  workflow.pipe(
+    Effect.catchCause(() => Effect.succeed(err(UiError.offline))),
+    runFeatureEffect,
+  );
 
 const makeEstablishSession = (deps: AuthClientDeps) =>
   Effect.fn("establishSession")(function* (response: AuthResponse) {

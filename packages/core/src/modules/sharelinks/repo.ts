@@ -139,96 +139,95 @@ const makeEvents = (
   });
 
 /** In-memory `ShareLinksRepo` on `MemoryTables` (tests). */
-export const ShareLinksRepoMemory: Layer.Layer<ShareLinksRepo, never, MemoryTables> = Layer.effect(
-  ShareLinksRepo,
-  Effect.map(MemoryTables, (tables) => {
-    const links = tables.collection(ShareLinksTable);
-    const views = tables.collection(ShareViewsTable);
-    /** Locks the row and applies `change` unless `skip` holds (a state-conditional UPDATE). */
-    const conditional = (
-      workspaceId: WorkspaceId,
-      id: ShareLinkId,
-      skip: (row: ShareLink) => boolean,
-      change: (row: ShareLink) => ShareLink,
-    ) =>
-      Effect.flatMap(links.lock(workspaceId, id), (row) =>
-        skip(row)
-          ? Effect.void
-          : links.update({ ...change(row), revision: row.revision }, row.revision).pipe(
-              // Locked row, no unique key touched: neither can happen.
-              Effect.catchTags({ Conflict: Effect.die, UniqueViolation: Effect.die }),
-              Effect.asVoid,
-            ),
-      );
-    return ShareLinksRepo.of({
-      activeFor: Effect.fn("ShareLinksRepo.activeFor")((workspaceId, documentId) =>
-        Effect.map(
-          links.findUnique(SHARE_ONE_ACTIVE_PER_DOCUMENT, [documentId], workspaceId),
-          Option.map(withoutRevision),
-        ),
-      ),
-      hasHistory: Effect.fn("ShareLinksRepo.hasHistory")((workspaceId, documentId) =>
-        Effect.map(
-          links.list(workspaceId, { where: { documentId }, limit: 1 }),
-          (rows) => rows.length > 0,
-        ),
-      ),
-      lockByTokenHash: makeLockByTokenHash(links),
-      insert: Effect.fn("ShareLinksRepo.insert")((link) =>
-        Effect.asVoid(links.insert({ ...link, revision: 1 })),
-      ),
-      revoke: Effect.fn("ShareLinksRepo.revoke")((workspaceId, id, at) =>
-        conditional(
-          workspaceId,
-          id,
-          (row) => row.revokedAt !== null,
-          (row) => ({ ...row, revokedAt: at }),
-        ),
-      ),
-      markViewed: Effect.fn("ShareLinksRepo.markViewed")((workspaceId, id, at) =>
-        conditional(
-          workspaceId,
-          id,
-          (row) => row.viewedAt !== null,
-          (row) => ({ ...row, viewedAt: at }),
-        ),
-      ),
-      recordEvent: Effect.fn("ShareLinksRepo.recordEvent")((event) =>
-        views.insert({ ...event, revision: 1 }).pipe(
-          // No unique index on events.
-          Effect.catchTag("UniqueViolation", Effect.die),
-          Effect.asVoid,
-        ),
-      ),
-      hasEventSince: Effect.fn("ShareLinksRepo.hasEventSince")(
-        (workspaceId, link, visitor, kind, since) =>
+export const ShareLinksRepoMemory: Layer.Layer<ShareLinksRepo, never, MemoryTables> =
+  MemoryTables.pipe(
+    Effect.map((tables) => {
+      const links = tables.collection(ShareLinksTable);
+      const views = tables.collection(ShareViewsTable);
+      /** Locks the row and applies `change` unless `skip` holds (a state-conditional UPDATE). */
+      const conditional = (
+        workspaceId: WorkspaceId,
+        id: ShareLinkId,
+        skip: (row: ShareLink) => boolean,
+        change: (row: ShareLink) => ShareLink,
+      ) =>
+        Effect.flatMap(links.lock(workspaceId, id), (row) =>
+          skip(row)
+            ? Effect.void
+            : links.update({ ...change(row), revision: row.revision }, row.revision).pipe(
+                // Locked row, no unique key touched: neither can happen.
+                Effect.catchTags({ Conflict: Effect.die, UniqueViolation: Effect.die }),
+                Effect.asVoid,
+              ),
+        );
+      return ShareLinksRepo.of({
+        activeFor: Effect.fn("ShareLinksRepo.activeFor")((workspaceId, documentId) =>
           Effect.map(
-            views.list(workspaceId, {
-              where: { shareLinkId: link, visitorHash: visitor, kind },
-              range: { at: { gt: since } },
-              limit: 1,
-            }),
+            links.findUnique(SHARE_ONE_ACTIVE_PER_DOCUMENT, [documentId], workspaceId),
+            Option.map(withoutRevision),
+          ),
+        ),
+        hasHistory: Effect.fn("ShareLinksRepo.hasHistory")((workspaceId, documentId) =>
+          Effect.map(
+            links.list(workspaceId, { where: { documentId }, limit: 1 }),
             (rows) => rows.length > 0,
           ),
-      ),
-      events: makeEvents(links, views),
-
-      latestDocumentActivity: makeLatestDocumentActivity(links, views),
-
-      // DocumentView.share ---------------------------------------------------------------------
-      viewStats: Effect.fn("ShareLinksRepo.viewStats")((workspaceId, link) =>
-        Effect.map(
-          views.list(workspaceId, {
-            where: { shareLinkId: link, kind: "view" },
-            orderBy: ["at"],
-            direction: "desc",
-          }),
-          (rows) => ({ views: rows.length, lastViewedAt: rows[0]?.at ?? null }),
         ),
-      ),
-    });
-  }),
-);
+        lockByTokenHash: makeLockByTokenHash(links),
+        insert: Effect.fn("ShareLinksRepo.insert")((link) =>
+          Effect.asVoid(links.insert({ ...link, revision: 1 })),
+        ),
+        revoke: Effect.fn("ShareLinksRepo.revoke")((workspaceId, id, at) =>
+          conditional(
+            workspaceId,
+            id,
+            (row) => row.revokedAt !== null,
+            (row) => ({ ...row, revokedAt: at }),
+          ),
+        ),
+        markViewed: Effect.fn("ShareLinksRepo.markViewed")((workspaceId, id, at) =>
+          conditional(
+            workspaceId,
+            id,
+            (row) => row.viewedAt !== null,
+            (row) => ({ ...row, viewedAt: at }),
+          ),
+        ),
+        recordEvent: Effect.fn("ShareLinksRepo.recordEvent")((event) =>
+          views.insert({ ...event, revision: 1 }).pipe(
+            // No unique index on events.
+            Effect.catchTag("UniqueViolation", Effect.die),
+            Effect.asVoid,
+          ),
+        ),
+        hasEventSince: Effect.fn("ShareLinksRepo.hasEventSince")(
+          (workspaceId, link, visitor, kind, since) =>
+            Effect.map(
+              views.list(workspaceId, {
+                where: { shareLinkId: link, visitorHash: visitor, kind },
+                range: { at: { gt: since } },
+                limit: 1,
+              }),
+              (rows) => rows.length > 0,
+            ),
+        ),
+        events: makeEvents(links, views),
+        latestDocumentActivity: makeLatestDocumentActivity(links, views),
+        // DocumentView.share ---------------------------------------------------------------------
+        viewStats: Effect.fn("ShareLinksRepo.viewStats")((workspaceId, link) =>
+          Effect.map(
+            views.list(workspaceId, {
+              where: { shareLinkId: link, kind: "view" },
+              orderBy: ["at"],
+              direction: "desc",
+            }),
+            (rows) => ({ views: rows.length, lastViewedAt: rows[0]?.at ?? null }),
+          ),
+        ),
+      });
+    }),
+    Layer.effect(ShareLinksRepo),
+  );
 
 const makeLatestDocumentActivity = (
   links: Collection<ShareLink & { readonly revision: number }>,

@@ -47,14 +47,14 @@ export const IdGeneratorLive: Layer.Layer<IdGenerator> = Layer.succeed(IdGenerat
  * Deterministic ids for tests: valid UUIDv7 strings `01900000-0000-7000-8000-<n as 12 hex>`,
  * numbered from 1 per layer instance and sorting in creation order.
  */
-export const IdGeneratorTest: Layer.Layer<IdGenerator> = Layer.effect(
-  IdGenerator,
-  Effect.map(Ref.make(0), (counter) => ({
-    next: Effect.map(
-      Ref.updateAndGet(counter, (n) => n + 1),
-      (n) => `01900000-0000-7000-8000-${hex(n, 12)}`,
+export const IdGeneratorTest: Layer.Layer<IdGenerator> = Ref.make(0).pipe(
+  Effect.map((counter) => ({
+    next: counter.pipe(
+      Ref.updateAndGet((n) => n + 1),
+      Effect.map((n) => `01900000-0000-7000-8000-${hex(n, 12)}`),
     ),
   })),
+  Layer.effect(IdGenerator),
 );
 
 const generateId = Effect.flatMap(IdGenerator, (ids) => ids.next);

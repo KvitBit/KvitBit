@@ -86,14 +86,14 @@ const readAssets = Effect.fn("CapturePicker.readAssets")(function* (
 type PickerError = Effect.Error<ReturnType<typeof fromMobilePromise>>;
 
 const runPicker = (fallback: string) => (effect: Effect.Effect<PickerOutcome, PickerError>) =>
-  runFeatureEffect(
+  effect.pipe(
     Effect.orElseSucceed(
-      effect,
       (error): PickerOutcome => ({
         _tag: "Error",
         message: error.cause instanceof Error ? error.cause.message : fallback,
       }),
     ),
+    runFeatureEffect,
   );
 
 const fileToPickerAsset = (file: File): PickerAsset => ({

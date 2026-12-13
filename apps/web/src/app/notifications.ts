@@ -168,14 +168,14 @@ const cmdMarkAllRead = () =>
   );
 
 const cmdPersistDismissed = (key: string) =>
-  Command.asNoop(
+  Schema.Undefined.pipe(
     apiCommand(
-      Schema.Undefined,
       "Notifications.PersistDismissed",
       Effect.flatMap(LocalStore, (store) =>
         store.keyValue.set("session", dismissedKey(key), "1"),
       ).pipe(Effect.as(undefined)),
     ),
+    Command.asNoop,
   );
 
 // --- Update --------------------------------------------------------------------------------------

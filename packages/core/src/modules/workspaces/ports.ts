@@ -82,11 +82,14 @@ export class UserDirectoryFake extends Context.Service<
         return Context.make(UserDirectoryFake, { users: ref }).pipe(
           Context.add(UserDirectory, {
             lookup: (ids) =>
-              Effect.map(Ref.get(ref), (all) =>
-                EffectArray.flatMap(ids, (id) => {
-                  const user = all.get(id);
-                  return user === undefined ? [] : [user];
-                }),
+              ref.pipe(
+                Ref.get,
+                Effect.map((all) =>
+                  EffectArray.flatMap(ids, (id) => {
+                    const user = all.get(id);
+                    return user === undefined ? [] : [user];
+                  }),
+                ),
               ),
           }),
         );

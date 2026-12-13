@@ -98,10 +98,11 @@ export const makeConnection = Effect.fn("LocalIdb.connection")(function* (
     scope: options.scope,
     ready: withReopen(handle.pipe(Effect.asVoid)),
     run: (spec, body) =>
-      withReopen(
-        Effect.flatMap(handle, (db) =>
+      handle.pipe(
+        Effect.flatMap((db) =>
           IdbRequest.transact(db, spec, body).pipe(Effect.tapError(book.lost(db))),
         ),
+        withReopen,
       ),
     close: Effect.sync(() => {
       state.closed = true;

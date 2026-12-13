@@ -73,8 +73,10 @@ describe("LocalDiskBlobStorage on disk", () => {
       Effect.gen(function* () {
         yield* store.put(target, chunked("old"), meta());
         const reading = yield* Deferred.make<void>();
-        const pause = Stream.fromEffectDrain(
-          Deferred.succeed(reading, undefined).pipe(Effect.andThen(Effect.never)),
+        const pause = reading.pipe(
+          Deferred.succeed<void>(undefined),
+          Effect.andThen(Effect.never),
+          Stream.fromEffectDrain,
         );
         const upload = yield* store
           .put(target, Stream.concat(chunked("new"), pause), meta())
@@ -337,7 +339,7 @@ describe("LocalDiskBlobStorage on disk", () => {
         Effect.gen(function* () {
           for (let i = 0; i < 20; i++) {
             const stream = yield* store.get(key("ws/f"));
-            yield* Stream.runCollect(Stream.take(stream, 1));
+            yield* stream.pipe(Stream.take(1), Stream.runCollect);
             const fiber = yield* stream.pipe(Stream.runDrain, Effect.forkChild);
             yield* Fiber.interrupt(fiber);
           }

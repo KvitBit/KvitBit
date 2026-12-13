@@ -27,12 +27,14 @@ const databaseLayer = PgliteClient.layerFrom(
   ).pipe(Effect.flatMap((client) => PgliteClient.fromClient({ liveClient: client }))),
 );
 
-export const TestDatabase = Layer.unwrap(
-  Effect.map(PgliteClient.PgliteClient, (pg) =>
+export const TestDatabase = PgliteClient.PgliteClient.pipe(
+  Effect.map((pg) =>
     syncBroadcaster<never>(
       pg
         .listen(syncChannel)
         .pipe(Effect.map((notifications) => ({ take: Queue.take(notifications) }))),
     ),
   ),
-).pipe(Layer.provideMerge(databaseLayer));
+  Layer.unwrap,
+  Layer.provideMerge(databaseLayer),
+);

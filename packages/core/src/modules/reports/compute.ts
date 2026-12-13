@@ -200,15 +200,10 @@ export const regimeOn: {
 const deductible = (vatCzk: BigDecimal.BigDecimal, percent: number) =>
   percent >= 100
     ? vatCzk
-    : roundAt(
-        BigDecimal.divideUnsafe(
-          BigDecimal.multiply(
-            vatCzk,
-            BigDecimal.fromBigInt(BigInt(Math.max(0, Math.round(percent)))),
-          ),
-          HUNDRED,
-        ),
-        2,
+    : vatCzk.pipe(
+        BigDecimal.multiply(BigDecimal.fromBigInt(BigInt(Math.max(0, Math.round(percent))))),
+        BigDecimal.divideUnsafe(HUNDRED),
+        roundAt(2),
       );
 
 /** Supplier buckets that carry claimable input VAT. */
@@ -517,7 +512,12 @@ export const profit: {
     const rows = EffectArray.map(monthsBetween(period.from, period.to), (month) => {
       const r = revByMonth.get(month) ?? ZERO;
       const e = expByMonth.get(month) ?? ZERO;
-      return { month, revenue: czk(r), expenses: czk(e), profit: czk(BigDecimal.subtract(r, e)) };
+      return {
+        month,
+        revenue: czk(r),
+        expenses: czk(e),
+        profit: r.pipe(BigDecimal.subtract(e), czk),
+      };
     });
     const r = sumAll(EffectArray.map(rows, (row) => row.revenue.amount));
     const e = sumAll(EffectArray.map(rows, (row) => row.expenses.amount));
@@ -525,7 +525,7 @@ export const profit: {
       report: "profit",
       period,
       rows,
-      totals: { revenue: czk(r), expenses: czk(e), profit: czk(BigDecimal.subtract(r, e)) },
+      totals: { revenue: czk(r), expenses: czk(e), profit: r.pipe(BigDecimal.subtract(e), czk) },
     };
   },
 );
@@ -563,7 +563,7 @@ export const cashflowPoints: {
         month,
         in: czk(inflow),
         out: czk(outflow),
-        net: czk(BigDecimal.subtract(inflow, outflow)),
+        net: inflow.pipe(BigDecimal.subtract(outflow), czk),
       };
     });
   },
@@ -583,7 +583,11 @@ export const cashflow: {
     report: "cashflow",
     period,
     points,
-    totals: { in: czk(inflow), out: czk(outflow), net: czk(BigDecimal.subtract(inflow, outflow)) },
+    totals: {
+      in: czk(inflow),
+      out: czk(outflow),
+      net: inflow.pipe(BigDecimal.subtract(outflow), czk),
+    },
   };
 });
 
@@ -618,7 +622,7 @@ const receivableRow = (d: ReportDocument, asOf: IsoDate): ReceivableRow => ({
   dueOn: d.dueOn,
   daysOverdue: d.dueOn === null ? 0 : Math.max(0, daysBetween(d.dueOn, asOf)),
   outstanding: { amount: BigDecimal.normalize(d.outstanding), currency: d.currency },
-  outstandingCzk: czk(toCzk(d.outstanding, d.currency, d.fx)),
+  outstandingCzk: d.outstanding.pipe(toCzk(d.currency, d.fx), czk),
 });
 
 /** Most overdue first, then number, then id. */
@@ -791,7 +795,7 @@ export const vatSummary: {
       totals: {
         output: czk(outputVat),
         input: czk(inputVat),
-        payable: czk(BigDecimal.subtract(outputVat, inputVat)),
+        payable: outputVat.pipe(BigDecimal.subtract(inputVat), czk),
       },
     };
   },

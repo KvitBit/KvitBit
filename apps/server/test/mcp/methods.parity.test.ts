@@ -24,7 +24,10 @@ describe("MCP methods documented in /docs/mcp", () => {
     const grant = h.addReadWriteGrant(owner, ws.workspaceId);
     const errorCode = async (method: string) => {
       const { json } = await h.rpc(grant.token, method, {});
-      return Option.getOrNull(Option.map(decodeErrorCode(json["error"]), ({ code }) => code));
+      return decodeErrorCode(json["error"]).pipe(
+        Option.map(({ code }) => code),
+        Option.getOrNull,
+      );
     };
     const documented = await Promise.all(Arr.map(MCP_METHODS, errorCode));
     expect(Arr.filter(documented, (code) => code === METHOD_NOT_FOUND)).toEqual([]);

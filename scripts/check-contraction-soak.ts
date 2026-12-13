@@ -127,7 +127,7 @@ export const migrationPaths = (diff: string) =>
   Arr.filter(Str.split(diff, "\0"), (path) => migrationPath.test(path));
 
 export const formatInstant = (millis: number) =>
-  `${Str.slice(DateTime.formatIso(DateTime.makeUnsafe(millis)), 0, 16)}Z`;
+  `${DateTime.makeUnsafe(millis).pipe(DateTime.formatIso, Str.slice(0, 16))}Z`;
 
 export const truncate = (text: string) =>
   text.length <= descriptionLimit ? text : `${Str.slice(text, 0, descriptionLimit - 1)}…`;
@@ -235,7 +235,10 @@ export const runUrl = ({
   readonly repository: string;
   readonly runId: Option.Option<string>;
 }) =>
-  Option.getOrUndefined(Option.map(runId, (id) => `${server}/${repository}/actions/runs/${id}`));
+  runId.pipe(
+    Option.map((id) => `${server}/${repository}/actions/runs/${id}`),
+    Option.getOrUndefined,
+  );
 
 const gitOutput = Effect.fn("ContractionSoak.gitOutput")(function* (
   ports: SoakPorts,

@@ -477,11 +477,11 @@ describe("FX (rule D11)", () => {
 
   test("takes the CNB fixing carried back to the tax point and shows CZK VAT per bucket", async () => {
     const view = ok(
-      await scenario(
-        Effect.flatMap(Documents, (d) =>
+      await Documents.pipe(
+        Effect.flatMap((d) =>
           Effect.flatMap(TestCaller, (caller) => d.createDraft(caller, eurInput)),
         ),
-        { fixings },
+        scenario({ fixings }),
       ),
     );
     expect(view.fx).toEqual({

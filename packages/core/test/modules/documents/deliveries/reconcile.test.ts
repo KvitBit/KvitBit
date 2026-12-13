@@ -38,9 +38,9 @@ const delivery = (id: DeliveryId, workspaceId: WorkspaceId = WORKSPACE_A) =>
 const started = Effect.flatMap(StartedDeliveries, Ref.get);
 const clearStarted = Effect.flatMap(StartedDeliveries, (r) => Ref.set(r, []));
 const attempts = Effect.flatMap(CaptureEmailSender, (c) => Ref.get(c.attempts));
-const sentKeys = Effect.map(
-  Effect.flatMap(CaptureEmailSender, (c) => Ref.get(c.sent)),
-  (emails) => EffectArray.map(emails, (e) => e.idempotencyKey),
+const sentKeys = CaptureEmailSender.pipe(
+  Effect.flatMap((c) => Ref.get(c.sent)),
+  Effect.map((emails) => EffectArray.map(emails, (e) => e.idempotencyKey)),
 );
 const reconcile = reconcileStaleDeliveries(THRESHOLD);
 

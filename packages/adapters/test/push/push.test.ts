@@ -38,9 +38,9 @@ const Json = Schema.fromJsonString(Schema.Json);
 const toJson = (value: Schema.Json) => Effect.runSync(Schema.encodeEffect(Json)(value));
 const fromJson = (value: string) => Effect.runSync(Schema.decodeEffect(Json)(value));
 const decoded = (r: Result.Result<Uint8Array, unknown>): Uint8Array<ArrayBuffer> =>
-  Result.getOrElse(
-    Result.map(r, (b) => new Uint8Array(b)),
-    () => new Uint8Array(),
+  r.pipe(
+    Result.map((b) => new Uint8Array(b)),
+    Result.getOrElse(() => new Uint8Array()),
   );
 const b64u = (s: string) => decoded(Base64Url.decode(s));
 const utf8 = (s: string) => new TextEncoder().encode(s);
@@ -112,9 +112,9 @@ const tamper = (sealed: string) => {
 };
 
 describe("PushTokenCipher", () => {
-  const cipher = Effect.provide(
-    Effect.service(PushTokenCipher),
-    layerPushTokenCipher(DEV_PUSH_TOKEN_KEY),
+  const cipher = PushTokenCipher.pipe(
+    Effect.service,
+    Effect.provide(layerPushTokenCipher(DEV_PUSH_TOKEN_KEY)),
   );
 
   test("round-trips with a fresh IV per encryption and a v1 prefix", async () => {
@@ -256,8 +256,9 @@ describe("WebPushSender", () => {
     const program = Effect.flatMap(makeWebPushSender(config), (s) =>
       s.send(message, { idempotencyKey: "d-1" }),
     );
-    const exit = await Effect.runPromiseExit(
-      Effect.provideService(program, HttpClient.HttpClient, client),
+    const exit = await program.pipe(
+      Effect.provideService(HttpClient.HttpClient, client),
+      Effect.runPromiseExit,
     );
     return { exit, seen, config };
   };
@@ -347,7 +348,7 @@ const fcmSend = async (sendReply: Reply, count = 1) => {
     serviceAccount: account.pipe(Option.getOrThrow, Redacted.make),
   };
   const program = Effect.flatMap(makeFcmPushSender(config), sendMany);
-  const exits = await run(Effect.provideService(program, HttpClient.HttpClient, client));
+  const exits = await program.pipe(Effect.provideService(HttpClient.HttpClient, client), run);
   return { exits, seen, publicKey };
 };
 
@@ -462,13 +463,7 @@ describe("FcmPushSender", () => {
 describe("routing, capture and disabled senders", () => {
   const keys = (sender: {
     readonly captured: Effect.Effect<ReadonlyArray<{ readonly idempotencyKey: string }>>;
-  }) =>
-    run(
-      Effect.map(
-        sender.captured,
-        Arr.map((c) => c.idempotencyKey),
-      ),
-    );
+  }) => sender.captured.pipe(Effect.map(Arr.map((c) => c.idempotencyKey)), run);
 
   test("routes by platform and refuses unconfigured transports as transient", async () => {
     const web = await run(makeCapturePushSender("VAPIDPUB"));

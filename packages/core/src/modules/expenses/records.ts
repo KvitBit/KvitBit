@@ -88,16 +88,17 @@ const toRecord = (row: ExpenseRow): ExpenseRecord | null => {
   };
 };
 
-export const ExpenseRecordsLive: Layer.Layer<ExpenseRecords, never, ExpensesRepo> = Layer.effect(
-  ExpenseRecords,
-  Effect.map(ExpensesRepo, (repo) => ({
-    complete: (workspaceId, range) =>
-      Effect.map(repo.completeIn(workspaceId, range), (rows) =>
-        EffectArray.flatMap(rows, (row) => {
-          const record = toRecord(row);
-          return record === null ? [] : [record];
-        }),
-      ),
-    incompleteCount: (workspaceId) => repo.countIncomplete(workspaceId),
-  })),
-);
+export const ExpenseRecordsLive: Layer.Layer<ExpenseRecords, never, ExpensesRepo> =
+  ExpensesRepo.pipe(
+    Effect.map((repo): typeof ExpenseRecords.Service => ({
+      complete: (workspaceId, range) =>
+        Effect.map(repo.completeIn(workspaceId, range), (rows) =>
+          EffectArray.flatMap(rows, (row) => {
+            const record = toRecord(row);
+            return record === null ? [] : [record];
+          }),
+        ),
+      incompleteCount: (workspaceId) => repo.countIncomplete(workspaceId),
+    })),
+    Layer.effect(ExpenseRecords),
+  );

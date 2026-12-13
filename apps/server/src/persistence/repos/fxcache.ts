@@ -57,9 +57,7 @@ export const FxFixingCacheSql: Layer.Layer<FxFixingCache, never, SqlClient.SqlCl
       const sql = yield* SqlClient.SqlClient;
       return FxFixingCache.of({
         get: Effect.fn("FxFixingCache.get")((on) =>
-          Effect.map(
-            unavailable(
-              sql<DbRow>`
+          sql<DbRow>`
                 select ${sql.unsafe(col.date("f.fixing_date", "fixing_date"))}, f.sequence, f.rates
                 from fx_fixing_requests r
                 join fx_fixings f on f.fixing_date = r.fixing_date
@@ -70,9 +68,11 @@ export const FxFixingCacheSql: Layer.Layer<FxFixingCache, never, SqlClient.SqlCl
                 where f.fixing_date = ${on}
                   and not exists (select 1 from fx_fixing_requests r where r.requested_on = ${on})
                 limit 1
-              `,
+              `.pipe(
+            unavailable,
+            Effect.map((rows) =>
+              rows[0] === undefined ? Option.none() : Option.some(decodeFixing(rows[0])),
             ),
-            (rows) => (rows[0] === undefined ? Option.none() : Option.some(decodeFixing(rows[0]))),
           ),
         ),
         put: Effect.fn("FxFixingCache.put")((on, fixing) =>

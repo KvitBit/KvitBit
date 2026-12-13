@@ -150,8 +150,11 @@ describe("Documents.send", () => {
               const first = yield* Ref.make(true);
               return Effect.provideService(DocumentContacts, {
                 forDocument: (...args) =>
-                  Effect.flatMap(Ref.getAndSet(first, false), (initial) =>
-                    initial ? Effect.fail(failure) : contacts.forDocument(...args),
+                  first.pipe(
+                    Ref.getAndSet(false),
+                    Effect.flatMap((initial) =>
+                      initial ? Effect.fail(failure) : contacts.forDocument(...args),
+                    ),
                   ),
               });
             });
@@ -919,9 +922,10 @@ describe("council round: ordering, language, overlapping attempts", () => {
         const gate = yield* Deferred.make<void>();
         const slow = EmailSender.of({
           send: () =>
-            Effect.andThen(
-              Effect.andThen(Deferred.succeed(reached, undefined), Deferred.await(gate)),
-              Effect.fail(EmailNotAccepted.make({})),
+            reached.pipe(
+              Deferred.succeed<void>(undefined),
+              Effect.andThen(Deferred.await(gate)),
+              Effect.andThen(Effect.fail(EmailNotAccepted.make({}))),
             ),
         });
         const first = yield* Effect.forkChild(
@@ -952,9 +956,10 @@ describe("council round: ordering, language, overlapping attempts", () => {
         const gate = yield* Deferred.make<void>();
         const slow = EmailSender.of({
           send: () =>
-            Effect.andThen(
-              Effect.andThen(Deferred.succeed(reached, undefined), Deferred.await(gate)),
-              Effect.succeed({ provider: "slow", providerMessageId: "slow-1" }),
+            reached.pipe(
+              Deferred.succeed<void>(undefined),
+              Effect.andThen(Deferred.await(gate)),
+              Effect.andThen(Effect.succeed({ provider: "slow", providerMessageId: "slow-1" })),
             ),
         });
         const inFlight = yield* Effect.forkChild(

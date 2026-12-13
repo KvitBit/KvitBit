@@ -124,9 +124,14 @@ const connect = Effect.fn("LocalEngine.connectPush")(function* (
     Stream.timeout(TTL),
     Stream.runForEachWhile((message) => event(engine, scope, dirty, message, sent, revision)),
     Effect.catch((error) =>
-      Effect.when(
-        engine.activation.withPermits(1)(Sync.invalidateAccess(engine, sent, error)),
-        Effect.map(Ref.get(engine.push.revision), (current) => current === revision),
+      Sync.invalidateAccess(engine, sent, error).pipe(
+        engine.activation.withPermits(1),
+        Effect.when(
+          engine.push.revision.pipe(
+            Ref.get,
+            Effect.map((current) => current === revision),
+          ),
+        ),
       ),
     ),
   );

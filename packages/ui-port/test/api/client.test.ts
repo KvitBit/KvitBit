@@ -457,17 +457,13 @@ describe("review round 1 regressions", () => {
     const closed: Array<unknown> = [];
     await run(
       Effect.gen(function* () {
-        yield* Effect.scoped(
-          Effect.flatMap(
-            runCommand(probe(), (msg) => early.push(msg)),
-            Fiber.interrupt,
-          ),
+        yield* runCommand(probe(), (msg) => early.push(msg)).pipe(
+          Effect.flatMap(Fiber.interrupt),
+          Effect.scoped,
         );
-        yield* Effect.scoped(
-          Effect.andThen(
-            runCommand(probe(), (msg) => closed.push(msg)),
-            Effect.sleep("5 millis"),
-          ),
+        yield* runCommand(probe(), (msg) => closed.push(msg)).pipe(
+          Effect.andThen(Effect.sleep("5 millis")),
+          Effect.scoped,
         );
       }),
       hangingFetch(),

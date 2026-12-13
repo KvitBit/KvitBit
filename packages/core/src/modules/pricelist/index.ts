@@ -39,13 +39,14 @@ export class PriceListItems extends Context.Service<
   }
 >()("@kvitbit/core/modules/pricelist/PriceListItems") {}
 
-export const PriceListItemsLive: Layer.Layer<PriceListItems, never, PriceListRepo> = Layer.effect(
-  PriceListItems,
-  Effect.map(PriceListRepo, (repo) => ({
-    forLine: (workspaceId: WorkspaceId, id: PriceListItemId) =>
-      Effect.map(repo.get(workspaceId, id), toPriceListItemView),
-  })),
-);
+export const PriceListItemsLive: Layer.Layer<PriceListItems, never, PriceListRepo> =
+  PriceListRepo.pipe(
+    Effect.map((repo) => ({
+      forLine: (workspaceId: WorkspaceId, id: PriceListItemId) =>
+        Effect.map(repo.get(workspaceId, id), toPriceListItemView),
+    })),
+    Layer.effect(PriceListItems),
+  );
 
 /**
  * PriceList on the in-memory repository, with `PriceListItems` and the memory repo exposed.

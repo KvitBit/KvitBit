@@ -112,9 +112,9 @@ const openStorage = (
     .open(scope)
     .pipe(
       Effect.tapError((error) =>
-        Effect.when(
-          Ref.set(engine.readOnly, true),
-          Effect.succeed(error._tag === "StorageVersionChanged"),
+        engine.readOnly.pipe(
+          Ref.set(true),
+          Effect.when(Effect.succeed(error._tag === "StorageVersionChanged")),
         ),
       ),
     );
@@ -141,18 +141,15 @@ const mayCache = (engine: Engine, scope: StorageScope) =>
 const guardCache = (engine: Engine, scope: StorageScope, storage: ScopeStorage): ScopeStorage => ({
   ...storage,
   commitCache: (plan) =>
-    Effect.asVoid(
-      Effect.when(
-        storage.commitCache(plan).pipe(
-          Effect.andThen(
-            Effect.when(
-              storage.wipeCache,
-              Effect.map(cacheAccess(engine, scope), (access) => access === "denied"),
-            ),
-          ),
+    storage.commitCache(plan).pipe(
+      Effect.andThen(
+        Effect.when(
+          storage.wipeCache,
+          Effect.map(cacheAccess(engine, scope), (access) => access === "denied"),
         ),
-        mayCache(engine, scope),
       ),
+      Effect.when(mayCache(engine, scope)),
+      Effect.asVoid,
     ),
 });
 

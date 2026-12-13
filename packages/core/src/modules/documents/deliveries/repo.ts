@@ -79,47 +79,48 @@ export class DeliveriesRepo extends Context.Service<
 >()("@kvitbit/core/modules/documents/deliveries/repo/DeliveriesRepo") {}
 
 /** In-memory `DeliveriesRepo` on `MemoryTables` (tests). */
-export const DeliveriesRepoMemory: Layer.Layer<DeliveriesRepo, never, MemoryTables> = Layer.effect(
-  DeliveriesRepo,
-  Effect.map(MemoryTables, (tables) => {
-    const table = tables.collection(DeliveriesTable);
-    return DeliveriesRepo.of({
-      get: Effect.fn("DeliveriesRepo.get")((workspaceId, id) => table.get(workspaceId, id)),
-      lock: Effect.fn("DeliveriesRepo.lock")((workspaceId, id) => table.lock(workspaceId, id)),
-      insert: table.insert,
-      update: table.update,
-      byDocument: Effect.fn("DeliveriesRepo.byDocument")((workspaceId, documentId) =>
-        table.list(workspaceId, { where: { documentId }, orderBy: ["sequence"] }),
-      ),
-      latestDocumentActivity: Effect.fn("DeliveriesRepo.latestDocumentActivity")(
-        (workspaceId, through, limit) =>
-          table.list(workspaceId, {
-            where: { status: "sent", purpose: "document" },
-            range: { updatedAt: { lte: through } },
-            orderBy: ["updatedAt"],
-            direction: "desc",
-            limit,
-          }),
-      ),
-      reminderStep: Effect.fn("DeliveriesRepo.reminderStep")((workspaceId, step) =>
-        table.findUnique(
-          REMINDER_STEP,
-          [step.documentId, step.dueOn, step.offsetDays, step.armedBy],
-          workspaceId,
+export const DeliveriesRepoMemory: Layer.Layer<DeliveriesRepo, never, MemoryTables> =
+  MemoryTables.pipe(
+    Effect.map((tables) => {
+      const table = tables.collection(DeliveriesTable);
+      return DeliveriesRepo.of({
+        get: Effect.fn("DeliveriesRepo.get")((workspaceId, id) => table.get(workspaceId, id)),
+        lock: Effect.fn("DeliveriesRepo.lock")((workspaceId, id) => table.lock(workspaceId, id)),
+        insert: table.insert,
+        update: table.update,
+        byDocument: Effect.fn("DeliveriesRepo.byDocument")((workspaceId, documentId) =>
+          table.list(workspaceId, { where: { documentId }, orderBy: ["sequence"] }),
         ),
-      ),
-      statuses: Effect.fn("DeliveriesRepo.statuses")(function* (workspaceId, ids) {
-        if (ids.length === 0) return new Map<DeliveryId, DeliveryStatus>();
-        const rows = yield* table.list(workspaceId, { whereIn: { id: ids } });
-        return new Map(EffectArray.map(rows, (row) => [row.id, row.status] as const));
-      }),
-      findStaleQueuedOrSending: Effect.fn("DeliveriesRepo.findStaleQueuedOrSending")((before) =>
-        table.listGlobal({
-          whereIn: { status: ["queued", "sending"] },
-          range: { updatedAt: { lt: before } },
-          orderBy: ["updatedAt"],
+        latestDocumentActivity: Effect.fn("DeliveriesRepo.latestDocumentActivity")(
+          (workspaceId, through, limit) =>
+            table.list(workspaceId, {
+              where: { status: "sent", purpose: "document" },
+              range: { updatedAt: { lte: through } },
+              orderBy: ["updatedAt"],
+              direction: "desc",
+              limit,
+            }),
+        ),
+        reminderStep: Effect.fn("DeliveriesRepo.reminderStep")((workspaceId, step) =>
+          table.findUnique(
+            REMINDER_STEP,
+            [step.documentId, step.dueOn, step.offsetDays, step.armedBy],
+            workspaceId,
+          ),
+        ),
+        statuses: Effect.fn("DeliveriesRepo.statuses")(function* (workspaceId, ids) {
+          if (ids.length === 0) return new Map<DeliveryId, DeliveryStatus>();
+          const rows = yield* table.list(workspaceId, { whereIn: { id: ids } });
+          return new Map(EffectArray.map(rows, (row) => [row.id, row.status] as const));
         }),
-      ),
-    });
-  }),
-);
+        findStaleQueuedOrSending: Effect.fn("DeliveriesRepo.findStaleQueuedOrSending")((before) =>
+          table.listGlobal({
+            whereIn: { status: ["queued", "sending"] },
+            range: { updatedAt: { lt: before } },
+            orderBy: ["updatedAt"],
+          }),
+        ),
+      });
+    }),
+    Layer.effect(DeliveriesRepo),
+  );

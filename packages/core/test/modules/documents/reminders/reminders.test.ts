@@ -78,15 +78,18 @@ const sweep = (date: string) =>
   });
 
 const reminderEmails = Effect.flatMap(CaptureEmailSender, (c) =>
-  Effect.map(Ref.get(c.sent), (sent) =>
-    EffectArray.filter(sent, (e) => EffectString.startsWith("Upomínka")(e.message.subject)),
+  c.sent.pipe(
+    Ref.get,
+    Effect.map((sent) =>
+      EffectArray.filter(sent, (e) => EffectString.startsWith("Upomínka")(e.message.subject)),
+    ),
   ),
 );
 
 const dueOn = (id: DocumentId) =>
-  Effect.map(
-    Effect.flatMap(DocumentsRepo, (r) => r.get(WORKSPACE_A, id)),
-    (row) => row.dueOn,
+  DocumentsRepo.pipe(
+    Effect.flatMap((r) => r.get(WORKSPACE_A, id)),
+    Effect.map((row) => row.dueOn),
   );
 
 /** Moves an issued document's due date through Documents.edit (as the owner). */
@@ -152,8 +155,9 @@ describe("selection (D16, no stored schedule)", () => {
             paidAmount: BigDecimal.fromBigInt(1n),
             settlement: "partially_paid",
           });
-          const owed = BigDecimal.format(
-            BigDecimal.subtract(document.totals.gross.amount, BigDecimal.fromBigInt(1n)),
+          const owed = document.totals.gross.amount.pipe(
+            BigDecimal.subtract(BigDecimal.fromBigInt(1n)),
+            BigDecimal.format,
           );
           const amount = language === "cs" ? EffectString.replace(".", ",")(owed) : owed;
           yield* fixtures.putIssuer({

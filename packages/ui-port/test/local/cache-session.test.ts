@@ -58,7 +58,7 @@ const hookedTab = (
 ) =>
   Effect.gen(function* () {
     const ports = yield* LocalMemory.tab(origin, { locksAvailable: true });
-    const inner = yield* Effect.provide(Effect.service(LocalPersistence), ports);
+    const inner = yield* LocalPersistence.pipe(Effect.service, Effect.provide(ports));
     const remote = yield* remoteOf(server);
     const clock = yield* LocalMemory.clock(T0);
     const layer = Layer.mergeAll(
@@ -113,7 +113,10 @@ const seed = (
   );
 
 const cacheOf = (origin: Origin) =>
-  Effect.map(Ref.get(origin.databases), (all) => all.get(databaseName(scope))?.cache ?? emptyCache);
+  origin.databases.pipe(
+    Ref.get,
+    Effect.map((all) => all.get(databaseName(scope))?.cache ?? emptyCache),
+  );
 
 const contact = (origin: Origin) =>
   Effect.map(cacheOf(origin), (cache) =>

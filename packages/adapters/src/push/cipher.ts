@@ -18,9 +18,10 @@ const KEY_BYTES = 32;
 
 /** Decodes a base64 `KVITBIT_PUSH_TOKEN_ENCRYPTION_KEY`; `None` unless exactly 32 bytes. */
 export const decodePushTokenKey = (raw: string): Option.Option<Uint8Array<ArrayBuffer>> =>
-  Option.filter(
-    Option.map(Result.getSuccess(Base64.decode(Str.trim(raw))), bytes),
-    (key) => key.byteLength === KEY_BYTES,
+  Base64.decode(Str.trim(raw)).pipe(
+    Result.getSuccess,
+    Option.map(bytes),
+    Option.filter((key) => key.byteLength === KEY_BYTES),
   );
 
 /**
@@ -82,12 +83,12 @@ export const makePushTokenCipher = (
 
 /** `PushTokenCipher` from a base64 key; an invalid key is a defect (validate it at boot). */
 export const layerPushTokenCipher = (base64Key: string): Layer.Layer<PushTokenCipher> =>
-  Layer.effect(
-    PushTokenCipher,
-    Option.match(decodePushTokenKey(base64Key), {
+  decodePushTokenKey(base64Key).pipe(
+    Option.match({
       onNone: () => Effect.die(new Error("push token key must be 32 bytes of base64")),
       onSome: makePushTokenCipher,
     }),
+    Layer.effect(PushTokenCipher),
   );
 
 const unconfigured = Effect.die(new Error("push token cipher is not configured"));

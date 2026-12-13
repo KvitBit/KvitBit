@@ -82,9 +82,8 @@ export class NumberingSeriesRepo extends Context.Service<
 
 /** In-memory `NumberingSeriesRepo` on `MemoryTables` (tests). */
 export const NumberingSeriesRepoMemory: Layer.Layer<NumberingSeriesRepo, never, MemoryTables> =
-  Layer.effect(
-    NumberingSeriesRepo,
-    Effect.map(MemoryTables, (tables) => {
+  MemoryTables.pipe(
+    Effect.map((tables): typeof NumberingSeriesRepo.Service => {
       const table = tables.collection(NumberingSeriesTable);
       return {
         get: (workspaceId, id) => table.get(workspaceId, id),
@@ -95,4 +94,5 @@ export const NumberingSeriesRepoMemory: Layer.Layer<NumberingSeriesRepo, never, 
         update: table.update,
       };
     }),
+    Layer.effect(NumberingSeriesRepo),
   );

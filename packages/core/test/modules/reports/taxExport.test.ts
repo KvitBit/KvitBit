@@ -77,13 +77,16 @@ const file = (caller: Caller, q: TaxExportQuery = NOV, withTaxpayer = true) =>
       seed(withTaxpayer),
       Effect.flatMap(Reports, (r) =>
         Effect.flatMap(r.taxExportFile(caller, q), (download) =>
-          Effect.map(Stream.runCollect(download.bytes), (chunks) => ({
-            filename: download.filename,
-            contentType: download.contentType,
-            text: new TextDecoder().decode(
-              Uint8Array.from(EffectArray.flatMap(chunks, (c) => [...c])),
-            ),
-          })),
+          download.bytes.pipe(
+            Stream.runCollect,
+            Effect.map((chunks) => ({
+              filename: download.filename,
+              contentType: download.contentType,
+              text: new TextDecoder().decode(
+                Uint8Array.from(EffectArray.flatMap(chunks, (c) => [...c])),
+              ),
+            })),
+          ),
         ),
       ),
     ),
@@ -184,8 +187,8 @@ describe("Reports.taxExportPreview / taxExportFile", () => {
     const withProfile = (workspaceId: typeof WORKSPACE_A) =>
       run(
         member("accountant"),
-        Effect.andThen(
-          Effect.flatMap(ReportsSourceFake, (fake) =>
+        ReportsSourceFake.pipe(
+          Effect.flatMap((fake) =>
             fake.seed({
               taxProfiles: [
                 {
@@ -199,14 +202,16 @@ describe("Reports.taxExportPreview / taxExportFile", () => {
               ],
             }),
           ),
-          Effect.flatMap(Reports, (r) =>
-            Effect.andThen(
-              seed(true),
-              r.taxExportPreview(member("accountant"), {
-                form: "DPFDP7",
-                year: 2025,
-                office: "451",
-              }),
+          Effect.andThen(
+            Effect.flatMap(Reports, (r) =>
+              Effect.andThen(
+                seed(true),
+                r.taxExportPreview(member("accountant"), {
+                  form: "DPFDP7",
+                  year: 2025,
+                  office: "451",
+                }),
+              ),
             ),
           ),
         ),
@@ -262,11 +267,11 @@ describe("Reports.taxExportPreview / taxExportFile", () => {
   test("another Workspace's taxpayer is never used", async () => {
     const exit = await run(
       member("owner"),
-      Effect.andThen(
-        Effect.flatMap(ReportsSourceFake, (fake) =>
+      ReportsSourceFake.pipe(
+        Effect.flatMap((fake) =>
           fake.seed({ taxpayers: [{ workspaceId: WORKSPACE_B, ...TAXPAYER }] }),
         ),
-        Effect.flatMap(Reports, (r) => r.taxExportPreview(member("owner"), NOV)),
+        Effect.andThen(Effect.flatMap(Reports, (r) => r.taxExportPreview(member("owner"), NOV))),
       ),
     );
     expect(Exit.isSuccess(exit) && exit.value.blocked).toBe(true);

@@ -494,9 +494,9 @@ export const documentPdfCacheKey = (params: {
 
 const toDbUnavailable = () => Unavailable.make({ dependency: "database" });
 
-const getRequestOutcome = Effect.flatMap(
-  Effect.serviceOption(RequestOutcome),
-  Option.match({ onNone: () => makeRequestOutcome, onSome: Effect.succeed }),
+const getRequestOutcome = RequestOutcome.pipe(
+  Effect.serviceOption,
+  Effect.flatMap(Option.match({ onNone: () => makeRequestOutcome, onSome: Effect.succeed })),
 );
 
 const runKeyedProjection = <A extends object, E, R>(params: {

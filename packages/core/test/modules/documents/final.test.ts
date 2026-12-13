@@ -89,21 +89,19 @@ const run = <A, E>(
     readonly fixings?: ReadonlyArray<CnbFixing>;
   } = {},
 ) =>
-  scenario(
-    Effect.andThen(
-      Effect.flatMap(CoreStore, (store) =>
-        store.transaction(
-          Effect.flatMap(NumberingSeries, (n) =>
-            n.ensureDefaults(WS, ["invoice", "proforma", "credit_note", "payment_tax_document"]),
-          ),
+  CoreStore.pipe(
+    Effect.flatMap((store) =>
+      store.transaction(
+        Effect.flatMap(NumberingSeries, (n) =>
+          n.ensureDefaults(WS, ["invoice", "proforma", "credit_note", "payment_tax_document"]),
         ),
       ),
-      body,
     ),
-    {
+    Effect.andThen(body),
+    scenario({
       billingA: { seriesByKind: {} },
       ...options,
-    },
+    }),
   );
 
 const issueInvoice = (extra: Parameters<typeof invoiceInput>[0] = {}) =>
@@ -1184,11 +1182,13 @@ describe("issueFinalInvoice (D8)", () => {
           yield* pay(p.id, "60.50", IsoDate.make("2026-11-20"));
           // Revenue's full-supply CZK VAT per document (ReportsSource mapping).
           const fullCzk = (id: DocumentId) =>
-            Effect.map(
-              Effect.flatMap(CoreStore, (store) =>
+            CoreStore.pipe(
+              Effect.flatMap((store) =>
                 store.transaction(Effect.flatMap(DocumentsRepo, (repo) => repo.get(WS, id))),
               ),
-              (record) => str(reportFigures(record, () => true).totals.vatCzk?.amount ?? dec("0")),
+              Effect.map((record) =>
+                str(reportFigures(record, () => true).totals.vatCzk?.amount ?? dec("0")),
+              ),
             );
           const finalInvoice5 = yield* d.issueFinalInvoice(testCaller, p.id);
           const partialResult = yield* d.correct(testCaller, finalInvoice5.id, {
@@ -1242,11 +1242,11 @@ describe("issueFinalInvoice (D8)", () => {
           });
           const rest = yield* d.correct(testCaller, fi.id, { reason: "storno", lines: "full" });
           const figures = (id: DocumentId) =>
-            Effect.map(
-              Effect.flatMap(CoreStore, (store) =>
+            CoreStore.pipe(
+              Effect.flatMap((store) =>
                 store.transaction(Effect.flatMap(DocumentsRepo, (repo) => repo.get(WS, id))),
               ),
-              (record) => {
+              Effect.map((record) => {
                 const f = reportFigures(record, () => true);
                 const vat = taxableBuckets(record, f);
                 return {
@@ -1255,7 +1255,7 @@ describe("issueFinalInvoice (D8)", () => {
                   ),
                   revenue: str(f.totals.vatCzk?.amount ?? dec("0")),
                 };
-              },
+              }),
             );
           const all = [yield* figures(fi.id), yield* figures(partial.id), yield* figures(rest.id)];
           return [

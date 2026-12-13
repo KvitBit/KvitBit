@@ -43,10 +43,10 @@ test("disabled analytics never constructs a PostHog client", async () => {
   const makeClient = mock((): never => {
     throw new Error("unexpected SDK initialization");
   });
-  await Effect.runPromise(
-    Effect.flatMap(Analytics, (analytics) =>
-      analytics.capture({ event: "share_link_opened" }),
-    ).pipe(Effect.provide(makeAnalyticsLayer(null, makeClient))),
+  await Analytics.pipe(
+    Effect.flatMap((analytics) => analytics.capture({ event: "share_link_opened" })),
+    Effect.provide(makeAnalyticsLayer(null, makeClient)),
+    Effect.runPromise,
   );
   expect(makeClient).not.toHaveBeenCalled();
 });

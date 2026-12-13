@@ -57,8 +57,10 @@ const testLayer = () =>
 type Services = Layer.Success<ReturnType<typeof testLayer>>;
 
 const run = <A, E>(start: string, effect: Effect.Effect<A, E, Services>) =>
-  Effect.runPromise(
-    Effect.andThen(TestClock.setTime(Date.parse(start)), effect).pipe(Effect.provide(testLayer())),
+  TestClock.setTime(Date.parse(start)).pipe(
+    Effect.andThen(effect),
+    Effect.provide(testLayer()),
+    Effect.runPromise,
   );
 
 /** One workflow execution: how to find it and poll it. */

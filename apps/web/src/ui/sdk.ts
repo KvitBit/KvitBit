@@ -445,10 +445,11 @@ export const SyncToasts = Mount.makeStream(
 
         sync(initial.toasts, initial.dismissLabel);
 
-        yield* Effect.forkScoped(
-          Stream.runForEach(changes, ({ toasts, dismissLabel }) =>
+        yield* changes.pipe(
+          Stream.runForEach(({ toasts, dismissLabel }) =>
             Effect.sync(() => sync(toasts, dismissLabel)),
           ),
+          Effect.forkScoped,
         );
 
         yield* Effect.addFinalizer(() =>

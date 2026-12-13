@@ -773,7 +773,7 @@ const workspaceInvitationRoutes: ReadonlyArray<DemoRoute> = [
         status: "pending",
         invitedBy: { userId: ownerId, name: DEMO_USER.name },
         createdAt: DateTime.formatIso(now),
-        expiresAt: DateTime.formatIso(DateTime.add(now, { days: 7 })),
+        expiresAt: now.pipe(DateTime.add({ days: 7 }), DateTime.formatIso),
       };
       invitationsState = [created, ...invitationsState];
       return wire(InvitationView, created, 201);

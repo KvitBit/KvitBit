@@ -117,9 +117,9 @@ const probePage = (seq: number, mask: number, watermark: number): ChangeFeedPage
 const resumeAfter = (cursor: string | undefined, mask: number, watermark: number) =>
   cursor === undefined
     ? Effect.succeed(0)
-    : Effect.mapError(
-        Effect.fromOption(decodeCursor(cursor, mask, watermark)),
-        () => cursorMismatch,
+    : decodeCursor(cursor, mask, watermark).pipe(
+        Effect.fromOption,
+        Effect.mapError(() => cursorMismatch),
       );
 
 /** Bit `i` stands for `SYNC_COLLECTIONS[i]`. */

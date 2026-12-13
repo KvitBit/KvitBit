@@ -751,10 +751,9 @@ describe("Effect MailRelay (GCS archive + Resend HTTPS)", () => {
   test("builds hash-prefixed searchable GCS archive paths and sanitizes RFC 2047 CRLF injection", () => {
     const fp = computeDeliveryFingerprint(sampleMessage);
     const prefix = buildArchivePrefix(fp);
-    const objectName = buildArchiveObjectName(
-      DateTime.toDateUtc(DateTime.makeUnsafe("2026-11-27T12:34:56.789Z")),
-      fp,
-      "abcdef123456",
+    const objectName = DateTime.makeUnsafe("2026-11-27T12:34:56.789Z").pipe(
+      DateTime.toDateUtc,
+      buildArchiveObjectName(fp, "abcdef123456"),
     );
     expect(objectName).toStartWith(prefix);
     expect(objectName).toMatch(inboundByHashPattern);

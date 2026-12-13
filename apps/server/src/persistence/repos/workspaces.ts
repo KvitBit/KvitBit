@@ -477,22 +477,24 @@ const missedMemberCas = (
   userId: UserId,
   id: string,
 ) =>
-  Effect.flatMap(
-    unavailable(
-      sql<{ revision: number }>`
+  sql<{
+    revision: number;
+  }>`
               select revision from memberships
               where workspace_id = ${workspaceId} and user_id = ${userId}
-            `,
+            `.pipe(
+    unavailable,
+    Effect.flatMap(
+      (rows): Effect.Effect<never, NotFound | Conflict> =>
+        rows[0] !== undefined
+          ? Effect.fail(
+              Conflict.make({
+                reason: "revision_changed",
+                currentRevision: Number(rows[0].revision),
+              }),
+            )
+          : Effect.fail(NotFound.make({ entity: "Member", id })),
     ),
-    (rows): Effect.Effect<never, NotFound | Conflict> =>
-      rows[0] !== undefined
-        ? Effect.fail(
-            Conflict.make({
-              reason: "revision_changed",
-              currentRevision: Number(rows[0].revision),
-            }),
-          )
-        : Effect.fail(NotFound.make({ entity: "Member", id })),
   );
 
 const membershipOperations = (
@@ -513,49 +515,45 @@ const membershipOperations = (
 
   return {
     findMembership: Effect.fn("WorkspacesRepo.findMembership")((workspaceId, userId) =>
-      Effect.map(
-        unavailable(
-          sql<DbRow>`
+      sql<DbRow>`
                 select ${sql.unsafe(MEMBERSHIP_SELECT)} from memberships
                 where workspace_id = ${workspaceId} and user_id = ${userId} and removed_at is null
-              `,
+              `.pipe(
+        unavailable,
+        Effect.map((rows) =>
+          rows[0] === undefined ? Option.none() : Option.some(decodeMembership(rows[0])),
         ),
-        (rows) => (rows[0] === undefined ? Option.none() : Option.some(decodeMembership(rows[0]))),
       ),
     ),
     findMembershipRecord: Effect.fn("WorkspacesRepo.findMembershipRecord")((workspaceId, userId) =>
-      Effect.map(
-        unavailable(
-          sql<DbRow>`
+      sql<DbRow>`
                 select ${sql.unsafe(MEMBERSHIP_SELECT)} from memberships
                 where workspace_id = ${workspaceId} and user_id = ${userId}
-              `,
+              `.pipe(
+        unavailable,
+        Effect.map((rows) =>
+          rows[0] === undefined ? Option.none() : Option.some(decodeMembership(rows[0])),
         ),
-        (rows) => (rows[0] === undefined ? Option.none() : Option.some(decodeMembership(rows[0]))),
       ),
     ),
     listMembers: Effect.fn("WorkspacesRepo.listMembers")((workspaceId) =>
-      Effect.map(
-        unavailable(
-          sql<DbRow>`
+      sql<DbRow>`
                 select ${sql.unsafe(MEMBERSHIP_SELECT)} from memberships
                 where workspace_id = ${workspaceId} and removed_at is null
                 order by joined_at asc, user_id asc
-              `,
-        ),
-        (rows) => Arr.map(rows, decodeMembership),
+              `.pipe(
+        unavailable,
+        Effect.map((rows) => Arr.map(rows, decodeMembership)),
       ),
     ),
     listMembershipsOfUser: Effect.fn("WorkspacesRepo.listMembershipsOfUser")((userId) =>
-      Effect.map(
-        unavailable(
-          sql<DbRow>`
+      sql<DbRow>`
                 select ${sql.unsafe(MEMBERSHIP_SELECT)} from memberships
                 where user_id = ${userId} and removed_at is null
                 order by joined_at asc, workspace_id asc
-              `,
-        ),
-        (rows) => Arr.map(rows, decodeMembership),
+              `.pipe(
+        unavailable,
+        Effect.map((rows) => Arr.map(rows, decodeMembership)),
       ),
     ),
     insertMembership: Effect.fn("WorkspacesRepo.insertMembership")((row) =>
@@ -621,15 +619,15 @@ const slugAliasOperations = (
   );
   return {
     findSlugAlias: Effect.fn("WorkspacesRepo.findSlugAlias")((slug) =>
-      Effect.map(
-        unavailable(
-          sql<DbRow>`
+      sql<DbRow>`
                 select slug, workspace_id, ${sql.unsafe(col.instant("expires_at"))}
                 from workspace_slug_aliases
                 where slug = ${slug}
-              `,
+              `.pipe(
+        unavailable,
+        Effect.map((rows) =>
+          rows[0] === undefined ? Option.none() : Option.some(decodeSlugAlias(rows[0])),
         ),
-        (rows) => (rows[0] === undefined ? Option.none() : Option.some(decodeSlugAlias(rows[0]))),
       ),
     ),
     removeSlugAlias: Effect.fn("WorkspacesRepo.removeSlugAlias")(function* (row) {

@@ -31,8 +31,9 @@ const hostProp = (element: Element | null, name: string) => {
 const query = (selector: string) => root.container().querySelector(selector);
 const call = (element: Element | null, handler: string, ...args: ReadonlyArray<unknown>) =>
   act(() => {
-    const fn = Option.getOrThrow(
-      Option.filter(Option.some(hostProp(element, handler)), Predicate.isFunction),
+    const fn = Option.some(hostProp(element, handler)).pipe(
+      Option.filter(Predicate.isFunction),
+      Option.getOrThrow,
     );
     Reflect.apply(fn, undefined, args);
   });

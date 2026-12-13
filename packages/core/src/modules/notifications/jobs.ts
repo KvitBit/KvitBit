@@ -35,9 +35,8 @@ export class StartedAlertJobs extends Context.Service<
   Ref.Ref<ReadonlyArray<StartedAlertJob>>
 >()("@kvitbit/core/modules/notifications/jobs/StartedAlertJobs") {}
 
-export const AlertJobsMemory: Layer.Layer<AlertJobs | StartedAlertJobs> = Layer.effect(
-  AlertJobs,
-  Effect.map(StartedAlertJobs, (started) =>
+export const AlertJobsMemory: Layer.Layer<AlertJobs | StartedAlertJobs> = StartedAlertJobs.pipe(
+  Effect.map((started) =>
     AlertJobs.of({
       startFanout: Effect.fn("AlertJobs.startFanout")((workspaceId, id) =>
         Ref.update(started, (all) => [...all, { _tag: "Fanout" as const, workspaceId, id }]),
@@ -47,6 +46,6 @@ export const AlertJobsMemory: Layer.Layer<AlertJobs | StartedAlertJobs> = Layer.
       ),
     }),
   ),
-).pipe(
+  Layer.effect(AlertJobs),
   Layer.provideMerge(Layer.effect(StartedAlertJobs, Ref.make<ReadonlyArray<StartedAlertJob>>([]))),
 );

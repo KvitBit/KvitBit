@@ -39,7 +39,10 @@ const roundAt = (value: BigDecimal.BigDecimal, scale: number): BigDecimal.BigDec
 
 /** Division by a divisor the caller knows is non-zero (100 + rate, fx quantity >= 1). */
 const divide = (a: BigDecimal.BigDecimal, b: BigDecimal.BigDecimal): BigDecimal.BigDecimal =>
-  Option.getOrElse(BigDecimal.divide(a, b), () => ZERO);
+  a.pipe(
+    BigDecimal.divide(b),
+    Option.getOrElse(() => ZERO),
+  );
 
 // --- Rates ---------------------------------------------------------------------------------------
 
@@ -172,7 +175,7 @@ const lineAmounts = (
   const discount = line.discountPercent ?? ZERO;
   const factor = divide(BigDecimal.subtract(HUNDRED, discount), HUNDRED);
   const signed = input.kind === "credit_note" ? BigDecimal.negate(line.quantity) : line.quantity;
-  const amount = BigDecimal.multiply(BigDecimal.multiply(signed, line.unitPrice), factor);
+  const amount = signed.pipe(BigDecimal.multiply(line.unitPrice), BigDecimal.multiply(factor));
   if (input.pricesIncludeVat) {
     const vat = divide(BigDecimal.multiply(amount, rate), BigDecimal.sum(HUNDRED, rate));
     return {
@@ -270,7 +273,7 @@ const calculateBreakdown = (
   fx: FxRate | null,
 ): VatBreakdown => {
   const money = (amount: BigDecimal.BigDecimal): Money =>
-    MoneyMath.make(BigDecimal.normalize(amount), input.currency);
+    amount.pipe(BigDecimal.normalize, MoneyMath.make(input.currency));
   const net = BigDecimal.sumAll(Arr.map(buckets, (b) => b.base));
   const vat = BigDecimal.sumAll(Arr.map(buckets, (b) => b.vat));
   const exact = BigDecimal.sum(net, vat);
@@ -278,15 +281,15 @@ const calculateBreakdown = (
   const vatCzk =
     fx === null
       ? null
-      : MoneyMath.make(
-          BigDecimal.normalize(BigDecimal.sumAll(Arr.map(buckets, (b) => b.vatCzk ?? ZERO))),
-          CurrencyCode.make("CZK"),
+      : BigDecimal.sumAll(Arr.map(buckets, (b) => b.vatCzk ?? ZERO)).pipe(
+          BigDecimal.normalize,
+          MoneyMath.make(CurrencyCode.make("CZK")),
         );
   return {
     buckets,
     net: money(net),
     vat: money(vat),
-    roundingAdjustment: money(BigDecimal.subtract(toPay, exact)),
+    roundingAdjustment: toPay.pipe(BigDecimal.subtract(exact), money),
     gross: money(toPay),
     vatCzk,
   };

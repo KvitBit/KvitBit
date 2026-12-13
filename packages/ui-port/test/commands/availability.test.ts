@@ -25,7 +25,7 @@ import {
 } from "./support";
 
 const stateOf = (id: CommandId, context: PaletteContext) =>
-  availability(Option.getOrThrow(commandSpec(id)), context)._tag;
+  commandSpec(id).pipe(Option.getOrThrow, availability(context))._tag;
 
 const visible = (context: PaletteContext) =>
   new Set(Arr.map(commandEntries(context), (entry) => Str.slice(4)(entry.key)));

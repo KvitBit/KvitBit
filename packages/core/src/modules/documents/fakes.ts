@@ -87,56 +87,61 @@ const fixtures = Layer.effect(
   }),
 );
 
-const renderer = Layer.effect(
-  DocumentRenderer,
-  Effect.map(DocumentFixtures, (f) =>
+const renderer = DocumentFixtures.pipe(
+  Effect.map((f) =>
     DocumentRenderer.of({
       render: Effect.fn("DocumentRenderer.render")((view, options) =>
-        Effect.as(
-          Ref.update(f.renders, (all) => [...all, { view, options }]),
-          fakePdfBytes(view, options),
+        f.renders.pipe(
+          Ref.update((all) => [...all, { view, options }]),
+          Effect.as(fakePdfBytes(view, options)),
         ),
       ),
     }),
   ),
+  Layer.effect(DocumentRenderer),
 );
 
 const ports = Layer.mergeAll(
-  Layer.effect(
-    DocumentContacts,
-    Effect.map(DocumentFixtures, (f) =>
+  DocumentFixtures.pipe(
+    Effect.map((f) =>
       DocumentContacts.of({
         forDocument: Effect.fn("DocumentContacts.forDocument")(
           (workspaceId: WorkspaceId, id: ContactId) =>
-            Effect.flatMap(Ref.get(f.contacts), (all) => {
-              const found = all.get(key(workspaceId, id));
-              return found !== undefined
-                ? Effect.succeed(found)
-                : Effect.fail(NotFound.make({ entity: "Contact", id }));
-            }),
+            f.contacts.pipe(
+              Ref.get,
+              Effect.flatMap((all) => {
+                const found = all.get(key(workspaceId, id));
+                return found !== undefined
+                  ? Effect.succeed(found)
+                  : Effect.fail(NotFound.make({ entity: "Contact", id }));
+              }),
+            ),
         ),
       }),
     ),
+    Layer.effect(DocumentContacts),
   ),
-  Layer.effect(
-    DocumentPriceList,
-    Effect.map(DocumentFixtures, (f) =>
+  DocumentFixtures.pipe(
+    Effect.map((f) =>
       DocumentPriceList.of({
         forLine: Effect.fn("DocumentPriceList.forLine")(
           (workspaceId: WorkspaceId, id: PriceListItemId) =>
-            Effect.flatMap(Ref.get(f.items), (all) => {
-              const found = all.get(key(workspaceId, id));
-              return found !== undefined
-                ? Effect.succeed(found)
-                : Effect.fail(NotFound.make({ entity: "PriceListItem", id }));
-            }),
+            f.items.pipe(
+              Ref.get,
+              Effect.flatMap((all) => {
+                const found = all.get(key(workspaceId, id));
+                return found !== undefined
+                  ? Effect.succeed(found)
+                  : Effect.fail(NotFound.make({ entity: "PriceListItem", id }));
+              }),
+            ),
         ),
       }),
     ),
+    Layer.effect(DocumentPriceList),
   ),
-  Layer.effect(
-    DocumentIssuers,
-    Effect.map(DocumentFixtures, (f) =>
+  DocumentFixtures.pipe(
+    Effect.map((f) =>
       DocumentIssuers.of({
         // As agreed in #418: only the current Member/System caller's Workspace is visible.
         forDocument: Effect.fn("DocumentIssuers.forDocument")(function* (
@@ -153,6 +158,7 @@ const ports = Layer.mergeAll(
         }),
       }),
     ),
+    Layer.effect(DocumentIssuers),
   ),
   renderer,
 );

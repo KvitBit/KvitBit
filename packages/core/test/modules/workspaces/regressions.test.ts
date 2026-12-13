@@ -166,10 +166,9 @@ describe("bank accounts", () => {
     const ws = yield* W;
     const s = yield* seed();
     const save = (input: (typeof BankAccountFields)["Encoded"]) =>
-      Effect.flatMap(
-        as(s.admin)(ws.saveBankAccount(s.admin, BankAccountInput.make(input))),
-        bankAccountView,
-      );
+      ws
+        .saveBankAccount(s.admin, BankAccountInput.make(input))
+        .pipe(as(s.admin), Effect.flatMap(bankAccountView));
     const remove = (id: BankAccountId, replacement?: BankAccountId, expectedRevision = 1) =>
       as(s.admin)(ws.removeBankAccount(s.admin, id, replacement, expectedRevision));
     return { ws, s, save, remove };
@@ -252,22 +251,19 @@ describe("bank accounts", () => {
         const { ws, s, save } = yield* setup;
         const a = yield* save({ iban: IBAN_CZ, currency: "CZK" });
         const edit = (name: string, expectedRevision: number, k?: string) =>
-          Effect.flatMap(
-            as(s.admin)(
-              ws.saveBankAccount(
-                s.admin,
-                BankAccountInput.make({
-                  id: a.id,
-                  expectedRevision,
-                  iban: IBAN_CZ,
-                  currency: "CZK",
-                  name,
-                }),
-                k === undefined ? undefined : key(k),
-              ),
-            ),
-            bankAccountView,
-          );
+          ws
+            .saveBankAccount(
+              s.admin,
+              BankAccountInput.make({
+                id: a.id,
+                expectedRevision,
+                iban: IBAN_CZ,
+                currency: "CZK",
+                name,
+              }),
+              k === undefined ? undefined : key(k),
+            )
+            .pipe(as(s.admin), Effect.flatMap(bankAccountView));
         const first = yield* edit("První", a.revision, "k1");
         const second = yield* edit("Druhý", first.revision);
         const repeated = yield* edit("První", second.revision, "k1");
@@ -380,8 +376,9 @@ describe("C6: member removal and ownership transfer retries", () => {
         expect(setRoleFailure2).toEqual(NotFound.make({ entity: "Member", id: MEMBER }));
         // Removed members are invisible to reads and to enter.
         const ids = () =>
-          Effect.map(as(s.admin)(ws.members(s.admin)), (all) =>
-            EffectArray.map(all, (m) => m.userId),
+          ws.members(s.admin).pipe(
+            as(s.admin),
+            Effect.map((all) => EffectArray.map(all, (m) => m.userId)),
           );
         const result = yield* ids();
         expect(result).not.toContain(MEMBER);
@@ -574,7 +571,10 @@ describe("J1: a successful start stamps workflowStartedAt for its epoch", () => 
               if (signal === undefined || gate === undefined) {
                 return Effect.die(new Error(`Unexpected invitation epoch ${send.epoch}`));
               }
-              return Effect.andThen(Deferred.succeed(signal, undefined), Deferred.await(gate));
+              return signal.pipe(
+                Deferred.succeed<void>(undefined),
+                Effect.andThen(Deferred.await(gate)),
+              );
             },
           }),
         );
@@ -807,14 +807,12 @@ describe("round 2: stale callers, closed precedence, safe counters, owned chunks
         expected.fill(0xaa, 16);
         // Each chunk is produced lazily when pulled, into the same Buffer.
         const buffer = Buffer.alloc(16);
-        const bytes = Stream.concat(
-          Stream.fromEffect(
-            Effect.sync(() => {
-              buffer.set(first);
-              return buffer;
-            }),
-          ),
-          Stream.fromEffect(Effect.sync(() => buffer.fill(0xaa))),
+        const bytes = Effect.sync(() => {
+          buffer.set(first);
+          return buffer;
+        }).pipe(
+          Stream.fromEffect,
+          Stream.concat(Stream.fromEffect(Effect.sync(() => buffer.fill(170)))),
         );
         const ref = yield* as(s.admin)(
           ws.setBrandingImage(s.admin, "logo", { contentType: "image/png", bytes }),

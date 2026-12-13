@@ -62,8 +62,11 @@ const sha256 = async (text: string) =>
   );
 
 const collect = (stream: Stream.Stream<Uint8Array>) =>
-  Effect.map(Stream.runCollect(stream), (chunks) =>
-    new TextDecoder().decode(Uint8Array.from(EffectArray.flatMap([...chunks], (c) => [...c]))),
+  stream.pipe(
+    Stream.runCollect,
+    Effect.map((chunks) =>
+      new TextDecoder().decode(Uint8Array.from(EffectArray.flatMap([...chunks], (c) => [...c]))),
+    ),
   );
 
 const czk = (amount: string) =>

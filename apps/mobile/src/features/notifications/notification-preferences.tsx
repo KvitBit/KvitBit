@@ -69,16 +69,14 @@ export function NotificationPreferencesView(props: {
 
 /** Email toggle as the switches show it; a missing cell reads as on. */
 const emailEnabledIn = (rows: ReadonlyArray<PreferenceRow>, topic: AlertTopic): boolean =>
-  Option.getOrElse(
-    Option.flatMap(
-      Arr.findFirst(rows, (r) => r.topic === topic),
-      (row) =>
-        Option.map(
-          Arr.findFirst(row.cells, (c) => c.channel === "email"),
-          (c) => c.enabled,
-        ),
+  Arr.findFirst(rows, (r) => r.topic === topic).pipe(
+    Option.flatMap((row) =>
+      Option.map(
+        Arr.findFirst(row.cells, (c) => c.channel === "email"),
+        (c) => c.enabled,
+      ),
     ),
-    () => true,
+    Option.getOrElse(() => true),
   );
 
 /** One owner for both sections, so a digest PATCH carries the live email toggle. */

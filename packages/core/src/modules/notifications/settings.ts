@@ -69,10 +69,11 @@ const localInstant = (
 const localDay = (iso: string, timeZone: string, offset: number) => {
   const parts = DateTime.toParts(zoned(iso, timeZone));
   // Calendar arithmetic on a UTC date of the local day avoids DST in the step itself.
-  const day = DateTime.toPartsUtc(
-    DateTime.add(DateTime.makeUnsafe({ year: parts.year, month: parts.month, day: parts.day }), {
+  const day = DateTime.makeUnsafe({ year: parts.year, month: parts.month, day: parts.day }).pipe(
+    DateTime.add({
       days: offset,
     }),
+    DateTime.toPartsUtc,
   );
   return { year: day.year, month: day.month, day: day.day };
 };

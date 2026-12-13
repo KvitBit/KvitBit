@@ -1226,7 +1226,7 @@ export const validateServerRuntimeEnv: {
 } = Fn.dual((args) => Predicate.isObject(args[0]), validateServerRuntimeEnvImpl);
 
 const optionalEnvString = (name: string): Effect.Effect<string | undefined, Config.ConfigError> =>
-  Effect.map(Config.option(Config.String(name)), Option.getOrUndefined);
+  Config.String(name).pipe(Config.option, Effect.map(Option.getOrUndefined));
 
 const redactOptional = (value: string | undefined): Redacted.Redacted<string> | undefined =>
   value === undefined ? undefined : Redacted.make(value);
@@ -1346,7 +1346,7 @@ export const loadEdgeConfig = Effect.gen(function* () {
   const env = yield* loadKvitbitEnv;
   const provider = yield* optionalEnvString("KVITBIT_EDGE_PROVIDER");
   const secret = yield* Config.option(Config.Redacted("KVITBIT_EDGE_ORIGIN_SECRET"));
-  const originSecret = Option.getOrUndefined(Option.map(secret, Redacted.value));
+  const originSecret = secret.pipe(Option.map(Redacted.value), Option.getOrUndefined);
   return yield* liftValidation(resolveEdgeConfig(env, { provider, originSecret }));
 });
 
@@ -1357,8 +1357,9 @@ export const loadBotProtectionConfig: Effect.Effect<
 > = Effect.gen(function* () {
   const env = yield* loadKvitbitEnv;
   const mode = yield* optionalEnvString("KVITBIT_BOT_PROTECTION_MODE");
-  const hmacKey = yield* Effect.map(Config.option(Config.Redacted("ALTCHA_HMAC_KEY")), (opt) =>
-    Option.getOrUndefined(Option.map(opt, Redacted.value)),
+  const hmacKey = yield* Config.Redacted("ALTCHA_HMAC_KEY").pipe(
+    Config.option,
+    Effect.map((opt) => opt.pipe(Option.map(Redacted.value), Option.getOrUndefined)),
   );
   return yield* liftValidation(resolveBotProtectionConfig(env, { mode, hmacKey }));
 });
@@ -1432,9 +1433,9 @@ const definedEnvRecord = (
 export const makeRuntimeEnvLayer = (
   env: Readonly<Record<string, string | undefined>>,
 ): Layer.Layer<RuntimeEnv> =>
-  Layer.merge(
-    ConfigProvider.layer(ConfigProvider.fromEnv({ env: definedEnvRecord(env) })),
-    Layer.succeed(RuntimeEnv, env),
+  ConfigProvider.fromEnv({ env: definedEnvRecord(env) }).pipe(
+    ConfigProvider.layer,
+    Layer.merge(Layer.succeed(RuntimeEnv, env)),
   );
 
 /** Composes primary and fallback env sources while preserving exact keys and unified values. */
@@ -1443,9 +1444,9 @@ const composeRuntimeEnvLayersImpl = (
   fallback: Readonly<Record<string, string | undefined>>,
 ): Layer.Layer<RuntimeEnv> => {
   const merged = mergeRuntimeEnvSources(primary, fallback);
-  return Layer.merge(
-    ConfigProvider.layer(ConfigProvider.fromEnv({ env: definedEnvRecord(merged) })),
-    Layer.succeed(RuntimeEnv, merged),
+  return ConfigProvider.fromEnv({ env: definedEnvRecord(merged) }).pipe(
+    ConfigProvider.layer,
+    Layer.merge(Layer.succeed(RuntimeEnv, merged)),
   );
 };
 

@@ -49,7 +49,7 @@ const makeStorageWakeup = Effect.gen(function* () {
   const arm = Effect.fn("StorageWakeup.arm")(function* (delayMs: Option.Option<number>) {
     if (Option.isNone(delayMs)) return yield* FiberHandle.clear(timer);
     const delay = Duration.millis(Math.max(MIN_WAKEUP_DELAY_MS, delayMs.value));
-    yield* FiberHandle.run(timer, Effect.delay(fire, delay));
+    yield* fire.pipe(Effect.delay(delay), FiberHandle.run(timer));
   });
   const bindPoll = Effect.fn("StorageWakeup.bindPoll")(function* (effect: Effect.Effect<void>) {
     yield* Deferred.succeed(poll, effect);
@@ -76,7 +76,7 @@ export const StorageWakeupPollLive: Layer.Layer<never, never, StorageWakeup | Sh
       const sharding = yield* Sharding.Sharding;
       const wakeup = yield* StorageWakeup;
       yield* wakeup.bindPoll(sharding.pollStorage);
-      yield* Effect.forkScoped(Effect.delay(sharding.pollStorage, CATCH_UP_POLL_DELAY));
+      yield* sharding.pollStorage.pipe(Effect.delay(CATCH_UP_POLL_DELAY), Effect.forkScoped);
     }),
   );
 

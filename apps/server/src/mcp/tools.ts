@@ -363,17 +363,20 @@ const requireActions = (
   });
 
 const collectAllBytes = (stream: Stream.Stream<Uint8Array>): Effect.Effect<Uint8Array> =>
-  Effect.map(Stream.runCollect(stream), (chunks) => {
-    let total = 0;
-    for (const c of chunks) total += c.byteLength;
-    const merged = new Uint8Array(total);
-    let offset = 0;
-    for (const c of chunks) {
-      merged.set(c, offset);
-      offset += c.byteLength;
-    }
-    return merged;
-  });
+  stream.pipe(
+    Stream.runCollect,
+    Effect.map((chunks) => {
+      let total = 0;
+      for (const c of chunks) total += c.byteLength;
+      const merged = new Uint8Array(total);
+      let offset = 0;
+      for (const c of chunks) {
+        merged.set(c, offset);
+        offset += c.byteLength;
+      }
+      return merged;
+    }),
+  );
 
 export type McpToolServices =
   | McpConfig

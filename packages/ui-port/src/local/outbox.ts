@@ -182,8 +182,9 @@ const nextWakeAt = (outbox: Outbox): Option.Option<number> =>
   Arr.reduce(heads(outbox), Option.none<number>(), (wake, intent) => {
     const state = intent.state;
     if (state._tag !== "Backoff") return wake;
-    return Option.some(
-      Option.match(wake, { onNone: () => state.until, onSome: (at) => Math.min(at, state.until) }),
+    return wake.pipe(
+      Option.match({ onNone: () => state.until, onSome: (at) => Math.min(at, state.until) }),
+      Option.some,
     );
   });
 

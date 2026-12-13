@@ -258,7 +258,10 @@ export const makeRecurringIssuance = Effect.gen(function* () {
   const pendingSends: RecurringIssuance["Service"]["pendingSends"] = Effect.fn("pendingSends")(
     function* (olderThanMillis) {
       const now = yield* DateTime.now;
-      const before = DateTime.formatIso(DateTime.subtract(now, { milliseconds: olderThanMillis }));
+      const before = now.pipe(
+        DateTime.subtract({ milliseconds: olderThanMillis }),
+        DateTime.formatIso,
+      );
       const rows = yield* store.transaction(repo.pendingSendRuns(before));
       return EffectArray.map(rows, (row) => ({
         workspaceId: row.workspaceId,

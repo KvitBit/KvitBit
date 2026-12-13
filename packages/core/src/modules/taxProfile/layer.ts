@@ -21,7 +21,7 @@ export const makeTaxProfiles = Effect.gen(function* () {
     Context.add(WorkspacesRepo, workspaces),
   );
   const run = <A, E>(effect: Effect.Effect<A, E, Services>) =>
-    orUnavailable(Effect.provide(effect, context));
+    effect.pipe(Effect.provide(context), orUnavailable);
   return TaxProfiles.of({
     defaults: Effect.fn("TaxProfiles.defaults")((caller) => run(defaults(caller))),
     get: Effect.fn("TaxProfiles.get")((caller) => run(get(caller))),

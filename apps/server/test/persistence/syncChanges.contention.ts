@@ -104,21 +104,17 @@ describe.skipIf(adminUrl === undefined)("change log on Postgres", () => {
   // The runtime connects to the new database, so it first runs after `create database`.
   beforeAll(
     () =>
-      Effect.runPromise(
-        Effect.andThen(
-          onAdmin(`create database "${dbName}"`),
-          Effect.promise(() => runtime.runPromise(migrate)),
-        ),
+      onAdmin(`create database "${dbName}"`).pipe(
+        Effect.andThen(Effect.promise(() => runtime.runPromise(migrate))),
+        Effect.runPromise,
       ),
     60_000,
   );
 
   afterAll(() =>
-    Effect.runPromise(
-      Effect.andThen(
-        Effect.promise(() => runtime.dispose()),
-        onAdmin(`drop database if exists "${dbName}" with (force)`),
-      ),
+    Effect.promise(() => runtime.dispose()).pipe(
+      Effect.andThen(onAdmin(`drop database if exists "${dbName}" with (force)`)),
+      Effect.runPromise,
     ),
   );
 

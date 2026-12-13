@@ -46,8 +46,9 @@ const loadSample = async (code: string) => {
   return Effect.runPromise(Schema.decodeUnknownEffect(VerifyModule)({ ...exports }));
 };
 
-const nowSeconds = Effect.runSync(
-  Effect.map(Clock.currentTimeMillis, (ms) => String(Math.floor(ms / 1000))),
+const nowSeconds = Clock.currentTimeMillis.pipe(
+  Effect.map((ms) => String(Math.floor(ms / 1000))),
+  Effect.runSync,
 );
 const body = '{"eventId":"e1","topic":"webhook.test","name":"Šárka €"}';
 
@@ -68,7 +69,10 @@ describe("webhook signing parity", () => {
 
   test("the guide's sample verifies a real signature and rejects tampering", async () => {
     expect(Option.isSome(sample)).toBe(true);
-    const { verifyKvitbitWebhook: verify } = await loadSample(Option.getOrElse(sample, () => ""));
+    const { verifyKvitbitWebhook: verify } = await sample.pipe(
+      Option.getOrElse(() => ""),
+      loadSample,
+    );
     const secret = await Effect.runPromise(generateWebhookSecret);
     const headers = await sign(secret, nowSeconds);
     expect(verify(body, headers, secret)).toBe(true);

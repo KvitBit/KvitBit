@@ -288,7 +288,7 @@ describe("cron layers on the memory runner", () => {
 
   test("selfHostedRunnerLayer runs as a DML-only role after deploy migrations (S5)", async () => {
     const pglite = PgliteClient.layer().pipe(Layer.orDie);
-    const fired = await firesOnPglite(Layer.provideMerge(runtimeRoleSql, pglite).pipe(Layer.orDie));
+    const fired = await runtimeRoleSql.pipe(Layer.provideMerge(pglite), Layer.orDie, firesOnPglite);
     expect(fired).toBe(2); // 06:00 and 12:00 UTC
   }, 60_000);
 

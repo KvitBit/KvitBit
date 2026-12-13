@@ -49,9 +49,8 @@ const captureLayer = Layer.effect(
 );
 
 const senderLayer = (enabled: boolean) =>
-  Layer.effect(
-    PushSender,
-    Effect.map(CapturePush, (capture) =>
+  CapturePush.pipe(
+    Effect.map((capture) =>
       PushSender.of({
         enabled,
         transports: { fcm: enabled, webPush: enabled },
@@ -68,6 +67,7 @@ const senderLayer = (enabled: boolean) =>
         }),
       }),
     ),
+    Layer.effect(PushSender),
   );
 
 const cipherLayer = Layer.succeed(

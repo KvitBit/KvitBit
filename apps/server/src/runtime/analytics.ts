@@ -259,6 +259,7 @@ export const makeAnalyticsLayer: {
   ): Layer.Layer<Analytics>;
 } = Fn.dual((args) => args[0] === null || Predicate.isObject(args[0]), makeAnalyticsLayerImpl);
 
-export const AnalyticsLive = Layer.unwrap(
-  Effect.map(PostHogConfig, (settings) => makeAnalyticsLayer(settings)),
+export const AnalyticsLive = PostHogConfig.pipe(
+  Effect.map((settings) => makeAnalyticsLayer(settings)),
+  Layer.unwrap,
 );

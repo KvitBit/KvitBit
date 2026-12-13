@@ -277,62 +277,64 @@ const makeFake = Effect.gen(function* () {
 });
 
 /** In-memory `ReportsSource` serving the rows seeded through `ReportsSourceFake`. */
-export const ReportsSourceMemory: Layer.Layer<ReportsSource | ReportsSourceFake> = Layer.effect(
-  ReportsSource,
-  Effect.map(ReportsSourceFake, (fake): ReportsSourceShape => {
-    const read = Effect.fn("read")(function* <A>(f: (d: ReportsSourceData) => A) {
-      if (yield* Ref.get(fake.unavailable)) {
-        return yield* StoreUnavailable.make({});
-      }
-      const value_1 = yield* Ref.get(fake.data);
-      return f(value_1);
-    });
-    return {
-      recentActivity: (workspaceId, kinds, through, limit) =>
-        read((d) => recentActivityRows(d.activity, workspaceId, kinds, through, limit)),
-      documents: (workspaceId, range) =>
-        read((d) =>
-          EffectArray.filter(
-            d.documents,
-            (row) => row.workspaceId === workspaceId && inRange(row[range.field], range),
+export const ReportsSourceMemory: Layer.Layer<ReportsSource | ReportsSourceFake> =
+  ReportsSourceFake.pipe(
+    Effect.map((fake): ReportsSourceShape => {
+      const read = Effect.fn("read")(function* <A>(f: (d: ReportsSourceData) => A) {
+        if (yield* Ref.get(fake.unavailable)) {
+          return yield* StoreUnavailable.make({});
+        }
+        const value_1 = yield* Ref.get(fake.data);
+        return f(value_1);
+      });
+      return {
+        recentActivity: (workspaceId, kinds, through, limit) =>
+          read((d) => recentActivityRows(d.activity, workspaceId, kinds, through, limit)),
+        documents: (workspaceId, range) =>
+          read((d) =>
+            EffectArray.filter(
+              d.documents,
+              (row) => row.workspaceId === workspaceId && inRange(row[range.field], range),
+            ),
           ),
-        ),
-      openReceivables: (workspaceId) =>
-        read((d) =>
-          EffectArray.filter(
-            d.documents,
-            (row) =>
-              row.workspaceId === workspaceId &&
-              row.status === "issued" &&
-              row.outstanding.value > 0n,
+        openReceivables: (workspaceId) =>
+          read((d) =>
+            EffectArray.filter(
+              d.documents,
+              (row) =>
+                row.workspaceId === workspaceId &&
+                row.status === "issued" &&
+                row.outstanding.value > 0n,
+            ),
           ),
-        ),
-      payments: (workspaceId, range) =>
-        read((d) =>
-          EffectArray.filter(
-            d.payments,
-            (row) => row.workspaceId === workspaceId && inRange(row.paidOn, range),
+        payments: (workspaceId, range) =>
+          read((d) =>
+            EffectArray.filter(
+              d.payments,
+              (row) => row.workspaceId === workspaceId && inRange(row.paidOn, range),
+            ),
           ),
-        ),
-      expenses: (workspaceId, range) =>
-        read((d) =>
-          EffectArray.filter(
-            d.expenses,
-            (row) => row.workspaceId === workspaceId && inRange(row[range.field], range),
+        expenses: (workspaceId, range) =>
+          read((d) =>
+            EffectArray.filter(
+              d.expenses,
+              (row) => row.workspaceId === workspaceId && inRange(row[range.field], range),
+            ),
           ),
-        ),
-      incompleteExpenses: (workspaceId) =>
-        read(
-          (d) =>
-            EffectArray.filter(d.incompleteExpenses, (row) => row.workspaceId === workspaceId)
-              .length,
-        ),
-      taxRegimes: (workspaceId) => read((d) => taxRegimesOf(d.taxRegimes, workspaceId)),
-      taxpayer: (workspaceId) => read((d) => taxpayerOf(d.taxpayers, workspaceId)),
-      taxProfile: (workspaceId) => read((d) => taxProfileOf(d.taxProfiles, workspaceId)),
-    };
-  }),
-).pipe(Layer.provideMerge(Layer.effect(ReportsSourceFake, makeFake)));
+        incompleteExpenses: (workspaceId) =>
+          read(
+            (d) =>
+              EffectArray.filter(d.incompleteExpenses, (row) => row.workspaceId === workspaceId)
+                .length,
+          ),
+        taxRegimes: (workspaceId) => read((d) => taxRegimesOf(d.taxRegimes, workspaceId)),
+        taxpayer: (workspaceId) => read((d) => taxpayerOf(d.taxpayers, workspaceId)),
+        taxProfile: (workspaceId) => read((d) => taxProfileOf(d.taxProfiles, workspaceId)),
+      };
+    }),
+    Layer.effect(ReportsSource),
+    Layer.provideMerge(Layer.effect(ReportsSourceFake, makeFake)),
+  );
 
 const recentActivityRows = (
   activity: ReportsSourceData["activity"],

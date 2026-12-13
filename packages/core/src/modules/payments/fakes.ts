@@ -179,7 +179,10 @@ export const PaymentFakesLive: Layer.Layer<
         PaymentSettings.of({
           autoSendPaymentTaxDocument: Effect.fn("PaymentSettings.autoSendPaymentTaxDocument")(
             (_caller, workspaceId) =>
-              Effect.map(Ref.get(autoSend), (m) => m.get(workspaceId) ?? false),
+              autoSend.pipe(
+                Ref.get,
+                Effect.map((m) => m.get(workspaceId) ?? false),
+              ),
           ),
         }),
       ),
@@ -204,20 +207,24 @@ export const PaymentFakesLive: Layer.Layer<
             ).pipe(Effect.asVoid),
           ),
           expense: Effect.fn("PaymentFixtures.expense")((workspaceId, id) =>
-            Effect.map(orDie(expenses.get(workspaceId, id)), (row) => ({
-              revision: row.revision,
-              paid: row.paid,
-              payments: row.payments,
-              settlement: expenseSettlement(row),
-            })),
+            expenses.get(workspaceId, id).pipe(
+              orDie,
+              Effect.map((row) => ({
+                revision: row.revision,
+                paid: row.paid,
+                payments: row.payments,
+                settlement: expenseSettlement(row),
+              })),
+            ),
           ),
           setAutoSend: Effect.fn("PaymentFixtures.setAutoSend")((workspaceId, on) =>
             Ref.update(autoSend, (m) => new Map(m).set(workspaceId, on)),
           ),
           failSends: Effect.fn("PaymentFixtures.failSends")((error) => Ref.set(sendFailure, error)),
           sent: Effect.fn("PaymentFixtures.sent")((workspaceId) =>
-            Effect.map(orDie(deliveries.list(workspaceId)), (rows) =>
-              EffectArray.map(rows, (r) => DocumentId.make(r.documentId)),
+            deliveries.list(workspaceId).pipe(
+              orDie,
+              Effect.map((rows) => EffectArray.map(rows, (r) => DocumentId.make(r.documentId))),
             ),
           ),
         }),

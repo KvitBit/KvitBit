@@ -58,7 +58,7 @@ export const makeAddressBooks = Effect.gen(function* () {
     Context.add(RecurringWakeups, wakeups),
   );
   const run = <A, E>(effect: Effect.Effect<A, E, Services>) =>
-    orUnavailable(Effect.provide(effect, context));
+    effect.pipe(Effect.provide(context), orUnavailable);
   return AddressBooks.of({
     list: Effect.fn("AddressBooks.list")((caller) => run(list(caller))),
     get: Effect.fn("AddressBooks.get")((caller, id) => run(get(caller, id))),
