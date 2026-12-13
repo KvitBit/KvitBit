@@ -409,6 +409,12 @@ Commit verification and digest updates separately from product fixes.
 
 ## Coverage record
 
+- At `e02ad1659` all nine PR checks remain in sync with queued expense
+  and price list edits. The cache replay retains both the online switch
+  for drain steps and the backfill interleavings. Coverage reads share
+  the scope database with record confirmations but leave the outbox and
+  confirmations untouched. The models and PR bounds are unchanged.
+
 - At `3520dd370` the outbox, cache and session models and replays, retention,
   resume and sign-ins remain in sync after merging `15ed5d702`. Both parents'
   covered files remain tracked. The template overlay rechecks availability
