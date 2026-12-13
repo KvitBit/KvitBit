@@ -1,29 +1,9 @@
 import { expect, test } from "bun:test";
-import * as BunServices from "@effect/platform-bun/BunServices";
-import * as Sqlite from "@effect/sql-sqlite-bun/SqliteClient";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
-import * as FileSystem from "effect/FileSystem";
-import * as Reactivity from "effect/reactivity/Reactivity";
-import type * as SqlClient from "effect/sql/SqlClient";
+import { database } from "../testing/sqlite";
 import { initialize, scopeKey, statement, storageFailure, transaction } from "./sqlite-store";
-
-const database = <E>(
-  exercise: (a: SqlClient.SqlClient, b: SqlClient.SqlClient) => Effect.Effect<void, E>,
-) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
-    const directory = yield* fs.makeTempDirectoryScoped();
-    const open = Sqlite.make({
-      filename: `${directory}/test.sqlite`,
-      busyTimeout: 250,
-      disableWAL: true,
-    });
-    const a = yield* open;
-    const b = yield* open;
-    yield* exercise(a, b);
-  }).pipe(Effect.scoped, Effect.provide([BunServices.layer, Reactivity.layer]), Effect.runPromise);
 
 test("concurrent upgrades, isolated scope keys and idempotent opens", () =>
   database(
@@ -40,6 +20,33 @@ test("concurrent upgrades, isolated scope keys and idempotent opens", () =>
       yield* first({ _tag: "Account", userId: "a:b" });
       const count = yield* b`SELECT count(*) AS n FROM local_scope`;
       expect(count).toEqual([{ n: 2 }]);
+    }),
+  ));
+
+test("the writer reserves the lock before its first statement and queues other opens", () =>
+  database(
+    Effect.fnUntraced(function* (a, b) {
+      yield* initialize(a);
+      yield* initialize(b);
+      const ready = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      const holding = yield* Deferred.succeed(ready, undefined).pipe(
+        Effect.andThen(Deferred.await(release)),
+        transaction(a),
+        Effect.forkChild,
+      );
+      yield* Deferred.await(ready);
+      const busy = yield* b`BEGIN IMMEDIATE`.pipe(statement, Effect.flip);
+      expect(busy._tag).toBe("StorageAborted");
+      const queued = yield* Effect.void.pipe(
+        transaction(b),
+        Effect.forkChild({ startImmediately: true }),
+      );
+      // Outlast SQLite's busy timeout. Only the JS writer queue can wait this long.
+      yield* Effect.sleep(400);
+      yield* Deferred.succeed(release, undefined);
+      yield* Fiber.join(holding);
+      yield* Fiber.join(queued);
     }),
   ));
 

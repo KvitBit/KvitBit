@@ -1,17 +1,22 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { withPlugins, XML } from "expo/config-plugins";
-import app from "../app.json" with { type: "json" };
+import * as ChildProcess from "effect/process/ChildProcess";
+import { XML } from "expo/config-plugins";
+import { runReleaseProcess } from "./release-process.testkit";
 
 test("Android backup and device transfer keep SecureStore and SQLite files local", async () => {
-  expect(app.expo.plugins).toContain("expo-secure-store");
-  const { manifest } = withPlugins(
-    { ...app.expo, _internal: { projectRoot: join(import.meta.dir, "..") } },
-    ["expo-secure-store"],
-  ).mods.android;
-  const application = { $: { "android:name": ".MainApplication" } };
-  await manifest({ modRequest: {}, modResults: { manifest: { application: [application] } } });
+  const result = await runReleaseProcess(
+    ChildProcess.make(
+      "node",
+      [require.resolve("expo/bin/cli"), "config", "--type", "introspect", "--json"],
+      { cwd: join(import.meta.dir, "..") },
+    ),
+  );
+  expect(result.exitCode).toBe(0);
+  const config = result.stdout.toString();
+  const [application] =
+    JSON.parse(config)._internal.modResults.android.manifest.manifest.application;
   const root = dirname(require.resolve("expo-secure-store/package.json"));
   const readRules = (attribute) => {
     const reference = application.$[attribute];
@@ -33,4 +38,4 @@ test("Android backup and device transfer keep SecureStore and SQLite files local
       exclude: [{ $: { domain: "sharedpref", path: "SecureStore" } }],
     });
   }
-});
+}, 30_000);
