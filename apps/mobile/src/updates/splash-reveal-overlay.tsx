@@ -29,6 +29,7 @@ import {
   type LayoutChangeEvent,
   Platform,
   StyleSheet,
+  useWindowDimensions,
   View,
 } from "react-native";
 import Svg, { ClipPath, Defs, G, Path, Rect } from "react-native-svg";
@@ -471,7 +472,21 @@ const SceneSeams = (props: SceneProps & { readonly paint: RevealPaint }) => {
   );
 };
 
+// Android RNSVG rasterizes its entire view into a new bitmap on every redraw.
+// Target 1.5 pixels per dp for the moving surface. Equal whole-pixel insets keep
+// the centered bitmap aligned when Yoga rounds its edges to physical pixels.
+const rasterSize = (size: number, density: number) => {
+  if (Platform.OS !== "android" || density <= 1.5) return size;
+  const inset = Math.floor((size * (density - 1.5)) / 2);
+  return size - (2 * inset) / density;
+};
+
 const RevealScene = memo((props: SceneProps) => {
+  const { scale } = useWindowDimensions();
+  const { width, height } = props.layout;
+  const bitmapWidth = rasterSize(width, scale);
+  const bitmapHeight = rasterSize(height, scale);
+  const transform = [{ scaleX: width / bitmapWidth }, { scaleY: height / bitmapHeight }];
   const clipId = `kv-reveal-bit-${Str.replaceAll(":", "")(useId())}`;
   const paint = revealPaint({
     layout: props.layout,
@@ -480,8 +495,13 @@ const RevealScene = memo((props: SceneProps) => {
   });
   return (
     // RNSVG's Svg does not report onLayout on Fabric, so a plain View tells us the scene is mounted.
-    <View style={StyleSheet.absoluteFill} onLayout={props.onLayout}>
-      <Svg width={props.layout.width} height={props.layout.height}>
+    <View style={[StyleSheet.absoluteFill, styles.center, { transform }]} onLayout={props.onLayout}>
+      <Svg
+        width={bitmapWidth}
+        height={bitmapHeight}
+        viewBox={`0 0 ${width} ${height}`}
+        preserveAspectRatio="none"
+      >
         <Defs>
           <ClipPath id={clipId}>
             <Rect

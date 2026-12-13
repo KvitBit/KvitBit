@@ -100,6 +100,12 @@ describe("SplashRevealOverlay", () => {
       await fireLayout(tags("svg").at(-1)?.parentElement ?? undefined);
       expect(events).toEqual(["first-frame"]);
 
+      // At 3x density the animated bitmap has a quarter of the screen pixels,
+      // but every transform still uses the original window coordinates.
+      const surface = tags("svg").at(-1);
+      expect(surface?.getAttribute("width")).toBe("180");
+      expect(surface?.getAttribute("height")).toBe("370");
+      expect(surface?.getAttribute("viewBox")).toBe("0 0 360 740");
       const recorded = record();
       const renders = themeSpy.mock.calls.length;
       // The first frame only stamps time; three steady 16ms frames then start the clock,
