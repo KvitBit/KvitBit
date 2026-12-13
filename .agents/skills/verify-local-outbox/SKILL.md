@@ -412,6 +412,8 @@ Commit verification and digest updates separately from product fixes.
 
 ## Coverage record
 
+- At `1492066e3`, the outbox, cache, session, retention, resume and sign-in models and all three replays remain in sync after merging offline backfill. Revocation clears both query indexes and edit bases. The PR bounds, mutants and replays passed. Reusing the previous key in a disposable copy made `W_Reviewed` diverge at Resolve. The restored replay passed.
+
 - At `fcb8a8541`, the shared review-kind predicate leaves all nine checks in sync. The outbox still requires review for stale server contact and draft edits. A synchronous settings refusal now releases its row so the next edit can drain after reload. The signed-in settings test covers this client behavior. The bounded models, mutants and replays passed. Reusing the previous request key in a disposable copy made `W_Reviewed` diverge at Resolve. The restored replay passed.
 
 - At `d862a495f`, the outbox model and replay were updated for explicit contact and draft review. The cache, session, retention, resume and sign-in models and the cache and session replays remain in sync. The bounded checks, mutants and replays passed. The model now checks invented follower revisions at admission because a later review can replace one before dispatch. In a disposable copy, retaining the old payload in `replaceReviewed` made `W_Reviewed` fail with “review lost payload”. Removing the previous-key check also failed the superseded-decision transaction test. The tests cover the field choices and scope checks outside the model.
