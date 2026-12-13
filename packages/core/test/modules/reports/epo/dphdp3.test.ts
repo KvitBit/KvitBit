@@ -95,27 +95,27 @@ describe("DPHDP3 VAT return", () => {
   });
 
   test("self-assessed purchases land on ř.3, 5, 10 and 12 by supplier and kind", () => {
-    const { xml, errors } = dp3({
+    const { xml, view, errors } = dp3({
       expenses: [
         expense(1, {
           supplier: euSupplier("CZ87654321"),
           buckets: [bucket("reverse_charge", "0", "50000", "0")],
-          selfAssessed: [bucket("standard", "21", "50000", "10500")],
+          selfAssessed: [bucket("reverse_charge", "21", "50000", "10500")],
         }),
         expense(2, {
           supplier: euSupplier("DE123456789"),
           buckets: [bucket("reverse_charge", "0", "1000", "0")],
-          selfAssessed: [bucket("standard", "21", "1000", "210")],
+          selfAssessed: [bucket("reverse_charge", "21", "1000", "210")],
         }),
         expense(3, {
           supplier: euSupplier("DE999999999"),
           buckets: [bucket("exempt_intra_eu_goods", "0", "2000", "0")],
-          selfAssessed: [bucket("standard", "21", "2000", "420")],
+          selfAssessed: [bucket("exempt_intra_eu_goods", "21", "2000", "420")],
         }),
         expense(4, {
           supplier: euSupplier("US123456"),
           buckets: [bucket("reverse_charge", "0", "300", "0")],
-          selfAssessed: [bucket("reduced", "12", "300", "36")],
+          selfAssessed: [bucket("reverse_charge", "12", "300", "36")],
         }),
       ],
     });
@@ -137,6 +137,13 @@ describe("DPHDP3 VAT return", () => {
       od_zdp5: "36",
       odp_sum_nar: "11166",
     });
+    expect(view.dphdp3Rows).toContainEqual({
+      row: 5,
+      record: "Veta1",
+      column: "tax",
+      attribute: "dan_psl23_e",
+      valueCzk: "210",
+    });
     // Self-assessed tax is due and deducted in the same return.
     expect(single(xml)("Veta6")).toEqual({
       dan_zocelk: "11166",
@@ -150,7 +157,7 @@ describe("DPHDP3 VAT return", () => {
         expense(1, {
           supplier: null,
           buckets: [bucket("reverse_charge", "0", "1000", "0")],
-          selfAssessed: [bucket("standard", "21", "1000", "210")],
+          selfAssessed: [bucket("reverse_charge", "21", "1000", "210")],
         }),
       ],
     });
@@ -219,7 +226,7 @@ describe("DPHDP3 VAT return", () => {
         expense(1, {
           supplier: euSupplier("DE123456789"),
           buckets: [bucket("reverse_charge", "0", "1000", "0")],
-          selfAssessed: [bucket("standard", "21", "1000", "210")],
+          selfAssessed: [bucket("reverse_charge", "21", "1000", "210")],
         }),
       ],
     });
@@ -257,7 +264,7 @@ describe("DPHDP3 VAT return", () => {
   });
 
   test("rounds each row half away from zero before adding the totals", () => {
-    const { xml, errors } = dp3({
+    const { xml, view, errors } = dp3({
       documents: [
         document(1, { buckets: [bucket("standard", "21", "2.38", "0.50")] }),
         document(2, { buckets: [bucket("reduced", "12", "4.17", "0.50")] }),
@@ -270,6 +277,14 @@ describe("DPHDP3 VAT return", () => {
       obrat5: "4",
       dan5: "1",
     });
+    expect(EffectArray.map(view.dphdp3Rows ?? [], (f) => [f.row, f.valueCzk])).toEqual([
+      [1, "2"],
+      [1, "1"],
+      [2, "4"],
+      [2, "1"],
+      [62, "2"],
+      [64, "2"],
+    ]);
     // 0.50 + 0.50 is 1.00 unrounded; the rounded rows add to 2.
     expect(record(xml, "Veta6").get("dan_zocelk")).toBe("2");
   });
@@ -279,6 +294,7 @@ describe("DPHDP3 VAT return", () => {
     expect(errors).toEqual([]);
     expect(vety(xml, "Veta1")).toEqual([]);
     expect(vety(xml, "Veta6")).toEqual([]);
+    expect(view.dphdp3Rows).toEqual([]);
     expect(record(xml, "VetaD").get("trans")).toBe("N");
     expect(EffectArray.map(view.warnings, (w) => w.code)).toEqual(["no_activity"]);
   });

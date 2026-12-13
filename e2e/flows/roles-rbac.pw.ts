@@ -19,6 +19,7 @@ import {
   openSignedInContext,
 } from "../helpers/bootstrap";
 import { decodeJson, MemberListSchema } from "../helpers/decode";
+import { openDocumentMenu } from "../helpers/document-menu";
 import { findEmailLink, MailpitClient } from "../helpers/mailpit";
 
 const env = loadE2EEnvironment();
@@ -142,11 +143,7 @@ const openSettings = (page: Page, ws: BootstrappedWorkspace, section: "team" | "
   page.goto(`/w/${ws.slug}/settings/${section}`, { waitUntil: "domcontentloaded" });
 
 const roleButton = (page: Page, name: "Lock" | "Unlock") =>
-  page.getByRole("button", { name, exact: true });
-
-// The server-rendered button is visible before hydration attaches its handler.
-const hydratedButton = (page: Page, name: "Lock" | "Unlock") =>
-  page.locator("ui-button:defined").getByRole("button", { name, exact: true });
+  page.getByTestId(`document-action-${name.toLowerCase()}`);
 
 const openActor = async (browser: Browser, user: BootstrappedUser) => {
   const context = await openSignedInContext(browser, env, user);
@@ -265,7 +262,8 @@ const memberLocksDocumentInUi = async (
   await openDocument(page, scene.ws, doc.id);
   // Writers see document actions; the accountant's empty check below relies on this testid.
   await expect(page.locator('[data-testid^="document-action-"]').first()).toBeVisible();
-  await clickAndAwaitPost(page, `/documents/${doc.id}/lock`, hydratedButton(page, "Lock"));
+  await openDocumentMenu(page);
+  await clickAndAwaitPost(page, `/documents/${doc.id}/lock`, roleButton(page, "Lock"));
   await expect(roleButton(page, "Lock")).toHaveCount(0);
   await expect(roleButton(page, "Unlock")).toHaveCount(0);
 
@@ -302,7 +300,8 @@ const accountantSeesNoLock = async (
 const adminUnlocks = async (scene: Scene, docId: string) => {
   const page = scene.admin.page;
   await openDocument(page, scene.ws, docId);
-  const unlock = hydratedButton(page, "Unlock");
+  await openDocumentMenu(page);
+  const unlock = roleButton(page, "Unlock");
   await expect(unlock).toBeEnabled();
   await unlock.click();
   await page.locator("#unlock-reason").fill("Admin unlock for RBAC flow");
@@ -310,7 +309,8 @@ const adminUnlocks = async (scene: Scene, docId: string) => {
     .locator("#dlg-unlock ui-button:defined")
     .getByRole("button", { name: "Unlock", exact: true });
   await clickAndAwaitPost(page, `/documents/${docId}/unlock`, submit);
-  await expect(hydratedButton(page, "Lock")).toBeVisible();
+  await openDocumentMenu(page);
+  await expect(roleButton(page, "Lock")).toBeVisible();
 };
 
 const adminSeesTeamControls = async (scene: Scene, ids: Ids) => {

@@ -14,7 +14,7 @@ export const taxProfile = {
 
   "settings.taxProfile.taxpayer.title": "Daňovník a predvolené údaje pre podanie",
   "settings.taxProfile.taxpayer.intro":
-    "Ak meno nevyplníte, použije sa meno vašej firmy. Predvolené územné pracovisko a režim výdavkov sa predvyplnia v exporte; finančný úrad v ňom vyberiete vy.",
+    "Ak meno nevyplníte, použije sa meno vašej firmy. Úrad, pracovisko a typ daňovníka sa predvyplnia v daňových exportoch. Pre každé podanie ich môžete zmeniť.",
   "settings.taxProfile.field.firstName": "Meno",
   "settings.taxProfile.field.lastName": "Priezvisko",
   "settings.taxProfile.field.title": "Titul",
@@ -24,7 +24,6 @@ export const taxProfile = {
   "settings.taxProfile.field.birthDateHint": "Len ak rodné číslo nebolo pridelené.",
   "settings.taxProfile.field.office": "Finančný úrad",
   "settings.taxProfile.field.workplace": "Predvolené územné pracovisko",
-  "settings.taxProfile.field.workplaceHint": "4 číslice, napr. 2001.",
   "settings.taxProfile.field.expenseMode": "Predvolený spôsob uplatnenia výdavkov",
   "settings.taxProfile.field.czNace": "Hlavná činnosť (CZ-NACE)",
   "settings.taxProfile.field.czNaceHint": "Až 6 číslic, napr. 62010.",

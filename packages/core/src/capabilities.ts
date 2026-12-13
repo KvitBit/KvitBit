@@ -164,6 +164,7 @@ const corePorts = {
     refresh: "user",
   },
   TaxProfiles: {
+    defaults: "user",
     get: "user",
     save: "user",
   },

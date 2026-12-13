@@ -228,10 +228,10 @@ const Breadcrumbs = ({ ctx }: { readonly ctx: PageContext }): Markup => {
                 ),
                 onSome: (route) => (
                   <a
-                    class="truncate text-on-surface-variant no-underline hover:text-on-surface hover:underline"
+                    class="grid min-h-11 min-w-11 items-center text-on-surface-variant no-underline hover:text-on-surface hover:underline md:min-h-8 md:min-w-8"
                     href={href(route)}
                   >
-                    {label}
+                    <span class="truncate">{label}</span>
                   </a>
                 ),
               })}
@@ -462,7 +462,11 @@ const PublicChrome = ({
   return (
     <div class="@container flex min-h-dvh flex-col" data-slot="public">
       <header class="@container sticky top-0 z-20 flex items-center justify-between gap-2 border-b border-outline-variant bg-[color-mix(in_srgb,var(--md-sys-color-surface)_92%,transparent)] [--kb-gutter:0.75rem] px-safe pt-[calc(0.75rem+var(--kb-inset-top))] pb-3 backdrop-blur-sm @[480px]:gap-3 @[480px]:[--kb-gutter:1rem] @[768px]:[--kb-gutter:1.75rem] @[768px]:pt-[calc(0.875rem+var(--kb-inset-top))] @[768px]:pb-3.5">
-        <a class="inline-flex shrink-0 items-center" href={home} aria-label="Kvitbit">
+        <a
+          class="inline-flex min-h-11 min-w-11 shrink-0 items-center md:min-h-9 md:min-w-9"
+          href={home}
+          aria-label="Kvitbit"
+        >
           <span class="inline-flex @[500px]:hidden" data-slot="brand-mark">
             <Mark size={22} />
           </span>
@@ -470,7 +474,7 @@ const PublicChrome = ({
             <Lockup layout="horizontal" height={22} />
           </span>
         </a>
-        <div class="flex shrink-0 flex-nowrap items-center gap-1.5 @[480px]:gap-2">
+        <div class="flex min-w-0 flex-wrap items-center justify-end gap-1.5 @[480px]:gap-2">
           {[
             ...publicTrigger(model, ctx, send),
             <CompactPrefs
@@ -539,7 +543,13 @@ const PublicChrome = ({
           <Mark size={16} />
           {text(ctx.locale, "rights", { year: Number(Str.slice(0, 4)(ctx.today)) })}
         </span>
-        <nav class={ui.row} aria-label="Legal">
+        <nav
+          class={cn(
+            ui.row,
+            "[&_a]:inline-flex [&_a]:min-h-11 [&_a]:min-w-11 [&_a]:items-center md:[&_a]:min-h-8 md:[&_a]:min-w-8",
+          )}
+          aria-label="Legal"
+        >
           <a href={href({ _tag: "About" })}>{text(ctx.locale, "about")}</a>
           <a href={href({ _tag: "SiteContact" })}>{text(ctx.locale, "contact")}</a>
           <a href={href({ _tag: "Legal", page: "terms" })}>{text(ctx.locale, "terms")}</a>

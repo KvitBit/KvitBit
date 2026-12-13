@@ -177,8 +177,10 @@ export function RemindersSection() {
           offsetsDays: [...stateRef.current.offsets],
         },
       }),
-    onSaved: (value) => {
+    onAcknowledged: (value) => {
       stateRef.current = { ...stateRef.current, revision: value.revision };
+    },
+    onSaved: (value) => {
       remote.set(value);
       setRevision(value.revision);
     },

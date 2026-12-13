@@ -33,6 +33,7 @@ import {
   useAutosave,
   type WriteAdapter,
 } from "../shared/use-autosave";
+import { useConflictReload } from "../shared/use-conflict-reload";
 import { runFeatureEffect } from "../ui-effect";
 import {
   buildPriceListInput,
@@ -504,67 +505,12 @@ function useArchivePriceListItem({
   return handleArchive;
 }
 
-function useReloadPriceListItem({ api, workspaceId, rows, draft }: PriceListMutationContext) {
-  const overlay = useOverlay();
-  const { text } = useI18n();
-  const { itemsRemote } = rows;
-  const { form, savingRef, setSaving, setBannerError, closeEditor, openEdit } = draft;
-  const handleReload = useCallback(
-    () =>
-      runFeatureEffect(
-        Effect.gen(function* () {
-          const editingId = form?.editingId;
-          if (editingId === null || editingId === undefined || savingRef.current) return;
-          savingRef.current = true;
-          setSaving(true);
-          setBannerError(null);
-          const result = yield* Effect.promise(() =>
-            api
-              .store((store) =>
-                reloadPriceListItem({
-                  store,
-                  workspaceId,
-                  editingId,
-                }),
-              )
-              .finally(() => {
-                savingRef.current = false;
-                setSaving(false);
-              }),
-          );
-          if (result._tag === "Err") {
-            overlay.toast(text(describeError(result.error).text));
-            return;
-          }
-          if (result.value === undefined) closeEditor();
-          else openEdit(result.value);
-          itemsRemote.reload();
-        }),
-      ),
-    [
-      api,
-      closeEditor,
-      form?.editingId,
-      itemsRemote,
-      openEdit,
-      overlay,
-      savingRef,
-      setBannerError,
-      setSaving,
-      text,
-      workspaceId,
-    ],
-  );
-
-  return handleReload;
-}
-
 function usePriceListAutosave(ctx: PriceListMutationContext & { readonly writable: boolean }) {
   const { formRef } = ctx.draft;
 
   const adapter = useMemo<WriteAdapter<PriceListFormState | null>>(
     () => ({
-      write: (submitted) => writePriceListUpdate(ctx, submitted),
+      write: (submitted, isCurrent) => writePriceListUpdate(ctx, submitted, isCurrent),
     }),
     [ctx],
   );
@@ -589,6 +535,7 @@ const writePriceListUpdate = Effect.fn("PriceList.autosave")(function* (
     draft,
   }: PriceListMutationContext & { readonly writable: boolean },
   submitted: PriceListFormState | null,
+  isCurrent: () => boolean,
 ): Effect.fn.Return<AutosaveAdapterResult> {
   const itemId = submitted?.editingId ?? null;
   if (!writable || submitted === null || itemId === null) {
@@ -608,10 +555,10 @@ const writePriceListUpdate = Effect.fn("PriceList.autosave")(function* (
   );
   if (result._tag === "Err") {
     const view = describeError(result.error);
-    if (view.issues.length > 0) draft.setServerIssues(view.issues);
+    if (isCurrent() && view.issues.length > 0) draft.setServerIssues(view.issues);
     return autosaveOutcomeFromError(result.error);
   }
-  applySavedPriceListItem(result.value, rows, draft);
+  applySavedPriceListItem(result.value, rows, draft, isCurrent());
   return { _tag: "Confirmed" };
 });
 
@@ -619,12 +566,14 @@ function applySavedPriceListItem(
   value: Parameters<typeof parsePriceListItem>[0],
   { itemsRemote, optimisticRef, setOptimistic }: PriceListMutationContext["rows"],
   { formRef, setForm }: Pick<PriceListMutationContext["draft"], "formRef" | "setForm">,
+  mounted: boolean,
 ) {
   const saved = parsePriceListItem(value);
   if (saved !== null) {
     if (formRef.current !== null && formRef.current.editingId === saved.id) {
       formRef.current = { ...formRef.current, editingRevision: saved.revision };
     }
+    if (!mounted) return;
     setForm((prev) =>
       prev !== null && prev.editingId === saved.id
         ? { ...prev, editingRevision: saved.revision }
@@ -637,7 +586,7 @@ function applySavedPriceListItem(
     setOptimistic(next);
     optimisticRef.current = next;
   }
-  itemsRemote.reload();
+  if (mounted) itemsRemote.reload();
 }
 
 function usePriceListClose(
@@ -698,7 +647,6 @@ export function usePriceList({
   const autosave = usePriceListAutosave({ api, workspaceId, writable, rows, draft });
   const handleSave = useSavePriceListItem({ api, workspaceId, writable, owner, rows, draft });
   const handleArchive = useArchivePriceListItem({ api, workspaceId, includeArchived, rows, draft });
-  const reloadItem = useReloadPriceListItem({ api, workspaceId, rows, draft });
 
   const dirtyRef = useRef(false);
   const { closeEditor, clearPendingClose } = usePriceListClose(draft, autosave, dirtyRef);
@@ -724,10 +672,7 @@ export function usePriceList({
     [autosave, clearPendingClose, draft],
   );
 
-  const handleReload = useCallback(() => {
-    reloadItem();
-    autosave.markReloaded();
-  }, [autosave, reloadItem]);
+  const handleReload = useReloadPriceListItem({ workspaceId, draft, rows, openEdit });
 
   return {
     itemsRemote: rows.itemsRemote,
@@ -737,5 +682,28 @@ export function usePriceList({
     handleSave,
     handleArchive,
     handleReload,
+  };
+}
+
+function useReloadPriceListItem({
+  workspaceId,
+  draft,
+  rows,
+  openEdit,
+}: Pick<PriceListMutationContext, "workspaceId" | "draft" | "rows"> & {
+  readonly openEdit: (item: PriceListItemRecord) => void;
+}) {
+  const validate = useConflictReload({ scope: workspaceId, draft: draft.form });
+  return () => {
+    const editingId = draft.form?.editingId;
+    if (editingId === null || editingId === undefined || draft.savingRef.current) return;
+    validate(
+      (store) => reloadPriceListItem({ store, workspaceId, editingId }),
+      (item) => {
+        if (item === undefined) draft.closeEditor();
+        else openEdit(item);
+        rows.itemsRemote.reload();
+      },
+    );
   };
 }

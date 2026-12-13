@@ -223,9 +223,23 @@ test("replays recorded inputs across processes and rejects changes to invariant 
     replayInputsVersion: _version,
     ...legacyInputs
   } = versioned.inputs;
+  expect(_version).toBe("2");
+  // Sealed by 830fc889f with the synthetic environment above, before SSE.
+  const configSha256 = "sha256:52e84fc6aecad9344795bff94af2e732be3b7770f94a65a54ae87223fc6365f1";
+  const historical = (replayInputsVersion: string) =>
+    Schema.encodeEffect(Schema.fromJsonString(ReleaseManifest))({
+      ...versioned,
+      inputs: { ...versioned.inputs, replayInputsVersion, configSha256 },
+    }).pipe(Effect.runPromise);
+  const v1 = await historical("1");
+  expect(await runProcess("verify", v1, changed)).toMatchObject({ code: 0 });
+  expect(
+    await runProcess("verify", v1, { ...env, KVITBIT_GCP_PROJECT_ID: "different-project" }),
+  ).toMatchObject({ code: 1 });
+  expect(await runProcess("verify", await historical("2"), env)).toMatchObject({ code: 1 });
   const legacy = await Schema.encodeEffect(Schema.fromJsonString(ReleaseManifest))({
     ...versioned,
-    inputs: legacyInputs,
+    inputs: { ...legacyInputs, configSha256 },
   }).pipe(Effect.runPromise);
   expect(await runProcess("verify", legacy, env)).toMatchObject({ code: 0 });
   expect(await runProcess("verify", manifest, env)).toMatchObject({ code: 1 });

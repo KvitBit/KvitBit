@@ -29,7 +29,7 @@ import { makeApiRunner } from "../../runtime/api-client-runtime";
 import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
 import type { ReceivableDocumentRow } from "../reports/model";
 import type { DashboardContentProps } from "./dashboard-screen";
-import { loadWorkspaceActivity } from "./data";
+import { loadRecentDocuments, loadWorkspaceActivity } from "./data";
 import {
   canWriteWorkspace,
   cashflowBarPercent,
@@ -96,6 +96,37 @@ const sampleDoc: DashboardDocument = {
 };
 
 const activityId = (n: number) => `01937c7a-0000-7000-8000-${Str.padStart(12, "0")(String(n))}`;
+
+test("the dashboard takes five recent documents from the bootstrap query", async () => {
+  const limits: Array<string | null> = [];
+  const items = Arr.makeBy(9, (i) => ({
+    ...sampleDoc,
+    id: DocumentId.make(activityId(100 + i)),
+    revision: 1,
+    contact: { name: sampleDoc.contactName },
+    total: { amount: "14500", currency: "CZK" },
+  }));
+  using server = Bun.serve({
+    port: 0,
+    fetch(request) {
+      limits.push(new URL(request.url).searchParams.get("limit"));
+      return Response.json({ items, nextCursor: "server-cursor" });
+    },
+  });
+  const runner = makeApiRunner(server.url.origin, sessionCookie, () => "en");
+  try {
+    const result = await runner.store((store) =>
+      loadRecentDocuments({ store, workspaceId: baseWorkspace.id }),
+    );
+    expect(limits).toEqual(["100"]);
+    if (result._tag === "Err") throw new Error("Could not load recent documents");
+    expect(Arr.map(result.value.items, (item) => item.id)).toEqual(
+      Arr.map(Arr.take(items, 5), (item) => item.id),
+    );
+  } finally {
+    await runner.dispose();
+  }
+});
 
 test("finds the latest workspace activity across pages, including historical link views", async () => {
   const recent = activityId(11);
@@ -520,6 +551,19 @@ describe("DashboardContent", () => {
     expect(text).toContain("2026-0042");
     expect(text).toContain("Novák s.r.o.");
     expect(text).toContain(formatMoney("en", overdueBalance));
+    const quickActions = findAll<{ readonly testID?: string }>(tree, "Pressable");
+    expect(
+      Arr.some(
+        quickActions,
+        (node) => node.props.testID === `dashboard-quick-actions-${sampleDoc.id}`,
+      ),
+    ).toBe(true);
+    expect(
+      Arr.some(
+        quickActions,
+        (node) => node.props.testID === `recent-document-quick-actions-${sampleDoc.id}`,
+      ),
+    ).toBe(true);
     for (const point of sampleDashboard.cashflow) {
       expect(text).toContain(formatMonthShort("en", point.month));
     }

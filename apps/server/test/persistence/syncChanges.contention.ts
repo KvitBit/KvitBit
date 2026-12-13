@@ -20,10 +20,12 @@ import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
+import * as Queue from "effect/Queue";
 import * as Redacted from "effect/Redacted";
 import * as Str from "effect/String";
 import * as SqlClient from "effect/sql/SqlClient";
 import { CoreStoreSql } from "../../src/persistence/CoreStoreSql";
+import { pgSyncBroadcaster, SyncBroadcaster } from "../../src/runtime/syncBroadcaster";
 import { seedWorkspace } from "./support";
 
 const ALL: ReadonlyArray<SyncCollection> = ["contacts", "priceListItems", "expenses", "documents"];
@@ -118,6 +120,50 @@ describe.skipIf(adminUrl === undefined)("change log on Postgres", () => {
         onAdmin(`drop database if exists "${dbName}" with (force)`),
       ),
     ),
+  );
+
+  test(
+    "one direct listener fans out cross-connection commits and catches up after disconnect",
+    () =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const { workspaceId } = yield* seedWorkspace;
+          const broadcaster = yield* SyncBroadcaster;
+          const listeners = sql<{ pid: number }>`select pid from pg_stat_activity
+        where datname = current_database() and application_name = 'kvitbit-sync'`;
+          const initial = yield* listeners;
+          expect(initial).toHaveLength(0);
+          const a = yield* broadcaster.subscribe(workspaceId);
+          const b = yield* broadcaster.subscribe(workspaceId);
+          const other = yield* broadcaster.subscribe("another-workspace");
+          const sessions = yield* listeners;
+          expect(sessions).toHaveLength(1);
+          yield* sql.withTransaction(
+            Effect.all(
+              [insertContact(workspaceId, "first"), insertContact(workspaceId, "second")],
+              { concurrency: 1 },
+            ),
+          );
+          yield* Queue.take(a.changes);
+          yield* Queue.take(b.changes);
+          const store = yield* CoreStore;
+          const watermark = yield* store.changes.watermark(workspaceId, ALL);
+          const unrelated = yield* Queue.size(other.changes);
+          expect(watermark).toBe(2);
+          expect(unrelated).toBe(0);
+          yield* sql`select pg_terminate_backend(${sessions[0]?.pid ?? 0})`;
+          yield* Queue.take(other.changes);
+          yield* Queue.take(a.changes);
+          yield* Queue.take(b.changes);
+          yield* insertContact(workspaceId, "after reconnect");
+          yield* Queue.take(a.changes);
+        }).pipe(
+          Effect.scoped,
+          Effect.provide(pgSyncBroadcaster(Redacted.make(testUrl.toString()))),
+        ),
+      ),
+    30_000,
   );
 
   test(

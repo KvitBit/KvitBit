@@ -13,7 +13,7 @@ export const taxProfile = {
 
   "settings.taxProfile.taxpayer.title": "Taxpayer and filing defaults",
   "settings.taxProfile.taxpayer.intro":
-    "Leave the name empty to use the name of your business. The default territorial office and expense mode prefill the tax export; you still choose the tax office there.",
+    "Leave the name empty to use your business name. The office and taxpayer settings prefill tax exports. You can override them for each filing.",
   "settings.taxProfile.field.firstName": "First name",
   "settings.taxProfile.field.lastName": "Last name",
   "settings.taxProfile.field.title": "Academic title",
@@ -23,7 +23,6 @@ export const taxProfile = {
   "settings.taxProfile.field.birthDateHint": "Only when no birth number was assigned.",
   "settings.taxProfile.field.office": "Tax office",
   "settings.taxProfile.field.workplace": "Default territorial office",
-  "settings.taxProfile.field.workplaceHint": "4 digits, e.g. 2001.",
   "settings.taxProfile.field.expenseMode": "Default expense mode",
   "settings.taxProfile.field.czNace": "Main activity (CZ-NACE)",
   "settings.taxProfile.field.czNaceHint": "Up to 6 digits, e.g. 62010.",

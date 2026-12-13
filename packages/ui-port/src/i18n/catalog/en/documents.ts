@@ -212,6 +212,7 @@ export const documents = {
   "documents.cancel.confirm": "Cancel document",
   "documents.cancel.done": "Document cancelled",
 
+  "documents.share.none": "No active share link yet.",
   "documents.share.title": "Share link",
   "documents.share.body": "Anyone with the link can view and pay this document. No account needed.",
   "documents.share.create": "Create link",

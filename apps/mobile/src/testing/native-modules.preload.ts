@@ -322,7 +322,9 @@ mock.module("expo-secure-store", () => ({
 }));
 
 // Better Auth's Expo online manager loads this when a session atom mounts.
+mock.module("expo/fetch", () => ({ fetch: globalThis.fetch }));
 mock.module("expo-network", () => ({
+  getNetworkStateAsync: () => resolve(() => ({ isConnected: true, isInternetReachable: true })),
   addNetworkStateListener: () => ({ remove: () => undefined }),
 }));
 

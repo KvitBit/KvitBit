@@ -74,6 +74,8 @@ export interface CachePlan {
     readonly id: string;
   }>;
   readonly putLists: ReadonlyArray<CachedList>;
+  /** Marks cached lists of these collections stale (a feed upsert changed the collection). */
+  readonly staleLists: ReadonlyArray<CachedCollection>;
   /** Drops cached lists of a collection that contain any of these ids (tombstones). */
   readonly dropListsWith: ReadonlyArray<{
     readonly collection: CachedCollection;
@@ -164,7 +166,16 @@ export interface StoreNotice {
    * normally or as a shared device; tabs holding another user pause and forget theirs, tabs
    * holding that user take the flag and resume.
    */
-  readonly store: "cache" | "outbox" | "session" | "signedOut" | "activated" | "activatedEphemeral";
+  readonly store:
+    | "sseHealth"
+    | "accessLost"
+    | "cache"
+    | "outbox"
+    | "session"
+    | "signedOut"
+    | "activated"
+    | "activatedEphemeral";
+  /** For sseHealth, the leader's heartbeat time in ms, or zero on close. */
   readonly generation: number;
   /**
    * A session notice's place in the origin's session order: a counter in `localStorage` that
@@ -192,6 +203,8 @@ export interface LocalCoordinationShape {
   readonly notices: Stream.Stream<StoreNotice>;
   /** Whether the platform reports a connection; the drainer also learns from replies. */
   readonly online: Effect.Effect<boolean>;
+  /** Emits the initial foreground state and subsequent lifecycle transitions. */
+  readonly foreground?: Stream.Stream<boolean>;
   /** Fires when connectivity returns, to start a drain. */
   readonly reconnects: Stream.Stream<void>;
 }
@@ -268,6 +281,10 @@ export interface SiteResponse {
   readonly body: Uint8Array;
 }
 
+export interface RemotePushEvent {
+  readonly _tag: "Nudge" | "Heartbeat" | "Reconnect" | "Unauthorized" | "AccessLost";
+}
+
 /** The server, as the store sees it: every reply classified, every body encoded JSON. */
 export interface LocalRemoteShape {
   readonly send: (intent: Intent, targetId: string | null) => Effect.Effect<SendResult>;
@@ -282,6 +299,10 @@ export interface LocalRemoteShape {
     collection: GettableCollection,
     id: string,
   ) => Effect.Effect<GetReply, UiError>;
+  readonly subscribeChanges?: (
+    workspaceId: string,
+    cursor: string | null,
+  ) => Stream.Stream<RemotePushEvent, UiError>;
   readonly changes: (
     workspaceId: string,
     cursor: string | null,
@@ -295,6 +316,8 @@ export interface LocalRemoteShape {
 
 /** Browser key-value storage for preferences and small keys (ui-port-contracts 5.4, `KeyValue`). */
 export interface KeyValueShape {
+  /** None means storage could not be read. Only Some(false) confirms absence. */
+  readonly localPresence: (key: string) => Effect.Effect<Option.Option<boolean>>;
   readonly get: (area: "local" | "session", key: string) => Effect.Effect<Option.Option<string>>;
   readonly set: (area: "local" | "session", key: string, value: string) => Effect.Effect<void>;
   readonly remove: (area: "local" | "session", key: string) => Effect.Effect<void>;

@@ -1478,6 +1478,7 @@ const entityStep = (
         <TextField
           id="onb-ico"
           label={t.t("common.field.ico")}
+          nativeLabel={true}
           value={model.ico}
           mono={true}
           placeholder="01234567"
@@ -1523,6 +1524,7 @@ const entityStep = (
           <TextField
             id="onb-legal-name"
             label={t.t("onboarding.wizard.entity.legalName")}
+            nativeLabel={true}
             value={model.legalName}
             required={true}
             onInput={(value) => send(Message.ChangedField({ field: "legalName", value }))}
@@ -1531,6 +1533,7 @@ const entityStep = (
             id="onb-ws-name"
             disabled={workspaceCreated}
             label={t.t("onboarding.wizard.entity.workspaceName")}
+            nativeLabel={true}
             value={model.workspaceName}
             onInput={(value) => send(Message.ChangedField({ field: "workspaceName", value }))}
           />
@@ -1538,6 +1541,7 @@ const entityStep = (
             id="onb-slug"
             disabled={workspaceCreated}
             label={t.t("onboarding.wizard.entity.slug")}
+            nativeLabel={true}
             value={model.slug}
             mono={true}
             onInput={(value) => send(Message.ChangedField({ field: "slug", value }))}
@@ -1545,6 +1549,7 @@ const entityStep = (
           <TextField
             id="onb-dic"
             label={t.t("common.field.dic")}
+            nativeLabel={true}
             value={model.dic}
             mono={true}
             onInput={(value) => send(Message.ChangedField({ field: "dic", value }))}
@@ -1552,6 +1557,7 @@ const entityStep = (
           <TextField
             id="onb-street"
             label={t.t("common.field.street")}
+            nativeLabel={true}
             value={model.street}
             onInput={(value) => send(Message.ChangedField({ field: "street", value }))}
             onPaste={pasteAddress("street")}
@@ -1559,6 +1565,7 @@ const entityStep = (
           <TextField
             id="onb-city"
             label={t.t("common.field.city")}
+            nativeLabel={true}
             value={model.city}
             onInput={(value) => send(Message.ChangedField({ field: "city", value }))}
             onPaste={pasteAddress("city")}
@@ -1566,6 +1573,7 @@ const entityStep = (
           <TextField
             id="onb-postal"
             label={t.t("common.field.postalCode")}
+            nativeLabel={true}
             value={model.postalCode}
             mono={true}
             onInput={(value) => send(Message.ChangedField({ field: "postalCode", value }))}
@@ -1574,6 +1582,7 @@ const entityStep = (
           <TextField
             id="onb-legal-form"
             label={local(ctx.locale, "legalForm")}
+            nativeLabel={true}
             value={model.legalForm}
             hint={Format.legalFormHint(model.legalForm, ctx.locale)}
             onInput={(value) => send(Message.ChangedField({ field: "legalForm", value }))}
@@ -1581,6 +1590,7 @@ const entityStep = (
           <TextField
             id="onb-register"
             label={t.t("onboarding.wizard.entity.registerEntry")}
+            nativeLabel={true}
             hint={t.t("onboarding.wizard.entity.registerEntryHint")}
             value={model.registerEntry}
             onInput={(value) => send(Message.ChangedField({ field: "registerEntry", value }))}

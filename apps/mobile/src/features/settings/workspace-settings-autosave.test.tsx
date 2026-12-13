@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 import {
   type Role,
   WorkspaceId,
+  WorkspaceSettingsPatch,
   WorkspaceSlug,
   type WorkspaceSummary,
 } from "@kvitbit/domain/contract";
@@ -17,6 +18,7 @@ import { eventually } from "../../testing/eventually";
 import { TestProviders } from "../../testing/providers";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
 import { uiShim } from "../documents/test-ui-shim";
+import { useWorkspaceSettingsAutosave } from "./workspace-settings-save";
 
 const realUi = { ...(await import("../../ui")) };
 const { DocumentDefaultsSection } = await import("./document-defaults-section");
@@ -132,12 +134,45 @@ function findButtonByText(container: HTMLElement, label: string): HTMLButtonElem
   return button;
 }
 
+// biome-ignore lint/style/useComponentExportOnlyModules: test harness component
+function Probe({
+  publish,
+  revision,
+}: {
+  readonly publish: () => void;
+  readonly revision: { current: number };
+}) {
+  const autosave = useWorkspaceSettingsAutosave({
+    workspaceId: WORKSPACE_ID,
+    editable: true,
+    getRevision: () => revision.current,
+    makePatch: () => WorkspaceSettingsPatch.make({ reminderPolicy: baseReminderPolicy }),
+    onAcknowledged: (value) => {
+      revision.current = value.revision;
+    },
+    onSaved: publish,
+    setErrorState: publish,
+  });
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        autosave.commitNow();
+        autosave.markDirty();
+      }}
+    >
+      {WORKSPACE_ID}
+    </button>
+  );
+}
+
 describe("Workspace settings autosave sections", () => {
   const root = clientRoot();
   let server: ReturnType<typeof Bun.serve>;
   let origin: string;
   let currentWorkspace = makeWorkspaceView(3);
   let settingsPatches: Array<{ readonly ifMatch: string | null; readonly body: unknown }> = [];
+  let patchResponse: Promise<void> | undefined;
   let nextPatchStatus: number | null = null;
 
   beforeAll(() => {
@@ -154,6 +189,7 @@ describe("Workspace settings autosave sections", () => {
           const ifMatch = req.headers.get("if-match");
           const body = Option.getOrNull(decodeSettingsPatch(await req.json()));
           settingsPatches.push({ ifMatch, body });
+          await patchResponse;
           if (nextPatchStatus !== null) {
             const status = nextPatchStatus;
             nextPatchStatus = null;
@@ -204,6 +240,30 @@ describe("Workspace settings autosave sections", () => {
         </ApiProvider>
       </TestProviders>,
     );
+
+  test("detached workspace settings advance revisions without publishing editor feedback", async () => {
+    currentWorkspace = makeWorkspaceView(3);
+    settingsPatches = [];
+    const revision = { current: 3 };
+    const publish = mock(() => undefined);
+    const held = Promise.withResolvers<void>();
+    patchResponse = held.promise;
+    try {
+      await renderInWorkspace(<Probe revision={revision} publish={publish} />);
+      await act(() => {
+        findButtonByText(root.container(), WORKSPACE_ID).click();
+      });
+      await waitForRender({ check: () => settingsPatches.length === 1, attempts: 200 });
+      await renderInWorkspace(<div />);
+      publish.mockClear();
+    } finally {
+      patchResponse = undefined;
+      held.resolve();
+    }
+    await waitForRender({ check: () => revision.current === 5, attempts: 200 });
+    expect(Arr.map(settingsPatches, (patch) => patch.ifMatch)).toEqual(['"3"', '"4"']);
+    expect(publish).not.toHaveBeenCalled();
+  });
 
   test("DocumentDefaultsSection hydrates, validates due days, autosaves discrete and text edits, and reloads on 412", async () => {
     currentWorkspace = makeWorkspaceView(3);

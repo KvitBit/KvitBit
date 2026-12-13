@@ -297,7 +297,7 @@ describe("Reports.taxExport: the Tax Profile needs taxProfile.export", () => {
   };
   const DPFO: TaxExportQuery = { form: "DPFDP7", year: 2025, office: "451" };
 
-  const dpfo = (caller: Caller, profile: TaxProfile | null) =>
+  const dpfo = (caller: Caller, profile: TaxProfile | null, query = DPFO) =>
     run(
       caller,
       Effect.gen(function* () {
@@ -307,8 +307,8 @@ describe("Reports.taxExport: the Tax Profile needs taxProfile.export", () => {
         });
         yield* seed(true);
         const reports = yield* Reports;
-        const view = yield* reports.taxExportPreview(caller, DPFO);
-        const download = yield* reports.taxExportFile(caller, DPFO);
+        const view = yield* reports.taxExportPreview(caller, query);
+        const download = yield* reports.taxExportFile(caller, query);
         const chunks = yield* Stream.runCollect(download.bytes);
         const xml = new TextDecoder().decode(
           Uint8Array.from(EffectArray.flatMap(chunks, (c) => [...c])),
@@ -319,6 +319,20 @@ describe("Reports.taxExport: the Tax Profile needs taxProfile.export", () => {
   const codes = (view: { readonly warnings: ReadonlyArray<{ readonly code: string }> }) =>
     EffectArray.map(view.warnings, (w) => w.code);
   const PERSONAL_DATA = ["8001011234", "1506011239", "Nováková", "Eva", "Petr"];
+
+  test("only a compatible, uncleared workplace default reaches the XML", async () => {
+    const office = { ...DPFO, office: "461" as const };
+    const exportXml = async (profile: TaxProfile, query: TaxExportQuery) => {
+      const exit = await dpfo(member("owner"), profile, query);
+      if (!Exit.isSuccess(exit)) throw Cause.squash(exit.cause);
+      return exit.value.xml;
+    };
+    expect(await exportXml(PERSONAL, office)).toContain('c_pracufo="3001"');
+    expect(await exportXml(PERSONAL, { ...office, workplace: "" })).not.toContain("c_pracufo");
+    expect(await exportXml(PERSONAL, DPFO)).not.toContain("c_pracufo");
+    expect(await exportXml({ ...PERSONAL, officeCode: "451" }, DPFO)).not.toContain("c_pracufo");
+    expect(await exportXml({ workplaceCode: "9999" }, DPFO)).toContain('c_pracufo="9999"');
+  });
 
   test("an owner or admin session, an accountant session and a workspace:write token get it", async () => {
     const exits = await Promise.all(

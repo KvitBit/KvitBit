@@ -38,7 +38,7 @@
 (* IndexedDB the commit can suspend after the check; a pause landing      *)
 (* there is answered by a second wipe after the commit, which reaches a   *)
 (* state the model has.                                                   *)
-(* Not modelled: page reads through reads.ts (tagged with readAt like the *)
+(* Not modelled: network reads through reads.ts (tagged with readAt like *)
 (* refetch), the 412 FetchCurrent path, the Account database and other    *)
 (* collections. Re-activation, other users' databases, the lost-session   *)
 (* retention and shared-device sessions are in LocalSession.tla.          *)
@@ -65,6 +65,7 @@ Intents == {"i1", "i2"}
 Symmetry == Permutations(Tabs)
 
 VARIABLES
+  sse,       \* stream scheduler in the push slice
   clock,     \* server events so far (writes, compaction, cookie loss)
   feed,      \* the change feed: <<[op, rev, at]>>; cursor n = first n changes
   forgot,    \* [at, below]: from event `at` on, cursors below `below` get 422
@@ -90,16 +91,16 @@ vars == <<clock, feed, forgot, lostAt, others, cache, outbox, blocked, accepted,
           dropped, discarded, user, paused, inbox, sy, dr, so, act>>
 
 (* Configs fingerprint states without the history variable (VIEW View). *)
-View == <<clock, feed, forgot, lostAt, others, cache, outbox, blocked, accepted,
+View == <<sse, clock, feed, forgot, lostAt, others, cache, outbox, blocked, accepted,
           dropped, discarded, user, paused, inbox, sy, dr, so>>
 
-EmptyCache == [rec |-> 0, stale |-> FALSE, list |-> FALSE, cp |-> -1]
+EmptyCache == [rec |-> 0, stale |-> FALSE, list |-> 0, cp |-> -1]
 Idle == [pc |-> "idle", cur |-> -1, rd |-> -1, since |-> 0, why |-> "none"]
 NoDrain == [pc |-> "idle", tab |-> "none", it |-> "none", rd |-> -1, val |-> -1]
 NoSignOut == [pc |-> "idle", tab |-> "none"]
 
 (* Reply codes. *)
-Err == -2       \* the request failed (401 on a read): ignored
+Err == -2       \* the request failed (401 on a read): sessionLost
 Mismatch == -3  \* 422 page.cursor_mismatch
 NotMod == -4    \* no change after the cursor
 
@@ -115,13 +116,13 @@ ForgotAt(e) == IF forgot.at > 0 /\ e >= forgot.at THEN forgot.below ELSE 0
 Srv == SrvAt(clock)
 Cookie == CookieAt(clock)
 
-Init ==
+Start(initialCache) ==
   /\ clock = 0
   /\ feed = <<>>
   /\ forgot = [at |-> 0, below |-> 0]
   /\ lostAt = 0
   /\ others = 0
-  /\ cache = EmptyCache
+  /\ cache = initialCache
   /\ outbox = <<>>
   /\ blocked = {}
   /\ accepted = {}
@@ -147,11 +148,15 @@ PageDeletes(from, to) == \E i \in (from + 1)..to : feed[i].op = "delete"
 
 (* planChanges for the page (from, to]: stale marks, tombstones, and the   *)
 (* checkpoint, stored only when the cursor is still `from` (checkpointAfter).*)
+(* List holds x at a confirmed revision, 0 absent, -1 held but invalidated. *)
+Invalidate(c) == IF c.list > 0 THEN [c EXCEPT !.list = -1] ELSE c
+
 PageApply(c, from, to) ==
   LET c1 == IF PageUpserts(from, to) /\ c.rec > 0 THEN [c EXCEPT !.stale = TRUE] ELSE c
       c2 == IF PageDeletes(from, to)
-              THEN [c1 EXCEPT !.rec = 0, !.stale = FALSE, !.list = FALSE] ELSE c1
-  IN IF Bug = "no_cas" \/ c.cp = from THEN [c2 EXCEPT !.cp = to] ELSE c2
+              THEN [c1 EXCEPT !.rec = 0, !.stale = FALSE, !.list = 0] ELSE c1
+      c3 == IF PageUpserts(from, to) /\ Bug # "fresh_list" THEN Invalidate(c2) ELSE c2
+  IN IF Bug = "no_cas" \/ c.cp = from THEN [c3 EXCEPT !.cp = to] ELSE c3
 
 (* A read tagged with the cursor seen before it (readAt) lands stale when  *)
 (* the checkpoint moved meanwhile, or when it began with no checkpoint: a *)
@@ -161,8 +166,8 @@ Moved(c, rd) == (rd = -1 /\ Bug # "unanchored_fresh") \/ c.cp # rd
 (* refetch: planRemove on 404, else planRecord with readAt. *)
 GetMoved(c, rd) == Bug # "refetch_no_readat" /\ Moved(c, rd)
 GetApply(c, r, rd) ==
-  IF r = 0 THEN [c EXCEPT !.rec = 0, !.stale = FALSE, !.list = FALSE]
-  ELSE Merge(c, r, GetMoved(c, rd))
+  IF r = 0 THEN [c EXCEPT !.rec = 0, !.stale = FALSE, !.list = 0]
+  ELSE IF c.cp = -1 THEN c ELSE Merge(c, r, GetMoved(c, rd))
 
 (* planCheckpoint: the head cursor commits only onto an empty checkpoint. *)
 HeadApply(c, h) == IF Bug = "no_cas" \/ c.cp = -1 THEN [c EXCEPT !.cp = h] ELSE c
@@ -171,8 +176,8 @@ HeadApply(c, h) == IF Bug = "no_cas" \/ c.cp = -1 THEN [c EXCEPT !.cp = h] ELSE 
 (* its records stale and stores no list row.                               *)
 ListMoved(c, h) == Bug # "list_unguarded" /\ Moved(c, h)
 ListApply(c, v, h) ==
-  LET c1 == IF ListMoved(c, h) THEN c ELSE [c EXCEPT !.list = (v > 0)]
-  IN IF v > 0 THEN Merge(c1, v, ListMoved(c, h)) ELSE c1
+  LET c1 == IF ListMoved(c, h) THEN c ELSE [c EXCEPT !.list = v]
+  IN IF c.cp = -1 THEN c ELSE IF v > 0 THEN Merge(c1, v, ListMoved(c, h)) ELSE c1
 
 (* cacheStorage: a commit that lands while the tab is paused is dropped. *)
 Guarded(t, new) == IF paused[t] THEN cache ELSE new
@@ -182,7 +187,8 @@ Guarded(t, new) == IF paused[t] THEN cache ELSE new
 DrainMoved(c, rd) == Bug # "drain_no_readat" /\ Moved(c, rd)
 DrainCache(t, r, rd) ==
   IF paused[t] /\ Bug # "drain_unguarded" THEN cache
-  ELSE Merge(cache, r, DrainMoved(cache, rd))
+  ELSE IF cache.cp = -1 /\ Bug \notin {"unanchored_fresh", "drain_no_readat", "drain_unguarded"} THEN cache
+  ELSE Merge(Invalidate(cache), r, DrainMoved(cache, rd))
 
 Pickable(q) == q # <<>> /\ Head(q) \notin blocked
 
@@ -225,7 +231,7 @@ FeedLand(t, e) ==
          v == FeedReply(s.cur, e)
      IN
      CASE v \in {Err, NotMod} ->
-            /\ SetSy(t, Idle) /\ UNCHANGED cache
+            /\ SetSy(t, Idle) /\ (IF v = Err THEN LostEffect(t) ELSE UNCHANGED cache)
             /\ act' = <<"FeedLand", t, IF v = Err THEN "err" ELSE "notmod", e>>
        [] v = Mismatch /\ Bug = "mismatch_no_wipe" ->
             /\ cache' = Guarded(t, [cache EXCEPT !.cp = FeedLen(e)])
@@ -245,7 +251,8 @@ FeedLand(t, e) ==
                         CASE paused[t] -> "dropped"
                           [] cache.cp = s.cur -> "advanced"
                           [] OTHER -> "raced", e>>
-  /\ UNCHANGED <<ServerVars, OutboxVars, user, paused, inbox, dr, so>>
+  /\ (CookieAt(e) => UNCHANGED <<paused, inbox>>)
+  /\ UNCHANGED <<ServerVars, OutboxVars, user, dr, so>>
 
 (* refetch of the stale x: remote.get, then planRecord readAt / planRemove. *)
 GetLand(t, e) ==
@@ -253,7 +260,7 @@ GetLand(t, e) ==
   /\ LET s == sy[t]
          v == IF CookieAt(e) THEN SrvAt(e) ELSE Err
      IN
-     /\ cache' = IF v = Err THEN cache ELSE Guarded(t, GetApply(cache, v, s.rd))
+     /\ IF v = Err THEN LostEffect(t) ELSE cache' = Guarded(t, GetApply(cache, v, s.rd))
      /\ act' = <<"GetLand", t,
                  CASE v = Err -> "err"
                    [] paused[t] -> "dropped"
@@ -261,7 +268,8 @@ GetLand(t, e) ==
                    [] GetMoved(cache, s.rd) -> "stale"
                    [] OTHER -> "fresh", e>>
   /\ SetSy(t, Idle)
-  /\ UNCHANGED <<ServerVars, OutboxVars, user, paused, inbox, dr, so>>
+  /\ (CookieAt(e) => UNCHANGED <<paused, inbox>>)
+  /\ UNCHANGED <<ServerVars, OutboxVars, user, dr, so>>
 
 (* rehydrate: the head cursor (taken before the list reads) commits onto  *)
 (* an empty checkpoint, then the contacts list read is requested.         *)
@@ -269,7 +277,7 @@ HeadLand(t, e) ==
   /\ sy[t].pc = "head" /\ e \in sy[t].since..clock
   /\ LET s == sy[t] IN
      IF ~CookieAt(e)
-       THEN /\ SetSy(t, Idle) /\ UNCHANGED cache
+       THEN /\ SetSy(t, Idle) /\ LostEffect(t)
             /\ act' = <<"HeadLand", t, "err", e>>
        ELSE /\ cache' = Guarded(t, HeadApply(cache, FeedLen(e)))
             /\ SetSy(t, [Idle EXCEPT !.pc = "list", !.since = clock, !.rd = FeedLen(e),
@@ -278,7 +286,8 @@ HeadLand(t, e) ==
                         CASE paused[t] -> "dropped"
                           [] cache.cp = -1 -> "set"
                           [] OTHER -> "raced", e>>
-  /\ UNCHANGED <<ServerVars, OutboxVars, user, paused, inbox, dr, so>>
+  /\ (CookieAt(e) => UNCHANGED <<paused, inbox>>)
+  /\ UNCHANGED <<ServerVars, OutboxVars, user, dr, so>>
 
 (* rehydrateCollection: the full contacts list read. *)
 ListLand(t, e) ==
@@ -286,14 +295,15 @@ ListLand(t, e) ==
   /\ LET s == sy[t]
          v == IF CookieAt(e) THEN SrvAt(e) ELSE Err
      IN
-     /\ cache' = IF v = Err THEN cache ELSE Guarded(t, ListApply(cache, v, s.rd))
+     /\ IF v = Err THEN LostEffect(t) ELSE cache' = Guarded(t, ListApply(cache, v, s.rd))
      /\ act' = <<"ListLand", t,
                  (CASE v = Err -> "err"
                     [] paused[t] -> "dropped"
                     [] ListMoved(cache, s.rd) -> "stale"
                     [] OTHER -> "fresh") \o "/" \o s.why, e>>
   /\ SetSy(t, Idle)
-  /\ UNCHANGED <<ServerVars, OutboxVars, user, paused, inbox, dr, so>>
+  /\ (CookieAt(e) => UNCHANGED <<paused, inbox>>)
+  /\ UNCHANGED <<ServerVars, OutboxVars, user, dr, so>>
 
 -----------------------------------------------------------------------------
 (* Writes: a queued update of x (writes.ts enqueueIntent) and its drain    *)
@@ -344,6 +354,7 @@ DrainLand ==
                  ELSE /\ dr' = NoDrain /\ UNCHANGED <<clock, feed>>
             /\ act' = <<"DrainLand", t,
                         CASE paused[t] /\ Bug # "drain_unguarded" -> "dropped"
+                          [] cache.cp = -1 /\ dr.rd = -1 -> "unanchored"
                           [] DrainMoved(cache, dr.rd) -> "stale"
                           [] OTHER -> "fresh", clock>>
             /\ UNCHANGED <<blocked, user, paused, inbox>>
@@ -451,12 +462,96 @@ Next ==
   \/ Compact \/ LoseCookie
   \/ Rest
 
-Spec == Init /\ [][Next]_vars
+(* A second initial state keeps the push scheduler independent of drainer
+   interleavings. Start with a warm database. A write queues one coalesced
+   hint if connected. A disconnect loses it, even mid-request. *)
+PushState(enabled) ==
+  [enabled |-> enabled, leaders |-> {}, dirty |-> FALSE, pending |-> FALSE,
+   previous |-> {}, missed |-> FALSE, reason |-> "", revoked |-> FALSE, nudged |-> FALSE,
+   badHint |-> FALSE, badRead |-> FALSE]
+
+PushIdle == \A t \in Tabs : sy[t].pc = "idle"
+PushFrame == <<ServerVars, OutboxVars, user, paused, inbox, sy, dr, so>>
+AcquireSseLeader(t) ==
+  /\ ~sse.revoked /\ ~paused[t] /\ t \notin sse.leaders
+  /\ sse.leaders = {} \/ Bug = "two_sse_leaders"
+  /\ sse' = [sse EXCEPT !.leaders = @ \cup {t}, !.dirty = Bug # "no_connect_catchup"]
+  /\ act' = <<"Acquire", t, "", clock>>
+  /\ UNCHANGED <<PushFrame, cache>>
+
+ReleaseSseLeader(t, why) ==
+  /\ sse' = [PushState(TRUE) EXCEPT !.previous = {t}, !.reason = why,
+                                   !.revoked = why = "AccessLost"]
+  /\ cache' = IF why = "AccessLost" THEN EmptyCache ELSE cache
+  /\ sy' = [sy EXCEPT ![t] = Idle]
+  /\ act' = <<why, t, "", clock>>
+  /\ UNCHANGED <<ServerVars, OutboxVars, user, paused, inbox, dr, so>>
+
+OnNudge(t) ==
+  /\ sse.pending
+  /\ cache' = IF Bug = "nudge_advances_cp" THEN [cache EXCEPT !.cp = Len(feed)] ELSE cache
+  /\ sse' = [sse EXCEPT !.pending = FALSE, !.dirty = TRUE, !.nudged = TRUE,
+                       !.badHint = cache'.cp # cache.cp]
+  /\ act' = <<"Nudge", t, "", clock>>
+  /\ UNCHANGED PushFrame
+
+CacheReadFirst(t) ==
+  /\ cache.cp >= 0 /\ cache.rec > 0 /\ ~cache.stale
+  /\ LET answer == IF Bug = "old_snapshot" THEN 1 ELSE cache.rec
+     IN /\ act' = <<"ReadFirst", t, answer, clock>>
+        /\ sse' = [sse EXCEPT !.badRead = answer < cache.rec]
+  /\ UNCHANGED <<PushFrame, cache>>
+
+PushNext ==
+  \/ \E t \in Tabs : AcquireSseLeader(t)
+  \/ \E t \in sse.leaders :
+       \/ \E why \in {"Hide", "Reconnect", "AccessLost"} : ReleaseSseLeader(t, why)
+       \/ OnNudge(t)
+       \/ CacheReadFirst(t)
+       \/ sse.dirty /\ SyncStart(t) /\ sse' = [sse EXCEPT !.dirty = FALSE]
+       \/ \E e \in 0..clock :
+            /\ FeedLand(t, e) \/ GetLand(t, e) \/ HeadLand(t, e) \/ ListLand(t, e)
+            /\ UNCHANGED sse
+  \/ OtherWrite("upsert") /\ sse' = [sse EXCEPT !.pending = sse.leaders # {},
+                                          !.missed = sse.leaders = {} /\ sse.previous # {}]
+  \/ Compact /\ UNCHANGED sse
+  \/ Rest /\ UNCHANGED sse
+
+PushInit == Start([EmptyCache EXCEPT !.cp = 0, !.rec = 1, !.list = 1]) /\ sse = PushState(TRUE)
+PlainInit == Start(EmptyCache) /\ sse = PushState(FALSE)
+Step == IF sse.enabled THEN PushNext ELSE Next /\ UNCHANGED sse
+Spec == PlainInit /\ [][Step]_<<vars, sse>>
+CombinedSpec == (PlainInit \/ PushInit) /\ [][Step]_<<vars, sse>>
+PushSpec == PushInit /\ [][Step]_<<vars, sse>>
+
+(* The replay remote answers synchronously. Restrict its environmental
+   inputs to between drains, with compaction before hint delivery. *)
+WitnessNext ==
+  /\ PushNext
+  /\ act'[1] \in {"Hide", "Reconnect", "AccessLost", "OtherUpsert", "Nudge", "Compact"}
+     => PushIdle /\ ~sse.dirty
+PushWitnessSpec == PushInit /\ [][WitnessNext]_<<vars, sse>>
+
+SseLeaderUnique == Cardinality(sse.leaders) <= 1
+NudgeNeverAdvancesCheckpoint == ~sse.badHint
+NoStaleReadOnLiveCache == ~sse.badRead
+(* Quiescent safety, without a fairness assumption about reconnection. *)
+CaughtUp == sse.leaders # {} /\ ~sse.dirty /\ ~sse.pending /\ PushIdle
+EventualCatchUpAfterMissedNudge == CaughtUp => cache.cp = Len(feed)
+RevokedCacheEmpty == sse.revoked => cache = EmptyCache /\ sse.leaders = {}
+
+NotW_Handoff == ~(CaughtUp /\ sse.reason = "Hide" /\ sse.previous # sse.leaders
+                  /\ cache.cp > 0 /\ sse.missed /\ ~sse.nudged /\ act[1] = "ReadFirst")
+NotW_Reconnect == ~(CaughtUp /\ sse.reason = "Reconnect" /\ sse.previous = sse.leaders
+                    /\ cache.cp > 0 /\ sse.missed /\ ~sse.nudged)
+NotW_PushMismatch == ~(sse.nudged /\ act[1] = "ListLand" /\ act[3] = "fresh/mismatch")
+NotW_AccessLost == ~sse.revoked
+
 
 -----------------------------------------------------------------------------
 TypeOK ==
   /\ clock \in Nat /\ lostAt \in 0..clock
-  /\ cache.rec \in Nat /\ cache.stale \in BOOLEAN /\ cache.list \in BOOLEAN
+  /\ cache.rec \in Nat /\ cache.stale \in BOOLEAN /\ cache.list \in Int /\ cache.list >= -1
   /\ cache.cp \in -1..Len(feed)
   /\ Range(outbox) \subseteq Intents
   /\ \A t \in Tabs : sy[t].pc \in {"idle", "feed", "get", "head", "list"}
@@ -468,11 +563,13 @@ TypeOK ==
 (* below it unless stale (a read that raced the tombstone; refetched on   *)
 (* read).                                                                  *)
 CacheCovered ==
-  cache.cp > 0 =>
+  /\ (cache.cp = -1 => cache.rec = 0)
+  /\ cache.cp > 0 =>
     LET ch == feed[cache.cp] IN
     /\ cache.rec > 0 /\ ~cache.stale =>
          ch.op = "upsert" /\ cache.rec >= ch.rev
-    /\ cache.list => ch.op # "delete"
+    /\ cache.list # 0 => ch.op # "delete"
+    /\ cache.list > 0 => cache.list >= ch.rev
 
 (* Once every tab knows the session is gone (paused or signed out) and no *)
 (* sign-out is between its count and its drop, the caches are empty, and  *)
@@ -495,6 +592,8 @@ CheckpointMonotone ==
 
 AllIn == \A u \in Tabs : user[u]
 
+W_ExpiredFeed == act[1] = "FeedLand" /\ act[3] = "err" /\ cache = EmptyCache
+W_Invalidated == act[1] = "FeedLand" /\ cache.list = -1 /\ cache.stale
 W_RefetchFresh == act[1] = "GetLand" /\ act[3] = "fresh" /\ cache.rec > 1
 W_CasRaced == act[1] = "FeedLand" /\ act[3] = "raced" /\ cache.cp > 0 /\ AllIn
 W_MismatchResync == act[1] = "ListLand" /\ act[3] = "fresh/mismatch" /\ cache.rec > 0
@@ -502,13 +601,15 @@ W_ListRaced == act[1] = "ListLand" /\ act[3] = "stale/boot" /\ cache.cp > 0 /\ A
 W_HearWipes == act[1] = "Hear" /\ act[3] = "wiped" /\ lostAt > 0
 W_DrainDropped == act[1] = "DrainLand" /\ act[3] = "dropped" /\ lostAt > 0
 W_DrainStale == act[1] = "DrainLand" /\ act[3] = "stale" /\ cache.cp > 0
-W_DrainUnanchored == act[1] = "DrainLand" /\ act[3] = "stale" /\ cache.cp = -1 /\ cache.rec > 0
+W_DrainUnanchored == act[1] = "DrainLand" /\ act[3] = "unanchored" /\ cache.cp = -1 /\ cache.rec = 0
 W_ListAfterSignOut == act[1] = "ListLand" /\ act[3] = "dropped/boot" /\ \E u \in Tabs : ~user[u]
 W_Drain401 == act[1] = "DrainLand" /\ act[3] = "401" /\ outbox # <<>>
 W_SignOutDiscard == act[1] = "SignOutDrop" /\ dropped # {}
 W_EnqueueAfterSignOut == act[1] = "Enqueue" /\ \E u \in Tabs : ~user[u]
 W_HearSignedOut == act[1] = "Hear" /\ \A u \in Tabs : ~user[u]
 
+NotW_ExpiredFeed == ~W_ExpiredFeed
+NotW_Invalidated == ~W_Invalidated
 NotW_RefetchFresh == ~W_RefetchFresh
 NotW_CasRaced == ~W_CasRaced
 NotW_MismatchResync == ~W_MismatchResync

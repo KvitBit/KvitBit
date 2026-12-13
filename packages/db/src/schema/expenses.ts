@@ -43,6 +43,7 @@ export const expenses = pgTable(
     supplierName: text("supplier_name"),
     supplierIco: text("supplier_ico"),
     supplierDic: text("supplier_dic"),
+    supplierCountry: text("supplier_country"),
     supplierDocumentNumber: text("supplier_document_number"),
     issuedOn: isoDate("issued_on"),
     taxableSupplyOn: isoDate("taxable_supply_on"),

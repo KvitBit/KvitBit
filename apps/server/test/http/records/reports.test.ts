@@ -15,8 +15,10 @@ import {
   TaxExportView,
 } from "@kvitbit/domain/contract";
 import { BlobStorage } from "@kvitbit/domain/ports";
+import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
@@ -353,7 +355,50 @@ describe("reports group", () => {
         Effect.runSync,
       );
       expect(view.summary).toBeArray();
+      expect(view.dphdp3Rows).toEqual([]);
+      expect(view.dphdp3Purchases).toEqual([]);
+      const legacy = await h.fetch(
+        `${wsBase}/tax-exports/DPHDP3/preview?year=2026&month=11&office=451`,
+        { headers: as.mobile(owner) },
+      );
+      expect(legacy.status).toBe(200);
+      const legacyView = await legacy.json();
+      expect(legacyView).not.toHaveProperty("dphdp3Rows");
+      expect(legacyView).not.toHaveProperty("dphdp3Purchases");
       expect(view.warnings).toContainEqual({ code: "missing_taxpayer_dic", severity: "error" });
+    });
+
+    test("corrective DPHDP3 preview fields match the downloaded XML", async () => {
+      expect(await setTaxpayerDic()).toBe(200);
+      const input = {
+        year: 2026,
+        month: 10,
+        office: "451",
+        filingType: "D",
+        discoveredOn: "2026-11-20",
+        previousFilings: [
+          '<Pisemnost><DPHDP3><VetaD dapdph_forma="B" rok="2026" mesic="10"/><VetaP dic="25596641"/><Veta1 obrat23="100" dan23="21"/><Veta6 dan_zocelk="21" dano_da="21"/></DPHDP3></Pisemnost>',
+        ],
+      };
+      const res = await taxExport("DPHDP3/preview", input);
+      expect(res.status).toBe(200);
+      const view = await Schema.decodeUnknownPromise(Schema.toCodecJson(TaxExportView))(
+        await res.json(),
+      );
+      expect(view.blocked).toBe(false);
+      expect(view.dphdp3Rows).toMatchObject([
+        { row: 1, column: "base", valueCzk: "-100" },
+        { row: 1, column: "tax", valueCzk: "-21" },
+        { row: 62, column: "total", valueCzk: "-21" },
+        { row: 66, column: "total", valueCzk: "-21" },
+      ]);
+      const file = await taxExport("DPHDP3", input);
+      expect(file.status).toBe(200);
+      const lines = Str.split(await file.text(), "\n");
+      for (const field of view.dphdp3Rows ?? []) {
+        const line = Option.getOrThrow(Arr.findFirst(lines, Str.includes(`<${field.record} `)));
+        expect(line).toContain(` ${field.attribute}="${field.valueCzk}"`);
+      }
     });
 
     test("download is 422 tax_export_blocked while the preview has an error", async () => {
@@ -372,7 +417,7 @@ describe("reports group", () => {
         year: 2026,
         quarter: 3,
         office: "452",
-        workplace: "2001",
+        workplace: "2103",
       });
       expect(res.status).toBe(200);
       expect(res.headers.get("content-type")).toBe("application/xml; charset=utf-8");
@@ -407,6 +452,18 @@ describe("reports group", () => {
 
       const office = await taxExport("DPHDP3/preview", { year: 2026, month: 11, office: "999" });
       expect(office.status).toBe(422);
+
+      const mismatch = await taxExport("DPHKH1", {
+        year: 2026,
+        quarter: 3,
+        office: "452",
+        workplace: "2001",
+      });
+      expect(mismatch.status).toBe(422);
+      expect(await issueCode(mismatch)).toMatchObject({
+        code: "request.malformed",
+        params: { reason: "office_mismatch" },
+      });
 
       const form = await taxExport("DPXXX/preview", { year: 2026, month: 11, office: "451" });
       expect(form.status).toBe(422);
@@ -460,7 +517,7 @@ describe("reports group", () => {
       expect(await setTaxpayerDic()).toBe(200);
       const get = (path: string) =>
         h.fetch(`${wsBase}/tax-exports/${path}`, { headers: as.mobile(owner) });
-      const query = "year=2026&quarter=3&office=452&workplace=2001";
+      const query = "year=2026&quarter=3&office=452&workplace=2103";
       const preview = await get(`DPHKH1/preview?${query}`);
       expect(preview.status).toBe(200);
       expect(preview.headers.get("deprecation")).toStartWith("@");
@@ -468,10 +525,14 @@ describe("reports group", () => {
         year: 2026,
         quarter: 3,
         office: "452",
-        workplace: "2001",
+        workplace: "2103",
       });
       expect(posted.headers.get("deprecation")).toBeNull();
-      expect(await preview.json()).toEqual(await posted.json());
+      const legacyView = Schema.decodeUnknownEffect(Schema.JsonObject)(await preview.json()).pipe(
+        Effect.runSync,
+      );
+      expect(legacyView).not.toHaveProperty("dphkh1A2");
+      expect(await posted.json()).toEqual({ ...legacyView, dphkh1A2: [] });
 
       const file = await get(`DPHKH1?${query}`);
       expect(file.status).toBe(200);

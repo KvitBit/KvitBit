@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { MCP_RESOURCES, MCP_TOOLS } from "@kvitbit/api-contract";
+import { MCP_RESOURCES, MCP_TOOLS, McpExpenseInput, toolJsonSchema } from "@kvitbit/api-contract";
 import { CoreStore } from "@kvitbit/core/ports";
-import { StartedDeliveries } from "@kvitbit/core/testing";
+import { MemoryBlobStorage, StartedDeliveries } from "@kvitbit/core/testing";
 import {
   BankAccountInput,
   ContactId,
@@ -24,12 +24,15 @@ import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
+import { makeServerLogger } from "../../src/logging/logger";
 import { generatedHttpTools } from "../../src/mcp/httpToolsCatalog";
 import { RequestClaimCheck } from "../../src/persistence/CoreStoreSql";
 import { makeMcpHarness } from "./harness";
@@ -65,8 +68,9 @@ const decodeResourceList = Schema.decodeUnknownPromise(
   Schema.fromJsonString(Schema.Array(Schema.Unknown)),
 );
 
-const setupSeededWorkspace = async () => {
+const setupSeededWorkspace = async (logger: Layer.Layer<never> = Layer.empty) => {
   const h = makeMcpHarness({
+    logger,
     registry: {
       [SAMPLE_ICO]: {
         name: "Alza.cz a.s.",
@@ -195,6 +199,73 @@ const setupSeededWorkspace = async () => {
 };
 
 describe("MCP tools, resources, two-step confirmation, and scope enforcement", () => {
+  test("VAT previews identify expenses only with expense read access", async () => {
+    const { h, rw } = await setupSeededWorkspace();
+    const scoped = h.addGrant({
+      ...rw,
+      scopes: ["reports:read"],
+      token: "reports-only-attribution",
+    });
+    const recorded = await h.callTool(rw.token, "record_expense", {
+      expense: {
+        supplier: { manual: { name: "Hosting", country: "US" } },
+        supplierDocumentNumber: "HOST-42",
+        issuedOn: "2026-11-18",
+        currency: "CZK",
+        total: "380",
+        vat: [{ treatment: "reverse_charge", base: "380", vat: "0" }],
+      },
+      idempotencyKey: "preview-purchase-hosting",
+    });
+    const { id } = await decodeRevisioned(recorded.result?.structuredContent?.["expense"]);
+    const identity = {
+      expenseId: id,
+      supplierName: "Hosting",
+      supplierDocumentNumber: "HOST-42",
+      taxPoint: "2026-11-18",
+    };
+    const amounts = { baseCzk: "380.00", taxCzk: "79.80" };
+    const preview = async (token: string, form: string) => {
+      const call = await h.callTool(token, "reports_tax_export_preview", {
+        params: { form },
+        payload: { year: 2026, month: 11, office: "451" },
+      });
+      expect(call.result?.isError).toBe(false);
+      return call.result?.structuredContent?.["result"];
+    };
+    expect(await preview(rw.token, "DPHDP3")).toMatchObject({
+      dphdp3Purchases: [{ ...identity, row: 12, ...amounts }],
+    });
+    expect(await preview(rw.token, "DPHKH1")).toMatchObject({
+      dphkh1A2: [{ ...identity, entry: 1, standard: amounts }],
+    });
+    expect(await preview(scoped.token, "DPHDP3")).not.toHaveProperty("dphdp3Purchases");
+    expect(await preview(scoped.token, "DPHKH1")).not.toHaveProperty("dphkh1A2");
+  });
+
+  test("reports_tax_export_preview returns DPHDP3 deduction fields and totals", async () => {
+    const { h, rw } = await setupSeededWorkspace();
+    const call = await h.callTool(rw.token, "reports_tax_export_preview", {
+      params: { form: "DPHDP3" },
+      payload: { year: 2026, month: 11, office: "451" },
+    });
+    expect(call.result?.structuredContent?.["result"]).toMatchObject({
+      dphdp3Rows: [
+        { row: 40, record: "Veta4", column: "base", attribute: "pln23", valueCzk: "1000" },
+        {
+          row: 40,
+          record: "Veta4",
+          column: "deduction",
+          attribute: "odp_tuz23_nar",
+          valueCzk: "210",
+        },
+        { row: 46, attribute: "odp_sum_nar", valueCzk: "210" },
+        { row: 63, attribute: "odp_zocelk", valueCzk: "210" },
+        { row: 65, attribute: "dano_no", valueCzk: "210" },
+      ],
+    });
+  });
+
   test("tools/list exposes legacy and contract-derived tools according to the grant", async () => {
     const { h, rw, ro } = await setupSeededWorkspace();
 
@@ -213,6 +284,13 @@ describe("MCP tools, resources, two-step confirmation, and scope enforcement", (
     )(rwList.json["result"]);
     const names = Arr.map(rwTools, (tool) => tool.name);
     expect(names).toEqual(expect.arrayContaining(Arr.map(MCP_TOOLS, (tool) => tool.name)));
+    for (const name of ["record_expense", "expenses_edit"]) {
+      const listing = Option.getOrThrow(Arr.findFirst(rwTools, (tool) => tool.name === name));
+      const key = name === "record_expense" ? "expense" : "payload";
+      expect(listing.inputSchema).toMatchObject({
+        properties: { [key]: toolJsonSchema(McpExpenseInput) },
+      });
+    }
     expect(names).toContain("templates_create");
     expect(names).toContain("templates_set_schedule");
     for (const name of ["team_invite", "address_books_browse", "address_books_create"]) {
@@ -293,6 +371,57 @@ describe("MCP tools, resources, two-step confirmation, and scope enforcement", (
     expect(text).toContain("replace");
     expect(text).not.toContain("private-query");
     expect(text).not.toContain("private-password");
+  });
+
+  test("record_expense rejects misspelled or misplaced country fields before creating an expense", async () => {
+    const { h, rw } = await setupSeededWorkspace();
+    const list = async () =>
+      (await h.callTool(rw.token, "list_expenses", { incomplete: true })).result
+        ?.structuredContent?.["items"];
+    const before = await list();
+    expect(before).toBeArray();
+    for (const supplier of [
+      { manual: { name: "Hosting", countryCode: "IE" } },
+      { manual: { name: "Hosting" }, country: "IE" },
+    ]) {
+      const bad = await h.callTool(rw.token, "record_expense", {
+        expense: { status: "incomplete", supplier },
+        idempotencyKey: "bad-country-create",
+      });
+      expect(bad.error?.code).toBe(-32602);
+    }
+    expect(await list()).toEqual(before);
+  });
+
+  test("manual expense country survives MCP creation, editing and retrieval", async () => {
+    const { h, rw } = await setupSeededWorkspace();
+    const supplier = (country: string | null) => ({ manual: { name: "Hosting", country } });
+    const created = await h.callTool(rw.token, "record_expense", {
+      expense: { status: "incomplete", supplier: supplier("US") },
+      idempotencyKey: "manual-country-create",
+    });
+    const expense = created.result?.structuredContent?.["expense"];
+    expect(expense).toMatchObject({ supplier: { country: "US" } });
+    const { id, revision } = await decodeRevisioned(expense);
+    const edit = (country: string | null, expectedRevision: number) =>
+      h.callTool(rw.token, "expenses_edit", {
+        params: { expenseId: id },
+        expectedRevision,
+        payload: { supplier: supplier(country) },
+      });
+    const invalid = await edit("ZZ", revision);
+    expect(invalid.result?.isError ?? Boolean(invalid.error)).toBe(true);
+    const updated = await edit("IE", revision);
+    const result = updated.result?.structuredContent?.["result"];
+    expect(result).toMatchObject({ supplier: { country: "IE" } });
+    const fetched = await h.callTool(rw.token, "get_expense", { expenseId: id });
+    expect(fetched.result?.structuredContent?.["expense"]).toMatchObject({
+      supplier: { country: "IE" },
+    });
+    const cleared = await edit(null, (await decodeRevisioned(result)).revision);
+    expect(cleared.result?.structuredContent?.["result"]).toMatchObject({
+      supplier: { country: null },
+    });
   });
 
   test("generated templates create, update, schedule, and archive through HTTP handlers", async () => {
@@ -1283,6 +1412,35 @@ describe("MCP tools, resources, two-step confirmation, and scope enforcement", (
     expect(
       (await decodeIssues(expiredConfirm.result?.structuredContent?.["error"])).issues[0]?.code,
     ).toBe("mcp.confirmation_expired");
+  });
+
+  test("unavailable receipt storage logs once per MCP resource error", async () => {
+    const lines: string[] = [];
+    const logger = Logger.layer([
+      makeServerLogger({ format: "json", write: (line) => lines.push(line) }),
+    ]);
+    const { h, rw, seeded } = await setupSeededWorkspace(logger);
+    const uri = `kvitbit://expenses/${seeded.expenseId}/attachments/${seeded.attachmentId}`;
+    await h.run(Effect.flatMap(MemoryBlobStorage, (storage) => Ref.set(storage.unavailable, true)));
+    const decode = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.JsonObject));
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      const { res, json } = await h.readResource(rw.token, uri);
+      expect(res.status).toBe(200);
+      expect(json).toMatchObject({
+        error: {
+          code: -32002,
+          data: { error: { _tag: "Unavailable", dependency: "blob_storage" } },
+        },
+      });
+      const errors = Arr.filter(
+        await Effect.runPromise(Effect.forEach(lines, (line) => decode(line), { concurrency: 1 })),
+        (entry) => entry["severity"] === "ERROR",
+      );
+      expect(errors).toHaveLength(attempt);
+      expect(errors[attempt - 1]).toMatchObject({
+        annotations: { event: "dependency_unavailable", dependency: "blob_storage" },
+      });
+    }
   });
 
   test("all 9 MCP resources list and read properly (4 static + 5 templates)", async () => {

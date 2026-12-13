@@ -4,9 +4,11 @@
  * figures, and each builder only maps those figures onto its form's records (`Veta*`).
  */
 import type {
+  Dphdp3Field,
   IncomeExpenseMode,
   IsoDate,
   TaxExportProfileUse,
+  TaxExportView,
   TaxExportWarning,
   TaxFilingType,
   TaxForm,
@@ -57,6 +59,7 @@ export interface EpoIncome {
 }
 
 export interface EpoContext {
+  readonly includePurchaseDetails?: boolean;
   readonly query: EpoQuery;
   readonly taxpayer: ReportTaxpayer;
   /** The Tax Regime in force on the last day of the period. */
@@ -72,9 +75,10 @@ export interface EpoContext {
   readonly taxProfile: TaxProfile | null;
 }
 
-export interface EpoResult {
+export interface EpoResult extends Pick<TaxExportView, "dphdp3Purchases" | "dphkh1A2"> {
   /** The form element's children in XSD order. */
   readonly vety: ReadonlyArray<XmlElement>;
+  readonly dphdp3Rows?: ReadonlyArray<Dphdp3Field>;
   readonly summary: ReadonlyArray<TaxSummaryLine>;
   readonly warnings: ReadonlyArray<TaxExportWarning>;
   /** DPFDP7: how the Tax Profile fed the return. */

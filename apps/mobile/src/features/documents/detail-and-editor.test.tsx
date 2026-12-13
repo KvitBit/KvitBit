@@ -12,6 +12,7 @@ import {
 } from "bun:test";
 import {
   ContactId,
+  CurrencyCode,
   DocumentId,
   DocumentView,
   LineId,
@@ -33,6 +34,7 @@ import {
   useFakeTransfer as registerFakeTransfer,
 } from "../../platform/transfer/testing";
 import { ApiProvider } from "../../runtime/api-provider-view";
+import type { ApiRunner } from "../../runtime/api-runtime";
 import { SessionProvider } from "../../session/session-provider";
 import { tokenStore } from "../../session/token-store";
 import { clientRoot, waitForRender } from "../../testing/client-root";
@@ -45,10 +47,15 @@ import type { CreditNoteFormValues } from "./modals";
 import { reactEventHandler } from "./react-event.test-utils";
 import { uiShim } from "./test-ui-shim";
 
+interface MountedApi {
+  current?: ApiRunner;
+}
+
 const pushed: string[] = [];
 const replaced: string[] = [];
 let mockParams: Record<string, string> = {};
 const copiedStrings: string[] = [];
+let clipboardAvailable = true;
 const overlay = recordedOverlay();
 
 mock.module("expo-router", () => ({
@@ -66,7 +73,8 @@ mock.module("expo-router", () => ({
 mock.module("expo-clipboard", () => ({
   setStringAsync: (value: string) =>
     Effect.sync(() => {
-      copiedStrings.push(value);
+      if (clipboardAvailable) copiedStrings.push(value);
+      return clipboardAvailable;
     }).pipe(Effect.runPromise),
 }));
 
@@ -74,9 +82,10 @@ const realUi = { ...(await import("../../ui")) };
 const transferFake = fakeTransfer();
 registerFakeTransfer(transferFake);
 
+const { DocumentQuickActions } = await import("./quick-actions");
 const { DocumentDetailScreen } = await import("./detail-screen");
 const { DocumentEditorScreen } = await import("./editor-screen");
-const { CreditNoteModal, SendEmailModal } = await import("./modals");
+const { CreditNoteModal, RecordPaymentModal, SendEmailModal } = await import("./modals");
 const { correctionPayload } = await import("./detail-actions");
 const { default: DocumentNewRoute } = await import("../../../app/w/[ws]/documents/new/[kind]");
 const { default: DocumentEditRoute } = await import("../../../app/w/[ws]/documents/[id]/edit");
@@ -211,6 +220,7 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
   const root = clientRoot();
   let server: ReturnType<typeof Bun.serve>;
   let wireDoc = makeWireDoc();
+  let conflictRead: (() => Promise<Response>) | null = null;
   let calls: Array<{
     method: string;
     path: string;
@@ -221,6 +231,7 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
   let dropNext: string | null = null;
   let dropIssueBeforeCommit = false;
   let holdFxResponse: Promise<void> | null = null;
+  let documentChanged = false;
   let holdWorkspaceResponse: Promise<void> | null = null;
   let committed: Map<string, ReturnType<typeof makeWireDoc>>;
   let templateTerms: { language: string; series: string; pricesIncludeVat: boolean } | null = null;
@@ -245,9 +256,25 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
           ifMatch: req.headers.get("If-Match"),
         });
 
+        if (conflictRead !== null && Str.endsWith("/changes")(url.pathname)) {
+          if (documentChanged) {
+            return Response.json({
+              changes: [
+                { collection: "documents", id: FINAL_ID, op: "upsert", seq: 1, revision: 4 },
+              ],
+              nextCursor: "1",
+              hasMore: false,
+              tag: "feed-v2",
+            });
+          }
+          return Response.json({ changes: [], nextCursor: "0", hasMore: false, tag: "feed-v1" });
+        }
         if (Str.endsWith("/get-session")(url.pathname)) {
           return Response.json({
-            user: { id: "documents-test-user", email: "documents@example.test" },
+            user: {
+              id: conflictRead === null ? "documents-test-user" : `conflict-${wireDoc.id}`,
+              email: "documents@example.test",
+            },
           });
         }
 
@@ -268,12 +295,26 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
             : "invoice";
           return Response.json(makeWireDoc({ kind, number: null, status: "draft" }));
         }
+        if (Str.endsWith("/reports/receivables")(url.pathname)) {
+          const outstanding = { amount: "100", currency: "EUR" };
+          return Response.json({
+            report: "receivables",
+            period: { from: "2026-11-01", to: "2026-11-30" },
+            buckets: [
+              { bucket: "not_due", documents: [{ id: DOC_ID, currency: "EUR", outstanding }] },
+            ],
+          });
+        }
         if (req.method === "GET" && Str.endsWith(`/documents/${wireDoc.id}`)(url.pathname)) {
+          if (conflictRead !== null) return conflictRead();
           return Response.json(wireDoc);
         }
         if (req.method === "PATCH" && Str.endsWith(`/documents/${wireDoc.id}`)(url.pathname)) {
           if (req.headers.get("If-Match") !== `"${wireDoc.revision}"`) {
-            return new Response(null, { status: 412 });
+            return Response.json(
+              { _tag: "PreconditionFailed", currentRevision: wireDoc.revision },
+              { status: 412 },
+            );
           }
           if (templateTerms !== null) {
             templateTerms = {
@@ -520,6 +561,7 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
     pushed.length = 0;
     replaced.length = 0;
     copiedStrings.length = 0;
+    clipboardAvailable = true;
     overlay.toasts.length = 0;
     overlay.answer = true;
     transferFake.downloads.length = 0;
@@ -528,6 +570,8 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
     calls = [];
     committed = new Map();
     dropNext = null;
+    documentChanged = false;
+    conflictRead = null;
     dropIssueBeforeCommit = false;
     holdFxResponse = null;
     holdWorkspaceResponse = null;
@@ -797,6 +841,146 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
     expect(Arr.some(pushed, (href) => Str.includes(FINAL_ID)(href))).toBe(true);
   });
 
+  const openInvoiceActions = async (
+    role: WorkspaceSummary["role"] = "member",
+    overrides: WireDocOverrides = {},
+  ) => {
+    wireDoc = makeWireDoc({
+      kind: "invoice",
+      number: "2026-001",
+      settlement: "partially_paid",
+      ...overrides,
+    });
+    const refresh = mock(() => undefined);
+    await show(
+      <DocumentQuickActions
+        documentId={DOC_ID}
+        workspace={{ ...WORKSPACE, role }}
+        invoiceNumber={wireDoc.number}
+        canRecordPayment={role !== "accountant"}
+        canCopyShareLink
+        onActionComplete={refresh}
+        testID="open-actions"
+      />,
+    );
+    await waitFor(() => root.container().querySelector('[data-testid="open-actions"]') !== null);
+    await click("open-actions");
+    await waitFor(
+      () =>
+        root.container().querySelector('[data-testid="quick-action-copy-share-link"]') !== null ||
+        Str.includes("No active share link yet.")(root.container().textContent ?? ""),
+    );
+    return refresh;
+  };
+
+  test("invoice shortcut copies the active link without issuing another one or navigating", async () => {
+    await openInvoiceActions("accountant");
+    expect(
+      root.container().querySelector('[data-testid="quick-action-record-payment"]'),
+    ).toBeNull();
+    await click("quick-action-copy-share-link");
+    await waitFor(() => copiedStrings.length === 1, "copied");
+    expect(copiedStrings).toEqual(["https://kvitbit.com/i/tok123"]);
+    expect(Arr.some(calls, (call) => call.method === "PUT")).toBe(false);
+    expect(pushed).toEqual([]);
+  });
+
+  test("copy checks for a replacement link while the sheet is open", async () => {
+    await openInvoiceActions("accountant");
+    const url = "https://kvitbit.com/i/replacement";
+    wireDoc = { ...wireDoc, share: { url, views: 0, lastViewedAt: null } };
+    await click("quick-action-copy-share-link");
+    await waitFor(() => copiedStrings.length === 1, "copied replacement");
+    expect(copiedStrings).toEqual([url]);
+    expect(Arr.some(calls, (call) => call.method === "PUT")).toBe(false);
+  });
+
+  test("a revoked link is neither copied nor recreated by a copy tap", async () => {
+    await openInvoiceActions();
+    wireDoc = { ...wireDoc, share: null };
+    await click("quick-action-copy-share-link");
+    await waitFor(() =>
+      Str.includes("No active share link yet.")(root.container().textContent ?? ""),
+    );
+    expect(copiedStrings).toEqual([]);
+    expect(Arr.some(calls, (call) => call.method === "PUT")).toBe(false);
+  });
+
+  test("accountants cannot create a missing share link", async () => {
+    await openInvoiceActions("accountant", { share: null });
+    expect(root.container().textContent).toContain("No active share link yet.");
+    expect(
+      root.container().querySelector('[data-testid="quick-action-copy-share-link"]'),
+    ).toBeNull();
+    expect(Arr.some(calls, (call) => call.method === "PUT")).toBe(false);
+  });
+
+  test("clipboard refusal leaves the sheet open and permits retry", async () => {
+    clipboardAvailable = false;
+    await openInvoiceActions();
+    await click("quick-action-copy-share-link");
+    await waitFor(
+      () => Str.includes("Could not copy link.")(root.container().textContent ?? ""),
+      "copy failure",
+    );
+    expect(overlay.toasts).not.toContain("Link copied");
+    clipboardAvailable = true;
+    await click("quick-action-copy-share-link");
+    await waitFor(() => copiedStrings.length === 1, "copied on retry");
+  });
+
+  test("a lost partial payment response preserves edits and the request key", async () => {
+    dropNext = `/api/v1/workspaces/${WS_ID}/payments`;
+    const refresh = await openInvoiceActions();
+    await click("quick-action-record-payment");
+    const amount = () =>
+      root.container().querySelector<HTMLInputElement>('[data-testid="payment-amount-input"]')
+        ?.value;
+    await waitFor(() => amount() === "100", "outstanding balance");
+    await change("payment-amount-input", "25");
+    await click("payment-modal-submit");
+    await waitFor(
+      () => Arr.some(overlay.toasts, (message) => Str.includes("Please try again")(message)),
+      "lost response",
+    );
+    expect(amount()).toBe("25");
+    await click("payment-modal-submit");
+    await waitFor(() => refresh.mock.calls.length > 0, "list refreshed");
+    const writes = Arr.filter(
+      calls,
+      (call) => call.method === "POST" && Str.endsWith("/payments")(call.path),
+    );
+    expect(writes).toHaveLength(2);
+    expect(writes[0]?.key).toMatch(uuidV7Pattern);
+    expect(writes[1]?.key).toBe(writes[0]?.key);
+    expect(writes[0]?.body).toMatchObject({ amount: { amount: "25", currency: "EUR" } });
+    expect(writes[1]?.body).toEqual(writes[0]?.body);
+  });
+
+  test("invoice shortcut records the outstanding amount once and refreshes the list", async () => {
+    const refresh = await openInvoiceActions();
+    await click("quick-action-record-payment");
+    await waitFor(
+      () =>
+        root.container().querySelector<HTMLInputElement>('[data-testid="payment-amount-input"]')
+          ?.value === "100",
+      "payment form with current balance",
+    );
+    await click("payment-modal-submit");
+    await waitFor(() => refresh.mock.calls.length > 0, "list refreshed");
+    const writes = Arr.filter(
+      calls,
+      (call) => call.method === "POST" && Str.endsWith("/payments")(call.path),
+    );
+    expect(writes).toHaveLength(1);
+    expect(writes[0]?.key).toMatch(uuidV7Pattern);
+    expect(writes[0]?.body).toMatchObject({
+      target: { document: DOC_ID },
+      amount: { amount: "100", currency: "EUR" },
+    });
+    expect(pushed).toEqual([]);
+  });
+
   test("detail share tab copies and revokes public share link", async () => {
     mockParams = { id: DOC_ID, tab: "share" };
     await show(<DocumentDetailScreen />);
@@ -984,6 +1168,183 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
     );
   });
 
+  test("document conflict reload validates the revision and ignores superseded edits", async () => {
+    wireDoc = makeWireDoc({ kind: "invoice", status: "draft", number: null, settlement: "unpaid" });
+    const clients: MountedApi = {};
+    const { CaptureApi } = await import("../expenses/expenses-probe");
+    conflictRead = () => Promise.resolve(Response.json(wireDoc));
+    await show(
+      <>
+        <CaptureApi clients={clients} />
+        <DocumentEditorScreen mode="edit" documentId={DOC_ID} />
+      </>,
+    );
+    const field = () =>
+      root.container().querySelector<HTMLInputElement>('[data-testid="editor-line-desc-0"]');
+    const reload = () => root.container().querySelector('[data-testid="autosave-reload"]');
+    await waitFor(() => field() !== null, "document ready");
+    const api = clients.current;
+    if (api === undefined) throw new Error("Missing mounted API");
+    await api.session((session) => session.sync(WS_ID));
+    await api.store((store) =>
+      store.get({ collection: "documents", id: DOC_ID, workspaceId: WS_ID, policy: "serverOnly" }),
+    );
+    await change("editor-line-desc-0", "Unsaved edits");
+    wireDoc = {
+      ...wireDoc,
+      revision: 4,
+      lines: Arr.map(wireDoc.lines, (line) => ({ ...line, description: "server edit" })),
+    };
+    let failed = 0;
+    conflictRead = () => {
+      failed += 1;
+      return Promise.resolve(new Response(null, { status: 503 }));
+    };
+    await act(async () => {
+      await Bun.sleep(1100);
+    });
+    await waitFor(() => reload() !== null, "stale draft");
+    const before = failed;
+    await click("autosave-reload");
+    await waitFor(() => failed > before, "failed server reload");
+    expect(field()?.value).toBe("Unsaved edits");
+    expect(reload()).not.toBeNull();
+    const held = Promise.withResolvers<Response>();
+    let pending = false;
+    conflictRead = () => {
+      pending = true;
+      return held.promise;
+    };
+    await click("autosave-reload");
+    await waitFor(() => pending, "reload started");
+    await change("editor-line-desc-0", "Typed while reloading");
+    await act(async () => {
+      held.resolve(Response.json(wireDoc));
+      await Bun.sleep(100);
+    });
+    expect(field()?.value).toBe("Typed while reloading");
+    expect(reload()).not.toBeNull();
+    conflictRead = () => Promise.resolve(Response.json(wireDoc));
+    await click("autosave-reload");
+    await waitFor(() => field()?.value === "server edit", "validated draft");
+    expect(reload()).toBeNull();
+  });
+
+  test("a first autosave validates its saved ID before replacing the new-document route", async () => {
+    wireDoc = makeWireDoc({
+      id: FINAL_ID,
+      kind: "invoice",
+      status: "draft",
+      number: null,
+      settlement: "unpaid",
+    });
+    const clients: MountedApi = {};
+    const { CaptureApi } = await import("../expenses/expenses-probe");
+    conflictRead = () => Promise.resolve(Response.json(wireDoc));
+    await show(
+      <>
+        <CaptureApi clients={clients} />
+        <DocumentEditorScreen mode="new" kind="invoice" contactId={CON_ID} />
+      </>,
+    );
+    const field = () =>
+      root.container().querySelector<HTMLInputElement>('[data-testid="editor-line-desc-0"]');
+    const reload = () => root.container().querySelector('[data-testid="autosave-reload"]');
+    await waitFor(() => field() !== null, "new draft");
+    const api = clients.current;
+    if (api === undefined) throw new Error("Missing mounted API");
+    await api.session((session) => session.sync(WS_ID));
+    await change("editor-line-desc-0", "Audit work");
+    await change("editor-line-price-0", "1000");
+    await act(async () => {
+      await Bun.sleep(1250);
+    });
+    await waitFor(
+      () => Arr.some(calls, (c) => c.method === "POST" && Str.endsWith("/documents")(c.path)),
+      "first autosave",
+    );
+    await api.session((session) => session.sync(WS_ID));
+    const read = () =>
+      api.store((store) =>
+        store.get({ collection: "documents", workspaceId: WS_ID, id: FINAL_ID }),
+      );
+    await read();
+    const warm = await read();
+    if (warm._tag !== "Ok") throw new Error("Missing warm document");
+    expect(warm.value.source).toBe("cache");
+    expect(warm.value.value.revision).toBe(3);
+    wireDoc = {
+      ...wireDoc,
+      revision: 4,
+      lines: Arr.map(wireDoc.lines, (line) => ({ ...line, description: "server edit" })),
+    };
+    let failed = 0;
+    conflictRead = () => {
+      failed += 1;
+      return Promise.resolve(new Response(null, { status: 503 }));
+    };
+    await change("editor-line-desc-0", "Unsaved edits");
+    await act(async () => {
+      await Bun.sleep(1250);
+    });
+    await waitFor(() => reload() !== null, "stale saved draft");
+    const before = failed;
+    await click("autosave-reload");
+    await waitFor(() => failed > before, "failed reload");
+    expect(replaced).toEqual([]);
+    expect(field()?.value).toBe("Unsaved edits");
+    expect(reload()).not.toBeNull();
+    const setItem = AsyncStorage.setItem.bind(AsyncStorage);
+    let refused = false;
+    const storage = spyOn(AsyncStorage, "setItem").mockImplementation((key, value) => {
+      if (!refused && Str.endsWith(":cache")(key) && Str.includes("server edit")(value)) {
+        refused = true;
+        return Promise.reject(new Error("storage full"));
+      }
+      return setItem(key, value);
+    });
+    try {
+      conflictRead = () => Promise.resolve(Response.json(wireDoc));
+      await click("autosave-reload");
+      await waitFor(
+        () => Arr.some(replaced, (href) => Str.includes(FINAL_ID)(href)),
+        "validated edit route",
+      );
+      mockParams = { id: FINAL_ID };
+      const settings = Promise.withResolvers<void>();
+      const refetch = Promise.withResolvers<void>();
+      holdWorkspaceResponse = settings.promise;
+      await show(<DocumentEditRoute />);
+      await waitFor(() => holdWorkspaceResponse === null, "pending workspace settings");
+      documentChanged = true;
+      let refetching = false;
+      conflictRead = async () => {
+        refetching = true;
+        await refetch.promise;
+        return Response.json(wireDoc);
+      };
+      const sync = api.session((session) => session.sync(WS_ID));
+      try {
+        await waitFor(() => refetching, "document invalidation");
+        await act(async () => {
+          await Bun.sleep(100);
+        });
+        settings.resolve();
+        await waitFor(() => field() !== null, "draft before sync completes");
+        expect(field()?.value).toBe("server edit");
+      } finally {
+        settings.resolve();
+        refetch.resolve();
+        await sync;
+      }
+    } finally {
+      storage.mockRestore();
+    }
+    expect(refused).toBe(true);
+    await waitFor(() => field()?.value === "server edit", "validated draft on destination");
+    expect(reload()).toBeNull();
+  }, 10000);
+
   test("issue retry keeps the successful PATCH revision and skips the already applied edit", async () => {
     const path = `/api/v1/workspaces/${WS_ID}/documents/${DOC_ID}/issue`;
     wireDoc = makeWireDoc({ kind: "invoice", status: "draft", number: null, settlement: "unpaid" });
@@ -1050,6 +1411,32 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
     expect(committed.size).toBe(1);
   });
 
+  test("a refreshed balance with the same value preserves a partial payment", async () => {
+    const renderPayment = () =>
+      show(
+        <RecordPaymentModal
+          visible
+          currency={CurrencyCode.make("EUR")}
+          defaultAmount={BigDecimal.fromBigInt(1210n)}
+          defaultMethod="bank_transfer"
+          showPtdNotice={false}
+          busy={false}
+          onClose={() => undefined}
+          onSubmit={() => undefined}
+        />,
+      );
+    await renderPayment();
+    await waitFor(
+      () => root.container().querySelector('[data-testid="payment-amount-input"]') !== null,
+    );
+    await change("payment-amount-input", "100");
+    await renderPayment();
+    expect(
+      root.container().querySelector<HTMLInputElement>('[data-testid="payment-amount-input"]')
+        ?.value,
+    ).toBe("100");
+  });
+
   test("document payment retries keep the key after the response body is lost", async () => {
     dropNext = `/api/v1/workspaces/${WS_ID}/payments`;
     mockParams = { id: DOC_ID, dialog: "payment" };
@@ -1079,6 +1466,7 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
       (c) => c.method === "POST" && Str.endsWith("/payments")(c.path),
     );
     expect(attempts).toHaveLength(2);
+    expect(attempts[0]?.body).toMatchObject({ amount: { amount: "100" } });
     expect(attempts[0]?.key).toBeTruthy();
     expect(attempts[1]?.key).toBe(attempts[0]?.key);
     expect(attempts[1]?.body).toEqual(attempts[0]?.body);

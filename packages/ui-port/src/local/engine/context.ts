@@ -33,8 +33,10 @@ import type {
 import { databaseName, type StorageScope } from "../schema";
 import type { LocalChange, SyncStatus } from "../store";
 import type { Drained } from "./drain";
+import { type makeTracking, Tracking } from "./tracking";
 
 export interface Engine {
+  readonly push: Effect.Success<ReturnType<typeof makeTracking>>;
   readonly persistence: LocalPersistenceShape;
   readonly coordination: LocalCoordinationShape;
   readonly remote: LocalRemoteShape;
@@ -54,6 +56,8 @@ export interface Engine {
   readonly generation: Ref.Ref<number>;
   /** Workspaces this tab read since sign-in; the periodic sync follows them. */
   readonly active: Ref.Ref<ReadonlySet<string>>;
+  /** In-flight stale reads, shared by mounted subscribers in this tab. */
+  readonly refreshing: Ref.Ref<ReadonlySet<string>>;
   /** Recent drain results by intent id, so a write drained by another drain still answers. */
   readonly settled: Ref.Ref<ReadonlyMap<string, Drained>>;
   readonly changes: PubSub.PubSub<LocalChange>;
@@ -79,15 +83,25 @@ const storedUser = (engine: Engine) =>
   );
 
 /** The Workspace's cache scope; none when signed out or paused (no session vouches for it). */
-const workspaceScope = (engine: Engine, workspaceId: string) =>
-  Effect.map(
-    Effect.all([storedUser(engine), Ref.get(engine.paused)], { concurrency: 1 }),
-    ([user, paused]) =>
-      Option.map(
-        Option.filter(user, () => !paused),
-        (userId): StorageScope => ({ _tag: "Workspace", userId, workspaceId }),
-      ),
-  );
+const requestScope = Effect.fn("LocalEngine.requestScope")(function* (
+  engine: Engine,
+  workspaceId: string,
+) {
+  const user = yield* storedUser(engine);
+  if (Option.isNone(user) || (yield* Ref.get(engine.paused))) return Option.none<StorageScope>();
+  const scope = { _tag: "Workspace", userId: user.value, workspaceId } as const;
+  return Option.some<StorageScope>(scope);
+});
+
+const workspaceScope = Effect.fn("LocalEngine.workspaceScope")(function* (
+  engine: Engine,
+  workspaceId: string,
+) {
+  const scope = yield* requestScope(engine, workspaceId);
+  if (Option.isSome(scope) && (yield* Tracking.access(engine, scope.value)) !== "allowed")
+    return Option.none<StorageScope>();
+  return scope;
+});
 
 /** Opens a scope's storage, recording a version change as read-only mode. */
 const openStorage = (
@@ -105,12 +119,18 @@ const openStorage = (
       ),
     );
 
-/** Whether `scope`'s cache may take a commit: a session vouches for its user in this tab. */
+const cacheAccess = Effect.fn("LocalEngine.cacheAccess")(function* (
+  engine: Engine,
+  scope: StorageScope,
+) {
+  if (yield* Ref.get(engine.paused)) return "denied" as const;
+  const user = yield* storedUser(engine);
+  if (!Option.contains(user, scope.userId)) return "denied" as const;
+  return yield* Tracking.access(engine, scope);
+});
+
 const mayCache = (engine: Engine, scope: StorageScope) =>
-  Effect.map(
-    Effect.all([storedUser(engine), Ref.get(engine.paused)], { concurrency: 1 }),
-    ([user, paused]) => !paused && Option.contains(user, scope.userId),
-  );
+  Effect.map(cacheAccess(engine, scope), (access) => access === "allowed");
 
 /**
  * `storage` whose cache commits drop once the tab paused (a lost, ended or switched session), or
@@ -127,7 +147,7 @@ const guardCache = (engine: Engine, scope: StorageScope, storage: ScopeStorage):
           Effect.andThen(
             Effect.when(
               storage.wipeCache,
-              Effect.map(mayCache(engine, scope), (still) => !still),
+              Effect.map(cacheAccess(engine, scope), (access) => access === "denied"),
             ),
           ),
         ),
@@ -281,8 +301,10 @@ const refreshStatus = Effect.fn("LocalEngine.refreshStatus")(function* (engine: 
 export const EngineContext = {
   settled,
   storedUser,
+  requestScope,
   workspaceScope,
   cacheStorage,
+  mayCache,
   guardCache,
   openListed,
   cursorBefore,

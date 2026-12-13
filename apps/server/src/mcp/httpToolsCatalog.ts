@@ -3,6 +3,7 @@ import {
   ConfirmationToken,
   httpMcpToolName,
   IdempotencyKey,
+  McpExpenseInput,
   McpFileTransfer,
   RevisionNumber,
   type Transfer,
@@ -57,7 +58,10 @@ const acceptsHeader = (operation: OpenApi.OpenAPISpecOperation, name: string) =>
 const requestSchema = (operation: OpenApi.OpenAPISpecOperation) => {
   const params = argumentGroup(operation.parameters, "path");
   const query = argumentGroup(operation.parameters, "query");
-  const payload = operation.requestBody?.content["application/json"]?.schema;
+  const payload =
+    operation.operationId === "expenses.edit" || operation.operationId === "expenses.record"
+      ? toolJsonSchema(McpExpenseInput)
+      : operation.requestBody?.content["application/json"]?.schema;
   return {
     ...(!Arr.isReadonlyArrayEmpty(params) && { params: parameterSchema(params) }),
     ...(!Arr.isReadonlyArrayEmpty(query) && { query: parameterSchema(query) }),

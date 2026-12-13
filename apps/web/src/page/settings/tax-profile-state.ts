@@ -36,6 +36,7 @@ export const PROFILE_FIELDS = [
   "lastName",
   "title",
   "birthNumber",
+  "subjectType",
   "officeCode",
   "workplaceCode",
   "defaultExpenseMode",
@@ -199,7 +200,9 @@ const fieldsOf = (profile: TaxProfile | null): TaxProfileDraft["fields"] => ({
   lastName: text(profile?.lastName),
   title: text(profile?.title),
   birthNumber: text(profile?.birthNumber),
+  subjectType: text(profile?.subjectType),
   officeCode: text(profile?.officeCode),
+  // Autosave replaces the entire profile. Filter incompatible defaults only at export time.
   workplaceCode: text(profile?.workplaceCode),
   defaultExpenseMode: text(profile?.defaultExpenseMode),
   czNace: text(profile?.czNace),

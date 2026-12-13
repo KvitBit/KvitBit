@@ -1,0 +1,9 @@
+[Unit]
+Description=Check for dependency incidents missed by GitHub scheduling
+
+[Timer]
+OnCalendar=*-*-* *:04/5:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -14,6 +14,7 @@ import {
   autosaveOutcomeFromError,
   useAutosave,
   type WriteAdapter,
+  whileCurrent,
 } from "../shared/use-autosave";
 import { forkFeatureEffect } from "../ui-effect";
 
@@ -128,19 +129,21 @@ function useQuietHoursAutosave({
 
   const quietAdapter = useMemo<WriteAdapter<QuietHours>>(
     () => ({
-      write: (next): Effect.Effect<AutosaveAdapterResult> =>
+      write: (next, isCurrent): Effect.Effect<AutosaveAdapterResult> =>
         Effect.gen(function* () {
+          const publishPrefs = whileCurrent(isCurrent)(setPrefs);
+          const publishError = whileCurrent(isCurrent)(setError);
           const before = prefsRef.current.quietHours;
-          setPrefs((p) => ({ ...p, quietHours: next }));
-          setError(null);
+          publishPrefs((p) => ({ ...p, quietHours: next }));
+          publishError(null);
           const result = yield* Effect.promise(() =>
             api.run((client) =>
               client.notifications.updatePreferences({ payload: { quietHours: next } }),
             ),
           );
           if (result._tag === "Ok") return { _tag: "Confirmed" };
-          setPrefs((p) => ({ ...p, quietHours: before }));
-          setError(result.error);
+          publishPrefs((p) => ({ ...p, quietHours: before }));
+          publishError(result.error);
           return autosaveOutcomeFromError(result.error);
         }),
     }),

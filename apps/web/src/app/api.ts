@@ -179,7 +179,7 @@ const cachedListImpl = <C extends CachedCollection, M>(
     onFailure,
   );
 
-/** A cached collection read (`LocalStore.list`): served from the server, else the cache. */
+/** A cache-first collection read. Cached values return immediately and revalidate in the background. */
 export const cachedList: {
   <C extends CachedCollection, M>(
     onSuccess: (value: ListValue<C>, meta: ReadMeta) => M,
@@ -203,7 +203,7 @@ const cachedGetImpl = <C extends GettableCollection, M>(
     onFailure,
   );
 
-/** A cached record read (`LocalStore.get`). */
+/** A cache-first record read. Cached values return immediately and revalidate in the background. */
 export const cachedGet: {
   <C extends GettableCollection, M>(
     onSuccess: (value: RecordValue<C>, meta: ReadMeta) => M,
@@ -425,6 +425,8 @@ export const sendAuthRequest = Effect.fn("sendAuthRequest")(function* (init: Aut
   return yield* executeAuthSite(store, init);
 });
 
+const isUnverifiedEmail = Schema.is(Schema.Struct({ code: Schema.Literal("EMAIL_NOT_VERIFIED") }));
+
 /** Same-origin JSON call outside the typed contract (Better Auth routes under /api/auth). */
 const authFetchImpl = <M, F = M>(
   path: `/${string}`,
@@ -433,7 +435,21 @@ const authFetchImpl = <M, F = M>(
   onFailure: (failure: Failure) => F,
 ): Effect.Effect<M | F, never, PageServices> =>
   sendAuthRequest({ ...init, path }).pipe(
-    Effect.match({ onSuccess, onFailure: (error) => onFailure(failureFromUnknown(error)) }),
+    Effect.match({
+      onSuccess,
+      onFailure: (error) =>
+        onFailure(
+          path === "/sign-in/email" &&
+            error._tag === "AuthResponseError" &&
+            error.status === 403 &&
+            isUnverifiedEmail(error.json)
+            ? failureOf({
+                _tag: "Invalid",
+                issues: [{ code: "auth.email_not_verified", path: ["email"] }],
+              })
+            : failureFromUnknown(error),
+        ),
+    }),
   );
 
 export const authFetch: {

@@ -18,7 +18,7 @@ import { databaseName, type Intent, type StorageScope } from "../schema";
 import { INTENT_SPECS } from "../specs";
 import { isGettable } from "./codecs";
 import { type Engine, EngineContext } from "./context";
-import { Revoke } from "./revoke";
+import { type Dispatch, Sync } from "./sync";
 
 const { cursorBefore, guardCache, openStorage, publish, tagRead } = EngineContext;
 
@@ -43,7 +43,10 @@ const fetchCurrent = Effect.fn("LocalEngine.fetchCurrent")(
     if (collection === null || !isGettable(collection) || workspaceId === null) return;
     if (intent.target?._tag !== "Server") return;
     const readAt = yield* cursorBefore(scope, storage);
-    const reply = yield* engine.remote.get(workspaceId, collection, intent.target.id);
+    const sent = yield* Sync.dispatch(engine, scope);
+    const reply = yield* engine.remote
+      .get(workspaceId, collection, intent.target.id)
+      .pipe(Effect.tapError((error) => Sync.invalidateAccess(engine, sent, error)));
     if (reply._tag === "Gone") return;
     const now = yield* engine.clock.now;
     const plan = CachePlanner.planRecord(
@@ -71,6 +74,7 @@ const runEffect = Effect.fn("LocalEngine.runEffect")(
     intent: Intent,
     effect: SettleEffect,
     sentAt: Option.Option<string | null>,
+    dispatch: Dispatch,
   ) {
     switch (effect._tag) {
       case "CacheWrite": {
@@ -82,20 +86,21 @@ const runEffect = Effect.fn("LocalEngine.runEffect")(
           effect.body,
           now,
         );
-        yield* guardCache(engine, scope, storage).commitCache(tagRead(plan, sentAt));
+        yield* guardCache(engine, scope, storage).commitCache(
+          tagRead({ ...plan, staleLists: [effect.collection] }, sentAt),
+        );
         return yield* publish(engine, { _tag: "Cache", scope, collections: [effect.collection] });
       }
       case "CacheRemove":
         yield* storage.commitCache(CachePlanner.planRemove(effect.collection, effect.id));
         return yield* publish(engine, { _tag: "Cache", scope, collections: [effect.collection] });
       case "WipeCache":
-        yield* storage.wipeCache;
-        return yield* publish(engine, { _tag: "Cache", scope, collections: [] });
+        return yield* Sync.deny(engine, dispatch, "AccessLost");
       case "FetchCurrent":
         return yield* fetchCurrent(engine, scope, storage, intent);
       case "NeedsSignIn":
         // a 401 means the origin's cookie is gone: same as the shell reporting a lost session
-        return yield* Revoke.sessionLost(engine);
+        return yield* Sync.deny(engine, dispatch, "Unauthorized");
     }
   },
   (effect) => Effect.ignore(effect),
@@ -135,6 +140,37 @@ const remember = (engine: Engine, drained: Drained) =>
     return next;
   });
 
+const denied = ({ reply }: SendResult) =>
+  reply._tag === "Http" && (reply.status === 401 || (reply.status === 404 && reply.lostWorkspace));
+
+const requeued = (intent: Intent) => {
+  const drained: Drained = {
+    intentId: intent.id,
+    outcome: { _tag: "Pending", state: { _tag: "Queued" } },
+    error: null,
+  };
+  return { drained, halt: true };
+};
+
+// Activation can start while reading the checkpoint. Recheck the picked scope
+// and capture the session together, releasing the permit before network I/O.
+const prepareSend = Effect.fn("LocalEngine.prepareSend")(
+  function* (engine: Engine, scope: StorageScope, storage: ScopeStorage, intent: Intent) {
+    const dispatch = yield* Sync.dispatch(engine, scope);
+    if (
+      (yield* Sync.stillCurrent(engine, dispatch)) &&
+      (yield* EngineContext.mayCache(engine, scope))
+    )
+      return dispatch;
+    yield* storage.updateOutbox(
+      (rows) => [OutboxReducer.cancelBegin(rows, intent), undefined] as const,
+    );
+    yield* publish(engine, { _tag: "Outbox", scope });
+    return null;
+  },
+  (effect, engine) => engine.activation.withPermits(1)(effect),
+);
+
 const step = Effect.fn("LocalEngine.step")(function* (
   engine: Engine,
   scope: StorageScope,
@@ -144,16 +180,47 @@ const step = Effect.fn("LocalEngine.step")(function* (
   yield* publish(engine, { _tag: "Outbox", scope });
   const targetId = intent.target?._tag === "Server" ? intent.target.id : null;
   const sentAt = yield* cursorBefore(scope, storage);
+  const dispatch = yield* prepareSend(engine, scope, storage, intent);
+  if (dispatch === null) return requeued(intent);
   const sent = yield* boundedSend(engine, intent, targetId);
-  const now = yield* engine.clock.now;
-  const settled = yield* storage.updateOutbox((rows) => {
-    const result = OutboxReducer.settle(rows, intent.id, sent.reply, now);
-    return [result.outbox, result] as const;
+  const finish = settleSend(engine, storage, intent, sentAt, dispatch, sent);
+  return yield* denied(sent) ? engine.activation.withPermits(1)(finish) : finish;
+});
+
+// The activation permit excludes local resume. Peer resume and enqueue share the
+// admission lock. Release admission before cleanup, which takes that lock itself.
+const settleSend = Effect.fn("LocalEngine.settleSend")(function* (
+  engine: Engine,
+  storage: ScopeStorage,
+  intent: Intent,
+  sentAt: Option.Option<string | null>,
+  dispatch: Dispatch,
+  sent: SendResult,
+) {
+  const { scope } = dispatch;
+  const settle = Effect.gen(function* () {
+    // A superseded denial must not block newer edits or miss an already completed sign-in.
+    // Recover the sole in-flight row under the drain lock, retaining its original key.
+    if (denied(sent) && !(yield* Sync.stillCurrent(engine, dispatch))) {
+      return yield* storage.updateOutbox((rows) => [OutboxReducer.recover(rows), null] as const);
+    }
+    const now = yield* engine.clock.now;
+    return yield* storage.updateOutbox((rows) => {
+      const result = OutboxReducer.settle(rows, intent.id, sent.reply, now);
+      return [result.outbox, result] as const;
+    });
   });
+  const settled = yield* denied(sent)
+    ? EngineContext.withAdmission(engine, [scope], settle)
+    : settle;
+  if (settled === null) {
+    yield* publish(engine, { _tag: "Outbox", scope });
+    return requeued(intent);
+  }
   yield* publish(engine, { _tag: "Outbox", scope });
   yield* Effect.forEach(
     settled.effects,
-    (effect) => runEffect(engine, scope, storage, intent, effect, sentAt),
+    (effect) => runEffect(engine, scope, storage, intent, effect, sentAt, dispatch),
     { concurrency: 1, discard: true },
   );
   const drained: Drained = { intentId: intent.id, outcome: settled.outcome, error: sent.error };
@@ -164,15 +231,7 @@ const step = Effect.fn("LocalEngine.step")(function* (
   };
 });
 
-/**
- * Only the signed-in user's scopes send, and only while no 401 paused the drainer. A tab that
- * forgot its user (another sign-in or a sign-out) or runs a shared-device session drains nothing.
- */
-const mayDrain = (engine: Engine, scope: StorageScope) =>
-  Effect.map(
-    Effect.all([EngineContext.storedUser(engine), Ref.get(engine.paused)], { concurrency: 1 }),
-    ([user, paused]) => !paused && Option.contains(user, scope.userId),
-  );
+const mayDrain = EngineContext.mayCache;
 
 /** Drains a scope while this tab holds its lock. In-flight rows left by a dead holder resend. */
 const drainHeld = Effect.fn("LocalEngine.drainHeld")(function* (

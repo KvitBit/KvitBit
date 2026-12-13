@@ -25,6 +25,7 @@ import {
   type AutosaveAdapterResult,
   autosaveOutcomeFromError,
   useAutosave,
+  whileCurrent,
 } from "../shared/use-autosave";
 import { canEditWorkspaceSettings } from "./permissions";
 import {
@@ -226,13 +227,13 @@ function useTaxRegimeSettings() {
 
   const autosave = useAutosave<TaxRegimePayload, WorkspaceView>({
     adapter: {
-      write: Effect.fnUntraced(function* ({
-        revision,
-        regime,
-        effectiveFrom,
-      }: TaxRegimePayload): Effect.fn.Return<AutosaveAdapterResult<WorkspaceView>> {
+      write: Effect.fnUntraced(function* (
+        { revision, regime, effectiveFrom }: TaxRegimePayload,
+        isCurrent: () => boolean,
+      ): Effect.fn.Return<AutosaveAdapterResult<WorkspaceView>> {
         if (!editable) return { _tag: "Confirmed" };
-        setErrorState(noFormError);
+        const publishError = whileCurrent(isCurrent)(setErrorState);
+        publishError(noFormError);
         const payload = IssuingEntityPatch.make({
           taxRegime: { regime, effectiveFrom },
         });
@@ -246,7 +247,7 @@ function useTaxRegimeSettings() {
           ),
         );
         if (result._tag === "Ok") return { _tag: "Confirmed", value: result.value };
-        setErrorState(formErrorFrom(result.error, i18n));
+        publishError(formErrorFrom(result.error, i18n));
         return autosaveOutcomeFromError(result.error);
       }),
     },
@@ -258,9 +259,11 @@ function useTaxRegimeSettings() {
     validate: () => ({
       valid: ISO_DATE_SHAPE.test(Str.trim(draftRef.current.effectiveFrom)),
     }),
+    onAcknowledged: (value) => {
+      draftRef.current = { ...draftRef.current, revision: value.revision };
+    },
     onConfirmed: (value) => {
       if (value === undefined) return;
-      draftRef.current = { ...draftRef.current, revision: value.revision };
       updateDraft({ revision: value.revision });
       remote.set(value);
       reloadWorkspaces();

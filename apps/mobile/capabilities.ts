@@ -110,6 +110,7 @@ export const mobileCoreCapabilities: Readonly<Record<string, Capability>> = {
   "AddressBooks.browse": { routes: ["addressBooks.browse"] },
   "AddressBooks.adopt": { routes: ["addressBooks.adopt"] },
   "AddressBooks.refresh": { routes: ["addressBooks.refresh"] },
+  "TaxProfiles.defaults": { gap: "EPO tax exports ship on web first; add a mobile screen." },
   "TaxProfiles.get": { gap: "Tax profile settings ship on web first; add a mobile screen." },
   "TaxProfiles.save": { gap: "Tax profile settings ship on web first; add a mobile screen." },
   "Inbox.list": { routes: ["notifications.list"] },

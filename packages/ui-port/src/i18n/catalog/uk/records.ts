@@ -66,6 +66,8 @@ export const records = {
   "expenses.capture.openJob": "Відкрити",
   "expenses.editor.title": "Витрата",
   "expenses.editor.supplier": "Постачальник",
+  "expenses.editor.supplierCountry": "Код країни постачальника (необов’язково)",
+  "expenses.editor.invalidCountry": "Введіть дійсний дволітерний код країни, наприклад UA.",
   "expenses.editor.supplierSearch": "Шукайте в контактах або введіть IČO",
   "expenses.editor.number": "Номер документа постачальника",
   "expenses.editor.issueDate": "Дата виставлення",
@@ -191,8 +193,6 @@ export const records = {
   "reports.tax.officePlaceholder": "Виберіть податкову інспекцію",
   "reports.tax.officeRequired": "Виберіть податкову інспекцію, щоб переглянути експорт.",
   "reports.tax.workplace": "Територіальний підрозділ (необов’язково)",
-  "reports.tax.workplaceHint":
-    "Чотиризначний код територіального підрозділу. Без нього звіт надійде до крайової інспекції.",
   "reports.tax.workplaceInvalid": "Введіть чотири цифри.",
   "reports.tax.subjectType": "Тип платника",
   "reports.tax.subjectType.auto": "За організаційно-правовою формою",

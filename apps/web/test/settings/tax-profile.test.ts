@@ -130,6 +130,44 @@ describe("Settings → Tax profile", () => {
     expect(await render(done, ctx)).toContain("Tax profile saved.");
   });
 
+  test("an unrelated autosave preserves an incompatible legacy workplace until explicitly cleared", async () => {
+    const ctx = context("admin");
+    const profile = { officeCode: "452", workplaceCode: "3001" } as const;
+    const writes = serve({ profile, revision: 1, updatedAt: null }, (body) => saved(body, 2));
+    const model = await loaded(ctx);
+    expect(await render(model, ctx)).toContain("3001");
+    const edited = dispatch(model, ctx, [
+      TaxProfileMessage.ChangedField({ field: "title", value: "Ing." }),
+    ]);
+    const saving = update(edited, tax(TaxProfileMessage.Blurred()), ctx);
+    const reply = await run(saving.commands?.[0]);
+    expect(writes[0]?.body).toEqual({ ...profile, title: "Ing." });
+    const cleared = dispatch(update(saving.model, reply, ctx).model, ctx, [
+      TaxProfileMessage.ChangedField({ field: "workplaceCode", value: "" }),
+    ]);
+    const clearing = update(cleared, tax(TaxProfileMessage.Blurred()), ctx);
+    await run(clearing.commands?.[0]);
+    expect(writes[1]?.body).toEqual({ officeCode: "452", title: "Ing." });
+  });
+
+  test("saves filing defaults on blur and clears the old territorial office when switching regions", async () => {
+    const ctx = context("admin");
+    const writes = serve({ profile: null, revision: 0, updatedAt: null }, (body) => saved(body, 1));
+    const model = dispatch(await loaded(ctx), ctx, [
+      TaxProfileMessage.ChangedField({ field: "officeCode", value: "451" }),
+      TaxProfileMessage.ChangedField({ field: "workplaceCode", value: "2001" }),
+      TaxProfileMessage.ChangedField({ field: "subjectType", value: "P" }),
+    ]);
+    expect(await render(model, ctx)).toContain("PRAHA 1 (2001)");
+    const saving = update(model, tax(TaxProfileMessage.Blurred()), ctx);
+    await run(saving.commands?.[0]);
+    expect(writes[0]?.body).toEqual({ officeCode: "451", workplaceCode: "2001", subjectType: "P" });
+    expect(
+      dispatch(model, ctx, [TaxProfileMessage.ChangedField({ field: "officeCode", value: "452" })])
+        .taxProfile.draft.fields.workplaceCode,
+    ).toBe("");
+  });
+
   test("loads a stored profile into the form and saves an edit with its revision", async () => {
     const ctx = context("admin");
     const writes = serve({ profile: STORED, revision: 3, updatedAt: null }, (body) =>

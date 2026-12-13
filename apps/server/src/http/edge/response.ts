@@ -27,6 +27,8 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import type * as Types from "effect/Types";
 
+import { logUnavailable } from "../../logging/dependency";
+
 const header = (name: string, value: string) =>
   HttpEffect.appendPreResponseHandler((_request, response) =>
     Effect.succeed(HttpServerResponse.setHeader(response, name, value)),
@@ -104,6 +106,7 @@ export const SchemaErrorsLive = Layer.succeed(
               ),
             ),
         ),
+        Effect.tapError(logUnavailable),
         Effect.tapError((error) =>
           errorHeaders(error, request.headers["authorization"] !== undefined),
         ),

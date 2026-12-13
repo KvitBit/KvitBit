@@ -215,6 +215,7 @@ export const documents = {
   "documents.cancel.confirm": "Hủy chứng từ",
   "documents.cancel.done": "Đã hủy chứng từ",
 
+  "documents.share.none": "Chưa có liên kết chia sẻ nào.",
   "documents.share.title": "Liên kết chia sẻ",
   "documents.share.body":
     "Bất kỳ ai có liên kết đều có thể xem và thanh toán chứng từ này mà không cần tài khoản.",

@@ -31,11 +31,13 @@ import {
   type ExpensePatch,
   ExpenseStatus,
   ExpenseSummary,
+  ExpenseSupplierCountry,
   ExpenseView,
   Invalid,
   IsoDate,
   Money,
   MoneyMath,
+  ExpenseSupplierRef as SupplierRef,
   VatBreakdown as VatBreakdownSchema,
   VatBucket as VatBucketSchema,
   VatTreatment,
@@ -62,19 +64,7 @@ const CZK = CurrencyCode.make("CZK");
 
 // Input --------------------------------------------------------------------------------------
 
-/** Supplier: a saved Contact, an IČO resolved to a supplier Contact, or typed by hand. */
-export const SupplierRef = Schema.Union([
-  Schema.Struct({ contact: ContactId }),
-  Schema.Struct({ ico: Schema.String }),
-  Schema.Struct({
-    manual: Schema.Struct({
-      name: Schema.String,
-      ico: Schema.String.pipe(Schema.NullOr, Schema.optional),
-      dic: Schema.String.pipe(Schema.NullOr, Schema.optional),
-    }),
-  }),
-]);
-export type SupplierRef = typeof SupplierRef.Type;
+export { SupplierRef };
 
 /** The rate a self-assessed line (reverse charge, intra-EU acquisition) is taxed at. */
 const SelfAssessedTreatment = Schema.Literals(["standard", "reduced"]);
@@ -203,6 +193,7 @@ export const SupplierRecord = Schema.Struct({
   name: Schema.NullOr(Schema.String),
   ico: Schema.NullOr(Schema.String),
   dic: Schema.NullOr(Schema.String),
+  country: ExpenseSupplierCountry.pipe(Schema.NullOr, Schema.optional),
 });
 export type SupplierRecord = typeof SupplierRecord.Type;
 

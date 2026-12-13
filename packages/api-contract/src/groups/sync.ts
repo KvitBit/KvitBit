@@ -10,6 +10,7 @@ import {
 } from "@kvitbit/domain/contract";
 import * as HttpApiEndpoint from "effect/http-api/HttpApiEndpoint";
 import * as HttpApiGroup from "effect/http-api/HttpApiGroup";
+import * as HttpApiSchema from "effect/http-api/HttpApiSchema";
 import * as OpenApi from "effect/http-api/OpenApi";
 import * as Schema from "effect/Schema";
 import { IfNoneMatchHeaders, NotModified } from "../http";
@@ -26,6 +27,11 @@ export const ChangeFeedQueryFields = {
   ),
 };
 
+export const SyncEvent = Schema.Struct({
+  event: Schema.Literals(["change", "heartbeat", "reconnect", "unauthorized", "access_lost"]),
+  data: Schema.Literal("{}"),
+});
+
 export class SyncGroup extends HttpApiGroup.make("sync")
   .add(
     HttpApiEndpoint.get("changes", "/changes", {
@@ -35,6 +41,15 @@ export class SyncGroup extends HttpApiGroup.make("sync")
       success: ChangeFeedPage,
       error: [Invalid.schema, Forbidden.schema, Unavailable.schema, NotModified.schema],
     }).annotate(OpenApi.Summary, "Read the Workspace change feed"),
+    HttpApiEndpoint.get("subscribeChanges", "/changes/stream", {
+      params: WorkspaceParams,
+      query: { cursor: ChangeFeedQueryFields.cursor },
+      success: HttpApiSchema.StreamSse({
+        events: SyncEvent,
+        contentType: "text/event-stream; charset=utf-8",
+      }),
+      error: [Invalid.schema, Forbidden.schema, Unavailable.schema],
+    }).annotate(OpenApi.Summary, "Subscribe to Workspace change notifications"),
   )
   .prefix("/workspaces/:workspaceId")
   .middleware(WorkspaceMember)

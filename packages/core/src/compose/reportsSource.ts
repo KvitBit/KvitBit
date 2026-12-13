@@ -164,7 +164,9 @@ const toReportExpense = (
           name: e.supplier.name,
           dic: e.supplier.dic,
           country:
-            e.supplier.contactId === null ? null : (countries.get(e.supplier.contactId) ?? null),
+            e.supplier.contactId === null
+              ? (e.supplier.country ?? null)
+              : (countries.get(e.supplier.contactId) ?? null),
         },
   category: e.category,
   tags: e.tags,
