@@ -250,6 +250,7 @@ describe("draft review", () => {
     ).toMatchObject({
       conflict: true,
       original: null,
+      latest: null,
     });
     expect(choose(result, ["note"])).not.toHaveProperty("note");
   });

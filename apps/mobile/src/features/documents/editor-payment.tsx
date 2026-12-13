@@ -15,6 +15,7 @@ import {
   Text,
   TextField,
 } from "../../ui";
+import { ReviewField } from "../shared/review-fields";
 import type { BankAccountOption } from "./codecs";
 import { EditorFxFields, type EditorFxStatus } from "./editor-fx-fields";
 import {
@@ -76,15 +77,17 @@ export function EditorPaymentSection({
           isLocked={isLocked}
           bankAccounts={bankAccounts}
         />
-        <NumberingFields
-          draft={draft}
-          setDraft={setDraft}
-          isLocked={isLocked}
-          seriesList={seriesList}
-          isIssued={isIssued}
-          canAdmin={canAdmin}
-          hasSavedTerms={hasSavedTerms}
-        />
+        <ReviewField name="series">
+          <NumberingFields
+            draft={draft}
+            setDraft={setDraft}
+            isLocked={isLocked}
+            seriesList={seriesList}
+            isIssued={isIssued}
+            canAdmin={canAdmin}
+            hasSavedTerms={hasSavedTerms}
+          />
+        </ReviewField>
         <SavedTermsFields
           draft={draft}
           setDraft={setDraft}
@@ -102,12 +105,14 @@ export function EditorPaymentSection({
             />
           </View>
           <View className="flex-1">
-            <TextField
-              label={t("documents.editor.orderNumber")}
-              value={draft.orderNumber}
-              onChangeText={(value) => setDraft({ ...draft, orderNumber: value })}
-              disabled={isLocked}
-            />
+            <ReviewField name="orderNumber">
+              <TextField
+                label={t("documents.editor.orderNumber")}
+                value={draft.orderNumber}
+                onChangeText={(value) => setDraft({ ...draft, orderNumber: value })}
+                disabled={isLocked}
+              />
+            </ReviewField>
           </View>
         </View>
       </Card>
@@ -272,16 +277,20 @@ function SavedTermsFields({
   };
   return (
     <>
-      <LocaleSelect
-        label={t("documents.editor.language")}
-        value={draft.language}
-        disabled={isLocked}
-        testID="editor-language"
-        onChange={(language) => {
-          if (!isLocked) setDraft({ ...draft, language });
-        }}
-        clear={hasSavedTerms ? undefined : { label: keepSaved.label, onSelect: keepSavedLanguage }}
-      />
+      <ReviewField name="language">
+        <LocaleSelect
+          label={t("documents.editor.language")}
+          value={draft.language}
+          disabled={isLocked}
+          testID="editor-language"
+          onChange={(language) => {
+            if (!isLocked) setDraft({ ...draft, language });
+          }}
+          clear={
+            hasSavedTerms ? undefined : { label: keepSaved.label, onSelect: keepSavedLanguage }
+          }
+        />
+      </ReviewField>
       {showVat && (
         <VatPricingBasis
           draft={draft}

@@ -18,6 +18,8 @@ import {
   requestedReview,
   type useEditReview,
 } from "./edit-model";
+import { DiscardReminder } from "./edit-reminders";
+import { TargetsContext } from "./review-targets";
 
 interface Props {
   readonly conflict: ReturnType<typeof useEditReview>;
@@ -26,8 +28,16 @@ interface Props {
   readonly preview?: (payload: Fields) => ReactNode;
 }
 export function InlineReview(props: Props) {
-  const { review, error, reload } = props.conflict;
+  const { review, unavailable, error, reload } = props.conflict;
   const { t, text } = useI18n();
+  if (unavailable !== null)
+    return (
+      <View>
+        <Banner tone="warning" text={t(unavailable.reason)} />
+        <DiscardReminder workspaceId={unavailable.workspaceId} row={unavailable} />
+        <Button kind="text" label={t("common.action.retry")} onPress={reload} />
+      </View>
+    );
   if (error !== null)
     return (
       <View>
@@ -89,14 +99,7 @@ function ReviewForm(props: ReviewProps) {
       <Text accessibilityRole="header" accessibilityLiveRegion="polite" variant="titleMedium">
         {title}
       </Text>
-      {Arr.map(review.groups, (g) => (
-        <Button
-          kind="text"
-          key={g.key}
-          label={groupLabel(g.key, i18n)}
-          onPress={() => focusGroup(g.key)}
-        />
-      ))}
+      <ConflictLinks review={review} focusGroup={focusGroup} />
       {Arr.map(review.groups, (g) => (
         <GroupDetails
           key={g.key}
@@ -132,17 +135,43 @@ function ReviewForm(props: ReviewProps) {
   );
 }
 
+function ConflictLinks({
+  review,
+  focusGroup,
+}: {
+  readonly review: EditReview;
+  readonly focusGroup: (key: string) => void;
+}) {
+  const i18n = useI18n();
+  return (
+    <>
+      {Arr.map(
+        Arr.filter(review.groups, (group) => group.conflict),
+        (g) => (
+          <Button
+            kind="text"
+            key={g.key}
+            label={groupLabel(g.key, i18n)}
+            onPress={() => focusGroup(g.key)}
+          />
+        ),
+      )}
+    </>
+  );
+}
+
 function useGroupFocus(review: EditReview) {
   const api = useApi();
   const scroll = useContext(KeyboardScrollContext);
+  const targets = useContext(TargetsContext);
   const anchors = useRef(new Map<string, import("react").ComponentRef<typeof View>>());
   const focusGroup = useCallback(
     (key: string) => {
-      const view = anchors.current.get(key);
+      const view = targets?.get(key) ?? anchors.current.get(key);
       view?.focus?.();
       if (view !== undefined) scroll?.reveal?.(view);
     },
-    [scroll],
+    [scroll, targets],
   );
   useEffect(() => {
     if (requestedReview.get(api) !== review.requestKey) return;
@@ -256,7 +285,7 @@ function GroupDetails({
         {labels.mine} · {g.mine}
       </Text>
       <Text>
-        {labels.latest} · {g.latest}
+        {labels.latest} · {g.latest ?? i18n.t("error.review.unknown")}
       </Text>
       {g.conflict &&
         Arr.map(["mine", "latest", "manual"] as const, (choice) => (

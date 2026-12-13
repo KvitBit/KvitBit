@@ -14,6 +14,7 @@ import {
   type GetRequest,
   type GettableCollection,
   type IntentKind,
+  isReviewKind,
   type ListRequest,
   type ListValue,
   LocalStore,
@@ -255,8 +256,7 @@ const withdrawn = <K extends IntentKind>(
     written._tag === "Stale" &&
     (written.intent.kind === "priceList.update" ||
       written.intent.kind === "expenses.edit" ||
-      written.intent.kind === "contacts.update" ||
-      written.intent.kind === "documents.editDraft")
+      (written.intent.target?._tag === "Server" && isReviewKind(written.intent.kind)))
   )
     return Effect.succeed(written);
   if (intent === null) return Effect.succeed(written);
@@ -264,7 +264,7 @@ const withdrawn = <K extends IntentKind>(
     intent.scope._tag === "Account"
       ? { _tag: "Account" }
       : { _tag: "Workspace", workspaceId: WorkspaceId.make(intent.scope.workspaceId) };
-  return store.discard(scope, intent.id).pipe(Effect.ignore, Effect.as(written));
+  return store.discard(scope, intent.id, intent.requestKey).pipe(Effect.ignore, Effect.as(written));
 };
 
 const queuedWriteImpl = <K extends IntentKind, M>(

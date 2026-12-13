@@ -1,6 +1,6 @@
 export * from "./cache";
 export { EditReview, ReviewGroup } from "./editComparison";
-export { EditConflicts } from "./editConflict";
+export { EditConflicts, UnavailableEdit } from "./editConflict";
 export { LocalEngine } from "./engine/layer";
 export { snapshotTime } from "./engine/views";
 export * from "./facade";

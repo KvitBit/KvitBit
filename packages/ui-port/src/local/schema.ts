@@ -116,6 +116,9 @@ export const INTENT_KINDS = [
 export const IntentKind = Schema.Literals(INTENT_KINDS);
 export type IntentKind = typeof IntentKind.Type;
 
+export const isReviewKind = (kind: IntentKind) =>
+  kind === "contacts.update" || kind === "documents.editDraft";
+
 /** Kinds that create a record and replay by `Idempotency-Key`. */
 export const CREATE_KINDS: ReadonlyArray<IntentKind> = [
   "templates.create",

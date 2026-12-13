@@ -14,7 +14,7 @@ import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
 import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
-import type { Intent } from "./schema";
+import { type Intent, isReviewKind } from "./schema";
 import { DraftPatch } from "./specs";
 
 export const ReviewGroup = Schema.Struct({
@@ -22,7 +22,7 @@ export const ReviewGroup = Schema.Struct({
   fields: Schema.Array(Schema.String),
   original: Schema.NullOr(Schema.String),
   mine: Schema.String,
-  latest: Schema.String,
+  latest: Schema.NullOr(Schema.String),
   conflict: Schema.Boolean,
 });
 export type ReviewGroup = typeof ReviewGroup.Type;
@@ -370,7 +370,10 @@ const compareGroup = (group: Group, versions: Versions, mine: Fields, draft: boo
       fields: group.defaults ? Arr.map(group.fields, (name) => `defaults.${name}`) : group.fields,
       original: original === null ? null : describe(original),
       mine: describe(local),
-      latest: describe(server),
+      latest:
+        draft && Arr.some(group.fields, (field) => hidden.includes(field))
+          ? null
+          : describe(server),
       conflict: changed && remote,
     },
   };
@@ -451,7 +454,7 @@ export const compareEdit: {
       scope.workspaceId !== workspaceId
     )
       return null;
-    if (kind !== "contacts.update" && kind !== "documents.editDraft") return null;
+    if (!isReviewKind(kind)) return null;
     const id = target.id;
     const draft = kind === "documents.editDraft";
     const versions = draft

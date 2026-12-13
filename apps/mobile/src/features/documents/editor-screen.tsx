@@ -24,6 +24,7 @@ import { useWorkspace } from "../../workspace/workspace-provider";
 import { AutosaveStatus } from "../shared/autosave-status";
 import { useEditReview } from "../shared/edit-model";
 import { InlineReview } from "../shared/edit-review";
+import { ReviewField, ReviewFields } from "../shared/review-fields";
 import { useAutosave } from "../shared/use-autosave";
 import { useConflictReload } from "../shared/use-conflict-reload";
 import { draftEdits, reviewTotals } from "./draft-review";
@@ -586,81 +587,92 @@ function EditorForm({
   const validation = controls.validationShown ? calculation.validation : null;
   const fields = { draft, setDraft, isLocked };
   return (
-    <View className="gap-4">
-      <InlineReview
-        conflict={editor.conflict}
-        edits={
-          editor.conflict.review !== null && calculation.validation?.hasErrors === false
-            ? draftEdits({ draft, baseline: editor.attempted.current ?? draft })
-            : null
-        }
-        preview={(payload) => reviewTotals({ payload, draft, references, i18n: editor.i18n })}
-        onResolved={editor.handleReload}
-      />
-      <EditorBanners
-        editor={editor}
-        isLocked={isLocked}
-        isIssued={isIssued}
-        hasSavedTerms={hasSavedTerms}
-        draft={draft}
-      />
-      <EditorPartiesSection
-        {...fields}
-        isIssued={isIssued}
-        selectedContact={findEditorContact({ contacts: references.contacts, id: draft.contactId })}
-        openPicker={() => controls.setContactPickerOpen(true)}
-        validation={validation}
-        serverIssues={controls.serverIssues}
-      />
-      <EditorLinesSection
-        lines={draft.lines}
-        preview={calculation.preview}
-        validation={validation}
-        addLine={lines.addLine}
-        controls={{
-          isLocked,
-          showVat,
-          pricesIncludeVat: draft.pricesIncludeVat,
-          canPickPrice: !isLocked && references.priceList.length > 0,
-          pickPrice: controls.setPricePickerLineKey,
-          canRemoveLine: !isLocked && draft.lines.length > 1,
-          removeLine: lines.removeLine,
-          updateLine: lines.updateLine,
-          currency: draft.currency,
-        }}
-      />
-      <EditorDatesSection {...fields} showTaxableSupplyDate={showVat} validation={validation} />
-      <EditorPaymentSection
-        {...fields}
-        showVat={showVat}
-        isIssued={isIssued}
-        hasSavedTerms={hasSavedTerms}
-        canAdmin={workspace.role === "owner" || workspace.role === "admin"}
-        bankAccounts={references.bankAccounts}
-        seriesList={references.seriesList}
-        fxStatus={{
-          fxLoading: controls.fxLoading,
-          fxUnavailable: controls.fxUnavailable,
-          cnbFx: controls.cnbFx,
-          error: validation?.fx,
-        }}
-      />
-      <EditorPreview
-        preview={calculation.preview}
-        serverPreview={serverPreview}
-        currency={draft.currency}
-        showVat={showVat}
-        pricesIncludeVat={draft.pricesIncludeVat}
-      />
-      <EditorNotesSection {...fields} />
-      <EditorContactPicker references={references} setDraft={setDraft} controls={controls} />
-      <EditorPricePicker
-        draft={draft}
-        references={references}
-        setDraft={setDraft}
-        controls={controls}
-      />
-    </View>
+    <ReviewFields>
+      <View className="gap-4">
+        <InlineReview
+          conflict={editor.conflict}
+          edits={
+            editor.conflict.review !== null && calculation.validation?.hasErrors === false
+              ? draftEdits({ draft, baseline: editor.attempted.current ?? draft })
+              : null
+          }
+          preview={(payload) => reviewTotals({ payload, draft, references, i18n: editor.i18n })}
+          onResolved={editor.handleReload}
+        />
+        <EditorBanners
+          editor={editor}
+          isLocked={isLocked}
+          isIssued={isIssued}
+          hasSavedTerms={hasSavedTerms}
+          draft={draft}
+        />
+        <ReviewField name="terms">
+          <EditorPartiesSection
+            {...fields}
+            isIssued={isIssued}
+            selectedContact={findEditorContact({
+              contacts: references.contacts,
+              id: draft.contactId,
+            })}
+            openPicker={() => controls.setContactPickerOpen(true)}
+            validation={validation}
+            serverIssues={controls.serverIssues}
+          />
+        </ReviewField>
+        <ReviewField name="lines">
+          <EditorLinesSection
+            lines={draft.lines}
+            preview={calculation.preview}
+            validation={validation}
+            addLine={lines.addLine}
+            controls={{
+              isLocked,
+              showVat,
+              pricesIncludeVat: draft.pricesIncludeVat,
+              canPickPrice: !isLocked && references.priceList.length > 0,
+              pickPrice: controls.setPricePickerLineKey,
+              canRemoveLine: !isLocked && draft.lines.length > 1,
+              removeLine: lines.removeLine,
+              updateLine: lines.updateLine,
+              currency: draft.currency,
+            }}
+          />
+        </ReviewField>
+        <EditorDatesSection {...fields} showTaxableSupplyDate={showVat} validation={validation} />
+        <EditorPaymentSection
+          {...fields}
+          showVat={showVat}
+          isIssued={isIssued}
+          hasSavedTerms={hasSavedTerms}
+          canAdmin={workspace.role === "owner" || workspace.role === "admin"}
+          bankAccounts={references.bankAccounts}
+          seriesList={references.seriesList}
+          fxStatus={{
+            fxLoading: controls.fxLoading,
+            fxUnavailable: controls.fxUnavailable,
+            cnbFx: controls.cnbFx,
+            error: validation?.fx,
+          }}
+        />
+        <EditorPreview
+          preview={calculation.preview}
+          serverPreview={serverPreview}
+          currency={draft.currency}
+          showVat={showVat}
+          pricesIncludeVat={draft.pricesIncludeVat}
+        />
+        <ReviewField name="note">
+          <EditorNotesSection {...fields} />
+        </ReviewField>
+        <EditorContactPicker references={references} setDraft={setDraft} controls={controls} />
+        <EditorPricePicker
+          draft={draft}
+          references={references}
+          setDraft={setDraft}
+          controls={controls}
+        />
+      </View>
+    </ReviewFields>
   );
 }
 

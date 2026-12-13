@@ -16,7 +16,7 @@ import { UiError } from "../../api/errors";
 import { baseKey, editBase } from "../editBase";
 import { type NewIntent, OutboxReducer } from "../outbox";
 import type { RecordConfirmations, ScopeStorage, SendResult } from "../ports";
-import type { Intent, IntentKind, StorageScope } from "../schema";
+import { type Intent, type IntentKind, isReviewKind, type StorageScope } from "../schema";
 import { aggregateKey, type WriteInput, type WriteValue } from "../specs";
 import type { Written } from "../store";
 import { KIND_OPS, type KindOps } from "./codecs";
@@ -229,7 +229,7 @@ const pinBase = Effect.fn("LocalEngine.pinBase")(function* (
   if (
     draft.expectedRevision === null ||
     draft.target?._tag !== "Server" ||
-    (draft.kind !== "contacts.update" && draft.kind !== "documents.editDraft")
+    !isReviewKind(draft.kind)
   )
     return draft;
   const collection = draft.kind === "contacts.update" ? "contacts" : "documents";

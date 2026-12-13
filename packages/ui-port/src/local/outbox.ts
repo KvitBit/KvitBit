@@ -17,6 +17,7 @@ import {
   type IntentKind,
   type IntentState,
   isCreateKind,
+  isReviewKind,
   type Reply,
   type StorageScope,
   type TargetRef,
@@ -449,8 +450,7 @@ export interface Resolution {
 const canRetry = (intent: Intent, revision: number | null): boolean => {
   const { state, kind, target } = intent;
   if (state._tag !== "Stale") return state._tag === "Blocked" || state._tag === "Unconfirmed";
-  if (target?._tag === "Server" && (kind === "contacts.update" || kind === "documents.editDraft"))
-    return false;
+  if (target?._tag === "Server" && isReviewKind(kind)) return false;
   return state.reason !== "revisionChanged" || revision !== null;
 };
 

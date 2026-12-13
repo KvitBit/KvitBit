@@ -11,6 +11,10 @@ export const errors = {
   "error.unknown": "Coś poszło nie tak po naszej stronie. Spróbuj ponownie.",
   "error.unknownWithId": "Coś poszło nie tak po naszej stronie. ID żądania: {requestId}",
   "error.invalid": "Niektóre pola wymagają uwagi.",
+  "error.review.archived": "Ten kontakt został zarchiwizowany.",
+  "error.review.issued": "Ten dokument nie jest już wersją roboczą.",
+  "error.review.unknown":
+    "Wartość jest niedostępna. Wybierz najnowszą wersję, aby zachować wartość na serwerze.",
   "error.notFound": "Ten element nie istnieje lub został usunięty.",
   "error.forbidden": "Twoja rola nie pozwala na tę czynność.",
   "error.unauthorized.missing": "Zaloguj się, aby kontynuować.",

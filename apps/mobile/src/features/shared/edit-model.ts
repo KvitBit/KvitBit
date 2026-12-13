@@ -4,8 +4,10 @@ import {
   EditConflicts,
   type EditReview,
   type Intent,
+  isReviewKind,
   type LocalStoreShape,
   OutboxReducer,
+  type UnavailableEdit,
 } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -43,6 +45,7 @@ export function useEditReview({
   useReviewChanges({ subscribe, reload, workspaceId, userId });
   const result = Option.getOrNull(Remote.value(state));
   const value = result?.review;
+  const unavailable = matchingReview({ value: result?.unavailable, userId, workspaceId, kind, id });
   useSubmissionResult({ submitted, state, draft, userId, workspaceId, kind, id, setSubmitted });
   const review = matchingReview({ value, userId, workspaceId, kind, id });
   const error = state._tag === "Failed" ? state.error : null;
@@ -53,11 +56,12 @@ export function useEditReview({
   };
   return {
     review,
+    unavailable,
     error,
     reload,
     resolved,
     waiting,
-    active: waiting || review !== null || error !== null,
+    active: waiting || review !== null || unavailable !== null || error !== null,
   };
 }
 
@@ -121,7 +125,7 @@ export function editReminders({
     )
       return [];
     const { kind, target } = row;
-    if (kind !== "contacts.update" && kind !== "documents.editDraft") return [];
+    if (!isReviewKind(kind)) return [];
     const key = kind + target.id;
     if (seen.has(key)) return [];
     seen.add(key);
@@ -141,13 +145,13 @@ interface Target {
   readonly id: string | null;
 }
 
-function matchingReview({
+function matchingReview<A extends EditReview | UnavailableEdit>({
   value,
   userId,
   workspaceId,
   kind,
   id,
-}: Target & { readonly value: EditReview | null | undefined }) {
+}: Target & { readonly value: A | null | undefined }) {
   return value?.userId === userId &&
     value.workspaceId === workspaceId &&
     value.kind === kind &&
@@ -166,13 +170,13 @@ function readReview({
 }: Target & { readonly store: LocalStoreShape; readonly submitted: Submission | null }) {
   return id === null || userId === null
     ? Effect.succeed(null)
-    : EditConflicts.read(store, workspaceId, kind, id).pipe(
+    : EditConflicts.forEditor(store, workspaceId, kind, id).pipe(
         Effect.flatMap((found) => {
-          if (submitted === null || found !== null)
-            return Effect.succeed({ review: found, waiting: false });
+          if (submitted === null || found.review !== null || found.unavailable !== null)
+            return Effect.succeed({ ...found, waiting: false });
           return store.outbox({ _tag: "Workspace", workspaceId }).pipe(
             Effect.map((rows) => ({
-              review: found,
+              ...found,
               waiting: Arr.some(rows, (row) => row.id === submitted.review.intentId),
             })),
           );
@@ -217,7 +221,11 @@ function useSubmissionResult({
   setSubmitted,
 }: Target & {
   readonly submitted: Submission | null;
-  readonly state: Remote<{ readonly review: EditReview | null; readonly waiting: boolean } | null>;
+  readonly state: Remote<{
+    readonly review: EditReview | null;
+    readonly unavailable: UnavailableEdit | null;
+    readonly waiting: boolean;
+  } | null>;
   readonly draft: object | null;
   readonly setSubmitted: (next: Submission | null) => void;
 }) {
@@ -234,6 +242,7 @@ function useSubmissionResult({
     setSubmitted(null);
     if (
       state.value?.review === null &&
+      state.value.unavailable === null &&
       draft === submitted.draft &&
       matchingReview({ value: owner, userId, workspaceId, kind, id }) !== null
     )

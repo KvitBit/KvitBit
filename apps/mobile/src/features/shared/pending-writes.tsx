@@ -3,6 +3,7 @@ import { describeError } from "@kvitbit/ui-port/api";
 import {
   type Intent,
   type IntentKind,
+  isReviewKind,
   isTemplateConflict,
   type LocalStoreShape,
   OutboxReducer,
@@ -182,9 +183,5 @@ function pendingStatus(intent: Intent, t: I18n["t"]) {
 }
 
 function hasEditReminder(row: Intent) {
-  return (
-    row.state._tag === "Stale" &&
-    row.target?._tag === "Server" &&
-    (row.kind === "contacts.update" || row.kind === "documents.editDraft")
-  );
+  return row.state._tag === "Stale" && row.target?._tag === "Server" && isReviewKind(row.kind);
 }

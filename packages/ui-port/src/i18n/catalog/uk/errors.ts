@@ -10,6 +10,10 @@ export const errors = {
   "error.unknown": "На нашому боці сталася помилка. Спробуйте ще раз.",
   "error.unknownWithId": "На нашому боці сталася помилка. ID запиту: {requestId}",
   "error.invalid": "Деякі поля потребують вашої уваги.",
+  "error.review.archived": "Цей контакт заархівовано.",
+  "error.review.issued": "Цей документ більше не є чернеткою.",
+  "error.review.unknown":
+    "Значення недоступне. Виберіть останню версію, щоб зберегти значення на сервері.",
   "error.notFound": "Цей елемент не існує або його видалено.",
   "error.forbidden": "Ваша роль не дозволяє цю дію.",
   "error.unauthorized.missing": "Щоб продовжити, увійдіть.",

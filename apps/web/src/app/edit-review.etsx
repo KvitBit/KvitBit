@@ -102,7 +102,9 @@ const groups = ({ state, ctx, act, field }: Props, review: EditReview) => {
               ) : (
                 <strong>{reviewCopy.text(locale, version)}</strong>
               )}
-              <span class="min-w-0 whitespace-pre-wrap break-all">{g[version]}</span>
+              <span class="min-w-0 whitespace-pre-wrap break-all">
+                {g[version] ?? translator(locale).t("error.review.unknown")}
+              </span>
             </div>
           ))}
         </fieldset>
@@ -116,6 +118,14 @@ export const InlineReview = (props: Props) => {
   const { locale } = ctx;
   const tr = translator(locale);
   const review = state.review;
+  if (state.unavailable !== undefined)
+    return (
+      <Card>
+        <p role="alert">{tr.t(state.unavailable.reason)}</p>
+        <Button label={tr.t("common.action.discard")} onClick={act({ _tag: "Discard" })} />
+        <Button label={tr.t("common.action.retry")} onClick={act({ _tag: "Retry" })} />
+      </Card>
+    );
   if (state.failure !== null)
     return (
       <Card>

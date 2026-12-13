@@ -1,4 +1,9 @@
-import { ContactId, DocumentId, type WorkspaceSummary } from "@kvitbit/domain/contract";
+import {
+  ContactId,
+  DocumentId,
+  type WorkspaceId,
+  type WorkspaceSummary,
+} from "@kvitbit/domain/contract";
 import { describeError } from "@kvitbit/ui-port/api";
 import { EditConflicts, type LocalStoreShape } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
@@ -81,7 +86,7 @@ function ScopedReminders({
             label={`${row.kind === "contacts.update" ? t("contacts.editor.title") : t("documents.editor.titleDraft")} · ${t("error.staleRevision.title")}`}
             onPress={() => open(row)}
           />
-          <DiscardReminder workspace={workspace} row={row} />
+          <DiscardReminder workspaceId={workspace.id} row={row} />
         </View>
       ))}
     </>
@@ -125,12 +130,12 @@ function useReminderChanges({
   return mounted;
 }
 
-function DiscardReminder({
-  workspace,
+export function DiscardReminder({
+  workspaceId,
   row,
 }: {
-  readonly workspace: WorkspaceSummary;
-  readonly row: Reminder;
+  readonly workspaceId: WorkspaceId;
+  readonly row: Pick<Reminder, "intentId" | "requestKey">;
 }) {
   const { t, text } = useI18n();
   const overlay = useOverlay();
@@ -150,11 +155,7 @@ function DiscardReminder({
         if (!confirmed) return;
         const result = yield* Effect.promise(() =>
           api.store((store) =>
-            store.discard(
-              { _tag: "Workspace", workspaceId: workspace.id },
-              row.intentId,
-              row.requestKey,
-            ),
+            store.discard({ _tag: "Workspace", workspaceId }, row.intentId, row.requestKey),
           ),
         );
         if (result._tag === "Err") overlay.toast(text(describeError(result.error).text));

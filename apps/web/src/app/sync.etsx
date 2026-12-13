@@ -6,6 +6,7 @@
 import { ContactId, DocumentId } from "@kvitbit/domain";
 import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
 import { I18n } from "@kvitbit/ui-port";
+import { isReviewKind } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -184,11 +185,7 @@ const statusLine = (model: Model, locale: Locale): string | null => {
 };
 
 const stateLabel = (intent: SyncIntent, locale: Locale): string => {
-  if (
-    intent.comparison !== undefined ||
-    (intent.state === "Stale" &&
-      (intent.kind === "contacts.update" || intent.kind === "documents.editDraft"))
-  )
+  if (intent.comparison !== undefined || (intent.state === "Stale" && isReviewKind(intent.kind)))
     return I18n.translator(locale).t("error.staleRevision.title");
   switch (intent.state) {
     case "Stale":
@@ -246,6 +243,7 @@ const reviewPath = (model: Model, intent: SyncIntent) => {
   const { scope, kind, targetId } = intent;
   if (
     intent.state !== "Stale" ||
+    !isReviewKind(kind) ||
     scope._tag !== "Workspace" ||
     model.session._tag !== "SignedIn" ||
     model.sync.status.needsSession

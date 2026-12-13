@@ -141,8 +141,11 @@ const button = (label: string) =>
   );
 const field = (label: string) =>
   Option.getOrNull(
-    Arr.findFirst(container().querySelectorAll("span"), (node) => node.textContent === label),
-  )?.nextElementSibling ?? null;
+    Arr.findFirst(
+      container().querySelectorAll("input"),
+      (node) => node.previousElementSibling?.textContent === label,
+    ),
+  ) ?? null;
 const icoInput = () => container().querySelector('[data-testid="contact-ico-input"]');
 const type = (input: Element | null, value: string) =>
   act(async () => reactEventHandler(input, "onChange")({ target: { value } }));
@@ -322,4 +325,23 @@ test("contact conflict reload keeps the typed phone until a validated response",
   await act(async () => reactEventHandler(reload(), "onClick")());
   await waitFor(() => inputValue(field("Phone")) === "+420 777 000 222", "validated contact");
   expect(reload()).toBeNull();
+});
+
+test("an immediate signed-in contact conflict keeps typing when review is deferred", async () => {
+  openId = createdId;
+  await renderScreen(<ContactDetailScreen key="review-now" />);
+  await waitFor(() => inputValue(icoInput()) === "27074358", "contact ready");
+  conflict = true;
+  await type(field("Phone"), "+420 777 000 111");
+  await act(async () => {
+    await Bun.sleep(1100);
+  });
+  await waitFor(() => button("Review later") !== null, "inline contact review");
+  expect(container().textContent).toContain("+420 777 000 222");
+  expect(inputValue(field("Phone"))).toBe("+420 777 000 111");
+  await type(field("Note"), "Still typing");
+  await click("Review later");
+  expect(button("Review later")).toBeNull();
+  expect(inputValue(field("Note"))).toBe("Still typing");
+  expect(inputValue(field("Phone"))).toBe("+420 777 000 111");
 });

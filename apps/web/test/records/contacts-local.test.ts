@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { HtmlServer } from "@effect/ui/html";
 import { PreconditionFailed } from "@kvitbit/api-contract";
-import { ContactId } from "@kvitbit/domain";
+import { ContactId, NotFound } from "@kvitbit/domain";
 import { Api } from "@kvitbit/ui-port";
 import type {
   CachedCollection,
@@ -518,4 +518,61 @@ test("loss of write access during review hides both comparison and staged fields
   const denied = Contacts.update(saving.model, settled, ctx);
   expect(denied.model.conflict?.failure?.tag).toBe("Forbidden");
   expect((await render(denied.model, ctx)).html).not.toContain("mine@example.org");
+});
+
+test("deletion during review preserves typed values and lets the user discard just the reviewed row", async () => {
+  const { ctx, apply, opened, read } = await reopenedReview();
+  const typed = Contacts.update(
+    opened,
+    Contacts.Message.ChangedEditorField({ field: "note", value: "Keep locally" }),
+    ctx,
+  );
+  const selected = apply(typed.model, { _tag: "Choose", key: "billingEmails", latest: false });
+  const staged = apply(selected.model, { _tag: "Stage" });
+  const saving = apply(staged.model, { _tag: "Submit" });
+  const settled = await run(saving.commands?.[0], {
+    ...reviewStore,
+    get: () => Effect.fail(NotFound.make({ entity: "Contact", id: CONTACT_ID })),
+  });
+  const removed = Contacts.update(saving.model, settled, ctx);
+  const { html } = await render(removed.model, ctx);
+  expect(html).toContain("This item does not exist or was removed.");
+  expect(html).toContain("Keep locally");
+  expect(html).toContain("Discard");
+  expect(apply(removed.model, { _tag: "Submit" }).commands).toBeUndefined();
+  const discarded: string[] = [];
+  await run(apply(removed.model, { _tag: "Discard" }).commands?.[0], {
+    discard: (_scope, id, key) =>
+      Effect.sync(() => {
+        discarded.push(id, key ?? "");
+      }),
+  });
+  expect(discarded).toEqual([read.intentId, read.requestKey]);
+});
+
+test("an archived contact offers discard instead of waiting for a write that cannot drain", async () => {
+  const { ctx, opened } = await reopenedReview();
+  const [watch] = Contacts.subscriptions(ctx, opened);
+  if (watch === undefined) throw new Error("Missing review watcher");
+  const [message] = await Effect.runPromise(
+    watch.stream.pipe(
+      Stream.runCollect,
+      Effect.provide(
+        testLocalStore({
+          ...reviewStore,
+          get: () =>
+            Effect.succeed({
+              source: "server" as const,
+              value: { ...CONTACT_VIEW, archived: true },
+              pending: [reviewIntent],
+            }),
+        }),
+      ),
+    ),
+  );
+  if (message === undefined) throw new Error("Missing archive notification");
+  const next = Contacts.update(opened, message, ctx);
+  const { html } = await render(next.model, ctx);
+  expect(html).toContain("This contact has been archived.");
+  expect(html).toContain("Discard");
 });
