@@ -123,6 +123,7 @@ interface PriceListItemCreate {
   readonly payload: PriceListItemInput;
 }
 interface PriceListItemUpdate {
+  readonly afterIntentId?: string | undefined;
   readonly workspaceId: WorkspaceId;
   readonly itemId: RecordRef<string>;
   readonly expectedRevision: number | null;
@@ -135,6 +136,7 @@ interface ExpenseCreate {
   readonly payload: ExpenseInput;
 }
 interface ExpenseUpdate {
+  readonly afterIntentId?: string | undefined;
   readonly workspaceId: WorkspaceId;
   readonly expenseId: RecordRef<string>;
   readonly expectedRevision: number | null;

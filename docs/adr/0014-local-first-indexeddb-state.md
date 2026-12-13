@@ -49,7 +49,7 @@ The client refuses an online-only action while the document, contact, price list
 
 - The cache stores server responses only, keyed by workspace, entity, and id, with the server revision. Client code never writes a computed total, VAT amount, number, or status into it, and never replaces a cached record with a lower revision.
 - A rendered record is the confirmed record plus its pending intents, shown as pending.
-- An open editor can adopt the id and revision from its own confirmed write. The engine keeps recent acknowledgements in memory by intent, user and workspace. A newer cached revision alone cannot prove that the edit succeeded.
+- An open editor can adopt the id and revision from its own confirmed write. The outbox transaction retains the last 200 record acknowledgements in the user’s workspace database. Each contains only the intent id, collection, server id and revision. Tabs exchange contentless notices. Admission checks the editor’s predecessor again in the enqueue transaction in case another tab just confirmed it. A newer cached revision alone cannot prove that the edit succeeded.
 - The client never re-runs business logic to rebase an intent. When the server rejects one, the client keeps the user's input and shows the server's answer.
 
 ### Reading a workspace

@@ -4,6 +4,7 @@
  * drain and sync of the Workspaces this tab read.
  */
 
+import * as Arr from "effect/Array";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -86,17 +87,19 @@ const confirmation = (engine: Engine) =>
     if (scope._tag !== "Workspace") return null;
     const owner = yield* EngineContext.workspaceScope(engine, scope.workspaceId);
     if (Option.isNone(owner)) return null;
-    const settled = yield* Ref.get(engine.settled);
-    const result = settled.get(intentId);
-    if (
-      result?.scope._tag !== "Workspace" ||
-      result.scope.workspaceId !== scope.workspaceId ||
-      result.scope.userId !== owner.value.userId ||
-      result.outcome._tag !== "Confirmed"
-    )
-      return null;
-    const { id, revision } = result.outcome.reply;
-    return revision === null ? null : { id, revision };
+    const read = Effect.gen(function* () {
+      const current = yield* EngineContext.workspaceScope(engine, scope.workspaceId);
+      if (Option.isNone(current) || current.value.userId !== owner.value.userId) return null;
+      const storage = yield* EngineContext.openStorage(engine, current.value);
+      const confirmations = yield* storage.readConfirmations;
+      const ack = Option.getOrUndefined(
+        Arr.findFirst(confirmations, (row) => row.intentId === intentId),
+      );
+      return ack === undefined ? null : { id: ack.id, revision: ack.revision };
+    });
+    return yield* EngineContext.withAdmission(engine, [owner.value], read).pipe(
+      Effect.orElseSucceed(() => null),
+    );
   });
 
 const makeStore = (engine: Engine): LocalStoreShape => ({

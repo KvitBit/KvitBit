@@ -13,7 +13,7 @@ import * as Ref from "effect/Ref";
 import { UiError } from "../../api/errors";
 import { CachePlanner } from "../cache";
 import { type IntentOutcome, OutboxReducer, type SettleEffect } from "../outbox";
-import type { LockOutcome, ScopeStorage, SendResult } from "../ports";
+import type { LockOutcome, RecordConfirmations, ScopeStorage, SendResult } from "../ports";
 import { databaseName, type Intent, type StorageScope } from "../schema";
 import { INTENT_SPECS } from "../specs";
 import { isGettable } from "./codecs";
@@ -25,8 +25,24 @@ const { cursorBefore, guardCache, openStorage, publish, tagRead } = EngineContex
 /** Bounds one drain so a misbehaving server cannot pin the lock forever. */
 const MAX_STEPS = 200;
 
+// A peer may still be editing the row. Never persist the response body or broadcast identifiers.
+const confirmedRecords = (
+  current: RecordConfirmations,
+  intent: Intent,
+  outcome: IntentOutcome,
+): RecordConfirmations | undefined => {
+  const collection = INTENT_SPECS[intent.kind].collection;
+  if (
+    (collection !== "priceListItems" && collection !== "expenses") ||
+    outcome._tag !== "Confirmed" ||
+    outcome.reply.revision === null
+  )
+    return;
+  const { id, revision } = outcome.reply;
+  return [...current.slice(-199), { collection, intentId: intent.id, id, revision }];
+};
+
 export interface Drained {
-  readonly scope: StorageScope;
   readonly intentId: string;
   readonly outcome: IntentOutcome;
   /** The live failure of this send, for an interactive caller; never persisted. */
@@ -146,7 +162,6 @@ const denied = ({ reply }: SendResult) =>
 
 const requeued = (intent: Intent) => {
   const drained: Drained = {
-    scope: intent.scope,
     intentId: intent.id,
     outcome: { _tag: "Pending", state: { _tag: "Queued" } },
     error: null,
@@ -207,9 +222,13 @@ const settleSend = Effect.fn("LocalEngine.settleSend")(function* (
       return yield* storage.updateOutbox((rows) => [OutboxReducer.recover(rows), null] as const);
     }
     const now = yield* engine.clock.now;
-    return yield* storage.updateOutbox((rows) => {
+    return yield* storage.updateOutbox((rows, confirmations) => {
       const result = OutboxReducer.settle(rows, intent.id, sent.reply, now);
-      return [result.outbox, result] as const;
+      return [
+        result.outbox,
+        result,
+        confirmedRecords(confirmations, intent, result.outcome),
+      ] as const;
     });
   });
   const settled = yield* denied(sent)
@@ -219,20 +238,13 @@ const settleSend = Effect.fn("LocalEngine.settleSend")(function* (
     yield* publish(engine, { _tag: "Outbox", scope });
     return requeued(intent);
   }
-  // Subscribers can request the acknowledged id and revision as soon as the row disappears.
-  const drained: Drained = {
-    scope,
-    intentId: intent.id,
-    outcome: settled.outcome,
-    error: sent.error,
-  };
-  if (drained.outcome._tag === "Confirmed") yield* remember(engine, drained);
   yield* publish(engine, { _tag: "Outbox", scope });
   yield* Effect.forEach(
     settled.effects,
     (effect) => runEffect(engine, scope, storage, intent, effect, sentAt, dispatch),
     { concurrency: 1, discard: true },
   );
+  const drained: Drained = { intentId: intent.id, outcome: settled.outcome, error: sent.error };
   return {
     drained,
     halt:
@@ -263,7 +275,7 @@ const drainHeld = Effect.fn("LocalEngine.drainHeld")(function* (
     const picked = yield* pick(engine, storage);
     if (Option.isNone(picked)) break;
     const { drained, halt } = yield* step(engine, scope, storage, picked.value);
-    if (drained.outcome._tag !== "Confirmed") yield* remember(engine, drained);
+    yield* remember(engine, drained);
     results.push(drained);
     if (halt) break;
   }

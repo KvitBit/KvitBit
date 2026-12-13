@@ -771,6 +771,7 @@ const editExpenseEffect = Effect.fn("ExpenseDetail.edit")(function* (
             workspaceId: workspace.id,
             expenseId: target.id,
             expectedRevision: target.revision,
+            afterIntentId: loadedDetail.queuedIntentId,
             payload,
           }),
         ),

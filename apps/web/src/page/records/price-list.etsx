@@ -338,6 +338,7 @@ const writeItem = (ws: string, draft: EditorDraft, seq?: number) => {
                 payload,
                 itemId: target.id,
                 expectedRevision: target.revision,
+                afterIntentId: draft.autosave.sessionIntents.at(-1),
               },
               handlers,
             ),

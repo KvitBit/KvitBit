@@ -144,7 +144,7 @@ export interface LocalStoreShape {
     kind: K,
     input: WriteInput<K>,
   ) => Effect.Effect<Written<K>, UiError>;
-  /** A recent acknowledgement in this engine. Never substitute the newest server revision. */
+  /** A recent acknowledgement in this user’s workspace database. Never substitute the newest server revision. */
   readonly confirmation: (
     scope: OutboxScope,
     intentId: string,

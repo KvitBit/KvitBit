@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   CachePlanner,
-  type Intent,
+  Intent,
   KeyValue,
   LocalCoordination,
   LocalPersistence,
@@ -149,13 +149,30 @@ describe("mobile local adapters", () => {
       payload: { note: "Second" },
     };
     const open = Effect.flatMap(LocalPersistence, (p) => p.open(scope));
+    // Previous installations wrote a bare array of intents.
+    await AsyncStorage.setItem(
+      "kvitbit-native:scope:restore:records:outbox",
+      await Effect.runPromise(
+        Intent.pipe(Schema.Array, Schema.fromJsonString, Schema.encodeEffect)([create]),
+      ),
+    );
+    const confirmation = {
+      intentId: "earlier",
+      collection: "expenses",
+      id: "server",
+      revision: 2,
+    } as const;
     const save = Effect.flatMap(open, (storage) =>
-      storage.updateOutbox(() => [[create, edit], undefined]),
+      storage.updateOutbox((rows) => [[...rows, edit], undefined, [confirmation]]),
     );
     await Effect.runPromise(save.pipe(Effect.provide(nativePersistenceLayer)));
     const read = Effect.flatMap(open, (storage) => storage.readOutbox);
     const restored = await Effect.runPromise(read.pipe(Effect.provide(nativePersistenceLayer)));
     expect(restored).toEqual([create, edit]);
+    const confirmations = Effect.flatMap(open, (storage) => storage.readConfirmations);
+    expect(
+      await Effect.runPromise(confirmations.pipe(Effect.provide(nativePersistenceLayer))),
+    ).toEqual([confirmation]);
     await Effect.runPromise(
       LocalPersistence.pipe(
         Effect.flatMap((p) => p.drop(scope)),

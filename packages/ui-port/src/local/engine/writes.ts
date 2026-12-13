@@ -6,14 +6,15 @@
  */
 
 import { NotFound } from "@kvitbit/domain/contract";
+import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 
 import { UiError } from "../../api/errors";
-import { OutboxReducer } from "../outbox";
-import type { ScopeStorage, SendResult } from "../ports";
+import { type NewIntent, OutboxReducer } from "../outbox";
+import type { RecordConfirmations, ScopeStorage, SendResult } from "../ports";
 import type { Intent, IntentKind, StorageScope } from "../schema";
 import { aggregateKey, type WriteInput, type WriteValue } from "../specs";
 import type { Written } from "../store";
@@ -110,6 +111,40 @@ const stampOpen = (storage: ScopeStorage, now: number) =>
     .updateLostAt((current) => (Option.isSome(current) ? current : Option.some(now)))
     .pipe(Effect.mapError(EngineContext.storageFailure));
 
+// Lookup and enqueue share the transaction with settlement. A cache revision could
+// include someone else's update, so only follow this editor's exact predecessor.
+const followConfirmed = (
+  draft: NewIntent,
+  proofs: RecordConfirmations,
+  after: string | undefined,
+): NewIntent => {
+  const target = draft.target;
+  if (target === null || (draft.kind !== "priceList.update" && draft.kind !== "expenses.edit"))
+    return draft;
+  const collection = draft.kind === "priceList.update" ? "priceListItems" : "expenses";
+  const lookup = (key: string | undefined) =>
+    Option.getOrUndefined(
+      Arr.findFirst(proofs, (row) => row.intentId === key && row.collection === collection),
+    );
+  const created = target._tag === "Pending" ? lookup(target.intentId) : undefined;
+  const id = target._tag === "Server" ? target.id : created?.id;
+  if (id === undefined) return draft;
+  const latest = lookup(after);
+  const confirmed = latest?.id === id ? latest : created;
+  if (
+    confirmed === undefined ||
+    (draft.expectedRevision !== null && draft.expectedRevision >= confirmed.revision)
+  )
+    return draft;
+  const server = { _tag: "Server", id } as const;
+  return {
+    ...draft,
+    target: server,
+    expectedRevision: confirmed.revision,
+    aggregate: collection === "expenses" ? aggregateKey.expense(server) : aggregateKey.item(server),
+  };
+};
+
 /** Where admission ended: queued (or a duplicate), an orphan edit, or no queue to admit into. */
 type Admission =
   | { readonly _tag: "Queued"; readonly intent: Intent }
@@ -134,7 +169,7 @@ const enqueueIntent = <K extends IntentKind>(
     const id = yield* engine.clock.uuid;
     const requestKey = ops.requestKey(input) ?? (yield* engine.clock.uuid);
     const now = yield* engine.clock.now;
-    const draft = {
+    const initial = {
       id,
       kind,
       scope,
@@ -146,7 +181,12 @@ const enqueueIntent = <K extends IntentKind>(
     };
     const admit = (storage: ScopeStorage) =>
       storage
-        .updateOutbox((rows): readonly [ReadonlyArray<Intent>, Admission] => {
+        .updateOutbox((rows, proofs): readonly [ReadonlyArray<Intent>, Admission] => {
+          const draft = followConfirmed(
+            initial,
+            proofs,
+            "afterIntentId" in input ? input.afterIntentId : undefined,
+          );
           const admission = OutboxReducer.admit(rows, draft);
           if (admission._tag === "Duplicate")
             return [rows, { _tag: "Queued", intent: admission.intent }];

@@ -154,3 +154,54 @@ test("archive, removal and expense payments guard their record aggregates", () =
     "expense:e",
   );
 });
+
+for (const price of [true, false]) {
+  test(`a peer drains the ${price ? "price" : "expense"} chain between editor lookup and admission`, async () => {
+    await run(
+      Effect.gen(function* () {
+        const { tab, origin, server, clock } = yield* setup();
+        const peer = yield* Fake.openTab(origin, server, clock);
+        yield* peer.session.activate(USER);
+        yield* Ref.set(origin.online, false);
+        const created = yield* price
+          ? tab.store.write("priceList.create", { workspaceId: WS, payload: item("first") })
+          : tab.store.write("expenses.record", { workspaceId: WS, payload: receipt });
+        if (created._tag !== "Queued") return yield* Effect.die("expected queued create");
+        const pending = { pendingIntentId: created.intent.id };
+        const save = (afterIntentId: string, note: string) =>
+          price
+            ? tab.store.write("priceList.update", {
+                workspaceId: WS,
+                itemId: pending,
+                expectedRevision: null,
+                afterIntentId,
+                payload: item(note),
+              })
+            : tab.store.write("expenses.edit", {
+                workspaceId: WS,
+                expenseId: pending,
+                expectedRevision: null,
+                afterIntentId,
+                payload: { note },
+              });
+        const edited = yield* save(created.intent.id, "second");
+        if (edited._tag !== "Queued") return yield* Effect.die("expected queued edit");
+        const before = yield* tab.store.confirmation(scope, edited.intent.id);
+        expect(before).toBeNull();
+        const next = save(edited.intent.id, "third");
+        server.next.push(ok("record", 1), ok("record", 2), stale);
+        yield* Ref.set(origin.online, true);
+        yield* LocalEngine.drainAll(peer.engine);
+        const after = yield* tab.store.confirmation(scope, edited.intent.id);
+        expect(after).toEqual({
+          id: "record",
+          revision: 2,
+        });
+        const result = yield* next;
+        expect(result._tag).toBe("Stale");
+        expect(Arr.map(server.sent, (row) => row.expectedRevision)).toEqual([null, 1, 2]);
+        expect(server.sent.at(-1)?.target).toEqual({ _tag: "Server", id: "record" });
+      }),
+    );
+  });
+}
