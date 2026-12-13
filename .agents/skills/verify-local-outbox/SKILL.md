@@ -408,6 +408,11 @@ Commit verification and digest updates separately from product fixes.
 
 ## Coverage record
 
+- Sync commit `df49c2433`. Cache and session models and replays, retention,
+  resume and sign-ins remain in sync after integrating the operation policy
+  from #709. The site request guard in the shared layer is independent of
+  the per-engine query indexes and coverage state.
+
 - Sync commit `ba7d620e6`. Cache and session models and replays remain in sync
   at PR bounds. Resume rebuilds denied coverage from the existing revocation
   epoch comparison. The peer activation regression caught the disappearing
