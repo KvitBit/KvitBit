@@ -22,6 +22,5 @@ export default defineConfig({
   out: "./drizzle",
   schemaFilter: ["public", "auth"],
   dbCredentials: { url },
-  strict: true,
   verbose: true,
 });
