@@ -2,7 +2,6 @@
 import {
   Api,
   BRANDING_IMAGE_MAX_BYTES,
-  type BrandingView,
   PayloadTooLarge,
   RequestCaller,
   type ResolvedTheme,
@@ -45,31 +44,28 @@ const mapMultipartError = (
   }
 };
 
-const toBrandingView = (
+export const toBrandingView = Effect.fnUntraced(function* (
   view: WorkspaceView,
   preResolved?: ResolvedTheme | null,
-): Effect.Effect<BrandingView, never, Effect.Services<ReturnType<typeof resolveTheme>>> =>
-  Effect.gen(function* () {
-    const b = view.branding;
-    const resolvedTheme =
-      preResolved !== undefined
-        ? preResolved
-        : b.theme === null
-          ? null
-          : yield* resolveTheme(b.theme).pipe(
-              Effect.catchTag("Invalid", () => Effect.succeed(null)),
-            );
-    return {
-      pdfTemplate: b.pdfTemplate,
-      accentColor: b.accentColor,
-      footerText: b.footerText,
-      theme: b.theme,
-      resolvedTheme,
-      logo: b.logo,
-      stamp: b.stamp,
-      revision: view.revision,
-    };
-  });
+) {
+  const b = view.branding;
+  const resolvedTheme =
+    preResolved !== undefined
+      ? preResolved
+      : b.theme === null
+        ? null
+        : yield* resolveTheme(b.theme).pipe(Effect.catchTag("Invalid", () => Effect.succeed(null)));
+  return {
+    pdfTemplate: b.pdfTemplate,
+    accentColor: b.accentColor,
+    footerText: b.footerText,
+    theme: b.theme,
+    resolvedTheme,
+    logo: b.logo,
+    stamp: b.stamp,
+    revision: view.revision,
+  };
+});
 
 const updateBrandingHandler = (workspaces: Workspaces["Service"]) =>
   HttpApiBuilder.handler(Api, "branding", "updateBranding", ({ headers, payload }) =>

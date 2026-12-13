@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { Unauthorized } from "@kvitbit/api-contract";
+import { Unauthorized, WorkspaceLookups } from "@kvitbit/api-contract";
 import { ChangeFeedPage } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -13,6 +13,7 @@ import { PrincipalResolver } from "../../src/auth/PrincipalResolver";
 import { as, type Harness, json, makeHarness, type TestUser } from "./harness";
 
 const decodePage = Fn.flow(Schema.decodeUnknownEffect(ChangeFeedPage), Effect.runSync);
+const decodeLookups = Fn.flow(Schema.decodeUnknownEffect(WorkspaceLookups), Effect.runSync);
 const decodeRevisioned = Fn.flow(
   Schema.decodeUnknownEffect(Schema.Struct({ id: Schema.String, revision: Schema.Int })),
   Effect.runSync,
@@ -24,6 +25,7 @@ const decodeId = Fn.flow(
 
 const COLLECTION_TAG = /^"[0-9.]+"$/;
 const DOCUMENTS_TAG = /^"\d+\.\d{8}"$/;
+const LOOKUP_TAG = /^[0-9a-f]{64}$/;
 
 let h: Harness;
 let owner: TestUser;
@@ -61,6 +63,139 @@ const createItem = async (name: string) => {
   if (response.status !== 201) throw new Error(`create failed: ${response.status}`);
   return decodeId(await response.json()).id;
 };
+
+const createTaxContact = async () => {
+  const response = await h.fetch(`${api}/contacts`, {
+    ...json({
+      name: "Customer with VAT ID",
+      ico: "25596641",
+      dic: "CZ25596641",
+      address: { city: "Brno", country: "CZ" },
+      roles: ["customer"],
+    }),
+    method: "POST",
+    headers: { "content-type": "application/json", ...as.mobile(owner) },
+  });
+  if (response.status !== 201) throw new Error(`contact creation failed: ${response.status}`);
+  return decodeId(await response.json()).id;
+};
+
+describe("GET /workspaces/:workspaceId/lookups", () => {
+  test("returns independently tagged lookup values and acknowledges matching hashes", async () => {
+    const first = decodeLookups(await (await get("/lookups")).json());
+    const values = [
+      first.workspace,
+      first.series,
+      first.bankAccounts,
+      first.templates,
+      first.branding,
+      first.taxDefaults,
+    ];
+    expect(Arr.map(values, (value) => value._tag)).toEqual([
+      "Fresh",
+      "Fresh",
+      "Fresh",
+      "Fresh",
+      "Fresh",
+      "Fresh",
+    ]);
+    expect(first.taxProfile).toBeUndefined();
+    expect(Arr.every(values, (value) => value._tag === "Fresh" && LOOKUP_TAG.test(value.tag))).toBe(
+      true,
+    );
+
+    const query = new URLSearchParams();
+    for (const [key, value] of [
+      ["workspace", first.workspace],
+      ["series", first.series],
+      ["bankAccounts", first.bankAccounts],
+      ["templates", first.templates],
+      ["branding", first.branding],
+      ["taxDefaults", first.taxDefaults],
+    ] as const) {
+      if (value._tag === "Fresh") query.set(key, value.tag);
+    }
+    const current = decodeLookups(await (await get(`/lookups?${query}`)).json());
+    expect(
+      Arr.map(
+        [
+          current.workspace,
+          current.series,
+          current.bankAccounts,
+          current.templates,
+          current.branding,
+          current.taxDefaults,
+        ],
+        (value) => value._tag,
+      ),
+    ).toEqual(["Current", "Current", "Current", "Current", "Current", "Current"]);
+  });
+
+  test("keeps lookup permissions independent and only fetches the taxpayer profile on request", async () => {
+    const limited = await h.fetch(`${api}/lookups`, {
+      headers: as.apiKey(owner, workspaceId, ["workspace:read"]),
+    });
+    expect(limited.status).toBe(200);
+    const lookups = decodeLookups(await limited.json());
+    expect(lookups.workspace._tag).toBe("Fresh");
+    expect(lookups.templates).toEqual({ _tag: "Denied" });
+    expect(lookups.bankAccounts._tag).toBe("Fresh");
+    expect(lookups.taxDefaults).toEqual({ _tag: "Denied" });
+    expect(lookups.taxProfile).toBeUndefined();
+
+    const deniedProfile = await h.fetch(`${api}/lookups?taxProfile=`, {
+      headers: as.apiKey(owner, workspaceId, ["workspace:read"]),
+    });
+    const deniedLookups = decodeLookups(await deniedProfile.json());
+    expect(deniedLookups.taxProfile).toEqual({ _tag: "Denied" });
+  });
+
+  test("explicit taxpayer profile reads use their own content tag", async () => {
+    const initial = decodeLookups(await (await get("/lookups?taxProfile=")).json());
+    expect(initial.taxProfile?._tag).toBe("Fresh");
+    if (initial.taxProfile?._tag !== "Fresh") return;
+    const current = decodeLookups(
+      await (await get(`/lookups?taxProfile=${initial.taxProfile.tag}`)).json(),
+    );
+    expect(current.taxProfile).toEqual({ _tag: "Current" });
+  });
+
+  test("hashes a populated template with decimal prices and omitted optional fields", async () => {
+    const contactId = await createTaxContact();
+    const created = await h.fetch(`${api}/templates`, {
+      ...json({
+        name: "Decimal price template",
+        kind: "invoice",
+        contact: contactId,
+        lines: [{ description: "Hosting", quantity: "1", unitPrice: "1250.50" }],
+        due: { inDays: 14 },
+      }),
+      method: "POST",
+      headers: { "content-type": "application/json", ...as.mobile(owner) },
+    });
+    expect(created.status).toBe(201);
+
+    const first = decodeLookups(await (await get("/lookups")).json());
+    if (first.templates._tag !== "Fresh") throw new Error("expected a fresh template lookup");
+    expect(first.templates.value).toHaveLength(1);
+    const second = decodeLookups(
+      await (await get(`/lookups?templates=${first.templates.tag}`)).json(),
+    );
+    expect(second.templates).toEqual({ _tag: "Current" });
+  });
+
+  test("customer tax details remain in Contact records covered by the contacts feed", async () => {
+    const id = await createTaxContact();
+    const page = decodePage(await (await get("/changes?collection=contacts")).json());
+    expect(Arr.map(page.changes, (change) => [change.collection, change.id])).toContainEqual([
+      "contacts",
+      id,
+    ]);
+    const contact = await get(`/contacts/${id}`);
+    expect(contact.status).toBe(200);
+    expect(await contact.json()).toMatchObject({ dic: "CZ25596641" });
+  });
+});
 
 describe("collection list conditional GET", () => {
   test.each(["/price-list-items", "/contacts", "/expenses", "/documents"])(

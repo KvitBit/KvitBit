@@ -151,7 +151,7 @@ const planList = (
 
 /** One confirmed record (a `get`, or a queued write's reply). */
 const planRecord = (
-  collection: CachedCollection,
+  collection: CachedRecord["collection"],
   id: string,
   revision: number,
   body: Schema.Json,
@@ -229,7 +229,8 @@ export const emptyCache: CacheState = {
   checkpoint: Option.none(),
 };
 
-const recordKey = (collection: CachedCollection, id: string): string => `${collection}/${id}`;
+const recordKey = (collection: CachedRecord["collection"], id: string): string =>
+  `${collection}/${id}`;
 
 const applyRecords = (
   records: ReadonlyMap<string, CachedRecord>,
@@ -238,6 +239,13 @@ const applyRecords = (
   const next = new Map(records);
   for (const record of plan.putRecords) {
     const key = recordKey(record.collection, record.id);
+    // Without Web Locks two tabs can both refresh the same lookup snapshot. Neither
+    // response may resurrect a field the other lost. Drop both on a generation race.
+    if (record.collection === "lookups" && record.revision !== (next.get(key)?.revision ?? 0) + 1) {
+      const current = next.get(key);
+      if (current !== undefined) next.set(key, { ...current, body: null, stale: true });
+      continue;
+    }
     Option.map(mergeRecord(Option.fromNullishOr(next.get(key)), record), (row) =>
       next.set(key, row),
     );
