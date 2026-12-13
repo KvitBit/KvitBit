@@ -9,6 +9,7 @@ import {
   openSignedInContext,
 } from "../helpers/bootstrap";
 import { decodeJson } from "../helpers/decode";
+import { waitForCachedContact } from "../helpers/offline";
 
 const mobileExpensesUrl = /\/app\/w\/[^/]+\/expenses/;
 const env = loadE2EEnvironment();
@@ -215,4 +216,40 @@ test.describe("Mobile PWA (/app/) & responsive UI/theme checks", () => {
       await user.api.dispose();
     }
   });
+});
+
+test("offline journey opens a warmed PWA contact and requires session restoration on restart", async ({
+  browser,
+}) => {
+  const user = await loadSharedUser(env);
+  const ws = await bootstrapWorkspace(user, { name: `PWA offline ${env.runId}` });
+  const ctx = await openSignedInContext(browser, env, user, {
+    viewport: { width: 390, height: 844 },
+  });
+  try {
+    const contact = await bootstrapContact(user, ws.id, env, "offline-pwa");
+    const page = await ctx.newPage();
+    await page.goto(`/app/w/${ws.slug}`);
+    const contacts = page.getByRole("button", { name: "Contacts", exact: true });
+    await expect(contacts).toBeVisible();
+    await waitForCachedContact(page, contact.id);
+    await expect
+      .poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null))
+      .toBe(true);
+    await contacts.click();
+    const row = page.getByTestId(`contact-row-${contact.id}`);
+    await expect(row).toBeVisible();
+    await ctx.setOffline(true);
+    await row.click();
+    await expect(page.getByRole("heading", { name: contact.name, exact: true })).toBeVisible();
+    // Receivables require a live report even though the contact itself is available.
+    await expect(page.getByText("You are offline.", { exact: true }).first()).toBeVisible();
+    const shell = await page.reload({ waitUntil: "domcontentloaded" });
+    expect(shell?.fromServiceWorker()).toBe(true);
+    await expect(page.getByTestId("sign-in-email")).toBeVisible();
+    await expect(page.getByText(contact.name)).toHaveCount(0);
+  } finally {
+    await ctx.close();
+    await user.api.dispose();
+  }
 });

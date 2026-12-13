@@ -232,3 +232,60 @@ describe("LocalLive over IndexedDB, Web Locks and the typed client", () => {
     expect(restarted).toEqual(Option.some(true));
   });
 });
+
+test("IndexedDB restart isolates a switched account and shared-device sessions", async () => {
+  const { run, server } = setup();
+  const request = { collection: "contacts", workspaceId, id: CONTACT } as const;
+  const outbox = { _tag: "Workspace", workspaceId } as const;
+  server.state.up = true;
+  await run(
+    Effect.gen(function* () {
+      const session = yield* LocalSession;
+      yield* session.activate(USER);
+      yield* session.sync(workspaceId);
+    }),
+  );
+  server.state.up = false;
+  await run(
+    Effect.gen(function* () {
+      const session = yield* LocalSession;
+      const store = yield* LocalStore;
+      yield* session.activate(USER);
+      expect((yield* store.get(request)).source).toBe("cache");
+      const queued = yield* store.write("contacts.create", {
+        workspaceId,
+        payload: { name: "Private" },
+      });
+      expect(queued._tag).toBe("Queued");
+      const pending = yield* store.outbox(outbox);
+      expect(pending).toHaveLength(1);
+    }),
+  );
+  await run(
+    Effect.gen(function* () {
+      const session = yield* LocalSession;
+      const store = yield* LocalStore;
+      yield* session.activate("0193a000-0000-7000-8000-000000000002");
+      expect((yield* Effect.flip(store.get(request)))._tag).toBe("Offline");
+      const pending = yield* store.outbox(outbox);
+      expect(pending).toEqual([]);
+      yield* session.activate(USER, { ephemeral: true });
+      const result = yield* store.write("contacts.create", {
+        workspaceId,
+        payload: { name: "Shared" },
+      });
+      expect(result).toMatchObject({ _tag: "Rejected", intent: null, error: { _tag: "Offline" } });
+      yield* session.signOut("discardUnsynced");
+    }),
+  );
+  await run(
+    Effect.gen(function* () {
+      const session = yield* LocalSession;
+      const store = yield* LocalStore;
+      yield* session.activate(USER);
+      expect((yield* Effect.flip(store.get(request)))._tag).toBe("Offline");
+      const pending = yield* store.outbox(outbox);
+      expect(pending).toEqual([]);
+    }),
+  );
+});

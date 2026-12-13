@@ -1,4 +1,5 @@
 import { type Browser, expect, type Locator, type Page, test } from "@playwright/test";
+import * as Schema from "effect/Schema";
 import { loadE2EEnvironment } from "../env";
 import {
   type BootstrappedContact,
@@ -444,5 +445,48 @@ test.describe("Group 3: Composable invoicing lifecycle, email PDF delivery & EUR
         expect(text).not.toMatch(draftWatermarkPattern);
       });
     });
+  });
+});
+
+test("offline journey changes a draft, blocks issue and confirms the same draft on reconnect", async ({
+  browser,
+}) => {
+  await withSession(browser, "offline", async (session) => {
+    const { user, ws, page, contact } = session;
+    const line = { description: "Original service", quantity: "1", unit: "hod", unitPrice: "1200" };
+    await fillNewInvoice(page, session, { line });
+    const id = await saveDraft(page, ws);
+    const serverDraft = async () => {
+      const response = await user.api.get(`/api/v1/workspaces/${ws.id}/documents/${id}`);
+      expect(response.ok()).toBe(true);
+      const doc = await decodeJson(
+        response,
+        Schema.Struct({
+          status: Schema.String,
+          lines: Schema.Array(Schema.Struct({ description: Schema.String })),
+        }),
+      );
+      return { status: doc.status, lines: doc.lines.map((item) => item.description) };
+    };
+    await page.context().setOffline(true);
+    await openDocumentMenu(page);
+    await page.getByTestId("document-action-edit").click();
+    const description = page.locator('[id^="line-desc-"]').first();
+    await expect(description).toHaveValue(line.description);
+    await expect(page.locator("#editor-contact")).toContainText(contact.name);
+    await description.fill("Offline service");
+    await description.blur();
+    const pending = page.getByText("Waiting to sync", { exact: true }).first();
+    await expect(pending).toBeVisible();
+    await page.getByRole("button", { name: "Issue document", exact: true }).click();
+    await expect(
+      page.getByText("The draft is saved on this device. You can issue it once it syncs."),
+    ).toBeVisible();
+    expect(await serverDraft()).toEqual({ status: "draft", lines: [line.description] });
+    await page.context().setOffline(false);
+    await expect
+      .poll(serverDraft, { timeout: 45000 })
+      .toEqual({ status: "draft", lines: ["Offline service"] });
+    await expect(pending).toBeHidden();
   });
 });
