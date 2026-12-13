@@ -15,6 +15,7 @@ import * as Str from "effect/String";
 import { makeApiRunner } from "../../runtime/api-client-runtime";
 import { isRequestIntentExpired } from "../../runtime/request-intent";
 import { lookupResponse } from "../../testing/lookups";
+import { ownedWorkspace } from "../../testing/workspace";
 import { jsonText, requestIntentSlot, sha256 } from "./onboarding.testkit";
 import {
   makeOnboardingStore,
@@ -57,6 +58,9 @@ const startApi = (handlers: {
     port: 0,
     fetch(request) {
       const path = Str.replace(TRAILING_SLASH, "")(new URL(request.url).pathname);
+      if (request.method === "GET" && path === "/api/v1/workspaces") {
+        return Response.json([ownedWorkspace(WORKSPACE_ID)]);
+      }
       if (request.method === "POST" && path === "/api/v1/workspaces") {
         return handlers.create?.(request) ?? unavailable();
       }
