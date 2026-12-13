@@ -4,6 +4,7 @@ import { Forbidden, IsoDate, TemplateId, Unavailable } from "@kvitbit/domain";
 import { createSend, renderActions } from "@kvitbit/effect-ui-jsx/runtime";
 import { Api } from "@kvitbit/ui-port";
 import type { LookupKind, LookupRequest, LookupValue } from "@kvitbit/ui-port/local";
+import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
@@ -16,7 +17,14 @@ import { DEMO_WORKSPACE } from "../../src/demo/shell";
 import { TemplateViewData } from "../../src/page/documents/shared.etsx";
 import * as Templates from "../../src/page/documents/templates.etsx";
 import { ctxFor, renderPath, WS } from "../support";
-import { jsonDocument, runCommand, sampleProforma, sessionWithRole } from "./fixtures";
+import {
+  jsonDocument,
+  queuingStore,
+  type RecordedWrite,
+  runCommand,
+  sampleProforma,
+  sessionWithRole,
+} from "./fixtures";
 
 const requestKeyPattern = /^[0-9a-f-]{36}$/;
 
@@ -584,6 +592,213 @@ describe("Templates & Recurring page (Screen 12)", () => {
     expect(cs.html).toContain("Šablony a pravidelná fakturace");
     const en = await renderPath(`/w/${WS}/templates`, { locale: "en" });
     expect(en.html).toContain("Templates");
+  });
+
+  const openTemplate = (template: TemplateViewData) => {
+    const route = { ...editRoute, tab: "template" } as const;
+    const ctx = ctxFor({ route, locale: "en" });
+    const { model } = Templates.update(
+      Templates.init(route, ctx).model,
+      Templates.Message.Loaded({
+        seq: 1,
+        data: { templates: [template], contacts: [], activeTemplate: template, sourceDoc: null },
+      }),
+      ctx,
+    );
+    return { model, ctx };
+  };
+
+  test("unscheduled autosave waits for sync without inventing a revision and refreshes on drain", async () => {
+    const { model, ctx } = openTemplate({ ...sampleTemplate, schedule: null });
+    const edited = Templates.update(
+      model,
+      Templates.Message.ChangedName({ value: "Offline" }),
+      ctx,
+    );
+    const save = Templates.update(edited.model, Templates.Message.BlurredTemplateForm(), ctx);
+    const writes: Array<RecordedWrite> = [];
+    const reply = await runCommand({ commands: save.commands, store: queuingStore({ writes }) });
+    expect(writes).toMatchObject([
+      {
+        kind: "templates.update",
+        input: {
+          workspaceId: DEMO_WORKSPACE.id,
+          templateId: TPL_ID,
+          expectedRevision: 2,
+          payload: { name: "Offline" },
+        },
+      },
+    ]);
+    const queued = Templates.update(save.model, reply, ctx);
+    expect(queued.model.templateAutosave.status).toEqual({
+      _tag: "WaitingToSync",
+      reason: "Queued",
+    });
+    expect(queued.model.data).toMatchObject({ data: { activeTemplate: { revision: 2 } } });
+    expect((await renderTemplates(queued.model, ctx)).html).toContain(
+      'data-autosave="WaitingToSync"',
+    );
+    const pending = Templates.update(
+      queued.model,
+      Templates.Message.ReadTemplateOutbox({
+        pending: [
+          {
+            intentId: "intent-1",
+            kind: "templates.update",
+            targetId: TPL_ID,
+            attention: false,
+          },
+        ],
+      }),
+      ctx,
+    );
+    expect(pending.model.templateAutosave.status._tag).toBe("WaitingToSync");
+    const drained = Templates.update(
+      pending.model,
+      Templates.Message.ReadTemplateOutbox({ pending: [] }),
+      ctx,
+    );
+    expect(drained.model.data._tag).toBe("Refreshing");
+  });
+
+  for (const [name, revision, attention, expectedRevision] of [
+    ["First edit", 3, false, 3],
+    ["Someone else's edit", 3, false, 2],
+    ["First edit", 4, false, 2],
+    ["First edit", 3, true, 2],
+  ] as const) {
+    test(`trailing autosave after replay of "${name}" at r${revision} (attention=${attention}) uses r${expectedRevision}`, async () => {
+      const { model, ctx } = openTemplate({ ...sampleTemplate, schedule: null });
+      const update = (current: Templates.Model, message: Templates.Message) =>
+        Templates.update(current, message, ctx);
+      const first = update(model, Templates.Message.ChangedName({ value: "First edit" }));
+      const saving = update(first.model, Templates.Message.BlurredTemplateForm());
+      const queued = await runCommand({
+        commands: saving.commands,
+        store: queuingStore({ writes: [] }),
+      });
+      const waiting = update(saving.model, queued);
+      const pending = update(
+        waiting.model,
+        Templates.Message.ReadTemplateOutbox({
+          pending: [
+            {
+              intentId: "intent-1",
+              kind: "templates.update",
+              targetId: TPL_ID,
+              attention: false,
+            },
+          ],
+        }),
+      );
+      const edited = update(pending.model, Templates.Message.ChangedName({ value: "Second edit" }));
+      const observed = attention
+        ? update(
+            edited.model,
+            Templates.Message.ReadTemplateOutbox({
+              pending: Arr.map(pending.model.pending, (row) => ({ ...row, attention: true })),
+            }),
+          )
+        : edited;
+      const drained = update(observed.model, Templates.Message.ReadTemplateOutbox({ pending: [] }));
+      const changed = update(drained.model, Templates.Message.CacheChanged());
+      const second = update(changed.model, Templates.Message.BlurredTemplateForm());
+      const saved = {
+        ...sampleTemplate,
+        schedule: null,
+        name,
+        revision,
+        input: { ...sampleTemplate.input, name },
+      };
+      function lookup<K extends LookupKind>(
+        request: LookupRequest<K>,
+      ): Effect.Effect<LookupValue<K>>;
+      function lookup(_request: LookupRequest): Effect.Effect<unknown> {
+        return Effect.succeed([saved]);
+      }
+      const writes: Array<RecordedWrite> = [];
+      const result = await runCommand({
+        commands: second.commands,
+        store: { ...queuingStore({ writes, id: "intent-2" }), lookup },
+      });
+      expect(writes).toMatchObject([
+        {
+          kind: "templates.update",
+          input: { expectedRevision, payload: { name: "Second edit" } },
+        },
+      ]);
+      expect(update(second.model, result).model).toMatchObject({
+        name: "Second edit",
+        data: { data: { activeTemplate: { revision: expectedRevision } } },
+      });
+    });
+  }
+
+  test("paused templates autosave online and schedule removal queues with the original revision", async () => {
+    const { model, ctx } = openTemplate(sampleTemplate);
+    const writes: Array<RecordedWrite> = [];
+    const store = queuingStore({ writes });
+    const edited = Templates.update(model, Templates.Message.ChangedName({ value: "Paused" }), ctx);
+    const save = Templates.update(edited.model, Templates.Message.BlurredTemplateForm(), ctx);
+    const requests: Array<string | null> = [];
+    await runCommand({
+      commands: save.commands,
+      store,
+      fetch: (req) => {
+        requests.push(req.headers.get("if-match"));
+        return new Response(null, { status: 503 });
+      },
+    });
+    expect(requests).toEqual(['"2"']);
+    const remove = Templates.update(model, Templates.Message.ClickedRemoveSchedule(), ctx);
+    const queued = Templates.update(
+      remove.model,
+      await runCommand({ commands: remove.commands, store }),
+      ctx,
+    );
+    expect(writes).toEqual([
+      {
+        kind: "templates.removeSchedule",
+        input: {
+          workspaceId: DEMO_WORKSPACE.id,
+          templateId: TPL_ID,
+          expectedRevision: 2,
+        },
+      },
+    ]);
+    expect(queued.outMessage).toMatchObject({ _tag: "Toast", text: "Waiting to sync" });
+    expect(queued.model.data._tag).toBe("Refreshing");
+    const schedule = await renderTemplates({ ...queued.model, route: editRoute }, ctx);
+    expect(schedule.html).toContain("The schedule can still issue documents");
+    expect(schedule.html).not.toContain("Resume schedule");
+  });
+
+  test("a queued create goes back to the list without a server ID or server validation", async () => {
+    const route = { _tag: "Template", id: "new", tab: "template", ws: WS } as const;
+    const ctx = ctxFor({ route, locale: "en" });
+    const { model } = openTemplate(sampleTemplate);
+    const save = Templates.update(
+      { ...model, route, data: { _tag: "Idle" } },
+      Templates.Message.SubmittedTemplate(),
+      ctx,
+    );
+    const writes: Array<RecordedWrite> = [];
+    const queued = Templates.update(
+      save.model,
+      await runCommand({ commands: save.commands, store: queuingStore({ writes }) }),
+      ctx,
+    );
+    expect(writes).toMatchObject([
+      {
+        kind: "templates.create",
+        input: {
+          workspaceId: DEMO_WORKSPACE.id,
+          payload: { name: sampleTemplate.name },
+        },
+      },
+    ]);
+    expect(queued.outMessage).toMatchObject({ _tag: "Navigate", path: `/w/${WS}/templates` });
+    expect(queued.commands).toBeUndefined();
   });
 
   test("non-active templates and existing schedules use Autosave, skip unchanged blur, preserve trailing edits, and do not block Remove schedule", () => {

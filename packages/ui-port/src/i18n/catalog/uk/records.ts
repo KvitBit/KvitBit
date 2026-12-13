@@ -22,6 +22,8 @@ export const records = {
   "templates.schedule.autoSend": "Автоматично надсилати після виставлення",
   "templates.schedule.nextDates": "Наступні три дати",
   "templates.schedule.periodText": "Період у рахунку: {period}",
+  "templates.conflict.current": "Поточна версія на сервері",
+  "templates.conflict.attempted": "Ваша зміна",
   "templates.schedule.detach": "Припинити повторення",
   "templates.runs.title": "Історія запусків",
   "templates.runs.empty": "Запусків ще не було.",

@@ -4,7 +4,9 @@
  * State and Commands live in app/sync.ts; these views render it and send Messages.
  */
 import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
+import { I18n } from "@kvitbit/ui-port";
 import * as Arr from "effect/Array";
+import * as Option from "effect/Option";
 import type { Markup } from "../ui/html";
 import { Icon } from "../ui/icons.etsx";
 import { ActionButton, Button, Dialog } from "../ui/kit.etsx";
@@ -178,6 +180,8 @@ const statusLine = (model: Model, locale: Locale): string | null => {
 };
 
 const stateLabel = (intent: SyncIntent, locale: Locale): string => {
+  if (intent.comparison !== undefined)
+    return I18n.translator(locale).t("error.staleRevision.title");
   switch (intent.state) {
     case "Stale":
     case "Blocked":
@@ -185,7 +189,7 @@ const stateLabel = (intent: SyncIntent, locale: Locale): string => {
     case "NeedsSignIn":
       return text(locale, intent.state);
     default:
-      return "";
+      return I18n.translator(locale).t("common.state.waitingToSync");
   }
 };
 
@@ -194,18 +198,49 @@ const stateLabel = (intent: SyncIntent, locale: Locale): string => {
  * still has; intents of a lost workspace are discarded at sign-out.
  */
 const hiddenAttention = (model: Model): boolean =>
-  model.sync.status.attention > model.sync.intents.length;
+  model.sync.status.attention >
+  Arr.filter(model.sync.intents, (row) => row.state !== "Queued" && row.state !== "Backoff").length;
 
-const IntentRow = ({
-  intent,
-  ctx,
-  send,
-}: { intent: SyncIntent } & Omit<Props, "model">): Markup => (
+const Comparison = (comparison: NonNullable<SyncIntent["comparison"]>, locale: Locale): Markup => {
+  const { t } = I18n.translator(locale);
+  return (
+    <div class="grid gap-2 text-sm sm:grid-cols-2">
+      <div>
+        {t("templates.conflict.current")} · {comparison.revision}
+        <pre class="whitespace-pre-wrap break-all">{comparison.current}</pre>
+      </div>
+      <div>
+        {t("templates.conflict.attempted")}
+        <pre class="whitespace-pre-wrap break-all">
+          {comparison.attempted ?? t("templates.schedule.detach")}
+        </pre>
+      </div>
+    </div>
+  );
+};
+
+const rowLabel = (model: Model, intent: SyncIntent, locale: Locale) => {
+  const operation =
+    intent.kind === "templates.removeSchedule"
+      ? I18n.translator(locale).t("templates.schedule.detach")
+      : intent.kind;
+  const scope = intent.scope;
+  if (scope._tag !== "Workspace" || model.session._tag !== "SignedIn") return operation;
+  const workspace = Arr.findFirst(
+    model.session.workspaces,
+    (item) => item.id === scope.workspaceId,
+  );
+  const title = Option.isSome(workspace) ? `${workspace.value.name} · ${operation}` : operation;
+  return intent.targetId === null ? title : `${title} · ${intent.targetId}`;
+};
+
+const IntentRow = ({ model, intent, ctx, send }: { intent: SyncIntent } & Props): Markup => (
   <li class="flex flex-col gap-1.5 border-b border-outline-variant py-2 last:border-b-0">
-    <span class="text-sm font-medium">{intent.kind}</span>
+    <span class="text-sm font-medium break-all">{rowLabel(model, intent, ctx.locale)}</span>
     <span class="text-xs text-on-surface-variant">{stateLabel(intent, ctx.locale)}</span>
+    {intent.comparison !== undefined && Comparison(intent.comparison, ctx.locale)}
     <span class="flex gap-2">
-      {intent.state === "Blocked" &&
+      {(intent.state === "Blocked" || intent.comparison?.canRetry === true) &&
         Button({
           label: text(ctx.locale, "resolve"),
           variant: "secondary",
@@ -239,7 +274,7 @@ const SyncPanel = ({ model, ctx, send }: Props): Markup =>
         ) : (
           <ul class="flex flex-col" data-slot="sync-intents">
             {Arr.map(model.sync.intents, (intent) => (
-              <IntentRow intent={intent} ctx={ctx} send={send} />
+              <IntentRow model={model} intent={intent} ctx={ctx} send={send} />
             ))}
           </ul>
         )}

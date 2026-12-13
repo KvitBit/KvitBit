@@ -15,29 +15,31 @@ import {
   RecurringRunView,
   type TaxRegime,
   TemplateId,
-  type TemplateInput,
+  TemplateInput,
   type VatTreatment,
   type WorkspaceId,
 } from "@kvitbit/domain";
 import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
 import { I18n } from "@kvitbit/ui-port";
-import { CachedCollection, snapshotTime } from "@kvitbit/ui-port/local";
+import { CachedCollection, LocalStore, snapshotTime } from "@kvitbit/ui-port/local";
 import { Autosave, type AutosaveInput } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 import type * as Types from "effect/Types";
-import { Failure, lookupStrict } from "../../app/api";
+import { Failure, lookupStrict, queuedWrite, request, type WriteHandlers } from "../../app/api";
 import {
   AutosaveModel,
   AutosaveOutcome,
   autosaveCommands,
   autosaveFailure,
   autosaveGate,
+  autosaveHandlers,
 } from "../../app/autosave";
 import { AutosaveStatus } from "../../app/autosave-view.etsx";
 import { CachedReadNotice } from "../../app/cached-read-notice.etsx";
@@ -51,6 +53,13 @@ import {
   type PageReturn,
   RouteCases,
 } from "../../app/page";
+import {
+  PendingEdit,
+  pendingCreates,
+  pendingEdits,
+  pendingFor,
+  pendingLabels,
+} from "../../app/pending";
 import * as Remote from "../../app/remote";
 import { href } from "../../app/routing";
 import type { Markup } from "../../ui/html";
@@ -68,6 +77,7 @@ import {
   Mono,
   Page,
   PageHeader,
+  PendingBadge,
   SelectField,
   Separator,
   type SkeletonHeader,
@@ -104,7 +114,6 @@ import {
   sharedCopy,
   TemplateViewData,
   todayPrague,
-  withIdempotencyKey,
 } from "./shared.etsx";
 
 export const Route = Schema.Union([RouteCases.Templates, RouteCases.Template]);
@@ -177,6 +186,7 @@ const CopyTable: Copy<
   | "toastSaved"
   | "toastArchived"
   | "toastScheduleSaved"
+  | "removalPending"
   | "toastScheduleRemoved"
   | "toastResumed"
   | "needNameAndContact"
@@ -248,6 +258,8 @@ const CopyTable: Copy<
     toastSaved: "Šablona uložena.",
     toastArchived: "Šablona archivována.",
     toastScheduleSaved: "Rozvrh uložen.",
+    removalPending:
+      "Zrušení rozvrhu čeká na synchronizaci. Do té doby může rozvrh dál vystavovat doklady.",
     toastScheduleRemoved: "Rozvrh odebrán.",
     toastResumed: "Rozvrh byl obnoven.",
     needNameAndContact: "Vyplňte název šablony, odběratele a alespoň jednu položku.",
@@ -319,6 +331,8 @@ const CopyTable: Copy<
     toastSaved: "Template saved.",
     toastArchived: "Template archived.",
     toastScheduleSaved: "Schedule saved.",
+    removalPending:
+      "Schedule removal is waiting to sync. The schedule can still issue documents until then.",
     toastScheduleRemoved: "Schedule removed.",
     toastResumed: "Schedule resumed.",
     needNameAndContact: "Enter a template name, customer, and at least one line item.",
@@ -391,6 +405,8 @@ const CopyTable: Copy<
     toastSaved: "Szablon zapisany.",
     toastArchived: "Szablon zarchiwizowany.",
     toastScheduleSaved: "Harmonogram zapisany.",
+    removalPending:
+      "Usunięcie harmonogramu czeka na synchronizację. Do tego czasu harmonogram może nadal wystawiać dokumenty.",
     toastScheduleRemoved: "Harmonogram usunięty.",
     toastResumed: "Harmonogram wznowiony.",
     needNameAndContact: "Podaj nazwę szablonu, nabywcę i co najmniej jedną pozycję.",
@@ -462,6 +478,8 @@ const CopyTable: Copy<
     toastSaved: "Šablóna uložená.",
     toastArchived: "Šablóna archivovaná.",
     toastScheduleSaved: "Plán uložený.",
+    removalPending:
+      "Zrušenie plánu čaká na synchronizáciu. Dovtedy môže plán naďalej vystavovať doklady.",
     toastScheduleRemoved: "Plán zrušený.",
     toastResumed: "Plán bol obnovený.",
     needNameAndContact: "Vyplňte názov šablóny, odberateľa a aspoň jednu položku.",
@@ -535,6 +553,8 @@ const CopyTable: Copy<
     toastSaved: "Шаблон збережено.",
     toastArchived: "Шаблон архівовано.",
     toastScheduleSaved: "Розклад збережено.",
+    removalPending:
+      "Видалення розкладу очікує на синхронізацію. До того часу за розкладом і далі можуть випускатися документи.",
     toastScheduleRemoved: "Розклад видалено.",
     toastResumed: "Розклад відновлено.",
     needNameAndContact: "Вкажіть назву шаблону, клієнта й щонайменше одну позицію.",
@@ -606,6 +626,8 @@ const CopyTable: Copy<
     toastSaved: "Đã lưu mẫu.",
     toastArchived: "Đã lưu trữ mẫu.",
     toastScheduleSaved: "Đã lưu lịch.",
+    removalPending:
+      "Thao tác xóa lịch đang chờ đồng bộ. Lịch vẫn có thể phát hành chứng từ cho đến khi đồng bộ xong.",
     toastScheduleRemoved: "Đã xóa lịch.",
     toastResumed: "Đã tiếp tục lịch.",
     needNameAndContact: "Nhập tên mẫu, khách hàng và ít nhất một mục.",
@@ -646,6 +668,7 @@ const TemplatesData = Schema.Struct({
 
 export const Model = Schema.Struct({
   route: Route,
+  pending: Schema.Array(PendingEdit),
   data: Remote.remoteSchema(TemplatesData),
   runs: Remote.remoteSchema(RunsPage),
   runsLoadingMore: Schema.Boolean,
@@ -674,6 +697,7 @@ export const Model = Schema.Struct({
   manualSchedule: Schema.Int,
   cacheRefresh: Schema.Boolean,
   refreshQueued: Schema.Boolean,
+  queuedTemplate: Schema.NullOr(Schema.Struct({ input: TemplateInput, revision: Schema.Int })),
   templateAutosave: AutosaveModel,
   scheduleAutosave: AutosaveModel,
   pendingDestination: Schema.NullOr(Schema.String),
@@ -712,7 +736,12 @@ export const Message = UiSchema.TaggedEnum({
   TemplateAutosaveDue: { seq: Schema.Int },
   BlurredTemplateForm: {},
   TemplateAutosaveConfirmed: { seq: Schema.Int, template: TemplateViewData },
-  TemplateAutosaveSettled: { seq: Schema.Int, outcome: AutosaveOutcome },
+  TemplateAutosaveSettled: {
+    seq: Schema.Int,
+    outcome: AutosaveOutcome,
+    queuedInput: Schema.optional(TemplateInput),
+    baseline: Schema.optional(TemplateViewData),
+  },
   ClickedRetryTemplateAutosave: {},
   ClickedReloadTemplateAutosave: {},
   OpenedArchiveDialog: {},
@@ -737,6 +766,8 @@ export const Message = UiSchema.TaggedEnum({
   GotTemplateUseKey: { key: Schema.String },
   UsedTemplate: { id: DocumentId },
   FailedTemplateUse: { failure: Failure },
+  ReadTemplateOutbox: { pending: Schema.Array(PendingEdit) },
+  MutationQueued: { edit: PendingEdit },
   MutationSucceeded: {
     toast: Schema.String,
     navigateTo: Schema.optionalKey(Schema.String),
@@ -895,6 +926,7 @@ const hydrateTemplateForm = (
     manualTemplate: 0,
     manualSchedule: 0,
     cacheRefresh: false,
+    queuedTemplate: null,
     templateAutosave: Autosave.init(),
     scheduleAutosave: Autosave.init(),
   };
@@ -934,6 +966,7 @@ const initImpl = (route: Route, ctx: PageContext): PageReturn<Model, Message> =>
   const today = todayPrague();
   const base: Model = {
     route,
+    pending: [],
     data: Remote.idle,
     runs: Remote.idle,
     runsLoadingMore: false,
@@ -959,6 +992,7 @@ const initImpl = (route: Route, ctx: PageContext): PageReturn<Model, Message> =>
     manualSchedule: 0,
     cacheRefresh: false,
     refreshQueued: false,
+    queuedTemplate: null,
     templateAutosave: Autosave.init(),
     scheduleAutosave: Autosave.init(),
     pendingDestination: null,
@@ -1081,8 +1115,8 @@ const canAutosaveSchedule = (
 const templateGate = (model: Model) =>
   autosaveGate({
     valid: buildTemplateInput(model) !== null,
-    pending: [],
-    target: { _tag: "Kinds", kinds: [] },
+    pending: model.pending,
+    target: { _tag: "Record", id: Remote.dataOf(model.data)?.activeTemplate?.id ?? "" },
   });
 
 const scheduleGate = () =>
@@ -1092,6 +1126,66 @@ const scheduleGate = () =>
     target: { _tag: "Kinds", kinds: [] },
   });
 
+// A paused schedule can resume with this content, so its edits still need a live revision check.
+const writeTemplate = (
+  workspaceId: WorkspaceId,
+  existing: TemplateViewData | null,
+  payload: TemplateInput,
+  on: WriteHandlers<"templates.update", Message>,
+) => {
+  if (existing === null)
+    return queuedWrite(
+      "templates.create",
+      { workspaceId, payload },
+      {
+        confirmed: on.confirmed,
+        queued: on.queued,
+        failed: on.failed,
+      },
+    );
+  const templateId = existing.id;
+  const expectedRevision = existing.revision;
+  if (existing.schedule === null)
+    return queuedWrite(
+      "templates.update",
+      { workspaceId, templateId, expectedRevision, payload },
+      on,
+    );
+  return request(
+    (client) =>
+      client.templates.update({
+        params: { workspaceId, templateId },
+        headers: ifMatch(expectedRevision),
+        payload,
+      }),
+    on.confirmed,
+    on.failed,
+  );
+};
+
+// A disappeared row may have been discarded. Only advance to the exact saved
+// draft at its expected revision. While still queued, let the outbox chain writes.
+const templateWriteBaseline = Effect.fn("Templates.writeBaseline")(function* (
+  workspaceId: WorkspaceId,
+  existing: TemplateViewData,
+  queued: Model["queuedTemplate"],
+) {
+  if (queued === null) return existing;
+  const store = yield* LocalStore;
+  const rows = yield* store.outbox({ _tag: "Workspace", workspaceId });
+  if (pendingFor(pendingEdits(rows), existing.id).length > 0) return existing;
+  const templates = yield* store.lookup({ kind: "templates", workspaceId, policy: "networkFirst" });
+  const saved = Arr.findFirst(readTemplates(templates), (item) => item.id === existing.id).pipe(
+    Option.getOrUndefined,
+  );
+  return saved?.revision === queued.revision &&
+    saved.schedule === null &&
+    !saved.archived &&
+    Equal.equals(saved.input, queued.input)
+    ? saved
+    : existing;
+});
+
 const templateAutosaveCommand = (
   wsId: WorkspaceId,
   existing: TemplateViewData,
@@ -1099,25 +1193,36 @@ const templateAutosaveCommand = (
   seq: number,
 ): PageCommand<Message> => {
   const payload = buildTemplateInput(model);
-  return apiCommand(
+  const baseline = templateWriteBaseline(wsId, existing, model.queuedTemplate).pipe(
+    Effect.orElseSucceed(() => existing),
+  );
+  return storeCommand(
     Message,
     "AutosaveTemplate",
-    (c) =>
-      payload === null
-        ? Effect.die("Invalid template input")
-        : c.templates.update({
-            params: { workspaceId: wsId, templateId: existing.id },
-            headers: ifMatch(existing.revision),
+    payload === null
+      ? Effect.die("Invalid template input")
+      : Effect.flatMap(baseline, (base) =>
+          writeTemplate(
+            wsId,
+            base,
             payload,
-          }),
-    (savedRaw): Message => {
-      const saved = readTemplate(savedRaw);
-      return saved !== undefined
-        ? Message.TemplateAutosaveConfirmed({ seq, template: saved })
-        : Message.TemplateAutosaveSettled({ seq, outcome: { _tag: "Confirmed" } });
-    },
-    (failure): Message =>
-      Message.TemplateAutosaveSettled({ seq, outcome: autosaveFailure(failure) }),
+            autosaveHandlers({
+              confirmed: (savedRaw): Message => {
+                const saved = readTemplate(savedRaw);
+                return saved !== undefined
+                  ? Message.TemplateAutosaveConfirmed({ seq, template: saved })
+                  : Message.TemplateAutosaveSettled({ seq, outcome: { _tag: "Confirmed" } });
+              },
+              settled: (outcome): Message =>
+                Message.TemplateAutosaveSettled({
+                  seq,
+                  outcome,
+                  queuedInput: outcome._tag === "Queued" ? payload : undefined,
+                  baseline: base === existing ? undefined : base,
+                }),
+            }),
+          ),
+        ),
   );
 };
 
@@ -1252,7 +1357,11 @@ const templateAutosaveHandlers = (
       );
     },
     TemplateAutosaveConfirmed: ({ seq, template }) => {
-      const nextModel: Model = { ...model, data: replaceTemplateInData(model.data, template) };
+      const nextModel: Model = {
+        ...model,
+        queuedTemplate: null,
+        data: replaceTemplateInData(model.data, template),
+      };
       if (ws === null) return { model: nextModel };
       return applyTemplateAutosaveStep(
         nextModel,
@@ -1266,16 +1375,7 @@ const templateAutosaveHandlers = (
         ),
       );
     },
-    TemplateAutosaveSettled: ({ seq, outcome }) => {
-      const existing = canAutosaveTemplate(loaded);
-      if (ws === null || existing === null) return { model };
-      return applyTemplateAutosaveStep(
-        model,
-        ws.id,
-        existing,
-        Autosave.settle(model.templateAutosave, seq, outcome, templateGate(model)),
-      );
-    },
+    TemplateAutosaveSettled: (message) => settleTemplateAutosave(model, ws, message),
     ClickedRetryTemplateAutosave: () => {
       const existing = canAutosaveTemplate(loaded);
       if (ws === null || existing === null) return { model };
@@ -1288,6 +1388,40 @@ const templateAutosaveHandlers = (
     },
     ClickedReloadTemplateAutosave: () => onClickedRetry(ws, model, route),
   }) satisfies Partial<MessageHandlers<Message, PageReturn<Model, Message>>>;
+
+const settleTemplateAutosave = (
+  model: Model,
+  ws: PageContext["workspace"],
+  {
+    seq,
+    outcome,
+    queuedInput,
+    baseline,
+  }: Extract<Message, { readonly _tag: "TemplateAutosaveSettled" }>,
+): PageReturn<Model, Message> => {
+  const existing = baseline ?? canAutosaveTemplate(Remote.dataOf(model.data));
+  const { status } = model.templateAutosave;
+  if (ws === null || existing === null || status._tag !== "Saving" || status.seq !== seq)
+    return { model };
+  const previous = baseline === undefined ? model.queuedTemplate : null;
+  const next = {
+    ...model,
+    data: baseline === undefined ? model.data : replaceTemplateInData(model.data, baseline),
+    queuedTemplate:
+      queuedInput === undefined
+        ? previous
+        : {
+            input: queuedInput,
+            revision: (previous?.revision ?? existing.revision) + 1,
+          },
+  };
+  return applyTemplateAutosaveStep(
+    next,
+    ws.id,
+    existing,
+    Autosave.settle(next.templateAutosave, seq, outcome, templateGate(next)),
+  );
+};
 
 const scheduleAutosaveHandlers = (
   model: Model,
@@ -1503,6 +1637,8 @@ const updateImpl = (
         formError: textOf(translator(ctx.locale), failure.text),
       },
     }),
+    ReadTemplateOutbox: ({ pending }) => onTemplateOutbox(model, ws, pending),
+    MutationQueued: ({ edit }) => onMutationQueued(model, ctx, edit),
     MutationSucceeded: (reply) => onMutationSucceeded(model, ws, route, reply),
     MutationFailed: ({ failure }) => ({
       model: {
@@ -1515,13 +1651,63 @@ const updateImpl = (
   return finishRefresh(ws, result);
 };
 
+const onMutationQueued = (
+  model: Model,
+  ctx: PageContext,
+  edit: PendingEdit,
+): PageReturn<Model, Message> => {
+  const pending = [...Arr.filter(model.pending, (row) => row.intentId !== edit.intentId), edit];
+  const next = { ...model, busy: false, pending };
+  if (edit.kind === "templates.create")
+    return {
+      model: next,
+      outMessage: Intent_.navigate(href({ _tag: "Templates", ws: model.route.ws })),
+    };
+  return {
+    model: { ...next, refreshQueued: true },
+    outMessage: Intent_.toast(pendingLabels(ctx.locale).label),
+  };
+};
+
+const onTemplateOutbox = (
+  model: Model,
+  ws: PageContext["workspace"],
+  pending: ReadonlyArray<PendingEdit>,
+): PageReturn<Model, Message> => {
+  const drained = Arr.some(
+    model.pending,
+    (old) => !Arr.some(pending, (row) => row.intentId === old.intentId),
+  );
+  const attention = Arr.some(
+    pending,
+    (row) => row.attention && model.templateAutosave.sessionIntents.includes(row.intentId),
+  );
+  const next = {
+    ...model,
+    pending,
+    refreshQueued: model.refreshQueued || drained,
+    queuedTemplate: attention ? null : model.queuedTemplate,
+  };
+  const existing = canAutosaveTemplate(Remote.dataOf(model.data));
+  if (ws === null || existing === null) return { model: next };
+  return applyTemplateAutosaveStep(
+    next,
+    ws.id,
+    existing,
+    Autosave.pendingChanged(next.templateAutosave, templateGate(next)),
+  );
+};
+
 const hasPendingEdits = (model: Model) =>
   model.busy ||
   model.manualTemplate > 0 ||
   model.manualSchedule > 0 ||
   Arr.some(
     [model.templateAutosave, model.scheduleAutosave],
-    ({ status }) => status._tag !== "Clean" && status._tag !== "Saved",
+    ({ status }) =>
+      status._tag !== "Clean" &&
+      status._tag !== "Saved" &&
+      !(status._tag === "BlockedByPending" && !status.held),
   );
 
 // A lookup can change during a load or a save. Keep one notice until both
@@ -1681,45 +1867,34 @@ const onSubmittedTemplate = (
   return {
     model: { ...model, busy: true, formError: null },
     commands: [
-      apiCommand(
+      storeCommand(
         Message,
         "SaveTemplate",
-        (c) =>
-          existing !== null
-            ? c.templates.update({
-                params: { workspaceId: ws.id, templateId: existing.id },
-                headers: ifMatch(existing.revision),
-                payload,
-              })
-            : withIdempotencyKey((headers) =>
-                c.templates.create({
-                  params: { workspaceId: ws.id },
-                  headers,
-                  payload,
-                }),
-              ),
-        (savedRaw): Message => {
-          const saved = readTemplate(savedRaw);
-          const nav =
-            existing === null && saved !== undefined
-              ? href({
-                  _tag: "Template",
-                  ws: route.ws,
-                  id: saved.id,
-                  tab: tabAfterCreate(route),
-                })
-              : undefined;
-          const result = {
-            toast: txt(ctx.locale, "toastSaved"),
-            reload: existing !== null,
-            confirmed: saved,
-            savedTemplate: model.manualTemplate,
-          };
-          return Message.MutationSucceeded(
-            nav === undefined ? result : { ...result, navigateTo: nav },
-          );
-        },
-        (failure): Message => Message.MutationFailed({ failure }),
+        writeTemplate(ws.id, existing, payload, {
+          confirmed: (savedRaw): Message => {
+            const saved = readTemplate(savedRaw);
+            const nav =
+              existing === null && saved !== undefined
+                ? href({
+                    _tag: "Template",
+                    ws: route.ws,
+                    id: saved.id,
+                    tab: tabAfterCreate(route),
+                  })
+                : undefined;
+            const result = {
+              toast: txt(ctx.locale, "toastSaved"),
+              reload: existing !== null,
+              confirmed: saved,
+              savedTemplate: model.manualTemplate,
+            };
+            return Message.MutationSucceeded(
+              nav === undefined ? result : { ...result, navigateTo: nav },
+            );
+          },
+          queued: (edit) => Message.MutationQueued({ edit }),
+          failed: (failure) => Message.MutationFailed({ failure }),
+        }),
       ),
     ],
   };
@@ -1798,21 +1973,27 @@ const onClickedRemoveSchedule = (
   return {
     model: { ...model, busy: true, formError: null },
     commands: [
-      apiCommand(
+      storeCommand(
         Message,
         "RemoveSchedule",
-        (c) =>
-          c.templates.removeSchedule({
-            params: { workspaceId: ws.id, templateId: existing.id },
-            headers: ifMatch(existing.revision),
-          }),
-        (saved): Message =>
-          Message.MutationSucceeded({
-            confirmed: readTemplate(saved),
-            toast: txt(ctx.locale, "toastScheduleRemoved"),
-            reload: true,
-          }),
-        (failure): Message => Message.MutationFailed({ failure }),
+        queuedWrite(
+          "templates.removeSchedule",
+          {
+            workspaceId: ws.id,
+            templateId: existing.id,
+            expectedRevision: existing.revision,
+          },
+          {
+            confirmed: (saved): Message =>
+              Message.MutationSucceeded({
+                confirmed: readTemplate(saved),
+                toast: txt(ctx.locale, "toastScheduleRemoved"),
+                reload: true,
+              }),
+            queued: (edit): Message => Message.MutationQueued({ edit }),
+            failed: (failure): Message => Message.MutationFailed({ failure }),
+          },
+        ),
       ),
     ],
   };
@@ -2050,6 +2231,13 @@ const templateActiveTab = (
   if (route.id === "new") return renderTemplateForm(send, locale, model, loaded, true);
   switch (route.tab) {
     case "schedule":
+      if (
+        Arr.some(
+          pendingFor(model.pending, route.id),
+          (edit) => edit.kind === "templates.removeSchedule",
+        )
+      )
+        return <Banner text={txt(locale, "removalPending")} tone="info" />;
       return renderScheduleTab(send, locale, model, existing);
     case "runs":
       return (
@@ -2106,6 +2294,7 @@ const renderTemplateDetailPage = (
         ]}
       />
       {model.formError !== null && <Banner text={model.formError} tone="error" />}
+      <PendingBadge edits={pendingFor(model.pending, route.id)} {...pendingLabels(locale)} />
       {tabBar}
       <fieldset class="m-0 min-w-0 border-0 p-0" disabled={awaitingFormData(model)}>
         {activeTab}
@@ -2151,10 +2340,41 @@ export const view: {
   (model: Model, ctx: PageContext, send: Send<Message>): Markup;
 } = Fn.dual(3, viewImpl);
 
-export const subscriptions = ({ workspace }: PageContext) =>
+const templateOutbox = (workspaceId: WorkspaceId) =>
+  LocalStore.pipe(
+    Effect.map((store) =>
+      store.changes.pipe(
+        Stream.filter(
+          (change) =>
+            change._tag === "Outbox" &&
+            change.scope._tag === "Workspace" &&
+            change.scope.workspaceId === workspaceId,
+        ),
+        Stream.merge(Stream.succeed(null)),
+        Stream.mapEffect(() => Effect.option(store.outbox({ _tag: "Workspace", workspaceId }))),
+        Stream.filter(Option.isSome),
+        Stream.map(({ value }) =>
+          Message.ReadTemplateOutbox({
+            pending: pendingEdits(
+              Arr.filter(value, (intent) => Str.startsWith(intent.kind, "templates.")),
+            ),
+          }),
+        ),
+      ),
+    ),
+    Stream.unwrap,
+  );
+
+export const subscriptions = ({ workspace, route }: PageContext) =>
   workspace === null
     ? []
     : [
+        // Every route starts with a fresh page model, even within the same workspace.
+        Subscription.make(
+          "templates-outbox",
+          [workspace.id, href(route)] as const,
+          ([workspaceId]) => templateOutbox(workspaceId),
+        ),
         Subscription.make("templates-cache", workspace.id, (workspaceId) =>
           Stream.map(localCacheChanges(workspaceId, CachedCollection.literals), () =>
             Message.CacheChanged(),
@@ -2232,6 +2452,10 @@ const renderTemplateList = (
           />,
         ]}
       />
+      <PendingBadge
+        edits={pendingCreates(model.pending, "templates.create")}
+        {...pendingLabels(locale)}
+      />
       {renderTemplateUseError(model, send, ws, locale)}
       {pausedTemplates.length > 0 && (
         <Banner
@@ -2282,6 +2506,7 @@ const renderTemplateCard = (
       <div class="flex flex-col gap-3">
         <div class={ui.spread}>
           <strong>{tpl.name}</strong>
+          <PendingBadge edits={pendingFor(model.pending, tpl.id)} {...pendingLabels(locale)} />
           <div class={ui.row}>{[kindBadge(locale, tpl.input.kind), schedBadge]}</div>
         </div>
         <span class={cn(ui.small, ui.muted)}>{contactName}</span>

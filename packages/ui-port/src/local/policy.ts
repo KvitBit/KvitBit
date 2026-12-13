@@ -35,6 +35,7 @@ type Operation =
   | { readonly kind: "lookup"; readonly lookup: LookupKind }
   | { readonly kind: "lookupSync" | "templateDetail" | "feed" | "stream" }
   | ({ readonly kind: "read" | "write" | "download" | "upload" } & Exception)
+  | ({ readonly kind: "scheduled"; readonly intent: "templates.update" } & Exception)
   | ({ readonly kind: "issued"; readonly intent: "documents.editDraft" } & Exception);
 
 export type LocalPolicy<Client> = {
@@ -107,10 +108,12 @@ export const LOCAL_POLICY = {
       kind: "read",
       ...server("Account notification state spans workspaces and has no account change feed"),
     },
-    markRead: { kind: "write", ...migration(714, "This edit has no replay and conflict handler") },
+    markRead: { kind: "queue", intent: "notifications.markRead" },
     markAllRead: {
       kind: "write",
-      ...migration(714, "This edit has no replay and conflict handler"),
+      ...server(
+        "Delayed bulk acknowledgement would hide notifications received after the decision",
+      ),
     },
     getPreferences: {
       kind: "read",
@@ -366,18 +369,22 @@ export const LOCAL_POLICY = {
   templates: {
     list: { kind: "lookup", lookup: "templates" },
     get: { kind: "templateDetail" },
-    create: { kind: "write", ...migration(714, "This edit has no replay and conflict handler") },
-    update: { kind: "write", ...migration(714, "This edit has no replay and conflict handler") },
-    archive: { kind: "write", ...migration(714, "This edit has no replay and conflict handler") },
+    create: { kind: "queue", intent: "templates.create" },
+    update: {
+      kind: "scheduled",
+      intent: "templates.update",
+      ...server("Content feeding an attached schedule requires a live edit"),
+    },
+    archive: {
+      kind: "write",
+      ...server("Archive has no revision precondition and detaches the current schedule"),
+    },
     setSchedule: {
       kind: "write",
-      ...migration(714, "This edit has no replay and conflict handler"),
+      ...server("Setting a schedule activates issuance and can wake an overdue occurrence"),
     },
-    removeSchedule: {
-      kind: "write",
-      ...migration(714, "This edit has no replay and conflict handler"),
-    },
-    resume: { kind: "write", ...migration(714, "This edit has no replay and conflict handler") },
+    removeSchedule: { kind: "queue", intent: "templates.removeSchedule" },
+    resume: { kind: "write", ...server("Resume can issue and send overdue occurrences") },
     runs: RecurringRunView.pipe(Page, snapshot),
     use: {
       kind: "write",
@@ -445,9 +452,20 @@ export const LOCAL_POLICY = {
       kind: "read",
       ...server("External address book configuration requires live backend and credential checks"),
     },
-    create: { kind: "write", ...migration(714, "This edit has no replay and conflict handler") },
-    update: { kind: "write", ...migration(714, "This edit has no replay and conflict handler") },
-    remove: { kind: "write", ...migration(714, "This edit has no replay and conflict handler") },
+    create: {
+      kind: "write",
+      ...server("Connecting an external backend requires live credential validation"),
+    },
+    update: {
+      kind: "write",
+      ...server("Updating a live external address book changes delivery configuration"),
+    },
+    remove: {
+      kind: "write",
+      ...server(
+        "Removal disconnects an external contact source and must check current dependencies",
+      ),
+    },
     getBackend: {
       kind: "read",
       ...server("External address book configuration requires live backend and credential checks"),

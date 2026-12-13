@@ -12,6 +12,8 @@ import {
   ifMatchHeaders,
   UiError,
 } from "@kvitbit/ui-port/api";
+import { aggregateKey, type LocalStoreShape, OutboxReducer } from "@kvitbit/ui-port/local";
+import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
@@ -21,7 +23,7 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import { type I18n, useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
 import type { RemoteHandle } from "../../runtime/api-runtime";
-import { type ApiRunner, useApi } from "../../runtime/api-runtime";
+import { type ApiRunner, useApi, useScopedStoreRemote } from "../../runtime/api-runtime";
 import {
   isRequestIntentExpired,
   requestIntentReconciliationCopy,
@@ -31,6 +33,7 @@ import { useSession } from "../../session/session-provider";
 import { type Overlay, useOverlay } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { requestOwner } from "../request-owner";
+import { queueableWrite } from "../shared/queueable-write";
 import {
   type AutosaveAdapterResult,
   autosaveOutcomeFromError,
@@ -56,6 +59,7 @@ interface TemplateActionContext {
   readonly setSaving: (saving: boolean) => void;
   readonly setActionBusy: (busy: boolean) => void;
   readonly remote: Pick<RemoteHandle<TemplateView>, "set"> & { readonly conflict: () => void };
+  readonly onQueued?: ((settled: TemplateSettlementState) => void) | undefined;
   readonly settleTemplate: TemplateSettlement;
 }
 
@@ -77,15 +81,24 @@ const showIntentFailure = (ctx: TemplateActionContext, error: UiError) => {
   showFailure(ctx, error);
 };
 
+type TemplateReceipt =
+  | { readonly _tag: "Confirmed"; readonly value: TemplateView }
+  | { readonly _tag: "Queued"; readonly intent: { readonly id: string } };
+
 const finishUpdate = (
   ctx: TemplateActionContext,
-  result: ApiResult<TemplateView>,
+  result: ApiResult<TemplateReceipt>,
   settled: TemplateSettlementState,
 ) => {
   if (result._tag === "Ok") {
-    const updated = decodeTemplate(result.value);
+    if (result.value._tag === "Queued") {
+      ctx.onQueued?.(settled);
+      ctx.overlay.toast(ctx.i18n.t("common.state.waitingToSync"));
+      return;
+    }
+    const updated = decodeTemplate(result.value.value);
     if (updated !== null) ctx.settleTemplate(updated, settled);
-    ctx.remote.set(result.value);
+    ctx.remote.set(result.value.value);
     ctx.overlay.toast(ctx.i18n.t("common.toast.saved"));
     return;
   }
@@ -101,12 +114,14 @@ const createTemplate = Effect.fn("MobileTemplates.create")(function* (
 ) {
   const result = yield* Effect.promise(() =>
     runRequestIntent(owner, "templates/create", input, (key) =>
-      ctx.api.run((client) =>
-        client.templates.create({
-          params: { workspaceId: ctx.workspace.id },
-          headers: idempotencyHeaders(key),
-          payload: input,
-        }),
+      ctx.api.store((store) =>
+        store
+          .write("templates.create", {
+            workspaceId: ctx.workspace.id,
+            requestKey: key,
+            payload: input,
+          })
+          .pipe(Effect.flatMap(queueableWrite)),
       ),
     ),
   );
@@ -115,7 +130,12 @@ const createTemplate = Effect.fn("MobileTemplates.create")(function* (
     showIntentFailure(ctx, result.error);
     return;
   }
-  const created = decodeTemplate(result.value);
+  if (result.value._tag === "Queued") {
+    ctx.overlay.toast(ctx.i18n.t("common.state.waitingToSync"));
+    navigate({ _tag: "Templates", ws: ctx.workspace.slug }, { replace: true });
+    return;
+  }
+  const created = decodeTemplate(result.value.value);
   if (created === null) {
     ctx.setError(ctx.i18n.t("error.unknown"));
     return;
@@ -139,13 +159,7 @@ const updateTemplate = Effect.fn("MobileTemplates.update")(function* (
   formRef: { readonly current: TemplateFormState },
 ) {
   const result = yield* Effect.promise(() =>
-    ctx.api.run((client) =>
-      client.templates.update({
-        params: { workspaceId: ctx.workspace.id, templateId },
-        headers: ifMatchHeaders(loaded.revision),
-        payload,
-      }),
-    ),
+    writeBody(ctx.api, ctx.workspace.id, { templateId, loaded }, payload),
   );
   ctx.setSaving(false);
   finishUpdate(ctx, result, {
@@ -253,11 +267,14 @@ const removeSchedule = Effect.fn("MobileTemplates.removeSchedule")(function* (
   if (!confirmed) return;
   ctx.setActionBusy(true);
   const result = yield* Effect.promise(() =>
-    ctx.api.run((client) =>
-      client.templates.removeSchedule({
-        params: { workspaceId: ctx.workspace.id, templateId },
-        headers: ifMatchHeaders(loaded.revision),
-      }),
+    ctx.api.store((store) =>
+      store
+        .write("templates.removeSchedule", {
+          workspaceId: ctx.workspace.id,
+          templateId,
+          expectedRevision: loaded.revision,
+        })
+        .pipe(Effect.flatMap(queueableWrite)),
     ),
   );
   ctx.setActionBusy(false);
@@ -399,9 +416,11 @@ function useTemplateBodyAutosave(params: {
   readonly api: ApiRunner;
   readonly workspaceId: WorkspaceSummary["id"];
   readonly templateId: TemplateId | null;
+  readonly pending: ReturnType<typeof useTemplatePending>;
   readonly loadedRef: { current: TemplateViewData | null };
   readonly formRef: { readonly current: TemplateFormState };
   readonly remote: TemplateActionContext["remote"];
+  readonly onQueued?: ((settled: TemplateSettlementState) => void) | undefined;
   readonly settleTemplate: TemplateSettlement;
   readonly setFieldErrors: (errors: Readonly<Record<string, string>>) => void;
 }) {
@@ -413,6 +432,7 @@ function useTemplateBodyAutosave(params: {
     formRef,
     remote,
     settleTemplate,
+    onQueued,
     setFieldErrors,
   } = params;
   const adapter = useMemo<WriteAdapter<TemplateInput | null>>(
@@ -424,31 +444,29 @@ function useTemplateBodyAutosave(params: {
             return { _tag: "Failed", error: UiError.unexpected() };
           }
           const result = yield* Effect.promise(() =>
-            api.run((client) =>
-              client.templates.update({
-                params: { workspaceId, templateId },
-                headers: ifMatchHeaders(loaded.revision),
-                payload,
-              }),
-            ),
+            writeBody(api, workspaceId, { templateId, loaded }, payload),
           );
           if (result._tag === "Err") return autosaveOutcomeFromError(result.error);
-          const updated = decodeTemplate(result.value);
-          if (updated !== null) {
-            settleTemplate(updated, {
-              body: Equal.equals(buildTemplateInput(formRef.current).input, payload),
-              schedule: false,
-            });
+          const settled = {
+            body: Equal.equals(buildTemplateInput(formRef.current).input, payload),
+            schedule: false,
+          };
+          if (result.value._tag === "Queued") {
+            if (isCurrent()) onQueued?.(settled);
+            return { _tag: "Queued", intentId: result.value.intent.id };
           }
-          if (isCurrent()) remote.set(result.value);
+          const updated = decodeTemplate(result.value.value);
+          if (updated !== null) settleTemplate(updated, settled);
+          if (isCurrent()) remote.set(result.value.value);
           return { _tag: "Confirmed" };
         }),
     }),
-    [api, formRef, loadedRef, remote, settleTemplate, templateId, workspaceId],
+    [api, formRef, loadedRef, onQueued, remote, settleTemplate, templateId, workspaceId],
   );
 
   return useAutosave<TemplateInput | null>({
     adapter,
+    pending: params.pending,
     getPayload: () => buildTemplateInput(formRef.current).input,
     validate: (mounted) => {
       const { input, errors } = buildTemplateInput(formRef.current);
@@ -517,6 +535,7 @@ export function useTemplateActions({
   scheduleFormRef,
   loadedRef: sharedLoadedRef,
   settleTemplate: settleTemplateForms,
+  onQueued,
 }: {
   readonly templateId: TemplateId | null;
   readonly loaded: TemplateViewData | null;
@@ -526,6 +545,7 @@ export function useTemplateActions({
   readonly scheduleFormRef: { readonly current: ScheduleFormState };
   readonly loadedRef?: { current: TemplateViewData | null };
   readonly settleTemplate?: TemplateSettlement;
+  readonly onQueued?: TemplateActionContext["onQueued"];
 }) {
   const api = useApi();
   const i18n = useI18n();
@@ -556,17 +576,21 @@ export function useTemplateActions({
     setError,
     setSaving,
     setActionBusy,
+    onQueued,
     settleTemplate,
   };
   const existing = existingTemplate(templateId, loaded);
+  const pending = useTemplatePending(workspace.id, templateId);
   const templateAutosave = useTemplateBodyAutosave({
     api,
     workspaceId: workspace.id,
+    pending,
     templateId,
     loadedRef,
     formRef,
     remote,
     settleTemplate,
+    onQueued,
     setFieldErrors,
   });
   const scheduleAutosave = useTemplateScheduleAutosave({
@@ -581,6 +605,8 @@ export function useTemplateActions({
 
   return {
     bannerError,
+    pending: pending !== undefined && pending.length > 0,
+    removing: Arr.some(pending ?? [], (row) => row.removing),
     clearErrors: () => {
       setError(null);
       setFieldErrors({});
@@ -597,4 +623,59 @@ export function useTemplateActions({
     ),
     ...dispatchScheduleEdits(ctx, existing),
   };
+}
+
+function writeBody(
+  api: ApiRunner,
+  workspaceId: WorkspaceSummary["id"],
+  { templateId, loaded }: ExistingTemplate,
+  payload: TemplateInput,
+): Promise<ApiResult<TemplateReceipt>> {
+  if (loaded.hasSchedule) {
+    return api.run((client) =>
+      client.templates
+        .update({
+          params: { workspaceId, templateId },
+          headers: ifMatchHeaders(loaded.revision),
+          payload,
+        })
+        .pipe(Effect.map((value) => ({ _tag: "Confirmed" as const, value }))),
+    );
+  }
+  return api.store((store) =>
+    store
+      .write("templates.update", {
+        workspaceId,
+        templateId,
+        expectedRevision: loaded.revision,
+        payload,
+      })
+      .pipe(Effect.flatMap(queueableWrite)),
+  );
+}
+
+function useTemplatePending(workspaceId: WorkspaceSummary["id"], templateId: TemplateId | null) {
+  const { state } = useScopedStoreRemote({
+    workspaceId,
+    collections: [],
+    call: useCallback(
+      (store: LocalStoreShape) => store.outbox({ _tag: "Workspace", workspaceId }),
+      [workspaceId],
+    ),
+  });
+  const rows = state._tag === "Ready" ? state.value : undefined;
+  return useMemo(() => {
+    if (rows === undefined || templateId === null) return;
+    return Arr.flatMap(rows, (row) =>
+      row.aggregate === aggregateKey.template(templateId)
+        ? [
+            {
+              removing: row.kind === "templates.removeSchedule",
+              intentId: row.id,
+              attention: OutboxReducer.needsAttention(row),
+            },
+          ]
+        : [],
+    );
+  }, [rows, templateId]);
 }

@@ -22,6 +22,8 @@ export const records = {
   "templates.schedule.autoSend": "Tự động gửi sau khi phát hành",
   "templates.schedule.nextDates": "Ba ngày phát hành tiếp theo",
   "templates.schedule.periodText": "Kỳ trên hóa đơn: {period}",
+  "templates.conflict.current": "Phiên bản hiện tại trên máy chủ",
+  "templates.conflict.attempted": "Thay đổi của bạn",
   "templates.schedule.detach": "Ngừng lặp lại",
   "templates.runs.title": "Lịch sử các lần chạy",
   "templates.runs.empty": "Chưa có lần chạy nào.",

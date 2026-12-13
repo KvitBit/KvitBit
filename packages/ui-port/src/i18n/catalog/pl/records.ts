@@ -22,6 +22,8 @@ export const records = {
   "templates.schedule.autoSend": "Wyślij automatycznie po wystawieniu",
   "templates.schedule.nextDates": "Trzy kolejne terminy",
   "templates.schedule.periodText": "Okres na fakturze: {period}",
+  "templates.conflict.current": "Aktualna wersja na serwerze",
+  "templates.conflict.attempted": "Twoja zmiana",
   "templates.schedule.detach": "Zatrzymaj powtarzanie",
   "templates.runs.title": "Historia uruchomień",
   "templates.runs.empty": "Brak uruchomień.",
