@@ -35,7 +35,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 
-import { Failure, request, settle } from "../../app/api";
+import { Failure, lookupStrict, request, settle } from "../../app/api";
 import { saveBytes } from "../../app/browser";
 import { browserCommand, type PageCommand } from "../../app/commands";
 import { copy, textOf, translator } from "../../app/i18n";
@@ -494,20 +494,13 @@ const restorePrefsCommand = (ctx: PageContext, workspaceId: WorkspaceId): PageCo
     readTaxExportPrefs(key),
     (prefs): Message => Message.RestoredPrefs({ prefs }),
   );
-  if (!canExportTaxProfile(ctx)) return apiCommand(Message, "TaxExportRestorePrefs", local);
-  return apiCommand(
-    Message,
-    "TaxExportRestorePrefs",
-    request(
-      (client) => client.taxProfile.defaults({ params: { workspaceId } }),
-      (defaults) => defaults,
-      () => undefined,
-    ).pipe(
-      Effect.flatMap((defaults) =>
-        defaults === undefined ? local : Effect.succeed(Message.LoadedDefaults({ defaults })),
-      ),
-    ),
-  );
+  const restore = canExportTaxProfile(ctx)
+    ? lookupStrict({ kind: "taxDefaults", workspaceId, policy: "networkFirst" }).pipe(
+        Effect.map((defaults): Message => Message.LoadedDefaults({ defaults })),
+        Effect.catch(() => local),
+      )
+    : local;
+  return apiCommand(Message, "TaxExportRestorePrefs", restore);
 };
 
 const previewCommand = (input: {

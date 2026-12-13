@@ -297,6 +297,9 @@ const endpointPolicies: EndpointPolicies = {
     changes: channel(
       "The change feed keeps HTTP client caches current; agents read entities through their own tools.",
     ),
+    lookups: channel(
+      "Synchronized Workspace editor lookups are for HTTP client caches; agents read entities through their own tools.",
+    ),
   },
   taxProfile: {
     defaults: read("taxProfile.export"),

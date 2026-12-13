@@ -97,6 +97,11 @@ export interface RemoteHandle<A> {
   readonly set: (value: A) => void;
 }
 
+export interface StoreRemoteHandle<A, E> extends RemoteHandle<A> {
+  /** One read with an explicit request; ordinary reloads keep the configured policy. */
+  readonly reloadWith: (call: StoreCall<A, E>) => void;
+}
+
 export function useReloadSignal() {
   const [controller, setController] = useState(() => new AbortController());
   const latest = useRef(controller);
@@ -145,12 +150,12 @@ export function useRemote<A, E>(call: ApiCall<A, E> | null): RemoteHandle<A> {
  * Loads a stable `LocalStore` `call` (`list`, `get`, `snapshot`, ...) on mount and when it
  * changes, keeping the stale value while reloading. Pass `null` to stay idle.
  */
-export function useStoreRemote<A, E>(call: StoreCall<A, E> | null): RemoteHandle<A> {
+export function useStoreRemote<A, E>(call: StoreCall<A, E> | null): StoreRemoteHandle<A, E> {
   return useStoreRemoteInternal(call);
 }
 
 // Server-only reads can publish cache changes themselves. Only reload on explicit request.
-export function useManualStoreRemote<A, E>(call: StoreCall<A, E>): RemoteHandle<A> {
+export function useManualStoreRemote<A, E>(call: StoreCall<A, E>): StoreRemoteHandle<A, E> {
   return useStoreRemoteInternal(call, undefined, "manual");
 }
 
@@ -188,7 +193,7 @@ export function useStoreChanges(request: StoreChangeWatchRequest): void {
 
 export function useScopedStoreRemote<A, E>(
   request: ScopedStoreRemoteRequest<A, E>,
-): RemoteHandle<A> {
+): StoreRemoteHandle<A, E> {
   return useStoreRemoteInternal(request.call, request);
 }
 
@@ -196,19 +201,29 @@ function useStoreRemoteInternal<A, E>(
   call: StoreCall<A, E> | null,
   filter?: Pick<ScopedStoreRemoteRequest<A, E>, "workspaceId" | "collections">,
   refresh: "onChange" | "manual" = "onChange",
-): RemoteHandle<A> {
+): StoreRemoteHandle<A, E> {
   const { store } = useApi();
+  const overrideCall = useRef<StoreCall<A, E> | null>(null);
   const [state, setState] = useState<Remote<A>>(() =>
     call === null ? RemoteOps.idle : RemoteOps.load(RemoteOps.idle),
   );
   const [signal, reload] = useReloadSignal();
+  const reloadWith = useCallback(
+    (nextCall: StoreCall<A, E>) => {
+      overrideCall.current = nextCall;
+      reload();
+    },
+    [reload],
+  );
   useStoreChanges({ enabled: call !== null && refresh === "onChange", filter, onChange: reload });
   useEffect(() => {
-    if (call === null || signal.aborted) return;
+    const activeCall = overrideCall.current ?? call;
+    overrideCall.current = null;
+    if (activeCall === null || signal.aborted) return;
     let live = true;
     setState((s) => RemoteOps.load(s));
     forkMobileEffect(
-      fromMobilePromise(() => store(call)).pipe(
+      fromMobilePromise(() => store(activeCall)).pipe(
         Effect.orElseSucceed(() => err(UiError.offline)),
         Effect.tap((result) =>
           Effect.sync(() => {
@@ -222,7 +237,7 @@ function useStoreRemoteInternal<A, E>(
     };
   }, [call, store, signal]);
   const set = useCallback((value: A) => setState(RemoteOps.ready(value)), []);
-  return { state, reload, set };
+  return { state, reload, reloadWith, set };
 }
 
 const matchesStoreChange = (change: LocalChange, filter?: StoreChangeFilter): boolean => {

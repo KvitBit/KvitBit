@@ -1,13 +1,13 @@
 import { WorkspaceSettingsPatch, type WorkspaceView } from "@kvitbit/domain/contract";
-import { inWorkspace, type Remote, type UiError } from "@kvitbit/ui-port/api";
-import type { OnlineClient } from "@kvitbit/ui-port/local";
+import type { Remote, UiError } from "@kvitbit/ui-port/api";
+import type { LocalStoreShape } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Str from "effect/String";
 import { Plus, X } from "lucide-react-native";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
-import { useRemote } from "../../runtime/api-runtime";
+import { useScopedStoreRemote } from "../../runtime/api-runtime";
 import {
   Button,
   Card,
@@ -153,12 +153,15 @@ export function RemindersSection() {
   const { t, local } = i18n;
 
   const editable = canEditWorkspaceSettings(workspace.role, workspace.closed);
-  const remote = useRemote(
-    useCallback(
-      (client: OnlineClient) => client.workspace.current({ params: inWorkspace(workspace.id) }),
+  const remote = useScopedStoreRemote({
+    call: useCallback(
+      (store: LocalStoreShape) =>
+        store.lookup({ kind: "workspace", workspaceId: workspace.id, policy: "networkFirst" }),
       [workspace.id],
     ),
-  );
+    workspaceId: workspace.id,
+    collections: [],
+  });
   const schedule = useReminderSchedule(remote.state);
   const { enabled, setEnabled, proformas, setProformas, offsets, revision, setRevision } = schedule;
   const { errorState, setErrorState } = schedule;
@@ -213,7 +216,9 @@ export function RemindersSection() {
 
   const handleReload = () => {
     schedule.resetHydration();
-    remote.reload();
+    remote.reloadWith((store) =>
+      store.lookup({ kind: "workspace", workspaceId: workspace.id, policy: "serverOnly" }),
+    );
     autosave.markReloaded();
   };
 

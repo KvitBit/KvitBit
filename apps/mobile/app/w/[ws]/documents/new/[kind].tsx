@@ -14,6 +14,7 @@ export default function DocumentNewRoute() {
     kind?: string | string[];
     contact?: string | string[];
     duplicate?: string | string[];
+    pending?: string | string[];
     template?: string | string[];
   }>();
   const rawKind = param(params.kind);
@@ -40,6 +41,17 @@ export default function DocumentNewRoute() {
     );
   }
   const rawDuplicate = param(params.duplicate);
+  const rawPending = param(params.pending);
+  if (rawPending !== undefined) {
+    const pending = Schema.decodeOption(Schema.String.pipe(Schema.check(Schema.isUUID(7))))(
+      rawPending,
+    );
+    return pending._tag === "Some" ? (
+      <DocumentEditorScreen mode="new" kind={kind} pendingIntentId={pending.value} />
+    ) : (
+      <ErrorScreen kind="not_found" />
+    );
+  }
   if (rawDuplicate === undefined) return <DocumentEditorScreen mode="new" kind={kind} />;
   const duplicate = Schema.decodeOption(DocumentId)(rawDuplicate);
   return duplicate._tag === "Some" ? (

@@ -79,6 +79,7 @@ const SAMPLES: ReadonlyArray<Route> = [
       { _tag: "DocumentNew", ws: "acme", kind: "proforma", from: { _tag: "Contact", id: ID } },
       { _tag: "DocumentNew", ws: "acme", kind: "invoice", from: { _tag: "Template", id: ID } },
       { _tag: "DocumentNew", ws: "acme", kind: "invoice", from: { _tag: "Duplicate", id: ID } },
+      { _tag: "DocumentNew", ws: "acme", kind: "invoice", from: { _tag: "Pending", id: ID } },
       { _tag: "DocumentEdit", ws: "acme", id: ID },
       { _tag: "Document", ws: "acme", id: ID, tab: "preview" },
       { _tag: "Document", ws: "acme", id: ID, tab: "payments", dialog: "payment" },

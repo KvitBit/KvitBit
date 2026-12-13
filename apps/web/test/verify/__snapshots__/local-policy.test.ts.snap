@@ -13,7 +13,7 @@ cliAuth.poll | POST | write | server — Device approval requires a live authori
 cliAuth.getSession | GET | read | server — Device approval requires a live authorization session
 cliAuth.decide | POST | write | server — Device approval requires a live authorization session
 cliAuth.whoami | GET | read | server — Device approval requires a live authorization session
-me.getPreferences | GET | read | migration #711 — Editor configuration is absent from the change feed
+me.getPreferences | GET | lookup preferences | store
 me.updatePreferences | PATCH | queue account.updatePreferences | store
 myWorkspaces.listMine | GET | read | server — The session needs current workspace membership
 myWorkspaces.create | POST | write | server — Membership and workspace creation are authoritative
@@ -40,14 +40,14 @@ workspaceNotifications.createWebhook | POST | write | server — Webhook deliver
 workspaceNotifications.updateWebhook | PATCH | write | server — Webhook delivery and notification routing run on the server
 workspaceNotifications.deleteWebhook | DELETE | write | server — Webhook delivery and notification routing run on the server
 workspaceNotifications.testWebhook | POST | write | server — Webhook delivery and notification routing run on the server
-workspace.current | GET | read | migration #711 — Editor configuration is absent from the change feed
+workspace.current | GET | lookup workspace | store
 workspace.updateIssuingEntity | PATCH | write | server — Issuing identity, numbering and banking affect financial output
 workspace.updateSettings | PATCH | queue workspace.updateSettings | store
-workspace.listBankAccounts | GET | read | migration #711 — Editor configuration is absent from the change feed
+workspace.listBankAccounts | GET | lookup bankAccounts | store
 workspace.createBankAccount | POST | write | server — Issuing identity, numbering and banking affect financial output
 workspace.updateBankAccount | PUT | write | server — Issuing identity, numbering and banking affect financial output
 workspace.removeBankAccount | DELETE | write | server — Issuing identity, numbering and banking affect financial output
-workspace.listSeries | GET | read | migration #711 — Editor configuration is absent from the change feed
+workspace.listSeries | GET | lookup series | store
 workspace.createSeries | POST | write | server — Issuing identity, numbering and banking affect financial output
 workspace.updateSeries | PUT | write | server — Issuing identity, numbering and banking affect financial output
 workspace.close | POST | write | server — Issuing identity, numbering and banking affect financial output
@@ -60,7 +60,7 @@ team.invite | POST | write | server — Membership and role policy must be curre
 team.revokeInvitation | DELETE | write | server — Membership and role policy must be current
 team.resendInvitation | POST | write | server — Membership and role policy must be current
 team.transferOwnership | POST | write | server — Membership and role policy must be current
-branding.getBranding | GET | read | migration #711 — Editor configuration is absent from the change feed
+branding.getBranding | GET | lookup branding | store
 branding.updateBranding | PATCH | queue branding.updateBranding | store
 branding.previewPdf | POST | download | server — The server stores branding assets and renders PDFs
 branding.putImage | PUT | upload | server — The server stores branding assets and renders PDFs
@@ -115,8 +115,8 @@ expenses.remove | DELETE | write | server — Receipt storage and removal requir
 expenses.attach | POST | upload | migration #713 — Mobile capture retries blobs separately. The shared outbox has no blob replay
 expenses.attachment | GET | download | server — Attachment bytes live in object storage
 expenses.detach | DELETE | write | server — Receipt storage and removal require server reconciliation
-templates.list | GET | read | migration #711 — Editor templates are absent from the change feed
-templates.get | GET | read | migration #711 — Editor templates are absent from the change feed
+templates.list | GET | lookup templates | store
+templates.get | GET | templateDetail | store
 templates.create | POST | write | migration #714 — This edit has no replay and conflict handler
 templates.update | PUT | write | migration #714 — This edit has no replay and conflict handler
 templates.archive | POST | write | migration #714 — This edit has no replay and conflict handler
@@ -148,9 +148,10 @@ addressBooks.setBackend | PUT | write | server — External address book access 
 addressBooks.browse | GET | read | server — External address book access requires server credentials
 addressBooks.adopt | POST | write | server — External address book access requires server credentials
 addressBooks.refresh | POST | write | server — External address book access requires server credentials
+sync.lookups | GET | lookupSync | store
 sync.changes | GET | feed | store
 sync.subscribeChanges | GET | stream | store
-taxProfile.defaults | GET | read | migration #711 — Editor configuration is absent from the change feed
-taxProfile.get | GET | read | migration #711 — Editor configuration is absent from the change feed
+taxProfile.defaults | GET | lookup taxDefaults | store
+taxProfile.get | GET | lookup taxProfile | store
 taxProfile.save | PUT | write | server — Tax rules affect statutory output"
 `;

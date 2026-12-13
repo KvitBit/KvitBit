@@ -181,6 +181,8 @@ export const remoteOf = (server: Server) =>
       Effect.provideService(HttpClient.HttpClient, offlineClient),
     ),
     (client): LocalRemoteShape => ({
+      lookups: () => Effect.fail(UiError.offline),
+      preferences: Effect.fail(UiError.offline),
       send: (intent, targetId) =>
         Effect.andThen(
           server.sendDelay === null ? Effect.void : Effect.sleep(server.sendDelay),

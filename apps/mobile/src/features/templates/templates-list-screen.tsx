@@ -1,13 +1,13 @@
 import type { TemplateId, TemplateView } from "@kvitbit/domain/contract";
 import { formatDate } from "@kvitbit/ui-port/format";
-import type { OnlineClient } from "@kvitbit/ui-port/local";
+import type { LocalStoreShape } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import { CalendarClock, FileText, Plus } from "lucide-react-native";
 import { useCallback, useMemo, useState } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
-import { useRemote } from "../../runtime/api-runtime";
+import { useScopedStoreRemote } from "../../runtime/api-runtime";
 import {
   Badge,
   type BadgeTone,
@@ -150,12 +150,14 @@ export function TemplatesListScreen() {
   const { t, local } = useI18n();
   const [filter, setFilter] = useState<TemplateFilter>("all");
 
-  const remote = useRemote(
-    useCallback(
-      (client: OnlineClient) => client.templates.list({ params: { workspaceId: workspace.id } }),
+  const remote = useScopedStoreRemote({
+    call: useCallback(
+      (store: LocalStoreShape) => store.lookup({ kind: "templates", workspaceId: workspace.id }),
       [workspace.id],
     ),
-  );
+    workspaceId: workspace.id,
+    collections: [],
+  });
 
   const openNew = useCallback(() => {
     navigate({ _tag: "Template", ws: workspace.slug, id: "new", tab: "template" });

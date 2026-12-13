@@ -15,6 +15,7 @@ import { ApiProvider } from "../../runtime/api-provider-view";
 import { SessionProvider } from "../../session/session-provider";
 import { clientRoot, waitForRender } from "../../testing/client-root";
 import { eventually } from "../../testing/eventually";
+import { lookupResponse } from "../../testing/lookups";
 import { TestProviders } from "../../testing/providers";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
 import { uiShim } from "../documents/test-ui-shim";
@@ -201,8 +202,12 @@ describe("Tax regime, Numbering series, and Bank accounts autosave", () => {
         const url = new URL(req.url);
         const path = Str.replace(TRAILING_SLASH, "")(url.pathname);
 
-        if (path === `/api/v1/workspaces/${WORKSPACE_ID}` && req.method === "GET") {
-          return Response.json(currentWorkspace);
+        if (path === `/api/v1/workspaces/${WORKSPACE_ID}/lookups` && req.method === "GET") {
+          return lookupResponse({
+            workspace: currentWorkspace,
+            series: currentSeries,
+            bankAccounts: currentAccounts,
+          });
         }
         if (
           path === `/api/v1/workspaces/${WORKSPACE_ID}/issuing-entity` &&
@@ -229,12 +234,6 @@ describe("Tax regime, Numbering series, and Bank accounts autosave", () => {
         }
 
         if (
-          path === `/api/v1/workspaces/${WORKSPACE_ID}/numbering-series` &&
-          req.method === "GET"
-        ) {
-          return Response.json(currentSeries);
-        }
-        if (
           path === `/api/v1/workspaces/${WORKSPACE_ID}/numbering-series/${SERIES_ID}` &&
           req.method === "PUT"
         ) {
@@ -250,9 +249,6 @@ describe("Tax regime, Numbering series, and Bank accounts autosave", () => {
           return Response.json(updated);
         }
 
-        if (path === `/api/v1/workspaces/${WORKSPACE_ID}/bank-accounts` && req.method === "GET") {
-          return Response.json(currentAccounts);
-        }
         if (
           path === `/api/v1/workspaces/${WORKSPACE_ID}/bank-accounts/${ACCOUNT_ID}` &&
           req.method === "PUT"

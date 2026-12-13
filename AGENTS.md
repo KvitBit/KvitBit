@@ -8,7 +8,7 @@ Before you change a file below, read the skill it maps to; after the change, run
 
 | Paths | Skill |
 |---|---|
-| `packages/core/src/policy/**`, `packages/core/src/internal/system.ts`, `packages/domain/src/{action,caller,scope,vocabulary}.ts` | `verify-auth-policy` |
+| `packages/core/src/policy/**`, `packages/core/src/internal/system.ts`, `packages/domain/src/{action,caller,scope,vocabulary}.ts`, `docs/design/{core-ports,http-mcp-contracts}.md` | `verify-auth-policy` |
 | `packages/domain/src/{money,scope,vocabulary}.ts`, `packages/api-contract/src/access.ts` | `verify-money-access` |
 | `packages/core/src/engines/{vat,numbering,decimal,fx,calendar}.ts`, `packages/core/src/modules/documents/{final,credit,corrections,payments,compose,reports}.ts`, `packages/core/src/modules/reports/compute.ts`, `packages/domain/src/vocabulary.ts` | `verify-vat-numbering-math` |
 | `packages/core/src/store/{numbering,CoreStore,memory}.ts`, `packages/core/src/modules/numbering/**`, `packages/core/src/modules/documents/{lifecycle,service,record}.ts`, `packages/db/drizzle/20261123175822_init/migration.sql`, `formal/numbering/**` | `verify-numbering` |
@@ -17,7 +17,7 @@ Before you change a file below, read the skill it maps to; after the change, run
 | `packages/core/src/modules/recurring/**`, `packages/core/src/modules/documents/deliveries/**`, `packages/core/src/modules/documents/record.ts`, `packages/core/src/store/{CoreStore,memory}.ts`, `packages/core/src/modules/notifications/{emit,steps,jobs,repo,topics}.ts`, `formal/outbox/**` | `verify-outbox-recurring` |
 | `apps/server/src/{app,config-contract,config,main,worker}.ts`, `apps/server/src/wiring/{config,email,blob,push,webhook}.ts`, `apps/server/src/http/{config,mobile/config}.ts`, `apps/server/src/runtime/workflows.ts`, `infra/alchemy/src/{deploy-preflight,preflight-cli,config,env,bootstrap}.ts`, `infra/alchemy/alchemy.run.ts`, `infra/alchemy/src/resources/foundation.ts`, `.github/workflows/deploy.yml` | `verify-deploy-config` |
 | `infra/alchemy/src/release/{ledger,orchestrator}.ts`, `scripts/release/{backend-relevant-diff,mobile-production-source}.sh`, `formal/release/**` | `verify-release-rollback` |
-| `packages/ui-port/src/local/{outbox,cache,memory}.ts`, `packages/ui-port/src/local/engine/{drain,writes,intents,context,sync,backfill,revoke,session,layer,reads}.ts`, `packages/ui-port/test/local/support.ts`, `formal/local-outbox/**` | `verify-local-outbox` |
+| `packages/ui-port/src/local/{outbox,cache,memory}.ts`, `packages/ui-port/src/local/engine/{drain,writes,intents,context,sync,backfill,revoke,session,layer,reads,lookups}.ts`, `packages/ui-port/test/local/support.ts`, `formal/local-outbox/**` | `verify-local-outbox` |
 | `apps/server/src/http/groups/cliAuth.ts`, `packages/adapters/src/sql/transaction.ts`, `packages/api-contract/src/cliAuth.ts`, `packages/api-contract/src/groups/cliAuth.ts`, `apps/server/test/http/harness.ts`, `packages/cli/src/{keyring,settings}.ts`, `packages/cli/src/commands/{login,config}.ts`, `formal/cli-auth/**` | `verify-cli-auth` |
 
 A path in several rows needs every listed skill. `formal/manifest.json` is the exact coverage (covered files with sha256, guarded symbols); when it and this table disagree, the manifest wins.

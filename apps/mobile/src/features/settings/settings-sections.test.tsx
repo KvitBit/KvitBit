@@ -26,6 +26,7 @@ import { clientRoot, waitForRender } from "../../testing/client-root";
 import { allText, findAll, hostTree } from "../../testing/element-tree";
 import { eventually } from "../../testing/eventually";
 import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
+import { lookupResponse } from "../../testing/lookups";
 import { TestProviders } from "../../testing/providers";
 import { recordedOverlay } from "../../testing/recorded-overlay";
 import { ThemeProvider } from "../../theme/theme-provider";
@@ -235,18 +236,6 @@ describe("Settings sections wired to KvitbitApi", () => {
           if (req.method === "PUT") bookDetailPutCount += 1;
           return Response.json({ ...testBook, revision: testBook.revision + 1 });
         }
-        if (path === `/api/v1/workspaces/${WORKSPACE_ID}/branding` && req.method === "GET") {
-          return Response.json({
-            pdfTemplate: "classic",
-            accentColor: "#1F5FAF",
-            footerText: "Thank you",
-            theme: null,
-            resolvedTheme: null,
-            logo: null,
-            stamp: null,
-            revision: 2,
-          });
-        }
         if (path === "/api/v1/me/preferences" && req.method === "GET") {
           prefsRequested = true;
           return Response.json({
@@ -277,45 +266,57 @@ describe("Settings sections wired to KvitbitApi", () => {
             revision: 2,
           });
         }
-        if (path === `/api/v1/workspaces/${WORKSPACE_ID}` && req.method === "GET") {
-          return Response.json({
-            id: WORKSPACE_ID,
-            slug: "acme",
-            name: "Acme s.r.o.",
-            closed: false,
-            revision: 3,
-            issuingEntity: {
+        if (path === `/api/v1/workspaces/${WORKSPACE_ID}/lookups` && req.method === "GET") {
+          return lookupResponse({
+            workspace: {
+              id: WORKSPACE_ID,
+              slug: "acme",
               name: "Acme s.r.o.",
-              ico: "27082440",
-              dic: "CZ27082440",
-              address: { street: "Old 1", city: "Praha", postalCode: "11000", country: "CZ" },
-              legalForm: "s.r.o.",
-              registerEntry: "C 12345",
-              email: "info@acme.cz",
-              phone: null,
-              web: null,
+              closed: false,
+              revision: 3,
+              issuingEntity: {
+                name: "Acme s.r.o.",
+                ico: "27082440",
+                dic: "CZ27082440",
+                address: { street: "Old 1", city: "Praha", postalCode: "11000", country: "CZ" },
+                legalForm: "s.r.o.",
+                registerEntry: "C 12345",
+                email: "info@acme.cz",
+                phone: null,
+                web: null,
+              },
+              taxRegime: "vat_payer",
+              taxRegimeHistory: [{ regime: "vat_payer", effectiveFrom: "2026-01-01" }],
+              defaults: {
+                currency: "CZK",
+                language: "cs",
+                dueDays: 14,
+                paymentMethod: "bank_transfer",
+                defaultNote: null,
+                paymentRounding: "none",
+                paymentTaxDocumentAutoSend: true,
+                preferredSeriesByKind: {},
+              },
+              reminderPolicy: { enabled: true, proformas: false, offsetsDays: [3, 10, 30] },
+              bankAccounts: [],
+              branding: {
+                pdfTemplate: "classic",
+                accentColor: "#1F5FAF",
+                footerText: null,
+                theme: null,
+                logo: null,
+                stamp: null,
+              },
             },
-            taxRegime: "vat_payer",
-            taxRegimeHistory: [{ regime: "vat_payer", effectiveFrom: "2026-01-01" }],
-            defaults: {
-              currency: "CZK",
-              language: "cs",
-              dueDays: 14,
-              paymentMethod: "bank_transfer",
-              defaultNote: null,
-              paymentRounding: "none",
-              paymentTaxDocumentAutoSend: true,
-              preferredSeriesByKind: {},
-            },
-            reminderPolicy: { enabled: true, proformas: false, offsetsDays: [3, 10, 30] },
-            bankAccounts: [],
             branding: {
               pdfTemplate: "classic",
               accentColor: "#1F5FAF",
-              footerText: null,
+              footerText: "Thank you",
               theme: null,
+              resolvedTheme: null,
               logo: null,
               stamp: null,
+              revision: 2,
             },
           });
         }
