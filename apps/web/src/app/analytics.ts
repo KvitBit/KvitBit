@@ -15,7 +15,12 @@ interface AnalyticsConfig {
 
 interface PageviewSdk {
   init(apiKey: string, options: Partial<PostHogConfig>): unknown;
-  capture(event: "$pageview", properties: Properties): unknown;
+  capture(
+    event: "$pageview" | "$web_vitals",
+    properties: Properties,
+    options?: { send_instantly: true },
+  ): unknown;
+  observeVitals?(report: (name: string, value: number) => void): void;
 }
 
 const MAX_PENDING_PAGEVIEWS = 32;
@@ -106,16 +111,35 @@ const pageview = (origin: string, pathname: string): Properties => ({
   $pathname: pathname,
 });
 
-const makeSanitizer = (origin: string, apiKey: string) => {
+const metricKeys = [
+  "$web_vitals_CLS_value",
+  "$web_vitals_FCP_value",
+  "$web_vitals_INP_value",
+  "$web_vitals_LCP_value",
+];
+const finite = Schema.is(Schema.Finite);
+
+const measurements = (properties: Properties, event: string): Properties => {
+  const keys = event === "$web_vitals" ? metricKeys : ["$prev_pageview_duration"];
+  const values: Properties = {};
+  for (const key of keys) {
+    const value = properties[key];
+    if (finite(value) && value >= 0) values[key] = value;
+  }
+  return values;
+};
+
+const makeSanitizer = (origin: string, apiKey: string, apiHost: string) => {
   const originHost = URL.parse(origin)?.host;
   // The SDK adds properties such as document title, referrer, and previous path.
   // Keep only the sanitized pageview, cookieless hash fields, and explicitly allowed SDK metadata.
-  return (properties: Properties): Properties => {
+  return (properties: Properties, event: string): Properties => {
     const sanitized: Properties = {
       ...pageview(
         origin,
         analyticsPathname(stringValue(properties["$pathname"]) ? properties["$pathname"] : ""),
       ),
+      ...measurements(properties, event),
       token: apiKey,
       distinct_id: "$posthog_cookieless",
       $cookieless_mode: true,
@@ -127,6 +151,7 @@ const makeSanitizer = (origin: string, apiKey: string) => {
       const value = properties[key];
       if (sdkPropertyValue(value)) sanitized[key] = value;
     }
+    if (properties["$lib_custom_api_host"] === apiHost) sanitized["$lib_custom_api_host"] = apiHost;
     return sanitized;
   };
 };
@@ -147,34 +172,35 @@ const initializeSdk = Effect.fn("initializeSdk")(
     if (config === undefined || config === null) return null;
 
     const client = yield* loadSdk;
-    const sanitize = makeSanitizer(origin, config.apiKey);
+    const apiHost = resolveApiHost({ host: config.host, origin });
+    const sanitize = makeSanitizer(origin, config.apiKey, apiHost);
     yield* Effect.try({
       try: () =>
         client.init(config.apiKey, {
-          api_host: resolveApiHost({ host: config.host, origin }),
+          api_host: apiHost,
           api_transport: "fetch",
           cookieless_mode: "always",
           persistence: "memory",
           autocapture: false,
           capture_pageview: false,
-          capture_pageleave: false,
+          capture_pageleave: true,
           disable_session_recording: true,
           disable_surveys: true,
           person_profiles: "never",
           advanced_disable_flags: true,
           disable_external_dependency_loading: true,
-          disable_beacon: true,
+          capture_performance: false,
           disableDeviceModel: true,
           save_referrer: false,
           save_campaign_params: false,
           sanitize_properties: sanitize,
           before_send: (event) => {
-            if (event?.event !== "$pageview") return null;
+            if (!["$pageview", "$pageleave", "$web_vitals"].includes(event.event)) return null;
             const { uuid, timestamp } = event;
             const sanitizedEvent = {
               event: event.event,
               uuid,
-              properties: sanitize(event.properties),
+              properties: sanitize(event.properties, event.event),
             };
             return timestamp === undefined ? sanitizedEvent : { ...sanitizedEvent, timestamp };
           },
@@ -190,9 +216,9 @@ export const createPageviewTracker = ({
   origin,
   loadConfig,
   loadSdk = Effect.tryPromise({
-    try: () => import("posthog-js/dist/module.slim.no-external.js"),
+    try: () => import("./analyticsSdk"),
     catch: () => "AnalyticsImportFailed" as const,
-  }).pipe(Effect.map((module) => module.default)),
+  }).pipe(Effect.map((module) => module.analyticsSdk)),
 }: {
   readonly origin: string;
   readonly loadConfig: Effect.Effect<AnalyticsConfig | undefined>;
@@ -206,11 +232,27 @@ export const createPageviewTracker = ({
     const client = yield* initializeSdk(loadConfig, loadSdk, origin);
     sdk = client;
     const queued = pending.splice(0);
-    if (client !== null) {
+    if (client !== null && queued[0] !== undefined) {
       yield* Effect.forEach(queued, (pendingPath) => capture(client, origin, pendingPath), {
         discard: true,
         concurrency: 1,
       });
+      // Core Web Vitals describe the loaded document, even after SPA navigation.
+      const initialPage = pageview(origin, queued[0]);
+      yield* Effect.try({
+        try: () =>
+          client.observeVitals?.((name, value) => {
+            client.capture(
+              "$web_vitals",
+              {
+                ...initialPage,
+                [`$web_vitals_${name}_value`]: value,
+              },
+              { send_instantly: true },
+            );
+          }),
+        catch: () => "VitalsUnavailable" as const,
+      }).pipe(Effect.ignore);
     }
   });
 

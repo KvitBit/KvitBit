@@ -11,7 +11,7 @@ const host = "/_kvb";
 const resolvedHost = `${origin}${host}`;
 const nextTurn = () => Effect.runPromise(Effect.sleep(1));
 
-test("initializes once and captures only sanitized pageviews", async () => {
+test("initializes once and restricts analytics to sanitized visits and performance", async () => {
   const init = mock((_key: string, _options: Partial<PostHogConfig>) => undefined);
   const capture = mock((_event: "$pageview", _properties: Properties) => undefined);
   const loadConfig = mock(async () => ({ posthog: { apiKey, host } }));
@@ -39,7 +39,7 @@ test("initializes once and captures only sanitized pageviews", async () => {
       cookieless_mode: "always",
       autocapture: false,
       capture_pageview: false,
-      capture_pageleave: false,
+      capture_pageleave: true,
       disable_session_recording: true,
       disable_surveys: true,
       person_profiles: "never",
@@ -59,6 +59,7 @@ test("initializes once and captures only sanitized pageviews", async () => {
     $current_url: `${origin}/i/private-token?access=secret`,
     $pathname: "/s/private-token?secret#private",
     $host: "other.example.test",
+    $lib_custom_api_host: resolvedHost,
     $raw_user_agent: "Mozilla/5.0 KvitbitTest",
     $lib: "web",
     $lib_version: "1.455.4",
@@ -78,6 +79,7 @@ test("initializes once and captures only sanitized pageviews", async () => {
     $current_url: `${origin}/s/[token]`,
     $pathname: "/s/[token]",
     $host: "kvitbit.test",
+    $lib_custom_api_host: resolvedHost,
     $raw_user_agent: "Mozilla/5.0 KvitbitTest",
     $lib: "web",
     $lib_version: "1.455.4",
@@ -105,6 +107,31 @@ test("initializes once and captures only sanitized pageviews", async () => {
     event: "$pageview",
     properties: sanitized,
   });
+  const properties = {
+    ...raw,
+    $prev_pageview_duration: 2.5,
+    $web_vitals_LCP_value: 123,
+    $web_vitals_CLS_value: 0,
+    $web_vitals_INP_value: Number.POSITIVE_INFINITY,
+    $web_vitals_FCP_value: "secret",
+    $web_vitals_LCP_event: { url: raw.$current_url },
+  };
+  expect(beforeSend({ uuid, event: "$pageleave", properties })?.properties).toEqual({
+    ...sanitized,
+    $prev_pageview_duration: 2.5,
+  });
+  expect(beforeSend({ uuid, event: "$web_vitals", properties })?.properties).toEqual({
+    ...sanitized,
+    $web_vitals_LCP_value: 123,
+    $web_vitals_CLS_value: 0,
+  });
+  expect(
+    beforeSend({
+      uuid,
+      event: "$pageview",
+      properties: { ...raw, $lib_custom_api_host: raw.$current_url },
+    })?.properties,
+  ).not.toHaveProperty("$lib_custom_api_host");
   expect(beforeSend({ uuid, event: "$autocapture", properties: raw })).toBeNull();
 });
 
@@ -155,4 +182,28 @@ test.each([
     $current_url: origin + expected,
     $pathname: expected,
   });
+});
+
+test("reports document vitals once against the initial sanitized route", async () => {
+  const capture = mock(() => undefined);
+  const observeVitals = mock((_report: (name: string, value: number) => void) => undefined);
+  const track = createPageviewTracker({
+    origin,
+    loadConfig: Effect.succeed({ posthog: { apiKey, host } }),
+    loadSdk: Effect.succeed({ init: () => undefined, capture, observeVitals }),
+  });
+  await Effect.runPromise(track("/s/private?token=secret"));
+  await nextTurn();
+  await Effect.runPromise(track("/about"));
+  expect(observeVitals).toHaveBeenCalledTimes(1);
+  observeVitals.mock.calls[0]?.[0]("INP", 24);
+  expect(capture).toHaveBeenLastCalledWith(
+    "$web_vitals",
+    {
+      $current_url: origin + "/s/[token]",
+      $pathname: "/s/[token]",
+      $web_vitals_INP_value: 24,
+    },
+    { send_instantly: true },
+  );
 });
