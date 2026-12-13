@@ -10,7 +10,7 @@ import {
   openSignedInContext,
 } from "../helpers/bootstrap";
 import { decodeJson, IdNameSchema } from "../helpers/decode";
-import { waitForCachedContact } from "../helpers/offline";
+import { waitForWarmWorkspace } from "../helpers/offline";
 import { waitForUiSdk } from "../helpers/ui-sdk";
 
 const env = loadE2EEnvironment();
@@ -544,7 +544,7 @@ test("offline journey retains a queued contact across navigation and drains it o
     };
     await page.goto(contactsPath(ws.slug));
     await expect(page.getByText(seed.name, { exact: true })).toBeVisible();
-    await waitForCachedContact(page, seed.id);
+    await waitForWarmWorkspace(page, { workspaceId: ws.id, contactId: seed.id });
     await page.context().setOffline(true);
     await page.getByRole("link", { name: "New contact", exact: true }).click();
     await fillForeignContact(page, acme);
@@ -596,6 +596,7 @@ test("offline journey keeps an online-only price change available for explicit r
       return items.map((item) => Number(item.unitPrice));
     };
     await page.goto(`/w/${ws.slug}/price-list`);
+    await waitForWarmWorkspace(page, { workspaceId: ws.id });
     await editPriceItem(page, otherItemName);
     await page.context().setOffline(true);
     await page.locator("#pli-price").fill("1950");
@@ -626,6 +627,11 @@ test("offline journey detects a competing contact revision and converges after d
         await expect(tab.locator("#contact-name")).toHaveValue(seed.name);
       };
       await Promise.all([edit(page), edit(other)]);
+      await Promise.all(
+        [page, other].map((tab) =>
+          waitForWarmWorkspace(tab, { workspaceId: ws.id, contactId: seed.id }),
+        ),
+      );
       await page.context().setOffline(true);
       await page.locator("#contact-name").fill("Offline edit");
       await page.locator("#contact-name").blur();

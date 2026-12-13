@@ -13,6 +13,7 @@ import {
 import { decodeJson, IdNumberSchema, ItemsListSchema } from "../helpers/decode";
 import { openDocumentMenu } from "../helpers/document-menu";
 import { MailpitClient } from "../helpers/mailpit";
+import { waitForWarmWorkspace } from "../helpers/offline";
 import { extractPdfText, normalizeSpaces } from "../helpers/pdf";
 
 const env = loadE2EEnvironment();
@@ -468,6 +469,7 @@ test("offline journey changes a draft, blocks issue and confirms the same draft 
       );
       return { status: doc.status, lines: doc.lines.map((item) => item.description) };
     };
+    await waitForWarmWorkspace(page, { workspaceId: ws.id, contactId: contact.id, documentId: id });
     await page.context().setOffline(true);
     await openDocumentMenu(page);
     await page.getByTestId("document-action-edit").click();

@@ -1,36 +1,58 @@
 import { expect, type Page } from "@playwright/test";
 
-// A foreground response can precede the sync checkpoint. Wait for the committed
-// record without copying session cookies or unrelated storage into the test.
-export const waitForCachedContact = async (page: Page, id: string) => {
+interface WarmWorkspace {
+  workspaceId: string;
+  contactId?: string;
+  documentId?: string;
+  templateId?: string;
+}
+
+// A foreground response can render before sync has saved anything. Read the checkpoint,
+// bootstrap pages and requested records together, returning only readiness to Playwright.
+export const waitForWarmWorkspace = async (page: Page, expected: WarmWorkspace) => {
   await expect
     .poll(
       () =>
-        page.evaluate(async (contactId) => {
-          const databases = await indexedDB.databases();
+        page.evaluate(async ({ workspaceId, contactId, documentId, templateId }) => {
           const prefix = location.pathname.startsWith("/app/") ? "kvitbit-pwa:" : "kvitbit-web:";
-          const matches = await Promise.all(
-            databases.map(({ name }) => {
-              if (!name?.startsWith(prefix)) return false;
-              return new Promise<boolean>((resolve, reject) => {
-                const open = indexedDB.open(name);
-                open.onerror = () => reject(open.error);
-                open.onsuccess = () => {
-                  const db = open.result;
-                  const count = db
-                    .transaction("records")
-                    .objectStore("records")
-                    .count(["contacts", contactId]);
-                  count.onsuccess = () => resolve(count.result === 1);
-                  count.onerror = () => reject(count.error);
-                  db.close();
-                };
-              });
-            }),
-          );
-          return matches.includes(true);
-        }, id),
-      { message: "Workspace bootstrap committed the contact" },
+          const databases = await indexedDB.databases();
+          const name = databases.find(
+            (db) => db.name?.startsWith(prefix) && db.name.endsWith(`:${workspaceId}`),
+          )?.name;
+          if (!name) return false;
+          return new Promise<boolean>((resolve, reject) => {
+            const open = indexedDB.open(name);
+            open.onerror = () => reject(open.error);
+            open.onsuccess = () => {
+              const db = open.result;
+              const tx = db.transaction(["meta", "records", "lists"]);
+              const records = tx.objectStore("records");
+              const lists = tx.objectStore("lists").index("collection");
+              const required = [
+                tx.objectStore("meta").count("checkpoint"),
+                ...["contacts", "expenses", "documents", "priceListItems"].map((collection) =>
+                  lists.count(collection),
+                ),
+              ];
+              if (contactId) required.push(records.count(["contacts", contactId]));
+              if (documentId) required.push(records.count(["documents", documentId]));
+              const lookups = records.get(["lookups", "v1"]);
+              tx.onabort = () => reject(tx.error);
+              tx.oncomplete = () => {
+                const row:
+                  | { stale: boolean; body: { templates?: { body: { id: string }[] } } }
+                  | undefined = lookups.result;
+                const ready =
+                  row?.stale === false &&
+                  (!templateId ||
+                    row.body.templates?.body.some((item) => item.id === templateId) === true);
+                resolve(ready && required.every((request) => request.result > 0));
+              };
+              db.close();
+            };
+          });
+        }, expected),
+      { message: "Workspace bootstrap and editor data committed to IndexedDB", timeout: 30000 },
     )
     .toBe(true);
 };

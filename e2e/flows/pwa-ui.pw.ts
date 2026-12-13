@@ -9,7 +9,7 @@ import {
   openSignedInContext,
 } from "../helpers/bootstrap";
 import { decodeJson } from "../helpers/decode";
-import { waitForCachedContact } from "../helpers/offline";
+import { waitForWarmWorkspace } from "../helpers/offline";
 
 const mobileExpensesUrl = /\/app\/w\/[^/]+\/expenses/;
 const env = loadE2EEnvironment();
@@ -232,7 +232,7 @@ test("offline journey opens a warmed PWA contact and requires session restoratio
     await page.goto(`/app/w/${ws.slug}`);
     const contacts = page.getByRole("button", { name: "Contacts", exact: true });
     await expect(contacts).toBeVisible();
-    await waitForCachedContact(page, contact.id);
+    await waitForWarmWorkspace(page, { workspaceId: ws.id, contactId: contact.id });
     await expect
       .poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null))
       .toBe(true);

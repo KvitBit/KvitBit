@@ -23,11 +23,13 @@ The workspace tests run on PRs. Nightly runs the mobile tasks independently of t
 
 Review [ADR 0014](../adr/0014-local-first-indexeddb-state.md) and [the operation policy](../../packages/ui-port/src/local/policy.ts) when extending coverage. Change these expectations alongside each migration.
 
-| Pending work | Current boundary and next assertion |
+| Coverage to extend | Current boundary and next assertion |
 | --- | --- |
 | #710 | Older details explicitly visited online survive restart. Test unvisited pages after backfill completes and distinguish partial results until then. |
 | #713 | A failed price edit needs explicit retry. Once queueable, assert pending state and automatic replay. Exercise expense edits separately from receipt uploads. |
-| #714 | Template renames now replay automatically. Schedule removal and individual notification reads have adapter tests. Their rendered replay states still need browser journeys. |
+| Saved views | The local view tests exercise roster and payment history across restart and require an exact report period. The dashboard rendering test checks the timestamp. Add browser journeys for those screens and recurring run history, including a miss for an unwarmed period. |
+| Queued changes | Template renames replay in Playwright. Schedule removal and individual notification reads have adapter tests. Add browser journeys for pending, discarded and confirmed changes. |
+| Session restoration | PWA restart currently returns to sign-in. If offline session restoration becomes supported, test authenticated cold launches, expiration and account changes on both web clients before changing this expectation. |
 | #715 | Check retained inputs and explicit confirmation for additional server actions as those screens adopt the flow. |
 
 ## Physical device checks

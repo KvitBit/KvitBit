@@ -10,6 +10,7 @@ import {
   openSignedInContext,
 } from "../helpers/bootstrap";
 import { decodeJson, IdSchema } from "../helpers/decode";
+import { waitForWarmWorkspace } from "../helpers/offline";
 
 const env = loadE2EEnvironment();
 // Alza.cz a.s., the live ARES record the contacts lane also reads.
@@ -624,6 +625,7 @@ test("offline journey replays a PWA receipt with its original bytes", async ({ b
     await page.goto(`/app/w/${ws.slug}/expenses/capture`);
     const pick = page.getByTestId("capture-file-btn");
     await expect(pick).toBeVisible();
+    await waitForWarmWorkspace(page, { workspaceId: ws.id });
     await page.context().setOffline(true);
     const chooser = page.waitForEvent("filechooser");
     await pick.click();

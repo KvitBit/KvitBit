@@ -20,6 +20,7 @@ import {
 import { DATABASE_URL_ENV, normalizeDatabaseUrl } from "../helpers/db-expiry";
 import { decodeJson, IdNameSchema, IdSchema } from "../helpers/decode";
 import { MailpitClient } from "../helpers/mailpit";
+import { waitForWarmWorkspace } from "../helpers/offline";
 import { extractPdfText } from "../helpers/pdf";
 
 const env = loadE2EEnvironment();
@@ -518,6 +519,7 @@ test("offline journey replays a template rename on the original record", async (
     await openTemplate(page, ws, id, "template");
     const name = page.locator("#tpl-name");
     await expect(name).toHaveValue("Original template");
+    await waitForWarmWorkspace(page, { workspaceId: ws.id, contactId: contact.id, templateId: id });
     await page.context().setOffline(true);
     await name.fill("Offline template");
     await name.blur();

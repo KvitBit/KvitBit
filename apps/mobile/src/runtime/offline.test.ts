@@ -109,16 +109,29 @@ test("native restart keeps visited details and edits, then drains only for the s
     );
     expect(drained).toMatchObject({ _tag: "Ok", value: [] });
     expect(creates).toEqual([queued.value.intent.requestKey]);
-    expect(await recovered.session((s) => s.signOut("discardUnsynced"))).toMatchObject({
-      _tag: "Ok",
+    // Switch accounts without signing out. The next principal must not see the
+    // old cache or submit the previous user's pending write.
+    using disconnectedAgain = spyOn(Network, "getNetworkStateAsync").mockResolvedValue({
+      isConnected: false,
+      isInternetReachable: false,
     });
+    const privateEdit = await recovered.store((store) =>
+      store.write("contacts.create", {
+        workspaceId,
+        payload: { name: "Private" },
+      }),
+    );
+    expect(privateEdit).toMatchObject({ _tag: "Ok", value: { _tag: "Queued" } });
     await recovered.dispose();
+    disconnectedAgain.mockRestore();
     const other = open(disconnected, "native-other");
     expect(await read(other, older.id)).toMatchObject({ _tag: "Err", error: { _tag: "Offline" } });
     expect(await other.store((store) => store.outbox(scope))).toMatchObject({
       _tag: "Ok",
       value: [],
     });
+    expect(await other.session((s) => s.signOut("discardUnsynced"))).toMatchObject({ _tag: "Ok" });
+    expect(creates).toEqual([queued.value.intent.requestKey]);
   } finally {
     await Promise.all(Arr.map(runners, (runner) => runner.dispose()));
   }
