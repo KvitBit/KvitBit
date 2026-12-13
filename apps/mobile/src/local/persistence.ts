@@ -121,7 +121,7 @@ function makeScopeStorage(
 ): ScopeStorage {
   const locked = <A>(effect: Effect.Effect<A, StorageError>) => lock.withPermits(1)(effect);
   const indexed = indexedCache(base, indexes);
-  const read = <A>(select: (state: CacheState) => A) => locked(Effect.map(indexed, select));
+  const read = <A>(select: (state: CacheState) => A) => indexed.pipe(Effect.map(select), locked);
   return {
     readRecord: (collection, id) =>
       read((state) =>
