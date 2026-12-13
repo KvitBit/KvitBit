@@ -336,7 +336,7 @@ export const SyncIndicator = ({ model, ctx, send }: Props): Markup | null => {
       </UiButton>
       {backfill !== null && (
         <span
-          class="ml-2 inline-block max-w-48 truncate align-middle text-xs text-on-surface-variant"
+          class="ml-2 hidden max-w-48 truncate align-middle text-xs text-on-surface-variant md:inline-block"
           data-slot="sync-backfill-indicator"
           title={backfill}
         >

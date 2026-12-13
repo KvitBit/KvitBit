@@ -35,6 +35,9 @@ import {
   WS,
 } from "../support";
 
+const compactBackfillLabel =
+  /class="[^"]*\bhidden\b[^"]*md:inline-block[^"]*" data-slot="sync-backfill-indicator"/;
+
 const boot = (): Model =>
   init({ path: `/w/${WS}`, prefs: defaultPrefs("en"), session: signedIn, today: "2026-11-30" })
     .model;
@@ -364,6 +367,7 @@ describe("sync status", () => {
     expect(html).toContain("Offline data is still loading");
     expect(html).toContain('aria-label="Offline data is still loading');
     expect(html).toContain('data-slot="sync-backfill-indicator"');
+    expect(html).toMatch(compactBackfillLabel);
 
     const panel = updateSync(model, Message.ToggledSyncPanel()).model;
     const panelHtml = await renderHtml((send) => SyncIndicator({ model: panel, ctx, send }));
