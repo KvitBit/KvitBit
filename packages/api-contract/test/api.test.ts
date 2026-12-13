@@ -147,7 +147,7 @@ documents lock POST {ws}/documents/:documentId/lock 200 E
 documents unlock POST {ws}/documents/:documentId/unlock 200 E
 documents cancel POST {ws}/documents/:documentId/cancel 200 I
 documents correct POST {ws}/documents/:documentId/credit-notes 201 IE
-documents issueFinalInvoice POST {ws}/documents/:documentId/final-invoice 201 IE
+documents issueFinalInvoice POST {ws}/documents/:documentId/final-invoice 201 ImE
 documents previewSend POST {ws}/documents/:documentId/deliveries/preview 200 -
 documents previewFinalInvoice POST {ws}/documents/:documentId/final-invoice/preview 200 -
 documents previewCorrection POST {ws}/documents/:documentId/credit-notes/preview 200 -
