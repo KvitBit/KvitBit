@@ -10,8 +10,8 @@
  * Each model step is one engine entry point run to completion, forked work included (activate's
  * and onActivated's drain): the fake server answers every send at once, by the cookie the model
  * holds. Session notices queue per tab and reach its handler at the model's Hear, in order; the
- * outbox and cache change notices are dropped (they only refresh subscribers). The origin stays
- * offline, so a write queues without draining and a tick only sweeps; DrainSend runs drainAll.
+ * outbox and cache change notices are dropped (they only refresh subscribers). Only DrainSend, Activated
+ * and Hear can drain. Writes queue offline and TabTick only sweeps.
  * A model day is 24 h on the shared test clock.
  */
 
@@ -387,6 +387,10 @@ const setDay = (world: World, day: number) =>
 const play = (world: World, act: ReadonlyArray<TlaValue>, day: number) =>
   Effect.gen(function* () {
     const step = text(act[0]) ?? "";
+    yield* Ref.set(
+      world.origin.online,
+      step === "DrainSend" || step === "Activated" || step === "Hear",
+    );
     if (step === "LoseCookie") {
       world.server.cookie = null;
       return;

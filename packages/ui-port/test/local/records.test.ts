@@ -320,7 +320,8 @@ test("offline activation leaves unsent creates eligible after a day without conn
       expect(Arr.map(server.sent, (row) => row.requestKey)).toEqual(
         Arr.map(rows, (row) => row.requestKey),
       );
-      expect(yield* restored.store.outbox(scope)).toEqual([]);
+      const remaining = yield* restored.store.outbox(scope);
+      expect(remaining).toEqual([]);
     }),
   );
 });

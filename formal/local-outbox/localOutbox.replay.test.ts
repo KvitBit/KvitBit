@@ -205,7 +205,8 @@ const gatedPersistence = (base: LocalPersistenceShape, io: Io): LocalPersistence
 /** The scope's drain lock waits for the model's Acquire; other locks (admission) pass through. */
 const gatedCoordination = (base: LocalCoordinationShape, io: Io): LocalCoordinationShape => ({
   ...base,
-  online: Effect.succeed(false),
+  // Queue writes offline. The model grants a connected drain at Acquire.
+  online: InDrain.pipe(Effect.serviceOption, Effect.map(Option.isSome)),
   withLock: (database, options, effect) =>
     database === databaseName(SCOPE)
       ? Effect.gen(function* () {
