@@ -1,5 +1,6 @@
 /**
- * Native `LocalCoordination`: single-process mutex per database (`locksAvailable: true`).
+ * Native coordination shares replay locks with SQLite on compatible Android builds.
+ * Older binaries use a single-process mutex per database.
  * Single-process native has no sibling tabs, so `notify` is a no-op and `notices` is empty
  * (matching `BroadcastChannel`, which never echoes a tab's own notices back to itself).
  */
@@ -18,6 +19,8 @@ import * as Stream from "effect/Stream";
 
 import * as Network from "expo-network";
 import { AppState } from "react-native";
+
+import { sqliteLocks } from "./sqlite-lock";
 
 const foreground = Stream.callback<boolean>((queue) =>
   Effect.acquireRelease(
@@ -114,7 +117,7 @@ const make = Effect.fn("LocalCoordination.native")(function* (network: Connectiv
 
   const coordination: LocalCoordinationShape = {
     locksAvailable: true,
-    withLock,
+    withLock: sqliteLocks.locksAvailable ? sqliteLocks.withLock : withLock,
     notify: () => Effect.void,
     notices: Stream.empty,
     online: current(network),

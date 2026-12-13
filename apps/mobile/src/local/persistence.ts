@@ -34,6 +34,9 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 
+import { legacyAccess } from "./legacy-fence";
+import { sqliteLocks } from "./sqlite-lock";
+
 const PREFIX = "kvitbit-native:scope:";
 const REGISTRY_KEY = "kvitbit-native:scopes";
 
@@ -66,30 +69,30 @@ const encodeScopeList = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(S
 export const defaultLayer: Layer.Layer<LocalPersistence> = Layer.effect(LocalPersistence)(
   Effect.gen(function* () {
     const pubsub = yield* PubSub.unbounded<PersistenceEvent>();
-    const lock = yield* Semaphore.make(1);
+    const mutex = yield* Semaphore.make(1);
+    const lock = <A>(work: Effect.Effect<A, StorageError>) =>
+      work.pipe(legacyAccess(sqliteLocks), mutex.withPermits(1));
     // Native has one writer. Share the decoded key indexes across handles and
     // publish a new snapshot only after its AsyncStorage write succeeds.
     const indexes = new Map<string, CacheState>();
     const persistence: LocalPersistenceShape = {
       open: (scope) => {
         const key = scopeKey(scope);
-        return lock
-          .withPermits(1)(recordScope(key))
-          .pipe(Effect.as(makeScopeStorage(key, lock, indexes)));
+        return lock(recordScope(key)).pipe(Effect.as(makeScopeStorage(key, lock, indexes)));
       },
-      drop: (scope) => {
+      drop: Effect.fn("Legacy.drop")(function* (scope: StorageScope) {
         const key = scopeKey(scope);
-        return lock.withPermits(1)(
+        yield* lock(
           clearCache(key, indexes).pipe(
             Effect.andThen(removeItem(outboxKeyFor(key))),
             Effect.andThen(removeItem(lostAtKeyFor(key))),
             Effect.andThen(forgetScope(key)),
           ),
         );
-      },
-      scopes: lock
-        .withPermits(1)(loadRegistry)
-        .pipe(Effect.map((keys) => Arr.getSomes(Arr.map(keys, parseScopeKey)))),
+      }),
+      scopes: lock(loadRegistry).pipe(
+        Effect.map((keys) => Arr.getSomes(Arr.map(keys, parseScopeKey))),
+      ),
       events: Stream.fromPubSub(pubsub),
       persist: Effect.void,
     };
@@ -121,10 +124,9 @@ function indexedCache(base: string, indexes: Map<string, CacheState>) {
 
 function makeScopeStorage(
   base: string,
-  lock: Semaphore.Semaphore,
+  locked: <A>(effect: Effect.Effect<A, StorageError>) => Effect.Effect<A, StorageError>,
   indexes: Map<string, CacheState>,
 ): ScopeStorage {
-  const locked = <A>(effect: Effect.Effect<A, StorageError>) => lock.withPermits(1)(effect);
   const indexed = indexedCache(base, indexes);
   const read = <A>(select: (state: CacheState) => A) => indexed.pipe(Effect.map(select), locked);
   return {
