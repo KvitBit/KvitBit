@@ -24,10 +24,12 @@ import { ImageBytes, PdfBytes } from "../http";
 import { Authentication, EdgeGuard, SessionOnly, ShareLinkVisitor } from "../security";
 
 export class ConfigGroup extends HttpApiGroup.make("config").add(
-  HttpApiEndpoint.get("getConfig", "/config", {
-    success: ConfigView,
-    error: RateLimited.schema,
-  }).annotate(OpenApi.Summary, "Get public install configuration"),
+  HttpApiEndpoint.get("getConfig", "/config", { success: ConfigView })
+    .annotate(OpenApi.Summary, "Get public install configuration")
+    .annotate(
+      OpenApi.Description,
+      "Shares the public-metadata quota with the OpenAPI document. When exhausted, the edge returns HTTP 429 (RateLimited) with RateLimit, RateLimit-Policy and Retry-After in seconds.",
+    ),
 ) {}
 
 export class BotProtectionGroup extends HttpApiGroup.make("botProtection").add(

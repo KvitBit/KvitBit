@@ -192,29 +192,22 @@ const responseHeaders = {
     description: "Request limit (q) and trailing window in seconds (w), when metered.",
     schema: { type: "string" },
   },
-  "Retry-After": {
-    description: "Seconds to wait before retrying.",
-    required: true,
-    schema: { type: "integer", minimum: 1 },
-  },
 };
 
-// A status can occur both before and after the counter runs (e.g. 401 for a missing
-// credential or a metered API key on a session-only endpoint). Quota fields are optional.
-const describeQuotaHeaders = (responses: JsonObject) => {
-  if (responses[429] === undefined) return responses;
-  return Rec.map(responses, (response, status) => {
+// The v1 compatibility policy freezes error statuses and shapes, including headers.
+// Document existing edge behavior in error descriptions without changing typed failures.
+const describeQuotaHeaders = (responses: JsonObject) =>
+  Rec.map(responses, (response, status) => {
     const metadata = object(response);
-    return {
-      ...metadata,
-      headers: {
-        ...object(metadata["headers"]),
-        ...quotaHeaders,
-        ...(status === "429" && { "Retry-After": { $ref: "#/components/headers/Retry-After" } }),
-      },
-    };
+    if (Number(status) < 400) {
+      return { ...metadata, headers: { ...object(metadata["headers"]), ...quotaHeaders } };
+    }
+    const detail =
+      status === "429"
+        ? "RateLimit and RateLimit-Policy identify the exhausted quota. Retry-After gives the wait in seconds."
+        : "RateLimit and RateLimit-Policy may be present if the request was metered.";
+    return { ...metadata, description: `${metadata["description"] ?? ""} ${detail}` };
   });
-};
 
 const operationErrors = (
   responses: JsonObject,
@@ -237,16 +230,18 @@ const describeOperation = (
   value: Schema.Json,
   envelope: (schema: Schema.Json | undefined) => Schema.Json,
   transport: TransportErrors,
-  versionGated: boolean,
+  isPublicConfig: boolean,
 ) => {
   const operation = object(value);
   if (operation["responses"] === undefined) return value;
   const responses = operationErrors(object(operation["responses"]), envelope);
   if (operation["requestBody"] !== undefined) responses[415] ??= transport.unsupportedMediaType;
   responses[500] ??= transport.internalError;
-  const described: Record<string, Schema.Json> = describeQuotaHeaders(responses);
+  // Config is metered by the public metadata middleware outside the typed handler.
+  const described: Record<string, Schema.Json> =
+    isPublicConfig || responses[429] !== undefined ? describeQuotaHeaders(responses) : responses;
   // Mobile version checks always precede metering.
-  if (versionGated) described[426] ??= transport.upgradeRequired;
+  if (!isPublicConfig) described[426] ??= transport.upgradeRequired;
   return { ...operation, responses: described };
 };
 
@@ -258,13 +253,13 @@ export const describeApiErrors: Context.Service.Shape<typeof OpenApi.Transform> 
   const envelope = envelopeFor(schemas, errorComponents);
   const transport = transportErrors();
   const paths = Rec.map(decodeObject(spec["paths"]), (item, path) => {
-    const versionGated = path !== "/api/v1/config";
+    const isPublicConfig = path === "/api/v1/config";
     return Rec.map(object(item), (value, key) =>
       key === "x-oai-additionalOperations"
         ? Rec.map(object(value), (operation) =>
-            describeOperation(operation, envelope, transport, versionGated),
+            describeOperation(operation, envelope, transport, isPublicConfig),
           )
-        : describeOperation(value, envelope, transport, versionGated),
+        : describeOperation(value, envelope, transport, isPublicConfig),
     );
   });
   return {

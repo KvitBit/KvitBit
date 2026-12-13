@@ -220,23 +220,36 @@ describe("Edge routes: health, config, botProtection, invitations, oauthConsent,
       RateLimit: { $ref: "#/components/headers/RateLimit" },
       "RateLimit-Policy": { $ref: "#/components/headers/RateLimit-Policy" },
     };
-    const responses = {
-      200: { headers },
-      429: { headers: { ...headers, "Retry-After": { $ref: "#/components/headers/Retry-After" } } },
-    };
+    const meteredError = { description: expect.stringContaining("RateLimit and RateLimit-Policy") };
     expect(document).toMatchObject({
       components: {
         headers: {
           RateLimit: { schema: { type: "string" } },
           "RateLimit-Policy": { schema: { type: "string" } },
-          "Retry-After": { schema: { type: "integer", minimum: 1 } },
         },
       },
       paths: {
-        "/api/v1/config": { get: { responses } },
-        "/api/v1/workspaces": { get: { responses } },
-        "/api/v1/invitations/{token}": { get: { responses: { 404: { headers } } } },
-        "/api/v1/registry/companies/{ico}": { get: { responses: { 422: { headers } } } },
+        "/api/v1/config": {
+          get: {
+            description: expect.stringContaining(
+              "HTTP 429 (RateLimited) with RateLimit, RateLimit-Policy and Retry-After",
+            ),
+            responses: { 200: { headers } },
+          },
+        },
+        "/api/v1/workspaces": {
+          get: {
+            responses: {
+              200: { headers },
+              429: {
+                description: expect.stringContaining("Retry-After gives the wait in seconds"),
+              },
+              426: { description: "Upgrade required" },
+            },
+          },
+        },
+        "/api/v1/invitations/{token}": { get: { responses: { 404: meteredError } } },
+        "/api/v1/registry/companies/{ico}": { get: { responses: { 422: meteredError } } },
       },
     });
     for (const onboarding of [
