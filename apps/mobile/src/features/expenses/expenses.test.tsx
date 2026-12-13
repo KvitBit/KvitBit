@@ -1158,9 +1158,10 @@ describe("expenses screens and API/transfer integration", () => {
         () => Arr.some(calls, (call) => call.method === "GET" && call.path === `${prefix}changes`),
         "post-write delta read",
       );
-      // Bootstrap can also refresh account preferences and Workspace lookups between writes.
+      // Bootstrap and the live change stream can start between writes.
       const reads = [
         "/api/v1/me/preferences",
+        `${prefix}changes/stream`,
         ...Arr.map(
           ["changes", "lookups", "contacts", "documents", "expenses", "price-list-items"],
           (name) => prefix + name,
