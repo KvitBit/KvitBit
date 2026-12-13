@@ -1042,10 +1042,20 @@ describe("DocumentEditor due term toggle", () => {
         ...queuedIntent({ kind: "documents.createDraft", targetId: null, id: pendingDraftId }),
         payload: pendingDraftPayload,
       };
-      const loaded = Editor.update(
+      const missing = Editor.update(
         started.model,
+        await runCommand({ commands: [load], store: { outbox: () => Effect.succeed([]) } }),
+        ctx,
+      );
+      expect(missing.model.pendingDraft._tag).toBe("Failed");
+      const retry = Editor.update(missing.model, Editor.Message.ClickedRetry(), ctx);
+      const loaded = Editor.update(
+        retry.model,
         await runCommand({
-          commands: [load],
+          commands: Arr.filter(
+            retry.commands ?? [],
+            (command) => command.groupKey === load.groupKey,
+          ),
           store: { outbox: () => Effect.succeed([create]) },
         }),
         ctx,

@@ -18,6 +18,7 @@ import * as Documents from "../../src/page/documents/documents.etsx";
 import { DocumentSummaryData } from "../../src/page/documents/shared.etsx";
 import { mockWire, run } from "../public/wire";
 import { ctxFor, renderPath, WS } from "../support";
+import { queuedIntent, runCommand } from "./fixtures";
 
 const items = Effect.runSync(
   Schema.decodeEffect(Schema.Array(DocumentSummaryData))([
@@ -493,15 +494,23 @@ describe("Documents list page (Screen 09)", () => {
 
   test("lists pending creates with a link that reopens their editor", async () => {
     const ctx = ctxFor({ route, locale: "en" });
-    const { model } = Documents.init(route, ctx);
-    const loaded = Documents.update(
-      model,
-      Documents.Message.LoadedPendingDrafts({
-        seq: 1,
-        items: [{ intentId: pendingDraftId, input: pendingInput, pending: [] }],
-      }),
-      ctx,
-    );
+    const { model, commands } = Documents.init(route, ctx);
+    const create = {
+      ...queuedIntent({ kind: "documents.createDraft", targetId: null, id: pendingDraftId }),
+      payload: Effect.runSync(Schema.encodeEffect(Schema.toCodecJson(DocumentInput))(pendingInput)),
+    };
+    const message = await runCommand({
+      commands: Arr.filter(
+        commands ?? [],
+        (command) => command.groupKey === '{"name":"LoadPendingDrafts"}',
+      ),
+      store: { outbox: () => Effect.succeed([create]) },
+    });
+    expect(message).toMatchObject({
+      _tag: "LoadedPendingDrafts",
+      items: [{ intentId: pendingDraftId, input: pendingInput }],
+    });
+    const loaded = Documents.update(model, message, ctx);
     const fixture = Html.component({
       name: "ReopenPendingDraftFixture",
       model: Schema.Null,
