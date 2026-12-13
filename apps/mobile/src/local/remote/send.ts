@@ -170,7 +170,7 @@ const updatePreferences = Effect.fn("account.updatePreferences")(function* (
   return yield* encodeBody(INTENT_SPECS["account.updatePreferences"].value)(value);
 });
 
-const SENDERS = {
+export const SENDERS = {
   "contacts.create": createContact,
   "contacts.update": updateContact,
   "documents.createDraft": createDraft,

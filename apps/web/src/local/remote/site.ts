@@ -4,7 +4,7 @@
  */
 
 import { toUiError, UiError } from "@kvitbit/ui-port/api";
-import type { SiteRequest, SiteResponse } from "@kvitbit/ui-port/local";
+import { allowsSite, type SiteRequest, type SiteResponse } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -13,7 +13,6 @@ import type * as HttpBody from "effect/http/HttpBody";
 import type * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as Option from "effect/Option";
-import * as Str from "effect/String";
 
 /** The origin `site` paths resolve against; the browser's own origin unless provided. */
 export const SiteOrigin = Context.Reference<string>("@kvitbit/web/local/remote/SiteOrigin", {
@@ -49,44 +48,16 @@ const withBody = (
 };
 
 const parseUrl = Option.liftThrowable((path: string, base: string) => new URL(path, base));
-const decodePath = Option.liftThrowable(decodeURIComponent);
-
-/**
- * A path as the server's router matches it: case-insensitive, repeated slashes collapsed, `;`
- * ending the path, dot segments resolved. `None` when it does not parse.
- */
-const routed = (path: string): Option.Option<string> => {
-  const [beforeParams = ""] = Str.split(";")(Str.toLowerCase(path));
-  return Option.map(parseUrl(Str.replaceAll(/\/+/g, "/")(beforeParams), "http://site"), (url) =>
-    Str.replaceAll(/\/+/g, "/")(url.pathname),
-  );
-};
-
-const isContractPathname = (pathname: string): boolean =>
-  pathname === "/api/v1" || Str.startsWith("/api/v1/")(pathname);
-
-/** Neither encoding, case nor slashes can hide a contract path; an unparsable one counts as one. */
-const isContractPath = (url: URL): boolean =>
-  Arr.some([Option.some(url.pathname), decodePath(url.pathname)], (candidate) =>
-    candidate.pipe(
-      Option.flatMap(routed),
-      Option.match({
-        onNone: () => true,
-        onSome: isContractPathname,
-      }),
-    ),
-  );
-
 /**
  * The request's URL once resolved and normalised (`//host`, dot segments), when it stays on
- * `origin` and is no contract write (those go through the typed client and the store's guard).
+ * `origin` and is an approved site request.
  */
 const siteUrl = (request: SiteRequest, origin: string): Option.Option<URL> =>
   Option.filter(
     parseUrl(request.path, origin),
     (url) =>
       Option.exists(parseUrl("/", origin), (home) => url.origin === home.origin) &&
-      (request.method === "GET" || !isContractPath(url)),
+      allowsSite(request),
   );
 
 /**

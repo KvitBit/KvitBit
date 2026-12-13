@@ -1,3 +1,5 @@
+import { allowsFile } from "@kvitbit/ui-port/local";
+import { allowsDownload } from "./port";
 /**
  * Web/PWA Transfer (ui-port-contracts 5.3): XHR multipart upload (progress through
  * `xhr.upload`), fetch to a Blob for downloads, a new tab to open and Web Share with files, else
@@ -43,6 +45,8 @@ const upload = Effect.fn("WebTransfer.upload")(function* (
   target: TransferTarget,
   req: UploadRequest,
 ) {
+  if (!allowsFile({ kind: "upload", method: "POST", path: `/api/v1${req.path}` }))
+    return failed(UiError.unexpected());
   const blob = yield* fromMobilePromise(() => blobOf(req.file.ref));
   if (blob === null) return failed(UiError.unexpected());
   const result = yield* Deferred.make<TransferResult<unknown>>();
@@ -96,6 +100,7 @@ const download = Effect.fn("WebTransfer.download")(function* (
   target: TransferTarget,
   req: DownloadRequest,
 ) {
+  if (!allowsDownload(req)) return failed(UiError.unexpected());
   const fetch = yield* mobileApiFetch;
   const body = req.json === undefined ? undefined : yield* jsonBody(req.json);
   const response = yield* fromMobilePromise(() =>

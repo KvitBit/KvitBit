@@ -2784,6 +2784,7 @@ const onClickedSaveIssued = (ws: PageContext["workspace"], model: Model, ctx: Pa
         "SaveIssuedEdit",
         (c) =>
           c.documents.edit({
+            status: "issued",
             params: { workspaceId: ws.id, documentId: editId },
             headers: ifMatch(editRev),
             payload: patch,

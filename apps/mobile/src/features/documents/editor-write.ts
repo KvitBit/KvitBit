@@ -359,12 +359,14 @@ const editDocument = Effect.fnUntraced(function* (
   originalDoc: DocumentView,
   patch: DocumentPatch,
 ) {
+  if (originalDoc.status === "cancelled") return null;
   const { id, revision } = originalDoc;
   const result = yield* fromMobilePromise(() =>
     originalDoc.status === "draft"
       ? writeDraftPatch(context, id, revision, patch)
       : context.run((api) =>
           api.documents.edit({
+            status: "issued",
             params: { workspaceId: context.workspace.id, documentId: id },
             headers: ifMatchHeaders(revision),
             payload: patch,

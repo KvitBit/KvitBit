@@ -4,12 +4,11 @@
  */
 
 import { KvitbitApi, subscribeChangesWith } from "@kvitbit/ui-port/api/transport";
-import { LocalRemote } from "@kvitbit/ui-port/local";
+import { LocalRemote, onlineClient } from "@kvitbit/ui-port/local";
 import * as Effect from "effect/Effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as Layer from "effect/Layer";
 
-import { onlineClient } from "./online";
 import { changesWith, getWith, listWith } from "./reads";
 import { makeSend } from "./send";
 import { makeSite, SiteOrigin } from "./site";

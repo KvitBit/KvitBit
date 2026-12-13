@@ -123,6 +123,8 @@
         "tsconfig.json",
         "src/**",
         "test/verify/**",
+        "test/local/remote/harness.ts",
+        "$TURBO_ROOT$/apps/mobile/src/**",
         "test/ssr.smoke.test.ts",
         "test/analytics.test.ts",
         "test/support/**"

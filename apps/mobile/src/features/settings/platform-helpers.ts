@@ -1,6 +1,7 @@
 import { BRANDING_IMAGE_MAX_BYTES, BRANDING_IMAGE_TYPES } from "@kvitbit/api-contract";
 import { type BrandingImage, ImageRef, type WorkspaceId } from "@kvitbit/domain/contract";
 import { type ApiResult, err, ok, UiError } from "@kvitbit/ui-port/api";
+import { allowsFile } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
@@ -94,7 +95,10 @@ export const uploadBrandingImage = Effect.fn("Settings.uploadBrandingImage")(
     readonly image: BrandingImage;
     readonly file: PickedBrandingImage;
   }): Effect.fn.Return<ApiResult<ImageRef>, Effect.Error<ReturnType<typeof fromMobilePromise>>> {
-    const url = apiUrl(params.origin, `/workspaces/${params.workspaceId}/branding/${params.image}`);
+    const path = `/workspaces/${params.workspaceId}/branding/${params.image}`;
+    if (!allowsFile({ kind: "upload", method: "PUT", path: `/api/v1${path}` }))
+      return err(UiError.unexpected());
+    const url = apiUrl(params.origin, path);
     const body = yield* brandingFormData(params.file);
     const send = yield* mobileApiFetch;
     const response = yield* fromMobilePromise(() =>
