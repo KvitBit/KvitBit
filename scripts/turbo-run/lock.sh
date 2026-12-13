@@ -33,7 +33,18 @@ edge=$run/wait.$$
 trap 'rm -f -- "$edge"' EXIT
 printf '%s %s\n' "$held" "$requested" > "$edge"
 flock -u 8
+# A signal can arrive between spawning flock and assigning its PID. Install
+# the trap first and use $! directly: this helper starts just one child in
+# the background, and it inherits every lock the caller already holds.
+cancel() {
+  trap '' HUP TERM INT
+  if [[ -n ${!:-} ]]; then
+    # Before exec the child may still have the inherited TERM trap.
+    kill -KILL "$!" 2>/dev/null || true
+    wait "$!" 2>/dev/null || true
+  fi
+  exit 143
+}
+trap cancel HUP TERM INT
 flock -x "$fd" &
-waiter=$!
-trap 'trap "" HUP TERM INT; kill -TERM "$waiter" 2>/dev/null || true; wait "$waiter" || true; exit 143' HUP TERM INT
-wait "$waiter"
+wait "$!"
