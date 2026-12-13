@@ -29,7 +29,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import type * as Types from "effect/Types";
-import { type Client, Failure } from "../../app/api";
+import { Failure, lookupStrict } from "../../app/api";
 import {
   AutosaveModel,
   AutosaveOutcome,
@@ -96,7 +96,6 @@ import {
   readLines,
   readTemplate,
   readTemplates,
-  requestStrict,
   type ScheduleViewData,
   sharedCopy,
   TemplateViewData,
@@ -767,18 +766,7 @@ const loadCommand = (
     "LoadTemplates",
     Effect.all(
       {
-        online: requestStrict((c: Client) =>
-          Effect.all(
-            {
-              templates: c.templates.list({ params: { workspaceId } }),
-              activeTemplate:
-                route._tag === "Template" && route.id !== "new"
-                  ? c.templates.get({ params: { workspaceId, templateId: route.id } })
-                  : Effect.succeed(null),
-            },
-            { concurrency: 1 },
-          ),
-        ),
+        templates: lookupStrict({ kind: "templates", workspaceId }),
         contacts: listStrict({ collection: "contacts", workspaceId, query: { limit: 100 } }),
         sourceDoc: Fn.pipe(
           sourceDocumentId(route),
@@ -795,19 +783,23 @@ const loadCommand = (
       { concurrency: 1 },
     ).pipe(
       Effect.match({
-        onSuccess: ({ online, contacts, sourceDoc }): Message =>
-          Message.Loaded({
+        onSuccess: ({ templates: rawTemplates, contacts, sourceDoc }): Message => {
+          const templates = readTemplates(rawTemplates);
+          return Message.Loaded({
             seq,
             data: {
-              templates: readTemplates(online.templates),
+              templates,
               contacts: readContacts(contacts.value.items),
               activeTemplate:
-                online.activeTemplate === null
-                  ? null
-                  : (readTemplate(online.activeTemplate) ?? null),
+                route._tag === "Template" && route.id !== "new"
+                  ? (Arr.findFirst(templates, (template) => template.id === route.id).pipe(
+                      Option.getOrNull,
+                    ) ?? null)
+                  : null,
               sourceDoc,
             },
-          }),
+          });
+        },
         onFailure: (failure): Message => Message.Failed({ seq, failure }),
       }),
     ),

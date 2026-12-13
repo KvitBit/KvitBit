@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { Html, HtmlServer } from "@effect/ui/html";
+import { DocumentInput } from "@kvitbit/domain";
 import { createSend, renderActions } from "@kvitbit/effect-ui-jsx/runtime";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
@@ -35,6 +36,15 @@ const items = Effect.runSync(
       total: { amount: BigDecimal.fromBigInt(87120n), currency: "CZK" },
     },
   ]),
+);
+
+const pendingDraftId = "0193a000-0000-7000-8000-000000000611";
+const pendingInput = Effect.runSync(
+  Schema.decodeEffect(DocumentInput)({
+    kind: "invoice",
+    contact: "0193a000-0000-7000-8000-000000000201",
+    lines: [{ description: "Saved offline draft" }],
+  }),
 );
 
 const pendingBadgePattern = /data-pending/g;
@@ -98,7 +108,7 @@ describe("Documents list page (Screen 09)", () => {
     const ctxEn = ctxFor({ route, locale: "en" });
     const res = Documents.init(route, ctxCs);
     expect(res.model.list._tag).toBe("Loading");
-    expect(res.commands?.length).toBe(1);
+    expect(res.commands?.length).toBe(2);
     expect(Documents.title(res.model, ctxCs)).toBe("Doklady");
     expect(Documents.title(res.model, ctxEn)).toBe("Documents");
   });
@@ -479,6 +489,32 @@ describe("Documents list page (Screen 09)", () => {
     const { html } = await Effect.runPromise(HtmlServer.renderToHtml(fixture, {}));
     expect(html).toContain("Waiting to sync");
     expect(html).toContain("New invoice");
+  });
+
+  test("lists pending creates with a link that reopens their editor", async () => {
+    const ctx = ctxFor({ route, locale: "en" });
+    const { model } = Documents.init(route, ctx);
+    const loaded = Documents.update(
+      model,
+      Documents.Message.LoadedPendingDrafts({
+        seq: 1,
+        items: [{ intentId: pendingDraftId, input: pendingInput, pending: [] }],
+      }),
+      ctx,
+    );
+    const fixture = Html.component({
+      name: "ReopenPendingDraftFixture",
+      model: Schema.Null,
+      message: Documents.Message,
+    }).make({
+      init: () => null,
+      update: () => null,
+      view: (h) => renderActions(h, Documents.view(loaded.model, ctx, createSend(Symbol("test")))),
+    });
+    const { html } = await Effect.runPromise(HtmlServer.renderToHtml(fixture, {}));
+    expect(html).toContain("Drafts on this device");
+    expect(html).toContain("Continue editing");
+    expect(html).toContain(`/w/${WS}/documents/new/invoice?pending=${pendingDraftId}`);
   });
 
   test("renders cs and en via SSR with zero-CLS skeleton table", async () => {

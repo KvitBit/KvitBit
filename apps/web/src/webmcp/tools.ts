@@ -85,7 +85,11 @@ const workspaceTools = (
       online((client) => client.myWorkspaces.listMine()),
     ),
     read(tools.kvitbit_get_workspace, WorkspaceView, () =>
-      online((client) => client.workspace.current({ params })),
+      Effect.flatMap(LocalStore, (store) =>
+        store
+          .lookup({ kind: "workspace", workspaceId, policy: "serverOnly" })
+          .pipe(Effect.map((value): Served<WorkspaceView> => ({ value, source: "server" }))),
+      ),
     ),
     read(tools.kvitbit_list_documents, Page(DocumentSummary), (query) =>
       cachedList(workspaceId, "documents", query),

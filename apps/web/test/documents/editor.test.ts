@@ -1,13 +1,28 @@
 import { describe, expect, test } from "bun:test";
 import { Html, HtmlServer } from "@effect/ui/html";
-import { CurrencyCode, type DocumentView, IsoDate, LineView, StatutoryNote } from "@kvitbit/domain";
+import {
+  CurrencyCode,
+  DocumentInput,
+  type DocumentView,
+  IsoDate,
+  LineView,
+  StatutoryNote,
+} from "@kvitbit/domain";
 import { createSend, renderActions } from "@kvitbit/effect-ui-jsx/runtime";
 import { Api, ViewModels } from "@kvitbit/ui-port";
-import type { Intent, LocalChange, LocalStoreShape } from "@kvitbit/ui-port/local";
+import type {
+  Intent,
+  LocalChange,
+  LocalStoreShape,
+  LookupKind,
+  LookupRequest,
+  LookupValue,
+} from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
@@ -57,6 +72,34 @@ const sampleContact = Effect.runSync(
     revision: 1,
   }),
 );
+
+const pendingDraftId = "0193a000-0000-7000-8000-000000000611";
+const pendingDraftInput = Effect.runSync(
+  Schema.decodeEffect(DocumentInput)({
+    kind: "invoice",
+    contact: sampleContact.id,
+    lines: [{ description: "Saved offline draft" }],
+  }),
+);
+const pendingDraftPayload = Effect.runSync(
+  Schema.encodeEffect(Schema.toCodecJson(DocumentInput))(pendingDraftInput),
+);
+
+const deniedTemplateLookup: LocalStoreShape["lookup"] = <K extends LookupKind>(
+  request: LookupRequest<K>,
+) =>
+  request.kind === "templates"
+    ? Effect.fail(Api.toUiError(new Error("template access denied")))
+    : lookupEmpty(request);
+
+function lookupEmpty<K extends LookupKind>(
+  request: LookupRequest<K>,
+): Effect.Effect<LookupValue<K>, Api.UiError>;
+function lookupEmpty(request: LookupRequest): Effect.Effect<unknown, Api.UiError> {
+  return request.kind === "workspace"
+    ? Effect.fail(Api.toUiError(new Error("workspace lookup unused")))
+    : Effect.succeed([]);
+}
 
 const newInvoiceRoute: Editor.Route = { _tag: "DocumentNew", ws: WS, kind: "invoice" };
 const editRoute: Editor.Route = { _tag: "DocumentEdit", ws: WS, id: DOC_ID };
@@ -164,7 +207,7 @@ describe("DocumentEditor page (Screen 10)", () => {
     expect(Editor.title(res.model, ctxEn)).toBe("New invoice");
   });
 
-  test("cached drafts load before online lookups and keep edits when lookups arrive", async () => {
+  test("cached drafts load before synchronized lookups and keep edits when lookups arrive", async () => {
     const ctx = ctxFor({ route: editRoute, locale: "en" });
     const started = Editor.init(editRoute, ctx);
     let onlineCalls = 0;
@@ -193,7 +236,7 @@ describe("DocumentEditor page (Screen 10)", () => {
     );
     const refreshed = Editor.update(
       edited.model,
-      Editor.Message.LoadedOnlineLookups({
+      Editor.Message.LoadedSyncedLookups({
         seq: 1,
         data: { workspace: null, series: [], bankAccounts: [], templates: [] },
       }),
@@ -201,6 +244,100 @@ describe("DocumentEditor page (Screen 10)", () => {
     );
     expect(refreshed.model.noteOverride).toBe("Unsaved note");
     expect(refreshed.model.lines[0]?.description).toBe("Saved line");
+  });
+
+  test("local lookup refreshes keep current editor input", () => {
+    const ctx = ctxFor({ route: editRoute, locale: "en" });
+    const { update, model } = preparedEditor(draft, ctx);
+    const edited = update(model, Editor.Message.ChangedNote({ value: "Unsaved note" }));
+    const refreshed = update(
+      edited.model,
+      Editor.Message.LoadedLookups({
+        seq: 2,
+        data: {
+          workspace: null,
+          contacts: [sampleContact],
+          priceList: [],
+          series: [],
+          bankAccounts: [],
+          templates: [],
+        },
+      }),
+    );
+    expect(refreshed.model.noteOverride).toBe("Unsaved note");
+    expect(refreshed.model.lines[0]?.description).toBe("Saved line");
+  });
+
+  test("committed cache notices refresh lookups when the changed collection is unspecified", async () => {
+    const ctx = ctxFor({ route: newInvoiceRoute, locale: "en" });
+    const workspace = ctx.workspace;
+    if (workspace === null) throw new Error("Expected a workspace");
+    const change: LocalChange = {
+      _tag: "Cache",
+      scope: { _tag: "Workspace", userId: "user-1", workspaceId: workspace.id },
+      collections: [],
+    };
+    const model = Editor.init(newInvoiceRoute, ctx).model;
+    const subscriptions = Editor.cacheSubscriptions(ctx, model);
+    const local = Option.getOrUndefined(
+      Arr.findFirst(subscriptions, (subscription) => subscription.name === "editor-local-lookups"),
+    );
+    const synced = Option.getOrUndefined(
+      Arr.findFirst(subscriptions, (subscription) => subscription.name === "editor-synced-lookups"),
+    );
+    if (local === undefined || synced === undefined) throw new Error("Expected lookup watchers");
+    const localMessages = await Effect.runPromise(
+      local.stream.pipe(
+        Stream.runCollect,
+        Effect.provide(testLocalStore({ changes: Stream.make(change) })),
+      ),
+    );
+    const syncedMessages = await Effect.runPromise(
+      synced.stream.pipe(
+        Stream.runCollect,
+        Effect.provide(testLocalStore({ changes: Stream.make(change) })),
+      ),
+    );
+    expect(Arr.map(localMessages, (message) => message._tag)).toEqual(["LocalLookupsChanged"]);
+    expect(Arr.map(syncedMessages, (message) => message._tag)).toEqual(["SyncedLookupsChanged"]);
+  });
+
+  test("a denied template lookup keeps independent billing lookups available", async () => {
+    const ctx = ctxFor({ route: newInvoiceRoute, locale: "en" });
+    const started = Editor.init(newInvoiceRoute, ctx);
+    const local = Editor.update(
+      started.model,
+      Editor.Message.LoadedLookups({
+        seq: 1,
+        data: {
+          workspace: null,
+          contacts: [sampleContact],
+          priceList: [],
+          series: [],
+          bankAccounts: [],
+          templates: [],
+        },
+      }),
+      ctx,
+    );
+    const syncedCommand = Option.getOrUndefined(
+      Arr.findFirst(
+        local.commands ?? [],
+        (command) => command.groupKey === '{"name":"LoadEditorSyncedLookups"}',
+      ),
+    );
+    if (syncedCommand === undefined) throw new Error("Expected a synced lookup read");
+    const loaded = Editor.update(
+      local.model,
+      await runCommand({ commands: [syncedCommand], store: { lookup: deniedTemplateLookup } }),
+      ctx,
+    );
+    expect(loaded.model.syncedLookups).toMatchObject({
+      _tag: "Loaded",
+      data: { series: [], bankAccounts: [], templates: [], templatesUnavailable: true },
+    });
+    const html = (await renderEditor(loaded.model, ctx)).html;
+    expect(html).toContain("Templates are unavailable in this mode.");
   });
 
   test("line items add, update, move, and remove cleanly", () => {
@@ -883,6 +1020,66 @@ describe("DocumentEditor due term toggle", () => {
       const issue = update(queued.model, Editor.Message.ClickedIssue());
       expect(issue.commands).toBeUndefined();
       expect(issue.model.submitError).toContain("once it syncs");
+    });
+
+    test("reopens a pending create and chains a later edit to its original intent", async () => {
+      const route: Editor.Route = {
+        _tag: "DocumentNew",
+        ws: WS,
+        kind: "invoice",
+        from: { _tag: "Pending", id: pendingDraftId },
+      };
+      const ctx = ctxFor({ route, locale: "en" });
+      const started = Editor.init(route, ctx);
+      const load = Option.getOrUndefined(
+        Arr.findFirst(
+          started.commands ?? [],
+          (command) => command.groupKey === '{"name":"LoadPendingDraft"}',
+        ),
+      );
+      if (load === undefined) throw new Error("Expected a pending draft read");
+      const create = {
+        ...queuedIntent({ kind: "documents.createDraft", targetId: null, id: pendingDraftId }),
+        payload: pendingDraftPayload,
+      };
+      const loaded = Editor.update(
+        started.model,
+        await runCommand({
+          commands: [load],
+          store: { outbox: () => Effect.succeed([create]) },
+        }),
+        ctx,
+      );
+      expect(loaded.model).toMatchObject({
+        contactId: sampleContact.id,
+        lines: [{ description: "Saved offline draft" }],
+        pendingCreate: pendingDraftId,
+        savedInput: pendingDraftInput,
+      });
+
+      const changed = Editor.update(
+        loaded.model,
+        Editor.Message.UpdatedLineField({
+          key: loaded.model.lines[0]?.key ?? "l1",
+          field: "description",
+          value: "Edited after reopen",
+        }),
+        ctx,
+      );
+      const save = Editor.update(changed.model, Editor.Message.ClickedSaveDraft(), ctx);
+      const writes: Array<RecordedWrite> = [];
+      await runCommand({
+        commands: save.commands,
+        store: {
+          ...queuingStore({ writes, id: "edit-after-reopen" }),
+          outbox: () => Effect.succeed([create]),
+        },
+      });
+      expect(writes[0]?.input).toMatchObject({
+        documentId: { pendingIntentId: pendingDraftId },
+        expectedRevision: null,
+        payload: { lines: [{ description: "Edited after reopen" }] },
+      });
     });
 
     test("create rejected: the editor keeps the input and shows the failure", async () => {

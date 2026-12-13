@@ -27,7 +27,12 @@ import {
 } from "@kvitbit/domain";
 import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
 import { Api, Format, I18n, ViewModels } from "@kvitbit/ui-port";
-import { type DraftPatch, type LocalChange, LocalStore } from "@kvitbit/ui-port/local";
+import {
+  type DraftPatch,
+  type LocalChange,
+  LocalStore,
+  pendingDraftInput,
+} from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
@@ -44,10 +49,11 @@ import * as Struct from "effect/Struct";
 import type * as Types from "effect/Types";
 import { renderSVG } from "uqr";
 import {
-  type Client,
   cachedGet,
   Failure,
+  failureFromUnknown,
   failureOf,
+  lookupStrict,
   type PageServices,
   queuedWrite,
 } from "../../app/api";
@@ -120,7 +126,6 @@ import {
   readPriceList,
   readTemplates,
   readWorkspaceInfo,
-  requestStrict,
   sharedCopy,
   sourceBadge,
   TemplateViewData,
@@ -218,6 +223,8 @@ const CopyTable: Copy<
   | "readOnly"
   | "previewQr"
   | "needContact"
+  | "unavailableLookup"
+  | "templatesUnavailable"
   | "needLines"
   | "clearOverride"
   | "draftPreviewNumber"
@@ -313,6 +320,8 @@ const CopyTable: Copy<
     readOnly: "Tento doklad zde nelze upravit.",
     previewQr: "Platební QR kód",
     needContact: "Vyberte prosím odběratele.",
+    unavailableLookup: "Uložená možnost není dostupná. Vyberte jinou.",
+    templatesUnavailable: "Šablony nejsou v tomto režimu dostupné.",
     needLines: "Přidejte alespoň jednu položku s popisem a cenou.",
     clearOverride: "Obnovit výchozí",
     draftPreviewNumber: "KONCEPT",
@@ -408,6 +417,8 @@ const CopyTable: Copy<
     readOnly: "This document cannot be edited here.",
     previewQr: "Payment QR code",
     needContact: "Please select a customer.",
+    unavailableLookup: "This saved option is unavailable. Choose another.",
+    templatesUnavailable: "Templates are unavailable in this mode.",
     needLines: "Add at least one line item with a description and price.",
     clearOverride: "Reset to default",
     draftPreviewNumber: "DRAFT",
@@ -505,6 +516,8 @@ const CopyTable: Copy<
     readOnly: "Tego dokumentu nie można tutaj edytować.",
     previewQr: "Kod QR do płatności",
     needContact: "Wybierz nabywcę.",
+    unavailableLookup: "Zapisany element jest niedostępny. Wybierz inny.",
+    templatesUnavailable: "Szablony są niedostępne w tym trybie.",
     needLines: "Dodaj co najmniej jedną pozycję z opisem i ceną.",
     clearOverride: "Przywróć domyślne",
     draftPreviewNumber: "WERSJA ROBOCZA",
@@ -600,6 +613,8 @@ const CopyTable: Copy<
     readOnly: "Tento doklad tu nemožno upraviť.",
     previewQr: "Platobný QR kód",
     needContact: "Vyberte, prosím, odberateľa.",
+    unavailableLookup: "Uložená položka nie je dostupná. Vyberte inú.",
+    templatesUnavailable: "Šablóny nie sú v tomto režime dostupné.",
     needLines: "Pridajte aspoň jednu položku s popisom a cenou.",
     clearOverride: "Obnoviť predvolené",
     draftPreviewNumber: "KONCEPT",
@@ -696,6 +711,8 @@ const CopyTable: Copy<
     readOnly: "Цей документ не можна редагувати тут.",
     previewQr: "QR-код для оплати",
     needContact: "Виберіть клієнта.",
+    unavailableLookup: "Збережений елемент недоступний. Виберіть інший.",
+    templatesUnavailable: "Шаблони недоступні в цьому режимі.",
     needLines: "Додайте щонайменше одну позицію з описом і ціною.",
     clearOverride: "Відновити типове значення",
     draftPreviewNumber: "ЧЕРНЕТКА",
@@ -791,6 +808,8 @@ const CopyTable: Copy<
     readOnly: "Không thể chỉnh sửa chứng từ này tại đây.",
     previewQr: "Mã QR thanh toán",
     needContact: "Vui lòng chọn khách hàng.",
+    unavailableLookup: "Mục đã lưu hiện không khả dụng. Hãy chọn mục khác.",
+    templatesUnavailable: "Mẫu không khả dụng ở chế độ này.",
     needLines: "Thêm ít nhất một mục có mô tả và giá.",
     clearOverride: "Khôi phục mặc định",
     draftPreviewNumber: "BẢN NHÁP",
@@ -825,14 +844,20 @@ const LookupsData = Schema.Struct({
   templates: Schema.Array(TemplateViewData),
 });
 
-const OnlineLookupsData = Schema.Struct({
+const SyncedLookupsData = Schema.Struct({
   workspace: Schema.NullOr(WorkspaceInfoData),
   series: Schema.Array(NumberingSeriesView),
   bankAccounts: Schema.Array(BankAccountData),
   templates: Schema.Array(TemplateViewData),
+  templatesUnavailable: Schema.optional(Schema.Boolean),
 });
 
 const SourceDocumentData = Schema.Struct({ doc: DocumentView, pending: Schema.Array(PendingEdit) });
+const PendingDraftData = Schema.Struct({
+  intentId: Schema.String,
+  input: DocumentInput,
+  pending: Schema.Array(PendingEdit),
+});
 
 const EMPTY_LOOKUPS_DATA: typeof LookupsData.Type = {
   workspace: null,
@@ -878,8 +903,9 @@ type DraftWrite = typeof DraftWrite.Type;
 export const Model = Schema.Struct({
   route: Route,
   sourceDocument: Remote.remoteSchema(SourceDocumentData),
+  pendingDraft: Remote.remoteSchema(PendingDraftData),
   lookups: Remote.remoteSchema(LookupsData),
-  onlineLookups: Remote.remoteSchema(OnlineLookupsData),
+  syncedLookups: Remote.remoteSchema(SyncedLookupsData),
   fxLookup: Remote.remoteSchema(FxRateView),
   kind: Schema.Literals(["invoice", "proforma"]),
   savedDoc: Schema.NullOr(DocumentView),
@@ -942,10 +968,14 @@ export type Model = typeof Model.Type;
 export const Message = UiSchema.TaggedEnum({
   LoadedSourceDocument: { seq: Remote.Seq, data: SourceDocumentData },
   FailedSourceDocument: { seq: Remote.Seq, failure: Failure },
+  LoadedPendingDraft: { seq: Remote.Seq, data: PendingDraftData },
+  FailedPendingDraft: { seq: Remote.Seq, failure: Failure },
+  LocalLookupsChanged: {},
+  SyncedLookupsChanged: {},
   LoadedLookups: { seq: Remote.Seq, data: LookupsData },
   FailedLookups: { seq: Remote.Seq, failure: Failure },
-  LoadedOnlineLookups: { seq: Remote.Seq, data: OnlineLookupsData },
-  FailedOnlineLookups: { seq: Remote.Seq, failure: Failure },
+  LoadedSyncedLookups: { seq: Remote.Seq, data: SyncedLookupsData },
+  FailedSyncedLookups: { seq: Remote.Seq, failure: Failure },
   LoadedFx: { seq: Remote.Seq, data: FxRateView },
   FailedFx: { seq: Remote.Seq, failure: Failure },
   SelectedTemplate: { templateId: Schema.String },
@@ -1018,6 +1048,8 @@ export const Message = UiSchema.TaggedEnum({
 });
 export type Message = typeof Message.Type;
 
+const NO_EDITOR_COMMANDS: ReadonlyArray<PageCommand<Message>> = [];
+
 const emptyLine = (key: number, regime: TaxRegime): EditorLine => ({
   key: `l${key}`,
   itemId: null,
@@ -1081,49 +1113,107 @@ const loadSourceDocumentCommand = (
     ),
   );
 
-const loadOnlineLookupsCommand = (workspaceId: WorkspaceId, seq: Remote.Seq) =>
+const loadPendingDraftCommand = (
+  workspaceId: WorkspaceId,
+  intentId: string,
+  seq: Remote.Seq,
+): PageCommand<Message> =>
   storeCommand(
     Message,
-    "LoadEditorOnlineLookups",
-    requestStrict((c: Client) =>
-      Effect.all(
-        {
-          workspace: c.workspace.current({ params: { workspaceId } }).pipe(Effect.option),
-          series: c.workspace.listSeries({ params: { workspaceId } }),
-          bankAccounts: c.workspace.listBankAccounts({ params: { workspaceId } }),
-          templates: c.templates.list({ params: { workspaceId } }),
-        },
-        { concurrency: 1 },
+    "LoadPendingDraft",
+    LocalStore.pipe(
+      Effect.flatMap((store) =>
+        store.outbox({ _tag: "Workspace", workspaceId }).pipe(
+          Effect.map((rows) => {
+            const input = Option.getOrUndefined(pendingDraftInput(rows, intentId));
+            if (input === undefined) {
+              return Message.FailedPendingDraft({
+                seq,
+                failure: failureFromUnknown(new Error("Pending draft is no longer available")),
+              });
+            }
+            const related = Arr.filter(
+              rows,
+              (row) =>
+                row.id === intentId ||
+                (row.target?._tag === "Pending" && row.target.intentId === intentId),
+            );
+            return Message.LoadedPendingDraft({
+              seq,
+              data: { intentId, input, pending: pendingEdits(related) },
+            });
+          }),
+          Effect.catch((error) =>
+            Effect.succeed(Message.FailedPendingDraft({ seq, failure: failureOf(error) })),
+          ),
+        ),
       ),
+    ),
+  );
+
+const loadSyncedLookupsCommand = (workspaceId: WorkspaceId, seq: Remote.Seq) =>
+  storeCommand(
+    Message,
+    "LoadEditorSyncedLookups",
+    Effect.all(
+      {
+        workspace: lookupStrict({ kind: "workspace", workspaceId }).pipe(Effect.option),
+        series: lookupStrict({ kind: "series", workspaceId }),
+        bankAccounts: lookupStrict({ kind: "bankAccounts", workspaceId }),
+        templates: lookupStrict({ kind: "templates", workspaceId }).pipe(Effect.option),
+      },
+      { concurrency: 1 },
     ).pipe(
       Effect.match({
         onSuccess: ({ workspace, series, bankAccounts, templates }): Message =>
-          Message.LoadedOnlineLookups({
+          Message.LoadedSyncedLookups({
             seq,
             data: {
               workspace:
                 workspace._tag === "Some" ? (readWorkspaceInfo(workspace.value) ?? null) : null,
               series,
               bankAccounts: readBankAccounts(bankAccounts),
-              templates: readTemplates(templates),
+              templates: Option.match(templates, {
+                onNone: () => [],
+                onSome: readTemplates,
+              }),
+              templatesUnavailable: Option.isNone(templates),
             },
           }),
-        onFailure: (failure): Message => Message.FailedOnlineLookups({ seq, failure }),
+        onFailure: (failure): Message => Message.FailedSyncedLookups({ seq, failure }),
       }),
     ),
   );
 
-const startOnlineLookups = (model: Model, workspaceId: WorkspaceId | undefined) => {
+const startSyncedLookups = (model: Model, workspaceId: WorkspaceId | undefined) => {
   if (
     workspaceId === undefined ||
-    (model.onlineLookups._tag !== "Idle" && model.onlineLookups._tag !== "Failed")
+    (model.syncedLookups._tag !== "Idle" && model.syncedLookups._tag !== "Failed")
   ) {
     return { model, commands: Arr.empty<PageCommand<Message>>() };
   }
-  const onlineLookups = Remote.load<typeof OnlineLookupsData.Type>(model.onlineLookups);
+  const syncedLookups = Remote.load<typeof SyncedLookupsData.Type>(model.syncedLookups);
   return {
-    model: { ...model, onlineLookups },
-    commands: [loadOnlineLookupsCommand(workspaceId, Remote.seqOf(onlineLookups))],
+    model: { ...model, syncedLookups },
+    commands: [loadSyncedLookupsCommand(workspaceId, Remote.seqOf(syncedLookups))],
+  };
+};
+
+const refreshSyncedLookups = (model: Model, workspaceId: WorkspaceId | undefined) => {
+  if (workspaceId === undefined) return { model, commands: NO_EDITOR_COMMANDS };
+  const syncedLookups = Remote.load(model.syncedLookups);
+  return {
+    model: { ...model, syncedLookups },
+    commands: [loadSyncedLookupsCommand(workspaceId, Remote.seqOf(syncedLookups))],
+  };
+};
+
+const refreshLocalLookups = (model: Model, workspaceId: WorkspaceId | undefined) => {
+  if (workspaceId === undefined) return { model, commands: NO_EDITOR_COMMANDS };
+  const lookups = Remote.load(model.lookups);
+  return {
+    model: { ...model, lookups },
+    commands: [loadLookupsCommand(workspaceId, Remote.seqOf(lookups))],
   };
 };
 
@@ -1221,14 +1311,100 @@ const hydrateFromDocument = (model: Model, doc: DocumentView, isEdit: boolean): 
   };
 };
 
+const pendingDraftDueDays = (due: DocumentInput["due"], issuedOn: string): number | null => {
+  if (due === undefined) return null;
+  if ("inDays" in due) return due.inDays;
+  return Math.max(0, Math.round((Date.parse(due.on) - Date.parse(issuedOn)) / 86_400_000));
+};
+
+const pendingDraftLine = (
+  line: LineInput,
+  index: number,
+  fallbackVat: EditorLine["vat"],
+): EditorLine => ({
+  key: `pending-${index + 1}`,
+  itemId: line.item ?? null,
+  description: line.description ?? "",
+  quantity:
+    line.quantity !== undefined && line.quantity !== null ? decimalToInput(line.quantity) : "",
+  unit: line.unit ?? "",
+  unitPrice: line.unitPrice !== undefined ? decimalToInput(line.unitPrice) : "0",
+  vat: line.vat ?? fallbackVat,
+});
+
+const hydrateFromInput = (model: Model, input: DocumentInput): Model => {
+  const issuedOn = input.issuedOn ?? model.issuedOn;
+  const dueDays = pendingDraftDueDays(input.due, issuedOn);
+  const lines = Arr.map(input.lines, (line, index) =>
+    pendingDraftLine(line, index, model.lines[0]?.vat ?? "standard"),
+  );
+  return {
+    ...model,
+    kind: input.kind,
+    contactId: input.contact,
+    issuedOn,
+    taxableSupplyOn: input.taxableSupplyOn ?? issuedOn,
+    dueDaysOverride: dueDays === null ? null : String(dueDays),
+    dueMode: input.due !== undefined && "on" in input.due ? "date" : "days",
+    currencyOverride: input.currency ?? null,
+    languageOverride: input.language ?? null,
+    paymentMethodOverride: input.paymentMethod ?? null,
+    seriesOverride: input.series ?? null,
+    bankAccountId: input.bankAccount ?? "",
+    variableSymbol: input.variableSymbol ?? "",
+    orderNumber: input.orderNumber ?? "",
+    noteOverride: input.note ?? null,
+    pricesIncludeVat: input.pricesIncludeVat ?? false,
+    manualFx: input.fx !== undefined,
+    fxRateInput: input.fx !== undefined ? decimalToInput(input.fx.manual.rate) : "",
+    fxQuantityInput: input.fx !== undefined ? String(input.fx.manual.quantity) : "1",
+    lines,
+    nextLineKey: lines.length + 1,
+  };
+};
+
+const initWorkspace = (
+  base: Model,
+  route: Route,
+  workspace: NonNullable<PageContext["workspace"]>,
+): PageReturn<Model, Message> => {
+  const sourceId = sourceDocumentId(route);
+  if (sourceId !== null) {
+    const sourceDocument = Remote.load(Remote.idle);
+    return {
+      model: { ...base, sourceDocument },
+      commands: [loadSourceDocumentCommand(workspace.id, sourceId, Remote.seqOf(sourceDocument))],
+    };
+  }
+  if (route._tag === "DocumentNew" && route.from?._tag === "Pending") {
+    const local = startLocalLookups(base, workspace.id);
+    const synced = startSyncedLookups(local.model, workspace.id);
+    const pendingDraft = Remote.load<typeof PendingDraftData.Type>(synced.model.pendingDraft);
+    return {
+      model: { ...synced.model, pendingDraft },
+      commands: [
+        ...local.commands,
+        ...synced.commands,
+        loadPendingDraftCommand(workspace.id, route.from.id, Remote.seqOf(pendingDraft)),
+      ],
+    };
+  }
+  const lookups = Remote.load(Remote.idle);
+  return {
+    model: { ...base, lookups },
+    commands: [loadLookupsCommand(workspace.id, Remote.seqOf(lookups))],
+  };
+};
+
 const initImpl = (route: Route, ctx: PageContext): PageReturn<Model, Message> => {
   const today = todayPrague();
   const regime: TaxRegime = ctx.workspace?.taxRegime ?? "vat_payer";
   const base: Model = {
     route,
     sourceDocument: Remote.idle,
+    pendingDraft: Remote.idle,
     lookups: Remote.idle,
-    onlineLookups: Remote.idle,
+    syncedLookups: Remote.idle,
     fxLookup: Remote.idle,
     kind: route._tag === "DocumentNew" ? route.kind : "invoice",
     savedDoc: null,
@@ -1278,22 +1454,7 @@ const initImpl = (route: Route, ctx: PageContext): PageReturn<Model, Message> =>
     submitting: false,
     submitError: null,
   };
-  if (ctx.workspace === null) return { model: base };
-  const sourceId = sourceDocumentId(route);
-  if (sourceId !== null) {
-    const sourceDocument = Remote.load(Remote.idle);
-    return {
-      model: { ...base, sourceDocument },
-      commands: [
-        loadSourceDocumentCommand(ctx.workspace.id, sourceId, Remote.seqOf(sourceDocument)),
-      ],
-    };
-  }
-  const lookups = Remote.load(Remote.idle);
-  return {
-    model: { ...base, lookups },
-    commands: [loadLookupsCommand(ctx.workspace.id, Remote.seqOf(lookups))],
-  };
+  return ctx.workspace === null ? { model: base } : initWorkspace(base, route, ctx.workspace);
 };
 
 export const init: {
@@ -1319,8 +1480,8 @@ const lookupsData = (model: Model): typeof LookupsData.Type | undefined => {
     Remote.dataOf(model.lookups) ??
     (Remote.dataOf(model.sourceDocument) === undefined ? undefined : EMPTY_LOOKUPS_DATA);
   if (local === undefined) return undefined;
-  const online = Remote.dataOf(model.onlineLookups);
-  return online === undefined ? local : { ...local, ...online };
+  const synced = Remote.dataOf(model.syncedLookups);
+  return synced === undefined ? local : { ...local, ...synced };
 };
 
 const documentBillingOverrides = (model: Model): ViewModels.DocumentBillingValues => {
@@ -1849,6 +2010,8 @@ const updateImpl = (
   if (writeFreezesForm(model) && editedFieldTag.test(message._tag)) return { model };
 
   return Message.match(message, {
+    LocalLookupsChanged: () => refreshLocalLookups(model, ws?.id),
+    SyncedLookupsChanged: () => refreshSyncedLookups(model, ws?.id),
     LoadedSourceDocument: (reply) => onLoadedSourceDocument(model, route, ctx, ws, reply),
     FailedSourceDocument: ({ seq, failure }) => ({
       model: {
@@ -1856,13 +2019,17 @@ const updateImpl = (
         sourceDocument: Remote.fail(model.sourceDocument, seq, failure),
       },
     }),
+    LoadedPendingDraft: (reply) => onLoadedPendingDraft(model, ws, reply),
+    FailedPendingDraft: ({ seq, failure }) => ({
+      model: { ...model, pendingDraft: Remote.fail(model.pendingDraft, seq, failure) },
+    }),
     LoadedLookups: (reply) => onLoadedLookups(model, ws, reply),
     FailedLookups: ({ seq, failure }) => ({
       model: { ...model, lookups: Remote.fail(model.lookups, seq, failure) },
     }),
-    LoadedOnlineLookups: (reply) => onLoadedOnlineLookups(model, route, ws, reply),
-    FailedOnlineLookups: ({ seq, failure }) => ({
-      model: { ...model, onlineLookups: Remote.fail(model.onlineLookups, seq, failure) },
+    LoadedSyncedLookups: (reply) => onLoadedSyncedLookups(model, route, ws, reply),
+    FailedSyncedLookups: ({ seq, failure }) => ({
+      model: { ...model, syncedLookups: Remote.fail(model.syncedLookups, seq, failure) },
     }),
     LoadedFx: ({ seq, data }) => ({
       model: { ...model, fxLookup: Remote.succeed(model.fxLookup, seq, data) },
@@ -2154,11 +2321,13 @@ const onLoadedLookups = (
   ws: PageContext["workspace"],
   { seq, data }: Extract<Message, { readonly _tag: "LoadedLookups" }>,
 ) => {
+  const firstLoad = Remote.dataOf(model.lookups) === undefined;
   const lookups = Remote.succeed(model.lookups, seq, data);
   if (lookups === model.lookups) return { model };
-  const online = startOnlineLookups(withDraftDefaults({ ...model, lookups }), ws?.id);
-  const fx = maybeLoadFx(online.model, ws?.id);
-  return { ...fx, commands: [...online.commands, ...fx.commands] };
+  const loaded = { ...model, lookups };
+  const synced = startSyncedLookups(firstLoad ? withDraftDefaults(loaded) : loaded, ws?.id);
+  const fx = maybeLoadFx(synced.model, ws?.id);
+  return { ...fx, commands: [...synced.commands, ...fx.commands] };
 };
 
 const onLoadedSourceDocument = (
@@ -2176,24 +2345,51 @@ const onLoadedSourceDocument = (
       ? openDraft(sourced, data.doc, data.pending, ctx.locale)
       : hydrateFromDocument(sourced, data.doc, false);
   const local = startLocalLookups(hydrated, ws?.id);
-  const online = startOnlineLookups(local.model, ws?.id);
-  const fx = maybeLoadFx(online.model, ws?.id);
-  const commands = [...local.commands, ...online.commands, ...fx.commands];
+  const synced = startSyncedLookups(local.model, ws?.id);
+  const fx = maybeLoadFx(synced.model, ws?.id);
+  const commands = [...local.commands, ...synced.commands, ...fx.commands];
   return route._tag === "DocumentNew" && route.from?._tag === "Duplicate"
     ? scheduleAfterEdit(fx.model, ws?.id, commands)
     : { ...fx, commands };
 };
 
-const onLoadedOnlineLookups = (
+const onLoadedPendingDraft = (
+  model: Model,
+  ws: PageContext["workspace"],
+  { seq, data }: Extract<Message, { readonly _tag: "LoadedPendingDraft" }>,
+) => {
+  const pendingDraft = Remote.succeed(model.pendingDraft, seq, data);
+  if (pendingDraft === model.pendingDraft) return { model };
+  const hydrated = hydrateFromInput({ ...model, pendingDraft }, data.input);
+  const opened: Model = {
+    ...hydrated,
+    pending: data.pending,
+    pendingCreate: data.intentId,
+    savedInput: data.input,
+    confirmedInput: data.input,
+    waitForSync: false,
+    createSynced: false,
+  };
+  return maybeLoadFx(opened, ws?.id);
+};
+
+const onLoadedSyncedLookups = (
   model: Model,
   route: Route,
   ws: PageContext["workspace"],
-  { seq, data }: Extract<Message, { readonly _tag: "LoadedOnlineLookups" }>,
+  { seq, data }: Extract<Message, { readonly _tag: "LoadedSyncedLookups" }>,
 ) => {
-  const onlineLookups = Remote.succeed(model.onlineLookups, seq, data);
-  if (onlineLookups === model.onlineLookups) return { model };
-  let next = withDraftDefaults({ ...model, onlineLookups });
-  if (route._tag === "DocumentNew" && route.from?._tag === "Template" && !model.dirty) {
+  const firstLoad = Remote.dataOf(model.syncedLookups) === undefined;
+  const syncedLookups = Remote.succeed(model.syncedLookups, seq, data);
+  if (syncedLookups === model.syncedLookups) return { model };
+  let next = { ...model, syncedLookups };
+  if (firstLoad) next = withDraftDefaults(next);
+  if (
+    firstLoad &&
+    route._tag === "DocumentNew" &&
+    route.from?._tag === "Template" &&
+    !model.dirty
+  ) {
     const tpl = Arr.findFirst(data.templates, (template) => template.id === route.from?.id).pipe(
       Option.getOrUndefined,
     );
@@ -2849,28 +3045,40 @@ const onLoadedRevision = (
   };
 };
 
+const retrySourceDocument = (model: Model, workspaceId: WorkspaceId, sourceId: DocumentId) => {
+  const sourceDocument = Remote.load<typeof SourceDocumentData.Type>(model.sourceDocument);
+  return {
+    model: { ...model, sourceDocument },
+    commands: [loadSourceDocumentCommand(workspaceId, sourceId, Remote.seqOf(sourceDocument))],
+  };
+};
+
+const retryEditorLookups = (model: Model, workspaceId: WorkspaceId, pendingId: string | null) => {
+  const commands: Array<PageCommand<Message>> = [];
+  let next = model;
+  if (pendingId !== null && model.pendingDraft._tag === "Failed") {
+    const pendingDraft = Remote.load<typeof PendingDraftData.Type>(model.pendingDraft);
+    next = { ...next, pendingDraft };
+    commands.push(loadPendingDraftCommand(workspaceId, pendingId, Remote.seqOf(pendingDraft)));
+  }
+  if (model.lookups._tag === "Failed" || model.lookups._tag === "Idle") {
+    const lookups = Remote.load<typeof LookupsData.Type>(model.lookups);
+    next = { ...next, lookups };
+    commands.push(loadLookupsCommand(workspaceId, Remote.seqOf(lookups)));
+  }
+  const synced = startSyncedLookups(next, workspaceId);
+  return { model: synced.model, commands: [...commands, ...synced.commands] };
+};
+
 const onClickedRetry = (ws: PageContext["workspace"], model: Model, route: Route) => {
   if (ws === null) return { model };
   const sourceId = sourceDocumentId(route);
   if (sourceId !== null && model.sourceDocument._tag === "Failed") {
-    const sourceDocument = Remote.load<typeof SourceDocumentData.Type>(model.sourceDocument);
-    return {
-      model: { ...model, sourceDocument },
-      commands: [loadSourceDocumentCommand(ws.id, sourceId, Remote.seqOf(sourceDocument))],
-    };
+    return retrySourceDocument(model, ws.id, sourceId);
   }
-  const commands: Array<PageCommand<Message>> = [];
-  let next = model;
-  if (model.lookups._tag === "Failed" || model.lookups._tag === "Idle") {
-    const lookups = Remote.load<typeof LookupsData.Type>(model.lookups);
-    next = { ...next, lookups };
-    commands.push(loadLookupsCommand(ws.id, Remote.seqOf(lookups)));
-  }
-  const online = startOnlineLookups(next, ws.id);
-  return {
-    model: online.model,
-    commands: [...commands, ...online.commands],
-  };
+  const pendingId =
+    route._tag === "DocumentNew" && route.from?._tag === "Pending" ? route.from.id : null;
+  return retryEditorLookups(model, ws.id, pendingId);
 };
 
 export const update: {
@@ -3008,13 +3216,24 @@ export const subscriptions: {
 const cacheSubscriptionsImpl = (ctx: PageContext, model: Model): EditorSubscriptions => {
   const doc = model.savedDoc;
   const ws = ctx.workspace;
-  return ws === null || doc === null
-    ? []
-    : [
-        Subscription.make("document-editor-cache", [ws.id, doc.id] as const, ([workspaceId]) =>
-          Stream.map(localCacheChanges(workspaceId, ["documents"]), () => Message.CacheChanged()),
-        ),
-      ];
+  if (ws === null) return [];
+  return [
+    Subscription.make("editor-local-lookups", [ws.id] as const, ([workspaceId]) =>
+      Stream.map(localCacheChanges(workspaceId, ["contacts", "priceListItems"]), () =>
+        Message.LocalLookupsChanged(),
+      ),
+    ),
+    Subscription.make("editor-synced-lookups", [ws.id] as const, ([workspaceId]) =>
+      Stream.map(localCacheChanges(workspaceId, []), () => Message.SyncedLookupsChanged()),
+    ),
+    ...(doc === null
+      ? []
+      : [
+          Subscription.make("document-editor-cache", [ws.id, doc.id] as const, ([workspaceId]) =>
+            Stream.map(localCacheChanges(workspaceId, ["documents"]), () => Message.CacheChanged()),
+          ),
+        ]),
+  ];
 };
 
 export const cacheSubscriptions: {
@@ -3113,11 +3332,13 @@ const renderDraftActions = (
 const lookupFailure = (model: Model): Failure | undefined =>
   model.sourceDocument._tag === "Failed"
     ? model.sourceDocument.failure
-    : model.lookups._tag === "Failed"
-      ? model.lookups.failure
-      : model.onlineLookups._tag === "Failed"
-        ? model.onlineLookups.failure
-        : undefined;
+    : model.pendingDraft._tag === "Failed"
+      ? model.pendingDraft.failure
+      : model.lookups._tag === "Failed"
+        ? model.lookups.failure
+        : model.syncedLookups._tag === "Failed"
+          ? model.syncedLookups.failure
+          : undefined;
 
 const renderEditorError = (send: Send<Message>, locale: PageContext["locale"], model: Model) => {
   const t = translator(locale);
@@ -3286,7 +3507,13 @@ const renderEditorForm = (
     <div class={ui.stack}>
       {[
         // Quick template start (only for new documents)
-        ...renderTemplatePicker(model.route, data, send, locale),
+        ...renderTemplatePicker(
+          model.route,
+          data,
+          Remote.dataOf(model.syncedLookups)?.templatesUnavailable ?? false,
+          send,
+          locale,
+        ),
         // Customer + ARES quick-add
         renderCustomerCard(send, locale, model, data),
         // Dates
@@ -3505,22 +3732,27 @@ const renderRevisionNotice = (locale: PageContext["locale"], model: Model) =>
 const renderTemplatePicker = (
   route: Route,
   data: typeof LookupsData.Type,
+  templatesUnavailable: boolean,
   send: Send<Message>,
   locale: PageContext["locale"],
 ) =>
-  route._tag === "DocumentNew" && data.templates.length > 0
+  route._tag === "DocumentNew" && (data.templates.length > 0 || templatesUnavailable)
     ? [
         <Card flat={true}>
-          <SelectField
-            id="editor-template"
-            label={txt(locale, "quickTemplate")}
-            value=""
-            onChange={(templateId) => send(Message.SelectedTemplate({ templateId }))}
-            options={[
-              { value: "", label: txt(locale, "quickTemplateNone") },
-              ...Arr.map(data.templates, (tpl) => ({ value: tpl.id, label: tpl.name })),
-            ]}
-          />
+          {templatesUnavailable ? (
+            <p role="status">{txt(locale, "templatesUnavailable")}</p>
+          ) : (
+            <SelectField
+              id="editor-template"
+              label={txt(locale, "quickTemplate")}
+              value=""
+              onChange={(templateId) => send(Message.SelectedTemplate({ templateId }))}
+              options={[
+                { value: "", label: txt(locale, "quickTemplateNone") },
+                ...Arr.map(data.templates, (tpl) => ({ value: tpl.id, label: tpl.name })),
+              ]}
+            />
+          )}
         </Card>,
       ]
     : [];
@@ -3551,6 +3783,10 @@ const renderCustomerCard = (
       onChange={(contactId) => send(Message.SelectedContact({ contactId }))}
       options={[
         { value: "", label: txt(locale, "customerPlaceholder") },
+        ...(model.contactId !== "" &&
+        !Arr.some(data.contacts, (contact) => contact.id === model.contactId)
+          ? [{ value: model.contactId, label: txt(locale, "unavailableLookup") }]
+          : []),
         ...Arr.map(data.contacts, (c) => ({
           value: c.id,
           label: c.ico !== null ? `${c.name} (${c.ico})` : c.name,
@@ -3809,6 +4045,11 @@ const renderNumberingField = (
             onChange={(value) => send(Message.ChangedSeries({ value }))}
             options={[
               { value: "", label: txt(locale, "seriesDefault") },
+              ...(effective.series.value !== undefined &&
+              effective.series.value !== null &&
+              !Arr.some(data.series, (series) => series.id === effective.series.value)
+                ? [{ value: effective.series.value, label: txt(locale, "unavailableLookup") }]
+                : []),
               ...Arr.map(
                 Arr.filter(data.series, (s) => s.kind === model.kind),
                 (s) => ({
@@ -3834,6 +4075,10 @@ const renderBankAccountField = (
     onChange={(value) => send(Message.ChangedBankAccount({ value }))}
     options={[
       { value: "", label: txt(locale, "bankAccountAuto") },
+      ...(model.bankAccountId !== "" &&
+      !Arr.some(data.bankAccounts, (account) => account.id === model.bankAccountId)
+        ? [{ value: model.bankAccountId, label: txt(locale, "unavailableLookup") }]
+        : []),
       ...Arr.map(data.bankAccounts, (b) => ({
         value: b.id,
         label: `${b.name ?? Format.formatBankAccount(b) ?? b.id} (${b.currency})`,

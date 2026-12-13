@@ -19,6 +19,7 @@ import { clientRoot, waitForRender } from "../../testing/client-root";
 import { allText, hostTree } from "../../testing/element-tree";
 import { eventually } from "../../testing/eventually";
 import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
+import { lookupResponse } from "../../testing/lookups";
 import { TestProviders } from "../../testing/providers";
 import { recordedOverlay } from "../../testing/recorded-overlay";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
@@ -219,14 +220,8 @@ describe("templates screens and API integration", () => {
       fetch: (req) => {
         const url = new URL(req.url);
         const path = Str.replace(TRAILING_SLASH_RE, "")(url.pathname);
-        if (Str.endsWith("/templates")(path) && req.method === "GET") {
-          return Response.json([activeTemplateWire, pausedTemplateWire]);
-        }
-        if (Str.endsWith(`/templates/${TPL_1}`)(path) && req.method === "GET") {
-          return Response.json(activeTemplateWire);
-        }
-        if (Str.endsWith(`/templates/${TPL_2}`)(path) && req.method === "GET") {
-          return Response.json(pausedTemplateWire);
+        if (path === `/api/v1/workspaces/${WS_ID}/lookups` && req.method === "GET") {
+          return lookupResponse({ templates: [activeTemplateWire, pausedTemplateWire] });
         }
         if (Str.endsWith(`/templates/${TPL_2}/schedule`)(path) && req.method === "PUT") {
           return Response.json({ ...pausedTemplateWire, revision: 3 });

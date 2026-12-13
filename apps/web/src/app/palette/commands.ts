@@ -209,7 +209,7 @@ const savePreferences = Effect.fn("palette.savePreferences")(function* (change: 
     Effect.orElseSucceed(() => true),
   );
   if (queued) return;
-  const current = yield* store.online((client) => client.me.getPreferences());
+  const current = yield* store.lookup({ kind: "preferences", policy: "networkFirst" });
   yield* store.write(PREFERENCES, {
     expectedRevision: current.revision,
     payload: preferencesPatch({ change, current }),
