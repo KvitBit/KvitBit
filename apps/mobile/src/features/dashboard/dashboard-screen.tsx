@@ -33,6 +33,7 @@ import { loadRecentDocuments } from "./data";
 import {
   canWriteWorkspace,
   type DashboardPeriodPreset,
+  type DashboardPeriodRange,
   dashboardViewMode,
   periodRange,
   pragueToday,
@@ -204,10 +205,41 @@ export function DashboardScreen() {
 
 function WorkspaceDashboard({ workspace }: { readonly workspace: WorkspaceSummary }) {
   const [preset, setPreset] = useState<DashboardPeriodPreset>("this_month");
-  const visited = useRef<boolean>(false);
+  return <DashboardPeriod workspace={workspace} preset={preset} onSelectPreset={setPreset} />;
+}
+
+export function DashboardPeriod({
+  workspace,
+  preset,
+  onSelectPreset,
+}: Pick<DashboardContentProps, "workspace" | "preset" | "onSelectPreset">) {
   const today = useMemo(() => pragueToday(), []);
   const range = useMemo(() => periodRange(preset, today), [preset, today]);
+  const queryKey = `${workspace.id}:${range.from}:${range.to}`;
 
+  return (
+    <WorkspaceDashboardQuery
+      key={queryKey}
+      workspace={workspace}
+      preset={preset}
+      range={range}
+      onSelectPreset={onSelectPreset}
+    />
+  );
+}
+
+function WorkspaceDashboardQuery({
+  workspace,
+  preset,
+  range,
+  onSelectPreset,
+}: {
+  readonly workspace: WorkspaceSummary;
+  readonly preset: DashboardPeriodPreset;
+  readonly range: DashboardPeriodRange;
+  readonly onSelectPreset: (preset: DashboardPeriodPreset) => void;
+}) {
+  const visited = useRef<boolean>(false);
   const dashboard = useRemote({
     call: useCallback(
       (api: OnlineClient) =>
@@ -278,7 +310,7 @@ function WorkspaceDashboard({ workspace }: { readonly workspace: WorkspaceSummar
         workspace={workspace}
         preset={preset}
         reportPeriod={range.reportPeriod}
-        onSelectPreset={setPreset}
+        onSelectPreset={onSelectPreset}
         dashboard={dashboard.state}
         onRetryDashboard={reloadDashboard}
         recentDocs={recentDocs.state}

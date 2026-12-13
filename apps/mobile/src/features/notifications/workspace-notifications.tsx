@@ -86,6 +86,24 @@ function LoadedOverrides(props: Parameters<typeof useWorkspaceOverrides>[0]) {
   );
 }
 
+function LoadedWorkspaceOverrides(props: {
+  readonly workspaceId: WorkspaceId;
+  readonly prefs: Parameters<typeof overrideRows>[0]["prefs"];
+  readonly push: boolean;
+}) {
+  const channels = useMemo(() => notificationChannels(props.push), [props.push]);
+  const loaded = useMemo(
+    () => overrideRows({ prefs: props.prefs, channels }),
+    [props.prefs, channels],
+  );
+  return (
+    <>
+      <CachedReadNotice value={props.prefs} />
+      <LoadedOverrides workspaceId={props.workspaceId} loaded={loaded} channels={channels} />
+    </>
+  );
+}
+
 /** Overrides plus whether push is on; a failed status check reads as push disabled. */
 const loadOverrides = (workspaceId: WorkspaceId) => (api: OnlineClient) =>
   Effect.all(
@@ -115,19 +133,9 @@ export function WorkspaceNotifications() {
         onRetry={remote.reload}
         loading={<ToggleListSkeleton rows={4} label={t("common.state.loading")} />}
       >
-        {({ prefs, push }) => {
-          const channels = notificationChannels(push);
-          return (
-            <>
-              <CachedReadNotice value={prefs} />
-              <LoadedOverrides
-                workspaceId={workspace.id}
-                loaded={overrideRows({ prefs, channels })}
-                channels={channels}
-              />
-            </>
-          );
-        }}
+        {({ prefs, push }) => (
+          <LoadedWorkspaceOverrides workspaceId={workspace.id} prefs={prefs} push={push} />
+        )}
       </RemoteView>
     </View>
   );

@@ -11,7 +11,7 @@ import {
 } from "@kvitbit/ui-port/view-models";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useApi } from "../../runtime/api-runtime";
 import { forkFeatureEffect } from "../ui-effect";
 
@@ -23,14 +23,21 @@ export function useWorkspaceOverrides(props: {
   readonly channels: ReadonlyArray<NotificationChannel>;
 }) {
   const api = useApi();
-  const { workspaceId, channels } = props;
+  const { workspaceId } = props;
   const [rows, setRows] = useState(props.loaded);
   const [error, setError] = useState<UiError | null>(null);
   const [busy, setBusy] = useState(false);
+  const pendingRef = useRef<boolean>(false);
+  const latestPropsRef = useRef(props);
+  latestPropsRef.current = props;
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
+  useEffect(() => {
+    if (!pendingRef.current) setRows(props.loaded);
+  }, [props.loaded]);
   const send = useCallback(
     (payload: Patch) => {
+      pendingRef.current = true;
       setBusy(true);
       setError(null);
       forkFeatureEffect(
@@ -43,13 +50,17 @@ export function useWorkspaceOverrides(props: {
               }),
             ),
           );
+          pendingRef.current = false;
           setBusy(false);
-          if (result._tag !== "Ok") return setError(result.error);
-          setRows(overrideRows({ prefs: result.value, channels }));
+          if (result._tag !== "Ok") {
+            setRows(latestPropsRef.current.loaded);
+            return setError(result.error);
+          }
+          setRows(overrideRows({ prefs: result.value, channels: latestPropsRef.current.channels }));
         }),
       );
     },
-    [api, workspaceId, channels],
+    [api, workspaceId],
   );
   const toggle = (intent: OverrideIntent, enabled: boolean) =>
     Option.map(overrideTogglePatch({ rows: rowsRef.current, ...intent, enabled }), send);

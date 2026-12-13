@@ -11,7 +11,7 @@ import {
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useApi } from "../../runtime/api-runtime";
 import { forkFeatureEffect } from "../ui-effect";
 
@@ -43,6 +43,24 @@ const dropFrom = (setWebhooks: Setter<ReadonlyArray<WebhookView>>, id: WebhookId
   setWebhooks((current) => Arr.filter(current, (w) => w.id !== id));
 
 const hookParams = (workspaceId: WorkspaceId, webhookId: WebhookId) => ({ workspaceId, webhookId });
+
+function useWebhookRows(workspaceId: WorkspaceId, loaded: ReadonlyArray<WebhookView>) {
+  const [webhooks, setWebhooks] = useState(loaded);
+  const deletedRef = useRef(new Set<WebhookId>());
+  const workspaceIdRef = useRef(workspaceId);
+  useEffect(() => {
+    if (workspaceIdRef.current !== workspaceId) {
+      workspaceIdRef.current = workspaceId;
+      deletedRef.current.clear();
+    }
+    setWebhooks(Arr.filter(loaded, (webhook) => !deletedRef.current.has(webhook.id)));
+  }, [workspaceId, loaded]);
+  const remove = useCallback((id: WebhookId) => {
+    deletedRef.current.add(id);
+    dropFrom(setWebhooks, id)();
+  }, []);
+  return { webhooks, setWebhooks, remove };
+}
 
 /** Runs one webhook call, tracking which webhook is busy and the last failure. */
 function useWebhookRunner() {
@@ -77,11 +95,11 @@ export function useWebhooks(props: {
   readonly loaded: ReadonlyArray<WebhookView>;
 }) {
   const { workspaceId } = props;
-  const [webhooks, setWebhooks] = useState(props.loaded);
+  const rows = useWebhookRows(workspaceId, props.loaded);
   const [draft, setDraft] = useState<WebhookDraft | null>(null);
   const { state, setState, error, run } = useWebhookRunner();
   const onCreated = (created: { readonly webhook: WebhookView; readonly secret: string }) => {
-    upsertInto(setWebhooks)(created.webhook);
+    upsertInto(rows.setWebhooks)(created.webhook);
     setDraft(null);
     setState((s) => ({ ...s, secret: created.secret }));
   };
@@ -103,7 +121,7 @@ export function useWebhooks(props: {
           params: hookParams(workspaceId, id),
           payload: { enabled },
         }),
-      upsertInto(setWebhooks),
+      upsertInto(rows.setWebhooks),
     );
   const test = (id: WebhookId) =>
     run(
@@ -117,10 +135,10 @@ export function useWebhooks(props: {
       id,
       (client) =>
         client.workspaceNotifications.deleteWebhook({ params: hookParams(workspaceId, id) }),
-      dropFrom(setWebhooks, id),
+      () => rows.remove(id),
     );
   return {
-    webhooks,
+    webhooks: rows.webhooks,
     draft,
     ...state,
     error,

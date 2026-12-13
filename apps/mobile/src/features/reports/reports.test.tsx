@@ -263,6 +263,9 @@ describe("ReportsScreen back navigation", () => {
 describe("reports screen and API/export integration", () => {
   const root = clientRoot();
   let server: ReturnType<typeof Bun.serve>;
+  let profitOfflineFrom: string | null = null;
+  let profitAmount = "38000.00";
+  let profitCalls = 0;
   const exportCalls = { starts: Arr.empty<string | null>(), polls: 0, readyAfter: 2 };
   const exportJob = (status: "running" | "ready") => ({
     id: EXPORT_ID,
@@ -312,21 +315,26 @@ describe("reports screen and API/export integration", () => {
           });
         }
         if (Str.endsWith("/reports/profit")(url.pathname)) {
+          profitCalls += 1;
+          if (url.searchParams.get("from") === profitOfflineFrom) {
+            return new Response(null, { status: 503 });
+          }
+          const profit = { amount: profitAmount, currency: "CZK" };
           return Response.json({
             report: "profit",
             period: { from: "2026-11-01", to: "2026-11-30" },
             rows: [
               {
                 month: "2026-11",
-                revenue: { amount: "50000.00", currency: "CZK" },
+                revenue: profit,
                 expenses: { amount: "12000.00", currency: "CZK" },
-                profit: { amount: "38000.00", currency: "CZK" },
+                profit,
               },
             ],
             totals: {
-              revenue: { amount: "50000.00", currency: "CZK" },
+              revenue: profit,
               expenses: { amount: "12000.00", currency: "CZK" },
-              profit: { amount: "38000.00", currency: "CZK" },
+              profit,
             },
           });
         }
@@ -555,6 +563,39 @@ describe("reports screen and API/export integration", () => {
     expect(text()).toContain("Export report");
     expect(text()).toContain("Export CSV");
     expect(text()).toContain("Export PDF");
+  });
+
+  test("drops previous report totals when a new period fails offline", async () => {
+    profitAmount = "777.00";
+    profitOfflineFrom = "2026-12-01";
+    profitCalls = 0;
+    const text = () => root.container().textContent ?? "";
+
+    try {
+      await root.render(
+        within(<ReportsScreen report="profit" initialPeriod={Period.make("2026-11")} />),
+      );
+      await waitForRender({
+        check: () => profitCalls === 1 && Str.includes("777")(text()),
+        attempts: 100,
+        label: "November profit report",
+      });
+
+      const next = root.container().querySelector<HTMLButtonElement>('button[aria-label="Next"]');
+      expect(next).not.toBeNull();
+      await act(() => next?.click());
+      await waitForRender({
+        check: () => profitCalls === 2 && Str.includes("2026-12")(text()),
+        attempts: 100,
+        label: "offline December profit report",
+      });
+
+      expect(Str.includes("777")(text())).toBe(false);
+    } finally {
+      profitOfflineFrom = null;
+      profitAmount = "38000.00";
+      await root.render(null);
+    }
   });
 
   test("starts a workspace export, polls it until ready and shares the ZIP", async () => {
