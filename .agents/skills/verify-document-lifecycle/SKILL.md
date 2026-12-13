@@ -90,6 +90,8 @@ Mutant `no-proforma-lock` (the PTD's Proforma read without its lock) breaks `Ded
 
 ## Coverage record
 
+- In sync at `8d48ac12a` for the model and replay. A supplied payment target revision can refuse the operation under lock before any modeled transition. The existing unconditional transitions and bounds are unchanged. Refusing unconditional payments in a disposable copy broke the Proforma payment and removal replay. HTTP tests cover stale tags and same-key replay separately.
+
 - In sync at `31f06a998` for the model and replay. Recording a workspace view change at commit does not alter document transitions or payment guards.
 
 - Sync commit: `c603068c`. The replay now follows unitless supply lines through the Final Invoice and line-specific and full credits. The TLC model abstracts the shape of individual supply lines.

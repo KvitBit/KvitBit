@@ -408,6 +408,8 @@ Commit verification and digest updates separately from product fixes.
 
 ## Coverage record
 
+- In sync at `8d48ac12a` for the base outbox, cache and session models, variants and replays. A feed reset still deletes all server rows and the checkpoint. Unsubmitted payment fields live outside the modeled server records and outbox. Session wipes still remove them. In a disposable copy skipping the reset failed `W_MismatchResync`. Using a full wipe instead failed the draft reconnect test. Removing the activation wait failed the concurrent open test. Draft retention and online preflight have regression tests, outside the TLC bounds.
+
 - At `31215281c`, the updated cache replay covers both lookup revocation and saved replies racing with invalidation. Removing the cursor and version guard in a disposable copy let stale replies survive advances, partial pages and denials. The merged reconnect path uses the existing checkpoint and session guards. All models and the outbox and session replays remain in sync. The PR bounds, seeded mutants and replays passed.
 
 - Updated `local-cache.replay` at `31f06a998`. It exhausts the two orders of one saved reply and one feed advance, partial page, wipe or denial. Removing the cursor and version guard let late replies survive an advance, partial page or denial. The cache model remains in sync because these replies use the existing checkpoint transition. Codec selection, receipt times and capacity are covered by client tests. The session, retention, resume, sign-ins and queue checks remain in sync. Reconnect wakes subscribers without changing the state machine.

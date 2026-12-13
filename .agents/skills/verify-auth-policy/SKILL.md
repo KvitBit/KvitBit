@@ -88,6 +88,8 @@ When the policy or the spec changes on purpose: edit `SPEC`, `AREA_OF_NOUN`, `RE
 
 ## Coverage record
 
+- In sync at `8d48ac12a` for `auth-policy.can`. The optional payment precondition changes no role, Action, scope or MCP mapping. Both standard and wide enumeration passed.
+
 - In sync at `31215281c`. Combining the lookup and feed contracts leaves the role matrix, Actions and MCP scopes unchanged. The standard and wide checks passed.
 
 - In sync at `31f06a998` for `auth-policy.can`. The contract edits cover the workspace feed cursor and cache invalidation. The role table, tool scopes and membership rules are unchanged.
