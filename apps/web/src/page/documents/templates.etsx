@@ -1551,6 +1551,9 @@ const refreshTemplate = (model: Model, ws: PageContext["workspace"]) => {
   return onClickedRetry(ws, model, route, true);
 };
 
+const isOlderTemplate = (current: TemplateViewData | null, incoming: TemplateViewData | null) =>
+  current !== null && incoming?.id === current.id && incoming.revision < current.revision;
+
 const onLoaded = (
   model: Model,
   ws: PageContext["workspace"],
@@ -1558,8 +1561,12 @@ const onLoaded = (
 ) => {
   const nextData = Remote.succeed(model.data, seq, data);
   if (nextData === model.data) return { model };
-  // Edits can start after a background refresh was dispatched. Keep the revision they used.
-  if (model.cacheRefresh && model.data._tag === "Refreshing" && hasPendingEdits(model)) {
+  // An offline refresh may return the snapshot from before the last confirmed write.
+  if (
+    model.data._tag === "Refreshing" &&
+    (isOlderTemplate(model.data.data.activeTemplate, data.activeTemplate) ||
+      (model.cacheRefresh && hasPendingEdits(model)))
+  ) {
     return { model: { ...model, data: { _tag: "Loaded", seq, data: model.data.data } as const } };
   }
   let next: Model = { ...model, data: nextData };
@@ -1799,6 +1806,21 @@ const onGotTemplateUseKey = (
   return useTemplate(model, ws.id, model.pendingUse.templateId, key);
 };
 
+const continueScheduleEdit = (
+  model: Model,
+  ws: NonNullable<PageContext["workspace"]>,
+  savedSchedule: number | undefined,
+): PageReturn<Model, Message> => {
+  // The first save creates the schedule. Edits made during that write now belong to autosave.
+  if (savedSchedule === undefined || model.manualSchedule === 0) return { model };
+  return scheduleScheduleEdit(
+    { ...model, manualSchedule: 0 },
+    ws,
+    Remote.dataOf(model.data),
+    "text",
+  );
+};
+
 const onMutationSucceeded = (
   model: Model,
   ws: PageContext["workspace"],
@@ -1824,11 +1846,16 @@ const onMutationSucceeded = (
     return { model: nextBase, outMessage: Intent_.navigate(navigateTo) };
   }
   if (reload && ws !== null) {
-    const nextData = Remote.load(nextBase.data);
-    const withRuns = reloadRuns({ ...nextBase, data: nextData, cacheRefresh: true }, ws);
+    const pending = continueScheduleEdit(nextBase, ws, savedSchedule);
+    const nextData = Remote.load(pending.model.data);
+    const withRuns = reloadRuns({ ...pending.model, data: nextData, cacheRefresh: true }, ws);
     return {
       model: withRuns.model,
-      commands: [loadCommand(ws.id, route, Remote.seqOf(nextData)), ...withRuns.commands],
+      commands: [
+        loadCommand(ws.id, route, Remote.seqOf(nextData)),
+        ...withRuns.commands,
+        ...(pending.commands ?? []),
+      ],
       outMessage: Intent_.toast(toast),
     };
   }

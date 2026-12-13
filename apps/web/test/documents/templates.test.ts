@@ -803,6 +803,21 @@ describe("Templates & Recurring page (Screen 12)", () => {
       },
     });
     expect(firstReply._tag).toBe("MutationSucceeded");
+    const clean = Templates.update(save.model, firstReply, ctx).model;
+    if (clean.data._tag !== "Refreshing") throw new Error("expected post-save refresh");
+    const offline = Templates.update(
+      clean,
+      Templates.Message.Loaded({
+        seq: clean.data.seq,
+        data: { ...data(active), activeTemplateConfirmedAt: 1800000000000 },
+      }),
+      ctx,
+    ).model;
+    expect(offline.name).toBe("First");
+    expect(offline.data).toMatchObject({
+      _tag: "Loaded",
+      data: { activeTemplate: { revision: 3 } },
+    });
     const reloading = Templates.update(trailing.model, firstReply, ctx);
     if (reloading.model.data._tag !== "Refreshing") throw new Error("expected post-save refresh");
     const afterReload = Templates.update(
@@ -811,18 +826,73 @@ describe("Templates & Recurring page (Screen 12)", () => {
       ctx,
     );
     expect(afterReload.model.name).toBe("Second");
-    const nextSave = Templates.update(
-      afterReload.model,
-      Templates.Message.SubmittedTemplate(),
+    const submitAgain = (model: Templates.Model) =>
+      runCommand({
+        commands: Templates.update(model, Templates.Message.SubmittedTemplate(), ctx).commands,
+        fetch: (request) => {
+          headers.push(request.headers.get("if-match"));
+          return Response.json(wire);
+        },
+      });
+    const afterOffline = Templates.update(
+      offline,
+      Templates.Message.ChangedName({ value: "After offline fallback" }),
       ctx,
     );
+    await submitAgain(afterOffline.model);
+    await submitAgain(afterReload.model);
+    expect(headers).toEqual(['"2"', '"3"', '"3"']);
+  });
+
+  test("edits during schedule creation enter autosave with the confirmed revision", async () => {
+    const route: Templates.Route = { ...editRoute, tab: "schedule" };
+    const ctx = ctxFor({ route, locale: "en" });
+    const update = (model: Templates.Model, message: Templates.Message) =>
+      Templates.update(model, message, ctx);
+    const reply = (seq: number, activeTemplate: TemplateViewData) =>
+      Templates.Message.Loaded({
+        seq,
+        data: {
+          templates: [activeTemplate],
+          templatesConfirmedAt: null,
+          contacts: [],
+          activeTemplate,
+          activeTemplateConfirmedAt: null,
+          sourceDoc: null,
+        },
+      });
+    const initial = update(
+      Templates.init(route, ctx).model,
+      reply(1, { ...sampleTemplate, schedule: null }),
+    );
+    const first = update(initial.model, Templates.Message.ChangedCadenceCount({ value: "2" }));
+    const save = update(first.model, Templates.Message.SubmittedSchedule());
+    const trailing = update(save.model, Templates.Message.ChangedCadenceCount({ value: "3" }));
+    if (sampleTemplate.schedule === null) throw new Error("missing fixture schedule");
+    const saved: TemplateViewData = {
+      ...sampleTemplate,
+      revision: 3,
+      schedule: { ...sampleTemplate.schedule, every: { months: 2 } },
+    };
+    const body = await Effect.runPromise(
+      Schema.encodeEffect(Schema.toCodecJson(TemplateViewData))(saved),
+    );
+    const receipt = await runCommand({ commands: save.commands, fetch: () => Response.json(body) });
+    const refresh = update(trailing.model, receipt);
+    if (refresh.model.data._tag !== "Refreshing") throw new Error("expected refresh");
+    const final = update(refresh.model, reply(refresh.model.data.seq, saved));
+    expect(final.model.cadenceCount).toBe("3");
+    expect(final.model.scheduleAutosave.status._tag).toBe("Dirty");
+    const blur = update(final.model, Templates.Message.BlurredScheduleForm());
+    const requests: Request[] = [];
     await runCommand({
-      commands: nextSave.commands,
-      fetch: (request) => {
-        headers.push(request.headers.get("if-match"));
-        return Response.json(wire);
+      commands: blur.commands,
+      fetch: (req) => {
+        requests.push(req.clone());
+        return Response.json(body);
       },
     });
-    expect(headers).toEqual(['"2"', '"3"']);
+    expect(requests[0]?.headers.get("if-match")).toBe('"3"');
+    expect(await requests[0]?.json()).toMatchObject({ every: { months: 3 } });
   });
 });
