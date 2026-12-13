@@ -267,6 +267,11 @@ test("ordinary signup still verifies by email and an existing user can sign in t
   const url = new URL(verificationLink ?? ORIGIN);
   expect((await app.fetch(`${url.pathname}${url.search}`)).status).toBe(302);
 
+  expect(analytics.capture).toHaveBeenLastCalledWith({
+    event: "email_verified",
+    distinctId: signup.user.id,
+    properties: {},
+  });
   const { token } = await invite(email);
   const duplicate = await signUp(email, "invitation_accept:existing", {
     invitation: token,
@@ -281,9 +286,24 @@ test("ordinary signup still verifies by email and an existing user can sign in t
     headers: { "content-type": "application/json", origin: ORIGIN, "x-altcha": "sign_in:existing" },
   });
   expect(signedIn.status).toBe(200);
+  expect(analytics.capture).toHaveBeenLastCalledWith({
+    event: "signed_in_with_password",
+    distinctId: signup.user.id,
+    properties: {},
+  });
   const cookie = sessionCookie(signedIn);
   expect(cookie).toBeDefined();
   expect((await accept(token, cookie)).status).toBe(200);
+  const signOut = await app.fetch("/api/auth/sign-out", {
+    method: "POST",
+    headers: { origin: ORIGIN, cookie: cookie ?? "" },
+  });
+  expect(signOut.status).toBe(200);
+  expect(analytics.capture).toHaveBeenLastCalledWith({
+    event: "signed_out",
+    distinctId: signup.user.id,
+    properties: {},
+  });
 });
 
 test("invited signup rolls back failed inserts without logging SQL and can retry", async () => {

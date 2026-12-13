@@ -16,11 +16,13 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Record from "effect/Record";
 import * as Str from "effect/String";
 import * as SqlClient from "effect/sql/SqlClient";
 import { HttpConfig } from "../http/config";
 import { acceptLanguageLocale } from "../http/edge/request";
 import { Analytics, type SignUpMethod } from "../runtime/analytics";
+import { authActions } from "../runtime/productActions";
 import { AuthServer } from "./AuthServer";
 import {
   makeAuthEffectRunner,
@@ -54,6 +56,7 @@ type AuthEffectRunner = Effect.Success<typeof makeAuthEffectRunner>;
 
 const makeAuthEmailCallbacks = (
   emailSender: EmailSender["Service"],
+  analytics: Analytics["Service"],
   appOrigin: string,
   runAuthEffect: AuthEffectRunner,
 ) => {
@@ -136,15 +139,20 @@ const makeAuthEmailCallbacks = (
     // Mandatory security emails (ADR-0009); the adapter logs and swallows a failed send.
     sendSecurityNotice: ({ event, user }, request) =>
       runAuthEffect(
-        sendTemplate(
-          user.email,
-          {
-            id: "E09",
-            variant: event,
-            email: user.email,
-            url: event === "account_deleted" ? undefined : `${appOrigin}/account/security`,
-          },
-          request,
+        Effect.andThen(
+          event === "account_deleted"
+            ? Effect.void
+            : analytics.capture({ event: "product_action", action: event, userId: user.id }),
+          sendTemplate(
+            user.email,
+            {
+              id: "E09",
+              variant: event,
+              email: user.email,
+              url: event === "account_deleted" ? undefined : `${appOrigin}/account/security`,
+            },
+            request,
+          ),
         ),
       ),
   } satisfies Pick<
@@ -157,18 +165,72 @@ const makeAuthEmailCallbacks = (
   >;
 };
 
-const makeSignupObserver = (analytics: Analytics["Service"], runAuthEffect: AuthEffectRunner) => {
+const signInActions = new Map<string, (typeof authActions)[keyof typeof authActions]>(
+  Record.toEntries(authActions),
+);
+
+const registrationMethod = (path: string | undefined): SignUpMethod | undefined => {
+  const action = signInActions.get(path ?? "");
+  if (action === "signed_in_with_oauth") return "oauth";
+  if (action === "signed_in_with_magic_link") return "magic_link";
+};
+
+const makeAuthObserver = (analytics: Analytics["Service"], runAuthEffect: AuthEffectRunner) => {
   const createdSignups = new WeakMap<Request, string>();
   const databaseHooks = {
+    session: {
+      create: {
+        after: (session, ctx) => {
+          const action = signInActions.get(ctx?.path ?? "");
+          return runAuthEffect(
+            action === undefined
+              ? Effect.void
+              : analytics.capture({
+                  event: "product_action",
+                  action,
+                  userId: session.userId,
+                }),
+          );
+        },
+      },
+      delete: {
+        after: (session, ctx) =>
+          runAuthEffect(
+            analytics
+              .capture({
+                event: "product_action",
+                action: "signed_out",
+                userId: session.userId,
+              })
+              .pipe(Effect.when(Effect.succeed(ctx?.path === "/sign-out")), Effect.asVoid),
+          ),
+      },
+    },
     user: {
       create: {
         after: (user, ctx) =>
           runAuthEffect(
-            Effect.sync(() => {
+            Effect.suspend(() => {
               if (ctx?.path === SIGN_UP_PATH && ctx.request !== undefined) {
                 createdSignups.set(ctx.request, user.id);
+                return Effect.void;
               }
+              // OAuth and magic links can create an account during a redirect.
+              const method = registrationMethod(ctx?.path);
+              if (method === undefined) return Effect.void;
+              return analytics.capture({ event: "user_signed_up", userId: user.id, method });
             }),
+          ),
+      },
+      update: {
+        after: (user, ctx) =>
+          runAuthEffect(
+            analytics
+              .capture({ event: "product_action", action: "email_verified", userId: user.id })
+              .pipe(
+                Effect.when(Effect.succeed(ctx?.path === "/verify-email" && user.emailVerified)),
+                Effect.asVoid,
+              ),
           ),
       },
     },
@@ -262,12 +324,12 @@ export const makeAuthServerLayer = (overrides: AuthServerOverrides = {}) =>
         emailRateLimiter,
         fetchClientMetadata: overrides.fetchClientMetadata,
         beforeHooks: overrides.beforeHooks,
-        ...makeAuthEmailCallbacks(emailSender, config.appOrigin, runAuthEffect),
+        ...makeAuthEmailCallbacks(emailSender, analytics, config.appOrigin, runAuthEffect),
         beforeDeleteUser: (deleted, request) =>
           runAuthEffect(checkAccountDeletion(deleted, request)),
       };
 
-      const observer = makeSignupObserver(analytics, runAuthEffect);
+      const observer = makeAuthObserver(analytics, runAuthEffect);
       const auth = yield* makeWorkspaceAuth(sql)(authConfig, observer.databaseHooks).pipe(
         Effect.orDie,
       );

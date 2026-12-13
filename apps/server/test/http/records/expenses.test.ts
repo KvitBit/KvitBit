@@ -112,6 +112,15 @@ describe("expenses group", () => {
     expect(replay.status).toBe(201);
     expect(replay.headers.get("idempotent-replayed")).toBe("true");
     expect(await replay.json()).toEqual(firstBody);
+    expect(analytics.capture.mock.calls).toEqual([
+      [
+        {
+          event: "expense_recorded",
+          distinctId: owner.id,
+          properties: { workspaceId: member.workspaceId, channel: "mobile" },
+        },
+      ],
+    ]);
 
     const got = await h.fetch(`${base}/${view.id}`, { headers: as.mobile(owner) });
     expect(got.status).toBe(200);
@@ -194,6 +203,11 @@ describe("expenses group", () => {
 
     const afterDel = await h.fetch(`${base}/${created.id}`, { headers: as.mobile(owner) });
     expect(afterDel.status).toBe(404);
+    expect(Arr.map(analytics.capture.mock.calls, ([message]) => message.event)).toEqual([
+      "expense_recorded",
+      "expense_updated",
+      "expense_removed",
+    ]);
   });
 
   test("multipart attach (201 + Location), download (attachment & inline + headers), and detach (204)", async () => {
@@ -210,6 +224,13 @@ describe("expenses group", () => {
     expect(att.bytes).toBe(PDF_BYTES.byteLength);
     expect(uploaded.headers.get("location")).toBe(`${base}/${created.id}/attachments/${att.id}`);
     expect(analytics.capture.mock.calls).toEqual([
+      [
+        {
+          event: "expense_recorded",
+          distinctId: owner.id,
+          properties: { workspaceId: member.workspaceId, channel: "mobile" },
+        },
+      ],
       [
         {
           event: "expense_receipt_uploaded",
@@ -302,6 +323,8 @@ describe("expenses group", () => {
         await tooLarge.json(),
       ).pipe(Effect.runSync)._tag,
     ).toBe("PayloadTooLarge");
-    expect(analytics.capture).not.toHaveBeenCalled();
+    expect(Arr.map(analytics.capture.mock.calls, ([message]) => message.event)).toEqual([
+      "expense_recorded",
+    ]);
   });
 });
