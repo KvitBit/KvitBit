@@ -85,6 +85,8 @@ const pendingDraftPayload = Effect.runSync(
   Schema.encodeEffect(Schema.toCodecJson(DocumentInput))(pendingDraftInput),
 );
 
+const disabledEditor = /<fieldset[^>]*disabled/;
+
 const deniedTemplateLookup: LocalStoreShape["lookup"] = <K extends LookupKind>(
   request: LookupRequest<K>,
 ) =>
@@ -1048,6 +1050,35 @@ describe("DocumentEditor due term toggle", () => {
         ctx,
       );
       expect(missing.model.pendingDraft._tag).toBe("Failed");
+      for (const blocked of [started.model, missing.model]) {
+        const ready = Editor.update(
+          blocked,
+          Editor.Message.LoadedLookups({
+            seq: 1,
+            data: {
+              workspace: null,
+              contacts: [sampleContact],
+              priceList: [],
+              series: [],
+              bankAccounts: [],
+              templates: [],
+            },
+          }),
+          ctx,
+        ).model;
+        const chosen = Editor.update(
+          ready,
+          Editor.Message.SelectedContact({ contactId: sampleContact.id }),
+          ctx,
+        );
+        expect(chosen.model).toBe(ready);
+        for (const click of [Editor.Message.ClickedSaveDraft(), Editor.Message.ClickedIssue()]) {
+          const attempt = Editor.update(ready, click, ctx);
+          expect(attempt.model.draftWrite).toBeNull();
+          expect(attempt.commands).toBeUndefined();
+        }
+        expect((await renderEditor(ready, ctx)).html).toMatch(disabledEditor);
+      }
       const retry = Editor.update(missing.model, Editor.Message.ClickedRetry(), ctx);
       const loaded = Editor.update(
         retry.model,

@@ -26,7 +26,7 @@ export function TemplateActionsProbe({
           const decoded = decodeTemplate(next);
           if (decoded !== null) setCurrentLoaded(decoded);
         },
-        reload: () => undefined,
+        conflict: () => undefined,
       },
       form: formRef.current,
       formRef,

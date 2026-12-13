@@ -1699,6 +1699,11 @@ const scheduleAfterEdit = (
 /** A re-read or queued edits from an earlier session hold this editor's writes. */
 const writesWait = (model: Model): boolean => model.rereading || model.waitForSync;
 
+const waitingForPendingDraft = (model: Model): boolean =>
+  model.route._tag === "DocumentNew" &&
+  model.route.from?._tag === "Pending" &&
+  Remote.dataOf(model.pendingDraft) === undefined;
+
 const canWriteDraft = (
   model: Model,
   intent: WriteIntent,
@@ -1706,6 +1711,7 @@ const canWriteDraft = (
 ): boolean => {
   const doc = model.savedDoc;
   return (
+    !waitingForPendingDraft(model) &&
     (sourceDocumentId(model.route) === null || Remote.dataOf(model.sourceDocument) !== undefined) &&
     (model.route._tag === "DocumentNew" || doc !== null) &&
     !model.createSynced &&
@@ -1937,7 +1943,9 @@ const draftOperation = (
 };
 
 const writeFreezesForm = (model: Model): boolean =>
-  model.submitting || (model.draftWrite !== null && model.draftWrite.intent !== "autosave");
+  waitingForPendingDraft(model) ||
+  model.submitting ||
+  (model.draftWrite !== null && model.draftWrite.intent !== "autosave");
 
 const changedDocumentFields = (
   before: DocumentView,

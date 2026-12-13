@@ -13,6 +13,7 @@ import {
   UiError,
 } from "@kvitbit/ui-port/api";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
@@ -54,7 +55,7 @@ interface TemplateActionContext {
   readonly setError: (message: string | null) => void;
   readonly setSaving: (saving: boolean) => void;
   readonly setActionBusy: (busy: boolean) => void;
-  readonly remote: Pick<RemoteHandle<TemplateView>, "set" | "reload">;
+  readonly remote: Pick<RemoteHandle<TemplateView>, "set"> & { readonly conflict: () => void };
 }
 
 const showFailure = (ctx: TemplateActionContext, error: UiError) =>
@@ -75,8 +76,8 @@ const finishUpdate = (ctx: TemplateActionContext, result: ApiResult<TemplateView
     return;
   }
   const view = describeError(result.error);
-  ctx.setError(ctx.i18n.text(view.text));
-  if (view.staleRevision) ctx.remote.reload();
+  if (view.staleRevision) ctx.remote.conflict();
+  else ctx.setError(ctx.i18n.text(view.text));
 };
 
 const createTemplate = Effect.fn("MobileTemplates.create")(function* (
@@ -252,17 +253,12 @@ const removeSchedule = Effect.fn("MobileTemplates.removeSchedule")(function* (
     ),
   );
   ctx.setActionBusy(false);
-  if (result._tag === "Err") {
-    showFailure(ctx, result.error);
-    return;
-  }
-  ctx.remote.set(result.value);
-  ctx.overlay.toast(t("common.toast.saved"));
+  finishUpdate(ctx, result);
 });
 
 const resumeSchedule = Effect.fn("MobileTemplates.resumeSchedule")(function* (
   ctx: TemplateActionContext,
-  templateId: TemplateId,
+  { templateId, loaded }: ExistingTemplate,
 ) {
   ctx.setActionBusy(true);
   const result = yield* Effect.promise(() =>
@@ -275,7 +271,17 @@ const resumeSchedule = Effect.fn("MobileTemplates.resumeSchedule")(function* (
     showFailure(ctx, result.error);
     return;
   }
-  ctx.remote.set(result.value);
+  // Resume has no If-Match. Only adopt its revision if it changed no editable fields.
+  const resumed = decodeTemplate(result.value);
+  const schedule = { ...loaded.schedule, paused: false, pausedReason: null, pausedError: null };
+  if (
+    resumed !== null &&
+    Equal.equals({ ...loaded, revision: resumed.revision, schedule }, resumed)
+  ) {
+    ctx.remote.set(result.value);
+  } else {
+    ctx.remote.conflict();
+  }
   ctx.overlay.toast(ctx.i18n.t("templates.runs.resumed"));
 });
 
@@ -351,18 +357,14 @@ const dispatchTemplateEdits = (
   },
 });
 
-const dispatchScheduleEdits = (
-  ctx: TemplateActionContext,
-  templateId: TemplateId | null,
-  existing: ExistingTemplate | null,
-) => ({
+const dispatchScheduleEdits = (ctx: TemplateActionContext, existing: ExistingTemplate | null) => ({
   removeSchedule: () => {
     if (existing === null) return;
     runFeatureEffect(removeSchedule(ctx, existing));
   },
   resumeSchedule: () => {
-    if (templateId === null) return;
-    runFeatureEffect(resumeSchedule(ctx, templateId));
+    if (existing === null) return;
+    runFeatureEffect(resumeSchedule(ctx, existing));
   },
 });
 
@@ -513,6 +515,10 @@ export function useTemplateActions({
 
   return {
     bannerError,
+    clearErrors: () => {
+      setError(null);
+      setFieldErrors({});
+    },
     saving,
     actionBusy,
     templateAutosave,
@@ -523,6 +529,6 @@ export function useTemplateActions({
       { owner, saving, form, templateId, existing, setFieldErrors },
       actionBusy,
     ),
-    ...dispatchScheduleEdits(ctx, templateId, existing),
+    ...dispatchScheduleEdits(ctx, existing),
   };
 }

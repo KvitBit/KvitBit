@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { Html, HtmlServer } from "@effect/ui/html";
 import { IsoDate, TemplateId } from "@kvitbit/domain";
 import { createSend, renderActions } from "@kvitbit/effect-ui-jsx/runtime";
+import { Api } from "@kvitbit/ui-port";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
@@ -77,6 +78,32 @@ describe("Templates & Recurring page (Screen 12)", () => {
   const listRoute: Templates.Route = { _tag: "Templates", ws: WS };
   const editRoute: Templates.Route = { _tag: "Template", ws: WS, id: TPL_ID, tab: "schedule" };
 
+  test("template and schedule reloads require server validation, including a failed reload retry", async () => {
+    const ctx = ctxFor({ route: editRoute, locale: "en" });
+    const { model } = Templates.init(editRoute, ctx);
+    for (const message of [
+      Templates.Message.ClickedReloadTemplateAutosave(),
+      Templates.Message.ClickedReloadScheduleAutosave(),
+      Templates.Message.ClickedRetry(),
+    ]) {
+      const reload = Templates.update(model, message, ctx);
+      const load = reload.commands?.[0];
+      if (load === undefined) throw new Error("Missing reload command");
+      const policies: string[] = [];
+      const reply = await runCommand({
+        commands: [load],
+        store: {
+          lookup: (request) => {
+            policies.push(request.policy ?? "cacheFirst");
+            return Effect.fail(Api.UiError.offline);
+          },
+        },
+      });
+      expect(policies).toEqual(["serverOnly"]);
+      expect(reply._tag).toBe("Failed");
+    }
+  });
+
   test("init loads templates list and localizes titles", () => {
     const ctxCs = ctxFor({ route: listRoute, locale: "cs" });
     const ctxEn = ctxFor({ route: listRoute, locale: "en" });
@@ -135,6 +162,7 @@ describe("Templates & Recurring page (Screen 12)", () => {
       ctx,
     );
     expect(stale.model.data._tag).toBe("Loading");
+    expect(stale.model.name).toBe(model.name);
 
     const loaded = Templates.update(
       stale.model,

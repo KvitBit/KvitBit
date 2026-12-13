@@ -40,6 +40,7 @@ import * as Arr from "effect/Array";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
+import * as Hash from "effect/Hash";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import * as Schema from "effect/Schema";
@@ -55,9 +56,10 @@ import {
   type WorkspaceDetail,
 } from "../page/settings/models";
 import { addressBookRoutes } from "./address-books";
+import { demoTemplates } from "./documents";
 import { type DemoRoute, status } from "./router";
 import { DEMO_USER, DEMO_WORKSPACE, demoId } from "./shell";
-import { taxProfileRoutes } from "./tax-profile";
+import { demoTaxDefaults, demoTaxProfile, taxProfileRoutes } from "./tax-profile";
 
 const wsId = WorkspaceId.make(DEMO_WORKSPACE.id);
 const ownerId = UserId.make(DEMO_USER.id);
@@ -422,6 +424,30 @@ const demoSeriesNumber = (pattern: string, counter: number) =>
     ),
     Arr.join(""),
   );
+
+const demoLookup = <A>(previous: string | null, value: A) => {
+  const tag = String(Hash.hash(value));
+  return previous === tag ? { _tag: "Current" } : { _tag: "Fresh", tag, value };
+};
+
+const lookupRoute: DemoRoute = {
+  method: "GET",
+  path: "/api/v1/workspaces/:workspaceId/lookups",
+  respond: ({ params, query }) => {
+    const workspaceId = params["workspaceId"] ?? "";
+    return {
+      workspace: demoLookup(query.get("workspace"), workspaceState),
+      series: demoLookup(query.get("series"), wire(Schema.Array(NumberingSeriesView), seriesState)),
+      bankAccounts: demoLookup(query.get("bankAccounts"), workspaceState.bankAccounts),
+      templates: demoLookup(query.get("templates"), demoTemplates()),
+      branding: demoLookup(query.get("branding"), wire(BrandingView, brandingView())),
+      taxDefaults: demoLookup(query.get("taxDefaults"), demoTaxDefaults(workspaceId)),
+      taxProfile: query.has("taxProfile")
+        ? demoLookup(query.get("taxProfile"), demoTaxProfile(workspaceId))
+        : undefined,
+    };
+  },
+};
 
 const workspaceSettingsRoutes: ReadonlyArray<DemoRoute> = [
   {
@@ -1007,6 +1033,7 @@ const sessionRoutes: ReadonlyArray<DemoRoute> = [
 export const routes: ReadonlyArray<DemoRoute> = [
   ...addressBookRoutes,
   ...taxProfileRoutes,
+  lookupRoute,
   ...workspaceSettingsRoutes,
   ...bankAccountRoutes,
   ...brandingRoutes,
