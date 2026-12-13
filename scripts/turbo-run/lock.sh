@@ -6,7 +6,7 @@ fd=$2
 requested=$3
 held=$4
 if flock -n "$fd"; then exit 0; fi
-printf 'Turbo waiting on %s\n' "$requested" >&2
+if [[ $requested == output-* ]]; then printf 'Turbo waiting on %s\n' "$requested" >&2; fi
 if [[ $held == : ]]; then exec flock -x "$fd"; fi
 
 # A nested invocation may add a lock out of order. Under a short-lived gate,

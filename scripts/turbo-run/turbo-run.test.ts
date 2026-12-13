@@ -327,6 +327,7 @@ describe.skipIf(Bun.which("flock") === null || Bun.which("bash") === null)(
       const restore = await joinPath(import.meta.dir, "restore.sh");
       await Bun.write(`${dir}/source/packages/ui/dist/new`, "new");
       await Bun.write(`${dir}/source/packages/ui/reports/file`, "report");
+      await Bun.write(`${dir}/source/packages/ui/summary.txt`, "summary");
       await Bun.write(`${dir}/dist/old`, "old");
       await Bun.write(`${dir}/reports`, "keep");
       await Bun.write(`${dir}/patterns`, "dist/**\0reports/file\0");
@@ -348,9 +349,11 @@ describe.skipIf(Bun.which("flock") === null || Bun.which("bash") === null)(
       await Bun.write(`${dir}/patterns`, "dist/**\0!dist/old\0");
       expect(await replay().exited).not.toBe(0);
       expect(await readFileText(`${dir}/dist/old`)).toBe("old");
-      await Bun.write(`${dir}/patterns`, "dist/**\0");
+      await Bun.write(`${dir}/patterns`, "dist/**\0summary.txt\0");
       expect(await replay().exited).toBe(0);
       expect(await readFileText(`${dir}/dist/new`)).toBe("new");
+      expect(await readFileText(`${dir}/summary.txt`)).toBe("summary");
+      expect(await readFileText(`${dir}/reports`)).toBe("keep");
       expect(await Bun.file(`${dir}/dist/old`).exists()).toBe(false);
     });
     test.each([false, true])(
@@ -414,6 +417,7 @@ exec turbo "$@"
       expect(await second.exited).toBe(0);
       expect(await readFileText(`${dir}/runs`)).toBe("start\nend\n");
       expect(await readFileText(`${dir}/mutations`)).toBe("ran\nran\n");
+      expect(await new Response(second.stdout).text()).not.toContain("Turbo waiting on task-");
     }, 75000);
     test("nested wrappers can restore an output locked by the parent", async () => {
       const { dir, spawn } = await fixture();
@@ -427,11 +431,17 @@ exec turbo "$@"
     }, 60000);
 
     test("a waiting wrapper can be cancelled before the producer finishes", async () => {
-      const { dir, spawn } = await fixture();
+      const { dir, shared, spawn } = await fixture();
+      const dry = spawn("one", "//#build", "//#other", "--dry=json");
+      const graph = parseDryRunJson(await new Response(dry.stdout).text());
+      expect(await dry.exited).toBe(0);
+      const [earlier, later] = [...(graph?.tasks ?? [])].sort((a, b) => (a.hash < b.hash ? -1 : 1));
+      if (earlier === undefined || later === undefined)
+        throw new Error("Missing fixture output hashes");
       await Bun.write(`${dir}/pause`, "");
-      const leader = spawn("one", "//#build");
-      await waitForFile(`${dir}/builds`);
-      const waiter = spawn("two", "//#build");
+      const leader = spawn("one", later.taskId);
+      await waitForFile(later.taskId === "//#build" ? `${dir}/builds` : `${dir}/others`);
+      const waiter = spawn("two", "//#build", "//#other");
       const decoder = new TextDecoder();
       let messages = "";
       for await (const chunk of waiter.stderr) {
@@ -439,8 +449,12 @@ exec turbo "$@"
         if (Str.includes(messages, "Turbo waiting on output-")) break;
       }
       expect(messages).toContain("Turbo waiting on output-");
+      const probe = () =>
+        Bun.spawn(["flock", "-n", `${shared}/${earlier.hash}.outputs.lock`, "true"]).exited;
+      expect(await probe()).toBe(1);
       waiter.kill("SIGTERM");
       expect(await waiter.exited).toBe(143);
+      expect(await probe()).toBe(0);
       expect(leader.exitCode).toBeNull();
       await Bun.write(`${dir}/finish`, "");
       expect(await leader.exited).toBe(0);
@@ -474,7 +488,7 @@ exec turbo "$@"
           if (mode === "workspace") {
             await Bun.write(`${dir}/${caller}/package.json`, encodeJson({ name: "sub" }));
           }
-          for (const file of ["output.txt", "other.txt"]) {
+          for (const file of ["dist/output.txt", "out/other.txt"]) {
             await Bun.write(`${dir}/${caller}/${file}`, "caller data");
           }
           if (mode !== "cwd" && mode !== "workspace") return spawn(clone, ...tasks);
@@ -514,7 +528,7 @@ exec turbo "$@"
         expect(await Promise.all([left.exited, right.exited])).toEqual([0, 0]);
         for (const clone of ["one", "two"]) {
           const caller = mode === "workspace" ? `${clone}/packages/sub` : ".";
-          for (const file of ["output.txt", "other.txt"]) {
+          for (const file of ["dist/output.txt", "out/other.txt"]) {
             expect(await readFileText(`${dir}/${caller}/${file}`)).toBe("caller data");
           }
           expect(await Bun.file(`${dir}/${clone}/dist/obsolete`).exists()).toBe(false);

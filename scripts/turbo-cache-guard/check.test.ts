@@ -52,7 +52,7 @@ const baseFixture = (): Record<string, string> => ({
     private: true,
     workspaces: ["packages/*"],
     scripts: {
-      test: "turbo run test:suite //#test:scripts",
+      test: "bun scripts/turbo-run.ts test:suite //#test:scripts",
       "test:scripts": "bun test scripts/demo",
       "formal:selftest": "bun formal/run-formal.ts --selftest",
       "formal:digests": "bun formal/run-formal.ts --check-digests",
@@ -444,6 +444,43 @@ describe("drift detection on synthetic fixtures", () => {
     expect(Arr.some(messages, (message) => Str.includes("blocked.model")(message))).toBe(false);
   });
 
+  test("checks tools under arbitrary names and requires explicit cache bypasses", async () => {
+    const dir = await makeTempRepo({
+      "package.json": json({
+        name: "fixture",
+        scripts: {
+          audit: "bun --cwd packages/core mutant-cafe --tsconfig tsconfig.json",
+          quality: "bun test src",
+          raw: "bunx turbo run build",
+          forced: "bun scripts/turbo-run.ts build --force",
+          "check:cached-tail": "bun scripts/turbo-run.ts build && bun run compile",
+          "check:allowed": "bun scripts/turbo-run.ts build && bun run clean",
+          "check:forward": "bun scripts/turbo-run.ts build -- --force",
+          "mutants:core": "bun --cwd packages/core mutant-cafe",
+          "audit:uncached": "bun test src",
+          compile: "tsc",
+          clean: "bun scripts/clean.ts",
+        },
+      }),
+      "turbo.json": json({
+        tasks: {
+          "//#compile": {},
+          "//#clean": { cache: false },
+          "//#mutants:core": { cache: false },
+        },
+      }),
+    });
+    const report = await checkScriptCachePolicy(dir).pipe(
+      Effect.provide(BunServices.layer),
+      Effect.runPromise,
+    );
+    expect(Arr.map(report.issues, (issue) => issue.message)).toEqual(
+      Arr.map(["audit", "quality", "raw", "forced", "check:cached-tail"], (name) =>
+        expect.stringContaining(`script "${name}" bypasses Turbo`),
+      ),
+    );
+  });
+
   test("enforces generic script-cache-policy without hardcoding script targets", async () => {
     const files = baseFixture();
     files["package.json"] = json({
@@ -454,7 +491,7 @@ describe("drift detection on synthetic fixtures", () => {
         test: "bun scripts/turbo-run.ts test:suite //#test:scripts",
         "test:scripts": "bun test scripts/demo",
         "verify:custom": "bun scripts/custom-check.ts",
-        "verify:tail": "turbo run //#test:scripts && bun test ./other.test.ts",
+        "verify:tail": "bun scripts/turbo-run.ts //#test:scripts && bun test ./other.test.ts",
         "verify:alias": "bun run verify:custom:uncached",
         "check:prefixed": "bun scripts/custom-check.ts && turbo run build",
         "verify:custom:uncached": "bun scripts/custom-check.ts",
