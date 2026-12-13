@@ -3,6 +3,8 @@ import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
 import { fromMobilePromise, runMobileEffect } from "../../runtime/request-intent";
 import { PlatformOperationFailed } from "../platform-effect";
+import { currentBinding } from "./capture-binding";
+import { legacyCapture } from "./capture-legacy";
 import { isCaptureEphemeral, registerCapturePurgeHook } from "./capture-session";
 import type { CaptureStorage } from "./capture-storage-port";
 
@@ -56,7 +58,7 @@ const save = Effect.fn("CaptureStorage.save")(function* (
   yield* fromMobilePromise(() => store.setItem(key, value));
 });
 
-export const captureStorage: CaptureStorage = {
+const legacy: CaptureStorage = {
   load: (scope) =>
     runMobileEffect(
       storage.pipe(
@@ -72,9 +74,19 @@ export const captureStorage: CaptureStorage = {
       if (locks.get(scope) === next) locks.delete(scope);
     });
     const next: ReturnType<typeof work> = runMobileEffect(
-      wait.pipe(Effect.andThen(fromMobilePromise(work)), Effect.ensuring(clear)),
+      wait.pipe(Effect.andThen(legacyCapture(fromMobilePromise(work))), Effect.ensuring(clear)),
     );
     locks.set(scope, next);
     return next;
   },
+};
+
+const selected = () => currentBinding()?.storage ?? legacy;
+export const captureStorage: CaptureStorage = {
+  get rows() {
+    return selected().rows;
+  },
+  load: (slot) => selected().load(slot),
+  save: (slot, value, previous) => selected().save(slot, value, previous),
+  lock: (slot, work) => selected().lock(slot, work),
 };

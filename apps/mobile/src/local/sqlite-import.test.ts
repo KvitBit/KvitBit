@@ -309,7 +309,7 @@ test("a sealed source cannot initialize a replacement database or downgrade a fu
       yield* source.mark("sealed");
       const missing = yield* upgradePersistence(a, source, locks).pipe(Effect.flip);
       expect(missing._tag).toBe("StorageVersionChanged");
-      yield* b`PRAGMA user_version=5`;
+      yield* b`PRAGMA user_version=6`;
       const future = yield* upgradePersistence(a, source, locks).pipe(Effect.flip);
       expect(future._tag).toBe("StorageVersionChanged");
       expect(values.has(`${base}:outbox`)).toBe(true);

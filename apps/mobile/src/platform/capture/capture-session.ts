@@ -8,12 +8,14 @@
  * - lost sessions persist `lostAt` once and sweep expired captures at
  *   `max(newestCaptureAt + 168 h, lostAt + 72 h)` with future-clock clamping.
  */
-import AsyncStorage from "@react-native-async-storage/async-storage";
+
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { fromMobilePromise, runMobileEffect } from "../../runtime/request-intent";
+import { captureStamps, currentBinding } from "./capture-binding";
+import { legacyCapture } from "./capture-legacy";
 
 const LOST_AT_KEY = "kvitbit.capture-lost-at";
 const NEWEST_AT_KEY = "kvitbit.capture-newest-at";
@@ -47,34 +49,51 @@ export const activeCaptureUserId = (): string | null => activeUserId;
 export const recordCaptureActivity = (now?: number): Promise<void> =>
   runMobileEffect(recordActivityEffect(now));
 
+const transition = <A, E>(work: Effect.Effect<A, E>) => {
+  const binding = currentBinding();
+  return binding === undefined
+    ? work.pipe(legacyCapture, runMobileEffect)
+    : binding.transition(() => runMobileEffect(work));
+};
+
 export const sweepCaptureRetention = (now?: number): Promise<boolean> =>
-  runMobileEffect(sweepRetentionEffect(now));
+  transition(sweepRetentionEffect(now));
 
 export const onCaptureSessionActivate = (input: {
   readonly userId: string;
   readonly ephemeral?: boolean;
   readonly now?: number;
-}): Promise<void> => runMobileEffect(activateEffect(input));
+}): Promise<void> => transition(activateEffect(input));
 
 export const onCaptureSessionSignOut = (now?: number): Promise<void> =>
-  runMobileEffect(signOutEffect(now));
+  transition(signOutEffect(now));
 
 export const onCaptureSessionLost = (now?: number): Promise<void> =>
-  runMobileEffect(sessionLostEffect(now));
+  transition(sessionLostEffect(now));
 
-const readStamp = (key: string) =>
-  fromMobilePromise(() => AsyncStorage.getItem(key)).pipe(
+// A failed SQLite read must not shorten retention by hiding the newest capture.
+const readStamp = (key: string) => {
+  const read = fromMobilePromise(() => captureStamps().getItem(key)).pipe(
     Effect.map((raw) => (raw === null ? Option.none<number>() : decodeStamp(raw))),
-    Effect.orElseSucceed(() => Option.none<number>()),
   );
+  return currentBinding() === undefined
+    ? read.pipe(Effect.orElseSucceed(() => Option.none<number>()))
+    : read;
+};
+
+const changeStamp = (work: () => Promise<void>) => {
+  const change = fromMobilePromise(work);
+  return currentBinding() === undefined ? Effect.ignore(change) : change;
+};
 
 const writeStamp = (key: string, stamp: number) =>
-  fromMobilePromise(() => AsyncStorage.setItem(key, String(stamp))).pipe(Effect.ignore);
+  changeStamp(() => captureStamps().setItem(key, String(stamp)));
 
-const clearStamp = (key: string) =>
-  fromMobilePromise(() => AsyncStorage.removeItem(key)).pipe(Effect.ignore);
+const clearStamp = (key: string) => changeStamp(() => captureStamps().removeItem(key));
 
 const runPurgeAll = Effect.gen(function* () {
+  const binding = currentBinding();
+  if (binding !== undefined) yield* fromMobilePromise(() => binding.retire(null, false));
   for (const hook of hooks) {
     yield* fromMobilePromise(hook.purgeAll).pipe(Effect.ignore);
   }
@@ -125,6 +144,9 @@ const activateEffect = Effect.fn("CaptureSession.activate")(function* (input: {
     sessionLostAt = null;
     yield* clearStamp(LOST_AT_KEY);
   }
+  const binding = currentBinding();
+  if (binding !== undefined)
+    yield* fromMobilePromise(() => binding.retire(input.userId, ephemeralMode));
   activeUserId = input.userId;
   for (const hook of hooks) {
     if (hook.purgeOtherUsers !== undefined) {

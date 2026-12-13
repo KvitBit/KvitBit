@@ -300,6 +300,10 @@ test("v2 cache survives migration, wipes independently and rejects retired handl
       const plan = CachePlanner.planRecord("contacts", "contact", 1, { name: "Sample" }, 1);
       yield* previous.commitCache(plan);
       // Reconstruct the cache-only schema from the version preceding the outbox.
+      yield* a`DROP TABLE capture_file`;
+      yield* a`DROP TABLE capture_job`;
+      yield* a`DROP TABLE capture_value`;
+      yield* a`DROP TABLE capture_import`;
       yield* a`DROP TABLE local_import`;
       yield* a`DROP TRIGGER start_session`;
       yield* a`DROP TABLE local_intent`;
