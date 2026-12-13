@@ -409,6 +409,8 @@ Commit verification and digest updates separately from product fixes.
 
 ## Coverage record
 
+- At `a6f0be1d5` the cache and session models and replays remain in sync at the [base bounds](#bounds). Eviction and retry still clear server snapshots. Session wipes are unchanged. Outside TLC, a quota regression lost the saved payment amount before the fix. Lookup and saved-view tests now check draft retention alongside denied reads, including cleanup by another tab.
+
 - At `2b28e1569` all nine checks remain in sync at the [base bounds](#bounds) after merging resumable backfill. A feed rebuild reports incomplete coverage and resets server rows and indexes while retaining unsubmitted payment fields. The PWA backfill test timed out without key cursor support in its IndexedDB fake and passed after the fake implemented it. Adapter behavior remains outside TLC.
 
 - At `aaaabc5af` the models, mutants and replays remain in sync at the [base bounds](#bounds) after integrating queued expense edits. Payment removals verify the parent on the server and use the same aggregate guard as payment recording. Regression tests cover the dependency checks and draft retention outside TLC.
