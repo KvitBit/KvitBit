@@ -54,7 +54,12 @@ export function usePushDevices(loaded: ReadonlyArray<PushDeviceView>) {
       forkFeatureEffect(
         Effect.gen(function* () {
           const result = yield* Effect.promise(() =>
-            api.run((client) => client.notifications.revokePushDevice({ params: { id } })),
+            api.run((client) =>
+              client.notifications.revokePushDevice({
+                headers: { "x-kvitbit-push-intent": "user" },
+                params: { id },
+              }),
+            ),
           );
           if (result._tag !== "Ok") return fail(result.error);
           yield* enrollment.forget(id);

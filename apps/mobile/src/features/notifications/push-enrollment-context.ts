@@ -115,7 +115,7 @@ export function useEnrollment({
   }, [update]);
 
   const register = useCallback(
-    (token: string) => registerToken({ token, api, session, update }),
+    (token: string, intent?: "user") => registerToken({ token, intent, api, session, update }),
     [api, session, update],
   );
 
@@ -163,16 +163,19 @@ const registerToken = Effect.fn("MobilePush.register")(function* ({
   api,
   session,
   token,
+  intent,
   update,
 }: {
   readonly api: ApiRunner;
   readonly session: EnrollmentSession;
   readonly token: string;
+  readonly intent: "user" | undefined;
   readonly update: (next: Partial<EnrollmentState>) => void;
 }) {
   const result = yield* Effect.promise(() =>
     api.run((client) =>
       client.notifications.registerPushDevice({
+        headers: intent === "user" ? { "x-kvitbit-push-intent": "user" } : {},
         payload: { platform: "android_fcm", token, deviceLabel: "Android" },
       }),
     ),
@@ -273,7 +276,7 @@ const retireDevice = Effect.fn("MobilePush.retire")(function* ({
   readonly update: UpdateEnrollment;
 }) {
   const result = yield* Effect.promise(() =>
-    api.run((client) => client.notifications.revokePushDevice({ params: { id } })),
+    api.run((client) => client.notifications.revokePushDevice({ headers: {}, params: { id } })),
   );
   if (result._tag === "Ok" || result.error._tag === "NotFound") {
     yield* forgetDevice({ id, session, update });
@@ -320,7 +323,7 @@ function startEnrollment({
 }: {
   readonly api: ApiRunner;
   readonly push: NativePush;
-  readonly register: (token: string) => Effect.Effect<void>;
+  readonly register: (token: string, intent: "user") => Effect.Effect<void>;
   readonly session: EnrollmentSession;
   readonly update: UpdateEnrollment;
   readonly nativeError: () => void;
@@ -333,7 +336,7 @@ function startEnrollment({
     update({ permission });
     if (permission !== "granted") return;
     const token = yield* push.getToken;
-    yield* register(token);
+    yield* register(token, "user");
   });
   forkEnrollment(
     session,
@@ -394,7 +397,9 @@ const revokeCurrentDevice = Effect.fn("MobilePush.revokeCurrent")(function* ({
     Option.getOrUndefined(Schema.decodeUnknownOption(PushDeviceId)(rawStored));
   if (stored !== undefined) {
     yield* Effect.promise(() =>
-      api.run((client) => client.notifications.revokePushDevice({ params: { id: stored } })),
+      api.run((client) =>
+        client.notifications.revokePushDevice({ headers: {}, params: { id: stored } }),
+      ),
     ).pipe(Effect.timeoutOption(SIGN_OUT_REVOKE_TIMEOUT), Effect.ignore);
   }
   yield* clearLocalEnrollment({ session, update });

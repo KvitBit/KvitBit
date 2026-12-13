@@ -194,14 +194,16 @@ export const makeWorkspaceAuth = (sql: SqlClient.SqlClient) =>
   Effect.fn("makeWorkspaceAuth")(function* (
     config: AuthConfig,
     databaseHooks: NonNullable<BetterAuthOptions["databaseHooks"]>,
+    hooks: NonNullable<BetterAuthOptions["hooks"]>,
   ) {
     const runAuthEffect = yield* makeAuthEffectRunner;
     const options = workspaceAuthOptions(config, runAuthEffect);
     yield* configureWorkspaceProvider(options, config.oauthConsentPage, runAuthEffect);
     const serverOptions: WorkspaceAuthOptions &
-      Pick<BetterAuthOptions, "databaseHooks" | "logger" | "onAPIError"> = {
+      Pick<BetterAuthOptions, "databaseHooks" | "hooks" | "logger" | "onAPIError"> = {
       ...options,
       databaseHooks,
+      hooks,
       logger: { disabled: true },
       onAPIError: { throw: true },
       database: (initOptions) =>

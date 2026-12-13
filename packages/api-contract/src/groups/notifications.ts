@@ -265,6 +265,7 @@ export class NotificationsGroup extends HttpApiGroup.make("notifications")
   )
   .add(
     HttpApiEndpoint.post("registerPushDevice", "/account/push-devices", {
+      headers: { "x-kvitbit-push-intent": Schema.optionalKey(Schema.Literal("user")) },
       payload: PushDeviceRegistration,
       success: PushDeviceView,
       error: [Invalid.schema, ...Errors],
@@ -272,6 +273,7 @@ export class NotificationsGroup extends HttpApiGroup.make("notifications")
   )
   .add(
     HttpApiEndpoint.delete("revokePushDevice", "/account/push-devices/:id", {
+      headers: { "x-kvitbit-push-intent": Schema.optionalKey(Schema.Literal("user")) },
       params: { id: PushDeviceId },
       success: NoContent,
       error: [NotFound.schema, ...Errors],
