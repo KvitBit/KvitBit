@@ -1,5 +1,5 @@
-import { entityTag, PaymentTarget, PreconditionFailed } from "@kvitbit/api-contract";
-import { NotFound, WorkspaceId } from "@kvitbit/domain/contract";
+import { entityTag, PreconditionFailed } from "@kvitbit/api-contract";
+import { DocumentId, ExpenseId, NotFound, WorkspaceId } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -27,7 +27,10 @@ const field = (value: OnlineCall["request"], key: string): OnlineCall["request"]
 const removal = Schema.decodeUnknownOption(
   Schema.Struct({
     params: Schema.Struct({ workspaceId: WorkspaceId, paymentId: Schema.String }),
-    target: PaymentTarget,
+    parent: Schema.Union([
+      Schema.Struct({ documentId: DocumentId }),
+      Schema.Struct({ expenseId: ExpenseId }),
+    ]),
   }),
 );
 
@@ -41,16 +44,16 @@ const removalDocument = Effect.fn("LocalEngine.removalDocument")(function* (
   if (Option.isNone(request)) return yield* Effect.fail(UiError.unexpected());
   const {
     params: { workspaceId, paymentId },
-    target,
+    parent,
   } = request.value;
   const payments = yield* (
-    "document" in target
-      ? client.payments.listForDocument({ params: { workspaceId, documentId: target.document } })
-      : client.payments.listForExpense({ params: { workspaceId, expenseId: target.expense } })
+    "documentId" in parent
+      ? client.payments.listForDocument({ params: { workspaceId, documentId: parent.documentId } })
+      : client.payments.listForExpense({ params: { workspaceId, expenseId: parent.expenseId } })
   ).pipe(Effect.mapError(toUiError));
   if (!Arr.some(payments, (payment) => field(payment, "id") === paymentId))
     return yield* NotFound.make({ entity: "Payment", id: paymentId });
-  return "document" in target ? target.document : null;
+  return "documentId" in parent ? parent.documentId : null;
 });
 
 const documentOf = (call: OnlineCall) => {

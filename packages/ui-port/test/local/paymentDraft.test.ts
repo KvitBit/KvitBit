@@ -178,7 +178,7 @@ test("explicit confirmation requires current membership, revision and drained de
           method: "POST",
           request: {
             params: { workspaceId: WS, paymentId: "p-1" },
-            target: { document },
+            parent: { documentId: document },
             payload: { reason: "error" },
           },
         });
@@ -192,13 +192,42 @@ test("explicit confirmation requires current membership, revision and drained de
         method: "POST",
         request: {
           params: { workspaceId: WS, paymentId: "p-1" },
-          target: { expense: WS2 },
+          parent: { expenseId: WS2 },
           payload: { reason: "error" },
         },
       });
       yield* expenseRemoval;
+      server.up = false;
+      const edit = yield* tab.store.write("expenses.edit", {
+        workspaceId: WS,
+        expenseId: WS2,
+        expectedRevision: 1,
+        payload: { note: "Pending" },
+      });
+      expect(edit._tag).toBe("Queued");
+      server.up = true;
+      const blockedExpense = yield* Effect.flip(expenseRemoval);
+      expect(blockedExpense).toMatchObject({ _tag: "PendingSync" });
+      const blockedPayment = yield* Effect.flip(
+        guardConfirmation(engine, {
+          ...payment,
+          request: { ...payment.request, payload: { target: { expense: WS2 } } },
+        }),
+      );
+      expect(blockedPayment).toMatchObject({ _tag: "PendingSync" });
       livePayments.length = 0;
-      const missingExpensePayment = yield* Effect.flip(expenseRemoval);
+      const missingExpensePayment = yield* Effect.flip(
+        guardConfirmation(engine, {
+          group: "payments",
+          endpoint: "remove",
+          method: "POST",
+          request: {
+            params: { workspaceId: WS, paymentId: "p-1" },
+            parent: { expenseId: WS },
+            payload: { reason: "error" },
+          },
+        }),
+      );
       expect(missingExpensePayment).toMatchObject({ _tag: "NotFound", entity: "Payment" });
       const mismatched = yield* Effect.flip(remove(WS));
       expect(mismatched).toMatchObject({ _tag: "NotFound", entity: "Payment" });

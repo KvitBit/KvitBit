@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   CachePlanner,
   emptyPlan,
-  type Intent,
+  Intent,
   KeyValue,
   LocalCoordination,
   LocalPersistence,
@@ -120,6 +120,65 @@ describe("mobile local adapters", () => {
         expect(a2).toEqual(Option.none());
         expect(s2).toEqual(Option.some("789"));
       }).pipe(Effect.provide(nativeKeyValueLayer)),
+    );
+  });
+
+  test("native storage reopens a queued expense followed by its edit", async () => {
+    const scope = { _tag: "Workspace", userId: "restore", workspaceId: "records" } as const;
+    const create: Intent = {
+      id: "record",
+      kind: "expenses.record",
+      scope,
+      aggregate: "pending:record",
+      target: null,
+      requestKey: "original",
+      expectedRevision: null,
+      payload: { status: "incomplete" },
+      attempts: 0,
+      firstSentAt: null,
+      createdAt: 1,
+      seq: 1,
+      state: { _tag: "Queued" },
+    };
+    const edit: Intent = {
+      ...create,
+      kind: "expenses.edit",
+      id: "edit",
+      requestKey: "next",
+      seq: 2,
+      target: { _tag: "Pending", intentId: create.id },
+      payload: { note: "Second" },
+    };
+    const open = Effect.flatMap(LocalPersistence, (p) => p.open(scope));
+    // Previous installations wrote a bare array of intents.
+    await AsyncStorage.setItem(
+      "kvitbit-native:scope:restore:records:outbox",
+      await Effect.runPromise(
+        Intent.pipe(Schema.Array, Schema.fromJsonString, Schema.encodeEffect)([create]),
+      ),
+    );
+    const confirmation = {
+      intentId: "earlier",
+      collection: "expenses",
+      id: "server",
+      revision: 2,
+    } as const;
+    const save = Effect.flatMap(open, (storage) =>
+      storage.updateOutbox((rows) => [[...rows, edit], undefined, [confirmation]]),
+    );
+    await Effect.runPromise(save.pipe(Effect.provide(nativePersistenceLayer)));
+    const read = Effect.flatMap(open, (storage) => storage.readOutbox);
+    const restored = await Effect.runPromise(read.pipe(Effect.provide(nativePersistenceLayer)));
+    expect(restored).toEqual([create, edit]);
+    const confirmations = Effect.flatMap(open, (storage) => storage.readConfirmations);
+    expect(
+      await Effect.runPromise(confirmations.pipe(Effect.provide(nativePersistenceLayer))),
+    ).toEqual([confirmation]);
+    await Effect.runPromise(
+      LocalPersistence.pipe(
+        Effect.flatMap((p) => p.drop(scope)),
+        Effect.provide(nativePersistenceLayer),
+      ),
     );
   });
 

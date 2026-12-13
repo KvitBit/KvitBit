@@ -13,18 +13,45 @@ import * as Ref from "effect/Ref";
 import { UiError } from "../../api/errors";
 import { CachePlanner } from "../cache";
 import { type IntentOutcome, OutboxReducer, type SettleEffect } from "../outbox";
-import type { LockOutcome, ScopeStorage, SendResult } from "../ports";
-import { databaseName, type Intent, type StorageScope } from "../schema";
+import type { LockOutcome, RecordConfirmations, ScopeStorage, SendResult } from "../ports";
+import { databaseName, type Intent, isCreateKind, type StorageScope } from "../schema";
 import { INTENT_SPECS } from "../specs";
 import { isGettable } from "./codecs";
 import { type Engine, EngineContext } from "./context";
 import { Lookups } from "./lookups";
+import { Revoke } from "./revoke";
 import { type Dispatch, Sync } from "./sync";
 
 const { cursorBefore, guardCache, openStorage, publish, tagRead } = EngineContext;
 
 /** Bounds one drain so a misbehaving server cannot pin the lock forever. */
 const MAX_STEPS = 200;
+
+// A peer may still be editing the row. Never persist the response body or broadcast identifiers.
+const confirmedRecords = (
+  current: RecordConfirmations,
+  intent: Intent,
+  outcome: IntentOutcome,
+): RecordConfirmations | undefined => {
+  const collection = INTENT_SPECS[intent.kind].collection;
+  if (
+    (collection !== "priceListItems" && collection !== "expenses") ||
+    outcome._tag !== "Confirmed" ||
+    outcome.reply.revision === null
+  )
+    return;
+  const { id, revision } = outcome.reply;
+  const acknowledgement: RecordConfirmations[number] = {
+    collection,
+    intentId: intent.id,
+    id,
+    revision,
+  };
+  const createIntentId = isCreateKind(intent.kind) ? intent.id : intent.createIntentId;
+  const entry =
+    createIntentId === undefined ? acknowledgement : { ...acknowledgement, createIntentId };
+  return [...current.slice(-199), entry];
+};
 
 export interface Drained {
   readonly intentId: string;
@@ -158,15 +185,19 @@ const requeued = (intent: Intent) => {
 // Activation can start while reading the checkpoint. Recheck the picked scope
 // and capture the session together, releasing the permit before network I/O.
 const prepareSend = Effect.fn("LocalEngine.prepareSend")(
-  function* (engine: Engine, scope: StorageScope, storage: ScopeStorage, intent: Intent) {
+  function* (engine: Engine, scope: StorageScope, intent: Intent) {
     const dispatch = yield* Sync.dispatch(engine, scope);
+    // Connectivity can change during the pick, and the session can end during the probe.
     if (
+      (yield* engine.coordination.online) &&
       (yield* Sync.stillCurrent(engine, dispatch)) &&
-      (yield* EngineContext.mayCache(engine, scope))
+      (yield* EngineContext.mayCache(engine, scope)) &&
+      !(yield* Ref.get(engine.paused))
     )
       return dispatch;
-    yield* storage.updateOutbox(
-      (rows) => [OutboxReducer.cancelBegin(rows, intent), undefined] as const,
+    // Sign-out may already have dropped the database. Only undo a retained pick.
+    yield* Revoke.withListed(engine, scope, (storage) =>
+      storage.updateOutbox((rows) => [OutboxReducer.cancelBegin(rows, intent), undefined] as const),
     );
     yield* publish(engine, { _tag: "Outbox", scope });
     return null;
@@ -183,7 +214,7 @@ const step = Effect.fn("LocalEngine.step")(function* (
   yield* publish(engine, { _tag: "Outbox", scope });
   const targetId = intent.target?._tag === "Server" ? intent.target.id : null;
   const sentAt = yield* cursorBefore(scope, storage);
-  const dispatch = yield* prepareSend(engine, scope, storage, intent);
+  const dispatch = yield* prepareSend(engine, scope, intent);
   if (dispatch === null) return requeued(intent);
   const sent = yield* boundedSend(engine, intent, targetId, dispatch);
   const finish = settleSend(engine, storage, intent, sentAt, dispatch, sent);
@@ -208,9 +239,13 @@ const settleSend = Effect.fn("LocalEngine.settleSend")(function* (
       return yield* storage.updateOutbox((rows) => [OutboxReducer.recover(rows), null] as const);
     }
     const now = yield* engine.clock.now;
-    return yield* storage.updateOutbox((rows) => {
+    return yield* storage.updateOutbox((rows, confirmations) => {
       const result = OutboxReducer.settle(rows, intent.id, sent.reply, now);
-      return [result.outbox, result] as const;
+      return [
+        result.outbox,
+        result,
+        confirmedRecords(confirmations, intent, result.outcome),
+      ] as const;
     });
   });
   const settled = yield* denied(sent)
@@ -255,6 +290,8 @@ const drainHeld = Effect.fn("LocalEngine.drainHeld")(function* (
   const results: Array<Drained> = [];
   for (let i = 0; i < MAX_STEPS; i++) {
     if (!(yield* mayDrain(engine, scope))) break;
+    // Activation and manual drains can run offline. Picking starts the replay window.
+    if (!(yield* engine.coordination.online)) break;
     const picked = yield* pick(engine, storage);
     if (Option.isNone(picked)) break;
     const { drained, halt } = yield* step(engine, scope, storage, picked.value);

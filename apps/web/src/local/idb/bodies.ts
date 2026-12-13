@@ -5,7 +5,14 @@
  * nowhere else.
  */
 
-import { CachedList, CachedRecord, Checkpoint, Intent } from "@kvitbit/ui-port/local";
+import {
+  CachedList,
+  CachedRecord,
+  Checkpoint,
+  Intent,
+  type OutboxUpdate,
+  RecordConfirmations,
+} from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
@@ -52,17 +59,35 @@ const withIntents =
 
 const readOutbox: TxBody<ReadonlyArray<Intent>> = withIntents((_, intents) => intents);
 
-/** Runs the pure reducer on the current rows and replaces them, in the same transaction. */
-const updateOutbox = <A>(
-  f: (current: ReadonlyArray<Intent>) => readonly [ReadonlyArray<Intent>, A],
-): TxBody<A> =>
-  withIntents((store, current) => {
-    const [next, result] = f(current);
-    const kept = new Set(Arr.map(next, (intent) => intent.id));
-    for (const intent of current) if (!kept.has(intent.id)) store.delete(intent.id);
-    for (const intent of next) store.put(intent);
-    return result;
-  });
+// Keep acknowledgements across cache wipes but drop them with this scope.
+const confirmationKey = "recordConfirmations";
+const readConfirmations: TxBody<RecordConfirmations> = (tx, settle) => {
+  const request = tx.objectStore(STORES.retention).get(confirmationKey);
+  request.onsuccess = () =>
+    settle.ok(
+      Option.getOrElse(Schema.decodeUnknownOption(RecordConfirmations)(request.result), () => []),
+    );
+};
+
+/** Publish a confirmation and remove the intent in the same strict transaction. */
+const updateOutbox =
+  <A>(f: OutboxUpdate<A>): TxBody<A> =>
+  (tx, settle) => {
+    readConfirmations(tx, {
+      ...settle,
+      ok: (confirmed) => {
+        withIntents((store, current) => {
+          const [next, result, confirmations] = f(current, confirmed);
+          if (confirmations !== undefined)
+            tx.objectStore(STORES.retention).put(confirmations, confirmationKey);
+          const kept = new Set(Arr.map(next, (intent) => intent.id));
+          for (const intent of current) if (!kept.has(intent.id)) store.delete(intent.id);
+          for (const intent of next) store.put(intent);
+          return result;
+        })(tx, settle);
+      },
+    });
+  };
 
 /** An undecodable stamp reads as absent: the next lost-session boot stamps it again. */
 const readLostAt = readOne(STORES.retention, LOST_AT_KEY, LostAt);
@@ -119,7 +144,7 @@ export const OUTBOX_READ = {
   durability: "default",
 } as const;
 export const OUTBOX_WRITE = {
-  stores: [STORES.outbox],
+  stores: [STORES.outbox, STORES.retention],
   mode: "readwrite",
   durability: "strict",
 } as const;
@@ -141,6 +166,7 @@ export const Bodies = {
   readList,
   readCheckpoint,
   readOutbox,
+  readConfirmations,
   updateOutbox,
   resetFeed,
   wipeCache,

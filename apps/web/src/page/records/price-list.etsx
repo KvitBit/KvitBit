@@ -15,18 +15,18 @@ import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
 import { Format } from "@kvitbit/ui-port";
 import { Autosave, type AutosaveInput } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
+import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
-import { cachedList, Failure, request } from "../../app/api";
+import { cachedList, Failure, queuedWrite, request, type WriteHandlers } from "../../app/api";
 import {
   AutosaveModel,
   AutosaveOutcome,
   autosaveCommands,
   autosaveFailure,
-  autosaveGate,
 } from "../../app/autosave";
 import { AutosaveStatus } from "../../app/autosave-view.etsx";
 import type { PageCommand } from "../../app/commands";
@@ -39,6 +39,7 @@ import {
   type PageReturn,
   RouteCases,
 } from "../../app/page";
+import { pendingLabels } from "../../app/pending";
 import * as Remote from "../../app/remote";
 import { BrowserRoutes } from "../../app/routing";
 import type { Markup } from "../../ui/html";
@@ -55,6 +56,7 @@ import {
   EmptyState,
   Page,
   PageHeader,
+  PendingBadge,
   SearchInput,
   SelectField,
   type SkeletonHeader,
@@ -64,6 +66,15 @@ import {
   TextField,
 } from "../../ui/kit.etsx";
 import { cn, ui } from "../../ui/styles";
+import {
+  adoptReplay,
+  PendingRecord,
+  pendingRecords,
+  pendingRows,
+  Replay,
+  recordRef,
+  replayCommands,
+} from "./pending-records";
 import {
   apiCommand,
   CURRENCY_SELECT_OPTIONS,
@@ -197,6 +208,7 @@ export const Model = Schema.Struct({
   route: Route,
   search: Schema.String,
   includeArchived: Schema.Boolean,
+  pending: Schema.Array(PendingRecord),
   items: PriceListItemRecord.pipe(Schema.Array, Remote.remoteSchema),
   editor: Schema.NullOr(EditorDraft),
   confirmArchive: Schema.NullOr(PriceListItemRecord),
@@ -209,6 +221,9 @@ export const Message = UiSchema.TaggedEnum({
   ValidatedItems: { seq: Schema.Int, items: Schema.Array(PriceListItemRecord) },
   FailedItems: { seq: Schema.Int, failure: Failure },
   CacheChanged: {},
+  PendingChanged: { pending: Schema.Array(PendingRecord) },
+  EditPending: { id: Schema.String },
+  QueuedItem: {},
   ChangedSearch: { value: Schema.String },
   SubmittedSearch: {},
   ClearedSearch: {},
@@ -226,8 +241,9 @@ export const Message = UiSchema.TaggedEnum({
   FailedSave: { failure: Failure },
   AutosaveDue: { seq: Schema.Int },
   BlurredEditor: {},
-  AutosaveConfirmed: { seq: Schema.Int, item: PriceListItemRecord },
-  AutosaveSettled: { seq: Schema.Int, outcome: AutosaveOutcome },
+  Replayed: { replay: Schema.NullOr(Replay) },
+  AutosaveConfirmed: { editorKey: Schema.String, seq: Schema.Int, item: PriceListItemRecord },
+  AutosaveSettled: { editorKey: Schema.String, seq: Schema.Int, outcome: AutosaveOutcome },
   ClickedRetryAutosave: {},
   ClickedReloadAutosave: {},
   RequestedArchive: { item: PriceListItemRecord },
@@ -268,39 +284,67 @@ const loadItemsCommand = (
     ),
   );
 
-const saveItemCommand = (workspaceId: string, draft: EditorDraft): PageCommand<Message> => {
-  const parsedPrice = parseUserDecimal(draft.unitPrice) ?? 0;
+const writeItem = (ws: string, draft: EditorDraft, seq?: number) => {
+  const workspaceId = WorkspaceId.make(ws);
   const payload = PriceListItemInput.make({
     name: Str.trim(draft.name),
-    description: Str.trim(draft.description) === "" ? null : Str.trim(draft.description),
-    unit: Str.trim(draft.unit) === "" ? null : Str.trim(draft.unit),
-    unitPrice: String(parsedPrice),
+    description: Str.trim(draft.description) || null,
+    unit: Str.trim(draft.unit) || null,
+    unitPrice: String(parseUserDecimal(draft.unitPrice) ?? 0),
     currency: CurrencyCode.make(draft.currency),
     vat: draft.vat === "" ? null : draft.vat,
   });
-
+  const handlers = {
+    confirmed: (raw) =>
+      seq === undefined
+        ? Message.SavedItem({ item: normalizePriceListItem(raw) })
+        : Message.AutosaveConfirmed({
+            editorKey: draft.idempotencyKey,
+            seq,
+            item: normalizePriceListItem(raw),
+          }),
+    queued: (edit) =>
+      seq === undefined
+        ? Message.QueuedItem()
+        : Message.AutosaveSettled({
+            editorKey: draft.idempotencyKey,
+            seq,
+            outcome: { _tag: "Queued", intentId: edit.intentId },
+          }),
+    failed: (failure) =>
+      seq === undefined
+        ? Message.FailedSave({ failure })
+        : Message.AutosaveSettled({
+            editorKey: draft.idempotencyKey,
+            seq,
+            outcome: autosaveFailure(failure),
+          }),
+  } satisfies WriteHandlers<"priceList.create", Message>;
   return apiCommand(
     Message,
-    "PriceList.SaveItem",
-    request(
-      (client) =>
-        draft.id === null
-          ? client.priceList.create({
-              params: { workspaceId: WorkspaceId.make(workspaceId) },
-              headers: { "idempotency-key": draft.idempotencyKey },
-              payload,
-            })
-          : client.priceList.update({
-              params: {
-                workspaceId: WorkspaceId.make(workspaceId),
-                itemId: PriceListItemId.make(draft.id),
+    seq === undefined ? "PriceList.SaveItem" : "PriceList.AutosaveItem",
+    draft.id === null
+      ? queuedWrite<"priceList.create", Message>(
+          "priceList.create",
+          { workspaceId, payload, requestKey: draft.idempotencyKey },
+          handlers,
+        )
+      : recordRef({ workspaceId, editor: draft, id: draft.id }).pipe(
+          Effect.flatMap((target) =>
+            queuedWrite<"priceList.update", Message>(
+              "priceList.update",
+              {
+                workspaceId,
+                payload,
+                itemId: target.id,
+                expectedRevision: target.revision,
+                resolvedCreateId: target.resolvedCreateId,
+                afterIntentId: draft.autosave.sessionIntents.at(-1),
               },
-              headers: { "if-match": `"${draft.revision ?? 1}"` },
-              payload,
-            }),
-      (raw): Message => Message.SavedItem({ item: normalizePriceListItem(raw) }),
-      (failure): Message => Message.FailedSave({ failure }),
-    ),
+              handlers,
+            ),
+          ),
+        ),
   );
 };
 
@@ -321,50 +365,15 @@ const archiveItemCommand = (workspaceId: string, itemId: string): PageCommand<Me
     ),
   );
 
-const autosaveItemCommand = (
-  workspaceId: string,
-  draft: EditorDraft,
-  seq: number,
-): PageCommand<Message> => {
-  const unitPrice = String(parseUserDecimal(draft.unitPrice) ?? 0);
-  const payload = PriceListItemInput.make({
-    name: Str.trim(draft.name),
-    description: Str.trim(draft.description) || null,
-    unit: Str.trim(draft.unit) || null,
-    unitPrice,
-    currency: CurrencyCode.make(draft.currency),
-    vat: draft.vat === "" ? null : draft.vat,
-  });
-  return apiCommand(
-    Message,
-    "PriceList.AutosaveItem",
-    request(
-      (client) =>
-        client.priceList.update({
-          params: {
-            workspaceId: WorkspaceId.make(workspaceId),
-            itemId: PriceListItemId.make(draft.id ?? ""),
-          },
-          headers: { "if-match": `"${draft.revision ?? 1}"` },
-          payload,
-        }),
-      (raw): Message => Message.AutosaveConfirmed({ seq, item: normalizePriceListItem(raw) }),
-      (failure): Message => Message.AutosaveSettled({ seq, outcome: autosaveFailure(failure) }),
-    ),
-  );
-};
-
-const priceListGate = (draft: EditorDraft) =>
-  autosaveGate({
-    valid: Str.trim(draft.name) !== "" && parseUserDecimal(draft.unitPrice) !== null,
-    pending: [],
-    target: { _tag: "Kinds", kinds: [] },
-  });
+const priceListGate = (draft: EditorDraft, pending: Model["pending"]) => ({
+  valid: Str.trim(draft.name) !== "" && parseUserDecimal(draft.unitPrice) !== null,
+  pending: pendingRows({ pending, id: draft.id }),
+});
 
 const priceListAutosaveRun = (wsId: string, draft: EditorDraft) => ({
   timer: "PriceListAutosaveDebounce",
   due: (seq: number): Message => Message.AutosaveDue({ seq }),
-  write: (seq: number): PageCommand<Message> => autosaveItemCommand(wsId, draft, seq),
+  write: (seq: number): PageCommand<Message> => writeItem(wsId, draft, seq),
 });
 
 const defaultVatForRegime = (
@@ -389,7 +398,18 @@ const emptyDraft = (
   closingAfterSave: false,
 });
 
-const draftFromItem = (item: PriceListItemRecord): EditorDraft => ({
+const PendingItemFields = Schema.Struct({
+  name: Schema.String,
+  description: Schema.NullOr(Schema.String),
+  unit: Schema.NullOr(Schema.String),
+  unitPrice: Schema.String,
+  currency: Schema.String,
+  vat: Schema.NullOr(Schema.String),
+});
+
+const draftFromItem = (
+  item: typeof PendingItemFields.Type & { readonly id: string; readonly revision: number | null },
+): EditorDraft => ({
   id: item.id,
   revision: item.revision,
   name: item.name,
@@ -420,6 +440,7 @@ export const init: {
       search,
       includeArchived,
       items,
+      pending: [],
       editor: null,
       confirmArchive: null,
       archiving: false,
@@ -540,8 +561,7 @@ const applyPriceListAutosaveStep = (
 
 const handlePriceListAutosaveConfirmed = (
   model: Model,
-  seq: number,
-  item: PriceListItemRecord,
+  { seq, item, editorKey }: Extract<Message, { _tag: "AutosaveConfirmed" }>,
   wsId: string | undefined,
 ): PageReturn<Model, Message> => {
   const existing = Remote.dataOf(model.items) ?? [];
@@ -552,15 +572,26 @@ const handlePriceListAutosaveConfirmed = (
     data: updatedList,
   };
   const ed = model.editor;
-  if (ed === null || ed.id !== item.id || wsId === undefined) {
+  if (
+    ed === null ||
+    ed.idempotencyKey !== editorKey ||
+    ed.autosave.status._tag !== "Saving" ||
+    ed.autosave.status.seq !== seq ||
+    wsId === undefined
+  ) {
     return { model: { ...model, items: nextItems } };
   }
-  const withRev: EditorDraft = { ...ed, revision: item.revision };
+  const withRev: EditorDraft = {
+    ...ed,
+    id: item.id,
+    revision: item.revision,
+    autosave: { ...ed.autosave, sessionIntents: [] },
+  };
   const step = Autosave.settle(
     withRev.autosave,
     seq,
     { _tag: "Confirmed" },
-    priceListGate(withRev),
+    priceListGate(withRev, model.pending),
   );
   if (withRev.closingAfterSave && step.state.status._tag === "Saved") {
     return { model: { ...model, items: nextItems, editor: null } };
@@ -576,6 +607,9 @@ const handlePriceListAutosaveConfirmed = (
 
 const priceListAutosaveHandlers = (model: Model, wsId: string | undefined) =>
   ({
+    Replayed: ({ replay }) => ({
+      model: { ...model, editor: adoptReplay({ editor: model.editor, replay }) },
+    }),
     AutosaveDue: ({ seq }) => {
       const ed = model.editor;
       if (ed === null || ed.id === null || wsId === undefined) return { model };
@@ -583,7 +617,7 @@ const priceListAutosaveHandlers = (model: Model, wsId: string | undefined) =>
         model,
         ed,
         wsId,
-        Autosave.due(ed.autosave, seq, priceListGate(ed)),
+        Autosave.due(ed.autosave, seq, priceListGate(ed, model.pending)),
       );
     },
 
@@ -594,24 +628,13 @@ const priceListAutosaveHandlers = (model: Model, wsId: string | undefined) =>
         model,
         ed,
         wsId,
-        Autosave.flush(ed.autosave, priceListGate(ed)),
+        Autosave.flush(ed.autosave, priceListGate(ed, model.pending)),
       );
     },
 
-    AutosaveConfirmed: ({ seq, item }) => handlePriceListAutosaveConfirmed(model, seq, item, wsId),
+    AutosaveConfirmed: (message) => handlePriceListAutosaveConfirmed(model, message, wsId),
 
-    AutosaveSettled: ({ seq, outcome }) => {
-      const ed = model.editor;
-      if (ed === null || ed.id === null || wsId === undefined) return { model };
-      const cleared: EditorDraft = { ...ed, closingAfterSave: false };
-      return applyPriceListAutosaveStep(
-        model,
-        cleared,
-        wsId,
-        Autosave.settle(cleared.autosave, seq, outcome, priceListGate(cleared)),
-      );
-    },
-
+    AutosaveSettled: (message) => settleWrite(model, message, wsId),
     ClickedRetryAutosave: () => {
       const ed = model.editor;
       if (ed === null || ed.id === null || wsId === undefined) return { model };
@@ -619,7 +642,7 @@ const priceListAutosaveHandlers = (model: Model, wsId: string | undefined) =>
         model,
         ed,
         wsId,
-        Autosave.retry(ed.autosave, priceListGate(ed)),
+        Autosave.retry(ed.autosave, priceListGate(ed, model.pending)),
       );
     },
 
@@ -640,6 +663,30 @@ const priceListAutosaveHandlers = (model: Model, wsId: string | undefined) =>
       };
     },
   }) satisfies Partial<UpdateHandlers>;
+
+const settleWrite = (
+  model: Model,
+  { seq, editorKey, outcome }: Extract<Message, { _tag: "AutosaveSettled" }>,
+  wsId: string | undefined,
+): PageReturn<Model, Message> => {
+  const ed = model.editor;
+  if (ed === null || ed.id === null || wsId === undefined) return { model };
+  if (
+    ed.idempotencyKey !== editorKey ||
+    ed.autosave.status._tag !== "Saving" ||
+    ed.autosave.status.seq !== seq
+  )
+    return { model };
+  if (outcome._tag === "Queued" && ed.closingAfterSave && ed.autosave.status.trailing === "None")
+    return { model: { ...model, editor: null } };
+  const cleared: EditorDraft = { ...ed, closingAfterSave: false };
+  return applyPriceListAutosaveStep(
+    model,
+    cleared,
+    wsId,
+    Autosave.settle(cleared.autosave, seq, outcome, priceListGate(cleared, model.pending)),
+  );
+};
 
 const handlePriceListSubmitted = (
   model: Model,
@@ -666,7 +713,7 @@ const handlePriceListSubmitted = (
   const nextEditor: EditorDraft = { ...model.editor, saving: true, error: null };
   return {
     model: { ...model, editor: nextEditor },
-    commands: [saveItemCommand(wsId, nextEditor)],
+    commands: [writeItem(wsId, nextEditor)],
   };
 };
 
@@ -701,7 +748,7 @@ const handleClosePriceListEditor = (
   if (ed === null || ed.id === null || wsId === undefined) {
     return { model: { ...model, editor: null } };
   }
-  const step = Autosave.flush(ed.autosave, priceListGate(ed));
+  const step = Autosave.flush(ed.autosave, priceListGate(ed, model.pending));
   if (step.state.status._tag === "Saving") {
     const updated: EditorDraft = { ...ed, autosave: step.state, closingAfterSave: true };
     return {
@@ -715,6 +762,18 @@ const handleClosePriceListEditor = (
   };
 };
 
+const openPending = (model: Model, record: PendingRecord) => {
+  const fields = Schema.decodeUnknownOption(PendingItemFields)(record.payload);
+  if (Option.isNone(fields)) return { model };
+  const editor = draftFromItem({ ...fields.value, id: record.id, revision: record.revision });
+  return {
+    model: {
+      ...model,
+      editor: { ...editor, autosave: { ...editor.autosave, sessionIntents: record.intentIds } },
+    },
+  };
+};
+
 const editorHandlers = (
   model: Model,
   ctx: PageContext,
@@ -724,10 +783,6 @@ const editorHandlers = (
   ({
     ClickedNew: () => ({
       model: { ...model, editor: emptyDraft(ctx.workspace?.taxRegime) },
-    }),
-
-    ClickedEdit: ({ item }) => ({
-      model: { ...model, editor: draftFromItem(item) },
     }),
 
     ClickedCloseEditor: () => handleClosePriceListEditor(model, wsId),
@@ -765,6 +820,44 @@ const editorHandlers = (
     },
   }) satisfies Partial<UpdateHandlers>;
 
+const pendingHandlers = (model: Model, ctx: PageContext, wsId: string | undefined) =>
+  ({
+    PendingChanged: ({ pending }) => {
+      const next = { ...model, pending };
+      const ed = model.editor;
+      if (ed === null || ed.id === null || wsId === undefined) return { model: next };
+      const step = Autosave.pendingChanged(ed.autosave, priceListGate(ed, pending));
+      const result = applyPriceListAutosaveStep(next, ed, wsId, step);
+      return {
+        ...result,
+        commands: [
+          ...(result.commands ?? []),
+          ...replayCommands({
+            message: Message,
+            reply: Message.Replayed,
+            wsId,
+            editor: ed,
+            pending,
+          }),
+        ],
+      };
+    },
+    EditPending: ({ id }) => {
+      const row = Option.getOrUndefined(Arr.findFirst(model.pending, (r) => r.id === id));
+      return row !== undefined ? openPending(model, row) : { model };
+    },
+    QueuedItem: () => ({
+      model: { ...model, editor: null },
+      outMessage: Intent_.toast(pendingLabels(ctx.locale).label, "info"),
+    }),
+    ClickedEdit: ({ item }) => {
+      const row = Option.getOrUndefined(Arr.findFirst(model.pending, (r) => r.id === item.id));
+      return row !== undefined
+        ? openPending(model, row)
+        : { model: { ...model, editor: draftFromItem(item) } };
+    },
+  }) satisfies Partial<UpdateHandlers>;
+
 const archiveHandlers = (
   model: Model,
   tr: ReturnType<typeof translator>,
@@ -780,7 +873,12 @@ const archiveHandlers = (
     }),
 
     ConfirmedArchive: () => {
-      if (model.confirmArchive === null || wsId === undefined) return { model };
+      if (
+        model.confirmArchive === null ||
+        wsId === undefined ||
+        Arr.some(model.pending, (r) => r.id === model.confirmArchive?.id)
+      )
+        return { model };
       return {
         model: { ...model, archiving: true },
         commands: [archiveItemCommand(wsId, model.confirmArchive.id)],
@@ -823,6 +921,7 @@ export const update: {
   return Message.match(message, {
     ...listHandlers(model, ctx, wsId, route, committedSearch),
     ...editorHandlers(model, ctx, tr, wsId),
+    ...pendingHandlers(model, ctx, wsId),
     ...priceListAutosaveHandlers(model, wsId),
     ...archiveHandlers(model, tr, wsId),
   } satisfies UpdateHandlers);
@@ -832,6 +931,11 @@ export const subscriptions = ({ workspace }: PageContext) =>
   workspace === null
     ? []
     : [
+        Subscription.make("price-list-pending", workspace.id, (workspaceId) =>
+          Stream.map(pendingRecords({ workspaceId, group: "priceList" }), (pending) =>
+            Message.PendingChanged({ pending }),
+          ),
+        ),
         Subscription.make("price-list-cache", workspace.id, (workspaceId) =>
           Stream.map(localCacheChanges(workspaceId, ["priceListItems"]), () =>
             Message.CacheChanged(),
@@ -1009,6 +1113,7 @@ const viewPriceListItems = (
     );
   }
   if (items === undefined || items.length === 0) {
+    if (model.pending.length > 0) return View.text("");
     const action = writable
       ? {
           action: (
@@ -1057,13 +1162,14 @@ const priceListEditorActions = (
 ];
 
 const priceListEditorFooter = (
+  pending: boolean,
   ed: EditorDraft,
   send: Send<Message>,
   tr: ReturnType<typeof translator>,
 ) => (
   <CardActions
     start={
-      ed.id !== null ? (
+      ed.id !== null && ed.revision !== null && !pending ? (
         <Button
           label={tr.t("common.action.archive")}
           variant={"danger"}
@@ -1079,7 +1185,7 @@ const priceListEditorFooter = (
                 currency: ed.currency,
                 vat: ed.vat || null,
                 archived: false,
-                revision: ed.revision ?? 1,
+                revision: ed.revision,
               },
             }),
           )}
@@ -1165,6 +1271,10 @@ const viewPriceListEditor = (
         }
         actions={priceListEditorActions(model.editor, ctx, send, tr)}
       />
+      {PendingBadge({
+        edits: Arr.filter(model.pending, (r) => r.id === model.editor?.id),
+        ...pendingLabels(ctx.locale),
+      })}
       <form
         class={ui.stack}
         use={(element) => {
@@ -1192,7 +1302,12 @@ const viewPriceListEditor = (
           onInput={(value) => send(Message.ChangedField({ field: "description", value }))}
         />
         {priceListEditorGrid(model.editor, ctx, send, tr)}
-        {priceListEditorFooter(model.editor, send, tr)}
+        {priceListEditorFooter(
+          Arr.some(model.pending, (r) => r.id === model.editor?.id),
+          model.editor,
+          send,
+          tr,
+        )}
       </form>
     </Card>
   );
@@ -1267,6 +1382,24 @@ export const view: {
         }
       />
       {toolbar}
+      {Arr.map(
+        model.pending,
+        (row) =>
+          Schema.is(PendingItemFields)(row.payload) && (
+            <div key={row.id} class={ui.row}>
+              <strong>{row.payload.name}</strong>
+              {moneyText(ctx.locale, row.payload.unitPrice, row.payload.currency)}
+              {PendingBadge({ edits: [row], ...pendingLabels(ctx.locale) })}
+              {writable && (
+                <Button
+                  label={tr.t("common.action.edit")}
+                  small={true}
+                  onClick={send(Message.EditPending({ id: row.id }))}
+                />
+              )}
+            </div>
+          ),
+      )}
       <div
         class={
           model.editor === null

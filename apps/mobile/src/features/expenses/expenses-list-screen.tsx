@@ -37,6 +37,7 @@ import {
 } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { canWriteWorkspace } from "../dashboard/model";
+import { usePendingRecords } from "../shared/use-pending-records";
 import { runFeatureEffect } from "../ui-effect";
 import {
   decodeExpenseSummary,
@@ -47,6 +48,7 @@ import {
   extractCategories,
   filterExpenses,
 } from "./model";
+import { PendingCaptures, PendingExpense } from "./pending-expenses";
 
 const settlementTone = (s: ExpenseSettlement): BadgeTone => {
   switch (s) {
@@ -67,6 +69,10 @@ export function ExpensesListScreen(props: {
 }) {
   const { workspace } = useWorkspace();
   const writable = canWriteWorkspace(workspace);
+  const { records: pending } = usePendingRecords({
+    workspaceId: workspace.id,
+    collection: "expenses",
+  });
   const { t } = useI18n();
   const {
     remote,
@@ -127,6 +133,15 @@ export function ExpensesListScreen(props: {
         <ExpenseStatusChoice status={statusFilter} onChange={handleStatusChange} />
       </View>
 
+      <PendingCaptures />
+      {Arr.map(pending, (record) => (
+        <PendingExpense
+          key={record.head.id}
+          record={record}
+          workspace={workspace}
+          writable={writable}
+        />
+      ))}
       <RemoteView
         state={remote.state}
         onRetry={handleRefresh}
@@ -134,6 +149,7 @@ export function ExpensesListScreen(props: {
       >
         {(page) => (
           <ExpenseListPage
+            pending={pending}
             page={page}
             extraPages={extraPages}
             loadedPages={loadedPages}
@@ -407,6 +423,7 @@ function ExpenseStatusChoice({
 }
 
 interface ExpenseListPageProps {
+  readonly pending: ReturnType<typeof usePendingRecords>["records"];
   readonly page: { readonly items: readonly ExpenseSummary[]; readonly nextCursor: string | null };
   readonly extraPages: readonly ExpenseSummaryData[];
   readonly loadedPages: number;
@@ -424,7 +441,15 @@ interface ExpenseListPageProps {
 function ExpenseListPage(props: ExpenseListPageProps) {
   const { page, extraPages, loadedPages, nextCursor, filters } = props;
   const { t } = useI18n();
-  const allItems = [...decodeExpensePage(page.items), ...extraPages];
+  const allItems = Arr.filter(
+    [...decodeExpensePage(page.items), ...extraPages],
+    (item) =>
+      !Arr.some(
+        props.pending,
+        ({ head }) => head.target?._tag === "Server" && head.target.id === item.id,
+      ),
+  );
+  if (allItems.length === 0 && props.pending.length > 0 && page.nextCursor === null) return null;
   if (allItems.length === 0 && Str.trim(filters.search) === "" && filters.category === null) {
     const action = { label: t("expenses.capture.title"), onPress: props.openCapture };
     return (

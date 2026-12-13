@@ -109,6 +109,10 @@ type KindTable = {
 };
 
 export const KIND_OPS: KindTable = {
+  "priceList.create": inWorkspace(INTENT_SPECS["priceList.create"]),
+  "priceList.update": inWorkspace(INTENT_SPECS["priceList.update"]),
+  "expenses.record": inWorkspace(INTENT_SPECS["expenses.record"]),
+  "expenses.edit": inWorkspace(INTENT_SPECS["expenses.edit"]),
   "templates.create": inWorkspace(INTENT_SPECS["templates.create"]),
   "templates.update": inWorkspace(INTENT_SPECS["templates.update"]),
   "templates.removeSchedule": inWorkspace(INTENT_SPECS["templates.removeSchedule"]),

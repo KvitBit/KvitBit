@@ -502,6 +502,7 @@ const SERVER_STEPS = new Set(["OtherUpsert", "OtherDelete", "Compact", "LoseCook
 const play = (world: World, act: ReadonlyArray<TlaValue>) =>
   Effect.gen(function* () {
     const step = text(act[0]) ?? "";
+    yield* Ref.set(world.origin.online, step === "DrainSend" || step === "DrainLand");
     if (SERVER_STEPS.has(step)) return yield* serverEvent(world.server, step);
     if (step === "DrainLand") return yield* drainLand(world);
     const tab = yield* tabOf(world, text(act[1]));

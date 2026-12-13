@@ -26,7 +26,9 @@ import {
   LocalPersistence,
   type LocalPersistenceShape,
   type LockOutcome,
+  type OutboxUpdate,
   type PersistenceEvent,
+  type RecordConfirmations,
   type ScopeStorage,
   StorageAborted,
   type StorageError,
@@ -39,6 +41,7 @@ import { databaseName, type Intent, type StorageScope, scopeFromDatabase } from 
 export interface MemoryDatabase {
   readonly cache: CacheState;
   readonly outbox: ReadonlyArray<Intent>;
+  readonly confirmations?: RecordConfirmations;
   readonly lostAt: Option.Option<number>;
 }
 
@@ -90,12 +93,9 @@ const readDatabase = (origin: Origin, name: string) =>
   );
 
 /** Runs the caller's outbox function; a throw aborts the write, as an IDB transaction would. */
-const runOutboxUpdate = <A>(
-  f: (current: ReadonlyArray<Intent>) => readonly [ReadonlyArray<Intent>, A],
-  current: ReadonlyArray<Intent>,
-) =>
+const runOutboxUpdate = <A>(f: OutboxUpdate<A>, db: MemoryDatabase) =>
   Effect.try({
-    try: () => f(current),
+    try: () => f(db.outbox, db.confirmations ?? []),
     catch: () => StorageAborted.make({ reason: "outbox update threw" }),
   });
 
@@ -115,10 +115,14 @@ const scopeStorage = (origin: Origin, name: string): ScopeStorage => ({
       { ...db, cache: CachePlanner.applyCachePlan(db.cache, plan) },
     ]),
   readOutbox: Effect.map(readDatabase(origin, name), (db) => db.outbox),
+  readConfirmations: Effect.map(readDatabase(origin, name), (db) => db.confirmations ?? []),
   updateOutbox: (f) =>
     Effect.flatMap(readDatabase(origin, name), (db) =>
-      Effect.flatMap(runOutboxUpdate(f, db.outbox), ([rows, result]) =>
-        modifyDatabase(origin, name, (current) => [result, { ...current, outbox: rows }]),
+      Effect.flatMap(runOutboxUpdate(f, db), ([rows, result, confirmations]) =>
+        modifyDatabase(origin, name, (current) => [
+          result,
+          { ...current, outbox: rows, confirmations: confirmations ?? current.confirmations ?? [] },
+        ]),
       ),
     ),
   resetFeed: modifyDatabase(origin, name, (db) => {

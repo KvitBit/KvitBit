@@ -455,7 +455,7 @@ const handleRemovePayment = Effect.fn("handleRemovePayment")(function* (
   const result = yield* fromMobilePromise(() =>
     run((api) =>
       api.payments.remove({
-        target: { document: doc.id },
+        parent: { documentId: doc.id },
         params: { workspaceId: workspace.id, paymentId },
         payload: { reason },
       }),

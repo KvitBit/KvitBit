@@ -1991,7 +1991,7 @@ const detailDialogHandlers = (
     SubmittedCancel: () => submitWrite("cancel"),
     SubmittedCreditNote: () => submitWrite("correct"),
     SubmittedUnlock: () => onSubmittedUnlock(ws, canSubmit, model, route, ctx),
-    SubmittedRemovePayment: () => onSubmittedRemovePayment(ws, canSubmit, model, ctx),
+    SubmittedRemovePayment: () => onSubmittedRemovePayment(route.id, ws, canSubmit, model, ctx),
     SubmittedFinalInvoice: () => submitWrite("final"),
     SubmittedIssueDraft: () => submitWrite("issue"),
   }) satisfies Partial<MessageHandlers<Message, PageReturn<Model, Message>>>;
@@ -2256,6 +2256,7 @@ const onSubmittedUnlock = (
 };
 
 const onSubmittedRemovePayment = (
+  documentId: DocumentId,
   ws: PageContext["workspace"],
   canSubmit: (currentDialog: NonNullable<typeof ActiveDialog.Type>) => boolean,
   model: Model,
@@ -2279,7 +2280,7 @@ const onSubmittedRemovePayment = (
         "RemovePayment",
         (c) =>
           c.payments.remove({
-            target: { document: model.route.id },
+            parent: { documentId },
             params: { workspaceId: ws.id, paymentId },
             payload: { reason },
           }),

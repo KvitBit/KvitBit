@@ -26,11 +26,11 @@ import { navigate } from "../../navigation/routes";
 import { type LocalFile, useTransfer } from "../../platform/transfer";
 import type { RemoteHandle } from "../../runtime/api-runtime";
 import { type ApiRunner, useApi, useRemote, useScopedStoreRemote } from "../../runtime/api-runtime";
-import { fromMobilePromise } from "../../runtime/request-intent";
+import { fromMobilePromise, runRequestIntent } from "../../runtime/request-intent";
 import { Banner, DetailCardSkeleton, IconButton, RemoteView, Screen, useOverlay } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { canWriteWorkspace } from "../dashboard/model";
-import { usePaymentMutation, useRequestMutation } from "../documents/request-mutation";
+import { usePaymentMutation, useRequestOwner } from "../documents/request-mutation";
 import { AutosaveStatus } from "../shared/autosave-status";
 import {
   type AutosaveAdapterResult,
@@ -38,7 +38,16 @@ import {
   useAutosave,
   type WriteAdapter,
 } from "../shared/use-autosave";
-import { runFeatureEffect } from "../ui-effect";
+import {
+  acceptEditorWrite,
+  closeStatus,
+  type EditorTarget as ExpenseTarget,
+  type PendingRecord,
+  resolveEditorTarget,
+  usePendingCompletion,
+  usePendingRecords,
+} from "../shared/use-pending-records";
+import { forkFeatureEffect, runFeatureEffect } from "../ui-effect";
 import { defaultReceiptPicker, type ReceiptPicker } from "./capture-picker";
 import { ExpenseDetailView, RejectedExpenseReceipts } from "./expense-detail-view";
 import { ExpenseEditor, type ExpenseFormUpdater } from "./expense-editor";
@@ -50,10 +59,12 @@ import {
   type ExpenseFormState,
   emptyExpenseForm,
   expenseFormFromDetail,
+  pendingExpenseForm,
   remainingAmount,
   todayIsoDate,
   validateAttachmentFile,
 } from "./model";
+import { PendingExpense } from "./pending-expenses";
 import { useRejectedReceipts } from "./use-expense-capture";
 
 interface ExpenseActionContext {
@@ -71,12 +82,54 @@ interface ExpenseMutationContext extends ExpenseActionContext {
 }
 
 interface ExpenseDetailScreenProps {
+  readonly pendingId?: string | undefined;
   readonly expenseId: ExpenseId | "new";
   readonly initialMode?: "view" | "edit";
   readonly picker?: ReceiptPicker;
 }
 
 export function ExpenseDetailScreen(props: ExpenseDetailScreenProps) {
+  const { workspace } = useWorkspace();
+  const { records, ready } = usePendingRecords({
+    workspaceId: workspace.id,
+    collection: "expenses",
+  });
+  const [createdId, setCreatedId] = useState<string | undefined>(undefined);
+  const pendingId = props.pendingId ?? createdId;
+  const pending = Option.getOrUndefined(
+    Arr.findFirst(records, ({ head }) =>
+      pendingId !== undefined
+        ? head.id === pendingId
+        : head.target?._tag === "Server" && head.target.id === props.expenseId,
+    ),
+  );
+  return (
+    <ExpenseScreenBody
+      key={workspace.id}
+      {...props}
+      pending={pending}
+      records={records}
+      ready={ready}
+      setCreatedId={setCreatedId}
+    />
+  );
+}
+
+function pendingTarget(record: PendingRecord): ExpenseTarget | null {
+  const { head } = record;
+  if (head.target === null) return { id: { pendingIntentId: head.id }, revision: null };
+  if (head.target._tag !== "Server" || head.expectedRevision === null) return null;
+  return { id: head.target.id, revision: head.expectedRevision };
+}
+
+function ExpenseScreenBody(
+  props: ExpenseDetailScreenProps & {
+    readonly pending: PendingRecord | undefined;
+    readonly records: readonly PendingRecord[];
+    readonly ready: boolean;
+    readonly setCreatedId: (id: string) => void;
+  },
+) {
   const isNew = props.expenseId === "new";
   const expenseId = isNew ? null : props.expenseId;
   const { workspace } = useWorkspace();
@@ -87,13 +140,21 @@ export function ExpenseDetailScreen(props: ExpenseDetailScreenProps) {
   const rejectedReceipts = useRejectedReceipts(expenseId);
   const { detailRemote, paymentsRemote, loadedDetail } = useExpenseRemotes(workspace.id, expenseId);
   const context = { api, detailRemote, expenseId, i18n, overlay, workspace, writable };
-  const editor = useExpenseEditor(context, { isNew, initialMode: props.initialMode, loadedDetail });
+  const editor = useExpenseEditor(context, {
+    pendingId: props.pendingId,
+    pending: props.pending,
+    isNew,
+    initialMode: props.initialMode,
+    loadedDetail,
+  });
+  usePendingExpenseCompletion(props, editor, workspace);
   const mutationContext = { ...context, setBannerError: editor.setBannerError };
   const payments = useExpensePayments(mutationContext, paymentsRemote);
   const attachments = useExpenseAttachments(mutationContext, props.picker ?? defaultReceiptPicker);
   const handleDeleteExpense = useDeleteExpense(mutationContext, loadedDetail, rejectedReceipts);
   const { t } = i18n;
 
+  if (!editor.initialized) return <PendingExpenseFallback ready={props.ready} />;
   if (isNew && !writable) {
     return (
       <Screen title={t("expenses.list.new")} back>
@@ -105,9 +166,16 @@ export function ExpenseDetailScreen(props: ExpenseDetailScreenProps) {
   if (writable && editor.mode === "edit") {
     return (
       <Screen
-        title={isNew ? t("expenses.list.new") : t("expenses.editor.title")}
+        title={
+          isNew && props.pendingId === undefined
+            ? t("expenses.list.new")
+            : t("expenses.editor.title")
+        }
         back={isNew ? true : editor.backFromEdit}
       >
+        {props.pending !== undefined && (
+          <PendingExpense record={props.pending} workspace={workspace} writable={false} />
+        )}
         <ExpenseEditor
           form={editor.form}
           onFieldChange={editor.onFieldChange}
@@ -138,12 +206,15 @@ export function ExpenseDetailScreen(props: ExpenseDetailScreenProps) {
       refreshing={detailRemote.state._tag === "Loading"}
       actions={
         <ExpenseDetailActions
-          canEdit={writable && loadedDetail !== null}
+          canEdit={writable && loadedDetail !== null && props.pending === undefined}
           startEdit={editor.startEdit}
           onDelete={handleDeleteExpense}
         />
       }
     >
+      {props.pending !== undefined && (
+        <PendingExpense record={props.pending} workspace={workspace} writable={writable} />
+      )}
       {editor.bannerError !== null && <Banner text={editor.bannerError} />}
       <RemoteView
         state={detailRemote.state}
@@ -164,6 +235,38 @@ export function ExpenseDetailScreen(props: ExpenseDetailScreenProps) {
       </RemoteView>
     </Screen>
   );
+}
+
+function PendingExpenseFallback({ ready }: { readonly ready: boolean }) {
+  const { t } = useI18n();
+  return (
+    <Screen title={t("expenses.editor.title")} back>
+      <Banner text={t(ready ? "error.notFound" : "common.state.loading")} />
+    </Screen>
+  );
+}
+
+function usePendingExpenseCompletion(
+  props: Parameters<typeof ExpenseScreenBody>[0],
+  editor: ReturnType<typeof useExpenseEditor>,
+  workspace: WorkspaceSummary,
+) {
+  const { setCreatedId, expenseId } = props;
+  const { autosave, targetRef } = editor;
+  const [firstIntent] = autosave.state.sessionIntents;
+  useEffect(() => {
+    if (expenseId === "new" && firstIntent !== undefined) setCreatedId(firstIntent);
+  }, [expenseId, firstIntent, setCreatedId]);
+  usePendingCompletion({
+    workspaceId: workspace.id,
+    intentId: targetRef.current?.queuedIntentId,
+    ready: props.ready,
+    records: props.records,
+    autosave,
+    accept: (id, value) => {
+      if (targetRef.current?.queuedIntentId === id) targetRef.current = value;
+    },
+  });
 }
 
 function ExpenseDetailActions({
@@ -223,6 +326,8 @@ function useExpenseRemotes(workspaceId: WorkspaceSummary["id"], expenseId: Expen
 }
 
 interface ExpenseEditorOptions {
+  readonly pendingId: string | undefined;
+  readonly pending: PendingRecord | undefined;
   readonly isNew: boolean;
   readonly initialMode: ExpenseDetailScreenProps["initialMode"];
   readonly loadedDetail: ExpenseDetailData | null;
@@ -231,7 +336,7 @@ interface ExpenseEditorOptions {
 function useExpenseEditor(context: ExpenseActionContext, options: ExpenseEditorOptions) {
   const { writable, workspace } = context;
   const { isNew, initialMode, loadedDetail } = options;
-  const runMutation = useRequestMutation(workspace.id);
+  const owner = useRequestOwner(workspace.id);
   const [mode, setMode] = useState<"view" | "edit">(isNew ? "edit" : (initialMode ?? "view"));
   const [form, setForm] = useState<ExpenseFormState>(() => emptyExpenseForm());
   const [fieldErrors, setFieldErrors] = useState<Readonly<Record<string, string>>>({});
@@ -239,8 +344,9 @@ function useExpenseEditor(context: ExpenseActionContext, options: ExpenseEditorO
 
   const formRef = useRef(form);
   formRef.current = form;
-  const detailRef = useRef<ExpenseDetailData | null>(null);
-  const createdRef = useRef<ExpenseDetailData | null>(null);
+  const detailRef = useRef<ExpenseTarget | null>(null);
+  const createdRef = useRef<ExpenseTarget | null>(null);
+  const initialized = useRestorePendingExpense(options, createdRef, setForm);
   const [pendingBack, setPendingBack] = useState<boolean>(false);
 
   useSyncExpenseForm(loadedDetail, mode, setForm, detailRef);
@@ -248,7 +354,7 @@ function useExpenseEditor(context: ExpenseActionContext, options: ExpenseEditorO
   const autosave = useExpenseAutosave({
     context,
     isNew,
-    runMutation,
+    owner,
     formRef,
     detailRef,
     createdRef,
@@ -259,7 +365,7 @@ function useExpenseEditor(context: ExpenseActionContext, options: ExpenseEditorO
 
   usePendingBackOnSettle(
     pendingBack,
-    autosave.state.status._tag,
+    closeStatus(autosave.state.status),
     setPendingBack,
     setMode,
     setBannerError,
@@ -280,6 +386,8 @@ function useExpenseEditor(context: ExpenseActionContext, options: ExpenseEditorO
   });
 
   return {
+    initialized,
+    targetRef: isNew ? createdRef : detailRef,
     mode,
     form,
     ...callbacks,
@@ -289,6 +397,25 @@ function useExpenseEditor(context: ExpenseActionContext, options: ExpenseEditorO
     setBannerError,
     errMsg: (key: string) => expenseFieldError(fieldErrors[key], context.i18n),
   };
+}
+
+function useRestorePendingExpense(
+  options: ExpenseEditorOptions,
+  createdRef: { current: ExpenseTarget | null },
+  setForm: (form: ExpenseFormState) => void,
+) {
+  const [initialized, setInitialized] = useState<boolean>(options.pendingId === undefined);
+  const { pending } = options;
+  useEffect(() => {
+    if (initialized || pending === undefined) return;
+    const target = pendingTarget(pending);
+    const restored = pendingExpenseForm(pending.latest.payload);
+    if (target === null || restored === null) return;
+    createdRef.current = { ...target, queuedIntentId: pending.latest.id };
+    setForm(restored);
+    setInitialized(true);
+  }, [initialized, pending, createdRef, setForm]);
+  return initialized;
 }
 
 function usePendingBackOnSettle(
@@ -315,7 +442,7 @@ interface ExpenseEditorCallbacks {
   readonly loadedDetail: ExpenseDetailData | null;
   readonly context: ExpenseActionContext;
   readonly formRef: { current: ExpenseFormState };
-  readonly detailRef: { current: ExpenseDetailData | null };
+  readonly detailRef: { current: ExpenseTarget | null };
   readonly autosave: ReturnType<typeof useExpenseAutosave>;
   readonly setForm: (form: ExpenseFormState) => void;
   readonly setFieldErrors: (errors: Readonly<Record<string, string>>) => void;
@@ -446,10 +573,10 @@ function useExpenseEditorCallbacks(params: ExpenseEditorCallbacks) {
 function useExpenseAutosave(params: {
   readonly context: ExpenseActionContext;
   readonly isNew: boolean;
-  readonly runMutation: ReturnType<typeof useRequestMutation>;
+  readonly owner: string | null;
   readonly formRef: { readonly current: ExpenseFormState };
-  readonly detailRef: { current: ExpenseDetailData | null };
-  readonly createdRef: { current: ExpenseDetailData | null };
+  readonly detailRef: { current: ExpenseTarget | null };
+  readonly createdRef: { current: ExpenseTarget | null };
   readonly setFieldErrors: (errors: Readonly<Record<string, string>>) => void;
   readonly setBannerError: (error: string | null) => void;
   readonly workspaceSlug: WorkspaceSummary["slug"];
@@ -457,7 +584,7 @@ function useExpenseAutosave(params: {
   const {
     context,
     isNew,
-    runMutation,
+    owner,
     formRef,
     detailRef,
     createdRef,
@@ -471,7 +598,7 @@ function useExpenseAutosave(params: {
         if (isNew && createdRef.current === null) {
           return recordExpenseEffect(
             context,
-            runMutation,
+            owner,
             createdRef,
             setFieldErrors,
             payload,
@@ -482,7 +609,7 @@ function useExpenseAutosave(params: {
         return editExpenseEffect(context, activeRef, setFieldErrors, payload, isCurrent);
       },
     }),
-    [context, createdRef, detailRef, isNew, runMutation, setFieldErrors],
+    [context, createdRef, detailRef, isNew, owner, setFieldErrors],
   );
 
   return useAutosave<ExpensePayload, ExpenseDetailData | null>({
@@ -523,7 +650,7 @@ function useSyncExpenseForm(
   loadedDetail: ExpenseDetailData | null,
   mode: "view" | "edit",
   setForm: (form: ExpenseFormState) => void,
-  detailRef: { current: ExpenseDetailData | null },
+  detailRef: { current: ExpenseTarget | null },
 ) {
   const formInitialized = useRef(false);
   useEffect(() => {
@@ -587,60 +714,86 @@ function mapExpenseFieldErrors(
 
 const recordExpenseEffect = Effect.fn("ExpenseDetail.record")(function* (
   context: ExpenseActionContext,
-  runMutation: ReturnType<typeof useRequestMutation>,
-  createdRef: { current: ExpenseDetailData | null },
+  owner: string | null,
+  createdRef: { current: ExpenseTarget | null },
   setFieldErrors: (errors: Readonly<Record<string, string>>) => void,
   payload: ExpensePayload,
   isCurrent: () => boolean,
 ): Effect.fn.Return<AutosaveAdapterResult<ExpenseDetailData | null>> {
+  if (owner === null) return { _tag: "Failed", error: UiError.cancelled };
   const result = yield* Effect.promise(() =>
-    runMutation("expenses.record", payload, (client, key) =>
-      client.expenses.record({
-        params: { workspaceId: context.workspace.id },
-        headers: idempotencyHeaders(key),
-        payload,
-      }),
+    runRequestIntent(owner, "expenses.record", payload, (requestKey) =>
+      context.api.store((store) =>
+        store
+          .write("expenses.record", {
+            workspaceId: context.workspace.id,
+            requestKey,
+            payload,
+          })
+          .pipe(Effect.flatMap(acceptEditorWrite({ store, workspaceId: context.workspace.id }))),
+      ),
     ),
   );
   if (result._tag === "Err") {
     if (isCurrent()) mapExpenseFieldErrors(context.i18n, setFieldErrors, result.error);
     return autosaveOutcomeFromError(result.error);
   }
-  const created = decodeExpenseDetail(result.value);
+  if (result.value._tag === "Queued") {
+    const { id } = result.value.intent;
+    createdRef.current = { id: { pendingIntentId: id }, revision: null, queuedIntentId: id };
+    return { _tag: "Queued", intentId: id };
+  }
+  const created = decodeExpenseDetail(result.value.value);
   if (created === null) return { _tag: "Failed", error: UiError.unexpected() };
   createdRef.current = created;
+  // Refresh workspace aggregates beyond the expense record committed by the outbox.
+  forkFeatureEffect(
+    fromMobilePromise(() => context.api.session((session) => session.sync(context.workspace.id))),
+  );
   return { _tag: "Confirmed", value: created };
 });
 
 const editExpenseEffect = Effect.fn("ExpenseDetail.edit")(function* (
   context: ExpenseActionContext,
-  detailRef: { current: ExpenseDetailData | null },
+  detailRef: { current: ExpenseTarget | null },
   setFieldErrors: (errors: Readonly<Record<string, string>>) => void,
   payload: ExpensePayload,
   isCurrent: () => boolean,
 ): Effect.fn.Return<AutosaveAdapterResult<ExpenseDetailData | null>> {
-  const { workspace, expenseId, api, detailRemote } = context;
+  const { workspace, api, detailRemote } = context;
   const loadedDetail = detailRef.current;
   if (loadedDetail === null) {
     return { _tag: "Failed", error: UiError.unexpected() };
   }
-  const targetId = expenseId ?? loadedDetail.id;
   const result = yield* Effect.promise(() =>
-    api.run((client) =>
-      client.expenses.edit({
-        params: { workspaceId: workspace.id, expenseId: targetId },
-        headers: ifMatchHeaders(loadedDetail.revision),
-        payload,
-      }),
+    api.store((store) =>
+      resolveEditorTarget(store, workspace.id, loadedDetail).pipe(
+        Effect.flatMap((target) =>
+          store.write("expenses.edit", {
+            workspaceId: workspace.id,
+            expenseId: target.id,
+            expectedRevision: target.revision,
+            resolvedCreateId: target.resolvedCreateId,
+            afterIntentId: loadedDetail.queuedIntentId,
+            payload,
+          }),
+        ),
+        Effect.flatMap(acceptEditorWrite({ store, workspaceId: workspace.id })),
+      ),
     ),
   );
   if (result._tag === "Err") {
     if (isCurrent()) mapExpenseFieldErrors(context.i18n, setFieldErrors, result.error);
     return autosaveOutcomeFromError(result.error);
   }
-  const updated = decodeExpenseDetail(result.value);
+  const written = result.value;
+  if (written._tag === "Queued") {
+    detailRef.current = { ...loadedDetail, queuedIntentId: written.intent.id };
+    return { _tag: "Queued", intentId: written.intent.id };
+  }
+  const updated = decodeExpenseDetail(written.value);
   if (updated !== null) detailRef.current = updated;
-  if (isCurrent()) detailRemote.set(result.value);
+  if (isCurrent()) detailRemote.set(written.value);
   return { _tag: "Confirmed", value: null };
 });
 
@@ -916,11 +1069,6 @@ const removePaymentCopy = {
   },
 } satisfies Readonly<Record<string, LocalCopy>>;
 
-function paymentRemovalReason(input: string, local: I18n["local"]) {
-  const reason = Str.trim(input);
-  return reason === "" ? local(removePaymentCopy.defaultReason) : reason;
-}
-
 function useRemoveExpensePayment(
   context: ExpenseMutationContext,
   paymentsRemote: Pick<RemoteHandle<unknown>, "reload">,
@@ -928,8 +1076,8 @@ function useRemoveExpensePayment(
   setRemoveReason: (reason: string) => void,
 ) {
   const {
-    expenseId,
     writable,
+    expenseId,
     workspace,
     i18n: { t, text, local },
     api,
@@ -952,11 +1100,11 @@ function useRemoveExpensePayment(
             }),
           );
           if (!confirmed) return;
-          const reason = paymentRemovalReason(removeReason, local);
+          const reason = paymentRemovalReason(removeReason, local(removePaymentCopy.defaultReason));
           const res = yield* fromMobilePromise(() =>
             api.run((client) =>
               client.payments.remove({
-                target: { expense: expenseId },
+                parent: { expenseId },
                 params: { workspaceId: workspace.id, paymentId },
                 payload: { reason },
               }),
@@ -989,6 +1137,11 @@ function useRemoveExpensePayment(
     ],
   );
   return handleRemovePayment;
+}
+
+function paymentRemovalReason(input: string, fallback: string) {
+  const reason = Str.trim(input);
+  return reason === "" ? fallback : reason;
 }
 
 function useExpenseAttachments(context: ExpenseMutationContext, picker: ReceiptPicker) {
