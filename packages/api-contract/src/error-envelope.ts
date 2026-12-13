@@ -199,30 +199,34 @@ const responseHeaders = {
   },
 };
 
+// A status can occur both before and after the counter runs (e.g. 401 for a missing
+// credential or a metered API key on a session-only endpoint). Quota fields are optional.
+const describeQuotaHeaders = (responses: JsonObject) => {
+  if (responses[429] === undefined) return responses;
+  return Rec.map(responses, (response, status) => {
+    const metadata = object(response);
+    return {
+      ...metadata,
+      headers: {
+        ...object(metadata["headers"]),
+        ...quotaHeaders,
+        ...(status === "429" && { "Retry-After": { $ref: "#/components/headers/Retry-After" } }),
+      },
+    };
+  });
+};
+
 const operationErrors = (
   responses: JsonObject,
   envelope: (schema: Schema.Json | undefined) => Schema.Json,
 ) => {
   const result = { ...responses };
   for (const [status, response] of Rec.toEntries(responses)) {
-    const metadata = object(response);
-    if (responses[429] !== undefined && Number(status) >= 200 && Number(status) < 400) {
-      result[status] = {
-        ...metadata,
-        headers: { ...object(metadata["headers"]), ...quotaHeaders },
-      };
-    }
     if (Number(status) < 400 || Number(status) >= 600) continue;
+    const metadata = object(response);
     const media = object(object(metadata["content"])["application/json"]);
     result[status] = {
       ...metadata,
-      ...(status === "429" && {
-        headers: {
-          ...object(metadata["headers"]),
-          ...quotaHeaders,
-          "Retry-After": { $ref: "#/components/headers/Retry-After" },
-        },
-      }),
       content: { "application/json": { schema: envelope(media["schema"]) } },
     };
   }
@@ -239,9 +243,11 @@ const describeOperation = (
   if (operation["responses"] === undefined) return value;
   const responses = operationErrors(object(operation["responses"]), envelope);
   if (operation["requestBody"] !== undefined) responses[415] ??= transport.unsupportedMediaType;
-  if (versionGated) responses[426] ??= transport.upgradeRequired;
   responses[500] ??= transport.internalError;
-  return { ...operation, responses };
+  const described: Record<string, Schema.Json> = describeQuotaHeaders(responses);
+  // Mobile version checks always precede metering.
+  if (versionGated) described[426] ??= transport.upgradeRequired;
+  return { ...operation, responses: described };
 };
 
 /** Describe the final HTTP responses, after the server adds the error envelope. */

@@ -235,6 +235,8 @@ describe("Edge routes: health, config, botProtection, invitations, oauthConsent,
       paths: {
         "/api/v1/config": { get: { responses } },
         "/api/v1/workspaces": { get: { responses } },
+        "/api/v1/invitations/{token}": { get: { responses: { 404: { headers } } } },
+        "/api/v1/registry/companies/{ico}": { get: { responses: { 422: { headers } } } },
       },
     });
     for (const onboarding of [
