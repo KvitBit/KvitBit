@@ -20,7 +20,7 @@
     "coverage": "bun ../../scripts/coverage.ts --workspace packages/db"
   },
   "dependencies": {
-    "@effect/sql-pg": "4.2.0",
+    "@effect/sql-pg": "4.2.1",
     "@kvitbit/domain": "workspace:*",
     "drizzle-orm": "1.0.0-rc.5",
     "effect": "4.2.0",
