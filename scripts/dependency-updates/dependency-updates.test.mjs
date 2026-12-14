@@ -151,7 +151,19 @@ test("selects compatible and major upgrades after cooldown, and updates Effect t
   expect(workspaces.lib.devDependencies.effect).toBe("~4.2.1");
 });
 
-test("workspace Effect pins match the root override", async () => {
+test("SQLite upgrades keep the mobile driver and the adapter override together", () => {
+  const name = "@op-engineering/op-sqlite";
+  const workspaces = {
+    "": { overrides: { [name]: "19.0.7" } },
+    mobile: { dependencies: { [name]: "19.0.7" } },
+  };
+  const entries = dependencyGroups(workspaces).get(name);
+  expect(updateManifests(workspaces, name, entries, "19.0.8")).toEqual(new Set(["mobile", ""]));
+  expect(workspaces.mobile.dependencies[name]).toBe("19.0.8");
+  expect(workspaces[""].overrides[name]).toBe("19.0.8");
+});
+
+test("workspace Effect and SQLite pins match the root overrides", async () => {
   const lock = Bun.JSON5.parse(await Bun.file("bun.lock").text());
   const root = await Bun.file("package.json").json();
   const manifests = Object.fromEntries(
@@ -162,9 +174,12 @@ test("workspace Effect pins match the root override", async () => {
       ]),
     ),
   );
-  const entries = dependencyGroups(manifests).get("effect");
-  expect(entries.length).toBeGreaterThan(0);
-  for (const { pin } of entries) expect(pin).toBe(root.overrides.effect);
+  const groups = dependencyGroups(manifests);
+  for (const name of ["effect", "@op-engineering/op-sqlite"]) {
+    const entries = groups.get(name);
+    expect(entries.length).toBeGreaterThan(0);
+    for (const { pin } of entries) expect(pin).toBe(root.overrides[name]);
+  }
 });
 
 test("the mobile release dependency remains successful when the PR scan is inapplicable", async () => {
