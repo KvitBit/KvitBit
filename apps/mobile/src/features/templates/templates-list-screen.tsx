@@ -1,4 +1,5 @@
 import type { TemplateId, TemplateView } from "@kvitbit/domain/contract";
+import { Remote } from "@kvitbit/ui-port/api";
 import { formatDate } from "@kvitbit/ui-port/format";
 import type { LocalStoreShape } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
@@ -196,7 +197,7 @@ export function TemplatesListScreen() {
       title={t("templates.list.title")}
       back="compact-only"
       onRefresh={remote.reload}
-      refreshing={remote.state._tag === "Loading"}
+      refreshing={Remote.isBusy(remote.state)}
       actions={<IconButton icon={Plus} label={t("templates.list.new")} onPress={openNew} />}
     >
       <View className="gap-2">

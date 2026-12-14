@@ -7,7 +7,13 @@ import type {
   WorkspaceSummary,
 } from "@kvitbit/domain/contract";
 import { IsoDate, MoneyMath } from "@kvitbit/domain/contract";
-import { describeError, idempotencyHeaders, ifMatchHeaders, UiError } from "@kvitbit/ui-port/api";
+import {
+  describeError,
+  idempotencyHeaders,
+  ifMatchHeaders,
+  Remote,
+  UiError,
+} from "@kvitbit/ui-port/api";
 import { parseIsoDate } from "@kvitbit/ui-port/format";
 import type { LocalStoreShape, OnlineClient } from "@kvitbit/ui-port/local";
 import type { AutosaveInput } from "@kvitbit/ui-port/view-models";
@@ -203,7 +209,7 @@ function ExpenseScreenBody(
         detailRemote.reload();
         paymentsRemote.reload();
       }}
-      refreshing={detailRemote.state._tag === "Loading"}
+      refreshing={Remote.isBusy(detailRemote.state)}
       actions={
         <ExpenseDetailActions
           canEdit={writable && loadedDetail !== null && props.pending === undefined}

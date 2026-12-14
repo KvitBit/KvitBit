@@ -1,6 +1,6 @@
 import type { ExportFormat, ReportGroupBy } from "@kvitbit/api-contract";
 import type { ReportKind, WorkspaceId, WorkspaceSummary } from "@kvitbit/domain/contract";
-import { describeError } from "@kvitbit/ui-port/api";
+import { describeError, Remote } from "@kvitbit/ui-port/api";
 import { formatDate } from "@kvitbit/ui-port/format";
 import type { OnlineClient } from "@kvitbit/ui-port/local";
 import type { Period } from "@kvitbit/ui-port/view-models";
@@ -156,7 +156,7 @@ function ReportsQueryScreen({
         />
       }
       onRefresh={remote.reload}
-      refreshing={remote.state._tag === "Loading"}
+      refreshing={Remote.isBusy(remote.state)}
     >
       <SegmentedChoice value={report} choices={reportChoices} onChange={selectReport} />
 
