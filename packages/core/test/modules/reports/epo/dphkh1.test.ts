@@ -4,7 +4,7 @@ import * as EffectArray from "effect/Array";
 import * as EffectString from "effect/String";
 import { bucket, docId, document, expense, expenseId, s } from "../fixtures";
 import { records, summaryOf, TAXPAYER, vatExport } from "./vatExport";
-import { vety } from "./xsd";
+import { parseXml, vety } from "./xsd";
 
 const kh = (options: Omit<Parameters<typeof vatExport>[0], "form">) =>
   vatExport({ form: "DPHKH1", ...options });
@@ -45,6 +45,7 @@ describe("DPHKH1 control statement", () => {
     });
     expect(result.errors).toEqual([]);
     const { xml } = result;
+    expect(parseXml(xml).children[0]?.attrs.get("verzePis")).toBe("03.01.17");
     expect(records(xml)("VetaD")).toEqual([
       {
         dokument: "KH1",
