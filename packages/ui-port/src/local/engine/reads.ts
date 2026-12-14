@@ -243,7 +243,9 @@ const continuation = (
     : Effect.fail(UiError.offline);
 
 const requestTag = (cached: Option.Option<CachedList>, fresh: boolean, key: string) =>
-  fresh && Option.isSome(cached) && cached.value.key === key ? cached.value.tag : null;
+  fresh && Option.isSome(cached) && cached.value.key === key && cached.value.derived !== true
+    ? cached.value.tag
+    : null;
 
 const listKeyOf = <C extends CachedCollection>(request: ListRequest<C>) =>
   request.collection === "priceListItems"

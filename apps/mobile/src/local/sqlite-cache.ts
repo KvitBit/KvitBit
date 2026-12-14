@@ -125,6 +125,26 @@ const updateRecords = Effect.fn("SQLite.updateRecords")(function* (
     );
 });
 
+// One point read for the backfill marker: its invalidation records the changed ids in its body.
+// Its ids stay empty, so membership links never need rewriting.
+const invalidate = Effect.fn("SQLite.invalidate")(function* (
+  sql: Database,
+  scope: string,
+  collection: CachedCollection,
+  plan: CachePlan,
+) {
+  const key = CachePlanner.backfillKey;
+  const marker = yield* readers(sql, scope).readList(collection, key);
+  yield* statement(
+    sql`UPDATE cache_list SET invalidated=1 WHERE scope_key=${scope} AND collection=${collection} AND invalidated=0`,
+  );
+  if (Option.isNone(marker)) return;
+  const payload = yield* json(CachePlanner.invalidateList(marker.value, plan));
+  yield* statement(
+    sql`UPDATE cache_list SET payload=${payload}, invalidated=1 WHERE scope_key=${scope} AND collection=${collection} AND page=${key}`,
+  );
+});
+
 const updateLists = Effect.fn("SQLite.updateLists")(function* (
   sql: Database,
   scope: string,
@@ -144,10 +164,7 @@ const updateLists = Effect.fn("SQLite.updateLists")(function* (
       yield* statement(sql`INSERT INTO cache_member ${sql.insert(links)} ON CONFLICT DO NOTHING`);
     }
   }
-  for (const collection of plan.staleLists)
-    yield* statement(
-      sql`UPDATE cache_list SET invalidated=1 WHERE scope_key=${scope} AND collection=${collection} AND invalidated=0`,
-    );
+  for (const collection of plan.staleLists) yield* invalidate(sql, scope, collection, plan);
   for (const { collection, id } of plan.dropListsWith)
     yield* statement(sql`DELETE FROM cache_list WHERE scope_key=${scope} AND collection=${collection} AND page IN
       (SELECT page FROM cache_member WHERE scope_key=${scope} AND collection=${collection} AND id=${id})`);

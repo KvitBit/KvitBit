@@ -14,6 +14,7 @@ import * as Str from "effect/String";
 
 import { stringifyJson } from "../json";
 import type { CacheCoverage, CachePlan, ChangesReply, ListReply } from "./ports";
+import { backfillKey, Progress } from "./progress";
 import { CachedCollection, type CachedList, type CachedRecord, type Checkpoint } from "./schema";
 import type { ListQuery } from "./specs";
 
@@ -45,9 +46,6 @@ const mergeRecord = (
 
 /** A cached record the feed reported newer: served offline, refetched online. */
 const markStale = (record: CachedRecord): CachedRecord => ({ ...record, stale: true });
-
-/** A cached list whose collection had a feed upsert: served immediately, revalidated in background. */
-const markListStale = (list: CachedList): CachedList => ({ ...list, stale: true });
 
 const pragueDateFormat = new Intl.DateTimeFormat("en-CA", {
   timeZone: "Europe/Prague",
@@ -285,7 +283,8 @@ const applyLists = (
   const next = new Map(lists);
   for (const list of plan.putLists) next.set(recordKey(list.collection, list.key), list);
   for (const [key, list] of next) {
-    if (plan.staleLists.includes(list.collection)) next.set(key, markListStale(list));
+    if (plan.staleLists.includes(list.collection))
+      next.set(key, Progress.invalidateList(list, plan));
   }
   for (const [key, list] of next) {
     const dropped = Arr.some(
@@ -425,6 +424,8 @@ const preserveOnQuota = (plan: CachePlan) =>
   Arr.some(plan.putRecords, (row) => row.collection === "lookups");
 
 export const CachePlanner = {
+  backfillKey,
+  invalidateList: Progress.invalidateList,
   coverage,
   preserveOnQuota,
   mergeRecord,

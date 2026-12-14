@@ -10,6 +10,7 @@ import type { CachePlan, ListReply, ScopeStorage, StorageError } from "../ports"
 import { CachedCollection, type CachedList, type StorageScope } from "../schema";
 import type { BackfillStatus } from "../store";
 import { type Engine, EngineContext } from "./context";
+import { repairDelta } from "./delta";
 import { Tracking } from "./tracking";
 
 type Workspace = StorageScope & { readonly _tag: "Workspace" };
@@ -25,7 +26,7 @@ export interface Backfill {
 
 // This key cannot collide with JSON-encoded list keys. Collection invalidation,
 // Prague midnight, quota and session cleanup apply to progress just like pages.
-const KEY = "backfill:v1";
+const KEY = CachePlanner.backfillKey;
 const Pending = Schema.Struct({ id: Schema.String, revision: Schema.Int });
 const decode = Schema.decodeUnknownOption(
   Schema.Struct({
@@ -223,8 +224,19 @@ const advance = Effect.fn("Backfill.advance")(function* (
   if (!(yield* current(job))) return yield* UiError.signedOut;
   const row = yield* job.storage.readList(collection, KEY);
   const now = yield* job.engine.clock.now;
-  if (Option.isNone(row) || !CachePlanner.isListFresh(row.value, now))
-    return yield* readPage(job, head, collection, null, Option.getOrNull(row));
+  if (Option.isNone(row)) return yield* readPage(job, head, collection, null, null);
+  if (!CachePlanner.isListFresh(row.value, now)) {
+    const pages = yield* repairDelta(job.storage, row.value, now);
+    if (pages === undefined) return yield* readPage(job, head, collection, null, row.value);
+    const marker = {
+      ...row.value,
+      storedAt: Math.max(now, row.value.storedAt + 1),
+      stale: false,
+      body: { cursor: null, pending: [] },
+    };
+    yield* commit(job, head, { ...emptyPlan, putLists: pages }, marker, row.value);
+    return false;
+  }
   const saved = decode(row.value.body);
   if (Option.isNone(saved))
     return yield* readPage(job, head, collection, null, Option.getOrNull(row));

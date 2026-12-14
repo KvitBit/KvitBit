@@ -297,3 +297,66 @@ test("SQLite page exhaustion leaves backfill at the last durable checkpoint", ()
       expect(saved).toEqual(expected(planner.applyCachePlan(emptyCache, head)));
     }),
   ));
+
+test("a finished backfill marker records edited ids like the planner, through reopen", () =>
+  database(
+    Effect.fnUntraced(function* (a, b) {
+      const cache = yield* open(a);
+      const key = planner.backfillKey;
+      const finished: CachedList = {
+        ...page(key, []),
+        tag: null,
+        body: { cursor: null, pending: [] },
+      };
+      const restart = { ...emptyPlan, putLists: [finished] };
+      // A write reply with the collection invalidated, as an edit commits it.
+      const edit = (id: string, revision: number) => ({
+        ...put(id, revision),
+        staleLists: ["documents" as const],
+      });
+      const plans: CachePlan[] = [
+        { ...head, putLists: [page("first", ["a"]), finished] },
+        edit("a", 2),
+        edit("a", 3),
+        edit("b", 1),
+        feed,
+        planner.planRemove("documents", "b"),
+        edit("a", 5),
+        restart,
+        edit("b", 2),
+        feed,
+      ];
+      let state = emptyCache;
+      const bodies: unknown[] = [];
+      const read = Effect.fnUntraced(function* (store: Cache) {
+        const saved = yield* store.readList("documents", key);
+        const coverage = yield* store.readCoverage(key);
+        const first = yield* store.readList("documents", "first");
+        return {
+          marker: Option.getOrUndefined(saved),
+          coverage,
+          first: Option.getOrUndefined(first),
+        };
+      });
+      const want = (model: CacheState) => ({
+        marker: model.lists.get(planner.recordKey("documents", key)),
+        coverage: planner.coverage(model, key),
+        first: model.lists.get(planner.recordKey("documents", "first")),
+      });
+      for (const plan of plans) {
+        yield* cache.commitCache(plan);
+        state = planner.applyCachePlan(state, plan);
+        bodies.push(state.lists.get(planner.recordKey("documents", key))?.body);
+        const step = yield* read(cache);
+        expect(step).toEqual(want(state));
+      }
+      // The sequence covers a growing delta, a removal reset and a fresh restart.
+      expect(bodies).toContainEqual({ changed: ["a"], generation: 2 });
+      expect(bodies).toContainEqual({ changed: ["a", "b"], generation: 4 });
+      expect(bodies).toContainEqual(null);
+      expect(bodies.at(-1)).toEqual({ changed: ["b", "a"], generation: 2 });
+      const reopened = yield* open(b);
+      const afterReopen = yield* read(reopened);
+      expect(afterReopen).toEqual(want(state));
+    }),
+  ));
