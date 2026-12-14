@@ -1279,3 +1279,70 @@ for (const invalidation of ["advance", "partial", "wipe", "deny"] as const) {
     });
   }
 }
+// A write reply can invalidate a completed collection without moving the feed head.
+// Place a second write on each side of the guarded repair transaction.
+for (const phase of ["before", "after"] as const) {
+  test(`backfill delta: same-id edit ${phase} the repair commit`, async () => {
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const { tab } = yield* setup();
+        yield* tab.session.sync(WS);
+        const storage = yield* tab.engine.persistence.open(SCOPE);
+        const contact = (revision: number) => ({
+          ...Fake.contactBody(X, revision, "Name"),
+          archived: false,
+        });
+        const key = CachePlanner.listKey(CachePlanner.defaultQuery("contacts"));
+        yield* storage.commitCache(
+          CachePlanner.planList(
+            "contacts",
+            key,
+            {
+              _tag: "Fresh",
+              tag: "t0",
+              ids: [X],
+              revisions: [1],
+              body: { items: [contact(1)], nextCursor: null },
+            },
+            1,
+          ),
+        );
+        const edit = (revision: number) =>
+          storage.commitCache({
+            ...CachePlanner.planRecord("contacts", X, revision, contact(revision), revision),
+            staleLists: ["contacts"],
+          });
+        yield* edit(2);
+        let repairs = 0;
+        const retry = yield* Backfill.batch(
+          {
+            engine: tab.engine,
+            scope: SCOPE,
+            generation: yield* Ref.get(tab.engine.push.sessionGeneration),
+            request: (remote) => remote,
+            storage: {
+              ...storage,
+              commitCache: (plan) =>
+                Effect.gen(function* () {
+                  if (Arr.some(plan.putLists, (row) => row.derived === true)) {
+                    repairs += 1;
+                    if (phase === "before") yield* edit(3);
+                    yield* storage.commitCache(plan);
+                    if (phase === "after") yield* edit(3);
+                  } else yield* storage.commitCache(plan);
+                }),
+            },
+          },
+          "0",
+        );
+        expect(repairs).toBe(1);
+        expect(retry).toBe(true);
+        for (const page of [key, CachePlanner.backfillKey]) {
+          const found = yield* storage.readList("contacts", page);
+          const saved = Option.getOrThrow(found);
+          expect(saved.stale).toBe(true);
+        }
+      }),
+    );
+  });
+}

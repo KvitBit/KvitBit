@@ -66,6 +66,8 @@ export const CachedList = Schema.Struct({
   collection: CachedCollection,
   key: Schema.String,
   tag: Schema.NullOr(Schema.String),
+  /** Locally repaired pages retain the Prague day but cannot send the old validator. */
+  derived: Schema.optionalKey(Schema.Boolean),
   /** Encoded server body of the list response. */
   body: Schema.Json,
   /** Ids in the body, so a tombstone can drop a list it no longer matches. */

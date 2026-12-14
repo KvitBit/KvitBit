@@ -174,6 +174,16 @@ function InsetProbe() {
   return <View testID="probe" style={{ marginTop: local.top, paddingTop: modal.paddingTop }} />;
 }
 
+function probeStyle(tree: ReturnType<typeof hostTree>) {
+  return Arr.findFirst(
+    findAll<{ testID?: string; style?: unknown }>(tree, "View"),
+    (view) => view.props.testID === "probe",
+  ).pipe(
+    Option.map((view) => view.props.style),
+    Option.getOrUndefined,
+  );
+}
+
 describe("SystemNoticeFrameView", () => {
   test("moves screens below the notices but keeps modals clear of the status bar", () => {
     const tree = hostTree(
@@ -189,19 +199,23 @@ describe("SystemNoticeFrameView", () => {
       </SafeAreaInsetsContext.Provider>,
       within,
     );
-    const probe = Arr.findFirst(
-      findAll<{ testID?: string; style?: unknown }>(tree, "View"),
-      (view) => view.props.testID === "probe",
-    );
-    expect(
-      probe.pipe(
-        Option.map((view) => view.props.style),
-        Option.getOrUndefined,
-      ),
-    ).toEqual({
+    expect(probeStyle(tree)).toEqual({
       marginTop: 0,
       paddingTop: 59 + 16,
     });
+  });
+
+  test("keeps background loading silent and preserves the screen inset", () => {
+    const tree = hostTree(
+      <SafeAreaInsetsContext.Provider value={{ top: 59, right: 0, bottom: 34, left: 0 }}>
+        <SystemNoticeFrameView notices={[]} backfill="incomplete" onDismiss={() => undefined}>
+          <InsetProbe />
+        </SystemNoticeFrameView>
+      </SafeAreaInsetsContext.Provider>,
+      within,
+    );
+    expect(allText(tree)).toBe("");
+    expect(probeStyle(tree)).toMatchObject({ marginTop: 59 });
   });
 
   test("shows an offline completeness warning and hides it after backfill completes", () => {

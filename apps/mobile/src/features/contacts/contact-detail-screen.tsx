@@ -1,4 +1,5 @@
 import { ContactId, type WorkspaceSummary } from "@kvitbit/domain/contract";
+import { Remote } from "@kvitbit/ui-port/api";
 import { normalizeIco } from "@kvitbit/ui-port/format";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -289,7 +290,7 @@ function ExistingContactScreen(props: ExistingContactProps) {
         receivablesRemote.reload();
         expensesRemote.reload();
       }}
-      refreshing={contactRemote.state._tag === "Loading"}
+      refreshing={Remote.isBusy(contactRemote.state)}
     >
       <RemoteView
         state={contactRemote.state}

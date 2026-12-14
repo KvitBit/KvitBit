@@ -1,6 +1,6 @@
 ---
 name: verify-local-outbox
-description: Model-check the local-first store (ADR-0014) with three TLC models and replay their traces on the real LocalEngine. LocalOutbox covers per-aggregate FIFO and create-before-edit, request-key reuse and the 22 h Unconfirmed cutoff, If-Match and 412 → Stale, lost replies that never apply twice, the PendingSync guard, and multi-tab Web Lock exclusion, crashes and read-through without locks. LocalCache covers push leadership, reconnect catch-up, contentless nudges, the change-feed checkpoint CAS, cursor_mismatch resync, and the session-loss and sign-out wipes. LocalSession covers the session boundary, including delayed push replies, lost-session retention (stamp once, clamp a clock set back, sweep sites), retiring another user's outbox at sign-in, the signedOut and activated notices and their session epochs, Unauthorized writes without a user, and shared-device sessions that store nothing. Use before merging any change to packages/ui-port/src/local/{outbox,cache,memory,ports}.ts, packages/ui-port/src/local/engine/{drain,writes,intents,context,sync,backfill,revoke,session,layer,reads,lookups,push,tracking}.ts, or formal/local-outbox/**.
+description: Model-check the local-first store (ADR-0014) with three TLC models and replay their traces on the real LocalEngine. LocalOutbox covers per-aggregate FIFO and create-before-edit, request-key reuse and the 22 h Unconfirmed cutoff, If-Match and 412 → Stale, lost replies that never apply twice, the PendingSync guard, and multi-tab Web Lock exclusion, crashes and read-through without locks. LocalCache covers push leadership, reconnect catch-up, contentless nudges, the change-feed checkpoint CAS, cursor_mismatch resync, and the session-loss and sign-out wipes. LocalSession covers the session boundary, including delayed push replies, lost-session retention (stamp once, clamp a clock set back, sweep sites), retiring another user's outbox at sign-in, the signedOut and activated notices and their session epochs, Unauthorized writes without a user, and shared-device sessions that store nothing. Use before merging any change to packages/ui-port/src/local/{outbox,cache,memory,ports,progress,schema}.ts, packages/ui-port/src/local/engine/{drain,writes,intents,context,sync,backfill,delta,revoke,session,layer,reads,lookups,push,tracking}.ts, or formal/local-outbox/**.
 ---
 
 # Verify the local-first outbox and cache
@@ -32,7 +32,7 @@ There are nine checks:
 - **`local-outbox.model`** is a bounded TLC model of the outbox reducer and drainer: one step per outbox transaction or network event.
 - **`local-outbox.replay`** asks TLC for the shortest trace to each of 12 witness predicates. It plays each trace on the real `LocalEngine` with two in-memory tabs and compares the real state with the model's after every step.
 - **`local-cache.model`** is a bounded TLC model of the cache, its feed checkpoint and the session end: one step per engine fiber between two remote calls.
-- **`local-cache.replay`** checks 15 cache traces at each step and four push traces at the boundaries of complete pulls. It also enumerates an edit, deletion or expiry before, during and after a resumed expense detail batch.
+- **`local-cache.replay`** checks 15 cache traces at each step and four push traces at the boundaries of complete pulls. It also enumerates an edit, deletion or expiry before, during and after a resumed expense detail batch. It places a second edit of the same record immediately before and after the delta repair commit with an unchanged feed cursor.
 - **`local-session.model`** is a bounded TLC model of the session boundary (`LocalSession.tla`) with two users and several sign-ins: one step per engine entry point.
 - **`local-retention.model`** checks the same spec with one user over 8 days and a clock set back: the retention clock, clamps and sweeps.
 - **`local-resume.model`** checks it with one user and two sign-ins over 8 days, so `activate`'s sweep and `resume` run after a retention ended.
@@ -50,6 +50,7 @@ Covered files (`formal/manifest.json` holds their sha256):
 - `packages/ui-port/src/local/engine/writes.ts`: `Writes.write`. Admission goes through `enqueueIntent`; a paused tab stamps the database it queues into (`stampOpen`). Without Web Locks a write goes through `sendDirect`, with no row.
 - `packages/ui-port/src/local/engine/intents.ts`: `guard` (PendingSync), `resolve`, `discard`.
 - `packages/ui-port/src/local/memory.ts`: the in-memory ports the replays run on. Its `local` KeyValue area is shared by an origin's tabs, as `localStorage` is, so the session epoch is too. The replay checks cover it.
+- `packages/ui-port/src/local/{progress,schema,engine/delta}.ts` cover pending IDs, derived pages and local summary replacement. Only the replay tests the marker comparison during delta repair. TLC omits pagination and summary projection.
 - `packages/ui-port/src/local/cache.ts`: `CachePlanner` (`planChanges`, `planCheckpoint`, `planList`, `planRecord`, `guardPlan` with the `checkpointAfter` CAS, `readAt`).
 - `packages/ui-port/src/local/engine/context.ts`: `guardCache`, `cacheStorage` (a commit drops while paused), `cursorBefore`, `tagRead`, `admissionLock`, `withAdmission`.
 - `packages/ui-port/src/local/ports.ts` and `engine/{push,tracking,layer}.ts` cover `subscribeChanges`, foreground changes, lock acquisition, the catch-up pull, the sliding nudge queue, session restarts and workspace revocation.
@@ -411,6 +412,10 @@ When a change to the covered files is intended, work in this order:
 Commit verification and digest updates separately from product fixes.
 
 ## Coverage record
+
+- At `941603e71`, the cache replay also checks that a same-head invalidation on either side of the repair commit requests another batch. Treating the stale marker as a network interruption failed both cases. The bounded models and the other replays remain in sync. TLC does not model retry scheduling.
+
+- At `59d787b33`, the cache replay adds a second write on either side of delta repair. Freezing the marker generation let a late repair mark an old list fresh and failed the before-commit case. Restoring the increment passed both orders. The bounded cache model still treats invalidation as one atomic commit. The outbox and session models and replays, including retention, resume and sign-ins, remain in sync. The PR bounds and invariants are unchanged.
 
 - At `1492066e3`, the outbox, cache, session, retention, resume and sign-in models and all three replays remain in sync after merging offline backfill. Revocation clears both query indexes and edit bases. The PR bounds, mutants and replays passed. Reusing the previous key in a disposable copy made `W_Reviewed` diverge at Resolve. The restored replay passed.
 

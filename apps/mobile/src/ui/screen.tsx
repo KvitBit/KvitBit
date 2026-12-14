@@ -17,6 +17,7 @@ import { Banner } from "./surface";
 import { useTabBarClearance } from "./tab-bar-clearance";
 import { Text } from "./text";
 import { space } from "./tokens";
+import { usePullRefresh } from "./use-pull-refresh";
 
 const SafeAreaView = withUniwind(RNSafeAreaView);
 
@@ -31,6 +32,7 @@ export interface ScreenProps {
   readonly children: ReactNode;
   /** Pull to refresh; scroll screens only. */
   readonly onRefresh?: () => void;
+  /** Whether the read is busy, including automatic loads. Only a pull displays the spinner. */
   readonly refreshing?: boolean;
   /** Pinned under the content (form actions). */
   readonly footer?: ReactNode;
@@ -162,6 +164,7 @@ function ScreenBody(
     readonly pad: { readonly paddingBottom: number } | undefined;
   },
 ) {
+  const refresh = usePullRefresh(props);
   // A self-scrolling list ends above the system bar here; it does not scroll under it.
   if (props.scroll === false) {
     return (
@@ -177,11 +180,7 @@ function ScreenBody(
       keyboardShouldPersistTaps="handled"
       contentContainerClassName={SCROLL_CONTENT_CLASS[props.verticalAlign]}
       contentContainerStyle={props.pad}
-      refreshControl={
-        props.onRefresh === undefined ? undefined : (
-          <RefreshControl refreshing={props.refreshing === true} onRefresh={props.onRefresh} />
-        )
-      }
+      refreshControl={props.onRefresh === undefined ? undefined : <RefreshControl {...refresh} />}
     >
       <View
         className={cn(
