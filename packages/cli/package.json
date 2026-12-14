@@ -36,6 +36,6 @@
     "@effect/platform-node": "4.2.0",
     "@kvitbit/api-contract": "workspace:*",
     "@kvitbit/domain": "workspace:*",
-    "effect": "4.2.0"
+    "effect": "4.2.1"
   }
 }

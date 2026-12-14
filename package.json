@@ -120,7 +120,7 @@
     "@types/pg": "8.23.1",
     "altcha-lib": "2.10.0",
     "crapload": "github:totalolage/crapload",
-    "effect": "4.2.0",
+    "effect": "4.2.1",
     "issue-pool-dispatcher": "github:totalolage/issue-pool-dispatcher#9e7f3378e6993ec1069c494ab2692ba4ff1e4ea8",
     "jsqr": "1.4.0",
     "knip": "6.50.0",
@@ -132,7 +132,7 @@
   },
   "overrides": {
     "css-what": "8.1.0",
-    "effect": "4.2.0",
+    "effect": "4.2.1",
     "minimatch": "11.0.10"
   },
   "packageManager": "bun@1.4.2",
