@@ -65,7 +65,14 @@
     },
     "test:core": {
       "dependsOn": ["^transit"],
-      "inputs": ["package.json", "tsconfig.json", "bunfig.toml", "src/**", "!src/features/**"],
+      "inputs": [
+        "package.json",
+        "tsconfig.json",
+        "bunfig.toml",
+        "benchmark/**",
+        "src/**",
+        "!src/features/**"
+      ],
       "env": ["TZ"],
       "passThroughEnv": ["CI"],
       "outputs": []
