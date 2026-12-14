@@ -98,8 +98,14 @@ const withSession = (
 const selectUiOption = async (selectRoot: Locator, value: string) => {
   // The SSR trigger is inert until hydration, after which registerUiSdk defines ui-select.
   await selectRoot.page().evaluate(() => customElements.whenDefined("ui-select"));
-  await selectRoot.locator("ui-select-trigger button").click();
-  await selectRoot.locator(`ui-select-item[value="${value}"]`).click();
+  const trigger = selectRoot.locator("ui-select-trigger button");
+  const item = selectRoot.locator(`ui-select-item[value="${value}"]`);
+  // Client loads that land after hydration (account preferences, lookups) can re-render an open
+  // select closed, leaving its items hidden; reopen it until the item takes the click.
+  await expect(async () => {
+    if ((await trigger.getAttribute("aria-expanded")) !== "true") await trigger.click();
+    await item.click({ timeout: 5_000 });
+  }).toPass();
 };
 
 const heading = (page: Page): Locator => page.locator("#main h1");
