@@ -13,10 +13,16 @@ import { AppRegistry, NativeModules, Text } from "react-native";
 import { defaultLayer } from "../src/local/persistence";
 import { openNativeDatabase } from "../src/local/sqlite.native";
 import { forkMobileEffect, fromMobilePromise } from "../src/runtime/request-intent";
+import {
+  initialProgress,
+  make,
+  type Progress,
+  ProgressSchema,
+  type Workload,
+} from "../src/testing/benchmark-workload";
 import { readAndroidAppInfo } from "../src/updates/app-info";
 import { pressure, probe } from "./probe";
 import { seedReceipt, verifyReceipt } from "./receipt";
-import { initialProgress, make, type Progress, ProgressSchema, type Workload } from "./workload";
 
 const version = Number(readAndroidAppInfo().versionCode);
 const records = Math.floor(version / 10);

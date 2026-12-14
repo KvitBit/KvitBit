@@ -10,6 +10,7 @@ import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
+import { makeSqliteLocks } from "../platform/sqlite-lock-factory";
 import {
   initialProgress,
   make,
@@ -17,8 +18,7 @@ import {
   ProgressSchema,
   type Workload,
   WorkloadMismatch,
-} from "../../benchmark/workload";
-import { makeSqliteLocks } from "../platform/sqlite-lock-factory";
+} from "../testing/benchmark-workload";
 import { database } from "../testing/sqlite";
 import { legacySource } from "./legacy-fence";
 import { defaultLayer } from "./persistence";
