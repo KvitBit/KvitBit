@@ -120,21 +120,12 @@ const backfillText = (
   status: BackfillStatus | undefined,
   resolve: (copy: Localized<string>) => string,
 ): string | null => {
-  if (status === undefined || status === "complete") return null;
+  if (status === undefined || status === "incomplete" || status === "complete") return null;
   return resolve(backfillCopy(status));
 };
 
-const backfillCopy = (status: Exclude<BackfillStatus, "complete">) => {
+const backfillCopy = (status: Exclude<BackfillStatus, "incomplete" | "complete">) => {
   switch (status) {
-    case "incomplete":
-      return {
-        cs: "Offline data se stále načítají. Starší záznamy ještě nemusí být dostupné.",
-        en: "Offline data is still loading. Older records may not be available yet.",
-        pl: "Dane offline są nadal pobierane. Starsze rekordy mogą być jeszcze niedostępne.",
-        sk: "Offline údaje sa stále načítavajú. Staršie záznamy ešte nemusia byť dostupné.",
-        uk: "Офлайн-дані ще завантажуються. Старіші записи поки можуть бути недоступні.",
-        vi: "Dữ liệu ngoại tuyến vẫn đang tải. Có thể chưa mở được các bản ghi cũ.",
-      };
     case "interrupted":
       return {
         cs: "Načítání offline dat bylo přerušeno. Starší záznamy nemusí být dostupné.",
