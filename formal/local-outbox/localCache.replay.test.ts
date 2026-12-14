@@ -1314,7 +1314,7 @@ for (const phase of ["before", "after"] as const) {
           });
         yield* edit(2);
         let repairs = 0;
-        yield* Backfill.batch(
+        const retry = yield* Backfill.batch(
           {
             engine: tab.engine,
             scope: SCOPE,
@@ -1336,6 +1336,7 @@ for (const phase of ["before", "after"] as const) {
           "0",
         );
         expect(repairs).toBe(1);
+        expect(retry).toBe(true);
         for (const page of [key, CachePlanner.backfillKey]) {
           const found = yield* storage.readList("contacts", page);
           const saved = Option.getOrThrow(found);

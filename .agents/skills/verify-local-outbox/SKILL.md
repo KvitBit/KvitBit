@@ -413,6 +413,8 @@ Commit verification and digest updates separately from product fixes.
 
 ## Coverage record
 
+- At `941603e71`, the cache replay also checks that a same-head invalidation on either side of the repair commit requests another batch. Treating the stale marker as a network interruption failed both cases. The bounded models and the other replays remain in sync. TLC does not model retry scheduling.
+
 - At `59d787b33`, the cache replay adds a second write on either side of delta repair. Freezing the marker generation let a late repair mark an old list fresh and failed the before-commit case. Restoring the increment passed both orders. The bounded cache model still treats invalidation as one atomic commit. The outbox and session models and replays, including retention, resume and sign-ins, remain in sync. The PR bounds and invariants are unchanged.
 
 - At `1492066e3`, the outbox, cache, session, retention, resume and sign-in models and all three replays remain in sync after merging offline backfill. Revocation clears both query indexes and edit bases. The PR bounds, mutants and replays passed. Reusing the previous key in a disposable copy made `W_Reviewed` diverge at Resolve. The restored replay passed.
