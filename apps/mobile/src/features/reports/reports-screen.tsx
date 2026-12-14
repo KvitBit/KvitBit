@@ -26,6 +26,7 @@ import {
   Card,
   type Choice,
   IconButton,
+  isRefreshing,
   ListSkeleton,
   RemoteView,
   Screen,
@@ -156,7 +157,7 @@ function ReportsQueryScreen({
         />
       }
       onRefresh={remote.reload}
-      refreshing={remote.state._tag === "Loading"}
+      refreshing={isRefreshing(remote.state)}
     >
       <SegmentedChoice value={report} choices={reportChoices} onChange={selectReport} />
 

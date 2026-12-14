@@ -26,6 +26,7 @@ import {
   Button,
   EmptyState,
   IconButton,
+  isRefreshing,
   ListRow,
   ListSkeleton,
   RemoteView,
@@ -109,10 +110,7 @@ export function ExpensesListScreen(props: {
     <Screen
       title={t("expenses.list.title")}
       onRefresh={handleRefresh}
-      refreshing={
-        remote.state._tag === "Loading" ||
-        (remote.state._tag === "Ready" && remote.state.refreshing)
-      }
+      refreshing={isRefreshing(remote.state)}
       actions={
         writable ? (
           <>

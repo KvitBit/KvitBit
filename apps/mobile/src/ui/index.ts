@@ -23,6 +23,7 @@ export {
 export { LocaleSelect, type LocaleSelectProps } from "./locale-select";
 export { MetaLine } from "./meta-line";
 export { type ConfirmRequest, type Overlay, OverlayProvider, useOverlay } from "./overlay";
+export { isRefreshing } from "./refreshing";
 export { RemoteView } from "./remote-view";
 export { SplitRow } from "./responsive-grid";
 export { AppBar, Screen, type ScreenProps } from "./screen";

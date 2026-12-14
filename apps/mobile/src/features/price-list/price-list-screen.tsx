@@ -20,6 +20,7 @@ import {
   CurrencySelect,
   EmptyState,
   IconButton,
+  isRefreshing,
   ListRow,
   ListSkeleton,
   RemoteView,
@@ -485,7 +486,7 @@ export function PriceListScreen() {
       title={t("priceList.title")}
       back="compact-only"
       onRefresh={itemsRemote.reload}
-      refreshing={itemsRemote.state._tag === "Loading"}
+      refreshing={isRefreshing(itemsRemote.state)}
       actions={
         writable ? (
           <IconButton icon={Plus} label={t("priceList.new")} onPress={openCreate} />

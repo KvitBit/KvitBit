@@ -14,6 +14,7 @@ import {
   type Choice,
   EmptyState,
   IconButton,
+  isRefreshing,
   ListRow,
   ListSkeleton,
   RemoteView,
@@ -196,7 +197,7 @@ export function TemplatesListScreen() {
       title={t("templates.list.title")}
       back="compact-only"
       onRefresh={remote.reload}
-      refreshing={remote.state._tag === "Loading"}
+      refreshing={isRefreshing(remote.state)}
       actions={<IconButton icon={Plus} label={t("templates.list.new")} onPress={openNew} />}
     >
       <View className="gap-2">

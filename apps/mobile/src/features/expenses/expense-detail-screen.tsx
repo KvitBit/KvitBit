@@ -27,7 +27,15 @@ import { type LocalFile, useTransfer } from "../../platform/transfer";
 import type { RemoteHandle } from "../../runtime/api-runtime";
 import { type ApiRunner, useApi, useRemote, useScopedStoreRemote } from "../../runtime/api-runtime";
 import { fromMobilePromise, runRequestIntent } from "../../runtime/request-intent";
-import { Banner, DetailCardSkeleton, IconButton, RemoteView, Screen, useOverlay } from "../../ui";
+import {
+  Banner,
+  DetailCardSkeleton,
+  IconButton,
+  isRefreshing,
+  RemoteView,
+  Screen,
+  useOverlay,
+} from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { canWriteWorkspace } from "../dashboard/model";
 import { usePaymentMutation, useRequestOwner } from "../documents/request-mutation";
@@ -203,7 +211,7 @@ function ExpenseScreenBody(
         detailRemote.reload();
         paymentsRemote.reload();
       }}
-      refreshing={detailRemote.state._tag === "Loading"}
+      refreshing={isRefreshing(detailRemote.state)}
       actions={
         <ExpenseDetailActions
           canEdit={writable && loadedDetail !== null && props.pending === undefined}

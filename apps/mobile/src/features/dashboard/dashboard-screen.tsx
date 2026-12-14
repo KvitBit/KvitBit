@@ -1,5 +1,5 @@
 import type { DashboardView, ReportKind, WorkspaceSummary } from "@kvitbit/domain/contract";
-import { inWorkspace, type Remote, Remote as RemoteOps } from "@kvitbit/ui-port/api";
+import { inWorkspace, type Remote } from "@kvitbit/ui-port/api";
 import type { LocalStoreShape, OnlineClient } from "@kvitbit/ui-port/local";
 import type { Period, Route } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
@@ -17,6 +17,7 @@ import {
   DashboardOverviewSkeleton,
   FilterChipRow,
   IconButton,
+  isRefreshing,
   ListRow,
   Screen,
   Section,
@@ -265,9 +266,7 @@ function WorkspaceDashboardQuery({
 
   const hasExpenses = useExpensePresence(workspace);
 
-  const refreshing = Arr.some([dashboard.state, recentDocs.state, hasExpenses.state], (state) =>
-    RemoteOps.isBusy<unknown, unknown>(state),
-  );
+  const refreshing = Arr.some([dashboard.state, recentDocs.state, hasExpenses.state], isRefreshing);
 
   const reloadDashboard = dashboard.reload;
   const reloadRecent = recentDocs.reload;

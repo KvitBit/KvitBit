@@ -13,6 +13,7 @@ import {
   Banner,
   type Choice,
   DocumentDetailSkeleton,
+  isRefreshing,
   RemoteView,
   Screen,
   useOverlay,
@@ -111,7 +112,7 @@ export function DocumentDetailScreen() {
           : navigate({ _tag: "Documents", ws: workspace.slug, query: {} }, { replace: true })
       }
       onRefresh={reloadAll}
-      refreshing={docRemote.state._tag === "Loading"}
+      refreshing={isRefreshing(docRemote.state)}
     >
       {actionError !== null && <Banner text={actionError} />}
       <RemoteView
