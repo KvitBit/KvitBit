@@ -71,7 +71,7 @@
     "qrcode": "1.5.4"
   },
   "devDependencies": {
-    "@effect/sql-pg": "4.2.0",
+    "@effect/sql-pg": "4.2.1",
     "@types/qrcode": "1.5.6"
   }
 }
