@@ -54,10 +54,17 @@ export function selectUpdates(entries, metadata, now = Date.now()) {
 }
 
 export function updateManifests(workspaces, name, entries, version) {
+  const directories = new Set();
   for (const { directory, section, pin } of entries) {
+    directories.add(directory);
     workspaces[directory][section][name] = `${versionPin.exec(pin)[1]}${version}`;
   }
-  if (name === "effect") workspaces[""].overrides.effect = version;
+  // Effect's React Native adapter otherwise resolves a second native SQLite driver.
+  if (name === "effect" || name === "@op-engineering/op-sqlite") {
+    workspaces[""].overrides[name] = version;
+    directories.add("");
+  }
+  return directories;
 }
 
 if (import.meta.main) {
@@ -93,10 +100,7 @@ if (import.meta.main) {
     const groups = dependencyGroups(manifests);
     if (command === "apply") {
       const entries = groups.get(name);
-      updateManifests(manifests, name, entries, target);
-      for (const directory of new Set(
-        entries.map((entry) => entry.directory).concat(name === "effect" ? [""] : []),
-      )) {
+      for (const directory of updateManifests(manifests, name, entries, target)) {
         await Bun.write(
           `${directory === "" ? "." : directory}/package.json`,
           `${JSON.stringify(manifests[directory], null, 2)}\n`,
