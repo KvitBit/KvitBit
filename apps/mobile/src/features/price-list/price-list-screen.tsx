@@ -1,5 +1,5 @@
 import type { VatTreatment, WorkspaceSummary } from "@kvitbit/domain/contract";
-import { type FieldIssue, issuesAt, partitionIssues, type Remote } from "@kvitbit/ui-port/api";
+import { type FieldIssue, issuesAt, partitionIssues, Remote } from "@kvitbit/ui-port/api";
 import { formatMoney } from "@kvitbit/ui-port/format";
 import { enumKey } from "@kvitbit/ui-port/i18n";
 import type { AutosaveInput } from "@kvitbit/ui-port/view-models";
@@ -20,7 +20,6 @@ import {
   CurrencySelect,
   EmptyState,
   IconButton,
-  isRefreshing,
   ListRow,
   ListSkeleton,
   RemoteView,
@@ -486,7 +485,7 @@ export function PriceListScreen() {
       title={t("priceList.title")}
       back="compact-only"
       onRefresh={itemsRemote.reload}
-      refreshing={isRefreshing(itemsRemote.state)}
+      refreshing={Remote.isBusy(itemsRemote.state)}
       actions={
         writable ? (
           <IconButton icon={Plus} label={t("priceList.new")} onPress={openCreate} />

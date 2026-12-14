@@ -1,4 +1,5 @@
 import { ContactId, type WorkspaceSummary } from "@kvitbit/domain/contract";
+import { Remote } from "@kvitbit/ui-port/api";
 import { normalizeIco } from "@kvitbit/ui-port/format";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -8,14 +9,7 @@ import { Archive, Pencil } from "lucide-react-native";
 import { useEffect, useRef } from "react";
 import { useI18n } from "../../i18n/i18n-provider";
 import { navigate, param } from "../../navigation/routes";
-import {
-  DetailCardSkeleton,
-  EmptyState,
-  IconButton,
-  isRefreshing,
-  RemoteView,
-  Screen,
-} from "../../ui";
+import { DetailCardSkeleton, EmptyState, IconButton, RemoteView, Screen } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { ErrorScreen } from "../auth/error-screen";
 import { useEditReview } from "../shared/edit-model";
@@ -296,7 +290,7 @@ function ExistingContactScreen(props: ExistingContactProps) {
         receivablesRemote.reload();
         expensesRemote.reload();
       }}
-      refreshing={isRefreshing(contactRemote.state)}
+      refreshing={Remote.isBusy(contactRemote.state)}
     >
       <RemoteView
         state={contactRemote.state}

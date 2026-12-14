@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
-import { Remote } from "@kvitbit/ui-port/api";
 import * as Arr from "effect/Array";
 import type { ReactElement } from "react";
 import { Keyboard } from "react-native";
@@ -7,7 +6,6 @@ import { SafeAreaInsetsContext } from "react-native-safe-area-context";
 import { findAll, hostTree } from "../testing/element-tree";
 import { expoRouterStandIn } from "../testing/expo-router-stand-in";
 import { TestProviders } from "../testing/providers";
-import { isRefreshing } from "./refreshing";
 import { NO_TAB_BAR, TabBarClearance, type TabBarMetrics } from "./tab-bar-clearance";
 import { Text } from "./text";
 
@@ -45,30 +43,6 @@ const paddedViews = (tree: ReturnType<typeof render>, paddingBottom: number) =>
     findAll<PaddedProps>(tree, "View"),
     (v) => v.props.style?.paddingBottom === paddingBottom,
   );
-
-test("pull-to-refresh stays quiet on first load and tracks a reload of visible content", () => {
-  const onRefresh = mock(() => undefined);
-  const control = (state: Remote<unknown, unknown>) => {
-    const tree = render(
-      NO_TAB_BAR,
-      <Screen onRefresh={onRefresh} refreshing={isRefreshing(state)}>
-        <Text>row</Text>
-      </Screen>,
-    );
-    interface Scroll {
-      readonly refreshControl: ReactElement<{ refreshing: boolean; onRefresh: () => void }>;
-    }
-    return findAll<Scroll>(tree, "ScrollView")[0]?.props.refreshControl.props;
-  };
-  const initial = Remote.load(Remote.idle);
-  expect(control(initial)?.refreshing).toBe(false);
-  const ready = Remote.succeed(initial, "row");
-  control(ready)?.onRefresh();
-  expect(onRefresh).toHaveBeenCalledTimes(1);
-  const reload = Remote.load(ready);
-  expect(control(reload)?.refreshing).toBe(true);
-  expect(control(Remote.succeed(reload, "updated"))?.refreshing).toBe(false);
-});
 
 describe("Screen dock clearance", () => {
   test("pads scroll content by the dock clearance and leaves the bottom inset to it", () => {

@@ -7,7 +7,13 @@ import type {
   WorkspaceSummary,
 } from "@kvitbit/domain/contract";
 import { IsoDate, MoneyMath } from "@kvitbit/domain/contract";
-import { describeError, idempotencyHeaders, ifMatchHeaders, UiError } from "@kvitbit/ui-port/api";
+import {
+  describeError,
+  idempotencyHeaders,
+  ifMatchHeaders,
+  Remote,
+  UiError,
+} from "@kvitbit/ui-port/api";
 import { parseIsoDate } from "@kvitbit/ui-port/format";
 import type { LocalStoreShape, OnlineClient } from "@kvitbit/ui-port/local";
 import type { AutosaveInput } from "@kvitbit/ui-port/view-models";
@@ -27,15 +33,7 @@ import { type LocalFile, useTransfer } from "../../platform/transfer";
 import type { RemoteHandle } from "../../runtime/api-runtime";
 import { type ApiRunner, useApi, useRemote, useScopedStoreRemote } from "../../runtime/api-runtime";
 import { fromMobilePromise, runRequestIntent } from "../../runtime/request-intent";
-import {
-  Banner,
-  DetailCardSkeleton,
-  IconButton,
-  isRefreshing,
-  RemoteView,
-  Screen,
-  useOverlay,
-} from "../../ui";
+import { Banner, DetailCardSkeleton, IconButton, RemoteView, Screen, useOverlay } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { canWriteWorkspace } from "../dashboard/model";
 import { usePaymentMutation, useRequestOwner } from "../documents/request-mutation";
@@ -211,7 +209,7 @@ function ExpenseScreenBody(
         detailRemote.reload();
         paymentsRemote.reload();
       }}
-      refreshing={isRefreshing(detailRemote.state)}
+      refreshing={Remote.isBusy(detailRemote.state)}
       actions={
         <ExpenseDetailActions
           canEdit={writable && loadedDetail !== null && props.pending === undefined}

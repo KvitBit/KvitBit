@@ -1,4 +1,5 @@
 import { DocumentId, type Locale, type PdfTemplate } from "@kvitbit/domain/contract";
+import { Remote } from "@kvitbit/ui-port/api";
 import { documentSingleLineTitle } from "@kvitbit/ui-port/format";
 import type { DocumentDialog } from "@kvitbit/ui-port/view-models";
 import * as Option from "effect/Option";
@@ -13,7 +14,6 @@ import {
   Banner,
   type Choice,
   DocumentDetailSkeleton,
-  isRefreshing,
   RemoteView,
   Screen,
   useOverlay,
@@ -112,7 +112,7 @@ export function DocumentDetailScreen() {
           : navigate({ _tag: "Documents", ws: workspace.slug, query: {} }, { replace: true })
       }
       onRefresh={reloadAll}
-      refreshing={isRefreshing(docRemote.state)}
+      refreshing={Remote.isBusy(docRemote.state)}
     >
       {actionError !== null && <Banner text={actionError} />}
       <RemoteView
