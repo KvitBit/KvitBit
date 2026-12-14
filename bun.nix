@@ -582,9 +582,9 @@
     url = "https://registry.npmjs.org/@effect/sql-pglite/-/sql-pglite-4.2.0.tgz";
     hash = "sha512-eiom/2vnlpUPazrCcjzPvJ5w8vyYegN2tQnQgHxddkK4IA/qd4S1dLiDIQrcSkrZrJ+n1i7kmQBP5oKXLZFFgg==";
   };
-  "@effect/sql-sqlite-bun@4.2.0" = fetchurl {
-    url = "https://registry.npmjs.org/@effect/sql-sqlite-bun/-/sql-sqlite-bun-4.2.0.tgz";
-    hash = "sha512-f7xiJa0w5nz7bWCd0fgbHhDjf6Pa9Hd+BCJg9j4J5KPVZR9uk4hgyPVFlyJk6OJeIwRT9Ao/XieF0Xpi6nfMqg==";
+  "@effect/sql-sqlite-bun@4.2.1" = fetchurl {
+    url = "https://registry.npmjs.org/@effect/sql-sqlite-bun/-/sql-sqlite-bun-4.2.1.tgz";
+    hash = "sha512-4IKmlWFNkes1Hz4yX3Rs2pPyH20hztyQWN/0jN2WOPScqEHmrWrbohxOC6EH33bckJ2utQQIiI60nwRF9yJElQ==";
   };
   "@effect/sql-sqlite-react-native@4.2.0" = fetchurl {
     url = "https://registry.npmjs.org/@effect/sql-sqlite-react-native/-/sql-sqlite-react-native-4.2.0.tgz";
