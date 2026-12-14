@@ -10,7 +10,7 @@
         "@biomejs/biome": "2.6.10",
         "@distilled.cloud/neon": "1.0.0-rc.23",
         "@effect/language-service": "0.87.5",
-        "@effect/openapi-generator": "4.2.0",
+        "@effect/openapi-generator": "4.2.1",
         "@effect/platform-bun": "4.2.0",
         "@effect/tsgo": "0.76.0",
         "@kvitbit/effect-ui-jsx": "workspace:*",
@@ -550,7 +550,7 @@
 
     "@effect/language-service": ["@effect/language-service@0.87.5", "", { "bin": { "effect-language-service": "cli.js" } }, "sha512-np/zJgk71/PyHxtoqyUKLYcpQhoRBI+L6+1Z0ILk35JSQ/lvXzwlwOwddYZLDkeC4bdF2ukKekqKlla/F88R5w=="],
 
-    "@effect/openapi-generator": ["@effect/openapi-generator@4.2.0", "", { "dependencies": { "swagger2openapi": "^7.0.8" }, "peerDependencies": { "@effect/platform-node": "^4.2.0", "effect": "^4.2.0" }, "bin": { "openapigen": "./dist/bin.js" } }, "sha512-HIfEXO/LKM/dUR3Vlmr8XpumQLFbUkTyrzNdhgl+LPxvoZn73OSpWQPHRHmeq5MILmuy8+2KfHx7bzwaUIjvYg=="],
+    "@effect/openapi-generator": ["@effect/openapi-generator@4.2.1", "", { "dependencies": { "swagger2openapi": "^7.0.8" }, "peerDependencies": { "@effect/platform-node": "^4.2.1", "effect": "^4.2.1" }, "bin": { "openapigen": "./dist/bin.js" } }, "sha512-idkEgN1e9IF7H5abrlPD1f3Tf6DJscTLKxMQY6OioOgvTMRnPEg20uCH5DJAn6Zh7ZwJAC0W5Wpg8TDwToxkOA=="],
 
     "@effect/platform-bun": ["@effect/platform-bun@4.2.0", "", { "dependencies": { "@effect/platform-node-shared": "4.2.0" }, "peerDependencies": { "effect": "^4.2.0" } }, "sha512-cfkZD1TAMFbLqujyMjTrMKiawBS3I6Yaf8piaGXdZvGSyMXYjnGoQaqxi0RB8BG53MWnGnEgprWgQUm/8Rzd9w=="],
 
