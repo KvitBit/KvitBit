@@ -10,12 +10,6 @@ import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
-import { legacySource } from "../src/local/legacy-fence";
-import { defaultLayer } from "../src/local/persistence";
-import { upgradePersistence } from "../src/local/sqlite-import";
-import { sqlitePersistence } from "../src/local/sqlite-persistence";
-import { makeSqliteLocks } from "../src/platform/sqlite-lock-factory";
-import { database } from "../src/testing/sqlite";
 import {
   initialProgress,
   make,
@@ -23,7 +17,13 @@ import {
   ProgressSchema,
   type Workload,
   WorkloadMismatch,
-} from "./workload";
+} from "../../benchmark/workload";
+import { makeSqliteLocks } from "../platform/sqlite-lock-factory";
+import { database } from "../testing/sqlite";
+import { legacySource } from "./legacy-fence";
+import { defaultLayer } from "./persistence";
+import { upgradePersistence } from "./sqlite-import";
+import { sqlitePersistence } from "./sqlite-persistence";
 
 const memory = Effect.gen(function* () {
   const origin = yield* LocalMemory.makeOrigin;

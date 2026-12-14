@@ -32,7 +32,7 @@ export default {
       "expo-router": { config: ["app.json"] },
       entry: [
         "app.config.ts",
-        "benchmark/index.js",
+        "benchmark/index.ts",
         "plugins/with-android-platform-modules.cjs",
         "plugins/with-android-release-signing.cjs",
         "app/**/*.{ts,tsx}",

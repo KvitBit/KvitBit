@@ -1,6 +1,6 @@
 # Android storage release gate
 
-Use a disposable Linux checkout, Android SDK 37 with NDK 27.1.12297006, JDK 17 and a clean Android 15 x86_64 emulator. Run from the repository root. The script changes the **generated** Android project. Never publish from this tree. It uses the template debug key for a release-mode build, an isolated application ID per size and disabled Expo Updates. The regular entry point has no benchmark switch.
+Use a disposable Linux checkout, Android SDK 37 with NDK 27.1.12297006, JDK 17 and a clean Android 15 x86_64 emulator. Run from the repository root. The script parks its generated Android project and APKs in `apps/mobile/.expo/storage-benchmark/` on exit. If killed before cleanup, discard the checkout. Never publish from this tree. It uses the template debug key for a release-mode build, an isolated application ID per size and disabled Expo Updates. The regular entry point has no benchmark switch.
 
 ```sh
 bun install --frozen-lockfile
@@ -10,10 +10,10 @@ done
 bash apps/mobile/benchmark/build.sh 10000 fresh
 ```
 
-For each size install `apps/mobile/android/storage-<size>-1.apk` on the same emulator. Launch `com.kvitbit.appstorage<size>` offline. Wait for `seeded` and `done` in the StorageBench log. Force-stop and relaunch for each legacy sample. Install `storage-<size>-2.apk` in place with `adb install -r`, without clearing data. Launch offline, then force-stop and relaunch for steady-state samples. For a separate fresh install, install `storage-10000-2fresh.apk` and launch `com.kvitbit.appstorage10000fresh`. It has its own sandbox. Collect logs continuously to avoid ring-buffer truncation. Save each profile and phase in its own file, with whole runs from `boot` through `done`. Keep seeding, the migration launch and steady-state samples separate. Repeat on a clean profile for independent migration samples.
+For each size install `apps/mobile/.expo/storage-benchmark/storage-<size>-1.apk` on the same emulator. Launch `com.kvitbit.appstorage<size>` offline. Wait for `seeded` and `done` in the StorageBench log. Force-stop and relaunch for each legacy sample. Install `storage-<size>-2.apk` in place with `adb install -r`, without clearing data. Launch offline, then force-stop and relaunch for steady-state samples. For a separate fresh install, install `storage-10000-2fresh.apk` and launch `com.kvitbit.appstorage10000fresh`. It has its own sandbox. Collect logs continuously to avoid ring-buffer truncation. Discard any line predating the launch. Save each profile and phase in its own file, with whole runs from `boot` through `done`. Keep seeding, the migration launch and steady-state samples separate. Repeat on a clean profile for independent migration samples.
 
 ```sh
-adb -s "$ANDROID_SERIAL" logcat -T "$(date +'%m-%d %H:%M:%S.000')" -v raw StorageBench:I '*:S' > /tmp/storage.log
+adb -s "$ANDROID_SERIAL" logcat -T 1 -v raw StorageBench:I '*:S' > /tmp/storage.log
 python3 apps/mobile/benchmark/summary.py < /tmp/storage.log
 ```
 

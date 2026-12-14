@@ -10,7 +10,7 @@ peaks = [0, 0, 0]
 runs = 0
 profile = None
 current = None
-failed = False
+failed = 0
 row = re.compile(
     r"(100|1000|10000)([12]) ([a-z]+)(?: ms=([\d.]+))? "
     r"elapsedMs=(\d+) peakRssKiB=(\d+) dbBytes=(\d+) walBytes=(\d+)"
@@ -19,7 +19,8 @@ for line in sys.stdin:
     failure = re.match(r"^(100|1000|10000)([12]) failed stage=([a-z]+) ", line)
     if failure:
         print("FAILED", *failure.groups())
-        failed = True
+        current = None
+        failed += 1
         continue
     match = row.fullmatch(line.strip())
     if not match:
@@ -50,7 +51,9 @@ for line in sys.stdin:
     elif ms:
         current[step].append(float(ms))
 
-if failed or not runs or current is not None:
+if failed:
+    sys.exit(f"{failed} failed run(s). No timing summary.")
+if not runs or current is not None:
     sys.exit("Incomplete or failed run. No timing summary.")
 print(*profile, "completed", runs, "peak RSS KiB / sampled DB bytes / WAL bytes", *peaks)
 for step, values in sorted(timings.items()):
