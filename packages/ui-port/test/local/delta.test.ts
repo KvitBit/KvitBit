@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Ref from "effect/Ref";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import {
   type CachedList,
@@ -10,6 +11,8 @@ import {
   LocalEngine,
   type LocalRemoteShape,
 } from "../../src/local";
+import { Backfill } from "../../src/local/engine/backfill";
+import { repairDelta } from "../../src/local/engine/delta";
 import { Fake, run, setup, USER, WS } from "./support";
 
 const scope = { _tag: "Workspace", workspaceId: WS, userId: USER } as const;
@@ -240,3 +243,104 @@ test("a confirmed expense edit refreshes payment and attachment summaries locall
 test("a changed invoice sort key requires the server's page boundaries", async () => {
   expect((await run(maintain("documents", invoice, "2025-01-01"))).calls).toEqual(["documents"]);
 });
+
+test("a create needs a list read, and a concurrent edit silently retries the rejected page", async () => {
+  await run(
+    Effect.gen(function* () {
+      const { tab, server } = yield* setup();
+      yield* tab.session.sync(WS);
+      const storage = yield* tab.engine.persistence.open(scope);
+      const create = {
+        ...CachePlanner.planRecord("contacts", "x", 1, initial, 1),
+        staleLists: ["contacts"],
+      } as const;
+      yield* storage.commitCache(create);
+      server.contacts.set("x", { revision: 1, body: initial });
+      let requests = 0;
+      const remote: LocalRemoteShape = {
+        ...tab.engine.remote,
+        list: (...args) =>
+          tab.engine.remote.list(...args).pipe(
+            Effect.tap(() => {
+              requests += 1;
+              if (requests !== 1) return Effect.void;
+              server.contacts.set("x", { revision: 2, body: { ...initial, revision: 2 } });
+              return storage.commitCache(edit).pipe(Effect.orDie);
+            }),
+          ),
+      };
+      const job: Backfill = {
+        engine: { ...tab.engine, remote },
+        storage,
+        scope,
+        generation: yield* Ref.get(tab.engine.push.sessionGeneration),
+        request: (request) => request,
+      };
+      const retry = yield* Backfill.batch(job, "0");
+      const status = yield* SubscriptionRef.get(tab.engine.status);
+      expect({ requests, retry, state: status.backfill }).toEqual({
+        requests: 1,
+        retry: true,
+        state: "incomplete",
+      });
+      const more = yield* Backfill.batch(job, "0");
+      expect(more).toBe(false);
+      const page = yield* storage.readList(
+        "contacts",
+        CachePlanner.listKey(CachePlanner.defaultQuery("contacts")),
+      );
+      expect(Option.getOrThrow(page).body).toEqual({
+        items: [{ ...initial, revision: 2 }],
+        nextCursor: null,
+      });
+    }),
+  );
+});
+
+for (const reason of ["renamed", "anchor", "stale", "raced", "different tag"] as const) {
+  test(`cannot restore an invalid contact page from a delta: ${reason}`, async () => {
+    await run(
+      Effect.gen(function* () {
+        const { tab } = yield* setup();
+        const storage = yield* tab.engine.persistence.open(scope);
+        const key = CachePlanner.listKey(CachePlanner.defaultQuery("contacts"));
+        const nextCursor = reason === "anchor" ? "more" : null;
+        const first = {
+          ...marker,
+          key,
+          tag: reason === "different tag" ? "different" : marker.tag,
+          ids: ["x"],
+          body: { items: [initial], nextCursor },
+        };
+        const last = {
+          ...marker,
+          key: CachePlanner.listKey(CachePlanner.defaultQuery("contacts", "more")),
+          ids: ["y"],
+          body: { items: [other], nextCursor: null },
+        };
+        yield* storage.commitCache({ ...emptyPlan, putLists: [marker, first, last] });
+        yield* storage.commitCache({
+          ...edit,
+          putRecords: [
+            {
+              collection: "contacts",
+              id: "x",
+              revision: 2,
+              storedAt: 2,
+              body: {
+                ...initial,
+                name: reason === "renamed" ? "Other" : initial.name,
+                revision: 2,
+              },
+              stale: reason === "stale",
+              raced: reason === "raced",
+            },
+          ],
+        });
+        const saved = yield* storage.readList("contacts", marker.key);
+        const repaired = yield* repairDelta(storage, Option.getOrThrow(saved), 3);
+        expect(repaired).toBeUndefined();
+      }),
+    );
+  });
+}

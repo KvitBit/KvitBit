@@ -360,3 +360,38 @@ test("a finished backfill marker records edited ids like the planner, through re
       expect(afterReopen).toEqual(want(state));
     }),
   ));
+
+test("SQLite rejects a superseded repair and persists the next guarded repair across reopen", () =>
+  database(
+    Effect.fnUntraced(function* (a, b) {
+      const cache = yield* open(a);
+      const key = planner.backfillKey;
+      const complete = { ...page(key, []), body: { cursor: null, pending: [] } };
+      const replacement = { ...page("first", ["a"]), derived: true };
+      const invalidate = { ...put("a", 2), staleLists: ["documents"] } as const;
+      const repair = (previous: CachedList) =>
+        planner.readAt(
+          {
+            ...emptyPlan,
+            backfill: "page",
+            putLists: [replacement, complete],
+            progressAfter: { collection: "documents", key, previous },
+          },
+          "A",
+        );
+      yield* cache.commitCache({ ...head, putLists: [page("first", ["a"]), complete] });
+      yield* cache.commitCache(invalidate);
+      const first = yield* cache.readList("documents", key);
+      yield* cache.commitCache(invalidate);
+      yield* cache.commitCache(first.pipe(Option.getOrThrow, repair));
+      const stale = yield* cache.readList("documents", "first");
+      expect(Option.getOrThrow(stale).stale).toBe(true);
+      const second = yield* cache.readList("documents", key);
+      yield* cache.commitCache(second.pipe(Option.getOrThrow, repair));
+      const reopened = yield* open(b);
+      const saved = yield* reopened.readList("documents", "first");
+      const progress = yield* reopened.readList("documents", key);
+      expect(Option.getOrThrow(saved)).toEqual(replacement);
+      expect(Option.getOrThrow(progress)).toEqual(complete);
+    }),
+  ));

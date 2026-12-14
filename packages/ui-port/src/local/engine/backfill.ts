@@ -68,13 +68,16 @@ const commit = Effect.fn("Backfill.commit")(function* (
   if (!Option.exists(after, (value) => value.cursor === head))
     return yield* Effect.fail(UiError.offline);
   const saved = yield* job.storage.readList(marker.collection, KEY);
-  if (!Option.exists(saved, (row) => row.stale === false))
-    return yield* Effect.fail(UiError.offline);
+  if (Option.isNone(saved)) return yield* Effect.fail(UiError.offline);
+  // A concurrent edit can invalidate progress without moving the feed head.
+  // Retry from the new marker without announcing the rejected page or going offline.
+  if (saved.value.stale !== false) return "retry" as const;
   yield* EngineContext.publish(job.engine, {
     _tag: "Cache",
     scope: job.scope,
     collections: [marker.collection],
   });
+  return "saved" as const;
 });
 
 const details = Effect.fn("Backfill.details")(function* (
@@ -120,14 +123,14 @@ const details = Effect.fn("Backfill.details")(function* (
     { concurrency: 2 },
   );
   const rest = Arr.drop(pending, ids.length);
-  yield* commit(
+  const result = yield* commit(
     job,
     head,
     { ...emptyPlan, putRecords: Arr.getSomes(records) },
     { ...marker, body: { cursor, pending: rest } },
     marker,
   );
-  return rest.length > 0 || cursor !== null;
+  return result === "retry" || rest.length > 0 || cursor !== null;
 });
 
 const readPage = Effect.fn("Backfill.readPage")(function* (
@@ -155,7 +158,7 @@ const readPage = Effect.fn("Backfill.readPage")(function* (
   if (Option.isNone(progress)) return yield* Effect.fail(UiError.unexpected());
   const { pending, next } = progress.value;
   const plan = CachePlanner.planList(collection, CachePlanner.listKey(query), reply, now);
-  yield* commit(
+  const result = yield* commit(
     job,
     head,
     plan,
@@ -170,6 +173,7 @@ const readPage = Effect.fn("Backfill.readPage")(function* (
     },
     previous,
   );
+  if (result === "retry") return true;
   if (cursor === null && collection !== "priceListItems")
     yield* warm(job, head, collection, reply.ids.length);
   return pending.length > 0 || next !== null;
@@ -234,8 +238,8 @@ const advance = Effect.fn("Backfill.advance")(function* (
       stale: false,
       body: { cursor: null, pending: [] },
     };
-    yield* commit(job, head, { ...emptyPlan, putLists: pages }, marker, row.value);
-    return false;
+    const result = yield* commit(job, head, { ...emptyPlan, putLists: pages }, marker, row.value);
+    return result === "retry";
   }
   const saved = decode(row.value.body);
   if (Option.isNone(saved))
