@@ -550,9 +550,9 @@
     url = "https://registry.npmjs.org/@effect/openapi-generator/-/openapi-generator-4.2.0.tgz";
     hash = "sha512-HIfEXO/LKM/dUR3Vlmr8XpumQLFbUkTyrzNdhgl+LPxvoZn73OSpWQPHRHmeq5MILmuy8+2KfHx7bzwaUIjvYg==";
   };
-  "@effect/platform-bun@4.2.0" = fetchurl {
-    url = "https://registry.npmjs.org/@effect/platform-bun/-/platform-bun-4.2.0.tgz";
-    hash = "sha512-cfkZD1TAMFbLqujyMjTrMKiawBS3I6Yaf8piaGXdZvGSyMXYjnGoQaqxi0RB8BG53MWnGnEgprWgQUm/8Rzd9w==";
+  "@effect/platform-bun@4.2.1" = fetchurl {
+    url = "https://registry.npmjs.org/@effect/platform-bun/-/platform-bun-4.2.1.tgz";
+    hash = "sha512-Qlb5gRX487De7gpTTcBkpBhkLqbX2LLF9PXkXDXu1Ayz6FQ7pmWc6396aa/6tGbf1rcOl5ETlprzsGQXMOflMw==";
   };
   "@effect/platform-node-shared@4.1.2" = fetchurl {
     url = "https://registry.npmjs.org/@effect/platform-node-shared/-/platform-node-shared-4.1.2.tgz";
@@ -561,6 +561,10 @@
   "@effect/platform-node-shared@4.2.0" = fetchurl {
     url = "https://registry.npmjs.org/@effect/platform-node-shared/-/platform-node-shared-4.2.0.tgz";
     hash = "sha512-jDUwIMXXv+K0cGVg/3P/rFeDNbmPZw1gMwLBXIl8YWo4tExNtE2BI6fSpiFG2ivF8vQ80ee9IZZ0D2YMoTXIEg==";
+  };
+  "@effect/platform-node-shared@4.2.1" = fetchurl {
+    url = "https://registry.npmjs.org/@effect/platform-node-shared/-/platform-node-shared-4.2.1.tgz";
+    hash = "sha512-c2dtjIuXQZ9O5NfizsFnV5ecIDGx/AekcS8dMXT1WVAf+hreBypVyYnpWYjkKqCxaJUqBfFkByJWsm8yruzsMQ==";
   };
   "@effect/platform-node@4.1.2" = fetchurl {
     url = "https://registry.npmjs.org/@effect/platform-node/-/platform-node-4.1.2.tgz";

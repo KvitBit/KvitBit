@@ -112,7 +112,7 @@
     "@distilled.cloud/neon": "1.0.0-rc.23",
     "@effect/language-service": "0.87.5",
     "@effect/openapi-generator": "4.2.0",
-    "@effect/platform-bun": "4.2.0",
+    "@effect/platform-bun": "4.2.1",
     "@effect/tsgo": "0.76.0",
     "@kvitbit/effect-ui-jsx": "workspace:*",
     "@playwright/test": "1.65.1",

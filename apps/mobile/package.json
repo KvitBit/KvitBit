@@ -70,7 +70,7 @@
     "uniwind": "1.14.0"
   },
   "devDependencies": {
-    "@effect/platform-bun": "4.2.0",
+    "@effect/platform-bun": "4.2.1",
     "@effect/sql-sqlite-bun": "4.2.0",
     "@happy-dom/global-registrator": "^21.0.4",
     "@types/react": "^19.3.3",

@@ -24,7 +24,7 @@
     "@alchemy.run/github": "2.0.0-beta.88",
     "@alchemy.run/neon": "2.0.0-beta.88",
     "@distilled.cloud/neon": "1.0.0-rc.23",
-    "@effect/platform-bun": "4.2.0",
+    "@effect/platform-bun": "4.2.1",
     "@effect/platform-node": "4.2.0",
     "alchemy": "2.0.0-beta.88",
     "effect": "4.2.0"
