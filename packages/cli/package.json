@@ -33,9 +33,9 @@
     "coverage": "bun ../../scripts/coverage.ts --workspace packages/cli"
   },
   "devDependencies": {
-    "@effect/platform-node": "4.2.0",
+    "@effect/platform-node": "4.2.1",
     "@kvitbit/api-contract": "workspace:*",
     "@kvitbit/domain": "workspace:*",
-    "effect": "4.2.0"
+    "effect": "4.2.1"
   }
 }
