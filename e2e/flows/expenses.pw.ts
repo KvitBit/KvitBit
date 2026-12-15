@@ -11,6 +11,7 @@ import {
 } from "../helpers/bootstrap";
 import { decodeJson, IdSchema } from "../helpers/decode";
 import { waitForWarmWorkspace } from "../helpers/offline";
+import { selectUiOption } from "../helpers/select";
 
 const env = loadE2EEnvironment();
 // Alza.cz a.s., the live ARES record the contacts lane also reads.
@@ -62,11 +63,6 @@ const withSession = async (
 };
 
 const today = (): string => new Date().toISOString().slice(0, 10);
-
-const selectUiOption = async (selectRoot: Locator, value: string) => {
-  await selectRoot.locator("ui-select-trigger button").click();
-  await selectRoot.locator(`ui-select-item[value="${value}"]`).click();
-};
 
 const heading = (page: Page): Locator => page.locator("#main h1");
 const main = (page: Page): Locator => page.locator("#main");

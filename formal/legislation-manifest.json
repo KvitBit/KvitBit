@@ -190,8 +190,8 @@
       "name": "Kontrolni hlaseni DPH",
       "xsdUrl": "https://adisspr.mfcr.cz/adis/jepo/schema/dphkh1_epo2.xsd",
       "structureUrl": "https://adisspr.mfcr.cz/dpr/adis/idpr_pub/epo2_info/popis_struktury_detail.faces?zkratka=DPHKH1",
-      "verzePis": "03.01.15",
-      "xsdSha256": "fdee7efed604acff9c4862d6b5391ae019c4f0940a32086e0032b032245429f9",
+      "verzePis": "03.01.17",
+      "xsdSha256": "df7af0231f3b4d262682de3e851cc4a74de06ce97687a0e2b469218eaa86c4a3",
       "files": [
         "packages/core/src/modules/reports/epo/dphkh1.ts",
         "packages/core/test/modules/reports/epo/xsd/dphkh1.json"
@@ -215,7 +215,7 @@
       "xsdUrl": "https://adisspr.mfcr.cz/adis/jepo/schema/dpfdp7_epo2.xsd",
       "structureUrl": "https://adisspr.mfcr.cz/dpr/adis/idpr_pub/epo2_info/popis_struktury_detail.faces?zkratka=DPFDP7",
       "verzePis": "01.01.02",
-      "xsdSha256": "d475043377ed4c273d148a9af466834d5d877e6d4d51a6eb8da38db0774a29c0",
+      "xsdSha256": "31da46eee620bd8d72f136345f3387ddaf9ea4ad8be53df6f457370b6d9b8870",
       "files": [
         "packages/core/src/modules/reports/epo/dpfdp7.ts",
         "packages/core/src/modules/reports/epo/dpfoTax.ts",

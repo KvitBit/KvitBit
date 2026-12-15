@@ -213,7 +213,11 @@ test.describe("Group 3 (3.8–3.9): Proforma -> Payment Tax Document -> Final In
       const dialog = page.locator("#dlg-correct");
       await expect(dialog).toBeVisible();
       await page.locator("#credit-reason").fill("Post-delivery discount agreed");
-      await page.getByTestId("document-correct-submit").click();
+      // Editing the reason starts a debounced preview that changes the dialog layout.
+      await expect(dialog.getByLabel("Server preview")).toContainText("-CZK 12,100.00");
+      const submit = dialog.getByTestId("document-correct-submit");
+      await expect(submit).toBeEnabled();
+      await submit.click();
 
       const creditId = await currentDocumentId(page, ws.slug, invoice.id);
       expect(creditId).not.toBe(invoice.id);

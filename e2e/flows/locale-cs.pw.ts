@@ -20,6 +20,7 @@ import {
 import { decodeJson, ItemsListSchema, ShareLinkSchema } from "../helpers/decode";
 import { MailpitClient, type MailpitMessageDetail } from "../helpers/mailpit";
 import { extractPdfText, normalizeSpaces } from "../helpers/pdf";
+import { selectUiOption } from "../helpers/select";
 
 const env = loadE2EEnvironment();
 const lane = "locale-cs";
@@ -93,14 +94,6 @@ const withSession = (
       await ctx.close();
     }
   });
-
-/** The web select is a custom `ui-select`: open its trigger, then pick the item by value. */
-const selectUiOption = async (selectRoot: Locator, value: string) => {
-  // The SSR trigger is inert until hydration, after which registerUiSdk defines ui-select.
-  await selectRoot.page().evaluate(() => customElements.whenDefined("ui-select"));
-  await selectRoot.locator("ui-select-trigger button").click();
-  await selectRoot.locator(`ui-select-item[value="${value}"]`).click();
-};
 
 const heading = (page: Page): Locator => page.locator("#main h1");
 

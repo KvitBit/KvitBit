@@ -92,7 +92,7 @@ export const renderXml = (root: XmlElement): string =>
 /** Structure versions on the EPO2 structure pages (checked 2026-12-08). */
 export const STRUCTURE_VERSION: Readonly<Record<TaxForm, string>> = {
   DPHDP3: "03.01.04",
-  DPHKH1: "03.01.15",
+  DPHKH1: "03.01.17",
   DPHSHV: "02.01.05",
   DPFDP7: "01.01.02",
 };

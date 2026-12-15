@@ -112,7 +112,7 @@
     "@distilled.cloud/neon": "1.0.0-rc.23",
     "@effect/language-service": "0.87.5",
     "@effect/openapi-generator": "4.2.0",
-    "@effect/platform-bun": "4.2.0",
+    "@effect/platform-bun": "4.2.1",
     "@effect/tsgo": "0.76.0",
     "@kvitbit/effect-ui-jsx": "workspace:*",
     "@playwright/test": "1.65.1",
@@ -120,7 +120,7 @@
     "@types/pg": "8.23.1",
     "altcha-lib": "2.10.0",
     "crapload": "github:totalolage/crapload",
-    "effect": "4.2.0",
+    "effect": "4.2.1",
     "issue-pool-dispatcher": "github:totalolage/issue-pool-dispatcher#9e7f3378e6993ec1069c494ab2692ba4ff1e4ea8",
     "jsqr": "1.4.0",
     "knip": "6.50.0",
@@ -133,7 +133,7 @@
   "overrides": {
     "@op-engineering/op-sqlite": "19.0.7",
     "css-what": "8.1.0",
-    "effect": "4.2.0",
+    "effect": "4.2.1",
     "minimatch": "11.0.10"
   },
   "packageManager": "bun@1.4.2",
