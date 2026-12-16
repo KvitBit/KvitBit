@@ -2414,9 +2414,9 @@
     url = "https://registry.npmjs.org/expo-eas-client/-/expo-eas-client-58.0.2.tgz";
     hash = "sha512-mhRYnE35MzGxR1Xnl9FAg7/yHaocy4xoVzgsDmS9cbK+1wM6l74/I/73/E4Kr6wChdVZfeS6S+Tv4I1qYbGY2g==";
   };
-  "expo-file-system@58.0.15" = fetchurl {
-    url = "https://registry.npmjs.org/expo-file-system/-/expo-file-system-58.0.15.tgz";
-    hash = "sha512-Mu+JF5xV7NovtTHpQSA59felqhODUDI5BvzsS3KK1Kj3W/kZw3LHrXCB9NuhqnzUWyhIFminifrtQlSDQiMyIA==";
+  "expo-file-system@58.0.17" = fetchurl {
+    url = "https://registry.npmjs.org/expo-file-system/-/expo-file-system-58.0.17.tgz";
+    hash = "sha512-mNZxnkn/8EtzbjspqUU1zv8Vsdr7xWr2QBF+KkzGdzAk+G6vpaP34qKHluNG/fEqTCoW1duDMUgf16WhYUon8g==";
   };
   "expo-font@58.0.12" = fetchurl {
     url = "https://registry.npmjs.org/expo-font/-/expo-font-58.0.12.tgz";
