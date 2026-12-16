@@ -46,6 +46,6 @@
     "jsqr": "^1.4.0",
     "tailwindcss": "4.3.5",
     "typescript": "6.0.2",
-    "vite": "8.4.1"
+    "vite": "8.4.2"
   }
 }
