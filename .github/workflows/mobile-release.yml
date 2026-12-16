@@ -164,7 +164,7 @@ jobs:
   prepare:
     needs: [dependency-policy, select-source]
     if: needs.select-source.outputs.source-sha != ''
-    runs-on: blacksmith-2vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     outputs:
       version: ${{ steps.metadata.outputs.version }}
@@ -379,7 +379,7 @@ jobs:
     concurrency:
       group: mobile-auto-main
       cancel-in-progress: false
-    runs-on: blacksmith-2vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: read
@@ -707,7 +707,7 @@ jobs:
     concurrency:
       group: ${{ needs.prepare.outputs.automatic == 'true' && 'deploy-prod' || 'mobile-ota-main' }}
       queue: max
-    runs-on: blacksmith-2vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
       contents: read
@@ -820,7 +820,7 @@ jobs:
   rollback:
     needs: prepare
     if: needs.prepare.outputs.dry-run == 'false' && needs.prepare.outputs.action == 'rollback'
-    runs-on: blacksmith-2vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: read

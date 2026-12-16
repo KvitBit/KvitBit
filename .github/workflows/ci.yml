@@ -20,7 +20,7 @@ env:
 
 jobs:
   changes:
-    runs-on: blacksmith-2vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: read
@@ -70,7 +70,7 @@ jobs:
   # `test:docs-parity`, plus formal digests (some docs are covered files). No path filter,
   # so docs-only changes that skip `check` still have to match what they describe.
   docs-parity:
-    runs-on: blacksmith-2vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
@@ -92,7 +92,7 @@ jobs:
   check:
     needs: [changes, dependency-policy]
     if: needs.changes.outputs.code == 'true'
-    runs-on: blacksmith-2vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: read
@@ -147,7 +147,7 @@ jobs:
   formal:
     needs: [changes, dependency-policy]
     if: needs.changes.outputs.code == 'true'
-    runs-on: blacksmith-2vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
@@ -184,7 +184,7 @@ jobs:
   coverage:
     needs: [changes, dependency-policy, check]
     if: needs.changes.outputs.code == 'true' && github.event.pull_request.draft != true
-    runs-on: blacksmith-2vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
@@ -213,7 +213,7 @@ jobs:
   smoke-test:
     needs: [changes, dependency-policy, check]
     if: needs.changes.outputs.code == 'true' && github.event.pull_request.draft != true
-    runs-on: blacksmith-2vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     services:
       postgres:
@@ -294,7 +294,7 @@ jobs:
   pg-contention:
     needs: [changes, check]
     if: needs.changes.outputs.contention == 'true' && github.event.pull_request.draft != true
-    runs-on: blacksmith-2vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     services:
       postgres:
@@ -342,7 +342,7 @@ jobs:
   db-backcompat:
     needs: [changes, dependency-policy]
     if: needs.changes.outputs.db == 'true'
-    runs-on: blacksmith-2vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
