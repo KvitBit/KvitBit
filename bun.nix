@@ -402,9 +402,9 @@
     url = "https://registry.npmjs.org/@better-auth/mongo-adapter/-/mongo-adapter-1.7.30.tgz";
     hash = "sha512-ShSBIT0PtmjMql4HWtGB/QhwE16eF9fRb3bqXz7gCf5nHIh1Qd5Vq+NotMiHWP7m8Mdqy67ftUHcw2bi69MQ6w==";
   };
-  "@better-auth/oauth-provider@1.7.29" = fetchurl {
-    url = "https://registry.npmjs.org/@better-auth/oauth-provider/-/oauth-provider-1.7.29.tgz";
-    hash = "sha512-uY+jUZ+0uKclgaqH0TWbb9/h/O0Pa1S+h6gGH6NFMwF0yVard8kSjAPJcm6px4ox0OHRS215wPX1XBt4oxyjkA==";
+  "@better-auth/oauth-provider@1.7.30" = fetchurl {
+    url = "https://registry.npmjs.org/@better-auth/oauth-provider/-/oauth-provider-1.7.30.tgz";
+    hash = "sha512-7UaNCemMkVgLrg4aF++foLckrnh5vIOmxYC2pJOgNQYg2WG3Spt0zv58S6bNd5vbNHb7gNpvR6ZmK0EMXBo2KA==";
   };
   "@better-auth/passkey@1.7.27" = fetchurl {
     url = "https://registry.npmjs.org/@better-auth/passkey/-/passkey-1.7.27.tgz";
