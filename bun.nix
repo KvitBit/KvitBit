@@ -378,10 +378,6 @@
     url = "https://registry.npmjs.org/@better-auth/cimd/-/cimd-1.7.27.tgz";
     hash = "sha512-rmz/P5njGsSbWX6N+9SjgcqxCE5FWrlqqy146NL4sqMgV/xcm0Xk/RanHWO+HoPIpTuCd3+hFk6tifqewM+1GA==";
   };
-  "@better-auth/core@1.7.29" = fetchurl {
-    url = "https://registry.npmjs.org/@better-auth/core/-/core-1.7.29.tgz";
-    hash = "sha512-zLDC4nUtBz7t3uPM+TG6OukkALYQYi+IxWjBNX59ynSiyHomXLj0q2dDe6k61y3mFzhSAdDYhjZ/0D0W/LGcyw==";
-  };
   "@better-auth/core@1.7.30" = fetchurl {
     url = "https://registry.npmjs.org/@better-auth/core/-/core-1.7.30.tgz";
     hash = "sha512-Pt9k3Ovf23BTkBIJWmcC0DQtnE+5tkL6Tw5mIRCBQcd3qEos+Bfac23FYYlRM+vN3h8T3Fk6vuAuUGdInPNV/w==";
@@ -2486,9 +2482,9 @@
     url = "https://registry.npmjs.org/expo-router/-/expo-router-58.0.33.tgz";
     hash = "sha512-964hR/xwQgSyNq6BqM3QiiHR11uHmzbqB6eu3b055xRRIB6xIjD79L6yiUa3187hei4iDKfeMXJyToJ9TqEa+g==";
   };
-  "expo-secure-store@58.0.3" = fetchurl {
-    url = "https://registry.npmjs.org/expo-secure-store/-/expo-secure-store-58.0.3.tgz";
-    hash = "sha512-RpubZfqJREEcwKbx3HFoWbtDd31t+yESMj7Ei5/mGQp5vViwUBzL4nUCZRLFyt+O690mT8We7dDtIUZeIk6LbQ==";
+  "expo-secure-store@58.0.4" = fetchurl {
+    url = "https://registry.npmjs.org/expo-secure-store/-/expo-secure-store-58.0.4.tgz";
+    hash = "sha512-NOsccElIP6A/uVli0qLKgM4LJfvJgrz7fFgV72F1dAPgKnYDpiG5ppNK88k1MZxwb1DCDSKYKA+qMI4kxPPzMg==";
   };
   "expo-server@58.1.0" = fetchurl {
     url = "https://registry.npmjs.org/expo-server/-/expo-server-58.1.0.tgz";
