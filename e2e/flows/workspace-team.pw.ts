@@ -246,6 +246,8 @@ test.describe("Group 2: Workspace onboarding, switching, team & ownership", () =
   test("2.1–2.9 onboarding wizard, workspace switch, invite/accept (E04, P10), roles, leave, transfer & close", async ({
     browser,
   }) => {
+    // The invitation and ownership steps share state across three sessions and must run in sequence.
+    test.setTimeout(180_000);
     const mailpit = new MailpitClient(env);
     const attempt = test.info().retry;
     const label = (name: string) => `${name}-${attempt}`;

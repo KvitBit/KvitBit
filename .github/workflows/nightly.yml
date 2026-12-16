@@ -21,7 +21,7 @@ env:
 
 jobs:
   formal-wide:
-    runs-on: blacksmith-2vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
@@ -59,7 +59,7 @@ jobs:
           KVITBIT_FORMAL_WIDE: "1"
 
   pg-contention:
-    runs-on: blacksmith-2vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     services:
       postgres:
@@ -130,7 +130,7 @@ jobs:
   # Run independently of wide models. Device-only steps live in docs/ops/offline-journeys.md.
   e2e-mobile:
     name: Native storage, session and capture tests (Bun)
-    runs-on: blacksmith-2vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
