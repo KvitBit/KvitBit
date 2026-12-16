@@ -378,10 +378,6 @@
     url = "https://registry.npmjs.org/@better-auth/cimd/-/cimd-1.7.27.tgz";
     hash = "sha512-rmz/P5njGsSbWX6N+9SjgcqxCE5FWrlqqy146NL4sqMgV/xcm0Xk/RanHWO+HoPIpTuCd3+hFk6tifqewM+1GA==";
   };
-  "@better-auth/core@1.7.29" = fetchurl {
-    url = "https://registry.npmjs.org/@better-auth/core/-/core-1.7.29.tgz";
-    hash = "sha512-zLDC4nUtBz7t3uPM+TG6OukkALYQYi+IxWjBNX59ynSiyHomXLj0q2dDe6k61y3mFzhSAdDYhjZ/0D0W/LGcyw==";
-  };
   "@better-auth/core@1.7.30" = fetchurl {
     url = "https://registry.npmjs.org/@better-auth/core/-/core-1.7.30.tgz";
     hash = "sha512-Pt9k3Ovf23BTkBIJWmcC0DQtnE+5tkL6Tw5mIRCBQcd3qEos+Bfac23FYYlRM+vN3h8T3Fk6vuAuUGdInPNV/w==";
@@ -730,6 +726,10 @@
     url = "https://registry.npmjs.org/@expo/log-box/-/log-box-58.0.15.tgz";
     hash = "sha512-IBpaJcTdJlSqmiEtyI9XDiNPSRUZNpeWdRbzE4ic6I4k17mpy0LxWJ4Mz2hB7B48b9BrleUKFeZ+6VseglmvGQ==";
   };
+  "@expo/log-box@58.0.16" = fetchurl {
+    url = "https://registry.npmjs.org/@expo/log-box/-/log-box-58.0.16.tgz";
+    hash = "sha512-4/0NuTxzegCMlvCCkueKGSeaYDCN044nmnV6ST7BlhH57DOAr6amCbBU6g5h0gU//qKF8SheuaXN6IPUR/sJBQ==";
+  };
   "@expo/metro-config@58.0.24" = fetchurl {
     url = "https://registry.npmjs.org/@expo/metro-config/-/metro-config-58.0.24.tgz";
     hash = "sha512-ZrP43MJJQhKyhikqZKVH67Jqic4RBOAzn8YwoSvF5mvKygvUz1ioHpr96uW0mCC/w9+5fPOYGYneoxOjcbphBg==";
@@ -738,9 +738,9 @@
     url = "https://registry.npmjs.org/@expo/metro-file-map/-/metro-file-map-58.0.7.tgz";
     hash = "sha512-Ja0xdKkArCFHkw5PoqWpB7ACPWa7Lme8ZllmOk1DnUhmS8BDfojh0S1Rz2hW34MCeirY/vtPDf5KH8mn2RXbsg==";
   };
-  "@expo/metro-runtime@58.0.17" = fetchurl {
-    url = "https://registry.npmjs.org/@expo/metro-runtime/-/metro-runtime-58.0.17.tgz";
-    hash = "sha512-onJvBi90uwLj69F1EaVPmPeds/ndxc2/vNc0Z5n8rqcMKToMyLxGaL3Be6yf7OVjPhGvoDj+LWQ/IcbpN1hnoA==";
+  "@expo/metro-runtime@58.0.19" = fetchurl {
+    url = "https://registry.npmjs.org/@expo/metro-runtime/-/metro-runtime-58.0.19.tgz";
+    hash = "sha512-79sGaqzMJMXGoMg0wMlv3VyE+6ZgTVgRr0mQyb/XvDuu1RsfAiQUqOV++RBdcu0bTQUO2J35/PA9fFWH3VBLbg==";
   };
   "@expo/metro@58.0.0" = fetchurl {
     url = "https://registry.npmjs.org/@expo/metro/-/metro-58.0.0.tgz";

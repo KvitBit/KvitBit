@@ -25,7 +25,7 @@
   },
   "dependencies": {
     "@effect/sql-sqlite-react-native": "4.2.0",
-    "@expo/metro-runtime": "~58.0.17",
+    "@expo/metro-runtime": "~58.0.19",
     "@kvitbit/api-contract": "workspace:*",
     "@kvitbit/brand": "workspace:*",
     "@kvitbit/domain": "workspace:*",
