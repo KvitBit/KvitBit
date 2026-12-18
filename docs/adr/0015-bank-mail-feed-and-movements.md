@@ -85,7 +85,7 @@ Non-payment balance/terms notices return `{ _tag: "IgnoredNonPayment" }` and are
 - **Local-first IndexedDB sync (ADR-0014):**
   - Append `"bankMovements"` to `SYNC_COLLECTIONS` (bit 4) for offline-first list + detail browsing and live SSE updates (`sync_change` triggers on `bank_movements` and `payments.bank_movement_id`).
   - Keep `allocate`, `ignore`, `ignoreRemainder`, and `reopen` online-only (`authority: "server"`) with a `PendingSync` guard in `facade.ts` covering every target Document/Expense ID in an allocation request.
-  - Bank Mail Feed config and inbound logs use server-authority reads / `snapshot` invalidated by `sync_view_change`.
+  - Bank Mail Feed reads (`listFeeds`, `getFeed`, `listInboundLogs`) use `snapshot` invalidated by `sync_view_change`; `updateFeed` queues as an idempotent per-account intent (`bankMovements.updateFeed`), while `rotateFeed` remains online-only guarded against pending feed edits.
 - **Full surface parity (all 6 locales):**
   - Web (`apps/web`): Per-bank-account Bank Mail Feed card in Settings → Bank accounts (enable, copy address, rotate dialog, allow-forwarded toggle + allowed senders, bank setup tips incl. Moneta 100 Kč floor, 14-day inbound log with safe Gmail `/mail/vf-` confirmation surface); new `/w/:ws/bank-movements` & `/w/:ws/bank-movements/:id` pages (filters, match candidates, split-allocation editor, ignore/reopen); Expense `variableSymbol` field.
   - Mobile (`apps/mobile`): Expo Router routes `bank-movements/index.tsx` & `[id].tsx`, Bank Accounts feed config section, Expense `variableSymbol` editor/view.

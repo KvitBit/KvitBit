@@ -100,7 +100,6 @@ export const settings = {
   "settings.bankMailFeed.forwardingConfirm": "Potwierdzenie przekierowania od {email}",
   "settings.bankMailFeed.forwardingApprove": "Zatwierdź przekierowanie",
   "settings.bankMailFeed.forwardingCode": "Kod potwierdzający: {code}",
-  "settings.bankMailFeed.saved": "Zapisano ustawienia odbioru e-maili bankowych.",
 
   "settings.branding.title": "Identyfikacja wizualna",
   "settings.branding.logo": "Logo",

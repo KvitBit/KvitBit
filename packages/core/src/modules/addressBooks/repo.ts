@@ -23,6 +23,7 @@ export const AddressBooksTable = defineCollection<AddressBookRow>({
   name: "address_books",
   entity: "Workspace",
   schema: AddressBookRowSchema,
+  view: true,
 });
 
 export class AddressBooksRepo extends Context.Service<
@@ -131,6 +132,7 @@ const BackendTable = defineCollection({
   name: "workspace_contacts_backend",
   entity: "Workspace",
   schema: BackendRowSchema,
+  view: true,
 });
 
 export const ContactsBackendRepoMemory: Layer.Layer<ContactsBackendRepo, never, MemoryTables> =

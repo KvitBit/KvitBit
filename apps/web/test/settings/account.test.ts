@@ -4,6 +4,7 @@ import type { PersonalWebhookView, WebhookDeliveryView } from "@kvitbit/api-cont
 import { PersonalWebhookId, PushDeviceId, WebhookDeliveryId } from "@kvitbit/domain/contract";
 import { createSend, renderActions, type Send } from "@kvitbit/effect-ui-jsx/runtime";
 import { I18n, Theme } from "@kvitbit/ui-port";
+import type { Intent, IntentKind, LocalStoreService } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -300,6 +301,104 @@ describe("Account & Security page (Screen 22)", () => {
     } finally {
       fetch.mockRestore();
     }
+  });
+
+  test("keeps optimistic account notification preferences when queued offline", async () => {
+    const route: Account.Route = { _tag: "Account", tab: "notifications" };
+    const ctx = ctxFor({ route, locale: "en" });
+    const started = Account.init(route, ctx);
+    const seq =
+      started.model.notifications._tag === "Loading" ? started.model.notifications.seq : 0;
+    const loaded = Account.update(
+      started.model,
+      Account.Message.GotNotificationPrefs({
+        seq,
+        data: {
+          preferences: [
+            {
+              topic: "member.joined",
+              channel: "email",
+              enabled: true,
+              mandatory: false,
+              digestMode: "instant",
+            },
+          ],
+          ...TIMING,
+        },
+      }),
+      ctx,
+    ).model;
+
+    const queuedIntent = (kind: IntentKind, id: string): Intent => ({
+      id,
+      kind,
+      scope: { _tag: "Account", userId: DEMO_USER.id },
+      aggregate: "account:notifications",
+      target: null,
+      requestKey: `key-${id}`,
+      expectedRevision: null,
+      payload: {},
+      attempts: 0,
+      firstSentAt: null,
+      createdAt: 0,
+      seq: 0,
+      state: { _tag: "Queued" },
+    });
+    const recorded: Array<{ readonly kind: string; readonly input: unknown }> = [];
+    const store: Partial<LocalStoreService> = {
+      write: (kind, input) => {
+        recorded.push({ kind, input });
+        return Effect.succeed({
+          _tag: "Queued",
+          intent: queuedIntent(kind, `intent-${recorded.length}`),
+        });
+      },
+    };
+    const runQueued = (
+      commands: ReadonlyArray<PageCommand<Account.Message>> | undefined,
+      name: string,
+    ) => {
+      const command = Option.getOrUndefined(
+        Arr.findFirst(commands ?? [], (c) => operationName(c) === `Account.${name}`),
+      );
+      if (command?._tag !== "Effect") throw new Error(`Missing Account.${name} command`);
+      return Effect.runPromise(command.effect.pipe(Effect.provide(testRunApi({ store }))));
+    };
+
+    const toggled = Account.update(
+      loaded,
+      Account.Message.ToggledNotificationPref({
+        topic: "member.joined",
+        channel: "email",
+        enabled: false,
+      }),
+      ctx,
+    );
+    const queuedPref = await runQueued(toggled.commands, "SaveNotificationPref");
+    expect(queuedPref._tag).toBe("QueuedNotificationPrefs");
+    const afterPref = Account.update(toggled.model, queuedPref, ctx).model;
+    expect(afterPref.actionFailure).toBeNull();
+    expect(
+      Arr.findFirst(
+        Remote.dataOf(afterPref.notifications)?.preferences ?? [],
+        (p) => p.topic === "member.joined" && p.channel === "email",
+      ).pipe(Option.map((p) => p.enabled)),
+    ).toEqual(Option.some(false));
+
+    const zoned = Account.update(
+      afterPref,
+      Account.Message.ChangedTimeZone({ timeZone: "Europe/London" }),
+      ctx,
+    );
+    const queuedSettings = await runQueued(zoned.commands, "SaveNotificationSettings");
+    expect(queuedSettings._tag).toBe("QueuedNotificationPrefs");
+    const afterZone = Account.update(zoned.model, queuedSettings, ctx).model;
+    expect(afterZone.actionFailure).toBeNull();
+    expect(Remote.dataOf(afterZone.notifications)?.timeZone).toBe("Europe/London");
+    expect(Arr.map(recorded, (r) => r.kind)).toEqual([
+      "notifications.updatePreferences",
+      "notifications.updatePreferences",
+    ]);
   });
 
   test("saves time zone, quiet hours and email digest cadence; rejects a malformed time and restores on failure", async () => {

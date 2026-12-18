@@ -96,7 +96,6 @@ export const settings = {
   "settings.bankMailFeed.forwardingConfirm": "Forwarding confirmation from {email}",
   "settings.bankMailFeed.forwardingApprove": "Approve forwarding",
   "settings.bankMailFeed.forwardingCode": "Confirmation code: {code}",
-  "settings.bankMailFeed.saved": "Bank Mail Feed settings saved.",
 
   "settings.branding.title": "Branding",
   "settings.branding.logo": "Logo",

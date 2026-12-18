@@ -17,6 +17,7 @@ import { clientRoot, waitForRender } from "../../testing/client-root";
 import { eventually } from "../../testing/eventually";
 import { lookupResponse } from "../../testing/lookups";
 import { TestProviders } from "../../testing/providers";
+import { recordedOverlay } from "../../testing/recorded-overlay";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
 import { uiShim } from "../documents/test-ui-shim";
 
@@ -28,6 +29,8 @@ const { BankAccountsSection } = await import("./bank-accounts-section");
 const WORKSPACE_ID = WorkspaceId.make("0193a1a2-b3c4-7d5e-8f90-1234567890ab");
 const SERIES_ID = "0193a1a2-b3c4-7d5e-8f90-1234567890c1";
 const ACCOUNT_ID = "0193a1a2-b3c4-7d5e-8f90-1234567890d1";
+const ACCOUNT_B_ID = "0193a1a2-b3c4-7d5e-8f90-1234567890d2";
+const ACCOUNT_EUR_ID = "0193a1a2-b3c4-7d5e-8f90-1234567890d3";
 const TRAILING_SLASH = /\/$/;
 
 const makeWorkspaceSummary = (overrides: Partial<WorkspaceSummary> = {}): WorkspaceSummary => ({
@@ -121,16 +124,26 @@ function makeSeries(overrides: typeof SeriesOverrides.Type = {}) {
   };
 }
 
-function makeBankAccount(revision: number, overrides: typeof BankAccountOverrides.Type = {}) {
+function makeBankAccount(
+  revision: number,
+  overrides: typeof BankAccountOverrides.Type & { readonly id?: string } = {},
+): {
+  readonly id: string;
+  readonly revision: number;
+  readonly name: string | null;
+  readonly iban: string;
+  readonly bic: string | null;
+  readonly currency: string;
+  readonly isDefault: boolean;
+} {
   return {
-    id: ACCOUNT_ID,
+    id: overrides.id ?? ACCOUNT_ID,
     revision,
-    name: "Main CZK",
-    iban: "CZ6508000000192000145399",
-    bic: "GIBACZPX",
-    currency: "CZK",
-    isDefault: false,
-    ...overrides,
+    name: overrides.name !== undefined ? overrides.name : "Main CZK",
+    iban: overrides.iban ?? "CZ6508000000192000145399",
+    bic: overrides.bic !== undefined ? overrides.bic : "GIBACZPX",
+    currency: overrides.currency ?? "CZK",
+    isDefault: overrides.isDefault ?? false,
   };
 }
 
@@ -250,9 +263,12 @@ describe("Tax regime, Numbering series, and Bank accounts autosave", () => {
         }
 
         if (
-          path === `/api/v1/workspaces/${WORKSPACE_ID}/bank-accounts/${ACCOUNT_ID}` &&
+          Str.startsWith(`/api/v1/workspaces/${WORKSPACE_ID}/bank-accounts/`)(path) &&
           req.method === "PUT"
         ) {
+          const targetId = Str.slice(`/api/v1/workspaces/${WORKSPACE_ID}/bank-accounts/`.length)(
+            path,
+          );
           const ifMatch = req.headers.get("if-match");
           const body = await req.json();
           accountUpdates.push({ ifMatch, body });
@@ -261,7 +277,7 @@ describe("Tax regime, Numbering series, and Bank accounts autosave", () => {
             const status = nextAccountStatus;
             nextAccountStatus = null;
             if (status === 412) {
-              const bumped = makeBankAccount(5, { name: "Server Updated" });
+              const bumped = makeBankAccount(5, { id: targetId, name: "Server Updated" });
               currentAccounts = [bumped];
               return Response.json(
                 { _tag: "PreconditionFailed", currentRevision: 5 },
@@ -270,12 +286,26 @@ describe("Tax regime, Numbering series, and Bank accounts autosave", () => {
             }
             return Response.json({ _tag: "InternalError", message: "boom" }, { status });
           }
-          const current = currentAccounts[0] ?? makeBankAccount(2);
-          const updated = makeBankAccount(
-            current.revision + 1,
-            Option.getOrUndefined(decodeBankAccountOverrides(body)),
+          const current = Option.getOrElse(
+            Arr.findFirst(currentAccounts, (item) => item.id === targetId),
+            () => makeBankAccount(2, { id: targetId }),
           );
-          currentAccounts = [updated];
+          const patch = Option.getOrUndefined(decodeBankAccountOverrides(body));
+          const updated = makeBankAccount(current.revision + 1, {
+            id: targetId,
+            name: patch?.name !== undefined ? patch.name : current.name,
+            iban: patch?.iban ?? current.iban,
+            bic: patch?.bic !== undefined ? patch.bic : current.bic,
+            currency: patch?.currency ?? current.currency,
+            isDefault: patch?.isDefault ?? current.isDefault,
+          });
+          currentAccounts = Arr.map(currentAccounts, (item) => {
+            if (item.id === targetId) return updated;
+            if (updated.isDefault && item.currency === updated.currency) {
+              return { ...item, isDefault: false };
+            }
+            return item;
+          });
           return Response.json(updated);
         }
 
@@ -290,9 +320,13 @@ describe("Tax regime, Numbering series, and Bank accounts autosave", () => {
     mock.module("../../ui", () => realUi);
   });
 
-  const renderInWorkspace = (node: React.ReactElement, role: Role = "owner") =>
+  const renderInWorkspace = (
+    node: React.ReactElement,
+    role: Role = "owner",
+    overlay = recordedOverlay(),
+  ) =>
     root.render(
-      <TestProviders locale="en">
+      <TestProviders locale="en" overlay={overlay}>
         <SessionProvider origin={origin}>
           <ApiProvider token={null} origin={origin}>
             <WorkspaceProvider
@@ -647,12 +681,13 @@ describe("Tax regime, Numbering series, and Bank accounts autosave", () => {
     ]);
   });
 
-  test("BankAccountsSection card-level Make default syncs open edit form revision", async () => {
+  test("BankAccountsSection card-level Make default syncs open edit form revision without saved toast", async () => {
     currentAccounts = [makeBankAccount(2, { isDefault: false })];
     accountUpdates = [];
     nextAccountStatus = null;
+    const overlay = recordedOverlay();
 
-    await renderInWorkspace(<BankAccountsSection key="bank-make-default-sync" />);
+    await renderInWorkspace(<BankAccountsSection key="bank-make-default-sync" />, "owner", overlay);
     const text = () => root.container().textContent ?? "";
     await Effect.runPromise(eventually(() => Str.includes("Main CZK")(text()), text));
 
@@ -662,13 +697,17 @@ describe("Tax regime, Numbering series, and Bank accounts autosave", () => {
     await act(() => {
       findButtonByText(root.container(), "Make default for CZK").click();
     });
+    expect(Str.includes("Default for CZK")(text())).toBe(true);
     await waitForRender({
-      check: () => accountUpdates.length === 1,
+      check: () =>
+        accountUpdates.length === 1 &&
+        root.container().querySelector<HTMLInputElement>('input[type="checkbox"]')?.checked ===
+          true,
       attempts: 200,
-      label: "card-level make default",
+      label: "card-level make default synced to edit form",
     });
     expect(accountUpdates[0]?.ifMatch).toBe('"2"');
-    await Effect.runPromise(eventually(() => Str.includes("Default for CZK")(text()), text));
+    expect(overlay.toasts).toEqual([]);
 
     // Next edit in the open form uses the bumped revision "3".
     const nameInput = findInputByValue(root.container(), "Main CZK");
@@ -682,5 +721,84 @@ describe("Tax regime, Numbering series, and Bank accounts autosave", () => {
       label: "edit after card-level make default",
     });
     expect(accountUpdates[1]?.ifMatch).toBe('"3"');
+  });
+
+  test("BankAccountsSection Make default flips default optimistically across same-currency siblings and rolls back on failure", async () => {
+    currentAccounts = [
+      makeBankAccount(2, { id: ACCOUNT_ID, name: "Primary CZK", isDefault: true }),
+      makeBankAccount(4, {
+        id: ACCOUNT_B_ID,
+        name: "Backup CZK",
+        iban: "CZ6508000000192000145300",
+        isDefault: false,
+      }),
+      makeBankAccount(1, {
+        id: ACCOUNT_EUR_ID,
+        name: "Euro Account",
+        iban: "DE89370400440532013000",
+        currency: "EUR",
+        isDefault: true,
+      }),
+    ];
+    accountUpdates = [];
+    nextAccountStatus = 500;
+    const held = Promise.withResolvers<void>();
+    accountResponse = held.promise;
+    const overlay = recordedOverlay();
+
+    try {
+      await renderInWorkspace(
+        <BankAccountsSection key="bank-make-default-optimistic" />,
+        "owner",
+        overlay,
+      );
+      const text = () => root.container().textContent ?? "";
+      await Effect.runPromise(eventually(() => Str.includes("Backup CZK")(text()), text));
+      expect(Str.split("Default for CZK")(text()).length - 1).toBe(1);
+      expect(Str.split("Default for EUR")(text()).length - 1).toBe(1);
+
+      // Clicking Make default flips the badge immediately before the PUT resolves.
+      await act(() => {
+        findButtonByText(root.container(), "Make default for CZK").click();
+      });
+      await waitForRender({
+        check: () => accountUpdates.length === 1,
+        attempts: 200,
+        label: "make default PUT in flight",
+      });
+      expect(Str.split("Default for CZK")(text()).length - 1).toBe(1);
+      expect(Str.split("Default for EUR")(text()).length - 1).toBe(1);
+      expect(overlay.toasts).toEqual([]);
+      const cardsDuring = Array.from(root.container().querySelectorAll("section > div"));
+      const backupCardDuring = Option.getOrUndefined(
+        Arr.findFirst(cardsDuring, (el) => Str.includes("Backup CZK")(el.textContent ?? "")),
+      );
+      const primaryCardDuring = Option.getOrUndefined(
+        Arr.findFirst(cardsDuring, (el) => Str.includes("Primary CZK")(el.textContent ?? "")),
+      );
+      expect(backupCardDuring?.textContent).toContain("Default for CZK");
+      expect(primaryCardDuring?.textContent).not.toContain("Default for CZK");
+
+      // Failing PUT rolls back Primary CZK as default and surfaces the error banner.
+      held.resolve();
+      await waitForRender({
+        check: () => root.container().querySelector('[role="alert"]') !== null,
+        attempts: 200,
+        label: "make default failure rollback",
+      });
+      const cardsAfter = Array.from(root.container().querySelectorAll("section > div"));
+      const backupCardAfter = Option.getOrUndefined(
+        Arr.findFirst(cardsAfter, (el) => Str.includes("Backup CZK")(el.textContent ?? "")),
+      );
+      const primaryCardAfter = Option.getOrUndefined(
+        Arr.findFirst(cardsAfter, (el) => Str.includes("Primary CZK")(el.textContent ?? "")),
+      );
+      expect(primaryCardAfter?.textContent).toContain("Default for CZK");
+      expect(backupCardAfter?.textContent).not.toContain("Default for CZK");
+      expect(overlay.toasts).toEqual([]);
+    } finally {
+      accountResponse = undefined;
+      held.resolve();
+    }
   });
 });

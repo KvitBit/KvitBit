@@ -15,7 +15,6 @@ import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import * as Str from "effect/String";
 import { useCallback } from "react";
 import { View } from "react-native";
 import { type I18n, useI18n } from "../../i18n/i18n-provider";
@@ -115,7 +114,11 @@ const recovery = {
   "templates.update": "templates",
   "templates.removeSchedule": "templates",
   "notifications.markRead": "account",
+  "notifications.updatePreferences": "account",
   "account.updatePreferences": "account",
+  "workspaceNotifications.updatePreferences": "inbox",
+  "workspaceWebhooks.updateWebhook": "inbox",
+  "bankMovements.updateFeed": "inbox",
   "contacts.create": "inbox",
   "contacts.update": "inbox",
   "documents.createDraft": "inbox",
@@ -163,12 +166,35 @@ export function PendingWrites({
   );
 }
 
+const pendingLabels = new Map<
+  IntentKind,
+  | "account.appearance.title"
+  | "account.notifications.title"
+  | "workspace.notifications.title"
+  | "workspace.webhooks.title"
+  | "settings.bankMailFeed.title"
+  | "settings.title"
+  | "settings.branding.title"
+  | "contacts.editor.title"
+  | "documents.editor.titleDraft"
+>([
+  ["account.updatePreferences", "account.appearance.title"],
+  ["notifications.updatePreferences", "account.notifications.title"],
+  ["workspaceNotifications.updatePreferences", "workspace.notifications.title"],
+  ["workspaceWebhooks.updateWebhook", "workspace.webhooks.title"],
+  ["bankMovements.updateFeed", "settings.bankMailFeed.title"],
+  ["workspace.updateSettings", "settings.title"],
+  ["branding.updateBranding", "settings.branding.title"],
+  ["contacts.create", "contacts.editor.title"],
+  ["contacts.update", "contacts.editor.title"],
+  ["documents.createDraft", "documents.editor.titleDraft"],
+  ["documents.editDraft", "documents.editor.titleDraft"],
+  ["documents.discardDraft", "documents.editor.titleDraft"],
+]);
+
 function pendingLabel(intent: Intent, t: I18n["t"]) {
-  if (intent.kind === "account.updatePreferences") return t("account.appearance.title");
-  if (intent.kind === "workspace.updateSettings") return t("settings.title");
-  if (intent.kind === "branding.updateBranding") return t("settings.branding.title");
-  if (Str.startsWith(intent.kind, "contacts.")) return t("contacts.editor.title");
-  if (Str.startsWith(intent.kind, "documents.")) return t("documents.editor.titleDraft");
+  const mapped = pendingLabels.get(intent.kind);
+  if (mapped !== undefined) return t(mapped);
   const name = named(intent.payload);
   if (Option.isSome(name)) return name.value.name;
   return intent.kind === "templates.removeSchedule"
