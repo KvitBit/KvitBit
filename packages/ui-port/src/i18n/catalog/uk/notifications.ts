@@ -120,7 +120,6 @@ export const notifications = {
   "account.pushDevices.platform.web_push": "Браузер",
   "account.notifications.channel.webhook": "Вебхук",
   "account.notifications.digest.title": "Підсумки електронною поштою",
-  "account.notifications.digest.intro": "Критичні сповіщення завжди надходять одразу.",
   "account.notifications.digest.instant": "Одразу",
   "account.notifications.digest.daily": "Щоденний підсумок",
   "account.notifications.digest.weekly": "Щотижневий підсумок",
@@ -128,7 +127,8 @@ export const notifications = {
   "account.notifications.timeZone": "Часовий пояс",
   "account.notifications.timeZone.hint": "Підсумки й тихі години враховують цей часовий пояс.",
   "account.notifications.quietHours.title": "Тихі години",
-  "account.notifications.quietHours.toggle": "Не надсилати push-сповіщення й листи в тихі години",
+  "account.notifications.quietHours.toggle":
+    "Не надсилати push-сповіщення, листи й особисті вебхуки в тихі години",
   "account.notifications.quietHours.start": "З",
   "account.notifications.quietHours.end": "До",
   "account.notifications.quietHours.summary": "Тихі години з {start} до {end}",

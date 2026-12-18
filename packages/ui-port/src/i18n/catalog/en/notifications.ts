@@ -115,7 +115,6 @@ export const notifications = {
   "account.pushDevices.platform.web_push": "Browser",
   "account.notifications.channel.webhook": "Webhook",
   "account.notifications.digest.title": "Email digest",
-  "account.notifications.digest.intro": "Critical alerts always arrive at once.",
   "account.notifications.digest.instant": "Instantly",
   "account.notifications.digest.daily": "Daily digest",
   "account.notifications.digest.weekly": "Weekly digest",
@@ -123,7 +122,8 @@ export const notifications = {
   "account.notifications.timeZone": "Time zone",
   "account.notifications.timeZone.hint": "Digests and quiet hours follow this time zone.",
   "account.notifications.quietHours.title": "Quiet hours",
-  "account.notifications.quietHours.toggle": "Pause push and email during quiet hours",
+  "account.notifications.quietHours.toggle":
+    "Pause push, email, and personal webhooks during quiet hours",
   "account.notifications.quietHours.start": "From",
   "account.notifications.quietHours.end": "Until",
   "account.notifications.quietHours.summary": "Quiet from {start} to {end}",

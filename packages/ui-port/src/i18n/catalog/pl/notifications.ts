@@ -123,7 +123,6 @@ export const notifications = {
   "account.pushDevices.platform.web_push": "Przeglądarka",
   "account.notifications.channel.webhook": "Webhook",
   "account.notifications.digest.title": "Podsumowanie e-mailowe",
-  "account.notifications.digest.intro": "Powiadomienia krytyczne zawsze przychodzą od razu.",
   "account.notifications.digest.instant": "Natychmiast",
   "account.notifications.digest.daily": "Podsumowanie dzienne",
   "account.notifications.digest.weekly": "Podsumowanie tygodniowe",
@@ -133,7 +132,7 @@ export const notifications = {
     "Podsumowania i godziny ciszy są liczone w tej strefie czasowej.",
   "account.notifications.quietHours.title": "Godziny ciszy",
   "account.notifications.quietHours.toggle":
-    "Wstrzymuj powiadomienia push i e-maile w godzinach ciszy",
+    "Wstrzymuj powiadomienia push, e-maile i osobiste webhooki w godzinach ciszy",
   "account.notifications.quietHours.start": "Od",
   "account.notifications.quietHours.end": "Do",
   "account.notifications.quietHours.summary": "Cisza od {start} do {end}",

@@ -116,7 +116,6 @@ export const notifications = {
   "account.pushDevices.platform.web_push": "Trình duyệt",
   "account.notifications.channel.webhook": "Webhook",
   "account.notifications.digest.title": "Email tổng hợp",
-  "account.notifications.digest.intro": "Cảnh báo quan trọng luôn được gửi ngay.",
   "account.notifications.digest.instant": "Ngay lập tức",
   "account.notifications.digest.daily": "Tổng hợp hằng ngày",
   "account.notifications.digest.weekly": "Tổng hợp hằng tuần",
@@ -124,7 +123,8 @@ export const notifications = {
   "account.notifications.timeZone": "Múi giờ",
   "account.notifications.timeZone.hint": "Email tổng hợp và giờ yên lặng theo múi giờ này.",
   "account.notifications.quietHours.title": "Giờ yên lặng",
-  "account.notifications.quietHours.toggle": "Tạm dừng thông báo đẩy và email trong giờ yên lặng",
+  "account.notifications.quietHours.toggle":
+    "Tạm dừng thông báo đẩy, email và webhook cá nhân trong giờ yên lặng",
   "account.notifications.quietHours.start": "Từ",
   "account.notifications.quietHours.end": "Đến",
   "account.notifications.quietHours.summary": "Yên lặng từ {start} đến {end}",

@@ -119,7 +119,6 @@ export const notifications = {
   "account.pushDevices.platform.web_push": "Prohlížeč",
   "account.notifications.channel.webhook": "Webhook",
   "account.notifications.digest.title": "Souhrnné e-maily",
-  "account.notifications.digest.intro": "Kritická upozornění přijdou vždy hned.",
   "account.notifications.digest.instant": "Okamžitě",
   "account.notifications.digest.daily": "Denní souhrn",
   "account.notifications.digest.weekly": "Týdenní souhrn",
@@ -127,7 +126,8 @@ export const notifications = {
   "account.notifications.timeZone": "Časové pásmo",
   "account.notifications.timeZone.hint": "Souhrny a tiché hodiny se řídí tímto časovým pásmem.",
   "account.notifications.quietHours.title": "Tiché hodiny",
-  "account.notifications.quietHours.toggle": "Během tichých hodin neposílat push ani e-maily",
+  "account.notifications.quietHours.toggle":
+    "Během tichých hodin neposílat push, e-maily ani osobní webhooky",
   "account.notifications.quietHours.start": "Od",
   "account.notifications.quietHours.end": "Do",
   "account.notifications.quietHours.summary": "Ticho od {start} do {end}",

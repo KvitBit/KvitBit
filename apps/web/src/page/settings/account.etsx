@@ -3182,7 +3182,7 @@ const viewDigestGroup = ({
   readonly send: Send<Message>;
   readonly t: ReturnType<typeof translator>;
 }): Markup => (
-  <div class={ui.stack}>
+  <div class="flex flex-col gap-2">
     <h3 class="text-sm font-semibold">{heading}</h3>
     <div data-slot="form-grid" class={ui.formGridAuto}>
       {Arr.map(
@@ -3218,23 +3218,24 @@ const viewDigest = (
   return (
     <Card>
       <CardTitle title={t.t("account.notifications.digest.title")} />
-      <p class={ui.muted}>{t.t("account.notifications.digest.intro")}</p>
-      {viewDigestGroup({
-        heading: t.t("account.notifications.group.operational"),
-        topics: ViewModels.OPERATIONAL_ALERT_TOPICS,
-        rows,
-        modes,
-        send,
-        t,
-      })}
-      {viewDigestGroup({
-        heading: t.t("account.notifications.group.business"),
-        topics: ViewModels.BUSINESS_ALERT_TOPICS,
-        rows,
-        modes,
-        send,
-        t,
-      })}
+      <div class="flex flex-col gap-6">
+        {viewDigestGroup({
+          heading: t.t("account.notifications.group.operational"),
+          topics: ViewModels.OPERATIONAL_ALERT_TOPICS,
+          rows,
+          modes,
+          send,
+          t,
+        })}
+        {viewDigestGroup({
+          heading: t.t("account.notifications.group.business"),
+          topics: ViewModels.BUSINESS_ALERT_TOPICS,
+          rows,
+          modes,
+          send,
+          t,
+        })}
+      </div>
     </Card>
   );
 };
