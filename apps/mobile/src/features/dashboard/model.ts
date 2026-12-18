@@ -15,7 +15,7 @@ import {
 } from "@kvitbit/domain/engines";
 import { type Remote, Remote as RemoteOps } from "@kvitbit/ui-port/api";
 import { parseIsoDate } from "@kvitbit/ui-port/format";
-import { Period } from "@kvitbit/ui-port/view-models";
+import { Period, roleCan } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as DateTime from "effect/DateTime";
@@ -274,4 +274,4 @@ export const dashboardViewMode = ({
 };
 
 export const canWriteWorkspace = (workspace: WorkspaceSummary): boolean =>
-  !workspace.closed && workspace.role !== "accountant";
+  !workspace.closed && roleCan(workspace.role, "document.draft");

@@ -6,7 +6,7 @@
  */
 import { ContactId, DocumentId } from "@kvitbit/domain";
 import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
-import { I18n } from "@kvitbit/ui-port";
+import { I18n, ViewModels } from "@kvitbit/ui-port";
 import { isReviewKind } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
@@ -296,7 +296,8 @@ const reviewPath = (model: Model, intent: SyncIntent) => {
   const workspace = Option.getOrUndefined(
     Arr.findFirst(model.session.workspaces, (w) => w.id === scope.workspaceId),
   );
-  if (workspace === undefined || workspace.closed || workspace.role === "accountant")
+  const action = kind === "contacts.update" ? "contact.write" : "document.edit";
+  if (workspace === undefined || workspace.closed || !ViewModels.roleCan(workspace.role, action))
     return undefined;
   const ws = workspace.slug;
   if (kind === "contacts.update" && Schema.is(ContactId)(targetId))

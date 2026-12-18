@@ -1,4 +1,5 @@
 import { Subscription } from "@effect/ui";
+import { ViewModels } from "@kvitbit/ui-port";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import type { PageContext } from "../app/page";
@@ -28,7 +29,9 @@ export const webMcpSubscriptions = ({
         page.session._tag === "SignedIn" ? page.session.user.id : null,
         workspace?.id ?? null,
         workspace?.slug ?? null,
-        workspace !== null && !workspace.closed && workspace.role !== "accountant",
+        workspace !== null &&
+          !workspace.closed &&
+          ViewModels.roleCan(workspace.role, "document.draft"),
       ] as const,
       ([route, locale, , , workspaceId, workspaceSlug, canDraft]) =>
         Stream.fromEffect(

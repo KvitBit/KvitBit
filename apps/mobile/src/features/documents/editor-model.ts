@@ -31,6 +31,7 @@ import {
   type FxRate,
   type LivePreview,
   type PreviewLine,
+  roleCan,
 } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
@@ -755,7 +756,7 @@ function patchDocumentSettings(draft: EditorDraft, changed: ChangedEditorField, 
 
 function numberOverrideForPatch(draft: EditorDraft, original: DocumentView, role: Role) {
   const number = Str.trim(draft.overrideNumber);
-  if (original.status === "draft" || (role !== "owner" && role !== "admin")) return;
+  if (original.status === "draft" || !roleCan(role, "document.overrideNumber")) return;
   if (number !== "" && number !== (original.number ?? "")) return number;
 }
 

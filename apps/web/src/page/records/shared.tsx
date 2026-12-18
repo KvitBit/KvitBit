@@ -941,7 +941,9 @@ export const normalizeReport: {
 // --- Formatting & domain helpers -----------------------------------------------------------------
 
 export const canWrite = (ctx: PageContext): boolean =>
-  ctx.workspace !== null && ctx.workspace.role !== "accountant" && !ctx.workspace.closed;
+  ctx.workspace !== null &&
+  !ctx.workspace.closed &&
+  ViewModels.roleCan(ctx.workspace.role, "document.edit");
 
 export const moneyText: {
   (amount: string, currency: string): (locale: Locale) => string;
