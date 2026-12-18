@@ -104,9 +104,7 @@ export interface McpSessionsRepoService {
     sessionId: string,
   ) => Effect.Effect<ReadonlyArray<string>, StoreUnavailable>;
   readonly latestEventSeq: (workspaceId: WorkspaceId) => Effect.Effect<number, StoreUnavailable>;
-  readonly minEventSeq: (
-    workspaceId: WorkspaceId,
-  ) => Effect.Effect<Option.Option<number>, StoreUnavailable>;
+  readonly purgedEventSeq: (workspaceId: WorkspaceId) => Effect.Effect<number, StoreUnavailable>;
   readonly listEventsAfter: (input: {
     readonly workspaceId: WorkspaceId;
     readonly userId: UserId;
@@ -156,6 +154,7 @@ export const makeMcpSessionsRepoMemory = (): {
     sessions: new Map(),
     subs: new Map(),
     events: [],
+    purgedSeq: new Map(),
     nextSeq: 0,
   };
   return {
@@ -371,21 +370,25 @@ const sqlEventOps = (
   sql: SqlClient.SqlClient,
 ): Pick<
   McpSessionsRepoService,
-  "latestEventSeq" | "minEventSeq" | "listEventsAfter" | "purgeExpired"
+  "latestEventSeq" | "purgedEventSeq" | "listEventsAfter" | "purgeExpired"
 > => {
   const eventCols = sql.unsafe(EVENT_COLUMNS);
   return {
     latestEventSeq: Effect.fn("McpSessionsRepo.latestEventSeq")((workspaceId) =>
-      sql<DbRow>`SELECT COALESCE(MAX(seq), 0)::text AS max_seq FROM mcp_resource_events
-        WHERE workspace_id = ${workspaceId}`.pipe(
+      sql<DbRow>`SELECT GREATEST(
+          COALESCE((SELECT MAX(seq) FROM mcp_resource_events WHERE workspace_id = ${workspaceId}), 0),
+          COALESCE((SELECT mcp_purged_seq FROM sync_watermarks WHERE workspace_id = ${workspaceId}), 0)
+        )::text AS max_seq`.pipe(
         Effect.map((rows) => Option.getOrElse(firstIntField(rows, "max_seq"), () => 0)),
         unavailable,
       ),
     ),
-    minEventSeq: Effect.fn("McpSessionsRepo.minEventSeq")((workspaceId) =>
-      sql<DbRow>`SELECT MIN(seq)::text AS min_seq FROM mcp_resource_events
-        WHERE workspace_id = ${workspaceId}`.pipe(
-        Effect.map((rows) => firstIntField(rows, "min_seq")),
+    purgedEventSeq: Effect.fn("McpSessionsRepo.purgedEventSeq")((workspaceId) =>
+      sql<DbRow>`SELECT COALESCE(
+          (SELECT mcp_purged_seq FROM sync_watermarks WHERE workspace_id = ${workspaceId}),
+          0
+        )::text AS purged_seq`.pipe(
+        Effect.map((rows) => Option.getOrElse(firstIntField(rows, "purged_seq"), () => 0)),
         unavailable,
       ),
     ),
@@ -404,10 +407,36 @@ const sqlEventOps = (
         WHERE expires_at <= ${sessionCutoff}::timestamptz
            OR (closed_at IS NOT NULL AND closed_at <= ${sessionCutoff}::timestamptz)
         RETURNING id`;
-      const deletedEvents = yield* sql<DbRow>`DELETE FROM mcp_resource_events
-        WHERE created_at <= ${eventCutoff}::timestamptz
-        RETURNING seq`;
-      return { sessions: deletedSessions.length, events: deletedEvents.length };
+      // Advance sync_watermarks.mcp_purged_seq atomically with event deletion so Last-Event-ID
+      // aging stays exact even when all events for a Workspace are purged.
+      const deletedEvents = yield* sql.withTransaction(
+        sql<DbRow>`WITH deleted AS (
+            DELETE FROM mcp_resource_events
+            WHERE created_at <= ${eventCutoff}::timestamptz
+            RETURNING workspace_id, seq
+          ),
+          max_deleted AS (
+            SELECT d.workspace_id, MAX(d.seq) AS max_seq
+            FROM deleted d
+            JOIN workspaces w ON w.id = d.workspace_id
+            GROUP BY d.workspace_id
+            ORDER BY d.workspace_id
+          ),
+          upserted AS (
+            INSERT INTO sync_watermarks (workspace_id, seq, mcp_purged_seq)
+            SELECT workspace_id, 0, max_seq FROM max_deleted
+            ON CONFLICT (workspace_id) DO UPDATE
+              SET mcp_purged_seq = GREATEST(sync_watermarks.mcp_purged_seq, EXCLUDED.mcp_purged_seq)
+            RETURNING workspace_id
+          )
+          SELECT
+            (SELECT COUNT(*)::int FROM deleted) AS total,
+            (SELECT COUNT(*)::int FROM upserted) AS updated`,
+      );
+      return {
+        sessions: deletedSessions.length,
+        events: Option.getOrElse(firstIntField(deletedEvents, "total"), () => 0),
+      };
     }, unavailable),
   };
 };
@@ -416,6 +445,7 @@ interface MemoryState {
   readonly sessions: Map<string, McpSessionRecord>;
   readonly subs: Map<string, Set<string>>;
   events: Array<McpResourceEventRecord>;
+  readonly purgedSeq: Map<WorkspaceId, number>;
   nextSeq: number;
 }
 
@@ -535,24 +565,29 @@ const matchesEventFilter = (
   return ev.userId === null || ev.userId === userId;
 };
 
+const recordPurgedEvents = (
+  purgedSeq: Map<WorkspaceId, number>,
+  removed: ReadonlyArray<McpResourceEventRecord>,
+): void => {
+  for (const ev of removed) {
+    const prev = purgedSeq.get(ev.workspaceId) ?? 0;
+    if (ev.seq > prev) purgedSeq.set(ev.workspaceId, ev.seq);
+  }
+};
+
 const memoryEventOps = (
   state: MemoryState,
 ): Pick<
   McpSessionsRepoService,
-  "latestEventSeq" | "minEventSeq" | "listEventsAfter" | "purgeExpired"
+  "latestEventSeq" | "purgedEventSeq" | "listEventsAfter" | "purgeExpired"
 > => ({
   latestEventSeq: (workspaceId) =>
     Effect.sync(() =>
-      Arr.reduce(state.events, 0, (max, ev) =>
+      Arr.reduce(state.events, state.purgedSeq.get(workspaceId) ?? 0, (max, ev) =>
         ev.workspaceId === workspaceId && ev.seq > max ? ev.seq : max,
       ),
     ),
-  minEventSeq: (workspaceId) =>
-    Effect.sync(() => {
-      const matching = Arr.filter(state.events, (ev) => ev.workspaceId === workspaceId);
-      if (Arr.isReadonlyArrayEmpty(matching)) return Option.none();
-      return Option.some(Math.min(...Arr.map(matching, (ev) => ev.seq)));
-    }),
+  purgedEventSeq: (workspaceId) => Effect.sync(() => state.purgedSeq.get(workspaceId) ?? 0),
   listEventsAfter: (input) =>
     Effect.sync(() => {
       const wanted = new Set(input.uris);
@@ -570,9 +605,10 @@ const memoryEventOps = (
         state.subs.delete(id);
         removedSessions += 1;
       }
-      const before = state.events.length;
+      const removed = Arr.filter(state.events, (ev) => ev.createdAt <= eventCutoff);
+      recordPurgedEvents(state.purgedSeq, removed);
       state.events = Arr.filter(state.events, (ev) => ev.createdAt > eventCutoff);
-      return { sessions: removedSessions, events: before - state.events.length };
+      return { sessions: removedSessions, events: removed.length };
     }),
 });
 
@@ -589,6 +625,8 @@ const memoryControl = (state: MemoryState): McpSessionsMemoryControl => ({
     return state.nextSeq;
   },
   purgeAllEventsBefore: (seq) => {
+    const removed = Arr.filter(state.events, (ev) => ev.seq < seq);
+    recordPurgedEvents(state.purgedSeq, removed);
     state.events = Arr.filter(state.events, (ev) => ev.seq >= seq);
   },
 });

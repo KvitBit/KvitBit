@@ -187,7 +187,7 @@ test("loads and renders the compiled SSR bundle from an isolated directory witho
       try {
         yield* fs.copy(ssrSource, path.join(dir, "web-ssr"));
         const renderer = yield* loadSsrRenderer(fs, path, path.join(dir, "web"));
-        if (Option.isNone(renderer)) return undefined;
+        if (Option.isNone(renderer)) return;
         return yield* renderer.value({
           path: "/",
           today: "2026-11-29",
@@ -253,10 +253,17 @@ test("serves MCP discovery and routes /mcp through its own method and auth check
     "public, max-age=300",
   );
   expect(await metadata.json()).toMatchObject({ resource: `${origin}/mcp` });
-  const method = await request("/mcp");
+  const method = await request("/mcp", { method: "PUT" });
   expect(method.status).toBe(405);
-  expect(method.headers.get("allow")).toBe("POST");
+  expect(method.headers.get("allow")).toBe("GET, POST, DELETE");
   await method.body?.cancel();
+  const sseAuth = await request("/mcp", { headers: { accept: "text/event-stream" } });
+  expect(sseAuth.status).toBe(401);
+  expect(sseAuth.headers.get("cache-control")).toBe("no-store");
+  expect(sseAuth.headers.get("www-authenticate")).toContain(
+    "/.well-known/oauth-protected-resource/mcp",
+  );
+  await sseAuth.body?.cancel();
   const auth = await request("/mcp", {
     method: "POST",
     headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },

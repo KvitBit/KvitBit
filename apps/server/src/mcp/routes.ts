@@ -32,6 +32,18 @@ import {
   type McpTransportServices,
 } from "./transport";
 
+const methodNotAllowed = HttpServerResponse.jsonUnsafe(
+  {
+    jsonrpc: "2.0",
+    error: { code: -32000, message: "Method Not Allowed: use GET, POST, or DELETE /mcp" },
+    id: null,
+  },
+  {
+    status: 405,
+    headers: { allow: "GET, POST, DELETE", "cache-control": "no-store" },
+  },
+);
+
 export const McpRoutesLive = HttpRouter.use(
   Effect.fn("registerMcpRoutes")(function* (router: HttpRouter.HttpRouter) {
     const config = yield* McpConfig;
@@ -85,6 +97,9 @@ export const McpRoutesLive = HttpRouter.use(
         ),
       ),
     );
+    for (const method of ["PUT", "PATCH"] as const) {
+      yield* router.add(method, MCP_PATH, Effect.succeed(methodNotAllowed));
+    }
     yield* router.add(
       "GET",
       MCP_PDF_DOWNLOAD_PATH,

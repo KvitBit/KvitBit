@@ -163,8 +163,16 @@ test("McpSessionsRepoSql: session binding, generation fence, caps, user-isolated
     );
     expect(curAfterClose).toBe(false);
 
-    // Purge expired removes closed session and old events.
+    // Purge expired removes closed session and old events, advancing the monotonic purge watermark.
+    const latestBeforePurge = yield* repo.latestEventSeq(wsA);
+    expect(latestBeforePurge).toBeGreaterThanOrEqual(3);
+    const purgedBefore = yield* repo.purgedEventSeq(wsA);
+    expect(purgedBefore).toBe(0);
     const purged = yield* repo.purgeExpired("2026-12-20T00:00:00.000Z", "2099-01-01T00:00:00.000Z");
     expect(purged.sessions).toBe(1);
     expect(purged.events).toBeGreaterThanOrEqual(3);
+    const purgedAfter = yield* repo.purgedEventSeq(wsA);
+    expect(purgedAfter).toBe(latestBeforePurge);
+    const latestAfterPurge = yield* repo.latestEventSeq(wsA);
+    expect(latestAfterPurge).toBe(latestBeforePurge);
   }).pipe(Effect.provide(Database), Effect.runPromise));

@@ -302,6 +302,34 @@ const drainBatches = Effect.fn("mcp.sse.drainBatches")(function* (input: {
   return { chunks, nextSeq: cursor, truncated };
 });
 
+const syntheticRefresh = Effect.fn("mcp.sse.syntheticRefresh")(function* (input: {
+  readonly repo: McpSessionsRepo["Service"];
+  readonly sessionId: string;
+  readonly owner: McpSessionOwner;
+  readonly caller: MemberCaller;
+  readonly protocolVersion: string;
+  readonly syntheticSeq: number;
+  readonly retryMs: number;
+  readonly authorizeUri: (caller: MemberCaller, uri: string) => boolean;
+}) {
+  const uris = yield* input.repo
+    .listSubscriptions(input.owner.workspaceId, input.sessionId)
+    .pipe(Effect.orElseSucceed(() => EMPTY_URIS));
+  const authorized = Arr.filter(uris, (uri) => input.authorizeUri(input.caller, uri));
+  const chunks = yield* Effect.forEach(
+    authorized,
+    (uri) => formatResourceUpdatedSse(input.syntheticSeq, uri),
+    { concurrency: 1 },
+  );
+  if (chunks.length === 0 && supportsSsePriming(input.protocolVersion)) {
+    return {
+      chunks: [formatPrimingSse(input.syntheticSeq, input.retryMs)],
+      cursor: input.syntheticSeq,
+    };
+  }
+  return { chunks, cursor: input.syntheticSeq };
+});
+
 const initialReplay = Effect.fn("mcp.sse.initialReplay")(function* (input: {
   readonly repo: McpSessionsRepo["Service"];
   readonly sessionId: string;
@@ -315,40 +343,22 @@ const initialReplay = Effect.fn("mcp.sse.initialReplay")(function* (input: {
   const latestSeq = yield* input.repo
     .latestEventSeq(input.owner.workspaceId)
     .pipe(Effect.orElseSucceed(() => 0));
-  const chunks: Array<Uint8Array> = [];
 
   if (input.lastEventSeq === null) {
-    if (supportsSsePriming(input.protocolVersion)) {
-      chunks.push(formatPrimingSse(latestSeq, input.retryMs));
-    }
+    const chunks = supportsSsePriming(input.protocolVersion)
+      ? [formatPrimingSse(latestSeq, input.retryMs)]
+      : [];
     return { chunks, cursor: latestSeq };
   }
 
-  const minSeqOpt = yield* input.repo
-    .minEventSeq(input.owner.workspaceId)
-    .pipe(Effect.orElseSucceed(() => Option.none<number>()));
-  const agedOut =
-    (Option.isNone(minSeqOpt) && input.lastEventSeq > 0) ||
-    (Option.isSome(minSeqOpt) &&
-      input.lastEventSeq < minSeqOpt.value - 1 &&
-      latestSeq > input.lastEventSeq);
-
-  if (agedOut) {
-    // Valid cursor aged past retention (including full purge): emit synthetic invalidation for
-    // every authorized subscription and keep Last-Event-ID monotonic.
-    const syntheticSeq = Math.max(latestSeq, input.lastEventSeq);
-    const uris = yield* input.repo
-      .listSubscriptions(input.owner.workspaceId, input.sessionId)
-      .pipe(Effect.orElseSucceed(() => EMPTY_URIS));
-    const authorized = Arr.filter(uris, (uri) => input.authorizeUri(input.caller, uri));
-    for (const uri of authorized) {
-      const chunk = yield* formatResourceUpdatedSse(syntheticSeq, uri);
-      chunks.push(chunk);
-    }
-    if (chunks.length === 0 && supportsSsePriming(input.protocolVersion)) {
-      chunks.push(formatPrimingSse(syntheticSeq, input.retryMs));
-    }
-    return { chunks, cursor: syntheticSeq };
+  // Re-check sync_watermarks.mcp_purged_seq both before and after draining retained events so
+  // Last-Event-ID: 0 after purge, caught-up reconnects, and concurrent purges all behave cleanly.
+  const purgedBefore = yield* input.repo
+    .purgedEventSeq(input.owner.workspaceId)
+    .pipe(Effect.orElseSucceed(() => 0));
+  if (input.lastEventSeq < purgedBefore) {
+    const syntheticSeq = Math.max(latestSeq, purgedBefore, input.lastEventSeq);
+    return yield* syntheticRefresh({ ...input, syntheticSeq });
   }
 
   const batch = yield* drainBatches({
@@ -359,8 +369,18 @@ const initialReplay = Effect.fn("mcp.sse.initialReplay")(function* (input: {
     afterSeq: input.lastEventSeq,
     authorizeUri: input.authorizeUri,
   });
-  chunks.push(...batch.chunks);
-  const cursor = batch.truncated ? batch.nextSeq : Math.max(batch.nextSeq, latestSeq);
+  const purgedAfter = yield* input.repo
+    .purgedEventSeq(input.owner.workspaceId)
+    .pipe(Effect.orElseSucceed(() => 0));
+  if (input.lastEventSeq < purgedAfter) {
+    const syntheticSeq = Math.max(latestSeq, purgedAfter, batch.nextSeq, input.lastEventSeq);
+    return yield* syntheticRefresh({ ...input, syntheticSeq });
+  }
+
+  const chunks = [...batch.chunks];
+  const cursor = batch.truncated
+    ? batch.nextSeq
+    : Math.max(batch.nextSeq, latestSeq, input.lastEventSeq);
   if (chunks.length === 0 && supportsSsePriming(input.protocolVersion)) {
     chunks.push(formatPrimingSse(cursor, input.retryMs));
   }

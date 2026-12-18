@@ -247,7 +247,7 @@ test("buildMcpSseStream: aged-out Last-Event-ID emits synthetic refresh even whe
       uri: "kvitbit://workspace",
       createdAt: "2026-01-01T00:00:00.000Z",
     });
-    control.emitEvent({
+    const seq2 = control.emitEvent({
       workspaceId: ws,
       userId: null,
       uri: "kvitbit://documents",
@@ -281,10 +281,123 @@ test("buildMcpSseStream: aged-out Last-Event-ID emits synthetic refresh even whe
     yield* TestClock.adjust("200 millis");
     const collected = yield* Fiber.join(fiber);
     const out = decodeChunks(collected);
-    expect(out).toContain(`id: ${seq1}\n`);
+    expect(out).toContain(`id: ${seq2}\n`);
     expect(out).toContain("kvitbit://workspace");
     expect(out).not.toContain("kvitbit://documents");
     expect(out).toContain("retry: 2000\n\n");
+
+    // Reconnecting again with the caught-up cursor (seq2) after empty purge emits NO spurious refresh.
+    const genCaughtUpOpt = yield* service.openStream(
+      session.id,
+      owner,
+      "1970-01-01T00:00:00.000Z",
+      "2099-01-01T00:00:00.000Z",
+    );
+    const genCaughtUp = Option.getOrThrow(genCaughtUpOpt);
+    const changes2 = yield* Queue.dropping<"change">(1);
+    const stream2 = yield* buildMcpSseStream({
+      sessionId: session.id,
+      owner,
+      generation: genCaughtUp,
+      protocolVersion: "2025-11-25",
+      initialCaller: makeCaller(userA),
+      lastEventSeq: seq2,
+      subscription: { changes: changes2, connected: Effect.succeed(true) },
+      recheckCaller: Effect.succeedSome(makeCaller(userA)),
+      authorizeUri: () => true,
+      timing: { keepaliveMillis: 100, recheckEveryTicks: 3, rolloverMillis: 150, retryMs: 2000 },
+    }).pipe(Effect.provideService(McpSessionsRepo, service));
+    const fiber2 = yield* Stream.runCollect(stream2).pipe(Effect.forkChild);
+    yield* TestClock.adjust("200 millis");
+    const collected2 = yield* Fiber.join(fiber2);
+    const out2 = decodeChunks(collected2);
+    expect(out2).toContain(`id: ${seq2}\nretry: 2000\ndata: \n\n`);
+    expect(out2).not.toContain("notifications/resources/updated");
+  }).pipe(Effect.provide(TestClock.layer()), Effect.runPromise));
+
+test("buildMcpSseStream: Last-Event-ID: 0 after priming and full purge emits synthetic refresh and advances cursor", () =>
+  Effect.gen(function* () {
+    const { service, control } = makeMcpSessionsRepoMemory();
+    const owner = { workspaceId: ws, userId: userA, grantId: "grant-1" };
+    const session = yield* service.create({
+      id: "mcps_sse_test_zero_cursor",
+      ...owner,
+      protocolVersion: "2025-11-25",
+      now: "1970-01-01T00:00:00.000Z",
+      expiresAt: "2099-01-01T00:00:00.000Z",
+    });
+    yield* service.subscribe({
+      id: "01952000-0000-7000-8000-000000000106",
+      workspaceId: ws,
+      sessionId: session.id,
+      uri: "kvitbit://workspace",
+      maxSubscriptions: 100,
+      now: "1970-01-01T00:00:00.000Z",
+    });
+
+    // First connect on an empty workspace receives priming id: 0.
+    const gen1Opt = yield* service.openStream(
+      session.id,
+      owner,
+      "1970-01-01T00:00:00.000Z",
+      "2099-01-01T00:00:00.000Z",
+    );
+    const gen1 = Option.getOrThrow(gen1Opt);
+    const changes1 = yield* Queue.dropping<"change">(1);
+    const initialStream = yield* buildMcpSseStream({
+      sessionId: session.id,
+      owner,
+      generation: gen1,
+      protocolVersion: "2025-11-25",
+      initialCaller: makeCaller(userA),
+      lastEventSeq: null,
+      subscription: { changes: changes1, connected: Effect.succeed(true) },
+      recheckCaller: Effect.succeedSome(makeCaller(userA)),
+      authorizeUri: () => true,
+      timing: { keepaliveMillis: 100, recheckEveryTicks: 3, rolloverMillis: 150, retryMs: 2000 },
+    }).pipe(Effect.provideService(McpSessionsRepo, service));
+    const f1 = yield* Stream.runCollect(initialStream).pipe(Effect.forkChild);
+    yield* TestClock.adjust("200 millis");
+    const initialCollected = yield* Fiber.join(f1);
+    expect(decodeChunks(initialCollected)).toContain("id: 0\nretry: 2000\ndata: \n\n");
+
+    // While disconnected, an event commits and ages past 24 h retention.
+    const seq1 = control.emitEvent({
+      workspaceId: ws,
+      userId: null,
+      uri: "kvitbit://workspace",
+      createdAt: "2026-01-01T00:00:00.000Z",
+    });
+    yield* service.purgeExpired("2026-01-02T00:00:00.000Z", "2026-01-02T00:00:00.000Z");
+
+    // Resume with Last-Event-ID: 0 must emit a synthetic refresh advancing cursor to seq1.
+    const gen2Opt = yield* service.openStream(
+      session.id,
+      owner,
+      "1970-01-01T00:00:00.000Z",
+      "2099-01-01T00:00:00.000Z",
+    );
+    const gen2 = Option.getOrThrow(gen2Opt);
+    const changes2 = yield* Queue.dropping<"change">(1);
+    const resumedStream = yield* buildMcpSseStream({
+      sessionId: session.id,
+      owner,
+      generation: gen2,
+      protocolVersion: "2025-11-25",
+      initialCaller: makeCaller(userA),
+      lastEventSeq: 0,
+      subscription: { changes: changes2, connected: Effect.succeed(true) },
+      recheckCaller: Effect.succeedSome(makeCaller(userA)),
+      authorizeUri: () => true,
+      timing: { keepaliveMillis: 100, recheckEveryTicks: 3, rolloverMillis: 150, retryMs: 2000 },
+    }).pipe(Effect.provideService(McpSessionsRepo, service));
+    const f2 = yield* Stream.runCollect(resumedStream).pipe(Effect.forkChild);
+    yield* TestClock.adjust("200 millis");
+    const resumedCollected = yield* Fiber.join(f2);
+    const resumedOut = decodeChunks(resumedCollected);
+    expect(resumedOut).toContain(`id: ${seq1}\n`);
+    expect(resumedOut).toContain("notifications/resources/updated");
+    expect(resumedOut).toContain("kvitbit://workspace");
   }).pipe(Effect.provide(TestClock.layer()), Effect.runPromise));
 
 test("buildMcpSseStream: applies rollover jitter within [rolloverMillis, rolloverMillis + rolloverJitterMillis]", () =>

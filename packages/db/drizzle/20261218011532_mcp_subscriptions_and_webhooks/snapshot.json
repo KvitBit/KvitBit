@@ -2,7 +2,7 @@
   "type": "diff",
   "version": "10",
   "dialect": "postgres",
-  "id": "81c0ff66-50e2-4390-b7a0-c8ebd14ea980",
+  "id": "d461e237-4245-4c30-91d1-f6a7ecf26aba",
   "prevIds": [
     "a9335811-b799-455a-8762-c7195d08ae17"
   ],
@@ -139,6 +139,24 @@
       ],
       "reads": [
         "n|tbl|public.workspace_webhooks",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "sync_watermarks",
+        "mcp_purged_seq"
+      ],
+      "writes": [
+        "s|col|public.sync_watermarks.mcp_purged_seq",
+        "n|col|public.sync_watermarks.mcp_purged_seq",
+        "e|col|public.sync_watermarks.mcp_purged_seq"
+      ],
+      "reads": [
+        "n|tbl|public.sync_watermarks",
         "n|sch|public"
       ]
     },
@@ -1382,6 +1400,22 @@
         "notNull": false,
         "dimensions": 0,
         "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sync_watermarks",
+        "name": "mcp_purged_seq",
+        "type": "bigint",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
         "generated": null,
         "identity": null,
         "entityType": "columns"

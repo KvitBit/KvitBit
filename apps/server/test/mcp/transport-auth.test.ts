@@ -51,6 +51,14 @@ describe("MCP Streamable HTTP transport, OAuth metadata, and authentication", ()
       expect(res.status).toBe(401);
     }
 
+    // Unsupported HTTP methods -> 405 with Allow: GET, POST, DELETE
+    for (const method of ["PUT", "PATCH"]) {
+      const res = await h.fetch("/mcp", { method });
+      expect(res.status).toBe(405);
+      expect(res.headers.get("allow")).toBe("GET, POST, DELETE");
+      expect(res.headers.get("cache-control")).toBe("no-store");
+    }
+
     // Authenticated GET without Accept: text/event-stream -> 406
     const badAccept = await h.fetch("/mcp", {
       method: "GET",

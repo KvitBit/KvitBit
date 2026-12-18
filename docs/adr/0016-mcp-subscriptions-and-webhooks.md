@@ -164,7 +164,7 @@ Binary resources (`documents/{id}/pdf`, `expenses/{id}/attachments/{attachmentId
 
 ### 5.3 Postgres Change Event Table (`mcp_resource_events`)
 
-- `mcp_sessions`, `mcp_subscriptions` (S7 composite FK `(workspace_id, session_id)`), and `mcp_resource_events (seq bigint GENERATED ALWAYS AS IDENTITY PK, workspace_id uuid NOT NULL, user_id text, uri text NOT NULL, created_at timestamptz NOT NULL DEFAULT now())`. All excluded from `EXPORT_TABLES`; `mcp_sessions` and `mcp_resource_events` are purged after 24 h by `runHousekeeping`.
+- `mcp_sessions`, `mcp_subscriptions` (S7 composite FK `(workspace_id, session_id)`), and `mcp_resource_events (seq bigint GENERATED ALWAYS AS IDENTITY PK, workspace_id uuid NOT NULL, user_id text, uri text NOT NULL, created_at timestamptz NOT NULL DEFAULT now())`. All excluded from `EXPORT_TABLES`; `mcp_sessions` and `mcp_resource_events` are purged after 24 h by `runHousekeeping`, which atomically advances `sync_watermarks.mcp_purged_seq` per Workspace so `Last-Event-ID` aging (`cursor < mcp_purged_seq`) stays exact even after a full purge and `latestEventSeq` stays monotonic.
 - Triggers on all backing tables check `EXISTS (SELECT 1 FROM mcp_subscriptions WHERE workspace_id = ...)` before inserting into `mcp_resource_events` and emit `pg_notify('kvitbit_sync', workspace_id)` so `SyncBroadcaster` wakes SSE streams with zero extra Postgres LISTEN connections and zero write amplification on workspaces without MCP subscribers.
 
 ---
@@ -191,5 +191,5 @@ Mirror the existing `pushMode` / `pushTokenEncryptionKeySecretBinding` contract 
      - `DualSignatureGraceInvariant`: signing includes `previousSecret` iff `now < previousSecretExpiresAt` and `previousSecret != null`; after expiry or `expire-previous`, only the current secret signs.
      - `DocumentPaidSingleFire`: `document.paid` fires only on `!isPaid(before) && isPaid(after)` transitions, never on `paid <-> overpaid`, and can fire again only after leaving paid (`payment.removed`) and re-entering paid.
      - `PersonalWebhookJ3AndQuietHours`: non-critical personal webhook deliveries in quiet hours enter `deferred` (never `queued`), and no personal webhook send reaches a removed member, deleted user, disabled webhook, or filtered-out workspace.
-     - `RedeliverCreatesAuditTrail`: manual redeliver never overwrites original delivery history and always re-checks SSRF, `WebhookSender.enabled`, and current/grace secrets at send time (and live J3 membership/role/filter for personal webhooks).
+     - `RedeliverCreatesAuditTrail`: manual redeliver never overwrites original delivery history and re-checks current/grace signing secrets at send time (SSRF, `WebhookSender.enabled`, and live J3 checks are verified by replay and core unit tests).
 2. **Existing verification skills**: Run and keep green `verify-auth-policy`, `verify-money-access`, `verify-outbox-recurring`, `verify-document-lifecycle`, `verify-numbering`, `verify-idempotency-cas`, `verify-vat-numbering-math`, `verify-deploy-config`, and `verify-web-tea`. Commit verification & digest updates separately from product code per `AGENTS.md`.

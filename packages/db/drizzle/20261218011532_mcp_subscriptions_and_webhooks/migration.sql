@@ -74,6 +74,7 @@ CREATE TABLE "workspace_webhook_deliveries" (
 --> statement-breakpoint
 ALTER TABLE "workspace_webhooks" ADD COLUMN "previous_secret_ciphertext" text;--> statement-breakpoint
 ALTER TABLE "workspace_webhooks" ADD COLUMN "previous_secret_expires_at" timestamp with time zone;--> statement-breakpoint
+ALTER TABLE "sync_watermarks" ADD COLUMN "mcp_purged_seq" bigint DEFAULT 0 NOT NULL;--> statement-breakpoint
 CREATE INDEX "mcp_resource_events_workspace_seq_idx" ON "mcp_resource_events" ("workspace_id","seq");--> statement-breakpoint
 CREATE INDEX "mcp_resource_events_created_idx" ON "mcp_resource_events" ("created_at");--> statement-breakpoint
 CREATE INDEX "mcp_sessions_expires_idx" ON "mcp_sessions" ("expires_at");--> statement-breakpoint
@@ -91,7 +92,6 @@ ALTER TABLE "personal_webhooks" ADD CONSTRAINT "personal_webhooks_user_id_user_i
 ALTER TABLE "workspace_webhook_deliveries" ADD CONSTRAINT "workspace_webhook_deliveries_workspace_id_workspaces_id_fkey" FOREIGN KEY ("workspace_id") REFERENCES "workspaces"("id") ON DELETE CASCADE;--> statement-breakpoint
 ALTER TABLE "workspace_webhook_deliveries" ADD CONSTRAINT "workspace_webhook_deliveries_webhook_fk" FOREIGN KEY ("workspace_id","webhook_id") REFERENCES "workspace_webhooks"("workspace_id","id") ON DELETE CASCADE;--> statement-breakpoint
 ALTER TABLE "workspace_webhooks" ADD CONSTRAINT "workspace_webhooks_previous_secret_pair" CHECK (("previous_secret_ciphertext" is null) = ("previous_secret_expires_at" is null));
-
 --> statement-breakpoint
 -- Hand-written below (drizzle snapshots do not track functions or triggers); ADR-0016 MCP
 -- resource invalidation log. Writes only when the Workspace has at least one active
