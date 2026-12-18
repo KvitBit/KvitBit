@@ -6,9 +6,9 @@ import { migrate } from "drizzle-orm/pglite/migrator";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
+import { migrationsFolder } from "../src/index";
 
 const packageDir = fileURLToPath(new URL("..", import.meta.url));
-const migrationsFolder = fileURLToPath(new URL("../drizzle", import.meta.url));
 
 let client: PGlite;
 

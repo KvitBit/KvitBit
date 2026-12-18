@@ -1,7 +1,7 @@
 /** Shared test support: a real-shaped CNB feed, a scripted `fetch` and a migrated PGlite. */
-import { fileURLToPath } from "node:url";
 import { PgliteClient } from "@effect/sql-pglite";
 import { PGlite } from "@electric-sql/pglite";
+import { migrationsFolder } from "@kvitbit/db";
 import { ExchangeRates } from "@kvitbit/domain/ports";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
@@ -41,8 +41,6 @@ export const scriptedFetch = (replies: Readonly<Record<string, Reply>>) => {
   );
   return { fetch, calls };
 };
-
-const migrationsFolder = fileURLToPath(new URL("../../../db/drizzle", import.meta.url));
 
 /** A fresh in-memory PGlite with the committed migrations applied, as an Effect `SqlClient`. */
 export const migratedPglite: Layer.Layer<SqlClient.SqlClient | PgliteClient.PgliteClient> =

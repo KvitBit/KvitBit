@@ -3,9 +3,9 @@
  * migrations, plus an Effect `SqlClient` layer over it. Test code only; it pulls the
  * `@electric-sql/pglite` and `@effect/sql-pglite` dev dependencies.
  */
-import { fileURLToPath } from "node:url";
 import { PgliteClient } from "@effect/sql-pglite";
 import { PGlite } from "@electric-sql/pglite";
+import { migrationsFolder } from "@kvitbit/db";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import * as Effect from "effect/Effect";
@@ -13,10 +13,7 @@ import type * as Layer from "effect/Layer";
 import type * as SqlClient from "effect/sql/SqlClient";
 import type * as SqlError from "effect/sql/SqlError";
 
-/** Absolute path of `packages/db/drizzle`, resolved through the `@kvitbit/db` package. */
-export const migrationsFolder: string = fileURLToPath(
-  new URL("../drizzle", import.meta.resolve("@kvitbit/db")),
-);
+export { migrationsFolder };
 
 const closeClient = (client: PGlite) => Effect.promise(() => client.close());
 

@@ -228,7 +228,6 @@
       "name": "@kvitbit/db",
       "version": "0.0.0",
       "dependencies": {
-        "@effect/sql-pg": "4.2.0",
         "@kvitbit/domain": "workspace:*",
         "drizzle-orm": "1.0.0-rc.5",
         "effect": "4.2.1",
