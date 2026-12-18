@@ -13,6 +13,7 @@ cliAuth.poll | POST | write | server — Device approval requires a live authori
 cliAuth.getSession | GET | read | server — Device approval requires a live authorization session
 cliAuth.decide | POST | write | server — Device approval requires a live authorization session
 cliAuth.whoami | GET | read | server — Device approval requires a live authorization session
+cliAuth.revoke | POST | write | server — API key revocation is authoritative on the server
 me.getPreferences | GET | lookup preferences | store
 me.updatePreferences | PATCH | queue account.updatePreferences | store
 myWorkspaces.listMine | GET | read | server — The session needs current workspace membership
