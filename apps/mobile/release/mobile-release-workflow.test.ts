@@ -41,6 +41,7 @@ const channelInput = /^\$\{\{ inputs\.channel \}\}$/;
 const runtimeInput = /^\$\{\{ inputs\.runtime_version \}\}$/;
 const shellInterpolation = /\$\{\{\s*(?:inputs\.|needs\.prepare\.outputs\.)/;
 const falsyTernary = /&&\s*(?:0|false|''|"")\s*\|\|/;
+const targetJsApiVersionOutput = /target_js_api_version=[1-9]\d*\n/;
 
 const { fileSystem, path } = Effect.runSync(
   Effect.all({ fileSystem: FileSystem.FileSystem, path: Path.Path }, { concurrency: 1 }).pipe(
@@ -271,4 +272,149 @@ test("an unsuccessful production operation leaves its serving-source marker unco
     (step) => step.id === "record-source",
   ).pipe(Option.getOrThrow);
   expect(completion.if).toBe("success() && steps.release.outputs.deployment-id != ''");
+});
+
+test("deploy.yml stages a floor-gated OTA in mobile-ota before deploying a JS API floor bump", async () => {
+  const deploySchema = Schema.Struct({
+    jobs: Schema.Record(
+      Schema.String,
+      Schema.Struct({
+        if: Schema.optional(Schema.String),
+        needs: Schema.optional(Schema.Union([Schema.String, Schema.Array(Schema.String)])),
+        environment: Schema.optional(Schema.String),
+        permissions: Schema.optional(Schema.Record(Schema.String, Schema.String)),
+        steps: stepSchema.pipe(Schema.Array, Schema.optional),
+      }),
+    ),
+  });
+  const deploy = Schema.decodeUnknownOption(deploySchema)(
+    Bun.YAML.parse(
+      await Bun.file(new URL("../../../.github/workflows/deploy.yml", import.meta.url)).text(),
+    ),
+  ).pipe(Option.getOrThrow);
+
+  const stage = Rec.get(deploy.jobs, "stage-mobile-ota").pipe(Option.getOrThrow);
+  expect(stage.environment).toBe("mobile-ota");
+  expect(stage.permissions?.["id-token"]).toBe("write");
+  expect(
+    Arr.some(stage.steps ?? [], (step) => step.env?.["ANDROID_KEYSTORE_BASE64"] !== undefined),
+  ).toBe(false);
+  expect(
+    Arr.some(stage.steps ?? [], (step) => Str.includes("--stage-js-api-version")(step.run ?? "")),
+  ).toBe(true);
+
+  const prod = Rec.get(deploy.jobs, "deploy").pipe(Option.getOrThrow);
+  expect(prod.needs).toEqual(["check-pending", "stage-mobile-ota"]);
+  expect(prod.if).toContain("needs.stage-mobile-ota.result == 'success'");
+  expect(prod.if).toContain("needs.stage-mobile-ota.result == 'skipped'");
+
+  // Verify publish-ota in mobile-release.yml promotes matching staged OTAs verbatim.
+  const publishOta = Rec.get(workflow.jobs, "publish-ota").pipe(Option.getOrThrow);
+  const otaStep = Arr.findFirst(publishOta.steps ?? [], ({ id }) => id === "ota").pipe(
+    Option.getOrThrow,
+  );
+  expect(otaStep.env?.["SOURCE_SHA"]).toMatch(pinnedSource);
+  expect(otaStep.run ?? "").toContain("--promote-staged-js-api-version");
+
+  // Exercise the check-pending step script directly for floor bump vs unchanged vs non-normal deploy.
+  const checkPending = Rec.get(deploy.jobs, "check-pending").pipe(Option.getOrThrow);
+  const checkStep = Arr.findFirst(checkPending.steps ?? [], ({ id }) => id === "check").pipe(
+    Option.getOrThrow,
+  );
+  const runCheck = (liveFloor: string, isNormalDeploy: string) =>
+    runReleaseProcess(
+      ChildProcess.make(
+        "bash",
+        [
+          "-c",
+          `GITHUB_OUTPUT=$(mktemp)
+trap 'cat "$GITHUB_OUTPUT"; rm -f "$GITHUB_OUTPUT"' EXIT
+curl() { printf '{"mobile":{"minSupportedJsApiVersion":%s}}' "${liveFloor}"; }
+${checkStep.run ?? ""}`,
+        ],
+        {
+          cwd: new URL("../../..", import.meta.url).pathname,
+          env: {
+            GITHUB_EVENT_NAME: "workflow_dispatch",
+            APP_ORIGIN: "https://kvitbit.test",
+            IS_NORMAL_DEPLOY: isNormalDeploy,
+          },
+        },
+      ),
+    );
+
+  const bumped = await runCheck("1", "true");
+  expect(bumped.exitCode).toBe(0);
+  expect(bumped.stdout.toString()).toContain("stage_mobile_ota=true\n");
+  expect(bumped.stdout.toString()).toMatch(targetJsApiVersionOutput);
+
+  const unchanged = await runCheck("999", "true");
+  expect(unchanged.exitCode).toBe(0);
+  expect(unchanged.stdout.toString()).toContain("stage_mobile_ota=false\n");
+
+  const rollback = await runCheck("1", "false");
+  expect(rollback.exitCode).toBe(0);
+  expect(rollback.stdout.toString()).toContain("stage_mobile_ota=false\n");
+
+  // Push event where curl fails falls back to reading last_sha's mobileFloor.ts via git show.
+  const gitFallback = await runReleaseProcess(
+    ChildProcess.make(
+      "bash",
+      [
+        "-c",
+        `GITHUB_OUTPUT=$(mktemp)
+trap 'cat "$GITHUB_OUTPUT"; rm -f "$GITHUB_OUTPUT"' EXIT
+curl() { return 1; }
+gh() {
+  if [[ "$2" == *"/workflows/deploy.yml/runs"* ]]; then
+    printf '{"workflow_runs":[{"id":1,"head_branch":"main","display_title":"Deploy production release","head_sha":"prevsha"}]}'
+  else
+    printf '[{"jobs":[{"name":"Deploy (prod)","conclusion":"success"}]}]'
+  fi
+}
+git() {
+  if [[ "$1" == "cat-file" ]]; then return 0; fi
+  if [[ "$1" == "show" ]]; then
+    printf 'export const MOBILE_MIN_SUPPORTED_JS_API_VERSION = 1;\n'
+    return 0
+  fi
+  command git "$@"
+}
+bash() {
+  if [[ "$1" == "scripts/release/deploy-relevant-diff.sh" ]]; then
+    printf 'packages/api-contract/src/mobileFloor.ts\n'
+    return 0
+  fi
+  command bash "$@"
+}
+${checkStep.run ?? ""}`,
+      ],
+      {
+        cwd: new URL("../../..", import.meta.url).pathname,
+        env: {
+          GITHUB_EVENT_NAME: "push",
+          GITHUB_REPOSITORY: "KvitBit/KvitBit",
+          GITHUB_SHA: "headsha",
+          APP_ORIGIN: "https://kvitbit.test",
+          IS_NORMAL_DEPLOY: "true",
+        },
+      },
+    ),
+  );
+  expect(gitFallback.exitCode).toBe(0);
+  expect(gitFallback.stdout.toString()).toContain("stage_mobile_ota=true\n");
+  expect(gitFallback.stdout.toString()).toMatch(targetJsApiVersionOutput);
+
+  // read-mobile-js-floor.sh fails loudly when the declaration cannot be parsed.
+  const badFloor = await runReleaseProcess(
+    ChildProcess.make(
+      "bash",
+      ["-c", "printf 'nope\\n' | bash scripts/release/read-mobile-js-floor.sh -"],
+      {
+        cwd: new URL("../../..", import.meta.url).pathname,
+      },
+    ),
+  );
+  expect(badFloor.exitCode).toBe(1);
+  expect(badFloor.stderr).toContain("Failed to parse MOBILE_MIN_SUPPORTED_JS_API_VERSION");
 });

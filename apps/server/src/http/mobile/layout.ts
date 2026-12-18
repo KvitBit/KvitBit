@@ -6,9 +6,11 @@
  *   mobile/updates/assets/<sha256hex>
  *   mobile/updates/assets/<sha256hex>.json
  *   mobile/updates/channels/<channel>/<platform>/<runtimeVersion>/<yyyymmddThhmmssmmmZ>-<uuid>.json
+ *   mobile/updates/staged/js-api/<jsApiVersion>/channels/<channel>/<platform>/<runtimeVersion>/<yyyymmddThhmmssmmmZ>-<uuid>.json
  *   mobile/releases/<version>/kvitbit-<version>.apk
  *   mobile/releases/<version>/release.json
  */
+import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
@@ -92,10 +94,12 @@ export const isValidReleaseVersion = (value: string): boolean =>
   isValidSegment(value) && releaseVersionPattern.test(value);
 
 const StorageSegment = Schema.String.check(Schema.makeFilter(isValidSegment));
+const PositiveInt = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));
 const Sha256Hex = Schema.String.check(Schema.isPattern(sha256Pattern));
 const UtcTimestamp = Schema.String.check(Schema.isPattern(createdAtPattern));
 
 const checkSegment = Schema.decodeResult(StorageSegment);
+const checkPositiveInt = Schema.decodeResult(PositiveInt);
 const checkSha256 = Schema.decodeResult(Sha256Hex);
 const checkCreatedAt = Schema.decodeResult(UtcTimestamp);
 
@@ -129,6 +133,20 @@ export const publicationPrefix = (query: {
 }): string =>
   `mobile/updates/channels/${segment(query.channel)}/${segment(query.platform)}/${segment(query.runtimeVersion)}/`;
 
+/** Floor-gated prefix invisible to servers below `jsApiVersion` and active immediately at rollout. */
+export const stagedPublicationPrefix = (query: {
+  readonly jsApiVersion: number;
+  readonly channel: string;
+  readonly platform: UpdatePlatform;
+  readonly runtimeVersion: string;
+}): string => {
+  const jsApiVersion = Result.getOrThrowWith(
+    checkPositiveInt(query.jsApiVersion),
+    () => new Error(`Invalid jsApiVersion: ${String(query.jsApiVersion)}.`),
+  );
+  return `mobile/updates/staged/js-api/${jsApiVersion}/channels/${segment(query.channel)}/${segment(query.platform)}/${segment(query.runtimeVersion)}/`;
+};
+
 /** `2026-11-24T10:00:00.000Z` -> `20261124T100000000Z`: sorts like the instant. */
 const createdAtKey = (createdAt: string): string => {
   const checked = Result.getOrThrowWith(
@@ -141,15 +159,36 @@ const createdAtKey = (createdAt: string): string => {
 export const publicationKey = (publication: StoredPublication): string =>
   `${publicationPrefix(publication)}${createdAtKey(publication.createdAt)}-${segment(publication.id)}.json`;
 
+export const stagedPublicationKey = ({
+  publication,
+  jsApiVersion,
+}: {
+  readonly publication: StoredPublication;
+  readonly jsApiVersion: number;
+}): string =>
+  `${stagedPublicationPrefix({ ...publication, jsApiVersion })}${createdAtKey(publication.createdAt)}-${segment(publication.id)}.json`;
+
+const publicationFileName = (key: string): string => {
+  const slash = Str.lastIndexOf("/")(key);
+  return Option.isNone(slash) ? key : Str.slice(slash.value + 1)(key);
+};
+
 /**
- * The newest publication key under one prefix: keys sort by their creation instant, so the
- * lexicographic maximum wins. `undefined` when the runtime has no publication.
+ * The newest publication key across live and floor-staged prefixes: filenames sort by their
+ * creation instant, so the lexicographic maximum filename wins (preferring live channel on ties).
+ * `undefined` when the runtime has no publication.
  */
 export const latestPublicationKey = (keys: Iterable<string>): string | undefined => {
   let latest: string | undefined;
+  let latestName = "";
   for (const key of keys) {
     if (!Str.endsWith(".json")(key)) continue;
-    if (latest === undefined || key > latest) latest = key;
+    const name = publicationFileName(key);
+    const isLiveTie = name === latestName && Str.startsWith("mobile/updates/channels/")(key);
+    if (latest === undefined || name > latestName || isLiveTie) {
+      latest = key;
+      latestName = name;
+    }
   }
   return latest;
 };

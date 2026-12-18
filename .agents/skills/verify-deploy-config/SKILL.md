@@ -95,6 +95,10 @@ The repo-wide coverage record is `formal/manifest.json`; this skill's entry is `
 
 ## Coverage record
 
+- Sync commit `6e8724290` (in sync: `.github/workflows/deploy.yml` reads `MOBILE_MIN_SUPPORTED_JS_API_VERSION` via shared `scripts/release/read-mobile-js-floor.sh` in `check-pending` so unparseable floors fail loudly; no runtime, preflight, secret-binding, or Alchemy config contract changed; all 30 tests in `deploy-config.exhaustive.test.ts` and `google-oauth-config.test.ts` plus all 20 tests in `infra/alchemy/test/selfhost.test.ts` pass on Bun 1.4.4).
+
+- Sync commit `7a3898913` (in sync: `.github/workflows/deploy.yml` adds floor-bump detection in `check-pending` and a `stage-mobile-ota` job in the `mobile-ota` environment before `deploy` when `MOBILE_MIN_SUPPORTED_JS_API_VERSION` increases; no runtime, preflight, secret-binding, or Alchemy config contract changed; all 30 tests in `deploy-config.exhaustive.test.ts` and `google-oauth-config.test.ts` plus all 20 tests in `infra/alchemy/test/selfhost.test.ts` pass on Bun 1.4.4).
+
 - Sync commit `d8f312f54` (in sync: `config.ts`, `http/config.ts`, `http/mobile/config.ts`, `wiring/email.ts`, and the exhaustive test files only renamed `*Shape` types to `*Values` and refactored nested ternaries; all exhaustive and Google OAuth config tests pass on Bun 1.4.4).
 
 - In sync at `85263f32a`. The current boot and preflight contract still requires the direct DML binding on cluster HTTP. Only historical release replay (unversioned or version 1) restores the runner-only container binding after declaring shared IAM. Run `bun test --cwd infra/alchemy ./test/release-replay.test.ts ./test/stack.test.ts` for the historical fingerprint and compiled workload checks outside the exhaustive matrix. Bypassing the historical projection failed the runner-only stack test.

@@ -20,6 +20,7 @@ const json = Schema.fromJsonString(Schema.Unknown);
 const parseJson = (value: string) => Schema.decodeOption(json)(value).pipe(Option.getOrThrow);
 const encodeJson = <A>(value: A) => Schema.encodeOption(json)(value).pipe(Option.getOrThrow);
 const bytePairs = /../g;
+const stagedLiveChannelPattern = /^mobile\/updates\/channels\/production\/android\/fp-stage-1\//;
 
 const { fileSystem, path } = Effect.runSync(
   Effect.all({ fileSystem: FileSystem.FileSystem, path: Path.Path }, { concurrency: 1 }).pipe(
@@ -493,4 +494,225 @@ describe("mobile-release CLI", () => {
       }
     }, 30_000);
   });
+
+  test("stages floor-gated OTA without touching live channel and promotes matching sourceSha verbatim", async () => {
+    const workDir = await Effect.runPromise(
+      fileSystem.makeTempDirectory({ prefix: "kvitbit-stage-ota-test-" }),
+    );
+    try {
+      const storageDir = join(workDir, "storage");
+      const exportDir = join(workDir, "expo-export");
+      const sourceSha = "e1aabc5f170b3495e8bdef64fa3f62342fc4bb96";
+
+      await Bun.write(join(exportDir, "_expo/static/js/android/index.hbc"), "hermes-staged-bundle");
+      await Bun.write(join(exportDir, "assets/icon.png"), new Uint8Array([0x89, 0x50, 0x4e, 0x47]));
+      await Bun.write(
+        join(exportDir, "metadata.json"),
+        encodeJson({
+          version: 0,
+          bundler: "metro",
+          fileMetadata: {
+            android: {
+              bundle: "_expo/static/js/android/index.hbc",
+              assets: [{ path: "assets/icon.png", ext: "png" }],
+            },
+          },
+        }),
+      );
+
+      // Refuses staging above project JS_API_VERSION
+      const tooHigh = await runCli([
+        "publish-ota",
+        "--export-dir",
+        exportDir,
+        "--storage-dir",
+        storageDir,
+        "--runtime-version",
+        "fp-stage-1",
+        "--platform",
+        "android",
+        "--stage-js-api-version",
+        "999",
+        "--source-sha",
+        sourceSha,
+      ]);
+      expect(tooHigh.exitCode).toBe(1);
+      expect(tooHigh.stderr).toContain("Refusing to stage JS API 999");
+
+      // Stage for current JS_API_VERSION (8)
+      const staged = await runCli([
+        "publish-ota",
+        "--export-dir",
+        exportDir,
+        "--storage-dir",
+        storageDir,
+        "--runtime-version",
+        "fp-stage-1",
+        "--platform",
+        "android",
+        "--stage-js-api-version",
+        "8",
+        "--source-sha",
+        sourceSha,
+      ]);
+      expect(staged.exitCode).toBe(0);
+      const stagedJson = Schema.decodeOption(
+        Schema.fromJsonString(
+          Schema.Struct({
+            stageJsApiVersion: Schema.Finite,
+            published: Schema.Array(
+              Schema.Struct({
+                id: Schema.String,
+                publicationKey: Schema.String,
+                assetCount: Schema.Finite,
+              }),
+            ),
+          }),
+        ),
+      )(staged.stdout).pipe(Option.getOrThrow);
+      expect(stagedJson.stageJsApiVersion).toBe(8);
+      const stagedPub = stagedJson.published[0];
+      expect(stagedPub?.publicationKey).toStartWith(
+        "mobile/updates/staged/js-api/8/channels/production/android/fp-stage-1/",
+      );
+
+      // Live channel still has no update
+      const verifyLiveBefore = await runCli([
+        "verify",
+        "--storage-dir",
+        storageDir,
+        "--runtime-version",
+        "fp-stage-1",
+        "--platform",
+        "android",
+      ]);
+      expect(verifyLiveBefore.exitCode).toBe(0);
+      expect(parseJson(verifyLiveBefore.stdout)).toMatchObject({
+        ok: true,
+        update: { publicationType: "noUpdateAvailable" },
+      });
+
+      // Staged verification sees the update and verifies assets + RSA signature
+      const verifyStaged = await runCli([
+        "verify",
+        "--storage-dir",
+        storageDir,
+        "--runtime-version",
+        "fp-stage-1",
+        "--platform",
+        "android",
+        "--stage-js-api-version",
+        "8",
+      ]);
+      expect(verifyStaged.exitCode).toBe(0);
+      expect(parseJson(verifyStaged.stdout)).toMatchObject({
+        ok: true,
+        update: { publicationType: "update", signatureVerified: true },
+      });
+
+      // Promote matching sourceSha to live channel WITHOUT --export-dir (no expo export)
+      const promoted = await runCli([
+        "publish-ota",
+        "--storage-dir",
+        storageDir,
+        "--runtime-version",
+        "fp-stage-1",
+        "--platform",
+        "android",
+        "--promote-staged-js-api-version",
+        "8",
+        "--source-sha",
+        sourceSha,
+      ]);
+      expect(promoted.exitCode).toBe(0);
+      expect(parseJson(promoted.stdout)).toMatchObject({
+        published: [
+          {
+            id: stagedPub?.id,
+            publicationKey: expect.stringMatching(stagedLiveChannelPattern),
+            promotedFrom: stagedPub?.publicationKey,
+            assetCount: 2,
+          },
+        ],
+      });
+
+      // Live channel now verifies cleanly with the exact promoted manifest
+      const verifyLiveAfter = await runCli([
+        "verify",
+        "--storage-dir",
+        storageDir,
+        "--runtime-version",
+        "fp-stage-1",
+        "--platform",
+        "android",
+      ]);
+      expect(verifyLiveAfter.exitCode).toBe(0);
+      expect(parseJson(verifyLiveAfter.stdout)).toMatchObject({
+        ok: true,
+        update: { publicationType: "update", signatureVerified: true },
+      });
+
+      // After a live rollback (T2 > T1), republishing the same sourceSha with --promote-staged-js-api-version
+      // must NOT no-op on the older staged T1 record; it must publish a fresh update that rolls forward.
+      const rollback = await runCli([
+        "rollback",
+        "--storage-dir",
+        storageDir,
+        "--runtime-version",
+        "fp-stage-1",
+        "--platform",
+        "android",
+      ]);
+      expect(rollback.exitCode).toBe(0);
+
+      const rollForward = await runCli([
+        "publish-ota",
+        "--export-dir",
+        exportDir,
+        "--storage-dir",
+        storageDir,
+        "--runtime-version",
+        "fp-stage-1",
+        "--platform",
+        "android",
+        "--promote-staged-js-api-version",
+        "8",
+        "--source-sha",
+        sourceSha,
+      ]);
+      expect(rollForward.exitCode).toBe(0);
+      const rollForwardJson = Schema.decodeOption(
+        Schema.fromJsonString(
+          Schema.Struct({
+            published: Schema.Array(
+              Schema.Struct({
+                id: Schema.String,
+                publicationKey: Schema.String,
+                promotedFrom: Schema.optional(Schema.String),
+              }),
+            ),
+          }),
+        ),
+      )(rollForward.stdout).pipe(Option.getOrThrow);
+      expect(rollForwardJson.published[0]?.promotedFrom).toBeUndefined();
+      expect(rollForwardJson.published[0]?.id).not.toBe(stagedPub?.id);
+
+      const verifyRollForward = await runCli([
+        "verify",
+        "--storage-dir",
+        storageDir,
+        "--runtime-version",
+        "fp-stage-1",
+        "--platform",
+        "android",
+      ]);
+      expect(verifyRollForward.exitCode).toBe(0);
+      expect(parseJson(verifyRollForward.stdout)).toMatchObject({
+        ok: true,
+        update: { publicationType: "update", signatureVerified: true },
+      });
+    } finally {
+      await Effect.runPromise(fileSystem.remove(workDir, { recursive: true, force: true }));
+    }
+  }, 30_000);
 });
