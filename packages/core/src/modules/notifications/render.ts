@@ -223,19 +223,25 @@ const WARNING_TITLE: Lines = {
  * The PII-free push text (ADR-0010): a fixed line per topic and severity. It never reads the
  * alert params, so amounts, contact names and document numbers cannot reach a lock screen.
  */
+const pushBodyOf = (topic: string) => {
+  switch (topic) {
+    case "document.delivery_failed":
+      return DELIVERY_FAILED_PUSH;
+    case "bank_payment.matched":
+      return BANK_PAYMENT_MATCHED_PUSH;
+    case "bank_payment.unmatched":
+      return BANK_PAYMENT_UNMATCHED_PUSH;
+    default:
+      return describe({ topic, version: "unknown", raw: null });
+  }
+};
+
 export const renderPush = (input: {
   readonly topic: string;
   readonly severity: string;
   readonly locale: Locale;
 }): RenderedPush => {
-  const body =
-    input.topic === "document.delivery_failed"
-      ? DELIVERY_FAILED_PUSH
-      : input.topic === "bank_payment.matched"
-        ? BANK_PAYMENT_MATCHED_PUSH
-        : input.topic === "bank_payment.unmatched"
-          ? BANK_PAYMENT_UNMATCHED_PUSH
-          : describe({ topic: input.topic, version: "unknown", raw: null });
+  const body = pushBodyOf(input.topic);
   const title = input.severity === "warning" ? WARNING_TITLE[input.locale] : "Kvitbit";
   return { title, body: body[input.locale] };
 };

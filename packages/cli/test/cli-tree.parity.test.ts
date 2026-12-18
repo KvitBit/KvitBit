@@ -54,14 +54,14 @@ const helpDoc = (path: ReadonlyArray<string>) =>
     return yield* Effect.fromOption(Arr.last(shown));
   });
 
-const flagShape = (flag: HelpDoc.FlagDoc) => ({
+const flagSignature = (flag: HelpDoc.FlagDoc) => ({
   name: flag.name,
   type: flag.type,
   required: flag.required,
   aliases: flag.aliases,
   description: Option.getOrNull(flag.description),
 });
-const argShape = (arg: HelpDoc.ArgDoc) => ({
+const argSignature = (arg: HelpDoc.ArgDoc) => ({
   name: arg.name,
   required: arg.required,
   variadic: arg.variadic,
@@ -76,8 +76,8 @@ const liveCommand = (path: ReadonlyArray<string>) =>
     return {
       name: Option.getOrElse(Arr.last(path), () => CLI_BINARY),
       description: doc.description,
-      args: Arr.map(doc.args ?? [], argShape),
-      flags: Arr.map(doc.flags, flagShape),
+      args: Arr.map(doc.args ?? [], argSignature),
+      flags: Arr.map(doc.flags, flagSignature),
       subcommands: subcommandNames(doc),
     };
   });

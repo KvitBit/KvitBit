@@ -1,7 +1,7 @@
 import { describeError } from "@kvitbit/ui-port/api";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
-import { MailCheck } from "lucide-react-native";
+import MailCheck from "lucide-react-native/icons/mail-check";
 import { useEffect, useState } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";

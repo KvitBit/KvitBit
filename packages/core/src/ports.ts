@@ -3,10 +3,42 @@
  * `RequestOutcome`, and the core's own persistence port `CoreStore`, which a SQL adapter
  * implements.
  */
-export * from "@kvitbit/domain/ports";
+
+export type {
+  CnbFixing,
+  OutboundEmail,
+  OutboundPush,
+  OutboundWebhook,
+  RegistryRecord,
+} from "@kvitbit/domain/ports";
+export {
+  BankMailTokens,
+  BlobKey,
+  BlobMissing,
+  BlobStorage,
+  BlobTooLarge,
+  BlobUnavailable,
+  CompanyRegistry,
+  EmailNotAccepted,
+  EmailOutcomeUnknown,
+  EmailRejected,
+  EmailSender,
+  ExchangeRates,
+  PushNotAccepted,
+  PushSender,
+  PushTokenCipher,
+  PushTokenInvalid,
+  RatesUnavailable,
+  RegistryUnavailable,
+  RequestOutcome,
+  WebhookNotAccepted,
+  WebhookRejected,
+  WebhookSecretCipher,
+  WebhookSender,
+} from "@kvitbit/domain/ports";
 export type {
   Claim,
-  CoreStoreShape,
+  CoreStoreService,
   CounterKey,
   RequestLogEntry,
   RequestScope,

@@ -90,7 +90,7 @@ export interface Spec<Input, Payload extends Schema.Top, Value extends Schema.To
 }
 
 /** The shape every entry of `INTENT_SPECS` has, whatever its input type. */
-interface SpecShape {
+interface SpecDefinition {
   readonly payload: Schema.Top;
   readonly value: Schema.Top;
   readonly collection: CachedCollection | null;
@@ -398,7 +398,7 @@ export const INTENT_SPECS = {
     typeof AccountPreferencesPatch,
     typeof AccountPreferences
   >,
-} as const satisfies Record<IntentKind, SpecShape>;
+} as const satisfies Record<IntentKind, SpecDefinition>;
 
 type Specs = typeof INTENT_SPECS;
 /** The page's input for one queueable write. */

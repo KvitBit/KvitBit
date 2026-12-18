@@ -32,7 +32,7 @@ import {
   authenticateMcpRequest,
   wwwAuthenticateHeader,
 } from "./caller";
-import type { McpConfigShape } from "./config";
+import type { McpConfigValues } from "./config";
 import { encodeToolError, formatCoreErrorText } from "./errors";
 import { MCP_SERVER_INSTRUCTIONS } from "./guide";
 import {
@@ -98,7 +98,7 @@ type Response = HttpServerResponse.HttpServerResponse;
 
 const protocolHeaders = Effect.fnUntraced(function* (
   request: HttpServerRequest.HttpServerRequest,
-  config: McpConfigShape,
+  config: McpConfigValues,
   baseHeaders: ResponseHeaders,
 ) {
   // Origin and protocol version are checked before authentication (section 6.1).
@@ -132,7 +132,7 @@ const protocolHeaders = Effect.fnUntraced(function* (
 
 const authenticate = Effect.fnUntraced(function* (
   request: HttpServerRequest.HttpServerRequest,
-  config: McpConfigShape,
+  config: McpConfigValues,
   baseHeaders: ResponseHeaders,
 ) {
   // OAuth 2.1 Bearer authentication uses PrincipalResolver.fromMcpBearer (rule A1).
@@ -347,7 +347,7 @@ const readResourceMethod = Effect.fnUntraced(function* (
 const dispatch = Effect.fnUntraced(function* (
   { id, method, params }: Effect.Success<ReturnType<typeof parseRequest>>,
   auth: AuthenticatedMcpCaller,
-  config: McpConfigShape,
+  config: McpConfigValues,
   responseHeaders: ResponseHeaders,
 ) {
   switch (method) {
@@ -377,7 +377,7 @@ const dispatch = Effect.fnUntraced(function* (
 export const handleMcpPost = Effect.fn("handleMcpPost")(
   (
     request: HttpServerRequest.HttpServerRequest,
-    config: McpConfigShape,
+    config: McpConfigValues,
   ): Effect.Effect<Response, never, McpTransportServices> => {
     const requestId = requestIdFor(request.headers["x-request-id"]);
     const baseHeaders = {

@@ -42,14 +42,10 @@ const coverage = () => {
     for (const [endpoint, op] of Rec.toEntries<string, Endpoint>(definition.endpoints)) {
       const decision = policyFor({ group, endpoint });
       if (decision === undefined) throw new Error(`Unclassified ${group}.${endpoint}`);
-      const target =
-        "collection" in decision
-          ? decision.collection
-          : "lookup" in decision
-            ? decision.lookup
-            : "intent" in decision
-              ? decision.intent
-              : "";
+      let target = "";
+      if ("collection" in decision) target = decision.collection;
+      else if ("lookup" in decision) target = decision.lookup;
+      else if ("intent" in decision) target = decision.intent;
       const reason =
         "authority" in decision
           ? `${decision.authority === "server" ? "server" : `migration #${decision.issue}`} — ${decision.reason}`

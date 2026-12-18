@@ -513,6 +513,13 @@ const toExpenseSummary = (e: DemoExpense) => ({
   settlement: e.payment.settlement,
 });
 
+const settlementFor = (paymentCount: number, sum: number, total: number) => {
+  if (paymentCount === 0 || sum <= 0) return "unpaid" as const;
+  if (sum < total) return "partially_paid" as const;
+  if (sum === total) return "paid" as const;
+  return "overpaid" as const;
+};
+
 const recomputeExpensePayment = (exp: DemoExpense): void => {
   const pays = Arr.filter(expensePayments, (p) => p.target.expense === exp.id);
   const sum = Arr.reduce(pays, 0, (acc, p) => acc + Number(p.amount.amount));
@@ -520,14 +527,7 @@ const recomputeExpensePayment = (exp: DemoExpense): void => {
   exp.payment = {
     payments: pays.length,
     paid: pays.length === 0 ? null : { amount: sum.toFixed(2), currency: exp.currency ?? "CZK" },
-    settlement:
-      pays.length === 0 || sum <= 0
-        ? "unpaid"
-        : sum < total
-          ? "partially_paid"
-          : sum === total
-            ? "paid"
-            : "overpaid",
+    settlement: settlementFor(pays.length, sum, total),
   };
 };
 
@@ -729,16 +729,25 @@ const buildDemoReport = (report: string, from: string, to: string, groupBy?: str
           profit: { amount: "384976.00", currency: "CZK" },
         },
       };
-    default:
+    default: {
+      const revenueRowKey = (contactKey: string, currencyKey: string, monthKey: string): string => {
+        if (groupBy === "contact") return contactKey;
+        if (groupBy === "currency") return currencyKey;
+        return monthKey;
+      };
+      const revenueRowLabel = (contactLabel: string, currencyLabel: string): string | null => {
+        if (groupBy === "contact") return contactLabel;
+        if (groupBy === "currency") return currencyLabel;
+        return null;
+      };
       return {
         report: "revenue",
         period,
         groupBy: groupBy ?? "month",
         rows: [
           {
-            key: groupBy === "contact" ? demoId(201) : groupBy === "currency" ? "EUR" : "2026-09",
-            label:
-              groupBy === "contact" ? "Nordic Craft s.r.o." : groupBy === "currency" ? "EUR" : null,
+            key: revenueRowKey(demoId(201), "EUR", "2026-09"),
+            label: revenueRowLabel("Nordic Craft s.r.o.", "EUR"),
             count: 3,
             net: { amount: "165000.00", currency: "CZK" },
             vat: { amount: "34650.00", currency: "CZK" },
@@ -746,13 +755,8 @@ const buildDemoReport = (report: string, from: string, to: string, groupBy?: str
             original: groupBy === "currency" ? { amount: "7922.62", currency: "EUR" } : null,
           },
           {
-            key: groupBy === "contact" ? demoId(203) : groupBy === "currency" ? "CZK" : "2026-10",
-            label:
-              groupBy === "contact"
-                ? "Studio Křivánek s.r.o."
-                : groupBy === "currency"
-                  ? "CZK"
-                  : null,
+            key: revenueRowKey(demoId(203), "CZK", "2026-10"),
+            label: revenueRowLabel("Studio Křivánek s.r.o.", "CZK"),
             count: 4,
             net: { amount: "198000.00", currency: "CZK" },
             vat: { amount: "41580.00", currency: "CZK" },
@@ -760,9 +764,8 @@ const buildDemoReport = (report: string, from: string, to: string, groupBy?: str
             original: groupBy === "currency" ? { amount: "239580.00", currency: "CZK" } : null,
           },
           {
-            key: groupBy === "contact" ? "other" : groupBy === "currency" ? "USD" : "2026-11",
-            label:
-              groupBy === "contact" ? "Ostatní klienti" : groupBy === "currency" ? "USD" : null,
+            key: revenueRowKey("other", "USD", "2026-11"),
+            label: revenueRowLabel("Ostatní klienti", "USD"),
             count: 5,
             net: { amount: "242000.00", currency: "CZK" },
             vat: { amount: "50820.00", currency: "CZK" },
@@ -777,6 +780,7 @@ const buildDemoReport = (report: string, from: string, to: string, groupBy?: str
           gross: { amount: "732050.00", currency: "CZK" },
         },
       };
+    }
   }
 };
 

@@ -8,7 +8,7 @@ import type { Principal, Unauthorized } from "@kvitbit/api-contract";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 
-export interface PrincipalResolverShape {
+export interface PrincipalResolverService {
   /** Session cookie, session bearer or `kvb_` API key -> principal (channel web|mobile|api). */
   readonly fromApiRequest: (request: Request) => Effect.Effect<Principal, Unauthorized>;
   /**
@@ -18,6 +18,7 @@ export interface PrincipalResolverShape {
   readonly fromMcpBearer: (request: Request) => Effect.Effect<Principal, Unauthorized>;
 }
 
-export class PrincipalResolver extends Context.Service<PrincipalResolver, PrincipalResolverShape>()(
-  "@kvitbit/server/auth/PrincipalResolver",
-) {}
+export class PrincipalResolver extends Context.Service<
+  PrincipalResolver,
+  PrincipalResolverService
+>()("@kvitbit/server/auth/PrincipalResolver") {}

@@ -56,7 +56,7 @@ import { orUnavailable } from "../../shared/errors";
 import { FxFixings } from "../../shared/fx";
 import { withIdempotency } from "../../shared/idempotency";
 import { IdGenerator, newId } from "../../shared/ids";
-import { CoreStore, type CoreStoreShape, StoreUnavailable } from "../../store/CoreStore";
+import { CoreStore, type CoreStoreService, StoreUnavailable } from "../../store/CoreStore";
 import * as Compute from "./compute";
 import { CSV_CONTENT_TYPE, csvStream } from "./csv";
 import {
@@ -180,7 +180,7 @@ type ExportRunner = Context.Service.Shape<typeof ExportWorkflow>;
 const today = Effect.map(Clock.currentTimeMillis, pragueDate);
 
 const build = (
-  store: CoreStoreShape,
+  store: CoreStoreService,
   source: ReportsData,
   workspaceId: WorkspaceId,
   q: Effect.Success<ReturnType<typeof validateQuery>>,
@@ -235,7 +235,7 @@ const readReport = Effect.fnUntraced(function* (
 
 /** A live export row of this Workspace; expired ones are gone (NotFound), as after Housekeeping. */
 const liveExport = Effect.fn("liveExport")(function* (
-  store: CoreStoreShape,
+  store: CoreStoreService,
   repo: ExportRepository,
   workspaceId: WorkspaceId,
   id: ExportId,
@@ -247,7 +247,7 @@ const liveExport = Effect.fn("liveExport")(function* (
   return row;
 });
 
-const makeRun = (store: CoreStoreShape, source: ReportsData): ReportsImpl["run"] =>
+const makeRun = (store: CoreStoreService, source: ReportsData): ReportsImpl["run"] =>
   Effect.fn("run")(function* (caller: Caller, q) {
     const { workspaceId } = yield* authorizeInWorkspace(caller, "report.run");
     const value_1 = yield* validateQuery(q);
@@ -255,7 +255,7 @@ const makeRun = (store: CoreStoreShape, source: ReportsData): ReportsImpl["run"]
   });
 
 const makeExport = (
-  store: CoreStoreShape,
+  store: CoreStoreService,
   source: ReportsData,
   renderer: Context.Service.Shape<typeof ReportPdfRenderer>,
 ): ReportsImpl["export"] =>
@@ -283,7 +283,7 @@ const makeExport = (
     };
   });
 
-const makeDashboard = (store: CoreStoreShape, source: ReportsData): ReportsImpl["dashboard"] =>
+const makeDashboard = (store: CoreStoreService, source: ReportsData): ReportsImpl["dashboard"] =>
   Effect.fn("dashboard")(function* (caller: Caller, period) {
     const { workspaceId } = yield* authorizeInWorkspace(caller, "report.run");
     const valid = yield* validatePeriod(period);
@@ -338,7 +338,7 @@ const makeFxRate = (fx: Context.Service.Shape<typeof FxFixings>): ReportsImpl["f
   });
 
 const makeStartExport = (
-  store: CoreStoreShape,
+  store: CoreStoreService,
   repo: ExportRepository,
   workflow: ExportRunner,
   ids: Context.Service.Shape<typeof IdGenerator>,
@@ -368,7 +368,7 @@ const makeStartExport = (
     ).pipe(Effect.provideService(CoreStore, store), Effect.provideService(IdGenerator, ids));
   });
 
-const makeGetExport = (store: CoreStoreShape, repo: ExportRepository): ReportsImpl["getExport"] =>
+const makeGetExport = (store: CoreStoreService, repo: ExportRepository): ReportsImpl["getExport"] =>
   Effect.fn("getExport")(function* (caller: Caller, id) {
     const { workspaceId } = yield* authorizeInWorkspace(caller, "report.export");
     const value_1 = yield* orUnavailable(liveExport(store, repo, workspaceId, id));
@@ -376,7 +376,7 @@ const makeGetExport = (store: CoreStoreShape, repo: ExportRepository): ReportsIm
   });
 
 const makeExportFile = (
-  store: CoreStoreShape,
+  store: CoreStoreService,
   repo: ExportRepository,
   blobs: Context.Service.Shape<typeof BlobStorage>,
 ): ReportsImpl["exportFile"] =>
@@ -405,7 +405,7 @@ const makeExportFile = (
     };
   });
 
-const insertRunningExport = (store: CoreStoreShape, repo: ExportRepository, row: ExportRow) =>
+const insertRunningExport = (store: CoreStoreService, repo: ExportRepository, row: ExportRow) =>
   store.transaction(repo.insert(row)).pipe(
     Effect.asSome,
     Effect.catchTag("UniqueViolation", (e) =>
@@ -416,7 +416,7 @@ const insertRunningExport = (store: CoreStoreShape, repo: ExportRepository, row:
   );
 
 const startExportAttempt = Effect.fnUntraced(function* (
-  store: CoreStoreShape,
+  store: CoreStoreService,
   repo: ExportRepository,
   workflow: ExportRunner,
   caller: Caller,
@@ -499,7 +499,7 @@ const withWarning = (
 });
 
 const taxExport = Effect.fnUntraced(function* (
-  store: CoreStoreShape,
+  store: CoreStoreService,
   source: ReportsData,
   caller: Caller,
   q: TaxExportQuery,
@@ -528,7 +528,7 @@ const taxExport = Effect.fnUntraced(function* (
 const XML_CONTENT_TYPE = "application/xml; charset=utf-8";
 
 const makeTaxExportPreview = (
-  store: CoreStoreShape,
+  store: CoreStoreService,
   source: ReportsData,
 ): ReportsImpl["taxExportPreview"] =>
   Effect.fn("taxExportPreview")(function* (caller: Caller, q) {
@@ -537,7 +537,7 @@ const makeTaxExportPreview = (
   });
 
 const makeTaxExportFile = (
-  store: CoreStoreShape,
+  store: CoreStoreService,
   source: ReportsData,
 ): ReportsImpl["taxExportFile"] =>
   Effect.fn("taxExportFile")(function* (caller: Caller, q) {

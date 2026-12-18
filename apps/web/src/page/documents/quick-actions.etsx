@@ -335,13 +335,12 @@ export const renderQuickActionMenu = (o: {
 }): Markup => (
   <UiMenu
     class="relative inline-block"
-    onAction={({ value }: { readonly value: string }) =>
-      value === "share"
-        ? o.send(QuickActionMessage.Selected({ kind: "share", id: o.id, number: o.number }))
-        : value === "payment"
-          ? o.send(QuickActionMessage.Selected({ kind: "payment", id: o.id, number: o.number }))
-          : undefined
-    }
+    onAction={({ value }: { readonly value: string }) => {
+      if (value === "share" || value === "payment") {
+        return o.send(QuickActionMessage.Selected({ kind: value, id: o.id, number: o.number }));
+      }
+      return undefined;
+    }}
   >
     <UiMenuTrigger>
       <ActionButton

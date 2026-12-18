@@ -1,27 +1,23 @@
 import type { NativeTheme } from "@kvitbit/ui-port/theme";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
-import {
-  Banknote,
-  Camera,
-  Copy,
-  FilePlus2,
-  type LucideIcon,
-  Plus,
-  UserPlus,
-  X,
-} from "lucide-react-native";
-import { useCallback, useEffect, useId, useMemo, useState } from "react";
-import { BackHandler, Platform, Pressable, Text as RNText, StyleSheet, View } from "react-native";
-import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
+import Banknote from "lucide-react-native/icons/banknote";
+import Camera from "lucide-react-native/icons/camera";
+import Copy from "lucide-react-native/icons/copy";
+import FilePlus2 from "lucide-react-native/icons/file-plus-corner";
+import Plus from "lucide-react-native/icons/plus";
+import UserPlus from "lucide-react-native/icons/user-plus";
+import X from "lucide-react-native/icons/x";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { BackHandler, Platform, Pressable, StyleSheet, View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
 import { useTheme } from "../../theme/theme-provider";
+import { FadeScrim } from "../../ui/fade-scrim";
 import type { IconComponent } from "../../ui/icon";
 import { useOverlayObstruction } from "../../ui/overlay-obstruction";
 import { cn } from "../../ui/styles";
 import { Text } from "../../ui/text";
-import { textStyle } from "../../ui/text-style";
 import { space } from "../../ui/tokens";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import {
@@ -59,7 +55,7 @@ export interface DockTab {
   readonly badge?: { readonly count: number; readonly blocked: boolean } | undefined;
 }
 
-const CREATE_ICON: Readonly<Record<CreateActionId, LucideIcon>> = {
+const CREATE_ICON: Readonly<Record<CreateActionId, IconComponent>> = {
   newInvoice: FilePlus2,
   fromTemplate: Copy,
   snapReceipt: Camera,
@@ -162,7 +158,7 @@ export function FloatingTabBarView(props: FloatingTabBarViewProps) {
   // delivers touches inside a parent's bounds, so the menu must not overflow one.
   return (
     <>
-      <DockFade height={geometry.top + space.md} color={theme.colors.surface} />
+      <FadeScrim height={geometry.top + space.md} />
       {props.menuOpen && (
         <Pressable
           testID="create-menu-scrim"
@@ -254,7 +250,7 @@ function DockItem({
           <DockBadge count={badge.count} blocked={badge.blocked} theme={theme} />
         )}
       </View>
-      <TabBarLabel label={tab.label} focused={focused} theme={theme} />
+      <TabBarLabel label={tab.label} focused={focused} />
       <TabBarIndicator focused={focused} theme={theme} />
     </Pressable>
   );
@@ -275,15 +271,13 @@ function DockBadge({
       className="absolute -top-1 right-1 min-h-4 min-w-4 items-center justify-center rounded-full px-1"
       style={{ backgroundColor: blocked ? theme.colors.error : theme.colors.primary }}
     >
-      <RNText
+      <Text
+        variant="labelMedium"
+        color={blocked ? "onError" : "onPrimary"}
         maxFontSizeMultiplier={1.3}
-        style={[
-          textStyle(theme.fonts.labelMedium),
-          { color: blocked ? theme.colors.onError : theme.colors.onPrimary },
-        ]}
       >
         {count > 99 ? "99+" : String(count)}
-      </RNText>
+      </Text>
     </View>
   );
 }
@@ -331,27 +325,8 @@ function CreateMenu({
   );
 }
 
-/** Fades scrolled content into the surface behind the dock instead of clipping it. */
-function DockFade({ height, color }: { readonly height: number; readonly color: string }) {
-  const id = useId();
-  return (
-    <View pointerEvents="none" style={[styles.fade, { height }]}>
-      <Svg width="100%" height="100%" preserveAspectRatio="none">
-        <Defs>
-          <LinearGradient id={id} x1="0" y1="0" x2="0" y2="1">
-            <Stop offset="0" stopColor={color} stopOpacity={0} />
-            <Stop offset="0.55" stopColor={color} stopOpacity={1} />
-          </LinearGradient>
-        </Defs>
-        <Rect width="100%" height="100%" fill={`url(#${id})`} />
-      </Svg>
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
   row: { position: "absolute", flexDirection: "row", gap: DOCK_GAP },
   dock: { minHeight: DOCK_HEIGHT },
   create: { width: DOCK_HEIGHT, minHeight: DOCK_HEIGHT },
-  fade: { position: "absolute", left: 0, right: 0, bottom: 0 },
 });

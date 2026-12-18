@@ -42,12 +42,9 @@ export const nativeAuthPath: {
       try: () => {
         const url = new URL(path, origin);
         if (url.origin !== origin) return path;
-        const kind =
-          url.pathname === "/api/auth/verify-email"
-            ? "verify"
-            : url.pathname === "/api/auth/magic-link/verify"
-              ? "magic"
-              : null;
+        let kind: "verify" | "magic" | null = null;
+        if (url.pathname === "/api/auth/verify-email") kind = "verify";
+        else if (url.pathname === "/api/auth/magic-link/verify") kind = "magic";
         if (kind === null) return path;
         const token = url.searchParams.get("token");
         if (token === null || token === "") return "/sign-in";

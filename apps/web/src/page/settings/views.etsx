@@ -584,6 +584,37 @@ const viewBankAccountTable = (
   );
 };
 
+const viewBankAccountListBody = (
+  model: Model,
+  ctx: PageContext,
+  send: Send<Message>,
+  t: ReturnType<typeof translator>,
+  editable: boolean,
+  rows: ReadonlyArray<BankAccount>,
+): ReadonlyArray<Markup> => {
+  if (isInitialRead(model.bankAccounts)) {
+    return [
+      <SkeletonTable
+        headers={[
+          t.t("settings.bankAccounts.label"),
+          t.t("common.field.iban"),
+          t.t("common.field.bic"),
+          t.t("common.field.currency"),
+          ...(editable ? [t.t("settings.bankMailFeed.title")] : []),
+          { label: "", align: "end" },
+        ]}
+        rows={2}
+      />,
+    ];
+  }
+  if (rows.length === 0) {
+    return model.bankAccounts._tag === "Failed"
+      ? []
+      : [<EmptyState title={t.t("settings.bankAccounts.empty")} />];
+  }
+  return [viewBankAccountTable(model, ctx, send, t, editable, rows)];
+};
+
 const viewBankAccountList = (
   model: Model,
   ctx: PageContext,
@@ -594,29 +625,7 @@ const viewBankAccountList = (
 ): Markup => (
   <Card>
     <CardTitle title={t.t("settings.bankAccounts.title")} />
-    {isInitialRead(model.bankAccounts)
-      ? [
-          <SkeletonTable
-            headers={[
-              t.t("settings.bankAccounts.label"),
-              t.t("common.field.iban"),
-              t.t("common.field.bic"),
-              t.t("common.field.currency"),
-              ...(editable ? [t.t("settings.bankMailFeed.title")] : []),
-              { label: "", align: "end" },
-            ]}
-            rows={2}
-          />,
-        ]
-      : rows.length === 0
-        ? [
-            model.bankAccounts._tag === "Failed" ? (
-              []
-            ) : (
-              <EmptyState title={t.t("settings.bankAccounts.empty")} />
-            ),
-          ]
-        : [viewBankAccountTable(model, ctx, send, t, editable, rows)]}
+    {viewBankAccountListBody(model, ctx, send, t, editable, rows)}
   </Card>
 );
 
@@ -1093,7 +1102,7 @@ const viewBranding = (model: Model, ctx: PageContext, send: Send<Message>): Mark
   return (
     <div
       class={
-        "grid grid-cols-1 items-start gap-5 @[760px]:grid-cols-[minmax(0,1fr)_minmax(300px,420px)]"
+        "grid grid-cols-1 items-start gap-5 @split:grid-cols-[minmax(0,1fr)_minmax(300px,420px)]"
       }
     >
       <div class={ui.stack}>
@@ -1779,7 +1788,20 @@ const viewTeamInvitations = (
 ): Markup => (
   <Card>
     <CardTitle title={t.t("settings.team.invitations")} />
-    {model.invitations._tag === "Failed" ? (
+    {viewTeamInvitationsBody(model, ctx, send, t, editable, invitations)}
+  </Card>
+);
+
+const viewTeamInvitationsBody = (
+  model: Model,
+  ctx: PageContext,
+  send: Send<Message>,
+  t: ReturnType<typeof translator>,
+  editable: boolean,
+  invitations: ReadonlyArray<InvitationView>,
+): ReadonlyArray<Markup> => {
+  if (model.invitations._tag === "Failed") {
+    return [
       <Banner
         text={textOf(t, model.invitations.failure.text)}
         tone="error"
@@ -1790,65 +1812,65 @@ const viewTeamInvitations = (
             small={true}
           />
         }
-      />
-    ) : invitations.length === 0 ? (
-      [<EmptyState title={sCopy(ctx.locale, "team.noInvitations")} />]
-    ) : (
-      [
-        <Table<InvitationView>
-          caption={t.t("settings.team.invitations")}
-          rows={invitations}
-          rowKey={(i) => i.id}
-          columns={[
-            { header: t.t("common.field.email"), cell: (i) => i.email },
-            {
-              header: t.t("common.field.role"),
-              cell: (i) => t.translate(I18n.enumText({ name: "role", value: i.role })),
-            },
-            {
-              header: t.t("common.field.status"),
-              cell: (i) => (
-                <Badge
-                  label={t.translate(I18n.enumText({ name: "invitationStatus", value: i.status }))}
-                  tone={"proforma"}
+      />,
+    ];
+  }
+  if (invitations.length === 0) {
+    return [<EmptyState title={sCopy(ctx.locale, "team.noInvitations")} />];
+  }
+  return [
+    <Table<InvitationView>
+      caption={t.t("settings.team.invitations")}
+      rows={invitations}
+      rowKey={(i) => i.id}
+      columns={[
+        { header: t.t("common.field.email"), cell: (i) => i.email },
+        {
+          header: t.t("common.field.role"),
+          cell: (i) => t.translate(I18n.enumText({ name: "role", value: i.role })),
+        },
+        {
+          header: t.t("common.field.status"),
+          cell: (i) => (
+            <Badge
+              label={t.translate(I18n.enumText({ name: "invitationStatus", value: i.status }))}
+              tone={"proforma"}
+            />
+          ),
+        },
+        {
+          header: t.t("common.field.expires"),
+          cell: (i) => <span class={ui.mono}>{Str.slice(0, 10)(i.expiresAt)}</span>,
+        },
+        {
+          header: "",
+          align: "end",
+          cell: (i) =>
+            editable ? (
+              <div class={ui.row}>
+                <Button
+                  label={t.t("common.action.resend")}
+                  small={true}
+                  variant={"ghost"}
+                  testId={`team-invitation-resend-${i.id}`}
+                  onClick={send(Message.ClickedResendInvite({ id: i.id }))}
                 />
-              ),
-            },
-            {
-              header: t.t("common.field.expires"),
-              cell: (i) => <span class={ui.mono}>{Str.slice(0, 10)(i.expiresAt)}</span>,
-            },
-            {
-              header: "",
-              align: "end",
-              cell: (i) =>
-                editable ? (
-                  <div class={ui.row}>
-                    <Button
-                      label={t.t("common.action.resend")}
-                      small={true}
-                      variant={"ghost"}
-                      testId={`team-invitation-resend-${i.id}`}
-                      onClick={send(Message.ClickedResendInvite({ id: i.id }))}
-                    />
-                    <Button
-                      label={t.t("common.action.revoke")}
-                      small={true}
-                      variant={"danger"}
-                      testId={`team-invitation-revoke-${i.id}`}
-                      onClick={send(Message.ClickedRevokeInvite({ id: i.id }))}
-                    />
-                  </div>
-                ) : (
-                  ""
-                ),
-            },
-          ]}
-        />,
-      ]
-    )}
-  </Card>
-);
+                <Button
+                  label={t.t("common.action.revoke")}
+                  small={true}
+                  variant={"danger"}
+                  testId={`team-invitation-revoke-${i.id}`}
+                  onClick={send(Message.ClickedRevokeInvite({ id: i.id }))}
+                />
+              </div>
+            ) : (
+              ""
+            ),
+        },
+      ]}
+    />,
+  ];
+};
 
 const viewRemoveMember = (
   send: Send<Message>,
@@ -1975,78 +1997,87 @@ const viewApiKeyList = (
       ]}
     />
     <p class={ui.muted}>{t.t("settings.apiKeys.intro")}</p>
-    {isInitialRead(model.apiKeys)
-      ? [
-          <SkeletonTable
-            headers={[
-              t.t("common.field.name"),
-              sCopy(ctx.locale, "api.prefix"),
-              sCopy(ctx.locale, "api.scopes"),
-              t.t("common.field.expires"),
-              { label: "", align: "end" },
-            ]}
-            rows={2}
-          />,
-        ]
-      : rows.length === 0
-        ? [
-            model.apiKeys._tag === "Failed" ? (
-              []
-            ) : (
-              <EmptyState title={t.t("settings.apiKeys.empty")} />
-            ),
-          ]
-        : [
-            <Table<ApiKeyView>
-              caption={t.t("settings.apiKeys.title")}
-              rows={rows}
-              rowKey={(k) => k.id}
-              columns={[
-                { header: t.t("common.field.name"), cell: (k) => k.name },
-                {
-                  header: sCopy(ctx.locale, "api.prefix"),
-                  cell: (k) => <span class={ui.mono}>{`${k.prefix}…`}</span>,
-                },
-                {
-                  header: sCopy(ctx.locale, "api.scopes"),
-                  cell: (k) => (
-                    <ScopeSummaryBadges
-                      t={t}
-                      areas={ViewModels.describeAccess({ access: k.access, scopes: k.scopes })}
-                    />
-                  ),
-                },
-                {
-                  header: t.t("common.field.expires"),
-                  cell: (k) => (
-                    <span class={ui.mono}>
-                      {k.expiresAt === null
-                        ? t.t("settings.apiKeys.noExpiry")
-                        : Str.slice(0, 10)(k.expiresAt)}
-                    </span>
-                  ),
-                },
-                {
-                  header: "",
-                  align: "end",
-                  cell: (k) =>
-                    editable ? (
-                      <Button
-                        label={t.t("common.action.revoke")}
-                        small={true}
-                        variant={"danger"}
-                        testId={`api-key-revoke-${k.id}`}
-                        onClick={send(Message.ClickedAskRevokeApiKey({ id: k.id }))}
-                      />
-                    ) : (
-                      ""
-                    ),
-                },
-              ]}
-            />,
-          ]}
+    {viewApiKeyListBody(model, ctx, send, t, editable, rows)}
   </Card>
 );
+
+const viewApiKeyListBody = (
+  model: Model,
+  ctx: PageContext,
+  send: Send<Message>,
+  t: ReturnType<typeof translator>,
+  editable: boolean,
+  rows: ReadonlyArray<ApiKeyView>,
+): ReadonlyArray<Markup> => {
+  if (isInitialRead(model.apiKeys)) {
+    return [
+      <SkeletonTable
+        headers={[
+          t.t("common.field.name"),
+          sCopy(ctx.locale, "api.prefix"),
+          sCopy(ctx.locale, "api.scopes"),
+          t.t("common.field.expires"),
+          { label: "", align: "end" },
+        ]}
+        rows={2}
+      />,
+    ];
+  }
+  if (rows.length === 0) {
+    return model.apiKeys._tag === "Failed"
+      ? []
+      : [<EmptyState title={t.t("settings.apiKeys.empty")} />];
+  }
+  return [
+    <Table<ApiKeyView>
+      caption={t.t("settings.apiKeys.title")}
+      rows={rows}
+      rowKey={(k) => k.id}
+      columns={[
+        { header: t.t("common.field.name"), cell: (k) => k.name },
+        {
+          header: sCopy(ctx.locale, "api.prefix"),
+          cell: (k) => <span class={ui.mono}>{`${k.prefix}…`}</span>,
+        },
+        {
+          header: sCopy(ctx.locale, "api.scopes"),
+          cell: (k) => (
+            <ScopeSummaryBadges
+              t={t}
+              areas={ViewModels.describeAccess({ access: k.access, scopes: k.scopes })}
+            />
+          ),
+        },
+        {
+          header: t.t("common.field.expires"),
+          cell: (k) => (
+            <span class={ui.mono}>
+              {k.expiresAt === null
+                ? t.t("settings.apiKeys.noExpiry")
+                : Str.slice(0, 10)(k.expiresAt)}
+            </span>
+          ),
+        },
+        {
+          header: "",
+          align: "end",
+          cell: (k) =>
+            editable ? (
+              <Button
+                label={t.t("common.action.revoke")}
+                small={true}
+                variant={"danger"}
+                testId={`api-key-revoke-${k.id}`}
+                onClick={send(Message.ClickedAskRevokeApiKey({ id: k.id }))}
+              />
+            ) : (
+              ""
+            ),
+        },
+      ]}
+    />,
+  ];
+};
 
 const viewApiKeyCreation = (
   ctx: PageContext,
@@ -2183,88 +2214,97 @@ const viewConnectedAppsList = (
   <Card>
     <CardTitle title={t.t("settings.connectedApps.title")} />
     <p class={ui.muted}>{t.t("settings.connectedApps.intro")}</p>
-    {isInitialRead(model.connectedApps)
-      ? [
-          <SkeletonTable
-            headers={[
-              sCopy(ctx.locale, "mcp.client"),
-              sCopy(ctx.locale, "mcp.host"),
-              sCopy(ctx.locale, "api.scopes"),
-              t.t("common.field.lastUsed"),
-              { label: "", align: "end" },
-            ]}
-            rows={2}
-          />,
-        ]
-      : rows.length === 0
-        ? [
-            model.connectedApps._tag === "Failed" ? (
-              []
-            ) : (
-              <EmptyState title={t.t("settings.connectedApps.empty")} />
-            ),
-          ]
-        : [
-            <Table<ConnectedAppView>
-              caption={t.t("settings.connectedApps.title")}
-              rows={rows}
-              rowKey={(g) => g.grantId}
-              columns={[
-                {
-                  header: sCopy(ctx.locale, "mcp.client"),
-                  cell: (g) => (
-                    <div class={ui.stack}>
-                      <strong>{g.client.name}</strong>
-                      <span class={cn(ui.small, ui.muted)}>
-                        {t.t("settings.connectedApps.member", { name: g.member.name })}
-                      </span>
-                    </div>
-                  ),
-                },
-                {
-                  header: sCopy(ctx.locale, "mcp.host"),
-                  cell: (g) => <span class={ui.mono}>{g.client.redirectHost}</span>,
-                },
-                {
-                  header: sCopy(ctx.locale, "api.scopes"),
-                  cell: (g) => (
-                    <ScopeSummaryBadges
-                      t={t}
-                      areas={ViewModels.describeAccess({ access: g.access, scopes: g.scopes })}
-                    />
-                  ),
-                },
-                {
-                  header: t.t("common.field.lastUsed"),
-                  cell: (g) => (
-                    <span class={ui.mono}>
-                      {g.lastUsedAt === null
-                        ? sCopy(ctx.locale, "api.never")
-                        : Str.slice(0, 10)(g.lastUsedAt)}
-                    </span>
-                  ),
-                },
-                {
-                  header: "",
-                  align: "end",
-                  cell: (g) =>
-                    editable ? (
-                      <Button
-                        label={t.t("common.action.revoke")}
-                        small={true}
-                        variant={"danger"}
-                        testId={`connected-app-revoke-${g.grantId}`}
-                        onClick={send(Message.ClickedAskRevokeApp({ grantId: g.grantId }))}
-                      />
-                    ) : (
-                      ""
-                    ),
-                },
-              ]}
-            />,
-          ]}
+    {viewConnectedAppsListBody(model, ctx, send, t, editable, rows)}
   </Card>
 );
+
+const viewConnectedAppsListBody = (
+  model: Model,
+  ctx: PageContext,
+  send: Send<Message>,
+  t: ReturnType<typeof translator>,
+  editable: boolean,
+  rows: ReadonlyArray<ConnectedAppView>,
+): ReadonlyArray<Markup> => {
+  if (isInitialRead(model.connectedApps)) {
+    return [
+      <SkeletonTable
+        headers={[
+          sCopy(ctx.locale, "mcp.client"),
+          sCopy(ctx.locale, "mcp.host"),
+          sCopy(ctx.locale, "api.scopes"),
+          t.t("common.field.lastUsed"),
+          { label: "", align: "end" },
+        ]}
+        rows={2}
+      />,
+    ];
+  }
+  if (rows.length === 0) {
+    return model.connectedApps._tag === "Failed"
+      ? []
+      : [<EmptyState title={t.t("settings.connectedApps.empty")} />];
+  }
+  return [
+    <Table<ConnectedAppView>
+      caption={t.t("settings.connectedApps.title")}
+      rows={rows}
+      rowKey={(g) => g.grantId}
+      columns={[
+        {
+          header: sCopy(ctx.locale, "mcp.client"),
+          cell: (g) => (
+            <div class={ui.stack}>
+              <strong>{g.client.name}</strong>
+              <span class={cn(ui.small, ui.muted)}>
+                {t.t("settings.connectedApps.member", { name: g.member.name })}
+              </span>
+            </div>
+          ),
+        },
+        {
+          header: sCopy(ctx.locale, "mcp.host"),
+          cell: (g) => <span class={ui.mono}>{g.client.redirectHost}</span>,
+        },
+        {
+          header: sCopy(ctx.locale, "api.scopes"),
+          cell: (g) => (
+            <ScopeSummaryBadges
+              t={t}
+              areas={ViewModels.describeAccess({ access: g.access, scopes: g.scopes })}
+            />
+          ),
+        },
+        {
+          header: t.t("common.field.lastUsed"),
+          cell: (g) => (
+            <span class={ui.mono}>
+              {g.lastUsedAt === null
+                ? sCopy(ctx.locale, "api.never")
+                : Str.slice(0, 10)(g.lastUsedAt)}
+            </span>
+          ),
+        },
+        {
+          header: "",
+          align: "end",
+          cell: (g) =>
+            editable ? (
+              <Button
+                label={t.t("common.action.revoke")}
+                small={true}
+                variant={"danger"}
+                testId={`connected-app-revoke-${g.grantId}`}
+                onClick={send(Message.ClickedAskRevokeApp({ grantId: g.grantId }))}
+              />
+            ) : (
+              ""
+            ),
+        },
+      ]}
+    />,
+  ];
+};
 
 const viewConnectedApps = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
   const t = translator(ctx.locale);

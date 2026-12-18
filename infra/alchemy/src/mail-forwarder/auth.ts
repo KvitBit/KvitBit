@@ -262,10 +262,16 @@ export const verifyDkim: {
 // DNS query wrapper
 // ---------------------------------------------------------------------------
 
+function dnsCauseReason(msg: string, code: string): string {
+  if (msg.length > 0) return msg;
+  if (code.length > 0) return code;
+  return "dns error";
+}
+
 function classifyDnsCause(parsed: typeof DnsCauseSchema.Type): DnsLookupError {
   const code = Str.toUpperCase(parsed.code ?? "");
   const msg = parsed.message ?? "";
-  const reason = msg.length > 0 ? msg : code.length > 0 ? code : "dns error";
+  const reason = dnsCauseReason(msg, code);
   if (code === "ENOTFOUND" || code === "NXDOMAIN") {
     return DnsLookupError.make({ kind: "notfound", reason });
   }

@@ -40,7 +40,7 @@ import { orUnavailable } from "../../shared/errors";
 import { sha256Hex } from "../../shared/hash";
 import { withIdempotency } from "../../shared/idempotency";
 import { IdGenerator, newId } from "../../shared/ids";
-import type { CoreStoreShape, UniqueViolation } from "../../store/CoreStore";
+import type { CoreStoreService, UniqueViolation } from "../../store/CoreStore";
 import { CoreStore, StoreUnavailable } from "../../store/CoreStore";
 import { RegistryLookup, validateIco } from "../workspaces/registry";
 import { decodeInput, foldText, invalidAt } from "./input";
@@ -410,7 +410,7 @@ const UPSERT_ATTEMPTS = 3;
 
 /** Refreshes the active Contact holding the IČO, else inserts one (inside the transaction). */
 const upsertByIco = (
-  store: CoreStoreShape,
+  store: CoreStoreService,
   repo: ContactRepository,
   caller: Caller,
   workspaceId: WorkspaceId,
@@ -459,7 +459,7 @@ const upsertByIco = (
 
 const makeFromIco = (
   context: ContactContext,
-  store: CoreStoreShape,
+  store: CoreStoreService,
   repo: ContactRepository,
   registry: Context.Service.Shape<typeof RegistryLookup>,
 ): ContactsImpl["fromIco"] =>
@@ -516,7 +516,7 @@ const makeSave = (
 
 const makeArchive = (
   context: ContactContext,
-  store: CoreStoreShape,
+  store: CoreStoreService,
   repo: ContactRepository,
 ): ContactsImpl["archive"] =>
   Effect.fn("archive")(

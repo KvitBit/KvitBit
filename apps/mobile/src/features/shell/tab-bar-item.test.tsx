@@ -2,18 +2,22 @@ import { describe, expect, test } from "bun:test";
 import type { ThemeStyle } from "@kvitbit/api-contract";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
-import { Menu } from "lucide-react-native";
+import Menu from "lucide-react-native/icons/menu";
 import { allText, findAll, hostTree } from "../../testing/element-tree";
+import { ThemeContext } from "../../theme/theme-context";
 import { appTheme, DEFAULT_PREFERENCE, themeStateOf } from "../../theme/theme-state";
 import { TabBarIcon, TabBarIndicator, TabBarLabel } from "./tab-bar-item";
 
-const makeTheme = (scheme: "light" | "dark", style: ThemeStyle = "elegant") =>
+const makeAppTheme = (scheme: "light" | "dark", style: ThemeStyle = "elegant") =>
   appTheme(
     themeStateOf(
       { scheme, highContrast: false, dynamic: null },
       { ...DEFAULT_PREFERENCE, mode: scheme, style, dynamicColor: false },
     ),
-  ).native;
+  );
+
+const makeTheme = (scheme: "light" | "dark", style: ThemeStyle = "elegant") =>
+  makeAppTheme(scheme, style).native;
 
 describe("TabBarIcon", () => {
   test("renders no pill background, full opacity with primary bold icon when focused, and muted icon when inactive", () => {
@@ -69,26 +73,52 @@ describe("TabBarIcon", () => {
 
 describe("TabBarLabel", () => {
   test("renders semibold full-opacity onSurface label when focused and muted regular onSurfaceVariant when inactive", () => {
-    const dark = makeTheme("dark");
-    const activeTree = hostTree(<TabBarLabel label="More" focused theme={dark} />);
+    const darkApp = makeAppTheme("dark");
+    const dark = darkApp.native;
+    const providerValue = {
+      ...darkApp,
+      preference: { ...DEFAULT_PREFERENCE, mode: "dark" as const },
+      setPreference: () => undefined,
+      dynamicAvailable: false,
+    };
+    interface LabelStyle {
+      readonly fontSize?: number;
+      readonly fontWeight?: string;
+      readonly color?: string;
+      readonly opacity?: number;
+    }
+    const flatten = (style: ReadonlyArray<LabelStyle | null | undefined> | undefined): LabelStyle =>
+      Arr.reduce(style ?? [], {} satisfies LabelStyle, (acc, item) =>
+        item === null || item === undefined ? acc : { ...acc, ...item },
+      );
+
+    const activeTree = hostTree(
+      <ThemeContext.Provider value={providerValue}>
+        <TabBarLabel label="More" focused />
+      </ThemeContext.Provider>,
+    );
     expect(allText(activeTree)).toBe("More");
     const activeNode = findAll<{
       className?: string;
-      style?: ReadonlyArray<{ fontWeight?: string; color?: string; opacity?: number }>;
+      style?: ReadonlyArray<LabelStyle | null | undefined>;
     }>(activeTree, "Text")[0];
     expect(activeNode?.props.className).toBeUndefined();
-    expect(activeNode?.props.style?.[0]).toMatchObject({ fontSize: 12 });
-    expect(activeNode?.props.style?.[1]).toMatchObject({
+    expect(flatten(activeNode?.props.style)).toMatchObject({
+      fontSize: 12,
       fontWeight: "600",
       color: dark.colors.onSurface,
       opacity: 1,
     });
 
-    const inactiveTree = hostTree(<TabBarLabel label="More" focused={false} theme={dark} />);
+    const inactiveTree = hostTree(
+      <ThemeContext.Provider value={providerValue}>
+        <TabBarLabel label="More" focused={false} />
+      </ThemeContext.Provider>,
+    );
     const inactiveNode = findAll<{
-      style?: ReadonlyArray<{ fontWeight?: string; color?: string; opacity?: number }>;
+      style?: ReadonlyArray<LabelStyle | null | undefined>;
     }>(inactiveTree, "Text")[0];
-    expect(inactiveNode?.props.style?.[1]).toMatchObject({
+    expect(flatten(inactiveNode?.props.style)).toMatchObject({
       fontWeight: "400",
       color: dark.colors.onSurfaceVariant,
       opacity: 0.6,

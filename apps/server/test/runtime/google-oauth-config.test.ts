@@ -70,12 +70,17 @@ test("OAuth providers boot and HTTP config agree for every credential presence p
         const valid = id.present === secret.present;
         expect(validateServerRuntimeEnv(env, "server").ok).toBe(valid);
         expect(validateServerRuntimeEnv(env, "worker").ok).toBe(valid);
-        const expected =
-          id.present && secret.present
-            ? Exit.succeed({ clientId: id.value, clientSecret: Redacted.make(secret.value) })
-            : valid
-              ? Exit.succeed(undefined)
-              : { _tag: "Failure" };
+        let expected: object;
+        if (id.present && secret.present) {
+          expected = Exit.succeed({
+            clientId: id.value,
+            clientSecret: Redacted.make(secret.value),
+          });
+        } else if (valid) {
+          expected = Exit.succeed(undefined);
+        } else {
+          expected = { _tag: "Failure" };
+        }
         expect(await loadWith(provider.loader, env)).toMatchObject(expected);
       }
     }

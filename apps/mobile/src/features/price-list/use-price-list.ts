@@ -6,7 +6,7 @@ import {
   optimisticList,
   UiError,
 } from "@kvitbit/ui-port/api";
-import type { LocalStoreShape } from "@kvitbit/ui-port/local";
+import type { LocalStoreService } from "@kvitbit/ui-port/local";
 import type { AutosaveInput } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Cause from "effect/Cause";
@@ -160,7 +160,7 @@ function usePriceListRows(
 ) {
   const itemsRemote = useStoreRemote(
     useCallback(
-      (store: LocalStoreShape) =>
+      (store: LocalStoreService) =>
         Effect.map(
           store.list({
             collection: "priceListItems",
@@ -277,7 +277,7 @@ interface PriceListMutationContext {
 }
 
 const updatePriceListItem = (
-  store: LocalStoreShape,
+  store: LocalStoreService,
   workspaceId: WorkspaceSummary["id"],
   form: PriceListFormState,
   id: NonNullable<PriceListFormState["editingId"]>,

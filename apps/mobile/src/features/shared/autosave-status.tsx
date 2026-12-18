@@ -1,12 +1,14 @@
 import type { M3ColorRole } from "@kvitbit/api-contract";
 import type { UiError } from "@kvitbit/ui-port/api";
 import { Autosave, type AutosaveTone } from "@kvitbit/ui-port/view-models";
-import { AlertTriangle, Check, CloudUpload } from "lucide-react-native";
-import { ActivityIndicator, View } from "react-native";
+import Check from "lucide-react-native/icons/check";
+import CloudUpload from "lucide-react-native/icons/cloud-upload";
+import AlertTriangle from "lucide-react-native/icons/triangle-exclamation-point";
+import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
-import { useTheme } from "../../theme/theme-provider";
 import { Button } from "../../ui/button";
 import { Icon, type IconComponent } from "../../ui/icon";
+import { LoadingIndicator } from "../../ui/loading-indicator";
 import { Text } from "../../ui/text";
 
 export interface AutosaveStatusProps {
@@ -37,12 +39,12 @@ const TONE_ICON = {
  */
 export function AutosaveStatus(props: AutosaveStatusProps) {
   const { translate } = useI18n();
-  const theme = useTheme();
   const view = Autosave.view(props.state);
   const color = TONE_COLOR[view.tone];
   const glyph = TONE_ICON[view.tone];
   const action = view.action;
   const onAction = action?._tag === "Retry" ? props.onRetry : props.onReload;
+  const showGlyph = view.tone !== "busy" && glyph !== null && view.label !== null;
 
   return (
     <View
@@ -50,11 +52,8 @@ export function AutosaveStatus(props: AutosaveStatusProps) {
       accessibilityLiveRegion="polite"
       className="flex-row items-center gap-2"
     >
-      {view.tone === "busy" ? (
-        <ActivityIndicator size="small" color={theme.colors[color]} />
-      ) : glyph !== null && view.label !== null ? (
-        <Icon icon={glyph} size={14} color={color} />
-      ) : null}
+      {view.tone === "busy" && <LoadingIndicator size="small" color={color} />}
+      {showGlyph && <Icon icon={glyph} size={14} color={color} />}
       {view.label !== null && (
         <Text variant="bodySmall" color={color}>
           {translate({ key: view.label })}

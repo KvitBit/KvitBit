@@ -4,7 +4,7 @@ import { documentRowTitle, formatDate, formatDateTime, formatMoney } from "@kvit
 import { type EnumKey, enumKey } from "@kvitbit/ui-port/i18n";
 import type { Route } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
-import { FileText } from "lucide-react-native";
+import FileText from "lucide-react-native/icons/file-text";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import {

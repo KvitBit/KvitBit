@@ -54,11 +54,8 @@ export function Button({
       className={cn(buttonVariants({ kind, disabled: disabled === true }), className)}
     >
       <View className="flex-row items-center justify-center gap-2">
-        {busy === true ? (
-          <ActivityIndicator size="small" color={theme.colors[fg]} />
-        ) : icon === undefined ? null : (
-          <Icon icon={icon} size={18} color={fg} />
-        )}
+        {busy === true && <ActivityIndicator size="small" color={theme.colors[fg]} />}
+        {busy !== true && icon !== undefined && <Icon icon={icon} size={18} color={fg} />}
         <Text variant="labelLarge" color={fg} numberOfLines={1}>
           {label}
         </Text>

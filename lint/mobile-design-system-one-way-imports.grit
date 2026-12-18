@@ -1,0 +1,94 @@
+engine biome(1.0)
+language js(typescript, jsx)
+
+// Mobile port of `design-system-one-way-imports`:
+// - `apps/mobile/src/ui` sits below features, app, navigation, session, local, updates, and config
+//   (lower shared layers `i18n`, `platform`, `runtime`, `testing`, `theme`, and `workspace` pass)
+// - `apps/mobile/src/features` sits below `apps/mobile/app`
+// - `apps/mobile` cannot import from `apps/web` or `apps/server`
+file($name, $body) where {
+  maybe and {
+    $name <: r".*apps/mobile/src/ui/[^/]+\.tsx?$",
+    $body <: r"(?s).*\.\./.*",
+    $body <: contains bubble or {
+      JsModuleSource() as $source,
+      JsImportCallExpression(arguments=JsCallArguments(args=[
+        JsStringLiteralExpression() as $source
+      ]))
+    } where {
+      $source <: r"^[\"']\.\./(?:\.\./|[^u.\"']|u[^i\"']|ui[^/\"']).*",
+      not $source <: r"^[\"'](?:\.\./)+(?:i18n|platform|runtime|testing|theme|workspace)(?:/[^\"']*)?[\"']$",
+      register_diagnostic(span=$source, message="[mobile-design-system-one-way-imports] apps/mobile/src/ui sits below features and app and can't import from them. Pass what this needs through props, or move the file up.", severity="error")
+    }
+  },
+  maybe and {
+    $name <: r".*apps/mobile/src/ui/[^/]+/[^/]+\.tsx?$",
+    $body <: r"(?s).*\.\./.*",
+    $body <: contains bubble or {
+      JsModuleSource() as $source,
+      JsImportCallExpression(arguments=JsCallArguments(args=[
+        JsStringLiteralExpression() as $source
+      ]))
+    } where {
+      $source <: r"^[\"']\.\./\.\./(?:\.\./|[^u.\"']|u[^i\"']|ui[^/\"']).*",
+      not $source <: r"^[\"'](?:\.\./)+(?:i18n|platform|runtime|testing|theme|workspace)(?:/[^\"']*)?[\"']$",
+      register_diagnostic(span=$source, message="[mobile-design-system-one-way-imports] apps/mobile/src/ui sits below features and app and can't import from them. Pass what this needs through props, or move the file up.", severity="error")
+    }
+  },
+  maybe and {
+    $name <: r".*apps/mobile/src/ui/[^/]+/[^/]+/[^/]+\.tsx?$",
+    $body <: r"(?s).*\.\./.*",
+    $body <: contains bubble or {
+      JsModuleSource() as $source,
+      JsImportCallExpression(arguments=JsCallArguments(args=[
+        JsStringLiteralExpression() as $source
+      ]))
+    } where {
+      $source <: r"^[\"']\.\./\.\./\.\./(?:\.\./|[^u.\"']|u[^i\"']|ui[^/\"']).*",
+      not $source <: r"^[\"'](?:\.\./)+(?:i18n|platform|runtime|testing|theme|workspace)(?:/[^\"']*)?[\"']$",
+      register_diagnostic(span=$source, message="[mobile-design-system-one-way-imports] apps/mobile/src/ui sits below features and app and can't import from them. Pass what this needs through props, or move the file up.", severity="error")
+    }
+  },
+  maybe and {
+    $name <: r".*apps/mobile/src/ui/[^/]+/[^/]+/[^/]+/.+\.tsx?$",
+    $body <: r"(?s).*\.\./.*",
+    $body <: contains bubble or {
+      JsModuleSource() as $source,
+      JsImportCallExpression(arguments=JsCallArguments(args=[
+        JsStringLiteralExpression() as $source
+      ]))
+    } where {
+      or {
+        $source <: r"^[\"'](?:\.\./)+(?:features|app|navigation|session|local|updates|config)(?:/[^\"']*)?[\"']$",
+        $source <: r"^[\"'](?:\.\./){4,}(?:[^u.\"']|u[^i\"']|ui[^/\"']).*"
+      },
+      not $source <: r"^[\"'](?:\.\./)+(?:i18n|platform|runtime|testing|theme|workspace)(?:/[^\"']*)?[\"']$",
+      register_diagnostic(span=$source, message="[mobile-design-system-one-way-imports] apps/mobile/src/ui sits below features and app and can't import from them. Pass what this needs through props, or move the file up.", severity="error")
+    }
+  },
+  maybe and {
+    $name <: r".*apps/mobile/src/features/.*",
+    $body <: r"(?s).*\.\./.*",
+    $body <: contains bubble or {
+      JsModuleSource() as $source,
+      JsImportCallExpression(arguments=JsCallArguments(args=[
+        JsStringLiteralExpression() as $source
+      ]))
+    } where {
+      $source <: r"^[\"'](?:\.\.?/)+app(?:/[^\"']*)?[\"']$",
+      register_diagnostic(span=$source, message="[mobile-design-system-one-way-imports] apps/mobile/src/features sits below app and can't import from it. Pass what this needs through props, or move the file up.", severity="error")
+    }
+  },
+  maybe and {
+    $name <: r".*apps/mobile/.*",
+    $body <: contains bubble or {
+      JsModuleSource() as $source,
+      JsImportCallExpression(arguments=JsCallArguments(args=[
+        JsStringLiteralExpression() as $source
+      ]))
+    } where {
+      $source <: r"^[\"'](?:@kvitbit/(?:web|server)(?:/[^\"']*)?|(?:\.\.?/)+apps/(?:web|server)(?:/[^\"']*)?)[\"']$",
+      register_diagnostic(span=$source, message="[mobile-design-system-one-way-imports] apps/mobile cannot import from another app. Move shared code into packages/.", severity="error")
+    }
+  }
+}

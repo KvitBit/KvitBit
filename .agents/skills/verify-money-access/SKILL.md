@@ -75,6 +75,7 @@ Edit `ISO_SCALE`, `BY_SCALE`, `AREAS` or the 6.3 expectation in `packages/domain
 
 ## Coverage record
 
+- Sync commit: `d8f312f54` (in sync: `money.property.test.ts` and `access.property.test.ts` only refactored nested ternaries without changing the oracles or domains; both suites pass on Bun 1.4.4).
 - Money sync commit: `1f06df0703ce`. The error representation uses an Effect Schema class. The currency grid and arithmetic oracles retain their existing bounds.
 - Access sync commit: `77a5bb7`.
 - Able-to-fail, recorded 2026-11-24, each reverted with `git checkout` and re-run green:

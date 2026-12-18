@@ -1087,20 +1087,16 @@ const renderList = (
       )}
       {renderPendingDrafts(locale, slug, pendingDrafts)}
       {data !== undefined && data.items.length === 0 && queuedCreatesBadge(locale, data)}
-      {data === undefined ? (
-        failed ? (
-          ""
-        ) : (
-          <SkeletonTable headers={headers} rows={6} />
-        )
-      ) : data.items.length === 0 ? (
-        pendingDrafts.length === 0 && !pendingDraftsFailed ? (
-          renderEmptyDocuments({ send, locale, slug, hasFilters, canCreateDraft, canImport })
-        ) : (
-          ""
-        )
-      ) : (
-        renderDocumentTable(
+      {(() => {
+        if (data === undefined) {
+          return failed ? "" : <SkeletonTable headers={headers} rows={6} />;
+        }
+        if (data.items.length === 0) {
+          return pendingDrafts.length === 0 && !pendingDraftsFailed
+            ? renderEmptyDocuments({ send, locale, slug, hasFilters, canCreateDraft, canImport })
+            : "";
+        }
+        return renderDocumentTable(
           send,
           quickSend,
           locale,
@@ -1110,8 +1106,8 @@ const renderList = (
           canPayment,
           canShare,
           model.quickAction,
-        )
-      )}
+        );
+      })()}
     </div>
   );
 };

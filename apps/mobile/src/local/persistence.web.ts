@@ -4,5 +4,10 @@
  */
 import { layer } from "./idb/persistence.web";
 
-export * from "./idb/persistence.web";
+export {
+  browserIdbEnvironment,
+  type IdbEnvironment,
+  layer,
+  parseScope,
+} from "./idb/persistence.web";
 export const defaultLayer = layer();

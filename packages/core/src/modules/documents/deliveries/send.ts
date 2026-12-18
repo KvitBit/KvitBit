@@ -161,12 +161,10 @@ export const plan = Effect.fn("plan")(function* (
     workspace: issuer.emailTexts,
   });
   const choice = purpose === "document" ? choiceOf(input.reminders) : null;
-  const armsReminders =
-    choice === null
-      ? false
-      : record.kind === "invoice" || record.kind === "proforma"
-        ? (yield* effectiveReminders(caller, workspaceId, record, today, choice)).arms
-        : false;
+  let armsReminders = false;
+  if (choice !== null && (record.kind === "invoice" || record.kind === "proforma")) {
+    armsReminders = (yield* effectiveReminders(caller, workspaceId, record, today, choice)).arms;
+  }
   return {
     record,
     purpose,

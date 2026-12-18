@@ -4,7 +4,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type { Intent } from "./schema";
-import type { LocalStoreShape } from "./store";
+import type { LocalStoreService } from "./store";
 
 export const TemplateConflict = Schema.Struct({
   current: Schema.String,
@@ -19,7 +19,7 @@ export const isTemplateConflict = (intent: Intent) =>
   (intent.kind === "templates.update" || intent.kind === "templates.removeSchedule");
 
 // A retry accepts exactly the revision displayed, never a pending overlay or an offline fallback.
-const conflictTemplates = (store: LocalStoreShape, workspaceId: WorkspaceId) =>
+const conflictTemplates = (store: LocalStoreService, workspaceId: WorkspaceId) =>
   store
     .lookup({ kind: "templates", workspaceId, policy: "serverOnly" })
     .pipe(Effect.orElseSucceed((): ReadonlyArray<TemplateView> => []));

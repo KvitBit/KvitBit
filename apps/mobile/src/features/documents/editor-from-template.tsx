@@ -39,60 +39,58 @@ export function TemplateImportScreen({
     useTemplateImport(templateId);
   const expired = failure !== null && isRequestIntentExpired(failure);
   if (writable && prefill !== null) return renderDraft(prefill);
+  let content: ReactNode = <DocumentEditorSkeleton label={t("common.state.loading")} />;
+  if (!writable) {
+    content = <Banner text={t(workspace.closed ? "shell.closedWorkspace" : "error.forbidden")} />;
+  } else if (failure !== null) {
+    content = (
+      <>
+        <Banner text={requestErrorText(failure, { local, text })} />
+        {expired ? (
+          <>
+            <Button
+              kind="outlined"
+              label={local({
+                cs: "Zkontrolovat doklady",
+                en: "Review documents",
+                pl: "Sprawdź dokumenty",
+                sk: "Skontrolovať doklady",
+                uk: "Перевірити документи",
+                vi: "Kiểm tra chứng từ",
+              })}
+              testID="template-import-review-documents"
+              disabled={restarting}
+              onPress={() =>
+                navigate({ _tag: "Documents", ws: workspace.slug, query: {} }, { replace: true })
+              }
+            />
+            <Button
+              label={local({
+                cs: "Zahájit nový import",
+                en: "Start new import",
+                pl: "Rozpocznij nowy import",
+                sk: "Spustiť nový import",
+                uk: "Почати новий імпорт",
+                vi: "Bắt đầu lần nhập mới",
+              })}
+              testID="template-import-start-new"
+              busy={restarting}
+              onPress={() => startNewImport()}
+            />
+          </>
+        ) : (
+          <Button label={t("common.action.retry")} testID="template-import-retry" onPress={retry} />
+        )}
+      </>
+    );
+  }
   return (
     <Screen
       title={t("documents.editor.titleDraft")}
       back
       footer={writable && failure === null ? <DocumentEditorFooterSkeleton /> : undefined}
     >
-      {!writable ? (
-        <Banner text={t(workspace.closed ? "shell.closedWorkspace" : "error.forbidden")} />
-      ) : failure === null ? (
-        <DocumentEditorSkeleton label={t("common.state.loading")} />
-      ) : (
-        <>
-          <Banner text={requestErrorText(failure, { local, text })} />
-          {expired ? (
-            <>
-              <Button
-                kind="outlined"
-                label={local({
-                  cs: "Zkontrolovat doklady",
-                  en: "Review documents",
-                  pl: "Sprawdź dokumenty",
-                  sk: "Skontrolovať doklady",
-                  uk: "Перевірити документи",
-                  vi: "Kiểm tra chứng từ",
-                })}
-                testID="template-import-review-documents"
-                disabled={restarting}
-                onPress={() =>
-                  navigate({ _tag: "Documents", ws: workspace.slug, query: {} }, { replace: true })
-                }
-              />
-              <Button
-                label={local({
-                  cs: "Zahájit nový import",
-                  en: "Start new import",
-                  pl: "Rozpocznij nowy import",
-                  sk: "Spustiť nový import",
-                  uk: "Почати новий імпорт",
-                  vi: "Bắt đầu lần nhập mới",
-                })}
-                testID="template-import-start-new"
-                busy={restarting}
-                onPress={() => startNewImport()}
-              />
-            </>
-          ) : (
-            <Button
-              label={t("common.action.retry")}
-              testID="template-import-retry"
-              onPress={retry}
-            />
-          )}
-        </>
-      )}
+      {content}
     </Screen>
   );
 }

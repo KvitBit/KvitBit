@@ -6,12 +6,17 @@ import {
   type WorkspaceId,
 } from "@kvitbit/domain/contract";
 import { type Remote, UiError } from "@kvitbit/ui-port/api";
-import { CachedCollection, type LocalStoreShape, type OnlineClient } from "@kvitbit/ui-port/local";
+import {
+  CachedCollection,
+  type LocalStoreService,
+  type OnlineClient,
+} from "@kvitbit/ui-port/local";
 import type { AutosaveInput } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { Archive, Check } from "lucide-react-native";
+import Archive from "lucide-react-native/icons/archive";
+import Check from "lucide-react-native/icons/check";
 import { type ReactNode, useCallback, useMemo, useRef, useState } from "react";
 import { useI18n } from "../../i18n/i18n-provider";
 import { useRemote, useScopedStoreRemote } from "../../runtime/api-runtime";
@@ -321,7 +326,7 @@ function useTemplateScreenHandlers({
 }
 
 const readTemplate = (
-  store: LocalStoreShape,
+  store: LocalStoreService,
   workspaceId: WorkspaceId,
   templateId: TemplateId,
   policy: "cacheFirst" | "serverOnly",
@@ -339,7 +344,7 @@ const readTemplate = (
 function useTemplateDetails(workspaceId: WorkspaceId, templateId: TemplateId | null) {
   const query = useMemo(() => {
     if (templateId === null) return null;
-    return (store: LocalStoreShape) => readTemplate(store, workspaceId, templateId, "cacheFirst");
+    return (store: LocalStoreService) => readTemplate(store, workspaceId, templateId, "cacheFirst");
   }, [workspaceId, templateId]);
   const remote = useScopedStoreRemote({
     call: query,
@@ -394,7 +399,7 @@ const contactChoice = (contact: ContactView): ReadonlyArray<Choice<string>> => {
 function useTemplateContactChoices(workspaceId: WorkspaceId) {
   const remote = useScopedStoreRemote({
     call: useCallback(
-      (store: LocalStoreShape) =>
+      (store: LocalStoreService) =>
         store
           .list({ collection: "contacts", workspaceId, query: { limit: 50 } })
           .pipe(Effect.map((r) => r.value)),

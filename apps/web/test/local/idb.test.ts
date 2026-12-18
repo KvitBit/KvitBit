@@ -8,7 +8,7 @@ import {
   emptyPlan,
   type Intent,
   LocalPersistence,
-  type LocalPersistenceShape,
+  type LocalPersistenceService,
   type PersistenceEvent,
   type ScopeStorage,
 } from "@kvitbit/ui-port/local";
@@ -32,7 +32,7 @@ const { checkpoint, intent, list, record } = Rows;
 /** Every run forces a scheduler yield after each operation (ADR-0014 invariant 1 test). */
 const run = <A, E>(
   environment: IdbEnvironment,
-  program: (persistence: LocalPersistenceShape) => Effect.Effect<A, E>,
+  program: (persistence: LocalPersistenceService) => Effect.Effect<A, E>,
 ) =>
   Effect.runPromise(
     Effect.gen(function* () {
@@ -46,7 +46,7 @@ const run = <A, E>(
 
 const runExit = <A, E>(
   environment: IdbEnvironment,
-  program: (persistence: LocalPersistenceShape) => Effect.Effect<A, E>,
+  program: (persistence: LocalPersistenceService) => Effect.Effect<A, E>,
 ) => run(environment, (persistence) => Effect.exit(program(persistence)));
 
 const failureTag = <A, E extends { readonly _tag: string }>(exit: Exit.Exit<A, E>) =>

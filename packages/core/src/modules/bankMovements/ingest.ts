@@ -612,11 +612,9 @@ const persistParsedMovements = Effect.fn("persistParsedMovements")(function* (
   const allDuplicate =
     createdIds.length === 0 && EffectArray.some(results, (r) => r.status === "duplicate");
   const hasUnmatched = EffectArray.some(results, (r) => r.status === "unmatched");
-  const feedOutcome: BankMailInboundOutcome = allDuplicate
-    ? "duplicate"
-    : hasUnmatched
-      ? "unmatched"
-      : "matched";
+  let feedOutcome: BankMailInboundOutcome = "matched";
+  if (allDuplicate) feedOutcome = "duplicate";
+  else if (hasUnmatched) feedOutcome = "unmatched";
   yield* touchFeedOutcome(feed, envelope.receivedAt, feedOutcome);
   return {
     outcome: allDuplicate ? "duplicate" : "processed",

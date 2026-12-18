@@ -272,11 +272,17 @@ export type AttachmentRow = typeof AttachmentRow.Type;
 
 // Rules --------------------------------------------------------------------------------------
 
-export const percentOf = (d: Deductibility): number =>
-  d === "full" ? 100 : d === "none" ? 0 : d.partial;
+export const percentOf = (d: Deductibility): number => {
+  if (d === "full") return 100;
+  if (d === "none") return 0;
+  return d.partial;
+};
 
-const deductibilityOf = (percent: number): Deductibility =>
-  percent === 100 ? "full" : percent === 0 ? "none" : { partial: percent };
+const deductibilityOf = (percent: number): Deductibility => {
+  if (percent === 100) return "full";
+  if (percent === 0) return "none";
+  return { partial: percent };
+};
 
 /** The Expense's tax point: taxable supply date, else issue date. */
 export const taxPointOf = (row: Pick<ExpenseRow, "issuedOn" | "taxableSupplyOn">) =>
@@ -455,11 +461,12 @@ const selfAssessedBuckets = (
     const g = groups.get(key) ?? { treatment: line.treatment, as, base: ZERO };
     groups.set(key, { ...g, base: BigDecimal.sum(g.base, line.base) });
   }
-  const ordered = [...groups.values()].sort(
-    (a, b) =>
-      TREATMENTS.indexOf(a.treatment) - TREATMENTS.indexOf(b.treatment) ||
-      (a.as === b.as ? 0 : a.as === "standard" ? -1 : 1),
-  );
+  const ordered = [...groups.values()].sort((a, b) => {
+    const treatmentDiff = TREATMENTS.indexOf(a.treatment) - TREATMENTS.indexOf(b.treatment);
+    if (treatmentDiff !== 0) return treatmentDiff;
+    if (a.as === b.as) return 0;
+    return a.as === "standard" ? -1 : 1;
+  });
   return EffectArray.map(ordered, ({ treatment, as, base }) => {
     const ratePercent = VatMath.rateFor(as, taxPoint);
     const vat = base.pipe(BigDecimal.multiply(ratePercent), divideRound(HUNDRED, 2));

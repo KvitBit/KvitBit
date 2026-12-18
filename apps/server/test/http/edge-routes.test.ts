@@ -474,7 +474,10 @@ describe("Edge routes: health, config, botProtection, invitations, oauthConsent,
       readonly redirect: string | undefined;
     }> = [];
     const proxyFetch = mock((input: string | URL | Request, init?: RequestInit) => {
-      const url = Predicate.isString(input) ? input : input instanceof URL ? input.href : input.url;
+      let url: string;
+      if (Predicate.isString(input)) url = input;
+      else if (input instanceof URL) url = input.href;
+      else url = input.url;
       const body =
         init?.body instanceof Uint8Array
           ? new TextDecoder().decode(init.body)

@@ -44,3 +44,23 @@ export function BackdropModal(props: BackdropModalProps) {
     </Modal>
   );
 }
+
+export interface FullScreenModalProps {
+  readonly visible?: boolean | undefined;
+  readonly animationType?: "none" | "slide" | "fade" | undefined;
+  readonly onClose: () => void;
+  readonly children: ReactNode;
+}
+
+export function FullScreenModal(props: FullScreenModalProps) {
+  return (
+    <Modal
+      {...FULL_WINDOW_MODAL}
+      visible={props.visible ?? true}
+      animationType={props.animationType ?? "slide"}
+      onRequestClose={props.onClose}
+    >
+      {props.children}
+    </Modal>
+  );
+}

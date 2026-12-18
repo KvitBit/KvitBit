@@ -72,12 +72,13 @@ const cimdDocument = (clientId: string, extra: Schema.JsonObject = {}) => ({
   ...extra,
 });
 const cimdFetches: Array<string> = [];
+const requestUrlOf = (input: string | URL | Request): string => {
+  if (Schema.is(Schema.String)(input)) return input;
+  return input instanceof URL ? input.href : input.url;
+};
+
 const fetchClientMetadata = (input: string | URL | Request) => {
-  const url = Schema.is(Schema.String)(input)
-    ? input
-    : input instanceof URL
-      ? input.href
-      : input.url;
+  const url = requestUrlOf(input);
   cimdFetches.push(url);
   if (url === CIMD_CLIENT_ID) return Response.json(cimdDocument(CIMD_CLIENT_ID));
   if (url === CIMD_SLOW_CLIENT_ID) {

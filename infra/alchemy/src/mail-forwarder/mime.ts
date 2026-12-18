@@ -602,6 +602,15 @@ const collectLeaf = (
   });
 };
 
+const alternativeTextFields = (
+  authoredText: string | undefined,
+  fallbackText: string | undefined,
+) => {
+  if (authoredText !== undefined) return { text: authoredText };
+  if (fallbackText !== undefined) return { fallbackText };
+  return {};
+};
+
 const collectAlternative = (
   children: ReadonlyArray<Uint8Array>,
   out: CollectedParts,
@@ -628,12 +637,7 @@ const collectAlternative = (
   }
 
   if (authoredText !== undefined || fallbackText !== undefined || html !== undefined) {
-    const textFields =
-      authoredText !== undefined
-        ? { text: authoredText }
-        : fallbackText !== undefined
-          ? { fallbackText }
-          : {};
+    const textFields = alternativeTextFields(authoredText, fallbackText);
     const htmlFields = html !== undefined ? { html } : {};
     out.segments.push({ ...textFields, ...htmlFields });
   }

@@ -38,11 +38,11 @@ import {
   KeyValue,
   LocalClock,
   LocalCoordination,
-  type LocalCoordinationShape,
+  type LocalCoordinationService,
   LocalEngine,
   LocalMemory,
   LocalPersistence,
-  type LocalPersistenceShape,
+  type LocalPersistenceService,
   LocalRemote,
   type Origin,
   type Reply,
@@ -191,7 +191,7 @@ const gate = (io: Io) =>
     ),
   );
 
-const gatedPersistence = (base: LocalPersistenceShape, io: Io): LocalPersistenceShape => ({
+const gatedPersistence = (base: LocalPersistenceService, io: Io): LocalPersistenceService => ({
   ...base,
   open: (scope) =>
     Effect.map(
@@ -204,7 +204,7 @@ const gatedPersistence = (base: LocalPersistenceShape, io: Io): LocalPersistence
 });
 
 /** The scope's drain lock waits for the model's Acquire; other locks (admission) pass through. */
-const gatedCoordination = (base: LocalCoordinationShape, io: Io): LocalCoordinationShape => ({
+const gatedCoordination = (base: LocalCoordinationService, io: Io): LocalCoordinationService => ({
   ...base,
   // Queue writes offline. The model grants a connected drain at Acquire.
   online: InDrain.pipe(Effect.serviceOption, Effect.map(Option.isSome)),

@@ -62,8 +62,11 @@ export class WebhooksRepo extends Context.Service<
   }
 >()("@kvitbit/core/modules/notifications/webhooks-repo/WebhooksRepo") {}
 
-const oldestFirst = (a: WebhookRecord, b: WebhookRecord) =>
-  a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : a.id < b.id ? -1 : 1;
+const oldestFirst = (a: WebhookRecord, b: WebhookRecord) => {
+  if (a.createdAt < b.createdAt) return -1;
+  if (a.createdAt > b.createdAt) return 1;
+  return a.id < b.id ? -1 : 1;
+};
 
 const applyDeliveryResult = (row: WebhookRecord, result: WebhookDeliveryResult): WebhookRecord =>
   result._tag === "Delivered"

@@ -23,7 +23,7 @@ import {
 } from "../config-contract";
 import { type FeedbackConfig, makeFeedbackConfig } from "./feedback/access";
 
-export interface HttpConfigShape {
+export interface HttpConfigValues {
   /** Public origin, no trailing slash (APP_ORIGIN). */
   readonly appOrigin: string;
   /**
@@ -54,7 +54,7 @@ export interface HttpConfigShape {
   readonly bankMailWebhookSecret?: Redacted.Redacted<string> | undefined;
 }
 
-export class HttpConfig extends Context.Service<HttpConfig, HttpConfigShape>()(
+export class HttpConfig extends Context.Service<HttpConfig, HttpConfigValues>()(
   "@kvitbit/server/http/config/HttpConfig",
 ) {}
 
@@ -74,12 +74,12 @@ const originList = (name: string) =>
 
 export const makeHttpConfig = (
   base: Pick<
-    HttpConfigShape,
+    HttpConfigValues,
     "appOrigin" | "trustedProxyHops" | "webDir" | "pwaDir" | "visitorSecret"
   > &
     Partial<
       Pick<
-        HttpConfigShape,
+        HttpConfigValues,
         | "edge"
         | "corsOrigins"
         | "version"
@@ -96,7 +96,7 @@ export const makeHttpConfig = (
     > & {
       readonly trustedOrigins?: ReadonlyArray<string>;
     },
-): HttpConfigShape => {
+): HttpConfigValues => {
   const appOrigin = new URL(base.appOrigin).origin;
   return {
     appOrigin,

@@ -39,6 +39,16 @@ const historicalMigration = {
 const dropTables = /^DROP TABLE (?:IF EXISTS )?(.*?)(?: (?:CASCADE|RESTRICT))?$/;
 const lastTableIdentifier = /(\S+)(?: \*)? $/;
 
+function renameTarget(
+  modifier: string | undefined,
+  rest: readonly string[],
+  table: string | undefined,
+) {
+  if (modifier === "TO") return table ?? "?";
+  if (modifier === "COLUMN") return rest[0] ?? "?";
+  return modifier ?? "?";
+}
+
 function referenceTargets(tokens: string[]) {
   const sql = normalizeSqlTokens(tokens);
   const tables = dropTables.exec(sql)?.[1];
@@ -56,7 +66,7 @@ function referenceTargets(tokens: string[]) {
     }
     if (verb === "RENAME" && modifier !== "CONSTRAINT") {
       const table = lastTableIdentifier.exec(header)?.[1];
-      targets.push((modifier === "TO" ? table : modifier === "COLUMN" ? rest[0] : modifier) ?? "?");
+      targets.push(renameTarget(modifier, rest, table));
     }
   }
   return targets;

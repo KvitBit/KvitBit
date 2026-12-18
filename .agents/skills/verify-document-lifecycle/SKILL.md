@@ -90,6 +90,7 @@ Mutant `no-proforma-lock` (the PTD's Proforma read without its lock) breaks `Ded
 
 ## Coverage record
 
+- Sync commit: `d8f312f54` (in sync: `transitions.ts`, `compose.ts`, and `store/memory.ts` only refactored nested ternaries without altering lifecycle transitions or guards; model, mutants, and replay rerun green).
 - In sync at `31f06a998` for the model and replay. Recording a workspace view change at commit does not alter document transitions or payment guards.
 
 - Sync commit: `c603068c`. The replay now follows unitless supply lines through the Final Invoice and line-specific and full credits. The TLC model abstracts the shape of individual supply lines.

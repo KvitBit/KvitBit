@@ -22,7 +22,7 @@ Covered files (`formal/manifest.json` holds their sha256 at the sync commit):
 - `packages/core/src/shared/idempotency.ts`: `withIdempotency` (claim, method + fingerprint compare, replay, `requestLog.complete`), `REQUEST_KEY_TTL_MILLIS`
 - `packages/core/src/shared/revision.ts`: `checkRevision` (TLC check only: the model's `Lock` step describes it, and its digest flags changes, but no replay executes it; its only caller is Expenses, and the replay drives `Contacts.save`, which checks the revision through `getForUpdate`)
 - `packages/core/src/shared/requestOutcome.ts`: `makeRequestOutcome` (`markReplayed`)
-- `packages/core/src/store/CoreStore.ts`: `CoreStoreShape.requestLog.claim` / `complete` contract, `Claim`, `RequestLogEntry`, `transaction` rollback contract
+- `packages/core/src/store/CoreStore.ts`: `CoreStoreService.requestLog.claim` / `complete` contract, `Claim`, `RequestLogEntry`, `transaction` rollback contract
 - `packages/core/src/store/memory.ts`: `makeMemoryStore` (`requestLog.claim`/`complete`, `runFrame` snapshot restore and pending-claim cleanup, `locate` revision check)
 - `packages/core/src/store/tables.ts`: `Collection.getForUpdate` / `update` compare-and-set contract
 - `packages/core/src/modules/contacts/live.ts`: `Contacts.save` (`create`, `edit`), the method the replay drives
@@ -94,6 +94,8 @@ Mutants (each must fail; `Bug` constant in the mutant config):
 When a change to the covered files is intended: re-read the changed code against the step table; change the model or the replay traces to match; keep every invariant as written; run the command above; commit your intended change first (a WIP commit is fine), so the scratch break can be undone without losing it; break the real code once (for example `if (false && …)` around the fingerprint compare in `idempotency.ts`) to see the replay fail; undo only the break with `git checkout HEAD -- <file>`; check `git diff HEAD` is empty; rerun green; then `bun run verify:formal --update-digests --only idempotency.request-log-cas --only idempotency.request-log-cas-replay` and move the sync commit below and in the manifest entries. Commit verification and digest updates separately from product fixes.
 
 ## Coverage record
+
+- Sync commit: `d8f312f54` (updated: renamed `CoreStoreShape` to `CoreStoreService` in `CoreStore.ts`, `formal/manifest.json` `guardedSymbols`, and this skill; `store/memory.ts` and `contacts/live.ts` only refactored nested ternaries without behavior changes; model, mutants and 7 replays rerun green).
 
 - In sync at `31f06a998` for the request log model and replay. The view version advances on committed table changes without changing request identity, revision checks or replay outcomes.
 

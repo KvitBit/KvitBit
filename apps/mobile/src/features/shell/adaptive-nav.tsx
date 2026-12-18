@@ -3,32 +3,26 @@ import { type NavSection, navLabelKey } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Str from "effect/String";
 import { usePathname } from "expo-router";
-import {
-  ArrowUpDown,
-  BarChart3,
-  FileSpreadsheet,
-  FileText,
-  House,
-  Receipt,
-  Settings,
-  Tag,
-  User,
-  Users,
-} from "lucide-react-native";
+import ArrowUpDown from "lucide-react-native/icons/arrow-up-down";
+import BarChart3 from "lucide-react-native/icons/chart-column";
+import FileSpreadsheet from "lucide-react-native/icons/file-spreadsheet";
+import FileText from "lucide-react-native/icons/file-text";
+import House from "lucide-react-native/icons/house";
+import Receipt from "lucide-react-native/icons/receipt";
+import Settings from "lucide-react-native/icons/settings";
+import Tag from "lucide-react-native/icons/tag";
+import User from "lucide-react-native/icons/user";
+import Users from "lucide-react-native/icons/users";
 import { useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
-import { SafeAreaView as RNSafeAreaView } from "react-native-safe-area-context";
-import { withUniwind } from "uniwind";
 import { useI18n } from "../../i18n/i18n-provider";
 import { navigate, openWorkspaceAccount, openWorkspaceSettings } from "../../navigation/routes";
 import { useTheme } from "../../theme/theme-provider";
-import { Badge, type IconComponent, Text } from "../../ui";
+import { Badge, type IconComponent, SafeAreaView, Text } from "../../ui";
 import { useOverlayObstruction } from "../../ui/overlay-obstruction";
 import { cn } from "../../ui/styles";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { useCaptureQueueSummary } from "../expenses/use-expense-capture";
-
-const SafeAreaView = withUniwind(RNSafeAreaView);
 
 interface NavEntry {
   readonly id: string;
@@ -323,7 +317,8 @@ export function AdaptiveWorkspaceNav({ mode }: { readonly mode: "rail" | "drawer
   return (
     <SafeAreaView
       edges={["top", "left", "bottom"]}
-      className="shrink-0 border-r border-outline-variant bg-surface-container-low"
+      surface="navPane"
+      className="shrink-0"
       onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
     >
       {mode === "rail" ? <NavigationRail {...paneProps} /> : <NavigationDrawer {...paneProps} />}

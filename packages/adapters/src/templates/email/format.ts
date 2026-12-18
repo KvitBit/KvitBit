@@ -83,13 +83,29 @@ type PluralCategory = "one" | "few" | "many";
 const slavicFew = (n: number): boolean =>
   n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14);
 
+const czechSlovakPlural = (n: number): PluralCategory => {
+  if (n === 1) return "one";
+  if (n >= 2 && n <= 4) return "few";
+  return "many";
+};
+
+const polishPlural = (n: number): PluralCategory => {
+  if (n === 1) return "one";
+  return slavicFew(n) ? "few" : "many";
+};
+
+const ukrainianPlural = (n: number): PluralCategory => {
+  if (n % 10 === 1 && n % 100 !== 11) return "one";
+  return slavicFew(n) ? "few" : "many";
+};
+
 /** cs/sk: 1, 2-4, rest. pl: 1, 2-4 except 12-14 (22, 23), rest. uk: also 21, 31, ... take "one". */
 const PLURAL_RULE: Localized<(n: number) => PluralCategory> = {
-  cs: (n) => (n === 1 ? "one" : n >= 2 && n <= 4 ? "few" : "many"),
+  cs: czechSlovakPlural,
   en: (n) => (n === 1 ? "one" : "many"),
-  pl: (n) => (n === 1 ? "one" : slavicFew(n) ? "few" : "many"),
-  sk: (n) => (n === 1 ? "one" : n >= 2 && n <= 4 ? "few" : "many"),
-  uk: (n) => (n % 10 === 1 && n % 100 !== 11 ? "one" : slavicFew(n) ? "few" : "many"),
+  pl: polishPlural,
+  sk: czechSlovakPlural,
+  uk: ukrainianPlural,
   vi: () => "many",
 };
 

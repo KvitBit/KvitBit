@@ -1,8 +1,8 @@
 import type { NativeTheme } from "@kvitbit/ui-port/theme";
-import { Text as RNText, View } from "react-native";
+import { View } from "react-native";
 import type { IconComponent } from "../../ui/icon";
 import { cn } from "../../ui/styles";
-import { textStyle } from "../../ui/text-style";
+import { Text } from "../../ui/text";
 
 const INACTIVE_TAB_OPACITY = 0.6;
 
@@ -35,27 +35,22 @@ export function TabBarIcon({
 export function TabBarLabel({
   label,
   focused,
-  theme,
 }: {
   readonly label: string;
   readonly focused: boolean;
-  readonly theme: NativeTheme;
 }) {
   return (
-    <RNText
+    <Text
+      variant="labelMedium"
+      color={focused ? "onSurface" : "onSurfaceVariant"}
       numberOfLines={1}
-      maxFontSizeMultiplier={2}
-      style={[
-        textStyle(theme.fonts.labelMedium),
-        {
-          fontWeight: focused ? "600" : "400",
-          color: focused ? theme.colors.onSurface : theme.colors.onSurfaceVariant,
-          opacity: focused ? 1 : INACTIVE_TAB_OPACITY,
-        },
-      ]}
+      style={{
+        fontWeight: focused ? "600" : "400",
+        opacity: focused ? 1 : INACTIVE_TAB_OPACITY,
+      }}
     >
       {label}
-    </RNText>
+    </Text>
   );
 }
 

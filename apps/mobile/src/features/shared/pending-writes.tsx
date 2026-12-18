@@ -5,7 +5,7 @@ import {
   type IntentKind,
   isReviewKind,
   isTemplateConflict,
-  type LocalStoreShape,
+  type LocalStoreService,
   OutboxReducer,
   type OutboxScope,
   type TemplateConflict,
@@ -40,7 +40,7 @@ function ConflictRow({
   readonly workspaceId: WorkspaceId;
 }) {
   const read = useCallback(
-    (store: LocalStoreShape) => TemplateConflicts.read(store, workspaceId),
+    (store: LocalStoreService) => TemplateConflicts.read(store, workspaceId),
     [workspaceId],
   );
   const { state } = useManualStoreRemote(read);
@@ -133,7 +133,7 @@ export function PendingWrites({
   readonly inbox?: boolean;
 }) {
   const read = useCallback(
-    (store: LocalStoreShape) =>
+    (store: LocalStoreService) =>
       store.outbox(
         workspaceId === undefined ? { _tag: "Account" } : { _tag: "Workspace", workspaceId },
       ),

@@ -7,7 +7,10 @@ import {
 } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
-import { FilePlus2, FileText, ReceiptText, X } from "lucide-react-native";
+import FilePlus2 from "lucide-react-native/icons/file-plus-corner";
+import FileText from "lucide-react-native/icons/file-text";
+import ReceiptText from "lucide-react-native/icons/receipt-text";
+import X from "lucide-react-native/icons/x";
 import { Image, View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { BackdropModal, Button, Card, Icon, IconButton, Section, Text } from "../../ui";
