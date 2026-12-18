@@ -466,3 +466,19 @@
     grid-template-columns: subgrid;
   }
 }
+
+/* Pin wrapped channel labels to the first-line baseline shared with the topic cell. */
+.kb-notif-matrix-row td label {
+  align-items: flex-start;
+  padding-block: 0.875rem;
+}
+
+.kb-notif-matrix-row td label > :first-child {
+  margin-block: -1px;
+}
+
+@media (width >= 48rem) {
+  .kb-notif-matrix-row td label {
+    padding-block: 0.5rem;
+  }
+}
