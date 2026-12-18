@@ -43,6 +43,7 @@ import {
   layerMailRelay,
   MailRelay,
 } from "../src/mail-forwarder/relay";
+import { MailForwarderLive } from "../src/mail-forwarder/server";
 import { parseBankMailToken, parseEnvelopePath, startSmtpServer } from "../src/mail-forwarder/smtp";
 import { formatCloudDnsTxt, normalizeMxRrdata } from "../src/resources/dns";
 import {
@@ -2741,5 +2742,31 @@ describe("Bank Mail Feed privacy isolation & signed webhook delivery", () => {
     // DNS temperror on all auth checks returns SMTP 451 without calling webhook!
     expect(tempRes.smtpCode).toBe(451);
     expect(webhookBodies).toHaveLength(1);
+  });
+
+  test("MailForwarderLive boots and shuts down cleanly on ephemeral ports with bank mail enabled", async () => {
+    const provider = ConfigProvider.fromEnv({
+      env: {
+        KVITBIT_MAIL_DOMAIN: "kvitbit.com",
+        KVITBIT_MAIL_MX_HOST: "mx.kvitbit.com",
+        KVITBIT_MAIL_ALIASES: "ops",
+        KVITBIT_MAIL_FORWARD_TO: "filkalny@gmail.com",
+        KVITBIT_MAIL_FORWARD_FROM: "forwarder@kvitbit.com",
+        KVITBIT_MAIL_ARCHIVE_BUCKET: "kvitbit-test-archive",
+        KVITBIT_MAIL_RELAY_MODE: "archive-only",
+        KVITBIT_MAIL_PORT: "0",
+        KVITBIT_MAIL_HEALTH_PORT: "0",
+        KVITBIT_BANK_MAIL_DOMAIN: "kvitbit.com",
+        KVITBIT_BANK_MAIL_WEBHOOK_URL: bankWebhookUrl,
+        KVITBIT_BANK_MAIL_WEBHOOK_SECRET: bankWebhookSecret,
+      },
+    });
+    const built = await Fn.pipe(
+      Layer.build(MailForwarderLive),
+      Effect.provideService(ConfigProvider.ConfigProvider, provider),
+      Effect.scoped,
+      Effect.runPromise,
+    );
+    expect(built).toBeDefined();
   });
 });
