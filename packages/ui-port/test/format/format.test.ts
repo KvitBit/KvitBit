@@ -312,5 +312,7 @@ describe("dates", () => {
     expect(parseIsoDate("2028-02-29")).toEqual({ year: 2028, month: 2, day: 29 });
     expect(parseIsoDate("23.11.2026")).toBeUndefined();
     expect(() => formatDate({ locale: "cs", date: "2026-13-01" })).toThrow(RangeError);
+    expect(() => formatInstantDate({ locale: "en", instant: "" })).toThrow(RangeError);
+    expect(() => formatInstantDate({ locale: "cs", instant: "not-a-date" })).toThrow(RangeError);
   });
 });

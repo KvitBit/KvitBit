@@ -117,6 +117,13 @@ const parseInstantMillis = (instant: string | Date): number => {
   return DateTime.toEpochMillis(dateValue);
 };
 
+const formatMillisDate = (
+  locale: Locale,
+  millis: number,
+  style: DateStyle,
+  timeZone: string,
+): string => dateFormat(locale, { ...optionsFor(locale, style), timeZone }).format(millis);
+
 /** Formats an instant (ISO timestamp or Date) as a localized date in Europe/Prague. */
 export const formatInstantDate = ({
   locale,
@@ -128,10 +135,7 @@ export const formatInstantDate = ({
   readonly instant: string | Date;
   readonly style?: DateStyle;
   readonly timeZone?: string;
-}): string =>
-  dateFormat(locale, { ...optionsFor(locale, style), timeZone }).format(
-    parseInstantMillis(instant),
-  );
+}): string => formatMillisDate(locale, parseInstantMillis(instant), style, timeZone);
 
 /** Formats an instant (ISO timestamp or Date) in Europe/Prague: cs `23. 11. 2026 14:05`. */
 export const formatDateTime = ({
@@ -144,7 +148,7 @@ export const formatDateTime = ({
   readonly timeZone?: string;
 }): string => {
   const millis = parseInstantMillis(instant);
-  const date = dateFormat(locale, { ...optionsFor(locale, "default"), timeZone }).format(millis);
+  const date = formatMillisDate(locale, millis, "default", timeZone);
   const time = dateFormat(locale, {
     hour: "2-digit",
     minute: "2-digit",

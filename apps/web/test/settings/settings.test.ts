@@ -1342,7 +1342,12 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
     );
     expect(pending.commands).toHaveLength(1);
     expect(pending.model.apiKeys).toEqual({ _tag: "Loading", seq: 2 });
-    const existing = { ...createdKey, id: ApiKeyId.make("y7x4m2p8q1r7"), name: "Existing key" };
+    const existing: ApiKeyView = {
+      ...createdKey,
+      id: ApiKeyId.make("y7x4m2p8q1r7"),
+      name: "Existing key",
+      expiresAt: "2027-06-30T00:00:00Z",
+    };
     const stale = Settings.update(
       pending.model,
       Settings.Message.GotApiKeys({ seq: 1, items: [existing] }),
@@ -1364,6 +1369,8 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
     expect(model.apiKeysForm.createdSecret).toBe(secret);
     const keysHtml = await renderText((send) => Settings.view(model, ctx, send));
     expect(keysHtml).toContain(secret);
+    expect(keysHtml).toContain('class="kb-num">30 Jun 2027<');
+    expect(keysHtml).not.toContain("2027-06-30");
     expect(keysHtml).toContain(`data-testid="api-key-revoke-${keyId}"`);
     expect(keysHtml).toContain(`data-testid="api-key-revoke-${existing.id}"`);
 
@@ -1392,6 +1399,8 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
     const html = await renderText((send) => Settings.view(model, ctx, send));
     expect(html).toContain("Claude Desktop");
     expect(html).toContain("claude.ai");
+    expect(html).toContain('class="kb-num">24 Nov 2026<');
+    expect(html).not.toContain("2026-11-24");
     expect(html).toContain('data-testid="connected-app-revoke-grant-1"');
 
     model = Settings.update(

@@ -1,6 +1,6 @@
 import type { RecurringRunView, WorkspaceSlug } from "@kvitbit/domain/contract";
 import type { Remote } from "@kvitbit/ui-port/api";
-import { formatDate } from "@kvitbit/ui-port/format";
+import { formatDate, formatDateTime } from "@kvitbit/ui-port/format";
 import * as Arr from "effect/Array";
 import { RefreshCw } from "lucide-react-native";
 import { useI18n } from "../../i18n/i18n-provider";
@@ -36,7 +36,7 @@ function TemplateRunRow({
       ? t("templates.runs.issued", { number: doc.number })
       : run.failure !== null
         ? t("templates.runs.failed", { reason: run.failure })
-        : run.at;
+        : formatDateTime({ locale, instant: run.at });
   return (
     <ListRow
       title={formatDate({ locale, date: run.occurrence })}
