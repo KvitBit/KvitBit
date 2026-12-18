@@ -3,10 +3,11 @@
  * Effect `Clock`, so a test clock drives them too.
  */
 
-import { uuidV7 } from "@kvitbit/ui-port/api";
-import { LocalClock } from "@kvitbit/ui-port/local";
 import * as Clock from "effect/Clock";
 import * as Layer from "effect/Layer";
+
+import { uuidV7 } from "../api/request-key";
+import { LocalClock } from "./ports";
 
 export const ClockLive: Layer.Layer<LocalClock> = Layer.succeed(LocalClock)({
   now: Clock.currentTimeMillis,

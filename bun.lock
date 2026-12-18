@@ -40,6 +40,7 @@
         "@kvitbit/api-contract": "workspace:*",
         "@kvitbit/brand": "workspace:*",
         "@kvitbit/domain": "workspace:*",
+        "@kvitbit/local-adapters": "workspace:*",
         "@kvitbit/ui-port": "workspace:*",
         "@op-engineering/op-sqlite": "19.0.7",
         "@react-native-async-storage/async-storage": "3.1.1",
@@ -121,6 +122,7 @@
         "@kvitbit/api-contract": "workspace:*",
         "@kvitbit/domain": "workspace:*",
         "@kvitbit/effect-ui-jsx": "workspace:*",
+        "@kvitbit/local-adapters": "workspace:*",
         "@kvitbit/ui-port": "workspace:*",
         "@ui-sdk/core": "0.1.0-beta.24",
         "@ui-sdk/web": "0.1.0-beta.24",
@@ -266,6 +268,16 @@
       },
       "peerDependencies": {
         "vite": "8.4.2",
+      },
+    },
+    "packages/local-adapters": {
+      "name": "@kvitbit/local-adapters",
+      "version": "0.0.0",
+      "dependencies": {
+        "@kvitbit/api-contract": "workspace:*",
+        "@kvitbit/domain": "workspace:*",
+        "@kvitbit/ui-port": "workspace:*",
+        "effect": "4.2.1",
       },
     },
     "packages/ui-port": {
@@ -766,6 +778,8 @@
     "@kvitbit/domain": ["@kvitbit/domain@workspace:packages/domain"],
 
     "@kvitbit/effect-ui-jsx": ["@kvitbit/effect-ui-jsx@workspace:packages/effect-ui-jsx"],
+
+    "@kvitbit/local-adapters": ["@kvitbit/local-adapters@workspace:packages/local-adapters"],
 
     "@kvitbit/mobile": ["@kvitbit/mobile@workspace:apps/mobile"],
 

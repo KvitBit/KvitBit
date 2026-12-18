@@ -110,6 +110,18 @@ const ruleCases: readonly RuleCase[] = [
     valid: `${effectImport}\nexport const store = Effect.serviceOption(LocalStore);`,
   },
   {
+    rule: "no-ui-port-testing-in-prod",
+    directory: "apps/web/src/page",
+    invalid: 'export { LocalEngineTesting } from "@kvitbit/ui-port/testing";',
+    valid: 'export { LocalStore } from "@kvitbit/ui-port/local";',
+  },
+  {
+    rule: "no-app-browser-globals",
+    directory: "apps/web/src/app",
+    invalid: "export const cookie = () => document.cookie;",
+    valid: "export const cookie = (document: { cookie: string }) => document.cookie;",
+  },
+  {
     rule: "no-known-value-widening",
     invalid: "export const data: object = { count: 1 };",
     valid: "export const data = { count: 1 } satisfies { count: number };",
@@ -1242,6 +1254,61 @@ test("Biome enforces every GritQL rule and keeps its configured path boundaries"
         rules: [],
       },
       ...localFirstGuardCases,
+      {
+        file: "apps/mobile/src/features/testing-import-invalid.ts",
+        source: 'export { clock } from "@kvitbit/ui-port/testing";',
+        rules: ["no-ui-port-testing-in-prod"],
+      },
+      {
+        file: "apps/mobile/src/features/testing-import.test.ts",
+        source: 'export { clock } from "@kvitbit/ui-port/testing";',
+        rules: [],
+      },
+      {
+        file: "packages/ui-port/src/testing/reexport-valid.ts",
+        source: 'export { clock } from "@kvitbit/ui-port/testing";',
+        rules: [],
+      },
+      {
+        file: "apps/web/src/app/global-nav-invalid.ts",
+        source: "export const ua = () => globalThis.navigator?.userAgent;",
+        rules: ["no-app-browser-globals"],
+      },
+      {
+        file: "apps/web/src/app/browser.ts",
+        source: "export const ua = () => navigator.userAgent;",
+        rules: [],
+      },
+      {
+        file: "apps/web/src/app/webauthn.ts",
+        source: "export const creds = () => globalThis.navigator?.credentials;",
+        rules: [],
+      },
+      {
+        file: "apps/web/src/page/local-adapters-invalid.ts",
+        source: 'export { WEB_NAMESPACE } from "@kvitbit/local-adapters/browser";',
+        rules: ["noRestrictedImports"],
+      },
+      {
+        file: "apps/web/src/app/local-adapters-invalid.ts",
+        source: 'export { LocalRemoteLive } from "@kvitbit/local-adapters/remote";',
+        rules: ["noRestrictedImports"],
+      },
+      {
+        file: "apps/web/src/local/local-adapters-valid.ts",
+        source: 'export { WEB_NAMESPACE } from "@kvitbit/local-adapters/browser";',
+        rules: [],
+      },
+      {
+        file: "apps/mobile/src/features/local-adapters-invalid.ts",
+        source: 'export { LocalRemoteLive } from "@kvitbit/local-adapters/remote";',
+        rules: ["noRestrictedImports"],
+      },
+      {
+        file: "packages/ui-port/src/local/local-adapters-invalid.ts",
+        source: 'export { WEB_NAMESPACE } from "@kvitbit/local-adapters/browser";',
+        rules: ["noRestrictedImports"],
+      },
     ];
     for (const {
       rule,

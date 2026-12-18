@@ -3,7 +3,8 @@ import { Forbidden, Invalid } from "@kvitbit/domain/contract";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as SubscriptionRef from "effect/SubscriptionRef";
-import { CachePlanner, emptyCache, LocalEngine, StorageQuota } from "../../src/local";
+import { CachePlanner, emptyCache, StorageQuota } from "../../src/local";
+import { LocalEngineTesting } from "../../src/testing";
 import { run, setup, USER, WS } from "./support";
 
 const scope = { _tag: "Workspace", userId: USER, workspaceId: WS } as const;
@@ -27,7 +28,7 @@ test("quota stops backfill without dropping queued work or advancing its progres
                 : Effect.fail(StorageQuota.make({})),
           }),
       };
-      yield* LocalEngine.makeSession({ ...tab.engine, persistence }).sync(WS);
+      yield* LocalEngineTesting.makeSession({ ...tab.engine, persistence }).sync(WS);
       return {
         status: (yield* SubscriptionRef.get(tab.engine.status)).backfill,
         rows: (yield* storage.readOutbox).length,
@@ -46,7 +47,7 @@ test("loss of read permission during bootstrap clears the cache and reports deni
         ...tab.engine.remote,
         list: () => Effect.fail(Forbidden.make({ action: "expense.read" })),
       };
-      yield* LocalEngine.makeSession({ ...tab.engine, remote }).sync(WS);
+      yield* LocalEngineTesting.makeSession({ ...tab.engine, remote }).sync(WS);
       const storage = yield* tab.engine.persistence.open(scope);
       return {
         status: (yield* SubscriptionRef.get(tab.engine.status)).backfill,
@@ -146,9 +147,9 @@ test("an expired continuation restarts just that collection on maintenance", asy
         },
       };
       const engine = { ...tab.engine, remote };
-      yield* LocalEngine.tick(engine);
+      yield* LocalEngineTesting.tick(engine);
       const interrupted = (yield* SubscriptionRef.get(engine.status)).backfill;
-      yield* LocalEngine.tick(engine);
+      yield* LocalEngineTesting.tick(engine);
       return { seen, interrupted, resumed: (yield* SubscriptionRef.get(engine.status)).backfill };
     }),
   );
@@ -190,7 +191,7 @@ test("stale empty searches cannot hide an upsert before or after repair", async 
       server.up = false;
       const before = yield* Effect.result(tab.store.list(request));
       server.up = true;
-      yield* LocalEngine.tick(tab.engine);
+      yield* LocalEngineTesting.tick(tab.engine);
       server.up = false;
       const after = yield* tab.store.list({ ...request, localAll: false });
       return { before: before._tag, after: after.value.items[0]?.["name"] };

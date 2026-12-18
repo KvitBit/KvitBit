@@ -6,7 +6,6 @@ import {
   type CachePlan,
   emptyPlan,
   LocalClock,
-  LocalEngine,
   LocalMemory,
   LocalPersistence,
   LocalRemote,
@@ -16,6 +15,15 @@ import {
   type ScopeStorage,
   type StorageScope,
 } from "@kvitbit/ui-port/local";
+import {
+  LocalEngineTesting,
+  makeServer,
+  clock as makeTestClock,
+  remoteOf,
+  USER,
+  WS,
+  WS2,
+} from "@kvitbit/ui-port/testing";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -26,13 +34,6 @@ import * as Str from "effect/String";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as SqlConnection from "effect/sql/SqlConnection";
 import * as Statement from "effect/sql/Statement";
-import {
-  makeServer,
-  remoteOf,
-  USER,
-  WS,
-  WS2,
-} from "../../../../packages/ui-port/test/local/support";
 import { database } from "../testing/sqlite";
 import { sqlitePersistence } from "./sqlite-persistence";
 
@@ -1001,20 +1002,20 @@ const startOfflineEngine = Effect.fnUntraced(function* (
   persistence: Effect.Success<ReturnType<typeof sqlitePersistence>>,
 ) {
   const origin = yield* LocalMemory.makeOrigin;
-  const clock = yield* LocalMemory.clock(NOW);
+  const clock = yield* makeTestClock(NOW);
   const server = makeServer();
   server.up = false;
   yield* Ref.set(origin.online, false);
   const remote = yield* remoteOf(server);
   const ports = yield* LocalMemory.tab(origin, { locksAvailable: true });
-  const engine = yield* LocalEngine.makeEngine.pipe(
+  const engine = yield* LocalEngineTesting.makeEngine.pipe(
     Effect.provideService(LocalPersistence, persistence),
     Effect.provideService(LocalClock, clock),
     Effect.provideService(LocalRemote, remote),
     Effect.provide(ports),
   );
-  yield* LocalEngine.makeSession(engine).activate(USER);
-  return { engine, store: LocalEngine.makeStore(engine) };
+  yield* LocalEngineTesting.makeSession(engine).activate(USER);
+  return { engine, store: LocalEngineTesting.makeStore(engine) };
 });
 
 test("LocalEngine over SQLite keeps warm reads, #710 indexed queries, lookups and offline edits bounded", () =>

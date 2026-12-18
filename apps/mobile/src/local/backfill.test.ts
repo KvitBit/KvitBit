@@ -1,9 +1,6 @@
 import { expect, test } from "bun:test";
+import { olderDetails, reopenRedaction } from "@kvitbit/ui-port/testing";
 import * as Effect from "effect/Effect";
-import {
-  olderDetails,
-  reopenRedaction,
-} from "../../../../packages/ui-port/test/local/backfill.testkit";
 import { defaultLayer as keyValue } from "./key-value";
 import { defaultLayer } from "./persistence";
 

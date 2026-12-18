@@ -267,6 +267,8 @@ const tab = Effect.fn("LocalMemory.tab")(function* (
 });
 
 /** A clock layer and its handle, shared by every tab of a test. */
-const clockLayer = (testClock: TestClock) => Layer.succeed(LocalClock, testClock);
+export const clockLayer = (testClock: TestClock) => Layer.succeed(LocalClock, testClock);
 
-export const LocalMemory = { makeOrigin, tab, clock, clockLayer } as const;
+export { clock };
+
+export const LocalMemory = { makeOrigin, tab } as const;

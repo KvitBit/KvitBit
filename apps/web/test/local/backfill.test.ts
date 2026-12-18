@@ -1,11 +1,14 @@
 import { expect, test } from "bun:test";
+import { persistenceLayer, WEB_NAMESPACE } from "@kvitbit/local-adapters/browser";
+import { olderDetails } from "@kvitbit/ui-port/testing";
 import * as Effect from "effect/Effect";
-import { olderDetails } from "../../../../packages/ui-port/test/local/backfill.testkit";
-import { layer } from "../../src/local/idb/persistence";
 import { fakeIndexedDb } from "./fixtures";
 
 test("IndexedDB resumes a failed detail batch and opens older expenses and drafts offline", async () => {
-  const result = await layer(fakeIndexedDb().environment).pipe(olderDetails, Effect.runPromise);
+  const result = await persistenceLayer({
+    namespace: WEB_NAMESPACE,
+    environment: fakeIndexedDb().environment,
+  }).pipe(olderDetails, Effect.runPromise);
   expect(result).toEqual({
     offset: 50,
     firstOnSecondPage: { id: "e-5-5", status: "complete" },

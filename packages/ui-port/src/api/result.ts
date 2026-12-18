@@ -38,12 +38,6 @@ export const err = <A = never>(error: UiError): ApiResult<A> => ({ _tag: "Err", 
 
 export const DEFAULT_TIMEOUT: Duration.Input = "20 seconds";
 
-export interface CallOptions {
-  /** Request key: a newer command with the same key supersedes the older one (T3). */
-  readonly key?: string;
-  readonly timeout?: Duration.Input;
-}
-
 /** Any effect to an ApiResult: timeout, typed errors, transport failures and interruption. */
 export const attempt: {
   (options?: {
@@ -77,22 +71,4 @@ export const attempt: {
         }),
       );
     }),
-);
-
-/** Match the outcome of an API call. */
-export const matchResult: {
-  <A, B>(cases: {
-    readonly onOk: (value: A) => B;
-    readonly onErr: (error: UiError) => B;
-  }): (result: ApiResult<A>) => B;
-  <A, B>(
-    result: ApiResult<A>,
-    cases: { readonly onOk: (value: A) => B; readonly onErr: (error: UiError) => B },
-  ): B;
-} = Fn.dual(
-  2,
-  <A, B>(
-    result: ApiResult<A>,
-    cases: { readonly onOk: (value: A) => B; readonly onErr: (error: UiError) => B },
-  ): B => (result._tag === "Ok" ? cases.onOk(result.value) : cases.onErr(result.error)),
 );

@@ -36,7 +36,6 @@ import {
   type Intent,
   LocalClock,
   LocalCoordination,
-  LocalEngine,
   LocalMemory,
   LocalPersistence,
   LocalRemote,
@@ -47,15 +46,17 @@ import {
   type SendResult,
   type StorageScope,
   type StoreNotice,
-  type TestClock,
 } from "../../packages/ui-port/src/local";
 import {
   Fake,
+  LocalEngineTesting,
+  clock as makeTestClock,
   remoteOf,
   makeServer as supportServer,
+  type TestClock,
   WS,
   WS2,
-} from "../../packages/ui-port/test/local/support";
+} from "../../packages/ui-port/src/testing";
 import { ToolchainServicesLive } from "../toolchain/toolchain";
 import {
   bool,
@@ -120,9 +121,9 @@ interface Server {
 
 interface Tab {
   readonly name: TabName;
-  readonly engine: Effect.Success<typeof LocalEngine.makeEngine>;
-  readonly store: ReturnType<typeof LocalEngine.makeStore>;
-  readonly session: ReturnType<typeof LocalEngine.makeSession>;
+  readonly engine: Effect.Success<typeof LocalEngineTesting.makeEngine>;
+  readonly store: ReturnType<typeof LocalEngineTesting.makeStore>;
+  readonly session: ReturnType<typeof LocalEngineTesting.makeSession>;
   readonly scope: Scope.Closeable;
   readonly notices: Queue.Queue<StoreNotice>;
   /** Session notices published by other tabs, not yet handled, oldest first. */
@@ -246,7 +247,7 @@ const makeTab = (world: World, name: TabName) =>
       Layer.succeed(LocalRemote, remote),
     );
     const scope = yield* Scope.make();
-    const engine = yield* LocalEngine.makeEngine.pipe(
+    const engine = yield* LocalEngineTesting.makeEngine.pipe(
       Effect.provide(layer),
       Effect.provideService(Scope.Scope, scope),
     );
@@ -259,8 +260,8 @@ const makeTab = (world: World, name: TabName) =>
     const tab: Tab = {
       name,
       engine,
-      store: LocalEngine.makeStore(engine),
-      session: LocalEngine.makeSession(engine),
+      store: LocalEngineTesting.makeStore(engine),
+      session: LocalEngineTesting.makeSession(engine),
       scope,
       notices,
       pending: [],
@@ -278,7 +279,7 @@ const makeWorld = Effect.gen(function* () {
   yield* Ref.set(origin.online, false);
   const world: World = {
     origin,
-    clock: yield* LocalMemory.clock(T0),
+    clock: yield* makeTestClock(T0),
     server: { cookie: null, applied: new Set(), flags: new Set() },
     tabs: new Map(),
     names: new Map(),
@@ -329,7 +330,7 @@ const write = (world: World, tab: Tab, modelSays: string) =>
 
 const onlineWrite = (world: World, tab: Tab, modelSays: string) =>
   Effect.gen(function* () {
-    const sent = yield* outcome(LocalEngine.guard(tab.engine, ONLINE_WRITE), () => "sent");
+    const sent = yield* outcome(LocalEngineTesting.guard(tab.engine, ONLINE_WRITE), () => "sent");
     if (sent === "sent") yield* crossWire(world, tab, (yield* userOf(tab)) ?? null);
     if (sent !== modelSays)
       return yield* diverged(`OnlineWrite answered ${sent}, model ${modelSays}`);
@@ -353,7 +354,7 @@ const hear = (tab: Tab, kind: string) =>
     const real = notice.store === "activatedEphemeral" ? "activated" : notice.store;
     if (real !== kind)
       return yield* diverged(`tab ${tab.name} heard ${notice.store}, model ${kind}`);
-    yield* LocalEngine.onNotice(tab.engine, notice);
+    yield* LocalEngineTesting.onNotice(tab.engine, notice);
   });
 
 /** The shell sets the cookie and activate runs up to its cleanup: adopt only. */
@@ -421,9 +422,9 @@ const play = (world: World, act: ReadonlyArray<TlaValue>, day: number) =>
         return yield* Effect.ignore(tab.store.get({ collection: "contacts", workspaceId, id: X }));
       }
       case "DrainSend":
-        return yield* LocalEngine.drainAll(tab.engine);
+        return yield* LocalEngineTesting.drainAll(tab.engine);
       case "TabTick":
-        return yield* LocalEngine.tick(tab.engine);
+        return yield* LocalEngineTesting.tick(tab.engine);
       default:
         return yield* diverged(`unknown step ${step}`);
     }
@@ -748,7 +749,7 @@ test("W_PushUnauthorized: session loss arrives on an open stream", async () => {
         "PushWitnessSpec",
       );
       const origin = yield* LocalMemory.makeOrigin;
-      const clock = yield* LocalMemory.clock(T0);
+      const clock = yield* makeTestClock(T0);
       const tab = yield* Fake.openTab(origin, supportServer(), clock);
       const events = yield* Queue.unbounded<RemotePushEvent>();
       const cursors: Array<string | null> = [];
@@ -762,8 +763,8 @@ test("W_PushUnauthorized: session loss arrives on an open stream", async () => {
           },
         },
       };
-      const session = LocalEngine.makeSession(engine);
-      yield* Effect.forkScoped(LocalEngine.background(engine));
+      const session = LocalEngineTesting.makeSession(engine);
+      yield* Effect.forkScoped(LocalEngineTesting.background(engine));
       yield* quiesce;
       let user = "";
       for (const state of states) {

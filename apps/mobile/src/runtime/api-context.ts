@@ -23,7 +23,7 @@ import type {
   WriteValue,
   Written,
 } from "@kvitbit/ui-port/local";
-import { isReviewKind } from "@kvitbit/ui-port/local";
+import { retainsStaleConflict } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -80,15 +80,7 @@ export const editorWrite =
     written: Written<K>,
   ): Effect.Effect<Extract<Written<K>, { readonly _tag: "Confirmed" | "Queued" }>, UiError> => {
     if (written._tag === "Confirmed" || written._tag === "Queued") return Effect.succeed(written);
-    if (written.intent === null) return Effect.fail(written.error);
-    const { kind, target } = written.intent;
-    if (
-      written._tag === "Stale" &&
-      (kind === "priceList.update" ||
-        kind === "expenses.edit" ||
-        (target?._tag === "Server" && isReviewKind(kind)))
-    )
-      return Effect.fail(written.error);
+    if (written.intent === null || retainsStaleConflict(written)) return Effect.fail(written.error);
     return store.discard(scope, written.intent.id, written.intent.requestKey).pipe(
       Effect.catchIf(
         (discardErr) => discardErr._tag !== "PendingSync",

@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { ContactId, TemplateId, WorkspaceId } from "@kvitbit/domain/contract";
+import { replyOf } from "@kvitbit/local-adapters/remote";
 import { ifMatchHeaders, UiError } from "@kvitbit/ui-port/api";
 import type { Intent, Reply } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import type * as Schema from "effect/Schema";
-import { replyOf } from "../../../src/local/remote/reply";
 import {
   CONTACT,
   contactJson,

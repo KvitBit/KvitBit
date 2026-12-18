@@ -1,4 +1,5 @@
 export * from "./cache";
+export { ClockLive } from "./clock";
 export { EditReview, ReviewGroup } from "./editComparison";
 export { EditConflicts, UnavailableEdit } from "./editConflict";
 export { LocalEngine } from "./engine/layer";
@@ -6,7 +7,7 @@ export { snapshotTime } from "./engine/views";
 export * from "./facade";
 export * from "./files";
 export * from "./lookups";
-export { LocalMemory, type MemoryDatabase, type Origin, type TestClock } from "./memory";
+export { LocalMemory, type MemoryDatabase, type Origin } from "./memory";
 export * from "./online";
 export * from "./outbox";
 export * from "./pendingDraft";

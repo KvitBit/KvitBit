@@ -15,11 +15,11 @@ import { UiError } from "../../src/api/errors";
 import {
   CachePlanner,
   EditConflicts,
-  LocalEngine,
   type Origin,
   OutboxReducer,
   REPLAY_WINDOW_MS,
 } from "../../src/local";
+import { LocalEngineTesting } from "../../src/testing";
 import { Fake, run, type Server, setup, USER, WS, WS2 } from "./support";
 
 const workspace = { _tag: "Workspace", workspaceId: WS } as const;
@@ -77,7 +77,7 @@ describe("LocalStore writes", () => {
         const pending = yield* tab.store.outbox(workspace);
         const queued = kinds(pending);
         yield* goOnline(origin, server);
-        yield* LocalEngine.drainAll(tab.engine);
+        yield* LocalEngineTesting.drainAll(tab.engine);
         const after = yield* tab.store.outbox(workspace);
         const contact = server.contacts.get("c-1");
         return { updated: updated._tag, queued, after, contact };
@@ -108,7 +108,7 @@ describe("LocalStore writes", () => {
         const review = yield* EditConflicts.read(tab.store, WS, "contacts.update", "c-9");
         if (review === null) return yield* Effect.die("revision alone must not replace an edit");
         yield* EditConflicts.submit(tab.store, review, review.suggested);
-        yield* LocalEngine.drainAll(tab.engine);
+        yield* LocalEngineTesting.drainAll(tab.engine);
         const after = yield* tab.store.outbox(workspace);
         return { written: written._tag, stale: stale[0]?.state._tag, after, server };
       }),
@@ -205,7 +205,7 @@ describe("recovery", () => {
         yield* clock.advance(REPLAY_WINDOW_MS);
         yield* goOnline(origin, server);
         server.sent.length = 0;
-        yield* LocalEngine.drainAll(tab.engine);
+        yield* LocalEngineTesting.drainAll(tab.engine);
         const status = yield* SubscriptionRef.get(tab.engine.status);
         return { attention: status.attention, sent: server.sent.length };
       }),
@@ -242,7 +242,7 @@ describe("write admission", () => {
         const created = yield* tab.store.write("contacts.create", create("Acme"));
         if (created._tag !== "Queued") return yield* Effect.die("create not queued");
         yield* goOnline(origin, server);
-        yield* LocalEngine.drainAll(tab.engine);
+        yield* LocalEngineTesting.drainAll(tab.engine);
         const settled = yield* Ref.get(tab.engine.settled);
         const late = yield* tab.store.write("contacts.update", {
           workspaceId: WS,
@@ -307,7 +307,7 @@ describe("fail closed", () => {
         });
         const guard = (workspaceId: string, contactId: string) =>
           Effect.exit(
-            LocalEngine.guard(tab.engine, {
+            LocalEngineTesting.guard(tab.engine, {
               group: "contacts",
               endpoint: "archive",
               method: "POST",
@@ -318,7 +318,7 @@ describe("fail closed", () => {
           same: yield* guard(WS, "c-9"),
           otherWorkspace: yield* guard(WS2, "c-1"),
           read: yield* Effect.exit(
-            LocalEngine.guard(tab.engine, {
+            LocalEngineTesting.guard(tab.engine, {
               group: "contacts",
               endpoint: "get",
               method: "GET",
@@ -342,7 +342,7 @@ describe("fail closed", () => {
         yield* Ref.set(origin.available, false);
         const signedOut = yield* Effect.exit(tab.session.signOut("keepUnsynced"));
         const guarded = yield* Effect.exit(
-          LocalEngine.guard(tab.engine, {
+          LocalEngineTesting.guard(tab.engine, {
             group: "contacts",
             endpoint: "archive",
             method: "POST",
@@ -417,7 +417,7 @@ describe("reads and sync", () => {
           ),
         );
         const calls = yield* Ref.make(0);
-        const store = LocalEngine.makeStore({
+        const store = LocalEngineTesting.makeStore({
           ...tab.engine,
           remote: {
             ...tab.engine.remote,
@@ -447,7 +447,7 @@ describe("reads and sync", () => {
         const { tab, server } = yield* setup();
         Fake.serverPut(server, "c-1", "Acme");
         yield* tab.session.sync(WS);
-        const store = LocalEngine.makeStore({
+        const store = LocalEngineTesting.makeStore({
           ...tab.engine,
           remote: { ...tab.engine.remote, list: () => Effect.never, get: () => Effect.never },
         });
@@ -495,7 +495,7 @@ describe("reads and sync", () => {
         yield* tab.session.sync(WS);
         Fake.serverDelete(server, "c-1");
         Fake.serverPut(server, "c-2", "Updated");
-        const session = LocalEngine.makeSession({
+        const session = LocalEngineTesting.makeSession({
           ...tab.engine,
           remote: { ...tab.engine.remote, get: () => Effect.never },
         });
@@ -565,7 +565,7 @@ describe("reads and sync", () => {
         yield* tab.session.sync(WS);
         Fake.serverPut(server, "c-1", "Missed");
         yield* goOnline(origin, server);
-        yield* LocalEngine.tick(tab.engine);
+        yield* LocalEngineTesting.tick(tab.engine);
         const storage = yield* tab.engine.persistence.open(scope);
         return yield* storage.readList("contacts", CachePlanner.listKey({ limit: 100 }));
       }),
@@ -578,7 +578,7 @@ describe("reads and sync", () => {
       Effect.gen(function* () {
         const { tab, server } = yield* setup();
         for (let i = 0; i < 26; i++) Fake.serverPut(server, `c-${i}`, "Acme");
-        const session = LocalEngine.makeSession({
+        const session = LocalEngineTesting.makeSession({
           ...tab.engine,
           remote: {
             ...tab.engine.remote,
@@ -602,7 +602,7 @@ describe("reads and sync", () => {
       Effect.gen(function* () {
         const { tab, server } = yield* setup();
         Fake.serverPut(server, "c-1", "Acme");
-        const interrupted = LocalEngine.makeSession({
+        const interrupted = LocalEngineTesting.makeSession({
           ...tab.engine,
           remote: { ...tab.engine.remote, list: () => Effect.fail(UiError.offline) },
         });
@@ -611,7 +611,7 @@ describe("reads and sync", () => {
         const storage = yield* tab.engine.persistence.open(scope);
         const key = CachePlanner.listKey({ limit: 100 });
         const before = yield* storage.readList("contacts", key);
-        yield* LocalEngine.tick(tab.engine);
+        yield* LocalEngineTesting.tick(tab.engine);
         const after = yield* storage.readList("contacts", key);
         return [Option.isNone(before), Option.isSome(after)];
       }),
@@ -625,7 +625,7 @@ describe("reads and sync", () => {
         const { tab, server } = yield* setup();
         Fake.serverPut(server, "c-1", "Acme");
         yield* tab.session.sync(WS);
-        const denied = LocalEngine.makeSession({
+        const denied = LocalEngineTesting.makeSession({
           ...tab.engine,
           remote: {
             ...tab.engine.remote,
@@ -793,7 +793,7 @@ describe("session", () => {
         yield* tab.session.onSessionLost;
         yield* goOnline(origin, server);
         server.sent.length = 0;
-        yield* LocalEngine.drainAll(tab.engine);
+        yield* LocalEngineTesting.drainAll(tab.engine);
         const storage = yield* tab.engine.persistence.open(scope);
         return {
           record: yield* storage.readRecord("contacts", "c-1"),
@@ -817,7 +817,7 @@ describe("session", () => {
         yield* tab.store.write("contacts.create", create("Queued"));
         const other = yield* Fake.openTab(origin, server, clock);
         yield* tab.engine.coordination.notices.pipe(
-          Stream.runForEach((notice) => LocalEngine.onNotice(tab.engine, notice)),
+          Stream.runForEach((notice) => LocalEngineTesting.onNotice(tab.engine, notice)),
           Effect.forkChild,
         );
         yield* Effect.yieldNow;
@@ -825,7 +825,7 @@ describe("session", () => {
         yield* other.session.activate("user-2");
         yield* Effect.yieldNow;
         server.sent.length = 0;
-        yield* LocalEngine.tick(tab.engine);
+        yield* LocalEngineTesting.tick(tab.engine);
         const whileOther = { paused: yield* Ref.get(tab.engine.paused), sent: server.sent.length };
         const user = yield* Ref.get(tab.engine.user);
         const written = yield* Effect.exit(tab.store.write("contacts.create", create("Late")));

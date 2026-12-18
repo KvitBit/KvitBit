@@ -24,7 +24,7 @@ import { PayloadUndecodable, UnexpectedBody } from "./reply";
  * transport adds it from here (`withIfNoneMatch`); a client without it simply gets 200s.
  */
 export const IfNoneMatch = Context.Reference<string | null>(
-  "@kvitbit/web/local/remote/IfNoneMatch",
+  "@kvitbit/local-adapters/remote/IfNoneMatch",
   { defaultValue: () => null },
 );
 

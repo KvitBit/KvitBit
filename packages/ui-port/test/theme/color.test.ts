@@ -1,15 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import * as Arr from "effect/Array";
-import {
-  cam16FromRgb,
-  contrastRatio,
-  Hct,
-  harmonize,
-  hexFromRgb,
-  lstarFromRgb,
-  rgbFromHex,
-  TonalPalette,
-} from "../../src/theme";
+import { contrastRatio, rgbFromHex } from "../../src/theme";
+import { harmonize } from "../../src/theme/color/blend";
+import { cam16FromRgb, Hct } from "../../src/theme/color/hct";
+import { TonalPalette } from "../../src/theme/color/palette";
+import { hexFromRgb, lstarFromRgb } from "../../src/theme/color/utils";
 
 const channels = (hex: string) => {
   const n = rgbFromHex(hex);

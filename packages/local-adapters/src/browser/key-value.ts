@@ -10,6 +10,8 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 
+import type { BrowserNamespace } from "./namespace";
+
 type Area = "local" | "session";
 
 /** Storage accessors, read lazily because the property access itself may throw. */
@@ -23,7 +25,7 @@ export const browserKeyValueEnvironment: KeyValueEnvironment = {
   session: () => globalThis.sessionStorage,
 };
 
-const make = (environment: KeyValueEnvironment): KeyValueShape => {
+const make = (namespace: BrowserNamespace, environment: KeyValueEnvironment): KeyValueShape => {
   const using = <A>(area: Area, use: (storage: Storage) => A) =>
     Effect.try({
       try: () => {
@@ -33,16 +35,23 @@ const make = (environment: KeyValueEnvironment): KeyValueShape => {
       catch: () => "storage unavailable",
     }).pipe(Effect.orElseSucceed(Option.none<A>));
   return {
-    localPresence: (key) => using("local", (storage) => storage.getItem(key) !== null),
+    localPresence: (key) =>
+      using("local", (storage) => storage.getItem(namespace.key(key)) !== null),
     get: (area, key) =>
-      using(area, (storage) => storage.getItem(key)).pipe(
+      using(area, (storage) => storage.getItem(namespace.key(key))).pipe(
         Effect.map(Option.flatMap(Option.fromNullishOr)),
       ),
-    set: (area, key, value) => Effect.asVoid(using(area, (storage) => storage.setItem(key, value))),
-    remove: (area, key) => Effect.asVoid(using(area, (storage) => storage.removeItem(key))),
+    set: (area, key, value) =>
+      Effect.asVoid(using(area, (storage) => storage.setItem(namespace.key(key), value))),
+    remove: (area, key) =>
+      Effect.asVoid(using(area, (storage) => storage.removeItem(namespace.key(key)))),
   };
 };
 
-export const layer = (
-  environment: KeyValueEnvironment = browserKeyValueEnvironment,
-): Layer.Layer<KeyValue> => Layer.succeed(KeyValue)(make(environment));
+export const keyValueLayer = ({
+  namespace,
+  environment = browserKeyValueEnvironment,
+}: {
+  readonly namespace: BrowserNamespace;
+  readonly environment?: KeyValueEnvironment | undefined;
+}): Layer.Layer<KeyValue> => Layer.succeed(KeyValue)(make(namespace, environment));

@@ -22,7 +22,6 @@ import {
   emptyCache,
   type GettableCollection,
   LocalClock,
-  LocalEngine,
   LocalMemory,
   LocalPersistence,
   type LocalPersistenceShape,
@@ -31,6 +30,7 @@ import {
   StorageQuota,
 } from "../../src/local";
 import { EngineContext } from "../../src/local/engine/context";
+import { LocalEngineTesting, clock as makeTestClock } from "../../src/testing";
 import { Fake, makeServer, remoteOf, run, type Server, type Tab, USER, WS } from "./support";
 
 const scope = { _tag: "Workspace", userId: USER, workspaceId: WS } as const;
@@ -60,7 +60,7 @@ const hookedTab = (
     const ports = yield* LocalMemory.tab(origin, { locksAvailable: true });
     const inner = yield* LocalPersistence.pipe(Effect.service, Effect.provide(ports));
     const remote = yield* remoteOf(server);
-    const clock = yield* LocalMemory.clock(T0);
+    const clock = yield* makeTestClock(T0);
     const layer = Layer.mergeAll(
       ports,
       Layer.succeed(LocalPersistence, persistence(inner)),
@@ -78,14 +78,14 @@ const hookedTab = (
       }),
     );
     const engineScope = yield* Scope.make();
-    const engine = yield* LocalEngine.makeEngine.pipe(
+    const engine = yield* LocalEngineTesting.makeEngine.pipe(
       Effect.provide(layer),
       Effect.provideService(Scope.Scope, engineScope),
     );
     const tab: Tab = {
       engine,
-      store: LocalEngine.makeStore(engine),
-      session: LocalEngine.makeSession(engine),
+      store: LocalEngineTesting.makeStore(engine),
+      session: LocalEngineTesting.makeSession(engine),
     };
     yield* tab.session.activate(USER);
     return tab;
@@ -240,7 +240,7 @@ describe("session loss and sign-out (LocalCache.tla CachesStayEmpty, NoSilentLos
         // b has not heard yet: its sync still commits
         yield* b.session.sync(WS);
         const before = (yield* cacheOf(origin)).records.size;
-        yield* LocalEngine.onNotice(b.engine, {
+        yield* LocalEngineTesting.onNotice(b.engine, {
           database: databaseName({ _tag: "Account", userId: USER }),
           store: "session",
           generation: 1,

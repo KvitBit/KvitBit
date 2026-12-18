@@ -8,11 +8,11 @@ import {
   CachePlanner,
   emptyCache,
   emptyPlan,
-  LocalEngine,
   type LocalRemoteShape,
 } from "../../src/local";
 import { Backfill } from "../../src/local/engine/backfill";
 import { repairDelta } from "../../src/local/engine/delta";
+import { LocalEngineTesting } from "../../src/testing";
 import { Fake, run, setup, USER, WS } from "./support";
 
 const scope = { _tag: "Workspace", workspaceId: WS, userId: USER } as const;
@@ -96,13 +96,13 @@ test("reopening a completed cache fetches just the edited contact and keeps both
         },
       };
       const engine = { ...next.engine, remote };
-      const session = LocalEngine.makeSession(engine);
+      const session = LocalEngineTesting.makeSession(engine);
       yield* session.activate(USER);
       yield* session.sync(WS);
-      yield* LocalEngine.tick(engine);
-      yield* LocalEngine.tick(engine);
+      yield* LocalEngineTesting.tick(engine);
+      yield* LocalEngineTesting.tick(engine);
       server.up = false;
-      const contacts = yield* LocalEngine.makeStore(engine).list({
+      const contacts = yield* LocalEngineTesting.makeStore(engine).list({
         collection: "contacts",
         workspaceId: WS,
         query: {},
@@ -216,7 +216,7 @@ const maintain = Effect.fn("Test.maintain")(function* (
       return tab.engine.remote.list(...args);
     },
   };
-  yield* LocalEngine.tick({ ...tab.engine, remote });
+  yield* LocalEngineTesting.tick({ ...tab.engine, remote });
   const page = yield* storage.readList(collection, key);
   const saved = Option.getOrThrow(page);
   return { calls, body: saved.body, stale: saved.stale };

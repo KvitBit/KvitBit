@@ -1,7 +1,8 @@
 /**
- * `LocalPersistence` on IndexedDB: one database per scope (`databaseName`, ADR-0014 invariant
- * 5), one shared connection per database. Only `kvitbit-pwa:` names are listed or deleted, so
- * the web app's `kvitbit-web:` databases on the same origin are never touched.
+ * `LocalPersistence` on IndexedDB: one database per scope (`databaseNameFor`, ADR-0014 invariant
+ * 5), one shared connection per database. Only databases with the caller's `BrowserNamespace`
+ * prefix are listed or deleted, so web (`kvitbit-web:`), PWA (`kvitbit-pwa:`), and
+ * `kvitbit-expense-capture` on the same origin never touch each other.
  */
 
 import {
@@ -13,6 +14,7 @@ import {
 } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as Fn from "effect/Function";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
@@ -21,12 +23,12 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 
-import { readBrowser } from "../browser.web";
+import { readBrowser } from "../browser";
+import { type BrowserNamespace, databaseNameFor } from "../namespace";
 import { type Connection, makeConnection } from "./connection";
 import { classify, type IdbError, isConnectionLost, unavailable } from "./errors";
 import { makeRegistry, type Registry } from "./registry";
 import { IdbRequest } from "./request";
-import { PWA_DATABASE_PREFIX, pwaDatabaseName } from "./schema";
 import { scopeStorage } from "./scope-storage";
 
 /**
@@ -49,10 +51,10 @@ export const browserIdbEnvironment = (): IdbEnvironment => ({
   },
 });
 
-/** `kvitbit-pwa:<userId>:<workspaceId>` or `kvitbit-pwa:<userId>:account` back to its scope. */
-export const parseScope = (name: string): Option.Option<StorageScope> => {
-  if (!Str.startsWith(PWA_DATABASE_PREFIX)(name)) return Option.none();
-  const rest = Str.slice(PWA_DATABASE_PREFIX.length)(name);
+/** `<prefix><userId>:<workspaceId>` or `<prefix><userId>:account` back to its scope. */
+const parseScopeImpl = (namespace: BrowserNamespace, name: string): Option.Option<StorageScope> => {
+  if (!Str.startsWith(namespace.databasePrefix)(name)) return Option.none();
+  const rest = Str.slice(namespace.databasePrefix.length)(name);
   const cut = Option.getOrElse(Str.lastIndexOf(":")(rest), () => -1);
   const userId = Str.slice(0, cut)(rest);
   const last = Str.slice(cut + 1)(rest);
@@ -64,13 +66,27 @@ export const parseScope = (name: string): Option.Option<StorageScope> => {
   );
 };
 
-/** `LocalPersistence` over the given (default: the browser's) IndexedDB. */
-export const layer = (environment?: IdbEnvironment): Layer.Layer<LocalPersistence> =>
+export const parseScope: {
+  (name: string): (namespace: BrowserNamespace) => Option.Option<StorageScope>;
+  (namespace: BrowserNamespace, name: string): Option.Option<StorageScope>;
+} = Fn.dual(2, parseScopeImpl);
+
+/** `LocalPersistence` over the given (default: the browser's) IndexedDB for `namespace`. */
+export const persistenceLayer = ({
+  namespace,
+  environment,
+}: {
+  readonly namespace: BrowserNamespace;
+  readonly environment?: IdbEnvironment | undefined;
+}): Layer.Layer<LocalPersistence> =>
   Layer.effect(LocalPersistence)(
-    Effect.suspend(() => make(environment ?? browserIdbEnvironment())),
+    Effect.suspend(() => make(namespace, environment ?? browserIdbEnvironment())),
   );
 
-const make = Effect.fn("LocalIdb.persistence")(function* (environment: IdbEnvironment) {
+const make = Effect.fn("LocalIdb.persistence")(function* (
+  namespace: BrowserNamespace,
+  environment: IdbEnvironment,
+) {
   const pubsub = yield* PubSub.unbounded<PersistenceEvent>();
   const events = Stream.fromPubSub(pubsub);
   const storage = yield* readBrowser(() => environment.storage);
@@ -78,7 +94,7 @@ const make = Effect.fn("LocalIdb.persistence")(function* (environment: IdbEnviro
   // Without a readable IndexedDB the engine runs network-only (ADR-0014): every open fails.
   const factory = yield* readBrowser(() => environment.indexedDB);
   if (factory === undefined) return { ...missing, events, persist };
-  const scopes = yield* openScopes(factory, (event) => {
+  const scopes = yield* openScopes(namespace, factory, (event) => {
     PubSub.publishUnsafe(pubsub, event);
   });
   const persistence: LocalPersistenceShape = { ...scopes, events, persist };
@@ -102,6 +118,7 @@ const persistWith = (storage: IdbEnvironment["storage"]): Effect.Effect<void> =>
   );
 
 interface Scopes {
+  readonly namespace: BrowserNamespace;
   readonly factory: IDBFactory;
   /** `null` when `indexedDB.databases()` lists the names itself. */
   readonly registry: Registry | null;
@@ -110,12 +127,15 @@ interface Scopes {
 }
 
 const openScopes = Effect.fn("LocalIdb.scopes")(function* (
+  namespace: BrowserNamespace,
   factory: IDBFactory,
   publish: (event: PersistenceEvent) => void,
 ) {
   const lock = yield* Semaphore.make(1);
-  const registry = Predicate.isFunction(factory.databases) ? null : makeRegistry(factory);
-  const state: Scopes = { factory, registry, connections: new Map(), publish };
+  const registry = Predicate.isFunction(factory.databases)
+    ? null
+    : makeRegistry({ factory, registryName: namespace.registryName });
+  const state: Scopes = { namespace, factory, registry, connections: new Map(), publish };
   yield* Effect.addFinalizer(() =>
     Effect.forEach(state.connections.values(), (connection) => connection.close, {
       concurrency: 1,
@@ -131,7 +151,9 @@ const openScopes = Effect.fn("LocalIdb.scopes")(function* (
           Effect.map(scopeStorage),
         ),
     drop: (scope) => lock.withPermits(1)(dropScope(state, scope)).pipe(Effect.mapError(toStorage)),
-    scopes: Effect.map(listNames(state), (names) => Arr.getSomes(Arr.map(names, parseScope))),
+    scopes: Effect.map(listNames(state), (names) =>
+      Arr.getSomes(Arr.map(names, (name) => parseScope(namespace, name))),
+    ),
   };
   return operations;
 });
@@ -140,7 +162,7 @@ const connectionFor = Effect.fn("LocalIdb.connectionFor")(function* (
   state: Scopes,
   scope: StorageScope,
 ) {
-  const name = pwaDatabaseName(scope);
+  const name = databaseNameFor(state.namespace, scope);
   const existing = state.connections.get(name);
   if (existing !== undefined) return existing;
   const registry = state.registry;
@@ -156,7 +178,7 @@ const connectionFor = Effect.fn("LocalIdb.connectionFor")(function* (
 });
 
 const dropScope = Effect.fn("LocalIdb.drop")(function* (state: Scopes, scope: StorageScope) {
-  const name = pwaDatabaseName(scope);
+  const name = databaseNameFor(state.namespace, scope);
   const connection = state.connections.get(name);
   state.connections.delete(name);
   if (connection !== undefined) yield* connection.close;

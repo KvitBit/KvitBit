@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { DocumentId, ExpenseId, PaymentId, WorkspaceId } from "@kvitbit/domain/contract";
+import { IfNoneMatch } from "@kvitbit/local-adapters/remote";
 import { ifMatchHeaders, UiError } from "@kvitbit/ui-port/api";
 import { KvitbitApi } from "@kvitbit/ui-port/api/transport";
 import { LOCAL_POLICY, type OnlineCall, onlineClient } from "@kvitbit/ui-port/local";
@@ -8,8 +9,6 @@ import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
-
-import { IfNoneMatch } from "../../../src/local/remote";
 import { ShellTransportLive } from "../../../src/local/transport";
 import {
   BASE,

@@ -15,7 +15,7 @@ import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as Option from "effect/Option";
 
 /** The origin `site` paths resolve against; the browser's own origin unless provided. */
-export const SiteOrigin = Context.Reference<string>("@kvitbit/web/local/remote/SiteOrigin", {
+export const SiteOrigin = Context.Reference<string>("@kvitbit/local-adapters/remote/SiteOrigin", {
   defaultValue: () => {
     const location = globalThis.location;
     return location === undefined || location.origin === "null"

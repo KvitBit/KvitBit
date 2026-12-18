@@ -11,7 +11,7 @@ import {
 import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
 import type { LookupKind } from "./lookups";
-import type { CachedCollection, IntentKind } from "./schema";
+import { type CachedCollection, type Intent, type IntentKind, isReviewKind } from "./schema";
 import type { ContractClient, GettableCollection } from "./specs";
 
 export type ViewCodec = Schema.Top & {
@@ -538,3 +538,17 @@ const policies = new Map<string, ReadonlyMap<string, Operation>>();
 for (const [group, operations] of Rec.toEntries(LOCAL_POLICY)) {
   policies.set(group, new Map<string, Operation>(Rec.toEntries<string, Operation>(operations)));
 }
+
+/**
+ * Whether a `Stale` write outcome keeps its outbox row for dedicated conflict recovery
+ * instead of being withdrawn immediately after a synchronous 412.
+ */
+export const retainsStaleConflict = (
+  outcome:
+    | { readonly _tag: "Stale"; readonly intent: Pick<Intent, "kind" | "target"> }
+    | { readonly _tag: "Confirmed" | "Queued" | "Rejected" },
+): boolean =>
+  outcome._tag === "Stale" &&
+  (outcome.intent.kind === "priceList.update" ||
+    outcome.intent.kind === "expenses.edit" ||
+    (outcome.intent.target?._tag === "Server" && isReviewKind(outcome.intent.kind)));

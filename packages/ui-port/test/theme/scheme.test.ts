@@ -11,8 +11,6 @@ import * as Rec from "effect/Record";
 import {
   auditTheme,
   contrastRatio,
-  EXTENDED_SOURCE_COLORS,
-  Hct,
   KvitbitDefaultTheme,
   PRESET_IDS,
   PresetDefinitions,
@@ -21,7 +19,9 @@ import {
   rgbFromHex,
   SCHEME_VARIANTS,
 } from "../../src/theme";
+import { Hct } from "../../src/theme/color/hct";
 import { labFromRgb } from "../../src/theme/color/utils";
+import { EXTENDED_SOURCE_COLORS } from "../../src/theme/extended";
 
 const ratio = (a: string, b: string) => contrastRatio(rgbFromHex(a), rgbFromHex(b));
 const HEX = /^#[0-9A-F]{6}$/;

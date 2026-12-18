@@ -1,6 +1,7 @@
 import { describe, expect, expectTypeOf, test } from "bun:test";
 import { Api } from "@kvitbit/api-contract";
 import { SYNC_COLLECTIONS, WORKSPACE_LOOKUPS } from "@kvitbit/domain/contract";
+import { GETS, LISTS, SENDERS } from "@kvitbit/local-adapters/remote";
 import {
   COLLECTION_SCHEMAS,
   type ContractClient,
@@ -19,10 +20,6 @@ import * as Order from "effect/Order";
 import * as Predicate from "effect/Predicate";
 import * as Rec from "effect/Record";
 import * as Str from "effect/String";
-import * as Mobile from "../../../mobile/src/local/remote/reads";
-import { SENDERS as mobileSenders } from "../../../mobile/src/local/remote/send";
-import * as Web from "../../src/local/remote/reads";
-import { SENDERS as webSenders } from "../../src/local/remote/send";
 import { json, withRemote } from "../local/remote/harness";
 
 const names = <T extends object>(record: T) =>
@@ -194,11 +191,9 @@ describe("ADR-0014 operation coverage", () => {
     expect(gets).toEqual([...GETTABLE_COLLECTIONS].sort(Order.String));
     expect(intents).toEqual([...INTENT_KINDS].sort(Order.String));
     expect(intents).toEqual(names(INTENT_SPECS));
-    for (const adapter of [Web, Mobile]) {
-      expect(names(adapter.LISTS)).toEqual(lists);
-      expect(names(adapter.GETS)).toEqual(gets);
-    }
-    for (const senders of [webSenders, mobileSenders]) expect(names(senders)).toEqual(intents);
+    expect(names(LISTS)).toEqual(lists);
+    expect(names(GETS)).toEqual(gets);
+    expect(names(SENDERS)).toEqual(intents);
   });
   test("the facade exposes exactly the approved operations", async () => {
     const client = await withRemote(() => json(500)({})).run((r) =>
@@ -235,7 +230,7 @@ describe("ADR-0014 operation coverage", () => {
         contacts: { endpoints: { ...Api.groups.contacts.endpoints, newOperation: {} } },
       }),
     ).not.toEqual(policyNames);
-    const { "contacts.create": _missing, ...partial } = mobileSenders;
+    const { "contacts.create": _missing, ...partial } = SENDERS;
     expect(names(partial)).not.toEqual(bindings().intents);
   });
 });

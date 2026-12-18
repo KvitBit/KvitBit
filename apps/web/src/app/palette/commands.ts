@@ -16,6 +16,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
+import { browserOnline } from "../browser";
 import type { Locale, Prefs } from "../prefs";
 import { Message } from "../root";
 import { shellCommand } from "../shell-commands";
@@ -41,13 +42,11 @@ const readRecents = Effect.fn("palette.readRecents")(function* (workspaceId: Wor
   );
 });
 
-const isOnline = Effect.sync(() => globalThis.navigator?.onLine ?? true);
-
 const load = Effect.fn("palette.load")(function* (seq: number, workspaceId: WorkspaceId | null) {
   const store = yield* LocalStore;
   const snapshot = workspaceId === null ? null : yield* store.snapshot(workspaceId);
   const recents = yield* readRecents(workspaceId);
-  const online = yield* isOnline;
+  const online = yield* browserOnline;
   return Message.LoadedPalette({ seq, snapshot, recents, online });
 });
 

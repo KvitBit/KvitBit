@@ -17,7 +17,8 @@ import type * as Schema from "effect/Schema";
 
 import { UiError } from "../../src/api/errors";
 import { stringifyJson } from "../../src/json";
-import { LocalEngine, type LocalRemoteShape, onlineClient } from "../../src/local";
+import { type LocalRemoteShape, onlineClient } from "../../src/local";
+import { LocalEngineTesting } from "../../src/testing";
 import { run, setup, USER, WS } from "./support";
 
 const ACCOUNT_ID = BankAccountId.make("01932f5e-7b6a-7c3d-8e9f-0a1b2c3d4e11");
@@ -112,8 +113,8 @@ describe("bankMovements local-first sync and PendingSync guard", () => {
           },
         };
         const engine = { ...tab.engine, remote };
-        const store = LocalEngine.makeStore(engine);
-        const session = LocalEngine.makeSession(engine);
+        const store = LocalEngineTesting.makeStore(engine);
+        const session = LocalEngineTesting.makeSession(engine);
 
         yield* session.sync(WS);
         const firstDetail = yield* store.get({
@@ -181,7 +182,7 @@ describe("bankMovements local-first sync and PendingSync guard", () => {
           online: (guard, read) => onlineClient(guard)(client, read),
         };
         const engine = { ...tab.engine, remote };
-        const store = LocalEngine.makeStore(engine);
+        const store = LocalEngineTesting.makeStore(engine);
 
         server.up = false;
         yield* store.write("documents.editDraft", {

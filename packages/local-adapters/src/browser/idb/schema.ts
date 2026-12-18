@@ -1,5 +1,3 @@
-import type { StorageScope } from "@kvitbit/ui-port/local";
-
 /**
  * The scope database layout. Rows are the ui-port schemas' JSON forms and decode on every read.
  * Upgrades branch on `oldVersion` (ADR-0014 invariant 2): add a `version < n` step, never edit
@@ -40,15 +38,6 @@ const upgradeScope = (db: IDBDatabase, oldVersion: number): void => {
   if (oldVersion < 2) db.createObjectStore(STORES.retention);
 };
 
-export const PWA_DATABASE_PREFIX = "kvitbit-pwa:";
-
-export const pwaDatabaseName = (scope: StorageScope): string =>
-  scope._tag === "Account"
-    ? `${PWA_DATABASE_PREFIX}${scope.userId}:account`
-    : `${PWA_DATABASE_PREFIX}${scope.userId}:${scope.workspaceId}`;
-
-/** Database names when `indexedDB.databases()` is missing (older Firefox, some WebViews). */
-export const REGISTRY_NAME = "kvitbit-pwa-registry";
 export const REGISTRY_VERSION = 1;
 export const REGISTRY_STORE = "databases";
 

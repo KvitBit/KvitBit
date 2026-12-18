@@ -12,7 +12,6 @@ import * as TestClock from "effect/testing/TestClock";
 import { UiError } from "../../src/api/errors";
 import {
   databaseName,
-  LocalEngine,
   type RemotePushEvent,
   type ScopeStorage,
   type StorageScope,
@@ -20,6 +19,7 @@ import {
   type StoreNotice,
 } from "../../src/local";
 import { Push } from "../../src/local/engine/push";
+import { LocalEngineTesting } from "../../src/testing";
 import { Fake, run, setup, type Tab, USER, WS, WS2 } from "./support";
 
 const scope = { _tag: "Workspace", workspaceId: WS, userId: USER } as const;
@@ -58,7 +58,7 @@ test("a single leader catches up on takeover and followers poll only after healt
       });
       yield* other.session.activate(USER);
       const activation = yield* Fiber.join(hearing);
-      yield* LocalEngine.onNotice(tab.engine, Option.getOrThrow(activation));
+      yield* LocalEngineTesting.onNotice(tab.engine, Option.getOrThrow(activation));
       yield* tab.session.sync(WS);
       yield* other.session.sync(WS);
       const a = yield* wire(tab);
@@ -74,15 +74,15 @@ test("a single leader catches up on takeover and followers poll only after healt
       const result = yield* Fiber.join(notice);
       const heartbeat = Option.getOrThrow(result);
       expect(heartbeat.store).toBe("sseHealth");
-      yield* LocalEngine.onNotice(b.engine, heartbeat);
-      yield* LocalEngine.tick(b.engine);
+      yield* LocalEngineTesting.onNotice(b.engine, heartbeat);
+      yield* LocalEngineTesting.tick(b.engine);
       const before = yield* Ref.get(b.pulls);
       expect(before).toBe(0);
       // Lose the nudge while the leader still holds the lock. The follower's periodic
       // pull must commit the missed row before any leadership change or reconnect.
       Fake.serverPut(server, "c-1", "Missed");
       yield* clock.advance(45_000);
-      yield* LocalEngine.tick(b.engine);
+      yield* LocalEngineTesting.tick(b.engine);
       const after = yield* Ref.get(b.pulls);
       expect(after).toBe(1);
       const storage = yield* a.engine.persistence.open(scope);
@@ -184,7 +184,7 @@ test("foreground and session boundaries release the lock and reconnect catches m
       const foreground = yield* Queue.unbounded<boolean>();
       yield* Ref.set(engine.push.foreground, false);
       yield* Effect.forkChild(
-        LocalEngine.background({
+        LocalEngineTesting.background({
           ...engine,
           coordination: { ...engine.coordination, foreground: Stream.fromQueue(foreground) },
         }),
@@ -218,11 +218,11 @@ test("a heartbeat without a lock cannot suppress fallback and cache notices neve
       const { engine } = yield* wire(tab);
       const database = databaseName(scope);
       const generation = yield* clock.now;
-      yield* LocalEngine.onNotice(engine, { database, store: "sseHealth", generation });
+      yield* LocalEngineTesting.onNotice(engine, { database, store: "sseHealth", generation });
       const live = yield* Push.live(engine, WS);
       expect(live).toBe(false);
       yield* clock.advance(45_000);
-      yield* LocalEngine.onNotice(engine, { database, store: "cache", generation: 1 });
+      yield* LocalEngineTesting.onNotice(engine, { database, store: "cache", generation: 1 });
       const health = yield* Ref.get(engine.push.health);
       expect(health.get(WS)).toBe(generation);
     }),
@@ -257,7 +257,7 @@ test("without Web Locks the visible tick pulls and never subscribes", () =>
       yield* tab.session.sync(WS);
       const { engine, opened, pulls } = yield* wire(tab);
       yield* Push.run(engine);
-      yield* LocalEngine.tick(engine);
+      yield* LocalEngineTesting.tick(engine);
       const count = yield* Ref.get(pulls);
       const connected = yield* Queue.size(opened);
       expect(count).toBe(1);
@@ -276,7 +276,7 @@ test("revocation wipes immediately and blocks a failed in-flight write after it 
       yield* Queue.take(opened);
       const sent = yield* Deferred.make<void>();
       const release = yield* Deferred.make<void>();
-      const store = LocalEngine.makeStore({
+      const store = LocalEngineTesting.makeStore({
         ...engine,
         remote: {
           ...engine.remote,
@@ -331,7 +331,7 @@ test("the newest tab leads and the older follower accepts only current health an
       yield* Effect.forkChild(
         Stream.runForEach(follower.engine.coordination.notices, (notice) =>
           Effect.andThen(
-            LocalEngine.onNotice(follower.engine, notice),
+            LocalEngineTesting.onNotice(follower.engine, notice),
             Queue.offer(notices, notice),
           ),
         ),
@@ -356,8 +356,8 @@ test("the newest tab leads and the older follower accepts only current health an
       yield* Queue.take(leader.opened);
       yield* observe("sseHealth");
       yield* Effect.forkChild(Push.run(follower.engine));
-      yield* LocalEngine.onNotice(follower.engine, { ...stale, store: "sseHealth" });
-      yield* LocalEngine.onNotice(follower.engine, { ...stale, store: "accessLost" });
+      yield* LocalEngineTesting.onNotice(follower.engine, { ...stale, store: "sseHealth" });
+      yield* LocalEngineTesting.onNotice(follower.engine, { ...stale, store: "accessLost" });
       const staleLive = yield* Push.live(follower.engine, WS);
       expect((yield* SubscriptionRef.get(follower.engine.status)).backfill).not.toBe("denied");
       expect(staleLive).toBe(false);
@@ -368,7 +368,7 @@ test("the newest tab leads and the older follower accepts only current health an
       yield* Ref.set(origin.online, false);
       yield* Queue.offer(leader.events, { _tag: "AccessLost" });
       yield* observe("accessLost");
-      yield* LocalEngine.tick(follower.engine);
+      yield* LocalEngineTesting.tick(follower.engine);
       expect((yield* SubscriptionRef.get(follower.engine.status)).backfill).toBe("denied");
       const write = yield* Effect.result(
         tab.store.write("contacts.create", { workspaceId: WS, payload: { name: "Denied" } }),
@@ -393,7 +393,11 @@ const withFailure = (tab: Tab, failure: "wipe" | "outbox"): Tab => {
       }),
     );
   const engine = { ...tab.engine, persistence: { ...persistence, open } };
-  return { engine, store: LocalEngine.makeStore(engine), session: LocalEngine.makeSession(engine) };
+  return {
+    engine,
+    store: LocalEngineTesting.makeStore(engine),
+    session: LocalEngineTesting.makeSession(engine),
+  };
 };
 
 for (const failure of ["wipe", "outbox"] as const) {
@@ -417,7 +421,7 @@ for (const failure of ["wipe", "outbox"] as const) {
         const second = yield* Fake.openTab(origin, server, clock);
         const broken = withFailure(second, failure);
         yield* broken.session.activate(USER);
-        yield* LocalEngine.tick(broken.engine);
+        yield* LocalEngineTesting.tick(broken.engine);
         const storage = yield* tab.engine.persistence.open(scope);
         const before = yield* storage.readCheckpoint;
         const pending = yield* storage.readOutbox;
@@ -430,7 +434,7 @@ for (const failure of ["wipe", "outbox"] as const) {
         yield* Ref.set(origin.online, false);
         const denied = yield* Effect.result(second.store.write("contacts.create", input));
         expect(denied).toMatchObject({ _tag: "Failure", failure: { _tag: "NotFound" } });
-        yield* LocalEngine.tick(second.engine);
+        yield* LocalEngineTesting.tick(second.engine);
         const head = yield* storage.readCheckpoint;
         const rows = yield* storage.readOutbox;
         expect(Option.isNone(head)).toBe(true);
@@ -465,9 +469,9 @@ test("an unreadable AccessLost marker blocks cache and drain until another tab r
       };
       yield* Ref.set(origin.online, false);
       server.up = false;
-      yield* LocalEngine.makeSession(unreadable).activate(USER);
+      yield* LocalEngineTesting.makeSession(unreadable).activate(USER);
       const read = yield* Effect.result(
-        LocalEngine.makeStore(unreadable).get({
+        LocalEngineTesting.makeStore(unreadable).get({
           collection: "contacts",
           workspaceId: WS,
           id: "c-1",
@@ -476,12 +480,12 @@ test("an unreadable AccessLost marker blocks cache and drain until another tab r
       expect(read).toMatchObject({ _tag: "Failure", failure: { _tag: "Offline" } });
       server.up = true;
       yield* Ref.set(origin.online, true);
-      yield* LocalEngine.tick(unreadable);
+      yield* LocalEngineTesting.tick(unreadable);
       expect(server.sent).toHaveLength(0);
       const checkpoint = yield* storage.readCheckpoint;
       expect(Option.isSome(checkpoint)).toBe(true);
       yield* other.session.activate(USER);
-      yield* LocalEngine.tick(other.engine);
+      yield* LocalEngineTesting.tick(other.engine);
       const head = yield* storage.readCheckpoint;
       const rows = yield* storage.readOutbox;
       expect(Option.isNone(head)).toBe(true);
@@ -514,9 +518,9 @@ for (const available of [true, false]) {
         yield* Queue.offer(leader.events, { _tag: "AccessLost" });
         yield* Queue.take(leader.closed);
         if (!available) {
-          yield* LocalEngine.makeSession(engine).activate(USER);
+          yield* LocalEngineTesting.makeSession(engine).activate(USER);
           yield* Ref.set(origin.available, true);
-          yield* LocalEngine.tick(engine);
+          yield* LocalEngineTesting.tick(engine);
         }
         const storage = yield* engine.persistence.open(scope);
         const head = yield* storage.readCheckpoint;
@@ -548,7 +552,7 @@ for (const method of ["get", "list"] as const) {
           keyValue: { ...tab.engine.keyValue, localPresence: () => Effect.succeedNone },
           remote: { ...tab.engine.remote, get: deny, list: deny },
         };
-        const store = LocalEngine.makeStore(engine);
+        const store = LocalEngineTesting.makeStore(engine);
         const result =
           method === "get"
             ? yield* Effect.result(
@@ -563,7 +567,7 @@ for (const method of ["get", "list"] as const) {
         expect(checkpoint).toEqual(Option.none());
         const rows = yield* storage.readOutbox;
         expect(rows[0]?.state).toMatchObject({ _tag: "Blocked", reason: "lostAccess" });
-        yield* LocalEngine.tick(tab.engine);
+        yield* LocalEngineTesting.tick(tab.engine);
         expect(server.sent).toHaveLength(0);
       }),
     ));
@@ -602,7 +606,7 @@ test("an unreadable marker after a commit does not erase the checkpoint", () =>
             }),
         },
       };
-      yield* LocalEngine.makeStore(engine).get({
+      yield* LocalEngineTesting.makeStore(engine).get({
         collection: "contacts",
         workspaceId: WS,
         id: "c-1",
@@ -629,7 +633,7 @@ for (const replacement of ["same user", "peer account"] as const) {
             yield* Deferred.await(release);
             return yield* peer ? UiError.signedOut : NotFound.make({ entity: "Workspace", id: WS });
           });
-          const store = LocalEngine.makeStore({
+          const store = LocalEngineTesting.makeStore({
             ...tab.engine,
             keyValue: { ...tab.engine.keyValue, localPresence: () => Effect.succeedNone },
             remote: { ...tab.engine.remote, get: fail, list: fail },
@@ -650,7 +654,7 @@ for (const replacement of ["same user", "peer account"] as const) {
             );
             yield* current.session.activate(userId);
             const activation = yield* Fiber.join(notice);
-            yield* LocalEngine.onNotice(tab.engine, Option.getOrThrow(activation));
+            yield* LocalEngineTesting.onNotice(tab.engine, Option.getOrThrow(activation));
           } else {
             yield* tab.session.signOut("discardUnsynced");
             yield* tab.session.activate(USER);
@@ -697,12 +701,12 @@ for (const status of [401, 404]) {
           const before = yield* storage.readCheckpoint;
           expect(Option.isSome(before)).toBe(true);
           const get = Effect.fn("test.currentDenial")(function* () {
-            if (deliver) yield* LocalEngine.onNotice(tab.engine, Option.getOrThrow(notice));
+            if (deliver) yield* LocalEngineTesting.onNotice(tab.engine, Option.getOrThrow(notice));
             return yield* status === 401
               ? UiError.signedOut
               : NotFound.make({ entity: "Workspace", id: WS });
           });
-          const store = LocalEngine.makeStore({
+          const store = LocalEngineTesting.makeStore({
             ...tab.engine,
             remote: { ...tab.engine.remote, get },
           });
@@ -727,7 +731,10 @@ test("a peer activation posted before a denial cannot re-enable offline edits wh
     Effect.gen(function* () {
       const { tab, origin, server, clock } = yield* setup();
       const get = () => Effect.fail(NotFound.make({ entity: "Workspace", id: WS }));
-      const store = LocalEngine.makeStore({ ...tab.engine, remote: { ...tab.engine.remote, get } });
+      const store = LocalEngineTesting.makeStore({
+        ...tab.engine,
+        remote: { ...tab.engine.remote, get },
+      });
       const deny = Effect.result(
         store.get({ collection: "contacts", workspaceId: WS, id: "c-1", policy: "networkFirst" }),
       );
@@ -748,9 +755,9 @@ test("a peer activation posted before a denial cannot re-enable offline edits wh
       expect(result._tag).toBe("Failure");
       const after = yield* storage.readCheckpoint;
       expect(after).toEqual(Option.none());
-      yield* LocalEngine.onNotice(tab.engine, Option.getOrThrow(notice));
+      yield* LocalEngineTesting.onNotice(tab.engine, Option.getOrThrow(notice));
       expect((yield* SubscriptionRef.get(tab.engine.status)).backfill).toBe("denied");
-      yield* LocalEngine.tick(tab.engine);
+      yield* LocalEngineTesting.tick(tab.engine);
       yield* tab.session.sync(WS);
       expect((yield* SubscriptionRef.get(tab.engine.status)).backfill).toBe("denied");
       yield* Ref.set(origin.online, false);
@@ -762,7 +769,7 @@ test("a peer activation posted before a denial cannot re-enable offline edits wh
       });
       yield* peer.session.activate(USER);
       const next = yield* Fiber.join(later);
-      yield* LocalEngine.onNotice(tab.engine, Option.getOrThrow(next));
+      yield* LocalEngineTesting.onNotice(tab.engine, Option.getOrThrow(next));
       expect((yield* SubscriptionRef.get(tab.engine.status)).backfill).not.toBe("denied");
       const edit = yield* tab.store.write("contacts.create", input);
       expect(edit._tag).toBe("Queued");
@@ -785,11 +792,13 @@ for (const mode of ["sync", "poll"] as const) {
         });
         const engine = { ...tab.engine, remote: { ...tab.engine.remote, get, changes } };
         const pull = yield* Effect.forkChild(
-          mode === "sync" ? LocalEngine.makeSession(engine).sync(WS) : LocalEngine.tick(engine),
+          mode === "sync"
+            ? LocalEngineTesting.makeSession(engine).sync(WS)
+            : LocalEngineTesting.tick(engine),
         );
         yield* Deferred.await(started);
         const first = yield* Effect.result(
-          LocalEngine.makeStore(engine).get({
+          LocalEngineTesting.makeStore(engine).get({
             collection: "contacts",
             workspaceId: WS,
             policy: "networkFirst",
@@ -815,7 +824,7 @@ for (const mode of ["sync", "poll"] as const) {
         expect(Option.isSome(before)).toBe(true);
         yield* Deferred.succeed(release, undefined);
         yield* Fiber.join(pull);
-        yield* LocalEngine.onNotice(tab.engine, Option.getOrThrow(activation));
+        yield* LocalEngineTesting.onNotice(tab.engine, Option.getOrThrow(activation));
         const after = yield* storage.readCheckpoint;
         const rows = yield* storage.readOutbox;
         expect(rows[0]?.state._tag).toBe("Queued");
@@ -842,7 +851,7 @@ for (const status of [401, 404]) {
                 status === 404 ? NotFound.make({ entity: "Workspace", id: WS }) : UiError.signedOut,
             } as const;
           });
-          const store = LocalEngine.makeStore({
+          const store = LocalEngineTesting.makeStore({
             ...tab.engine,
             remote: { ...tab.engine.remote, send },
           });
@@ -862,21 +871,21 @@ for (const status of [401, 404]) {
           const storage = yield* peer.engine.persistence.open(scope);
           const before = yield* storage.readCheckpoint;
           expect(Option.isSome(before)).toBe(true);
-          if (early) yield* LocalEngine.onNotice(tab.engine, activation);
+          if (early) yield* LocalEngineTesting.onNotice(tab.engine, activation);
           yield* Ref.set(origin.online, false);
           yield* peer.store.write("contacts.create", { workspaceId: WS, payload: { name: "New" } });
           const queued = yield* storage.readOutbox;
           expect(queued[0]?.state._tag).toBe("InFlight");
           yield* Deferred.succeed(release, undefined);
           yield* Fiber.join(old);
-          if (!early) yield* LocalEngine.onNotice(tab.engine, activation);
+          if (!early) yield* LocalEngineTesting.onNotice(tab.engine, activation);
           const after = yield* storage.readCheckpoint;
           const rows = yield* storage.readOutbox;
           expect(after).toEqual(before);
           expect(rows[1]?.state._tag).toBe("Queued");
           expect(rows[0]?.state._tag).toBe("Queued");
           yield* Ref.set(origin.online, true);
-          yield* LocalEngine.tick(peer.engine);
+          yield* LocalEngineTesting.tick(peer.engine);
           const remaining = yield* storage.readOutbox;
           expect(remaining).toEqual([]);
           expect(server.sent[0]?.requestKey).toBe(queued[0]?.requestKey);
@@ -911,7 +920,7 @@ for (const status of [401, 404]) {
         });
         const engine = { ...tab.engine, remote: { ...tab.engine.remote, send } };
         const req = yield* Effect.forkChild(
-          LocalEngine.makeStore(engine).write("contacts.create", {
+          LocalEngineTesting.makeStore(engine).write("contacts.create", {
             workspaceId: WS,
             payload: { name: "Edit" },
           }),
@@ -922,7 +931,7 @@ for (const status of [401, 404]) {
           { wait: true },
           Effect.gen(function* () {
             const applying = yield* Effect.forkIn(
-              LocalEngine.onNotice(engine, Option.getOrThrow(activation)),
+              LocalEngineTesting.onNotice(engine, Option.getOrThrow(activation)),
               engine.fibers,
               { startImmediately: true },
             );
@@ -969,7 +978,7 @@ for (const status of [401, 404]) {
           persistence: { ...tab.engine.persistence, open: () => Effect.succeed(delayed) },
         };
         const req = yield* Effect.forkChild(
-          LocalEngine.makeStore(engine).write("contacts.create", {
+          LocalEngineTesting.makeStore(engine).write("contacts.create", {
             workspaceId: WS,
             payload: { name: "Edit" },
           }),
@@ -1034,14 +1043,14 @@ for (const status of [401, 404]) {
           persistence: { ...tab.engine.persistence, open: () => Effect.succeed(delayed) },
         };
         const req = yield* Effect.forkChild(
-          LocalEngine.makeStore(engine).write("contacts.create", {
+          LocalEngineTesting.makeStore(engine).write("contacts.create", {
             workspaceId: WS,
             payload: { name: "Edit" },
           }),
         );
         yield* Deferred.await(started);
         const applying = yield* Effect.forkChild(
-          LocalEngine.onNotice(engine, Option.getOrThrow(activation)),
+          LocalEngineTesting.onNotice(engine, Option.getOrThrow(activation)),
         );
         yield* Deferred.await(resuming);
         yield* Deferred.succeed(release, undefined);
@@ -1087,7 +1096,7 @@ test("unsent create drains when the session resumes after 23h", () =>
         persistence: { ...tab.engine.persistence, open: () => Effect.succeed(delayed) },
       };
       const req = yield* Effect.forkChild(
-        LocalEngine.makeStore(engine).write("contacts.create", {
+        LocalEngineTesting.makeStore(engine).write("contacts.create", {
           workspaceId: WS,
           payload: { name: "Edit" },
         }),
@@ -1104,7 +1113,7 @@ test("unsent create drains when the session resumes after 23h", () =>
       expect(before[0]?.state._tag).toBe("Queued");
       yield* clock.advance(23 * 60 * 60 * 1000);
       yield* tab.session.activate(USER);
-      yield* LocalEngine.drainAll(tab.engine);
+      yield* LocalEngineTesting.drainAll(tab.engine);
       const after = yield* storage.readOutbox;
       expect(server.sent).toHaveLength(1);
       expect(server.sent[0]?.requestKey).toBe(before[0]?.requestKey);
@@ -1120,7 +1129,7 @@ test("a delayed feed page cannot replace a peer denial with incomplete coverage"
       const denied = yield* Deferred.make<void>();
       yield* Effect.forkChild(
         Stream.runForEach(tab.engine.coordination.notices, (notice) =>
-          LocalEngine.onNotice(tab.engine, notice).pipe(
+          LocalEngineTesting.onNotice(tab.engine, notice).pipe(
             Effect.andThen(
               notice.store === "accessLost" ? Deferred.succeed(denied, undefined) : Effect.void,
             ),
@@ -1130,7 +1139,7 @@ test("a delayed feed page cannot replace a peer denial with incomplete coverage"
       );
       yield* peer.session.activate(USER);
       yield* tab.session.sync(WS);
-      const leader = LocalEngine.makeSession({
+      const leader = LocalEngineTesting.makeSession({
         ...peer.engine,
         remote: {
           ...peer.engine.remote,
@@ -1146,9 +1155,9 @@ test("a delayed feed page cannot replace a peer denial with incomplete coverage"
             Effect.tap(() => Deferred.await(denied)),
           ),
       };
-      yield* LocalEngine.tick({ ...tab.engine, remote });
+      yield* LocalEngineTesting.tick({ ...tab.engine, remote });
       expect((yield* SubscriptionRef.get(tab.engine.status)).backfill).toBe("denied");
-      yield* LocalEngine.tick(tab.engine);
+      yield* LocalEngineTesting.tick(tab.engine);
       expect((yield* SubscriptionRef.get(tab.engine.status)).backfill).toBe("denied");
     }),
   ));

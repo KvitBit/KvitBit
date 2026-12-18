@@ -41,7 +41,6 @@ import {
   type ListReply,
   LocalClock,
   LocalCoordination,
-  LocalEngine,
   LocalMemory,
   LocalPersistence,
   type LocalPersistenceShape,
@@ -51,18 +50,20 @@ import {
   type Reply,
   type SendResult,
   type StoreNotice,
-  type TestClock,
 } from "../../packages/ui-port/src/local";
 import { Backfill } from "../../packages/ui-port/src/local/engine/backfill";
 import {
   Fake,
+  LocalEngineTesting,
+  clock as makeTestClock,
   remoteOf,
   setup,
   makeServer as supportServer,
+  type TestClock,
   USER,
   WS,
   WS2,
-} from "../../packages/ui-port/test/local/support";
+} from "../../packages/ui-port/src/testing";
 import { ToolchainServicesLive } from "../toolchain/toolchain";
 import {
   bool,
@@ -126,9 +127,9 @@ interface DropGate {
 
 interface Tab {
   readonly name: TabName;
-  readonly engine: Effect.Success<typeof LocalEngine.makeEngine>;
-  readonly store: ReturnType<typeof LocalEngine.makeStore>;
-  readonly session: ReturnType<typeof LocalEngine.makeSession>;
+  readonly engine: Effect.Success<typeof LocalEngineTesting.makeEngine>;
+  readonly store: ReturnType<typeof LocalEngineTesting.makeStore>;
+  readonly session: ReturnType<typeof LocalEngineTesting.makeSession>;
   readonly scope: Scope.Closeable;
   readonly calls: Queue.Queue<Call>;
   /** Notices other tabs published through the origin, delivered at the model's Hear. */
@@ -306,7 +307,7 @@ const makeTab = (world: World, name: TabName, clock: TestClock) =>
       Layer.succeed(LocalRemote, remote),
     );
     const scope = yield* Scope.make();
-    const engine = yield* LocalEngine.makeEngine.pipe(
+    const engine = yield* LocalEngineTesting.makeEngine.pipe(
       Effect.provide(layer),
       Effect.provideService(Scope.Scope, scope),
     );
@@ -319,8 +320,8 @@ const makeTab = (world: World, name: TabName, clock: TestClock) =>
     const tab: Tab = {
       name,
       engine,
-      store: LocalEngine.makeStore(engine),
-      session: LocalEngine.makeSession(engine),
+      store: LocalEngineTesting.makeStore(engine),
+      session: LocalEngineTesting.makeSession(engine),
       scope,
       calls,
       inbox,
@@ -343,7 +344,7 @@ const makeWorld = Effect.gen(function* () {
   );
   // writes queue and drain only when the model sends them
   yield* Ref.set(origin.online, false);
-  const clock = yield* LocalMemory.clock(T0);
+  const clock = yield* makeTestClock(T0);
   const world: World = {
     origin,
     server: { clock: 0, feed: [], forgot: { at: 0, below: 0 }, lostAt: 0 },
@@ -433,7 +434,7 @@ const enqueue = (world: World, tab: Tab) =>
 
 const drainSend = (world: World, tab: Tab) =>
   Effect.gen(function* () {
-    world.drain = yield* Effect.forkChild(LocalEngine.drainAll(tab.engine));
+    world.drain = yield* Effect.forkChild(LocalEngineTesting.drainAll(tab.engine));
     yield* settleDrain(world);
   });
 
@@ -492,7 +493,7 @@ const hear = (tab: Tab) =>
       Arr.findLast(notices, (notice) => SESSION_NOTICES.has(notice.store)),
       {
         onNone: () => diverged(`tab ${tab.name} heard no session notice`),
-        onSome: (notice) => LocalEngine.onNotice(tab.engine, notice),
+        onSome: (notice) => LocalEngineTesting.onNotice(tab.engine, notice),
       },
     ),
   );
@@ -759,7 +760,7 @@ for (const event of ["edit", "delete", "expire"] as const) {
             });
             const remote = tab.engine.remote;
             const during = phase === "during" ? change : Effect.void;
-            const store = LocalEngine.makeStore({
+            const store = LocalEngineTesting.makeStore({
               ...tab.engine,
               remote: {
                 ...remote,
@@ -815,14 +816,14 @@ for (const kind of ["list", "get"] as const) {
         const storage = yield* tab.engine.persistence.open(SCOPE);
         yield* storage.commitCache(CachePlanner.planRecord("contacts", "other", 1, {}, 0));
         const remote = tab.engine.remote;
-        const denied = LocalEngine.makeSession({
+        const denied = LocalEngineTesting.makeSession({
           ...tab.engine,
           remote: {
             ...remote,
             changes: () => Effect.fail(NotFound.make({ entity: "Workspace", id: WS })),
           },
         });
-        const store = LocalEngine.makeStore({
+        const store = LocalEngineTesting.makeStore({
           ...tab.engine,
           remote: {
             ...remote,
@@ -855,7 +856,7 @@ for (const kind of ["create", "conflict"] as const) {
         // Let activation finish its initial drain before opening the workspace.
         yield* quiesce;
         const remote = tab.engine.remote;
-        const denied = LocalEngine.makeSession({
+        const denied = LocalEngineTesting.makeSession({
           ...tab.engine,
           remote: {
             ...remote,
@@ -871,7 +872,7 @@ for (const kind of ["create", "conflict"] as const) {
               }),
             ),
           );
-        const store = LocalEngine.makeStore({
+        const store = LocalEngineTesting.makeStore({
           ...tab.engine,
           remote: {
             ...remote,
@@ -922,7 +923,7 @@ for (const path of ["recovery401", "recovery404", "direct404"] as const) {
         Fake.serverPut(server, X, "newer");
         const denied = NotFound.make({ entity: "Workspace", id: WS });
         const remote = tab.engine.remote;
-        const store = LocalEngine.makeStore({
+        const store = LocalEngineTesting.makeStore({
           ...tab.engine,
           remote: {
             ...remote,
@@ -963,7 +964,7 @@ test("lookup reply after workspace revocation is neither returned nor stored", a
       yield* quiesce;
       yield* tab.session.sync(WS);
       const remote = tab.engine.remote;
-      const revoked = LocalEngine.makeSession({
+      const revoked = LocalEngineTesting.makeSession({
         ...tab.engine,
         remote: {
           ...remote,
@@ -971,7 +972,7 @@ test("lookup reply after workspace revocation is neither returned nor stored", a
         },
       });
       const denied = { _tag: "Denied" } as const;
-      const store = LocalEngine.makeStore({
+      const store = LocalEngineTesting.makeStore({
         ...tab.engine,
         remote: {
           ...remote,
@@ -1033,9 +1034,9 @@ const pushWorld = Effect.gen(function* () {
     };
     yield* Ref.set(engine.push.foreground, false);
     yield* Ref.set(engine.active, new Set([WS]));
-    yield* Effect.forkScoped(LocalEngine.background(engine));
+    yield* Effect.forkScoped(LocalEngineTesting.background(engine));
     yield* quiesce;
-    return { events, visible, store: LocalEngine.makeStore(engine), engine };
+    return { events, visible, store: LocalEngineTesting.makeStore(engine), engine };
   });
   const a = yield* open("a", tab);
   const b = yield* open("b", other);
@@ -1197,7 +1198,7 @@ for (const event of ["delete", "edit", "expire"] as const) {
                   : Effect.succeed(emptyList),
             },
           };
-          yield* LocalEngine.makeSession(engine).sync(WS);
+          yield* LocalEngineTesting.makeSession(engine).sync(WS);
           const change = Effect.suspend(() => {
             if (event === "expire") return tab.session.onSessionLost;
             return storage.commitCache(

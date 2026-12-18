@@ -8,19 +8,21 @@ import * as Str from "effect/String";
 
 import {
   auditTheme,
-  decodeMaterialTheme,
-  extendedScheme,
-  fileWarningText,
-  Hct,
-  type MaterialThemeJson,
-  parseMaterialThemeFile,
-  type RoleMap,
-  resolveMaterialTheme,
   resolvePreset,
   resolveSource,
   rgbFromHex,
   SCHEME_VARIANTS,
 } from "../../src/theme";
+import { Hct } from "../../src/theme/color/hct";
+import { extendedScheme } from "../../src/theme/extended";
+import {
+  decodeMaterialTheme,
+  fileWarningText,
+  type MaterialThemeJson,
+  parseMaterialThemeFile,
+  resolveMaterialTheme,
+} from "../../src/theme/material-theme-json";
+import type { RoleMap } from "../../src/theme/scheme";
 
 const encodeJson = Fn.flow(
   Schema.encodeUnknownEffect(Schema.fromJsonString(Schema.Unknown)),

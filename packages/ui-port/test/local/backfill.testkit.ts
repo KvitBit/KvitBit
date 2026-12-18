@@ -10,13 +10,13 @@ import { UiError } from "../../src/api/errors";
 import {
   CachePlanner,
   KeyValue,
-  LocalEngine,
   LocalPersistence,
   type LocalPersistenceShape,
   type LocalRemoteShape,
   StorageQuota,
 } from "../../src/local";
 import type { Engine } from "../../src/local/engine/context";
+import { LocalEngineTesting } from "../../src/local/engine/layer";
 import { Tracking } from "../../src/local/engine/tracking";
 import { Fake, setup, USER, WS } from "./support";
 
@@ -53,7 +53,7 @@ const draft = (id: string) => ({
 });
 const documentId = (n: number) => `0193a000-0000-7000-8000-00000000010${n}`;
 
-const waitFor = (session: ReturnType<typeof LocalEngine.makeSession>, state: string) =>
+const waitFor = (session: ReturnType<typeof LocalEngineTesting.makeSession>, state: string) =>
   session.status.pipe(
     Stream.filter((status) => status.backfill === state),
     Stream.runHead,
@@ -86,7 +86,7 @@ const lookupQuota = Effect.fn("Test.lookupQuota")(function* (engine: Engine) {
       ),
   };
   const denied = { _tag: "Denied" } as const;
-  const store = LocalEngine.makeStore({
+  const store = LocalEngineTesting.makeStore({
     ...engine,
     persistence,
     remote: {
@@ -104,7 +104,7 @@ const lookupQuota = Effect.fn("Test.lookupQuota")(function* (engine: Engine) {
   });
   const request = { workspaceId: WS, kind: "templates" } as const;
   const denial = yield* Effect.flip(store.lookup({ ...request, policy: "serverOnly" }));
-  const offline = yield* Effect.flip(LocalEngine.makeStore(engine).lookup(request));
+  const offline = yield* Effect.flip(LocalEngineTesting.makeStore(engine).lookup(request));
   const checkpoint = yield* storage.readCheckpoint;
   return {
     denial: denial._tag,
@@ -166,7 +166,7 @@ export const olderDetails = Effect.fn("Test.olderDetails")(function* (
   };
   yield* Effect.gen(function* () {
     const persistence = yield* LocalPersistence;
-    const initial = LocalEngine.makeSession({ ...tab.engine, persistence, remote });
+    const initial = LocalEngineTesting.makeSession({ ...tab.engine, persistence, remote });
     yield* initial.sync(WS);
     yield* waitFor(initial, "interrupted");
   }).pipe(Effect.provide(adapter));
@@ -175,15 +175,15 @@ export const olderDetails = Effect.fn("Test.olderDetails")(function* (
     yield* Ref.set(network, { online: true, interrupt: false });
     const next = yield* Fake.openTab(origin, server, clock);
     const engine = { ...next.engine, persistence, remote };
-    const session = LocalEngine.makeSession(engine);
+    const session = LocalEngineTesting.makeSession(engine);
     yield* session.activate(USER);
     yield* session.sync(WS);
-    yield* LocalEngine.tick(engine);
+    yield* LocalEngineTesting.tick(engine);
     yield* waitFor(session, "complete");
     const quota = yield* lookupQuota(engine);
 
     yield* Ref.set(network, { online: false, interrupt: false });
-    const store = LocalEngine.makeStore(engine);
+    const store = LocalEngineTesting.makeStore(engine);
     const first = yield* store.list({
       workspaceId: WS,
       collection: "expenses",

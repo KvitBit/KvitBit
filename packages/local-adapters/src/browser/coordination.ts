@@ -19,6 +19,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import { readBrowser } from "./browser";
+import type { BrowserNamespace } from "./namespace";
 
 /** The `navigator.locks.request` overload the drainer uses. */
 export interface LockRequester {
@@ -52,17 +53,17 @@ export interface CoordinationEnvironment {
   readonly connectivity: ConnectivityTarget | undefined;
 }
 
-export const NOTICE_CHANNEL = "kvitbit-web:store-notices";
-
 /** The browser's own objects, read on each access (getters), so a throw reaches `readBrowser`. */
-export const browserCoordinationEnvironment = (): CoordinationEnvironment => ({
+export const browserCoordinationEnvironment = (
+  namespace: BrowserNamespace,
+): CoordinationEnvironment => ({
   get locks() {
     const navigator: Navigator | undefined = globalThis.navigator;
     return navigator?.locks;
   },
   get channel() {
     const Channel: typeof BroadcastChannel | undefined = globalThis.BroadcastChannel;
-    return Channel === undefined ? undefined : () => new Channel(NOTICE_CHANNEL);
+    return Channel === undefined ? undefined : () => new Channel(namespace.noticeChannel);
   },
   onLine: () => {
     const navigator: Navigator | undefined = globalThis.navigator;
@@ -146,7 +147,7 @@ const holding =
       : Effect.succeed(outcome);
 
 const withLockOn =
-  (locks: LockRequester) =>
+  (locks: LockRequester, namespace: BrowserNamespace) =>
   <A, E, R>(
     database: string,
     options: { readonly wait: boolean },
@@ -155,7 +156,7 @@ const withLockOn =
     Effect.suspend(() => {
       const held: Held = { release: null, finished: false };
       return Effect.uninterruptibleMask((restore) =>
-        restore(acquire(locks, database, options.wait, held)).pipe(
+        restore(acquire(locks, namespace.lockName(database), options.wait, held)).pipe(
           Effect.flatMap(holding(restore(effect))),
           Effect.ensuring(releaseHeld(held)),
         ),
@@ -214,6 +215,7 @@ const reconnectsFrom = (target: ConnectivityTarget): Stream.Stream<void> =>
   );
 
 const make = Effect.fn("LocalCoordination.browser")(function* (
+  namespace: BrowserNamespace,
   environment: CoordinationEnvironment,
 ) {
   // A throwing Web Locks or BroadcastChannel degrades to the missing-capability path.
@@ -222,7 +224,7 @@ const make = Effect.fn("LocalCoordination.browser")(function* (
   const connectivity = yield* readBrowser(() => environment.connectivity);
   const notices = yield* noticeBoard(channel);
   const coordination: LocalCoordinationShape = {
-    ...locking(locks),
+    ...locking(locks, namespace),
     ...notices,
     online: Effect.map(
       readBrowser(() => environment.onLine()),
@@ -236,10 +238,11 @@ const make = Effect.fn("LocalCoordination.browser")(function* (
 
 const locking = (
   locks: LockRequester | undefined,
+  namespace: BrowserNamespace,
 ): Pick<LocalCoordinationShape, "locksAvailable" | "withLock"> =>
   locks === undefined
     ? { locksAvailable: false, withLock: () => Effect.succeed({ _tag: "Unsupported" }) }
-    : { locksAvailable: true, withLock: withLockOn(locks) };
+    : { locksAvailable: true, withLock: withLockOn(locks, namespace) };
 
 /** One channel per layer, closed with it; posting on a closed channel is dropped. */
 const noticeBoard = Effect.fn("LocalCoordination.notices")(function* (
@@ -273,7 +276,13 @@ const reconnectsOf = (target: ConnectivityTarget | undefined): Stream.Stream<voi
   target === undefined ? Stream.empty : reconnectsFrom(target);
 
 /** `LocalCoordination` over the given (default: the browser's) Web Locks and channel. */
-export const layer = (environment?: CoordinationEnvironment): Layer.Layer<LocalCoordination> =>
+export const coordinationLayer = ({
+  namespace,
+  environment,
+}: {
+  readonly namespace: BrowserNamespace;
+  readonly environment?: CoordinationEnvironment | undefined;
+}): Layer.Layer<LocalCoordination> =>
   Layer.effect(LocalCoordination)(
-    Effect.suspend(() => make(environment ?? browserCoordinationEnvironment())),
+    Effect.suspend(() => make(namespace, environment ?? browserCoordinationEnvironment(namespace))),
   );

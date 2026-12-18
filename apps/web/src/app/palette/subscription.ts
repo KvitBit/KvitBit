@@ -8,13 +8,12 @@ import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 
 import { matchesShortcut } from "../../ui/sdk";
+import { browserPlatform } from "../browser";
 import { Message, type Model } from "../root";
 
 const applePlatform = /Mac|iPhone|iPad|iPod/i;
 
-const isApplePlatform = (): boolean =>
-  globalThis.navigator !== undefined &&
-  applePlatform.test(navigator.platform || navigator.userAgent);
+const isApplePlatform = (): boolean => applePlatform.test(browserPlatform());
 
 export const paletteShortcut = Subscription.make(
   "command-palette",

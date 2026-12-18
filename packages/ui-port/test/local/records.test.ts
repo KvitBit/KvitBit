@@ -7,7 +7,8 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Ref from "effect/Ref";
 import type * as Schema from "effect/Schema";
-import { LocalEngine, type Reply, type ScopeStorage, touchedAggregates } from "../../src/local";
+import { type Reply, type ScopeStorage, touchedAggregates } from "../../src/local";
+import { LocalEngineTesting } from "../../src/testing";
 import { Fake, run, setup, USER, WS, WS2 } from "./support";
 
 const scope = { _tag: "Workspace", workspaceId: WS } as const;
@@ -53,9 +54,9 @@ test("restart preserves a price edit behind its create and a lost reply reuses t
       expect(pendingRows).toHaveLength(2);
       server.next.push({ _tag: "Network" }, ok("item", 4), stale);
       yield* Ref.set(origin.online, true);
-      yield* LocalEngine.drainAll(restored.engine);
+      yield* LocalEngineTesting.drainAll(restored.engine);
       yield* clock.advance(60000);
-      yield* LocalEngine.drainAll(restored.engine);
+      yield* LocalEngineTesting.drainAll(restored.engine);
       expect(Arr.map(server.sent, (row) => row.kind)).toEqual([
         "priceList.create",
         "priceList.create",
@@ -95,7 +96,7 @@ test("expense edits preserve user input on conflict until explicit retry", async
       });
       server.next.push(ok("expense", 5), stale);
       yield* Ref.set(origin.online, true);
-      yield* LocalEngine.drainAll(tab.engine);
+      yield* LocalEngineTesting.drainAll(tab.engine);
       const [edit] = yield* tab.store.outbox(scope);
       expect(edit).toMatchObject({
         aggregate: "expense:expense",
@@ -105,7 +106,7 @@ test("expense edits preserve user input on conflict until explicit retry", async
       });
       server.next.push(ok("expense", 7));
       if (edit !== undefined) yield* tab.store.resolve(scope, edit.id, 6);
-      yield* LocalEngine.drainAll(tab.engine);
+      yield* LocalEngineTesting.drainAll(tab.engine);
       expect(server.sent.at(-1)?.expectedRevision).toBe(6);
       if (edit === undefined) return yield* Effect.die("expected expense edit");
       const acknowledged = yield* tab.store.confirmation(scope, edit.id);
@@ -207,8 +208,8 @@ for (const price of [true, false]) {
           stale,
         );
         yield* Ref.set(origin.online, true);
-        yield* LocalEngine.drainAll(peer.engine);
-        yield* LocalEngine.drainAll(peer.engine);
+        yield* LocalEngineTesting.drainAll(peer.engine);
+        yield* LocalEngineTesting.drainAll(peer.engine);
         const expired = yield* tab.store.confirmation(scope, created.intent.id);
         expect(expired).toBeNull();
         const after = yield* tab.store.confirmation(scope, edited.intent.id);
@@ -242,7 +243,7 @@ for (const stage of ["backoff", "confirmed", "evicted before admission"] as cons
         const pending = { pendingIntentId: createIntentId };
         const replay = Effect.gen(function* () {
           yield* Ref.set(origin.online, true);
-          yield* LocalEngine.drainAll(tab.engine);
+          yield* LocalEngineTesting.drainAll(tab.engine);
           yield* Ref.set(origin.online, false);
         });
         server.next.push(ok("record", 1));
@@ -307,7 +308,7 @@ test("offline activation leaves unsent creates eligible after a day without conn
       yield* tab.store.write("priceList.create", { workspaceId: WS, payload: item("offline") });
       const restored = yield* Fake.openTab(origin, server, clock);
       yield* restored.session.activate(USER);
-      yield* LocalEngine.drainAll(restored.engine);
+      yield* LocalEngineTesting.drainAll(restored.engine);
       const rows = yield* restored.store.outbox(scope);
       expect(rows).toHaveLength(2);
       for (const row of rows) {
@@ -318,7 +319,7 @@ test("offline activation leaves unsent creates eligible after a day without conn
       server.up = true;
       server.next.push(ok("expense", 1), ok("item", 1));
       yield* Ref.set(origin.online, true);
-      yield* LocalEngine.drainAll(restored.engine);
+      yield* LocalEngineTesting.drainAll(restored.engine);
       expect(Arr.map(server.sent, (row) => row.requestKey)).toEqual(
         Arr.map(rows, (row) => row.requestKey),
       );
@@ -366,7 +367,7 @@ test.each(["expenses.record", "priceList.create"] as const)(
           persistence: { ...restored.engine.persistence, open: () => Effect.succeed(delayed) },
         };
         yield* Ref.set(online, true);
-        yield* LocalEngine.makeSession(engine).activate(USER);
+        yield* LocalEngineTesting.makeSession(engine).activate(USER);
         yield* Deferred.await(picked);
         server.up = false;
         yield* Ref.set(online, false);
@@ -379,7 +380,7 @@ test.each(["expenses.record", "priceList.create"] as const)(
         server.up = true;
         server.next.push(ok("record", 1));
         yield* Ref.set(online, true);
-        yield* LocalEngine.drainAll(engine);
+        yield* LocalEngineTesting.drainAll(engine);
         expect(Arr.map(server.sent, (sent) => sent.requestKey)).toEqual(
           Arr.map(queued, (entry) => entry.requestKey),
         );
@@ -399,14 +400,14 @@ test("cancelling an offline retry preserves the replay cutoff of a lost reply", 
       expect(original?.attempts).toBe(1);
       yield* clock.advance(60000);
       const connected = yield* Ref.make(true);
-      yield* LocalEngine.drainAll({
+      yield* LocalEngineTesting.drainAll({
         ...tab.engine,
         coordination: { ...tab.engine.coordination, online: Ref.getAndSet(connected, false) },
       });
       const [cancelled] = yield* tab.store.outbox(scope);
       expect(cancelled).toEqual(original);
       yield* clock.advance(24 * 60 * 60 * 1000);
-      yield* LocalEngine.drainAll(tab.engine);
+      yield* LocalEngineTesting.drainAll(tab.engine);
       const [expired] = yield* tab.store.outbox(scope);
       expect(expired?.state._tag).toBe("Unconfirmed");
       expect(server.sent).toHaveLength(1);
@@ -436,9 +437,9 @@ test.each(["discardUnsynced", "sessionLost"] as const)(
           ...tab.engine,
           coordination: { ...tab.engine.coordination, online },
         };
-        const draining = yield* Effect.forkChild(LocalEngine.drainAll(engine));
+        const draining = yield* Effect.forkChild(LocalEngineTesting.drainAll(engine));
         yield* Deferred.await(probing);
-        const session = LocalEngine.makeSession(engine);
+        const session = LocalEngineTesting.makeSession(engine);
         if (action === "sessionLost") yield* session.onSessionLost;
         else yield* session.signOut(action);
         yield* Deferred.succeed(release, undefined);
@@ -452,7 +453,7 @@ test.each(["discardUnsynced", "sessionLost"] as const)(
         yield* clock.advance(24 * 60 * 60 * 1000);
         server.next.push(ok("expense", 1));
         yield* session.activate(USER);
-        yield* LocalEngine.drainAll(engine);
+        yield* LocalEngineTesting.drainAll(engine);
         expect(server.sent).toHaveLength(1);
         expect(server.sent[0]?.requestKey).toBe(paused?.requestKey);
         const remaining = yield* storage.readOutbox;

@@ -1,6 +1,6 @@
 /**
  * IndexedDB failures mapped onto the ui-port storage errors (ADR-0014 placement: no DOM error
- * type leaves `apps/mobile/src/local`). `ConnectionLost` stays inside `idb/`: the connection turns
+ * type leaves `@kvitbit/local-adapters`). `ConnectionLost` stays inside `idb/`: the connection turns
  * it into a reopen, and into `StorageUnavailable` once the reopens run out.
  */
 

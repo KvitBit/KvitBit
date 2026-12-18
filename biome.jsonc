@@ -248,6 +248,27 @@
       ]
     },
     {
+      "path": "./lint/no-ui-port-testing-in-prod.grit",
+      "resolutionKind": "config",
+      "includes": [
+        "{apps,packages,infra}/*/src/**",
+        "apps/mobile/app/**",
+        "src/**",
+        "!**/{test,tests,testing,__tests__,__fixtures__,generated}/**",
+        "!**/*.{test,spec,test-utils}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"
+      ]
+    },
+    {
+      "path": "./lint/no-app-browser-globals.grit",
+      "resolutionKind": "config",
+      "includes": [
+        "apps/web/src/app/**",
+        "!apps/web/src/app/browser.ts",
+        // WebAuthn calls navigator.credentials.{get,create} directly as a browser credential SDK.
+        "!apps/web/src/app/webauthn.ts"
+      ]
+    },
+    {
       "path": "./lint/no-throw-in-effect-modules.grit",
       "resolutionKind": "config",
       "includes": [
@@ -725,6 +746,10 @@
                     "message": "The local adapter (IndexedDB, Web Locks, KeyValue, coordination) stays inside apps/web/src/local; import the ports from @kvitbit/ui-port/local (ADR-0014)."
                   },
                   {
+                    "group": ["@kvitbit/local-adapters", "@kvitbit/local-adapters/**"],
+                    "message": "Only composition roots and apps/web/src/local use @kvitbit/local-adapters; import the ports from @kvitbit/ui-port/local (ADR-0014)."
+                  },
+                  {
                     "group": ["effect/http", "effect/http/**"],
                     "message": "Raw HTTP belongs to apps/web/src/local and the composition roots (ADR-0014)."
                   },
@@ -805,6 +830,10 @@
                     "message": "The local adapter (IndexedDB, Web Locks, KeyValue, coordination) stays inside apps/web/src/local; import the ports from @kvitbit/ui-port/local (ADR-0014)."
                   },
                   {
+                    "group": ["@kvitbit/local-adapters", "@kvitbit/local-adapters/**"],
+                    "message": "Only composition roots and apps/web/src/local use @kvitbit/local-adapters; import the ports from @kvitbit/ui-port/local (ADR-0014)."
+                  },
+                  {
                     "group": ["effect/http", "effect/http/**"],
                     "message": "Raw HTTP belongs to apps/web/src/local and the composition roots (ADR-0014)."
                   },
@@ -857,6 +886,10 @@
                   {
                     "group": ["effect/http", "effect/http/**"],
                     "message": "Raw HTTP belongs to apps/web/src/local and the composition roots (ADR-0014)."
+                  },
+                  {
+                    "group": ["@kvitbit/local-adapters", "@kvitbit/local-adapters/**"],
+                    "message": "The ui-port local engine must never depend on @kvitbit/local-adapters (ADR-0014)."
                   }
                 ]
               }
@@ -969,7 +1002,7 @@
     },
     // Keep the cookie mirror synchronous for browsers without Cookie Store.
     {
-      "includes": ["apps/web/src/app/prefs.ts"],
+      "includes": ["apps/web/src/app/browser.ts"],
       "linter": { "rules": { "suspicious": { "noDocumentCookie": "off" } } }
     },
     // Feedback captures rendered text, including CSS transforms and layout-dependent whitespace.
@@ -1071,6 +1104,10 @@
                   {
                     "group": ["../**/local", "../**/local/**", "./**/local", "./**/local/**"],
                     "message": "The mobile local adapter stays inside apps/mobile/src/local; import the ports from @kvitbit/ui-port/local (ADR-0014)."
+                  },
+                  {
+                    "group": ["@kvitbit/local-adapters", "@kvitbit/local-adapters/**"],
+                    "message": "Only composition roots and apps/mobile/src/local use @kvitbit/local-adapters; mobile features use LocalStore (ADR-0014)."
                   }
                 ]
               }

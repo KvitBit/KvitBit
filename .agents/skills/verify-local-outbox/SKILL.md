@@ -381,7 +381,7 @@ The harness runs two tabs on one `LocalMemory` origin, offline, against a fake s
   - The replay runs with Web Locks available; no `locksAvailable: false` mode is tested.
   - `sessionLost` runs in the model only on an unpaused tab, which bounds it. The product's `onSessionLost` has no permit and no paused check. A repeat on a paused tab stamps nothing new and sweeps as a paused tab's tick does. It also posts another `session` notice, which the model does not explore.
   - `signOut` marks a boundary even with no user; the model's `SignOut` needs a user. A user-less tab ignoring older notices changes no database.
-  - The web adapter carries `epoch` across the BroadcastChannel (`apps/web/src/local/coordination.ts`). That file is outside the covered files; `apps/web/test/local/coordination.test.ts` unit-tests it.
+  - The browser adapter (`@kvitbit/local-adapters`, `packages/local-adapters/src/browser/coordination.ts`) carries `epoch` across the BroadcastChannel. That file is outside the covered files; `apps/web/test/local/coordination.test.ts` unit-tests it.
   - A long shared-device session does not sweep the user's earlier stamped outbox: `tick` sweeps only when paused or user-less. The next sign-in, loss or paused tick sweeps it.
   - Writes create contacts only; each intent is its own aggregate. Day-sized ticks; hours within a day are not modelled.
   - The replay keeps the origin offline and answers each send at once, so it checks no in-flight reply across a session change (LocalCache does).

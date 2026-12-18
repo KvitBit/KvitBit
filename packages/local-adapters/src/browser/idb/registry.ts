@@ -1,7 +1,7 @@
 /**
  * Scope database names for browsers without `indexedDB.databases()`, so the sign-out and
  * other-user wipes (ADR-0014 invariant 5) still find every database. The registry holds names
- * only, never data, and lives outside the `kvitbit-web:` prefix.
+ * only, never data, and lives outside the namespace's scope database prefix.
  */
 
 import * as Arr from "effect/Array";
@@ -10,7 +10,7 @@ import * as Predicate from "effect/Predicate";
 
 import type { IdbError } from "./errors";
 import { IdbRequest, type TxBody, type TxSpec } from "./request";
-import { REGISTRY_NAME, REGISTRY_STORE, REGISTRY_VERSION, Upgrades } from "./schema";
+import { REGISTRY_STORE, REGISTRY_VERSION, Upgrades } from "./schema";
 
 const WRITE: TxSpec = { stores: [REGISTRY_STORE], mode: "readwrite", durability: "default" };
 const READ: TxSpec = { stores: [REGISTRY_STORE], mode: "readonly", durability: "default" };
@@ -21,8 +21,14 @@ export interface Registry {
   readonly names: Effect.Effect<ReadonlyArray<string>, IdbError>;
 }
 
-export const makeRegistry = (factory: IDBFactory): Registry => {
-  const spec = { name: REGISTRY_NAME, version: REGISTRY_VERSION, upgrade: Upgrades.registry };
+export const makeRegistry = ({
+  factory,
+  registryName,
+}: {
+  readonly factory: IDBFactory;
+  readonly registryName: string;
+}): Registry => {
+  const spec = { name: registryName, version: REGISTRY_VERSION, upgrade: Upgrades.registry };
   const hooks = {
     blocked: () => undefined,
     opened: () => undefined,

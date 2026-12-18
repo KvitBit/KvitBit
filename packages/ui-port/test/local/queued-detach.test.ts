@@ -13,7 +13,8 @@ import {
   templateInput,
   templateView,
 } from "../../../core/test/modules/recurring/fixtures";
-import { LocalEngine, type LocalRemoteShape } from "../../src/local";
+import type { LocalRemoteShape } from "../../src/local";
+import { LocalEngineTesting } from "../../src/testing";
 import { setup } from "./support";
 
 const due = IsoDate.make("2026-11-23");
@@ -72,7 +73,7 @@ for (const timing of ["before", "after"] as const) {
           );
         };
         const engine = { ...tab.engine, remote: { ...tab.engine.remote, send } };
-        const store = LocalEngine.makeStore(engine);
+        const store = LocalEngineTesting.makeStore(engine);
         const scope = { _tag: "Workspace", workspaceId: WORKSPACE_A } as const;
         server.up = false;
         const pending = yield* store.write("templates.removeSchedule", {
@@ -86,7 +87,7 @@ for (const timing of ["before", "after"] as const) {
         if (timing === "after") yield* run(due);
         server.up = true;
         yield* clock.advance(60_000);
-        yield* LocalEngine.drainAll(engine);
+        yield* LocalEngineTesting.drainAll(engine);
         const remaining = yield* store.outbox(scope);
         expect(remaining).toEqual([]);
         const detached = yield* templates.get(owner, created.id).pipe(Effect.flatMap(templateView));

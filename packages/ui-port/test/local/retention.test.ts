@@ -10,13 +10,13 @@ import * as Stream from "effect/Stream";
 import {
   CachePlanner,
   type Intent,
-  LocalEngine,
   type Origin,
   OutboxReducer,
   RETAIN_AFTER_LOSS_MS,
   RETAIN_AFTER_NEWEST_MS,
 } from "../../src/local";
 import { EngineContext } from "../../src/local/engine/context";
+import { LocalEngineTesting } from "../../src/testing";
 import { Fake, run, type Server, setup, USER, WS } from "./support";
 
 const HOUR = 60 * 60 * 1000;
@@ -111,7 +111,7 @@ describe("session-loss retention", () => {
       Effect.gen(function* () {
         const { tab, origin, server } = yield* lostWithQueued;
         yield* tab.session.activate(USER);
-        yield* LocalEngine.drainAll(tab.engine);
+        yield* LocalEngineTesting.drainAll(tab.engine);
         const db = yield* database(origin);
         return { lostAt: db?.lostAt, outbox: db?.outbox.length, created: server.contacts.size };
       }),
@@ -124,12 +124,12 @@ describe("session-loss retention", () => {
       Effect.gen(function* () {
         const { tab, origin, clock } = yield* lostWithQueued;
         yield* clock.advance(RETAIN_AFTER_NEWEST_MS - HOUR);
-        yield* LocalEngine.tick(tab.engine);
+        yield* LocalEngineTesting.tick(tab.engine);
         const inside = (yield* database(origin))?.outbox.length;
         const warned = yield* tab.store.deviceUnsynced;
         yield* clock.advance(HOUR);
         const expiredWarning = yield* tab.store.deviceUnsynced;
-        yield* LocalEngine.tick(tab.engine);
+        yield* LocalEngineTesting.tick(tab.engine);
         return { inside, warned, expiredWarning, after: yield* database(origin) };
       }),
     );
@@ -159,7 +159,7 @@ describe("session-loss retention", () => {
         const storage = yield* tab.engine.persistence.open(scope);
         const now = yield* clock.now;
         yield* storage.updateLostAt(() => Option.some(now + 1_000 * HOUR));
-        yield* LocalEngine.tick(tab.engine);
+        yield* LocalEngineTesting.tick(tab.engine);
         return { lostAt: (yield* database(origin))?.lostAt, now };
       }),
     );
@@ -206,7 +206,7 @@ describe("shared-device session", () => {
         const read = yield* tab.store.get({ collection: "contacts", workspaceId: WS, id: "c-1" });
         const written = yield* tab.store.write("contacts.create", create("Beta"));
         const outbox = yield* tab.store.outbox(workspace);
-        yield* LocalEngine.tick(tab.engine);
+        yield* LocalEngineTesting.tick(tab.engine);
         const databases = yield* Ref.get(origin.databases);
         return { source: read.source, written: written._tag, outbox, databases: databases.size };
       }),
@@ -225,7 +225,7 @@ describe("shared-device session", () => {
         yield* goOnline(origin, server);
         server.sent.length = 0;
         yield* tab.session.activate(USER, { ephemeral: true });
-        yield* LocalEngine.tick(tab.engine);
+        yield* LocalEngineTesting.tick(tab.engine);
         const db = yield* database(origin);
         return {
           records: db?.cache.records.size,
@@ -247,7 +247,7 @@ describe("session boundary", () => {
         server.sent.length = 0;
         const written = yield* Effect.exit(tab.store.write("contacts.create", create("Late")));
         const guardWrite = yield* Effect.exit(
-          LocalEngine.guard(tab.engine, {
+          LocalEngineTesting.guard(tab.engine, {
             group: "contacts",
             endpoint: "create",
             method: "POST",
@@ -255,7 +255,7 @@ describe("session boundary", () => {
           }),
         );
         const guardRead = yield* Effect.exit(
-          LocalEngine.guard(tab.engine, {
+          LocalEngineTesting.guard(tab.engine, {
             group: "contacts",
             endpoint: "list",
             method: "GET",
@@ -283,13 +283,13 @@ describe("session boundary", () => {
         const other = yield* Fake.openTab(origin, server, clock);
         yield* other.session.activate(USER);
         yield* tab.engine.coordination.notices.pipe(
-          Stream.runForEach((notice) => LocalEngine.onNotice(tab.engine, notice)),
+          Stream.runForEach((notice) => LocalEngineTesting.onNotice(tab.engine, notice)),
           Effect.forkChild,
         );
         yield* Effect.yieldNow;
         yield* other.session.signOut("discardUnsynced");
         yield* Effect.yieldNow;
-        yield* LocalEngine.drainAll(tab.engine);
+        yield* LocalEngineTesting.drainAll(tab.engine);
         const databases = yield* Ref.get(origin.databases);
         const user = yield* Ref.get(tab.engine.user);
         return {
@@ -303,9 +303,9 @@ describe("session boundary", () => {
   });
 });
 
-const listen = (tab: { readonly engine: Parameters<typeof LocalEngine.onNotice>[0] }) =>
+const listen = (tab: { readonly engine: Parameters<typeof LocalEngineTesting.onNotice>[0] }) =>
   tab.engine.coordination.notices.pipe(
-    Stream.runForEach((notice) => LocalEngine.onNotice(tab.engine, notice)),
+    Stream.runForEach((notice) => LocalEngineTesting.onNotice(tab.engine, notice)),
     Effect.forkChild,
     Effect.andThen(Effect.yieldNow),
   );
@@ -349,7 +349,7 @@ describe("council fixes", () => {
         yield* tab.store.write("contacts.create", create("Queued"));
         yield* goOnline(origin, server);
         const before = (yield* Ref.get(origin.databases)).size;
-        yield* LocalEngine.onNotice(tab.engine, {
+        yield* LocalEngineTesting.onNotice(tab.engine, {
           database: "kvitbit-web:user-2:account",
           store: "activated",
           generation: 1,
@@ -373,7 +373,7 @@ describe("council fixes", () => {
         const now = yield* clock.now;
         const redated = (yield* database(origin))?.outbox[0]?.createdAt;
         yield* clock.advance(RETAIN_AFTER_NEWEST_MS);
-        yield* LocalEngine.tick(tab.engine);
+        yield* LocalEngineTesting.tick(tab.engine);
         return { redated, now, after: yield* database(origin) };
       }),
     );
@@ -393,7 +393,7 @@ describe("council fixes", () => {
         server.sent.length = 0;
         const second = yield* Effect.exit(tab.store.write("contacts.create", create("B")));
         const online = yield* Effect.exit(
-          LocalEngine.guard(tab.engine, {
+          LocalEngineTesting.guard(tab.engine, {
             group: "contacts",
             endpoint: "create",
             method: "POST",
@@ -441,7 +441,7 @@ describe("council fixes", () => {
         const { origin, server, clock } = yield* lostWithQueued;
         const fresh = yield* Fake.openTab(origin, server, clock);
         yield* clock.advance(RETAIN_AFTER_NEWEST_MS);
-        yield* LocalEngine.tick(fresh.engine);
+        yield* LocalEngineTesting.tick(fresh.engine);
         const swept = yield* database(origin);
         const opened = yield* EngineContext.openListed(fresh.engine, scope);
         return {
@@ -463,7 +463,7 @@ describe("council fixes", () => {
         yield* other.session.signOut("discardUnsynced");
         yield* goOffline(origin, server);
         yield* tab.store.write("contacts.create", create("Late"));
-        yield* LocalEngine.onNotice(tab.engine, {
+        yield* LocalEngineTesting.onNotice(tab.engine, {
           database: `kvitbit-web:${USER}:account`,
           store: "signedOut",
           generation: 1,
@@ -488,7 +488,7 @@ describe("council fixes", () => {
         const waited = yield* tab.engine.activation.withPermits(1)(
           Effect.gen(function* () {
             yield* Ref.set(tab.engine.paused, true);
-            const fiber = yield* LocalEngine.guard(tab.engine, call).pipe(
+            const fiber = yield* LocalEngineTesting.guard(tab.engine, call).pipe(
               Effect.exit,
               Effect.forkChild,
             );
@@ -499,7 +499,7 @@ describe("council fixes", () => {
         );
         const exit = yield* Fiber.join(waited);
         yield* Ref.set(tab.engine.paused, true);
-        const refused = yield* Effect.exit(LocalEngine.guard(tab.engine, call));
+        const refused = yield* Effect.exit(LocalEngineTesting.guard(tab.engine, call));
         return { waited: Exit.isSuccess(exit), refused: Exit.isFailure(refused) };
       }),
     );
@@ -511,14 +511,14 @@ describe("council fixes", () => {
       Effect.gen(function* () {
         const { tab } = yield* setup();
         const since = yield* Ref.get(tab.engine.sessionAt);
-        yield* LocalEngine.onNotice(tab.engine, {
+        yield* LocalEngineTesting.onNotice(tab.engine, {
           database: `kvitbit-web:${USER}:account`,
           store: "signedOut",
           generation: 1,
           epoch: since - 1,
         });
         const kept = yield* tab.engine.user.pipe(Ref.get, Effect.map(Option.isSome));
-        yield* LocalEngine.onNotice(tab.engine, {
+        yield* LocalEngineTesting.onNotice(tab.engine, {
           database: `kvitbit-web:${USER}:account`,
           store: "signedOut",
           generation: 2,
@@ -546,7 +546,7 @@ describe("council fixes", () => {
         yield* other.session.signOut("discardUnsynced");
         const [signedOut] = yield* Fiber.join(notices);
         yield* tab.session.onSessionLost;
-        if (signedOut !== undefined) yield* LocalEngine.onNotice(tab.engine, signedOut);
+        if (signedOut !== undefined) yield* LocalEngineTesting.onNotice(tab.engine, signedOut);
         return {
           store: signedOut?.store,
           forgotten: yield* tab.engine.user.pipe(Ref.get, Effect.map(Option.isNone)),
@@ -580,7 +580,7 @@ describe("council fixes", () => {
         const stamped = (yield* database(origin))?.lostAt.pipe(Option.isSome);
         const other = yield* Fake.openTab(origin, server, clock);
         yield* other.session.activate(USER);
-        yield* LocalEngine.onNotice(tab.engine, {
+        yield* LocalEngineTesting.onNotice(tab.engine, {
           database: `kvitbit-web:${USER}:account`,
           store: "activated",
           generation: 1,
@@ -599,7 +599,7 @@ describe("council fixes", () => {
         yield* goOffline(origin, server);
         yield* tab.store.write("contacts.create", create("Queued"));
         const before = (yield* database(origin))?.lostAt;
-        yield* LocalEngine.onNotice(tab.engine, {
+        yield* LocalEngineTesting.onNotice(tab.engine, {
           database: `kvitbit-web:${USER}:account`,
           store: "session",
           generation: 1,
@@ -644,7 +644,7 @@ describe("council fixes", () => {
         yield* storage.commitCache(CachePlanner.planCheckpoint("1", null, 0));
         yield* tab.store.get({ collection: "contacts", workspaceId: WS, id: "c-1" });
         const cached = (yield* database(origin))?.cache.records.size;
-        yield* LocalEngine.onNotice(tab.engine, {
+        yield* LocalEngineTesting.onNotice(tab.engine, {
           database: `kvitbit-web:${USER}:account`,
           store: "activatedEphemeral",
           generation: 1,
@@ -661,7 +661,7 @@ describe("council fixes", () => {
         const { tab } = yield* setup();
         const fiber = yield* tab.engine.activation.withPermits(1)(
           Effect.gen(function* () {
-            const heard = yield* LocalEngine.onNotice(tab.engine, {
+            const heard = yield* LocalEngineTesting.onNotice(tab.engine, {
               database: "kvitbit-web:user-2:account",
               store: "activated",
               generation: 1,
@@ -708,14 +708,14 @@ describe("council fixes", () => {
         yield* a.session.activate(USER);
         yield* a.store.write("contacts.create", create("LiveAgain"));
         // Tab b now hears the earlier signedOut notice (epoch older than a's latest activate).
-        yield* LocalEngine.onNotice(b.engine, {
+        yield* LocalEngineTesting.onNotice(b.engine, {
           database: `kvitbit-web:${USER}:account`,
           store: "signedOut",
           generation: 1,
           epoch: (yield* Ref.get(a.engine.sessionAt)) - 1,
         });
         yield* clock.advance(8 * 24 * HOUR);
-        yield* LocalEngine.tick(b.engine);
+        yield* LocalEngineTesting.tick(b.engine);
         const db = yield* database(origin);
         return { lostAt: db?.lostAt, outbox: db?.outbox.length };
       }),
@@ -736,13 +736,13 @@ describe("council fixes", () => {
         yield* storage.commitCache(CachePlanner.planCheckpoint("1", null, 0));
         yield* a.store.get({ collection: "contacts", workspaceId: WS, id: "c-1" });
         const epochC = yield* Ref.get(c.engine.sessionAt);
-        yield* LocalEngine.onNotice(a.engine, {
+        yield* LocalEngineTesting.onNotice(a.engine, {
           database: "kvitbit-web:user-2:account",
           store: "activated",
           generation: 1,
           epoch: epochC - 1,
         });
-        yield* LocalEngine.onNotice(a.engine, {
+        yield* LocalEngineTesting.onNotice(a.engine, {
           database: `kvitbit-web:${USER}:account`,
           store: "activatedEphemeral",
           generation: 2,
@@ -766,13 +766,13 @@ describe("council fixes", () => {
         yield* a.session.onSessionLost;
         const day0 = (yield* database(origin))?.lostAt;
         yield* clock.advance(48 * HOUR);
-        yield* LocalEngine.onNotice(b.engine, {
+        yield* LocalEngineTesting.onNotice(b.engine, {
           database: `kvitbit-web:${USER}:account`,
           store: "activated",
           generation: 1,
           epoch: activatedEpoch,
         });
-        yield* LocalEngine.onNotice(b.engine, {
+        yield* LocalEngineTesting.onNotice(b.engine, {
           database: `kvitbit-web:${USER}:account`,
           store: "session",
           generation: 2,

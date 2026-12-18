@@ -16,7 +16,6 @@ import * as TestClock from "effect/testing/TestClock";
 import { attempt } from "../../src/api/result";
 import { stringifyJson } from "../../src/json";
 import {
-  LocalEngine,
   type LocalPersistenceShape,
   type LocalRemoteShape,
   onlineClient,
@@ -25,6 +24,7 @@ import {
   snapshotTime,
 } from "../../src/local";
 import { CachePlanner, emptyCache, emptyPlan } from "../../src/local/cache";
+import { LocalEngineTesting } from "../../src/testing";
 import { Fake, run, setup, type Tab, USER, WS, WS2 } from "./support";
 
 const scope = { _tag: "Workspace", workspaceId: WS, userId: USER } as const;
@@ -95,8 +95,8 @@ const withViews = (
             }),
     };
     const engine = { ...tab.engine, remote };
-    const store = LocalEngine.makeStore(engine);
-    const session = LocalEngine.makeSession(engine);
+    const store = LocalEngineTesting.makeStore(engine);
+    const session = LocalEngineTesting.makeSession(engine);
     return {
       session,
       roster: (workspaceId = WS) =>
@@ -209,7 +209,7 @@ test.each([true, false])(
         const notice = yield* Fiber.join(peerNotice).pipe(Effect.timeout("5 seconds"));
         const event = Option.getOrThrow(notice);
         expect(event).toMatchObject({ eviction: saved ? "quota" : "quarantine" });
-        yield* LocalEngine.onNotice(peer.engine, event);
+        yield* LocalEngineTesting.onNotice(peer.engine, event);
         expect((yield* SubscriptionRef.get(peer.engine.status)).backfill).toBe(
           saved ? "quota" : "interrupted",
         );
@@ -350,7 +350,9 @@ test("reconnect wakes a mounted view even when the feed is unchanged", () =>
       const { tab, origin } = yield* setup({ locksAvailable: false });
       yield* tab.session.sync(WS);
       yield* tab.session.sync(WS);
-      yield* Effect.forkChild(LocalEngine.background(tab.engine), { startImmediately: true });
+      yield* Effect.forkChild(LocalEngineTesting.background(tab.engine), {
+        startImmediately: true,
+      });
       const waiting = yield* Effect.forkChild(Stream.runHead(tab.store.changes), {
         startImmediately: true,
       });

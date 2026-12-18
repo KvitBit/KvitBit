@@ -1,5 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import {
+  classify,
+  type IdbEnvironment,
+  makeConnection,
+  parseScope,
+  persistenceLayer,
+  SCOPE_VERSION,
+  WEB_NAMESPACE,
+} from "@kvitbit/local-adapters/browser";
+import {
   type CachePlan,
   CachePlanner,
   type CacheState,
@@ -20,11 +29,6 @@ import * as Option from "effect/Option";
 import * as References from "effect/References";
 import * as Stream from "effect/Stream";
 import fc from "fast-check";
-
-import { makeConnection } from "../../src/local/idb/connection";
-import { classify } from "../../src/local/idb/errors";
-import { type IdbEnvironment, layer, parseScope } from "../../src/local/idb/persistence";
-import { SCOPE_VERSION } from "../../src/local/idb/schema";
 import { account, fakeIndexedDb, Rows, withoutDatabasesList, workspace } from "./fixtures";
 
 const { checkpoint, intent, list, record } = Rows;
@@ -39,7 +43,7 @@ const run = <A, E>(
       const persistence = yield* LocalPersistence;
       return yield* program(persistence);
     }).pipe(
-      Effect.provide(layer(environment)),
+      Effect.provide(persistenceLayer({ namespace: WEB_NAMESPACE, environment })),
       Effect.provideService(References.MaxOpsBeforeYield, 1),
     ),
   );
@@ -439,9 +443,12 @@ describe("IndexedDB persistence: connection lifecycle", () => {
     async (version, priorKind, newKind) => {
       const { factory, environment } = fakeIndexedDb();
       // Pin the previous tab's open request to the last version with the old intent vocabulary.
-      const previous = layer({
-        ...environment,
-        indexedDB: { ...factory, open: (name) => factory.open(name, version) },
+      const previous = persistenceLayer({
+        namespace: WEB_NAMESPACE,
+        environment: {
+          ...environment,
+          indexedDB: { ...factory, open: (name) => factory.open(name, version) },
+        },
       });
       const prior: Intent = { ...intent("prior", 1), kind: priorKind };
       const newer: Intent = { ...intent("newer", 2), kind: newKind };
@@ -673,10 +680,10 @@ describe("IndexedDB persistence: scopes and drop", () => {
   });
 
   test("database names parse back to their scopes", () => {
-    expect(parseScope("kvitbit-web:u1:w1")).toEqual(Option.some(workspace));
-    expect(parseScope("kvitbit-web:u1:account")).toEqual(Option.some(account));
-    expect(parseScope("kvitbit-web:nouser")).toEqual(Option.none());
-    expect(parseScope("kvitbit-expense-capture")).toEqual(Option.none());
+    expect(parseScope(WEB_NAMESPACE, "kvitbit-web:u1:w1")).toEqual(Option.some(workspace));
+    expect(parseScope(WEB_NAMESPACE, "kvitbit-web:u1:account")).toEqual(Option.some(account));
+    expect(parseScope(WEB_NAMESPACE, "kvitbit-web:nouser")).toEqual(Option.none());
+    expect(parseScope(WEB_NAMESPACE, "kvitbit-expense-capture")).toEqual(Option.none());
   });
 
   test("DOM failures map onto the ui-port storage errors", () => {

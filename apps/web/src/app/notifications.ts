@@ -15,6 +15,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 import { queuedWrite, request, responseText, settle, site } from "./api";
+import { browserServiceWorker, browserUserAgent } from "./browser";
 import { apiCommand, type RunApi } from "./commands";
 import * as Remote from "./remote";
 import { Message, type Model, type NotificationsState } from "./root";
@@ -438,7 +439,7 @@ const tryPush = <A>(evaluate: () => PromiseLike<A>) =>
  */
 export const enrollWebPush = Effect.fn("enrollWebPush")(
   function* (publicKey: string) {
-    const container = globalThis.navigator?.serviceWorker;
+    const container = browserServiceWorker();
     const permission = globalThis.Notification;
     if (container === undefined || permission === undefined || !("PushManager" in globalThis)) {
       return { _tag: "Unsupported" } satisfies WebPushEnrollment;
@@ -463,7 +464,7 @@ export const enrollWebPush = Effect.fn("enrollWebPush")(
     return {
       _tag: "Subscribed",
       token,
-      deviceLabel: webPushDeviceLabel(navigator.userAgent),
+      deviceLabel: webPushDeviceLabel(browserUserAgent()),
     } satisfies WebPushEnrollment;
   },
   (effect): Effect.Effect<WebPushEnrollment> =>

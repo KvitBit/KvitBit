@@ -13,6 +13,7 @@
     "./commands": "./src/commands/index.ts",
     "./api/transport": "./src/api/transport/index.ts",
     "./local": "./src/local/index.ts",
+    "./testing": "./src/testing/index.ts",
     "./view-models": "./src/view-models/index.ts"
   },
   "scripts": {

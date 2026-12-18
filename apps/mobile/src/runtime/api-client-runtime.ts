@@ -2,7 +2,9 @@
  * One Effect runtime per signed-in session over `@kvitbit/ui-port/local` (`LocalStore` +
  * `LocalSession`, ADR-0014). Composition root only — features import `api-context` / `api-runtime`.
  */
+
 import type { Locale } from "@kvitbit/domain/contract";
+import { LocalRemoteLive, SiteOrigin, withIfNoneMatch } from "@kvitbit/local-adapters/remote";
 import { type ApiResult, attempt, err, fromCause } from "@kvitbit/ui-port/api";
 import {
   bearer,
@@ -10,7 +12,13 @@ import {
   layerFetch,
   sessionCookie,
 } from "@kvitbit/ui-port/api/transport";
-import { LocalEngine, LocalMemory, LocalSession, LocalStore } from "@kvitbit/ui-port/local";
+import {
+  ClockLive,
+  LocalEngine,
+  LocalMemory,
+  LocalSession,
+  LocalStore,
+} from "@kvitbit/ui-port/local";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
@@ -19,9 +27,8 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
 import * as Stream from "effect/Stream";
-import { makeMobileLocalLayer, SiteOrigin } from "../local";
-import { ClockLive } from "../local/clock";
-import { LocalRemoteLive, withIfNoneMatch } from "../local/remote";
+import { makeMobileLocalLayer } from "../local";
+import { streamFetch } from "../local/remote/stream-fetch";
 import { mobileApiFetch } from "../updates/app-version";
 import type { ApiRunner } from "./api-context";
 
@@ -174,7 +181,7 @@ function makeIsolatedMemoryLayer(origin: string) {
         Layer.provide(
           Layer.mergeAll(
             ports,
-            LocalRemoteLive.pipe(Layer.provide(Layer.succeed(SiteOrigin)(origin))),
+            LocalRemoteLive({ streamFetch }).pipe(Layer.provide(Layer.succeed(SiteOrigin)(origin))),
             ClockLive,
           ),
         ),

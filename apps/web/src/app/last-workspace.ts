@@ -8,6 +8,7 @@ import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
+import { documentCookie } from "./browser";
 import { readCookie, writeCookie } from "./prefs";
 
 const LAST_WORKSPACE_STORAGE_KEY = "kvitbit.last-workspace";
@@ -44,8 +45,9 @@ export const loadLastWorkspace = Effect.flatMap(LocalStore, (store) =>
 ).pipe(
   Effect.map((stored): string | null => {
     if (Option.isSome(stored) && stored.value !== "") return stored.value;
-    if (globalThis.document === undefined) return null;
-    const fromCookie = readCookie(document.cookie, LAST_WORKSPACE_COOKIE);
+    const rawCookie = documentCookie();
+    if (rawCookie === undefined) return null;
+    const fromCookie = readCookie(rawCookie, LAST_WORKSPACE_COOKIE);
     return fromCookie !== undefined && fromCookie !== "" ? fromCookie : null;
   }),
 );
