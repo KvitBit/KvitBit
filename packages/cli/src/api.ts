@@ -38,6 +38,10 @@ const missingKey = usageFailure("missing_api_key")(
 const missingWorkspace = usageFailure("missing_workspace")(
   "No workspace. Run `kvitbit login`, pass --workspace, or set KVITBIT_WORKSPACE_ID.",
 );
+const workspaceMismatch = (bound: WorkspaceId, requested: WorkspaceId) =>
+  usageFailure("workspace_mismatch")(
+    `The stored API key belongs to workspace ${bound}, not ${requested}. Pass --api-key (or set KVITBIT_API_KEY) for that workspace, or run \`kvitbit login\`.`,
+  );
 const invalidId = usageFailure("invalid_id");
 
 export const connectPublic = Effect.fn("cli.connectPublic")(function* (baseUrlCandidate: string) {
@@ -91,3 +95,24 @@ export const requireWorkspace = (candidate: Option.Option<string>) =>
     onNone: () => Effect.fail(missingWorkspace),
     onSome: decodeWorkspaceId,
   });
+
+/**
+ * Resolves the active Workspace id and verifies that an explicit override does not conflict with
+ * the Workspace bound to the stored API key.
+ */
+export const resolveWorkspace = Effect.fn("cli.resolveWorkspace")(function* (
+  settings: Settings,
+  explicit: Option.Option<string> = Option.none(),
+) {
+  const workspaceId = yield* explicit.pipe(
+    Option.orElse(() => settings.workspaceId.value),
+    requireWorkspace,
+  );
+  if (
+    Option.isSome(settings.boundCredential) &&
+    settings.boundCredential.value.workspaceId !== workspaceId
+  ) {
+    return yield* workspaceMismatch(settings.boundCredential.value.workspaceId, workspaceId);
+  }
+  return workspaceId;
+});

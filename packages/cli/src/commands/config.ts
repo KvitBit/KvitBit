@@ -57,6 +57,13 @@ const readUpdate = Effect.fn("cli.config.readUpdate")(function* (
   return { apiKey, workspace: flags.workspace, baseUrl: flags.baseUrl } satisfies Update;
 });
 
+/** The values `config set` writes after validation; absent ones keep what the file has. */
+interface ValidUpdate {
+  readonly apiKey: Option.Option<string>;
+  readonly workspaceId: Option.Option<WorkspaceId>;
+  readonly baseUrl: Option.Option<string>;
+}
+
 const checkUpdate = Effect.fn("cli.config.checkUpdate")(function* (update: Update) {
   if (Arr.every([update.apiKey, update.workspace, update.baseUrl], Option.isNone)) {
     return yield* usageError(
@@ -64,20 +71,68 @@ const checkUpdate = Effect.fn("cli.config.checkUpdate")(function* (update: Updat
     );
   }
   if (Option.contains(update.apiKey, "")) return yield* usageError("The API key is empty.");
-  if (Option.isSome(update.workspace) && !Schema.is(WorkspaceId)(update.workspace.value)) {
-    return yield* usageError(`"${update.workspace.value}" is not a workspace id (a UUID).`);
-  }
+  const workspaceId = yield* Option.match(update.workspace, {
+    onNone: () => Effect.succeed(Option.none<WorkspaceId>()),
+    onSome: (raw) =>
+      Schema.decodeEffect(WorkspaceId)(raw).pipe(
+        Effect.mapBoth({
+          onSuccess: Option.some,
+          onFailure: () => usageError(`"${raw}" is not a workspace id (a UUID).`),
+        }),
+      ),
+  });
   if (Option.isSome(update.baseUrl)) yield* checkBaseUrl(update.baseUrl.value);
+  return { apiKey: update.apiKey, workspaceId, baseUrl: update.baseUrl } satisfies ValidUpdate;
 });
 
-const merge = (stored: StoredConfig, update: Update): StoredConfig => ({
-  ...stored,
-  ...Option.match(update.apiKey, { onNone: () => ({}), onSome: (apiKey) => ({ apiKey }) }),
-  ...Option.match(update.workspace, {
-    onNone: () => ({}),
-    onSome: (workspaceId) => ({ workspaceId }),
-  }),
-  ...Option.match(update.baseUrl, { onNone: () => ({}), onSome: (baseUrl) => ({ baseUrl }) }),
+const withBaseUrl = (stored: StoredConfig, baseUrl: Option.Option<string>): StoredConfig =>
+  Option.match(baseUrl, {
+    onNone: () => stored,
+    onSome: (url) => ({ ...stored, baseUrl: url }),
+  });
+
+const applyUpdate = Effect.fn("cli.config.applyUpdate")(function* (
+  path: string,
+  previous: StoredConfig,
+  update: ValidUpdate,
+) {
+  if (Option.isSome(update.apiKey)) {
+    const workspaceId = Option.orElse(update.workspaceId, () =>
+      Option.fromUndefinedOr(previous.credential?.workspaceId),
+    );
+    if (Option.isNone(workspaceId)) {
+      return yield* usageError(
+        "Saving an API key requires --workspace (or use `kvitbit login --api-key-stdin` to detect it automatically).",
+      );
+    }
+    const baseUrl = Option.getOrElse(
+      update.baseUrl,
+      () => previous.baseUrl ?? CLI_DEFAULT_BASE_URL,
+    );
+    const saved = yield* persistApiKey({
+      file: path,
+      previous,
+      apiKey: update.apiKey.value,
+      workspaceId: workspaceId.value,
+      baseUrl,
+    });
+    return withBaseUrl(saved.stored, update.baseUrl);
+  }
+  if (Option.isSome(update.workspaceId)) {
+    if (previous.credential === undefined) {
+      return yield* usageError(
+        "Saving --workspace requires --api-key (or --api-key-stdin), or an existing stored credential.",
+      );
+    }
+    return withBaseUrl(
+      {
+        ...previous,
+        credential: { ...previous.credential, workspaceId: update.workspaceId.value },
+      },
+      update.baseUrl,
+    );
+  }
+  return withBaseUrl(previous, update.baseUrl);
 });
 
 const { commands: spec } = CLI_GROUPS.config;
@@ -88,19 +143,10 @@ const set = Command.make(
   Effect.fn("cli.config.set")(function* ({ apiKeyStdin }) {
     const flags = yield* root;
     const update = yield* readUpdate(flags, apiKeyStdin);
-    yield* checkUpdate(update);
+    const valid = yield* checkUpdate(update);
     const path = yield* configPath();
     const previous = yield* readStored(path);
-    const stored = yield* Option.match(update.apiKey, {
-      onNone: () => Effect.succeed(merge(previous, update)),
-      onSome: (apiKey) =>
-        persistApiKey(
-          path,
-          previous,
-          apiKey,
-          Option.getOrElse(update.baseUrl, () => previous.baseUrl ?? CLI_DEFAULT_BASE_URL),
-        ).pipe(Effect.map((saved) => merge(saved.stored, { ...update, apiKey: Option.none() }))),
-    });
+    const stored = yield* applyUpdate(path, previous, valid);
     yield* writeStored({ file: path, stored });
     yield* dropPreviousEntry(previous, stored);
     yield* flags.json
@@ -108,9 +154,9 @@ const set = Command.make(
           path,
           saved: Rec.keys(
             Rec.getSomes({
-              apiKey: update.apiKey,
-              workspaceId: update.workspace,
-              baseUrl: update.baseUrl,
+              apiKey: valid.apiKey,
+              workspaceId: valid.workspaceId,
+              baseUrl: valid.baseUrl,
             }),
           ),
         })

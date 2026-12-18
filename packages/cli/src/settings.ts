@@ -1,11 +1,13 @@
 /**
  * Where the CLI's credentials and defaults come from. Precedence per value: flag, then
- * environment, then the config file (the API key from the keyring account it names), then the
- * built-in default.
+ * environment, then the config file (the API key from the keyring account it names, coupled
+ * atomically to its Workspace id), then the built-in default.
  */
 import * as os from "node:os";
 import { CLI_CONFIG_FILE, CLI_DEFAULT_BASE_URL, CLI_ENV } from "@kvitbit/api-contract";
+import { WorkspaceId } from "@kvitbit/domain/contract";
 import * as Config from "effect/Config";
+import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -20,22 +22,76 @@ import { Keyring, storeInKeyring } from "./keyring";
 const FILE_MODE = CLI_CONFIG_FILE.mode;
 const DIRECTORY_MODE = 0o700;
 
+/**
+ * Stored credentials always couple the API key (or its keyring pointer) with the Workspace it
+ * belongs to, making an unlinked key or orphan Workspace unrepresentable on disk.
+ */
+export const StoredCredential = Schema.Union([
+  Schema.TaggedStruct("Keychain", {
+    account: Schema.NonEmptyString,
+    workspaceId: WorkspaceId,
+  }),
+  Schema.TaggedStruct("Config", {
+    apiKey: Schema.NonEmptyString,
+    workspaceId: WorkspaceId,
+  }),
+]);
+export type StoredCredential = typeof StoredCredential.Type;
+
 export const StoredConfig = Schema.Struct({
-  apiKey: Schema.optionalKey(Schema.String),
-  workspaceId: Schema.optionalKey(Schema.String),
+  credential: Schema.optionalKey(StoredCredential),
   baseUrl: Schema.optionalKey(Schema.String),
-  /** Present when the API key lives in the platform keyring under this account. */
-  keyringAccount: Schema.optionalKey(Schema.String),
 });
 export type StoredConfig = typeof StoredConfig.Type;
-const StoredConfigJson = Schema.fromJsonString(StoredConfig);
+
+const LegacyKeychainConfig = Schema.Struct({
+  keyringAccount: Schema.NonEmptyString,
+  workspaceId: WorkspaceId,
+  apiKey: Schema.optionalKey(Schema.String),
+  baseUrl: Schema.optionalKey(Schema.String),
+});
+
+const LegacyPlainConfig = Schema.Struct({
+  apiKey: Schema.NonEmptyString,
+  workspaceId: WorkspaceId,
+  baseUrl: Schema.optionalKey(Schema.String),
+});
+
+const StoredConfigDisk = Schema.Union([LegacyKeychainConfig, LegacyPlainConfig, StoredConfig]);
+const StoredConfigDiskJson = Schema.fromJsonString(StoredConfigDisk);
 const StoredConfigText = Schema.fromJsonString(StoredConfig, { space: 2 });
+
+const normalizeStored = (disk: typeof StoredConfigDisk.Type): StoredConfig => {
+  const base = disk.baseUrl === undefined ? {} : { baseUrl: disk.baseUrl };
+  if ("keyringAccount" in disk) {
+    return {
+      ...base,
+      credential: { _tag: "Keychain", account: disk.keyringAccount, workspaceId: disk.workspaceId },
+    };
+  }
+  if ("apiKey" in disk) {
+    return {
+      ...base,
+      credential: { _tag: "Config", apiKey: disk.apiKey, workspaceId: disk.workspaceId },
+    };
+  }
+  return disk;
+};
+
+export const keyringAccountOf = (stored: StoredConfig): string | undefined =>
+  stored.credential?._tag === "Keychain" ? stored.credential.account : undefined;
 
 export type Source = "flag" | "env" | "keychain" | "config" | "default";
 
 export interface Resolved<A> {
   readonly value: Option.Option<A>;
   readonly source: Option.Option<Source>;
+}
+
+export interface BoundStoredCredential {
+  readonly apiKey: string;
+  readonly workspaceId: WorkspaceId;
+  readonly source: "keychain" | "config";
 }
 
 export interface GlobalFlags {
@@ -49,7 +105,29 @@ export interface Settings {
   readonly apiKey: Resolved<string>;
   readonly workspaceId: Resolved<string>;
   readonly baseUrl: Resolved<string>;
+  /** Present when the active API key comes from the stored workspace-bound credential. */
+  readonly boundCredential: Option.Option<BoundStoredCredential>;
 }
+
+export interface RevokeCredentialTarget {
+  readonly baseUrl: string;
+  readonly apiKey: string;
+  readonly workspaceId: WorkspaceId;
+}
+
+export type RevokeOutcome = "revoked" | "skipped" | "failed";
+
+export interface CredentialRevokerShape {
+  /**
+   * Best-effort server-side self-revocation of the stored CLI API key during `logout`.
+   * Wired by a live layer once the self-revoke endpoint is available.
+   */
+  readonly revoke: (target: RevokeCredentialTarget) => Effect.Effect<RevokeOutcome>;
+}
+
+export class CredentialRevoker extends Context.Service<CredentialRevoker, CredentialRevokerShape>()(
+  "@kvitbit/cli/settings/CredentialRevoker",
+) {}
 
 const nonEmpty = (value: Option.Option<string>) =>
   value.pipe(
@@ -84,12 +162,14 @@ export const configPath = Effect.fn("cli.configPath")(function* () {
 
 export const readStored = Effect.fn("cli.readStored")(function* (file: string) {
   const fs = yield* FileSystem.FileSystem;
-  if (!(yield* fs.exists(file))) return {};
+  if (!(yield* fs.exists(file))) return {} satisfies StoredConfig;
   const text = yield* fs.readFileString(file);
-  return yield* Schema.decodeEffect(StoredConfigJson)(text).pipe(
-    Effect.mapError(() =>
-      usageError(`The config file ${file} is not valid. Fix it or run \`kvitbit config clear\`.`),
-    ),
+  return yield* Schema.decodeEffect(StoredConfigDiskJson, { onExcessProperty: "error" })(text).pipe(
+    Effect.mapBoth({
+      onSuccess: normalizeStored,
+      onFailure: () =>
+        usageError(`The config file ${file} is not valid. Fix it or run \`kvitbit config clear\`.`),
+    }),
   );
 });
 
@@ -123,11 +203,20 @@ export const removeStored = Effect.fn("cli.removeStored")(function* (file: strin
   return existed;
 });
 
+const resolveStoredApiKey = Effect.fn("cli.resolveStoredApiKey")(function* (
+  credential: StoredCredential,
+) {
+  if (credential._tag === "Config") return nonEmpty(Option.some(credential.apiKey));
+  const keyring = yield* Keyring;
+  const secret = yield* keyring.get(credential.account);
+  return nonEmpty(secret);
+});
+
 /**
- * The keyring is consulted only when flag and environment miss and the config file names an
- * account, so most commands spawn no keyring tool and a stale entry never shadows the file.
+ * The keyring is consulted only when flag and environment miss and the config file names a
+ * Keychain credential, so most commands spawn no keyring tool and a stale entry never shadows.
  */
-const resolveApiKey = Effect.fn("cli.resolveApiKey")(function* (
+const resolveCredential = Effect.fn("cli.resolveCredential")(function* (
   flag: Option.Option<string>,
   env: Option.Option<string>,
   stored: StoredConfig,
@@ -136,13 +225,32 @@ const resolveApiKey = Effect.fn("cli.resolveApiKey")(function* (
     [flag, "flag"],
     [env, "env"],
   ]);
-  if (Option.isSome(direct.value)) return direct;
-  if (stored.keyringAccount === undefined) {
-    return pick([[nonEmpty(Option.fromUndefinedOr(stored.apiKey)), "config"]]);
+  if (Option.isSome(direct.value)) {
+    return {
+      apiKey: direct,
+      boundCredential: Option.none<BoundStoredCredential>(),
+      useStoredWorkspace: false,
+    };
   }
-  const keyring = yield* Keyring;
-  const fromKeyring = yield* keyring.get(stored.keyringAccount);
-  return pick([[nonEmpty(fromKeyring), "keychain"]]);
+  if (stored.credential === undefined) {
+    return {
+      apiKey: direct,
+      boundCredential: Option.none<BoundStoredCredential>(),
+      useStoredWorkspace: false,
+    };
+  }
+  const source: "keychain" | "config" =
+    stored.credential._tag === "Keychain" ? "keychain" : "config";
+  const key = yield* resolveStoredApiKey(stored.credential);
+  const workspaceId = stored.credential.workspaceId;
+  return {
+    apiKey: pick([[key, source]]),
+    boundCredential: Option.map(
+      key,
+      (apiKey): BoundStoredCredential => ({ apiKey, workspaceId, source }),
+    ),
+    useStoredWorkspace: true,
+  };
 });
 
 /** FNV-1a: a short, stable tag for the config path; collisions only share a keyring slot. */
@@ -164,22 +272,36 @@ const keyringAccountFor = (baseUrl: string, file: string) =>
     return `api-key@${origin}#${pathTag(file)}#${SecureRandom.uuidV4Unsafe()}`;
   });
 
+export interface PersistCredentialInput {
+  readonly file: string;
+  readonly previous: StoredConfig;
+  readonly apiKey: string;
+  readonly workspaceId: WorkspaceId;
+  readonly baseUrl: string;
+}
+
 /**
- * Saves the key in the keyring (verified by reading it back) or, failing that, in the file, and
- * records which one in `keyringAccount`. Call `dropPreviousEntry` once the new config is written.
+ * Saves the key in the keyring (verified by reading it back) or, failing that, in the file,
+ * coupled with its Workspace id. Call `dropPreviousEntry` once the new config is written.
  */
-export const persistApiKey = Effect.fn("cli.persistApiKey")(function* (
-  file: string,
-  previous: StoredConfig,
-  apiKey: string,
-  baseUrl: string,
-) {
-  const { apiKey: _key, keyringAccount: _account, ...rest } = previous;
+export const persistApiKey = Effect.fn("cli.persistApiKey")(function* ({
+  file,
+  previous,
+  apiKey,
+  workspaceId,
+  baseUrl,
+}: PersistCredentialInput) {
+  const { credential: _previousCredential, ...rest } = previous;
   const account = yield* keyringAccountFor(baseUrl, file);
   const inKeyring = yield* storeInKeyring(account, apiKey);
-  return inKeyring
-    ? { stored: { ...rest, keyringAccount: account }, storage: "keychain" as const }
-    : { stored: { ...rest, apiKey }, storage: "config" as const };
+  const credential: StoredCredential = inKeyring
+    ? { _tag: "Keychain", account, workspaceId }
+    : { _tag: "Config", apiKey, workspaceId };
+  const stored: StoredConfig = { ...rest, credential };
+  return {
+    stored,
+    storage: inKeyring ? ("keychain" as const) : ("config" as const),
+  };
 });
 
 /**
@@ -190,39 +312,79 @@ export const dropPreviousEntry = Effect.fn("cli.dropPreviousEntry")(function* (
   previous: StoredConfig,
   stored: StoredConfig,
 ) {
-  if (previous.keyringAccount === undefined) return;
-  if (previous.keyringAccount === stored.keyringAccount) return;
+  const previousAccount = keyringAccountOf(previous);
+  if (previousAccount === undefined) return;
+  if (previousAccount === keyringAccountOf(stored)) return;
   const keyring = yield* Keyring;
-  yield* keyring.remove(previous.keyringAccount);
+  yield* keyring.remove(previousAccount);
 });
 
 const forgetKeyringEntry = Effect.fn("cli.forgetKeyringEntry")(function* (stored: StoredConfig) {
-  if (stored.keyringAccount === undefined) return false;
+  const account = keyringAccountOf(stored);
+  if (account === undefined) return false;
   const keyring = yield* Keyring;
-  return yield* keyring.remove(stored.keyringAccount);
+  return yield* keyring.remove(account);
 });
 
-/** `logout`: drops the key and workspace but keeps settings such as a custom base URL. */
-export const signOut = Effect.fn("cli.signOut")(function* (file: string) {
+const revokeStoredCredential = Effect.fn("cli.revokeStoredCredential")(function* (
+  stored: StoredConfig,
+  baseUrlOverride: Option.Option<string>,
+) {
+  if (stored.credential === undefined) return "skipped" satisfies RevokeOutcome;
+  const revoker = yield* Effect.serviceOption(CredentialRevoker);
+  if (Option.isNone(revoker)) return "skipped" satisfies RevokeOutcome;
+  const apiKey = yield* resolveStoredApiKey(stored.credential);
+  if (Option.isNone(apiKey)) return "skipped" satisfies RevokeOutcome;
+  const envBaseUrl = yield* envValue(CLI_ENV.baseUrl);
+  const baseUrl = Option.getOrElse(
+    pick([
+      [nonEmpty(baseUrlOverride), "flag"],
+      [envBaseUrl, "env"],
+      [nonEmpty(Option.fromUndefinedOr(stored.baseUrl)), "config"],
+      [Option.some(CLI_DEFAULT_BASE_URL), "default"],
+    ]).value,
+    () => CLI_DEFAULT_BASE_URL,
+  );
+  return yield* revoker.value.revoke({
+    baseUrl,
+    apiKey: apiKey.value,
+    workspaceId: stored.credential.workspaceId,
+  });
+});
+
+export interface SignOutResult {
+  readonly removed: boolean;
+  readonly revocation: RevokeOutcome;
+}
+
+/**
+ * `logout`: revokes the stored key when a `CredentialRevoker` is wired, removes the credential
+ * from `config.json` (keeping non-credential settings such as a custom base URL), then drops the
+ * keyring entry so a failed file write never leaves a dangling pointer.
+ */
+export const signOut = Effect.fn("cli.signOut")(function* (
+  file: string,
+  baseUrlOverride: Option.Option<string> = Option.none(),
+) {
   const stored = yield* readStored(file);
-  const removedKeyring = yield* forgetKeyringEntry(stored);
-  const { apiKey, workspaceId, keyringAccount, ...kept } = stored;
-  const hadCredentials =
-    apiKey !== undefined || workspaceId !== undefined || keyringAccount !== undefined;
+  const revocation = yield* revokeStoredCredential(stored, baseUrlOverride);
+  const { credential, ...kept } = stored;
+  const hadCredentials = credential !== undefined;
   // `baseUrl` is the only non-credential setting today.
   if (kept.baseUrl === undefined) {
     yield* removeStored(file);
   } else if (hadCredentials) {
     yield* writeStored({ file, stored: kept });
   }
-  return removedKeyring || hadCredentials;
+  const removedKeyring = yield* forgetKeyringEntry(stored);
+  return { removed: removedKeyring || hadCredentials, revocation } satisfies SignOutResult;
 });
 
-/** `config clear`: deletes the keyring entry the file names, then the file, even if unreadable. */
+/** `config clear`: deletes the file, then the keyring entry it named, even if unreadable. */
 export const clearStored = Effect.fn("cli.clearStored")(function* (file: string) {
   const stored = yield* readStored(file).pipe(Effect.orElseSucceed((): StoredConfig => ({})));
-  const removedKeyring = yield* forgetKeyringEntry(stored);
   const removedFile = yield* removeStored(file);
+  const removedKeyring = yield* forgetKeyringEntry(stored);
   return removedKeyring || removedFile;
 });
 
@@ -235,13 +397,18 @@ export const resolveSettings = Effect.fn("cli.resolveSettings")(function* (flags
     baseUrl: yield* envValue(CLI_ENV.baseUrl),
   };
   const fromFile = (value: string | undefined) => nonEmpty(Option.fromUndefinedOr(value));
+  const resolved = yield* resolveCredential(nonEmpty(flags.apiKey), env.apiKey, stored);
+  const storedWorkspace =
+    resolved.useStoredWorkspace && stored.credential !== undefined
+      ? Option.some(stored.credential.workspaceId)
+      : Option.none<string>();
   return {
     path,
-    apiKey: yield* resolveApiKey(nonEmpty(flags.apiKey), env.apiKey, stored),
+    apiKey: resolved.apiKey,
     workspaceId: pick([
       [nonEmpty(flags.workspace), "flag"],
       [env.workspaceId, "env"],
-      [fromFile(stored.workspaceId), "config"],
+      [storedWorkspace, "config"],
     ]),
     baseUrl: pick([
       [nonEmpty(flags.baseUrl), "flag"],
@@ -249,6 +416,7 @@ export const resolveSettings = Effect.fn("cli.resolveSettings")(function* (flags
       [fromFile(stored.baseUrl), "config"],
       [Option.some(CLI_DEFAULT_BASE_URL), "default"],
     ]),
+    boundCredential: resolved.boundCredential,
   } satisfies Settings;
 });
 

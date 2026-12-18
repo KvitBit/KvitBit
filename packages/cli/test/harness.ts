@@ -20,6 +20,7 @@ import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 import { run } from "../src/cli";
 import { KeyringMemory, KeyringUnavailable } from "../src/keyring";
+import { CredentialRevoker, type CredentialRevokerShape } from "../src/settings";
 
 export const WORKSPACE = "0192f0c4-1b2c-7d3e-8f40-000000000001";
 export const API_KEY = "kvb_key123_secretsecretsecret";
@@ -72,6 +73,8 @@ export interface Options {
   readonly stdin?: string;
   /** In-memory platform keyring; defaults to unavailable so file-fallback tests stay isolated. */
   readonly keyring?: Map<string, string>;
+  /** Optional server-side revocation hook for testing the `logout` revoke seam. */
+  readonly revoker?: CredentialRevokerShape;
 }
 
 interface Invocation extends Options {
@@ -146,7 +149,13 @@ const invoke = Effect.fn("test.invoke")(function* (invocation: Invocation) {
   const env = { XDG_CONFIG_HOME: configDir, ...invocation.env };
   const keyringLayer =
     invocation.keyring === undefined ? KeyringUnavailable : KeyringMemory(invocation.keyring);
-  const code = yield* run(invocation.args).pipe(
+  const runEffect =
+    invocation.revoker === undefined
+      ? run(invocation.args)
+      : run(invocation.args).pipe(
+          Effect.provideService(CredentialRevoker, CredentialRevoker.of(invocation.revoker)),
+        );
+  const code = yield* runEffect.pipe(
     Effect.provide(keyringLayer),
     Effect.provideService(HttpClient.HttpClient, client),
     Effect.provideService(ConfigProvider.ConfigProvider, ConfigProvider.fromEnv({ env })),
