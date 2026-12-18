@@ -3830,7 +3830,7 @@
         },
         {
           "path": "docs/design/core-ports.md",
-          "sha256": "5e4a14f695daac5ad9a9a88a96f2316a34a5de7d6866b114cb441a17170e477e"
+          "sha256": "ccc72065e85aa1905587fc0b91b62047e614fca5c7af67d59002f2b7b75d8ec9"
         },
         {
           "path": "docs/design/http-mcp-contracts.md",
