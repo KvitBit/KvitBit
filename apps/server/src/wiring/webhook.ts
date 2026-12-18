@@ -1,9 +1,6 @@
 /**
  * Live `WebhookSender`, `WebhookSecretCipher` and `WebhookSecretGenerator` wiring (ADR-0011)
- * under the typed-mode contract: `KVITBIT_WEBHOOK_MODE` defaults to `disabled` everywhere
- * (production included); `console` and `capture` are forbidden in production. Without
- * `KVITBIT_WEBHOOK_SECRET_ENCRYPTION_KEY`, non-production runs use the fixed development key
- * and production gets a cipher that refuses to run (validation already requires it for `http`).
+ * under the discriminated `@kvitbit/config-contract` webhook driver config.
  */
 import {
   DEV_WEBHOOK_SECRET_KEY,
@@ -22,9 +19,9 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import {
-  type KvitbitEnv,
   liftValidation,
   loadKvitbitEnv,
+  type ResolvedWebhookCipher,
   type ResolvedWebhookConfig,
   resolveWebhookConfig,
   WEBHOOK_ENV_VARS,
@@ -44,24 +41,26 @@ const senderOf = (mode: ResolvedWebhookConfig["mode"]) => {
   }
 };
 
-const cipherLayer = (env: KvitbitEnv, resolved: ResolvedWebhookConfig) => {
-  if (resolved.secretKey !== undefined) return layerWebhookSecretCipher(resolved.secretKey);
-  return env === "production"
-    ? layerUnconfiguredWebhookSecretCipher
-    : layerWebhookSecretCipher(DEV_WEBHOOK_SECRET_KEY);
+const cipherLayer = (cipher: ResolvedWebhookCipher) => {
+  switch (cipher._tag) {
+    case "key":
+      return layerWebhookSecretCipher(cipher.secretKey);
+    case "dev-fallback":
+      return layerWebhookSecretCipher(DEV_WEBHOOK_SECRET_KEY);
+    case "unconfigured":
+      return layerUnconfiguredWebhookSecretCipher;
+  }
 };
 
 /** The webhook ports from already-resolved config (live wiring and tests). */
 export const makeWebhookLayers = ({
-  env,
   resolved,
 }: {
-  readonly env: KvitbitEnv;
   readonly resolved: ResolvedWebhookConfig;
 }): Layer.Layer<WebhookSender | WebhookSecretCipher | WebhookSecretGenerator> =>
   Layer.mergeAll(
     Layer.sync(WebhookSender, () => senderOf(resolved.mode)),
-    cipherLayer(env, resolved),
+    cipherLayer(resolved.cipher),
     Layer.succeed(WebhookSecretGenerator, { generate: generateWebhookSecret }),
   );
 
@@ -83,6 +82,6 @@ export const WebhookPortsLive: Layer.Layer<
     const env = yield* loadKvitbitEnv;
     const raw = yield* readWebhookEnv;
     const resolved = yield* liftValidation(resolveWebhookConfig(env, raw));
-    return makeWebhookLayers({ env, resolved });
+    return makeWebhookLayers({ resolved });
   }),
 );

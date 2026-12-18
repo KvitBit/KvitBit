@@ -7,7 +7,6 @@ import { AltchaBotProtection } from "@kvitbit/adapters/altcha";
  */
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Redacted from "effect/Redacted";
 import { AuthServerLive, NoopBotProtection, PrincipalResolverLive } from "./auth";
 import { loadBotProtectionConfig } from "./config-contract";
 import { HttpConfigLive, HttpRoutesLive, RateLimiterSql } from "./http";
@@ -23,8 +22,8 @@ import { McpConfigLive, McpRoutesLive } from "./mcp";
  */
 export const BotProtectionLive = loadBotProtectionConfig.pipe(
   Effect.map((resolved) =>
-    resolved.mode === "altcha" && resolved.hmacKey !== undefined
-      ? AltchaBotProtection({ hmacKey: Redacted.make(resolved.hmacKey) })
+    resolved.mode === "altcha"
+      ? AltchaBotProtection({ hmacKey: resolved.hmacKey })
       : NoopBotProtection,
   ),
   Layer.unwrap,

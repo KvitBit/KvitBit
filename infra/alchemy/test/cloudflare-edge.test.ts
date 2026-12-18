@@ -1,6 +1,6 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
+import worker from "@kvitbit/edge-worker";
 import * as Str from "effect/String";
-import worker from "../src/cloudflare/worker";
 import { cloudflareWorkerDomain } from "../src/resources/cloudflare";
 
 const env = {

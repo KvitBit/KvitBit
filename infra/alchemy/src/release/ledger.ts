@@ -26,31 +26,61 @@ export const sameReleaseManifest: {
   (manifest: ReleaseManifest, other: ReleaseManifest): boolean;
 } = Fn.dual(2, Schema.toEquivalence(ReleaseManifest));
 
-const LedgerState = Schema.Struct({
-  phase: Schema.Literals(["idle", "rolling_out", "promoted", "rolling_back"]),
+const LedgerCommonFields = {
   lkgManifest: ReleaseManifest,
-  candidateManifest: Schema.NullOr(ReleaseManifest),
   history: Schema.Array(ReleaseManifest),
   operationId: Schema.NonEmptyString.pipe(Schema.optionalKey),
-  adopting: Schema.Boolean.pipe(Schema.optionalKey),
   attemptedReleases: Schema.Array(ReleaseManifest).pipe(Schema.optionalKey),
   rollbackExclusions: Schema.Array(Schema.NonEmptyString).pipe(Schema.optionalKey),
   minRollbackSourceSha: SourceCommit.pipe(Schema.optionalKey),
   promotedAt: Schema.Record(Schema.String, Schema.Finite).pipe(Schema.optionalKey),
+};
+
+export const IdleLedgerState = Schema.Struct({
+  phase: Schema.Literal("idle"),
+  candidateManifest: Schema.Null,
+  ...LedgerCommonFields,
 });
+
+export const RollingOutLedgerState = Schema.Struct({
+  phase: Schema.Literal("rolling_out"),
+  candidateManifest: ReleaseManifest,
+  ...LedgerCommonFields,
+});
+
+export const PromotedLedgerState = Schema.Struct({
+  phase: Schema.Literal("promoted"),
+  candidateManifest: ReleaseManifest,
+  ...LedgerCommonFields,
+});
+
+export const RollingBackLedgerState = Schema.Struct({
+  phase: Schema.Literal("rolling_back"),
+  candidateManifest: ReleaseManifest,
+  ...LedgerCommonFields,
+});
+
+export const AdoptingLedgerState = Schema.Struct({
+  phase: Schema.Literal("adopting"),
+  candidateManifest: ReleaseManifest,
+  ...LedgerCommonFields,
+});
+
+/**
+ * Discriminated union for release ledger state:
+ * - `idle`: steady state (`candidateManifest: null`)
+ * - `rolling_out` / `promoted` / `rolling_back`: active transitions with non-null `candidateManifest`
+ * - `adopting`: explicit initial adoption state (retiring `rolling_back` + `adopting: true` & `isAdoptionRecovery`)
+ */
+export const LedgerState = Schema.Union([
+  IdleLedgerState,
+  RollingOutLedgerState,
+  PromotedLedgerState,
+  RollingBackLedgerState,
+  AdoptingLedgerState,
+]);
 export type LedgerState = typeof LedgerState.Type;
 export type ReleaseLedger = LedgerState & { readonly generation: string };
-
-// The original adoption seed recorded the same serving manifest twice without an operation ID.
-export const isAdoptionRecovery = (ledger: ReleaseLedger): boolean =>
-  ledger.phase === "rolling_back" &&
-  (ledger.adopting === true ||
-    (ledger.adopting === undefined &&
-      ledger.operationId === undefined &&
-      ledger.attemptedReleases === undefined &&
-      ledger.history.length === 0 &&
-      ledger.candidateManifest !== null &&
-      sameReleaseManifest(ledger.lkgManifest, ledger.candidateManifest)));
 
 export interface ReleaseLedgerPort {
   readonly read: Effect.Effect<ReleaseLedger, ReleaseError>;

@@ -28,6 +28,7 @@
     "@electric-sql/pglite": "0.6.0",
     "@kvitbit/adapters": "workspace:*",
     "@kvitbit/api-contract": "workspace:*",
+    "@kvitbit/config-contract": "workspace:*",
     "@kvitbit/core": "workspace:*",
     "@kvitbit/db": "workspace:*",
     "@kvitbit/domain": "workspace:*",

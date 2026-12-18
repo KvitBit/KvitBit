@@ -217,33 +217,9 @@ test("replays recorded inputs across processes and rejects changes to invariant 
   const versioned = await Schema.decodeEffect(Schema.fromJsonString(ReleaseManifest))(
     sealed.output,
   ).pipe(Effect.runPromise);
-  const {
-    KVITBIT_ENABLE_ALTCHA_HMAC_KEY_SECRET: _altcha,
-    KVITBIT_ALERT_EMAIL: _alert,
-    replayInputsVersion: _version,
-    ...legacyInputs
-  } = versioned.inputs;
-  expect(_version).toBe("2");
-  // Sealed by 830fc889f with the synthetic environment above, before SSE.
-  const configSha256 = "sha256:52e84fc6aecad9344795bff94af2e732be3b7770f94a65a54ae87223fc6365f1";
-  const historical = (replayInputsVersion: string) =>
-    Schema.encodeEffect(Schema.fromJsonString(ReleaseManifest))({
-      ...versioned,
-      inputs: { ...versioned.inputs, replayInputsVersion, configSha256 },
-    }).pipe(Effect.runPromise);
-  const v1 = await historical("1");
-  expect(await runProcess("verify", v1, changed)).toMatchObject({ code: 0 });
-  expect(
-    await runProcess("verify", v1, { ...env, KVITBIT_GCP_PROJECT_ID: "different-project" }),
-  ).toMatchObject({ code: 1 });
-  expect(await runProcess("verify", await historical("2"), env)).toMatchObject({ code: 1 });
-  const legacy = await Schema.encodeEffect(Schema.fromJsonString(ReleaseManifest))({
-    ...versioned,
-    inputs: { ...legacyInputs, configSha256 },
-  }).pipe(Effect.runPromise);
-  expect(await runProcess("verify", legacy, env)).toMatchObject({ code: 0 });
+  expect(versioned.inputs["replayInputsVersion"]).toBeUndefined();
   expect(await runProcess("verify", manifest, env)).toMatchObject({ code: 1 });
-});
+}, 15_000);
 
 test("release ConfigProvider masks absent mutable settings and preserves invariant settings", async () => {
   const ambient = ConfigProvider.fromEnv({

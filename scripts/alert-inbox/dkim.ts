@@ -36,11 +36,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Str from "effect/String";
-import {
-  decodeRfc2047,
-  extractAddress,
-  trimAsciiWsp,
-} from "../../infra/alchemy/src/mail-forwarder/mime";
+import { decodeRfc2047, extractAddress, trimAsciiWsp } from "../../apps/mail-forwarder/src/mime";
 
 const trailingDotPattern = /\.$/;
 const updatedPattern = /(^|;)([\r\n \t]*b[\r\n \t]*=)([^;]*)/;

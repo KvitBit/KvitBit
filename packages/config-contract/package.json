@@ -1,0 +1,19 @@
+{
+  "name": "@kvitbit/config-contract",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "lint": "biome check --error-on-warnings .",
+    "typecheck": "effect-tsgo tsc -p tsconfig.json",
+    "test": "bun test --pass-with-no-tests",
+    "test:suite": "bun test test/config-contract.test.ts",
+    "coverage": "bun ../../scripts/coverage.ts --workspace packages/config-contract"
+  },
+  "dependencies": {
+    "effect": "4.2.1"
+  }
+}

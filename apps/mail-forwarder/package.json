@@ -1,0 +1,28 @@
+{
+  "name": "@kvitbit/mail-forwarder",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./auth": "./src/auth.ts",
+    "./bankWebhook": "./src/bankWebhook.ts",
+    "./config": "./src/config.ts",
+    "./mime": "./src/mime.ts",
+    "./relay": "./src/relay.ts",
+    "./server": "./src/server.ts",
+    "./smtp": "./src/smtp.ts"
+  },
+  "scripts": {
+    "lint": "biome check --error-on-warnings .",
+    "typecheck": "effect-tsgo tsc -p tsconfig.json",
+    "test": "bun test --pass-with-no-tests",
+    "test:suite": "bun test --pass-with-no-tests",
+    "coverage": "bun ../../scripts/coverage.ts --workspace apps/mail-forwarder"
+  },
+  "dependencies": {
+    "@effect/platform-bun": "4.2.1",
+    "@kvitbit/config-contract": "workspace:*",
+    "effect": "4.2.1"
+  }
+}

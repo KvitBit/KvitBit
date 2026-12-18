@@ -1,16 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import * as Arr from "effect/Array";
-import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Rec from "effect/Record";
 import * as Str from "effect/String";
 import * as TestClock from "effect/testing/TestClock";
+import type { LedgerState, ReleaseManifest } from "../infra/alchemy/src/release/ledger";
 import {
   type CommandResult,
   type Decision,
-  type Deployment,
-  type DeploymentStatus,
   decide,
   formatInstant,
   type GitHubRequest,
@@ -20,7 +18,7 @@ import {
   type Prerequisite,
   type PullRequest,
   parseMode,
-  promotionOf,
+  promotionsFromLedger,
   type RunContext,
   run,
   runUrl,
@@ -45,15 +43,28 @@ const path = "packages/db/drizzle/20261208000000_drop_phone/migration.sql";
 const contraction = `-- kvitbit:contract-after=${prerequisiteRef} reason=phone moved to contacts
 ALTER TABLE customer DROP COLUMN phone;
 `;
-const statusesRoute = /^deployments\/(\d+)\/statuses/;
 
 const ok = (stdout = ""): CommandResult => ({ stdout, stderr: "", exitCode: 0 });
 const exit = (exitCode: number, stderr = ""): CommandResult => ({ stdout: "", stderr, exitCode });
-const iso = (millis: number) => DateTime.formatIso(DateTime.makeUnsafe(millis));
-const success = (at: number, description?: string | null): DeploymentStatus => ({
-  state: "success",
-  created_at: iso(at),
-  description,
+
+const manifest = (releaseId: string, sourceSha?: string): ReleaseManifest => ({
+  releaseId,
+  imageDigest: `sha256:${Str.repeat("e", 64)}`,
+  revision: `kvitbit-prod-server-${releaseId}`,
+  ...(sourceSha !== undefined && { sourceSha }),
+  inputs: {},
+});
+
+const idleLedger = (
+  lkg: ReleaseManifest,
+  history: readonly ReleaseManifest[] = [],
+  promotedAt: Readonly<Record<string, number>> = {},
+): LedgerState => ({
+  phase: "idle",
+  lkgManifest: lkg,
+  candidateManifest: null,
+  history: [...history],
+  promotedAt: { ...promotedAt },
 });
 
 interface LabeledIssue {
@@ -66,8 +77,7 @@ interface Fixture {
   readonly files?: Readonly<Record<string, string>>;
   readonly refs?: Readonly<Record<string, string>>;
   readonly ancestry?: readonly (readonly [string, string])[];
-  readonly deployments?: readonly Deployment[];
-  readonly statuses?: Readonly<Record<number, readonly DeploymentStatus[]>>;
+  readonly ledger?: LedgerState;
   readonly issues?: readonly LabeledIssue[];
   readonly current?: readonly { context: string; state: string; description: string }[];
   readonly labelResponses?: readonly number[];
@@ -128,11 +138,7 @@ function fakeGitHub(fixture: Fixture, requests: GitHubRequest[]) {
     if (Str.startsWith("commits/")(route)) {
       return { status: 200, body: { statuses: fixture.current ?? [] } };
     }
-    const statuses = statusesRoute.exec(route);
-    if (statuses !== null) {
-      return { status: 200, body: fixture.statuses?.[Number(statuses[1])] ?? [] };
-    }
-    return { status: 200, body: fixture.deployments ?? [] };
+    return { status: 404, body: {} };
   };
   return (request: GitHubRequest) =>
     Effect.sync(() => {
@@ -147,6 +153,7 @@ function fake(fixture: Fixture) {
   const ports: SoakPorts = {
     git: fakeGit(fixture, gitCalls),
     github: fakeGitHub(fixture, requests),
+    readLedger: Effect.succeed(fixture.ledger),
   };
   return { ports, requests, gitCalls };
 }
@@ -238,20 +245,23 @@ describe("pure decisions", () => {
     });
   });
 
-  test("promotionOf takes the earliest success status that records a serving SHA", () => {
-    expect(promotionOf([])).toBeUndefined();
+  test("promotionsFromLedger ignores non-idle ledgers and orders lkg before history", () => {
+    const r2 = manifest("r2", descendant);
+    const r1 = manifest("r1", older);
+    expect(promotionsFromLedger(undefined)).toEqual([]);
     expect(
-      promotionOf([
-        { state: "in_progress", created_at: iso(now), description: descendant },
-        { state: "success", created_at: "not a date", description: descendant },
-        success(now - 2 * hour, "serving main"),
-        success(now - 3 * hour, null),
-      ]),
-    ).toBeUndefined();
-    expect(promotionOf([success(now, descendant), success(now - hour, older)])).toEqual({
-      sha: older,
-      promotedAt: now - hour,
-    });
+      promotionsFromLedger({
+        phase: "rolling_out",
+        lkgManifest: r1,
+        candidateManifest: r2,
+        history: [],
+        promotedAt: { r1: now - day },
+      }),
+    ).toEqual([]);
+    expect(promotionsFromLedger(idleLedger(r2, [r1], { r2: now - hour, r1: now - day }))).toEqual([
+      { manifest: r2, promotedAt: now - hour },
+      { manifest: r1, promotedAt: now - day },
+    ]);
   });
 
   test("parseMode accepts a PR number or a sweep", async () => {
@@ -275,8 +285,8 @@ describe("pure decisions", () => {
   });
 });
 
-describe("pull request evaluation", () => {
-  test("a PR without contractions succeeds and drops a stale soaking label", async () => {
+describe("pull request evaluation against authoritative GCS ledger", () => {
+  test("a PR without contractions succeeds, drops a stale soaking label, and never scrapes GitHub Deployments", async () => {
     const { ports, requests } = fake({
       pr: labeled,
       files: { [path]: "ALTER TABLE customer ADD COLUMN phone text;\n" },
@@ -301,13 +311,19 @@ describe("pull request evaluation", () => {
     });
   });
 
-  test("a deployment without a success status is not a promotion", async () => {
+  test("an unpromoted or rolling_out ledger is not a completed promotion", async () => {
+    const r5 = manifest("r5", descendant);
     const { ports, requests } = contracting({
-      deployments: [{ id: 5, sha: descendant }],
-      statuses: { 5: [{ state: "in_progress", created_at: iso(now - 2 * day) }] },
+      ledger: {
+        phase: "rolling_out",
+        lkgManifest: manifest("r4", older),
+        candidateManifest: r5,
+        history: [],
+      },
       labelResponses: [422, 200],
     });
     expect(await execute(ports)).toBe(0);
+    expect(touches(requests, "deployments")).toEqual([]);
     expect(statusBody(requests)).toMatchObject({
       state: "pending",
       description: "Waiting for production deploy of aaaaaaa",
@@ -319,35 +335,31 @@ describe("pull request evaluation", () => {
     ]);
   });
 
-  const deployments = [
-    { id: 9, sha: descendant },
-    { id: 8, sha: older },
-    { id: 4, sha: descendant },
-  ];
-  const latest = success(now - hour, descendant);
-
-  test("a promoted descendant waits for 24h from its earliest success status", async () => {
+  test("a promoted descendant waits for 24h from the earliest promotion in the unbroken run", async () => {
+    const r9 = manifest("r9", descendant);
+    const r4 = manifest("r4", descendant);
     const { ports, requests } = contracting({
-      deployments,
-      statuses: { 4: [success(now - day + hour, descendant)], 9: [latest] },
+      ledger: idleLedger(r9, [r4], { r9: now - hour, r4: now - day + hour }),
       pr: labeled,
     });
     expect(await execute(ports)).toBe(0);
+    expect(touches(requests, "deployments")).toEqual([]);
     expect(statusBody(requests)).toMatchObject({
       state: "pending",
       description: "Waiting for 24h soak of aaaaaaa (eligible 2026-12-08T13:00Z)",
     });
     expect(lastSummary(requests)).toContain("/statuses/");
-    expect(touches(requests, "deployments/8/")).toHaveLength(1);
   });
 
   test("a promoted descendant passes once 24h have elapsed", async () => {
+    const r9 = manifest("r9", descendant);
+    const r4 = manifest("r4", descendant);
     const { ports, requests } = contracting({
-      deployments,
-      statuses: { 4: [success(now - day, descendant)], 9: [latest] },
+      ledger: idleLedger(r9, [r4], { r9: now - hour, r4: now - day }),
       pr: labeled,
     });
     expect(await execute(ports)).toBe(0);
+    expect(touches(requests, "deployments")).toEqual([]);
     expect(statusBody(requests)).toMatchObject({
       state: "success",
       description: "Soak elapsed for aaaaaaa (since 2026-12-07T12:00Z)",
@@ -356,11 +368,10 @@ describe("pull request evaluation", () => {
   });
 
   test("a rollback below the prerequisite restarts the soak", async () => {
-    const rollback = { id: 10, sha: descendant };
-    const first = { id: 4, sha: descendant };
+    const r10 = manifest("r10", older);
+    const r4 = manifest("r4", descendant);
     const rolledBack = contracting({
-      deployments: [rollback, first],
-      statuses: { 10: [success(now - 2 * hour, older)], 4: [success(now - 2 * day, descendant)] },
+      ledger: idleLedger(r10, [r4], { r10: now - 2 * hour, r4: now - 2 * day }),
     });
     expect(await execute(rolledBack.ports)).toBe(0);
     expect(statusBody(rolledBack.requests)).toMatchObject({
@@ -368,13 +379,13 @@ describe("pull request evaluation", () => {
       description: "Waiting for production deploy of aaaaaaa",
     });
 
+    const r11 = manifest("r11", descendant);
     const redeployed = contracting({
-      deployments: [{ id: 11, sha: descendant }, rollback, first],
-      statuses: {
-        11: [success(now - 3 * hour, descendant)],
-        10: [success(now - 5 * hour, older)],
-        4: [success(now - 2 * day, descendant)],
-      },
+      ledger: idleLedger(r11, [r10, r4], {
+        r11: now - 3 * hour,
+        r10: now - 5 * hour,
+        r4: now - 2 * day,
+      }),
     });
     expect(await execute(redeployed.ports)).toBe(0);
     expect(statusBody(redeployed.requests)).toMatchObject({
@@ -385,7 +396,6 @@ describe("pull request evaluation", () => {
 
   test("an unchanged status is not posted again", async () => {
     const { ports, requests } = contracting({
-      deployments: [],
       pr: labeled,
       current: [
         { context: "other", state: "success", description: "x" },
@@ -409,7 +419,6 @@ describe("pull request evaluation", () => {
         [second]: `-- kvitbit:contract-after=${prerequisite} reason=fax unused\nALTER TABLE customer DROP COLUMN fax;\n`,
       },
       refs: { [prerequisiteRef]: prerequisite, [prerequisite]: prerequisite },
-      deployments: [],
     });
     expect(await execute(ports)).toBe(0);
     expect(statusBody(requests)).toMatchObject({
@@ -417,10 +426,10 @@ describe("pull request evaluation", () => {
     });
   });
 
-  test("a deployment serving an older SHA does not count", async () => {
+  test("a ledger serving an older SHA does not count", async () => {
+    const r3 = manifest("r3", older);
     const { ports, requests } = contracting({
-      deployments: [{ id: 3, sha: descendant }],
-      statuses: { 3: [success(now - 2 * day, older)] },
+      ledger: idleLedger(r3, [], { r3: now - 2 * day }),
     });
     expect(await execute(ports)).toBe(0);
     expect(statusBody(requests)).toMatchObject({ state: "pending" });
@@ -464,11 +473,11 @@ describe("sweep", () => {
   test("re-evaluates labeled pull requests and ignores labeled issues", async () => {
     const { ports, requests } = contracting({
       issues: [{ number: 7, pull_request: {} }, { number: 8 }],
-      deployments: [],
       pr: labeled,
     });
     expect(await execute(ports, { kind: "sweep" })).toBe(0);
     expect(touches(requests, "/pulls/")).toHaveLength(1);
+    expect(touches(requests, "deployments")).toEqual([]);
     expect(statusBody(requests)).toMatchObject({ state: "pending" });
   });
 });

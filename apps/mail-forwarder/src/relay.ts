@@ -14,6 +14,7 @@ import * as Schema from "effect/Schema";
  * - Uses `HttpClient`, `Ref`, `Clock`, `Duration`, `Data.TaggedError`, and `Effect.log*`.
  */
 
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- Effect has no synchronous SHA-256 or CSPRNG helper.
 import { createHash, randomBytes } from "node:crypto";
 import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
@@ -80,7 +81,7 @@ export interface MailRelayService {
 }
 
 export class MailRelay extends Context.Service<MailRelay, MailRelayService>()(
-  "@kvitbit/alchemy/mail-forwarder/relay/MailRelay",
+  "@kvitbit/mail-forwarder/relay/MailRelay",
 ) {}
 
 class MetadataTokenError extends Schema.TaggedError<

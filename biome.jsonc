@@ -161,9 +161,8 @@
         "!packages/adapters/src/auth/better-auth.ts",
         // The public API key verifier accepts a Promise lookup and returns a Promise.
         "!packages/adapters/src/auth/api-key.ts",
-        // Native PostHog and SMTP callbacks use the program's captured Effect context.
+        // Native PostHog callbacks use the program's captured Effect context.
         "!apps/server/src/runtime/analytics.ts",
-        "!infra/alchemy/src/mail-forwarder/smtp.ts",
         "!apps/web/src/entry.ts",
         // The browser entry evaluates the app in stages and then runs it from start.ts.
         "!apps/web/src/start.ts",

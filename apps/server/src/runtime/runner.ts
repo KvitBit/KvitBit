@@ -43,13 +43,14 @@ import type * as Rpc from "effect/rpc/Rpc";
 import type * as RpcClient from "effect/rpc/RpcClient";
 import * as RpcClientError from "effect/rpc/RpcClientError";
 import * as RpcSerialization from "effect/rpc/RpcSerialization";
-import * as SqlClient from "effect/sql/SqlClient";
+import type * as SqlClient from "effect/sql/SqlClient";
 import { type KvitbitEnv, loadKvitbitEnv } from "../config-contract";
 import {
   StorageWakeupLive,
   StorageWakeupPollLive,
   WakeupSqlMessageStorageLive,
 } from "./deliverAtWakeup";
+import { type ClusterRunnerRow, resolveNeonClusterStorage } from "./neonClusterStorage";
 
 // Effect's Node HTTP layer uses Undici's Agent dispatcher, which Bun does not implement.
 const ClusterHttp = process.versions.bun === undefined ? NodeClusterHttp : BunClusterHttp;
@@ -106,12 +107,7 @@ export const clusterShardingOverridesForEnv = ({
 const encodeAddress = (address: RunnerAddress.RunnerAddress): string =>
   `${address.host}:${address.port}`;
 
-interface RunnerRow {
-  readonly runner: string;
-  readonly healthy: boolean;
-}
-
-const discoveredRunners = (rows: ReadonlyArray<RunnerRow>) =>
+const discoveredRunners = (rows: ReadonlyArray<ClusterRunnerRow>) =>
   Arr.map(rows, (row) => [String(row.runner), Boolean(row.healthy)] as const);
 
 const expirationSecondsOf = (config: ShardingConfig.ShardingConfig["Service"]): number =>
@@ -212,17 +208,11 @@ export const readOnlySqlRunnerStorageLayer = ({
   Layer.effect(
     RunnerStorage.RunnerStorage,
     Effect.gen(function* () {
-      const sql = (yield* SqlClient.SqlClient).withoutTransforms();
+      const clusterStorage = yield* resolveNeonClusterStorage;
       const config = yield* ShardingConfig.ShardingConfig;
       const expirationSeconds = expirationSecondsOf(config);
       const single = isSingleRunner(runnerCount);
-      const rows = single
-        ? sql<RunnerRow>`SELECT runner, healthy FROM cluster_runners`
-        : sql<RunnerRow>`
-            SELECT runner, healthy
-            FROM cluster_runners
-            WHERE last_heartbeat > NOW() - (${expirationSeconds} * interval '1 second')
-          `;
+      const rows = clusterStorage.listRunners(single ? undefined : expirationSeconds);
       const read = rows.pipe(
         ClusterError.PersistenceError.refail,
         Effect.map(discoveredRunners),
@@ -262,22 +252,7 @@ export const singleRunnerStorageLayer: Layer.Layer<
   RunnerStorage.RunnerStorage,
   Effect.gen(function* () {
     const memory = yield* RunnerStorage.makeMemory;
-    const sql = (yield* SqlClient.SqlClient).withoutTransforms();
-    const upsertSelf = (address: string, runner: string, healthy: boolean) =>
-      sql.withTransaction(
-        Effect.andThen(
-          sql`DELETE FROM cluster_runners WHERE address <> ${address}`,
-          sql<{ readonly machine_id: number }>`
-            INSERT INTO cluster_runners (address, runner, last_heartbeat, healthy)
-            VALUES (${address}, ${runner}, NOW(), ${healthy})
-            ON CONFLICT (address) DO UPDATE
-            SET runner = EXCLUDED.runner,
-                last_heartbeat = EXCLUDED.last_heartbeat,
-                healthy = EXCLUDED.healthy
-            RETURNING machine_id
-          `,
-        ),
-      );
+    const clusterStorage = yield* resolveNeonClusterStorage;
     // Only this process's row: a restarted worker on the same address must keep its fresh row.
     let registeredMachineId: number | undefined;
     const register = Effect.fn("SingleRunnerStorage.register")(function* (
@@ -285,22 +260,28 @@ export const singleRunnerStorageLayer: Layer.Layer<
       healthy: boolean,
     ) {
       const address = encodeAddress(runner.address);
-      const rows = yield* ClusterError.PersistenceError.refail(
-        upsertSelf(address, Runner.Runner.encodeSync(runner), healthy),
+      const machineIdOpt = yield* ClusterError.PersistenceError.refail(
+        clusterStorage.upsertSingleRunner({
+          address,
+          runner: Runner.Runner.encodeSync(runner),
+          healthy,
+        }),
       );
-      const row = yield* Effect.fromOption(Arr.head(rows)).pipe(Effect.mapError(missingMachineId));
+      const machineId = yield* Effect.fromOption(machineIdOpt).pipe(
+        Effect.mapError(missingMachineId),
+      );
       yield* memory.register(runner, healthy);
-      registeredMachineId = Number(row.machine_id);
+      registeredMachineId = machineId;
       return MachineId.make(registeredMachineId);
     });
     const unregister = Effect.fn("SingleRunnerStorage.unregister")(function* (
       address: RunnerAddress.RunnerAddress,
     ) {
       yield* ClusterError.PersistenceError.refail(
-        sql`
-          DELETE FROM cluster_runners
-          WHERE address = ${encodeAddress(address)} AND machine_id = ${registeredMachineId ?? -1}
-        `,
+        clusterStorage.deleteSingleRunner({
+          address: encodeAddress(address),
+          machineId: registeredMachineId ?? -1,
+        }),
       );
       yield* memory.unregister(address);
     });

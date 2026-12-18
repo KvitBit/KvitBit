@@ -1,8 +1,5 @@
-import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { createHash, generateKeyPairSync, type KeyObject, sign } from "node:crypto";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as Arr from "effect/Array";
 import * as DateTime from "effect/DateTime";
@@ -34,17 +31,6 @@ import {
   makeGcloudAlertBucket,
   runAlertPollPass,
 } from "./service";
-
-const LegacyExportOutput = Schema.fromJsonString(
-  Schema.Struct({
-    objectKeys: Schema.Array(Schema.String),
-    deliveryHashes: Schema.Array(Schema.String),
-    dedupKeys: Schema.Array(Schema.String),
-    messageIds: Schema.Array(Schema.String),
-  }),
-);
-const decodeLegacyExport = (stdout: string) =>
-  Effect.runPromise(Schema.decodeEffect(LegacyExportOutput)(stdout));
 
 const TEST_BUCKET = "kvitbit-prod-mail-archive-prod";
 const TEST_PREFIX = "inbound/alerts/";
@@ -1044,58 +1030,6 @@ describe("Alert inbox operational invariants (migration, concurrency, recovery, 
     const noDomains = await runCli(["--allowed-domains", " , ", "--state-json", "-"], "{}");
     expect(noDomains.exitCode).toBe(1);
     expect(noDomains.stderr).toContain("--allowed-domains must contain at least one domain");
-  });
-
-  test("--export-legacy-sqlite reads terminal rows read-only, keeps rejected mail out of dedup keys, and fails on a missing ledger", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "alert-inbox-legacy-"));
-    try {
-      const missing = await runCli(["--export-legacy-sqlite", join(dir, "absent.sqlite")]);
-      expect(missing.exitCode).toBe(1);
-      expect(missing.stderr).toContain("Legacy SQLite export failed: no ledger at");
-      expect(await Bun.file(join(dir, "absent.sqlite")).exists()).toBe(false);
-
-      const dbPath = join(dir, "inbox.sqlite");
-      const db = new Database(dbPath);
-      db.run(`CREATE TABLE processed_alert (
-        object_key TEXT PRIMARY KEY,
-        delivery_hash TEXT NOT NULL,
-        dedup_key TEXT,
-        message_id TEXT,
-        status TEXT NOT NULL,
-        issue_number INTEGER
-      ) STRICT`);
-      const insert = db.prepare("INSERT INTO processed_alert VALUES (?, ?, ?, ?, ?, ?)");
-      insert.run("inbound/alerts/1.eml", "h1", "k1", "<m1@google.com>", "created", 1);
-      insert.run("inbound/alerts/2.eml", "h2", "k1", "<m1@google.com>", "duplicate", 1);
-      insert.run("inbound/alerts/3.eml", "h3", "k3", "<m3@google.com>", "rejected", null);
-      insert.run("inbound/alerts/4.eml", "h4", "k4", "<m4@google.com>", "retry", null);
-      insert.run("inbound/alerts/5.eml", "h5", "k5", "<m5@google.com>", "claiming", null);
-      db.close();
-      const before = createHash("sha256")
-        .update(await Bun.file(dbPath).bytes())
-        .digest("hex");
-
-      const exported = await runCli(["--export-legacy-sqlite", dbPath]);
-      expect(exported.exitCode).toBe(0);
-      expect(await decodeLegacyExport(exported.stdout)).toEqual({
-        objectKeys: ["inbound/alerts/1.eml", "inbound/alerts/2.eml", "inbound/alerts/3.eml"],
-        deliveryHashes: ["h1", "h2"],
-        dedupKeys: ["k1"],
-        messageIds: ["<m1@google.com>"],
-      });
-      const after = createHash("sha256")
-        .update(await Bun.file(dbPath).bytes())
-        .digest("hex");
-      expect(after).toBe(before);
-
-      const notSqlite = join(dir, "garbage.sqlite");
-      writeFileSync(notSqlite, "not a database");
-      const corrupt = await runCli(["--export-legacy-sqlite", notSqlite]);
-      expect(corrupt.exitCode).toBe(1);
-      expect(corrupt.stderr).toContain("Legacy SQLite export failed");
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
   });
 
   test("accepts all configured service root domains and subdomains while rejecting suffix-spoofed domains", async () => {

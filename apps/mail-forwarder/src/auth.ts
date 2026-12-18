@@ -74,7 +74,7 @@ export interface DnsResolverService {
 }
 
 export class DnsResolver extends Context.Service<DnsResolver, DnsResolverService>()(
-  "@kvitbit/alchemy/mail-forwarder/auth/DnsResolver",
+  "@kvitbit/mail-forwarder/auth/DnsResolver",
 ) {}
 
 export type SpfStatus =

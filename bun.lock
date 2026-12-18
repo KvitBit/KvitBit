@@ -30,6 +30,22 @@
         "typescript": "7.0.2",
       },
     },
+    "apps/edge-worker": {
+      "name": "@kvitbit/edge-worker",
+      "version": "0.0.0",
+      "dependencies": {
+        "effect": "4.2.1",
+      },
+    },
+    "apps/mail-forwarder": {
+      "name": "@kvitbit/mail-forwarder",
+      "version": "0.0.0",
+      "dependencies": {
+        "@effect/platform-bun": "4.2.1",
+        "@kvitbit/config-contract": "workspace:*",
+        "effect": "4.2.1",
+      },
+    },
     "apps/mobile": {
       "name": "@kvitbit/mobile",
       "version": "0.1.0",
@@ -102,6 +118,7 @@
         "@electric-sql/pglite": "0.6.0",
         "@kvitbit/adapters": "workspace:*",
         "@kvitbit/api-contract": "workspace:*",
+        "@kvitbit/config-contract": "workspace:*",
         "@kvitbit/core": "workspace:*",
         "@kvitbit/db": "workspace:*",
         "@kvitbit/domain": "workspace:*",
@@ -154,6 +171,9 @@
         "@distilled.cloud/neon": "1.0.0-rc.23",
         "@effect/platform-bun": "4.2.1",
         "@effect/platform-node": "4.2.1",
+        "@kvitbit/config-contract": "workspace:*",
+        "@kvitbit/edge-worker": "workspace:*",
+        "@kvitbit/mail-forwarder": "workspace:*",
         "alchemy": "2.0.0-beta.88",
         "effect": "4.2.1",
       },
@@ -211,6 +231,13 @@
         "@effect/platform-node": "4.2.1",
         "@kvitbit/api-contract": "workspace:*",
         "@kvitbit/domain": "workspace:*",
+        "effect": "4.2.1",
+      },
+    },
+    "packages/config-contract": {
+      "name": "@kvitbit/config-contract",
+      "version": "0.0.0",
+      "dependencies": {
         "effect": "4.2.1",
       },
     },
@@ -288,7 +315,6 @@
   },
   "patchedDependencies": {
     "@alchemy.run/cloudflare@2.0.0-beta.88": "patches/@alchemy.run%2Fcloudflare@2.0.0-beta.88.patch",
-    "alchemy@2.0.0-beta.88": "patches/alchemy@2.0.0-beta.88.patch",
     "@alchemy.run/gcp@2.0.0-beta.88": "patches/@alchemy.run%2Fgcp@2.0.0-beta.88.patch",
   },
   "overrides": {
@@ -760,13 +786,19 @@
 
     "@kvitbit/cli": ["@kvitbit/cli@workspace:packages/cli"],
 
+    "@kvitbit/config-contract": ["@kvitbit/config-contract@workspace:packages/config-contract"],
+
     "@kvitbit/core": ["@kvitbit/core@workspace:packages/core"],
 
     "@kvitbit/db": ["@kvitbit/db@workspace:packages/db"],
 
     "@kvitbit/domain": ["@kvitbit/domain@workspace:packages/domain"],
 
+    "@kvitbit/edge-worker": ["@kvitbit/edge-worker@workspace:apps/edge-worker"],
+
     "@kvitbit/effect-ui-jsx": ["@kvitbit/effect-ui-jsx@workspace:packages/effect-ui-jsx"],
+
+    "@kvitbit/mail-forwarder": ["@kvitbit/mail-forwarder@workspace:apps/mail-forwarder"],
 
     "@kvitbit/mobile": ["@kvitbit/mobile@workspace:apps/mobile"],
 

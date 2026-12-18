@@ -2,6 +2,38 @@ import { describe, expect, test } from "bun:test";
 import net from "node:net";
 import tls from "node:tls";
 import { gunzipSync } from "node:zlib";
+import {
+  DnsLookupError,
+  type DnsResolverService,
+  type MxRecord,
+  verifyDkim,
+  verifySpf,
+} from "@kvitbit/mail-forwarder/auth";
+import { boundUtf8Body, signBankWebhookBody } from "@kvitbit/mail-forwarder/bankWebhook";
+import { loadMailForwarderConfig } from "@kvitbit/mail-forwarder/config";
+import {
+  decodeQuotedPrintable,
+  decodeRfc2047,
+  extractAddress,
+  parseEmail,
+} from "@kvitbit/mail-forwarder/mime";
+import {
+  buildAlertArchivePrefix,
+  buildArchiveObjectName,
+  buildArchivePrefix,
+  buildResendFallbackPayload,
+  buildResendForwardPayload,
+  computeDeliveryFingerprint,
+  type InboundMessage,
+  layerMailRelay,
+  MailRelay,
+} from "@kvitbit/mail-forwarder/relay";
+import { MailForwarderLive } from "@kvitbit/mail-forwarder/server";
+import {
+  parseBankMailToken,
+  parseEnvelopePath,
+  startSmtpServer,
+} from "@kvitbit/mail-forwarder/smtp";
 import * as Arr from "effect/Array";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as DateTime from "effect/DateTime";
@@ -17,34 +49,6 @@ import * as Redacted from "effect/Redacted";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-import {
-  DnsLookupError,
-  type DnsResolverService,
-  type MxRecord,
-  verifyDkim,
-  verifySpf,
-} from "../src/mail-forwarder/auth";
-import { boundUtf8Body, signBankWebhookBody } from "../src/mail-forwarder/bankWebhook";
-import { loadMailForwarderConfig } from "../src/mail-forwarder/config";
-import {
-  decodeQuotedPrintable,
-  decodeRfc2047,
-  extractAddress,
-  parseEmail,
-} from "../src/mail-forwarder/mime";
-import {
-  buildAlertArchivePrefix,
-  buildArchiveObjectName,
-  buildArchivePrefix,
-  buildResendFallbackPayload,
-  buildResendForwardPayload,
-  computeDeliveryFingerprint,
-  type InboundMessage,
-  layerMailRelay,
-  MailRelay,
-} from "../src/mail-forwarder/relay";
-import { MailForwarderLive } from "../src/mail-forwarder/server";
-import { parseBankMailToken, parseEnvelopePath, startSmtpServer } from "../src/mail-forwarder/smtp";
 import { formatCloudDnsTxt, normalizeMxRrdata } from "../src/resources/dns";
 import {
   buildMailForwarderStartupScript,

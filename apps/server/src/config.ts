@@ -1,27 +1,21 @@
-import * as Fn from "effect/Function";
-/**
- * Process configuration shared by every entrypoint. Names follow the Phase 3 runtime contract
- * agreed with phase3d-infra on board thread #871. Stream-specific settings live next to their
- * stream (`./<area>/config.ts`) and read their own variables.
- */
-
+import {
+  InvalidRuntimeConfig,
+  type KvitbitEnv,
+  RUNNER_MODES,
+  type RunnerMode,
+  requireDatabaseRoleUrl,
+  toConfigError,
+} from "@kvitbit/config-contract";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
+import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-import {
-  InvalidRuntimeConfig,
-  type KvitbitEnv,
-  loadKvitbitEnv,
-  loadValidatedAppOrigin,
-  toConfigError,
-} from "./config-contract";
+import { loadKvitbitEnv, loadValidatedAppOrigin } from "./config-contract";
 
 const httpsPattern = /^https:\/\//i;
-
-type RunnerMode = "single" | "cluster";
 
 export interface PostHogSettings {
   readonly apiKey: string;
@@ -63,8 +57,9 @@ export interface ServerConfigShape {
   readonly port: number;
   /** Public origin, e.g. `https://kvitbit.com` (APP_ORIGIN). */
   readonly appOrigin: string;
-  /** Pooled runtime-role URL (DATABASE_URL). */
+  /** Pooled runtime-role URL (`APP_POOL`: `KVITBIT_DB_APP_POOL_URL` / `DATABASE_URL`). */
   readonly databaseUrl: Redacted.Redacted<string>;
+  /** Direct runtime LISTEN URL (`APP_DIRECT_LISTEN`: `KVITBIT_DB_APP_DIRECT_LISTEN_URL` / `SERVER_DATABASE_URL_DIRECT`). */
   readonly listenerUrl: Redacted.Redacted<string>;
   readonly runnerMode: RunnerMode;
   readonly authSecret: Redacted.Redacted<string>;
@@ -97,11 +92,10 @@ export const ServerConfig: Effect.Effect<ServerConfigShape, Config.ConfigError> 
     const host = yield* Config.String("HOST").pipe(Config.withDefault("0.0.0.0"));
     const port = yield* Config.Int("PORT").pipe(Config.withDefault(8080));
     const appOrigin = yield* loadValidatedAppOrigin;
-    const databaseUrl = yield* requireNonEmptyRedacted("DATABASE_URL");
-    const runnerMode = yield* Config.Literals(
-      ["single", "cluster"] as const,
-      "KVITBIT_RUNNER_MODE",
-    ).pipe(Config.withDefault("single" as const));
+    const databaseUrl = yield* requireDatabaseRoleUrl("APP_POOL");
+    const runnerMode = yield* Config.Literals(RUNNER_MODES, "KVITBIT_RUNNER_MODE").pipe(
+      Config.withDefault("single" as const),
+    );
     const authSecret = yield* requireNonEmptyRedacted("BETTER_AUTH_SECRET");
     const webDir = yield* Config.option(Config.String("KVITBIT_WEB_DIR"));
     const pwaDir = yield* Config.option(Config.String("KVITBIT_PWA_DIR"));
@@ -116,9 +110,7 @@ export const ServerConfig: Effect.Effect<ServerConfigShape, Config.ConfigError> 
       databaseUrl,
       runnerMode,
       listenerUrl:
-        runnerMode === "cluster"
-          ? yield* requireNonEmptyRedacted("SERVER_DATABASE_URL_DIRECT")
-          : databaseUrl,
+        runnerMode === "cluster" ? yield* requireDatabaseRoleUrl("APP_DIRECT_LISTEN") : databaseUrl,
       authSecret,
       webDir,
       pwaDir,

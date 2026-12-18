@@ -209,13 +209,13 @@
               environmentFile = lib.mkOption {
                 type = lib.types.nullOr lib.types.path;
                 default = null;
-                description = "Path to an EnvironmentFile containing DML-only runtime secrets for the kvitbit server unit (DATABASE_URL with a dedicated NOSUPERUSER NOCREATEDB NOCREATEROLE app role distinct from the migration owner, granted USAGE and SELECT/INSERT/UPDATE/DELETE plus sequence USAGE/SELECT on both public and auth schemas, BETTER_AUTH_SECRET, ALTCHA_HMAC_KEY, RESEND_API_KEY, KVITBIT_SMTP_URL, KVITBIT_MOBILE_UPDATES_SIGNING_KEY). Never include migration owner credentials here.";
+                description = "Path to an EnvironmentFile containing DML-only runtime secrets for the kvitbit server unit (KVITBIT_DB_APP_POOL_URL or DATABASE_URL with a dedicated NOSUPERUSER NOCREATEDB NOCREATEROLE app role distinct from the migration owner, granted USAGE and SELECT/INSERT/UPDATE/DELETE plus sequence USAGE/SELECT on both public and auth schemas, BETTER_AUTH_SECRET, ALTCHA_HMAC_KEY, RESEND_API_KEY, KVITBIT_SMTP_URL, KVITBIT_MOBILE_UPDATES_SIGNING_KEY). Never include migration owner credentials here.";
               };
 
               migrationEnvironmentFile = lib.mkOption {
                 type = lib.types.nullOr lib.types.path;
                 default = null;
-                description = "Path to an EnvironmentFile containing owner-role migration credentials (DATABASE_URL_UNPOOLED) used exclusively by the kvitbit-migrate oneshot unit (core-ports.md S5). After running kvitbit-migrate on a new or upgraded database, reconcile DML-only grants on both public and auth schemas (see lib/kvitbit/reconcile-app-role.sh). Never passed to the runtime kvitbit server unit.";
+                description = "Path to an EnvironmentFile containing owner-role migration credentials (KVITBIT_DB_MIGRATION_OWNER_URL or DATABASE_URL_UNPOOLED) used exclusively by the kvitbit-migrate oneshot unit (core-ports.md S5). After running kvitbit-migrate on a new or upgraded database, reconcile DML-only grants on both public and auth schemas (see lib/kvitbit/reconcile-app-role.sh). Never passed to the runtime kvitbit server unit.";
               };
 
               stateDir = lib.mkOption {
@@ -269,6 +269,34 @@
                 );
                 default = null;
                 description = "Optional explicit typed bot protection mode (KVITBIT_BOT_PROTECTION_MODE). Must be 'altcha' (with ALTCHA_HMAC_KEY) in production; 'none' is only permitted in non-production.";
+              };
+
+              pushMode = lib.mkOption {
+                type = lib.types.nullOr (
+                  lib.types.enum [
+                    "disabled"
+                    "console"
+                    "capture"
+                    "fcm"
+                    "web-push"
+                    "fcm+web-push"
+                  ]
+                );
+                default = null;
+                description = "Optional explicit typed push notification mode (KVITBIT_PUSH_MODE, per @kvitbit/config-contract).";
+              };
+
+              webhookMode = lib.mkOption {
+                type = lib.types.nullOr (
+                  lib.types.enum [
+                    "disabled"
+                    "console"
+                    "capture"
+                    "http"
+                  ]
+                );
+                default = null;
+                description = "Optional explicit typed webhook delivery mode (KVITBIT_WEBHOOK_MODE, per @kvitbit/config-contract).";
               };
 
               blobDir = lib.mkOption {
@@ -407,6 +435,10 @@
                   // lib.optionalAttrs (cfg.emailMode != null) { KVITBIT_EMAIL_MODE = cfg.emailMode; }
                   // lib.optionalAttrs (cfg.botProtectionMode != null) {
                     KVITBIT_BOT_PROTECTION_MODE = cfg.botProtectionMode;
+                  }
+                  // lib.optionalAttrs (cfg.pushMode != null) { KVITBIT_PUSH_MODE = cfg.pushMode; }
+                  // lib.optionalAttrs (cfg.webhookMode != null) {
+                    KVITBIT_WEBHOOK_MODE = cfg.webhookMode;
                   }
                   // lib.optionalAttrs (cfg.appOrigin != null) { APP_ORIGIN = cfg.appOrigin; }
                   // lib.optionalAttrs (cfg.emailFrom != null) { EMAIL_FROM = cfg.emailFrom; }

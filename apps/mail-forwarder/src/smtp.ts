@@ -21,6 +21,7 @@ import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
 import type * as Scope from "effect/Scope";
 import * as Str from "effect/String";
 import { isValidMailbox, trimAsciiWsp } from "./mime";
@@ -298,6 +299,7 @@ class SmtpSession {
     this.dataOversized = false;
     this.prevDataLineHadCrlf = true;
     this.processing = false;
+    // @effect-diagnostics-next-line globalTimers:off -- Node net.Socket session timeout runs outside an Effect fiber.
     this.sessionTimer = setTimeout(
       () => this.expire("421 4.4.2 Session time limit exceeded"),
       context.limits.sessionTimeoutMs,
@@ -321,6 +323,7 @@ class SmtpSession {
 
   private resetIdleTimer(): void {
     if (this.idleTimer !== undefined) clearTimeout(this.idleTimer);
+    // @effect-diagnostics-next-line globalTimers:off -- Node net.Socket idle timeout runs outside an Effect fiber.
     this.idleTimer = setTimeout(
       () => this.expire("421 4.4.2 Idle timeout"),
       this.context.limits.commandTimeoutMs,
@@ -701,13 +704,17 @@ export const startSmtpServer = (
   options: SmtpServerOptions,
 ): Effect.Effect<RunningSmtpServer, SmtpBindError, Scope.Scope> =>
   Effect.gen(function* () {
-    const ctx = yield* Effect.context();
-    const runWithCtx = Effect.runForkWith(ctx);
+    const inbox = yield* Queue.unbounded<Effect.Effect<void>>();
+    yield* Queue.take(inbox).pipe(
+      Effect.flatMap((effect) => Effect.forkScoped(effect)),
+      Effect.forever,
+      Effect.forkScoped,
+    );
     const clock = yield* Clock.Clock;
     const server = createRawSmtpServer(
       options,
       (effect) => {
-        runWithCtx(effect);
+        Queue.offerUnsafe(inbox, effect);
       },
       () => clock.currentTimeMillisUnsafe(),
     );

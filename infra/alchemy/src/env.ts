@@ -142,12 +142,7 @@ export const serverPlainEnv = ({
 
 export const serverSecretEnv = (config: KvitbitStackConfig): ReadonlyArray<SecretEnvVar> =>
   Arr.map(secretBindingsForWorkload({ config, workload: "server" }), (secret) => ({
-    // Managed Neon derives this direct URL from the runtime login. The migration
-    // owner URL lives only in the deploy job. Keep the runner variable out of HTTP.
-    name:
-      secret.environmentVariable === "DATABASE_URL_UNPOOLED"
-        ? "SERVER_DATABASE_URL_DIRECT"
-        : secret.environmentVariable,
+    name: secret.environmentVariable,
     valueSource: {
       secretKeyRef: {
         secret: secretResourceName({ projectId: config.projectId, secretId: secret.secretId }),

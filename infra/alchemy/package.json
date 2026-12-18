@@ -26,6 +26,9 @@
     "@distilled.cloud/neon": "1.0.0-rc.23",
     "@effect/platform-bun": "4.2.1",
     "@effect/platform-node": "4.2.1",
+    "@kvitbit/config-contract": "workspace:*",
+    "@kvitbit/edge-worker": "workspace:*",
+    "@kvitbit/mail-forwarder": "workspace:*",
     "alchemy": "2.0.0-beta.88",
     "effect": "4.2.1"
   }
