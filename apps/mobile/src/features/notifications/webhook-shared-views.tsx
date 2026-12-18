@@ -205,37 +205,36 @@ function DeliveryRowItem(props: {
   return (
     <View
       testID={`webhook-delivery-${row.id}`}
-      className={cn(
-        "flex-row items-start justify-between gap-2 py-2.5",
-        !props.isLast && "border-b border-outline-variant",
-      )}
+      className={cn("gap-1.5 py-2.5", !props.isLast && "border-b border-outline-variant")}
     >
-      <View className="min-w-0 flex-1 gap-1">
-        <View className="flex-row flex-wrap items-center gap-2">
-          <Text variant="row">{text(row.topicLabel)}</Text>
-          <Badge tone={row.tone} label={text(row.statusLabel)} />
-          {row.redeliveredFromId !== null && (
-            <Badge tone="info" label={t("workspace.webhooks.deliveries.redeliveredBadge")} />
-          )}
-        </View>
-        <MetaLine parts={metaParts} />
-        {row.error !== null && (
-          <Text variant="bodySmall" color="error">
-            {row.error}
-          </Text>
+      <View className="flex-row items-center justify-between gap-2">
+        <Text variant="row" className="min-w-0 flex-1">
+          {text(row.topicLabel)}
+        </Text>
+        {row.canRedeliver && (
+          <Button
+            testID={`webhook-redeliver-${row.id}`}
+            kind="text"
+            icon={RotateCw}
+            label={t("workspace.webhooks.deliveries.redeliver")}
+            busy={props.redelivering}
+            disabled={props.disabled}
+            className="-my-2 -mr-3 shrink-0"
+            onPress={props.onRedeliver}
+          />
         )}
       </View>
-      {row.canRedeliver && (
-        <Button
-          testID={`webhook-redeliver-${row.id}`}
-          kind="text"
-          icon={RotateCw}
-          label={t("workspace.webhooks.deliveries.redeliver")}
-          busy={props.redelivering}
-          disabled={props.disabled}
-          className="-mr-3 -mt-3 shrink-0"
-          onPress={props.onRedeliver}
-        />
+      <View className="flex-row flex-wrap items-center gap-1.5">
+        <Badge tone={row.tone} label={text(row.statusLabel)} />
+        {row.redeliveredFromId !== null && (
+          <Badge tone="info" label={t("workspace.webhooks.deliveries.redeliveredBadge")} />
+        )}
+      </View>
+      <MetaLine parts={metaParts} />
+      {row.error !== null && (
+        <Text variant="bodySmall" color="error">
+          {row.error}
+        </Text>
       )}
     </View>
   );
