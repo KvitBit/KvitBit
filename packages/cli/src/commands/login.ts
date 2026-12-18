@@ -1,5 +1,4 @@
 /** `kvitbit login` (secret-URL browser approval or non-interactive API key) and `kvitbit logout`. */
-import * as os from "node:os";
 import { CLI_COMMANDS, CLI_DEFAULT_BASE_URL, CLI_EXIT_CODE } from "@kvitbit/api-contract";
 import * as Console from "effect/Console";
 import * as Command from "effect/cli/Command";
@@ -10,37 +9,25 @@ import * as Option from "effect/Option";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Stdio from "effect/Stdio";
-import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 import { connectPublic, connectWithKey, session } from "../api";
 import { CliFailure, usageError } from "../errors";
+import { CliHost } from "../host";
+import { readStdinKey } from "../input";
 import { printJson } from "../output";
 import { root } from "../root";
-import {
-  configPath,
-  dropPreviousEntry,
-  isLoopback,
-  persistApiKey,
-  readStored,
-  type StoredConfig,
-  signOut,
-  writeStored,
-} from "../settings";
+import { configPath, isLoopback, type KeyStorage, saveStoredConfig, signOut } from "../settings";
 import { switchFlag, textFlag } from "../spec";
 
 const authFailure = (code: string, message: string) =>
   CliFailure.make({ code, message, exitCode: CLI_EXIT_CODE.auth });
 
-const readStdinKey = Effect.fn("cli.login.readStdinKey")(function* () {
-  const stdio = yield* Stdio.Stdio;
-  const text = yield* stdio.stdin.pipe(Stream.decodeText, Stream.mkString);
-  return Str.trim(text);
+const defaultDeviceName = Effect.fn("cli.login.defaultDeviceName")(function* () {
+  const host = yield* CliHost;
+  const raw = yield* host.hostname;
+  const name = Str.trim(raw);
+  return name.length > 0 ? name : "Kvitbit CLI";
 });
-
-const defaultDeviceName = (): string => {
-  const host = Str.trim(os.hostname());
-  return host.length > 0 ? host : "Kvitbit CLI";
-};
 
 const invalidAuthorizeUrl = authFailure(
   "invalid_authorize_url",
@@ -63,12 +50,13 @@ const checkAuthorizeUrl = (candidate: string) => {
 };
 
 const openBrowserBestEffort = Effect.fn("cli.login.openBrowser")(function* (url: string) {
+  const host = yield* CliHost;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   // No shell on Windows: `cmd /c start` would interpret metacharacters in the URL.
   const [cmd, args]: readonly [string, ReadonlyArray<string>] =
-    process.platform === "darwin"
+    host.platform === "darwin"
       ? ["open", [url]]
-      : process.platform === "win32"
+      : host.platform === "win32"
         ? ["rundll32", ["url.dll,FileProtocolHandler", url]]
         : ["xdg-open", [url]];
   yield* spawner
@@ -82,16 +70,17 @@ const saveCredentials = Effect.fn("cli.login.saveCredentials")(function* (params
   readonly workspaceId: string;
   readonly baseUrl: string;
 }) {
-  const { baseUrl: _baseUrl, ...previous } = yield* readStored(params.path);
-  const saved = yield* persistApiKey(params.path, previous, params.apiKey, params.baseUrl);
-  // The base URL is always rewritten, so a login to the default never keeps an older custom one.
-  const stored: StoredConfig =
-    params.baseUrl !== CLI_DEFAULT_BASE_URL
-      ? { ...saved.stored, workspaceId: params.workspaceId, baseUrl: params.baseUrl }
-      : { ...saved.stored, workspaceId: params.workspaceId };
-  yield* writeStored({ file: params.path, stored });
-  yield* dropPreviousEntry(previous, stored);
-  return saved.storage;
+  const { storage } = yield* saveStoredConfig({
+    file: params.path,
+    apiKey: Option.some(params.apiKey),
+    baseUrl: Option.some(params.baseUrl),
+    // The base URL is always rewritten, so a login to the default never keeps an older custom one.
+    build: ({ baseUrl: _baseUrl, ...current }) =>
+      params.baseUrl !== CLI_DEFAULT_BASE_URL
+        ? { ...current, workspaceId: params.workspaceId, baseUrl: params.baseUrl }
+        : { ...current, workspaceId: params.workspaceId },
+  });
+  return Option.getOrElse(storage, (): KeyStorage => "config");
 });
 
 const reportLoginSuccess = Effect.fn("cli.login.reportSuccess")(function* (params: {
@@ -222,7 +211,8 @@ const loginWithBrowser = Effect.fn("cli.login.withBrowser")(function* (params: {
   yield* writeStatus("Open this secret URL in your browser to authorize Kvitbit CLI:");
   yield* writeStatus(`  ${authorizeUrl}`);
   yield* writeStatus("Never share it: anyone who opens it while signed in can approve this CLI.");
-  if (!params.noBrowser && process.stdout.isTTY === true) {
+  const stdio = yield* Stdio.Stdio;
+  if (!params.noBrowser && (yield* stdio.stdoutIsTerminal)) {
     yield* openBrowserBestEffort(authorizeUrl);
   }
   yield* writeStatus("Waiting for approval...");
@@ -273,7 +263,10 @@ export const login = Command.make(
         json,
       });
     }
-    const deviceName = Option.getOrElse(name, defaultDeviceName);
+    const deviceName = yield* Option.match(name, {
+      onSome: Effect.succeed,
+      onNone: defaultDeviceName,
+    });
     return yield* loginWithBrowser({
       deviceName,
       noBrowser,

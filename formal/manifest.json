@@ -4448,6 +4448,7 @@
       ],
       "guardedSymbols": [
         "storeInKeyring",
+        "saveStoredConfig",
         "persistApiKey",
         "dropPreviousEntry",
         "keyringAccountFor",
@@ -4500,6 +4501,7 @@
       ],
       "guardedSymbols": [
         "storeInKeyring",
+        "saveStoredConfig",
         "persistApiKey",
         "dropPreviousEntry",
         "readStored",
@@ -4507,9 +4509,9 @@
         "Keyring",
         "saveCredentials"
       ],
-      "bounds": "Eight tests K1-K7 (K3 for setfail and readfail) on the real readStored, persistApiKey, writeStored and dropPreviousEntry against a temp config file, with a Keyring that gates every call over one shared in-memory store, so each test runs one model interleaving; K7 fails the config write.",
+      "bounds": "Eight tests K1-K7 (K3 for setfail and readfail) driving saveStoredConfig directly against a temp config file with a gated Keyring (over one shared in-memory store) and a gated FileSystem (pausing readFileString and rename), so each test runs one model interleaving; K7 fails the config rename.",
       "assumptions": [
-        "saveCredentials (commands/login.ts) is not exported; the replay repeats its readStored, persistApiKey, writeStored, dropPreviousEntry sequence for the default base URL. config set (commands/config.ts) runs the same sequence",
+        "Both saveCredentials (commands/login.ts) and config set (commands/config.ts) delegate to saveStoredConfig (settings.ts), which the replay drives directly",
         "Gates are deterministic; OS keychain tools are not run"
       ],
       "toolVersions": {

@@ -896,6 +896,33 @@
         }
       }
     },
+    // Keep Node globals and host-OS reads in host.ts and main.ts; commands use CliHost and Stdio.
+    {
+      "includes": ["packages/cli/src/**", "!packages/cli/src/host.ts", "!packages/cli/src/main.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedGlobals": {
+              "level": "error",
+              "options": {
+                "deniedGlobals": {
+                  "process": "Use CliHost or Effect Stdio instead of the process global."
+                }
+              }
+            },
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "node:os": "Read host platform, hostname and home directory through CliHost.",
+                  "node:process": "Use CliHost or Effect Stdio instead of node:process."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     // Metro loads the configuration in its Node host.
     {
       "includes": ["apps/mobile/metro.config.cjs"],

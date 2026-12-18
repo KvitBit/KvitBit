@@ -4,6 +4,8 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as Stdio from "effect/Stdio";
+import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 import { usageFailure } from "./errors";
 
@@ -51,3 +53,10 @@ export const readOptionalJson = (raw: Option.Option<string>) =>
     onNone: () => Effect.succeed<Schema.Json>({}),
     onSome: readJson,
   });
+
+/** Reads an API key from stdin, keeping it out of shell history and the process list. */
+export const readStdinKey = Effect.fn("cli.readStdinKey")(function* () {
+  const stdio = yield* Stdio.Stdio;
+  const text = yield* stdio.stdin.pipe(Stream.decodeText, Stream.mkString);
+  return Str.trim(text);
+});
