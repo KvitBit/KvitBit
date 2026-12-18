@@ -28,6 +28,7 @@ import {
   Banner,
   Button,
   Card,
+  DateField,
   EmptyState,
   ListSkeleton,
   RemoteView,
@@ -325,13 +326,14 @@ function ApiKeyCreateForm({
           error={fieldErrorText(errorState, ["name"], i18n)}
           onChangeText={setName}
         />
-        <TextField
+        <DateField
           label={t("settings.apiKeys.expiry")}
           supporting={t("settings.apiKeys.noExpiry")}
-          placeholder="YYYY-MM-DD"
           value={expiresOn}
+          clearable
           error={fieldErrorText(errorState, ["expiresOn"], i18n)}
-          onChangeText={setExpiresOn}
+          onChange={setExpiresOn}
+          testID="api-key-expiry"
         />
         <SegmentedChoice<AccessMode>
           label={t("settings.apiKeys.access")}
