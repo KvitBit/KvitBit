@@ -63,7 +63,7 @@ import { DocumentContacts } from "../documents/ports";
 import { lacksBillingEmail } from "./contactEmail";
 import { DeliveryStatusLookup } from "./deliveries";
 import type { ScheduleRow, TemplateRow } from "./repo";
-import { dieOnUnique, RecurringRepo } from "./repo";
+import { dieOnUnique, legacyPauseColumns, RecurringRepo } from "./repo";
 import { startingOccurrence } from "./sweep";
 import { runView, scheduleView, TemplateViewSchema, templateView } from "./view";
 import { RecurringWakeups, requestWake } from "./wakeups";
@@ -133,13 +133,6 @@ type ScheduleSettings = Pick<
   ScheduleRow,
   "cadenceUnit" | "cadenceInterval" | "startOn" | "endOn" | "issueAs" | "autoSend"
 >;
-
-/**
- * Interim code for a blank Template name: no domain IssueCode names it yet and packages/domain is
- * read-only for core streams (board #430, same as numbering). Used for that case only.
- */
-const malformed = (path: ReadonlyArray<string>, reason: string) =>
-  Invalid.make({ issues: [{ path: [...path], code: "request.malformed", params: { reason } }] });
 
 const illegal = () => Conflict.make({ reason: "illegal_transition" });
 
@@ -247,7 +240,11 @@ const inputChanges = Effect.fn("Templates.inputChanges")(function* (
 
 /** Stateless input rules of `save`. */
 const validateInput = (input: TemplateInput): Result.Result<TemplateInput, Invalid> => {
-  if (EffectString.trim(input.name).length === 0) return Result.fail(malformed(["name"], "empty"));
+  if (EffectString.trim(input.name).length === 0) {
+    return Result.fail(
+      Invalid.make({ issues: [{ path: ["name"], code: "schedule.template_name_required" }] }),
+    );
+  }
   if (input.due !== undefined && input.due.inDays < 0) {
     return Result.fail(
       Invalid.make({ issues: [{ path: ["due", "inDays"], code: "document.due_before_issue" }] }),
@@ -256,7 +253,7 @@ const validateInput = (input: TemplateInput): Result.Result<TemplateInput, Inval
   return Result.succeed({ ...input, name: EffectString.trim(input.name) });
 };
 
-/** The rule and send options of a `schedule` argument, or `Invalid{schedule.cadence_invalid}`. */
+/** The rule and send options of a `schedule` argument, or typed `schedule.*` Invalid issues. */
 const validateSchedule = (input: TemplateSchedule): Result.Result<ScheduleSettings, Invalid> => {
   const cadence = (value: TemplateSchedule["every"]) => {
     if (!Predicate.isObject(value)) return null;
@@ -274,18 +271,22 @@ const validateSchedule = (input: TemplateSchedule): Result.Result<ScheduleSettin
     }
     return null;
   };
-  const invalid = (path: ReadonlyArray<string>, reason: string) =>
-    Result.fail(
-      Invalid.make({
-        issues: [{ path: [...path], code: "schedule.cadence_invalid", params: { reason } }],
-      }),
-    );
   const every = cadence(input.every);
-  if (every === null) return invalid(["every"], "unit");
-  if (input.issueAs !== "invoice" && input.issueAs !== "proforma") {
-    return invalid(["issueAs"], "kind");
+  if (every === null) {
+    return Result.fail(
+      Invalid.make({ issues: [{ path: ["every"], code: "schedule.cadence_invalid" }] }),
+    );
   }
-  if (!Predicate.isBoolean(input.autoSend)) return invalid(["autoSend"], "type");
+  if (input.issueAs !== "invoice" && input.issueAs !== "proforma") {
+    return Result.fail(
+      Invalid.make({ issues: [{ path: ["issueAs"], code: "schedule.issue_as_invalid" }] }),
+    );
+  }
+  if (!Predicate.isBoolean(input.autoSend)) {
+    return Result.fail(
+      Invalid.make({ issues: [{ path: ["autoSend"], code: "schedule.auto_send_invalid" }] }),
+    );
+  }
   const rule = {
     every: input.every,
     startOn: input.startOn,
@@ -556,8 +557,7 @@ const resume = Effect.fn("resume")(
           {
             ...before,
             pausedAt: null,
-            pausedReason: null,
-            pausedError: null,
+            pause: null,
             // The held occurrence and the missed ones up to today issue on their wakes.
             catchUpThrough: yield* today,
           },
@@ -566,7 +566,11 @@ const resume = Effect.fn("resume")(
         yield* requestWake(next, store, wakeups);
         const row = yield* touch(repo, current);
         yield* audit(caller, row, "template.resume", [
-          { path: "schedule.pausedReason", before: before.pausedReason, after: null },
+          {
+            path: "schedule.pausedReason",
+            before: legacyPauseColumns(before.pause).pausedReason,
+            after: null,
+          },
         ]);
         return templateView(row, next);
       }),
@@ -744,8 +748,7 @@ const setSchedule = Effect.fnUntraced(function* (
       ...settings,
       nextOccurrence: startingOccurrence(rule, day, lastIssued),
       pausedAt: null,
-      pausedReason: null,
-      pausedError: null,
+      pause: null,
       catchUpThrough: null,
       detachedAt: null,
       createdAt: yield* nowIso,

@@ -192,7 +192,7 @@ const loadConsent = Effect.fnUntraced(function* (
   const principal = yield* CurrentPrincipal;
   const nowMs = yield* Clock.currentTimeMillis;
   const parsed = parseConsentRequest(consentId, nowMs);
-  const notFound = NotFound.make({ entity: "Workspace", id: consentId });
+  const notFound = NotFound.make({ entity: "OAuthConsent", id: consentId });
   if (parsed === undefined || principal.credential._tag !== "Session") {
     return yield* notFound;
   }
@@ -224,7 +224,7 @@ const loadClient = Effect.fnUntraced(function* (
     client.disabled === true ||
     !redirectUriMatches(toStringArray(client.redirect_uris), parsed.redirectUri)
   ) {
-    return yield* NotFound.make({ entity: "Workspace", id: consentId });
+    return yield* NotFound.make({ entity: "OAuthConsent", id: consentId });
   }
   return client;
 });

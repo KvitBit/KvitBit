@@ -117,8 +117,7 @@ const BOOK_SELECT = Arr.join(
 const spec: TableSpec<AddressBookRow> = {
   table: "address_books",
   collection: "address_books",
-  // Matches AddressBooksTable: EntityKind has no AddressBook yet.
-  entity: "Workspace",
+  entity: "AddressBook",
   select: Arr.join(
     [
       "id::text as id",

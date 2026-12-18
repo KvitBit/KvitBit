@@ -4,17 +4,18 @@
  * column, so rows report revision 1; deliveries use theirs. Idempotent inserts use
  * ON CONFLICT DO NOTHING so a retry never aborts the host transaction.
  */
-import { NotificationsRepo } from "@kvitbit/core";
+import { NotificationsModule, NotificationsRepo } from "@kvitbit/core";
 import {
   AlertEventId,
   AlertEventStatus,
   AlertSeverity,
   DigestMode,
   NotFound,
-  NotificationChannel,
   NotificationDeliveryId,
   NotificationDeliveryStatus,
   NotificationId,
+  PersonalChannel,
+  PushDeviceId,
   UserId,
 } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
@@ -85,6 +86,8 @@ const NOTIFICATION_COLUMNS = Arr.join(", ")([
   "resource_id",
   col.instant("read_at"),
   col.instant("archived_at"),
+  "in_app_visible",
+  col.instant("digested_at"),
   col.instant("created_at"),
 ]);
 
@@ -101,6 +104,8 @@ const decodeNotification = (row: DbRow): NotificationRecord => ({
   resourceId: nullableText(row["resource_id"] ?? null),
   readAt: nullableText(row["read_at"] ?? null),
   archivedAt: nullableText(row["archived_at"] ?? null),
+  inAppVisible: row["in_app_visible"] !== false,
+  digestedAt: nullableText(row["digested_at"] ?? null),
   createdAt: text(row["created_at"]),
 });
 
@@ -111,7 +116,10 @@ const DELIVERY_COLUMNS = Arr.join(", ")([
   "notification_id",
   "channel",
   "target_address",
+  "target_email",
+  "target_device_id::text AS target_device_id",
   "status",
+  "delivery_status",
   "workflow_attempt",
   "idempotency_key",
   "attempts",
@@ -124,14 +132,26 @@ const DELIVERY_COLUMNS = Arr.join(", ")([
 
 const DeliveryChannel = Schema.Literals(["email", "push"]);
 
+const decodeTarget = (row: DbRow): DeliveryRecord["target"] => {
+  const deviceId = nullableText(row["target_device_id"] ?? null);
+  if (deviceId !== null) return { _tag: "PushDevice", deviceId: PushDeviceId.make(deviceId) };
+  const email = nullableText(row["target_email"] ?? null);
+  if (email !== null) return { _tag: "Email", address: email };
+  // ADR-0013 expand fallback for rows written before typed target columns existed.
+  const channel = decodeStored(DeliveryChannel)(row["channel"]);
+  const address = text(row["target_address"]);
+  return channel === "push"
+    ? { _tag: "PushDevice", deviceId: PushDeviceId.make(address) }
+    : { _tag: "Email", address };
+};
+
 const decodeDelivery = (row: DbRow): DeliveryRecord => ({
   id: NotificationDeliveryId.make(text(row["id"])),
   workspaceId: decodeWorkspaceId(row["workspace_id"]),
   revision: int(row["revision"]),
   notificationId: NotificationId.make(text(row["notification_id"])),
-  channel: decodeStored(DeliveryChannel)(row["channel"]),
-  targetAddress: text(row["target_address"]),
-  status: decodeStored(NotificationDeliveryStatus)(row["status"]),
+  target: decodeTarget(row),
+  status: decodeStored(NotificationDeliveryStatus)(row["delivery_status"] ?? row["status"]),
   workflowAttempt: int(row["workflow_attempt"]),
   idempotencyKey: text(row["idempotency_key"]),
   attempts: int(row["attempts"]),
@@ -142,7 +162,7 @@ const decodeDelivery = (row: DbRow): DeliveryRecord => ({
   createdAt: text(row["created_at"]),
 });
 
-const notFound = (id: string) => NotFound.make({ entity: "Workspace", id });
+const notFound = (id: string) => NotFound.make({ entity: "Notification", id });
 
 const single = <A>(rows: ReadonlyArray<A>, id: string) =>
   Arr.head(rows).pipe(
@@ -217,7 +237,7 @@ const eventOps = (
 const decodePreference = (row: DbRow) => ({
   userId: UserId.make(text(row["user_id"])),
   topic: text(row["topic"]),
-  channel: decodeStored(NotificationChannel)(row["channel"]),
+  channel: decodeStored(PersonalChannel)(row["channel"]),
   enabled: row["enabled"] === true,
   digestMode: decodeStored(DigestMode)(row["digest_mode"]),
 });
@@ -233,10 +253,11 @@ const inboxOps = (
     insertNotification: Effect.fn("NotificationsRepo.insertNotification")(function* (row) {
       yield* sql`
           INSERT INTO notifications (id, workspace_id, alert_event_id, user_id, topic, severity,
-            params_json, resource_type, resource_id, read_at, archived_at, created_at)
+            params_json, resource_type, resource_id, read_at, archived_at, in_app_visible,
+            digested_at, created_at)
           VALUES (${row.id}, ${row.workspaceId}, ${row.alertEventId}, ${row.userId}, ${row.topic},
             ${row.severity}, ${encodeJson(row.params)}::jsonb, ${row.resourceType}, ${row.resourceId},
-            ${row.readAt}, ${row.archivedAt}, ${row.createdAt})
+            ${row.readAt}, ${row.archivedAt}, ${row.inAppVisible}, ${row.digestedAt}, ${row.createdAt})
           ON CONFLICT (user_id, alert_event_id) DO NOTHING
         `;
       const rows = yield* findNotification(row.userId, row.alertEventId);
@@ -320,6 +341,7 @@ const userInboxOps = (
         ? Effect.succeed([])
         : sql<DbRow>`SELECT ${inbox} FROM notifications
             WHERE user_id = ${q.userId} AND workspace_id IN ${sql.in([...q.workspaceIds])}
+            AND in_app_visible = true AND archived_at IS NULL
             ${unread(q.unreadOnly)} ${keyset(q.after)}
             ORDER BY created_at DESC, id DESC LIMIT ${q.limit}`.pipe(
             Effect.map(Arr.map(decodeNotification)),
@@ -332,6 +354,7 @@ const userInboxOps = (
         : sql<DbRow>`SELECT count(*)::int AS count, to_char(max(created_at) at time zone 'UTC',
               'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS newest
             FROM notifications WHERE user_id = ${userId} AND read_at IS NULL
+            AND in_app_visible = true AND archived_at IS NULL
             AND workspace_id IN ${sql.in([...workspaceIds])}`.pipe(
             Effect.map((rows) => {
               const row = rows[0];
@@ -354,6 +377,7 @@ const userInboxOps = (
         ? Effect.succeed(0)
         : sql<DbRow>`UPDATE notifications SET read_at = ${input.at}
             WHERE user_id = ${input.userId} AND read_at IS NULL
+            AND in_app_visible = true AND archived_at IS NULL
             AND workspace_id IN ${sql.in([...input.workspaceIds])}
             ${input.id === null ? sql`` : sql`AND id = ${input.id}`}
             RETURNING id`.pipe(
@@ -363,6 +387,56 @@ const userInboxOps = (
     ),
   };
 };
+
+const insertDeliveryOp = (
+  sql: SqlClient.SqlClient,
+  sends: ReturnType<SqlClient.SqlClient["unsafe"]>,
+): Repo["insertDelivery"] =>
+  Effect.fn("NotificationsRepo.insertDelivery")(function* (row) {
+    const channel = NotificationsModule.deliveryChannel(row.target);
+    const targetAddress = NotificationsModule.deliveryTargetKey(row.target);
+    const targetEmail = row.target._tag === "Email" ? row.target.address : null;
+    const targetDeviceId = row.target._tag === "PushDevice" ? row.target.deviceId : null;
+    // ADR-0013 expand dual-write: populate legacy channel/target_address/status alongside typed columns.
+    yield* sql`
+      INSERT INTO notification_deliveries (id, workspace_id, notification_id, channel,
+        target_address, target_email, target_device_id, status, delivery_status,
+        workflow_attempt, idempotency_key, attempts, last_error, deliver_after, sent_at,
+        updated_at, created_at)
+      VALUES (${row.id}, ${row.workspaceId}, ${row.notificationId}, ${channel},
+        ${targetAddress}, ${targetEmail}, ${targetDeviceId}::uuid, ${row.status},
+        ${row.status}::notification_delivery_status, ${row.workflowAttempt},
+        ${row.idempotencyKey}, ${row.attempts}, ${row.lastError}, ${row.deliverAfter},
+        ${row.sentAt}, ${row.updatedAt}, ${row.createdAt})
+      ON CONFLICT (notification_id, channel, target_address) DO NOTHING
+    `;
+    const rows = yield* sql<DbRow>`SELECT ${sends} FROM notification_deliveries
+      WHERE notification_id = ${row.notificationId} AND channel = ${channel}
+        AND target_address = ${targetAddress}`;
+    return Arr.head(rows).pipe(
+      Option.map(decodeDelivery),
+      Option.getOrElse(() => row),
+    );
+  }, unavailable);
+
+const digestTrackingOps = (
+  sql: SqlClient.SqlClient,
+): Pick<Repo, "emailedAmong" | "markDigested"> => ({
+  emailedAmong: Effect.fn("NotificationsRepo.emailedAmong")(function* (ids) {
+    if (ids.length === 0) return [];
+    const rows = yield* sql<DbRow>`SELECT notification_id AS id FROM notification_deliveries
+        WHERE channel = 'email' AND notification_id IN ${sql.in([...ids])}
+        UNION
+        SELECT id FROM notifications
+        WHERE digested_at IS NOT NULL AND id IN ${sql.in([...ids])}`.pipe(unavailable);
+    return Arr.map(rows, (r) => NotificationId.make(text(r["id"])));
+  }),
+  markDigested: Effect.fn("NotificationsRepo.markDigested")(function* (ids, at) {
+    if (ids.length === 0) return;
+    yield* sql`UPDATE notifications SET digested_at = ${at}::timestamptz
+        WHERE id IN ${sql.in([...ids])} AND digested_at IS NULL`.pipe(unavailable);
+  }),
+});
 
 const deliveryOps = (
   sql: SqlClient.SqlClient,
@@ -376,30 +450,11 @@ const deliveryOps = (
   | "findStaleDeliveries"
   | "findDueDeferred"
   | "emailedAmong"
+  | "markDigested"
 > => {
   const sends = sql.unsafe(DELIVERY_COLUMNS);
-  const findDelivery = (row: Parameters<Repo["insertDelivery"]>[0]) =>
-    sql<DbRow>`SELECT ${sends} FROM notification_deliveries
-      WHERE notification_id = ${row.notificationId} AND channel = ${row.channel}
-        AND target_address = ${row.targetAddress}`;
   return {
-    insertDelivery: Effect.fn("NotificationsRepo.insertDelivery")(function* (row) {
-      yield* sql`
-          INSERT INTO notification_deliveries (id, workspace_id, notification_id, channel,
-            target_address, status, workflow_attempt, idempotency_key, attempts, last_error,
-            deliver_after, sent_at, updated_at, created_at)
-          VALUES (${row.id}, ${row.workspaceId}, ${row.notificationId}, ${row.channel},
-            ${row.targetAddress}, ${row.status}, ${row.workflowAttempt}, ${row.idempotencyKey},
-            ${row.attempts}, ${row.lastError}, ${row.deliverAfter}, ${row.sentAt},
-            ${row.updatedAt}, ${row.createdAt})
-          ON CONFLICT (notification_id, channel, target_address) DO NOTHING
-        `;
-      const rows = yield* findDelivery(row);
-      return Arr.head(rows).pipe(
-        Option.map(decodeDelivery),
-        Option.getOrElse(() => row),
-      );
-    }, unavailable),
+    insertDelivery: insertDeliveryOp(sql, sends),
     lockDelivery: Effect.fn("NotificationsRepo.lockDelivery")((workspaceId, id) =>
       sql<DbRow>`SELECT ${sends} FROM notification_deliveries
         WHERE workspace_id = ${workspaceId} AND id = ${id} FOR UPDATE`.pipe(
@@ -416,6 +471,7 @@ const deliveryOps = (
     ),
     updateDelivery: Effect.fn("NotificationsRepo.updateDelivery")((next) =>
       sql`UPDATE notification_deliveries SET status = ${next.status},
+          delivery_status = ${next.status}::notification_delivery_status,
           attempts = ${next.attempts}, last_error = ${next.lastError}, sent_at = ${next.sentAt},
           deliver_after = ${next.deliverAfter},
           updated_at = ${next.updatedAt}, revision = revision + 1
@@ -436,22 +492,14 @@ const deliveryOps = (
     ),
     findStaleDeliveries: Effect.fn("NotificationsRepo.findStaleDeliveries")((before) =>
       sql<DbRow>`SELECT ${sends} FROM notification_deliveries
-        WHERE status IN ('queued', 'sending') AND updated_at < ${before}
+        WHERE delivery_status IN ('queued', 'sending') AND updated_at < ${before}
         ORDER BY updated_at`.pipe(Effect.map(Arr.map(decodeDelivery)), unavailable),
     ),
     findDueDeferred: Effect.fn("NotificationsRepo.findDueDeferred")((at) =>
       sql<DbRow>`SELECT ${sends} FROM notification_deliveries
-        WHERE status = 'deferred' AND deliver_after <= ${at}
+        WHERE delivery_status = 'deferred' AND deliver_after <= ${at}
         ORDER BY deliver_after`.pipe(Effect.map(Arr.map(decodeDelivery)), unavailable),
     ),
-    emailedAmong: Effect.fn("NotificationsRepo.emailedAmong")((ids) =>
-      ids.length === 0
-        ? Effect.succeed([])
-        : sql<DbRow>`SELECT DISTINCT notification_id FROM notification_deliveries
-            WHERE channel = 'email' AND notification_id IN ${sql.in([...ids])}`.pipe(
-            Effect.map(Arr.map((r) => NotificationId.make(text(r["notification_id"])))),
-            unavailable,
-          ),
-    ),
+    ...digestTrackingOps(sql),
   };
 };

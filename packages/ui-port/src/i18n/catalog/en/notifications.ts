@@ -77,6 +77,7 @@ export const notifications = {
   "account.notifications.topic.carddav.server_damaged": "Address books that stopped working",
   "account.notifications.topic.bank_payment.matched": "Matched bank payments",
   "account.notifications.topic.bank_payment.unmatched": "Bank movements needing review",
+  "account.notifications.topic.bank_mail_feed.failed": "Bank email import failures",
   "account.notifications.channel.push": "Push",
   "account.pushDevices.title": "Connected devices",
   "account.pushDevices.enroll": "Enable push on this device",

@@ -168,7 +168,14 @@ export const SystemNoticeView = Schema.Struct({
   id: Schema.String,
   dismissible: Schema.Boolean,
   severity: Schema.Literals(["info", "warning", "critical"]),
-  text: Schema.Struct({ cs: Schema.String, en: Schema.String }),
+  text: Schema.Struct({
+    cs: Schema.String,
+    en: Schema.String,
+    pl: Schema.optional(Schema.String),
+    sk: Schema.optional(Schema.String),
+    uk: Schema.optional(Schema.String),
+    vi: Schema.optional(Schema.String),
+  }),
 });
 
 export const SystemNotices = Schema.Struct({ notices: Schema.Array(SystemNoticeView) });

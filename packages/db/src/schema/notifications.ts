@@ -20,6 +20,7 @@ import {
   deliveryStatus,
   digestMode,
   notificationChannel,
+  notificationDeliveryStatus,
   pushPlatform,
 } from "./enums";
 import { memberships, workspaces } from "./workspaces";
@@ -73,12 +74,19 @@ export const notifications = pgTable(
     resourceId: text("resource_id"),
     readAt: instant("read_at"),
     archivedAt: instant("archived_at"),
+    /** Explicit in-app visibility separate from user archival (`archived_at`). */
+    inAppVisible: boolean("in_app_visible").notNull().default(true),
+    /** Explicit digest inclusion stamp (replaces legacy `"digest"` sentinel delivery rows). */
+    digestedAt: instant("digested_at"),
     createdAt: createdAt(),
   },
   (t) => [
     unique("notifications_workspace_id_id_unique").on(t.workspaceId, t.id),
     unique("notifications_user_event_unique").on(t.userId, t.alertEventId),
     index("notifications_inbox_idx").on(t.userId, t.archivedAt, t.createdAt),
+    index("notifications_inbox_visible_idx")
+      .on(t.userId, t.createdAt, t.id)
+      .where(sql`${t.inAppVisible} = true and ${t.archivedAt} is null`),
     index("notifications_created_idx").on(t.createdAt),
     foreignKey({
       name: "notifications_alert_event_fk",
@@ -96,8 +104,16 @@ export const notificationDeliveries = pgTable(
     workspaceId: workspaceIdColumn().references(() => workspaces.id, { onDelete: "cascade" }),
     notificationId: uuid("notification_id").notNull(),
     channel: notificationChannel("channel").notNull(),
+    /** Legacy polymorphic target column; dual-written during ADR-0013 expand phase. */
     targetAddress: text("target_address").notNull(),
+    /** Typed email target when `channel = 'email'`. */
+    targetEmail: text("target_email"),
+    /** Typed push device target when `channel = 'push'`. */
+    targetDeviceId: uuid("target_device_id"),
+    /** Legacy shared delivery status enum; dual-written during ADR-0013 expand phase. */
     status: deliveryStatus("status").notNull().default("queued"),
+    /** Dedicated notification delivery status enum split from document deliveries. */
+    deliveryStatus: notificationDeliveryStatus("delivery_status").notNull().default("queued"),
     revision: revision(),
     workflowAttempt: integer("workflow_attempt").notNull().default(0),
     idempotencyKey: text("idempotency_key").notNull(),
@@ -137,6 +153,10 @@ export const notificationDeliveries = pgTable(
     ),
     check("notification_deliveries_attempts_nonnegative", sql`${t.attempts} >= 0`),
     check("notification_deliveries_workflow_attempt_nonnegative", sql`${t.workflowAttempt} >= 0`),
+    check(
+      "notification_deliveries_typed_target_consistent",
+      sql`(${t.targetEmail} is null and ${t.targetDeviceId} is null) or (${t.targetEmail} is not null and ${t.targetDeviceId} is null and ${t.channel} = 'email') or (${t.targetEmail} is null and ${t.targetDeviceId} is not null and ${t.channel} = 'push')`,
+    ),
   ],
 );
 
@@ -261,6 +281,8 @@ export const systemNotices = pgTable(
     severity: alertSeverity("severity").notNull(),
     bodyCs: text("body_cs").notNull(),
     bodyEn: text("body_en").notNull(),
+    /** Additive 6-locale JSONB bodies map; dual-writes legacy `body_cs`/`body_en` per ADR-0013. */
+    bodies: jsonb("bodies"),
     startsAt: instant("starts_at").notNull().defaultNow(),
     endsAt: instant("ends_at"),
     dismissible: boolean("dismissible").notNull().default(true),

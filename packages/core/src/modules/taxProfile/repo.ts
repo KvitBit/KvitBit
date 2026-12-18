@@ -54,7 +54,7 @@ const MemoryRowSchema = Schema.Struct({
 // In memory the singleton is a side table keyed by the Workspace id.
 const MemoryTable = defineCollection({
   name: "workspace_tax_profiles",
-  entity: "Workspace",
+  entity: "TaxProfile",
   schema: MemoryRowSchema,
 });
 

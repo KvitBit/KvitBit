@@ -82,6 +82,13 @@ const PARAMS: { readonly [T in AlertTopic]: Extract<AlertParams, { readonly topi
     currency: "CZK",
     variableSymbol: "123456",
   },
+  "bank_mail_feed.failed": {
+    topic: "bank_mail_feed.failed",
+    version: 1,
+    bankAccountId: "acc-1",
+    inboundLogId: "log-1",
+    reason: "auth_rejected",
+  },
 };
 
 /** Params as stored: a known version, or a shape from a newer build. */

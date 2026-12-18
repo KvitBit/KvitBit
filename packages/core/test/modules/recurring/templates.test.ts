@@ -118,7 +118,7 @@ describe("Templates.save", () => {
     expect(name.pipe(withoutStackTrace)).toEqual(
       Exit.fail(
         Invalid.make({
-          issues: [{ path: ["name"], code: "request.malformed", params: { reason: "empty" } }],
+          issues: [{ path: ["name"], code: "schedule.template_name_required" }],
         }),
       ),
     );

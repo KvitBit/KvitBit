@@ -175,6 +175,14 @@ export const EntityKind = Schema.Literals([
   "Export",
   "ApiKey",
   "McpGrant",
+  "TaxProfile",
+  "Notification",
+  "PushDevice",
+  "Webhook",
+  "AddressBook",
+  "Delivery",
+  "CliAuthSession",
+  "OAuthConsent",
 ]);
 export type EntityKind = typeof EntityKind.Type;
 

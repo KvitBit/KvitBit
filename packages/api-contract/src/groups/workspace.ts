@@ -259,6 +259,7 @@ export class TeamGroup extends HttpApiGroup.make("team")
   .add(
     HttpApiEndpoint.post("transferOwnership", "/ownership-transfer", {
       params: WorkspaceParams,
+      headers: IdempotencyHeaders,
       payload: TransferOwnershipInput,
       success: NoContent,
       error: [Conflict.schema, Unauthorized.schema, NotFound.schema, Unavailable.schema], // Unauthorized: fresh session (A6)

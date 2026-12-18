@@ -81,8 +81,9 @@ test("the legacy tool names, schemas, and annotations match the published contra
     annotations,
   }));
   const encode = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
-  // get_document_history schema includes ValueChange|RedactedChange (WS-04A) and SystemJob.AddressBookHealth (ADR-0017).
+  // Includes ValueChange|RedactedChange (WS-04A), SystemJob.AddressBookHealth (ADR-0017),
+  // and WS-04B1 expanded EntityKind/IssueCode/AlertTopic schemas.
   expect(CryptoHasher.hash("sha256", Effect.runSync(encode(snapshot)), "hex")).toBe(
-    "a7b7ae6647645ace88c9646a820977c06044cb158adabdb5277e2e7628f4f4ff",
+    "9bcdc7350654d8c9624a01ae0ebc2891d33154b3e4759404ab664e7dad0eeaf5",
   );
 });

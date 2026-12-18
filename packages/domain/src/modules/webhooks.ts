@@ -12,6 +12,7 @@ import {
   AlertSeverity,
   type AlertTopic,
   ApiKeyCreatedV1,
+  BankMailFeedFailedV1,
   BankPaymentMatchedV1,
   BankPaymentUnmatchedV1,
   CarddavServerDamagedV1,
@@ -124,6 +125,18 @@ const TOPIC_PARAMS = {
       variableSymbol: (s) => s.annotate({ description: "Parsed variable symbol, if present." }),
     }),
   ),
+  "bank_mail_feed.failed": BankMailFeedFailedV1.mapFields(
+    Struct.evolve({
+      bankAccountId: (s) =>
+        s.annotate({ description: "The Bank Account whose Bank Mail Feed received the email." }),
+      inboundLogId: (s) =>
+        s.annotate({ description: "The 14-day inbound log entry id, if recorded." }),
+      reason: (s) =>
+        s.annotate({
+          description: "Why the inbound bank email failed (`auth_rejected` or `unparseable`).",
+        }),
+    }),
+  ),
 } as const;
 
 /** When each topic is sent; the event schema's description. */
@@ -137,8 +150,8 @@ const TOPIC_DESCRIPTIONS = {
   "carddav.server_damaged":
     "A connected CardDAV address book has failed long enough that its sync schedules are paused.",
   "bank_payment.matched": "A Bank Movement was automatically matched and recorded as a Payment.",
-  "bank_payment.unmatched":
-    "A Bank Movement or inbound bank email requires manual review or failed authentication.",
+  "bank_payment.unmatched": "A Bank Movement requires manual review.",
+  "bank_mail_feed.failed": "An inbound bank email failed authentication or could not be parsed.",
 } as const satisfies { readonly [T in AlertTopic]: string };
 
 const WORD_SEPARATOR = /[._]/;
@@ -191,6 +204,7 @@ export const WEBHOOK_TOPIC_EVENTS = {
     "bank_payment.unmatched",
     TOPIC_PARAMS["bank_payment.unmatched"],
   ),
+  "bank_mail_feed.failed": eventOf("bank_mail_feed.failed", TOPIC_PARAMS["bank_mail_feed.failed"]),
 } as const satisfies { readonly [T in AlertTopic]: Schema.Top };
 
 /** A workspace event delivery, discriminated by `topic`. */
@@ -204,6 +218,7 @@ export const WebhookEvent = Schema.Union([
   WEBHOOK_TOPIC_EVENTS["carddav.server_damaged"],
   WEBHOOK_TOPIC_EVENTS["bank_payment.matched"],
   WEBHOOK_TOPIC_EVENTS["bank_payment.unmatched"],
+  WEBHOOK_TOPIC_EVENTS["bank_mail_feed.failed"],
 ]).annotate({ identifier: "WebhookEvent", title: "Workspace event" });
 export type WebhookEvent = typeof WebhookEvent.Type;
 

@@ -72,6 +72,12 @@ export const TOPIC_POLICY = {
     mandatoryInApp: false,
     severity: "warning",
   },
+  "bank_mail_feed.failed": {
+    targetRoles: POLICY["payment.write"].roles,
+    includeActor: false,
+    mandatoryInApp: false,
+    severity: "warning",
+  },
 } satisfies { readonly [T in AlertTopic]: TopicPolicy };
 
 /** Whether the topic targets a live Member with `role` (J3 re-check and fan-out). */

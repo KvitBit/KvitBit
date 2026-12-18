@@ -13,7 +13,6 @@ import {
   IsoDate,
   LineId,
   Locale,
-  NotFound,
   NumberingSeriesId,
   PaymentMethod,
   PriceListItemId,
@@ -43,7 +42,6 @@ import {
   toJsonb,
   VatBreakdownJson,
 } from "../codec";
-import { writeErrors } from "../errors";
 import { col, type DbRow, type DbValue, makeTable, type SqlTable, type TableSpec } from "../table";
 
 const readNullablePriceListItemId = decodeStored(Schema.NullOr(PriceListItemId));
@@ -492,30 +490,6 @@ const reportableDocuments = (
     return table.select(workspaceId, sql.and(filters));
   });
 
-const linkDocumentSchedule = (sql: SqlClient.SqlClient): DocumentsRepo["Service"]["linkSchedule"] =>
-  Effect.fn("DocumentsRepo.linkSchedule")((workspaceId, id, link) =>
-    sql
-      .withTransaction(
-        sql<{ readonly id: string }>`
-                update documents
-                set schedule_id = ${link.scheduleId},
-                    occurrence = ${link.occurrence}::date,
-                    revision = revision + 1
-                where workspace_id = ${workspaceId} and id = ${id}
-                returning id
-              `,
-      )
-      .pipe(
-        Effect.catch(writeErrors("documents")),
-        Effect.flatMap((rows) =>
-          NotFound.make({ entity: "Document", id }).pipe(
-            Effect.when(Effect.succeed(rows.length === 0)),
-            Effect.asVoid,
-          ),
-        ),
-      ),
-  );
-
 type DocumentSearch = Parameters<DocumentsRepo["Service"]["search"]>;
 
 const overdueSql = (sql: SqlClient.SqlClient, today: string): Statement.Fragment => sql`(
@@ -602,7 +576,6 @@ export const DocumentsRepoSql: Layer.Layer<DocumentsRepo, never, SqlClient.SqlCl
         remove: Effect.fn("DocumentsRepo.remove")((workspaceId, id, expectedRevision) =>
           table.remove(workspaceId, id, expectedRevision),
         ),
-        linkSchedule: linkDocumentSchedule(sql),
         search: searchDocuments(sql, table),
         reportable: reportableDocuments(sql, table),
         receivable: Effect.fn("DocumentsRepo.receivable")((workspaceId) =>

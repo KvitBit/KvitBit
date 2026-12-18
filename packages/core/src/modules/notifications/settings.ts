@@ -3,7 +3,7 @@
  * channel resolution order (mandatory rule, Workspace override, user preference, topic default).
  * Pure functions over ISO instants; zone math goes through effect/DateTime (Intl underneath).
  */
-import type { DigestMode, NotificationChannel, UserId } from "@kvitbit/domain/contract";
+import type { DigestMode, PersonalChannel, UserId } from "@kvitbit/domain/contract";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as Str from "effect/String";
@@ -162,7 +162,7 @@ export const dueDigest = ({
 /** One stored preference (user-level or a Workspace override). */
 export interface StoredPreference {
   readonly topic: string;
-  readonly channel: NotificationChannel;
+  readonly channel: PersonalChannel;
   readonly enabled: boolean;
   readonly digestMode: DigestMode;
 }
@@ -181,7 +181,7 @@ const DEFAULT_PREFERENCE: EffectivePreference = { enabled: true, digestMode: "in
  */
 export const resolvePreference = (input: {
   readonly mandatory: boolean;
-  readonly channel: NotificationChannel;
+  readonly channel: PersonalChannel;
   readonly override: StoredPreference | undefined;
   readonly user: StoredPreference | undefined;
 }): EffectivePreference => {
@@ -196,7 +196,7 @@ export const storedDigestMode = ({
   requested,
   previous,
 }: {
-  readonly channel: NotificationChannel;
+  readonly channel: PersonalChannel;
   readonly requested: DigestMode | undefined;
   readonly previous: DigestMode | undefined;
 }): DigestMode => (channel === "email" ? (requested ?? previous ?? "instant") : "instant");

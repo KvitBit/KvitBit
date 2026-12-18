@@ -23,6 +23,7 @@ import {
   IsoDate as IsoDateSchema,
   Locale,
   NotFound,
+  RecurringOrigin,
   VatBreakdown,
 } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
@@ -33,7 +34,7 @@ import * as EffectRecord from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as EffectString from "effect/String";
 import { addDaysWithinRange, daysBetween, isCalendarDate } from "../../engines/calendar";
-import { authorizeInWorkspace } from "../../policy/Policy";
+import { authorizeInWorkspace, type WorkspaceCaller } from "../../policy/Policy";
 import { appendAudit } from "../../shared/audit";
 import { orUnavailable } from "../../shared/errors";
 import { withIdempotency } from "../../shared/idempotency";
@@ -136,6 +137,7 @@ const IssuePayload = Schema.Struct({
     Schema.Struct({ input: DocumentInput }),
   ]),
   send: Schema.optional(SendOptionsSchema),
+  origin: Schema.optional(RecurringOrigin),
 });
 
 export type IssueFrom =
@@ -176,6 +178,7 @@ const issueFromInput = Effect.fn("issueFromInput")(function* (
   workspaceId: WorkspaceId,
   input: DocumentInput,
   { today, at }: IssueTime,
+  origin?: RecurringOrigin,
 ) {
   const id = yield* newId(DocumentIdSchema.make);
   const spec = yield* specFromInput(workspaceId, input);
@@ -187,7 +190,45 @@ const issueFromInput = Effect.fn("issueFromInput")(function* (
     ...next,
     status: "issued",
     issuedAt: at,
+    scheduleId: origin?.scheduleId ?? null,
+    occurrence: origin?.occurrence ?? null,
   });
+});
+
+const issuePayloadValue = (
+  from: IssueFrom,
+  opts?: { readonly send?: SendOptions; readonly origin?: RecurringOrigin },
+) => ({
+  from,
+  ...(opts?.send === undefined ? undefined : { send: opts.send }),
+  ...(opts?.origin === undefined ? undefined : { origin: opts.origin }),
+});
+
+const commitIssue = Effect.fnUntraced(function* (
+  caller: Caller,
+  workspaceCaller: WorkspaceCaller,
+  workspaceId: WorkspaceId,
+  from: IssueFrom,
+  opts?: { readonly send?: SendOptions; readonly origin?: RecurringOrigin },
+) {
+  const repo = yield* DocumentsRepo;
+  const time = yield* now;
+  const row =
+    "draft" in from
+      ? yield* issueDraft(repo, caller, workspaceId, from, time)
+      : yield* issueFromInput(caller, workspaceId, from.input, time, opts?.origin);
+  yield* appendAudit(workspaceCaller, {
+    workspaceId,
+    subject: { entity: "Document", id: row.id },
+    action: "document.issue",
+    revision: row.revision,
+    changes: [{ path: "number", before: null, after: row.number }],
+  });
+  if (opts?.send === undefined) return yield* viewOf(row);
+  yield* (yield* DocumentSender).send(workspaceCaller, row.id, opts.send);
+  // The sender may have written the document (reminder choice, revision).
+  const sent = yield* repo.get(workspaceId, row.id);
+  return yield* viewOf(sent);
 });
 
 /**
@@ -201,7 +242,10 @@ export const issue = Effect.fn("issue")(
   function* (
     caller: Caller,
     from: IssueFrom,
-    opts?: RequestOptions & { readonly send?: SendOptions },
+    opts?: RequestOptions & {
+      readonly send?: SendOptions;
+      readonly origin?: RecurringOrigin;
+    },
   ) {
     const { caller: workspaceCaller, workspaceId } = yield* authorizeInWorkspace(
       caller,
@@ -217,32 +261,11 @@ export const issue = Effect.fn("issue")(
         method: "Documents.issue",
         payload: {
           schema: IssuePayload,
-          value: opts?.send === undefined ? { from } : { from, send: opts.send },
+          value: issuePayloadValue(from, opts),
         },
         result: DocumentViewCodec,
       },
-      Effect.gen(function* () {
-        const repo = yield* DocumentsRepo;
-        const time = yield* now;
-        const row =
-          "draft" in from
-            ? yield* issueDraft(repo, caller, workspaceId, from, time)
-            : yield* issueFromInput(caller, workspaceId, from.input, time);
-        yield* appendAudit(workspaceCaller, {
-          workspaceId,
-          subject: { entity: "Document", id: row.id },
-          action: "document.issue",
-          revision: row.revision,
-          changes: [{ path: "number", before: null, after: row.number }],
-        });
-        if (opts?.send !== undefined) {
-          yield* (yield* DocumentSender).send(workspaceCaller, row.id, opts.send);
-          // The sender may have written the document (reminder choice, revision).
-          const sent = yield* repo.get(workspaceId, row.id);
-          return yield* viewOf(sent);
-        }
-        return yield* viewOf(row);
-      }),
+      commitIssue(caller, workspaceCaller, workspaceId, from, opts),
     );
   },
   (_) => orUnavailable(_),

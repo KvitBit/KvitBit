@@ -135,6 +135,7 @@ export {
   PushDevices,
   PushDevicesLive,
   PushDevicesRepo,
+  SystemNoticesRepo,
   type UnreadCount,
   WebhookSecretGenerator,
   Webhooks,

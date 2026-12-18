@@ -18,7 +18,7 @@ import {
   type Locale,
   NotificationDeliveryId,
   NotificationId,
-  PushDeviceId,
+  type PushDeviceId,
   type UserId,
   type WorkspaceId,
 } from "@kvitbit/domain/contract";
@@ -36,7 +36,12 @@ import { UserDirectory } from "../workspaces/ports";
 import { WorkspacesRepo } from "../workspaces/repo";
 import { PushDevicesRepo } from "./devices-repo";
 import { AlertJobs } from "./jobs";
-import type { AlertEventRecord, NotificationDeliveryRecord, NotificationRecord } from "./record";
+import type {
+  AlertEventRecord,
+  NotificationDeliveryRecord,
+  NotificationDeliveryTarget,
+  NotificationRecord,
+} from "./record";
 import { renderAlert, renderPush } from "./render";
 import { type NotificationPreference, NotificationsRepo } from "./repo";
 import {
@@ -103,22 +108,21 @@ const recipients = Effect.fn("recipients")(function* (
 
 const queuedDelivery = Effect.fn("queuedDelivery")(function* (
   notification: { readonly id: NotificationId; readonly workspaceId: WorkspaceId },
-  target: { readonly channel: NotificationDeliveryRecord["channel"]; readonly address: string },
+  target: NotificationDeliveryTarget,
   at: string,
   deliverAfter: string | null,
 ) {
   // Email keeps its ADR-0009 key; push has one row and one key per device.
   const key =
-    target.channel === "email"
+    target._tag === "Email"
       ? `notification:${notification.id}:email`
-      : `notification:${notification.id}:push:${target.address}`;
+      : `notification:${notification.id}:push:${target.deviceId}`;
   yield* (yield* NotificationsRepo).insertDelivery({
     id: yield* newId(NotificationDeliveryId.make),
     workspaceId: notification.workspaceId,
     revision: 1,
     notificationId: notification.id,
-    channel: target.channel,
-    targetAddress: target.address,
+    target,
     // Quiet hours park the row as `deferred`; OutboxReconcile never reads that status.
     status: deliverAfter === null ? "queued" : "deferred",
     deliverAfter,
@@ -173,17 +177,18 @@ const fanoutUser = Effect.fn("fanoutUser")(function* (
     resourceType: event.resourceType,
     resourceId: event.resourceId,
     readAt: null,
-    // External only: the row exists for its deliveries or digest but stays out of the inbox.
-    archivedAt: inApp ? null : at,
+    archivedAt: null,
+    inAppVisible: inApp,
+    digestedAt: null,
     createdAt: at,
   });
   // Critical alerts bypass quiet hours (ADR-0011).
   const after =
     policy.severity === "critical" ? null : quietUntil({ settings: prefs.settings, at });
   if (email === "instant")
-    yield* queuedDelivery(notification, { channel: "email", address: user.email }, at, after);
+    yield* queuedDelivery(notification, { _tag: "Email", address: user.email }, at, after);
   for (const device of devices)
-    yield* queuedDelivery(notification, { channel: "push", address: device.id }, at, after);
+    yield* queuedDelivery(notification, { _tag: "PushDevice", deviceId: device.id }, at, after);
 });
 
 /** The stored preferences, overrides and timing of every recipient of one event. */
@@ -254,13 +259,10 @@ export const fanout = Effect.fn("fanout")(function* (workspaceId: WorkspaceId, i
 /** J3 for push: the target device still exists, is the recipient's and is not revoked. */
 const deviceIneligible = Effect.fn("deviceIneligible")(function* (
   userId: UserId,
-  row: NotificationDeliveryRecord,
+  deviceId: PushDeviceId,
 ) {
   if (!(yield* PushSender).enabled) return "push_disabled";
-  const device = yield* (yield* PushDevicesRepo).findOwn(
-    userId,
-    PushDeviceId.make(row.targetAddress),
-  );
+  const device = yield* (yield* PushDevicesRepo).findOwn(userId, deviceId);
   return Option.isSome(device) && device.value.revokedAt === null ? null : "device_revoked";
 });
 
@@ -280,7 +282,9 @@ const ineligible = Effect.fn("ineligible")(function* (row: NotificationDeliveryR
     return "role_not_targeted";
   const users = yield* (yield* UserDirectory).lookup([notification.userId]);
   if (users.length === 0) return "user_deleted";
-  return row.channel === "push" ? yield* deviceIneligible(notification.userId, row) : null;
+  return row.target._tag === "PushDevice"
+    ? yield* deviceIneligible(notification.userId, row.target.deviceId)
+    : null;
 });
 
 const transition = Effect.fn("transition")(function* (
@@ -345,6 +349,7 @@ const SENT: SendOutcome = { _tag: "Sent" };
 
 const sendEmail = Effect.fn("sendEmail")(function* (
   row: NotificationDeliveryRecord,
+  address: string,
   notification: NotificationRecord,
   locale: Locale,
 ) {
@@ -352,7 +357,7 @@ const sendEmail = Effect.fn("sendEmail")(function* (
   return yield* (yield* EmailSender)
     .send(
       {
-        to: [row.targetAddress],
+        to: [address],
         replyTo: null,
         subject: rendered.subject,
         html: rendered.html,
@@ -382,10 +387,10 @@ const sendEmail = Effect.fn("sendEmail")(function* (
 
 const sendPush = Effect.fn("sendPush")(function* (
   row: NotificationDeliveryRecord,
+  deviceId: PushDeviceId,
   notification: NotificationRecord,
   locale: Locale,
 ) {
-  const deviceId = PushDeviceId.make(row.targetAddress);
   const device = yield* (yield* PushDevicesRepo).findOwn(notification.userId, deviceId);
   if (Option.isNone(device) || device.value.revokedAt !== null) {
     return { _tag: "Final", status: "skipped", reason: "device_revoked" } satisfies SendOutcome;
@@ -467,9 +472,9 @@ export const dispatch = Effect.fn("dispatch")(function* (
   const notification = yield* repo.getNotification(workspaceId, row.notificationId);
   const locale: Locale = yield* recipientLocale(workspaceId, notification.userId);
   const outcome =
-    row.channel === "push"
-      ? yield* sendPush(row, notification, locale)
-      : yield* sendEmail(row, notification, locale);
+    row.target._tag === "PushDevice"
+      ? yield* sendPush(row, row.target.deviceId, notification, locale)
+      : yield* sendEmail(row, row.target.address, notification, locale);
   const at = yield* nowIso;
   const next = yield* store.transaction(
     Effect.gen(function* () {

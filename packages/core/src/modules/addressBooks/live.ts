@@ -49,11 +49,11 @@ const BROWSE_PAGE_SIZE = 50;
 const BROWSE_PAGE_MAX = 100;
 
 const inUse = Invalid.make({
-  issues: [{ path: [], code: "request.malformed", params: { reason: "in_use" } }],
+  issues: [{ path: [], code: "address_book.in_use" }],
 });
 
 const notRemote = Invalid.make({
-  issues: [{ path: [], code: "request.malformed", params: { reason: "not_remote" } }],
+  issues: [{ path: [], code: "address_book.not_remote" }],
 });
 
 const AdoptPayload = Schema.Struct({ bookId: Schema.String, input: AdoptInput });
@@ -77,7 +77,7 @@ export type Services =
 const isAddressBookId = Schema.is(AddressBookId);
 
 const checkBookId = (id: string): Effect.Effect<void, NotFound> =>
-  isAddressBookId(id) ? Effect.void : Effect.fail(NotFound.make({ entity: "Workspace", id }));
+  isAddressBookId(id) ? Effect.void : Effect.fail(NotFound.make({ entity: "AddressBook", id }));
 
 const getBook = Effect.fnUntraced(function* (workspaceId: WorkspaceId, id: string) {
   yield* checkBookId(id);
@@ -399,7 +399,9 @@ export const refreshAnchor = Effect.fn("AddressBooks.refreshAnchor")(function* (
   const fetch = yield* fetchAnchor(book, remote, timeout);
   const refreshed = yield* applyFetch(workspaceId, contactId, fetch);
   // A confirmed 404/410 pauses only the schedules billing this anchor (design §5).
-  if (refreshed.outcome === "missing") yield* markCardMissing(workspaceId, contactId);
+  if (refreshed.outcome === "missing") {
+    yield* markCardMissing(workspaceId, AddressBookId.make(remote.bookId), contactId);
+  }
   return refreshed;
 });
 

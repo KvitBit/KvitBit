@@ -186,19 +186,25 @@ describe("workspace membership failures", () => {
       }),
     ));
 
-  test("a transfer retry must verify the previous owner in audit history", () =>
+  test("a keyed transfer retry fails unavailable when the request log is down", () =>
     scenario(
       Effect.gen(function* () {
         const { owner } = yield* seed();
         const ws = yield* W;
-        yield* ws.transferOwnership(owner, ADMIN).pipe(as(owner));
+        const key = RequestKey.make("transfer-outage-1");
+        yield* ws.transferOwnership(owner, ADMIN, { requestKey: key }).pipe(as(owner));
         const store = yield* CoreStore;
         const broken = yield* makeWorkspaces.pipe(
-          Effect.provideService(CoreStore, { ...store, audit: { ...store.audit, history: down } }),
+          Effect.provideService(CoreStore, {
+            ...store,
+            requestLog: { ...store.requestLog, claim: down },
+          }),
         );
-        const retry = yield* broken.transferOwnership(owner, ADMIN).pipe(as(owner), failure);
+        const retry = yield* broken
+          .transferOwnership(owner, ADMIN, { requestKey: key })
+          .pipe(as(owner), failure);
         expect(retry).toEqual(database);
-        yield* ws.transferOwnership(owner, ADMIN).pipe(as(owner));
+        yield* ws.transferOwnership(owner, ADMIN, { requestKey: key }).pipe(as(owner));
       }),
     ));
 });

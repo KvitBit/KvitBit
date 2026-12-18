@@ -321,10 +321,29 @@ describe("team group", () => {
       reason: "reauthentication_required",
     });
 
-    // Fresh session -> 204
+    // Fresh session with Idempotency-Key -> 204; replay with same key -> 204 even after demotion to admin
     await h.run(TestClock.setTime(TEST_NOW + 60 * 1000));
-    const okRes = await req(owner, "/ownership-transfer", "POST", { to: teammate.id });
+    const idempotencyKey = "transfer-ownership-key-1";
+    const okRes = await h.fetch(`${base}/ownership-transfer`, {
+      ...json({ to: teammate.id }),
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "idempotency-key": idempotencyKey,
+        ...as.mobile(owner),
+      },
+    });
     expect(okRes.status).toBe(204);
+    const replayRes = await h.fetch(`${base}/ownership-transfer`, {
+      ...json({ to: teammate.id }),
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "idempotency-key": idempotencyKey,
+        ...as.mobile(owner),
+      },
+    });
+    expect(replayRes.status).toBe(204);
 
     const members = decodeMembers(await (await req(teammate, "/members", "GET")).json());
     const newOwner = Arr.findFirst(members, (m) => m.userId === teammate.id);

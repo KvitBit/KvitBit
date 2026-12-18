@@ -82,6 +82,7 @@ export const notifications = {
   "account.notifications.topic.carddav.server_damaged": "Adresáře mimo provoz",
   "account.notifications.topic.bank_payment.matched": "Spárované bankovní platby",
   "account.notifications.topic.bank_payment.unmatched": "Bankovní pohyby ke kontrole",
+  "account.notifications.topic.bank_mail_feed.failed": "Chyby importu bankovních e-mailů",
   "account.notifications.channel.push": "Push",
   "account.pushDevices.title": "Připojená zařízení",
   "account.pushDevices.enroll": "Zapnout push oznámení na tomto zařízení",

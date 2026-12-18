@@ -197,6 +197,22 @@ const presentKnown = (p: AlertParams): Presented => {
       return presentBankPaymentMatched(p);
     case "bank_payment.unmatched":
       return presentBankPaymentUnmatched(p);
+    case "bank_mail_feed.failed": {
+      const authRejected = p.reason === "auth_rejected";
+      return {
+        title: message(
+          authRejected
+            ? "notifications.topic.bank_payment.auth_rejected.title"
+            : "notifications.topic.bank_payment.parse_failed.title",
+        ),
+        body: message(
+          authRejected
+            ? "notifications.topic.bank_payment.auth_rejected.body"
+            : "notifications.topic.bank_payment.parse_failed.body",
+        ),
+        target: { _tag: "Settings", section: "bankAccounts" },
+      };
+    }
   }
 };
 
@@ -318,6 +334,8 @@ export const topicLabel = (topic: AlertTopic): Text => {
       return message("account.notifications.topic.bank_payment.matched");
     case "bank_payment.unmatched":
       return message("account.notifications.topic.bank_payment.unmatched");
+    case "bank_mail_feed.failed":
+      return message("account.notifications.topic.bank_mail_feed.failed");
   }
 };
 

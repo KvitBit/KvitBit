@@ -56,6 +56,8 @@ const insert = (n: number, user: TestUser, workspace: string, createdAt: string)
             params: { topic: "member.joined" },
             resourceType: null,
             resourceId: null,
+            inAppVisible: true,
+            digestedAt: null,
             readAt: null,
             archivedAt: null,
             createdAt,

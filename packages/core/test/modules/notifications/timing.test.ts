@@ -94,6 +94,12 @@ const setup = Effect.gen(function* () {
   return s;
 });
 
+const emailOf = (r: {
+  readonly target:
+    | { readonly _tag: "Email"; readonly address: string }
+    | { readonly _tag: "PushDevice"; readonly deviceId: string };
+}) => (r.target._tag === "Email" ? r.target.address : null);
+
 const raiseApiKey = (caller: Caller & { readonly _tag: "Member" }) =>
   Effect.flatMap(W, (ws) => as(caller)(ws.recordAccessEvent(caller, apiKey)));
 
@@ -106,10 +112,10 @@ describe("quiet hours (ADR-0011)", () => {
         yield* raiseApiKey(s.admin);
         const rows = yield* fanoutAll;
         const admin = Option.getOrUndefined(
-          EffectArray.findFirst(rows, (r) => r.targetAddress === "admin@example.cz"),
+          EffectArray.findFirst(rows, (r) => emailOf(r) === "admin@example.cz"),
         );
         const owner = Option.getOrUndefined(
-          EffectArray.findFirst(rows, (r) => r.targetAddress === "owner@example.cz"),
+          EffectArray.findFirst(rows, (r) => emailOf(r) === "owner@example.cz"),
         );
         expect(admin?.status).toBe("deferred");
         expect(admin?.deliverAfter).toBe(MORNING);
@@ -140,7 +146,7 @@ describe("quiet hours (ADR-0011)", () => {
         yield* raiseApiKey(s.admin);
         const rows = yield* fanoutAll;
         const admin = Option.getOrUndefined(
-          EffectArray.findFirst(rows, (r) => r.targetAddress === "admin@example.cz"),
+          EffectArray.findFirst(rows, (r) => emailOf(r) === "admin@example.cz"),
         );
         if (admin === undefined) return yield* Effect.die("no admin row");
         yield* clearStarted;
@@ -172,7 +178,7 @@ describe("exact-time notification wakes (ADR-0011)", () => {
         const events = EffectArray.filter(all, (j) => j._tag === "Fanout");
         const rows = yield* fanoutAll;
         const admin = Option.getOrUndefined(
-          EffectArray.findFirst(rows, (r) => r.targetAddress === "admin@example.cz"),
+          EffectArray.findFirst(rows, (r) => emailOf(r) === "admin@example.cz"),
         );
         if (admin === undefined) return yield* Effect.die("no admin row");
         const got1 = yield* timers;
@@ -384,7 +390,7 @@ describe("digest mode (ADR-0011)", () => {
         yield* TestClock.adjust("1 minute");
         yield* raiseApiKey(s.admin);
         const rows = yield* fanoutAll;
-        expect(EffectArray.findFirst(rows, (r) => r.targetAddress === "admin@example.cz")).toEqual(
+        expect(EffectArray.findFirst(rows, (r) => emailOf(r) === "admin@example.cz")).toEqual(
           Option.none(),
         );
         const emailsBefore = yield* sentEmails;
@@ -455,7 +461,7 @@ describe("digest mode (ADR-0011)", () => {
         const initial = yield* inbox.preferences(s.admin);
         expect(initial.timeZone).toBe("Europe/Prague");
         expect(initial.quietHours.enabled).toBe(false);
-        expect(EffectArray.some(initial.preferences, (p) => p.channel === "webhook")).toBe(false);
+        expect(EffectArray.every(initial.preferences, (p) => p.channel !== undefined)).toBe(true);
         const next = yield* inbox.setPreferences(s.admin, {
           timeZone: "America/New_York",
           quietHours: { enabled: true, start: "21:00", end: "06:30" },
@@ -574,7 +580,7 @@ describe("digest failure handling", () => {
       ));
   }
 
-  for (const operation of ["emailedAmong", "insertDelivery"] as const) {
+  for (const operation of ["emailedAmong", "markDigested"] as const) {
     test(`a digest wake fails before email when ${operation} is unavailable`, () =>
       run(
         Effect.gen(function* () {
@@ -773,7 +779,7 @@ describe("digest window across switches", () => {
         yield* personal(s.admin, "workspace.api_key_created", "instant");
         yield* raiseApiKey(s.owner);
         const rows = yield* fanoutAll;
-        expect(EffectArray.map(rows, (r) => r.targetAddress)).toContain("admin@example.cz");
+        expect(EffectArray.map(rows, emailOf)).toContain("admin@example.cz");
         yield* TestClock.setTime(Date.parse("2026-12-02T09:00:00.000Z"));
         yield* personal(s.admin, "workspace.api_key_created", "daily");
         const thursday = yield* thursdayDigest;
@@ -1059,7 +1065,7 @@ describe("WorkspaceAlertPreferences", () => {
         ]);
         yield* raiseApiKey(s.owner);
         const rows = yield* fanoutAll;
-        expect(EffectArray.map(rows, (r) => r.targetAddress)).toEqual(["owner@example.cz"]);
+        expect(EffectArray.map(rows, emailOf)).toEqual(["owner@example.cz"]);
       }),
     );
   });

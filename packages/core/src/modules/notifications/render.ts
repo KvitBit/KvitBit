@@ -1,12 +1,14 @@
 /** Member Alert email text in the recipient's locale (ADR-0009); unknown payloads render generically. */
 import {
   type AlertParams,
+  AlertTopic,
   decodeAlertParams,
   type Locale,
   type Localized,
   type UnknownAlertParams,
 } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
+import * as Schema from "effect/Schema";
 
 export interface RenderedAlert {
   readonly subject: string;
@@ -117,6 +119,25 @@ const bankPaymentUnmatched = (
   };
 };
 
+const bankMailFeedFailed = (reason: "auth_rejected" | "unparseable"): Lines =>
+  reason === "auth_rejected"
+    ? {
+        cs: "Příchozí bankovní e-mail neprošel ověřením SPF/DKIM.",
+        en: "An inbound bank email failed SPF/DKIM verification.",
+        pl: "Przychodzący e-mail bankowy nie przeszedł weryfikacji SPF/DKIM.",
+        sk: "Prichádzajúci bankový e-mail neprešiel overením SPF/DKIM.",
+        uk: "Вхідний банківський лист не пройшов перевірку SPF/DKIM.",
+        vi: "Email ngân hàng đến không vượt qua xác minh SPF/DKIM.",
+      }
+    : {
+        cs: "Příchozí bankovní e-mail se nepodařilo zpracovat.",
+        en: "An inbound bank email could not be parsed.",
+        pl: "Nie udało się przetworzyć przychodzącego e-maila bankowego.",
+        sk: "Prichádzajúci bankový e-mail sa nepodarilo spracovať.",
+        uk: "Не вдалося обробити вхідний банківський лист.",
+        vi: "Không thể phân tích email ngân hàng đến.",
+      };
+
 const GENERIC_ALERT: Lines = {
   cs: "Nové upozornění v Kvitbitu.",
   en: "New alert in Kvitbit.",
@@ -151,6 +172,9 @@ const describe = (p: AlertParams | UnknownAlertParams): Lines => {
     case "bank_payment.unmatched":
       if (p.version === "unknown" || !("reason" in p)) break;
       return bankPaymentUnmatched(p.amount, p.currency, p.reason);
+    case "bank_mail_feed.failed":
+      if (p.version === "unknown" || !("reason" in p)) break;
+      return bankMailFeedFailed(p.reason);
   }
   return GENERIC_ALERT;
 };
@@ -210,6 +234,52 @@ const BANK_PAYMENT_UNMATCHED_PUSH: Lines = {
   vi: "Một giao dịch ngân hàng cần xem xét.",
 };
 
+const CARDDAV_UNSTABLE_PUSH: Lines = {
+  cs: "Adresář je opakovaně nedostupný.",
+  en: "An address book keeps failing to respond.",
+  pl: "Książka adresowa wielokrotnie nie odpowiada.",
+  sk: "Adresár je opakovane nedostupný.",
+  uk: "Адресна книга неодноразово не відповідає.",
+  vi: "Sổ địa chỉ liên tục không phản hồi.",
+};
+
+const CARDDAV_DAMAGED_PUSH: Lines = {
+  cs: "Adresář je mimo provoz; navázaná opakovaná fakturace byla pozastavena.",
+  en: "An address book is down; recurring invoices that use it were paused.",
+  pl: "Książka adresowa nie działa; powiązane faktury cykliczne zostały wstrzymane.",
+  sk: "Adresár je mimo prevádzky; naviazaná opakovaná fakturácia bola pozastavená.",
+  uk: "Адресна книга не працює; пов’язані регулярні рахунки призупинено.",
+  vi: "Sổ địa chỉ không hoạt động; các hóa đơn định kỳ liên quan đã bị tạm dừng.",
+};
+
+const BANK_MAIL_FEED_FAILED_PUSH: Lines = {
+  cs: "Příchozí bankovní e-mail vyžaduje kontrolu.",
+  en: "An inbound bank email needs attention.",
+  pl: "Przychodzący e-mail bankowy wymaga uwagi.",
+  sk: "Prichádzajúci bankový e-mail vyžaduje kontrolu.",
+  uk: "Вхідний банківський лист потребує уваги.",
+  vi: "Email ngân hàng đến cần được chú ý.",
+};
+
+/**
+ * Exhaustive PII-free push copy per topic (ADR-0010). Adding an AlertTopic fails typecheck
+ * until its lock-screen-safe copy is added here.
+ */
+const PUSH_BODY = {
+  "document.delivery_failed": DELIVERY_FAILED_PUSH,
+  "recurring.failed": RECURRING_FAILED,
+  "export.failed": EXPORT_FAILED,
+  "member.joined": MEMBER_JOINED,
+  "workspace.api_key_created": API_KEY_CREATED,
+  "carddav.server_unstable": CARDDAV_UNSTABLE_PUSH,
+  "carddav.server_damaged": CARDDAV_DAMAGED_PUSH,
+  "bank_payment.matched": BANK_PAYMENT_MATCHED_PUSH,
+  "bank_payment.unmatched": BANK_PAYMENT_UNMATCHED_PUSH,
+  "bank_mail_feed.failed": BANK_MAIL_FEED_FAILED_PUSH,
+} satisfies { readonly [T in AlertTopic]: Lines };
+
+const isAlertTopic = Schema.is(AlertTopic);
+
 const WARNING_TITLE: Lines = {
   cs: "Kvitbit: vyžaduje pozornost",
   en: "Kvitbit: needs attention",
@@ -228,14 +298,7 @@ export const renderPush = (input: {
   readonly severity: string;
   readonly locale: Locale;
 }): RenderedPush => {
-  const body =
-    input.topic === "document.delivery_failed"
-      ? DELIVERY_FAILED_PUSH
-      : input.topic === "bank_payment.matched"
-        ? BANK_PAYMENT_MATCHED_PUSH
-        : input.topic === "bank_payment.unmatched"
-          ? BANK_PAYMENT_UNMATCHED_PUSH
-          : describe({ topic: input.topic, version: "unknown", raw: null });
+  const body = isAlertTopic(input.topic) ? PUSH_BODY[input.topic] : GENERIC_ALERT;
   const title = input.severity === "warning" ? WARNING_TITLE[input.locale] : "Kvitbit";
   return { title, body: body[input.locale] };
 };

@@ -45,6 +45,7 @@ export {
   NotificationTimersMemory,
   StartedAlertJobs,
   StartedNotificationTimers,
+  SystemNoticesRepoMemory,
 } from "../modules/notifications";
 export { NumberingSeriesRepoMemory, NumberingTestLayer } from "../modules/numbering";
 export {
@@ -56,7 +57,6 @@ export {
 export { PriceListRepoMemory, PriceListTestLayer } from "../modules/pricelist";
 export {
   FakeDeliveryStatuses,
-  FakeDocumentLinks,
   RecurringRepoMemory,
   RecurringTestLayer,
   RecurringWakeupsMemory,

@@ -8,8 +8,9 @@ import {
   type DigestMode,
   Invalid,
   NotFound,
-  NotificationChannel,
+  type NotificationChannel,
   NotificationId,
+  PersonalChannel,
   type Unavailable,
   type UserId,
   type WorkspaceId,
@@ -71,7 +72,7 @@ export interface UnreadCount {
 
 export interface PreferenceView {
   readonly topic: AlertTopic;
-  readonly channel: NotificationChannel;
+  readonly channel: PersonalChannel;
   readonly enabled: boolean;
   /** `true` when the topic's in-app row is shown whatever the setting (cannot be disabled). */
   readonly mandatory: boolean;
@@ -130,10 +131,8 @@ export const INBOX_MAX_LIMIT = 100;
 
 const TOPICS: ReadonlyArray<AlertTopic> = AlertTopic.literals;
 /** Personal channels; `webhook` follows the Workspace, not a recipient (ADR-0011). */
-export const PERSONAL_CHANNELS: ReadonlyArray<NotificationChannel> = EffectArray.filter(
-  NotificationChannel.literals,
-  (c) => c !== "webhook",
-);
+export const PERSONAL_CHANNELS: ReadonlyArray<PersonalChannel> = PersonalChannel.literals;
+const isPersonalChannel = Schema.is(PersonalChannel);
 
 export const isMandatory = ({
   topic,
@@ -237,7 +236,10 @@ const visibleTo = (
   row: Option.Option<NotificationRecord>,
   workspaceIds: ReadonlyArray<WorkspaceId>,
 ): row is Option.Some<NotificationRecord> =>
-  Option.isSome(row) && workspaceIds.includes(row.value.workspaceId);
+  Option.isSome(row) &&
+  row.value.inAppVisible &&
+  row.value.archivedAt === null &&
+  workspaceIds.includes(row.value.workspaceId);
 
 const now = Effect.map(DateTime.now, DateTime.formatIso);
 
@@ -245,7 +247,7 @@ const markReadOp = ({ store, repo, liveWorkspaces }: Deps) =>
   Effect.fn("Inbox.markRead")(function* (user: InboxUser, id: NotificationId) {
     const workspaceIds = yield* liveWorkspaces(user.userId);
     const row = yield* repo.findOwnNotification(user.userId, id);
-    if (!visibleTo(row, workspaceIds)) return yield* NotFound.make({ entity: "Workspace", id });
+    if (!visibleTo(row, workspaceIds)) return yield* NotFound.make({ entity: "Notification", id });
     if (row.value.readAt !== null) return;
     const at = yield* now;
     yield* store.transaction(repo.markRead({ userId: user.userId, workspaceIds, id, at }));
@@ -300,19 +302,33 @@ const patchIssue = (patch: PreferencesPatch): ReadonlyArray<string | number> | n
   return refused === null ? timingIssue(patch) : ["preferences", ...refused];
 };
 
-const previousMode = (stored: ReadonlyArray<NotificationPreference>, c: PreferenceChange) =>
+const previousMode = (stored: ReadonlyArray<NotificationPreference>, c: PersonalChange) =>
   Option.getOrUndefined(
     EffectArray.findFirst(stored, (p) => p.topic === c.topic && p.channel === c.channel),
   )?.digestMode;
+
+interface PersonalChange {
+  readonly topic: AlertTopic;
+  readonly channel: PersonalChannel;
+  readonly enabled: boolean;
+  readonly digestMode?: DigestMode | undefined;
+}
+
+const toPersonalChanges = (
+  changes: ReadonlyArray<PreferenceChange>,
+): ReadonlyArray<PersonalChange> =>
+  EffectArray.filterMap(changes, (c) =>
+    isPersonalChannel(c.channel) ? Result.succeed({ ...c, channel: c.channel }) : Result.failVoid,
+  );
 
 const setPreferencesOp = (deps: Deps) =>
   Effect.fn("Inbox.setPreferences")(function* (user: InboxUser, patch: PreferencesPatch) {
     const { store, repo, settings } = deps;
     const issue = patchIssue(patch);
     if (issue !== null) return yield* malformed(issue);
-    const changes = patch.preferences ?? [];
+    const changes = toPersonalChanges(patch.preferences ?? []);
     const stored = yield* repo.preferencesOfUser(user.userId);
-    const save = (c: PreferenceChange) =>
+    const save = (c: PersonalChange) =>
       repo.setPreference({
         userId: user.userId,
         topic: c.topic,

@@ -70,7 +70,11 @@ import { HttpConfigTest, HttpRoutesLive, RateLimiterMemory } from "../../src/htt
 import { OriginGuardLive } from "../../src/http/edge/originGuard";
 import { acceptLanguageLocale, bearerToken } from "../../src/http/edge/request";
 import { McpConfigTest, McpRoutesLive } from "../../src/mcp";
-import { CredentialsRepoSql, PushDevicesRepoSql } from "../../src/persistence";
+import {
+  CredentialsRepoSql,
+  PushDevicesRepoSql,
+  SystemNoticesRepoSql,
+} from "../../src/persistence";
 import { ServerDocumentProjectionsLive } from "../../src/projections/documents";
 import { type Analytics, AnalyticsNoop } from "../../src/runtime/analytics";
 import { ApiKeyGeneratorLive } from "../../src/wiring";
@@ -256,7 +260,15 @@ export const makeHarness = (options: HarnessOptions = {}) => {
     CredentialsLive.pipe(Layer.fresh),
     MemberCredentialsRevokerLive.pipe(Layer.fresh),
   ).pipe(Layer.provide(Layer.mergeAll(dbAndCore, credentialsRepoLayer, ApiKeyGeneratorLive)));
-  const baseCore = Layer.mergeAll(dbAndCore, botLayer, pushLayer, webhookLayer, credentialsLayer);
+  const systemNoticesLayer = SystemNoticesRepoSql.pipe(Layer.provide(dbAndCore));
+  const baseCore = Layer.mergeAll(
+    dbAndCore,
+    botLayer,
+    pushLayer,
+    webhookLayer,
+    credentialsLayer,
+    systemNoticesLayer,
+  );
   const authLayer = (
     options.authOverrides === undefined
       ? AuthServerLive

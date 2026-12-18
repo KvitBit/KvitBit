@@ -14,6 +14,7 @@ import * as Ref from "effect/Ref";
 import * as EffectString from "effect/String";
 import * as TestClock from "effect/testing/TestClock";
 import { CaptureInvitationDelivery } from "../../../src/modules/workspaces";
+import { sha256Hex } from "../../../src/shared/hash";
 import { invitationHolder } from "../../helpers";
 import {
   ACCOUNTANT,
@@ -272,15 +273,16 @@ describe("invitations", () => {
     scenario(
       Effect.gen(function* () {
         const ws = yield* W;
+        const nopeHash = yield* sha256Hex("nope");
         const failureResult = yield* ws
           .peekInvitation(invitationHolder("nope"))
           .pipe(as(invitationHolder("nope")), failure);
-        expect(failureResult).toEqual(NotFound.make({ entity: "Invitation", id: "token" }));
+        expect(failureResult).toEqual(NotFound.make({ entity: "Invitation", id: nopeHash }));
         const acceptInvitationFailure = yield* ws
           .acceptInvitation(accountOf(OWNER), InvitationToken.make("nope"))
           .pipe(as(accountOf(OWNER)), failure);
         expect(acceptInvitationFailure).toEqual(
-          NotFound.make({ entity: "Invitation", id: "token" }),
+          NotFound.make({ entity: "Invitation", id: nopeHash }),
         );
         const failureResult2 = yield* ws
           .peekInvitation(accountOf(OWNER))

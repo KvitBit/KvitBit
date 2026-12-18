@@ -10,6 +10,7 @@ import {
   Forbidden,
   Invalid,
   type NotificationChannel,
+  PersonalChannel,
   type Unavailable,
   type UserId,
   type WorkspaceId,
@@ -20,6 +21,8 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Result from "effect/Result";
+import * as Schema from "effect/Schema";
 import { orUnavailable } from "../../shared/errors";
 import { CoreStore } from "../../store/CoreStore";
 import { WorkspacesRepo } from "../workspaces/repo";
@@ -38,7 +41,7 @@ import type { NotificationTimers } from "./timers";
 
 export interface WorkspacePreferenceView {
   readonly topic: AlertTopic;
-  readonly channel: NotificationChannel;
+  readonly channel: PersonalChannel;
   readonly enabled: boolean;
   readonly digestMode: DigestMode;
   readonly mandatory: boolean;
@@ -90,7 +93,7 @@ const viewsOf = Effect.fn("WorkspaceAlertPreferences.views")(function* (member: 
   return EffectArray.flatMap(AlertTopic.literals, (topic) =>
     EffectArray.map(PERSONAL_CHANNELS, (channel): WorkspacePreferenceView => {
       const mandatory = isMandatory({ topic, channel });
-      const match = (p: { readonly topic: string; readonly channel: NotificationChannel }) =>
+      const match = (p: { readonly topic: string; readonly channel: PersonalChannel }) =>
         p.topic === topic && p.channel === channel;
       const override = Option.getOrUndefined(EffectArray.findFirst(overrides, match));
       const resolved = resolvePreference({
@@ -104,10 +107,27 @@ const viewsOf = Effect.fn("WorkspaceAlertPreferences.views")(function* (member: 
   );
 });
 
+const isPersonalChannel = Schema.is(PersonalChannel);
+
+interface PersonalWorkspaceChange {
+  readonly topic: AlertTopic;
+  readonly channel: PersonalChannel;
+  readonly enabled: boolean;
+  readonly digestMode?: DigestMode | undefined;
+  readonly inherit?: boolean | undefined;
+}
+
+const toPersonalWorkspaceChanges = (
+  changes: ReadonlyArray<WorkspacePreferenceChange>,
+): ReadonlyArray<PersonalWorkspaceChange> =>
+  EffectArray.filterMap(changes, (c) =>
+    isPersonalChannel(c.channel) ? Result.succeed({ ...c, channel: c.channel }) : Result.failVoid,
+  );
+
 const saveChange = Effect.fn("WorkspaceAlertPreferences.save")(function* (
   member: { readonly userId: UserId; readonly workspaceId: WorkspaceId },
   existing: ReadonlyArray<WorkspacePreferenceRecord>,
-  c: WorkspacePreferenceChange,
+  c: PersonalWorkspaceChange,
 ) {
   const repo = yield* NotificationSettingsRepo;
   const key = { ...member, topic: c.topic, channel: c.channel };
@@ -129,7 +149,7 @@ const saveChange = Effect.fn("WorkspaceAlertPreferences.save")(function* (
 /** Digest kinds these changes switch an email topic into (before saving). */
 const switchedKinds = (
   existing: ReadonlyArray<WorkspacePreferenceRecord>,
-  changes: ReadonlyArray<WorkspacePreferenceChange>,
+  changes: ReadonlyArray<PersonalWorkspaceChange>,
 ) =>
   EffectArray.flatMap(changes, (c) => {
     if (c.inherit === true) return [];
@@ -170,16 +190,20 @@ export const WorkspaceAlertPreferencesLive: Layer.Layer<
           issues: [{ path: ["preferences", ...refused], code: "request.malformed" }],
         });
       }
+      const personalChanges = toPersonalWorkspaceChanges(changes);
       const settingsRepo = yield* NotificationSettingsRepo;
       const store = yield* CoreStore;
       const existing = yield* settingsRepo.overrides(member.workspaceId, [member.userId]);
       // Only a user's first topic in a digest mode restarts its clock (see firstDigestKinds).
-      const fresh = yield* firstDigestKinds(member.userId, switchedKinds(existing, changes));
+      const fresh = yield* firstDigestKinds(
+        member.userId,
+        switchedKinds(existing, personalChanges),
+      );
       const clock = yield* DateTime.now;
       const at = DateTime.formatIso(clock);
       yield* store.transaction(
         Effect.gen(function* () {
-          yield* Effect.forEach(changes, (c) => saveChange(member, existing, c), {
+          yield* Effect.forEach(personalChanges, (c) => saveChange(member, existing, c), {
             discard: true,
             concurrency: 1,
           });

@@ -84,6 +84,7 @@ export const notifications = {
   "account.notifications.topic.carddav.server_damaged": "Адресні книги, що перестали працювати",
   "account.notifications.topic.bank_payment.matched": "Зіставлені банківські платежі",
   "account.notifications.topic.bank_payment.unmatched": "Банківські операції для перевірки",
+  "account.notifications.topic.bank_mail_feed.failed": "Помилки імпорту банківських листів",
   "account.notifications.channel.push": "Push-сповіщення",
   "account.pushDevices.title": "Підключені пристрої",
   "account.pushDevices.enroll": "Увімкнути push-сповіщення на цьому пристрої",

@@ -98,7 +98,7 @@ team listInvitations GET {ws}/invitations 200 -
 team invite POST {ws}/invitations 201 I
 team revokeInvitation DELETE {ws}/invitations/:invitationId 204 -
 team resendInvitation POST {ws}/invitations/:invitationId/resend 202 -
-team transferOwnership POST {ws}/ownership-transfer 204 -
+team transferOwnership POST {ws}/ownership-transfer 204 I
 branding getBranding GET {ws}/branding 200 E
 branding updateBranding PATCH {ws}/branding 200 ME
 branding putImage PUT {ws}/branding/:image 200 -

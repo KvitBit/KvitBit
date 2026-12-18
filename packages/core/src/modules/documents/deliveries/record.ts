@@ -128,8 +128,7 @@ export const DOCUMENT_SEQUENCE = "deliveries_document_sequence";
 
 export const DeliveriesTable = defineCollection<DeliveryRecord>({
   name: "deliveries",
-  // EntityKind has no Delivery; a delivery is part of its Document.
-  entity: "Document",
+  entity: "Delivery",
   schema: DeliveryRecord,
   view: true,
   unique: [

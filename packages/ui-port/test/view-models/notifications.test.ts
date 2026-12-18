@@ -297,7 +297,7 @@ describe("preferences", () => {
   });
 
   test("rows cover every topic and lock the mandatory cell", () => {
-    expect(rows).toHaveLength(9);
+    expect(rows).toHaveLength(10);
     expect(rows[0]?.cells[1]).toMatchObject({ channel: "in_app", locked: true });
     expect(rows[3]?.cells[0]).toMatchObject({ channel: "email", enabled: false });
   });
@@ -315,7 +315,7 @@ describe("preferences", () => {
     expect(Option.getOrUndefined(preferencePatch(open))?.preferences).toEqual([
       { topic: "member.joined", channel: "email", enabled: true },
     ]);
-    expect(Arr.length(setPreference(open))).toBe(9);
+    expect(Arr.length(setPreference(open))).toBe(10);
   });
 });
 

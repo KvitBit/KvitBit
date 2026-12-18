@@ -133,7 +133,6 @@ import {
   ExpenseSuppliersLive,
   PaymentExpensePayablesLive,
   PaymentSettingsLive,
-  RecurringDocumentLinkLive,
   WorkspaceSeriesLive,
 } from "./bindings";
 import { DocumentActivityLive } from "./documentActivity";
@@ -213,7 +212,6 @@ const readSeams = Layer.mergeAll(
   ContactSnapshotsLive,
   ContactSeriesLookupLive,
   DeliveryStatusLookupLive,
-  RecurringDocumentLinkLive,
   ExpensePayablesLive,
   ExpenseRecordsLive,
   PaymentDocumentsLive,

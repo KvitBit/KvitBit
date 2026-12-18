@@ -13,7 +13,6 @@ import * as Layer from "effect/Layer";
 import { AlertsTestLayer } from "../notifications/emit";
 import { FakeDeliveryStatuses } from "./deliveries";
 import { RecurringIssuanceLive } from "./issuance";
-import { FakeDocumentLinks } from "./links";
 import { RecurringRepoMemory } from "./repo";
 import { TemplatesLive } from "./service";
 import { RecurringWakeupsMemory } from "./wakeups";
@@ -22,17 +21,18 @@ export type { DeliveryStatus } from "./deliveries";
 export { DeliveryStatusLookup, FakeDeliveryStatuses } from "./deliveries";
 export type { IssueOutcome, OccurrenceResult, SendOutcome, SkipReason } from "./issuance";
 export { occurrenceKey, RecurringIssuanceLive } from "./issuance";
-export type { OccurrenceLink } from "./links";
-export { FakeDocumentLinks, RecurringDocumentLink } from "./links";
 export type { RunOutcome, RunSend, RunsQuery } from "./repo";
 export {
   CadenceUnit,
+  decodeLegacyPauseColumns,
   dieOnUnique,
+  legacyPauseColumns,
   ONE_ATTACHED_PER_TEMPLATE,
   RecurringRepo,
   RecurringRepoMemory,
   RUN_PER_OCCURRENCE,
   RunRow,
+  SchedulePauseReason,
   ScheduleRow,
   ScheduleRunsTable,
   SchedulesTable,
@@ -73,8 +73,8 @@ export {
 } from "./wakeups";
 
 /**
- * `Templates` + `RecurringIssuance` on the in-memory repo, fake delivery statuses and fake
- * document links (also exposed: `FakeDeliveryStatuses`, `FakeDocumentLinks`). Needs `InMemoryPortsLive` (CoreStore,
+ * `Templates` + `RecurringIssuance` on the in-memory repo and fake delivery statuses
+ * (also exposed: `FakeDeliveryStatuses`). Needs `InMemoryPortsLive` (CoreStore,
  * MemoryTables, IdGenerator) and a `Documents` layer (a stub in tests).
  */
 export const RecurringTestLayer = Layer.mergeAll(TemplatesLive, RecurringIssuanceLive).pipe(
@@ -82,7 +82,6 @@ export const RecurringTestLayer = Layer.mergeAll(TemplatesLive, RecurringIssuanc
     Layer.mergeAll(
       RecurringRepoMemory,
       FakeDeliveryStatuses.layer,
-      FakeDocumentLinks.layer,
       AlertsTestLayer,
       RecurringWakeupsMemory,
     ),

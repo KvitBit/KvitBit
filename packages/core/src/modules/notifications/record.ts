@@ -10,6 +10,7 @@ import {
   NotificationDeliveryId,
   NotificationDeliveryStatus,
   NotificationId,
+  PushDeviceId,
   UserId,
   WorkspaceId,
 } from "@kvitbit/domain/contract";
@@ -48,19 +49,44 @@ export const NotificationRecord = Schema.Struct({
   resourceId: Schema.NullOr(Schema.String),
   readAt: Schema.NullOr(Schema.String),
   archivedAt: Schema.NullOr(Schema.String),
+  /** Explicit in-app visibility separate from user archival (`archivedAt`). */
+  inAppVisible: Schema.Boolean,
+  /** Explicit digest inclusion stamp; null until listed in a daily/weekly digest. */
+  digestedAt: Schema.NullOr(Schema.String),
   createdAt: Schema.String,
 });
 export type NotificationRecord = typeof NotificationRecord.Type;
+
+export const EmailDeliveryTarget = Schema.TaggedStruct("Email", {
+  address: Schema.String,
+});
+export type EmailDeliveryTarget = typeof EmailDeliveryTarget.Type;
+
+export const PushDeviceDeliveryTarget = Schema.TaggedStruct("PushDevice", {
+  deviceId: PushDeviceId,
+});
+export type PushDeviceDeliveryTarget = typeof PushDeviceDeliveryTarget.Type;
+
+/** Typed external delivery target: email address vs push device id (never a `"digest"` sentinel). */
+export const NotificationDeliveryTarget = Schema.Union([
+  EmailDeliveryTarget,
+  PushDeviceDeliveryTarget,
+]);
+export type NotificationDeliveryTarget = typeof NotificationDeliveryTarget.Type;
+
+export const deliveryChannel = (target: NotificationDeliveryTarget): "email" | "push" =>
+  target._tag === "Email" ? "email" : "push";
+
+export const deliveryTargetKey = (target: NotificationDeliveryTarget): string =>
+  target._tag === "Email" ? target.address : target.deviceId;
 
 export const NotificationDeliveryRecord = Schema.Struct({
   id: NotificationDeliveryId,
   workspaceId: WorkspaceId,
   revision: Schema.Finite,
   notificationId: NotificationId,
-  /** External channels only; in-app reads need no delivery row. */
-  channel: Schema.Literals(["email", "push"]),
-  /** The email address, or the `push_devices` id for a push row (one row per device). */
-  targetAddress: Schema.String,
+  /** External delivery target (email address or push device id). */
+  target: NotificationDeliveryTarget,
   status: NotificationDeliveryStatus,
   /** Quiet hours (ADR-0011): a `deferred` row is released to `queued` at this instant. */
   deliverAfter: Schema.NullOr(Schema.String),
@@ -80,14 +106,14 @@ export const NOTIFICATION_DELIVERIES_CHANNEL = "notification_deliveries_channel_
 
 export const AlertEventsTable = defineCollection<AlertEventRecord>({
   name: "alert_events",
-  entity: "Workspace",
+  entity: "Notification",
   schema: AlertEventRecord,
   unique: [{ name: ALERT_EVENTS_DEDUPE, scope: "workspace", key: (row) => [row.dedupeKey] }],
 });
 
 export const NotificationsTable = defineCollection<NotificationRecord>({
   name: "notifications",
-  entity: "Workspace",
+  entity: "Notification",
   schema: NotificationRecord,
   view: true,
   unique: [
@@ -101,13 +127,17 @@ export const NotificationsTable = defineCollection<NotificationRecord>({
 
 export const NotificationDeliveriesTable = defineCollection<NotificationDeliveryRecord>({
   name: "notification_deliveries",
-  entity: "Workspace",
+  entity: "Notification",
   schema: NotificationDeliveryRecord,
   unique: [
     {
       name: NOTIFICATION_DELIVERIES_CHANNEL,
       scope: "global",
-      key: (row) => [row.notificationId, row.channel, row.targetAddress],
+      key: (row) => [
+        row.notificationId,
+        deliveryChannel(row.target),
+        deliveryTargetKey(row.target),
+      ],
     },
   ],
 });

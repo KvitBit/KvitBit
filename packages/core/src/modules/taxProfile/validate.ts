@@ -1,10 +1,11 @@
 /**
- * Cross-field rules of a Tax Profile that its schema cannot state. Pure; every issue is
- * `request.malformed` at the offending field with a `rule` param naming the broken rule.
+ * Cross-field rules of a Tax Profile that its schema cannot state. Pure; every issue carries
+ * its typed `tax_profile.*` IssueCode at the offending field.
  */
 import type {
   IsoDate,
   Issue,
+  IssueCode,
   TaxChild,
   TaxProfile,
   TaxProfileYear,
@@ -27,13 +28,23 @@ export type TaxProfileRule =
   | "spouse_required"
   | "disability_required";
 
+const RULE_CODE = {
+  birth_date_or_number_required: "tax_profile.birth_date_or_number_required",
+  birth_date_in_future: "tax_profile.birth_date_in_future",
+  child_id_duplicate: "tax_profile.child_id_duplicate",
+  child_unknown: "tax_profile.child_unknown",
+  child_order_months_exceed: "tax_profile.child_order_months_exceed",
+  ztpp_months_exceed_months: "tax_profile.ztpp_months_exceed_months",
+  spouse_required: "tax_profile.spouse_required",
+  disability_required: "tax_profile.disability_required",
+} as const satisfies Record<TaxProfileRule, IssueCode>;
+
 /** §35c(1): the months of all first children, and of all second children, in a year. */
 const ORDER_MONTHS_CAP = 12;
 
 const issue = (path: Path, rule: TaxProfileRule): Issue => ({
   path: [...path],
-  code: "request.malformed",
-  params: { rule },
+  code: RULE_CODE[rule],
 });
 
 /** EPO identifies a spouse or child by birth date or rodné číslo; a birth date is not ahead. */

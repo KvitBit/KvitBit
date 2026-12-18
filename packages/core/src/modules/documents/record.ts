@@ -231,7 +231,7 @@ export const DocumentRecord = Schema.Struct({
   /** Stored settlement, kept current by every write that changes payments or credits. */
   settlement: DocumentSettlement,
 
-  /** Recurring issuance link (board #450, `RecurringDocumentLink`); null otherwise. */
+  /** Recurring issuance origin stamped on `Documents.issue`; null otherwise. */
   scheduleId: Schema.NullOr(ScheduleId),
   occurrence: Schema.NullOr(IsoDate),
 

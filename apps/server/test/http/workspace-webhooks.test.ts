@@ -91,12 +91,12 @@ const create = async (user: TestUser = owner) => {
   return decodeCreated(await res.json());
 };
 
-const webhookAudit = () =>
+const webhookAudit = (webhookId: string) =>
   h.run(
     Effect.gen(function* () {
       const store = yield* CoreStore;
       const id = WorkspaceId.make(workspaceId);
-      const entries = yield* store.audit.history(id, { entity: "Workspace", id });
+      const entries = yield* store.audit.history(id, { entity: "Webhook", id: webhookId });
       return Arr.filter(entries, (e) => Str.startsWith("webhook.")(e.action));
     }),
   );
@@ -122,7 +122,7 @@ describe("workspace webhooks (owner/admin, session only)", () => {
     expect(patchText).not.toContain(secret);
     expect(decodeView(parseJson(patchText))).toMatchObject({ enabled: false, name: "Ops 2" });
 
-    const audit = await webhookAudit();
+    const audit = await webhookAudit(webhook.id);
     expect(Arr.map(audit, (e) => e.action)).toEqual(["webhook.create", "webhook.update"]);
     expect(stringify(audit)).not.toContain(secret);
   });
@@ -141,7 +141,7 @@ describe("workspace webhooks (owner/admin, session only)", () => {
     expect(del.status).toBe(204);
     expect((await call(owner, `/${webhook.id}`, "DELETE")).status).toBe(404);
     expect((await call(owner, `/${webhook.id}/test`, "POST")).status).toBe(404);
-    const audit = await webhookAudit();
+    const audit = await webhookAudit(webhook.id);
     expect(Arr.map(audit, (e) => e.action)).toEqual([
       "webhook.create",
       "webhook.test",

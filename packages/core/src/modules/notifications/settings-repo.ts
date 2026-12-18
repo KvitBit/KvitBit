@@ -3,12 +3,7 @@
  * `workspace_notification_preferences` (a member's per-Workspace overrides), plus the in-memory
  * `NotificationSettingsRepoMemory` for tests.
  */
-import type {
-  DigestMode,
-  NotificationChannel,
-  UserId,
-  WorkspaceId,
-} from "@kvitbit/domain/contract";
+import type { DigestMode, PersonalChannel, UserId, WorkspaceId } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -28,7 +23,7 @@ export interface WorkspacePreferenceRecord {
   readonly workspaceId: WorkspaceId;
   readonly userId: UserId;
   readonly topic: string;
-  readonly channel: NotificationChannel;
+  readonly channel: PersonalChannel;
   readonly enabled: boolean;
   readonly digestMode: DigestMode;
 }
@@ -184,7 +179,7 @@ function overrideKey(
  * digest's clock so the first digest waits for the next 08:00 slot (ADR-0011).
  */
 export const switchedDigest = (change: {
-  readonly channel: NotificationChannel;
+  readonly channel: PersonalChannel;
   readonly digestMode?: DigestMode | undefined;
   readonly previous: DigestMode | undefined;
 }): DigestKind | null => {

@@ -213,8 +213,7 @@ const isTopic = Schema.is(AlertTopic);
 
 const now = Effect.map(DateTime.now, DateTime.formatIso);
 
-// NotFound has no webhook entity kind; PushDevices reports missing rows the same way.
-const notFound = (id: WebhookId) => NotFound.make({ entity: "Workspace", id });
+const notFound = (id: WebhookId) => NotFound.make({ entity: "Webhook", id });
 
 /** https with a host, else `Invalid` on `url`; the adapter re-checks addresses at send time. */
 export const isHttpsUrl = (url: string): boolean => {
@@ -274,7 +273,7 @@ const audit = (
 ) =>
   appendAudit(caller, {
     workspaceId,
-    subject: { entity: "Workspace", id: workspaceId },
+    subject: { entity: "Webhook", id },
     action,
     revision: null,
     changes: [{ path: "webhook.id", before: null, after: id }, ...changes],

@@ -486,7 +486,7 @@ const findByToken = Effect.fn("findByToken")(function* (
 ) {
   const tokenHash = yield* sha256Hex(token);
   const found = yield* services.repo.findInvitationByTokenHash(tokenHash);
-  if (Option.isNone(found)) return yield* NotFound.make({ entity: "Invitation", id: "token" });
+  if (Option.isNone(found)) return yield* NotFound.make({ entity: "Invitation", id: tokenHash });
   return found.value;
 });
 
@@ -503,27 +503,6 @@ const recheck = Effect.fn("recheck")(function* (
 ) {
   const { caller: actor } = yield* authorizeWorkspaceWrite(services.repo, caller, action);
   return actor;
-});
-
-/** Whether the latest ownership transfer was `from` → `to` and `to` still owns the Workspace. */
-const transferredBy = Effect.fn("transferredBy")(function* (
-  services: Pick<WorkspaceServices, "repo" | "store">,
-  workspaceId: WorkspaceId,
-  from: UserId,
-  to: UserId,
-) {
-  const target = yield* services.repo.findMembership(workspaceId, to);
-  if (Option.isNone(target) || target.value.role !== "owner") return false;
-  const history = yield* services.store.audit.history(workspaceId, {
-    entity: "Workspace",
-    id: workspaceId,
-  });
-  const last = EffectArray.filter(history, (e) => e.action === "workspace.transferOwnership").at(
-    -1,
-  );
-  if (last === undefined || last.actor._tag !== "Member" || last.actor.userId !== from)
-    return false;
-  return EffectArray.some(last.changes, (c) => c.path === `members.${to}` && c.after === "owner");
 });
 
 /**
@@ -2267,53 +2246,92 @@ const leave = Effect.fnUntraced(function* (
   );
 });
 
+const TransferOwnershipPayload = Schema.Struct({
+  from: UserIdSchema,
+  to: UserIdSchema,
+});
+
+const TransferOwnershipResult = Schema.Struct({
+  ok: Schema.Literal(true),
+});
+
+const preflightTransfer = Effect.fnUntraced(function* (
+  services: Pick<WorkspaceServices, "repo">,
+  member: MemberCaller,
+  hasKey: boolean,
+) {
+  const workspace = yield* storeOnly(services.repo.getWorkspace(member.workspaceId));
+  yield* requireOpen(workspace, "workspace.transferOwnership");
+  const stored = yield* services.repo.findMembership(member.workspaceId, member.userId);
+  if (Option.isNone(stored)) {
+    return yield* Forbidden.make({ action: "workspace.transferOwnership" });
+  }
+  const canReplayAsFormerOwner = hasKey && stored.value.role === "admin";
+  if (stored.value.role !== "owner" && !canReplayAsFormerOwner) {
+    return yield* Forbidden.make({ action: "workspace.transferOwnership" });
+  }
+});
+
+const applyTransferOwnership = Effect.fnUntraced(function* (
+  services: Pick<WorkspaceServices, "repo" | "store">,
+  caller: Caller,
+  member: MemberCaller,
+  to: UserId,
+) {
+  const workspaceId = member.workspaceId;
+  const workspace = yield* storeOnly(services.repo.lockWorkspace(workspaceId));
+  yield* requireOpen(workspace, "workspace.transferOwnership");
+  const self = yield* services.repo.findMembership(workspaceId, member.userId);
+  if (
+    Option.isNone(self) ||
+    self.value.role !== "owner" ||
+    !can(member, "workspace.transferOwnership")
+  ) {
+    return yield* Forbidden.make({ action: "workspace.transferOwnership" });
+  }
+  if (to === member.userId) return yield* Conflict.make({ reason: "illegal_transition" });
+  const target = yield* services.repo.findMembership(workspaceId, to);
+  if (Option.isNone(target)) return yield* NotFound.make({ entity: "Member", id: to });
+  // W4: one transaction; the caller becomes admin first, so a unique owner index
+  // never sees two owners.
+  yield* storeOnly(
+    services.repo.updateMembership({ ...self.value, role: "admin" }, self.value.revision),
+  );
+  yield* storeOnly(
+    services.repo.updateMembership({ ...target.value, role: "owner" }, target.value.revision),
+  );
+  yield* audit(caller, workspaceId, "workspace.transferOwnership", workspace.revision, [
+    { path: `members.${to}`, before: target.value.role, after: "owner" },
+    { path: `members.${member.userId}`, before: "owner", after: "admin" },
+  ]);
+  return { ok: true as const };
+});
+
 const transferOwnership = Effect.fnUntraced(function* (
   services: Pick<WorkspaceServices, "repo" | "store">,
-  ...[caller, to]: Parameters<WorkspacesImpl["transferOwnership"]>
+  ...[caller, to, opts]: Parameters<WorkspacesImpl["transferOwnership"]>
 ) {
-  // The role gate is the stored owner role, checked under the lock below; here only the
-  // caller's kind and scopes must allow the action. A former owner who re-entered as
-  // admin thus reaches the exact-transfer check (C6).
+  // Admit a former owner who re-entered as admin when replaying a keyed transfer (C3),
+  // while still enforcing caller kind and scopes before touching the store.
   const member = yield* memberWorkspace(caller, "workspace.transferOwnership");
   if (!can({ ...member, role: "owner" }, "workspace.transferOwnership")) {
     return yield* Forbidden.make({ action: "workspace.transferOwnership" });
   }
-  const workspaceId = member.workspaceId;
-  yield* services.store.transaction(
-    Effect.gen(function* () {
-      const workspace = yield* storeOnly(services.repo.lockWorkspace(workspaceId));
-      yield* requireOpen(workspace, "workspace.transferOwnership");
-      const self = yield* services.repo.findMembership(workspaceId, member.userId);
-      if (Option.isNone(self)) {
-        return yield* Forbidden.make({ action: "workspace.transferOwnership" });
-      }
-      if (self.value.role !== "owner") {
-        // C6: a retry of this caller's completed transfer to `to` succeeds; any other
-        // transfer by a non-owner stays Forbidden (R1).
-        if (yield* transferredBy(services, workspaceId, member.userId, to)) return;
-        return yield* Forbidden.make({ action: "workspace.transferOwnership" });
-      }
-      // A new transfer needs the supplied caller's own role too (R1a): a request that
-      // entered as admin gains nothing from a promotion since.
-      if (!can(member, "workspace.transferOwnership")) {
-        return yield* Forbidden.make({ action: "workspace.transferOwnership" });
-      }
-      if (to === member.userId) return yield* Conflict.make({ reason: "illegal_transition" });
-      const target = yield* services.repo.findMembership(workspaceId, to);
-      if (Option.isNone(target)) return yield* NotFound.make({ entity: "Member", id: to });
-      // W4: one transaction; the caller becomes admin first, so a unique owner index
-      // never sees two owners.
-      yield* storeOnly(
-        services.repo.updateMembership({ ...self.value, role: "admin" }, self.value.revision),
-      );
-      yield* storeOnly(
-        services.repo.updateMembership({ ...target.value, role: "owner" }, target.value.revision),
-      );
-      yield* audit(caller, workspaceId, "workspace.transferOwnership", workspace.revision, [
-        { path: `members.${to}`, before: target.value.role, after: "owner" },
-        { path: `members.${member.userId}`, before: "owner", after: "admin" },
-      ]);
-    }),
+  const hasKey = opts?.requestKey !== undefined;
+  if (!(hasKey || can(member, "workspace.transferOwnership"))) {
+    return yield* Forbidden.make({ action: "workspace.transferOwnership" });
+  }
+  yield* preflightTransfer(services, member, hasKey);
+  yield* withIdempotency(
+    {
+      scope: { _tag: "Workspace", workspaceId: member.workspaceId },
+      key: opts?.requestKey,
+      onClaim: opts?.onClaim,
+      method: "Workspaces.transferOwnership",
+      payload: { schema: TransferOwnershipPayload, value: { from: member.userId, to } },
+      result: TransferOwnershipResult,
+    },
+    applyTransferOwnership(services, caller, member, to),
   );
 });
 

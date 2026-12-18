@@ -412,31 +412,31 @@ describe("C6: member removal and ownership transfer retries", () => {
       }),
     ));
 
-  test("repeating the same transfer succeeds; a different target stays Forbidden", () =>
+  test("repeating the same keyed transfer replays; a mismatched payload conflicts and an unkeyed retry is Forbidden", () =>
     scenario(
       Effect.gen(function* () {
         const ws = yield* W;
         const s = yield* seed();
-        yield* as(s.owner)(ws.transferOwnership(s.owner, ADMIN));
-        yield* as(s.owner)(ws.transferOwnership(s.owner, ADMIN));
+        const k1 = key("transfer-key-1");
+        yield* as(s.owner)(ws.transferOwnership(s.owner, ADMIN, k1));
+        yield* as(s.owner)(ws.transferOwnership(s.owner, ADMIN, k1));
         const entries = yield* history(s.workspaceId);
         const transfers = EffectArray.filter(
           entries,
           (e) => e.action === "workspace.transferOwnership",
         );
         expect(transfers.length).toBe(1);
-        const transferOwnershipFailure = yield* ws
-          .transferOwnership(s.owner, MEMBER)
+        const mismatch = yield* ws
+          .transferOwnership(s.owner, MEMBER, k1)
           .pipe(as(s.owner), failure);
-        expect(transferOwnershipFailure).toEqual(forbidden("workspace.transferOwnership"));
-        // Once the new owner transfers on, the old retry is no longer recognized.
-        yield* as({ ...s.admin, role: "owner" })(
-          ws.transferOwnership({ ...s.admin, role: "owner" }, MEMBER),
-        );
-        const transferOwnershipFailure2 = yield* ws
-          .transferOwnership(s.owner, ADMIN)
+        expect(mismatch).toEqual(Conflict.make({ reason: "idempotency_mismatch" }));
+        const unkeyed = yield* ws.transferOwnership(s.owner, MEMBER).pipe(as(s.owner), failure);
+        expect(unkeyed).toEqual(forbidden("workspace.transferOwnership"));
+        // A fresh key from a former owner who is now admin is Forbidden.
+        const freshKey = yield* ws
+          .transferOwnership(s.owner, ADMIN, key("transfer-key-2"))
           .pipe(as(s.owner), failure);
-        expect(transferOwnershipFailure2).toEqual(forbidden("workspace.transferOwnership"));
+        expect(freshKey).toEqual(forbidden("workspace.transferOwnership"));
       }),
     ));
 });
@@ -695,23 +695,24 @@ describe("round 2: stale callers, closed precedence, safe counters, owned chunks
       }),
     ));
 
-  test("C6: a former owner who re-entered can retry the completed transfer", () =>
+  test("C3: a former owner who re-entered as admin can replay the keyed transfer", () =>
     scenario(
       Effect.gen(function* () {
         const ws = yield* W;
         const s = yield* seed();
-        yield* as(s.owner)(ws.transferOwnership(s.owner, ADMIN));
+        const k1 = key("transfer-reenter-1");
+        yield* as(s.owner)(ws.transferOwnership(s.owner, ADMIN, k1));
         const reentered = yield* as(accountOf(s.owner.userId))(
           ws.enter(accountOf(s.owner.userId), s.workspaceId, { scopes: "all", channel: "web" }),
         );
         expect(reentered.role).toBe("admin");
-        yield* as(reentered)(ws.transferOwnership(reentered, ADMIN));
+        yield* as(reentered)(ws.transferOwnership(reentered, ADMIN, k1));
         const transferOwnershipFailure = yield* ws
           .transferOwnership(reentered, MEMBER)
           .pipe(as(reentered), failure);
         expect(transferOwnershipFailure).toEqual(forbidden("workspace.transferOwnership"));
         const transferOwnershipFailure2 = yield* ws
-          .transferOwnership(s.member, MEMBER)
+          .transferOwnership(s.member, MEMBER, k1)
           .pipe(as(s.member), failure);
         expect(transferOwnershipFailure2).toEqual(forbidden("workspace.transferOwnership"));
         const entries = yield* history(s.workspaceId);

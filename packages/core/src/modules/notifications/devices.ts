@@ -71,8 +71,7 @@ const TEST_TEXT: Localized<{ readonly title: string; readonly body: string }> = 
 
 const now = Effect.map(DateTime.now, DateTime.formatIso);
 
-// NotFound has no push-device entity kind yet; Inbox reports missing rows the same way.
-const notFound = (id: PushDeviceId) => NotFound.make({ entity: "Workspace", id });
+const notFound = (id: PushDeviceId) => NotFound.make({ entity: "PushDevice", id });
 
 const pushDisabled = Invalid.make({ issues: [{ path: ["platform"], code: "request.malformed" }] });
 

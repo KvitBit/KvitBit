@@ -23,6 +23,30 @@ export const issues = {
   "issue.attachment.too_large": "The file is too large.",
   "issue.attachment.type_rejected": "This file type is not supported.",
   "issue.schedule.cadence_invalid": "The repeat interval is not valid.",
+  "issue.schedule.issue_as_invalid":
+    "Recurring schedules can issue invoices or proforma invoices only.",
+  "issue.schedule.auto_send_invalid": "Choose a valid automatic sending option.",
+  "issue.schedule.template_name_required": "Enter a template name.",
+  "issue.tax_profile.birth_date_or_number_required": "Enter a date of birth or birth number.",
+  "issue.tax_profile.birth_date_in_future": "The date of birth cannot be in the future.",
+  "issue.tax_profile.child_id_duplicate": "Each child must have a unique identifier.",
+  "issue.tax_profile.child_unknown": "This child is not listed in the tax profile.",
+  "issue.tax_profile.child_order_months_exceed":
+    "Months claimed for this child order cannot exceed 12 in a year.",
+  "issue.tax_profile.ztpp_months_exceed_months":
+    "ZTP/P months cannot exceed the total claimed months.",
+  "issue.tax_profile.spouse_required": "Add spouse details before claiming spouse months.",
+  "issue.tax_profile.disability_required":
+    "Select a disability level before claiming disability months.",
+  "issue.address_book.in_use":
+    "This address book is still active or referenced by synced contacts.",
+  "issue.address_book.not_remote": "This contact is not linked to a remote address book.",
+  "issue.address_book.url_refused": "The address book URL was refused for security reasons.",
+  "issue.contact.particulars_read_only":
+    "Details synced from a remote address book cannot be edited here.",
+  "issue.report.period_invalid": "Choose a valid reporting period.",
+  "issue.report.export_invalid": "The export parameters are not valid.",
+  "issue.expense.vat_invalid": "The expense VAT details are not valid.",
   "issue.schedule.missed_occurrences":
     "The schedule was paused because several occurrences were missed.",
   "issue.schedule.contact_email_required":

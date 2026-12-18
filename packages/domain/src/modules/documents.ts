@@ -7,7 +7,14 @@ import type { Caller } from "../caller";
 import { EmailTexts } from "../emailTexts";
 import type { Conflict, CoreError, Forbidden, Invalid, NotFound, Unavailable } from "../errors";
 import type { LineId } from "../ids";
-import { BankAccountId, ContactId, DeliveryId, DocumentId, NumberingSeriesId } from "../ids";
+import {
+  BankAccountId,
+  ContactId,
+  DeliveryId,
+  DocumentId,
+  NumberingSeriesId,
+  ScheduleId,
+} from "../ids";
 import type { FileDownload } from "../shared";
 import { StatutoryNote, VatBreakdown } from "../shared";
 import type { Page, PageRequest, PdfTemplate, RequestOptions } from "../vocabulary";
@@ -240,6 +247,12 @@ export interface CorrectionInput {
   readonly correctedOn?: IsoDate;
 }
 
+export const RecurringOrigin = Schema.Struct({
+  scheduleId: ScheduleId,
+  occurrence: IsoDate,
+});
+export type RecurringOrigin = typeof RecurringOrigin.Type;
+
 export interface SendOptions {
   readonly to?: ReadonlyArray<string>; // default: Contact invoicing email
   readonly language?: Locale;
@@ -284,7 +297,10 @@ export class Documents extends Context.Service<
       from:
         | { readonly draft: DocumentId; readonly expectedRevision: number }
         | { readonly input: DocumentInput },
-      opts?: RequestOptions & { readonly send?: SendOptions },
+      opts?: RequestOptions & {
+        readonly send?: SendOptions;
+        readonly origin?: RecurringOrigin;
+      },
     ) => Effect.Effect<DocumentDetailView, CoreError>;
     /** Import a historical document preserving its source number without advancing any series counter (`import.run`). */
     readonly importHistorical: (

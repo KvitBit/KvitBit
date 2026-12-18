@@ -309,6 +309,7 @@ export class Workspaces extends Context.Service<
     readonly transferOwnership: (
       caller: Caller,
       to: UserId,
+      opts?: RequestOptions,
     ) => Effect.Effect<void, NotFound | Conflict | Unavailable | Forbidden>;
     /** Makes the Workspace read-only. Purging is an operator task because of statutory retention. */
     readonly close: (

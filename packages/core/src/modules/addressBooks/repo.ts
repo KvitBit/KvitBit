@@ -18,11 +18,9 @@ import type { AddressBookRow, ContactsBackendSetting } from "./model";
 import { AddressBookRowSchema } from "./model";
 import { AddressBookHealth, ContactsBackend } from "./ports";
 
-// EntityKind has no AddressBook yet (packages/domain/src/vocabulary.ts is formally guarded);
-// a missing book is reported as a Workspace setting that does not exist.
 export const AddressBooksTable = defineCollection<AddressBookRow>({
   name: "address_books",
-  entity: "Workspace",
+  entity: "AddressBook",
   schema: AddressBookRowSchema,
 });
 
@@ -42,7 +40,7 @@ type HealthStateRow = typeof HealthStateSchema.Type;
 
 const AddressBookHealthTable = defineCollection<HealthStateRow>({
   name: "address_book_health_states",
-  entity: "Workspace",
+  entity: "AddressBook",
   schema: HealthStateSchema,
 });
 

@@ -222,7 +222,7 @@ const decodeRow = (row: DbRow): DeliveryRecord => {
 const spec: TableSpec<DeliveryRecord> = {
   table: "deliveries",
   collection: "deliveries",
-  entity: "Document",
+  entity: "Delivery",
   select: Arr.join(
     [
       "id",

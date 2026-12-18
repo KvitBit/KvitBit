@@ -78,6 +78,7 @@ export const notifications = {
   "account.notifications.topic.carddav.server_damaged": "Sổ địa chỉ ngừng hoạt động",
   "account.notifications.topic.bank_payment.matched": "Thanh toán ngân hàng đã khớp",
   "account.notifications.topic.bank_payment.unmatched": "Giao dịch ngân hàng cần xem xét",
+  "account.notifications.topic.bank_mail_feed.failed": "Lỗi nhập email ngân hàng",
   "account.notifications.channel.push": "Thông báo đẩy",
   "account.pushDevices.title": "Thiết bị đã kết nối",
   "account.pushDevices.enroll": "Bật thông báo đẩy trên thiết bị này",

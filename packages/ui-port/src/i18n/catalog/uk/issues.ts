@@ -23,6 +23,31 @@ export const issues = {
   "issue.attachment.too_large": "Файл завеликий.",
   "issue.attachment.type_rejected": "Цей тип файлу не підтримується.",
   "issue.schedule.cadence_invalid": "Інтервал повторення недійсний.",
+  "issue.schedule.issue_as_invalid":
+    "Регулярний розклад може виставляти лише рахунки або рахунки-проформи.",
+  "issue.schedule.auto_send_invalid": "Виберіть дійсний варіант автоматичного надсилання.",
+  "issue.schedule.template_name_required": "Введіть назву шаблону.",
+  "issue.tax_profile.birth_date_or_number_required":
+    "Введіть дату народження або ідентифікаційний номер.",
+  "issue.tax_profile.birth_date_in_future": "Дата народження не може бути в майбутньому.",
+  "issue.tax_profile.child_id_duplicate": "Кожна дитина повинна мати унікальний ідентифікатор.",
+  "issue.tax_profile.child_unknown": "Ця дитина не зазначена у податковому профілі.",
+  "issue.tax_profile.child_order_months_exceed":
+    "Сума місяців для цієї черговості дитини не може перевищувати 12 на рік.",
+  "issue.tax_profile.ztpp_months_exceed_months":
+    "Місяці ZTP/P не можуть перевищувати загальну кількість місяців.",
+  "issue.tax_profile.spouse_required":
+    "Додайте дані чоловіка або дружини перед зазначенням місяців.",
+  "issue.tax_profile.disability_required": "Виберіть групу інвалідності перед зазначенням місяців.",
+  "issue.address_book.in_use":
+    "Ця адресна книга активна або на неї посилаються синхронізовані контакти.",
+  "issue.address_book.not_remote": "Цей контакт не пов'язаний із віддаленою адресною книгою.",
+  "issue.address_book.url_refused": "URL адресної книги відхилено з міркувань безпеки.",
+  "issue.contact.particulars_read_only":
+    "Дані, синхронізовані з віддаленої адресної книги, тут не можна редагувати.",
+  "issue.report.period_invalid": "Виберіть дійсний період звіту.",
+  "issue.report.export_invalid": "Параметри експорту недійсні.",
+  "issue.expense.vat_invalid": "Дані ПДВ для витрати недійсні.",
   "issue.schedule.missed_occurrences":
     "Розклад призупинено, бо кілька запланованих виставлень було пропущено.",
   "issue.schedule.contact_email_required":

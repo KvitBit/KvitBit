@@ -58,9 +58,26 @@ export const documentRelationValues = [
 export const fxSourceValues = ["cnb", "manual"] as const;
 /** core-ports.md:702 delivery purpose. */
 export const deliveryPurposeValues = ["document", "reminder"] as const;
-/** core-ports.md:702,763 delivery status. */
+/** core-ports.md:702,763 delivery status (legacy shared enum kept for ADR-0013 expand). */
 /** `deferred` is notification-only (quiet hours, ADR-0011); a CHECK keeps it off `deliveries`. */
 export const deliveryStatusValues = [
+  "queued",
+  "sending",
+  "sent",
+  "failed",
+  "skipped",
+  "deferred",
+] as const;
+/** Document delivery statuses (without quiet-hours `deferred`). */
+export const documentDeliveryStatusValues = [
+  "queued",
+  "sending",
+  "sent",
+  "failed",
+  "skipped",
+] as const;
+/** Notification delivery statuses (dedicated PG enum split from legacy `delivery_status`). */
+export const notificationDeliveryStatusValues = [
   "queued",
   "sending",
   "sent",
@@ -72,6 +89,8 @@ export const deliveryStatusValues = [
 export const alertSeverityValues = ["info", "warning", "critical"] as const;
 /** ADR-0009 `alert_events.status`: fan-out intent state. */
 export const alertEventStatusValues = ["pending", "fanning_out", "fanned_out", "failed"] as const;
+/** Personal notification channels (excludes Workspace-level `"webhook"`). */
+export const personalChannelValues = ["in_app", "email", "push"] as const;
 /** ADR-0009 notification channels; only external channels get delivery rows. */
 export const notificationChannelValues = ["in_app", "email", "push", "webhook"] as const;
 /** ADR-0011 email cadence. */
@@ -137,6 +156,14 @@ export const entityKindValues = [
   "Export",
   "ApiKey",
   "McpGrant",
+  "TaxProfile",
+  "Notification",
+  "PushDevice",
+  "Webhook",
+  "AddressBook",
+  "Delivery",
+  "CliAuthSession",
+  "OAuthConsent",
 ] as const;
 /** core-ports.md:168-170 `ScopeArea`. Stored scopes are `${ScopeArea}:${"read" | "write"}` text. */
 export const scopeAreaValues = [
@@ -192,8 +219,13 @@ export const documentRelation = pgEnum("document_relation", documentRelationValu
 export const fxSource = pgEnum("fx_source", fxSourceValues);
 export const deliveryPurpose = pgEnum("delivery_purpose", deliveryPurposeValues);
 export const deliveryStatus = pgEnum("delivery_status", deliveryStatusValues);
+export const notificationDeliveryStatus = pgEnum(
+  "notification_delivery_status",
+  notificationDeliveryStatusValues,
+);
 export const alertSeverity = pgEnum("alert_severity", alertSeverityValues);
 export const alertEventStatus = pgEnum("alert_event_status", alertEventStatusValues);
+export const personalChannel = pgEnum("personal_channel", personalChannelValues);
 export const notificationChannel = pgEnum("notification_channel", notificationChannelValues);
 export const digestMode = pgEnum("digest_mode", digestModeValues);
 export const pushPlatform = pgEnum("push_platform", pushPlatformValues);

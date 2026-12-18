@@ -19,13 +19,12 @@ import {
   DocumentContacts,
   DocumentIssuers,
   DocumentPriceList,
-  DocumentsRepo,
 } from "../modules/documents";
 import { ExpenseSuppliers, ExpensePayables as ExpensesPayables } from "../modules/expenses";
 import { NumberingSeries, NumberingSeriesRepo } from "../modules/numbering";
 import { ExpensePayables, PaymentSettings } from "../modules/payments";
 import { PriceListItems } from "../modules/pricelist";
-import { DeliveryStatusLookup, RecurringDocumentLink } from "../modules/recurring";
+import { DeliveryStatusLookup } from "../modules/recurring";
 import { IssuerSnapshots, WorkspaceSeries, WorkspaceSnapshots } from "../modules/workspaces";
 import { today } from "../modules/workspaces/rules";
 
@@ -127,20 +126,4 @@ export const DeliveryStatusLookupLive: Layer.Layer<DeliveryStatusLookup, never, 
     Effect.service,
     Effect.map((repo) => ({ statuses: repo.statuses })),
     Layer.effect(DeliveryStatusLookup),
-  );
-
-/**
- * Recurring links an issued occurrence to its Schedule through the documents repository
- * (#450, #461). The document was created in the same transaction, so NotFound is a defect.
- */
-export const RecurringDocumentLinkLive: Layer.Layer<RecurringDocumentLink, never, DocumentsRepo> =
-  DocumentsRepo.pipe(
-    Effect.service,
-    Effect.map((repo): typeof RecurringDocumentLink.Service => ({
-      link: (workspaceId, document, occurrence) =>
-        repo
-          .linkSchedule(workspaceId, document, occurrence)
-          .pipe(Effect.catchTag("NotFound", (e) => Effect.die(e))),
-    })),
-    Layer.effect(RecurringDocumentLink),
   );

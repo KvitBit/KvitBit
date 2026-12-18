@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import {
+  AddressBookId,
   Conflict,
   Forbidden,
   Invalid,
@@ -191,9 +192,10 @@ test("address book health changes fail when affected schedules cannot be enumera
       const repo = yield* RecurringRepo;
       const store = yield* CoreStore;
       const contacts = [templateInput().contact];
+      const bookId = AddressBookId.make("01900000-0000-7000-8000-0000000b0001");
       const change = (operation: typeof pauseForContacts) =>
         store
-          .transaction(operation(WORKSPACE_A, contacts, ADDRESS_BOOK_DAMAGED))
+          .transaction(operation(WORKSPACE_A, bookId, contacts, ADDRESS_BOOK_DAMAGED))
           .pipe(
             Effect.provideService(RecurringRepo, { ...repo, listTemplates: outage }),
             Effect.flip,

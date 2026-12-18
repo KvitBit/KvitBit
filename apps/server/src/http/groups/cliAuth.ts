@@ -199,7 +199,7 @@ const decodeCeremony = (raw: string, source: CeremonySource) =>
         Effect.option,
       );
 
-const sessionNotFound = () => NotFound.make({ entity: "Workspace", id: SESSION_NOT_FOUND_ID });
+const sessionNotFound = () => NotFound.make({ entity: "CliAuthSession", id: SESSION_NOT_FOUND_ID });
 
 const purgeExpiredSessions = (sql: SqlClient.SqlClient, now: Date) =>
   Effect.all(

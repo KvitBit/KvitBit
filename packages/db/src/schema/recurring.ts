@@ -116,6 +116,8 @@ export const schedules = pgTable(
     pausedAt: instant("paused_at"),
     /** The error that paused the schedule when no IssueCode names it, e.g. `NotFound:Contact`. */
     pausedError: text("paused_error"),
+    /** Structured discriminated `SchedulePauseReason` JSONB; dual-writes legacy pause columns. */
+    pauseReasonJson: jsonb("pause_reason_json"),
     /** Set by resume: occurrences on or before this date are issued however late (core-ports 4.8). */
     catchUpThrough: isoDate("catch_up_through"),
     detachedAt: instant("detached_at"),
@@ -147,6 +149,10 @@ export const schedules = pgTable(
     check(
       "schedules_pause_fields_need_paused_at",
       sql`${t.pausedAt} is not null or (${t.pausedReason} is null and ${t.pausedError} is null)`,
+    ),
+    check(
+      "schedules_pause_json_needs_paused_at",
+      sql`${t.pausedAt} is not null or ${t.pauseReasonJson} is null`,
     ),
     check("schedules_end_after_start", sql`${t.endOn} is null or ${t.endOn} >= ${t.startOn}`),
   ],

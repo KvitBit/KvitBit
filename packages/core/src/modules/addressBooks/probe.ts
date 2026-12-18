@@ -6,7 +6,7 @@
  * nothing. Every committed state with a `nextProbeAt` requests its exact-time wake after commit.
  */
 
-import type { ContactId, WorkspaceId } from "@kvitbit/domain/contract";
+import { AddressBookId, type ContactId, type WorkspaceId } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -123,9 +123,10 @@ const applySchedules = Effect.fn("AddressBookProbe.applySchedules")(function* (
 ) {
   if (intent === null) return 0;
   const contacts = yield* (yield* AddressBookAnchors).contactsOnBook(row.workspaceId, row.bookId);
+  const addressBookId = AddressBookId.make(row.bookId);
   return intent === "pause"
-    ? yield* pauseForContacts(row.workspaceId, contacts, ADDRESS_BOOK_DAMAGED)
-    : yield* resumeForContacts(row.workspaceId, contacts, ADDRESS_BOOK_DAMAGED);
+    ? yield* pauseForContacts(row.workspaceId, addressBookId, contacts, ADDRESS_BOOK_DAMAGED)
+    : yield* resumeForContacts(row.workspaceId, addressBookId, contacts, ADDRESS_BOOK_DAMAGED);
 });
 
 /** Writes one transition, its schedule intent and its alerts; call inside a transaction. */
@@ -243,6 +244,7 @@ export const dueProbes = Effect.fn("AddressBookProbe.dueProbes")(function* () {
  */
 export const markCardMissing = Effect.fn("AddressBookProbe.markCardMissing")(function* (
   workspaceId: WorkspaceId,
+  addressBookId: AddressBookId,
   contactId: ContactId,
 ) {
   const store = yield* CoreStore;
@@ -251,7 +253,12 @@ export const markCardMissing = Effect.fn("AddressBookProbe.markCardMissing")(fun
   return yield* store.transaction(
     Effect.gen(function* () {
       yield* repo.markMissing(workspaceId, contactId, at);
-      return yield* pauseForContacts(workspaceId, [contactId], ADDRESS_BOOK_CARD_MISSING);
+      return yield* pauseForContacts(
+        workspaceId,
+        addressBookId,
+        [contactId],
+        ADDRESS_BOOK_CARD_MISSING,
+      );
     }),
   );
 });
