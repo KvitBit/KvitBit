@@ -661,7 +661,7 @@
         },
         {
           "path": "infra/alchemy/src/release/ledger.ts",
-          "sha256": "1c6c40fdef2dc3a4f508cc142e6f38de48b094e3a54e19e29457979847e69a5e"
+          "sha256": "711397c944175e07c33b8f54d24410266c9bd9ae8295ee2940e82db884c77e65"
         },
         {
           "path": "infra/alchemy/src/release/orchestrator.ts",
@@ -766,7 +766,7 @@
         },
         {
           "path": "infra/alchemy/src/release/ledger.ts",
-          "sha256": "1c6c40fdef2dc3a4f508cc142e6f38de48b094e3a54e19e29457979847e69a5e"
+          "sha256": "711397c944175e07c33b8f54d24410266c9bd9ae8295ee2940e82db884c77e65"
         },
         {
           "path": "infra/alchemy/src/release/orchestrator.ts",
@@ -4491,7 +4491,7 @@
         },
         {
           "path": "packages/cli/src/commands/config.ts",
-          "sha256": "56cafa857c9caa79557bbf6f96ae35f4b003827b5e4aad7c19b6c473d30c91e2"
+          "sha256": "2ba2917653ba9cff71dddd219186a497b451564641dea931b4569dc32f9b73ad"
         },
         {
           "path": "formal/cli-auth/CliKeyring.tla",
@@ -4563,7 +4563,7 @@
         },
         {
           "path": "packages/cli/src/commands/config.ts",
-          "sha256": "56cafa857c9caa79557bbf6f96ae35f4b003827b5e4aad7c19b6c473d30c91e2"
+          "sha256": "2ba2917653ba9cff71dddd219186a497b451564641dea931b4569dc32f9b73ad"
         },
         {
           "path": "formal/cli-auth/cliKeyring.replay.test.ts",
