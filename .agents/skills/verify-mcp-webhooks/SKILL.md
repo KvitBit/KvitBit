@@ -1,14 +1,14 @@
 ---
 name: verify-mcp-webhooks
-description: Model-check MCP Streamable HTTP resource subscriptions (session binding, user isolation, scope recheck, single-stream generation fence, closed-session silence) and webhook lifecycle invariants (dual-signature secret rotation grace window, document.paid single-fire transition, personal webhook J3 eligibility, quiet-hours deferral, account-deletion hard purge) with TLC, and replay traces on the real MCP routes, WebhooksLive, PersonalWebhooksLive, and Notifications steps. Use before merging any change to apps/server/src/mcp/{routes,transport,resources,sessions,sse}.ts, packages/core/src/modules/notifications/{webhooks,webhooks-live,webhook-steps,personal-webhooks,personal-webhooks-live}.ts, packages/adapters/src/webhook/**, or formal/mcp-webhooks/**.
+description: Model-check MCP Streamable HTTP resource subscriptions (session binding, user isolation, scope recheck, single-stream generation fence, closed-session silence, commit-ordered rollover & empty-purge refresh) and webhook lifecycle invariants (bidirectional dual-signature rotation grace window, immutable redeliver audit trail, document.paid single-fire transition, personal webhook J3 eligibility, quiet-hours deferral, account-deletion hard purge) with TLC, and replay traces on the real MCP routes, McpSessionsRepo, WebhooksLive, PersonalWebhooksLive, and Notifications steps. Use before merging any change to apps/server/src/mcp/{routes,transport,resources,sessions,sse}.ts, apps/server/src/persistence/repos/mcpSessions.ts, packages/db/drizzle/20261218011532_mcp_subscriptions_and_webhooks/migration.sql, packages/core/src/modules/notifications/{webhooks,webhooks-live,webhook-steps,personal-webhooks,personal-webhooks-live}.ts, packages/adapters/src/webhook/**, or formal/mcp-webhooks/**.
 ---
 
 # Verify MCP Subscriptions and Webhook Lifecycle
 
 ADR-0016 Tier 1 checks for MCP Streamable HTTP resource subscriptions and expanded/hardened webhooks.
 
-- `mcp-webhooks.subscriptions`: bounded TLC model `formal/mcp-webhooks/McpSubscriptions.tla` plus five mutants.
-- `mcp-webhooks.webhooks`: bounded TLC model `formal/mcp-webhooks/WebhookLifecycle.tla` plus five mutants.
+- `mcp-webhooks.subscriptions`: bounded TLC model `formal/mcp-webhooks/McpSubscriptions.tla` plus seven mutants.
+- `mcp-webhooks.webhooks`: bounded TLC model `formal/mcp-webhooks/WebhookLifecycle.tla` plus seven mutants.
 - `mcp-webhooks.replay`: `formal/mcp-webhooks/mcpWebhooks.replay.test.ts` replays model traces on the real MCP transport/session store, `WebhooksLive`, `PersonalWebhooksLive`, `signWebhook`, and `Notifications` steps.
 
 Terms: bounded TLC passes are verification within the stated bounds; the replay suite is a set of trace tests against the real code.
@@ -30,6 +30,8 @@ bun run verify:formal --wide --only mcp-webhooks.subscriptions --only mcp-webhoo
 Exact sha256 coverage lives in `formal/manifest.json`:
 
 - `apps/server/src/mcp/{routes,transport,resources,sessions,sse}.ts`
+- `apps/server/src/persistence/repos/mcpSessions.ts`
+- `packages/db/drizzle/20261218011532_mcp_subscriptions_and_webhooks/migration.sql`
 - `packages/core/src/modules/notifications/{webhooks,webhooks-live,webhook-steps,personal-webhooks,personal-webhooks-live}.ts`
 - `packages/adapters/src/webhook/{sign,http,local}.ts`
 - `formal/mcp-webhooks/**`
@@ -45,12 +47,14 @@ Exact sha256 coverage lives in `formal/manifest.json`:
 | `NoUnauthorizedDelivery` | Revoked grants and downgraded URI read scopes receive no further SSE events. | `no-scope-recheck` |
 | `SingleActiveStreamDelivery` | A superseded `GET /mcp` stream (`streamGen < sessionGen`) stops delivering. | `no-generation-fence` |
 | `ClosedSessionSilent` | After `DELETE /mcp`, no further subscriptions or SSE deliveries occur. | `deliver-closed` |
+| `NoEventLossAcrossRollover` | Serialized `sync_watermarks` commits never get skipped by an advancing SSE cursor, and aged-out / empty-table purges emit synthetic refresh. | `no-commit-lock`, `miss-empty-purge` |
 
 ### `WebhookLifecycle.tla`
 
 | Property | Promise | Mutant |
 |---|---|---|
-| `NoExpiredSignature` | Outbound signing includes `previousSecret` only while `now < previousSecretExpiresAt`. | `sign-expired-grace` |
+| `DualSignatureGraceInvariant` | Outbound signing includes `previousSecret` if and only if `prevKey != null && now < previousSecretExpiresAt`. | `sign-expired-grace`, `drop-active-grace` |
+| `RedeliverCreatesAuditTrail` | Manual redeliver appends a linked delivery row without mutating original history and signs with live current/grace secrets. | `overwrite-on-redeliver` |
 | `DocumentPaidSingleFire` | `document.paid` fires only on `!isPaid(before) && isPaid(after)` (`paid \| overpaid`), never on `paid <-> overpaid`. | `double-fire-overpaid` |
 | `PersonalDeferredNotSentEarly` | Deferred quiet-hours personal webhook rows are never dispatched before `releaseDeferred`. | `send-personal-deferred-early` |
 | `PersonalNoIneligibleSend` | Personal webhook delivery skips if membership, account, enabled state, or workspace filter fails at claim time. | `send-personal-ineligible` |
@@ -58,5 +62,5 @@ Exact sha256 coverage lives in `formal/manifest.json`:
 
 ## Bounds
 
-- `McpSubscriptions`: base (`Grants = {"g1", "g2"}`, `Uris = {"notif", "doc"}`, `MaxSeq = 2`, 443,584 distinct states), wide (`MaxSeq = 3`, 1,843,264 distinct states).
-- `WebhookLifecycle`: base (`MaxTime = 2`, 17,936 distinct states), wide (`MaxTime = 3`, 28,320 distinct states).
+- `McpSubscriptions`: base (`Grants = {"g1", "g2"}`, `Uris = {"notif", "doc"}`, `MaxSeq = 2`, 981,824 distinct states), wide (`MaxSeq = 3`).
+- `WebhookLifecycle`: base (`MaxTime = 2`, 71,744 distinct states), wide (`MaxTime = 3`).

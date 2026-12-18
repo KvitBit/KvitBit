@@ -234,6 +234,7 @@
         "packages/ui-port/src/local/**",
         "packages/ui-port/test/local/support.ts",
         "packages/db/drizzle/20261123175822_init/migration.sql",
+        "packages/db/drizzle/20261218011532_mcp_subscriptions_and_webhooks/migration.sql",
         "apps/mobile/release/mobile-production-source.test.ts",
         "apps/mobile/release/ota-backend-closure.verify.test.ts",
         "apps/server/src/**",
@@ -558,6 +559,7 @@
         "packages/adapters/src/**",
         "packages/core/src/**",
         "packages/db/src/**",
+        "packages/db/drizzle/**",
         "packages/domain/src/**"
       ],
       "outputs": []
@@ -598,6 +600,7 @@
         "packages/core/src/**",
         "packages/core/test/**",
         "packages/db/src/**",
+        "packages/db/drizzle/**",
         "packages/domain/src/**"
       ],
       "outputs": []

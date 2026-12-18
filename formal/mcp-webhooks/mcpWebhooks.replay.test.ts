@@ -553,10 +553,71 @@ describe("McpSubscriptions.tla replay", () => {
       expect(out).not.toContain(`id: ${seqDowngraded}\n`);
       expect(out).not.toContain("kvitbit://documents");
     }).pipe(Effect.provide(TestClock.layer()), Effect.runPromise));
+
+  test("NoEventLossAcrossRollover: full purge leaves empty event table and reconnect with Last-Event-ID emits synthetic refresh", () =>
+    Effect.gen(function* () {
+      const { service, control } = makeMcpSessionsRepoMemory();
+      const owner = { workspaceId: WS_ID, userId: USER_A, grantId: "grant-replay-purge" };
+      const session = yield* service.create({
+        id: "mcps_replay_purge",
+        ...owner,
+        protocolVersion: "2025-11-25",
+        now: "1970-01-01T00:00:00.000Z",
+        expiresAt: "2099-01-01T00:00:00.000Z",
+      });
+      yield* service.subscribe({
+        id: "01953000-0000-7000-8000-000000000202",
+        workspaceId: WS_ID,
+        sessionId: session.id,
+        uri: "kvitbit://workspace",
+        maxSubscriptions: 100,
+        now: "1970-01-01T00:00:00.000Z",
+      });
+      const seq1 = control.emitEvent({
+        workspaceId: WS_ID,
+        userId: null,
+        uri: "kvitbit://workspace",
+        createdAt: "2026-01-01T00:00:00.000Z",
+      });
+      control.emitEvent({
+        workspaceId: WS_ID,
+        userId: null,
+        uri: "kvitbit://workspace",
+        createdAt: "2026-01-01T00:00:01.000Z",
+      });
+      yield* service.purgeExpired("2026-01-02T00:00:00.000Z", "2026-01-02T00:00:00.000Z");
+
+      const genOpt = yield* service.openStream(
+        session.id,
+        owner,
+        "1970-01-01T00:00:00.000Z",
+        "2099-01-01T00:00:00.000Z",
+      );
+      const gen = Option.getOrThrow(genOpt);
+      const q = yield* Queue.dropping<"change">(1);
+      const stream = yield* buildMcpSseStream({
+        sessionId: session.id,
+        owner,
+        generation: gen,
+        protocolVersion: "2025-11-25",
+        initialCaller: makeMcpCaller(USER_A),
+        lastEventSeq: seq1,
+        subscription: { changes: q, connected: Effect.succeed(true) },
+        recheckCaller: Effect.succeedSome(makeMcpCaller(USER_A)),
+        authorizeUri: () => true,
+        timing: { keepaliveMillis: 100, recheckEveryTicks: 3, rolloverMillis: 120, retryMs: 1500 },
+      }).pipe(Effect.provideService(McpSessionsRepo, service));
+      const fiber = yield* Stream.runCollect(stream).pipe(Effect.forkChild);
+      yield* TestClock.adjust("150 millis");
+      const joined = yield* Fiber.join(fiber);
+      const out = decodeChunks(joined);
+      expect(out).toContain(`id: ${seq1}\n`);
+      expect(out).toContain("kvitbit://workspace");
+    }).pipe(Effect.provide(TestClock.layer()), Effect.runPromise));
 });
 
 describe("WebhookLifecycle.tla replay", () => {
-  test("NoExpiredSignature: dual-sig during grace, single-sig after expiry, expire-previous, and grace=0", async () => {
+  test("DualSignatureGraceInvariant & RedeliverCreatesAuditTrail: dual-sig iff active grace, immutable redeliver trail", async () => {
     await runWebhookScenario(
       Effect.gen(function* () {
         const s = yield* seed();
@@ -581,6 +642,24 @@ describe("WebhookLifecycle.tla replay", () => {
 
         // SignAttempt inside grace window -> dual signature verifies with both secret2 and secret1
         yield* coreAs(s.owner)(webhooks.test(s.owner, created.webhook.id));
+        const deliveries1 = yield* coreAs(s.owner)(
+          webhooks.listDeliveries(s.owner, created.webhook.id),
+        );
+        const origDelivery = deliveries1.items[0];
+        if (origDelivery === undefined) return yield* Effect.die("expected recorded delivery");
+
+        // Redeliver appends a linked delivery row without mutating original delivery row
+        const redelivered = yield* coreAs(s.owner)(
+          webhooks.redeliver(s.owner, created.webhook.id, origDelivery.id),
+        );
+        expect(redelivered.delivery.id).not.toBe(origDelivery.id);
+        expect(redelivered.delivery.redeliveredFromId).toBe(origDelivery.id);
+        const deliveries2 = yield* coreAs(s.owner)(
+          webhooks.listDeliveries(s.owner, created.webhook.id),
+        );
+        expect(deliveries2.items.length).toBe(2);
+        expect(Arr.some(deliveries2.items, (d) => d.id === origDelivery.id)).toBe(true);
+
         const msg1 = (yield* Ref.get(capture.sent)).at(-1);
         if (msg1 === undefined) return yield* Effect.die("expected first test webhook");
         const now1 = yield* nowSeconds;
