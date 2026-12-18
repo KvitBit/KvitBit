@@ -11,6 +11,7 @@ import {
   formatDate,
   formatDateRange,
   formatDateTime,
+  formatInstantDate,
   formatMoney,
   formatMonth,
   formatMonthShort,
@@ -264,7 +265,17 @@ describe("dates", () => {
       expect(formatDateRange(locale, "2026-11-23", "2026-11-23")).toBe(
         formatDate({ locale, date: "2026-11-23" }),
       );
+      expect(formatInstantDate({ locale, instant: "2026-11-23T13:05:00Z" })).toBe(
+        formatDate({ locale, date: "2026-11-23" }),
+      );
     }
+    // 23:30 UTC crosses midnight into the next day in Europe/Prague (UTC+1 in winter).
+    expect(formatInstantDate({ locale: "en", instant: "2026-12-18T23:30:00Z" })).toBe(
+      "19 Dec 2026",
+    );
+    expect(spaces(formatInstantDate({ locale: "cs", instant: "2026-12-18T23:30:00Z" }))).toBe(
+      "19. 12. 2026",
+    );
   });
 
   test("months for report buckets and short chart labels", () => {

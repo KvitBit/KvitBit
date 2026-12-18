@@ -445,7 +445,11 @@ const viewTaxRegime = (model: Model, ctx: PageContext, send: Send<Message>): Mar
                 columns={[
                   {
                     header: sCopy(ctx.locale, "tax.effective"),
-                    cell: (row) => <span class={ui.mono}>{row.effectiveFrom}</span>,
+                    cell: (row) => (
+                      <span class={ui.num}>
+                        {Format.formatDate({ locale: ctx.locale, date: row.effectiveFrom })}
+                      </span>
+                    ),
                   },
                   {
                     header: sCopy(ctx.locale, "tax.regime"),
@@ -1657,7 +1661,11 @@ const viewTeamMembers = (
               },
               {
                 header: sCopy(ctx.locale, "team.joined"),
-                cell: (m) => <span class={ui.mono}>{Str.slice(0, 10)(m.joinedAt)}</span>,
+                cell: (m) => (
+                  <span class={ui.num}>
+                    {Format.formatInstantDate({ locale: ctx.locale, instant: m.joinedAt })}
+                  </span>
+                ),
               },
               {
                 header: "",
@@ -1778,7 +1786,11 @@ const viewTeamInvitations = (
             },
             {
               header: t.t("common.field.expires"),
-              cell: (i) => <span class={ui.mono}>{Str.slice(0, 10)(i.expiresAt)}</span>,
+              cell: (i) => (
+                <span class={ui.num}>
+                  {Format.formatInstantDate({ locale: ctx.locale, instant: i.expiresAt })}
+                </span>
+              ),
             },
             {
               header: "",
@@ -1980,10 +1992,10 @@ const viewApiKeyList = (
                 {
                   header: t.t("common.field.expires"),
                   cell: (k) => (
-                    <span class={ui.mono}>
+                    <span class={ui.num}>
                       {k.expiresAt === null
                         ? t.t("settings.apiKeys.noExpiry")
-                        : Str.slice(0, 10)(k.expiresAt)}
+                        : Format.formatInstantDate({ locale: ctx.locale, instant: k.expiresAt })}
                     </span>
                   ),
                 },
@@ -2198,10 +2210,10 @@ const viewConnectedAppsList = (
                 {
                   header: t.t("common.field.lastUsed"),
                   cell: (g) => (
-                    <span class={ui.mono}>
+                    <span class={ui.num}>
                       {g.lastUsedAt === null
                         ? sCopy(ctx.locale, "api.never")
-                        : Str.slice(0, 10)(g.lastUsedAt)}
+                        : Format.formatInstantDate({ locale: ctx.locale, instant: g.lastUsedAt })}
                     </span>
                   ),
                 },

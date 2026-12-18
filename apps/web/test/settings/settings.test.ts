@@ -627,7 +627,7 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
       ctx,
     );
     const html = await renderText((send) => Settings.view(model, ctx, send));
-    const dates = Str.match(html, />2026-11-23</g).pipe(Option.getOrThrow);
+    const dates = Str.match(html, />23 Nov 2026</g).pipe(Option.getOrThrow);
     expect(dates).toHaveLength(2);
   });
 

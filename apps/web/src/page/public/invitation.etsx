@@ -491,7 +491,7 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup =
             [local(ctx.locale, "roleLabel"), roleLabel],
             [
               local(ctx.locale, "expiresLabel"),
-              Format.formatDate({ locale: ctx.locale, date: Str.slice(0, 10)(peek.expiresAt) }),
+              Format.formatInstantDate({ locale: ctx.locale, instant: peek.expiresAt }),
             ],
           ]}
         />

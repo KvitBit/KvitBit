@@ -2610,7 +2610,13 @@ const viewPasskeyTable = (
       },
       {
         header: t.t("common.field.created"),
-        cell: (row) => <span class={ui.mono}>{Str.slice(0, 10)(row.createdAt)}</span>,
+        cell: (row) => (
+          <span class={ui.num}>
+            {row.createdAt === ""
+              ? "—"
+              : Format.formatInstantDate({ locale: t.locale, instant: row.createdAt })}
+          </span>
+        ),
       },
       {
         header: "",
@@ -2886,9 +2892,9 @@ const viewSessionTable = (
       {
         header: t.t("common.field.updated"),
         cell: (s) => (
-          <span class={ui.mono}>
+          <span class={ui.num}>
             {t.t("account.security.lastActive", {
-              date: Str.slice(0, 10)(s.updatedAt),
+              date: Format.formatInstantDate({ locale: t.locale, instant: s.updatedAt }),
             })}
           </span>
         ),

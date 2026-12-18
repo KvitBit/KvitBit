@@ -1,6 +1,7 @@
 import type { AccessMode, ApiKeyCreate, ApiKeyCreated, ApiKeyView } from "@kvitbit/api-contract";
 import { IsoDate } from "@kvitbit/domain/contract";
 import { inWorkspace } from "@kvitbit/ui-port/api";
+import { formatInstantDate } from "@kvitbit/ui-port/format";
 import type { OnlineClient } from "@kvitbit/ui-port/local";
 import {
   type AreaLevel,
@@ -495,6 +496,7 @@ function ApiKeyCard({
   readonly t: I18n["t"];
   readonly onRevoke: (key: ApiKeyView) => void;
 }) {
+  const { locale } = useI18n();
   return (
     <Card>
       <View className="flex-row items-center gap-2">
@@ -507,12 +509,14 @@ function ApiKeyCard({
         <Badge label={t(`enum.accessMode.${apiKey.access}`)} tone="info" />
       </View>
       <Text variant="meta" color="onSurfaceVariant">
-        {t("common.field.created")}: {Str.slice(0, 10)(apiKey.createdAt)} ·{" "}
+        {t("common.field.created")}: {formatInstantDate({ locale, instant: apiKey.createdAt })} ·{" "}
         {t("common.field.lastUsed")}:{" "}
-        {apiKey.lastUsedAt === null ? t("common.time.never") : Str.slice(0, 10)(apiKey.lastUsedAt)}
+        {apiKey.lastUsedAt === null
+          ? t("common.time.never")
+          : formatInstantDate({ locale, instant: apiKey.lastUsedAt })}
         {apiKey.expiresAt === null
           ? ""
-          : ` · ${t("common.field.expires")}: ${Str.slice(0, 10)(apiKey.expiresAt)}`}
+          : ` · ${t("common.field.expires")}: ${formatInstantDate({ locale, instant: apiKey.expiresAt })}`}
       </Text>
       <View className="flex-row flex-wrap items-center gap-2">
         <Button

@@ -1,4 +1,5 @@
 import type { ThemeContrast, ThemeMode, ThemeStyle, WorkspaceSlug } from "@kvitbit/domain/contract";
+import { formatInstantDate } from "@kvitbit/ui-port/format";
 import { enumText } from "@kvitbit/ui-port/i18n";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -367,7 +368,7 @@ function PasskeyRow({
   readonly form: ReturnType<typeof useAccountForms>["passkeys"];
   readonly busy: boolean;
 }) {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   const {
     renamingId,
     renameText,
@@ -393,7 +394,13 @@ function PasskeyRow({
         </View>
       ) : (
         <>
-          <ListRow leading={KeyRound} title={pk.name} subtitle={Str.slice(0, 10)(pk.createdAt)} />
+          <ListRow
+            leading={KeyRound}
+            title={pk.name}
+            subtitle={
+              pk.createdAt === "" ? "—" : formatInstantDate({ locale, instant: pk.createdAt })
+            }
+          />
           <View className="flex-row justify-end gap-2">
             <Button
               kind="text"
