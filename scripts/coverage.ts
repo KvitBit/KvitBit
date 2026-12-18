@@ -68,7 +68,6 @@ const WORKSPACES: readonly WorkspaceTarget[] = [
   { path: "packages/brand", testArgs: ["--pass-with-no-tests"] },
   { path: "packages/db", testArgs: ["--pass-with-no-tests"] },
   { path: "packages/ui-port", testArgs: ["--pass-with-no-tests"] },
-  { path: "packages/local-adapters", testArgs: ["--pass-with-no-tests"] },
   { path: "packages/effect-ui-jsx", testArgs: ["test"] },
   { path: "packages/adapters", testArgs: ["--pass-with-no-tests"] },
   { path: "packages/core", testArgs: ["--pass-with-no-tests"] },

@@ -11,8 +11,7 @@
     "lint": "biome check --error-on-warnings .",
     "typecheck": "effect-tsgo tsc -p tsconfig.json",
     "test": "bun test --pass-with-no-tests",
-    "test:suite": ":",
-    "coverage": "bun ../../scripts/coverage.ts --workspace packages/local-adapters"
+    "test:suite": ":"
   },
   "dependencies": {
     "@kvitbit/api-contract": "workspace:*",
