@@ -333,11 +333,11 @@ const vatLineIssues = (
   ];
   const rated = BigDecimal.isPositive(VatMath.rateFor(line.treatment, taxPoint));
   if (!(rated || BigDecimal.isZero(line.vat))) {
-    issues.push(issue("request.malformed", ["vat", index, "vat"], { reason: "vat_not_allowed" }));
+    issues.push(issue("expense.vat_invalid", ["vat", index, "vat"], { reason: "vat_not_allowed" }));
   }
   if (line.selfAssessed !== null && !SELF_ASSESSED.has(line.treatment)) {
     issues.push(
-      issue("request.malformed", ["vat", index, "selfAssessed"], {
+      issue("expense.vat_invalid", ["vat", index, "selfAssessed"], {
         reason: "self_assessment_not_allowed",
       }),
     );
@@ -352,7 +352,7 @@ const vatTotalIssues = (
   const gross = sumAll(EffectArray.map(lines, (line) => BigDecimal.sum(line.base, line.vat)));
   if (BigDecimal.equals(gross, total)) return [];
   return [
-    issue("request.malformed", ["vat"], {
+    issue("expense.vat_invalid", ["vat"], {
       reason: "vat_total_mismatch",
       expected: total.pipe(BigDecimal.normalize, BigDecimal.format),
       actual: gross.pipe(BigDecimal.normalize, BigDecimal.format),

@@ -638,7 +638,7 @@ describe("Contacts.save on a BYO anchor", () => {
     const { name, sameName, anchor } = successOf(exit);
     expect(name).toMatchObject({
       _tag: "Invalid",
-      issues: [{ params: { reason: "particulars_read_only" } }],
+      issues: [{ code: "contact.particulars_read_only" }],
     });
     expect(sameName).toMatchObject({ billingEmails: ["billing@acme.cz"] });
     expect(sameName.revision).toBe(anchor.revision + 1);

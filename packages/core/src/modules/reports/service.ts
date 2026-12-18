@@ -93,8 +93,14 @@ const GROUPINGS = {
   receivables: [],
 } satisfies { readonly [K in ReportQuery["report"]]: ReadonlyArray<string> };
 
-const malformed = (path: ReadonlyArray<string>, reason: string) =>
-  Invalid.make({ issues: [{ path: [...path], code: "request.malformed", params: { reason } }] });
+const malformed = (
+  path: ReadonlyArray<string>,
+  reason: string,
+  code:
+    | "request.malformed"
+    | "report.period_invalid"
+    | "report.export_invalid" = "request.malformed",
+) => Invalid.make({ issues: [{ path: [...path], code, params: { reason } }] });
 
 const isIsoDate = Schema.is(IsoDate);
 
@@ -102,11 +108,14 @@ export const validatePeriod = (period: {
   readonly from: string;
   readonly to: string;
 }): Effect.Effect<Compute.Period, Invalid> => {
-  if (!isIsoDate(period.from)) return Effect.fail(malformed(["period", "from"], "date_invalid"));
-  if (!isIsoDate(period.to)) return Effect.fail(malformed(["period", "to"], "date_invalid"));
-  if (period.from > period.to) return Effect.fail(malformed(["period"], "from_after_to"));
+  if (!isIsoDate(period.from))
+    return Effect.fail(malformed(["period", "from"], "date_invalid", "report.period_invalid"));
+  if (!isIsoDate(period.to))
+    return Effect.fail(malformed(["period", "to"], "date_invalid", "report.period_invalid"));
+  if (period.from > period.to)
+    return Effect.fail(malformed(["period"], "from_after_to", "report.period_invalid"));
   if (daysBetween(period.from, period.to) > MAX_PERIOD_DAYS) {
-    return Effect.fail(malformed(["period"], "too_long"));
+    return Effect.fail(malformed(["period"], "too_long", "report.period_invalid"));
   }
   return Effect.succeed({ from: period.from, to: period.to });
 };
@@ -561,7 +570,8 @@ const makeTaxExportFile = (
   Effect.fn("taxExportFile")(function* (caller: Caller, q) {
     const { view, xml } = yield* taxExport(store, source, caller, q, "file");
     // A blocked export (an `error` warning) would be rejected by EPO, so no file is produced.
-    if (view.blocked) return yield* malformed(["form"], "tax_export_blocked");
+    if (view.blocked)
+      return yield* malformed(["form"], "tax_export_blocked", "report.export_invalid");
     return {
       filename: view.filename,
       contentType: XML_CONTENT_TYPE,

@@ -316,7 +316,7 @@ describe("tax export panel", () => {
             {
               path: "quarter",
               text: {
-                key: "issue.request.malformed",
+                key: "issue.report.export_invalid",
                 params: { reason: "monthly_for_legal_person" },
               },
             },

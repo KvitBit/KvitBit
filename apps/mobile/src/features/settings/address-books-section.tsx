@@ -775,7 +775,7 @@ function addressBookError(error: UiError, i18n: I18n): FormErrorState {
     error._tag === "Invalid" &&
     Arr.some<Extract<UiError, { _tag: "Invalid" }>["issues"][number]>(
       error.issues,
-      (issue) => issue.params?.["reason"] === "in_use",
+      (issue) => issue.code === "address_book.in_use",
     )
   ) {
     return {

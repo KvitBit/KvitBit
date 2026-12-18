@@ -197,17 +197,13 @@ const localOf =
 const formatKind = (kind: AddressBookView["kind"]) => (kind === "carddav" ? "CardDAV" : "VCF");
 
 const mutationErrorText = (failure: Failure, ctx: PageContext): string => {
-  const reason = Arr.findFirst(
-    failure.issues,
-    (issue) => issue.text.params?.["reason"] !== undefined,
-  );
   const local = localOf(ctx);
-  if (reason._tag === "Some") {
-    switch (reason.value.text.params?.["reason"]) {
-      case "url_refused":
-        return local("urlRefused");
-      case "in_use":
-        return local("inUse");
+  for (const issue of failure.issues) {
+    if (issue.text.key === "issue.address_book.url_refused") {
+      return local("urlRefused");
+    }
+    if (issue.text.key === "issue.address_book.in_use") {
+      return local("inUse");
     }
   }
   return textOf(translator(ctx.locale), failure.text);

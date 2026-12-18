@@ -172,8 +172,6 @@ const applyFields = (row: ContactRow, fields: ContactSaveFields, now: string): C
 const particularsOf = (row: ContactRow) =>
   canonicalJson([row.name, row.address, row.phone, row.note]);
 
-// IssueCode has no `contact.particulars_read_only` yet (packages/domain/src/action.ts is
-// formally guarded); the reason rides in the issue params.
 const checkParticularsWritable = (
   current: ContactRow,
   next: ContactRow,
@@ -182,9 +180,7 @@ const checkParticularsWritable = (
     ? Effect.void
     : Effect.fail(
         Invalid.make({
-          issues: [
-            { path: [], code: "request.malformed", params: { reason: "particulars_read_only" } },
-          ],
+          issues: [{ path: [], code: "contact.particulars_read_only" }],
         }),
       );
 

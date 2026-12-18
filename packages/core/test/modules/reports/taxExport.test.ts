@@ -128,7 +128,11 @@ describe("Reports.taxExportPreview / taxExportFile", () => {
       Exit.fail(
         Invalid.make({
           issues: [
-            { path: ["form"], code: "request.malformed", params: { reason: "tax_export_blocked" } },
+            {
+              path: ["form"],
+              code: "report.export_invalid",
+              params: { reason: "tax_export_blocked" },
+            },
           ],
         }),
       ),

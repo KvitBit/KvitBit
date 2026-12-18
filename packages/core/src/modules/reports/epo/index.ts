@@ -119,7 +119,7 @@ const quarterlyKhIssues = (
 
 const toIssue = (i: QueryIssue) => ({
   path: [i.path],
-  code: "request.malformed" as const,
+  code: "report.export_invalid" as const,
   params: { reason: i.reason },
 });
 

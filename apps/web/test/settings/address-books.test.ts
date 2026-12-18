@@ -190,15 +190,15 @@ test("a detail reply from a closed editor cannot populate a newly opened draft",
 });
 
 test.each([
-  ["url_refused", "Tuto adresu adresáře nelze použít."],
-  ["in_use", "Tento adresář se používá a nelze ho odebrat."],
-])("shows the reason %s after an address-book mutation fails", async (reason, label) => {
+  ["address_book.url_refused", "Tuto adresu adresáře nelze použít."],
+  ["address_book.in_use", "Tento adresář se používá a nelze ho odebrat."],
+] as const)("shows the issue code %s after an address-book mutation fails", async (code, label) => {
   const ctx = context("owner");
   const started = init(route, ctx);
   const opened = update(started.model, Message.OpenAddressBook({ bookId: null }), ctx);
   const failure = failureFromUnknown({
     _tag: "Invalid",
-    issues: [{ path: [], code: "request.malformed", params: { reason } }],
+    issues: [{ path: [], code }],
   });
   const failed = update(
     opened.model,

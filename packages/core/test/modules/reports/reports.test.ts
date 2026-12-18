@@ -456,9 +456,10 @@ describe("run", () => {
       member("owner"),
       Effect.flatMap(Reports, (r) => r.export(member("owner"), query, "csv")),
     );
+    const code = path[0] === "period" ? "report.period_invalid" : "request.malformed";
     const invalid = Exit.fail(
       Invalid.make({
-        issues: [{ path: [...path], code: "request.malformed", params: { reason } }],
+        issues: [{ path: [...path], code, params: { reason } }],
       }),
     );
     expect(download.pipe(withoutStackTrace)).toEqual(invalid);

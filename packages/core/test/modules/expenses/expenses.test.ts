@@ -116,7 +116,7 @@ describe("Expenses.record", () => {
     expect(issues).toEqual([
       {
         path: ["vat"],
-        code: "request.malformed",
+        code: "expense.vat_invalid",
         params: { reason: "vat_total_mismatch", expected: "122", actual: "121" },
       },
     ]);
