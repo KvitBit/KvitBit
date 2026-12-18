@@ -524,7 +524,7 @@ const createCommands: ReadonlyArray<CommandSpec> = [
   scoped(
     "contact.new",
     "create",
-    editor(inWorkspace((slug) => ({ _tag: "Contact", ws: slug, id: "new", mode: "edit" }))),
+    editor(inWorkspace((slug) => ({ _tag: "ContactNew", ws: slug }))),
     {
       requires: "contact.write",
       mutates: true,
@@ -543,7 +543,7 @@ const createCommands: ReadonlyArray<CommandSpec> = [
   scoped(
     "expense.new",
     "create",
-    editor(inWorkspace((slug) => ({ _tag: "Expense", ws: slug, id: "new", mode: "edit" }))),
+    editor(inWorkspace((slug) => ({ _tag: "ExpenseNew", ws: slug }))),
     {
       requires: "expense.write",
       online: true,
@@ -566,7 +566,7 @@ const createCommands: ReadonlyArray<CommandSpec> = [
   scoped(
     "template.new",
     "create",
-    editor(inWorkspace((slug) => ({ _tag: "Template", ws: slug, id: "new", tab: "template" }))),
+    editor(inWorkspace((slug) => ({ _tag: "TemplateNew", ws: slug, tab: "template" }))),
     {
       requires: "template.write",
       online: true,
@@ -778,9 +778,8 @@ const documentCommands: ReadonlyArray<CommandSpec> = [
     "document.saveAsTemplate",
     editor(
       onDocument((slug, id) => ({
-        _tag: "Template",
+        _tag: "TemplateNew",
         ws: slug,
-        id: "new",
         tab: "template",
         from: id,
       })),

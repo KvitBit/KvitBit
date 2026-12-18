@@ -192,7 +192,7 @@ function ContactsEmptyState(
             ? {
                 action: {
                   label: t("contacts.list.empty.cta"),
-                  onPress: () => props.onNavigate({ _tag: "Contact", ws, id: "new", mode: "edit" }),
+                  onPress: () => props.onNavigate({ _tag: "ContactNew", ws }),
                 },
               }
             : {})}
@@ -488,9 +488,7 @@ function WorkspaceContactsList({ workspace }: { readonly workspace: WorkspaceSum
           <IconButton
             icon={Plus}
             label={t("contacts.list.new")}
-            onPress={() =>
-              navigate({ _tag: "Contact", ws: workspace.slug, id: "new", mode: "edit" })
-            }
+            onPress={() => navigate({ _tag: "ContactNew", ws: workspace.slug })}
           />
         ) : undefined
       }

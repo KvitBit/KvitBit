@@ -25,6 +25,7 @@ import {
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import type { Locale } from "../i18n/locale";
 import { message } from "../i18n/translate";
@@ -41,7 +42,7 @@ export type NotificationTarget =
   | { readonly _tag: "Templates" }
   | { readonly _tag: "Dashboard" }
   | { readonly _tag: "Settings"; readonly section: "team" | "apiKeys" | "bankAccounts" }
-  /** A BYO address book (resource `carddav_server`); its contacts are listed under Contacts. */
+  /** A BYO address book (resource `carddav_server`); links to its address book settings. */
   | { readonly _tag: "CarddavServer"; readonly serverId: string };
 
 export interface NotificationItem {
@@ -241,7 +242,7 @@ export const notificationRoute = ({
     case "Settings":
       return { _tag: "Settings", ws, section: target.section };
     case "CarddavServer":
-      return { _tag: "Contacts", ws, query: {} };
+      return { _tag: "Settings", ws, section: "addressBooks", serverId: target.serverId };
   }
 };
 
@@ -460,7 +461,7 @@ export const pushTestText = (sent: boolean): Text =>
 
 // --- System Notice -------------------------------------------------------------------------------
 
-/** System Notices are written in cs and en only; each locale names the one its readers get. */
+/** Fallback language when a System Notice only carries Czech and English copy. */
 const SYSTEM_NOTICE_LANGUAGE: Localized<"cs" | "en"> = {
   cs: "cs",
   en: "en",
@@ -470,23 +471,39 @@ const SYSTEM_NOTICE_LANGUAGE: Localized<"cs" | "en"> = {
   vi: "en",
 };
 
+type LocalizableSystemNotice = Omit<SystemNotice, "text"> & {
+  readonly text: { readonly cs: string; readonly en: string } & Partial<Localized<string>>;
+};
+
+const EXTRA_NOTICE_LOCALES = ["pl", "sk", "uk", "vi"] as const;
+
 /** Stable dismissal key: a changed notice text shows again after a dismissal. */
-export const systemNoticeKey = (notice: SystemNotice): string =>
-  `${notice.id}:${notice.severity}:${notice.text.en}:${notice.text.cs}`;
+export const systemNoticeKey = (notice: LocalizableSystemNotice): string => {
+  const base = `${notice.id}:${notice.severity}:${notice.text.en}:${notice.text.cs}`;
+  const extra = Arr.filterMap(EXTRA_NOTICE_LOCALES, (l) => {
+    const value = notice.text[l];
+    return value === undefined ? Result.failVoid : Result.succeed(`${l}=${value}`);
+  });
+  return extra.length === 0 ? base : `${base}:${Arr.join(extra, ":")}`;
+};
 
 export const systemNoticeText = ({
   notice,
   locale,
 }: {
-  readonly notice: SystemNotice;
+  readonly notice: LocalizableSystemNotice;
   readonly locale: Locale;
-}): string => notice.text[byLocale(locale, SYSTEM_NOTICE_LANGUAGE)];
+}): string => {
+  const direct = notice.text[locale];
+  if (direct !== undefined && direct !== "") return direct;
+  return notice.text[byLocale(locale, SYSTEM_NOTICE_LANGUAGE)];
+};
 
 /** Notices not yet dismissed in this session. */
-export const visibleSystemNotices = ({
+export const visibleSystemNotices = <N extends LocalizableSystemNotice>({
   notices,
   dismissed,
 }: {
-  readonly notices: ReadonlyArray<SystemNotice>;
+  readonly notices: ReadonlyArray<N>;
   readonly dismissed: ReadonlySet<string>;
-}): ReadonlyArray<SystemNotice> => Arr.filter(notices, (n) => !dismissed.has(systemNoticeKey(n)));
+}): ReadonlyArray<N> => Arr.filter(notices, (n) => !dismissed.has(systemNoticeKey(n)));

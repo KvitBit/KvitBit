@@ -138,7 +138,7 @@ describe("notificationItem", () => {
     });
   });
 
-  test("a CardDAV server alert names the server and leads to Contacts", () => {
+  test("a CardDAV server alert names the server and links to address book settings with serverId", () => {
     const item = notificationItem(
       view("carddav.server_damaged", {
         topic: "carddav.server_damaged",
@@ -169,9 +169,10 @@ describe("notificationItem", () => {
     );
     const ws = decodeSlug("acme");
     expect(notificationRoute({ target: item.target, ws })).toEqual({
-      _tag: "Contacts",
+      _tag: "Settings",
       ws,
-      query: {},
+      section: "addressBooks",
+      serverId: "book-1",
     });
   });
 
@@ -331,16 +332,43 @@ test("dismissed system notices stay hidden until their text changes", () => {
   expect(visibleSystemNotices({ notices: [changed], dismissed })).toHaveLength(1);
 });
 
-test("system notice text: cs and sk read Czech, every other locale English", () => {
-  const notice = {
+test("system notice text: uses direct locale translation when present, else falls back to cs (for sk) or en", () => {
+  const bilingual = {
     id: "n1",
     dismissible: true,
     severity: "info" as const,
     text: { cs: "Údržba", en: "Maintenance" },
   };
-  expect(Arr.map(LOCALES, (locale) => systemNoticeText({ notice, locale }))).toEqual(
+  expect(Arr.map(LOCALES, (locale) => systemNoticeText({ notice: bilingual, locale }))).toEqual(
     Arr.map(LOCALES, (locale) => (locale === "cs" || locale === "sk" ? "Údržba" : "Maintenance")),
   );
+
+  const full = {
+    id: "n2",
+    dismissible: true,
+    severity: "info" as const,
+    text: {
+      cs: "Údržba",
+      en: "Maintenance",
+      pl: "Konserwacja",
+      sk: "Údržba systému",
+      uk: "Технічні роботи",
+      vi: "Bảo trì",
+    },
+  };
+  expect(Arr.map(LOCALES, (locale) => systemNoticeText({ notice: full, locale }))).toEqual([
+    "Údržba",
+    "Maintenance",
+    "Konserwacja",
+    "Údržba systému",
+    "Технічні роботи",
+    "Bảo trì",
+  ]);
+
+  const dismissed = new Set([systemNoticeKey(full)]);
+  expect(visibleSystemNotices({ notices: [full], dismissed })).toHaveLength(0);
+  const updatedPl = { ...full, text: { ...full.text, pl: "Przerwa techniczna" } };
+  expect(visibleSystemNotices({ notices: [updatedPl], dismissed })).toHaveLength(1);
 });
 
 describe("push channel and devices", () => {

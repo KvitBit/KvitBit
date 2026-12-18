@@ -2927,7 +2927,7 @@ const documentMenuLinks = (
       menuLink(
         tab,
         `${txt(locale, "createAction")} ${txt(locale, label)}`,
-        href({ _tag: "Template", ws: slug, id: "new", tab, from: doc.id }),
+        href({ _tag: "TemplateNew", ws: slug, tab, from: doc.id }),
       ),
     );
   }

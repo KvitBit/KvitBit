@@ -1,6 +1,6 @@
 import { Command, type Component, Head, Router, Subscription } from "@effect/ui";
 import { Html, HtmlHead } from "@effect/ui/html";
-import { assertActionOwner, createSend, renderActions } from "@kvitbit/effect-ui-jsx/runtime";
+import { createSend, renderActions, unwrapActionFor } from "@kvitbit/effect-ui-jsx/runtime";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
@@ -477,8 +477,7 @@ export const makeApp = (browserTools?: BrowserTools) => {
       return $.set(result.model).run(...(result.commands ?? []));
     },
     update: ($, message) => {
-      assertActionOwner(owner, message);
-      const result = update($.model, message);
+      const result = update($.model, unwrapActionFor(owner, message));
       return $.set(result.model).run(...(result.commands ?? []));
     },
     subscriptions: ({ model }) => [

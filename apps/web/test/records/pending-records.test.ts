@@ -103,7 +103,7 @@ test("a pending price is editable after restart without a fake server revision",
 
 test("expense autosave chains trailing edits and reopens the latest payload after restart", async () => {
   const { store, inputs, restart, rows } = offline();
-  const route: Expenses.Route = { _tag: "Expense", ws: WS, id: "new", mode: "edit" };
+  const route: Expenses.Route = { _tag: "ExpenseNew", ws: WS };
   const ctx = ctxFor({ route });
   let model = Expenses.init(route, ctx).model;
   model = Expenses.update(

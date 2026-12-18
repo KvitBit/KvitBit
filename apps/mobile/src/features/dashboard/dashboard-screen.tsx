@@ -173,7 +173,7 @@ function GettingStarted({
         <ListRow
           leading={UserPlus}
           title={t("dashboard.quick.addContact")}
-          onPress={() => onNavigate({ _tag: "Contact", ws, id: "new", mode: "edit" })}
+          onPress={() => onNavigate({ _tag: "ContactNew", ws })}
         />
         <ListRow
           leading={FilePlus2}

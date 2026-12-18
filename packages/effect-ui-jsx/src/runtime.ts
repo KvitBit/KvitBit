@@ -12,9 +12,17 @@ import type * as Types from "effect/Types";
 
 import type { Action } from "./action";
 
-export { type Action, assertActionOwner, createSend, type Send } from "./action";
+export {
+  type Action,
+  ActionEnvelope,
+  assertActionOwner,
+  createSend,
+  type Send,
+  unwrapAction,
+  unwrapActionFor,
+} from "./action";
 
-export type HtmlTag = Html.ContainerTag | Html.VoidTag | "style";
+export type HtmlTag = Html.ContainerTag | Html.VoidTag | "style" | "object";
 const CONTROLLED_TAGS = {
   value: ["input", "textarea", "select"],
   checked: ["input"],
@@ -90,12 +98,30 @@ interface CommonHtmlProps<B, Msg, Node, R = unknown> extends DataAriaAttrs {
   readonly use?: ((builder: B) => UseResult<B, Msg, R>) | undefined;
 }
 
+interface ObjectHtmlProps {
+  readonly data?: string | undefined;
+  readonly width?: string | number | undefined;
+  readonly form?: string | undefined;
+}
+
+interface StyleHtmlProps {
+  readonly media?: string | undefined;
+  readonly nonce?: string | undefined;
+}
+
+type ExtraTagProps<K extends HtmlTag> = K extends "object"
+  ? ObjectHtmlProps
+  : K extends "style"
+    ? StyleHtmlProps
+    : Record<never, never>;
+
 type TagProps<K extends HtmlTag, Msg, R = unknown> = CommonHtmlProps<
   TagBuilder<K, Msg>,
   Msg,
   DomNode<K>,
   R
 > &
+  ExtraTagProps<K> &
   ControlledProps<K> &
   EventProps<Html.EventsOf<K>, Msg>;
 
@@ -161,15 +187,13 @@ export function wrapCustomElement<
   return Object.assign(element, { binding });
 }
 
-type NonEmptyProps<P> = [keyof P] extends [never] ? Record<never, never> : P;
-
-type ComponentJsxProps<Props, Events, Msg, RF> = NonEmptyProps<Props> &
-  Omit<View.Child.Options<Props, Events, Msg>, "props"> & {
-    readonly handle: Html.H<Msg>;
-    readonly fallback?:
-      | ((result: AsyncResult.Failure<never, unknown>) => View.Content<Action, RF>)
-      | undefined;
-  };
+type ComponentJsxProps<Props, Events, Msg, RF> = View.Child.Options<Props, Events, Msg> & {
+  readonly handle: Html.H<Msg>;
+  readonly fallback?:
+    | ((result: AsyncResult.Failure<never, unknown>) => View.Content<Action, RF>)
+    | undefined;
+  readonly slots?: Readonly<Record<string, View.Content<Action>>> | undefined;
+};
 
 export type Children<R = never> =
   | View.Content<Action, R>
@@ -201,7 +225,23 @@ type ScalarProps<T extends CustomTarget> = {
     K
   >]?: string;
 };
-const reflectedAttributes = new WeakMap<WeakKey, AttributeNames>();
+export const ReflectedAttributes: unique symbol = Symbol.for(
+  "@kvitbit/effect-ui-jsx/ReflectedAttributes",
+);
+
+const getReflectedAttributes = (
+  target: (...args: never[]) => unknown,
+): AttributeNames | undefined => {
+  if (!Predicate.hasProperty(target, ReflectedAttributes)) return undefined;
+  const attributes = target[ReflectedAttributes];
+  if (!Predicate.isObject(attributes)) return undefined;
+  const out: Record<string, string | undefined> = {};
+  for (const [key, entry] of Rec.toEntries(attributes)) {
+    if (entry !== undefined && !Predicate.isString(entry)) return undefined;
+    out[key] = entry;
+  }
+  return out;
+};
 
 /** Register the DOM attributes that represent a custom element's initial properties. */
 export function reflectCustomAttributes<T extends CustomTarget>({
@@ -211,7 +251,11 @@ export function reflectCustomAttributes<T extends CustomTarget>({
   readonly binding: T;
   readonly attributes: ScalarProps<NoInfer<T>>;
 }): T {
-  reflectedAttributes.set(binding, attributes);
+  Object.defineProperty(binding, ReflectedAttributes, {
+    value: Object.freeze({ ...attributes }),
+    enumerable: false,
+    configurable: true,
+  });
   return binding;
 }
 
@@ -288,14 +332,14 @@ export function tag(
   props: RuntimeProps | null,
   ...children: readonly unknown[]
 ): unknown {
-  const base = name === "style" ? new Html.Element("style") : Html.tags[name];
+  const base = baseForTag(name);
   if (base === undefined) {
     throw new TypeError(`Unknown @effect/ui HTML tag: <${name}>`);
   }
   return buildHtmlElement(base, props, children);
 }
 
-// The dispatcher receives the original message object stamped by createSend.
+// Handlers dispatch Action envelopes that update boundaries verify and unwrap via unwrapActionFor.
 function renderActionsImpl<Msg, R>(
   handle: Html.H<Msg>,
   content: View.Content<Action, R>,
@@ -437,7 +481,7 @@ function invokeComp<P>(target: (...args: never[]) => unknown, props: P): unknown
       props,
       children,
       target.properties,
-      reflectedAttributes.get(target),
+      getReflectedAttributes(target),
       Rec.keys(target.events),
     );
   }
@@ -466,7 +510,7 @@ export function renderJsx(
 ): unknown {
   const props = key === undefined ? (rawProps ?? {}) : { ...(rawProps ?? {}), key };
   if (Predicate.isString(type)) {
-    const base = type === "style" ? new Html.Element("style") : Html.tags[type];
+    const base = baseForTag(type);
     if (base === undefined) {
       throw new TypeError(`Unknown @effect/ui HTML tag: <${type}>`);
     }
@@ -483,7 +527,14 @@ function normalizeChildren(children: readonly unknown[]): readonly unknown[] {
   );
 }
 
-const RESERVED_CHILD_PROPS = new Set(["key", "onEmit", "onFailure", "fallback", "slots"]);
+const CHILD_FRAMEWORK_OPTIONS = new Set([
+  "key",
+  "onEmit",
+  "onFailure",
+  "fallback",
+  "slots",
+  "props",
+]);
 const BUILDER_PROPS: ReadonlySet<string> = new Set([
   "style",
   "id",
@@ -496,6 +547,9 @@ const BUILDER_PROPS: ReadonlySet<string> = new Set([
 type Builder = (typeof Html.tags)[string];
 type RuntimeProps = Builder["props"];
 type Entry = readonly [name: string, value: unknown];
+
+const baseForTag = (name: string): Builder | undefined =>
+  name === "style" || name === "object" ? new Html.Element(name) : Html.tags[name];
 
 // The typed factory controls the argument for each builder operation. Its
 // runtime sees the property name and the corresponding value dynamically.
@@ -594,14 +648,11 @@ function applyDeclaredProp(
 }
 
 function splitComponentOptions(rawProps: RuntimeProps, children: ReadonlyArray<unknown>) {
-  const own: Array<Entry> = [];
   const options: Array<Entry> = [];
   for (const entry of Rec.toEntries(rawProps)) {
     const [key, value] = entry;
-    if (RESERVED_CHILD_PROPS.has(key) === false) own.push(entry);
-    else if (value !== undefined) options.push(entry);
+    if (CHILD_FRAMEWORK_OPTIONS.has(key) && value !== undefined) options.push(entry);
   }
-  if (own.length > 0) options.push(["props", Rec.fromEntries(own)]);
   if (children[0] !== undefined) options.push(["view", children[0]]);
   return Rec.fromEntries(options);
 }

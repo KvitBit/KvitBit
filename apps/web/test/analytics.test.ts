@@ -2,6 +2,7 @@ import { expect, mock, test } from "bun:test";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
+import * as Str from "effect/String";
 import type { PostHogConfig, Properties } from "posthog-js/dist/module.slim.no-external.js";
 import { createPageviewTracker } from "../src/app/analytics";
 
@@ -10,6 +11,10 @@ const apiKey = "phc_test";
 const host = "/_kvb";
 const resolvedHost = `${origin}${host}`;
 const nextTurn = () => Effect.runPromise(Effect.sleep(1));
+
+const DOC_ID = "0193a1b2-c3d4-7e5f-8a6b-1c2d3e4f5a6b";
+const CONTACT_ID = "0193a1b2-c3d4-7e5f-8a6b-1c2d3e4f5a6c";
+const TEMPLATE_ID = "0193a1b2-c3d4-7e5f-8a6b-1c2d3e4f5a6d";
 
 test("initializes once and restricts analytics to sanitized visits and performance", async () => {
   const init = mock((_key: string, _options: Partial<PostHogConfig>) => undefined);
@@ -23,9 +28,9 @@ test("initializes once and restricts analytics to sanitized visits and performan
     loadSdk: Effect.promise(loadSdk),
   });
 
-  await Effect.runPromise(track("/i/short-secret?email=alice@example.test#fragment"));
-  await Effect.runPromise(track("/i/short-secret?different=query"));
-  await Effect.runPromise(track("/w/novak-design/documents/42/edit?tab=items"));
+  await Effect.runPromise(track("/i/v1.short-secret?email=alice@example.test#fragment"));
+  await Effect.runPromise(track("/i/v1.short-secret?different=query"));
+  await Effect.runPromise(track(`/w/novak-design/documents/${DOC_ID}/edit?tab=items`));
   await nextTurn();
   await Effect.runPromise(track("/reset-password?token=secret"));
 
@@ -49,7 +54,7 @@ test("initializes once and restricts analytics to sanitized visits and performan
     }),
   );
   expect(capture.mock.calls).toEqual(
-    Arr.map(["/i/[token]", "/w/[id]/documents/[id]/edit", "/reset-password"], (path) => [
+    Arr.map(["/i/:token", "/w/:ws/documents/:id/edit", "/reset-password"], (path) => [
       "$pageview",
       { $current_url: origin + path, $pathname: path },
     ]),
@@ -57,8 +62,8 @@ test("initializes once and restricts analytics to sanitized visits and performan
 
   const options = init.mock.calls[0]?.[1];
   const raw = {
-    $current_url: `${origin}/i/private-token?access=secret`,
-    $pathname: "/s/private-token?secret#private",
+    $current_url: `${origin}/i/v1.private-token?access=secret`,
+    $pathname: "/s/v1.private-token?secret#private",
     $host: "other.example.test",
     $lib_custom_api_host: resolvedHost,
     $raw_user_agent: "Mozilla/5.0 KvitbitTest",
@@ -70,15 +75,15 @@ test("initializes once and restricts analytics to sanitized visits and performan
     $os_version: "x86_64",
     $device_type: "Desktop",
     $browser_language_prefix: "en",
-    $prev_pageview_pathname: "/i/another-private-token",
-    $referrer: "https://origin.test/s/private",
+    $prev_pageview_pathname: "/i/v1.another-private-token",
+    $referrer: "https://origin.test/s/v1.private",
     $initial_current_url: "https://origin.test/w/customer/private",
     title: "Invoice 2026-0042",
     email: "alice@example.test",
   };
   const sanitized = {
-    $current_url: `${origin}/s/[token]`,
-    $pathname: "/s/[token]",
+    $current_url: `${origin}/i/:token`,
+    $pathname: "/i/:token",
     $host: "kvitbit.test",
     $lib_custom_api_host: resolvedHost,
     $raw_user_agent: "Mozilla/5.0 KvitbitTest",
@@ -158,15 +163,18 @@ test.each([undefined, { posthog: null }, {}])(
 );
 
 test.each([
-  ["/share/case", "/share/[token]"],
-  ["/s/short", "/s/[token]"],
-  ["/invite/maria", "/invite/[token]"],
-  ["/invitations/x", "/invitations/[token]"],
-  ["/auth/magic/short", "/auth/magic/[token]"],
-  ["/auth/customer@example.test/short", "/auth/[kind]/[token]"],
-  ["/consent/short", "/consent/[id]"],
-  ["/w/customer-slug/contacts/123", "/w/[id]/contacts/[id]"],
-  ["/w/john/templates/0d570ffd-78e9-438b-83a3-1f1c3a234021", "/w/[id]/templates/[id]"],
+  ["/i/v1.short", "/i/:token"],
+  ["/s/v1.short", "/i/:token"],
+  ["/invite/maria", "/invite/:token"],
+  ["/auth/magic/short", "/auth/magic/:token"],
+  ["/consent/short", "/oauth/consent"],
+  ["/w/customer-slug/contacts/new", "/w/:ws/contacts/new"],
+  [`/w/customer-slug/contacts/${CONTACT_ID}`, "/w/:ws/contacts/:id"],
+  [`/w/john/templates/${TEMPLATE_ID}`, "/w/:ws/templates/:id"],
+  ["/w/john/bank-movements", "/w/:ws/bank-movements"],
+  ["/w/john/reports/revenue?period=2026", "/w/:ws/reports/revenue"],
+  ["/check-email?email=alice@example.test", "/check-email"],
+  ["/w/customer-slug/contacts/123", "/[id]"],
   ["/unknown/alice@example.test", "/[id]"],
   ["/75ed480c81ef90f57173615fa724cfdd2f25ceea", "/[id]"],
 ])("turns %s into %s before calling PostHog", async (path, expected) => {
@@ -178,7 +186,8 @@ test.each([
     loadSdk: Effect.succeed({ init: () => undefined, capture }),
   });
 
-  await Effect.runPromise(track(`${path}?term=private#another-secret`));
+  const separator = Str.includes("?")(path) ? "&" : "?";
+  await Effect.runPromise(track(`${path}${separator}term=private#another-secret`));
   await nextTurn();
 
   expect(capture).toHaveBeenCalledWith("$pageview", {
@@ -196,7 +205,7 @@ test("reports document vitals once against the initial sanitized route", async (
     loadConfig: Effect.succeed({ posthog: { apiKey, host } }),
     loadSdk: Effect.succeed({ init: () => undefined, capture, observeVitals }),
   });
-  await Effect.runPromise(track("/s/private?token=secret"));
+  await Effect.runPromise(track("/s/v1.private?token=secret"));
   await nextTurn();
   await Effect.runPromise(track("/about"));
   expect(observeVitals).toHaveBeenCalledTimes(1);
@@ -204,8 +213,8 @@ test("reports document vitals once against the initial sanitized route", async (
   expect(capture).toHaveBeenLastCalledWith(
     "$web_vitals",
     {
-      $current_url: origin + "/s/[token]",
-      $pathname: "/s/[token]",
+      $current_url: origin + "/i/:token",
+      $pathname: "/i/:token",
       $web_vitals_INP_value: 24,
     },
     { send_instantly: true },

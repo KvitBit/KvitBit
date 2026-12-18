@@ -228,9 +228,8 @@ describe("Templates & Recurring page (Screen 12)", () => {
 
   test("a new template from a document prefills the form and opens the chosen tab", () => {
     const route: Templates.Route = {
-      _tag: "Template",
+      _tag: "TemplateNew",
       ws: WS,
-      id: "new",
       tab: "schedule",
       from: sampleProforma.id,
     };
@@ -448,9 +447,8 @@ describe("Templates & Recurring page (Screen 12)", () => {
 
   test("a recurring template created from a document loads the source and opens the schedule tab", async () => {
     const route: Templates.Route = {
-      _tag: "Template",
+      _tag: "TemplateNew",
       ws: WS,
-      id: "new",
       tab: "schedule",
       from: sampleProforma.id,
     };
@@ -774,7 +772,7 @@ describe("Templates & Recurring page (Screen 12)", () => {
   });
 
   test("a queued create goes back to the list without a server ID or server validation", async () => {
-    const route = { _tag: "Template", id: "new", tab: "template", ws: WS } as const;
+    const route = { _tag: "TemplateNew", tab: "template", ws: WS } as const;
     const ctx = ctxFor({ route, locale: "en" });
     const { model } = openTemplate(sampleTemplate);
     const save = Templates.update(
@@ -1059,7 +1057,7 @@ describe("Templates & Recurring page (Screen 12)", () => {
   });
 
   test("defaults template line VAT to outside_scope in non-VAT workspaces (J20)", () => {
-    const route: Templates.Route = { _tag: "Template", ws: WS, id: "new", tab: "template" };
+    const route: Templates.Route = { _tag: "TemplateNew", ws: WS, tab: "template" };
     const nonVatWs = { ...DEMO_WORKSPACE, taxRegime: "non_vat_payer" as const };
     const vatCtx = ctxFor({ route, locale: "en" });
     const nonVatCtx = { ...vatCtx, workspace: nonVatWs };

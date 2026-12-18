@@ -68,7 +68,6 @@ import {
 import { pendingLabels } from "../../app/pending";
 import * as Remote from "../../app/remote";
 import { href } from "../../app/routing";
-import { AttachmentObject } from "../../ui/attachment-object";
 import type { Markup } from "../../ui/html";
 import { Icon } from "../../ui/icons";
 import {
@@ -146,9 +145,12 @@ import {
 export const Route = Schema.Union([
   RouteCases.Expenses,
   RouteCases.ExpenseCapture,
+  RouteCases.ExpenseNew,
   RouteCases.Expense,
 ]);
 export type Route = typeof Route.Type;
+
+const ExpenseTargetRoute = Schema.Union([RouteCases.ExpenseNew, RouteCases.Expense]);
 
 const ALLOWED_MIME_TYPES = "application/pdf,image/jpeg,image/png,image/heic";
 
@@ -614,7 +616,7 @@ export const Model = Schema.Struct({
 export type Model = typeof Model.Type;
 
 export const Message = UiSchema.TaggedEnum({
-  ChangedExpenseRoute: { route: RouteCases.Expense },
+  ChangedExpenseRoute: { route: ExpenseTargetRoute },
   LoadedList: {
     seq: Schema.Int,
     partialList: Schema.optionalKey(Schema.Boolean),
@@ -1498,7 +1500,7 @@ export const init: {
     };
   }
 
-  if (route.id === "new") {
+  if (route._tag === "ExpenseNew") {
     return {
       model: {
         ...base,
@@ -1815,7 +1817,7 @@ const expenseDetailHandlers = (
     }),
 
     ClickedRetryDetail: () => {
-      if (route._tag !== "Expense" || route.id === "new" || wsId === undefined) return { model };
+      if (route._tag !== "Expense" || wsId === undefined) return { model };
       const nextDetail = Remote.load(model.detail);
       return {
         model: { ...model, detail: nextDetail },
@@ -2661,17 +2663,19 @@ const expenseRemovePaymentHandlers = (
 
 const handleChangedExpenseRoute = (
   model: Model,
-  nextRoute: Extract<Route, { readonly _tag: "Expense" }>,
+  nextRoute: typeof ExpenseTargetRoute.Type,
   ctx: PageContext,
 ): PageReturn<Model, Message> => {
-  if (
-    model.route._tag === "Expense" &&
-    model.route.id === nextRoute.id &&
-    model.route.mode === nextRoute.mode
-  ) {
+  const sameRoute =
+    (model.route._tag === "ExpenseNew" && nextRoute._tag === "ExpenseNew") ||
+    (model.route._tag === "Expense" &&
+      nextRoute._tag === "Expense" &&
+      model.route.id === nextRoute.id &&
+      model.route.mode === nextRoute.mode);
+  if (sameRoute) {
     return { model };
   }
-  if (nextRoute.id !== "new" && model.editor !== null && model.editor.id === nextRoute.id) {
+  if (nextRoute._tag === "Expense" && model.editor !== null && model.editor.id === nextRoute.id) {
     return { model: { ...model, route: nextRoute } };
   }
   const next = init(nextRoute, ctx);
@@ -2683,7 +2687,7 @@ const handleChangedExpenseRoute = (
       Remote.seqOf(model.payments),
     ) + 1;
   const wsId = ctx.workspace?.id;
-  if (nextRoute.id !== "new" && wsId !== undefined) {
+  if (nextRoute._tag === "Expense" && wsId !== undefined) {
     return {
       model: {
         ...next.model,
@@ -2723,7 +2727,7 @@ const refreshExpensesAfterCacheChange = (
       commands: [loadListCommand(workspaceId, Remote.seqOf(list), model.filter === "incomplete")],
     };
   }
-  if (route._tag !== "Expense" || route.id === "new") return { model };
+  if (route._tag !== "Expense") return { model };
   // The validated GET publishes its own cache notice before its command can settle.
   if (canReloadExpenseConflict(model.editor)) return { model };
   const detail = Remote.load(model.detail);
@@ -2767,14 +2771,19 @@ export { instanceKey } from "./expense-instance-key";
 
 export const subscriptions = ({ route, workspace }: PageContext) => {
   const routeSubscription =
-    route._tag === "Expense"
+    route._tag === "ExpenseNew" || route._tag === "Expense"
       ? [
-          Subscription.make("expense-route", `${route.id}:${route.mode}`, () =>
-            Stream.make(Message.ChangedExpenseRoute({ route })),
+          Subscription.make(
+            "expense-route",
+            route._tag === "ExpenseNew" ? "new:edit" : `${route.id}:${route.mode}`,
+            () => Stream.make(Message.ChangedExpenseRoute({ route })),
           ),
         ]
       : [];
-  if (workspace === null || (route._tag !== "Expenses" && route._tag !== "Expense")) {
+  if (
+    workspace === null ||
+    (route._tag !== "Expenses" && route._tag !== "ExpenseNew" && route._tag !== "Expense")
+  ) {
     return routeSubscription;
   }
   return [
@@ -2798,7 +2807,7 @@ export const title: {
   const route = model.route;
   if (route._tag === "Expenses") return tr.t("expenses.list.title");
   if (route._tag === "ExpenseCapture") return tr.t("expenses.capture.title");
-  if (route.id === "new") return tr.t("expenses.list.new");
+  if (route._tag === "ExpenseNew") return tr.t("expenses.list.new");
   const detail = Remote.dataOf(model.detail);
   return detail?.supplier?.name ?? detail?.supplierDocumentNumber ?? tr.t("expenses.editor.title");
 });
@@ -2861,9 +2870,9 @@ const viewSelectedAttachment = (
           style={{ transform: `scale(${model.viewerZoom / 100})` }}
         />
       ) : (
-        <AttachmentObject url={inlineUrl} contentType={selected.contentType}>
+        <object data={inlineUrl} type={selected.contentType}>
           <p class={ui.muted}>{tLocal(ctx.locale, "previewFallback", { name: selected.name })}</p>
-        </AttachmentObject>
+        </object>
       )}
     </div>
     {attachments.length > 1 && (
@@ -3007,7 +3016,7 @@ const viewExpenseListBody = (
           action: (
             <LinkButton
               label={tr.t("expenses.list.new")}
-              href={href({ _tag: "Expense", ws: route.ws, id: "new", mode: "edit" })}
+              href={href({ _tag: "ExpenseNew", ws: route.ws })}
               variant={"primary"}
             />
           ),
@@ -3142,7 +3151,7 @@ const viewExpenseList = (
                 />,
                 <LinkButton
                   label={tr.t("expenses.list.new")}
-                  href={href({ _tag: "Expense", ws: route.ws, id: "new", mode: "edit" })}
+                  href={href({ _tag: "ExpenseNew", ws: route.ws })}
                   variant={"primary"}
                 />,
               ]
@@ -3680,7 +3689,7 @@ const viewExpenseEditor = (
   send: Send<Message>,
   tr: ReturnType<typeof translator>,
   writable: boolean,
-  route: Extract<Route, { _tag: "Expense" | "Expenses" }>,
+  route: Extract<Route, { _tag: "Expense" | "ExpenseNew" | "Expenses" }>,
   loadedExpense: ExpenseViewRecord | undefined,
   ed: ExpenseEditorDraft,
 ): Markup => {
@@ -4175,10 +4184,19 @@ export const view: {
 
   // --- Screen 14: Expense Editor / Detail ---
   const loadedExpense = Remote.dataOf(model.detail);
-  if ((route.id === "new" || route.mode === "edit") && model.editor !== null && writable)
+  if (route._tag === "ExpenseNew") {
+    return model.editor !== null && writable ? (
+      viewExpenseEditor(model, ctx, send, tr, writable, route, loadedExpense, model.editor)
+    ) : (
+      <Page>
+        <PageHeader title={tr.t("expenses.editor.title")} />
+      </Page>
+    );
+  }
+  if (route.mode === "edit" && model.editor !== null && writable)
     return viewExpenseEditor(model, ctx, send, tr, writable, route, loadedExpense, model.editor);
 
-  if (route.id !== "new" && (model.detail._tag === "Loading" || model.detail._tag === "Idle")) {
+  if (model.detail._tag === "Loading" || model.detail._tag === "Idle") {
     const isEdit = route.mode === "edit" && writable;
     return (
       <Page>
@@ -4213,7 +4231,7 @@ export const view: {
     );
   }
 
-  if (route.id !== "new" && model.detail._tag === "Failed") {
+  if (model.detail._tag === "Failed") {
     return (
       <Page>
         <PageHeader title={tr.t("expenses.editor.title")} />

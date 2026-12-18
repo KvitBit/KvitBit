@@ -50,7 +50,9 @@ describe("breadcrumbs", () => {
       { _tag: "Documents", ws, query: { status: "draft" } },
       { _tag: "DocumentNew", ws, kind: "proforma" },
       { _tag: "BankMovements", ws, query: { status: "unmatched" } },
-      { _tag: "Contact", ws, id: "new", mode: "edit" },
+      { _tag: "ContactNew", ws },
+      { _tag: "ExpenseNew", ws },
+      { _tag: "TemplateNew", ws, tab: "template" },
       { _tag: "Reports", ws, report: "vat_summary", period: "2026-Q4" },
     ];
     for (const route of routes) {

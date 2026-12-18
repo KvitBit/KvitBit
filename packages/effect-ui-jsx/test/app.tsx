@@ -9,6 +9,7 @@ import {
   reflectCustomAttributes,
   renderActions,
   tag,
+  unwrapActionFor,
   wrapCustomElement,
 } from "@kvitbit/effect-ui-jsx/runtime";
 import * as Arr from "effect/Array";
@@ -28,7 +29,8 @@ const LikeMessage = UiSchema.TaggedEnum({
   CompletedTrack: {},
 });
 
-const sendLike = createSend<typeof LikeMessage.Type>(Symbol("like"));
+const likeOwner = Symbol("like");
+const sendLike = createSend<typeof LikeMessage.Type>(likeOwner);
 
 const LikeEvents = UiSchema.TaggedEnum({
   Liked: { count: Schema.Finite },
@@ -64,18 +66,18 @@ export const UiButtonBinding = Html.customElement({
 
 export const UiButton = wrapCustomElement(UiButtonBinding);
 
-const UiSeparator = wrapCustomElement(
-  reflectCustomAttributes({
-    binding: Html.customElement({
-      tag: "ui-separator",
-      properties: {
-        orientation: Schema.Literals(["horizontal", "vertical"]),
-        decorative: Schema.Boolean,
-      },
-    }),
-    attributes: { orientation: "orientation", decorative: "decorative" },
+export const UiSeparatorBinding = reflectCustomAttributes({
+  binding: Html.customElement({
+    tag: "ui-separator",
+    properties: {
+      orientation: Schema.Literals(["horizontal", "vertical"]),
+      decorative: Schema.Boolean,
+    },
   }),
-);
+  attributes: { orientation: "orientation", decorative: "decorative" },
+});
+
+const UiSeparator = wrapCustomElement(UiSeparatorBinding);
 
 const UiSelect = wrapCustomElement(
   reflectCustomAttributes({
@@ -110,14 +112,18 @@ export const LikeButton = Html.component({
   events: LikeEvents,
 }).make({
   init: () => ({ likes: 0 }),
-  update: {
-    ClickedLike: ($) => {
-      const next = $.model.likes + 1;
-      return $.set({ likes: next })
-        .emit(LikeEvents.Liked({ count: next }))
-        .run(TrackLike.make({ label: $.props.label }));
-    },
-    CompletedTrack: ($) => $.model,
+  update: ($, raw) => {
+    const message = unwrapActionFor(likeOwner, raw);
+    switch (message._tag) {
+      case "ClickedLike": {
+        const next = $.model.likes + 1;
+        return $.set({ likes: next })
+          .emit(LikeEvents.Liked({ count: next }))
+          .run(TrackLike.make({ label: $.props.label }));
+      }
+      case "CompletedTrack":
+        return $.model;
+    }
   },
   view: (h, model) =>
     renderActions(
@@ -179,7 +185,25 @@ const PageMessage = UiSchema.TaggedEnum({
   NotedLike: { count: Schema.Finite },
 });
 
-const sendPage = createSend<typeof PageMessage.Type>(Symbol("page"));
+const pageOwner = Symbol("page");
+const sendPage = createSend<typeof PageMessage.Type>(pageOwner);
+
+// Child component whose own props intentionally use reserved child framework option names.
+// @effect-diagnostics-next-line missingPipeableSignature:off
+export const ReservedPropChild = Html.component({
+  name: "ReservedPropChild",
+  props: Schema.Struct({ key: Schema.String, fallback: Schema.String }),
+  model: Schema.Null,
+  message: Schema.Never,
+}).make({
+  init: () => null,
+  update: ($) => $.model,
+  view: (h) =>
+    renderActions(
+      h,
+      <span data-testid="reserved-props">{`${h.props.key}:${h.props.fallback}`}</span>,
+    ),
+});
 
 export const filterRef = Html.ref("filter", "input");
 export const MountFilter = Mount.make("MountFilter", { args: {} }, (_node: HTMLInputElement) =>
@@ -193,15 +217,20 @@ export const Page = Html.component({
   message: PageMessage,
 }).make({
   init: () => ({ filter: "", lastLikeCount: 0 }),
-  update: {
-    UpdatedFilter: ($, { value }) => $.evolve({ filter: value }),
-    NotedLike: ($, { count }) => $.evolve({ lastLikeCount: count }),
+  update: ($, raw) => {
+    const message = unwrapActionFor(pageOwner, raw);
+    switch (message._tag) {
+      case "UpdatedFilter":
+        return $.evolve({ filter: message.value });
+      case "NotedLike":
+        return $.evolve({ lastLikeCount: message.count });
+    }
   },
   view: (h, model) => {
     const favorite = frag(
       comp(LikeButton, {
         handle: h,
-        label: "Star",
+        props: { label: "Star" },
         onEmit: { Liked: ({ count }) => PageMessage.NotedLike({ count }) },
       }),
       <Badge label="Favorite item" tone="strong" />,
@@ -211,7 +240,12 @@ export const Page = Html.component({
       tag(
         "main",
         { class: "page bg-emerald-700 gap-3.5" },
-        <style id="demo-theme">{".page > span { color: inherit; }"}</style>,
+        <style id="demo-theme" media="screen">
+          {".page > span { color: inherit; }"}
+        </style>,
+        <object data="/preview/doc.pdf" type="application/pdf" width={320} height={240}>
+          <span>PDF fallback</span>
+        </object>,
         <DemoHeading />,
         tag("input", {
           type: "text",
@@ -240,6 +274,11 @@ export const Page = Html.component({
         comp(CartProvider, {
           handle: h,
           children: () => tag("aside", null, comp(CartBadge, { handle: h })),
+        }),
+        comp(ReservedPropChild, {
+          handle: h,
+          key: "child-instance-key",
+          props: { key: "prop-key", fallback: "prop-fallback" },
         }),
         <p data-testid="summary">{`Filter=${model.filter} Likes=${model.lastLikeCount}`}</p>,
       ),
@@ -283,7 +322,7 @@ const MappedChildren = Html.component({
         Arr.map(labels, (label) =>
           comp(LikeButton, {
             handle: h,
-            label,
+            props: { label },
             fallback: () => tag("span", { onMount: OtherMount() }),
           }),
         ),

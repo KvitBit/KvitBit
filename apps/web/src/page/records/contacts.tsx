@@ -116,7 +116,7 @@ import {
   trimToNull,
 } from "./shared";
 
-export const Route = Schema.Union([RouteCases.Contacts, RouteCases.Contact]);
+export const Route = Schema.Union([RouteCases.Contacts, RouteCases.ContactNew, RouteCases.Contact]);
 export type Route = typeof Route.Type;
 
 const tLocal = copy({
@@ -1257,7 +1257,7 @@ export const init: {
     };
   }
 
-  if (route.id === "new") {
+  if (route._tag === "ContactNew") {
     return {
       model: {
         route,
@@ -1462,7 +1462,7 @@ const contactDetailHandlers = (
     }),
 
     ClickedRetryDetail: () => {
-      if (route._tag !== "Contact" || route.id === "new" || wsId === undefined) return { model };
+      if (route._tag !== "Contact" || wsId === undefined) return { model };
       const nextDetail = Remote.load(model.detail);
       return {
         model: { ...model, detail: nextDetail },
@@ -1838,7 +1838,7 @@ const contactArchiveHandlers = (
     }),
 
     ConfirmedArchive: () => {
-      if (route._tag !== "Contact" || route.id === "new" || wsId === undefined) return { model };
+      if (route._tag !== "Contact" || wsId === undefined) return { model };
       return {
         model: { ...model, archiving: true },
         commands: [archiveContactCommand(wsId, route.id)],
@@ -2097,7 +2097,7 @@ const refreshContactsAfterCacheChange = (
       commands: [loadListCommand(workspaceId, Remote.seqOf(list), model.search, model.roleFilter)],
     };
   }
-  if (route._tag !== "Contact" || route.id === "new") return { model };
+  if (route._tag !== "Contact") return { model };
   if (collection === "contacts") {
     if (model.editor?.autosave.status._tag === "Stale") return { model };
     const detail = Remote.load(model.detail);
@@ -2167,7 +2167,7 @@ const subscriptionsImpl = (ctx: PageContext, model: Model) => {
   const collections =
     route._tag === "Contacts"
       ? (["contacts"] as const)
-      : route._tag === "Contact" && route.id !== "new"
+      : route._tag === "Contact"
         ? (["contacts", "documents", "expenses"] as const)
         : ([] as const);
   return [
@@ -2203,7 +2203,7 @@ export const title: {
   const tr = translator(ctx.locale);
   const route = model.route;
   if (route._tag === "Contacts") return tr.t("contacts.list.title");
-  if (route.id === "new") return tr.t("contacts.list.new");
+  if (route._tag === "ContactNew") return tr.t("contacts.list.new");
   const detail = Remote.dataOf(model.detail);
   return detail?.name ?? tr.t("contacts.editor.title");
 });
@@ -2245,7 +2245,7 @@ const viewContactListBody = (
             <div class="flex flex-wrap justify-center gap-2">
               <LinkButton
                 label={tr.t("contacts.list.empty.cta")}
-                href={href({ _tag: "Contact", ws: route.ws, id: "new", mode: "edit" })}
+                href={href({ _tag: "ContactNew", ws: route.ws })}
                 variant="primary"
               />
               {canOpenImport(ctx) &&
@@ -2512,7 +2512,7 @@ const viewContactList = (
                 browseBooksButton,
                 <LinkButton
                   label={tr.t("contacts.list.new")}
-                  href={href({ _tag: "Contact", ws: route.ws, id: "new", mode: "edit" })}
+                  href={href({ _tag: "ContactNew", ws: route.ws })}
                   variant={"primary"}
                 />,
               ]
@@ -2949,10 +2949,10 @@ const contactEditorHeading = (
   ctx: PageContext,
   send: Send<Message>,
   tr: ReturnType<typeof translator>,
-  route: Extract<Route, { _tag: "Contact" }>,
+  route: Extract<Route, { _tag: "Contact" | "ContactNew" }>,
   ed: ContactEditor,
 ) => {
-  const isCreate = route.id === "new";
+  const isCreate = route._tag === "ContactNew";
   return (
     <div class={ui.stack}>
       <PageHeader
@@ -2967,7 +2967,7 @@ const contactEditorHeading = (
           <LinkButton
             label={tLocal(ctx.locale, "backToList")}
             href={
-              isCreate
+              route._tag === "ContactNew"
                 ? href({ _tag: "Contacts", ws: route.ws, query: {} })
                 : href({ _tag: "Contact", ws: route.ws, id: route.id, mode: "view" })
             }
@@ -3018,7 +3018,7 @@ const viewContactEditor = (
   ctx: PageContext,
   send: Send<Message>,
   tr: ReturnType<typeof translator>,
-  route: Extract<Route, { _tag: "Contact" }>,
+  route: Extract<Route, { _tag: "Contact" | "ContactNew" }>,
 ): Markup => {
   const ed = model.editor;
   if (
@@ -3059,7 +3059,7 @@ const viewContactEditor = (
       </Page>
     );
   }
-  const isCreate = route.id === "new";
+  const isCreate = route._tag === "ContactNew";
   const pasteAddress = (field: Format.AddressField) => (text: string) => {
     const next = Format.applyAddressPaste(
       { street: ed.street, city: ed.city, postalCode: ed.postalCode, country: ed.country },
@@ -3599,7 +3599,7 @@ export const view: {
   if (route._tag === "Contacts") return viewContactList(model, ctx, send, tr, writable, route);
 
   // --- Editor view (new or edit) ---
-  if (route.id === "new" || route.mode === "edit")
+  if (route._tag === "ContactNew" || route.mode === "edit")
     return viewContactEditor(model, ctx, send, tr, route);
 
   // --- Detail view ---

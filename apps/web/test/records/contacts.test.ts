@@ -242,7 +242,7 @@ describe("Contacts page TEA", () => {
   });
 
   test("ARES IČO lookup validates checksum and populates contact editor", () => {
-    const route: Contacts.Route = { _tag: "Contact", ws: WS, id: "new", mode: "edit" };
+    const route: Contacts.Route = { _tag: "ContactNew", ws: WS };
     const ctx = ctxFor({ route, locale: "en" });
     let { model } = Contacts.init(route, ctx);
 
@@ -300,7 +300,7 @@ describe("Contacts page TEA", () => {
   test.each(I18n.LOCALES)(
     "saves contact email texts under a %s language override",
     async (language) => {
-      const route: Contacts.Route = { _tag: "Contact", ws: WS, id: "new", mode: "edit" };
+      const route: Contacts.Route = { _tag: "ContactNew", ws: WS };
       const ctx = ctxFor({ route, locale: language });
       let { model } = Contacts.init(route, ctx);
       for (const [field, value] of [
@@ -348,7 +348,7 @@ describe("Contacts page TEA", () => {
   });
 
   test("pasting a full address into the contact editor prefills empty address fields", async () => {
-    const route: Contacts.Route = { _tag: "Contact", ws: WS, id: "new", mode: "edit" };
+    const route: Contacts.Route = { _tag: "ContactNew", ws: WS };
     const ctx = ctxFor({ route, locale: "en" });
     const ContactsPage = definePage("Contacts", Contacts);
     const streetInput = Locator.attr("id", "contact-street");

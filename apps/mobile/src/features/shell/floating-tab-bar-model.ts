@@ -116,6 +116,6 @@ export const createMenuActions = (workspace: WorkspaceSummary): ReadonlyArray<Cr
       id: "recordPayment",
       route: { _tag: "Documents", ws, query: { status: "issued", settlement: "unpaid" } },
     },
-    { id: "addContact", route: { _tag: "Contact", ws, id: "new", mode: "edit" } },
+    { id: "addContact", route: { _tag: "ContactNew", ws } },
   ];
 };

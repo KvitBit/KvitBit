@@ -2,10 +2,10 @@ import { Head, type Subscription } from "@effect/ui";
 import { Html } from "@effect/ui/html";
 import { UserId, WorkspaceSummary } from "@kvitbit/domain";
 import {
-  assertActionOwner,
   createSend,
   renderActions,
   type Send,
+  unwrapActionFor,
 } from "@kvitbit/effect-ui-jsx/runtime";
 import { ViewModels } from "@kvitbit/ui-port";
 import * as Fn from "effect/Function";
@@ -115,8 +115,7 @@ const definePageImpl = <const Name extends string, Model, Message, PageRoute ext
       return result.outMessage === undefined ? step : step.emit(result.outMessage);
     },
     update: ($, message) => {
-      assertActionOwner(owner, message);
-      const result = page.update($.model, message, $.props);
+      const result = page.update($.model, unwrapActionFor(owner, message), $.props);
       const step = $.set(result.model).run(...(result.commands ?? []));
       return result.outMessage === undefined ? step : step.emit(result.outMessage);
     },

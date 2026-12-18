@@ -65,7 +65,7 @@ describe("mobile navigation routes", () => {
     const movementId = BankMovementId.make("01937c7a-0000-7000-8000-000000000901");
     navigate({ _tag: "DocumentNew", ws, kind: "invoice" });
     navigate({ _tag: "ExpenseCapture", ws });
-    navigate({ _tag: "Contact", ws, id: "new", mode: "edit" });
+    navigate({ _tag: "ContactNew", ws });
     navigate({ _tag: "BankMovement", ws, id: movementId });
 
     expect(Arr.map(calls, (c) => c.method)).toEqual(["push", "push", "push", "push"]);
@@ -116,7 +116,7 @@ describe("mobile navigation routes", () => {
     expect(
       isFlatTabDestination({ _tag: "Reports", ws, report: "vat_summary", period: "this_month" }),
     ).toBe(true);
-    expect(isStackTabRoot({ _tag: "Contact", ws, id: "new", mode: "edit" })).toBe(false);
+    expect(isStackTabRoot({ _tag: "ContactNew", ws })).toBe(false);
     expect(isStackTabRoot({ _tag: "BankMovement", ws, id: movementId })).toBe(false);
     expect(isFlatTabDestination({ _tag: "DocumentNew", ws, kind: "invoice" })).toBe(false);
   });

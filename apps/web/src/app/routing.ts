@@ -199,6 +199,7 @@ const webRoutes = UiRoute.union({
   }),
   Settings: UiRoute.make("/w/:ws/settings/:section", {
     params: { ...workspace, section: Schema.String },
+    search: search("serverId"),
   }),
   More: UiRoute.make("/w/:ws/more", { params: workspace }),
   UnknownPath: UiRoute.make("/*", { params: { "*": Schema.String } }),

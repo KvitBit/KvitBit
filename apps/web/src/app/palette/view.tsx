@@ -11,7 +11,6 @@ import {
   type CommandId,
   commandCopy,
   commandSpec,
-  copyLocale,
   type PaletteTextKey,
   paletteText,
   type Range,
@@ -54,7 +53,7 @@ const rowId = (index: number): string => `kb-palette-row-${index}`;
 
 const isKey = Schema.is(PaletteKey);
 
-const text = (locale: Locale) => paletteText(copyLocale(locale));
+const text = (locale: Locale) => paletteText(locale);
 
 // --- Keyboard ------------------------------------------------------------------------------------
 
@@ -125,8 +124,7 @@ const groupView =
 const stepCommand = (step: PaletteStep): CommandId | null =>
   step._tag === "Browse" ? null : step.command;
 
-const commandTitle = (locale: Locale, id: CommandId): string =>
-  commandCopy(id, copyLocale(locale)).title;
+const commandTitle = (locale: Locale, id: CommandId): string => commandCopy(id, locale).title;
 
 const runOf = (id: CommandId) =>
   Option.flatMap(commandSpec(id), (spec) =>

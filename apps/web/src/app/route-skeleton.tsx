@@ -686,10 +686,10 @@ const TEMPLATE_TABS = ["template", "schedule", "runs"] as const;
 
 const templateDetailSkeleton = (
   locale: Locale,
-  route: Extract<Route, { _tag: "Template" }>,
+  route: Extract<Route, { _tag: "Template" | "TemplateNew" }>,
 ): ReadonlyArray<Markup> => {
   const t = translator(locale);
-  const isNew = route.id === "new";
+  const isNew = route._tag === "TemplateNew";
   return [
     <SkeletonPageHeader
       title={isNew ? t.t("templates.list.new") : undefined}
@@ -708,7 +708,7 @@ const templateDetailSkeleton = (
             selectedIndex={Math.max(0, TEMPLATE_TABS.indexOf(route.tab))}
           />,
         ]),
-    route.tab === "runs" && !isNew ? (
+    !isNew && route.tab === "runs" ? (
       <Card>
         <CardTitle title={t.t("templates.runs.title")} />
         <SkeletonAuditList rows={4} />
@@ -750,14 +750,15 @@ const contactsSkeleton = (locale: Locale): ReadonlyArray<Markup> => {
 
 const contactDetailSkeleton = (
   locale: Locale,
-  route: Extract<Route, { _tag: "Contact" }>,
+  route: Extract<Route, { _tag: "Contact" | "ContactNew" }>,
 ): ReadonlyArray<Markup> => {
   const t = translator(locale);
-  const isEdit = route.id === "new" || route.mode === "edit";
+  const isNew = route._tag === "ContactNew";
+  const isEdit = isNew || route.mode === "edit";
   return [
     <SkeletonPageHeader
       eyebrow={<SkeletonButton width="6.5rem" small={true} />}
-      title={route.id === "new" ? t.t("contacts.list.new") : undefined}
+      title={isNew ? t.t("contacts.list.new") : undefined}
       titleWidth="13rem"
       actionWidths={isEdit ? ["5.5rem", "6.5rem"] : ["7.5rem", "5.5rem", "6rem"]}
     />,
@@ -864,14 +865,15 @@ const expenseCaptureSkeleton = (locale: Locale): ReadonlyArray<Markup> => {
 
 const expenseDetailSkeleton = (
   locale: Locale,
-  route: Extract<Route, { _tag: "Expense" }>,
+  route: Extract<Route, { _tag: "Expense" | "ExpenseNew" }>,
 ): ReadonlyArray<Markup> => {
   const t = translator(locale);
-  const isEdit = route.id === "new" || route.mode === "edit";
+  const isNew = route._tag === "ExpenseNew";
+  const isEdit = isNew || route.mode === "edit";
   return [
     <SkeletonPageHeader
       eyebrow={<SkeletonButton width="6.5rem" small={true} />}
-      title={route.id === "new" ? t.t("expenses.list.new") : undefined}
+      title={isNew ? t.t("expenses.list.new") : undefined}
       titleWidth="13rem"
       actionWidths={isEdit ? ["5.5rem", "6.5rem"] : ["7.5rem", "5.5rem", "5.5rem"]}
     />,
@@ -1319,10 +1321,8 @@ type RouteSkeletonBuilder = {
 };
 
 const page =
-  <Tag extends Route["_tag"]>(
-    render: (locale: Locale, route: Extract<Route, { _tag: Tag }>) => ReadonlyArray<Markup>,
-  ) =>
-  (locale: Locale, route: Extract<Route, { _tag: Tag }>, label: string): Markup => (
+  <R extends Route>(render: (locale: Locale, route: R) => ReadonlyArray<Markup>) =>
+  (locale: Locale, route: R, label: string): Markup => (
     <BusyPage label={label}>{render(locale, route)}</BusyPage>
   );
 
@@ -1333,12 +1333,15 @@ const ROUTE_SKELETONS: RouteSkeletonBuilder = {
   DocumentNew: page(documentEditorSkeleton),
   DocumentEdit: page(documentEditorSkeleton),
   Templates: page(templatesSkeleton),
+  TemplateNew: page(templateDetailSkeleton),
   Template: page(templateDetailSkeleton),
   Contacts: page(contactsSkeleton),
+  ContactNew: page(contactDetailSkeleton),
   Contact: page(contactDetailSkeleton),
   PriceList: page(priceListSkeleton),
   Expenses: page(expensesSkeleton),
   ExpenseCapture: page(expenseCaptureSkeleton),
+  ExpenseNew: page(expenseDetailSkeleton),
   Expense: page(expenseDetailSkeleton),
   BankMovements: page(bankMovementsSkeleton),
   BankMovement: page(bankMovementDetailSkeleton),

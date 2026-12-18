@@ -233,15 +233,18 @@ const pageOf = (route: AppRoute): RoutePageComponent => {
     case "Document":
       return DocumentDetailPage;
     case "Templates":
+    case "TemplateNew":
     case "Template":
       return TemplatesPage;
     case "Contacts":
+    case "ContactNew":
     case "Contact":
       return ContactsPage;
     case "PriceList":
       return PriceListPage;
     case "Expenses":
     case "ExpenseCapture":
+    case "ExpenseNew":
     case "Expense":
       return ExpensesPage;
     case "BankMovements":
@@ -354,6 +357,7 @@ const keyOf = (ctx: PageContext, path: string): string => {
       return settingsInstanceKey(ctx);
     case "Documents":
       return documentsInstanceKey(ctx);
+    case "ExpenseNew":
     case "Expense":
       return expenseInstanceKey(ctx);
     default:

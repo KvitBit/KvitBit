@@ -13,6 +13,7 @@ import {
   CartBadge,
   CartProvider,
   filterRef,
+  LikeButton,
   MountAnalytics,
   MountFilter,
   Page,
@@ -125,6 +126,8 @@ const MisplacedBadge = Html.component({
         null,
         comp(CartBadge, { handle: h }),
         comp(CartProvider, { handle: h, children: () => <p>empty</p> }),
+        // ERR_CHILD_PROPS_SEPARATED: component props must live under `props`, separate from child framework options
+        comp(LikeButton, { handle: h, label: "Star" }),
       ),
     ),
 });

@@ -46,6 +46,7 @@ import * as Order from "effect/Order";
 import * as Predicate from "effect/Predicate";
 import * as Rec from "effect/Record";
 import * as Str from "effect/String";
+import { COMMAND_COPY, COMMAND_IDS, PALETTE_TEXT } from "../../src/commands";
 import {
   catalogs,
   cs,
@@ -192,6 +193,15 @@ describe("catalog parity", () => {
       ["vi", "en"],
     ] as const)
       expect({ locale, same: sameAs(locale, source) <= limit }).toEqual({ locale, same: true });
+  });
+
+  test("command palette catalogs have full 6-locale parity", () => {
+    const paletteKeys = Rec.keys(PALETTE_TEXT.en).sort(Order.String);
+    const commandKeys = [...COMMAND_IDS].sort(Order.String);
+    for (const locale of LOCALES) {
+      expect(Rec.keys(COMMAND_COPY[locale]).sort(Order.String)).toEqual(commandKeys);
+      expect(Rec.keys(PALETTE_TEXT[locale]).sort(Order.String)).toEqual(paletteKeys);
+    }
   });
 });
 

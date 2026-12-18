@@ -95,7 +95,7 @@ export function ExpensesListScreen(props: {
 
   const openNew = useCallback(() => {
     if (!writable) return;
-    navigate({ _tag: "Expense", ws: workspace.slug, id: "new", mode: "edit" });
+    navigate({ _tag: "ExpenseNew", ws: workspace.slug });
   }, [workspace.slug, writable]);
 
   const openDetail = useCallback(

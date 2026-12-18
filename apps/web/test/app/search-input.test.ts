@@ -3,7 +3,7 @@ import { UiSchema } from "@effect/ui";
 import { Html, HtmlServer } from "@effect/ui/html";
 import { HtmlScene } from "@effect/ui/html/testing";
 import { Locator } from "@effect/ui/testing";
-import { createSend, renderActions } from "@kvitbit/effect-ui-jsx/runtime";
+import { createSend, renderActions, unwrapActionFor } from "@kvitbit/effect-ui-jsx/runtime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { SearchInput } from "../../src/ui/kit";
@@ -17,6 +17,9 @@ const Model = Schema.Struct({
 });
 const Message = UiSchema.TaggedEnum({ Typed: { value: Schema.String }, Cleared: {} });
 
+const owner = Symbol("test");
+const send = createSend<typeof Message.Type>(owner);
+
 const fixture = Html.component({
   name: "SearchInputFixture",
   props: Props,
@@ -24,13 +27,14 @@ const fixture = Html.component({
   message: Message,
 }).make({
   init: ($) => $.set({ ...$.props, cleared: 0 }),
-  update: {
-    Typed: ($, { value }) => $.set({ ...$.model, value }),
-    Cleared: ($) => $.set({ ...$.model, value: "", cleared: $.model.cleared + 1 }),
+  update: ($, raw) => {
+    const message = unwrapActionFor(owner, raw);
+    return message._tag === "Typed"
+      ? $.set({ ...$.model, value: message.value })
+      : $.set({ ...$.model, value: "", cleared: $.model.cleared + 1 });
   },
-  view: (h, model) => {
-    const send = createSend<typeof Message.Type>(Symbol("test"));
-    return h.div.children(
+  view: (h, model) =>
+    h.div.children(
       renderActions(
         h,
         SearchInput({
@@ -42,8 +46,7 @@ const fixture = Html.component({
         }),
       ),
       h.output.attr("data-testid", "cleared").children(String(model.cleared)),
-    );
-  },
+    ),
 });
 
 const input = Locator.tag("input");

@@ -468,7 +468,7 @@ describe("Expenses page TEA", () => {
   });
 
   test("editor validates supplier IČO before calling ARES and fills supplier on success", () => {
-    const route: Expenses.Route = { _tag: "Expense", ws: WS, id: "new", mode: "edit" };
+    const route: Expenses.Route = { _tag: "ExpenseNew", ws: WS };
     const ctx = ctxFor({ route });
     let { model } = Expenses.init(route, ctx);
     model = Expenses.update(
@@ -523,7 +523,7 @@ describe("Expenses page TEA", () => {
   });
 
   test("currency change to EUR fetches CNB FX rate and updates preview", () => {
-    const route: Expenses.Route = { _tag: "Expense", ws: WS, id: "new", mode: "edit" };
+    const route: Expenses.Route = { _tag: "ExpenseNew", ws: WS };
     const ctx = ctxFor({ route });
     const { model } = Expenses.init(route, ctx);
     const changed = Expenses.update(
@@ -607,7 +607,7 @@ describe("Expenses page TEA", () => {
 
   // biome-ignore lint/suspicious/useExpect: HtmlScene asserts the rendered input value.
   test("expense editor dispatches supplier name and country input", async () => {
-    const route: Expenses.Route = { _tag: "Expense", ws: WS, id: "new", mode: "edit" };
+    const route: Expenses.Route = { _tag: "ExpenseNew", ws: WS };
     const ctx = ctxFor({ route });
     const page = definePage("ExpenseEditorFixture", Expenses);
     const countryInput = Locator.attr("id", "exp-supplier-country");
@@ -702,7 +702,7 @@ describe("Expenses page TEA", () => {
   });
 
   test("auto-create navigation keeps the same instanceKey and preserves trailing edits in place", () => {
-    const newRoute: Expenses.Route = { _tag: "Expense", ws: WS, id: "new", mode: "edit" };
+    const newRoute: Expenses.Route = { _tag: "ExpenseNew", ws: WS };
     const savedRoute: Expenses.Route = {
       _tag: "Expense",
       ws: WS,
@@ -1133,7 +1133,7 @@ describe("Expenses page TEA", () => {
   });
 
   test("new complete expense keeps ARES error visible and allows non-Czech manual IČO once complete", () => {
-    const newRoute: Expenses.Route = { _tag: "Expense", ws: WS, id: "new", mode: "edit" };
+    const newRoute: Expenses.Route = { _tag: "ExpenseNew", ws: WS };
     const ctx = ctxFor({ route: newRoute, locale: "en" });
     let model = Expenses.init(newRoute, ctx).model;
     model = Expenses.update(
@@ -1166,7 +1166,7 @@ describe("Expenses page TEA", () => {
   });
 
   test("AddedVatRow uses text debounce and editor view renders error banner without dropping form sections", () => {
-    const newRoute: Expenses.Route = { _tag: "Expense", ws: WS, id: "new", mode: "edit" };
+    const newRoute: Expenses.Route = { _tag: "ExpenseNew", ws: WS };
     const ctx = ctxFor({ route: newRoute, locale: "en" });
     let model = Expenses.init(newRoute, ctx).model;
     model = Expenses.update(
@@ -1328,7 +1328,7 @@ test("expenses uses its own replayed revision even if blur beats the outbox repl
 
 describe("Expense variableSymbol & Bank Movement chip (ADR-0015)", () => {
   test("validates variableSymbol (1-10 digits) and includes it in payload", async () => {
-    const route: Expenses.Route = { _tag: "Expense", ws: WS, id: "new", mode: "edit" };
+    const route: Expenses.Route = { _tag: "ExpenseNew", ws: WS };
     const ctx = ctxFor({ route, locale: "en" });
     let model = Expenses.init(route, ctx).model;
     model = Expenses.update(

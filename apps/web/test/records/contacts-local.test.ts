@@ -108,7 +108,7 @@ const serve = (body: Schema.Json, status = 200) => {
 const submitted = (id: string | null) => {
   const route: Contacts.Route =
     id === null
-      ? { _tag: "Contact", ws: WS, id: "new", mode: "edit" }
+      ? { _tag: "ContactNew", ws: WS }
       : { _tag: "Contact", ws: WS, id: ContactId.make(id), mode: "edit" };
   const ctx = ctxFor({ route, locale: "en" });
   const initial = Contacts.init(route, ctx).model;

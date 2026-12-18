@@ -226,9 +226,19 @@ const arbRoute: fc.Arbitrary<Route> = fc.oneof(
     .map((r): Route => ({ _tag: "Document", ...r })),
   arbSlug.map((ws): Route => ({ _tag: "Templates", ws })),
   fc
+    .record(
+      {
+        ws: arbSlug,
+        tab: fc.constantFrom("template" as const, "schedule" as const),
+        from: arbDocId,
+      },
+      { requiredKeys: ["ws", "tab"] },
+    )
+    .map((r): Route => ({ _tag: "TemplateNew", ...r })),
+  fc
     .record({
       ws: arbSlug,
-      id: fc.oneof(arbTemplateId, fc.constant("new" as const)),
+      id: arbTemplateId,
       tab: fc.constantFrom("template" as const, "schedule" as const, "runs" as const),
     })
     .map((r): Route => ({ _tag: "Template", ...r })),
@@ -247,7 +257,17 @@ const arbRoute: fc.Arbitrary<Route> = fc.oneof(
     .record(
       {
         ws: arbSlug,
-        id: fc.oneof(arbExpenseId, fc.constant("new" as const)),
+        attachment: arbAttachmentId,
+        job: arbSafeToken,
+      },
+      { requiredKeys: ["ws"] },
+    )
+    .map((r): Route => ({ _tag: "ExpenseNew", ...r })),
+  fc
+    .record(
+      {
+        ws: arbSlug,
+        id: arbExpenseId,
         mode: fc.constantFrom("view" as const, "edit" as const),
         attachment: arbAttachmentId,
         job: arbSafeToken,
@@ -284,10 +304,11 @@ const arbRoute: fc.Arbitrary<Route> = fc.oneof(
       { requiredKeys: ["ws"] },
     )
     .map(({ ws, ...query }): Route => ({ _tag: "Contacts", ws, query })),
+  arbSlug.map((ws): Route => ({ _tag: "ContactNew", ws })),
   fc
     .record({
       ws: arbSlug,
-      id: fc.oneof(arbContactId, fc.constant("new" as const)),
+      id: arbContactId,
       mode: fc.constantFrom("view" as const, "edit" as const),
     })
     .map((r): Route => ({ _tag: "Contact", ...r })),
@@ -339,14 +360,17 @@ const sampleRoutesFor = (ws: WorkspaceSlug): ReadonlyArray<Route> => [
   { _tag: "DocumentEdit", ws, id: DocumentId.make(demoId(10)) },
   { _tag: "Document", ws, id: DocumentId.make(demoId(10)), tab: "preview" },
   { _tag: "Templates", ws },
-  { _tag: "Template", ws, id: "new", tab: "template" },
+  { _tag: "TemplateNew", ws, tab: "template" },
+  { _tag: "Template", ws, id: TemplateId.make(demoId(11)), tab: "template" },
   { _tag: "Expenses", ws, query: {} },
   { _tag: "ExpenseCapture", ws },
-  { _tag: "Expense", ws, id: "new", mode: "view" },
+  { _tag: "ExpenseNew", ws },
+  { _tag: "Expense", ws, id: ExpenseId.make(demoId(12)), mode: "view" },
   { _tag: "BankMovements", ws, query: {} },
   { _tag: "BankMovement", ws, id: BankMovementId.make(demoId(15)) },
   { _tag: "Contacts", ws, query: {} },
-  { _tag: "Contact", ws, id: "new", mode: "view" },
+  { _tag: "ContactNew", ws },
+  { _tag: "Contact", ws, id: ContactId.make(demoId(13)), mode: "view" },
   { _tag: "PriceList", ws },
   { _tag: "Reports", ws, report: "revenue", period: "2026" },
   { _tag: "Settings", ws, section: "issuingEntity" },
@@ -378,13 +402,16 @@ const expectedScope = {
   DocumentEdit: "workspace",
   Document: "workspace",
   Templates: "workspace",
+  TemplateNew: "workspace",
   Template: "workspace",
   Expenses: "workspace",
   ExpenseCapture: "workspace",
+  ExpenseNew: "workspace",
   Expense: "workspace",
   BankMovements: "workspace",
   BankMovement: "workspace",
   Contacts: "workspace",
+  ContactNew: "workspace",
   Contact: "workspace",
   PriceList: "workspace",
   Reports: "workspace",

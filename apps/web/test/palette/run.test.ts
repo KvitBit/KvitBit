@@ -150,16 +150,25 @@ describe("palette runners", () => {
     expect(seen[0]?.path).toContain(`/workspaces/${ws.id}/contacts/${contactId}`);
   });
 
-  test("toasts follow the palette copy locale (sk reads cs)", async () => {
-    answering(() => new Response(null, { status: 204 }));
-    const outcome = await run(
-      request({
-        id: "contact.archive",
-        subject: { kind: "contact", id: contactId, archived: false },
-        locale: "sk",
-      }),
-    );
-    expect(outcome._tag === "Done" ? outcome.toast : null).toBe("Kontakt archivován");
+  test("toasts follow all 6 UI locales natively", async () => {
+    for (const [locale, expected] of [
+      ["cs", "Kontakt archivován"],
+      ["en", "Contact archived"],
+      ["pl", "Kontakt zarchiwizowany"],
+      ["sk", "Kontakt archivovaný"],
+      ["uk", "Контакт архівовано"],
+      ["vi", "Đã lưu trữ liên hệ"],
+    ] as const) {
+      answering(() => new Response(null, { status: 204 }));
+      const outcome = await run(
+        request({
+          id: "contact.archive",
+          subject: { kind: "contact", id: contactId, archived: false },
+          locale,
+        }),
+      );
+      expect(outcome._tag === "Done" ? outcome.toast : null).toBe(expected);
+    }
   });
 
   test("a server failure settles into Failed", async () => {

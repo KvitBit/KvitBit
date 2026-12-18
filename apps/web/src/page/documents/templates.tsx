@@ -117,7 +117,11 @@ import {
   todayPrague,
 } from "./shared";
 
-export const Route = Schema.Union([RouteCases.Templates, RouteCases.Template]);
+export const Route = Schema.Union([
+  RouteCases.Templates,
+  RouteCases.TemplateNew,
+  RouteCases.Template,
+]);
 export type Route = typeof Route.Type;
 
 const CopyTable: Copy<
@@ -794,13 +798,13 @@ const emptyLine = (n: number, regime: TaxRegime | undefined): TemplateLineForm =
 });
 
 const sourceDocumentId = (route: Route) =>
-  route._tag === "Template" && route.id === "new"
-    ? Option.fromNullishOr(route.from)
-    : Option.none();
+  route._tag === "TemplateNew" ? Option.fromNullishOr(route.from) : Option.none();
 
 // Recurring creation lands on the schedule tab once the new template exists.
 const tabAfterCreate = (route: Route) =>
-  route._tag === "Template" && route.tab === "schedule" ? "schedule" : "template";
+  (route._tag === "TemplateNew" || route._tag === "Template") && route.tab === "schedule"
+    ? "schedule"
+    : "template";
 
 const loadCommand = (
   workspaceId: WorkspaceId,
@@ -838,7 +842,7 @@ const loadCommand = (
               templates,
               contacts: readContacts(contacts.value.items),
               activeTemplate:
-                route._tag === "Template" && route.id !== "new"
+                route._tag === "Template"
                   ? (Arr.findFirst(templates, (template) => template.id === route.id).pipe(
                       Option.getOrNull,
                     ) ?? null)
@@ -855,7 +859,7 @@ const loadCommand = (
 const RUNS_PAGE_SIZE = 25;
 
 const runsTemplateId = (route: Route) =>
-  route._tag === "Template" && route.id !== "new" ? Option.some(route.id) : Option.none();
+  route._tag === "Template" ? Option.some(route.id) : Option.none();
 
 const loadRunsCommand = (
   workspaceId: WorkspaceId,
@@ -1724,7 +1728,7 @@ const finishRefresh = (
   if (
     ws === null ||
     model.pendingDestination !== null ||
-    (route._tag === "Template" && route.id === "new") ||
+    route._tag === "TemplateNew" ||
     result.outMessage?._tag === "Navigate" ||
     (data._tag === "Failed" && !data.failure.retryable)
   )
@@ -2170,7 +2174,7 @@ export const update: {
 
 const titleImpl = (model: Model, ctx: PageContext): string => {
   const route = model.route;
-  if (route._tag === "Template") {
+  if (route._tag === "Template" || route._tag === "TemplateNew") {
     return model.name || txt(ctx.locale, "newTemplate");
   }
   return txt(ctx.locale, "listTitle");
@@ -2181,15 +2185,15 @@ export const title: {
   (model: Model, ctx: PageContext): string;
 } = Fn.dual(2, titleImpl);
 
-type TemplateRoute = Extract<Route, { readonly _tag: "Template" }>;
+type TemplateDetailRoute = Extract<Route, { readonly _tag: "Template" | "TemplateNew" }>;
 
 const templateTabBar = (
-  route: TemplateRoute,
+  route: TemplateDetailRoute,
   locale: PageContext["locale"],
-  slug: TemplateRoute["ws"],
+  slug: TemplateDetailRoute["ws"],
   runsPage: RunsPage | undefined,
 ): ReadonlyArray<Markup> => {
-  if (route.id === "new") return [];
+  if (route._tag === "TemplateNew") return [];
   const runLabel =
     runsPage === undefined
       ? txt(locale, "tabRuns")
@@ -2220,16 +2224,16 @@ const templateTabBar = (
 };
 
 const templateActiveTab = (
-  route: TemplateRoute,
+  route: TemplateDetailRoute,
   model: Model,
   send: Send<Message>,
   locale: PageContext["locale"],
-  slug: TemplateRoute["ws"],
+  slug: TemplateDetailRoute["ws"],
   loaded: typeof TemplatesData.Type | undefined,
   existing: TemplateViewData | null,
   runsPage: RunsPage | undefined,
 ): Markup => {
-  if (route.id === "new") return renderTemplateForm(send, locale, model, loaded, true);
+  if (route._tag === "TemplateNew") return renderTemplateForm(send, locale, model, loaded, true);
   switch (route.tab) {
     case "schedule":
       if (
@@ -2261,8 +2265,8 @@ const renderTemplateDetailPage = (
 ): Markup => {
   const { locale } = ctx;
   const route = model.route;
-  if (route._tag !== "Template") return renderTemplateList(send, locale, model, workspace, loaded);
-  const isNew = route.id === "new";
+  if (route._tag === "Templates") return renderTemplateList(send, locale, model, workspace, loaded);
+  const isNew = route._tag === "TemplateNew";
   const existing = loaded?.activeTemplate ?? null;
   const runsPage = Remote.dataOf(model.runs);
   const tabBar = templateTabBar(route, locale, workspace.slug, runsPage);
@@ -2295,7 +2299,9 @@ const renderTemplateDetailPage = (
         ]}
       />
       {model.formError !== null && <Banner text={model.formError} tone="error" />}
-      <PendingBadge edits={pendingFor(model.pending, route.id)} {...pendingLabels(locale)} />
+      {route._tag === "Template" && (
+        <PendingBadge edits={pendingFor(model.pending, route.id)} {...pendingLabels(locale)} />
+      )}
       {tabBar}
       <fieldset class="m-0 min-w-0 border-0 p-0" disabled={awaitingFormData(model)}>
         {activeTab}
@@ -2333,8 +2339,7 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup =
 const awaitingFormData = ({ data, route, cacheRefresh }: Model) =>
   (data._tag === "Refreshing" && !cacheRefresh) ||
   (data._tag === "Loading" &&
-    route._tag === "Template" &&
-    (route.id !== "new" || route.from !== undefined));
+    (route._tag === "Template" || (route._tag === "TemplateNew" && route.from !== undefined)));
 
 export const view: {
   (ctx: PageContext, send: Send<Message>): (model: Model) => Markup;
@@ -2448,7 +2453,7 @@ const renderTemplateList = (
         actions={[
           <LinkButton
             label={txt(locale, "newTemplate")}
-            href={href({ _tag: "Template", ws: slug, id: "new", tab: "template" })}
+            href={href({ _tag: "TemplateNew", ws: slug, tab: "template" })}
             variant="primary"
           />,
         ]}
@@ -2473,7 +2478,7 @@ const renderTemplateList = (
           action={
             <LinkButton
               label={txt(locale, "newTemplate")}
-              href={href({ _tag: "Template", ws: slug, id: "new", tab: "template" })}
+              href={href({ _tag: "TemplateNew", ws: slug, tab: "template" })}
               variant="primary"
             />
           }

@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { ReflectedAttributes, unwrapAction } from "@kvitbit/effect-ui-jsx/runtime";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -10,6 +11,7 @@ import {
   keyedElements,
   LikeButton,
   Page,
+  UiSeparatorBinding,
   wrappedText,
 } from "./app";
 import { renderDemo } from "./render";
@@ -18,7 +20,13 @@ test("loads .tsx directly and renders and interacts with Effect UI", async () =>
   expect(_assertPageRequirements).toBeTrue();
   const { html, tracked } = await Effect.runPromise(renderDemo());
   expect(html).toContain("Effect UI + Standard TSX");
-  expect(html).toContain('<style id="demo-theme">.page > span { color: inherit; }</style>');
+  expect(html).toContain(
+    '<style id="demo-theme" media="screen">.page > span { color: inherit; }</style>',
+  );
+  expect(html).toContain(
+    '<object data="/preview/doc.pdf" type="application/pdf" width="320" height="240"><span>PDF fallback</span></object>',
+  );
+  expect(html).toContain('<span data-testid="reserved-props">prop-key:prop-fallback</span>');
   expect(html).toContain('<section aria-label="Favorites">');
   expect(html).toContain("Star (0)");
   expect(html).toContain('<span data-tone="strong">Favorite item</span>');
@@ -49,6 +57,10 @@ test("preserves custom-element properties alongside their reflected attributes",
     },
   ]);
   expect(separators[1]?.attrs).not.toHaveProperty("decorative");
+  expect(Reflect.get(UiSeparatorBinding, ReflectedAttributes)).toEqual({
+    orientation: "orientation",
+    decorative: "decorative",
+  });
 });
 
 test("re-merges JSX key argument back into element and custom-element builders", () => {
@@ -66,7 +78,7 @@ test("registers custom events under their declared case-sensitive names", () => 
   for (const event of ["action", "valueChanged"]) {
     const handler = view.handlers[event];
     if (!Predicate.isFunction(handler)) throw new Error(`Missing callback for ${event}`);
-    expect(handler({})).toMatchObject({ _tag: "ClickedLike" });
+    expect(unwrapAction(handler({}))).toMatchObject({ _tag: "ClickedLike" });
   }
 });
 
