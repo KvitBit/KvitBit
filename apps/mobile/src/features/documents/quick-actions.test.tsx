@@ -21,9 +21,6 @@ import { OverlayProvider } from "../../ui/overlay-view";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
 
 mock.module("expo-router", expoRouterStandIn);
-mock.module("./clipboard", () => ({
-  copyText: () => Promise.resolve(true),
-}));
 
 const { DocumentQuickActions } = await import("./quick-actions");
 
