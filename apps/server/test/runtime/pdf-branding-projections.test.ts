@@ -787,13 +787,9 @@ describe("Phase 3A Round 1 fixes 6–8: PDF, branding, and document/share read p
         expect(replayed.paymentQr).toEqual(issued.paymentQr);
 
         // J3: Rendering frozen historical view (rev 1) uses rev 1's variableSymbol & note, not rev 2's,
-        // and uses workspace default template ("modern_minimal") when ExplicitPdfTemplate is absent!
+        // and uses workspace default template ("modern_minimal") when template is omitted!
         const frozenView = { ...issued, paymentQr: null };
-        yield* renderer.render(
-          frozenView,
-          { template: "classic", language: "cs" },
-          memberCaller.workspaceId,
-        );
+        yield* renderer.render(frozenView, { language: "cs" }, memberCaller.workspaceId);
         const frozenHtml = capturedHtml.at(-1) ?? "";
         expect(frozenHtml).toContain("2612345678");
         expect(frozenHtml).not.toContain("777777");
@@ -1411,7 +1407,7 @@ describe("Phase 3A Round 1 fixes 6–8: PDF, branding, and document/share read p
         expect(bigEurReplay.revision).toBe(bigEurInv.revision);
         expect(bigEurReplay.paymentQr).toBeNull();
 
-        // 3. System caller export default template: restore modern_minimal, render without ExplicitPdfTemplate
+        // 3. System caller export default template: restore modern_minimal, render without template override
         const wsAfterClassic = yield* workspaces.current(memberCaller);
         yield* workspaces.updateSettings(
           memberCaller,
@@ -1443,11 +1439,10 @@ describe("Phase 3A Round 1 fixes 6–8: PDF, branding, and document/share read p
         expect(eurAfterPay.paymentQr?.format).toBe("epc");
         expect(eurAfterPay.paymentQr?.payload).toContain("EUR750.00");
 
-        // Render EUR PDF as System caller (export path, template="classic")
+        // Render EUR PDF as System caller (export path, default workspace template)
         yield* renderer.render(
           { ...eurAfterPay, paymentQr: null },
           {
-            template: "classic",
             language: "en",
           },
         );

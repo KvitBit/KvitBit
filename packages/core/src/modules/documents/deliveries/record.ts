@@ -83,6 +83,8 @@ export const DeliveryRecord = Schema.Struct({
   lastOutcome: Schema.NullOr(Schema.Literals(["not_accepted", "outcome_unknown"])),
   /** Why the delivery failed or was skipped. */
   failure: Schema.NullOr(Schema.String),
+  /** Provider attempted on a retryable/unknown dispatch so retries stay pinned (L-12). */
+  attemptedProvider: Schema.NullOr(Schema.String).pipe(Schema.optional),
   provider: Schema.NullOr(Schema.String),
   providerMessageId: Schema.NullOr(Schema.String),
   createdAt: Schema.String,

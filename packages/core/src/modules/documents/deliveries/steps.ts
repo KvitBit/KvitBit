@@ -139,7 +139,6 @@ export const dispatch = Effect.fn("dispatch")(function* (workspaceId: WorkspaceI
   const bytes = yield* (yield* DocumentDeliveryReads).render(
     row.view,
     {
-      template: row.attachment.template,
       language: row.language,
     },
     workspaceId,
@@ -182,6 +181,7 @@ export const dispatch = Effect.fn("dispatch")(function* (workspaceId: WorkspaceI
           status: "sent",
           attempts,
           failure: null,
+          attemptedProvider: outcome.success.provider,
           provider: outcome.success.provider,
           providerMessageId: outcome.success.providerMessageId,
         };

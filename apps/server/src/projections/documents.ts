@@ -9,9 +9,6 @@
  *   (J3) and `CoreStoreSql` (C3).
  * - Revision-aware reconstruction from audit history (propagating `StoreUnavailable`, never
  *   substituting newer edited fields on read failure).
- * - Explicit template signal (`ExplicitPdfTemplate`) so `DocumentRendererLive` resolves the
- *   workspace default `pdfTemplate` AFTER core authorization (R1a) for Member and Export
- *   callers while honoring explicit overrides and frozen delivery templates.
  * - Canonical PDF cache key including both document revision and workspace revision (core-ports §5.5, W7).
  */
 
@@ -49,7 +46,6 @@ import {
 import { BlobKey, RequestOutcome } from "@kvitbit/domain/ports";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
-import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
 import * as Layer from "effect/Layer";
@@ -132,15 +128,6 @@ export const readLegacyDeliveryInfo = (view: DocumentView): LegacyDeliveryInfo |
   Schema.asserts(LegacyDeliveryInfo, legacy);
   return legacy;
 };
-
-/**
- * Signals whether the caller explicitly specified a `template` override on `Documents.pdf`.
- * Absent or `false` lets `DocumentRendererLive` apply the workspace default `pdfTemplate`
- * after core authorization (R1a), covering Member and Export callers uniformly.
- */
-export class ExplicitPdfTemplate extends Context.Service<ExplicitPdfTemplate, boolean>()(
-  "@kvitbit/server/projections/documents/ExplicitPdfTemplate",
-) {}
 
 const sha256HexSync = (value: string): string =>
   new Bun.CryptoHasher("sha256").update(value).digest("hex");
@@ -698,14 +685,7 @@ const projectDocumentOperations = (
   projectView: ProjectDocumentView,
 ): Pick<
   Documents["Service"],
-  | "preview"
-  | "edit"
-  | "lock"
-  | "unlock"
-  | "previewFinalInvoice"
-  | "previewCorrection"
-  | "get"
-  | "pdf"
+  "preview" | "edit" | "lock" | "unlock" | "previewFinalInvoice" | "previewCorrection" | "get"
 > => ({
   preview: Effect.fn("Documents.preview")((caller, input) =>
     baseDocuments
@@ -735,11 +715,6 @@ const projectDocumentOperations = (
   ),
   get: Effect.fn("Documents.get")((caller, id) =>
     baseDocuments.get(caller, id).pipe(Effect.flatMap((view) => projectView(caller, view))),
-  ),
-  pdf: Effect.fn("Documents.pdf")((caller, id, opts) =>
-    baseDocuments
-      .pdf(caller, id, opts)
-      .pipe(Effect.provideService(ExplicitPdfTemplate, opts?.template !== undefined)),
   ),
 });
 

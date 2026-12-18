@@ -1,10 +1,11 @@
 /**
- * Live `ExchangeRates` port: in-memory cache over `fx_fixings` SQL cache over CNB JSON and text feeds.
+ * Live `ExchangeRates` port: in-memory cache over CNB JSON and text feeds.
+ * Persistent SQL caching lives in core's `FxFixingCacheSql` (`fx_fixings` + `fx_fixing_requests`).
  */
-import { CnbDaily, MemoryCache, SqlCache } from "@kvitbit/adapters/fx";
+import { CnbDaily, MemoryCache } from "@kvitbit/adapters/fx";
 import type { ExchangeRates } from "@kvitbit/domain/ports";
 import * as Layer from "effect/Layer";
-import type * as SqlClient from "effect/sql/SqlClient";
 
-export const ExchangeRatesLive: Layer.Layer<ExchangeRates, never, SqlClient.SqlClient> =
-  MemoryCache.layer.pipe(Layer.provide(SqlCache.layer), Layer.provide(CnbDaily.layerFetch));
+export const ExchangeRatesLive: Layer.Layer<ExchangeRates> = MemoryCache.layer.pipe(
+  Layer.provide(CnbDaily.layerFetch),
+);

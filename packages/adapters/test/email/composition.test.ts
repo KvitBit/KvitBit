@@ -274,6 +274,34 @@ describe("FallbackEmailSender pinning", () => {
     late.pipe(tags, expect).toEqual(["success"]);
     expect(secondary.calls).toEqual(["k1"]);
   });
+
+  test("pinnedProvider routes directly to the persisted provider without consulting in-memory state", async () => {
+    const primary = sequenced("resend", ["ok"]);
+    const secondary = sequenced("smtp", [EmailNotAccepted.make({}), "ok"]);
+    const fallback = makeFallbackEmailSender({
+      primary: primary.sender,
+      secondary: secondary.sender,
+      primaryName: "resend",
+      secondaryName: "smtp",
+    });
+    const refused = await run(
+      fallback.send(message(), {
+        idempotencyKey: "pinned-1",
+        pinnedProvider: "smtp",
+      }),
+    );
+    refused.pipe(tags, expect).toEqual(["EmailOutcomeUnknown"]);
+    expect(primary.calls).toEqual([]);
+    expect(secondary.calls).toEqual(["pinned-1"]);
+    const succeeded = await run(
+      fallback.send(message(), {
+        idempotencyKey: "pinned-1",
+        pinnedProvider: "smtp",
+      }),
+    );
+    expect(succeeded).toEqual(Exit.succeed({ provider: "smtp", providerMessageId: "smtp-id" }));
+    expect(primary.calls).toEqual([]);
+  });
 });
 
 describe("CaptureEmailSender", () => {

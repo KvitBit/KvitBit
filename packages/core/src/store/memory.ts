@@ -363,8 +363,6 @@ const makeMemoryCollection = <A extends Row>(
       write("insert", (state, frame) => insertRow(collection, rows(state), frame, row)),
     update: (next, revision) =>
       write("update", (state, frame) => updateRow(collection, rows(state), frame, next, revision)),
-    overwrite: (next) =>
-      write("overwrite", (state, frame) => overwriteRow(collection, rows(state), frame, next)),
     remove: (workspaceId, id, revision) =>
       write("remove", (state, frame) =>
         removeRow(collection, state, frame, { workspaceId, id }, revision),
@@ -474,17 +472,6 @@ const updateRow = <A extends Row>(
   const found = locate(collection, rows, next.workspaceId, next.id, expectedRevision);
   if (isLocateError(found)) return Effect.fail(found);
   return putRow(collection, rows, frame, { ...next, revision: expectedRevision + 1 }, found);
-};
-
-const overwriteRow = <A extends Row>(
-  collection: MemoryCollection<A>,
-  rows: Map<string, Row>,
-  frame: Frame,
-  next: A,
-): Effect.Effect<A, NotFoundError | UniqueViolation> => {
-  const found = lookup(collection, rows, next.workspaceId, next.id);
-  if (found === undefined) return Effect.fail(notFound(collection, next.id));
-  return putRow(collection, rows, frame, { ...next, revision: found.revision }, found);
 };
 
 const putRow = <A extends Row>(
@@ -617,7 +604,7 @@ const makeMemoryNumbering = ({
   },
 });
 
-const makeMemoryRequestLog = ({ write }: MemoryAccess): CoreStoreShape["requestLog"] => ({
+const makeMemoryRequestLog = ({ read, write }: MemoryAccess): CoreStoreShape["requestLog"] => ({
   claim: (scope, key, now) =>
     write("requestLog.claim", (state, frame): Effect.Effect<Claim> => {
       if (frame.parent !== null) {
@@ -626,6 +613,14 @@ const makeMemoryRequestLog = ({ write }: MemoryAccess): CoreStoreShape["requestL
         );
       }
       return claimKey(state, logKey(scope, key), now);
+    }),
+  lookup: (scope, key, now) =>
+    read((state) => {
+      const existing = state.requestLog.get(logKey(scope, key));
+      if (existing === undefined || isPending(existing) || existing.expiresAt <= now) {
+        return Effect.succeedNone;
+      }
+      return Effect.succeedSome(existing);
     }),
   complete: (entry) => write("requestLog.complete", (state) => completeClaim(state, entry)),
 });

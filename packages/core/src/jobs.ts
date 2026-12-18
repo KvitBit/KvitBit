@@ -14,7 +14,7 @@ import type {
   WebhookId,
   WorkspaceId,
 } from "@kvitbit/domain/contract";
-import { DocumentId, Documents, IsoDate } from "@kvitbit/domain/contract";
+import { DocumentId, Documents, type IsoDate } from "@kvitbit/domain/contract";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
@@ -213,9 +213,6 @@ export const recurringJob = {
 
 // 4. DataExport -------------------------------------------------------------------------------
 
-const allReportDates = { from: IsoDate.make("0000-01-01"), to: IsoDate.make("9999-12-31") };
-const issuedReportDates = { ...allReportDates, field: "issuedOn" } as const;
-
 export const exportJob = {
   /** Builds the reporting CSV tables as `System{DataExport, exportId}`. */
   reportingTables: (workspaceId: WorkspaceId, locale: Locale) =>
@@ -227,13 +224,13 @@ export const exportJob = {
     locale: Locale,
     pages: <Row>(
       table: keyof typeof REPORTING_FILES,
-      read: Effect.Effect<ReadonlyArray<Row>, StoreUnavailable>,
+      read: (ids?: ReadonlyArray<string>) => Effect.Effect<ReadonlyArray<Row>, StoreUnavailable>,
     ) => Stream.Stream<ReadonlyArray<Row>, E, R>,
   ) =>
     Effect.map(ReportsSource, (source) => {
       const file = <Row>(
         table: keyof typeof REPORTING_FILES,
-        read: Effect.Effect<ReadonlyArray<Row>, StoreUnavailable>,
+        read: (ids?: ReadonlyArray<string>) => Effect.Effect<ReadonlyArray<Row>, StoreUnavailable>,
         format: (rows: ReadonlyArray<Row>) => CsvTable,
       ) => ({
         name: REPORTING_FILES[table],
@@ -246,9 +243,17 @@ export const exportJob = {
         ),
       });
       return [
-        file("documents", source.documents(workspaceId, issuedReportDates), documentsTable),
-        file("payments", source.payments(workspaceId, allReportDates), paymentsTable),
-        file("expenses", source.expenses(workspaceId, issuedReportDates), expensesTable),
+        file(
+          "documents",
+          (ids) => source.documents(workspaceId, { field: "issuedOn", ids }),
+          documentsTable,
+        ),
+        file("payments", (ids) => source.payments(workspaceId, { ids }), paymentsTable),
+        file(
+          "expenses",
+          (ids) => source.expenses(workspaceId, { field: "issuedOn", ids }),
+          expensesTable,
+        ),
       ];
     }),
 

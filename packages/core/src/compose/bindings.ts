@@ -97,11 +97,12 @@ export const ExpenseSuppliersLive: Layer.Layer<ExpenseSuppliers, never, Contacts
   Effect.service,
   Effect.map((contacts): typeof ExpenseSuppliers.Service => {
     // The domain ContactView is a placeholder schema; the contacts module returns ContactViewData.
-    const supplier = ({ id, name, ico, dic }: typeof ContactViewSchema.Type) => ({
+    const supplier = ({ id, name, ico, dic, address }: typeof ContactViewSchema.Type) => ({
       contactId: id,
       name,
       ico,
       dic,
+      country: address.country,
     });
     const decodeSupplier = (view: ContactView) =>
       Schema.decodeUnknownEffect(ContactViewSchema)(view).pipe(Effect.orDie, Effect.map(supplier));

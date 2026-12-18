@@ -4,13 +4,13 @@
  * `workspace_id` (rule S7).
  */
 import { WebhooksRepo } from "@kvitbit/core";
-import { WebhookId, WorkspaceId } from "@kvitbit/domain/contract";
+import { WebhookId } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import { asStringArray, decodeStored, toPgArray } from "../codec";
+import { asStringArray, decodeStored, decodeWorkspaceId, toPgArray } from "../codec";
 import { unavailable } from "../errors";
 import { col, type DbRow } from "../table";
 
@@ -37,7 +37,7 @@ const COLUMNS = Arr.join(", ")([
 
 const decodeWebhook = (row: DbRow): WebhookRecord => ({
   id: WebhookId.make(text(row["id"])),
-  workspaceId: WorkspaceId.make(text(row["workspace_id"])),
+  workspaceId: decodeWorkspaceId(row["workspace_id"]),
   name: text(row["name"]),
   url: text(row["url"]),
   secretCiphertext: text(row["secret_ciphertext"]),

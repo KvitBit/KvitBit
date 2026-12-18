@@ -60,10 +60,14 @@ export class PaymentsRepo extends Context.Service<
       through: string,
       limit: number,
     ) => Effect.Effect<ReadonlyArray<PaymentRecord>, StoreUnavailable>;
-    /** Live payments with `from <= paidOn <= to`, both directions (ReportsSource, board #397). */
+    /** Live payments with `from <= paidOn <= to` (open bounds when omitted), both directions. */
     readonly paidBetween: (
       workspaceId: WorkspaceId,
-      range: { readonly from: IsoDate; readonly to: IsoDate },
+      range: {
+        readonly from?: IsoDate | undefined;
+        readonly to?: IsoDate | undefined;
+        readonly ids?: ReadonlyArray<string> | undefined;
+      },
     ) => Effect.Effect<ReadonlyArray<PaymentRecord>, StoreUnavailable>;
   }
 >()("@kvitbit/core/modules/payments/repo/PaymentsRepo") {}
@@ -114,9 +118,18 @@ export const PaymentsRepoMemory: Layer.Layer<PaymentsRepo, never, MemoryTables> 
         Effect.map(
           table.list(workspaceId, {
             where: { removedAt: null },
-            range: { paidOn: { gte: range.from, lte: range.to } },
           }),
-          (rows) => EffectArray.sort(rows, byPaidOn),
+          (rows) =>
+            EffectArray.sort(
+              EffectArray.filter(
+                rows,
+                (row) =>
+                  (range.from === undefined || row.paidOn >= range.from) &&
+                  (range.to === undefined || row.paidOn <= range.to) &&
+                  (range.ids === undefined || range.ids.includes(row.id)),
+              ),
+              byPaidOn,
+            ),
         ),
       ),
     });

@@ -9,6 +9,7 @@ import {
   claimRequest,
   completeRequest,
   lockCounter,
+  lookupRequest,
   peekCounter,
   setCounter,
   tryReserveNumber,
@@ -181,6 +182,28 @@ const transactionOperations = (sql: SqlClient.SqlClient) => {
 
 type RequestLog = CoreStoreShape["requestLog"];
 
+const toLogEntry = (
+  scope: RequestScope,
+  key: RequestKey,
+  raw: {
+    readonly method: string;
+    readonly payloadHash: string;
+    readonly result: unknown;
+    readonly createdAt: string;
+  },
+): RequestLogEntry => {
+  const createdAt = DateTime.makeUnsafe(raw.createdAt);
+  return {
+    scope,
+    key,
+    method: raw.method,
+    fingerprint: raw.payloadHash,
+    result: raw.result,
+    createdAt: DateTime.formatIso(createdAt),
+    expiresAt: createdAt.pipe(DateTime.addDuration(TTL_MS), DateTime.formatIso),
+  };
+};
+
 const claimLoggedRequest = (db: ReturnType<typeof withStoreSql>): RequestLog["claim"] =>
   Effect.fn("claim")(function* (scope, key, now) {
     const outcome = yield* db(claimRequest(adapterScope(scope), key, { now }));
@@ -194,17 +217,13 @@ const claimLoggedRequest = (db: ReturnType<typeof withStoreSql>): RequestLog["cl
       yield* hook.value.check(outcome._tag === "Existing");
     }
     if (outcome._tag === "Claimed") return outcome;
-    const createdAt = DateTime.makeUnsafe(outcome.entry.createdAt);
-    const entry: RequestLogEntry = {
-      scope,
-      key,
-      method: outcome.entry.method,
-      fingerprint: outcome.entry.payloadHash,
-      result: outcome.entry.result,
-      createdAt: DateTime.formatIso(createdAt),
-      expiresAt: createdAt.pipe(DateTime.addDuration(TTL_MS), DateTime.formatIso),
-    };
-    return { _tag: "Existing" as const, entry };
+    return { _tag: "Existing" as const, entry: toLogEntry(scope, key, outcome.entry) };
+  });
+
+const lookupLoggedRequest = (db: ReturnType<typeof withStoreSql>): RequestLog["lookup"] =>
+  Effect.fn("lookup")(function* (scope, key, now) {
+    const found = yield* db(lookupRequest(adapterScope(scope), key, { now }));
+    return Option.map(found, (entry) => toLogEntry(scope, key, entry));
   });
 
 const enrichEncodedView = Effect.fn("enrichEncodedView")(function* (
@@ -257,19 +276,7 @@ const makeCoreStoreSql = Effect.gen(function* () {
 
   const store: CoreStoreShape = {
     transaction,
-    afterCommit: (effect) =>
-      Effect.andThen(
-        requireTransaction("afterCommit"),
-        sql.afterCommit(
-          effect.pipe(
-            Effect.catchCause((cause) =>
-              Cause.hasInterruptsOnly(cause)
-                ? Effect.void
-                : Effect.logError("CoreStore.afterCommit failed", cause),
-            ),
-          ),
-        ),
-      ),
+    afterCommit: makeAfterCommit(sql, requireTransaction),
     counters: {
       lock: (key) => db(lockCounter(key)).pipe(Effect.catchTag("RowNotFound", Effect.die)),
       peek: (key) => db(peekCounter(key)),
@@ -281,42 +288,79 @@ const makeCoreStoreSql = Effect.gen(function* () {
         return db(tryReserveNumber(seriesId === null ? required : { ...required, seriesId }));
       },
     },
-    requestLog: { claim: claimLoggedRequest(db), complete: completeLoggedRequest(sql, db) },
+    requestLog: requestLogOperations(sql, db),
     changes: changeLogSql(sql),
-    audit: {
-      append: (workspaceId, entry) =>
-        Effect.andThen(
-          requireTransaction("audit.append"),
-          unavailable(
-            sql`insert into audit_entries ${sql.insert({
-              id: entry.id,
-              workspace_id: workspaceId,
-              at: entry.at,
-              ...actorColumns(entry.actor),
-              subject_entity: entry.subject.entity,
-              subject_id: entry.subject.id,
-              subject_revision: entry.revision,
-              action: entry.action,
-              changes: encodeJson(entry.changes),
-              reason: entry.reason,
-            })}`,
-          ),
-        ),
-      history: (workspaceId: WorkspaceId, subject) =>
-        sql<DbRow>`select id, ${sql.unsafe(col.instant("at"))}, actor_user_id, actor_channel,
-                actor_client_kind, actor_client_id, actor_client_name, actor_system_job, actor_job,
-                subject_entity, subject_id, subject_revision, action, changes, reason
-              from audit_entries
-              where workspace_id = ${workspaceId} and subject_entity = ${subject.entity}
-                and subject_id = ${subject.id}
-              order by at, id`.pipe(
-          unavailable,
-          Effect.map((rows) => Arr.map(rows, toAuditEntry)),
-        ),
-    },
+    audit: auditOperations(sql, requireTransaction),
   };
   return store;
 });
+
+function makeAfterCommit(
+  sql: SqlClient.SqlClient,
+  requireTransaction: (op: string) => Effect.Effect<void>,
+): CoreStoreShape["afterCommit"] {
+  return (effect) =>
+    Effect.andThen(
+      requireTransaction("afterCommit"),
+      sql.afterCommit(
+        effect.pipe(
+          Effect.catchCause((cause) =>
+            Cause.hasInterruptsOnly(cause)
+              ? Effect.void
+              : Effect.logError("CoreStore.afterCommit failed", cause),
+          ),
+        ),
+      ),
+    );
+}
+
+function requestLogOperations(
+  sql: SqlClient.SqlClient,
+  db: ReturnType<typeof withStoreSql>,
+): CoreStoreShape["requestLog"] {
+  return {
+    claim: claimLoggedRequest(db),
+    lookup: lookupLoggedRequest(db),
+    complete: completeLoggedRequest(sql, db),
+  };
+}
+
+function auditOperations(
+  sql: SqlClient.SqlClient,
+  requireTransaction: (op: string) => Effect.Effect<void>,
+): CoreStoreShape["audit"] {
+  return {
+    append: (workspaceId, entry) =>
+      Effect.andThen(
+        requireTransaction("audit.append"),
+        unavailable(
+          sql`insert into audit_entries ${sql.insert({
+            id: entry.id,
+            workspace_id: workspaceId,
+            at: entry.at,
+            ...actorColumns(entry.actor),
+            subject_entity: entry.subject.entity,
+            subject_id: entry.subject.id,
+            subject_revision: entry.revision,
+            action: entry.action,
+            changes: encodeJson(entry.changes),
+            reason: entry.reason,
+          })}`,
+        ),
+      ),
+    history: (workspaceId: WorkspaceId, subject) =>
+      sql<DbRow>`select id, ${sql.unsafe(col.instant("at"))}, actor_user_id, actor_channel,
+              actor_client_kind, actor_client_id, actor_client_name, actor_system_job, actor_job,
+              subject_entity, subject_id, subject_revision, action, changes, reason
+            from audit_entries
+            where workspace_id = ${workspaceId} and subject_entity = ${subject.entity}
+              and subject_id = ${subject.id}
+            order by at, id`.pipe(
+        unavailable,
+        Effect.map((rows) => Arr.map(rows, toAuditEntry)),
+      ),
+  };
+}
 
 /** The SQL `CoreStore`. */
 export const CoreStoreSql: Layer.Layer<CoreStore, never, SqlClient.SqlClient> = Layer.effect(

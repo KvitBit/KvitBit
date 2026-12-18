@@ -110,7 +110,7 @@ const fixture = Effect.gen(function* () {
         iban: "CZ6508000000192000145399",
         bic: "GIBACZPX",
         currency: CZK,
-        archived: false,
+        archivedAt: null,
         createdAt: AT,
       });
     }),

@@ -88,13 +88,14 @@ export class ExpensesRepo extends Context.Service<
       { readonly row: ExpenseRow; readonly attachments: ReadonlyArray<AttachmentRow> },
       NotFound | StoreUnavailable
     >;
-    /** Live complete Expenses whose `field` falls in [from, to]. */
+    /** Live complete Expenses whose `field` falls in [from, to] (open bounds when omitted). */
     readonly completeIn: (
       workspaceId: WorkspaceId,
       range: {
         readonly field: "issuedOn" | "taxPoint";
-        readonly from: IsoDate;
-        readonly to: IsoDate;
+        readonly from?: IsoDate | undefined;
+        readonly to?: IsoDate | undefined;
+        readonly ids?: ReadonlyArray<string> | undefined;
       },
     ) => Effect.Effect<ReadonlyArray<ExpenseRow>, StoreUnavailable>;
     readonly countIncomplete: (workspaceId: WorkspaceId) => Effect.Effect<number, StoreUnavailable>;
@@ -172,8 +173,13 @@ const withAttachmentCounts = (
 type ExpenseReportRange = Parameters<ExpensesRepo["Service"]["completeIn"]>[1];
 
 const fallsInRange = (row: ExpenseRow, range: ExpenseReportRange) => {
+  if (range.ids !== undefined && !range.ids.includes(row.id)) return false;
   const date = range.field === "issuedOn" ? row.issuedOn : (row.figures?.taxPoint ?? null);
-  return date !== null && date >= range.from && date <= range.to;
+  return (
+    date !== null &&
+    (range.from === undefined || date >= range.from) &&
+    (range.to === undefined || date <= range.to)
+  );
 };
 
 const NON_DIGITS_RE = /\D+/g;

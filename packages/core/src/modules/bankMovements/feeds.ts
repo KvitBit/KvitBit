@@ -146,7 +146,7 @@ export const listFeeds = Effect.fn("BankMovements.listFeeds")(
         const feeds = yield* repo.listFeeds(workspaceId);
         const byAccount = new Map(EffectArray.map(feeds, (f) => [f.bankAccountId, f] as const));
         return yield* Effect.forEach(
-          EffectArray.filter(accounts, (a) => !a.archived),
+          EffectArray.filter(accounts, (a) => a.archivedAt === null),
           (account) => {
             const existing = byAccount.get(account.id);
             return existing === undefined
@@ -256,7 +256,7 @@ export const updateFeed = Effect.fn("BankMovements.updateFeed")(
     return yield* store.transaction(
       Effect.gen(function* () {
         const account = yield* workspaces.lockBankAccount(workspaceId, bankAccountId);
-        if (account.archived && input.enabled === true) {
+        if (account.archivedAt !== null && input.enabled === true) {
           return yield* Conflict.make({
             reason: "illegal_transition",
             detail: "bank_mail_feed.bank_account_archived",
@@ -325,7 +325,7 @@ export const rotateFeed = Effect.fn("BankMovements.rotateFeed")(
     return yield* store.transaction(
       Effect.gen(function* () {
         const account = yield* workspaces.lockBankAccount(workspaceId, bankAccountId);
-        if (account.archived) {
+        if (account.archivedAt !== null) {
           return yield* Conflict.make({
             reason: "illegal_transition",
             detail: "bank_mail_feed.bank_account_archived",

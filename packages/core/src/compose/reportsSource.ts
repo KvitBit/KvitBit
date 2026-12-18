@@ -164,9 +164,8 @@ const toReportExpense = (
           name: e.supplier.name,
           dic: e.supplier.dic,
           country:
-            e.supplier.contactId === null
-              ? (e.supplier.country ?? null)
-              : (countries.get(e.supplier.contactId) ?? null),
+            e.supplier.country ??
+            (e.supplier.contactId === null ? null : (countries.get(e.supplier.contactId) ?? null)),
         },
   category: e.category,
   tags: e.tags,
@@ -365,6 +364,7 @@ export const ReportsSourceLive: Layer.Layer<
           field: range.field,
           from: range.from,
           to: range.to,
+          ids: range.ids,
         }),
         (rows) => toReportDocuments(documentsRepo, workspaceId, rows),
       );
@@ -459,6 +459,7 @@ const makeExpenses = (
       field: range.field,
       from: range.from,
       to: range.to,
+      ids: range.ids,
     });
     const countries = yield* supplierCountries(contactsRepo, workspaceId, rows);
     return EffectArray.map(rows, (e) => toReportExpense(workspaceId, e, countries));

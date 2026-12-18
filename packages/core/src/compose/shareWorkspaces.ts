@@ -18,7 +18,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import { ShareWorkspaces } from "../modules/sharelinks";
-import { WorkspacesRepo } from "../modules/workspaces";
+import { toPublicBranding, WorkspacesRepo } from "../modules/workspaces";
 
 /** The key `WorkspacesLive.setBrandingImage` stores the logo under (live.ts `brandingKey`). */
 const logoKey = (workspaceId: WorkspaceId, sha256: string) =>
@@ -40,12 +40,12 @@ export const ShareWorkspacesLive: Layer.Layer<
         Effect.map(repo.findMembership(workspaceId, userId), Option.isSome),
       ),
       branding: Effect.fn("ShareWorkspaces.branding")((workspaceId) =>
-        Effect.map(workspace(workspaceId), (row) => row.branding),
+        Effect.map(workspace(workspaceId), (row) => toPublicBranding(row.branding)),
       ),
       logo: Effect.fn("ShareWorkspaces.logo")(function* (workspaceId) {
         const ref = (yield* workspace(workspaceId)).branding.logo;
         if (ref === null) return Option.none<FileDownload>();
-        return yield* blobs.get(logoKey(workspaceId, ref.sha256)).pipe(
+        return yield* blobs.get(ref.blobKey ?? logoKey(workspaceId, ref.sha256)).pipe(
           Effect.map((bytes) =>
             Option.some<FileDownload>({
               filename: `logo.${ref.contentType === "image/png" ? "png" : "jpg"}`,

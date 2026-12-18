@@ -18,7 +18,6 @@ import type {
   Caller,
   DocumentKind,
   FileDownload,
-  ImageRef,
   InvitationId,
   InvitationPeek,
   InvitationView,
@@ -80,7 +79,7 @@ import { authorize, authorizeInWorkspace } from "../../policy/Policy";
 import { appendAudit } from "../../shared/audit";
 import { orUnavailable } from "../../shared/errors";
 import { sha256Hex } from "../../shared/hash";
-import { type IdempotencyOptions, withIdempotency } from "../../shared/idempotency";
+import { type IdempotencyOptions, lookupReplay, withIdempotency } from "../../shared/idempotency";
 import { IdGenerator, newId } from "../../shared/ids";
 import { CoreStore } from "../../store/CoreStore";
 import { Alerts } from "../notifications/emit";
@@ -99,6 +98,9 @@ import {
   type SeriesByKind,
   type SettingsPatchFields as SettingsPatch,
   SettingsPatchFields,
+  type StoredImageRef,
+  toPublicBranding,
+  toPublicImageRef,
   type WorkspaceRow,
   type WorkspaceViewFields,
 } from "./model";
@@ -207,12 +209,6 @@ const seriesKindsFor = (regime: TaxRegime): ReadonlyArray<DocumentKind> =>
 
 const brandingKey = (workspaceId: WorkspaceId, image: BrandingImage, sha256: string) =>
   BlobKey.make(`branding/${workspaceId}/${image}/${sha256}`);
-
-/** Internal: the create probe found no committed key, so the registry must be consulted. */
-class RegistryNeeded extends Schema.TaggedError<
-  RegistryNeeded,
-  { readonly brand: unique symbol }
->()("RegistryNeeded", {}) {}
 
 /** W6: generated-slug inserts retried on a concurrent unique violation before giving up. */
 const SLUG_INSERT_ATTEMPTS = 20;
@@ -362,7 +358,7 @@ const accountView = (row: BankAccountRow, workspace: WorkspaceRow): BankAccountV
 
 const activeAccounts = (services: Pick<WorkspaceServices, "repo">, workspaceId: WorkspaceId) =>
   Effect.map(services.repo.listBankAccounts(workspaceId), (all) =>
-    EffectArray.filter(all, (a) => !a.archived),
+    EffectArray.filter(all, (a) => a.archivedAt === null),
   );
 
 const defaultSeries = (views: ReadonlyArray<SeriesView>): SeriesByKind =>
@@ -393,7 +389,7 @@ const workspaceView = Effect.fn("workspaceView")(function* (
     reminderPolicy: row.reminders,
     emailTexts: row.emailTexts ?? null,
     bankAccounts: EffectArray.map(accounts, (a) => accountView(a, row)),
-    branding: row.branding,
+    branding: toPublicBranding(row.branding),
   };
   return WorkspaceView.make(view);
 });
@@ -766,14 +762,10 @@ const resolveWorkspaceRegistry = Effect.fnUntraced(function* (
 ) {
   if (ico === undefined || ico === "") return { _tag: "Create", record: null } as const;
 
-  // C3: replay a committed key before registry I/O. A miss rolls back the claim,
-  // and the lookup runs outside the transaction.
+  // C3: replay a committed key before registry I/O using a read-only lookup.
   if (idempotency.key !== undefined) {
-    const probe = yield* Effect.result(
-      withIdempotency(idempotency, Effect.fail(RegistryNeeded.make({}))),
-    );
-    if (probe._tag === "Success") return { _tag: "Replay", caller: probe.success } as const;
-    if (probe.failure._tag !== "RegistryNeeded") return yield* probe.failure;
+    const replayed = yield* lookupReplay(idempotency);
+    if (Option.isSome(replayed)) return { _tag: "Replay", caller: replayed.value } as const;
   }
   const record = yield* services.registry.lookup(ico, locale);
   return { _tag: "Create", record } as const;
@@ -1441,7 +1433,7 @@ const insertBankAccount = Effect.fnUntraced(function* (
       workspaceId,
       revision: 1,
       ...details,
-      archived: false,
+      archivedAt: null,
       createdAt: now,
     }),
   );
@@ -1484,7 +1476,7 @@ const lockBankAccountForSave = Effect.fnUntraced(function* (
 ) {
   if (id === undefined) return null;
   const account = yield* services.repo.lockBankAccount(workspaceId, id);
-  if (account.archived) return yield* NotFound.make({ entity: "BankAccount", id });
+  if (account.archivedAt !== null) return yield* NotFound.make({ entity: "BankAccount", id });
   // An edit without expectedRevision is stale by definition (rule C2): report the current one.
   if (expectedRevision === undefined || account.revision !== expectedRevision) {
     return yield* Conflict.make({ reason: "revision_changed", currentRevision: account.revision });
@@ -1604,7 +1596,7 @@ const replacementBankAccount = Effect.fnUntraced(function* (
   // Scope the fetch first: a foreign or unknown id is NotFound (R2).
   const candidate = yield* services.repo.getBankAccount(account.workspaceId, replacement);
   if (
-    candidate.archived ||
+    candidate.archivedAt !== null ||
     candidate.id === account.id ||
     candidate.currency !== account.currency
   ) {
@@ -1625,7 +1617,7 @@ const removeBankAccount = Effect.fnUntraced(function* (
     Effect.gen(function* () {
       const workspace = yield* lockBankAccountWorkspace(services, workspaceCaller, workspaceId);
       const account = yield* services.repo.lockBankAccount(workspaceId, id);
-      if (account.archived) return; // idempotent by state (C6)
+      if (account.archivedAt !== null) return; // idempotent by state (C6)
       // A removal without expectedRevision is stale by definition (rule C2): report the current one.
       if (expectedRevision === undefined || account.revision !== expectedRevision) {
         return yield* Conflict.make({
@@ -1651,8 +1643,9 @@ const removeBankAccount = Effect.fnUntraced(function* (
         ...workspace.bankAccountByCurrency,
       };
       if (isDefault && substitute !== undefined) byCurrency[account.currency] = substitute.id;
+      const archivedAt = yield* nowIso;
       yield* storeOnly(
-        services.repo.updateBankAccount({ ...account, archived: true }, account.revision),
+        services.repo.updateBankAccount({ ...account, archivedAt }, account.revision),
       );
       if (Option.isSome(services.feedRevoker)) {
         yield* services.feedRevoker.value.disableForBankAccount(workspaceId, id);
@@ -1717,9 +1710,7 @@ const configureSeries = Effect.fnUntraced(function* (
       const { view, before } = yield* services.series.configure(workspaceId, input, today_1);
       // A repeat with the same configuration changes nothing (C6 full replacement).
       if (before !== null && jsonString(before) === jsonString(view)) return view;
-      // The default series per kind is part of WorkspaceView, so its revision moves.
-      const next = yield* storeOnly(services.repo.updateWorkspace(workspace, workspace.revision));
-      yield* audit(caller, workspaceId, "workspace.series.configure", next.revision, [
+      yield* audit(caller, workspaceId, "workspace.series.configure", workspace.revision, [
         { path: `series.${view.id}`, before, after: view },
       ]);
       return view;
@@ -1808,11 +1799,12 @@ const setBrandingImage = Effect.fnUntraced(function* (
     Schema.is(BlobTooLarge),
     () => Effect.fail(invalid(["file"], "branding.image_too_large")),
   );
-  const fresh: ImageRef = {
+  const fresh: StoredImageRef = {
     contentType,
     bytes: bytes.byteLength,
     sha256,
     updatedAt: yield* nowIso,
+    blobKey: key,
   };
   return yield* services.store.transaction(
     Effect.gen(function* () {
@@ -1822,7 +1814,7 @@ const setBrandingImage = Effect.fnUntraced(function* (
       const previous = row.branding[image];
       // Idempotent by content hash (C6): the same image keeps its ref and the revision.
       if (previous !== null && previous.sha256 === sha256 && previous.contentType === contentType) {
-        return previous;
+        return toPublicImageRef(previous);
       }
       const next = yield* storeOnly(
         services.repo.updateWorkspace(
@@ -1835,7 +1827,7 @@ const setBrandingImage = Effect.fnUntraced(function* (
       ]);
       // Superseded blobs stay: keys are content-addressed, so deleting one here could
       // remove an image a concurrent request just stored again. Housekeeping collects them.
-      return fresh;
+      return toPublicImageRef(fresh);
     }),
   );
 });
@@ -1849,7 +1841,7 @@ const brandingImage = Effect.fnUntraced(function* (
   const ref = row.branding[image];
   if (ref === null) return yield* NotFound.make({ entity: "BrandingImage", id: image });
   const bytes = yield* Effect.catchTag(
-    services.blobs.get(brandingKey(workspaceId, image, ref.sha256)),
+    services.blobs.get(ref.blobKey ?? brandingKey(workspaceId, image, ref.sha256)),
     "BlobMissing",
     () => Effect.fail(NotFound.make({ entity: "BrandingImage", id: image })),
   );
@@ -1968,26 +1960,9 @@ const writeInvitation = Effect.fnUntraced(function* (
     DateTime.formatIso,
   );
   if (Option.isSome(pending)) {
-    // A pending invitation past its expiry is renewed in place with a new epoch.
+    // An expired pending invitation is closed as expired; the re-invite gets a fresh InvitationId.
     const old = pending.value;
-    const sendEpoch = old.sendEpoch + 1;
-    return yield* storeOnly(
-      services.repo.updateInvitation(
-        {
-          ...old,
-          email: address,
-          role,
-          tokenHash: yield* tokenHashOf(services, old.id, sendEpoch),
-          sendEpoch,
-          workflowStartedAt: null,
-          invitedBy: member.userId,
-          createdAt: now,
-          lastSentAt: now,
-          expiresAt,
-        },
-        old.revision,
-      ),
-    );
+    yield* storeOnly(services.repo.updateInvitation({ ...old, status: "expired" }, old.revision));
   }
   const id = yield* newId(InvitationIdSchema.make);
   return yield* storeOnly(

@@ -3,21 +3,25 @@
  * its in-memory implementation on `MemoryTables`.
  */
 
-import type {
-  Conflict,
-  ContactId,
-  ContactRole,
-  NotFound,
-  WorkspaceId,
+import {
+  type Conflict,
+  type ContactId,
+  ContactId as ContactIdSchema,
+  type ContactRole,
+  type NotFound,
+  type WorkspaceId,
+  WorkspaceId as WorkspaceIdSchema,
 } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import type * as Option from "effect/Option";
+import * as Option from "effect/Option";
+import * as Order from "effect/Order";
+import * as Schema from "effect/Schema";
 import * as EffectString from "effect/String";
 import type { StoreUnavailable, UniqueViolation } from "../../store/CoreStore";
-import { defineCollection, MemoryTables } from "../../store/tables";
+import { type Collection, defineCollection, MemoryTables } from "../../store/tables";
 import { foldText } from "./input";
 import type { ContactRow } from "./model";
 import { ContactRowSchema } from "./model";
@@ -46,6 +50,72 @@ export const ContactsTable = defineCollection<ContactRow>({
     },
   ],
 });
+
+const ContactSyncStateSchema = Schema.Struct({
+  id: ContactIdSchema,
+  workspaceId: WorkspaceIdSchema,
+  revision: Schema.Int,
+  remoteHref: Schema.String,
+  remoteEtag: Schema.NullOr(Schema.String),
+  particularsAt: Schema.NullOr(Schema.String),
+  remoteMissingAt: Schema.NullOr(Schema.String),
+  cachedName: Schema.NullOr(Schema.String),
+  cachedStreet: Schema.NullOr(Schema.String),
+  cachedCity: Schema.NullOr(Schema.String),
+  cachedPostalCode: Schema.NullOr(Schema.String),
+  cachedCountry: Schema.NullOr(Schema.String),
+  cachedPhone: Schema.NullOr(Schema.String),
+  cachedNote: Schema.NullOr(Schema.String),
+  updatedAt: Schema.String,
+});
+type ContactSyncStateRow = typeof ContactSyncStateSchema.Type;
+
+const ContactSyncStateTable = defineCollection<ContactSyncStateRow>({
+  name: "contact_sync_state",
+  entity: "Contact",
+  schema: ContactSyncStateSchema,
+  sync: [{ collection: "contacts", entityId: (row) => row.id }],
+});
+
+export interface ContactRemoteRefreshPatch {
+  readonly href: string;
+  readonly etag: string | null;
+  readonly particularsAt: string | null;
+  readonly missingAt: string | null;
+  readonly updatedAt: string;
+  readonly particulars?: Pick<ContactRow, "name" | "address" | "phone" | "note"> | undefined;
+}
+
+const mergeSyncState = (row: ContactRow, sync: Option.Option<ContactSyncStateRow>): ContactRow => {
+  if (Option.isNone(sync) || row.remote === undefined) return row;
+  const s = sync.value;
+  const particulars =
+    s.cachedName === null
+      ? {}
+      : {
+          name: s.cachedName,
+          address: {
+            street: s.cachedStreet,
+            city: s.cachedCity,
+            postalCode: s.cachedPostalCode,
+            country: s.cachedCountry ?? row.address.country,
+          },
+          phone: s.cachedPhone,
+          note: s.cachedNote,
+        };
+  return {
+    ...row,
+    ...particulars,
+    remote: {
+      ...row.remote,
+      href: s.remoteHref,
+      etag: s.remoteEtag,
+      particularsAt: s.particularsAt,
+      missingAt: s.remoteMissingAt,
+    },
+    updatedAt: Order.max(Order.String)(s.updatedAt, row.updatedAt),
+  };
+};
 
 export interface ContactSearch {
   /** Case- and diacritics-insensitive substring of name, IČO, DIČ or a billing email. */
@@ -85,12 +155,23 @@ export class ContactsRepo extends Context.Service<
       expectedRevision: number,
     ) => Effect.Effect<ContactRow, NotFound | Conflict | UniqueViolation | StoreUnavailable>;
     /**
-     * Stores `next` keeping the stored revision (no compare-and-set, no bump): BYO refresh and
-     * missing marks, which are not user edits (carddav-design §4). Lock the row first.
+     * Persists a BYO CardDAV refresh into `contact_sync_state` without bumping `contacts.revision`
+     * (carddav-design §4). Lock the Contact first.
      */
-    readonly overwrite: (
-      next: ContactRow,
-    ) => Effect.Effect<ContactRow, NotFound | UniqueViolation | StoreUnavailable>;
+    readonly applyRemoteRefresh: (
+      workspaceId: WorkspaceId,
+      id: ContactId,
+      patch: ContactRemoteRefreshPatch,
+    ) => Effect.Effect<ContactRow, NotFound | StoreUnavailable>;
+    /**
+     * Marks a remote card missing in `contact_sync_state` without bumping `contacts.revision`.
+     * Preserves an earlier `missingAt` timestamp.
+     */
+    readonly markRemoteMissing: (
+      workspaceId: WorkspaceId,
+      id: ContactId,
+      at: string,
+    ) => Effect.Effect<void, NotFound | StoreUnavailable>;
     /** The anchor of one remote card, archived or not. */
     readonly findByRemoteUid: (
       workspaceId: WorkspaceId,
@@ -134,6 +215,46 @@ const matchesSearch = (row: ContactRow, query: ContactSearch, folded: string): b
   (query.role === undefined || row.roles.includes(query.role)) &&
   (folded === "" || matchesText(row, folded));
 
+const compareByNameThenId = (a: ContactRow, b: ContactRow): number => {
+  if (a.name < b.name) return -1;
+  if (a.name > b.name) return 1;
+  if (a.id < b.id) return -1;
+  if (a.id > b.id) return 1;
+  return 0;
+};
+
+const isAfterCursor = (
+  row: ContactRow,
+  after: readonly [name: string, id: string] | undefined,
+): boolean =>
+  after === undefined || row.name > after[0] || (row.name === after[0] && row.id > after[1]);
+
+const nextSyncStateRow = (
+  current: ContactRow,
+  existing: Option.Option<ContactSyncStateRow>,
+  patch: ContactRemoteRefreshPatch,
+): ContactSyncStateRow => {
+  const prev = Option.getOrUndefined(existing);
+  const p = patch.particulars;
+  return {
+    id: current.id,
+    workspaceId: current.workspaceId,
+    revision: prev?.revision ?? 1,
+    remoteHref: patch.href,
+    remoteEtag: patch.etag,
+    particularsAt: patch.particularsAt,
+    remoteMissingAt: patch.missingAt,
+    cachedName: p !== undefined ? p.name : (prev?.cachedName ?? null),
+    cachedStreet: p !== undefined ? p.address.street : (prev?.cachedStreet ?? null),
+    cachedCity: p !== undefined ? p.address.city : (prev?.cachedCity ?? null),
+    cachedPostalCode: p !== undefined ? p.address.postalCode : (prev?.cachedPostalCode ?? null),
+    cachedCountry: p !== undefined ? p.address.country : (prev?.cachedCountry ?? null),
+    cachedPhone: p !== undefined ? p.phone : (prev?.cachedPhone ?? null),
+    cachedNote: p !== undefined ? p.note : (prev?.cachedNote ?? null),
+    updatedAt: patch.updatedAt,
+  };
+};
+
 /** `(uid, id)` of the rows anchoring cards of `bookId`, limited to `uids` when given. */
 const anchorEntries = (
   rows: ReadonlyArray<ContactRow>,
@@ -151,23 +272,38 @@ const anchorEntries = (
 export const ContactsRepoMemory: Layer.Layer<ContactsRepo, never, MemoryTables> = Layer.effect(
   ContactsRepo,
   Effect.gen(function* () {
-    const table = (yield* MemoryTables).collection(ContactsTable);
+    const tables = yield* MemoryTables;
+    const table = tables.collection(ContactsTable);
+    const syncTable = tables.collection(ContactSyncStateTable);
+    const hydrate = hydrateContact(syncTable);
+    const hydrateOption = hydrateContactOption(syncTable);
     return {
-      get: Effect.fn("ContactsRepo.get")((workspaceId, id) => table.get(workspaceId, id)),
+      get: Effect.fn("ContactsRepo.get")((workspaceId, id) =>
+        Effect.flatMap(table.get(workspaceId, id), hydrate),
+      ),
       getForUpdate: Effect.fn("ContactsRepo.getForUpdate")((workspaceId, id, expectedRevision) =>
-        table.getForUpdate(workspaceId, id, expectedRevision),
+        Effect.flatMap(table.getForUpdate(workspaceId, id, expectedRevision), hydrate),
       ),
-      lock: Effect.fn("ContactsRepo.lock")((workspaceId, id) => table.lock(workspaceId, id)),
+      lock: Effect.fn("ContactsRepo.lock")((workspaceId, id) =>
+        Effect.flatMap(table.lock(workspaceId, id), hydrate),
+      ),
       findActiveByIco: Effect.fn("contacts.activeByIco")((workspaceId, ico) =>
-        table.findUnique(CONTACTS_ACTIVE_ICO_UNIQUE, [ico], workspaceId),
+        Effect.flatMap(
+          table.findUnique(CONTACTS_ACTIVE_ICO_UNIQUE, [ico], workspaceId),
+          hydrateOption,
+        ),
       ),
-      insert: Effect.fn("ContactsRepo.insert")((row) => table.insert(row)),
+      insert: insertMemoryContact(table, syncTable),
       update: Effect.fn("ContactsRepo.update")((next, expectedRevision) =>
-        table.update(next, expectedRevision),
+        Effect.flatMap(table.update(next, expectedRevision), hydrate),
       ),
-      overwrite: Effect.fn("ContactsRepo.overwrite")((next) => table.overwrite(next)),
+      applyRemoteRefresh: applyMemoryRefresh(table, syncTable),
+      markRemoteMissing: markMemoryMissing(table, syncTable),
       findByRemoteUid: Effect.fn("ContactsRepo.findByRemoteUid")((workspaceId, bookId, uid) =>
-        table.findUnique(CONTACTS_REMOTE_UID_UNIQUE, [bookId, uid], workspaceId),
+        Effect.flatMap(
+          table.findUnique(CONTACTS_REMOTE_UID_UNIQUE, [bookId, uid], workspaceId),
+          hydrateOption,
+        ),
       ),
       anchorsOf: Effect.fn("ContactsRepo.anchorsOf")((workspaceId, bookId, uids) =>
         Effect.map(table.list(workspaceId), (rows) => anchorEntries(rows, bookId, uids)),
@@ -180,23 +316,112 @@ export const ContactsRepoMemory: Layer.Layer<ContactsRepo, never, MemoryTables> 
       hasAnchors: Effect.fn("ContactsRepo.hasAnchors")((workspaceId, bookId) =>
         Effect.map(table.list(workspaceId), (rows) => anchorEntries(rows, bookId).length > 0),
       ),
-      search: Effect.fn("ContactsRepo.search")((workspaceId, query) =>
-        Effect.map(
-          table.list(
-            workspaceId,
-            query.after === undefined
-              ? { where: { archivedAt: null }, orderBy: ["name"] }
-              : { where: { archivedAt: null }, orderBy: ["name"], after: query.after },
-          ),
-          (rows) => {
-            const folded = query.text === undefined ? "" : foldText(query.text);
-            return EffectArray.filter(rows, (row) => matchesSearch(row, query, folded)).slice(
-              0,
-              query.limit,
-            );
-          },
-        ),
-      ),
+      search: searchMemoryContacts(table, syncTable),
     };
   }),
 );
+
+type SyncCollection = Collection<ContactSyncStateRow>;
+type ContactsCollection = Collection<ContactRow>;
+
+function hydrateContact(syncTable: SyncCollection) {
+  return (row: ContactRow) =>
+    row.remote === undefined
+      ? Effect.succeed(row)
+      : Effect.map(syncTable.find(row.workspaceId, row.id), (s) => mergeSyncState(row, s));
+}
+
+function hydrateContactOption(syncTable: SyncCollection) {
+  return (opt: Option.Option<ContactRow>) =>
+    Option.isNone(opt)
+      ? Effect.succeed(Option.none<ContactRow>())
+      : Effect.asSome(hydrateContact(syncTable)(opt.value));
+}
+
+function writeContactSyncState(syncTable: SyncCollection) {
+  return Effect.fnUntraced(function* (current: ContactRow, patch: ContactRemoteRefreshPatch) {
+    const existing = yield* syncTable.find(current.workspaceId, current.id);
+    const nextRow = nextSyncStateRow(current, existing, patch);
+    if (Option.isSome(existing)) {
+      const saved = yield* syncTable.update(nextRow, existing.value.revision).pipe(
+        Effect.catchTags({
+          NotFound: Effect.die,
+          Conflict: Effect.die,
+          UniqueViolation: Effect.die,
+        }),
+      );
+      return mergeSyncState(current, Option.some(saved));
+    }
+    const saved = yield* syncTable
+      .insert(nextRow)
+      .pipe(Effect.catchTag("UniqueViolation", (e) => Effect.die(e)));
+    return mergeSyncState(current, Option.some(saved));
+  });
+}
+
+function filterContactsPage(
+  hydrated: ReadonlyArray<ContactRow>,
+  query: ContactSearch,
+): ReadonlyArray<ContactRow> {
+  const folded = query.text === undefined ? "" : foldText(query.text);
+  const sorted = hydrated.slice().sort(compareByNameThenId);
+  return EffectArray.filter(
+    sorted,
+    (row) => isAfterCursor(row, query.after) && matchesSearch(row, query, folded),
+  ).slice(0, query.limit);
+}
+
+function searchMemoryContacts(table: ContactsCollection, syncTable: SyncCollection) {
+  return Effect.fn("ContactsRepo.search")((workspaceId: WorkspaceId, query: ContactSearch) =>
+    Effect.flatMap(table.list(workspaceId, { where: { archivedAt: null } }), (rows) =>
+      Effect.map(Effect.forEach(rows, hydrateContact(syncTable), { concurrency: 1 }), (hydrated) =>
+        filterContactsPage(hydrated, query),
+      ),
+    ),
+  );
+}
+
+function applyMemoryRefresh(table: ContactsCollection, syncTable: SyncCollection) {
+  return Effect.fn("ContactsRepo.applyRemoteRefresh")(function* (
+    workspaceId: WorkspaceId,
+    id: ContactId,
+    patch: ContactRemoteRefreshPatch,
+  ) {
+    const current = yield* table.lock(workspaceId, id);
+    if (current.remote === undefined) return current;
+    return yield* writeContactSyncState(syncTable)(current, patch);
+  });
+}
+
+function markMemoryMissing(table: ContactsCollection, syncTable: SyncCollection) {
+  return Effect.fn("ContactsRepo.markRemoteMissing")(function* (
+    workspaceId: WorkspaceId,
+    id: ContactId,
+    at: string,
+  ) {
+    const current = yield* Effect.flatMap(table.lock(workspaceId, id), hydrateContact(syncTable));
+    if (current.remote === undefined) return;
+    yield* writeContactSyncState(syncTable)(current, {
+      href: current.remote.href,
+      etag: current.remote.etag,
+      particularsAt: current.remote.particularsAt,
+      missingAt: current.remote.missingAt ?? at,
+      updatedAt: current.updatedAt,
+    });
+  });
+}
+
+function insertMemoryContact(table: ContactsCollection, syncTable: SyncCollection) {
+  return Effect.fn("ContactsRepo.insert")(function* (row: ContactRow) {
+    const inserted = yield* table.insert(row);
+    if (inserted.remote === undefined) return inserted;
+    yield* writeContactSyncState(syncTable)(inserted, {
+      href: inserted.remote.href,
+      etag: inserted.remote.etag,
+      particularsAt: inserted.remote.particularsAt,
+      missingAt: inserted.remote.missingAt,
+      updatedAt: inserted.updatedAt,
+    });
+    return inserted;
+  });
+}

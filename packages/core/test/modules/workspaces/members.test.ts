@@ -343,9 +343,21 @@ describe("invitations", () => {
         const invitations = yield* as(s.admin)(ws.invitations(s.admin));
         expect(EffectArray.map(invitations, (i) => i.status)).toEqual(["expired"]);
         const renewed = yield* as(s.admin)(ws.invite(s.admin, "outsider@example.cz", "member"));
-        expect(renewed).toMatchObject({ id: invitation.id, status: "pending" });
-        const renewalAttempts = yield* sent();
-        expect(EffectArray.map(renewalAttempts, (x) => x.epoch)).toEqual([0, 1, 2]);
+        expect(renewed.id).not.toBe(invitation.id);
+        expect(renewed).toMatchObject({ status: "pending" });
+        const allSent = yield* Ref.get(capture.sent);
+        expect(
+          EffectArray.map(
+            EffectArray.filter(allSent, (x) => x.invitationId === invitation.id),
+            (x) => x.epoch,
+          ),
+        ).toEqual([0, 1]);
+        expect(
+          EffectArray.map(
+            EffectArray.filter(allSent, (x) => x.invitationId === renewed.id),
+            (x) => x.epoch,
+          ),
+        ).toEqual([0]);
         const third = yield* lastToken;
         yield* as(accountOf(OUTSIDER))(ws.acceptInvitation(accountOf(OUTSIDER), third));
         const members = yield* as(s.admin)(ws.members(s.admin));

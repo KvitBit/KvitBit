@@ -1,6 +1,6 @@
 /**
- * `AddressBooksRepo` over `address_books` and `ContactsBackendRepo` over the
- * `workspaces.contacts_backend`/`address_book_id` columns (carddav-design §1, §8).
+ * `AddressBooksRepo` over `address_books` + `address_book_health_states`, and
+ * `ContactsBackendRepo` over `workspace_contacts_backend` (carddav-design §1, §8).
  */
 import { AddressBooksModule, AddressBooksRepo, ContactsBackendRepo } from "@kvitbit/core";
 import * as Arr from "effect/Array";
@@ -9,11 +9,110 @@ import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 import { decodeStored } from "../codec";
 import { unavailable } from "../errors";
-import { col, decodeEach, makeTable, type TableSpec } from "../table";
+import { col, type DbRow, makeTable, type TableSpec } from "../table";
 
 type AddressBookRow = AddressBooksModule.AddressBookRow;
 
 const decodeRow = decodeStored(AddressBooksModule.AddressBookRowSchema);
+
+interface HealthStateDbRow {
+  readonly address_book_id: string;
+  readonly health: string;
+  readonly outage_id: string | null;
+  readonly unstable_since: string | null;
+  readonly consecutive_failures: number;
+  readonly probe_attempt: number;
+  readonly last_probe_at: string | null;
+  readonly next_probe_at: string | null;
+}
+
+const decodeBooks: TableSpec<AddressBookRow>["decode"] = Effect.fn("AddressBooksRepo.decode")(
+  function* (rows: ReadonlyArray<DbRow>) {
+    if (!Arr.isReadonlyArrayNonEmpty(rows)) return [];
+    const sql = yield* SqlClient.SqlClient;
+    const ids = Arr.map(rows, (row) => String(row["id"]));
+    const healthRows = yield* sql<HealthStateDbRow>`
+      select
+        address_book_id::text as address_book_id,
+        health,
+        outage_id,
+        to_char(unstable_since AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as unstable_since,
+        consecutive_failures,
+        probe_attempt,
+        to_char(last_probe_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as last_probe_at,
+        to_char(next_probe_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as next_probe_at
+      from address_book_health_states
+      where address_book_id in ${sql.in(ids)}
+    `;
+    const byId = new Map<string, HealthStateDbRow>();
+    for (const h of healthRows) byId.set(h.address_book_id, h);
+    return Arr.map(rows, (row) => {
+      const h = byId.get(String(row["id"]));
+      return decodeRow(
+        h === undefined
+          ? row
+          : {
+              ...row,
+              health: h.health,
+              outageId: h.outage_id,
+              unstableSince: h.unstable_since,
+              consecutiveFailures: Number(h.consecutive_failures),
+              probeAttempt: Number(h.probe_attempt),
+              lastProbeAt: h.last_probe_at,
+              nextProbeAt: h.next_probe_at,
+            },
+      );
+    });
+  },
+);
+
+const syncHealthState: NonNullable<TableSpec<AddressBookRow>["writeChildren"]> = Effect.fn(
+  "AddressBooksRepo.writeChildren",
+)(function* (row) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`
+    insert into address_book_health_states (
+      workspace_id, address_book_id, health, outage_id, unstable_since,
+      consecutive_failures, probe_attempt, last_probe_at, next_probe_at, updated_at
+    )
+    values (
+      ${row.workspaceId}, ${row.id}::uuid, ${row.health}::address_book_health, ${row.outageId},
+      ${row.unstableSince}::timestamptz, ${row.consecutiveFailures},
+      ${row.probeAttempt}, ${row.lastProbeAt}::timestamptz, ${row.nextProbeAt}::timestamptz, now()
+    )
+    on conflict (workspace_id, address_book_id) do update set
+      health = excluded.health,
+      outage_id = excluded.outage_id,
+      unstable_since = excluded.unstable_since,
+      consecutive_failures = excluded.consecutive_failures,
+      probe_attempt = excluded.probe_attempt,
+      last_probe_at = excluded.last_probe_at,
+      next_probe_at = excluded.next_probe_at,
+      updated_at = now()
+  `;
+});
+
+const BOOK_SELECT = Arr.join(
+  [
+    "b.id::text as id",
+    `b.workspace_id::text as "workspaceId"`,
+    "b.revision",
+    "b.name",
+    "b.kind",
+    "b.url",
+    `b.auth_ciphertext as "authCiphertext"`,
+    "b.health",
+    `b.outage_id as "outageId"`,
+    col.instant("b.unstable_since", "unstableSince"),
+    `b.consecutive_failures as "consecutiveFailures"`,
+    `b.probe_attempt as "probeAttempt"`,
+    col.instant("b.last_probe_at", "lastProbeAt"),
+    col.instant("b.next_probe_at", "nextProbeAt"),
+    col.instant("b.created_at", "createdAt"),
+    col.instant("b.updated_at", "updatedAt"),
+  ],
+  ", ",
+);
 
 const spec: TableSpec<AddressBookRow> = {
   table: "address_books",
@@ -41,7 +140,7 @@ const spec: TableSpec<AddressBookRow> = {
     ],
     ", ",
   ),
-  decode: decodeEach(decodeRow),
+  decode: decodeBooks,
   encode: (row) => ({
     id: row.id,
     workspace_id: row.workspaceId,
@@ -59,6 +158,7 @@ const spec: TableSpec<AddressBookRow> = {
     created_at: row.createdAt,
     updated_at: row.updatedAt,
   }),
+  writeChildren: syncHealthState,
 };
 
 export const AddressBooksRepoSql: Layer.Layer<AddressBooksRepo, never, SqlClient.SqlClient> =
@@ -73,20 +173,51 @@ export const AddressBooksRepoSql: Layer.Layer<AddressBooksRepo, never, SqlClient
         getForUpdate: table.getForUpdate,
         insert: table.insert,
         update: table.update,
-        // No unique constraint other than the key covers columns an overwrite changes.
-        overwrite: Effect.fn("AddressBooksRepo.overwrite")((next) =>
-          table.overwrite(next).pipe(Effect.catchTag("UniqueViolation", (e) => Effect.die(e))),
+        writeHealth: Effect.fn("AddressBooksRepo.writeHealth")((workspaceId, id, patch) =>
+          unavailable(
+            sql`
+              insert into address_book_health_states (
+                workspace_id, address_book_id, health, outage_id, unstable_since,
+                consecutive_failures, probe_attempt, last_probe_at, next_probe_at, updated_at
+              )
+              select
+                workspace_id, id, ${patch.health}::address_book_health, ${patch.outageId},
+                ${patch.unstableSince}::timestamptz, ${patch.consecutiveFailures},
+                ${patch.probeAttempt}, ${patch.lastProbeAt}::timestamptz,
+                ${patch.nextProbeAt}::timestamptz, now()
+              from address_books
+              where workspace_id = ${workspaceId} and id = ${id}::uuid
+              on conflict (workspace_id, address_book_id) do update set
+                health = excluded.health,
+                outage_id = excluded.outage_id,
+                unstable_since = excluded.unstable_since,
+                consecutive_failures = excluded.consecutive_failures,
+                probe_attempt = excluded.probe_attempt,
+                last_probe_at = excluded.last_probe_at,
+                next_probe_at = excluded.next_probe_at,
+                updated_at = now()
+            `,
+          ).pipe(Effect.asVoid),
         ),
         remove: table.remove,
         list: Effect.fn("AddressBooksRepo.list")((workspaceId) =>
           table.select(workspaceId, undefined, sql`order by name collate "C", id`),
         ),
-        listDue: Effect.fn("AddressBooksRepo.listDue")((now) =>
-          table.selectGlobal(
-            sql`next_probe_at <= ${now}::timestamptz`,
-            sql`order by next_probe_at, id`,
-          ),
-        ),
+        listDue: Effect.fn("AddressBooksRepo.listDue")(function* (now) {
+          const rows = yield* unavailable(
+            sql<DbRow>`
+              select ${sql.unsafe(BOOK_SELECT)}
+              from address_books b
+              left join address_book_health_states h
+                on h.workspace_id = b.workspace_id and h.address_book_id = b.id
+              where coalesce(h.next_probe_at, b.next_probe_at) <= ${now}::timestamptz
+              order by coalesce(h.next_probe_at, b.next_probe_at), b.id
+            `,
+          );
+          return yield* unavailable(
+            decodeBooks(rows).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+          );
+        }),
       });
     }),
   );
@@ -103,7 +234,7 @@ export const ContactsBackendRepoSql: Layer.Layer<ContactsBackendRepo, never, Sql
           unavailable(
             sql<{ backend: string; address_book_id: string | null }>`
               select contacts_backend as backend, address_book_id::text as address_book_id
-              from workspaces where id = ${workspaceId}`,
+              from workspace_contacts_backend where workspace_id = ${workspaceId}`,
           ).pipe(
             Effect.map(([row]) =>
               row?.backend === "byo" && row.address_book_id !== null
@@ -112,13 +243,22 @@ export const ContactsBackendRepoSql: Layer.Layer<ContactsBackendRepo, never, Sql
             ),
           ),
         ),
-        // Leaves `revision` and `updated_at`: the setting is not a Workspace edit.
+        // Dedicated bookkeeping table: never mutates `workspaces`.
         set: Effect.fn("ContactsBackendRepo.set")((workspaceId, setting) =>
           unavailable(
-            sql`update workspaces
-              set contacts_backend = ${setting.backend},
-                address_book_id = ${setting.backend === "byo" ? setting.addressBookId : null}
-              where id = ${workspaceId}`,
+            sql`insert into workspace_contacts_backend (
+                workspace_id, contacts_backend, address_book_id, updated_at
+              )
+              values (
+                ${workspaceId},
+                ${setting.backend},
+                ${setting.backend === "byo" ? setting.addressBookId : null}::uuid,
+                now()
+              )
+              on conflict (workspace_id) do update set
+                contacts_backend = excluded.contacts_backend,
+                address_book_id = excluded.address_book_id,
+                updated_at = now()`,
           ).pipe(Effect.asVoid),
         ),
       });

@@ -20,6 +20,10 @@ export interface FallbackOptions {
    * the caller's retry window.
    */
   readonly deliveredRetention?: Duration.Input;
+  /** Provider name matching `primary` for durable `pinnedProvider` routing (L-12). */
+  readonly primaryName?: string;
+  /** Provider name matching `secondary` for durable `pinnedProvider` routing (L-12). */
+  readonly secondaryName?: string;
 }
 
 type Provider = "primary" | "secondary";
@@ -36,36 +40,53 @@ interface Holder {
   readonly at: number;
 }
 
+export type FallbackSendOptions = Parameters<EmailSenderService["send"]>[1] & {
+  /** Durable provider pin persisted on the delivery outbox row (`deliveries.attempted_provider`). */
+  readonly pinnedProvider?: string | undefined;
+};
+
+const resolvePinned = (
+  pinnedProvider: string | undefined,
+  primaryName: string,
+  secondaryName: string,
+): Provider | undefined => {
+  if (pinnedProvider === undefined) return undefined;
+  if (pinnedProvider === "primary" || pinnedProvider === primaryName) return "primary";
+  if (pinnedProvider === "secondary" || pinnedProvider === secondaryName) return "secondary";
+  return undefined;
+};
+
 /**
  * Sends through `primary` and fails over to `secondary`, with the same idempotency key, only
  * when `primary` certainly did not take the message (EmailNotAccepted). EmailOutcomeUnknown
  * and EmailRejected pass through.
  *
- * Once a provider may hold a key (an unknown outcome, an interrupted send, or an accepted
- * send), every later send with that key goes to that provider only, and its EmailNotAccepted
- * is reported as EmailOutcomeUnknown: the retry was refused, but the earlier attempt may still
- * have been delivered, so failing over (by this sender or its caller) is not safe. Sends with
- * the same key run one at a time, so an overlapping send sees the first one's outcome.
- *
- * Limitation: this state lives in the process's memory. A retry in another process or after a
- * restart starts again from `primary`; durable routing needs the delivery record to store the
- * provider.
+ * When the caller passes `pinnedProvider` (persisted on `deliveries.attempted_provider`), the
+ * send routes directly to that provider without consulting process-local memory. Otherwise,
+ * process-local pinning keeps retries on the provider that may hold the message.
  */
+export interface FallbackEmailSenderService extends EmailSenderService {
+  readonly send: (
+    message: OutboundEmail,
+    opts: FallbackSendOptions,
+  ) => ReturnType<EmailSenderService["send"]>;
+}
+
 export function makeFallbackEmailSender({
   primary,
   secondary,
   deliveredRetention = Duration.days(7),
+  primaryName = "resend",
+  secondaryName = "smtp",
 }: FallbackOptions & {
   readonly primary: EmailSenderService;
   readonly secondary: EmailSenderService;
-}): EmailSenderService {
+}): FallbackEmailSenderService {
   const { holderFor, record } = makeHolderStore(deliveredRetention);
   const serialized = makeKeyLocks();
 
-  type Opts = Parameters<EmailSenderService["send"]>[1];
-
   /** One send to `provider`, recording what its outcome says about where the message is. */
-  const attempt = (provider: Provider, message: OutboundEmail, opts: Opts) =>
+  const attempt = (provider: Provider, message: OutboundEmail, opts: FallbackSendOptions) =>
     (provider === "primary" ? primary : secondary).send(message, opts).pipe(
       Effect.onExit((exit) =>
         Effect.flatMap(Clock.currentTimeMillis, (at) =>
@@ -81,37 +102,43 @@ export function makeFallbackEmailSender({
   const stillUnknown = (cause: EmailNotAccepted) =>
     EmailOutcomeUnknown.make({ cause: { retryRefused: cause, earlierAttemptMayHaveSent: true } });
 
-  return EmailSender.of({
-    send: Effect.fn("FallbackEmailSender.send")((message: OutboundEmail, opts: Opts) =>
-      serialized(
-        opts.idempotencyKey,
-        Effect.suspend(() => {
-          const held = holderFor(opts.idempotencyKey);
-          if (held !== undefined) {
-            return attempt(held.provider, message, opts).pipe(
-              Effect.catchTag("EmailNotAccepted", (error) => error.pipe(stillUnknown, Effect.fail)),
-              // Whatever made this send unknown, the caller will retry it: keep the key on its
-              // provider with no expiry, replacing an expiring `delivered` entry.
-              Effect.tapErrorTag("EmailOutcomeUnknown", () =>
-                Clock.currentTimeMillis.pipe(
-                  Effect.flatMap((at) =>
-                    Effect.sync(() =>
-                      record(opts.idempotencyKey, {
-                        provider: held.provider,
-                        state: "unknown",
-                        at,
-                      }),
-                    ),
-                  ),
-                ),
-              ),
-            );
-          }
-          return attempt("primary", message, opts).pipe(
-            Effect.catchTag("EmailNotAccepted", () => attempt("secondary", message, opts)),
-          );
-        }),
+  const sendPinned = (provider: Provider, message: OutboundEmail, opts: FallbackSendOptions) =>
+    attempt(provider, message, opts).pipe(
+      Effect.catchTag("EmailNotAccepted", (error) => error.pipe(stillUnknown, Effect.fail)),
+      Effect.tapErrorTag("EmailOutcomeUnknown", () =>
+        Clock.currentTimeMillis.pipe(
+          Effect.flatMap((at) =>
+            Effect.sync(() =>
+              record(opts.idempotencyKey, {
+                provider,
+                state: "unknown",
+                at,
+              }),
+            ),
+          ),
+        ),
       ),
+    );
+
+  return EmailSender.of({
+    send: Effect.fn("FallbackEmailSender.send")(
+      (message: OutboundEmail, opts: FallbackSendOptions) =>
+        serialized(
+          opts.idempotencyKey,
+          Effect.suspend(() => {
+            const pinned = resolvePinned(opts.pinnedProvider, primaryName, secondaryName);
+            if (pinned !== undefined) {
+              return sendPinned(pinned, message, opts);
+            }
+            const held = holderFor(opts.idempotencyKey);
+            if (held !== undefined) {
+              return sendPinned(held.provider, message, opts);
+            }
+            return attempt("primary", message, opts).pipe(
+              Effect.catchTag("EmailNotAccepted", () => attempt("secondary", message, opts)),
+            );
+          }),
+        ),
     ),
   });
 }

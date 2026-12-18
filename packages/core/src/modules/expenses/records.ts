@@ -48,10 +48,11 @@ export interface ExpenseRecord {
 
 export interface ExpenseRange {
   readonly field: "issuedOn" | "taxPoint";
-  /** Inclusive. */
-  readonly from: IsoDate;
-  /** Inclusive. */
-  readonly to: IsoDate;
+  /** Inclusive when supplied. */
+  readonly from?: IsoDate | undefined;
+  /** Inclusive when supplied. */
+  readonly to?: IsoDate | undefined;
+  readonly ids?: ReadonlyArray<string> | undefined;
 }
 
 export class ExpenseRecords extends Context.Service<

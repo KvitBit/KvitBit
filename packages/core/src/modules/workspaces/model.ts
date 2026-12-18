@@ -23,6 +23,7 @@ import {
   WorkspaceId,
   WorkspaceSlug,
 } from "@kvitbit/domain/contract";
+import { BlobKey } from "@kvitbit/domain/ports";
 import * as Schema from "effect/Schema";
 
 // Values ------------------------------------------------------------------------------------
@@ -77,13 +78,33 @@ export const ReminderSchedule = Schema.Struct({
 });
 export type ReminderSchedule = typeof ReminderSchedule.Type;
 
+/** Stored branding image reference: keeps `blobKey` alongside the public `ImageRef` fields. */
+export const StoredImageRef = Schema.Struct({
+  ...ImageRef.fields,
+  blobKey: Schema.optional(BlobKey),
+});
+export type StoredImageRef = typeof StoredImageRef.Type;
+
+export const toPublicImageRef = (ref: StoredImageRef): ImageRef => ({
+  sha256: ref.sha256,
+  contentType: ref.contentType,
+  bytes: ref.bytes,
+  updatedAt: ref.updatedAt,
+});
+
+export const toPublicBranding = (branding: Branding): Branding => ({
+  ...branding,
+  logo: branding.logo === null ? null : toPublicImageRef(branding.logo),
+  stamp: branding.stamp === null ? null : toPublicImageRef(branding.stamp),
+});
+
 export const Branding = Schema.Struct({
   pdfTemplate: PdfTemplate,
   accentColor: Hex,
   footerText: Schema.NullOr(Schema.String),
   theme: Schema.NullOr(ThemeSource),
-  logo: Schema.NullOr(ImageRef),
-  stamp: Schema.NullOr(ImageRef),
+  logo: Schema.NullOr(StoredImageRef),
+  stamp: Schema.NullOr(StoredImageRef),
 });
 export type Branding = typeof Branding.Type;
 
@@ -185,7 +206,7 @@ export const BankAccountRow = Schema.Struct({
   iban: Schema.String,
   bic: Schema.NullOr(Schema.String),
   currency: CurrencyCode,
-  archived: Schema.Boolean,
+  archivedAt: Schema.NullOr(Schema.String),
   createdAt: Schema.String,
 });
 export type BankAccountRow = typeof BankAccountRow.Type;

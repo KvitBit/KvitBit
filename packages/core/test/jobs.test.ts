@@ -439,7 +439,7 @@ describe("CoreJobs System-caller entry points (#894)", () => {
         const job = yield* reports.startExport(ownerCaller);
         const tables = yield* exportJob.reportingTables(workspaceId, "cs");
         const files = yield* exportJob.reportingFiles(workspaceId, "cs", (_table, read) =>
-          Stream.fromEffect(store.transaction(read)),
+          Stream.fromEffect(store.transaction(read())),
         );
         const expected = yield* Effect.forEach(
           tables,

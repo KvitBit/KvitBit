@@ -46,6 +46,8 @@ export const expenses = pgTable(
     supplierCountry: text("supplier_country"),
     supplierDocumentNumber: text("supplier_document_number"),
     variableSymbol: text("variable_symbol"),
+    /** Digits-only variable symbol (or fallback supplier document number), leading zeros stripped. */
+    variableSymbolNormalized: text("variable_symbol_normalized"),
     issuedOn: isoDate("issued_on"),
     taxableSupplyOn: isoDate("taxable_supply_on"),
     dueOn: isoDate("due_on"),
@@ -86,6 +88,9 @@ export const expenses = pgTable(
     index("expenses_workspace_variable_symbol_idx")
       .on(t.workspaceId, t.variableSymbol)
       .where(sql`${t.variableSymbol} is not null and ${t.removedAt} is null`),
+    index("expenses_workspace_vs_normalized_idx")
+      .on(t.workspaceId, t.variableSymbolNormalized)
+      .where(sql`${t.variableSymbolNormalized} is not null and ${t.removedAt} is null`),
     foreignKey({
       name: "expenses_contact_fk",
       columns: [t.workspaceId, t.contactId],

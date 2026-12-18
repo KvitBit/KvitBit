@@ -71,6 +71,10 @@ export const requestLog = pgTable(
     workspaceId: uuid("workspace_id").references(() => workspaces.id, { onDelete: "cascade" }),
     userId: text("user_id").references(() => user.id, { onDelete: "cascade" }),
     requestKey: text("request_key").notNull(),
+    /** Explicit claim lifecycle state (`'pending' | 'completed'`); replaces empty-method sentinels. */
+    status: text("status").notNull().default("completed"),
+    /** Top-level Postgres transaction id owning a `'pending'` claim (`txid_current()`). */
+    claimTxid: bigint("claim_txid", { mode: "number" }),
     method: text("method").notNull(),
     payloadHash: text("payload_hash").notNull(),
     result: jsonb("result").notNull(),
@@ -85,6 +89,7 @@ export const requestLog = pgTable(
       .where(sql`${t.workspaceId} is null`),
     index("request_log_created_at_idx").on(t.createdAt),
     check("request_log_one_scope", sql`num_nonnulls(${t.workspaceId}, ${t.userId}) >= 1`),
+    check("request_log_status_values", sql`${t.status} in ('pending', 'completed')`),
   ],
 );
 

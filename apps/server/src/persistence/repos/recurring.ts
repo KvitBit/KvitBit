@@ -1,4 +1,4 @@
-/** `RecurringRepo` over `templates`, `template_lines`, `schedules`, and `schedule_runs`. */
+/** `RecurringRepo` over `templates`, `schedules`, and `schedule_runs` (`templates.body` JSONB is authoritative). */
 
 import { RecurringRepo } from "@kvitbit/core";
 import {
@@ -11,20 +11,12 @@ import {
   TemplateInput as TemplateInputSchema,
 } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
-import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import {
-  decodeStored,
-  decodeWorkspaceId,
-  encodeJson,
-  encodeStored,
-  formatNullableDecimal,
-  parseJson,
-} from "../codec";
+import { decodeStored, decodeWorkspaceId, encodeJson, encodeStored, parseJson } from "../codec";
 import { col, type DbRow, decodeEach, makeTable, type TableSpec } from "../table";
 
 const readNullableText = decodeStored(Schema.NullOr(Schema.String));
@@ -91,29 +83,6 @@ const templateSpec: TableSpec<TemplateRow> = {
     archived_at: row.archivedAt,
     created_at: row.createdAt,
     updated_at: row.updatedAt,
-  }),
-  writeChildren: Effect.fn("writeChildren")(function* (row, mode) {
-    const sql = yield* SqlClient.SqlClient;
-    if (mode === "update") {
-      yield* sql`
-          delete from template_lines
-          where workspace_id = ${row.workspaceId} and template_id = ${row.id}
-        `;
-    }
-    if (!Arr.isReadonlyArrayNonEmpty(row.input.lines)) return;
-    const lineRows = Arr.map(row.input.lines, (line, idx) => ({
-      id: SecureRandom.uuidV4Unsafe(),
-      workspace_id: row.workspaceId,
-      template_id: row.id,
-      position: idx,
-      price_list_item_id: line.item ?? null,
-      description: line.description ?? null,
-      quantity: formatNullableDecimal(line.quantity ?? null),
-      unit: line.unit ?? null,
-      unit_price: formatNullableDecimal(line.unitPrice ?? null),
-      vat: line.vat ?? null,
-    }));
-    yield* sql`insert into template_lines ${sql.insert(lineRows)}`;
   }),
 };
 

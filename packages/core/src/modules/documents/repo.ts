@@ -148,11 +148,12 @@ export class DocumentsRepo extends Context.Service<
   }
 >()("@kvitbit/core/modules/documents/repo/DocumentsRepo") {}
 
-/** `DocumentsRepo.reportable` range; `from` and `to` inclusive. */
+/** `DocumentsRepo.reportable` range; `from` and `to` inclusive when supplied. */
 export interface ReportableRange {
   readonly field: "issuedOn" | "taxPoint";
-  readonly from: IsoDate;
-  readonly to: IsoDate;
+  readonly from?: IsoDate | undefined;
+  readonly to?: IsoDate | undefined;
+  readonly ids?: ReadonlyArray<string> | undefined;
 }
 
 /** The tax point a report files a document under; null for a Proforma (not a tax document). */
@@ -207,22 +208,21 @@ const searchDocuments = (table: Collection<DocumentRecord>) =>
       }),
   );
 
+const matchesReportRange = (row: DocumentRecord, range: ReportableRange): boolean => {
+  if (range.ids !== undefined && !range.ids.includes(row.id)) return false;
+  const date = range.field === "issuedOn" ? row.issuedOn : reportTaxPoint(row);
+  return (
+    date !== null &&
+    (range.from === undefined || range.from <= date) &&
+    (range.to === undefined || date <= range.to)
+  );
+};
+
 const reportableDocuments = (table: Collection<DocumentRecord>) =>
   Effect.fn("DocumentsRepo.reportable")((workspaceId: WorkspaceId, range: ReportableRange) =>
-    range.field === "issuedOn"
-      ? table.list(workspaceId, {
-          whereIn: { status: ["issued", "cancelled"] },
-          range: { issuedOn: { gte: range.from, lte: range.to } },
-        })
-      : // SQL: coalesce(taxable_supply_on, issued_on) between from and to, kind <> 'proforma'.
-        Effect.map(
-          table.list(workspaceId, { whereIn: { status: ["issued", "cancelled"] } }),
-          (rows) =>
-            EffectArray.filter(rows, (row) => {
-              const point = reportTaxPoint(row);
-              return point !== null && range.from <= point && point <= range.to;
-            }),
-        ),
+    Effect.map(table.list(workspaceId, { whereIn: { status: ["issued", "cancelled"] } }), (rows) =>
+      EffectArray.filter(rows, (row) => matchesReportRange(row, range)),
+    ),
   );
 
 const NON_DIGITS_RE = /\D+/g;

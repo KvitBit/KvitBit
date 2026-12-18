@@ -14,7 +14,12 @@ export {
   makeCaptureEmailSender,
 } from "./capture";
 export { CONSOLE_PROVIDER, layerConsole, makeConsoleEmailSender } from "./console";
-export { type FallbackOptions, makeFallbackEmailSender } from "./fallback";
+export {
+  type FallbackEmailSenderService,
+  type FallbackOptions,
+  type FallbackSendOptions,
+  makeFallbackEmailSender,
+} from "./fallback";
 export {
   classifyResendStatus,
   classifyResendTransport,

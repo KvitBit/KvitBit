@@ -10,8 +10,8 @@
  *                 `checkMembershipChange` (R1c, R3; invite, setRole and leave authorize
  *                 through it, not a preceding `authorize`).
  * - src/store/    `CoreStore` port (transaction + savepoints, afterCommit, counters, reservations,
- *                 request log, audit), `allocateNumber`/`reserveNumber` (S3), the in-memory store
- *                 and `MemoryTables` (tables.ts: row conventions every repository follows).
+ *                 request log, audit), the in-memory store and `MemoryTables` (tables.ts: row
+ *                 conventions every repository follows).
  * - src/shared/   `withIdempotency` (C3), `checkRevision` (C2), `appendAudit` (C5),
  *                 `orUnavailable` (port failure -> Unavailable), override resolvers
  *                 (`resolveDocumentDefaults`, `resolveReminders`), `IdGenerator`, `RequestOutcome`.

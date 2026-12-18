@@ -17,9 +17,8 @@ import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import { decodeWorkspaceId, formatDecimal, parseDecimal, StoredUuid, toPgDate } from "../codec";
+import { decodeWorkspaceId, formatDecimal, parseDecimal, StoredUuid } from "../codec";
 import { col, decodeEach, makeTable, type TableSpec } from "../table";
-import { selectReportRows } from "./reportArchivePages";
 
 type PaymentRecord = Effect.Success<ReturnType<PaymentsRepo["Service"]["get"]>>;
 
@@ -146,14 +145,13 @@ export const PaymentsRepoSql: Layer.Layer<PaymentsRepo, never, SqlClient.SqlClie
             sql`order by payments.created_at desc, id desc limit ${limit}`,
           ),
       ),
-      paidBetween: Effect.fn("PaymentsRepo.paidBetween")((workspaceId, range) =>
-        selectReportRows(
-          sql,
-          "payments",
-          sql`removed_at is null and paid_on >= ${toPgDate(range.from)} and paid_on <= ${toPgDate(range.to)}`,
-          (where) => table.select(workspaceId, where, sql`order by paid_on asc, id asc`),
-        ),
-      ),
+      paidBetween: Effect.fn("PaymentsRepo.paidBetween")((workspaceId, range) => {
+        const filters = [sql`removed_at is null`];
+        if (range.from !== undefined) filters.push(sql`paid_on >= ${range.from}`);
+        if (range.to !== undefined) filters.push(sql`paid_on <= ${range.to}`);
+        if (range.ids !== undefined) filters.push(sql`id = any(${range.ids}::uuid[])`);
+        return table.select(workspaceId, sql.and(filters), sql`order by paid_on asc, id asc`);
+      }),
     });
   }),
 );

@@ -17,7 +17,6 @@ import type {
 } from "@kvitbit/domain/contract";
 import {
   ExportId as ExportIdSchema,
-  IsoDate,
   NotFound as NotFoundError,
   UserId as UserIdSchema,
   WorkspaceId as WorkspaceIdSchema,
@@ -208,8 +207,6 @@ export interface ExportFile {
   readonly bytes: Stream.Stream<Uint8Array>;
 }
 
-const ALL_TIME = { from: IsoDate.make("0000-01-01"), to: IsoDate.make("9999-12-31") };
-
 /**
  * Archive paths of `reportingTables`. They are reporting views (issued and cancelled documents,
  * live payments, complete Expenses), NOT the tables: the canonical full-table CSVs of 7.2
@@ -321,15 +318,9 @@ export const ExportJobsLive: Layer.Layer<
       reportingTables: Effect.fn("ExportJobs.reportingTables")((workspaceId, locale) =>
         store.transaction(
           Effect.gen(function* () {
-            const documents = yield* source.documents(workspaceId, {
-              ...ALL_TIME,
-              field: "issuedOn",
-            });
-            const payments = yield* source.payments(workspaceId, ALL_TIME);
-            const expenses = yield* source.expenses(workspaceId, {
-              ...ALL_TIME,
-              field: "issuedOn",
-            });
+            const documents = yield* source.documents(workspaceId, { field: "issuedOn" });
+            const payments = yield* source.payments(workspaceId, {});
+            const expenses = yield* source.expenses(workspaceId, { field: "issuedOn" });
             return [
               csv(REPORTING_FILES.documents, documentsTable(documents), locale),
               csv(REPORTING_FILES.payments, paymentsTable(payments), locale),

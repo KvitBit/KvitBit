@@ -141,7 +141,8 @@ export class DocumentIssuers extends Context.Service<
 // Renderer ----------------------------------------------------------------------------------
 
 export interface RenderOptions {
-  readonly template: PdfTemplate;
+  /** Omit to use the Workspace's default PDF template. */
+  readonly template?: PdfTemplate | undefined;
   readonly language: Locale;
 }
 

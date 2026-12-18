@@ -551,3 +551,87 @@ describe("review round 1 regressions", () => {
     }
   });
 });
+
+describe("persistence bookkeeping and alignment migration (WS-02A)", () => {
+  const ws = "0190a000-0000-7000-8000-0000000002a0";
+
+  beforeAll(async () => {
+    await client.exec(`
+      insert into auth."user" (id, name, email) values ('u-ws02a', 'Former', 'former@example.test');
+      insert into workspaces (id, slug, name) values ('${ws}', 'ws02a', 'WS02A');
+      insert into memberships (workspace_id, user_id, role, removed_at)
+        values ('${ws}', 'u-ws02a', 'member', now());
+    `);
+    await client.query(
+      `insert into sync_watermarks (workspace_id, seq, view_seq) values ($1, 0, 10)
+       on conflict (workspace_id) do update set view_seq = 10`,
+      [ws],
+    );
+  });
+
+  test("number_reservations_document_fk is deferrable initially deferred", async () => {
+    const [fk] = await rows<{ condeferrable: boolean; condeferred: boolean }>(
+      `select condeferrable, condeferred from pg_constraint
+       where conname = 'number_reservations_document_fk'`,
+    );
+    expect(fk).toEqual({ condeferrable: true, condeferred: true });
+  });
+
+  test("soft-deleted memberships do not trigger view invalidations on user profile or preference updates", async () => {
+    await client.query(`update auth."user" set name = 'Renamed' where id = 'u-ws02a'`);
+    await client.query(
+      `insert into notification_preferences (user_id, topic, channel, enabled)
+       values ('u-ws02a', 'document.delivery_failed', 'email', false)`,
+    );
+    const [wm] = await rows<{ view_seq: string }>(
+      "select view_seq::text as view_seq from sync_watermarks where workspace_id = $1",
+      [ws],
+    );
+    expect(Number(wm?.view_seq)).toBe(10);
+  });
+
+  test("request_log status defaults to completed and rejects invalid values", async () => {
+    await client.query(
+      `insert into request_log (workspace_id, request_key, method, payload_hash, result)
+       values ($1, 'k-default', 'M', 'h', 'null'::jsonb)`,
+      [ws],
+    );
+    const [row] = await rows<{ status: string }>(
+      `select status from request_log where workspace_id = $1 and request_key = 'k-default'`,
+      [ws],
+    );
+    expect(row?.status).toBe("completed");
+    await expect(
+      client.query(
+        `insert into request_log (workspace_id, request_key, status, method, payload_hash, result)
+         values ($1, 'k-bad', 'invalid', 'M', 'h', 'null'::jsonb)`,
+        [ws],
+      ),
+    ).rejects.toThrow("request_log_status_values");
+  });
+
+  test("bank_accounts rejects rows without IBAN and bookkeeping tables exist", async () => {
+    await expect(
+      client.query(
+        `insert into bank_accounts (id, workspace_id, currency, account_number, bank_code)
+         values (gen_random_uuid(), $1, 'CZK', '123', '0800')`,
+        [ws],
+      ),
+    ).rejects.toThrow("bank_accounts_iban_not_null");
+    const tables = Arr.map(
+      await rows<{ table_name: string }>(
+        `select table_name from information_schema.tables
+         where table_schema = 'public' and table_type = 'BASE TABLE'`,
+      ),
+      (r) => r.table_name,
+    );
+    for (const name of [
+      "address_book_health_states",
+      "contact_sync_state",
+      "workspace_contacts_backend",
+      "workspace_default_bank_accounts",
+    ]) {
+      expect(tables).toContain(name);
+    }
+  });
+});

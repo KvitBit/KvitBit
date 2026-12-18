@@ -83,7 +83,7 @@ export const WorkspaceSnapshotsLive: Layer.Layer<
       get: Effect.fn("WorkspaceSnapshots.get")(function* (workspaceId, asOf) {
         const row = yield* repo.getWorkspace(workspaceId);
         const value = yield* repo.listBankAccounts(workspaceId);
-        const accounts = EffectArray.filter(value, (a) => !a.archived);
+        const accounts = EffectArray.filter(value, (a) => a.archivedAt === null);
         const configuredSeries = yield* series.list(workspaceId, asOf);
         const seriesByKind = Fn.pipe(
           configuredSeries,
@@ -126,7 +126,7 @@ export const WorkspaceSnapshotsLive: Layer.Layer<
       bankAccount: Effect.fn("WorkspaceSnapshots.bankAccount")(function* (workspaceId, id) {
         const account = yield* repo.getBankAccount(workspaceId, id);
         const row = yield* repo.getWorkspace(workspaceId);
-        if (account.archived) {
+        if (account.archivedAt !== null) {
           return yield* NotFound.make({ entity: "BankAccount", id });
         }
         return {

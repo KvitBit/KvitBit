@@ -56,7 +56,6 @@ import {
   type DeliveryBrandingSnapshot,
   type DeliveryRenderSnapshot,
   documentPdfCacheKey,
-  ExplicitPdfTemplate,
   readDeliverySnapshot,
   readLegacyDeliveryInfo,
   resolveDocumentFieldsAtRevision,
@@ -815,15 +814,11 @@ const prepareDocumentRender = Effect.fnUntraced(function* (
   }
   const workspaceId = knownWorkspaceId ?? (yield* resolveWorkspaceId(services.sql, view.id));
   const snapshot = readDeliverySnapshot(view);
-  const explicitOpt = yield* Effect.serviceOption(ExplicitPdfTemplate);
-  const isExplicit = Option.getOrElse(explicitOpt, () => false);
   const workspace = yield* getRenderWorkspace(services.workspaces, workspaceId);
   const template =
     snapshot !== undefined
       ? snapshot.template
-      : isExplicit || options.template !== "classic" || workspace === undefined
-        ? options.template
-        : workspace.branding.pdfTemplate;
+      : (options.template ?? workspace?.branding.pdfTemplate ?? "classic");
   return { workspaceId, snapshot, workspace, template };
 });
 

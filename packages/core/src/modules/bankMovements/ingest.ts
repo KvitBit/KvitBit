@@ -633,7 +633,7 @@ const ingestForFeed = Effect.fn("ingestForFeed")(function* (
   const account = yield* workspaces
     .getBankAccount(feed.workspaceId, feed.bankAccountId)
     .pipe(Effect.catchTag("NotFound", () => Effect.succeed(null)));
-  if (!feed.enabled || account === null || account.archived) {
+  if (!feed.enabled || account === null || account.archivedAt !== null) {
     return yield* recordDisabledFeed(feed, envelope);
   }
   const auth = evaluateInboundAuth({

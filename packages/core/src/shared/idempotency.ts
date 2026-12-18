@@ -39,6 +39,50 @@ export interface IdempotencyOptions<A, P> {
 const fingerprintOf = <P>(method: string, encodedPayload: P) =>
   sha256Hex(canonicalJson([method, encodedPayload]));
 
+const decodeReplayEntry = Effect.fnUntraced(function* <A>(
+  entry: { readonly method: string; readonly fingerprint: string; readonly result: unknown },
+  expected: {
+    readonly method: string;
+    readonly fingerprint: string;
+    readonly resultJson: Schema.Codec<A, unknown>;
+  },
+) {
+  if (entry.method !== expected.method || entry.fingerprint !== expected.fingerprint) {
+    return yield* Conflict.make({ reason: "idempotency_mismatch" });
+  }
+  // A stored result that no longer decodes is a bug, never a miss.
+  const replayed = yield* Schema.decodeUnknownEffect(expected.resultJson)(entry.result).pipe(
+    Effect.orDie,
+  );
+  const outcome = yield* Effect.serviceOption(RequestOutcome);
+  if (Option.isSome(outcome)) yield* outcome.value.markReplayed;
+  return replayed;
+});
+
+/**
+ * Read-only check for a committed live replay entry before performing side-effect-free external
+ * I/O (such as a registry lookup). Opens no write transaction and leaves no claim behind.
+ */
+export const lookupReplay = Effect.fnUntraced(function* <A, P>(options: IdempotencyOptions<A, P>) {
+  const key = options.key;
+  if (key === undefined) return Option.none<A>();
+  const store = yield* CoreStore;
+  const encodedPayload = yield* Schema.encodeUnknownEffect(
+    Schema.toCodecJson(options.payload.schema),
+  )(options.payload.value).pipe(Effect.orDie);
+  const fingerprint = yield* fingerprintOf(options.method, encodedPayload);
+  const now = yield* Clock.currentTimeMillis;
+  const nowIso = DateTime.formatIso(DateTime.makeUnsafe(now));
+  const found = yield* store.requestLog.lookup(options.scope, key, nowIso);
+  if (Option.isNone(found)) return Option.none<A>();
+  const replayed = yield* decodeReplayEntry(found.value, {
+    method: options.method,
+    fingerprint,
+    resultJson: Schema.toCodecJson(options.result),
+  });
+  return Option.some(replayed);
+});
+
 /**
  * Runs `body` in one transaction with its request-log row, claiming the key first so a
  * concurrent duplicate waits and then replays instead of running the mutation again. A live
@@ -80,17 +124,11 @@ export const withIdempotency: {
         const nowIso = DateTime.formatIso(DateTime.makeUnsafe(now));
         const claim = yield* store.requestLog.claim(options.scope, key, nowIso);
         if (claim._tag === "Existing") {
-          const entry = claim.entry;
-          if (entry.method !== options.method || entry.fingerprint !== fingerprint) {
-            return yield* Conflict.make({ reason: "idempotency_mismatch" });
-          }
-          // A stored result that no longer decodes is a bug, never a miss.
-          const replayed = yield* Schema.decodeUnknownEffect(resultJson)(entry.result).pipe(
-            Effect.orDie,
-          );
-          const outcome = yield* Effect.serviceOption(RequestOutcome);
-          if (Option.isSome(outcome)) yield* outcome.value.markReplayed;
-          return replayed;
+          return yield* decodeReplayEntry(claim.entry, {
+            method: options.method,
+            fingerprint,
+            resultJson,
+          });
         }
         const result = yield* body;
         const encoded = yield* Schema.encodeUnknownEffect(resultJson)(result).pipe(Effect.orDie);

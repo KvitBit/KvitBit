@@ -29,7 +29,6 @@ import {
   type StoreUnavailable,
   type UniqueViolation,
 } from "../../store/CoreStore";
-import { reserveNumber } from "../../store/numbering";
 import { DEFAULT_PER_KIND, NumberingSeriesRepo, type SeriesRow } from "./repo";
 
 /** Default patterns per kind (user-flows step 5). */
@@ -453,13 +452,13 @@ const makeAllocate = (
 const makeOverride = (store: CoreStoreShape): NumberingSeriesShape["override"] =>
   Effect.fn("override")(function* (input) {
     const number = yield* Effect.fromResult(Numbering.checkManualNumber(input.number));
-    const reserved = yield* reserveNumber({
+    const reserved = yield* store.reservations.tryReserve({
       workspaceId: input.workspaceId,
       kind: input.kind,
       number,
       seriesId: null,
       documentId: input.documentId,
-    }).pipe(Effect.provideService(CoreStore, store));
+    });
     if (!reserved) return yield* Conflict.make({ reason: "duplicate" });
     return number;
   });
