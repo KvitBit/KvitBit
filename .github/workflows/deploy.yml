@@ -840,7 +840,9 @@ jobs:
 
   notify-mobile:
     needs: deploy
-    if: github.ref == 'refs/heads/main' && needs.deploy.outputs.source-sha != '' && !inputs.rollback && !inputs.adopt_active && !inputs.dry_run && !inputs.bootstrap_foundation && !inputs.bootstrap_feedback_secret && !inputs.bootstrap_altcha_secret && !inputs.bootstrap_resend_secret && !inputs.bootstrap_turbo_cache_secret && !inputs.bootstrap_mobile_signing_key_secret
+    # Explicit always() && !cancelled() && needs.deploy.result == 'success' is required because
+    # GitHub Actions' implicit success() skips jobs whose transitive ancestor (stage-mobile-ota) was skipped.
+    if: always() && !cancelled() && needs.deploy.result == 'success' && github.ref == 'refs/heads/main' && needs.deploy.outputs.source-sha != '' && !inputs.rollback && !inputs.adopt_active && !inputs.dry_run && !inputs.bootstrap_foundation && !inputs.bootstrap_feedback_secret && !inputs.bootstrap_altcha_secret && !inputs.bootstrap_resend_secret && !inputs.bootstrap_turbo_cache_secret && !inputs.bootstrap_mobile_signing_key_secret
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
