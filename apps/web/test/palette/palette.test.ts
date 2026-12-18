@@ -12,7 +12,7 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 
 import type { Failure } from "../../src/app/api";
-import { refreshable } from "../../src/app/pages.etsx";
+import { refreshable } from "../../src/app/pages";
 import {
   loadPalette,
   preferencesPatch,
@@ -34,7 +34,7 @@ import { Message, type Model } from "../../src/app/root";
 import { BrowserRoutes, href } from "../../src/app/routing";
 import type { SessionState } from "../../src/app/session";
 import { demoId } from "../../src/demo/shell";
-import { init, Navigate, update } from "../../src/main.etsx";
+import { init, Navigate, update } from "../../src/main";
 import { mockWire } from "../public/wire";
 import { anonymous, DEMO_WORKSPACE, signedIn, testRunApi, WS } from "../support";
 

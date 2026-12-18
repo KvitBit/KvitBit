@@ -10,9 +10,9 @@
   ],
   "scripts": {
     "lint": "bun scripts/turbo-run.ts lint //#lint:root && bun run check:cycles && bun run check:ts-directives",
-    "lint:root": "biome check --error-on-warnings biome.jsonc crapload.config.json crapload-crap-baseline.json issue-pool.config.ts knip.ts package.json tsconfig.base.json tsconfig.effect.json turbo.json formal scripts lint && bun scripts/biome-etsx.mjs check formal scripts lint",
-    "format": "biome format --write . && bun scripts/biome-etsx.mjs format --write .",
-    "format:check": "biome format . && bun scripts/biome-etsx.mjs format .",
+    "lint:root": "biome check --error-on-warnings biome.jsonc crapload.config.json crapload-crap-baseline.json issue-pool.config.ts knip.ts package.json tsconfig.base.json tsconfig.effect.json turbo.json formal scripts lint",
+    "format": "biome format --write .",
+    "format:check": "biome format .",
     "typecheck": "bun scripts/turbo-run.ts typecheck //#typecheck:formal //#typecheck:scripts //#typecheck:e2e",
     "typecheck:formal": "effect-tsgo tsc -p formal/tsconfig.json",
     "verify:formal": "bun scripts/verify-formal.ts",
@@ -141,7 +141,6 @@
   },
   "packageManager": "bun@1.4.2",
   "patchedDependencies": {
-    "crapload@github:totalolage/crapload#82ac62f": "patches/crapload@github%3Atotalolage%2Fcrapload#82ac62f.patch",
     "alchemy@2.0.0-beta.88": "patches/alchemy@2.0.0-beta.88.patch",
     "@alchemy.run/gcp@2.0.0-beta.88": "patches/@alchemy.run%2Fgcp@2.0.0-beta.88.patch",
     "@alchemy.run/cloudflare@2.0.0-beta.88": "patches/@alchemy.run%2Fcloudflare@2.0.0-beta.88.patch"

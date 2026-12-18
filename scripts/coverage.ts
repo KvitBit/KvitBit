@@ -1,6 +1,5 @@
 import * as BunRuntime from "@effect/platform-bun/BunRuntime";
 import * as BunServices from "@effect/platform-bun/BunServices";
-import { transformEtsx } from "@kvitbit/effect-ui-jsx";
 import * as Arr from "effect/Array";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
@@ -73,84 +72,7 @@ const urlSource = /^SF:[a-z][a-z\d+.-]+:/im;
 /** Whether an LCOV record covers a file rather than a module loaded from a URL. */
 export const isFileRecord = (record: string): boolean => !urlSource.test(record);
 
-const lcovLineHit = /^DA:(\d+),(\d+)(?:,.*)?$/;
-const lcovLineFields = /^(?:DA|LF|LH):/;
 const lcovRecordEnd = /^end_of_record$/m;
-
-const lineStarts = (text: string) => [
-  0,
-  ...Array.from(
-    Str.matchAll(/\r\n|[\n\r\u2028\u2029]/g)(text),
-    (match) => (match.index ?? 0) + match[0].length,
-  ),
-];
-
-const lineAt = (starts: readonly number[], offset: number): number => {
-  let first = 0;
-  let last = starts.length;
-  while (first + 1 < last) {
-    const middle = Math.floor((first + last) / 2);
-    if ((starts[middle] ?? Number.POSITIVE_INFINITY) <= offset) first = middle;
-    else last = middle;
-  }
-  return first + 1;
-};
-
-export const mapEtsxLineHits = (input: {
-  readonly source: string;
-  readonly fileName: string;
-  readonly hits: ReadonlyMap<number, number>;
-}) => {
-  const { source, fileName, hits } = input;
-  const transformed = transformEtsx(source, { fileName });
-  const generatedLines = lineStarts(transformed.text);
-  const originalLines = lineStarts(source);
-  const mapped = new Map<number, number>();
-  // Kind 0 is a verbatim span in the content mapper protocol.
-  for (const [start, length, original, , kind] of transformed.mappings ?? []) {
-    for (let offset = start; offset < start + length; offset++) {
-      const count = hits.get(lineAt(generatedLines, offset));
-      if (count === undefined) continue;
-      const line = lineAt(originalLines, kind === 0 ? original + offset - start : original);
-      mapped.set(line, Math.max(count, mapped.get(line) ?? 0));
-    }
-  }
-  return mapped;
-};
-
-const mapEtsxCoverage = Effect.fn("Coverage.mapEtsx")(function* (record: string, root: string) {
-  const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  const lines = Str.split("\n")(record);
-  const source = Arr.findFirst(lines, Str.startsWith("SF:")).pipe(
-    Option.map(Str.slice(3)),
-    Option.getOrUndefined,
-  );
-  if (source === undefined || !Str.endsWith(".etsx")(source)) return record;
-  const contents = yield* fs.readFileString(path.resolve(root, source));
-  const hits = new Map<number, number>();
-  for (const line of lines) {
-    const match = lcovLineHit.exec(line);
-    if (match !== null) {
-      hits.set(Number(match[1]), Number(match[2]));
-    } else if (Str.startsWith("DA:")(line)) {
-      return yield* CoverageError.make({
-        message: `Invalid .etsx coverage record in ${source}: ${line}`,
-      });
-    }
-  }
-  const mapped = mapEtsxLineHits({ source: contents, fileName: source, hits });
-  const entries = [...mapped].sort(([a], [b]) => a - b);
-  return Arr.join(
-    [
-      ...Arr.filter(lines, (line) => !lcovLineFields.test(line)),
-      ...Arr.map(entries, ([line, count]) => `DA:${line},${count}`),
-      `LF:${entries.length}`,
-      `LH:${Arr.filter(entries, ([, count]) => count > 0).length}`,
-    ],
-    "\n",
-  );
-});
 
 const collectWorkspaceCoverage = Effect.fn("Coverage.collectWorkspace")(function* (
   root: string,
@@ -195,11 +117,8 @@ const collectWorkspaceCoverage = Effect.fn("Coverage.collectWorkspace")(function
   }
   const records = Str.split(lcovRecordEnd)(Str.trimEnd(raw));
   records.pop();
-  const mapped = yield* Effect.forEach(
-    Arr.filter(records, isFileRecord),
-    (record) =>
-      mapEtsxCoverage(Str.trim(rewriteLcovPaths(record, root, workspaceDir, pathApi)), root),
-    { concurrency: 1 },
+  const mapped = Arr.map(Arr.filter(records, isFileRecord), (record) =>
+    Str.trim(rewriteLcovPaths(record, root, workspaceDir, pathApi)),
   );
   return `${Arr.join(mapped, "\nend_of_record\n")}\nend_of_record\n`;
 });

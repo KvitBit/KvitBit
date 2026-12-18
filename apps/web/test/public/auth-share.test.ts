@@ -18,10 +18,10 @@ import { LOCALE_NAME } from "../../src/app/locales";
 import { definePage } from "../../src/app/page";
 import { routes as publicDemoRoutes } from "../../src/demo/public";
 import { match } from "../../src/demo/router";
-import * as Auth from "../../src/page/public/auth.etsx";
-import * as Share from "../../src/page/public/share.etsx";
-import { AuthMethods } from "../../src/ui/auth-methods.etsx";
-import { Icon } from "../../src/ui/icons.etsx";
+import * as Auth from "../../src/page/public/auth";
+import * as Share from "../../src/page/public/share";
+import { AuthMethods } from "../../src/ui/auth-methods";
+import { Icon } from "../../src/ui/icons";
 import { UiSelect } from "../../src/ui/sdk";
 import { anonymous, ctxFor, renderPath } from "../support";
 import { mockWire, run } from "./wire";
@@ -1051,7 +1051,7 @@ describe("Public Share Link document language", () => {
       const scene = yield* HtmlScene.make(SharePage, ctx);
       scene
         .given(loaded)
-        .fireElement(UiSelect, language, "valuechange", { value: "pl" })
+        .fireElement(UiSelect.binding, language, "valuechange", { value: "pl" })
         .expect(language)
         .toHaveAttribute("value", "pl")
         .expect(Locator.attr("href", `/api/v1/share/${token}/pdf?language=pl`))

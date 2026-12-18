@@ -5,14 +5,14 @@ import { createSend, renderActions } from "@kvitbit/effect-ui-jsx/runtime";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 
-import { loadReportsPage } from "../../src/app/pages.etsx";
-import * as Reports from "../../src/page/records/reports.etsx";
+import { loadReportsPage } from "../../src/app/pages";
+import * as Reports from "../../src/page/records/reports";
 import {
   normalizeReport,
   periodOptions,
   periodToRange,
   type ReportDataRecord,
-} from "../../src/page/records/shared.etsx";
+} from "../../src/page/records/shared";
 import { ctxFor, DEMO_WORKSPACES, renderPath, signedIn, WS } from "../support";
 
 const dataSlotBarPattern =

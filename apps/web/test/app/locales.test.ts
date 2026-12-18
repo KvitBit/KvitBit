@@ -9,9 +9,9 @@ import * as Str from "effect/String";
 import { type Copy, copy, isLocaleFirst, translator } from "../../src/app/i18n";
 import { LOCALE_NAME, localeOptions } from "../../src/app/locales";
 import { defaultPrefs, Locale } from "../../src/app/prefs";
-import { CompactPrefs } from "../../src/app/prefs-controls.etsx";
-import { THEME_ROOT, themeCss } from "../../src/app/theme.etsx";
-import { sharedCopy } from "../../src/page/documents/shared.etsx";
+import { CompactPrefs } from "../../src/app/prefs-controls";
+import { THEME_ROOT, themeCss } from "../../src/app/theme";
+import { sharedCopy } from "../../src/page/documents/shared";
 import { sCopy } from "../../src/page/settings/copy";
 import { anonymous, renderPath } from "../support";
 

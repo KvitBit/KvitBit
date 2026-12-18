@@ -45,7 +45,7 @@ describe("mobile-auto-release path & lockfile filtering", () => {
       true,
     );
     expect(isDirectMobileRuntimePath("packages/ui-port/src/i18n/catalog/en/app.ts")).toBe(true);
-    expect(isDirectMobileRuntimePath("apps/web/src/page/public/android.etsx")).toBe(false);
+    expect(isDirectMobileRuntimePath("apps/web/src/page/public/android.tsx")).toBe(false);
     expect(isDirectMobileRuntimePath("apps/mobile/src/updates/native-release.test.ts")).toBe(false);
     expect(isDirectMobileRuntimePath("apps/mobile/src/runtime/analytics-platform.web.ts")).toBe(
       false,

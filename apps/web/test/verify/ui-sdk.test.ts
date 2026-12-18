@@ -21,7 +21,7 @@ import {
   TextArea,
   TextField,
   ToggleChip,
-} from "../../src/ui/kit.etsx";
+} from "../../src/ui/kit";
 import {
   ariaKeyshortcuts,
   computeTabScrollLeft,

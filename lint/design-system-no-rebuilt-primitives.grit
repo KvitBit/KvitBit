@@ -2,7 +2,7 @@ engine biome(1.0)
 language js(typescript, jsx)
 
 // Outside `apps/web/src/ui/`, a raw HTML element rebuilds a primitive that
-// `ui/kit.etsx` already provides (`button`, `input`, checkbox, `textarea`),
+// `ui/kit.tsx` already provides (`button`, `input`, checkbox, `textarea`),
 // and a `fixed inset-0` layer rebuilds `Dialog`.
 file($name, $body) where {
   $body <: r"(?s).*<(?:button|input|textarea|[a-z]+[\s\S]*fixed).*",
@@ -14,7 +14,7 @@ file($name, $body) where {
     or {
       and {
         $tag <: r"^(?:button|textarea)$",
-        register_diagnostic(span=$opening, message="[design-system-no-rebuilt-primitives] This element rebuilds a primitive the design system already has. Use Button or Textarea from ui/kit.etsx.", severity="error")
+        register_diagnostic(span=$opening, message="[design-system-no-rebuilt-primitives] This element rebuilds a primitive the design system already has. Use Button or Textarea from ui/kit.tsx.", severity="error")
       },
       and {
         $tag <: r"^input$",
@@ -24,7 +24,7 @@ file($name, $body) where {
           not $attributes <: some JsxAttribute(name=r"^type$", initializer=JsxAttributeInitializerClause(value=JsxString())),
           $attributes <: some JsxAttribute(name=r"^type$", initializer=JsxAttributeInitializerClause(value=r"^[\"'](?:date|datetime-local|email|month|number|password|search|tel|text|time|url|week)[\"']$"))
         },
-        register_diagnostic(span=$opening, message="[design-system-no-rebuilt-primitives] This element rebuilds a primitive the design system already has. Use Input or Checkbox from ui/kit.etsx.", severity="error")
+        register_diagnostic(span=$opening, message="[design-system-no-rebuilt-primitives] This element rebuilds a primitive the design system already has. Use Input or Checkbox from ui/kit.tsx.", severity="error")
       },
       and {
         not $tag <: r"^output$",
@@ -34,7 +34,7 @@ file($name, $body) where {
           not $attribute <: contains r"(?s).*(?:^|[\s\"'`])(?:[^\s\"'`]*:)?pointer-events-none(?:[\s\"'`]|$).*"
         },
         not $attributes <: some JsxAttribute(name=r"^aria-hidden$"),
-        register_diagnostic(span=$attribute, message="[design-system-no-rebuilt-primitives] fixed inset-0 builds an overlay by hand. Use Dialog from ui/kit.etsx.", severity="error")
+        register_diagnostic(span=$attribute, message="[design-system-no-rebuilt-primitives] fixed inset-0 builds an overlay by hand. Use Dialog from ui/kit.tsx.", severity="error")
       }
     }
   }

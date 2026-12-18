@@ -21,7 +21,7 @@ import { BrowserRoutes } from "./app/routing";
 import type { SessionState } from "./app/session";
 import { RunShell } from "./app/shell-commands";
 import { LocalServer, ShellTransportLive } from "./local";
-import { type Flags, makeApp, Navigate } from "./main.etsx";
+import { type Flags, makeApp, Navigate } from "./main";
 
 const App = makeApp();
 

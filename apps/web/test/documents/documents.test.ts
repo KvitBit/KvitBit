@@ -14,8 +14,8 @@ import * as Str from "effect/String";
 
 import type { PageContext, PageReturn } from "../../src/app/page";
 import * as Remote from "../../src/app/remote";
-import * as Documents from "../../src/page/documents/documents.etsx";
-import { DocumentSummaryData } from "../../src/page/documents/shared.etsx";
+import * as Documents from "../../src/page/documents/documents";
+import { DocumentSummaryData } from "../../src/page/documents/shared";
 import { mockWire, run } from "../public/wire";
 import { ctxFor, renderPath, WS } from "../support";
 import { queuedIntent, runCommand } from "./fixtures";

@@ -30,8 +30,8 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import type { ReviewAction } from "../../src/app/edit-review";
 import type { PendingEdit } from "../../src/app/pending";
-import * as Editor from "../../src/page/documents/editor.etsx";
-import { ContactOptionData } from "../../src/page/documents/shared.etsx";
+import * as Editor from "../../src/page/documents/editor";
+import { ContactOptionData } from "../../src/page/documents/shared";
 import { ctxFor, DEMO_USER, DEMO_WORKSPACE, renderPath, WS } from "../support";
 import { testLocalStore, testRunApi } from "../support/local-store";
 import {

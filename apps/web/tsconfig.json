@@ -2,13 +2,9 @@
   "extends": "../../tsconfig.effect.json",
   "compilerOptions": {
     "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx",
+    "jsxImportSource": "@kvitbit/effect-ui-jsx",
     "types": ["bun", "vite/client"]
   },
-  "include": ["src/**/*.ts", "src/**/*.etsx", "test/**/*.ts", "test/**/*.etsx", "*.ts"],
-  "contentMappers": [
-    {
-      "package": "@kvitbit/effect-ui-jsx",
-      "extensions": [".etsx"]
-    }
-  ]
+  "include": ["src/**/*.ts", "src/**/*.tsx", "test/**/*.ts", "test/**/*.tsx", "*.ts"]
 }

@@ -11,13 +11,13 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-import { NotificationBell, SystemNoticeBar } from "../../src/app/notifications.etsx";
+import { NotificationBell, SystemNoticeBar } from "../../src/app/notifications-view";
 import { defaultPrefs } from "../../src/app/prefs";
 import { Message, type Model } from "../../src/app/root";
-import { init } from "../../src/main.etsx";
+import { init } from "../../src/main";
 import { composerOrigin, markerOrigin } from "../../src/runtime/feedback/feedback-overlay";
 import type { Markup } from "../../src/ui/html";
-import { Dialog } from "../../src/ui/kit.etsx";
+import { Dialog } from "../../src/ui/kit";
 import { anonymous, ctxFor, renderPath, signedIn, WS } from "../support";
 
 const SRC = new URL("../../src/", import.meta.url);
@@ -420,11 +420,11 @@ describe("rendered chrome pads by the insets", () => {
  */
 const EXEMPT: ReadonlyArray<{ readonly file: string; readonly prefix: string }> = [
   // Dialog backdrop: a full-bleed scrim with no content.
-  { file: "ui/kit.etsx", prefix: "fixed inset-0 bg-" },
+  { file: "ui/kit.tsx", prefix: "fixed inset-0 bg-" },
 ];
 
 test("every fixed or sticky class string in apps/web/src names a safe-area inset", async () => {
-  const files = Array.from(new Bun.Glob("**/*.etsx").scanSync({ cwd: SRC.pathname }));
+  const files = Array.from(new Bun.Glob("**/*.tsx").scanSync({ cwd: SRC.pathname }));
   const sources = await Promise.all(
     Arr.map(files, (file) => read(file).then((text) => ({ file, text }))),
   );

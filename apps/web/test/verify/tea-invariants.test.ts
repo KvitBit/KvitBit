@@ -63,7 +63,7 @@ import {
 } from "../../src/app/routing";
 import type { SessionState } from "../../src/app/session";
 import { DEMO_USER, DEMO_WORKSPACE, DEMO_WORKSPACES, demoId } from "../../src/demo/shell";
-import { init, Message, type Model, Navigate, update } from "../../src/main.etsx";
+import { init, Message, type Model, Navigate, update } from "../../src/main";
 
 const { join, relative, resolve } = Path.Path.pipe(Effect.provide(Path.layer), Effect.runSync);
 const WEB_SRC = resolve(import.meta.dirname, "../../src");
@@ -1456,7 +1456,7 @@ describe("static architecture invariants", () => {
     expect(sourceViolations("fixture.tsx", source, true, true)).toEqual([
       "fixture.tsx:3 accesses browser state or mutates DOM outside an Effect",
     ]);
-    expect(transportGuarded("src/page/records/contacts.etsx")).toBe(true);
+    expect(transportGuarded("src/page/records/contacts.tsx")).toBe(true);
     expect(transportGuarded("src/local/idb/database.ts")).toBe(false);
     expect(transportGuarded("src/entry.ts")).toBe(false);
     expect(transportGuarded("src/start.ts")).toBe(false);
@@ -1541,10 +1541,10 @@ describe("static architecture invariants", () => {
     );
   });
 
-  test("scans JSX expressions in .etsx files", () => {
+  test("scans JSX expressions in .tsx files", () => {
     const source = 'const view = () => <div>{import("react/dom")}</div>;';
-    expect(sourceViolations("fixture.etsx", source, true)).toEqual([
-      "fixture.etsx:1 imports react/dom",
+    expect(sourceViolations("fixture.tsx", source, true)).toEqual([
+      "fixture.tsx:1 imports react/dom",
     ]);
   });
 
@@ -1579,7 +1579,7 @@ describe("static architecture invariants", () => {
   test("web source and tests use the Effect UI runtime and page effects own DOM access", async () => {
     const webRoot = resolve(WEB_SRC, "..");
     const files = Arr.flatMap(["src", "test"], (dir) =>
-      Arr.flatMap([".ts", ".tsx", ".etsx"], (ext) => walkFiles(join(webRoot, dir), ext)),
+      Arr.flatMap([".ts", ".tsx"], (ext) => walkFiles(join(webRoot, dir), ext)),
     );
     const violations = await Effect.forEach(
       files,

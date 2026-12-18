@@ -6,7 +6,7 @@ import { Locator } from "@effect/ui/testing";
 import { createSend, renderActions } from "@kvitbit/effect-ui-jsx/runtime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { SearchInput } from "../../src/ui/kit.etsx";
+import { SearchInput } from "../../src/ui/kit";
 import { UiInput } from "../../src/ui/sdk";
 
 const Props = Schema.Struct({ value: Schema.String, explicitClear: Schema.Boolean });
@@ -74,7 +74,7 @@ describe("SearchInput", () => {
       scene
         .expect(clearButton)
         .toBeAbsent()
-        .fireElement(UiInput, Locator.tag("ui-input"), "valuechange", { value: "acme" })
+        .fireElement(UiInput.binding, Locator.tag("ui-input"), "valuechange", { value: "acme" })
         .expect(clearButton)
         .toHaveAttribute("aria-label", "Clear search")
         .expect(clearButton)
@@ -87,7 +87,7 @@ describe("SearchInput", () => {
         .toHaveValue("")
         .expect(clearButton)
         .toBeAbsent()
-        .fireElement(UiInput, Locator.tag("ui-input"), "valuechange", { value: "acme" })
+        .fireElement(UiInput.binding, Locator.tag("ui-input"), "valuechange", { value: "acme" })
         .keydown(input, "Escape", { composing: true })
         .expectIgnored()
         .keydown(input, "Escape")

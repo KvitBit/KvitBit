@@ -6,7 +6,7 @@ import {
   emptyQuickActionModel,
   QuickActionMessage as Msg,
   updateQuickAction,
-} from "../../src/page/documents/quick-actions.etsx";
+} from "../../src/page/documents/quick-actions";
 import { ctxFor, WS } from "../support";
 import { DOC_ID, jsonDocument, runCommand, sampleProforma, sessionWithRole } from "./fixtures";
 

@@ -3,13 +3,21 @@ import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
-import { _assertPageRequirements, childShapes, filterRef, LikeButton, Page } from "./app.etsx";
+import {
+  _assertPageRequirements,
+  collectChildShapes,
+  filterRef,
+  keyedElements,
+  LikeButton,
+  Page,
+  wrappedText,
+} from "./app";
 import { renderDemo } from "./render";
 
-test("loads .etsx directly and renders and interacts with Effect UI", async () => {
+test("loads .tsx directly and renders and interacts with Effect UI", async () => {
   expect(_assertPageRequirements).toBeTrue();
   const { html, tracked } = await Effect.runPromise(renderDemo());
-  expect(html).toContain("Effect UI + TS 7.1 Content Mapper");
+  expect(html).toContain("Effect UI + Standard TSX");
   expect(html).toContain('<style id="demo-theme">.page > span { color: inherit; }</style>');
   expect(html).toContain('<section aria-label="Favorites">');
   expect(html).toContain("Star (0)");
@@ -30,15 +38,26 @@ test("preserves custom-element properties alongside their reflected attributes",
   const separators = Arr.filter(elements, (node) => node.tag === "ui-separator");
   expect(separators).toMatchObject([
     {
+      elementKey: "sep-v",
       props: { orientation: "vertical", decorative: true },
       attrs: { orientation: "vertical", decorative: "", "aria-hidden": "true" },
     },
     {
+      elementKey: "sep-h",
       props: { orientation: "horizontal", decorative: false },
       attrs: { orientation: "horizontal", "aria-hidden": "false" },
     },
   ]);
   expect(separators[1]?.attrs).not.toHaveProperty("decorative");
+});
+
+test("re-merges JSX key argument back into element and custom-element builders", () => {
+  expect(keyedElements.intrinsic).toMatchObject({ tag: "li", elementKey: "row-1" });
+  expect(keyedElements.custom).toMatchObject({
+    tag: "ui-separator",
+    elementKey: "sep-key",
+  });
+  expect(wrappedText).toMatchObject({ _tag: "Text", text: "Visible" });
 });
 
 test("registers custom events under their declared case-sensitive names", () => {
@@ -59,7 +78,7 @@ test("forwards refs and issued mounts to Effect UI nodes", () => {
     node._tag === "Element" && node.tag === "input" ? Option.some(node) : Option.none(),
   ).pipe(Option.getOrUndefined);
   expect(input?.refKey).toBe(filterRef.key);
-  expect(input?.mount?.name).toBe("MountFilter");
+  expect(input?.mount?.name).toBe("MountAnalytics");
 
   const likeButton = LikeButton.view({ likes: 0 }, { label: "Star" });
   expect(likeButton).toMatchObject({
@@ -70,8 +89,9 @@ test("forwards refs and issued mounts to Effect UI nodes", () => {
 });
 
 test("component props preserve JSX child arity and fragments flatten nested input", () => {
+  const childShapes = collectChildShapes();
   expect(childShapes.absent).toEqual({});
   expect(childShapes.single).toEqual({ children: 0 });
   expect(childShapes.many).toEqual({ children: [false, null, [["nested"], true]] });
-  expect(childShapes.fragment).toEqual([false, null, "nested", "0", false]);
+  expect<unknown>(childShapes.fragment).toEqual([false, null, "nested", "0", false]);
 });

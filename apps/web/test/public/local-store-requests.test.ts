@@ -5,8 +5,8 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Option from "effect/Option";
 
 import type { PageCommand } from "../../src/app/commands";
-import * as Android from "../../src/page/public/android.etsx";
-import * as Onboarding from "../../src/page/public/onboarding.etsx";
+import * as Android from "../../src/page/public/android";
+import * as Onboarding from "../../src/page/public/onboarding";
 import { anonymous, ctxFor, signedIn } from "../support";
 import { testRunApi } from "../support/local-store";
 import { mockWire, run } from "./wire";

@@ -17,7 +17,7 @@ test("the CLI reports directives in comments and ignores strings, template text,
     const root = yield* fs.makeTempDirectoryScoped({ prefix: "kvitbit-ts-directives-" });
     const script = path.join(import.meta.dirname, "check-ts-directives.mjs");
     yield* fs.writeFileString(
-      path.join(root, "bad.etsx"),
+      path.join(root, "bad.tsx"),
       Arr.join(
         [
           "// @ts-nocheck",
@@ -68,16 +68,16 @@ test("the CLI reports directives in comments and ignores strings, template text,
       );
     });
 
-    for (const args of [[], ["."], ["bad.etsx", "common.cjs", "common.js", "later.ts"]]) {
+    for (const args of [[], ["."], ["bad.tsx", "common.cjs", "common.js", "later.ts"]]) {
       const { status, stderr } = yield* run(args);
       expect(Number(status)).toBe(1);
       expect(Str.split(Str.trimEnd(stderr), "\n")).toEqual([
-        expect.stringContaining("bad.etsx:1: @ts-nocheck"),
-        expect.stringContaining("bad.etsx:2: @ts-ignore"),
-        expect.stringContaining("bad.etsx:5: @ts-expect-error"),
-        expect.stringContaining("bad.etsx:7: @ts-ignore"),
-        expect.stringContaining("bad.etsx:8: @ts-ignore"),
-        expect.stringContaining("bad.etsx:9: @ts-NoCheck"),
+        expect.stringContaining("bad.tsx:1: @ts-nocheck"),
+        expect.stringContaining("bad.tsx:2: @ts-ignore"),
+        expect.stringContaining("bad.tsx:5: @ts-expect-error"),
+        expect.stringContaining("bad.tsx:7: @ts-ignore"),
+        expect.stringContaining("bad.tsx:8: @ts-ignore"),
+        expect.stringContaining("bad.tsx:9: @ts-NoCheck"),
         expect.stringContaining("common.cjs:2: @ts-ignore"),
         expect.stringContaining("common.js:2: @ts-ignore"),
         expect.stringContaining("later.ts:1: @ts-expect-error"),

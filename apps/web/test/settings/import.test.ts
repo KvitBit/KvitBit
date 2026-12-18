@@ -10,7 +10,7 @@ import * as Str from "effect/String";
 import { failureFromUnknown } from "../../src/app/api";
 import { ImportMessage, type Wizard } from "../../src/page/import/state";
 import { updateImport } from "../../src/page/import/update";
-import { viewImport } from "../../src/page/import/view.etsx";
+import { viewImport } from "../../src/page/import/view";
 import { ctxFor, DEMO_USER, DEMO_WORKSPACE, renderPath, WS } from "../support";
 
 const route = { _tag: "Settings", ws: WS, section: "importData" } as const;

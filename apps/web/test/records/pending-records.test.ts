@@ -4,9 +4,9 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import type { PageCommand } from "../../src/app/commands";
-import * as Expenses from "../../src/page/records/expenses.etsx";
+import * as Expenses from "../../src/page/records/expenses";
 import { pendingRecords } from "../../src/page/records/pending-records";
-import * as Price from "../../src/page/records/price-list.etsx";
+import * as Price from "../../src/page/records/price-list";
 import { ctxFor, WS } from "../support";
 import { testLocalStore, testRunApi } from "../support/local-store";
 

@@ -35,9 +35,9 @@ const CHECKS = [
   { sources: ["packages/ui-port/src/local"], sinks: SINKS },
 ];
 
-const codeExtensions = [".ts", ".tsx", ".etsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"];
+const codeExtensions = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"];
 const substitutions: Readonly<Record<string, ReadonlyArray<string>>> = {
-  ".js": [".ts", ".tsx", ".etsx"],
+  ".js": [".ts", ".tsx"],
   ".jsx": [".tsx"],
   ".mjs": [".mts"],
   ".cjs": [".cts"],
@@ -337,7 +337,7 @@ const violations = (reachability: Reachability) =>
     }),
   );
 
-// Each path names a directory or one module: `app/shell-commands` matches `app/shell-commands.etsx`.
+// Each path names a directory or one module: `app/shell-commands` matches `app/shell-commands.tsx`.
 const within = (root: string, paths: ReadonlyArray<string>) => (file: string) => {
   const stem = Str.slice(0, file.length - extname(file).length)(file);
   return Arr.some(paths, (path) => {

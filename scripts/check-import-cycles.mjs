@@ -6,9 +6,9 @@ import { parse } from "@babel/parser";
 import * as babelTypes from "@babel/types";
 
 const checkout = resolve(import.meta.dirname, "..");
-const extensions = [".ts", ".tsx", ".etsx", ".mts", ".cts"];
+const extensions = [".ts", ".tsx", ".mts", ".cts"];
 const substitutions = new Map([
-  [".js", [".ts", ".tsx", ".etsx"]],
+  [".js", [".ts", ".tsx"]],
   [".jsx", [".tsx"]],
   [".mjs", [".mts"]],
   [".cjs", [".cts"]],
@@ -118,7 +118,7 @@ function importedFiles(file) {
       ],
       "decorators",
     ];
-    if (file.endsWith(".tsx") || file.endsWith(".etsx")) plugins.push("jsx");
+    if (file.endsWith(".tsx")) plugins.push("jsx");
     const tree = parse(readFileSync(file, "utf8"), {
       sourceType: "unambiguous",
       createImportExpressions: true,

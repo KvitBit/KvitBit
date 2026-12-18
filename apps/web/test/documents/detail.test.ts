@@ -14,8 +14,8 @@ import { createSend, renderActions } from "@kvitbit/effect-ui-jsx/runtime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-import * as Detail from "../../src/page/documents/detail.etsx";
-import type { PaymentViewData } from "../../src/page/documents/shared.etsx";
+import * as Detail from "../../src/page/documents/detail";
+import type { PaymentViewData } from "../../src/page/documents/shared";
 import { ctxFor, renderPath, WS } from "../support";
 import {
   DOC_ID,

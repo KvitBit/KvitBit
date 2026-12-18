@@ -91,7 +91,7 @@ import { TaxProfileSection } from "./tax-profile";
 import { initialWebhooksForm, WorkspaceNotifications } from "./workspace-notifications";
 
 export { Message, Model, Route, SETTINGS_SECTIONS, scopePickerFromModel } from "./state";
-export { viewSettingsPage as view } from "./views.etsx";
+export { viewSettingsPage as view } from "./views";
 
 const parseWorkspaceDetail = Schema.decodeUnknownOption(WorkspaceDetail);
 const parseBankAccount = Schema.decodeUnknownOption(BankAccount);

@@ -18,7 +18,7 @@
           "sha256": "f0bef8a0bb8713dd44b577a4d26a4842bd812640e17a3a99b6b52918a51ab07a",
           "reason": "VAT registration turnover thresholds",
           "files": [
-            "apps/web/src/page/records/reports.etsx",
+            "apps/web/src/page/records/reports.tsx",
             "docs/research/czech-invoicing-specs.md"
           ]
         },

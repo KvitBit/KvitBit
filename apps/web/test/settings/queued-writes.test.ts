@@ -11,7 +11,7 @@ import * as Schema from "effect/Schema";
 import type { PageCommand } from "../../src/app/commands";
 import { demoRoutes } from "../../src/demo";
 import { match } from "../../src/demo/router";
-import * as Account from "../../src/page/settings/account.etsx";
+import * as Account from "../../src/page/settings/account";
 import { WorkspaceDetail } from "../../src/page/settings/models";
 import * as Settings from "../../src/page/settings/settings";
 import { runCommand } from "../documents/fixtures";

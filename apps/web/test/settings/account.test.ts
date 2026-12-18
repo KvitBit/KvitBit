@@ -10,7 +10,7 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { type PageCommand, RunApi } from "../../src/app/commands";
 import * as Remote from "../../src/app/remote";
-import * as Account from "../../src/page/settings/account.etsx";
+import * as Account from "../../src/page/settings/account";
 import type { Markup } from "../../src/ui/html";
 import { mockWire, run } from "../public/wire";
 import { ctxFor, DEMO_USER, DEMO_WORKSPACE, renderPath, signedIn } from "../support";

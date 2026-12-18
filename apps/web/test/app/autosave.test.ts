@@ -16,7 +16,7 @@ import {
   autosavePending,
   pendingHoldReason,
 } from "../../src/app/autosave";
-import { AutosaveStatus } from "../../src/app/autosave-view.etsx";
+import { AutosaveStatus } from "../../src/app/autosave-view";
 import type { PageCommand } from "../../src/app/commands";
 import type { PendingEdit } from "../../src/app/pending";
 import type { Markup } from "../../src/ui/html";

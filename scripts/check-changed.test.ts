@@ -190,19 +190,14 @@ test("a surviving workspace manifest scopes typecheck to its workspace and depen
   ]);
 });
 
-test("Knip config and its local type dependencies schedule scripts typechecking", () => {
-  for (const file of [
-    "knip.ts",
-    "packages/effect-ui-jsx/package.json",
-    "packages/effect-ui-jsx/transform.d.mts",
-  ]) {
-    expect(
-      planChecks({ files: [file], present: [file], workspaces: [], tests: [], covered: new Set() }),
-    ).toContainEqual({
-      name: "Scripts typecheck",
-      args: ["scripts/turbo-run.ts", "//#typecheck:scripts"],
-    });
-  }
+test("Knip config schedules scripts typechecking", () => {
+  const file = "knip.ts";
+  expect(
+    planChecks({ files: [file], present: [file], workspaces: [], tests: [], covered: new Set() }),
+  ).toContainEqual({
+    name: "Scripts typecheck",
+    args: ["scripts/turbo-run.ts", "//#typecheck:scripts"],
+  });
 });
 
 test("mobile release changes typecheck the scripts project and run tests from their workspace", () => {
@@ -273,9 +268,9 @@ test("rule and tool configuration changes run the lint fixtures, including delet
   expect(plan).not.toContainEqual({ name: "Lint rule fixtures", args: ["run", "test:lint-rules"] });
 });
 
-test("routes changed .etsx files through the mirror and selects nearby tests", () => {
-  const source = "apps/web/src/card.etsx";
-  const deleted = "apps/web/src/old-card.etsx";
+test("routes changed .tsx files through Biome directly and selects nearby tests", () => {
+  const source = "apps/web/src/card.tsx";
+  const deleted = "apps/web/src/old-card.tsx";
   const nearby = "apps/web/test/card.test.ts";
   const files = [source, deleted];
   const tests = selectTests({ changed: files, candidates: [nearby] });
@@ -288,12 +283,29 @@ test("routes changed .etsx files through the mirror and selects nearby tests", (
     workspaces: [{ name: "@kvitbit/web", path: "apps/web" }],
   });
   expect(plan).toContainEqual({
-    name: "Biome .etsx format",
-    args: ["scripts/biome-etsx.mjs", "format", source],
+    name: "Biome format",
+    args: [
+      "run",
+      "biome",
+      "format",
+      "--error-on-warnings",
+      "--no-errors-on-unmatched",
+      "--",
+      source,
+    ],
   });
   expect(plan).toContainEqual({
-    name: "Biome .etsx lint",
-    args: ["scripts/biome-etsx.mjs", "check", source],
+    name: "Biome lint",
+    args: [
+      "run",
+      "biome",
+      "check",
+      "--formatter-enabled=false",
+      "--error-on-warnings",
+      "--no-errors-on-unmatched",
+      "--",
+      source,
+    ],
   });
   expect(plan).toContainEqual({ name: "Import cycles", args: ["run", "check:cycles"] });
   expect(plan).toContainEqual({ name: "Knip", args: ["run", "knip:check"] });
@@ -326,8 +338,8 @@ test("deleting a JavaScript file schedules import cycles in both local gates", (
       "cycle.mjs",
       `import ${JSON.stringify(import.meta.resolve("./check-import-cycles.mjs"))};`,
     );
-    yield* write("a.etsx", 'import "./b.jsx";');
-    yield* write("b.tsx", 'import "./a.etsx";');
+    yield* write("a.tsx", 'import "./b.jsx";');
+    yield* write("b.tsx", 'import "./a.tsx";');
     yield* write("b.jsx", "export {};");
     yield* run("bun", ["install", "--ignore-scripts"]);
     yield* run("bun", ["run", "check:cycles"]);
@@ -355,7 +367,7 @@ test("deleting a JavaScript file schedules import cycles in both local gates", (
       { concurrency: "unbounded" },
     );
     expect(Number(status)).toBe(1);
-    expect(stderr).toContain("Import cycle: a.etsx -> b.tsx -> a.etsx");
+    expect(stderr).toContain("Import cycle: a.tsx -> b.tsx -> a.tsx");
 
     for (const deleted of ["b.js", "b.jsx", "b.mjs", "b.cjs"]) {
       expect(

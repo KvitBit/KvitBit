@@ -831,7 +831,7 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
             selected: "branding",
           }),
         )
-        .fireElement(UiSelect, language, "valuechange", { value: "vi" })
+        .fireElement(UiSelect.binding, language, "valuechange", { value: "vi" })
         .expect(language)
         .toHaveAttribute("value", "vi");
     }).pipe(Effect.scoped, Effect.runPromise);

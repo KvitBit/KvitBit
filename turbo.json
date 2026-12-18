@@ -77,7 +77,7 @@
         "biome.jsonc",
         "crapload.config.json",
         "patches/**",
-        "apps/web/src/app/shell.etsx",
+        "apps/web/src/app/shell.tsx",
         "crapload-crap-baseline.json",
         "package.json",
         "tsconfig.base.json",
@@ -975,7 +975,6 @@
     "//#test:static-checks": {
       "inputs": [
         "scripts/check-changed*.ts",
-        "scripts/biome-etsx.mjs",
         "scripts/check-import-cycles.mjs",
         "scripts/check-ts-directives.mjs",
         "scripts/check-ts-directives.test.ts",
@@ -990,7 +989,7 @@
         "scripts/crapload-crap.ts",
         "crapload.config.json",
         "patches/**",
-        "apps/web/src/app/shell.etsx",
+        "apps/web/src/app/shell.tsx",
         "apps/mobile/src/features/documents/test-ui-shim.tsx",
         "apps/mobile/src/features/expenses/{model.ts,capture-shell-fixture.tsx,expenses-probe.tsx}",
         "apps/mobile/src/features/reports/test-probe.tsx",

@@ -11,7 +11,7 @@ import * as Str from "effect/String";
 import { failureOf } from "../../src/app/api";
 import { type PageCommand, RunApi } from "../../src/app/commands";
 import * as Remote from "../../src/app/remote";
-import * as BankMovements from "../../src/page/records/bank-movements.etsx";
+import * as BankMovements from "../../src/page/records/bank-movements";
 import {
   type BankMovementSummaryRec,
   type BankMovementViewRec,

@@ -19,8 +19,8 @@ import type { PageCommand } from "../../src/app/commands";
 import type { ReviewAction } from "../../src/app/edit-review";
 import { definePage } from "../../src/app/page";
 import { pendingEdit } from "../../src/app/pending";
-import * as Contacts from "../../src/page/records/contacts.etsx";
-import { normalizeContact } from "../../src/page/records/shared.etsx";
+import * as Contacts from "../../src/page/records/contacts";
+import { normalizeContact } from "../../src/page/records/shared";
 import { ctxFor, DEMO_USER, DEMO_WORKSPACE, testLocalStore, WS } from "../support";
 import { testRunApi } from "../support/local-store";
 

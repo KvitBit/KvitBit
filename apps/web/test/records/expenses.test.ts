@@ -13,13 +13,13 @@ import { definePage } from "../../src/app/page";
 import { routes } from "../../src/demo/records";
 import { isStatus, match } from "../../src/demo/router";
 import { demoId } from "../../src/demo/shell";
-import * as Expenses from "../../src/page/records/expenses.etsx";
+import * as Expenses from "../../src/page/records/expenses";
 import {
   computeExpensePreview,
   type ExpenseSummaryRecord,
   type ExpenseViewRecord,
   normalizeExpenseView,
-} from "../../src/page/records/shared.etsx";
+} from "../../src/page/records/shared";
 import { queuedIntent, queuingStore, type RecordedWrite, runCommand } from "../documents/fixtures";
 import { ctxFor, renderPath, WS } from "../support";
 import { testRunApi } from "../support/local-store";
