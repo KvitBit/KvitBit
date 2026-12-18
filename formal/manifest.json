@@ -3858,15 +3858,15 @@
       "coveredFiles": [
         {
           "path": "packages/core/src/policy/can.ts",
-          "sha256": "c90a23a39899c63e29a1a9f07c2f1942a46d13e689dfe27adba27089377fe65c"
+          "sha256": "e798b6d9e793ee4e6434a18070f8d890058fce244f561a064e88ccf30d5b7905"
         },
         {
           "path": "packages/core/src/policy/table.ts",
-          "sha256": "18b439aae81d07f0e20d9da0b0af4c638e9eee3685fdf43b33cc87876878bd2f"
+          "sha256": "ee82a457c680682a90de07594f474056cb44f57d9a46a9f8d2a366f84dcb861d"
         },
         {
           "path": "packages/core/src/policy/Policy.ts",
-          "sha256": "c74e334454f61b47fe6fcba7623be4ca13a61741c5092d239eb42490b3eff70e"
+          "sha256": "0357f839dd5cc5abfcd9b9a82e70501647724da31e05e37afba8401d51bb5f5a"
         },
         {
           "path": "packages/core/src/policy/membership.ts",
@@ -3878,7 +3878,7 @@
         },
         {
           "path": "packages/domain/src/action.ts",
-          "sha256": "34b6c5c48233bf3643fc57a5c68c0697b0d91ddcc2c9ab07ff10fb37cf845b45"
+          "sha256": "c1ef722db5259a5e21d9f0900501e053a9bf174c5a790b7974c8366914fe5c28"
         },
         {
           "path": "packages/domain/src/scope.ts",
@@ -3886,7 +3886,7 @@
         },
         {
           "path": "packages/domain/src/caller.ts",
-          "sha256": "830a48fe81372bd8012b1a7d6e4a936c6e4da5bc46c68c4c94b994ee8749b266"
+          "sha256": "1f3041db9297d45a086b3691721f84d634196be4c4303d6fe915b8c876d5568f"
         },
         {
           "path": "packages/domain/src/vocabulary.ts",
@@ -3894,7 +3894,7 @@
         },
         {
           "path": "packages/core/test/policy/can.property.test.ts",
-          "sha256": "f804dd1a97901f2f3a4e09f832f42721ea2180089da71f8a26fe65a5e62ba968"
+          "sha256": "dfc51b6433453cfe8897725306fae3af6d8954ea5ec97e639db5d1a707bd1618"
         },
         {
           "path": "packages/core/test/store.test.ts",
@@ -3906,11 +3906,11 @@
         },
         {
           "path": "docs/design/core-ports.md",
-          "sha256": "ccc72065e85aa1905587fc0b91b62047e614fca5c7af67d59002f2b7b75d8ec9"
+          "sha256": "316f52033adc8710adead36d60c42187c1da209059b0b19b6dd3dc2d2595195e"
         },
         {
           "path": "docs/design/http-mcp-contracts.md",
-          "sha256": "b64a5ccb171f2a8bbcfaa851a8f08f010da770e4677cf09f0d9c4d53b857029a"
+          "sha256": "daf2eaa8f66454187fa6f6f8c24054106f696bdd35e9f11f6769300ce9ba5d25"
         }
       ],
       "guardedSymbols": [
@@ -4774,7 +4774,7 @@
       "coveredFiles": [
         {
           "path": "apps/server/src/http/groups/cliAuth.ts",
-          "sha256": "ec560b5ebb04a035669826ba034375b7b59952910f71af36eae0e1745f0c171f"
+          "sha256": "4eff822a5f9bf538b6071f970f31b14812b507e6bb56b14e6d0430f4f47e7828"
         },
         {
           "path": "packages/adapters/src/sql/transaction.ts",
@@ -4881,7 +4881,7 @@
       "coveredFiles": [
         {
           "path": "apps/server/src/http/groups/cliAuth.ts",
-          "sha256": "ec560b5ebb04a035669826ba034375b7b59952910f71af36eae0e1745f0c171f"
+          "sha256": "4eff822a5f9bf538b6071f970f31b14812b507e6bb56b14e6d0430f4f47e7828"
         },
         {
           "path": "packages/adapters/src/sql/transaction.ts",
@@ -4893,15 +4893,15 @@
         },
         {
           "path": "packages/api-contract/src/groups/cliAuth.ts",
-          "sha256": "e2cb77a8c4e1a90c9e68c8b9b4ba2103c02ab3d8311dc51f2123f5622c7d72d7"
+          "sha256": "967d88c16b96f4f994403091f1e5c0892cccaa6f4b6251038fe027739d663613"
         },
         {
           "path": "apps/server/test/http/harness.ts",
-          "sha256": "78e396228de9e6da8692ba12bef15868a17447e5f1e6d3541707d53f910dc185"
+          "sha256": "8011eaeae4c8668c4146bcf17117bc0dee8454ecbbc18674bebbc31529db8de7"
         },
         {
           "path": "formal/cli-auth/cliAuthSession.replay.test.ts",
-          "sha256": "2d689a5d1981434937f791f58357d898820a66863baf902aebae56fa7b5aa831"
+          "sha256": "bd8f327021a28bf2ee0554248425d00560e1e2b631b4b2ed11e80ab43f31a79d"
         }
       ],
       "guardedSymbols": [
