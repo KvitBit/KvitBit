@@ -469,7 +469,7 @@ describe("personal webhooks", () => {
 
   test("draft validation, workspace filter helpers, create/patch bodies and upsert", () => {
     expect(emptyPersonalWebhookDraft.workspaceFilterIds).toBeNull();
-    expect(emptyPersonalWebhookDraft.topics).toHaveLength(7);
+    expect(emptyPersonalWebhookDraft.topics).toHaveLength(9);
     expect(isPersonalWebhookDraftValid(emptyPersonalWebhookDraft)).toBe(false);
 
     const bad = {

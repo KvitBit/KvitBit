@@ -176,6 +176,8 @@ describe("9 business AlertTopic mutation seams & SuppressBusinessAlerts (ADR-001
           yield* asCaller(owner, payments.remove(owner, p3Id, "overpay refund"));
           yield* asCaller(owner, payments.remove(owner, p2Id, "reversed"));
           yield* asCaller(owner, payments.remove(owner, p1Id, "reversed"));
+          // Idempotent repeat remove on a document payment must not emit a duplicate payment.removed.
+          yield* asCaller(owner, payments.remove(owner, p1Id, "reversed"));
           yield* asCaller(
             owner,
             payments.record(owner, { target: { document: inv1.id }, amount: czk("1000") }),
@@ -308,6 +310,7 @@ describe("9 business AlertTopic mutation seams & SuppressBusinessAlerts (ADR-001
           return {
             rows,
             inv1Id: inv1.id,
+            inv1Number: inv1.number,
             inv2Id: inv2.id,
             inv3Id: inv3.id,
             inv4Id: inv4.id,
@@ -353,6 +356,16 @@ describe("9 business AlertTopic mutation seams & SuppressBusinessAlerts (ADR-001
       (r) => r.resourceId,
     );
     expect(cancelledIds).toEqual([result.inv4Id, result.inv5Id]);
+
+    const removedPayments = EffectArray.filter(result.rows, (r) => r.topic === "payment.removed");
+    expect(removedPayments).toHaveLength(3);
+    for (const row of removedPayments) {
+      expect(row.params).toMatchObject({
+        targetKind: "document",
+        targetId: result.inv1Id,
+        documentNumber: result.inv1Number,
+      });
+    }
   });
 
   test("SuppressBusinessAlerts suppresses all 9 opt-in business topics while keeping operational topics", async () => {

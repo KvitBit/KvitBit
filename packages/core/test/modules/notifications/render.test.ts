@@ -207,4 +207,78 @@ describe("alert copy in every Locale", () => {
       }
     }
   });
+
+  test("bank_payment topics translate across all 6 locales, keep push PII-free, and fall back on unknown payloads", () => {
+    const matched = {
+      topic: "bank_payment.matched",
+      params: {
+        topic: "bank_payment.matched",
+        version: 1,
+        movementId: "m1",
+        bankAccountId: "ba1",
+        amount: "15000",
+        currency: "CZK",
+        targetKind: "document",
+        targetId: "d1",
+        targetLabel: "2026-0042",
+      },
+    } as const;
+    const unmatched = {
+      topic: "bank_payment.unmatched",
+      params: {
+        topic: "bank_payment.unmatched",
+        version: 1,
+        bankAccountId: "ba1",
+        movementId: "m2",
+        inboundLogId: "log1",
+        amount: "9876",
+        currency: "EUR",
+        variableSymbol: "20260042",
+        reason: "no_match",
+      },
+    } as const;
+    const authRejected = {
+      topic: "bank_payment.unmatched",
+      params: {
+        topic: "bank_payment.unmatched",
+        version: 1,
+        bankAccountId: "ba1",
+        movementId: null,
+        inboundLogId: "log2",
+        amount: null,
+        currency: null,
+        variableSymbol: null,
+        reason: "auth_rejected",
+      },
+    } as const;
+
+    expect(renderAlert({ topic: matched.topic, params: matched.params, locale: "en" }).text).toBe(
+      "Bank payment 15000 CZK was automatically matched 2026-0042.",
+    );
+    expect(
+      renderAlert({ topic: unmatched.topic, params: unmatched.params, locale: "en" }).text,
+    ).toBe("A bank movement (9876 EUR) requires manual review.");
+    expect(
+      renderAlert({ topic: authRejected.topic, params: authRejected.params, locale: "en" }).text,
+    ).toBe("An inbound bank email failed SPF/DKIM verification.");
+
+    for (const item of [matched, unmatched, authRejected]) {
+      const en = renderAlert({ topic: item.topic, params: item.params, locale: "en" }).text;
+      const pushEn = renderPush({ topic: item.topic, severity: "info", locale: "en" }).body;
+      for (const locale of NEW_LOCALES) {
+        const text = renderAlert({ topic: item.topic, params: item.params, locale }).text;
+        expect(text.length).toBeGreaterThan(0);
+        expect(text).not.toBe(en);
+        const push = renderPush({ topic: item.topic, severity: "info", locale }).body;
+        expect(push.length).toBeGreaterThan(0);
+        expect(push).not.toBe(pushEn);
+        expect(push).not.toContain("15000");
+        expect(push).not.toContain("2026-0042");
+        expect(push).not.toContain("9876");
+      }
+      expect(renderAlert({ topic: item.topic, params: { version: 99 }, locale: "en" }).text).toBe(
+        "New alert in Kvitbit.",
+      );
+    }
+  });
 });
