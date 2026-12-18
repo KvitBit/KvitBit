@@ -1502,16 +1502,14 @@ test("Biome enforces every GritQL rule and keeps its configured path boundaries"
       },
       {
         file: "apps/server/src/http/optional-service-allowlist-valid.ts",
-        source: [
-          effectImport,
-          'import * as Context from "effect/Context";',
-          "export const a = Effect.serviceOption(InternalApiCaller);",
-          "export const b = Effect.serviceOption(RequestClaimCheck);",
-          "export const c = Effect.serviceOption(RuntimeEnv);",
-          "export const d = Effect.serviceOption(sql.transactionService);",
-          "export const e = (ctx: Context.Context<never>) => Context.getOrUndefined(ctx, HttpRouter.RouteContext);",
-          "export const f = (endpoint: { annotations: Context.Context<never> }) => Context.get(endpoint.annotations, Revisioned);",
-        ].join("\n"),
+        source: `${effectImport}
+import * as Context from "effect/Context";
+export const a = Effect.serviceOption(InternalApiCaller);
+export const b = Effect.serviceOption(RequestClaimCheck);
+export const c = Effect.serviceOption(RuntimeEnv);
+export const d = Effect.serviceOption(sql.transactionService);
+export const e = (ctx: Context.Context<never>) => Context.getOrUndefined(ctx, HttpRouter.RouteContext);
+export const f = (endpoint: { annotations: Context.Context<never> }) => Context.get(endpoint.annotations, Revisioned);`,
         rules: [],
       },
       {

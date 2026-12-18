@@ -16,8 +16,8 @@ import {
   CoreModulesLive,
   CoreStore,
   DeliveriesRepo,
+  DeliveryRenderSnapshotSchema,
   DocumentRenderer,
-  DocumentsModule,
   DocumentsRepo,
   StoreUnavailable,
   WorkspacesRepo,
@@ -1294,9 +1294,7 @@ describe("Phase 3A Round 1 fixes 6–8: PDF, branding, and document/share read p
         expect(Schema.isSchemaError(malformedRowDefect)).toBe(true);
 
         // Malformed frozen snapshot fails DeliveryRenderSnapshot schema validation at the boundary.
-        const malformedDecode = Schema.decodeUnknownResult(
-          DocumentsModule.DeliveryRenderSnapshotSchema,
-        )({
+        const malformedDecode = Schema.decodeUnknownResult(DeliveryRenderSnapshotSchema)({
           _tag: "Frozen",
           ...malformedSnapshot,
           amountDue: money("700").amount,

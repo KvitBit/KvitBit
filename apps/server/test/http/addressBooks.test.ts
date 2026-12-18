@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { type ContactView, Conflict, Contacts, type MemberCaller } from "@kvitbit/domain/contract";
+import { Conflict, Contacts, type ContactView, type MemberCaller } from "@kvitbit/domain/contract";
 import * as Effect from "effect/Effect";
 import { fakeAddressBooks } from "./addressBooks-fake";
 import { as, type Harness, json, makeHarness, type TestUser } from "./harness";
@@ -21,7 +21,7 @@ let owner: TestUser;
 let member: MemberCaller;
 let base: string;
 let calls: Array<{ readonly method: string; readonly args: ReadonlyArray<unknown> }>;
-let contact: ContactViewData;
+let contact: ContactView;
 
 const record = (method: string, args: ReadonlyArray<unknown>) => {
   calls.push({ method, args });

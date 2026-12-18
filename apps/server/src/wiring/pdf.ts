@@ -21,6 +21,7 @@ import {
   BrandingPreview,
   type BrandingPreviewInput,
   CoreStore,
+  type DeliveryBrandingSnapshot,
   type DocumentRecord,
   DocumentRenderer,
   DocumentsRepo,
@@ -742,7 +743,7 @@ const resolveRenderFields = Effect.fnUntraced(function* (
 });
 
 type RenderBrandingSource = Pick<
-  DocumentsModule.DeliveryBrandingSnapshot,
+  DeliveryBrandingSnapshot,
   "accentColor" | "footerText" | "logo" | "stamp"
 >;
 

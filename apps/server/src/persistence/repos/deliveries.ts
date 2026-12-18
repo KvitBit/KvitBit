@@ -2,7 +2,9 @@
 
 import {
   DeliveriesRepo,
+  type DeliveryBrandingSnapshot,
   DeliveryLinkSnapshot,
+  type DeliveryRenderSnapshot,
   DocumentRecord,
   DocumentViewCodec,
 } from "@kvitbit/core";
@@ -111,7 +113,7 @@ const decodeRenderModel = (
   raw: Schema.JsonObject,
 ): {
   readonly view: DeliveryRecord["view"];
-  readonly renderSnapshot: DocumentsModule.DeliveryRenderSnapshot;
+  readonly renderSnapshot: DeliveryRenderSnapshot;
 } => {
   const { __snapshot, ...viewJson } = raw;
   const view = decodeDocumentView(viewJson);
@@ -119,7 +121,7 @@ const decodeRenderModel = (
     return { view, renderSnapshot: { _tag: "Legacy" } };
   }
   const snapshotRaw = readSnapshot(__snapshot);
-  const renderSnapshot: DocumentsModule.DeliveryRenderSnapshot = {
+  const renderSnapshot: DeliveryRenderSnapshot = {
     _tag: "Frozen",
     variableSymbol: snapshotRaw.variableSymbol,
     orderNumber: snapshotRaw.orderNumber,
@@ -289,7 +291,7 @@ type WorkspaceBrandingRow = {
 
 const decodeBrandingSnapshot = (
   wsRow: WorkspaceBrandingRow | undefined,
-): DocumentsModule.DeliveryBrandingSnapshot | undefined =>
+): DeliveryBrandingSnapshot | undefined =>
   wsRow === undefined
     ? undefined
     : {
@@ -331,7 +333,7 @@ const insertDelivery = (
       projected === undefined || projected.paymentQr === null
         ? row.view
         : { ...row.view, paymentQr: projected.paymentQr };
-    const renderSnapshot: DocumentsModule.DeliveryRenderSnapshot | undefined =
+    const renderSnapshot: DeliveryRenderSnapshot | undefined =
       projected === undefined
         ? row.renderSnapshot
         : {
