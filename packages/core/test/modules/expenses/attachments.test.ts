@@ -408,7 +408,12 @@ describe("ExpensePayables (Payments seam)", () => {
     (v.before.gross?.amount ?? BigDecimal.fromBigInt(0n))
       .pipe(BigDecimal.format, expect)
       .toBe("121");
-    expect([v.partial, v.paid, v.over]).toEqual(["partially_paid", "paid", "overpaid"]);
+    expect([v.partial.settlement, v.paid.settlement, v.over.settlement]).toEqual([
+      "partially_paid",
+      "paid",
+      "overpaid",
+    ]);
+    expect([v.partial.revision, v.paid.revision, v.over.revision]).toEqual([2, 3, 4]);
     expect(v.payment.settlement).toBe("overpaid");
     expect(v.payment.payments).toBe(3);
     expect(v.revision).toBe(4);

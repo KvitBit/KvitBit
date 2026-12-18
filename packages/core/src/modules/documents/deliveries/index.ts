@@ -15,9 +15,21 @@
 
 export type { StartedDelivery } from "./jobs";
 export { DeliveryJobs, DeliveryJobsMemory, StartedDeliveries } from "./jobs";
-export type { DeliveryRecord, DeliveryStatus, ReminderStepRecord } from "./record";
+export type { ActiveShareLinkRef, ShareLinkDocumentRef } from "./ports";
+export { DeliveryShareLinks } from "./ports";
+export type {
+  DeliveryBrandingSnapshot,
+  DeliveryFormatVersion,
+  DeliveryRecord,
+  DeliveryRenderSnapshot,
+  DeliveryStatus,
+  ReminderStepRecord,
+} from "./record";
 export {
   DeliveriesTable,
+  DeliveryBrandingSnapshot as DeliveryBrandingSnapshotSchema,
+  DeliveryFormatVersion as DeliveryFormatVersionSchema,
+  DeliveryRenderSnapshot as DeliveryRenderSnapshotSchema,
   DeliveryStatus as DeliveryStatusSchema,
   DOCUMENT_SEQUENCE,
   isTerminal,
@@ -27,6 +39,7 @@ export { DeliveriesRepo, DeliveriesRepoMemory } from "./repo";
 export type { SendPlan } from "./send";
 export {
   attachmentOf,
+  brandingSnapshotOf,
   plan,
   previewOf,
   previewSend,

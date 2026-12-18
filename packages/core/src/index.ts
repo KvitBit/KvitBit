@@ -89,6 +89,7 @@ export * as DocumentsModule from "./modules/documents";
 export {
   DeliveriesRepo,
   DeliveryJobs,
+  DeliveryShareLinks,
   DocumentDeliveryReadsLive,
   DocumentPaymentsLive,
   DocumentRenderer,
@@ -162,6 +163,7 @@ export {
 } from "./modules/reports";
 export * as ShareLinksModule from "./modules/sharelinks";
 export {
+  DeliveryShareLinksLive,
   PublicShareLinksLive,
   ShareLinkKeys,
   ShareLinksRepo,

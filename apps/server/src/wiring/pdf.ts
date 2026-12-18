@@ -19,7 +19,6 @@ import {
 } from "@kvitbit/adapters/pdf";
 import {
   BrandingPreview,
-  CoreStore,
   DocumentRenderer,
   DocumentsModule,
   DocumentsRepo,
@@ -53,11 +52,7 @@ import * as Str from "effect/String";
 import * as SqlClient from "effect/sql/SqlClient";
 import {
   computeDocumentPaymentQr,
-  type DeliveryBrandingSnapshot,
-  type DeliveryRenderSnapshot,
   documentPdfCacheKey,
-  readDeliverySnapshot,
-  readLegacyDeliveryInfo,
   resolveDocumentFieldsAtRevision,
   resolveVariableSymbol,
 } from "../projections/documents";
@@ -654,7 +649,6 @@ interface DocumentRenderServices {
   readonly blobs: BlobStorage["Service"] | undefined;
   readonly documents: DocumentsRepo["Service"] | undefined;
   readonly workspaces: WorkspacesRepo["Service"] | undefined;
-  readonly coreStore: CoreStore["Service"] | undefined;
   readonly sql: SqlClient.SqlClient | undefined;
 }
 
@@ -739,7 +733,7 @@ const resolveRenderFields = Effect.fnUntraced(function* (
   services: DocumentRenderServices,
   workspaceId: WorkspaceId | undefined,
   view: DocumentView,
-  snapshot: DeliveryRenderSnapshot | undefined,
+  snapshot: DocumentsModule.DeliveryRenderSnapshot | undefined,
   record: DocumentsModule.DocumentRecord | undefined,
 ) {
   if (snapshot !== undefined) {
@@ -750,7 +744,7 @@ const resolveRenderFields = Effect.fnUntraced(function* (
       amountDue: snapshot.amountDue,
     };
   }
-  const { documents, coreStore } = services;
+  const { documents } = services;
   if (workspaceId === undefined || record === undefined || documents === undefined) {
     return;
   }
@@ -759,12 +753,11 @@ const resolveRenderFields = Effect.fnUntraced(function* (
     view,
     record,
     documentsRepo: documents,
-    coreStore,
   }).pipe(Effect.orDie);
 });
 
 type RenderBrandingSource = Pick<
-  DeliveryBrandingSnapshot,
+  DocumentsModule.DeliveryBrandingSnapshot,
   "accentColor" | "footerText" | "logo" | "stamp"
 >;
 
@@ -807,13 +800,17 @@ const prepareDocumentRender = Effect.fnUntraced(function* (
   knownWorkspaceId: WorkspaceId | undefined,
 ) {
   // Legacy queued deliveries cannot recover enqueue-time branding, template, or balance (J3).
-  if (readLegacyDeliveryInfo(view) !== undefined) {
+  if (options.snapshot === null) {
     return yield* Effect.die(
       new Error("delivery.snapshot_missing: legacy queued delivery missing frozen snapshot"),
     );
   }
+  let snapshot: DocumentsModule.DeliveryRenderSnapshot | undefined;
+  if (options.snapshot !== undefined) {
+    Schema.asserts(DocumentsModule.DeliveryRenderSnapshotSchema, options.snapshot);
+    snapshot = options.snapshot;
+  }
   const workspaceId = knownWorkspaceId ?? (yield* resolveWorkspaceId(services.sql, view.id));
-  const snapshot = readDeliverySnapshot(view);
   const workspace = yield* getRenderWorkspace(services.workspaces, workspaceId);
   const template =
     snapshot !== undefined
@@ -921,14 +918,12 @@ const DocumentRendererLive: Layer.Layer<DocumentRenderer, never, PdfEngine> = La
     const blobs = yield* Effect.serviceOption(BlobStorage);
     const documents = yield* Effect.serviceOption(DocumentsRepo);
     const workspaces = yield* Effect.serviceOption(WorkspacesRepo);
-    const coreStore = yield* Effect.serviceOption(CoreStore);
     const sql = yield* Effect.serviceOption(SqlClient.SqlClient);
     return DocumentRenderer.of({
       render: renderDocument(engine, {
         blobs: Option.getOrUndefined(blobs),
         documents: Option.getOrUndefined(documents),
         workspaces: Option.getOrUndefined(workspaces),
-        coreStore: Option.getOrUndefined(coreStore),
         sql: Option.getOrUndefined(sql),
       }),
     });

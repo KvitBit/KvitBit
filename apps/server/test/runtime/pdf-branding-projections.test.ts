@@ -1245,6 +1245,7 @@ describe("Phase 3A Round 1 fixes 6–8: PDF, branding, and document/share read p
         yield* renderer.render(deliveryRow.view, {
           template: deliveryRow.attachment.template,
           language: deliveryRow.language,
+          snapshot: deliveryRow.renderSnapshot,
         });
         const deliveryHtml = capturedHtml.at(-1) ?? "";
         const origLogoB64 = Buffer.from(LOGO_PNG).toString("base64");
@@ -1303,15 +1304,17 @@ describe("Phase 3A Round 1 fixes 6–8: PDF, branding, and document/share read p
         expect(Schema.isSchemaError(malformedRowDefect)).toBe(true);
 
         // Exercise the renderer independently of SQL decoding with the live cache still warm.
-        const malformedView = Object.defineProperty(
-          { ...deliveryRow.view },
-          Symbol.for("kvitbit/server/DeliveryRenderSnapshot"),
-          { value: { ...malformedSnapshot, amountDue: money("700").amount } },
-        );
+        const validSnapshot = deliveryRow.renderSnapshot;
+        if (validSnapshot === null || validSnapshot === undefined) {
+          return yield* Effect.die(new Error("expected renderSnapshot on queued delivery"));
+        }
+        const corruptSnapshot = { ...validSnapshot, amountDue: money("700").amount };
+        Reflect.set(corruptSnapshot, "branding", { ...branding, logo: malformedLogo });
         const malformedRenderExit = yield* renderer
-          .render(malformedView, {
+          .render(deliveryRow.view, {
             template: deliveryRow.attachment.template,
             language: deliveryRow.language,
+            snapshot: corruptSnapshot,
           })
           .pipe(Effect.exit);
         expect(malformedRenderExit._tag).toBe("Failure");
@@ -1343,6 +1346,7 @@ describe("Phase 3A Round 1 fixes 6–8: PDF, branding, and document/share read p
           renderer.render(legacyQueuedRow.view, {
             template: legacyQueuedRow.attachment.template,
             language: legacyQueuedRow.language,
+            snapshot: legacyQueuedRow.renderSnapshot,
           }),
         );
         expect(directLegacyExit._tag).toBe("Failure");
@@ -1633,8 +1637,10 @@ describe("Phase 3A Round 1 fixes 6–8: PDF, branding, and document/share read p
         expect(replayedDuringAuditOutage.revision).toBe(inv2.revision);
         expect(replayedDuringAuditOutage.paymentQr).toEqual(inv2.paymentQr);
 
+        // DocumentSnapshot carries variableSymbol/orderNumber/note/amountDue directly,
+        // so rendering succeeds without scanning audit history.
         const spyRenderer = yield* DocumentRenderer;
-        const auditFailExit = yield* spyRenderer
+        const auditOutageRenderExit = yield* spyRenderer
           .render(
             { ...inv2, paymentQr: null },
             { template: "classic", language: "cs" },
@@ -1642,7 +1648,7 @@ describe("Phase 3A Round 1 fixes 6–8: PDF, branding, and document/share read p
           )
           .pipe(Effect.exit);
         failAudit = false;
-        expect(auditFailExit._tag).toBe("Failure");
+        expect(auditOutageRenderExit._tag).toBe("Success");
 
         // USD invoice (valid paymentQr: null) replayed after note edit succeeds even when audit is unavailable
         const usdInput = {

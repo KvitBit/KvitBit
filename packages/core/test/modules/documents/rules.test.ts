@@ -752,7 +752,7 @@ describe("document storage and rollback", () => {
         const failed = yield* docs.issue(owner, { input }).pipe(
           Effect.provideService(DocumentsRepo, {
             ...repo,
-            update: (row, revision) => repo.update({ ...row, number: first.number }, revision),
+            insert: (row) => repo.insert({ ...row, number: first.number }),
           }),
           Effect.flip,
         );
@@ -990,6 +990,7 @@ describe("document storage and rollback", () => {
           const failAllocation = Effect.provideService(NumberingSeries, {
             ...numbering,
             allocate: () => Effect.fail(failure),
+            preview: () => Effect.fail(failure),
           });
           const expected =
             failure._tag === "NotFound" ? missing : Unavailable.make({ dependency: "database" });

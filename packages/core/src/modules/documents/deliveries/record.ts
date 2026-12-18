@@ -9,15 +9,16 @@ import {
   DeliveryPurpose,
   DocumentId,
   type DocumentView,
+  ImageRef,
   IsoDate,
   Locale,
   Money,
   PdfTemplate,
+  ShareLinkId,
   WorkspaceId,
 } from "@kvitbit/domain/contract";
 import * as Schema from "effect/Schema";
 import { defineCollection } from "../../../store/tables";
-import { ShareLinkId } from "../../sharelinks/record";
 import { DocumentViewCodec } from "../view";
 
 export const DeliveryStatus = Schema.Literals(["queued", "sending", "sent", "failed", "skipped"]);
@@ -43,6 +44,31 @@ export const DeliveryLinkSnapshot = Schema.Struct({
 });
 export type DeliveryLinkSnapshot = typeof DeliveryLinkSnapshot.Type;
 
+/** Frozen branding snapshot captured at delivery enqueue time (J3). */
+export const DeliveryBrandingSnapshot = Schema.Struct({
+  workspaceRevision: Schema.Finite,
+  accentColor: Schema.String,
+  footerText: Schema.NullOr(Schema.String),
+  logo: Schema.NullOr(ImageRef),
+  stamp: Schema.NullOr(ImageRef),
+});
+export type DeliveryBrandingSnapshot = typeof DeliveryBrandingSnapshot.Type;
+
+/** Frozen document & branding fields captured at delivery enqueue time (J3). */
+export const DeliveryRenderSnapshot = Schema.Struct({
+  variableSymbol: Schema.NullOr(Schema.String),
+  orderNumber: Schema.NullOr(Schema.String),
+  note: Schema.NullOr(Schema.String),
+  amountDue: Schema.BigDecimal,
+  template: PdfTemplate,
+  branding: Schema.optional(DeliveryBrandingSnapshot),
+});
+export type DeliveryRenderSnapshot = typeof DeliveryRenderSnapshot.Type;
+
+/** Explicit email format version: 1 = plain copy layout, 2 = structured template layout. */
+export const DeliveryFormatVersion = Schema.Literals([1, 2]);
+export type DeliveryFormatVersion = typeof DeliveryFormatVersion.Type;
+
 export const DeliveryRecord = Schema.Struct({
   id: DeliveryId,
   workspaceId: WorkspaceId,
@@ -58,10 +84,14 @@ export const DeliveryRecord = Schema.Struct({
   replyTo: Schema.NullOr(Schema.String),
   language: Locale,
   subject: Schema.String,
-  /** The frozen email summary amount. Older sends use the plain copy layout. */
+  /** Explicit email layout format version (1 = plain copy, 2 = structured template). */
+  formatVersion: Schema.optional(DeliveryFormatVersion),
+  /** The frozen email summary amount. */
   emailAmount: Schema.optional(Money),
   body: Schema.String.pipe(Schema.NullOr, Schema.optional),
   linkSnapshot: DeliveryLinkSnapshot.pipe(Schema.NullOr, Schema.optional),
+  /** Frozen J3 render snapshot (null marks a legacy row missing its snapshot). */
+  renderSnapshot: DeliveryRenderSnapshot.pipe(Schema.NullOr, Schema.optional),
   /** The document as queued (J3); the PDF attachment is rendered from it. */
   view: DeliveryViewCodec,
   attachment: Schema.Struct({

@@ -49,7 +49,7 @@ import type { DocumentRecord, GivenFields } from "./record";
 import { DocumentRecord as DocumentRecordSchema } from "./record";
 import { DocumentsRepo } from "./repo";
 import { DocumentSender } from "./sender";
-import { insertNumbered, newDraftRecord, now, viewOf } from "./support";
+import { insertIssued, newDraftRecord, now, viewOf } from "./support";
 import { guard, hasDependents, hasFinalInvoice, paymentsBlockCancel } from "./transitions";
 import { DocumentViewCodec } from "./view";
 
@@ -181,15 +181,13 @@ const issueFromInput = Effect.fn("issueFromInput")(function* (
   const spec = yield* specFromInput(workspaceId, input);
   const composed = yield* compose(caller, workspaceId, spec, { today });
   const draft = newDraftRecord(id, workspaceId, composed, at);
-  return yield* insertNumbered(
-    draft,
-    Effect.map(numbered(workspaceId, id, composed), (next) => ({
-      ...draft,
-      ...next,
-      status: "issued" as const,
-      issuedAt: at,
-    })),
-  );
+  const next = yield* numbered(workspaceId, id, composed);
+  return yield* insertIssued({
+    ...draft,
+    ...next,
+    status: "issued",
+    issuedAt: at,
+  });
 });
 
 /**
@@ -583,6 +581,7 @@ export const editIssued = Effect.fn("editIssued")(function* (
         ? row.settlement
         : settlementOf(next),
     updatedAt: at,
+    lastEditedAt: at,
   };
 
   const saved = yield* repo

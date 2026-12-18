@@ -272,12 +272,7 @@ export const DocumentsRepoMemory: Layer.Layer<DocumentsRepo, never, MemoryTables
         draftsUsingBankAccount: Effect.fn("DocumentsRepo.draftsUsingBankAccount")(
           (workspaceId, bankAccountId) =>
             Effect.map(table.list(workspaceId, { where: { status: "draft" } }), (rows) =>
-              EffectArray.filter(
-                rows,
-                (row) =>
-                  row.given.bankAccount === bankAccountId ||
-                  row.issuer.bankAccount?.id === bankAccountId,
-              ),
+              EffectArray.filter(rows, (row) => row.given.bankAccount === bankAccountId),
             ),
         ),
         findByVariableSymbol: Effect.fn("DocumentsRepo.findByVariableSymbol")(

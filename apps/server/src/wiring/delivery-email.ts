@@ -3,7 +3,6 @@ import { type DeliveryEmailInput, DeliveryEmailRenderer, DocumentsModule } from 
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
-import { readDeliverySnapshot } from "../projections/documents";
 
 const readIssuer = Schema.decodeUnknownEffect(DocumentsModule.DocumentRecord.fields.issuer);
 
@@ -15,8 +14,7 @@ const renderDocumentEmail = Effect.fn("renderDocumentEmail")(function* ({
   daysOverdue,
 }: DeliveryEmailInput) {
   const { view } = row;
-  const snapshot = readDeliverySnapshot(view);
-  const variableSymbol = snapshot?.variableSymbol ?? view.variableSymbol;
+  const variableSymbol = row.renderSnapshot?.variableSymbol ?? view.variableSymbol;
   const paymentQr = view.paymentQr?.format;
   const issuer = yield* readIssuer(view.issuer).pipe(Effect.orDie);
   const common = {

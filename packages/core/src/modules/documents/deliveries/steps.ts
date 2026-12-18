@@ -131,15 +131,33 @@ export const claim = Effect.fn("claim")(
     ),
 );
 
+const failMissingSnapshot = Effect.fnUntraced(function* (workspaceId: WorkspaceId, id: DeliveryId) {
+  const store = yield* CoreStore;
+  const updated = yield* store.transaction(
+    transition(workspaceId, id, (current) =>
+      current.status === "sending"
+        ? { status: "failed", failure: "delivery.snapshot_missing" }
+        : null,
+    ).pipe(Effect.tap(alertIfFailed)),
+  );
+  return updated.status;
+});
+
 /** Sends a `sending` delivery; any other status is returned unchanged without sending. */
 export const dispatch = Effect.fn("dispatch")(function* (workspaceId: WorkspaceId, id: DeliveryId) {
   const store = yield* CoreStore;
   const row = yield* (yield* DeliveriesRepo).get(workspaceId, id);
   if (row.status !== "sending") return row.status;
+  // Legacy rows stored without a frozen J3 snapshot cannot recover enqueue-time branding/balance.
+  if (row.renderSnapshot === null) {
+    return yield* failMissingSnapshot(workspaceId, id);
+  }
   const bytes = yield* (yield* DocumentDeliveryReads).render(
     row.view,
     {
       language: row.language,
+      template: row.attachment.template,
+      snapshot: row.renderSnapshot,
     },
     workspaceId,
   );

@@ -12,7 +12,6 @@ import { Forbidden, NotFound, ShareViewId } from "@kvitbit/domain/contract";
  * (retired key version) tokens are one indistinguishable `NotFound{ShareLink}`, so the page
  * cannot probe tokens. A signed-in Member of the issuing Workspace records nothing.
  */
-import * as EffectArray from "effect/Array";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -23,8 +22,8 @@ import { orUnavailable } from "../../shared/errors";
 import { sha256Hex } from "../../shared/hash";
 import { newId } from "../../shared/ids";
 import { CoreStore } from "../../store/CoreStore";
-import type { DeliveryDocument } from "../documents";
-import { DocumentDeliveryReads, DocumentsRepo, outstandingOf } from "../documents";
+import type { DeliveryDocument } from "../documents/delivery";
+import { DocumentDeliveryReads } from "../documents/delivery";
 import { nowIso } from "./members";
 import { ShareLinkKeys, ShareVisitorDevice, ShareWorkspaces } from "./ports";
 import type { ShareLink, ShareViewEventRow } from "./record";
@@ -118,36 +117,13 @@ const recordView = Effect.fn("recordView")(function* (
   yield* repo.markViewed(link.workspaceId, link.id, at);
 });
 
-/** The last edit after issue (`document.edit` audit entries), for "Updated on D". */
-const lastEditAt = (document: DeliveryDocument) =>
-  CoreStore.pipe(
-    Effect.flatMap((store) =>
-      store.audit.history(document.record.workspaceId, {
-        entity: "Document",
-        id: document.record.id,
-      }),
-    ),
-    Effect.map(
-      (entries) =>
-        Option.getOrUndefined(EffectArray.findLast(entries, (e) => e.action === "document.edit"))
-          ?.at ?? null,
-    ),
-  );
-
 const sharedView = Effect.fn("sharedView")(function* (
   document: DeliveryDocument,
   link: ShareLink,
   pdfUrl: string,
   viewerIsIssuer: boolean,
 ) {
-  const { record, view } = document;
-  const creditNotes = yield* (yield* DocumentsRepo).getMany(
-    record.workspaceId,
-    EffectArray.map(
-      EffectArray.filter(record.links, (l) => l.relation === "corrected_by"),
-      (l) => l.id,
-    ),
-  );
+  const { view } = document;
   const branding = yield* (yield* ShareWorkspaces).branding(link.workspaceId);
   return {
     kind: view.kind,
@@ -155,7 +131,7 @@ const sharedView = Effect.fn("sharedView")(function* (
     status: view.status,
     settlement: view.settlement,
     taxDocument: view.taxDocument,
-    pricesIncludeVat: record.pricesIncludeVat,
+    pricesIncludeVat: document.pricesIncludeVat,
     dates: view.dates,
     issuer: view.issuer,
     branding,
@@ -164,11 +140,11 @@ const sharedView = Effect.fn("sharedView")(function* (
     totals: view.totals,
     statutoryNotes: view.statutoryNotes,
     paymentQr: view.paymentQr,
-    language: record.language,
-    amountDue: { amount: outstandingOf(record, creditNotes), currency: record.currency },
-    correctsNumber: record.correctedNumber,
-    note: record.note,
-    updatedAt: yield* lastEditAt(document),
+    language: document.language,
+    amountDue: document.amountDue,
+    correctsNumber: document.correctedNumber,
+    note: document.note,
+    updatedAt: document.lastEditedAt,
     pdfUrl,
     viewerIsIssuer,
   } satisfies SharedDocumentView;
@@ -214,7 +190,7 @@ export const pdf = Effect.fn("pdf")(function* (
     document.view,
     {
       template: branding.pdfTemplate,
-      language: opts?.language ?? document.record.language,
+      language: opts?.language ?? document.language,
     },
     link.workspaceId,
   );
@@ -230,7 +206,7 @@ export const pdf = Effect.fn("pdf")(function* (
     );
   }
   return {
-    filename: filenameOf(document.record.number),
+    filename: filenameOf(document.number),
     contentType: "application/pdf",
     bytes: Stream.make(bytes),
   } satisfies FileDownload;

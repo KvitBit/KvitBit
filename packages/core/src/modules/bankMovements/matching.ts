@@ -23,8 +23,8 @@ import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
 import * as Str from "effect/String";
 import { sha256Hex } from "../../shared/hash";
-import type { DocumentRecord } from "../documents/record";
-import type { ExpenseRow } from "../expenses/model";
+import type { DocumentPayableCandidate } from "../documents/payments";
+import type { ExpensePayableCandidate } from "../payments/ports";
 import type { PaymentRecord } from "../payments/record";
 
 const ZERO = BigDecimal.fromBigInt(0n);
@@ -86,6 +86,8 @@ export interface IncomingMatchCandidate {
   readonly variableSymbol: string | null;
   readonly currency: CurrencyCode;
   readonly total: BigDecimal.BigDecimal;
+  /** Gross net of Credit Notes (`owedOf`), or zero for a Proforma settled via Final Invoice. */
+  readonly owed: BigDecimal.BigDecimal;
   readonly paid: BigDecimal.BigDecimal;
   readonly dueOn: IsoDate | null;
   readonly payable: boolean;
@@ -105,39 +107,35 @@ export interface OutgoingMatchCandidate {
   readonly payable: boolean;
 }
 
-export const documentToMatchCandidate = (doc: DocumentRecord): IncomingMatchCandidate => ({
+export const documentToMatchCandidate = (
+  doc: DocumentPayableCandidate,
+): IncomingMatchCandidate => ({
   kind: "document",
   id: doc.id,
   documentKind: doc.kind,
   label: doc.number,
-  counterpartyName: doc.contact.name,
+  counterpartyName: doc.counterpartyName,
   variableSymbol: doc.variableSymbol,
   currency: doc.currency,
-  total: doc.totals?.gross.amount ?? ZERO,
-  paid: doc.paidAmount,
+  total: doc.gross,
+  owed: doc.owed,
+  paid: doc.paid,
   dueOn: doc.dueOn,
-  payable:
-    doc.status === "issued" &&
-    doc.settlement !== "credited" &&
-    (doc.kind === "invoice" || doc.kind === "proforma"),
+  payable: doc.payable,
 });
 
-export const expenseToMatchCandidate = (exp: ExpenseRow): OutgoingMatchCandidate => ({
+export const expenseToMatchCandidate = (exp: ExpensePayableCandidate): OutgoingMatchCandidate => ({
   kind: "expense",
   id: exp.id,
-  label: exp.supplierDocumentNumber,
-  counterpartyName: exp.supplier?.name ?? null,
+  label: exp.label,
+  counterpartyName: exp.counterpartyName,
   variableSymbol: exp.variableSymbol,
-  supplierNumberVs: exp.variableSymbol === null ? normalizeVs(exp.supplierDocumentNumber) : null,
+  supplierNumberVs: exp.variableSymbol === null ? normalizeVs(exp.label) : null,
   currency: exp.currency,
   total: exp.total,
   paid: exp.paid,
   dueOn: exp.dueOn,
-  payable:
-    exp.removedAt === null &&
-    exp.status === "complete" &&
-    exp.currency !== null &&
-    exp.total !== null,
+  payable: exp.payable,
 });
 
 export type AutoMatchDecision =
@@ -221,7 +219,7 @@ const toDocCandidateView = (
   counterpartyName: d.counterpartyName,
   variableSymbol: d.variableSymbol,
   total: MoneyMath.make(d.total, d.currency),
-  outstanding: MoneyMath.make(clampOutstanding(d.total, d.paid), d.currency),
+  outstanding: MoneyMath.make(clampOutstanding(d.owed, d.paid), d.currency),
   dueOn: d.dueOn,
   reason,
 });
@@ -253,7 +251,7 @@ const docCandidateReason = (
 ): BankMovementCandidateView["reason"] | null => {
   if (duplicateTargetId === d.id) return "possible_duplicate_target";
   if (vs !== null && normalizeVs(d.variableSymbol) === vs) return "exact_vs";
-  const outstanding = clampOutstanding(d.total, d.paid);
+  const outstanding = clampOutstanding(d.owed, d.paid);
   if (BigDecimal.isPositive(rem) && BigDecimal.equals(outstanding, rem)) return "amount_match";
   return null;
 };

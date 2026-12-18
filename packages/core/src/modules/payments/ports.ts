@@ -12,6 +12,7 @@ import type {
   Caller,
   CurrencyCode,
   ExpenseId,
+  IsoDate,
   Money,
   NotFound,
   WorkspaceId,
@@ -37,9 +38,26 @@ export interface ExpensePayable {
   readonly settlement: ExpenseSettlement;
 }
 
+export interface ExpensePayableCandidate {
+  readonly id: ExpenseId;
+  readonly label: string | null;
+  readonly counterpartyName: string | null;
+  readonly variableSymbol: string | null;
+  readonly currency: CurrencyCode | null;
+  readonly total: BigDecimal.BigDecimal | null;
+  readonly paid: BigDecimal.BigDecimal;
+  readonly dueOn: IsoDate | null;
+  readonly payable: boolean;
+}
+
 export class ExpensePayables extends Context.Service<
   ExpensePayables,
   {
+    /** Unlocked read of the Expense. Other Workspace or removed -> NotFound{Expense}. */
+    readonly get: (
+      workspaceId: WorkspaceId,
+      id: ExpenseId,
+    ) => Effect.Effect<ExpensePayable, NotFound | StoreUnavailable>;
     /** Row-locks the Expense (no revision). Other Workspace or removed -> NotFound{Expense}. */
     readonly lock: (
       workspaceId: WorkspaceId,
@@ -48,13 +66,18 @@ export class ExpensePayables extends Context.Service<
     /**
      * Stores the paid state after a Payment insert or soft delete (paid = sum of the Expense's
      * live Payments, payments = their count), bumps the Expense revision and returns the
-     * derived settlement. After `lock`, in the same transaction.
+     * updated ExpensePayable (actual revision + derived settlement). After `lock`, in the same transaction.
      */
     readonly settle: (
       workspaceId: WorkspaceId,
       id: ExpenseId,
       paid: { readonly amount: Money; readonly payments: number },
-    ) => Effect.Effect<ExpenseSettlement, NotFound | StoreUnavailable>;
+    ) => Effect.Effect<ExpensePayable, NotFound | StoreUnavailable>;
+    /** Projects expenses into matching candidates for Bank Movements (L-01). */
+    readonly matchCandidates: (
+      workspaceId: WorkspaceId,
+      ids: ReadonlyArray<ExpenseId>,
+    ) => Effect.Effect<ReadonlyArray<ExpensePayableCandidate>, StoreUnavailable>;
   }
 >()("@kvitbit/core/modules/payments/ports/ExpensePayables") {}
 
@@ -70,7 +93,7 @@ export class PaymentSettings extends Context.Service<
 >()("@kvitbit/core/modules/payments/ports/PaymentSettings") {}
 
 /**
- * Narrow optional seam from `Payments.remove` into `bankMovements` (ADR-0015).
+ * Narrow seam from `Payments.remove` into `bankMovements` (ADR-0015, L-01).
  * Keeps S4 lock order (`bank_movements` locked BEFORE Document/Expense) without circular module imports.
  */
 export class BankMovementPayments extends Context.Service<

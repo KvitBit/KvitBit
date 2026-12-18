@@ -12,12 +12,10 @@ import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Str from "effect/String";
 import type { StoreUnavailable } from "../../../store/CoreStore";
-import { ShareLinkKeys } from "../../sharelinks/ports";
-import { ShareLinksRepo } from "../../sharelinks/repo";
-import { deriveToken } from "../../sharelinks/token";
 import { outstandingOf } from "../credit";
 import type { DocumentRecord } from "../record";
 import { DocumentsRepo } from "../repo";
+import { DeliveryShareLinks } from "./ports";
 import type { DeliveryRecord } from "./record";
 
 interface DeliveryCopyInput {
@@ -31,9 +29,7 @@ type EmailCopySnapshot = Pick<DeliveryRecord, "subject" | "body" | "linkSnapshot
 const LINK_PLACEHOLDER = "{link}";
 
 const activeLink = Effect.fnUntraced(function* (record: DocumentRecord) {
-  const keys = yield* ShareLinkKeys;
-  const active = yield* (yield* ShareLinksRepo).activeFor(record.workspaceId, record.id);
-  return Option.filter(active, (link) => link.keyVersion === keys.version);
+  return yield* (yield* DeliveryShareLinks).activeRef(record.workspaceId, record.id);
 });
 
 export const deliveryAmount = Effect.fnUntraced(function* (record: DocumentRecord) {
@@ -52,7 +48,7 @@ export const deliveryEmailCopy = Effect.fn("deliveryEmailCopy")(function* (
   { template, language, subject }: DeliveryCopyInput,
   includeShareLink: boolean,
   amount: Money,
-): Effect.fn.Return<EmailCopySnapshot, StoreUnavailable, ShareLinksRepo | ShareLinkKeys> {
+): Effect.fn.Return<EmailCopySnapshot, StoreUnavailable, DeliveryShareLinks> {
   const customSubject = template?.subject ?? "";
   const customBody = template?.body ?? "";
   const render = renderEmailCopy({
@@ -117,11 +113,7 @@ export const resolveEmailCopy = Effect.fn("resolveEmailCopy")(function* ({
 }: EmailCopySnapshot) {
   const copy = { subject, body: body ?? null, shareUrl: undefined };
   if (linkSnapshot === null || linkSnapshot === undefined) return copy;
-  const keys = yield* ShareLinkKeys;
-  const { id, keyVersion } = linkSnapshot;
-  const secret = yield* keys.deliverySecret(keyVersion);
-  const token = yield* deriveToken(id, keyVersion, secret);
-  const url = keys.pageUrl(token);
+  const url = yield* (yield* DeliveryShareLinks).resolveUrl(linkSnapshot);
   return {
     shareUrl: url,
     subject: Str.trim(Arr.join(linkSnapshot.subjectParts, url)) || subject,

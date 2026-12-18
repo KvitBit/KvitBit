@@ -8,6 +8,7 @@ import { TestCaller } from "./helpers/callerContext";
  */
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { fileURLToPath } from "node:url";
 import { PGlite } from "@electric-sql/pglite";
 import type { DocumentId } from "@kvitbit/domain/contract";
 import { Documents, IsoDate } from "@kvitbit/domain/contract";
@@ -17,6 +18,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Order from "effect/Order";
 import * as Schema from "effect/Schema";
 import { DocumentPayments, DocumentRecord, DocumentsTestLayer } from "../src/modules/documents";
 import { NumberingSeries } from "../src/modules/numbering";
@@ -26,7 +28,14 @@ import { MemoryTables } from "../src/store/tables";
 import { member, runTest, WORKSPACE_A } from "./helpers";
 import { CZ_BUYER, invoiceInput, seed } from "./modules/documents/fixtures";
 
-const MIGRATION = new URL("../../db/drizzle/20261123175822_init/migration.sql", import.meta.url);
+const DRIZZLE_DIR = fileURLToPath(new URL("../../db/drizzle", import.meta.url));
+const MIGRATIONS = EffectArray.map(
+  EffectArray.sort(
+    [...new Bun.Glob("*/migration.sql").scanSync({ cwd: DRIZZLE_DIR })],
+    Order.String,
+  ),
+  (relative) => `${DRIZZLE_DIR}/${relative}`,
+);
 
 type Event =
   | { readonly op: "insert" | "update"; readonly row: DocumentRecord }
@@ -157,6 +166,8 @@ const replay = async (events: ReadonlyArray<Event>) => {
     await EffectArray.reduce(events, Promise.resolve(), (previous, event) =>
       previous.then(() => execute(event)).then(() => undefined),
     );
+    // Trigger the same deferred FK check that COMMIT runs while keeping rollback cleanup atomic.
+    await db.exec("SET CONSTRAINTS ALL IMMEDIATE");
     return null;
   } catch (error) {
     if (!Schema.is(SqlError)(error)) throw error;
@@ -171,7 +182,9 @@ let db: PGlite;
 
 beforeAll(async () => {
   db = new PGlite();
-  await db.exec(await Bun.file(MIGRATION).text());
+  for (const migration of MIGRATIONS) {
+    await db.exec(await Bun.file(migration).text());
+  }
 }, 30_000);
 
 afterAll(async () => {
@@ -241,9 +254,9 @@ const flows = [
   },
 ] as const;
 
-describe("number_reservations_document_fk on the committed migration (PGlite)", () => {
+describe("number_reservations_document_fk on the committed migrations (PGlite)", () => {
   for (const flow of flows) {
-    test(`${flow.name}: the document row exists before its number is reserved`, async () => {
+    test(`${flow.name}: reserves then single-inserts at revision 1 under deferred FK`, async () => {
       const events = await record(flow.run);
       const reservations = EffectArray.filter(
         events,
@@ -251,46 +264,44 @@ describe("number_reservations_document_fk on the committed migration (PGlite)", 
       );
       // The flow numbered a document of its kind.
       expect(EffectArray.some(reservations, (r) => r.reservation.kind === flow.kind)).toBe(true);
-      // Postgres accepts every statement in core's order (23503 on a reservation before its row).
+      // Postgres accepts reserve -> single insert -> deferred FK check at commit cleanly.
       expect(await replay(events)).toBeNull();
-      // Statement order: each reservation comes after its document's insert.
+      // Statement order: each flow directly inserts the issued row at revision 1 after reserving.
       for (const r of reservations) {
         const at = events.indexOf(r);
-        const inserted = Option.getOrElse(
+        const inserts = EffectArray.filter(
+          events,
+          (e): e is { readonly op: "insert"; readonly row: DocumentRecord } =>
+            e.op === "insert" && e.row.id === r.reservation.documentId,
+        );
+        const insertedAt = Option.getOrElse(
           EffectArray.findFirstIndex(
             events,
             (e) => e.op === "insert" && e.row.id === r.reservation.documentId,
           ),
           () => -1,
         );
+        expect(inserts).toHaveLength(1);
         expect({
           number: r.reservation.number,
-          inserted: inserted !== -1 && inserted < at,
+          reservedBeforeInsert: insertedAt > at,
+          status: inserts[0]?.row.status,
+          revision: inserts[0]?.row.revision,
         }).toEqual({
           number: r.reservation.number,
-          inserted: true,
+          reservedBeforeInsert: true,
+          status: "issued",
+          revision: 1,
         });
       }
     });
   }
 
-  test("control: the same statements with each reservation before its row fail with 23503", async () => {
+  test("control: a reservation without a matching document row fails at commit with 23503", async () => {
     const events = await record(flows[0].run);
-    // Move every reservation in front of its document's insert: the order before F2.
-    const reversed = [...events];
-    for (const e of events) {
-      if (e.op !== "reserve") continue;
-      const insert = Option.getOrElse(
-        EffectArray.findFirstIndex(
-          reversed,
-          (x) => x.op === "insert" && x.row.id === e.reservation.documentId,
-        ),
-        () => -1,
-      );
-      reversed.splice(reversed.indexOf(e), 1);
-      reversed.splice(insert, 0, e);
-    }
-    expect(await replay(reversed)).toMatchObject({
+    // Drop the document insert so the deferred FK has no target row at commit time.
+    const orphanReservation = EffectArray.filter(events, (e) => e.op === "reserve");
+    expect(await replay(orphanReservation)).toMatchObject({
       code: "23503",
       message: expect.stringContaining("number_reservations_document_fk"),
     });

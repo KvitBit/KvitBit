@@ -107,6 +107,8 @@ export const documents = pgTable(
     remindersChoice: remindersChoice("reminders_choice").notNull().default("inherit"),
     remindersOn: boolean("reminders_on").notNull().default(false),
     reminderEpoch: integer("reminder_epoch").notNull().default(0),
+    /** The document's `due_on` at the last `purpose = 'document'` send (D16 re-arm check). */
+    reminderArmedDueOn: isoDate("reminder_armed_due_on"),
     /**
      * Offsets resolved when `reminder_epoch` was armed, so recovery rebuilds the original
      * `PaymentReminders` payload after later Contact or Workspace edits (core-ports.md:1333-1350).
@@ -121,6 +123,8 @@ export const documents = pgTable(
     /** Cancellation reason (core-ports.md:725). */
     cancellationReason: text("cancellation_reason"),
     issuedAt: instant("issued_at"),
+    /** ISO instant of the last post-issue `document.edit` (operational state off audit logs). */
+    lastEditedAt: instant("last_edited_at"),
     cancelledOn: isoDate("cancelled_on"),
     cancelledAt: instant("cancelled_at"),
     revision: revision(),

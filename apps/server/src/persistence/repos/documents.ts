@@ -175,7 +175,8 @@ const encodeDocument: TableSpec<DocumentRecord>["encode"] = (row) => ({
   number: row.number,
   series_id: row.seriesId,
   contact_id: row.contactId,
-  bank_account_id: row.issuer.bankAccount?.id ?? null,
+  bank_account_id:
+    row.status === "draft" ? (row.given.bankAccount ?? null) : (row.issuer.bankAccount?.id ?? null),
   contact_snapshot: toJsonb(row.contact),
   issuer_snapshot: toJsonb(row.issuer),
   given: toJsonb(row.given),
@@ -204,6 +205,8 @@ const encodeDocument: TableSpec<DocumentRecord>["encode"] = (row) => ({
   payment_rounding: row.paymentRounding,
   reminders_choice: row.remindersChoice,
   reminders_on: row.remindersOn,
+  reminder_epoch: row.reminderArm.epoch,
+  reminder_armed_due_on: row.reminderArm.armedDueOn,
   paid_amount: formatDecimal(row.paidAmount),
   payments: row.payments,
   settlement: row.settlement,
@@ -216,6 +219,7 @@ const encodeDocument: TableSpec<DocumentRecord>["encode"] = (row) => ({
   created_at: row.createdAt,
   updated_at: row.updatedAt,
   issued_at: row.issuedAt,
+  last_edited_at: row.lastEditedAt,
 });
 
 const decodeLine = (lr: DbRow): LineRecord => ({
@@ -260,11 +264,20 @@ const decodeDocument = (
   links: ReadonlyArray<LinkRecord>,
 ): DocumentRecord => {
   const fx = decodeFx(row);
+  const kind = readDocumentKind(row["kind"]);
+  const currency = readCurrencyCode(row["currency"]);
+  const pricesIncludeVat = Boolean(row["prices_include_vat"]);
+  const advanceDeductions = DocumentsModule.advanceDeductionsOf({
+    kind,
+    lines,
+    currency,
+    pricesIncludeVat,
+  });
   return {
     id: docId,
     workspaceId: decodeWorkspaceId(row["workspace_id"]),
     revision: Number(row["revision"]),
-    kind: readDocumentKind(row["kind"]),
+    kind,
     status: readDocumentStatus(row["status"]),
     locked: Boolean(row["locked"]),
     lockedAt: readNullableText(row["locked_at"]),
@@ -274,17 +287,18 @@ const decodeDocument = (
     contact,
     issuer,
     given: readGiven(row["given"]),
-    currency: readCurrencyCode(row["currency"]),
+    currency,
     language: readLocale(row["language"]),
     paymentMethod: readPaymentMethod(row["payment_method"]),
     note: readNullableText(row["note"]),
     issuedOn: readIsoDate(row["issued_on"]),
     taxableSupplyOn: readNullableIsoDate(row["taxable_supply_on"] ?? null),
     dueOn: readIsoDate(row["due_on"]),
-    pricesIncludeVat: Boolean(row["prices_include_vat"]),
+    pricesIncludeVat,
     variableSymbol: readNullableText(row["variable_symbol"]),
     orderNumber: readNullableText(row["order_number"]),
     lines,
+    ...(advanceDeductions === undefined ? undefined : { advanceDeductions }),
     totals: readVatBreakdown(row["vat_breakdown"]),
     fx,
     fxOverride: decodeFxOverride(row["fx_override"]),
@@ -292,6 +306,10 @@ const decodeDocument = (
     paymentRounding: readPaymentRounding(row["payment_rounding"]),
     remindersChoice: readRemindersChoice(row["reminders_choice"]),
     remindersOn: Boolean(row["reminders_on"]),
+    reminderArm: {
+      epoch: Number(row["reminder_epoch"] ?? 0),
+      armedDueOn: readNullableIsoDate(row["reminder_armed_due_on"] ?? null),
+    },
     links,
     paidAmount: parseDecimal(row["paid_amount"]),
     payments: Number(row["payments"]),
@@ -307,6 +325,7 @@ const decodeDocument = (
     createdAt: readText(row["created_at"]),
     updatedAt: readText(row["updated_at"]),
     issuedAt: readNullableText(row["issued_at"]),
+    lastEditedAt: readNullableText(row["last_edited_at"]),
   };
 };
 
@@ -427,6 +446,8 @@ const spec: TableSpec<DocumentRecord> = {
       "payment_rounding",
       "reminders_choice",
       "reminders_on",
+      "reminder_epoch",
+      col.date("reminder_armed_due_on"),
       col.numeric("paid_amount"),
       "payments",
       "settlement",
@@ -439,6 +460,7 @@ const spec: TableSpec<DocumentRecord> = {
       col.instant("created_at"),
       col.instant("updated_at"),
       col.instant("issued_at"),
+      col.instant("last_edited_at"),
     ],
     ", ",
   ),
@@ -452,10 +474,7 @@ const findDraftsUsingBankAccount = (
   table: SqlTable<DocumentRecord>,
 ): DocumentsRepo["Service"]["draftsUsingBankAccount"] =>
   Effect.fn("DocumentsRepo.draftsUsingBankAccount")((workspaceId, bankAccountId) =>
-    table.select(
-      workspaceId,
-      sql`status = 'draft' and (given->>'bankAccount' = ${bankAccountId} or bank_account_id = ${bankAccountId}::uuid)`,
-    ),
+    table.select(workspaceId, sql`status = 'draft' and given->>'bankAccount' = ${bankAccountId}`),
   );
 
 const reportableDocuments = (

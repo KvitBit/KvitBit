@@ -25,6 +25,7 @@ import {
   DocumentId,
   DocumentKind,
   IsoDate,
+  RedactedChange,
   type RequestKey,
   type WorkspaceId,
 } from "@kvitbit/domain/contract";
@@ -71,13 +72,21 @@ const actorColumns = (actor: AuditEntry["actor"]) =>
         actor_job: encodeJson(actor.job),
       };
 
-// JSON omits undefined change values. Restore them on read, as in the memory store.
+// Preserve legacy JSON rows that omitted undefined change values alongside discriminated RedactedChange.
 const AuditChangeValue = Schema.Unknown.pipe(Schema.withDecodingDefaultKey(Effect.undefined));
 const StoredAudit = Schema.Struct({
   ...AuditEntry.fields,
   id: StoredUuid,
   changes: Schema.Array(
-    Schema.Struct({ path: Schema.String, before: AuditChangeValue, after: AuditChangeValue }),
+    Schema.Union([
+      RedactedChange,
+      Schema.Struct({
+        redacted: Schema.optional(Schema.Literal(false)),
+        path: Schema.String,
+        before: AuditChangeValue,
+        after: AuditChangeValue,
+      }),
+    ]),
   ),
 });
 const decodeAudit = decodeStored(StoredAudit);

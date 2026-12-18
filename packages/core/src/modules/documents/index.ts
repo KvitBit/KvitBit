@@ -112,6 +112,7 @@ import * as Layer from "effect/Layer";
 import type * as Schema from "effect/Schema";
 import { AlertsTestLayer } from "../notifications/emit";
 import { NumberingTestLayer } from "../numbering";
+import { DeliveryShareLinksLive } from "../sharelinks/delivery";
 import { ShareLinkKeysTest } from "../sharelinks/ports";
 import { ShareLinksRepoMemory } from "../sharelinks/repo";
 import { type DocumentActivity, DocumentActivityNone } from "./activity";
@@ -158,7 +159,7 @@ export {
   withRounding,
 } from "./credit";
 export * from "./deliveries";
-export type { DeliveryDocument } from "./delivery";
+export type { DeliveryDocument, SharedDocumentLock } from "./delivery";
 export { DocumentDeliveryReads, DocumentDeliveryReadsLive } from "./delivery";
 export type { RenderCall } from "./fakes";
 export { DocumentFakesLive, DocumentFixtures, DocumentRendererFake, fakePdfBytes } from "./fakes";
@@ -174,7 +175,13 @@ export {
   numbered,
   unlock,
 } from "./lifecycle";
-export type { Payable, PaymentTargets, RemovalBlock, SettleAudit } from "./payments";
+export type {
+  DocumentPayableCandidate,
+  Payable,
+  PaymentTargets,
+  RemovalBlock,
+  SettleAudit,
+} from "./payments";
 export {
   DocumentPayments,
   DocumentPaymentsLive,
@@ -184,6 +191,7 @@ export {
 export type {
   ContactForDocument,
   IssuerBankAccount,
+  IssuerBranding,
   IssuerForDocument,
   PriceListItemForLine,
   RenderOptions,
@@ -199,8 +207,11 @@ export type {
   IssuerSnapshotRecord,
   LineRecord,
   LinkRecord,
+  ReminderArmRecord,
 } from "./record";
 export {
+  advanceDeductionsOf,
+  amountDueOf,
   DocumentRecord,
   DocumentsTable,
   isOverdue,
@@ -235,11 +246,16 @@ export {
 } from "./transitions";
 export type { RelatedDocument, ViewContext } from "./view";
 export {
+  DocumentDetailViewCodec,
+  DocumentDetailViewData,
+  DocumentSnapshotCodec,
+  DocumentSnapshotData,
   DocumentSummaryCodec,
   DocumentSummaryData,
   DocumentViewData,
   LineViewData,
   toLineView,
+  toSnapshot,
   toSummary,
   toView,
 } from "./view";
@@ -275,6 +291,7 @@ export const DocumentsTestLayer = Layer.mergeAll(
 export const documentsDeliveryTestLayer = <R>(activity: Layer.Layer<DocumentActivity, never, R>) =>
   Layer.mergeAll(DocumentsLive, DocumentPaymentsLive, DocumentDeliveryReadsLive).pipe(
     Layer.provideMerge(DocumentSenderLive),
+    Layer.provideMerge(DeliveryShareLinksLive),
     Layer.provideMerge(
       Layer.mergeAll(
         DocumentsRepoMemory,

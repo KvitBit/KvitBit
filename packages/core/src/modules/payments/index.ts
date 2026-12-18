@@ -59,8 +59,8 @@ import { PaymentsLive } from "./service";
 
 export { PaymentDocuments, PaymentDocumentsLive } from "./documentReads";
 export type { SeedExpense } from "./fakes";
-export { PaymentFakesLive, PaymentFixtures } from "./fakes";
-export type { ExpensePayable, ExpenseSettlement } from "./ports";
+export { BankMovementPaymentsNoop, PaymentFakesLive, PaymentFixtures } from "./fakes";
+export type { ExpensePayable, ExpensePayableCandidate, ExpenseSettlement } from "./ports";
 export { BankMovementPayments, ExpensePayables, PaymentSettings } from "./ports";
 export type { RecordResult, ReportPayment } from "./record";
 export {

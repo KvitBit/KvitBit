@@ -20,7 +20,9 @@ import {
   IsoDate,
   LineInput,
   Locale,
+  Money,
   PaymentMethod,
+  VatTreatment,
 } from "../vocabulary";
 import type { AuditEntry } from "./audit";
 
@@ -121,7 +123,27 @@ export const DocumentRelation = Schema.Literals([
 ]);
 export type DocumentRelation = typeof DocumentRelation.Type;
 
-export const DocumentView = Schema.Struct({
+/**
+ * Typed advance deduction carried on a Final Invoice (kind `"invoice"` with `advanceDeductions`,
+ * rule D8 / §37a). Amounts are negative (deducted from the supply).
+ */
+export const AdvanceDeduction = Schema.Struct({
+  documentId: DocumentId,
+  treatment: VatTreatment,
+  ratePercent: Schema.BigDecimal,
+  base: Schema.BigDecimal,
+  vat: Schema.BigDecimal,
+  gross: Schema.BigDecimal,
+  vatCzk: Schema.NullOr(Schema.BigDecimal),
+});
+export type AdvanceDeduction = typeof AdvanceDeduction.Type;
+
+/**
+ * Self-contained document content snapshot (editable terms, payment instructions, lines, totals,
+ * parties, and optional Final Invoice `advanceDeductions`), excluding owner-only activity
+ * (`share`, `deliveries`).
+ */
+export const DocumentSnapshot = Schema.Struct({
   id: DocumentId,
   kind: DocumentKind,
   number: Schema.NullOr(Schema.String), // null while draft
@@ -132,7 +154,14 @@ export const DocumentView = Schema.Struct({
   revision: Schema.Int,
   taxDocument: Schema.Boolean, // true when the document is a VAT tax document
   pricesIncludeVat: Schema.optional(Schema.Boolean), // true when line prices and amounts include VAT
+  language: Schema.optional(Locale),
+  series: NumberingSeriesId.pipe(Schema.NullOr, Schema.optional),
+  bankAccount: BankAccountId.pipe(Schema.NullOr, Schema.optional),
   variableSymbol: Schema.optional(Schema.String), // stored symbol; absent on a draft without one
+  orderNumber: Schema.String.pipe(Schema.NullOr, Schema.optional),
+  note: Schema.String.pipe(Schema.NullOr, Schema.optional),
+  amountDue: Schema.optional(Money),
+  advanceDeductions: AdvanceDeduction.pipe(Schema.Array, Schema.optional),
   contact: ContactSnapshot,
   issuer: IssuerSnapshot,
   dates: Schema.Struct({
@@ -163,6 +192,12 @@ export const DocumentView = Schema.Struct({
       number: Schema.String,
     }),
   ),
+});
+export type DocumentSnapshot = typeof DocumentSnapshot.Type;
+
+/** Owner-facing document view: `DocumentSnapshot` plus owner-only `share` and `deliveries`. */
+export const DocumentDetailView = Schema.Struct({
+  ...DocumentSnapshot.fields,
   share: Schema.NullOr(
     Schema.Struct({
       url: Schema.String,
@@ -180,7 +215,9 @@ export const DocumentView = Schema.Struct({
     }),
   ),
 });
-export type DocumentView = typeof DocumentView.Type;
+export type DocumentDetailView = typeof DocumentDetailView.Type;
+
+export { DocumentDetailView as DocumentView };
 
 export interface CorrectionInput {
   readonly reason: string;
@@ -220,12 +257,12 @@ export class Documents extends Context.Service<
     readonly preview: (
       caller: Caller,
       input: DocumentInput,
-    ) => Effect.Effect<DocumentView, Invalid | NotFound | Unavailable | Forbidden>;
+    ) => Effect.Effect<DocumentDetailView, Invalid | NotFound | Unavailable | Forbidden>;
     readonly createDraft: (
       caller: Caller,
       input: DocumentInput,
       opts?: RequestOptions,
-    ) => Effect.Effect<DocumentView, Invalid | NotFound | Conflict | Unavailable | Forbidden>;
+    ) => Effect.Effect<DocumentDetailView, Invalid | NotFound | Conflict | Unavailable | Forbidden>;
     /** Drafts only. Hard delete. */
     readonly discardDraft: (
       caller: Caller,
@@ -239,23 +276,23 @@ export class Documents extends Context.Service<
         | { readonly draft: DocumentId; readonly expectedRevision: number }
         | { readonly input: DocumentInput },
       opts?: RequestOptions & { readonly send?: SendOptions },
-    ) => Effect.Effect<DocumentView, CoreError>;
+    ) => Effect.Effect<DocumentDetailView, CoreError>;
     /** Drafts and unlocked issued documents. Issued edits are audited field by field. */
     readonly edit: (
       caller: Caller,
       id: DocumentId,
       patch: DocumentPatch,
       expectedRevision: number,
-    ) => Effect.Effect<DocumentView, CoreError>;
+    ) => Effect.Effect<DocumentDetailView, CoreError>;
     readonly lock: (
       caller: Caller,
       id: DocumentId,
-    ) => Effect.Effect<DocumentView, NotFound | Conflict | Unavailable | Forbidden>;
+    ) => Effect.Effect<DocumentDetailView, NotFound | Conflict | Unavailable | Forbidden>;
     readonly unlock: (
       caller: Caller,
       id: DocumentId,
       reason: string,
-    ) => Effect.Effect<DocumentView, NotFound | Conflict | Invalid | Unavailable | Forbidden>;
+    ) => Effect.Effect<DocumentDetailView, NotFound | Conflict | Invalid | Unavailable | Forbidden>;
     /** Void an issued document without deleting it (rule D6). */
     readonly cancel: (
       caller: Caller,
@@ -263,7 +300,7 @@ export class Documents extends Context.Service<
       input: { readonly reason: string; readonly on?: IsoDate },
       opts?: RequestOptions,
     ) => Effect.Effect<
-      { readonly document: DocumentView; readonly creditNote: DocumentView | null },
+      { readonly document: DocumentDetailView; readonly creditNote: DocumentDetailView | null },
       CoreError
     >;
     /** Credit Note against an issued Invoice or Payment Tax Document. */
@@ -272,14 +309,14 @@ export class Documents extends Context.Service<
       id: DocumentId,
       input: CorrectionInput,
       opts?: RequestOptions,
-    ) => Effect.Effect<DocumentView, CoreError>;
+    ) => Effect.Effect<DocumentDetailView, CoreError>;
     /** The Final Invoice for a paid Proforma, deducting the advance (§37a). Explicit; once per Proforma. */
     readonly issueFinalInvoice: (
       caller: Caller,
       proforma: DocumentId,
       input?: { readonly patch?: DocumentPatch },
       opts?: RequestOptions,
-    ) => Effect.Effect<DocumentView, CoreError>;
+    ) => Effect.Effect<DocumentDetailView, CoreError>;
     /**
      * Queue email delivery. Never fails on provider outage. purpose "document" arms payment
      * reminders unless disabled; purpose "reminder" sends one manual reminder and never re-arms
@@ -307,13 +344,13 @@ export class Documents extends Context.Service<
       caller: Caller,
       proforma: DocumentId,
       input?: { readonly patch?: DocumentPatch },
-    ) => Effect.Effect<DocumentView, CoreError>;
+    ) => Effect.Effect<DocumentDetailView, CoreError>;
     /** The Credit Note correct(id, input) would produce, unnumbered. */
     readonly previewCorrection: (
       caller: Caller,
       id: DocumentId,
       input: CorrectionInput,
-    ) => Effect.Effect<DocumentView, CoreError>;
+    ) => Effect.Effect<DocumentDetailView, CoreError>;
 
     readonly pdf: (
       caller: Caller,
@@ -323,7 +360,7 @@ export class Documents extends Context.Service<
     readonly get: (
       caller: Caller,
       id: DocumentId,
-    ) => Effect.Effect<DocumentView, NotFound | Unavailable | Forbidden>;
+    ) => Effect.Effect<DocumentDetailView, NotFound | Unavailable | Forbidden>;
     /** Filter plus paging (cursor, limit 1 to 100, default 50). */
     readonly list: (
       caller: Caller,

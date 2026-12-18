@@ -21,6 +21,8 @@ import { ShareLinkKeysTest, ShareWorkspacesFake } from "./ports";
 import { ShareLinksRepoMemory } from "./repo";
 import { PublicShareLinksLive } from "./service";
 
+export type { DeliveryShareLinksDeps } from "./delivery";
+export { DeliveryShareLinksLive } from "./delivery";
 export {
   DEFAULT_BRANDING,
   ShareFixtures,

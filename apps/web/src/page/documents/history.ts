@@ -423,6 +423,7 @@ const scalarText = (locale: Locale, value: Change["after"]): string | undefined 
 
 const changeText = (locale: Locale, change: Change): string => {
   const label = fieldLabel(locale, change.path);
+  if (change.redacted === true) return `${label} ${WORDS[locale].changed}`;
   const before = scalarText(locale, change.before);
   const after = scalarText(locale, change.after);
   if (before === undefined || after === undefined) return `${label} ${WORDS[locale].changed}`;

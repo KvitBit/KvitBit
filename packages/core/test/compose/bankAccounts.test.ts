@@ -128,7 +128,7 @@ const record = (id: DocumentId, ws = WORKSPACE_A) =>
   Effect.flatMap(DocumentsRepo, (repo) => repo.get(ws, id));
 
 describe("BankAccountReferencesLive", () => {
-  test("count: drafts (chosen or resolved) and live Templates; not issued, archived or other Workspaces", async () => {
+  test("count: explicitly chosen drafts and live Templates; not defaulted, issued, archived or other Workspaces", async () => {
     const counts = ok(
       await scenario(
         Effect.gen(function* () {
@@ -144,11 +144,11 @@ describe("BankAccountReferencesLive", () => {
         OPTIONS,
       ),
     );
-    // chosen + defaulted drafts, Template 1.
-    expect(counts).toEqual({ czk: 3, eur: 1, fresh: 0, otherWorkspace: 2 });
+    // chosen draft + Template 1 (defaulted drafts resolve currency default fresh on edit/issue).
+    expect(counts).toEqual({ czk: 2, eur: 0, fresh: 0, otherWorkspace: 2 });
   });
 
-  test("reassign moves drafts and Templates in the transaction; issued documents keep their snapshot", async () => {
+  test("reassign moves chosen drafts and Templates in the transaction without mutating draft issuer snapshots", async () => {
     const result = ok(
       await scenario(
         Effect.gen(function* () {
@@ -157,6 +157,7 @@ describe("BankAccountReferencesLive", () => {
           const store = yield* CoreStore;
           const before = {
             chosen: yield* record(f.chosen.id),
+            defaulted: yield* record(f.defaulted.id),
             issued: yield* record(f.issued.id),
           };
           yield* store.transaction(refs.reassign(WORKSPACE_A, CZK_ACCOUNT, NEW_ACCOUNT));
@@ -185,22 +186,13 @@ describe("BankAccountReferencesLive", () => {
         OPTIONS,
       ),
     );
-    const snapshot = {
-      id: NEW_ACCOUNT,
-      name: "Nový účet",
-      currency: CZK,
-      accountNumber: "19-2000145399/0800",
-      iban: "CZ6508000000192000145399",
-      bic: "GIBACZPX",
-    };
-    expect(result.counts).toEqual({ from: 0, to: 3, otherWorkspace: 2 });
-    // The chosen draft: choice and snapshot move, revision bumps.
+    expect(result.counts).toEqual({ from: 0, to: 2, otherWorkspace: 2 });
+    // The chosen draft: explicit choice moves and revision bumps without mutating issuer snapshot.
     expect(result.chosen.given.bankAccount).toBe(NEW_ACCOUNT);
-    expect(result.chosen.issuer.bankAccount).toEqual(snapshot);
+    expect(result.chosen.issuer.bankAccount).toEqual(result.before.chosen.issuer.bankAccount);
     expect(result.chosen.revision).toBe(result.before.chosen.revision + 1);
-    // The defaulted draft: no choice recorded, its resolved snapshot moves.
-    expect(result.defaulted.given.bankAccount).toBeUndefined();
-    expect(result.defaulted.issuer.bankAccount).toEqual(snapshot);
+    // The defaulted draft: untouched (no explicit choice recorded).
+    expect(result.defaulted).toEqual(result.before.defaulted);
     expect(result.eur.issuer.bankAccount?.id).toBe(EUR_ACCOUNT);
     // Issued: untouched.
     expect(result.issued).toEqual(result.before.issued);
@@ -212,7 +204,7 @@ describe("BankAccountReferencesLive", () => {
     expect(result.t1.revision).toBe(2);
     expect(result.t2.input.bankAccount).toBe(CZK_ACCOUNT);
     expect(result.t3.input.bankAccount).toBeUndefined();
-    expect(result.view.issuer).toMatchObject({ bankAccount: { id: NEW_ACCOUNT } });
+    expect(result.view.bankAccount).toBe(NEW_ACCOUNT);
   });
 
   for (const failure of ["draft", "template"] as const) {
@@ -286,7 +278,7 @@ describe("BankAccountReferencesLive", () => {
       ),
     );
     expect(result.failed).toEqual(Exit.fail("boom"));
-    expect({ from: result.from, to: result.to }).toEqual({ from: 3, to: 0 });
+    expect({ from: result.from, to: result.to }).toEqual({ from: 2, to: 0 });
     expect(result.chosen.given.bankAccount).toBe(CZK_ACCOUNT);
     expect(result.chosen.issuer.bankAccount?.id).toBe(CZK_ACCOUNT);
     expect(result.t1.input.bankAccount).toBe(CZK_ACCOUNT);
@@ -316,6 +308,12 @@ describe("BankAccountReferencesLive", () => {
       await scenario(
         Effect.gen(function* () {
           const f = yield* fixture;
+          const testCaller = yield* TestCaller;
+          const docs = yield* Documents;
+          const movedDraft = yield* docs.createDraft(
+            testCaller,
+            invoiceInput({ bankAccount: CZK_ACCOUNT }),
+          );
           const store = yield* CoreStore;
           const docsRepo = yield* DocumentsRepo;
           const recurring = yield* RecurringRepo;
@@ -330,23 +328,17 @@ describe("BankAccountReferencesLive", () => {
           );
           // Concurrent changes: discard one draft, move the other off the account, archive T1.
           const chosen = yield* record(f.chosen.id);
-          yield* Effect.flatMap(Documents, (d) =>
-            Effect.flatMap(TestCaller, (caller) =>
-              d.discardDraft(caller, f.chosen.id, chosen.revision),
-            ),
-          );
+          yield* docs.discardDraft(testCaller, f.chosen.id, chosen.revision);
           yield* store.transaction(
             Effect.gen(function* () {
-              const row = yield* docsRepo.lock(WORKSPACE_A, f.defaulted.id);
-              yield* docsRepo.update(
-                { ...row, issuer: { ...row.issuer, bankAccount: null } },
-                row.revision,
-              );
+              const row = yield* docsRepo.lock(WORKSPACE_A, movedDraft.id);
+              const { bankAccount: _removed, ...restGiven } = row.given;
+              yield* docsRepo.update({ ...row, given: restGiven }, row.revision);
               const t1 = yield* recurring.lockTemplateState(WORKSPACE_A, template("1").id);
               yield* recurring.updateTemplate({ ...t1, archivedAt: AT }, t1.revision);
             }),
           );
-          const defaulted = yield* record(f.defaulted.id);
+          const movedBefore = yield* record(movedDraft.id);
           // Fresh: the shared memo map would otherwise reuse the outer build over the real repos.
           const stale = Layer.fresh(BankAccountReferencesLive).pipe(
             Layer.provide(
@@ -380,8 +372,8 @@ describe("BankAccountReferencesLive", () => {
           return {
             staleIds: EffectArray.map(staleDrafts, (d) => d.id),
             discarded: yield* Effect.exit(record(f.chosen.id)),
-            defaultedBefore: defaulted,
-            defaulted: yield* record(f.defaulted.id),
+            movedBefore,
+            moved: yield* record(movedDraft.id),
             t1: yield* recurring.getTemplate(WORKSPACE_A, template("1").id),
             t5: yield* recurring.getTemplate(WORKSPACE_A, template("5").id),
           };
@@ -389,10 +381,10 @@ describe("BankAccountReferencesLive", () => {
         OPTIONS,
       ),
     );
-    expect(result.staleIds).toContain(result.defaulted.id);
+    expect(result.staleIds).toContain(result.moved.id);
     expect(Exit.isFailure(result.discarded)).toBe(true);
-    // Moved off the account: not rewritten (no revision bump, no snapshot of the new account).
-    expect(result.defaulted).toEqual(result.defaultedBefore);
+    // Moved off the account: not rewritten (no revision bump).
+    expect(result.moved).toEqual(result.movedBefore);
     // Archived after the read: keeps its account.
     expect(result.t1.archivedAt).toBe(AT);
     expect(result.t1.input.bankAccount).toBe(CZK_ACCOUNT);

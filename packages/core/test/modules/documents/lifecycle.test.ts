@@ -372,11 +372,11 @@ describe("issue", () => {
     expect(afterEdit.dates.dueOn).toBe(IsoDate.make("2026-12-07"));
     expect(buyer(refreshed).name).toBe("Nový název a.s.");
     expect(seller(refreshed).name).toBe("Nová firma s.r.o.");
-    // An issue from input stores its draft row at revision 1 and numbers it at 2 (D1).
+    // Direct issue inserts once at revision 1 under the deferrable reservation FK (D1).
     expect(EffectArray.map(history, (e) => [e.action, e.revision])).toEqual([
-      ["document.issue", 2],
+      ["document.issue", 1],
+      ["document.edit", 2],
       ["document.edit", 3],
-      ["document.edit", 4],
     ]);
     expect(EffectArray.map(present(history[1]).changes, (c) => c.path)).toEqual([
       "note",
@@ -684,7 +684,7 @@ describe("edit of an issued document", () => {
     );
     expect(linesErr).toEqual(illegal);
     expect(taxPointErr).toEqual(illegal);
-    expect(note).toBe(4);
+    expect(note).toBe(3);
   });
 });
 
@@ -979,8 +979,8 @@ describe("Credit Notes", () => {
     );
     expect(linesErr).toEqual(illegal);
     expect(refreshErr).toEqual(illegal);
-    // Issued at revision 2 (draft row, then numbered), one edit.
-    expect(noted.revision).toBe(3);
+    // Issued directly at revision 1, then one edit.
+    expect(noted.revision).toBe(2);
     noted.totals.gross.amount.pipe(str, expect).toBe("-2980");
   });
 
@@ -1225,7 +1225,7 @@ describe("diff council follow-ups", () => {
     );
     // The EUR account cannot take a CZK document.
     expect(account[0]).toMatchObject({ _tag: "Invalid" });
-    expect(account[1]).toBe(3);
+    expect(account[1]).toBe(2);
     expect(currency).toEqual(illegal);
     expect(rate).toEqual(illegal);
   });

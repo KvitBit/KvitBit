@@ -853,13 +853,12 @@ describe("share link failures and document history", () => {
       }),
     ));
 
-  test("membership, view and audit outages cannot leave a counted visit", () =>
+  test("membership, view and branding outages cannot leave a counted visit", () =>
     check(
       Effect.gen(function* () {
         const { doc, token } = yield* shared;
         const workspaces = yield* ShareWorkspaces;
         const repo = yield* ShareLinksRepo;
-        const store = yield* CoreStore;
         const membership = yield* visit(token, open, OTHER_USER).pipe(
           Effect.provideService(ShareWorkspaces, { ...workspaces, isMember: down }),
           Effect.flip,
@@ -868,11 +867,11 @@ describe("share link failures and document history", () => {
           Effect.provideService(ShareLinksRepo, { ...repo, markViewed: down }),
           Effect.flip,
         );
-        const audit = yield* visit(token, open).pipe(
-          Effect.provideService(CoreStore, { ...store, audit: { ...store.audit, history: down } }),
+        const branding = yield* visit(token, open).pipe(
+          Effect.provideService(ShareWorkspaces, { ...workspaces, branding: down }),
           Effect.flip,
         );
-        for (const error of [membership, write, audit]) expect(error).toEqual(database);
+        for (const error of [membership, write, branding]) expect(error).toEqual(database);
         const page = yield* views(doc.id);
         expect(page.items).toEqual([]);
         yield* visit(token, open);

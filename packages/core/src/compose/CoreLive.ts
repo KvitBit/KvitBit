@@ -96,6 +96,7 @@ import {
   ReportsLive,
 } from "../modules/reports";
 import {
+  DeliveryShareLinksLive,
   PublicShareLinksLive,
   type ShareLinkKeys,
   type ShareLinksRepo,
@@ -208,6 +209,7 @@ const readSeams = Layer.mergeAll(
   ExpenseRecordsLive,
   PaymentDocumentsLive,
   DocumentDeliveryReadsLive,
+  DeliveryShareLinksLive,
 );
 
 const identity = Layer.mergeAll(

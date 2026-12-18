@@ -19,6 +19,7 @@ import type {
   CurrencyCode,
   DocumentView,
   EmailTexts,
+  ImageRef,
   IsoDate,
   Locale,
   NotFound,
@@ -33,6 +34,7 @@ import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 import type { WorkspaceBillingDefaults, WorkspaceReminderPolicy } from "../../shared/overrides";
 import type { StoreUnavailable } from "../../store/CoreStore";
+import type { DeliveryRenderSnapshot } from "./deliveries/record";
 import type { AddressRecord } from "./record";
 
 // Contacts (core-identity #402 (1)) ---------------------------------------------------------
@@ -105,6 +107,15 @@ export interface IssuerBankAccount {
   readonly isDefault: boolean;
 }
 
+export interface IssuerBranding {
+  readonly workspaceRevision: number;
+  readonly pdfTemplate: PdfTemplate;
+  readonly accentColor: string;
+  readonly footerText: string | null;
+  readonly logo: ImageRef | null;
+  readonly stamp: ImageRef | null;
+}
+
 export interface IssuerForDocument {
   readonly party: {
     readonly workspaceId: WorkspaceId;
@@ -124,6 +135,7 @@ export interface IssuerForDocument {
   readonly reminders: WorkspaceReminderPolicy;
   readonly emailTexts?: EmailTexts | null | undefined;
   readonly paymentRounding: "none" | "whole_unit";
+  readonly branding?: IssuerBranding | undefined;
   readonly revision: number;
 }
 
@@ -144,6 +156,8 @@ export interface RenderOptions {
   /** Omit to use the Workspace's default PDF template. */
   readonly template?: PdfTemplate | undefined;
   readonly language: Locale;
+  /** Frozen delivery snapshot: object = frozen J3 snapshot, null = legacy missing snapshot, undefined = live render. */
+  readonly snapshot?: DeliveryRenderSnapshot | null | undefined;
 }
 
 /**

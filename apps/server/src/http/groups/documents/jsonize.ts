@@ -38,10 +38,14 @@ export const jsonizeAuditEntries = (
       ? entry
       : {
           ...entry,
-          changes: Arr.map(entry.changes, (change) => ({
-            ...change,
-            before: documentJsonValue(change.before),
-            after: documentJsonValue(change.after),
-          })),
+          changes: Arr.map(entry.changes, (change) =>
+            change.redacted === true
+              ? change
+              : {
+                  ...change,
+                  before: documentJsonValue(change.before),
+                  after: documentJsonValue(change.after),
+                },
+          ),
         },
   );

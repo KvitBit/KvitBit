@@ -7,29 +7,34 @@
  */
 
 import type {
+  DocumentDetailView,
   DocumentId,
   DocumentKind,
   DocumentRelation,
+  DocumentSnapshot,
   DocumentSummary,
   DocumentView,
   IsoDate,
   LineView,
   Locale,
+  Money as MoneyType,
 } from "@kvitbit/domain/contract";
 import {
   ContactId,
   ContactSnapshot,
+  DocumentDetailView as DocumentDetailViewSchema,
   DocumentId as DocumentIdSchema,
   DocumentKind as DocumentKindSchema,
   DocumentSettlement,
+  DocumentSnapshot as DocumentSnapshotSchema,
   DocumentStatus,
-  DocumentView as DocumentViewSchema,
   IsoDate as IsoDateSchema,
   IssuerSnapshot,
   LineView as Line,
   LineId,
   localizeRegisterEntry,
   Money,
+  MoneyMath,
   PriceListItemId,
   DocumentSummary as Summary,
   VatTreatment,
@@ -39,7 +44,13 @@ import * as Fn from "effect/Function";
 import * as Schema from "effect/Schema";
 import { StatutoryText } from "../../engines/statutory";
 import type { DocumentRecord } from "./record";
-import { ContactSnapshotRecord, IssuerSnapshotRecord, isOverdue } from "./record";
+import {
+  advanceDeductionsOf,
+  amountDueOf,
+  ContactSnapshotRecord,
+  IssuerSnapshotRecord,
+  isOverdue,
+} from "./record";
 
 /** The concrete `LineView`. */
 export const LineViewData = Schema.Struct({
@@ -77,20 +88,39 @@ export const DocumentSummaryData = Schema.Struct({
 });
 export type DocumentSummaryData = typeof DocumentSummaryData.Type;
 
-/** `DocumentView` with the placeholders made concrete. */
-export const DocumentViewData = Schema.Struct({
-  ...DocumentViewSchema.fields,
+/** `DocumentSnapshot` with the placeholders made concrete (no owner-only `share`/`deliveries`). */
+export const DocumentSnapshotData = Schema.Struct({
+  ...DocumentSnapshotSchema.fields,
   contact: ContactSnapshotRecord,
   issuer: IssuerSnapshotRecord,
   lines: Schema.Array(LineViewData),
 });
 
-export const DocumentViewCodec = DocumentViewData.mapFields((fields) => ({
+export const DocumentSnapshotCodec = DocumentSnapshotData.mapFields((fields) => ({
   ...fields,
   contact: fields.contact.pipe(Schema.brand("ContactSnapshot")),
   issuer: fields.issuer.pipe(Schema.brand("IssuerSnapshot")),
   lines: Schema.Array(LineViewData.pipe(Schema.brand("LineView"))),
 }));
+
+/** `DocumentDetailView` (`DocumentView`) with the placeholders made concrete. */
+export const DocumentDetailViewData = Schema.Struct({
+  ...DocumentDetailViewSchema.fields,
+  contact: ContactSnapshotRecord,
+  issuer: IssuerSnapshotRecord,
+  lines: Schema.Array(LineViewData),
+});
+
+export { DocumentDetailViewData as DocumentViewData };
+
+export const DocumentDetailViewCodec = DocumentDetailViewData.mapFields((fields) => ({
+  ...fields,
+  contact: fields.contact.pipe(Schema.brand("ContactSnapshot")),
+  issuer: fields.issuer.pipe(Schema.brand("IssuerSnapshot")),
+  lines: Schema.Array(LineViewData.pipe(Schema.brand("LineView"))),
+}));
+
+export { DocumentDetailViewCodec as DocumentViewCodec };
 
 export const DocumentSummaryCodec: Schema.Codec<DocumentSummary, unknown> =
   DocumentSummaryData.pipe(Schema.brand("DocumentSummary"));
@@ -108,6 +138,8 @@ export interface ViewContext {
   readonly today: IsoDate;
   /** Resolved links (numbered documents only). */
   readonly related?: ReadonlyArray<RelatedDocument>;
+  /** Open amount due (computed with credit notes when available). */
+  readonly amountDue?: MoneyType;
   /** Stage 2 (share links, deliveries) fills these. */
   readonly share?: DocumentView["share"];
   readonly deliveries?: DocumentView["deliveries"];
@@ -130,12 +162,18 @@ export const toLineView = (line: DocumentRecord["lines"][number]): LineView =>
     deductedVat: line.deductedVat,
   } satisfies LineViewData);
 
-export const toView: {
-  (ctx: ViewContext): (row: DocumentRecord) => DocumentView;
-  (row: DocumentRecord, ctx: ViewContext): DocumentView;
-} = Fn.dual(2, (row: DocumentRecord, ctx: ViewContext): DocumentView => {
+export const toSnapshot: {
+  (ctx: ViewContext): (row: DocumentRecord) => DocumentSnapshot;
+  (row: DocumentRecord, ctx: ViewContext): DocumentSnapshot;
+} = Fn.dual(2, (row: DocumentRecord, ctx: ViewContext): DocumentSnapshot => {
   const language = ctx.language ?? row.language;
   const registerEntry = localizeRegisterEntry(row.issuer.registerEntry, language);
+  const advanceDeductions = row.advanceDeductions ?? advanceDeductionsOf(row);
+  const bankAccount =
+    row.status === "draft"
+      ? (row.given.bankAccount ?? row.issuer.bankAccount?.id ?? null)
+      : (row.issuer.bankAccount?.id ?? null);
+  const amountDue = ctx.amountDue ?? MoneyMath.make(amountDueOf(row), row.currency);
   return {
     id: row.id,
     kind: row.kind,
@@ -147,7 +185,14 @@ export const toView: {
     revision: row.revision,
     taxDocument: row.taxDocument,
     pricesIncludeVat: row.pricesIncludeVat,
+    language,
+    series: row.seriesId,
+    bankAccount,
     variableSymbol: row.variableSymbol ?? undefined,
+    orderNumber: row.orderNumber,
+    note: row.note,
+    amountDue,
+    ...(advanceDeductions === undefined ? undefined : { advanceDeductions }),
     contact: ContactSnapshot.make(row.contact),
     issuer: IssuerSnapshot.make({ ...row.issuer, registerEntry }),
     dates: { issuedOn: row.issuedOn, taxableSupplyOn: row.taxableSupplyOn, dueOn: row.dueOn },
@@ -171,10 +216,20 @@ export const toView: {
     // Rule D12 waits on the PaymentQr engine (core-ports 5.3, src/engines): null until it lands.
     paymentQr: null,
     related: ctx.related ?? [],
-    share: ctx.share ?? null,
-    deliveries: ctx.deliveries ?? [],
   };
 });
+
+export const toView: {
+  (ctx: ViewContext): (row: DocumentRecord) => DocumentDetailView;
+  (row: DocumentRecord, ctx: ViewContext): DocumentDetailView;
+} = Fn.dual(
+  2,
+  (row: DocumentRecord, ctx: ViewContext): DocumentDetailView => ({
+    ...toSnapshot(row, ctx),
+    share: ctx.share ?? null,
+    deliveries: ctx.deliveries ?? [],
+  }),
+);
 
 export const toSummary: {
   (today: IsoDate): (row: DocumentRecord) => DocumentSummary;
