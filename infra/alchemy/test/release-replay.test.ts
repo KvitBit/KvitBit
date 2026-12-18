@@ -322,3 +322,34 @@ test("seals the Cloudflare account and refuses a different account during replay
   const altered = await alchemy.verify(changedAccount).pipe(Effect.result, Effect.runPromise);
   expect(altered._tag).toBe("Failure");
 });
+
+test("seals bank mail feed inputs and verifies the recorded configuration", async () => {
+  const alchemy = makeAlchemyRelease("staging");
+  const config = ConfigProvider.fromEnv({
+    env: {
+      KVITBIT_APP_ORIGIN: "https://staging.example.test",
+      KVITBIT_EMAIL_MODE: "capture",
+      KVITBIT_ENABLE_ALTCHA_HMAC_KEY_SECRET: "true",
+      KVITBIT_BANK_MAIL_DOMAIN: "kvitbit.test",
+      KVITBIT_ENABLE_BANK_MAIL_WEBHOOK_SECRET: "true",
+    },
+  });
+  const sealed = await alchemy
+    .seal({
+      releaseId: "fixture",
+      revision: "kvitbit-staging-server-fixture",
+      imageDigest: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      inputs: {},
+    })
+    .pipe(Effect.provideService(ConfigProvider.ConfigProvider, config), Effect.runPromise);
+  expect(sealed.inputs["KVITBIT_BANK_MAIL_DOMAIN"]).toBe("kvitbit.test");
+  expect(sealed.inputs["KVITBIT_ENABLE_BANK_MAIL_WEBHOOK_SECRET"]).toBe("true");
+  await alchemy.verify(sealed).pipe(Effect.runPromise);
+
+  const alteredDomain = {
+    ...sealed,
+    inputs: { ...sealed.inputs, KVITBIT_BANK_MAIL_DOMAIN: "other.example.test" },
+  };
+  const altered = await alchemy.verify(alteredDomain).pipe(Effect.result, Effect.runPromise);
+  expect(altered._tag).toBe("Failure");
+});
