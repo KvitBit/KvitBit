@@ -7,6 +7,7 @@ import {
   WorkspaceNotificationPreferences,
 } from "@kvitbit/api-contract";
 import { WorkspaceId, WorkspaceSlug, type WorkspaceSummary } from "@kvitbit/domain/contract";
+import { formatDateTime } from "@kvitbit/ui-port/format";
 import { message, translator } from "@kvitbit/ui-port/i18n";
 import {
   digestRows,
@@ -290,7 +291,9 @@ describe("WebhooksView", () => {
     );
     const text = allText(tree);
     expect(text).toContain("Rotating");
-    expect(text).toContain("Previous secret active until 2026-12-01T10:00:00Z");
+    expect(text).toContain(
+      `Previous secret active until ${formatDateTime({ locale: "en", instant: "2026-12-01T10:00:00Z" })}`,
+    );
     expect(text).toContain("Expire previous secret now");
     expect(text).toContain("Immediate cutover (no grace window)");
     expect(text).toContain("24 hours");
@@ -364,7 +367,9 @@ describe("PersonalWebhooksView", () => {
     const text = allText(tree);
     expect(text).toContain("My Phone Hook");
     expect(text).toContain("1 workspace");
-    expect(text).toContain("Previous secret active until 2026-12-01T10:00:00Z");
+    expect(text).toContain(
+      `Previous secret active until ${formatDateTime({ locale: "en", instant: "2026-12-01T10:00:00Z" })}`,
+    );
     expect(text).toContain("Recent delivery attempts from the last 90 days.");
   });
 

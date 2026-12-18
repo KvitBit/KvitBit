@@ -116,6 +116,20 @@ describe("MCP Streamable HTTP sessions, subscriptions, SSE, and notification too
     );
     expect((await decodeError(pdfSub.json["error"])).code).toBe(-32602);
 
+    // 5b. Malformed percent-encoding, fragment, trailing slash, and non-canonical host -> -32602
+    for (const badUri of [
+      "kvitbit://documents/%E0%A4%A",
+      `kvitbit://documents/${MISSING_UUID}#frag`,
+      `kvitbit://documents/${MISSING_UUID}/`,
+      `kvitbit://DOCUMENTS/${MISSING_UUID}`,
+    ]) {
+      const badSub = await h.rpc(rw.token, "resources/subscribe", { uri: badUri }, 55, {
+        [MCP_SESSION_HEADER]: sessionId,
+      });
+      expect(badSub.res.status).toBe(200);
+      expect((await decodeError(badSub.json["error"])).code).toBe(-32602);
+    }
+
     // 6. Subscribing to missing entity -> -32002
     const missingDocSub = await h.rpc(
       rw.token,
@@ -314,5 +328,101 @@ describe("MCP Streamable HTTP sessions, subscriptions, SSE, and notification too
       }),
     );
     expect(unreadB).toBe(1);
+  });
+
+  test("MCP webhook create and rotate return one-time secret without persisting plaintext secret in request_log", async () => {
+    const h = makeMcpHarness();
+    cleanup = h.dispose;
+
+    const owner = h.addUser("Hook Owner");
+    const ws = await h.createWorkspace(owner);
+    const grant = h.addReadWriteGrant(owner, ws.workspaceId);
+
+    const createPayload = {
+      name: "MCP Hook",
+      url: "https://hooks.example.com/mcp",
+      topics: ["document.paid"],
+    };
+    const createPreview = await h.callTool(grant.token, "workspace_webhooks_create_webhook", {
+      payload: createPayload,
+    });
+    expect(createPreview.result?.isError).toBe(false);
+    expect(createPreview.result?.structuredContent?.["_tag"]).toBe("ConfirmationRequired");
+    const createToken = String(createPreview.result?.structuredContent?.["confirmationToken"]);
+
+    const createConfirmed = await h.callTool(grant.token, "workspace_webhooks_create_webhook", {
+      payload: createPayload,
+      confirm: true,
+      confirmationToken: createToken,
+    });
+    expect(createConfirmed.result?.isError).toBe(false);
+    const createdBody = await Schema.decodeUnknownPromise(
+      Schema.TaggedStruct("Confirmed", {
+        result: Schema.Struct({
+          secret: Schema.String,
+          webhook: Schema.Struct({ id: Schema.String }),
+        }),
+      }),
+    )(createConfirmed.result?.structuredContent);
+    expect(createdBody.result.secret.length).toBeGreaterThanOrEqual(43);
+
+    // Replaying the same confirmation token must not re-create or re-expose the secret
+    const createReplay = await h.callTool(grant.token, "workspace_webhooks_create_webhook", {
+      payload: createPayload,
+      confirm: true,
+      confirmationToken: createToken,
+    });
+    expect(createReplay.result?.isError).toBe(false);
+    const replayText = await Schema.encodeUnknownPromise(Schema.fromJsonString(Schema.Unknown))(
+      createReplay.result,
+    );
+    expect(replayText).not.toContain(createdBody.result.secret);
+
+    // Rotate secret via MCP two-step confirmation
+    const rotateParams = { webhookId: createdBody.result.webhook.id };
+    const rotatePreview = await h.callTool(
+      grant.token,
+      "workspace_webhooks_rotate_webhook_secret",
+      {
+        params: rotateParams,
+        payload: { gracePeriodSeconds: 3600 },
+      },
+    );
+    expect(rotatePreview.result?.isError).toBe(false);
+    const rotateToken = String(rotatePreview.result?.structuredContent?.["confirmationToken"]);
+
+    const rotateConfirmed = await h.callTool(
+      grant.token,
+      "workspace_webhooks_rotate_webhook_secret",
+      {
+        params: rotateParams,
+        payload: { gracePeriodSeconds: 3600 },
+        confirm: true,
+        confirmationToken: rotateToken,
+      },
+    );
+    expect(rotateConfirmed.result?.isError).toBe(false);
+    const rotatedBody = await Schema.decodeUnknownPromise(
+      Schema.TaggedStruct("Confirmed", {
+        result: Schema.Struct({ secret: Schema.String }),
+      }),
+    )(rotateConfirmed.result?.structuredContent);
+    expect(rotatedBody.result.secret).not.toBe(createdBody.result.secret);
+
+    // request_log must never contain either plaintext signing secret
+    const requestLogDump = await h.run(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const rows = yield* sql<{ readonly body: string }>`
+          SELECT coalesce(result::text, '') AS body FROM request_log
+        `;
+        return Arr.join(
+          Arr.map(rows, (r) => r.body),
+          "\n",
+        );
+      }),
+    );
+    expect(requestLogDump).not.toContain(createdBody.result.secret);
+    expect(requestLogDump).not.toContain(rotatedBody.result.secret);
   });
 });

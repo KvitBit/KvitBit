@@ -326,6 +326,7 @@ function deliveryOps(
         });
         const joined: Array<PersonalWebhookDeliveryRow> = [];
         for (const d of raw) {
+          if (d.status !== "sent" && d.status !== "failed") continue;
           if (!isAfterDeliveryCursor({ row: d, after: page.after })) continue;
           const found = yield* inbox.listGlobal({ where: { id: d.notificationId, userId } });
           const notification = found[0];

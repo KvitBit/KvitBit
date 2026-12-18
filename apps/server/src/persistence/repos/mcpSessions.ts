@@ -46,7 +46,7 @@ export interface McpResourceEventRecord {
   readonly createdAt: string;
 }
 
-export type McpSubscribeOutcome = "subscribed" | "cap_exceeded";
+export type McpSubscribeOutcome = "subscribed" | "cap_exceeded" | "session_closed";
 
 export interface McpSessionsRepoService {
   readonly create: (input: {
@@ -325,6 +325,14 @@ const sqlSubscriptionOps = (
     sql
       .withTransaction(
         Effect.gen(function* () {
+          // Lock the parent session row so concurrent subscribes serialize against the cap and DELETE /mcp.
+          const lockedSession = yield* sql<DbRow>`SELECT id FROM mcp_sessions
+            WHERE workspace_id = ${input.workspaceId}
+              AND id = ${input.sessionId}
+              AND closed_at IS NULL
+              AND expires_at > ${input.now}::timestamptz
+            FOR UPDATE`;
+          if (lockedSession.length === 0) return "session_closed" satisfies McpSubscribeOutcome;
           const existing = yield* sql<DbRow>`SELECT 1 AS ok FROM mcp_subscriptions
             WHERE workspace_id = ${input.workspaceId}
               AND session_id = ${input.sessionId}
@@ -491,6 +499,15 @@ const memorySubscriptionOps = (
 ): Pick<McpSessionsRepoService, "subscribe" | "unsubscribe" | "listSubscriptions"> => ({
   subscribe: (input) =>
     Effect.sync(() => {
+      const session = state.sessions.get(input.sessionId);
+      if (
+        session === undefined ||
+        session.workspaceId !== input.workspaceId ||
+        session.closedAt !== null ||
+        session.expiresAt <= input.now
+      ) {
+        return "session_closed" satisfies McpSubscribeOutcome;
+      }
       const set = state.subs.get(input.sessionId) ?? new Set<string>();
       if (set.has(input.uri)) return "subscribed" satisfies McpSubscribeOutcome;
       if (set.size >= input.maxSubscriptions) return "cap_exceeded" satisfies McpSubscribeOutcome;

@@ -231,6 +231,10 @@ describe("PersonalWebhooks (ADR-0016 §4)", () => {
         expect(hookRow.value.status).toBe("deferred");
         expect(hookRow.value.deliverAfter).toBe("2026-12-02T06:00:00.000Z");
 
+        // Deferred quiet-hours row must not appear in delivery history as "failed".
+        const pendingPage = yield* hooks.listDeliveries(s.admin, webhook.id);
+        expect(pendingPage.items).toEqual([]);
+
         // Stray claim during quiet hours must NOT send.
         const strayStatus = yield* steps.deliver(s.workspaceId, hookRow.value.id);
         expect(strayStatus).toBe("deferred");
@@ -299,6 +303,22 @@ describe("PersonalWebhooks (ADR-0016 §4)", () => {
         expect(claim1).toBe("skipped");
         const sent1 = yield* sentWebhooks;
         expect(sent1).toEqual([]);
+
+        // 1b. Removing the event's topic from the hook before claim also skips delivery.
+        yield* hooks.update(s.admin, webhook.id, { enabled: true });
+        yield* ws.recordAccessEvent(s.admin, {
+          action: "apiKey.create",
+          subject: { entity: "ApiKey", id: "key-topic-edit", name: "CLI" },
+        });
+        const evTopic = yield* lastFanout;
+        yield* steps.fanout(evTopic.workspaceId, evTopic.id);
+        const deliveriesTopic = yield* repo.deliveriesOfEvent(s.workspaceId, evTopic.id);
+        const dTopic = EffectArray.findFirst(deliveriesTopic, (d) => d.channel === "webhook");
+        if (dTopic._tag !== "Some") return yield* Effect.die("expected webhook row");
+        yield* hooks.update(s.admin, webhook.id, { topics: ["document.paid"] });
+        const claimTopic = yield* steps.claim(s.workspaceId, dTopic.value.id);
+        expect(claimTopic).toBe("skipped");
+        yield* hooks.update(s.admin, webhook.id, { topics: ["workspace.api_key_created"] });
 
         // 2. Re-enable, emit second event, then leave workspace -> J3 skips claim AND redeliver returns NotFound!
         yield* hooks.update(s.admin, webhook.id, { enabled: true });

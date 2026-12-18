@@ -289,9 +289,10 @@ const deviceIneligible = Effect.fn("deviceIneligible")(function* (
   return Option.isSome(device) && device.value.revokedAt === null ? null : "device_revoked";
 });
 
-/** J3 for personal webhooks: sender on, hook exists & enabled, and workspace filter permits. */
+/** J3 for personal webhooks: sender on, hook exists & enabled, topic and workspace filter permit. */
 const webhookIneligible = Effect.fn("webhookIneligible")(function* (
   userId: UserId,
+  topic: string,
   row: NotificationDeliveryRecord,
 ) {
   if (!(yield* WebhookSender).enabled) return "webhook_disabled";
@@ -300,6 +301,7 @@ const webhookIneligible = Effect.fn("webhookIneligible")(function* (
     PersonalWebhookId.make(row.targetAddress),
   );
   if (Option.isNone(hook) || !hook.value.enabled) return "webhook_disabled";
+  if (!hook.value.topics.includes(topic)) return "webhook_filtered";
   const filter = hook.value.workspaceFilterIds;
   if (filter !== null && !filter.includes(row.workspaceId)) return "webhook_filtered";
   return null;
@@ -322,7 +324,8 @@ const ineligible = Effect.fn("ineligible")(function* (row: NotificationDeliveryR
   const users = yield* (yield* UserDirectory).lookup([notification.userId]);
   if (users.length === 0) return "user_deleted";
   if (row.channel === "push") return yield* deviceIneligible(notification.userId, row);
-  if (row.channel === "webhook") return yield* webhookIneligible(notification.userId, row);
+  if (row.channel === "webhook")
+    return yield* webhookIneligible(notification.userId, notification.topic, row);
   return null;
 });
 
@@ -498,6 +501,9 @@ const sendPersonalWebhook = Effect.fn("sendPersonalWebhook")(function* (
   const hook = yield* hooks.findOwn(notification.userId, webhookId);
   if (Option.isNone(hook) || !hook.value.enabled) {
     return finalOutcome("skipped", "webhook_disabled");
+  }
+  if (!hook.value.topics.includes(notification.topic)) {
+    return finalOutcome("skipped", "webhook_filtered");
   }
   const filter = hook.value.workspaceFilterIds;
   if (filter !== null && !filter.includes(row.workspaceId)) {

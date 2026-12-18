@@ -365,6 +365,9 @@ const subscribeMethod = Effect.fnUntraced(function* (
       now,
     })
     .pipe(Effect.orDie);
+  if (outcome === "session_closed") {
+    return jsonRpcError(id, -32001, "Session not found or expired", 404, responseHeaders);
+  }
   if (outcome === "cap_exceeded") {
     return jsonRpcError(
       id,

@@ -161,7 +161,7 @@ export const hasActiveGraceSecret = (input: {
 }): boolean =>
   input.row.previousSecretCiphertext !== null &&
   input.row.previousSecretExpiresAt !== null &&
-  input.row.previousSecretExpiresAt > input.now;
+  Date.parse(input.row.previousSecretExpiresAt) > Date.parse(input.now);
 
 /**
  * Decrypts the active secret (and previous secret when its grace window is still open at attempt

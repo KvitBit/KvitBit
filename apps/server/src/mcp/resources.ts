@@ -249,15 +249,17 @@ const parseSubscribableTarget = (uri: string): Option.Option<SubscribableTarget>
   const staticAction = STATIC_SUBSCRIBABLE[uri];
   if (staticAction !== undefined) return Option.some({ kind: "static", action: staticAction });
   const parsed = URL.parse(uri);
-  if (parsed === null || parsed.protocol !== "kvitbit:" || parsed.search !== "") {
+  if (
+    parsed === null ||
+    parsed.protocol !== "kvitbit:" ||
+    parsed.search !== "" ||
+    parsed.hash !== ""
+  ) {
     return Option.none();
   }
-  const segments = Arr.map(
-    Arr.filter(Str.split(parsed.pathname, "/"), (s) => s.length > 0),
-    decodeURIComponent,
-  );
-  if (segments.length !== 1) return Option.none();
-  const [id = ""] = segments;
+  const id = Str.slice(1)(parsed.pathname);
+  // Require canonical form so stored subscriptions always match trigger-emitted URIs byte-for-byte.
+  if (uri !== `kvitbit://${parsed.hostname}/${id}`) return Option.none();
   if (parsed.hostname === "documents" && isDocumentId(id)) {
     return Option.some({ kind: "document", action: "document.read", id });
   }

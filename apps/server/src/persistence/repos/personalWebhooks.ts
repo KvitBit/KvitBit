@@ -239,6 +239,7 @@ const personalDeliveryOps = (
             ON n.workspace_id = d.workspace_id AND n.id = d.notification_id
           WHERE d.channel = 'webhook'
             AND d.target_address = ${id}
+            AND d.status IN ('sent', 'failed')
             AND n.user_id = ${userId}
             ${keyset(page.after)}
           ORDER BY d.created_at DESC, d.id DESC

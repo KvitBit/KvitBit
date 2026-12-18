@@ -96,9 +96,10 @@ export function RotationStatus(props: {
   readonly busy: boolean;
   readonly onExpire: () => void;
 }) {
-  const { t, text } = useI18n();
-  if (!props.isRotating) return null;
-  const label = webhookRotationLabel({ previousSecretExpiresAt: props.previousSecretExpiresAt });
+  const { t, text, locale } = useI18n();
+  if (!props.isRotating || props.previousSecretExpiresAt === null) return null;
+  const formatted = formatDateTime({ locale, instant: props.previousSecretExpiresAt });
+  const label = webhookRotationLabel({ previousSecretExpiresAt: formatted });
   return (
     <View className="gap-2">
       <View className="flex-row flex-wrap items-center gap-2">

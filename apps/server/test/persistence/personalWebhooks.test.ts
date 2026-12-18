@@ -113,12 +113,17 @@ test("PersonalWebhooksRepoSql: CRUD, workspace filter, secret rotation, delivery
     yield* sql`INSERT INTO notifications (id, workspace_id, alert_event_id, user_id, topic, severity, params_json)
       VALUES (${notifId}, ${ws1}, ${eventId}, ${userA}, 'document.paid', 'info', '{"number":"FV-1"}'::jsonb)`;
     yield* sql`INSERT INTO notification_deliveries (
-        id, workspace_id, notification_id, channel, target_address, status, idempotency_key,
-        attempts, sent_at, created_at, updated_at
+        id, workspace_id, notification_id, channel, target_address, status, deliver_after,
+        idempotency_key, attempts, sent_at, created_at, updated_at
       ) VALUES (
-        ${deliveryId}, ${ws1}, ${notifId}, 'webhook', ${hookAll}, 'sent', 'idem-1',
+        ${deliveryId}, ${ws1}, ${notifId}, 'webhook', ${hookAll}, 'sent', NULL, 'idem-1',
         1, '2026-11-21T10:01:00.000Z'::timestamptz, '2026-11-21T10:00:00.000Z'::timestamptz,
         '2026-11-21T10:01:00.000Z'::timestamptz
+      ), (
+        '01951000-0000-7000-8000-000000000204', ${ws1}, ${notifId}, 'webhook', ${hookFiltered},
+        'deferred', '2026-11-22T06:00:00.000Z'::timestamptz, 'idem-2',
+        0, NULL, '2026-11-21T10:02:00.000Z'::timestamptz,
+        '2026-11-21T10:02:00.000Z'::timestamptz
       )`;
 
     const deliveries = yield* repo.listDeliveriesForWebhook(userA, hookAll, {
@@ -126,6 +131,11 @@ test("PersonalWebhooksRepoSql: CRUD, workspace filter, secret rotation, delivery
       after: null,
     });
     expect(deliveries).toHaveLength(1);
+    const deferredOnly = yield* repo.listDeliveriesForWebhook(userA, hookFiltered, {
+      limit: 10,
+      after: null,
+    });
+    expect(deferredOnly).toEqual([]);
     expect(deliveries[0]).toMatchObject({
       id: deliveryId,
       webhookId: hookAll,

@@ -137,6 +137,8 @@ interface ControlContext {
 const EMPTY_URIS: ReadonlyArray<string> = [];
 const EMPTY_CHUNKS: ReadonlyArray<Uint8Array> = [];
 const EMPTY_EVENTS: ReadonlyArray<McpResourceEventRecord> = [];
+const EVENT_BATCH_LIMIT = 200;
+const MAX_DRAIN_BATCHES = 25;
 
 const buildControlStream = (
   subscription: Subscription,
@@ -189,7 +191,7 @@ const handleWake = Effect.fnUntraced(function* (
   ctx: ControlContext,
   current: StreamState,
 ): Effect.fn.Return<ControlStep> {
-  const batch = yield* readBatch({
+  const batch = yield* drainBatches({
     repo: ctx.repo,
     sessionId: ctx.input.sessionId,
     owner: ctx.input.owner,
@@ -238,6 +240,31 @@ const authorizeAndFormat = Effect.fnUntraced(function* (
 
 const readBatch = Effect.fn("mcp.sse.readBatch")(function* (input: {
   readonly repo: McpSessionsRepo["Service"];
+  readonly uris: ReadonlyArray<string>;
+  readonly owner: McpSessionOwner;
+  readonly caller: MemberCaller;
+  readonly afterSeq: number;
+  readonly authorizeUri: (caller: MemberCaller, uri: string) => boolean;
+}) {
+  const events = yield* input.repo
+    .listEventsAfter({
+      workspaceId: input.owner.workspaceId,
+      userId: input.owner.userId,
+      uris: input.uris,
+      afterSeq: input.afterSeq,
+      limit: EVENT_BATCH_LIMIT,
+    })
+    .pipe(Effect.orElseSucceed(() => EMPTY_EVENTS));
+  const { chunks, maxSeq } = yield* authorizeAndFormat(events, input.caller, input.authorizeUri);
+  return {
+    chunks,
+    nextSeq: maxSeq ?? input.afterSeq,
+    truncated: events.length === EVENT_BATCH_LIMIT,
+  };
+});
+
+const drainBatches = Effect.fn("mcp.sse.drainBatches")(function* (input: {
+  readonly repo: McpSessionsRepo["Service"];
   readonly sessionId: string;
   readonly owner: McpSessionOwner;
   readonly caller: MemberCaller;
@@ -247,18 +274,25 @@ const readBatch = Effect.fn("mcp.sse.readBatch")(function* (input: {
   const uris = yield* input.repo
     .listSubscriptions(input.owner.workspaceId, input.sessionId)
     .pipe(Effect.orElseSucceed(() => EMPTY_URIS));
-  if (uris.length === 0) return { chunks: EMPTY_CHUNKS, nextSeq: input.afterSeq };
-  const events = yield* input.repo
-    .listEventsAfter({
-      workspaceId: input.owner.workspaceId,
-      userId: input.owner.userId,
+  if (uris.length === 0) return { chunks: EMPTY_CHUNKS, nextSeq: input.afterSeq, truncated: false };
+  const chunks: Array<Uint8Array> = [];
+  let cursor = input.afterSeq;
+  let truncated = false;
+  for (let i = 0; i < MAX_DRAIN_BATCHES; i += 1) {
+    const batch = yield* readBatch({
+      repo: input.repo,
       uris,
-      afterSeq: input.afterSeq,
-      limit: 200,
-    })
-    .pipe(Effect.orElseSucceed(() => EMPTY_EVENTS));
-  const { chunks, maxSeq } = yield* authorizeAndFormat(events, input.caller, input.authorizeUri);
-  return { chunks, nextSeq: maxSeq ?? input.afterSeq };
+      owner: input.owner,
+      caller: input.caller,
+      afterSeq: cursor,
+      authorizeUri: input.authorizeUri,
+    });
+    chunks.push(...batch.chunks);
+    cursor = batch.nextSeq;
+    truncated = batch.truncated;
+    if (!truncated) break;
+  }
+  return { chunks, nextSeq: cursor, truncated };
 });
 
 const initialReplay = Effect.fn("mcp.sse.initialReplay")(function* (input: {
@@ -307,7 +341,7 @@ const initialReplay = Effect.fn("mcp.sse.initialReplay")(function* (input: {
     return { chunks, cursor: latestSeq };
   }
 
-  const batch = yield* readBatch({
+  const batch = yield* drainBatches({
     repo: input.repo,
     sessionId: input.sessionId,
     owner: input.owner,
@@ -316,7 +350,7 @@ const initialReplay = Effect.fn("mcp.sse.initialReplay")(function* (input: {
     authorizeUri: input.authorizeUri,
   });
   chunks.push(...batch.chunks);
-  const cursor = Math.max(batch.nextSeq, latestSeq);
+  const cursor = batch.truncated ? batch.nextSeq : Math.max(batch.nextSeq, latestSeq);
   if (chunks.length === 0 && supportsSsePriming(input.protocolVersion)) {
     chunks.push(formatPrimingSse(cursor, input.retryMs));
   }
