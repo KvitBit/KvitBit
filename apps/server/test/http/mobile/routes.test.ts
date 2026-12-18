@@ -34,6 +34,7 @@ import {
   type StoredUpdate,
   stagedPublicationKey,
 } from "../../../src/http/mobile";
+import { latestPublicationKey } from "../../../src/http/mobile/layout";
 import { makeLocalMobileStorage } from "../../../src/http/mobile/storage";
 
 const ORIGIN = "https://kvitbit.test";
@@ -467,6 +468,12 @@ describe("mobile updates manifest route", () => {
         type: "rollBackToEmbedded",
         parameters: { commitTime: liveRollback.createdAt },
       });
+
+      // On equal timestamp filenames, latestPublicationKey prefers the live channel key over staged.
+      const stagedSame = stagedPublicationKey({ publication: stagedMatching, jsApiVersion: floor });
+      const liveSame = publicationKey(stagedMatching);
+      expect(latestPublicationKey([stagedSame, liveSame])).toBe(liveSame);
+      expect(latestPublicationKey([liveSame, stagedSame])).toBe(liveSame);
     } finally {
       await dispose();
     }

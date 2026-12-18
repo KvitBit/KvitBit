@@ -355,4 +355,66 @@ ${checkStep.run ?? ""}`,
   const rollback = await runCheck("1", "false");
   expect(rollback.exitCode).toBe(0);
   expect(rollback.stdout.toString()).toContain("stage_mobile_ota=false\n");
+
+  // Push event where curl fails falls back to reading last_sha's mobileFloor.ts via git show.
+  const gitFallback = await runReleaseProcess(
+    ChildProcess.make(
+      "bash",
+      [
+        "-c",
+        `GITHUB_OUTPUT=$(mktemp)
+trap 'cat "$GITHUB_OUTPUT"; rm -f "$GITHUB_OUTPUT"' EXIT
+curl() { return 1; }
+gh() {
+  if [[ "$2" == *"/workflows/deploy.yml/runs"* ]]; then
+    printf '{"workflow_runs":[{"id":1,"head_branch":"main","display_title":"Deploy production release","head_sha":"prevsha"}]}'
+  else
+    printf '[{"jobs":[{"name":"Deploy (prod)","conclusion":"success"}]}]'
+  fi
+}
+git() {
+  if [[ "$1" == "cat-file" ]]; then return 0; fi
+  if [[ "$1" == "show" ]]; then
+    printf 'export const MOBILE_MIN_SUPPORTED_JS_API_VERSION = 1;\n'
+    return 0
+  fi
+  command git "$@"
+}
+bash() {
+  if [[ "$1" == "scripts/release/deploy-relevant-diff.sh" ]]; then
+    printf 'packages/api-contract/src/mobileFloor.ts\n'
+    return 0
+  fi
+  command bash "$@"
+}
+${checkStep.run ?? ""}`,
+      ],
+      {
+        cwd: new URL("../../..", import.meta.url).pathname,
+        env: {
+          GITHUB_EVENT_NAME: "push",
+          GITHUB_REPOSITORY: "KvitBit/KvitBit",
+          GITHUB_SHA: "headsha",
+          APP_ORIGIN: "https://kvitbit.test",
+          IS_NORMAL_DEPLOY: "true",
+        },
+      },
+    ),
+  );
+  expect(gitFallback.exitCode).toBe(0);
+  expect(gitFallback.stdout.toString()).toContain("stage_mobile_ota=true\n");
+  expect(gitFallback.stdout.toString()).toMatch(targetJsApiVersionOutput);
+
+  // read-mobile-js-floor.sh fails loudly when the declaration cannot be parsed.
+  const badFloor = await runReleaseProcess(
+    ChildProcess.make(
+      "bash",
+      ["-c", "printf 'nope\\n' | bash scripts/release/read-mobile-js-floor.sh -"],
+      {
+        cwd: new URL("../../..", import.meta.url).pathname,
+      },
+    ),
+  );
+  expect(badFloor.exitCode).toBe(1);
+  expect(badFloor.stderr).toContain("Failed to parse MOBILE_MIN_SUPPORTED_JS_API_VERSION");
 });

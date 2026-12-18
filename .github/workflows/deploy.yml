@@ -133,16 +133,13 @@ jobs:
           stage_mobile_ota=false
           target_js_api_version=
           if [ "$should_deploy" = "true" ] && [ "${IS_NORMAL_DEPLOY:-false}" = "true" ] && [ -f packages/api-contract/src/mobileFloor.ts ]; then
-            read_floor() {
-              sed -nE 's/^export const MOBILE_MIN_SUPPORTED_JS_API_VERSION = ([1-9][0-9]*);$/\1/p' | head -n 1
-            }
-            target_floor="$(read_floor < packages/api-contract/src/mobileFloor.ts)"
+            target_floor="$(bash scripts/release/read-mobile-js-floor.sh packages/api-contract/src/mobileFloor.ts)"
             app_origin="${APP_ORIGIN:-https://kvitbit.com}"
             live_floor="$(curl -fsS --max-time 10 "${app_origin%/}/api/v1/config" | jq -r '.mobile.minSupportedJsApiVersion // empty' 2>/dev/null || true)"
             if ! [[ "$live_floor" =~ ^[1-9][0-9]*$ ]] && [ -n "$last_sha" ] && git cat-file -e "${last_sha}:packages/api-contract/src/mobileFloor.ts" 2>/dev/null; then
-              live_floor="$(git show "${last_sha}:packages/api-contract/src/mobileFloor.ts" | read_floor)"
+              live_floor="$(git show "${last_sha}:packages/api-contract/src/mobileFloor.ts" | bash scripts/release/read-mobile-js-floor.sh -)"
             fi
-            if [[ "$target_floor" =~ ^[1-9][0-9]*$ ]] && [[ "$live_floor" =~ ^[1-9][0-9]*$ ]] && (( target_floor > live_floor )); then
+            if [[ "$live_floor" =~ ^[1-9][0-9]*$ ]] && (( target_floor > live_floor )); then
               echo "Mobile JS API floor increases (${live_floor} -> ${target_floor}); staging OTA before production rollout."
               stage_mobile_ota=true
               target_js_api_version="$target_floor"

@@ -1207,10 +1207,19 @@ const findPromotableStagedUpdate = Effect.fn("MobileRelease.findPromotableStaged
   ReleaseError | PlatformError.PlatformError,
   FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
 > {
-  const prefix = stagedPublicationPrefix(query);
-  const keys = yield* listStorageKeys(target, prefix);
-  const stagedKey = latestPublicationKey(keys);
+  const [stagedKeys, liveKeys] = yield* Effect.all(
+    [
+      listStorageKeys(target, stagedPublicationPrefix(query)),
+      listStorageKeys(target, publicationPrefix(query)),
+    ],
+    { concurrency: "unbounded" },
+  );
+  const stagedKey = latestPublicationKey(stagedKeys);
   if (stagedKey === undefined) return;
+  const liveKey = latestPublicationKey(liveKeys);
+  // Promote only when the staged publication is strictly newer than every live key
+  // (including an already-promoted copy or a newer rollback / manual publish).
+  if (liveKey !== undefined && latestPublicationKey([stagedKey, liveKey]) !== stagedKey) return;
   const bytes = yield* readStorageObject(target, stagedKey);
   const parsed = parsePublication(new TextDecoder().decode(bytes));
   if (

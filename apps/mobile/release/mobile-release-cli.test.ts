@@ -651,6 +651,66 @@ describe("mobile-release CLI", () => {
         ok: true,
         update: { publicationType: "update", signatureVerified: true },
       });
+
+      // After a live rollback (T2 > T1), republishing the same sourceSha with --promote-staged-js-api-version
+      // must NOT no-op on the older staged T1 record; it must publish a fresh update that rolls forward.
+      const rollback = await runCli([
+        "rollback",
+        "--storage-dir",
+        storageDir,
+        "--runtime-version",
+        "fp-stage-1",
+        "--platform",
+        "android",
+      ]);
+      expect(rollback.exitCode).toBe(0);
+
+      const rollForward = await runCli([
+        "publish-ota",
+        "--export-dir",
+        exportDir,
+        "--storage-dir",
+        storageDir,
+        "--runtime-version",
+        "fp-stage-1",
+        "--platform",
+        "android",
+        "--promote-staged-js-api-version",
+        "8",
+        "--source-sha",
+        sourceSha,
+      ]);
+      expect(rollForward.exitCode).toBe(0);
+      const rollForwardJson = Schema.decodeOption(
+        Schema.fromJsonString(
+          Schema.Struct({
+            published: Schema.Array(
+              Schema.Struct({
+                id: Schema.String,
+                publicationKey: Schema.String,
+                promotedFrom: Schema.optional(Schema.String),
+              }),
+            ),
+          }),
+        ),
+      )(rollForward.stdout).pipe(Option.getOrThrow);
+      expect(rollForwardJson.published[0]?.promotedFrom).toBeUndefined();
+      expect(rollForwardJson.published[0]?.id).not.toBe(stagedPub?.id);
+
+      const verifyRollForward = await runCli([
+        "verify",
+        "--storage-dir",
+        storageDir,
+        "--runtime-version",
+        "fp-stage-1",
+        "--platform",
+        "android",
+      ]);
+      expect(verifyRollForward.exitCode).toBe(0);
+      expect(parseJson(verifyRollForward.stdout)).toMatchObject({
+        ok: true,
+        update: { publicationType: "update", signatureVerified: true },
+      });
     } finally {
       await Effect.runPromise(fileSystem.remove(workDir, { recursive: true, force: true }));
     }
