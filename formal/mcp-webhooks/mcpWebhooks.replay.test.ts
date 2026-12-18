@@ -554,7 +554,7 @@ describe("McpSubscriptions.tla replay", () => {
       expect(out).not.toContain("kvitbit://documents");
     }).pipe(Effect.provide(TestClock.layer()), Effect.runPromise));
 
-  test("NoEventLossAcrossRollover: full purge leaves empty event table and reconnect with Last-Event-ID emits synthetic refresh", () =>
+  test("NoEventLossAcrossRollover: full purge covers Last-Event-ID: 0 and stale cursors without spurious caught-up refreshes", () =>
     Effect.gen(function* () {
       const { service, control } = makeMcpSessionsRepoMemory();
       const owner = { workspaceId: WS_ID, userId: USER_A, grantId: "grant-replay-purge" };
@@ -579,7 +579,7 @@ describe("McpSubscriptions.tla replay", () => {
         uri: "kvitbit://workspace",
         createdAt: "2026-01-01T00:00:00.000Z",
       });
-      control.emitEvent({
+      const seq2 = control.emitEvent({
         workspaceId: WS_ID,
         userId: null,
         uri: "kvitbit://workspace",
@@ -587,6 +587,35 @@ describe("McpSubscriptions.tla replay", () => {
       });
       yield* service.purgeExpired("2026-01-02T00:00:00.000Z", "2026-01-02T00:00:00.000Z");
 
+      // Reconnect with Last-Event-ID: 0 (after initial priming on an empty workspace) -> synthetic refresh at seq2.
+      const gen0Opt = yield* service.openStream(
+        session.id,
+        owner,
+        "1970-01-01T00:00:00.000Z",
+        "2099-01-01T00:00:00.000Z",
+      );
+      const gen0 = Option.getOrThrow(gen0Opt);
+      const q0 = yield* Queue.dropping<"change">(1);
+      const stream0 = yield* buildMcpSseStream({
+        sessionId: session.id,
+        owner,
+        generation: gen0,
+        protocolVersion: "2025-11-25",
+        initialCaller: makeMcpCaller(USER_A),
+        lastEventSeq: 0,
+        subscription: { changes: q0, connected: Effect.succeed(true) },
+        recheckCaller: Effect.succeedSome(makeMcpCaller(USER_A)),
+        authorizeUri: () => true,
+        timing: { keepaliveMillis: 100, recheckEveryTicks: 3, rolloverMillis: 120, retryMs: 1500 },
+      }).pipe(Effect.provideService(McpSessionsRepo, service));
+      const f0 = yield* Stream.runCollect(stream0).pipe(Effect.forkChild);
+      yield* TestClock.adjust("150 millis");
+      const joined0 = yield* Fiber.join(f0);
+      const out0 = decodeChunks(joined0);
+      expect(out0).toContain(`id: ${seq2}\n`);
+      expect(out0).toContain("kvitbit://workspace");
+
+      // Reconnect with stale cursor seq1 (< purged seq2) -> synthetic refresh advancing to seq2.
       const genOpt = yield* service.openStream(
         session.id,
         owner,
@@ -611,8 +640,36 @@ describe("McpSubscriptions.tla replay", () => {
       yield* TestClock.adjust("150 millis");
       const joined = yield* Fiber.join(fiber);
       const out = decodeChunks(joined);
-      expect(out).toContain(`id: ${seq1}\n`);
+      expect(out).toContain(`id: ${seq2}\n`);
       expect(out).toContain("kvitbit://workspace");
+
+      // Reconnect with caught-up cursor seq2 (== purged seq2) -> zero spurious synthetic refresh.
+      const genCaughtOpt = yield* service.openStream(
+        session.id,
+        owner,
+        "1970-01-01T00:00:00.000Z",
+        "2099-01-01T00:00:00.000Z",
+      );
+      const genCaught = Option.getOrThrow(genCaughtOpt);
+      const qCaught = yield* Queue.dropping<"change">(1);
+      const streamCaught = yield* buildMcpSseStream({
+        sessionId: session.id,
+        owner,
+        generation: genCaught,
+        protocolVersion: "2025-11-25",
+        initialCaller: makeMcpCaller(USER_A),
+        lastEventSeq: seq2,
+        subscription: { changes: qCaught, connected: Effect.succeed(true) },
+        recheckCaller: Effect.succeedSome(makeMcpCaller(USER_A)),
+        authorizeUri: () => true,
+        timing: { keepaliveMillis: 100, recheckEveryTicks: 3, rolloverMillis: 120, retryMs: 1500 },
+      }).pipe(Effect.provideService(McpSessionsRepo, service));
+      const fCaught = yield* Stream.runCollect(streamCaught).pipe(Effect.forkChild);
+      yield* TestClock.adjust("150 millis");
+      const joinedCaught = yield* Fiber.join(fCaught);
+      const outCaught = decodeChunks(joinedCaught);
+      expect(outCaught).toContain(`id: ${seq2}\nretry: 1500\ndata: \n\n`);
+      expect(outCaught).not.toContain("notifications/resources/updated");
     }).pipe(Effect.provide(TestClock.layer()), Effect.runPromise));
 });
 
@@ -658,7 +715,8 @@ describe("WebhookLifecycle.tla replay", () => {
           webhooks.listDeliveries(s.owner, created.webhook.id),
         );
         expect(deliveries2.items.length).toBe(2);
-        expect(Arr.some(deliveries2.items, (d) => d.id === origDelivery.id)).toBe(true);
+        const origAfter = Arr.findFirst(deliveries2.items, (d) => d.id === origDelivery.id);
+        expect(Option.getOrUndefined(origAfter)).toEqual(origDelivery);
 
         const msg1 = (yield* Ref.get(capture.sent)).at(-1);
         if (msg1 === undefined) return yield* Effect.die("expected first test webhook");

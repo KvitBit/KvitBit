@@ -62,5 +62,5 @@ Exact sha256 coverage lives in `formal/manifest.json`:
 
 ## Bounds
 
-- `McpSubscriptions`: base (`Grants = {"g1", "g2"}`, `Uris = {"notif", "doc"}`, `MaxSeq = 2`, 981,824 distinct states), wide (`MaxSeq = 3`).
+- `McpSubscriptions`: base (`Grants = {"g1", "g2"}`, `Uris = {"notif", "doc"}`, `MaxSeq = 2`, 1,613,504 distinct states), wide (`MaxSeq = 3`).
 - `WebhookLifecycle`: base (`MaxTime = 2`, 71,744 distinct states), wide (`MaxTime = 3`).

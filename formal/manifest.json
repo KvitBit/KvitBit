@@ -4848,7 +4848,7 @@
       "coveredFiles": [
         {
           "path": "apps/server/src/mcp/routes.ts",
-          "sha256": "bd0ca7b94194443a2a4b5d285a52409095ee6af667c0c005469716cb939d1cfd"
+          "sha256": "6a69742d5c7aa39bd86b8be5c6597f5df7e822255562cefdb357deb96ebc6e71"
         },
         {
           "path": "apps/server/src/mcp/transport.ts",
@@ -4864,19 +4864,19 @@
         },
         {
           "path": "apps/server/src/mcp/sse.ts",
-          "sha256": "b04899279a8b1ac17db120b4ea4b40d92119b896758c1b13e7e4b9610e93d190"
+          "sha256": "86a307cff47686431e3238e8aec4def8dbaf3b7b946a4a167e741b160ecb4397"
         },
         {
           "path": "apps/server/src/persistence/repos/mcpSessions.ts",
-          "sha256": "832426c2cc0910b57ce2d09eec5990a60f6f1d82bb670b86ffa4b1b114cd6ed5"
+          "sha256": "6adda2d0e118ba15d7b4a7ba411c4d223d6900358cdd2572db982c1792d9024b"
         },
         {
           "path": "packages/db/drizzle/20261218011532_mcp_subscriptions_and_webhooks/migration.sql",
-          "sha256": "5de8e2f561c54d13d99cecb88df15e27d68f1517a91eee1421b491fdf6ff8565"
+          "sha256": "7025acd7b19e870fc35dee69d2221640dcb95ed2cff2b828c2748c037531581b"
         },
         {
           "path": "formal/mcp-webhooks/McpSubscriptions.tla",
-          "sha256": "8e53269b89b80168a2e1ccc1d87fe55fb8d9436e0d16d5b5682c6520f9a21a64"
+          "sha256": "0068ed529afeb9cd61ecaa1cec27098969d4840b593850d6321017c3b9f33d51"
         },
         {
           "path": "formal/mcp-webhooks/McpSubscriptions.cfg",
@@ -5121,7 +5121,7 @@
       "coveredFiles": [
         {
           "path": "apps/server/src/mcp/routes.ts",
-          "sha256": "bd0ca7b94194443a2a4b5d285a52409095ee6af667c0c005469716cb939d1cfd"
+          "sha256": "6a69742d5c7aa39bd86b8be5c6597f5df7e822255562cefdb357deb96ebc6e71"
         },
         {
           "path": "apps/server/src/mcp/transport.ts",
@@ -5137,15 +5137,15 @@
         },
         {
           "path": "apps/server/src/mcp/sse.ts",
-          "sha256": "b04899279a8b1ac17db120b4ea4b40d92119b896758c1b13e7e4b9610e93d190"
+          "sha256": "86a307cff47686431e3238e8aec4def8dbaf3b7b946a4a167e741b160ecb4397"
         },
         {
           "path": "apps/server/src/persistence/repos/mcpSessions.ts",
-          "sha256": "832426c2cc0910b57ce2d09eec5990a60f6f1d82bb670b86ffa4b1b114cd6ed5"
+          "sha256": "6adda2d0e118ba15d7b4a7ba411c4d223d6900358cdd2572db982c1792d9024b"
         },
         {
           "path": "packages/db/drizzle/20261218011532_mcp_subscriptions_and_webhooks/migration.sql",
-          "sha256": "5de8e2f561c54d13d99cecb88df15e27d68f1517a91eee1421b491fdf6ff8565"
+          "sha256": "7025acd7b19e870fc35dee69d2221640dcb95ed2cff2b828c2748c037531581b"
         },
         {
           "path": "packages/core/src/modules/notifications/webhooks.ts",
@@ -5173,7 +5173,7 @@
         },
         {
           "path": "formal/mcp-webhooks/mcpWebhooks.replay.test.ts",
-          "sha256": "7ea094454d224c7d7e2ee833272143a1c98389742703a9b8000b9c5a781e45c0"
+          "sha256": "b224cc4c5a4b82aba5014229cb41bd1f337bf447b530478fe4ad54002f84af4e"
         }
       ],
       "guardedSymbols": [
