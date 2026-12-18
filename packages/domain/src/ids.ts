@@ -41,6 +41,18 @@ export const NumberingSeriesId = Uuid7.pipe(Schema.brand("NumberingSeriesId"));
 export type NumberingSeriesId = typeof NumberingSeriesId.Type;
 export const BankAccountId = Uuid7.pipe(Schema.brand("BankAccountId"));
 export type BankAccountId = typeof BankAccountId.Type;
+export const BankMailFeedId = Uuid7.pipe(Schema.brand("BankMailFeedId"));
+export type BankMailFeedId = typeof BankMailFeedId.Type;
+export const BankMovementId = Uuid7.pipe(Schema.brand("BankMovementId"));
+export type BankMovementId = typeof BankMovementId.Type;
+export const BankMailInboundLogId = Uuid7.pipe(Schema.brand("BankMailInboundLogId"));
+export type BankMailInboundLogId = typeof BankMailInboundLogId.Type;
+const BANK_MAIL_TOKEN = /^[a-z0-9]{32}$/;
+export const BankMailToken = Schema.String.pipe(
+  Schema.check(Schema.isPattern(BANK_MAIL_TOKEN)),
+  Schema.brand("BankMailToken"),
+);
+export type BankMailToken = typeof BankMailToken.Type;
 export const InvitationId = Uuid7.pipe(Schema.brand("InvitationId"));
 export type InvitationId = typeof InvitationId.Type;
 export const InvitationToken = NonEmpty.pipe(Schema.brand("InvitationToken"));

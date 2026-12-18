@@ -315,7 +315,7 @@
         },
         {
           "path": "packages/core/src/modules/payments/service.ts",
-          "sha256": "30cb5ec98843cedeaecec1dba6e2bee5956113d9b831527f3a7340c334a4beb5"
+          "sha256": "bca5faf1ce017e3756f59b444f2d606fc2b1b2a0c5d885c4b1974b17e63d1b49"
         },
         {
           "path": "packages/core/src/store/memory.ts",
@@ -468,7 +468,7 @@
         },
         {
           "path": "packages/core/src/modules/payments/service.ts",
-          "sha256": "30cb5ec98843cedeaecec1dba6e2bee5956113d9b831527f3a7340c334a4beb5"
+          "sha256": "bca5faf1ce017e3756f59b444f2d606fc2b1b2a0c5d885c4b1974b17e63d1b49"
         },
         {
           "path": "packages/core/src/store/memory.ts",
@@ -1370,7 +1370,7 @@
         },
         {
           "path": "packages/core/src/modules/notifications/topics.ts",
-          "sha256": "c47db3e5e91452e47b5a4dc484b6d76ab0a7c507b47754432be752a2d893318b"
+          "sha256": "002871fef3ccb4b2d9ede6a06d9a86be1d3d692602cf9f0653cd2dcc7c1c489e"
         },
         {
           "path": "packages/core/src/store/memory.ts",
@@ -1382,7 +1382,7 @@
         },
         {
           "path": "apps/server/src/runtime/workflows.ts",
-          "sha256": "32354226f9a9b696ad986bd7affd3fea04b30359b0bfb72211b97d5fe83eb7a3"
+          "sha256": "ad0d14d111571be6d305c9bc3bd802507887b1b7a4889f569fe5bd8047f9fb53"
         },
         {
           "path": "formal/outbox/AlertFanout.tla",
@@ -1506,7 +1506,7 @@
         },
         {
           "path": "packages/core/src/modules/notifications/topics.ts",
-          "sha256": "c47db3e5e91452e47b5a4dc484b6d76ab0a7c507b47754432be752a2d893318b"
+          "sha256": "002871fef3ccb4b2d9ede6a06d9a86be1d3d692602cf9f0653cd2dcc7c1c489e"
         },
         {
           "path": "packages/core/src/store/memory.ts",
@@ -1518,7 +1518,7 @@
         },
         {
           "path": "apps/server/src/runtime/workflows.ts",
-          "sha256": "32354226f9a9b696ad986bd7affd3fea04b30359b0bfb72211b97d5fe83eb7a3"
+          "sha256": "ad0d14d111571be6d305c9bc3bd802507887b1b7a4889f569fe5bd8047f9fb53"
         },
         {
           "path": "formal/outbox/AlertFanout.tla",
@@ -1600,7 +1600,7 @@
         },
         {
           "path": "packages/core/src/modules/notifications/topics.ts",
-          "sha256": "c47db3e5e91452e47b5a4dc484b6d76ab0a7c507b47754432be752a2d893318b"
+          "sha256": "002871fef3ccb4b2d9ede6a06d9a86be1d3d692602cf9f0653cd2dcc7c1c489e"
         },
         {
           "path": "packages/core/src/store/memory.ts",
@@ -1612,7 +1612,7 @@
         },
         {
           "path": "apps/server/src/runtime/workflows.ts",
-          "sha256": "32354226f9a9b696ad986bd7affd3fea04b30359b0bfb72211b97d5fe83eb7a3"
+          "sha256": "ad0d14d111571be6d305c9bc3bd802507887b1b7a4889f569fe5bd8047f9fb53"
         },
         {
           "path": "formal/outbox/alerts.replay.test.ts",
@@ -2608,7 +2608,7 @@
         },
         {
           "path": "packages/ui-port/src/local/engine/delta.ts",
-          "sha256": "f588c17dd32784176eec52ddf3d914df24dadc122d41fcc4d5b842d0a8c33020"
+          "sha256": "fc3620ec5989346a0578c153e1c29f40599e41835b75b7c9b42fa4aca9125ddc"
         },
         {
           "path": "packages/ui-port/src/local/progress.ts",
@@ -2732,7 +2732,7 @@
         },
         {
           "path": "packages/ui-port/src/local/engine/reads.ts",
-          "sha256": "122c82a6edf918cc9666ae4f7a0a75403c125d7c19d00576cb320f5d31b9cee8"
+          "sha256": "5ed65d8edd0fb865fddfdbeac0be3863f93f7739df1b531c199e8749225cdc54"
         },
         {
           "path": "packages/ui-port/src/local/engine/push.ts",
@@ -2794,7 +2794,7 @@
         },
         {
           "path": "packages/ui-port/src/local/engine/reads.ts",
-          "sha256": "122c82a6edf918cc9666ae4f7a0a75403c125d7c19d00576cb320f5d31b9cee8"
+          "sha256": "5ed65d8edd0fb865fddfdbeac0be3863f93f7739df1b531c199e8749225cdc54"
         },
         {
           "path": "packages/ui-port/test/local/support.ts",
@@ -2810,7 +2810,7 @@
         },
         {
           "path": "packages/ui-port/src/local/engine/delta.ts",
-          "sha256": "f588c17dd32784176eec52ddf3d914df24dadc122d41fcc4d5b842d0a8c33020"
+          "sha256": "fc3620ec5989346a0578c153e1c29f40599e41835b75b7c9b42fa4aca9125ddc"
         },
         {
           "path": "packages/ui-port/src/local/progress.ts",
@@ -2862,7 +2862,7 @@
         },
         {
           "path": "formal/local-outbox/localCache.replay.test.ts",
-          "sha256": "de16dd8253ff6d6314c1eed819e45b68e35610135f41ebf9db2ec6d94eaeebcc"
+          "sha256": "7be07ea85f4e7632ca1a6698ddf780dc5db45953801e74954f8417a4b42316dc"
         },
         {
           "path": "formal/local-outbox/tlcTrace.testkit.ts",
@@ -3786,7 +3786,7 @@
         },
         {
           "path": "packages/core/src/policy/table.ts",
-          "sha256": "5b31a495d8c6502b4a8635a638f7d3d589d7bb81544ffd46369f821c253714b6"
+          "sha256": "18b439aae81d07f0e20d9da0b0af4c638e9eee3685fdf43b33cc87876878bd2f"
         },
         {
           "path": "packages/core/src/policy/Policy.ts",
@@ -3802,7 +3802,7 @@
         },
         {
           "path": "packages/domain/src/action.ts",
-          "sha256": "330ae9341ff1a951c90a925eb77d78cf1d848caff619f529f41643062be973cb"
+          "sha256": "34b6c5c48233bf3643fc57a5c68c0697b0d91ddcc2c9ab07ff10fb37cf845b45"
         },
         {
           "path": "packages/domain/src/scope.ts",
@@ -3810,15 +3810,15 @@
         },
         {
           "path": "packages/domain/src/caller.ts",
-          "sha256": "90f8244d16b369c6c7eca2734b240dd36a65d9600d96e6e27c5866bd97cab8fb"
+          "sha256": "830a48fe81372bd8012b1a7d6e4a936c6e4da5bc46c68c4c94b994ee8749b266"
         },
         {
           "path": "packages/domain/src/vocabulary.ts",
-          "sha256": "e734c08631c955fefe054c2f95b712cb90494fdf185c20cab8a565f3afb96d8f"
+          "sha256": "dd56f81bd06d8372a42079bb6965b28daa146b9f1d3a690ddf6edcce60b0d55a"
         },
         {
           "path": "packages/core/test/policy/can.property.test.ts",
-          "sha256": "47e8333d9cc3f23fe5c1dc4b6aac44a503bc7d862977813876b7669e597d6bd2"
+          "sha256": "f804dd1a97901f2f3a4e09f832f42721ea2180089da71f8a26fe65a5e62ba968"
         },
         {
           "path": "packages/core/test/store.test.ts",
@@ -3830,11 +3830,11 @@
         },
         {
           "path": "docs/design/core-ports.md",
-          "sha256": "2db01bdb796024d83567ed598003504ba1c0cab5ef5cdb8d2589b131f595a5f0"
+          "sha256": "ccc72065e85aa1905587fc0b91b62047e614fca5c7af67d59002f2b7b75d8ec9"
         },
         {
           "path": "docs/design/http-mcp-contracts.md",
-          "sha256": "ebccf3cac76ccf533060992d807f2c7428de10b8f000376f18e918500d123c05"
+          "sha256": "b64a5ccb171f2a8bbcfaa851a8f08f010da770e4677cf09f0d9c4d53b857029a"
         }
       ],
       "guardedSymbols": [
@@ -3873,7 +3873,7 @@
         },
         {
           "path": "packages/domain/src/vocabulary.ts",
-          "sha256": "e734c08631c955fefe054c2f95b712cb90494fdf185c20cab8a565f3afb96d8f"
+          "sha256": "dd56f81bd06d8372a42079bb6965b28daa146b9f1d3a690ddf6edcce60b0d55a"
         },
         {
           "path": "packages/domain/test/money.property.test.ts",
@@ -4018,7 +4018,7 @@
         },
         {
           "path": "packages/domain/src/vocabulary.ts",
-          "sha256": "e734c08631c955fefe054c2f95b712cb90494fdf185c20cab8a565f3afb96d8f"
+          "sha256": "dd56f81bd06d8372a42079bb6965b28daa146b9f1d3a690ddf6edcce60b0d55a"
         },
         {
           "path": "packages/core/test/engines/vat-rounding.property.test.ts",
@@ -4188,7 +4188,7 @@
         },
         {
           "path": "apps/server/src/config-contract.ts",
-          "sha256": "fd33415c1a8bfe983e794cc56e1bc916c9f3f7f11107454a159b654f994aa7fc"
+          "sha256": "a06d2e31b33b605a787d3e9273410ca55ef4f35289499b29b12ae60068c69572"
         },
         {
           "path": "apps/server/src/config.ts",
@@ -4196,7 +4196,7 @@
         },
         {
           "path": "apps/server/src/http/config.ts",
-          "sha256": "970da4e69bf1073e71c22ff1ca7debf2b329a2a17c2ad0ec729c3ce1be4ad9a7"
+          "sha256": "2a66b4c64578fd5a37a01428422d9647e876dd4063ea32649dfa88326f9e5fe9"
         },
         {
           "path": "apps/server/src/main.ts",
@@ -4208,7 +4208,7 @@
         },
         {
           "path": "apps/server/src/wiring/config.ts",
-          "sha256": "3003e0f248295016feed1aaf5aa77893c0fe5057b4768ef84c7f937a0f84e0fa"
+          "sha256": "8aa3d61890a3279e45e7c522fce56e10cc234474d27db082ac3efdf23b7f1945"
         },
         {
           "path": "apps/server/src/wiring/email.ts",
@@ -4232,11 +4232,11 @@
         },
         {
           "path": "apps/server/src/runtime/workflows.ts",
-          "sha256": "32354226f9a9b696ad986bd7affd3fea04b30359b0bfb72211b97d5fe83eb7a3"
+          "sha256": "ad0d14d111571be6d305c9bc3bd802507887b1b7a4889f569fe5bd8047f9fb53"
         },
         {
           "path": "infra/alchemy/src/deploy-preflight.ts",
-          "sha256": "3fe22ca4bb8f61a6821664274d86590420bd9c311ccbb48bd16def0f12d6d61a"
+          "sha256": "84364ac842830f9ea9ec24c4ccb36a2c3db763ee242e26eff189a770752cc084"
         },
         {
           "path": "infra/alchemy/src/preflight-cli.ts",
@@ -4244,15 +4244,15 @@
         },
         {
           "path": "infra/alchemy/src/config.ts",
-          "sha256": "1a048049f9e3d3ba9d7b79bec4f9a3776d83f03eb467be0ee9e5e831677c6781"
+          "sha256": "625f600d361e575ffcf0bd5b1c1056d9b932f6f4a9f68df26900c1d27889ce0b"
         },
         {
           "path": "infra/alchemy/src/env.ts",
-          "sha256": "474ba3c4ff8593f723919250e45598b8013bed234d02b4ae92d998046b4f4975"
+          "sha256": "842f4d93b634774d27d7f20146da743a60d78a00c16413b0e7f181744a4f8936"
         },
         {
           "path": "infra/alchemy/src/bootstrap.ts",
-          "sha256": "d84b49f03837dd7493bfede79280f6903d68033d60ec3265d9b5b07818d37476"
+          "sha256": "ed10bd5a21bd81a77c755ed47cac6a9862106ae24ddab9388a70bd7fe705cd87"
         },
         {
           "path": "infra/alchemy/alchemy.run.ts",
@@ -4264,11 +4264,11 @@
         },
         {
           "path": ".github/workflows/deploy.yml",
-          "sha256": "563f654893bb8b453cb104c4919dcb8eeb3ebfaba3ca7f272b5e798386043534"
+          "sha256": "40bf3e70357c60a69bd14fb4278594652b9cbef345326c6505eb08bb4048e8f0"
         },
         {
           "path": "apps/server/test/runtime/deploy-config.exhaustive.test.ts",
-          "sha256": "3c12ac4381af4287158f636d763f5e1dde9984dca2280fb2cb517177ca53a940"
+          "sha256": "d2f95e4a275f43ee0046f08e6b4fe4aa7971a2fab01fef9572de5f9c9170c44b"
         },
         {
           "path": "apps/server/test/runtime/google-oauth-config.test.ts",
@@ -4762,6 +4762,224 @@
       ],
       "toolVersions": {
         "bun": "1.4.2"
+      }
+    },
+    {
+      "id": "bank-movements.model",
+      "skill": "verify-bank-movements",
+      "tier": 1,
+      "kind": "tlc",
+      "spec": "formal/bank-movements/BankMovements.tla",
+      "config": "formal/bank-movements/BankMovements.cfg",
+      "wideConfig": "formal/bank-movements/BankMovements_wide.cfg",
+      "mutants": [
+        {
+          "name": "no-fingerprint-dedupe",
+          "config": "formal/bank-movements/BankMovements_mutant_no_fingerprint_dedupe.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "FingerprintUnique"
+          },
+          "description": "IngestEmail skips fingerprint uniqueness check and inserts duplicate rows"
+        },
+        {
+          "name": "allow-over-allocation",
+          "config": "formal/bank-movements/BankMovements_mutant_allow_over_allocation.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "NoOverAllocation"
+          },
+          "description": "Allocate skips remaining-amount check and allocates more than the movement total"
+        },
+        {
+          "name": "remove-skips-reopen",
+          "config": "formal/bank-movements/BankMovements_mutant_remove_skips_reopen.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "AllocationLedgerMatchesPayments"
+          },
+          "description": "Payments.remove omits BankMovementPayments.onPaymentRemoved"
+        },
+        {
+          "name": "ignore-allocated-movement",
+          "config": "formal/bank-movements/BankMovements_mutant_ignore_allocated_movement.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "IgnoredNeverAllocated"
+          },
+          "description": "BankMovements.ignore allows ignoring a movement that already has linked payments"
+        },
+        {
+          "name": "wrong-direction-target",
+          "config": "formal/bank-movements/BankMovements_mutant_wrong_direction_target.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "DirectionMatchesTarget"
+          },
+          "description": "BankMovements.allocate skips direction vs Document/Expense target validation"
+        },
+        {
+          "name": "reopen-despite-p3-block",
+          "config": "formal/bank-movements/BankMovements_mutant_reopen_despite_p3_block.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "P3BlockRespected"
+          },
+          "description": "Payments.remove bypasses the P3 Proforma PTD block and reopens the movement"
+        },
+        {
+          "name": "accept-rotated-token",
+          "config": "formal/bank-movements/BankMovements_mutant_accept_rotated_token.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "RotatedTokenRejected"
+          },
+          "description": "IngestEmail accepts a routing token from an older epoch after RotateFeed"
+        }
+      ],
+      "timeoutSeconds": 120,
+      "wideTimeoutSeconds": 300,
+      "coveredFiles": [
+        {
+          "path": "packages/core/src/modules/bankMovements/feeds.ts",
+          "sha256": "b1d291960f120a920fcd1d18f4c0da07bb6a1e2a6e899dcd13f7ad3c93706fbb"
+        },
+        {
+          "path": "packages/core/src/modules/bankMovements/ingest.ts",
+          "sha256": "f3d4b22b27ee95deea8464371f97450aae882f9f3d995305055bf34c418dcf12"
+        },
+        {
+          "path": "packages/core/src/modules/bankMovements/service.ts",
+          "sha256": "735ada3e9a481dc974d0c8fdff8ed59e5b54c020b11990e97b3e2f4188107c6f"
+        },
+        {
+          "path": "packages/core/src/modules/bankMovements/seams.ts",
+          "sha256": "38644e17319ed8fffdbf11bc06f759cdcd080ba30ab5dc68f656a9cdbd1eb934"
+        },
+        {
+          "path": "packages/core/src/modules/payments/service.ts",
+          "sha256": "bca5faf1ce017e3756f59b444f2d606fc2b1b2a0c5d885c4b1974b17e63d1b49"
+        },
+        {
+          "path": "formal/bank-movements/BankMovements.tla",
+          "sha256": "cfd85190180eecbbdbafc3e3ef523b01a99ea87a48046a2ff07a85ad7104e662"
+        },
+        {
+          "path": "formal/bank-movements/BankMovements.cfg",
+          "sha256": "516a7a26d76bfc66ce3687bfb424dfd91509d8165b496caac26f421d5275c937"
+        },
+        {
+          "path": "formal/bank-movements/BankMovements_wide.cfg",
+          "sha256": "6580fe3c1fa9e0dd8dbd275800b3ebb4d415dea7391bbee6f2ca2a923ffa929e"
+        },
+        {
+          "path": "formal/bank-movements/BankMovements_mutant_no_fingerprint_dedupe.cfg",
+          "sha256": "fa5c34f498e1897d7a078f77a18e4a83e7717ffc2ac59f2cbafdb9872de1da3d"
+        },
+        {
+          "path": "formal/bank-movements/BankMovements_mutant_allow_over_allocation.cfg",
+          "sha256": "7c3edae652e18f128248ffb98e3287a8b23516e3a91250f908319bb5435a9afe"
+        },
+        {
+          "path": "formal/bank-movements/BankMovements_mutant_remove_skips_reopen.cfg",
+          "sha256": "be84d866518465f933ed3b879f36cacc2ee90a9727e911a1ad9373996c94a0ed"
+        },
+        {
+          "path": "formal/bank-movements/BankMovements_mutant_ignore_allocated_movement.cfg",
+          "sha256": "9fe47fd74893572fedc0d1684736e4239b1dfdcf8674d07f5d453581804afd2f"
+        },
+        {
+          "path": "formal/bank-movements/BankMovements_mutant_wrong_direction_target.cfg",
+          "sha256": "d403d3d08cb24262042b79ad9220dc0eccb7d0481b7cb223ad03c343ee20febe"
+        },
+        {
+          "path": "formal/bank-movements/BankMovements_mutant_reopen_despite_p3_block.cfg",
+          "sha256": "7366b99b5def8231b55dcd109ba182f9070bd162e83aa6de5b6a9d91988777ae"
+        },
+        {
+          "path": "formal/bank-movements/BankMovements_mutant_accept_rotated_token.cfg",
+          "sha256": "4b6b59ea6c5eca69bb5b84bc1779ed4d87b30764dca8341e48c4cbd3f394417b"
+        }
+      ],
+      "guardedSymbols": [
+        "BankMovements.rotateFeed",
+        "BankMovements.ingestEmail",
+        "BankMovements.allocate",
+        "BankMovements.ignore",
+        "BankMovements.ignoreRemainder",
+        "BankMovements.reopen",
+        "BankMovementPaymentsLive",
+        "BankMailFeedRevokerLive",
+        "Payments.remove"
+      ],
+      "bounds": "Base: 2 Documents (Proforma + Invoice), 1 Expense, 1 incoming + 1 outgoing fingerprint, Amt=2, MaxEpoch=2. Wide: 2 Documents, 2 Expenses, Amt=3, MaxEpoch=3.",
+      "assumptions": [
+        "Transactions serialize under S4 canonical lock order (bank_movements -> sorted targets -> payments -> numbering_counters); SQL row-lock contention belongs to pg-contention tests",
+        "Amounts are abstract positive integers; exact currency rounding and VAT bucket math belong to verify-money-access and verify-vat-numbering-math",
+        "SPF/DKIM auth, MIME decoding, and Czech bank email parsing belong to the mail-forwarder and parser unit suites"
+      ],
+      "toolVersions": {
+        "tla2tools": "1.7.4",
+        "java": "17"
+      }
+    },
+    {
+      "id": "bank-movements.replay",
+      "skill": "verify-bank-movements",
+      "tier": 1,
+      "kind": "replay",
+      "replay": ["formal/bank-movements/bankMovements.replay.test.ts"],
+      "timeoutSeconds": 120,
+      "coveredFiles": [
+        {
+          "path": "packages/core/src/modules/bankMovements/feeds.ts",
+          "sha256": "b1d291960f120a920fcd1d18f4c0da07bb6a1e2a6e899dcd13f7ad3c93706fbb"
+        },
+        {
+          "path": "packages/core/src/modules/bankMovements/ingest.ts",
+          "sha256": "f3d4b22b27ee95deea8464371f97450aae882f9f3d995305055bf34c418dcf12"
+        },
+        {
+          "path": "packages/core/src/modules/bankMovements/service.ts",
+          "sha256": "735ada3e9a481dc974d0c8fdff8ed59e5b54c020b11990e97b3e2f4188107c6f"
+        },
+        {
+          "path": "packages/core/src/modules/bankMovements/seams.ts",
+          "sha256": "38644e17319ed8fffdbf11bc06f759cdcd080ba30ab5dc68f656a9cdbd1eb934"
+        },
+        {
+          "path": "packages/core/src/modules/payments/service.ts",
+          "sha256": "bca5faf1ce017e3756f59b444f2d606fc2b1b2a0c5d885c4b1974b17e63d1b49"
+        },
+        {
+          "path": "formal/bank-movements/bankMovements.replay.test.ts",
+          "sha256": "a0ad7ca9986fe6812accb055526fc121320c97313cc639b2e6967e2cb2d691a8"
+        }
+      ],
+      "guardedSymbols": [
+        "BankMovements.rotateFeed",
+        "BankMovements.ingestEmail",
+        "BankMovements.allocate",
+        "BankMovements.ignore",
+        "BankMovements.ignoreRemainder",
+        "BankMovements.reopen",
+        "BankMovementPaymentsLive",
+        "BankMailFeedRevokerLive",
+        "Payments.remove"
+      ],
+      "bounds": "Seven sequential traces on real TestCore covering all seven BankMovements.tla invariants and FeedArchiveMonotone.",
+      "assumptions": [
+        "Runs on the in-memory CoreStore (serialized transactions); multi-session Postgres row locking is covered by the model and SQL contention tests"
+      ],
+      "toolVersions": {
+        "bun": "1.4.4"
       }
     }
   ]

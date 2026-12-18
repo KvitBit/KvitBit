@@ -892,6 +892,43 @@ const expenseDetailSkeleton = (
   ];
 };
 
+const bankMovementsSkeleton = (locale: Locale): ReadonlyArray<Markup> => {
+  const t = translator(locale);
+  return [
+    <SkeletonPageHeader title={t.t("bankMovements.list.title")} actionWidths={["6rem"]} />,
+    <SkeletonFilterBar chips={4} selects={1} />,
+    <SkeletonTable
+      headers={[
+        t.t("bankMovements.list.column.counterparty"),
+        t.t("bankMovements.list.column.date"),
+        { label: t.t("bankMovements.list.column.amount"), align: "end" },
+        t.t("bankMovements.list.column.status"),
+        { label: "", align: "end" },
+      ]}
+      rows={6}
+    />,
+  ];
+};
+
+const bankMovementDetailSkeleton = (locale: Locale): ReadonlyArray<Markup> => {
+  const t = translator(locale);
+  return [
+    <SkeletonPageHeader
+      eyebrow={<SkeletonButton width="6.5rem" small={true} />}
+      title={t.t("bankMovements.detail.title")}
+      actionWidths={["7rem"]}
+    />,
+    <Card>
+      <Skeleton width="100%" height="0.5rem" radius="control" />
+      <SkeletonFieldGrid fields={4} gridClass={ui.formGridAuto} />
+    </Card>,
+    <Card>
+      <CardTitle title={t.t("bankMovements.detail.allocations")} />
+      <SkeletonDocList rows={3} />
+    </Card>,
+  ];
+};
+
 const REPORT_TABS = [
   "revenue",
   "expenses",
@@ -1302,6 +1339,8 @@ const ROUTE_SKELETONS: RouteSkeletonBuilder = {
   Expenses: page(expensesSkeleton),
   ExpenseCapture: page(expenseCaptureSkeleton),
   Expense: page(expenseDetailSkeleton),
+  BankMovements: page(bankMovementsSkeleton),
+  BankMovement: page(bankMovementDetailSkeleton),
   Reports: page(reportsSkeleton),
   Settings: page(settingsSkeleton),
   More: page(moreSkeleton),

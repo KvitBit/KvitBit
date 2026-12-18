@@ -15,6 +15,7 @@ import * as Rec from "effect/Record";
 import type * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { VERSION } from "./api";
+import { bankMovements } from "./commands/bankMovements";
 import { config } from "./commands/config";
 import { contacts } from "./commands/contacts";
 import { documents } from "./commands/documents";
@@ -35,6 +36,7 @@ export const command = root.pipe(
     contacts,
     documents,
     expenses,
+    bankMovements,
   ]),
 );
 

@@ -3192,8 +3192,26 @@ const renderPaymentsTab = (
           },
           {
             header: txt(locale, "payColMethod"),
-            cell: (p) =>
-              textOf(translator(locale), I18n.enumText({ name: "paymentMethod", value: p.method })),
+            cell: (p) => {
+              const t = translator(locale);
+              const label = textOf(t, I18n.enumText({ name: "paymentMethod", value: p.method }));
+              return p.bankMovementId === null || p.bankMovementId === undefined ? (
+                label
+              ) : (
+                <div class={ui.row}>
+                  <span>{label}</span>
+                  <a
+                    class="inline-flex items-center gap-1 rounded-badge border border-primary/35 bg-primary-container/50 px-2 py-0.5 text-xs font-medium text-on-primary-container no-underline hover:underline"
+                    href={href({ _tag: "BankMovement", ws: slug, id: p.bankMovementId })}
+                    data-testid={`doc-payment-movement-${p.id}`}
+                  >
+                    <Icon name="bankMovements" size={12} />
+                    {t.t("bankMovements.detail.title")}
+                    <Icon name="externalLink" size={12} />
+                  </a>
+                </div>
+              );
+            },
           },
           {
             header: txt(locale, "payColAmount"),

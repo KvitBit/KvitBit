@@ -1185,7 +1185,12 @@ for (const event of ["delete", "edit", "expire"] as const) {
               ...tab.engine.remote,
               list: (
                 ws: string,
-                collection: "contacts" | "documents" | "expenses" | "priceListItems",
+                collection:
+                  | "contacts"
+                  | "documents"
+                  | "expenses"
+                  | "priceListItems"
+                  | "bankMovements",
               ) =>
                 collection === "expenses"
                   ? tab.engine.remote.list(ws, collection, {}, null)

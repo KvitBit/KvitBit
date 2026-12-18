@@ -1,17 +1,23 @@
-import { type BankAccountId, BankAccountInput, type WorkspaceId } from "@kvitbit/domain/contract";
+import {
+  type BankAccountId,
+  BankAccountInput,
+  type BankMailFeedView,
+  type WorkspaceId,
+  type WorkspaceSlug,
+} from "@kvitbit/domain/contract";
 import { idempotencyHeaders, ifMatchHeaders, inWorkspace } from "@kvitbit/ui-port/api";
 import { formatBankAccount } from "@kvitbit/ui-port/format";
-import type { LocalStoreShape } from "@kvitbit/ui-port/local";
+import type { LocalStoreShape, OnlineClient } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Str from "effect/String";
-import { Plus, Trash2 } from "lucide-react-native";
+import { Mail, Plus, Trash2 } from "lucide-react-native";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { View } from "react-native";
 import { type I18n, useI18n } from "../../i18n/i18n-provider";
-import { type ApiRunner, useApi, useScopedStoreRemote } from "../../runtime/api-runtime";
+import { type ApiRunner, useApi, useRemote, useScopedStoreRemote } from "../../runtime/api-runtime";
 import { runRequestIntent } from "../../runtime/request-intent";
 import { useSession } from "../../session/session-provider";
 import {
@@ -41,6 +47,8 @@ import {
   whileCurrent,
 } from "../shared/use-autosave";
 import { forkFeatureEffect } from "../ui-effect";
+import { indexFeedsByAccount, upsertFeed } from "./bank-mail-feed-model";
+import { BankMailFeedPanel } from "./bank-mail-feed-panel";
 import { canEditWorkspaceSettings } from "./permissions";
 import {
   type FormErrorState,
@@ -71,6 +79,7 @@ export function BankAccountsSection() {
   const overlay = useOverlay();
 
   const editable = canEditWorkspaceSettings(workspace.role, workspace.closed);
+  const canViewFeeds = workspace.role === "owner" || workspace.role === "admin";
   const remote = useScopedStoreRemote({
     call: useCallback(
       (store: LocalStoreShape) =>
@@ -80,6 +89,7 @@ export function BankAccountsSection() {
     workspaceId: workspace.id,
     collections: [],
   });
+  const feeds = useWorkspaceFeeds(workspace.id, canViewFeeds);
 
   const refreshList = useAutosaveRefresh(remote.reload);
   const reloadAfterConflict = useAutosaveRefresh(
@@ -102,7 +112,10 @@ export function BankAccountsSection() {
   const editor = useBankAccountEditor(api, workspace.id, editable, feedback);
   const removal = useBankAccountRemoval(api, workspace.id, editable, {
     ...feedback,
-    onRemoved: editor.clearIfEditing,
+    onRemoved: (id) => {
+      editor.clearIfEditing(id);
+      feeds.clearIfSelected(id);
+    },
   });
 
   return (
@@ -115,8 +128,14 @@ export function BankAccountsSection() {
         <BankAccountsBody
           api={api}
           workspaceId={workspace.id}
+          workspaceSlug={workspace.slug}
           accounts={parsedAccounts}
           editable={editable}
+          canViewFeeds={canViewFeeds}
+          feedsByAccount={feeds.byAccount}
+          feedAccountId={feeds.selectedId}
+          onToggleFeed={feeds.toggle}
+          onFeedChanged={feeds.onChanged}
           editor={editor}
           removal={removal}
           errorState={errorState}
@@ -129,11 +148,51 @@ export function BankAccountsSection() {
   );
 }
 
+function useWorkspaceFeeds(workspaceId: WorkspaceId, canViewFeeds: boolean) {
+  const feedsRemote = useRemote(
+    useMemo(
+      () =>
+        canViewFeeds
+          ? (client: OnlineClient) => client.bankMovements.listFeeds({ params: { workspaceId } })
+          : null,
+      [canViewFeeds, workspaceId],
+    ),
+  );
+  const byAccount = useMemo(
+    () =>
+      feedsRemote.state._tag === "Ready" ? indexFeedsByAccount(feedsRemote.state.value) : new Map(),
+    [feedsRemote.state],
+  );
+  const [selectedId, setSelectedId] = useState<BankAccountId | null>(null);
+  const toggle = useCallback(
+    (id: BankAccountId) => setSelectedId((current) => (current === id ? null : id)),
+    [],
+  );
+  const clearIfSelected = useCallback(
+    (id: BankAccountId) => setSelectedId((current) => (current === id ? null : current)),
+    [],
+  );
+  const onChanged = useCallback(
+    (updated: BankMailFeedView) => {
+      if (feedsRemote.state._tag !== "Ready") return;
+      feedsRemote.set(upsertFeed({ feeds: feedsRemote.state.value, updated }));
+    },
+    [feedsRemote],
+  );
+  return { byAccount, selectedId, toggle, clearIfSelected, onChanged };
+}
+
 function BankAccountsBody({
   api,
   workspaceId,
+  workspaceSlug,
   accounts,
   editable,
+  canViewFeeds,
+  feedsByAccount,
+  feedAccountId,
+  onToggleFeed,
+  onFeedChanged,
   editor,
   removal,
   errorState,
@@ -143,8 +202,14 @@ function BankAccountsBody({
 }: {
   api: ApiRunner;
   workspaceId: WorkspaceId;
+  workspaceSlug: WorkspaceSlug;
   accounts: readonly BankAccountData[];
   editable: boolean;
+  canViewFeeds: boolean;
+  feedsByAccount: ReadonlyMap<BankAccountId, BankMailFeedView>;
+  feedAccountId: BankAccountId | null;
+  onToggleFeed: (id: BankAccountId) => void;
+  onFeedChanged: (feed: BankMailFeedView) => void;
   editor: ReturnType<typeof useBankAccountEditor>;
   removal: ReturnType<typeof useBankAccountRemoval>;
   errorState: FormErrorState;
@@ -160,6 +225,10 @@ function BankAccountsBody({
     editing === undefined
       ? null
       : Option.getOrNull(Arr.findFirst(accounts, (account) => account.id === editing.id));
+  const selectedFeedAccount =
+    feedAccountId === null
+      ? null
+      : Option.getOrNull(Arr.findFirst(accounts, (account) => account.id === feedAccountId));
 
   return (
     <View className="gap-4">
@@ -168,7 +237,26 @@ function BankAccountsBody({
       {replacementTarget !== null && (
         <ReplacementCard accounts={accounts} target={replacementTarget} removal={removal} />
       )}
-      <BankAccountList accounts={accounts} editable={editable} editor={editor} removal={removal} />
+      <BankAccountList
+        accounts={accounts}
+        editable={editable}
+        canViewFeeds={canViewFeeds}
+        feedsByAccount={feedsByAccount}
+        feedAccountId={feedAccountId}
+        onToggleFeed={onToggleFeed}
+        editor={editor}
+        removal={removal}
+      />
+      {canViewFeeds && selectedFeedAccount !== null && (
+        <BankMailFeedPanel
+          key={selectedFeedAccount.id}
+          workspaceId={workspaceId}
+          workspaceSlug={workspaceSlug}
+          account={selectedFeedAccount}
+          editable={editable}
+          onFeedChanged={onFeedChanged}
+        />
+      )}
       {editable && draft !== null && editing !== undefined && (
         <BankAccountAutosaveForm
           key={`${editing.id}-${editor.seedVersion}`}
@@ -453,6 +541,10 @@ function useBankAccountRemoval(
 interface BankAccountListProps {
   readonly accounts: ReadonlyArray<BankAccountData>;
   readonly editable: boolean;
+  readonly canViewFeeds: boolean;
+  readonly feedsByAccount: ReadonlyMap<BankAccountId, BankMailFeedView>;
+  readonly feedAccountId: BankAccountId | null;
+  readonly onToggleFeed: (id: BankAccountId) => void;
   readonly editor: ReturnType<typeof useBankAccountEditor>;
   readonly removal: ReturnType<typeof useBankAccountRemoval>;
 }
@@ -512,7 +604,16 @@ function ReplacementCard({
   );
 }
 
-function BankAccountList({ accounts, editable, editor, removal }: BankAccountListProps) {
+function BankAccountList({
+  accounts,
+  editable,
+  canViewFeeds,
+  feedsByAccount,
+  feedAccountId,
+  onToggleFeed,
+  editor,
+  removal,
+}: BankAccountListProps) {
   const { t } = useI18n();
   const { openCreate } = editor;
   return accounts.length === 0 ? (
@@ -543,6 +644,10 @@ function BankAccountList({ accounts, editable, editor, removal }: BankAccountLis
           key={account.id}
           account={account}
           editable={editable}
+          canViewFeeds={canViewFeeds}
+          feed={feedsByAccount.get(account.id)}
+          feedOpen={feedAccountId === account.id}
+          onToggleFeed={() => onToggleFeed(account.id)}
           editor={editor}
           removal={removal}
         />
@@ -554,10 +659,17 @@ function BankAccountList({ accounts, editable, editor, removal }: BankAccountLis
 function BankAccountCard({
   account,
   editable,
+  canViewFeeds,
+  feed,
+  feedOpen,
+  onToggleFeed,
   editor,
   removal,
-}: Omit<BankAccountListProps, "accounts"> & {
+}: Pick<BankAccountListProps, "editable" | "canViewFeeds" | "editor" | "removal"> & {
   readonly account: BankAccountData;
+  readonly feed: BankMailFeedView | undefined;
+  readonly feedOpen: boolean;
+  readonly onToggleFeed: () => void;
 }) {
   const { t } = useI18n();
   const { openEdit, handleMakeDefault } = editor;
@@ -576,37 +688,62 @@ function BankAccountCard({
         </View>
         <Badge label={account.currency} tone="info" />
       </View>
-      {account.isDefault && (
-        <Badge
-          label={t("settings.bankAccounts.default", {
-            currency: account.currency,
-          })}
-          tone="success"
-        />
-      )}
-      {editable && (
-        <View className="flex-row flex-wrap items-center gap-2">
-          <Button
-            kind="outlined"
-            label={t("common.action.edit")}
-            onPress={() => openEdit(account)}
+      <View className="flex-row flex-wrap items-center gap-2">
+        {account.isDefault && (
+          <Badge
+            label={t("settings.bankAccounts.default", {
+              currency: account.currency,
+            })}
+            tone="success"
           />
-          {!account.isDefault && (
+        )}
+        {feed !== undefined && (
+          <Badge
+            label={
+              feed.enabled
+                ? t("settings.bankMailFeed.title")
+                : t("enum.bankMailInboundOutcome.feed_disabled")
+            }
+            tone={feed.enabled ? "success" : "neutral"}
+          />
+        )}
+      </View>
+      {(editable || canViewFeeds) && (
+        <View className="flex-row flex-wrap items-center gap-2">
+          {canViewFeeds && (
             <Button
-              kind="text"
-              label={t("settings.bankAccounts.makeDefault", {
-                currency: account.currency,
-              })}
-              onPress={() => forkFeatureEffect(handleMakeDefault(account))}
+              testID={`bank-account-feed-${account.id}`}
+              kind={feedOpen ? "filled" : "tonal"}
+              icon={Mail}
+              label={t("settings.bankMailFeed.title")}
+              onPress={onToggleFeed}
             />
           )}
-          <Button
-            kind="text"
-            icon={Trash2}
-            label={t("common.action.remove")}
-            busy={removingId === account.id}
-            onPress={() => forkFeatureEffect(handleRemove(account))}
-          />
+          {editable && (
+            <>
+              <Button
+                kind="outlined"
+                label={t("common.action.edit")}
+                onPress={() => openEdit(account)}
+              />
+              {!account.isDefault && (
+                <Button
+                  kind="text"
+                  label={t("settings.bankAccounts.makeDefault", {
+                    currency: account.currency,
+                  })}
+                  onPress={() => forkFeatureEffect(handleMakeDefault(account))}
+                />
+              )}
+              <Button
+                kind="text"
+                icon={Trash2}
+                label={t("common.action.remove")}
+                busy={removingId === account.id}
+                onPress={() => forkFeatureEffect(handleRemove(account))}
+              />
+            </>
+          )}
         </View>
       )}
     </Card>

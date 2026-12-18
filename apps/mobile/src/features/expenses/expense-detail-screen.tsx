@@ -645,6 +645,7 @@ function hasExpenseContent(form: ExpenseFormState): boolean {
     Str.trim(form.supplierName) !== "" ||
     Str.trim(form.supplierIco) !== "" ||
     Str.trim(form.supplierDocumentNumber) !== "" ||
+    Str.trim(form.variableSymbol) !== "" ||
     Str.trim(form.total) !== "" ||
     Str.trim(form.category) !== "" ||
     Str.trim(form.note) !== "" ||
@@ -671,6 +672,7 @@ function useSyncExpenseForm(
 function expenseFieldError(code: string | undefined, { t, local }: I18n): string | null {
   if (code === undefined) return null;
   if (code === "invalid_country") return t("expenses.editor.invalidCountry");
+  if (code === "invalid_variable_symbol") return t("expenses.editor.variableSymbolHint");
   if (code === "required") return t("common.state.required");
   if (code === "invalid_date")
     return local({

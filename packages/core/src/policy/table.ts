@@ -74,7 +74,7 @@ export const POLICY = {
   "document.send": { ...write("documents", WRITERS), system: true },
   "document.lock": write("documents", WRITERS), // R1b: locking only restricts
   "share.write": write("share", WRITERS),
-  "payment.write": write("payments", WRITERS),
+  "payment.write": { ...write("payments", WRITERS), system: true },
   // owner and admin.
   "document.unlock": write("documents", MANAGERS),
   "document.overrideNumber": write("documents", MANAGERS),

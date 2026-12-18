@@ -6,6 +6,7 @@
  */
 
 import {
+  BankMovementId,
   ContactId,
   DocumentId,
   ExpenseId,
@@ -109,6 +110,8 @@ function listFrom(
       return ui(client.expenses.list({ params, query: request.query }));
     case "documents":
       return ui(client.documents.list({ params, query: request.query }));
+    case "bankMovements":
+      return ui(client.bankMovements.list({ params, query: request.query }));
   }
 }
 
@@ -133,6 +136,12 @@ function getFrom(
     case "documents":
       return ui(
         client.documents.get({ params: { workspaceId, documentId: DocumentId.make(request.id) } }),
+      );
+    case "bankMovements":
+      return ui(
+        client.bankMovements.get({
+          params: { workspaceId, movementId: BankMovementId.make(request.id) },
+        }),
       );
   }
 }

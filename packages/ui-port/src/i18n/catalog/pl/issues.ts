@@ -47,6 +47,25 @@ export const issues = {
   "issue.reminder.document_settled":
     "Dokument jest już rozliczony, więc przypomnienie nie zostało wysłane.",
   "issue.expense.incomplete": "W wydatku brakuje wymaganych danych.",
+  "issue.expense.variable_symbol_invalid": "Symbol zmienny musi składać się z 1 do 10 cyfr.",
+  "issue.bank_movement.currency_mismatch":
+    "Waluta przypisania musi być zgodna z walutą operacji bankowej.",
+  "issue.bank_movement.direction_mismatch":
+    "Operacje przychodzące przypisuje się do dokumentów, a wychodzące do wydatków.",
+  "issue.bank_movement.amount_exceeds_remaining":
+    "Przypisana kwota przekracza pozostałą nieprzypisaną kwotę.",
+  "issue.bank_movement.allocations_required": "Dodaj co najmniej jeden cel przypisania.",
+  "issue.bank_movement.duplicate_target": "Każdy dokument lub wydatek można wskazać tylko raz.",
+  "issue.bank_movement.cannot_ignore_allocated":
+    "Operacji z powiązanymi płatnościami nie można zignorować. Zignoruj resztę lub najpierw usuń płatności.",
+  "issue.bank_movement.no_remainder": "Ta operacja nie ma nieprzypisanej reszty do zignorowania.",
+  "issue.bank_movement.cannot_reopen":
+    "Ponownie otworzyć można tylko zignorowaną operację lub operację ze zignorowaną resztą.",
+  "issue.bank_mail_feed.not_configured":
+    "Odbiór e-maili bankowych nie jest skonfigurowany na tym serwerze.",
+  "issue.bank_mail_feed.bank_account_archived":
+    "Zarchiwizowane rachunki bankowe nie mogą korzystać z odbioru e-maili bankowych.",
+  "issue.bank_mail_feed.allowed_sender_invalid": "Wpisz poprawny adres e-mail lub domenę.",
   "issue.export.not_ready": "Eksport jest jeszcze przygotowywany.",
   "issue.page.cursor_mismatch": "Lista się zmieniła. Wczytaj ją od początku.",
   "issue.request.malformed": "Nie udało się zrozumieć żądania.",

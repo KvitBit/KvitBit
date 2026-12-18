@@ -51,7 +51,15 @@ const DOCK_ICON: Readonly<Partial<Record<NavSection, IconComponent>>> = {
   more: Menu,
 };
 // Routes without a dock button, reached from More, deep links or other screens.
-const HIDDEN = ["contacts", "templates", "price-list", "reports", "settings", "account"] as const;
+const HIDDEN = [
+  "bank-movements",
+  "contacts",
+  "templates",
+  "price-list",
+  "reports",
+  "settings",
+  "account",
+] as const;
 
 /** True while the software keyboard is up; the dock hides so it never rides on the keyboard. */
 function useKeyboardVisible(): boolean {

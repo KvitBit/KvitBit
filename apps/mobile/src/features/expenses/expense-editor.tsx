@@ -15,6 +15,7 @@ import {
   SegmentedChoice,
   TextField,
 } from "../../ui";
+import { InfoHint } from "../shared/info-hint";
 import { runFeatureSync } from "../ui-effect";
 import {
   type DeductibilityMode,
@@ -136,6 +137,17 @@ function ExpenseSupplierFields({ form, onFieldChange, onBlur, errMsg }: FormSect
           onFieldChange((f) => ({ ...f, supplierDocumentNumber }), "text")
         }
         onBlur={onBlur}
+      />
+      <TextField
+        testID="expense-variable-symbol"
+        label={t("expenses.editor.variableSymbol")}
+        labelAction={<InfoHint text={t("expenses.editor.variableSymbolHint")} />}
+        keyboardType="number-pad"
+        maxLength={10}
+        value={form.variableSymbol}
+        onChangeText={(variableSymbol) => onFieldChange((f) => ({ ...f, variableSymbol }), "text")}
+        onBlur={onBlur}
+        error={errMsg("variableSymbol")}
       />
     </Section>
   );

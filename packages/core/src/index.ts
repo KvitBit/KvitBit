@@ -76,6 +76,13 @@ export {
   SecretBox,
 } from "./modules/addressBooks";
 export * as AddressBookHealthMachine from "./modules/addressBooks/health";
+export * as BankMovementsModule from "./modules/bankMovements";
+export {
+  BankMailFeedRevokerLive,
+  BankMovementPaymentsLive,
+  BankMovementsLive,
+  BankMovementsRepo,
+} from "./modules/bankMovements";
 export * as ContactsModule from "./modules/contacts";
 export { ContactSnapshotsLive, ContactsLive, ContactsRepo } from "./modules/contacts";
 export * as DocumentsModule from "./modules/documents";

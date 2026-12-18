@@ -26,36 +26,49 @@ const here = (key: MessageKey): Crumb => ({ label: Option.some(text(key)), route
 
 const section = (key: NavSection, route: WorkspaceRoute): Crumb => link(navLabelKey(key), route);
 
-const documents = (r: WorkspaceRoute): Crumb =>
-  section("documents", { _tag: "Documents", ws: r.ws, query: {} });
-const templates = (r: WorkspaceRoute): Crumb =>
-  section("templates", { _tag: "Templates", ws: r.ws });
-const expenses = (r: WorkspaceRoute): Crumb =>
-  section("expenses", { _tag: "Expenses", ws: r.ws, query: {} });
-const contacts = (r: WorkspaceRoute): Crumb =>
-  section("contacts", { _tag: "Contacts", ws: r.ws, query: {} });
+const listOrNew = (parent: Crumb, id: string, newKey: MessageKey): ReadonlyArray<Crumb> =>
+  id === "new" ? [parent, here(newKey)] : [parent];
 
 const tail = (route: WorkspaceRoute): ReadonlyArray<Crumb> =>
   Match.valueTags(route, {
     Dashboard: () => [],
     Documents: () => [here(navLabelKey("documents"))],
     DocumentNew: (r) => [
-      documents(r),
+      section("documents", { _tag: "Documents", ws: r.ws, query: {} }),
       here(
         r.kind === "proforma"
           ? "documents.editor.titleNewProforma"
           : "documents.editor.titleNewInvoice",
       ),
     ],
-    Document: (r) => [documents(r)],
-    DocumentEdit: (r) => [documents(r), here("common.action.edit")],
+    Document: (r) => [section("documents", { _tag: "Documents", ws: r.ws, query: {} })],
+    DocumentEdit: (r) => [
+      section("documents", { _tag: "Documents", ws: r.ws, query: {} }),
+      here("common.action.edit"),
+    ],
     Templates: () => [here(navLabelKey("templates"))],
-    Template: (r) => [templates(r), ...(r.id === "new" ? [here("templates.list.new")] : [])],
+    Template: (r) =>
+      listOrNew(section("templates", { _tag: "Templates", ws: r.ws }), r.id, "templates.list.new"),
     Expenses: () => [here(navLabelKey("expenses"))],
-    ExpenseCapture: (r) => [expenses(r), here("expenses.capture.title")],
-    Expense: (r) => [expenses(r), ...(r.id === "new" ? [here("expenses.list.new")] : [])],
+    ExpenseCapture: (r) => [
+      section("expenses", { _tag: "Expenses", ws: r.ws, query: {} }),
+      here("expenses.capture.title"),
+    ],
+    Expense: (r) =>
+      listOrNew(
+        section("expenses", { _tag: "Expenses", ws: r.ws, query: {} }),
+        r.id,
+        "expenses.list.new",
+      ),
+    BankMovements: () => [here(navLabelKey("bankMovements"))],
+    BankMovement: (r) => [section("bankMovements", { _tag: "BankMovements", ws: r.ws, query: {} })],
     Contacts: () => [here(navLabelKey("contacts"))],
-    Contact: (r) => [contacts(r), ...(r.id === "new" ? [here("contacts.list.new")] : [])],
+    Contact: (r) =>
+      listOrNew(
+        section("contacts", { _tag: "Contacts", ws: r.ws, query: {} }),
+        r.id,
+        "contacts.list.new",
+      ),
     PriceList: () => [here(navLabelKey("priceList"))],
     Reports: (r) => [
       section("reports", { ...r, report: "revenue" }),

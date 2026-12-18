@@ -75,7 +75,14 @@
     },
     "test:modules": {
       "dependsOn": ["^transit"],
-      "inputs": ["package.json", "tsconfig.json", "src/**", "test/modules/**", "test/helpers/**"],
+      "inputs": [
+        "package.json",
+        "tsconfig.json",
+        "src/**",
+        "test/modules/**",
+        "test/bankMovements/**",
+        "test/helpers/**"
+      ],
       "env": ["TZ"],
       "passThroughEnv": ["CI"],
       "outputs": []

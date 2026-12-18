@@ -156,6 +156,7 @@ const NAV_ICON: Readonly<Record<ViewModels.NavSection, IconName>> = {
   documents: "documents",
   templates: "templates",
   expenses: "expenses",
+  bankMovements: "bankMovements",
   contacts: "contacts",
   priceList: "priceList",
   reports: "reports",

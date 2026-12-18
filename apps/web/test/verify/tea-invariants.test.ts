@@ -12,6 +12,8 @@ import { Router } from "@effect/ui";
 import { DEVELOPER_DOCS } from "@kvitbit/api-contract";
 import {
   AttachmentId,
+  BankAccountId,
+  BankMovementId,
   ContactId,
   DocumentId,
   ExpenseId,
@@ -76,6 +78,8 @@ const arbContactId = arbUuid.map((s) => ContactId.make(s));
 const arbTemplateId = arbUuid.map((s) => TemplateId.make(s));
 const arbExpenseId = arbUuid.map((s) => ExpenseId.make(s));
 const arbAttachmentId = arbUuid.map((s) => AttachmentId.make(s));
+const arbBankAccountId = arbUuid.map((s) => BankAccountId.make(s));
+const arbBankMovementId = arbUuid.map((s) => BankMovementId.make(s));
 
 const arbSafeToken = fc.stringMatching(/^[a-zA-Z0-9._-]{1,24}$/);
 const arbSearchText = fc.stringMatching(/^[a-zA-Z0-9 _.-]{1,24}$/);
@@ -255,6 +259,24 @@ const arbRoute: fc.Arbitrary<Route> = fc.oneof(
     .record(
       {
         ws: arbSlug,
+        status: fc.constantFrom(
+          "unmatched" as const,
+          "partially_matched" as const,
+          "matched" as const,
+          "ignored" as const,
+        ),
+        direction: fc.constantFrom("in" as const, "out" as const),
+        bankAccountId: arbBankAccountId,
+        search: arbSearchText,
+      },
+      { requiredKeys: ["ws"] },
+    )
+    .map(({ ws, ...query }): Route => ({ _tag: "BankMovements", ws, query })),
+  fc.tuple(arbSlug, arbBankMovementId).map(([ws, id]): Route => ({ _tag: "BankMovement", ws, id })),
+  fc
+    .record(
+      {
+        ws: arbSlug,
         text: arbSearchText,
         role: fc.constantFrom("customer" as const, "supplier" as const),
         archived: fc.boolean(),
@@ -321,6 +343,8 @@ const sampleRoutesFor = (ws: WorkspaceSlug): ReadonlyArray<Route> => [
   { _tag: "Expenses", ws, query: {} },
   { _tag: "ExpenseCapture", ws },
   { _tag: "Expense", ws, id: "new", mode: "view" },
+  { _tag: "BankMovements", ws, query: {} },
+  { _tag: "BankMovement", ws, id: BankMovementId.make(demoId(15)) },
   { _tag: "Contacts", ws, query: {} },
   { _tag: "Contact", ws, id: "new", mode: "view" },
   { _tag: "PriceList", ws },
@@ -358,6 +382,8 @@ const expectedScope = {
   Expenses: "workspace",
   ExpenseCapture: "workspace",
   Expense: "workspace",
+  BankMovements: "workspace",
+  BankMovement: "workspace",
   Contacts: "workspace",
   Contact: "workspace",
   PriceList: "workspace",

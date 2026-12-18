@@ -251,6 +251,7 @@ const insertExpensePayment = (store: CoreStore["Service"], expense: ExpenseId) =
         method: "bank_transfer",
         note: null,
         taxDocumentId: null,
+        bankMovementId: null,
         removedAt: null,
         createdAt: "2026-11-23T09:00:00.000Z",
         updatedAt: "2026-11-23T09:00:00.000Z",

@@ -4,6 +4,7 @@ import * as Arr from "effect/Array";
 import * as Str from "effect/String";
 import { usePathname } from "expo-router";
 import {
+  ArrowUpDown,
   BarChart3,
   FileSpreadsheet,
   FileText,
@@ -58,6 +59,13 @@ const PRIMARY_ENTRIES: ReadonlyArray<NavEntry> = [
     icon: Receipt,
     pathSegment: "expenses",
     onPress: (ws) => navigate({ _tag: "Expenses", ws, query: {} }),
+  },
+  {
+    id: "bank-movements",
+    section: "bankMovements",
+    icon: ArrowUpDown,
+    pathSegment: "bank-movements",
+    onPress: (ws) => navigate({ _tag: "BankMovements", ws, query: {} }),
   },
   {
     id: "contacts",

@@ -43,6 +43,23 @@ export const issues = {
   "issue.theme.low_contrast": "Some colours in this theme have low contrast.",
   "issue.reminder.document_settled": "The document is already settled, so no reminder was sent.",
   "issue.expense.incomplete": "The expense is missing required details.",
+  "issue.expense.variable_symbol_invalid": "Variable symbol must contain 1 to 10 digits.",
+  "issue.bank_movement.currency_mismatch":
+    "The allocation currency must match the bank movement currency.",
+  "issue.bank_movement.direction_mismatch":
+    "Incoming movements allocate to documents; outgoing movements allocate to expenses.",
+  "issue.bank_movement.amount_exceeds_remaining":
+    "Allocated amount exceeds the remaining unallocated amount.",
+  "issue.bank_movement.allocations_required": "Add at least one allocation target.",
+  "issue.bank_movement.duplicate_target": "Each document or expense can appear only once.",
+  "issue.bank_movement.cannot_ignore_allocated":
+    "A movement with linked payments cannot be ignored. Ignore the remainder or remove payments first.",
+  "issue.bank_movement.no_remainder": "This movement has no unallocated remainder to ignore.",
+  "issue.bank_movement.cannot_reopen":
+    "Only ignored or remainder-closed movements can be reopened.",
+  "issue.bank_mail_feed.not_configured": "Bank Mail Feed is not configured on this server.",
+  "issue.bank_mail_feed.bank_account_archived": "Archived bank accounts cannot use Bank Mail Feed.",
+  "issue.bank_mail_feed.allowed_sender_invalid": "Enter a valid email address or domain.",
   "issue.export.not_ready": "The export is still being prepared.",
   "issue.page.cursor_mismatch": "The list changed. Reload it from the start.",
   "issue.request.malformed": "The request was not understood.",

@@ -25,6 +25,7 @@ import { RecurringWakeupsMemory } from "../../src/modules/recurring";
 import { ExportJobs } from "../../src/modules/reports/exports";
 import { RecurringIssuance } from "../../src/runtime";
 import {
+  BankMailTokensFake,
   BrandingPreviewFake,
   CaptureEmailSender,
   CaptureInvitationDelivery,
@@ -87,6 +88,7 @@ describe("CoreLive", () => {
       ShareLinkKeysTest,
       FakeRemoteBookLayer,
       SecretBoxTest,
+      BankMailTokensFake(),
     ).pipe(Layer.provideMerge(InMemoryPortsLive()));
     const exit = await resolveAll.pipe(
       Effect.map((services) => services.length),

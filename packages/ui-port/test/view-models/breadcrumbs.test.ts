@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { DocumentId, WorkspaceSlug } from "@kvitbit/domain/contract";
+import { BankMovementId, DocumentId, WorkspaceSlug } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import { breadcrumbs, type Crumb, type Route, Routes } from "../../src/view-models";
@@ -37,10 +37,19 @@ describe("breadcrumbs", () => {
     ]);
   });
 
+  test("a bank movement detail links back to the list and the Workspace", () => {
+    const id = BankMovementId.make("01a23173-2c76-7f99-a411-3005a88cfa08");
+    expect(trail({ _tag: "BankMovement", ws, id })).toEqual([
+      ["<workspace>", "/w/acme"],
+      ["shell.nav.bankMovements", "/w/acme/bank-movements"],
+    ]);
+  });
+
   test("list, editor and section routes end at the current page", () => {
     const routes: ReadonlyArray<Route> = [
       { _tag: "Documents", ws, query: { status: "draft" } },
       { _tag: "DocumentNew", ws, kind: "proforma" },
+      { _tag: "BankMovements", ws, query: { status: "unmatched" } },
       { _tag: "Contact", ws, id: "new", mode: "edit" },
       { _tag: "Reports", ws, report: "vat_summary", period: "2026-Q4" },
     ];

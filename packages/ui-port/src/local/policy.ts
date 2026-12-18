@@ -34,7 +34,15 @@ type Operation =
   | { readonly kind: "queue"; readonly intent: IntentKind }
   | { readonly kind: "lookup"; readonly lookup: LookupKind }
   | { readonly kind: "lookupSync" | "templateDetail" | "feed" | "stream" }
-  | ({ readonly kind: "paymentRemoval" | "read" | "write" | "download" | "upload" } & Exception)
+  | ({
+      readonly kind:
+        | "paymentRemoval"
+        | "bankMovementAllocate"
+        | "read"
+        | "write"
+        | "download"
+        | "upload";
+    } & Exception)
   | ({ readonly kind: "scheduled"; readonly intent: "templates.update" } & Exception)
   | ({ readonly kind: "issued"; readonly intent: "documents.editDraft" } & Exception);
 
@@ -332,6 +340,46 @@ export const LOCAL_POLICY = {
     },
     listForDocument: PaymentView.pipe(Schema.Array, snapshot),
     listForExpense: PaymentView.pipe(Schema.Array, snapshot),
+  },
+  bankMovements: {
+    listFeeds: {
+      kind: "read",
+      ...server("Bank mail feed addresses and routing state belong to the server"),
+    },
+    getFeed: {
+      kind: "read",
+      ...server("Bank mail feed addresses and routing state belong to the server"),
+    },
+    updateFeed: {
+      kind: "write",
+      ...server("Bank mail feed configuration runs on the server"),
+    },
+    rotateFeed: {
+      kind: "write",
+      ...server("Rotating a bank mail feed token invalidates the previous address immediately"),
+    },
+    listInboundLogs: {
+      kind: "read",
+      ...server("Inbound bank mail logs are operational server diagnostics"),
+    },
+    list: { kind: "list", collection: "bankMovements" },
+    get: { kind: "get", collection: "bankMovements" },
+    allocate: {
+      kind: "bankMovementAllocate",
+      ...server("Allocation records payments and must guard target documents and expenses"),
+    },
+    ignore: {
+      kind: "write",
+      ...server("Reconciliation status changes require current movement state"),
+    },
+    ignoreRemainder: {
+      kind: "write",
+      ...server("Reconciliation status changes require current movement state"),
+    },
+    reopen: {
+      kind: "write",
+      ...server("Reopening a movement requires current movement and payment state"),
+    },
   },
   expenses: {
     list: { kind: "list", collection: "expenses" },

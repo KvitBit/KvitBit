@@ -271,7 +271,7 @@ export class RequestOutcome extends Context.Service<RequestOutcome, {
 |---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
 | `*.read` (including `member.read`, `share.read` for view tracking), `document.pdf`, `document.history`, `report.run`, `report.export` (report files and the full data export), `expense.attachment.read` | ✓ | ✓ | ✓ | ✓ | | | | ✓ |
 | `contact.write`, `priceList.write`, `template.write`, `schedule.write`, `expense.write` | ✓ | ✓ | ✓ | | | | | |
-| `document.draft`, `document.issue`, `document.edit`, `document.cancel`, `document.correct`, `document.finalInvoice`, `document.send`, `document.lock`, `share.write`, `payment.write` | ✓ | ✓ | ✓ | | | | | `issue`, `send` only |
+| `document.draft`, `document.issue`, `document.edit`, `document.cancel`, `document.correct`, `document.finalInvoice`, `document.send`, `document.lock`, `share.write`, `payment.write` | ✓ | ✓ | ✓ | | | | | `issue`, `send`, `payment.write` only |
 | `document.unlock` (reason required), `document.overrideNumber` | ✓ | ✓ | | | | | | |
 | `workspace.settings` (Issuing Entity, Tax Regime, slug, bank accounts, Numbering Series, defaults, reminder policy, branding and its images and preview), `webhook.manage` | ✓ | ✓ | | | | | | |
 | `member.invite`, `member.setRole` (target and role are `member` or `accountant` only), `invitation.read` | ✓ | ✓ | | | | | | |
@@ -394,9 +394,11 @@ Common rules for all nine modules:
 
 | Mechanism | Methods |
 |---|---|
-| `requestKey` (creates and actions with a new outcome) | `Workspaces.create`, `invite`, `saveBankAccount` (new), `configureSeries` (new); `Contacts.save` (new); `PriceList.save` (new); `Documents.createDraft`, `issue`, `cancel`, `correct`, `issueFinalInvoice`, `send`; `Payments.record`; `Expenses.record`; `Templates.save` (new), `use`; `Reports.startExport` |
-| `expectedRevision` (changes to an existing aggregate) | `Workspaces.updateIssuingEntity`, `updateSettings`; `Contacts.save` (existing); `PriceList.save` (existing); `Documents.edit`, `discardDraft`; `Expenses.edit`, `remove`; `Templates.save` (existing), `schedule` |
-| Idempotent by state (a repeat returns the same result) | `Documents.lock`, `unlock`; `PublicShareLinks.create`, `revoke`; `Payments.remove`; every `archive`; `Workspaces.saveBankAccount` (existing, full replacement), `configureSeries` (existing, full replacement), `removeBankAccount`, `setRole`, `leave`, `revokeInvitation`, `resendInvitation` (no second email within 60 s of the last one), `setBrandingImage` (by content hash), `removeBrandingImage`, `recordAccessEvent` (by subject and action), `transferOwnership`, `close`; `Templates.resume`; `Expenses.attach` (by content hash), `detach` |
+| `requestKey` (creates and actions with a new outcome) | `Workspaces.create`, `invite`, `saveBankAccount` (new), `configureSeries` (new); `Contacts.save` (new); `PriceList.save` (new); `Documents.createDraft`, `issue`, `cancel`, `correct`, `issueFinalInvoice`, `send`; `Payments.record`; `BankMovements.allocate` (with `expectedRevision`); `Expenses.record`; `Templates.save` (new), `use`; `Reports.startExport` |
+| `expectedRevision` (changes to an existing aggregate) | `Workspaces.updateIssuingEntity`, `updateSettings`; `Contacts.save` (existing); `PriceList.save` (existing); `Documents.edit`, `discardDraft`; `BankMovements.ignore`, `ignoreRemainder`, `reopen`; `Expenses.edit`, `remove`; `Templates.save` (existing), `schedule` |
+| Idempotent by state (a repeat returns the same result) | `Documents.lock`, `unlock`; `PublicShareLinks.create`, `revoke`; `Payments.remove`; every `archive`; `Workspaces.saveBankAccount` (existing, full replacement), `configureSeries` (existing, full replacement), `removeBankAccount`, `setRole`, `leave`, `revokeInvitation`, `resendInvitation` (no second email within 60 s of the last one), `setBrandingImage` (by content hash), `removeBrandingImage`, `recordAccessEvent` (by subject and action), `transferOwnership`, `close`; `BankMovements.updateFeed` (locked patch), `ingestEmail` (deduplicated by movement fingerprint); `Templates.resume`; `Expenses.attach` (by content hash), `detach` |
+
+Accepted exception: `BankMovements.rotateFeed` takes no `requestKey`; a retry after a lost reply advances `tokenEpoch` once more and returns the newest address, so no intermediate address is ever shown to the caller.
 
 Dry runs (`Documents.preview`, `previewSend`, `previewFinalInvoice`, `previewCorrection`, `Workspaces.previewBranding`) write nothing, so they need no retry mechanism.
 

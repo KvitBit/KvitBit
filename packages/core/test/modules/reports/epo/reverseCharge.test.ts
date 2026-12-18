@@ -13,6 +13,7 @@ const storedExpense = (
     {
       ...purchase,
       supplier: null,
+      variableSymbol: null,
       status: "complete",
       paid: d("0"),
       payments: 0,

@@ -57,49 +57,68 @@ const makeHealthRoutes = (config: MailForwarderConfigShape, tlsEnabled: boolean)
         relayMode: config.relayMode,
         tlsEnabled,
         aliasCount: config.allowedRecipients.size,
+        bankMailEnabled: config.bankMail !== undefined,
       }),
     ),
   );
+
+const buildRelayLayer = (config: MailForwarderConfigShape) => {
+  const baseRelayConfig = {
+    domain: config.domain,
+    forwardTo: config.forwardTo,
+    forwardFrom: config.forwardFrom,
+    archiveBucket: config.archiveBucket,
+    relayMode: config.relayMode,
+    resendApiKey: config.resendApiKey,
+  };
+  return layerMailRelay(
+    config.bankMail === undefined
+      ? baseRelayConfig
+      : { ...baseRelayConfig, bankMail: config.bankMail },
+  ).pipe(Layer.provide(FetchHttpClient.layer));
+};
+
+const buildSmtpLayer = (
+  config: MailForwarderConfigShape,
+  tlsMaterial: { readonly tlsCert: Buffer; readonly tlsKey: Buffer } | undefined,
+  relayLayer: ReturnType<typeof buildRelayLayer>,
+) =>
+  Layer.effectDiscard(
+    Effect.gen(function* () {
+      const relay = yield* MailRelay;
+      const baseSmtpOptions = {
+        host: "0.0.0.0",
+        port: config.smtpPort,
+        domain: config.domain,
+        mxHost: config.mxHost,
+        allowedRecipients: config.allowedRecipients,
+        onMessage: relay.handleMessage,
+        ...(tlsMaterial ?? {}),
+      };
+      const bound = yield* startSmtpServer(
+        config.bankMail === undefined
+          ? baseSmtpOptions
+          : { ...baseSmtpOptions, bankMailDomain: config.bankMail.domain },
+      );
+      yield* Effect.logInfo("mail_forwarder_started", {
+        mxHost: config.mxHost,
+        domain: config.domain,
+        smtpPort: bound.port,
+        relayMode: config.relayMode,
+        tlsEnabled: tlsMaterial !== undefined,
+        bankMailEnabled: config.bankMail !== undefined,
+        aliases: [...config.allowedRecipients].sort(Order.String),
+      });
+    }),
+  ).pipe(Layer.provide(relayLayer));
 
 export const MailForwarderLive = Layer.unwrap(
   Effect.gen(function* () {
     const config = yield* loadMailForwarderConfig;
     const tlsMaterial = yield* readOptionalTlsMaterial(config);
-    const tlsEnabled = tlsMaterial !== undefined;
-
-    const relayLayer = layerMailRelay({
-      domain: config.domain,
-      forwardTo: config.forwardTo,
-      forwardFrom: config.forwardFrom,
-      archiveBucket: config.archiveBucket,
-      relayMode: config.relayMode,
-      resendApiKey: config.resendApiKey,
-    }).pipe(Layer.provide(FetchHttpClient.layer));
-
-    const smtpLayer = Layer.effectDiscard(
-      Effect.gen(function* () {
-        const relay = yield* MailRelay;
-        const bound = yield* startSmtpServer({
-          host: "0.0.0.0",
-          port: config.smtpPort,
-          domain: config.domain,
-          mxHost: config.mxHost,
-          allowedRecipients: config.allowedRecipients,
-          onMessage: relay.handleMessage,
-          ...(tlsMaterial ?? {}),
-        });
-        yield* Effect.logInfo("mail_forwarder_started", {
-          mxHost: config.mxHost,
-          domain: config.domain,
-          smtpPort: bound.port,
-          relayMode: config.relayMode,
-          tlsEnabled,
-          aliases: [...config.allowedRecipients].sort(Order.String),
-        });
-      }),
-    ).pipe(Layer.provide(relayLayer));
-
-    const healthLayer = HttpRouter.serve(makeHealthRoutes(config, tlsEnabled)).pipe(
+    const relayLayer = buildRelayLayer(config);
+    const smtpLayer = buildSmtpLayer(config, tlsMaterial, relayLayer);
+    const healthLayer = HttpRouter.serve(makeHealthRoutes(config, tlsMaterial !== undefined)).pipe(
       Layer.provide(
         BunHttpServer.layer({
           hostname: "127.0.0.1",
@@ -107,7 +126,6 @@ export const MailForwarderLive = Layer.unwrap(
         }),
       ),
     );
-
     return Layer.mergeAll(smtpLayer, healthLayer);
   }),
 ).pipe(Layer.provide(BunFileSystem.layer));

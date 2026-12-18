@@ -69,6 +69,36 @@ export const settings = {
   "settings.bankAccounts.removeTitle": "Odobrať tento účet?",
   "settings.bankAccounts.replacement": "Náhradný účet",
 
+  "settings.bankMailFeed.title": "E-mailový príjem platieb",
+  "settings.bankMailFeed.intro":
+    "Nechajte si posielať e-mailové oznámenia o pohyboch z banky na automatické párovanie platieb.",
+  "settings.bankMailFeed.enabled": "Zapnúť automatické rozpoznanie platieb",
+  "settings.bankMailFeed.notConfigured": "Na tomto serveri nie je funkcia nastavená.",
+  "settings.bankMailFeed.address": "Príjmová e-mailová adresa",
+  "settings.bankMailFeed.copyAddress": "Kopírovať adresu",
+  "settings.bankMailFeed.copied": "Adresa skopírovaná.",
+  "settings.bankMailFeed.rotate": "Vygenerovať novú adresu",
+  "settings.bankMailFeed.rotateTitle": "Zmeniť príjmovú adresu?",
+  "settings.bankMailFeed.rotateBody":
+    "Doterajšia adresa ihneď prestane fungovať. Novú adresu nastavte v internetovom bankovníctve.",
+  "settings.bankMailFeed.rotated": "Príjmová adresa zmenená.",
+  "settings.bankMailFeed.allowForwarded": "Povoliť preposielané e-maily",
+  "settings.bankMailFeed.allowForwardedHint":
+    "Prijímať oznámenia preposielané z vlastnej schránky (napríklad Gmail alebo Seznam).",
+  "settings.bankMailFeed.allowedSenders": "Povolení odosielatelia preposielania",
+  "settings.bankMailFeed.allowedSendersHint": "Jedna e-mailová adresa alebo doména na riadok.",
+  "settings.bankMailFeed.monetaFloorHint":
+    "Moneta Money Bank posiela e-mailové oznámenia až od sumy 100 Kč.",
+  "settings.bankMailFeed.lastReceived": "Posledný príjem: {date}",
+  "settings.bankMailFeed.logsTitle": "Posledné prichádzajúce e-maily (14 dní)",
+  "settings.bankMailFeed.logsEmpty": "Za posledných 14 dní neprišli žiadne e-maily.",
+  "settings.bankMailFeed.logAuthPassed": "SPF/DKIM overené",
+  "settings.bankMailFeed.logAuthFailed": "SPF/DKIM neoverené",
+  "settings.bankMailFeed.forwardingConfirm": "Potvrdenie preposielania od {email}",
+  "settings.bankMailFeed.forwardingApprove": "Potvrdiť preposielanie",
+  "settings.bankMailFeed.forwardingCode": "Potvrdzovací kód: {code}",
+  "settings.bankMailFeed.saved": "Nastavenie príjmu platieb uložené.",
+
   "settings.branding.title": "Vzhľad dokladov",
   "settings.branding.logo": "Logo",
   "settings.branding.stamp": "Pečiatka a podpis",

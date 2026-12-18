@@ -22,12 +22,7 @@ import { type Engine, EngineContext } from "./context";
 
 type PagedCollection = Exclude<CachedCollection, "priceListItems">;
 
-const CACHED: ReadonlyArray<CachedCollection> = [
-  "contacts",
-  "documents",
-  "expenses",
-  "priceListItems",
-];
+const CACHED = ["contacts", "documents", "expenses", "priceListItems"] as const;
 
 const readPage = (
   storage: ScopeStorage,

@@ -12,6 +12,7 @@ import {
   type AlertParams,
   type AlertSeverity,
   AlertTopic,
+  BankMovementId,
   byLocale,
   DocumentId,
   decodeAlertParams,
@@ -35,9 +36,11 @@ type SystemNotice = (typeof SystemNotices.Type)["notices"][number];
 /** Where a notification leads, before the workspace slug is known. */
 export type NotificationTarget =
   | { readonly _tag: "Document"; readonly id: DocumentId }
+  | { readonly _tag: "BankMovement"; readonly id: BankMovementId }
+  | { readonly _tag: "BankMovements" }
   | { readonly _tag: "Templates" }
   | { readonly _tag: "Dashboard" }
-  | { readonly _tag: "Settings"; readonly section: "team" | "apiKeys" }
+  | { readonly _tag: "Settings"; readonly section: "team" | "apiKeys" | "bankAccounts" }
   /** A BYO address book (resource `carddav_server`); its contacts are listed under Contacts. */
   | { readonly _tag: "CarddavServer"; readonly serverId: string };
 
@@ -53,6 +56,7 @@ export interface NotificationItem {
 }
 
 const decodeDocumentId = Schema.decodeUnknownOption(DocumentId);
+const decodeBankMovementId = Schema.decodeUnknownOption(BankMovementId);
 
 const documentTarget = (id: string): NotificationTarget =>
   Option.match(decodeDocumentId(id), {
@@ -60,11 +64,69 @@ const documentTarget = (id: string): NotificationTarget =>
     onSome: (doc): NotificationTarget => ({ _tag: "Document", id: doc }),
   });
 
+const bankMovementTarget = (id: string | null, fallback: NotificationTarget): NotificationTarget =>
+  id === null
+    ? fallback
+    : Option.match(decodeBankMovementId(id), {
+        onNone: () => fallback,
+        onSome: (movementId): NotificationTarget => ({ _tag: "BankMovement", id: movementId }),
+      });
+
 interface Presented {
   readonly title: Text;
   readonly body: Text;
   readonly target: NotificationTarget;
 }
+
+const presentBankPaymentMatched = (
+  p: Extract<AlertParams, { readonly topic: "bank_payment.matched" }>,
+): Presented => ({
+  title: message("notifications.topic.bank_payment.matched.title"),
+  body:
+    p.targetLabel !== null && p.targetLabel !== ""
+      ? message("notifications.topic.bank_payment.matched.bodyLabel", {
+          amount: p.amount,
+          currency: p.currency,
+          label: p.targetLabel,
+        })
+      : message("notifications.topic.bank_payment.matched.body", {
+          amount: p.amount,
+          currency: p.currency,
+        }),
+  target: bankMovementTarget(p.movementId, { _tag: "BankMovements" }),
+});
+
+const presentBankPaymentUnmatched = (
+  p: Extract<AlertParams, { readonly topic: "bank_payment.unmatched" }>,
+): Presented => {
+  if (p.movementId === null) {
+    const authRejected = p.reason === "auth_rejected";
+    return {
+      title: message(
+        authRejected
+          ? "notifications.topic.bank_payment.auth_rejected.title"
+          : "notifications.topic.bank_payment.parse_failed.title",
+      ),
+      body: message(
+        authRejected
+          ? "notifications.topic.bank_payment.auth_rejected.body"
+          : "notifications.topic.bank_payment.parse_failed.body",
+      ),
+      target: { _tag: "Settings", section: "bankAccounts" },
+    };
+  }
+  return {
+    title: message("notifications.topic.bank_payment.unmatched.title"),
+    body:
+      p.amount !== null && p.currency !== null
+        ? message("notifications.topic.bank_payment.unmatched.bodyAmount", {
+            amount: p.amount,
+            currency: p.currency,
+          })
+        : message("notifications.topic.bank_payment.unmatched.body"),
+    target: bankMovementTarget(p.movementId, { _tag: "BankMovements" }),
+  };
+};
 
 const presentKnown = (p: AlertParams): Presented => {
   switch (p.topic) {
@@ -130,6 +192,10 @@ const presentKnown = (p: AlertParams): Presented => {
         }),
         target: { _tag: "CarddavServer", serverId: p.serverId },
       };
+    case "bank_payment.matched":
+      return presentBankPaymentMatched(p);
+    case "bank_payment.unmatched":
+      return presentBankPaymentUnmatched(p);
   }
 };
 
@@ -164,6 +230,10 @@ export const notificationRoute = ({
   switch (target._tag) {
     case "Document":
       return { _tag: "Document", ws, id: target.id, tab: "history" };
+    case "BankMovement":
+      return { _tag: "BankMovement", ws, id: target.id };
+    case "BankMovements":
+      return { _tag: "BankMovements", ws, query: {} };
     case "Templates":
       return { _tag: "Templates", ws };
     case "Dashboard":
@@ -243,6 +313,10 @@ export const topicLabel = (topic: AlertTopic): Text => {
       return message("account.notifications.topic.carddav.server_unstable");
     case "carddav.server_damaged":
       return message("account.notifications.topic.carddav.server_damaged");
+    case "bank_payment.matched":
+      return message("account.notifications.topic.bank_payment.matched");
+    case "bank_payment.unmatched":
+      return message("account.notifications.topic.bank_payment.unmatched");
   }
 };
 

@@ -1325,3 +1325,107 @@ test("expenses uses its own replayed revision even if blur beats the outbox repl
   expect(writes.at(-1)?.input).toMatchObject({ resolvedCreateId: "create" });
   await assertBlur(adopted);
 });
+
+describe("Expense variableSymbol & Bank Movement chip (ADR-0015)", () => {
+  test("validates variableSymbol (1-10 digits) and includes it in payload", async () => {
+    const route: Expenses.Route = { _tag: "Expense", ws: WS, id: "new", mode: "edit" };
+    const ctx = ctxFor({ route, locale: "en" });
+    let model = Expenses.init(route, ctx).model;
+    model = Expenses.update(
+      model,
+      Expenses.Message.ChangedEditorField({ field: "supplierName", value: "Alza.cz a.s." }),
+      ctx,
+    ).model;
+    model = Expenses.update(
+      model,
+      Expenses.Message.ChangedEditorField({ field: "total", value: "1000" }),
+      ctx,
+    ).model;
+    model = Expenses.update(
+      model,
+      Expenses.Message.ChangedVatRow({ index: 0, field: "base", value: "1000" }),
+      ctx,
+    ).model;
+    model = Expenses.update(
+      model,
+      Expenses.Message.ChangedVatRow({ index: 0, field: "vat", value: "0" }),
+      ctx,
+    ).model;
+
+    // Non-numeric or >10 digits fails validation
+    const invalidVs = Expenses.update(
+      model,
+      Expenses.Message.ChangedEditorField({ field: "variableSymbol", value: "12345678901" }),
+      ctx,
+    ).model;
+    const blocked = Expenses.update(invalidVs, Expenses.Message.SubmittedEditor(), ctx);
+    expect(blocked.model.editor?.error).toContain("1 to 10 digits");
+    expect(blocked.commands).toBeUndefined();
+
+    // Valid 10-digit VS submits in payload
+    const validVs = Expenses.update(
+      invalidVs,
+      Expenses.Message.ChangedEditorField({ field: "variableSymbol", value: "2026120441" }),
+      ctx,
+    ).model;
+    const writes: RecordedWrite[] = [];
+    const submitted = Expenses.update(validVs, Expenses.Message.SubmittedEditor(), ctx);
+    expect(submitted.commands?.length).toBe(1);
+    await runCommand({ commands: submitted.commands, store: queuingStore({ writes, id: "vs" }) });
+    expect(writes.at(-1)?.input).toMatchObject({
+      payload: { variableSymbol: "2026120441" },
+    });
+  });
+
+  test("renders variableSymbol and linked Bank Movement chip on Expense detail", async () => {
+    const expenseId = ExpenseId.make(SAMPLE_VIEW.id);
+    const route: Expenses.Route = { _tag: "Expense", ws: WS, id: expenseId, mode: "view" };
+    const ctx = ctxFor({ route, locale: "en" });
+    const started = Expenses.init(route, ctx);
+    const movementId = "0190a0a0-0000-7000-8000-000000000501";
+    let model = Expenses.update(
+      started.model,
+      Expenses.Message.LoadedDetail({
+        seq: 1,
+        expense: { ...SAMPLE_VIEW, variableSymbol: "2026120441" },
+      }),
+      ctx,
+    ).model;
+    model = Expenses.update(
+      model,
+      Expenses.Message.LoadedPayments({
+        seq: 1,
+        payments: [
+          {
+            id: "0190a0a0-0000-7000-8000-000000000701",
+            revision: 1,
+            amount: { amount: "24200.00", currency: "CZK" },
+            paidOn: "2026-12-15",
+            method: "bank_transfer",
+            note: null,
+            bankMovementId: movementId,
+            createdAt: "2026-12-15T10:00:00Z",
+          },
+        ],
+      }),
+      ctx,
+    ).model;
+
+    const Page = definePage("ExpenseVsDetail", {
+      Route: Expenses.Route,
+      Model: Expenses.Model,
+      Message: Expenses.Message,
+      init: () => ({ model }),
+      update: () => ({ model }),
+      view: Expenses.view,
+      title: Expenses.title,
+    });
+    const html = (
+      await Effect.runPromise(HtmlServer.renderToHtml(Page, ctx).pipe(Effect.provide(testRunApi())))
+    ).html;
+    expect(html).toContain("Variable symbol");
+    expect(html).toContain("2026120441");
+    expect(html).toContain(`/w/${WS}/bank-movements/${movementId}`);
+    expect(html).toContain("expense-payment-movement-0190a0a0-0000-7000-8000-000000000701");
+  });
+});

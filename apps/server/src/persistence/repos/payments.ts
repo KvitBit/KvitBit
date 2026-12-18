@@ -2,6 +2,7 @@
 
 import { PaymentsRepo } from "@kvitbit/core";
 import {
+  BankMovementId,
   CurrencyCode,
   DocumentId,
   ExpenseId,
@@ -34,6 +35,7 @@ const decodeRow = Schema.decodeUnknownOption(
     method: PaymentMethod,
     note: OptionalText,
     tax_document_id: OptionalText,
+    bank_movement_id: OptionalText,
     removed_at: OptionalText,
     created_at: Schema.String,
     updated_at: Schema.String,
@@ -57,6 +59,7 @@ const spec: TableSpec<PaymentRecord> = {
       "method",
       "note",
       "tax_document_id",
+      "bank_movement_id",
       col.instant("removed_at"),
       col.instant("created_at"),
       col.instant("updated_at"),
@@ -83,6 +86,9 @@ const spec: TableSpec<PaymentRecord> = {
       taxDocumentId: Predicate.isNotNullish(stored.tax_document_id)
         ? DocumentId.make(stored.tax_document_id)
         : null,
+      bankMovementId: Predicate.isNotNullish(stored.bank_movement_id)
+        ? BankMovementId.make(stored.bank_movement_id)
+        : null,
       removedAt: stored.removed_at ?? null,
       createdAt: stored.created_at,
       updatedAt: stored.updated_at,
@@ -99,6 +105,7 @@ const spec: TableSpec<PaymentRecord> = {
     method: row.method,
     note: row.note,
     tax_document_id: row.taxDocumentId,
+    bank_movement_id: row.bankMovementId,
     removed_at: row.removedAt,
     created_at: row.createdAt,
     updated_at: row.updatedAt,
@@ -121,6 +128,13 @@ export const PaymentsRepoSql: Layer.Layer<PaymentsRepo, never, SqlClient.SqlClie
           "document" in target
             ? sql`document_id = ${target.document} and removed_at is null`
             : sql`expense_id = ${target.expense} and removed_at is null`,
+          sql`order by paid_on asc, id asc`,
+        ),
+      ),
+      liveForMovement: Effect.fn("PaymentsRepo.liveForMovement")((workspaceId, movementId) =>
+        table.select(
+          workspaceId,
+          sql`bank_movement_id = ${movementId} and removed_at is null`,
           sql`order by paid_on asc, id asc`,
         ),
       ),

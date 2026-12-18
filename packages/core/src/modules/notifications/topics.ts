@@ -60,6 +60,18 @@ export const TOPIC_POLICY = {
     mandatoryInApp: true,
     severity: "critical",
   },
+  "bank_payment.matched": {
+    targetRoles: POLICY["payment.write"].roles,
+    includeActor: false,
+    mandatoryInApp: false,
+    severity: "info",
+  },
+  "bank_payment.unmatched": {
+    targetRoles: POLICY["payment.write"].roles,
+    includeActor: false,
+    mandatoryInApp: false,
+    severity: "warning",
+  },
 } satisfies { readonly [T in AlertTopic]: TopicPolicy };
 
 /** Whether the topic targets a live Member with `role` (J3 re-check and fan-out). */

@@ -118,6 +118,8 @@ describe("WEBHOOK_TOPIC_EVENTS", () => {
       "workspace.api_key_created": "WorkspaceApiKeyCreated",
       "carddav.server_unstable": "CarddavServerUnstable",
       "carddav.server_damaged": "CarddavServerDamaged",
+      "bank_payment.matched": "BankPaymentMatched",
+      "bank_payment.unmatched": "BankPaymentUnmatched",
     } as const;
 
     const topics = Rec.keys(expectedIds);

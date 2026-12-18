@@ -10,6 +10,10 @@
 import type { DocPageId } from "@kvitbit/api-contract";
 import {
   AttachmentId,
+  BankAccountId,
+  BankMovementDirection,
+  BankMovementId,
+  BankMovementStatus,
   ContactId,
   DocumentId,
   DocumentKind,
@@ -63,6 +67,15 @@ export const ExpenseListQuery = Schema.Struct({
 });
 
 export type ExpenseListQuery = typeof ExpenseListQuery.Type;
+
+export const BankMovementListQuery = Schema.Struct({
+  status: Schema.optionalKey(BankMovementStatus),
+  direction: Schema.optionalKey(BankMovementDirection),
+  bankAccountId: Schema.optionalKey(BankAccountId),
+  search: Schema.optionalKey(Schema.String),
+});
+
+export type BankMovementListQuery = typeof BankMovementListQuery.Type;
 
 export const ReportTab = ReportKind;
 export type ReportTab = typeof ReportTab.Type;
@@ -195,6 +208,8 @@ export const Route = Schema.Union([
     attachment: opt(AttachmentId),
     job: opt(Schema.String),
   }),
+  Schema.TaggedStruct("BankMovements", { ws: WorkspaceSlug, query: BankMovementListQuery }),
+  Schema.TaggedStruct("BankMovement", { ws: WorkspaceSlug, id: BankMovementId }),
   Schema.TaggedStruct("Contacts", { ws: WorkspaceSlug, query: ContactListQuery }),
   Schema.TaggedStruct("Contact", {
     ws: WorkspaceSlug,
@@ -251,48 +266,7 @@ const withQuery = (path: string, query: Query): string => {
 const bool = (value: boolean | undefined): string | undefined =>
   value === undefined ? undefined : String(value);
 
-/** Path below the base, starting with "/". */
-const pathOf = (r: Route): string => {
-  switch (r._tag) {
-    case "Landing":
-      return "/";
-    case "DeveloperDocs":
-      return r.page === "developers" ? "/developers" : `/docs/${r.page}`;
-    case "About":
-      return "/about";
-    case "SiteContact":
-      return "/contact";
-    case "Legal":
-      return `/legal/${r.page}`;
-    case "SignUp":
-      return withQuery("/sign-up", [["invitation", r.invitation]]);
-    case "SignIn":
-      return withQuery("/sign-in", [["returnTo", r.returnTo]]);
-    case "CheckEmail":
-      return withQuery("/check-email", [["email", r.email]]);
-    case "AuthLink":
-      return `/auth/${r.kind}/${enc(r.token)}`;
-    case "ResetPassword":
-      return withQuery("/reset-password", [["token", r.token]]);
-    case "AndroidDownload":
-      return "/android";
-    // Published inbound URLs (http-mcp-contracts section 1): emails, share links and the OAuth
-    // provider point here, so they are what Routes emits.
-    case "Share":
-      return `/i/${enc(r.token)}`;
-    case "McpConsent":
-      return withQuery("/oauth/consent", [["consent_id", r.consentId]]);
-    case "Invitation":
-      return withQuery(`/invite/${enc(r.token)}`, [["accept", r.accept]]);
-    case "Error":
-      return `/error/${kebab(r.kind)}`;
-    case "CliAuthorize":
-      return withQuery("/cli/authorize", [["token", r.token]]);
-    case "Onboarding":
-      return withQuery("/onboarding", [["step", r.step?.toString()]]);
-    case "Account":
-      return `/account/${r.tab}`;
-  }
+const workspacePathOf = (r: WorkspaceRoute): string => {
   const w = `/w/${r.ws}`;
   switch (r._tag) {
     case "Dashboard":
@@ -337,6 +311,15 @@ const pathOf = (r: Route): string => {
         ["attachment", r.attachment],
         ["job", r.job],
       ]);
+    case "BankMovements":
+      return withQuery(`${w}/bank-movements`, [
+        ["status", r.query.status],
+        ["direction", r.query.direction],
+        ["bankAccountId", r.query.bankAccountId],
+        ["search", r.query.search],
+      ]);
+    case "BankMovement":
+      return `${w}/bank-movements/${r.id}`;
     case "Contacts":
       return withQuery(`${w}/contacts`, [
         ["text", r.query.text],
@@ -353,6 +336,51 @@ const pathOf = (r: Route): string => {
       return `${w}/settings/${kebab(r.section)}`;
     case "More":
       return `${w}/more`;
+  }
+};
+
+/** Path below the base, starting with "/". */
+const pathOf = (r: Route): string => {
+  if ("ws" in r) return workspacePathOf(r);
+  switch (r._tag) {
+    case "Landing":
+      return "/";
+    case "DeveloperDocs":
+      return r.page === "developers" ? "/developers" : `/docs/${r.page}`;
+    case "About":
+      return "/about";
+    case "SiteContact":
+      return "/contact";
+    case "Legal":
+      return `/legal/${r.page}`;
+    case "SignUp":
+      return withQuery("/sign-up", [["invitation", r.invitation]]);
+    case "SignIn":
+      return withQuery("/sign-in", [["returnTo", r.returnTo]]);
+    case "CheckEmail":
+      return withQuery("/check-email", [["email", r.email]]);
+    case "AuthLink":
+      return `/auth/${r.kind}/${enc(r.token)}`;
+    case "ResetPassword":
+      return withQuery("/reset-password", [["token", r.token]]);
+    case "AndroidDownload":
+      return "/android";
+    // Published inbound URLs (http-mcp-contracts section 1): emails, share links and the OAuth
+    // provider point here, so they are what Routes emits.
+    case "Share":
+      return `/i/${enc(r.token)}`;
+    case "McpConsent":
+      return withQuery("/oauth/consent", [["consent_id", r.consentId]]);
+    case "Invitation":
+      return withQuery(`/invite/${enc(r.token)}`, [["accept", r.accept]]);
+    case "Error":
+      return `/error/${kebab(r.kind)}`;
+    case "CliAuthorize":
+      return withQuery("/cli/authorize", [["token", r.token]]);
+    case "Onboarding":
+      return withQuery("/onboarding", [["step", r.step?.toString()]]);
+    case "Account":
+      return `/account/${r.tab}`;
   }
 };
 
@@ -516,6 +544,12 @@ const workspaceList = (ws: string, section: string, query: Map<string, string>):
           incomplete: parseBool(query.get("incomplete")),
         }),
       };
+    case "bank-movements":
+      return {
+        _tag: "BankMovements",
+        ws,
+        query: pick(query, ["status", "direction", "bankAccountId", "search"]),
+      };
     case "contacts":
       return {
         _tag: "Contacts",
@@ -560,6 +594,8 @@ const workspaceDetail = (
         mode: query.get("mode") ?? "view",
         ...pick(query, ["attachment", "job"]),
       };
+    case "bank-movements":
+      return { _tag: "BankMovement", ws, id };
     case "contacts":
       return { _tag: "Contact", ws, id, mode: query.get("mode") ?? "view" };
     case "reports":
@@ -731,6 +767,7 @@ export type NavSection =
   | "documents"
   | "templates"
   | "expenses"
+  | "bankMovements"
   | "contacts"
   | "priceList"
   | "reports"
@@ -754,6 +791,9 @@ const sectionOf = (r: Route): Option.Option<NavSection> => {
     case "ExpenseCapture":
     case "Expense":
       return Option.some("expenses");
+    case "BankMovements":
+    case "BankMovement":
+      return Option.some("bankMovements");
     case "Contacts":
     case "Contact":
       return Option.some("contacts");
@@ -776,6 +816,7 @@ export const WEB_NAV: ReadonlyArray<NavSection> = [
   "documents",
   "templates",
   "expenses",
+  "bankMovements",
   "contacts",
   "priceList",
   "reports",
@@ -820,6 +861,8 @@ export const sectionRoute: {
         return Option.some({ _tag: "Templates", ws: slug });
       case "expenses":
         return Option.some({ _tag: "Expenses", ws: slug, query: {} });
+      case "bankMovements":
+        return Option.some({ _tag: "BankMovements", ws: slug, query: {} });
       case "contacts":
         return Option.some({ _tag: "Contacts", ws: slug, query: {} });
       case "priceList":

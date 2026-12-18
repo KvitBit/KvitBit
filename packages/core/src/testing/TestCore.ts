@@ -26,6 +26,7 @@ import {
   FakeRemoteBookLayer,
   SecretBoxTest,
 } from "../modules/addressBooks";
+import { BankMailTokensFake, BankMovementsRepoMemory } from "../modules/bankMovements";
 import { ContactsRepoMemory } from "../modules/contacts";
 import {
   DeliveriesRepoMemory,
@@ -81,6 +82,7 @@ export const CoreReposMemory = Layer.mergeAll(
   FxFixingCacheMemory,
   NotificationsRepoMemory,
   NotificationSettingsRepoMemory,
+  BankMovementsRepoMemory,
 );
 
 /** Fakes for the external ports apps/server implements, with their controls. */
@@ -101,6 +103,7 @@ export const TestCoreFakes = (users: ReadonlyArray<DirectoryUser> = []) =>
     ShareLinkKeysTest,
     FakeRemoteBookLayer,
     SecretBoxTest,
+    BankMailTokensFake(),
   );
 
 export interface TestCoreOptions extends InMemoryPortsOptions {

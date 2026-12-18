@@ -29,7 +29,14 @@ import {
   RegistryResult,
   UserId,
 } from "@kvitbit/domain";
-import { AlertTopic, Locale, NotificationChannel, WebhookId } from "@kvitbit/domain/contract";
+import {
+  AlertTopic,
+  BankMailFeedView,
+  BankMailInboundLogView,
+  Locale,
+  NotificationChannel,
+  WebhookId,
+} from "@kvitbit/domain/contract";
 import { ViewModels } from "@kvitbit/ui-port";
 import * as Fn from "effect/Function";
 import * as Schema from "effect/Schema";
@@ -115,6 +122,17 @@ const BankForm = Schema.Struct({
   removingId: Schema.NullOr(BankAccountId),
   replacementId: Schema.String,
   autosave: AutosaveModel,
+});
+
+const BankMailFeedPanel = Schema.Struct({
+  selectedAccountId: Schema.NullOr(BankAccountId),
+  allowForwarded: Schema.Boolean,
+  allowedSendersText: Schema.String,
+  saving: Schema.Boolean,
+  rotating: Schema.Boolean,
+  confirmRotate: Schema.Boolean,
+  logsOpen: Schema.Boolean,
+  logs: BankMailInboundLogView.pipe(Schema.Array, Remote.remoteSchema),
 });
 
 const BrandingForm = Schema.Struct({
@@ -268,6 +286,8 @@ export const Model = Schema.Struct({
   }),
   taxProfile: TaxProfileState,
   bankAccounts: BankAccount.pipe(Schema.Array, Remote.remoteSchema),
+  bankMailFeeds: BankMailFeedView.pipe(Schema.Array, Remote.remoteSchema),
+  bankMailFeedPanel: BankMailFeedPanel,
   branding: Remote.remoteSchema(BrandingView),
   series: NumberingSeriesView.pipe(Schema.Array, Remote.remoteSchema),
   members: MemberView.pipe(Schema.Array, Remote.remoteSchema),
@@ -462,6 +482,30 @@ export const Message = UiSchema.TaggedEnum({
   ClickedCancelRemoveBank: {},
   ClickedConfirmRemoveBank: {},
   RemovedBank: { id: BankAccountId, replacement: Schema.optionalKey(BankAccountId) },
+
+  // Bank Mail Feed (ADR-0015)
+  GotBankMailFeeds: { seq: Remote.Seq, items: Schema.Array(BankMailFeedView) },
+  FailedBankMailFeeds: { seq: Remote.Seq, failure: Failure },
+  SelectedBankMailFeed: { bankAccountId: BankAccountId },
+  ClosedBankMailFeed: {},
+  ToggledBankMailEnabled: { bankAccountId: BankAccountId, enabled: Schema.Boolean },
+  ToggledBankMailForwarded: { checked: Schema.Boolean },
+  ChangedBankMailSenders: { value: Schema.String },
+  ClickedSaveBankMailFeed: {},
+  SavedBankMailFeed: { feed: BankMailFeedView },
+  ClickedCopyBankMailAddress: { address: Schema.String },
+  CopiedBankMailAddress: {},
+  ClickedCopyForwardingCode: { code: Schema.String },
+  CopiedForwardingCode: {},
+  ClickedAskRotateBankMail: {},
+  ClickedCancelRotateBankMail: {},
+  ClickedConfirmRotateBankMail: {},
+  RotatedBankMailFeed: { feed: BankMailFeedView },
+  ToggledBankMailLogs: {},
+  ClickedRefreshBankMailLogs: {},
+  GotBankMailLogs: { seq: Remote.Seq, items: Schema.Array(BankMailInboundLogView) },
+  FailedBankMailLogs: { seq: Remote.Seq, failure: Failure },
+  FailedBankMailAction: { failure: Failure },
 
   // Branding
   SelectedPdfTemplate: { template: Schema.Literals(["classic", "modern_minimal"]) },

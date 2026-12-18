@@ -11,6 +11,7 @@ import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type * as Stream from "effect/Stream";
+import type { BankMailFeedId, BankMailToken } from "./ids";
 import type { CurrencyCode, IsoDate } from "./vocabulary";
 
 // CompanyRegistry ---------------------------------------------------------------------------
@@ -246,6 +247,30 @@ export class WebhookSecretCipher extends Context.Service<
     readonly decrypt: (ciphertext: string) => Effect.Effect<string>;
   }
 >()("@kvitbit/domain/ports/WebhookSecretCipher") {}
+
+// BankMailTokens ----------------------------------------------------------------------------
+
+/**
+ * Derives and hashes dot-prefixed Bank Mail Feed routing tokens (`bank.<token>@<domain>`,
+ * ADR-0015). Tokens are deterministic HKDF-SHA256 values of `(feedId, tokenEpoch)` under
+ * `BETTER_AUTH_SECRET`, so Postgres stores only `token_hash` (SHA-256) and `token_epoch`.
+ * `domain: null` means bank-mail ingestion is not configured on this server.
+ */
+export class BankMailTokens extends Context.Service<
+  BankMailTokens,
+  {
+    readonly domain: string | null;
+    readonly derive: (
+      feedId: BankMailFeedId,
+      tokenEpoch: number,
+    ) => Effect.Effect<{
+      readonly token: BankMailToken;
+      readonly address: string;
+      readonly tokenHash: string;
+    }>;
+    readonly hash: (token: BankMailToken) => Effect.Effect<string>;
+  }
+>()("@kvitbit/domain/ports/BankMailTokens") {}
 
 // BlobStorage -------------------------------------------------------------------------------
 

@@ -69,6 +69,36 @@ export const settings = {
   "settings.bankAccounts.removeTitle": "Odebrat tento účet?",
   "settings.bankAccounts.replacement": "Náhradní účet",
 
+  "settings.bankMailFeed.title": "E-mailový příjem plateb",
+  "settings.bankMailFeed.intro":
+    "Nechte si posílat e-mailová oznámení o pohybech z banky pro automatické párování plateb.",
+  "settings.bankMailFeed.enabled": "Zapnout automatické rozpoznání plateb",
+  "settings.bankMailFeed.notConfigured": "Na tomto serveru není funkce nastavena.",
+  "settings.bankMailFeed.address": "Příjmová e-mailová adresa",
+  "settings.bankMailFeed.copyAddress": "Kopírovat adresu",
+  "settings.bankMailFeed.copied": "Adresa zkopírována.",
+  "settings.bankMailFeed.rotate": "Vygenerovat novou adresu",
+  "settings.bankMailFeed.rotateTitle": "Změnit příjmovou adresu?",
+  "settings.bankMailFeed.rotateBody":
+    "Dosavadní adresa ihned přestane fungovat. Novou adresu nastavte v internetovém bankovnictví.",
+  "settings.bankMailFeed.rotated": "Příjmová adresa změněna.",
+  "settings.bankMailFeed.allowForwarded": "Povolit přeposílané e-maily",
+  "settings.bankMailFeed.allowForwardedHint":
+    "Přijímat oznámení přeposílaná z vlastní schránky (například Gmail nebo Seznam).",
+  "settings.bankMailFeed.allowedSenders": "Povolení odesílatelé přeposílání",
+  "settings.bankMailFeed.allowedSendersHint": "Jedna e-mailová adresa nebo doména na řádek.",
+  "settings.bankMailFeed.monetaFloorHint":
+    "Moneta Money Bank posílá e-mailová oznámení až od částky 100 Kč.",
+  "settings.bankMailFeed.lastReceived": "Poslední příjem: {date}",
+  "settings.bankMailFeed.logsTitle": "Poslední příchozí e-maily (14 dní)",
+  "settings.bankMailFeed.logsEmpty": "Za posledních 14 dní nepřišly žádné e-maily.",
+  "settings.bankMailFeed.logAuthPassed": "SPF/DKIM ověřeno",
+  "settings.bankMailFeed.logAuthFailed": "SPF/DKIM neověřeno",
+  "settings.bankMailFeed.forwardingConfirm": "Potvrzení přeposílání od {email}",
+  "settings.bankMailFeed.forwardingApprove": "Potvrdit přeposílání",
+  "settings.bankMailFeed.forwardingCode": "Potvrzovací kód: {code}",
+  "settings.bankMailFeed.saved": "Nastavení příjmu plateb uloženo.",
+
   "settings.branding.title": "Vzhled dokladů",
   "settings.branding.logo": "Logo",
   "settings.branding.stamp": "Razítko a podpis",

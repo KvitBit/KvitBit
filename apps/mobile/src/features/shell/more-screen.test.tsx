@@ -66,18 +66,29 @@ describe("more-model", () => {
     }
   });
 
-  test("hiddenTabItems builds workspace-scoped routes for Contacts, Templates, Price List, and Reports", () => {
+  test("hiddenTabItems builds workspace-scoped routes for Bank Movements, Contacts, Templates, Price List, and Reports", () => {
     const items = hiddenTabItems({
       ws: WorkspaceSlug.make("acme"),
       now: DateTime.toDateUtc(DateTime.makeUnsafe("2026-06-01T12:00:00Z")),
     });
-    expect(Arr.map(items, (i) => i.id)).toEqual(["contacts", "templates", "priceList", "reports"]);
+    expect(Arr.map(items, (i) => i.id)).toEqual([
+      "bankMovements",
+      "contacts",
+      "templates",
+      "priceList",
+      "reports",
+    ]);
     expect(items[0]?.route).toEqual({
+      _tag: "BankMovements",
+      ws: WorkspaceSlug.make("acme"),
+      query: {},
+    });
+    expect(items[1]?.route).toEqual({
       _tag: "Contacts",
       ws: WorkspaceSlug.make("acme"),
       query: {},
     });
-    expect(items[3]?.route).toEqual({
+    expect(items[4]?.route).toEqual({
       _tag: "Reports",
       ws: WorkspaceSlug.make("acme"),
       report: "revenue",
@@ -131,6 +142,7 @@ describe("MoreScreen", () => {
     const tree = renderMore(ws());
     const text = allText(tree);
     expect(text).toContain("Acme s.r.o.");
+    expect(text).toContain("Bank movements");
     expect(text).toContain("Templates");
     expect(text).toContain("Price list");
     expect(text).toContain("Reports");
@@ -215,9 +227,15 @@ describe("MoreScreen", () => {
     const brandingRow = Option.getOrUndefined(
       Arr.findFirst(pressables, (p) => p.props.testID === "more-settings-branding"),
     );
+    const movementsRow = Option.getOrUndefined(
+      Arr.findFirst(pressables, (p) => p.props.testID === "more-nav-bankMovements"),
+    );
     const contactsRow = Option.getOrUndefined(
       Arr.findFirst(pressables, (p) => p.props.testID === "more-nav-contacts"),
     );
+    expect(movementsRow).toBeDefined();
+    movementsRow?.props.onPress?.();
+    expect(navigated).toContain("/w/acme/bank-movements");
     expect(templatesRow).toBeDefined();
     contactsRow?.props.onPress?.();
     expect(navigated).toContain("/w/acme/contacts");
@@ -281,7 +299,15 @@ describe("MoreScreen", () => {
         (screen) => screen.props.name,
       ),
     ).toEqual(["index", "documents", "expenses", "more"]);
-    for (const name of ["contacts", "templates", "price-list", "reports", "settings", "account"]) {
+    for (const name of [
+      "bank-movements",
+      "contacts",
+      "templates",
+      "price-list",
+      "reports",
+      "settings",
+      "account",
+    ]) {
       const tab = Option.getOrUndefined(
         Arr.findFirst(tabs, (screen) => screen.props.name === name),
       );

@@ -23,7 +23,12 @@ import { ExchangeRatesLive } from "./fx";
 import { PdfRenderersLive } from "./pdf";
 import { PushPortsLive } from "./push";
 import { CompanyRegistryLive } from "./registry";
-import { InvitationTokensLive, type KeyDerivationError, ShareLinkKeysLive } from "./secrets";
+import {
+  BankMailTokensLive,
+  InvitationTokensLive,
+  type KeyDerivationError,
+  ShareLinkKeysLive,
+} from "./secrets";
 import { WebhookPortsLive } from "./webhook";
 import { WorkflowStartersLive } from "./workflows";
 
@@ -34,8 +39,10 @@ export { EmailSenderLive, makeEmailSenderLayer, parseSmtpUrl } from "./email";
 export { documentViewToRenderModel, makePdfRenderersLayer } from "./pdf";
 export { makePushLayers, PushPortsLive } from "./push";
 export {
+  deriveBankMailTokenKey,
   deriveInvitationTokenKey,
   deriveShareLinkKey,
+  makeBankMailTokensLayer,
   makeInvitationTokensLayer,
   makeShareLinkKeysLayer,
 } from "./secrets";
@@ -68,6 +75,7 @@ export const CoreExternalPortsLive: Layer.Layer<
   WebhookPortsLive,
   PdfSupportingPortsLive,
   InvitationTokensLive,
+  BankMailTokensLive,
   PdfRenderersLive.pipe(Layer.provide(PdfSupportingPortsLive)),
   WorkflowStartersLive,
   AddressBookPortsLive,

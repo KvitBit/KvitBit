@@ -35,6 +35,7 @@ export const SYNC_READ_ACTION = {
   priceListItems: "priceList.read",
   expenses: "expense.read",
   documents: "document.read",
+  bankMovements: "payment.read",
 } as const satisfies { readonly [C in SyncCollection]: Action };
 
 export const makeSync: Effect.Effect<Sync["Service"], never, CoreStore> = Effect.map(

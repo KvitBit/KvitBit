@@ -4,6 +4,7 @@
  * reads Payments and the ReportsSource adapter need. "Live" means `removedAt` is null.
  */
 import type {
+  BankMovementId,
   Conflict,
   DocumentId,
   ExpenseId,
@@ -48,6 +49,11 @@ export class PaymentsRepo extends Context.Service<
       workspaceId: WorkspaceId,
       target: PaymentTargetRef,
     ) => Effect.Effect<ReadonlyArray<PaymentRecord>, StoreUnavailable>;
+    /** Live payments linked to one Bank Movement, oldest first. */
+    readonly liveForMovement: (
+      workspaceId: WorkspaceId,
+      movementId: BankMovementId,
+    ) => Effect.Effect<ReadonlyArray<PaymentRecord>, StoreUnavailable>;
     /** Live document payments through the inclusive cutoff, newest by createdAt then id. */
     readonly latestDocumentActivity: (
       workspaceId: WorkspaceId,
@@ -82,6 +88,14 @@ export const PaymentsRepoMemory: Layer.Layer<PaymentsRepo, never, MemoryTables> 
               "document" in target
                 ? { documentId: target.document, removedAt: null }
                 : { expenseId: target.expense, removedAt: null },
+          }),
+          (rows) => EffectArray.sort(rows, byPaidOn),
+        ),
+      ),
+      liveForMovement: Effect.fn("PaymentsRepo.liveForMovement")((workspaceId, movementId) =>
+        Effect.map(
+          table.list(workspaceId, {
+            where: { bankMovementId: movementId, removedAt: null },
           }),
           (rows) => EffectArray.sort(rows, byPaidOn),
         ),

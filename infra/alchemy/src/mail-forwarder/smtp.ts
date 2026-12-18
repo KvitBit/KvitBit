@@ -31,6 +31,31 @@ const spaceIdxPattern = /[ \t]/;
 const sizePattern = /(?:^|[ \t])SIZE=(\d+)(?:[ \t]|$)/i;
 const fromPattern = /^FROM:/i;
 const handleCommandLinePattern = /^TO:/i;
+const trailingDotPattern = /\.$/;
+const bankMailRecipientPattern = /^bank\.([a-z0-9]{32})@(.+)$/;
+
+const parseBankMailTokenImpl = (recipient: string, bankMailDomain: string): string | null => {
+  const normalizedDomain = Str.replace(
+    trailingDotPattern,
+    "",
+  )(Str.toLowerCase(trimAsciiWsp(bankMailDomain)));
+  if (normalizedDomain.length === 0) return null;
+  const normalizedRecipient = Str.toLowerCase(trimAsciiWsp(recipient));
+  const match = Option.getOrNull(Str.match(bankMailRecipientPattern)(normalizedRecipient));
+  if (match === null) return null;
+  const token = match[1];
+  const domain = match[2];
+  return token !== undefined && domain === normalizedDomain ? token : null;
+};
+
+/**
+ * Extracts the 32-character lowercase alphanumeric routing token from a strict
+ * `bank.<token>@<bankMailDomain>` recipient address, or returns `null` if invalid.
+ */
+export const parseBankMailToken: {
+  (bankMailDomain: string): (recipient: string) => string | null;
+  (recipient: string, bankMailDomain: string): string | null;
+} = Fn.dual(2, parseBankMailTokenImpl);
 
 export class SmtpBindError extends Schema.TaggedError<
   SmtpBindError,
@@ -47,6 +72,7 @@ export interface SmtpServerOptions {
   readonly domain: string;
   readonly mxHost: string;
   readonly allowedRecipients: ReadonlySet<string>;
+  readonly bankMailDomain?: string;
   readonly onMessage: (message: InboundMessage) => Effect.Effect<RelayResult>;
   readonly tlsCert?: Buffer | string;
   readonly tlsKey?: Buffer | string;
@@ -224,6 +250,7 @@ interface SmtpSessionContext {
   >;
   readonly tlsEnabled: boolean;
   readonly normalizedAllowed: ReadonlySet<string>;
+  readonly bankMailDomain: string | undefined;
   readonly releaseConnection: (ip: string) => void;
   readonly recordAndCheckRateLimit: (ip: string) => boolean;
   readonly run: (effect: Effect.Effect<void>) => void;
@@ -429,12 +456,25 @@ class SmtpSession {
     );
   }
 
+  private isBankRecipient(address: string): boolean {
+    return (
+      this.context.bankMailDomain !== undefined &&
+      parseBankMailToken(address, this.context.bankMailDomain) !== null
+    );
+  }
+
   private addRecipient(parsed: EnvelopePath): "continue" {
     if (parsed === undefined || parsed.address === "") {
       return this.handleBadCommand("501 5.1.3 Bad recipient address syntax");
     }
-    if (!this.context.normalizedAllowed.has(parsed.address)) {
+    const isAllowedBank = this.isBankRecipient(parsed.address);
+    if (!(this.context.normalizedAllowed.has(parsed.address) || isAllowedBank)) {
       this.writeLine("550 5.1.1 User unknown");
+      return "continue";
+    }
+    const firstRecipient = this.rcptTo[0];
+    if (firstRecipient !== undefined && this.isBankRecipient(firstRecipient) !== isAllowedBank) {
+      this.writeLine("452 4.5.3 Split delivery required for bank-feed recipients");
       return "continue";
     }
     if (!this.rcptTo.includes(parsed.address)) this.rcptTo.push(parsed.address);
@@ -627,12 +667,14 @@ const createRawSmtpServer = (
   for (const recipient of options.allowedRecipients) {
     normalizedAllowed.add(Str.toLowerCase(Str.trim(recipient)));
   }
+  const normalizedBankDomain = normalizeOptionalBankDomain(options.bankMailDomain);
   const connectionLimits = new ConnectionLimits(limits);
   const context: SmtpSessionContext = {
     options,
     limits,
     tlsEnabled,
     normalizedAllowed,
+    bankMailDomain: normalizedBankDomain,
     releaseConnection: (ip) => connectionLimits.release(ip),
     recordAndCheckRateLimit: makeMessageRateLimiter(limits, nowFn),
     run,
@@ -648,6 +690,12 @@ const createRawSmtpServer = (
     new SmtpSession(rawSocket, remoteIp, context).start();
   });
 };
+
+function normalizeOptionalBankDomain(domain: string | undefined): string | undefined {
+  if (domain === undefined) return undefined;
+  const normalized = Str.replace(trailingDotPattern, "")(Str.toLowerCase(trimAsciiWsp(domain)));
+  return normalized.length > 0 ? normalized : undefined;
+}
 
 export const startSmtpServer = (
   options: SmtpServerOptions,

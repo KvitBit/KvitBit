@@ -16,6 +16,7 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import { user } from "./auth-user";
+import { bankMovements } from "./bankMovements";
 import {
   createdAt,
   currency,
@@ -133,6 +134,9 @@ export const documents = pgTable(
       .where(sql`${t.scheduleId} is not null`),
     index("documents_workspace_status_idx").on(t.workspaceId, t.status, t.issuedOn),
     index("documents_workspace_contact_idx").on(t.workspaceId, t.contactId),
+    index("documents_workspace_variable_symbol_idx")
+      .on(t.workspaceId, t.variableSymbol)
+      .where(sql`${t.variableSymbol} is not null and ${t.status} = 'issued'`),
     foreignKey({
       name: "documents_contact_fk",
       columns: [t.workspaceId, t.contactId],
@@ -279,6 +283,7 @@ export const payments = pgTable(
     method: paymentMethod("method").notNull(),
     note: text("note"),
     taxDocumentId: uuid("tax_document_id"),
+    bankMovementId: uuid("bank_movement_id"),
     removedAt: instant("removed_at"),
     revision: revision(),
     createdAt: createdAt(),
@@ -289,6 +294,7 @@ export const payments = pgTable(
     index("payments_workspace_created_idx").on(t.workspaceId, t.createdAt, t.id),
     index("payments_document_idx").on(t.documentId),
     index("payments_expense_idx").on(t.expenseId),
+    index("payments_bank_movement_idx").on(t.bankMovementId),
     foreignKey({
       name: "payments_document_fk",
       columns: [t.workspaceId, t.documentId],
@@ -303,6 +309,11 @@ export const payments = pgTable(
       name: "payments_tax_document_fk",
       columns: [t.workspaceId, t.taxDocumentId],
       foreignColumns: [documents.workspaceId, documents.id],
+    }),
+    foreignKey({
+      name: "payments_bank_movement_fk",
+      columns: [t.workspaceId, t.bankMovementId],
+      foreignColumns: [bankMovements.workspaceId, bankMovements.id],
     }),
     check("payments_one_target", sql`num_nonnulls(${t.documentId}, ${t.expenseId}) = 1`),
     check("payments_amount_positive", sql`${t.amount} > 0`),

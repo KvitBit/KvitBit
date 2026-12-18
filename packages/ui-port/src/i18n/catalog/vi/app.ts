@@ -9,6 +9,7 @@ export const app = {
   "shell.nav.invoices": "Hóa đơn",
   "shell.nav.templates": "Mẫu",
   "shell.nav.expenses": "Chi phí",
+  "shell.nav.bankMovements": "Giao dịch ngân hàng",
   "shell.nav.contacts": "Liên hệ",
   "shell.nav.priceList": "Bảng giá",
   "shell.nav.reports": "Báo cáo",

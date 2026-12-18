@@ -5,6 +5,7 @@
 
 import { type NotModified, strongTag } from "@kvitbit/api-contract";
 import {
+  BankMovementId,
   type ChangeFeedPage,
   ContactId,
   DocumentId,
@@ -122,6 +123,13 @@ export const LISTS: Lister = {
         Effect.mapError(callFailure),
         Effect.flatMap(encodeBody(COLLECTION_SCHEMAS.documents.list)),
       ),
+  bankMovements: (api, workspaceId, query) =>
+    api.bankMovements
+      .list({ params: { workspaceId }, query })
+      .pipe(
+        Effect.mapError(callFailure),
+        Effect.flatMap(encodeBody(COLLECTION_SCHEMAS.bankMovements.list)),
+      ),
 };
 
 type Getter = {
@@ -153,6 +161,13 @@ export const GETS: Getter = {
         Effect.mapError(api.documents.get({ params: { workspaceId, documentId } }), toUiError),
       ),
       Effect.flatMap(encodeBody(COLLECTION_SCHEMAS.documents.record)),
+    ),
+  bankMovements: (api, workspaceId, id) =>
+    decodeId(BankMovementId, id).pipe(
+      Effect.flatMap((movementId) =>
+        Effect.mapError(api.bankMovements.get({ params: { workspaceId, movementId } }), toUiError),
+      ),
+      Effect.flatMap(encodeBody(COLLECTION_SCHEMAS.bankMovements.record)),
     ),
 };
 

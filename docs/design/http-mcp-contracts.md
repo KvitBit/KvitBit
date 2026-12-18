@@ -33,6 +33,7 @@ Effect spellings follow `effect@4.1.4` (`effect/http-api` in the 4.x line; core-
 | Path | Methods | Handler | Auth | Notes |
 |---|---|---|---|---|
 | `/api/v1/*` | all | `HttpApiBuilder` over `Api` (section 3) | Session cookie, session bearer (Expo), or API Key; none on public groups | JSON. OpenAPI at `/api/v1/openapi.json`, Scalar docs at `/api/v1/docs`. |
+| `/api/internal/bank-mail/ingest` | POST | Raw route (ADR 0015) | HMAC-SHA256 (`X-Kvitbit-Timestamp`, `X-Kvitbit-Signature`) | Internal mail-forwarder ingestion webhook. Mounted outside `Api` (excluded from OpenAPI and MCP). |
 | `/api/auth/*` | all | Better Auth `auth.handler` | Better Auth's own | Sign up, sign in, magic link, passkeys, sessions, email change, account deletion, OAuth 2.1 authorization server (`/api/auth/oauth2/*`). ALTCHA proof checked in a before-hook (section 2.6). |
 | `/.well-known/oauth-protected-resource`, `/.well-known/oauth-protected-resource/mcp` | GET | Raw route | None | RFC 9728 metadata for the MCP resource (section 6.2). |
 | `/.well-known/oauth-authorization-server`, `/.well-known/oauth-authorization-server/api/auth` | GET | Better Auth metadata | None | RFC 8414 metadata. Both paths answer, because clients differ in how they derive it from the issuer. |
@@ -490,7 +491,7 @@ Downloads:
 
 ### 3.5 Groups
 
-29 groups, 153 endpoints. In the tables, `{ws}` is `/api/v1/workspaces/{workspaceId}`, "If-Match" marks a required `If-Match` (412 and 428 apply), "Idem" marks an accepted `Idempotency-Key`, and "G<n>" marks an endpoint that waits on a core gap from section 9. Every Workspace group runs `Authentication` then `WorkspaceMember`, so its endpoints can also fail with `Unauthorized`, `OriginRejected`, `RateLimited`, `NotFound{Workspace}` and `Forbidden`; the tables list only the errors beyond those.
+30 groups, 164 endpoints. In the tables, `{ws}` is `/api/v1/workspaces/{workspaceId}`, "If-Match" marks a required `If-Match` (412 and 428 apply), "Idem" marks an accepted `Idempotency-Key`, and "G<n>" marks an endpoint that waits on a core gap from section 9. Every Workspace group runs `Authentication` then `WorkspaceMember`, so its endpoints can also fail with `Unauthorized`, `OriginRejected`, `RateLimited`, `NotFound{Workspace}` and `Forbidden`; the tables list only the errors beyond those.
 
 #### 3.5.1 Public groups (no credential)
 
@@ -977,6 +978,17 @@ Rules for the edge-owned administration endpoints:
 | `payments` | `remove` | `POST {ws}/payments/{paymentId}/remove` | `Payments.remove` | | 204 | `Conflict{illegal_transition}` |
 | `payments` | `listForDocument` | `GET {ws}/documents/{documentId}/payments` | `Payments.listFor({ document })` | | `PaymentView[]` | |
 | `payments` | `listForExpense` | `GET {ws}/expenses/{expenseId}/payments` | `Payments.listFor({ expense })` | | `PaymentView[]` | |
+| `bankMovements` | `listFeeds` | `GET {ws}/bank-mail/feeds` | `BankMovements.listFeeds` (session only) | | `BankMailFeedView[]` | |
+| `bankMovements` | `getFeed` | `GET {ws}/bank-mail/feeds/{bankAccountId}` | `BankMovements.getFeed` (session only) | | `BankMailFeedView` | `NotFound` |
+| `bankMovements` | `updateFeed` | `PATCH {ws}/bank-mail/feeds/{bankAccountId}` | `BankMovements.updateFeed` (session only) | | `BankMailFeedView` | `NotFound`, `Invalid`, `Conflict` |
+| `bankMovements` | `rotateFeed` | `POST {ws}/bank-mail/feeds/{bankAccountId}/rotate` | `BankMovements.rotateFeed` (session only) | | `BankMailFeedView` | `NotFound`, `Invalid`, `Conflict` |
+| `bankMovements` | `listInboundLogs` | `GET {ws}/bank-mail/feeds/{bankAccountId}/logs?cursor&limit` | `BankMovements.listInboundLogs` (session only) | | `Page<BankMailInboundLogView>` | `NotFound`, `Invalid` |
+| `bankMovements` | `list` | `GET {ws}/bank-movements?status&direction&bankAccountId&search&cursor&limit` | `BankMovements.list` | | `Page<BankMovementSummary>` | `Invalid`, `NotModified` |
+| `bankMovements` | `get` | `GET {ws}/bank-movements/{movementId}` | `BankMovements.get` | | `BankMovementView` | `NotFound` |
+| `bankMovements` | `allocate` | `POST {ws}/bank-movements/{movementId}/allocate` | `BankMovements.allocate` | If-Match, Idem | `BankMovementView` | core errors |
+| `bankMovements` | `ignore` | `POST {ws}/bank-movements/{movementId}/ignore` | `BankMovements.ignore` | If-Match | `BankMovementView` | core errors |
+| `bankMovements` | `ignoreRemainder` | `POST {ws}/bank-movements/{movementId}/ignore-remainder` | `BankMovements.ignoreRemainder` | If-Match | `BankMovementView` | core errors |
+| `bankMovements` | `reopen` | `POST {ws}/bank-movements/{movementId}/reopen` | `BankMovements.reopen` | If-Match | `BankMovementView` | core errors |
 | `expenses` | `list` | `GET {ws}/expenses?<ExpenseQuery>&cursor&limit` | `Expenses.list` | If-None-Match | `Page<ExpenseSummary>` (collection tag) or 304 | `Invalid` |
 | `expenses` | `record` | `POST {ws}/expenses` | `Expenses.record` | Idem | 201 `ExpenseView` | `Invalid`, `Unavailable` |
 | `expenses` | `get` | `GET {ws}/expenses/{expenseId}` | `Expenses.get` | | `ExpenseView` (ETag) | |

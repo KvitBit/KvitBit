@@ -15,6 +15,7 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { UiError } from "../../src/api/errors";
 import {
+  CachedCollection,
   CachePlanner,
   emptyCache,
   LocalEngine,
@@ -223,7 +224,7 @@ test.each([false, true])(
                     .readList(collection, key)
                     .pipe(
                       Effect.tap(() =>
-                        collection === "documents" && key === "backfill:v1"
+                        collection === CachedCollection.literals.at(-1) && key === "backfill:v1"
                           ? Deferred.succeed(read, undefined).pipe(
                               Effect.andThen(Deferred.await(resume)),
                             )

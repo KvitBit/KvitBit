@@ -10,6 +10,7 @@ const docId = demoId(200);
 const contactId = demoId(100);
 const expenseId = demoId(300);
 const templateId = demoId(400);
+const movementId = demoId(500);
 
 describe("Route-matched session splash and in-page loading skeletons", () => {
   test("Dashboard session splash matches Dashboard loaded chrome in en and cs", async () => {
@@ -135,6 +136,14 @@ describe("Route-matched session splash and in-page loading skeletons", () => {
         {
           path: `/w/${WS}/expenses/new?mode=edit`,
           markers: ['data-slot="expense-split"', "New expense"],
+        },
+        {
+          path: `/w/${WS}/bank-movements`,
+          markers: ["Bank movements", "<table"],
+        },
+        {
+          path: `/w/${WS}/bank-movements/${movementId}`,
+          markers: ["Bank movement", "Linked payments"],
         },
       ];
 

@@ -161,6 +161,17 @@ payments record POST {ws}/payments 201 I
 payments remove POST {ws}/payments/:paymentId/remove 204 -
 payments listForDocument GET {ws}/documents/:documentId/payments 200 -
 payments listForExpense GET {ws}/expenses/:expenseId/payments 200 -
+bankMovements listFeeds GET {ws}/bank-mail/feeds 200 -
+bankMovements getFeed GET {ws}/bank-mail/feeds/:bankAccountId 200 -
+bankMovements updateFeed PATCH {ws}/bank-mail/feeds/:bankAccountId 200 -
+bankMovements rotateFeed POST {ws}/bank-mail/feeds/:bankAccountId/rotate 200 -
+bankMovements listInboundLogs GET {ws}/bank-mail/feeds/:bankAccountId/logs 200 -
+bankMovements list GET {ws}/bank-movements 200 -
+bankMovements get GET {ws}/bank-movements/:movementId 200 E
+bankMovements allocate POST {ws}/bank-movements/:movementId/allocate 200 IME
+bankMovements ignore POST {ws}/bank-movements/:movementId/ignore 200 ME
+bankMovements ignoreRemainder POST {ws}/bank-movements/:movementId/ignore-remainder 200 ME
+bankMovements reopen POST {ws}/bank-movements/:movementId/reopen 200 ME
 expenses list GET {ws}/expenses 200 -
 expenses record POST {ws}/expenses 201 IE
 expenses get GET {ws}/expenses/:expenseId 200 E
@@ -295,10 +306,10 @@ const hasError = (r: Reflected, status: number, sample: ErrorSample): boolean =>
   Arr.some(r.errors.get(status) ?? [], (schema) => Schema.is(schema)(sample));
 
 describe("Api definition integrity", () => {
-  test("has exactly the spec's 29 groups and 153 endpoints", () => {
-    expect(new Set(Arr.map(reflected, (r) => r.group)).size).toBe(29);
-    expect(reflected.length).toBe(153);
-    expect(spec.length).toBe(153);
+  test("has exactly the spec's 30 groups and 164 endpoints", () => {
+    expect(new Set(Arr.map(reflected, (r) => r.group)).size).toBe(30);
+    expect(reflected.length).toBe(164);
+    expect(spec.length).toBe(164);
   });
 
   test.each(Arr.map(spec, (row) => [`${row.group}.${row.name}`, row] as const))(
@@ -400,7 +411,14 @@ describe("Api definition integrity", () => {
               : r.name === "whoami"
                 ? [schema, auth, guard]
                 : [schema]
-            : (expectations.get(r.group) ?? [schema, auth, guard, member]);
+            : r.group === "bankMovements" &&
+                (r.name === "listFeeds" ||
+                  r.name === "getFeed" ||
+                  r.name === "updateFeed" ||
+                  r.name === "rotateFeed" ||
+                  r.name === "listInboundLogs")
+              ? [schema, auth, guard, session, member]
+              : (expectations.get(r.group) ?? [schema, auth, guard, member]);
       const fresh =
         (r.group === "workspace" && r.name === "close") ||
         (r.group === "team" && r.name === "transferOwnership");
@@ -608,6 +626,17 @@ payments.record Payments.record NotFound,Forbidden,Invalid,Conflict,Unavailable
 payments.remove Payments.remove NotFound,Conflict,Invalid,Unavailable,Forbidden
 payments.listForDocument Payments.listFor NotFound,Unavailable,Forbidden
 payments.listForExpense Payments.listFor NotFound,Unavailable,Forbidden
+bankMovements.listFeeds BankMovements.listFeeds Unavailable,Forbidden
+bankMovements.getFeed BankMovements.getFeed NotFound,Unavailable,Forbidden
+bankMovements.updateFeed BankMovements.updateFeed NotFound,Invalid,Conflict,Unavailable,Forbidden
+bankMovements.rotateFeed BankMovements.rotateFeed NotFound,Invalid,Conflict,Unavailable,Forbidden
+bankMovements.listInboundLogs BankMovements.listInboundLogs NotFound,Invalid,Unavailable,Forbidden
+bankMovements.list BankMovements.list Invalid,Unavailable,Forbidden
+bankMovements.get BankMovements.get NotFound,Unavailable,Forbidden
+bankMovements.allocate BankMovements.allocate NotFound,Forbidden,Invalid,Conflict,Unavailable
+bankMovements.ignore BankMovements.ignore NotFound,Invalid,Conflict,Unavailable,Forbidden
+bankMovements.ignoreRemainder BankMovements.ignoreRemainder NotFound,Invalid,Conflict,Unavailable,Forbidden
+bankMovements.reopen BankMovements.reopen NotFound,Invalid,Conflict,Unavailable,Forbidden
 expenses.list Expenses.list Invalid,Unavailable,Forbidden
 expenses.record Expenses.record Invalid,NotFound,Conflict,Unavailable,Forbidden
 expenses.get Expenses.get NotFound,Unavailable,Forbidden

@@ -6,6 +6,7 @@ import * as Fn from "effect/Function";
 import * as Str from "effect/String";
 
 type HiddenTabLabelKey =
+  | "shell.nav.bankMovements"
   | "shell.nav.contacts"
   | "shell.nav.templates"
   | "shell.nav.priceList"
@@ -88,6 +89,11 @@ export const hiddenTabItems = ({
   readonly ws: WorkspaceSlug;
   readonly now?: Date;
 }): ReadonlyArray<MoreNavItem> => [
+  {
+    id: "bankMovements",
+    labelKey: "shell.nav.bankMovements",
+    route: { _tag: "BankMovements", ws, query: {} },
+  },
   { id: "contacts", labelKey: "shell.nav.contacts", route: { _tag: "Contacts", ws, query: {} } },
   { id: "templates", labelKey: "shell.nav.templates", route: { _tag: "Templates", ws } },
   { id: "priceList", labelKey: "shell.nav.priceList", route: { _tag: "PriceList", ws } },

@@ -1,6 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { ThemeWarning, UnauthorizedReason } from "@kvitbit/api-contract";
 import {
+  BankMailInboundOutcome,
+  BankMovementDirection,
+  BankMovementReviewReason,
+  BankMovementStatus,
+  BankProvider,
   ConflictReason,
   DeliveryStatus,
   DocumentKind,
@@ -259,6 +264,11 @@ describe("enum labels follow the domain unions", () => {
     ["settlement", DocumentSettlement.literals],
     ["documentRelation", DocumentRelation.literals],
     ["paymentMethod", PaymentMethod.literals],
+    ["bankMovementStatus", BankMovementStatus.literals],
+    ["bankMovementDirection", BankMovementDirection.literals],
+    ["bankMovementReviewReason", BankMovementReviewReason.literals],
+    ["bankMailInboundOutcome", BankMailInboundOutcome.literals],
+    ["bankProvider", BankProvider.literals],
     ["vatTreatment", VatTreatment.literals],
     ["taxRegime", TaxRegime.literals],
     ["taxRegimeHint", TaxRegime.literals],
