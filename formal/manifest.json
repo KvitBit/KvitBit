@@ -1358,7 +1358,7 @@
         },
         {
           "path": "packages/core/src/modules/notifications/steps.ts",
-          "sha256": "1566cf10ee8bb8a9fa2ed3a63171cc09bc9dd5f603ea27f640d82d6abab91c61"
+          "sha256": "99bdff0db8c8811b8e04bb5a5d71822a1cb78b461642b2ae60bfeb92f50351f8"
         },
         {
           "path": "packages/core/src/modules/notifications/jobs.ts",
@@ -1494,7 +1494,7 @@
         },
         {
           "path": "packages/core/src/modules/notifications/steps.ts",
-          "sha256": "1566cf10ee8bb8a9fa2ed3a63171cc09bc9dd5f603ea27f640d82d6abab91c61"
+          "sha256": "99bdff0db8c8811b8e04bb5a5d71822a1cb78b461642b2ae60bfeb92f50351f8"
         },
         {
           "path": "packages/core/src/modules/notifications/jobs.ts",
@@ -1588,7 +1588,7 @@
         },
         {
           "path": "packages/core/src/modules/notifications/steps.ts",
-          "sha256": "1566cf10ee8bb8a9fa2ed3a63171cc09bc9dd5f603ea27f640d82d6abab91c61"
+          "sha256": "99bdff0db8c8811b8e04bb5a5d71822a1cb78b461642b2ae60bfeb92f50351f8"
         },
         {
           "path": "packages/core/src/modules/notifications/jobs.ts",
@@ -4832,11 +4832,11 @@
         },
         {
           "path": "apps/server/src/mcp/transport.ts",
-          "sha256": "1a8f100291732002cf925273e5b9c05dd1044a9389e2f6f6a2b8550af5e4b72b"
+          "sha256": "1e47c45c51d54acbe21445b45713b267bc57653d17e9e36281ac791fdfd3f05e"
         },
         {
           "path": "apps/server/src/mcp/resources.ts",
-          "sha256": "fc02f4137600025ea688e33ccc2a440426221df0ff3d257ddb9057aaa94ee529"
+          "sha256": "f0d16f2d7b894203eb65f7f832d1f16d8f42a0868ac2dcb0704d541f60a58bda"
         },
         {
           "path": "apps/server/src/mcp/sessions.ts",
@@ -4844,7 +4844,7 @@
         },
         {
           "path": "apps/server/src/mcp/sse.ts",
-          "sha256": "d0ff1d8101db9d911682ff4944ae30d8b11b7639c4aeb2f7df935d01c0393659"
+          "sha256": "11f689b8c1db6e2dea2c5e9ece4cfe721761e81deefe2c502ea90ee47b21fb25"
         },
         {
           "path": "formal/mcp-webhooks/McpSubscriptions.tla",
@@ -4972,7 +4972,7 @@
         },
         {
           "path": "packages/core/src/modules/notifications/webhook-steps.ts",
-          "sha256": "313eeb86f5ec22bda5aec05bdfae339f221eb24d3465ebb75ddd6a288171527e"
+          "sha256": "75fd6ba97fec3e0fd60a5fcd0c5e0a2327ce1d1340c84b450757e31f850fd670"
         },
         {
           "path": "packages/core/src/modules/notifications/personal-webhooks.ts",
@@ -5061,11 +5061,11 @@
         },
         {
           "path": "apps/server/src/mcp/transport.ts",
-          "sha256": "1a8f100291732002cf925273e5b9c05dd1044a9389e2f6f6a2b8550af5e4b72b"
+          "sha256": "1e47c45c51d54acbe21445b45713b267bc57653d17e9e36281ac791fdfd3f05e"
         },
         {
           "path": "apps/server/src/mcp/resources.ts",
-          "sha256": "fc02f4137600025ea688e33ccc2a440426221df0ff3d257ddb9057aaa94ee529"
+          "sha256": "f0d16f2d7b894203eb65f7f832d1f16d8f42a0868ac2dcb0704d541f60a58bda"
         },
         {
           "path": "apps/server/src/mcp/sessions.ts",
@@ -5073,7 +5073,7 @@
         },
         {
           "path": "apps/server/src/mcp/sse.ts",
-          "sha256": "d0ff1d8101db9d911682ff4944ae30d8b11b7639c4aeb2f7df935d01c0393659"
+          "sha256": "11f689b8c1db6e2dea2c5e9ece4cfe721761e81deefe2c502ea90ee47b21fb25"
         },
         {
           "path": "packages/core/src/modules/notifications/webhooks.ts",
@@ -5085,7 +5085,7 @@
         },
         {
           "path": "packages/core/src/modules/notifications/webhook-steps.ts",
-          "sha256": "313eeb86f5ec22bda5aec05bdfae339f221eb24d3465ebb75ddd6a288171527e"
+          "sha256": "75fd6ba97fec3e0fd60a5fcd0c5e0a2327ce1d1340c84b450757e31f850fd670"
         },
         {
           "path": "packages/core/src/modules/notifications/personal-webhooks.ts",
