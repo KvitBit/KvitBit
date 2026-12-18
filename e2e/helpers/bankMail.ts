@@ -6,7 +6,8 @@ import { decodeJson } from "./decode";
 
 const BankMailIngestResultSchema = Schema.Struct({
   outcome: Schema.String,
-  createdMovementIds: Schema.Array(Schema.String),
+  movementIds: Schema.Array(Schema.String),
+  inboundLogId: Schema.NullOr(Schema.String),
 });
 
 export type BankMailIngestResult = Schema.Schema.Type<typeof BankMailIngestResultSchema>;
@@ -20,13 +21,13 @@ export interface FioIncomeEmailOptions {
   readonly variableSymbol?: string;
 }
 
+const bankMailAddressPattern = /^bank\.([a-z0-9]{32})@([^@\s]+)$/;
+
 const formatCzechDate = (date: Date): string => {
   const day = String(date.getUTCDate()).padStart(2, "0");
   const month = String(date.getUTCMonth() + 1).padStart(2, "0");
   return `${day}.${month}.${date.getUTCFullYear()}`;
 };
-
-const bankMailAddressPattern = /^bank\.([a-z0-9]{32})@([^@\s]+)$/;
 
 export const extractBankMailToken = (address: string, expectedDomain: string): string => {
   const trimmed = address.trim().toLowerCase();
@@ -38,7 +39,58 @@ export const extractBankMailToken = (address: string, expectedDomain: string): s
   return token;
 };
 
-const buildFioIncomeEnvelope = (opts: FioIncomeEmailOptions, now: Date) => {
+interface BankMailEnvelopePayload {
+  readonly version: 1;
+  readonly token: string;
+  readonly receivedAt: string;
+  readonly remoteIp: string;
+  readonly heloDomain: string;
+  readonly mailFrom: string;
+  readonly messageId: string;
+  readonly fromAddress: string;
+  readonly subject: string;
+  readonly date: string;
+  readonly textBody: string;
+  readonly htmlBody: null;
+  readonly auth: {
+    readonly spf: { readonly status: "pass" | "fail"; readonly domain: string };
+    readonly dkim: ReadonlyArray<{
+      readonly domain: string;
+      readonly selector: string;
+      readonly status: "pass" | "fail";
+    }>;
+    readonly headerFromDomain: string;
+  };
+}
+
+const postSignedEnvelope = async (
+  api: APIRequestContext,
+  env: E2EEnvironment,
+  envelope: BankMailEnvelopePayload,
+  now: Date,
+): Promise<BankMailIngestResult> => {
+  const rawBody = JSON.stringify(envelope);
+  const timestamp = String(Math.floor(now.getTime() / 1000));
+  const signature = createHmac("sha256", env.bankMailWebhookSecret)
+    .update(`${timestamp}.${rawBody}`)
+    .digest("hex");
+
+  const res = await api.post("/api/internal/bank-mail/ingest", {
+    headers: {
+      "content-type": "application/json",
+      "x-kvitbit-timestamp": timestamp,
+      "x-kvitbit-signature": `v1=${signature}`,
+    },
+    data: rawBody,
+  });
+  expect(res.status(), `bank mail ingest failed (${res.status()}): ${await res.text()}`).toBe(200);
+  return decodeJson(res, BankMailIngestResultSchema);
+};
+
+const buildFioIncomeEnvelope = (
+  opts: FioIncomeEmailOptions,
+  now: Date,
+): BankMailEnvelopePayload => {
   const lines = [
     "Dobrý den,",
     "",
@@ -75,26 +127,44 @@ const buildFioIncomeEnvelope = (opts: FioIncomeEmailOptions, now: Date) => {
   };
 };
 
-export const postSignedFioIncomeEmail = async (
+export const postSignedFioIncomeEmail = (
   api: APIRequestContext,
   env: E2EEnvironment,
   opts: FioIncomeEmailOptions,
 ): Promise<BankMailIngestResult> => {
   const now = new Date();
-  const rawBody = JSON.stringify(buildFioIncomeEnvelope(opts, now));
-  const timestamp = String(Math.floor(now.getTime() / 1000));
-  const signature = createHmac("sha256", env.bankMailWebhookSecret)
-    .update(`${timestamp}.${rawBody}`)
-    .digest("hex");
+  return postSignedEnvelope(api, env, buildFioIncomeEnvelope(opts, now), now);
+};
 
-  const res = await api.post("/api/internal/bank-mail/ingest", {
-    headers: {
-      "content-type": "application/json",
-      "x-kvitbit-timestamp": timestamp,
-      "x-kvitbit-signature": `v1=${signature}`,
+export const postSignedAuthRejectedEmail = (
+  api: APIRequestContext,
+  env: E2EEnvironment,
+  opts: { readonly token: string; readonly fromAddress: string; readonly messageTag: string },
+): Promise<BankMailIngestResult> => {
+  const now = new Date();
+  const domain = opts.fromAddress.split("@")[1] ?? "invalid.test";
+  return postSignedEnvelope(
+    api,
+    env,
+    {
+      version: 1,
+      token: opts.token,
+      receivedAt: now.toISOString(),
+      remoteIp: "203.0.113.10",
+      heloDomain: domain,
+      mailFrom: opts.fromAddress,
+      messageId: `<e2e-rejected-${opts.messageTag}@${domain}>`,
+      fromAddress: opts.fromAddress,
+      subject: "Fio banka - příjem na účtu",
+      date: now.toUTCString(),
+      textBody: "Unauthenticated spoofed bank alert.",
+      htmlBody: null,
+      auth: {
+        spf: { status: "fail", domain },
+        dkim: [],
+        headerFromDomain: domain,
+      },
     },
-    data: rawBody,
-  });
-  expect(res.status(), `bank mail ingest failed (${res.status()}): ${await res.text()}`).toBe(200);
-  return decodeJson(res, BankMailIngestResultSchema);
+    now,
+  );
 };

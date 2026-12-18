@@ -1,7 +1,11 @@
 import { type APIRequestContext, expect, type Locator, type Page, test } from "@playwright/test";
 import * as Schema from "effect/Schema";
 import { loadE2EEnvironment } from "../env";
-import { extractBankMailToken, postSignedFioIncomeEmail } from "../helpers/bankMail";
+import {
+  extractBankMailToken,
+  postSignedAuthRejectedEmail,
+  postSignedFioIncomeEmail,
+} from "../helpers/bankMail";
 import {
   type BootstrappedWorkspace,
   bootstrapContact,
@@ -57,11 +61,8 @@ const saveSettings = async (page: Page) => {
   });
 };
 
-const settlementOf = async (lane: Lane): Promise<string> => {
-  const res = await lane.api.get(`/api/v1/workspaces/${lane.ws.id}/documents/${lane.invoice.id}`);
-  expect(res.ok(), await res.text()).toBe(true);
-  return (await decodeJson(res, SettlementSchema)).settlement;
-};
+const settlementOf = (lane: Lane): Promise<string> =>
+  documentSettlementOf(lane.api, lane.ws.id, lane.invoice.id);
 
 const configureEmailTemplates = async (lane: Lane) => {
   const { page, ws } = lane;
@@ -342,9 +343,10 @@ const verifyAutoMatchedBankMovement = async (
     counterpartyAccount: "9876543211/2010",
     variableSymbol: autoInvoice.vs,
   });
-  expect(ingest.outcome).toBe("matched");
-  expect(ingest.createdMovementIds).toHaveLength(1);
-  const movementId = ingest.createdMovementIds[0] ?? "";
+  expect(ingest.outcome).toBe("processed");
+  expect(ingest.movementIds).toHaveLength(1);
+  expect(ingest.inboundLogId).toBeNull();
+  const movementId = ingest.movementIds[0] ?? "";
 
   await expect.poll(() => documentSettlementOf(api, ws.id, autoInvoice.id)).toBe("paid");
 
@@ -361,13 +363,22 @@ const verifyAutoMatchedBankMovement = async (
   await expect(page.locator("#main").getByText("Matched", { exact: true }).first()).toBeVisible();
   await expect(page.locator('[data-testid^="bm-allocation-"]')).toContainText(autoInvoice.number);
 
+  const rejected = await postSignedAuthRejectedEmail(api, env, {
+    token,
+    fromAddress: "spoof@evil.test",
+    messageTag: idSuffix,
+  });
+  expect(rejected.outcome).toBe("auth_rejected");
+  expect(rejected.movementIds).toHaveLength(0);
+  expect(rejected.inboundLogId).not.toBeNull();
+
   await page.goto(`/w/${ws.slug}/settings/bank-accounts`, { waitUntil: "domcontentloaded" });
   await page.locator('[data-testid^="bank-account-mail-feed-"]').first().click();
   await expect(page.getByTestId("bank-mail-feed-panel")).toBeVisible();
-  const firstLog = page.locator('[data-testid^="bank-mail-log-"]').first();
-  await expect(firstLog).toBeVisible({ timeout: 15_000 });
-  await expect(firstLog).toContainText("automat@fio.cz");
-  await expect(firstLog).toContainText("Matched");
+  const logRow = page.getByTestId(`bank-mail-log-${rejected.inboundLogId ?? ""}`);
+  await expect(logRow).toBeVisible({ timeout: 15_000 });
+  await expect(logRow).toContainText("spoof@evil.test");
+  await expect(logRow).toContainText("SPF/DKIM rejected");
 };
 
 const reconcileSplitBankMovementViaUi = async (
@@ -384,9 +395,10 @@ const reconcileSplitBankMovementViaUi = async (
     counterpartyAccount: "1234567890/2010",
     variableSymbol: "999888777",
   });
-  expect(ingest.outcome).toBe("unmatched");
-  expect(ingest.createdMovementIds).toHaveLength(1);
-  const movementId = ingest.createdMovementIds[0] ?? "";
+  expect(ingest.outcome).toBe("processed");
+  expect(ingest.movementIds).toHaveLength(1);
+  expect(ingest.inboundLogId).toBeNull();
+  const movementId = ingest.movementIds[0] ?? "";
 
   await page.goto(`/w/${ws.slug}/bank-movements`, { waitUntil: "domcontentloaded" });
   await page.getByTestId("bm-filter-status-unmatched").click();
