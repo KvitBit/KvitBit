@@ -11,6 +11,7 @@ import type * as LogLevel from "effect/LogLevel";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as EffectRecord from "effect/Record";
+import * as Ref from "effect/Ref";
 import * as References from "effect/References";
 import * as Result from "effect/Result";
 import * as Runtime from "effect/Runtime";
@@ -160,7 +161,8 @@ const readLogContext = ({ fiber }: Logger.Options<unknown>) => {
     ...annotations
   } = fiber.getRef(References.CurrentLogAnnotations);
   const correlation = fiber.getRef(RequestLogContext);
-  const route = rawRequestPath === undefined ? undefined : (correlation?.route ?? "<unmatched>");
+  const matchedRoute = correlation === undefined ? undefined : Ref.getUnsafe(correlation.route);
+  const route = rawRequestPath === undefined ? undefined : (matchedRoute ?? "<unmatched>");
   return { id: correlation?.requestId ?? requestId, trace: correlation?.trace, route, annotations };
 };
 

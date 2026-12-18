@@ -1,9 +1,7 @@
-import { RATE_LIMITS, RequestCaller } from "@kvitbit/api-contract";
-/** `invitations` group handlers (http-mcp-contracts 3.5.1): anonymous peek (rate-limited) + session accept. */
-
-import { Api } from "@kvitbit/api-contract";
-import { Caller, Workspaces } from "@kvitbit/domain/contract";
+import { Api, RATE_LIMITS, RequestCaller } from "@kvitbit/api-contract";
+import { Caller, type InvitationToken, Workspaces } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
+import type * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
@@ -13,6 +11,22 @@ import { HttpConfig } from "../config";
 import { RateLimiter } from "../edge/RateLimiter";
 import { consumeRestRateLimit } from "../edge/rateLimitHeaders";
 import { acceptLanguageLocale, clientIp } from "../edge/request";
+
+/**
+ * Shared invitation peek use case used by both `invitations.peek` and SSR preloading so
+ * `Accept-Language` resolution and `Caller.invitationHolder` construction stay identical.
+ */
+export const peekInvitation = (input: {
+  readonly workspaces: Pick<Context.Service.Shape<typeof Workspaces>, "peekInvitation">;
+  readonly token: InvitationToken;
+  readonly acceptLanguage: string | undefined;
+}) =>
+  input.workspaces.peekInvitation(
+    Caller.invitationHolder({
+      token: input.token,
+      locale: acceptLanguageLocale(input.acceptLanguage) ?? "cs",
+    }),
+  );
 
 export const InvitationsGroupLive = HttpApiBuilder.group(
   Api,
@@ -34,11 +48,11 @@ export const InvitationsGroupLive = HttpApiBuilder.group(
             { name: "invite-peek", rule: RATE_LIMITS.invitationPeek },
             ip,
           );
-          const caller = Caller.invitationHolder({
+          return yield* peekInvitation({
+            workspaces,
             token: params.token,
-            locale: acceptLanguageLocale(request.headers["accept-language"]) ?? "cs",
+            acceptLanguage: request.headers["accept-language"],
           });
-          return yield* workspaces.peekInvitation(caller);
         }),
       )
       .handle(

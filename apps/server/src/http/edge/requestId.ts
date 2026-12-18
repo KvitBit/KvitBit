@@ -6,8 +6,9 @@ import * as HttpEffect from "effect/http/HttpEffect";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
+import * as Ref from "effect/Ref";
 import type * as Types from "effect/Types";
-import { parseCloudTrace, RequestLogContext } from "../../logging/trace";
+import { makeRequestLogContext, parseCloudTrace, RequestLogContext } from "../../logging/trace";
 
 import { normalizeApiError } from "./apiErrors";
 
@@ -25,10 +26,13 @@ export const withRequestLogging = Effect.fn("withRequestLogging")(function* <A, 
   const requestId = requestIdFor(headers[HEADER]);
   return yield* handle.pipe(
     Effect.annotateLogs({ requestId }),
-    Effect.provideService(RequestLogContext, {
-      requestId,
-      trace: parseCloudTrace(headers["x-cloud-trace-context"]),
-    }),
+    Effect.provideService(
+      RequestLogContext,
+      makeRequestLogContext({
+        requestId,
+        trace: parseCloudTrace(headers["x-cloud-trace-context"]),
+      }),
+    ),
   );
 });
 
@@ -57,9 +61,10 @@ export const RequestIdsLive = HttpRouter.middleware(
         ),
       ),
       Effect.ensuring(
-        Effect.withFiberSucceed((fiber) => {
+        Effect.withFiber((fiber) => {
           const route = Context.getOrUndefined(fiber.context, HttpRouter.RouteContext)?.route.path;
-          if (logContext !== undefined && route !== undefined) logContext.route = route;
+          if (logContext === undefined || route === undefined) return Effect.void;
+          return Ref.set(logContext.route, route);
         }),
       ),
       Effect.provideService(

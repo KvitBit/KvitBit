@@ -1,4 +1,5 @@
 import * as Context from "effect/Context";
+import * as Ref from "effect/Ref";
 import * as Str from "effect/String";
 
 const parseCloudTracePattern = /^0+$/;
@@ -30,11 +31,27 @@ export const parseCloudTrace = (header: string | undefined): CloudTrace | undefi
   };
 };
 
-export const RequestLogContext = Context.Reference<
-  | {
-      readonly requestId: string;
-      readonly trace: CloudTrace | undefined;
-      route?: string;
-    }
-  | undefined
->("kvitbit/server/RequestLogContext", { defaultValue: () => undefined });
+export interface RequestLogContextValue {
+  readonly requestId: string;
+  readonly trace: CloudTrace | undefined;
+  readonly route: Ref.Ref<string | undefined>;
+}
+
+export const makeRequestLogContext = ({
+  requestId,
+  trace,
+  route,
+}: {
+  readonly requestId: string;
+  readonly trace: CloudTrace | undefined;
+  readonly route?: string | undefined;
+}): RequestLogContextValue => ({
+  requestId,
+  trace,
+  route: Ref.makeUnsafe<string | undefined>(route),
+});
+
+export const RequestLogContext = Context.Reference<RequestLogContextValue | undefined>(
+  "kvitbit/server/RequestLogContext",
+  { defaultValue: () => undefined },
+);

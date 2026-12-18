@@ -42,6 +42,7 @@ import * as Result from "effect/Result";
 import * as Str from "effect/String";
 import * as SqlClient from "effect/sql/SqlClient";
 import { PrincipalResolver, type PrincipalResolverShape } from "../../auth/PrincipalResolver";
+import { makeDavContactsRepo } from "../../persistence/repos/davContacts";
 import { HttpConfig } from "../config";
 import { RateLimiter, type RateLimiterShape } from "../edge/RateLimiter";
 import { isRequestBodyTooLarge } from "../edge/request";
@@ -342,7 +343,7 @@ export const DavRoutesLive = HttpRouter.use(
       resolver: yield* PrincipalResolver,
       workspaces: yield* Workspaces,
       limiter: yield* RateLimiter,
-      store: makeDavStore(sql),
+      store: makeDavStore(makeDavContactsRepo(sql)),
     };
     const handler = handleDav(deps).pipe(
       Effect.catchCause((cause) =>

@@ -1,14 +1,13 @@
-import { RequestCaller } from "@kvitbit/api-contract";
-import { Analytics } from "../../runtime/analytics";
-/** `publicShare` group handlers (http-mcp-contracts 3.4 & 3.5.1): visitor side of PublicShareLinks. */
-
-import { Api } from "@kvitbit/api-contract";
+import { Api, RequestCaller } from "@kvitbit/api-contract";
 import { ShareVisitorDevice } from "@kvitbit/core";
-import { PublicShareLinks } from "@kvitbit/domain/contract";
+import { type Caller, PublicShareLinks } from "@kvitbit/domain/contract";
+import type * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
+import * as Option from "effect/Option";
 import * as Str from "effect/String";
+import { Analytics } from "../../runtime/analytics";
 import { compact, downloadResponse, fileDownload } from "../conventions";
 import { jsonizeSharedDocumentView } from "./documents/jsonize";
 
@@ -45,6 +44,25 @@ const withVisitorDevice = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     ),
   );
 
+/**
+ * Shared public-share open use case used by both the REST `publicShare.open` handler and SSR
+ * preloading so visitor device detection, analytics capture, and view encoding never diverge.
+ */
+export const openPublicShare = Effect.fn("publicShare.open")(function* (input: {
+  readonly shareLinks: Pick<Context.Service.Shape<typeof PublicShareLinks>, "open">;
+  readonly analytics: Option.Option<Context.Service.Shape<typeof Analytics>>;
+  readonly caller: Caller;
+  readonly userAgent: string | undefined;
+}) {
+  const view = yield* input.shareLinks
+    .open(input.caller)
+    .pipe(Effect.provideService(ShareVisitorDevice, deviceFromUserAgent(input.userAgent)));
+  if (Option.isSome(input.analytics) && !view.viewerIsIssuer) {
+    yield* input.analytics.value.capture({ event: "share_link_opened" });
+  }
+  return jsonizeSharedDocumentView(view);
+});
+
 export const PublicShareGroupLive = HttpApiBuilder.group(
   Api,
   "publicShare",
@@ -52,17 +70,18 @@ export const PublicShareGroupLive = HttpApiBuilder.group(
     const shareLinks = yield* PublicShareLinks;
     const analytics = yield* Analytics;
     return handlers
-      .handle("open", () =>
-        Effect.flatMap(RequestCaller, (caller) =>
-          withVisitorDevice(shareLinks.open(caller)).pipe(
-            Effect.tap((view) =>
-              analytics
-                .capture({ event: "share_link_opened" })
-                .pipe(Effect.when(Effect.succeed(!view.viewerIsIssuer))),
-            ),
-            Effect.map(jsonizeSharedDocumentView),
-          ),
-        ),
+      .handle(
+        "open",
+        Effect.fnUntraced(function* () {
+          const caller = yield* RequestCaller;
+          const request = yield* HttpServerRequest.HttpServerRequest;
+          return yield* openPublicShare({
+            shareLinks,
+            analytics: Option.some(analytics),
+            caller,
+            userAgent: request.headers["user-agent"],
+          });
+        }),
       )
       .handle("pdf", ({ query }) =>
         Effect.flatMap(RequestCaller, (caller) =>
