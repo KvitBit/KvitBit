@@ -1,8 +1,9 @@
-import { beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Order from "effect/Order";
 import * as Str from "effect/String";
+import { installExpoFileSystemStandIn } from "../../testing/expo-modules-stand-in";
 import { onCaptureSessionActivate } from "./capture-session";
 
 // An in-memory stand-in for expo-file-system's object API. Paths are percent-encoded
@@ -120,11 +121,11 @@ class FakeFile extends FakeNode {
   }
 }
 
-mock.module("expo-file-system", () => ({
+installExpoFileSystemStandIn({
   Directory: FakeDirectory,
   File: FakeFile,
   Paths: { document: new FakeDirectory(DOCUMENT) },
-}));
+});
 
 const { collectReceiptFiles, removeReceiptBytes, saveReceiptBytes, validReceiptRef } = await import(
   "./receipt-files"

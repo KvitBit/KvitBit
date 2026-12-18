@@ -53,23 +53,11 @@ const decodeListItem = (raw: TemplateView): ReadonlyArray<TemplateViewData> => {
 };
 
 function TemplateBadge({ template }: { readonly template: TemplateViewData }) {
-  const { t, local } = useI18n();
+  const { t } = useI18n();
   if (template.archived) return <Badge label={t("enum.badge.archived")} tone="neutral" />;
   const state = scheduleStateOf(template.schedule);
   if (state === "none") {
-    return (
-      <Badge
-        label={local({
-          cs: "Šablona",
-          en: "Template",
-          pl: "Szablon",
-          sk: "Šablóna",
-          uk: "Шаблон",
-          vi: "Mẫu",
-        })}
-        tone="draft"
-      />
-    );
+    return <Badge label={t("mobile.templates.template")} tone="draft" />;
   }
   return <Badge label={t(`enum.scheduleState.${state}`)} tone={scheduleTone(state)} />;
 }
@@ -149,7 +137,7 @@ function TemplateListResults(props: {
 
 export function TemplatesListScreen() {
   const { workspace } = useWorkspace();
-  const { t, local } = useI18n();
+  const { t } = useI18n();
   const [filter, setFilter] = useState<TemplateFilter>("all");
 
   const remote = useScopedStoreRemote({
@@ -179,17 +167,10 @@ export function TemplatesListScreen() {
       { value: "paused", label: t("enum.scheduleState.paused") },
       {
         value: "one_off",
-        label: local({
-          cs: "Jednorázové",
-          en: "One-off",
-          pl: "Jednorazowe",
-          sk: "Jednorazové",
-          uk: "Разові",
-          vi: "Một lần",
-        }),
+        label: t("mobile.templates.oneOff"),
       },
     ],
-    [local, t],
+    [t],
   );
 
   return (

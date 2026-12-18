@@ -1,14 +1,13 @@
+import type { WorkspaceId } from "@kvitbit/domain/contract";
 import { canManageWebhooks, type SettingsSection } from "@kvitbit/ui-port/view-models";
 import { router } from "expo-router";
+import type { ReactNode } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { hrefOf, navigate } from "../../navigation/routes";
 import { useSession } from "../../session/session-provider";
 import { Badge, EmptyState, Screen } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
-import { ImportWizard } from "../imports/import-wizard";
-import { WebhooksPanel } from "../notifications/webhooks";
-import { WorkspaceNotifications } from "../notifications/workspace-notifications";
 import { AboutSection } from "./about-section";
 import { AddressBooksSection } from "./address-books-section";
 import { ApiKeysSection } from "./api-keys-section";
@@ -28,36 +27,34 @@ import { parseSettingsSection, sectionTitleKey } from "./workspace-data";
 
 /** A deep link to a section that has no mobile screen yet (`WEB_ONLY_SETTINGS`). */
 function WebOnlySection() {
-  const { local } = useI18n();
+  const { t } = useI18n();
   const { origin } = useSession();
   const { workspace } = useWorkspace();
   const path = hrefOf({ _tag: "Settings", ws: workspace.slug, section: "taxProfile" });
   return (
     <EmptyState
       action={{
-        label: local({
-          cs: "Otevřít ve webové aplikaci",
-          en: "Open in web app",
-          pl: "Otwórz w aplikacji internetowej",
-          sk: "Otvoriť vo webovej aplikácii",
-          uk: "Відкрити у вебзастосунку",
-          vi: "Mở trong ứng dụng web",
-        }),
+        label: t("mobile.settings.openInWebApp"),
         onPress: () => router.push(new URL(path, origin).href),
       }}
-      title={local({
-        cs: "Tuto sekci zatím upravíte jen na webu",
-        en: "This section can only be edited on the web for now",
-        pl: "Tę sekcję można na razie edytować tylko w przeglądarce",
-        sk: "Túto sekciu zatiaľ upravíte len na webe",
-        uk: "Цей розділ поки що можна редагувати лише у вебверсії",
-        vi: "Hiện mục này chỉ có thể chỉnh sửa trên web",
-      })}
+      title={t("mobile.settings.thisSectionCanOnlyBe")}
     />
   );
 }
 
-const renderSection = (section: SettingsSection) => {
+export interface SettingsExternalPanels {
+  readonly notifications?: ReactNode;
+  readonly webhooks?: (workspaceId: WorkspaceId) => ReactNode;
+  readonly importData?: ReactNode;
+  readonly dataExport?: (workspaceId: WorkspaceId) => ReactNode;
+  readonly deleteAccount?: ReactNode;
+}
+
+const renderSection = (
+  section: SettingsSection,
+  workspaceId: WorkspaceId,
+  panels?: SettingsExternalPanels,
+) => {
   switch (section) {
     case "issuingEntity":
       return <IssuingEntitySection />;
@@ -80,15 +77,20 @@ const renderSection = (section: SettingsSection) => {
     case "apiKeys":
       return <ApiKeysSection />;
     case "notifications":
-      return <WorkspaceNotifications />;
+      return panels?.notifications ?? null;
     case "connectedApps":
       return <ConnectedAppsSection />;
     case "addressBooks":
       return <AddressBooksSection />;
     case "importData":
-      return <ImportWizard />;
+      return panels?.importData ?? null;
     case "dangerZone":
-      return <DangerZoneSection />;
+      return (
+        <DangerZoneSection
+          dataExport={panels?.dataExport?.(workspaceId)}
+          deleteAccount={panels?.deleteAccount}
+        />
+      );
     case "about":
       return <AboutSection />;
   }
@@ -116,15 +118,18 @@ export function SettingsIndexScreen() {
 }
 
 /** Dispatcher for `/w/[ws]/settings/[section]`. */
-export function SettingsScreen(props: { readonly sectionParam: string | undefined }) {
+export function SettingsScreen(props: {
+  readonly sectionParam: string | undefined;
+  readonly panels?: SettingsExternalPanels;
+}) {
   const { workspace } = useWorkspace();
-  const { t, local } = useI18n();
+  const { t } = useI18n();
   const section = parseSettingsSection(props.sectionParam);
 
   if (props.sectionParam === "webhooks" && canManageWebhooks(workspace.role)) {
     return (
       <Screen title={t("workspace.webhooks.title")} back>
-        <WebhooksPanel workspaceId={workspace.id} />
+        {props.panels?.webhooks?.(workspace.id) ?? null}
       </Screen>
     );
   }
@@ -136,14 +141,7 @@ export function SettingsScreen(props: { readonly sectionParam: string | undefine
         back={() => navigate({ _tag: "More", ws: workspace.slug }, { replace: true })}
       >
         <EmptyState
-          title={local({
-            cs: "Sekce nastavení nenalezena",
-            en: "Settings section not found",
-            pl: "Nie znaleziono sekcji ustawień",
-            sk: "Sekcia nastavení sa nenašla",
-            uk: "Розділ налаштувань не знайдено",
-            vi: "Không tìm thấy mục cài đặt",
-          })}
+          title={t("mobile.settings.settingsSectionNotFound")}
           action={{
             label: t("common.action.back"),
             onPress: () => navigate({ _tag: "More", ws: workspace.slug }, { replace: true }),
@@ -155,7 +153,7 @@ export function SettingsScreen(props: { readonly sectionParam: string | undefine
 
   return (
     <Screen title={t(sectionTitleKey(section))} back>
-      {renderSection(section)}
+      {renderSection(section, workspace.id, props.panels)}
     </Screen>
   );
 }

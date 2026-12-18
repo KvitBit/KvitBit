@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import type { PushDeviceView } from "@kvitbit/api-contract";
 import { PushDeviceId } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
@@ -8,14 +8,14 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { ApiProvider } from "../../runtime/api-provider-view";
 import { clientRoot, waitForRender } from "../../testing/client-root";
-import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
+import { installExpoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { TestProviders } from "../../testing/providers";
-import type { NativePush, PushPermission } from "./native-push";
-import type { usePushEnrollment } from "./push-enrollment-context";
+import type { NativePush, PushPermission } from "../shared/native-push";
+import type { usePushEnrollment } from "../shared/push-enrollment-context";
 import { PushEnrollmentProvider } from "./push-enrollment-provider";
 import type { usePushDevices } from "./use-push-devices";
 
-mock.module("expo-router", () => expoRouterStandIn());
+installExpoRouterStandIn();
 
 const { PushDevicesProbe, PushEnrollmentProbe } = await import("../../testing/notification-probes");
 type Devices = ReturnType<typeof usePushDevices>;

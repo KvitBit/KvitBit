@@ -15,7 +15,7 @@ interface DocumentProps {
 
 export function DetailParties({
   doc,
-  i18n: { t, local },
+  i18n: { t },
   contact,
 }: DocumentProps & { readonly contact: ContactSnapshotView }) {
   const issuer = parseIssuerSnapshot(doc.issuer);
@@ -23,14 +23,7 @@ export function DetailParties({
     <Section title={t("documents.editor.section.parties")}>
       <Card>
         <Text variant="labelMedium" color="onSurfaceVariant">
-          {local({
-            cs: "Dodavatel",
-            en: "Issuer",
-            pl: "Sprzedawca",
-            sk: "Dodávateľ",
-            uk: "Постачальник",
-            vi: "Bên bán",
-          })}
+          {t("mobile.documents.issuer")}
         </Text>
         <Text variant="titleSmall">{issuer.name}</Text>
         <PartyAddressAndTaxIds party={issuer} />

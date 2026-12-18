@@ -174,17 +174,10 @@ function BankAccountChoice({ draft, setDraft, isLocked, bankAccounts }: BankAcco
   );
 }
 
-function savedValueChoice(local: ReturnType<typeof useI18n>["local"]) {
+function savedValueChoice(t: ReturnType<typeof useI18n>["t"]) {
   return {
     value: "keep" as const,
-    label: local({
-      cs: "Ponechat uložené",
-      en: "Keep saved value",
-      pl: "Zachowaj zapisaną wartość",
-      sk: "Ponechať uloženú hodnotu",
-      uk: "Залишити збережене значення",
-      vi: "Giữ giá trị đã lưu",
-    }),
+    label: t("mobile.documents.keepSavedValue"),
   };
 }
 
@@ -234,13 +227,13 @@ function SeriesChoice({
   readonly seriesList: EditorReferences["seriesList"];
   readonly hasSavedTerms: boolean;
 }) {
-  const { t, local } = useI18n();
+  const { t } = useI18n();
   const kindSeries = matchingSeries(seriesList, draft.kind);
   if (kindSeries.length === 0) return null;
   const selectedSeries = Option.getOrNull(
     Arr.findFirst(kindSeries, (series) => series.id === draft.seriesId),
   );
-  const keepSaved = savedValueChoice(local);
+  const keepSaved = savedValueChoice(t);
   return (
     <>
       <SegmentedChoice
@@ -270,8 +263,8 @@ function SavedTermsFields({
   hasSavedTerms,
   showVat,
 }: EditorDraftFields & { readonly hasSavedTerms: boolean; readonly showVat: boolean }) {
-  const { t, local } = useI18n();
-  const keepSaved = savedValueChoice(local);
+  const { t } = useI18n();
+  const keepSaved = savedValueChoice(t);
   const keepSavedLanguage = () => {
     if (!isLocked) setDraft({ ...draft, language: null });
   };
@@ -309,7 +302,7 @@ function VatPricingBasis({
   isLocked,
   hasSavedTerms,
 }: EditorDraftFields & { readonly hasSavedTerms: boolean }) {
-  const { t, local } = useI18n();
+  const { t } = useI18n();
   if (hasSavedTerms) {
     return (
       <SwitchRow
@@ -320,7 +313,7 @@ function VatPricingBasis({
       />
     );
   }
-  const keepSaved = savedValueChoice(local);
+  const keepSaved = savedValueChoice(t);
   return (
     <SegmentedChoice
       label={t("documents.editor.pricesIncludeVat")}
@@ -335,25 +328,11 @@ function VatPricingBasis({
         keepSaved,
         {
           value: "inclusive",
-          label: local({
-            cs: "S DPH",
-            en: "Including VAT",
-            pl: "Z VAT",
-            sk: "S DPH",
-            uk: "З ПДВ",
-            vi: "Đã gồm thuế GTGT",
-          }),
+          label: t("mobile.documents.includingVat"),
         },
         {
           value: "exclusive",
-          label: local({
-            cs: "Bez DPH",
-            en: "Excluding VAT",
-            pl: "Bez VAT",
-            sk: "Bez DPH",
-            uk: "Без ПДВ",
-            vi: "Chưa gồm thuế GTGT",
-          }),
+          label: t("mobile.documents.excludingVat"),
         },
       ]}
       onChange={(basis) => {

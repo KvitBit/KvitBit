@@ -24,7 +24,7 @@ import {
   useOverlay,
 } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
-import { forkFeatureEffect } from "../ui-effect";
+import { forkFeatureEffect } from "../shared/ui-effect";
 import { canRevokeConnectedApp } from "./permissions";
 import { type FormErrorState, formErrorFrom, noFormError } from "./settings-feedback";
 

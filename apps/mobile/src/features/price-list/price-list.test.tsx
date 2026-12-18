@@ -1,4 +1,4 @@
-import { describe, expect, mock, spyOn, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import {
   CurrencyCode,
   PriceListItemId,
@@ -21,7 +21,7 @@ import { ApiProvider } from "../../runtime/api-provider-view";
 import { ApiContext } from "../../runtime/api-runtime";
 import { SessionProvider } from "../../session/session-provider";
 import { clientRoot, waitForRender } from "../../testing/client-root";
-import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
+import { installExpoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { recordedOverlay } from "../../testing/recorded-overlay";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
 import { PendingRecordRow } from "../shared/pending-records";
@@ -38,7 +38,7 @@ import {
   validatePriceListForm,
 } from "./model";
 
-mock.module("expo-router", () => expoRouterStandIn());
+installExpoRouterStandIn();
 
 const { allText, findAll, hostTree } = await import("../../testing/element-tree");
 const { TestProviders } = await import("../../testing/providers");

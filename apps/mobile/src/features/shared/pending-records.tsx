@@ -5,9 +5,9 @@ import * as Effect from "effect/Effect";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { useApi } from "../../runtime/api-runtime";
-import { requestIntentReconciliationCopy } from "../../runtime/request-intent";
+import { requestIntentReconciliationKey } from "../../runtime/request-intent";
 import { Button, Card, ListRow, useOverlay } from "../../ui";
-import { runFeatureEffect } from "../ui-effect";
+import { runFeatureEffect } from "./ui-effect";
 import type { PendingRecord } from "./use-pending-records";
 
 export function PendingRow({
@@ -77,13 +77,13 @@ export function PendingRecordRow({
   readonly title: string;
   readonly onOpen?: (() => void) | undefined;
 }) {
-  const { t, local } = useI18n();
+  const { t } = useI18n();
   const resolve = useResolution(record.head);
   const state = record.head.state._tag;
   const labels = {
     Stale: t("common.state.updatedElsewhere"),
     Blocked: t("common.state.saveFailed"),
-    Unconfirmed: local(requestIntentReconciliationCopy),
+    Unconfirmed: t(requestIntentReconciliationKey),
     NeedsSignIn: t("common.action.signIn"),
     InFlight: t("common.state.sending"),
     Queued: t("common.state.waitingToSync"),

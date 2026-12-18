@@ -1,15 +1,15 @@
-import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import * as Arr from "effect/Array";
 import type { ReactElement } from "react";
 import { Keyboard } from "react-native";
 import { SafeAreaInsetsContext } from "react-native-safe-area-context";
 import { findAll, hostTree } from "../testing/element-tree";
-import { expoRouterStandIn } from "../testing/expo-router-stand-in";
+import { installExpoRouterStandIn } from "../testing/expo-router-stand-in";
 import { TestProviders } from "../testing/providers";
 import { NO_TAB_BAR, TabBarClearance, type TabBarMetrics } from "./tab-bar-clearance";
 import { Text } from "./text";
 
-mock.module("expo-router", () => expoRouterStandIn());
+installExpoRouterStandIn();
 
 const { Screen } = await import("./screen");
 

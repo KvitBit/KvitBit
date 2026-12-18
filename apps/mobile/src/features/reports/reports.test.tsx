@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import {
   CurrencyCode,
   DocumentId,
@@ -29,11 +29,12 @@ import { backButtonsAt } from "../../testing/back-buttons";
 import { clientRoot, waitForRender } from "../../testing/client-root";
 import { allText, hostTree } from "../../testing/element-tree";
 import { eventually } from "../../testing/eventually";
-import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
+import { expoRouterStandIn, installExpoRouterStandIn } from "../../testing/expo-router-stand-in";
+import { testAsyncStorage } from "../../testing/key-value-storage-stand-in";
 import { TestProviders } from "../../testing/providers";
 import { recordedOverlay } from "../../testing/recorded-overlay";
+import { installUiShim, restoreRealUi } from "../../testing/ui-stand-in";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
-import { uiShim } from "../documents/test-ui-shim";
 import { DataExportCard } from "./data-export";
 import {
   buildReportExportRequest,
@@ -48,7 +49,7 @@ import {
 const transferFake = fakeTransfer();
 const EXPORT_ID = "01937c7a-0000-7000-8000-000000000901";
 
-mock.module("expo-router", () => ({
+installExpoRouterStandIn(() => ({
   ...expoRouterStandIn(),
   router: {
     back: () => undefined,
@@ -57,7 +58,6 @@ mock.module("expo-router", () => ({
     replace: () => undefined,
   },
 }));
-const realUi = { ...(await import("../../ui")) };
 installFakeTransfer(transferFake);
 
 const { ReportsScreen } = await import("./reports-screen");
@@ -282,7 +282,7 @@ describe("reports screen and API/export integration", () => {
   });
 
   beforeAll(() => {
-    mock.module("../../ui", () => uiShim);
+    installUiShim();
     server = Bun.serve({
       port: 0,
       fetch: (req) => {
@@ -378,7 +378,7 @@ describe("reports screen and API/export integration", () => {
   });
 
   afterAll(() => {
-    mock.module("../../ui", () => realUi);
+    restoreRealUi();
     server.stop(true);
   });
 
@@ -666,13 +666,11 @@ describe("reports screen and API/export integration", () => {
       filename: "kvitbit-export.zip",
       contentType: "application/zip",
     });
-    const AsyncStorage = (await import("@react-native-async-storage/async-storage")).default;
-    expect(await AsyncStorage.getItem(`kvitbit.report-export.${WS_ID}`)).toBeNull();
+    expect(await testAsyncStorage.getItem(`kvitbit.report-export.${WS_ID}`)).toBeNull();
   });
 
   test("restores a pending export on return and stops polling on unmount", async () => {
-    const AsyncStorage = (await import("@react-native-async-storage/async-storage")).default;
-    await AsyncStorage.setItem(`kvitbit.report-export.${WS_ID}`, EXPORT_ID);
+    await testAsyncStorage.setItem(`kvitbit.report-export.${WS_ID}`, EXPORT_ID);
     exportCalls.polls = 0;
     exportCalls.readyAfter = Number.POSITIVE_INFINITY;
     const text = () => root.container().textContent ?? "";
@@ -687,7 +685,7 @@ describe("reports screen and API/export integration", () => {
     const pollsAtLeave = exportCalls.polls;
     await Effect.runPromise(Effect.sleep("2500 millis"));
     expect(exportCalls.polls).toBe(pollsAtLeave);
-    expect(await AsyncStorage.getItem(`kvitbit.report-export.${WS_ID}`)).toBe(EXPORT_ID);
-    await AsyncStorage.removeItem(`kvitbit.report-export.${WS_ID}`);
+    expect(await testAsyncStorage.getItem(`kvitbit.report-export.${WS_ID}`)).toBe(EXPORT_ID);
+    await testAsyncStorage.removeItem(`kvitbit.report-export.${WS_ID}`);
   });
 });

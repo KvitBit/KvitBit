@@ -13,6 +13,7 @@ import {
   UiError,
   uuidV7,
 } from "@kvitbit/ui-port/api";
+import { canWriteWorkspace } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Clock from "effect/Clock";
@@ -29,8 +30,7 @@ import { recordCaptureActivity } from "../../platform/capture/capture-session";
 import type { CaptureStorage } from "../../platform/capture/capture-storage-port";
 import type { SavedFile, TransferResult, UploadRequest } from "../../platform/transfer";
 import { fromMobilePromise, requestKeyReplayWindowOpen } from "../../runtime/request-intent";
-import { canWriteWorkspace } from "../dashboard/model";
-import { runFeatureEffect, runFeatureSync } from "../ui-effect";
+import { runFeatureEffect, runFeatureSync } from "../shared/ui-effect";
 import {
   type CaptureFailure,
   type CaptureFields,

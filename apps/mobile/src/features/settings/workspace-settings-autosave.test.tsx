@@ -19,11 +19,10 @@ import { clientRoot, waitForRender } from "../../testing/client-root";
 import { eventually } from "../../testing/eventually";
 import { lookupResponse } from "../../testing/lookups";
 import { TestProviders } from "../../testing/providers";
+import { installUiShim, restoreRealUi } from "../../testing/ui-stand-in";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
-import { uiShim } from "../documents/test-ui-shim";
 import { useWorkspaceSettingsAutosave } from "./workspace-settings-save";
 
-const realUi = { ...(await import("../../ui")) };
 const { DocumentDefaultsSection } = await import("./document-defaults-section");
 const { IssuingEntitySection } = await import("./issuing-entity-section");
 const { RemindersSection } = await import("./reminders-section");
@@ -179,7 +178,7 @@ describe("Workspace settings autosave sections", () => {
   let nextPatchStatus: number | null = null;
 
   beforeAll(() => {
-    mock.module("../../ui", () => uiShim);
+    installUiShim();
     server = Bun.serve({
       port: 0,
       fetch: async (req) => {
@@ -226,7 +225,7 @@ describe("Workspace settings autosave sections", () => {
 
   afterAll(() => {
     server.stop(true);
-    mock.module("../../ui", () => realUi);
+    restoreRealUi();
   });
 
   const renderInWorkspace = (node: React.ReactElement, role: Role = "owner") =>

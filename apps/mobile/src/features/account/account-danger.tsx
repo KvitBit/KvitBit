@@ -15,8 +15,8 @@ import {
   Text,
   TextField,
 } from "../../ui";
-import type { AuthClient } from "../auth/auth-port";
-import { useAuthClient } from "../auth/use-auth-client";
+import type { AuthClient } from "../shared/auth-port";
+import { useAuthClient } from "../shared/use-auth-client";
 import { useAccountDanger, useAccountFeedback, type useAccountForms } from "./account-forms";
 
 export function AccountDanger({

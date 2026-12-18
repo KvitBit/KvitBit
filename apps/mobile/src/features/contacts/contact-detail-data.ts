@@ -5,9 +5,10 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { useCallback, useMemo } from "react";
 import { useRemote, useScopedStoreRemote } from "../../runtime/api-runtime";
-import { parseDocumentSummaries, pragueToday } from "../dashboard/model";
-import { usePagedFeed } from "../dashboard/paged-feed";
-import { decodeReportView } from "../reports/model";
+import { pragueTodayIsoDate as pragueToday } from "../shared/dates";
+import { parseDocumentSummaries } from "../shared/document-codecs";
+import { usePagedFeed } from "../shared/paged-feed";
+import { decodeReportView } from "../shared/report-codecs";
 import { loadSupplierExpenses } from "./expense-history";
 import { canEditContact, parseContactView, summarizeContactReceivables } from "./model";
 

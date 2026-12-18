@@ -8,9 +8,9 @@ import { useI18n } from "../../i18n/i18n-provider";
 import { safeReturnTo } from "../../navigation/return-to";
 import { navigate } from "../../navigation/routes";
 import { Banner, Button, Card, Icon, Screen, Text, useOverlay } from "../../ui";
-import { runFeatureCallback, runFeatureEffect } from "../ui-effect";
-import type { AuthClient, AuthResult } from "./auth-port";
-import { useAuthClient } from "./use-auth-client";
+import type { AuthClient, AuthResult } from "../shared/auth-port";
+import { runFeatureCallback, runFeatureEffect } from "../shared/ui-effect";
+import { useAuthClient } from "../shared/use-auth-client";
 
 const RESEND_COOLDOWN_SECONDS = 60;
 

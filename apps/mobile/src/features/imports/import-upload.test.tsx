@@ -1,15 +1,15 @@
-import { expect, mock, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { WorkspaceId, WorkspaceSlug, type WorkspaceSummary } from "@kvitbit/domain/contract";
 import type { ImportInspection } from "@kvitbit/ui-port/view-models";
 import type { ReactElement } from "react";
 import { SafeAreaInsetsContext } from "react-native-safe-area-context";
 import { ApiProvider } from "../../runtime/api-provider-view";
 import { find, findAll, hostTree } from "../../testing/element-tree";
-import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
+import { installExpoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { TestProviders } from "../../testing/providers";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
 
-mock.module("expo-router", expoRouterStandIn);
+installExpoRouterStandIn();
 
 const { ImportLossyDialog } = await import("./import-upload");
 const { useImportWizard } = await import("./use-import");

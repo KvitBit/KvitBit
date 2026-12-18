@@ -12,7 +12,6 @@ import {
   CurrencyCode,
   type DocumentAddress,
   type DocumentKind,
-  type DocumentSummary,
   IsoDate,
   type IssuerSnapshot,
   type LineView,
@@ -28,7 +27,6 @@ import {
   type VatTreatment,
   type WorkspaceView,
 } from "@kvitbit/domain/contract";
-import { BUSINESS_TIME_ZONE } from "@kvitbit/ui-port/format";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as DateTime from "effect/DateTime";
@@ -36,18 +34,16 @@ import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
+import { pragueTodayIsoDate } from "../shared/dates";
+import {
+  type DocumentSummaryView,
+  parseDecimalInput,
+  parseDocumentSummary,
+} from "../shared/document-codecs";
+
+export { type DocumentSummaryView, parseDecimalInput, parseDocumentSummary };
 
 // --- Decimal & address helpers ------------------------------------------------------------------
-
-/** Parses user-typed decimal text (accepts `.` or `,`, ignores spaces). */
-export const parseDecimalInput = (raw: string): BigDecimal.BigDecimal | null => {
-  const normalized = Str.replace(",", ".")(Str.replace(/\s+/g, "")(raw));
-  if (normalized === "" || normalized === "-" || normalized === "." || normalized === "-.") {
-    return null;
-  }
-  const parsed = BigDecimal.fromString(normalized);
-  return Option.isSome(parsed) ? parsed.value : null;
-};
 
 /** Formats a BigDecimal or numeric input into a plain editable string without scientific notation. */
 export const decimalToInputString = (value: BigDecimal.BigDecimal | string | number): string => {
@@ -79,9 +75,6 @@ export const formatAddress = (address: AddressView): string => {
 };
 
 // --- Concrete view projections ------------------------------------------------------------------
-
-export type DocumentSummaryView = DocumentSummary;
-export const parseDocumentSummary = (raw: DocumentSummary): DocumentSummaryView => raw;
 
 export type ContactSnapshotView = ContactSnapshot;
 export const parseContactSnapshot = (raw: ContactSnapshot): ContactSnapshotView => raw;
@@ -193,12 +186,7 @@ export const parseWorkspaceDefaults: {
 // --- Europe/Prague date helpers -----------------------------------------------------------------
 
 /** Current calendar date in Europe/Prague (`YYYY-MM-DD`). */
-export const todayIsoPrague = (now?: Date): IsoDate =>
-  (now === undefined ? DateTime.nowUnsafe() : DateTime.makeUnsafe(now)).pipe(
-    DateTime.setZoneNamedUnsafe(BUSINESS_TIME_ZONE),
-    DateTime.formatIsoDate,
-    IsoDate.make,
-  );
+export const todayIsoPrague = (now?: Date): IsoDate => pragueTodayIsoDate(now);
 
 /** Adds `days` calendar days to an ISO date (`YYYY-MM-DD`). */
 export const addDaysIso: {

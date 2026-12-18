@@ -11,7 +11,7 @@ import { navigate } from "../../navigation/routes";
 import { type ApiRunner, useApi, useStoreRemote } from "../../runtime/api-runtime";
 import { useOverlay } from "../../ui";
 import { queueableWrite } from "../shared/queueable-write";
-import { forkFeatureEffect } from "../ui-effect";
+import { forkFeatureEffect } from "../shared/ui-effect";
 import { afterRead, type InboxPage, inboxQuery, mergeInboxPage, routeForItem } from "./model";
 import { useNotifications } from "./notifications-context";
 

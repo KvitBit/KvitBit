@@ -1,4 +1,4 @@
-import { describe, expect, expectTypeOf, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import {
   ContactId,
   CurrencyCode,
@@ -15,19 +15,19 @@ import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import { parseWorkspaceDefaults } from "../features/documents/codecs";
 import { decodeTemplate } from "../features/templates/model";
-import { type LocalCopy, makeI18n } from "./i18n-context";
+import { makeI18n } from "./i18n-context";
 import { localeChoices } from "./locale-choices";
 
 const NEW_LOCALES: ReadonlyArray<Locale> = ["pl", "sk", "uk", "vi"];
 
-const sample: LocalCopy = {
+const expectedSaveCopy = {
   cs: "Uložit",
   en: "Save",
   pl: "Zapisz",
   sk: "Uložiť",
   uk: "Зберегти",
   vi: "Lưu",
-};
+} as const;
 
 const workspaceWithLanguage = (language: Locale) =>
   WorkspaceView.make({
@@ -108,18 +108,6 @@ describe("mobile locales", () => {
     }
   });
 
-  test("LocalCopy rejects copy that omits a Locale", () => {
-    const withoutVi = { cs: "a", en: "a", pl: "a", sk: "a", uk: "a" };
-    expectTypeOf(withoutVi).not.toExtend<LocalCopy>();
-    expectTypeOf(sample).toExtend<LocalCopy>();
-  });
-
-  test("local() picks the copy of every Locale", () => {
-    for (const locale of LOCALES) {
-      expect(makeI18n(locale, () => undefined).local(sample)).toBe(sample[locale]);
-    }
-  });
-
   test("switching locale reports the new Locale and translates catalog copy", () => {
     const seen: Array<Locale> = [];
     const en = makeI18n("en", (next) => seen.push(next));
@@ -128,7 +116,14 @@ describe("mobile locales", () => {
     const saves = Arr.map(LOCALES, (locale) =>
       makeI18n(locale, () => undefined).t("common.action.save"),
     );
-    expect(saves).toEqual([sample.cs, sample.en, sample.pl, sample.sk, sample.uk, sample.vi]);
+    expect(saves).toEqual([
+      expectedSaveCopy.cs,
+      expectedSaveCopy.en,
+      expectedSaveCopy.pl,
+      expectedSaveCopy.sk,
+      expectedSaveCopy.uk,
+      expectedSaveCopy.vi,
+    ]);
   });
 
   test("document defaults keep every Locale and fall back to cs when workspace is missing", () => {

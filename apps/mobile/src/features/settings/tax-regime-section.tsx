@@ -104,7 +104,7 @@ function TaxRegimeHistory({
   taxRegime,
   taxRegimeHistory,
 }: Pick<ParsedWorkspace, "taxRegime" | "taxRegimeHistory">) {
-  const { t, local } = useI18n();
+  const { t } = useI18n();
   return (
     <>
       <Card>
@@ -118,16 +118,7 @@ function TaxRegimeHistory({
         </Text>
       </Card>
 
-      <Section
-        title={local({
-          cs: "Historie daňového režimu",
-          en: "Regime history",
-          pl: "Historia statusu VAT",
-          sk: "História daňového režimu",
-          uk: "Історія податкового режиму",
-          vi: "Lịch sử chế độ thuế",
-        })}
-      >
+      <Section title={t("mobile.settings.regimeHistory")}>
         <Card density="list">
           {taxRegimeHistory.length === 0 ? (
             <ListRow
@@ -142,17 +133,7 @@ function TaxRegimeHistory({
                 subtitle={`${t("settings.taxRegime.effectiveFrom")}: ${period.effectiveFrom}`}
                 badge={
                   idx === taxRegimeHistory.length - 1 ? (
-                    <Badge
-                      label={local({
-                        cs: "Aktuální",
-                        en: "Current",
-                        pl: "Aktualny",
-                        sk: "Aktuálny",
-                        uk: "Поточний",
-                        vi: "Hiện tại",
-                      })}
-                      tone="success"
-                    />
+                    <Badge label={t("mobile.settings.current")} tone="success" />
                   ) : undefined
                 }
               />

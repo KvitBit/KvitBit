@@ -9,6 +9,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { useApi } from "../../runtime/api-runtime";
+import { forkFeatureEffect } from "../shared/ui-effect";
 import {
   type AutosaveAdapterResult,
   autosaveOutcomeFromError,
@@ -16,7 +17,6 @@ import {
   type WriteAdapter,
   whileCurrent,
 } from "../shared/use-autosave";
-import { forkFeatureEffect } from "../ui-effect";
 
 export type Preferences = typeof NotificationPreferences.Type;
 type QuietHours = Preferences["quietHours"];

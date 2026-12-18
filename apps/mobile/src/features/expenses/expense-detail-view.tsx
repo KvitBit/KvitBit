@@ -124,7 +124,7 @@ const settlementTone = (s: ExpenseSettlement): BadgeTone => {
 };
 
 function ExpenseOverview({ detail }: { readonly detail: ExpenseDetailData }) {
-  const { t, locale, local } = useI18n();
+  const { t, locale } = useI18n();
   const totalLabel =
     detail.total !== null && detail.currency !== null
       ? formatMoney(locale, {
@@ -142,14 +142,7 @@ function ExpenseOverview({ detail }: { readonly detail: ExpenseDetailData }) {
         <Text variant="headlineSmall" className="flex-1">
           {detail.supplier?.name ??
             detail.supplierDocumentNumber ??
-            local({
-              cs: "Neúplný náklad",
-              en: "Incomplete expense",
-              pl: "Niekompletny wydatek",
-              sk: "Neúplný náklad",
-              uk: "Неповна витрата",
-              vi: "Chi phí chưa đầy đủ",
-            })}
+            t("mobile.expenses.incompleteExpense")}
         </Text>
         <Badge
           label={t(`enum.expenseStatus.${detail.status}`)}
@@ -170,7 +163,7 @@ function ExpenseOverview({ detail }: { readonly detail: ExpenseDetailData }) {
           tone={settlementTone(detail.payment.settlement)}
         />
         <Badge
-          label={`${local({ cs: "Odpočet DPH", en: "Deductible", pl: "Odliczenie VAT", sk: "Odpočet DPH", uk: "Податковий кредит з ПДВ", vi: "Khấu trừ thuế GTGT" })}: ${deductibilityPercent(detail.deductibility)} %`}
+          label={`${t("mobile.expenses.deductible")}: ${deductibilityPercent(detail.deductibility)} %`}
           tone="neutral"
         />
       </View>

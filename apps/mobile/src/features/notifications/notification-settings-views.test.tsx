@@ -14,15 +14,22 @@ import * as Str from "effect/String";
 import type { ReactElement } from "react";
 import { Switch } from "react-native";
 import { allText, findAll, hostTree } from "../../testing/element-tree";
-import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
+import { installExpoClipboardStandIn } from "../../testing/expo-modules-stand-in";
+import { installExpoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { TestProviders } from "../../testing/providers";
 import { recordedOverlay } from "../../testing/recorded-overlay";
 
-mock.module("expo-router", () => expoRouterStandIn());
+installExpoRouterStandIn();
 const clipboard: string[] = [];
-mock.module("expo-clipboard", () => ({
-  setStringAsync: (value: string) => Effect.runPromise(Effect.sync(() => clipboard.push(value))),
-}));
+installExpoClipboardStandIn({
+  setStringAsync: (value: string) =>
+    Effect.runPromise(
+      Effect.sync(() => {
+        clipboard.push(value);
+        return true;
+      }),
+    ),
+});
 
 const { NotificationTimingView } = await import("./notification-timing");
 const { WorkspaceOverridesView } = await import("./workspace-notifications");

@@ -1,8 +1,13 @@
-import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { bearer } from "@kvitbit/ui-port/api/transport";
 import * as Arr from "effect/Array";
 import * as Redacted from "effect/Redacted";
 import { NativeModules } from "react-native";
+import {
+  installBlobStoreStandIn,
+  installExpoLegacyFileSystemStandIn,
+  installExpoSharingStandIn,
+} from "../../testing/expo-modules-stand-in";
 import { JS_API_VERSION } from "../../updates/app-version";
 
 interface Seen {
@@ -18,7 +23,7 @@ const seen: Array<Seen> = [];
 const written = new Map<string, string>();
 
 // The native adapter's Expo modules cannot load under Bun; the legacy API is stubbed over fetch.
-mock.module("expo-file-system/legacy", () => ({
+installExpoLegacyFileSystemStandIn({
   cacheDirectory: "file:///cache/",
   createUploadTask: () => ({ uploadAsync: () => Promise.resolve(null) }),
   deleteAsync: () => Promise.resolve(),
@@ -53,11 +58,11 @@ mock.module("expo-file-system/legacy", () => ({
     written.set(uri, content);
     return Promise.resolve();
   },
-}));
-mock.module("expo-sharing", () => ({ shareAsync: () => Promise.resolve() }));
-mock.module("../capture/blob-store", () => ({
+});
+installExpoSharingStandIn({ shareAsync: () => Promise.resolve() });
+installBlobStoreStandIn({
   blobOf: () => Promise.resolve(new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47])])),
-}));
+});
 
 // The query keeps other files' fake-Transfer mock of "./transfer" off this import.
 const nativeSpecifier: string = "./transfer.ts?native";

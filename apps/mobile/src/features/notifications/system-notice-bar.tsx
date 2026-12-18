@@ -3,7 +3,6 @@
  * by `systemNoticeKey`, so a changed text shows again.
  */
 
-import type { Localized } from "@kvitbit/domain/contract";
 import type { BackfillStatus, SyncStatus } from "@kvitbit/ui-port/local";
 import {
   systemNoticeKey,
@@ -14,6 +13,7 @@ import * as Arr from "effect/Array";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { View } from "react-native";
 import { SafeAreaInsetsContext, useSafeAreaInsets } from "react-native-safe-area-context";
+import type { I18n } from "../../i18n/i18n-context";
 import { useI18n } from "../../i18n/i18n-provider";
 import { useApi } from "../../runtime/api-runtime";
 import { Banner } from "../../ui";
@@ -82,11 +82,11 @@ export function SystemNoticeFrameView(props: {
   readonly onDismiss: (key: string) => void;
   readonly children: ReactNode;
 }) {
-  const { local } = useI18n();
+  const { t } = useI18n();
   const insets = useSafeAreaInsets();
   const windowInsets = useWindowInsets();
   const inner = useMemo(() => ({ ...insets, top: 0 }), [insets]);
-  const backfillMessage = backfillText(props.backfill, local);
+  const backfillMessage = backfillText(props.backfill, t);
   const hasNotices = props.notices.length > 0 || backfillMessage !== null;
   return (
     <View className="flex-1 bg-surface">
@@ -116,42 +116,14 @@ export function SystemNoticeFrameView(props: {
   );
 }
 
-const backfillText = (
-  status: BackfillStatus | undefined,
-  resolve: (copy: Localized<string>) => string,
-): string | null => {
+const backfillText = (status: BackfillStatus | undefined, t: I18n["t"]): string | null => {
   if (status === undefined || status === "incomplete" || status === "complete") return null;
-  return resolve(backfillCopy(status));
-};
-
-const backfillCopy = (status: Exclude<BackfillStatus, "incomplete" | "complete">) => {
   switch (status) {
     case "interrupted":
-      return {
-        cs: "Načítání offline dat bylo přerušeno. Starší záznamy nemusí být dostupné.",
-        en: "Offline data loading was interrupted. Older records may be unavailable.",
-        pl: "Pobieranie danych offline zostało przerwane. Starsze rekordy mogą być niedostępne.",
-        sk: "Načítanie offline údajov bolo prerušené. Staršie záznamy nemusia byť dostupné.",
-        uk: "Завантаження офлайн-даних перервано. Старіші записи можуть бути недоступні.",
-        vi: "Tải dữ liệu ngoại tuyến đã bị gián đoạn. Có thể không mở được các bản ghi cũ.",
-      };
+      return t("mobile.sync.backfillInterrupted");
     case "quota":
-      return {
-        cs: "Offline data nejsou úplná, protože v zařízení došlo místo.",
-        en: "Offline data is incomplete because device storage is full.",
-        pl: "Dane offline są niekompletne, ponieważ zabrakło miejsca na urządzeniu.",
-        sk: "Offline údaje nie sú úplné, pretože v zariadení došlo miesto.",
-        uk: "Офлайн-дані неповні, бо на пристрої закінчилося місце.",
-        vi: "Dữ liệu ngoại tuyến chưa đầy đủ vì thiết bị đã hết dung lượng.",
-      };
+      return t("mobile.sync.backfillQuota");
     case "denied":
-      return {
-        cs: "Offline data nejsou úplná, protože se změnil přístup k pracovnímu prostoru.",
-        en: "Offline data is incomplete because workspace access changed.",
-        pl: "Dane offline są niekompletne, ponieważ zmienił się dostęp do obszaru roboczego.",
-        sk: "Offline údaje nie sú úplné, pretože sa zmenil prístup k pracovnému priestoru.",
-        uk: "Офлайн-дані неповні, бо змінився доступ до робочого простору.",
-        vi: "Dữ liệu ngoại tuyến chưa đầy đủ vì quyền truy cập không gian làm việc đã thay đổi.",
-      };
+      return t("mobile.sync.backfillDenied");
   }
 };

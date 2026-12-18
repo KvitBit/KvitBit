@@ -7,6 +7,7 @@ import { documents } from "./uk/documents";
 import { enums } from "./uk/enums";
 import { errors } from "./uk/errors";
 import { issues } from "./uk/issues";
+import { mobile } from "./uk/mobile";
 import { notifications } from "./uk/notifications";
 import { publicScreens } from "./uk/public";
 import { records } from "./uk/records";
@@ -27,4 +28,5 @@ export const uk = {
   ...settings,
   ...taxProfile,
   ...notifications,
+  ...mobile,
 } as const satisfies LocaleSection<"uk", EnCatalog>;

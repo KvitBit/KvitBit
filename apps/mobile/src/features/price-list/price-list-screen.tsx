@@ -3,6 +3,7 @@ import { type FieldIssue, issuesAt, partitionIssues, Remote } from "@kvitbit/ui-
 import { formatMoney } from "@kvitbit/ui-port/format";
 import { enumKey } from "@kvitbit/ui-port/i18n";
 import type { AutosaveInput } from "@kvitbit/ui-port/view-models";
+import { canWriteWorkspace } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Str from "effect/String";
 import { Archive, Pencil, Plus, Tag, X } from "lucide-react-native";
@@ -32,10 +33,9 @@ import {
   useWindowSizeClass,
 } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
-import { canWriteWorkspace } from "../dashboard/model";
-import { requestOwner } from "../request-owner";
 import { AutosaveStatus } from "../shared/autosave-status";
 import { PendingRecordRow } from "../shared/pending-records";
+import { requestOwner } from "../shared/request-owner";
 import type { UseAutosaveResult } from "../shared/use-autosave";
 import {
   type PriceListFormErrorCode,
@@ -67,43 +67,22 @@ interface PriceListEditorProps {
 }
 
 const clientErrorMessage = (
-  local: ReturnType<typeof useI18n>["local"],
+  t: ReturnType<typeof useI18n>["t"],
   code: PriceListFormErrorCode | undefined,
 ): string | null => {
   if (code === undefined) return null;
   switch (code) {
     case "name_required":
-      return local({
-        cs: "Zadejte název položky.",
-        en: "Enter an item name.",
-        pl: "Wpisz nazwę pozycji.",
-        sk: "Zadajte názov položky.",
-        uk: "Введіть назву позиції.",
-        vi: "Nhập tên mục.",
-      });
+      return t("mobile.priceList.enterAnItemName");
     case "price_invalid":
-      return local({
-        cs: "Zadejte platnou cenu (např. 1500 nebo 49.90).",
-        en: "Enter a valid unit price (e.g. 1500 or 49.90).",
-        pl: "Wpisz prawidłową cenę jednostkową (np. 1500 lub 49.90).",
-        sk: "Zadajte platnú cenu za jednotku (napr. 1500 alebo 49.90).",
-        uk: "Введіть коректну ціну за одиницю (наприклад, 1500 або 49.90).",
-        vi: "Nhập đơn giá hợp lệ (ví dụ: 1500 hoặc 49.90).",
-      });
+      return t("mobile.priceList.enterAValidUnitPrice");
     case "currency_invalid":
-      return local({
-        cs: "Vyberte platnou měnu.",
-        en: "Select a valid currency.",
-        pl: "Wybierz prawidłową walutę.",
-        sk: "Vyberte platnú menu.",
-        uk: "Виберіть коректну валюту.",
-        vi: "Chọn loại tiền tệ hợp lệ.",
-      });
+      return t("mobile.priceList.selectAValidCurrency");
   }
 };
 
 function PriceListEditor(props: PriceListEditorProps) {
-  const { t, text, local } = useI18n();
+  const { t, text } = useI18n();
   const { form, onChangeForm } = props;
 
   const ownedPaths = useMemo(
@@ -119,7 +98,7 @@ function PriceListEditor(props: PriceListEditorProps) {
   );
 
   const fieldError = (path: ReadonlyArray<string>): string | null => {
-    const localMsg = clientErrorMessage(local, props.clientErrors[Arr.join(path, ".")]);
+    const localMsg = clientErrorMessage(t, props.clientErrors[Arr.join(path, ".")]);
     if (localMsg !== null) return localMsg;
     const server = issuesAt(props.serverIssues, path)[0];
     return server !== undefined ? text(server.text) : null;

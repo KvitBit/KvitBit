@@ -11,11 +11,11 @@ import { navigate } from "../../navigation/routes";
 import { type ApiRunner, useApi } from "../../runtime/api-runtime";
 import {
   isRequestIntentExpired,
-  requestIntentReconciliationCopy,
+  requestIntentReconciliationKey,
 } from "../../runtime/request-intent";
 import { useSession } from "../../session/session-provider";
 import { lastWorkspace } from "../../workspace/last-workspace";
-import { forkFeatureEffect, runFeatureCallback } from "../ui-effect";
+import { forkFeatureEffect, runFeatureCallback } from "../shared/ui-effect";
 import { onboardingInput } from "./onboarding-input";
 import {
   type OnboardingFormFields,
@@ -248,7 +248,7 @@ function useOnboardingSubmit(input: {
   readonly setErrorBanner: (message: string | null) => void;
 }) {
   const { api, userId, fields, wizard, requireName, setErrorBanner } = input;
-  const { text, local } = useI18n();
+  const { t, text } = useI18n();
   const [busy, setBusy] = useState(false);
 
   const create = Effect.fn("onboarding-screen.handleCreate")(function* () {
@@ -267,7 +267,7 @@ function useOnboardingSubmit(input: {
       onError: (error) =>
         setErrorBanner(
           isRequestIntentExpired(error)
-            ? local(requestIntentReconciliationCopy)
+            ? t(requestIntentReconciliationKey)
             : text(describeError(error).text),
         ),
       onDone: () => setBusy(false),

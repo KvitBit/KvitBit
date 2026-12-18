@@ -286,6 +286,26 @@
       ]
     },
     {
+      "path": "./lint/no-mock-module-outside-testing.grit",
+      "resolutionKind": "config",
+      "includes": [
+        "apps/mobile/src/**",
+        "!apps/mobile/src/testing/**",
+        "!apps/mobile/src/**/*-stand-in.{ts,tsx}"
+      ]
+    },
+    {
+      "path": "./lint/no-direct-async-storage.grit",
+      "resolutionKind": "config",
+      "includes": [
+        "apps/mobile/src/**",
+        "apps/mobile/app/**",
+        "!apps/mobile/src/local/**",
+        "!apps/mobile/src/platform/**",
+        "!apps/mobile/src/testing/**"
+      ]
+    },
+    {
       "path": "./lint/no-app-browser-globals.grit",
       "resolutionKind": "config",
       "includes": [
@@ -448,8 +468,6 @@
         "**",
         "!apps/web/src/ui/**",
         "!apps/mobile/src/ui/**",
-        "!apps/mobile/src/features/documents/test-ui-shim.tsx",
-        "!apps/mobile/src/features/test-probes.tsx",
         "!**/{test,tests,testing,__tests__,__fixtures__,generated}/**",
         "!**/*.{test,spec,test-utils}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"
       ]
@@ -1108,13 +1126,66 @@
         }
       }
     },
-    // Mobile features and routes use LocalStore, never the transport or local adapter directly (ADR-0014).
+    // Mobile routes and shell use LocalStore, never the transport or local adapter directly (ADR-0014).
+    {
+      "includes": [
+        "apps/mobile/app/**/*.ts",
+        "apps/mobile/app/**/*.tsx",
+        "apps/mobile/src/shell/**/*.ts",
+        "apps/mobile/src/shell/**/*.tsx",
+        "!apps/mobile/src/shell/**/*.test.ts",
+        "!apps/mobile/src/shell/**/*.test.tsx"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "@kvitbit/core/runtime": "The core runtime port is reserved for server runtime and worker wiring."
+                },
+                "patterns": [
+                  {
+                    "group": [
+                      "**/core/src/runtime*",
+                      "**/core/src/jobs*",
+                      "**/core/src/internal/system*",
+                      "**/core/src/modules/documents/deliveries/steps*",
+                      "**/core/src/modules/documents/reminders/select*",
+                      "**/core/src/modules/notifications/steps*",
+                      "**/core/src/modules/notifications/webhook-steps*",
+                      "**/core/src/modules/reports/exports*",
+                      "**/core/src/modules/notifications/digests*",
+                      "**/core/src/modules/recurring/issuance*",
+                      "**/core/src/modules/addressBooks/probe*"
+                    ],
+                    "message": "Surface adapters use the core user port."
+                  },
+                  {
+                    "group": ["**/api/transport", "**/api/transport/**"],
+                    "message": "Only composition roots and apps/mobile/src/local use the transport; mobile routes and shell use LocalStore (ADR-0014)."
+                  },
+                  {
+                    "group": ["../**/local", "../**/local/**", "./**/local", "./**/local/**"],
+                    "message": "The mobile local adapter stays inside apps/mobile/src/local; import the ports from @kvitbit/ui-port/local (ADR-0014)."
+                  },
+                  {
+                    "group": ["@kvitbit/local-adapters", "@kvitbit/local-adapters/**"],
+                    "message": "Only composition roots and apps/mobile/src/local use @kvitbit/local-adapters; mobile routes and shell use LocalStore (ADR-0014)."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    // Mobile features use LocalStore (ADR-0014) and stay isolated from sibling features (only ../shared/** is allowed).
     {
       "includes": [
         "apps/mobile/src/features/**/*.ts",
         "apps/mobile/src/features/**/*.tsx",
-        "apps/mobile/app/**/*.ts",
-        "apps/mobile/app/**/*.tsx",
         "!apps/mobile/src/features/**/*.test.ts",
         "!apps/mobile/src/features/**/*.test.tsx"
       ],
@@ -1156,6 +1227,21 @@
                   {
                     "group": ["@kvitbit/local-adapters", "@kvitbit/local-adapters/**"],
                     "message": "Only composition roots and apps/mobile/src/local use @kvitbit/local-adapters; mobile features use LocalStore (ADR-0014)."
+                  },
+                  {
+                    "group": [
+                      "../*",
+                      "../*/**",
+                      "!../shared",
+                      "!../shared/**",
+                      "!../..",
+                      "!../../**"
+                    ],
+                    "message": "Mobile features stay isolated: import shared helpers from ../shared/** or @kvitbit/ui-port, and compose across features in app/ or src/shell/."
+                  },
+                  {
+                    "group": ["../../shell", "../../shell/**"],
+                    "message": "Mobile features must not depend on src/shell/; shell composes features, not the reverse."
                   }
                 ]
               }

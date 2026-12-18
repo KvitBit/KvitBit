@@ -9,8 +9,8 @@ import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import * as Str from "effect/String";
-import type { SessionView } from "../auth/auth-port";
-import { pragueDate } from "../dashboard/model";
+import type { SessionView } from "../shared/auth-port";
+import { pragueIsoDate as pragueDate } from "../shared/dates";
 
 /** The physical form behind a session; it picks the row icon. */
 export type SessionDeviceForm = "phone" | "tablet" | "computer" | "terminal" | "unknown";

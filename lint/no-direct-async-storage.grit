@@ -1,0 +1,14 @@
+engine biome(1.0)
+language js(typescript, jsx)
+
+// Keep @react-native-async-storage/async-storage confined to local/, platform/, and testing/.
+or {
+  JsModuleSource() as $source,
+  JsCallExpression(callee=r"^require$", arguments=JsCallArguments(args=[
+    JsStringLiteralExpression() as $source
+  ])),
+  JsImportCallExpression(arguments=JsCallArguments(args=[JsStringLiteralExpression() as $source]))
+} where {
+  $source <: r"^[\x22'\x60]@react-native-async-storage/async-storage(?:/.*)?[\x22'\x60]$",
+  register_diagnostic(span=$source, message="[no-direct-async-storage] Use KeyValueStorage (from src/platform/key-value-storage) or LocalStore instead of importing @react-native-async-storage/async-storage directly.", severity="error")
+}

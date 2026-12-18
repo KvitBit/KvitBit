@@ -239,7 +239,7 @@ function EntityStep({
 }
 
 function AresBanner({ status }: { readonly status: AresStatus }) {
-  const { t, local } = useI18n();
+  const { t } = useI18n();
   switch (status._tag) {
     case "found":
       return status.terminatedOn === null ? (
@@ -247,13 +247,8 @@ function AresBanner({ status }: { readonly status: AresStatus }) {
       ) : (
         <Banner
           tone="warning"
-          text={local({
-            cs: `ARES: firma má datum zániku (${status.terminatedOn}). Zkontrolujte údaje.`,
-            en: `ARES reports this company terminated on ${status.terminatedOn}. Verify details.`,
-            pl: `Według ARES firma zakończyła działalność ${status.terminatedOn}. Sprawdź dane.`,
-            sk: `Podľa ARES firma zanikla ${status.terminatedOn}. Skontrolujte údaje.`,
-            uk: `Згідно з ARES, компанія припинила діяльність ${status.terminatedOn}. Перевірте дані.`,
-            vi: `Theo ARES, công ty này đã chấm dứt hoạt động vào ngày ${status.terminatedOn}. Hãy kiểm tra lại thông tin.`,
+          text={t("mobile.onboarding.aresReportsThisCompanyTerminated", {
+            date: status.terminatedOn,
           })}
         />
       );

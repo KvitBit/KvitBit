@@ -26,21 +26,21 @@ import type { RemoteHandle } from "../../runtime/api-runtime";
 import { type ApiRunner, useApi, useScopedStoreRemote } from "../../runtime/api-runtime";
 import {
   isRequestIntentExpired,
-  requestIntentReconciliationCopy,
+  requestIntentReconciliationKey,
   runRequestIntent,
 } from "../../runtime/request-intent";
 import { useSession } from "../../session/session-provider";
 import { type Overlay, useOverlay } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
-import { requestOwner } from "../request-owner";
 import { queueableWrite } from "../shared/queueable-write";
+import { requestOwner } from "../shared/request-owner";
+import { runFeatureEffect } from "../shared/ui-effect";
 import {
   type AutosaveAdapterResult,
   autosaveOutcomeFromError,
   useAutosave,
   type WriteAdapter,
 } from "../shared/use-autosave";
-import { runFeatureEffect } from "../ui-effect";
 import {
   buildScheduleEvery,
   buildTemplateInput,
@@ -75,7 +75,7 @@ const showFailure = (ctx: TemplateActionContext, error: UiError) =>
 
 const showIntentFailure = (ctx: TemplateActionContext, error: UiError) => {
   if (isRequestIntentExpired(error)) {
-    ctx.setError(ctx.i18n.local(requestIntentReconciliationCopy));
+    ctx.setError(ctx.i18n.t(requestIntentReconciliationKey));
     return;
   }
   showFailure(ctx, error);
@@ -192,16 +192,7 @@ const issueFromTemplate = Effect.fn("MobileTemplates.use")(function* (
     showIntentFailure(ctx, result.error);
     return;
   }
-  ctx.overlay.toast(
-    ctx.i18n.local({
-      cs: "Doklad vystaven",
-      en: "Document issued",
-      pl: "Wystawiono dokument",
-      sk: "Doklad vystavený",
-      uk: "Документ виставлено",
-      vi: "Đã phát hành chứng từ",
-    }),
-  );
+  ctx.overlay.toast(ctx.i18n.t("mobile.templates.documentIssued"));
   navigate({ _tag: "Document", ws: ctx.workspace.slug, id: result.value.id, tab: "preview" });
 });
 
@@ -345,24 +336,8 @@ const existingTemplate = (
 const fieldErrorMessage = (i18n: I18n, code: string | undefined): string | null => {
   if (code === undefined) return null;
   if (code === "required") return i18n.t("common.state.required");
-  if (code === "invalid_days")
-    return i18n.local({
-      cs: "0 až 365 dní",
-      en: "0 to 365 days",
-      pl: "Od 0 do 365 dni",
-      sk: "0 až 365 dní",
-      uk: "Від 0 до 365 днів",
-      vi: "Từ 0 đến 365 ngày",
-    });
-  if (code === "invalid_number")
-    return i18n.local({
-      cs: "Neplatné číslo",
-      en: "Invalid number",
-      pl: "Nieprawidłowa liczba",
-      sk: "Neplatné číslo",
-      uk: "Некоректне число",
-      vi: "Số không hợp lệ",
-    });
+  if (code === "invalid_days") return i18n.t("mobile.templates.n0To365Days");
+  if (code === "invalid_number") return i18n.t("mobile.templates.invalidNumber");
   return code;
 };
 

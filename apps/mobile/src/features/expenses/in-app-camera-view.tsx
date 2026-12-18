@@ -6,7 +6,7 @@ import { Modal, StyleSheet, View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { Button, IconButton } from "../../ui";
 import { FULL_WINDOW_MODAL, useInsetPadding } from "../../ui/safe-area";
-import { runFeatureEffect } from "../ui-effect";
+import { runFeatureEffect } from "../shared/ui-effect";
 import {
   attachCameraHost,
   capturePhoto,
@@ -22,7 +22,7 @@ export function InAppCameraHost() {
 }
 
 export function InAppCameraModal({ request }: { readonly request: PhotoRequest }) {
-  const { local } = useI18n();
+  const { t } = useI18n();
   const camera = useRef<CameraView>(null);
   const [busy, setBusy] = useState(false);
   // The preview stays full-bleed; only the controls row clears the home indicator and side cutouts.
@@ -47,26 +47,12 @@ export function InAppCameraModal({ request }: { readonly request: PhotoRequest }
         <View className="flex-row items-center justify-between" style={controls}>
           <IconButton
             icon={X}
-            label={local({
-              cs: "Zavřít fotoaparát",
-              en: "Close camera",
-              pl: "Zamknij aparat",
-              sk: "Zavrieť fotoaparát",
-              uk: "Закрити камеру",
-              vi: "Đóng máy ảnh",
-            })}
+            label={t("mobile.expenses.closeCamera")}
             onPress={() => finish(null)}
           />
           <Button
             icon={Camera}
-            label={local({
-              cs: "Vyfotit",
-              en: "Take photo",
-              pl: "Zrób zdjęcie",
-              sk: "Odfotiť",
-              uk: "Зробити фото",
-              vi: "Chụp ảnh",
-            })}
+            label={t("mobile.expenses.takePhoto")}
             disabled={busy}
             onPress={shoot}
             testID="in-app-camera-shutter"

@@ -7,7 +7,6 @@ import {
   type OverrideRow,
   type PreferenceRow,
 } from "@kvitbit/ui-port/view-models";
-import { usePushEnrollment } from "../features/notifications/push-enrollment-context";
 import { type Inbox, useInbox } from "../features/notifications/use-inbox";
 import { useNotificationPreferences } from "../features/notifications/use-notification-preferences";
 import {
@@ -20,6 +19,7 @@ import { useSystemNotices } from "../features/notifications/use-system-notices";
 import { useUnreadPoll } from "../features/notifications/use-unread-poll";
 import { useWebhooks, type Webhooks } from "../features/notifications/use-webhooks";
 import { useWorkspaceOverrides } from "../features/notifications/use-workspace-overrides";
+import { usePushEnrollment } from "../features/shared/push-enrollment-context";
 
 export function UnreadPollProbe(props: {
   readonly signedIn: boolean;

@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import {
   BankAccountId,
   BankMovementId,
@@ -23,12 +23,12 @@ import { ApiContext } from "../../runtime/api-runtime";
 import { SessionProvider } from "../../session/session-provider";
 import { clientRoot, waitForRender } from "../../testing/client-root";
 import { eventually } from "../../testing/eventually";
-import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
+import { expoRouterStandIn, installExpoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { lookupResponse } from "../../testing/lookups";
 import { TestProviders } from "../../testing/providers";
 import { recordedOverlay } from "../../testing/recorded-overlay";
+import { installUiShim, restoreRealUi } from "../../testing/ui-stand-in";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
-import { uiShim } from "../documents/test-ui-shim";
 import {
   allocationProportions,
   bankMovementListQuery,
@@ -43,9 +43,8 @@ const mockRouter = () => ({
   ...expoRouterStandIn(),
   router: { ...expoRouterStandIn().router, push: (href: string) => pushed.push(href) },
 });
-mock.module("expo-router", mockRouter);
+installExpoRouterStandIn(mockRouter);
 
-const realUi = { ...(await import("../../ui")) };
 const { BankMovementsListScreen } = await import("./bank-movements-list-screen");
 const { BankMovementDetailScreen } = await import("./bank-movement-detail-screen");
 
@@ -349,8 +348,8 @@ describe("Bank Movements screens", () => {
   let lastActionIfMatch: string | null = null;
 
   beforeAll(() => {
-    mock.module("../../ui", () => uiShim);
-    mock.module("expo-router", mockRouter);
+    installUiShim();
+    installExpoRouterStandIn(mockRouter);
     server = Bun.serve({
       port: 0,
       fetch: (req) => {
@@ -470,7 +469,7 @@ describe("Bank Movements screens", () => {
 
   afterAll(() => {
     server.stop(true);
-    mock.module("../../ui", () => realUi);
+    restoreRealUi();
   });
 
   const renderInWorkspace = (node: ReactElement) =>

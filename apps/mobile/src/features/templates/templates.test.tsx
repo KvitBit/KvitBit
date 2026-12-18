@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import {
   IsoDate,
   TemplateId,
@@ -27,13 +27,13 @@ import { backButtonsAt } from "../../testing/back-buttons";
 import { clientRoot, waitForRender } from "../../testing/client-root";
 import { allText, hostTree } from "../../testing/element-tree";
 import { eventually } from "../../testing/eventually";
-import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
+import { expoRouterStandIn, installExpoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { lookupResponse } from "../../testing/lookups";
 import { TestProviders } from "../../testing/providers";
 import { recordedOverlay } from "../../testing/recorded-overlay";
+import { TemplatesProbe } from "../../testing/test-probes";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
 import { PendingWrites } from "../shared/pending-writes";
-import { TemplatesProbe } from "../test-probes";
 import {
   buildScheduleEvery,
   buildTemplateInput,
@@ -50,7 +50,7 @@ import {
 import type { useTemplateActions } from "./template-actions";
 import type { TemplateFormActionsProbeState } from "./template-actions.test-probe";
 
-mock.module("expo-router", () => ({
+installExpoRouterStandIn(() => ({
   ...expoRouterStandIn(),
   router: {
     back: () => undefined,

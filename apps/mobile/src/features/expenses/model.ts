@@ -1,20 +1,13 @@
 import {
-  type AttachmentId,
   type BankMovementId,
   type ContactId,
   CurrencyCode,
-  type Deductibility,
-  type ExpenseSettlement as DomainExpenseSettlement,
-  type ExpenseId,
   ExpenseInput,
   type ExpenseStatus,
-  type ExpenseSummary,
   ExpenseSupplierCountry,
   type ExpenseSupplierRef,
   type ExpenseVatLineInput,
-  type ExpenseView,
   IsoDate,
-  type Money,
   type PaymentId,
   type PaymentMethod,
   type PaymentView,
@@ -23,109 +16,43 @@ import {
 import { ExpenseSearch } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
-import * as DateTime from "effect/DateTime";
-import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
+import { utcTodayIsoDate as todayIsoDate } from "../shared/dates";
+import {
+  EXPENSE_VAT_TREATMENTS,
+  EXPENSE_PAYMENT_METHODS as PAYMENT_METHODS,
+} from "../shared/domain-choices";
+import {
+  decodeExpenseDetail,
+  decodeExpenseSummary,
+  deductibilityPercent,
+  type ExpenseAttachmentData,
+  type ExpenseDeductibility,
+  type ExpenseDetailData,
+  type ExpenseMoneyData,
+  type ExpenseSettlement,
+  type ExpenseSummaryData,
+  type ExpenseVatLineData,
+  formatDecimal,
+  formatExpenseMoney,
+  supplierFromRef,
+} from "../shared/expense-codecs";
 
-export type ExpenseSettlement = DomainExpenseSettlement;
-
-interface ExpenseSupplierData {
-  readonly country: string | null;
-  readonly contactId: ContactId | null;
-  readonly name: string | null;
-  readonly ico: string | null;
-  readonly dic: string | null;
-}
-
-interface ExpenseVatLineData {
-  readonly treatment: VatTreatment;
-  readonly base: string;
-  readonly vat: string;
-  readonly selfAssessed: "standard" | "reduced" | null;
-}
-
-export type ExpenseDeductibility = Deductibility;
-
-export interface ExpenseAttachmentData {
-  readonly id: AttachmentId;
-  readonly expenseId: ExpenseId;
-  readonly name: string;
-  readonly contentType: string;
-  readonly bytes: number;
-  readonly sha256: string;
-  readonly createdAt: string;
-}
-
-interface ExpenseMoneyData {
-  readonly amount: string;
-  readonly currency: CurrencyCode;
-}
-
-interface ExpenseVatBucketData {
-  readonly treatment: VatTreatment;
-  readonly ratePercent: string;
-  readonly base: string;
-  readonly vat: string;
-  readonly gross: string;
-  readonly vatCzk: string | null;
-}
-
-interface ExpenseFxData {
-  readonly rate: string;
-  readonly quantity: number;
-  readonly fixingDate: IsoDate | null;
-  readonly source: "cnb" | "manual";
-}
-
-export interface ExpenseSummaryData {
-  readonly id: ExpenseId;
-  readonly revision: number;
-  readonly status: ExpenseStatus;
-  readonly supplierName: string | null;
-  readonly supplierDocumentNumber: string | null;
-  readonly variableSymbol: string | null;
-  readonly issuedOn: IsoDate | null;
-  readonly total: string | null;
-  readonly currency: CurrencyCode | null;
-  readonly category: string | null;
-  readonly tags: ReadonlyArray<string>;
-  readonly attachments: number;
-  readonly settlement: ExpenseSettlement;
-}
-
-export interface ExpenseDetailData {
-  readonly id: ExpenseId;
-  readonly revision: number;
-  readonly status: ExpenseStatus;
-  readonly supplier: ExpenseSupplierData | null;
-  readonly supplierDocumentNumber: string | null;
-  readonly variableSymbol: string | null;
-  readonly issuedOn: IsoDate | null;
-  readonly taxableSupplyOn: IsoDate | null;
-  readonly dueOn: IsoDate | null;
-  readonly currency: CurrencyCode | null;
-  readonly total: string | null;
-  readonly vat: ReadonlyArray<ExpenseVatLineData> | null;
-  readonly buckets: ReadonlyArray<ExpenseVatBucketData>;
-  readonly fx: ExpenseFxData | null;
-  readonly totalCzk: string | null;
-  readonly deductibility: ExpenseDeductibility;
-  readonly deductibleVat: ExpenseMoneyData | null;
-  readonly deductibleVatCzk: string | null;
-  readonly category: string | null;
-  readonly tags: ReadonlyArray<string>;
-  readonly note: string | null;
-  readonly attachments: ReadonlyArray<ExpenseAttachmentData>;
-  readonly payment: {
-    readonly settlement: ExpenseSettlement;
-    readonly paid: ExpenseMoneyData | null;
-    readonly payments: number;
-  };
-  readonly createdAt: string;
-  readonly updatedAt: string;
-}
+export {
+  decodeExpenseDetail,
+  decodeExpenseSummary,
+  deductibilityPercent,
+  EXPENSE_VAT_TREATMENTS,
+  type ExpenseAttachmentData,
+  type ExpenseDeductibility,
+  type ExpenseDetailData,
+  type ExpenseSettlement,
+  type ExpenseSummaryData,
+  PAYMENT_METHODS,
+  todayIsoDate,
+};
 
 export interface ExpensePaymentData {
   readonly id: PaymentId;
@@ -152,73 +79,7 @@ export const COMMON_CURRENCIES: ReadonlyArray<CurrencyCode> = [
   CurrencyCode.make("GBP"),
 ];
 
-export const EXPENSE_VAT_TREATMENTS: ReadonlyArray<VatTreatment> = [
-  "standard",
-  "reduced",
-  "reverse_charge",
-  "exempt_intra_eu_goods",
-  "outside_scope",
-];
-
-export const PAYMENT_METHODS: ReadonlyArray<PaymentMethod> = [
-  "bank_transfer",
-  "card",
-  "cash",
-  "other",
-];
-
-// --- Closed contract projections ------------------------------------------------------------------
-
-const formatDecimal = (value: BigDecimal.BigDecimal): string => BigDecimal.format(value);
-const formatNullableDecimal = (value: BigDecimal.BigDecimal | null): string | null =>
-  value === null ? null : formatDecimal(value);
-const formatMoney = (money: Money): ExpenseMoneyData => ({
-  amount: formatDecimal(money.amount),
-  currency: money.currency,
-});
-const formatNullableMoney = (money: Money | null): ExpenseMoneyData | null =>
-  money === null ? null : formatMoney(money);
-
-export const deductibilityPercent = (d: ExpenseDeductibility): number =>
-  d === "full" ? 100 : d === "none" ? 0 : d.partial;
-
-export const decodeExpenseSummary = (r: ExpenseSummary): ExpenseSummaryData | null => ({
-  id: r.id,
-  revision: r.revision,
-  status: r.status,
-  supplierName: r.supplierName,
-  supplierDocumentNumber: r.supplierDocumentNumber,
-  variableSymbol: r.variableSymbol,
-  issuedOn: r.issuedOn,
-  total: formatNullableDecimal(r.total),
-  currency: r.currency,
-  category: r.category,
-  tags: r.tags,
-  attachments: r.attachments,
-  settlement: r.settlement,
-});
-
-const supplierFromRef = (
-  supplier: ExpenseSupplierRef | null | undefined,
-): ExpenseSupplierData | null => {
-  if (supplier === null || supplier === undefined) return null;
-  if ("contact" in supplier) {
-    return { contactId: supplier.contact, name: null, ico: null, dic: null, country: null };
-  }
-  if ("ico" in supplier) {
-    return { contactId: null, name: null, ico: supplier.ico, dic: null, country: null };
-  }
-  return {
-    contactId: null,
-    name: supplier.manual.name,
-    ico: supplier.manual.ico ?? null,
-    dic: supplier.manual.dic ?? null,
-    country: supplier.manual.country ?? null,
-  };
-};
-
 const decodeExpenseInputJson = Schema.decodeUnknownOption(Schema.toCodecJson(ExpenseInput));
-
 export function pendingExpenseForm(payload: Schema.Json): ExpenseFormState | null {
   const decoded = decodeExpenseInputJson(payload);
   if (Option.isNone(decoded)) return null;
@@ -249,76 +110,9 @@ export function pendingExpenseForm(payload: Schema.Json): ExpenseFormState | nul
   });
 }
 
-export const decodeExpenseDetail = (r: ExpenseView): ExpenseDetailData | null => ({
-  id: r.id,
-  revision: r.revision,
-  status: r.status,
-  supplier:
-    r.supplier === null
-      ? null
-      : {
-          contactId: r.supplier.contactId,
-          name: r.supplier.name,
-          ico: r.supplier.ico,
-          dic: r.supplier.dic,
-          country: r.supplier.country ?? null,
-        },
-  supplierDocumentNumber: r.supplierDocumentNumber,
-  variableSymbol: r.variableSymbol,
-  issuedOn: r.issuedOn,
-  taxableSupplyOn: r.taxableSupplyOn,
-  dueOn: r.dueOn,
-  currency: r.currency,
-  total: formatNullableDecimal(r.total),
-  vat:
-    r.vat === null
-      ? null
-      : Arr.map(r.vat, (line) => ({
-          treatment: line.treatment,
-          base: formatDecimal(line.base),
-          vat: formatDecimal(line.vat),
-          selfAssessed: line.selfAssessed,
-        })),
-  buckets:
-    r.totals === null
-      ? []
-      : Arr.map(r.totals.buckets, (bucket) => ({
-          treatment: bucket.treatment,
-          ratePercent: formatDecimal(bucket.ratePercent),
-          base: formatDecimal(bucket.base),
-          vat: formatDecimal(bucket.vat),
-          gross: formatDecimal(bucket.gross),
-          vatCzk: formatNullableDecimal(bucket.vatCzk),
-        })),
-  fx:
-    r.fx === null
-      ? null
-      : {
-          rate: formatDecimal(r.fx.rate),
-          quantity: r.fx.quantity,
-          fixingDate: r.fx.fixingDate,
-          source: r.fx.source,
-        },
-  totalCzk: formatNullableDecimal(r.totalCzk),
-  deductibility: r.deductibility,
-  deductibleVat: formatNullableMoney(r.deductibleVat),
-  deductibleVatCzk: formatNullableDecimal(r.deductibleVatCzk),
-  category: r.category,
-  tags: r.tags,
-  note: r.note,
-  attachments: r.attachments,
-  payment: {
-    settlement: r.payment.settlement,
-    paid: formatNullableMoney(r.payment.paid),
-    payments: r.payment.payments,
-  },
-  createdAt: r.createdAt,
-  updatedAt: r.updatedAt,
-});
-
 export const decodePayment = (r: PaymentView): ExpensePaymentData | null => ({
   id: r.id,
-  amount: formatMoney(r.amount),
+  amount: formatExpenseMoney(r.amount),
   paidOn: r.paidOn,
   method: r.method,
   note: r.note,
@@ -401,11 +195,6 @@ export interface ExpenseFormState {
   readonly tags: string;
   readonly note: string;
 }
-
-export const todayIsoDate = (now?: Date): IsoDate =>
-  IsoDate.make(
-    DateTime.formatIsoDateUtc(now === undefined ? DateTime.nowUnsafe() : DateTime.makeUnsafe(now)),
-  );
 
 export const emptyExpenseForm = (now?: Date): ExpenseFormState => ({
   status: "complete",

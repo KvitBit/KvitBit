@@ -5,8 +5,8 @@ import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import { useCallback, useState } from "react";
 import { useApi } from "../../runtime/api-runtime";
-import { forkFeatureEffect } from "../ui-effect";
-import { usePushEnrollment } from "./push-enrollment-context";
+import { usePushEnrollment } from "../shared/push-enrollment-context";
+import { forkFeatureEffect } from "../shared/ui-effect";
 
 export interface PushDevicesState {
   /** The device with a test or removal in flight; blocks other device actions. */

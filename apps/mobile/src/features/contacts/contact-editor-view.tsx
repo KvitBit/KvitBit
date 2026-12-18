@@ -105,59 +105,24 @@ export function ContactEditorView(props: ContactEditorViewProps) {
 
 function contactErrorMessage(
   code: ContactFormErrorCode | undefined,
-  { t, local }: Pick<ReturnType<typeof useI18n>, "t" | "local">,
+  { t }: Pick<ReturnType<typeof useI18n>, "t">,
 ): string | null {
   if (code === undefined) return null;
   switch (code) {
     case "name_required":
-      return local({
-        cs: "Zadejte název kontaktu.",
-        en: "Enter a contact name.",
-        pl: "Wpisz nazwę kontaktu.",
-        sk: "Zadajte názov kontaktu.",
-        uk: "Введіть назву контакту.",
-        vi: "Nhập tên liên hệ.",
-      });
+      return t("mobile.contacts.enterAContactName");
     case "roles_required":
-      return local({
-        cs: "Vyberte alespoň jednu roli.",
-        en: "Select at least one role.",
-        pl: "Wybierz co najmniej jedną rolę.",
-        sk: "Vyberte aspoň jednu rolu.",
-        uk: "Виберіть принаймні одну роль.",
-        vi: "Chọn ít nhất một vai trò.",
-      });
+      return t("mobile.contacts.selectAtLeastOneRole");
     case "ico_format":
       return t("issue.form.ico_format");
     case "ico_checksum":
       return t("issue.ico.checksum");
     case "country_invalid":
-      return local({
-        cs: "Zadejte dvoupísmenný kód země (např. CZ).",
-        en: "Enter a 2-letter ISO country code (e.g. CZ).",
-        pl: "Wpisz dwuliterowy kod kraju ISO (np. CZ).",
-        sk: "Zadajte dvojpísmenový kód štátu ISO (napr. CZ).",
-        uk: "Введіть дволітерний код країни ISO (наприклад, CZ).",
-        vi: "Nhập mã quốc gia ISO gồm 2 chữ cái (ví dụ: CZ).",
-      });
+      return t("mobile.contacts.enterA2LetterIso");
     case "due_days_invalid":
-      return local({
-        cs: "Splatnost musí být nezáporné celé číslo.",
-        en: "Due days must be a non-negative whole number.",
-        pl: "Termin płatności musi być nieujemną liczbą całkowitą.",
-        sk: "Splatnosť musí byť nezáporné celé číslo.",
-        uk: "Термін оплати має бути цілим невід’ємним числом.",
-        vi: "Hạn thanh toán phải là số nguyên không âm.",
-      });
+      return t("mobile.contacts.dueDaysMustBeA");
     case "reminder_offsets_invalid":
-      return local({
-        cs: "Zadejte dny oddělené čárkou (např. 3, 7, 14).",
-        en: "Enter comma-separated whole days (e.g. 3, 7, 14).",
-        pl: "Wpisz liczby dni oddzielone przecinkami (np. 3, 7, 14).",
-        sk: "Zadajte dni oddelené čiarkou (napr. 3, 7, 14).",
-        uk: "Введіть цілі числа днів через кому (наприклад, 3, 7, 14).",
-        vi: "Nhập số ngày nguyên, cách nhau bằng dấu phẩy (ví dụ: 3, 7, 14).",
-      });
+      return t("mobile.contacts.enterCommaSeparatedWholeDays");
   }
 }
 
@@ -186,7 +151,7 @@ function ContactEditorNotices(
     | "serverIssues"
   >,
 ) {
-  const { t, local, text } = useI18n();
+  const { t, text } = useI18n();
   const ownedPaths = useMemo(
     () =>
       new Set([
@@ -217,19 +182,7 @@ function ContactEditorNotices(
   );
   return (
     <>
-      {!props.isNew && (
-        <Banner
-          tone="info"
-          text={local({
-            cs: "Úprava kontaktu nemění již vystavené doklady.",
-            en: "Editing a contact does not change already issued documents.",
-            pl: "Edycja kontaktu nie zmienia już wystawionych dokumentów.",
-            sk: "Úprava kontaktu nemení už vystavené doklady.",
-            uk: "Редагування контакту не змінює вже виставлених документів.",
-            vi: "Việc chỉnh sửa liên hệ không làm thay đổi các chứng từ đã phát hành.",
-          })}
-        />
-      )}
+      {!props.isNew && <Banner tone="info" text={t("mobile.contacts.editingAContactDoesNot")} />}
 
       {props.staleRevision && (
         <Banner
@@ -270,7 +223,7 @@ function ContactCountry({
   country,
   fieldError,
 }: ValidatedContactFieldsProps & { readonly country: string }) {
-  const { t, local } = useI18n();
+  const { t } = useI18n();
   const countryChoices: ReadonlyArray<Choice<string>> = useMemo(
     () => Arr.map(COMMON_COUNTRIES, (code) => ({ value: code, label: code })),
     [],
@@ -286,14 +239,7 @@ function ContactCountry({
         }
       />
       <TextField
-        label={local({
-          cs: "Kód země",
-          en: "Country code",
-          pl: "Kod kraju",
-          sk: "Kód štátu",
-          uk: "Код країни",
-          vi: "Mã quốc gia",
-        })}
+        label={t("mobile.contacts.countryCode")}
         value={form.country}
         onChangeText={(customCountry) =>
           onChangeForm((prev) => ({
@@ -362,7 +308,7 @@ function ContactIdentityFields({
   fieldError,
   czech,
 }: ValidatedContactFieldsProps & { readonly czech: boolean }) {
-  const { t, local, locale } = useI18n();
+  const { t, locale } = useI18n();
   const toggleRole = (role: ContactRole, enabled: boolean) => {
     onChangeForm((prev) => {
       const next = enabled
@@ -384,18 +330,7 @@ function ContactIdentityFields({
           />
         </ReviewField>
         <TextField
-          label={
-            czech
-              ? t("common.field.dic")
-              : local({
-                  cs: "DIČ",
-                  en: "VAT ID",
-                  pl: "Numer VAT",
-                  sk: "IČ DPH",
-                  uk: "Номер платника ПДВ",
-                  vi: "Mã số thuế GTGT",
-                })
-          }
+          label={czech ? t("common.field.dic") : t("mobile.contacts.vatId")}
           value={form.dic}
           onChangeText={(dic) => onChangeForm((prev) => ({ ...prev, dic }))}
           autoCapitalize="characters"
@@ -403,14 +338,7 @@ function ContactIdentityFields({
           error={fieldError(["dic"])}
         />
         <TextField
-          label={local({
-            cs: "Právní forma",
-            en: "Legal form",
-            pl: "Forma prawna",
-            sk: "Právna forma",
-            uk: "Організаційно-правова форма",
-            vi: "Loại hình pháp lý",
-          })}
+          label={t("mobile.contacts.legalForm")}
           value={form.legalForm}
           supporting={legalFormHint(form.legalForm, locale)}
           onChangeText={(legalForm) => onChangeForm((prev) => ({ ...prev, legalForm }))}
@@ -501,23 +429,14 @@ function ContactAddressFields({
 }
 
 function ContactBillingEmails(props: ContactFieldsProps & Pick<ContactEditorViewProps, "saving">) {
-  const { t, local } = useI18n();
+  const { t } = useI18n();
   const { form, onChangeForm } = props;
   const [newEmail, setNewEmail] = useState("");
   const [emailError, setEmailError] = useState<string | null>(null);
   const addEmail = () => {
     const trimmed = Str.trim(newEmail);
     if (!isValidEmail(trimmed)) {
-      setEmailError(
-        local({
-          cs: "Zadejte platný e-mail.",
-          en: "Enter a valid email address.",
-          pl: "Wpisz prawidłowy adres e-mail.",
-          sk: "Zadajte platnú e-mailovú adresu.",
-          uk: "Введіть коректну email-адресу.",
-          vi: "Nhập địa chỉ email hợp lệ.",
-        }),
-      );
+      setEmailError(t("mobile.contacts.enterAValidEmailAddress"));
       return;
     }
     if (form.billingEmails.includes(trimmed)) {

@@ -24,6 +24,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Linking, Pressable, View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
+import { copyText } from "../../platform/clipboard";
 import { type RemoteHandle, useApi, useRemote } from "../../runtime/api-runtime";
 import { fromMobilePromise } from "../../runtime/request-intent";
 import { useTheme } from "../../theme/theme-provider";
@@ -41,9 +42,8 @@ import {
   TextField,
   useOverlay,
 } from "../../ui";
-import { copyText } from "../documents/clipboard";
 import { InfoHint } from "../shared/info-hint";
-import { forkFeatureEffect } from "../ui-effect";
+import { forkFeatureEffect } from "../shared/ui-effect";
 import {
   formatAllowedSenders,
   inboundOutcomeTone,

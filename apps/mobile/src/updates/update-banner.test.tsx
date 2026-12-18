@@ -13,11 +13,11 @@ import * as Schema from "effect/Schema";
 import type { ReactElement } from "react";
 import { SafeAreaInsetsContext } from "react-native-safe-area-context";
 import { readAndroidAppInfo } from "./app-info";
-import { expoUpdatesStandIn } from "./expo-updates-stand-in";
+import { installExpoUpdatesStandIn } from "./expo-updates-stand-in";
 import type { NativeReleaseCheck } from "./native-release";
 import type { ReadyUpdate } from "./ota-update";
 
-mock.module("expo-updates", () => expoUpdatesStandIn);
+installExpoUpdatesStandIn();
 
 // Imported after the mock, so they link the stand-in in place of expo-updates.
 const { allText, findAll, hostTree } = await import("../testing/element-tree");
@@ -75,7 +75,7 @@ describe("UpdateBannerView", () => {
           (node) => <TestProviders locale={locale}>{node}</TestProviders>,
         ),
       );
-      expect(text).toContain(updateCopy.accept[locale]);
+      expect(text).toContain(translator(locale).t(updateCopy.accept));
       expect(text).toContain(translator(locale).t("shell.updateAvailable"));
     }
   });

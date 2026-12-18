@@ -12,7 +12,7 @@ import type {
   FetchedChallenge,
   solveChallenge,
 } from "../../platform/altcha/bot-proof";
-import { runFeatureEffect } from "../ui-effect";
+import { runFeatureEffect } from "../shared/ui-effect";
 
 export interface BotProofDeps {
   readonly fetchChallenge: (origin: string, scope: BotScope) => Promise<FetchedChallenge>;

@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import {
   BankAccountId,
   BankMailFeedId,
@@ -21,11 +21,10 @@ import { eventually } from "../../testing/eventually";
 import { lookupResponse } from "../../testing/lookups";
 import { TestProviders } from "../../testing/providers";
 import { recordedOverlay } from "../../testing/recorded-overlay";
+import { installUiShim, restoreRealUi } from "../../testing/ui-stand-in";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
-import { uiShim } from "../documents/test-ui-shim";
 import { isSafeGmailApproveUrl, parseAllowedSenders } from "./bank-mail-feed-model";
 
-const realUi = { ...(await import("../../ui")) };
 const { BankAccountsSection } = await import("./bank-accounts-section");
 
 const WS_ID = WorkspaceId.make("0193a1a2-b3c4-7d5e-8f90-1234567890ab");
@@ -96,7 +95,7 @@ describe("Bank Mail Feed settings panel", () => {
   let rotated = 0;
 
   beforeAll(() => {
-    mock.module("../../ui", () => uiShim);
+    installUiShim();
     server = Bun.serve({
       port: 0,
       fetch: async (req) => {
@@ -235,7 +234,7 @@ describe("Bank Mail Feed settings panel", () => {
 
   afterAll(() => {
     server.stop(true);
-    mock.module("../../ui", () => realUi);
+    restoreRealUi();
   });
 
   test("manages feed toggle, rotate with confirmation, allowed senders, and safe Gmail Approve link", async () => {

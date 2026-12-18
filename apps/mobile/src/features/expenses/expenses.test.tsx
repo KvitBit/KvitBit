@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import {
   ContactId,
   CurrencyCode,
@@ -33,12 +33,16 @@ import { tokenStore } from "../../session/token-store";
 import { clientRoot, waitForRender } from "../../testing/client-root";
 import { allText, hostTree } from "../../testing/element-tree";
 import { eventually } from "../../testing/eventually";
-import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
+import {
+  installExpoDocumentPickerStandIn,
+  installExpoImagePickerStandIn,
+} from "../../testing/expo-modules-stand-in";
+import { expoRouterStandIn, installExpoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { SignedInFixture, TestProviders } from "../../testing/providers";
 import { recordedOverlay } from "../../testing/recorded-overlay";
+import { installUiShim, restoreRealUi, uiShim } from "../../testing/ui-stand-in";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
 import { reactEventHandler } from "../documents/react-event.test-utils";
-import { uiShim } from "../documents/test-ui-shim";
 import { reconnectNetwork } from "../shared/reconnect.test-utils";
 import type { ReceiptPicker } from "./capture-picker";
 import {
@@ -58,7 +62,7 @@ import {
 const transferFake = fakeTransfer();
 let expenseRouteParams: Record<string, string> = {};
 
-mock.module("expo-router", () => ({
+installExpoRouterStandIn(() => ({
   ...expoRouterStandIn({ useLocalSearchParams: () => expenseRouteParams }),
   router: {
     back: () => undefined,
@@ -67,18 +71,15 @@ mock.module("expo-router", () => ({
     replace: () => undefined,
   },
 }));
-mock.module("expo-image-picker", () => ({
-  CameraType: { back: "back", front: "front" },
-  requestCameraPermissionsAsync: async () => ({ granted: true }),
+installExpoImagePickerStandIn({
   launchCameraAsync: async () => ({ canceled: true, assets: [] }),
   launchImageLibraryAsync: async () => ({ canceled: true, assets: [] }),
-}));
-mock.module("expo-document-picker", () => ({
+});
+installExpoDocumentPickerStandIn({
   getDocumentAsync: async () => ({ canceled: true, assets: [] }),
-}));
+});
 installFakeTransfer(transferFake);
 
-const realUi = { ...(await import("../../ui")) };
 const { ExpensesListScreen } = await import("./expenses-list-screen");
 const { ExpenseDetailScreen } = await import("./expense-detail-screen");
 const { ExpenseCaptureScreen } = await import("./expense-capture-screen");
@@ -370,10 +371,9 @@ describe("expenses screens and API/transfer integration", () => {
   }> = [];
 
   beforeAll(() => {
-    mock.module("../../ui", () => ({
-      ...uiShim,
+    installUiShim({
       Screen: screenWithBack,
-    }));
+    });
     server = Bun.serve({
       port: 0,
       fetch: (req) =>
@@ -506,7 +506,7 @@ describe("expenses screens and API/transfer integration", () => {
 
   afterAll(() => {
     server.stop(true);
-    mock.module("../../ui", () => realUi);
+    restoreRealUi();
   });
 
   const paymentNote = () => {

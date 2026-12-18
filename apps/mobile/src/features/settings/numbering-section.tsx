@@ -31,8 +31,9 @@ import {
   useOverlay,
 } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
-import { requestOwner } from "../request-owner";
 import { AutosaveStatus } from "../shared/autosave-status";
+import { requestOwner } from "../shared/request-owner";
+import { forkFeatureEffect } from "../shared/ui-effect";
 import {
   type AutosaveAdapterResult,
   autosaveOutcomeFromError,
@@ -40,7 +41,6 @@ import {
   useAutosaveRefresh,
   whileCurrent,
 } from "../shared/use-autosave";
-import { forkFeatureEffect } from "../ui-effect";
 import { hasCounterToken, previewSeriesNumbers } from "./numbering-preview";
 import { canEditWorkspaceSettings } from "./permissions";
 import {
@@ -451,7 +451,7 @@ function NumberingSeriesFields({
   readonly onBlurTextField?: () => void;
 }) {
   const i18n = useI18n();
-  const { t, local } = i18n;
+  const { t } = i18n;
   const validPattern = hasCounterToken(draft.pattern);
   const preview = previewForDraft(draft);
 
@@ -480,14 +480,7 @@ function NumberingSeriesFields({
         autoCapitalize="characters"
         error={
           !validPattern
-            ? local({
-                cs: "Formát musí obsahovat alespoň jeden znak N pro pořadové číslo.",
-                en: "Pattern must include at least one N token for the counter.",
-                pl: "Wzorzec musi zawierać co najmniej jeden znak N dla licznika.",
-                sk: "Formát musí obsahovať aspoň jeden znak N pre počítadlo.",
-                uk: "Шаблон номера має містити принаймні один символ N для лічильника.",
-                vi: "Mẫu số phải chứa ít nhất một ký tự N cho bộ đếm.",
-              })
+            ? t("mobile.settings.patternMustIncludeAtLeast")
             : fieldErrorText(errorState, ["pattern"], i18n)
         }
         onChangeText={(pattern) => onChangeTextField({ ...draft, pattern })}
@@ -509,14 +502,7 @@ function NumberingSeriesFields({
         ))}
       </View>
       <TextField
-        label={local({
-          cs: "Další číslo",
-          en: "Next number",
-          pl: "Następny numer",
-          sk: "Ďalšie číslo",
-          uk: "Наступний номер",
-          vi: "Số tiếp theo",
-        })}
+        label={t("mobile.settings.nextNumber")}
         value={draft.nextNumber}
         keyboardType="number-pad"
         error={fieldErrorText(errorState, ["nextNumber"], i18n)}

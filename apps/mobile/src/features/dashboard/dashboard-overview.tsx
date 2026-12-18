@@ -185,28 +185,14 @@ function IncompleteExpenses({
   readonly count: number;
   readonly onOpen: () => void;
 }) {
-  const { local } = useI18n();
-  const title = local({
-    cs: "Nedokončené náklady",
-    en: "Incomplete expenses",
-    pl: "Niekompletne wydatki",
-    sk: "Neúplné náklady",
-    uk: "Неповні витрати",
-    vi: "Chi phí chưa đầy đủ",
-  });
+  const { t } = useI18n();
+  const title = t("mobile.dashboard.incompleteExpenses");
   return (
     <Card accessibilityLabel={title} onPress={onOpen}>
       <ListRow
         leading={AlertCircle}
         title={title}
-        subtitle={local({
-          cs: "Doplňte chybějící údaje pro účetnictví",
-          en: "Finish missing details for your books",
-          pl: "Uzupełnij brakujące dane do księgowości",
-          sk: "Doplňte chýbajúce údaje pre účtovníctvo",
-          uk: "Доповніть відсутні дані для бухгалтерії",
-          vi: "Bổ sung thông tin còn thiếu cho sổ sách kế toán",
-        })}
+        subtitle={t("mobile.dashboard.finishMissingDetailsForYour")}
         badge={<Badge tone="warning" label={String(count)} />}
       />
     </Card>

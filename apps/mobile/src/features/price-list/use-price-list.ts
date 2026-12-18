@@ -24,10 +24,11 @@ import {
   completeRequestKey,
   isRequestIntentExpired,
   requestIntentFailure,
-  requestIntentReconciliationCopy,
+  requestIntentReconciliationKey,
   settlesRequestIntent,
 } from "../../runtime/request-intent";
 import { useOverlay } from "../../ui";
+import { runFeatureEffect } from "../shared/ui-effect";
 import {
   type AutosaveAdapterResult,
   autosaveOutcomeFromError,
@@ -42,7 +43,6 @@ import {
   usePendingCompletion,
   usePendingRecords,
 } from "../shared/use-pending-records";
-import { runFeatureEffect } from "../ui-effect";
 import {
   buildPriceListInput,
   emptyPriceListForm,
@@ -346,7 +346,7 @@ function useSavePriceListItem({
   draft,
 }: PriceListMutationContext & { readonly owner: string | null; readonly writable: boolean }) {
   const overlay = useOverlay();
-  const { t, text, local } = useI18n();
+  const { t, text } = useI18n();
   const { itemsRemote, optimisticRef, setOptimistic } = rows;
   const {
     form,
@@ -389,7 +389,7 @@ function useSavePriceListItem({
               onIntentCleanupError: () => overlay.toast(t("error.unknown")),
             },
             { savingRef, setSaving, setBannerError },
-            { local, t },
+            { t },
           );
           if (result === null) return;
 
@@ -430,7 +430,6 @@ function useSavePriceListItem({
       setSaving,
       setServerIssues,
       setStaleRevision,
-      local,
       overlay,
       owner,
       staleRevision,
@@ -495,11 +494,10 @@ function finishPriceListSave(
 
 const saveFailureMessage = (
   cause: Cause.Cause<never>,
-  local: ReturnType<typeof useI18n>["local"],
   t: ReturnType<typeof useI18n>["t"],
 ): string =>
   cause.pipe(Cause.squash, requestIntentFailure, isRequestIntentExpired)
-    ? local(requestIntentReconciliationCopy)
+    ? t(requestIntentReconciliationKey)
     : t("error.unknown");
 
 function checkedPriceListDraft(
@@ -523,12 +521,12 @@ const savePriceListWithCleanup = (
     setSaving,
     setBannerError,
   }: Pick<PriceListMutationContext["draft"], "savingRef" | "setSaving" | "setBannerError">,
-  { local, t }: Pick<ReturnType<typeof useI18n>, "local" | "t">,
+  { t }: Pick<ReturnType<typeof useI18n>, "t">,
 ) =>
   persistPriceListItem(request).pipe(
     Effect.catchCause((cause) =>
       Effect.sync(() => {
-        setBannerError(saveFailureMessage(cause, local, t));
+        setBannerError(saveFailureMessage(cause, t));
         return null;
       }),
     ),
@@ -561,7 +559,7 @@ function useArchivePriceListItem({
   draft,
 }: PriceListMutationContext & { readonly includeArchived: boolean }) {
   const overlay = useOverlay();
-  const { t, text, local } = useI18n();
+  const { t, text } = useI18n();
   const { optimisticRef, setOptimistic } = rows;
   const { form, closeEditor } = draft;
   const handleArchive = useCallback(
@@ -571,14 +569,7 @@ function useArchivePriceListItem({
           const confirmed = yield* Effect.promise(() =>
             overlay.confirm({
               title: `${t("common.action.archive")} ${item.name}?`,
-              body: local({
-                cs: "Položka se skryje z výběru v editoru dokladů.",
-                en: "The item will be hidden from document line pickers.",
-                pl: "Pozycja zniknie z listy wyboru w edytorze dokumentów.",
-                sk: "Položka sa skryje z výberu v editore dokladov.",
-                uk: "Позицію буде приховано зі списку вибору в редакторі документів.",
-                vi: "Mục này sẽ bị ẩn khỏi danh sách chọn trong trình soạn chứng từ.",
-              }),
+              body: t("mobile.priceList.theItemWillBeHidden"),
               confirmLabel: t("common.action.archive"),
               cancelLabel: t("common.action.cancel"),
               destructive: true,
@@ -615,7 +606,6 @@ function useArchivePriceListItem({
       closeEditor,
       form?.editingId,
       includeArchived,
-      local,
       optimisticRef,
       overlay,
       setOptimistic,

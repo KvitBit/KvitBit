@@ -5,7 +5,7 @@ import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { type PasskeyAvailability, passkeyBridge } from "../../platform/passkeys/passkey-bridge";
 import { Card, Section, Text } from "../../ui";
-import { forkFeatureEffect } from "../ui-effect";
+import { forkFeatureEffect } from "../shared/ui-effect";
 import { type AppAboutInfo, collectAppAboutInfo } from "./about-info";
 
 interface AboutRow {
@@ -30,18 +30,10 @@ const formatVersionText = (info: AppAboutInfo, unknown: string): string => {
 
 const formatPasskeyText = (
   passkeyStatus: PasskeyAvailability | null,
-  { t, local }: ReturnType<typeof useI18n>,
+  { t }: ReturnType<typeof useI18n>,
 ): string => {
   if (passkeyStatus === null) return t("settings.about.unknown");
-  if (passkeyStatus === "hybrid_only")
-    return local({
-      cs: "Přes jiné zařízení",
-      en: "Via another device",
-      pl: "Przez inne urządzenie",
-      sk: "Cez iné zariadenie",
-      uk: "Через інший пристрій",
-      vi: "Qua thiết bị khác",
-    });
+  if (passkeyStatus === "hybrid_only") return t("mobile.settings.viaAnotherDevice");
   return passkeyStatus === "available"
     ? t("settings.about.passkeysAvailable")
     : t("settings.about.passkeysUnavailable");

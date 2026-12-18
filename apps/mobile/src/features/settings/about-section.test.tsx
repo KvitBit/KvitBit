@@ -1,12 +1,12 @@
-import { describe, expect, mock, spyOn, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import * as DateTime from "effect/DateTime";
 import * as Str from "effect/String";
 import { passkeyBridge } from "../../platform/passkeys/passkey-bridge";
 import { clientRoot, waitForRender } from "../../testing/client-root";
-import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
+import { installExpoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { TestProviders } from "../../testing/providers";
 
-mock.module("expo-router", () => expoRouterStandIn());
+installExpoRouterStandIn();
 
 const { I18nProvider } = await import("../../i18n/i18n-provider");
 const { allText, hostTree } = await import("../../testing/element-tree");

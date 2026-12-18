@@ -1,4 +1,4 @@
-import { beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import {
   BankMovementId,
   CurrencyCode,
@@ -17,7 +17,7 @@ import * as BigDecimal from "effect/BigDecimal";
 import * as Option from "effect/Option";
 import type { ReactElement } from "react";
 import { allText, findAll, hostTree } from "../../testing/element-tree";
-import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
+import { expoRouterStandIn, installExpoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { TestProviders } from "../../testing/providers";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
 import {
@@ -33,7 +33,7 @@ const mockRouter = () => ({
   ...expoRouterStandIn(),
   router: { ...expoRouterStandIn().router, push: (href: string) => pushed.push(href) },
 });
-mock.module("expo-router", mockRouter);
+installExpoRouterStandIn(mockRouter);
 
 const { ExpenseDetailView } = await import("./expense-detail-view");
 const { ExpenseEditor } = await import("./expense-editor");
@@ -117,7 +117,7 @@ const samplePayment: PaymentView = {
 
 describe("Expense variableSymbol & linked Bank Movement chip", () => {
   beforeAll(() => {
-    mock.module("expo-router", mockRouter);
+    installExpoRouterStandIn(mockRouter);
   });
 
   beforeEach(() => {

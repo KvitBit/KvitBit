@@ -144,6 +144,19 @@ const ruleCases: readonly RuleCase[] = [
     valid: 'export { LocalStore } from "@kvitbit/ui-port/local";',
   },
   {
+    rule: "no-mock-module-outside-testing",
+    directory: "apps/mobile/src/features/documents",
+    invalid: 'import { mock } from "bun:test"; mock.module("expo-router", () => ({}));',
+    valid:
+      'import { installExpoRouterStandIn } from "../../testing/expo-router-stand-in"; installExpoRouterStandIn();',
+  },
+  {
+    rule: "no-direct-async-storage",
+    directory: "apps/mobile/src/features/reports",
+    invalid: 'import AsyncStorage from "@react-native-async-storage/async-storage";',
+    valid: 'import { useKeyValueStorage } from "../../platform/key-value-storage";',
+  },
+  {
     rule: "no-app-browser-globals",
     directory: "apps/web/src/app",
     invalid: "export const cookie = () => document.cookie;",
@@ -751,6 +764,41 @@ const scopeCases = [
     rules: [],
   },
   {
+    file: "apps/mobile/src/testing/router-stand-in.ts",
+    source: 'import { mock } from "bun:test"; mock.module("expo-router", () => ({}));',
+    rules: [],
+  },
+  {
+    file: "apps/mobile/src/updates/custom-stand-in.ts",
+    source: 'import { mock } from "bun:test"; mock.module("expo-updates", () => ({}));',
+    rules: [],
+  },
+  {
+    file: "apps/mobile/src/features/contacts/direct-mock.test.tsx",
+    source: 'import { mock } from "bun:test"; mock["module"]("expo-router", () => ({}));',
+    rules: ["no-mock-module-outside-testing"],
+  },
+  {
+    file: "apps/mobile/src/local/kv-allowed.ts",
+    source: 'import AsyncStorage from "@react-native-async-storage/async-storage";',
+    rules: [],
+  },
+  {
+    file: "apps/mobile/src/platform/kv-allowed.ts",
+    source: 'import AsyncStorage from "@react-native-async-storage/async-storage";',
+    rules: [],
+  },
+  {
+    file: "apps/mobile/src/testing/kv-allowed.ts",
+    source: 'import AsyncStorage from "@react-native-async-storage/async-storage";',
+    rules: [],
+  },
+  {
+    file: "apps/mobile/src/workspace/direct-storage-invalid.ts",
+    source: 'const s = import("@react-native-async-storage/async-storage");',
+    rules: ["no-direct-async-storage"],
+  },
+  {
     file: "packages/core/src/test/fixture.ts",
     source: `${runEffect}\nthrow new Error('fixture');`,
     rules: [],
@@ -1338,6 +1386,37 @@ test("Biome enforces every GritQL rule and keeps its configured path boundaries"
         file: "apps/mobile/src/features/local-adapters-invalid.ts",
         source: 'export { LocalRemoteLive } from "@kvitbit/local-adapters/remote";',
         rules: ["noRestrictedImports"],
+      },
+      {
+        file: "apps/mobile/src/features/contacts/cross-feature-invalid.ts",
+        source: 'export { parseDocumentSummary } from "../documents/codecs";',
+        rules: ["noRestrictedImports"],
+      },
+      {
+        file: "apps/mobile/src/features/contacts/shell-import-invalid.ts",
+        source: 'export { MoreScreen } from "../../shell/more-screen";',
+        rules: ["noRestrictedImports"],
+      },
+      {
+        file: "apps/mobile/src/features/contacts/shared-valid.ts",
+        source:
+          'export { pragueTodayIsoDate } from "../shared/dates";\nexport { Text } from "../../ui";',
+        rules: [],
+      },
+      {
+        file: "apps/mobile/src/shell/compose-valid.ts",
+        source: 'export { SettingsMenuGroups } from "../features/settings/settings-menu";',
+        rules: [],
+      },
+      {
+        file: "apps/mobile/src/shell/local-adapters-invalid.ts",
+        source: 'export { LocalRemoteLive } from "@kvitbit/local-adapters/remote";',
+        rules: ["noRestrictedImports"],
+      },
+      {
+        file: "apps/mobile/app/route-valid.tsx",
+        source: 'export { DashboardScreen } from "../src/features/dashboard/dashboard-screen";',
+        rules: [],
       },
       {
         file: "packages/ui-port/src/local/local-adapters-invalid.ts",

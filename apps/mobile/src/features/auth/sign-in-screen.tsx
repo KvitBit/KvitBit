@@ -7,20 +7,19 @@ import { router } from "expo-router";
 import { KeyRound, Lock, Mail } from "lucide-react-native";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
-import type { LocalCopy } from "../../i18n/i18n-context";
 import { type I18n, useI18n } from "../../i18n/i18n-provider";
 import { safeReturnTo } from "../../navigation/return-to";
 import { navigate } from "../../navigation/routes";
 import { Banner, Button, Icon, Text, TextField, useWindowSizeClass } from "../../ui";
-import { runFeatureEffect } from "../ui-effect";
-import { authErrorText } from "./auth-error-text";
-import { checkEmailHref } from "./auth-links";
+import { authErrorText } from "../shared/auth-error-text";
+import { checkEmailHref } from "../shared/auth-links";
+import type { AuthClient } from "../shared/auth-port";
+import { runFeatureEffect } from "../shared/ui-effect";
+import { useAuthClient } from "../shared/use-auth-client";
 import { makeOAuthMethodItem, partitionOAuthProviders } from "./auth-method-helpers";
 import { type AuthMethodItem, AuthMethods } from "./auth-methods";
-import type { AuthClient } from "./auth-port";
 import { AuthFooterLink, AuthShell } from "./auth-shell";
 import { BotProofWidget } from "./bot-proof-widget";
-import { useAuthClient } from "./use-auth-client";
 import { type BotProofHandle, useBotProof } from "./use-bot-proof";
 import { useSignInOAuth } from "./use-sign-in-oauth";
 
@@ -231,18 +230,8 @@ function useSignInForm(props: SignInScreenProps) {
   };
 }
 
-const SIGN_IN_SUBTITLE: LocalCopy = {
-  en: "Invoicing, VAT recaps, and accounting exports in one workspace.",
-  cs: "Fakturace, rekapitulace DPH a účetní exporty na jednom místě.",
-  pl: "Fakturowanie, zestawienia VAT i eksporty księgowe w jednym miejscu.",
-  sk: "Fakturácia, prehľady DPH a účtovné exporty na jednom mieste.",
-  uk: "Рахунки, звіти з ПДВ і бухгалтерські експорти в одному місці.",
-  vi: "Lập hóa đơn, báo cáo thuế GTGT và xuất dữ liệu kế toán ở cùng một nơi.",
-};
-
 function buildSignInMethods({
   t,
-  local,
   mode,
   busy,
   providers,
@@ -251,7 +240,6 @@ function buildSignInMethods({
   onPasskey,
 }: {
   readonly t: I18n["t"];
-  readonly local: I18n["local"];
   readonly mode: SignInMode;
   readonly busy: boolean;
   readonly providers: ReadonlyArray<OAuthProviderId>;
@@ -262,7 +250,7 @@ function buildSignInMethods({
   const compactOverflow = providers.length + 2 > 3;
 
   const makeOAuthItem = (provider: OAuthProviderId, size: "large" | "compact"): AuthMethodItem =>
-    makeOAuthMethodItem({ provider, size, local, busy, onSelect: onSelectOAuth });
+    makeOAuthMethodItem({ provider, size, t, busy, onSelect: onSelectOAuth });
 
   const passkeyItem = (size: "large" | "compact"): AuthMethodItem => ({
     id: "passkey",
@@ -405,7 +393,6 @@ function SignInFormBody({
 }
 
 export function SignInScreen(props: SignInScreenProps) {
-  const { local } = useI18n();
   const layout = useWindowSizeClass();
   const form = useSignInForm(props);
   const oauth = useSignInOAuth({
@@ -418,7 +405,6 @@ export function SignInScreen(props: SignInScreenProps) {
 
   const methods = buildSignInMethods({
     t: form.t,
-    local,
     mode: form.mode,
     busy: form.busy,
     providers: oauth.providers,
@@ -434,7 +420,7 @@ export function SignInScreen(props: SignInScreenProps) {
       brandName={form.t("app.name")}
       title={form.t("auth.signIn.title")}
       compactTitle={form.t("auth.signIn.submit")}
-      subtitle={local(SIGN_IN_SUBTITLE)}
+      subtitle={form.t("mobile.auth.signInSubtitle")}
       footer={<SignInFooter t={form.t} />}
       isWide={layout.isWide}
       shellTestID="sign-in-split-shell"

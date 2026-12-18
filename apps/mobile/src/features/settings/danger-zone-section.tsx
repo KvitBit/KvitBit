@@ -6,7 +6,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Str from "effect/String";
 import { router } from "expo-router";
-import { useMemo, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { useApi, useRemote } from "../../runtime/api-runtime";
@@ -23,18 +23,21 @@ import {
   useOverlay,
 } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
-import { DeleteAccountSection } from "../account/account-danger";
-import { DataExportCard } from "../reports/data-export";
-import { forkFeatureEffect } from "../ui-effect";
+import { forkFeatureEffect } from "../shared/ui-effect";
 import { canCloseWorkspace, canTransferOwnership } from "./permissions";
 import { type FormErrorState, formErrorFrom, noFormError } from "./settings-feedback";
 
+export interface DangerZoneSectionProps {
+  readonly dataExport?: ReactNode;
+  readonly deleteAccount?: ReactNode;
+}
+
 /** Settings -> Danger zone (flows 2.8, 2.9): transfer ownership, close workspace (owner only), and delete account. */
-export function DangerZoneSection() {
+export function DangerZoneSection(props: DangerZoneSectionProps = {}) {
   const { workspace, reload: reloadWorkspaces } = useWorkspace();
   const api = useApi();
   const i18n = useI18n();
-  const { t, local } = i18n;
+  const { t } = i18n;
   const overlay = useOverlay();
 
   const canTransfer = canTransferOwnership(workspace.role, workspace.closed);
@@ -52,19 +55,9 @@ export function DangerZoneSection() {
   if (!(canTransfer || canClose)) {
     return (
       <View className="gap-4">
-        <DataExportCard key={workspace.id} workspaceId={workspace.id} />
-        <Banner
-          text={local({
-            cs: "Tuto sekci může spravovat pouze vlastník workspace.",
-            en: "Only the workspace owner can manage these actions.",
-            pl: "Tymi działaniami może zarządzać tylko właściciel przestrzeni roboczej.",
-            sk: "Tieto akcie môže spravovať iba vlastník pracovného priestoru.",
-            uk: "Керувати цими діями може лише власник робочого простору.",
-            vi: "Chỉ chủ sở hữu không gian làm việc mới có thể quản lý các thao tác này.",
-          })}
-          tone="info"
-        />
-        <DeleteAccountSection />
+        {props.dataExport}
+        <Banner text={t("mobile.settings.onlyTheWorkspaceOwnerCan")} tone="info" />
+        {props.deleteAccount}
       </View>
     );
   }
@@ -104,7 +97,7 @@ export function DangerZoneSection() {
     <View className="gap-4">
       {errorState.banner !== null && <Banner text={errorState.banner} tone="error" />}
 
-      <DataExportCard key={workspace.id} workspaceId={workspace.id} />
+      {props.dataExport}
 
       <Section title={t("settings.dangerZone.transfer")}>
         <RemoteView
@@ -132,7 +125,7 @@ export function DangerZoneSection() {
         onClose={() => forkFeatureEffect(handleClose())}
       />
 
-      <DeleteAccountSection />
+      {props.deleteAccount}
     </View>
   );
 }
@@ -249,7 +242,7 @@ function TransferOwnershipCard(props: {
   readonly onChooseAdmin: (userId: UserId) => void;
   readonly onTransfer: (admins: ReadonlyArray<MemberView>) => void;
 }) {
-  const { t, local } = useI18n();
+  const { t } = useI18n();
   const admins = Arr.filter(props.members, (member) => member.role === "admin");
   return (
     <Card>
@@ -258,14 +251,7 @@ function TransferOwnershipCard(props: {
       </Text>
       {admins.length === 0 ? (
         <Text variant="meta" color="onSurfaceVariant">
-          {local({
-            cs: "Nejprve povyšte některého člena na roli Správce v sekci Tým.",
-            en: "Promote a member to Admin in Team settings first.",
-            pl: "Najpierw nadaj jednemu z członków rolę Administrator w sekcji Zespół.",
-            sk: "Najprv povýšte niektorého člena na rolu Správca v sekcii Tím.",
-            uk: "Спочатку надайте комусь із учасників роль «Адміністратор» у розділі «Команда».",
-            vi: "Trước tiên, hãy nâng một thành viên lên vai trò Quản trị viên trong mục Nhóm.",
-          })}
+          {t("mobile.settings.promoteAMemberToAdmin")}
         </Text>
       ) : (
         <>

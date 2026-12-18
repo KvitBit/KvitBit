@@ -1,12 +1,17 @@
 import type { DashboardView, ReportKind, WorkspaceSummary } from "@kvitbit/domain/contract";
 import { inWorkspace, type Remote, Remote as RemoteOps } from "@kvitbit/ui-port/api";
 import type { LocalStoreShape, OnlineClient } from "@kvitbit/ui-port/local";
-import type { Period, Route } from "@kvitbit/ui-port/view-models";
+import {
+  canManageInvitations,
+  canWriteWorkspace,
+  type Period,
+  type Route,
+} from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import { useFocusEffect } from "expo-router";
 import { FilePlus2, MailPlus, UserPlus, Users } from "lucide-react-native";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useMemo, useRef, useState } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
@@ -25,14 +30,16 @@ import {
   useWindowSizeClass,
 } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
-import { NotificationBell } from "../notifications/notification-bell";
-import { canManageInvitations } from "../settings/permissions";
 import { EditReminders } from "../shared/edit-reminders";
-import { OverdueDocuments, RecentActivity, RecentDocuments } from "./dashboard-feeds";
+import {
+  OverdueDocuments,
+  RecentActivity,
+  RecentDocuments,
+  type RenderDashboardDocumentActions,
+} from "./dashboard-feeds";
 import { DashboardOverview } from "./dashboard-overview";
 import { loadRecentDocuments } from "./data";
 import {
-  canWriteWorkspace,
   type DashboardPeriodPreset,
   type DashboardPeriodRange,
   dashboardViewMode,
@@ -53,6 +60,7 @@ export interface DashboardContentProps {
   readonly onRetryRecent: () => void;
   readonly hasExpenses: Remote<boolean>;
   readonly onNavigate: (route: Route) => void;
+  readonly renderDocumentActions?: RenderDashboardDocumentActions | undefined;
 }
 
 function DashboardReadyBody(props: DashboardContentProps & { readonly isWide: boolean }) {
@@ -84,6 +92,7 @@ function DashboardReadyBody(props: DashboardContentProps & { readonly isWide: bo
       onRetry={props.onRetryDashboard}
       openReceivables={() => openReport("receivables")}
       onActionComplete={refreshAfterDocumentAction}
+      renderDocumentActions={props.renderDocumentActions}
     />
   );
   const recentDocs = (
@@ -94,6 +103,7 @@ function DashboardReadyBody(props: DashboardContentProps & { readonly isWide: bo
       state={props.recentDocs}
       onRetry={props.onRetryRecent}
       onActionComplete={refreshAfterDocumentAction}
+      renderDocumentActions={props.renderDocumentActions}
     />
   );
   const recentActivity = (
@@ -165,7 +175,7 @@ function GettingStarted({
   readonly workspace: WorkspaceSummary;
   readonly onNavigate: (route: Route) => void;
 }) {
-  const { t, local } = useI18n();
+  const { t } = useI18n();
   const ws = workspace.slug;
   return (
     <Section title={t("dashboard.quick.title")}>
@@ -183,14 +193,7 @@ function GettingStarted({
         {canManageInvitations(workspace.role, workspace.closed) && (
           <ListRow
             leading={MailPlus}
-            title={local({
-              cs: "Pozvěte svou účetní nebo účetního",
-              en: "Invite your accountant",
-              pl: "Zaproś księgową lub księgowego",
-              sk: "Pozvite svoju účtovníčku alebo účtovníka",
-              uk: "Запросіть свого бухгалтера",
-              vi: "Mời kế toán của bạn",
-            })}
+            title={t("mobile.dashboard.inviteYourAccountant")}
             onPress={() => onNavigate({ _tag: "Settings", ws, section: "team" })}
           />
         )}
@@ -199,21 +202,47 @@ function GettingStarted({
   );
 }
 
-export function DashboardScreen() {
-  const { workspace } = useWorkspace();
-  return <WorkspaceDashboard key={workspace.id} workspace={workspace} />;
+export interface DashboardScreenProps {
+  readonly headerAction?: ReactNode | undefined;
+  readonly renderDocumentActions?: RenderDashboardDocumentActions | undefined;
 }
 
-function WorkspaceDashboard({ workspace }: { readonly workspace: WorkspaceSummary }) {
+export function DashboardScreen(props: DashboardScreenProps = {}) {
+  const { workspace } = useWorkspace();
+  return (
+    <WorkspaceDashboard
+      key={workspace.id}
+      workspace={workspace}
+      headerAction={props.headerAction}
+      renderDocumentActions={props.renderDocumentActions}
+    />
+  );
+}
+
+function WorkspaceDashboard({
+  workspace,
+  headerAction,
+  renderDocumentActions,
+}: DashboardScreenProps & { readonly workspace: WorkspaceSummary }) {
   const [preset, setPreset] = useState<DashboardPeriodPreset>("this_month");
-  return <DashboardPeriod workspace={workspace} preset={preset} onSelectPreset={setPreset} />;
+  return (
+    <DashboardPeriod
+      workspace={workspace}
+      preset={preset}
+      onSelectPreset={setPreset}
+      headerAction={headerAction}
+      renderDocumentActions={renderDocumentActions}
+    />
+  );
 }
 
 export function DashboardPeriod({
   workspace,
   preset,
   onSelectPreset,
-}: Pick<DashboardContentProps, "workspace" | "preset" | "onSelectPreset">) {
+  headerAction,
+  renderDocumentActions,
+}: Pick<DashboardContentProps, "workspace" | "preset" | "onSelectPreset"> & DashboardScreenProps) {
   const today = useMemo(() => pragueToday(), []);
   const range = useMemo(() => periodRange(preset, today), [preset, today]);
   const queryKey = `${workspace.id}:${range.from}:${range.to}`;
@@ -225,6 +254,8 @@ export function DashboardPeriod({
       preset={preset}
       range={range}
       onSelectPreset={onSelectPreset}
+      headerAction={headerAction}
+      renderDocumentActions={renderDocumentActions}
     />
   );
 }
@@ -234,12 +265,14 @@ function WorkspaceDashboardQuery({
   preset,
   range,
   onSelectPreset,
+  headerAction,
+  renderDocumentActions,
 }: {
   readonly workspace: WorkspaceSummary;
   readonly preset: DashboardPeriodPreset;
   readonly range: DashboardPeriodRange;
   readonly onSelectPreset: (preset: DashboardPeriodPreset) => void;
-}) {
+} & DashboardScreenProps) {
   const visited = useRef<boolean>(false);
   const dashboard = useRemote({
     call: useCallback(
@@ -303,7 +336,7 @@ function WorkspaceDashboardQuery({
               onPress={() => navigate({ _tag: "Contacts", ws: workspace.slug, query: {} })}
             />
           )}
-          <NotificationBell />
+          {headerAction}
         </>
       }
     >
@@ -319,6 +352,7 @@ function WorkspaceDashboardQuery({
         onRetryRecent={reloadRecent}
         hasExpenses={hasExpenses.state}
         onNavigate={(route) => navigate(route)}
+        renderDocumentActions={renderDocumentActions}
       />
     </Screen>
   );

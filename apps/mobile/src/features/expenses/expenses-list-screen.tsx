@@ -1,6 +1,7 @@
 import type { ExpenseId, ExpenseSummary, WorkspaceSummary } from "@kvitbit/domain/contract";
 import { err, type Remote, Remote as RemoteOps, UiError } from "@kvitbit/ui-port/api";
 import { formatDate, formatMoney, parseIsoDate } from "@kvitbit/ui-port/format";
+import { canWriteWorkspace } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
@@ -36,9 +37,8 @@ import {
   TextField,
 } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
-import { canWriteWorkspace } from "../dashboard/model";
+import { runFeatureEffect } from "../shared/ui-effect";
 import { usePendingRecords } from "../shared/use-pending-records";
-import { runFeatureEffect } from "../ui-effect";
 import {
   decodeExpenseSummary,
   type ExpenseFilterState,
@@ -594,18 +594,9 @@ function ExpenseListRow({
   readonly item: ExpenseSummaryData;
   readonly openDetail: ExpenseListPageProps["openDetail"];
 }) {
-  const { local, locale } = useI18n();
+  const { t, locale } = useI18n();
   const title =
-    item.supplierName ??
-    item.supplierDocumentNumber ??
-    local({
-      cs: "Neúplný náklad",
-      en: "Incomplete expense",
-      pl: "Niekompletny wydatek",
-      sk: "Neúplný náklad",
-      uk: "Неповна витрата",
-      vi: "Chi phí chưa đầy đủ",
-    });
+    item.supplierName ?? item.supplierDocumentNumber ?? t("mobile.expenses.incompleteExpense");
   const subtitle = expenseSubtitle(item, locale);
   const amount =
     item.total !== null && item.currency !== null

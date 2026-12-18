@@ -8,12 +8,12 @@ import {
   WorkspaceSlug,
 } from "@kvitbit/domain/contract";
 import { sessionCookie } from "@kvitbit/ui-port/api/transport";
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
 import { makeApiRunner } from "../../runtime/api-client-runtime";
 import { isRequestIntentExpired } from "../../runtime/request-intent";
+import { testAsyncStorage } from "../../testing/key-value-storage-stand-in";
 import { lookupResponse } from "../../testing/lookups";
 import { jsonText, requestIntentSlot, sha256 } from "./onboarding.testkit";
 import {
@@ -422,7 +422,7 @@ test("persistSuccess writes acknowledged state before clearing create/bank keys 
           throw new Error("simulated storage write failure");
         }
         if (createKeyPresentDuringPersist === null) {
-          createKeyPresentDuringPersist = (await AsyncStorage.getItem(createSlot)) !== null;
+          createKeyPresentDuringPersist = (await testAsyncStorage.getItem(createSlot)) !== null;
         }
       }
       await baseStore.write(state);
@@ -433,7 +433,7 @@ test("persistSuccess writes acknowledged state before clearing create/bank keys 
         throw new Error("simulated storage clear failure");
       }
       if (bankKeyPresentDuringClear === null) {
-        bankKeyPresentDuringClear = (await AsyncStorage.getItem(bankSlot)) !== null;
+        bankKeyPresentDuringClear = (await testAsyncStorage.getItem(bankSlot)) !== null;
       }
       await baseStore.clear(origin, userId);
     },
@@ -456,7 +456,7 @@ test("persistSuccess writes acknowledged state before clearing create/bank keys 
   });
   expect(first.step).toBe("workspace");
   expect(first.result._tag).toBe("Err");
-  expect(await AsyncStorage.getItem(createSlot)).not.toBeNull();
+  expect(await testAsyncStorage.getItem(createSlot)).not.toBeNull();
 
   // Attempt 2: create replays the same key, persistSuccess succeeds while create key is still present,
   // then bank succeeds on server, bank persistSuccess throws -> bank key must stay intact.
@@ -471,8 +471,8 @@ test("persistSuccess writes acknowledged state before clearing create/bank keys 
   expect(second.result._tag).toBe("Err");
   expect(createKeys[0]).toBe(createKeys[1]);
   expect<boolean | null>(createKeyPresentDuringPersist).toBe(true);
-  expect(await AsyncStorage.getItem(createSlot)).toBeNull();
-  expect(await AsyncStorage.getItem(bankSlot)).not.toBeNull();
+  expect(await testAsyncStorage.getItem(createSlot)).toBeNull();
+  expect(await testAsyncStorage.getItem(bankSlot)).not.toBeNull();
 
   // Attempt 3: bank replays the same key, persistSuccess clears onboarding while bank key is still present.
   const third = await saveOnboarding(api, input, {
@@ -485,7 +485,7 @@ test("persistSuccess writes acknowledged state before clearing create/bank keys 
   expect(third.result._tag).toBe("Ok");
   expect(bankKeys[0]).toBe(bankKeys[1]);
   expect<boolean | null>(bankKeyPresentDuringClear).toBe(true);
-  expect(await AsyncStorage.getItem(bankSlot)).toBeNull();
+  expect(await testAsyncStorage.getItem(bankSlot)).toBeNull();
   expect(await baseStore.read(scope.origin, scope.userId)).toBeNull();
 });
 
@@ -535,7 +535,7 @@ test("expired replay window on create or bank returns expired error without rese
   const bank = BankAccountInput.make({ iban: "CZ7777", currency: CurrencyCode.make("CZK") });
   const fingerprint = await sha256(jsonText({ currency: "CZK", iban: "CZ7777" }));
   const bankSlot = await requestIntentSlot([owner, `onboard/bank/${workspace.id}`]);
-  await AsyncStorage.setItem(
+  await testAsyncStorage.setItem(
     bankSlot,
     jsonText({
       [fingerprint]: {
@@ -565,5 +565,5 @@ test("expired replay window on create or bank returns expired error without rese
   expect(outcome.result._tag === "Err" && isRequestIntentExpired(outcome.result.error)).toBe(true);
   expect(calls).toEqual([]);
   expect(await store.read(scope.origin, scope.userId)).not.toBeNull();
-  await AsyncStorage.removeItem(bankSlot);
+  await testAsyncStorage.removeItem(bankSlot);
 });

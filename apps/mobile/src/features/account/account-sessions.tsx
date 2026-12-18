@@ -21,7 +21,7 @@ import {
   ListSkeleton,
   Section,
 } from "../../ui";
-import type { SessionView } from "../auth/auth-port";
+import type { SessionView } from "../shared/auth-port";
 import {
   describeSession,
   lastActiveDate,

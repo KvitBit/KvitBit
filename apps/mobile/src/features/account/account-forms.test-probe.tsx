@@ -1,4 +1,4 @@
-import type { AuthClient } from "../auth/auth-port";
+import type { AuthClient } from "../shared/auth-port";
 import { useAccountForms } from "./account-forms";
 
 export function AccountFormsProbe({

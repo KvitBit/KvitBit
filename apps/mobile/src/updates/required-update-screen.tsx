@@ -24,7 +24,7 @@ export function RequiredUpdateBody({
   onFallback,
   textColor,
 }: UpdateActionProps & { readonly textColor: string }) {
-  const { local } = useI18n();
+  const { t } = useI18n();
   const insets = useSafeAreaInsets();
   const kind = activity?.kind ?? "idle";
   const { message, action } = updateStatus[kind];
@@ -47,7 +47,7 @@ export function RequiredUpdateBody({
       }}
     >
       <Text variant="titleMedium" align="center" style={{ color: textColor }}>
-        {local(updateCopy.required)}
+        {t(updateCopy.required)}
       </Text>
       {message !== undefined && (
         <Text
@@ -56,13 +56,13 @@ export function RequiredUpdateBody({
           accessibilityLiveRegion="polite"
           style={{ color: textColor }}
         >
-          {local(message)}
+          {t(message)}
         </Text>
       )}
       {activity?.kind === "downloading" && <UpdateProgress fraction={activity.fraction} />}
-      {action !== undefined && <Button label={local(action)} onPress={onAccept} />}
+      {action !== undefined && <Button label={t(action)} onPress={onAccept} />}
       {action !== undefined && onFallback !== undefined && (
-        <Button kind="text" label={local(updateCopy.fallback)} onPress={onFallback} />
+        <Button kind="text" label={t(updateCopy.fallback)} onPress={onFallback} />
       )}
     </ScrollView>
   );

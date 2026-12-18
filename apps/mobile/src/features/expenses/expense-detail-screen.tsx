@@ -17,6 +17,7 @@ import {
 import { parseIsoDate } from "@kvitbit/ui-port/format";
 import type { LocalStoreShape, OnlineClient } from "@kvitbit/ui-port/local";
 import type { AutosaveInput } from "@kvitbit/ui-port/view-models";
+import { canWriteWorkspace } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
@@ -26,7 +27,7 @@ import * as Str from "effect/String";
 import type * as Types from "effect/Types";
 import { Edit3, Trash2 } from "lucide-react-native";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { I18n, LocalCopy } from "../../i18n/i18n-context";
+import type { I18n } from "../../i18n/i18n-context";
 import { useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
 import { type LocalFile, useTransfer } from "../../platform/transfer";
@@ -35,9 +36,9 @@ import { type ApiRunner, useApi, useRemote, useScopedStoreRemote } from "../../r
 import { fromMobilePromise, runRequestIntent } from "../../runtime/request-intent";
 import { Banner, DetailCardSkeleton, IconButton, RemoteView, Screen, useOverlay } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
-import { canWriteWorkspace } from "../dashboard/model";
-import { usePaymentMutation, useRequestOwner } from "../documents/request-mutation";
 import { AutosaveStatus } from "../shared/autosave-status";
+import { usePaymentMutation, useRequestOwner } from "../shared/request-mutation";
+import { forkFeatureEffect, runFeatureEffect } from "../shared/ui-effect";
 import {
   type AutosaveAdapterResult,
   autosaveOutcomeFromError,
@@ -53,7 +54,6 @@ import {
   usePendingCompletion,
   usePendingRecords,
 } from "../shared/use-pending-records";
-import { forkFeatureEffect, runFeatureEffect } from "../ui-effect";
 import { defaultReceiptPicker, type ReceiptPicker } from "./capture-picker";
 import { ExpenseDetailView, RejectedExpenseReceipts } from "./expense-detail-view";
 import { ExpenseEditor, type ExpenseFormUpdater } from "./expense-editor";
@@ -669,38 +669,14 @@ function useSyncExpenseForm(
   }, [loadedDetail, mode, setForm, detailRef]);
 }
 
-function expenseFieldError(code: string | undefined, { t, local }: I18n): string | null {
+function expenseFieldError(code: string | undefined, { t }: I18n): string | null {
   if (code === undefined) return null;
   if (code === "invalid_country") return t("expenses.editor.invalidCountry");
   if (code === "invalid_variable_symbol") return t("expenses.editor.variableSymbolHint");
   if (code === "required") return t("common.state.required");
-  if (code === "invalid_date")
-    return local({
-      cs: "Formát RRRR-MM-DD",
-      en: "Use YYYY-MM-DD",
-      pl: "Format RRRR-MM-DD",
-      sk: "Formát RRRR-MM-DD",
-      uk: "Формат РРРР-ММ-ДД",
-      vi: "Định dạng YYYY-MM-DD",
-    });
-  if (code === "invalid_number")
-    return local({
-      cs: "Zadejte platné číslo",
-      en: "Enter a valid number",
-      pl: "Wpisz prawidłową liczbę",
-      sk: "Zadajte platné číslo",
-      uk: "Введіть коректне число",
-      vi: "Nhập số hợp lệ",
-    });
-  if (code === "invalid_percent")
-    return local({
-      cs: "Zadejte 1 až 99 %",
-      en: "Enter 1 to 99%",
-      pl: "Wpisz od 1 do 99 %",
-      sk: "Zadajte 1 až 99 %",
-      uk: "Введіть від 1 до 99 %",
-      vi: "Nhập từ 1 đến 99 %",
-    });
+  if (code === "invalid_date") return t("mobile.expenses.useYyyyMmDd");
+  if (code === "invalid_number") return t("mobile.expenses.enterAValidNumber");
+  if (code === "invalid_percent") return t("mobile.expenses.enter1To99");
   return code;
 }
 
@@ -980,35 +956,17 @@ const recordExpensePayment = Effect.fn("ExpenseDetail.recordPayment")(function* 
     writable,
     expenseId,
     setBannerError,
-    i18n: { local },
+    i18n: { t },
   } = context;
   if (!writable || expenseId === null || options.payBusy) return;
   setBannerError(null);
   const result = paymentPayload(expenseId, detail.currency, options);
   switch (result._tag) {
     case "InvalidAmount":
-      setBannerError(
-        local({
-          cs: "Zadejte platnou částku.",
-          en: "Enter a valid payment amount.",
-          pl: "Wpisz prawidłową kwotę płatności.",
-          sk: "Zadajte platnú sumu platby.",
-          uk: "Введіть коректну суму платежу.",
-          vi: "Nhập số tiền thanh toán hợp lệ.",
-        }),
-      );
+      setBannerError(t("mobile.expenses.enterAValidPaymentAmount"));
       return;
     case "InvalidDate":
-      setBannerError(
-        local({
-          cs: "Použijte datum RRRR-MM-DD.",
-          en: "Use YYYY-MM-DD date format.",
-          pl: "Użyj formatu daty RRRR-MM-DD.",
-          sk: "Použite formát dátumu RRRR-MM-DD.",
-          uk: "Використовуйте формат дати РРРР-ММ-ДД.",
-          vi: "Dùng định dạng ngày YYYY-MM-DD.",
-        }),
-      );
+      setBannerError(t("mobile.expenses.useYyyyMmDdDate"));
       return;
     case "Valid":
       yield* submitExpensePayment(context, paymentsRemote, options, expenseId, result.payload);
@@ -1051,23 +1009,9 @@ const submitExpensePayment = Effect.fn("ExpenseDetail.submitPayment")(function* 
 });
 
 const removePaymentCopy = {
-  title: {
-    cs: "Odebrat platbu?",
-    en: "Remove payment?",
-    pl: "Usunąć płatność?",
-    sk: "Odobrať platbu?",
-    uk: "Видалити платіж?",
-    vi: "Xóa khoản thanh toán?",
-  },
-  defaultReason: {
-    cs: "Odebráno z mobilní aplikace",
-    en: "Removed from mobile app",
-    pl: "Usunięto w aplikacji mobilnej",
-    sk: "Odobrané v mobilnej aplikácii",
-    uk: "Видалено в мобільному застосунку",
-    vi: "Đã xóa trên ứng dụng di động",
-  },
-} satisfies Readonly<Record<string, LocalCopy>>;
+  title: "mobile.expenses.removePaymentTitle",
+  defaultReason: "mobile.expenses.removePaymentDefaultReason",
+} as const;
 
 function useRemoveExpensePayment(
   context: ExpenseMutationContext,
@@ -1079,7 +1023,7 @@ function useRemoveExpensePayment(
     writable,
     expenseId,
     workspace,
-    i18n: { t, text, local },
+    i18n: { t, text },
     api,
     detailRemote,
     overlay,
@@ -1092,7 +1036,7 @@ function useRemoveExpensePayment(
           if (!writable || expenseId === null) return;
           const confirmed = yield* fromMobilePromise(() =>
             overlay.confirm({
-              title: local(removePaymentCopy.title),
+              title: t(removePaymentCopy.title),
               body: t("common.confirm.reasonLabel"),
               confirmLabel: t("common.action.remove"),
               cancelLabel: t("common.action.cancel"),
@@ -1100,7 +1044,7 @@ function useRemoveExpensePayment(
             }),
           );
           if (!confirmed) return;
-          const reason = paymentRemovalReason(removeReason, local(removePaymentCopy.defaultReason));
+          const reason = paymentRemovalReason(removeReason, t(removePaymentCopy.defaultReason));
           const res = yield* fromMobilePromise(() =>
             api.run((client) =>
               client.payments.remove({
@@ -1124,7 +1068,6 @@ function useRemoveExpensePayment(
       api,
       detailRemote,
       expenseId,
-      local,
       overlay,
       paymentsRemote,
       removeReason,
@@ -1323,21 +1266,14 @@ const uploadExpenseAttachment = Effect.fn("ExpenseDetail.uploadAttachment")(func
 ) {
   const {
     workspace,
-    i18n: { t, local, text },
+    i18n: { t, text },
     setBannerError,
   } = context;
   const invalid = validateAttachmentFile(file);
   if (invalid !== null) {
     setBannerError(
       invalid === "too_large"
-        ? local({
-            cs: "Soubor je větší než 20 MB.",
-            en: "File exceeds 20 MB limit.",
-            pl: "Plik jest większy niż 20 MB.",
-            sk: "Súbor je väčší ako 20 MB.",
-            uk: "Файл більший за 20 МБ.",
-            vi: "Tệp lớn hơn 20 MB.",
-          })
+        ? t("mobile.expenses.fileExceeds20MbLimit")
         : t("expenses.attachmentViewer.allowedTypes", { types: "PDF, JPEG, PNG, HEIC" }),
     );
     return;

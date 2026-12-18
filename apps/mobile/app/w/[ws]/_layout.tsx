@@ -19,20 +19,20 @@ import { Keyboard, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ExpenseCaptureRuntime } from "../../../src/features/expenses/expense-capture-runtime";
 import { useCaptureQueueSummary } from "../../../src/features/expenses/use-expense-capture";
-import { AdaptiveWorkspaceNav } from "../../../src/features/shell/adaptive-nav";
-import { type DockTab, FloatingTabBar } from "../../../src/features/shell/floating-tab-bar";
-import {
-  DOCK_ROUTE,
-  dockGeometry,
-  dockLabelKey,
-  isTopLevelDockRoute,
-} from "../../../src/features/shell/floating-tab-bar-model";
-import { forkFeatureEffect } from "../../../src/features/ui-effect";
+import { forkFeatureEffect } from "../../../src/features/shared/ui-effect";
 import { useI18n } from "../../../src/i18n/i18n-provider";
 import { safeReturnTo } from "../../../src/navigation/return-to";
 import { hrefOf, param } from "../../../src/navigation/routes";
 import { useApi, useRemote } from "../../../src/runtime/api-runtime";
 import { useSession } from "../../../src/session/session-provider";
+import { AdaptiveWorkspaceNav } from "../../../src/shell/adaptive-nav";
+import { type DockTab, FloatingTabBar } from "../../../src/shell/floating-tab-bar";
+import {
+  DOCK_ROUTE,
+  dockGeometry,
+  dockLabelKey,
+  isTopLevelDockRoute,
+} from "../../../src/shell/floating-tab-bar-model";
 import { useTheme } from "../../../src/theme/theme-provider";
 import type { IconComponent } from "../../../src/ui/icon";
 import { useWindowSizeClass } from "../../../src/ui/layout";
@@ -158,7 +158,7 @@ function useRememberAndPreloadWorkspace(slug: string, workspaceId: WorkspaceSumm
 
 export default function WorkspaceLayout() {
   const session = useSession();
-  const { t, local } = useI18n();
+  const { t } = useI18n();
   const slug = param(useLocalSearchParams<{ ws: string }>().ws) ?? "";
   const returnTo = safeReturnTo(useUnstableGlobalHref());
   const signedIn = session.state.status === "signed-in";
@@ -191,14 +191,7 @@ export default function WorkspaceLayout() {
           return (
             <Screen title={t("app.name")}>
               <EmptyState
-                title={local({
-                  cs: "Workspace nenalezen",
-                  en: "Workspace not found",
-                  pl: "Nie znaleziono przestrzeni roboczej",
-                  sk: "Pracovný priestor sa nenašiel",
-                  uk: "Робочий простір не знайдено",
-                  vi: "Không tìm thấy không gian làm việc",
-                })}
+                title={t("mobile.app.workspaceNotFound")}
                 action={{ label: t("common.action.back"), onPress: () => router.replace("/") }}
               />
             </Screen>

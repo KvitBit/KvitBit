@@ -1,4 +1,5 @@
 import * as Fn from "effect/Function";
+import { PAYMENT_METHODS } from "../shared/domain-choices";
 /**
  * Pure document editor state, contact/price-list defaults, live VAT/FX calculation via
  * `@kvitbit/ui-port/view-models`, validation, and API payload builders.
@@ -93,12 +94,7 @@ export const COMMON_CURRENCIES = Arr.map(["CZK", "EUR", "USD", "GBP", "PLN"], (c
   CurrencyCode.make(currency),
 );
 
-export const PAYMENT_METHODS: ReadonlyArray<PaymentMethod> = [
-  "bank_transfer",
-  "cash",
-  "card",
-  "other",
-];
+export { PAYMENT_METHODS };
 
 export const VAT_TREATMENTS: ReadonlyArray<VatTreatment> = [
   "standard",

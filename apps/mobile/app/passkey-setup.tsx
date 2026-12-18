@@ -1,9 +1,9 @@
 import * as Effect from "effect/Effect";
 import { Redirect, router } from "expo-router";
 import { useState } from "react";
-import { authErrorText } from "../src/features/auth/auth-error-text";
-import { useAuthClient } from "../src/features/auth/use-auth-client";
-import { forkFeatureEffect } from "../src/features/ui-effect";
+import { authErrorText } from "../src/features/shared/auth-error-text";
+import { forkFeatureEffect } from "../src/features/shared/ui-effect";
+import { useAuthClient } from "../src/features/shared/use-auth-client";
 import { useI18n } from "../src/i18n/i18n-provider";
 import { hrefOf } from "../src/navigation/routes";
 import { useSession } from "../src/session/session-provider";
@@ -51,7 +51,7 @@ function PasskeySetupCard({
   error: string | null;
   onAdd: () => void;
 }) {
-  const { t, local } = useI18n();
+  const { t } = useI18n();
   return (
     <Screen title={t("account.security.addPasskey")}>
       {error !== null && <Banner tone="error" text={error} />}
@@ -63,14 +63,7 @@ function PasskeySetupCard({
           kind="text"
           disabled={busy}
           onPress={() => router.replace("/")}
-          label={local({
-            cs: "Prozatím přeskočit",
-            en: "Skip for now",
-            pl: "Pomiń na razie",
-            sk: "Zatiaľ preskočiť",
-            uk: "Поки пропустити",
-            vi: "Tạm thời bỏ qua",
-          })}
+          label={t("mobile.app.skipForNow")}
         />
       </Card>
     </Screen>

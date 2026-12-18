@@ -7,7 +7,6 @@ import {
   expect,
   mock,
   setSystemTime,
-  spyOn,
   test,
 } from "bun:test";
 import {
@@ -21,7 +20,6 @@ import {
   WorkspaceSlug,
   type WorkspaceSummary,
 } from "@kvitbit/domain/contract";
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as DateTime from "effect/DateTime";
@@ -40,15 +38,17 @@ import type { ApiRunner } from "../../runtime/api-runtime";
 import { SessionProvider } from "../../session/session-provider";
 import { tokenStore } from "../../session/token-store";
 import { clientRoot, waitForRender } from "../../testing/client-root";
-import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
+import { installExpoClipboardStandIn } from "../../testing/expo-modules-stand-in";
+import { expoRouterStandIn, installExpoRouterStandIn } from "../../testing/expo-router-stand-in";
+import { testAsyncStorage } from "../../testing/key-value-storage-stand-in";
 import { lookupResponse } from "../../testing/lookups";
 import { SignedInFixture, TestProviders } from "../../testing/providers";
 import { recordedOverlay } from "../../testing/recorded-overlay";
+import { installUiShim, restoreRealUi } from "../../testing/ui-stand-in";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
 import { parseLineView } from "./codecs";
 import type { CreditNoteFormValues } from "./modals";
 import { reactEventHandler } from "./react-event.test-utils";
-import { uiShim } from "./test-ui-shim";
 
 interface MountedApi {
   current?: ApiRunner;
@@ -61,7 +61,7 @@ const copiedStrings: string[] = [];
 let clipboardAvailable = true;
 const overlay = recordedOverlay();
 
-mock.module("expo-router", () => ({
+installExpoRouterStandIn(() => ({
   ...expoRouterStandIn({
     useLocalSearchParams: () => mockParams,
   }),
@@ -73,15 +73,14 @@ mock.module("expo-router", () => ({
   },
 }));
 
-mock.module("expo-clipboard", () => ({
+installExpoClipboardStandIn({
   setStringAsync: (value: string) =>
     Effect.sync(() => {
       if (clipboardAvailable) copiedStrings.push(value);
       return clipboardAvailable;
     }).pipe(Effect.runPromise),
-}));
+});
 
-const realUi = { ...(await import("../../ui")) };
 const transferFake = fakeTransfer();
 registerFakeTransfer(transferFake);
 
@@ -246,7 +245,7 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
   let testSessionId = 0;
 
   beforeAll(() => {
-    mock.module("../../ui", () => uiShim);
+    installUiShim();
     registerFakeTransfer(transferFake);
     server = Bun.serve({
       port: 0,
@@ -778,7 +777,7 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
 
   afterAll(() => {
     server.stop(true);
-    mock.module("../../ui", () => realUi);
+    restoreRealUi();
   });
 
   const show = (node: ReactNode, token = "tok") =>
@@ -1747,9 +1746,8 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
     expect(replaced).toEqual([]);
     expect(field()?.value).toBe("Unsaved edits");
     expect(reload()).not.toBeNull();
-    const setItem = AsyncStorage.setItem.bind(AsyncStorage);
     const refused: string[] = [];
-    const storage = spyOn(AsyncStorage, "setItem").mockImplementation((key, value) => {
+    const storage = testAsyncStorage.spySetItem((key, value, setItem) => {
       if (
         refused.length === 0 &&
         Str.endsWith(":cache")(key) &&
@@ -2113,15 +2111,14 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
 
   test("a confirmed payment keeps its key when the next form scope cannot be stored", async () => {
     mockParams = { id: DOC_ID, tab: "payments", dialog: "payment" };
-    const setItem = AsyncStorage.setItem;
     let failScope = true;
-    AsyncStorage.setItem = (slot: string, value: string) => {
+    const storage = testAsyncStorage.spySetItem((slot, value, setItem) => {
       if (failScope && Str.startsWith("kvitbit.payment-form.v1.")(slot)) {
         failScope = false;
         return Promise.reject(new Error("storage full"));
       }
       return setItem(slot, value);
-    };
+    });
     try {
       await openPaymentForm();
       await submitPayment("300");
@@ -2137,7 +2134,7 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
       await submitPayment("300");
       await waitFor(() => recordedToasts() === 2, "next payment confirmed");
     } finally {
-      AsyncStorage.setItem = setItem;
+      storage.mockRestore();
     }
 
     const attempts = paymentAttempts();
@@ -2240,8 +2237,7 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
     await openEditor();
     await change("editor-note", "Recover this edited note");
     replaced.length = 0;
-    const setItem = AsyncStorage.setItem.bind(AsyncStorage);
-    const storage = spyOn(AsyncStorage, "setItem").mockImplementation(async (key, value) => {
+    const storage = testAsyncStorage.spySetItem(async (key, value, setItem) => {
       if (Str.startsWith("kvitbit.template-draft.v1.")(key))
         throw new Error("Test storage is full");
       await setItem(key, value);

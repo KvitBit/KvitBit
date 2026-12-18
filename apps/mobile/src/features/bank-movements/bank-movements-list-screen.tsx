@@ -60,8 +60,8 @@ import {
   Text,
 } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
-import { type BankAccountData, parseBankAccountView } from "../settings/workspace-data";
-import { runFeatureEffect } from "../ui-effect";
+import { type BankAccountData, parseBankAccountView } from "../shared/bank-account-codecs";
+import { runFeatureEffect } from "../shared/ui-effect";
 import {
   type BankMovementDirectionFilter,
   type BankMovementFilters,

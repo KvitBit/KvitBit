@@ -1,4 +1,4 @@
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import {
   CurrencyCode,
   type DashboardView,
@@ -16,18 +16,17 @@ import {
   formatMonth,
   formatMonthShort,
 } from "@kvitbit/ui-port/format";
-import { Period, type Route } from "@kvitbit/ui-port/view-models";
+import { canWriteWorkspace, Period, type Route } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Option from "effect/Option";
 import * as Str from "effect/String";
 import type { ReactElement } from "react";
 import { makeApiRunner } from "../../runtime/api-client-runtime";
-import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
+import { installExpoRouterStandIn } from "../../testing/expo-router-stand-in";
 import type { DashboardContentProps } from "./dashboard-screen";
 import { loadRecentDocuments } from "./data";
 import {
-  canWriteWorkspace,
   cashflowBarPercent,
   cashflowBarRatio,
   type DashboardDocument,
@@ -40,10 +39,11 @@ import {
   projectRemote,
 } from "./model";
 
-mock.module("expo-router", () => expoRouterStandIn());
+installExpoRouterStandIn();
 
 const { allText, findAll, hostTree } = await import("../../testing/element-tree");
 const { TestProviders } = await import("../../testing/providers");
+const { DocumentQuickActions } = await import("../documents/quick-actions");
 const { DashboardContent } = await import("./dashboard-screen");
 
 const CZK = CurrencyCode.make("CZK");
@@ -187,6 +187,7 @@ const renderDashboard = (overrides: Partial<DashboardContentProps> = {}) =>
       onRetryRecent={() => undefined}
       hasExpenses={RemoteOps.ready(true)}
       onNavigate={() => undefined}
+      renderDocumentActions={(props) => <DocumentQuickActions {...props} />}
       {...overrides}
     />,
     within,

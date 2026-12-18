@@ -8,9 +8,9 @@ import * as Option from "effect/Option";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { type ApiRunner, useApi, useStoreChanges } from "../../runtime/api-runtime";
 import { fromMobilePromise } from "../../runtime/request-intent";
-import { loadedPageCount } from "../loaded-page-count";
-import { pageContinuation, pageHasContinuation } from "../local-page";
-import { runFeatureEffect } from "../ui-effect";
+import { loadedPageCount } from "../shared/loaded-page-count";
+import { pageContinuation, pageHasContinuation } from "../shared/local-page";
+import { runFeatureEffect } from "../shared/ui-effect";
 import { type DocumentSummaryView, parseDocumentSummary } from "./codecs";
 
 type DocumentPageStep = PagedStep<DocumentSummaryView, DocumentListQuery>;
