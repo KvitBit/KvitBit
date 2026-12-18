@@ -1,9 +1,8 @@
 import { router } from "expo-router";
-import { ArrowLeft } from "lucide-react-native";
+import ArrowLeft from "lucide-react-native/icons/arrow-left";
 import { type ReactNode, useContext, useState } from "react";
 import { RefreshControl, View } from "react-native";
-import { SafeAreaView as RNSafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
-import { withUniwind } from "uniwind";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useI18n } from "../i18n/i18n-provider";
 import { WorkspaceContext } from "../workspace/workspace-context";
 import { IconButton } from "./button";
@@ -11,6 +10,7 @@ import { useKeyboardInset } from "./keyboard";
 import { KeyboardAwareScrollView } from "./keyboard-scroll-view";
 import { useWindowSizeClass } from "./layout";
 import { useOverlayObstruction } from "./overlay-obstruction";
+import { SafeAreaView } from "./safe-area";
 import { ScreenTitleContext } from "./screen-title-context";
 import { cn } from "./styles";
 import { Banner } from "./surface";
@@ -18,8 +18,6 @@ import { useTabBarClearance } from "./tab-bar-clearance";
 import { Text } from "./text";
 import { space } from "./tokens";
 import { usePullRefresh } from "./use-pull-refresh";
-
-const SafeAreaView = withUniwind(RNSafeAreaView);
 
 export interface ScreenProps {
   readonly title?: string;
@@ -58,6 +56,16 @@ const SCROLL_CONTENT_CLASS = {
   fill: "grow items-center p-4",
 } as const;
 
+const resolveBackHandler = (
+  back: ScreenProps["back"] | undefined,
+  isWide: boolean,
+): (() => void) | undefined => {
+  const resolved = back === "compact-only" ? !isWide : back;
+  if (resolved === undefined || resolved === false) return undefined;
+  if (resolved === true) return () => (router.canGoBack() ? router.back() : router.replace("/"));
+  return resolved;
+};
+
 export function AppBar(props: {
   readonly title?: string | undefined;
   readonly back?: ScreenProps["back"] | undefined;
@@ -65,13 +73,7 @@ export function AppBar(props: {
 }) {
   const { t } = useI18n();
   const { isWide } = useWindowSizeClass();
-  const resolvedBack = props.back === "compact-only" ? !isWide : props.back;
-  const onBack =
-    resolvedBack === undefined || resolvedBack === false
-      ? undefined
-      : resolvedBack === true
-        ? () => (router.canGoBack() ? router.back() : router.replace("/"))
-        : resolvedBack;
+  const onBack = resolveBackHandler(props.back, isWide);
   return (
     <View className="min-h-16 flex-row items-center bg-surface px-1">
       {onBack !== undefined && (

@@ -1062,14 +1062,15 @@ const useTemplate = (
   ],
 });
 
+const cadenceEvery = (unit: Model["cadenceUnit"], count: number) => {
+  if (unit === "weeks") return { weeks: count } as const;
+  if (unit === "years") return { years: count } as const;
+  return { months: count } as const;
+};
+
 const buildSchedulePayload = (model: Model) => {
   const count = Math.max(1, Number.parseInt(model.cadenceCount, 10) || 1);
-  const every =
-    model.cadenceUnit === "weeks"
-      ? ({ weeks: count } as const)
-      : model.cadenceUnit === "years"
-        ? ({ years: count } as const)
-        : ({ months: count } as const);
+  const every = cadenceEvery(model.cadenceUnit, count);
   const startOn = isIsoDateString(model.startOn) ? model.startOn : todayPrague();
   const endOn = isIsoDateString(model.endOn) ? model.endOn : undefined;
   const schedule = { every, startOn, issueAs: model.issueAs, autoSend: model.autoSend };
@@ -2266,11 +2267,9 @@ const renderTemplateDetailPage = (
     existing,
     runsPage,
   );
-  const pageTitle = isNew
-    ? txt(locale, "newTemplate")
-    : model.name === ""
-      ? txt(locale, "listTitle")
-      : model.name;
+  let pageTitle = model.name;
+  if (isNew) pageTitle = txt(locale, "newTemplate");
+  else if (model.name === "") pageTitle = txt(locale, "listTitle");
 
   return (
     <Page>
@@ -2453,26 +2452,39 @@ const renderTemplateList = (
           tone="error"
         />
       )}
-      {loaded === undefined ? (
-        <SkeletonTemplateCards cards={3} />
-      ) : templates.length === 0 ? (
-        <EmptyState
-          title={txt(locale, "emptyTitle")}
-          body={txt(locale, "emptyBody")}
-          action={
-            <LinkButton
-              label={txt(locale, "newTemplate")}
-              href={href({ _tag: "Template", ws: slug, id: "new", tab: "template" })}
-              variant="primary"
-            />
-          }
-        />
-      ) : (
-        <div class="grid grid-cols-[repeat(auto-fill,minmax(320px,1fr))] gap-4">
-          {Arr.map(templates, (tpl) => renderTemplateCard(send, locale, model, ws, loaded, tpl))}
-        </div>
-      )}
+      {renderTemplateListBody(send, locale, model, ws, loaded, templates)}
     </Page>
+  );
+};
+
+const renderTemplateListBody = (
+  send: Send<Message>,
+  locale: PageContext["locale"],
+  model: Model,
+  ws: NonNullable<PageContext["workspace"]>,
+  loaded: typeof TemplatesData.Type | undefined,
+  templates: ReadonlyArray<TemplateViewData>,
+) => {
+  if (loaded === undefined) return <SkeletonTemplateCards cards={3} />;
+  if (templates.length === 0) {
+    return (
+      <EmptyState
+        title={txt(locale, "emptyTitle")}
+        body={txt(locale, "emptyBody")}
+        action={
+          <LinkButton
+            label={txt(locale, "newTemplate")}
+            href={href({ _tag: "Template", ws: ws.slug, id: "new", tab: "template" })}
+            variant="primary"
+          />
+        }
+      />
+    );
+  }
+  return (
+    <div class="grid grid-cols-[repeat(auto-fill,minmax(320px,1fr))] gap-4">
+      {Arr.map(templates, (tpl) => renderTemplateCard(send, locale, model, ws, loaded, tpl))}
+    </div>
   );
 };
 
@@ -2532,16 +2544,14 @@ const renderTemplateCard = (
   );
 };
 
-const scheduleBadge = (sched: TemplateViewData["schedule"], locale: PageContext["locale"]) =>
-  sched === null ? (
-    <Badge label={txt(locale, "scheduleNone")} tone="outline" />
-  ) : sched.paused ? (
-    <Badge label={txt(locale, "schedulePaused")} tone="error" />
-  ) : sched.nextOccurrence === null ? (
-    <Badge label={txt(locale, "scheduleEnded")} tone="neutral" />
-  ) : (
-    <Badge label={txt(locale, "scheduleActive")} tone="paid" />
-  );
+const scheduleBadge = (sched: TemplateViewData["schedule"], locale: PageContext["locale"]) => {
+  if (sched === null) return <Badge label={txt(locale, "scheduleNone")} tone="outline" />;
+  if (sched.paused) return <Badge label={txt(locale, "schedulePaused")} tone="error" />;
+  if (sched.nextOccurrence === null) {
+    return <Badge label={txt(locale, "scheduleEnded")} tone="neutral" />;
+  }
+  return <Badge label={txt(locale, "scheduleActive")} tone="paid" />;
+};
 
 const renderPausedSchedule = (
   sched: TemplateViewData["schedule"],
@@ -2675,7 +2685,7 @@ const templateLineRow = (
 ) => (
   <div
     key={line.key}
-    class="grid grid-cols-2 items-start gap-2 border-b border-outline-variant py-2.5 last:border-b-0 @[760px]:grid-cols-[minmax(0,2.2fr)_76px_76px_110px_140px_auto]"
+    class="grid grid-cols-2 items-start gap-2 border-b border-outline-variant py-2.5 last:border-b-0 @split:grid-cols-[minmax(0,2.2fr)_76px_76px_110px_140px_auto]"
   >
     <TextField
       id={`tl-desc-${line.key}`}
@@ -3121,6 +3131,12 @@ const renderRunFailure = (
   return <Mono value={failure} />;
 };
 
+const runOutcomeTone = (outcome: RecurringRunView["outcome"]) => {
+  if (outcome === "issued") return "paid" as const;
+  if (outcome === "failed") return "error" as const;
+  return "outline" as const;
+};
+
 const renderRunsTable = (
   locale: PageContext["locale"],
   slug: NonNullable<PageContext["workspace"]>["slug"],
@@ -3144,7 +3160,7 @@ const renderRunsTable = (
           cell: (r) => (
             <Badge
               label={textOf(t, I18n.enumText({ name: "scheduleRunOutcome", value: r.outcome }))}
-              tone={r.outcome === "issued" ? "paid" : r.outcome === "failed" ? "error" : "outline"}
+              tone={runOutcomeTone(r.outcome)}
             />
           ),
         },

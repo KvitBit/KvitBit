@@ -8,7 +8,7 @@ import {
   DATABASE_PREFIX,
   databaseName,
   LocalPersistence,
-  type LocalPersistenceShape,
+  type LocalPersistenceService,
   type PersistenceEvent,
   type StorageError,
   type StorageScope,
@@ -82,11 +82,11 @@ const make = Effect.fn("LocalIdb.persistence")(function* (environment: IdbEnviro
   const scopes = yield* openScopes(factory, (event) => {
     PubSub.publishUnsafe(pubsub, event);
   });
-  const persistence: LocalPersistenceShape = { ...scopes, events, persist };
+  const persistence: LocalPersistenceService = { ...scopes, events, persist };
   return persistence;
 });
 
-type ScopeOperations = Pick<LocalPersistenceShape, "open" | "drop" | "scopes">;
+type ScopeOperations = Pick<LocalPersistenceService, "open" | "drop" | "scopes">;
 
 const missing: ScopeOperations = {
   open: () => Effect.fail(unavailable("IndexedDB is unavailable")),

@@ -46,6 +46,25 @@ export const issues = {
   "issue.theme.low_contrast": "Một số màu trong giao diện này có độ tương phản thấp.",
   "issue.reminder.document_settled": "Chứng từ đã được tất toán nên không gửi nhắc thanh toán.",
   "issue.expense.incomplete": "Chi phí còn thiếu thông tin bắt buộc.",
+  "issue.expense.variable_symbol_invalid": "Mã đối chiếu (VS) phải gồm từ 1 đến 10 chữ số.",
+  "issue.bank_movement.currency_mismatch":
+    "Loại tiền phân bổ phải trùng với loại tiền của giao dịch ngân hàng.",
+  "issue.bank_movement.direction_mismatch":
+    "Giao dịch tiền vào được phân bổ cho chứng từ; giao dịch tiền ra được phân bổ cho chi phí.",
+  "issue.bank_movement.amount_exceeds_remaining":
+    "Số tiền phân bổ vượt quá số tiền chưa phân bổ còn lại.",
+  "issue.bank_movement.allocations_required": "Hãy thêm ít nhất một mục tiêu phân bổ.",
+  "issue.bank_movement.duplicate_target": "Mỗi chứng từ hoặc chi phí chỉ được chọn một lần.",
+  "issue.bank_movement.cannot_ignore_allocated":
+    "Không thể bỏ qua giao dịch đã gắn thanh toán. Hãy bỏ qua phần còn lại hoặc xóa thanh toán trước.",
+  "issue.bank_movement.no_remainder": "Giao dịch này không có phần chưa phân bổ để bỏ qua.",
+  "issue.bank_movement.cannot_reopen":
+    "Chỉ có thể mở lại giao dịch đã bỏ qua hoặc giao dịch đã đóng phần còn lại.",
+  "issue.bank_mail_feed.not_configured":
+    "Tính năng nhận email ngân hàng chưa được cấu hình trên máy chủ.",
+  "issue.bank_mail_feed.bank_account_archived":
+    "Tài khoản ngân hàng đã lưu trữ không thể dùng tính năng nhận email ngân hàng.",
+  "issue.bank_mail_feed.allowed_sender_invalid": "Nhập địa chỉ email hoặc tên miền hợp lệ.",
   "issue.export.not_ready": "Bản xuất vẫn đang được chuẩn bị.",
   "issue.page.cursor_mismatch": "Danh sách đã thay đổi. Hãy tải lại từ đầu.",
   "issue.request.malformed": "Không hiểu được yêu cầu.",

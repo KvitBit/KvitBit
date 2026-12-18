@@ -57,8 +57,9 @@ const PUBLIC_PATHS = new Set([
 const analyticsPathname = (path: string): string => {
   const input = pathOnly(path);
   const base = Str.slice(0, -1)(ROUTE_BASE);
-  const local =
-    input === base ? "/" : Str.startsWith(ROUTE_BASE)(input) ? Str.slice(base.length)(input) : "";
+  let local = "";
+  if (input === base) local = "/";
+  else if (Str.startsWith(ROUTE_BASE)(input)) local = Str.slice(base.length)(input);
   const pathname = local === "/" ? local : Str.replace(pathnamePattern, "")(local);
   if (PUBLIC_PATHS.has(pathname)) return base + pathname;
   for (const [pattern, template] of ROUTE_PATTERNS) {

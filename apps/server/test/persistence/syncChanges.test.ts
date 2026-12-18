@@ -185,6 +185,7 @@ describe("sync_record_change triggers", () => {
     expect(Arr.map(triggers, (row) => row.entry)).toEqual(
       Arr.sort(Order.String)([
         `attachments.sync_change:true:true:true:${args("expenses", "expenses", "expense_id", "removed_at")}`,
+        `bank_movements.sync_change:true:true:true:${args("bankMovements", "bank_movements", "id", "")}`,
         `contact_preferred_series.sync_change:true:true:true:${args("contacts", "contacts", "contact_id", "")}`,
         `contacts.sync_change:true:true:true:${args("contacts", "contacts", "id", "")}`,
         `document_lines.sync_change:true:true:true:${args("documents", "documents", "document_id", "")}`,
@@ -192,6 +193,7 @@ describe("sync_record_change triggers", () => {
         `document_relations.sync_change_to:true:true:true:${args("documents", "documents", "to_document_id", "")}`,
         `documents.sync_change:true:true:true:${args("documents", "documents", "id", "")}`,
         `expenses.sync_change:true:true:true:${args("expenses", "expenses", "id", "removed_at")}`,
+        `payments.sync_change_bank_movement:true:true:true:${args("bankMovements", "bank_movements", "bank_movement_id", "")}`,
         `payments.sync_change_document:true:true:true:${args("documents", "documents", "document_id", "")}`,
         `payments.sync_change_expense:true:true:true:${args("expenses", "expenses", "expense_id", "removed_at")}`,
         `price_list_items.sync_change:true:true:true:${args("priceListItems", "price_list_items", "id", "")}`,

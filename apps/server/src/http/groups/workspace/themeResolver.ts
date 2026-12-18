@@ -54,8 +54,11 @@ const SCHEME_VARIANTS = [
 type SchemeVariant = (typeof SCHEME_VARIANTS)[number];
 
 const isDarkVariant = Str.startsWith("dark");
-const contrastLevelOf = (v: SchemeVariant): 0 | 1 | 2 =>
-  Str.endsWith("High")(v) ? 2 : Str.endsWith("Medium")(v) ? 1 : 0;
+const contrastLevelOf = (v: SchemeVariant): 0 | 1 | 2 => {
+  if (Str.endsWith("High")(v)) return 2;
+  if (Str.endsWith("Medium")(v)) return 1;
+  return 0;
+};
 
 interface PaletteTuning {
   readonly hueShift?: number;

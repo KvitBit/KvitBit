@@ -13,7 +13,9 @@ import {
 } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
-import { Copy, RotateCw } from "lucide-react-native";
+import Copy from "lucide-react-native/icons/copy";
+import RotateCw from "lucide-react-native/icons/rotate-cw";
+import type { ReactNode } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import {
@@ -261,6 +263,23 @@ export function WebhookDeliveryLog<Id extends string>(props: {
     deliveries: state.items,
     webhookEnabled: props.webhookEnabled,
   });
+  let body: ReactNode;
+  if (state.loading && rows.length === 0) {
+    body = <ListSkeleton rows={2} showLeading={false} />;
+  } else if (rows.length === 0) {
+    body = <EmptyState title={t("workspace.webhooks.deliveries.empty")} />;
+  } else {
+    body = Arr.map(rows, (row, idx) => (
+      <DeliveryRowItem
+        key={row.id}
+        row={row}
+        isLast={idx === rows.length - 1 && state.nextCursor === null}
+        redelivering={state.redeliveringId === row.id}
+        disabled={state.redeliveringId !== null}
+        onRedeliver={() => props.onRedeliver(row.id)}
+      />
+    ));
+  }
   return (
     <View className="gap-2 border-t border-outline-variant pt-3">
       <View className="gap-0.5">
@@ -271,22 +290,7 @@ export function WebhookDeliveryLog<Id extends string>(props: {
       </View>
       {state.error !== null && <Banner tone="error" text={text(describeError(state.error).text)} />}
       {state.notice !== null && <RedeliverNoticeBanner notice={state.notice} />}
-      {state.loading && rows.length === 0 ? (
-        <ListSkeleton rows={2} showLeading={false} />
-      ) : rows.length === 0 ? (
-        <EmptyState title={t("workspace.webhooks.deliveries.empty")} />
-      ) : (
-        Arr.map(rows, (row, idx) => (
-          <DeliveryRowItem
-            key={row.id}
-            row={row}
-            isLast={idx === rows.length - 1 && state.nextCursor === null}
-            redelivering={state.redeliveringId === row.id}
-            disabled={state.redeliveringId !== null}
-            onRedeliver={() => props.onRedeliver(row.id)}
-          />
-        ))
-      )}
+      {body}
       {state.nextCursor !== null && (
         <Button
           testID="webhook-deliveries-load-more"

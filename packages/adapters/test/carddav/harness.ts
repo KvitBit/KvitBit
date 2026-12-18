@@ -80,12 +80,15 @@ export const testPolicy = (options: {
   };
 };
 
-const render = (error: CarddavError): string =>
-  Schema.is(CarddavUnavailable)(error)
-    ? `CarddavUnavailable ${error.reason} ${error.detail}`
-    : Schema.is(CarddavRefused)(error)
-      ? `CarddavRefused ${error.detail}`
-      : "unknown";
+const render = (error: CarddavError): string => {
+  if (Schema.is(CarddavUnavailable)(error)) {
+    return `CarddavUnavailable ${error.reason} ${error.detail}`;
+  }
+  if (Schema.is(CarddavRefused)(error)) {
+    return `CarddavRefused ${error.detail}`;
+  }
+  return "unknown";
+};
 
 /** Runs `effect` and returns "success" or `Tag reason detail` of its failure. */
 export const outcome = (effect: Effect.Effect<unknown, CarddavError>): Promise<string> =>

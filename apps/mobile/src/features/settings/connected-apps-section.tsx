@@ -5,7 +5,7 @@ import { formatInstantDate } from "@kvitbit/ui-port/format";
 import type { OnlineClient } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
-import { Unplug } from "lucide-react-native";
+import Unplug from "lucide-react-native/icons/unplug";
 import { useCallback, useState } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";

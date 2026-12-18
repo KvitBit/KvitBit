@@ -690,6 +690,12 @@ const dashboardFixture = {
   ],
 };
 
+const demoFxRate = (currency: string | undefined): string => {
+  if (currency === "USD") return "23.45";
+  if (currency === "GBP") return "29.80";
+  return "25.15";
+};
+
 const dashboardAndFxRoutes: ReadonlyArray<DemoRoute> = [
   {
     method: "GET",
@@ -701,8 +707,7 @@ const dashboardAndFxRoutes: ReadonlyArray<DemoRoute> = [
     path: "/api/v1/workspaces/:workspaceId/fx-rates/:currency",
     respond: ({ params, query }) => ({
       currency: params["currency"] ?? "EUR",
-      rate:
-        params["currency"] === "USD" ? "23.45" : params["currency"] === "GBP" ? "29.80" : "25.15",
+      rate: demoFxRate(params["currency"]),
       quantity: 1,
       fixingDate: query.get("on") ?? "2026-11-24",
       source: "cnb",

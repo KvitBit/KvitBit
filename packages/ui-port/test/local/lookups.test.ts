@@ -15,12 +15,13 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { UiError } from "../../src/api/errors";
 import {
+  CachedCollection,
   CachePlanner,
   emptyCache,
   LocalEngine,
   LocalMemory,
-  type LocalPersistenceShape,
-  type LocalRemoteShape,
+  type LocalPersistenceService,
+  type LocalRemoteService,
   pendingDraftInput,
   StorageQuota,
   TemplateConflicts,
@@ -53,7 +54,7 @@ const fixture = Effect.gen(function* () {
     tags: Arr.empty<string | undefined>(),
     delay: Effect.void,
   };
-  const remote: LocalRemoteShape = {
+  const remote: LocalRemoteService = {
     ...tab.engine.remote,
     preferences: Effect.suspend(() =>
       server.up ? Effect.succeed(preferences(state.revision)) : Effect.fail(UiError.offline),
@@ -65,33 +66,28 @@ const fixture = Effect.gen(function* () {
         state.tags.push(tags.templates);
         state.profiles.push(tags.taxProfile);
         const tag = String(state.revision);
-        const templates: WorkspaceLookups["templates"] = state.denied
-          ? denied
-          : tags.templates === tag
-            ? { _tag: "Current" }
-            : {
-                _tag: "Fresh",
-                tag,
-                value:
-                  id === WS
-                    ? state.revision === 1
-                      ? [template]
-                      : Option.toArray(state.current)
-                    : [],
-              };
+        const templateItems = () => {
+          if (id !== WS) return [];
+          return state.revision === 1 ? [template] : Option.toArray(state.current);
+        };
+        const templates: WorkspaceLookups["templates"] = (() => {
+          if (state.denied) return denied;
+          if (tags.templates === tag) return { _tag: "Current" };
+          return { _tag: "Fresh", tag, value: templateItems() };
+        })();
+        const taxProfile = (() => {
+          if (tags.taxProfile === undefined) return undefined;
+          if (state.denied) return denied;
+          return {
+            _tag: "Fresh" as const,
+            tag: "profile",
+            value: { profile: { firstName: "Test" }, revision: 1, updatedAt: null },
+          };
+        })();
         yield* state.delay;
         return {
           taxDefaults: denied,
-          taxProfile:
-            tags.taxProfile === undefined
-              ? undefined
-              : state.denied
-                ? denied
-                : {
-                    _tag: "Fresh" as const,
-                    tag: "profile",
-                    value: { profile: { firstName: "Test" }, revision: 1, updatedAt: null },
-                  },
+          taxProfile,
           workspace: denied,
           series: denied,
           bankAccounts: denied,
@@ -113,9 +109,9 @@ const fixture = Effect.gen(function* () {
 });
 
 const rejectLookupWrites = (
-  persistence: LocalPersistenceShape,
+  persistence: LocalPersistenceService,
   beforeWipe: Effect.Effect<void, StorageQuota> = Effect.void,
-): LocalPersistenceShape => ({
+): LocalPersistenceService => ({
   ...persistence,
   open: (scope) =>
     persistence.open(scope).pipe(
@@ -132,7 +128,7 @@ const rejectLookupWrites = (
 
 // A peer can reacquire the same feed head before its first collection page arrives.
 const checkpointOnly = Effect.fn("Test.checkpointOnly")(function* (
-  persistence: LocalPersistenceShape,
+  persistence: LocalPersistenceService,
   restore: boolean,
 ) {
   const storage = yield* persistence.open({ _tag: "Workspace", workspaceId: WS, userId: USER });
@@ -212,7 +208,7 @@ test.each([false, true])(
         const { restoreHead } = yield* checkpointOnly(engine.persistence, restore);
         const read = yield* Deferred.make<void>();
         const resume = yield* Deferred.make<void>();
-        const persistence: LocalPersistenceShape = {
+        const persistence: LocalPersistenceService = {
           ...engine.persistence,
           open: (scope) =>
             engine.persistence.open(scope).pipe(
@@ -223,7 +219,7 @@ test.each([false, true])(
                     .readList(collection, key)
                     .pipe(
                       Effect.tap(() =>
-                        collection === "documents" && key === "backfill:v1"
+                        collection === CachedCollection.literals.at(-1) && key === "backfill:v1"
                           ? Deferred.succeed(read, undefined).pipe(
                               Effect.andThen(Deferred.await(resume)),
                             )
@@ -483,7 +479,7 @@ test.each(["record", "outbox"])(
         const wait = Deferred.succeed(entered, undefined).pipe(
           Effect.andThen(Deferred.await(resume)),
         );
-        const delayed: LocalPersistenceShape = {
+        const delayed: LocalPersistenceService = {
           ...engine.persistence,
           open: (owner) =>
             engine.persistence.open(owner).pipe(
@@ -530,7 +526,7 @@ test("a peer sign-in during lookup cleanup cannot preserve a denied template", (
       const clock = yield* LocalMemory.clock(1_700_000_000_000);
       const peer = yield* Fake.openTab(origin, server, clock);
       let failures = 0;
-      const persistence: LocalPersistenceShape = {
+      const persistence: LocalPersistenceService = {
         ...engine.persistence,
         open: (scope) =>
           engine.persistence.open(scope).pipe(

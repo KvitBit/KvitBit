@@ -121,8 +121,9 @@ export const digestSlot = ({
   const beforeHour = parts.hour < DIGEST_HOUR;
   // `weekDay` is 0 on Sunday; days back to the latest Monday on or before today.
   const sinceMonday = (parts.weekDay + 6) % 7;
-  const back =
-    kind === "daily" ? Number(beforeHour) : sinceMonday === 0 && beforeHour ? 7 : sinceMonday;
+  let back: number;
+  if (kind === "daily") back = Number(beforeHour);
+  else back = sinceMonday === 0 && beforeHour ? 7 : sinceMonday;
   return localInstant(localDay(at, timeZone, -back), DIGEST_HOUR * 60, timeZone);
 };
 

@@ -46,6 +46,8 @@ export const AlertTopic = Schema.Literals([
   "workspace.api_key_created",
   "carddav.server_unstable",
   "carddav.server_damaged",
+  "bank_payment.matched",
+  "bank_payment.unmatched",
   "document.issued",
   "document.cancelled",
   "document.paid",
@@ -60,7 +62,7 @@ export type AlertTopic = typeof AlertTopic.Type;
 
 /**
  * Whether a topic is enabled by default for personal channels when no preference row exists
- * (ADR-0016): the seven operational/security topics default on, the nine business topics opt in.
+ * (ADR-0016): operational/security topics default on, the nine business topics opt in.
  */
 export const TOPIC_DEFAULT_ENABLED: Readonly<Record<AlertTopic, boolean>> = {
   "document.delivery_failed": true,
@@ -70,6 +72,8 @@ export const TOPIC_DEFAULT_ENABLED: Readonly<Record<AlertTopic, boolean>> = {
   "workspace.api_key_created": true,
   "carddav.server_unstable": true,
   "carddav.server_damaged": true,
+  "bank_payment.matched": true,
+  "bank_payment.unmatched": true,
   "document.issued": false,
   "document.cancelled": false,
   "document.paid": false,
@@ -119,6 +123,24 @@ export const CarddavServerDamagedV1 = v1("carddav.server_damaged", {
   serverName: Schema.String,
   pausedScheduleCount: Schema.Int,
   reason: Schema.String,
+});
+export const BankPaymentMatchedV1 = v1("bank_payment.matched", {
+  movementId: Schema.String,
+  bankAccountId: Schema.String,
+  targetKind: Schema.Literals(["document", "expense"]),
+  targetId: Schema.String,
+  targetLabel: Schema.NullOr(Schema.String),
+  amount: Schema.String,
+  currency: Schema.String,
+});
+export const BankPaymentUnmatchedV1 = v1("bank_payment.unmatched", {
+  bankAccountId: Schema.String,
+  movementId: Schema.NullOr(Schema.String),
+  inboundLogId: Schema.NullOr(Schema.String),
+  reason: Schema.String,
+  amount: Schema.NullOr(Schema.String),
+  currency: Schema.NullOr(Schema.String),
+  variableSymbol: Schema.NullOr(Schema.String),
 });
 
 export const DocumentIssuedV1 = v1("document.issued", {
@@ -194,6 +216,8 @@ export const TOPIC_SCHEMAS = {
   "workspace.api_key_created": ApiKeyCreatedV1,
   "carddav.server_unstable": CarddavServerUnstableV1,
   "carddav.server_damaged": CarddavServerDamagedV1,
+  "bank_payment.matched": BankPaymentMatchedV1,
+  "bank_payment.unmatched": BankPaymentUnmatchedV1,
   "document.issued": DocumentIssuedV1,
   "document.cancelled": DocumentCancelledV1,
   "document.paid": DocumentPaidV1,
@@ -214,6 +238,8 @@ export const AlertParams = Schema.Union([
   ApiKeyCreatedV1,
   CarddavServerUnstableV1,
   CarddavServerDamagedV1,
+  BankPaymentMatchedV1,
+  BankPaymentUnmatchedV1,
   DocumentIssuedV1,
   DocumentCancelledV1,
   DocumentPaidV1,

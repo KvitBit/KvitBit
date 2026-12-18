@@ -1,10 +1,15 @@
-import type { ContactId, DocumentView, WorkspaceId } from "@kvitbit/domain/contract";
-import type { LocalStoreShape } from "@kvitbit/ui-port/local";
+import type { ContactId, DocumentId, DocumentView, WorkspaceId } from "@kvitbit/domain/contract";
+import type { LocalStoreService } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { useCallback, useMemo, useState } from "react";
-import { type ApiRunner, useApi, useScopedStoreRemote } from "../../runtime/api-runtime";
+import {
+  type ApiRunner,
+  type RemoteHandle,
+  useApi,
+  useScopedStoreRemote,
+} from "../../runtime/api-runtime";
 import {
   type BankAccountOption,
   type ContactOption,
@@ -48,7 +53,7 @@ export function useEditorReferences({
 function useWorkspaceEditorQueries(workspaceId: WorkspaceId) {
   const wsRemote = useScopedStoreRemote({
     call: useCallback(
-      (store: LocalStoreShape) => store.lookup({ kind: "workspace", workspaceId }),
+      (store: LocalStoreService) => store.lookup({ kind: "workspace", workspaceId }),
       [workspaceId],
     ),
     workspaceId,
@@ -56,7 +61,7 @@ function useWorkspaceEditorQueries(workspaceId: WorkspaceId) {
   });
   const contactsRemote = useScopedStoreRemote({
     call: useCallback(
-      (store: LocalStoreShape) =>
+      (store: LocalStoreService) =>
         store
           .list({ collection: "contacts", workspaceId, query: { limit: 100 } })
           .pipe(Effect.map((listed) => listed.value)),
@@ -67,7 +72,7 @@ function useWorkspaceEditorQueries(workspaceId: WorkspaceId) {
   });
   const priceListRemote = useScopedStoreRemote({
     call: useCallback(
-      (store: LocalStoreShape) =>
+      (store: LocalStoreService) =>
         store
           .list({ collection: "priceListItems", workspaceId, query: {} })
           .pipe(Effect.map((listed) => listed.value)),
@@ -78,7 +83,7 @@ function useWorkspaceEditorQueries(workspaceId: WorkspaceId) {
   });
   const bankAccountsRemote = useScopedStoreRemote({
     call: useCallback(
-      (store: LocalStoreShape) => store.lookup({ kind: "bankAccounts", workspaceId }),
+      (store: LocalStoreService) => store.lookup({ kind: "bankAccounts", workspaceId }),
       [workspaceId],
     ),
     workspaceId,
@@ -86,7 +91,7 @@ function useWorkspaceEditorQueries(workspaceId: WorkspaceId) {
   });
   const seriesRemote = useScopedStoreRemote({
     call: useCallback(
-      (store: LocalStoreShape) => store.lookup({ kind: "series", workspaceId }),
+      (store: LocalStoreService) => store.lookup({ kind: "series", workspaceId }),
       [workspaceId],
     ),
     workspaceId,
@@ -94,7 +99,7 @@ function useWorkspaceEditorQueries(workspaceId: WorkspaceId) {
   });
   const pendingOutboxRemote = useScopedStoreRemote({
     call: useCallback(
-      (store: LocalStoreShape) => store.outbox({ _tag: "Workspace", workspaceId }),
+      (store: LocalStoreService) => store.outbox({ _tag: "Workspace", workspaceId }),
       [workspaceId],
     ),
     workspaceId,
@@ -114,6 +119,16 @@ function useWorkspaceEditorQueries(workspaceId: WorkspaceId) {
 // The edit route must start from the validated revision even when storage is full.
 // Keep one pending replacement per signed-in API runner, outside route params.
 const replacements = new WeakMap<ApiRunner, { workspaceId: WorkspaceId; document: DocumentView }>();
+
+const resolveOriginalDoc = (
+  mode: DocumentEditorProps["mode"],
+  sourceDocId: DocumentId | null,
+  state: RemoteHandle<DocumentView>["state"],
+  issueBase: DocumentView | null,
+): DocumentView | null => {
+  if (mode !== "edit" || state._tag !== "Ready") return null;
+  return issueBase?.id === sourceDocId ? issueBase : state.value;
+};
 
 function useEditorSource(
   props: DocumentEditorProps,
@@ -135,12 +150,7 @@ function useEditorSource(
     collections: ["documents"],
   });
 
-  const originalDoc: DocumentView | null =
-    props.mode === "edit" && sourceDocRemote.state._tag === "Ready"
-      ? issueBase?.id === sourceDocId
-        ? issueBase
-        : sourceDocRemote.state.value
-      : null;
+  const originalDoc = resolveOriginalDoc(props.mode, sourceDocId, sourceDocRemote.state, issueBase);
   const [cachedTemplate, setCachedTemplate] = useState<{
     readonly revision: number;
     readonly seed: TemplateSeed | null;
@@ -184,7 +194,7 @@ function getDocument(workspaceId: WorkspaceId, id: string, api: ApiRunner | null
   // A cache event can arrive before workspace settings let the editor build its draft.
   // Keep the highest revision seen by this editor across successful refreshes.
   let latest: DocumentView | null = null;
-  return Effect.fn("readEditorDocument")(function* (store: LocalStoreShape) {
+  return Effect.fn("readEditorDocument")(function* (store: LocalStoreService) {
     if (
       api !== null &&
       pending?.workspaceId === workspaceId &&
@@ -209,7 +219,7 @@ function getDocument(workspaceId: WorkspaceId, id: string, api: ApiRunner | null
   });
 }
 
-const getContact = (workspaceId: WorkspaceId, id: string) => (store: LocalStoreShape) =>
+const getContact = (workspaceId: WorkspaceId, id: string) => (store: LocalStoreService) =>
   store.get({ collection: "contacts", workspaceId, id }).pipe(Effect.map((got) => got.value));
 
 function useEditorOptions(

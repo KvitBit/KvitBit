@@ -274,19 +274,19 @@ export const _assertMappedRequirements: IsAny<MappedRequirements> extends true
       : never
     : never = true;
 
-const ChildShape = (props: {
+const ChildCase = (props: {
   readonly children?: import("@kvitbit/effect-ui-jsx/runtime").Children;
 }) => props;
 
-export const childShapes = {
-  absent: <ChildShape />,
-  single: <ChildShape>{0}</ChildShape>,
+export const childCases = {
+  absent: <ChildCase />,
+  single: <ChildCase>{0}</ChildCase>,
   many: (
-    <ChildShape>
+    <ChildCase>
       {false}
       {null}
       {[["nested"], true]}
-    </ChildShape>
+    </ChildCase>
   ),
   fragment: (
     <>

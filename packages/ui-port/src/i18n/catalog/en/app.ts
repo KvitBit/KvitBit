@@ -8,6 +8,7 @@ export const app = {
   "shell.nav.invoices": "Invoices",
   "shell.nav.templates": "Templates",
   "shell.nav.expenses": "Expenses",
+  "shell.nav.bankMovements": "Bank movements",
   "shell.nav.contacts": "Contacts",
   "shell.nav.priceList": "Price list",
   "shell.nav.reports": "Reports",

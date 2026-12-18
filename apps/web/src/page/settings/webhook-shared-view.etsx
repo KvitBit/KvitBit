@@ -390,6 +390,26 @@ export const WebhookDeliveriesSection = ({
   readonly t: T;
 }): Markup => {
   const rows = ViewModels.webhookDeliveryRows({ deliveries: state.items, webhookEnabled });
+  let body: Markup;
+  if (state.loading && rows.length === 0) {
+    body = <SkeletonTable headers={[t.t("workspace.webhooks.deliveries.title")]} rows={2} />;
+  } else if (rows.length === 0) {
+    body = <EmptyState title={t.t("workspace.webhooks.deliveries.empty")} />;
+  } else {
+    body = (
+      <ul class="m-0 flex list-none flex-col gap-2 p-0">
+        {Arr.map(rows, (row) =>
+          viewDeliveryRow({
+            row,
+            redeliveringId: state.redeliveringId,
+            locale,
+            onRedeliver,
+            t,
+          }),
+        )}
+      </ul>
+    );
+  }
   return (
     <div
       class="flex flex-col gap-2.5 rounded-panel border border-outline-variant bg-surface-container-lowest p-3"
@@ -400,23 +420,7 @@ export const WebhookDeliveriesSection = ({
         <p class={cn(ui.small, ui.muted)}>{intro}</p>
       </div>
       {state.failure !== null && <Banner tone="error" text={textOf(t, state.failure.text)} />}
-      {state.loading && rows.length === 0 ? (
-        <SkeletonTable headers={[t.t("workspace.webhooks.deliveries.title")]} rows={2} />
-      ) : rows.length === 0 ? (
-        <EmptyState title={t.t("workspace.webhooks.deliveries.empty")} />
-      ) : (
-        <ul class="m-0 flex list-none flex-col gap-2 p-0">
-          {Arr.map(rows, (row) =>
-            viewDeliveryRow({
-              row,
-              redeliveringId: state.redeliveringId,
-              locale,
-              onRedeliver,
-              t,
-            }),
-          )}
-        </ul>
-      )}
+      {body}
       {state.nextCursor !== null && (
         <div class="flex justify-start">
           <Button

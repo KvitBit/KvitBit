@@ -20,11 +20,11 @@ import { CachePlanner } from "../cache";
 import { OutboxReducer } from "../outbox";
 import type {
   CachePlan,
-  KeyValueShape,
-  LocalClockShape,
-  LocalCoordinationShape,
-  LocalPersistenceShape,
-  LocalRemoteShape,
+  KeyValueService,
+  LocalClockService,
+  LocalCoordinationService,
+  LocalPersistenceService,
+  LocalRemoteService,
   LockOutcome,
   ScopeStorage,
   StorageError,
@@ -38,11 +38,11 @@ import { type makeTracking, Tracking } from "./tracking";
 
 export interface Engine {
   readonly push: Effect.Success<ReturnType<typeof makeTracking>>;
-  readonly persistence: LocalPersistenceShape;
-  readonly coordination: LocalCoordinationShape;
-  readonly remote: LocalRemoteShape;
-  readonly keyValue: KeyValueShape;
-  readonly clock: LocalClockShape;
+  readonly persistence: LocalPersistenceService;
+  readonly coordination: LocalCoordinationService;
+  readonly remote: LocalRemoteService;
+  readonly keyValue: KeyValueService;
+  readonly clock: LocalClockService;
   readonly reactivity: Option.Option<Reactivity.Reactivity>;
   readonly user: Ref.Ref<Option.Option<string>>;
   /** A shared-device session: online only, no cache or outbox writes (ADR-0014 "Retention"). */

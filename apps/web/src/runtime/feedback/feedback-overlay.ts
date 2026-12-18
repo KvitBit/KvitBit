@@ -659,7 +659,9 @@ class FeedbackOverlay {
 
   private refreshPickButton() {
     const { pickLabel, pick } = this.controls;
-    const labelKey = this.capturing ? "capturing" : this.picking ? "stop" : "pick";
+    let labelKey: "capturing" | "stop" | "pick" = "pick";
+    if (this.capturing) labelKey = "capturing";
+    else if (this.picking) labelKey = "stop";
     pickLabel.textContent = text(this.locale, labelKey);
     pick.setAttribute("aria-pressed", String(this.picking));
     pick.disabled = this.busy;

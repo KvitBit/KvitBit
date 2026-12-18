@@ -48,11 +48,11 @@ export const API_ERROR_STATUS: Readonly<Record<string, number>> = {
   PayloadTooLarge: 413,
 };
 
-const IssueShape = Schema.Struct({
+const ApiErrorIssue = Schema.Struct({
   path: Schema.Array(Schema.Union([Schema.String, Schema.Finite])),
   code: Schema.String,
 });
-const ApiErrorShape = Schema.Struct({
+const ApiErrorBody = Schema.Struct({
   _tag: Schema.String,
   message: Schema.optional(Schema.String),
   entity: Schema.optional(Schema.String),
@@ -63,13 +63,13 @@ const ApiErrorShape = Schema.Struct({
   retryAfterSeconds: Schema.optional(Schema.Finite),
   limitBytes: Schema.optional(Schema.Finite),
   currentRevision: Schema.Int.pipe(Schema.NullOr, Schema.optional),
-  issues: IssueShape.pipe(Schema.Array, Schema.optional),
+  issues: ApiErrorIssue.pipe(Schema.Array, Schema.optional),
 });
-type ApiErrorShape = typeof ApiErrorShape.Type;
-const decodeApiError = Schema.decodeUnknownOption(ApiErrorShape);
+type ApiErrorBody = typeof ApiErrorBody.Type;
+const decodeApiError = Schema.decodeUnknownOption(ApiErrorBody);
 const isCliFailure = Schema.is(CliFailure);
 
-const describeIssues = (issues: ReadonlyArray<typeof IssueShape.Type>) =>
+const describeIssues = (issues: ReadonlyArray<typeof ApiErrorIssue.Type>) =>
   Arr.join(
     Arr.map(issues, (issue) =>
       issue.path.length === 0
@@ -80,7 +80,7 @@ const describeIssues = (issues: ReadonlyArray<typeof IssueShape.Type>) =>
   );
 
 /** One-line messages for the declared API errors, from their typed fields. */
-const DETAIL: Readonly<Record<string, (error: ApiErrorShape) => string | undefined>> = {
+const DETAIL: Readonly<Record<string, (error: ApiErrorBody) => string | undefined>> = {
   Unauthorized: (error) =>
     error.reason === undefined
       ? undefined
@@ -113,7 +113,7 @@ const DETAIL: Readonly<Record<string, (error: ApiErrorShape) => string | undefin
   InvalidBotProof: () => "The server asked for a bot check, which an API key request cannot pass",
 };
 
-const fromApiError = (error: ApiErrorShape, status: number) =>
+const fromApiError = (error: ApiErrorBody, status: number) =>
   CliFailure.make({
     code: error._tag,
     message:

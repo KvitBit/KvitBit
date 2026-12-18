@@ -255,13 +255,14 @@ describe("OAuth wire form (http-mcp-contracts 6.3)", () => {
         const got = accessFromOAuthScopes(tokens);
         // 6.3: write wins; any per-area scope is custom (on top of the reads with kvitbit:read);
         // kvitbit:read alone is read; no Kvitbit scope is no request.
-        const expected = wantsWrite
-          ? { access: "read_write", mask: ALL_BITS }
-          : mask !== 0
-            ? { access: "custom", mask: closure(wantsRead ? mask | READ_BITS : mask) }
-            : wantsRead
-              ? { access: "read", mask: READ_BITS }
-              : undefined;
+        const expected = (() => {
+          if (wantsWrite) return { access: "read_write", mask: ALL_BITS };
+          if (mask !== 0) {
+            return { access: "custom", mask: closure(wantsRead ? mask | READ_BITS : mask) };
+          }
+          if (wantsRead) return { access: "read", mask: READ_BITS };
+          return undefined;
+        })();
         if (expected === undefined) {
           if (got !== undefined) wrong.push(`undefined expected for ${Arr.join(tokens, " ")}`);
         } else if (

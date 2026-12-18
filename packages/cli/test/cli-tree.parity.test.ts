@@ -54,14 +54,14 @@ const helpDoc = (path: ReadonlyArray<string>) =>
     return yield* Effect.fromOption(Arr.last(shown));
   });
 
-const flagShape = (flag: HelpDoc.FlagDoc) => ({
+const flagSignature = (flag: HelpDoc.FlagDoc) => ({
   name: flag.name,
   type: flag.type,
   required: flag.required,
   aliases: flag.aliases,
   description: Option.getOrNull(flag.description),
 });
-const argShape = (arg: HelpDoc.ArgDoc) => ({
+const argSignature = (arg: HelpDoc.ArgDoc) => ({
   name: arg.name,
   required: arg.required,
   variadic: arg.variadic,
@@ -76,15 +76,18 @@ const liveCommand = (path: ReadonlyArray<string>) =>
     return {
       name: Option.getOrElse(Arr.last(path), () => CLI_BINARY),
       description: doc.description,
-      args: Arr.map(doc.args ?? [], argShape),
-      flags: Arr.map(doc.flags, flagShape),
+      args: Arr.map(doc.args ?? [], argSignature),
+      flags: Arr.map(doc.flags, flagSignature),
       subcommands: subcommandNames(doc),
     };
   });
 
+const groupSpecs: ReadonlyArray<CliGroupSpec> = Rec.values(CLI_GROUPS);
+const commandSpecs: ReadonlyArray<CliCommandSpec> = Rec.values(CLI_COMMANDS);
+const groupNames = Arr.map(groupSpecs, (group) => group.name);
+
 const liveTree = Effect.gen(function* () {
   const root = yield* liveCommand([]);
-  const groupNames = Rec.keys(CLI_GROUPS);
   const topLevel = yield* Effect.forEach(
     Arr.filter(root.subcommands, (name) => !Arr.contains(groupNames, name)),
     (name) => liveCommand([name]),
@@ -125,9 +128,6 @@ const specArg = (arg: CliArgSpec) => ({
   description: arg.description,
 });
 
-const groupSpecs: ReadonlyArray<CliGroupSpec> = Rec.values(CLI_GROUPS);
-const commandSpecs: ReadonlyArray<CliCommandSpec> = Rec.values(CLI_COMMANDS);
-
 const specCommand = (spec: CliCommandSpec) => ({
   name: spec.name,
   description: spec.description,
@@ -141,7 +141,7 @@ const specTree = {
   description: CLI_DESCRIPTION,
   args: [],
   flags: Arr.map(Rec.values(CLI_GLOBAL_FLAGS), specFlag),
-  subcommands: [...Rec.keys(CLI_COMMANDS), ...Rec.keys(CLI_GROUPS)],
+  subcommands: [...Arr.map(commandSpecs, (spec) => spec.name), ...groupNames],
   commands: Arr.map(commandSpecs, specCommand),
   groups: Arr.map(groupSpecs, (group) => {
     const commands = Rec.values(group.commands);

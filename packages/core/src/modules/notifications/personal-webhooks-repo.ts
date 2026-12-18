@@ -189,7 +189,8 @@ export const PersonalWebhooksRepoMemory: Layer.Layer<PersonalWebhooksRepo, never
   );
 
 function oldestFirst(a: PersonalWebhookRecord, b: PersonalWebhookRecord) {
-  return a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : a.id < b.id ? -1 : 1;
+  if (a.createdAt !== b.createdAt) return a.createdAt < b.createdAt ? -1 : 1;
+  return a.id < b.id ? -1 : 1;
 }
 
 function insertRow(m: Rows, row: PersonalWebhookRecord): Rows {

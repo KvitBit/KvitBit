@@ -5,6 +5,7 @@ import { Command } from "@effect/ui";
  */
 import {
   BankAccountId,
+  BankMovementId,
   ContactDefaults,
   ContactId,
   CurrencyCode,
@@ -154,6 +155,7 @@ export const PaymentViewData = Schema.Struct({
   method: PaymentMethod,
   note: NullableText,
   taxDocument: Schema.NullOr(DocumentId),
+  bankMovementId: BankMovementId.pipe(Schema.NullOr, Schema.optionalKey),
   createdAt: Schema.String,
 });
 export type PaymentViewData = typeof PaymentViewData.Type;
@@ -500,8 +502,11 @@ const documentSettlementBadge = (
   }
 };
 
-const sourceTone = (source: ViewModels.SettingSource): BadgeTone =>
-  source === "document" ? "proforma" : source === "contact" ? "paid" : "outline";
+const sourceTone = (source: ViewModels.SettingSource): BadgeTone => {
+  if (source === "document") return "proforma";
+  if (source === "contact") return "paid";
+  return "outline";
+};
 
 const sourceBadgeImpl = (locale: AppLocale, source: ViewModels.SettingSource): Markup => {
   const t = translator(locale);

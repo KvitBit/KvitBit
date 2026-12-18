@@ -43,7 +43,9 @@ export function TextField({
   const c = theme.colors;
   const hasError: boolean = (error ?? "").length > 0;
   const hasAction: boolean = action !== undefined && action !== null && action !== false;
-  const state = hasError ? "error" : focused === true ? "focused" : "idle";
+  let state: "error" | "focused" | "idle" = "idle";
+  if (hasError) state = "error";
+  else if (focused === true) state = "focused";
   // Basis, not flex-1: Yoga breaks wrap lines on flex-basis, so a zero basis would never wrap the action.
   const box = (
     <View

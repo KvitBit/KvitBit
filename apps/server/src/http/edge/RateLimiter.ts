@@ -31,7 +31,7 @@ export type RateDecision =
       readonly resetSeconds: undefined;
     };
 
-export interface RateLimiterShape {
+export interface RateLimiterService {
   /**
    * Counts one request for `key` under `rule`. A store failure admits the request (logged):
    * remaining and reset are unknown until a counter is available.
@@ -39,7 +39,7 @@ export interface RateLimiterShape {
   readonly consume: (key: string, rule: RateRule) => Effect.Effect<RateDecision>;
 }
 
-export class RateLimiter extends Context.Service<RateLimiter, RateLimiterShape>()(
+export class RateLimiter extends Context.Service<RateLimiter, RateLimiterService>()(
   "@kvitbit/server/http/edge/RateLimiter",
 ) {}
 

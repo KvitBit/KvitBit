@@ -1,5 +1,5 @@
 import { DocumentId, DocumentView, type Role } from "@kvitbit/domain";
-import type { Intent, IntentKind, LocalStoreShape } from "@kvitbit/ui-port/local";
+import type { Intent, IntentKind, LocalStoreService } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
@@ -100,7 +100,7 @@ export const runCommand = <Msg>({
   readonly commands: ReadonlyArray<PageCommand<Msg>> | undefined;
   readonly fetch?: (request: Request) => Response | Promise<Response>;
   /** `LocalStore` members to replace, e.g. a `write` that queues (see `queuingStore`). */
-  readonly store?: Partial<LocalStoreShape>;
+  readonly store?: Partial<LocalStoreService>;
 }): Promise<Msg> => {
   const effect = commandEffect(commands).pipe(
     Effect.provide(testRunApi(store === undefined ? {} : { store })),
@@ -165,12 +165,13 @@ export const queuingStore = ({
 }: {
   readonly writes: Array<RecordedWrite>;
   readonly id?: string;
-}): Partial<LocalStoreShape> => ({
+}): Partial<LocalStoreService> => ({
   write: (kind, input) =>
     Effect.sync(() => {
       writes.push({ kind, input });
-      const target =
-        "documentId" in input ? input.documentId : "templateId" in input ? input.templateId : null;
+      let target: unknown = null;
+      if ("documentId" in input) target = input.documentId;
+      else if ("templateId" in input) target = input.templateId;
       return {
         _tag: "Queued" as const,
         intent: queuedIntent({ kind, targetId: Predicate.isString(target) ? target : null, id }),

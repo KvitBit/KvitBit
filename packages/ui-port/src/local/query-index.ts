@@ -72,6 +72,11 @@ const valuesFor = (
       if (Predicate.isBoolean(row["overdue"])) add("overdue", String(row["overdue"]));
       add("contact", nestedString(row, "contact", "id"));
       break;
+    case "bankMovements":
+      for (const field of ["status", "direction", "bankAccountId"]) {
+        add(field, stringAt(row, field));
+      }
+      break;
   }
   return values;
 };
@@ -90,12 +95,27 @@ const textsFor = (collection: CachedCollection, row: Row): ReadonlyArray<string>
       return Arr.filter([row["name"], row["description"]], Predicate.isString);
     case "expenses": {
       const tags = row["tags"];
-      const values = [row["supplierName"], row["supplierDocumentNumber"], row["category"]];
+      const values = [
+        row["supplierName"],
+        row["supplierDocumentNumber"],
+        row["variableSymbol"],
+        row["category"],
+      ];
       return Arr.filter(Arr.appendAll(values, Arr.isArray(tags) ? tags : []), Predicate.isString);
     }
     case "documents":
       return Arr.filter(
         [stringAt(row, "number"), nestedString(row, "contact", "name")],
+        Predicate.isString,
+      );
+    case "bankMovements":
+      return Arr.filter(
+        [
+          row["variableSymbol"],
+          row["counterpartyName"],
+          row["counterpartyAccount"],
+          row["message"],
+        ],
         Predicate.isString,
       );
   }
@@ -144,6 +164,11 @@ const incompleteFor = (collection: CachedCollection, row: Row): ReadonlyArray<st
       );
       break;
     }
+    case "bankMovements":
+      for (const field of ["status", "direction", "bankAccountId"]) {
+        markMissing(`bankMovement:${field}`, Predicate.isString(row[field]));
+      }
+      break;
   }
   return missing;
 };
@@ -276,42 +301,95 @@ const addQueryField = (
 ): ReadonlySet<number> | null =>
   value === undefined ? current : intersect(current, postings(index, field, value));
 
+const addFields = (
+  index: QueryIndex,
+  query: Query,
+  current: ReadonlySet<number> | null,
+  fields: ReadonlyArray<string>,
+): ReadonlySet<number> | null => {
+  let rows = current;
+  for (const field of fields) {
+    rows = addQueryField(index, rows, field, asString(queryValue(query, field)));
+  }
+  return rows;
+};
+
 const indexedRows = (
   collection: CachedCollection,
   query: Query,
   index: QueryIndex,
 ): ReadonlyArray<number> => {
-  let rows: ReadonlySet<number> | null = null;
-  switch (collection) {
-    case "contacts":
-      rows = addQueryField(index, rows, "role", asString(queryValue(query, "role")));
-      rows = addTextQuery(collection, query, index, rows);
-      rows = intersect(rows, postings(index, "archived", "false"));
-      break;
-    case "priceListItems":
-      if (queryValue(query, "includeArchived") === true) return [];
-      rows = addTextQuery(collection, query, index, rows);
-      rows = intersect(rows, postings(index, "archived", "false"));
-      break;
-    case "expenses":
-      if (queryValue(query, "incomplete") === true) {
-        rows = addQueryField(index, rows, "status", "incomplete");
-      }
-      break;
-    case "documents":
-      for (const field of ["kind", "status", "settlement", "contact"]) {
-        rows = addQueryField(index, rows, field, asString(queryValue(query, field)));
-      }
-      rows = addQueryField(index, rows, "overdue", asBooleanString(queryValue(query, "overdue")));
-      rows = addDateRange(index, query, rows);
-      rows = addTextQuery(collection, query, index, rows);
-      break;
-  }
+  const rows = indexedRowSet(collection, query, index);
   return Arr.sort(
     rows === null ? Array.from({ length: index.size }, (_, position) => position) : [...rows],
     Order.Number,
   );
 };
+
+const indexedRowSet = (
+  collection: CachedCollection,
+  query: Query,
+  index: QueryIndex,
+): ReadonlySet<number> | null => {
+  switch (collection) {
+    case "contacts": {
+      const byRole = addQueryField(index, null, "role", asString(queryValue(query, "role")));
+      const byText = addTextQuery(collection, query, index, byRole);
+      return intersect(byText, postings(index, "archived", "false"));
+    }
+    case "priceListItems":
+      if (queryValue(query, "includeArchived") === true) return new Set();
+      return intersect(
+        addTextQuery(collection, query, index, null),
+        postings(index, "archived", "false"),
+      );
+    case "expenses":
+      return queryValue(query, "incomplete") === true
+        ? addQueryField(index, null, "status", "incomplete")
+        : null;
+    case "documents": {
+      const byFields = addFields(index, query, null, ["kind", "status", "settlement", "contact"]);
+      const byOverdue = addQueryField(
+        index,
+        byFields,
+        "overdue",
+        asBooleanString(queryValue(query, "overdue")),
+      );
+      return addTextQuery(collection, query, index, addDateRange(index, query, byOverdue));
+    }
+    case "bankMovements":
+      return addFields(index, query, null, ["status", "direction", "bankAccountId"]);
+  }
+};
+
+const requiredDocumentIndexes = (query: Query): ReadonlyArray<string> => {
+  const required: string[] = [
+    ...Arr.getSomes(
+      Arr.map(["kind", "status", "settlement"], (field) =>
+        Predicate.isString(queryValue(query, field))
+          ? Option.some(`document:${field}`)
+          : Option.none(),
+      ),
+    ),
+  ];
+  if (asBooleanString(queryValue(query, "overdue")) !== undefined) required.push("documentOverdue");
+  const hasDate =
+    asString(queryValue(query, "from")) !== undefined ||
+    asString(queryValue(query, "to")) !== undefined;
+  if (hasDate) required.push("documentDate");
+  if (asString(queryValue(query, "contact")) !== undefined) required.push("documentContact");
+  if (hasText(query, "documents")) required.push("documentText");
+  return required;
+};
+
+const requiredBankMovementIndexes = (query: Query): ReadonlyArray<string> =>
+  Arr.getSomes(
+    Arr.map(["status", "direction", "bankAccountId"], (field) =>
+      Predicate.isString(queryValue(query, field))
+        ? Option.some(`bankMovement:${field}`)
+        : Option.none(),
+    ),
+  );
 
 const requiredIndexes = (collection: CachedCollection, query: Query): ReadonlyArray<string> => {
   switch (collection) {
@@ -325,22 +403,10 @@ const requiredIndexes = (collection: CachedCollection, query: Query): ReadonlyAr
       return ["priceArchived", ...(hasText(query, collection) ? ["priceText"] : [])];
     case "expenses":
       return queryValue(query, "incomplete") === true ? ["expenseStatus"] : [];
-    case "documents": {
-      const required: string[] = [];
-      for (const field of ["kind", "status", "settlement"]) {
-        if (Predicate.isString(queryValue(query, field))) required.push(`document:${field}`);
-      }
-      if (asBooleanString(queryValue(query, "overdue")) !== undefined)
-        required.push("documentOverdue");
-      if (
-        asString(queryValue(query, "from")) !== undefined ||
-        asString(queryValue(query, "to")) !== undefined
-      )
-        required.push("documentDate");
-      if (asString(queryValue(query, "contact")) !== undefined) required.push("documentContact");
-      if (hasText(query, collection)) required.push("documentText");
-      return required;
-    }
+    case "documents":
+      return requiredDocumentIndexes(query);
+    case "bankMovements":
+      return requiredBankMovementIndexes(query);
   }
 };
 
@@ -422,6 +488,7 @@ export const QueryIndexing = { selectIndexed, queryFields } as const;
 interface ExpenseFields {
   readonly supplierName: string | null;
   readonly supplierDocumentNumber: string | null;
+  readonly variableSymbol?: string | null;
   readonly category: string | null;
   readonly tags: ReadonlyArray<string>;
 }
@@ -435,6 +502,7 @@ const expenseText = (item: ExpenseFields) =>
       [
         item.supplierName ?? "",
         item.supplierDocumentNumber ?? "",
+        item.variableSymbol ?? "",
         item.category ?? "",
         ...item.tags,
       ],

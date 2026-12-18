@@ -13,7 +13,10 @@ import {
   usePathname,
   useUnstableGlobalHref,
 } from "expo-router";
-import { FileText, House, Menu, Receipt } from "lucide-react-native";
+import FileText from "lucide-react-native/icons/file-text";
+import House from "lucide-react-native/icons/house";
+import Menu from "lucide-react-native/icons/menu";
+import Receipt from "lucide-react-native/icons/receipt";
 import { useEffect, useMemo, useState } from "react";
 import { Keyboard, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -51,7 +54,15 @@ const DOCK_ICON: Readonly<Partial<Record<NavSection, IconComponent>>> = {
   more: Menu,
 };
 // Routes without a dock button, reached from More, deep links or other screens.
-const HIDDEN = ["contacts", "templates", "price-list", "reports", "settings", "account"] as const;
+const HIDDEN = [
+  "bank-movements",
+  "contacts",
+  "templates",
+  "price-list",
+  "reports",
+  "settings",
+  "account",
+] as const;
 
 /** True while the software keyboard is up; the dock hides so it never rides on the keyboard. */
 function useKeyboardVisible(): boolean {

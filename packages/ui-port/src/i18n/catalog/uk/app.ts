@@ -8,6 +8,7 @@ export const app = {
   "shell.nav.invoices": "Рахунки",
   "shell.nav.templates": "Шаблони",
   "shell.nav.expenses": "Витрати",
+  "shell.nav.bankMovements": "Банківські операції",
   "shell.nav.contacts": "Контакти",
   "shell.nav.priceList": "Прайс-лист",
   "shell.nav.reports": "Звіти",

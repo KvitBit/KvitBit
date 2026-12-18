@@ -8,6 +8,7 @@ import { type AddressBookProbeJobs, CoreModulesLive, type NotificationTimers } f
 import {
   AddressBookProbeJobsMemory,
   AlertJobsMemory,
+  BankMailTokensFake,
   BrandingPreviewFake,
   CaptureEmailSender,
   CaptureInvitationDelivery,
@@ -64,6 +65,7 @@ export const SqlTestCore = (options: SqlTestCoreOptions = {}) => {
   const fakes = Layer.mergeAll(
     CaptureInvitationDelivery.layer,
     InvitationTokensFake,
+    BankMailTokensFake(),
     BrandingPreviewFake,
     DocumentRendererFake,
     FakeReportPdfRenderer.layer,

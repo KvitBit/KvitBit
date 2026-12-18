@@ -132,8 +132,10 @@ export type Connectivity =
 const online: Connectivity = { _tag: "Online" };
 
 /** Platform signal (navigator.onLine events, NetInfo). */
-const fromPlatform = (state: Connectivity, isOnline: boolean, now: number): Connectivity =>
-  isOnline ? online : state._tag === "Offline" ? state : { _tag: "Offline", since: now };
+const fromPlatform = (state: Connectivity, isOnline: boolean, now: number): Connectivity => {
+  if (isOnline) return online;
+  return state._tag === "Offline" ? state : { _tag: "Offline", since: now };
+};
 
 /**
  * What a finished request says: `Offline` means no response arrived; any response (success or a

@@ -11,6 +11,8 @@ import {
   BrandingView,
 } from "@kvitbit/api-contract";
 import {
+  BankMovementSummary,
+  BankMovementView,
   BrandingPatch,
   ContactInput,
   ContactView,
@@ -47,6 +49,7 @@ export const COLLECTION_SCHEMAS = {
   priceListItems: { list: Schema.Array(PriceListItemView), record: PriceListItemView },
   expenses: { list: Page(ExpenseSummary), record: ExpenseView },
   documents: { list: Page(DocumentSummary), record: DocumentView },
+  bankMovements: { list: Page(BankMovementSummary), record: BankMovementView },
 } as const;
 
 interface ListEndpoints {
@@ -54,6 +57,7 @@ interface ListEndpoints {
   readonly priceListItems: ContractClient["priceList"]["list"];
   readonly expenses: ContractClient["expenses"]["list"];
   readonly documents: ContractClient["documents"]["list"];
+  readonly bankMovements: ContractClient["bankMovements"]["list"];
 }
 
 export type ListQuery<C extends CachedCollection> = NonNullable<
@@ -62,7 +66,7 @@ export type ListQuery<C extends CachedCollection> = NonNullable<
 export type ListValue<C extends CachedCollection> = (typeof COLLECTION_SCHEMAS)[C]["list"]["Type"];
 
 /** Collections with a `get` endpoint (price list items have none, http-mcp-contracts 3.5.5). */
-export const GETTABLE_COLLECTIONS = ["contacts", "expenses", "documents"] as const;
+export const GETTABLE_COLLECTIONS = ["contacts", "expenses", "documents", "bankMovements"] as const;
 export type GettableCollection = (typeof GETTABLE_COLLECTIONS)[number];
 export type RecordValue<C extends GettableCollection> =
   (typeof COLLECTION_SCHEMAS)[C]["record"]["Type"];
@@ -86,7 +90,7 @@ export interface Spec<Input, Payload extends Schema.Top, Value extends Schema.To
 }
 
 /** The shape every entry of `INTENT_SPECS` has, whatever its input type. */
-interface SpecShape {
+interface SpecDefinition {
   readonly payload: Schema.Top;
   readonly value: Schema.Top;
   readonly collection: CachedCollection | null;
@@ -394,7 +398,7 @@ export const INTENT_SPECS = {
     typeof AccountPreferencesPatch,
     typeof AccountPreferences
   >,
-} as const satisfies Record<IntentKind, SpecShape>;
+} as const satisfies Record<IntentKind, SpecDefinition>;
 
 type Specs = typeof INTENT_SPECS;
 /** The page's input for one queueable write. */

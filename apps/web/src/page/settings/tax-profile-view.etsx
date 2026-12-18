@@ -621,11 +621,14 @@ export const viewTaxProfile: {
     ),
   };
   const canManage = canManageWorkspaceSettings(ctx);
-  const content = !canManage
-    ? [header(v, [<p>{t.t("settings.taxProfile.managersOnly")}</p>])]
-    : Remote.dataOf(state.remote) === undefined || isInitialRead(state.remote)
-      ? [viewWithoutData(v)]
-      : viewLoaded(v, ctx);
+  let content: ReadonlyArray<Markup>;
+  if (!canManage) {
+    content = [header(v, [<p>{t.t("settings.taxProfile.managersOnly")}</p>])];
+  } else if (Remote.dataOf(state.remote) === undefined || isInitialRead(state.remote)) {
+    content = [viewWithoutData(v)];
+  } else {
+    content = viewLoaded(v, ctx);
+  }
   return (
     <div
       class={ui.stack}

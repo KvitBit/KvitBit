@@ -89,6 +89,34 @@ describe("decodeAlertParams", () => {
         },
       },
       {
+        topic: "bank_payment.matched",
+        params: {
+          topic: "bank_payment.matched",
+          version: 1,
+          movementId: "mov_1",
+          bankAccountId: "acc_1",
+          targetKind: "document",
+          targetId: "doc_1",
+          targetLabel: "2026-0001",
+          amount: "1000.00",
+          currency: "CZK",
+        },
+      },
+      {
+        topic: "bank_payment.unmatched",
+        params: {
+          topic: "bank_payment.unmatched",
+          version: 1,
+          bankAccountId: "acc_1",
+          movementId: "mov_2",
+          inboundLogId: null,
+          reason: "unmatched",
+          amount: "500.00",
+          currency: "CZK",
+          variableSymbol: "123456",
+        },
+      },
+      {
         topic: "document.issued",
         params: {
           topic: "document.issued",
@@ -216,6 +244,8 @@ describe("decodeAlertParams", () => {
       "workspace.api_key_created",
       "carddav.server_unstable",
       "carddav.server_damaged",
+      "bank_payment.matched",
+      "bank_payment.unmatched",
     ]);
     expect(disabled).toEqual([
       "document.issued",
@@ -269,6 +299,8 @@ describe("WEBHOOK_TOPIC_EVENTS", () => {
       "workspace.api_key_created": "WorkspaceApiKeyCreated",
       "carddav.server_unstable": "CarddavServerUnstable",
       "carddav.server_damaged": "CarddavServerDamaged",
+      "bank_payment.matched": "BankPaymentMatched",
+      "bank_payment.unmatched": "BankPaymentUnmatched",
       "document.issued": "DocumentIssued",
       "document.cancelled": "DocumentCancelled",
       "document.paid": "DocumentPaid",

@@ -23,6 +23,7 @@ import { clientIp } from "./edge/request";
 import { SchemaErrorsLive } from "./edge/response";
 import { AddressBooksGroupLive } from "./groups/addressBooks";
 import { ApiKeysGroupLive } from "./groups/apiKeys";
+import { BankMovementsGroupLive } from "./groups/bankMovements";
 import { BotProtectionGroupLive } from "./groups/botProtection";
 import { BrandingGroupLive } from "./groups/branding";
 import { CliAuthGroupLive } from "./groups/cliAuth";
@@ -75,6 +76,7 @@ const ApiGroupsLive = Layer.mergeAll(
   DocumentsGroupLive,
   ShareLinksGroupLive,
   PaymentsGroupLive,
+  BankMovementsGroupLive,
   ExpensesGroupLive,
   TemplatesGroupLive,
   ReportsGroupLive,

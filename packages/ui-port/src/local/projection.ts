@@ -77,16 +77,14 @@ const projectPagesImpl = <C extends CachedCollection>(
   );
   if (Option.isNone(selected)) return Option.none();
   const requestedLimit = queryValue(query, "limit");
-  const pageSize =
-    options.localAll === true
-      ? selected.value.length
-      : collection === "priceListItems"
-        ? options.offset === 0
-          ? selected.value.length
-          : PAGE_LIMIT_DEFAULT
-        : Predicate.isNumber(requestedLimit)
-          ? requestedLimit
-          : PAGE_LIMIT_DEFAULT;
+  const resolvePageSize = (): number => {
+    if (options.localAll === true) return selected.value.length;
+    if (collection === "priceListItems") {
+      return options.offset === 0 ? selected.value.length : PAGE_LIMIT_DEFAULT;
+    }
+    return Predicate.isNumber(requestedLimit) ? requestedLimit : PAGE_LIMIT_DEFAULT;
+  };
+  const pageSize = resolvePageSize();
   const slice = selected.value.slice(options.offset, options.offset + pageSize);
   const nextLocalOffset = options.offset + slice.length;
   const result = { body: pageBody(collection, slice), stale: false };
@@ -147,11 +145,8 @@ const textAt = (row: JsonRecord, key: string): Option.Option<string> => {
 
 const optionalTextAt = (row: JsonRecord, key: string): Option.Option<string | null> => {
   const value = row[key];
-  return value === null
-    ? Option.some(null)
-    : Predicate.isString(value)
-      ? Option.some(value)
-      : Option.none();
+  if (value === null) return Option.some(null);
+  return Predicate.isString(value) ? Option.some(value) : Option.none();
 };
 
 const booleanAt = (row: JsonRecord, key: string): Option.Option<boolean> => {
@@ -200,6 +195,7 @@ const allowedKeys: Readonly<Record<CachedCollection, ReadonlyArray<string>>> = {
     "cursor",
     "limit",
   ],
+  bankMovements: ["status", "direction", "bankAccountId", "cursor", "limit"],
 };
 
 const validQueryField = (key: string, value: Schema.Json | undefined): boolean => {
@@ -353,6 +349,15 @@ const documentMatches = (row: JsonRecord, query: Query): Option.Option<boolean> 
   return Option.map(checks, (values) => Arr.every(values, (matched) => matched));
 };
 
+const bankMovementMatches = (row: JsonRecord, query: Query): Option.Option<boolean> => {
+  const checks = Option.all([
+    enumMatch(row, query, "status"),
+    enumMatch(row, query, "direction"),
+    enumMatch(row, query, "bankAccountId"),
+  ]);
+  return Option.map(checks, (values) => Arr.every(values, (matched) => matched));
+};
+
 const matchesFor = (collection: CachedCollection, row: JsonRecord, query: Query) => {
   switch (collection) {
     case "contacts":
@@ -363,6 +368,8 @@ const matchesFor = (collection: CachedCollection, row: JsonRecord, query: Query)
       return expenseMatches(row, query);
     case "documents":
       return documentMatches(row, query);
+    case "bankMovements":
+      return bankMovementMatches(row, query);
   }
 };
 

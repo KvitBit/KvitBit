@@ -176,6 +176,11 @@ const webRoutes = UiRoute.union({
     params: resource,
     search: search("mode", "attachment", "job"),
   }),
+  BankMovements: UiRoute.make("/w/:ws/bank-movements", {
+    params: workspace,
+    search: search("status", "direction", "bankAccountId", "search"),
+  }),
+  BankMovement: UiRoute.make("/w/:ws/bank-movements/:id", { params: resource }),
   Contacts: UiRoute.make("/w/:ws/contacts", {
     params: workspace,
     search: search("text", "role", "archived"),

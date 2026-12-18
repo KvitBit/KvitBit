@@ -25,6 +25,7 @@ import { deliveryJob } from "@kvitbit/core/runtime";
 import {
   AddressBookProbeJobsMemory,
   AlertJobsMemory,
+  BankMailTokensFake,
   CaptureEmailSender,
   CaptureInvitationDelivery,
   CoreReposMemory,
@@ -144,6 +145,7 @@ const makeLivePdfCore = (
     UserDirectoryFake.layer([{ userId, name: "Eva", email: "eva@example.cz" }]),
     CaptureInvitationDelivery.layer,
     InvitationTokensFake,
+    BankMailTokensFake(),
     DeliveryJobsMemory,
     AlertJobsMemory,
     NotificationTimersMemory,
@@ -1068,6 +1070,7 @@ describe("Phase 3A Round 1 fixes 6–8: PDF, branding, and document/share read p
     const otherPorts = Layer.mergeAll(
       CaptureInvitationDelivery.layer,
       InvitationTokensFake,
+      BankMailTokensFake(),
       DeliveryJobsMemory,
       AlertJobsMemory,
       NotificationTimersMemory,
@@ -1508,6 +1511,7 @@ describe("Phase 3A Round 1 fixes 6–8: PDF, branding, and document/share read p
       UserDirectoryFake.layer([{ userId, name: "Eva", email: "eva@example.cz" }]),
       CaptureInvitationDelivery.layer,
       InvitationTokensFake,
+      BankMailTokensFake(),
       DeliveryJobsMemory,
       AlertJobsMemory,
       NotificationTimersMemory,

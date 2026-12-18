@@ -1,17 +1,16 @@
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
-import {
-  BarChart3,
-  Building2,
-  Check,
-  ChevronRight,
-  FileSpreadsheet,
-  FileText,
-  LogOut,
-  Plus,
-  Tag,
-  Users,
-} from "lucide-react-native";
+import ArrowUpDown from "lucide-react-native/icons/arrow-up-down";
+import Building2 from "lucide-react-native/icons/building-complex";
+import BarChart3 from "lucide-react-native/icons/chart-column";
+import Check from "lucide-react-native/icons/check";
+import ChevronRight from "lucide-react-native/icons/chevron-right";
+import FileSpreadsheet from "lucide-react-native/icons/file-spreadsheet";
+import FileText from "lucide-react-native/icons/file-text";
+import LogOut from "lucide-react-native/icons/log-out";
+import Plus from "lucide-react-native/icons/plus";
+import Tag from "lucide-react-native/icons/tag";
+import Users from "lucide-react-native/icons/users";
 import { useMemo, useState } from "react";
 import { Pressable, View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
@@ -44,6 +43,7 @@ import { forkFeatureEffect } from "../ui-effect";
 import { filterWorkspaces, hiddenTabItems, type MoreNavItem, roleLabelKey } from "./more-model";
 
 const HIDDEN_TAB_ICON: Readonly<Record<string, IconComponent>> = {
+  bankMovements: ArrowUpDown,
   contacts: Users,
   templates: FileSpreadsheet,
   priceList: Tag,

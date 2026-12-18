@@ -112,6 +112,7 @@ export const systemJobValues = [
   "PaymentReminders",
   "DocumentDelivery",
   "DataExport",
+  "BankMailFeed",
 ] as const;
 /** core-ports.md:313-316 `EntityKind`. */
 export const entityKindValues = [
@@ -128,6 +129,8 @@ export const entityKindValues = [
   "Schedule",
   "NumberingSeries",
   "BankAccount",
+  "BankMailFeed",
+  "BankMovement",
   "ShareLink",
   "BrandingImage",
   "Export",
@@ -225,3 +228,43 @@ export const addressBookHealthValues = ["healthy", "unstable", "damaged"] as con
 export const contactsBackend = pgEnum("contacts_backend", contactsBackendValues);
 export const addressBookKind = pgEnum("address_book_kind", addressBookKindValues);
 export const addressBookHealth = pgEnum("address_book_health", addressBookHealthValues);
+
+/** ADR-0015 Bank Mail Feed & Bank Movements enums. */
+export const bankProviderValues = ["fio", "airbank", "csas", "csob", "kb", "rb", "moneta"] as const;
+export const bankMovementDirectionValues = ["in", "out"] as const;
+export const bankMovementStatusValues = [
+  "unmatched",
+  "partially_matched",
+  "matched",
+  "ignored",
+] as const;
+export const bankMovementReviewReasonValues = [
+  "unmatched",
+  "ambiguous_match",
+  "currency_mismatch",
+  "target_not_payable",
+  "possible_duplicate",
+  "manual_reopen",
+  "ambiguous_vs_in_description",
+] as const;
+export const bankMailInboundOutcomeValues = [
+  "matched",
+  "unmatched",
+  "duplicate",
+  "ignored_non_payment",
+  "forwarding_confirmation",
+  "unparseable",
+  "auth_rejected",
+  "feed_disabled",
+] as const;
+export const bankProvider = pgEnum("bank_provider", bankProviderValues);
+export const bankMovementDirection = pgEnum("bank_movement_direction", bankMovementDirectionValues);
+export const bankMovementStatus = pgEnum("bank_movement_status", bankMovementStatusValues);
+export const bankMovementReviewReason = pgEnum(
+  "bank_movement_review_reason",
+  bankMovementReviewReasonValues,
+);
+export const bankMailInboundOutcome = pgEnum(
+  "bank_mail_inbound_outcome",
+  bankMailInboundOutcomeValues,
+);

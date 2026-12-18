@@ -25,6 +25,7 @@ import { ExpensesRepo } from "./repo";
 export interface ExpenseRecord {
   readonly id: ExpenseId;
   readonly supplierDocumentNumber: string | null;
+  readonly variableSymbol: string | null;
   readonly supplier: SupplierRecord | null;
   readonly category: string | null;
   readonly tags: ReadonlyArray<string>;
@@ -71,6 +72,7 @@ const toRecord = (row: ExpenseRow): ExpenseRecord | null => {
   return {
     id: row.id,
     supplierDocumentNumber: row.supplierDocumentNumber,
+    variableSymbol: row.variableSymbol,
     supplier: row.supplier,
     category: row.category,
     tags: row.tags,

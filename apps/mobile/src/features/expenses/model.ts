@@ -1,5 +1,6 @@
 import {
   AttachmentId,
+  BankMovementId,
   ContactId,
   CurrencyCode,
   ExpenseId,
@@ -78,6 +79,7 @@ export interface ExpenseSummaryData {
   readonly status: ExpenseStatus;
   readonly supplierName: string | null;
   readonly supplierDocumentNumber: string | null;
+  readonly variableSymbol: string | null;
   readonly issuedOn: IsoDate | null;
   readonly total: string | null;
   readonly currency: CurrencyCode | null;
@@ -93,6 +95,7 @@ export interface ExpenseDetailData {
   readonly status: ExpenseStatus;
   readonly supplier: ExpenseSupplierData | null;
   readonly supplierDocumentNumber: string | null;
+  readonly variableSymbol: string | null;
   readonly issuedOn: IsoDate | null;
   readonly taxableSupplyOn: IsoDate | null;
   readonly dueOn: IsoDate | null;
@@ -124,6 +127,7 @@ export interface ExpensePaymentData {
   readonly paidOn: IsoDate;
   readonly method: PaymentMethod;
   readonly note: string | null;
+  readonly bankMovementId: BankMovementId | null;
   readonly createdAt: string;
 }
 
@@ -170,6 +174,7 @@ const asExpenseId = Fn.flow(Schema.decodeUnknownOption(ExpenseId), Option.getOrN
 const asContactId = Fn.flow(Schema.decodeUnknownOption(ContactId), Option.getOrNull);
 const asAttachmentId = Fn.flow(Schema.decodeUnknownOption(AttachmentId), Option.getOrNull);
 const asPaymentId = Fn.flow(Schema.decodeUnknownOption(PaymentId), Option.getOrNull);
+const asBankMovementId = Fn.flow(Schema.decodeUnknownOption(BankMovementId), Option.getOrNull);
 const asList = Fn.flow(Schema.decodeUnknownOption(Schema.Array(Schema.Unknown)), Option.getOrNull);
 const asTags = Fn.flow(asList, (list) =>
   Arr.filterMap(list ?? [], (item) => Schema.decodeUnknownResult(Schema.String)(item)),
@@ -230,8 +235,11 @@ const decodeMoney = (r: ReturnType<typeof asRecord>): ExpenseMoneyData | null =>
 const decodeDeductibility = (u: ReturnType<typeof asString>): ExpenseDeductibility =>
   u === "none" ? "none" : "full";
 
-export const deductibilityPercent = (d: ExpenseDeductibility): number =>
-  d === "full" ? 100 : d === "none" ? 0 : d.partial;
+export const deductibilityPercent = (d: ExpenseDeductibility): number => {
+  if (d === "full") return 100;
+  if (d === "none") return 0;
+  return d.partial;
+};
 
 const decodeAttachment = (r: ReturnType<typeof asRecord>): ExpenseAttachmentData | null => {
   const id = asAttachmentId(r["id"]);
@@ -258,6 +266,7 @@ export const decodeExpenseSummary = (r: ExpenseSummary): ExpenseSummaryData | nu
     status: r.status,
     supplierName: asString(r["supplierName"]),
     supplierDocumentNumber: asString(r["supplierDocumentNumber"]),
+    variableSymbol: asString(r["variableSymbol"]),
     issuedOn: asDate(r["issuedOn"]),
     total: asDecimalString(r["total"]),
     currency: asCurrency(r["currency"]),
@@ -358,6 +367,7 @@ function decodeExpenseTaxDetails(r: ExpenseInput) {
 function expenseFields(r: ExpenseInput) {
   return {
     supplierDocumentNumber: asString(r["supplierDocumentNumber"]),
+    variableSymbol: asString(r["variableSymbol"]),
     issuedOn: asDate(r["issuedOn"]),
     taxableSupplyOn: asDate(r["taxableSupplyOn"]),
     dueOn: asDate(r["dueOn"]),
@@ -415,6 +425,7 @@ export const decodePayment = Fn.flow(asRecord, (r): ExpensePaymentData | null =>
     paidOn,
     method: asPaymentMethod(r["method"]),
     note: asString(r["note"]),
+    bankMovementId: asBankMovementId(r["bankMovementId"]),
     createdAt: asString(r["createdAt"]) ?? "",
   };
 });
@@ -481,6 +492,7 @@ export interface ExpenseFormState {
   readonly supplierIco: string;
   readonly supplierDic: string;
   readonly supplierDocumentNumber: string;
+  readonly variableSymbol: string;
   readonly issuedOn: string;
   readonly taxableSupplyOn: string;
   readonly dueOn: string;
@@ -507,6 +519,7 @@ export const emptyExpenseForm = (now?: Date): ExpenseFormState => ({
   supplierIco: "",
   supplierDic: "",
   supplierDocumentNumber: "",
+  variableSymbol: "",
   issuedOn: todayIsoDate(now),
   taxableSupplyOn: "",
   dueOn: "",
@@ -525,6 +538,7 @@ type ExpenseFormFields = Pick<
   | "status"
   | "supplier"
   | "supplierDocumentNumber"
+  | "variableSymbol"
   | "issuedOn"
   | "taxableSupplyOn"
   | "dueOn"
@@ -539,7 +553,9 @@ type ExpenseFormFields = Pick<
 
 export const expenseFormFromDetail = (detail: ExpenseFormFields): ExpenseFormState => {
   const deductMode: DeductibilityMode =
-    detail.deductibility === "full" ? "full" : detail.deductibility === "none" ? "none" : "partial";
+    detail.deductibility === "full" || detail.deductibility === "none"
+      ? detail.deductibility
+      : "partial";
   return {
     status: detail.status,
     supplierName: detail.supplier?.name ?? "",
@@ -548,6 +564,7 @@ export const expenseFormFromDetail = (detail: ExpenseFormFields): ExpenseFormSta
     supplierIco: detail.supplier?.ico ?? "",
     supplierDic: detail.supplier?.dic ?? "",
     supplierDocumentNumber: detail.supplierDocumentNumber ?? "",
+    variableSymbol: detail.variableSymbol ?? "",
     issuedOn: detail.issuedOn ?? "",
     taxableSupplyOn: detail.taxableSupplyOn ?? "",
     dueOn: detail.dueOn ?? "",
@@ -570,6 +587,7 @@ export const expenseFormFromDetail = (detail: ExpenseFormFields): ExpenseFormSta
 
 const decimalPattern = /^-?\d+(?:\.\d+)?$/;
 const datePattern = /^\d{4}-\d{2}-\d{2}$/;
+const variableSymbolPattern = /^\d{1,10}$/;
 const whitespace = /\s+/g;
 
 const normalizeDecimal = (raw: string): string | null => {
@@ -611,6 +629,7 @@ interface ExpenseDraftPayload extends ExpenseInput {
   supplier?: ExpenseSupplierRef | null;
   status: ExpenseStatus;
   supplierDocumentNumber?: string | null;
+  variableSymbol?: string | null;
   issuedOn?: string | null;
   taxableSupplyOn?: string | null;
   dueOn?: string | null;
@@ -730,6 +749,19 @@ function writeExpenseDeductibility(
   else payload.deductibility = { partial: pct };
 }
 
+function writeExpenseVariableSymbol(
+  payload: ExpenseDraftPayload,
+  errors: ExpenseFieldErrors,
+  raw: string,
+) {
+  const variableSymbol = trimmedOrNull(raw);
+  if (variableSymbol !== null && !variableSymbolPattern.test(variableSymbol)) {
+    errors["variableSymbol"] = "invalid_variable_symbol";
+    return;
+  }
+  payload.variableSymbol = variableSymbol;
+}
+
 /** Builds a strict ExpenseFields wire payload and returns client-side validation errors if any. */
 export const buildExpensePayload = (form: ExpenseFormState): BuiltExpensePayload => {
   const errors: ExpenseFieldErrors = {};
@@ -739,6 +771,7 @@ export const buildExpensePayload = (form: ExpenseFormState): BuiltExpensePayload
     supplier: expenseSupplier(form, errors),
     supplierDocumentNumber: trimmedOrNull(form.supplierDocumentNumber),
   };
+  writeExpenseVariableSymbol(payload, errors, form.variableSymbol);
   writeExpenseDate(payload, errors, "issuedOn", form.issuedOn, isComplete);
   writeExpenseDate(payload, errors, "taxableSupplyOn", form.taxableSupplyOn);
   writeExpenseDate(payload, errors, "dueOn", form.dueOn);

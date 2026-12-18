@@ -1,5 +1,9 @@
 import type { DocumentId, WorkspaceId } from "@kvitbit/domain/contract";
-import { CachedCollection, type LocalStoreShape, type OnlineClient } from "@kvitbit/ui-port/local";
+import {
+  CachedCollection,
+  type LocalStoreService,
+  type OnlineClient,
+} from "@kvitbit/ui-port/local";
 import * as Effect from "effect/Effect";
 import { useCallback, useMemo } from "react";
 import { useRemote, useScopedStoreRemote } from "../../runtime/api-runtime";
@@ -20,7 +24,7 @@ export function useDetailRemotes({
       () =>
         documentId === null
           ? null
-          : (store: LocalStoreShape) =>
+          : (store: LocalStoreService) =>
               store
                 .get({ collection: "documents", workspaceId, id: documentId })
                 .pipe(Effect.map((got) => got.value)),

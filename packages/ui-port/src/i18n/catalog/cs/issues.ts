@@ -40,6 +40,23 @@ export const issues = {
   "issue.theme.low_contrast": "Některé barvy v tomto motivu mají nízký kontrast.",
   "issue.reminder.document_settled": "Doklad je již uhrazený, upomínka nebyla odeslána.",
   "issue.expense.incomplete": "U nákladu chybí povinné údaje.",
+  "issue.expense.variable_symbol_invalid": "Variabilní symbol musí mít 1 až 10 číslic.",
+  "issue.bank_movement.currency_mismatch": "Měna přiřazení musí odpovídat měně bankovního pohybu.",
+  "issue.bank_movement.direction_mismatch":
+    "Příchozí pohyby lze přiřadit k dokladům, odchozí k nákladům.",
+  "issue.bank_movement.amount_exceeds_remaining":
+    "Přiřazená částka překračuje zbývající nespárovanou částku.",
+  "issue.bank_movement.allocations_required": "Přidejte alespoň jeden cíl přiřazení.",
+  "issue.bank_movement.duplicate_target": "Každý doklad nebo náklad lze uvést nejvýše jednou.",
+  "issue.bank_movement.cannot_ignore_allocated":
+    "Pohyb s navázanými platbami nelze ignorovat. Ignorujte zbytek nebo nejprve odstraňte platby.",
+  "issue.bank_movement.no_remainder": "Tento pohyb nemá žádný zbývající nespárovaný zbytek.",
+  "issue.bank_movement.cannot_reopen":
+    "Znovu otevřít lze jen ignorovaný pohyb nebo pohyb s ignorovaným zbytkem.",
+  "issue.bank_mail_feed.not_configured": "E-mailový příjem plateb není na serveru nastaven.",
+  "issue.bank_mail_feed.bank_account_archived":
+    "Archivovaný bankovní účet nemůže používat e-mailový příjem plateb.",
+  "issue.bank_mail_feed.allowed_sender_invalid": "Zadejte platnou e-mailovou adresu nebo doménu.",
   "issue.export.not_ready": "Export se ještě připravuje.",
   "issue.page.cursor_mismatch": "Seznam se změnil. Načtěte jej znovu od začátku.",
   "issue.request.malformed": "Požadavku nebylo rozumět.",

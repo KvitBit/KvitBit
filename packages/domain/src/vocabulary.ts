@@ -159,6 +159,8 @@ export const EntityKind = Schema.Literals([
   "Schedule",
   "NumberingSeries",
   "BankAccount",
+  "BankMailFeed",
+  "BankMovement",
   "ShareLink",
   "BrandingImage",
   "Export",

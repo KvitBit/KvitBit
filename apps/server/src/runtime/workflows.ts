@@ -278,6 +278,7 @@ export const EXPORT_TABLES = [
   "document_lines",
   "document_relations",
   "payments",
+  "bank_movements",
   "deliveries",
   "share_links",
   "share_view_events",

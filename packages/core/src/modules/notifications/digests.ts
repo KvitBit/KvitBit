@@ -240,12 +240,10 @@ export const runDigestWake = Effect.fn("runDigestWake")(function* (wake: DigestW
   const at = DateTime.formatIso(DateTime.makeUnsafe(Math.max(nowMs, Date.parse(wake.slot))));
   const { timeZone } = yield* settingsOfUser(wake.userId);
   const current = digestSlot({ kind: wake.kind, timeZone, at });
-  const outcome: DigestWakeOutcome =
-    Date.parse(current) !== Date.parse(wake.slot)
-      ? "stale"
-      : (yield* digestUser(wake.kind, wake.userId, at))
-        ? "sent"
-        : "skipped";
+  let outcome: DigestWakeOutcome = "stale";
+  if (Date.parse(current) === Date.parse(wake.slot)) {
+    outcome = (yield* digestUser(wake.kind, wake.userId, at)) ? "sent" : "skipped";
+  }
   yield* rearm(wake.userId, wake.kind, at);
   return outcome;
 });

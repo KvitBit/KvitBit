@@ -6,6 +6,7 @@
 
 import type {
   AuditEntry,
+  BankMovementId,
   Caller,
   CurrencyCode,
   DocumentId,
@@ -44,7 +45,7 @@ import { CoreStore } from "../../store/CoreStore";
 import { DocumentPayments, DocumentSender, now } from "../documents";
 import { Alerts } from "../notifications/emit";
 import { PaymentDocuments } from "./documentReads";
-import { ExpensePayables, PaymentSettings } from "./ports";
+import { BankMovementPayments, ExpensePayables, PaymentSettings } from "./ports";
 import type { PaymentRecord } from "./record";
 import { RecordPaymentInputSchema, RecordResultCodec, toView } from "./record";
 import { PaymentsRepo } from "./repo";
@@ -140,6 +141,7 @@ const newRow = Effect.fn("newRow")(function* (
   currency: CurrencyCode,
   input: RecordPaymentInput,
   defaultMethod: PaymentMethod,
+  bankMovementId: BankMovementId | null,
 ) {
   const { today, at } = yield* now;
   const row: PaymentRecord = {
@@ -153,6 +155,7 @@ const newRow = Effect.fn("newRow")(function* (
     method: input.method ?? defaultMethod,
     note: input.note ?? null,
     taxDocumentId: null,
+    bankMovementId,
     removedAt: null,
     createdAt: at,
     updatedAt: at,
@@ -260,6 +263,7 @@ const recordOnDocument = Effect.fn("recordOnDocument")(function* (
   workspaceId: WorkspaceId,
   id: DocumentId,
   input: RecordPaymentInput,
+  bankMovementId: BankMovementId | null = null,
 ) {
   const seam = yield* DocumentPayments;
   const repo = yield* PaymentsRepo;
@@ -286,6 +290,7 @@ const recordOnDocument = Effect.fn("recordOnDocument")(function* (
     on.currency,
     input,
     printed,
+    bankMovementId,
   );
   const details: AuditEntry["changes"] = [
     { path: "payment", before: null, after: particulars(inserted) },
@@ -354,6 +359,7 @@ const recordOnExpense = Effect.fn("recordOnExpense")(function* (
   workspaceId: WorkspaceId,
   id: ExpenseId,
   input: RecordPaymentInput,
+  bankMovementId: BankMovementId | null = null,
 ) {
   const expenses = yield* ExpensePayables;
   const repo = yield* PaymentsRepo;
@@ -374,6 +380,7 @@ const recordOnExpense = Effect.fn("recordOnExpense")(function* (
     expense.currency,
     input,
     "bank_transfer",
+    bankMovementId,
   );
   const value_1 = yield* repo.liveFor(workspaceId, { expense: id });
   const paid = paidOf(value_1);
@@ -432,8 +439,137 @@ export const record = Effect.fn("record")(
 );
 
 /**
- * Soft-deletes a payment (idempotent by state, C6). Locks the target first (S4), then the row;
- * P3: blocked while a Final Invoice deducts the advance or its PTD is not fully credited.
+ * Internal movement-linked payment recording (ADR-0015). Runs inside the caller's existing
+ * `BankMovements` transaction (no nested `withIdempotency`); `bankMovementId` never crosses
+ * the public `Payments.record` contract.
+ */
+export const recordForBankMovement = Effect.fn("recordForBankMovement")(function* (
+  caller: Caller,
+  workspaceId: WorkspaceId,
+  input: RecordPaymentInput,
+  bankMovementId: BankMovementId,
+) {
+  const target = input.target;
+  return "document" in target
+    ? yield* recordOnDocument(caller, workspaceId, target.document, input, bankMovementId)
+    : yield* recordOnExpense(caller, workspaceId, target.expense, input, bankMovementId);
+});
+
+const lockLinkedMovement = Effect.fn("lockLinkedMovement")(function* (
+  movementSeam: Option.Option<BankMovementPayments["Service"]>,
+  workspaceId: WorkspaceId,
+  movementId: BankMovementId | null,
+) {
+  if (movementId === null || Option.isNone(movementSeam)) return;
+  yield* movementSeam.value.lock(workspaceId, movementId);
+});
+
+const notifyLinkedMovementRemoved = Effect.fn("notifyLinkedMovementRemoved")(function* (
+  movementSeam: Option.Option<BankMovementPayments["Service"]>,
+  caller: Caller,
+  workspaceId: WorkspaceId,
+  row: PaymentRecord,
+) {
+  if (row.bankMovementId === null || Option.isNone(movementSeam)) return;
+  yield* movementSeam.value.onPaymentRemoved(caller, workspaceId, row.bankMovementId, row.amount);
+});
+
+const removeDocumentPayment = Effect.fn("removeDocumentPayment")(function* (
+  workspaceCaller: Caller,
+  workspaceId: WorkspaceId,
+  documentId: DocumentId,
+  id: PaymentId,
+  at: string,
+  why: string,
+  movementSeam: Option.Option<BankMovementPayments["Service"]>,
+) {
+  const repo = yield* PaymentsRepo;
+  const seam = yield* DocumentPayments;
+  const lockedDoc = yield* seam.lock(workspaceId, documentId);
+  const row = yield* repo.lock(workspaceId, id);
+  if (row.removedAt !== null) return;
+  const block = yield* seam.removalBlocked(workspaceId, documentId, row.taxDocumentId);
+  if (block !== null) {
+    return yield* Conflict.make({
+      reason: "illegal_transition",
+      detail: "payment.has_tax_document",
+    });
+  }
+  yield* repo
+    .update({ ...row, removedAt: at, updatedAt: at }, row.revision)
+    .pipe(Effect.catchTags({ Conflict: Effect.die, UniqueViolation: Effect.die }));
+  const liveRows = yield* repo.liveFor(workspaceId, { document: documentId });
+  yield* seam.settle(workspaceCaller, workspaceId, documentId, paidOf(liveRows), {
+    action: "payment.remove",
+    reason: why,
+    details: [
+      {
+        path: "payment",
+        before: { ...particulars(row), taxDocument: row.taxDocumentId },
+        after: null,
+      },
+    ],
+  });
+  yield* notifyLinkedMovementRemoved(movementSeam, workspaceCaller, workspaceId, row);
+  yield* emitPaymentRemoved({
+    caller: workspaceCaller,
+    workspaceId,
+    payment: row,
+    targetKind: "document",
+    targetId: documentId,
+    documentNumber: lockedDoc.requested.number,
+  });
+});
+
+const removeExpensePayment = Effect.fn("removeExpensePayment")(function* (
+  caller: Caller,
+  workspaceCaller: Caller,
+  workspaceId: WorkspaceId,
+  expenseId: ExpenseId,
+  id: PaymentId,
+  at: string,
+  why: string,
+  movementSeam: Option.Option<BankMovementPayments["Service"]>,
+) {
+  const repo = yield* PaymentsRepo;
+  const expenses = yield* ExpensePayables;
+  const expense = yield* expenses.lock(workspaceId, expenseId);
+  const row = yield* repo.lock(workspaceId, id);
+  if (row.removedAt !== null) return;
+  yield* repo
+    .update({ ...row, removedAt: at, updatedAt: at }, row.revision)
+    .pipe(Effect.catchTags({ Conflict: Effect.die, UniqueViolation: Effect.die }));
+  const liveRows = yield* repo.liveFor(workspaceId, { expense: expenseId });
+  const paid = paidOf(liveRows);
+  const settlement = yield* expenses.settle(workspaceId, expenseId, {
+    amount: MoneyMath.make(paid.amount, row.currency),
+    payments: paid.payments,
+  });
+  yield* auditExpense(
+    caller,
+    workspaceId,
+    expenseId,
+    { ...expense, paid: expense.paid?.amount ?? ZERO },
+    { ...paid, paid: paid.amount, settlement },
+    "payment.remove",
+    { path: "payment", before: { ...particulars(row), taxDocument: null }, after: null },
+    why,
+  );
+  yield* notifyLinkedMovementRemoved(movementSeam, workspaceCaller, workspaceId, row);
+  yield* emitPaymentRemoved({
+    caller: workspaceCaller,
+    workspaceId,
+    payment: row,
+    targetKind: "expense",
+    targetId: expenseId,
+    documentNumber: null,
+  });
+});
+
+/**
+ * Soft-deletes a payment (idempotent by state, C6). S4 lock order: linked Bank Movement first
+ * (when present), then target, then the payment row. P3: blocked while a Final Invoice deducts
+ * the advance or its PTD is not fully credited.
  */
 export const remove = Effect.fn("remove")(
   function* (caller: Caller, id: PaymentId, reason: string) {
@@ -445,81 +581,37 @@ export const remove = Effect.fn("remove")(
     if (why === "") return yield* malformed("reason", "required");
     const store = yield* CoreStore;
     const repo = yield* PaymentsRepo;
+    const movementSeam = yield* Effect.serviceOption(BankMovementPayments);
     return yield* store.transaction(
       Effect.gen(function* () {
         const peek = yield* repo.get(workspaceId, id);
         if (peek.removedAt !== null) return;
+        // S4 lock order: lock bank_movements BEFORE locking the Document or Expense.
+        yield* lockLinkedMovement(movementSeam, workspaceId, peek.bankMovementId);
         const { at } = yield* now;
         if (peek.documentId !== null) {
-          const documentId = peek.documentId;
-          const seam = yield* DocumentPayments;
-          const lockedDoc = yield* seam.lock(workspaceId, documentId);
-          const row = yield* repo.lock(workspaceId, id);
-          if (row.removedAt !== null) return;
-          const block = yield* seam.removalBlocked(workspaceId, documentId, row.taxDocumentId);
-          if (block !== null) {
-            return yield* Conflict.make({
-              reason: "illegal_transition",
-              detail: "payment.has_tax_document",
-            });
-          }
-          yield* repo
-            .update({ ...row, removedAt: at, updatedAt: at }, row.revision)
-            .pipe(Effect.catchTags({ Conflict: Effect.die, UniqueViolation: Effect.die }));
-          const value_1 = yield* repo.liveFor(workspaceId, { document: documentId });
-          yield* seam.settle(workspaceCaller, workspaceId, documentId, paidOf(value_1), {
-            action: "payment.remove",
-            reason: why,
-            details: [
-              {
-                path: "payment",
-                before: { ...particulars(row), taxDocument: row.taxDocumentId },
-                after: null,
-              },
-            ],
-          });
-          yield* emitPaymentRemoved({
-            caller: workspaceCaller,
+          yield* removeDocumentPayment(
+            workspaceCaller,
             workspaceId,
-            payment: row,
-            targetKind: "document",
-            targetId: documentId,
-            documentNumber: lockedDoc.requested.number,
-          });
+            peek.documentId,
+            id,
+            at,
+            why,
+            movementSeam,
+          );
           return;
         }
         const expenseId = Option.getOrThrow(Option.fromNullOr(peek.expenseId));
-        const expenses = yield* ExpensePayables;
-        const expense = yield* expenses.lock(workspaceId, expenseId);
-        const row = yield* repo.lock(workspaceId, id);
-        if (row.removedAt !== null) return;
-        yield* repo
-          .update({ ...row, removedAt: at, updatedAt: at }, row.revision)
-          .pipe(Effect.catchTags({ Conflict: Effect.die, UniqueViolation: Effect.die }));
-        const value_1 = yield* repo.liveFor(workspaceId, { expense: expenseId });
-        const paid = paidOf(value_1);
-        const settlement = yield* expenses.settle(workspaceId, expenseId, {
-          amount: MoneyMath.make(paid.amount, row.currency),
-          payments: paid.payments,
-        });
-        yield* auditExpense(
+        yield* removeExpensePayment(
           caller,
+          workspaceCaller,
           workspaceId,
           expenseId,
-          { ...expense, paid: expense.paid?.amount ?? ZERO },
-          { ...paid, paid: paid.amount, settlement },
-          "payment.remove",
-          { path: "payment", before: { ...particulars(row), taxDocument: null }, after: null },
+          id,
+          at,
           why,
+          movementSeam,
         );
-        yield* emitPaymentRemoved({
-          caller: workspaceCaller,
-          workspaceId,
-          payment: row,
-          targetKind: "expense",
-          targetId: expenseId,
-          documentNumber: null,
-        });
       }),
     );
   },
@@ -553,7 +645,8 @@ const make = Effect.gen(function* () {
   // Only the build dependencies: the build-time context may hold a RequestOutcome
   // or transaction frame, and providing them per call would override the caller's own.
   const buildContext = yield* Effect.context<PaymentsDeps>();
-  const context = Context.pick(
+  const movementSeam = yield* Effect.serviceOption(BankMovementPayments);
+  const baseContext = Context.pick(
     CoreStore,
     IdGenerator,
     PaymentsRepo,
@@ -564,6 +657,9 @@ const make = Effect.gen(function* () {
     PaymentSettings,
     Alerts,
   )(buildContext);
+  const context = Option.isSome(movementSeam)
+    ? Context.add(baseContext, BankMovementPayments, movementSeam.value)
+    : baseContext;
   // The call site's context wins: its caller, RequestOutcome and CoreStore transaction frame.
   const run = <A, E>(effect: Effect.Effect<A, E, PaymentsDeps>) =>
     Effect.flatMap(Effect.context<never>(), (callSite) =>

@@ -16,6 +16,7 @@ import {
   ThemesGroup,
 } from "./groups/account";
 import { AddressBooksGroup } from "./groups/addressBooks";
+import { BankMovementsGroup } from "./groups/bankMovements";
 import { CliAuthGroup } from "./groups/cliAuth";
 import { DocumentsGroup, ShareLinksGroup } from "./groups/documents";
 import { ImportsGroup } from "./groups/imports";
@@ -139,7 +140,7 @@ export class Api extends HttpApi.make("kvitbit")
   .add(WorkspaceGroup, TeamGroup, BrandingGroup, ApiKeysGroup, ConnectedAppsGroup)
   .add(WorkspaceWebhooksGroup)
   .add(ContactsGroup, PriceListGroup, DocumentsGroup, ShareLinksGroup)
-  .add(PaymentsGroup, ExpensesGroup, TemplatesGroup, ReportsGroup, ImportsGroup)
+  .add(PaymentsGroup, BankMovementsGroup, ExpensesGroup, TemplatesGroup, ReportsGroup, ImportsGroup)
   .add(AddressBooksGroup, SyncGroup, TaxProfileGroup)
   .prefix(API_PREFIX)
   .middleware(SchemaErrors)

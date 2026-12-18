@@ -10,7 +10,10 @@ import { enumKey } from "@kvitbit/ui-port/i18n";
 import { type Autosave, type AutosaveInput, OverrideForm } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Str from "effect/String";
-import { Building2, Plus, Search, Trash2 } from "lucide-react-native";
+import Building2 from "lucide-react-native/icons/building-complex";
+import Plus from "lucide-react-native/icons/plus";
+import Search from "lucide-react-native/icons/search";
+import Trash2 from "lucide-react-native/icons/trash";
 import { useMemo, useState } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
@@ -710,24 +713,20 @@ function ContactReminderOverride({ form, onChangeForm, fieldError }: ValidatedCo
         label={t("contacts.editor.defaults.reminders")}
         value={currentReminderMode}
         choices={reminderChoices}
-        onChange={(mode) =>
+        onChange={(mode) => {
+          const policy =
+            mode === "custom"
+              ? ({ mode: "custom", offsetsDays: [3, 7, 14] } as const)
+              : ({ mode } as const);
           onChangeForm((prev) => ({
             ...prev,
-            overrides:
-              mode === "inherit"
-                ? OverrideForm.setReminderPolicy(prev.overrides, { mode: "inherit" })
-                : mode === "disabled"
-                  ? OverrideForm.setReminderPolicy(prev.overrides, { mode: "disabled" })
-                  : OverrideForm.setReminderPolicy(prev.overrides, {
-                      mode: "custom",
-                      offsetsDays: [3, 7, 14],
-                    }),
+            overrides: OverrideForm.setReminderPolicy(prev.overrides, policy),
             reminderOffsetsText:
               mode === "custom" && Str.trim(prev.reminderOffsetsText) === ""
                 ? "3, 7, 14"
                 : prev.reminderOffsetsText,
-          }))
-        }
+          }));
+        }}
       />
 
       {currentReminderMode === "custom" && (

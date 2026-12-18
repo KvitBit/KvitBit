@@ -15,7 +15,10 @@ const DeployWorkflow = Schema.Struct({
     }),
   }),
   jobs: Schema.Struct({
-    deploy: Schema.Struct({ steps: Schema.Array(Step) }),
+    deploy: Schema.Struct({
+      env: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+      steps: Schema.Array(Step),
+    }),
   }),
 });
 

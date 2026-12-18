@@ -73,6 +73,22 @@ export const notifications = {
   "notifications.topic.contact.updated.title": "Оновлено контакт",
   "notifications.topic.contact.updated.body": "Оновлено контакт «{name}».",
   "notifications.topic.unknown.title": "Сповіщення",
+  "notifications.topic.bank_payment.matched.title": "Банківський платіж зіставлено",
+  "notifications.topic.bank_payment.matched.body":
+    "Банківський платіж на {amount} {currency} автоматично зіставлено.",
+  "notifications.topic.bank_payment.matched.bodyLabel":
+    "Банківський платіж на {amount} {currency} автоматично зіставлено з {label}.",
+  "notifications.topic.bank_payment.unmatched.title": "Банківська операція потребує перевірки",
+  "notifications.topic.bank_payment.unmatched.body":
+    "Банківська операція потребує ручної перевірки.",
+  "notifications.topic.bank_payment.unmatched.bodyAmount":
+    "Банківська операція на {amount} {currency} потребує ручної перевірки.",
+  "notifications.topic.bank_payment.auth_rejected.title": "Банківський лист відхилено",
+  "notifications.topic.bank_payment.auth_rejected.body":
+    "Вхідний банківський лист не пройшов перевірку SPF/DKIM.",
+  "notifications.topic.bank_payment.parse_failed.title": "Не вдалося обробити банківський лист",
+  "notifications.topic.bank_payment.parse_failed.body":
+    "Не вдалося розпізнати вхідний банківський лист. Перевірте журнал у розділі Банківські рахунки.",
   "notifications.topic.unknown.body": "Оновіть застосунок, щоб побачити подробиці.",
 
   "notifications.systemNotice.dismiss": "Закрити",
@@ -90,6 +106,8 @@ export const notifications = {
   "account.notifications.topic.workspace.api_key_created": "Нові ключі API",
   "account.notifications.topic.carddav.server_unstable": "Недоступні адресні книги",
   "account.notifications.topic.carddav.server_damaged": "Адресні книги, що перестали працювати",
+  "account.notifications.topic.bank_payment.matched": "Зіставлені банківські платежі",
+  "account.notifications.topic.bank_payment.unmatched": "Банківські операції для перевірки",
   "account.notifications.topic.document.issued": "Виставлені документи",
   "account.notifications.topic.document.cancelled": "Скасовані документи",
   "account.notifications.topic.document.paid": "Оплачені документи",

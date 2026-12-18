@@ -149,14 +149,18 @@ const failureCode = (error: CoreError): IssueCode | null =>
   error._tag === "Invalid" ? error.issues[0].code : null;
 
 /** The pausing error when no IssueCode names it, e.g. `NotFound:Contact`. */
-const failureError = (error: CoreError): string | null =>
-  error._tag === "NotFound"
-    ? `NotFound:${error.entity}`
-    : error._tag === "Forbidden"
-      ? `Forbidden:${error.action}`
-      : error._tag === "Conflict"
-        ? `Conflict:${error.reason}`
-        : null;
+const failureError = (error: CoreError): string | null => {
+  switch (error._tag) {
+    case "NotFound":
+      return `NotFound:${error.entity}`;
+    case "Forbidden":
+      return `Forbidden:${error.action}`;
+    case "Conflict":
+      return `Conflict:${error.reason}`;
+    default:
+      return null;
+  }
+};
 
 /**
  * Documents failures that pause the schedule (J6: failure is data). `Unavailable` and a

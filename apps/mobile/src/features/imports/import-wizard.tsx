@@ -6,11 +6,12 @@ import {
   isSkippedImportItem,
 } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
-import { ArrowRight, Share2 } from "lucide-react-native";
-import { ActivityIndicator, View } from "react-native";
+import ArrowRight from "lucide-react-native/icons/arrow-right";
+import Share2 from "lucide-react-native/icons/share-2";
+import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
-import { Badge, Banner, Button, Card, Text } from "../../ui";
+import { Badge, Banner, Button, Card, LoadingIndicator, Text } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { ImportPreview } from "./import-preview";
 import { ChooseImportProvider, ImportLossyDialog, ImportUpload } from "./import-upload";
@@ -22,7 +23,7 @@ function ImportProgress({ include }: { readonly include: ImportSelection }) {
   return (
     <Card>
       <View className="flex-row items-center gap-3" accessibilityLiveRegion="polite">
-        <ActivityIndicator />
+        <LoadingIndicator />
         <Text variant="titleMedium">{copy.importing}</Text>
       </View>
       <View className="flex-row gap-1">

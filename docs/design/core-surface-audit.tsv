@@ -69,6 +69,17 @@ Templates.runs	templates.runs		templates.runs=tool templates_runs (read)	routes 
 Payments.record	payments.record		payments.record=legacy record_payment	routes payments.record	routes payments.record
 Payments.remove	payments.remove		payments.remove=tool payments_remove (confirm)	routes payments.remove	routes payments.remove
 Payments.listFor	payments.listForDocument, payments.listForExpense		payments.listForDocument=legacy list_payments; payments.listForExpense=legacy list_payments	routes payments.listForDocument, payments.listForExpense	routes payments.listForDocument, payments.listForExpense
+BankMovements.listFeeds	bankMovements.listFeeds		bankMovements.listFeeds=session: Bank Mail Feed administration manages secret inbound routing addresses and forwarding logs. Use the workspace settings UI.	routes bankMovements.listFeeds	routes bankMovements.listFeeds
+BankMovements.getFeed	bankMovements.getFeed		bankMovements.getFeed=session: Bank Mail Feed administration manages secret inbound routing addresses and forwarding logs. Use the workspace settings UI.	routes bankMovements.getFeed	routes bankMovements.getFeed
+BankMovements.updateFeed	bankMovements.updateFeed		bankMovements.updateFeed=session: Bank Mail Feed administration manages secret inbound routing addresses and forwarding logs. Use the workspace settings UI.	routes bankMovements.updateFeed	routes bankMovements.updateFeed
+BankMovements.rotateFeed	bankMovements.rotateFeed		bankMovements.rotateFeed=session: Bank Mail Feed administration manages secret inbound routing addresses and forwarding logs. Use the workspace settings UI.	routes bankMovements.rotateFeed	routes bankMovements.rotateFeed
+BankMovements.listInboundLogs	bankMovements.listInboundLogs		bankMovements.listInboundLogs=session: Bank Mail Feed administration manages secret inbound routing addresses and forwarding logs. Use the workspace settings UI.	routes bankMovements.listInboundLogs	routes bankMovements.listInboundLogs
+BankMovements.list	bankMovements.list		bankMovements.list=tool bank_movements_list (read)	routes bankMovements.list	routes bankMovements.list
+BankMovements.get	bankMovements.get		bankMovements.get=tool bank_movements_get (read)	routes bankMovements.get	routes bankMovements.get
+BankMovements.allocate	bankMovements.allocate		bankMovements.allocate=tool bank_movements_allocate (write)	routes bankMovements.allocate	routes bankMovements.allocate
+BankMovements.ignore	bankMovements.ignore		bankMovements.ignore=tool bank_movements_ignore (write)	routes bankMovements.ignore	routes bankMovements.ignore
+BankMovements.ignoreRemainder	bankMovements.ignoreRemainder		bankMovements.ignoreRemainder=tool bank_movements_ignore_remainder (write)	routes bankMovements.ignoreRemainder	routes bankMovements.ignoreRemainder
+BankMovements.reopen	bankMovements.reopen		bankMovements.reopen=tool bank_movements_reopen (write)	routes bankMovements.reopen	routes bankMovements.reopen
 PublicShareLinks.create	shareLinks.create		shareLinks.create=tool share_links_create (confirm)	routes shareLinks.create	routes shareLinks.create
 PublicShareLinks.revoke	shareLinks.revoke		shareLinks.revoke=tool share_links_revoke (confirm)	routes shareLinks.revoke	routes shareLinks.revoke
 PublicShareLinks.views	shareLinks.views		shareLinks.views=tool share_links_views (read)	routes shareLinks.views	routes shareLinks.views

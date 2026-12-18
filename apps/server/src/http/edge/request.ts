@@ -11,10 +11,10 @@ import * as Predicate from "effect/Predicate";
 import * as EffectRecord from "effect/Record";
 import type * as Redacted from "effect/Redacted";
 import * as Str from "effect/String";
-import type { HttpConfigShape } from "../config";
+import type { HttpConfigValues } from "../config";
 import { hasOriginSecret } from "./originSecret";
 
-export type ClientIpConfig = Pick<HttpConfigShape, "trustedProxyHops" | "edge">;
+export type ClientIpConfig = Pick<HttpConfigValues, "trustedProxyHops" | "edge">;
 
 /** Cloudflare supplies a single IP after origin authentication. GCP appends trusted hops to XFF. */
 export const clientIp = Fn.dual<

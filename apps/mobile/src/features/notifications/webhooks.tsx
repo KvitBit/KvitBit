@@ -12,7 +12,10 @@ import {
   webhookTestText,
 } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
-import { History, KeyRound, Plus, Trash2 } from "lucide-react-native";
+import History from "lucide-react-native/icons/history";
+import KeyRound from "lucide-react-native/icons/key-round";
+import Plus from "lucide-react-native/icons/plus";
+import Trash2 from "lucide-react-native/icons/trash";
 import { useMemo } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";

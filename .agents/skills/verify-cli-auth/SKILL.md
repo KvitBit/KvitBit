@@ -125,6 +125,7 @@ When a change to the covered files is intended: re-read the changed code against
 
 ## Coverage record
 
+- Sync commit: `d8f312f54` (in sync: `cliAuth.ts`, `keyring.ts`, `login.ts`, and `cliKeyring.replay.test.ts` only renamed `*Shape` types to `*Service`/`*Values` and refactored nested ternaries; keyring and session models, mutants, and replays rerun green).
 - Sync commit: `33810b3e` (the F1, F2 and F4 fixes below, from `b9aac6ee` and `33810b3e`).
 - Findings from building the models:
   - F1: `decide` and `poll` checked `expires_at` against a clock read before their transaction, so a request that waited on the row lock could approve or deliver after expiry (mutants `clock-before-lock`, `poll-clock-before-lock`).

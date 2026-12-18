@@ -605,6 +605,28 @@
       ],
       "outputs": []
     },
+    "//#formal:tlc:bank-movements": {
+      "inputs": [
+        "formal/run-formal.ts",
+        "formal/toolchain/**",
+        "formal/manifest.json",
+        "formal/bank-movements/*.tla",
+        "formal/bank-movements/*.cfg"
+      ],
+      "passThroughEnv": ["JAVA_HOME"],
+      "env": ["FORMAL_JAVA", "TLA2TOOLS"],
+      "outputs": []
+    },
+    "//#formal:replay:bank-movements": {
+      "inputs": [
+        "formal/run-formal.ts",
+        "formal/manifest.json",
+        "formal/bank-movements/bankMovements.replay.test.ts",
+        "packages/core/src/**",
+        "packages/domain/src/**"
+      ],
+      "outputs": []
+    },
     "//#formal:tlc:release": {
       "inputs": [
         "formal/manifest.json",
@@ -733,7 +755,9 @@
         "//#formal:replay:cli-auth",
         "//#formal:tlc:mcp-subscriptions",
         "//#formal:tlc:webhook-lifecycle",
-        "//#formal:replay:mcp-webhooks"
+        "//#formal:replay:mcp-webhooks",
+        "//#formal:tlc:bank-movements",
+        "//#formal:replay:bank-movements"
       ],
       "cache": false
     },
@@ -893,6 +917,18 @@
       "env": ["FORMAL_JAVA", "TLA2TOOLS"],
       "outputs": []
     },
+    "//#formal:wide:bank-movements": {
+      "inputs": [
+        "formal/run-formal.ts",
+        "formal/toolchain/**",
+        "formal/manifest.json",
+        "formal/bank-movements/*.tla",
+        "formal/bank-movements/*.cfg"
+      ],
+      "passThroughEnv": ["JAVA_HOME"],
+      "env": ["FORMAL_JAVA", "TLA2TOOLS"],
+      "outputs": []
+    },
     "//#formal:wide": {
       "dependsOn": [
         "//#formal:selftest",
@@ -929,7 +965,9 @@
         "//#formal:replay:cli-auth",
         "//#formal:wide:mcp-subscriptions",
         "//#formal:wide:webhook-lifecycle",
-        "//#formal:replay:mcp-webhooks"
+        "//#formal:replay:mcp-webhooks",
+        "//#formal:wide:bank-movements",
+        "//#formal:replay:bank-movements"
       ],
       "cache": false
     },

@@ -21,14 +21,21 @@ export interface AuditInput {
   readonly actor?: AuditEntry["actor"];
 }
 
+const actorOfCaller = (caller: Caller): AuditEntry["actor"] | null => {
+  if (caller._tag === "Member") {
+    return {
+      _tag: "Member",
+      userId: caller.userId,
+      channel: caller.channel,
+      client: caller.client,
+    };
+  }
+  if (caller._tag === "System") return { _tag: "System", job: caller.job };
+  return null;
+};
+
 export const appendAudit = Effect.fnUntraced(function* (caller: Caller, input: AuditInput) {
-  const actor: AuditEntry["actor"] | null =
-    input.actor ??
-    (caller._tag === "Member"
-      ? { _tag: "Member", userId: caller.userId, channel: caller.channel, client: caller.client }
-      : caller._tag === "System"
-        ? { _tag: "System", job: caller.job }
-        : null);
+  const actor: AuditEntry["actor"] | null = input.actor ?? actorOfCaller(caller);
   if (actor === null) return null;
   const ids = yield* IdGenerator;
   const id = yield* ids.next;

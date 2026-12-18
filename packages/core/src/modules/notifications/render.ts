@@ -19,96 +19,6 @@ export interface RenderedAlert {
 
 type Lines = Localized<string>;
 
-const deliveryFailed = (number: string): Lines => ({
-  cs: `Doklad ${number} se nepodařilo odeslat.`,
-  en: `Document ${number} could not be sent.`,
-  pl: `Nie udało się wysłać dokumentu ${number}.`,
-  sk: `Doklad ${number} sa nepodarilo odoslať.`,
-  uk: `Не вдалося надіслати документ ${number}.`,
-  vi: `Không thể gửi chứng từ ${number}.`,
-});
-
-const serverUnstable = (server: string): Lines => ({
-  cs: `Adresář ${server} je opakovaně nedostupný.`,
-  en: `Address book ${server} keeps failing to respond.`,
-  pl: `Książka adresowa ${server} wielokrotnie nie odpowiada.`,
-  sk: `Adresár ${server} je opakovane nedostupný.`,
-  uk: `Адресна книга ${server} неодноразово не відповідає.`,
-  vi: `Sổ địa chỉ ${server} liên tục không phản hồi.`,
-});
-
-const serverDamaged = (server: string): Lines => ({
-  cs: `Adresář ${server} je mimo provoz; navázaná opakovaná fakturace byla pozastavena.`,
-  en: `Address book ${server} is down; recurring invoices that use it were paused.`,
-  pl: `Książka adresowa ${server} nie działa; powiązane faktury cykliczne zostały wstrzymane.`,
-  sk: `Adresár ${server} je mimo prevádzky; naviazaná opakovaná fakturácia bola pozastavená.`,
-  uk: `Адресна книга ${server} не працює; пов’язані регулярні рахунки призупинено.`,
-  vi: `Sổ địa chỉ ${server} không hoạt động; các hóa đơn định kỳ liên quan đã bị tạm dừng.`,
-});
-
-const documentIssued = (number: string): Lines => ({
-  cs: `Doklad ${number} byl vystaven.`,
-  en: `Document ${number} was issued.`,
-  pl: `Wystawiono dokument ${number}.`,
-  sk: `Doklad ${number} bol vystavený.`,
-  uk: `Документ ${number} виставлено.`,
-  vi: `Chứng từ ${number} đã được phát hành.`,
-});
-
-const documentCancelled = (number: string): Lines => ({
-  cs: `Doklad ${number} byl stornován.`,
-  en: `Document ${number} was cancelled.`,
-  pl: `Anulowano dokument ${number}.`,
-  sk: `Doklad ${number} bol stornovaný.`,
-  uk: `Документ ${number} скасовано.`,
-  vi: `Chứng từ ${number} đã bị hủy.`,
-});
-
-const documentPaid = (number: string): Lines => ({
-  cs: `Doklad ${number} byl uhrazen.`,
-  en: `Document ${number} was paid.`,
-  pl: `Opłacono dokument ${number}.`,
-  sk: `Doklad ${number} bol uhradený.`,
-  uk: `Документ ${number} оплачено.`,
-  vi: `Chứng từ ${number} đã được thanh toán.`,
-});
-
-const paymentRecorded = (amount: string, currency: string): Lines => ({
-  cs: `Zaznamenána platba ${amount} ${currency}.`,
-  en: `Payment of ${amount} ${currency} was recorded.`,
-  pl: `Zarejestrowano płatność ${amount} ${currency}.`,
-  sk: `Zaznamenaná platba ${amount} ${currency}.`,
-  uk: `Зареєстровано платіж ${amount} ${currency}.`,
-  vi: `Đã ghi nhận khoản thanh toán ${amount} ${currency}.`,
-});
-
-const paymentRemoved = (amount: string, currency: string): Lines => ({
-  cs: `Odebrána platba ${amount} ${currency}.`,
-  en: `Payment of ${amount} ${currency} was removed.`,
-  pl: `Usunięto płatność ${amount} ${currency}.`,
-  sk: `Odstránená platba ${amount} ${currency}.`,
-  uk: `Видалено платіж ${amount} ${currency}.`,
-  vi: `Đã xóa khoản thanh toán ${amount} ${currency}.`,
-});
-
-const contactCreated = (name: string): Lines => ({
-  cs: `Vytvořen kontakt ${name}.`,
-  en: `Contact ${name} was created.`,
-  pl: `Utworzono kontakt ${name}.`,
-  sk: `Vytvorený kontakt ${name}.`,
-  uk: `Створено контакт ${name}.`,
-  vi: `Đã tạo liên hệ ${name}.`,
-});
-
-const contactUpdated = (name: string): Lines => ({
-  cs: `Kontakt ${name} byl upraven.`,
-  en: `Contact ${name} was updated.`,
-  pl: `Zaktualizowano kontakt ${name}.`,
-  sk: `Kontakt ${name} bol upravený.`,
-  uk: `Контакт ${name} оновлено.`,
-  vi: `Đã cập nhật liên hệ ${name}.`,
-});
-
 const RECURRING_FAILED: Lines = {
   cs: "Opakovaná fakturace byla pozastavena.",
   en: "A recurring invoice was paused.",
@@ -152,6 +62,24 @@ const DELIVERY_FAILED_PUSH: Lines = {
   sk: "Doklad sa nepodarilo odoslať.",
   uk: "Не вдалося надіслати документ.",
   vi: "Không thể gửi chứng từ.",
+};
+
+const BANK_PAYMENT_MATCHED_PUSH: Lines = {
+  cs: "Bankovní platba byla spárována.",
+  en: "A bank payment was matched.",
+  pl: "Dopasowano płatność bankową.",
+  sk: "Banková platba bola spárovaná.",
+  uk: "Банківський платіж зіставлено.",
+  vi: "Đã khớp một khoản thanh toán ngân hàng.",
+};
+
+const BANK_PAYMENT_UNMATCHED_PUSH: Lines = {
+  cs: "Bankovní pohyb vyžaduje kontrolu.",
+  en: "A bank movement needs review.",
+  pl: "Operacja bankowa wymaga weryfikacji.",
+  sk: "Bankový pohyb vyžaduje kontrolu.",
+  uk: "Банківська операція потребує перевірки.",
+  vi: "Một giao dịch ngân hàng cần xem xét.",
 };
 
 const DOCUMENT_ISSUED_GENERIC: Lines = {
@@ -253,6 +181,8 @@ const PUSH_LINES: Readonly<Record<AlertTopic, Lines>> = {
   "workspace.api_key_created": API_KEY_CREATED,
   "carddav.server_unstable": GENERIC_ALERT,
   "carddav.server_damaged": GENERIC_ALERT,
+  "bank_payment.matched": BANK_PAYMENT_MATCHED_PUSH,
+  "bank_payment.unmatched": BANK_PAYMENT_UNMATCHED_PUSH,
   "document.issued": DOCUMENT_ISSUED_GENERIC,
   "document.cancelled": DOCUMENT_CANCELLED_GENERIC,
   "document.paid": DOCUMENT_PAID_GENERIC,
@@ -273,6 +203,8 @@ const describeKnown = Match.type<AlertParams>().pipe(
     "workspace.api_key_created": () => API_KEY_CREATED,
     "carddav.server_unstable": (p) => serverUnstable(p.serverName),
     "carddav.server_damaged": (p) => serverDamaged(p.serverName),
+    "bank_payment.matched": (p) => bankPaymentMatched(p.targetLabel ?? "", p.amount, p.currency),
+    "bank_payment.unmatched": (p) => bankPaymentUnmatched(p.amount, p.currency, p.reason),
     "document.issued": (p) =>
       p.documentNumber === "" ? DOCUMENT_ISSUED_GENERIC : documentIssued(p.documentNumber),
     "document.cancelled": (p) =>
@@ -288,16 +220,168 @@ const describeKnown = Match.type<AlertParams>().pipe(
   }),
 );
 
+function deliveryFailed(number: string): Lines {
+  return {
+    cs: `Doklad ${number} se nepodařilo odeslat.`,
+    en: `Document ${number} could not be sent.`,
+    pl: `Nie udało się wysłać dokumentu ${number}.`,
+    sk: `Doklad ${number} sa nepodarilo odoslať.`,
+    uk: `Не вдалося надіслати документ ${number}.`,
+    vi: `Không thể gửi chứng từ ${number}.`,
+  };
+}
+
+function serverUnstable(server: string): Lines {
+  return {
+    cs: `Adresář ${server} je opakovaně nedostupný.`,
+    en: `Address book ${server} keeps failing to respond.`,
+    pl: `Książka adresowa ${server} wielokrotnie nie odpowiada.`,
+    sk: `Adresár ${server} je opakovane nedostupný.`,
+    uk: `Адресна книга ${server} неодноразово не відповідає.`,
+    vi: `Sổ địa chỉ ${server} liên tục không phản hồi.`,
+  };
+}
+
+function serverDamaged(server: string): Lines {
+  return {
+    cs: `Adresář ${server} je mimo provoz; navázaná opakovaná fakturace byla pozastavena.`,
+    en: `Address book ${server} is down; recurring invoices that use it were paused.`,
+    pl: `Książka adresowa ${server} nie działa; powiązane faktury cykliczne zostały wstrzymane.`,
+    sk: `Adresár ${server} je mimo prevádzky; naviazaná opakovaná fakturácia bola pozastavená.`,
+    uk: `Адресна книга ${server} не працює; пов’язані регулярні рахунки призупинено.`,
+    vi: `Sổ địa chỉ ${server} không hoạt động; các hóa đơn định kỳ liên quan đã bị tạm dừng.`,
+  };
+}
+
+function documentIssued(number: string): Lines {
+  return {
+    cs: `Doklad ${number} byl vystaven.`,
+    en: `Document ${number} was issued.`,
+    pl: `Wystawiono dokument ${number}.`,
+    sk: `Doklad ${number} bol vystavený.`,
+    uk: `Документ ${number} виставлено.`,
+    vi: `Chứng từ ${number} đã được phát hành.`,
+  };
+}
+
+function documentCancelled(number: string): Lines {
+  return {
+    cs: `Doklad ${number} byl stornován.`,
+    en: `Document ${number} was cancelled.`,
+    pl: `Anulowano dokument ${number}.`,
+    sk: `Doklad ${number} bol stornovaný.`,
+    uk: `Документ ${number} скасовано.`,
+    vi: `Chứng từ ${number} đã bị hủy.`,
+  };
+}
+
+function documentPaid(number: string): Lines {
+  return {
+    cs: `Doklad ${number} byl uhrazen.`,
+    en: `Document ${number} was paid.`,
+    pl: `Opłacono dokument ${number}.`,
+    sk: `Doklad ${number} bol uhradený.`,
+    uk: `Документ ${number} оплачено.`,
+    vi: `Chứng từ ${number} đã được thanh toán.`,
+  };
+}
+
+function paymentRecorded(amount: string, currency: string): Lines {
+  return {
+    cs: `Zaznamenána platba ${amount} ${currency}.`,
+    en: `Payment of ${amount} ${currency} was recorded.`,
+    pl: `Zarejestrowano płatność ${amount} ${currency}.`,
+    sk: `Zaznamenaná platba ${amount} ${currency}.`,
+    uk: `Зареєстровано платіж ${amount} ${currency}.`,
+    vi: `Đã ghi nhận khoản thanh toán ${amount} ${currency}.`,
+  };
+}
+
+function paymentRemoved(amount: string, currency: string): Lines {
+  return {
+    cs: `Odebrána platba ${amount} ${currency}.`,
+    en: `Payment of ${amount} ${currency} was removed.`,
+    pl: `Usunięto płatność ${amount} ${currency}.`,
+    sk: `Odstránená platba ${amount} ${currency}.`,
+    uk: `Видалено платіж ${amount} ${currency}.`,
+    vi: `Đã xóa khoản thanh toán ${amount} ${currency}.`,
+  };
+}
+
+function contactCreated(name: string): Lines {
+  return {
+    cs: `Vytvořen kontakt ${name}.`,
+    en: `Contact ${name} was created.`,
+    pl: `Utworzono kontakt ${name}.`,
+    sk: `Vytvorený kontakt ${name}.`,
+    uk: `Створено контакт ${name}.`,
+    vi: `Đã tạo liên hệ ${name}.`,
+  };
+}
+
+function contactUpdated(name: string): Lines {
+  return {
+    cs: `Kontakt ${name} byl upraven.`,
+    en: `Contact ${name} was updated.`,
+    pl: `Zaktualizowano kontakt ${name}.`,
+    sk: `Kontakt ${name} bol upravený.`,
+    uk: `Контакт ${name} оновлено.`,
+    vi: `Đã cập nhật liên hệ ${name}.`,
+  };
+}
+
+function bankPaymentMatched(label: string, amount: string, currency: string): Lines {
+  const ref = label === "" ? "" : ` ${label}`;
+  return {
+    cs: `Bankovní platba ${amount} ${currency} byla automaticky spárována${ref}.`,
+    en: `Bank payment ${amount} ${currency} was automatically matched${ref}.`,
+    pl: `Płatność bankowa ${amount} ${currency} została automatycznie dopasowana${ref}.`,
+    sk: `Banková platba ${amount} ${currency} bola automaticky spárovaná${ref}.`,
+    uk: `Банківський платіж ${amount} ${currency} автоматично зіставлено${ref}.`,
+    vi: `Khoản thanh toán ngân hàng ${amount} ${currency} đã được tự động khớp${ref}.`,
+  };
+}
+
+function bankPaymentUnmatched(
+  amount: string | null,
+  currency: string | null,
+  reason: string,
+): Lines {
+  if (reason === "auth_rejected") {
+    return {
+      cs: "Příchozí bankovní e-mail neprošel ověřením SPF/DKIM.",
+      en: "An inbound bank email failed SPF/DKIM verification.",
+      pl: "Przychodzący e-mail bankowy nie przeszedł weryfikacji SPF/DKIM.",
+      sk: "Prichádzajúci bankový e-mail neprešiel overením SPF/DKIM.",
+      uk: "Вхідний банківський лист не пройшов перевірку SPF/DKIM.",
+      vi: "Email ngân hàng đến không vượt qua xác minh SPF/DKIM.",
+    };
+  }
+  const value = amount !== null && currency !== null ? ` (${amount} ${currency})` : "";
+  return {
+    cs: `Bankovní pohyb${value} vyžaduje ruční kontrolu.`,
+    en: `A bank movement${value} requires manual review.`,
+    pl: `Operacja bankowa${value} wymaga ręcznej weryfikacji.`,
+    sk: `Bankový pohyb${value} vyžaduje ručnú kontrolu.`,
+    uk: `Банківська операція${value} потребує ручної перевірки.`,
+    vi: `Giao dịch ngân hàng${value} cần được xem xét thủ công.`,
+  };
+}
+
 const isAlertTopic = Schema.is(AlertTopic);
 
-const describeUnknown = (topic: string): Lines =>
-  topic === "document.delivery_failed" ||
-  topic === "carddav.server_unstable" ||
-  topic === "carddav.server_damaged"
-    ? GENERIC_ALERT
-    : isAlertTopic(topic)
-      ? PUSH_LINES[topic]
-      : GENERIC_ALERT;
+const describeUnknown = (topic: string): Lines => {
+  if (
+    topic === "document.delivery_failed" ||
+    topic === "carddav.server_unstable" ||
+    topic === "carddav.server_damaged" ||
+    topic === "bank_payment.matched" ||
+    topic === "bank_payment.unmatched"
+  ) {
+    return GENERIC_ALERT;
+  }
+  return isAlertTopic(topic) ? PUSH_LINES[topic] : GENERIC_ALERT;
+};
 
 const describe = (p: AlertParams | UnknownAlertParams): Lines =>
   p.version === "unknown" ? describeUnknown(p.topic) : describeKnown(p);

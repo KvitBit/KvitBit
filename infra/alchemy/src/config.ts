@@ -11,6 +11,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Predicate from "effect/Predicate";
 import * as EffectRecord from "effect/Record";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import {
@@ -69,6 +70,13 @@ export type EdgeProvider = "gcp" | "cloudflare";
 
 export const edgeOriginSecretBinding = (stage: KvitbitStage): KvitbitSecretBinding =>
   externalServerSecret("KVITBIT_EDGE_ORIGIN_SECRET", `kvitbit-${stage}-edge-origin-secret`);
+
+export const bankMailWebhookSecretId = (stage: KvitbitStage): string =>
+  `kvitbit-${stage}-bank-mail-webhook-secret`;
+
+/** Pre-provisioned HMAC-SHA256 secret shared by Cloud Run server and the mail-forwarder VM. */
+export const bankMailWebhookSecretBinding = (stage: KvitbitStage): KvitbitSecretBinding =>
+  externalServerSecret("KVITBIT_BANK_MAIL_WEBHOOK_SECRET", bankMailWebhookSecretId(stage));
 
 /** Pre-provisioned AES-256-GCM key for push device tokens; both server and runner decrypt/encrypt. */
 export const pushTokenEncryptionKeySecretBinding = (stage: KvitbitStage): KvitbitSecretBinding => ({
@@ -165,6 +173,8 @@ export interface KvitbitStackConfig {
   readonly webmcpOriginTrialTokens?: string | undefined;
   readonly feedbackGitHubRepo: string | undefined;
   readonly feedbackOwnerEmails: string | undefined;
+  /** Optional inbound bank-mail domain (ADR-0015); requires `KVITBIT_BANK_MAIL_WEBHOOK_SECRET` on server. */
+  readonly bankMailDomain?: string | undefined;
   /** Active `SecretBox` kid; required when the `KVITBIT_SECRETS_KEYS` binding is enabled. */
   readonly secretsActiveKid?: string | undefined;
   readonly secrets: ReadonlyArray<KvitbitSecretBinding>;
@@ -243,6 +253,7 @@ interface SecretBindingOptions {
   readonly enableAltchaHmacKey?: boolean;
   readonly enableTurboCache?: boolean;
   readonly enableSecretsKeys?: boolean;
+  readonly enableBankMailWebhookSecret?: boolean;
   readonly enableGitHubOAuth?: boolean;
   readonly enableGitLabOAuth?: boolean;
   readonly enableChatGptOAuth?: boolean;
@@ -286,6 +297,89 @@ const optionalOAuthSecretBindings = (
   return bindings;
 };
 
+const optionalSecretBindings = (
+  prefix: string,
+  stage: KvitbitStage,
+  options?: SecretBindingOptions,
+): ReadonlyArray<KvitbitSecretBinding> => {
+  const specs: ReadonlyArray<readonly [boolean | undefined, KvitbitSecretBinding]> = [
+    [
+      options?.enableResend,
+      {
+        environmentVariable: "RESEND_API_KEY",
+        secretId: `${prefix}-resend-api-key`,
+        version: "latest",
+        required: true,
+        consumers: ["server", "runner"],
+      },
+    ],
+    [
+      options?.enableSmtp,
+      {
+        environmentVariable: "KVITBIT_SMTP_URL",
+        secretId: `${prefix}-smtp-url`,
+        version: "latest",
+        required: true,
+        consumers: ["server", "runner"],
+      },
+    ],
+    [
+      options?.enableMobileSigningKey,
+      {
+        environmentVariable: "KVITBIT_MOBILE_UPDATES_SIGNING_KEY",
+        secretId: `${prefix}-mobile-updates-signing-key`,
+        version: "latest",
+        required: false,
+        consumers: ["server"],
+      },
+    ],
+    [
+      options?.enableFeedbackGitHubToken,
+      {
+        environmentVariable: "KVITBIT_FEEDBACK_GITHUB_TOKEN",
+        secretId: `${prefix}-feedback-github-token`,
+        version: "latest",
+        required: false,
+        consumers: ["server"],
+      },
+    ],
+    [
+      options?.enableAltchaHmacKey,
+      {
+        environmentVariable: "ALTCHA_HMAC_KEY",
+        secretId: `${prefix}-altcha-hmac-key`,
+        version: "latest",
+        required: true,
+        consumers: ["server"],
+      },
+    ],
+    [
+      options?.enableSecretsKeys,
+      {
+        environmentVariable: "KVITBIT_SECRETS_KEYS",
+        secretId: `${prefix}-secrets-keys`,
+        version: "latest",
+        required: false,
+        consumers: ["server", "runner"],
+      },
+    ],
+    [options?.enableBankMailWebhookSecret, bankMailWebhookSecretBinding(stage)],
+    [
+      options?.enableTurboCache,
+      {
+        environmentVariable: "TURBO_TOKEN",
+        secretId: `${prefix}-turbo-cache-token`,
+        version: "latest",
+        required: false,
+        consumers: ["turbo-cache"],
+      },
+    ],
+  ];
+  return Arr.filterMap(specs, ([enabled, binding]) =>
+    enabled === true ? Result.succeed(binding) : Result.failVoid,
+  );
+};
+
 const defaultSecretBindingsImpl = (
   stage: KvitbitStage,
   options?: SecretBindingOptions,
@@ -322,77 +416,10 @@ const defaultSecretBindingsImpl = (
     );
   }
 
-  bindings.push(...optionalOAuthSecretBindings(prefix, options));
-
-  if (options?.enableResend ?? false) {
-    bindings.push({
-      environmentVariable: "RESEND_API_KEY",
-      secretId: `${prefix}-resend-api-key`,
-      version: "latest",
-      required: true,
-      consumers: ["server", "runner"],
-    });
-  }
-
-  if (options?.enableSmtp ?? false) {
-    bindings.push({
-      environmentVariable: "KVITBIT_SMTP_URL",
-      secretId: `${prefix}-smtp-url`,
-      version: "latest",
-      required: true,
-      consumers: ["server", "runner"],
-    });
-  }
-
-  if (options?.enableMobileSigningKey ?? false) {
-    bindings.push({
-      environmentVariable: "KVITBIT_MOBILE_UPDATES_SIGNING_KEY",
-      secretId: `${prefix}-mobile-updates-signing-key`,
-      version: "latest",
-      required: false,
-      consumers: ["server"],
-    });
-  }
-
-  if (options?.enableFeedbackGitHubToken ?? false) {
-    bindings.push({
-      environmentVariable: "KVITBIT_FEEDBACK_GITHUB_TOKEN",
-      secretId: `${prefix}-feedback-github-token`,
-      version: "latest",
-      required: false,
-      consumers: ["server"],
-    });
-  }
-
-  if (options?.enableAltchaHmacKey ?? false) {
-    bindings.push({
-      environmentVariable: "ALTCHA_HMAC_KEY",
-      secretId: `${prefix}-altcha-hmac-key`,
-      version: "latest",
-      required: true,
-      consumers: ["server"],
-    });
-  }
-
-  if (options?.enableSecretsKeys ?? false) {
-    bindings.push({
-      environmentVariable: "KVITBIT_SECRETS_KEYS",
-      secretId: `${prefix}-secrets-keys`,
-      version: "latest",
-      required: false,
-      consumers: ["server", "runner"],
-    });
-  }
-
-  if (options?.enableTurboCache ?? false) {
-    bindings.push({
-      environmentVariable: "TURBO_TOKEN",
-      secretId: `${prefix}-turbo-cache-token`,
-      version: "latest",
-      required: false,
-      consumers: ["turbo-cache"],
-    });
-  }
+  bindings.push(
+    ...optionalOAuthSecretBindings(prefix, options),
+    ...optionalSecretBindings(prefix, stage, options),
+  );
 
   return bindings;
 };
@@ -469,7 +496,16 @@ const normalizeValidatedConfig = (config: KvitbitStackConfig): KvitbitStackConfi
       ? undefined
       : Str.replace(posthogHostPattern, "")(config.posthogHost)) ??
     (config.posthogKey === undefined ? undefined : DEFAULT_POSTHOG_HOST);
-  return posthogHost === config.posthogHost ? config : { ...config, posthogHost };
+  const bankMailDomain =
+    config.bankMailDomain === undefined
+      ? undefined
+      : Str.toLowerCase(Str.trim(config.bankMailDomain));
+  if (posthogHost === config.posthogHost && bankMailDomain === config.bankMailDomain) {
+    return config;
+  }
+  return bankMailDomain === undefined
+    ? { ...config, posthogHost }
+    : { ...config, posthogHost, bankMailDomain };
 };
 
 export type StackConfigValidationResult =
@@ -515,7 +551,8 @@ const validateStack = (config: KvitbitStackConfig): StackConfigFailure | undefin
     validateBotProtectionMode(config) ??
     validatePushMode(config) ??
     validateWebhookMode(config) ??
-    validateSecretsKeyring(config);
+    validateSecretsKeyring(config) ??
+    validateBankMail(config);
   if (invalid !== undefined) return invalid;
 
   const target = targets[0];
@@ -805,6 +842,34 @@ const validateSecretsKeyring = (config: KvitbitStackConfig): StackConfigFailure 
         "KVITBIT_SECRETS_ACTIVE_KID must be set when the KVITBIT_SECRETS_KEYS secret is enabled",
       )
     : undefined;
+
+const validateBankMail = (config: KvitbitStackConfig): StackConfigFailure | undefined => {
+  const hasDomain = config.bankMailDomain !== undefined;
+  const hasWebhookSecret = hasSecret(config, "KVITBIT_BANK_MAIL_WEBHOOK_SECRET");
+  if (!(hasDomain || hasWebhookSecret)) return undefined;
+  if (!hasDomain) {
+    return failStack(
+      "bankMailDomain",
+      "KVITBIT_BANK_MAIL_DOMAIN must be set when KVITBIT_BANK_MAIL_WEBHOOK_SECRET is enabled",
+    );
+  }
+  if (!isValidDomain(config.bankMailDomain)) {
+    return failStack("KVITBIT_BANK_MAIL_DOMAIN", `invalid domain '${config.bankMailDomain}'`);
+  }
+  if (!hasSecret(config, "KVITBIT_BANK_MAIL_WEBHOOK_SECRET", ["server"])) {
+    return failStack(
+      "secrets",
+      "KVITBIT_BANK_MAIL_DOMAIN requires the KVITBIT_BANK_MAIL_WEBHOOK_SECRET secret binding for server",
+    );
+  }
+  if (hasSecret(config, "KVITBIT_BANK_MAIL_WEBHOOK_SECRET", ["runner"])) {
+    return failStack(
+      "secrets",
+      "KVITBIT_BANK_MAIL_WEBHOOK_SECRET must not be exposed to runner workloads",
+    );
+  }
+  return undefined;
+};
 
 const validateMail = (config: KvitbitStackConfig): StackConfigFailure | undefined => {
   const { mail } = config;
@@ -1514,6 +1579,7 @@ export const loadStackConfig: Effect.Effect<
     webmcpOriginTrialTokens: integrations.webmcpOriginTrialTokens,
     feedbackGitHubRepo: integrations.feedbackGitHubRepo,
     feedbackOwnerEmails: integrations.feedbackOwnerEmails,
+    bankMailDomain: integrations.bankMailDomain,
     secretsActiveKid: integrations.secretsActiveKid,
     secrets: [
       ...defaultSecretBindings(stage, secrets),
@@ -1699,8 +1765,12 @@ const loadIntegrationConfig = Effect.fn("Alchemy.loadIntegrationConfig")(functio
     KVITBIT_PROD_DEFAULTS.shareKeyVersion,
   );
   const secretsActiveKid = yield* optionalNonEmptyString("KVITBIT_SECRETS_ACTIVE_KID");
+  const bankMailDomainRaw = yield* optionalNonEmptyString("KVITBIT_BANK_MAIL_DOMAIN");
+  const bankMailDomain =
+    bankMailDomainRaw === undefined ? undefined : Str.toLowerCase(bankMailDomainRaw);
   return {
     secretsActiveKid,
+    bankMailDomain,
     alertEmail,
     posthogKey,
     posthogHost,
@@ -1785,11 +1855,16 @@ const loadSecretOptions = Effect.fn("Alchemy.loadSecretOptions")(function* () {
   );
   const enableTurboCache = yield* optionalBoolean("KVITBIT_ENABLE_TURBO_CACHE", false);
   const enableSecretsKeys = yield* optionalBoolean("KVITBIT_ENABLE_SECRETS_KEYS_SECRET", false);
+  const enableBankMailWebhookSecret = yield* optionalBoolean(
+    "KVITBIT_ENABLE_BANK_MAIL_WEBHOOK_SECRET",
+    false,
+  );
   const enableGitHubOAuth = yield* optionalBoolean("KVITBIT_ENABLE_GITHUB_OAUTH_SECRETS", false);
   const enableGitLabOAuth = yield* optionalBoolean("KVITBIT_ENABLE_GITLAB_OAUTH_SECRETS", false);
   const enableChatGptOAuth = yield* optionalBoolean("KVITBIT_ENABLE_CHATGPT_OAUTH_SECRETS", false);
   return {
     enableSecretsKeys,
+    enableBankMailWebhookSecret,
     enableResend,
     enableSmtp,
     enableMobileSigningKey,

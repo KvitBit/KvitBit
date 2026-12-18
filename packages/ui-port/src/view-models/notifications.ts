@@ -12,6 +12,7 @@ import {
   type AlertParams,
   type AlertSeverity,
   AlertTopic,
+  BankMovementId,
   byLocale,
   ContactId,
   DocumentId,
@@ -45,9 +46,11 @@ export type NotificationTarget =
   | { readonly _tag: "Expenses" }
   | { readonly _tag: "Contact"; readonly id: ContactId }
   | { readonly _tag: "Contacts" }
+  | { readonly _tag: "BankMovement"; readonly id: BankMovementId }
+  | { readonly _tag: "BankMovements" }
   | { readonly _tag: "Templates" }
   | { readonly _tag: "Dashboard" }
-  | { readonly _tag: "Settings"; readonly section: "team" | "apiKeys" }
+  | { readonly _tag: "Settings"; readonly section: "team" | "apiKeys" | "bankAccounts" }
   /** A BYO address book (resource `carddav_server`); its contacts are listed under Contacts. */
   | { readonly _tag: "CarddavServer"; readonly serverId: string };
 
@@ -103,6 +106,8 @@ const presentKnown = Match.type<AlertParams>().pipe(
       }),
       target: { _tag: "CarddavServer", serverId: p.serverId },
     }),
+    "bank_payment.matched": presentBankPaymentMatched,
+    "bank_payment.unmatched": presentBankPaymentUnmatched,
     "document.issued": presentDocumentIssued,
     "document.cancelled": (p): Presented => ({
       title: message("notifications.topic.document.cancelled.title"),
@@ -251,12 +256,70 @@ function presentExpenseDeleted(p: ParamsOf<"expense.deleted">): Presented {
 const decodeDocumentId = Schema.decodeUnknownOption(DocumentId);
 const decodeExpenseId = Schema.decodeUnknownOption(ExpenseId);
 const decodeContactId = Schema.decodeUnknownOption(ContactId);
+const decodeBankMovementId = Schema.decodeUnknownOption(BankMovementId);
 
 function documentTarget(id: string): NotificationTarget {
   return Option.match(decodeDocumentId(id), {
     onNone: (): NotificationTarget => ({ _tag: "Dashboard" }),
     onSome: (doc): NotificationTarget => ({ _tag: "Document", id: doc }),
   });
+}
+
+function bankMovementTarget(id: string | null, fallback: NotificationTarget): NotificationTarget {
+  return id === null
+    ? fallback
+    : Option.match(decodeBankMovementId(id), {
+        onNone: () => fallback,
+        onSome: (movementId): NotificationTarget => ({ _tag: "BankMovement", id: movementId }),
+      });
+}
+
+function presentBankPaymentMatched(p: ParamsOf<"bank_payment.matched">): Presented {
+  return {
+    title: message("notifications.topic.bank_payment.matched.title"),
+    body:
+      p.targetLabel !== null && p.targetLabel !== ""
+        ? message("notifications.topic.bank_payment.matched.bodyLabel", {
+            amount: p.amount,
+            currency: p.currency,
+            label: p.targetLabel,
+          })
+        : message("notifications.topic.bank_payment.matched.body", {
+            amount: p.amount,
+            currency: p.currency,
+          }),
+    target: bankMovementTarget(p.movementId, { _tag: "BankMovements" }),
+  };
+}
+
+function presentBankPaymentUnmatched(p: ParamsOf<"bank_payment.unmatched">): Presented {
+  if (p.movementId === null) {
+    const authRejected = p.reason === "auth_rejected";
+    return {
+      title: message(
+        authRejected
+          ? "notifications.topic.bank_payment.auth_rejected.title"
+          : "notifications.topic.bank_payment.parse_failed.title",
+      ),
+      body: message(
+        authRejected
+          ? "notifications.topic.bank_payment.auth_rejected.body"
+          : "notifications.topic.bank_payment.parse_failed.body",
+      ),
+      target: { _tag: "Settings", section: "bankAccounts" },
+    };
+  }
+  return {
+    title: message("notifications.topic.bank_payment.unmatched.title"),
+    body:
+      p.amount !== null && p.currency !== null
+        ? message("notifications.topic.bank_payment.unmatched.bodyAmount", {
+            amount: p.amount,
+            currency: p.currency,
+          })
+        : message("notifications.topic.bank_payment.unmatched.body"),
+    target: bankMovementTarget(p.movementId, { _tag: "BankMovements" }),
+  };
 }
 
 function expenseTarget(id: string): NotificationTarget {
@@ -333,6 +396,10 @@ export const notificationRoute = ({
       return { _tag: "Contact", ws, id: target.id, mode: "view" };
     case "Contacts":
       return { _tag: "Contacts", ws, query: {} };
+    case "BankMovement":
+      return { _tag: "BankMovement", ws, id: target.id };
+    case "BankMovements":
+      return { _tag: "BankMovements", ws, query: {} };
     case "Templates":
       return { _tag: "Templates", ws };
     case "Dashboard":
@@ -430,6 +497,8 @@ const TOPIC_LABELS = {
   "workspace.api_key_created": "account.notifications.topic.workspace.api_key_created",
   "carddav.server_unstable": "account.notifications.topic.carddav.server_unstable",
   "carddav.server_damaged": "account.notifications.topic.carddav.server_damaged",
+  "bank_payment.matched": "account.notifications.topic.bank_payment.matched",
+  "bank_payment.unmatched": "account.notifications.topic.bank_payment.unmatched",
   "document.issued": "account.notifications.topic.document.issued",
   "document.cancelled": "account.notifications.topic.document.cancelled",
   "document.paid": "account.notifications.topic.document.paid",

@@ -18,6 +18,7 @@ import type {
 } from "@kvitbit/domain/contract";
 import {
   Action as ActionSchema,
+  BankAccountId,
   DeliveryId,
   DocumentId,
   ExportId,
@@ -123,7 +124,7 @@ const SPEC: ReadonlyArray<SpecRow> = [
       "payment.write",
     ],
     roles: WRITERS,
-    system: ["document.issue", "document.send"],
+    system: ["document.issue", "document.send", "payment.write"],
   },
   {
     line: 277,
@@ -392,6 +393,10 @@ const JOBS: ReadonlyArray<SystemJob> = [
   { _tag: "PaymentReminders", documentId: DocumentId.make("01900000-0000-7000-8000-0000000e0002") },
   { _tag: "DocumentDelivery", deliveryId: DeliveryId.make("01900000-0000-7000-8000-0000000e0003") },
   { _tag: "DataExport", exportId: ExportId.make("01900000-0000-7000-8000-0000000e0004") },
+  {
+    _tag: "BankMailFeed",
+    bankAccountId: BankAccountId.make("01900000-0000-7000-8000-0000000e0005"),
+  },
 ];
 
 const WORKSPACES: ReadonlyArray<WorkspaceId> = [WORKSPACE_A, WORKSPACE_B];
@@ -464,7 +469,7 @@ describe("can: exhaustive against core-ports 2.3", () => {
     expect(ALL_SCOPES.length).toBe(24);
     expect(GRANTS).toBe(531_441);
     expect(rawScopeSets().length).toBe(66 * 16);
-    expect(otherCallers().length).toBe(12);
+    expect(otherCallers().length).toBe(14);
     // The oracle covers every Action exactly once, and only real Actions.
     const listed = EffectArray.flatMap(SPEC, (row) => row.actions);
     expect(listed.length).toBe(ACTIONS.length);
@@ -725,7 +730,7 @@ describe("authorizeInWorkspace: a caller is only ever scoped to its own Workspac
       ]),
       ...EffectArray.map(otherCallers(), (c) => c.caller),
     ];
-    expect(callers.length).toBe(2 * (4 * 3 + 4) + 12);
+    expect(callers.length).toBe(2 * (4 * 3 + 5) + 14);
     const mismatches: Array<string> = [];
     for (const caller of callers) {
       for (const action of ACTIONS) {
@@ -781,7 +786,7 @@ describe("checkMembershipChange: exhaustive against R1c and R3", () => {
       ),
       ...EffectArray.map(otherCallers(), ({ caller, spec }) => ({ caller, holds: spec })),
     ];
-    expect(callers.length).toBe(4 * 6 + 12);
+    expect(callers.length).toBe(4 * 6 + 14);
     const mismatches: Array<string> = [];
     for (const { caller, holds } of callers) {
       const isOwner = caller._tag === "Member" && caller.role === "owner";
@@ -803,11 +808,9 @@ describe("checkMembershipChange: exhaustive against R1c and R3", () => {
           case "Invite": {
             const base = holds("member.invite");
             allowed = base && change.role !== "owner" && (change.role !== "admin" || manage);
-            denials = !base
-              ? ["Forbidden:member.invite"]
-              : change.role === "owner"
-                ? ["Conflict:illegal_transition:"]
-                : ["Forbidden:member.manageAdmins"];
+            if (!base) denials = ["Forbidden:member.invite"];
+            else if (change.role === "owner") denials = ["Conflict:illegal_transition:"];
+            else denials = ["Forbidden:member.manageAdmins"];
             break;
           }
           case "Remove":
@@ -817,13 +820,11 @@ describe("checkMembershipChange: exhaustive against R1c and R3", () => {
             const touchesOwner = change.targetRole === "owner" || next === "owner";
             const touchesAdmin = change.targetRole === "admin" || next === "admin";
             allowed = base && !touchesOwner && (!touchesAdmin || manage);
-            denials = !base
-              ? ["Forbidden:member.setRole"]
-              : touchesOwner && touchesAdmin && !manage
-                ? ["Conflict:illegal_transition:", "Forbidden:member.manageAdmins"]
-                : touchesOwner
-                  ? ["Conflict:illegal_transition:"]
-                  : ["Forbidden:member.manageAdmins"];
+            if (!base) denials = ["Forbidden:member.setRole"];
+            else if (touchesOwner && touchesAdmin && !manage) {
+              denials = ["Conflict:illegal_transition:", "Forbidden:member.manageAdmins"];
+            } else if (touchesOwner) denials = ["Conflict:illegal_transition:"];
+            else denials = ["Forbidden:member.manageAdmins"];
             break;
           }
         }
@@ -833,12 +834,13 @@ describe("checkMembershipChange: exhaustive against R1c and R3", () => {
             mismatches.push(`${label}: expected ok, got ${Formatter.format(got)}`);
           continue;
         }
-        const key =
-          got !== undefined
-            ? got._tag === "Forbidden"
+        let key = "ok";
+        if (got !== undefined) {
+          key =
+            got._tag === "Forbidden"
               ? `Forbidden:${got.action}`
-              : `${got._tag}:${got.reason}:${got.detail ?? ""}`
-            : "ok";
+              : `${got._tag}:${got.reason}:${got.detail ?? ""}`;
+        }
         if (!denials.includes(key)) {
           mismatches.push(`${label}: expected ${EffectArray.join(denials, " or ")}, got ${key}`);
         }

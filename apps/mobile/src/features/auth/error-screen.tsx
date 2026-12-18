@@ -24,12 +24,11 @@ export function ErrorScreen(props: { readonly kind: ErrorKind; readonly requestI
       : t(`public.error.${props.kind}.body`);
   const retry = props.kind === "offline" || props.kind === "server";
   const signIn = !retry && state.status !== "signed-in";
+  let actionLabel = t("common.action.goHome");
+  if (retry) actionLabel = t("common.action.retry");
+  else if (signIn) actionLabel = t("common.action.signIn");
   const action = {
-    label: retry
-      ? t("common.action.retry")
-      : signIn
-        ? t("common.action.signIn")
-        : t("common.action.goHome"),
+    label: actionLabel,
     onPress: () => router.replace(signIn ? "/sign-in" : "/"),
   };
 

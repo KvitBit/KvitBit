@@ -111,7 +111,10 @@ export const daysBetween: {
 export const compareDates: {
   (b: IsoDate): (a: IsoDate) => -1 | 0 | 1;
   (a: IsoDate, b: IsoDate): -1 | 0 | 1;
-} = Fn.dual(2, (a: IsoDate, b: IsoDate) => (a < b ? -1 : a > b ? 1 : 0));
+} = Fn.dual(2, (a: IsoDate, b: IsoDate): -1 | 0 | 1 => {
+  if (a < b) return -1;
+  return a > b ? 1 : 0;
+});
 
 const pragueZone = DateTime.zoneMakeNamedUnsafe("Europe/Prague");
 const pragueTime = (epochMillis: number) =>

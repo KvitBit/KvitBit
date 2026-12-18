@@ -1,6 +1,6 @@
 import {
   LocalPersistence,
-  type LocalPersistenceShape,
+  type LocalPersistenceService,
   type ScopeStorage,
 } from "@kvitbit/ui-port/local";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -9,6 +9,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import { createElement } from "react";
+// biome-ignore lint/style/noRestrictedImports: Standalone storage benchmark mounts without ThemeProvider.
 import { AppRegistry, NativeModules, Text } from "react-native";
 import { defaultLayer } from "../src/local/persistence";
 import { openNativeDatabase } from "../src/local/sqlite.native";
@@ -65,7 +66,7 @@ const openStore = legacy
   ? Layer.build(defaultLayer).pipe(Effect.map(Context.get(LocalPersistence)))
   : measure("open", openNativeDatabase()).pipe(Effect.map(({ persistence }) => persistence));
 
-const seed = Effect.fnUntraced(function* (fixture: Workload, persistence: LocalPersistenceShape) {
+const seed = Effect.fnUntraced(function* (fixture: Workload, persistence: LocalPersistenceService) {
   yield* measure("seed", fixture.seed(persistence));
   yield* measure("receipt", seedReceipt);
   yield* save(initialProgress);
@@ -74,7 +75,7 @@ const seed = Effect.fnUntraced(function* (fixture: Workload, persistence: LocalP
 
 const resume = Effect.fnUntraced(function* (
   fixture: Workload,
-  persistence: LocalPersistenceShape,
+  persistence: LocalPersistenceService,
   raw: string,
 ) {
   const state = yield* Schema.decodeEffect(progress)(raw);

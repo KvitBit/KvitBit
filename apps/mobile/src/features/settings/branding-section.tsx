@@ -17,7 +17,7 @@ import type {
   WorkspaceId,
 } from "@kvitbit/domain/contract";
 import { inWorkspace, type UiError } from "@kvitbit/ui-port/api";
-import type { LocalStoreShape } from "@kvitbit/ui-port/local";
+import type { LocalStoreService } from "@kvitbit/ui-port/local";
 import {
   contrastNameText,
   modeNameText,
@@ -29,10 +29,12 @@ import {
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
-import { Check, Trash2, Upload } from "lucide-react-native";
+import Check from "lucide-react-native/icons/check";
+import Trash2 from "lucide-react-native/icons/trash";
+import Upload from "lucide-react-native/icons/upload";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
-import type { LocalCopy } from "../../i18n/i18n-context";
+import type { I18n, LocalCopy } from "../../i18n/i18n-context";
 import { useI18n } from "../../i18n/i18n-provider";
 import type { RemoteHandle, StoreRemoteHandle } from "../../runtime/api-runtime";
 import {
@@ -51,6 +53,7 @@ import {
   Button,
   Card,
   cn,
+  defaultPdfAccentColor,
   LocaleSelect,
   RemoteView,
   Section,
@@ -102,7 +105,7 @@ export function BrandingSection() {
   const editable = canEditWorkspaceSettings(workspace.role, workspace.closed);
   const remote = useScopedStoreRemote({
     call: useCallback(
-      (store: LocalStoreShape) =>
+      (store: LocalStoreService) =>
         store.lookup({ kind: "branding", workspaceId: workspace.id, policy: "networkFirst" }),
       [workspace.id],
     ),
@@ -197,7 +200,7 @@ function useSyncAccountPreferences() {
   const appTheme = useAppTheme();
   const prefsRemote = useStoreRemote(
     useCallback(
-      (store: LocalStoreShape) => store.lookup({ kind: "preferences", policy: "networkFirst" }),
+      (store: LocalStoreService) => store.lookup({ kind: "preferences", policy: "networkFirst" }),
       [],
     ),
   );
@@ -374,7 +377,7 @@ function useBrandingForm(
   setErrorState: (error: FormErrorState) => void,
 ) {
   const [pdfTemplate, setPdfTemplateState] = useState<PdfTemplate>("classic");
-  const [accentColor, setAccentColorState] = useState("#1F5FAF");
+  const [accentColor, setAccentColorState] = useState(defaultPdfAccentColor);
   const [footerText, setFooterTextState] = useState("");
   const [themeSource, setThemeSourceState] = useState<ThemeSource | null>(null);
   const [customSeed, setCustomSeed] = useState("");
@@ -578,7 +581,6 @@ function useBrandingImages(
 ) {
   const api = useApi();
   const i18n = useI18n();
-  const { t, local } = i18n;
   const overlay = useOverlay();
   const [uploadingImage, setUploadingImage] = useState<BrandingImage | null>(null);
   const handleUploadImage = Effect.fn("branding-section.handleUploadImage")(function* (
@@ -588,13 +590,7 @@ function useBrandingImages(
     const picked = yield* pickBrandingImage();
     if (picked._tag === "Cancelled") return;
     if (picked._tag === "Invalid") {
-      overlay.toast(
-        picked.reason === "size"
-          ? local(brandingImageCopy.tooLarge)
-          : picked.reason === "type"
-            ? t("settings.branding.uploadHint")
-            : local(brandingImageCopy.pickerUnavailable),
-      );
+      overlay.toast(invalidBrandingImageMessage(picked.reason, i18n));
       return;
     }
     setUploadingImage(kind);
@@ -607,12 +603,13 @@ function useBrandingImages(
       file: picked.file,
     });
     setUploadingImage(null);
-    if (result._tag === "Ok") {
-      reload();
-      overlay.toast(t("common.toast.saved"));
-    } else {
-      setErrorState(formErrorFrom(result.error, i18n));
-    }
+    applyImageMutationResult(result, {
+      reload,
+      setErrorState,
+      overlay,
+      i18n,
+      savedKey: "common.toast.saved",
+    });
   });
 
   const handleRemoveImage = Effect.fn("branding-section.handleRemoveImage")(function* (
@@ -627,15 +624,43 @@ function useBrandingImages(
       ),
     );
     setUploadingImage(null);
-    if (result._tag === "Ok") {
-      reload();
-      overlay.toast(t("common.toast.deleted"));
-    } else {
-      setErrorState(formErrorFrom(result.error, i18n));
-    }
+    applyImageMutationResult(result, {
+      reload,
+      setErrorState,
+      overlay,
+      i18n,
+      savedKey: "common.toast.deleted",
+    });
   });
 
   return { uploadingImage, handleUploadImage, handleRemoveImage };
+}
+
+function applyImageMutationResult(
+  result: { readonly _tag: "Ok" } | { readonly _tag: "Err"; readonly error: UiError },
+  deps: {
+    readonly reload: () => void;
+    readonly setErrorState: (error: FormErrorState) => void;
+    readonly overlay: ReturnType<typeof useOverlay>;
+    readonly i18n: I18n;
+    readonly savedKey: "common.toast.saved" | "common.toast.deleted";
+  },
+) {
+  if (result._tag === "Ok") {
+    deps.reload();
+    deps.overlay.toast(deps.i18n.t(deps.savedKey));
+    return;
+  }
+  deps.setErrorState(formErrorFrom(result.error, deps.i18n));
+}
+
+function invalidBrandingImageMessage(
+  reason: "type" | "size" | "unavailable",
+  { t, local }: I18n,
+): string {
+  if (reason === "size") return local(brandingImageCopy.tooLarge);
+  if (reason === "type") return t("settings.branding.uploadHint");
+  return local(brandingImageCopy.pickerUnavailable);
 }
 
 interface BrandingFormProps {

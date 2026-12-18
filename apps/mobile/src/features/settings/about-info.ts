@@ -67,7 +67,9 @@ const formatPlatform = (
   isStandaloneWeb: () => boolean,
 ): string => {
   if (os === "web") return isStandaloneWeb() ? "Web (PWA)" : "Web";
-  const label = os === "android" ? "Android" : os === "ios" ? "iOS" : os;
+  let label = os;
+  if (os === "android") label = "Android";
+  else if (os === "ios") label = "iOS";
   if (version === undefined || version === "") return label;
   return os === "android" ? `${label} (API ${version})` : `${label} ${version}`;
 };
@@ -108,10 +110,13 @@ const updateInfo = (os: string, updates: NonNullable<CollectAboutDeps["updates"]
       updateId: null,
       updateCreatedAt: null,
     } as const;
+  let updateKind: "ota" | "embedded" | null = null;
+  if (updates.isEnabled === true) {
+    updateKind = updates.isEmbeddedLaunch === false ? "ota" : "embedded";
+  }
   return {
     runtimeVersion: updates.runtimeVersion ?? null,
-    updateKind:
-      updates.isEnabled === true ? (updates.isEmbeddedLaunch === false ? "ota" : "embedded") : null,
+    updateKind,
     updateId: updates.updateId ?? null,
     updateCreatedAt: resolveUpdateDate(updates.createdAt),
   } as const;

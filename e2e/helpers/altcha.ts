@@ -12,7 +12,7 @@ export type BotScope =
   | "password_reset"
   | "invitation_accept";
 
-const ChallengeShape = Schema.Struct({
+const ChallengeSchema = Schema.Struct({
   parameters: Schema.Struct({
     algorithm: Schema.String,
     nonce: Schema.String,
@@ -34,7 +34,7 @@ const ChallengeShape = Schema.Struct({
 });
 
 // Preserve the exact signed challenge object (including parameters.data) so the server's HMAC check passes.
-const RawChallengeSchema = Schema.Unknown.pipe(Schema.refine(Schema.is(ChallengeShape)));
+const RawChallengeSchema = Schema.Unknown.pipe(Schema.refine(Schema.is(ChallengeSchema)));
 
 /**
  * Fetches and solves a live ALTCHA PoW challenge from the preview server using the exact

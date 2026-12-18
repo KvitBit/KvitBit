@@ -11,4 +11,4 @@ export const MOBILE_COMPATIBILITY_FLOOR = {
 // A pre-GA breaking change requires a new reason and a committed floor bump.
 export const API_COMPAT_MODE: "pre-ga" | "strict" = "pre-ga";
 export const API_BREAKING_CHANGE_REASON =
-  "ADR-0016 widens Scope (notifications/webhooks), AlertTopic (9 business topics), and WebhookView (previousSecretExpiresAt).";
+  "ADR-0016 widens Scope (notifications/webhooks), AlertTopic (9 business topics), and WebhookView (previousSecretExpiresAt); ADR-0015 widens EntityKind/IssueCode, NotificationTopic, SyncCollection, Expense, and Payment schemas.";

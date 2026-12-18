@@ -171,12 +171,11 @@ const PATTERN = /^(?:[^N]*?)(N+)(?:[^N]*)$/;
 const COUNTER_PATTERN = /N+/;
 
 /** Period key of `pattern` on `today`: month, year, or "all". */
-const periodKeyOf = (pattern: string, today: IsoDate): string =>
-  EffectString.includes("MM")(pattern)
-    ? EffectString.slice(0, 7)(today)
-    : EffectString.includes("YY")(pattern)
-      ? EffectString.slice(0, 4)(today)
-      : "all";
+const periodKeyOf = (pattern: string, today: IsoDate): string => {
+  if (EffectString.includes("MM")(pattern)) return EffectString.slice(0, 7)(today);
+  if (EffectString.includes("YY")(pattern)) return EffectString.slice(0, 4)(today);
+  return "all";
+};
 
 const formatNumber = (pattern: string, counter: number, today: IsoDate): string => {
   const counterWidth = COUNTER_PATTERN.exec(pattern)?.[0].length ?? 0;
@@ -548,3 +547,17 @@ export class BankAccountReferencesFake extends Context.Service<
     }),
   );
 }
+
+/**
+ * Narrow optional seam invoked inside `removeBankAccount` when a Bank Account is archived
+ * so its Bank Mail Feed (if any) is disabled inside the same transaction (ADR-0015).
+ */
+export class BankMailFeedRevoker extends Context.Service<
+  BankMailFeedRevoker,
+  {
+    readonly disableForBankAccount: (
+      workspaceId: WorkspaceId,
+      bankAccountId: BankAccountId,
+    ) => Effect.Effect<void, StoreUnavailable>;
+  }
+>()("@kvitbit/core/modules/workspaces/ports/BankMailFeedRevoker") {}

@@ -4,8 +4,8 @@ import { Html, HtmlServer } from "@effect/ui/html";
 import { createSend, renderActions, type Send } from "@kvitbit/effect-ui-jsx/runtime";
 import type {
   Intent,
-  LocalSessionShape,
-  LocalStoreShape,
+  LocalSessionService,
+  LocalStoreService,
   LookupKind,
   LookupRequest,
   LookupValue,
@@ -72,8 +72,8 @@ const ctx = ctxFor({ route: { _tag: "Dashboard", ws: WS }, locale: "en" });
 const runOnly = (
   result: SyncReturn,
   doubles: {
-    readonly store?: Partial<LocalStoreShape>;
-    readonly session?: Partial<LocalSessionShape>;
+    readonly store?: Partial<LocalStoreService>;
+    readonly session?: Partial<LocalSessionService>;
   } = {},
 ): Promise<unknown> => {
   const command = result.commands?.[0];
@@ -300,7 +300,7 @@ describe("sign-out", () => {
 
   test("unsynced intents ask first; discard runs only after consent", async () => {
     const modes: Array<string> = [];
-    const session: Partial<LocalSessionShape> = {
+    const session: Partial<LocalSessionService> = {
       signOut: (mode) =>
         mode === "keepUnsynced"
           ? Effect.fail({ _tag: "UnsyncedIntents", count: 2 } as const)
@@ -424,7 +424,7 @@ describe("sync status", () => {
       targetId: "c1",
     };
     const calls: Array<unknown> = [];
-    const store: Partial<LocalStoreShape> = {
+    const store: Partial<LocalStoreService> = {
       discard: (scope, id) => Effect.sync(() => calls.push(["discard", scope._tag, id])),
       resolve: (scope, id, revision) =>
         Effect.sync(() => calls.push(["resolve", scope._tag, id, revision])),

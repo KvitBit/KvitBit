@@ -12,6 +12,8 @@ import {
   AlertSeverity,
   type AlertTopic,
   ApiKeyCreatedV1,
+  BankPaymentMatchedV1,
+  BankPaymentUnmatchedV1,
   CarddavServerDamagedV1,
   CarddavServerUnstableV1,
   ContactCreatedV1,
@@ -100,6 +102,35 @@ const OPERATIONAL_TOPIC_PARAMS = {
       pausedScheduleCount: (s) =>
         s.annotate({ description: "Sync schedules paused until the server is fixed." }),
       reason: (s) => s.annotate({ description: "Failure code of the latest run." }),
+    }),
+  ),
+  "bank_payment.matched": BankPaymentMatchedV1.mapFields(
+    Struct.evolve({
+      movementId: (s) => s.annotate({ description: "The matched Bank Movement id." }),
+      bankAccountId: (s) => s.annotate({ description: "The receiving Bank Account id." }),
+      targetKind: (s) =>
+        s.annotate({ description: "Whether the payment settled a document or an expense." }),
+      targetId: (s) => s.annotate({ description: "The settled document or expense id." }),
+      targetLabel: (s) =>
+        s.annotate({ description: "Human-readable document or expense number, if available." }),
+      amount: (s) => s.annotate({ description: "Matched payment amount as a decimal string." }),
+      currency: (s) => s.annotate({ description: "ISO 4217 currency code." }),
+    }),
+  ),
+  "bank_payment.unmatched": BankPaymentUnmatchedV1.mapFields(
+    Struct.evolve({
+      bankAccountId: (s) =>
+        s.annotate({ description: "The Bank Account whose feed received mail." }),
+      movementId: (s) =>
+        s.annotate({
+          description: "The Bank Movement id awaiting review, or `null` on auth/parse failure.",
+        }),
+      inboundLogId: (s) =>
+        s.annotate({ description: "The 14-day inbound log entry id, if recorded." }),
+      reason: (s) => s.annotate({ description: "Why automatic matching did not complete." }),
+      amount: (s) => s.annotate({ description: "Movement amount as a decimal string, if parsed." }),
+      currency: (s) => s.annotate({ description: "ISO 4217 currency code, if parsed." }),
+      variableSymbol: (s) => s.annotate({ description: "Parsed variable symbol, if present." }),
     }),
   ),
 } as const;
@@ -246,6 +277,9 @@ const TOPIC_DESCRIPTIONS = {
   "carddav.server_unstable": "Syncing a connected CardDAV address book keeps failing.",
   "carddav.server_damaged":
     "A connected CardDAV address book has failed long enough that its sync schedules are paused.",
+  "bank_payment.matched": "A Bank Movement was automatically matched and recorded as a Payment.",
+  "bank_payment.unmatched":
+    "A Bank Movement or inbound bank email requires manual review or failed authentication.",
   "document.issued": "A document was issued in the workspace.",
   "document.cancelled": "An issued document was cancelled.",
   "document.paid": "A document transitioned into a paid or overpaid settlement state.",
@@ -302,6 +336,11 @@ export const WEBHOOK_TOPIC_EVENTS = {
     "carddav.server_damaged",
     TOPIC_PARAMS["carddav.server_damaged"],
   ),
+  "bank_payment.matched": eventOf("bank_payment.matched", TOPIC_PARAMS["bank_payment.matched"]),
+  "bank_payment.unmatched": eventOf(
+    "bank_payment.unmatched",
+    TOPIC_PARAMS["bank_payment.unmatched"],
+  ),
   "document.issued": eventOf("document.issued", TOPIC_PARAMS["document.issued"]),
   "document.cancelled": eventOf("document.cancelled", TOPIC_PARAMS["document.cancelled"]),
   "document.paid": eventOf("document.paid", TOPIC_PARAMS["document.paid"]),
@@ -322,6 +361,8 @@ export const WebhookEvent = Schema.Union([
   WEBHOOK_TOPIC_EVENTS["workspace.api_key_created"],
   WEBHOOK_TOPIC_EVENTS["carddav.server_unstable"],
   WEBHOOK_TOPIC_EVENTS["carddav.server_damaged"],
+  WEBHOOK_TOPIC_EVENTS["bank_payment.matched"],
+  WEBHOOK_TOPIC_EVENTS["bank_payment.unmatched"],
   WEBHOOK_TOPIC_EVENTS["document.issued"],
   WEBHOOK_TOPIC_EVENTS["document.cancelled"],
   WEBHOOK_TOPIC_EVENTS["document.paid"],

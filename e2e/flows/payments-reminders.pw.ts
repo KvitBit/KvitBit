@@ -2,6 +2,11 @@ import { type APIRequestContext, expect, type Locator, type Page, test } from "@
 import * as Schema from "effect/Schema";
 import { loadE2EEnvironment } from "../env";
 import {
+  extractBankMailToken,
+  postSignedAuthRejectedEmail,
+  postSignedFioIncomeEmail,
+} from "../helpers/bankMail";
+import {
   type BootstrappedWorkspace,
   bootstrapContact,
   bootstrapIssuedDocument,
@@ -24,6 +29,10 @@ const fullRowPattern = /Settled in full/;
 const shareUrlPathPattern = /^\/s\/v1\.[\w-]{8,}$/;
 const REMINDER_OFFSETS = [3, 10, 30] as const;
 const SettlementSchema = Schema.Struct({ settlement: Schema.String });
+const DocumentSettlementVsSchema = Schema.Struct({
+  settlement: Schema.String,
+  variableSymbol: Schema.optional(Schema.String),
+});
 const ShareSchema = Schema.Struct({ share: Schema.Struct({ url: Schema.String }) });
 
 interface Lane {
@@ -52,11 +61,8 @@ const saveSettings = async (page: Page) => {
   });
 };
 
-const settlementOf = async (lane: Lane): Promise<string> => {
-  const res = await lane.api.get(`/api/v1/workspaces/${lane.ws.id}/documents/${lane.invoice.id}`);
-  expect(res.ok(), await res.text()).toBe(true);
-  return (await decodeJson(res, SettlementSchema)).settlement;
-};
+const settlementOf = (lane: Lane): Promise<string> =>
+  documentSettlementOf(lane.api, lane.ws.id, lane.invoice.id);
 
 const configureEmailTemplates = async (lane: Lane) => {
   const { page, ws } = lane;
@@ -274,6 +280,195 @@ const recordFullPayment = async (lane: Lane, shareUrl: string) => {
   await expect(entries.filter({ hasText: "Document sent" })).not.toHaveCount(0);
 };
 
+interface BankFeedLane {
+  readonly page: Page;
+  readonly ws: BootstrappedWorkspace;
+  readonly api: APIRequestContext;
+  readonly autoInvoice: { readonly id: string; readonly number: string; readonly vs: string };
+  readonly splitInvoiceA: { readonly id: string; readonly number: string };
+  readonly splitInvoiceB: { readonly id: string; readonly number: string };
+}
+
+const documentSettlementOf = async (
+  api: APIRequestContext,
+  workspaceId: string,
+  documentId: string,
+): Promise<string> => {
+  const res = await api.get(`/api/v1/workspaces/${workspaceId}/documents/${documentId}`);
+  expect(res.ok(), await res.text()).toBe(true);
+  return (await decodeJson(res, SettlementSchema)).settlement;
+};
+
+const documentVariableSymbolOf = async (
+  api: APIRequestContext,
+  workspaceId: string,
+  documentId: string,
+): Promise<string> => {
+  const res = await api.get(`/api/v1/workspaces/${workspaceId}/documents/${documentId}`);
+  expect(res.ok(), await res.text()).toBe(true);
+  const doc = await decodeJson(res, DocumentSettlementVsSchema);
+  expect(doc.variableSymbol, "issued document should have a variableSymbol").toBeTruthy();
+  return doc.variableSymbol ?? "";
+};
+
+const enableBankMailFeedViaUi = async (page: Page, ws: BootstrappedWorkspace): Promise<string> => {
+  await page.goto(`/w/${ws.slug}/settings/bank-accounts`, { waitUntil: "domcontentloaded" });
+  const setupButton = page.locator('[data-testid^="bank-account-mail-feed-"]').first();
+  await expect(setupButton).toBeVisible();
+  await setupButton.click();
+
+  const panel = page.getByTestId("bank-mail-feed-panel");
+  await expect(panel).toBeVisible();
+  const toggle = panel.getByTestId("bank-mail-toggle-enabled");
+  await expect(toggle).toBeEnabled();
+  await toggle.click();
+
+  const addressEl = panel.getByTestId("bank-mail-address");
+  await expect(addressEl).toBeVisible({ timeout: 15_000 });
+  const address = (await addressEl.textContent()) ?? "";
+  return extractBankMailToken(address, env.bankMailDomain);
+};
+
+const verifyAutoMatchedBankMovement = async (
+  lane: BankFeedLane,
+  token: string,
+  idSuffix: string,
+) => {
+  const { page, ws, api, autoInvoice } = lane;
+  const ingest = await postSignedFioIncomeEmail(api, env, {
+    token,
+    amountCzech: "4 200,00",
+    idPokynu: `990001${idSuffix}`,
+    counterpartyName: "Fio Auto Payer s.r.o.",
+    counterpartyAccount: "9876543211/2010",
+    variableSymbol: autoInvoice.vs,
+  });
+  expect(ingest.outcome).toBe("processed");
+  expect(ingest.movementIds).toHaveLength(1);
+  expect(ingest.inboundLogId).toBeNull();
+  const movementId = ingest.movementIds[0] ?? "";
+
+  await expect.poll(() => documentSettlementOf(api, ws.id, autoInvoice.id)).toBe("paid");
+
+  await page.goto(`/w/${ws.slug}/documents/${autoInvoice.id}?tab=payments`, {
+    waitUntil: "domcontentloaded",
+  });
+  await expect(page.getByText("Payments (1)", { exact: true })).toBeVisible();
+  const movementChip = page.locator('[data-testid^="doc-payment-movement-"]').first();
+  await expect(movementChip).toBeVisible();
+  await movementChip.click();
+
+  await expect(page).toHaveURL(new RegExp(`/w/${ws.slug}/bank-movements/${movementId}$`));
+  await expect(page.locator("#main")).toContainText("Fio Auto Payer s.r.o.");
+  await expect(page.locator("#main").getByText("Matched", { exact: true }).first()).toBeVisible();
+  await expect(page.locator('[data-testid^="bm-allocation-"]')).toContainText(autoInvoice.number);
+
+  const rejected = await postSignedAuthRejectedEmail(api, env, {
+    token,
+    fromAddress: "spoof@evil.test",
+    messageTag: idSuffix,
+  });
+  expect(rejected.outcome).toBe("auth_rejected");
+  expect(rejected.movementIds).toHaveLength(0);
+  expect(rejected.inboundLogId).not.toBeNull();
+
+  await page.goto(`/w/${ws.slug}/settings/bank-accounts`, { waitUntil: "domcontentloaded" });
+  await page.locator('[data-testid^="bank-account-mail-feed-"]').first().click();
+  await expect(page.getByTestId("bank-mail-feed-panel")).toBeVisible();
+  const logRow = page.getByTestId(`bank-mail-log-${rejected.inboundLogId ?? ""}`);
+  await expect(logRow).toBeVisible({ timeout: 15_000 });
+  await expect(logRow).toContainText("spoof@evil.test");
+  await expect(logRow).toContainText("SPF/DKIM rejected");
+};
+
+const reconcileSplitBankMovementViaUi = async (
+  lane: BankFeedLane,
+  token: string,
+  idSuffix: string,
+): Promise<string> => {
+  const { page, ws, api, splitInvoiceA, splitInvoiceB } = lane;
+  const ingest = await postSignedFioIncomeEmail(api, env, {
+    token,
+    amountCzech: "4 000,00",
+    idPokynu: `990002${idSuffix}`,
+    counterpartyName: "Split Payer s.r.o.",
+    counterpartyAccount: "1234567890/2010",
+    variableSymbol: "999888777",
+  });
+  expect(ingest.outcome).toBe("processed");
+  expect(ingest.movementIds).toHaveLength(1);
+  expect(ingest.inboundLogId).toBeNull();
+  const movementId = ingest.movementIds[0] ?? "";
+
+  await page.goto(`/w/${ws.slug}/bank-movements`, { waitUntil: "domcontentloaded" });
+  await page.getByTestId("bm-filter-status-unmatched").click();
+  const rowLink = page.getByRole("link", { name: "Split Payer s.r.o." });
+  await expect(rowLink).toBeVisible({ timeout: 15_000 });
+  await rowLink.click();
+
+  await expect(page).toHaveURL(new RegExp(`/w/${ws.slug}/bank-movements/${movementId}$`));
+  await expect(page.locator("#main").getByText("Unmatched", { exact: true }).first()).toBeVisible();
+
+  const searchInput = page.locator('input[name="bm-target-search"]');
+  await searchInput.fill(splitInvoiceA.number);
+  await page.getByTestId("bm-search-targets-submit").click();
+  await page.getByTestId(`bm-add-search-target-${splitInvoiceA.id}`).click();
+  await expect(page.getByTestId(`bm-staged-${splitInvoiceA.id}`)).toBeVisible();
+
+  await searchInput.fill(splitInvoiceB.number);
+  await page.getByTestId("bm-search-targets-submit").click();
+  await page.getByTestId(`bm-add-search-target-${splitInvoiceB.id}`).click();
+  await expect(page.getByTestId(`bm-staged-${splitInvoiceB.id}`)).toBeVisible();
+
+  await page.getByTestId("bm-submit-allocate").click();
+  await expect(page.locator("#main").getByText("Matched", { exact: true }).first()).toBeVisible({
+    timeout: 15_000,
+  });
+  await expect(page.locator('[data-testid^="bm-allocation-"]')).toHaveCount(2);
+  await expect.poll(() => documentSettlementOf(api, ws.id, splitInvoiceA.id)).toBe("paid");
+  await expect.poll(() => documentSettlementOf(api, ws.id, splitInvoiceB.id)).toBe("paid");
+  return movementId;
+};
+
+const removeSplitPaymentAndToggleRemainder = async (lane: BankFeedLane) => {
+  const { page, ws, api, splitInvoiceA, splitInvoiceB } = lane;
+  const targetRow = page
+    .locator('[data-testid^="bm-allocation-"]')
+    .filter({ hasText: splitInvoiceB.number });
+  await expect(targetRow).toBeVisible();
+  await targetRow.locator('[data-testid^="bm-remove-payment-"]').click();
+
+  const removeDialog = page.locator("#kb-bm-remove-payment-dialog");
+  await expect(removeDialog).toBeVisible();
+  await removeDialog.locator("#kb-bm-remove-payment-reason").fill("Split to wrong invoice");
+  await removeDialog.getByTestId("bm-confirm-remove-payment").click();
+  await expect(removeDialog).toBeHidden();
+
+  await expect(
+    page.locator("#main").getByText("Partially matched", { exact: true }).first(),
+  ).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('[data-testid^="bm-allocation-"]')).toHaveCount(1);
+  await expect.poll(() => documentSettlementOf(api, ws.id, splitInvoiceB.id)).toBe("unpaid");
+  await expect.poll(() => documentSettlementOf(api, ws.id, splitInvoiceA.id)).toBe("paid");
+
+  await page.getByTestId("bm-action-ignore-remainder").click();
+  const ignoreDialog = page.locator("#kb-bm-ignore-dialog");
+  await expect(ignoreDialog).toBeVisible();
+  await ignoreDialog.locator("#kb-bm-ignore-reason").fill("Bank fee rounding");
+  await ignoreDialog.getByTestId("bm-confirm-ignore").click();
+  await expect(ignoreDialog).toBeHidden();
+
+  await expect(page.locator("#main").getByText("Matched", { exact: true }).first()).toBeVisible({
+    timeout: 15_000,
+  });
+  const reopenBtn = page.getByTestId("bm-action-reopen");
+  await expect(reopenBtn).toBeVisible();
+  await reopenBtn.click();
+  await expect(
+    page.locator("#main").getByText("Partially matched", { exact: true }).first(),
+  ).toBeVisible({ timeout: 15_000 });
+};
+
 test.describe("Group 7: Payments, manual reminders & automatic overdue reminder sweep", () => {
   test("7.1–7.5 record/remove payment, configure reminders, send manual & automatic overdue reminder (E06)", async ({
     browser,
@@ -326,6 +521,74 @@ test.describe("Group 7: Payments, manual reminders & automatic overdue reminder 
       await test.step("7.2 remove the payment with a reason", () => removePayment(lane));
       await test.step("7.1 record the full payment; invoice becomes paid", () =>
         recordFullPayment(lane, shareUrl));
+    } finally {
+      await ctx.close();
+      await user.api.dispose();
+    }
+  });
+
+  test("7.6 Bank Mail Feed: enable feed, auto-match Fio payment, split allocation, reopen & ignore remainder", async ({
+    browser,
+  }, testInfo) => {
+    expect(
+      env.bankMailDomain,
+      "KVITBIT_E2E_BANK_MAIL_DOMAIN must be set for Bank Mail Feed E2E",
+    ).not.toBe("");
+    expect(
+      env.bankMailWebhookSecret,
+      "KVITBIT_E2E_BANK_MAIL_WEBHOOK_SECRET must be set for Bank Mail Feed E2E",
+    ).not.toBe("");
+
+    const user = await loadSharedUser(env);
+    const ws = await bootstrapWorkspace(user, {
+      name: `Bank Feed Co ${env.runId}`,
+      taxRegime: "non_vat_payer",
+    });
+    const contact = await bootstrapContact(
+      user,
+      ws.id,
+      env,
+      "payments-reminders",
+      `bank-feed-${testInfo.retry}`,
+    );
+    const ctx = await openSignedInContext(browser, env, user);
+
+    try {
+      const autoDoc = await bootstrapIssuedDocument(user, ws.id, contact.id, {
+        kind: "invoice",
+        unitPrice: "4200.00",
+        vatRate: "0",
+      });
+      const autoVs = await documentVariableSymbolOf(user.api, ws.id, autoDoc.id);
+      const splitInvoiceA = await bootstrapIssuedDocument(user, ws.id, contact.id, {
+        kind: "invoice",
+        unitPrice: "1500.00",
+        vatRate: "0",
+      });
+      const splitInvoiceB = await bootstrapIssuedDocument(user, ws.id, contact.id, {
+        kind: "invoice",
+        unitPrice: "2500.00",
+        vatRate: "0",
+      });
+
+      const lane: BankFeedLane = {
+        page: await ctx.newPage(),
+        ws,
+        api: user.api,
+        autoInvoice: { id: autoDoc.id, number: autoDoc.number, vs: autoVs },
+        splitInvoiceA,
+        splitInvoiceB,
+      };
+      const idSuffix = `${Date.now().toString().slice(-6)}${testInfo.retry}`;
+
+      const token = await test.step("Enable Bank Mail Feed in Settings -> Bank Accounts", () =>
+        enableBankMailFeedViaUi(lane.page, ws));
+      await test.step("Ingest signed Fio payment matching VS; verify auto-match, movement chip and inbound log", () =>
+        verifyAutoMatchedBankMovement(lane, token, idSuffix));
+      await test.step("Ingest unmatched Fio payment and manually split-allocate across two invoices", () =>
+        reconcileSplitBankMovementViaUi(lane, token, idSuffix));
+      await test.step("Remove one split payment (reopens movement), ignore remainder and reopen", () =>
+        removeSplitPaymentAndToggleRemainder(lane));
     } finally {
       await ctx.close();
       await user.api.dispose();

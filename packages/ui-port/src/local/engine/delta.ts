@@ -29,6 +29,7 @@ const expense = Schema.decodeUnknownOption(
     status: Schema.String,
     supplier: Schema.NullOr(Schema.Struct({ name: Schema.String })),
     supplierDocumentNumber: Schema.NullOr(Schema.String),
+    variableSymbol: Schema.NullOr(Schema.String),
     issuedOn: Schema.NullOr(Schema.String),
     total: Schema.Json,
     currency: Schema.NullOr(Schema.String),
@@ -36,6 +37,29 @@ const expense = Schema.decodeUnknownOption(
     tags: Schema.Array(Schema.String),
     attachments: Schema.Array(Schema.Json),
     payment: Schema.Struct({ settlement: Schema.String }),
+  }),
+);
+const bankMovement = Schema.decodeUnknownOption(
+  Schema.Struct({
+    ...identity,
+    bankAccountId: Schema.String,
+    bankProvider: Schema.String,
+    direction: Schema.String,
+    amount: Schema.Json,
+    allocatedAmount: Schema.Json,
+    ignoredAmount: Schema.Json,
+    remainingAmount: Schema.Json,
+    bookedOn: Schema.String,
+    variableSymbol: Schema.NullOr(Schema.String),
+    counterpartyAccount: Schema.NullOr(Schema.String),
+    counterpartyName: Schema.NullOr(Schema.String),
+    message: Schema.NullOr(Schema.String),
+    status: Schema.String,
+    reviewReason: Schema.NullOr(Schema.String),
+    linkedCount: Schema.Int,
+    primaryTargetLabel: Schema.NullOr(Schema.String),
+    createdAt: Schema.String,
+    updatedAt: Schema.String,
   }),
 );
 const record = Schema.is(Schema.Record(Schema.String, Schema.Json));
@@ -78,6 +102,10 @@ const summary = (row: CachedRecord): Item | undefined => {
         settlement: payment.settlement,
       };
     }
+    case "bankMovements": {
+      const decoded = bankMovement(row.body);
+      return Option.isSome(decoded) ? decoded.value : undefined;
+    }
     default:
       return;
   }
@@ -106,6 +134,7 @@ const stable = (list: CachedList, old: Item, item: Item, anchor: boolean) => {
   const after = item["revision"];
   if (!(Predicate.isNumber(before) && Predicate.isNumber(after)) || after < before) return false;
   if (list.collection === "documents") return old["issuedOn"] === item["issuedOn"];
+  if (list.collection === "bankMovements") return old["bookedOn"] === item["bookedOn"];
   if (list.collection === "contacts")
     return old["name"] === item["name"] && (!anchor || before === after);
   return list.collection === "expenses";

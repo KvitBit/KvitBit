@@ -41,6 +41,21 @@ export const notifications = {
     one: "Address book {name} stopped working. {count} recurring invoice was paused.",
     other: "Address book {name} stopped working. {count} recurring invoices were paused.",
   },
+  "notifications.topic.bank_payment.matched.title": "Bank payment matched",
+  "notifications.topic.bank_payment.matched.body":
+    "Bank payment of {amount} {currency} was automatically matched.",
+  "notifications.topic.bank_payment.matched.bodyLabel":
+    "Bank payment of {amount} {currency} was automatically matched to {label}.",
+  "notifications.topic.bank_payment.unmatched.title": "Bank movement needs review",
+  "notifications.topic.bank_payment.unmatched.body": "A bank movement requires manual review.",
+  "notifications.topic.bank_payment.unmatched.bodyAmount":
+    "Bank movement of {amount} {currency} requires manual review.",
+  "notifications.topic.bank_payment.auth_rejected.title": "Bank email rejected",
+  "notifications.topic.bank_payment.auth_rejected.body":
+    "An inbound bank email failed SPF/DKIM verification.",
+  "notifications.topic.bank_payment.parse_failed.title": "Bank email could not be parsed",
+  "notifications.topic.bank_payment.parse_failed.body":
+    "An inbound bank email could not be parsed. Check the inbound log in Bank accounts.",
   "notifications.topic.document.issued.title": "Document issued",
   "notifications.topic.document.issued.body": "Document {number} was issued ({amount} {currency}).",
   "notifications.topic.document.issued.bodyContact":
@@ -85,6 +100,8 @@ export const notifications = {
   "account.notifications.topic.workspace.api_key_created": "New API keys",
   "account.notifications.topic.carddav.server_unstable": "Unreachable address books",
   "account.notifications.topic.carddav.server_damaged": "Address books that stopped working",
+  "account.notifications.topic.bank_payment.matched": "Matched bank payments",
+  "account.notifications.topic.bank_payment.unmatched": "Bank movements needing review",
   "account.notifications.topic.document.issued": "Issued documents",
   "account.notifications.topic.document.cancelled": "Cancelled documents",
   "account.notifications.topic.document.paid": "Paid documents",

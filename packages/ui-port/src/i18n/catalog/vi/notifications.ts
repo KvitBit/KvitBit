@@ -69,6 +69,22 @@ export const notifications = {
   "notifications.topic.contact.updated.title": "Đã cập nhật liên hệ",
   "notifications.topic.contact.updated.body": 'Đã cập nhật liên hệ "{name}".',
   "notifications.topic.unknown.title": "Thông báo",
+  "notifications.topic.bank_payment.matched.title": "Đã khớp thanh toán ngân hàng",
+  "notifications.topic.bank_payment.matched.body":
+    "Khoản thanh toán ngân hàng {amount} {currency} đã được tự động khớp.",
+  "notifications.topic.bank_payment.matched.bodyLabel":
+    "Khoản thanh toán ngân hàng {amount} {currency} đã được tự động khớp với {label}.",
+  "notifications.topic.bank_payment.unmatched.title": "Giao dịch ngân hàng cần xem xét",
+  "notifications.topic.bank_payment.unmatched.body":
+    "Một giao dịch ngân hàng cần được xem xét thủ công.",
+  "notifications.topic.bank_payment.unmatched.bodyAmount":
+    "Giao dịch ngân hàng {amount} {currency} cần được xem xét thủ công.",
+  "notifications.topic.bank_payment.auth_rejected.title": "Email ngân hàng bị từ chối",
+  "notifications.topic.bank_payment.auth_rejected.body":
+    "Email ngân hàng đến không vượt qua xác minh SPF/DKIM.",
+  "notifications.topic.bank_payment.parse_failed.title": "Không thể phân tích email ngân hàng",
+  "notifications.topic.bank_payment.parse_failed.body":
+    "Không thể đọc email ngân hàng đến. Hãy kiểm tra nhật ký trong mục Tài khoản ngân hàng.",
   "notifications.topic.unknown.body": "Hãy cập nhật ứng dụng để xem chi tiết.",
 
   "notifications.systemNotice.dismiss": "Bỏ qua",
@@ -86,6 +102,8 @@ export const notifications = {
   "account.notifications.topic.workspace.api_key_created": "Khóa API mới",
   "account.notifications.topic.carddav.server_unstable": "Sổ địa chỉ không kết nối được",
   "account.notifications.topic.carddav.server_damaged": "Sổ địa chỉ ngừng hoạt động",
+  "account.notifications.topic.bank_payment.matched": "Thanh toán ngân hàng đã khớp",
+  "account.notifications.topic.bank_payment.unmatched": "Giao dịch ngân hàng cần xem xét",
   "account.notifications.topic.document.issued": "Chứng từ đã phát hành",
   "account.notifications.topic.document.cancelled": "Chứng từ đã hủy",
   "account.notifications.topic.document.paid": "Chứng từ đã thanh toán",

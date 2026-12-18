@@ -71,6 +71,36 @@ export const settings = {
   "settings.bankAccounts.removeTitle": "Видалити цей банківський рахунок?",
   "settings.bankAccounts.replacement": "Банківський рахунок на заміну",
 
+  "settings.bankMailFeed.title": "Поштовий прийом банківських платежів",
+  "settings.bankMailFeed.intro":
+    "Надсилайте листи зі сповіщеннями про транзакції від вашого банку для автоматичного зіставлення платежів.",
+  "settings.bankMailFeed.enabled": "Увімкнути автоматичне визначення платежів",
+  "settings.bankMailFeed.notConfigured": "Не налаштовано на цьому сервері.",
+  "settings.bankMailFeed.address": "Адреса для отримання листів",
+  "settings.bankMailFeed.copyAddress": "Скопіювати адресу",
+  "settings.bankMailFeed.copied": "Адресу скопійовано.",
+  "settings.bankMailFeed.rotate": "Змінити адресу",
+  "settings.bankMailFeed.rotateTitle": "Змінити адресу прийому?",
+  "settings.bankMailFeed.rotateBody":
+    "Поточна адреса одразу перестане працювати. Оновіть адресу в налаштуваннях банку.",
+  "settings.bankMailFeed.rotated": "Адресу прийому змінено.",
+  "settings.bankMailFeed.allowForwarded": "Дозволити переслані листи",
+  "settings.bankMailFeed.allowForwardedHint":
+    "Приймати сповіщення, переслані з вашої поштової скриньки (наприклад, Gmail або Seznam).",
+  "settings.bankMailFeed.allowedSenders": "Дозволені відправники пересилання",
+  "settings.bankMailFeed.allowedSendersHint": "Одна адреса електронної пошти або домен на рядок.",
+  "settings.bankMailFeed.monetaFloorHint":
+    "Moneta Money Bank надсилає поштові сповіщення лише для сум від 100 CZK.",
+  "settings.bankMailFeed.lastReceived": "Востаннє отримано: {date}",
+  "settings.bankMailFeed.logsTitle": "Останні вхідні листи (14 днів)",
+  "settings.bankMailFeed.logsEmpty": "За останні 14 днів не зафіксовано жодного листа.",
+  "settings.bankMailFeed.logAuthPassed": "SPF/DKIM підтверджено",
+  "settings.bankMailFeed.logAuthFailed": "Помилка SPF/DKIM",
+  "settings.bankMailFeed.forwardingConfirm": "Підтвердження пересилання від {email}",
+  "settings.bankMailFeed.forwardingApprove": "Підтвердити пересилання",
+  "settings.bankMailFeed.forwardingCode": "Код підтвердження: {code}",
+  "settings.bankMailFeed.saved": "Налаштування поштового прийому збережено.",
+
   "settings.branding.title": "Брендинг",
   "settings.branding.logo": "Логотип",
   "settings.branding.stamp": "Печатка й підпис",

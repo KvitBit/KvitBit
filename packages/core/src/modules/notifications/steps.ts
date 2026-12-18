@@ -116,9 +116,7 @@ const queuedDelivery = Effect.fn("queuedDelivery")(function* (
   const key =
     target.channel === "email"
       ? `notification:${notification.id}:email`
-      : target.channel === "push"
-        ? `notification:${notification.id}:push:${target.address}`
-        : `notification:${notification.id}:webhook:${target.address}`;
+      : `notification:${notification.id}:${target.channel}:${target.address}`;
   yield* (yield* NotificationsRepo).insertDelivery({
     id: yield* newId(NotificationDeliveryId.make),
     workspaceId: notification.workspaceId,
@@ -534,12 +532,11 @@ const sendChannel = (
   row: NotificationDeliveryRecord,
   notification: NotificationRecord,
   locale: Locale,
-) =>
-  row.channel === "push"
-    ? sendPush(row, notification, locale)
-    : row.channel === "webhook"
-      ? sendPersonalWebhook(row, notification)
-      : sendEmail(row, notification, locale);
+) => {
+  if (row.channel === "push") return sendPush(row, notification, locale);
+  if (row.channel === "webhook") return sendPersonalWebhook(row, notification);
+  return sendEmail(row, notification, locale);
+};
 
 const settle =
   (outcome: SendOutcome, at: string) =>

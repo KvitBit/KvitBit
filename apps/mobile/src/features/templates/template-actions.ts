@@ -12,7 +12,7 @@ import {
   ifMatchHeaders,
   UiError,
 } from "@kvitbit/ui-port/api";
-import { aggregateKey, type LocalStoreShape, OutboxReducer } from "@kvitbit/ui-port/local";
+import { aggregateKey, type LocalStoreService, OutboxReducer } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
@@ -659,7 +659,7 @@ function useTemplatePending(workspaceId: WorkspaceSummary["id"], templateId: Tem
     workspaceId,
     collections: [],
     call: useCallback(
-      (store: LocalStoreShape) => store.outbox({ _tag: "Workspace", workspaceId }),
+      (store: LocalStoreService) => store.outbox({ _tag: "Workspace", workspaceId }),
       [workspaceId],
     ),
   });

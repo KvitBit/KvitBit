@@ -61,7 +61,7 @@ export { PaymentDocuments, PaymentDocumentsLive } from "./documentReads";
 export type { SeedExpense } from "./fakes";
 export { PaymentFakesLive, PaymentFixtures } from "./fakes";
 export type { ExpensePayable, ExpenseSettlement } from "./ports";
-export { ExpensePayables, PaymentSettings } from "./ports";
+export { BankMovementPayments, ExpensePayables, PaymentSettings } from "./ports";
 export type { RecordResult, ReportPayment } from "./record";
 export {
   PaymentRecord,
@@ -78,7 +78,7 @@ export {
 export type { PaymentTargetRef } from "./repo";
 export { PaymentsRepo, PaymentsRepoMemory } from "./repo";
 export type { PaymentsDeps } from "./service";
-export { listFor, PaymentsLive, record, remove } from "./service";
+export { listFor, PaymentsLive, record, recordForBankMovement, remove } from "./service";
 
 /**
  * `Payments` on the memory repo and the port fakes (whose recording `DocumentSender` replaces

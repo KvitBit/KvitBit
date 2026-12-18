@@ -9,6 +9,7 @@
  */
 
 import {
+  BankMovementId,
   CurrencyCode,
   DocumentId,
   type DocumentView,
@@ -41,6 +42,8 @@ export const PaymentRecord = Schema.Struct({
   note: Schema.NullOr(Schema.String),
   /** The Payment Tax Document issued for this payment (P2), if any. */
   taxDocumentId: Schema.NullOr(DocumentId),
+  /** The Bank Movement that created this payment via Bank Mail Feed or manual allocation, if any. */
+  bankMovementId: Schema.NullOr(BankMovementId),
   removedAt: Schema.NullOr(Schema.String),
   createdAt: Schema.String,
   updatedAt: Schema.String,
@@ -54,6 +57,7 @@ export const PaymentsTable = defineCollection<PaymentRecord>({
   sync: [
     { collection: "documents", entityId: (p) => p.documentId },
     { collection: "expenses", entityId: (p) => p.expenseId },
+    { collection: "bankMovements", entityId: (p) => p.bankMovementId },
   ],
 });
 
@@ -81,6 +85,7 @@ export const PaymentViewData = Schema.Struct({
   method: PaymentMethod,
   note: Schema.NullOr(Schema.String),
   taxDocument: Schema.NullOr(DocumentId),
+  bankMovementId: Schema.NullOr(BankMovementId),
   createdAt: Schema.String,
 });
 export type PaymentViewData = typeof PaymentViewData.Type;
@@ -114,6 +119,7 @@ export const toView = (row: PaymentRecord) =>
     method: row.method,
     note: row.note,
     taxDocument: row.taxDocumentId,
+    bankMovementId: row.bankMovementId,
     createdAt: row.createdAt,
   });
 

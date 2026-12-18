@@ -602,6 +602,13 @@ export const DocumentsRepoSql: Layer.Layer<DocumentsRepo, never, SqlClient.SqlCl
           ),
         ),
         draftsUsingBankAccount: findDraftsUsingBankAccount(sql, table),
+        findByVariableSymbol: Effect.fn("DocumentsRepo.findByVariableSymbol")(
+          (workspaceId, normalizedVs) =>
+            table.select(
+              workspaceId,
+              sql`variable_symbol is not null and ltrim(regexp_replace(variable_symbol, '[^0-9]', '', 'g'), '0') = ${normalizedVs}`,
+            ),
+        ),
       });
     }),
   );

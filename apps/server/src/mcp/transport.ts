@@ -42,7 +42,7 @@ import {
   authenticateMcpRequest,
   wwwAuthenticateHeader,
 } from "./caller";
-import type { McpConfigShape } from "./config";
+import type { McpConfigValues } from "./config";
 import { encodeToolError, formatCoreErrorText } from "./errors";
 import { MCP_SERVER_INSTRUCTIONS } from "./guide";
 import {
@@ -122,7 +122,7 @@ type Response = HttpServerResponse.HttpServerResponse;
 
 const protocolHeaders = Effect.fnUntraced(function* (
   request: HttpServerRequest.HttpServerRequest,
-  config: McpConfigShape,
+  config: McpConfigValues,
   baseHeaders: ResponseHeaders,
 ) {
   // Origin and protocol version are checked before authentication (section 6.1).
@@ -156,7 +156,7 @@ const protocolHeaders = Effect.fnUntraced(function* (
 
 const authenticate = Effect.fnUntraced(function* (
   request: HttpServerRequest.HttpServerRequest,
-  config: McpConfigShape,
+  config: McpConfigValues,
   baseHeaders: ResponseHeaders,
 ) {
   // OAuth 2.1 Bearer authentication uses PrincipalResolver.fromMcpBearer (rule A1).
@@ -464,7 +464,7 @@ const dispatch = Effect.fnUntraced(function* (
   { id, method, params }: Effect.Success<ReturnType<typeof parseRequest>>,
   auth: AuthenticatedMcpCaller,
   session: Option.Option<McpSessionRecord>,
-  config: McpConfigShape,
+  config: McpConfigValues,
   responseHeaders: ResponseHeaders,
 ) {
   switch (method) {
@@ -524,7 +524,7 @@ const resolveOptionalSession = Effect.fnUntraced(function* (
 export const handleMcpPost = Effect.fn("handleMcpPost")(
   (
     request: HttpServerRequest.HttpServerRequest,
-    config: McpConfigShape,
+    config: McpConfigValues,
   ): Effect.Effect<Response, never, McpTransportServices> => {
     const requestId = requestIdFor(request.headers["x-request-id"]);
     const baseHeaders = {
@@ -631,7 +631,7 @@ const matchesSameGrant = (
 
 const makeSseResponse = Effect.fnUntraced(function* (
   request: HttpServerRequest.HttpServerRequest,
-  config: McpConfigShape,
+  config: McpConfigValues,
   auth: AuthenticatedMcpCaller,
   headers: ResponseHeaders,
 ) {
@@ -684,7 +684,7 @@ const makeSseResponse = Effect.fnUntraced(function* (
 export const handleMcpGet = Effect.fn("handleMcpGet")(
   (
     request: HttpServerRequest.HttpServerRequest,
-    config: McpConfigShape,
+    config: McpConfigValues,
   ): Effect.Effect<Response, never, McpTransportServices | Scope.Scope> => {
     const requestId = requestIdFor(request.headers["x-request-id"]);
     const baseHeaders = {
@@ -711,7 +711,7 @@ export const handleMcpGet = Effect.fn("handleMcpGet")(
 export const handleMcpDelete = Effect.fn("handleMcpDelete")(
   (
     request: HttpServerRequest.HttpServerRequest,
-    config: McpConfigShape,
+    config: McpConfigValues,
   ): Effect.Effect<Response, never, McpTransportServices> => {
     const requestId = requestIdFor(request.headers["x-request-id"]);
     const baseHeaders = {

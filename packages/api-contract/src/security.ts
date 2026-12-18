@@ -115,9 +115,10 @@ const requestIssuePaths = (
   const paths = Arr.map(formatIssues(error.cause.issue).issues, (issue) =>
     Arr.map(issue.path ?? [], toPathSegment),
   );
-  const prefixed = Arr.map(paths, (path) =>
-    error.kind === "Payload" ? (path.length === 0 ? [slot] : path) : [slot, ...path],
-  );
+  const prefixed = Arr.map(paths, (path) => {
+    if (error.kind !== "Payload") return [slot, ...path];
+    return path.length === 0 ? [slot] : path;
+  });
   const keyed = Arr.map(
     prefixed,
     (path) => [Result.getOrThrow(encodeIssuePath(path)), path] as const,

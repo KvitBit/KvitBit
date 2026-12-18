@@ -221,8 +221,10 @@ const pageOf = (rows: ReadonlyArray<NotificationRecord>, limit: number): InboxPa
 const scopeWorkspaces = (
   live: ReadonlyArray<WorkspaceId>,
   workspaceId: WorkspaceId | undefined,
-): ReadonlyArray<WorkspaceId> =>
-  workspaceId === undefined ? live : live.includes(workspaceId) ? [workspaceId] : [];
+): ReadonlyArray<WorkspaceId> => {
+  if (workspaceId === undefined) return live;
+  return live.includes(workspaceId) ? [workspaceId] : [];
+};
 
 const listOp = ({ repo, liveWorkspaces }: Deps) =>
   Effect.fn("Inbox.list")(function* (user: InboxUser, input: InboxListInput) {

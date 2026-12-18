@@ -377,6 +377,22 @@ const workspacePages: ReadonlyArray<CommandSpec> = [
     },
   ),
   scoped(
+    "nav.bankMovements",
+    "navigate",
+    navigate(inWorkspace((slug) => ({ _tag: "BankMovements", ws: slug, query: {} }))),
+    {
+      requires: "payment.read",
+      core: [
+        "BankMovements.list",
+        "BankMovements.get",
+        "BankMovements.allocate",
+        "BankMovements.ignore",
+        "BankMovements.ignoreRemainder",
+        "BankMovements.reopen",
+      ],
+    },
+  ),
+  scoped(
     "nav.contacts",
     "navigate",
     navigate(inWorkspace((slug) => ({ _tag: "Contacts", ws: slug, query: {} }))),
@@ -423,7 +439,15 @@ const settingsPages: ReadonlyArray<CommandSpec> = [
   }),
   scoped("settings.bankAccounts", "settings", navigate(settings("bankAccounts")), {
     requires: "workspace.read",
-    core: ["Workspaces.saveBankAccount", "Workspaces.removeBankAccount"],
+    core: [
+      "Workspaces.saveBankAccount",
+      "Workspaces.removeBankAccount",
+      "BankMovements.listFeeds",
+      "BankMovements.getFeed",
+      "BankMovements.updateFeed",
+      "BankMovements.rotateFeed",
+      "BankMovements.listInboundLogs",
+    ],
     http: ["workspace.listBankAccounts"],
   }),
   scoped("settings.branding", "settings", navigate(settings("branding")), {

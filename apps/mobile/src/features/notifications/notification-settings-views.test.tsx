@@ -437,7 +437,7 @@ describe("PersonalWebhooksView", () => {
     expect(text).toContain("Selected workspaces");
     expect(text).toContain("Acme s.r.o.");
     expect(text).not.toContain("No personal webhooks yet.");
-    expect(findAll(tree, Switch).length).toBe(1 + 16);
+    expect(findAll(tree, Switch).length).toBe(1 + 18);
 
     const listTree = hostTree(
       <PersonalWebhooksView {...props} rows={personalWebhookRows([personalWebhook])} />,

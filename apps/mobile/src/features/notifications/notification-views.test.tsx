@@ -110,7 +110,7 @@ describe("push", () => {
       within,
     );
     const text = allText(tree);
-    expect(rows.length).toBe(16);
+    expect(rows.length).toBe(18);
     expect(findAll(tree, Switch).length).toBe(rows.length * 4);
     expect(text).toContain("Webhook");
     expect(text).toContain("Operational and security alerts");

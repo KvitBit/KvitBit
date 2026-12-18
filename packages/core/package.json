@@ -21,7 +21,7 @@
     "test:engines": "bun test test/engines/calendar.test.ts test/engines/decimal.test.ts test/engines/fx.test.ts test/engines/numbering.test.ts test/engines/numbering.property.test.ts test/engines/schedules.test.ts test/engines/statutory.test.ts test/engines/vat.test.ts test/engines/vat-rounding.property.test.ts",
     "test:advance-chain": "bun test test/engines/advance-chain.property.test.ts",
     "test:fk": "bun test test/numberReservationFk.pglite.test.ts",
-    "test:modules": "bun test test/modules",
+    "test:modules": "bun test test/modules test/bankMovements",
     "test:compose": "bun test test/compose test/e2e",
     "test:unit": "bun test test/changeLog.test.ts test/fakes.test.ts test/fx.test.ts test/importGraph.test.ts test/jobs.test.ts test/membership.test.ts test/overrides.test.ts test/shared.test.ts test/store.test.ts test/storeFailures.test.ts test/testingEntry.test.ts",
     "coverage": "bun ../../scripts/coverage.ts --workspace packages/core"

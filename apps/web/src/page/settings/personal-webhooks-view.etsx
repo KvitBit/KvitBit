@@ -65,13 +65,11 @@ const viewWorkspaceFilter = ({
           { id: "all", label: t.t("account.webhooks.workspaces.all") },
           { id: "selected", label: t.t("account.webhooks.workspaces.selectedMode") },
         ]}
-        onSelect={(id) =>
-          id === "all"
-            ? act(PersonalWebhooksMessage.SelectedAllWorkspaces())
-            : id === "selected"
-              ? act(PersonalWebhooksMessage.SelectedCustomWorkspaces())
-              : undefined
-        }
+        onSelect={(id) => {
+          if (id === "all") return act(PersonalWebhooksMessage.SelectedAllWorkspaces());
+          if (id === "selected") return act(PersonalWebhooksMessage.SelectedCustomWorkspaces());
+          return undefined;
+        }}
       />
       {mode === "selected" && (
         <div class="grid grid-cols-1 gap-1.5 @lg:grid-cols-2">

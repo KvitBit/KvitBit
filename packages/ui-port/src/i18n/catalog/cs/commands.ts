@@ -64,6 +64,10 @@ export const commands = {
   "nav.overdue": { title: "Zobrazit faktury po splatnosti", keywords: "neuhrazené dlužné" },
   "nav.templates": { title: "Přejít na šablony", keywords: "opakované plány" },
   "nav.expenses": { title: "Přejít na náklady", keywords: "výdaje účtenky" },
+  "nav.bankMovements": {
+    title: "Přejít na bankovní pohyby",
+    keywords: "banka platby párování výpisy",
+  },
   "nav.contacts": { title: "Přejít na kontakty", keywords: "odběratelé dodavatelé klienti" },
   "nav.priceList": { title: "Přejít na ceník", keywords: "produkty služby položky" },
   "report.revenue": { title: "Přehled tržeb", keywords: "příjmy prodej" },

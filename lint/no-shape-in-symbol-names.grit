@@ -1,0 +1,22 @@
+engine biome(1.0)
+language js(typescript, jsx)
+
+// Rejects compound symbol names containing `shape` (such as `LocalStoreShape`,
+// `ShapeRecord`, `shapeOf`, or `errorShape`), while allowing bare domain/UI words
+// like `shape` or `Shape` (e.g. `theme.shape`, `Skeleton shape="circle"`, `Context.Service.Shape`).
+file($name, $body) where {
+  $body <: r"(?is).*shape.*",
+  $body <: contains bubble {
+    or {
+      JsIdentifierBinding() as $symbol,
+      JsReferenceIdentifier() as $symbol,
+      JsName() as $symbol,
+      JsPrivateName() as $symbol,
+      TsIdentifierBinding() as $symbol
+    } where {
+      $symbol <: r"(?i).*shape.*",
+      not $symbol <: r"(?i)^#?shape$",
+      register_diagnostic(span=$symbol, message="[anti-slop/no-shape-in-symbol-names] Do not use shape in symbol names.", severity="error")
+    }
+  }
+}

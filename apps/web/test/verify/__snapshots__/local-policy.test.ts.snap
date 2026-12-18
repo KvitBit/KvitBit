@@ -120,6 +120,17 @@ payments.record | POST | write | server — Settlement depends on current balanc
 payments.remove | POST | paymentRemoval | server — Removal must guard the parent record before changing its balance
 payments.listForDocument | GET | read | server — Exact workspace snapshot on connection loss, invalidated by the change feed
 payments.listForExpense | GET | read | server — Exact workspace snapshot on connection loss, invalidated by the change feed
+bankMovements.listFeeds | GET | read | server — Bank mail feed addresses and routing state belong to the server
+bankMovements.getFeed | GET | read | server — Bank mail feed addresses and routing state belong to the server
+bankMovements.updateFeed | PATCH | write | server — Bank mail feed configuration runs on the server
+bankMovements.rotateFeed | POST | write | server — Rotating a bank mail feed token invalidates the previous address immediately
+bankMovements.listInboundLogs | GET | read | server — Inbound bank mail logs are operational server diagnostics
+bankMovements.list | GET | list bankMovements | store
+bankMovements.get | GET | get bankMovements | store
+bankMovements.allocate | POST | bankMovementAllocate | server — Allocation records payments and must guard target documents and expenses
+bankMovements.ignore | POST | write | server — Reconciliation status changes require current movement state
+bankMovements.ignoreRemainder | POST | write | server — Reconciliation status changes require current movement state
+bankMovements.reopen | POST | write | server — Reopening a movement requires current movement and payment state
 expenses.list | GET | list expenses | store
 expenses.record | POST | queue expenses.record | store
 expenses.get | GET | get expenses | store

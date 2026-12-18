@@ -996,6 +996,72 @@ export const WEBHOOK_ENV_VARS = [
   "KVITBIT_WEBHOOK_SECRET_ENCRYPTION_KEY",
 ] as const;
 
+export type ResolvedBankMailConfig =
+  | { readonly enabled: false }
+  | {
+      readonly enabled: true;
+      readonly domain: string;
+      readonly webhookSecret?: Redacted.Redacted<string>;
+    };
+
+export interface RawBankMailConfig {
+  readonly domain?: string | undefined;
+  readonly webhookSecret?: string | undefined;
+}
+
+const BANK_MAIL_DOMAIN_PATTERN =
+  /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/;
+
+const resolveBankMailConfigImpl = (
+  raw: RawBankMailConfig,
+  workload: ServerWorkload = "server",
+): ValidationResult<ResolvedBankMailConfig> => {
+  const domainRaw = trimOptional(raw.domain);
+  const secret = trimOptional(raw.webhookSecret);
+  if (domainRaw === undefined && secret === undefined) return ok({ enabled: false });
+  if (domainRaw === undefined) {
+    return fail(
+      "KVITBIT_BANK_MAIL_DOMAIN",
+      "KVITBIT_BANK_MAIL_DOMAIN is required when KVITBIT_BANK_MAIL_WEBHOOK_SECRET is set",
+    );
+  }
+  const domain = Str.toLowerCase(domainRaw);
+  if (!BANK_MAIL_DOMAIN_PATTERN.test(domain)) {
+    return fail(
+      "KVITBIT_BANK_MAIL_DOMAIN",
+      "KVITBIT_BANK_MAIL_DOMAIN must be a valid domain name (e.g. kvitbit.com)",
+    );
+  }
+  if (workload === "worker") {
+    return ok({ enabled: true, domain });
+  }
+  if (secret === undefined) {
+    return fail(
+      "KVITBIT_BANK_MAIL_WEBHOOK_SECRET",
+      "KVITBIT_BANK_MAIL_WEBHOOK_SECRET is required when KVITBIT_BANK_MAIL_DOMAIN is set",
+    );
+  }
+  return ok({ enabled: true, domain, webhookSecret: Redacted.make(secret) });
+};
+
+/** Validates the optional `KVITBIT_BANK_MAIL_DOMAIN` + `KVITBIT_BANK_MAIL_WEBHOOK_SECRET` pair. */
+export const resolveBankMailConfig: {
+  (workload?: ServerWorkload): (raw: RawBankMailConfig) => ValidationResult<ResolvedBankMailConfig>;
+  (raw: RawBankMailConfig, workload?: ServerWorkload): ValidationResult<ResolvedBankMailConfig>;
+} = Fn.dual((args) => Predicate.isObject(args[0]), resolveBankMailConfigImpl);
+
+export const bankMailConfigFromEnv = (
+  envMap: Readonly<Record<string, string | undefined>>,
+): RawBankMailConfig => ({
+  domain: envMap["KVITBIT_BANK_MAIL_DOMAIN"],
+  webhookSecret: envMap["KVITBIT_BANK_MAIL_WEBHOOK_SECRET"],
+});
+
+export const BANK_MAIL_ENV_VARS = [
+  "KVITBIT_BANK_MAIL_DOMAIN",
+  "KVITBIT_BANK_MAIL_WEBHOOK_SECRET",
+] as const;
+
 export const EDGE_PROVIDERS = ["gcp", "cloudflare"] as const;
 
 export type ResolvedEdgeConfig =
@@ -1052,6 +1118,7 @@ export interface ValidatedRuntimeEnv {
   readonly botProtection: ResolvedBotProtectionConfig | undefined;
   readonly push: ResolvedPushConfig;
   readonly webhook: ResolvedWebhookConfig;
+  readonly bankMail: ResolvedBankMailConfig;
 }
 
 const FORBIDDEN_OPT_OUT_PATTERN = /^KVITBIT_(?:PREVIEW_)?DISABLE_/;
@@ -1190,6 +1257,15 @@ const validateServerRuntimeEnvImpl = (
   const webhook = resolveWebhookConfig(env, webhookConfigFromEnv(envMap));
   if (!webhook.ok) return webhook;
 
+  const bankMail = resolveBankMailConfig(
+    {
+      domain: envMap["KVITBIT_BANK_MAIL_DOMAIN"],
+      webhookSecret: envMap["KVITBIT_BANK_MAIL_WEBHOOK_SECRET"],
+    },
+    workload,
+  );
+  if (!bankMail.ok) return bankMail;
+
   const edge = resolveEdgeConfig(
     env,
     {
@@ -1210,6 +1286,7 @@ const validateServerRuntimeEnvImpl = (
     botProtection: botProtection.value,
     push: push.value,
     webhook: webhook.value,
+    bankMail: bankMail.value,
   });
 };
 
@@ -1615,6 +1692,9 @@ export const loadBootRuntimeConfig = (
       envMap[key] = yield* optionalEnvString(key);
     }
     for (const key of WEBHOOK_ENV_VARS) {
+      envMap[key] = yield* optionalEnvString(key);
+    }
+    for (const key of BANK_MAIL_ENV_VARS) {
       envMap[key] = yield* optionalEnvString(key);
     }
     for (const [key, value] of dynamicKvitbitEntries) {

@@ -62,6 +62,11 @@ const secretsPlainEnv = (config: KvitbitStackConfig): ReadonlyArray<PlainEnvVar>
     ? []
     : [{ name: "KVITBIT_SECRETS_ACTIVE_KID", value: config.secretsActiveKid }];
 
+const bankMailPlainEnv = (config: KvitbitStackConfig): ReadonlyArray<PlainEnvVar> =>
+  config.bankMailDomain === undefined
+    ? []
+    : [{ name: "KVITBIT_BANK_MAIL_DOMAIN", value: config.bankMailDomain }];
+
 const posthogPlainEnv = (config: KvitbitStackConfig): ReadonlyArray<PlainEnvVar> =>
   config.posthogKey === undefined
     ? []
@@ -134,6 +139,7 @@ export const serverPlainEnv = ({
     { name: "KVITBIT_MOBILE_STORAGE_DIR", value: KVITBIT_IMAGE_PATHS.mobileStorageDir },
     ...posthogPlainEnv(config),
     ...secretsPlainEnv(config),
+    ...bankMailPlainEnv(config),
     ...pushPlainEnv(config),
     ...webhookPlainEnv(config),
     ...optionalServerPlainEnv(config),
@@ -179,6 +185,7 @@ export const runnerPlainEnv = ({
     { name: "KVITBIT_SHARE_KEY_VERSION", value: String(config.shareKeyVersion) },
     ...posthogPlainEnv(config),
     ...secretsPlainEnv(config),
+    ...bankMailPlainEnv(config),
     ...pushPlainEnv(config),
     ...webhookPlainEnv(config),
   ];

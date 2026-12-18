@@ -7,7 +7,7 @@ export { type ParsedFragment, parseFakturoidXml } from "./fakturoidXml";
 export { parseIsdocXml } from "./isdoc";
 export { parsePohodaXml } from "./pohodaXml";
 export {
-  type ImportScopeShape,
+  type ImportScopeRequirements,
   importExecuteRequirements,
   importInspectRequirements,
 } from "./requirements";

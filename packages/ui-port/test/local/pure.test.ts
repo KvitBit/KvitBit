@@ -324,4 +324,52 @@ describe("touchedAggregates (fail closed)", () => {
     });
     expect(touched.aggregates).toEqual(["workspace", "contact:c-1"]);
   });
+
+  test("bankMovements.allocate guards every target Document and Expense in payload.allocations", () => {
+    const touched = touchedAggregates({
+      group: "bankMovements",
+      endpoint: "allocate",
+      method: "POST",
+      request: {
+        params: { workspaceId: WS, movementId: "m-1" },
+        payload: {
+          allocations: [
+            {
+              target: { document: "d-1" },
+              amount: { amount: BigDecimal.fromNumberUnsafe(100), currency: "CZK" },
+            },
+            {
+              target: { expense: "e-2" },
+              amount: { amount: BigDecimal.fromNumberUnsafe(50), currency: "CZK" },
+            },
+          ],
+        },
+      },
+    });
+    expect(touched).toEqual({
+      workspaceId: WS,
+      aggregates: ["workspace", "document:d-1", "expense:e-2"],
+    });
+  });
+
+  test("bankMovements feed reads touch nothing; feed and movement writes guard workspace", () => {
+    const req = { params: { workspaceId: WS } };
+    for (const endpoint of ["listFeeds", "getFeed", "listInboundLogs"]) {
+      expect(
+        touchedAggregates({ group: "bankMovements", endpoint, method: "GET", request: req })
+          .aggregates,
+      ).toEqual([]);
+    }
+    for (const [endpoint, method] of [
+      ["updateFeed", "PATCH"],
+      ["rotateFeed", "POST"],
+      ["ignore", "POST"],
+      ["ignoreRemainder", "POST"],
+      ["reopen", "POST"],
+    ] as const) {
+      expect(
+        touchedAggregates({ group: "bankMovements", endpoint, method, request: req }).aggregates,
+      ).toEqual(["workspace"]);
+    }
+  });
 });

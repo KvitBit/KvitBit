@@ -174,6 +174,17 @@ payments record POST {ws}/payments 201 I
 payments remove POST {ws}/payments/:paymentId/remove 204 -
 payments listForDocument GET {ws}/documents/:documentId/payments 200 -
 payments listForExpense GET {ws}/expenses/:expenseId/payments 200 -
+bankMovements listFeeds GET {ws}/bank-mail/feeds 200 -
+bankMovements getFeed GET {ws}/bank-mail/feeds/:bankAccountId 200 -
+bankMovements updateFeed PATCH {ws}/bank-mail/feeds/:bankAccountId 200 -
+bankMovements rotateFeed POST {ws}/bank-mail/feeds/:bankAccountId/rotate 200 -
+bankMovements listInboundLogs GET {ws}/bank-mail/feeds/:bankAccountId/logs 200 -
+bankMovements list GET {ws}/bank-movements 200 -
+bankMovements get GET {ws}/bank-movements/:movementId 200 E
+bankMovements allocate POST {ws}/bank-movements/:movementId/allocate 200 IME
+bankMovements ignore POST {ws}/bank-movements/:movementId/ignore 200 ME
+bankMovements ignoreRemainder POST {ws}/bank-movements/:movementId/ignore-remainder 200 ME
+bankMovements reopen POST {ws}/bank-movements/:movementId/reopen 200 ME
 expenses list GET {ws}/expenses 200 -
 expenses record POST {ws}/expenses 201 IE
 expenses get GET {ws}/expenses/:expenseId 200 E
@@ -308,10 +319,10 @@ const hasError = (r: Reflected, status: number, sample: ErrorSample): boolean =>
   Arr.some(r.errors.get(status) ?? [], (schema) => Schema.is(schema)(sample));
 
 describe("Api definition integrity", () => {
-  test("has exactly the spec's 30 groups and 166 endpoints", () => {
-    expect(new Set(Arr.map(reflected, (r) => r.group)).size).toBe(30);
-    expect(reflected.length).toBe(166);
-    expect(spec.length).toBe(166);
+  test("has exactly the spec's 31 groups and 177 endpoints", () => {
+    expect(new Set(Arr.map(reflected, (r) => r.group)).size).toBe(31);
+    expect(reflected.length).toBe(177);
+    expect(spec.length).toBe(177);
   });
 
   test.each(Arr.map(spec, (row) => [`${row.group}.${row.name}`, row] as const))(
@@ -401,19 +412,29 @@ describe("Api definition integrity", () => {
       ["apiKeys", [schema, auth, guard, session, member]],
       ["connectedApps", [schema, auth, guard, session, member]],
     ]);
+    const expectedMiddlewareFor = (r: { readonly group: string; readonly name: string }) => {
+      if (r.group === "invitations") {
+        return r.name === "accept" ? [schema, auth, guard, session] : [schema];
+      }
+      if (r.group === "cliAuth") {
+        if (r.name === "getSession" || r.name === "decide") return [schema, auth, guard, session];
+        if (r.name === "whoami") return [schema, auth, guard];
+        return [schema];
+      }
+      if (
+        r.group === "bankMovements" &&
+        (r.name === "listFeeds" ||
+          r.name === "getFeed" ||
+          r.name === "updateFeed" ||
+          r.name === "rotateFeed" ||
+          r.name === "listInboundLogs")
+      ) {
+        return [schema, auth, guard, session, member];
+      }
+      return expectations.get(r.group) ?? [schema, auth, guard, member];
+    };
     for (const r of reflected) {
-      const expected =
-        r.group === "invitations"
-          ? r.name === "accept"
-            ? [schema, auth, guard, session]
-            : [schema]
-          : r.group === "cliAuth"
-            ? r.name === "getSession" || r.name === "decide"
-              ? [schema, auth, guard, session]
-              : r.name === "whoami"
-                ? [schema, auth, guard]
-                : [schema]
-            : (expectations.get(r.group) ?? [schema, auth, guard, member]);
+      const expected = expectedMiddlewareFor(r);
       const fresh =
         (r.group === "workspace" && r.name === "close") ||
         (r.group === "team" && r.name === "transferOwnership");
@@ -634,6 +655,17 @@ payments.record Payments.record NotFound,Forbidden,Invalid,Conflict,Unavailable
 payments.remove Payments.remove NotFound,Conflict,Invalid,Unavailable,Forbidden
 payments.listForDocument Payments.listFor NotFound,Unavailable,Forbidden
 payments.listForExpense Payments.listFor NotFound,Unavailable,Forbidden
+bankMovements.listFeeds BankMovements.listFeeds Unavailable,Forbidden
+bankMovements.getFeed BankMovements.getFeed NotFound,Unavailable,Forbidden
+bankMovements.updateFeed BankMovements.updateFeed NotFound,Invalid,Conflict,Unavailable,Forbidden
+bankMovements.rotateFeed BankMovements.rotateFeed NotFound,Invalid,Conflict,Unavailable,Forbidden
+bankMovements.listInboundLogs BankMovements.listInboundLogs NotFound,Invalid,Unavailable,Forbidden
+bankMovements.list BankMovements.list Invalid,Unavailable,Forbidden
+bankMovements.get BankMovements.get NotFound,Unavailable,Forbidden
+bankMovements.allocate BankMovements.allocate NotFound,Forbidden,Invalid,Conflict,Unavailable
+bankMovements.ignore BankMovements.ignore NotFound,Invalid,Conflict,Unavailable,Forbidden
+bankMovements.ignoreRemainder BankMovements.ignoreRemainder NotFound,Invalid,Conflict,Unavailable,Forbidden
+bankMovements.reopen BankMovements.reopen NotFound,Invalid,Conflict,Unavailable,Forbidden
 expenses.list Expenses.list Invalid,Unavailable,Forbidden
 expenses.record Expenses.record Invalid,NotFound,Conflict,Unavailable,Forbidden
 expenses.get Expenses.get NotFound,Unavailable,Forbidden

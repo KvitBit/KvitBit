@@ -67,6 +67,7 @@ import {
 } from "../../../../infra/alchemy/src/env";
 import { BotProtectionLive } from "../../src/app";
 import {
+  BANK_MAIL_ENV_VARS,
   BLOB_DRIVERS,
   BOT_PROTECTION_MODES,
   composeRuntimeEnvLayers,
@@ -85,6 +86,7 @@ import {
   PUSH_MODES,
   RESOLVED_BOT_PROTECTION_MODES,
   RESOLVED_EMAIL_MODES,
+  resolveBankMailConfig,
   resolveBotProtectionConfig,
   resolveKvitbitEnv,
   resolvePushConfig,
@@ -351,9 +353,13 @@ describe("verify-deploy-config: finite domain size guards", () => {
       "bootstrap_turbo_cache_secret",
       "bootstrap_mobile_signing_key_secret",
     ]);
-    expect(SECRET_FLAG_ENV_VARS.length).toBe(7);
+    expect(SECRET_FLAG_ENV_VARS.length).toBe(8);
     expect(REQUIRED_GCP_VARS.length).toBe(7);
     expect(FORBIDDEN_OPT_OUT_ENV_VARS.length).toBe(9);
+    expect(BANK_MAIL_ENV_VARS).toEqual([
+      "KVITBIT_BANK_MAIL_DOMAIN",
+      "KVITBIT_BANK_MAIL_WEBHOOK_SECRET",
+    ]);
     expect(PUSH_MODES).toEqual([
       "disabled",
       "console",
@@ -380,16 +386,14 @@ describe("verify-deploy-config: apps/server runtime contract", () => {
       for (const nodeEnv of inputs) {
         checked++;
         const actual = resolveKvitbitEnv({ kvitbitEnv, nodeEnv });
-        const expected: KvitbitEnv | undefined =
-          kvitbitEnv !== undefined
-            ? Schema.is(Schema.Literals(SPEC_ENVS))(kvitbitEnv)
-              ? kvitbitEnv
-              : undefined
-            : nodeEnv !== undefined
-              ? Schema.is(Schema.Literals(SPEC_ENVS))(nodeEnv)
-                ? nodeEnv
-                : undefined
-              : "development";
+        let expected: KvitbitEnv | undefined;
+        if (kvitbitEnv !== undefined) {
+          expected = Schema.is(Schema.Literals(SPEC_ENVS))(kvitbitEnv) ? kvitbitEnv : undefined;
+        } else if (nodeEnv !== undefined) {
+          expected = Schema.is(Schema.Literals(SPEC_ENVS))(nodeEnv) ? nodeEnv : undefined;
+        } else {
+          expected = "development";
+        }
 
         expect(actual.ok, `KVITBIT_ENV=${kvitbitEnv} NODE_ENV=${nodeEnv}`).toBe(
           expected !== undefined,
@@ -486,6 +490,12 @@ describe("verify-deploy-config: apps/server runtime contract", () => {
                 for (const blobDriver of blobDrivers) {
                   for (const blobBucket of blobBuckets) {
                     total++;
+                    let smtpUrl: string | undefined;
+                    if (secrets === "smtp_valid" || secrets === "both_valid") {
+                      smtpUrl = "smtps://user:pass@smtp.example.cz:465";
+                    } else if (secrets === "smtp_invalid" || secrets === "both_smtp_invalid") {
+                      smtpUrl = "http://not-smtp.example.cz";
+                    }
                     const envMap = {
                       KVITBIT_ENV: envSpec.kvitbitEnv,
                       NODE_ENV: envSpec.nodeEnv,
@@ -501,12 +511,7 @@ describe("verify-deploy-config: apps/server runtime contract", () => {
                         secrets === "both_smtp_invalid"
                           ? "re_synthetic_key"
                           : undefined,
-                      KVITBIT_SMTP_URL:
-                        secrets === "smtp_valid" || secrets === "both_valid"
-                          ? "smtps://user:pass@smtp.example.cz:465"
-                          : secrets === "smtp_invalid" || secrets === "both_smtp_invalid"
-                            ? "http://not-smtp.example.cz"
-                            : undefined,
+                      KVITBIT_SMTP_URL: smtpUrl,
                       KVITBIT_BLOB_DRIVER: blobDriver === "absent" ? undefined : blobDriver,
                       KVITBIT_BLOB_BUCKET:
                         blobBucket === "present" ? "kvitbit-prod-blobs-prod" : undefined,
@@ -733,8 +738,9 @@ describe("verify-deploy-config: apps/server runtime contract", () => {
                 ),
               )
             : undefined;
+          const challengeTag = expected.ok ? "Success" : "Failure";
           expect(challenge?._tag, `BotProtectionLive ${env} ${mode} ${keyCase}`).toBe(
-            !testChallenge ? undefined : expected.ok ? "Success" : "Failure",
+            testChallenge ? challengeTag : undefined,
           );
           expect(
             challenge?._tag === "Success" ? challenge.success.parameters.algorithm : undefined,
@@ -2727,7 +2733,7 @@ describe("verify-deploy-config: deploy.yml preflight & 3-layer soundness", () =>
       }).ok,
     ).toBe(false);
 
-    // Boolean normalization for all 7 flags across all 12 test tokens = 84 checks.
+    // Boolean normalization for all 8 flags across all 12 test tokens = 96 checks.
     const boolTokens: ReadonlyArray<readonly [string, boolean | "invalid"]> = [
       ["", false],
       ["false", false],
@@ -2750,6 +2756,10 @@ describe("verify-deploy-config: deploy.yml preflight & 3-layer soundness", () =>
           ...validNormal,
           BOOTSTRAP_FOUNDATION: "true",
           KVITBIT_SECRETS_ACTIVE_KID: "k1",
+          KVITBIT_BANK_MAIL_DOMAIN:
+            flag === "KVITBIT_ENABLE_BANK_MAIL_WEBHOOK_SECRET" && expected === true
+              ? "kvitbit.com"
+              : undefined,
           [flag]: raw,
         });
         expect(res.ok, `${flag}=${raw}`).toBe(expected !== "invalid");
@@ -2758,7 +2768,7 @@ describe("verify-deploy-config: deploy.yml preflight & 3-layer soundness", () =>
         );
       }
     }
-    expect(boolChecks).toBe(84);
+    expect(boolChecks).toBe(96);
 
     // An enabled keyring needs its active kid in bootstrap modes too, as the Alchemy check demands.
     const bootstrapNoKid = validateDeployPreflight({
@@ -3234,8 +3244,9 @@ describe("verify-deploy-config: webhook configuration", () => {
             secretKey: vars["KVITBIT_WEBHOOK_SECRET_ENCRYPTION_KEY"],
           });
           expect(direct.ok, `resolveWebhookConfig ${label}`).toBe(expected);
+          const resolvedMode = mode === "absent" ? "disabled" : mode;
           expect<string | undefined>(direct.ok ? direct.value.mode : undefined, label).toBe(
-            expected ? (mode === "absent" ? "disabled" : mode) : undefined,
+            expected ? resolvedMode : undefined,
           );
           for (const workload of SERVER_WORKLOADS) {
             const res = validateServerRuntimeEnv({ KVITBIT_ENV: env, ...BASE, ...vars }, workload);
@@ -3450,22 +3461,16 @@ describe("verify-deploy-config: runtime edge origin trust", () => {
               workload === "server" &&
               mode === "cloudflare" &&
               secret !== secrets[2];
-            const expectedField =
-              mode === "unknown"
-                ? "KVITBIT_EDGE_PROVIDER"
-                : missing
-                  ? "KVITBIT_EDGE_ORIGIN_SECRET"
-                  : undefined;
+            let expectedField: string | undefined;
+            if (mode === "unknown") expectedField = "KVITBIT_EDGE_PROVIDER";
+            else if (missing) expectedField = "KVITBIT_EDGE_ORIGIN_SECRET";
             const label = `${env}/${workload}/${mode}/secret=${secret === secrets[2]}`;
             const pure = validateServerRuntimeEnv(variables, workload);
             expect(pure.ok ? undefined : pure.error.field, label).toBe(expectedField);
             const edge = pure.ok ? pure.value.edge : undefined;
+            const resolvedProvider = mode === "cloudflare" ? "cloudflare" : "gcp";
             expect(edge?.provider, label).toBe(
-              expectedField === undefined
-                ? mode === "cloudflare"
-                  ? "cloudflare"
-                  : "gcp"
-                : undefined,
+              expectedField === undefined ? resolvedProvider : undefined,
             );
             expect(edge?.provider === "cloudflare" && edge.originSecret !== undefined, label).toBe(
               mode === "cloudflare" && workload === "server" && secret === secrets[2],
@@ -3492,5 +3497,320 @@ describe("verify-deploy-config: runtime edge origin trust", () => {
       }
     }
     expect(checked).toBe(150);
+  });
+});
+
+// -----------------------------------------------------------------------------
+// 7. Bank mail feed (ADR-0015): optional domain + server-only webhook secret
+
+describe("verify-deploy-config: bank mail configuration", () => {
+  type BankMailDomainCase =
+    | "absent"
+    | "whitespace"
+    | "valid_lower"
+    | "valid_upper"
+    | "invalid_single_label"
+    | "invalid_trailing_dot"
+    | "invalid_chars"
+    | "invalid_leading_hyphen";
+  type BankMailSecretCase = "absent" | "whitespace" | "present";
+
+  const DOMAIN_VALUES: Readonly<Record<BankMailDomainCase, string | undefined>> = {
+    absent: undefined,
+    whitespace: "   ",
+    valid_lower: "kvitbit.com",
+    valid_upper: "  Bank.Kvitbit.COM  ",
+    invalid_single_label: "localhost",
+    invalid_trailing_dot: "kvitbit.com.",
+    invalid_chars: "bank_mail.kvitbit.com",
+    invalid_leading_hyphen: "-bad.kvitbit.com",
+  };
+  const DOMAIN_CASES = [
+    "absent",
+    "whitespace",
+    "valid_lower",
+    "valid_upper",
+    "invalid_single_label",
+    "invalid_trailing_dot",
+    "invalid_chars",
+    "invalid_leading_hyphen",
+  ] as const satisfies ReadonlyArray<BankMailDomainCase>;
+  const SECRET_VALUES: Readonly<Record<BankMailSecretCase, string | undefined>> = {
+    absent: undefined,
+    whitespace: "   ",
+    present: "whsec-bank-mail-synthetic-32-bytes",
+  };
+  const SECRET_CASES = [
+    "absent",
+    "whitespace",
+    "present",
+  ] as const satisfies ReadonlyArray<BankMailSecretCase>;
+
+  const specBankMail = (
+    workload: "server" | "worker",
+    domainCase: BankMailDomainCase,
+    secretCase: BankMailSecretCase,
+  ):
+    | { readonly ok: false; readonly field: string }
+    | {
+        readonly ok: true;
+        readonly enabled: false;
+        readonly domain: undefined;
+        readonly hasSecret: false;
+      }
+    | {
+        readonly ok: true;
+        readonly enabled: true;
+        readonly domain: string;
+        readonly hasSecret: boolean;
+      } => {
+    const hasDomain = domainCase !== "absent" && domainCase !== "whitespace";
+    const hasSecret = secretCase === "present";
+    if (!(hasDomain || hasSecret)) {
+      return { ok: true, enabled: false, domain: undefined, hasSecret: false };
+    }
+    if (!hasDomain) {
+      return { ok: false, field: "KVITBIT_BANK_MAIL_DOMAIN" };
+    }
+    if (domainCase !== "valid_lower" && domainCase !== "valid_upper") {
+      return { ok: false, field: "KVITBIT_BANK_MAIL_DOMAIN" };
+    }
+    const domain = domainCase === "valid_lower" ? "kvitbit.com" : "bank.kvitbit.com";
+    if (workload === "worker") {
+      return { ok: true, enabled: true, domain, hasSecret: false };
+    }
+    if (!hasSecret) {
+      return { ok: false, field: "KVITBIT_BANK_MAIL_WEBHOOK_SECRET" };
+    }
+    return { ok: true, enabled: true, domain, hasSecret: true };
+  };
+
+  const BASE = {
+    DATABASE_URL: "postgres://a/b",
+    BETTER_AUTH_SECRET: "secret",
+    ALTCHA_HMAC_KEY: "synthetic-altcha-hmac-key",
+    APP_ORIGIN: "https://kvitbit.com",
+    EMAIL_FROM: "Kvitbit <noreply@kvitbit.cz>",
+    RESEND_API_KEY: "re_key",
+    KVITBIT_BLOB_DRIVER: "gcs",
+    KVITBIT_BLOB_BUCKET: "kvitbit-blobs",
+  } satisfies Record<string, string>;
+
+  test("resolveBankMailConfig, validateServerRuntimeEnv, and live loadBootRuntimeConfig match oracle across all 240 states", async () => {
+    let checked = 0;
+    for (const env of KVITBIT_ENVS) {
+      for (const workload of SERVER_WORKLOADS) {
+        for (const domainCase of DOMAIN_CASES) {
+          for (const secretCase of SECRET_CASES) {
+            checked++;
+            const domain = DOMAIN_VALUES[domainCase];
+            const webhookSecret = SECRET_VALUES[secretCase];
+            const expected = specBankMail(workload, domainCase, secretCase);
+            const label = `${env}/${workload}/domain=${domainCase}/secret=${secretCase}`;
+
+            const direct = resolveBankMailConfig({ domain, webhookSecret }, workload);
+            expect(direct.ok, `resolveBankMailConfig ${label}`).toBe(expected.ok);
+            expect(direct.ok ? undefined : direct.error.field, label).toBe(
+              expected.ok ? undefined : expected.field,
+            );
+            expect(direct.ok ? direct.value.enabled : undefined, label).toBe(
+              expected.ok ? expected.enabled : undefined,
+            );
+            expect(direct.ok && direct.value.enabled ? direct.value.domain : undefined, label).toBe(
+              expected.ok ? expected.domain : undefined,
+            );
+            expect(
+              direct.ok && direct.value.enabled ? direct.value.webhookSecret !== undefined : false,
+              label,
+            ).toBe(expected.ok && expected.hasSecret);
+
+            const variables = {
+              ...BASE,
+              KVITBIT_ENV: env,
+              KVITBIT_BANK_MAIL_DOMAIN: domain,
+              KVITBIT_BANK_MAIL_WEBHOOK_SECRET: webhookSecret,
+            };
+            const runtime = validateServerRuntimeEnv(variables, workload);
+            expect(runtime.ok, `validateServerRuntimeEnv ${label}`).toBe(expected.ok);
+            expect(runtime.ok ? undefined : runtime.error.field, label).toBe(
+              expected.ok ? undefined : expected.field,
+            );
+
+            const live = await Effect.runPromise(
+              loadBootRuntimeConfig(workload).pipe(
+                Effect.provide(
+                  ConfigProvider.layer(
+                    ConfigProvider.fromEnv({
+                      env: EffectRecord.filter(variables, (value) => value !== undefined),
+                    }),
+                  ),
+                ),
+                Effect.result,
+              ),
+            );
+            expect(live._tag, `loadBootRuntimeConfig ${label}`).toBe(
+              expected.ok ? "Success" : "Failure",
+            );
+            expect(Result.isFailure(live) ? String(live.failure) : "", label).toContain(
+              expected.ok ? "" : `Invalid runtime config (${expected.field}):`,
+            );
+          }
+        }
+      }
+    }
+    expect(checked).toBe(240);
+  });
+
+  test("unset bank mail is disabled across every environment and workload", () => {
+    for (const env of KVITBIT_ENVS) {
+      for (const workload of SERVER_WORKLOADS) {
+        const res = validateServerRuntimeEnv({ KVITBIT_ENV: env, ...BASE }, workload);
+        expect(res.ok && res.value.bankMail.enabled, `${env}/${workload}`).toBe(false);
+      }
+    }
+  });
+
+  test("deploy preflight and Alchemy bank-mail wiring preserve 3-layer soundness across all 56 states", async () => {
+    const preflightDomains = [
+      ["absent", undefined],
+      ["whitespace", "   "],
+      ["valid_lower", "kvitbit.com"],
+      ["valid_upper", "Bank.Kvitbit.COM"],
+      ["invalid_single_label", "localhost"],
+      ["invalid_trailing_dot", "kvitbit.com."],
+      ["invalid_numeric_tld", "bank.123"],
+    ] as const;
+    const secretFlags = ["absent", "false", "true", "invalid_bool"] as const;
+    const deployModes = ["normal", "bootstrap_foundation"] as const;
+
+    const basePreflight = {
+      KVITBIT_STAGE: "prod",
+      GCP_PROJECT_ID: "kvitbit-prod",
+      GCP_PROJECT_NUMBER: "449188423567",
+      GCP_REGION: "europe-west3",
+      GCP_ZONE: "europe-west3-a",
+      GCP_WORKLOAD_IDENTITY_PROVIDER:
+        "projects/449188423567/locations/global/workloadIdentityPools/gh/providers/gh",
+      GCP_DEPLOYER_SERVICE_ACCOUNT: "deployer@kvitbit-prod.iam.gserviceaccount.com",
+      ALCHEMY_STATE_BUCKET: "alchemy-state-kvitbit-prod",
+      APP_ORIGIN: "https://kvitbit.com",
+      EMAIL_FROM: "Kvitbit <noreply@kvitbit.cz>",
+      KVITBIT_EDGE_DOMAINS: "kvitbit.com",
+      KVITBIT_EMAIL_MODE: "resend",
+      KVITBIT_BLOB_DRIVER: "gcs",
+      KVITBIT_BOT_PROTECTION_MODE: "altcha",
+      KVITBIT_ENABLE_RESEND_SECRET: "true",
+      KVITBIT_ENABLE_ALTCHA_HMAC_KEY_SECRET: "true",
+    } satisfies Record<string, string>;
+
+    let checked = 0;
+    for (const deployMode of deployModes) {
+      for (const [domainLabel, domainValue] of preflightDomains) {
+        for (const secretFlag of secretFlags) {
+          checked++;
+          const label = `${deployMode}/domain=${domainLabel}/secretFlag=${secretFlag}`;
+          const hasDomain = domainLabel !== "absent" && domainLabel !== "whitespace";
+          const domainValid = domainLabel === "valid_lower" || domainLabel === "valid_upper";
+          const secretEnabled = secretFlag === "true";
+
+          let expectedField: string | undefined;
+          if (secretFlag === "invalid_bool") {
+            expectedField = "KVITBIT_ENABLE_BANK_MAIL_WEBHOOK_SECRET";
+          } else if (hasDomain || secretEnabled) {
+            if (!hasDomain || !domainValid) expectedField = "KVITBIT_BANK_MAIL_DOMAIN";
+            else if (!secretEnabled) expectedField = "KVITBIT_ENABLE_BANK_MAIL_WEBHOOK_SECRET";
+          }
+
+          let bankMailSecretFlag: string | undefined;
+          if (secretFlag === "invalid_bool") bankMailSecretFlag = "maybe";
+          else if (secretFlag !== "absent") bankMailSecretFlag = secretFlag;
+          const preflight = validateDeployPreflight({
+            ...basePreflight,
+            BOOTSTRAP_FOUNDATION: deployMode === "bootstrap_foundation" ? "true" : "false",
+            KVITBIT_BANK_MAIL_DOMAIN: domainValue,
+            KVITBIT_ENABLE_BANK_MAIL_WEBHOOK_SECRET: bankMailSecretFlag,
+          });
+          expect(preflight.ok, `preflight ${label}`).toBe(expectedField === undefined);
+          expect(preflight.ok ? undefined : preflight.field, `preflight field ${label}`).toBe(
+            expectedField,
+          );
+          if (!(preflight.ok && deployMode === "normal")) continue;
+
+          const loaded = await Effect.runPromise(
+            loadStackConfig.pipe(
+              Effect.provide(
+                makeStackEnvLayer({
+                  KVITBIT_STAGE: "prod",
+                  KVITBIT_GCP_PROJECT_ID: "kvitbit-prod",
+                  KVITBIT_GCP_PROJECT_NUMBER: "449188423567",
+                  KVITBIT_GCP_REGION: "europe-west3",
+                  KVITBIT_GCP_ZONE: "europe-west3-a",
+                  KVITBIT_ALCHEMY_STATE_BUCKET: "alchemy-state-kvitbit-prod",
+                  KVITBIT_IMAGE_DIGEST: SAMPLE_DIGEST,
+                  KVITBIT_APP_ORIGIN: "https://kvitbit.com",
+                  KVITBIT_EMAIL_MODE: "resend",
+                  KVITBIT_EMAIL_FROM: "Kvitbit <noreply@kvitbit.cz>",
+                  KVITBIT_BLOB_DRIVER: "gcs",
+                  KVITBIT_BOT_PROTECTION_MODE: "altcha",
+                  KVITBIT_EDGE_DOMAINS: "kvitbit.com",
+                  KVITBIT_ENABLE_RESEND_SECRET: "true",
+                  KVITBIT_ENABLE_ALTCHA_HMAC_KEY_SECRET: "true",
+                  KVITBIT_BANK_MAIL_DOMAIN: domainValue,
+                  KVITBIT_ENABLE_BANK_MAIL_WEBHOOK_SECRET:
+                    secretFlag === "absent" ? undefined : secretFlag,
+                }),
+              ),
+            ),
+          );
+
+          const serverSecrets = serverSecretEnv(loaded);
+          const serverEnv = EffectRecord.fromEntries([
+            ...Arr.map(
+              serverPlainEnv({
+                config: loaded,
+                buckets: {
+                  blobsBucket: loaded.blobsBucket,
+                  mobileAssetsBucket: loaded.mobileAssetsBucket,
+                },
+              }),
+              (v) => [v.name, v.value] as const,
+            ),
+            ...Arr.map(serverSecrets, (v) => [v.name, materializeSecretValue(v.name)] as const),
+          ]);
+          const serverRes = validateServerRuntimeEnv(serverEnv, "server");
+          expect(serverRes.ok, `cross-layer server ${label}`).toBe(true);
+          expect(serverRes.ok ? serverRes.value.bankMail.enabled : undefined, label).toBe(
+            secretEnabled,
+          );
+          expect(
+            Arr.some(serverSecrets, (s) => s.name === "KVITBIT_BANK_MAIL_WEBHOOK_SECRET"),
+            `server secret presence ${label}`,
+          ).toBe(secretEnabled);
+
+          const runnerCfg = buildRunnerWorkerConfig({ config: loaded });
+          expect(
+            Arr.some(
+              runnerCfg.secrets,
+              (s) => s.environmentVariable === "KVITBIT_BANK_MAIL_WEBHOOK_SECRET",
+            ),
+            `worker must never receive bank-mail webhook secret (${label})`,
+          ).toBe(false);
+          const runnerEnv = EffectRecord.fromEntries([
+            ...Arr.map(runnerCfg.plainEnv, (v) => [v.name, v.value] as const),
+            ...Arr.map(
+              runnerCfg.secrets,
+              (v) =>
+                [v.environmentVariable, materializeSecretValue(v.environmentVariable)] as const,
+            ),
+          ]);
+          const workerRes = validateServerRuntimeEnv(runnerEnv, "worker");
+          expect(workerRes.ok, `cross-layer worker ${label}`).toBe(true);
+          expect(workerRes.ok ? workerRes.value.bankMail.enabled : undefined, label).toBe(
+            secretEnabled,
+          );
+        }
+      }
+    }
+    expect(checked).toBe(56);
   });
 });

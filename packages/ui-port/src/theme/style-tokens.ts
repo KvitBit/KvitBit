@@ -160,10 +160,8 @@ export const FONT_FALLBACKS: Readonly<Record<ThemeStyle, Readonly<Record<FontRol
 export const familyOf: {
   (font: FontRole): (tokens: StyleTokens) => string;
   (tokens: StyleTokens, font: FontRole): string;
-} = Fn.dual(2, (tokens: StyleTokens, font: FontRole): string =>
-  font === "display"
-    ? tokens.font.display.family
-    : font === "body"
-      ? tokens.font.body.family
-      : tokens.font.mono.family,
-);
+} = Fn.dual(2, (tokens: StyleTokens, font: FontRole): string => {
+  if (font === "display") return tokens.font.display.family;
+  if (font === "body") return tokens.font.body.family;
+  return tokens.font.mono.family;
+});

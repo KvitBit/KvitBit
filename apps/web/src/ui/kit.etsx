@@ -638,7 +638,7 @@ export const CardActions = ({
 
 export function Page<R = never>({ children }: { readonly children?: Children<R> }): Markup<R> {
   return (
-    <div class="@container mx-auto flex w-full max-w-7xl flex-col gap-5 px-4 pt-4 pb-8 @[768px]:px-7 @[768px]:pt-6 @[768px]:pb-12">
+    <div class="@container mx-auto flex w-full max-w-7xl flex-col gap-5 px-4 pt-4 pb-8 @3xl:px-7 @3xl:pt-6 @3xl:pb-12">
       {children}
     </div>
   );
@@ -798,6 +798,12 @@ export const SkeletonTable = ({
   );
 };
 
+const SKELETON_RADIUS_CLASS = {
+  default: "",
+  control: "rounded-control",
+  panel: "rounded-panel",
+} as const;
+
 export const Skeleton = ({
   width = "100%",
   height = "1em",
@@ -810,11 +816,7 @@ export const Skeleton = ({
   readonly class?: string | undefined;
 }): Markup => (
   <span
-    class={cn(
-      "kb-skeleton block",
-      radius === "control" ? "rounded-control" : radius === "panel" ? "rounded-panel" : "",
-      skeletonClass,
-    )}
+    class={cn("kb-skeleton block", SKELETON_RADIUS_CLASS[radius], skeletonClass)}
     style={{ width, height }}
     aria-hidden={String(true)}
   >
@@ -1074,9 +1076,9 @@ export const Kpi = (o: {
       <span class="text-xs text-on-surface-variant">{o.label}</span>
       <span
         class={cn(
-          "font-display text-base leading-6 break-words @[180px]:text-xl @[180px]:leading-7",
+          "font-display text-base leading-6 break-words @card-compact:text-xl @card-compact:leading-7",
           ui.num,
-          "whitespace-normal @[180px]:whitespace-nowrap",
+          "whitespace-normal @card-compact:whitespace-nowrap",
         )}
       >
         {o.value}
@@ -1199,9 +1201,51 @@ export const Mono = ({ value }: { readonly value: string }): Markup => (
   <span class={ui.mono}>{value}</span>
 );
 
+/**
+ * Compact ⓘ toggletip backed by native Popover API (`popover="auto"`) and CSS Anchor Positioning
+ * (`.kb-infotip`). Keeps explainers off the main layout while remaining keyboard and touch friendly.
+ */
+export const InfoTip = ({
+  id,
+  label,
+  text,
+}: {
+  readonly id: string;
+  readonly label: string;
+  readonly text: string;
+}): Markup => (
+  <span class="inline-flex items-center">
+    <button
+      type="button"
+      class="inline-flex size-4.5 flex-none cursor-pointer items-center justify-center rounded-full border border-outline-variant bg-transparent text-xs leading-none font-semibold text-on-surface-variant transition-colors duration-150 hover:border-primary hover:text-primary"
+      aria-label={label}
+      title={text}
+      {...{ popovertarget: id }}
+    >
+      i
+    </button>
+    <div id={id} class="kb-infotip" role="tooltip" {...{ popover: "auto" }}>
+      {text}
+    </div>
+  </span>
+);
+
 export const Amount = ({ value }: { readonly value: string }): Markup => (
   <span class={ui.num}>{value}</span>
 );
+
+const inputToneClass = (tone: "default" | "mono" | "num" | "monoNum"): string => {
+  switch (tone) {
+    case "mono":
+      return ui.mono;
+    case "num":
+      return ui.num;
+    case "monoNum":
+      return cn(ui.mono, "tabular-nums");
+    default:
+      return "";
+  }
+};
 
 export const Input = ({
   tone = "default",
@@ -1227,17 +1271,7 @@ export const Input = ({
   readonly step?: string | undefined;
 }): Markup => (
   <input
-    class={cn(
-      controlVariants({ kind: "input" }),
-      tone === "mono"
-        ? ui.mono
-        : tone === "num"
-          ? ui.num
-          : tone === "monoNum"
-            ? cn(ui.mono, "tabular-nums")
-            : "",
-      inputClass,
-    )}
+    class={cn(controlVariants({ kind: "input" }), inputToneClass(tone), inputClass)}
     {...rest}
   />
 );

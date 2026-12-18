@@ -406,6 +406,51 @@ export const CLI_GROUPS = {
       }),
     },
   },
+  bankMovements: {
+    name: "bank-movements",
+    description: "Inspect and reconcile Bank Movements received via Bank Mail Feeds.",
+    commands: {
+      list: defineCommand("list", "List Bank Movements.", {
+        args: {},
+        flags: {
+          status: choice(
+            "status",
+            ["unmatched", "partially_matched", "matched", "ignored"],
+            "Filter by matching status",
+          ),
+          direction: choice("direction", ["in", "out"], "Filter by movement direction"),
+          bankAccount: text("bank-account", "<uuid>", "Filter by bank account id"),
+          search: text("search", "<text>", "Search variable symbol, counterparty, or message"),
+          cursor,
+          limit,
+        },
+      }),
+      get: defineCommand("get", "Show a Bank Movement with allocations and candidates.", {
+        args: { id: arg("id", "Bank movement id") },
+        flags: {},
+      }),
+      allocate: defineCommand("allocate", "Allocate a Bank Movement to targets from JSON.", {
+        args: { id: arg("id", "Bank movement id") },
+        flags: { input: required(input), ifMatch, idempotencyKey },
+      }),
+      ignore: defineCommand("ignore", "Ignore an unallocated Bank Movement.", {
+        args: { id: arg("id", "Bank movement id") },
+        flags: { reason: text("reason", "<text>", "Optional ignore reason"), ifMatch },
+      }),
+      ignoreRemainder: defineCommand(
+        "ignore-remainder",
+        "Ignore the remaining unallocated amount of a partially matched movement.",
+        {
+          args: { id: arg("id", "Bank movement id") },
+          flags: { reason: text("reason", "<text>", "Optional ignore reason"), ifMatch },
+        },
+      ),
+      reopen: defineCommand("reopen", "Reopen an ignored or remainder-closed Bank Movement.", {
+        args: { id: arg("id", "Bank movement id") },
+        flags: { ifMatch },
+      }),
+    },
+  },
 } as const satisfies Readonly<Record<string, CliGroupSpec>>;
 
 /** Environment variables, each the fallback for a global flag. */
@@ -516,8 +561,11 @@ export const CLI_EXIT_CODES: ReadonlyArray<CliExitCodeSpec> = [
   },
 ];
 
-const statusClassOf = (status: number) =>
-  status >= 500 ? Option.some("5xx") : status >= 400 ? Option.some("4xx") : Option.none();
+const statusClassOf = (status: number) => {
+  if (status >= 500) return Option.some("5xx");
+  if (status >= 400) return Option.some("4xx");
+  return Option.none();
+};
 
 /** The exit code for a failed request answered with `status`. */
 export const cliExitCodeForStatus = (status: number): CliExitCode => {

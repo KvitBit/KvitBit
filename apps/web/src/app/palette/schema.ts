@@ -78,7 +78,7 @@ export const PaletteSnapshot = Schema.Struct({
     ]),
   ),
   incomplete: Schema.Array(
-    Schema.Literals(["contacts", "priceListItems", "expenses", "documents"]),
+    Schema.Literals(["contacts", "priceListItems", "expenses", "documents", "bankMovements"]),
   ),
 });
 export type PaletteSnapshot = typeof PaletteSnapshot.Type;

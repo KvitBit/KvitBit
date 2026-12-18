@@ -31,6 +31,8 @@ export interface PreviewStackConfig {
   readonly secretsKeys: string;
   readonly mailpitPassword: string;
   readonly sweepIntervalSeconds: number;
+  readonly bankMailDomain?: string | undefined;
+  readonly bankMailWebhookSecret?: string | undefined;
 }
 
 const previewIdPattern = /^[a-z0-9][a-z0-9-]{1,20}$/;
@@ -64,6 +66,12 @@ export const loadPreviewStackConfig: Effect.Effect<PreviewStackConfig, Config.Co
     const sweepIntervalSeconds = yield* Config.option(
       Config.Int("KVITBIT_PREVIEW_SWEEP_INTERVAL_SECONDS"),
     ).pipe(Effect.map(Option.getOrElse(() => 15)));
+    const bankMailDomain = yield* Config.option(Config.String("KVITBIT_BANK_MAIL_DOMAIN")).pipe(
+      Effect.map(Option.getOrUndefined),
+    );
+    const bankMailWebhookSecret = yield* Config.option(
+      Config.String("KVITBIT_BANK_MAIL_WEBHOOK_SECRET"),
+    ).pipe(Effect.map(Option.getOrUndefined));
 
     return {
       previewId,
@@ -80,6 +88,8 @@ export const loadPreviewStackConfig: Effect.Effect<PreviewStackConfig, Config.Co
       secretsKeys,
       mailpitPassword,
       sweepIntervalSeconds,
+      bankMailDomain,
+      bankMailWebhookSecret,
     };
   });
 
@@ -164,7 +174,7 @@ KVITBIT_WEBHOOK_MODE=capture
 KVITBIT_SECRETS_ACTIVE_KID=k1
 KVITBIT_SECRETS_KEYS=${config.secretsKeys}
 KVITBIT_PREVIEW_SWEEP_INTERVAL_SECONDS=${config.sweepIntervalSeconds}
-APP_ORIGIN=${names.serverOrigin}
+${config.bankMailDomain !== undefined ? `KVITBIT_BANK_MAIL_DOMAIN=${config.bankMailDomain}\n` : ""}APP_ORIGIN=${names.serverOrigin}
 DATABASE_URL=${config.runnerDatabaseUrlUnpooled}
 BETTER_AUTH_SECRET=${config.betterAuthSecret}
 RUNNER_PORT=34431
@@ -275,6 +285,15 @@ export const declarePreviewStack = Effect.fn("KvitbitPreviewStack.declare")(func
             { name: "SERVER_DATABASE_URL_DIRECT", value: config.runnerDatabaseUrlUnpooled },
             { name: "BETTER_AUTH_SECRET", value: config.betterAuthSecret },
             { name: "ALTCHA_HMAC_KEY", value: config.altchaHmacKey },
+            ...(config.bankMailDomain !== undefined && config.bankMailWebhookSecret !== undefined
+              ? [
+                  { name: "KVITBIT_BANK_MAIL_DOMAIN", value: config.bankMailDomain },
+                  {
+                    name: "KVITBIT_BANK_MAIL_WEBHOOK_SECRET",
+                    value: config.bankMailWebhookSecret,
+                  },
+                ]
+              : []),
           ],
           startupProbe: {
             httpGet: { path: "/healthz", port: 8080 },

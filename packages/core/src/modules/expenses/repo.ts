@@ -16,8 +16,10 @@ import type {
 import * as EffectArray from "effect/Array";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Fn from "effect/Function";
 import * as Layer from "effect/Layer";
 import type * as Option from "effect/Option";
+import * as EffectString from "effect/String";
 import type { StoreUnavailable, UniqueViolation } from "../../store/CoreStore";
 import type { Collection } from "../../store/tables";
 import { defineCollection, MemoryTables } from "../../store/tables";
@@ -123,6 +125,11 @@ export class ExpensesRepo extends Context.Service<
       workspaceId: WorkspaceId,
       expenseIds: ReadonlyArray<ExpenseId>,
     ) => Effect.Effect<ReadonlyArray<AttachmentRow>, StoreUnavailable>;
+    /** Live Expenses matching normalized variableSymbol (or supplierDocumentNumber digits when variableSymbol is null). */
+    readonly findByVariableSymbol: (
+      workspaceId: WorkspaceId,
+      normalizedVs: string,
+    ) => Effect.Effect<ReadonlyArray<ExpenseRow>, StoreUnavailable>;
   }
 >()("@kvitbit/core/modules/expenses/repo/ExpensesRepo") {}
 
@@ -169,6 +176,9 @@ const fallsInRange = (row: ExpenseRow, range: ExpenseReportRange) => {
   return date !== null && date >= range.from && date <= range.to;
 };
 
+const NON_DIGITS_RE = /\D+/g;
+const LEADING_ZEROS_RE = /^0+/;
+
 /** In-memory `ExpensesRepo` on `MemoryTables` (tests). */
 export const ExpensesRepoMemory: Layer.Layer<ExpensesRepo, never, MemoryTables> = MemoryTables.pipe(
   Effect.map((tables): typeof ExpensesRepo.Service => {
@@ -210,7 +220,23 @@ export const ExpensesRepoMemory: Layer.Layer<ExpensesRepo, never, MemoryTables> 
       insertAttachment: attachments.insert,
       removeAttachment: (ws, id, rev) => attachments.remove(ws, id, rev),
       attachmentsOf,
+      findByVariableSymbol: Effect.fn("ExpensesRepo.findByVariableSymbol")((ws, normalizedVs) =>
+        Effect.map(expenses.list(ws, { where: { removedAt: null } }), (rows) =>
+          EffectArray.filter(rows, (row) => matchesExpenseVs(row, normalizedVs)),
+        ),
+      ),
     };
   }),
   Layer.effect(ExpensesRepo),
 );
+
+function matchesExpenseVs(row: ExpenseRow, normalizedVs: string): boolean {
+  const source = row.variableSymbol ?? row.supplierDocumentNumber;
+  if (source === null) return false;
+  const clean = Fn.pipe(
+    source,
+    EffectString.replace(NON_DIGITS_RE, ""),
+    EffectString.replace(LEADING_ZEROS_RE, ""),
+  );
+  return clean !== "" && clean === normalizedVs;
+}

@@ -42,6 +42,7 @@ describe("workspace navigation and shell invariants", () => {
   test("every TabRootStack layout under app/w/[ws] has an index.tsx entry screen", async () => {
     const stackRoutes = [
       ["account", () => import("../../app/w/[ws]/account/index")],
+      ["bank-movements", () => import("../../app/w/[ws]/bank-movements/index")],
       ["contacts", () => import("../../app/w/[ws]/contacts/index")],
       ["documents", () => import("../../app/w/[ws]/documents/index")],
       ["expenses", () => import("../../app/w/[ws]/expenses/index")],
@@ -56,6 +57,7 @@ describe("workspace navigation and shell invariants", () => {
     );
     expect(loaded).toEqual([
       ["account", true],
+      ["bank-movements", true],
       ["contacts", true],
       ["documents", true],
       ["expenses", true],

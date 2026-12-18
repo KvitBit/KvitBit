@@ -221,17 +221,21 @@ const validateEndpointInput = Effect.fnUntraced(function* (
     yield* checkSchema(Schema.Union(payload.schemas), args.payload, "payload");
 });
 
+const summarizeCredentialsAction = (credentials: Schema.Json | undefined) => {
+  if (credentials === undefined) return "unchanged";
+  if (credentials === null) return "remove";
+  return "replace";
+};
+
 const addressBookSummary = (payload: Schema.Json | undefined) => {
   if (!Schema.is(Schema.JsonObject)(payload)) return {};
   const url = payload["url"];
   const destination = Predicate.isString(url) ? URL.parse(url)?.origin : undefined;
-  const credentials = payload["credentials"];
   return {
     name: payload["name"],
     kind: payload["kind"],
     destination,
-    credentials:
-      credentials === undefined ? "unchanged" : credentials === null ? "remove" : "replace",
+    credentials: summarizeCredentialsAction(payload["credentials"]),
   };
 };
 

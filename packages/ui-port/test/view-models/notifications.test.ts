@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { NotificationView } from "@kvitbit/api-contract";
 import {
   AlertTopic,
+  BankMovementId,
   ContactId,
   ExpenseId,
   LOCALES,
@@ -76,7 +77,7 @@ describe("notificationItem", () => {
     expect(item.target._tag).toBe("Document");
   });
 
-  test("all 16 alert topics render cleanly in every locale", () => {
+  test("all 18 alert topics render cleanly in every locale", () => {
     const samples: ReadonlyArray<Params & { readonly topic: string }> = [
       {
         topic: "document.delivery_failed",
@@ -111,6 +112,28 @@ describe("notificationItem", () => {
         serverName: "NAS",
         pausedScheduleCount: 2,
         reason: "server",
+      },
+      {
+        topic: "bank_payment.matched",
+        version: 1,
+        movementId: DOC,
+        bankAccountId: DOC,
+        targetKind: "document",
+        targetId: DOC,
+        targetLabel: "2026-0001",
+        amount: "1200",
+        currency: "CZK",
+      },
+      {
+        topic: "bank_payment.unmatched",
+        version: 1,
+        bankAccountId: DOC,
+        movementId: DOC,
+        inboundLogId: null,
+        reason: "unmatched",
+        amount: "500",
+        currency: "CZK",
+        variableSymbol: "20260002",
       },
       {
         topic: "document.issued",
@@ -349,6 +372,91 @@ describe("notificationItem", () => {
     });
   });
 
+  test("bank payment alerts link movements to detail and auth/parse failures to bank accounts", () => {
+    const ws = decodeSlug("acme");
+    const movementId = BankMovementId.make(DOC);
+    const matched = notificationItem(
+      view("bank_payment.matched", {
+        topic: "bank_payment.matched",
+        version: 1,
+        movementId: DOC,
+        bankAccountId: DOC,
+        targetKind: "document",
+        targetId: DOC,
+        targetLabel: "2026-0042",
+        amount: "1500",
+        currency: "CZK",
+      }),
+    );
+    expect(matched.target).toEqual({ _tag: "BankMovement", id: movementId });
+    expect(notificationRoute({ target: matched.target, ws })).toEqual({
+      _tag: "BankMovement",
+      ws,
+      id: movementId,
+    });
+    expect(translate("en", matched.body)).toContain("1500 CZK");
+    expect(translate("en", matched.body)).toContain("2026-0042");
+
+    const unmatched = notificationItem(
+      view("bank_payment.unmatched", {
+        topic: "bank_payment.unmatched",
+        version: 1,
+        bankAccountId: DOC,
+        movementId: DOC,
+        inboundLogId: null,
+        reason: "ambiguous_match",
+        amount: "990",
+        currency: "CZK",
+        variableSymbol: "123",
+      }),
+    );
+    expect(notificationRoute({ target: unmatched.target, ws })).toEqual({
+      _tag: "BankMovement",
+      ws,
+      id: movementId,
+    });
+
+    const authFailed = notificationItem(
+      view("bank_payment.unmatched", {
+        topic: "bank_payment.unmatched",
+        version: 1,
+        bankAccountId: DOC,
+        movementId: null,
+        inboundLogId: DOC,
+        reason: "auth_rejected",
+        amount: null,
+        currency: null,
+        variableSymbol: null,
+      }),
+    );
+    expect(authFailed.title.key).toBe("notifications.topic.bank_payment.auth_rejected.title");
+    expect(notificationRoute({ target: authFailed.target, ws })).toEqual({
+      _tag: "Settings",
+      ws,
+      section: "bankAccounts",
+    });
+
+    const parseFailed = notificationItem(
+      view("bank_payment.unmatched", {
+        topic: "bank_payment.unmatched",
+        version: 1,
+        bankAccountId: DOC,
+        movementId: null,
+        inboundLogId: DOC,
+        reason: "unparseable",
+        amount: null,
+        currency: null,
+        variableSymbol: null,
+      }),
+    );
+    expect(parseFailed.title.key).toBe("notifications.topic.bank_payment.parse_failed.title");
+    expect(notificationRoute({ target: parseFailed.target, ws })).toEqual({
+      _tag: "Settings",
+      ws,
+      section: "bankAccounts",
+    });
+  });
+
   test("markItemsRead", () => {
     const item = notificationItem(view("x", {}));
     expect(markItemsRead({ items: [item], id: "all" })[0]?.unread).toBe(false);
@@ -384,10 +492,10 @@ describe("preferences", () => {
     quietHours: { enabled: false, start: "22:00", end: "07:00" },
   });
 
-  test("rows cover all 16 topics, lock mandatory cells, and default the 9 business topics off", () => {
+  test("rows cover all 18 topics, lock mandatory cells, and default the 9 business topics off", () => {
     expect(rows).toHaveLength(NOTIFICATION_TOPICS.length);
-    expect(NOTIFICATION_TOPICS).toHaveLength(16);
-    expect(OPERATIONAL_ALERT_TOPICS).toHaveLength(7);
+    expect(NOTIFICATION_TOPICS).toHaveLength(18);
+    expect(OPERATIONAL_ALERT_TOPICS).toHaveLength(9);
     expect(BUSINESS_ALERT_TOPICS).toHaveLength(9);
     expect(rows[0]?.cells[1]).toMatchObject({ channel: "in_app", locked: true });
     expect(rows[3]?.cells[0]).toMatchObject({ channel: "email", enabled: false });
@@ -413,7 +521,7 @@ describe("preferences", () => {
     expect(Option.getOrUndefined(preferencePatch(open))?.preferences).toEqual([
       { topic: "member.joined", channel: "email", enabled: true },
     ]);
-    expect(Arr.length(setPreference(open))).toBe(16);
+    expect(Arr.length(setPreference(open))).toBe(18);
   });
 });
 

@@ -2,7 +2,7 @@ import type { AddressBookView } from "@kvitbit/api-contract";
 import type { UiError } from "@kvitbit/ui-port/api";
 import type { Autosave, AutosaveInput } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { Button, Card, Text, TextField } from "../../ui";
@@ -184,24 +184,30 @@ function AddressBookFormFooter(props: {
 }) {
   const { local, t } = useI18n();
   const { book, busy, disabled, payload } = props;
+  let statusAction: ReactNode = null;
+  if (book === null) {
+    statusAction = (
+      <Button
+        label={t("common.action.add")}
+        busy={busy === "save"}
+        disabled={disabled || payload === undefined}
+        onPress={() => {
+          if (payload !== undefined) props.onSave(payload);
+        }}
+      />
+    );
+  } else if (props.autosave !== undefined) {
+    statusAction = (
+      <AutosaveStatus
+        state={props.autosave.state}
+        onRetry={props.autosave.onRetry}
+        onReload={props.autosave.onReload}
+      />
+    );
+  }
   return (
     <>
-      {book === null ? (
-        <Button
-          label={t("common.action.add")}
-          busy={busy === "save"}
-          disabled={disabled || payload === undefined}
-          onPress={() => {
-            if (payload !== undefined) props.onSave(payload);
-          }}
-        />
-      ) : props.autosave !== undefined ? (
-        <AutosaveStatus
-          state={props.autosave.state}
-          onRetry={props.autosave.onRetry}
-          onReload={props.autosave.onReload}
-        />
-      ) : null}
+      {statusAction}
       {book !== null && props.removable && (
         <Button
           kind="danger"

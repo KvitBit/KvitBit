@@ -75,6 +75,7 @@ Edit `ISO_SCALE`, `BY_SCALE`, `AREAS` or the 6.3 expectation in `packages/domain
 
 ## Coverage record
 
+- Sync commit: `d8f312f54` (in sync: `money.property.test.ts` and `access.property.test.ts` only refactored nested ternaries without changing the oracles or domains; both suites pass on Bun 1.4.4).
 - Money sync commit: `1f06df0703ce`. The error representation uses an Effect Schema class. The currency grid and arithmetic oracles retain their existing bounds.
 - Access sync commit: `77a5bb7`.
 - Sync commit `335892723` (updated, ADR-0016): expanded `SCOPE_AREAS` to 12 areas / 24 scopes (`notifications`, `webhooks`), factored `access.property.test.ts` over 6+6 halves + 324 cross-half pairs + 36 full perturbations + all `3^12` closed sets; all `@kvitbit/api-contract` and `@kvitbit/domain` tests passed on Bun 1.4.4.

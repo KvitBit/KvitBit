@@ -37,7 +37,7 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import type {
   Claim,
-  CoreStoreShape,
+  CoreStoreService,
   CounterKey,
   RequestLogEntry,
   RequestScope,
@@ -51,7 +51,7 @@ import type { Collection, CollectionDef, Row, Scalar, UniqueConstraint } from ".
 import { MemoryTables } from "./tables";
 
 export interface MemoryStore {
-  readonly store: CoreStoreShape;
+  readonly store: CoreStoreService;
   readonly tables: MemoryTables["Service"];
 }
 
@@ -108,7 +108,7 @@ interface MemoryTransactions {
   readonly changeLog: MemoryChangeLog;
 }
 
-interface MemoryAccess extends Pick<CoreStoreShape, "transaction" | "afterCommit" | "changes"> {
+interface MemoryAccess extends Pick<CoreStoreService, "transaction" | "afterCommit" | "changes"> {
   readonly read: <A, E>(
     operation: (state: MemoryState) => Effect.Effect<A, E>,
   ) => Effect.Effect<A, E>;
@@ -604,7 +604,7 @@ const findUnique = <A extends Row>(
 const makeMemoryNumbering = ({
   read,
   write,
-}: MemoryAccess): Pick<CoreStoreShape, "counters" | "reservations"> => ({
+}: MemoryAccess): Pick<CoreStoreService, "counters" | "reservations"> => ({
   counters: {
     lock: (key) => write("counters.lock", (state, frame) => lockCounter(state, frame, key)),
     peek: (key) => read((state) => Effect.succeed(state.counters.get(counterKey(key)) ?? 1)),
@@ -617,7 +617,7 @@ const makeMemoryNumbering = ({
   },
 });
 
-const makeMemoryRequestLog = ({ write }: MemoryAccess): CoreStoreShape["requestLog"] => ({
+const makeMemoryRequestLog = ({ write }: MemoryAccess): CoreStoreService["requestLog"] => ({
   claim: (scope, key, now) =>
     write("requestLog.claim", (state, frame): Effect.Effect<Claim> => {
       if (frame.parent !== null) {
@@ -630,7 +630,7 @@ const makeMemoryRequestLog = ({ write }: MemoryAccess): CoreStoreShape["requestL
   complete: (entry) => write("requestLog.complete", (state) => completeClaim(state, entry)),
 });
 
-const makeMemoryAudit = ({ read, write }: MemoryAccess): CoreStoreShape["audit"] => ({
+const makeMemoryAudit = ({ read, write }: MemoryAccess): CoreStoreService["audit"] => ({
   append: (workspaceId, entry) =>
     write("audit.append", (state, frame) => {
       frame.viewTouched.add(workspaceId);
@@ -748,7 +748,12 @@ const auditHistory = (
     if (entry.subject.entity === subject.entity && entry.subject.id === subject.id)
       entries.push(entry);
   }
-  return Effect.succeed(entries.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0)));
+  return Effect.succeed(
+    entries.sort((a, b) => {
+      if (a.at < b.at) return -1;
+      return a.at > b.at ? 1 : 0;
+    }),
+  );
 };
 
 // Store state and keys

@@ -81,8 +81,8 @@ test("the legacy tool names, schemas, and annotations match the published contra
     annotations,
   }));
   const encode = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
-  // Includes ADR-0016 notification tools (list_notifications, mark_notification_read, mark_all_notifications_read).
+  // Includes ADR-0016 notification tools and ADR-0015 record_expense fields (contact, IČO, manual supplier, variableSymbol).
   expect(CryptoHasher.hash("sha256", Effect.runSync(encode(snapshot)), "hex")).toBe(
-    "4fba7b9c78b84812ca804393e1cf6f16d98d3e2900bec346b0c440258528b7f5",
+    "463be74f48b16c43f07648051458aa6e762b53c6bbe7481b805710cf52b10892",
   );
 });

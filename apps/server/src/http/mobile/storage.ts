@@ -46,7 +46,7 @@ interface MobileStorageStream {
   readonly contentType?: string | undefined;
 }
 
-export interface MobileStorageShape {
+export interface MobileStorageService {
   /** Lists all relative object keys starting with `prefix`. Missing prefix returns `[]`. */
   readonly list: (prefix: string) => Effect.Effect<ReadonlyArray<string>, MobileStorageUnavailable>;
   /** Reads an object as UTF-8 text. */
@@ -59,7 +59,7 @@ export interface MobileStorageShape {
   ) => Effect.Effect<MobileStorageStream, MobileStorageNotFound | MobileStorageUnavailable>;
 }
 
-export class MobileStorage extends Context.Service<MobileStorage, MobileStorageShape>()(
+export class MobileStorage extends Context.Service<MobileStorage, MobileStorageService>()(
   "@kvitbit/server/http/mobile/storage/MobileStorage",
 ) {}
 
@@ -274,7 +274,7 @@ export const makeLocalMobileStorage = Effect.fnUntraced(function* (rootDir: stri
           Effect.map(streamFilePath(storage, location), (stream) => ({ stream, size })),
         true,
       ),
-  } satisfies MobileStorageShape;
+  } satisfies MobileStorageService;
 });
 
 /** Local-disk `MobileStorage` layer for self-hosted deployments and tests. */
@@ -430,7 +430,7 @@ function makeGcsMobileStorage(
   options: MobileStorageGcsOptions,
   client: HttpClient.HttpClient,
   tokens: GcsAccessToken["Service"],
-): MobileStorageShape {
+): MobileStorageService {
   const endpoint = Str.replace(
     trailingSlashes,
     "",

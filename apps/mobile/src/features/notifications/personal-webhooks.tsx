@@ -18,7 +18,11 @@ import {
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import { History, KeyRound, Pencil, Plus, Trash2 } from "lucide-react-native";
+import History from "lucide-react-native/icons/history";
+import KeyRound from "lucide-react-native/icons/key-round";
+import Pencil from "lucide-react-native/icons/pencil";
+import Plus from "lucide-react-native/icons/plus";
+import Trash2 from "lucide-react-native/icons/trash";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { useRemote } from "../../runtime/api-runtime";

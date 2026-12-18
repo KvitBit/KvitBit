@@ -660,12 +660,14 @@ describe("expenses screens and API/transfer integration", () => {
             failedReads += 1;
             return new Response(null, { status: 503 });
           }
+          let category = "Server category";
+          if (revision === 3) category = "Hosting";
+          else if (revision === 4) category = "Remote category";
           return Response.json({
             ...sampleExpenseView,
             id: expenseId,
             revision,
-            category:
-              revision === 3 ? "Hosting" : revision === 4 ? "Remote category" : "Server category",
+            category,
             note: revision === 3 ? sampleExpenseView.note : "Remote note",
             attachments: Arr.map(sampleExpenseView.attachments, (attachment) => ({
               ...attachment,
@@ -835,9 +837,10 @@ describe("expenses screens and API/transfer integration", () => {
                 : row.supplierDocumentNumber,
           }));
           const hasNext = start + 50 < visible.length;
+          const nextCursor = !(page === 0 && firstPageEnds) && hasNext ? String(page + 1) : null;
           return Response.json({
             items,
-            nextCursor: page === 0 && firstPageEnds ? null : hasNext ? String(page + 1) : null,
+            nextCursor,
           });
         }
         if (req.method === "GET" && Str.endsWith("/changes")(url.pathname)) {
@@ -1330,6 +1333,7 @@ describe("expenses screens and API/transfer integration", () => {
             "documents",
             "expenses",
             "price-list-items",
+            "bank-movements",
           ],
           (name) => prefix + name,
         ),

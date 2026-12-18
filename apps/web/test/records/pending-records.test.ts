@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { Intent, LocalStoreShape } from "@kvitbit/ui-port/local";
+import type { Intent, LocalStoreService } from "@kvitbit/ui-port/local";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
@@ -12,14 +12,14 @@ import { testLocalStore, testRunApi } from "../support/local-store";
 
 const workspaceId = "0193a000-0000-7000-8000-000000000001";
 const scope = { _tag: "Workspace" as const, userId: "user", workspaceId };
-const run = <M>(command: PageCommand<M> | undefined, store: Partial<LocalStoreShape>) => {
+const run = <M>(command: PageCommand<M> | undefined, store: Partial<LocalStoreService>) => {
   if (command?._tag !== "Effect") throw new Error("Expected a write command");
   return Effect.runPromise(command.effect.pipe(Effect.provide(testRunApi({ store }))));
 };
 const offline = () => {
   const rows: Intent[] = [];
   const inputs: unknown[] = [];
-  const store: Partial<LocalStoreShape> = {
+  const store: Partial<LocalStoreService> = {
     write: (kind, input) => {
       inputs.push({ kind, ...input });
       if (!("payload" in input) || !Schema.is(Schema.Json)(input.payload))

@@ -131,23 +131,23 @@ export class WebhooksRepo extends Context.Service<
   }
 >()("@kvitbit/core/modules/notifications/webhooks-repo/WebhooksRepo") {}
 
-const oldestFirst = (a: WebhookRecord, b: WebhookRecord) =>
-  a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : a.id < b.id ? -1 : 1;
+const oldestFirst = (a: WebhookRecord, b: WebhookRecord) => {
+  if (a.createdAt < b.createdAt) return -1;
+  if (a.createdAt > b.createdAt) return 1;
+  return a.id < b.id ? -1 : 1;
+};
 
 /** Compares two delivery rows newest first (`createdAt DESC, id DESC`). */
 export const compareDeliveriesNewestFirst = (pair: {
   readonly a: { readonly createdAt: string; readonly id: string };
   readonly b: { readonly createdAt: string; readonly id: string };
-}): -1 | 0 | 1 =>
-  pair.a.createdAt > pair.b.createdAt
-    ? -1
-    : pair.a.createdAt < pair.b.createdAt
-      ? 1
-      : pair.a.id > pair.b.id
-        ? -1
-        : pair.a.id < pair.b.id
-          ? 1
-          : 0;
+}): -1 | 0 | 1 => {
+  if (pair.a.createdAt !== pair.b.createdAt) {
+    return pair.a.createdAt > pair.b.createdAt ? -1 : 1;
+  }
+  if (pair.a.id === pair.b.id) return 0;
+  return pair.a.id > pair.b.id ? -1 : 1;
+};
 
 /** Whether `row` falls strictly after keyset cursor `[createdAt, id]` in newest-first order. */
 export const isAfterDeliveryCursor = (input: {

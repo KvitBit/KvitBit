@@ -199,6 +199,7 @@ export const ExpenseSummaryRecord = Schema.Struct({
   status: ExpenseStatusLiteral,
   supplierName: Schema.NullOr(Schema.String),
   supplierDocumentNumber: Schema.NullOr(Schema.String),
+  variableSymbol: Schema.String.pipe(Schema.NullOr, Schema.optionalKey),
   issuedOn: Schema.NullOr(Schema.String),
   total: Schema.NullOr(Schema.String),
   currency: Schema.NullOr(Schema.String),
@@ -215,6 +216,7 @@ export const ExpenseViewRecord = Schema.Struct({
   status: ExpenseStatusLiteral,
   supplier: Schema.NullOr(ExpenseSupplierRecord),
   supplierDocumentNumber: Schema.NullOr(Schema.String),
+  variableSymbol: Schema.String.pipe(Schema.NullOr, Schema.optionalKey),
   issuedOn: Schema.NullOr(Schema.String),
   taxableSupplyOn: Schema.NullOr(Schema.String),
   dueOn: Schema.NullOr(Schema.String),
@@ -249,6 +251,7 @@ export const PaymentRecord = Schema.Struct({
   paidOn: Schema.String,
   method: PaymentMethod,
   note: Schema.NullOr(Schema.String),
+  bankMovementId: Schema.String.pipe(Schema.NullOr, Schema.optionalKey),
   createdAt: Schema.String,
 });
 export type PaymentRecord = typeof PaymentRecord.Type;
@@ -477,18 +480,17 @@ const parseVatBreakdown = (u: WireField): VatBreakdownRecord | null => {
 
 const parseContactReminders = (value: WireField): ReminderPolicyRecord | undefined => {
   const rp = asRecord(value);
-  return rp["mode"] === "disabled"
-    ? { mode: "disabled" }
-    : rp["mode"] === "custom"
-      ? {
-          mode: "custom",
-          offsetsDays: Arr.isArray(rp["offsetsDays"])
-            ? Arr.map(rp["offsetsDays"], (x) => (readNumber(x) ? Math.trunc(x) : 0))
-            : [],
-        }
-      : rp["mode"] === "inherit"
-        ? { mode: "inherit" }
-        : undefined;
+  if (rp["mode"] === "disabled") return { mode: "disabled" };
+  if (rp["mode"] === "inherit") return { mode: "inherit" };
+  if (rp["mode"] === "custom") {
+    return {
+      mode: "custom",
+      offsetsDays: Arr.isArray(rp["offsetsDays"])
+        ? Arr.map(rp["offsetsDays"], (x) => (readNumber(x) ? Math.trunc(x) : 0))
+        : [],
+    };
+  }
+  return undefined;
 };
 
 const parseContactDefaults = (def: ReturnType<typeof asRecord>): ContactDefaultsRecord => {
@@ -588,6 +590,7 @@ export const normalizeExpenseSummary = (raw: ExpenseSummary): ExpenseSummaryReco
     status: r["status"] === "incomplete" ? "incomplete" : "complete",
     supplierName: optStr(r["supplierName"]),
     supplierDocumentNumber: optStr(r["supplierDocumentNumber"]),
+    variableSymbol: optStr(r["variableSymbol"]),
     issuedOn: optStr(r["issuedOn"]),
     total: optDecimalToString(r["total"]),
     currency: optStr(r["currency"]),
@@ -676,6 +679,7 @@ export const normalizeExpenseView = (raw: ExpenseView): ExpenseViewRecord => {
     status: r["status"] === "incomplete" ? "incomplete" : "complete",
     supplier: parseExpenseSupplier(r["supplier"]),
     supplierDocumentNumber: optStr(r["supplierDocumentNumber"]),
+    variableSymbol: optStr(r["variableSymbol"]),
     issuedOn: optStr(r["issuedOn"]),
     taxableSupplyOn: optStr(r["taxableSupplyOn"]),
     dueOn: optStr(r["dueOn"]),
@@ -710,6 +714,7 @@ export const normalizePayment = (raw: PaymentView): PaymentRecord => {
     paidOn: str(r["paidOn"]),
     method: readPaymentMethod(r["method"]) ? r["method"] : "bank_transfer",
     note: optStr(r["note"]),
+    bankMovementId: optStr(r["bankMovementId"]),
     createdAt: str(r["createdAt"]),
   };
 };
@@ -1073,7 +1078,23 @@ export const partialDeductibilityPercent = (percent: string): number =>
 const expenseDeductibilityPercent = (
   mode: ExpensePreviewInput["deductibilityMode"],
   percent: string,
-): number => (mode === "full" ? 100 : mode === "none" ? 0 : partialDeductibilityPercent(percent));
+): number => {
+  if (mode === "full") return 100;
+  if (mode === "none") return 0;
+  return partialDeductibilityPercent(percent);
+};
+
+const convertExpenseAmountToCzk = (
+  currency: string,
+  amount: number,
+  fxRate: number | null,
+  fxQuantity: number,
+  roundCzk: boolean,
+): number | null => {
+  if (currency === "CZK") return roundCzk ? roundHalfAway(amount, 2) : amount;
+  if (fxRate !== null && fxRate > 0) return roundHalfAway((amount * fxRate) / fxQuantity, 2);
+  return null;
+};
 
 const expensePreviewCzk = (
   input: ExpensePreviewInput,
@@ -1085,17 +1106,14 @@ const expensePreviewCzk = (
   const totalCzk =
     total === null
       ? null
-      : input.currency === "CZK"
-        ? roundHalfAway(total, 2)
-        : fxRate !== null && fxRate > 0
-          ? roundHalfAway((total * fxRate) / fxQuantity, 2)
-          : null;
-  const deductibleVatCzk =
-    input.currency === "CZK"
-      ? deductibleVat
-      : fxRate !== null && fxRate > 0
-        ? roundHalfAway((deductibleVat * fxRate) / fxQuantity, 2)
-        : null;
+      : convertExpenseAmountToCzk(input.currency, total, fxRate, fxQuantity, true);
+  const deductibleVatCzk = convertExpenseAmountToCzk(
+    input.currency,
+    deductibleVat,
+    fxRate,
+    fxQuantity,
+    false,
+  );
 
   return { fxRate, fxQuantity, totalCzk, deductibleVatCzk };
 };

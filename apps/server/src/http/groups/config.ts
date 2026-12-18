@@ -12,9 +12,9 @@ import {
 import * as Effect from "effect/Effect";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import { POSTHOG_PROXY_PATH } from "../analyticsProxy";
-import { HttpConfig, type HttpConfigShape } from "../config";
+import { HttpConfig, type HttpConfigValues } from "../config";
 
-const enabledOAuthProviders = (config: HttpConfigShape): ReadonlyArray<OAuthProviderId> => {
+const enabledOAuthProviders = (config: HttpConfigValues): ReadonlyArray<OAuthProviderId> => {
   const providers: Array<OAuthProviderId> = [];
   if (config.googleOAuth !== undefined) providers.push("google");
   if (config.githubOAuth !== undefined) providers.push("github");

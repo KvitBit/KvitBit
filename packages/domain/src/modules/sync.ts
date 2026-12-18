@@ -10,7 +10,13 @@ import type { Forbidden, Invalid, Unavailable } from "../errors";
  * The Workspace collections a client may cache. The order is part of the wire format: bit `i`
  * of a feed cursor's collection mask is `SYNC_COLLECTIONS[i]`. Append only.
  */
-export const SYNC_COLLECTIONS = ["contacts", "priceListItems", "expenses", "documents"] as const;
+export const SYNC_COLLECTIONS = [
+  "contacts",
+  "priceListItems",
+  "expenses",
+  "documents",
+  "bankMovements",
+] as const;
 export const SyncCollection = Schema.Literals(SYNC_COLLECTIONS);
 export type SyncCollection = typeof SyncCollection.Type;
 

@@ -1,7 +1,7 @@
 import { IssuingEntityPatch, type TaxRegime, type WorkspaceView } from "@kvitbit/domain/contract";
 import { ifMatchHeaders, inWorkspace, type Remote, type UiError } from "@kvitbit/ui-port/api";
 import { formatDate, parseIsoDate } from "@kvitbit/ui-port/format";
-import type { LocalStoreShape } from "@kvitbit/ui-port/local";
+import type { LocalStoreService } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
@@ -40,7 +40,7 @@ import { WorkspaceSettingsFeedback } from "./workspace-settings-feedback";
 
 const TAX_REGIMES: ReadonlyArray<TaxRegime> = ["non_vat_payer", "vat_payer", "identified_person"];
 
-const ISO_DATE_SHAPE = /^\d{4}-\d{2}-\d{2}$/;
+const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 interface TaxRegimeDraft {
   readonly selectedRegime: TaxRegime;
@@ -221,7 +221,7 @@ function useTaxRegimeSettings() {
   const editable = canEditWorkspaceSettings(workspace.role, workspace.closed);
   const remote = useScopedStoreRemote({
     call: useCallback(
-      (store: LocalStoreShape) =>
+      (store: LocalStoreService) =>
         store.lookup({ kind: "workspace", workspaceId: workspace.id, policy: "networkFirst" }),
       [workspace.id],
     ),
@@ -268,7 +268,7 @@ function useTaxRegimeSettings() {
       effectiveFrom: Str.trim(draftRef.current.effectiveFrom),
     }),
     validate: () => ({
-      valid: ISO_DATE_SHAPE.test(Str.trim(draftRef.current.effectiveFrom)),
+      valid: ISO_DATE_PATTERN.test(Str.trim(draftRef.current.effectiveFrom)),
     }),
     onAcknowledged: (value) => {
       draftRef.current = { ...draftRef.current, revision: value.revision };

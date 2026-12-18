@@ -1224,7 +1224,7 @@ const priceListEditorGrid = (
       placeholder={tr.t("common.unit.hour")}
       onInput={(value) => send(Message.ChangedField({ field: "unit", value }))}
     />
-    <div class="@[540px]:col-span-2">
+    <div class="@form:col-span-2">
       <SelectField
         id={"pli-vat"}
         class="min-w-[min(100%,18rem)]"
@@ -1391,7 +1391,7 @@ export const view: {
         class={
           model.editor === null
             ? "grid grid-cols-1 gap-4"
-            : "grid grid-cols-1 items-start gap-4 @[760px]:grid-cols-[minmax(0,1.4fr)_minmax(300px,0.9fr)]"
+            : "grid grid-cols-1 items-start gap-4 @split:grid-cols-[minmax(0,1.4fr)_minmax(300px,0.9fr)]"
         }
       >
         {listBody}

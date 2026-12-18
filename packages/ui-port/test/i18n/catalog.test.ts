@@ -2,6 +2,11 @@ import { describe, expect, test } from "bun:test";
 import { ThemeWarning, UnauthorizedReason } from "@kvitbit/api-contract";
 import {
   AlertTopic,
+  BankMailInboundOutcome,
+  BankMovementDirection,
+  BankMovementReviewReason,
+  BankMovementStatus,
+  BankProvider,
   ConflictReason,
   DeliveryStatus,
   DocumentKind,
@@ -260,6 +265,11 @@ describe("enum labels follow the domain unions", () => {
     ["settlement", DocumentSettlement.literals],
     ["documentRelation", DocumentRelation.literals],
     ["paymentMethod", PaymentMethod.literals],
+    ["bankMovementStatus", BankMovementStatus.literals],
+    ["bankMovementDirection", BankMovementDirection.literals],
+    ["bankMovementReviewReason", BankMovementReviewReason.literals],
+    ["bankMailInboundOutcome", BankMailInboundOutcome.literals],
+    ["bankProvider", BankProvider.literals],
     ["vatTreatment", VatTreatment.literals],
     ["taxRegime", TaxRegime.literals],
     ["taxRegimeHint", TaxRegime.literals],
@@ -319,7 +329,7 @@ describe("enum labels follow the domain unions", () => {
       `notifications.topic.${topic}.body`,
       `account.notifications.topic.${topic}`,
     ]);
-    expect(AlertTopic.literals).toHaveLength(16);
+    expect(AlertTopic.literals).toHaveLength(18);
     expect(Arr.filter(keys, (k) => !isMessageKey(k))).toEqual([]);
   });
 

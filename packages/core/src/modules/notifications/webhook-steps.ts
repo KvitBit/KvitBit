@@ -138,12 +138,10 @@ export const webhookBody = Effect.fn("webhookBody")(function* (event: AlertEvent
 });
 
 /** `last_error` text for a failed send; never contains the secret. */
-export const describeFailure = (error: WebhookRejected | WebhookNotAccepted): string =>
-  error._tag === "WebhookRejected"
-    ? `rejected: ${error.reason}`
-    : error.status === undefined
-      ? "network_error"
-      : `http_${error.status}`;
+export const describeFailure = (error: WebhookRejected | WebhookNotAccepted): string => {
+  if (error._tag === "WebhookRejected") return `rejected: ${error.reason}`;
+  return error.status === undefined ? "network_error" : `http_${error.status}`;
+};
 
 const nowIso = Effect.map(DateTime.now, DateTime.formatIso);
 

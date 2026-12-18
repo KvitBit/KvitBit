@@ -441,7 +441,7 @@ const text = copy({
 });
 
 const PAGE_SHELL_CLASS =
-  "@container mx-auto flex w-full max-w-7xl flex-col gap-5 px-4 pt-4 pb-8 @[768px]:px-7 @[768px]:pt-6 @[768px]:pb-12";
+  "@container mx-auto flex w-full max-w-7xl flex-col gap-5 px-4 pt-4 pb-8 @3xl:px-7 @3xl:pt-6 @3xl:pb-12";
 
 const BusyPage = ({
   label,
@@ -461,7 +461,7 @@ const BusyPage = ({
 const dashboardSkeleton = (locale: Locale): ReadonlyArray<Markup> => [
   <SkeletonPageHeader title={text(locale, "dashTitle")} actionWidths={["7.5rem", "7.5rem"]} />,
   <div
-    class="grid grid-cols-1 gap-3 @[360px]:grid-cols-2 @[760px]:grid-cols-4"
+    class="grid grid-cols-1 gap-3 @kpi:grid-cols-2 @split:grid-cols-4"
     data-slot="dashboard-kpis"
   >
     <SkeletonKpi label={text(locale, "kpiRevenue")} />
@@ -469,7 +469,7 @@ const dashboardSkeleton = (locale: Locale): ReadonlyArray<Markup> => [
     <SkeletonKpi label={text(locale, "kpiOverdue")} />
     <SkeletonKpi label={text(locale, "kpiExpenses")} />
   </div>,
-  <div class="grid grid-cols-1 items-start gap-4 min-[1025px]:grid-cols-[minmax(0,1.45fr)_minmax(300px,1fr)]">
+  <div class="grid grid-cols-1 items-start gap-4 split:grid-cols-[minmax(0,1.45fr)_minmax(300px,1fr)]">
     <div class={ui.stack}>
       <Card>
         <CardTitle title={text(locale, "cashflowTitle")} />
@@ -840,6 +840,43 @@ const expenseDetailSkeleton = (
   ];
 };
 
+const bankMovementsSkeleton = (locale: Locale): ReadonlyArray<Markup> => {
+  const t = translator(locale);
+  return [
+    <SkeletonPageHeader title={t.t("bankMovements.list.title")} actionWidths={["6rem"]} />,
+    <SkeletonFilterBar chips={4} selects={1} />,
+    <SkeletonTable
+      headers={[
+        t.t("bankMovements.list.column.counterparty"),
+        t.t("bankMovements.list.column.date"),
+        { label: t.t("bankMovements.list.column.amount"), align: "end" },
+        t.t("bankMovements.list.column.status"),
+        { label: "", align: "end" },
+      ]}
+      rows={6}
+    />,
+  ];
+};
+
+const bankMovementDetailSkeleton = (locale: Locale): ReadonlyArray<Markup> => {
+  const t = translator(locale);
+  return [
+    <SkeletonPageHeader
+      eyebrow={<SkeletonButton width="6.5rem" small={true} />}
+      title={t.t("bankMovements.detail.title")}
+      actionWidths={["7rem"]}
+    />,
+    <Card>
+      <Skeleton width="100%" height="0.5rem" radius="control" />
+      <SkeletonFieldGrid fields={4} gridClass={ui.formGridAuto} />
+    </Card>,
+    <Card>
+      <CardTitle title={t.t("bankMovements.detail.allocations")} />
+      <SkeletonDocList rows={3} />
+    </Card>,
+  ];
+};
+
 const REPORT_TABS = [
   "revenue",
   "expenses",
@@ -1165,7 +1202,7 @@ const onboardingSkeleton = (locale: Locale, label: string): Markup => {
   return (
     <BusyPage label={label} class="mx-auto flex w-full max-w-4xl flex-col gap-5 px-5 pt-7 pb-16">
       <SkeletonPageHeader title={t.t("onboarding.wizard.title")} subtitleWidth="8rem" />
-      <div class="grid grid-cols-2 gap-2 min-[761px]:grid-cols-5" aria-hidden={String(true)}>
+      <div class="grid grid-cols-2 gap-2 tablet:grid-cols-5" aria-hidden={String(true)}>
         {Arr.map(steps, (step, idx) => (
           <div
             class={
@@ -1250,6 +1287,8 @@ const ROUTE_SKELETONS: RouteSkeletonBuilder = {
   Expenses: page(expensesSkeleton),
   ExpenseCapture: page(expenseCaptureSkeleton),
   Expense: page(expenseDetailSkeleton),
+  BankMovements: page(bankMovementsSkeleton),
+  BankMovement: page(bankMovementDetailSkeleton),
   Reports: page(reportsSkeleton),
   Settings: page(settingsSkeleton),
   More: page(moreSkeleton),

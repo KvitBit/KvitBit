@@ -446,7 +446,11 @@ const rememberStart = Effect.fn("LocalEngine.rememberStart")(function* (
   revision: number,
   body: Schema.Json,
 ) {
-  if (Option.isNone(read.opened) || request.collection === "expenses") return;
+  if (
+    Option.isNone(read.opened) ||
+    (request.collection !== "contacts" && request.collection !== "documents")
+  )
+    return;
   const [scope] = read.opened.value;
   const key = baseKey(scope)(request.collection, request.id, revision);
   const kind = request.collection === "contacts" ? "contacts.update" : "documents.editDraft";

@@ -139,6 +139,8 @@ After an intended change:
 
 ## Coverage record
 
+- Sync commit: `d8f312f54` (in sync: `numbering/service.ts`, `store/CoreStore.ts`, `store/memory.ts`, and `numbering.replay.test.ts` only renamed `*Shape` types to `*Service` and refactored nested ternaries; allocator model, mutants, and replay rerun green).
+
 - In sync at `31f06a998` for the allocator and replay. The memory transaction promotes a separate set of workspace identifiers. Counter locks, reservations and rollback rules are unchanged.
 
 - Sync commit: `c603068c`. Refreshed the allocator and override source references.

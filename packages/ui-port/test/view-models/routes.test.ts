@@ -92,6 +92,13 @@ const SAMPLES: ReadonlyArray<Route> = [
       { _tag: "ExpenseCapture", ws: "acme" },
       { _tag: "Expense", ws: "acme", id: "new", mode: "edit", attachment: ID, job: "job-1" },
       { _tag: "Expense", ws: "acme", id: ID, mode: "view" },
+      { _tag: "BankMovements", ws: "acme", query: {} },
+      {
+        _tag: "BankMovements",
+        ws: "acme",
+        query: { status: "unmatched", direction: "in", bankAccountId: ID, search: "2026" },
+      },
+      { _tag: "BankMovement", ws: "acme", id: ID },
       { _tag: "Contacts", ws: "acme", query: { role: "supplier", archived: false } },
       { _tag: "Contact", ws: "acme", id: "new", mode: "edit" },
       { _tag: "Contact", ws: "acme", id: ID, mode: "view" },
@@ -153,6 +160,8 @@ describe("Routes.toPath / fromPath", () => {
       "/w/acme/reports/vat-summary?period=2026",
     );
     expect(p({ _tag: "Error", kind: "not_found" })).toBe("/error/not-found");
+    expect(p({ _tag: "BankMovements", ws: "acme", query: {} })).toBe("/w/acme/bank-movements");
+    expect(p({ _tag: "BankMovement", ws: "acme", id: ID })).toBe(`/w/acme/bank-movements/${ID}`);
     expect(Routes.toPath({ _tag: "Landing" }, "/app/")).toBe("/app/");
   });
 
@@ -327,6 +336,12 @@ describe("navigation", () => {
     expect(activeSection(decode({ _tag: "Contacts", ws: "acme", query: {} }), "mobile")).toEqual(
       Option.some("more"),
     );
+    expect(activeSection(decode({ _tag: "BankMovement", ws: "acme", id: ID }), "web")).toEqual(
+      Option.some("bankMovements"),
+    );
+    expect(activeSection(decode({ _tag: "BankMovement", ws: "acme", id: ID }), "mobile")).toEqual(
+      Option.some("more"),
+    );
     expect(MOBILE_NAV).toEqual(["dashboard", "documents", "expenses", "more"]);
     expect(activeSection(decode({ _tag: "More", ws: "acme" }), "web")).toEqual(
       Option.some("settings"),
@@ -341,6 +356,9 @@ describe("navigation", () => {
     expect<Route>(switchWorkspace(doc, beta.ws)).toEqual(
       decode({ _tag: "Documents", ws: "beta", query: {} }),
     );
+    expect<Route>(
+      switchWorkspace(decode({ _tag: "BankMovement", ws: "acme", id: ID }), beta.ws),
+    ).toEqual(decode({ _tag: "BankMovements", ws: "beta", query: {} }));
     expect<Route>(switchWorkspace(report, beta.ws)).toEqual(same(report));
     expect<Route>(switchWorkspace(settings, beta.ws)).toEqual(same(settings));
     expect<Route>(switchWorkspace({ _tag: "Account", tab: "profile" }, beta.ws)).toEqual(beta);

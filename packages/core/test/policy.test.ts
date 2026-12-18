@@ -67,11 +67,13 @@ const GROUPS: ReadonlyArray<{
       "document.finalInvoice",
       "document.lock",
       "share.write",
-      "payment.write",
     ],
     allowed: ["owner", "admin", "member"],
   },
-  { actions: ["document.issue", "document.send"], allowed: ["owner", "admin", "member", "System"] },
+  {
+    actions: ["document.issue", "document.send", "payment.write"],
+    allowed: ["owner", "admin", "member", "System"],
+  },
   { actions: ["document.unlock", "document.overrideNumber"], allowed: ["owner", "admin"] },
   {
     actions: ["workspace.settings", "webhook.read", "webhook.manage"],
@@ -311,13 +313,17 @@ describe("can: special rules", () => {
     ]);
   });
 
-  test("System writes only issue and send; DataExport only reads (R4, R5)", () => {
+  test("System writes only issue, send, and payment.write; DataExport only reads (R4, R5)", () => {
     const delivery = system();
     const writes = EffectArray.filter(
       ACTIONS,
       (a) => can(delivery, a) && actionScope(a).level === "write",
     );
-    expect(EffectArray.sort(writes, Order.String)).toEqual(["document.issue", "document.send"]);
+    expect(EffectArray.sort(writes, Order.String)).toEqual([
+      "document.issue",
+      "document.send",
+      "payment.write",
+    ]);
     const exporter = system({
       _tag: "DataExport",
       exportId: ExportId.make("01900000-0000-7000-8000-00000000000e"),
@@ -325,6 +331,7 @@ describe("can: special rules", () => {
     expect(can(exporter, "document.read")).toBe(true);
     expect(can(exporter, "document.issue")).toBe(false);
     expect(can(exporter, "document.send")).toBe(false);
+    expect(can(exporter, "payment.write")).toBe(false);
   });
 
   test("a sealed System caller's job cannot be changed afterwards", () => {

@@ -580,9 +580,10 @@ describe("Settings sections wired to KvitbitApi", () => {
       const { method, headers } = request;
       if (method === "GET") {
         const view = book === null ? null : { ...testBook, ...book };
-        return Response.json(
-          Str.endsWith("/address-books")(path) ? (view === null ? [] : [view]) : view,
-        );
+        if (Str.endsWith("/address-books")(path)) {
+          return Response.json(view === null ? [] : [view]);
+        }
+        return Response.json(view);
       }
       const payload: unknown = method === "DELETE" ? null : await request.json();
       mutations.push({

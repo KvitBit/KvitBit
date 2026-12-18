@@ -1,5 +1,10 @@
 import type { AccessMode } from "@kvitbit/api-contract";
 import type {
+  BankMailInboundOutcome,
+  BankMovementDirection,
+  BankMovementReviewReason,
+  BankMovementStatus,
+  BankProvider,
   DeliveryPurpose,
   DeliveryStatus,
   DocumentKind,
@@ -65,6 +70,11 @@ export interface EnumLabels {
   readonly settlement: DocumentSettlement;
   readonly documentRelation: DocumentRelation;
   readonly paymentMethod: PaymentMethod;
+  readonly bankMovementStatus: BankMovementStatus;
+  readonly bankMovementDirection: BankMovementDirection;
+  readonly bankMovementReviewReason: BankMovementReviewReason;
+  readonly bankMailInboundOutcome: BankMailInboundOutcome;
+  readonly bankProvider: BankProvider;
   readonly vatTreatment: VatTreatment;
   readonly taxRegime: TaxRegime;
   readonly taxRegimeHint: TaxRegime;
@@ -174,6 +184,44 @@ const ENUM_KEYS: EnumKeys = {
     cash: "enum.paymentMethod.cash",
     card: "enum.paymentMethod.card",
     other: "enum.paymentMethod.other",
+  },
+  bankMovementStatus: {
+    unmatched: "enum.bankMovementStatus.unmatched",
+    partially_matched: "enum.bankMovementStatus.partially_matched",
+    matched: "enum.bankMovementStatus.matched",
+    ignored: "enum.bankMovementStatus.ignored",
+  },
+  bankMovementDirection: {
+    in: "enum.bankMovementDirection.in",
+    out: "enum.bankMovementDirection.out",
+  },
+  bankMovementReviewReason: {
+    unmatched: "enum.bankMovementReviewReason.unmatched",
+    ambiguous_match: "enum.bankMovementReviewReason.ambiguous_match",
+    currency_mismatch: "enum.bankMovementReviewReason.currency_mismatch",
+    target_not_payable: "enum.bankMovementReviewReason.target_not_payable",
+    possible_duplicate: "enum.bankMovementReviewReason.possible_duplicate",
+    manual_reopen: "enum.bankMovementReviewReason.manual_reopen",
+    ambiguous_vs_in_description: "enum.bankMovementReviewReason.ambiguous_vs_in_description",
+  },
+  bankMailInboundOutcome: {
+    matched: "enum.bankMailInboundOutcome.matched",
+    unmatched: "enum.bankMailInboundOutcome.unmatched",
+    duplicate: "enum.bankMailInboundOutcome.duplicate",
+    ignored_non_payment: "enum.bankMailInboundOutcome.ignored_non_payment",
+    forwarding_confirmation: "enum.bankMailInboundOutcome.forwarding_confirmation",
+    unparseable: "enum.bankMailInboundOutcome.unparseable",
+    auth_rejected: "enum.bankMailInboundOutcome.auth_rejected",
+    feed_disabled: "enum.bankMailInboundOutcome.feed_disabled",
+  },
+  bankProvider: {
+    fio: "enum.bankProvider.fio",
+    airbank: "enum.bankProvider.airbank",
+    csas: "enum.bankProvider.csas",
+    csob: "enum.bankProvider.csob",
+    kb: "enum.bankProvider.kb",
+    rb: "enum.bankProvider.rb",
+    moneta: "enum.bankProvider.moneta",
   },
   vatTreatment: {
     standard: "enum.vatTreatment.standard",
@@ -503,6 +551,8 @@ const ENUM_KEYS: EnumKeys = {
     Schedule: "enum.entity.Schedule",
     NumberingSeries: "enum.entity.NumberingSeries",
     BankAccount: "enum.entity.BankAccount",
+    BankMailFeed: "enum.entity.BankMailFeed",
+    BankMovement: "enum.entity.BankMovement",
     ShareLink: "enum.entity.ShareLink",
     BrandingImage: "enum.entity.BrandingImage",
     Export: "enum.entity.Export",
