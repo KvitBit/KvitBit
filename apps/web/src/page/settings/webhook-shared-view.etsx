@@ -49,7 +49,7 @@ const renderTopicGroup = ({
 }): Markup => (
   <div class={ui.stack}>
     <span class={cn(ui.small, "font-medium text-on-surface-variant")}>{heading}</span>
-    <div class="grid grid-cols-1 gap-1.5 @[520px]:grid-cols-2">
+    <div class="grid grid-cols-1 gap-1.5 @lg:grid-cols-2">
       {Arr.map(topics, (topic) => (
         <Checkbox
           id={`${prefix}-${topic}`}
@@ -122,7 +122,7 @@ export const WebhookItemHeader = ({
   readonly onToggleEnabled: (enabled: boolean) => Action;
   readonly t: T;
 }): Markup => (
-  <div class="flex flex-col gap-2 @[560px]:flex-row @[560px]:items-start @[560px]:justify-between @[560px]:gap-4">
+  <div class="flex flex-col gap-2 @xl:flex-row @xl:items-start @xl:justify-between @xl:gap-4">
     <div class="flex min-w-0 flex-col gap-1">
       <div class={ui.row}>
         <span class="font-semibold">{name}</span>
@@ -132,7 +132,7 @@ export const WebhookItemHeader = ({
       <span class={cn(ui.small, ui.muted, ui.mono, "break-all")}>{url}</span>
       <span class={cn(ui.small, ui.muted)}>{Arr.join(topics, ", ")}</span>
     </div>
-    <div class="flex shrink-0 items-center">
+    <div class="flex shrink-0 items-center @xl:h-5">
       <Checkbox
         id={checkboxId}
         label={t.t("workspace.webhooks.enabled")}
@@ -162,7 +162,7 @@ export const WebhookRotationNotice = ({
   const notice = ViewModels.webhookRotationLabel({ previousSecretExpiresAt: formatted });
   return [
     <div
-      class="flex flex-col items-start gap-2 rounded-control border border-outline-variant bg-surface-container-low px-3 py-2 @[560px]:flex-row @[560px]:items-center @[560px]:justify-between"
+      class="flex flex-col items-start gap-2 rounded-control border border-outline-variant bg-surface-container-low px-3 py-2 @xl:flex-row @xl:items-center @xl:justify-between"
       data-testid="webhook-rotation-status"
     >
       <div class={cn(ui.row, "min-w-0")}>
@@ -177,7 +177,7 @@ export const WebhookRotationNotice = ({
           label={t.t("workspace.webhooks.rotation.expirePrevious")}
           small={true}
           variant="ghost"
-          class="-ml-2.5 shrink-0 @[560px]:ml-0 @[560px]:-mr-2.5"
+          class="shrink-0"
           disabled={expireAction.disabled}
           onClick={expireAction.onExpire}
         />
@@ -331,7 +331,7 @@ const viewDeliveryRow = ({
 }): Markup => (
   <li
     key={row.id}
-    class="flex flex-col items-start gap-2 rounded-control border border-outline-variant bg-surface-container-low px-3 py-2.5 @[520px]:flex-row @[520px]:items-center @[520px]:justify-between"
+    class="flex flex-col items-start gap-2 rounded-control border border-outline-variant bg-surface-container-low px-3 py-2.5 @lg:flex-row @lg:items-center @lg:justify-between"
     data-delivery={row.id}
   >
     <div class="flex min-w-0 flex-col gap-1">
@@ -349,7 +349,7 @@ const viewDeliveryRow = ({
       label={t.t("workspace.webhooks.deliveries.redeliver")}
       small={true}
       variant="ghost"
-      class="-ml-2.5 shrink-0 @[520px]:ml-0 @[520px]:-mr-2.5"
+      class="shrink-0"
       busy={redeliveringId === row.id}
       disabled={!row.canRedeliver || redeliveringId !== null}
       onClick={onRedeliver(row.id)}
@@ -408,7 +408,6 @@ export const WebhookDeliveriesSection = ({
             label={t.t("notifications.loadMore")}
             small={true}
             variant="ghost"
-            class="-ml-2.5"
             busy={state.loadingMore}
             disabled={state.loading || state.loadingMore}
             onClick={onLoadMore}

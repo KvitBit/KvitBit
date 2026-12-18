@@ -3080,7 +3080,7 @@ const viewPushDevice = (
   const notice = model.push.notice;
   return (
     <li class="@container flex flex-col gap-2 py-3 first:pt-1 last:pb-1" data-device={row.id}>
-      <div class="flex flex-col gap-2 @[520px]:flex-row @[520px]:items-center @[520px]:justify-between @[520px]:gap-4">
+      <div class="flex flex-col gap-2 @lg:flex-row @lg:items-center @lg:justify-between @lg:gap-4">
         <div class="flex min-w-0 flex-col gap-0.5">
           <span class="font-semibold">{row.label}</span>
           <span class={cn(ui.small, ui.muted)}>
