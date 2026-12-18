@@ -1,0 +1,1491 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "59971870-331b-4e0a-b7e0-54a1dc5c6a25",
+  "prevIds": [
+    "bac6e730-00c3-4071-8beb-2afbc3be621d"
+  ],
+  "footprints": [
+    {
+      "statementType": "alter_enum",
+      "statementTarget": [
+        "enum",
+        "public",
+        "system_job"
+      ],
+      "writes": [
+        "s|enum|public.system_job"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "auth_ceremonies"
+      ],
+      "writes": [
+        "s|tbl|public.auth_ceremonies",
+        "n|tbl|public.auth_ceremonies",
+        "e|tbl|public.auth_ceremonies",
+        "n|rel|public.auth_ceremonies",
+        "n|type|public.auth_ceremonies",
+        "n|rel|public.auth_ceremonies_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "mcp_workspace_grants"
+      ],
+      "writes": [
+        "s|tbl|public.mcp_workspace_grants",
+        "n|tbl|public.mcp_workspace_grants",
+        "e|tbl|public.mcp_workspace_grants",
+        "n|rel|public.mcp_workspace_grants",
+        "n|type|public.mcp_workspace_grants",
+        "n|rel|public.mcp_workspace_grants_pkey"
+      ],
+      "reads": [
+        "n|sch|public",
+        "n|enum|public.access_mode"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "rate_limit_events"
+      ],
+      "writes": [
+        "s|tbl|public.rate_limit_events",
+        "n|tbl|public.rate_limit_events",
+        "e|tbl|public.rate_limit_events",
+        "n|rel|public.rate_limit_events",
+        "n|type|public.rate_limit_events",
+        "n|rel|public.rate_limit_events_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "workspace_api_keys"
+      ],
+      "writes": [
+        "s|tbl|public.workspace_api_keys",
+        "n|tbl|public.workspace_api_keys",
+        "e|tbl|public.workspace_api_keys",
+        "n|rel|public.workspace_api_keys",
+        "n|type|public.workspace_api_keys",
+        "n|rel|public.workspace_api_keys_pkey"
+      ],
+      "reads": [
+        "n|sch|public",
+        "n|enum|public.access_mode"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "auth",
+        "oauth_access_token",
+        "oauth_access_token_reference_id_idx"
+      ],
+      "writes": [
+        "s|idx|auth.oauth_access_token_reference_id_idx",
+        "n|idx|auth.oauth_access_token_reference_id_idx",
+        "e|idx|auth.oauth_access_token_reference_id_idx",
+        "n|rel|auth.oauth_access_token_reference_id_idx"
+      ],
+      "reads": [
+        "n|tbl|auth.oauth_access_token",
+        "n|sch|auth",
+        "n|col|auth.oauth_access_token.reference_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "auth",
+        "oauth_refresh_token",
+        "oauth_refresh_token_reference_id_idx"
+      ],
+      "writes": [
+        "s|idx|auth.oauth_refresh_token_reference_id_idx",
+        "n|idx|auth.oauth_refresh_token_reference_id_idx",
+        "e|idx|auth.oauth_refresh_token_reference_id_idx",
+        "n|rel|auth.oauth_refresh_token_reference_id_idx"
+      ],
+      "reads": [
+        "n|tbl|auth.oauth_refresh_token",
+        "n|sch|auth",
+        "n|col|auth.oauth_refresh_token.reference_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "auth_ceremonies",
+        "auth_ceremonies_kind_expires_at_idx"
+      ],
+      "writes": [
+        "s|idx|public.auth_ceremonies_kind_expires_at_idx",
+        "n|idx|public.auth_ceremonies_kind_expires_at_idx",
+        "e|idx|public.auth_ceremonies_kind_expires_at_idx",
+        "n|rel|public.auth_ceremonies_kind_expires_at_idx"
+      ],
+      "reads": [
+        "n|tbl|public.auth_ceremonies",
+        "n|sch|public",
+        "n|col|public.auth_ceremonies.kind",
+        "n|col|public.auth_ceremonies.expires_at"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "mcp_workspace_grants",
+        "mcp_workspace_grants_workspace_id_id_unique"
+      ],
+      "writes": [
+        "s|idx|public.mcp_workspace_grants_workspace_id_id_unique",
+        "n|idx|public.mcp_workspace_grants_workspace_id_id_unique",
+        "e|idx|public.mcp_workspace_grants_workspace_id_id_unique",
+        "n|rel|public.mcp_workspace_grants_workspace_id_id_unique"
+      ],
+      "reads": [
+        "n|tbl|public.mcp_workspace_grants",
+        "n|sch|public",
+        "n|col|public.mcp_workspace_grants.workspace_id",
+        "n|col|public.mcp_workspace_grants.id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "mcp_workspace_grants",
+        "mcp_workspace_grants_client_user_workspace_unique"
+      ],
+      "writes": [
+        "s|idx|public.mcp_workspace_grants_client_user_workspace_unique",
+        "n|idx|public.mcp_workspace_grants_client_user_workspace_unique",
+        "e|idx|public.mcp_workspace_grants_client_user_workspace_unique",
+        "n|rel|public.mcp_workspace_grants_client_user_workspace_unique"
+      ],
+      "reads": [
+        "n|tbl|public.mcp_workspace_grants",
+        "n|sch|public",
+        "n|col|public.mcp_workspace_grants.client_id",
+        "n|col|public.mcp_workspace_grants.user_id",
+        "n|col|public.mcp_workspace_grants.workspace_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "mcp_workspace_grants",
+        "mcp_workspace_grants_workspace_user_idx"
+      ],
+      "writes": [
+        "s|idx|public.mcp_workspace_grants_workspace_user_idx",
+        "n|idx|public.mcp_workspace_grants_workspace_user_idx",
+        "e|idx|public.mcp_workspace_grants_workspace_user_idx",
+        "n|rel|public.mcp_workspace_grants_workspace_user_idx"
+      ],
+      "reads": [
+        "n|tbl|public.mcp_workspace_grants",
+        "n|sch|public",
+        "n|col|public.mcp_workspace_grants.workspace_id",
+        "n|col|public.mcp_workspace_grants.user_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "rate_limit_events",
+        "rate_limit_events_window_idx"
+      ],
+      "writes": [
+        "s|idx|public.rate_limit_events_window_idx",
+        "n|idx|public.rate_limit_events_window_idx",
+        "e|idx|public.rate_limit_events_window_idx",
+        "n|rel|public.rate_limit_events_window_idx"
+      ],
+      "reads": [
+        "n|tbl|public.rate_limit_events",
+        "n|sch|public",
+        "n|col|public.rate_limit_events.scope",
+        "n|col|public.rate_limit_events.window_start_ms"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "workspace_api_keys",
+        "workspace_api_keys_key_hash_unique"
+      ],
+      "writes": [
+        "s|idx|public.workspace_api_keys_key_hash_unique",
+        "n|idx|public.workspace_api_keys_key_hash_unique",
+        "e|idx|public.workspace_api_keys_key_hash_unique",
+        "n|rel|public.workspace_api_keys_key_hash_unique"
+      ],
+      "reads": [
+        "n|tbl|public.workspace_api_keys",
+        "n|sch|public",
+        "n|col|public.workspace_api_keys.key_hash"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "workspace_api_keys",
+        "workspace_api_keys_workspace_created_by_idx"
+      ],
+      "writes": [
+        "s|idx|public.workspace_api_keys_workspace_created_by_idx",
+        "n|idx|public.workspace_api_keys_workspace_created_by_idx",
+        "e|idx|public.workspace_api_keys_workspace_created_by_idx",
+        "n|rel|public.workspace_api_keys_workspace_created_by_idx"
+      ],
+      "reads": [
+        "n|tbl|public.workspace_api_keys",
+        "n|sch|public",
+        "n|col|public.workspace_api_keys.workspace_id",
+        "n|col|public.workspace_api_keys.created_by"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "mcp_workspace_grants"
+      ],
+      "writes": [
+        "s|fk|public.mcp_workspace_grants.mcp_workspace_grants_workspace_id_workspaces_id_fkey",
+        "n|fk|public.mcp_workspace_grants.mcp_workspace_grants_workspace_id_workspaces_id_fkey",
+        "e|fk|public.mcp_workspace_grants.mcp_workspace_grants_workspace_id_workspaces_id_fkey",
+        "n|con|public.mcp_workspace_grants.mcp_workspace_grants_workspace_id_workspaces_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.mcp_workspace_grants",
+        "n|sch|public",
+        "n|tbl|public.workspaces",
+        "n|sch|public",
+        "n|col|public.mcp_workspace_grants.workspace_id",
+        "n|col|public.workspaces.id",
+        "e|uniqueness|public.workspaces.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "mcp_workspace_grants"
+      ],
+      "writes": [
+        "s|fk|public.mcp_workspace_grants.mcp_workspace_grants_user_id_user_id_fkey",
+        "n|fk|public.mcp_workspace_grants.mcp_workspace_grants_user_id_user_id_fkey",
+        "e|fk|public.mcp_workspace_grants.mcp_workspace_grants_user_id_user_id_fkey",
+        "n|con|public.mcp_workspace_grants.mcp_workspace_grants_user_id_user_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.mcp_workspace_grants",
+        "n|sch|public",
+        "n|tbl|auth.user",
+        "n|sch|auth",
+        "n|col|public.mcp_workspace_grants.user_id",
+        "n|col|auth.user.id",
+        "e|uniqueness|auth.user.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "mcp_workspace_grants"
+      ],
+      "writes": [
+        "s|fk|public.mcp_workspace_grants.mcp_workspace_grants_client_id_oauth_client_client_id_fkey",
+        "n|fk|public.mcp_workspace_grants.mcp_workspace_grants_client_id_oauth_client_client_id_fkey",
+        "e|fk|public.mcp_workspace_grants.mcp_workspace_grants_client_id_oauth_client_client_id_fkey",
+        "n|con|public.mcp_workspace_grants.mcp_workspace_grants_client_id_oauth_client_client_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.mcp_workspace_grants",
+        "n|sch|public",
+        "n|tbl|auth.oauth_client",
+        "n|sch|auth",
+        "n|col|public.mcp_workspace_grants.client_id",
+        "n|col|auth.oauth_client.client_id",
+        "e|uniqueness|auth.oauth_client.client_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "workspace_api_keys"
+      ],
+      "writes": [
+        "s|fk|public.workspace_api_keys.workspace_api_keys_workspace_id_workspaces_id_fkey",
+        "n|fk|public.workspace_api_keys.workspace_api_keys_workspace_id_workspaces_id_fkey",
+        "e|fk|public.workspace_api_keys.workspace_api_keys_workspace_id_workspaces_id_fkey",
+        "n|con|public.workspace_api_keys.workspace_api_keys_workspace_id_workspaces_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.workspace_api_keys",
+        "n|sch|public",
+        "n|tbl|public.workspaces",
+        "n|sch|public",
+        "n|col|public.workspace_api_keys.workspace_id",
+        "n|col|public.workspaces.id",
+        "e|uniqueness|public.workspaces.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "workspace_api_keys"
+      ],
+      "writes": [
+        "s|fk|public.workspace_api_keys.workspace_api_keys_created_by_user_id_fkey",
+        "n|fk|public.workspace_api_keys.workspace_api_keys_created_by_user_id_fkey",
+        "e|fk|public.workspace_api_keys.workspace_api_keys_created_by_user_id_fkey",
+        "n|con|public.workspace_api_keys.workspace_api_keys_created_by_user_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.workspace_api_keys",
+        "n|sch|public",
+        "n|tbl|auth.user",
+        "n|sch|auth",
+        "n|col|public.workspace_api_keys.created_by",
+        "n|col|auth.user.id",
+        "e|uniqueness|auth.user.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "mcp_confirmations"
+      ],
+      "writes": [
+        "s|fk|public.mcp_confirmations.mcp_confirmations_grant_fk",
+        "n|fk|public.mcp_confirmations.mcp_confirmations_grant_fk",
+        "e|fk|public.mcp_confirmations.mcp_confirmations_grant_fk",
+        "n|con|public.mcp_confirmations.mcp_confirmations_grant_fk"
+      ],
+      "reads": [
+        "n|tbl|public.mcp_confirmations",
+        "n|sch|public",
+        "n|tbl|public.mcp_workspace_grants",
+        "n|sch|public",
+        "n|col|public.mcp_confirmations.workspace_id",
+        "n|col|public.mcp_confirmations.grant_id",
+        "n|col|public.mcp_workspace_grants.workspace_id",
+        "n|col|public.mcp_workspace_grants.id",
+        "e|uniqueness|public.mcp_workspace_grants.id.workspace_id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "auth_ceremonies",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "mcp_workspace_grants",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "rate_limit_events",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "workspace_api_keys",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "auth_ceremonies",
+        "name": "id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "auth_ceremonies",
+        "name": "kind",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "auth_ceremonies",
+        "name": "payload",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "''",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "auth_ceremonies",
+        "name": "expires_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "auth_ceremonies",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "auth_ceremonies",
+        "name": "updated_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_workspace_grants",
+        "name": "id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_workspace_grants",
+        "name": "workspace_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_workspace_grants",
+        "name": "user_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_workspace_grants",
+        "name": "client_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_workspace_grants",
+        "name": "access",
+        "type": "access_mode",
+        "typeSchema": "public",
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_workspace_grants",
+        "name": "scopes",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 1,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_workspace_grants",
+        "name": "wire_scopes",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 1,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_workspace_grants",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_workspace_grants",
+        "name": "updated_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_workspace_grants",
+        "name": "last_used_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "rate_limit_events",
+        "name": "scope",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "rate_limit_events",
+        "name": "bucket",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "rate_limit_events",
+        "name": "count",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "rate_limit_events",
+        "name": "window_start_ms",
+        "type": "bigint",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "workspace_api_keys",
+        "name": "id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "workspace_api_keys",
+        "name": "workspace_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "workspace_api_keys",
+        "name": "name",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "workspace_api_keys",
+        "name": "prefix",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "workspace_api_keys",
+        "name": "key_hash",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "workspace_api_keys",
+        "name": "access",
+        "type": "access_mode",
+        "typeSchema": "public",
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "workspace_api_keys",
+        "name": "scopes",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 1,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "workspace_api_keys",
+        "name": "created_by",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "workspace_api_keys",
+        "name": "enabled",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "true",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "workspace_api_keys",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "workspace_api_keys",
+        "name": "updated_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "workspace_api_keys",
+        "name": "last_used_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "workspace_api_keys",
+        "name": "expires_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "auth",
+        "table": "oauth_access_token",
+        "name": "oauth_access_token_reference_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "reference_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "auth",
+        "table": "oauth_refresh_token",
+        "name": "oauth_refresh_token_reference_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "reference_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "auth_ceremonies",
+        "name": "auth_ceremonies_kind_expires_at_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "kind",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "expires_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_workspace_grants",
+        "name": "mcp_workspace_grants_workspace_id_id_unique",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "workspace_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_workspace_grants",
+        "name": "mcp_workspace_grants_client_user_workspace_unique",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "client_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "user_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "workspace_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_workspace_grants",
+        "name": "mcp_workspace_grants_workspace_user_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "workspace_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "user_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "rate_limit_events",
+        "name": "rate_limit_events_window_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "scope",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "window_start_ms",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "workspace_api_keys",
+        "name": "workspace_api_keys_key_hash_unique",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "key_hash",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "workspace_api_keys",
+        "name": "workspace_api_keys_workspace_created_by_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "workspace_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "created_by",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_workspace_grants",
+        "name": "mcp_workspace_grants_workspace_id_workspaces_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "workspace_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "workspaces",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_workspace_grants",
+        "name": "mcp_workspace_grants_user_id_user_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "user_id"
+        ],
+        "schemaTo": "auth",
+        "tableTo": "user",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_workspace_grants",
+        "name": "mcp_workspace_grants_client_id_oauth_client_client_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "client_id"
+        ],
+        "schemaTo": "auth",
+        "tableTo": "oauth_client",
+        "columnsTo": [
+          "client_id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "workspace_api_keys",
+        "name": "workspace_api_keys_workspace_id_workspaces_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "workspace_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "workspaces",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "workspace_api_keys",
+        "name": "workspace_api_keys_created_by_user_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "created_by"
+        ],
+        "schemaTo": "auth",
+        "tableTo": "user",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_confirmations",
+        "name": "mcp_confirmations_grant_fk",
+        "nameExplicit": true,
+        "columns": [
+          "workspace_id",
+          "grant_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "mcp_workspace_grants",
+        "columnsTo": [
+          "workspace_id",
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "rate_limit_events",
+        "name": "rate_limit_events_pkey",
+        "columns": [
+          "scope",
+          "bucket"
+        ],
+        "nameExplicit": true,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "auth_ceremonies",
+        "name": "auth_ceremonies_pkey",
+        "columns": [
+          "id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_workspace_grants",
+        "name": "mcp_workspace_grants_pkey",
+        "columns": [
+          "id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "workspace_api_keys",
+        "name": "workspace_api_keys_pkey",
+        "columns": [
+          "id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "auth_ceremonies",
+        "name": "auth_ceremonies_kind_values",
+        "value": "\"kind\" in ('cli_auth', 'oauth_mobile', 'oauth_consent')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "mcp_workspace_grants",
+        "name": "mcp_workspace_grants_scopes_nonempty",
+        "value": "cardinality(\"scopes\") > 0",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "rate_limit_events",
+        "name": "rate_limit_events_scope_values",
+        "value": "\"scope\" in ('email', 'edge')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "rate_limit_events",
+        "name": "rate_limit_events_count_nonnegative",
+        "value": "\"count\" >= 0",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "workspace_api_keys",
+        "name": "workspace_api_keys_scopes_nonempty",
+        "value": "cardinality(\"scopes\") > 0",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "enums\u0000[\"public\",\"system_job\"]",
+      "set": {
+        "values": [
+          "RecurringIssuance",
+          "PaymentReminders",
+          "DocumentDelivery",
+          "DataExport",
+          "BankMailFeed",
+          "AddressBookHealth"
+        ]
+      }
+    }
+  ]
+}

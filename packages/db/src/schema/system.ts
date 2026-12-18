@@ -4,6 +4,7 @@ import {
   boolean,
   check,
   date,
+  foreignKey,
   index,
   integer,
   jsonb,
@@ -14,6 +15,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { oauthConsent, user } from "./auth";
 import { createdAt, id, instant, revision, workspaceIdColumn } from "./columns";
+import { mcpWorkspaceGrants } from "./credentials";
 import { botScope, channel, clientKind, entityKind, exportStatus, systemJob } from "./enums";
 import { workspaces } from "./workspaces";
 
@@ -113,7 +115,14 @@ export const mcpConfirmations = pgTable(
     expiresAt: instant("expires_at").notNull(),
     consumedAt: instant("consumed_at"),
   },
-  (t) => [index("mcp_confirmations_expires_at_idx").on(t.expiresAt)],
+  (t) => [
+    index("mcp_confirmations_expires_at_idx").on(t.expiresAt),
+    foreignKey({
+      name: "mcp_confirmations_grant_fk",
+      columns: [t.workspaceId, t.grantId],
+      foreignColumns: [mcpWorkspaceGrants.workspaceId, mcpWorkspaceGrants.id],
+    }).onDelete("cascade"),
+  ],
 );
 
 /**

@@ -28,6 +28,8 @@ import {
 import { ApiKeyId, type Principal, SESSION_COOKIE, Unauthorized } from "@kvitbit/api-contract";
 import {
   type AddressBooks,
+  CredentialsLive,
+  MemberCredentialsRevokerLive,
   PushDevicesLive,
   WebhookSecretGenerator,
   WebhooksLive,
@@ -36,6 +38,7 @@ import {
 import { TestCore, type TestCoreOptions } from "@kvitbit/core/testing";
 import {
   Caller,
+  type Locale,
   type NewWorkspace,
   Scope,
   UserId,
@@ -67,9 +70,10 @@ import { HttpConfigTest, HttpRoutesLive, RateLimiterMemory } from "../../src/htt
 import { OriginGuardLive } from "../../src/http/edge/originGuard";
 import { acceptLanguageLocale, bearerToken } from "../../src/http/edge/request";
 import { McpConfigTest, McpRoutesLive } from "../../src/mcp";
-import { PushDevicesRepoSql } from "../../src/persistence";
+import { CredentialsRepoSql, PushDevicesRepoSql } from "../../src/persistence";
 import { ServerDocumentProjectionsLive } from "../../src/projections/documents";
 import { type Analytics, AnalyticsNoop } from "../../src/runtime/analytics";
+import { ApiKeyGeneratorLive } from "../../src/wiring";
 import { TestDatabase } from "./database";
 
 export const ORIGIN = "https://kvitbit.test";
@@ -93,57 +97,95 @@ const cookieValue = (header: string | null, name: string) => {
   );
 };
 
-/** Resolves the fake credentials described above against `users`. */
+const parseFakeApiKey = (
+  users: Map<string, TestUser>,
+  raw: string,
+  locale: Locale,
+): Principal | undefined => {
+  const [kind, userId = "", workspaceId = "", ...scopes] = Str.split(":")(raw);
+  if (kind !== "kvb_key") return;
+  const user = users.get(userId);
+  if (user === undefined) return;
+  return {
+    userId: user.id,
+    email: user.email,
+    channel: "api",
+    locale,
+    credential: {
+      _tag: "ApiKey",
+      keyId: ApiKeyId.make("01900000-0000-7000-8000-0000000000aa"),
+      keyName: "test key",
+      workspaceId: WorkspaceId.make(workspaceId),
+      scopes: Fn.pipe(Arr.join(scopes, ":"), Str.split(","), Arr.filter(Schema.is(Scope))),
+    },
+  };
+};
+
+/** Resolves the fake credentials described above against `users`, falling back to live cookie verification. */
 const FakePrincipalResolver = (users: Map<string, TestUser>) =>
-  Layer.succeed(
+  Layer.effect(
     PrincipalResolver,
-    PrincipalResolver.of({
-      fromApiRequest: (request) =>
-        Effect.gen(function* () {
-          const locale =
-            acceptLanguageLocale(request.headers.get("accept-language") ?? undefined) ?? "cs";
-          const bearer = bearerToken(request.headers.get("authorization") ?? undefined);
-          const cookie = cookieValue(request.headers.get("cookie"), SESSION_COOKIE);
-          const value = bearer ?? cookie;
-          if (value === undefined) return yield* Unauthorized.make({ reason: "missing" });
-          const [kind, userId = "", workspaceId = "", ...scopes] = Str.split(":")(value);
-          const user = users.get(userId);
-          if (user === undefined) return yield* Unauthorized.make({ reason: "invalid" });
-          if (kind === "session") {
-            return {
-              userId: user.id,
-              email: user.email,
-              channel: bearer === undefined ? "web" : "mobile",
-              locale,
-              credential: {
-                _tag: "Session",
-                sessionId: `s-${userId}`,
-                authenticatedAt: DateTime.formatIso(DateTime.makeUnsafe(TEST_NOW)),
-              },
-            } satisfies Principal;
+    Effect.gen(function* () {
+      const live = yield* PrincipalResolver;
+      return PrincipalResolver.of({
+        fromApiRequest: (request) =>
+          Effect.gen(function* () {
+            const locale =
+              acceptLanguageLocale(request.headers.get("accept-language") ?? undefined) ?? "cs";
+            const bearer = bearerToken(request.headers.get("authorization") ?? undefined);
+            const cookie = cookieValue(request.headers.get("cookie"), SESSION_COOKIE);
+            const value = bearer ?? cookie;
+            if (value === undefined) return yield* Unauthorized.make({ reason: "missing" });
+            const [kind, userId = ""] = Str.split(":")(value);
+            const user = users.get(userId);
+            if (user === undefined) return yield* Unauthorized.make({ reason: "invalid" });
+            if (kind === "session") {
+              return {
+                userId: user.id,
+                email: user.email,
+                channel: bearer === undefined ? "web" : "mobile",
+                locale,
+                credential: {
+                  _tag: "Session",
+                  sessionId: `s-${userId}`,
+                  authenticatedAt: DateTime.formatIso(DateTime.makeUnsafe(TEST_NOW)),
+                  transport: bearer === undefined ? "cookie" : "bearer",
+                },
+              } satisfies Principal;
+            }
+            if (bearer !== undefined) {
+              const keyPrincipal = parseFakeApiKey(users, bearer, locale);
+              if (keyPrincipal !== undefined) return keyPrincipal;
+            }
+            return yield* Unauthorized.make({ reason: "invalid" });
+          }),
+        fromMcpBearer: () => Effect.fail(Unauthorized.make({ reason: "invalid" })),
+        fromApiKey: (token, acceptLanguage) => {
+          const locale = acceptLanguageLocale(acceptLanguage) ?? "cs";
+          const keyPrincipal = parseFakeApiKey(users, token, locale);
+          return keyPrincipal !== undefined
+            ? Effect.succeed(keyPrincipal)
+            : Effect.fail(Unauthorized.make({ reason: "invalid" }));
+        },
+        fromSessionCookie: (header, options) => {
+          const cookie = cookieValue(header, SESSION_COOKIE);
+          if (cookie !== undefined) {
+            const [kind, userId = ""] = Str.split(":")(cookie);
+            const user = kind === "session" ? users.get(userId) : undefined;
+            if (user !== undefined) {
+              return Effect.succeedSome({
+                userId: user.id,
+                email: user.email,
+                name: user.name,
+                emailVerified: true,
+                sharedDevice: false,
+              });
+            }
           }
-          if (kind === "kvb_key" && bearer !== undefined) {
-            return {
-              userId: user.id,
-              email: user.email,
-              channel: "api",
-              locale,
-              credential: {
-                _tag: "ApiKey",
-                keyId: ApiKeyId.make("01900000-0000-7000-8000-0000000000aa"),
-                keyName: "test key",
-                workspaceId: WorkspaceId.make(workspaceId),
-                scopes: Fn.pipe(
-                  Arr.join(scopes, ":"),
-                  Str.split(","),
-                  Arr.filter(Schema.is(Scope)),
-                ),
-              },
-            } satisfies Principal;
-          }
-          return yield* Unauthorized.make({ reason: "invalid" });
-        }),
-      fromMcpBearer: () => Effect.fail(Unauthorized.make({ reason: "invalid" })),
+          return live.fromSessionCookie(header, options);
+        },
+        fromMcpGrant: (input) => live.fromMcpGrant(input),
+      });
     }),
   );
 
@@ -207,17 +249,26 @@ export const makeHarness = (options: HarnessOptions = {}) => {
     ),
     Layer.provide(dbAndCore),
   );
-  const baseCore = Layer.mergeAll(dbAndCore, botLayer, pushLayer, webhookLayer);
+  const credentialsRepoLayer = CredentialsRepoSql.pipe(Layer.provide(dbAndCore));
+  // `TestCore` already memoizes `CredentialsLive` on `CredentialsRepoMemory`; `Layer.fresh`
+  // constructs a separate instance bound to PGlite (`CredentialsRepoSql`) and `ApiKeyGeneratorLive`.
+  const credentialsLayer = Layer.merge(
+    CredentialsLive.pipe(Layer.fresh),
+    MemberCredentialsRevokerLive.pipe(Layer.fresh),
+  ).pipe(Layer.provide(Layer.mergeAll(dbAndCore, credentialsRepoLayer, ApiKeyGeneratorLive)));
+  const baseCore = Layer.mergeAll(dbAndCore, botLayer, pushLayer, webhookLayer, credentialsLayer);
   const authLayer = (
     options.authOverrides === undefined
       ? AuthServerLive
       : makeAuthServerLayer(options.authOverrides)
   ).pipe(Layer.provide(options.authEmailSender ?? Layer.empty), Layer.provide(baseCore));
   const core = Layer.merge(baseCore, authLayer);
+  const liveResolverLayer = PrincipalResolverLive.pipe(Layer.provide(core));
   const resolverLayer =
     options.principalResolver === "live"
-      ? PrincipalResolverLive.pipe(Layer.provide(core))
-      : (options.principalResolver ?? FakePrincipalResolver(users));
+      ? liveResolverLayer
+      : (options.principalResolver ??
+        FakePrincipalResolver(users).pipe(Layer.provide(liveResolverLayer)));
   const routes =
     options.withMcp === true
       ? Layer.merge(

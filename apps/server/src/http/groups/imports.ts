@@ -12,7 +12,7 @@ import {
   previewImportBundle,
 } from "@kvitbit/adapters/importers";
 import { Api, RequestCaller } from "@kvitbit/api-contract";
-import { can } from "@kvitbit/core";
+import { can, roleCan } from "@kvitbit/core";
 import {
   type Action,
   Contacts,
@@ -29,8 +29,8 @@ import * as Option from "effect/Option";
 
 const requireAdminOrOwner = Effect.fn("requireAdminOrOwner")(function* () {
   const caller = yield* RequestCaller;
-  if (caller._tag !== "Member" || (caller.role !== "owner" && caller.role !== "admin")) {
-    return yield* Forbidden.make({ action: "document.edit" });
+  if (caller._tag !== "Member" || !roleCan(caller.role, "import.run")) {
+    return yield* Forbidden.make({ action: "import.run" });
   }
   return caller;
 });

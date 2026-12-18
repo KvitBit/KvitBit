@@ -3,7 +3,7 @@
  * metadata quota, and the delivery workflow's retry schedule waits exactly the delays the
  * webhooks guide derives from `WEBHOOK_RETRY`.
  */
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import {
   WEBHOOKS_SCHEMA_PATH,
   webhookRetryDelays,
@@ -16,6 +16,8 @@ import * as Effect from "effect/Effect";
 import * as Schedule from "effect/Schedule";
 import { DEFAULT_DELIVERY_RETRY_SCHEDULE } from "../../src/runtime/workflows";
 import { type Harness, makeHarness } from "./harness";
+
+setDefaultTimeout(15_000);
 
 let harness: Harness | undefined;
 

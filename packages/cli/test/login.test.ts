@@ -413,6 +413,55 @@ describe("kvitbit login & logout", () => {
     expect(await files.exists(files.configFile(second.configDir))).toBe(false);
   });
 
+  test("logout with CredentialRevokerLive calls POST /api/v1/cli-auth/revoke with bearer API key", async () => {
+    const keyring = new Map<string, string>();
+    const loggedIn = await runCli(["login", "--api-key-stdin", "--json"], {
+      keyring,
+      stdin: `${API_KEY}\n`,
+      replies: [{ status: 200, body: whoami() }],
+    });
+    expect(loggedIn.code).toBe(CLI_EXIT_CODE.ok);
+
+    const out = await runCli(["logout", "--json"], {
+      configDir: loggedIn.configDir,
+      keyring,
+      revoker: "live",
+      replies: [{ status: 204 }],
+    });
+    expect(out.code).toBe(CLI_EXIT_CODE.ok);
+    expect(out.json).toEqual({
+      path: files.configFile(loggedIn.configDir),
+      removed: true,
+      revoked: true,
+    });
+    expect(out.requests).toHaveLength(1);
+    expect(out.requests[0]?.method).toBe("POST");
+    expect(out.requests[0]?.url.pathname).toBe("/api/v1/cli-auth/revoke");
+    expect(out.requests[0]?.headers["authorization"]).toBe(`Bearer ${API_KEY}`);
+    expect(keyring.size).toBe(0);
+    expect(await files.exists(files.configFile(loggedIn.configDir))).toBe(false);
+
+    // Transport error during live revoke falls back cleanly and still removes local credentials.
+    const second = await runCli(["login", "--api-key-stdin", "--json"], {
+      keyring,
+      stdin: `${API_KEY}\n`,
+      replies: [{ status: 200, body: whoami() }],
+    });
+    const offline = await runCli(["logout", "--json"], {
+      configDir: second.configDir,
+      keyring,
+      revoker: "live",
+      replies: [{ status: 0, transportError: true }],
+    });
+    expect(offline.code).toBe(CLI_EXIT_CODE.ok);
+    expect(offline.json).toEqual({
+      path: files.configFile(second.configDir),
+      removed: true,
+      revoked: false,
+    });
+    expect(keyring.size).toBe(0);
+  });
+
   test("rejects an authorize URL that is not an https approval page", async () => {
     for (const authorizeUrl of [
       "file:///etc/passwd",

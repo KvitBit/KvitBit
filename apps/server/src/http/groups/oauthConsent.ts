@@ -1,27 +1,17 @@
-import { RequestCaller } from "@kvitbit/api-contract";
-/**
- * `oauthConsent` group handlers (http-mcp-contracts 3.5.2, 6.2-6.3; board agreement #889).
- *
- * Bridges P16 (`/oauth/consent`) to Better Auth's OAuth 2.1 provider (`/api/auth/oauth2/consent`)
- * and binds the Workspace, AccessMode and expanded core `Scope[]` onto `auth.oauth_consent`.
- */
-
 import { generateId } from "@kvitbit/adapters/auth";
 import { transactionWithRetry } from "@kvitbit/adapters/sql";
 import {
-  ALL_SCOPES,
   Api,
   accessFromOAuthScopes,
   CurrentPrincipal,
   expandAccess,
-  normalizeScopes,
   OAUTH_OFFLINE_ACCESS,
   OAuthScopeToken,
-  READ_SCOPES,
+  RequestCaller,
 } from "@kvitbit/api-contract";
+import { Credentials, roleScopeCeiling } from "@kvitbit/core";
 import {
   type Caller,
-  Forbidden,
   Invalid,
   NotFound,
   type Role,
@@ -31,7 +21,6 @@ import {
 } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
-import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
@@ -49,28 +38,6 @@ import { Analytics } from "../../runtime/analytics";
 import { HttpConfig, type HttpConfigShape } from "../config";
 
 const isOAuthScopeToken = Schema.is(OAuthScopeToken);
-
-const MEMBER_WRITE_SCOPES: ReadonlyArray<Scope> = [
-  "contacts:write",
-  "catalog:write",
-  "templates:write",
-  "expenses:write",
-  "documents:write",
-  "share:write",
-  "payments:write",
-];
-
-const grantableScopesForRole = (role: Role): ReadonlyArray<Scope> => {
-  switch (role) {
-    case "accountant":
-      return READ_SCOPES;
-    case "member":
-      return normalizeScopes([...READ_SCOPES, ...MEMBER_WRITE_SCOPES]);
-    case "admin":
-    case "owner":
-      return ALL_SCOPES;
-  }
-};
 
 const maxAccessForRole = (role: Role): "read" | "read_write" =>
   role === "accountant" ? "read" : "read_write";
@@ -271,11 +238,12 @@ type ConsentPayload = HttpApiEndpoint.Request<
 const approveConsent = Effect.fnUntraced(function* (
   sql: SqlClient.SqlClient,
   workspaces: Workspaces["Service"],
+  credentials: Credentials["Service"],
   caller: Caller,
   consent: LoadedConsent,
   payload: Extract<ConsentPayload, { _tag: "Approve" }>,
 ) {
-  const { principal, sessionId, parsed, notFound, nowMs } = consent;
+  const { principal, sessionId, parsed, notFound } = consent;
   // Membership removal and role changes take this same workspace lock.
   const openWorkspaces = yield* sql`
       select id from workspaces
@@ -288,42 +256,21 @@ const approveConsent = Effect.fnUntraced(function* (
     channel: principal.channel,
   });
   const expanded = expandAccess(payload.grant);
-  const requestedSet = new Set(parsed.requestedScopes);
-  const offerable = Arr.filter(grantableScopesForRole(member.role), (scope) =>
-    requestedSet.has(scope),
-  );
-  if (
-    expanded.scopes.length === 0 ||
-    Arr.some(expanded.scopes, (scope) => !offerable.includes(scope))
-  ) {
-    return yield* Forbidden.make({ action: "grant.create" });
-  }
-
   const wireScopes = wireScopesForGrant(expanded.access, expanded.scopes, parsed.offlineAccess);
-  const referenceId = generateId();
-  const now = DateTime.toDateUtc(DateTime.makeUnsafe(nowMs));
-  const grants = yield* sql<{ id: string }>`
-  insert into auth.oauth_consent as existing
-    (id, reference_id, client_id, user_id, workspace_id, access, granted_scopes, scopes, created_at, updated_at)
-  select ${referenceId}, ${referenceId}, ${parsed.clientId}, ${principal.userId},
-    w.id, ${expanded.access}::access_mode, ${[...expanded.scopes]}::text[],
-    ${[...wireScopes]}::text[], ${now}, ${now}
-  from workspaces w where w.id = ${payload.workspace}::uuid and w.closed_at is null
-  on conflict (client_id, user_id, workspace_id) do update set
-    reference_id = existing.id,
-    access = excluded.access,
-    granted_scopes = excluded.granted_scopes,
-    scopes = excluded.scopes,
-    updated_at = excluded.updated_at
-  returning id`;
-  const grant = grants[0];
-  if (grant === undefined) return yield* notFound;
+  const saved = yield* credentials.upsertMcpGrant(member, {
+    id: generateId(),
+    clientId: parsed.clientId,
+    access: expanded.access,
+    scopes: expanded.scopes,
+    wireScopes,
+    requestedScopes: parsed.requestedScopes,
+  });
   return {
     accept: true,
-    grantId: grant.id,
+    grantId: saved.id,
     userId: principal.userId,
     sessionId,
-    scopes: wireScopes,
+    scopes: saved.wireScopes,
   } satisfies ProviderDecision;
 });
 
@@ -378,6 +325,7 @@ const decideConsent = (
   analytics: Analytics["Service"],
   sql: SqlClient.SqlClient,
   workspaces: Workspaces["Service"],
+  credentials: Credentials["Service"],
   auth: AuthServer["Service"],
   config: HttpConfigShape,
 ) =>
@@ -394,15 +342,19 @@ const decideConsent = (
       const result = yield* transactionWithRetry(
         Effect.gen(function* () {
           const { decision, notFound } = consent;
+          const legacyUsed = yield* sql`
+            select id from auth.verification where id = ${decision.id} limit 1
+          `;
+          if (legacyUsed.length > 0) return yield* notFound;
           const claimed = yield* sql`
-          insert into auth.verification (id, identifier, value, expires_at)
-          values (${decision.id}, ${decision.id}, '', ${decision.expiresAt})
-          on conflict (id) do nothing
-          returning id`;
+            insert into auth_ceremonies (id, kind, payload, expires_at)
+            values (${decision.id}, 'oauth_consent', '', ${decision.expiresAt})
+            on conflict (id) do nothing
+            returning id`;
           if (claimed.length === 0) return yield* notFound;
           const providerDecision =
             payload._tag === "Approve"
-              ? yield* approveConsent(sql, workspaces, caller, consent, payload)
+              ? yield* approveConsent(sql, workspaces, credentials, caller, consent, payload)
               : ({ accept: false } as const);
           return yield* replyToConsent(auth, config.appOrigin, request, consent, providerDecision);
         }),
@@ -430,6 +382,7 @@ export const OauthConsentGroupLive = HttpApiBuilder.group(
     const auth = yield* AuthServer;
     const sql = yield* SqlClient.SqlClient;
     const workspaces = yield* Workspaces;
+    const credentials = yield* Credentials;
     const config = yield* HttpConfig;
 
     return handlers
@@ -441,9 +394,12 @@ export const OauthConsentGroupLive = HttpApiBuilder.group(
             config.visitorSecret,
             params.consentId,
           );
-          const used = yield* sql`select id from auth.verification where id = ${decision.id}`.pipe(
-            Effect.mapError(() => Unavailable.make({ dependency: "database" })),
-          );
+          const used = yield* sql`
+            select id from auth_ceremonies where id = ${decision.id} and kind = 'oauth_consent'
+            union all
+            select id from auth.verification where id = ${decision.id}
+            limit 1
+          `.pipe(Effect.mapError(() => Unavailable.make({ dependency: "database" })));
           if (used.length > 0) return yield* notFound;
 
           const client = yield* loadClient(sql, parsed, params.consentId);
@@ -451,7 +407,7 @@ export const OauthConsentGroupLive = HttpApiBuilder.group(
 
           const requestedSet = new Set(parsed.requestedScopes);
           const consentWorkspaces = Arr.map(mine, (ws) => {
-            const grantable = grantableScopesForRole(ws.role);
+            const grantable = roleScopeCeiling(ws.role);
             const offerable = Arr.filter(grantable, (scope) => requestedSet.has(scope));
             return {
               id: ws.id,
@@ -476,6 +432,6 @@ export const OauthConsentGroupLive = HttpApiBuilder.group(
           };
         }),
       )
-      .handle("decide", decideConsent(analytics, sql, workspaces, auth, config));
+      .handle("decide", decideConsent(analytics, sql, workspaces, credentials, auth, config));
   }),
 );

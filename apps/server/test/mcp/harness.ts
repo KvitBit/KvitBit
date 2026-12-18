@@ -10,7 +10,8 @@ import {
   Caller,
   type Locale,
   type NewWorkspace,
-  type Scope,
+  Scope,
+  Unavailable,
   UserId,
   type WorkspaceId,
   Workspaces,
@@ -23,6 +24,7 @@ import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -98,38 +100,73 @@ export interface TestMcpGrant {
   readonly locale?: Locale;
 }
 
+const isScope = Schema.is(Scope);
+
 const FakeMcpPrincipalResolver = (grants: Map<string, TestMcpGrant>) =>
-  Layer.succeed(
+  Layer.effect(
     PrincipalResolver,
-    PrincipalResolver.of({
-      fromApiRequest: () => Effect.fail(Unauthorized.make({ reason: "invalid" })),
-      fromMcpBearer: (request) =>
-        Effect.gen(function* () {
-          const auth = request.headers.get("authorization");
-          if (auth === null) return yield* Unauthorized.make({ reason: "missing" });
-          const match = BEARER_TOKEN.exec(auth);
-          const rawToken = match?.[1];
-          if (rawToken === undefined) return yield* Unauthorized.make({ reason: "missing" });
-          if (rawToken === "expired-token") {
-            return yield* Unauthorized.make({ reason: "expired" });
-          }
-          const grant = grants.get(rawToken);
-          if (grant === undefined) return yield* Unauthorized.make({ reason: "invalid" });
-          return {
-            userId: grant.user.id,
-            email: grant.user.email,
-            channel: "mcp",
-            locale: grant.locale ?? "en",
-            credential: {
-              _tag: "McpGrant",
-              grantId: grant.grantId,
-              clientId: grant.clientId,
-              clientName: grant.clientName,
-              workspaceId: grant.workspaceId,
-              scopes: [...grant.scopes],
-            },
-          } satisfies Principal;
-        }),
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      return PrincipalResolver.of({
+        fromApiRequest: () => Effect.fail(Unauthorized.make({ reason: "invalid" })),
+        fromMcpBearer: (request) =>
+          Effect.gen(function* () {
+            const auth = request.headers.get("authorization");
+            if (auth === null) return yield* Unauthorized.make({ reason: "missing" });
+            const match = BEARER_TOKEN.exec(auth);
+            const rawToken = match?.[1];
+            if (rawToken === undefined) return yield* Unauthorized.make({ reason: "missing" });
+            if (rawToken === "expired-token") {
+              return yield* Unauthorized.make({ reason: "expired" });
+            }
+            const grant = grants.get(rawToken);
+            if (grant === undefined) return yield* Unauthorized.make({ reason: "invalid" });
+            return {
+              userId: grant.user.id,
+              email: grant.user.email,
+              channel: "mcp",
+              locale: grant.locale ?? "en",
+              credential: {
+                _tag: "McpGrant",
+                grantId: grant.grantId,
+                clientId: grant.clientId,
+                clientName: grant.clientName,
+                workspaceId: grant.workspaceId,
+                scopes: [...grant.scopes],
+              },
+            } satisfies Principal;
+          }),
+        fromApiKey: () => Effect.fail(Unauthorized.make({ reason: "invalid" })),
+        fromSessionCookie: () => Effect.succeedNone,
+        fromMcpGrant: ({ grantId, workspaceId, userId }) =>
+          sql<{
+            readonly email: string;
+            readonly client_id: string;
+            readonly client_name: string | null;
+            readonly scopes: ReadonlyArray<string>;
+          }>`
+            SELECT u.email, g.client_id, cl.name AS client_name, g.scopes
+            FROM mcp_workspace_grants g
+            JOIN auth."user" u ON u.id = g.user_id
+            LEFT JOIN auth.oauth_client cl ON cl.client_id = g.client_id
+            WHERE g.id = ${grantId} AND g.workspace_id = ${workspaceId} AND g.user_id = ${userId}
+            LIMIT 1
+          `.pipe(
+            Effect.mapBoth({
+              onSuccess: (rows) => {
+                const row = rows[0];
+                if (row === undefined) return Option.none();
+                return Option.some({
+                  email: row.email,
+                  scopes: Arr.filter(row.scopes, isScope),
+                  clientId: row.client_id,
+                  clientName: row.client_name ?? row.client_id,
+                });
+              },
+              onFailure: () => Unavailable.make({ dependency: "database" }),
+            }),
+          ),
+      });
     }),
   );
 
@@ -171,9 +208,15 @@ export const makeMcpHarness = (options: McpHarnessOptions = {}) => {
         ON CONFLICT (id) DO NOTHING
       `;
         yield* sql`
-        INSERT INTO auth.oauth_consent (id, client_id, user_id, workspace_id, scopes, access, granted_scopes)
-        VALUES (${grant.grantId}, ${grant.clientId}, ${grant.user.id}, ${grant.workspaceId},
+        INSERT INTO auth.oauth_consent (id, client_id, user_id, workspace_id, reference_id, scopes, access, granted_scopes)
+        VALUES (${grant.grantId}, ${grant.clientId}, ${grant.user.id}, ${grant.workspaceId}, ${grant.grantId},
           '{kvitbit:read}', 'custom', string_to_array(${Arr.join(grant.scopes, ",")}, ','))
+        ON CONFLICT (id) DO NOTHING
+      `;
+        yield* sql`
+        INSERT INTO mcp_workspace_grants (id, workspace_id, user_id, client_id, access, scopes, wire_scopes)
+        VALUES (${grant.grantId}, ${grant.workspaceId}, ${grant.user.id}, ${grant.clientId},
+          'custom', string_to_array(${Arr.join(grant.scopes, ",")}, ','), '{kvitbit:read}')
         ON CONFLICT (id) DO NOTHING
       `;
       }),
@@ -208,11 +251,12 @@ export const makeMcpHarness = (options: McpHarnessOptions = {}) => {
     HttpRouter.provideRequest(Digest.layerWebCrypto),
     Layer.provide([DeprecationHeadersLive, EdgeMiddlewareLive, SchemaErrorsLive]),
   );
+  const resolverLayer = FakeMcpPrincipalResolver(grants).pipe(Layer.provide(sharedCore));
   const app = Layer.merge(McpRoutesLive, testRoutes).pipe(
     Layer.provide([
       sharedCore,
       limiterLayer,
-      FakeMcpPrincipalResolver(grants),
+      resolverLayer,
       McpConfigTest({ appOrigin: MCP_ORIGIN }),
       HttpConfigTest({ appOrigin: MCP_ORIGIN }),
       BunHttpServer.layerHttpServices,

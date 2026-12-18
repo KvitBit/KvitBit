@@ -130,6 +130,7 @@ const endpointPolicies: EndpointPolicies = {
     getSession: oauth,
     decide: oauth,
     whoami: channel("CLI identity lookup resolves the workspace bound to an API key."),
+    revoke: channel("CLI sign-out revokes the API key used for the current request."),
   },
   me: { getPreferences: account, updatePreferences: account },
   myWorkspaces: { listMine: account, create: account },

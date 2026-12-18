@@ -28,6 +28,7 @@ import {
 } from "../modules/addressBooks";
 import { BankMailTokensFake, BankMovementsRepoMemory } from "../modules/bankMovements";
 import { ContactsRepoMemory } from "../modules/contacts";
+import { ApiKeyGeneratorFake, CredentialsRepoMemory } from "../modules/credentials";
 import {
   DeliveriesRepoMemory,
   DeliveryJobsMemory,
@@ -83,6 +84,7 @@ export const CoreReposMemory = Layer.mergeAll(
   NotificationsRepoMemory,
   NotificationSettingsRepoMemory,
   BankMovementsRepoMemory,
+  CredentialsRepoMemory,
 );
 
 /** Fakes for the external ports apps/server implements, with their controls. */
@@ -104,6 +106,7 @@ export const TestCoreFakes = (users: ReadonlyArray<DirectoryUser> = []) =>
     FakeRemoteBookLayer,
     SecretBoxTest,
     BankMailTokensFake(),
+    ApiKeyGeneratorFake,
   );
 
 export interface TestCoreOptions extends InMemoryPortsOptions {

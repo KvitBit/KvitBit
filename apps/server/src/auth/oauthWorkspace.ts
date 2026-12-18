@@ -198,7 +198,7 @@ export const makeWorkspaceAuth = (sql: SqlClient.SqlClient) =>
   ) {
     const runAuthEffect = yield* makeAuthEffectRunner;
     const options = workspaceAuthOptions(config, runAuthEffect);
-    yield* configureWorkspaceProvider(options, config.oauthConsentPage, runAuthEffect);
+    yield* configureWorkspaceProvider(options, runAuthEffect);
     const serverOptions: WorkspaceAuthOptions &
       Pick<BetterAuthOptions, "databaseHooks" | "hooks" | "logger" | "onAPIError"> = {
       ...options,
@@ -220,9 +220,14 @@ export const makeWorkspaceAuth = (sql: SqlClient.SqlClient) =>
     return { ...auth, fetch: handler, handler };
   });
 
-const workspaceAuthOptions = (config: AuthConfig, runAuthEffect: AuthEffectRunner) => {
-  const options = authOptions({
+const workspaceAuthOptions = (config: AuthConfig, runAuthEffect: AuthEffectRunner) =>
+  authOptions({
     ...config,
+    oauthPostLogin: {
+      page: config.oauthConsentPage,
+      shouldRedirect: () => false,
+      consentReferenceId: ({ user, session }) => runAuthEffect(consentReferenceId(user, session)),
+    },
     beforeHooks: [
       ...(config.beforeHooks ?? []),
       {
@@ -231,19 +236,6 @@ const workspaceAuthOptions = (config: AuthConfig, runAuthEffect: AuthEffectRunne
       },
     ],
   });
-
-  // Provider continuations carry the authorization parameters in `query` even
-  // when the incoming sign-in or consent request was a POST.
-  const guards = options.plugins[0].hooks;
-  guards.before = Arr.map(guards.before, (hook) => ({
-    ...hook,
-    handler: Object.assign((ctx: Parameters<typeof hook.handler>[0]) => {
-      const continuation = { ...ctx, method: "GET" };
-      return hook.handler("authorizeSettings" in ctx ? continuation : ctx);
-    }, hook.handler),
-  }));
-  return options;
-};
 
 const authorizeConsent = Effect.fn("authorizeWorkspaceConsent")(function* () {
   // The provider's earlier hook verifies the signed query before populating this state.
@@ -260,23 +252,16 @@ const authorizeConsent = Effect.fn("authorizeWorkspaceConsent")(function* () {
 
 const configureWorkspaceProvider = Effect.fnUntraced(function* (
   options: WorkspaceAuthOptions,
-  consentPage: string,
   runAuthEffect: AuthEffectRunner,
 ) {
   const provider = Option.getOrUndefined(
     Arr.findFirst(options.plugins, (plugin) => plugin.id === "oauth-provider"),
   );
-  if (provider === undefined || !("options" in provider) || !("schema" in provider)) {
+  if (provider === undefined || !("options" in provider)) {
     return yield* OAuthProviderConfigurationError.make({ component: "oauth-provider" });
   }
 
   const providerOptions: OAuthOptions<string[]> = provider.options;
-  providerOptions.postLogin = {
-    page: consentPage,
-    shouldRedirect: () => false,
-    consentReferenceId: ({ user, session }) => runAuthEffect(consentReferenceId(user, session)),
-  };
-
   // This plugin initializes after CIMD registers its client discovery.
   const edgeHooks = Option.getOrUndefined(
     Arr.findFirst(options.plugins, (plugin) => plugin.id === "kvitbit-edge-hooks"),
@@ -286,13 +271,6 @@ const configureWorkspaceProvider = Effect.fnUntraced(function* (
   Object.assign(edgeHooks, {
     init: () => configureClientDiscovery(providerOptions, runAuthEffect),
   });
-
-  if (!("oauthAccessToken" in provider.schema && "oauthRefreshToken" in provider.schema)) {
-    return yield* OAuthProviderConfigurationError.make({ component: "token-schemas" });
-  }
-  // For tokens the provider's grant reference is the consent foreign key.
-  Object.assign(provider.schema.oauthAccessToken.fields.referenceId, { fieldName: "consentId" });
-  Object.assign(provider.schema.oauthRefreshToken.fields.referenceId, { fieldName: "consentId" });
 });
 
 const consentReferenceId = (user: { id: string }, session: { id: string }) =>
@@ -436,16 +414,16 @@ const createOAuthRow = <T extends AuthRow, R>(
 
 const activeGrant = (sql: SqlClient.SqlClient, binding: typeof TokenBinding.Type) =>
   sql<{ id: string }>`
-    select c.id from auth.oauth_consent c
-    join workspaces w on w.id = c.workspace_id
-    join auth."user" u on u.id = c.user_id
-    where c.id = ${binding.referenceId}
-      and c.client_id = ${binding.clientId}
-      and c.user_id = ${binding.userId}
-      and c.scopes @> ${[...binding.scopes]}::text[]
+    select g.id from mcp_workspace_grants g
+    join workspaces w on w.id = g.workspace_id
+    join auth."user" u on u.id = g.user_id
+    where g.id = ${binding.referenceId}
+      and g.client_id = ${binding.clientId}
+      and g.user_id = ${binding.userId}
+      and g.wire_scopes @> ${[...binding.scopes]}::text[]
       and w.closed_at is null
       and u.deleted_at is null
-    for share of c`.pipe(Effect.map((rows) => rows.length > 0));
+    for share of g`.pipe(Effect.map((rows) => rows.length > 0));
 
 const handleOAuth = Effect.fn("oauth.handle")(function* (
   request: Request,

@@ -113,6 +113,7 @@ export const systemJobValues = [
   "DocumentDelivery",
   "DataExport",
   "BankMailFeed",
+  "AddressBookHealth",
 ] as const;
 /** core-ports.md:313-316 `EntityKind`. */
 export const entityKindValues = [

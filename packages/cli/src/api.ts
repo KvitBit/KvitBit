@@ -9,13 +9,21 @@ import * as Fn from "effect/Function";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpApiClient from "effect/http-api/HttpApiClient";
+import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import packageJson from "../package.json" with { type: "json" };
 import { usageFailure } from "./errors";
 import { type Printer, printer } from "./output";
 import { root } from "./root";
-import { checkBaseUrl, resolveSettings, type Settings } from "./settings";
+import {
+  CredentialRevoker,
+  checkBaseUrl,
+  type RevokeCredentialTarget,
+  type RevokeOutcome,
+  resolveSettings,
+  type Settings,
+} from "./settings";
 
 export const VERSION = packageJson.version;
 
@@ -76,6 +84,29 @@ export const connect = Effect.fn("cli.connect")(function* (settings: Settings) {
   const baseUrl = Option.getOrElse(settings.baseUrl.value, () => CLI_DEFAULT_BASE_URL);
   return yield* connectWithKey(baseUrl, apiKey);
 });
+
+/** Live `CredentialRevoker` calling `POST /api/v1/cli-auth/revoke` with the stored API key. */
+export const CredentialRevokerLive: Layer.Layer<CredentialRevoker, never, HttpClient.HttpClient> =
+  Layer.effect(
+    CredentialRevoker,
+    Effect.gen(function* () {
+      const httpClient = yield* HttpClient.HttpClient;
+      return CredentialRevoker.of({
+        revoke: Effect.fn("cli.CredentialRevoker.revoke")((target: RevokeCredentialTarget) =>
+          connectWithKey(target.baseUrl, target.apiKey).pipe(
+            Effect.flatMap((client) => client.cliAuth.revoke()),
+            Effect.as<RevokeOutcome>("revoked"),
+            Effect.catchTags({
+              Unauthorized: () => Effect.succeed<RevokeOutcome>("revoked"),
+              NotFound: () => Effect.succeed<RevokeOutcome>("revoked"),
+            }),
+            Effect.orElseSucceed((): RevokeOutcome => "failed"),
+            Effect.provideService(HttpClient.HttpClient, httpClient),
+          ),
+        ),
+      });
+    }),
+  );
 
 /** Decodes an id argument with its contract schema, so a typo fails before any request. */
 export const decodeId =

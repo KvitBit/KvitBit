@@ -51,6 +51,7 @@ cliAuth poll POST /api/v1/cli-auth/poll 200 -
 cliAuth getSession GET /api/v1/cli-auth/sessions/:token 200 -
 cliAuth decide POST /api/v1/cli-auth/sessions/:token 200 -
 cliAuth whoami GET /api/v1/cli-auth/whoami 200 -
+cliAuth revoke POST /api/v1/cli-auth/revoke 204 -
 me getPreferences GET /api/v1/me/preferences 200 E
 me updatePreferences PATCH /api/v1/me/preferences 200 ME
 myWorkspaces listMine GET /api/v1/workspaces 200 -
@@ -306,10 +307,10 @@ const hasError = (r: Reflected, status: number, sample: ErrorSample): boolean =>
   Arr.some(r.errors.get(status) ?? [], (schema) => Schema.is(schema)(sample));
 
 describe("Api definition integrity", () => {
-  test("has exactly the spec's 30 groups and 164 endpoints", () => {
+  test("has exactly the spec's 30 groups and 165 endpoints", () => {
     expect(new Set(Arr.map(reflected, (r) => r.group)).size).toBe(30);
-    expect(reflected.length).toBe(164);
-    expect(spec.length).toBe(164);
+    expect(reflected.length).toBe(165);
+    expect(spec.length).toBe(165);
   });
 
   test.each(Arr.map(spec, (row) => [`${row.group}.${row.name}`, row] as const))(
@@ -408,7 +409,7 @@ describe("Api definition integrity", () => {
           : r.group === "cliAuth"
             ? r.name === "getSession" || r.name === "decide"
               ? [schema, auth, guard, session]
-              : r.name === "whoami"
+              : r.name === "whoami" || r.name === "revoke"
                 ? [schema, auth, guard]
                 : [schema]
             : r.group === "bankMovements" &&
@@ -516,6 +517,7 @@ cliAuth.poll -
 cliAuth.getSession Workspaces.listMine NotFound,Unavailable,Forbidden
 cliAuth.decide Workspaces.enter NotFound,Invalid,Unavailable,Forbidden
 cliAuth.whoami -
+cliAuth.revoke Credentials.revokeCurrentApiKey NotFound,Unavailable,Forbidden
 me.getPreferences -
 me.updatePreferences -
 myWorkspaces.listMine Workspaces.listMine Unavailable,Forbidden

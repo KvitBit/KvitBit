@@ -29,6 +29,11 @@ const pairs: ReadonlyArray<readonly [string, ReadonlyArray<string>, ReadonlyArra
   ["PdfTemplate", Enums.pdfTemplateValues, Domain.PdfTemplate.literals],
   ["DeliveryPurpose", Enums.deliveryPurposeValues, Domain.DeliveryPurpose.literals],
   ["Channel", Enums.channelValues, Domain.Channel.literals],
+  [
+    "SystemJob",
+    Enums.systemJobValues,
+    Arr.map(Domain.SystemJob.members, (m) => m.fields._tag.schema.literal),
+  ],
   ["ScopeArea", Enums.scopeAreaValues, Domain.SCOPE_AREAS],
   ["ThemePresetId", Enums.themePresetIdValues, Domain.ThemePresetId.literals],
   ["ThemeMode", Enums.themeModeValues, Domain.ThemeMode.literals],

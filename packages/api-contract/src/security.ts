@@ -42,8 +42,15 @@ import { OriginRejected, PayloadTooLarge, RateLimited, Unauthorized } from "./ed
 export const SESSION_COOKIE = "__Secure-kvitbit.session_token";
 
 /** How the credential was presented and what it is bound to. Built only by apps/server. */
+export const SessionTransport = Schema.Literals(["cookie", "bearer"]);
+export type SessionTransport = typeof SessionTransport.Type;
+
 export const PrincipalCredential = Schema.Union([
-  Schema.TaggedStruct("Session", { sessionId: Schema.String, authenticatedAt: Schema.String }),
+  Schema.TaggedStruct("Session", {
+    sessionId: Schema.String,
+    authenticatedAt: Schema.String,
+    transport: SessionTransport,
+  }),
   Schema.TaggedStruct("ApiKey", {
     keyId: ApiKeyId,
     keyName: Schema.String,

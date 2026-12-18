@@ -15,6 +15,7 @@ import {
   CliAuthWhoamiResponse,
 } from "../cliAuth";
 import { RateLimited, Unauthorized } from "../edge-errors";
+import { NoContent } from "../http";
 import { Authentication, EdgeGuard, SessionOnly } from "../security";
 
 const TokenParams = { token: Schema.NonEmptyString };
@@ -69,6 +70,15 @@ export class CliAuthGroup extends HttpApiGroup.make("cliAuth")
       error: [Unauthorized.schema, NotFound.schema, Unavailable.schema, Forbidden.schema],
     })
       .annotate(OpenApi.Summary, "Identify the workspace bound to the current API key")
+      .middleware(EdgeGuard)
+      .middleware(Authentication),
+  )
+  .add(
+    HttpApiEndpoint.post("revoke", "/cli-auth/revoke", {
+      success: NoContent,
+      error: [Unauthorized.schema, NotFound.schema, Unavailable.schema, Forbidden.schema],
+    })
+      .annotate(OpenApi.Summary, "Revoke the API key used for the current request")
       .middleware(EdgeGuard)
       .middleware(Authentication),
   ) {}

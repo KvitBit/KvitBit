@@ -81,8 +81,8 @@ test("the legacy tool names, schemas, and annotations match the published contra
     annotations,
   }));
   const encode = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
-  // record_expense advertises contact, IČO, manual supplier details (including country), and variableSymbol.
+  // get_document_history schema includes ValueChange|RedactedChange (WS-04A) and SystemJob.AddressBookHealth (ADR-0017).
   expect(CryptoHasher.hash("sha256", Effect.runSync(encode(snapshot)), "hex")).toBe(
-    "7dd97f74b73b58fb078d62fc482325e4945afe6a167ed73333ed72ed943d1844",
+    "a7b7ae6647645ace88c9646a820977c06044cb158adabdb5277e2e7628f4f4ff",
   );
 });

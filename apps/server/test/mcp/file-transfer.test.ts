@@ -230,6 +230,7 @@ describe("MCP signed file transfers", () => {
     await h.run(
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
+        yield* sql`delete from mcp_workspace_grants where id = ${rw.grantId}`;
         yield* sql`delete from auth.oauth_consent where id = ${rw.grantId}`;
       }),
     );

@@ -2,7 +2,7 @@
  * /dav authentication: HTTP Basic only, the password being a `kvb_` Workspace API Key (any
  * user name). Sessions and `/mcp` OAuth tokens never reach the resolver's key path, so they fail.
  */
-import { CARDDAV_ROOT, isApiKeyBearer, type Principal } from "@kvitbit/api-contract";
+import { isApiKeyBearer, type Principal } from "@kvitbit/api-contract";
 import { can } from "@kvitbit/core";
 import {
   Caller,
@@ -46,15 +46,12 @@ export const basicApiKey = (header: string | undefined): Option.Option<string> =
 /** Resolves the Basic credential to its API Key principal; `None` means 401. */
 export const authenticateDav = Effect.fn("Dav.authenticate")(function* (
   resolver: PrincipalResolverShape,
-  appOrigin: string,
+  _appOrigin: string,
   authorization: string | undefined,
 ) {
   const key = basicApiKey(authorization);
   if (Option.isNone(key)) return Option.none<DavKey>();
-  const request = new Request(new URL(CARDDAV_ROOT, appOrigin).toString(), {
-    headers: { authorization: `Bearer ${key.value}` },
-  });
-  const principal = yield* resolver.fromApiRequest(request).pipe(Effect.option);
+  const principal = yield* resolver.fromApiKey(key.value).pipe(Effect.option);
   if (Option.isNone(principal)) return Option.none<DavKey>();
   const credential = principal.value.credential;
   if (credential._tag !== "ApiKey") return Option.none<DavKey>();

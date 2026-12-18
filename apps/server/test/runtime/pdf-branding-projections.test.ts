@@ -25,6 +25,7 @@ import { deliveryJob } from "@kvitbit/core/runtime";
 import {
   AddressBookProbeJobsMemory,
   AlertJobsMemory,
+  ApiKeyGeneratorFake,
   BankMailTokensFake,
   CaptureEmailSender,
   CaptureInvitationDelivery,
@@ -143,6 +144,7 @@ const makeLivePdfCore = (
         );
   const otherFakes = Layer.mergeAll(
     UserDirectoryFake.layer([{ userId, name: "Eva", email: "eva@example.cz" }]),
+    ApiKeyGeneratorFake.pipe(Layer.provide(IdGeneratorTest)),
     CaptureInvitationDelivery.layer,
     InvitationTokensFake,
     BankMailTokensFake(),
@@ -1064,6 +1066,7 @@ describe("Phase 3A Round 1 fixes 6–8: PDF, branding, and document/share read p
     );
 
     const otherPorts = Layer.mergeAll(
+      ApiKeyGeneratorFake.pipe(Layer.provide(IdGeneratorTest)),
       CaptureInvitationDelivery.layer,
       InvitationTokensFake,
       BankMailTokensFake(),
@@ -1508,6 +1511,7 @@ describe("Phase 3A Round 1 fixes 6–8: PDF, branding, and document/share read p
     const spyRepos = Layer.mergeAll(baseRepos, spyWorkspacesRepo, spyDocumentsRepo, spyCoreStore);
     const spyFakes = Layer.mergeAll(
       UserDirectoryFake.layer([{ userId, name: "Eva", email: "eva@example.cz" }]),
+      ApiKeyGeneratorFake.pipe(Layer.provide(IdGeneratorTest)),
       CaptureInvitationDelivery.layer,
       InvitationTokensFake,
       BankMailTokensFake(),

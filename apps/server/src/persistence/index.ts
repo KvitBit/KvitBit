@@ -11,6 +11,7 @@ import { CoreStoreSql } from "./CoreStoreSql";
 import { AddressBooksRepoSql, ContactsBackendRepoSql } from "./repos/addressBooks";
 import { BankMovementsRepoSql } from "./repos/bankMovements";
 import { ContactsRepoSql } from "./repos/contacts";
+import { CredentialsRepoSql } from "./repos/credentials";
 import { DeliveriesRepoSql } from "./repos/deliveries";
 import { DocumentsRepoSql } from "./repos/documents";
 import { ExpensesRepoSql } from "./repos/expenses";
@@ -51,8 +52,10 @@ const CoreReposSql: Layer.Layer<CoreRepos, never, SqlClient.SqlClient> = Layer.m
   ContactsBackendRepoSql,
   TaxProfilesRepoSql,
   BankMovementsRepoSql,
+  CredentialsRepoSql,
 );
 
+export { CredentialsRepoSql } from "./repos/credentials";
 export { PushDevicesRepoSql } from "./repos/pushDevices";
 export { WebhooksRepoSql } from "./repos/workspaceWebhooks";
 

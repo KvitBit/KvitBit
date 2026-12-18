@@ -16,6 +16,7 @@ export {
 } from "../modules/addressBooks";
 export { BankMailTokensFake, BankMovementsRepoMemory } from "../modules/bankMovements";
 export { ContactsRepoMemory, ContactsTestLayer, FakeContactSeries } from "../modules/contacts";
+export { ApiKeyGeneratorFake, CredentialsRepoMemory } from "../modules/credentials";
 export {
   DeliveriesRepoMemory,
   DeliveryJobsMemory,

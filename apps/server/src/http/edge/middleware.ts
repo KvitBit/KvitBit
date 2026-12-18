@@ -164,9 +164,9 @@ const readOrigin = Option.liftThrowable((value: string) => new URL(value).origin
 const originOf = (value: string | undefined): string | undefined =>
   value === undefined ? undefined : Option.getOrUndefined(readOrigin(value));
 
-/** Rule A5 applies to cookie sessions only; bearer callers (mobile, API Key) skip it. */
+/** Rule A5 / ADR-0017: CSRF check is transport-driven (`transport === "cookie"`), not channel-driven. */
 const isCookieSession = (principal: Principal) =>
-  principal.credential._tag === "Session" && principal.channel === "web";
+  principal.credential._tag === "Session" && principal.credential.transport === "cookie";
 
 const checkWriteOrigin = (
   request: HttpServerRequest.HttpServerRequest,

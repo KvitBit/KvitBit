@@ -85,8 +85,8 @@ const seedEdgeCredentials = async (user: TestUser) => {
         ON CONFLICT (id) DO NOTHING
       `;
       yield* sql`
-        INSERT INTO auth.apikey (id, key, reference_id, workspace_id, created_by, access, scopes)
-        VALUES (${`key-${user.id}`}, ${`hash-${user.id}`}, ${user.id}, ${workspaceId}, ${user.id}, 'read', ARRAY['documents:read'])
+        INSERT INTO workspace_api_keys (id, workspace_id, created_by, name, prefix, key_hash, access, scopes)
+        VALUES (${`key-${user.id}`}, ${workspaceId}, ${user.id}, 'Key', ${`kvb_key-${user.id}`}, ${`hash-${user.id}`}, 'read', ARRAY['documents:read'])
       `;
       yield* sql`
         INSERT INTO auth.oauth_client (id, client_id, name, redirect_uris)
@@ -94,12 +94,16 @@ const seedEdgeCredentials = async (user: TestUser) => {
         ON CONFLICT (id) DO NOTHING
       `;
       yield* sql`
-        INSERT INTO auth.oauth_consent (id, client_id, user_id, scopes, workspace_id, access, granted_scopes)
-        VALUES (${`consent-${user.id}`}, 'client-1', ${user.id}, ARRAY['kvitbit:read'], ${workspaceId}, 'read', ARRAY['documents:read'])
+        INSERT INTO auth.oauth_consent (id, client_id, user_id, reference_id, scopes, workspace_id, access, granted_scopes)
+        VALUES (${`consent-${user.id}`}, 'client-1', ${user.id}, ${`consent-${user.id}`}, ARRAY['kvitbit:read'], ${workspaceId}, 'read', ARRAY['documents:read'])
       `;
       yield* sql`
-        INSERT INTO auth.oauth_access_token (id, token, client_id, user_id, consent_id, scopes)
-        VALUES (${`at-${user.id}`}, ${`tok-${user.id}`}, 'client-1', ${user.id}, ${`consent-${user.id}`}, ARRAY['kvitbit:read'])
+        INSERT INTO mcp_workspace_grants (id, workspace_id, user_id, client_id, access, scopes, wire_scopes)
+        VALUES (${`consent-${user.id}`}, ${workspaceId}, ${user.id}, 'client-1', 'read', ARRAY['documents:read'], ARRAY['kvitbit:read'])
+      `;
+      yield* sql`
+        INSERT INTO auth.oauth_access_token (id, token, client_id, user_id, consent_id, reference_id, scopes)
+        VALUES (${`at-${user.id}`}, ${`tok-${user.id}`}, 'client-1', ${user.id}, ${`consent-${user.id}`}, ${`consent-${user.id}`}, ARRAY['kvitbit:read'])
       `;
     }),
   );
@@ -110,10 +114,10 @@ const countEdgeCredentials = async (user: TestUser) =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       const keys = yield* sql<{ count: string }>`
-        SELECT count(*)::text AS count FROM auth.apikey WHERE workspace_id = ${workspaceId} AND created_by = ${user.id}
+        SELECT count(*)::text AS count FROM workspace_api_keys WHERE workspace_id = ${workspaceId} AND created_by = ${user.id}
       `;
       const consents = yield* sql<{ count: string }>`
-        SELECT count(*)::text AS count FROM auth.oauth_consent WHERE workspace_id = ${workspaceId} AND user_id = ${user.id}
+        SELECT count(*)::text AS count FROM mcp_workspace_grants WHERE workspace_id = ${workspaceId} AND user_id = ${user.id}
       `;
       const tokens = yield* sql<{ count: string }>`
         SELECT count(*)::text AS count FROM auth.oauth_access_token WHERE user_id = ${user.id}

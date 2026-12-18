@@ -562,3 +562,17 @@ export class BankMailFeedRevoker extends Context.Service<
     ) => Effect.Effect<void, StoreUnavailable>;
   }
 >()("@kvitbit/core/modules/workspaces/ports/BankMailFeedRevoker") {}
+
+/**
+ * Narrow optional seam invoked inside `setRole(..., null)` and `leave` so a departing Member's
+ * Workspace API keys and MCP grants are revoked inside the same transaction (W8 / ADR-0017).
+ */
+export class MemberCredentialsRevoker extends Context.Service<
+  MemberCredentialsRevoker,
+  {
+    readonly revokeForMember: (
+      workspaceId: WorkspaceId,
+      userId: UserId,
+    ) => Effect.Effect<void, StoreUnavailable>;
+  }
+>()("@kvitbit/core/modules/workspaces/ports/MemberCredentialsRevoker") {}

@@ -43,6 +43,7 @@ export const Action = Schema.Literals([
   "document.overrideNumber",
   "workspace.settings",
   "webhook.manage",
+  "import.run",
   "member.invite",
   "member.setRole",
   "invitation.read",

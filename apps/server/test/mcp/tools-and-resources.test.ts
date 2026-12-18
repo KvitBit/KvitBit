@@ -538,7 +538,7 @@ describe("MCP tools, resources, two-step confirmation, and scope enforcement", (
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         const rows =
-          yield* sql`select id from auth.oauth_consent where id = ${memberGrant.grantId}`;
+          yield* sql`select id from mcp_workspace_grants where id = ${memberGrant.grantId}`;
         return rows.length;
       }),
     );

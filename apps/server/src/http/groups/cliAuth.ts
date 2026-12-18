@@ -1,6 +1,7 @@
 /**
  * `cliAuth` group handlers: OAuth-style secret-URL browser approval that mints a Workspace
- * `kvb_` API key, plus `whoami` so non-interactive API-key flows auto-discover the workspace.
+ * `kvb_` API key in `public.workspace_api_keys` (ceremonies in `public.auth_ceremonies`),
+ * `whoami` for workspace auto-discovery, and `revoke` for CLI logout self-revocation (ADR-0017).
  */
 
 import { generateApiKey } from "@kvitbit/adapters/auth";
@@ -15,7 +16,7 @@ import {
   RequestCaller,
   Unauthorized,
 } from "@kvitbit/api-contract";
-import { can } from "@kvitbit/core";
+import { Credentials, can, roleScopeCeiling } from "@kvitbit/core";
 import {
   type Caller,
   Forbidden,
@@ -41,10 +42,11 @@ import * as Str from "effect/String";
 import * as SqlClient from "effect/sql/SqlClient";
 import { Analytics } from "../../runtime/analytics";
 import { HttpConfig, type HttpConfigShape } from "../config";
+import { enterWorkspace } from "../edge/middleware";
 import { RateLimiter } from "../edge/RateLimiter";
 import { consumeRestRateLimit } from "../edge/rateLimitHeaders";
 import { clientIp } from "../edge/request";
-import { dbUnavailable, enforceRoleScopeCap, roleGrantableScopes } from "./credentials/helpers";
+import { dbUnavailable, enforceRoleScopeCap } from "./credentials/helpers";
 
 const CLI_AUTH_TTL_MS = 10 * 60 * 1000;
 const CLI_AUTH_POLL_INTERVAL_MS = 2_000;
@@ -76,6 +78,13 @@ const StoredSession = Schema.Union([
 ]);
 type StoredSession = typeof StoredSession.Type;
 const StoredSessionJson = Schema.fromJsonString(StoredSession);
+
+const CeremonyPayload = Schema.Struct({
+  pollId: Schema.String,
+  state: StoredSession,
+});
+type CeremonyPayload = typeof CeremonyPayload.Type;
+const CeremonyPayloadJson = Schema.fromJsonString(CeremonyPayload);
 
 const randomToken = (): string => {
   const bytes = new Uint8Array(32);
@@ -173,29 +182,42 @@ const toEpochMs = (value: Date | string): number =>
 
 const isManagerRole = (role: string): boolean => role === "owner" || role === "admin";
 
-interface VerificationRow {
+type CeremonySource = "ceremony" | "legacy";
+
+interface CeremonyRow {
   readonly id: string;
-  readonly value: string;
+  readonly payload: string;
   readonly expires_at: Date | string;
+  readonly source: CeremonySource;
 }
 
-const decodeStoredSession = (raw: string) =>
-  Schema.decodeEffect(StoredSessionJson)(raw).pipe(Effect.option);
+const decodeCeremony = (raw: string, source: CeremonySource) =>
+  source === "ceremony"
+    ? Schema.decodeEffect(CeremonyPayloadJson)(raw).pipe(Effect.option)
+    : Schema.decodeEffect(StoredSessionJson)(raw).pipe(
+        Effect.map((state): CeremonyPayload => ({ pollId: "", state })),
+        Effect.option,
+      );
 
 const sessionNotFound = () => NotFound.make({ entity: "Workspace", id: SESSION_NOT_FOUND_ID });
 
-// Best-effort and bounded: every read re-checks `expires_at`, so a skipped purge only delays cleanup
-// of abandoned Pending/Denied/Approved rows and of approved keys nobody polled (still disabled).
-// Better Auth's own cleanup may delete an expired row first, so keys are reclaimed by their own
-// `expires_at`, not through the row. SKIP LOCKED leaves rows a concurrent poll or purge holds.
 const purgeExpiredSessions = (sql: SqlClient.SqlClient, now: Date) =>
   Effect.all(
     [
       sql`
-        delete from auth.verification
+        delete from auth_ceremonies
         where id in (
-          select id from auth.verification
-          where id like 'cli-auth:%' and expires_at <= ${now}
+          select id from auth_ceremonies
+          where kind = 'cli_auth' and expires_at <= ${now}
+          limit ${EXPIRED_PURGE_BATCH}
+          for update skip locked
+        )
+      `,
+      sql`
+        delete from workspace_api_keys
+        where id in (
+          select id from workspace_api_keys
+          where enabled = false and expires_at <= ${now}
           limit ${EXPIRED_PURGE_BATCH}
           for update skip locked
         )
@@ -215,6 +237,111 @@ const purgeExpiredSessions = (sql: SqlClient.SqlClient, now: Date) =>
     Effect.tapError(() => Effect.logWarning("cliAuth: expired session purge failed")),
     Effect.ignore,
   );
+
+const deleteCeremonyRow = (sql: SqlClient.SqlClient, row: CeremonyRow) =>
+  row.source === "ceremony"
+    ? sql`delete from auth_ceremonies where id = ${row.id} and kind = 'cli_auth'`
+    : sql`delete from auth.verification where id = ${row.id}`;
+
+const updateCeremonyState = Effect.fnUntraced(function* (
+  sql: SqlClient.SqlClient,
+  row: CeremonyRow,
+  pollId: string,
+  state: StoredSession,
+  now: Date,
+) {
+  if (row.source === "ceremony") {
+    const encoded = yield* Schema.encodeEffect(CeremonyPayloadJson)({ pollId, state }).pipe(
+      Effect.orDie,
+    );
+    yield* sql`
+      update auth_ceremonies
+      set payload = ${encoded}, updated_at = ${now}
+      where id = ${row.id} and kind = 'cli_auth'
+    `;
+    return;
+  }
+  const encoded = yield* Schema.encodeEffect(StoredSessionJson)(state).pipe(Effect.orDie);
+  yield* sql`
+    update auth.verification
+    set value = ${encoded}, updated_at = ${now}
+    where id = ${row.id}
+  `;
+});
+
+const lockPollRow = Effect.fnUntraced(function* (sql: SqlClient.SqlClient, ident: string) {
+  const ceremonies = yield* sql<{ id: string; payload: string; expires_at: Date | string }>`
+    select id, payload, expires_at
+    from auth_ceremonies
+    where kind = 'cli_auth'
+      and (payload::jsonb)->>'pollId' = ${ident}
+    limit 1
+    for update
+  `;
+  if (ceremonies[0] !== undefined) {
+    return { ...ceremonies[0], source: "ceremony" as const };
+  }
+  // Expand-phase fallback for pre-cutover in-flight CLI ceremonies in auth.verification.
+  const legacy = yield* sql<{ id: string; value: string; expires_at: Date | string }>`
+    select id, value, expires_at
+    from auth.verification
+    where identifier = ${ident}
+    limit 1
+    for update
+  `;
+  if (legacy[0] === undefined) return;
+  return {
+    id: legacy[0].id,
+    payload: legacy[0].value,
+    expires_at: legacy[0].expires_at,
+    source: "legacy" as const,
+  };
+});
+
+const findSessionRow = Effect.fnUntraced(function* (
+  sql: SqlClient.SqlClient,
+  rowId: string,
+  forUpdate: boolean,
+) {
+  const ceremonies = forUpdate
+    ? yield* sql<{ id: string; payload: string; expires_at: Date | string }>`
+        select id, payload, expires_at
+        from auth_ceremonies
+        where id = ${rowId} and kind = 'cli_auth'
+        limit 1
+        for update
+      `
+    : yield* sql<{ id: string; payload: string; expires_at: Date | string }>`
+        select id, payload, expires_at
+        from auth_ceremonies
+        where id = ${rowId} and kind = 'cli_auth'
+        limit 1
+      `;
+  if (ceremonies[0] !== undefined) {
+    return { ...ceremonies[0], source: "ceremony" as const };
+  }
+  const legacy = forUpdate
+    ? yield* sql<{ id: string; value: string; expires_at: Date | string }>`
+        select id, value, expires_at
+        from auth.verification
+        where id = ${rowId}
+        limit 1
+        for update
+      `
+    : yield* sql<{ id: string; value: string; expires_at: Date | string }>`
+        select id, value, expires_at
+        from auth.verification
+        where id = ${rowId}
+        limit 1
+      `;
+  if (legacy[0] === undefined) return;
+  return {
+    id: legacy[0].id,
+    payload: legacy[0].value,
+    expires_at: legacy[0].expires_at,
+    source: "legacy" as const,
+  };
+});
 
 const startHandler = (
   sql: SqlClient.SqlClient,
@@ -238,16 +365,16 @@ const startHandler = (
       const nowMs = yield* Clock.currentTimeMillis;
       const now = DateTime.toDateUtc(DateTime.makeUnsafe(nowMs));
       const expiresAt = DateTime.toDateUtc(DateTime.makeUnsafe(nowMs + CLI_AUTH_TTL_MS));
-      const stored = yield* Schema.encodeEffect(StoredSessionJson)({
-        _tag: "Pending",
-        deviceName,
+      const stored = yield* Schema.encodeEffect(CeremonyPayloadJson)({
+        pollId: pollIdentifier(pollToken),
+        state: { _tag: "Pending", deviceName },
       }).pipe(Effect.orDie);
 
       yield* purgeExpiredSessions(sql, now);
       yield* dbUnavailable(
         sql`
-          insert into auth.verification (id, identifier, value, expires_at, created_at, updated_at)
-          values (${sessionRowId(urlToken)}, ${pollIdentifier(pollToken)}, ${stored}, ${expiresAt}, ${now}, ${now})
+          insert into auth_ceremonies (id, kind, payload, expires_at, created_at, updated_at)
+          values (${sessionRowId(urlToken)}, 'cli_auth', ${stored}, ${expiresAt}, ${now}, ${now})
         `,
       );
 
@@ -261,40 +388,48 @@ const startHandler = (
     }),
   );
 
+const enableCliKey = Effect.fnUntraced(function* (
+  sql: SqlClient.SqlClient,
+  keyId: string,
+  now: Date,
+) {
+  const enabled = yield* sql`
+    update workspace_api_keys set enabled = true, expires_at = ${null}, updated_at = ${now}
+    where id = ${keyId} and enabled = false
+    returning id
+  `;
+  if (enabled.length > 0) return true;
+  // Expand-phase fallback for pre-cutover CLI keys inserted into auth.apikey.
+  const legacy = yield* sql`
+    update auth.apikey set enabled = true, expires_at = ${null}, updated_at = ${now}
+    where id = ${keyId} and enabled = false
+    returning id
+  `;
+  return legacy.length > 0;
+});
+
 const consumePollRow = Effect.fn("cliAuth.consumePollRow")(function* (
   sql: SqlClient.SqlClient,
   config: HttpConfigShape,
   ident: string,
 ) {
-  const rows = yield* sql<VerificationRow>`
-    select id, value, expires_at
-    from auth.verification
-    where identifier = ${ident}
-    limit 1
-    for update
-  `;
-  const row = rows[0];
+  const row = yield* lockPollRow(sql, ident);
   if (row === undefined) return { _tag: "Expired" as const };
   // Read after the lock, so a poll that waited on it never delivers past `expires_at`.
   const nowMs = yield* Clock.currentTimeMillis;
-  const decoded = yield* decodeStoredSession(row.value);
+  const decoded = yield* decodeCeremony(row.payload, row.source);
   if (toEpochMs(row.expires_at) <= nowMs || Option.isNone(decoded)) {
-    yield* sql`delete from auth.verification where id = ${row.id}`;
+    yield* deleteCeremonyRow(sql, row);
     return { _tag: "Expired" as const };
   }
-  const state = decoded.value;
+  const { state } = decoded.value;
   if (state._tag === "Pending") return { _tag: "Pending" as const };
-  yield* sql`delete from auth.verification where id = ${row.id}`;
+  yield* deleteCeremonyRow(sql, row);
   if (state._tag === "Denied") return { _tag: "Denied" as const };
   const approved = yield* unsealPayload(config.visitorSecret, row.id, state);
-  // The key stays disabled until this delivery; none left means it was revoked meanwhile.
   const now = DateTime.toDateUtc(DateTime.makeUnsafe(nowMs));
-  const enabled = yield* sql`
-    update auth.apikey set enabled = true, expires_at = ${null}, updated_at = ${now}
-    where id = ${approved.keyId} and enabled = false
-    returning id
-  `;
-  if (enabled.length === 0) return { _tag: "Expired" as const };
+  const enabled = yield* enableCliKey(sql, approved.keyId, now);
+  if (!enabled) return { _tag: "Expired" as const };
   return { _tag: "Approved" as const, ...approved };
 });
 
@@ -331,18 +466,10 @@ const getSessionHandler = (sql: SqlClient.SqlClient, workspaces: Workspaces["Ser
       const caller = yield* RequestCaller;
       const nowMs = yield* Clock.currentTimeMillis;
       const notFound = sessionNotFound();
-      const rows = yield* dbUnavailable(
-        sql<VerificationRow>`
-          select id, value, expires_at
-          from auth.verification
-          where id = ${sessionRowId(params.token)}
-          limit 1
-        `,
-      );
-      const row = rows[0];
+      const row = yield* dbUnavailable(findSessionRow(sql, sessionRowId(params.token), false));
       if (row === undefined || toEpochMs(row.expires_at) <= nowMs) return yield* notFound;
-      const decoded = yield* decodeStoredSession(row.value);
-      if (Option.isNone(decoded) || decoded.value._tag !== "Pending") return yield* notFound;
+      const decoded = yield* decodeCeremony(row.payload, row.source);
+      if (Option.isNone(decoded) || decoded.value.state._tag !== "Pending") return yield* notFound;
 
       const mine = yield* workspaces.listMine(caller);
       const eligible = Arr.map(
@@ -351,13 +478,13 @@ const getSessionHandler = (sql: SqlClient.SqlClient, workspaces: Workspaces["Ser
           id: ws.id,
           name: ws.name,
           role: ws.role,
-          grantableScopes: [...roleGrantableScopes(ws.role)],
+          grantableScopes: [...roleScopeCeiling(ws.role)],
         }),
       );
 
       return {
-        deviceName: decoded.value.deviceName,
-        defaultKeyName: defaultKeyName(decoded.value.deviceName),
+        deviceName: decoded.value.state.deviceName,
+        defaultKeyName: defaultKeyName(decoded.value.state.deviceName),
         expiresAt: DateTime.formatIso(DateTime.makeUnsafe(row.expires_at)),
         workspaces: eligible,
       };
@@ -381,14 +508,13 @@ const insertCliApiKey = Effect.fnUntraced(function* (
   const { workspaceId, userId, name, granted, issued, now, expiresAt, member } = params;
   // Inert until the CLI polls it (consumePollRow enables it); expires with the session otherwise.
   yield* sql`
-    insert into auth.apikey (
-      id, config_id, name, start, prefix, key, reference_id,
-      enabled, rate_limit_enabled, request_count, expires_at,
-      created_at, updated_at, workspace_id, created_by, access, scopes
+    insert into workspace_api_keys (
+      id, workspace_id, name, prefix, key_hash, access, scopes,
+      created_by, enabled, created_at, updated_at, expires_at
     ) values (
-      ${issued.keyId}, 'default', ${name}, ${issued.start}, ${issued.prefix}, ${issued.hash},
-      ${userId}, false, true, 0, ${expiresAt},
-      ${now}, ${now}, ${workspaceId}, ${userId}, ${granted.access}, ${[...granted.scopes]}
+      ${issued.keyId}, ${workspaceId}, ${name}, ${issued.start}, ${issued.hash},
+      ${granted.access}::access_mode, ${[...granted.scopes]}::text[],
+      ${userId}, false, ${now}, ${now}, ${expiresAt}
     )
   `;
   yield* workspaces.recordAccessEvent(member, {
@@ -401,23 +527,18 @@ const lockPendingRow = Effect.fn("cliAuth.lockPendingRow")(function* (
   sql: SqlClient.SqlClient,
   rowId: string,
 ) {
-  const rows = yield* sql<VerificationRow>`
-    select id, value, expires_at
-    from auth.verification
-    where id = ${rowId}
-    limit 1
-    for update
-  `;
-  const row = rows[0];
+  const row = yield* findSessionRow(sql, rowId, true);
   if (row === undefined) return yield* sessionNotFound();
-  const decoded = yield* decodeStoredSession(row.value);
-  if (Option.isNone(decoded) || decoded.value._tag !== "Pending") return yield* sessionNotFound();
-  return row;
+  const decoded = yield* decodeCeremony(row.payload, row.source);
+  if (Option.isNone(decoded) || decoded.value.state._tag !== "Pending") {
+    return yield* sessionNotFound();
+  }
+  return { row, pollId: decoded.value.pollId };
 });
 
 // Reads the clock after the decision's last lock, so time spent waiting on a lock counts against
 // `expires_at`.
-const liveNow = Effect.fn("cliAuth.liveNow")(function* (row: VerificationRow) {
+const liveNow = Effect.fn("cliAuth.liveNow")(function* (row: CeremonyRow) {
   const nowMs = yield* Clock.currentTimeMillis;
   if (toEpochMs(row.expires_at) <= nowMs) return yield* sessionNotFound();
   return DateTime.toDateUtc(DateTime.makeUnsafe(nowMs));
@@ -435,16 +556,11 @@ const applyDecision = Effect.fn("cliAuth.applyDecision")(function* (params: {
   readonly payload: DecidePayload;
 }) {
   const { sql, workspaces, config, caller, channel, rowId, payload } = params;
-  const row = yield* lockPendingRow(sql, rowId);
+  const { row, pollId } = yield* lockPendingRow(sql, rowId);
 
   if (payload._tag === "Deny") {
     const now = yield* liveNow(row);
-    const deniedJson = yield* Schema.encodeEffect(StoredSessionJson)({ _tag: "Denied" }).pipe(
-      Effect.orDie,
-    );
-    yield* sql`
-      update auth.verification set value = ${deniedJson}, updated_at = ${now} where id = ${rowId}
-    `;
+    yield* updateCeremonyState(sql, row, pollId, { _tag: "Denied" }, now);
     return { _tag: "Denied" as const };
   }
 
@@ -484,10 +600,7 @@ const applyDecision = Effect.fn("cliAuth.applyDecision")(function* (params: {
     access: granted.access,
     scopes: granted.scopes,
   });
-  const approvedJson = yield* Schema.encodeEffect(StoredSessionJson)(sealed).pipe(Effect.orDie);
-  yield* sql`
-    update auth.verification set value = ${approvedJson}, updated_at = ${now} where id = ${rowId}
-  `;
+  yield* updateCeremonyState(sql, row, pollId, sealed, now);
   return {
     _tag: "Approved" as const,
     workspaceId: payload.workspace,
@@ -577,12 +690,44 @@ const whoamiHandler = (sql: SqlClient.SqlClient) =>
     }),
   );
 
+const revokeHandler = (
+  workspaces: Workspaces["Service"],
+  credentials: Credentials["Service"],
+  analytics: Analytics["Service"],
+) =>
+  HttpApiBuilder.handler(
+    Api,
+    "cliAuth",
+    "revoke",
+    Effect.fnUntraced(function* () {
+      const principal = yield* CurrentPrincipal;
+      const account = yield* RequestCaller;
+      if (principal.credential._tag !== "ApiKey") {
+        return yield* Unauthorized.make({ reason: "credential_not_allowed" });
+      }
+      const member = yield* enterWorkspace(
+        workspaces,
+        account,
+        principal,
+        principal.credential.workspaceId,
+      );
+      const { access } = yield* credentials.revokeCurrentApiKey(member);
+      yield* analytics.capture({
+        event: "api_key_revoked",
+        userId: member.userId,
+        workspaceId: member.workspaceId,
+        access,
+      });
+    }),
+  );
+
 export const CliAuthGroupLive = HttpApiBuilder.group(
   Api,
   "cliAuth",
   Effect.fnUntraced(function* (handlers) {
     const sql = yield* SqlClient.SqlClient;
     const workspaces = yield* Workspaces;
+    const credentials = yield* Credentials;
     const limiter = yield* RateLimiter;
     const config = yield* HttpConfig;
     const analytics = yield* Analytics;
@@ -592,6 +737,7 @@ export const CliAuthGroupLive = HttpApiBuilder.group(
       .handle("poll", pollHandler(sql, limiter, config))
       .handle("getSession", getSessionHandler(sql, workspaces))
       .handle("decide", decideHandler(sql, workspaces, analytics, config))
-      .handle("whoami", whoamiHandler(sql));
+      .handle("whoami", whoamiHandler(sql))
+      .handle("revoke", revokeHandler(workspaces, credentials, analytics));
   }),
 );

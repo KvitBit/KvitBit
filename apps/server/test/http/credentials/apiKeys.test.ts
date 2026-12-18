@@ -69,7 +69,7 @@ const postKey = (user: TestUser, body: Schema.Json, path = base) =>
   });
 
 describe("apiKeys group", () => {
-  test("owner creates a read_write key (201, Location, secret hashed in auth.apikey), lists and revokes it", async () => {
+  test("owner creates a read_write key (201, Location, secret hashed in workspace_api_keys), lists and revokes it", async () => {
     const createRes = await postKey(owner, {
       name: "  CI Integration  ",
       access: "read_write",
@@ -93,17 +93,16 @@ describe("apiKeys group", () => {
     const stored = await h.run(
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        const rows = yield* sql<{ key: string; start: string; prefix: string }>`
-          select key, start, prefix from auth.apikey where id = ${created.key.id}
+        const rows = yield* sql<{ key_hash: string; prefix: string }>`
+          select key_hash, prefix from workspace_api_keys where id = ${created.key.id}
         `;
         return rows[0];
       }),
     );
     expect(stored).toBeDefined();
-    expect(stored?.key).not.toBe(created.secret);
-    expect(apiKeyMatches(created.secret, stored?.key ?? "")).toBe(true);
-    expect(stored?.start).toBe(`kvb_${created.key.id}`);
-    expect(stored?.prefix).toBe("kvb_");
+    expect(stored?.key_hash).not.toBe(created.secret);
+    expect(apiKeyMatches(created.secret, stored?.key_hash ?? "")).toBe(true);
+    expect(stored?.prefix).toBe(`kvb_${created.key.id}`);
 
     // List returns the key without the secret.
     const listRes = await h.fetch(base, { headers: as.mobile(owner) });
@@ -302,7 +301,7 @@ describe("apiKeys group", () => {
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         const rows = yield* sql<{ count: string }>`
-          select count(*)::text as count from auth.apikey where workspace_id = ${ownerCaller.workspaceId}
+          select count(*)::text as count from workspace_api_keys where workspace_id = ${ownerCaller.workspaceId}
         `;
         return Number(rows[0]?.count ?? "0");
       }),

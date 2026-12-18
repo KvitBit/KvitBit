@@ -54,6 +54,12 @@ import {
 } from "../modules/bankMovements";
 import { ContactSnapshotsLive, ContactsLive, type ContactsRepo } from "../modules/contacts";
 import {
+  type ApiKeyGenerator,
+  CredentialsLive,
+  type CredentialsRepo,
+  MemberCredentialsRevokerLive,
+} from "../modules/credentials";
+import {
   type DeliveriesRepo,
   type DeliveryJobs,
   DocumentDeliveryReadsLive,
@@ -153,7 +159,8 @@ export type CoreRepos =
   | FxFixingCache
   | NotificationsRepo
   | NotificationSettingsRepo
-  | BankMovementsRepo;
+  | BankMovementsRepo
+  | CredentialsRepo;
 
 /** Ports implemented outside the core (adapters, apps/server). */
 export type CoreExternalPorts =
@@ -176,7 +183,8 @@ export type CoreExternalPorts =
   | ShareLinkKeys
   | RemoteAddressBook
   | SecretBox
-  | BankMailTokens;
+  | BankMailTokens
+  | ApiKeyGenerator;
 
 // Tiers, lowest first; each tier is built from the outputs of the tiers below it.
 
@@ -193,6 +201,7 @@ const repoSeams = Layer.mergeAll(
   BankAccountReferencesLive,
   BankMovementPaymentsLive,
   BankMailFeedRevokerLive,
+  MemberCredentialsRevokerLive,
   ShareWorkspacesLive,
   FxFixingsLive,
 );
@@ -229,6 +238,7 @@ const identity = Layer.mergeAll(
 
 const workspaces = Layer.mergeAll(
   WorkspacesLive,
+  CredentialsLive,
   IssuerSnapshotsLive,
   PaymentSettingsLive,
   ExpenseSuppliersLive,

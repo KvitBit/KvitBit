@@ -130,6 +130,7 @@ describe("MCP signed PDF download URLs", () => {
     await h.run(
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
+        yield* sql`delete from mcp_workspace_grants where id = ${ro.grantId}`;
         yield* sql`delete from auth.oauth_consent where id = ${ro.grantId}`;
       }),
     );

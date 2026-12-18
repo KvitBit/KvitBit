@@ -7,7 +7,8 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import * as SqlClient from "effect/sql/SqlClient";
-import { AuthServer } from "../../src/auth/AuthServer";
+import { PrincipalResolver } from "../../src/auth/PrincipalResolver";
+import { PrincipalResolverLive } from "../../src/auth/PrincipalResolverLive";
 import { resolveSsrSession } from "../../src/http/site/ssr";
 import { type Harness, json, makeHarness, ORIGIN } from "./harness";
 
@@ -140,13 +141,13 @@ describe("shared-device sign-in", () => {
       Effect.gen(function* () {
         const client = yield* SqlClient.SqlClient;
         const deps = {
-          auth: yield* Effect.serviceOption(AuthServer),
+          principalResolver: yield* Effect.serviceOption(PrincipalResolver),
           workspaces: yield* Effect.serviceOption(Workspaces),
           sql: Option.some(client),
           feedback: undefined,
         };
         return yield* resolveSsrSession(cookie, deps, undefined);
-      }),
+      }).pipe(Effect.provide(PrincipalResolverLive)),
     );
     expect(ssr).toMatchObject({ _tag: "SignedIn", sharedDevice: true });
   });

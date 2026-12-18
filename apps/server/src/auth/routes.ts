@@ -4,7 +4,11 @@
  * per http-mcp-contracts section 1 & 6.2 and board agreement #889).
  */
 
-import { API_KEY_PLUGIN_PATHS, AUTH_CLIENT_IP_HEADER, type Auth } from "@kvitbit/adapters/auth";
+import {
+  AUTH_CLIENT_IP_HEADER,
+  type Auth,
+  OAUTH_CONSENT_DISABLED_PATHS,
+} from "@kvitbit/adapters/auth";
 import { makeApiErrorBody, type OAuthProviderId } from "@kvitbit/api-contract";
 import * as Arr from "effect/Array";
 import * as ByteSize from "effect/ByteSize";
@@ -135,7 +139,7 @@ const authRoutes = (auth: Auth, enabled: ReadonlySet<OAuthProviderId>) => {
     }),
   });
   const isEndpoint = Schema.is(endpointSchema);
-  const disabled = new Set(API_KEY_PLUGIN_PATHS);
+  const disabled = new Set<string>(OAUTH_CONSENT_DISABLED_PATHS);
   for (const endpoint of EffectRecord.values(auth.api)) {
     const metadata = { path: endpoint.path, options: endpoint.options };
     if (

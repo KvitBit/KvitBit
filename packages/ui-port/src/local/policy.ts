@@ -83,6 +83,7 @@ export const LOCAL_POLICY = {
     },
     decide: { kind: "write", ...server("Device approval requires a live authorization session") },
     whoami: { kind: "read", ...server("Device approval requires a live authorization session") },
+    revoke: { kind: "write", ...server("API key revocation is authoritative on the server") },
   },
   me: {
     getPreferences: { kind: "lookup", lookup: "preferences" },

@@ -1,4 +1,3 @@
-import type { Auth } from "@kvitbit/adapters/auth";
 import type { ReleaseInfo } from "@kvitbit/api-contract";
 import { type Caller, UserId, type WorkspaceSummary } from "@kvitbit/domain";
 import { type Locale, PublicShareLinks, Workspaces } from "@kvitbit/domain/contract";
@@ -18,8 +17,7 @@ import type * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import * as SqlClient from "effect/sql/SqlClient";
-import { AuthServer } from "../../auth/AuthServer";
-import { withDrizzleSqlContext } from "../../auth/drizzleBridge";
+import { PrincipalResolver, type PrincipalResolverShape } from "../../auth/PrincipalResolver";
 import { Analytics } from "../../runtime/analytics";
 import { RateLimiter } from "../edge/RateLimiter";
 import { acceptLanguageLocale, type ClientIpConfig } from "../edge/request";
@@ -68,7 +66,7 @@ export interface SsrRenderResult {
 export type SsrRenderer = (input: SsrRenderInput) => Effect.Effect<SsrRenderResult, SsrError>;
 
 export interface SsrSessionDeps {
-  readonly auth: Option.Option<Auth>;
+  readonly principalResolver: Option.Option<PrincipalResolverShape>;
   readonly workspaces: Option.Option<Context.Service.Shape<typeof Workspaces>>;
   readonly sql: Option.Option<SqlClient.SqlClient>;
   readonly feedback: FeedbackConfig | undefined;
@@ -151,7 +149,7 @@ export const collectSsrDeps = Effect.fn("collectSsrDeps")(function* (
 ): Effect.fn.Return<SsrSessionDeps> {
   const workspaces = yield* Effect.serviceOption(Workspaces);
   return {
-    auth: yield* Effect.serviceOption(AuthServer),
+    principalResolver: yield* Effect.serviceOption(PrincipalResolver),
     workspaces,
     sql: yield* Effect.serviceOption(SqlClient.SqlClient),
     feedback: config.feedback,
@@ -222,7 +220,7 @@ const buildSignedInState = Effect.fn("buildSsrSignedInState")(function* (
   };
 });
 
-/** Resolves the viewer's Better Auth session and workspaces in-process for SSR. */
+/** Resolves the viewer's session cookie and workspaces in-process for SSR via `PrincipalResolver`. */
 export const resolveSsrSession = Effect.fn("resolveSsrSession")(function* (
   cookieHeader: string | undefined,
   deps: SsrSessionDeps,
@@ -231,26 +229,31 @@ export const resolveSsrSession = Effect.fn("resolveSsrSession")(function* (
   if (cookieHeader === undefined || Str.trim(cookieHeader) === "") {
     return { _tag: "Anonymous" };
   }
-  if (Option.isNone(deps.auth) || Option.isNone(deps.workspaces) || Option.isNone(deps.sql)) {
+  if (
+    Option.isNone(deps.principalResolver) ||
+    Option.isNone(deps.workspaces) ||
+    Option.isNone(deps.sql)
+  ) {
     return { _tag: "Unknown" };
   }
-  const auth = deps.auth.value;
+  const resolver = deps.principalResolver.value;
   const sql = deps.sql.value;
-  const sessionResult = yield* withDrizzleSqlContext(() =>
-    auth.api.getSession({ headers: new globalThis.Headers({ cookie: cookieHeader }) }),
-  ).pipe(
-    Effect.provideService(SqlClient.SqlClient, sql),
-    Effect.orElseSucceed(() => "failed" as const),
-  );
-  if (sessionResult === "failed") return { _tag: "Unknown" };
-  if (sessionResult === null || sessionResult === undefined) return { _tag: "Anonymous" };
+  const resolved = yield* resolver.fromSessionCookie(cookieHeader).pipe(Effect.result);
+  if (resolved._tag === "Failure") return { _tag: "Unknown" };
+  if (Option.isNone(resolved.success)) return { _tag: "Anonymous" };
+  const identity = resolved.success.value;
   return yield* buildSignedInState(
-    sessionResult.user,
+    {
+      id: identity.userId,
+      email: identity.email,
+      name: identity.name,
+      emailVerified: identity.emailVerified,
+    },
     deps.workspaces.value,
     sql,
     deps.feedback,
     acceptLanguageLocale(acceptLanguage) ?? "cs",
-    sessionResult.session.sharedDevice === true,
+    identity.sharedDevice,
   );
 });
 

@@ -104,7 +104,8 @@ test("housekeeping retains consumed confirmations through the request-log replay
       yield* sql`INSERT INTO workspaces (id, slug, name) VALUES (${workspaceId}, 'fixture', 'Fixture')`;
       yield* sql`INSERT INTO auth."user" (id, name, email) VALUES ('user', 'Test User', 'user@example.test')`;
       yield* sql`INSERT INTO auth.oauth_client (id, client_id, redirect_uris) VALUES ('client', 'client', '{}')`;
-      yield* sql`INSERT INTO auth.oauth_consent (id, client_id, user_id, scopes) VALUES ('grant', 'client', 'user', '{documents:write}')`;
+      yield* sql`INSERT INTO auth.oauth_consent (id, client_id, user_id, reference_id, scopes) VALUES ('grant', 'client', 'user', 'grant', '{documents:write}')`;
+      yield* sql`INSERT INTO mcp_workspace_grants (id, workspace_id, user_id, client_id, access, scopes, wire_scopes) VALUES ('grant', ${workspaceId}, 'user', 'client', 'custom', '{documents:write}', '{kvitbit:documents:write}')`;
 
       const fixtures = [
         { name: "available", expiresAt: at(60_000), consumedAt: null },

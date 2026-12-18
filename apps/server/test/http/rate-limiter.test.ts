@@ -95,7 +95,7 @@ describe("Shared HTTP/MCP trailing sliding-window RateLimiter", () => {
     );
   });
 
-  test("RateLimiterSql enforces shared trailing sliding windows in auth.rate_limit and prunes expired rows", async () => {
+  test("RateLimiterSql enforces shared trailing sliding windows in rate_limit_events and prunes expired rows", async () => {
     const coreLayer = SqlTestCore().pipe(Layer.provideMerge(clockLayer));
 
     await Effect.runPromise(
@@ -148,28 +148,28 @@ describe("Shared HTTP/MCP trailing sliding-window RateLimiter", () => {
         });
 
         const rows = yield* sql<{ count: string }>`
-          select count(*)::text as count from auth.rate_limit
-          where starts_with(key, 'edge:shared:1#')`;
+          select count(*)::text as count from rate_limit_events
+          where scope = 'edge' and starts_with(bucket, 'shared:1#')`;
         expect(Number(rows[0]?.count)).toBe(3);
 
-        // Seed a non-edge Better Auth counter row to verify edge idle pruning leaves it intact.
+        // Seed a non-edge email rate limit row to verify edge idle pruning leaves it intact.
         yield* sql`
-          insert into auth.rate_limit (id, key, count, last_request)
-          values ('ba-row-1', '/sign-in/email:127.0.0.1', 2, ${Date.parse("2026-11-23T12:00:00Z")})`;
+          insert into rate_limit_events (scope, bucket, count, window_start_ms)
+          values ('email', 'magic-link:a@example.cz', 2, ${Date.parse("2026-11-23T12:00:00Z")})`;
 
         // Idle key cleanup: after 2 minutes of inactivity, a request on another key reclaims
-        // expired edge rows belonging to idle keys without touching Better Auth rows.
+        // expired edge rows belonging to idle keys without touching email rows.
         yield* TestClock.adjust(Duration.minutes(2));
         const otherKey = yield* limiterA.consume("other:key", rule);
         expect(otherKey).toEqual({ allowed: true, limit: 3, remaining: 2, resetSeconds: 60 });
         const staleRows = yield* sql<{ count: string }>`
-          select count(*)::text as count from auth.rate_limit
-          where starts_with(key, 'edge:shared:1#')`;
+          select count(*)::text as count from rate_limit_events
+          where scope = 'edge' and starts_with(bucket, 'shared:1#')`;
         expect(Number(staleRows[0]?.count)).toBe(0);
-        const betterAuthRows = yield* sql<{ count: string }>`
-          select count(*)::text as count from auth.rate_limit
-          where key = '/sign-in/email:127.0.0.1'`;
-        expect(Number(betterAuthRows[0]?.count)).toBe(1);
+        const emailRows = yield* sql<{ count: string }>`
+          select count(*)::text as count from rate_limit_events
+          where scope = 'email' and bucket = 'magic-link:a@example.cz'`;
+        expect(Number(emailRows[0]?.count)).toBe(1);
       }).pipe(Effect.provide(coreLayer)),
     );
   });

@@ -341,11 +341,10 @@ describe("Auth layer (Better Auth, RFC 8414, PrincipalResolverLive, ALTCHA)", ()
           insert into workspaces (id, name, slug)
           values (${ws.workspaceId}::uuid, 'Alfa', 'alfa')`;
         yield* sql`
-          insert into auth.apikey (id, name, start, prefix, key, reference_id, workspace_id, created_by, access, scopes)
+          insert into workspace_api_keys (id, workspace_id, created_by, name, prefix, key_hash, access, scopes)
           values (
-            ${issued.keyId}, 'CI Key', ${issued.start}, ${issued.prefix}, ${issued.hash},
-            ${owner.id}, ${ws.workspaceId}::uuid, ${owner.id}, 'custom'::access_mode,
-            ${["contacts:read", "contacts:write"]}::text[]
+            ${issued.keyId}, ${ws.workspaceId}::uuid, ${owner.id}, 'CI Key', ${issued.start}, ${issued.hash},
+            'custom'::access_mode, ${["contacts:read", "contacts:write"]}::text[]
           )`;
       }),
     );
@@ -371,7 +370,7 @@ describe("Auth layer (Better Auth, RFC 8414, PrincipalResolverLive, ALTCHA)", ()
       Effect.gen(function* () {
         yield* TestClock.setTime(TEST_NOW);
         const sql = yield* SqlClient.SqlClient;
-        yield* sql`update auth.apikey set expires_at = ${DateTime.toDateUtc(DateTime.makeUnsafe(TEST_NOW - 1000))} where id = ${issued.keyId}`;
+        yield* sql`update workspace_api_keys set expires_at = ${DateTime.toDateUtc(DateTime.makeUnsafe(TEST_NOW - 1000))} where id = ${issued.keyId}`;
       }),
     );
     const expired = await harness.fetch(`/api/v1/workspaces/${ws.workspaceId}/contacts`, {
@@ -426,33 +425,41 @@ describe("Auth layer (Better Auth, RFC 8414, PrincipalResolverLive, ALTCHA)", ()
           insert into auth.oauth_client (id, client_id, name, redirect_uris)
           values (${generateId()}, ${clientId}, 'Claude Desktop', ${["http://127.0.0.1/cb"]}::text[])`;
         yield* sql`
-          insert into auth.oauth_consent (id, client_id, user_id, scopes, workspace_id, access, granted_scopes)
+          insert into auth.oauth_consent (id, client_id, user_id, reference_id, scopes, workspace_id, access, granted_scopes)
           values (
-            ${consentId}, ${clientId}, ${userId},
+            ${consentId}, ${clientId}, ${userId}, ${consentId},
             ${["kvitbit:write"]}::text[],
             ${workspaceId}::uuid, 'custom'::access_mode,
             ${["contacts:read", "documents:read", "documents:write"]}::text[]
           )`;
-        const now = yield* Clock.currentTimeMillis;
-        // Valid token requesting kvitbit:write -> intersected with consent.granted_scopes
         yield* sql`
-          insert into auth.oauth_access_token (id, token, client_id, user_id, consent_id, resources, scopes, expires_at)
+          insert into mcp_workspace_grants (id, workspace_id, user_id, client_id, access, scopes, wire_scopes)
           values (
-            ${generateId()}, ${tokenHash}, ${clientId}, ${userId}, ${consentId},
+            ${consentId}, ${workspaceId}::uuid, ${userId}, ${clientId},
+            'custom'::access_mode,
+            ${["contacts:read", "documents:read", "documents:write"]}::text[],
+            ${["kvitbit:write"]}::text[]
+          )`;
+        const now = yield* Clock.currentTimeMillis;
+        // Valid token requesting kvitbit:write -> intersected with grant.granted_scopes
+        yield* sql`
+          insert into auth.oauth_access_token (id, token, client_id, user_id, consent_id, reference_id, resources, scopes, expires_at)
+          values (
+            ${generateId()}, ${tokenHash}, ${clientId}, ${userId}, ${consentId}, ${consentId},
             ${[`${ORIGIN}/mcp`]}::text[], ${["kvitbit:write"]}::text[], ${DateTime.toDateUtc(DateTime.makeUnsafe(now + 3600_000))}
           )`;
         // Wrong audience token
         yield* sql`
-          insert into auth.oauth_access_token (id, token, client_id, user_id, consent_id, resources, scopes, expires_at)
+          insert into auth.oauth_access_token (id, token, client_id, user_id, consent_id, reference_id, resources, scopes, expires_at)
           values (
-            ${generateId()}, ${wrongAudienceHash}, ${clientId}, ${userId}, ${consentId},
+            ${generateId()}, ${wrongAudienceHash}, ${clientId}, ${userId}, ${consentId}, ${consentId},
             ${["https://other.example/mcp"]}::text[], ${["kvitbit:read"]}::text[], ${DateTime.toDateUtc(DateTime.makeUnsafe(now + 3600_000))}
           )`;
         // Expired token
         yield* sql`
-          insert into auth.oauth_access_token (id, token, client_id, user_id, consent_id, resources, scopes, expires_at)
+          insert into auth.oauth_access_token (id, token, client_id, user_id, consent_id, reference_id, resources, scopes, expires_at)
           values (
-            ${generateId()}, ${expiredHash}, ${clientId}, ${userId}, ${consentId},
+            ${generateId()}, ${expiredHash}, ${clientId}, ${userId}, ${consentId}, ${consentId},
             ${[`${ORIGIN}/mcp`]}::text[], ${["kvitbit:read"]}::text[], ${DateTime.toDateUtc(DateTime.makeUnsafe(now - 60_000))}
           )`;
       }),

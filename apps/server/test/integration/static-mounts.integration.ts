@@ -187,7 +187,7 @@ test("loads and renders the compiled SSR bundle from an isolated directory witho
       try {
         yield* fs.copy(ssrSource, path.join(dir, "web-ssr"));
         const renderer = yield* loadSsrRenderer(fs, path, path.join(dir, "web"));
-        if (Option.isNone(renderer)) return undefined;
+        if (Option.isNone(renderer)) return;
         return yield* renderer.value({
           path: "/",
           today: "2026-11-29",
@@ -289,12 +289,15 @@ test("answers an authenticated MCP ping over HTTP", async () => {
       await tx`insert into auth.oauth_client (id, client_id, redirect_uris)
         values (${id}, ${id}, array['https://example.test/callback'])`;
       await tx`insert into auth.oauth_consent
-        (id, client_id, user_id, workspace_id, access, scopes, granted_scopes)
-        values (${id}, ${id}, ${id}, ${id}, 'custom',
+        (id, client_id, user_id, reference_id, workspace_id, access, scopes, granted_scopes)
+        values (${id}, ${id}, ${id}, ${id}, ${id}, 'custom',
           array['kvitbit:workspace:read'], array['workspace:read'])`;
+      await tx`insert into mcp_workspace_grants
+        (id, workspace_id, user_id, client_id, access, scopes, wire_scopes)
+        values (${id}, ${id}, ${id}, ${id}, 'custom', array['workspace:read'], array['kvitbit:workspace:read'])`;
       await tx`insert into auth.oauth_access_token
-        (id, token, client_id, user_id, consent_id, resources, scopes, expires_at)
-        values (${id}, ${hash}, ${id}, ${id}, ${id}, array[${`${origin}/mcp`}::text],
+        (id, token, client_id, user_id, consent_id, reference_id, resources, scopes, expires_at)
+        values (${id}, ${hash}, ${id}, ${id}, ${id}, ${id}, array[${`${origin}/mcp`}::text],
           array['kvitbit:workspace:read'], now() + interval '1 minute')`;
     });
     const response = await request("/mcp", {

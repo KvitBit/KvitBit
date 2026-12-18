@@ -491,7 +491,7 @@ Downloads:
 
 ### 3.5 Groups
 
-30 groups, 164 endpoints. In the tables, `{ws}` is `/api/v1/workspaces/{workspaceId}`, "If-Match" marks a required `If-Match` (412 and 428 apply), "Idem" marks an accepted `Idempotency-Key`, and "G<n>" marks an endpoint that waits on a core gap from section 9. Every Workspace group runs `Authentication` then `WorkspaceMember`, so its endpoints can also fail with `Unauthorized`, `OriginRejected`, `RateLimited`, `NotFound{Workspace}` and `Forbidden`; the tables list only the errors beyond those.
+30 groups, 165 endpoints. In the tables, `{ws}` is `/api/v1/workspaces/{workspaceId}`, "If-Match" marks a required `If-Match` (412 and 428 apply), "Idem" marks an accepted `Idempotency-Key`, and "G<n>" marks an endpoint that waits on a core gap from section 9. Every Workspace group runs `Authentication` then `WorkspaceMember`, so its endpoints can also fail with `Unauthorized`, `OriginRejected`, `RateLimited`, `NotFound{Workspace}` and `Forbidden`; the tables list only the errors beyond those.
 
 #### 3.5.1 Public groups (no credential)
 
@@ -687,6 +687,7 @@ CLI browser sign-in (`cliAuth`, `kvitbit login`). The CLI starts a session, open
 | `cliAuth` | `getSession` | `GET /api/v1/cli-auth/sessions/{token}` | Session only | `CliAuthSessionView` (device name, default key name, `expiresAt`, owner and admin Workspaces with `grantableScopes`) | `NotFound` |
 | `cliAuth` | `decide` | `POST /api/v1/cli-auth/sessions/{token}` | Session only | `Approved` or `Denied` | `NotFound`, `Invalid`, `Forbidden` |
 | `cliAuth` | `whoami` | `GET /api/v1/cli-auth/whoami` | API Key only | Workspace, key and scopes of the calling key | `Unauthorized{credential_not_allowed}`, `NotFound` |
+| `cliAuth` | `revoke` | `POST /api/v1/cli-auth/revoke` | API Key only | 204 No Content (self-revokes the calling API key) | `Unauthorized{credential_not_allowed}`, `NotFound` |
 
 - Sessions live in `auth.verification` for 10 minutes. The row stores only SHA-256 hashes of the URL token (row id `cli-auth:<hash>`) and the poll token (`identifier`), never the tokens themselves. `start` also deletes a bounded batch of expired `cli-auth:` rows; every read still checks `expires_at`, so correctness does not depend on that cleanup.
 - The URL token is a bearer secret. `NotFound` names the fixed id `cli-auth-session` instead of echoing it. Log redaction covers `/cli-auth/sessions/` and `/cli/authorize`, and the `/cli/authorize` page is served with `Cache-Control: private, no-store` and `Referrer-Policy: no-referrer`.

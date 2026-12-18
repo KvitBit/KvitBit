@@ -44,7 +44,7 @@ export interface EmailRateLimiter {
 export const emailRateLimitKey = (email: string): string =>
   `email:${Str.toLowerCase(Str.trim(email))}`;
 
-/** Rolling per-email limiter over `auth.rate_limit` of the given `SqlClient`. */
+/** Rolling per-email limiter over `public.rate_limit_events` (`scope = 'email'`). */
 export const makeEmailRateLimiter = (
   rule: EmailRateLimitRule = EMAIL_RATE_LIMIT,
 ): Effect.Effect<EmailRateLimiter, never, SqlClient.SqlClient> =>
@@ -62,20 +62,23 @@ export const makeEmailRateLimiter = (
             // the admissions that expired meanwhile.
             const now = yield* Clock.currentTimeMillis;
             yield* sql`
-              delete from auth.rate_limit
-              where starts_with(key, ${prefix}) and last_request <= ${now - windowMs}`;
-            const live = yield* sql<{ last_request: number | string }>`
-              select last_request from auth.rate_limit
-              where starts_with(key, ${prefix})
-              order by last_request asc`;
+              delete from rate_limit_events
+              where scope = 'email'
+                and starts_with(bucket, ${prefix})
+                and window_start_ms <= ${now - windowMs}`;
+            const live = yield* sql<{ window_start_ms: number | string }>`
+              select window_start_ms from rate_limit_events
+              where scope = 'email'
+                and starts_with(bucket, ${prefix})
+              order by window_start_ms asc`;
             if (live.length < rule.max) {
               yield* sql`
-                insert into auth.rate_limit (id, key, count, last_request)
-                values (${generateId()}, ${`${prefix}${generateId()}`}, 1, ${now})`;
+                insert into rate_limit_events (scope, bucket, count, window_start_ms)
+                values ('email', ${`${prefix}${generateId()}`}, 1, ${now})`;
               return { allowed: true } as const;
             }
             // Free again when the oldest admission still in the window leaves it.
-            const oldest = Number(live.at(live.length - rule.max)?.last_request ?? now);
+            const oldest = Number(live.at(live.length - rule.max)?.window_start_ms ?? now);
             return {
               allowed: false,
               retryAfterSeconds: Math.max(1, Math.ceil((oldest + windowMs - now) / 1000)),

@@ -85,6 +85,14 @@ export {
 } from "./modules/bankMovements";
 export * as ContactsModule from "./modules/contacts";
 export { ContactSnapshotsLive, ContactsLive, ContactsRepo } from "./modules/contacts";
+export * as CredentialsModule from "./modules/credentials";
+export {
+  ApiKeyGenerator,
+  Credentials,
+  CredentialsLive,
+  CredentialsRepo,
+  MemberCredentialsRevokerLive,
+} from "./modules/credentials";
 export * as DocumentsModule from "./modules/documents";
 export {
   DeliveriesRepo,

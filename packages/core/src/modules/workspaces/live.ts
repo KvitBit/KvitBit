@@ -76,7 +76,7 @@ import * as Stream from "effect/Stream";
 import * as EffectString from "effect/String";
 import { can } from "../../policy/can";
 import { checkMembershipChange } from "../../policy/membership";
-import { authorize, authorizeInWorkspace } from "../../policy/Policy";
+import { authorize, authorizeInWorkspace, authorizeWorkspaceWrite } from "../../policy/Policy";
 import { appendAudit } from "../../shared/audit";
 import { orUnavailable } from "../../shared/errors";
 import { sha256Hex } from "../../shared/hash";
@@ -111,6 +111,7 @@ import {
   BrandingPreview,
   InvitationDelivery,
   InvitationTokens,
+  MemberCredentialsRevoker,
   UserDirectory,
   WorkspaceSeries,
 } from "./ports";
@@ -319,6 +320,7 @@ interface WorkspaceServices {
   readonly preview: BrandingPreview["Service"];
   readonly references: BankAccountReferences["Service"];
   readonly feedRevoker: Option.Option<BankMailFeedRevoker["Service"]>;
+  readonly credentialsRevoker: Option.Option<MemberCredentialsRevoker["Service"]>;
   readonly alerts: Alerts["Service"];
   readonly store: CoreStore["Service"];
   readonly context: Context.Context<CoreStore | IdGenerator>;
@@ -496,14 +498,10 @@ const findByToken = Effect.fn("findByToken")(function* (
 const recheck = Effect.fn("recheck")(function* (
   services: Pick<WorkspaceServices, "repo">,
   caller: Caller,
-  workspaceId: WorkspaceId,
+  _workspaceId: WorkspaceId,
   action: Action,
 ) {
-  if (caller._tag !== "Member") return caller;
-  const stored = yield* services.repo.findMembership(workspaceId, caller.userId);
-  if (Option.isNone(stored)) return yield* Forbidden.make({ action });
-  const actor = { ...caller, role: stored.value.role };
-  if (!can(actor, action)) return yield* Forbidden.make({ action });
+  const { caller: actor } = yield* authorizeWorkspaceWrite(services.repo, caller, action);
   return actor;
 });
 
@@ -2184,7 +2182,7 @@ const revokeInvitation = Effect.fnUntraced(function* (
 });
 
 const setRole = Effect.fnUntraced(function* (
-  services: Pick<WorkspaceServices, "repo" | "store">,
+  services: Pick<WorkspaceServices, "repo" | "store" | "credentialsRevoker">,
   ...[caller, userId, role]: Parameters<WorkspacesImpl["setRole"]>
 ) {
   const { caller: workspaceCaller, workspaceId } = yield* authorizeInWorkspace(
@@ -2219,8 +2217,11 @@ const setRole = Effect.fnUntraced(function* (
       if (role === target.role) return;
       if (role === null) {
         const nowIso_1 = yield* nowIso;
-        // W8: ends the membership; apps/server then revokes its keys and grants.
+        // W8 / ADR-0017: ends membership and revokes member credentials in the same transaction.
         yield* storeOnly(services.repo.removeMembership(target, nowIso_1));
+        if (Option.isSome(services.credentialsRevoker)) {
+          yield* services.credentialsRevoker.value.revokeForMember(workspaceId, userId);
+        }
       } else {
         yield* storeOnly(services.repo.updateMembership({ ...target, role }, target.revision));
       }
@@ -2236,7 +2237,7 @@ const setRole = Effect.fnUntraced(function* (
 });
 
 const leave = Effect.fnUntraced(function* (
-  services: Pick<WorkspaceServices, "repo" | "store">,
+  services: Pick<WorkspaceServices, "repo" | "store" | "credentialsRevoker">,
   ...[caller]: Parameters<WorkspacesImpl["leave"]>
 ) {
   yield* checkMembershipChange(caller, { _tag: "Leave" });
@@ -2256,6 +2257,9 @@ const leave = Effect.fnUntraced(function* (
       }
       const nowIso_1 = yield* nowIso;
       yield* storeOnly(services.repo.removeMembership(found.value, nowIso_1));
+      if (Option.isSome(services.credentialsRevoker)) {
+        yield* services.credentialsRevoker.value.revokeForMember(member.workspaceId, member.userId);
+      }
       yield* audit(caller, member.workspaceId, "member.leave", workspace.revision, [
         { path: `members.${member.userId}`, before: found.value.role, after: null },
       ]);
@@ -2434,6 +2438,7 @@ export const makeWorkspaces = Effect.gen(function* () {
   const preview = yield* BrandingPreview;
   const references = yield* BankAccountReferences;
   const feedRevoker = yield* Effect.serviceOption(BankMailFeedRevoker);
+  const credentialsRevoker = yield* Effect.serviceOption(MemberCredentialsRevoker);
   const alerts = yield* Alerts;
   const store = yield* CoreStore;
   // Only the store and ids: the build-time context may hold per-request services, and providing
@@ -2452,6 +2457,7 @@ export const makeWorkspaces = Effect.gen(function* () {
     preview,
     references,
     feedRevoker,
+    credentialsRevoker,
     alerts,
     store,
     context,

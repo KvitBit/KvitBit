@@ -59,6 +59,10 @@ describe("committed migration", () => {
       "public.altcha_replays",
       "public.audit_entries",
       "public.mcp_confirmations",
+      "public.workspace_api_keys",
+      "public.mcp_workspace_grants",
+      "public.auth_ceremonies",
+      "public.rate_limit_events",
       "public.user_preferences",
       "auth.user",
       "auth.session",
@@ -128,6 +132,8 @@ describe("schema invariants", () => {
       "notification_settings",
       "system_notices",
       "altcha_replays",
+      "auth_ceremonies",
+      "rate_limit_events",
       "fx_fixings",
       "fx_fixing_requests",
       "request_log",
@@ -368,6 +374,7 @@ describe("council follow-up constraints", () => {
       "contact_preferred_series_contact_fk",
       "contact_preferred_series_series_fk",
       "expenses_contact_fk",
+      "mcp_confirmations_grant_fk",
     ]) {
       expect(names).toContain(fk);
     }
@@ -633,5 +640,60 @@ describe("persistence bookkeeping and alignment migration (WS-02A)", () => {
     ]) {
       expect(tables).toContain(name);
     }
+  });
+});
+
+describe("auth boundary and credentials migration (WS-05A)", () => {
+  const ws = "0190a000-0000-7000-8000-0000000005a0";
+  const other = "0190a000-0000-7000-8000-0000000005a9";
+
+  beforeAll(async () => {
+    await client.exec(`
+      insert into auth."user" (id, name, email) values ('u-ws05a', 'Auth', 'auth@example.test');
+      insert into workspaces (id, slug, name) values ('${ws}', 'ws05a', 'WS05A'), ('${other}', 'ws05a-other', 'Other');
+      insert into auth.oauth_client (id, client_id, redirect_uris) values ('oc-ws05a', 'client-ws05a', '{https://a.test/cb}');
+      insert into auth.oauth_consent (id, reference_id, client_id, user_id, scopes)
+        values ('grant-ws05a', 'grant-ws05a', 'client-ws05a', 'u-ws05a', '{kvitbit:read}');
+      insert into mcp_workspace_grants (id, workspace_id, user_id, client_id, access, scopes, wire_scopes)
+        values ('grant-ws05a', '${ws}', 'u-ws05a', 'client-ws05a', 'read', '{documents:read}', '{kvitbit:read}');
+    `);
+  });
+
+  test("system_job enum accepts AddressBookHealth", async () => {
+    const inserted = await client.query<{ actor_system_job: string }>(
+      `insert into audit_entries (id, workspace_id, actor_system_job, actor_job, subject_entity, subject_id, action)
+       values (gen_random_uuid(), $1, 'AddressBookHealth', '{"addressBookId":"ab-1"}'::jsonb, 'Schedule', 's1', 'schedule.pause')
+       returning actor_system_job`,
+      [ws],
+    );
+    expect(inserted.rows).toEqual([{ actor_system_job: "AddressBookHealth" }]);
+  });
+
+  test("mcp_confirmations_grant_fk enforces workspace-scoped grant ownership", async () => {
+    await expect(
+      client.query(
+        `insert into mcp_confirmations (id, token_hash, grant_id, user_id, workspace_id, tool, args_hash, expires_at)
+         values (gen_random_uuid(), 'h-cross', 'grant-ws05a', 'u-ws05a', $1, 'issue', 'a1', now() + interval '5 minutes')`,
+        [other],
+      ),
+    ).rejects.toThrow("mcp_confirmations_grant_fk");
+    await client.query(
+      `insert into mcp_confirmations (id, token_hash, grant_id, user_id, workspace_id, tool, args_hash, expires_at)
+       values (gen_random_uuid(), 'h-own', 'grant-ws05a', 'u-ws05a', $1, 'issue', 'a1', now() + interval '5 minutes')`,
+      [ws],
+    );
+  });
+
+  test("auth_ceremonies and rate_limit_events enforce check constraints", async () => {
+    await expect(
+      client.query(
+        `insert into auth_ceremonies (id, kind, expires_at) values ('bad-1', 'unknown', now() + interval '5 minutes')`,
+      ),
+    ).rejects.toThrow("auth_ceremonies_kind_values");
+    await expect(
+      client.query(
+        `insert into rate_limit_events (scope, bucket, count, window_start_ms) values ('other', 'b1', 1, 1000)`,
+      ),
+    ).rejects.toThrow("rate_limit_events_scope_values");
   });
 });

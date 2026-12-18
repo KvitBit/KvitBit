@@ -3,7 +3,13 @@
  * combines all external ports required by `CoreLive` (except `UserDirectory`, which is provided
  * by `PersistenceLive`).
  */
-import type { CoreExternalPorts, UserDirectory, WebhookSecretGenerator } from "@kvitbit/core";
+import { generateApiKey } from "@kvitbit/adapters/auth";
+import {
+  ApiKeyGenerator,
+  type CoreExternalPorts,
+  type UserDirectory,
+  type WebhookSecretGenerator,
+} from "@kvitbit/core";
 import type {
   BlobUnavailable,
   PushSender,
@@ -12,6 +18,7 @@ import type {
   WebhookSender,
 } from "@kvitbit/domain/ports";
 import type * as Config from "effect/Config";
+import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import type * as SqlClient from "effect/sql/SqlClient";
 import type * as WorkflowEngine from "effect/workflow/WorkflowEngine";
@@ -52,6 +59,13 @@ type ServerExternalPorts = Exclude<CoreExternalPorts, UserDirectory>;
 
 const PdfSupportingPortsLive = Layer.mergeAll(BlobStorageLive, ShareLinkKeysLive);
 
+export const ApiKeyGeneratorLive: Layer.Layer<ApiKeyGenerator> = Layer.succeed(
+  ApiKeyGenerator,
+  ApiKeyGenerator.of({
+    generate: Effect.sync(generateApiKey),
+  }),
+);
+
 /**
  * Live driven-port layer for `apps/server` (`main.ts` and `worker.ts`), plus the push and
  * webhook ports.
@@ -76,6 +90,7 @@ export const CoreExternalPortsLive: Layer.Layer<
   PdfSupportingPortsLive,
   InvitationTokensLive,
   BankMailTokensLive,
+  ApiKeyGeneratorLive,
   PdfRenderersLive.pipe(Layer.provide(PdfSupportingPortsLive)),
   WorkflowStartersLive,
   AddressBookPortsLive,

@@ -3,4 +3,4 @@
  * pure policy. Nothing here reaches the store, modules or ports.
  */
 export * from "@kvitbit/domain/contract";
-export { actionScope, can } from "./policy/can";
+export { actionScope, can, roleCan, roleScopeCeiling } from "./policy/can";

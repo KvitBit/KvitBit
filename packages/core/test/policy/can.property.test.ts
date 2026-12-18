@@ -18,6 +18,7 @@ import type {
 } from "@kvitbit/domain/contract";
 import {
   Action as ActionSchema,
+  AddressBookId,
   BankAccountId,
   DeliveryId,
   DocumentId,
@@ -32,11 +33,16 @@ import * as EffectArray from "effect/Array";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as Formatter from "effect/Formatter";
+import * as Option from "effect/Option";
 import * as EffectRecord from "effect/Record";
 import * as EffectString from "effect/String";
-import { actionScope, can } from "../../src/contract";
-import type { MembershipChange } from "../../src/policy";
-import { authorizeInWorkspace, checkMembershipChange } from "../../src/policy";
+import { actionScope, can, roleCan, roleScopeCeiling } from "../../src/contract";
+import type { MembershipChange, WorkspaceMembershipLookup } from "../../src/policy";
+import {
+  authorizeInWorkspace,
+  authorizeWorkspaceWrite,
+  checkMembershipChange,
+} from "../../src/policy";
 import {
   account,
   invitationHolder,
@@ -55,13 +61,15 @@ const AREAS: ReadonlyArray<ScopeArea> = SCOPE_AREAS;
 
 type Holder = "Account" | "ShareLinkVisitor" | "InvitationHolder";
 
+type JobTag = SystemJob["_tag"];
+
 interface SpecRow {
   /** docs/design/core-ports.md line of the table row. */
   readonly line: number;
   readonly actions: ReadonlyArray<Action>;
   readonly roles: ReadonlyArray<Role>;
-  /** System column: every action of the row, none, or the listed ones (`issue`, `send` only). */
-  readonly system: "all" | "none" | ReadonlyArray<Action>;
+  /** System column: all jobs, none, or explicit per-action job allowlist. */
+  readonly system: "all" | "none" | Readonly<Partial<Record<Action, ReadonlyArray<JobTag>>>>;
   readonly holder?: Holder;
 }
 
@@ -100,7 +108,7 @@ const SPEC: ReadonlyArray<SpecRow> = [
       "expense.write",
     ],
     roles: WRITERS,
-    system: "none",
+    system: { "schedule.write": ["AddressBookHealth"] },
   },
   {
     line: 274,
@@ -117,7 +125,11 @@ const SPEC: ReadonlyArray<SpecRow> = [
       "payment.write",
     ],
     roles: WRITERS,
-    system: ["document.issue", "document.send", "payment.write"],
+    system: {
+      "document.issue": ["RecurringIssuance"],
+      "document.send": ["RecurringIssuance", "PaymentReminders", "DocumentDelivery"],
+      "payment.write": ["BankMailFeed"],
+    },
   },
   {
     line: 275,
@@ -125,7 +137,12 @@ const SPEC: ReadonlyArray<SpecRow> = [
     roles: MANAGERS,
     system: "none",
   },
-  { line: 276, actions: ["workspace.settings", "webhook.manage"], roles: MANAGERS, system: "none" },
+  {
+    line: 276,
+    actions: ["workspace.settings", "import.run", "webhook.manage"],
+    roles: MANAGERS,
+    system: "none",
+  },
   {
     line: 277,
     actions: ["member.invite", "member.setRole", "invitation.read"],
@@ -213,6 +230,7 @@ const isSessionOnly = (action: Action): boolean =>
  */
 const AREA_OF_NOUN: Readonly<Record<string, ScopeArea>> = {
   workspace: "workspace",
+  import: "workspace",
   webhook: "workspace",
   member: "members",
   invitation: "members",
@@ -264,12 +282,13 @@ const specMember = (role: Role, scopes: "all" | ReadonlySet<Scope>, action: Acti
   return scopes.has(`${area}:write`) || (level === "read" && scopes.has(`${area}:read`));
 };
 
-/** System column of 2.3; R5: the DataExport job only reads; 2.1: unsealed callers hold nothing. */
-const specSystem = (job: SystemJob["_tag"], sealed: boolean, action: Action): boolean => {
+/** System column of 2.3; R5: per-job allowlist, DataExport reads only; 2.1: unsealed holds nothing. */
+const specSystem = (job: JobTag, sealed: boolean, action: Action): boolean => {
   if (!sealed) return false;
   const { system: jobs } = specRow(action);
-  const allowed = jobs === "all" || (jobs !== "none" && jobs.includes(action));
-  return allowed && (job !== "DataExport" || READS.has(action));
+  if (jobs === "all") return true;
+  if (jobs === "none") return false;
+  return (jobs[action] ?? []).includes(job);
 };
 
 const specHolder = (holder: Holder, action: Action): boolean => specRow(action).holder === holder;
@@ -328,6 +347,10 @@ const JOBS: ReadonlyArray<SystemJob> = [
   {
     _tag: "BankMailFeed",
     bankAccountId: BankAccountId.make("01900000-0000-7000-8000-0000000e0005"),
+  },
+  {
+    _tag: "AddressBookHealth",
+    addressBookId: AddressBookId.make("01900000-0000-7000-8000-0000000e0006"),
   },
 ];
 
@@ -388,7 +411,7 @@ const CALLER_TAGS = {
 
 describe("can: exhaustive against core-ports 2.3", () => {
   test("the domain has the expected size and covers every real Role, System job and Caller kind", () => {
-    expect(ACTIONS.length).toBe(57);
+    expect(ACTIONS.length).toBe(58);
     expect([...ROLES]).toEqual([...RoleSchema.literals]);
     const jobTags = EffectArray.map(SystemJobSchema.members, (m) => m.fields._tag.schema.literal);
     expect(EffectArray.map(JOBS, (job) => job._tag)).toEqual(jobTags);
@@ -401,11 +424,52 @@ describe("can: exhaustive against core-ports 2.3", () => {
     expect(ALL_SCOPES.length).toBe(20);
     expect(GRANTS).toBe(59_049);
     expect(rawScopeSets().length).toBe(45 * 16);
-    expect(otherCallers().length).toBe(14);
+    expect(otherCallers().length).toBe(16);
     // The oracle covers every Action exactly once, and only real Actions.
     const listed = EffectArray.flatMap(SPEC, (row) => row.actions);
     expect(listed.length).toBe(ACTIONS.length);
     expect(new Set(listed)).toEqual(new Set(ACTIONS));
+  });
+
+  test("roleCan matches session Member permission for every Role × Action", () => {
+    for (const role of ROLES) {
+      for (const action of ACTIONS) {
+        expect([role, action, roleCan(role, action)]).toEqual([
+          role,
+          action,
+          specMember(role, "all", action),
+        ]);
+      }
+    }
+  });
+
+  test("roleScopeCeiling locks owner/admin at 20, member at 17, accountant at 10 scopes", () => {
+    const memberExpected: ReadonlyArray<Scope> = [
+      "workspace:read",
+      "members:read",
+      "contacts:read",
+      "contacts:write",
+      "catalog:read",
+      "catalog:write",
+      "documents:read",
+      "documents:write",
+      "payments:read",
+      "payments:write",
+      "expenses:read",
+      "expenses:write",
+      "templates:read",
+      "templates:write",
+      "reports:read",
+      "share:read",
+      "share:write",
+    ];
+    const readExpected: ReadonlyArray<Scope> = EffectArray.map(AREAS, (a): Scope => `${a}:read`);
+    expect(roleScopeCeiling("owner")).toEqual(ALL_SCOPES);
+    expect(roleScopeCeiling("admin")).toEqual(ALL_SCOPES);
+    expect(roleScopeCeiling("member")).toEqual(memberExpected);
+    expect(roleScopeCeiling("member").length).toBe(17);
+    expect(roleScopeCeiling("accountant")).toEqual(readExpected);
+    expect(roleScopeCeiling("accountant").length).toBe(10);
   });
 
   test("actionScope equals the spec's area and level for every scoped Action", () => {
@@ -627,7 +691,7 @@ describe("authorizeInWorkspace: a caller is only ever scoped to its own Workspac
       ]),
       ...EffectArray.map(otherCallers(), (c) => c.caller),
     ];
-    expect(callers.length).toBe(2 * (4 * 3 + 5) + 14);
+    expect(callers.length).toBe(2 * (4 * 3 + 6) + 16);
     const mismatches: Array<string> = [];
     for (const caller of callers) {
       for (const action of ACTIONS) {
@@ -683,7 +747,7 @@ describe("checkMembershipChange: exhaustive against R1c and R3", () => {
       ),
       ...EffectArray.map(otherCallers(), ({ caller, spec }) => ({ caller, holds: spec })),
     ];
-    expect(callers.length).toBe(4 * 6 + 14);
+    expect(callers.length).toBe(4 * 6 + 16);
     const mismatches: Array<string> = [];
     for (const { caller, holds } of callers) {
       const isOwner = caller._tag === "Member" && caller.role === "owner";
@@ -753,3 +817,63 @@ describe("checkMembershipChange: exhaustive against R1c and R3", () => {
 /** Whether a Member's scopes cover `members:write` (R1; sessions hold every scope). */
 const coversMembersWrite = (caller: Caller): boolean =>
   caller._tag === "Member" && (caller.scopes === "all" || caller.scopes.includes("members:write"));
+
+describe("authorizeWorkspaceWrite: transactional membership & role re-check", () => {
+  const lookupOf = (storedRole: Role | null): WorkspaceMembershipLookup => ({
+    findMembership: () =>
+      Effect.succeed(storedRole === null ? Option.none() : Option.some({ role: storedRole })),
+  });
+
+  test("every entered Role × stored Role (or removed) × every Action", () => {
+    const storedStates: ReadonlyArray<Role | null> = [...ROLES, null];
+    const mismatches: Array<string> = [];
+    for (const enteredRole of ROLES) {
+      const caller = member(enteredRole);
+      for (const storedRole of storedStates) {
+        const lookup = lookupOf(storedRole);
+        for (const action of ACTIONS) {
+          const result = outcomeOf(authorizeWorkspaceWrite(lookup, caller, action));
+          const expected =
+            can(caller, action) && storedRole !== null && can(member(storedRole), action);
+          if (expected) {
+            if (
+              !("caller" in result) ||
+              result.caller._tag !== "Member" ||
+              result.caller.role !== storedRole
+            ) {
+              mismatches.push(
+                `${enteredRole}->${storedRole} ${action}: expected success with ${storedRole}`,
+              );
+            }
+          } else if (
+            !("_tag" in result) ||
+            result._tag !== "Forbidden" ||
+            result.action !== action
+          ) {
+            mismatches.push(
+              `${enteredRole}->${storedRole} ${action}: expected Forbidden{${action}}`,
+            );
+          }
+        }
+      }
+    }
+    expect(mismatches).toEqual([]);
+  });
+
+  test("System callers bypass membership lookup while obeying per-job policy", () => {
+    const emptyLookup = lookupOf(null);
+    const mismatches: Array<string> = [];
+    for (const job of JOBS) {
+      const caller = system(job);
+      for (const action of ACTIONS) {
+        const result = outcomeOf(authorizeWorkspaceWrite(emptyLookup, caller, action));
+        const allowed = specSystem(job._tag, true, action);
+        const ok = allowed
+          ? "workspaceId" in result && result.workspaceId === caller.workspaceId
+          : "_tag" in result && result._tag === "Forbidden" && result.action === action;
+        if (!ok) mismatches.push(`${job._tag} ${action}`);
+      }
+    }
+    expect(mismatches).toEqual([]);
+  });
+});
