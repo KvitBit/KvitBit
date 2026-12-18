@@ -2494,9 +2494,9 @@
     url = "https://registry.npmjs.org/expo-router/-/expo-router-58.0.33.tgz";
     hash = "sha512-964hR/xwQgSyNq6BqM3QiiHR11uHmzbqB6eu3b055xRRIB6xIjD79L6yiUa3187hei4iDKfeMXJyToJ9TqEa+g==";
   };
-  "expo-secure-store@58.0.3" = fetchurl {
-    url = "https://registry.npmjs.org/expo-secure-store/-/expo-secure-store-58.0.3.tgz";
-    hash = "sha512-RpubZfqJREEcwKbx3HFoWbtDd31t+yESMj7Ei5/mGQp5vViwUBzL4nUCZRLFyt+O690mT8We7dDtIUZeIk6LbQ==";
+  "expo-secure-store@58.0.4" = fetchurl {
+    url = "https://registry.npmjs.org/expo-secure-store/-/expo-secure-store-58.0.4.tgz";
+    hash = "sha512-NOsccElIP6A/uVli0qLKgM4LJfvJgrz7fFgV72F1dAPgKnYDpiG5ppNK88k1MZxwb1DCDSKYKA+qMI4kxPPzMg==";
   };
   "expo-server@58.1.0" = fetchurl {
     url = "https://registry.npmjs.org/expo-server/-/expo-server-58.1.0.tgz";
