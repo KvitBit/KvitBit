@@ -100,6 +100,7 @@ import {
 import { cn, ui } from "../../ui/styles";
 import { sCopy } from "./copy";
 import { PasskeyItem, SessionItem } from "./models";
+import { NotificationMatrix } from "./notification-matrix-view.etsx";
 import {
   patchFor,
   revertSettings,
@@ -3031,7 +3032,7 @@ const viewNotificationCell = (
   send: Send<Message>,
   t: ReturnType<typeof translator>,
 ): Markup => (
-  <div class={ui.stack}>
+  <div class="flex flex-col items-start gap-0.5">
     <Checkbox
       id={`kb-notif-${row.topic}-${cell.channel}`}
       label={textOf(t, cell.label)}
@@ -3042,47 +3043,8 @@ const viewNotificationCell = (
       }
     />
     {cell.locked && (
-      <span class={cn(ui.small, ui.muted)}>{t.t("account.notifications.mandatory")}</span>
+      <span class={cn(ui.small, ui.muted, "pl-6.5")}>{t.t("account.notifications.mandatory")}</span>
     )}
-  </div>
-);
-
-const viewNotificationGroup = ({
-  heading,
-  topics,
-  rows,
-  channels,
-  send,
-  t,
-}: {
-  readonly heading: string;
-  readonly topics: ReadonlyArray<AlertTopic>;
-  readonly rows: ReadonlyArray<ViewModels.PreferenceRow>;
-  readonly channels: ReadonlyArray<NotificationChannel>;
-  readonly send: Send<Message>;
-  readonly t: ReturnType<typeof translator>;
-}): Markup => (
-  <div class={ui.stack}>
-    <h3 class="text-sm font-semibold">{heading}</h3>
-    <Table<ViewModels.PreferenceRow>
-      caption={heading}
-      rows={Arr.filter(rows, (r) => topics.includes(r.topic))}
-      rowKey={(r) => r.topic}
-      columns={[
-        {
-          header: t.t("account.notifications.title"),
-          cell: (r) => <span>{textOf(t, r.label)}</span>,
-        },
-        ...Arr.map(channels, (channel, index) => ({
-          header: textOf(t, ViewModels.channelLabel(channel)),
-          cell: (r: ViewModels.PreferenceRow) =>
-            Option.match(Arr.get(r.cells, index), {
-              onNone: () => "",
-              onSome: (cell) => viewNotificationCell(r, cell, send, t),
-            }),
-        })),
-      ]}
-    />
   </div>
 );
 
@@ -3091,26 +3053,19 @@ const viewNotificationRows = (
   channels: ReadonlyArray<NotificationChannel>,
   send: Send<Message>,
   t: ReturnType<typeof translator>,
-): Markup => (
-  <div class={ui.stack}>
-    {viewNotificationGroup({
-      heading: t.t("account.notifications.group.operational"),
-      topics: ViewModels.OPERATIONAL_ALERT_TOPICS,
-      rows,
-      channels,
-      send,
-      t,
-    })}
-    {viewNotificationGroup({
-      heading: t.t("account.notifications.group.business"),
-      topics: ViewModels.BUSINESS_ALERT_TOPICS,
-      rows,
-      channels,
-      send,
-      t,
-    })}
-  </div>
-);
+): Markup =>
+  NotificationMatrix<ViewModels.PreferenceRow>({
+    label: t.t("account.notifications.title"),
+    topicHeader: t.t("account.notifications.title"),
+    channels,
+    rows,
+    renderCell: (row, index) =>
+      Option.match(Arr.get(row.cells, index), {
+        onNone: () => "",
+        onSome: (cell) => viewNotificationCell(row, cell, send, t),
+      }),
+    t,
+  });
 
 /** Push is configured on the server (VAPID key served); hides the push column otherwise. */
 const pushEnabled = (model: Model): boolean => Remote.dataOf(model.push.status)?.enabled === true;

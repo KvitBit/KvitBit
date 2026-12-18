@@ -2,7 +2,6 @@
  * Workspace Settings -> Notifications view (ADR-0011, ADR-0016). Webhooks render only for owners
  * and admins (`canManageWebhooks`); the server enforces the same rule with 403.
  */
-import type { AlertTopic } from "@kvitbit/domain/contract";
 import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
 import { ViewModels } from "@kvitbit/ui-port";
 import * as Arr from "effect/Array";
@@ -24,10 +23,10 @@ import {
   Dialog,
   EmptyState,
   SkeletonTable,
-  Table,
   TextField,
 } from "../../ui/kit.etsx";
 import { cn, ui } from "../../ui/styles";
+import { NotificationMatrix } from "./notification-matrix-view.etsx";
 import { Message, type Model } from "./state";
 import { deliveriesOf } from "./webhook-deliveries";
 import {
@@ -48,7 +47,7 @@ const viewOverrideCell = (
   send: Send<Message>,
   t: T,
 ): Markup => (
-  <div class={ui.stack}>
+  <div class="flex flex-col items-start gap-0.5">
     <Checkbox
       id={`kb-ws-notif-${row.topic}-${cell.channel}`}
       label={textOf(t, cell.label)}
@@ -58,82 +57,43 @@ const viewOverrideCell = (
         send(Message.ToggledOverride({ topic: row.topic, channel: cell.channel, enabled }))
       }
     />
-    <span class={cn(ui.small, ui.muted)} data-source={cell.inherited ? "inherited" : "override"}>
+    <span
+      class={cn(ui.small, ui.muted, "pl-6.5")}
+      data-source={cell.inherited ? "inherited" : "override"}
+    >
       {textOf(t, cell.source)}
     </span>
     {!cell.inherited && !cell.locked && (
-      <Button
-        label={t.t("workspace.notifications.reset")}
-        small={true}
-        variant="ghost"
-        onClick={send(Message.ClickedResetOverride({ topic: row.topic, channel: cell.channel }))}
-      />
+      <div class="pl-6.5">
+        <Button
+          label={t.t("workspace.notifications.reset")}
+          small={true}
+          variant="ghost"
+          class="-ml-2.5"
+          onClick={send(Message.ClickedResetOverride({ topic: row.topic, channel: cell.channel }))}
+        />
+      </div>
     )}
   </div>
 );
-
-const viewOverrideGroup = ({
-  heading,
-  topics,
-  rows,
-  send,
-  t,
-}: {
-  readonly heading: string;
-  readonly topics: ReadonlyArray<AlertTopic>;
-  readonly rows: ReadonlyArray<ViewModels.OverrideRow>;
-  readonly send: Send<Message>;
-  readonly t: T;
-}): Markup => {
-  const groupRows = Arr.filter(rows, (r) => topics.includes(r.topic));
-  return (
-    <div class={ui.stack}>
-      <h3 class="text-sm font-semibold">{heading}</h3>
-      {Table<ViewModels.OverrideRow>({
-        caption: heading,
-        rows: groupRows,
-        rowKey: (r) => r.topic,
-        columns: [
-          {
-            header: t.t("account.notifications.title"),
-            cell: (r) => <span>{textOf(t, r.label)}</span>,
-          },
-          ...Arr.map(OVERRIDE_CHANNELS, (channel, index) => ({
-            header: textOf(t, ViewModels.channelLabel(channel)),
-            cell: (r: ViewModels.OverrideRow) =>
-              Option.match(Arr.get(r.cells, index), {
-                onNone: () => "",
-                onSome: (cell) => viewOverrideCell(r, cell, send, t),
-              }),
-          })),
-        ],
-      })}
-    </div>
-  );
-};
 
 const viewOverrideTables = (
   rows: ReadonlyArray<ViewModels.OverrideRow>,
   send: Send<Message>,
   t: T,
-): Markup => (
-  <div class={ui.stack}>
-    {viewOverrideGroup({
-      heading: t.t("account.notifications.group.operational"),
-      topics: ViewModels.OPERATIONAL_ALERT_TOPICS,
-      rows,
-      send,
-      t,
-    })}
-    {viewOverrideGroup({
-      heading: t.t("account.notifications.group.business"),
-      topics: ViewModels.BUSINESS_ALERT_TOPICS,
-      rows,
-      send,
-      t,
-    })}
-  </div>
-);
+): Markup =>
+  NotificationMatrix<ViewModels.OverrideRow>({
+    label: t.t("workspace.notifications.title"),
+    topicHeader: t.t("account.notifications.title"),
+    channels: OVERRIDE_CHANNELS,
+    rows,
+    renderCell: (row, index) =>
+      Option.match(Arr.get(row.cells, index), {
+        onNone: () => "",
+        onSome: (cell) => viewOverrideCell(row, cell, send, t),
+      }),
+    t,
+  });
 
 const viewOverrides = (
   model: Model,

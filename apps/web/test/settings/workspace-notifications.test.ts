@@ -132,6 +132,8 @@ describe("Workspace Settings -> Notifications (ADR-0011)", () => {
     expect(html).toContain("Webhook");
     expect(html).toContain("Operational and security alerts");
     expect(html).toContain("Business activity (opt-in)");
+    expect(html).toContain('class="kb-notif-matrix');
+    expect(html).toContain('data-cols="3"');
     expect(html).not.toContain("Webhooks");
   });
 
