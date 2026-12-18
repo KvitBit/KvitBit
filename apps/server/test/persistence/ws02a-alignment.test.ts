@@ -1,5 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import { CoreStore, ExpensesRepo, RecurringRepo, WorkspacesRepo } from "@kvitbit/core";
+import {
+  AddressBooksRepo,
+  ContactsBackendRepo,
+  ContactsRepo,
+  CoreStore,
+  ExpensesRepo,
+  PriceListRepo,
+  RecurringRepo,
+  WorkspacesRepo,
+} from "@kvitbit/core";
 import {
   BankAccountId,
   ContactId,
@@ -16,19 +25,42 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
+import { foldText } from "../../src/persistence/codec";
+import {
+  AddressBooksRepoSql,
+  ContactsBackendRepoSql,
+} from "../../src/persistence/repos/addressBooks";
+import { ContactsRepoSql } from "../../src/persistence/repos/contacts";
 import { ExpensesRepoSql } from "../../src/persistence/repos/expenses";
+import { PriceListRepoSql } from "../../src/persistence/repos/pricelist";
 import { RecurringRepoSql } from "../../src/persistence/repos/recurring";
 import { WorkspacesRepoSql } from "../../src/persistence/repos/workspaces";
 import { runStore, seedWorkspace } from "./support";
 
-const Repos = Layer.mergeAll(WorkspacesRepoSql, ExpensesRepoSql, RecurringRepoSql);
+const Repos = Layer.mergeAll(
+  WorkspacesRepoSql,
+  ExpensesRepoSql,
+  RecurringRepoSql,
+  AddressBooksRepoSql,
+  ContactsBackendRepoSql,
+  ContactsRepoSql,
+  PriceListRepoSql,
+);
 const now = "2026-12-01T10:00:00.000Z";
 
 const run = <A, E>(
   effect: Effect.Effect<
     A,
     E,
-    WorkspacesRepo | ExpensesRepo | RecurringRepo | CoreStore | SqlClient.SqlClient
+    | WorkspacesRepo
+    | ExpensesRepo
+    | RecurringRepo
+    | AddressBooksRepo
+    | ContactsBackendRepo
+    | ContactsRepo
+    | PriceListRepo
+    | CoreStore
+    | SqlClient.SqlClient
   >,
 ) => effect.pipe(Effect.provide(Repos), runStore);
 
@@ -222,5 +254,317 @@ describe("WS-02A SQL persistence alignment", () => {
     expect(Option.isNone(result.before)).toBe(true);
     expect(Option.isSome(result.after)).toBe(true);
     expect(Option.isNone(result.expired)).toBe(true);
+  });
+
+  test("switching a migrated BYO workspace to builtin clears legacy workspaces.address_book_id so the book can be removed", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const workspaces = yield* WorkspacesRepo;
+        const books = yield* AddressBooksRepo;
+        const backend = yield* ContactsBackendRepo;
+        const { workspaceId } = yield* seedWorkspace;
+        const beforeWs = yield* workspaces.getWorkspace(workspaceId);
+        const bookId = SecureRandom.uuidV7Unsafe();
+        yield* books.insert({
+          id: bookId,
+          workspaceId,
+          revision: 1,
+          name: "Corp CardDAV",
+          kind: "carddav",
+          url: "https://dav.example.test/book/",
+          authCiphertext: "sealed",
+          health: "healthy",
+          outageId: null,
+          unstableSince: null,
+          consecutiveFailures: 0,
+          probeAttempt: 0,
+          lastProbeAt: null,
+          nextProbeAt: null,
+          createdAt: now,
+          updatedAt: now,
+        });
+        yield* backend.set(workspaceId, { backend: "byo", addressBookId: bookId });
+        const [byoRow] = yield* sql<{
+          readonly contacts_backend: string;
+          readonly address_book_id: string | null;
+          readonly revision: number;
+        }>`select contacts_backend, address_book_id::text, revision from workspaces where id = ${workspaceId}`;
+
+        yield* backend.set(workspaceId, { backend: "builtin" });
+        yield* books.remove(workspaceId, bookId, 1);
+        const [builtinRow] = yield* sql<{
+          readonly contacts_backend: string;
+          readonly address_book_id: string | null;
+          readonly revision: number;
+        }>`select contacts_backend, address_book_id::text, revision from workspaces where id = ${workspaceId}`;
+        return { beforeRevision: beforeWs.revision, bookId, byoRow, builtinRow };
+      }),
+    );
+    expect(result.byoRow).toEqual({
+      contacts_backend: "byo",
+      address_book_id: result.bookId,
+      revision: result.beforeRevision,
+    });
+    expect(result.builtinRow).toEqual({
+      contacts_backend: "builtin",
+      address_book_id: null,
+      revision: result.beforeRevision,
+    });
+  });
+
+  test("ADR-0013 expand dual-write mirrors bank default, address-book health, and BYO contact refresh without bumping revisions", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const workspaces = yield* WorkspacesRepo;
+        const books = yield* AddressBooksRepo;
+        const contacts = yield* ContactsRepo;
+        const { workspaceId } = yield* seedWorkspace;
+
+        // 1. Default bank account swap dual-writes bank_accounts.is_default without bumping revision.
+        const acc1 = yield* workspaces.insertBankAccount({
+          id: BankAccountId.make(SecureRandom.uuidV7Unsafe()),
+          workspaceId,
+          revision: 1,
+          name: "First CZK",
+          iban: "CZ6508000000192000145399",
+          bic: null,
+          currency: CurrencyCode.make("CZK"),
+          archivedAt: null,
+          createdAt: now,
+        });
+        const acc2 = yield* workspaces.insertBankAccount({
+          id: BankAccountId.make(SecureRandom.uuidV7Unsafe()),
+          workspaceId,
+          revision: 1,
+          name: "Second CZK",
+          iban: "CZ5855000000126509800100",
+          bic: null,
+          currency: CurrencyCode.make("CZK"),
+          archivedAt: null,
+          createdAt: now,
+        });
+        const ws1 = yield* workspaces.getWorkspace(workspaceId);
+        const ws2 = yield* workspaces.updateWorkspace(
+          { ...ws1, bankAccountByCurrency: { CZK: acc1.id } },
+          ws1.revision,
+        );
+        yield* workspaces.updateWorkspace(
+          { ...ws2, bankAccountByCurrency: { CZK: acc2.id } },
+          ws2.revision,
+        );
+        const bankRows = yield* sql<{
+          readonly id: string;
+          readonly is_default: boolean;
+          readonly revision: number;
+        }>`select id::text, is_default, revision from bank_accounts where workspace_id = ${workspaceId} order by label asc`;
+
+        // 2. AddressBooksRepo.writeHealth mirrors legacy health columns without bumping revision.
+        const bookId = SecureRandom.uuidV7Unsafe();
+        yield* books.insert({
+          id: bookId,
+          workspaceId,
+          revision: 1,
+          name: "Book",
+          kind: "carddav",
+          url: "https://dav.example.test/b/",
+          authCiphertext: "sealed",
+          health: "healthy",
+          outageId: null,
+          unstableSince: null,
+          consecutiveFailures: 0,
+          probeAttempt: 0,
+          lastProbeAt: null,
+          nextProbeAt: null,
+          createdAt: now,
+          updatedAt: now,
+        });
+        yield* books.writeHealth(workspaceId, bookId, {
+          health: "unstable",
+          outageId: "outage-1",
+          unstableSince: "2026-12-02T00:00:00.000Z",
+          consecutiveFailures: 3,
+          probeAttempt: 2,
+          lastProbeAt: "2026-12-02T00:05:00.000Z",
+          nextProbeAt: "2026-12-02T00:10:00.000Z",
+        });
+        const [bookLegacy] = yield* sql<{
+          readonly health: string;
+          readonly outage_id: string | null;
+          readonly consecutive_failures: number;
+          readonly revision: number;
+        }>`select health, outage_id, consecutive_failures, revision from address_books where id = ${bookId}::uuid`;
+
+        // 3. ContactsRepo.applyRemoteRefresh & markRemoteMissing mirror legacy columns without bumping revision.
+        const contactId = ContactId.make(SecureRandom.uuidV7Unsafe());
+        yield* contacts.insert({
+          id: contactId,
+          workspaceId,
+          revision: 1,
+          roles: ["customer"],
+          name: "Old Name",
+          ico: null,
+          dic: null,
+          legalForm: null,
+          address: { street: "Old St", city: "Praha", postalCode: "11000", country: "CZ" },
+          billingEmails: ["billing@example.test"],
+          phone: null,
+          note: null,
+          defaults: { reminderPolicy: { mode: "inherit" } },
+          registryFetchedAt: null,
+          remote: {
+            bookId,
+            uid: "uid-1",
+            uidSynthetic: false,
+            href: "/card/1.vcf",
+            etag: '"v1"',
+            particularsAt: now,
+            missingAt: null,
+          },
+          archivedAt: null,
+          createdAt: now,
+          updatedAt: now,
+        });
+        yield* contacts.applyRemoteRefresh(workspaceId, contactId, {
+          href: "/card/1-renamed.vcf",
+          etag: '"v2"',
+          particularsAt: "2026-12-03T00:00:00.000Z",
+          missingAt: null,
+          updatedAt: "2026-12-03T00:00:00.000Z",
+          particulars: {
+            name: "Refreshed Name",
+            address: { street: "New St", city: "Brno", postalCode: "60200", country: "CZ" },
+            phone: "+420123456789",
+            note: "From CardDAV",
+          },
+        });
+        yield* contacts.markRemoteMissing(workspaceId, contactId, "2026-12-04T00:00:00.000Z");
+        const [contactLegacy] = yield* sql<{
+          readonly name: string;
+          readonly city: string | null;
+          readonly remote_href: string | null;
+          readonly remote_etag: string | null;
+          readonly remote_missing_at: string | null;
+          readonly revision: number;
+        }>`
+          select name, city, remote_href, remote_etag,
+            to_char(remote_missing_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as remote_missing_at,
+            revision
+          from contacts where id = ${contactId}::uuid
+        `;
+
+        return { acc1Id: acc1.id, acc2Id: acc2.id, bankRows, bookLegacy, contactLegacy };
+      }),
+    );
+
+    expect(result.bankRows).toEqual([
+      { id: result.acc1Id, is_default: false, revision: 1 },
+      { id: result.acc2Id, is_default: true, revision: 1 },
+    ]);
+    expect(result.bookLegacy).toEqual({
+      health: "unstable",
+      outage_id: "outage-1",
+      consecutive_failures: 3,
+      revision: 1,
+    });
+    expect(result.contactLegacy).toEqual({
+      name: "Refreshed Name",
+      city: "Brno",
+      remote_href: "/card/1-renamed.vcf",
+      remote_etag: '"v2"',
+      remote_missing_at: "2026-12-04T00:00:00.000Z",
+      revision: 1,
+    });
+  });
+
+  test("SQL search_text backfill expression matches codec.foldText across all shipped locales", async () => {
+    const samples = [
+      { name: "Łukasz Kowalski", query: "łukasz" },
+      { name: "Nguyễn Văn Đức", query: "nguyen" },
+      { name: "Crème brûlée", query: "creme" },
+      { name: "Příliš žluťoučký", query: "prilis zlutoucky" },
+      { name: "Ľúbezná ťava", query: "lubezna tava" },
+      { name: "Київ Їжак", query: "киів" },
+    ] as const;
+
+    const results = await run(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const contacts = yield* ContactsRepo;
+        const priceList = yield* PriceListRepo;
+        const { workspaceId } = yield* seedWorkspace;
+
+        for (const sample of samples) {
+          const cid = SecureRandom.uuidV7Unsafe();
+          yield* sql`insert into contacts (id, workspace_id, name, search_text) values (${cid}, ${workspaceId}, ${sample.name}, null)`;
+          const pid = SecureRandom.uuidV7Unsafe();
+          yield* sql`
+            insert into price_list_items (id, workspace_id, name, description, unit_price, currency, search_text)
+            values (${pid}, ${workspaceId}, ${sample.name}, null, 100, 'CZK', null)
+          `;
+        }
+
+        // Execute the exact migration backfill expression for both tables.
+        yield* sql`
+          update contacts
+          set search_text = btrim(lower(regexp_replace(
+            normalize(
+              coalesce(name, '') || E'\n' || coalesce(ico, '') || E'\n' || coalesce(dic, '') || E'\n' || coalesce(array_to_string(billing_emails, E'\n'), ''),
+              NFD
+            ),
+            E'[\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]',
+            '',
+            'g'
+          )), E' \t\n\r\f\v')
+          where workspace_id = ${workspaceId} and search_text is null
+        `;
+        yield* sql`
+          update price_list_items
+          set search_text = btrim(lower(regexp_replace(
+            normalize(coalesce(name, '') || E'\n' || coalesce(description, ''), NFD),
+            E'[\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]',
+            '',
+            'g'
+          )), E' \t\n\r\f\v')
+          where workspace_id = ${workspaceId} and search_text is null
+        `;
+
+        const out: Array<{
+          readonly name: string;
+          readonly contactSql: string | null;
+          readonly expected: string;
+          readonly contactHits: number;
+          readonly priceListHits: number;
+        }> = [];
+        for (const sample of samples) {
+          const [row] = yield* sql<{ readonly search_text: string | null }>`
+            select search_text from contacts where workspace_id = ${workspaceId} and name = ${sample.name}
+          `;
+          const contactFound = yield* contacts.search(workspaceId, {
+            text: sample.query,
+            limit: 10,
+          });
+          const itemFound = yield* priceList.list(workspaceId, {
+            text: sample.query,
+            includeArchived: false,
+          });
+          out.push({
+            name: sample.name,
+            contactSql: row?.search_text ?? null,
+            expected: foldText(`${sample.name}\n\n\n`),
+            contactHits: contactFound.length,
+            priceListHits: itemFound.length,
+          });
+        }
+        return out;
+      }),
+    );
+
+    for (const r of results) {
+      expect(r.contactSql).toBe(r.expected);
+      expect(r.contactHits).toBe(1);
+      expect(r.priceListHits).toBe(1);
+    }
   });
 });

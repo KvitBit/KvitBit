@@ -124,13 +124,12 @@ const applyUpdate = Effect.fn("cli.config.applyUpdate")(function* (
         "Saving --workspace requires --api-key (or --api-key-stdin), or an existing stored credential.",
       );
     }
-    return withBaseUrl(
-      {
-        ...previous,
-        credential: { ...previous.credential, workspaceId: update.workspaceId.value },
-      },
-      update.baseUrl,
-    );
+    if (previous.credential.workspaceId !== update.workspaceId.value) {
+      return yield* usageError(
+        "Changing --workspace requires a matching --api-key (or --api-key-stdin), because stored credentials are bound to one workspace.",
+      );
+    }
+    return withBaseUrl(previous, update.baseUrl);
   }
   return withBaseUrl(previous, update.baseUrl);
 });

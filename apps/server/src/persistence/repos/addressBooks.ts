@@ -175,28 +175,44 @@ export const AddressBooksRepoSql: Layer.Layer<AddressBooksRepo, never, SqlClient
         update: table.update,
         writeHealth: Effect.fn("AddressBooksRepo.writeHealth")((workspaceId, id, patch) =>
           unavailable(
-            sql`
-              insert into address_book_health_states (
-                workspace_id, address_book_id, health, outage_id, unstable_since,
-                consecutive_failures, probe_attempt, last_probe_at, next_probe_at, updated_at
-              )
-              select
-                workspace_id, id, ${patch.health}::address_book_health, ${patch.outageId},
-                ${patch.unstableSince}::timestamptz, ${patch.consecutiveFailures},
-                ${patch.probeAttempt}, ${patch.lastProbeAt}::timestamptz,
-                ${patch.nextProbeAt}::timestamptz, now()
-              from address_books
-              where workspace_id = ${workspaceId} and id = ${id}::uuid
-              on conflict (workspace_id, address_book_id) do update set
-                health = excluded.health,
-                outage_id = excluded.outage_id,
-                unstable_since = excluded.unstable_since,
-                consecutive_failures = excluded.consecutive_failures,
-                probe_attempt = excluded.probe_attempt,
-                last_probe_at = excluded.last_probe_at,
-                next_probe_at = excluded.next_probe_at,
-                updated_at = now()
-            `,
+            sql.withTransaction(
+              Effect.gen(function* () {
+                yield* sql`
+                  insert into address_book_health_states (
+                    workspace_id, address_book_id, health, outage_id, unstable_since,
+                    consecutive_failures, probe_attempt, last_probe_at, next_probe_at, updated_at
+                  )
+                  select
+                    workspace_id, id, ${patch.health}::address_book_health, ${patch.outageId},
+                    ${patch.unstableSince}::timestamptz, ${patch.consecutiveFailures},
+                    ${patch.probeAttempt}, ${patch.lastProbeAt}::timestamptz,
+                    ${patch.nextProbeAt}::timestamptz, now()
+                  from address_books
+                  where workspace_id = ${workspaceId} and id = ${id}::uuid
+                  on conflict (workspace_id, address_book_id) do update set
+                    health = excluded.health,
+                    outage_id = excluded.outage_id,
+                    unstable_since = excluded.unstable_since,
+                    consecutive_failures = excluded.consecutive_failures,
+                    probe_attempt = excluded.probe_attempt,
+                    last_probe_at = excluded.last_probe_at,
+                    next_probe_at = excluded.next_probe_at,
+                    updated_at = now()
+                `;
+                // ADR-0013 expand dual-write: mirror health columns without bumping address_books.revision.
+                yield* sql`
+                  update address_books
+                  set health = ${patch.health}::address_book_health,
+                      outage_id = ${patch.outageId},
+                      unstable_since = ${patch.unstableSince}::timestamptz,
+                      consecutive_failures = ${patch.consecutiveFailures},
+                      probe_attempt = ${patch.probeAttempt},
+                      last_probe_at = ${patch.lastProbeAt}::timestamptz,
+                      next_probe_at = ${patch.nextProbeAt}::timestamptz
+                  where workspace_id = ${workspaceId} and id = ${id}::uuid
+                `;
+              }),
+            ),
           ).pipe(Effect.asVoid),
         ),
         remove: table.remove,
@@ -243,24 +259,34 @@ export const ContactsBackendRepoSql: Layer.Layer<ContactsBackendRepo, never, Sql
             ),
           ),
         ),
-        // Dedicated bookkeeping table: never mutates `workspaces`.
-        set: Effect.fn("ContactsBackendRepo.set")((workspaceId, setting) =>
-          unavailable(
-            sql`insert into workspace_contacts_backend (
-                workspace_id, contacts_backend, address_book_id, updated_at
-              )
-              values (
-                ${workspaceId},
-                ${setting.backend},
-                ${setting.backend === "byo" ? setting.addressBookId : null}::uuid,
-                now()
-              )
-              on conflict (workspace_id) do update set
-                contacts_backend = excluded.contacts_backend,
-                address_book_id = excluded.address_book_id,
-                updated_at = now()`,
-          ).pipe(Effect.asVoid),
-        ),
+        // Dedicated bookkeeping table + ADR-0013 expand dual-write to legacy `workspaces` columns
+        // (keeps workspaces_address_book_fk, exports, and rollbacks consistent without bumping revision).
+        set: Effect.fn("ContactsBackendRepo.set")((workspaceId, setting) => {
+          const bookId = setting.backend === "byo" ? setting.addressBookId : null;
+          return unavailable(
+            sql.withTransaction(
+              Effect.gen(function* () {
+                yield* sql`insert into workspace_contacts_backend (
+                    workspace_id, contacts_backend, address_book_id, updated_at
+                  )
+                  values (
+                    ${workspaceId},
+                    ${setting.backend},
+                    ${bookId}::uuid,
+                    now()
+                  )
+                  on conflict (workspace_id) do update set
+                    contacts_backend = excluded.contacts_backend,
+                    address_book_id = excluded.address_book_id,
+                    updated_at = now()`;
+                yield* sql`update workspaces
+                  set contacts_backend = ${setting.backend},
+                      address_book_id = ${bookId}::uuid
+                  where id = ${workspaceId}`;
+              }),
+            ),
+          ).pipe(Effect.asVoid);
+        }),
       });
     }),
   );

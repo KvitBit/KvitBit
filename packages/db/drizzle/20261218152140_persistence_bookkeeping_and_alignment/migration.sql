@@ -179,21 +179,37 @@ WHERE "removed_at" IS NULL
   AND coalesce("variable_symbol", "supplier_document_number") IS NOT NULL
   AND "variable_symbol_normalized" IS NULL;--> statement-breakpoint
 UPDATE "contacts"
-SET "search_text" = translate(
+SET "search_text" = btrim(
   lower(
-    coalesce("name", '') || E'\n' ||
-    coalesce("ico", '') || E'\n' ||
-    coalesce("dic", '') || E'\n' ||
-    coalesce(array_to_string("billing_emails", E'\n'), '')
+    regexp_replace(
+      normalize(
+        coalesce("name", '') || E'\n' ||
+        coalesce("ico", '') || E'\n' ||
+        coalesce("dic", '') || E'\n' ||
+        coalesce(array_to_string("billing_emails", E'\n'), ''),
+        NFD
+      ),
+      E'[\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]',
+      '',
+      'g'
+    )
   ),
-  'áčďéěíňóřšťúůýžĺľŕäëïöüôąćęłńśźż',
-  'acdeeinorstuuyzllraeiouoacelnszz'
+  E' \t\n\r\f\v'
 )
 WHERE "search_text" IS NULL;--> statement-breakpoint
 UPDATE "price_list_items"
-SET "search_text" = translate(
-  lower(coalesce("name", '') || E'\n' || coalesce("description", '')),
-  'áčďéěíňóřšťúůýžĺľŕäëïöüôąćęłńśźż',
-  'acdeeinorstuuyzllraeiouoacelnszz'
+SET "search_text" = btrim(
+  lower(
+    regexp_replace(
+      normalize(
+        coalesce("name", '') || E'\n' || coalesce("description", ''),
+        NFD
+      ),
+      E'[\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]',
+      '',
+      'g'
+    )
+  ),
+  E' \t\n\r\f\v'
 )
 WHERE "search_text" IS NULL;

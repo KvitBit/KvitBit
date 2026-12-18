@@ -1,6 +1,7 @@
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
 import * as Schema from "effect/Schema";
+import * as SchemaTransformation from "effect/SchemaTransformation";
 
 export class ReleaseError extends Schema.TaggedError<
   ReleaseError,
@@ -65,19 +66,45 @@ export const AdoptingLedgerState = Schema.Struct({
   candidateManifest: ReleaseManifest,
   ...LedgerCommonFields,
 });
+type AdoptingLedgerState = typeof AdoptingLedgerState.Type;
+
+// Legacy in-flight adoption ledgers persisted `{ phase: "rolling_back", adopting: true }`.
+// Decode them into `adopting` and always encode as `adopting`.
+const LegacyAdoptingLedgerState = Schema.Struct({
+  phase: Schema.Literal("rolling_back"),
+  adopting: Schema.Literal(true),
+  candidateManifest: ReleaseManifest,
+  ...LedgerCommonFields,
+}).pipe(
+  Schema.decodeTo(
+    AdoptingLedgerState,
+    SchemaTransformation.transform({
+      decode: ({ adopting: _adopting, phase: _phase, ...rest }): AdoptingLedgerState => ({
+        phase: "adopting",
+        ...rest,
+      }),
+      encode: ({ phase: _phase, ...rest }) => ({
+        phase: "rolling_back" as const,
+        adopting: true as const,
+        ...rest,
+      }),
+    }),
+  ),
+);
 
 /**
  * Discriminated union for release ledger state:
  * - `idle`: steady state (`candidateManifest: null`)
  * - `rolling_out` / `promoted` / `rolling_back`: active transitions with non-null `candidateManifest`
- * - `adopting`: explicit initial adoption state (retiring `rolling_back` + `adopting: true` & `isAdoptionRecovery`)
+ * - `adopting`: explicit initial adoption state (decodes legacy `rolling_back` + `adopting: true`)
  */
 export const LedgerState = Schema.Union([
   IdleLedgerState,
   RollingOutLedgerState,
   PromotedLedgerState,
-  RollingBackLedgerState,
   AdoptingLedgerState,
+  LegacyAdoptingLedgerState,
+  RollingBackLedgerState,
 ]);
 export type LedgerState = typeof LedgerState.Type;
 export type ReleaseLedger = LedgerState & { readonly generation: string };

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { type LedgerState, makeGcsLedger } from "../src/release/ledger";
+import { LedgerState, makeGcsLedger } from "../src/release/ledger";
 
 const state: LedgerState = {
   phase: "idle",
@@ -47,4 +47,35 @@ test("pins the ledger read to metadata generation and CASes the next write", asy
   ).pipe(Effect.runPromise);
   expect(uploaded).toEqual(state);
   await expect(ledger.write("1", state).pipe(Effect.runPromise)).rejects.toThrow("412");
+});
+
+test("decodes legacy rolling_back + adopting:true ledgers as adopting and re-encodes canonically", async () => {
+  const legacyPayload = {
+    phase: "rolling_back" as const,
+    adopting: true as const,
+    lkgManifest: state.lkgManifest,
+    candidateManifest: {
+      releaseId: "adopted",
+      imageDigest: "sha256:def",
+      revision: "adopted",
+      inputs: {},
+    },
+    history: [],
+  };
+  const decoded = await Schema.decodeEffect(LedgerState)(legacyPayload).pipe(Effect.runPromise);
+  expect(decoded.phase).toBe("adopting");
+  expect("adopting" in decoded).toBe(false);
+
+  const encoded = await Schema.encodeEffect(Schema.fromJsonString(LedgerState))(decoded).pipe(
+    Effect.runPromise,
+  );
+  const parsed = await Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown))(encoded).pipe(
+    Effect.runPromise,
+  );
+  expect(parsed).toEqual({
+    phase: "adopting",
+    lkgManifest: state.lkgManifest,
+    candidateManifest: legacyPayload.candidateManifest,
+    history: [],
+  });
 });

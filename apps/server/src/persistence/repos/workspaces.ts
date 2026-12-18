@@ -125,6 +125,27 @@ const writeWorkspaceChildren: NonNullable<TableSpec<WorkspaceRow>["writeChildren
     }));
     yield* sql`insert into workspace_default_bank_accounts ${sql.insert(defaultRows)}`;
   }
+  // ADR-0013 expand dual-write: mirror defaults to bank_accounts.is_default for rollback/export parity
+  // without bumping bank_accounts.revision. Clear old defaults first to respect the unique partial index.
+  const defaultIds = Arr.map(defaultEntries, ([, bankAccountId]) => bankAccountId);
+  if (Arr.isArrayNonEmpty(defaultIds)) {
+    yield* sql`
+      update bank_accounts
+      set is_default = false
+      where workspace_id = ${row.id} and is_default = true and id not in ${sql.in(defaultIds)}
+    `;
+    yield* sql`
+      update bank_accounts
+      set is_default = true
+      where workspace_id = ${row.id} and is_default = false and id in ${sql.in(defaultIds)}
+    `;
+  } else if (mode === "update") {
+    yield* sql`
+      update bank_accounts
+      set is_default = false
+      where workspace_id = ${row.id} and is_default = true
+    `;
+  }
 });
 
 const encodeWorkspace: TableSpec<WorkspaceRow>["encode"] = (row) => ({

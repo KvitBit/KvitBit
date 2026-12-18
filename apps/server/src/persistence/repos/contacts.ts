@@ -528,6 +528,49 @@ function upsertContactSyncWithParticulars(
   );
 }
 
+function mirrorRemoteRefreshToContacts(
+  sql: SqlClient.SqlClient,
+  current: ContactRow,
+  patch: Parameters<Repo["applyRemoteRefresh"]>[2],
+) {
+  const p = patch.particulars;
+  // ADR-0013 expand dual-write: keep legacy `contacts` columns aligned for rollbacks, exports,
+  // and DavStore without bumping `contacts.revision`.
+  if (p === undefined) {
+    return unavailable(
+      sql`
+        update contacts
+        set remote_href = ${patch.href},
+            remote_etag = ${patch.etag},
+            particulars_at = ${patch.particularsAt}::timestamptz,
+            remote_missing_at = ${patch.missingAt}::timestamptz,
+            updated_at = ${patch.updatedAt}::timestamptz
+        where workspace_id = ${current.workspaceId} and id = ${current.id}::uuid
+      `,
+    );
+  }
+  const cachedSearch = contactSearchText(p.name, current.ico, current.dic, current.billingEmails);
+  return unavailable(
+    sql`
+      update contacts
+      set remote_href = ${patch.href},
+          remote_etag = ${patch.etag},
+          particulars_at = ${patch.particularsAt}::timestamptz,
+          remote_missing_at = ${patch.missingAt}::timestamptz,
+          name = ${p.name},
+          street = ${p.address.street},
+          city = ${p.address.city},
+          postal_code = ${p.address.postalCode},
+          country = ${p.address.country},
+          phone = ${p.phone},
+          note = ${p.note},
+          search_text = ${cachedSearch},
+          updated_at = ${patch.updatedAt}::timestamptz
+      where workspace_id = ${current.workspaceId} and id = ${current.id}::uuid
+    `,
+  );
+}
+
 function applyRemoteRefreshSql(
   sql: SqlClient.SqlClient,
   table: ReturnType<typeof makeTable<ContactRow>>,
@@ -536,6 +579,7 @@ function applyRemoteRefreshSql(
     const current = yield* table.lock(workspaceId, id);
     if (current.remote === undefined) return current;
     yield* upsertContactSyncWithParticulars(sql, current, patch);
+    yield* mirrorRemoteRefreshToContacts(sql, current, patch);
     return yield* table.get(workspaceId, id);
   });
 }
@@ -561,6 +605,14 @@ function markRemoteMissingSql(
         )
         on conflict (workspace_id, contact_id) do update set
           remote_missing_at = coalesce(contact_sync_state.remote_missing_at, excluded.remote_missing_at)
+      `,
+    );
+    // ADR-0013 expand dual-write: mirror remote_missing_at without bumping contacts.revision.
+    yield* unavailable(
+      sql`
+        update contacts
+        set remote_missing_at = coalesce(remote_missing_at, ${missingAt}::timestamptz)
+        where workspace_id = ${workspaceId} and id = ${id}::uuid
       `,
     );
   });

@@ -40,16 +40,23 @@ describe("config set / show / clear", () => {
     expect(wsOnly.errorJson).toMatchObject({ error: { code: "usage" } });
   });
 
-  test("set updates workspace on an existing coupled credential and tightens file mode", async () => {
+  test("set rejects changing --workspace without a new --api-key, and tightens file mode on valid updates", async () => {
     const first = await runCli(["config", "set", "--api-key", API_KEY, "--workspace", WORKSPACE]);
     await files.chmod(configFile(first.configDir), 0o644);
-    const updated = await runCli(["config", "set", "--workspace", OTHER_WORKSPACE], {
+    const mismatch = await runCli(["config", "set", "--workspace", OTHER_WORKSPACE, "--json"], {
       configDir: first.configDir,
     });
+    expect(mismatch.code).toBe(2);
+    expect(mismatch.errorJson).toMatchObject({ error: { code: "usage" } });
+
+    const updated = await runCli(
+      ["config", "set", "--api-key", "kvb_other_key_000000", "--workspace", OTHER_WORKSPACE],
+      { configDir: first.configDir },
+    );
     expect(updated.code).toBe(0);
     expect(await files.mode(configFile(first.configDir))).toBe(0o600);
     expect(parseJson(await files.read(configFile(first.configDir)))).toEqual({
-      credential: { _tag: "Config", apiKey: API_KEY, workspaceId: OTHER_WORKSPACE },
+      credential: { _tag: "Config", apiKey: "kvb_other_key_000000", workspaceId: OTHER_WORKSPACE },
     });
   });
 
@@ -147,7 +154,9 @@ describe("config set / show / clear", () => {
 
   test("set replaces the file in one step and leaves no temporary file", async () => {
     const first = await runCli(["config", "set", "--api-key", API_KEY, "--workspace", WORKSPACE]);
-    await runCli(["config", "set", "--workspace", OTHER_WORKSPACE], { configDir: first.configDir });
+    await runCli(["config", "set", "--base-url", "https://updated.example"], {
+      configDir: first.configDir,
+    });
     const entries = await files.list(`${first.configDir}/kvitbit`);
     expect(entries).toEqual(["config.json"]);
     expect(await files.mode(configFile(first.configDir))).toBe(0o600);
