@@ -2350,26 +2350,34 @@ const templateOutbox = (workspaceId: WorkspaceId) =>
   LocalStore.pipe(
     Effect.map((store) =>
       store.changes.pipe(
-        Stream.filter(
-          (change) =>
-            change._tag === "Outbox" &&
-            change.scope._tag === "Workspace" &&
-            change.scope.workspaceId === workspaceId,
-        ),
+        Stream.filter(isWorkspaceOutboxChange(workspaceId)),
         Stream.merge(Stream.succeed(null)),
         Stream.mapEffect(() => Effect.option(store.outbox({ _tag: "Workspace", workspaceId }))),
         Stream.filter(Option.isSome),
-        Stream.map(({ value }) =>
-          Message.ReadTemplateOutbox({
-            pending: pendingEdits(
-              Arr.filter(value, (intent) => Str.startsWith(intent.kind, "templates.")),
-            ),
-          }),
-        ),
+        Stream.map(({ value }) => readTemplateOutboxMessage(value)),
       ),
     ),
     Stream.unwrap,
   );
+
+const isWorkspaceOutboxChange =
+  (workspaceId: WorkspaceId) =>
+  (change: {
+    readonly _tag: string;
+    readonly scope?: { readonly _tag: string; readonly workspaceId?: string };
+  }) =>
+    change._tag === "Outbox" &&
+    change.scope?._tag === "Workspace" &&
+    change.scope.workspaceId === workspaceId;
+
+const readTemplateOutboxMessage = (
+  intents: ReadonlyArray<Parameters<typeof pendingEdits>[0][number]>,
+) =>
+  Message.ReadTemplateOutbox({
+    pending: pendingEdits(
+      Arr.filter(intents, (intent) => Str.startsWith(intent.kind, "templates.")),
+    ),
+  });
 
 export const subscriptions = ({ workspace, route }: PageContext) =>
   workspace === null

@@ -516,20 +516,7 @@ const cmdSaveBankAccount = (
     Message,
     "Settings.SaveBankAccount",
     req(
-      (c) =>
-        editing === null
-          ? Effect.flatMap(Api.uuidV7, (key) =>
-              c.workspace.createBankAccount({
-                params: { workspaceId },
-                headers: Api.idempotencyHeaders(key),
-                payload: BankAccountInput.make(payload),
-              }),
-            )
-          : c.workspace.updateBankAccount({
-              params: { workspaceId, bankAccountId: editing.id },
-              headers: Api.ifMatchHeaders(editing.revision),
-              payload: BankAccountInput.make(payload),
-            }),
+      (c) => saveBankAccountCall(c, workspaceId, editing, BankAccountInput.make(payload)),
       (raw) =>
         Option.match(parseBankAccount(raw), {
           onSome: (item) => Message.SavedBank({ item }),
@@ -541,6 +528,26 @@ const cmdSaveBankAccount = (
       (failure) => Message.FailedAction({ failure }),
     ),
   );
+
+const saveBankAccountCall = (
+  c: Parameters<Parameters<typeof req>[0]>[0],
+  workspaceId: WorkspaceId,
+  editing: { readonly id: BankAccountId; readonly revision: number } | null,
+  input: BankAccountInput,
+) =>
+  editing === null
+    ? Effect.flatMap(Api.uuidV7, (key) =>
+        c.workspace.createBankAccount({
+          params: { workspaceId },
+          headers: Api.idempotencyHeaders(key),
+          payload: input,
+        }),
+      )
+    : c.workspace.updateBankAccount({
+        params: { workspaceId, bankAccountId: editing.id },
+        headers: Api.ifMatchHeaders(editing.revision),
+        payload: input,
+      });
 
 const cmdRemoveBankAccount = (
   workspaceId: WorkspaceId,
@@ -3154,13 +3161,7 @@ const autosaveBankAccountCommand = (
   wsId: WorkspaceId,
   seq: number,
 ): PageCommand<Message> => {
-  const f = model.bankForm;
-  const found =
-    f.editingId === null
-      ? undefined
-      : Option.getOrUndefined(
-          Arr.findFirst(Remote.dataOf(model.bankAccounts) ?? [], (b) => b.id === f.editingId),
-        );
+  const found = findEditingBankAccount(model);
   if (found === undefined) {
     return cmd(
       Message,
@@ -3170,6 +3171,13 @@ const autosaveBankAccountCommand = (
       ),
     );
   }
+  const settledFailure = (failure: Failure): Message =>
+    Message.SettingsAutosaveSettled({
+      form: "bankForm",
+      seq,
+      outcome: autosaveFailure(failure),
+      targetId: found.id,
+    });
   return cmd(
     Message,
     "Settings.AutosaveBankAccount",
@@ -3178,37 +3186,37 @@ const autosaveBankAccountCommand = (
         c.workspace.updateBankAccount({
           params: { workspaceId: wsId, bankAccountId: found.id },
           headers: Api.ifMatchHeaders(found.revision),
-          payload: BankAccountInput.make({
-            name: Str.trim(f.name) || null,
-            iban: Str.toUpperCase(Str.replace(/\s+/g, "")(f.iban)),
-            bic: Str.trim(f.bic) || null,
-            currency: f.currency,
-            isDefault: f.isDefault,
-          }),
+          payload: bankAccountFormInput(model.bankForm),
         }),
       (raw) =>
         Option.match(parseBankAccount(raw), {
           onSome: (item) => Message.SettingsAutosaveConfirmedBank({ seq, item }),
           onNone: () =>
-            Message.SettingsAutosaveSettled({
-              form: "bankForm",
-              seq,
-              outcome: autosaveFailure(
-                failureFromUnknown(new Error("Invalid bank account response")),
-              ),
-              targetId: found.id,
-            }),
+            settledFailure(failureFromUnknown(new Error("Invalid bank account response"))),
         }),
-      (failure): Message =>
-        Message.SettingsAutosaveSettled({
-          form: "bankForm",
-          seq,
-          outcome: autosaveFailure(failure),
-          targetId: found.id,
-        }),
+      settledFailure,
     ),
   );
 };
+
+const findEditingBankAccount = (model: Model) =>
+  model.bankForm.editingId === null
+    ? undefined
+    : Option.getOrUndefined(
+        Arr.findFirst(
+          Remote.dataOf(model.bankAccounts) ?? [],
+          (b) => b.id === model.bankForm.editingId,
+        ),
+      );
+
+const bankAccountFormInput = (f: Model["bankForm"]) =>
+  BankAccountInput.make({
+    name: Str.trim(f.name) || null,
+    iban: Str.toUpperCase(Str.replace(/\s+/g, "")(f.iban)),
+    bic: Str.trim(f.bic) || null,
+    currency: f.currency,
+    isDefault: f.isDefault,
+  });
 
 const autosaveSeriesCommand = (
   model: Model,

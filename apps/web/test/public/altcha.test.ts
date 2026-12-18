@@ -71,10 +71,11 @@ test.each(["ARGON2ID", "PBKDF2/SHA-256"] as const)(
   async (algorithm) => {
     const program = Effect.gen(function* () {
       const protection = yield* BotProtection;
-      const challenge =
+      const issued =
         algorithm === "ARGON2ID"
-          ? defaultArgon2id
-          : Option.getOrThrow(yield* protection.issue("sign_up"));
+          ? Option.some(defaultArgon2id)
+          : yield* protection.issue("sign_up");
+      const challenge = Option.getOrThrow(issued);
       const proof = yield* asChallenge(challenge).pipe(Effect.flatMap(solveAltchaChallenge));
       const mismatch = yield* Effect.flip(protection.verify("sign_in", proof));
       expect(mismatch).toMatchObject({ _tag: "InvalidBotProof", reason: "wrong_scope" });

@@ -1107,12 +1107,11 @@ const detachAttachmentCommand = (
     ).pipe(Effect.flatten),
   );
 
-const recordPaymentCommand = (
-  workspaceId: string,
+const buildExpensePaymentPayload = (
   expenseId: string,
   currency: string,
   dlg: PaymentDialogState,
-): PageCommand<Message> => {
+) => {
   const parsed = parseUserDecimal(dlg.amount);
   const amount: Money | undefined =
     parsed !== null && parsed > 0
@@ -1121,26 +1120,37 @@ const recordPaymentCommand = (
           currency: CurrencyCode.make(currency),
         }
       : undefined;
+  const paidOn = Str.trim(dlg.paidOn);
+  const note = Str.trim(dlg.note);
+  const paymentAmount = amount === undefined ? undefined : { amount };
+  const paymentDate = paidOn === "" ? undefined : { paidOn: IsoDate.make(paidOn) };
+  const paymentNote = note === "" ? undefined : { note };
+  return {
+    target: { expense: ExpenseId.make(expenseId) },
+    method: Schema.is(PaymentMethod)(dlg.method) ? dlg.method : ("bank_transfer" as const),
+    ...paymentAmount,
+    ...paymentDate,
+    ...paymentNote,
+  };
+};
+
+const recordPaymentCommand = (
+  workspaceId: string,
+  expenseId: string,
+  currency: string,
+  dlg: PaymentDialogState,
+): PageCommand<Message> => {
+  const payload = buildExpensePaymentPayload(expenseId, currency, dlg);
   return apiCommand(
     Message,
     "ExpenseRecordPayment",
     request(
-      (client) => {
-        const payload: Parameters<typeof client.payments.record>[0]["payload"] = {
-          target: { expense: ExpenseId.make(expenseId) },
-          method: Schema.is(PaymentMethod)(dlg.method) ? dlg.method : "bank_transfer",
-        };
-        const paidOn = Str.trim(dlg.paidOn);
-        const note = Str.trim(dlg.note);
-        const paymentAmount = amount === undefined ? undefined : { amount };
-        const paymentDate = paidOn === "" ? undefined : { paidOn: IsoDate.make(paidOn) };
-        const paymentNote = note === "" ? undefined : { note };
-        return client.payments.record({
+      (client) =>
+        client.payments.record({
           params: { workspaceId: WorkspaceId.make(workspaceId) },
           headers: { "idempotency-key": dlg.idempotencyKey },
-          payload: { ...payload, ...paymentAmount, ...paymentDate, ...paymentNote },
-        });
-      },
+          payload,
+        }),
       (res): Message => Message.RecordedPayment({ payment: normalizePayment(res.payment) }),
       (failure): Message => Message.FailedRecordPayment({ failure }),
     ),

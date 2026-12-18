@@ -1403,47 +1403,33 @@ const enrollHandlers = (model: Model) =>
 
 const profileHandlers = (model: Model, ctx: PageContext, t: ReturnType<typeof translator>) =>
   ({
-    ChangedName: ({ value }) => {
-      const step = Autosave.edit(model.profile.autosave, "text");
-      return {
-        model: { ...model, profile: { ...model.profile, name: value, autosave: step.state } },
-        commands: autosaveCommands(step.directive, profileAutosaveRun(value)),
-      };
-    },
-    ProfileAutosaveDue: ({ seq }) => {
-      const step = Autosave.due(model.profile.autosave, seq, profileGate(model.profile.name));
-      return {
-        model: { ...model, profile: { ...model.profile, autosave: step.state } },
-        commands: autosaveCommands(step.directive, profileAutosaveRun(model.profile.name)),
-      };
-    },
-    BlurredProfileName: () => {
-      const step = Autosave.flush(model.profile.autosave, profileGate(model.profile.name));
-      return {
-        model: { ...model, profile: { ...model.profile, autosave: step.state } },
-        commands: autosaveCommands(step.directive, profileAutosaveRun(model.profile.name)),
-      };
-    },
-    ProfileAutosaveSettled: ({ seq, outcome }) => {
-      const step = Autosave.settle(
-        model.profile.autosave,
-        seq,
-        outcome,
-        profileGate(model.profile.name),
-      );
-      return {
-        model: { ...model, profile: { ...model.profile, autosave: step.state } },
-        commands: autosaveCommands(step.directive, profileAutosaveRun(model.profile.name)),
-        outMessage: outcome._tag === "Confirmed" ? Intent_.reloadSession() : undefined,
-      };
-    },
-    ClickedRetryProfileAutosave: () => {
-      const step = Autosave.retry(model.profile.autosave, profileGate(model.profile.name));
-      return {
-        model: { ...model, profile: { ...model.profile, autosave: step.state } },
-        commands: autosaveCommands(step.directive, profileAutosaveRun(model.profile.name)),
-      };
-    },
+    ChangedName: ({ value }) =>
+      applyProfileAutosave(model, value, Autosave.edit(model.profile.autosave, "text")),
+    ProfileAutosaveDue: ({ seq }) =>
+      applyProfileAutosave(
+        model,
+        model.profile.name,
+        Autosave.due(model.profile.autosave, seq, profileGate(model.profile.name)),
+      ),
+    BlurredProfileName: () =>
+      applyProfileAutosave(
+        model,
+        model.profile.name,
+        Autosave.flush(model.profile.autosave, profileGate(model.profile.name)),
+      ),
+    ProfileAutosaveSettled: ({ seq, outcome }) =>
+      applyProfileAutosave(
+        model,
+        model.profile.name,
+        Autosave.settle(model.profile.autosave, seq, outcome, profileGate(model.profile.name)),
+        outcome._tag === "Confirmed" ? Intent_.reloadSession() : undefined,
+      ),
+    ClickedRetryProfileAutosave: () =>
+      applyProfileAutosave(
+        model,
+        model.profile.name,
+        Autosave.retry(model.profile.autosave, profileGate(model.profile.name)),
+      ),
     ChangedLocale: ({ locale }) => {
       // The language applies at once and has no Save of its own, so while an earlier edit waits
       // it is refused before applying; the re-read lets a retry go through once that edit synced.
@@ -1460,6 +1446,11 @@ const profileHandlers = (model: Model, ctx: PageContext, t: ReturnType<typeof tr
         outMessage: Intent_.setPrefs(nextPrefs),
       };
     },
+    ...profileSaveAndEmailHandlers(model, t),
+  }) satisfies Partial<UpdateHandlers>;
+
+const profileSaveAndEmailHandlers = (model: Model, t: ReturnType<typeof translator>) =>
+  ({
     ClickedSaveProfile: () => {
       const trimmed = Str.trim(model.profile.name);
       if (trimmed === "") return { model };
@@ -1499,6 +1490,20 @@ const profileHandlers = (model: Model, ctx: PageContext, t: ReturnType<typeof tr
       outMessage: Intent_.toast(t.t("account.profile.emailChangeSent", { email })),
     }),
   }) satisfies Partial<UpdateHandlers>;
+
+const applyProfileAutosave = (
+  model: Model,
+  name: string,
+  step: {
+    readonly state: Model["profile"]["autosave"];
+    readonly directive: ReturnType<typeof Autosave.edit>["directive"];
+  },
+  outMessage?: ReturnType<typeof Intent_.reloadSession>,
+) => ({
+  model: { ...model, profile: { ...model.profile, name, autosave: step.state } },
+  commands: autosaveCommands(step.directive, profileAutosaveRun(name)),
+  outMessage,
+});
 
 const appearanceGate = (model: Model, pending: ReadonlyArray<PendingEdit>) =>
   autosaveGate({
@@ -2376,7 +2381,7 @@ const viewThemePresets = (
                 "size-5.5 flex-none rounded-badge border border-outline-variant bg-[var(--kb-swatch-color,var(--md-sys-color-primary))]"
               }
               style={{ "--kb-swatch-color": def.seed }}
-            ></span>
+            />
             <span>{t.translate(Theme.presetNameText(id))}</span>
           </ActionButton>
         );
