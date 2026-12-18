@@ -3,14 +3,12 @@ import { describeError, type UiError } from "@kvitbit/ui-port/api";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import {
-  Camera,
-  FileText,
-  Image as ImageIcon,
-  RefreshCw,
-  Trash2,
-  Upload,
-} from "lucide-react-native";
+import Camera from "lucide-react-native/icons/camera";
+import FileText from "lucide-react-native/icons/file-text";
+import ImageIcon from "lucide-react-native/icons/image";
+import RefreshCw from "lucide-react-native/icons/refresh-cw";
+import Trash2 from "lucide-react-native/icons/trash";
+import Upload from "lucide-react-native/icons/upload";
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 import type { I18n, LocalCopy } from "../../i18n/i18n-context";
@@ -578,12 +576,10 @@ function CapturePage({
 
 function CapturePageBadge({ state }: { readonly state: ReturnType<typeof capturePageState> }) {
   const { t } = useI18n();
-  return (
-    <Badge
-      label={t(`enum.captureJob.${state}`)}
-      tone={state === "done" ? "success" : state === "failed" ? "danger" : "info"}
-    />
-  );
+  let tone: "success" | "danger" | "info" = "info";
+  if (state === "done") tone = "success";
+  else if (state === "failed") tone = "danger";
+  return <Badge label={t(`enum.captureJob.${state}`)} tone={tone} />;
 }
 
 function CapturePageStatus({

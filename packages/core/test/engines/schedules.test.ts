@@ -123,8 +123,12 @@ describe("Schedules.nextOccurrences", () => {
       const r = rng(seed);
       const unit = r.pick(["weeks", "months", "years"] as const);
       const n = r.int(1, unit === "years" ? 3 : 6);
-      const every =
-        unit === "weeks" ? { weeks: n } : unit === "months" ? { months: n } : { years: n };
+      const cadenceOf = () => {
+        if (unit === "weeks") return { weeks: n };
+        if (unit === "months") return { months: n };
+        return { years: n };
+      };
+      const every = cadenceOf();
       const start = addDays(D("2024-01-01"), r.int(0, 1500));
       const from = addDays(start, r.int(-30, 900));
       const rr = rule(every, start, r.next() < 0.3 ? addDays(start, r.int(0, 1500)) : undefined);

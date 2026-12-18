@@ -25,7 +25,7 @@ import {
   LocalEngine,
   LocalMemory,
   LocalPersistence,
-  type LocalPersistenceShape,
+  type LocalPersistenceService,
   LocalRemote,
   type Origin,
   StorageQuota,
@@ -54,7 +54,7 @@ const hookedTab = (
   origin: Origin,
   server: Server,
   hooks: Hooks,
-  persistence: (inner: LocalPersistenceShape) => LocalPersistenceShape = (inner) => inner,
+  persistence: (inner: LocalPersistenceService) => LocalPersistenceService = (inner) => inner,
 ) =>
   Effect.gen(function* () {
     const ports = yield* LocalMemory.tab(origin, { locksAvailable: true });
@@ -91,7 +91,7 @@ const hookedTab = (
     return tab;
   });
 
-const twoTabs = (persistence?: (inner: LocalPersistenceShape) => LocalPersistenceShape) =>
+const twoTabs = (persistence?: (inner: LocalPersistenceService) => LocalPersistenceService) =>
   Effect.gen(function* () {
     const origin = yield* LocalMemory.makeOrigin;
     const server = makeServer();
@@ -271,7 +271,7 @@ describe("session loss and sign-out (LocalCache.tla CachesStayEmpty, NoSilentLos
       Effect.gen(function* () {
         const release = yield* Deferred.make<void>();
         const dropping = yield* Deferred.make<void>();
-        const gated = (inner: LocalPersistenceShape): LocalPersistenceShape => ({
+        const gated = (inner: LocalPersistenceService): LocalPersistenceService => ({
           ...inner,
           drop: (dropped) =>
             Deferred.succeed(dropping, undefined).pipe(
@@ -323,7 +323,7 @@ describe("session loss and sign-out (LocalCache.tla CachesStayEmpty, NoSilentLos
   test("a sign-out whose drop fails gives back the pause it took, not a 401's", async () => {
     const result = await run(
       Effect.gen(function* () {
-        const failing = (inner: LocalPersistenceShape): LocalPersistenceShape => ({
+        const failing = (inner: LocalPersistenceService): LocalPersistenceService => ({
           ...inner,
           drop: () => Effect.fail(StorageQuota.make({})),
         });
@@ -344,7 +344,7 @@ describe("session loss and sign-out (LocalCache.tla CachesStayEmpty, NoSilentLos
   test("a sign-out whose drop fails leaves an unpaused tab unpaused", async () => {
     const result = await run(
       Effect.gen(function* () {
-        const failing = (inner: LocalPersistenceShape): LocalPersistenceShape => ({
+        const failing = (inner: LocalPersistenceService): LocalPersistenceService => ({
           ...inner,
           drop: () => Effect.fail(StorageQuota.make({})),
         });

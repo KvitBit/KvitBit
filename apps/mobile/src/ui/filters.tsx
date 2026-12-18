@@ -1,5 +1,7 @@
 import * as Arr from "effect/Array";
-import { Check, Search, X } from "lucide-react-native";
+import Check from "lucide-react-native/icons/check";
+import Search from "lucide-react-native/icons/search";
+import X from "lucide-react-native/icons/x";
 import { type ComponentRef, type ReactNode, useRef, useState } from "react";
 import { Pressable, ScrollView, TextInput, View } from "react-native";
 import type { EdgeInsets } from "react-native-safe-area-context";
@@ -162,15 +164,15 @@ export function FilterSheet(props: {
   const bottom = props.placement !== "center";
   const radius = theme.shape.panel + 12;
   const bottomBackdrop = backdropPadding(insets, true);
-  const backdropPad = bottom
-    ? keyboardInset > 0
-      ? { ...bottomBackdrop, paddingBottom: keyboardInset }
-      : bottomBackdrop
-    : withKeyboardBottomPadding({
-        padding: backdropPadding(insets, false),
-        keyboardInset,
-        base: 16,
-      });
+  let backdropPad = withKeyboardBottomPadding({
+    padding: backdropPadding(insets, false),
+    keyboardInset,
+    base: 16,
+  });
+  if (bottom) {
+    backdropPad =
+      keyboardInset > 0 ? { ...bottomBackdrop, paddingBottom: keyboardInset } : bottomBackdrop;
+  }
   return (
     <BackdropModal
       visible={props.visible}

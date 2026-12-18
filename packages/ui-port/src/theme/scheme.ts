@@ -43,8 +43,10 @@ export const variantOf: {
 export const isDarkVariant = (v: SchemeVariant): boolean => Str.startsWith("dark")(v);
 
 /** 0 standard, 1 medium, 2 high. */
-export const contrastLevelOf = (v: SchemeVariant): 0 | 1 | 2 =>
-  Str.endsWith("High")(v) ? 2 : Str.endsWith("Medium")(v) ? 1 : 0;
+export const contrastLevelOf = (v: SchemeVariant): 0 | 1 | 2 => {
+  if (Str.endsWith("High")(v)) return 2;
+  return Str.endsWith("Medium")(v) ? 1 : 0;
+};
 
 export interface PaletteTuning {
   /** Hue offset from the seed hue, degrees. */

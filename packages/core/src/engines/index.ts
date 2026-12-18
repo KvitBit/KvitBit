@@ -3,7 +3,26 @@
  * StatutoryText, Schedules (+ reminder date math) and Prague calendar helpers. No services, no
  * I/O; browser safe. PaymentQr is not implemented in this package yet.
  */
-export * from "./calendar";
+
+export type { CalendarDay } from "./calendar";
+export {
+  addDays,
+  addDaysWithinRange,
+  addMonths,
+  addMonthsWithinRange,
+  compareDates,
+  daysBetween,
+  daysInMonth,
+  formatIsoDate,
+  fromEpochDay,
+  isCalendarDate,
+  isInIsoRange,
+  MAX_ISO_DATE,
+  parseIsoDate,
+  pragueDate,
+  pragueStartOfDay,
+  toEpochDay,
+} from "./calendar";
 export type { FxRate } from "./fx";
 export { Fx } from "./fx";
 export type { NumberPattern, PatternError, PatternToken } from "./numbering";

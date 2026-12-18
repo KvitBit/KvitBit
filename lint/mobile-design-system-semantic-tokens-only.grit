@@ -1,0 +1,21 @@
+engine biome(1.0)
+language js(typescript, jsx)
+
+// Mobile port of `design-system-semantic-tokens-only`: outside `src/ui`, a
+// value import or re-export from `@kvitbit/brand` (raw brand colors, marks,
+// and pattern masters). Screens read role-named tokens and brand primitives
+// from `src/ui` and `src/theme`.
+file($name, $body) where {
+  $body <: r"(?s).*@kvitbit/brand.*",
+  $body <: contains bubble or {
+    JsImport() as $import,
+    JsExport() as $import
+  } where {
+    $import <: contains JsModuleSource() as $source where {
+      $source <: r"^[\"']@kvitbit/brand(?:/[^\"']*)?[\"']$"
+    },
+    not $import <: r"(?s)^(?:import|export)\s+type\b.*",
+    not $import <: r"(?s)^(?:import|export)\s*\{(?:\s*type\s+[^,}]+,)*\s*type\s+[^,}]+,?\s*\}.*",
+    register_diagnostic(span=$source, message="[mobile-design-system-semantic-tokens-only] This imports raw brand tokens, which src/ui maps to primitives and theme roles. Use src/ui or src/theme instead.", severity="error")
+  }
+}

@@ -2,7 +2,7 @@ import type { VatTreatment } from "@kvitbit/domain/contract";
 import type { AutosaveInput } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
-import { Plus } from "lucide-react-native";
+import Plus from "lucide-react-native/icons/plus";
 import type { ReactNode } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";

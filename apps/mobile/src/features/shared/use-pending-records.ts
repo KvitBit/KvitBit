@@ -1,6 +1,6 @@
 import type { WorkspaceId } from "@kvitbit/domain/contract";
 import { UiError } from "@kvitbit/ui-port/api";
-import type { Intent, LocalStoreShape, RecordRef } from "@kvitbit/ui-port/local";
+import type { Intent, LocalStoreService, RecordRef } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -48,7 +48,7 @@ export function usePendingRecords({
     workspaceId,
     collections: [collection],
     call: useCallback(
-      (store: LocalStoreShape) =>
+      (store: LocalStoreService) =>
         Effect.map(store.outbox({ _tag: "Workspace", workspaceId }), (rows) => ({
           api,
           workspaceId,
@@ -69,7 +69,7 @@ export const acceptEditorWrite = ({
   store,
   workspaceId,
 }: {
-  readonly store: LocalStoreShape;
+  readonly store: LocalStoreService;
   readonly workspaceId: WorkspaceId;
 }) => editorWrite({ store, scope: { _tag: "Workspace", workspaceId } });
 
@@ -92,7 +92,7 @@ interface Confirmation {
 // A save can race the React subscription. Resolve the last submitted intent again
 // at the write boundary. A missing row alone cannot distinguish replay from discard.
 export const resolveEditorTarget = Effect.fn("Editor.resolveTarget")(function* (
-  store: LocalStoreShape,
+  store: LocalStoreService,
   workspaceId: WorkspaceId,
   target: EditorTarget,
 ) {

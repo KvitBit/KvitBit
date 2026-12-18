@@ -1286,11 +1286,22 @@ const expenseFxDraft = (fx: ExpenseViewRecord["fx"]) => ({
   fxFixingDate: fx?.fixingDate ?? null,
 });
 
+const deductibilityPercentOf = (deduction: ExpenseViewRecord["deductibility"]): string => {
+  if (deduction === "full") return "100";
+  if (deduction === "none") return "0";
+  return String(deduction.partial);
+};
+
+const deductibilityModePercent = (mode: ExpenseEditorDraft["deductibilityMode"]): string => {
+  if (mode === "full") return "100";
+  if (mode === "none") return "0";
+  return "50";
+};
+
 const editorFromExpense = (e: ExpenseViewRecord, autosaveFloor = 0): ExpenseEditorDraft => {
   const deduction = e.deductibility;
   const dedMode = deduction === "full" || deduction === "none" ? deduction : "partial";
-  const dedPct =
-    deduction === "full" ? "100" : deduction === "none" ? "0" : String(deduction.partial);
+  const dedPct = deductibilityPercentOf(deduction);
   return {
     id: e.id,
     revision: e.revision,
@@ -1392,12 +1403,7 @@ const pendingExpenseEditor = (row: PendingRecord, floor: number): ExpenseEditorD
       selfAssessed: line.selfAssessed ?? null,
     })),
     deductibilityMode: deduction === "full" || deduction === "none" ? deduction : "partial",
-    deductibilityPercent:
-      deduction === "full" || deduction === "none"
-        ? deduction === "full"
-          ? "100"
-          : "0"
-        : String(deduction.partial),
+    deductibilityPercent: deductibilityPercentOf(deduction),
     category: textOrEmpty(p.category),
     tagsText: Arr.join(p.tags, ", "),
     note: textOrEmpty(p.note),
@@ -1831,6 +1837,12 @@ const expenseDetailHandlers = (
     }),
   }) satisfies Partial<UpdateHandlers>;
 
+const computeAutoVat = (rate: number, baseNum: number | null, fallback: string): string => {
+  if (rate === 0) return "0.00";
+  if (baseNum !== null) return formatDecimalFixed((baseNum * rate) / 100, 2);
+  return fallback;
+};
+
 const changeExpenseVatRow = (
   row: typeof VatRowDraft.Type,
   field: Extract<Message, { _tag: "ChangedVatRow" }>["field"],
@@ -1840,16 +1852,10 @@ const changeExpenseVatRow = (
     const isSelfAssessed = value === "reverse_charge" || value === "exempt_intra_eu_goods";
     const rate = vatRatePercent(value);
     const baseNum = parseUserDecimal(row.base);
-    const computedVat =
-      rate === 0
-        ? "0.00"
-        : baseNum !== null
-          ? formatDecimalFixed((baseNum * rate) / 100, 2)
-          : row.vat;
     return {
       ...row,
       treatment: value,
-      vat: computedVat,
+      vat: computeAutoVat(rate, baseNum, row.vat),
       selfAssessed: isSelfAssessed ? ("standard" as const) : null,
     };
   }
@@ -1862,13 +1868,7 @@ const changeExpenseVatRow = (
   if (field === "base") {
     const rate = vatRatePercent(row.treatment);
     const baseNum = parseUserDecimal(value);
-    const autoVat =
-      baseNum !== null && rate > 0
-        ? formatDecimalFixed((baseNum * rate) / 100, 2)
-        : rate === 0
-          ? "0.00"
-          : row.vat;
-    return { ...row, base: value, vat: autoVat };
+    return { ...row, base: value, vat: computeAutoVat(rate, baseNum, row.vat) };
   }
   return { ...row, vat: value };
 };
@@ -1945,7 +1945,7 @@ const expenseEditorFieldsHandlers = (model: Model, wsId: string | undefined) =>
             editor: {
               ...model.editor,
               deductibilityMode: mode,
-              deductibilityPercent: mode === "full" ? "100" : mode === "none" ? "0" : "50",
+              deductibilityPercent: deductibilityModePercent(mode),
             },
           },
         },
@@ -2901,7 +2901,7 @@ const renderAttachmentViewer = (
       : "";
 
   return (
-    <Card class="flex flex-col gap-3 @[760px]:sticky @[760px]:top-[calc(var(--kb-below-header)+1rem)]">
+    <Card class="flex flex-col gap-3 @split:sticky @split:top-[calc(var(--kb-below-header)+1rem)]">
       <CardTitle
         title={tr.t("expenses.detail.attachments")}
         actions={[
@@ -3261,9 +3261,7 @@ const viewExpenseCapture = (
       }
     />
     <div
-      class={
-        "grid grid-cols-1 items-start gap-4 @[760px]:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]"
-      }
+      class={"grid grid-cols-1 items-start gap-4 @split:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]"}
     >
       <div
         data-slot={"capture-stage"}
@@ -3312,20 +3310,8 @@ const viewExpenseCapture = (
                 </div>
                 <div class={ui.row}>
                   <Badge
-                    label={
-                      job.status === "done"
-                        ? enumLabel(tr, "captureJob", "done")
-                        : job.status === "failed"
-                          ? enumLabel(tr, "captureJob", "failed")
-                          : enumLabel(tr, "captureJob", "uploading")
-                    }
-                    tone={
-                      job.status === "done"
-                        ? "paid"
-                        : job.status === "failed"
-                          ? "error"
-                          : "proforma"
-                    }
+                    label={enumLabel(tr, "captureJob", captureJobBadgeStatus(job.status))}
+                    tone={captureJobBadgeTone(job.status)}
                   />
                   {job.expenseId !== null && (
                     <LinkButton
@@ -3349,6 +3335,43 @@ const viewExpenseCapture = (
     </div>
   </Page>
 );
+
+const captureJobBadgeStatus = (status: string): "done" | "failed" | "uploading" => {
+  if (status === "done") return "done";
+  if (status === "failed") return "failed";
+  return "uploading";
+};
+
+const captureJobBadgeTone = (status: string): "paid" | "error" | "proforma" => {
+  if (status === "done") return "paid";
+  if (status === "failed") return "error";
+  return "proforma";
+};
+
+const expenseFxBannerText = (locale: PageContext["locale"], ed: ExpenseEditorDraft): string => {
+  if (ed.fxBusy) return tLocal(locale, "fxLoading");
+  if (ed.fxRate !== "") {
+    return tLocal(locale, "fxFixingNote", {
+      date: dateText(locale, ed.fxFixingDate),
+      qty: ed.fxQuantity,
+      currency: ed.currency,
+      rate: ed.fxRate,
+    });
+  }
+  return tLocal(locale, "fxRateLabel", { currency: ed.currency });
+};
+
+const expenseEditorTitle = (ed: ExpenseEditorDraft, tr: ReturnType<typeof translator>): string => {
+  if (ed.id === null) return tr.t("expenses.list.new");
+  if (ed.supplierName === "") return tr.t("expenses.editor.title");
+  return ed.supplierName;
+};
+
+const expenseSkeletonActionWidths = (isEdit: boolean, writable: boolean): ReadonlyArray<string> => {
+  if (isEdit) return ["5.5rem", "6.5rem"];
+  if (writable) return ["7.5rem", "5.5rem", "5.5rem"];
+  return [];
+};
 
 const viewExpenseSupplierForm = (
   ctx: PageContext,
@@ -3484,23 +3507,7 @@ const viewExpenseDetailsForm = (
         onChange={(value) => send(Message.ChangedEditorField({ field: "currency", value }))}
       />
     </div>
-    {ed.currency !== "CZK" && (
-      <Banner
-        tone={"info"}
-        text={
-          ed.fxBusy
-            ? tLocal(ctx.locale, "fxLoading")
-            : ed.fxRate !== ""
-              ? tLocal(ctx.locale, "fxFixingNote", {
-                  date: dateText(ctx.locale, ed.fxFixingDate),
-                  qty: ed.fxQuantity,
-                  currency: ed.currency,
-                  rate: ed.fxRate,
-                })
-              : tLocal(ctx.locale, "fxRateLabel", { currency: ed.currency })
-        }
-      />
-    )}
+    {ed.currency !== "CZK" && <Banner tone={"info"} text={expenseFxBannerText(ctx.locale, ed)} />}
     <div class={ui.stack}>
       <div data-slot={"spread"} class={ui.spread}>
         <h3>{tr.t("expenses.editor.vatBreakdown")}</h3>
@@ -3515,7 +3522,7 @@ const viewExpenseDetailsForm = (
         {Arr.map(ed.vatLines, (row, idx) => (
           <div
             class={
-              "grid grid-cols-1 items-end gap-2 @[540px]:grid-cols-[minmax(140px,1.3fr)_minmax(90px,1fr)_minmax(90px,1fr)_auto]"
+              "grid grid-cols-1 items-end gap-2 @form:grid-cols-[minmax(140px,1.3fr)_minmax(90px,1fr)_minmax(90px,1fr)_auto]"
             }
           >
             <SelectField
@@ -3688,13 +3695,7 @@ const viewExpenseEditor = (
   return (
     <Page>
       <PageHeader
-        title={
-          ed.id === null
-            ? tr.t("expenses.list.new")
-            : ed.supplierName === ""
-              ? tr.t("expenses.editor.title")
-              : ed.supplierName
-        }
+        title={expenseEditorTitle(ed, tr)}
         eyebrow={
           route._tag === "Expenses" ? (
             <Button
@@ -3727,7 +3728,7 @@ const viewExpenseEditor = (
       <div
         data-slot={"expense-split"}
         class={
-          "grid grid-cols-1 items-start gap-5 @[760px]:grid-cols-[minmax(280px,0.95fr)_minmax(0,1.35fr)]"
+          "grid grid-cols-1 items-start gap-5 @split:grid-cols-[minmax(280px,0.95fr)_minmax(0,1.35fr)]"
         }
       >
         {renderAttachmentViewer(send, ctx, model, loadedExpense, writable)}
@@ -4097,7 +4098,7 @@ const viewExpenseDetail = (
       <div
         data-slot={"expense-split"}
         class={
-          "grid grid-cols-1 items-start gap-5 @[760px]:grid-cols-[minmax(280px,0.95fr)_minmax(0,1.35fr)]"
+          "grid grid-cols-1 items-start gap-5 @split:grid-cols-[minmax(280px,0.95fr)_minmax(0,1.35fr)]"
         }
       >
         {renderAttachmentViewer(send, ctx, model, loadedExpense, writable)}
@@ -4191,9 +4192,7 @@ export const view: {
             />
           }
           titleWidth="13rem"
-          actionWidths={
-            isEdit ? ["5.5rem", "6.5rem"] : writable ? ["7.5rem", "5.5rem", "5.5rem"] : []
-          }
+          actionWidths={expenseSkeletonActionWidths(isEdit, writable)}
         />
         {!isEdit && (
           <div class={ui.row}>

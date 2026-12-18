@@ -1,0 +1,20 @@
+engine biome(1.0)
+language js(typescript, jsx)
+
+// Mobile port of the color half of `design-system-no-raw-values`: a string
+// literal holds a hex or rgb/hsl color outside `src/ui/tokens.ts`. Screens and
+// components read colors from the active theme or Uniwind tokens. Text/hint
+// JSX attributes (`placeholder`, `alt`, `label`, `title`, `accessibilityLabel`)
+// carry user-facing example text rather than styling and pass.
+file($name, $body) where {
+  $body <: r"(?s).*(?:#[\da-fA-F]{3}|(?i:rgb|hsl)a?\().*",
+  $body <: contains bubble or {
+    JsStringLiteralExpression() as $value,
+    JsxString() as $value where {
+      not $value <: within JsxAttribute(name=r"^(?:accessibilityLabel|accessibilityHint|alt|aria-description|aria-label|defaultValue|href|id|label|name|placeholder|src|testID|title|value)$")
+    }
+  } where {
+    $value <: r"^[\"'](?:#(?:[\da-fA-F]{3,4}|[\da-fA-F]{6}|[\da-fA-F]{8})|(?i:rgba?|hsla?)\(.+\))[\"']$",
+    register_diagnostic(span=$value, message="[mobile-design-system-no-raw-colors] This is a hardcoded color. Use a theme color token or src/ui/tokens.ts, or add a token there.", severity="error")
+  }
+}

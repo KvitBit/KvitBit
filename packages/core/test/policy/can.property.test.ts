@@ -705,11 +705,9 @@ describe("checkMembershipChange: exhaustive against R1c and R3", () => {
           case "Invite": {
             const base = holds("member.invite");
             allowed = base && change.role !== "owner" && (change.role !== "admin" || manage);
-            denials = !base
-              ? ["Forbidden:member.invite"]
-              : change.role === "owner"
-                ? ["Conflict:illegal_transition:"]
-                : ["Forbidden:member.manageAdmins"];
+            if (!base) denials = ["Forbidden:member.invite"];
+            else if (change.role === "owner") denials = ["Conflict:illegal_transition:"];
+            else denials = ["Forbidden:member.manageAdmins"];
             break;
           }
           case "Remove":
@@ -719,13 +717,11 @@ describe("checkMembershipChange: exhaustive against R1c and R3", () => {
             const touchesOwner = change.targetRole === "owner" || next === "owner";
             const touchesAdmin = change.targetRole === "admin" || next === "admin";
             allowed = base && !touchesOwner && (!touchesAdmin || manage);
-            denials = !base
-              ? ["Forbidden:member.setRole"]
-              : touchesOwner && touchesAdmin && !manage
-                ? ["Conflict:illegal_transition:", "Forbidden:member.manageAdmins"]
-                : touchesOwner
-                  ? ["Conflict:illegal_transition:"]
-                  : ["Forbidden:member.manageAdmins"];
+            if (!base) denials = ["Forbidden:member.setRole"];
+            else if (touchesOwner && touchesAdmin && !manage) {
+              denials = ["Conflict:illegal_transition:", "Forbidden:member.manageAdmins"];
+            } else if (touchesOwner) denials = ["Conflict:illegal_transition:"];
+            else denials = ["Forbidden:member.manageAdmins"];
             break;
           }
         }
@@ -735,12 +731,13 @@ describe("checkMembershipChange: exhaustive against R1c and R3", () => {
             mismatches.push(`${label}: expected ok, got ${Formatter.format(got)}`);
           continue;
         }
-        const key =
-          got !== undefined
-            ? got._tag === "Forbidden"
+        let key = "ok";
+        if (got !== undefined) {
+          key =
+            got._tag === "Forbidden"
               ? `Forbidden:${got.action}`
-              : `${got._tag}:${got.reason}:${got.detail ?? ""}`
-            : "ok";
+              : `${got._tag}:${got.reason}:${got.detail ?? ""}`;
+        }
         if (!denials.includes(key)) {
           mismatches.push(`${label}: expected ${EffectArray.join(denials, " or ")}, got ${key}`);
         }

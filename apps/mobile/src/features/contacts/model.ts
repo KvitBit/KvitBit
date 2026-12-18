@@ -14,7 +14,7 @@ import {
 } from "@kvitbit/domain/contract";
 import { Paged, type Paged as PagedState } from "@kvitbit/ui-port/api";
 import { normalizeIco, normalizeVatId, validateIco } from "@kvitbit/ui-port/format";
-import type { LocalStoreShape } from "@kvitbit/ui-port/local";
+import type { LocalStoreService } from "@kvitbit/ui-port/local";
 import { OverrideForm } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
@@ -461,7 +461,7 @@ export const applyRegistryPreview = ({
   workspaceId,
   preview,
 }: {
-  readonly store: Pick<LocalStoreShape, "write" | "discard">;
+  readonly store: Pick<LocalStoreService, "write" | "discard">;
   readonly workspaceId: WorkspaceId;
   readonly preview: RegistryPreview;
 }) =>

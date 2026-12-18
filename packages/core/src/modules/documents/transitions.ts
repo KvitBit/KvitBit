@@ -125,8 +125,10 @@ export const TRANSITIONS: Readonly<
   },
 };
 
-export const stateOf = (row: Pick<DocumentRecord, "status" | "locked">): LifecycleState =>
-  row.status === "issued" ? (row.locked ? "locked" : "issued") : row.status;
+export const stateOf = (row: Pick<DocumentRecord, "status" | "locked">): LifecycleState => {
+  if (row.status !== "issued") return row.status;
+  return row.locked ? "locked" : "issued";
+};
 
 export const outcomeOf: {
   (action: LifecycleAction): (row: Pick<DocumentRecord, "status" | "locked">) => TransitionOutcome;

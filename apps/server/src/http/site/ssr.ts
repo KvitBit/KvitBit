@@ -273,6 +273,11 @@ export const spliceSsrHtml: {
   return Str.replace(rootDivPattern, escapeReplacement(rootReplacement))(html);
 });
 
+const fallbackInitialData = (androidRelease: ReleaseInfo | null | undefined) =>
+  androidRelease === undefined
+    ? undefined
+    : ({ _tag: "AndroidRelease", release: androidRelease } as const);
+
 /** Runs the SSR renderer with a timeout and falls back to `templateHtml` on any error. */
 export const renderSsrIntoTemplate = Effect.fn("renderSsrIntoTemplate")(function* (
   renderer: Option.Option<SsrRenderer>,
@@ -294,9 +299,7 @@ export const renderSsrIntoTemplate = Effect.fn("renderSsrIntoTemplate")(function
   const signedInUserId = session._tag === "SignedIn" ? session.user.id : undefined;
   const initialData =
     deps.preload === undefined
-      ? androidRelease === undefined
-        ? undefined
-        : ({ _tag: "AndroidRelease", release: androidRelease } as const)
+      ? fallbackInitialData(androidRelease)
       : yield* preloadSsrPageData(
           url.pathname,
           today,

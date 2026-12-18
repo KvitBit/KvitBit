@@ -3,7 +3,7 @@ import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
-import { _assertPageRequirements, childShapes, filterRef, LikeButton, Page } from "./app.etsx";
+import { _assertPageRequirements, childCases, filterRef, LikeButton, Page } from "./app.etsx";
 import { renderDemo } from "./render";
 
 test("loads .etsx directly and renders and interacts with Effect UI", async () => {
@@ -70,8 +70,8 @@ test("forwards refs and issued mounts to Effect UI nodes", () => {
 });
 
 test("component props preserve JSX child arity and fragments flatten nested input", () => {
-  expect(childShapes.absent).toEqual({});
-  expect(childShapes.single).toEqual({ children: 0 });
-  expect(childShapes.many).toEqual({ children: [false, null, [["nested"], true]] });
-  expect(childShapes.fragment).toEqual([false, null, "nested", "0", false]);
+  expect(childCases.absent).toEqual({});
+  expect(childCases.single).toEqual({ children: 0 });
+  expect(childCases.many).toEqual({ children: [false, null, [["nested"], true]] });
+  expect(childCases.fragment).toEqual([false, null, "nested", "0", false]);
 });

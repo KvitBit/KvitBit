@@ -29,7 +29,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import type { AuthenticatedMcpCaller } from "./caller";
-import type { McpConfigShape } from "./config";
+import type { McpConfigValues } from "./config";
 import { routeInternal } from "./internalRoute";
 import { loadGrant, signaturesMatch, signEncodedPayload } from "./pdfDownload";
 
@@ -52,7 +52,7 @@ const decodePayload = Schema.decodeUnknownEffect(Schema.fromJsonString(TransferP
 
 // The prefix contains ".", which base64url PDF tokens never do, so the two token kinds that
 // share one key can never verify as each other.
-const sign = (config: McpConfigShape, encoded: string) =>
+const sign = (config: McpConfigValues, encoded: string) =>
   signEncodedPayload(config.pdfDownloadKey, `mcp-transfer.${encoded}`);
 
 const transferMethod = Schema.is(TransferPayload.fields.m);
@@ -64,7 +64,7 @@ class TransferTooLarge extends Schema.TaggedError<
 
 /** Mints the signed link for one validated binary tool call. */
 export const mintTransfer = Effect.fnUntraced(function* (
-  config: McpConfigShape,
+  config: McpConfigValues,
   auth: AuthenticatedMcpCaller,
   request: {
     readonly operationId: string;
@@ -119,7 +119,7 @@ type TransferOperation = NonNullable<ReturnType<typeof transferOf>>;
 
 /** Serves `GET|POST|PUT /mcp/transfers?token=…`. */
 export const handleTransfer = Effect.fn("handleTransfer")(function* (
-  config: McpConfigShape,
+  config: McpConfigValues,
   request: HttpServerRequest.HttpServerRequest,
 ) {
   const link = yield* checkLink(config, request);
@@ -138,7 +138,7 @@ export const handleTransfer = Effect.fn("handleTransfer")(function* (
 
 /** Verifies the token and checks the request shape against the bound operation. */
 const checkLink = Effect.fnUntraced(function* (
-  config: McpConfigShape,
+  config: McpConfigValues,
   request: HttpServerRequest.HttpServerRequest,
 ) {
   const token = new URL(request.url, config.appOrigin).searchParams.get("token") ?? "";
@@ -193,7 +193,7 @@ const authorizeTransfer = Effect.fnUntraced(function* (
 });
 
 /** Verifies the token's signature, schema and expiry. */
-const verifyTransferToken = Effect.fnUntraced(function* (config: McpConfigShape, token: string) {
+const verifyTransferToken = Effect.fnUntraced(function* (config: McpConfigValues, token: string) {
   const [encoded, signature, ...rest] = Str.split(token, ".");
   if (
     encoded === undefined ||

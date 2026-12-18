@@ -13,14 +13,15 @@ import type { ScheduleRow } from "./repo";
 /** Occurrences up to this many days late are still issued; later ones pause the schedule. */
 export const CATCH_UP_DAYS = 7;
 
+const cadenceOf = (row: ScheduleRow): ScheduleRule["every"] => {
+  if (row.cadenceUnit === "weeks") return { weeks: row.cadenceInterval };
+  if (row.cadenceUnit === "months") return { months: row.cadenceInterval };
+  return { years: row.cadenceInterval };
+};
+
 /** The ScheduleRule a stored schedule encodes. */
 export const ruleOf = (row: ScheduleRow): ScheduleRule => ({
-  every:
-    row.cadenceUnit === "weeks"
-      ? { weeks: row.cadenceInterval }
-      : row.cadenceUnit === "months"
-        ? { months: row.cadenceInterval }
-        : { years: row.cadenceInterval },
+  every: cadenceOf(row),
   startOn: row.startOn,
   endOn: row.endOn ?? undefined,
 });
@@ -105,17 +106,11 @@ export const decideDue: {
           action: isMissed(occurrence, today, row.catchUpThrough) ? "pause_missed" : "issue",
         },
       ];
-    }).sort((a, b) =>
-      a.occurrence !== b.occurrence
-        ? a.occurrence < b.occurrence
-          ? -1
-          : 1
-        : a.scheduleId < b.scheduleId
-          ? -1
-          : a.scheduleId > b.scheduleId
-            ? 1
-            : 0,
-    ),
+    }).sort((a, b) => {
+      if (a.occurrence !== b.occurrence) return a.occurrence < b.occurrence ? -1 : 1;
+      if (a.scheduleId < b.scheduleId) return -1;
+      return a.scheduleId > b.scheduleId ? 1 : 0;
+    }),
 );
 
 /**

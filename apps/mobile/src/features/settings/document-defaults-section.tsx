@@ -6,7 +6,7 @@ import {
   type WorkspaceView,
 } from "@kvitbit/domain/contract";
 import type { Remote, UiError } from "@kvitbit/ui-port/api";
-import type { LocalStoreShape } from "@kvitbit/ui-port/local";
+import type { LocalStoreService } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Str from "effect/String";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -228,7 +228,7 @@ export function DocumentDefaultsSection() {
   const editable = canEditWorkspaceSettings(workspace.role, workspace.closed);
   const remote = useScopedStoreRemote({
     call: useCallback(
-      (store: LocalStoreShape) =>
+      (store: LocalStoreService) =>
         store.lookup({ kind: "workspace", workspaceId: workspace.id, policy: "networkFirst" }),
       [workspace.id],
     ),

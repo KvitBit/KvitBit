@@ -18,7 +18,7 @@ import {
   type ListRequest,
   type ListValue,
   LocalStore,
-  type LocalStoreShape,
+  type LocalStoreService,
   type LookupKind,
   type LookupRequest,
   type LookupValue,
@@ -254,7 +254,7 @@ export interface WriteHandlers<K extends IntentKind, M> {
  * keeps its input. Editors with conflict recovery also retain the stale outbox row.
  */
 const withdrawn = <K extends IntentKind>(
-  store: LocalStoreShape,
+  store: LocalStoreService,
   written: Written<K>,
 ): Effect.Effect<Written<K>> => {
   if (written._tag !== "Stale" && written._tag !== "Rejected") return Effect.succeed(written);
@@ -274,6 +274,15 @@ const withdrawn = <K extends IntentKind>(
   return store.discard(scope, intent.id, intent.requestKey).pipe(Effect.ignore, Effect.as(written));
 };
 
+const dispatchWritten = <K extends IntentKind, M>(
+  written: Written<K>,
+  on: WriteHandlers<K, M>,
+): M => {
+  if (written._tag === "Confirmed") return on.confirmed(written.value);
+  if (written._tag === "Queued") return on.queued(pendingEdit(written.intent));
+  return on.failed(failureOf(written.error));
+};
+
 const queuedWriteImpl = <K extends IntentKind, M>(
   kind: K,
   input: WriteInput<K>,
@@ -282,14 +291,7 @@ const queuedWriteImpl = <K extends IntentKind, M>(
   Effect.flatMap(LocalStore, (store) =>
     Effect.flatMap(store.write(kind, input), (written) => withdrawn(store, written)),
   ).pipe(
-    Effect.map(
-      (written): M =>
-        written._tag === "Confirmed"
-          ? on.confirmed(written.value)
-          : written._tag === "Queued"
-            ? on.queued(pendingEdit(written.intent))
-            : on.failed(failureOf(written.error)),
-    ),
+    Effect.map((written): M => dispatchWritten(written, on)),
     Effect.catchCause((cause) => cause.pipe(Api.fromCause, failureOf, on.failed, Effect.succeed)),
   );
 
@@ -394,7 +396,7 @@ const retryAfterOf = (response: SiteResponse, json: Schema.Json): number =>
   DEFAULT_RATE_LIMIT_RETRY_SECONDS;
 
 const executeAuthSite = Effect.fn("executeAuthSite")(function* (
-  store: LocalStoreShape,
+  store: LocalStoreService,
   init: AuthCall,
 ) {
   const base: SiteRequest = {
@@ -414,7 +416,7 @@ const executeAuthSite = Effect.fn("executeAuthSite")(function* (
   return json;
 });
 
-const sessionCaches = new WeakMap<LocalStoreShape, ReturnType<typeof executeAuthSite>>();
+const sessionCaches = new WeakMap<LocalStoreService, ReturnType<typeof executeAuthSite>>();
 
 export const invalidateSessionCache = Effect.map(LocalStore, (store) => {
   sessionCaches.delete(store);
@@ -426,7 +428,7 @@ const changesSession = (init: AuthCall) =>
   Str.startsWith("/verify-email?")(init.path);
 
 const fetchCachedGetSession = Effect.fn("fetchCachedGetSession")(function* (
-  store: LocalStoreShape,
+  store: LocalStoreService,
   init: AuthCall,
 ) {
   const existing = sessionCaches.get(store);

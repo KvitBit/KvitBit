@@ -328,12 +328,8 @@ describe("server logging", () => {
       expect(output).toContain("statistic");
       expect(output).toContain("smtp.example.test");
       expect(output).toContain("UniqueViolation");
-      const severity =
-        format === "json"
-          ? entries(lines)[0]?.["severity"]
-          : errorPattern.test(output)
-            ? "ERROR"
-            : undefined;
+      const prettySeverity = errorPattern.test(output) ? "ERROR" : undefined;
+      const severity = format === "json" ? entries(lines)[0]?.["severity"] : prettySeverity;
       expect(severity).toBe("ERROR");
     }
   });

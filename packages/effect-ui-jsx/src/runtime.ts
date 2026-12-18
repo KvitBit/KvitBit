@@ -401,9 +401,10 @@ export function comp<P>(target: (...args: never[]) => unknown, props: P): unknow
 }
 
 function normalizeChildren(children: readonly unknown[]): readonly unknown[] {
-  return Arr.map(children.flat(Number.POSITIVE_INFINITY), (child) =>
-    Predicate.isNumber(child) ? String(child) : child === true ? false : child,
-  );
+  return Arr.map(children.flat(Number.POSITIVE_INFINITY), (child) => {
+    if (Predicate.isNumber(child)) return String(child);
+    return child === true ? false : child;
+  });
 }
 
 const RESERVED_CHILD_PROPS = new Set(["key", "onEmit", "onFailure", "fallback", "slots"]);
@@ -433,14 +434,10 @@ function applyBuilder(builder: Builder, operation: string, args: ReadonlyArray<u
 }
 
 function setAttribute(builder: Builder, [name, value]: Entry): Builder {
-  return builder.attr(
-    name,
-    Predicate.isBoolean(value) && !Str.startsWith("aria-")(name)
-      ? value
-        ? ""
-        : undefined
-      : String(value),
-  );
+  if (Predicate.isBoolean(value) && !Str.startsWith("aria-")(name)) {
+    return builder.attr(name, value ? "" : undefined);
+  }
+  return builder.attr(name, String(value));
 }
 
 function applyHtmlProp(

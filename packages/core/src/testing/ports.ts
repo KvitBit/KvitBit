@@ -143,13 +143,11 @@ export class CaptureEmailSender extends Context.Service<
     Effect.flatMap(CaptureEmailSender, (capture) =>
       Ref.update(capture.failures, (queue) => [
         ...queue,
-        ...EffectArray.map(failures, (kind) =>
-          kind === "rejected"
-            ? EmailRejected.make({})
-            : kind === "not_accepted"
-              ? EmailNotAccepted.make({})
-              : EmailOutcomeUnknown.make({}),
-        ),
+        ...EffectArray.map(failures, (kind) => {
+          if (kind === "rejected") return EmailRejected.make({});
+          if (kind === "not_accepted") return EmailNotAccepted.make({});
+          return EmailOutcomeUnknown.make({});
+        }),
       ]),
     );
 

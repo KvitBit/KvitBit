@@ -140,12 +140,11 @@ const forwardedPass = (
       (mailFromDomain !== null && domainMatches(d, mailFromDomain)) ||
       (headerFromDomain !== null && domainMatches(d, headerFromDomain)),
   );
-  const authMatch =
-    dkimAny !== null
-      ? `forwarded_dkim:${dkimAny}`
-      : envelope.auth.spf.status === "pass"
-        ? `forwarded_spf:${envelope.auth.spf.domain}`
-        : null;
+  let authMatch: string | null = null;
+  if (dkimAny !== null) authMatch = `forwarded_dkim:${dkimAny}`;
+  else if (envelope.auth.spf.status === "pass") {
+    authMatch = `forwarded_spf:${envelope.auth.spf.domain}`;
+  }
   if (authMatch === null) return null;
   return allowedByList(allowedSenders, envelope.mailFrom, envelope.fromAddress) ? authMatch : null;
 };

@@ -18,12 +18,12 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
-import { loadMailForwarderConfig, type MailForwarderConfigShape } from "./config";
+import { loadMailForwarderConfig, type MailForwarderConfigValues } from "./config";
 import { layerMailRelay, MailRelay } from "./relay";
 import { startSmtpServer } from "./smtp";
 
 const readOptionalTlsMaterial = Effect.fn("readOptionalTlsMaterial")(function* (
-  config: MailForwarderConfigShape,
+  config: MailForwarderConfigValues,
 ) {
   if (Option.isNone(config.tlsCertPath) || Option.isNone(config.tlsKeyPath)) {
     return;
@@ -46,7 +46,7 @@ const readOptionalTlsMaterial = Effect.fn("readOptionalTlsMaterial")(function* (
   };
 });
 
-const makeHealthRoutes = (config: MailForwarderConfigShape, tlsEnabled: boolean) =>
+const makeHealthRoutes = (config: MailForwarderConfigValues, tlsEnabled: boolean) =>
   HttpRouter.add(
     "GET",
     "/healthz",
@@ -62,7 +62,7 @@ const makeHealthRoutes = (config: MailForwarderConfigShape, tlsEnabled: boolean)
     ),
   );
 
-const buildRelayLayer = (config: MailForwarderConfigShape) => {
+const buildRelayLayer = (config: MailForwarderConfigValues) => {
   const baseRelayConfig = {
     domain: config.domain,
     forwardTo: config.forwardTo,
@@ -79,7 +79,7 @@ const buildRelayLayer = (config: MailForwarderConfigShape) => {
 };
 
 const buildSmtpLayer = (
-  config: MailForwarderConfigShape,
+  config: MailForwarderConfigValues,
   tlsMaterial: { readonly tlsCert: Buffer; readonly tlsKey: Buffer } | undefined,
   relayLayer: ReturnType<typeof buildRelayLayer>,
 ) =>

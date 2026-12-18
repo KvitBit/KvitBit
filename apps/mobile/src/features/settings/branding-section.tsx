@@ -17,7 +17,7 @@ import type {
   WorkspaceId,
 } from "@kvitbit/domain/contract";
 import { inWorkspace, type UiError } from "@kvitbit/ui-port/api";
-import type { LocalStoreShape } from "@kvitbit/ui-port/local";
+import type { LocalStoreService } from "@kvitbit/ui-port/local";
 import {
   contrastNameText,
   modeNameText,
@@ -29,7 +29,9 @@ import {
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
-import { Check, Trash2, Upload } from "lucide-react-native";
+import Check from "lucide-react-native/icons/check";
+import Trash2 from "lucide-react-native/icons/trash";
+import Upload from "lucide-react-native/icons/upload";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 import type { LocalCopy } from "../../i18n/i18n-context";
@@ -51,6 +53,7 @@ import {
   Button,
   Card,
   cn,
+  defaultPdfAccentColor,
   LocaleSelect,
   RemoteView,
   Section,
@@ -102,7 +105,7 @@ export function BrandingSection() {
   const editable = canEditWorkspaceSettings(workspace.role, workspace.closed);
   const remote = useScopedStoreRemote({
     call: useCallback(
-      (store: LocalStoreShape) =>
+      (store: LocalStoreService) =>
         store.lookup({ kind: "branding", workspaceId: workspace.id, policy: "networkFirst" }),
       [workspace.id],
     ),
@@ -197,7 +200,7 @@ function useSyncAccountPreferences() {
   const appTheme = useAppTheme();
   const prefsRemote = useStoreRemote(
     useCallback(
-      (store: LocalStoreShape) => store.lookup({ kind: "preferences", policy: "networkFirst" }),
+      (store: LocalStoreService) => store.lookup({ kind: "preferences", policy: "networkFirst" }),
       [],
     ),
   );
@@ -374,7 +377,7 @@ function useBrandingForm(
   setErrorState: (error: FormErrorState) => void,
 ) {
   const [pdfTemplate, setPdfTemplateState] = useState<PdfTemplate>("classic");
-  const [accentColor, setAccentColorState] = useState("#1F5FAF");
+  const [accentColor, setAccentColorState] = useState(defaultPdfAccentColor);
   const [footerText, setFooterTextState] = useState("");
   const [themeSource, setThemeSourceState] = useState<ThemeSource | null>(null);
   const [customSeed, setCustomSeed] = useState("");
@@ -588,13 +591,10 @@ function useBrandingImages(
     const picked = yield* pickBrandingImage();
     if (picked._tag === "Cancelled") return;
     if (picked._tag === "Invalid") {
-      overlay.toast(
-        picked.reason === "size"
-          ? local(brandingImageCopy.tooLarge)
-          : picked.reason === "type"
-            ? t("settings.branding.uploadHint")
-            : local(brandingImageCopy.pickerUnavailable),
-      );
+      let message = local(brandingImageCopy.pickerUnavailable);
+      if (picked.reason === "size") message = local(brandingImageCopy.tooLarge);
+      else if (picked.reason === "type") message = t("settings.branding.uploadHint");
+      overlay.toast(message);
       return;
     }
     setUploadingImage(kind);

@@ -102,9 +102,10 @@ export const timeZoneOptions = ({
   readonly supported: ReadonlyArray<string>;
   readonly current: string;
 }): ReadonlyArray<string> =>
-  Arr.sort(Arr.dedupe([...supported, current, DEFAULT_TIME_ZONE]), (a: string, b: string) =>
-    a < b ? -1 : a > b ? 1 : 0,
-  );
+  Arr.sort(Arr.dedupe([...supported, current, DEFAULT_TIME_ZONE]), (a: string, b: string) => {
+    if (a < b) return -1;
+    return a > b ? 1 : 0;
+  });
 
 const CLOCK = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
 

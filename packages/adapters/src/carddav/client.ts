@@ -46,7 +46,7 @@ export interface CardRef {
 
 type Failure = CarddavUnavailable | CarddavRefused;
 
-export interface CarddavClientShape {
+export interface CarddavClientService {
   readonly probe: (book: BookConnection) => Effect.Effect<void, Failure>;
   readonly list: (
     workspaceId: string,
@@ -60,14 +60,14 @@ export interface CarddavClientShape {
 }
 
 /** Adapter-level service; apps/server binds it to the core `RemoteAddressBook` port. */
-export class CarddavClient extends Context.Service<CarddavClient, CarddavClientShape>()(
+export class CarddavClient extends Context.Service<CarddavClient, CarddavClientService>()(
   "@kvitbit/adapters/carddav/client/CarddavClient",
 ) {}
 
 export const layer = (options: CarddavClientOptions): Layer.Layer<CarddavClient> =>
   Layer.sync(CarddavClient, () => makeCarddavClient(options));
 
-export const makeCarddavClient = (options: CarddavClientOptions): CarddavClientShape => {
+export const makeCarddavClient = (options: CarddavClientOptions): CarddavClientService => {
   const ctx: Ctx = {
     egress: makeEgress({ ...defaultPolicy(options.appOrigin), ...options.policy }),
     index: makeBookIndex({ ...DEFAULT_LIMITS, ...options.limits }),

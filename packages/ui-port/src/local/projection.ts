@@ -77,16 +77,14 @@ const projectPagesImpl = <C extends CachedCollection>(
   );
   if (Option.isNone(selected)) return Option.none();
   const requestedLimit = queryValue(query, "limit");
-  const pageSize =
-    options.localAll === true
-      ? selected.value.length
-      : collection === "priceListItems"
-        ? options.offset === 0
-          ? selected.value.length
-          : PAGE_LIMIT_DEFAULT
-        : Predicate.isNumber(requestedLimit)
-          ? requestedLimit
-          : PAGE_LIMIT_DEFAULT;
+  const resolvePageSize = (): number => {
+    if (options.localAll === true) return selected.value.length;
+    if (collection === "priceListItems") {
+      return options.offset === 0 ? selected.value.length : PAGE_LIMIT_DEFAULT;
+    }
+    return Predicate.isNumber(requestedLimit) ? requestedLimit : PAGE_LIMIT_DEFAULT;
+  };
+  const pageSize = resolvePageSize();
   const slice = selected.value.slice(options.offset, options.offset + pageSize);
   const nextLocalOffset = options.offset + slice.length;
   const result = { body: pageBody(collection, slice), stale: false };
@@ -147,11 +145,8 @@ const textAt = (row: JsonRecord, key: string): Option.Option<string> => {
 
 const optionalTextAt = (row: JsonRecord, key: string): Option.Option<string | null> => {
   const value = row[key];
-  return value === null
-    ? Option.some(null)
-    : Predicate.isString(value)
-      ? Option.some(value)
-      : Option.none();
+  if (value === null) return Option.some(null);
+  return Predicate.isString(value) ? Option.some(value) : Option.none();
 };
 
 const booleanAt = (row: JsonRecord, key: string): Option.Option<boolean> => {

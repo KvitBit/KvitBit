@@ -9,13 +9,13 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
-type DocumentsShape = Documents["Service"];
+type DocumentsService = Documents["Service"];
 
 export class DocumentSender extends Context.Service<
   DocumentSender,
   {
-    readonly send: DocumentsShape["send"];
-    readonly previewSend: DocumentsShape["previewSend"];
+    readonly send: DocumentsService["send"];
+    readonly previewSend: DocumentsService["previewSend"];
   }
 >()("@kvitbit/core/modules/documents/sender/DocumentSender") {}
 

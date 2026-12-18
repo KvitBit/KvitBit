@@ -27,7 +27,7 @@ import { POSTHOG_PROXY_PATH } from "./analyticsProxy";
 import { apiPath, isApiPath } from "./apiPaths";
 import { HttpConfig } from "./config";
 import { loadLatestRelease } from "./mobile/releases";
-import { MobileStorage, type MobileStorageShape } from "./mobile/storage";
+import { MobileStorage, type MobileStorageService } from "./mobile/storage";
 import { prefersMarkdown } from "./site/accept";
 import { publicPages } from "./site/pages";
 import { type AndroidReleaseLink, publicPageResponse } from "./site/publicResponse";
@@ -70,7 +70,7 @@ const CONTENT_TYPES: Readonly<Record<string, string>> = {
 
 const androidReleaseLink = Effect.fnUntraced(function* (
   path: string,
-  mobileStorage: Option.Option<MobileStorageShape>,
+  mobileStorage: Option.Option<MobileStorageService>,
 ): Effect.fn.Return<{
   readonly link: AndroidReleaseLink | undefined;
   readonly preload: AndroidReleaseLink | null | undefined;
@@ -91,7 +91,7 @@ const webHandler = Effect.fn("serveWeb")(function* (
   rootDir: string,
   origin: string,
   trial: string,
-  mobileStorage: Option.Option<MobileStorageShape>,
+  mobileStorage: Option.Option<MobileStorageService>,
   ssrRenderer: Option.Option<SsrRenderer>,
   ssrDeps: SsrSessionDeps,
 ) {
@@ -320,6 +320,12 @@ const isWebFallbackExcluded = (pathname: string): boolean =>
   WEB_EXCLUDED_EXACT.has(pathname) ||
   Arr.some(WEB_EXCLUDED_PREFIXES, (prefix) => Str.startsWith(prefix)(pathname));
 
+const pwaCacheControl = (relativePath: string): string => {
+  if (PWA_NO_CACHE.has(relativePath)) return "no-cache";
+  if (isHashedAsset(relativePath)) return "public, max-age=31536000, immutable";
+  return "public, max-age=300";
+};
+
 const pwaHandler = Effect.fn("servePwa")(function* (
   fs: FileSystem.FileSystem,
   path: Path.Path,
@@ -339,12 +345,7 @@ const pwaHandler = Effect.fn("servePwa")(function* (
   const candidate = safeResolve(path, rootDir, rel);
 
   if (candidate !== undefined && (yield* isPathType(fs, candidate, "File"))) {
-    const cacheControl = PWA_NO_CACHE.has(rel)
-      ? "no-cache"
-      : isHashedAsset(rel)
-        ? "public, max-age=31536000, immutable"
-        : "public, max-age=300";
-    return yield* serveFile(fs, path, candidate, cacheControl, headOnly);
+    return yield* serveFile(fs, path, candidate, pwaCacheControl(rel), headOnly);
   }
 
   // Don't SPA-fallback missing static asset files under /app/_expo/static/ or /app/assets/

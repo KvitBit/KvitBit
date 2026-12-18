@@ -114,17 +114,17 @@ export const claim = Effect.fn("claim")(
           if (row.status === "sending" && reason === null) return row.status;
           // A sending row may have reached the provider (a job that died before recording the
           // attempt), so skipping it keeps that uncertainty and its reminder step (isReleased).
-          const next = yield* transition(workspaceId, id, () =>
-            reason === null
-              ? { status: "sending" }
-              : row.status === "sending"
-                ? {
-                    status: "skipped",
-                    failure: reason,
-                    lastOutcome: row.lastOutcome ?? "outcome_unknown",
-                  }
-                : { status: "skipped", failure: reason },
-          );
+          const next = yield* transition(workspaceId, id, () => {
+            if (reason === null) return { status: "sending" };
+            if (row.status === "sending") {
+              return {
+                status: "skipped",
+                failure: reason,
+                lastOutcome: row.lastOutcome ?? "outcome_unknown",
+              };
+            }
+            return { status: "skipped", failure: reason };
+          });
           return next.status;
         }),
       ),

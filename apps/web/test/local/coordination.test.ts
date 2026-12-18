@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   LocalCoordination,
-  type LocalCoordinationShape,
+  type LocalCoordinationService,
   type StoreNotice,
 } from "@kvitbit/ui-port/local";
 import * as Effect from "effect/Effect";
@@ -29,7 +29,7 @@ const environment = (
 
 const run = <A, E>(
   env: CoordinationEnvironment,
-  program: (coordination: LocalCoordinationShape) => Effect.Effect<A, E>,
+  program: (coordination: LocalCoordinationService) => Effect.Effect<A, E>,
 ) =>
   Effect.runPromise(
     Effect.gen(function* () {

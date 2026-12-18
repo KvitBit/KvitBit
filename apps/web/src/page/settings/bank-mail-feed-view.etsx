@@ -222,7 +222,6 @@ const viewInboundLogs = ({
 }): Markup => {
   const t = translator(ctx.locale);
   const panel = model.bankMailFeedPanel;
-  const items = Remote.dataOf(panel.logs) ?? [];
   const loading = Remote.isPending(panel.logs);
   return (
     <div class="flex flex-col gap-2.5 border-t border-outline-variant pt-3">
@@ -255,22 +254,41 @@ const viewInboundLogs = ({
           )}
         </div>
       </div>
-      {panel.logsOpen &&
-        (panel.logs._tag === "Failed" ? (
-          <Banner tone="error" text={textOf(t, panel.logs.failure.text)} />
-        ) : loading && items.length === 0 ? (
-          <div class={ui.stack}>
-            <Skeleton height="3rem" radius="control" />
-            <Skeleton height="3rem" radius="control" />
-          </div>
-        ) : items.length === 0 ? (
-          <p class={cn(ui.small, ui.muted)}>{t.t("settings.bankMailFeed.logsEmpty")}</p>
-        ) : (
-          <div class={ui.stack}>
-            {Arr.map(items, (log) => viewInboundLogItem({ log, ctx, send }))}
-          </div>
-        ))}
+      {panel.logsOpen && viewInboundLogsBody({ panel, loading, ctx, send, t })}
     </div>
+  );
+};
+
+const viewInboundLogsBody = ({
+  panel,
+  loading,
+  ctx,
+  send,
+  t,
+}: {
+  readonly panel: Model["bankMailFeedPanel"];
+  readonly loading: boolean;
+  readonly ctx: PageContext;
+  readonly send: Send<Message>;
+  readonly t: ReturnType<typeof translator>;
+}): Markup => {
+  if (panel.logs._tag === "Failed") {
+    return <Banner tone="error" text={textOf(t, panel.logs.failure.text)} />;
+  }
+  const items = Remote.dataOf(panel.logs) ?? [];
+  if (loading && items.length === 0) {
+    return (
+      <div class={ui.stack}>
+        <Skeleton height="3rem" radius="control" />
+        <Skeleton height="3rem" radius="control" />
+      </div>
+    );
+  }
+  if (items.length === 0) {
+    return <p class={cn(ui.small, ui.muted)}>{t.t("settings.bankMailFeed.logsEmpty")}</p>;
+  }
+  return (
+    <div class={ui.stack}>{Arr.map(items, (log) => viewInboundLogItem({ log, ctx, send }))}</div>
   );
 };
 

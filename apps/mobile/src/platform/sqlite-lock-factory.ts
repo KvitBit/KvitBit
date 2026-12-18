@@ -1,4 +1,4 @@
-import type { LocalCoordinationShape, LockOutcome } from "@kvitbit/ui-port/local";
+import type { LocalCoordinationService, LockOutcome } from "@kvitbit/ui-port/local";
 import * as Effect from "effect/Effect";
 
 export interface ReplayLockModule {
@@ -6,7 +6,7 @@ export interface ReplayLockModule {
   readonly release: (name: string) => Promise<void>;
 }
 
-export type SqliteLocks = Pick<LocalCoordinationShape, "withLock" | "locksAvailable">;
+export type SqliteLocks = Pick<LocalCoordinationService, "withLock" | "locksAvailable">;
 
 export const makeSqliteLocks = (native: ReplayLockModule | null): SqliteLocks => {
   if (native === null) {

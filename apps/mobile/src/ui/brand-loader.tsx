@@ -154,7 +154,7 @@ const createLoaderRefs = (): LoaderNodeRefs => ({
 const setNodeTranslation = (node: SvgTransformNode | null, x: number, y = 0): void => {
   if (node === null || !(node.setNativeProps instanceof globalThis.Function)) return;
   if (Platform.OS === "web") {
-    // react-native-svg's WebShape.setNativeProps expects props wrapped in `style`, omitted from native d.ts.
+    // react-native-svg's WebSvgElement.setNativeProps expects props wrapped in `style`, omitted from native d.ts.
     Reflect.apply(node.setNativeProps, node, [{ style: { transform: translate(x, y) } }]);
     return;
   }

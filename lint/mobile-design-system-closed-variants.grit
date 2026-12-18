@@ -1,0 +1,27 @@
+engine biome(1.0)
+language js(typescript, jsx)
+
+// Mobile port of `design-system-closed-variants`: a `src/ui` primitive's `variant`,
+// `tone`, or `kind` prop accepts any string or number, or its `size` accepts any
+// string, instead of a union of the allowed values. A numeric `size` is a dimension
+// in React Native (icon and indicator sizes) and passes.
+file($name, $body) where {
+  $body <: r"(?s).*Props.*",
+  $body <: contains bubble TsPropertySignatureTypeMember(name=$prop, type_annotation=$type) as $member where {
+    or {
+      and {
+        $prop <: r"^(?:variant|tone|kind)$",
+        $type <: r"^:\s*(?:\(?\s*)?(?:[^=]*\|\s*)?(?:string|number)(?:\s*\|[^=]*)?\s*\)?$"
+      },
+      and {
+        $prop <: r"^size$",
+        $type <: r"^:\s*(?:\(?\s*)?(?:[^=]*\|\s*)?string(?:\s*\|[^=]*)?\s*\)?$"
+      }
+    },
+    or {
+      $member <: within TsInterfaceDeclaration(id=r".*Props$"),
+      $member <: within TsTypeAliasDeclaration(binding_identifier=r".*Props$")
+    },
+    register_diagnostic(span=$member, message="[mobile-design-system-closed-variants] This prop accepts any string or number, so nothing says which values exist. List the allowed values as a union.", severity="error")
+  }
+}

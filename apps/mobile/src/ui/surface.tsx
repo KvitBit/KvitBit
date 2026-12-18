@@ -1,5 +1,7 @@
 import * as Predicate from "effect/Predicate";
-import { ChevronDown, ChevronRight, ChevronUp } from "lucide-react-native";
+import ChevronDown from "lucide-react-native/icons/chevron-down";
+import ChevronRight from "lucide-react-native/icons/chevron-right";
+import ChevronUp from "lucide-react-native/icons/chevron-up";
 import * as React from "react";
 import { createContext, isValidElement, type ReactNode, useContext } from "react";
 import { Pressable, View, type ViewStyle } from "react-native";
@@ -292,12 +294,12 @@ export function Banner(props: {
   readonly secondaryAction?: { readonly label: string; readonly onPress: () => void };
 }) {
   const tone = props.tone ?? "error";
-  const fg =
-    tone === "info"
-      ? ("onSecondaryContainer" as const)
-      : tone === "warning"
-        ? ("onSurface" as const)
-        : ("onErrorContainer" as const);
+  const bannerFg = {
+    info: "onSecondaryContainer",
+    warning: "onSurface",
+    error: "onErrorContainer",
+  } as const;
+  const fg = bannerFg[tone];
   return (
     <View
       accessibilityRole="alert"

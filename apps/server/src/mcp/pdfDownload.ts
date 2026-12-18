@@ -33,7 +33,7 @@ import * as Str from "effect/String";
 import * as SqlClient from "effect/sql/SqlClient";
 import { compact, downloadResponse } from "../http/conventions";
 import type { AuthenticatedMcpCaller } from "./caller";
-import type { McpConfigShape } from "./config";
+import type { McpConfigValues } from "./config";
 
 const PdfDownloadPayload = Schema.Struct({
   w: WorkspaceId,
@@ -79,7 +79,7 @@ export interface MintedPdfDownload {
 
 /** Mints a short-lived signed HTTPS download URL for an already-authorized `get_document_pdf` call. */
 export const mintPdfDownloadLink = Effect.fn("mintPdfDownloadLink")(function* (
-  config: McpConfigShape,
+  config: McpConfigValues,
   caller: MemberCaller,
   grant: AuthenticatedMcpCaller["grant"],
   input: {
@@ -111,7 +111,7 @@ export const mintPdfDownloadLink = Effect.fn("mintPdfDownloadLink")(function* (
 
 /** Verifies signature, schema, and expiry of a signed PDF download token. */
 export const verifyPdfDownloadToken = Effect.fn("verifyPdfDownloadToken")(function* (
-  config: McpConfigShape,
+  config: McpConfigValues,
   token: string,
 ): Effect.fn.Return<Option.Option<PdfDownloadPayload>> {
   const parts = Str.split(token, ".");
@@ -195,7 +195,7 @@ export const loadGrant = Effect.fnUntraced(function* (payload: {
 
 /** Serves `GET /mcp/downloads/pdf/:token` by verifying the signed token and streaming the PDF. */
 export const handlePdfDownload = Effect.fn("handlePdfDownload")(function* (
-  config: McpConfigShape,
+  config: McpConfigValues,
   rawToken: string,
 ) {
   const verified = yield* verifyPdfDownloadToken(config, rawToken);

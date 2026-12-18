@@ -480,18 +480,17 @@ const parseVatBreakdown = (u: WireField): VatBreakdownRecord | null => {
 
 const parseContactReminders = (value: WireField): ReminderPolicyRecord | undefined => {
   const rp = asRecord(value);
-  return rp["mode"] === "disabled"
-    ? { mode: "disabled" }
-    : rp["mode"] === "custom"
-      ? {
-          mode: "custom",
-          offsetsDays: Arr.isArray(rp["offsetsDays"])
-            ? Arr.map(rp["offsetsDays"], (x) => (readNumber(x) ? Math.trunc(x) : 0))
-            : [],
-        }
-      : rp["mode"] === "inherit"
-        ? { mode: "inherit" }
-        : undefined;
+  if (rp["mode"] === "disabled") return { mode: "disabled" };
+  if (rp["mode"] === "inherit") return { mode: "inherit" };
+  if (rp["mode"] === "custom") {
+    return {
+      mode: "custom",
+      offsetsDays: Arr.isArray(rp["offsetsDays"])
+        ? Arr.map(rp["offsetsDays"], (x) => (readNumber(x) ? Math.trunc(x) : 0))
+        : [],
+    };
+  }
+  return undefined;
 };
 
 const parseContactDefaults = (def: ReturnType<typeof asRecord>): ContactDefaultsRecord => {
@@ -1079,7 +1078,23 @@ export const partialDeductibilityPercent = (percent: string): number =>
 const expenseDeductibilityPercent = (
   mode: ExpensePreviewInput["deductibilityMode"],
   percent: string,
-): number => (mode === "full" ? 100 : mode === "none" ? 0 : partialDeductibilityPercent(percent));
+): number => {
+  if (mode === "full") return 100;
+  if (mode === "none") return 0;
+  return partialDeductibilityPercent(percent);
+};
+
+const convertExpenseAmountToCzk = (
+  currency: string,
+  amount: number,
+  fxRate: number | null,
+  fxQuantity: number,
+  roundCzk: boolean,
+): number | null => {
+  if (currency === "CZK") return roundCzk ? roundHalfAway(amount, 2) : amount;
+  if (fxRate !== null && fxRate > 0) return roundHalfAway((amount * fxRate) / fxQuantity, 2);
+  return null;
+};
 
 const expensePreviewCzk = (
   input: ExpensePreviewInput,
@@ -1091,17 +1106,14 @@ const expensePreviewCzk = (
   const totalCzk =
     total === null
       ? null
-      : input.currency === "CZK"
-        ? roundHalfAway(total, 2)
-        : fxRate !== null && fxRate > 0
-          ? roundHalfAway((total * fxRate) / fxQuantity, 2)
-          : null;
-  const deductibleVatCzk =
-    input.currency === "CZK"
-      ? deductibleVat
-      : fxRate !== null && fxRate > 0
-        ? roundHalfAway((deductibleVat * fxRate) / fxQuantity, 2)
-        : null;
+      : convertExpenseAmountToCzk(input.currency, total, fxRate, fxQuantity, true);
+  const deductibleVatCzk = convertExpenseAmountToCzk(
+    input.currency,
+    deductibleVat,
+    fxRate,
+    fxQuantity,
+    false,
+  );
 
   return { fxRate, fxQuantity, totalCzk, deductibleVatCzk };
 };

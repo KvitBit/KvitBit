@@ -186,17 +186,17 @@ const errorActions = (
   </div>
 );
 
+const ERROR_BODY_KEY = {
+  not_found: "public.error.not_found.body",
+  no_access: "public.error.no_access.body",
+  server: "public.error.server.body",
+  offline: "public.error.offline.body",
+} as const;
+
 const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
   const t = translator(ctx.locale);
   const heading = title(model, ctx);
-  const body =
-    model.kind === "not_found"
-      ? t.t("public.error.not_found.body")
-      : model.kind === "no_access"
-        ? t.t("public.error.no_access.body")
-        : model.kind === "server"
-          ? t.t("public.error.server.body")
-          : t.t("public.error.offline.body");
+  const body = t.t(ERROR_BODY_KEY[model.kind]);
 
   const workspaces = ctx.session._tag === "SignedIn" ? ctx.session.workspaces : [];
 

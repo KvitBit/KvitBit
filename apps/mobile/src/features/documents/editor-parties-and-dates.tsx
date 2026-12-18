@@ -1,6 +1,6 @@
 import { issuesAt } from "@kvitbit/ui-port/api";
 import * as Arr from "effect/Array";
-import { Users } from "lucide-react-native";
+import Users from "lucide-react-native/icons/users";
 import { useI18n } from "../../i18n/i18n-provider";
 import { Card, ListRow, Section, SwitchRow, Text, TextField } from "../../ui";
 import type { ContactOption } from "./codecs";

@@ -9,18 +9,23 @@ import * as Predicate from "effect/Predicate";
 import * as EffectRecord from "effect/Record";
 import type { Query, Row, Scalar } from "./tables";
 
+const scalarRank = (v: Scalar | undefined): number => {
+  if (v === null || v === undefined) return 0;
+  if (Predicate.isBoolean(v)) return 1;
+  return Predicate.isNumber(v) ? 2 : 3;
+};
+
 /** Scalar order: null first, then booleans, numbers, strings (code-unit order, i.e. COLLATE "C"). */
 export const compareScalar: {
   (b: Scalar | undefined): (a: Scalar | undefined) => number;
   (a: Scalar | undefined, b: Scalar | undefined): number;
 } = Fn.dual(2, (a: Scalar | undefined, b: Scalar | undefined) => {
-  const rank = (v: Scalar | undefined) =>
-    v === null || v === undefined ? 0 : Predicate.isBoolean(v) ? 1 : Predicate.isNumber(v) ? 2 : 3;
-  const ra = rank(a);
-  const rb = rank(b);
+  const ra = scalarRank(a);
+  const rb = scalarRank(b);
   if (ra !== rb) return ra - rb;
   if (a === b || a === null || a === undefined || b === null || b === undefined) return 0;
-  return a < b ? -1 : a > b ? 1 : 0;
+  if (a < b) return -1;
+  return a > b ? 1 : 0;
 });
 
 const isScalar = <V>(value: V): value is V & Scalar =>

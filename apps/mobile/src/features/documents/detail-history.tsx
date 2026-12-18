@@ -44,15 +44,17 @@ function HistoryRow({
   readonly entry: AuditEntry;
   readonly i18n: I18n;
 }) {
-  const actorText =
-    entry.actor._tag === "System"
-      ? t("documents.history.bySystem")
-      : entry.actor.client !== null
-        ? t("documents.history.via", {
-            name: entry.actor.userId,
-            client: entry.actor.client.name,
-          })
-        : entry.actor.userId;
+  let actorText: string;
+  if (entry.actor._tag === "System") {
+    actorText = t("documents.history.bySystem");
+  } else if (entry.actor.client !== null) {
+    actorText = t("documents.history.via", {
+      name: entry.actor.userId,
+      client: entry.actor.client.name,
+    });
+  } else {
+    actorText = entry.actor.userId;
+  }
   const changesText = Arr.join(
     Arr.map(entry.changes, (c) =>
       t("documents.history.changed", {

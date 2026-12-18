@@ -14,12 +14,13 @@ import {
 } from "@kvitbit/ui-port/api";
 import { documentRowTitle, formatDate, formatMoney } from "@kvitbit/ui-port/format";
 import type { Translator } from "@kvitbit/ui-port/i18n";
-import type { LocalSnapshot, LocalStoreShape, PendingCreate } from "@kvitbit/ui-port/local";
+import type { LocalSnapshot, LocalStoreService, PendingCreate } from "@kvitbit/ui-port/local";
 import { DocumentListQuery } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Schema from "effect/Schema";
 import { router, useLocalSearchParams } from "expo-router";
-import { Lock, Plus } from "lucide-react-native";
+import Lock from "lucide-react-native/icons/lock";
+import Plus from "lucide-react-native/icons/plus";
 import type { ReactNode } from "react";
 import { useCallback } from "react";
 import { View } from "react-native";
@@ -59,12 +60,15 @@ export function DocumentsListScreen() {
   const { workspace } = useWorkspace();
   const params = useLocalSearchParams<DocumentListParams>();
   const overdue = param(params.overdue);
+  let parsedOverdue: boolean | undefined;
+  if (overdue === "true") parsedOverdue = true;
+  else if (overdue === "false") parsedOverdue = false;
   const initialQuery = cleanFilters({
     text: param(params.text),
     kind: readFilter(DocumentListQuery.fields.kind, params.kind),
     status: readFilter(DocumentListQuery.fields.status, params.status),
     settlement: readFilter(DocumentListQuery.fields.settlement, params.settlement),
-    overdue: overdue === "true" ? true : overdue === "false" ? false : undefined,
+    overdue: parsedOverdue,
     contact: readFilter(DocumentListQuery.fields.contact, params.contact),
     from: readFilter(DocumentListQuery.fields.from, params.from),
     to: readFilter(DocumentListQuery.fields.to, params.to),
@@ -91,7 +95,7 @@ function DocumentsList({
   const { query, hasFilters, clearFilters } = filters;
   const list = useDocumentPages({ workspaceId: workspace.id, query });
   const localSnapshot = useScopedStoreRemote<LocalSnapshot, UiError>({
-    call: useCallback((store: LocalStoreShape) => store.snapshot(workspace.id), [workspace.id]),
+    call: useCallback((store: LocalStoreService) => store.snapshot(workspace.id), [workspace.id]),
     workspaceId: workspace.id,
     collections: [],
   });

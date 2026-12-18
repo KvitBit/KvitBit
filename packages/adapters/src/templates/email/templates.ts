@@ -1208,8 +1208,12 @@ const REMINDER: Localized<ReminderCopy> = {
     heading: (k, n) => `Připomínka úhrady ${k.of} ${n}`,
     remaining: "Zbývá uhradit",
     // Czech names the SPAYD scheme (QR Platba); EPC stays a generic QR code.
-    open: (o, qr) =>
-      `Otevřít ${o}${qr === "spayd" ? " a QR Platbu" : qr === "epc" ? " a QR kód" : ""}`,
+    open: (o, qr) => {
+      let suffix = "";
+      if (qr === "spayd") suffix = " a QR Platbu";
+      else if (qr === "epc") suffix = " a QR kód";
+      return `Otevřít ${o}${suffix}`;
+    },
   },
   en: {
     overdue: (d) => `${d} overdue`,

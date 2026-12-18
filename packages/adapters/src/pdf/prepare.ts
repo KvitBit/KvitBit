@@ -238,15 +238,18 @@ const sumOf = (xs: ReadonlyArray<BigDecimal.BigDecimal>): BigDecimal.BigDecimal 
 
 type MoneyFormatter = (amount: BigDecimal.BigDecimal) => string;
 
+const formatLineQuantity = (line: RenderLine, lang: Locale, hasUnit: boolean): string => {
+  if (line.quantity === null) {
+    return hasUnit ? (line.unit ?? "") : "";
+  }
+  const unitSuffix = hasUnit ? ` ${line.unit}` : "";
+  return formatQuantity(line.quantity, lang) + unitSuffix;
+};
+
 const lineRow = (line: RenderLine, lang: Locale, t: Labels, money: MoneyFormatter): LineRow => {
   const hasUnit = line.unit !== null && line.unit !== "";
   const isLumpSum = line.quantity === null && !hasUnit;
-  const quantity =
-    line.quantity === null
-      ? hasUnit
-        ? (line.unit ?? "")
-        : ""
-      : formatQuantity(line.quantity, lang) + (hasUnit ? ` ${line.unit}` : "");
+  const quantity = formatLineQuantity(line, lang, hasUnit);
   return {
     description: line.description,
     quantity,
@@ -295,8 +298,10 @@ const vatRecap = (
 
 const HUNDRED = BigDecimal.fromBigInt(100n);
 
-const lineTotalHeaderOf = (showVat: boolean, pricesIncludeVat: boolean, t: Labels): string =>
-  !showVat ? t.total : pricesIncludeVat ? t.totalInclVat : t.totalExclVat;
+const lineTotalHeaderOf = (showVat: boolean, pricesIncludeVat: boolean, t: Labels): string => {
+  if (!showVat) return t.total;
+  return pricesIncludeVat ? t.totalInclVat : t.totalExclVat;
+};
 
 const deductedLineGross = (line: RenderLine, pricesIncludeVat: boolean): BigDecimal.BigDecimal => {
   if (line.grossTotal !== undefined) return line.grossTotal;

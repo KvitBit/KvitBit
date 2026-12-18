@@ -163,8 +163,11 @@ const fieldTable = (
   );
 
 /** `topic` and `version` inside `params` come from the domain's versioned params helper. */
-const paramsFallback = (name: string) =>
-  name === "topic" ? "Repeats the event topic." : name === "version" ? "Params version." : "";
+const paramsFallback = (name: string) => {
+  if (name === "topic") return "Repeats the event topic.";
+  if (name === "version") return "Params version.";
+  return "";
+};
 
 const topicSection = (topic: AlertTopic): DocBlock => {
   const event = WEBHOOK_TOPIC_EVENTS[topic];

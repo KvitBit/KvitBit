@@ -494,14 +494,12 @@ const cmdRemovePushDevice = (id: PushDeviceId) =>
 const toThemeSource = (choice: ThemeChoice): ThemeSource =>
   choice._tag === "Preset" ? { _tag: "Preset", id: choice.id } : { _tag: "Seed", seed: choice.hex };
 
-const fromThemeSource = (source: ThemeSource | null, fallback: ThemeChoice): ThemeChoice =>
-  source === null
-    ? fallback
-    : source._tag === "Preset"
-      ? { _tag: "Preset", id: source.id }
-      : source._tag === "Seed"
-        ? { _tag: "Seed", hex: source.seed }
-        : fallback;
+const fromThemeSource = (source: ThemeSource | null, fallback: ThemeChoice): ThemeChoice => {
+  if (source === null) return fallback;
+  if (source._tag === "Preset") return { _tag: "Preset", id: source.id };
+  if (source._tag === "Seed") return { _tag: "Seed", hex: source.seed };
+  return fallback;
+};
 
 const prefsFromAccount = (data: AccountPreferences, current: Prefs): Prefs => ({
   ...current,
@@ -2484,7 +2482,7 @@ const viewAppearance = (model: Model, ctx: PageContext, send: Send<Message>): Ma
   return (
     <div
       class={
-        "grid grid-cols-1 items-start gap-5 @[760px]:grid-cols-[minmax(0,1fr)_minmax(300px,420px)]"
+        "grid grid-cols-1 items-start gap-5 @split:grid-cols-[minmax(0,1fr)_minmax(300px,420px)]"
       }
     >
       <Card>
@@ -2637,36 +2635,48 @@ const viewSecurityPasskeys = (
         }
       />
     )}
-    {model.security.passkeys._tag === "Loading"
-      ? [
-          <SkeletonTable
-            headers={[
-              t.t("common.field.name"),
-              t.t("common.field.created"),
-              { label: "", align: "end" },
-            ]}
-            rows={2}
-          />,
-        ]
-      : model.security.passkeys._tag === "Failed"
-        ? [
-            <Banner
-              tone={"error"}
-              text={textOf(t, model.security.passkeys.failure.text)}
-              action={
-                <Button
-                  label={t.t("common.action.retry")}
-                  small={true}
-                  onClick={send(Message.ClickedRetry())}
-                />
-              }
-            />,
-          ]
-        : passkeys !== undefined && passkeys.length === 0
-          ? [<EmptyState title={t.t("account.security.noPasskeys")} />]
-          : [viewPasskeyTable(model, send, t, passkeys)]}
+    {viewPasskeySectionBody(model, send, t, passkeys)}
   </Card>
 );
+
+const viewPasskeySectionBody = (
+  model: Model,
+  send: Send<Message>,
+  t: ReturnType<typeof translator>,
+  passkeys: ReadonlyArray<PasskeyItem> | undefined,
+): ReadonlyArray<Markup> => {
+  if (model.security.passkeys._tag === "Loading") {
+    return [
+      <SkeletonTable
+        headers={[
+          t.t("common.field.name"),
+          t.t("common.field.created"),
+          { label: "", align: "end" },
+        ]}
+        rows={2}
+      />,
+    ];
+  }
+  if (model.security.passkeys._tag === "Failed") {
+    return [
+      <Banner
+        tone={"error"}
+        text={textOf(t, model.security.passkeys.failure.text)}
+        action={
+          <Button
+            label={t.t("common.action.retry")}
+            small={true}
+            onClick={send(Message.ClickedRetry())}
+          />
+        }
+      />,
+    ];
+  }
+  if (passkeys !== undefined && passkeys.length === 0) {
+    return [<EmptyState title={t.t("account.security.noPasskeys")} />];
+  }
+  return [viewPasskeyTable(model, send, t, passkeys)];
+};
 
 const viewSecurityPassword = (
   ctx: PageContext,
@@ -2877,36 +2887,40 @@ const viewSessionRows = (
   send: Send<Message>,
   t: ReturnType<typeof translator>,
   rows: ReadonlyArray<SessionItem> | undefined,
-): ReadonlyArray<Markup> =>
-  model.sessions.list._tag === "Loading"
-    ? [
-        <SkeletonTable
-          headers={[
-            t.t("common.field.name"),
-            "IP",
-            t.t("common.field.updated"),
-            { label: "", align: "end" },
-          ]}
-          rows={3}
-        />,
-      ]
-    : model.sessions.list._tag === "Failed"
-      ? [
-          <Banner
-            tone={"error"}
-            text={textOf(t, model.sessions.list.failure.text)}
-            action={
-              <Button
-                label={t.t("common.action.retry")}
-                small={true}
-                onClick={send(Message.ClickedRetry())}
-              />
-            }
-          />,
-        ]
-      : rows !== undefined && rows.length === 0
-        ? [<EmptyState title={sCopy(ctx.locale, "account.sessions.empty")} />]
-        : [viewSessionTable(model, send, t, rows)];
+): ReadonlyArray<Markup> => {
+  if (model.sessions.list._tag === "Loading") {
+    return [
+      <SkeletonTable
+        headers={[
+          t.t("common.field.name"),
+          "IP",
+          t.t("common.field.updated"),
+          { label: "", align: "end" },
+        ]}
+        rows={3}
+      />,
+    ];
+  }
+  if (model.sessions.list._tag === "Failed") {
+    return [
+      <Banner
+        tone={"error"}
+        text={textOf(t, model.sessions.list.failure.text)}
+        action={
+          <Button
+            label={t.t("common.action.retry")}
+            small={true}
+            onClick={send(Message.ClickedRetry())}
+          />
+        }
+      />,
+    ];
+  }
+  if (rows !== undefined && rows.length === 0) {
+    return [<EmptyState title={sCopy(ctx.locale, "account.sessions.empty")} />];
+  }
+  return [viewSessionTable(model, send, t, rows)];
+};
 
 const viewSessions = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
   const t = translator(ctx.locale);
@@ -3104,25 +3118,30 @@ const viewPushEnroll = (
   ];
 };
 
-const viewPushDevices = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
-  const t = translator(ctx.locale);
+const viewPushDevicesBody = (
+  model: Model,
+  ctx: PageContext,
+  send: Send<Message>,
+  t: ReturnType<typeof translator>,
+): Markup => {
   const devices = model.push.devices;
   const rows = ViewModels.pushDeviceRows(Remote.dataOf(devices)?.devices ?? []);
-  const body =
-    devices._tag === "Failed" ? (
-      <Banner tone="error" text={textOf(t, devices.failure.text)} />
-    ) : devices._tag === "Idle" || devices._tag === "Loading" ? (
-      <SkeletonTable headers={[t.t("account.pushDevices.title")]} rows={2} />
-    ) : rows.length === 0 ? (
-      <EmptyState title={t.t("account.pushDevices.empty")} />
-    ) : (
-      <ul class={ui.stack}>{Arr.map(rows, (row) => viewPushDevice(model, row, ctx, send))}</ul>
-    );
+  if (devices._tag === "Failed")
+    return <Banner tone="error" text={textOf(t, devices.failure.text)} />;
+  if (devices._tag === "Idle" || devices._tag === "Loading") {
+    return <SkeletonTable headers={[t.t("account.pushDevices.title")]} rows={2} />;
+  }
+  if (rows.length === 0) return <EmptyState title={t.t("account.pushDevices.empty")} />;
+  return <ul class={ui.stack}>{Arr.map(rows, (row) => viewPushDevice(model, row, ctx, send))}</ul>;
+};
+
+const viewPushDevices = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
+  const t = translator(ctx.locale);
   return (
     <Card>
       <CardTitle title={t.t("account.pushDevices.title")} />
       <p class={ui.muted}>{t.t("account.pushDevices.intro")}</p>
-      {body}
+      {viewPushDevicesBody(model, ctx, send, t)}
       {viewPushEnroll(model, ctx, send)}
     </Card>
   );
@@ -3216,12 +3235,14 @@ const viewTiming = (
   );
 };
 
-const viewNotifications = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
-  const t = translator(ctx.locale);
-  const prefs = model.notifications;
-  const channels = ViewModels.notificationChannels(pushEnabled(model));
-  const body =
-    prefs._tag === "Failed" ? (
+const viewNotificationsBody = (
+  prefs: Model["notifications"],
+  channels: ReturnType<typeof ViewModels.notificationChannels>,
+  send: Send<Message>,
+  t: ReturnType<typeof translator>,
+): Markup => {
+  if (prefs._tag === "Failed") {
+    return (
       <Banner
         tone={"error"}
         text={textOf(t, prefs.failure.text)}
@@ -3233,16 +3254,24 @@ const viewNotifications = (model: Model, ctx: PageContext, send: Send<Message>):
           />
         }
       />
-    ) : prefs._tag === "Loaded" || prefs._tag === "Refreshing" ? (
-      viewNotificationRows(
-        ViewModels.preferenceRowsFor({ prefs: prefs.data, channels }),
-        channels,
-        send,
-        t,
-      )
-    ) : (
-      <SkeletonTable headers={[t.t("account.notifications.title"), "", ""]} rows={5} />
     );
+  }
+  if (prefs._tag === "Loaded" || prefs._tag === "Refreshing") {
+    return viewNotificationRows(
+      ViewModels.preferenceRowsFor({ prefs: prefs.data, channels }),
+      channels,
+      send,
+      t,
+    );
+  }
+  return <SkeletonTable headers={[t.t("account.notifications.title"), "", ""]} rows={5} />;
+};
+
+const viewNotifications = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
+  const t = translator(ctx.locale);
+  const prefs = model.notifications;
+  const channels = ViewModels.notificationChannels(pushEnabled(model));
+  const body = viewNotificationsBody(prefs, channels, send, t);
   return (
     <div class={ui.stack}>
       <Card>

@@ -437,13 +437,23 @@ export const viewAddressBooks: {
   const editable = canEditSettings(ctx);
   const backend = model.contactsBackend;
   const books = model.addressBooks;
-  const source = Remote.dataOf(backend);
   const retry = (
     <Button label={t.t("common.action.retry")} onClick={send(Message.RetryAddressBooks())} />
   );
   const kindLabel = local("kind");
   const healthLabel = local("status");
   const editLabel = t.t("common.action.edit");
+
+  const backendSection = viewAddressBooksBackendSection({
+    backend,
+    editable,
+    model,
+    ctx,
+    send,
+    t,
+    retry,
+    local,
+  });
 
   return (
     <Card>
@@ -462,21 +472,7 @@ export const viewAddressBooks: {
             : []
         }
       />
-      {backend._tag === "Failed"
-        ? [<Banner tone="error" text={textOf(t, backend.failure.text)} action={retry} />]
-        : editable && canSwitchContactsBackend(ctx) && source !== undefined
-          ? viewBackendSwitch(model, ctx, send)
-          : [
-              <p class={ui.muted}>
-                {source === undefined ? (
-                  <Skeleton width="12rem" height="1rem" />
-                ) : source.backend === "builtin" ? (
-                  local("sourceBuiltin")
-                ) : (
-                  local("sourceConnected", { id: source.addressBookId })
-                )}
-              </p>,
-            ]}
+      {backendSection}
       {canManageWorkspaceSettings(ctx) &&
         viewAddressBookList(model, ctx, send, {
           title,
@@ -489,6 +485,39 @@ export const viewAddressBooks: {
     </Card>
   );
 });
+
+const viewAddressBooksBackendSection = ({
+  backend,
+  editable,
+  model,
+  ctx,
+  send,
+  t,
+  retry,
+  local,
+}: {
+  readonly backend: Model["contactsBackend"];
+  readonly editable: boolean;
+  readonly model: Model;
+  readonly ctx: PageContext;
+  readonly send: Send<Message>;
+  readonly t: ReturnType<typeof translator>;
+  readonly retry: Markup;
+  readonly local: ReturnType<typeof localOf>;
+}): ReadonlyArray<Markup> => {
+  if (backend._tag === "Failed") {
+    return [<Banner tone="error" text={textOf(t, backend.failure.text)} action={retry} />];
+  }
+  const source = Remote.dataOf(backend);
+  if (editable && canSwitchContactsBackend(ctx) && source !== undefined) {
+    return viewBackendSwitch(model, ctx, send);
+  }
+  let label: Markup | string;
+  if (source === undefined) label = <Skeleton width="12rem" height="1rem" />;
+  else if (source.backend === "builtin") label = local("sourceBuiltin");
+  else label = local("sourceConnected", { id: source.addressBookId });
+  return [<p class={ui.muted}>{label}</p>];
+};
 
 const BUILTIN = "builtin";
 

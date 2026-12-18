@@ -1,7 +1,7 @@
 import { describe, expect, mock, test } from "bun:test";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
-import { Funnel } from "lucide-react-native";
+import Funnel from "lucide-react-native/icons/funnel";
 import type { ReactElement } from "react";
 import { SafeAreaInsetsContext } from "react-native-safe-area-context";
 import { allText, find, findAll, hostTree } from "../testing/element-tree";

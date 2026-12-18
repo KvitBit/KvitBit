@@ -107,6 +107,12 @@ export type {
 export { defineCollection, MemoryTables } from "../store/tables";
 export type { InMemoryPortsOptions } from "./inMemoryPorts";
 export { InMemoryCorePorts, InMemoryPortsLive } from "./inMemoryPorts";
-export * from "./ports";
+export type { CapturedEmail, EmailFailure, StoredBlob } from "./ports";
+export {
+  CaptureEmailSender,
+  FakeCompanyRegistry,
+  FixtureRates,
+  MemoryBlobStorage,
+} from "./ports";
 export type { TestCoreOptions, TestCoreServices } from "./TestCore";
 export { CoreReposMemory, TestCore, TestCoreFakes } from "./TestCore";

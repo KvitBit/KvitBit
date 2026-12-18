@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { KeyValue, type KeyValueShape } from "@kvitbit/ui-port/local";
+import { KeyValue, type KeyValueService } from "@kvitbit/ui-port/local";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
@@ -8,7 +8,7 @@ import { MemoryStorage } from "./fixtures";
 
 const run = <A>(
   environment: KeyValueEnvironment,
-  program: (kv: KeyValueShape) => Effect.Effect<A>,
+  program: (kv: KeyValueService) => Effect.Effect<A>,
 ) =>
   Effect.runPromise(
     Effect.gen(function* () {

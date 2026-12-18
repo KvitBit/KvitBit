@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it as test } from "bun:test";
 import { ContactId, DocumentId, ExpenseId, UserId } from "@kvitbit/domain/contract";
 import { COMMANDS } from "@kvitbit/ui-port/commands";
-import type { LocalStoreShape } from "@kvitbit/ui-port/local";
+import type { LocalStoreService } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
@@ -95,7 +95,7 @@ afterEach(() => {
   restore = null;
 });
 
-const run = (req: RunRequest, store: Partial<LocalStoreShape> = {}): Promise<RunOutcome> =>
+const run = (req: RunRequest, store: Partial<LocalStoreService> = {}): Promise<RunOutcome> =>
   Effect.runPromise(
     runCommand(req).pipe(
       Effect.provide(testRunApi({ store })),
@@ -435,13 +435,11 @@ describe("palette runners", () => {
       deviceLabel: `d${n}`,
       lastSeenAt: "2026-12-01T00:00:00Z",
     });
-    answering((entry) =>
-      entry.method === "GET"
-        ? Response.json({ devices: [device(1), device(2)] })
-        : Str.includes("0701")(entry.path)
-          ? new Response(null, { status: 500 })
-          : Response.json({ sent: true }),
-    );
+    answering((entry) => {
+      if (entry.method === "GET") return Response.json({ devices: [device(1), device(2)] });
+      if (Str.includes("0701")(entry.path)) return new Response(null, { status: 500 });
+      return Response.json({ sent: true });
+    });
     const outcome = await run(request({ id: "pushDevice.sendTest" }));
     expect(outcome).toMatchObject({ _tag: "Done", toast: "Test notification sent" });
   });

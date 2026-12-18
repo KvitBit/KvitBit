@@ -25,18 +25,17 @@ import {
 
 export { ScheduleRule } from "@kvitbit/domain/contract";
 
-const stepOf = (rule: ScheduleRule): { unit: "weeks" | "months" | "years"; n: number } =>
-  "weeks" in rule.every
-    ? { unit: "weeks", n: rule.every.weeks }
-    : "months" in rule.every
-      ? { unit: "months", n: rule.every.months }
-      : { unit: "years", n: rule.every.years };
+const stepOf = (rule: ScheduleRule): { unit: "weeks" | "months" | "years"; n: number } => {
+  if ("weeks" in rule.every) return { unit: "weeks", n: rule.every.weeks };
+  if ("months" in rule.every) return { unit: "months", n: rule.every.months };
+  return { unit: "years", n: rule.every.years };
+};
 
 const occurrenceShift = (rule: ScheduleRule, k: number) => {
   const { unit, n } = stepOf(rule);
-  return unit === "weeks"
-    ? { unit: "days" as const, amount: 7 * n * k }
-    : { unit: "months" as const, amount: (unit === "months" ? n : 12 * n) * k };
+  if (unit === "weeks") return { unit: "days" as const, amount: 7 * n * k };
+  const monthsPerStep = unit === "months" ? n : 12 * n;
+  return { unit: "months" as const, amount: monthsPerStep * k };
 };
 
 /** Occurrence k of the rule (ignores `endOn`). */

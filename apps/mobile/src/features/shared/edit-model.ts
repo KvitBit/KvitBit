@@ -5,7 +5,7 @@ import {
   type EditReview,
   type Intent,
   isReviewKind,
-  type LocalStoreShape,
+  type LocalStoreService,
   OutboxReducer,
   type UnavailableEdit,
 } from "@kvitbit/ui-port/local";
@@ -38,7 +38,7 @@ export function useEditReview({
   const { subscribe } = useApi();
   const [submitted, setSubmitted] = useState<Submission | null>(null);
   const read = useCallback(
-    (store: LocalStoreShape) => readReview({ store, workspaceId, kind, id, userId, submitted }),
+    (store: LocalStoreService) => readReview({ store, workspaceId, kind, id, userId, submitted }),
     [workspaceId, kind, id, userId, submitted],
   );
   const { state, reload } = useManualStoreRemote(read);
@@ -167,7 +167,7 @@ function readReview({
   workspaceId,
   kind,
   submitted,
-}: Target & { readonly store: LocalStoreShape; readonly submitted: Submission | null }) {
+}: Target & { readonly store: LocalStoreService; readonly submitted: Submission | null }) {
   return id === null || userId === null
     ? Effect.succeed(null)
     : EditConflicts.forEditor(store, workspaceId, kind, id).pipe(

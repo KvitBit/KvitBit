@@ -601,7 +601,9 @@ export const suggestedStageAmount: {
   ): string => {
     const free = Math.max(0, movementRemainingNumber(movement) - sumStagedAmount(staged));
     const desired = parseAmountNumber(candidateAmount);
-    const chosen = desired > 0 && free > 0 ? Math.min(desired, free) : free > 0 ? free : desired;
+    let chosen = desired;
+    if (desired > 0 && free > 0) chosen = Math.min(desired, free);
+    else if (free > 0) chosen = free;
     return chosen > 0 ? formatDecimalFixed(chosen, 2) : "";
   },
 );

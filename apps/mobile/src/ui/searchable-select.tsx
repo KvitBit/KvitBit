@@ -6,7 +6,8 @@ import {
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import * as Str from "effect/String";
-import { ChevronDown, ChevronUp } from "lucide-react-native";
+import ChevronDown from "lucide-react-native/icons/chevron-down";
+import ChevronUp from "lucide-react-native/icons/chevron-up";
 import { useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import { useI18n } from "../i18n/i18n-provider";

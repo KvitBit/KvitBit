@@ -235,8 +235,11 @@ const decodeMoney = (r: ReturnType<typeof asRecord>): ExpenseMoneyData | null =>
 const decodeDeductibility = (u: ReturnType<typeof asString>): ExpenseDeductibility =>
   u === "none" ? "none" : "full";
 
-export const deductibilityPercent = (d: ExpenseDeductibility): number =>
-  d === "full" ? 100 : d === "none" ? 0 : d.partial;
+export const deductibilityPercent = (d: ExpenseDeductibility): number => {
+  if (d === "full") return 100;
+  if (d === "none") return 0;
+  return d.partial;
+};
 
 const decodeAttachment = (r: ReturnType<typeof asRecord>): ExpenseAttachmentData | null => {
   const id = asAttachmentId(r["id"]);
@@ -550,7 +553,9 @@ type ExpenseFormFields = Pick<
 
 export const expenseFormFromDetail = (detail: ExpenseFormFields): ExpenseFormState => {
   const deductMode: DeductibilityMode =
-    detail.deductibility === "full" ? "full" : detail.deductibility === "none" ? "none" : "partial";
+    detail.deductibility === "full" || detail.deductibility === "none"
+      ? detail.deductibility
+      : "partial";
   return {
     status: detail.status,
     supplierName: detail.supplier?.name ?? "",

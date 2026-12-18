@@ -35,9 +35,9 @@ import {
   type BackfillStatus,
   type LocalChange,
   LocalSession,
-  type LocalSessionShape,
+  type LocalSessionService,
   LocalStore,
-  type LocalStoreShape,
+  type LocalStoreService,
   type OutboxScope,
   type SyncStatus,
 } from "../store";
@@ -108,10 +108,10 @@ const confirmation = (engine: Engine) =>
     );
   });
 
-const makeStore = (engine: Engine): LocalStoreShape => ({
+const makeStore = (engine: Engine): LocalStoreService => ({
   online: (call) => online(engine, call),
   recordForCapture: Effect.fn("LocalEngine.recordForCapture")(function* (
-    request: Parameters<LocalStoreShape["recordForCapture"]>[0],
+    request: Parameters<LocalStoreService["recordForCapture"]>[0],
   ) {
     const requestKey = request.headers["idempotency-key"];
     if (requestKey === undefined) return yield* Effect.fail(UiError.unexpected());
@@ -157,7 +157,7 @@ const makeStore = (engine: Engine): LocalStoreShape => ({
   deviceUnsynced: Revoke.deviceUnsynced(engine).pipe(Effect.orElseSucceed(() => false)),
 });
 
-const makeSession = (engine: Engine): LocalSessionShape => ({
+const makeSession = (engine: Engine): LocalSessionService => ({
   activate: (userId, options) =>
     engine.activation.withPermits(1)(Session.activate(engine, userId, options)),
   unsynced: Session.unsynced(engine),

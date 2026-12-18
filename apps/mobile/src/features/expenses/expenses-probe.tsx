@@ -1,5 +1,5 @@
 import type { ExpenseId, WorkspaceId } from "@kvitbit/domain/contract";
-import type { LocalStoreShape } from "@kvitbit/ui-port/local";
+import type { LocalStoreService } from "@kvitbit/ui-port/local";
 import * as Effect from "effect/Effect";
 import { useCallback } from "react";
 import { useTransfer } from "../../platform/transfer";
@@ -22,7 +22,7 @@ export function ExpensesProbe(props: {
   const transfer = useTransfer();
   const list = useScopedStoreRemote({
     call: useCallback(
-      (store: LocalStoreShape) =>
+      (store: LocalStoreService) =>
         store
           .list({ collection: "expenses", workspaceId: props.workspaceId, query: {} })
           .pipe(Effect.map((listed) => listed.value)),
@@ -46,7 +46,7 @@ export function ExpenseRevisionProbe({
 }) {
   const remote = useScopedStoreRemote({
     call: useCallback(
-      (store: LocalStoreShape) =>
+      (store: LocalStoreService) =>
         store
           .get({ collection: "expenses", workspaceId, id: expenseId })
           .pipe(Effect.map((got) => got.value)),
