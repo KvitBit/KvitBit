@@ -163,8 +163,6 @@ export const settings = {
   "settings.dangerZone.export": "Експортувати всі дані",
 
   "settings.apiKeys.title": "Ключі API",
-  "settings.apiKeys.intro":
-    "Ключі API дозволяють скриптам та інтеграціям діяти від вашого імені в межах вибраних дозволів.",
   "settings.apiKeys.create": "Створити ключ API",
   "settings.apiKeys.name": "Назва ключа",
   "settings.apiKeys.expiry": "Термін дії",
@@ -181,7 +179,7 @@ export const settings = {
   "settings.apiKeys.cappedByRole": "Ви можете надати не більше дозволів, ніж має ваша роль.",
 
   "settings.connectedApps.title": "Підключені застосунки",
-  "settings.connectedApps.intro": "ШІ-асистенти та інші застосунки, підключені через MCP.",
+  "settings.connectedApps.intro": "Підключено через MCP.",
   "settings.connectedApps.member": "Підключив(-ла) {name}",
   "settings.connectedApps.revokeTitle": "Відключити {name}?",
   "settings.connectedApps.revokeBody": "Застосунок негайно втратить доступ.",

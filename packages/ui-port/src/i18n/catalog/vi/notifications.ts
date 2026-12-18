@@ -75,8 +75,6 @@ export const notifications = {
   "notifications.systemNotice.label": "Thông báo dịch vụ",
 
   "account.notifications.title": "Thông báo",
-  "account.notifications.intro":
-    "Chọn cách Kvitbit thông báo cho bạn về các sự kiện trong không gian làm việc.",
   "account.notifications.channel.email": "Email",
   "account.notifications.channel.in_app": "Trong ứng dụng",
   "account.notifications.mandatory": "Luôn bật",
@@ -107,7 +105,6 @@ export const notifications = {
   "account.pushDevices.openSettings": "Mở cài đặt Android",
   "account.pushDevices.unsupported": "Không thể đăng ký thông báo đẩy trên thiết bị này.",
   "account.pushDevices.enrollFailed": "Không thể bật thông báo đẩy. Hãy thử lại.",
-  "account.pushDevices.intro": "Điện thoại và trình duyệt nhận thông báo đẩy.",
   "account.pushDevices.empty": "Chưa có thiết bị nào nhận thông báo đẩy.",
   "account.pushDevices.lastSeen": "Hoạt động lần cuối {date}",
   "account.pushDevices.test": "Gửi thông báo đẩy thử",
@@ -119,8 +116,7 @@ export const notifications = {
   "account.pushDevices.platform.web_push": "Trình duyệt",
   "account.notifications.channel.webhook": "Webhook",
   "account.notifications.digest.title": "Email tổng hợp",
-  "account.notifications.digest.intro":
-    "Tần suất gửi từng loại cảnh báo qua email. Cảnh báo quan trọng luôn được gửi ngay.",
+  "account.notifications.digest.intro": "Cảnh báo quan trọng luôn được gửi ngay.",
   "account.notifications.digest.instant": "Ngay lập tức",
   "account.notifications.digest.daily": "Tổng hợp hằng ngày",
   "account.notifications.digest.weekly": "Tổng hợp hằng tuần",
@@ -135,15 +131,11 @@ export const notifications = {
   "account.notifications.quietHours.off": "Giờ yên lặng đang tắt",
   "account.notifications.quietHours.invalid": "Nhập thời gian theo định dạng HH:MM.",
   "workspace.notifications.title": "Thông báo trong không gian làm việc này",
-  "workspace.notifications.intro":
-    "Ghi đè cài đặt thông báo của tài khoản chỉ cho không gian làm việc này.",
   "workspace.notifications.inherited": "Mặc định của tài khoản",
   "workspace.notifications.overridden": "Tùy chỉnh cho không gian làm việc này",
   "workspace.notifications.reset": "Dùng mặc định của tài khoản",
   "workspace.notifications.saved": "Đã lưu cài đặt thông báo của không gian làm việc.",
   "workspace.webhooks.title": "Webhook",
-  "workspace.webhooks.intro":
-    "Gửi các sự kiện cảnh báo có chữ ký đến endpoint HTTPS của riêng bạn.",
   "workspace.webhooks.empty": "Chưa có webhook.",
   "workspace.webhooks.add": "Thêm webhook",
   "workspace.webhooks.name": "Tên",
@@ -173,8 +165,7 @@ export const notifications = {
   "workspace.webhooks.error.topics": "Chọn ít nhất một sự kiện.",
   "workspace.webhooks.rotate.action": "Xoay vòng khóa bí mật",
   "workspace.webhooks.rotate.title": "Xoay vòng khóa bí mật ký",
-  "workspace.webhooks.rotate.intro":
-    "Tạo khóa bí mật ký mới. Cả hai khóa đều ký các lần gửi trong thời gian chuyển tiếp.",
+  "workspace.webhooks.rotate.intro": "Cả hai khóa đều ký các lần gửi trong thời gian chuyển tiếp.",
   "workspace.webhooks.rotate.gracePeriod": "Thời gian chuyển tiếp",
   "workspace.webhooks.rotate.graceImmediate": "Chuyển ngay (không có thời gian chuyển tiếp)",
   "workspace.webhooks.rotate.grace1h": "1 giờ",
@@ -189,7 +180,7 @@ export const notifications = {
     "Hủy ngay khóa bí mật ký trước đó cho {name}? Các hệ thống vẫn xác minh bằng khóa cũ sẽ từ chối yêu cầu gửi đến.",
   "workspace.webhooks.rotation.expired": "Đã hết hiệu lực khóa bí mật ký trước đó.",
   "workspace.webhooks.deliveries.title": "Nhật ký gửi",
-  "workspace.webhooks.deliveries.intro": "Các lần thử gửi gần đây trong 30 ngày qua.",
+  "workspace.webhooks.deliveries.intro": "30 ngày qua",
   "workspace.webhooks.deliveries.empty": "Chưa có lần gửi nào được ghi nhận.",
   "workspace.webhooks.deliveries.show": "Xem lịch sử gửi",
   "workspace.webhooks.deliveries.hide": "Ẩn lịch sử gửi",
@@ -206,8 +197,7 @@ export const notifications = {
   "workspace.webhooks.deliveries.redeliveredBadge": "Đã gửi lại",
 
   "account.webhooks.title": "Webhook cá nhân",
-  "account.webhooks.intro":
-    "Nhận cảnh báo của riêng bạn tại endpoint HTTPS cá nhân trên tất cả hoặc một số không gian làm việc. Giờ yên lặng và cài đặt thông báo của bạn vẫn được áp dụng.",
+  "account.webhooks.intro": "Giờ yên lặng và cài đặt thông báo của bạn vẫn được áp dụng.",
   "account.webhooks.empty": "Chưa có webhook cá nhân.",
   "account.webhooks.add": "Thêm webhook cá nhân",
   "account.webhooks.create": "Tạo webhook cá nhân",
@@ -225,5 +215,5 @@ export const notifications = {
   "account.webhooks.workspaces.none": "Chưa chọn không gian làm việc nào",
   "account.webhooks.error.workspaces":
     "Chọn ít nhất một không gian làm việc hoặc chuyển sang tất cả không gian làm việc.",
-  "account.webhooks.deliveries.intro": "Các lần thử gửi gần đây trong 90 ngày qua.",
+  "account.webhooks.deliveries.intro": "90 ngày qua",
 } as const satisfies LocaleSection<"vi", typeof en>;

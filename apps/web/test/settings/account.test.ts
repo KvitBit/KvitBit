@@ -1629,7 +1629,7 @@ describe("Account & Security page (Screen 22)", () => {
         ctx,
       ).model;
       const delHtml = await renderText((send) => Account.view(loadedDel, ctx, send));
-      expect(delHtml).toContain("Recent delivery attempts from the last 90 days.");
+      expect(delHtml).toContain("Last 90 days");
       expect(delHtml).toContain("HTTP 502");
 
       const redelivering = sendPw(

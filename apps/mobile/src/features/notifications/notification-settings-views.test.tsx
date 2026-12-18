@@ -370,7 +370,7 @@ describe("PersonalWebhooksView", () => {
     expect(text).toContain(
       `Previous secret active until ${formatDateTime({ locale: "en", instant: "2026-12-01T10:00:00Z" })}`,
     );
-    expect(text).toContain("Recent delivery attempts from the last 90 days.");
+    expect(text).toContain("Last 90 days");
   });
 
   test("renders create form with workspace scope picker for selected workspaces", () => {

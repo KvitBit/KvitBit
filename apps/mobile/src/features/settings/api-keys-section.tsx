@@ -66,10 +66,6 @@ export function ApiKeysSection() {
     <View className="gap-4">
       {errorState.banner !== null && <Banner text={errorState.banner} tone="error" />}
 
-      <Text variant="bodyMedium" color="onSurfaceVariant">
-        {t("settings.apiKeys.intro")}
-      </Text>
-
       {creation.secret !== null && (
         <ApiKeySecretCard
           i18n={i18n}

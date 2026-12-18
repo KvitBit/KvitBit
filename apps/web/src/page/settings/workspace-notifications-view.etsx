@@ -124,7 +124,6 @@ const viewOverrides = (
   return (
     <Card>
       <CardTitle title={t.t("workspace.notifications.title")} />
-      <p class={ui.muted}>{t.t("workspace.notifications.intro")}</p>
       <CachedReadNotice locale={locale} value={Remote.dataOf(prefs)} />
       {body}
     </Card>
@@ -390,7 +389,6 @@ const viewWebhooks = (
           />,
         ]}
       />
-      <p class={ui.muted}>{t.t("workspace.webhooks.intro")}</p>
       {model.webhooks._tag === "Failed" && (
         <Banner
           text={textOf(t, model.webhooks.failure.text)}

@@ -37,9 +37,6 @@ export function WorkspaceOverridesView(props: {
   const { t, text } = useI18n();
   return (
     <>
-      <Text variant="bodyMedium" color="onSurfaceVariant">
-        {t("workspace.notifications.intro")}
-      </Text>
       {props.error !== null && <Banner tone="error" text={text(describeError(props.error).text)} />}
       {Arr.map(props.rows, (row) => (
         <Section key={row.topic} title={text(row.label)}>

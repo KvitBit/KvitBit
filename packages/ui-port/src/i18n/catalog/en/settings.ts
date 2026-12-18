@@ -151,8 +151,6 @@ export const settings = {
   "settings.dangerZone.export": "Export all data",
 
   "settings.apiKeys.title": "API keys",
-  "settings.apiKeys.intro":
-    "API keys let scripts and integrations act as you, limited by the permissions you choose.",
   "settings.apiKeys.create": "Create API key",
   "settings.apiKeys.name": "Key name",
   "settings.apiKeys.expiry": "Expires",
@@ -167,7 +165,7 @@ export const settings = {
   "settings.apiKeys.cappedByRole": "You can grant at most the permissions of your own role.",
 
   "settings.connectedApps.title": "Connected apps",
-  "settings.connectedApps.intro": "AI assistants and other apps connected through MCP.",
+  "settings.connectedApps.intro": "Connected via MCP.",
   "settings.connectedApps.member": "Connected by {name}",
   "settings.connectedApps.revokeTitle": "Disconnect {name}?",
   "settings.connectedApps.revokeBody": "The app loses access immediately.",

@@ -159,8 +159,6 @@ export const settings = {
   "settings.dangerZone.export": "Exportovat všechna data",
 
   "settings.apiKeys.title": "API klíče",
-  "settings.apiKeys.intro":
-    "API klíče umožňují skriptům a integracím jednat vaším jménem v rozsahu zvolených oprávnění.",
   "settings.apiKeys.create": "Vytvořit API klíč",
   "settings.apiKeys.name": "Název klíče",
   "settings.apiKeys.expiry": "Platnost",
@@ -175,7 +173,7 @@ export const settings = {
   "settings.apiKeys.cappedByRole": "Můžete udělit nejvýše oprávnění své vlastní role.",
 
   "settings.connectedApps.title": "Připojené aplikace",
-  "settings.connectedApps.intro": "AI asistenti a další aplikace připojené přes MCP.",
+  "settings.connectedApps.intro": "Připojeno přes MCP.",
   "settings.connectedApps.member": "Připojil(a) {name}",
   "settings.connectedApps.revokeTitle": "Odpojit {name}?",
   "settings.connectedApps.revokeBody": "Aplikace okamžitě ztratí přístup.",

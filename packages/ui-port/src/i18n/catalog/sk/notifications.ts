@@ -79,8 +79,6 @@ export const notifications = {
   "notifications.systemNotice.label": "Prevádzkové oznámenie",
 
   "account.notifications.title": "Oznámenia",
-  "account.notifications.intro":
-    "Vyberte, ako vás Kvitbit informuje o udalostiach vo vašich pracovných priestoroch.",
   "account.notifications.channel.email": "E-mail",
   "account.notifications.channel.in_app": "V aplikácii",
   "account.notifications.mandatory": "Vždy zapnuté",
@@ -111,7 +109,6 @@ export const notifications = {
   "account.pushDevices.openSettings": "Otvoriť nastavenia Androidu",
   "account.pushDevices.unsupported": "Na tomto zariadení nemožno zapnúť push oznámenia.",
   "account.pushDevices.enrollFailed": "Push oznámenia sa nepodarilo zapnúť. Skúste to znova.",
-  "account.pushDevices.intro": "Telefóny a prehliadače, ktoré dostávajú push oznámenia.",
   "account.pushDevices.empty": "Push oznámenia zatiaľ nedostáva žiadne zariadenie.",
   "account.pushDevices.lastSeen": "Naposledy aktívne {date}",
   "account.pushDevices.test": "Odoslať skúšobný push",
@@ -123,8 +120,7 @@ export const notifications = {
   "account.pushDevices.platform.web_push": "Prehliadač",
   "account.notifications.channel.webhook": "Webhook",
   "account.notifications.digest.title": "Súhrnné e-maily",
-  "account.notifications.digest.intro":
-    "Ako často sa jednotlivé upozornenia posielajú e-mailom. Kritické upozornenia prídu vždy hneď.",
+  "account.notifications.digest.intro": "Kritické upozornenia prídu vždy hneď.",
   "account.notifications.digest.instant": "Okamžite",
   "account.notifications.digest.daily": "Denný súhrn",
   "account.notifications.digest.weekly": "Týždenný súhrn",
@@ -139,13 +135,11 @@ export const notifications = {
   "account.notifications.quietHours.off": "Tiché hodiny sú vypnuté",
   "account.notifications.quietHours.invalid": "Zadajte čas vo formáte HH:MM.",
   "workspace.notifications.title": "Upozornenia v tomto priestore",
-  "workspace.notifications.intro": "Zmeňte nastavenia upozornení z účtu iba pre tento priestor.",
   "workspace.notifications.inherited": "Podľa účtu",
   "workspace.notifications.overridden": "Vlastné pre tento priestor",
   "workspace.notifications.reset": "Použiť nastavenia účtu",
   "workspace.notifications.saved": "Upozornenia priestoru boli uložené.",
   "workspace.webhooks.title": "Webhooky",
-  "workspace.webhooks.intro": "Posielajte podpísané udalosti upozornení na vlastnú HTTPS adresu.",
   "workspace.webhooks.empty": "Zatiaľ žiadne webhooky.",
   "workspace.webhooks.add": "Pridať webhook",
   "workspace.webhooks.name": "Názov",
@@ -175,8 +169,7 @@ export const notifications = {
   "workspace.webhooks.error.topics": "Vyberte aspoň jednu udalosť.",
   "workspace.webhooks.rotate.action": "Obmeniť kľúč",
   "workspace.webhooks.rotate.title": "Obmeniť podpisový kľúč",
-  "workspace.webhooks.rotate.intro":
-    "Vygenerujte nový podpisový kľúč. Počas prechodného obdobia podpisujú doručenia oba kľúče.",
+  "workspace.webhooks.rotate.intro": "Počas prechodného obdobia podpisujú doručenia oba kľúče.",
   "workspace.webhooks.rotate.gracePeriod": "Prechodné obdobie",
   "workspace.webhooks.rotate.graceImmediate": "Okamžité prepnutie (bez prechodného obdobia)",
   "workspace.webhooks.rotate.grace1h": "1 hodina",
@@ -192,7 +185,7 @@ export const notifications = {
   "workspace.webhooks.rotation.expired":
     "Platnosť predchádzajúceho podpisového kľúča bola ukončená.",
   "workspace.webhooks.deliveries.title": "História doručení",
-  "workspace.webhooks.deliveries.intro": "Nedávne pokusy o doručenie za posledných 30 dní.",
+  "workspace.webhooks.deliveries.intro": "Posledných 30 dní",
   "workspace.webhooks.deliveries.empty": "Zatiaľ žiadne zaznamenané doručenia.",
   "workspace.webhooks.deliveries.show": "Zobraziť doručenia",
   "workspace.webhooks.deliveries.hide": "Skryť doručenia",
@@ -209,8 +202,7 @@ export const notifications = {
   "workspace.webhooks.deliveries.redeliveredBadge": "Znova doručené",
 
   "account.webhooks.title": "Osobné webhooky",
-  "account.webhooks.intro":
-    "Prijímajte svoje upozornenia na osobnú HTTPS adresu naprieč všetkými alebo vybranými pracovnými priestormi. Platia tiché hodiny aj vaše nastavenia oznámení.",
+  "account.webhooks.intro": "Platia tiché hodiny aj vaše nastavenia oznámení.",
   "account.webhooks.empty": "Zatiaľ žiadne osobné webhooky.",
   "account.webhooks.add": "Pridať osobný webhook",
   "account.webhooks.create": "Vytvoriť osobný webhook",
@@ -231,5 +223,5 @@ export const notifications = {
   "account.webhooks.workspaces.none": "Nevybraný žiadny priestor",
   "account.webhooks.error.workspaces":
     "Vyberte aspoň jeden pracovný priestor, alebo prepnite na všetky priestory.",
-  "account.webhooks.deliveries.intro": "Nedávne pokusy o doručenie za posledných 90 dní.",
+  "account.webhooks.deliveries.intro": "Posledných 90 dní",
 } as const satisfies LocaleSection<"sk", typeof en>;

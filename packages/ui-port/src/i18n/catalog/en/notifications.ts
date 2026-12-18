@@ -74,7 +74,6 @@ export const notifications = {
   "notifications.systemNotice.label": "Service notice",
 
   "account.notifications.title": "Notifications",
-  "account.notifications.intro": "Choose how Kvitbit tells you about events in your workspaces.",
   "account.notifications.channel.email": "Email",
   "account.notifications.channel.in_app": "In app",
   "account.notifications.mandatory": "Always on",
@@ -105,7 +104,6 @@ export const notifications = {
   "account.pushDevices.openSettings": "Open Android settings",
   "account.pushDevices.unsupported": "Push enrollment is unavailable on this device.",
   "account.pushDevices.enrollFailed": "Push could not be enabled. Try again.",
-  "account.pushDevices.intro": "Phones and browsers that receive push notifications.",
   "account.pushDevices.empty": "No devices receive push notifications yet.",
   "account.pushDevices.lastSeen": "Last seen {date}",
   "account.pushDevices.test": "Send test push",
@@ -117,8 +115,7 @@ export const notifications = {
   "account.pushDevices.platform.web_push": "Browser",
   "account.notifications.channel.webhook": "Webhook",
   "account.notifications.digest.title": "Email digest",
-  "account.notifications.digest.intro":
-    "How often each email alert is sent. Critical alerts always arrive at once.",
+  "account.notifications.digest.intro": "Critical alerts always arrive at once.",
   "account.notifications.digest.instant": "Instantly",
   "account.notifications.digest.daily": "Daily digest",
   "account.notifications.digest.weekly": "Weekly digest",
@@ -133,14 +130,11 @@ export const notifications = {
   "account.notifications.quietHours.off": "Quiet hours are off",
   "account.notifications.quietHours.invalid": "Enter the time as HH:MM.",
   "workspace.notifications.title": "Notifications in this workspace",
-  "workspace.notifications.intro":
-    "Override your account notification settings for this workspace only.",
   "workspace.notifications.inherited": "Account default",
   "workspace.notifications.overridden": "Custom for this workspace",
   "workspace.notifications.reset": "Use account default",
   "workspace.notifications.saved": "Workspace notification settings saved.",
   "workspace.webhooks.title": "Webhooks",
-  "workspace.webhooks.intro": "Send signed alert events to your own HTTPS endpoint.",
   "workspace.webhooks.empty": "No webhooks yet.",
   "workspace.webhooks.add": "Add webhook",
   "workspace.webhooks.name": "Name",
@@ -169,8 +163,7 @@ export const notifications = {
   "workspace.webhooks.error.topics": "Choose at least one event.",
   "workspace.webhooks.rotate.action": "Rotate secret",
   "workspace.webhooks.rotate.title": "Rotate signing secret",
-  "workspace.webhooks.rotate.intro":
-    "Generate a new signing secret. Both secrets sign deliveries during the grace window.",
+  "workspace.webhooks.rotate.intro": "Both secrets sign deliveries during the grace window.",
   "workspace.webhooks.rotate.gracePeriod": "Grace window",
   "workspace.webhooks.rotate.graceImmediate": "Immediate cutover (no grace window)",
   "workspace.webhooks.rotate.grace1h": "1 hour",
@@ -185,7 +178,7 @@ export const notifications = {
     "Expire the previous signing secret for {name} immediately? Receivers still verifying with the old secret will reject deliveries.",
   "workspace.webhooks.rotation.expired": "Previous signing secret expired.",
   "workspace.webhooks.deliveries.title": "Delivery log",
-  "workspace.webhooks.deliveries.intro": "Recent delivery attempts from the last 30 days.",
+  "workspace.webhooks.deliveries.intro": "Last 30 days",
   "workspace.webhooks.deliveries.empty": "No deliveries recorded yet.",
   "workspace.webhooks.deliveries.show": "View deliveries",
   "workspace.webhooks.deliveries.hide": "Hide deliveries",
@@ -202,8 +195,7 @@ export const notifications = {
   "workspace.webhooks.deliveries.redeliveredBadge": "Redelivered",
 
   "account.webhooks.title": "Personal webhooks",
-  "account.webhooks.intro":
-    "Receive your own alerts at a personal HTTPS endpoint across all or selected workspaces. Quiet hours and your notification preferences apply.",
+  "account.webhooks.intro": "Quiet hours and your notification preferences apply.",
   "account.webhooks.empty": "No personal webhooks yet.",
   "account.webhooks.add": "Add personal webhook",
   "account.webhooks.create": "Create personal webhook",
@@ -222,5 +214,5 @@ export const notifications = {
   "account.webhooks.workspaces.none": "No workspaces selected",
   "account.webhooks.error.workspaces":
     "Choose at least one workspace, or switch to all workspaces.",
-  "account.webhooks.deliveries.intro": "Recent delivery attempts from the last 90 days.",
+  "account.webhooks.deliveries.intro": "Last 90 days",
 } as const satisfies EnSection;

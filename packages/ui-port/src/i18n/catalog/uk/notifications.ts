@@ -79,8 +79,6 @@ export const notifications = {
   "notifications.systemNotice.label": "Службове повідомлення",
 
   "account.notifications.title": "Сповіщення",
-  "account.notifications.intro":
-    "Виберіть, як Kvitbit повідомлятиме вас про події у ваших робочих просторах.",
   "account.notifications.channel.email": "Електронна пошта",
   "account.notifications.channel.in_app": "У застосунку",
   "account.notifications.mandatory": "Завжди ввімкнено",
@@ -111,7 +109,6 @@ export const notifications = {
   "account.pushDevices.openSettings": "Відкрити налаштування Android",
   "account.pushDevices.unsupported": "На цьому пристрої не можна ввімкнути push-сповіщення.",
   "account.pushDevices.enrollFailed": "Не вдалося ввімкнути push-сповіщення. Спробуйте ще раз.",
-  "account.pushDevices.intro": "Телефони та браузери, які отримують push-сповіщення.",
   "account.pushDevices.empty": "Жоден пристрій ще не отримує push-сповіщень.",
   "account.pushDevices.lastSeen": "Остання активність: {date}",
   "account.pushDevices.test": "Надіслати тестове push-сповіщення",
@@ -123,8 +120,7 @@ export const notifications = {
   "account.pushDevices.platform.web_push": "Браузер",
   "account.notifications.channel.webhook": "Вебхук",
   "account.notifications.digest.title": "Підсумки електронною поштою",
-  "account.notifications.digest.intro":
-    "Як часто надсилати кожне сповіщення електронною поштою. Критичні сповіщення завжди надходять одразу.",
+  "account.notifications.digest.intro": "Критичні сповіщення завжди надходять одразу.",
   "account.notifications.digest.instant": "Одразу",
   "account.notifications.digest.daily": "Щоденний підсумок",
   "account.notifications.digest.weekly": "Щотижневий підсумок",
@@ -139,14 +135,11 @@ export const notifications = {
   "account.notifications.quietHours.off": "Тихі години вимкнено",
   "account.notifications.quietHours.invalid": "Введіть час у форматі ГГ:ХХ.",
   "workspace.notifications.title": "Сповіщення в цьому робочому просторі",
-  "workspace.notifications.intro":
-    "Змініть налаштування сповіщень облікового запису лише для цього робочого простору.",
   "workspace.notifications.inherited": "Як в обліковому записі",
   "workspace.notifications.overridden": "Власні для цього робочого простору",
   "workspace.notifications.reset": "Використовувати налаштування облікового запису",
   "workspace.notifications.saved": "Налаштування сповіщень робочого простору збережено.",
   "workspace.webhooks.title": "Вебхуки",
-  "workspace.webhooks.intro": "Надсилайте підписані події сповіщень на власну HTTPS-адресу.",
   "workspace.webhooks.empty": "Вебхуків ще немає.",
   "workspace.webhooks.add": "Додати вебхук",
   "workspace.webhooks.name": "Назва",
@@ -177,7 +170,7 @@ export const notifications = {
   "workspace.webhooks.rotate.action": "Оновити секрет",
   "workspace.webhooks.rotate.title": "Оновити секрет для підпису",
   "workspace.webhooks.rotate.intro":
-    "Згенеруйте новий секрет для підпису. Протягом перехідного періоду доставки підписуються обома секретами.",
+    "Протягом перехідного періоду доставки підписуються обома секретами.",
   "workspace.webhooks.rotate.gracePeriod": "Перехідний період",
   "workspace.webhooks.rotate.graceImmediate": "Миттєвий перехід (без перехідного періоду)",
   "workspace.webhooks.rotate.grace1h": "1 година",
@@ -192,7 +185,7 @@ export const notifications = {
     "Негайно завершити дію попереднього секрету для підпису {name}? Отримувачі, які перевіряють старим секретом, відхилятимуть доставки.",
   "workspace.webhooks.rotation.expired": "Дію попереднього секрету для підпису завершено.",
   "workspace.webhooks.deliveries.title": "Журнал доставок",
-  "workspace.webhooks.deliveries.intro": "Останні спроби доставки за минулі 30 днів.",
+  "workspace.webhooks.deliveries.intro": "Останні 30 днів",
   "workspace.webhooks.deliveries.empty": "Записаних доставок ще немає.",
   "workspace.webhooks.deliveries.show": "Показати доставки",
   "workspace.webhooks.deliveries.hide": "Сховати доставки",
@@ -209,8 +202,7 @@ export const notifications = {
   "workspace.webhooks.deliveries.redeliveredBadge": "Надіслано повторно",
 
   "account.webhooks.title": "Особисті вебхуки",
-  "account.webhooks.intro":
-    "Отримуйте власні сповіщення на особисту HTTPS-адресу з усіх або вибраних робочих просторів. Діють тихі години та ваші налаштування сповіщень.",
+  "account.webhooks.intro": "Діють тихі години та ваші налаштування сповіщень.",
   "account.webhooks.empty": "Особистих вебхуків ще немає.",
   "account.webhooks.add": "Додати особистий вебхук",
   "account.webhooks.create": "Створити особистий вебхук",
@@ -231,5 +223,5 @@ export const notifications = {
   "account.webhooks.workspaces.none": "Не вибрано жодного простору",
   "account.webhooks.error.workspaces":
     "Виберіть принаймні один робочий простір або перемкніть на всі простори.",
-  "account.webhooks.deliveries.intro": "Останні спроби доставки за минулі 90 днів.",
+  "account.webhooks.deliveries.intro": "Останні 90 днів",
 } as const satisfies LocaleSection<"uk", typeof en>;

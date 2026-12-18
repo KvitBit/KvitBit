@@ -1936,7 +1936,6 @@ const viewApiKeyList = (
           : []),
       ]}
     />
-    <p class={ui.muted}>{t.t("settings.apiKeys.intro")}</p>
     {isInitialRead(model.apiKeys)
       ? [
           <SkeletonTable

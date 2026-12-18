@@ -80,9 +80,6 @@ export function NotificationPreferencesView(props: {
   const business = Arr.filter(props.rows, (row) => !topicDefaultEnabled(row.topic));
   return (
     <>
-      <Text variant="bodyMedium" color="onSurfaceVariant">
-        {t("account.notifications.intro")}
-      </Text>
       {props.error !== null && <Banner tone="error" text={text(describeError(props.error).text)} />}
       <PreferenceGroup
         title={t("account.notifications.group.operational")}

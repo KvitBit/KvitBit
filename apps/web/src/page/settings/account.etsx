@@ -2972,7 +2972,6 @@ const viewSessions = (model: Model, ctx: PageContext, send: Send<Message>): Mark
           />,
         ]}
       />
-      <p class={ui.muted}>{sCopy(ctx.locale, "account.sessions.subtitle")}</p>
       {viewSessionRows(model, ctx, send, t, rows)}
     </Card>
   );
@@ -3156,7 +3155,6 @@ const viewPushDevices = (model: Model, ctx: PageContext, send: Send<Message>): M
   return (
     <Card>
       <CardTitle title={t.t("account.pushDevices.title")} />
-      <p class={ui.muted}>{t.t("account.pushDevices.intro")}</p>
       {body}
       {viewPushEnroll(model, ctx, send)}
     </Card>
@@ -3322,7 +3320,6 @@ const viewNotifications = (model: Model, ctx: PageContext, send: Send<Message>):
     <div class={ui.stack}>
       <Card>
         <CardTitle title={t.t("account.notifications.title")} />
-        <p class={ui.muted}>{t.t("account.notifications.intro")}</p>
         {body}
       </Card>
       {(prefs._tag === "Loaded" || prefs._tag === "Refreshing") && [

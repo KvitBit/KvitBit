@@ -81,8 +81,6 @@ export const notifications = {
   "notifications.systemNotice.label": "Komunikat serwisowy",
 
   "account.notifications.title": "Powiadomienia",
-  "account.notifications.intro":
-    "Wybierz, jak Kvitbit ma Cię informować o zdarzeniach w Twoich przestrzeniach roboczych.",
   "account.notifications.channel.email": "E-mail",
   "account.notifications.channel.in_app": "W aplikacji",
   "account.notifications.mandatory": "Zawsze włączone",
@@ -114,7 +112,6 @@ export const notifications = {
   "account.pushDevices.openSettings": "Otwórz ustawienia Androida",
   "account.pushDevices.unsupported": "Na tym urządzeniu nie można włączyć powiadomień push.",
   "account.pushDevices.enrollFailed": "Nie udało się włączyć powiadomień push. Spróbuj ponownie.",
-  "account.pushDevices.intro": "Telefony i przeglądarki, które otrzymują powiadomienia push.",
   "account.pushDevices.empty": "Żadne urządzenie nie otrzymuje jeszcze powiadomień push.",
   "account.pushDevices.lastSeen": "Ostatnio aktywne {date}",
   "account.pushDevices.test": "Wyślij testowe powiadomienie push",
@@ -126,8 +123,7 @@ export const notifications = {
   "account.pushDevices.platform.web_push": "Przeglądarka",
   "account.notifications.channel.webhook": "Webhook",
   "account.notifications.digest.title": "Podsumowanie e-mailowe",
-  "account.notifications.digest.intro":
-    "Jak często wysyłać każde powiadomienie e-mailem. Powiadomienia krytyczne zawsze przychodzą od razu.",
+  "account.notifications.digest.intro": "Powiadomienia krytyczne zawsze przychodzą od razu.",
   "account.notifications.digest.instant": "Natychmiast",
   "account.notifications.digest.daily": "Podsumowanie dzienne",
   "account.notifications.digest.weekly": "Podsumowanie tygodniowe",
@@ -144,14 +140,11 @@ export const notifications = {
   "account.notifications.quietHours.off": "Godziny ciszy są wyłączone",
   "account.notifications.quietHours.invalid": "Podaj godzinę w formacie HH:MM.",
   "workspace.notifications.title": "Powiadomienia w tej przestrzeni",
-  "workspace.notifications.intro":
-    "Zastąp ustawienia powiadomień z konta tylko dla tej przestrzeni roboczej.",
   "workspace.notifications.inherited": "Domyślne z konta",
   "workspace.notifications.overridden": "Własne dla tej przestrzeni",
   "workspace.notifications.reset": "Użyj ustawień z konta",
   "workspace.notifications.saved": "Zapisano ustawienia powiadomień przestrzeni.",
   "workspace.webhooks.title": "Webhooki",
-  "workspace.webhooks.intro": "Wysyłaj podpisane zdarzenia powiadomień na własny adres HTTPS.",
   "workspace.webhooks.empty": "Brak webhooków.",
   "workspace.webhooks.add": "Dodaj webhook",
   "workspace.webhooks.name": "Nazwa",
@@ -183,7 +176,7 @@ export const notifications = {
   "workspace.webhooks.rotate.action": "Zrotuj sekret",
   "workspace.webhooks.rotate.title": "Zrotuj sekret podpisu",
   "workspace.webhooks.rotate.intro":
-    "Wygeneruj nowy sekret podpisu. W okresie przejściowym doręczenia są podpisywane obydwoma sekretami.",
+    "W okresie przejściowym doręczenia są podpisywane obydwoma sekretami.",
   "workspace.webhooks.rotate.gracePeriod": "Okres przejściowy",
   "workspace.webhooks.rotate.graceImmediate": "Natychmiastowa zmiana (bez okresu przejściowego)",
   "workspace.webhooks.rotate.grace1h": "1 godzina",
@@ -198,7 +191,7 @@ export const notifications = {
     "Natychmiast unieważnić poprzedni sekret podpisu dla {name}? Odbiorcy weryfikujący starym sekretem zaczną odrzucać doręczenia.",
   "workspace.webhooks.rotation.expired": "Poprzedni sekret podpisu został unieważniony.",
   "workspace.webhooks.deliveries.title": "Historia doręczeń",
-  "workspace.webhooks.deliveries.intro": "Ostatnie próby doręczenia z ostatnich 30 dni.",
+  "workspace.webhooks.deliveries.intro": "Ostatnie 30 dni",
   "workspace.webhooks.deliveries.empty": "Brak zarejestrowanych doręczeń.",
   "workspace.webhooks.deliveries.show": "Pokaż doręczenia",
   "workspace.webhooks.deliveries.hide": "Ukryj doręczenia",
@@ -215,8 +208,7 @@ export const notifications = {
   "workspace.webhooks.deliveries.redeliveredBadge": "Wysłano ponownie",
 
   "account.webhooks.title": "Osobiste webhooki",
-  "account.webhooks.intro":
-    "Odbieraj własne powiadomienia pod osobistym adresem HTTPS ze wszystkich lub wybranych przestrzeni roboczych. Obowiązują godziny ciszy oraz Twoje ustawienia powiadomień.",
+  "account.webhooks.intro": "Obowiązują godziny ciszy oraz Twoje ustawienia powiadomień.",
   "account.webhooks.empty": "Brak osobistych webhooków.",
   "account.webhooks.add": "Dodaj osobisty webhook",
   "account.webhooks.create": "Utwórz osobisty webhook",
@@ -237,5 +229,5 @@ export const notifications = {
   "account.webhooks.workspaces.none": "Nie wybrano przestrzeni",
   "account.webhooks.error.workspaces":
     "Wybierz co najmniej jedną przestrzeń roboczą albo przełącz na wszystkie przestrzenie.",
-  "account.webhooks.deliveries.intro": "Ostatnie próby doręczenia z ostatnich 90 dni.",
+  "account.webhooks.deliveries.intro": "Ostatnie 90 dni",
 } as const satisfies LocaleSection<"pl", typeof en>;

@@ -193,9 +193,6 @@ export function WebhooksView(props: WebhooksViewProps) {
   const { t, text } = useI18n();
   return (
     <Section title={t("workspace.webhooks.title")}>
-      <Text variant="bodyMedium" color="onSurfaceVariant">
-        {t("workspace.webhooks.intro")}
-      </Text>
       {props.error !== null && <Banner tone="error" text={text(describeError(props.error).text)} />}
       {props.secret !== null && (
         <SecretCard

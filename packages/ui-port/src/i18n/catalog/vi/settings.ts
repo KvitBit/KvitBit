@@ -154,8 +154,6 @@ export const settings = {
   "settings.dangerZone.export": "Xuất toàn bộ dữ liệu",
 
   "settings.apiKeys.title": "Khóa API",
-  "settings.apiKeys.intro":
-    "Khóa API cho phép script và tích hợp thao tác thay bạn, trong giới hạn quyền bạn chọn.",
   "settings.apiKeys.create": "Tạo khóa API",
   "settings.apiKeys.name": "Tên khóa",
   "settings.apiKeys.expiry": "Hết hạn",
@@ -170,7 +168,7 @@ export const settings = {
   "settings.apiKeys.cappedByRole": "Bạn chỉ có thể cấp tối đa các quyền của vai trò mình.",
 
   "settings.connectedApps.title": "Ứng dụng đã kết nối",
-  "settings.connectedApps.intro": "Trợ lý AI và các ứng dụng khác được kết nối qua MCP.",
+  "settings.connectedApps.intro": "Kết nối qua MCP.",
   "settings.connectedApps.member": "Được kết nối bởi {name}",
   "settings.connectedApps.revokeTitle": "Ngắt kết nối {name}?",
   "settings.connectedApps.revokeBody": "Ứng dụng sẽ mất quyền truy cập ngay lập tức.",
