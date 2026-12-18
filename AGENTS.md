@@ -19,6 +19,7 @@ Before you change a file below, read the skill it maps to; after the change, run
 | `infra/alchemy/src/release/{ledger,orchestrator}.ts`, `scripts/release/{backend-relevant-diff,mobile-production-source}.sh`, `formal/release/**` | `verify-release-rollback` |
 | `packages/ui-port/src/local/{outbox,cache,memory}.ts`, `packages/ui-port/src/local/engine/{drain,writes,intents,context,sync,backfill,revoke,session,layer,reads,lookups}.ts`, `packages/ui-port/test/local/support.ts`, `formal/local-outbox/**` | `verify-local-outbox` |
 | `apps/server/src/http/groups/cliAuth.ts`, `packages/adapters/src/sql/transaction.ts`, `packages/api-contract/src/cliAuth.ts`, `packages/api-contract/src/groups/cliAuth.ts`, `apps/server/test/http/harness.ts`, `packages/cli/src/{keyring,settings}.ts`, `packages/cli/src/commands/{login,config}.ts`, `formal/cli-auth/**` | `verify-cli-auth` |
+| `apps/server/src/mcp/{routes,transport,resources,sessions,sse}.ts`, `packages/core/src/modules/notifications/{webhooks,webhooks-live,webhook-steps,personal-webhooks,personal-webhooks-live}.ts`, `packages/adapters/src/webhook/**`, `formal/mcp-webhooks/**` | `verify-mcp-webhooks` |
 
 A path in several rows needs every listed skill. `formal/manifest.json` is the exact coverage (covered files with sha256, guarded symbols); when it and this table disagree, the manifest wins.
 
