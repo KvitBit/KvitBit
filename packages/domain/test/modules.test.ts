@@ -120,6 +120,7 @@ describe("WEBHOOK_TOPIC_EVENTS", () => {
       "carddav.server_damaged": "CarddavServerDamaged",
       "bank_payment.matched": "BankPaymentMatched",
       "bank_payment.unmatched": "BankPaymentUnmatched",
+      "bank_mail_feed.failed": "BankMailFeedFailed",
     } as const;
 
     const topics = Rec.keys(expectedIds);
