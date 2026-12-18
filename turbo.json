@@ -306,7 +306,6 @@
         "packages/core/src/modules/numbering/service.ts",
         "packages/core/src/modules/payments/service.ts",
         "packages/core/src/modules/recurring/issuance.ts",
-        "packages/core/src/modules/recurring/links.ts",
         "packages/core/src/modules/recurring/repo.ts",
         "packages/core/src/modules/recurring/sweep.ts",
         "packages/core/src/modules/recurring/wakeups.ts",

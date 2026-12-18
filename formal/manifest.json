@@ -299,7 +299,7 @@
         },
         {
           "path": "packages/core/src/modules/documents/lifecycle.ts",
-          "sha256": "c9c4bdc37d55b92db88ed60d683f02cded3977ae9adab7869060dadc5983bab2"
+          "sha256": "06d4fbc7fb359024730e95f4184c739ddbe8348c8847c449147c1108dee7e633"
         },
         {
           "path": "packages/core/src/modules/documents/final.ts",
@@ -327,7 +327,7 @@
         },
         {
           "path": "packages/core/src/modules/documents/service.ts",
-          "sha256": "dae5bbb4a9f9f3ee35386be332a3e29e44d5e4571275c9575db5e6e21be59f10"
+          "sha256": "933cb216d52a2e1bfa1e0f0cd9b4b3ee717806434f45fd3cd5512158404d8c7e"
         },
         {
           "path": "packages/core/src/modules/documents/compose.ts",
@@ -458,7 +458,7 @@
         },
         {
           "path": "packages/core/src/modules/documents/lifecycle.ts",
-          "sha256": "c9c4bdc37d55b92db88ed60d683f02cded3977ae9adab7869060dadc5983bab2"
+          "sha256": "06d4fbc7fb359024730e95f4184c739ddbe8348c8847c449147c1108dee7e633"
         },
         {
           "path": "packages/core/src/modules/documents/final.ts",
@@ -486,7 +486,7 @@
         },
         {
           "path": "packages/core/src/modules/documents/service.ts",
-          "sha256": "dae5bbb4a9f9f3ee35386be332a3e29e44d5e4571275c9575db5e6e21be59f10"
+          "sha256": "933cb216d52a2e1bfa1e0f0cd9b4b3ee717806434f45fd3cd5512158404d8c7e"
         },
         {
           "path": "packages/core/src/modules/documents/compose.ts",
@@ -1061,11 +1061,11 @@
       "coveredFiles": [
         {
           "path": "packages/core/src/modules/recurring/issuance.ts",
-          "sha256": "de095abdc2d01b1b0b58ec11f34175979f70eea3edb28e183275d6163ad7fd5d"
+          "sha256": "9917873e357dbcb94c116a0fe2e20da17ca51be7ba81ccdb54bbbc0444ed0885"
         },
         {
           "path": "packages/core/src/modules/recurring/repo.ts",
-          "sha256": "fe97cd136891b6fa2d90ba83062d449c6309a9df7860cddbfe1b697e2b3ae25d"
+          "sha256": "7fe975c14a605e8ec40856d4f4f6576a400fabc11dd4364cb93f500fbabf48f0"
         },
         {
           "path": "packages/core/src/modules/recurring/sweep.ts",
@@ -1101,15 +1101,11 @@
         },
         {
           "path": "packages/core/src/modules/documents/record.ts",
-          "sha256": "f2fc8eac748a1ab499d9ed93cf4939d53710a71b154d426706d9674009f3e672"
-        },
-        {
-          "path": "packages/core/src/modules/recurring/links.ts",
-          "sha256": "6f079edf228e0618cdaf158a5e18c60430bc1b7e0b99abeecc1a0dc88c107529"
+          "sha256": "8acd492f140243f592f5db8bf5ec52ccf26737edcc1defcfff4b81ef1578f56e"
         },
         {
           "path": "packages/core/src/modules/documents/deliveries/record.ts",
-          "sha256": "450069320cbc6a7958139fcaff0a0a082bf9007f9b98278461db967117ea8710"
+          "sha256": "5c9b61e497bac235f258f815bdaeba979a5a3b4a14c524b09ed759221de1b8ee"
         },
         {
           "path": "formal/outbox/OutboxRecurring.tla",
@@ -1184,7 +1180,6 @@
         "deliver",
         "CoreStore.transaction",
         "CoreStore.afterCommit",
-        "RecurringDocumentLink.link",
         "documents(schedule_id, occurrence) unique key",
         "reconcileStaleDeliveries",
         "DeliveriesRepo.findStaleQueuedOrSending",
@@ -1220,11 +1215,11 @@
       "coveredFiles": [
         {
           "path": "packages/core/src/modules/recurring/issuance.ts",
-          "sha256": "de095abdc2d01b1b0b58ec11f34175979f70eea3edb28e183275d6163ad7fd5d"
+          "sha256": "9917873e357dbcb94c116a0fe2e20da17ca51be7ba81ccdb54bbbc0444ed0885"
         },
         {
           "path": "packages/core/src/modules/recurring/repo.ts",
-          "sha256": "fe97cd136891b6fa2d90ba83062d449c6309a9df7860cddbfe1b697e2b3ae25d"
+          "sha256": "7fe975c14a605e8ec40856d4f4f6576a400fabc11dd4364cb93f500fbabf48f0"
         },
         {
           "path": "packages/core/src/modules/recurring/sweep.ts",
@@ -1260,15 +1255,11 @@
         },
         {
           "path": "packages/core/src/modules/documents/record.ts",
-          "sha256": "f2fc8eac748a1ab499d9ed93cf4939d53710a71b154d426706d9674009f3e672"
-        },
-        {
-          "path": "packages/core/src/modules/recurring/links.ts",
-          "sha256": "6f079edf228e0618cdaf158a5e18c60430bc1b7e0b99abeecc1a0dc88c107529"
+          "sha256": "8acd492f140243f592f5db8bf5ec52ccf26737edcc1defcfff4b81ef1578f56e"
         },
         {
           "path": "packages/core/src/modules/documents/deliveries/record.ts",
-          "sha256": "450069320cbc6a7958139fcaff0a0a082bf9007f9b98278461db967117ea8710"
+          "sha256": "5c9b61e497bac235f258f815bdaeba979a5a3b4a14c524b09ed759221de1b8ee"
         },
         {
           "path": "formal/outbox/outbox.replay.test.ts",
@@ -1291,7 +1282,6 @@
         "deliver",
         "CoreStore.transaction",
         "CoreStore.afterCommit",
-        "RecurringDocumentLink.link",
         "documents(schedule_id, occurrence) unique key",
         "reconcileStaleDeliveries",
         "DeliveriesRepo.findStaleQueuedOrSending",
@@ -1400,7 +1390,7 @@
         },
         {
           "path": "packages/core/src/modules/notifications/steps.ts",
-          "sha256": "ee922d4debcac7b7eadec93861aff3ce2c994635b039934af468b1537baa3b36"
+          "sha256": "61678ce057011afbc5a980646209367417cd324dea5837a2b37cf0201d2af54f"
         },
         {
           "path": "packages/core/src/modules/notifications/jobs.ts",
@@ -1408,11 +1398,11 @@
         },
         {
           "path": "packages/core/src/modules/notifications/repo.ts",
-          "sha256": "4771b2b8cd9ef79364dd89e2b73a973d127e7a2873ad86e505a29ab73a935474"
+          "sha256": "70eaa2b0faf053b25b5b493c1f123ce232abd335dbc02659050a62e0304c8c0e"
         },
         {
           "path": "packages/core/src/modules/notifications/topics.ts",
-          "sha256": "002871fef3ccb4b2d9ede6a06d9a86be1d3d692602cf9f0653cd2dcc7c1c489e"
+          "sha256": "028045f0a89d6f40f83d972b17efef11b63341f5ec417136843916df3c55f43e"
         },
         {
           "path": "packages/core/src/store/memory.ts",
@@ -1537,7 +1527,7 @@
         },
         {
           "path": "packages/core/src/modules/notifications/steps.ts",
-          "sha256": "ee922d4debcac7b7eadec93861aff3ce2c994635b039934af468b1537baa3b36"
+          "sha256": "61678ce057011afbc5a980646209367417cd324dea5837a2b37cf0201d2af54f"
         },
         {
           "path": "packages/core/src/modules/notifications/jobs.ts",
@@ -1545,11 +1535,11 @@
         },
         {
           "path": "packages/core/src/modules/notifications/repo.ts",
-          "sha256": "4771b2b8cd9ef79364dd89e2b73a973d127e7a2873ad86e505a29ab73a935474"
+          "sha256": "70eaa2b0faf053b25b5b493c1f123ce232abd335dbc02659050a62e0304c8c0e"
         },
         {
           "path": "packages/core/src/modules/notifications/topics.ts",
-          "sha256": "002871fef3ccb4b2d9ede6a06d9a86be1d3d692602cf9f0653cd2dcc7c1c489e"
+          "sha256": "028045f0a89d6f40f83d972b17efef11b63341f5ec417136843916df3c55f43e"
         },
         {
           "path": "packages/core/src/store/memory.ts",
@@ -1633,7 +1623,7 @@
         },
         {
           "path": "packages/core/src/modules/notifications/steps.ts",
-          "sha256": "ee922d4debcac7b7eadec93861aff3ce2c994635b039934af468b1537baa3b36"
+          "sha256": "61678ce057011afbc5a980646209367417cd324dea5837a2b37cf0201d2af54f"
         },
         {
           "path": "packages/core/src/modules/notifications/jobs.ts",
@@ -1641,11 +1631,11 @@
         },
         {
           "path": "packages/core/src/modules/notifications/repo.ts",
-          "sha256": "4771b2b8cd9ef79364dd89e2b73a973d127e7a2873ad86e505a29ab73a935474"
+          "sha256": "70eaa2b0faf053b25b5b493c1f123ce232abd335dbc02659050a62e0304c8c0e"
         },
         {
           "path": "packages/core/src/modules/notifications/topics.ts",
-          "sha256": "002871fef3ccb4b2d9ede6a06d9a86be1d3d692602cf9f0653cd2dcc7c1c489e"
+          "sha256": "028045f0a89d6f40f83d972b17efef11b63341f5ec417136843916df3c55f43e"
         },
         {
           "path": "packages/core/src/store/memory.ts",
@@ -1661,7 +1651,7 @@
         },
         {
           "path": "formal/outbox/alerts.replay.test.ts",
-          "sha256": "7b47c05c1f73aed5753d2b6d0425c82a3edaa4d6459ac3f5ca1dc2ec79a7da65"
+          "sha256": "9bed42104d9fa3eb275719b4501ab8f33c769b52a0c3d3402abb7841fae3af05"
         }
       ],
       "guardedSymbols": [
@@ -1783,15 +1773,15 @@
         },
         {
           "path": "packages/core/src/modules/documents/lifecycle.ts",
-          "sha256": "c9c4bdc37d55b92db88ed60d683f02cded3977ae9adab7869060dadc5983bab2"
+          "sha256": "06d4fbc7fb359024730e95f4184c739ddbe8348c8847c449147c1108dee7e633"
         },
         {
           "path": "packages/core/src/modules/documents/service.ts",
-          "sha256": "dae5bbb4a9f9f3ee35386be332a3e29e44d5e4571275c9575db5e6e21be59f10"
+          "sha256": "933cb216d52a2e1bfa1e0f0cd9b4b3ee717806434f45fd3cd5512158404d8c7e"
         },
         {
           "path": "packages/core/src/modules/documents/record.ts",
-          "sha256": "f2fc8eac748a1ab499d9ed93cf4939d53710a71b154d426706d9674009f3e672"
+          "sha256": "8acd492f140243f592f5db8bf5ec52ccf26737edcc1defcfff4b81ef1578f56e"
         },
         {
           "path": "packages/core/src/modules/documents/support.ts",
@@ -1899,15 +1889,15 @@
         },
         {
           "path": "packages/core/src/modules/documents/lifecycle.ts",
-          "sha256": "c9c4bdc37d55b92db88ed60d683f02cded3977ae9adab7869060dadc5983bab2"
+          "sha256": "06d4fbc7fb359024730e95f4184c739ddbe8348c8847c449147c1108dee7e633"
         },
         {
           "path": "packages/core/src/modules/documents/service.ts",
-          "sha256": "dae5bbb4a9f9f3ee35386be332a3e29e44d5e4571275c9575db5e6e21be59f10"
+          "sha256": "933cb216d52a2e1bfa1e0f0cd9b4b3ee717806434f45fd3cd5512158404d8c7e"
         },
         {
           "path": "packages/core/src/modules/documents/record.ts",
-          "sha256": "f2fc8eac748a1ab499d9ed93cf4939d53710a71b154d426706d9674009f3e672"
+          "sha256": "8acd492f140243f592f5db8bf5ec52ccf26737edcc1defcfff4b81ef1578f56e"
         },
         {
           "path": "packages/core/src/modules/documents/support.ts",
@@ -2019,7 +2009,7 @@
       "coveredFiles": [
         {
           "path": "packages/core/src/shared/idempotency.ts",
-          "sha256": "faf9ab867f032d0430f63c5e2d0067d92c36f80427711c8c7d7c490a1de90ed9"
+          "sha256": "29f336726936e4d5511b805c831b6ab949a6888b8c66372ec45fc2fd47403839"
         },
         {
           "path": "packages/core/src/shared/revision.ts",
@@ -2043,7 +2033,7 @@
         },
         {
           "path": "packages/core/src/modules/contacts/live.ts",
-          "sha256": "99fa4fdb029e480d96fb08a9aaf53f402430eff21b17f68b72feae9ce5b8eb84"
+          "sha256": "d4e7b7af338ed99768d08268c7bede81c41ba100c3ef955bc93ec32f242e0411"
         },
         {
           "path": "formal/idempotency/RequestLogCas.tla",
@@ -2120,7 +2110,7 @@
       "coveredFiles": [
         {
           "path": "packages/core/src/shared/idempotency.ts",
-          "sha256": "faf9ab867f032d0430f63c5e2d0067d92c36f80427711c8c7d7c490a1de90ed9"
+          "sha256": "29f336726936e4d5511b805c831b6ab949a6888b8c66372ec45fc2fd47403839"
         },
         {
           "path": "packages/core/src/shared/requestOutcome.ts",
@@ -2140,7 +2130,7 @@
         },
         {
           "path": "packages/core/src/modules/contacts/live.ts",
-          "sha256": "99fa4fdb029e480d96fb08a9aaf53f402430eff21b17f68b72feae9ce5b8eb84"
+          "sha256": "d4e7b7af338ed99768d08268c7bede81c41ba100c3ef955bc93ec32f242e0411"
         },
         {
           "path": "formal/idempotency/requestLogCas.replay.test.ts",
@@ -3878,7 +3868,7 @@
         },
         {
           "path": "packages/domain/src/action.ts",
-          "sha256": "c1ef722db5259a5e21d9f0900501e053a9bf174c5a790b7974c8366914fe5c28"
+          "sha256": "5a8794f8b658b363f5070d73c1fdd3227f9e0668d36094d55ac4005291078d84"
         },
         {
           "path": "packages/domain/src/scope.ts",
@@ -3890,7 +3880,7 @@
         },
         {
           "path": "packages/domain/src/vocabulary.ts",
-          "sha256": "a3ee7423a7b92ace2953acc2a41da443ce3e53a4d2b1c12e48f4e13b5101c4e6"
+          "sha256": "3eba50107cf07b3762fb7b10ef41468aaf418f1a702e079cb70801605c62fe11"
         },
         {
           "path": "packages/core/test/policy/can.property.test.ts",
@@ -3902,7 +3892,7 @@
         },
         {
           "path": "packages/core/test/modules/contacts/contacts.test.ts",
-          "sha256": "a6127c2f8bfc2bb3514dbbdd23afc1ddb7de90f1f42131c3e449d49c43517327"
+          "sha256": "0358d8aea99e277fd4d6118fd0cb6e3c0c9447ffd2ca05b09d791eb68c3a5c02"
         },
         {
           "path": "docs/design/core-ports.md",
@@ -3949,7 +3939,7 @@
         },
         {
           "path": "packages/domain/src/vocabulary.ts",
-          "sha256": "a3ee7423a7b92ace2953acc2a41da443ce3e53a4d2b1c12e48f4e13b5101c4e6"
+          "sha256": "3eba50107cf07b3762fb7b10ef41468aaf418f1a702e079cb70801605c62fe11"
         },
         {
           "path": "packages/domain/test/money.property.test.ts",
@@ -4106,7 +4096,7 @@
         },
         {
           "path": "packages/domain/src/vocabulary.ts",
-          "sha256": "a3ee7423a7b92ace2953acc2a41da443ce3e53a4d2b1c12e48f4e13b5101c4e6"
+          "sha256": "3eba50107cf07b3762fb7b10ef41468aaf418f1a702e079cb70801605c62fe11"
         },
         {
           "path": "packages/core/test/engines/vat-rounding.property.test.ts",
@@ -4252,7 +4242,7 @@
         },
         {
           "path": "packages/core/src/modules/reports/compute.ts",
-          "sha256": "f7ea6e2b920ab9c7e44f56da0af886e9d2c7e1b142ed77c59468227322fb48c4"
+          "sha256": "49aea275eebd7da6df93d0ea30bac6d3ba86a89a93c85ef5985478e9327496e6"
         },
         {
           "path": "packages/core/test/engines/advance-chain.property.test.ts",
@@ -4774,7 +4764,7 @@
       "coveredFiles": [
         {
           "path": "apps/server/src/http/groups/cliAuth.ts",
-          "sha256": "4eff822a5f9bf538b6071f970f31b14812b507e6bb56b14e6d0430f4f47e7828"
+          "sha256": "c3cc08d58fb5c6b38398e42e24ea7fba06b813f41439048a38df65518e89f74b"
         },
         {
           "path": "packages/adapters/src/sql/transaction.ts",
@@ -4881,7 +4871,7 @@
       "coveredFiles": [
         {
           "path": "apps/server/src/http/groups/cliAuth.ts",
-          "sha256": "4eff822a5f9bf538b6071f970f31b14812b507e6bb56b14e6d0430f4f47e7828"
+          "sha256": "c3cc08d58fb5c6b38398e42e24ea7fba06b813f41439048a38df65518e89f74b"
         },
         {
           "path": "packages/adapters/src/sql/transaction.ts",
@@ -4897,7 +4887,7 @@
         },
         {
           "path": "apps/server/test/http/harness.ts",
-          "sha256": "8011eaeae4c8668c4146bcf17117bc0dee8454ecbbc18674bebbc31529db8de7"
+          "sha256": "bd6f1e3938c47f73286152ee68db82f657b7bffd4e960a02ab3c6baaa726192e"
         },
         {
           "path": "formal/cli-auth/cliAuthSession.replay.test.ts",
@@ -5012,7 +5002,7 @@
       "coveredFiles": [
         {
           "path": "packages/core/src/modules/bankMovements/feeds.ts",
-          "sha256": "4cceddd7ee2aeae1dfa39b47cda59bdb68462917eb9920454cb1562e00bf23e7"
+          "sha256": "08172a1344667c53239a585b0feeaa43229bd66ca24e0e29e6894737bb099143"
         },
         {
           "path": "packages/core/src/modules/bankMovements/ingest.ts",
@@ -5105,7 +5095,7 @@
       "coveredFiles": [
         {
           "path": "packages/core/src/modules/bankMovements/feeds.ts",
-          "sha256": "4cceddd7ee2aeae1dfa39b47cda59bdb68462917eb9920454cb1562e00bf23e7"
+          "sha256": "08172a1344667c53239a585b0feeaa43229bd66ca24e0e29e6894737bb099143"
         },
         {
           "path": "packages/core/src/modules/bankMovements/ingest.ts",
