@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { SecretBox } from "@kvitbit/adapters/crypto";
+import { SecretBox } from "@kvitbit/domain/ports";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";

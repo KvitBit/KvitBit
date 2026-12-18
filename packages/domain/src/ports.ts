@@ -9,6 +9,7 @@
 import type * as BigDecimal from "effect/BigDecimal";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
+import type * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import type * as Stream from "effect/Stream";
 import type { BankMailFeedId, BankMailToken } from "./ids";
@@ -200,6 +201,35 @@ export class PushTokenCipher extends Context.Service<
     readonly hash: (token: string) => Effect.Effect<string>;
   }
 >()("@kvitbit/domain/ports/PushTokenCipher") {}
+
+// SecretBox ---------------------------------------------------------------------------------
+
+export interface SecretBoxAad {
+  readonly workspaceId: string;
+  readonly bookId: string;
+}
+
+export class SecretBoxError extends Schema.TaggedError<
+  SecretBoxError,
+  { readonly brand: unique symbol }
+>()("SecretBoxError", {
+  reason: Schema.Literals(["unknown_kid", "malformed", "auth_failed", "no_key"]),
+}) {}
+
+/** AES-256-GCM envelope `{v, kid, iv, ct}` with AAD `workspaceId|bookId` (BYO address books). */
+export class SecretBox extends Context.Service<
+  SecretBox,
+  {
+    readonly seal: (
+      aad: SecretBoxAad,
+      plaintext: Redacted.Redacted,
+    ) => Effect.Effect<string, SecretBoxError>;
+    readonly open: (
+      aad: SecretBoxAad,
+      envelope: string,
+    ) => Effect.Effect<Redacted.Redacted, SecretBoxError>;
+  }
+>()("@kvitbit/domain/ports/SecretBox") {}
 
 // WebhookSender -----------------------------------------------------------------------------
 

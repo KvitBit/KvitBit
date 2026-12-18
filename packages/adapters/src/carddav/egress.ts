@@ -13,7 +13,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
-import { isPublicAddress } from "./address";
+import { isPublicAddress } from "../egress/address";
 import { CarddavRefused, CarddavUnavailable } from "./types";
 
 export interface EgressPolicy {

@@ -4,7 +4,7 @@ import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import { MalformedFeed, parseDailyTxt } from "../../src/fx";
+import { MalformedFeed, parseDailyTxt } from "../../src/fx/parse";
 import { FRIDAY_FEED } from "./support";
 
 const rate = (fixing: CnbFixing, code: string) =>

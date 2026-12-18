@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import * as BunFileSystem from "@effect/platform-bun/BunFileSystem";
-import { GcsAccessToken } from "@kvitbit/adapters/blob";
+import { GcsAccessTokens } from "@kvitbit/adapters/blob";
 import * as Arr from "effect/Array";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
@@ -279,13 +279,14 @@ describe("MobileStorageGcs", () => {
   test("paginates list, streams objects, handles 404, and retries once on 401", async () => {
     let tokenCounter = 0;
     const invalidated: Array<string> = [];
-    const tokensLayer = Layer.succeed(GcsAccessToken, {
-      get: Effect.sync(() => `tok-${++tokenCounter}`),
-      invalidate: (token) =>
+    const tokensLayer = GcsAccessTokens.fromEffect(
+      Effect.sync(() => `tok-${++tokenCounter}`),
+      undefined,
+      (token) =>
         Effect.sync(() => {
           invalidated.push(token);
         }),
-    });
+    );
 
     const fakeClient = HttpClient.make((request) =>
       Effect.sync(() => {

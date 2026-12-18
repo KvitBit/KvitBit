@@ -16,27 +16,17 @@ export {
 export { CONSOLE_PROVIDER, layerConsole, makeConsoleEmailSender } from "./console";
 export { type FallbackOptions, makeFallbackEmailSender } from "./fallback";
 export {
-  classifyResendStatus,
-  classifyResendTransport,
   layerResend,
   makeResendEmailSender,
   RESEND_PROVIDER,
   type ResendConfig,
-  resendBody,
-  resendIdempotencyKey,
 } from "./resend";
-export { type EmailSenderService, singleMailbox } from "./shared";
+export type { EmailSenderService } from "./shared";
 export {
-  classifySmtpError,
   layerSmtp,
   makeSmtpEmailSender,
   SMTP_DEFAULT_TIMEOUTS,
   SMTP_PROVIDER,
   type SmtpConfig,
-  type SmtpMail,
-  type SmtpSendInfo,
-  type SmtpTransport,
   type SmtpTransportOptions,
-  smtpMail,
-  smtpMessageId,
 } from "./smtp";

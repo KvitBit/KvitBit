@@ -210,20 +210,3 @@ export const completeRequest = Effect.fn("Sql.completeRequest")(function* (
     );
   }
 });
-
-/**
- * The completed entry for a key, if any, without locking or claiming it. Expiry is not applied:
- * Housekeeping purges old rows, and `claimRequest` takes expired ones over.
- */
-export const lookupRequest = Effect.fn("Sql.lookupRequest")(function* (
-  scope: RequestScope,
-  requestKey: string,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<LogRow>`
-      select method, payload_hash, result, to_json(created_at) #>> '{}' as created_at,
-        false as expired, false as mine
-      from request_log where ${scopeWhere(sql, scope, requestKey)} and method <> ${PENDING}`;
-  const row = rows[0];
-  return row === undefined ? Option.none() : Option.some(toEntry(requestKey, row));
-});

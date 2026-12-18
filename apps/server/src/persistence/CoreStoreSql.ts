@@ -11,6 +11,7 @@ import {
   lockCounter,
   peekCounter,
   setCounter,
+  transactionWithRetry,
   tryReserveNumber,
 } from "@kvitbit/adapters/sql";
 import { DocumentsModule } from "@kvitbit/core";
@@ -165,14 +166,9 @@ const transactionOperations = (sql: SqlClient.SqlClient) => {
         nested
           ? unavailable(sql.withTransaction(effect))
           : unavailable(
-              sql
-                .withTransaction(effect)
-                .pipe(
-                  Effect.provideService(
-                    SqlClient.BeginTransaction,
-                    "BEGIN ISOLATION LEVEL READ COMMITTED",
-                  ),
-                ),
+              transactionWithRetry(effect, { retries: 0 }).pipe(
+                Effect.provideService(SqlClient.SqlClient, sql),
+              ),
             ).pipe(Effect.retry({ while: isLockConflict, times: LOCK_RETRIES })),
     );
 

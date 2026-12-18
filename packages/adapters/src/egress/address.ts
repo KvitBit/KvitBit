@@ -1,9 +1,17 @@
-/** Egress address policy: which resolved IPs a user-supplied URL may reach (design §8). */
+/**
+ * Shared SSRF egress address policy: allow-list of publicly routable IPv4/IPv6 literals
+ * for outbound user-supplied URLs (webhooks and CardDAV).
+ */
 import { isIPv4, isIPv6 } from "node:net";
 import * as Arr from "effect/Array";
 import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
+
+/** A resolved IPv4 or IPv6 literal vetted as publicly routable. */
+export const PublicAddress = Schema.String.pipe(Schema.brand("PublicAddress"));
+export type PublicAddress = typeof PublicAddress.Type;
 
 const IPV4_TAIL = /(\d+\.\d+\.\d+\.\d+)$/;
 const ZONE_ID = /%.*$/;
@@ -92,8 +100,14 @@ const isPublicV6 = (text: string): boolean => {
 };
 
 /** True when `ip` (a resolved address literal) is publicly routable. */
-export const isPublicAddress = (ip: string): boolean => {
+export const isPublicAddress = (ip: string): ip is PublicAddress => {
   if (isIPv4(ip)) return isPublicV4(ip);
   if (isIPv6(ip)) return isPublicV6(Str.replace(ZONE_ID, "")(ip));
   return false;
+};
+
+/** Parses and brands a trimmed IP literal when publicly routable. */
+export const parsePublicAddress = (raw: string): Option.Option<PublicAddress> => {
+  const ip = Str.trim(raw);
+  return isPublicAddress(ip) ? Option.some(PublicAddress.make(ip)) : Option.none();
 };

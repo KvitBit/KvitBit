@@ -11,6 +11,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Ref from "effect/Ref";
 import * as SqlClient from "effect/sql/SqlClient";
+import { unavailable } from "../../src/persistence/errors";
 import { CoreStore, runStore, seedWorkspace } from "./support";
 
 const countNotes = Effect.gen(function* () {
@@ -89,6 +90,55 @@ describe("SQL CoreStore: transactions", () => {
     );
     expect(exit.pipe(Exit.hasDies)).toBe(true);
   });
+
+  test.each(["40P01", "40001"])(
+    "retries outermost transaction on wrapped StoreUnavailable(%s) and exhausts at 4 attempts",
+    async (code) => {
+      const result = await runStore(
+        Effect.gen(function* () {
+          const store = yield* CoreStore;
+          const sql = yield* SqlClient.SqlClient;
+          let wrappedAttempts = 0;
+          const raiseWrapped = Effect.suspend(() => {
+            wrappedAttempts += 1;
+            return unavailable(
+              sql.unsafe(
+                `do $$ begin raise exception 'simulated' using errcode = '${code}'; end $$`,
+              ),
+            );
+          });
+          const wrappedExit = yield* Effect.exit(store.transaction(raiseWrapped));
+
+          let rawAttempts = 0;
+          const recovered = yield* store.transaction(
+            Effect.suspend(() => {
+              rawAttempts += 1;
+              return rawAttempts < 3
+                ? unavailable(
+                    sql.unsafe(
+                      `do $$ begin raise exception 'simulated' using errcode = '${code}'; end $$`,
+                    ),
+                  ).pipe(Effect.as("raised"))
+                : Effect.succeed("recovered");
+            }),
+          );
+          return {
+            wrappedFailed: Exit.isFailure(wrappedExit),
+            wrappedAttempts,
+            recovered,
+            rawAttempts,
+          };
+        }),
+      );
+      expect(result).toEqual({
+        wrappedFailed: true,
+        wrappedAttempts: 4,
+        recovered: "recovered",
+        rawAttempts: 3,
+      });
+    },
+    15_000,
+  );
 });
 
 describe("SQL CoreStore: counters", () => {

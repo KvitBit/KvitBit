@@ -13,7 +13,7 @@ import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
-import { isForbiddenAddress } from "./address";
+import { isPublicAddress } from "../egress/address";
 import type { WebhookSenderService } from "./local";
 import { signedHeaders } from "./sign";
 
@@ -36,7 +36,7 @@ export const validateWebhookUrl = Effect.fn("validateWebhookUrl")(function* (raw
   if (url.username !== "" || url.password !== "") return yield* rejected("credentials in URL");
   const host = Str.toLowerCase(Str.replace(BRACKETS, "")(url.hostname));
   if (isLocalName(host)) return yield* rejected(FORBIDDEN_ADDRESS);
-  if (IP_LITERAL.test(host) && isForbiddenAddress(host)) {
+  if (IP_LITERAL.test(host) && !isPublicAddress(host)) {
     return yield* rejected(FORBIDDEN_ADDRESS);
   }
   return url;
@@ -46,7 +46,7 @@ export const validateWebhookUrl = Effect.fn("validateWebhookUrl")(function* (raw
 const guardedLookup: LookupFunction = (hostname, options, callback) => {
   dnsLookup(hostname, { ...options, all: true }, (error, addresses: Array<LookupAddress>) => {
     if (error !== null) return callback(error, []);
-    if (addresses.length === 0 || Arr.some(addresses, (a) => isForbiddenAddress(a.address))) {
+    if (addresses.length === 0 || Arr.some(addresses, (a) => !isPublicAddress(a.address))) {
       return callback(new Error(FORBIDDEN_ADDRESS), []);
     }
     if (options.all === true) return callback(null, addresses);

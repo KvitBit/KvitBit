@@ -33,6 +33,19 @@ const ruleCases: readonly RuleCase[] = [
     valid: 'import * as CnbClient from "./generated/client";',
   },
   {
+    rule: "no-raw-aead",
+    directory: "apps/server/src",
+    invalid: 'export const alg = "AES-GCM";',
+    valid:
+      'import { sealAesGcm } from "@kvitbit/adapters/crypto"; export const run = () => sealAesGcm;',
+  },
+  {
+    rule: "no-ip-range-policy",
+    directory: "packages/adapters/src/webhook",
+    invalid: 'import { BlockList as List } from "node:net"; export const list = new List();',
+    valid: 'import { isIP } from "node:net"; export const check = isIP("1.1.1.1");',
+  },
+  {
     rule: "no-leaked-send",
     directory: "apps/web/src",
     invalid: "const alias = send;",
@@ -755,6 +768,68 @@ const scopeCases = [
     file: "infra/alchemy/src/other-spawn-valid.ts",
     source: 'export const run = () => { Bun.spawn(["git"]); process.stderr.write("ok"); };',
     rules: [],
+  },
+  {
+    file: "apps/server/src/aead-string-invalid.ts",
+    source: 'export const a = "aes-256-gcm"; export const b = `AES-128-GCM`;',
+    rules: ["no-raw-aead", "no-raw-aead"],
+  },
+  {
+    file: "apps/server/src/aead-node-invalid.ts",
+    source:
+      'import { createCipheriv as enc } from "node:crypto"; import * as c from "node:crypto"; c.createDecipheriv; c["createCipheriv"];',
+    rules: ["no-raw-aead", "no-raw-aead", "no-raw-aead"],
+  },
+  {
+    file: "packages/adapters/src/crypto/aead-allowed.ts",
+    source: 'import { createCipheriv } from "node:crypto"; export const alg = "AES-GCM";',
+    rules: [],
+  },
+  {
+    file: "packages/adapters/src/push/webpush.ts",
+    source: 'export const alg = "AES-GCM";',
+    rules: [],
+  },
+  {
+    file: "infra/alchemy/src/state-encryption.ts",
+    source: 'import { createCipheriv } from "node:crypto"; export const alg = "aes-256-gcm";',
+    rules: [],
+  },
+  {
+    file: "apps/server/src/ip-policy-named-invalid.ts",
+    source: 'import { isIPv4 as checkV4, isIPv6 } from "node:net";',
+    rules: ["no-ip-range-policy", "no-ip-range-policy"],
+  },
+  {
+    file: "apps/server/src/ip-policy-namespace-invalid.ts",
+    source: 'import * as net from "node:net"; net.isIPv4("1.1.1.1"); net["isIPv6"]("::1");',
+    rules: ["no-ip-range-policy", "no-ip-range-policy"],
+  },
+  {
+    file: "apps/server/src/ip-policy-default-invalid.ts",
+    source: 'import net from "node:net"; new net.BlockList(); const { isIPv6 } = net;',
+    rules: ["no-ip-range-policy", "no-ip-range-policy"],
+  },
+  {
+    file: "apps/server/src/ip-policy-isip-valid.ts",
+    source:
+      'import { isIP } from "node:net"; import * as net from "node:net"; isIP("1.1.1.1"); net.isIP("::1");',
+    rules: [],
+  },
+  {
+    file: "packages/adapters/src/egress/address.ts",
+    source: 'import { BlockList, isIPv4, isIPv6 } from "node:net";',
+    rules: [],
+  },
+  {
+    file: "apps/server/src/http/mobile/storage.ts",
+    source: 'import * as Transport from "effect/http/HttpClient";',
+    rules: ["no-manual-provider-http"],
+  },
+  {
+    file: "apps/server/src/wiring/attachmentInventory.ts",
+    source: 'import * as Transport from "effect/http/HttpClient";',
+    rules: ["no-manual-provider-http"],
   },
 ];
 

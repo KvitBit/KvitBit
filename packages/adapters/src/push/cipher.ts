@@ -10,18 +10,23 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Str from "effect/String";
+import {
+  AES_GCM_IV_BYTES,
+  AES_GCM_KEY_BYTES,
+  importAesGcmKey,
+  openAesGcm,
+  sealAesGcm,
+} from "../crypto/aead";
 import { bytes, subtle, utf8 } from "./shared";
 
 const PREFIX = "v1:";
-const IV_BYTES = 12;
-const KEY_BYTES = 32;
 
 /** Decodes a base64 `KVITBIT_PUSH_TOKEN_ENCRYPTION_KEY`; `None` unless exactly 32 bytes. */
 export const decodePushTokenKey = (raw: string): Option.Option<Uint8Array<ArrayBuffer>> =>
   Base64.decode(Str.trim(raw)).pipe(
     Result.getSuccess,
     Option.map(bytes),
-    Option.filter((key) => key.byteLength === KEY_BYTES),
+    Option.filter((key) => key.byteLength === AES_GCM_KEY_BYTES),
   );
 
 /**
@@ -29,7 +34,7 @@ export const decodePushTokenKey = (raw: string): Option.Option<Uint8Array<ArrayB
  * `production`.
  */
 export const DEV_PUSH_TOKEN_KEY: string = Base64.encode(
-  new Uint8Array(KEY_BYTES).map((_, i) => i + 1),
+  new Uint8Array(AES_GCM_KEY_BYTES).map((_, i) => i + 1),
 );
 
 const toHex = (digest: ArrayBuffer): string =>
@@ -50,15 +55,14 @@ export const makePushTokenCipher = (
   rawKey: Uint8Array,
 ): Effect.Effect<PushTokenCipher["Service"]> =>
   Effect.gen(function* () {
-    const key = yield* subtle((c) =>
-      c.importKey("raw", bytes(rawKey), { name: "AES-GCM" }, false, ["encrypt", "decrypt"]),
-    );
+    const key = yield* importAesGcmKey(rawKey).pipe(Effect.orDie);
     const encrypt = Effect.fn("PushTokenCipher.encrypt")(function* (token: string) {
-      const iv = bytes(globalThis.crypto.getRandomValues(new Uint8Array(IV_BYTES)));
-      const sealed = yield* subtle((c) => c.encrypt({ name: "AES-GCM", iv }, key, utf8(token)));
-      const out = new Uint8Array(IV_BYTES + sealed.byteLength);
+      const { iv, ciphertext } = yield* sealAesGcm({ key, plaintext: utf8(token) }).pipe(
+        Effect.orDie,
+      );
+      const out = new Uint8Array(AES_GCM_IV_BYTES + ciphertext.byteLength);
       out.set(iv);
-      out.set(new Uint8Array(sealed), IV_BYTES);
+      out.set(ciphertext, AES_GCM_IV_BYTES);
       return `${PREFIX}${Base64.encode(out)}`;
     });
     const decrypt = Effect.fn("PushTokenCipher.decrypt")(function* (ciphertext: string) {
@@ -66,16 +70,14 @@ export const makePushTokenCipher = (
         return yield* Effect.die(new Error("push token ciphertext: unknown version"));
       }
       const raw = Result.getOrUndefined(Base64.decode(Str.slice(PREFIX.length)(ciphertext)));
-      if (raw === undefined || raw.byteLength <= IV_BYTES) {
+      if (raw === undefined || raw.byteLength <= AES_GCM_IV_BYTES) {
         return yield* Effect.die(new Error("push token ciphertext: malformed"));
       }
-      const plain = yield* subtle((c) =>
-        c.decrypt(
-          { name: "AES-GCM", iv: bytes(raw.subarray(0, IV_BYTES)) },
-          key,
-          bytes(raw.subarray(IV_BYTES)),
-        ),
-      );
+      const plain = yield* openAesGcm({
+        key,
+        iv: raw.subarray(0, AES_GCM_IV_BYTES),
+        ciphertext: raw.subarray(AES_GCM_IV_BYTES),
+      }).pipe(Effect.orDie);
       return new TextDecoder().decode(plain);
     });
     return PushTokenCipher.of({ encrypt, decrypt, hash });

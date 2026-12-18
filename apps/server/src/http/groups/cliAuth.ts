@@ -4,6 +4,7 @@
  */
 
 import { generateApiKey } from "@kvitbit/adapters/auth";
+import { importAesGcmKey, openAesGcm, sealAesGcm } from "@kvitbit/adapters/crypto";
 import { transactionWithRetry } from "@kvitbit/adapters/sql";
 import {
   AccessMode,
@@ -99,11 +100,9 @@ const deriveAesKey = Effect.fn("cliAuth.deriveAesKey")(function* (
   const keyBytes = new Uint8Array(
     CryptoHasher.hash("sha256", `kvitbit-cli-auth:${Redacted.value(secret)}`),
   );
-  return yield* Effect.tryPromise({
-    try: () =>
-      crypto.subtle.importKey("raw", keyBytes, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]),
-    catch: () => Unavailable.make({ dependency: "database" }),
-  });
+  return yield* importAesGcmKey(keyBytes).pipe(
+    Effect.mapError(() => Unavailable.make({ dependency: "database" })),
+  );
 });
 
 const sealPayload = Effect.fn("cliAuth.sealPayload")(function* (
@@ -113,21 +112,15 @@ const sealPayload = Effect.fn("cliAuth.sealPayload")(function* (
 ) {
   const plaintext = yield* Schema.encodeEffect(ApprovedPayloadJson)(payload).pipe(Effect.orDie);
   const key = yield* deriveAesKey(secret);
-  const iv = new Uint8Array(12);
-  crypto.getRandomValues(iv);
-  const encrypted = yield* Effect.tryPromise({
-    try: () =>
-      crypto.subtle.encrypt(
-        { name: "AES-GCM", iv, additionalData: textEncoder.encode(rowId) },
-        key,
-        textEncoder.encode(plaintext),
-      ),
-    catch: () => Unavailable.make({ dependency: "database" }),
-  });
+  const { iv, ciphertext } = yield* sealAesGcm({
+    key,
+    plaintext: textEncoder.encode(plaintext),
+    aad: textEncoder.encode(rowId),
+  }).pipe(Effect.mapError(() => Unavailable.make({ dependency: "database" })));
   return {
     _tag: "Approved" as const,
     iv: Buffer.from(iv).toString("base64url"),
-    ciphertext: Buffer.from(encrypted).toString("base64url"),
+    ciphertext: Buffer.from(ciphertext).toString("base64url"),
   };
 });
 
@@ -137,19 +130,12 @@ const unsealPayload = Effect.fn("cliAuth.unsealPayload")(function* (
   sealed: Extract<StoredSession, { readonly _tag: "Approved" }>,
 ) {
   const key = yield* deriveAesKey(secret);
-  const decrypted = yield* Effect.tryPromise({
-    try: () =>
-      crypto.subtle.decrypt(
-        {
-          name: "AES-GCM",
-          iv: fromBase64Url(sealed.iv),
-          additionalData: textEncoder.encode(rowId),
-        },
-        key,
-        fromBase64Url(sealed.ciphertext),
-      ),
-    catch: () => Unavailable.make({ dependency: "database" }),
-  });
+  const decrypted = yield* openAesGcm({
+    key,
+    iv: fromBase64Url(sealed.iv),
+    ciphertext: fromBase64Url(sealed.ciphertext),
+    aad: textEncoder.encode(rowId),
+  }).pipe(Effect.mapError(() => Unavailable.make({ dependency: "database" })));
   const json = textDecoder.decode(decrypted);
   return yield* Schema.decodeEffect(ApprovedPayloadJson)(json).pipe(
     Effect.mapError(() => Unavailable.make({ dependency: "database" })),

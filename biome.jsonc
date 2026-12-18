@@ -42,8 +42,37 @@
         "!packages/adapters/src/carddav/egress.ts",
         // The separate daily text file is outside ČNB's Swagger API.
         "!packages/adapters/src/fx/CnbDailyTxt.ts",
-        "!apps/server/src/http/{analyticsProxy,feedback/issue,feedback/routes,mobile/storage}.ts",
-        "!apps/server/src/wiring/attachmentInventory.ts"
+        "!apps/server/src/http/{analyticsProxy,feedback/issue,feedback/routes}.ts"
+      ]
+    },
+    {
+      "path": "./lint/no-raw-aead.grit",
+      "resolutionKind": "config",
+      "includes": [
+        "{apps,packages,infra}/*/src/**",
+        "apps/mobile/app/**",
+        "src/**",
+        "!**/{test,tests,testing,__tests__,__fixtures__,generated}/**",
+        "!**/*.{test,spec,test-utils}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
+        "!packages/adapters/src/crypto/**",
+        // RFC 8291 Web Push content encryption derives a per-message aes128gcm CEK.
+        "!packages/adapters/src/push/webpush.ts",
+        // Alchemy CLI state encryption runs outside the server adapter stack.
+        "!infra/alchemy/src/state-encryption.ts"
+      ]
+    },
+    {
+      "path": "./lint/no-ip-range-policy.grit",
+      "resolutionKind": "config",
+      "includes": [
+        "{apps,packages,infra}/*/src/**",
+        "apps/mobile/app/**",
+        "src/**",
+        "!**/{test,tests,testing,__tests__,__fixtures__,generated}/**",
+        "!**/*.{test,spec,test-utils}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
+        "!packages/adapters/src/egress/address.ts",
+        // Validates PostHog URL hostname syntax without enforcing egress IP ranges.
+        "!infra/alchemy/src/config.ts"
       ]
     },
     {
