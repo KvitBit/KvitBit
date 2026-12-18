@@ -51,6 +51,7 @@ import {
 } from "./model";
 
 const transferFake = fakeTransfer();
+const ISSUED_ON_PATCH_RE = /"issuedOn":"([^"]+)"/;
 let expenseRouteParams: Record<string, string> = {};
 
 mock.module("expo-router", () => ({
@@ -1450,6 +1451,87 @@ describe("expenses screens and API/transfer integration", () => {
         backBtn()?.click();
       });
       await waitForScreen(() => totalInput() === null);
+    } finally {
+      localServer.stop(true);
+    }
+  });
+
+  test("expense date typing coalesces intermediate web date values and allows clearing draft issuedOn", async () => {
+    const patchedDates: Array<string> = [];
+    let rev = 3;
+
+    const localServer = Bun.serve({
+      port: 0,
+      fetch: async (req) => {
+        const path = new URL(req.url).pathname;
+        if (req.method === "GET" && Str.endsWith(`/expenses/${EXP_1}`)(path)) {
+          return Response.json({ ...sampleExpenseView, revision: rev });
+        }
+        if (req.method === "GET" && Str.endsWith("/payments")(path)) {
+          return Response.json([]);
+        }
+        if (req.method === "PATCH") {
+          const body = await req.text();
+          const match = ISSUED_ON_PATCH_RE.exec(body);
+          if (match?.[1] !== undefined) patchedDates.push(match[1]);
+          rev += 1;
+          return Response.json({ ...sampleExpenseView, revision: rev });
+        }
+        return Response.json({ _tag: "NotFound" }, { status: 404 });
+      },
+    });
+
+    try {
+      await root.render(
+        <TestProviders>
+          <SessionProvider origin={localServer.url.origin}>
+            <ApiProvider token="tok" origin={localServer.url.origin}>
+              <WorkspaceProvider
+                workspace={WORKSPACE}
+                workspaces={[WORKSPACE]}
+                reload={() => undefined}
+              >
+                <ExpenseDetailScreen expenseId={EXP_1} initialMode="edit" />
+              </WorkspaceProvider>
+            </ApiProvider>
+          </SessionProvider>
+        </TestProviders>,
+      );
+
+      const dateInput = () =>
+        root.container().querySelector<HTMLInputElement>('[data-testid="expense-issued-on"]');
+      await waitForScreen(() => dateInput()?.value === "2026-11-10");
+
+      // Complete expense cannot clear issuedOn; incomplete draft can.
+      expect(element("expense-issued-on-clear")).toBeNull();
+      const incompleteBtn = Arr.findFirst(
+        Arr.fromIterable(root.container().querySelectorAll("button")),
+        (b) => b.textContent === "Incomplete",
+      );
+      await act(() => {
+        if (incompleteBtn._tag === "Some") incompleteBtn.value.click();
+      });
+      await waitForScreen(() => element("expense-issued-on-clear") !== null);
+      await waitForScreen(() => patchedDates.length === 1);
+      patchedDates.length = 0;
+
+      // Rapid intermediate dates from web <input type="date"> year typing do not autosave until blur.
+      const typeDate = async (value: string) => {
+        await act(() => {
+          reactEventHandler(dateInput(), "onChange")({ target: { value } });
+        });
+        await Effect.runPromise(Effect.sleep(200));
+      };
+      await typeDate("0002-11-10");
+      await typeDate("0020-11-10");
+      await typeDate("0202-11-10");
+      await typeDate("2027-11-10");
+      expect(patchedDates).toEqual([]);
+      await act(() => {
+        dateInput()?.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+      });
+      await waitForScreen(() => patchedDates.length === 1);
+      expect(patchedDates).toEqual(["2027-11-10"]);
     } finally {
       localServer.stop(true);
     }

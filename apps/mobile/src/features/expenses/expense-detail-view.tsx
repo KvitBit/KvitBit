@@ -21,6 +21,7 @@ import {
   Banner,
   Button,
   Card,
+  DateField,
   IconButton,
   ListRow,
   ListSkeleton,
@@ -321,11 +322,11 @@ function ExpensePaymentForm({
         value={payAmount}
         onChangeText={setPayAmount}
       />
-      <TextField
+      <DateField
         label={t("common.field.date")}
-        placeholder="YYYY-MM-DD"
         value={payDate}
-        onChangeText={setPayDate}
+        onChange={setPayDate}
+        testID="expense-payment-date"
       />
       <SegmentedChoice<PaymentMethod>
         value={payMethod}

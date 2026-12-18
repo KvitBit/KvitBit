@@ -9,6 +9,7 @@ export { MarkLoader, type MarkLoaderProps } from "./brand-loader";
 export { Button, type ButtonKind, IconButton } from "./button";
 export { CachedReadNotice } from "./cached-read-notice";
 export { type Choice, SegmentedChoice, SwitchRow } from "./controls";
+export { DateField, type DateFieldProps } from "./date-field";
 export { FadeScrim, type FadeScrimProps } from "./fade-scrim";
 export { TextField, type TextFieldProps } from "./field";
 export {
@@ -86,6 +87,7 @@ export {
   Section,
 } from "./surface";
 export { Text, type TextProps, type TextVariant, textStyle } from "./text";
+export { TimeField, type TimeFieldProps } from "./time-field";
 export {
   cardHorizontalInset,
   contentMaxWidth,

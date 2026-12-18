@@ -125,3 +125,14 @@ export const fieldBoxVariants = cva("min-h-14 flex-row items-center rounded-cont
     disabled: false,
   },
 });
+
+export function fieldBoxState({
+  hasError,
+  active,
+}: {
+  readonly hasError: boolean;
+  readonly active: boolean;
+}): "error" | "focused" | "idle" {
+  if (hasError) return "error";
+  return active ? "focused" : "idle";
+}

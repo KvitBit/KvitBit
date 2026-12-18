@@ -132,6 +132,9 @@ function PersonalWebhookForm(props: {
       <TextField
         label={t("workspace.webhooks.url")}
         value={draft.url}
+        keyboardType="url"
+        autoCapitalize="none"
+        autoCorrect={false}
         error={draft.url === "" ? null : show(errors.url)}
         onChangeText={(url) => props.onEdit({ ...draft, url })}
       />

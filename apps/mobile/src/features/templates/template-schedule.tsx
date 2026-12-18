@@ -12,6 +12,7 @@ import {
   Banner,
   Button,
   Card,
+  DateField,
   Section,
   SegmentedChoice,
   SwitchRow,
@@ -115,19 +116,20 @@ function ScheduleFields({ scheduleForm, onScheduleChange, onBlur }: ScheduleFiel
           />
         </View>
       </View>
-      <TextField
+      <DateField
         label={t("templates.schedule.start")}
-        placeholder="YYYY-MM-DD"
         value={scheduleForm.startOn}
-        onChangeText={(startOn) => onScheduleChange((s) => ({ ...s, startOn }), "text")}
+        onChange={(startOn) => onScheduleChange((s) => ({ ...s, startOn }), "text")}
         onBlur={onBlur}
+        testID="schedule-start-on"
       />
-      <TextField
+      <DateField
         label={t("templates.schedule.end")}
-        placeholder="YYYY-MM-DD"
         value={scheduleForm.endOn}
-        onChangeText={(endOn) => onScheduleChange((s) => ({ ...s, endOn }), "text")}
+        onChange={(endOn) => onScheduleChange((s) => ({ ...s, endOn }), "text")}
         onBlur={onBlur}
+        clearable
+        testID="schedule-end-on"
       />
       <SegmentedChoice<"invoice" | "proforma">
         label={t("templates.schedule.issueAs")}
