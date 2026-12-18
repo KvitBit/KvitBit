@@ -456,15 +456,25 @@ class SmtpSession {
     );
   }
 
+  private isBankRecipient(address: string): boolean {
+    return (
+      this.context.bankMailDomain !== undefined &&
+      parseBankMailToken(address, this.context.bankMailDomain) !== null
+    );
+  }
+
   private addRecipient(parsed: EnvelopePath): "continue" {
     if (parsed === undefined || parsed.address === "") {
       return this.handleBadCommand("501 5.1.3 Bad recipient address syntax");
     }
-    const isAllowedBank =
-      this.context.bankMailDomain !== undefined &&
-      parseBankMailToken(parsed.address, this.context.bankMailDomain) !== null;
+    const isAllowedBank = this.isBankRecipient(parsed.address);
     if (!(this.context.normalizedAllowed.has(parsed.address) || isAllowedBank)) {
       this.writeLine("550 5.1.1 User unknown");
+      return "continue";
+    }
+    const firstRecipient = this.rcptTo[0];
+    if (firstRecipient !== undefined && this.isBankRecipient(firstRecipient) !== isAllowedBank) {
+      this.writeLine("452 4.5.3 Split delivery required for bank-feed recipients");
       return "continue";
     }
     if (!this.rcptTo.includes(parsed.address)) this.rcptTo.push(parsed.address);

@@ -1896,11 +1896,16 @@ describe("Bank Mail Feed config & recipient routing", () => {
               "EHLO bank.fio.cz\r\n",
               "MAIL FROM:<automat@fio.cz>\r\n",
               `RCPT TO:<BANK.${Str.toUpperCase(VALID_BANK_TOKEN)}@KVITBIT.COM>\r\n`,
+              "RCPT TO:<ops@kvitbit.com>\r\n",
               "RCPT TO:<bank.short@kvitbit.com>\r\n",
               `RCPT TO:<bank.${VALID_BANK_TOKEN}@other.com>\r\n`,
               "RCPT TO:<random@kvitbit.com>\r\n",
               "DATA\r\n",
               "From: automat@fio.cz\r\nSubject: Test\r\n\r\nHello\r\n.\r\n",
+              "MAIL FROM:<sender@example.com>\r\n",
+              "RCPT TO:<ops@kvitbit.com>\r\n",
+              `RCPT TO:<bank.${VALID_BANK_TOKEN}@kvitbit.com>\r\n`,
+              "RSET\r\n",
               "QUIT\r\n",
             ];
             let stepIdx = 0;
@@ -1932,7 +1937,13 @@ describe("Bank Mail Feed config & recipient routing", () => {
       Effect.runPromise,
     );
 
-    expect(Arr.filter(replies, (r) => r === "250 2.1.5 OK")).toHaveLength(1);
+    expect(Arr.filter(replies, (r) => r === "250 2.1.5 OK")).toHaveLength(2);
+    expect(
+      Arr.filter(
+        replies,
+        (r) => r === "452 4.5.3 Split delivery required for bank-feed recipients",
+      ),
+    ).toHaveLength(2);
     expect(Arr.filter(replies, (r) => r === "550 5.1.1 User unknown")).toHaveLength(3);
     expect(received).toHaveLength(1);
     expect(received[0]?.rcptTo).toEqual([`bank.${VALID_BANK_TOKEN}@kvitbit.com`]);
@@ -2618,7 +2629,7 @@ describe("Bank Mail Feed privacy isolation & signed webhook delivery", () => {
     });
   });
 
-  test("partitions mixed alias + bank recipients without leaking bank token to GCS/Resend, and returns 451 on DNS temperror", async () => {
+  test("never archives or forwards mixed alias + bank deliveries to GCS/Resend, and returns 451 on DNS temperror", async () => {
     const dns = makeMockDns({
       txt: {
         "fio.cz": [["v=spf1 ip4:92.38.6.18 -all"]],
@@ -2680,10 +2691,11 @@ describe("Bank Mail Feed privacy isolation & signed webhook delivery", () => {
       Arr.join(
         [
           "From: automat@fio.cz",
-          "Subject: Mixed delivery",
+          `To: ops@kvitbit.com, bank.${VALID_BANK_TOKEN}@kvitbit.com`,
+          "Subject: Fio banka - prijem na uctu",
           "Content-Type: text/plain; charset=utf-8",
           "",
-          "Body text",
+          "zustatek uctu 2000000001 se 18.12.2026 zvysil o 42 000,00 CZK.",
         ],
         "\r\n",
       ),
@@ -2718,12 +2730,13 @@ describe("Bank Mail Feed privacy isolation & signed webhook delivery", () => {
     );
 
     expect(mixedRes.smtpCode).toBe(250);
-    expect(gcsUploads).toHaveLength(1);
-    expect(resendBodies).toHaveLength(1);
+    // Bank delivery succeeds; GCS and Resend are never called so financial PII and the
+    // bank token in To/Cc/body never reach operator buckets or forwarding inboxes.
+    expect(gcsUploads).toHaveLength(0);
+    expect(resendBodies).toHaveLength(0);
     expect(webhookBodies).toHaveLength(1);
-    // Resend payload only mentions ops@kvitbit.com, NEVER leaks the bank token!
-    expect(resendBodies[0]).toContain("ops@kvitbit.com");
-    expect(resendBodies[0]).not.toContain(VALID_BANK_TOKEN);
+    expect(webhookBodies[0]).toContain(VALID_BANK_TOKEN);
+    expect(webhookBodies[0]).toContain("42 000,00 CZK");
 
     // DNS temperror on all auth checks returns SMTP 451 without calling webhook!
     expect(tempRes.smtpCode).toBe(451);

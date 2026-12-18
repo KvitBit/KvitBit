@@ -23,6 +23,7 @@ import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
+import { evaluateInboundAuth, isKnownBankAuthDomain } from "../../src/modules/bankMovements/auth";
 import { renderPush } from "../../src/modules/notifications/render";
 import { NotificationsRepo } from "../../src/modules/notifications/repo";
 import {
@@ -722,5 +723,116 @@ describe("BankMovements core integration", () => {
     expect(res.page2.items).toHaveLength(1);
     expect(Exit.isFailure(res.badCursorExit)).toBe(true);
     expect(res.searched.items).toHaveLength(1);
+  });
+
+  test("direct auth binds SPF and DKIM domains to the From header bank provider (incl. KB sibling domains)", () => {
+    const token = BankMailToken.make("a0b1c2d3e4f5061728394a5b6c7d8e9f");
+    const base = makeFioEnvelope({
+      token,
+      direction: "in",
+      amount: "1 000,00",
+      idPokynu: "7001",
+    });
+
+    // Cross-bank SPF pass (rb.cz) claiming From fio.cz must fail when forwarding is off
+    const crossBankSpf = evaluateInboundAuth({
+      envelope: {
+        ...base,
+        mailFrom: "notify@rb.cz",
+        fromAddress: "automat@fio.cz",
+        auth: {
+          spf: { status: "pass", domain: "rb.cz" },
+          dkim: [],
+          headerFromDomain: "fio.cz",
+        },
+      },
+      allowForwarded: false,
+      allowedSenders: [],
+    });
+    expect(crossBankSpf.passed).toBe(false);
+
+    // Cross-bank DKIM pass (rb.cz) claiming From fio.cz must fail when forwarding is off
+    const crossBankDkim = evaluateInboundAuth({
+      envelope: {
+        ...base,
+        fromAddress: "automat@fio.cz",
+        auth: {
+          spf: { status: "fail", domain: "fio.cz" },
+          dkim: [{ domain: "rb.cz", selector: "s1", status: "pass" }],
+          headerFromDomain: "fio.cz",
+        },
+      },
+      allowForwarded: false,
+      allowedSenders: [],
+    });
+    expect(crossBankDkim.passed).toBe(false);
+
+    // Non-bank From with bank DKIM must fail when forwarding is off
+    const nonBankFrom = evaluateInboundAuth({
+      envelope: {
+        ...base,
+        fromAddress: "spoof@attacker.example",
+        auth: {
+          spf: { status: "fail", domain: "attacker.example" },
+          dkim: [{ domain: "fio.cz", selector: "s1", status: "pass" }],
+          headerFromDomain: "attacker.example",
+        },
+      },
+      allowForwarded: false,
+      allowedSenders: [],
+    });
+    expect(nonBankFrom.passed).toBe(false);
+
+    // KB sibling domains (kb.cz and kbinfo.cz) belong to the same bank provider
+    const kbSiblingSpf = evaluateInboundAuth({
+      envelope: {
+        ...base,
+        mailFrom: "servis@kbinfo.cz",
+        fromAddress: "servis@kb.cz",
+        auth: {
+          spf: { status: "pass", domain: "kbinfo.cz" },
+          dkim: [],
+          headerFromDomain: "kb.cz",
+        },
+      },
+      allowForwarded: false,
+      allowedSenders: [],
+    });
+    expect(kbSiblingSpf.passed).toBe(true);
+    expect(kbSiblingSpf.detail).toBe("spf:kbinfo.cz");
+
+    const kbSiblingDkim = evaluateInboundAuth({
+      envelope: {
+        ...base,
+        fromAddress: "servis@kbinfo.cz",
+        auth: {
+          spf: { status: "fail", domain: "kbinfo.cz" },
+          dkim: [{ domain: "kb.cz", selector: "k1", status: "pass" }],
+          headerFromDomain: "kbinfo.cz",
+        },
+      },
+      allowForwarded: false,
+      allowedSenders: [],
+    });
+    expect(kbSiblingDkim.passed).toBe(true);
+    expect(kbSiblingDkim.detail).toBe("dkim:kb.cz");
+
+    // Trailing dot and subdomain match on same bank provider
+    const fioSubdomainSpf = evaluateInboundAuth({
+      envelope: {
+        ...base,
+        fromAddress: "automat@fio.cz",
+        auth: {
+          spf: { status: "pass", domain: "mail.fio.cz." },
+          dkim: [],
+          headerFromDomain: "fio.cz",
+        },
+      },
+      allowForwarded: false,
+      allowedSenders: [],
+    });
+    expect(fioSubdomainSpf.passed).toBe(true);
+    expect(isKnownBankAuthDomain("mail.kbinfo.cz.")).toBe(true);
+    expect(isKnownBankAuthDomain("attacker.example")).toBe(false);
   });
 });

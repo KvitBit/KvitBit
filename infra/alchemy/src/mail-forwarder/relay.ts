@@ -871,17 +871,16 @@ const routeInboundMessage = (params: {
       bankRecipients,
     });
 
-    // Bank-only messages bypass GCS archival and Resend forwarding completely.
-    if (aliasRecipients.length === 0) {
-      return bankResult;
+    // Any delivery naming a bank-feed recipient bypasses GCS archival and Resend forwarding
+    // completely so financial PII and routing tokens never reach operator buckets or inboxes.
+    if (aliasRecipients.length > 0) {
+      yield* Effect.logWarning("bank_mail_mixed_alias_skipped", {
+        remoteIp: message.remoteIp,
+        aliasRecipients,
+        bankRecipientCount: bankRecipients.length,
+      });
     }
-
-    const aliasResult = yield* deliverAliasRecipients(
-      aliasDeps,
-      { ...message, rcptTo: aliasRecipients },
-      parsed,
-    );
-    return bankResult.smtpCode !== 250 ? bankResult : aliasResult;
+    return bankResult;
   });
 
 const makeMailRelay = (

@@ -89,7 +89,7 @@ Non-payment balance/terms notices return `{ _tag: "IgnoredNonPayment" }` and are
 - **Full surface parity (all 6 locales):**
   - Web (`apps/web`): Per-bank-account Bank Mail Feed card in Settings → Bank accounts (enable, copy address, rotate dialog, allow-forwarded toggle + allowed senders, bank setup tips incl. Moneta 100 Kč floor, 14-day inbound log with safe Gmail `/mail/vf-` confirmation surface); new `/w/:ws/bank-movements` & `/w/:ws/bank-movements/:id` pages (filters, match candidates, split-allocation editor, ignore/reopen); Expense `variableSymbol` field.
   - Mobile (`apps/mobile`): Expo Router routes `bank-movements/index.tsx` & `[id].tsx`, Bank Accounts feed config section, Expense `variableSymbol` editor/view.
-  - HTTP API, MCP (auto-generated via `httpEndpointPolicies`, omitting secret feed token/rotate from OAuth MCP), and CLI (`kvitbit bank-movements ...` + `kvitbit expenses --variable-symbol`).
+  - HTTP API, MCP (auto-generated via `httpEndpointPolicies`, omitting secret feed token/rotate from OAuth MCP), and CLI (`kvitbit bank-movements ...` + `variableSymbol` via `kvitbit expenses create`/`update --input`).
 
 ### 6. Formal Verification
 

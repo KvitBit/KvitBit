@@ -13,19 +13,12 @@ import * as EffectArray from "effect/Array";
 import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
 import * as Str from "effect/String";
+import { BANK_PROVIDERS, type BankProvider, KNOWN_BANK_DOMAINS } from "./parsers/types";
 
-const BANK_DOMAINS = new Set([
-  "fio.cz",
-  "airbank.cz",
-  "csas.cz",
-  "csob.cz",
-  "kb.cz",
-  "kbinfo.cz",
-  "rb.cz",
-  "moneta.cz",
-]);
-
-const normalizeDomain = (value: string): string => Str.toLowerCase(Str.trim(value));
+const normalizeDomain = (value: string): string => {
+  const lowered = Str.toLowerCase(Str.trim(value));
+  return Str.endsWith(".")(lowered) ? Str.slice(0, -1)(lowered) : lowered;
+};
 
 const domainMatches = (candidate: string, allowed: string): boolean => {
   const c = normalizeDomain(candidate);
@@ -33,13 +26,18 @@ const domainMatches = (candidate: string, allowed: string): boolean => {
   return c === a || Str.endsWith(`.${a}`)(c);
 };
 
-export const isKnownBankAuthDomain = (domain: string): boolean => {
+const bankProviderForAuthDomain = (domain: string): BankProvider | null => {
   const normalized = normalizeDomain(domain);
-  for (const bank of BANK_DOMAINS) {
-    if (domainMatches(normalized, bank)) return true;
+  for (const provider of BANK_PROVIDERS) {
+    for (const bankDomain of KNOWN_BANK_DOMAINS[provider]) {
+      if (domainMatches(normalized, bankDomain)) return provider;
+    }
   }
-  return false;
+  return null;
 };
+
+export const isKnownBankAuthDomain = (domain: string): boolean =>
+  bankProviderForAuthDomain(domain) !== null;
 
 const TRAILING_ANGLE_RE = />.*$/;
 const ANGLE_EMAIL_RE = /<([^<>]+)>/;
@@ -116,17 +114,14 @@ const isGmailForwardingConfirm = (envelope: BankMailWebhookEnvelope): boolean =>
 };
 
 const bankDirectPass = (envelope: BankMailWebhookEnvelope): string | null => {
-  const dkimBank = hasPassingDkim(envelope, isKnownBankAuthDomain);
-  if (dkimBank !== null) return `dkim:${dkimBank}`;
-  const spf = envelope.auth.spf;
   const headerFromDomain =
     envelope.auth.headerFromDomain ?? extractEmailDomain(extractEmailAddress(envelope.fromAddress));
-  if (
-    spf.status === "pass" &&
-    isKnownBankAuthDomain(spf.domain) &&
-    headerFromDomain !== null &&
-    isKnownBankAuthDomain(headerFromDomain)
-  ) {
+  const headerBank = headerFromDomain === null ? null : bankProviderForAuthDomain(headerFromDomain);
+  if (headerBank === null) return null;
+  const dkimBank = hasPassingDkim(envelope, (d) => bankProviderForAuthDomain(d) === headerBank);
+  if (dkimBank !== null) return `dkim:${dkimBank}`;
+  const spf = envelope.auth.spf;
+  if (spf.status === "pass" && bankProviderForAuthDomain(spf.domain) === headerBank) {
     return `spf:${spf.domain}`;
   }
   return null;
