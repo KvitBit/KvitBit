@@ -176,3 +176,54 @@ test("McpSessionsRepoSql: session binding, generation fence, caps, user-isolated
     const latestAfterPurge = yield* repo.latestEventSeq(wsA);
     expect(latestAfterPurge).toBe(latestBeforePurge);
   }).pipe(Effect.provide(Database), Effect.runPromise));
+
+test("McpSessionsRepoSql: multi-Workspace partial and full purge updates sync_watermarks independently", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const repo = yield* McpSessionsRepo;
+    const wsC = WorkspaceId.make("01951000-0000-7000-8000-000000000003");
+    yield* sql`INSERT INTO workspaces (id, slug, name)
+      VALUES (${wsA}, 'mcp-multi-a', 'A'), (${wsB}, 'mcp-multi-b', 'B'), (${wsC}, 'mcp-multi-c', 'C')`;
+    // Seed an existing sync_watermarks row only for wsA; wsB has none yet.
+    yield* sql`INSERT INTO sync_watermarks (workspace_id, seq) VALUES (${wsA}, 0)`;
+
+    // wsA: one old event (expired) and one fresh event (kept).
+    yield* sql`INSERT INTO mcp_resource_events (workspace_id, uri, created_at)
+      VALUES (${wsA}, 'kvitbit://workspace', '2026-12-10T00:00:00.000Z'::timestamptz),
+             (${wsA}, 'kvitbit://workspace', '2026-12-18T12:00:00.000Z'::timestamptz)`;
+    // wsB: one old event (expired) and no sync_watermarks row yet.
+    yield* sql`INSERT INTO mcp_resource_events (workspace_id, uri, created_at)
+      VALUES (${wsB}, 'kvitbit://workspace', '2026-12-10T00:00:00.000Z'::timestamptz)`;
+    // wsC: only a fresh event (untouched).
+    yield* sql`INSERT INTO mcp_resource_events (workspace_id, uri, created_at)
+      VALUES (${wsC}, 'kvitbit://workspace', '2026-12-18T12:00:00.000Z'::timestamptz)`;
+
+    const purged = yield* repo.purgeExpired("2026-12-18T00:00:00.000Z", "2026-12-15T00:00:00.000Z");
+    expect(purged.events).toBe(2);
+
+    // wsA: purged watermark advances to seq 1, fresh seq 2 remains retained.
+    const purgedA = yield* repo.purgedEventSeq(wsA);
+    const latestA = yield* repo.latestEventSeq(wsA);
+    expect(purgedA).toBe(1);
+    expect(latestA).toBe(2);
+    const keptA = yield* repo.listEventsAfter({
+      workspaceId: wsA,
+      userId: userA,
+      uris: ["kvitbit://workspace"],
+      afterSeq: 0,
+      limit: 10,
+    });
+    expect(Arr.map(keptA, (e) => e.seq)).toEqual([2]);
+
+    // wsB: new sync_watermarks row inserted with mcp_purged_seq = 3; latestEventSeq stays 3.
+    const purgedB = yield* repo.purgedEventSeq(wsB);
+    const latestB = yield* repo.latestEventSeq(wsB);
+    expect(purgedB).toBe(3);
+    expect(latestB).toBe(3);
+
+    // wsC: untouched (purgedEventSeq = 0, seq 4 still present).
+    const purgedC = yield* repo.purgedEventSeq(wsC);
+    const latestC = yield* repo.latestEventSeq(wsC);
+    expect(purgedC).toBe(0);
+    expect(latestC).toBe(4);
+  }).pipe(Effect.provide(Database), Effect.runPromise));

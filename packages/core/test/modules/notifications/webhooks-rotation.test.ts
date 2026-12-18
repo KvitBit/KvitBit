@@ -19,6 +19,7 @@ import {
   WebhookSecretGenerator,
   Webhooks,
   WebhooksLive,
+  WebhooksRepo,
   WebhooksRepoMemory,
 } from "../../../src/modules/notifications";
 import { webhookJob } from "../../../src/runtime";
@@ -287,6 +288,67 @@ describe("Workspace webhooks: rotation, 30-day delivery log, redeliver & scopes 
         const missing = WebhookDeliveryId.make("01900000-0000-7000-8000-0000000000ee");
         const missingErr = yield* failure(hooks.redeliver(s.owner, webhook.id, missing));
         expect(missingErr._tag).toBe("NotFound");
+
+        // SSRF rejection on redeliver records a new rejected row without mutating original history.
+        yield* failNext("rejected");
+        const rejectedRedeliver = yield* hooks.redeliver(s.owner, webhook.id, failedRow.id);
+        expect(rejectedRedeliver.delivery).toMatchObject({
+          eventId: event.id,
+          topic: "member.joined",
+          status: "rejected",
+          httpStatus: null,
+          durationMs: 4,
+          error: "rejected: private address",
+          redeliveredFromId: failedRow.id,
+          deliveredAt: null,
+        });
+        const afterReject = yield* hooks.listDeliveries(s.owner, webhook.id);
+        expect(afterReject.items).toHaveLength(5);
+        expect(afterReject.items[4]).toEqual(failedRow);
+      }),
+    ));
+
+  test("redeliver checks WebhookSender.enabled and records a linked disabled row without sending", () =>
+    run(false)(
+      Effect.gen(function* () {
+        const s = yield* seed();
+        const hooks = yield* Webhooks;
+        const repo = yield* WebhooksRepo;
+        yield* TestClock.setTime(Date.parse("2026-12-10T10:00:00.000Z"));
+        const { webhook } = yield* hooks.create(s.owner, baseInput);
+        const origId = WebhookDeliveryId.make("01900000-0000-7000-8000-0000000000dd");
+        const orig = yield* repo.insertDelivery({
+          id: origId,
+          workspaceId: s.workspaceId,
+          webhookId: webhook.id,
+          alertEventId: null,
+          eventId: "01900000-0000-7000-8000-0000000000dc",
+          topic: "member.joined",
+          status: "failed",
+          httpStatus: 502,
+          attempt: 1,
+          durationMs: 12,
+          payloadJson: { id: "01900000-0000-7000-8000-0000000000dc", topic: "member.joined" },
+          error: "http_502",
+          redeliveredFromId: null,
+          deliveredAt: null,
+          createdAt: "2026-12-10T10:00:00.000Z",
+        });
+
+        yield* TestClock.setTime(Date.parse("2026-12-10T10:05:00.000Z"));
+        const redelivered = yield* hooks.redeliver(s.owner, webhook.id, orig.id);
+        expect(redelivered.delivery).toMatchObject({
+          eventId: orig.eventId,
+          topic: "member.joined",
+          status: "failed",
+          httpStatus: null,
+          durationMs: null,
+          error: "disabled",
+          redeliveredFromId: orig.id,
+          deliveredAt: null,
+        });
+        const sentRows = yield* sent;
+        expect(sentRows).toHaveLength(0);
       }),
     ));
 
