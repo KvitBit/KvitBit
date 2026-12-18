@@ -461,39 +461,42 @@ describe("Settings sections wired to KvitbitApi", () => {
     }
   });
 
-  test.each(["book-one", "book-two"])("members can identify contact source %s", async (id) => {
-    const workspace = makeWorkspace({ role: "member" });
-    try {
-      backendBookId = id;
-      await root.render(
-        <TestProviders locale="en" key={id}>
-          <SessionProvider origin={origin}>
-            <ApiProvider token={null} origin={origin}>
-              <WorkspaceProvider
-                workspace={workspace}
-                workspaces={[workspace]}
-                reload={() => undefined}
-              >
-                <SettingsScreen sectionParam="address-books" />
-              </WorkspaceProvider>
-            </ApiProvider>
-          </SessionProvider>
-        </TestProviders>,
-      );
-      await Effect.runPromise(
-        eventually(
-          () =>
-            Str.includes(`Contact source: connected address book (${id})`)(
-              root.container().textContent ?? "",
-            ),
-          () => root.container().textContent ?? "",
-        ),
-      );
-      expect(root.container().textContent).not.toContain("Connect address book");
-    } finally {
-      backendBookId = null;
-    }
-  });
+  test.each(["01950000-0000-7000-8000-000000000011", "01950000-0000-7000-8000-000000000012"])(
+    "members can identify contact source %s",
+    async (id) => {
+      const workspace = makeWorkspace({ role: "member" });
+      try {
+        backendBookId = id;
+        await root.render(
+          <TestProviders locale="en" key={id}>
+            <SessionProvider origin={origin}>
+              <ApiProvider token={null} origin={origin}>
+                <WorkspaceProvider
+                  workspace={workspace}
+                  workspaces={[workspace]}
+                  reload={() => undefined}
+                >
+                  <SettingsScreen sectionParam="address-books" />
+                </WorkspaceProvider>
+              </ApiProvider>
+            </SessionProvider>
+          </TestProviders>,
+        );
+        await Effect.runPromise(
+          eventually(
+            () =>
+              Str.includes(`Contact source: connected address book (${id})`)(
+                root.container().textContent ?? "",
+              ),
+            () => root.container().textContent ?? "",
+          ),
+        );
+        expect(root.container().textContent).not.toContain("Connect address book");
+      } finally {
+        backendBookId = null;
+      }
+    },
+  );
 
   test("book details keep Back above the loading and edit views", async () => {
     const detail = Promise.withResolvers<Response>();
