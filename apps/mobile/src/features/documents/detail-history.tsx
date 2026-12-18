@@ -44,17 +44,7 @@ function HistoryRow({
   readonly entry: AuditEntry;
   readonly i18n: I18n;
 }) {
-  let actorText: string;
-  if (entry.actor._tag === "System") {
-    actorText = t("documents.history.bySystem");
-  } else if (entry.actor.client !== null) {
-    actorText = t("documents.history.via", {
-      name: entry.actor.userId,
-      client: entry.actor.client.name,
-    });
-  } else {
-    actorText = entry.actor.userId;
-  }
+  const actorText = formatActorText(entry.actor, t);
   const changesText = Arr.join(
     Arr.map(entry.changes, (c) =>
       t("documents.history.changed", {
@@ -75,4 +65,15 @@ function HistoryRow({
     (part): part is string => part !== null && part !== "",
   );
   return <ListRow title={entry.action} subtitle={Arr.join(parts, " · ")} />;
+}
+
+function formatActorText(actor: AuditEntry["actor"], t: I18n["t"]): string {
+  if (actor._tag === "System") return t("documents.history.bySystem");
+  if (actor.client !== null) {
+    return t("documents.history.via", {
+      name: actor.userId,
+      client: actor.client.name,
+    });
+  }
+  return actor.userId;
 }

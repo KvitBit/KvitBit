@@ -34,7 +34,7 @@ import Trash2 from "lucide-react-native/icons/trash";
 import Upload from "lucide-react-native/icons/upload";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
-import type { LocalCopy } from "../../i18n/i18n-context";
+import type { I18n, LocalCopy } from "../../i18n/i18n-context";
 import { useI18n } from "../../i18n/i18n-provider";
 import type { RemoteHandle, StoreRemoteHandle } from "../../runtime/api-runtime";
 import {
@@ -581,7 +581,6 @@ function useBrandingImages(
 ) {
   const api = useApi();
   const i18n = useI18n();
-  const { t, local } = i18n;
   const overlay = useOverlay();
   const [uploadingImage, setUploadingImage] = useState<BrandingImage | null>(null);
   const handleUploadImage = Effect.fn("branding-section.handleUploadImage")(function* (
@@ -591,10 +590,7 @@ function useBrandingImages(
     const picked = yield* pickBrandingImage();
     if (picked._tag === "Cancelled") return;
     if (picked._tag === "Invalid") {
-      let message = local(brandingImageCopy.pickerUnavailable);
-      if (picked.reason === "size") message = local(brandingImageCopy.tooLarge);
-      else if (picked.reason === "type") message = t("settings.branding.uploadHint");
-      overlay.toast(message);
+      overlay.toast(invalidBrandingImageMessage(picked.reason, i18n));
       return;
     }
     setUploadingImage(kind);
@@ -607,12 +603,13 @@ function useBrandingImages(
       file: picked.file,
     });
     setUploadingImage(null);
-    if (result._tag === "Ok") {
-      reload();
-      overlay.toast(t("common.toast.saved"));
-    } else {
-      setErrorState(formErrorFrom(result.error, i18n));
-    }
+    applyImageMutationResult(result, {
+      reload,
+      setErrorState,
+      overlay,
+      i18n,
+      savedKey: "common.toast.saved",
+    });
   });
 
   const handleRemoveImage = Effect.fn("branding-section.handleRemoveImage")(function* (
@@ -627,15 +624,43 @@ function useBrandingImages(
       ),
     );
     setUploadingImage(null);
-    if (result._tag === "Ok") {
-      reload();
-      overlay.toast(t("common.toast.deleted"));
-    } else {
-      setErrorState(formErrorFrom(result.error, i18n));
-    }
+    applyImageMutationResult(result, {
+      reload,
+      setErrorState,
+      overlay,
+      i18n,
+      savedKey: "common.toast.deleted",
+    });
   });
 
   return { uploadingImage, handleUploadImage, handleRemoveImage };
+}
+
+function applyImageMutationResult(
+  result: { readonly _tag: "Ok" } | { readonly _tag: "Err"; readonly error: UiError },
+  deps: {
+    readonly reload: () => void;
+    readonly setErrorState: (error: FormErrorState) => void;
+    readonly overlay: ReturnType<typeof useOverlay>;
+    readonly i18n: I18n;
+    readonly savedKey: "common.toast.saved" | "common.toast.deleted";
+  },
+) {
+  if (result._tag === "Ok") {
+    deps.reload();
+    deps.overlay.toast(deps.i18n.t(deps.savedKey));
+    return;
+  }
+  deps.setErrorState(formErrorFrom(result.error, deps.i18n));
+}
+
+function invalidBrandingImageMessage(
+  reason: "type" | "size" | "unavailable",
+  { t, local }: I18n,
+): string {
+  if (reason === "size") return local(brandingImageCopy.tooLarge);
+  if (reason === "type") return t("settings.branding.uploadHint");
+  return local(brandingImageCopy.pickerUnavailable);
 }
 
 interface BrandingFormProps {
