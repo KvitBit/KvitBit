@@ -16,7 +16,7 @@ import { BrowserRoutes, routeFromPath } from "./app/routing";
 import { RunShell } from "./app/shell-commands";
 import { adoptThemeCss } from "./app/theme";
 import { utcDateAt } from "./app/utc-date";
-import { LocalDemo, LocalLive, ShellTransportLive } from "./local";
+import { LocalDemo, LocalLive, makeShellTransport, ShellTransportLive } from "./local";
 import { browserAnalytics, init, makeApp, Navigate } from "./main";
 import { mountFresh, readBootstrap } from "./runtime/boot";
 import { listenForRowActivation } from "./runtime/row-activation";
@@ -122,22 +122,22 @@ const host = (pageLoaded: Fiber.Fiber<void>) =>
     }),
   );
 
-// Demo builds answer API calls from fixtures before anything fetches. The check folds to a constant
-// at build time, so production bundles drop the fixtures chunk.
-const demoFetch =
+// Demo builds answer API calls through an Effect HttpClient layer instead of FetchHttpClient. The
+// check folds to a constant at build time, so production bundles drop the demo fixtures chunk.
+const shellTransport =
   import.meta.env.VITE_KVITBIT_DEMO === "1"
-    ? Effect.promise(() => import("./demo/install")).pipe(
-        Effect.map(({ installDemo }) => installDemo(Effect.runPromise)),
-        Layer.effectDiscard,
+    ? Effect.promise(() => import("./demo/layer")).pipe(
+        Effect.map(({ DemoHttpClientLive }) => makeShellTransport(DemoHttpClientLive)),
+        Layer.unwrap,
       )
-    : Layer.empty;
+    : ShellTransportLive;
 
 const routerLayer = BrowserRouter.layer({ routes: BrowserRoutes });
 // Reflecting every API endpoint into the typed client is the heaviest boot step, so it starts a
 // task of its own instead of extending the one that evaluated the modules.
-// Demo mode keeps its cache and outbox in memory; its fetch is the demo router.
+// Demo mode keeps its cache and outbox in memory over the demo HttpClient layer.
 const local = (import.meta.env.VITE_KVITBIT_DEMO === "1" ? LocalDemo : LocalLive).pipe(
-  Layer.provide(ShellTransportLive),
+  Layer.provide(shellTransport),
 );
 const webServices = Effect.yieldNow.pipe(
   Effect.as(StartupConfig.layer.pipe(Layer.provideMerge(local))),
@@ -148,11 +148,7 @@ const layers = Layer.mergeAll(
   RunShell.fromServices,
   Navigate.layer,
   browserAnalytics({ origin: location.origin, runSync: Effect.runSync }),
-).pipe(
-  Layer.provideMerge(webServices),
-  Layer.provideMerge(routerLayer),
-  Layer.provideMerge(demoFetch),
-);
+).pipe(Layer.provideMerge(webServices), Layer.provideMerge(routerLayer));
 
 /**
  * Boots the browser app: hydrates the server-rendered page when `#kb-state` decodes, otherwise

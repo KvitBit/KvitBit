@@ -11,7 +11,7 @@ import * as Fn from "effect/Function";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { failureFromUnknown } from "../../src/app/api";
-import { routes as demoRoutes } from "../../src/demo/documents";
+import { demoRoutes } from "../../src/demo";
 import { match } from "../../src/demo/router";
 import { DEMO_WORKSPACE } from "../../src/demo/shell";
 import { TemplateViewData } from "../../src/page/documents/shared";

@@ -494,14 +494,23 @@ const consentRoutes: ReadonlyArray<DemoRoute> = [
   },
 ];
 
+const stripWhitespace = Str.replace(/\s+/g, "");
+const icoPattern = /^\d{8}$/;
+
 const onboardingRoutes: ReadonlyArray<DemoRoute> = [
   {
     method: "GET",
     path: "/api/v1/registry/companies/:ico",
     respond: ({ params }) => {
-      const ico = params["ico"] ?? "";
+      const ico = stripWhitespace(params["ico"] ?? "");
       if (ico === "99999999") {
         return status(503, { _tag: "Unavailable", dependency: "company_registry" });
+      }
+      if (!icoPattern.test(ico)) {
+        return status(422, {
+          _tag: "Invalid",
+          issues: [{ path: ["ico"], code: "ico.checksum" }],
+        });
       }
       const hit = DEMO_COMPANIES.get(ico);
       if (hit === undefined) {

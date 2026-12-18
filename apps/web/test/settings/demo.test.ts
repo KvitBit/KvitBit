@@ -11,9 +11,11 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 
+import { createDemoRoutes, createDemoStore } from "../../src/demo";
 import { match } from "../../src/demo/router";
-import { routes } from "../../src/demo/settings";
 import { DEMO_WORKSPACE } from "../../src/demo/shell";
+
+const routes = createDemoRoutes(createDemoStore());
 
 const callDemo = (method: string, path: string, body: Schema.Json = null) => {
   const found = match(routes, method, path);
