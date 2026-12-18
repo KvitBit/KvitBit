@@ -12,6 +12,7 @@ import type {
   Role,
 } from "@kvitbit/domain/contract";
 import { enumKey, type Translator } from "@kvitbit/ui-port/i18n";
+import { roleCan } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import type { BadgeTone } from "../../ui";
 
@@ -110,8 +111,8 @@ export const documentActions: {
   (doc: DocumentView, role: Role): DocumentActionFlags;
   (role: Role): (doc: DocumentView) => DocumentActionFlags;
 } = Fn.dual(2, (doc: DocumentView, role: Role): DocumentActionFlags => {
-  const canWrite = role !== "accountant";
-  const canAdmin = role === "owner" || role === "admin";
+  const canWrite = roleCan(role, "document.edit");
+  const canAdmin = roleCan(role, "document.unlock");
   const isDraft = doc.status === "draft";
   const isIssued = doc.status === "issued";
   const isProforma = doc.kind === "proforma";

@@ -8,6 +8,7 @@ import {
 import { idempotencyHeaders, ifMatchHeaders, inWorkspace } from "@kvitbit/ui-port/api";
 import { formatBankAccount } from "@kvitbit/ui-port/format";
 import type { LocalStoreShape, OnlineClient } from "@kvitbit/ui-port/local";
+import { roleCan } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -79,7 +80,7 @@ export function BankAccountsSection() {
   const overlay = useOverlay();
 
   const editable = canEditWorkspaceSettings(workspace.role, workspace.closed);
-  const canViewFeeds = workspace.role === "owner" || workspace.role === "admin";
+  const canViewFeeds = roleCan(workspace.role, "workspace.settings");
   const remote = useScopedStoreRemote({
     call: useCallback(
       (store: LocalStoreShape) =>

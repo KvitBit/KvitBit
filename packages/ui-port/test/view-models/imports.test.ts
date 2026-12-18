@@ -25,6 +25,20 @@ test("canImportData delegates to unified roleCan policy for import.run", () => {
   expect(canImportData("unknown")).toBe(false);
 });
 
+test("importProviders use local monograms with no third-party favicon URLs or English fallback on other", () => {
+  expect(Arr.every(importProviders, (provider) => !("favicon" in provider))).toBe(true);
+  const named = Arr.filter(importProviders, (provider) => provider.id !== "other");
+  const other = Arr.filter(importProviders, (provider) => provider.id === "other");
+  expect(named.length).toBeGreaterThan(0);
+  expect(Arr.every(named, (provider) => provider.name !== null && provider.name.length > 0)).toBe(
+    true,
+  );
+  expect(
+    Arr.every(named, (provider) => provider.monogram !== null && provider.monogram.length > 0),
+  ).toBe(true);
+  expect(other).toEqual([{ id: "other", name: null, monogram: null }]);
+});
+
 test("turning off contacts removes dependent documents and payments", () => {
   const selection: ImportSelection = {
     contacts: true,

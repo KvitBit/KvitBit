@@ -1,5 +1,7 @@
 import { can } from "@kvitbit/core/contract";
 
+export { roleCan } from "@kvitbit/core/contract";
+
 export const canExportTaxProfile = can("taxProfile.export");
 export const canManageWorkspaceSettings = can("workspace.settings");
 

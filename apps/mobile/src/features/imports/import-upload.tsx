@@ -8,7 +8,7 @@ import {
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import { FilePlus2, FileText, ReceiptText, X } from "lucide-react-native";
-import { Image, View } from "react-native";
+import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { BackdropModal, Button, Card, Icon, IconButton, Section, Text } from "../../ui";
 import { useInsetPadding } from "../../ui/safe-area";
@@ -38,14 +38,12 @@ export function ChooseImportProvider({
             >
               <View className="min-h-16 justify-center gap-2">
                 <View className="size-10 items-center justify-center rounded-lg bg-surface-container">
-                  {provider.favicon === null ? (
+                  {provider.monogram === null ? (
                     <Icon icon={ReceiptText} color="onSurfaceVariant" />
                   ) : (
-                    <Image
-                      source={{ uri: provider.favicon }}
-                      resizeMode="contain"
-                      className="size-7"
-                    />
+                    <Text variant="labelMedium" color="onSurface">
+                      {provider.monogram}
+                    </Text>
                   )}
                 </View>
                 <Text variant="labelLarge">{label}</Text>

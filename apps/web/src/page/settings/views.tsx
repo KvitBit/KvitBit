@@ -1927,7 +1927,8 @@ const viewTeam = (model: Model, ctx: PageContext, send: Send<Message>): Markup =
     teamDialog._tag === "ConfirmRemoveMember"
       ? Option.getOrUndefined(Arr.findFirst(members, (m) => m.userId === teamDialog.userId))
       : undefined;
-  const isOwner = ctx.workspace?.role === "owner";
+  const isOwner =
+    ctx.workspace !== null && ViewModels.roleCan(ctx.workspace.role, "member.manageAdmins");
   const roleOptions = Arr.map(
     ["admin", "member", "accountant"] as const,
     (r) =>
@@ -2308,7 +2309,10 @@ const viewConnectedApps = (model: Model, ctx: PageContext, send: Send<Message>):
 
 const viewDangerZone = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
   const t = translator(ctx.locale);
-  const isOwner = ctx.workspace?.role === "owner" && !ctx.workspace.closed;
+  const isOwner =
+    ctx.workspace !== null &&
+    !ctx.workspace.closed &&
+    ViewModels.roleCan(ctx.workspace.role, "workspace.close");
   const members = Remote.dataOf(model.members) ?? [];
   const candidates = Arr.filter(members, (m) => m.role !== "owner");
   const targetMember = Option.getOrUndefined(

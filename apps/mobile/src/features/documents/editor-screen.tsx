@@ -1,6 +1,7 @@
 import type { DocumentId, TemplateId, WorkspaceId } from "@kvitbit/domain/contract";
 import { describeError } from "@kvitbit/ui-port/api";
 import type { LocalStoreShape } from "@kvitbit/ui-port/local";
+import { roleCan } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -644,7 +645,7 @@ function EditorForm({
           showVat={showVat}
           isIssued={isIssued}
           hasSavedTerms={hasSavedTerms}
-          canAdmin={workspace.role === "owner" || workspace.role === "admin"}
+          canAdmin={roleCan(workspace.role, "document.overrideNumber")}
           bankAccounts={references.bankAccounts}
           seriesList={references.seriesList}
           fxStatus={{

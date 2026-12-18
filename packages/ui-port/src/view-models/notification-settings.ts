@@ -7,6 +7,7 @@ import type {
   WebhookView,
   WorkspaceNotificationPreferences,
 } from "@kvitbit/api-contract";
+import { roleCan } from "@kvitbit/core/contract";
 import type { AlertTopic, DigestMode, NotificationChannel, Role } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
@@ -235,8 +236,8 @@ export const overrideResetPatch = ({
 
 // --- Webhooks ------------------------------------------------------------------------------------
 
-/** Webhook management is owner/admin only; the server answers 403 to anyone else. */
-export const canManageWebhooks = (role: Role): boolean => role === "owner" || role === "admin";
+/** Webhook management follows the shared Core policy (`webhook.manage`). */
+export const canManageWebhooks = (role: Role): boolean => roleCan(role, "webhook.manage");
 
 export interface WebhookRow {
   readonly id: WebhookView["id"];

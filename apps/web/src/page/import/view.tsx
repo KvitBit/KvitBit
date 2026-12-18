@@ -38,13 +38,17 @@ const providerName = (provider: Provider, copy: Copy) =>
   provider.id === "other" ? copy.other : provider.name;
 
 const providerIcon = (provider: Provider): Markup =>
-  provider.favicon === null ? (
+  provider.monogram === null ? (
     <span class="grid size-9 shrink-0 place-items-center rounded-control bg-surface-container-high text-on-surface-variant">
       <Icon name="documents" />
     </span>
   ) : (
-    // biome-ignore lint/performance/noImgElement: This small icon uses the provider favicon URL.
-    <img alt="" class="size-9 shrink-0 object-contain" src={provider.favicon} />
+    <span
+      aria-hidden="true"
+      class="grid size-9 shrink-0 place-items-center rounded-control bg-surface-container-high font-semibold text-on-surface text-xs"
+    >
+      {provider.monogram}
+    </span>
   );
 
 const chooseProvider = (copy: Copy, send: (message: ImportMessage) => Action): Markup => (
