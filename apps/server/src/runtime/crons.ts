@@ -18,7 +18,7 @@
  */
 
 import { cronSpecs, cronsLayer } from "@kvitbit/adapters/jobs";
-import { FxFixings, ReportsModule } from "@kvitbit/core";
+import { exportBlobKey, FxFixings } from "@kvitbit/core";
 import { pragueDate } from "@kvitbit/core/engines";
 import {
   AddressBookProbe,
@@ -189,17 +189,15 @@ const reconcileExports = Effect.fnUntraced(function* (sql: SqlClient.SqlClient, 
       }
       if (Exit.isSuccess(result.value.exit) && result.value.exit.value === "ready") {
         const blobs = yield* BlobStorage;
-        const bytes = yield* blobs
-          .get(ReportsModule.exportBlobKey(payload.workspaceId, payload.exportId))
-          .pipe(
-            Effect.flatMap(
-              Stream.runFold(
-                () => 0,
-                (size, chunk) => size + chunk.byteLength,
-              ),
+        const bytes = yield* blobs.get(exportBlobKey(payload.workspaceId, payload.exportId)).pipe(
+          Effect.flatMap(
+            Stream.runFold(
+              () => 0,
+              (size, chunk) => size + chunk.byteLength,
             ),
-            Effect.catchTag("BlobMissing", () => Effect.succeed(null)),
-          );
+          ),
+          Effect.catchTag("BlobMissing", () => Effect.succeed(null)),
+        );
         if (bytes !== null) {
           yield* exportJob.finish(payload.workspaceId, payload.exportId, bytes);
           return;

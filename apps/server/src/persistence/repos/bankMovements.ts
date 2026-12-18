@@ -1,6 +1,11 @@
 /** `BankMovementsRepo` over `bank_mail_feeds`, `bank_mail_inbound_logs`, and `bank_movements`. */
 
-import { type BankMovementsModule, BankMovementsRepo } from "@kvitbit/core";
+import {
+  type BankMailFeedRow,
+  type BankMailInboundLogRow,
+  type BankMovementRow,
+  BankMovementsRepo,
+} from "@kvitbit/core";
 import {
   BankAccountId,
   BankMailFeedId,
@@ -35,9 +40,9 @@ import {
 import { unavailable } from "../errors";
 import { col, type DbRow, decodeEach, makeTable, type TableSpec } from "../table";
 
-type FeedRow = BankMovementsModule.BankMailFeedRow;
-type LogRow = BankMovementsModule.BankMailInboundLogRow;
-type MovementRow = BankMovementsModule.BankMovementRow;
+type FeedRow = BankMailFeedRow;
+type LogRow = BankMailInboundLogRow;
+type MovementRow = BankMovementRow;
 
 const readFeedId = decodeStored(BankMailFeedId);
 const readLogId = decodeStored(BankMailInboundLogId);

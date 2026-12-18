@@ -19,13 +19,16 @@ import {
 } from "@kvitbit/adapters/pdf";
 import {
   BrandingPreview,
+  type BrandingPreviewInput,
   CoreStore,
+  type DocumentRecord,
   DocumentRenderer,
-  DocumentsModule,
   DocumentsRepo,
+  DocumentViewData,
+  type LineViewData,
+  type RenderOptions,
+  type ReportPdfInput,
   ReportPdfRenderer,
-  type ReportsModule,
-  type WorkspacesModule,
   WorkspacesRepo,
 } from "@kvitbit/core";
 import {
@@ -198,7 +201,7 @@ const buildReference = (
 
 const resolveRenderPaymentQr = (
   view: DocumentView,
-  issuer: typeof DocumentsModule.DocumentViewData.fields.issuer.Type,
+  issuer: typeof DocumentViewData.fields.issuer.Type,
   variableSymbol: string | null,
   context: DocumentRenderContext | undefined,
 ): DocumentRenderModel["paymentQr"] => {
@@ -225,10 +228,7 @@ const resolveRenderPaymentQr = (
         }));
 };
 
-const renderLineOf = (
-  line: DocumentsModule.LineViewData,
-  pricesIncludeVat: boolean,
-): RenderLine => {
+const renderLineOf = (line: LineViewData, pricesIncludeVat: boolean): RenderLine => {
   const isDeduction = line.deducts !== null;
   const grossTotal = !isDeduction
     ? undefined
@@ -258,7 +258,7 @@ export const documentViewToRenderModel: {
   (args) => Predicate.hasProperty(args[0], "issuer"),
   (view: DocumentView, context?: DocumentRenderContext): DocumentRenderModel => {
     const { issuer, contact, lines: rawLines } = view;
-    const { fields } = DocumentsModule.DocumentViewData;
+    const { fields } = DocumentViewData;
     Schema.asserts(fields.issuer, issuer);
     Schema.asserts(fields.contact, contact);
     Schema.asserts(fields.lines, rawLines);
@@ -344,7 +344,7 @@ const czk = (n: string): Money => ({
 
 /** Builds a deterministic sample `DocumentRenderModel` for `Workspaces.previewBranding`. */
 const brandingPreviewToRenderModel = (
-  input: WorkspacesModule.BrandingPreviewInput,
+  input: BrandingPreviewInput,
   images?: {
     readonly logo?: RenderImage | null | undefined;
     readonly stamp?: RenderImage | null | undefined;
@@ -437,7 +437,7 @@ const brandingPreviewToRenderModel = (
 
 /** Maps `ReportPdfInput` (all 6 report kinds) to `ReportRenderModel` (D11). */
 const reportPdfInputToRenderModel = (
-  input: ReportsModule.ReportPdfInput,
+  input: ReportPdfInput,
   generatedAtIso: string,
   context?: ReportRenderContext,
 ): ReportRenderModel => {
@@ -693,7 +693,7 @@ const getRenderRecord = (
 const loadCorrection = Effect.fnUntraced(function* (
   documents: DocumentsRepo["Service"] | undefined,
   workspaceId: WorkspaceId | undefined,
-  creditRecord: DocumentsModule.DocumentRecord | undefined,
+  creditRecord: DocumentRecord | undefined,
 ) {
   const originalLink = Arr.findFirst(
     creditRecord?.links ?? [],
@@ -741,7 +741,7 @@ const resolveRenderFields = Effect.fnUntraced(function* (
   workspaceId: WorkspaceId | undefined,
   view: DocumentView,
   snapshot: DeliveryRenderSnapshot | undefined,
-  record: DocumentsModule.DocumentRecord | undefined,
+  record: DocumentRecord | undefined,
 ) {
   if (snapshot !== undefined) {
     return {
@@ -804,7 +804,7 @@ const loadDocumentBranding = Effect.fnUntraced(function* (
 const prepareDocumentRender = Effect.fnUntraced(function* (
   services: DocumentRenderServices,
   view: DocumentView,
-  options: DocumentsModule.RenderOptions,
+  options: RenderOptions,
   knownWorkspaceId: WorkspaceId | undefined,
 ) {
   // Legacy queued deliveries cannot recover enqueue-time branding, template, or balance (J3).
@@ -830,7 +830,7 @@ const prepareDocumentRender = Effect.fnUntraced(function* (
 const loadDocumentRenderInput = Effect.fnUntraced(function* (
   services: DocumentRenderServices,
   view: DocumentView,
-  options: DocumentsModule.RenderOptions,
+  options: RenderOptions,
   knownWorkspaceId: WorkspaceId | undefined,
 ) {
   const prepared = yield* prepareDocumentRender(services, view, options, knownWorkspaceId);
@@ -899,7 +899,7 @@ type PreparedRender = Effect.Success<ReturnType<typeof prepareDocumentRender>>;
 function documentCache(
   blobs: BlobStorage["Service"] | undefined,
   view: DocumentView,
-  options: DocumentsModule.RenderOptions,
+  options: RenderOptions,
   { workspaceId, snapshot, workspace, template }: PreparedRender,
   correction: DocumentRenderContext["correction"],
 ) {

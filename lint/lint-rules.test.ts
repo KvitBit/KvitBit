@@ -154,6 +154,13 @@ const ruleCases: readonly RuleCase[] = [
       'export const hash = (text: string) => new Bun.CryptoHasher("sha256").update(Bun.stripANSI(text)).digest("hex");',
   },
   {
+    rule: "no-passthrough-service-alias",
+    directory: "packages/core/src/compose",
+    invalid: "export const AliasLive = Canonical.pipe(Effect.service, Layer.effect(Alias));",
+    valid:
+      "export const MappedLive = Canonical.pipe(Effect.service, Effect.map((s) => ({ run: s.run })), Layer.effect(Target));",
+  },
+  {
     rule: "no-throw-in-effect-modules",
     invalid: "export const run = () => { throw new Error('invalid'); };",
     valid: 'export const run = () => Effect.fail(Invalid.make({ code: "invalid" }));',
@@ -1308,6 +1315,71 @@ test("Biome enforces every GritQL rule and keeps its configured path boundaries"
         file: "packages/ui-port/src/local/local-adapters-invalid.ts",
         source: 'export { WEB_NAMESPACE } from "@kvitbit/local-adapters/browser";',
         rules: ["noRestrictedImports"],
+      },
+      {
+        file: "packages/core/src/compose/passthrough-as-effect-invalid.ts",
+        source: "export const AliasLive = Layer.effect(Alias, Canonical.asEffect());",
+        rules: ["no-passthrough-service-alias"],
+      },
+      {
+        file: "packages/core/src/compose/passthrough-layer-effect-invalid.ts",
+        source: "export const AliasLive = Layer.effect(Alias, Effect.service(Canonical));",
+        rules: ["no-passthrough-service-alias"],
+      },
+      {
+        file: "packages/core/src/compose/passthrough-curried-invalid.ts",
+        source: "export const AliasLive = Layer.effect(Alias)(Effect.service(Canonical));",
+        rules: ["no-passthrough-service-alias"],
+      },
+      {
+        file: "packages/core/src/compose/passthrough-pipe-effect-invalid.ts",
+        source: "export const AliasLive = Effect.service(Canonical).pipe(Layer.effect(Alias));",
+        rules: ["no-passthrough-service-alias"],
+      },
+      {
+        file: "packages/core/test/compose/passthrough-outside-src-valid.ts",
+        source: "export const AliasLive = Canonical.pipe(Effect.service, Layer.effect(Alias));",
+        rules: [],
+      },
+      {
+        file: "apps/server/src/http/core-testing-import-invalid.ts",
+        source: 'export { TestCore } from "@kvitbit/core/testing";',
+        rules: ["noRestrictedImports"],
+      },
+      {
+        file: "apps/server/src/runtime/core-testing-import-invalid.ts",
+        source: 'export { TestCore } from "@kvitbit/core/testing";',
+        rules: ["noRestrictedImports"],
+      },
+      {
+        file: "packages/core/src/modules/workspaces/testing-import-invalid.ts",
+        source: 'export { TestCore } from "../../testing";',
+        rules: ["noRestrictedImports"],
+      },
+      {
+        file: "packages/core/src/testing/testing-import-valid.ts",
+        source: 'export { TestCore } from "./TestCore";',
+        rules: [],
+      },
+      {
+        file: "packages/ui-port/src/commands/core-root-import-invalid.ts",
+        source: 'export { userOperationPort } from "@kvitbit/core";',
+        rules: ["noRestrictedImports"],
+      },
+      {
+        file: "packages/ui-port/src/commands/core-contract-import-valid.ts",
+        source: 'export { userOperationPort } from "@kvitbit/core/contract";',
+        rules: [],
+      },
+      {
+        file: "packages/core/test/e2e/internal-src-import-invalid.ts",
+        source: 'export { LineViewData } from "../../src/modules/documents/view";',
+        rules: ["noRestrictedImports"],
+      },
+      {
+        file: "packages/core/test/e2e/public-entry-import-valid.ts",
+        source: 'export { LineViewData } from "@kvitbit/core";',
+        rules: [],
       },
     ];
     for (const {

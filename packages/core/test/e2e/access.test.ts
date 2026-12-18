@@ -5,6 +5,7 @@ import { TestCaller } from "../helpers/callerContext";
  */
 
 import { describe, expect, test } from "bun:test";
+import { makeRequestOutcome } from "@kvitbit/core";
 import type {
   Caller,
   ContactView,
@@ -38,7 +39,6 @@ import * as Formatter from "effect/Formatter";
 import * as EffectRecord from "effect/Record";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
-import { makeRequestOutcome } from "../../src/shared/requestOutcome";
 import { account, asCaller, runCore } from "../helpers";
 import { dec } from "../modules/documents/fixtures";
 import { templateInput } from "../modules/recurring/fixtures";

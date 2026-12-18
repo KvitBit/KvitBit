@@ -20,9 +20,9 @@ import {
   PriceListItemsLive,
   PriceListLive,
   PriceListRepo,
-  PriceListTestLayer,
 } from "../../../src/modules/pricelist";
 import { type CoreStore, StoreUnavailable } from "../../../src/store/CoreStore";
+import { PriceListTestLayer } from "../../../src/testing";
 import { member, runTest, shareVisitor, system, WORKSPACE_A, WORKSPACE_B } from "../../helpers";
 import { TestCaller } from "../../helpers/callerContext";
 import { as, failureOf, history, successOf } from "../contacts/harness";

@@ -22,14 +22,13 @@ import * as Stream from "effect/Stream";
 import * as EffectString from "effect/String";
 import * as TestClock from "effect/testing/TestClock";
 import {
-  BankAccountReferencesFake,
   makeWorkspaces,
   WorkspaceSnapshots,
   WorkspacesRepo,
 } from "../../../src/modules/workspaces";
 import type { BankAccountFields } from "../../../src/modules/workspaces/model";
 import { StoreUnavailable } from "../../../src/store/CoreStore";
-import { MemoryBlobStorage } from "../../../src/testing";
+import { BankAccountReferencesFake, MemoryBlobStorage } from "../../../src/testing";
 import {
   accountOf,
   as,
@@ -567,7 +566,7 @@ describe("Numbering Series configuration", () => {
           Invalid.make({
             issues: [
               {
-                path: ["pattern"],
+                path: ["nextNumber"],
                 code: "numbering.pattern_invalid",
                 params: { reason: "below_used", minimum: "5" },
               },

@@ -19,8 +19,6 @@ import {
   AlertsLive,
   Inbox,
   InboxLive,
-  StartedAlertJobs,
-  StartedNotificationTimers,
   WorkspaceAlertPreferences,
   WorkspaceAlertPreferencesLive,
 } from "../../../src/modules/notifications";
@@ -31,6 +29,7 @@ import { NotificationSettingsRepo } from "../../../src/modules/notifications/set
 import * as steps from "../../../src/modules/notifications/steps";
 import { WorkspacesRepo } from "../../../src/modules/workspaces/repo";
 import { CoreStore, StoreUnavailable } from "../../../src/store/CoreStore";
+import { StartedAlertJobs, StartedNotificationTimers } from "../../../src/testing";
 import { CaptureEmailSender } from "../../../src/testing/ports";
 import type { Env } from "../workspaces/harness";
 import {

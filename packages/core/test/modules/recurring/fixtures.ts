@@ -37,12 +37,13 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as EffectString from "effect/String";
 import { type ContactForDocument, DocumentContacts } from "../../../src/modules/documents/ports";
-import { RecurringTestLayer, TemplateViewSchema } from "../../../src/modules/recurring";
+import { TemplateViewSchema } from "../../../src/modules/recurring";
 import { authorizeInWorkspace, type WorkspaceCaller } from "../../../src/policy/Policy";
 import { orUnavailable } from "../../../src/shared/errors";
 import { IdGenerator, newId } from "../../../src/shared/ids";
 import { CoreStore, type StoreUnavailable } from "../../../src/store/CoreStore";
 import { defineCollection, MemoryTables } from "../../../src/store/tables";
+import { RecurringTestLayer } from "../../../src/testing";
 import { runTest, system, WORKSPACE_A } from "../../helpers";
 
 const CONTACT = ContactId.make("01900000-0000-7000-8000-0000000c0a01");

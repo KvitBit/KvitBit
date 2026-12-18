@@ -16,8 +16,8 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import type { ExpenseViewFields } from "../../../src/modules/expenses";
-import { ExpensesTestLayer, FakeSupplierDirectory } from "../../../src/modules/expenses";
 import { AttachResultFields } from "../../../src/modules/expenses/model";
+import { ExpensesTestLayer, FakeSupplierDirectory } from "../../../src/testing";
 import { type InMemoryPortsLive, member, runTest, WORKSPACE_A, WORKSPACE_B } from "../../helpers";
 import { TestCaller } from "../../helpers/callerContext";
 

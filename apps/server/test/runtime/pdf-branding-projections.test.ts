@@ -30,6 +30,8 @@ import {
   CaptureInvitationDelivery,
   CoreReposMemory,
   DeliveryJobsMemory,
+  DisabledPushSender,
+  DisabledWebhookSender,
   FakeCompanyRegistry,
   FakeExportWorkflow,
   FakeRemoteBookLayer,
@@ -37,10 +39,13 @@ import {
   InMemoryCorePorts,
   InvitationTokensFake,
   NotificationTimersMemory,
+  PushTokenCipherTest,
   RecurringWakeupsMemory,
   SecretBoxTest,
   ShareLinkKeysTest,
   UserDirectoryFake,
+  WebhookSecretCipherTest,
+  WebhookSecretGeneratorTest,
 } from "@kvitbit/core/testing";
 import {
   BankAccountId,
@@ -159,6 +164,11 @@ const makeLivePdfCore = (
     IdGeneratorTest,
     FakeCompanyRegistry.layer(),
     CaptureEmailSender.layer,
+    DisabledPushSender,
+    PushTokenCipherTest,
+    DisabledWebhookSender,
+    WebhookSecretCipherTest,
+    WebhookSecretGeneratorTest,
   );
   const pdfRenderers = makePdfRenderersLayer(makeCapturePdfEngine(capturedHtml)).pipe(
     Layer.provide(Layer.mergeAll(baseRepos, otherFakes)),
@@ -1060,6 +1070,11 @@ describe("Phase 3A Round 1 fixes 6–8: PDF, branding, and document/share read p
       FixtureRates.layer(),
       CaptureEmailSender.layer,
       MemoryBlobStorage.layer,
+      DisabledPushSender,
+      PushTokenCipherTest,
+      DisabledWebhookSender,
+      WebhookSecretCipherTest,
+      WebhookSecretGeneratorTest,
     );
     const pdfRenderers = makePdfRenderersLayer(makeCapturePdfEngine(capturedHtml)).pipe(
       Layer.provide(Layer.mergeAll(persistenceWithAuditSpy, otherPorts)),
@@ -1493,6 +1508,11 @@ describe("Phase 3A Round 1 fixes 6–8: PDF, branding, and document/share read p
       FakeCompanyRegistry.layer(),
       FixtureRates.layer(),
       CaptureEmailSender.layer,
+      DisabledPushSender,
+      PushTokenCipherTest,
+      DisabledWebhookSender,
+      WebhookSecretCipherTest,
+      WebhookSecretGeneratorTest,
     );
     const spyPdf = makePdfRenderersLayer(makeCapturePdfEngine([])).pipe(
       Layer.provide(Layer.mergeAll(spyRepos, spyFakes)),

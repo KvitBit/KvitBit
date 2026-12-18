@@ -16,35 +16,77 @@ import * as EffectArray from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
-import { CoreLive, type CoreLiveRequires, type CoreRequirements } from "../../src/compose/CoreLive";
-import { AddressBookProbeJobsMemory } from "../../src/modules/addressBooks";
-import { AlertJobsMemory, NotificationTimersMemory } from "../../src/modules/notifications";
-import { RecurringWakeupsMemory } from "../../src/modules/recurring";
+import {
+  CoreLive,
+  type CoreLiveRequires,
+  type CoreRequirements,
+  type CoreServices,
+} from "../../src/compose/CoreLive";
 import { ExportJobs } from "../../src/modules/reports/exports";
+import type { CorePortServices } from "../../src/policy/capabilities";
 import { RecurringIssuance } from "../../src/runtime";
 import {
+  AddressBookProbeJobsMemory,
+  AlertJobsMemory,
   BankMailTokensFake,
   BrandingPreviewFake,
   CaptureEmailSender,
   CaptureInvitationDelivery,
   CoreReposMemory,
   DeliveryJobsMemory,
+  DisabledPushSender,
+  DisabledWebhookSender,
   DocumentRendererFake,
   FakeExportWorkflow,
   FakeRemoteBookLayer,
   FakeReportPdfRenderer,
   InMemoryPortsLive,
   InvitationTokensFake,
+  NotificationTimersMemory,
+  PushTokenCipherTest,
+  RecurringWakeupsMemory,
   SecretBoxTest,
   ShareLinkKeysTest,
   StartedDeliveries,
   UserDirectoryFake,
+  WebhookSecretCipherTest,
+  WebhookSecretGeneratorTest,
 } from "../../src/testing";
 import { account, asCaller, runCore } from "../helpers";
 import { dec } from "../modules/documents/fixtures";
 
 // Compile-time: CoreLive leaves open only persistence and the external ports.
 const coreRequirementsCovered: [Exclude<CoreRequirements, CoreLiveRequires>] extends [never]
+  ? true
+  : false = true;
+
+// Compile-time: every service in CorePortOperations appears in CoreServices.
+const corePortServicesCovered: [Exclude<CorePortServices, CoreServices>] extends [never]
+  ? true
+  : false = true;
+
+// Compile-time (L1): no non-testing public entry point exports test layers, memory repos, fakes,
+// controls, fixtures, stubs, or *Module namespaces.
+type ForbiddenPublicExportName =
+  | `${string}TestLayer`
+  | `${string}Memory`
+  | `Fake${string}`
+  | `${string}Fake`
+  | `${string}FakesLive`
+  | `Capture${string}`
+  | `Started${string}`
+  | `${string}Fixtures`
+  | `${string}Stub`
+  | `${string}Module`;
+
+type CorePublicKeys =
+  | keyof typeof import("@kvitbit/core")
+  | keyof typeof import("@kvitbit/core/ports")
+  | keyof typeof import("@kvitbit/core/runtime");
+
+const noTestExportsOnPublicEntries: [Extract<CorePublicKeys, ForbiddenPublicExportName>] extends [
+  never,
+]
   ? true
   : false = true;
 
@@ -69,6 +111,8 @@ const resolveAll = Effect.all(
 describe("CoreLive", () => {
   test("builds from persistence and external ports only and resolves every service", async () => {
     expect(coreRequirementsCovered).toBe(true);
+    expect(corePortServicesCovered).toBe(true);
+    expect(noTestExportsOnPublicEntries).toBe(true);
     const externals = Layer.mergeAll(
       CoreReposMemory,
       UserDirectoryFake.layer([]),
@@ -87,6 +131,11 @@ describe("CoreLive", () => {
       FakeRemoteBookLayer,
       SecretBoxTest,
       BankMailTokensFake(),
+      DisabledPushSender,
+      PushTokenCipherTest,
+      DisabledWebhookSender,
+      WebhookSecretCipherTest,
+      WebhookSecretGeneratorTest,
     ).pipe(Layer.provideMerge(InMemoryPortsLive()));
     const exit = await resolveAll.pipe(
       Effect.map((services) => services.length),

@@ -31,9 +31,8 @@ import {
   PushDevicesLive,
   WebhookSecretGenerator,
   WebhooksLive,
-  WebhooksRepoMemory,
 } from "@kvitbit/core";
-import { TestCore, type TestCoreOptions } from "@kvitbit/core/testing";
+import { TestCore, type TestCoreOptions, WebhooksRepoMemory } from "@kvitbit/core/testing";
 import {
   Caller,
   type NewWorkspace,
@@ -185,7 +184,8 @@ export const makeHarness = (options: HarnessOptions = {}) => {
     options.analytics ?? AnalyticsNoop,
   ).pipe(Layer.provideMerge(TestClock.layer()));
   const botLayer = (options.botProtection ?? NoopBotProtection).pipe(Layer.provide(dbAndCore));
-  const pushLayer = PushDevicesLive.pipe(
+  // Layer.fresh avoids sharing memoMap instances with TestCore's default disabled push/webhook wiring.
+  const pushLayer = Layer.fresh(PushDevicesLive).pipe(
     Layer.provideMerge(
       Layer.mergeAll(
         PushDevicesRepoSql,
@@ -196,10 +196,10 @@ export const makeHarness = (options: HarnessOptions = {}) => {
     Layer.provide(dbAndCore),
   );
   // Memory repo: TestCore keeps Workspaces in memory, so the SQL table's FK has no parent row.
-  const webhookLayer = WebhooksLive.pipe(
+  const webhookLayer = Layer.fresh(WebhooksLive).pipe(
     Layer.provideMerge(
       Layer.mergeAll(
-        WebhooksRepoMemory,
+        Layer.fresh(WebhooksRepoMemory),
         options.webhookSender ?? layerDisabledWebhooks,
         layerWebhookSecretCipher(DEV_WEBHOOK_SECRET_KEY),
         Layer.succeed(WebhookSecretGenerator, { generate: generateWebhookSecret }),

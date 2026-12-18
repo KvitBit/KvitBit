@@ -3,14 +3,8 @@
  * combines all external ports required by `CoreLive` (except `UserDirectory`, which is provided
  * by `PersistenceLive`).
  */
-import type { CoreExternalPorts, UserDirectory, WebhookSecretGenerator } from "@kvitbit/core";
-import type {
-  BlobUnavailable,
-  PushSender,
-  PushTokenCipher,
-  WebhookSecretCipher,
-  WebhookSender,
-} from "@kvitbit/domain/ports";
+import type { CoreExternalPorts, UserDirectory } from "@kvitbit/core";
+import type { BlobUnavailable } from "@kvitbit/domain/ports";
 import type * as Config from "effect/Config";
 import * as Layer from "effect/Layer";
 import type * as SqlClient from "effect/sql/SqlClient";
@@ -58,12 +52,7 @@ const PdfSupportingPortsLive = Layer.mergeAll(BlobStorageLive, ShareLinkKeysLive
  * Requires only `SqlClient` (for `ExchangeRates` SQL cache) and `WorkflowEngine` (for workflow starters).
  */
 export const CoreExternalPortsLive: Layer.Layer<
-  | ServerExternalPorts
-  | PushSender
-  | PushTokenCipher
-  | WebhookSender
-  | WebhookSecretCipher
-  | WebhookSecretGenerator,
+  ServerExternalPorts,
   Config.ConfigError | BlobUnavailable | KeyDerivationError,
   SqlClient.SqlClient | WorkflowEngine.WorkflowEngine
 > = Layer.mergeAll(

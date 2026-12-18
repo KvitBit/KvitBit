@@ -475,6 +475,11 @@
         "!**/{test,tests,testing,__tests__,__fixtures__,generated}/**",
         "!**/*.{test,spec,test-utils}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"
       ]
+    },
+    {
+      "path": "./lint/no-passthrough-service-alias.grit",
+      "resolutionKind": "config",
+      "includes": ["packages/core/src/**"]
     }
   ],
   "linter": {
@@ -587,7 +592,8 @@
               "level": "error",
               "options": {
                 "paths": {
-                  "@kvitbit/core/runtime": "The core runtime port is reserved for server runtime and worker wiring."
+                  "@kvitbit/core/runtime": "The core runtime port is reserved for server runtime and worker wiring.",
+                  "@kvitbit/core/testing": "@kvitbit/core/testing is reserved for tests and trace replays; never import it in app source."
                 },
                 "patterns": [
                   {
@@ -625,7 +631,8 @@
               "level": "error",
               "options": {
                 "paths": {
-                  "@kvitbit/core/runtime": "The core runtime port is reserved for server runtime and worker wiring."
+                  "@kvitbit/core/runtime": "The core runtime port is reserved for server runtime and worker wiring.",
+                  "@kvitbit/core/testing": "@kvitbit/core/testing is reserved for tests and trace replays; never import it in app source."
                 },
                 "patterns": [
                   {
@@ -670,7 +677,12 @@
             "noRestrictedImports": {
               "level": "error",
               "options": {
-                "paths": {},
+                "paths": {
+                  "@kvitbit/core": "ui-port is browser/RN safe; import from @kvitbit/core/contract or @kvitbit/core/engines.",
+                  "@kvitbit/core/runtime": "ui-port is browser/RN safe; import from @kvitbit/core/contract or @kvitbit/core/engines.",
+                  "@kvitbit/core/ports": "ui-port is browser/RN safe; import from @kvitbit/core/contract or @kvitbit/core/engines.",
+                  "@kvitbit/core/testing": "@kvitbit/core/testing is reserved for tests; never import it in ui-port source."
+                },
                 "patterns": [
                   {
                     "group": [
@@ -706,7 +718,8 @@
               "level": "error",
               "options": {
                 "paths": {
-                  "@kvitbit/core/runtime": "The core runtime port is reserved for server runtime and worker wiring."
+                  "@kvitbit/core/runtime": "The core runtime port is reserved for server runtime and worker wiring.",
+                  "@kvitbit/core/testing": "@kvitbit/core/testing is reserved for tests and trace replays; never import it in app source."
                 },
                 "patterns": [
                   {
@@ -790,7 +803,8 @@
               "level": "error",
               "options": {
                 "paths": {
-                  "@kvitbit/core/runtime": "The core runtime port is reserved for server runtime and worker wiring."
+                  "@kvitbit/core/runtime": "The core runtime port is reserved for server runtime and worker wiring.",
+                  "@kvitbit/core/testing": "@kvitbit/core/testing is reserved for tests and trace replays; never import it in app source."
                 },
                 "patterns": [
                   {
@@ -866,7 +880,12 @@
             "noRestrictedImports": {
               "level": "error",
               "options": {
-                "paths": {},
+                "paths": {
+                  "@kvitbit/core": "ui-port is browser/RN safe; import from @kvitbit/core/contract or @kvitbit/core/engines.",
+                  "@kvitbit/core/runtime": "ui-port is browser/RN safe; import from @kvitbit/core/contract or @kvitbit/core/engines.",
+                  "@kvitbit/core/ports": "ui-port is browser/RN safe; import from @kvitbit/core/contract or @kvitbit/core/engines.",
+                  "@kvitbit/core/testing": "@kvitbit/core/testing is reserved for tests; never import it in ui-port source."
+                },
                 "patterns": [
                   {
                     "group": [
@@ -1014,8 +1033,9 @@
       "includes": [
         // Vite resolves ?inline and embeds the CSS in the feedback shadow root.
         "apps/web/src/runtime/feedback/view.ts",
-        // The test exercises Bun and TypeScript self-resolution through package exports.
-        "packages/brand/test/package-exports.test.ts"
+        // These tests exercise Bun and TypeScript self-resolution through package exports.
+        "packages/brand/test/package-exports.test.ts",
+        "packages/core/test/e2e/**"
       ],
       "linter": { "rules": { "correctness": { "noUnresolvedImports": "off" } } }
     },
@@ -1078,7 +1098,8 @@
               "level": "error",
               "options": {
                 "paths": {
-                  "@kvitbit/core/runtime": "The core runtime port is reserved for server runtime and worker wiring."
+                  "@kvitbit/core/runtime": "The core runtime port is reserved for server runtime and worker wiring.",
+                  "@kvitbit/core/testing": "@kvitbit/core/testing is reserved for tests and trace replays; never import it in app source."
                 },
                 "patterns": [
                   {
@@ -1108,6 +1129,66 @@
                   {
                     "group": ["@kvitbit/local-adapters", "@kvitbit/local-adapters/**"],
                     "message": "Only composition roots and apps/mobile/src/local use @kvitbit/local-adapters; mobile features use LocalStore (ADR-0014)."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["apps/server/src/runtime/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "@kvitbit/core/testing": "@kvitbit/core/testing is reserved for tests and trace replays; never import it in server runtime source."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["packages/core/src/**", "!packages/core/src/testing/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "@kvitbit/core/testing": "Production core source must never import @kvitbit/core/testing."
+                },
+                "patterns": [
+                  {
+                    "group": ["**/testing", "**/testing/**"],
+                    "message": "Production core source must never import from src/testing."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["packages/core/test/e2e/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["**/src", "**/src/**"],
+                    "message": "Core e2e tests import through public @kvitbit/core entry points, not internal src paths."
                   }
                 ]
               }

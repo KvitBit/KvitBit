@@ -23,29 +23,32 @@ import {
   AddressBookAnchorsLive,
   AddressBookHealthRepo,
   AddressBookHealthRepoLive,
-  AddressBookProbeJobsMemory,
   AddressBooks,
   AddressBooksLive,
   AddressBooksRepo,
-  AddressBooksRepoMemory,
   ContactsBackendRepo,
-  ContactsBackendRepoMemory,
-  FakeRemoteBook,
-  FakeRemoteBookLayer,
   makeAddressBooks,
   RemoteAddressBook,
   RemoteRefused,
   RemoteUnavailable,
   SecretBox,
   SecretBoxError,
-  SecretBoxTest,
 } from "../../../src/modules/addressBooks";
-import { ContactsRepo, ContactsTestLayer } from "../../../src/modules/contacts";
-import { AlertsTestLayer } from "../../../src/modules/notifications";
+import { ContactsRepo } from "../../../src/modules/contacts";
 import { RecurringRepoMemory } from "../../../src/modules/recurring/repo";
 import { RecurringWakeupsMemory } from "../../../src/modules/recurring/wakeups";
 import { StoreUnavailable } from "../../../src/store/CoreStore";
 import { MemoryTables } from "../../../src/store/tables";
+import {
+  AddressBookProbeJobsMemory,
+  AddressBooksRepoMemory,
+  AlertsTestLayer,
+  ContactsBackendRepoMemory,
+  ContactsTestLayer,
+  FakeRemoteBook,
+  FakeRemoteBookLayer,
+  SecretBoxTest,
+} from "../../../src/testing";
 import { member, runTest, WORKSPACE_A, WORKSPACE_B } from "../../helpers";
 import { ACME_ICO, failureOf, registry, successOf } from "../contacts/harness";
 

@@ -5,6 +5,8 @@
  */
 
 import { describe, expect, test } from "bun:test";
+import { LineViewData } from "@kvitbit/core";
+import { StartedDeliveries } from "@kvitbit/core/testing";
 import type { DocumentInput, DocumentView } from "@kvitbit/domain/contract";
 import {
   Contacts,
@@ -22,8 +24,6 @@ import * as Exit from "effect/Exit";
 import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
-import { LineViewData } from "../../src/modules/documents/view";
-import { StartedDeliveries } from "../../src/testing";
 import { account, asCaller, runCore } from "../helpers";
 import {
   amounts,

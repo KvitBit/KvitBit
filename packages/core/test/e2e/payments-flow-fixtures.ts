@@ -1,10 +1,13 @@
 import { TestCaller } from "../helpers/callerContext";
+
 /**
  * Shared setup for the payments-flow e2e tests: a vat_payer Workspace onboarded through
  * `Workspaces.create` on a fresh `TestCore`, with CZK and EUR bank accounts and a customer and a
  * supplier saved through `Contacts`. Every step goes through the service tags.
  */
 
+import { decodeExpenseView as decodeView } from "@kvitbit/core";
+import type { TestCoreServices } from "@kvitbit/core/testing";
 import type {
   ContactView,
   DocumentInput,
@@ -34,8 +37,6 @@ import type * as Exit from "effect/Exit";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import { decodeView } from "../../src/modules/expenses";
-import type { TestCoreServices } from "../../src/testing";
 import { account, asCaller, runCore } from "../helpers";
 import { fixing } from "../modules/documents/fixtures";
 

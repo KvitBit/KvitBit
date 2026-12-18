@@ -17,14 +17,10 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as TestClock from "effect/testing/TestClock";
-import {
-  BankAccountReferencesFake,
-  makeWorkspaces,
-  UserDirectory,
-  WorkspacesRepo,
-} from "../../../src/modules/workspaces";
+import { makeWorkspaces, UserDirectory, WorkspacesRepo } from "../../../src/modules/workspaces";
 import { CoreStore, StoreUnavailable } from "../../../src/store/CoreStore";
 import { MemoryTables } from "../../../src/store/tables";
+import { BankAccountReferencesFake } from "../../../src/testing";
 import { invitationHolder } from "../../helpers";
 import {
   ADMIN,

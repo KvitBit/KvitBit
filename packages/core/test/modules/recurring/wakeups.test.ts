@@ -13,13 +13,7 @@ import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
 import * as TestClock from "effect/testing/TestClock";
 import type { RecurringWake, ScheduleRow } from "../../../src/modules/recurring";
-import {
-  RecurringRepo,
-  RequestedRecurringWakes,
-  wakeDueAt,
-  wakeKey,
-  wakeStatus,
-} from "../../../src/modules/recurring";
+import { RecurringRepo, wakeDueAt, wakeKey, wakeStatus } from "../../../src/modules/recurring";
 import {
   ADDRESS_BOOK_DAMAGED,
   pauseForContacts,
@@ -28,6 +22,7 @@ import {
 import { RecurringIssuance } from "../../../src/runtime";
 import { IdGeneratorTest } from "../../../src/shared/ids";
 import { CoreStore } from "../../../src/store/CoreStore";
+import { RequestedRecurringWakes } from "../../../src/testing";
 import { member, WORKSPACE_A } from "../../helpers";
 import { TestCaller } from "../../helpers/callerContext";
 import { as, DocumentsStub, job, ok, scenario, templateInput, templateView } from "./fixtures";

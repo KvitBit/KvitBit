@@ -30,13 +30,13 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { DocumentSender } from "../../../src/modules/documents";
 import {
-  PaymentFixtures,
   PaymentsLive,
   PaymentsRepo,
   PaymentViewData,
   reportPayment,
 } from "../../../src/modules/payments";
 import { CoreStore, StoreUnavailable } from "../../../src/store/CoreStore";
+import { PaymentFixtures } from "../../../src/testing";
 import { account, member, WORKSPACE_B, WORKSPACE_A as WS } from "../../helpers";
 import { as, CZK, dec, EUR, fixing, invoiceInput, str } from "../documents/fixtures";
 import { run } from "./fixtures";

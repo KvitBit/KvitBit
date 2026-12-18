@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { inflateRawSync } from "node:zlib";
-import { ReportsModule } from "@kvitbit/core";
+import { exportBlobKey, ReportsSource } from "@kvitbit/core";
 import { exportJob, ExportJobs as RuntimeExportJobs } from "@kvitbit/core/runtime";
 import {
   Caller,
@@ -27,13 +27,9 @@ import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as WorkflowEngine from "effect/workflow/WorkflowEngine";
-import {
-  DataExportWorkflow,
-  DisabledPushPortsForTests,
-  DisabledWebhookPortsForTests,
-  makeWorkflowHandlersLayer,
-} from "../../src/runtime/workflows";
+import { DataExportWorkflow, makeWorkflowHandlersLayer } from "../../src/runtime/workflows";
 import { runSqlCore } from "../persistence/conformance/sqlCore";
+import { DisabledPushPortsForTests, DisabledWebhookPortsForTests } from "./disabledPorts";
 
 test("exports canonical reporting bytes from bounded SQL pages after emitting its first ZIP header", async () => {
   // This fixture fits in the classic central directory, even if entry headers reserve ZIP64 sizes.
@@ -198,10 +194,10 @@ test("exports canonical reporting bytes from bounded SQL pages after emitting it
       yield* sql`insert into exports (id, workspace_id) values (${exportId}, ${workspaceId})`;
 
       const expectedFiles = yield* exportJob.reportingTables(workspaceId, "cs");
-      const source = yield* ReportsModule.ReportsSource;
+      const source = yield* ReportsSource;
       const jobs = yield* RuntimeExportJobs;
       const blobs = yield* BlobStorage;
-      const archiveKey = ReportsModule.exportBlobKey(workspaceId, exportId);
+      const archiveKey = exportBlobKey(workspaceId, exportId);
       const pageRows = {
         documents: Arr.empty<number>(),
         payments: Arr.empty<number>(),
@@ -219,7 +215,7 @@ test("exports canonical reporting bytes from bounded SQL pages after emitting it
 
       const outcome = yield* DataExportWorkflow.execute({ workspaceId, exportId }).pipe(
         Effect.provide(workflows),
-        Effect.provideService(ReportsModule.ReportsSource, {
+        Effect.provideService(ReportsSource, {
           ...source,
           documents: (ws, range) => observe(source.documents(ws, range), pageRows.documents),
           payments: (ws, range) => observe(source.payments(ws, range), pageRows.payments),

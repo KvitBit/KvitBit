@@ -17,12 +17,9 @@ import * as Order from "effect/Order";
 import * as Schedule from "effect/Schedule";
 import * as Str from "effect/String";
 import * as WorkflowEngine from "effect/workflow/WorkflowEngine";
-import {
-  AlertFanoutWorkflow,
-  DisabledPushPortsForTests,
-  makeWorkflowHandlersLayer,
-} from "../../src/runtime/workflows";
+import { AlertFanoutWorkflow, makeWorkflowHandlersLayer } from "../../src/runtime/workflows";
 import { runSqlCore } from "../persistence/conformance/sqlCore";
+import { DisabledPushPortsForTests } from "./disabledPorts";
 
 const owner = {
   userId: UserId.make("01950000-0000-7000-8000-000000000001"),

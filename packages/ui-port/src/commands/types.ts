@@ -3,7 +3,7 @@
  * data plus small predicates; the web shell renders it and performs the effects.
  */
 
-import type { CoreOperationId } from "@kvitbit/core";
+import type { CoreOperationId } from "@kvitbit/core/contract";
 import type {
   Action,
   ContactId,

@@ -2,7 +2,13 @@
  * `AddressBooksRepo` over `address_books` and `ContactsBackendRepo` over the
  * `workspaces.contacts_backend`/`address_book_id` columns (carddav-design §1, §8).
  */
-import { AddressBooksModule, AddressBooksRepo, ContactsBackendRepo } from "@kvitbit/core";
+import {
+  type AddressBookRow,
+  AddressBookRowSchema,
+  AddressBooksRepo,
+  ContactsBackendRepo,
+  ContactsBackendSettingSchema,
+} from "@kvitbit/core";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -11,9 +17,7 @@ import { decodeStored } from "../codec";
 import { unavailable } from "../errors";
 import { col, decodeEach, makeTable, type TableSpec } from "../table";
 
-type AddressBookRow = AddressBooksModule.AddressBookRow;
-
-const decodeRow = decodeStored(AddressBooksModule.AddressBookRowSchema);
+const decodeRow = decodeStored(AddressBookRowSchema);
 
 const spec: TableSpec<AddressBookRow> = {
   table: "address_books",
@@ -91,7 +95,7 @@ export const AddressBooksRepoSql: Layer.Layer<AddressBooksRepo, never, SqlClient
     }),
   );
 
-const decodeBackend = decodeStored(AddressBooksModule.ContactsBackendSettingSchema);
+const decodeBackend = decodeStored(ContactsBackendSettingSchema);
 
 export const ContactsBackendRepoSql: Layer.Layer<ContactsBackendRepo, never, SqlClient.SqlClient> =
   Layer.effect(

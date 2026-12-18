@@ -24,11 +24,10 @@ import {
   ExpensePayablesLive,
   ExpenseRecords,
   ExpenseRecordsLive,
-  ExpensesRepoMemory,
-  FakeExpenseSuppliers,
   makeExpensesLive,
 } from "../../../src/modules/expenses";
 import { CoreStore } from "../../../src/store/CoreStore";
+import { ExpensesRepoMemory, FakeExpenseSuppliers } from "../../../src/testing";
 import { MemoryBlobStorage, WORKSPACE_A, WORKSPACE_B } from "../../helpers";
 import { TestCaller } from "../../helpers/callerContext";
 import { withoutStackTrace } from "../../helpers/run";

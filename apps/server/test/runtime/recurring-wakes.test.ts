@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { RecurringModule, type RecurringWake, RecurringWakeups } from "@kvitbit/core";
+import { type RecurringWake, RecurringWakeups, TemplateViewSchema } from "@kvitbit/core";
 import { RequestedRecurringWakes } from "@kvitbit/core/testing";
 import {
   Caller,
@@ -67,7 +67,7 @@ const workflowsRecording = (started: Array<string>) =>
   );
 const workflows = workflowsRecording([]);
 
-const decodeView = Schema.decodeUnknownEffect(RecurringModule.TemplateViewSchema);
+const decodeView = Schema.decodeUnknownEffect(TemplateViewSchema);
 
 /** Workspace, Contact (with a billing email) and a Template scheduled `schedule`. */
 const setup = (schedule: TemplateSchedule) =>

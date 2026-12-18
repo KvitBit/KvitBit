@@ -3,7 +3,7 @@
  * the `UserDirectory` over Better Auth's user table. Everything requires only `SqlClient`;
  * provide `PgDatabaseLive` in production and `PgliteTestDatabase` in tests.
  */
-import type { CoreRepos, PushDevicesRepo, UserDirectory, WebhooksRepo } from "@kvitbit/core";
+import type { CoreRepos, UserDirectory } from "@kvitbit/core";
 import type { CoreStore } from "@kvitbit/core/ports";
 import * as Layer from "effect/Layer";
 import type * as SqlClient from "effect/sql/SqlClient";
@@ -47,6 +47,8 @@ const CoreReposSql: Layer.Layer<CoreRepos, never, SqlClient.SqlClient> = Layer.m
   FxFixingCacheSql,
   NotificationsRepoSql,
   NotificationSettingsRepoSql,
+  PushDevicesRepoSql,
+  WebhooksRepoSql,
   AddressBooksRepoSql,
   ContactsBackendRepoSql,
   TaxProfilesRepoSql,
@@ -56,15 +58,9 @@ const CoreReposSql: Layer.Layer<CoreRepos, never, SqlClient.SqlClient> = Layer.m
 export { PushDevicesRepoSql } from "./repos/pushDevices";
 export { WebhooksRepoSql } from "./repos/workspaceWebhooks";
 
-/** The SQL `CoreStore`, every repository port, the push device registry and the `UserDirectory`. */
+/** The SQL `CoreStore`, every repository port and the `UserDirectory`. */
 export const PersistenceLive: Layer.Layer<
-  CoreStore | CoreRepos | PushDevicesRepo | WebhooksRepo | UserDirectory,
+  CoreStore | CoreRepos | UserDirectory,
   never,
   SqlClient.SqlClient
-> = Layer.mergeAll(
-  CoreStoreSql,
-  CoreReposSql,
-  PushDevicesRepoSql,
-  WebhooksRepoSql,
-  UserDirectorySql,
-);
+> = Layer.mergeAll(CoreStoreSql, CoreReposSql, UserDirectorySql);

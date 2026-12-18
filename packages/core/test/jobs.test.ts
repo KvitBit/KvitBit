@@ -24,8 +24,8 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
-import { DocumentsModule } from "../src/index";
-import { DocumentIssuers, StartedDeliveries } from "../src/modules/documents";
+import * as Core from "../src/index";
+import { DocumentIssuers } from "../src/modules/documents";
 import { DeliveriesRepo } from "../src/modules/documents/deliveries/repo";
 import { ScheduleViewSchema } from "../src/modules/recurring/view";
 import { WorkspacesRepo } from "../src/modules/workspaces/repo";
@@ -39,6 +39,7 @@ import {
   reminderJob,
 } from "../src/runtime";
 import { CoreStore, StoreUnavailable } from "../src/store/CoreStore";
+import { StartedDeliveries } from "../src/testing";
 import { TestCore, type TestCoreServices } from "../src/testing/TestCore";
 import { account } from "./helpers/callers";
 import { dec } from "./modules/documents/fixtures";
@@ -125,9 +126,9 @@ const scheduleInvoice = Effect.gen(function* () {
 
 describe("CoreJobs System-caller entry points (#894)", () => {
   test("delivery steps are reachable through the runtime entry point only", () => {
-    expect(DocumentsModule).not.toHaveProperty("dispatch");
-    expect(DocumentsModule).not.toHaveProperty("claim");
-    expect(DocumentsModule).not.toHaveProperty("giveUp");
+    expect(Core).not.toHaveProperty("dispatch");
+    expect(Core).not.toHaveProperty("claim");
+    expect(Core).not.toHaveProperty("giveUp");
     expect(deliveryJob.dispatch).toBeFunction();
   });
 

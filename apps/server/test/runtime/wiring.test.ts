@@ -9,7 +9,7 @@ import {
   DocumentRenderer,
   InvitationTokens,
   ReportPdfRenderer,
-  type ReportsModule,
+  type ReportViewData,
   ShareLinkKeys,
 } from "@kvitbit/core";
 import {
@@ -917,7 +917,7 @@ describe("wiring: PDF renderers (DocumentRenderer, ReportPdfRenderer, BrandingPr
   test("ReportPdfRenderer renders all 6 report kinds", async () => {
     const period = { from: IsoDate.make("2026-01-01"), to: IsoDate.make("2026-12-31") };
     const wsId = WorkspaceId.make("01950000-0000-7000-8000-000000000003");
-    const views: ReadonlyArray<ReportsModule.ReportViewData> = [
+    const views: ReadonlyArray<ReportViewData> = [
       {
         report: "revenue",
         period,

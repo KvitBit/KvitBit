@@ -1,0 +1,13 @@
+engine biome(1.0)
+language js(typescript, jsx)
+
+// Re-export the canonical service tag directly instead of binding a 1-line pass-through alias layer.
+or {
+  `$s.pipe(Effect.service, Layer.effect($a))`,
+  `Layer.effect($a, $s.asEffect())`,
+  `Layer.effect($a, Effect.service($s))`,
+  `Layer.effect($a)(Effect.service($s))`,
+  `Effect.service($s).pipe(Layer.effect($a))`
+} as $binding where {
+  register_diagnostic(span=$binding, message="[no-passthrough-service-alias] Re-export the canonical service tag directly instead of binding a pass-through alias layer.", severity="error")
+}

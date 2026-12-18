@@ -30,7 +30,7 @@ export {
   BankMovementsTable,
 } from "./record";
 export type { BankMailInboundLogPage, BankMovementListFilter } from "./repo";
-export { BankMovementsRepo, BankMovementsRepoMemory } from "./repo";
-export { BankMailFeedRevokerLive, BankMailTokensFake, BankMovementPaymentsLive } from "./seams";
+export { BankMovementsRepo } from "./repo";
+export { BankMailFeedRevokerLive, BankMovementPaymentsLive } from "./seams";
 export type { BankMovementsDeps } from "./service";
 export { BankMovementsLive } from "./service";

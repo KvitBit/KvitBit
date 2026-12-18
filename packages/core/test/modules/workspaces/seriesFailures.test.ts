@@ -10,18 +10,18 @@ import {
 } from "@kvitbit/domain/contract";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import { NumberingSeries } from "../../../src/modules/numbering";
 import {
   IssuerSnapshots,
   IssuerSnapshotsLive,
   makeWorkspaces,
-  WorkspaceSeries,
-  WorkspaceSeriesMemory,
   WorkspaceSnapshots,
   WorkspaceSnapshotsLive,
   WorkspacesRepo,
 } from "../../../src/modules/workspaces";
 import { StoreUnavailable } from "../../../src/store/CoreStore";
 import { MemoryTables } from "../../../src/store/tables";
+import { NumberingTestLayer } from "../../../src/testing";
 import { accountOf, as, bankAccountView, failure, OWNER, scenario, seed, W } from "./harness";
 
 const down = () => Effect.fail(StoreUnavailable.make({}));
@@ -36,7 +36,7 @@ const seriesOutage = (operation: "list" | "insert" | "update") =>
       collection: (def) => ({ ...tables.collection(def), [operation]: down }),
     });
     return yield* makeWorkspaces.pipe(
-      Effect.provide(WorkspaceSeriesMemory.pipe(Layer.provide(failing), Layer.fresh)),
+      Effect.provide(NumberingTestLayer.pipe(Layer.provide(failing), Layer.fresh)),
     );
   });
 
@@ -105,7 +105,7 @@ describe("workspace numbering series failures", () => {
         const { id } = yield* ws.configureSeries(owner, invoice).pipe(as(owner));
         const before = yield* ws.current(owner).pipe(as(owner));
         const patch = { name: "Renamed", defaults: { preferredSeriesByKind: { invoice: id } } };
-        const series = yield* WorkspaceSeries;
+        const series = yield* NumberingSeries;
         const conflict = Conflict.make({ reason: "illegal_transition" });
         const missing = NotFound.make({ entity: "NumberingSeries", id });
         const invalid = Invalid.make({
@@ -119,7 +119,7 @@ describe("workspace numbering series failures", () => {
           [missing, invalid],
         ] as const) {
           const broken = yield* makeWorkspaces.pipe(
-            Effect.provideService(WorkspaceSeries, {
+            Effect.provideService(NumberingSeries, {
               ...series,
               configure: () => Effect.fail(cause),
             }),

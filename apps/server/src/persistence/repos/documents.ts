@@ -1,6 +1,6 @@
 /** `DocumentsRepo` over `documents`, `document_lines`, and `document_relations`. */
 
-import { DocumentsModule, DocumentsRepo } from "@kvitbit/core";
+import { DocumentRecord as DocumentRecordSchema, DocumentsRepo } from "@kvitbit/core";
 import { StoreUnavailable } from "@kvitbit/core/ports";
 import {
   ContactId,
@@ -91,7 +91,7 @@ const {
   contact: ContactSnapshot,
   issuer: IssuerSnapshot,
   given: Given,
-} = DocumentsModule.DocumentRecord.fields;
+} = DocumentRecordSchema.fields;
 const readContact = parseJson(
   Schema.Unknown.pipe(Schema.refine(Schema.is(Schema.NullOr(ContactSnapshot)))),
 );

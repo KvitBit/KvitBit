@@ -30,11 +30,10 @@ import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
+import { NumberingSeries } from "../../../src/modules/numbering";
 import {
-  BankAccountReferencesFake,
   InvitationDelivery,
   makeWorkspaces,
-  WorkspaceSeries,
   WorkspaceSnapshots,
   WorkspacesRepo,
 } from "../../../src/modules/workspaces";
@@ -42,7 +41,7 @@ import type { BankAccountFields } from "../../../src/modules/workspaces/model";
 import { RegistryLookup } from "../../../src/modules/workspaces/registry";
 import { sha256Hex } from "../../../src/shared/hash";
 import { CoreStore } from "../../../src/store/CoreStore";
-import { FakeCompanyRegistry } from "../../../src/testing";
+import { BankAccountReferencesFake, FakeCompanyRegistry } from "../../../src/testing";
 import {
   ACCOUNTANT,
   ADMIN,
@@ -506,7 +505,7 @@ describe("C6/W3: configureSeries", () => {
             .pipe(as(s.admin), failure);
           expect(configureSeriesFailure).toEqual(malformed);
         }
-        const port = yield* WorkspaceSeries;
+        const port = yield* NumberingSeries;
         const store = yield* CoreStore;
         const transactionFailure = yield* failure(
           store.transaction(
@@ -517,7 +516,17 @@ describe("C6/W3: configureSeries", () => {
             ),
           ),
         );
-        expect(transactionFailure).toEqual(malformed);
+        expect(transactionFailure).toEqual(
+          Invalid.make({
+            issues: [
+              {
+                path: ["nextNumber"],
+                code: "numbering.pattern_invalid",
+                params: { reason: "not_positive" },
+              },
+            ],
+          }),
+        );
         const ok = yield* as(s.admin)(
           ws.configureSeries(s.admin, {
             kind: "invoice",
@@ -789,12 +798,22 @@ describe("round 2: stale callers, closed precedence, safe counters, owned chunks
           .configureSeries(s.admin, input)
           .pipe(as(s.admin), failure);
         expect(configureSeriesFailure).toEqual(malformed);
-        const port = yield* WorkspaceSeries;
+        const port = yield* NumberingSeries;
         const store = yield* CoreStore;
         const transactionFailure = yield* failure(
           store.transaction(port.configure(s.workspaceId, input, IsoDate.make("2026-11-23"))),
         );
-        expect(transactionFailure).toEqual(malformed);
+        expect(transactionFailure).toEqual(
+          Invalid.make({
+            issues: [
+              {
+                path: ["nextNumber"],
+                code: "numbering.pattern_invalid",
+                params: { reason: "not_positive" },
+              },
+            ],
+          }),
+        );
       }),
     ));
 

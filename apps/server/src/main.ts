@@ -12,7 +12,7 @@
 
 import { createServer } from "node:http";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
-import { CoreLive, IdGeneratorLive, PushDevicesLive, WebhooksLive } from "@kvitbit/core";
+import { CoreLive, IdGeneratorLive } from "@kvitbit/core";
 import * as Effect from "effect/Effect";
 import * as HttpMiddleware from "effect/http/HttpMiddleware";
 import * as HttpRouter from "effect/http/HttpRouter";
@@ -35,11 +35,7 @@ import { AnalyticsLive } from "./runtime/analytics";
 import { pgSyncBroadcaster } from "./runtime/syncBroadcaster";
 import { CoreExternalPortsLive } from "./wiring";
 
-const ServerCoreLive = Layer.mergeAll(
-  ServerDocumentProjectionsLive.pipe(Layer.provideMerge(CoreLive)),
-  PushDevicesLive,
-  WebhooksLive,
-);
+const ServerCoreLive = ServerDocumentProjectionsLive.pipe(Layer.provideMerge(CoreLive));
 
 const ServerRuntimeLive = Layer.unwrap(
   Effect.gen(function* () {

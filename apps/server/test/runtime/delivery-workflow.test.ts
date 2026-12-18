@@ -33,14 +33,13 @@ import * as WorkflowEngine from "effect/workflow/WorkflowEngine";
 import { PgliteTestDatabase } from "../../src/persistence";
 import {
   DEFAULT_DELIVERY_RETRY_SCHEDULE,
-  DisabledPushPortsForTests,
-  DisabledWebhookPortsForTests,
   DocumentDeliveryWorkflow,
   makeWorkflowHandlersLayer,
 } from "../../src/runtime/workflows";
 import { DeliveryEmailRendererLive } from "../../src/wiring/delivery-email";
 import { DeliveryJobsLive } from "../../src/wiring/workflows";
 import { runSqlCore } from "../persistence/conformance/sqlCore";
+import { DisabledPushPortsForTests, DisabledWebhookPortsForTests } from "./disabledPorts";
 
 test.each([
   {

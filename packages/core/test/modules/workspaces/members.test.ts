@@ -13,7 +13,7 @@ import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
 import * as EffectString from "effect/String";
 import * as TestClock from "effect/testing/TestClock";
-import { CaptureInvitationDelivery } from "../../../src/modules/workspaces";
+import { CaptureInvitationDelivery } from "../../../src/testing";
 import { invitationHolder } from "../../helpers";
 import {
   ACCOUNTANT,

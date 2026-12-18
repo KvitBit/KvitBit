@@ -2,16 +2,10 @@
 
 export { applyFetch, fetchAnchor } from "./anchors";
 export { AddressBookAnchorsLive } from "./anchorsLive";
-export { FakeRemoteBook, FakeRemoteBookLayer, SecretBoxTest } from "./fakes";
 export type { AddressBookHealthPatch, AddressBookHealthRow } from "./healthRepo";
 export { AddressBookHealthRepo } from "./healthRepo";
 export { AddressBookHealthRepoLive } from "./healthRepoLive";
-export {
-  AddressBookProbeJobs,
-  AddressBookProbeJobsMemory,
-  type ProbeWake,
-  ScheduledProbeWakes,
-} from "./jobs";
+export { AddressBookProbeJobs, type ProbeWake } from "./jobs";
 export { AddressBooksLive, makeAddressBooks } from "./layer";
 export { refreshAnchor } from "./live";
 export type {
@@ -33,12 +27,6 @@ export {
   toAddressBookView,
 } from "./model";
 export * from "./ports";
-export {
-  AddressBooksRepo,
-  AddressBooksRepoMemory,
-  AddressBooksTable,
-  ContactsBackendRepo,
-  ContactsBackendRepoMemory,
-} from "./repo";
+export { AddressBooksRepo, AddressBooksTable, ContactsBackendRepo } from "./repo";
 export type { RefreshOutcome } from "./service";
 export { AddressBooks } from "./service";

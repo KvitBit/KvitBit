@@ -5,10 +5,9 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import type { StoreUnavailable } from "../../store/CoreStore";
-import { PriceListLive } from "./live";
 import type { PriceListItemViewData } from "./model";
 import { toPriceListItemView } from "./model";
-import { PriceListRepo, PriceListRepoMemory } from "./repo";
+import { PriceListRepo } from "./repo";
 
 export type { PriceListImpl } from "./live";
 export { makePriceList, PriceListLive } from "./live";
@@ -20,7 +19,7 @@ export {
   toPriceListItemView,
 } from "./model";
 export type { PriceListFilter } from "./repo";
-export { PriceListItemsTable, PriceListRepo, PriceListRepoMemory } from "./repo";
+export { PriceListItemsTable, PriceListRepo } from "./repo";
 
 /**
  * The narrow read port Documents uses to fill a line from `LineInput.item` (description, unit,
@@ -47,11 +46,3 @@ export const PriceListItemsLive: Layer.Layer<PriceListItems, never, PriceListRep
     })),
     Layer.effect(PriceListItems),
   );
-
-/**
- * PriceList on the in-memory repository, with `PriceListItems` and the memory repo exposed.
- * Requires `InMemoryPortsLive` (CoreStore, MemoryTables, IdGenerator).
- */
-export const PriceListTestLayer = Layer.mergeAll(PriceListLive, PriceListItemsLive).pipe(
-  Layer.provideMerge(PriceListRepoMemory),
-);

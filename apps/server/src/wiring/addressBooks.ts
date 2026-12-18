@@ -4,7 +4,7 @@
  */
 
 import * as Carddav from "@kvitbit/adapters/carddav";
-import { AddressBooksModule, RemoteAddressBook } from "@kvitbit/core";
+import { RemoteAddressBook, RemoteRefused, RemoteUnavailable } from "@kvitbit/core";
 import { SecretBox } from "@kvitbit/domain/ports";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -13,8 +13,8 @@ import { SecretBoxLive } from "./secretBox";
 
 const toCore = (error: Carddav.CarddavError) =>
   error._tag === "CarddavRefused"
-    ? AddressBooksModule.RemoteRefused.make({ detail: error.detail })
-    : AddressBooksModule.RemoteUnavailable.make({ reason: error.reason, detail: error.detail });
+    ? RemoteRefused.make({ detail: error.detail })
+    : RemoteUnavailable.make({ reason: error.reason, detail: error.detail });
 
 /** Core `RemoteAddressBook` over the SSRF-pinned CardDAV client. */
 export const bindRemoteAddressBook = (client: Carddav.CarddavClientShape) =>

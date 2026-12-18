@@ -4,91 +4,70 @@
  * fakes and their test controls, for tests of the core and of the packages that compose it.
  */
 
-// Module test layers, memory repositories, fakes and their controls -------------------------
+// Module memory repositories, fakes and their controls (deep paths; kept off module barrels) --
+export { FakeRemoteBook, FakeRemoteBookLayer, SecretBoxTest } from "../modules/addressBooks/fakes";
+export { AddressBookProbeJobsMemory, ScheduledProbeWakes } from "../modules/addressBooks/jobs";
+export { AddressBooksRepoMemory, ContactsBackendRepoMemory } from "../modules/addressBooks/repo";
+export { BankMovementsRepoMemory } from "../modules/bankMovements/repo";
+export { BankMailTokensFake } from "../modules/bankMovements/seams";
+export { ContactsRepoMemory } from "../modules/contacts/repo";
+export { FakeContactSeries } from "../modules/contacts/series";
+export { DocumentActivityNone } from "../modules/documents/activity";
+export { DeliveryJobsMemory, StartedDeliveries } from "../modules/documents/deliveries/jobs";
+export { DeliveriesRepoMemory } from "../modules/documents/deliveries/repo";
 export {
-  AddressBookProbeJobsMemory,
-  AddressBooksRepoMemory,
-  ContactsBackendRepoMemory,
-  FakeRemoteBook,
-  FakeRemoteBookLayer,
-  ScheduledProbeWakes,
-  SecretBoxTest,
-} from "../modules/addressBooks";
-export { BankMailTokensFake, BankMovementsRepoMemory } from "../modules/bankMovements";
-export { ContactsRepoMemory, ContactsTestLayer, FakeContactSeries } from "../modules/contacts";
-export {
-  DeliveriesRepoMemory,
-  DeliveryJobsMemory,
-  DocumentActivityNone,
   DocumentFakesLive,
   DocumentFixtures,
   DocumentRendererFake,
-  DocumentsDeliveryTestLayer,
-  DocumentsRepoMemory,
-  DocumentsTestLayer,
-  documentsDeliveryTestLayer,
   fakePdfBytes,
-  StartedDeliveries,
-} from "../modules/documents";
+  type RenderCall,
+} from "../modules/documents/fakes";
+export { DocumentsRepoMemory } from "../modules/documents/repo";
+export { DocumentSenderStub } from "../modules/documents/sender";
+export { ExpensesRepoMemory } from "../modules/expenses/repo";
 export {
-  ExpensesRepoMemory,
-  ExpensesTestLayer,
   FakeExpenseSuppliers,
+  type FakeSupplier,
   FakeSupplierDirectory,
-} from "../modules/expenses";
+} from "../modules/expenses/suppliers";
+export { PushDevicesRepoMemory } from "../modules/notifications/devices-repo";
+export { AlertsTestLayer } from "../modules/notifications/emit";
+export { AlertJobsMemory, StartedAlertJobs } from "../modules/notifications/jobs";
+export { NotificationsRepoMemory } from "../modules/notifications/repo";
+export { NotificationSettingsRepoMemory } from "../modules/notifications/settings-repo";
 export {
-  AlertJobsMemory,
-  AlertsTestLayer,
-  NotificationSettingsRepoMemory,
-  NotificationsRepoMemory,
   NotificationTimersMemory,
-  StartedAlertJobs,
   StartedNotificationTimers,
-} from "../modules/notifications";
-export { NumberingSeriesRepoMemory, NumberingTestLayer } from "../modules/numbering";
-export {
-  PaymentFakesLive,
-  PaymentFixtures,
-  PaymentsRepoMemory,
-  PaymentsTestLayer,
-} from "../modules/payments";
-export { PriceListRepoMemory, PriceListTestLayer } from "../modules/pricelist";
-export {
-  FakeDeliveryStatuses,
-  FakeDocumentLinks,
-  RecurringRepoMemory,
-  RecurringTestLayer,
-  RecurringWakeupsMemory,
-  RequestedRecurringWakes,
-} from "../modules/recurring";
-export {
-  ExportsRepoMemory,
-  FakeExportWorkflow,
-  FakeReportPdfRenderer,
-  FxFixingCacheMemory,
-  ReportsSourceFake,
-  ReportsSourceMemory,
-  ReportsTestLayer,
-} from "../modules/reports";
+} from "../modules/notifications/timers";
+export { WebhooksRepoMemory } from "../modules/notifications/webhooks-repo";
+export { NumberingSeriesRepoMemory } from "../modules/numbering/repo";
+export { PaymentFakesLive, PaymentFixtures, type SeedExpense } from "../modules/payments/fakes";
+export { PaymentsRepoMemory } from "../modules/payments/repo";
+export { PriceListRepoMemory } from "../modules/pricelist/repo";
+export { FakeDeliveryStatuses } from "../modules/recurring/deliveries";
+export { FakeDocumentLinks } from "../modules/recurring/links";
+export { RecurringRepoMemory } from "../modules/recurring/repo";
+export { RecurringWakeupsMemory, RequestedRecurringWakes } from "../modules/recurring/wakeups";
+export { ExportsRepoMemory, FakeExportWorkflow } from "../modules/reports/exports";
+export { FxFixingCacheMemory } from "../modules/reports/fxcache";
+export { FakeReportPdfRenderer } from "../modules/reports/renderer";
+export { ReportsSourceFake, ReportsSourceMemory } from "../modules/reports/source";
 export {
   ShareFixtures,
   ShareLinkKeysTest,
-  ShareLinksRepoMemory,
-  ShareLinksTestLayer,
   ShareWorkspacesFake,
   shareLinkKeysTest,
-} from "../modules/sharelinks";
-export { TaxProfilesRepoMemory } from "../modules/taxProfile";
+} from "../modules/sharelinks/ports";
+export { ShareLinksRepoMemory } from "../modules/sharelinks/repo";
+export { TaxProfilesRepoMemory } from "../modules/taxProfile/repo";
 export {
   BankAccountReferencesFake,
   BrandingPreviewFake,
   CaptureInvitationDelivery,
   InvitationTokensFake,
   UserDirectoryFake,
-  WorkspaceSeriesMemory,
-  WorkspacesRepoMemory,
-  WorkspacesTestLayer,
-} from "../modules/workspaces";
+} from "../modules/workspaces/ports";
+export { WorkspacesRepoMemory } from "../modules/workspaces/repo";
 export { FxFixingsMemory } from "../shared/fx";
 export { IdGeneratorTest } from "../shared/ids";
 export { RequestOutcomeLive } from "../shared/requestOutcome";
@@ -107,6 +86,20 @@ export type {
 export { defineCollection, MemoryTables } from "../store/tables";
 export type { InMemoryPortsOptions } from "./inMemoryPorts";
 export { InMemoryCorePorts, InMemoryPortsLive } from "./inMemoryPorts";
+export {
+  ContactsTestLayer,
+  DocumentsDeliveryTestLayer,
+  DocumentsTestLayer,
+  documentsDeliveryTestLayer,
+  ExpensesTestLayer,
+  NumberingTestLayer,
+  PaymentsTestLayer,
+  PriceListTestLayer,
+  RecurringTestLayer,
+  ReportsTestLayer,
+  ShareLinksTestLayer,
+  WorkspacesTestLayer,
+} from "./layers";
 export * from "./ports";
 export type { TestCoreOptions, TestCoreServices } from "./TestCore";
 export { CoreReposMemory, TestCore, TestCoreFakes } from "./TestCore";

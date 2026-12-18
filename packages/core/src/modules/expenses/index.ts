@@ -4,12 +4,6 @@
  * Reports uses (board #404); `ExpenseSuppliers` is the narrow Contacts port the integration
  * implements on the domain `Contacts` tag.
  */
-import * as Layer from "effect/Layer";
-import { ExpensePayablesLive } from "./payables";
-import { ExpenseRecordsLive } from "./records";
-import { ExpensesRepoMemory } from "./repo";
-import { ExpensesLive } from "./service";
-import { FakeExpenseSuppliers } from "./suppliers";
 
 export type {
   AttachmentViewFields,
@@ -39,7 +33,6 @@ export {
   ATTACHMENT_SHA_UNIQUE,
   AttachmentsTable,
   ExpensesRepo,
-  ExpensesRepoMemory,
   ExpensesTable,
 } from "./repo";
 export type { ExpensesImpl, ExpensesOptions } from "./service";
@@ -52,15 +45,4 @@ export {
   makeExpensesLive,
 } from "./service";
 export { matchesType, SNIFFABLE_TYPES } from "./sniff";
-export type { FakeSupplier } from "./suppliers";
-export { ExpenseSuppliers, FakeExpenseSuppliers, FakeSupplierDirectory } from "./suppliers";
-
-/**
- * `Expenses`, `ExpensePayables` and `ExpenseRecords` on the in-memory repo and the fake
- * supplier port (with its `FakeSupplierDirectory` control); needs `InMemoryPortsLive`.
- */
-export const ExpensesTestLayer = Layer.mergeAll(
-  ExpensesLive,
-  ExpensePayablesLive,
-  ExpenseRecordsLive,
-).pipe(Layer.provideMerge(FakeExpenseSuppliers), Layer.provideMerge(ExpensesRepoMemory));
+export { ExpenseSuppliers } from "./suppliers";

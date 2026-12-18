@@ -14,7 +14,7 @@ import {
   transactionWithRetry,
   tryReserveNumber,
 } from "@kvitbit/adapters/sql";
-import { DocumentsModule } from "@kvitbit/core";
+import { DocumentRecord } from "@kvitbit/core";
 import type { CoreStoreShape, RequestLogEntry, RequestScope } from "@kvitbit/core/ports";
 import { CoreStore, type StoreUnavailable } from "@kvitbit/core/ports";
 import {
@@ -131,7 +131,7 @@ const EncodedView = Schema.Struct({
   kind: DocumentKind,
   status: Schema.Literals(["issued", "draft"]),
   paymentQr: Schema.Null,
-  issuer: DocumentsModule.DocumentRecord.fields.issuer,
+  issuer: DocumentRecord.fields.issuer,
   totals: Schema.Struct({ gross: Schema.Struct({ currency: CurrencyCode }) }),
   dates: Schema.Struct({ dueOn: Schema.optional(Schema.Unknown) }),
   number: Schema.optional(Schema.Unknown),

@@ -6,36 +6,42 @@ import type {
   Payments,
   PriceList,
   PublicShareLinks,
+  PushDevices,
   Reports,
   TaxProfiles,
   Templates,
+  Webhooks,
   Workspaces,
 } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Rec from "effect/Record";
-import type { AddressBooks } from "./modules/addressBooks/service";
-import type { PushDevices } from "./modules/notifications/devices";
-import type { Inbox } from "./modules/notifications/inbox";
-import type { Webhooks } from "./modules/notifications/webhooks";
-import type { WorkspaceAlertPreferences } from "./modules/notifications/workspace-preferences";
+import type { AddressBooks } from "../modules/addressBooks/service";
+import type { Inbox } from "../modules/notifications/inbox";
+import type { WorkspaceAlertPreferences } from "../modules/notifications/workspace-preferences";
 
-type CorePortOperations = {
-  readonly Workspaces: Workspaces["Service"];
-  readonly Documents: Documents["Service"];
-  readonly Contacts: Contacts["Service"];
-  readonly PriceList: PriceList["Service"];
-  readonly Expenses: Expenses["Service"];
-  readonly Templates: Templates["Service"];
-  readonly Payments: Payments["Service"];
-  readonly BankMovements: BankMovements["Service"];
-  readonly PublicShareLinks: PublicShareLinks["Service"];
-  readonly Reports: Reports["Service"];
-  readonly AddressBooks: AddressBooks["Service"];
-  readonly TaxProfiles: TaxProfiles["Service"];
-  readonly Inbox: Inbox["Service"];
-  readonly WorkspaceAlertPreferences: WorkspaceAlertPreferences["Service"];
-  readonly Webhooks: Webhooks["Service"];
-  readonly PushDevices: PushDevices["Service"];
+export type CorePortServiceMap = {
+  readonly Workspaces: Workspaces;
+  readonly Documents: Documents;
+  readonly Contacts: Contacts;
+  readonly PriceList: PriceList;
+  readonly Expenses: Expenses;
+  readonly Templates: Templates;
+  readonly Payments: Payments;
+  readonly BankMovements: BankMovements;
+  readonly PublicShareLinks: PublicShareLinks;
+  readonly Reports: Reports;
+  readonly AddressBooks: AddressBooks;
+  readonly TaxProfiles: TaxProfiles;
+  readonly Inbox: Inbox;
+  readonly WorkspaceAlertPreferences: WorkspaceAlertPreferences;
+  readonly Webhooks: Webhooks;
+  readonly PushDevices: PushDevices;
+};
+
+export type CorePortServices = CorePortServiceMap[keyof CorePortServiceMap];
+
+export type CorePortOperations = {
+  readonly [Service in keyof CorePortServiceMap]: CorePortServiceMap[Service]["Service"];
 };
 
 type OperationPort = "user" | "runtime";

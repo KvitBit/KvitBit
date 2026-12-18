@@ -17,13 +17,10 @@ import * as EffectArray from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import * as EffectString from "effect/String";
-import {
-  BankAccountReferencesFake,
-  makeWorkspaces,
-  WorkspacesRepo,
-} from "../../../src/modules/workspaces";
+import { makeWorkspaces, WorkspacesRepo } from "../../../src/modules/workspaces";
 import type { BankAccountFields } from "../../../src/modules/workspaces/model";
 import { StoreUnavailable } from "../../../src/store/CoreStore";
+import { BankAccountReferencesFake } from "../../../src/testing";
 import {
   accountOf,
   as,

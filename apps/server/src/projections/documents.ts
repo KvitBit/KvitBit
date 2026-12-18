@@ -19,9 +19,12 @@ import { PDF_RENDERER_VERSION } from "@kvitbit/adapters/pdf";
 import { type PaymentQrPayload, forDocument as qrForDocument } from "@kvitbit/adapters/qr";
 import {
   CoreStore,
-  DocumentsModule,
+  type DocumentRecord,
   DocumentsRepo,
+  DocumentViewData,
+  type IssuerSnapshotRecord,
   makeRequestOutcome,
+  outstandingOf,
   ShareLinksRepo,
   type StoreUnavailable,
 } from "@kvitbit/core";
@@ -174,7 +177,7 @@ export interface DocumentPaymentQrInput {
   readonly number: string | null;
   readonly currency: CurrencyCode;
   readonly amount: BigDecimal.BigDecimal;
-  readonly issuer: DocumentsModule.IssuerSnapshotRecord;
+  readonly issuer: IssuerSnapshotRecord;
   readonly variableSymbol?: string | null | undefined;
   readonly dueOn: IsoDate | null;
 }
@@ -215,7 +218,7 @@ const VatBreakdownJson = Schema.toCodecJson(VatBreakdown);
 const decodeTotals = Schema.decodeUnknownEffect(
   Schema.Union([Schema.fromJsonString(VatBreakdownJson), VatBreakdownJson]),
 );
-const IssuerSnapshotData = DocumentsModule.DocumentViewData.fields.issuer;
+const IssuerSnapshotData = DocumentViewData.fields.issuer;
 
 /**
  * Computes the exact frozen fields (`variableSymbol`, `orderNumber`, `note`, `amountDue`,
@@ -231,7 +234,7 @@ export const projectDocumentFromSql = Effect.fn("projectDocumentFromSql")(functi
     readonly status: DocumentView["status"];
     readonly number: string | null;
     readonly currency: CurrencyCode;
-    readonly issuer: DocumentsModule.IssuerSnapshotRecord;
+    readonly issuer: IssuerSnapshotRecord;
     readonly dueOn: IsoDate | null;
   },
 ) {
@@ -294,7 +297,7 @@ export const projectDocumentFromSql = Effect.fn("projectDocumentFromSql")(functi
           ),
         { concurrency: 1 },
       ).pipe(Effect.orDie);
-      amountDue = DocumentsModule.outstandingOf(
+      amountDue = outstandingOf(
         {
           kind: docRow.kind,
           status: docRow.status,
@@ -355,7 +358,7 @@ const documentTextAtRevision = (
 
 const currentAmountDue = Effect.fnUntraced(function* (
   workspaceId: WorkspaceId,
-  record: DocumentsModule.DocumentRecord,
+  record: DocumentRecord,
   documentsRepo: DocumentsRepo["Service"],
 ) {
   if (record.status === "draft") {
@@ -369,7 +372,7 @@ const currentAmountDue = Effect.fnUntraced(function* (
   );
   const creditNotes =
     creditIds.length === 0 ? [] : yield* documentsRepo.getMany(workspaceId, creditIds);
-  return DocumentsModule.outstandingOf(record, creditNotes);
+  return outstandingOf(record, creditNotes);
 });
 
 const historicalAmountDue = (view: DocumentView) =>
@@ -388,7 +391,7 @@ const historicalAmountDue = (view: DocumentView) =>
 export const resolveDocumentFieldsAtRevision = (params: {
   readonly workspaceId: WorkspaceId;
   readonly view: DocumentView;
-  readonly record: DocumentsModule.DocumentRecord;
+  readonly record: DocumentRecord;
   readonly documentsRepo: DocumentsRepo["Service"];
   readonly coreStore?: CoreStore["Service"] | undefined;
 }): Effect.Effect<ResolvedDocumentFields, StoreUnavailable> =>

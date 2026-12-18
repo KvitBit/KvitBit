@@ -25,9 +25,7 @@ import {
   ContactSnapshots,
   ContactsLive,
   ContactsRepo,
-  ContactsTestLayer,
   ContactViewSchema,
-  FakeContactSeries,
 } from "../../../src/modules/contacts";
 import type { ContactSaveFields } from "../../../src/modules/contacts/model";
 import type { FakeSeries } from "../../../src/modules/contacts/series";
@@ -36,7 +34,7 @@ import type { WorkspaceBillingDefaults } from "../../../src/shared/overrides";
 import { resolveDocumentDefaults, resolveReminders } from "../../../src/shared/overrides";
 import type { CoreStore } from "../../../src/store/CoreStore";
 import { StoreUnavailable } from "../../../src/store/CoreStore";
-import { FakeCompanyRegistry } from "../../../src/testing";
+import { ContactsTestLayer, FakeCompanyRegistry, FakeContactSeries } from "../../../src/testing";
 import {
   account,
   member,

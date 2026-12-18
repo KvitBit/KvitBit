@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { httpMcpToolName, mcpToolDiscovery } from "@kvitbit/api-contract";
-import { NotificationsModule, ReportsModule, userOperationPort } from "@kvitbit/core";
+import * as Core from "@kvitbit/core";
+import { userOperationPort } from "@kvitbit/core";
 import * as Arr from "effect/Array";
 import * as Rec from "effect/Record";
 import * as Str from "effect/String";
@@ -93,10 +94,10 @@ test("binary operations hand off to signed MCP transfers", () => {
   expect(Arr.filter(reasons, Str.includes("file transfer"))).toEqual([]);
 });
 
-test("worker entry points are absent from public core namespaces", () => {
-  expect(ReportsModule).not.toHaveProperty("ExportJobs");
-  expect(NotificationsModule).not.toHaveProperty("webhookTargets");
-  expect(NotificationsModule).not.toHaveProperty("deliverWebhook");
+test("worker entry points are absent from public core exports", () => {
+  expect(Core).not.toHaveProperty("ExportJobs");
+  expect(Core).not.toHaveProperty("webhookTargets");
+  expect(Core).not.toHaveProperty("deliverWebhook");
 });
 
 test("bulk import is exposed per scope area, with confirmed execution", () => {

@@ -22,7 +22,6 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as EffectString from "effect/String";
-import type { FakeSupplier } from "../../../src/modules/expenses";
 import {
   decodeSummary,
   ExpensePayables,
@@ -31,13 +30,16 @@ import {
   ExpenseSuppliers,
   ExpensesLive,
   ExpensesRepo,
-  ExpensesRepoMemory,
-  FakeExpenseSuppliers,
-  FakeSupplierDirectory,
   makeExpensesLive,
   matchesType,
 } from "../../../src/modules/expenses";
 import { CoreStore, StoreUnavailable } from "../../../src/store/CoreStore";
+import {
+  ExpensesRepoMemory,
+  FakeExpenseSuppliers,
+  type FakeSupplier,
+  FakeSupplierDirectory,
+} from "../../../src/testing";
 import { defineCollection, MemoryBlobStorage, MemoryTables, WORKSPACE_A } from "../../helpers";
 import {
   attachmentFields,

@@ -1,6 +1,11 @@
 /** `DeliveriesRepo` over `deliveries`. */
 
-import { DeliveriesRepo, DocumentsModule } from "@kvitbit/core";
+import {
+  DeliveriesRepo,
+  DeliveryLinkSnapshot,
+  DocumentRecord,
+  DocumentViewCodec,
+} from "@kvitbit/core";
 import {
   ContactId,
   DeliveryId,
@@ -64,11 +69,11 @@ const readLocale = decodeStored(Locale);
 const readText = decodeStored(Schema.String);
 const readContactId = decodeStored(ContactId);
 
-const readLinkSnapshot = parseJson(Schema.NullOr(DocumentsModule.DeliveryLinkSnapshot));
+const readLinkSnapshot = parseJson(Schema.NullOr(DeliveryLinkSnapshot));
 
 type DeliveryRecord = Effect.Success<ReturnType<DeliveriesRepo["Service"]["get"]>>;
 
-const documentViewJson = Schema.toCodecJson(DocumentsModule.DocumentViewCodec);
+const documentViewJson = Schema.toCodecJson(DocumentViewCodec);
 const encodeDocumentView = encodeStored(documentViewJson);
 const decodeDocumentView = decodeStored(documentViewJson);
 
@@ -109,7 +114,7 @@ const missingLegacyAttachment = {
   template: "classic",
 } as const;
 const readImageRef = parseJson(ImageRef);
-const readIssuer = decodeStored(DocumentsModule.DocumentRecord.fields.issuer);
+const readIssuer = decodeStored(DocumentRecord.fields.issuer);
 
 const decodeRenderModel = (
   raw: Schema.JsonObject,
