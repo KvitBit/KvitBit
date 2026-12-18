@@ -165,96 +165,111 @@ function PersonalWebhookItem(
   const blocked = props.busy !== null;
   const deliveriesOpen = props.deliveries.openId === row.id;
   return (
-    <View testID={`personal-webhook-${row.id}`} className="gap-2 py-2">
-      <View className="flex-row flex-wrap items-center gap-2">
-        <Text variant="row">{row.name}</Text>
-        <Badge tone="neutral" label={text(row.workspaceScopeLabel)} />
-      </View>
-      <Text variant="bodySmall" color="onSurfaceVariant" selectable>
-        {row.url}
-      </Text>
-      <Text variant="bodySmall" color={row.failing ? "error" : "onSurfaceVariant"}>
-        {text(row.status)}
-      </Text>
-      <RotationStatus
-        previousSecretExpiresAt={row.previousSecretExpiresAt}
-        isRotating={row.isRotating}
-        busy={blocked}
-        onExpire={() => props.onExpirePrevious(row)}
-      />
-      <SwitchRow
-        label={t("workspace.webhooks.enabled")}
-        value={row.enabled}
-        disabled={blocked}
-        onChange={(enabled) => props.setEnabled(row.id, enabled)}
-      />
-      {props.notice?.id === row.id && (
-        <Banner
-          tone={props.notice.delivered ? "info" : "error"}
-          text={text(webhookTestText(props.notice))}
+    <View testID={`personal-webhook-${row.id}`}>
+      <Card className="gap-3">
+        <View className="gap-1">
+          <View className="flex-row flex-wrap items-center gap-2">
+            <Text variant="row">{row.name}</Text>
+            <Badge tone="neutral" label={text(row.workspaceScopeLabel)} />
+          </View>
+          <Text variant="bodySmall" color="onSurfaceVariant" selectable>
+            {row.url}
+          </Text>
+          {row.topics.length > 0 && (
+            <Text variant="bodySmall" color="onSurfaceVariant">
+              {Arr.join(Arr.map(row.topics, text), ", ")}
+            </Text>
+          )}
+          <Text variant="bodySmall" color={row.failing ? "error" : "onSurfaceVariant"}>
+            {text(row.status)}
+          </Text>
+        </View>
+        <RotationStatus
+          previousSecretExpiresAt={row.previousSecretExpiresAt}
+          isRotating={row.isRotating}
+          busy={blocked}
+          onExpire={() => props.onExpirePrevious(row)}
         />
-      )}
-      <View className="flex-row flex-wrap gap-2">
-        <Button
-          label={t("workspace.webhooks.test")}
-          kind="tonal"
-          busy={props.busy === row.id}
+        <SwitchRow
+          label={t("workspace.webhooks.enabled")}
+          value={row.enabled}
           disabled={blocked}
-          onPress={() => props.test(row.id)}
+          onChange={(enabled) => props.setEnabled(row.id, enabled)}
         />
-        <Button
-          testID={`personal-webhook-edit-${row.id}`}
-          label={t("account.webhooks.edit")}
-          kind="outlined"
-          icon={Pencil}
-          disabled={blocked}
-          onPress={() => props.onEdit(row)}
-        />
-        <Button
-          testID={`personal-webhook-rotate-${row.id}`}
-          label={t("workspace.webhooks.rotate.action")}
-          kind="outlined"
-          icon={KeyRound}
-          disabled={blocked}
-          onPress={() => props.openRotate(row.id)}
-        />
-        <Button
-          testID={`personal-webhook-deliveries-${row.id}`}
-          label={
-            deliveriesOpen
-              ? t("workspace.webhooks.deliveries.hide")
-              : t("workspace.webhooks.deliveries.show")
-          }
-          kind="text"
-          icon={History}
-          onPress={() => props.toggleDeliveries(row.id)}
-        />
-        <Button
-          label={t("workspace.webhooks.delete")}
-          kind="danger"
-          icon={Trash2}
-          disabled={blocked}
-          onPress={() => props.onDelete(row)}
-        />
-      </View>
-      {props.rotatingId === row.id && (
-        <RotateSecretCard
-          graceSeconds={props.rotateGraceSeconds}
-          busy={props.busy === row.id}
-          onSelectGrace={props.setRotateGraceSeconds}
-          onConfirm={() => props.rotateSecret(row.id)}
-          onCancel={props.cancelRotate}
-        />
-      )}
-      {deliveriesOpen && (
-        <WebhookDeliveryLog
-          intro={t("account.webhooks.deliveries.intro")}
-          webhookEnabled={row.enabled}
-          state={props.deliveries}
-          onLoadMore={props.loadMoreDeliveries}
-          onRedeliver={(deliveryId) => props.redeliver(row.id, deliveryId)}
-        />
-      )}
+        {props.notice?.id === row.id && (
+          <Banner
+            tone={props.notice.delivered ? "info" : "error"}
+            text={text(webhookTestText(props.notice))}
+          />
+        )}
+        <View className="flex-row flex-wrap gap-2">
+          <Button
+            label={t("workspace.webhooks.test")}
+            kind="outlined"
+            busy={props.busy === row.id}
+            disabled={blocked}
+            className="flex-1"
+            onPress={() => props.test(row.id)}
+          />
+          <Button
+            testID={`personal-webhook-edit-${row.id}`}
+            label={t("account.webhooks.edit")}
+            kind="outlined"
+            icon={Pencil}
+            disabled={blocked}
+            className="flex-1"
+            onPress={() => props.onEdit(row)}
+          />
+          <Button
+            testID={`personal-webhook-rotate-${row.id}`}
+            label={t("workspace.webhooks.rotate.action")}
+            kind="outlined"
+            icon={KeyRound}
+            disabled={blocked}
+            onPress={() => props.openRotate(row.id)}
+          />
+        </View>
+        <View className="flex-row flex-wrap items-center justify-between gap-2 border-t border-outline-variant pt-1">
+          <Button
+            testID={`personal-webhook-deliveries-${row.id}`}
+            label={
+              deliveriesOpen
+                ? t("workspace.webhooks.deliveries.hide")
+                : t("workspace.webhooks.deliveries.show")
+            }
+            kind="text"
+            icon={History}
+            className="-ml-3"
+            onPress={() => props.toggleDeliveries(row.id)}
+          />
+          <Button
+            label={t("workspace.webhooks.delete")}
+            kind="text"
+            icon={Trash2}
+            disabled={blocked}
+            className="-mr-3"
+            onPress={() => props.onDelete(row)}
+          />
+        </View>
+        {props.rotatingId === row.id && (
+          <RotateSecretCard
+            graceSeconds={props.rotateGraceSeconds}
+            busy={props.busy === row.id}
+            onSelectGrace={props.setRotateGraceSeconds}
+            onConfirm={() => props.rotateSecret(row.id)}
+            onCancel={props.cancelRotate}
+          />
+        )}
+        {deliveriesOpen && (
+          <WebhookDeliveryLog
+            intro={t("account.webhooks.deliveries.intro")}
+            webhookEnabled={row.enabled}
+            state={props.deliveries}
+            onLoadMore={props.loadMoreDeliveries}
+            onRedeliver={(deliveryId) => props.redeliver(row.id, deliveryId)}
+          />
+        )}
+      </Card>
     </View>
   );
 }
@@ -294,7 +309,9 @@ export function PersonalWebhooksView(props: PersonalWebhooksViewProps) {
           onCancel={props.cancelDraft}
         />
       )}
-      {props.rows.length === 0 && <EmptyState title={t("account.webhooks.empty")} />}
+      {props.rows.length === 0 && props.draft === null && (
+        <EmptyState title={t("account.webhooks.empty")} />
+      )}
       {Arr.map(props.rows, (row) => (
         <PersonalWebhookItem key={row.id} {...props} row={row} />
       ))}

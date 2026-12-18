@@ -21,6 +21,7 @@ import {
   Banner,
   Button,
   Card,
+  cn,
   EmptyState,
   ListSkeleton,
   MetaLine,
@@ -188,6 +189,7 @@ function RedeliverNoticeBanner(props: { readonly notice: RedeliverNotice }) {
 
 function DeliveryRowItem(props: {
   readonly row: WebhookDeliveryRow;
+  readonly isLast: boolean;
   readonly redelivering: boolean;
   readonly disabled: boolean;
   readonly onRedeliver: () => void;
@@ -198,38 +200,42 @@ function DeliveryRowItem(props: {
     Option.fromNullishOr(row.httpStatusLabel).pipe(Option.map(text)),
     Option.some(text(row.attemptLabel)),
     Option.fromNullishOr(row.durationLabel).pipe(Option.map(text)),
-    Option.some(formatDateTime({ locale, instant: row.createdAt })),
+    Option.some(formatDateTime({ locale, instant: row.deliveredAt ?? row.createdAt })),
   ]);
   return (
     <View
       testID={`webhook-delivery-${row.id}`}
-      className="gap-1 border-b border-outline-variant py-2"
+      className={cn(
+        "flex-row items-start justify-between gap-2 py-2.5",
+        !props.isLast && "border-b border-outline-variant",
+      )}
     >
-      <View className="flex-row flex-wrap items-center gap-2">
-        <Text variant="row">{text(row.topicLabel)}</Text>
-        <Badge tone={row.tone} label={text(row.statusLabel)} />
-        {row.redeliveredFromId !== null && (
-          <Badge tone="info" label={t("workspace.webhooks.deliveries.redeliveredBadge")} />
+      <View className="min-w-0 flex-1 gap-1">
+        <View className="flex-row flex-wrap items-center gap-2">
+          <Text variant="row">{text(row.topicLabel)}</Text>
+          <Badge tone={row.tone} label={text(row.statusLabel)} />
+          {row.redeliveredFromId !== null && (
+            <Badge tone="info" label={t("workspace.webhooks.deliveries.redeliveredBadge")} />
+          )}
+        </View>
+        <MetaLine parts={metaParts} />
+        {row.error !== null && (
+          <Text variant="bodySmall" color="error">
+            {row.error}
+          </Text>
         )}
       </View>
-      <MetaLine parts={metaParts} />
-      {row.error !== null && (
-        <Text variant="bodySmall" color="error">
-          {row.error}
-        </Text>
-      )}
       {row.canRedeliver && (
-        <View className="flex-row">
-          <Button
-            testID={`webhook-redeliver-${row.id}`}
-            kind="text"
-            icon={RotateCw}
-            label={t("workspace.webhooks.deliveries.redeliver")}
-            busy={props.redelivering}
-            disabled={props.disabled}
-            onPress={props.onRedeliver}
-          />
-        </View>
+        <Button
+          testID={`webhook-redeliver-${row.id}`}
+          kind="text"
+          icon={RotateCw}
+          label={t("workspace.webhooks.deliveries.redeliver")}
+          busy={props.redelivering}
+          disabled={props.disabled}
+          className="-mr-3 -mt-3 shrink-0"
+          onPress={props.onRedeliver}
+        />
       )}
     </View>
   );
@@ -249,11 +255,13 @@ export function WebhookDeliveryLog<Id extends string>(props: {
     webhookEnabled: props.webhookEnabled,
   });
   return (
-    <Card className="gap-2">
-      <Text variant="titleSmall">{t("workspace.webhooks.deliveries.title")}</Text>
-      <Text variant="bodySmall" color="onSurfaceVariant">
-        {props.intro}
-      </Text>
+    <View className="gap-2 border-t border-outline-variant pt-3">
+      <View className="gap-0.5">
+        <Text variant="titleSmall">{t("workspace.webhooks.deliveries.title")}</Text>
+        <Text variant="bodySmall" color="onSurfaceVariant">
+          {props.intro}
+        </Text>
+      </View>
       {state.error !== null && <Banner tone="error" text={text(describeError(state.error).text)} />}
       {state.notice !== null && <RedeliverNoticeBanner notice={state.notice} />}
       {state.loading && rows.length === 0 ? (
@@ -261,10 +269,11 @@ export function WebhookDeliveryLog<Id extends string>(props: {
       ) : rows.length === 0 ? (
         <EmptyState title={t("workspace.webhooks.deliveries.empty")} />
       ) : (
-        Arr.map(rows, (row) => (
+        Arr.map(rows, (row, idx) => (
           <DeliveryRowItem
             key={row.id}
             row={row}
+            isLast={idx === rows.length - 1 && state.nextCursor === null}
             redelivering={state.redeliveringId === row.id}
             disabled={state.redeliveringId !== null}
             onRedeliver={() => props.onRedeliver(row.id)}
@@ -280,6 +289,6 @@ export function WebhookDeliveryLog<Id extends string>(props: {
           onPress={props.onLoadMore}
         />
       )}
-    </Card>
+    </View>
   );
 }
