@@ -64,6 +64,7 @@ import {
   type PageContext,
   type PageReturn,
   RouteCases,
+  type RouteChange,
 } from "../../app/page";
 import { pendingLabels } from "../../app/pending";
 import * as Remote from "../../app/remote";
@@ -577,16 +578,28 @@ const ExpenseEditorDraft = Schema.Struct({
 });
 type ExpenseEditorDraft = typeof ExpenseEditorDraft.Type;
 
-const PaymentDialogState = Schema.Struct({
-  amount: Schema.String,
-  paidOn: Schema.String,
-  method: Schema.String,
-  note: Schema.String,
-  idempotencyKey: Schema.String,
-  submitting: Schema.Boolean,
-  error: Schema.NullOr(Schema.String),
-});
-type PaymentDialogState = typeof PaymentDialogState.Type;
+const ExpenseDialog = Schema.Union([
+  Schema.TaggedStruct("Closed", {}),
+  Schema.TaggedStruct("ConfirmDetach", { attachmentId: Schema.String, busy: Schema.Boolean }),
+  Schema.TaggedStruct("ConfirmRemove", { busy: Schema.Boolean }),
+  Schema.TaggedStruct("RecordPayment", {
+    amount: Schema.String,
+    paidOn: Schema.String,
+    method: Schema.String,
+    note: Schema.String,
+    idempotencyKey: Schema.String,
+    submitting: Schema.Boolean,
+    error: Schema.NullOr(Schema.String),
+  }),
+  Schema.TaggedStruct("ConfirmRemovePayment", {
+    paymentId: Schema.String,
+    reason: Schema.String,
+    busy: Schema.Boolean,
+  }),
+]);
+type ExpenseDialog = typeof ExpenseDialog.Type;
+type PaymentDialogState = Extract<ExpenseDialog, { readonly _tag: "RecordPayment" }>;
+const closedDialog: ExpenseDialog = { _tag: "Closed" };
 
 export const Model = Schema.Struct({
   route: Route,
@@ -603,14 +616,7 @@ export const Model = Schema.Struct({
   selectedAttachmentId: Schema.NullOr(Schema.String),
   viewerZoom: Schema.Int,
   uploadingAttachment: Schema.Boolean,
-  confirmDetachId: Schema.NullOr(Schema.String),
-  detaching: Schema.Boolean,
-  confirmRemove: Schema.Boolean,
-  removing: Schema.Boolean,
-  paymentDialog: Schema.NullOr(PaymentDialogState),
-  confirmRemovePaymentId: Schema.NullOr(Schema.String),
-  removePaymentReason: Schema.String,
-  removingPayment: Schema.Boolean,
+  dialog: ExpenseDialog,
   autosaveFloor: Schema.Int,
 });
 export type Model = typeof Model.Type;
@@ -1462,14 +1468,7 @@ export const init: {
     selectedAttachmentId: null,
     viewerZoom: 100,
     uploadingAttachment: false,
-    confirmDetachId: null,
-    detaching: false,
-    confirmRemove: false,
-    removing: false,
-    paymentDialog: null,
-    confirmRemovePaymentId: null,
-    removePaymentReason: "",
-    removingPayment: false,
+    dialog: closedDialog,
     autosaveFloor: 0,
   };
 
@@ -2449,17 +2448,19 @@ const expenseDetachHandlers = (
   wsId: string | undefined,
 ) =>
   ({
-    RequestedDetach: ({ id }) => ({ model: { ...model, confirmDetachId: id } }),
-    CancelledDetach: () => ({ model: { ...model, confirmDetachId: null } }),
+    RequestedDetach: ({ id }) => ({
+      model: { ...model, dialog: { _tag: "ConfirmDetach", attachmentId: id, busy: false } },
+    }),
+    CancelledDetach: () => ({ model: { ...model, dialog: closedDialog } }),
 
     ConfirmedDetach: () => {
       const expense = Remote.dataOf(model.detail);
-      if (wsId === undefined || expense === undefined || model.confirmDetachId === null) {
+      if (wsId === undefined || expense === undefined || model.dialog._tag !== "ConfirmDetach") {
         return { model };
       }
       return {
-        model: { ...model, detaching: true },
-        commands: [detachAttachmentCommand(wsId, expense.id, model.confirmDetachId)],
+        model: { ...model, dialog: { ...model.dialog, busy: true } },
+        commands: [detachAttachmentCommand(wsId, expense.id, model.dialog.attachmentId)],
       };
     },
 
@@ -2470,8 +2471,7 @@ const expenseDetachHandlers = (
       return {
         model: {
           ...next,
-          detaching: false,
-          confirmDetachId: null,
+          dialog: closedDialog,
           selectedAttachmentId:
             next.selectedAttachmentId === id
               ? (confirmed.attachments[0]?.id ?? null)
@@ -2482,7 +2482,7 @@ const expenseDetachHandlers = (
     },
 
     FailedDetach: ({ failure }) => ({
-      model: { ...model, detaching: false, confirmDetachId: null },
+      model: { ...model, dialog: closedDialog },
       outMessage: Intent_.toast(textOf(tr, failure.text), "error"),
     }),
   }) satisfies Partial<UpdateHandlers>;
@@ -2494,8 +2494,10 @@ const expenseRemoveHandlers = (
   wsId: string | undefined,
 ) =>
   ({
-    RequestedRemove: () => ({ model: { ...model, confirmRemove: true } }),
-    CancelledRemove: () => ({ model: { ...model, confirmRemove: false } }),
+    RequestedRemove: () => ({
+      model: { ...model, dialog: { _tag: "ConfirmRemove", busy: false } },
+    }),
+    CancelledRemove: () => ({ model: { ...model, dialog: closedDialog } }),
 
     ConfirmedRemove: () => {
       const expense = Remote.dataOf(model.detail);
@@ -2506,18 +2508,18 @@ const expenseRemoveHandlers = (
       )
         return { model };
       return {
-        model: { ...model, removing: true },
+        model: { ...model, dialog: { _tag: "ConfirmRemove", busy: true } },
         commands: [removeExpenseCommand(wsId, expense.id, expense.revision)],
       };
     },
 
     RemovedExpense: () => ({
-      model: { ...model, removing: false, confirmRemove: false },
+      model: { ...model, dialog: closedDialog },
       outMessage: Intent_.navigate(href({ _tag: "Expenses", ws: route.ws, query: {} }), false),
     }),
 
     FailedRemove: ({ failure }) => ({
-      model: { ...model, removing: false, confirmRemove: false },
+      model: { ...model, dialog: closedDialog },
       outMessage: Intent_.toast(textOf(tr, failure.text), "error"),
     }),
   }) satisfies Partial<UpdateHandlers>;
@@ -2538,7 +2540,8 @@ const expenseRecordPaymentHandlers = (
       return {
         model: {
           ...model,
-          paymentDialog: {
+          dialog: {
+            _tag: "RecordPayment",
             amount: presetFull ? formatDecimalFixed(remaining, 2) : "",
             paidOn: todayIso(),
             method: "bank_transfer",
@@ -2551,14 +2554,14 @@ const expenseRecordPaymentHandlers = (
       };
     },
 
-    ClosedPaymentDialog: () => ({ model: { ...model, paymentDialog: null } }),
+    ClosedPaymentDialog: () => ({ model: { ...model, dialog: closedDialog } }),
 
     ChangedPaymentField: ({ field, value }) => {
-      if (model.paymentDialog === null) return { model };
+      if (model.dialog._tag !== "RecordPayment") return { model };
       return {
         model: {
           ...model,
-          paymentDialog: { ...model.paymentDialog, [field]: value, error: null },
+          dialog: { ...model.dialog, [field]: value, error: null },
         },
       };
     },
@@ -2568,14 +2571,14 @@ const expenseRecordPaymentHandlers = (
       if (
         wsId === undefined ||
         expense === undefined ||
-        model.paymentDialog === null ||
-        model.paymentDialog.submitting
+        model.dialog._tag !== "RecordPayment" ||
+        model.dialog.submitting
       ) {
         return { model };
       }
-      const nextDlg: PaymentDialogState = { ...model.paymentDialog, submitting: true, error: null };
+      const nextDlg: PaymentDialogState = { ...model.dialog, submitting: true, error: null };
       return {
-        model: { ...model, paymentDialog: nextDlg },
+        model: { ...model, dialog: nextDlg },
         commands: [recordPaymentCommand(wsId, expense.id, expense.currency ?? "CZK", nextDlg)],
       };
     },
@@ -2587,7 +2590,7 @@ const expenseRecordPaymentHandlers = (
       return {
         model: {
           ...model,
-          paymentDialog: null,
+          dialog: closedDialog,
           payments: { _tag: "Loaded", seq: Remote.seqOf(model.payments), data: nextPayments },
           detail: expense !== undefined ? nextDetail : model.detail,
         },
@@ -2600,12 +2603,12 @@ const expenseRecordPaymentHandlers = (
     },
 
     FailedRecordPayment: ({ failure }) => {
-      if (model.paymentDialog === null) return { model };
+      if (model.dialog._tag !== "RecordPayment") return { model };
       return {
         model: {
           ...model,
-          paymentDialog: {
-            ...model.paymentDialog,
+          dialog: {
+            ...model.dialog,
             submitting: false,
             error: textOf(tr, failure.text),
           },
@@ -2622,25 +2625,33 @@ const expenseRemovePaymentHandlers = (
 ) =>
   ({
     RequestedRemovePayment: ({ id }) => ({
-      model: { ...model, confirmRemovePaymentId: id, removePaymentReason: "" },
+      model: {
+        ...model,
+        dialog: { _tag: "ConfirmRemovePayment", paymentId: id, reason: "", busy: false },
+      },
     }),
 
-    ChangedRemovePaymentReason: ({ value }) => ({
-      model: { ...model, removePaymentReason: value },
-    }),
+    ChangedRemovePaymentReason: ({ value }) => {
+      if (model.dialog._tag !== "ConfirmRemovePayment") return { model };
+      return { model: { ...model, dialog: { ...model.dialog, reason: value } } };
+    },
 
     CancelledRemovePayment: () => ({
-      model: { ...model, confirmRemovePaymentId: null, removePaymentReason: "" },
+      model: { ...model, dialog: closedDialog },
     }),
 
     ConfirmedRemovePayment: () => {
       const expense = Remote.dataOf(model.detail);
-      if (expense === undefined || wsId === undefined || model.confirmRemovePaymentId === null)
+      if (
+        expense === undefined ||
+        wsId === undefined ||
+        model.dialog._tag !== "ConfirmRemovePayment"
+      )
         return { model };
-      const reason = Str.trim(model.removePaymentReason) || "Removed by user";
+      const reason = Str.trim(model.dialog.reason) || "Removed by user";
       return {
-        model: { ...model, removingPayment: true },
-        commands: [removePaymentCommand(wsId, expense.id, model.confirmRemovePaymentId, reason)],
+        model: { ...model, dialog: { ...model.dialog, busy: true } },
+        commands: [removePaymentCommand(wsId, expense.id, model.dialog.paymentId, reason)],
       };
     },
 
@@ -2651,9 +2662,7 @@ const expenseRemovePaymentHandlers = (
       return {
         model: {
           ...model,
-          removingPayment: false,
-          confirmRemovePaymentId: null,
-          removePaymentReason: "",
+          dialog: closedDialog,
           payments: { _tag: "Loaded", seq: Remote.seqOf(model.payments), data: remaining },
           detail: expense !== undefined ? nextDetail : model.detail,
         },
@@ -2666,7 +2675,7 @@ const expenseRemovePaymentHandlers = (
     },
 
     FailedRemovePayment: ({ failure }) => ({
-      model: { ...model, removingPayment: false, confirmRemovePaymentId: null },
+      model: { ...model, dialog: closedDialog },
       outMessage: Intent_.toast(textOf(tr, failure.text), "error"),
     }),
   }) satisfies Partial<UpdateHandlers>;
@@ -2779,25 +2788,22 @@ export const update: {
 
 export { instanceKey } from "./expense-instance-key";
 
+export const onRouteChange = (route: Route): RouteChange<Message> | null =>
+  route._tag === "ExpenseNew" || route._tag === "Expense"
+    ? {
+        key: route._tag === "ExpenseNew" ? "new:edit" : [route.id, route.mode],
+        message: Message.ChangedExpenseRoute({ route }),
+      }
+    : null;
+
 export const subscriptions = ({ route, workspace }: PageContext) => {
-  const routeSubscription =
-    route._tag === "ExpenseNew" || route._tag === "Expense"
-      ? [
-          Subscription.make(
-            "expense-route",
-            route._tag === "ExpenseNew" ? "new:edit" : `${route.id}:${route.mode}`,
-            () => Stream.make(Message.ChangedExpenseRoute({ route })),
-          ),
-        ]
-      : [];
   if (
     workspace === null ||
     (route._tag !== "Expenses" && route._tag !== "ExpenseNew" && route._tag !== "Expense")
   ) {
-    return routeSubscription;
+    return [];
   }
   return [
-    ...routeSubscription,
     Subscription.make("expenses-pending", workspace.id, (workspaceId) =>
       Stream.map(pendingRecords({ workspaceId, group: "expenses" }), (pending) =>
         Message.PendingChanged({ pending }),
@@ -3947,19 +3953,19 @@ const viewExpensePaymentDialog = (
   send: Send<Message>,
   tr: ReturnType<typeof translator>,
 ): Markup =>
-  model.paymentDialog !== null ? (
+  model.dialog._tag === "RecordPayment" ? (
     <Dialog
       id={"expense-payment-dialog"}
       title={tLocal(ctx.locale, "recordPaymentTitle")}
       onClose={send(Message.ClosedPaymentDialog())}
       body={[
-        ...(model.paymentDialog.error !== null
-          ? [<Banner text={model.paymentDialog.error} tone={"error"} />]
+        ...(model.dialog.error !== null
+          ? [<Banner text={model.dialog.error} tone={"error"} />]
           : []),
         <TextField
           id={"pay-amount"}
           label={tr.t("common.field.amount")}
-          value={model.paymentDialog.amount}
+          value={model.dialog.amount}
           mono={true}
           onInput={(value) => send(Message.ChangedPaymentField({ field: "amount", value }))}
         />,
@@ -3967,13 +3973,13 @@ const viewExpensePaymentDialog = (
           id={"pay-date"}
           label={tLocal(ctx.locale, "paidOn")}
           type={"date"}
-          value={model.paymentDialog.paidOn}
+          value={model.dialog.paidOn}
           onInput={(value) => send(Message.ChangedPaymentField({ field: "paidOn", value }))}
         />,
         <SelectField
           id={"pay-method"}
           label={tLocal(ctx.locale, "method")}
-          value={model.paymentDialog.method}
+          value={model.dialog.method}
           options={Arr.map(PAYMENT_METHODS, (pm) => ({
             value: pm,
             label: enumLabel(tr, "paymentMethod", pm),
@@ -3983,7 +3989,7 @@ const viewExpensePaymentDialog = (
         <TextField
           id={"pay-note"}
           label={tr.t("common.field.note")}
-          value={model.paymentDialog.note}
+          value={model.dialog.note}
           onInput={(value) => send(Message.ChangedPaymentField({ field: "note", value }))}
         />,
       ]}
@@ -3995,7 +4001,7 @@ const viewExpensePaymentDialog = (
         <Button
           label={tr.t("common.action.confirm")}
           variant={"primary"}
-          busy={model.paymentDialog.submitting}
+          busy={model.dialog.submitting}
           onClick={send(Message.SubmittedPayment())}
         />,
       ]}
@@ -4010,7 +4016,7 @@ const viewRemoveExpensePaymentDialog = (
   send: Send<Message>,
   tr: ReturnType<typeof translator>,
 ): Markup =>
-  model.confirmRemovePaymentId !== null ? (
+  model.dialog._tag === "ConfirmRemovePayment" ? (
     <Dialog
       id={"expense-remove-payment-dialog"}
       title={tLocal(ctx.locale, "removePaymentTitle")}
@@ -4020,7 +4026,7 @@ const viewRemoveExpensePaymentDialog = (
         <TextField
           id={"pay-remove-reason"}
           label={tLocal(ctx.locale, "removePaymentReason")}
-          value={model.removePaymentReason}
+          value={model.dialog.reason}
           onInput={(value) => send(Message.ChangedRemovePaymentReason({ value }))}
         />,
       ]}
@@ -4032,7 +4038,7 @@ const viewRemoveExpensePaymentDialog = (
         <Button
           label={tr.t("common.action.remove")}
           variant={"danger"}
-          busy={model.removingPayment}
+          busy={model.dialog.busy}
           onClick={send(Message.ConfirmedRemovePayment())}
         />,
       ]}
@@ -4123,7 +4129,7 @@ const viewExpenseDetail = (
         {renderAttachmentViewer(send, ctx, model, loadedExpense, writable)}
         {viewExpenseDetailCards(ctx, send, tr, writable, loadedExpense, payments)}
       </div>
-      {model.confirmDetachId !== null ? (
+      {model.dialog._tag === "ConfirmDetach" ? (
         <Dialog
           id={"expense-detach-dialog"}
           title={tr.t("expenses.attachmentViewer.detachTitle")}
@@ -4138,7 +4144,7 @@ const viewExpenseDetail = (
             <Button
               label={tr.t("common.action.remove")}
               variant={"danger"}
-              busy={model.detaching}
+              busy={model.dialog.busy}
               onClick={send(Message.ConfirmedDetach())}
             />,
           ]}
@@ -4146,7 +4152,7 @@ const viewExpenseDetail = (
       ) : (
         View.text("")
       )}
-      {model.confirmRemove ? (
+      {model.dialog._tag === "ConfirmRemove" ? (
         <Dialog
           id={"expense-remove-dialog"}
           title={tr.t("expenses.detail.removeTitle")}
@@ -4161,7 +4167,7 @@ const viewExpenseDetail = (
             <Button
               label={tr.t("common.action.delete")}
               variant={"danger"}
-              busy={model.removing}
+              busy={model.dialog.busy}
               onClick={send(Message.ConfirmedRemove())}
             />,
           ]}

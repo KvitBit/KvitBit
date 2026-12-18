@@ -31,8 +31,7 @@ export const initialBankMailFeedPanel: Model["bankMailFeedPanel"] = {
   allowForwarded: false,
   allowedSendersText: "",
   saving: false,
-  rotating: false,
-  confirmRotate: false,
+  rotateDialog: { _tag: "Closed" },
   logsOpen: false,
   logs: Remote.idle,
 };
@@ -148,8 +147,7 @@ const syncPanelFromFeed = (
   allowForwarded: feed?.allowForwarded ?? false,
   allowedSendersText: formatAllowedSenders(feed?.allowedSenders ?? []),
   saving: false,
-  rotating: false,
-  confirmRotate: false,
+  rotateDialog: { _tag: "Closed" },
 });
 
 const selectFeed = (
@@ -195,7 +193,7 @@ const applySavedFeed = (
       },
       bankMailFeedPanel: isSelected
         ? syncPanelFromFeed(model.bankMailFeedPanel, feed)
-        : { ...model.bankMailFeedPanel, saving: false, rotating: false, confirmRotate: false },
+        : { ...model.bankMailFeedPanel, saving: false, rotateDialog: { _tag: "Closed" } },
     },
     outMessage: Intent_.toast(toastText, "info"),
   };
@@ -332,10 +330,10 @@ const feedAddressAndLogHandlers = (
       outMessage: Intent_.toast(sCopy(ctx.locale, "mailFeed.codeCopied"), "info"),
     }),
     ClickedAskRotateBankMail: () => ({
-      model: { ...model, bankMailFeedPanel: { ...panel, confirmRotate: true } },
+      model: { ...model, bankMailFeedPanel: { ...panel, rotateDialog: { _tag: "Confirming" } } },
     }),
     ClickedCancelRotateBankMail: () => ({
-      model: { ...model, bankMailFeedPanel: { ...panel, confirmRotate: false } },
+      model: { ...model, bankMailFeedPanel: { ...panel, rotateDialog: { _tag: "Closed" } } },
     }),
     ClickedConfirmRotateBankMail: () => {
       if (wsId === undefined || panel.selectedAccountId === null) return { model };
@@ -343,7 +341,7 @@ const feedAddressAndLogHandlers = (
         model: {
           ...model,
           actionFailure: null,
-          bankMailFeedPanel: { ...panel, rotating: true, confirmRotate: false },
+          bankMailFeedPanel: { ...panel, rotateDialog: { _tag: "Rotating" } },
         },
         commands: [cmdRotateBankMailFeed(wsId, panel.selectedAccountId)],
       };
@@ -356,7 +354,7 @@ const feedAddressAndLogHandlers = (
       model: {
         ...model,
         actionFailure: failure,
-        bankMailFeedPanel: { ...panel, saving: false, rotating: false, confirmRotate: false },
+        bankMailFeedPanel: { ...panel, saving: false, rotateDialog: { _tag: "Closed" } },
       },
     }),
   } satisfies Partial<UpdateHandlers>;

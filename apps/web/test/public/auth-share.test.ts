@@ -13,7 +13,7 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 
 import jsQR from "jsqr";
-import type { Failure } from "../../src/app/api";
+import type { Failure, FailureTag } from "../../src/app/api";
 import { LOCALE_NAME } from "../../src/app/locales";
 import { definePage } from "../../src/app/page";
 import { routes as publicDemoRoutes } from "../../src/demo/public";
@@ -33,7 +33,7 @@ const pdfLanguageSelectPattern = /<ui-select[^>]*id="share-pdf-language"[^>]*val
 const LOADER_LIGHT_SRC = /src="[^"]*\/kvitbit-loader-light[^"/]*\.svg"/;
 const LOADER_DARK_SRC = /src="[^"]*\/kvitbit-loader-dark[^"/]*\.svg"/;
 
-const failureOf = (tag: string, freshBotProof = false): Failure => ({
+const failureOf = (tag: FailureTag, freshBotProof = false): Failure => ({
   tag,
   surface: "banner",
   text: { key: tag === "InvalidBotProof" ? "error.invalidBotProof" : "error.unknown" },

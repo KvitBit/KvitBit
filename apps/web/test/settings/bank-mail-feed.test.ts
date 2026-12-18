@@ -296,7 +296,7 @@ describe("Bank Mail Feed settings UI (ADR-0015)", () => {
         Settings.Message.ClickedAskRotateBankMail(),
         ctx,
       );
-      expect(askRotate.model.bankMailFeedPanel.confirmRotate).toBe(true);
+      expect(askRotate.model.bankMailFeedPanel.rotateDialog).toEqual({ _tag: "Confirming" });
       const confirmRotate = Settings.update(
         askRotate.model,
         Settings.Message.ClickedConfirmRotateBankMail(),

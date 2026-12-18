@@ -160,6 +160,19 @@ const PROVIDER_TITLES: Readonly<Record<OAuthProviderId, string>> = {
   chatgpt: "ChatGPT",
 };
 
+const RemovePasskeyDialog = Schema.Union([
+  Schema.TaggedStruct("Closed", {}),
+  Schema.TaggedStruct("Confirming", { id: Schema.String, busy: Schema.Boolean }),
+]);
+const closedRemovePasskey: typeof RemovePasskeyDialog.Type = { _tag: "Closed" };
+
+const RevokeSessionState = Schema.Union([
+  Schema.TaggedStruct("Idle", {}),
+  Schema.TaggedStruct("One", { id: Schema.String }),
+  Schema.TaggedStruct("Others", {}),
+]);
+const idleRevokeSession: typeof RevokeSessionState.Type = { _tag: "Idle" };
+
 const SecurityState = Schema.Struct({
   passkeys: PasskeyItem.pipe(Schema.Array, Remote.remoteSchema),
   newPasskeyName: Schema.String,
@@ -167,8 +180,7 @@ const SecurityState = Schema.Struct({
   renamingId: Schema.NullOr(Schema.String),
   renameValue: Schema.String,
   renameAutosave: AutosaveModel,
-  removingId: Schema.NullOr(Schema.String),
-  removingPasskey: Schema.Boolean,
+  removePasskey: RemovePasskeyDialog,
   currentPassword: Schema.String,
   newPassword: Schema.String,
   confirmPassword: Schema.String,
@@ -184,8 +196,7 @@ const SecurityState = Schema.Struct({
 
 const SessionsState = Schema.Struct({
   list: SessionItem.pipe(Schema.Array, Remote.remoteSchema),
-  revokingId: Schema.NullOr(Schema.String),
-  revokingOthers: Schema.Boolean,
+  revoking: RevokeSessionState,
 });
 
 const PushEnrollIssue = Schema.Literals(["unsupported", "denied", "failed"]);
@@ -901,8 +912,7 @@ const initialAccountModel = (route: Route, ctx: PageContext): Model => {
       renamingId: null,
       renameValue: "",
       renameAutosave: Autosave.init("blurOnly"),
-      removingId: null,
-      removingPasskey: false,
+      removePasskey: closedRemovePasskey,
       currentPassword: "",
       newPassword: "",
       confirmPassword: "",
@@ -917,8 +927,7 @@ const initialAccountModel = (route: Route, ctx: PageContext): Model => {
     },
     sessions: {
       list: Remote.idle,
-      revokingId: null,
-      revokingOthers: false,
+      revoking: idleRevokeSession,
     },
     push: {
       status: Remote.idle,
@@ -992,7 +1001,7 @@ export const init: {
 // --- Update -------------------------------------------------------------------------------------
 
 const canRemovePasskey = (security: Model["security"], id: string): boolean =>
-  !security.removingPasskey &&
+  !(security.removePasskey._tag === "Confirming" && security.removePasskey.busy) &&
   security.passkeys._tag === "Loaded" &&
   Arr.some(security.passkeys.data, (passkey) => passkey.id === id) &&
   security.hasPassword._tag === "Loaded" &&
@@ -1749,25 +1758,43 @@ const passkeyManagementHandlers = (model: Model, ctx: PageContext) =>
     FailedRenamePasskey: ({ id, seq, failure }) => failedRenamePasskey(model, id, seq, failure),
     ClickedAskRemovePasskey: ({ id }) =>
       canRemovePasskey(model.security, id)
-        ? { model: { ...model, security: { ...model.security, removingId: id } } }
+        ? {
+            model: {
+              ...model,
+              security: {
+                ...model.security,
+                removePasskey: { _tag: "Confirming", id, busy: false },
+              },
+            },
+          }
         : { model },
     ClickedCancelRemovePasskey: () =>
-      model.security.removingPasskey
+      model.security.removePasskey._tag === "Confirming" && model.security.removePasskey.busy
         ? { model }
-        : { model: { ...model, security: { ...model.security, removingId: null } } },
+        : {
+            model: {
+              ...model,
+              security: { ...model.security, removePasskey: closedRemovePasskey },
+            },
+          },
     ClickedConfirmRemovePasskey: () => {
-      const id = model.security.removingId;
-      if (model.security.removingPasskey) return { model };
-      if (id === null || !canRemovePasskey(model.security, id)) {
-        return { model: { ...model, security: { ...model.security, removingId: null } } };
+      const dialog = model.security.removePasskey;
+      if (dialog._tag !== "Confirming" || dialog.busy) return { model };
+      if (!canRemovePasskey(model.security, dialog.id)) {
+        return {
+          model: { ...model, security: { ...model.security, removePasskey: closedRemovePasskey } },
+        };
       }
       return {
         model: {
           ...model,
-          security: { ...model.security, removingPasskey: true },
+          security: {
+            ...model.security,
+            removePasskey: { _tag: "Confirming", id: dialog.id, busy: true },
+          },
           actionFailure: null,
         },
-        commands: [cmdDeletePasskey(id)],
+        commands: [cmdDeletePasskey(dialog.id)],
       };
     },
     RemovedPasskey: ({ id }) => {
@@ -1778,8 +1805,7 @@ const passkeyManagementHandlers = (model: Model, ctx: PageContext) =>
           ...model,
           security: {
             ...model.security,
-            removingId: null,
-            removingPasskey: false,
+            removePasskey: closedRemovePasskey,
             passkeys: {
               _tag: "Refreshing",
               seq,
@@ -1797,7 +1823,7 @@ const passkeyManagementHandlers = (model: Model, ctx: PageContext) =>
       return {
         model: {
           ...model,
-          security: { ...model.security, removingId: null, removingPasskey: false, passkeys },
+          security: { ...model.security, removePasskey: closedRemovePasskey, passkeys },
           actionFailure: failure,
         },
         commands: [cmdLoadPasskeys(Remote.seqOf(passkeys), ctx.locale)],
@@ -2098,7 +2124,7 @@ const sessionHandlers = (model: Model, ctx: PageContext) =>
       },
     }),
     ClickedRevokeSession: ({ id }) => {
-      if (model.sessions.revokingId !== null || model.sessions.revokingOthers) return { model };
+      if (model.sessions.revoking._tag !== "Idle") return { model };
       const target = Option.getOrUndefined(
         Arr.findFirst(Remote.dataOf(model.sessions.list) ?? [], (s) => s.id === id),
       );
@@ -2106,7 +2132,7 @@ const sessionHandlers = (model: Model, ctx: PageContext) =>
       return {
         model: {
           ...model,
-          sessions: { ...model.sessions, revokingId: id },
+          sessions: { ...model.sessions, revoking: { _tag: "One", id } },
           actionFailure: null,
         },
         commands: [cmdRevokeSession(id, target.token)],
@@ -2119,7 +2145,7 @@ const sessionHandlers = (model: Model, ctx: PageContext) =>
           ...model,
           sessions: {
             ...model.sessions,
-            revokingId: null,
+            revoking: idleRevokeSession,
             list: {
               _tag: "Loaded",
               seq: Remote.seqOf(model.sessions.list) + 1,
@@ -2132,15 +2158,14 @@ const sessionHandlers = (model: Model, ctx: PageContext) =>
     },
     ClickedRevokeOtherSessions: () => {
       if (
-        model.sessions.revokingOthers ||
-        model.sessions.revokingId !== null ||
+        model.sessions.revoking._tag !== "Idle" ||
         !Arr.some(Remote.dataOf(model.sessions.list) ?? [], (s) => !s.current)
       )
         return { model };
       return {
         model: {
           ...model,
-          sessions: { ...model.sessions, revokingOthers: true },
+          sessions: { ...model.sessions, revoking: { _tag: "Others" } },
           actionFailure: null,
         },
         commands: [cmdRevokeOtherSessions()],
@@ -2153,7 +2178,7 @@ const sessionHandlers = (model: Model, ctx: PageContext) =>
           ...model,
           sessions: {
             ...model.sessions,
-            revokingOthers: false,
+            revoking: idleRevokeSession,
             list: {
               _tag: "Loaded",
               seq: Remote.seqOf(model.sessions.list) + 1,
@@ -2184,7 +2209,7 @@ const accountDeletionHandlers = (model: Model, ctx: PageContext) =>
     },
     DeletedAccount: () => ({
       model: { ...model, danger: { ...model.danger, deleting: false } },
-      outMessage: Intent_.signedOut(),
+      outMessage: Intent_.accountDeleted(),
     }),
 
     FailedAction: ({ failure }) => ({
@@ -2192,7 +2217,7 @@ const accountDeletionHandlers = (model: Model, ctx: PageContext) =>
         ...model,
         profile: { ...model.profile, savingProfile: false, savingEmail: false },
         security: { ...model.security, savingPassword: false },
-        sessions: { ...model.sessions, revokingId: null, revokingOthers: false },
+        sessions: { ...model.sessions, revoking: idleRevokeSession },
         danger: { ...model.danger, deleting: false },
         actionFailure: failure,
       },
@@ -2744,13 +2769,19 @@ const viewRemovePasskeyDialog = (
           actions={[
             <Button
               label={t.t("common.action.cancel")}
-              disabled={model.security.removingPasskey}
+              disabled={
+                model.security.removePasskey._tag === "Confirming" &&
+                model.security.removePasskey.busy
+              }
               onClick={send(Message.ClickedCancelRemovePasskey())}
             />,
             <Button
               label={t.t("common.action.remove")}
               variant={"danger"}
-              busy={model.security.removingPasskey}
+              busy={
+                model.security.removePasskey._tag === "Confirming" &&
+                model.security.removePasskey.busy
+              }
               disabled={!canRemovePasskey(model.security, removing.id)}
               onClick={send(Message.ClickedConfirmRemovePasskey())}
             />,
@@ -2805,12 +2836,11 @@ const viewOAuthAccounts = (model: Model, ctx: PageContext, send: Send<Message>) 
 const viewSecurity = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
   const t = translator(ctx.locale);
   const passkeys = Remote.dataOf(model.security.passkeys);
+  const removeDialog = model.security.removePasskey;
   const removing =
-    model.security.removingId === null
-      ? undefined
-      : Option.getOrUndefined(
-          Arr.findFirst(passkeys ?? [], (p) => p.id === model.security.removingId),
-        );
+    removeDialog._tag === "Confirming"
+      ? Option.getOrUndefined(Arr.findFirst(passkeys ?? [], (p) => p.id === removeDialog.id))
+      : undefined;
 
   return (
     <div class={ui.stack}>
@@ -2867,8 +2897,8 @@ const viewSessionTable = (
               label={t.t("account.security.revokeSession")}
               small={true}
               variant={"danger"}
-              busy={model.sessions.revokingId === s.id}
-              disabled={model.sessions.revokingOthers || model.sessions.revokingId !== null}
+              busy={model.sessions.revoking._tag === "One" && model.sessions.revoking.id === s.id}
+              disabled={model.sessions.revoking._tag !== "Idle"}
               onClick={send(Message.ClickedRevokeSession({ id: s.id }))}
             />
           ),
@@ -2926,9 +2956,9 @@ const viewSessions = (model: Model, ctx: PageContext, send: Send<Message>): Mark
           <Button
             label={t.t("account.security.signOutOthers")}
             small={true}
-            busy={model.sessions.revokingOthers}
+            busy={model.sessions.revoking._tag === "Others"}
             disabled={
-              model.sessions.revokingId !== null ||
+              model.sessions.revoking._tag === "One" ||
               !Arr.some(rows ?? [], (session) => !session.current)
             }
             onClick={send(Message.ClickedRevokeOtherSessions())}

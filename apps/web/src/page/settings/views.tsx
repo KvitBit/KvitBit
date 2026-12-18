@@ -1885,7 +1885,7 @@ const viewLeaveWorkspace = (
   send: Send<Message>,
   t: ReturnType<typeof translator>,
 ): ReadonlyArray<Markup> =>
-  model.teamForm.confirmLeave
+  model.teamForm.dialog._tag === "ConfirmLeave"
     ? [
         <Dialog
           id={"kb-leave-workspace-dialog"}
@@ -1922,12 +1922,11 @@ const viewTeam = (model: Model, ctx: PageContext, send: Send<Message>): Markup =
   const members = Remote.dataOf(model.members) ?? [];
   const invitations = Remote.dataOf(model.invitations) ?? [];
   const currentUserId = ctx.session._tag === "SignedIn" ? ctx.session.user.id : null;
+  const teamDialog = model.teamForm.dialog;
   const removing =
-    model.teamForm.removingUserId === null
-      ? undefined
-      : Option.getOrUndefined(
-          Arr.findFirst(members, (m) => m.userId === model.teamForm.removingUserId),
-        );
+    teamDialog._tag === "ConfirmRemoveMember"
+      ? Option.getOrUndefined(Arr.findFirst(members, (m) => m.userId === teamDialog.userId))
+      : undefined;
   const isOwner = ctx.workspace?.role === "owner";
   const roleOptions = Arr.map(
     ["admin", "member", "accountant"] as const,
@@ -2368,7 +2367,7 @@ const viewDangerZone = (model: Model, ctx: PageContext, send: Send<Message>): Ma
                   label={t.t("settings.dangerZone.transfer")}
                   variant="danger"
                   disabled={!isOwner || model.dangerForm.transferToUserId === ""}
-                  busy={model.dangerForm.transferring}
+                  busy={model.dangerForm.transferDialog._tag === "Submitting"}
                   onClick={send(Message.ClickedAskTransfer())}
                 />
               </CardActions>,
@@ -2394,7 +2393,7 @@ const viewDangerZone = (model: Model, ctx: PageContext, send: Send<Message>): Ma
           />
         </CardActions>
       </Card>
-      {model.dangerForm.confirmTransfer && targetMember !== undefined && (
+      {model.dangerForm.transferDialog._tag === "Confirming" && targetMember !== undefined && (
         <Dialog
           id="kb-transfer-confirm-dialog"
           title={t.t("settings.dangerZone.transferConfirm", { name: targetMember.name })}

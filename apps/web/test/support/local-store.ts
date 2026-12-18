@@ -56,6 +56,7 @@ import * as Stream from "effect/Stream";
 
 import { RunApi } from "../../src/app/commands";
 import { RunShell } from "../../src/app/shell-commands";
+import { ViewerPreferences } from "../../src/app/viewer-preferences";
 
 const ORIGIN = "http://localhost";
 
@@ -431,9 +432,10 @@ export const testRunApi = (
     readonly store?: Partial<LocalStoreShape>;
     readonly session?: Partial<LocalSessionShape>;
   } = {},
-) =>
-  Layer.mergeAll(RunApi.fromClient, RunShell.fromServices).pipe(
-    Layer.provideMerge(
-      Layer.merge(testLocalStore(doubles.store), testLocalSession(doubles.session)),
-    ),
+) => {
+  const base = Layer.merge(testLocalStore(doubles.store), testLocalSession(doubles.session));
+  const services = ViewerPreferences.layer.pipe(Layer.provideMerge(base));
+  return Layer.mergeAll(RunApi.fromClient, RunShell.fromServices).pipe(
+    Layer.provideMerge(services),
   );
+};

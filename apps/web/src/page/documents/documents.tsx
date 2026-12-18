@@ -33,6 +33,7 @@ import {
   type PageContext,
   type PageReturn,
   RouteCases,
+  type RouteChange,
 } from "../../app/page";
 import {
   PendingEdit,
@@ -535,14 +536,10 @@ const navigateWithQuery = (model: Model, patch: QueryPatch) =>
 export { instanceKey } from "./instance-key";
 
 // The text arrives here after the page writes it to the URL, and when a link (the All tab) drops it.
-export const subscriptions = ({ route }: PageContext) =>
-  route._tag === "Documents"
-    ? [
-        Subscription.make("documents-url-text", route.query.text ?? "", (text) =>
-          Stream.make(Message.ChangedUrlText({ text })),
-        ),
-      ]
-    : [];
+export const onRouteChange = (route: Route): RouteChange<Message> => {
+  const text = route.query.text ?? "";
+  return { key: text, message: Message.ChangedUrlText({ text }) };
+};
 
 export const cacheSubscriptions = ({ route, workspace }: PageContext) =>
   route._tag === "Documents" && workspace !== null

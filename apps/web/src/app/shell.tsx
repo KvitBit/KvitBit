@@ -46,7 +46,7 @@ import {
   type ShellMarkup,
 } from "./shell-frame";
 import { SignOutConsent, SyncIndicator } from "./sync-view";
-import { ThemeStyle } from "./theme";
+import { type ThemeCssCache, ThemeStyle } from "./theme";
 
 const text = copy({
   cs: {
@@ -646,7 +646,11 @@ export const Shell = ({
   ctx,
   send,
   handle,
-}: ChromeProps & { readonly handle: Html.H<Message> }): ShellMarkup => {
+  themeCache,
+}: ChromeProps & {
+  readonly handle: Html.H<Message>;
+  readonly themeCache?: ThemeCssCache;
+}): ShellMarkup => {
   const main = PageOrSplash({ handle, send, model, ctx });
   const chrome =
     "ws" in ctx.route
@@ -654,7 +658,7 @@ export const Shell = ({
       : PublicChrome({ send, model, ctx, main });
   return composeShellRoot({
     prefs: ctx.prefs,
-    theme: <ThemeStyle prefs={ctx.prefs} />,
+    theme: <ThemeStyle prefs={ctx.prefs} cache={themeCache} />,
     skipLink: (
       <a class="sr-only" href="#main">
         {tr(ctx).t("shell.skipToContent")}

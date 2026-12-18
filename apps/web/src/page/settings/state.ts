@@ -124,13 +124,18 @@ const BankForm = Schema.Struct({
   autosave: AutosaveModel,
 });
 
+const RotateDialog = Schema.Union([
+  Schema.TaggedStruct("Closed", {}),
+  Schema.TaggedStruct("Confirming", {}),
+  Schema.TaggedStruct("Rotating", {}),
+]);
+
 const BankMailFeedPanel = Schema.Struct({
   selectedAccountId: Schema.NullOr(BankAccountId),
   allowForwarded: Schema.Boolean,
   allowedSendersText: Schema.String,
   saving: Schema.Boolean,
-  rotating: Schema.Boolean,
-  confirmRotate: Schema.Boolean,
+  rotateDialog: RotateDialog,
   logsOpen: Schema.Boolean,
   logs: BankMailInboundLogView.pipe(Schema.Array, Remote.remoteSchema),
 });
@@ -204,12 +209,17 @@ const WorkspaceSubmission = Schema.Union([
 ]);
 export type WorkspaceSubmission = typeof WorkspaceSubmission.Type;
 
+const TeamDialog = Schema.Union([
+  Schema.TaggedStruct("Closed", {}),
+  Schema.TaggedStruct("ConfirmRemoveMember", { userId: UserId }),
+  Schema.TaggedStruct("ConfirmLeave", {}),
+]);
+
 const TeamForm = Schema.Struct({
   inviteEmail: Schema.String,
   inviteRole: Schema.Literals(["admin", "member", "accountant"]),
   inviting: Schema.Boolean,
-  removingUserId: Schema.NullOr(UserId),
-  confirmLeave: Schema.Boolean,
+  dialog: TeamDialog,
 });
 
 const ApiKeysForm = Schema.Struct({
@@ -241,11 +251,16 @@ const ConnectedAppsForm = Schema.Struct({
   revokingGrantId: Schema.NullOr(Schema.String),
 });
 
+const TransferDialog = Schema.Union([
+  Schema.TaggedStruct("Closed", {}),
+  Schema.TaggedStruct("Confirming", {}),
+  Schema.TaggedStruct("Submitting", {}),
+]);
+
 const DangerForm = Schema.Struct({
   exporting: Schema.Boolean,
   transferToUserId: Schema.String,
-  confirmTransfer: Schema.Boolean,
-  transferring: Schema.Boolean,
+  transferDialog: TransferDialog,
   closeConfirmName: Schema.String,
   closing: Schema.Boolean,
 });

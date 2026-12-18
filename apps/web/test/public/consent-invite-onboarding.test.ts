@@ -18,7 +18,7 @@ import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 
-import type { Failure } from "../../src/app/api";
+import type { Failure, FailureTag } from "../../src/app/api";
 import { definePage } from "../../src/app/page";
 import { routes as publicDemoRoutes } from "../../src/demo/public";
 import { match } from "../../src/demo/router";
@@ -44,7 +44,7 @@ const demoCall = (method: string, path: string, body: Schema.Json = null): unkno
   });
 };
 
-const sampleFailure = (tag = "NotFound"): Failure => ({
+const sampleFailure = (tag: FailureTag = "NotFound"): Failure => ({
   tag,
   surface: "banner",
   text: { key: tag === "NotFound" ? "error.notFound" : "error.unknown" },

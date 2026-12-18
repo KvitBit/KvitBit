@@ -552,6 +552,12 @@ const initialAddressBook: typeof AddressBookState.Type = {
   outcome: null,
 };
 
+const ArchiveDialog = Schema.Union([
+  Schema.TaggedStruct("Closed", {}),
+  Schema.TaggedStruct("Confirming", { busy: Schema.Boolean }),
+]);
+const closedArchiveDialog: typeof ArchiveDialog.Type = { _tag: "Closed" };
+
 export const Model = Schema.Struct({
   conflict: Schema.optional(ReviewState),
   reviewEpoch: Schema.optionalKey(Schema.Int),
@@ -571,8 +577,7 @@ export const Model = Schema.Struct({
   relatedDocsPending: Schema.Array(PendingEdit),
   refreshingAres: Schema.Boolean,
   addressBook: AddressBookState,
-  confirmArchive: Schema.Boolean,
-  archiving: Schema.Boolean,
+  archiveDialog: ArchiveDialog,
 });
 export type Model = typeof Model.Type;
 
@@ -861,7 +866,7 @@ const buildEmailTextEntry = (subject: string, body: string) => {
 const buildOptionalEmailTexts = (ed: ContactEditor) => {
   const doc = buildEmailTextEntry(ed.emailDocSubject, ed.emailDocBody);
   const rem = buildEmailTextEntry(ed.emailRemSubject, ed.emailRemBody);
-  if (doc === undefined && rem === undefined) return undefined;
+  if (doc === undefined && rem === undefined) return;
   const lang = I18n.isLocale(ed.languageOverride) ? ed.languageOverride : I18n.DEFAULT_LOCALE;
   if (doc !== undefined && rem !== undefined) {
     return { emailTexts: { document: { [lang]: doc }, reminder: { [lang]: rem } } };
@@ -944,9 +949,9 @@ const contactFields = new Map([
 const contactField = (key: string) => `contact-${contactFields.get(key) ?? key}`;
 
 const reviewEditor = (ed: ContactEditor, candidate: Schema.Json) => {
-  if (!Schema.is(Schema.JsonObject)(candidate)) return undefined;
+  if (!Schema.is(Schema.JsonObject)(candidate)) return;
   const decoded = Option.getOrUndefined(Schema.decodeOption(ContactInput)(candidate));
-  if (decoded === undefined) return undefined;
+  if (decoded === undefined) return;
   const normalized = normalizeContact({
     ...decoded,
     id: ed.id,
@@ -965,7 +970,7 @@ const contactPayload = (ed: ContactEditor, candidate: Schema.Json) => {
     Str.trim(ed.name) === "" ||
     !(ed.isCustomer || ed.isSupplier)
   )
-    return undefined;
+    return;
   const before = encodeContact(buildContactPayload(start));
   const after = encodeContact(buildContactPayload(ed));
   return before !== undefined && after !== undefined
@@ -1249,8 +1254,7 @@ export const init: {
         relatedDocsPending: [],
         refreshingAres: false,
         addressBook: initialAddressBook,
-        confirmArchive: false,
-        archiving: false,
+        archiveDialog: closedArchiveDialog,
       },
       commands:
         wsId === undefined ? [] : [loadListCommand(wsId, Remote.seqOf(list), search, roleFilter)],
@@ -1273,8 +1277,7 @@ export const init: {
         relatedDocsPending: [],
         refreshingAres: false,
         addressBook: initialAddressBook,
-        confirmArchive: false,
-        archiving: false,
+        archiveDialog: closedArchiveDialog,
       },
     };
   }
@@ -1297,8 +1300,7 @@ export const init: {
       relatedDocsPending: [],
       refreshingAres: false,
       addressBook: initialAddressBook,
-      confirmArchive: false,
-      archiving: false,
+      archiveDialog: closedArchiveDialog,
     },
     commands:
       wsId === undefined
@@ -1830,28 +1832,28 @@ const contactArchiveHandlers = (
 ) =>
   ({
     RequestedArchive: () => ({
-      model: { ...model, confirmArchive: true },
+      model: { ...model, archiveDialog: { _tag: "Confirming", busy: false } },
     }),
 
     CancelledArchive: () => ({
-      model: { ...model, confirmArchive: false },
+      model: { ...model, archiveDialog: closedArchiveDialog },
     }),
 
     ConfirmedArchive: () => {
       if (route._tag !== "Contact" || wsId === undefined) return { model };
       return {
-        model: { ...model, archiving: true },
+        model: { ...model, archiveDialog: { _tag: "Confirming", busy: true } },
         commands: [archiveContactCommand(wsId, route.id)],
       };
     },
 
     ArchivedContact: () => ({
-      model: { ...model, archiving: false, confirmArchive: false },
+      model: { ...model, archiveDialog: closedArchiveDialog },
       outMessage: Intent_.navigate(href({ _tag: "Contacts", ws: route.ws, query: {} }), false),
     }),
 
     FailedArchive: ({ failure }) => ({
-      model: { ...model, archiving: false, confirmArchive: false },
+      model: { ...model, archiveDialog: closedArchiveDialog },
       outMessage: Intent_.toast(textOf(tr, failure.text), "error"),
     }),
   }) satisfies Partial<UpdateHandlers>;
@@ -3560,7 +3562,7 @@ const viewContactDetail = (
       </div>
       {viewContactDocuments(ctx, tr, route, docs, model.relatedDocsPending)}
       {viewContactExpenses(ctx, tr, route, expenses)}
-      {model.confirmArchive ? (
+      {model.archiveDialog._tag === "Confirming" ? (
         <Dialog
           id={"contact-archive-dialog"}
           title={tLocal(ctx.locale, "archiveTitle")}
@@ -3575,7 +3577,7 @@ const viewContactDetail = (
             <Button
               label={tr.t("common.action.archive")}
               variant={"danger"}
-              busy={model.archiving}
+              busy={model.archiveDialog.busy}
               onClick={send(Message.ConfirmedArchive())}
             />,
           ]}

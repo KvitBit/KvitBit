@@ -39,7 +39,7 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import * as fc from "fast-check";
 import ts from "typescript";
-import type { Failure } from "../../src/app/api";
+import type { Failure, FailureTag } from "../../src/app/api";
 import { Intent_ } from "../../src/app/intent";
 import type { Route } from "../../src/app/page";
 import {
@@ -419,7 +419,7 @@ const expectedScope = {
   More: "workspace",
 } satisfies Record<Route["_tag"], "public" | "account" | "workspace">;
 
-const mkFailure = (tag = "Offline"): Failure => ({
+const mkFailure = (tag: FailureTag = "Offline"): Failure => ({
   tag,
   surface: "banner",
   text: { key: "error.offline" },
@@ -627,7 +627,7 @@ describe("Remote<A> sequence-guard invariants", () => {
   type Op =
     | { readonly kind: "load" }
     | { readonly kind: "succeed"; readonly seqDelta: -2 | -1 | 0 | 1; readonly value: number }
-    | { readonly kind: "fail"; readonly seqDelta: -2 | -1 | 0 | 1; readonly msg: string };
+    | { readonly kind: "fail"; readonly seqDelta: -2 | -1 | 0 | 1; readonly msg: FailureTag };
 
   const arbOp: fc.Arbitrary<Op> = fc.oneof(
     fc.constant<Op>({ kind: "load" }),
@@ -639,7 +639,7 @@ describe("Remote<A> sequence-guard invariants", () => {
     fc.record({
       kind: fc.constant("fail" as const),
       seqDelta: fc.constantFrom(-2 as const, -1 as const, 0 as const, 1 as const),
-      msg: fc.constantFrom("timeout", "offline", "server"),
+      msg: fc.constantFrom("Timeout" as const, "Offline" as const, "Unexpected" as const),
     }),
   );
 

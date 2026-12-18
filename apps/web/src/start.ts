@@ -9,19 +9,20 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import { StartupConfig } from "./app/api";
 import { RunApi } from "./app/commands";
-import { loadLastWorkspace } from "./app/last-workspace";
 import { preloadRoutePage } from "./app/pages";
-import { loadBrowserPrefs, type Prefs } from "./app/prefs";
+import type { Prefs } from "./app/prefs";
 import { BrowserRoutes, routeFromPath } from "./app/routing";
 import { RunShell } from "./app/shell-commands";
-import { adoptThemeCss } from "./app/theme";
-import { utcDateAt } from "./app/utc-date";
+import { createThemeCssCache, type ThemeCssCache } from "./app/theme";
+import { pragueDateAt } from "./app/utc-date";
+import { ViewerPreferences } from "./app/viewer-preferences";
 import { LocalDemo, LocalLive, makeShellTransport, ShellTransportLive } from "./local";
 import { browserAnalytics, init, makeApp, Navigate } from "./main";
 import { mountFresh, readBootstrap } from "./runtime/boot";
 import { listenForRowActivation } from "./runtime/row-activation";
 import { registerUiSdk } from "./ui/sdk";
 import { cn } from "./ui/styles";
+import { makeToolLockRegistry } from "./webmcp/register";
 
 const state = readBootstrap(document);
 
@@ -29,33 +30,40 @@ const state = readBootstrap(document);
  * Prepares what hydration would otherwise build inside its own task: the server's theme
  * stylesheet, tailwind-merge's class map and the locale's currency formatter.
  */
-const prepareHydration = Effect.fn("prepareHydration")(function* (prefs: Prefs) {
+const prepareHydration = Effect.fn("prepareHydration")(function* (
+  prefs: Prefs,
+  themeCache: ThemeCssCache,
+) {
   const css = document.querySelector("#kb-theme-vars")?.textContent;
-  if (css !== undefined && css !== null && css !== "") adoptThemeCss(prefs, css);
+  if (css !== undefined && css !== null && css !== "") themeCache.adopt(prefs, css);
   cn("p-0", "p-1");
   yield* Effect.yieldNow;
   Format.moneyDisplay(prefs.locale, { amount: "0", currency: "CZK" });
 });
 
-const makeBrowserApp = Effect.fn(function* (router: Router.Router) {
+const makeBrowserApp = Effect.fn(function* (router: Router.Router, themeCache: ThemeCssCache) {
   const services = yield* Effect.context<LocalStore>();
   const fork = Effect.runForkWith(services);
   return makeApp({
-    run: Effect.runPromiseWith(services),
-    navigation: {
-      sequence: () => router.location().seq,
-      open: (path, expectedSequence) => {
-        // Let the tool return its result before a route change ends its registration.
-        Effect.sleep(1).pipe(
-          Effect.andThen(
-            router
-              .navigate(path)
-              .pipe(Effect.when(Effect.sync(() => router.location().seq === expectedSequence))),
-          ),
-          fork,
-        );
+    browser: {
+      run: Effect.runPromiseWith(services),
+      locks: makeToolLockRegistry(),
+      navigation: {
+        sequence: () => router.location().seq,
+        open: (path, expectedSequence) => {
+          // Let the tool return its result before a route change ends its registration.
+          Effect.sleep(1).pipe(
+            Effect.andThen(
+              router
+                .navigate(path)
+                .pipe(Effect.when(Effect.sync(() => router.location().seq === expectedSequence))),
+            ),
+            fork,
+          );
+        },
       },
     },
+    themeCache,
   });
 });
 
@@ -68,11 +76,12 @@ const hydrate = (
   { flags, state: saved }: Bootstrap,
   container: HTMLDivElement,
   pageLoaded: Fiber.Fiber<void>,
+  themeCache: ThemeCssCache,
 ) =>
   Layer.effectDiscard(
     Effect.gen(function* () {
       yield* Effect.yieldNow;
-      yield* prepareHydration(flags.prefs);
+      yield* prepareHydration(flags.prefs, themeCache);
       yield* Fiber.join(pageLoaded);
       yield* Effect.yieldNow;
       const root = yield* HtmlHydrate.hydrateEffect(App, flags, container, saved);
@@ -91,15 +100,16 @@ const mount = Effect.fn("mount")(function* (
 ) {
   yield* registerUiSdk;
   yield* Fiber.join(pageLoaded);
-  const prefs = yield* loadBrowserPrefs;
-  const lastWorkspace = yield* loadLastWorkspace;
+  const viewerPrefs = yield* ViewerPreferences;
+  const prefs = yield* viewerPrefs.loadPrefs;
+  const lastWorkspace = yield* viewerPrefs.loadLastWorkspace;
   const now = yield* Clock.currentTimeMillis;
   document.documentElement.lang = prefs.locale;
   return mountFresh(
     App,
     {
       path: router.location().url,
-      today: utcDateAt(now),
+      today: pragueDateAt(now),
       prefs,
       session: { _tag: "Unknown" },
       lastWorkspace,
@@ -112,12 +122,13 @@ const host = (pageLoaded: Fiber.Fiber<void>) =>
   Layer.unwrap(
     Effect.gen(function* () {
       const router = yield* Router.Router;
-      const App = yield* makeBrowserApp(router);
+      const themeCache = createThemeCssCache();
+      const App = yield* makeBrowserApp(router, themeCache);
       const container = document.querySelector<HTMLDivElement>("#root");
       if (container === null) return yield* Effect.die("Missing #root for the application");
       yield* listenForRowActivation(container);
       return Option.isSome(state)
-        ? hydrate(App, state.value, container, pageLoaded)
+        ? hydrate(App, state.value, container, pageLoaded, themeCache)
         : yield* mount(App, router, container, pageLoaded);
     }),
   );
@@ -140,7 +151,9 @@ const local = (import.meta.env.VITE_KVITBIT_DEMO === "1" ? LocalDemo : LocalLive
   Layer.provide(shellTransport),
 );
 const webServices = Effect.yieldNow.pipe(
-  Effect.as(StartupConfig.layer.pipe(Layer.provideMerge(local))),
+  Effect.as(
+    Layer.mergeAll(StartupConfig.layer, ViewerPreferences.layer).pipe(Layer.provideMerge(local)),
+  ),
   Layer.unwrap,
 );
 const layers = Layer.mergeAll(

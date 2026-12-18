@@ -13,9 +13,9 @@ import * as Option from "effect/Option";
 import * as EffectRecord from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-import { pickWorkspace } from "./last-workspace";
 import type { Route } from "./page";
 import type { SessionState } from "./session";
+import { pickWorkspace } from "./viewer-preferences";
 
 export const NOT_FOUND: Route = { _tag: "Error", kind: "not_found" };
 

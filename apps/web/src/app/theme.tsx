@@ -24,40 +24,81 @@ ${THEME_ROOT} {
 export const resolveChoice = (choice: ThemeChoice) =>
   choice._tag === "Preset" ? Theme.resolvePreset(choice.id) : Theme.resolveSeed(choice.hex);
 
-const cache = new Map<string, string>();
-
 const themeKey = (choice: ThemeChoice, style: Prefs["style"]) =>
   `${choice._tag === "Preset" ? choice.id : choice.hex}|${style}`;
 
-/** The full stylesheet for a theme choice and style (memoized: the view runs on every Message). */
-const themeCssImpl = (choice: ThemeChoice, style: Prefs["style"]): string => {
+const buildThemeCss = (choice: ThemeChoice, style: Prefs["style"]): string =>
+  Theme.themeStylesheet(resolveChoice(choice), style, THEME_ROOT) + googleButtonTokens;
+
+// Built-in presets are a closed finite set (6 presets × 2 styles = 12 deterministic stylesheets).
+const presetCss = new Map<string, string>();
+
+const presetThemeCss = (
+  choice: Extract<ThemeChoice, { readonly _tag: "Preset" }>,
+  style: Prefs["style"],
+) => {
   const key = themeKey(choice, style);
-  const hit = cache.get(key);
+  const hit = presetCss.get(key);
   if (hit !== undefined) return hit;
-  const css = Theme.themeStylesheet(resolveChoice(choice), style, THEME_ROOT) + googleButtonTokens;
-  if (cache.size > 32) cache.clear();
-  cache.set(key, css);
+  const css = buildThemeCss(choice, style);
+  presetCss.set(key, css);
   return css;
 };
 
-/**
- * Seeds the memo with the stylesheet the server rendered for `prefs`, so hydration reuses it
- * instead of resolving every tonal scheme again on the main thread.
- */
-const adoptThemeCssImpl = (prefs: Prefs, css: string): void => {
-  cache.set(themeKey(prefs.theme, prefs.style), css);
+/** Bounded per-session/per-request LRU cache for resolved and hydration-adopted theme CSS. */
+export interface ThemeCssCache {
+  readonly get: (choice: ThemeChoice, style: Prefs["style"]) => string;
+  readonly adopt: (prefs: Prefs, css: string) => void;
+}
+
+const DEFAULT_THEME_CACHE_CAPACITY = 32;
+
+export const createThemeCssCache = (maxEntries = DEFAULT_THEME_CACHE_CAPACITY): ThemeCssCache => {
+  const capacity = Math.max(1, Math.floor(maxEntries));
+  const entries = new Map<string, string>();
+
+  const remember = (key: string, css: string): string => {
+    entries.delete(key);
+    entries.set(key, css);
+    while (entries.size > capacity) {
+      const oldest = entries.keys().next().value;
+      if (oldest === undefined) break;
+      entries.delete(oldest);
+    }
+    return css;
+  };
+
+  return {
+    get: (choice, style) => {
+      const key = themeKey(choice, style);
+      const hit = entries.get(key);
+      if (hit !== undefined) return remember(key, hit);
+      if (choice._tag === "Preset") return presetThemeCss(choice, style);
+      return remember(key, buildThemeCss(choice, style));
+    },
+    adopt: (prefs, css) => {
+      remember(themeKey(prefs.theme, prefs.style), css);
+    },
+  };
 };
 
-export const adoptThemeCss: {
-  (css: string): (prefs: Prefs) => void;
-  (prefs: Prefs, css: string): void;
-} = Fn.dual(2, adoptThemeCssImpl);
+/** The full stylesheet for a theme choice and style (reuses the fixed built-in preset table). */
+const themeCssImpl = (choice: ThemeChoice, style: Prefs["style"]): string =>
+  choice._tag === "Preset" ? presetThemeCss(choice, style) : buildThemeCss(choice, style);
 
 export const themeCss: {
   (style: Prefs["style"]): (choice: ThemeChoice) => string;
   (choice: ThemeChoice, style: Prefs["style"]): string;
 } = Fn.dual(2, themeCssImpl);
 
-export const ThemeStyle = ({ prefs }: { readonly prefs: Prefs }): Markup => (
-  <style id="kb-theme-vars">{themeCss(prefs.theme, prefs.style)}</style>
+export const ThemeStyle = ({
+  prefs,
+  cache,
+}: {
+  readonly prefs: Prefs;
+  readonly cache?: ThemeCssCache | undefined;
+}): Markup => (
+  <style id="kb-theme-vars">
+    {cache === undefined ? themeCss(prefs.theme, prefs.style) : cache.get(prefs.theme, prefs.style)}
+  </style>
 );

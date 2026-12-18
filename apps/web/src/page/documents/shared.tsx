@@ -31,6 +31,7 @@ import {
   VatTreatment,
   WorkspaceId,
 } from "@kvitbit/domain";
+import { addDays, pragueDate } from "@kvitbit/domain/engines";
 import type { Action } from "@kvitbit/effect-ui-jsx/runtime";
 import { Api, Format, I18n, type ViewModels } from "@kvitbit/ui-port";
 import type {
@@ -310,20 +311,13 @@ export const readWorkspaceInfo = Fn.flow(decodeWorkspaceInfo, Option.getOrUndefi
 
 // --- Dates & Decimals ----------------------------------------------------------------------------
 
-const prague = DateTime.zoneMakeNamedUnsafe("Europe/Prague");
-
 export const todayPrague = (): IsoDate =>
-  IsoDate.make(
-    DateTime.formatIsoDate(DateTime.makeZonedUnsafe(DateTime.nowUnsafe(), { timeZone: prague })),
-  );
-
-const addDaysIsoImpl = (iso: IsoDate, days: number): IsoDate =>
-  DateTime.makeUnsafe(iso).pipe(DateTime.add({ days }), DateTime.formatIsoDateUtc, IsoDate.make);
+  DateTime.nowUnsafe().pipe(DateTime.toEpochMillis, pragueDate);
 
 export const addDaysIso: {
   (days: number): (iso: IsoDate) => IsoDate;
   (iso: IsoDate, days: number): IsoDate;
-} = Fn.dual(2, addDaysIsoImpl);
+} = addDays;
 
 export const yearPeriodOf = (today: IsoDate): { readonly from: IsoDate; readonly to: IsoDate } => {
   const year = Str.slice(0, 4)(today);

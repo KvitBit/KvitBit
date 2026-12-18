@@ -14,6 +14,7 @@ import {
   DocumentKind,
   Locale as DomainLocale,
   ISO_CURRENCY_OPTIONS,
+  IsoDate,
   IssuingEntityPatch,
   isIsoCurrencyCode,
   type NumberingSeriesView,
@@ -23,6 +24,7 @@ import {
   WorkspaceSlug,
   WorkspaceView,
 } from "@kvitbit/domain";
+import { Numbering } from "@kvitbit/domain/engines";
 import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
 import { Api, Format, I18n } from "@kvitbit/ui-port";
 import { type KeyValueShape, LocalStore, type LocalStoreShape } from "@kvitbit/ui-port/local";
@@ -763,79 +765,29 @@ const clampStep = (n: number | undefined): number => {
   return Math.max(1, Math.min(5, Math.trunc(n)));
 };
 
-const alphaRuns = /([A-Za-z]+)/;
-const numberingRun = /^[YMN]+$/;
-const numberingTokens = /(YYYY|YY|MM|N+)/;
-const numericCounter = /^N+$/;
 const wholeNumberText = /^\d+$/;
-const alphaWords = /[A-Za-z]+/g;
-const numberingChunks = /Y+|M+|N+/g;
-const containsAsciiControl = (value: string): boolean => {
-  for (const character of value) {
-    if (character < " " || character === "\u007f") return true;
-  }
-  return false;
-};
-const formatPatternSample = (pattern: string, counter: number, date: string): string => {
-  const year = Str.slice(0, 4)(date);
-  const month = Str.slice(5, 7)(date);
-  return Arr.join(
-    Arr.map(Str.split(pattern, alphaRuns), (word, index) =>
-      index % 2 === 0 || !numberingRun.test(word)
-        ? word
-        : Arr.join(
-            Arr.map(Str.split(word, numberingTokens), (token, tokenIndex) => {
-              if (tokenIndex % 2 === 0) return token;
-              if (token === "YYYY") return year;
-              if (token === "YY") return Str.slice(-2)(year);
-              return token === "MM" ? month : Str.padStart(token.length, "0")(String(counter));
-            }),
-            "",
-          ),
-    ),
-    "",
-  );
-};
+const SAMPLE_DATE = IsoDate.make("2026-01-01");
 
 type SeriesValidationIssue = "start" | "pattern" | "tooLong" | null;
 
-const validStartNumber = (start: string): boolean => {
-  const counter = Number(start);
-  return (
-    wholeNumberText.test(start) &&
-    Number.isSafeInteger(counter) &&
-    counter >= 1 &&
-    counter <= 2_147_483_646
-  );
+const validStartNumber = (start: string): boolean =>
+  wholeNumberText.test(start) && Result.isSuccess(Numbering.checkNextCounter(1, Number(start)));
+
+const patternReason = (pattern: string): string | undefined => {
+  const parsed = Numbering.parsePattern(pattern);
+  return Result.isFailure(parsed) ? parsed.failure.issues[0]?.params?.["reason"] : undefined;
 };
 
 const validPatternSyntax = (pattern: string): boolean => {
-  const words: ReadonlyArray<string> = Option.getOrNull(Str.match(alphaWords)(pattern)) ?? [];
-  const matchingWords = Arr.filter(words, (word) => numberingRun.test(word));
-  const runs = Arr.flatMap(
-    matchingWords,
-    (word) => Option.getOrNull(Str.match(numberingChunks)(word)) ?? [],
-  );
-  if (Arr.filter(runs, (run) => numericCounter.test(run)).length !== 1) return false;
-  if (Arr.some(runs, (run) => Str.startsWith("Y")(run) && run !== "YY" && run !== "YYYY"))
-    return false;
-  if (
-    Arr.some(
-      runs,
-      (run) =>
-        Str.startsWith("M")(run) &&
-        (run !== "MM" || !Arr.some(runs, (other) => Str.startsWith("Y")(other))),
-    )
-  )
-    return false;
-  return !containsAsciiControl(pattern);
+  const reason = patternReason(pattern);
+  return reason === undefined || reason === "too_long";
 };
 
 const seriesValidationIssue = (pattern: string, start: string): SeriesValidationIssue => {
   if (!validStartNumber(start)) return "start";
-  if (!validPatternSyntax(pattern)) return "pattern";
-  if (formatPatternSample(pattern, Number(start), "2026-01-01").length > 20) return "tooLong";
-  return null;
+  const previewed = Numbering.preview(pattern, Number(start), SAMPLE_DATE, 1);
+  if (Result.isSuccess(previewed)) return null;
+  return previewed.failure.issues[0]?.params?.["reason"] === "too_long" ? "tooLong" : "pattern";
 };
 
 const validSeries = (pattern: string, start: string): boolean =>
@@ -1834,13 +1786,16 @@ const seriesPreviewContent = (
       </span>,
     ];
   }
+  const parsed = Numbering.parsePattern(pattern);
+  if (Result.isFailure(parsed)) return [];
   const counter = Number(start);
+  const date = IsoDate.make(ctx.today);
   return [
     <span class={cn("max-w-full truncate font-medium text-on-surface", ui.mono)}>
-      {formatPatternSample(pattern, counter, ctx.today)}
+      {Numbering.format(parsed.success, date, counter)}
     </span>,
     <span class={cn("max-w-full truncate", ui.small, ui.mono, ui.muted)}>
-      {formatPatternSample(pattern, counter + 1, ctx.today)}
+      {Numbering.format(parsed.success, date, counter + 1)}
     </span>,
   ];
 };
@@ -1924,12 +1879,21 @@ const numberingStep = (
   );
 };
 
-const previewStep = (model: Model, ctx: PageContext, t: ReturnType<typeof translator>) => {
-  const sampleNumber = formatPatternSample(
-    model.invoicePattern || "YYYY-NNNN",
+const sampleInvoiceNumber = (model: Model, today: string): string => {
+  const trimmedPattern = Str.trim(model.invoicePattern);
+  const pattern = trimmedPattern === "" ? "YYYY-NNNN" : trimmedPattern;
+  const previewNumber = Numbering.preview(
+    pattern,
     Number(model.invoiceStart) || 1,
-    ctx.today,
+    IsoDate.make(today),
+    1,
   );
+  if (Result.isSuccess(previewNumber)) return previewNumber.success[0] ?? "2026-0001";
+  return trimmedPattern === "" ? "2026-0001" : trimmedPattern;
+};
+
+const previewStep = (model: Model, ctx: PageContext, t: ReturnType<typeof translator>) => {
+  const sampleNumber = sampleInvoiceNumber(model, ctx.today);
   const hasIban = model.iban !== "";
   const isVat = model.taxRegime === "vat_payer";
   const net = Format.moneyDisplay(ctx.locale, {

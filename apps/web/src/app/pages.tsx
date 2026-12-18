@@ -2,13 +2,13 @@
 import { Component } from "@effect/ui";
 import type { Html } from "@effect/ui/html";
 import type { Action } from "@kvitbit/effect-ui-jsx/runtime";
-import type { LocalStore } from "@kvitbit/ui-port/local";
 import { instanceKey as documentsInstanceKey } from "../page/documents/instance-key";
 import { instanceKey as expenseInstanceKey } from "../page/records/expense-instance-key";
 import { instanceKey as settingsInstanceKey } from "../page/settings/instance-key";
 import type { Markup } from "../ui/html";
 import { PageHeader } from "../ui/kit";
 import { buttonVariants } from "../ui/styles";
+import type { PageServices } from "./api";
 import type { RunApi } from "./commands";
 import { copy } from "./i18n";
 import type { Intent } from "./intent";
@@ -18,7 +18,7 @@ import { RouteSkeleton } from "./route-skeleton";
 // Each page loads with its own chunk on first render (SSR waits for it); the client preloads the
 // current route's page before hydrating so the server's nodes are adopted, not replaced.
 // Settings and Account subscribe to their outbox through LocalStore (ADR-0014).
-type PageRequirements = RunApi | LocalStore;
+type PageRequirements = RunApi | PageServices;
 type RoutePageComponent = Component.Lazy<PageContext, Intent, PageRequirements>;
 
 const LandingPage: RoutePageComponent = Component.lazy("Landing", () =>
@@ -91,16 +91,17 @@ const DashboardPage: RoutePageComponent = Component.lazy("Dashboard", () =>
 );
 const DocumentsPage: RoutePageComponent = Component.lazy("Documents", () =>
   import("../page/documents/documents").then(
-    ({ Route, Model, Message, init, update, view, title, subscriptions, cacheSubscriptions }) =>
+    ({ Route, Model, Message, init, update, onRouteChange, view, title, cacheSubscriptions }) =>
       definePage("Documents", {
         Route,
         Model,
         Message,
         init,
         update,
+        onRouteChange,
         view,
         title,
-        subscriptions: (ctx) => [...subscriptions(ctx), ...cacheSubscriptions(ctx)],
+        subscriptions: cacheSubscriptions,
       }),
   ),
 );
@@ -157,8 +158,18 @@ const PriceListPage: RoutePageComponent = Component.lazy("PriceList", () =>
 );
 const ExpensesPage: RoutePageComponent = Component.lazy("Expenses", () =>
   import("../page/records/expenses").then(
-    ({ Route, Model, Message, init, update, subscriptions, view, title }) =>
-      definePage("Expenses", { Route, Model, Message, init, update, subscriptions, view, title }),
+    ({ Route, Model, Message, init, update, onRouteChange, subscriptions, view, title }) =>
+      definePage("Expenses", {
+        Route,
+        Model,
+        Message,
+        init,
+        update,
+        onRouteChange,
+        subscriptions,
+        view,
+        title,
+      }),
   ),
 );
 const BankMovementsPage: RoutePageComponent = Component.lazy("BankMovements", () =>
@@ -181,8 +192,18 @@ export const loadReportsPage = () =>
 const ReportsPage: RoutePageComponent = Component.lazy("Reports", loadReportsPage);
 const SettingsPage: RoutePageComponent = Component.lazy("Settings", () =>
   import("../page/settings/settings").then(
-    ({ Route, Model, Message, init, update, view, title, subscriptions }) =>
-      definePage("Settings", { Route, Model, Message, init, update, view, title, subscriptions }),
+    ({ Route, Model, Message, init, update, onRouteChange, view, title, subscriptions }) =>
+      definePage("Settings", {
+        Route,
+        Model,
+        Message,
+        init,
+        update,
+        onRouteChange,
+        view,
+        title,
+        subscriptions,
+      }),
   ),
 );
 const AccountPage: RoutePageComponent = Component.lazy("Account", () =>

@@ -5,12 +5,13 @@
  */
 
 import { WorkspaceSummary } from "@kvitbit/domain";
+import type { LocalStore } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { authFetch, Failure, type PageServices, request } from "./api";
+import { authFetch, Failure, request } from "./api";
 
 const SessionUser = Schema.Struct({
   id: Schema.String,
@@ -71,13 +72,13 @@ const toUser = (json: Schema.Json): Lookup =>
   });
 
 /** Better Auth `get-session`, then the caller's workspaces. Never fails. */
-export const fetchSession: Effect.Effect<SessionState, never, PageServices> = authFetch(
+export const fetchSession: Effect.Effect<SessionState, never, LocalStore> = authFetch(
   "/get-session",
   {},
   toUser,
   (failure): Lookup => ({ _tag: "Failed", failure }),
 ).pipe(
-  Effect.andThen((lookup): Effect.Effect<SessionState, never, PageServices> => {
+  Effect.andThen((lookup): Effect.Effect<SessionState, never, LocalStore> => {
     switch (lookup._tag) {
       case "None":
         return Effect.succeed({ _tag: "Anonymous" });

@@ -7,7 +7,6 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { RunApi } from "./app/commands";
 import type { InitialPageData } from "./app/initial-data";
-import { LAST_WORKSPACE_COOKIE } from "./app/last-workspace";
 import {
   defaultPrefs,
   type Locale,
@@ -20,10 +19,9 @@ import { BootstrapJson } from "./app/root";
 import { BrowserRoutes } from "./app/routing";
 import type { SessionState } from "./app/session";
 import { RunShell } from "./app/shell-commands";
+import { LAST_WORKSPACE_COOKIE, ViewerPreferences } from "./app/viewer-preferences";
 import { LocalServer, ShellTransportLive } from "./local";
 import { type Flags, makeApp, Navigate } from "./main";
-
-const App = makeApp();
 
 export interface SsrRenderInput {
   readonly path: string;
@@ -77,13 +75,16 @@ export const renderSsrEffect = Effect.fn("renderSsr")(function* (input: SsrRende
   const router = Router.static({ routes: BrowserRoutes, url: input.path });
   // SSR reads through: no IndexedDB, no outbox, no Web Locks.
   const local = LocalServer.pipe(Layer.provide(ShellTransportLive));
+  const viewerPrefs = ViewerPreferences.layer.pipe(Layer.provideMerge(local));
   const layers = Layer.mergeAll(
     RunApi.fromClient,
     RunShell.fromServices,
     Navigate.layer.pipe(Layer.provideMerge(router)),
-  ).pipe(Layer.provideMerge(local));
+  ).pipe(Layer.provideMerge(viewerPrefs));
+  // Per-request app instance so scoped theme CSS caches never leak across SSR requests.
+  const app = makeApp();
   // @effect-diagnostics-next-line strictEffectProvide:off -- SSR application entry point
-  const rendered = yield* HtmlServer.renderToHtml(App, flags).pipe(Effect.provide(layers));
+  const rendered = yield* HtmlServer.renderToHtml(app, flags).pipe(Effect.provide(layers));
   const hydration = yield* Effect.orDie(encodeBootstrap({ flags, state: rendered.state }));
   return {
     html: rendered.html,

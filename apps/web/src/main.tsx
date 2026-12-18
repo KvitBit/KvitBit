@@ -13,7 +13,6 @@ import { createPageviewTracker } from "./app/analytics";
 import { invalidateSessionCache, StartupConfig } from "./app/api";
 import { apiCommand, type RunApi } from "./app/commands";
 import type { Intent, PendingNavigation } from "./app/intent";
-import { persistLastWorkspace } from "./app/last-workspace";
 import {
   initialNotifications,
   isNotificationMessage,
@@ -32,7 +31,7 @@ import {
   type PaletteReturn,
   updatePalette,
 } from "./app/palette/update";
-import { type Prefs, persistPrefs } from "./app/prefs";
+import type { Prefs } from "./app/prefs";
 import { Flags, Message, Model, type Toast } from "./app/root";
 import {
   BrowserRoutes,
@@ -44,7 +43,7 @@ import {
 } from "./app/routing";
 import { fetchSession, workspaceBySlug } from "./app/session";
 import { Shell } from "./app/shell";
-import type { RunShell } from "./app/shell-commands";
+import { type RunShell, shellCommand } from "./app/shell-commands";
 import {
   accountDeletedCommand,
   activationFor,
@@ -58,10 +57,13 @@ import {
   syncWorkspaceCommand,
   updateSync,
 } from "./app/sync";
+import { createThemeCssCache, type ThemeCssCache } from "./app/theme";
 import { browserDates } from "./app/utc-date";
+import { ViewerPreferences } from "./app/viewer-preferences";
 import { feedbackSubscription } from "./runtime/feedback-subscription";
 
 import type { BrowserTools } from "./webmcp/context";
+import { makeToolLockRegistry } from "./webmcp/register";
 import { webMcpSubscriptions } from "./webmcp/subscription";
 
 export { Flags, Message, Model } from "./app/root";
@@ -155,9 +157,11 @@ const rememberWorkspace = (model: Model): UpdateReturn => {
     model: { ...model, lastWorkspace: route.ws },
     commands: [
       Schema.Undefined.pipe(
-        apiCommand<undefined>(
+        shellCommand<undefined>(
           "PersistLastWorkspace",
-          Effect.as(persistLastWorkspace(route.ws), undefined),
+          Effect.flatMap(ViewerPreferences, (vp) =>
+            Effect.as(vp.saveLastWorkspace(route.ws), undefined),
+          ),
         ),
         Command.asNoop,
       ),
@@ -214,7 +218,10 @@ const setPrefs = (model: Model, prefs: Prefs): UpdateReturn => ({
   model: { ...model, prefs },
   commands: [
     Schema.Undefined.pipe(
-      apiCommand<undefined>("PersistPrefs", Effect.as(persistPrefs(prefs), undefined)),
+      shellCommand<undefined>(
+        "PersistPrefs",
+        Effect.flatMap(ViewerPreferences, (vp) => Effect.as(vp.savePrefs(prefs), undefined)),
+      ),
       Command.asNoop,
     ),
   ],
@@ -307,7 +314,7 @@ const applyIntent = (model: Model, intent: Intent): UpdateReturn => {
       return setPrefs(model, intent.prefs);
     case "ReloadSession":
       return reloadSession(model, intent.destination ?? model.pendingNav);
-    case "SignedOut": {
+    case "AccountDeleted": {
       // Only account deletion emits this intent; its local data must not outlive it.
       const out = signedOut(model);
       return { model: out.model, commands: [...(out.commands ?? []), accountDeletedCommand] };
@@ -458,13 +465,19 @@ export const update: {
   (model: Model, message: Message): UpdateReturn;
 } = Fn.dual(2, updateImpl);
 const changedDate = Subscription.make(
-  "utc-date",
+  "prague-date",
   browserDates.pipe(Stream.map((today) => Message.ChangedDate({ today }))),
 );
 
-export const makeApp = (browserTools?: BrowserTools) => {
+export const makeApp = (options?: {
+  readonly browser?: BrowserTools;
+  readonly themeCache?: ThemeCssCache;
+}) => {
   const owner = Symbol("App");
   const send = createSend<Message>(owner);
+  const browserTools = options?.browser;
+  const toolLocks = browserTools?.locks ?? makeToolLockRegistry();
+  const cssCache = options?.themeCache ?? createThemeCssCache();
   return Html.component({
     name: "Kvitbit",
     props: Flags,
@@ -493,9 +506,13 @@ export const makeApp = (browserTools?: BrowserTools) => {
       ...feedbackSubscription(model),
       ...notificationsSubscription(model),
       ...syncSubscription(model),
-      ...webMcpSubscriptions({ browser: browserTools, page: contextOf(model) }),
+      ...webMcpSubscriptions({ browser: browserTools, locks: toolLocks, page: contextOf(model) }),
     ],
-    view: (h, model) => renderActions(h, Shell({ handle: h, model, ctx: contextOf(model), send })),
+    view: (h, model) =>
+      renderActions(
+        h,
+        Shell({ handle: h, model, ctx: contextOf(model), send, themeCache: cssCache }),
+      ),
     head: ({ model }) => [Head.title("Kvitbit"), HtmlHead.lang(model.prefs.locale)],
   });
 };

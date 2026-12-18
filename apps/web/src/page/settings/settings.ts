@@ -60,7 +60,7 @@ import { apiCommand as cmd } from "../../app/commands";
 import { translator } from "../../app/i18n";
 import { Intent_ } from "../../app/intent";
 import { localCacheChanges } from "../../app/local-cache-subscription";
-import type { MessageHandlers, PageContext, PageReturn } from "../../app/page";
+import type { MessageHandlers, PageContext, PageReturn, RouteChange } from "../../app/page";
 import { type PendingEdit, pendingEdits, pendingLabels } from "../../app/pending";
 import * as Remote from "../../app/remote";
 import { reportExportKey, startReportExport } from "../../app/report-export";
@@ -989,8 +989,7 @@ const initialSettingsForms = (ctx: PageContext) =>
       inviteEmail: "",
       inviteRole: "member",
       inviting: false,
-      removingUserId: null,
-      confirmLeave: false,
+      dialog: { _tag: "Closed" },
     },
     apiKeysForm: {
       creating: false,
@@ -1010,8 +1009,7 @@ const initialSettingsForms = (ctx: PageContext) =>
     dangerForm: {
       exporting: false,
       transferToUserId: "",
-      confirmTransfer: false,
-      transferring: false,
+      transferDialog: { _tag: "Closed" },
       closeConfirmName: "",
       closing: false,
     },
@@ -1038,25 +1036,21 @@ const initialSettingsForms = (ctx: PageContext) =>
 
 export { instanceKey } from "./instance-key";
 
+export const onRouteChange = (route: Route): RouteChange<Message> | null =>
+  route._tag === "Settings"
+    ? { key: route.section, message: Message.OpenedSection({ section: route.section }) }
+    : null;
+
 export const subscriptions = (ctx: PageContext) => {
   const { route, workspace } = ctx;
-  const sectionReads =
-    route._tag === "Settings"
-      ? [
-          Subscription.make("settings-section", route.section, (section) =>
-            Stream.make(Message.OpenedSection({ section })),
-          ),
-        ]
-      : [];
   if (
     route._tag !== "Settings" ||
     workspace === null ||
     (route.section !== "team" && route.section !== "notifications")
   ) {
-    return sectionReads;
+    return [];
   }
   return [
-    ...sectionReads,
     Subscription.make("settings-view-cache", workspace.id, (workspaceId) =>
       Stream.map(localCacheChanges(workspaceId, CachedCollection.literals), () =>
         Message.ClickedRetry(),
@@ -1118,12 +1112,25 @@ const startSettingsLoad =
 
 const closeSectionDialogs = (model: Model) => ({
   bankForm: { ...model.bankForm, removingId: null },
-  bankMailFeedPanel: { ...model.bankMailFeedPanel, confirmRotate: false },
-  teamForm: { ...model.teamForm, removingUserId: null, confirmLeave: false },
+  bankMailFeedPanel: {
+    ...model.bankMailFeedPanel,
+    rotateDialog:
+      model.bankMailFeedPanel.rotateDialog._tag === "Confirming"
+        ? ({ _tag: "Closed" } as const)
+        : model.bankMailFeedPanel.rotateDialog,
+  },
+  teamForm: { ...model.teamForm, dialog: { _tag: "Closed" } as const },
   apiKeysForm: { ...model.apiKeysForm, revokingId: null },
   connectedAppsForm: { revokingGrantId: null },
   webhooksForm: { ...model.webhooksForm, deletingId: null },
-  dangerForm: { ...model.dangerForm, confirmTransfer: false, closeConfirmName: "" },
+  dangerForm: {
+    ...model.dangerForm,
+    transferDialog:
+      model.dangerForm.transferDialog._tag === "Confirming"
+        ? ({ _tag: "Closed" } as const)
+        : model.dangerForm.transferDialog,
+    closeConfirmName: "",
+  },
   addressBookEditor: {
     ...model.addressBookEditor,
     confirming: false,
@@ -1172,7 +1179,7 @@ type UpdateHandlers = MessageHandlers<Message, PageReturn<Model, Message>>;
 const failedRead = <A>(remote: Remote.Remote<A>, seq: number, failure: Failure) => {
   const next = Remote.fail(remote, seq, failure);
   if (next === remote || remote._tag !== "Refreshing") return next;
-  if (["Forbidden", "NotFound", "Unauthorized"].includes(failure.tag)) {
+  if (failure.tag === "Forbidden" || failure.tag === "NotFound" || failure.tag === "Unauthorized") {
     return { _tag: "Failed", seq, failure } as const;
   }
   return { _tag: "Loaded", seq, data: remote.data } as const;
@@ -1308,7 +1315,15 @@ const failedFormStates = (model: Model) => ({
   remindersForm: { ...model.remindersForm, saving: false },
   teamForm: { ...model.teamForm, inviting: false },
   apiKeysForm: { ...model.apiKeysForm, saving: false },
-  dangerForm: { ...model.dangerForm, exporting: false, transferring: false, closing: false },
+  dangerForm: {
+    ...model.dangerForm,
+    exporting: false,
+    transferDialog:
+      model.dangerForm.transferDialog._tag === "Submitting"
+        ? ({ _tag: "Closed" } as const)
+        : model.dangerForm.transferDialog,
+    closing: false,
+  },
 });
 
 const failAction = (
@@ -2466,16 +2481,20 @@ const teamMembershipHandlers = (model: Model, ctx: PageContext, wsId: WorkspaceI
       };
     },
     ClickedAskRemoveMember: ({ userId }) => ({
-      model: { ...model, teamForm: { ...model.teamForm, removingUserId: userId } },
+      model: {
+        ...model,
+        teamForm: { ...model.teamForm, dialog: { _tag: "ConfirmRemoveMember", userId } },
+      },
     }),
     ClickedCancelRemoveMember: () => ({
-      model: { ...model, teamForm: { ...model.teamForm, removingUserId: null } },
+      model: { ...model, teamForm: { ...model.teamForm, dialog: { _tag: "Closed" } } },
     }),
     ClickedConfirmRemoveMember: () => {
-      if (wsId === undefined || model.teamForm.removingUserId === null) return { model };
+      if (wsId === undefined || model.teamForm.dialog._tag !== "ConfirmRemoveMember")
+        return { model };
       return {
         model: { ...model, actionFailure: null },
-        commands: [cmdRemoveMember(wsId, model.teamForm.removingUserId)],
+        commands: [cmdRemoveMember(wsId, model.teamForm.dialog.userId)],
       };
     },
     RemovedMember: ({ userId }) => {
@@ -2488,23 +2507,23 @@ const teamMembershipHandlers = (model: Model, ctx: PageContext, wsId: WorkspaceI
             seq: Remote.seqOf(model.members) + 1,
             data: Arr.filter(existing, (m) => m.userId !== userId),
           },
-          teamForm: { ...model.teamForm, removingUserId: null },
+          teamForm: { ...model.teamForm, dialog: { _tag: "Closed" } },
         },
         outMessage: Intent_.toast(sCopy(ctx.locale, "team.memberRemoved")),
       };
     },
     ClickedAskLeave: () => ({
-      model: { ...model, teamForm: { ...model.teamForm, confirmLeave: true } },
+      model: { ...model, teamForm: { ...model.teamForm, dialog: { _tag: "ConfirmLeave" } } },
     }),
     ClickedCancelLeave: () => ({
-      model: { ...model, teamForm: { ...model.teamForm, confirmLeave: false } },
+      model: { ...model, teamForm: { ...model.teamForm, dialog: { _tag: "Closed" } } },
     }),
     ClickedConfirmLeave: () => {
       if (wsId === undefined) return { model };
       return {
         model: {
           ...model,
-          teamForm: { ...model.teamForm, confirmLeave: false },
+          teamForm: { ...model.teamForm, dialog: { _tag: "Closed" } },
           actionFailure: null,
         },
         commands: [cmdLeaveWorkspace(wsId)],
@@ -2797,17 +2816,20 @@ const dangerZoneHandlers = (model: Model, ctx: PageContext, wsId: WorkspaceId | 
       model: { ...model, dangerForm: { ...model.dangerForm, transferToUserId: userId } },
     }),
     ClickedAskTransfer: () => ({
-      model: { ...model, dangerForm: { ...model.dangerForm, confirmTransfer: true } },
+      model: {
+        ...model,
+        dangerForm: { ...model.dangerForm, transferDialog: { _tag: "Confirming" } },
+      },
     }),
     ClickedCancelTransfer: () => ({
-      model: { ...model, dangerForm: { ...model.dangerForm, confirmTransfer: false } },
+      model: { ...model, dangerForm: { ...model.dangerForm, transferDialog: { _tag: "Closed" } } },
     }),
     ClickedConfirmTransfer: () => {
       if (wsId === undefined || model.dangerForm.transferToUserId === "") return { model };
       return {
         model: {
           ...model,
-          dangerForm: { ...model.dangerForm, confirmTransfer: false, transferring: true },
+          dangerForm: { ...model.dangerForm, transferDialog: { _tag: "Submitting" } },
           actionFailure: null,
         },
         commands: [cmdTransferOwnership(wsId, UserId.make(model.dangerForm.transferToUserId))],
@@ -2816,7 +2838,11 @@ const dangerZoneHandlers = (model: Model, ctx: PageContext, wsId: WorkspaceId | 
     TransferredOwnership: () => ({
       model: {
         ...model,
-        dangerForm: { ...model.dangerForm, transferring: false, transferToUserId: "" },
+        dangerForm: {
+          ...model.dangerForm,
+          transferDialog: { _tag: "Closed" },
+          transferToUserId: "",
+        },
       },
       outMessage: Intent_.reloadSession(),
     }),

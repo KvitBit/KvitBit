@@ -674,13 +674,17 @@ describe("Account & Security page (Screen 22)", () => {
       let model = Account.update(init.model, listed, ctx).model;
       const ask = Account.Message.ClickedAskRemovePasskey({ id: "key-1" });
       const confirm = Account.Message.ClickedConfirmRemovePasskey();
-      expect(Account.update(model, ask, ctx).model.security.removingId).toBeNull();
+      expect(Account.update(model, ask, ctx).model.security.removePasskey).toEqual({
+        _tag: "Closed",
+      });
       expect(model.security.passkeys).toMatchObject({ data: [{ id: "key-1", name: "Passkey" }] });
 
       const passwordless = await runCommand(init.commands, "LoadAccounts");
       model = Account.update(model, passwordless, ctx).model;
       expect(model.security.hasPassword).toMatchObject({ _tag: "Loaded", data: false });
-      expect(Account.update(model, ask, ctx).model.security.removingId).toBeNull();
+      expect(Account.update(model, ask, ctx).model.security.removePasskey).toEqual({
+        _tag: "Closed",
+      });
       const rendered = await renderText((send) => Account.view(model, ctx, send));
       expect(rendered).toMatch(disabledRemoveButtonPattern);
 
@@ -696,13 +700,19 @@ describe("Account & Security page (Screen 22)", () => {
         await runCommand(loadGoogle.commands, "LoadPasskeys"),
         ctx,
       ).model;
-      expect(Account.update(model, ask, ctx).model.security.removingId).toBeNull();
+      expect(Account.update(model, ask, ctx).model.security.removePasskey).toEqual({
+        _tag: "Closed",
+      });
       const googleEnabled = Account.update(
         model,
         Account.Message.GotOAuthConfig({ providers: ["google"], callbackError: null }),
         ctx,
       ).model;
-      expect(Account.update(googleEnabled, ask, ctx).model.security.removingId).toBe("key-1");
+      expect(Account.update(googleEnabled, ask, ctx).model.security.removePasskey).toEqual({
+        _tag: "Confirming",
+        id: "key-1",
+        busy: false,
+      });
 
       accounts = [{ providerId: "credential" }];
       const retry = Account.update(model, Account.Message.ClickedRetry(), ctx);
@@ -712,10 +722,14 @@ describe("Account & Security page (Screen 22)", () => {
       expect(model.security.hasPassword).toMatchObject({ _tag: "Loaded", data: true });
       expect(
         Account.update(model, Account.Message.ClickedAskRemovePasskey({ id: "missing" }), ctx).model
-          .security.removingId,
-      ).toBeNull();
+          .security.removePasskey,
+      ).toEqual({ _tag: "Closed" });
       const dialog = Account.update(model, ask, ctx).model;
-      expect(dialog.security.removingId).toBe("key-1");
+      expect(dialog.security.removePasskey).toEqual({
+        _tag: "Confirming",
+        id: "key-1",
+        busy: false,
+      });
       const deletion = Account.update(dialog, confirm, ctx);
       expect(Arr.map(deletion.commands ?? [], operationName)).toEqual(["Account.DeletePasskey"]);
       expect(Account.update(deletion.model, confirm, ctx).commands).toBeUndefined();
@@ -972,7 +986,7 @@ describe("Account & Security page (Screen 22)", () => {
     expect(del.commands?.length).toBe(1);
 
     const done = Account.update(del.model, Account.Message.DeletedAccount(), clearCtx);
-    expect(done.outMessage).toEqual({ _tag: "SignedOut" });
+    expect(done.outMessage).toEqual({ _tag: "AccountDeleted" });
   });
 
   describe("delete confirmation by own email", () => {

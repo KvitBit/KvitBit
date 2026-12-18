@@ -6,14 +6,14 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 
-import type { Failure } from "../../src/app/api";
+import type { Failure, FailureTag } from "../../src/app/api";
 import * as Android from "../../src/page/public/android";
 import * as ErrorPage from "../../src/page/public/error";
 import * as Landing from "../../src/page/public/landing";
 import * as Legal from "../../src/page/public/legal";
 import { anonymous, ctxFor, mainText, renderPath, signedIn } from "../support";
 
-const sampleFailure = (tag = "Unavailable"): Failure => ({
+const sampleFailure = (tag: FailureTag = "Unavailable"): Failure => ({
   tag,
   surface: "banner",
   text: { key: "error.unknown" },

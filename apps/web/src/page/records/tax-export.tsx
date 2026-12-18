@@ -50,14 +50,9 @@ import {
 } from "../../app/page";
 import * as Remote from "../../app/remote";
 import { href } from "../../app/routing";
-import {
-  readTaxExportPrefs,
-  TaxExportPrefs,
-  taxExportPrefsKey,
-  writeTaxExportPrefs,
-} from "../../app/tax-export-prefs";
 import { workplaceOptions } from "../../app/tax-workplaces";
 import { readTextFile } from "../../app/text-file";
+import { TaxExportPrefs, taxExportPrefsKey, ViewerPreferences } from "../../app/viewer-preferences";
 import type { Markup } from "../../ui/html";
 import { Icon } from "../../ui/icons";
 import {
@@ -491,9 +486,8 @@ const keyOf = (model: Model, query: TaxQuery): string => {
 
 const restorePrefsCommand = (ctx: PageContext, workspaceId: WorkspaceId): PageCommand<Message> => {
   const key = taxExportPrefsKey({ session: ctx.session, workspaceId });
-  const local = Effect.map(
-    readTaxExportPrefs(key),
-    (prefs): Message => Message.RestoredPrefs({ prefs }),
+  const local = Effect.flatMap(ViewerPreferences, (vp) =>
+    Effect.map(vp.readTaxExport(key), (prefs): Message => Message.RestoredPrefs({ prefs })),
   );
   const restore = canExportTaxProfile(ctx)
     ? lookupStrict({ kind: "taxDefaults", workspaceId, policy: "networkFirst" }).pipe(
@@ -516,14 +510,16 @@ const previewCommand = (input: {
     "TaxExportPreview",
     (input.model.workspaceDefaults
       ? Effect.void
-      : writeTaxExportPrefs({
-          key: input.prefsKey,
-          prefs: {
-            office: input.query.office,
-            workplace: input.model.workplace,
-            subjectType: input.model.subjectType,
-          },
-        })
+      : Effect.flatMap(ViewerPreferences, (vp) =>
+          vp.writeTaxExport({
+            key: input.prefsKey,
+            prefs: {
+              office: input.query.office,
+              workplace: input.model.workplace,
+              subjectType: input.model.subjectType,
+            },
+          }),
+        )
     ).pipe(
       Effect.andThen(
         request(

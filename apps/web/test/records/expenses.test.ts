@@ -569,14 +569,15 @@ describe("Expenses page TEA", () => {
       ctx,
     ).model;
     const sent = Expenses.update(reason, confirm, ctx);
-    expect(sent.model.removingPayment).toBe(true);
+    expect(sent.model.dialog).toEqual({
+      _tag: "ConfirmRemovePayment",
+      paymentId: id,
+      reason: "Duplicate",
+      busy: true,
+    });
     expect(sent.commands).toHaveLength(1);
     const removed = Expenses.update(sent.model, Expenses.Message.RemovedPayment({ id }), ctx);
-    expect(removed.model).toMatchObject({
-      removingPayment: false,
-      confirmRemovePaymentId: null,
-      removePaymentReason: "",
-    });
+    expect(removed.model.dialog).toEqual({ _tag: "Closed" });
     expect(removed.commands).toHaveLength(1);
   });
 
@@ -599,10 +600,10 @@ describe("Expenses page TEA", () => {
       Expenses.Message.OpenedPaymentDialog({ presetFull: true }),
       ctx,
     );
-    expect(opened.model.paymentDialog?.amount).toBe("24200.00");
+    expect(opened.model.dialog).toMatchObject({ _tag: "RecordPayment", amount: "24200.00" });
     const submitted = Expenses.update(opened.model, Expenses.Message.SubmittedPayment(), ctx);
     expect(submitted.commands?.length).toBe(1);
-    expect(submitted.model.paymentDialog?.submitting).toBe(true);
+    expect(submitted.model.dialog).toMatchObject({ _tag: "RecordPayment", submitting: true });
   });
 
   // biome-ignore lint/suspicious/useExpect: HtmlScene asserts the rendered input value.

@@ -1,19 +1,21 @@
 import { describe, expect, it as test } from "bun:test";
+import { TaxOfficeCode, WorkspaceId } from "@kvitbit/domain/contract";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import { defaultPrefs, type Prefs, prefsFrom, serializePrefs } from "../../src/app/prefs";
 import {
-  defaultPrefs,
-  loadBrowserPrefs,
-  type Prefs,
-  persistPrefs,
-  prefsFrom,
-  serializePrefs,
-} from "../../src/app/prefs";
-import { testLocalStore } from "../support";
+  pickWorkspace,
+  taxExportPrefsKey,
+  ViewerPreferences,
+} from "../../src/app/viewer-preferences";
+import { signedIn, testLocalStore } from "../support";
 
 const dark: Prefs = { ...defaultPrefs("en"), mode: "dark" };
 const contrast: Prefs = { ...defaultPrefs("cs"), contrast: "high" };
 
-describe("browser prefs", () => {
+const testViewerPrefs = () => ViewerPreferences.layer.pipe(Layer.provide(testLocalStore()));
+
+describe("browser prefs & ViewerPreferences", () => {
   test("stored prefs win over the cookie and the browser language", () => {
     expect(
       prefsFrom({
@@ -39,10 +41,44 @@ describe("browser prefs", () => {
     );
   });
 
-  test("persisted prefs are read back from the local key-value area", async () => {
-    const loaded = await Effect.runPromise(
-      persistPrefs(dark).pipe(Effect.andThen(loadBrowserPrefs), Effect.provide(testLocalStore())),
+  test("ViewerPreferences persists and loads prefs, last workspace, and tax export choices", async () => {
+    const taxKey = taxExportPrefsKey({
+      session: signedIn,
+      workspaceId: WorkspaceId.make("01936a1a-0000-7000-8000-000000000001"),
+    });
+    const taxChoice = {
+      office: TaxOfficeCode.make("451"),
+      workplace: "2001",
+      subjectType: "F" as const,
+    };
+
+    const actual = await Effect.runPromise(
+      Effect.gen(function* () {
+        const vp = yield* ViewerPreferences;
+        yield* vp.savePrefs(dark);
+        yield* vp.saveLastWorkspace("novak-design");
+        yield* vp.writeTaxExport({ key: taxKey, prefs: taxChoice });
+        return {
+          prefs: yield* vp.loadPrefs,
+          lastWorkspace: yield* vp.loadLastWorkspace,
+          taxExport: yield* vp.readTaxExport(taxKey),
+          missingTaxExport: yield* vp.readTaxExport("kvitbit:tax-export:missing"),
+        };
+      }).pipe(Effect.provide(testViewerPrefs())),
     );
-    expect(loaded).toEqual(dark);
+    expect(actual).toEqual({
+      prefs: dark,
+      lastWorkspace: "novak-design",
+      taxExport: taxChoice,
+      missingTaxExport: null,
+    });
+  });
+
+  test("pickWorkspace selects remembered, then first open, then first", () => {
+    const open = { slug: "open", closed: false };
+    const closed = { slug: "closed", closed: true };
+    expect(pickWorkspace([closed, open], "closed")).toMatchObject({ value: closed });
+    expect(pickWorkspace([closed, open], "gone")).toMatchObject({ value: open });
+    expect(pickWorkspace([closed], null)).toMatchObject({ value: closed });
   });
 });

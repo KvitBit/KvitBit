@@ -316,7 +316,7 @@ const viewReceivingAddress = ({
             label={t.t("settings.bankMailFeed.rotate")}
             icon={<Icon name="refresh" size={14} />}
             small={true}
-            busy={panel.rotating}
+            busy={panel.rotateDialog._tag === "Rotating"}
             testId="bank-mail-rotate-address"
             onClick={send(Message.ClickedAskRotateBankMail())}
           />
@@ -396,7 +396,7 @@ const viewRotateDialog = ({
   readonly ctx: PageContext;
   readonly send: Send<Message>;
 }): Markup | null => {
-  if (!panel.confirmRotate) return null;
+  if (panel.rotateDialog._tag !== "Confirming") return null;
   const t = translator(ctx.locale);
   return (
     <Dialog
@@ -471,7 +471,7 @@ export const viewBankMailFeedPanel = ({
             label={sCopy(ctx.locale, enabled ? "mailFeed.disable" : "mailFeed.enable")}
             variant={enabled ? "secondary" : "primary"}
             small={true}
-            disabled={!enabled && !configured}
+            disabled={!(enabled || configured)}
             busy={panel.saving}
             testId="bank-mail-toggle-enabled"
             onClick={send(

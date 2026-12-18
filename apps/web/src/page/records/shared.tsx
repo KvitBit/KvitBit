@@ -17,9 +17,20 @@ import {
   type PriceListItemView,
   type ReportKind,
   type ReportView,
-  type VatTreatment,
+  VatTreatment,
   WorkspaceId,
 } from "@kvitbit/domain/contract";
+import {
+  daysInMonth,
+  divideRound,
+  Fx,
+  HUNDRED,
+  pragueDate,
+  roundAt,
+  sumAll,
+  VatMath,
+  ZERO,
+} from "@kvitbit/domain/engines";
 import { Format, I18n, ViewModels } from "@kvitbit/ui-port";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
@@ -985,12 +996,16 @@ export const PAYMENT_METHODS: ReadonlyArray<PaymentMethod> = [
   "other",
 ];
 
-/** Default Czech VAT rate percent for a treatment (post-2024-01-01). */
-export const vatRatePercent = (treatment: string): number => {
-  if (treatment === "standard") return 21;
-  if (treatment === "reduced") return 12;
-  return 0;
-};
+const decodeVatTreatment = Schema.decodeUnknownOption(VatTreatment);
+const DEFAULT_VAT_REFERENCE_DATE = IsoDate.make("2024-01-01");
+
+/** Default Czech VAT rate percent for a treatment (post-2024-01-01, via shared VatMath). */
+export const vatRatePercent = (treatment: string): number =>
+  Option.match(decodeVatTreatment(treatment), {
+    onNone: () => 0,
+    onSome: (valid) =>
+      Number(BigDecimal.format(VatMath.rateFor(valid, DEFAULT_VAT_REFERENCE_DATE))),
+  });
 
 const whitespace = /\s+/g;
 const userDecimal = /^-?\d+(\.\d+)?$/;
@@ -1013,12 +1028,21 @@ export const parseUserDecimal = (raw: string): number | null => {
   return Number.isFinite(parsed) ? parsed : null;
 };
 
-/** Round half away from zero to `decimals` places (matches Czech VAT rounding rule). */
-const roundHalfAway = (value: number, decimals = 2): number => {
-  const factor = 10 ** decimals;
-  const sign = value < 0 ? -1 : 1;
-  return (sign * Math.floor(Math.abs(value) * factor + 0.5 + Number.EPSILON)) / factor;
+const parseUserBigDecimal = (raw: string): BigDecimal.BigDecimal | null => {
+  const normalized = Str.replace(",", ".")(Str.replace(whitespace, "")(Str.trim(raw)));
+  if (normalized === "" || !userDecimal.test(normalized)) return null;
+  return Option.getOrNull(BigDecimal.fromString(normalized));
 };
+
+const toNumber = (value: BigDecimal.BigDecimal): number => Number(BigDecimal.format(value));
+
+/** Round half away from zero to `decimals` places (shared domain `roundAt`). */
+const roundHalfAway = (value: number, decimals = 2): number =>
+  BigDecimal.fromNumber(value).pipe(
+    Option.map(roundAt(decimals)),
+    Option.map(toNumber),
+    Option.getOrElse(() => value),
+  );
 
 export const formatDecimalFixed: {
   (decimals: number): (value: number) => string;
@@ -1057,21 +1081,28 @@ type ExpensePreviewInput = {
   readonly fxQuantity: number;
 };
 
-const sumExpenseVat = (vatLines: ExpensePreviewInput["vatLines"]) => {
-  let sumBase = 0;
-  let sumVat = 0;
-  let selfAssessedVat = 0;
-  for (const line of vatLines) {
-    const base = parseUserDecimal(line.base) ?? 0;
-    const vat = parseUserDecimal(line.vat) ?? 0;
-    sumBase = roundHalfAway(sumBase + base, 2);
-    sumVat = roundHalfAway(sumVat + vat, 2);
-    if (line.treatment === "reverse_charge" || line.treatment === "exempt_intra_eu_goods") {
-      const rate = vatRatePercent(line.selfAssessed ?? "standard");
-      selfAssessedVat = roundHalfAway(selfAssessedVat + roundHalfAway((base * rate) / 100, 2), 2);
-    }
+const selfAssessedLineVat = (
+  line: ExpensePreviewInput["vatLines"][number],
+  base: BigDecimal.BigDecimal,
+): BigDecimal.BigDecimal => {
+  if (line.treatment !== "reverse_charge" && line.treatment !== "exempt_intra_eu_goods") {
+    return ZERO;
   }
-  return { sumBase, sumVat, selfAssessedVat };
+  const rate = VatMath.rateFor(line.selfAssessed ?? "standard", DEFAULT_VAT_REFERENCE_DATE);
+  return base.pipe(BigDecimal.multiply(rate), divideRound(HUNDRED, 2));
+};
+
+const sumExpenseVat = (vatLines: ExpensePreviewInput["vatLines"]) => {
+  const bases = Arr.map(vatLines, (line) => parseUserBigDecimal(line.base) ?? ZERO);
+  const vats = Arr.map(vatLines, (line) => parseUserBigDecimal(line.vat) ?? ZERO);
+  const selfAssessed = Arr.map(vatLines, (line, index) =>
+    selfAssessedLineVat(line, bases[index] ?? ZERO),
+  );
+  return {
+    sumBase: roundAt(sumAll(bases), 2),
+    sumVat: roundAt(sumAll(vats), 2),
+    selfAssessedVat: roundAt(sumAll(selfAssessed), 2),
+  };
 };
 
 export const partialDeductibilityPercent = (percent: string): number =>
@@ -1084,62 +1115,70 @@ const expenseDeductibilityPercent = (
 
 const expensePreviewCzk = (
   input: ExpensePreviewInput,
-  total: number | null,
-  deductibleVat: number,
+  total: BigDecimal.BigDecimal | null,
+  deductibleVat: BigDecimal.BigDecimal,
 ) => {
-  const fxRate = input.currency === "CZK" ? null : parseUserDecimal(input.fxRate);
   const fxQuantity = Math.max(1, input.fxQuantity || 1);
-  const totalCzk =
-    total === null
-      ? null
-      : input.currency === "CZK"
-        ? roundHalfAway(total, 2)
-        : fxRate !== null && fxRate > 0
-          ? roundHalfAway((total * fxRate) / fxQuantity, 2)
-          : null;
-  const deductibleVatCzk =
-    input.currency === "CZK"
-      ? deductibleVat
-      : fxRate !== null && fxRate > 0
-        ? roundHalfAway((deductibleVat * fxRate) / fxQuantity, 2)
-        : null;
-
-  return { fxRate, fxQuantity, totalCzk, deductibleVatCzk };
+  if (input.currency === "CZK") {
+    return {
+      fxRate: null,
+      fxQuantity,
+      totalCzk: total === null ? null : total.pipe(roundAt(2), toNumber),
+      deductibleVatCzk: toNumber(deductibleVat),
+    };
+  }
+  const fxRate = parseUserBigDecimal(input.fxRate);
+  if (fxRate === null || !BigDecimal.isGreaterThan(fxRate, ZERO)) {
+    return {
+      fxRate: fxRate === null ? null : toNumber(fxRate),
+      fxQuantity,
+      totalCzk: null,
+      deductibleVatCzk: null,
+    };
+  }
+  const fx = { rate: fxRate, quantity: fxQuantity };
+  return {
+    fxRate: toNumber(fxRate),
+    fxQuantity,
+    totalCzk: total === null ? null : Fx.toCzk(total, fx).pipe(roundAt(2), toNumber),
+    deductibleVatCzk: Fx.toCzk(deductibleVat, fx).pipe(roundAt(2), toNumber),
+  };
 };
 
 export const computeExpensePreview = (input: ExpensePreviewInput): ExpenseMathPreview => {
   const { sumBase, sumVat, selfAssessedVat } = sumExpenseVat(input.vatLines);
-  const sumGross = roundHalfAway(sumBase + sumVat, 2);
-  const total = parseUserDecimal(input.total);
+  const sumGross = sumBase.pipe(BigDecimal.sum(sumVat), roundAt(2));
+  const total = parseUserBigDecimal(input.total);
   const difference =
-    total === null || input.vatLines.length === 0 ? null : roundHalfAway(total - sumGross, 2);
+    total === null || input.vatLines.length === 0
+      ? null
+      : total.pipe(BigDecimal.subtract(sumGross), roundAt(2), toNumber);
 
   const deductiblePercent = expenseDeductibilityPercent(
     input.deductibilityMode,
     input.deductibilityPercent,
   );
-  const claimableVat = roundHalfAway(sumVat + selfAssessedVat, 2);
-  const deductibleVat = roundHalfAway((claimableVat * deductiblePercent) / 100, 2);
+  const claimableVat = sumVat.pipe(BigDecimal.sum(selfAssessedVat), roundAt(2));
+  const deductibleVat = claimableVat.pipe(
+    BigDecimal.multiply(BigDecimal.fromBigInt(BigInt(deductiblePercent))),
+    divideRound(HUNDRED, 2),
+  );
 
   return {
-    sumBase,
-    sumVat,
-    sumGross,
-    total,
+    sumBase: toNumber(sumBase),
+    sumVat: toNumber(sumVat),
+    sumGross: toNumber(sumGross),
+    total: total === null ? null : toNumber(total),
     difference,
     deductiblePercent,
-    deductibleVat,
+    deductibleVat: toNumber(deductibleVat),
     ...expensePreviewCzk(input, total, deductibleVat),
   };
 };
 
 // --- Report period helpers -----------------------------------------------------------------------
 
-const lastDayOfMonth = (year: string, month: number): number =>
-  DateTime.makeUnsafe(`${year}-${pad2(month)}-01T00:00:00Z`).pipe(
-    DateTime.endOf("month"),
-    DateTime.getPartUtc("day"),
-  );
+const lastDayOfMonth = (year: string, month: number): number => daysInMonth(Number(year), month);
 
 const quarterPeriod = /^(\d{4})-Q([1-4])$/;
 const monthPeriod = /^(\d{4})-(\d{2})$/;
@@ -1238,7 +1277,7 @@ export const newIdempotencyKey = (prefix: string): string => {
 };
 
 export const todayIso = (): IsoDate =>
-  IsoDate.make(DateTime.formatIsoDateUtc(DateTime.nowUnsafe()));
+  DateTime.nowUnsafe().pipe(DateTime.toEpochMillis, pragueDate);
 
 /** Convert `ContactDefaultsRecord` into domain `ContactDefaults` for `OverrideForm` / `resolveBilling`. */
 export const toDomainContactDefaults = (defaults: ContactDefaultsRecord): ContactDefaults =>
