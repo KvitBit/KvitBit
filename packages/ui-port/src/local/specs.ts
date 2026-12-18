@@ -405,7 +405,3 @@ type Specs = typeof INTENT_SPECS;
 export type WriteInput<K extends IntentKind> = Parameters<Specs[K]["payloadOf"]>[0];
 /** The confirmed server value of one queueable write. */
 export type WriteValue<K extends IntentKind> = Specs[K]["value"]["Type"];
-/** `{ kind, ...input }`, the argument of `LocalStore.write`. */
-export type WriteRequest<K extends IntentKind = IntentKind> = K extends IntentKind
-  ? { readonly kind: K } & WriteInput<K>
-  : never;

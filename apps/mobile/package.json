@@ -5,6 +5,7 @@
   "type": "module",
   "main": "./index.ts",
   "exports": {
+    "./capabilities": "./capabilities.ts",
     "./release/*": "./release/*.ts"
   },
   "scripts": {
@@ -43,7 +44,6 @@
     "expo-crypto": "~58.0.8",
     "expo-document-picker": "~58.0.5",
     "expo-file-system": "~58.0.17",
-    "expo-font": "~58.0.12",
     "expo-image-picker": "~58.0.10",
     "expo-linking": "~58.0.17",
     "expo-localization": "~58.0.5",

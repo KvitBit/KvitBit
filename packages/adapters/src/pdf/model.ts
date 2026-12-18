@@ -44,7 +44,7 @@ export interface RenderParty {
   readonly vatId: string | null;
 }
 
-export interface RenderIssuer extends RenderParty {
+interface RenderIssuer extends RenderParty {
   /** Civil Code §435 commercial register line, e.g. "Zapsána v OR u Městského soudu v Praze, oddíl C, vložka 334912". */
   readonly registerEntry: string | null;
   readonly email: string | null;

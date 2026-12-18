@@ -6,7 +6,7 @@ import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import type { EmailSenderService } from "./shared";
 
-export interface CapturedEmail {
+interface CapturedEmail {
   readonly message: OutboundEmail;
   readonly idempotencyKey: string;
   readonly providerMessageId: string;

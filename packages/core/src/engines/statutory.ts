@@ -18,9 +18,7 @@ import type {
 } from "@kvitbit/domain/contract";
 import { localizeRegisterEntry, StatutoryCode } from "@kvitbit/domain/contract";
 
-export { STATUTORY_CODES, type StatutoryNote } from "@kvitbit/domain/contract";
-
-export type StatutoryCodeValue = StatutoryCodeType;
+type StatutoryCodeValue = StatutoryCodeType;
 
 const PROFORMA_TITLE: Localized<string> = {
   cs: "Zálohová faktura",

@@ -6,7 +6,7 @@
 import type * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 
-export type BookKind = "carddav" | "vcf_url";
+type BookKind = "carddav" | "vcf_url";
 
 export interface BookConnection {
   readonly kind: BookKind;
@@ -40,7 +40,7 @@ export type CardFetchResult =
   | { readonly _tag: "NotModified" }
   | { readonly _tag: "Missing" };
 
-export const UnavailableReason = Schema.Literals([
+const UnavailableReason = Schema.Literals([
   "timeout",
   "network",
   "tls",
@@ -49,7 +49,6 @@ export const UnavailableReason = Schema.Literals([
   "too_large",
   "malformed",
 ]);
-export type UnavailableReason = typeof UnavailableReason.Type;
 
 export class CarddavUnavailable extends Schema.TaggedError<
   CarddavUnavailable,

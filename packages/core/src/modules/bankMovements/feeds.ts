@@ -28,7 +28,7 @@ import * as Str from "effect/String";
 import { authorizeInWorkspace } from "../../policy/Policy";
 import { appendAudit } from "../../shared/audit";
 import { orUnavailable } from "../../shared/errors";
-import { type IdGenerator, newId } from "../../shared/ids";
+import { newId } from "../../shared/ids";
 import { CoreStore } from "../../store/CoreStore";
 import { WorkspacesRepo } from "../workspaces/repo";
 import type { BankMailFeedRow, BankMailInboundLogRow } from "./record";
@@ -125,13 +125,6 @@ const logToView = (row: BankMailInboundLogRow): BankMailInboundLogView => ({
   forwardingConfirmation: row.forwardingConfirmation,
   movementId: row.movementId,
 });
-
-export type FeedDeps =
-  | CoreStore
-  | IdGenerator
-  | BankMovementsRepo
-  | WorkspacesRepo
-  | BankMailTokens;
 
 export const listFeeds = Effect.fn("BankMovements.listFeeds")(
   function* (caller: Caller) {

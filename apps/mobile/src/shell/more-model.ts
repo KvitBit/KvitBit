@@ -8,9 +8,6 @@ import * as Str from "effect/String";
 export {
   SETTINGS_NAV_GROUPS,
   SETTINGS_NAV_ITEMS,
-  type SettingsGroupId,
-  type SettingsNavGroup,
-  type SettingsNavItem,
   WEB_ONLY_SETTINGS,
 } from "../features/settings/settings-nav";
 

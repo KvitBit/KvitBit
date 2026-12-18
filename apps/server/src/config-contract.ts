@@ -89,7 +89,7 @@ export const PUSH_MODES = [
   "web-push",
   "fcm+web-push",
 ] as const;
-export type PushMode = (typeof PUSH_MODES)[number];
+type PushMode = (typeof PUSH_MODES)[number];
 
 export const PROD_PUSH_MODES = ["disabled", "fcm", "web-push", "fcm+web-push"] as const;
 
@@ -895,7 +895,7 @@ export const resolvePushConfig: {
 } = Fn.dual(2, resolvePushConfigImpl);
 
 /** The push variables of a raw environment map. */
-export const pushConfigFromEnv = (
+const pushConfigFromEnv = (
   envMap: Readonly<Record<string, string | undefined>>,
 ): RawPushConfig => ({
   mode: envMap["KVITBIT_PUSH_MODE"],
@@ -908,7 +908,7 @@ export const pushConfigFromEnv = (
 });
 
 /** Every push variable `loadBootRuntimeConfig` reads. */
-export const PUSH_ENV_VARS = [
+const PUSH_ENV_VARS = [
   "KVITBIT_PUSH_MODE",
   "KVITBIT_PUSH_TOKEN_ENCRYPTION_KEY",
   "KVITBIT_FCM_SERVICE_ACCOUNT_JSON",
@@ -920,7 +920,7 @@ export const PUSH_ENV_VARS = [
 
 /** ADR-0011: webhooks are optional, so `disabled` is the default and allowed in production. */
 export const WEBHOOK_MODES = ["disabled", "console", "capture", "http"] as const;
-export type WebhookMode = (typeof WEBHOOK_MODES)[number];
+type WebhookMode = (typeof WEBHOOK_MODES)[number];
 
 export const PROD_WEBHOOK_MODES = ["disabled", "http"] as const;
 
@@ -998,7 +998,7 @@ export const resolveWebhookConfig: {
 } = Fn.dual(2, resolveWebhookConfigImpl);
 
 /** The webhook variables of a raw environment map. */
-export const webhookConfigFromEnv = (
+const webhookConfigFromEnv = (
   envMap: Readonly<Record<string, string | undefined>>,
 ): RawWebhookConfig => ({
   mode: envMap["KVITBIT_WEBHOOK_MODE"],
@@ -1006,10 +1006,7 @@ export const webhookConfigFromEnv = (
 });
 
 /** Every webhook variable `loadBootRuntimeConfig` reads. */
-export const WEBHOOK_ENV_VARS = [
-  "KVITBIT_WEBHOOK_MODE",
-  "KVITBIT_WEBHOOK_SECRET_ENCRYPTION_KEY",
-] as const;
+const WEBHOOK_ENV_VARS = ["KVITBIT_WEBHOOK_MODE", "KVITBIT_WEBHOOK_SECRET_ENCRYPTION_KEY"] as const;
 
 export type ResolvedBankMailConfig =
   | { readonly enabled: false }
@@ -1065,13 +1062,6 @@ export const resolveBankMailConfig: {
   (raw: RawBankMailConfig, workload?: ServerWorkload): ValidationResult<ResolvedBankMailConfig>;
 } = Fn.dual((args) => Predicate.isObject(args[0]), resolveBankMailConfigImpl);
 
-export const bankMailConfigFromEnv = (
-  envMap: Readonly<Record<string, string | undefined>>,
-): RawBankMailConfig => ({
-  domain: envMap["KVITBIT_BANK_MAIL_DOMAIN"],
-  webhookSecret: envMap["KVITBIT_BANK_MAIL_WEBHOOK_SECRET"],
-});
-
 export const BANK_MAIL_ENV_VARS = [
   "KVITBIT_BANK_MAIL_DOMAIN",
   "KVITBIT_BANK_MAIL_WEBHOOK_SECRET",
@@ -1111,7 +1101,7 @@ const resolveEdgeConfigImpl = (
   return ok({ provider });
 };
 
-export const resolveEdgeConfig: {
+const resolveEdgeConfig: {
   (
     raw: EdgeConfigInput,
     workload?: ServerWorkload,

@@ -45,14 +45,14 @@ export interface Reply {
   readonly invalidUrl?: boolean;
 }
 
-export interface Recorded {
+interface Recorded {
   readonly method: string;
   readonly url: URL;
   readonly headers: Readonly<Record<string, string>>;
   readonly body: Schema.Json | undefined;
 }
 
-export interface Outcome {
+interface Outcome {
   readonly code: number;
   readonly stdout: string;
   readonly stderr: string;

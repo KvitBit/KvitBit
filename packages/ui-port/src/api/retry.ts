@@ -5,13 +5,6 @@
 
 import type { UiError } from "./errors";
 
-export interface Backoff {
-  readonly baseMillis: number;
-  readonly factor: number;
-  readonly maxMillis: number;
-  readonly maxAttempts: number;
-}
-
 // --- connectivity -------------------------------------------------------------------------------
 
 export type Connectivity =

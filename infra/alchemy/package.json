@@ -4,6 +4,9 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./config": "./src/config.ts",
+    "./deploy-preflight": "./src/deploy-preflight.ts",
+    "./env": "./src/env.ts",
     "./mail-auth": "./src/mail-forwarder/dkim-core.ts"
   },
   "scripts": {

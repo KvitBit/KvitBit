@@ -14,7 +14,7 @@ import {
 } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 
-export type StatutoryNoteCode =
+type StatutoryNoteCode =
   | "not_tax_document"
   | "regime.non_vat_payer"
   | "regime.identified_person"

@@ -30,7 +30,7 @@ import { orUnavailable } from "../../shared/errors";
 import { CoreStore, type CoreStoreShape } from "../../store/CoreStore";
 
 /** The read action that guards each collection (core-ports 2.3). */
-export const SYNC_READ_ACTION = {
+const SYNC_READ_ACTION = {
   contacts: "contact.read",
   priceListItems: "priceList.read",
   expenses: "expense.read",
@@ -160,7 +160,7 @@ const resumeAfter = (
       );
 
 /** Bit `i` stands for `SYNC_COLLECTIONS[i]`. */
-export const collectionMask = (collections: ReadonlyArray<SyncCollection>): number =>
+const collectionMask = (collections: ReadonlyArray<SyncCollection>): number =>
   EffectArray.reduce(collections, 0, (mask, c) => mask | (1 << SYNC_COLLECTIONS.indexOf(c)));
 
 /** Deduplicated, in `SYNC_COLLECTIONS` order. */

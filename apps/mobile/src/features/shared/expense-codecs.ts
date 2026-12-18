@@ -51,7 +51,7 @@ export interface ExpenseMoneyData {
   readonly currency: CurrencyCode;
 }
 
-export interface ExpenseVatBucketData {
+interface ExpenseVatBucketData {
   readonly treatment: VatTreatment;
   readonly ratePercent: string;
   readonly base: string;
@@ -60,7 +60,7 @@ export interface ExpenseVatBucketData {
   readonly vatCzk: string | null;
 }
 
-export interface ExpenseFxData {
+interface ExpenseFxData {
   readonly rate: string;
   readonly quantity: number;
   readonly fixingDate: IsoDate | null;

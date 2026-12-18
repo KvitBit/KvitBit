@@ -8,7 +8,6 @@ export {
   invitationJob,
   recurringJob,
   reminderJob,
-  type WorkspaceReminderSweepResult,
   webhookJob,
 } from "./jobs";
 export * as AddressBookProbe from "./modules/addressBooks/probe";
@@ -16,5 +15,4 @@ export { runDigestWake, sendDigests } from "./modules/notifications/digests";
 export * as alertSteps from "./modules/notifications/steps";
 export { RecurringIssuance } from "./modules/recurring/issuance";
 export { ExportJobs } from "./modules/reports/exports";
-export { type RuntimePortOperationId, runtimePortOperations } from "./policy/capabilities";
 export { withIdempotency } from "./shared/idempotency";

@@ -36,7 +36,7 @@ export interface CarddavClientOptions {
   readonly now?: () => number;
 }
 
-export interface CardRef {
+interface CardRef {
   readonly href: string;
   readonly uid: string;
   readonly etag: string | null;

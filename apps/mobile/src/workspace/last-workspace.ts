@@ -9,7 +9,7 @@ import { runMobileEffect } from "../runtime/request-intent";
 
 const KEY = "kvitbit.last-workspace";
 
-export const makeLastWorkspace = (storage: KeyValueStorage) => ({
+const makeLastWorkspace = (storage: KeyValueStorage) => ({
   read: (): Promise<string | null> =>
     runMobileEffect(
       storage.get(KEY).pipe(

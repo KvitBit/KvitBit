@@ -26,7 +26,7 @@ import {
 } from "../../ui";
 import type { DashboardActivity, DashboardDocument, RecentDashboardDocuments } from "./model";
 
-export interface DashboardDocumentActionProps {
+interface DashboardDocumentActionProps {
   readonly documentId: DocumentId;
   readonly workspace: WorkspaceSummary;
   readonly invoiceNumber: string | null;

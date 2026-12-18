@@ -25,7 +25,7 @@ export interface TxSpec {
 }
 
 /** How a transaction body reports from its request callbacks. */
-export interface Settle<A> {
+interface Settle<A> {
   /** The value `oncomplete` resolves with. */
   readonly ok: (value: A) => void;
   /** Rolls the transaction back; the operation fails with `StorageAborted{reason}`. */
@@ -111,7 +111,7 @@ const transact: <A>(db: IDBDatabase, spec: TxSpec, body: TxBody<A>) => Effect.Ef
     Effect.provideService(References.PreventSchedulerYield, true),
   );
 
-export interface OpenHooks {
+interface OpenHooks {
   /** `onblocked` (true) and its end (false): an upgrade waits for other tabs. */
   readonly blocked: (pending: boolean) => void;
   /**
@@ -125,7 +125,7 @@ export interface OpenHooks {
   readonly closed: (db: IDBDatabase) => void;
 }
 
-export interface DatabaseSpec {
+interface DatabaseSpec {
   readonly name: string;
   readonly version: number;
   readonly upgrade: (db: IDBDatabase, oldVersion: number) => void;

@@ -31,7 +31,7 @@ export type StoredConfig = typeof StoredConfig.Type;
 const StoredConfigJson = Schema.fromJsonString(StoredConfig);
 const StoredConfigText = Schema.fromJsonString(StoredConfig, { space: 2 });
 
-export type Source = "flag" | "env" | "keychain" | "config" | "default";
+type Source = "flag" | "env" | "keychain" | "config" | "default";
 
 export interface Resolved<A> {
   readonly value: Option.Option<A>;

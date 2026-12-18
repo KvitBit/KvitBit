@@ -82,7 +82,7 @@ interface NewApiKey {
   readonly now: Date;
 }
 
-export type CreateApiKeyPayload = HttpApiEndpoint.Request<
+type CreateApiKeyPayload = HttpApiEndpoint.Request<
   typeof Api.groups.apiKeys.endpoints.createApiKey
 >["payload"];
 

@@ -16,12 +16,12 @@ export interface AesGcmKey {
   readonly [AesGcmKeySymbol]: CryptoKey;
 }
 
-export class AesGcmError extends Schema.TaggedError<
-  AesGcmError,
-  { readonly brand: unique symbol }
->()("AesGcmError", {
-  reason: Schema.Literals(["invalid_key", "invalid_iv", "encrypt_failed", "decrypt_failed"]),
-}) {}
+class AesGcmError extends Schema.TaggedError<AesGcmError, { readonly brand: unique symbol }>()(
+  "AesGcmError",
+  {
+    reason: Schema.Literals(["invalid_key", "invalid_iv", "encrypt_failed", "decrypt_failed"]),
+  },
+) {}
 
 const toBytes = (input: Uint8Array): Uint8Array<ArrayBuffer> => Uint8Array.from(input);
 
@@ -52,7 +52,7 @@ export interface SealAesGcmInput {
   readonly aad?: Uint8Array | undefined;
 }
 
-export interface SealedAesGcm {
+interface SealedAesGcm {
   readonly iv: Uint8Array<ArrayBuffer>;
   readonly ciphertext: Uint8Array<ArrayBuffer>;
 }

@@ -46,7 +46,7 @@ export const isDarkVariant = (v: SchemeVariant): boolean => Str.startsWith("dark
 export const contrastLevelOf = (v: SchemeVariant): 0 | 1 | 2 =>
   Str.endsWith("High")(v) ? 2 : Str.endsWith("Medium")(v) ? 1 : 0;
 
-export interface PaletteTuning {
+interface PaletteTuning {
   /** Hue offset from the seed hue, degrees. */
   readonly hueShift?: number;
   /** Absolute hue, wins over `hueShift` (used to give achromatic seeds a chosen undertone). */

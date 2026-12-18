@@ -192,7 +192,7 @@ test("a surviving workspace manifest scopes typecheck to its workspace and depen
 
 test("Knip config and its local type dependencies schedule scripts typechecking", () => {
   for (const file of [
-    "knip.ts",
+    "knip.config.ts",
     "packages/effect-ui-jsx/package.json",
     "packages/effect-ui-jsx/transform.d.mts",
   ]) {

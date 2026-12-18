@@ -43,7 +43,7 @@ export type NotificationMessage = Extract<
   }
 >;
 
-export const NOTIFICATION_MESSAGES: ReadonlySet<Message["_tag"]> = new Set([
+const NOTIFICATION_MESSAGES: ReadonlySet<Message["_tag"]> = new Set([
   "TickedNotifications",
   "PolledUnread",
   "GotSystemNotices",
@@ -107,7 +107,7 @@ export const fetchUnread = Effect.fn("fetchUnread")(
 const cmdPollUnread = (etag: string | null) =>
   apiCommand(Message, "Notifications.UnreadCount", fetchUnread(etag));
 
-export const dismissedKey = (key: string): string => `kvitbit.systemNotice.dismissed:${key}`;
+const dismissedKey = (key: string): string => `kvitbit.systemNotice.dismissed:${key}`;
 
 const isDismissed = (key: string) =>
   Effect.flatMap(LocalStore, (store) => store.keyValue.get("session", dismissedKey(key))).pipe(

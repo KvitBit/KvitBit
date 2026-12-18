@@ -4,12 +4,5 @@
  * implements.
  */
 export * from "@kvitbit/domain/ports";
-export type {
-  Claim,
-  CoreStoreShape,
-  CounterKey,
-  RequestLogEntry,
-  RequestScope,
-  Reservation,
-} from "./store/CoreStore";
+export type { CoreStoreShape, RequestLogEntry, RequestScope } from "./store/CoreStore";
 export { CoreStore, StoreUnavailable, UniqueViolation } from "./store/CoreStore";

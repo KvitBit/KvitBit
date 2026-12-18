@@ -4,7 +4,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type * as SqlError from "effect/sql/SqlError";
 import { RowNotFound } from "./errors";
 
-export type DocumentKind = (typeof documentKindValues)[number];
+type DocumentKind = (typeof documentKindValues)[number];
 
 /** One counter: a series and its period key (`YYYY`, `YYYY-MM` or `all`). */
 export interface CounterKey {

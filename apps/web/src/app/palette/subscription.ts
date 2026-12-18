@@ -15,7 +15,7 @@ const applePlatform = /Mac|iPhone|iPad|iPod/i;
 
 const isApplePlatform = (): boolean => applePlatform.test(browserPlatform());
 
-export const paletteShortcut = Subscription.make(
+const paletteShortcut = Subscription.make(
   "command-palette",
   Stream.suspend(() =>
     Stream.fromEventListener<KeyboardEvent>(globalThis, "keydown").pipe(

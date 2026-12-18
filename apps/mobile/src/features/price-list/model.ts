@@ -41,13 +41,6 @@ export interface PriceListFormState {
 
 export type PriceListFormErrorCode = "name_required" | "price_invalid" | "currency_invalid";
 
-export const PRICE_LIST_CURRENCIES: ReadonlyArray<CurrencyCode> = [
-  CurrencyCode.make("CZK"),
-  CurrencyCode.make("EUR"),
-  CurrencyCode.make("USD"),
-  CurrencyCode.make("GBP"),
-];
-
 export const VAT_TREATMENTS: ReadonlyArray<VatTreatment> = [
   "standard",
   "reduced",

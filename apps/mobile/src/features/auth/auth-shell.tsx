@@ -11,7 +11,7 @@ import Svg, { Defs, G, Path, Pattern, Rect } from "react-native-svg";
 import { useAppTheme } from "../../theme/theme-provider";
 import { Card, Screen, Text } from "../../ui";
 
-export function AuthBrandMark({ size = 24 }: { readonly size?: number }) {
+function AuthBrandMark({ size = 24 }: { readonly size?: number }) {
   const { effective } = useAppTheme();
   const [stem, chevron, bit] = markMasters[effective.scheme].paths;
   const fill = effective.scheme === "dark" ? brandColors.inkOnDark : brandColors.inkOnLight;

@@ -108,7 +108,7 @@ export const timeZoneOptions = ({
 
 const CLOCK = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
 
-export const isClockTime = (value: string): boolean => CLOCK.test(value);
+const isClockTime = (value: string): boolean => CLOCK.test(value);
 
 /** The PATCH body for quiet hours, or a validation message for a malformed time. */
 export const quietHoursPatch = (

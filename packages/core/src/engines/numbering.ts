@@ -48,7 +48,7 @@ export const MAX_NUMBER_LENGTH = 20;
  */
 export const MAX_COUNTER = 2_147_483_646;
 
-export type PatternError =
+type PatternError =
   | "empty"
   | "counter_missing"
   | "counter_repeated"

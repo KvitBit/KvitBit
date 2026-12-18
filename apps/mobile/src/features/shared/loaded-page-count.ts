@@ -1,4 +1,4 @@
-export type LoadedPageCountUpdate =
+type LoadedPageCountUpdate =
   | { readonly _tag: "FirstPage" }
   | { readonly _tag: "AppendPage" }
   | { readonly _tag: "Replay"; readonly pages: number };

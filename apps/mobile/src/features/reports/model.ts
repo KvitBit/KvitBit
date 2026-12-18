@@ -13,7 +13,6 @@ export {
   type DecodedReport,
   decodeReportView,
   type ReceivableDocumentRow,
-  type ReceivablesReportData,
 } from "../shared/report-codecs";
 
 export const REPORT_TABS: ReadonlyArray<ReportKind> = [

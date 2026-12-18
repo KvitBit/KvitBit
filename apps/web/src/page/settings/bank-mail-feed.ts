@@ -53,8 +53,7 @@ export const parseAllowedSenders = (raw: string): ReadonlyArray<string> =>
     Arr.filter(Arr.map(Str.split(raw, SENDER_SEPARATORS), Str.trim), (entry) => entry !== ""),
   );
 
-export const formatAllowedSenders = (senders: ReadonlyArray<string>): string =>
-  Arr.join(senders, "\n");
+const formatAllowedSenders = (senders: ReadonlyArray<string>): string => Arr.join(senders, "\n");
 
 export const findFeedForAccount: {
   (

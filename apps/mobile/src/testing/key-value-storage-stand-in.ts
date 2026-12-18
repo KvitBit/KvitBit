@@ -4,7 +4,6 @@
  */
 import { spyOn } from "bun:test";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { type KeyValueStorage, makeKeyValueStorage } from "../platform/key-value-storage";
 
 export const testAsyncStorage = {
   getItem: (key: string): Promise<string | null> => AsyncStorage.getItem(key),
@@ -22,22 +21,4 @@ export const testAsyncStorage = {
       impl(key, value, original),
     );
   },
-};
-
-export const inMemoryKeyValueStorage = (
-  initial?: ReadonlyMap<string, string>,
-): KeyValueStorage & { readonly entries: Map<string, string> } => {
-  const entries = new Map<string, string>(initial);
-  const storage = makeKeyValueStorage({
-    getItem: (key) => Promise.resolve(entries.get(key) ?? null),
-    setItem: (key, value) => {
-      entries.set(key, value);
-      return Promise.resolve();
-    },
-    removeItem: (key) => {
-      entries.delete(key);
-      return Promise.resolve();
-    },
-  });
-  return { ...storage, entries };
 };

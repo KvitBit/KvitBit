@@ -103,8 +103,7 @@ function parseValue(c: Cursor): TlaValue {
 }
 
 /** Parses one TLA+ value as TLC prints it. */
-export const parseTla = (source: string): TlaValue =>
-  parseValue({ tokens: tokenize(source), at: 0 });
+const parseTla = (source: string): TlaValue => parseValue({ tokens: tokenize(source), at: 0 });
 
 /** Joins each `/\ name = value` entry with its continuation lines. */
 const entries = (lines: ReadonlyArray<string>): ReadonlyMap<string, TlaValue> => {
@@ -122,7 +121,7 @@ const entries = (lines: ReadonlyArray<string>): ReadonlyMap<string, TlaValue> =>
 };
 
 /** Splits TLC's "The behavior up to this point is" block into states. */
-export const parseTrace = (output: string): ReadonlyArray<TraceState> => {
+const parseTrace = (output: string): ReadonlyArray<TraceState> => {
   const start = Str.indexOf(TRACE_START)(output);
   if (Option.isNone(start)) return [];
   const states: Array<TraceState> = [];

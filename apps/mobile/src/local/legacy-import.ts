@@ -22,10 +22,10 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 
-export const LEGACY_PREFIX = "kvitbit-native:scope:";
-export const LEGACY_REGISTRY_KEY = "kvitbit-native:scopes";
+const LEGACY_PREFIX = "kvitbit-native:scope:";
+const LEGACY_REGISTRY_KEY = "kvitbit-native:scopes";
 /** Bound JSON decoding in UTF-16 code units, independently of native storage limits. */
-export const LEGACY_VALUE_LIMIT = 6 * 1024 * 1024;
+const LEGACY_VALUE_LIMIT = 6 * 1024 * 1024;
 
 /** The public AsyncStorage surface the import needs; never its private SQLite files. */
 export interface LegacySource {
@@ -40,7 +40,7 @@ export interface LegacyCache {
   readonly checkpoint: Checkpoint | null;
 }
 
-export interface LegacyScope {
+interface LegacyScope {
   readonly scope: StorageScope;
   readonly rows: ReadonlyArray<Intent>;
   readonly confirmations: RecordConfirmations;
@@ -48,7 +48,7 @@ export interface LegacyScope {
   readonly cache: LegacyCache;
 }
 
-export interface LegacyDiscovery {
+interface LegacyDiscovery {
   /** Every legacy key present, registry included: the only keys cleanup may remove. */
   readonly keys: ReadonlyArray<string>;
   readonly scopes: ReadonlyArray<LegacyScope>;

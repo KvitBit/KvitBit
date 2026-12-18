@@ -101,7 +101,7 @@ function InboxBody(props: {
   );
 }
 
-export function InboxView(props: {
+function InboxView(props: {
   readonly reminders?: import("react").ReactNode;
   readonly inbox: Inbox;
   readonly workspaces: ReadonlyArray<WorkspaceSummary>;

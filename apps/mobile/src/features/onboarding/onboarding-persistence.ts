@@ -90,7 +90,7 @@ const onboardingStorageKey = (scope: OnboardingScope): string =>
 const decodeOnboarding = Schema.decodeEffect(PersistedOnboarding);
 const encodeOnboarding = Schema.encodeEffect(PersistedOnboarding);
 
-export const makeOnboardingStoreFromKeyValue = (storage: KeyValueStorage): OnboardingStore => ({
+const makeOnboardingStoreFromKeyValue = (storage: KeyValueStorage): OnboardingStore => ({
   read: (origin, userId) =>
     runMobileEffect(
       storage.get(onboardingStorageKey({ origin, userId })).pipe(

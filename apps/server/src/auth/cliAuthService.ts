@@ -302,7 +302,7 @@ const liveNow = Effect.fn("cliAuth.liveNow")(function* (row: VerificationRow) {
   return DateTime.toDateUtc(DateTime.makeUnsafe(nowMs));
 });
 
-export type CliAuthDecidePayload = HttpApiEndpoint.Request<
+type CliAuthDecidePayload = HttpApiEndpoint.Request<
   typeof Api.groups.cliAuth.endpoints.decide
 >["payload"];
 

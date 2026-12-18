@@ -16,9 +16,9 @@ import { changesWith, getWith, listWith } from "./reads";
 import { makeSend } from "./send";
 import { makeSite, SiteOrigin } from "./site";
 
-export { changesWith, GETS, getWith, LISTS, listWith } from "./reads";
+export { GETS, LISTS } from "./reads";
 export { replyOf } from "./reply";
-export { makeSend, SENDERS } from "./send";
+export { SENDERS } from "./send";
 export { makeSite, SiteOrigin } from "./site";
 export { IfNoneMatch, withIfNoneMatch } from "./wire";
 

@@ -67,59 +67,56 @@ const toStored = (fixing: CnbFixing): typeof StoredRates.Type =>
     rate: BigDecimal.format(rate),
   }));
 
-export const make: Effect.Effect<
-  ExchangeRates["Service"],
-  never,
-  ExchangeRates | SqlClient.SqlClient
-> = Effect.gen(function* () {
-  const inner = yield* ExchangeRates;
-  const sql = yield* SqlClient.SqlClient;
+const make: Effect.Effect<ExchangeRates["Service"], never, ExchangeRates | SqlClient.SqlClient> =
+  Effect.gen(function* () {
+    const inner = yield* ExchangeRates;
+    const sql = yield* SqlClient.SqlClient;
 
-  /** A hit, a miss, or a row for `date` that exists but does not decode. */
-  type Lookup =
-    | { readonly _tag: "Hit"; readonly fixing: CnbFixing }
-    | { readonly _tag: "Miss" }
-    | { readonly _tag: "Unreadable" };
-  const miss: Lookup = { _tag: "Miss" };
+    /** A hit, a miss, or a row for `date` that exists but does not decode. */
+    type Lookup =
+      | { readonly _tag: "Hit"; readonly fixing: CnbFixing }
+      | { readonly _tag: "Miss" }
+      | { readonly _tag: "Unreadable" };
+    const miss: Lookup = { _tag: "Miss" };
 
-  const read = (date: IsoDate): Effect.Effect<Lookup> =>
-    sql<{ sequence: unknown; rates: unknown }>`
+    const read = (date: IsoDate): Effect.Effect<Lookup> =>
+      sql<{ sequence: unknown; rates: unknown }>`
       select sequence, rates from fx_fixings where fixing_date = ${date}
     `.pipe(
-      sql.withTransaction,
-      Effect.catch((cause) =>
-        Effect.as(Effect.logWarning("fx_fixings read failed", cause), [] as const),
-      ),
-      Effect.flatMap(([row]) =>
-        row === undefined
-          ? Effect.succeed(miss)
-          : decodeRow(row).pipe(
-              Effect.map(
-                ({ sequence, rates }): Lookup => ({
-                  _tag: "Hit",
-                  fixing: {
-                    fixingDate: date,
-                    sequence,
-                    rates: Arr.map(rates, (r) => ({
-                      ...r,
-                      rate: BigDecimal.fromStringUnsafe(r.rate),
-                    })),
-                  },
-                }),
+        sql.withTransaction,
+        Effect.catch((cause) =>
+          Effect.as(Effect.logWarning("fx_fixings read failed", cause), [] as const),
+        ),
+        Effect.flatMap(([row]) =>
+          row === undefined
+            ? Effect.succeed(miss)
+            : decodeRow(row).pipe(
+                Effect.map(
+                  ({ sequence, rates }): Lookup => ({
+                    _tag: "Hit",
+                    fixing: {
+                      fixingDate: date,
+                      sequence,
+                      rates: Arr.map(rates, (r) => ({
+                        ...r,
+                        rate: BigDecimal.fromStringUnsafe(r.rate),
+                      })),
+                    },
+                  }),
+                ),
+                Effect.catch((cause) =>
+                  Effect.as(Effect.logWarning("fx_fixings row unreadable", cause), {
+                    _tag: "Unreadable",
+                  } as const),
+                ),
               ),
-              Effect.catch((cause) =>
-                Effect.as(Effect.logWarning("fx_fixings row unreadable", cause), {
-                  _tag: "Unreadable",
-                } as const),
-              ),
-            ),
-      ),
-    );
+        ),
+      );
 
-  const write = Effect.fn("SqlCache.write")(
-    function* (fixing: CnbFixing, repair: boolean) {
-      const rates = yield* encodeRates(toStored(fixing));
-      yield* sql`
+    const write = Effect.fn("SqlCache.write")(
+      function* (fixing: CnbFixing, repair: boolean) {
+        const rates = yield* encodeRates(toStored(fixing));
+        yield* sql`
       insert into fx_fixings (fixing_date, sequence, rates, fetched_at)
       values (${fixing.fixingDate}, ${fixing.sequence}, ${rates}::jsonb, now())
       on conflict (fixing_date) ${
@@ -129,27 +126,27 @@ export const make: Effect.Effect<
           : sql`do nothing`
       }
     `.pipe(sql.withTransaction, Effect.asVoid);
-    },
-    Effect.catch((cause) => Effect.logWarning("fx_fixings write failed", cause)),
-  );
+      },
+      Effect.catch((cause) => Effect.logWarning("fx_fixings write failed", cause)),
+    );
 
-  return {
-    fixing: (date) =>
-      read(date).pipe(
-        Effect.flatMap((lookup) =>
-          lookup._tag === "Hit"
-            ? Effect.succeed(lookup.fixing)
-            : inner
-                .fixing(date)
-                .pipe(
-                  Effect.tap((fixing) =>
-                    write(fixing, lookup._tag === "Unreadable" && fixing.fixingDate === date),
+    return {
+      fixing: (date) =>
+        read(date).pipe(
+          Effect.flatMap((lookup) =>
+            lookup._tag === "Hit"
+              ? Effect.succeed(lookup.fixing)
+              : inner
+                  .fixing(date)
+                  .pipe(
+                    Effect.tap((fixing) =>
+                      write(fixing, lookup._tag === "Unreadable" && fixing.fixingDate === date),
+                    ),
                   ),
-                ),
+          ),
         ),
-      ),
-  };
-});
+    };
+  });
 
 /** Wraps the `ExchangeRates` it is provided with; needs a `SqlClient` on the migrated schema. */
 export const layer: Layer.Layer<ExchangeRates, never, ExchangeRates | SqlClient.SqlClient> =

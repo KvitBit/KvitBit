@@ -90,7 +90,7 @@ export const authTables = {
 } as const;
 
 /** Better Auth paths that need a bot proof, and the scope each one signs (section 2.6). */
-export const BOT_PROTECTED_PATHS: Readonly<Record<string, BotScope>> = {
+const BOT_PROTECTED_PATHS: Readonly<Record<string, BotScope>> = {
   "/sign-up/email": "sign_up",
   "/sign-in/email": "sign_in",
   "/sign-in/magic-link": "magic_link",
@@ -98,7 +98,7 @@ export const BOT_PROTECTED_PATHS: Readonly<Record<string, BotScope>> = {
 };
 
 /** Header carrying the base64 ALTCHA payload. */
-export const BOT_PROOF_HEADER = "x-altcha";
+const BOT_PROOF_HEADER = "x-altcha";
 
 type Sender<Data> = (data: Data, request?: Request) => Promise<void>;
 interface LinkData {
@@ -118,12 +118,12 @@ export interface SecurityNotice {
   readonly user: { readonly id: string; readonly email: string };
 }
 
-export interface OAuthPairCredentials {
+interface OAuthPairCredentials {
   readonly clientId: string;
   readonly clientSecret: Redacted.Redacted<string>;
 }
 
-export interface ChatGptOAuthCredentials extends OAuthPairCredentials {
+interface ChatGptOAuthCredentials extends OAuthPairCredentials {
   /** Override for OpenAI's OIDC discovery URL (defaults to `https://auth.openai.com/.well-known/openid-configuration`). */
   readonly discoveryUrl?: string | undefined;
 }
@@ -250,7 +250,7 @@ const metadataUrl = (input: string | URL | Request): string =>
  * 5 per minute per email across the bot-protected paths, after the proof passed; 429
  * `RateLimited` with `Retry-After`.
  */
-export const emailRateLimitHook = (limiter: EmailRateLimiter): BeforeHook => ({
+const emailRateLimitHook = (limiter: EmailRateLimiter): BeforeHook => ({
   matcher: isBotProtected,
   handler: createAuthMiddleware((ctx) =>
     runAuthPromise(
@@ -278,7 +278,7 @@ export const emailRateLimitHook = (limiter: EmailRateLimiter): BeforeHook => ({
  * effect. A bad proof answers 400 `InvalidBotProof`; a store outage answers 503 with
  * `Retry-After: 5` and never fails open (rules B2, B3, B6).
  */
-export const botProtectionHook = (botProtection: BotProtection["Service"]): BeforeHook => ({
+const botProtectionHook = (botProtection: BotProtection["Service"]): BeforeHook => ({
   matcher: isBotProtected,
   handler: createAuthMiddleware((ctx) =>
     runAuthPromise(
@@ -322,7 +322,7 @@ const clientAuthDescription = `token_endpoint_auth_method must be one of ${Arr.j
  * Section 6.2 step 5: an authorization request needs a non-empty `state` and
  * `resource=<mcpResource>`. The provider treats both as optional, so this hook enforces them.
  */
-export const oauthAuthorizeHook = (mcpResource: string): BeforeHook => ({
+const oauthAuthorizeHook = (mcpResource: string): BeforeHook => ({
   matcher: (ctx) => ctx.path === "/oauth2/authorize",
   handler: createAuthMiddleware((ctx) =>
     runAuthPromise(
@@ -343,7 +343,7 @@ export const oauthAuthorizeHook = (mcpResource: string): BeforeHook => ({
 });
 
 /** Dynamic registration may only ask for the advertised client authentication methods. */
-export const oauthRegisterHook: BeforeHook = {
+const oauthRegisterHook: BeforeHook = {
   matcher: (ctx) => ctx.path === "/oauth2/register",
   handler: createAuthMiddleware((ctx) => {
     const method: unknown = ctx.body?.token_endpoint_auth_method;
@@ -361,7 +361,7 @@ export const oauthRegisterHook: BeforeHook = {
 };
 
 /** The cimd plugin's metadata document size limit (`MAX_RESPONSE_BYTES` in @better-auth/cimd). */
-export const CLIENT_METADATA_MAX_BYTES = 5120;
+const CLIENT_METADATA_MAX_BYTES = 5120;
 
 /**
  * Most the metadata guard reads of a body without `Content-Length`: the larger of the cimd
@@ -626,7 +626,7 @@ const startResetSession = Effect.fn("startResetSession")(function* (
  * failure here is logged and leaves the plain `{ status: true }` response, as the reset itself
  * already committed.
  */
-export const resetSignInHook = (resets: CommittedResets): AfterHook => ({
+const resetSignInHook = (resets: CommittedResets): AfterHook => ({
   matcher: (ctx) => ctx.path === "/reset-password",
   handler: createAuthMiddleware((ctx) => {
     const { request } = ctx;

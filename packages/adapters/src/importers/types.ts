@@ -199,7 +199,7 @@ export interface ImportExecutionResult {
   readonly warnings: ReadonlyArray<ImportWarning>;
 }
 
-export interface ProviderExportStep {
+interface ProviderExportStep {
   readonly label: string;
   readonly path: string;
   readonly choice: string;

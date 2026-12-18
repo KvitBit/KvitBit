@@ -37,8 +37,6 @@ import { clock as makeTestClock, type TestClock } from "../../src/local/memory";
 
 export const WS = WorkspaceId.make("01932f5e-7b6a-7c3d-8e9f-0a1b2c3d4e5f");
 export const WS2 = WorkspaceId.make("01932f5e-7b6a-7c3d-8e9f-0a1b2c3d4e60");
-export const C1 = "01932f5e-7b6a-7c3d-8e9f-000000000001";
-export const C2 = "01932f5e-7b6a-7c3d-8e9f-000000000002";
 export const USER = "user-1";
 
 interface Row {

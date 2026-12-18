@@ -47,7 +47,6 @@ export {
   deductibilityPercent,
   EXPENSE_VAT_TREATMENTS,
   type ExpenseAttachmentData,
-  type ExpenseDeductibility,
   type ExpenseDetailData,
   type ExpenseSettlement,
   type ExpenseSummaryData,
@@ -71,13 +70,6 @@ export const ALLOWED_ATTACHMENT_TYPES: ReadonlyArray<string> = [
   "image/jpeg",
   "image/png",
   "image/heic",
-];
-
-export const COMMON_CURRENCIES: ReadonlyArray<CurrencyCode> = [
-  CurrencyCode.make("CZK"),
-  CurrencyCode.make("EUR"),
-  CurrencyCode.make("USD"),
-  CurrencyCode.make("GBP"),
 ];
 
 const decodeExpenseInputJson = Schema.decodeUnknownOption(Schema.toCodecJson(ExpenseInput));

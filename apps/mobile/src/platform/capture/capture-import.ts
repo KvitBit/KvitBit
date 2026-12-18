@@ -29,7 +29,7 @@ type Entry = readonly [key: string, value: string];
 type Database = SqlClient.SqlClient;
 
 const singletons: ReadonlySet<string> = new Set([lost, newest]);
-export const isCaptureKey = (key: string) => Str.startsWith(prefix)(key) || singletons.has(key);
+const isCaptureKey = (key: string) => Str.startsWith(prefix)(key) || singletons.has(key);
 const invalid = () =>
   StorageAborted.make({ reason: "Capture upgrade verification failed. Repair storage and retry." });
 const changed = () =>

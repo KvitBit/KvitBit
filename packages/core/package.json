@@ -9,7 +9,8 @@
     "./engines": "./src/engines/index.ts",
     "./runtime": "./src/runtime.ts",
     "./ports": "./src/ports.ts",
-    "./testing": "./src/testing/index.ts"
+    "./testing": "./src/testing/index.ts",
+    "./testing/scenarios": "./test/scenarios.ts"
   },
   "scripts": {
     "lint": "biome check --error-on-warnings .",

@@ -16,7 +16,7 @@ import { pragueIsoDate as pragueDate } from "../shared/dates";
 export type SessionDeviceForm = "phone" | "tablet" | "computer" | "terminal" | "unknown";
 
 /** A browser or tool by its product name, the Kvitbit mobile app, or an agent we cannot name. */
-export type SessionClient =
+type SessionClient =
   | { readonly _tag: "Named"; readonly name: string }
   | { readonly _tag: "KvitbitApp" }
   | { readonly _tag: "Unknown" };

@@ -7,7 +7,6 @@ export const decodeJson = async <A>(
 ): Promise<A> => Schema.decodeUnknownSync(schema)(await res.json());
 
 export const IdSchema = Schema.Struct({ id: Schema.String });
-export const IdRevisionSchema = Schema.Struct({ id: Schema.String, revision: Schema.Number });
 export const IdNumberSchema = Schema.Struct({ id: Schema.String, number: Schema.String });
 export const IdNumberTotalSchema = Schema.Struct({
   id: Schema.String,
@@ -21,18 +20,11 @@ export const WorkspaceSummarySchema = Schema.Struct({
   name: Schema.String,
 });
 export const ShareLinkSchema = Schema.Struct({ url: Schema.String });
-export const ApiKeyCreatedSchema = Schema.Struct({ key: IdSchema, secret: Schema.String });
 export const MemberListSchema = Schema.Array(
   Schema.Struct({ userId: Schema.String, email: Schema.String, role: Schema.String }),
 );
 export const ItemsListSchema = Schema.Struct({
   items: Schema.optional(Schema.Array(IdSchema)),
-});
-export const UnknownArraySchema = Schema.Array(Schema.Unknown);
-export const UnknownPageSchema = Schema.Struct({ items: UnknownArraySchema });
-export const CompanyLookupSchema = Schema.Struct({
-  name: Schema.optional(Schema.String),
-  ico: Schema.optional(Schema.String),
 });
 export const RunContextSchema = Schema.Struct({
   runId: Schema.String,

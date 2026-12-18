@@ -13,7 +13,7 @@ import { runMobileEffect } from "../runtime/request-intent";
 const nullableString: string | null = null;
 const nullableDate: Date | null = null;
 
-export const expoUpdatesStandIn = {
+const expoUpdatesStandIn = {
   isEnabled: false,
   isEmbeddedLaunch: true,
   runtimeVersion: nullableString,

@@ -38,8 +38,6 @@ export class RunShell extends Command.Service<RunShell>()("@kvitbit/web/RunShell
   );
 }
 
-export type ShellCommand<Message> = Command.Command<Message, RunShell>;
-
 const shellCommandImpl = <Message>(
   message: Schema.Codec<Message, unknown, never, never>,
   name: string,

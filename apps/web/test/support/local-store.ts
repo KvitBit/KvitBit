@@ -272,9 +272,7 @@ const idleStatus: SyncStatus = {
   needsSession: false,
 };
 
-export const makeTestLocalSession = (
-  overrides: Partial<LocalSessionShape> = {},
-): LocalSessionShape => ({
+const makeTestLocalSession = (overrides: Partial<LocalSessionShape> = {}): LocalSessionShape => ({
   activate: () => Effect.void,
   unsynced: Effect.succeed(0),
   signOut: () => Effect.void,
@@ -285,9 +283,8 @@ export const makeTestLocalSession = (
   ...overrides,
 });
 
-export const testLocalSession = (
-  overrides: Partial<LocalSessionShape> = {},
-): Layer.Layer<LocalSession> => Layer.succeed(LocalSession)(makeTestLocalSession(overrides));
+const testLocalSession = (overrides: Partial<LocalSessionShape> = {}): Layer.Layer<LocalSession> =>
+  Layer.succeed(LocalSession)(makeTestLocalSession(overrides));
 
 /** `RunApi`, `RunShell` and the doubles themselves (for subscriptions): what a test provides. */
 export const testRunApi = (

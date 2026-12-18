@@ -17,14 +17,14 @@ import { forkFeatureEffect } from "../shared/ui-effect";
 
 type WebhookId = WebhookView["id"];
 
-export interface WebhookTestNotice {
+interface WebhookTestNotice {
   readonly id: WebhookId;
   readonly delivered: boolean;
   readonly status: number | null;
   readonly error: string | null;
 }
 
-export interface WebhooksState {
+interface WebhooksState {
   /** The webhook with an action in flight, or "new" while creating. */
   readonly busy: WebhookId | "new" | null;
   readonly notice: WebhookTestNotice | null;

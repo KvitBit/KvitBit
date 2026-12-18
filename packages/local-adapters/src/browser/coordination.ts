@@ -37,7 +37,7 @@ export interface NoticeChannel {
   readonly close: () => void;
 }
 
-export interface ConnectivityTarget {
+interface ConnectivityTarget {
   readonly addEventListener: (type: "online", listener: () => void) => void;
   readonly removeEventListener: (type: "online", listener: () => void) => void;
 }
@@ -54,9 +54,7 @@ export interface CoordinationEnvironment {
 }
 
 /** The browser's own objects, read on each access (getters), so a throw reaches `readBrowser`. */
-export const browserCoordinationEnvironment = (
-  namespace: BrowserNamespace,
-): CoordinationEnvironment => ({
+const browserCoordinationEnvironment = (namespace: BrowserNamespace): CoordinationEnvironment => ({
   get locks() {
     const navigator: Navigator | undefined = globalThis.navigator;
     return navigator?.locks;

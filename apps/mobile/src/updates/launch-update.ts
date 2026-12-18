@@ -59,13 +59,13 @@ export interface LaunchUpdateSource extends OtaUpdateSource, OtaUpdateReloadSour
 }
 
 /** How long a cold start waits for the manifest check before opening the cached bundle. */
-export const launchCheckTimeoutMs = 5000;
+const launchCheckTimeoutMs = 5000;
 
 /**
  * How long a cold start waits for a confirmed update to finish downloading
  * before opening the cached bundle and letting the download finish in the background.
  */
-export const launchDownloadTimeoutMs = 15_000;
+const launchDownloadTimeoutMs = 15_000;
 
 /**
  * Whether this mount should run the cold-start OTA update check. Web is served

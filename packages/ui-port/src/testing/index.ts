@@ -7,4 +7,4 @@ export * from "../../test/local/backfill.testkit";
 export * from "../../test/local/support";
 export { decodeList, decodeRecord, KIND_OPS, type KindOps } from "../local/engine/codecs";
 export { LocalEngineTesting } from "../local/engine/layer";
-export { clock, clockLayer, type TestClock } from "../local/memory";
+export { clock, type TestClock } from "../local/memory";

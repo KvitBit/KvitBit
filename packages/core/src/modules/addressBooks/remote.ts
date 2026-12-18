@@ -25,7 +25,7 @@ const CredentialsJson = Schema.fromJsonString(BasicCredentialsSchema);
 const encodeCredentials = Schema.encodeEffect(CredentialsJson);
 const decodeCredentials = Schema.decodeEffect(CredentialsJson);
 
-export const addressBookUnavailable = Unavailable.make({ dependency: "address_book" });
+const addressBookUnavailable = Unavailable.make({ dependency: "address_book" });
 
 /** Seals `{username, password}` for one book (AAD `workspaceId|bookId`). */
 export const sealCredentials = Effect.fn("AddressBooks.sealCredentials")(function* (

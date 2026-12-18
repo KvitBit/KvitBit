@@ -21,7 +21,7 @@ export {
   resolveSource,
   type ThemeState,
 } from "./engine";
-export { PRESET_IDS, type PresetDefinition, PresetDefinitions } from "./presets";
+export { PRESET_IDS, PresetDefinitions } from "./presets";
 export { KvitbitDefaultTheme, resolvePreset, resolveSeed } from "./resolve";
 export { SCHEME_VARIANTS, type SchemeVariant } from "./scheme";
 export {

@@ -8,7 +8,7 @@ import { PAYMENT_METHODS } from "../shared/domain-choices";
 import {
   type BankAccountId,
   type ContactId,
-  CurrencyCode,
+  type CurrencyCode,
   type DocumentInput,
   type DocumentKind,
   type DocumentPatch,
@@ -89,10 +89,6 @@ export interface EditorDraft {
   readonly overrideNumber: string;
   readonly lines: ReadonlyArray<EditorLineDraft>;
 }
-
-export const COMMON_CURRENCIES = Arr.map(["CZK", "EUR", "USD", "GBP", "PLN"], (currency) =>
-  CurrencyCode.make(currency),
-);
 
 export { PAYMENT_METHODS };
 

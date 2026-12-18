@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { StatutoryText } from "@kvitbit/core/engines";
 import { LOCALES, type VatTreatment } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
-import { StatutoryText } from "../../../core/src/engines/statutory";
 import { statutoryNotes, statutoryTitle } from "../../src/pdf";
 
 const notes = (

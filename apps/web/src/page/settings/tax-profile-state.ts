@@ -31,7 +31,7 @@ import { Failure } from "../../app/api";
 import { AutosaveModel } from "../../app/autosave";
 import * as Remote from "../../app/remote";
 
-export const PROFILE_FIELDS = [
+const PROFILE_FIELDS = [
   "firstName",
   "lastName",
   "title",
@@ -42,14 +42,8 @@ export const PROFILE_FIELDS = [
   "defaultExpenseMode",
   "czNace",
 ] as const;
-export const PERSON_FIELDS = [
-  "firstName",
-  "lastName",
-  "title",
-  "birthDate",
-  "birthNumber",
-] as const;
-export const YEAR_MONTH_FIELDS = [
+const PERSON_FIELDS = ["firstName", "lastName", "title", "birthDate", "birthNumber"] as const;
+const YEAR_MONTH_FIELDS = [
   "activityMonths",
   "spouseMonths",
   "spouseZtppMonths",
@@ -72,14 +66,12 @@ export const ADVANCE_FIELDS = [
 ] as const;
 const YEAR_FIELDS = [...YEAR_MONTH_FIELDS, ...DEDUCTION_FIELDS, ...ADVANCE_FIELDS] as const;
 
-export const ProfileField = Schema.Literals(PROFILE_FIELDS);
-export type ProfileField = typeof ProfileField.Type;
+const ProfileField = Schema.Literals(PROFILE_FIELDS);
 export const PersonField = Schema.Literals(PERSON_FIELDS);
 export type PersonField = typeof PersonField.Type;
 export const YearField = Schema.Literals(YEAR_FIELDS);
 export type YearField = typeof YearField.Type;
-export const ChildMonthsField = Schema.Literals(["months", "ztppMonths"]);
-export type ChildMonthsField = typeof ChildMonthsField.Type;
+const ChildMonthsField = Schema.Literals(["months", "ztppMonths"]);
 
 const PersonDraft = Schema.Record(PersonField, Schema.String);
 export type PersonDraft = typeof PersonDraft.Type;
@@ -193,7 +185,7 @@ const yearDraftOf = (year: TaxProfileYear): YearDraft => {
   };
 };
 
-export const emptyYear = (): YearDraft => yearDraftOf({});
+const emptyYear = (): YearDraft => yearDraftOf({});
 
 const fieldsOf = (profile: TaxProfile | null): TaxProfileDraft["fields"] => ({
   firstName: text(profile?.firstName),
@@ -251,8 +243,7 @@ export const yearDraft = (state: TaxProfileState): YearDraft =>
   state.draft.years[state.year] ?? emptyYear();
 
 /** The order a child gets in a year it has no entry for: first, second, then third and later. */
-export const defaultOrderOf = (index: number): TaxChildOrder =>
-  index === 0 ? 1 : index === 1 ? 2 : 3;
+const defaultOrderOf = (index: number): TaxChildOrder => (index === 0 ? 1 : index === 1 ? 2 : 3);
 
 /** The child's entry for the year, or the default one: its order from its place in the children. */
 export const childYearOf: {

@@ -92,7 +92,7 @@ export const en = {
   "964": "Historical legal entity (church fund)",
 } as const satisfies Readonly<Record<string, string>>;
 
-export type LegalFormCode = keyof typeof en;
+type LegalFormCode = keyof typeof en;
 
 /** Every locale names exactly the codes of `en`. */
 export type LegalFormTable = Readonly<Record<LegalFormCode, string>>;

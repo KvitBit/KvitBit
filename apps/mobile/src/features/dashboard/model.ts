@@ -7,10 +7,10 @@ import * as DateTime from "effect/DateTime";
 import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
 import * as Str from "effect/String";
-import { pragueIsoDate as pragueDate, pragueTodayIsoDate as pragueToday } from "../shared/dates";
+import { pragueTodayIsoDate as pragueToday } from "../shared/dates";
 import { type DashboardDocument, parseDocumentSummaries } from "../shared/document-codecs";
 
-export { type DashboardDocument, parseDocumentSummaries, pragueDate, pragueToday };
+export { type DashboardDocument, parseDocumentSummaries, pragueToday };
 
 export const DASHBOARD_LIST_LIMIT = 5;
 

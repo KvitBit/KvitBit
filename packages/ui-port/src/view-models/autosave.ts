@@ -51,7 +51,7 @@ export type AutosaveWriteOutcome<E> =
   | { readonly _tag: "Failed"; readonly error: E };
 
 /** Edits made while a write is in flight: none, some, or some followed by a flush. */
-export type AutosaveTrailing = "None" | "Edited" | "Flushed";
+type AutosaveTrailing = "None" | "Edited" | "Flushed";
 
 export type AutosaveStatus<E> =
   | { readonly _tag: "Clean" }
@@ -96,7 +96,7 @@ export type AutosaveHoldReason = "attention" | "foreign";
 export type AutosaveTone = "neutral" | "busy" | "success" | "warning" | "danger";
 
 /** The persistent status line both platforms render; `label: null` renders an empty region. */
-export interface AutosaveView {
+interface AutosaveView {
   readonly label: MessageKey | null;
   readonly tone: AutosaveTone;
   readonly action: { readonly _tag: "Retry" | "Reload"; readonly label: MessageKey } | null;

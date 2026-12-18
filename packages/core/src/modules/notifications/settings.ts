@@ -10,7 +10,7 @@ import * as Str from "effect/String";
 
 export const DEFAULT_TIME_ZONE = "Europe/Prague";
 /** Local time of the daily digest and of the Monday weekly one. */
-export const DIGEST_HOUR = 8;
+const DIGEST_HOUR = 8;
 
 export interface QuietHours {
   readonly enabled: boolean;
@@ -27,7 +27,7 @@ export interface NotificationSettings {
   readonly lastWeeklyDigestAt: string | null;
 }
 
-export const DEFAULT_QUIET_HOURS: QuietHours = { enabled: false, start: "22:00", end: "07:00" };
+const DEFAULT_QUIET_HOURS: QuietHours = { enabled: false, start: "22:00", end: "07:00" };
 
 export const defaultSettings = (userId: UserId): NotificationSettings => ({
   userId,

@@ -23,7 +23,7 @@ import { Tracking } from "./tracking";
 
 const { cacheStorage, publish, workspaceScope } = EngineContext;
 
-export const FEED_PAGE_LIMIT = 100;
+const FEED_PAGE_LIMIT = 100;
 /** Pages per sync run, so one sync never monopolises the connection. */
 const MAX_FEED_PAGES = 50;
 

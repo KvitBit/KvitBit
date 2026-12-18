@@ -15,6 +15,5 @@ export {
   layerDisabledWebhooks,
   makeCaptureWebhookSender,
   makeConsoleWebhookSender,
-  type WebhookSenderService,
 } from "./local";
 export { generateWebhookSecret } from "./sign";

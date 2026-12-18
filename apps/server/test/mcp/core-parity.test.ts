@@ -2,11 +2,11 @@ import { expect, test } from "bun:test";
 import { httpMcpToolName, mcpToolDiscovery } from "@kvitbit/api-contract";
 import * as Core from "@kvitbit/core";
 import { userOperationPort } from "@kvitbit/core";
+import { mobileCoreCapabilities } from "@kvitbit/mobile/capabilities";
+import { webCoreCapabilities } from "@kvitbit/web/capabilities";
 import * as Arr from "effect/Array";
 import * as Rec from "effect/Record";
 import * as Str from "effect/String";
-import { mobileCoreCapabilities } from "../../../mobile/capabilities";
-import { webCoreCapabilities } from "../../../web/capabilities";
 import { httpCoreCapabilities, httpCoreGaps } from "../../src/http/coreCapabilities";
 import { httpEndpointPolicies, httpOperations } from "../../src/mcp/httpOperations";
 

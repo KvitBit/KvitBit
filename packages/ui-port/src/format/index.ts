@@ -6,29 +6,22 @@
 export {
   type AddressField,
   type AddressFields,
-  type AddressPasteOptions,
   applyAddressInputChange,
   applyAddressPaste,
-  type ParsedAddress,
   parseAddress,
 } from "./address";
 export {
-  type BankAccountDisplayInput,
-  type CzechAccount,
   czechAccountToIban,
   formatBankAccount,
   formatCzechAccount,
   formatIban,
   ibanToCzechAccount,
-  normalizeIban,
   parseCzechAccount,
   validateBic,
   validateIban,
 } from "./bank";
 export {
   BUSINESS_TIME_ZONE,
-  type CalendarDate,
-  type DateStyle,
   formatDate,
   formatDateRange,
   formatDateTime,
@@ -36,14 +29,8 @@ export {
   formatMonthShort,
   parseIsoDate,
 } from "./date";
+export { documentRowTitle, documentSingleLineTitle } from "./document-title";
 export {
-  type DocumentRowTitle,
-  type DocumentTitleInput,
-  documentRowTitle,
-  documentSingleLineTitle,
-} from "./document-title";
-export {
-  EU_VAT_FORMATS,
   isValidIco,
   normalizeIco,
   normalizeVatId,
@@ -52,23 +39,5 @@ export {
   validateIco,
 } from "./ids";
 export { legalFormHint, legalFormLabel } from "./legal-form";
-export {
-  formatCompactMoney,
-  formatMoney,
-  type MoneyDisplay,
-  type MoneyInput,
-  type MoneyOptions,
-  moneyDisplay,
-} from "./money";
-export {
-  type DecimalInput,
-  formatNumber,
-  formatPercent,
-  formatQuantity,
-  formatVatRate,
-  type NumberOptions,
-  type Sign,
-  signOf,
-  toDecimalString,
-} from "./number";
-export { type FormatIssue, issue } from "./shared";
+export { formatCompactMoney, formatMoney, moneyDisplay } from "./money";
+export { formatNumber, formatPercent, formatQuantity, formatVatRate } from "./number";

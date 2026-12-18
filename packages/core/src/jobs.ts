@@ -71,7 +71,7 @@ export const deliveryJob = {
 
 // 2. PaymentReminders -------------------------------------------------------------------------
 
-export interface WorkspaceReminderSweepResult {
+interface WorkspaceReminderSweepResult {
   readonly workspaceId: WorkspaceId;
   readonly deliveryIds: ReadonlyArray<DeliveryId>;
 }

@@ -33,8 +33,6 @@ import {
   verifyDkimSignatureAgainstTxtRecords,
 } from "./dkim-core";
 
-export { normalizeDomain } from "./dkim-core";
-
 const DNS_QUERY_TIMEOUT = Duration.seconds(3);
 const MAX_SPF_DNS_LOOKUPS = 10;
 const MAX_SPF_VOID_LOOKUPS = 2;
@@ -61,8 +59,6 @@ const DnsCauseSchema = Schema.Struct({
 
 const decodeDnsCause = Schema.decodeUnknownOption(DnsCauseSchema);
 
-export type DnsErrorKind = "notfound" | "nodata" | "temperror";
-
 export class DnsLookupError extends Schema.TaggedError<
   DnsLookupError,
   { readonly brand: unique symbol }
@@ -85,18 +81,11 @@ export interface DnsResolverService {
   readonly resolveMx: (domain: string) => Effect.Effect<ReadonlyArray<MxRecord>, DnsLookupError>;
 }
 
-export class DnsResolver extends Context.Service<DnsResolver, DnsResolverService>()(
+class DnsResolver extends Context.Service<DnsResolver, DnsResolverService>()(
   "@kvitbit/alchemy/mail-forwarder/auth/DnsResolver",
 ) {}
 
-export type SpfStatus =
-  | "pass"
-  | "fail"
-  | "softfail"
-  | "neutral"
-  | "none"
-  | "temperror"
-  | "permerror";
+type SpfStatus = "pass" | "fail" | "softfail" | "neutral" | "none" | "temperror" | "permerror";
 
 export interface SpfResult {
   readonly status: SpfStatus;
@@ -109,7 +98,7 @@ export interface SpfCheckInput {
   readonly heloDomain: string;
 }
 
-export type DkimStatus = "pass" | "fail" | "temperror" | "permerror";
+type DkimStatus = "pass" | "fail" | "temperror" | "permerror";
 
 export interface DkimSignatureResult {
   readonly domain: string;
@@ -158,7 +147,7 @@ type MechanismOutcome = "match" | "nomatch" | "temperror" | "permerror";
 // Public entrypoints (top-down layout for clarity and low reader load)
 // ---------------------------------------------------------------------------
 
-export const liveDnsResolver: DnsResolverService = {
+const liveDnsResolver: DnsResolverService = {
   resolveTxt: (domain) => runDnsQuery(() => dnsPromises.resolveTxt(domain)),
   resolve4: (domain) => runDnsQuery(() => dnsPromises.resolve4(domain)),
   resolve6: (domain) => runDnsQuery(() => dnsPromises.resolve6(domain)),

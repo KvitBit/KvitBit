@@ -1,4 +1,9 @@
 import { describe, expect, test } from "bun:test";
+import {
+  nextAutoReleaseVersion,
+  parseReleaseRuntimeMeta,
+  releaseRuntimeObjectKey,
+} from "@kvitbit/mobile/release/storage-layout";
 import * as Fn from "effect/Function";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
@@ -7,12 +12,7 @@ import {
   isDirectMobileRuntimePath,
   isExcludedMobilePath,
   planAutoRelease,
-} from "../../../scripts/release/mobile-auto-release";
-import {
-  nextAutoReleaseVersion,
-  parseReleaseRuntimeMeta,
-  releaseRuntimeObjectKey,
-} from "./storage-layout";
+} from "./mobile-auto-release";
 
 const encodeJson = Fn.flow(
   Schema.encodeResult(Schema.fromJsonString(Schema.Unknown)),

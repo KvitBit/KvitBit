@@ -4,7 +4,6 @@ import {
   type ContactInput,
   type ContactRole,
   type ContactView,
-  CurrencyCode,
   type Page,
   type RegistryResult,
   type ReminderPolicy,
@@ -102,13 +101,6 @@ export type ContactFormErrorCode =
   | "country_invalid"
   | "due_days_invalid"
   | "reminder_offsets_invalid";
-
-export const CONTACT_CURRENCIES: ReadonlyArray<CurrencyCode> = [
-  CurrencyCode.make("CZK"),
-  CurrencyCode.make("EUR"),
-  CurrencyCode.make("USD"),
-  CurrencyCode.make("GBP"),
-];
 
 export const COMMON_COUNTRIES = ["CZ", "SK", "DE", "AT", "PL"] as const;
 

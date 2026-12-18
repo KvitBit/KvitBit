@@ -31,7 +31,7 @@ export type CommandId = keyof typeof enCommands;
  * Where the palette is open. `auth`: the sign-in family of pages; `share`: a public share link;
  * `public`: any other signed-out page; `account`: signed in outside a Workspace.
  */
-export const SURFACES = ["public", "auth", "share", "account", "workspace"] as const;
+const SURFACES = ["public", "auth", "share", "account", "workspace"] as const;
 export type Surface = (typeof SURFACES)[number];
 
 /**
@@ -97,7 +97,7 @@ export interface RouteAt {
 export type RouteBuilder = (at: RouteAt) => Option.Option<Route>;
 
 /** One input the palette asks for before running a command (the inline parameter step). */
-export type ParamKind = "text" | "email" | "ico" | "date" | "amount" | "currency" | "role";
+type ParamKind = "text" | "email" | "ico" | "date" | "amount" | "currency" | "role";
 
 export interface ParamSpec {
   readonly name: string;
@@ -121,7 +121,7 @@ export type Execution =
   | { readonly _tag: "Reauth"; readonly route: RouteBuilder };
 
 /** An HTTP endpoint (`group.endpoint`) or a same-origin path outside the typed contract. */
-export type HttpOperation = `${string}.${string}` | `site:${string}`;
+type HttpOperation = `${string}.${string}` | `site:${string}`;
 
 export interface CommandSpec {
   readonly id: CommandId;

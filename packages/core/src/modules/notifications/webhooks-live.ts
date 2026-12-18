@@ -228,7 +228,7 @@ const checkUrl = (url: string | undefined) =>
     ? Effect.void
     : Effect.fail(Invalid.make({ issues: [{ path: ["url"], code: "request.malformed" }] }));
 
-export const toView = (row: WebhookRecord): WebhookView => ({
+const toView = (row: WebhookRecord): WebhookView => ({
   id: row.id,
   name: row.name,
   url: row.url,

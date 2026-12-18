@@ -42,7 +42,7 @@ import { divideRound, HUNDRED, roundAt, sumAll, ZERO } from "./decimal";
 import type { FxRate } from "./fx";
 import { toCzk } from "./fx";
 
-export type { VatBreakdown, VatBucket } from "@kvitbit/domain/contract";
+export type { VatBreakdown } from "@kvitbit/domain/contract";
 
 export interface VatInputLine {
   readonly quantity: BigDecimal.BigDecimal;

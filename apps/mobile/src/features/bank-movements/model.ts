@@ -84,7 +84,7 @@ export const signedMovementAmount = ({
 export const isPositiveMoney = (money: Money): boolean =>
   BigDecimal.isGreaterThan(money.amount, BigDecimal.fromBigInt(0n));
 
-export const formatDecimalForInput = (value: BigDecimal.BigDecimal): string =>
+const formatDecimalForInput = (value: BigDecimal.BigDecimal): string =>
   value.pipe(BigDecimal.normalize, BigDecimal.format);
 
 export interface AllocationProportions {

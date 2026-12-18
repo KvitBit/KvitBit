@@ -19,7 +19,7 @@ const Url = Schema.String.pipe(
 );
 
 /** Health state machine fields (design §5); written only through `AddressBookHealthRepo`. */
-export const AddressBookHealthFields = {
+const AddressBookHealthFields = {
   health: AddressBookHealth,
   outageId: OptionalText,
   unstableSince: OptionalText,

@@ -147,7 +147,7 @@ export const dynamicSchemeRoles: {
  * An editor preview. Appearance previews an account theme and/or a style; Branding previews a
  * Workspace theme and never carries a style (Workspace branding has none).
  */
-export type ThemeDraft =
+type ThemeDraft =
   | {
       readonly _tag: "Appearance";
       /** None previews only the style over the current colour source. */
@@ -178,7 +178,7 @@ export interface ThemeState {
   readonly draft: Option.Option<ThemeDraft>;
 }
 
-export type ThemeOrigin = "dynamic" | "account" | "workspace" | "default" | "draft";
+type ThemeOrigin = "dynamic" | "account" | "workspace" | "default" | "draft";
 
 export interface EffectiveTheme {
   readonly scheme: "light" | "dark";
@@ -195,7 +195,7 @@ export interface EffectiveTheme {
 const CONTRAST_RANK: Readonly<Record<ThemeContrast, number>> = { standard: 0, medium: 1, high: 2 };
 
 /** `preference.contrast`, raised to at least `medium` when the OS asks for more contrast. */
-export const effectiveContrast: {
+const effectiveContrast: {
   (systemHighContrast: boolean): (preferred: ThemeContrast) => ThemeContrast;
   (preferred: ThemeContrast, systemHighContrast: boolean): ThemeContrast;
 } = Fn.dual(
@@ -205,7 +205,7 @@ export const effectiveContrast: {
 );
 
 /** Which source wins: draft > dynamic colour (when on and available) > account > workspace > default. */
-export const pickThemeSource = (
+const pickThemeSource = (
   state: ThemeState,
 ):
   | { readonly origin: "dynamic"; readonly dynamic: DynamicRoles }

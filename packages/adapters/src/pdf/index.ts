@@ -14,28 +14,23 @@ import { renderModern } from "./modern";
 import { prepare } from "./prepare";
 import { renderReportHtml } from "./report";
 
-export type { ChromiumOptions } from "./engine";
 export {
   ChromiumPdfEngine,
   FakePdfEngine,
   makeChromiumPdfEngine,
   makeFakePdfEngine,
   PdfEngine,
-  PdfEngineError,
 } from "./engine";
 export type {
   DocumentRenderModel,
   RenderBranding,
   RenderImage,
-  RenderIssuer,
   RenderLine,
-  RenderParty,
   RenderReference,
   ReportCell,
   ReportRenderModel,
 } from "./model";
 export { renderReportHtml } from "./report";
-export type { PrintedNote, StatutoryNoteCode } from "./statutory";
 export { statutoryNotes, statutoryTitle } from "./statutory";
 
 /** Bump when PDF template HTML/CSS changes so cached blobs invalidate automatically. */

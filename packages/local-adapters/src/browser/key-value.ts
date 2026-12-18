@@ -20,7 +20,7 @@ export interface KeyValueEnvironment {
   readonly session: () => Storage | undefined;
 }
 
-export const browserKeyValueEnvironment: KeyValueEnvironment = {
+const browserKeyValueEnvironment: KeyValueEnvironment = {
   local: () => globalThis.localStorage,
   session: () => globalThis.sessionStorage,
 };

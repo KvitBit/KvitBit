@@ -14,9 +14,7 @@ export const OAuthProviderIcon = ({ provider }: { readonly provider: OAuthProvid
   return <span aria-hidden="true" class="kb-oauth-logo" style={{ maskImage: `url("${image}")` }} />;
 };
 
-export const GoogleButton = (
-  options: Pick<ButtonOptions, "label" | "disabled" | "busy" | "onClick">,
-) => (
+const GoogleButton = (options: Pick<ButtonOptions, "label" | "disabled" | "busy" | "onClick">) => (
   <Button
     {...options}
     class="kb-google-button"

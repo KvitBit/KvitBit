@@ -19,7 +19,7 @@ import { checkBaseUrl, resolveSettings, type Settings } from "./settings";
 
 export const VERSION = packageJson.version;
 
-export interface Session {
+interface Session {
   readonly json: boolean;
   readonly print: Printer;
   readonly settings: Settings;

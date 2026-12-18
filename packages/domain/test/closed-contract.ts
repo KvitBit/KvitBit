@@ -88,29 +88,44 @@ type AssertViolation<T extends string> = [T] extends [never] ? false : true;
 type AssertTrue<T extends true> = T;
 
 // Compile-time assertions: fail `typecheck` if any violation string is produced.
-export type _ContractMustBeClosed = AssertNever<ContractViolations>;
-export type _PortsMustBeClosed = AssertNever<PortsViolations>;
+type _ContractMustBeClosed = AssertNever<ContractViolations>;
+type _PortsMustBeClosed = AssertNever<PortsViolations>;
 
 // Self-tests proving the guard actually inspects exported schemas and rejects open types.
-export type _ContactViewIsChecked = AssertNever<
+type _ContactViewIsChecked = AssertNever<
   typeof Contract.ContactView extends Schema.Top ? never : "ContactView must match Schema.Top"
 >;
-export type _TaggedErrorIsChecked = AssertNever<
+type _TaggedErrorIsChecked = AssertNever<
   typeof Contract.Invalid extends Schema.Top ? never : "Invalid must match Schema.Top"
 >;
-export type _RejectsUnknown = AssertTrue<AssertViolation<CheckClosed<unknown, "Probe">>>;
-export type _RejectsAny = AssertTrue<AssertViolation<CheckClosed<Schema.Any["Encoded"], "Probe">>>;
+type _RejectsUnknown = AssertTrue<AssertViolation<CheckClosed<unknown, "Probe">>>;
+type _RejectsAny = AssertTrue<AssertViolation<CheckClosed<Schema.Any["Encoded"], "Probe">>>;
 type OpenDictEncoded = ReturnType<
   typeof Schema.Record<typeof Schema.String, typeof Schema.Unknown>
 >["Encoded"];
-export type _RejectsOpenRecord = AssertTrue<AssertViolation<CheckClosed<OpenDictEncoded, "Probe">>>;
-export type _RejectsNestedOpenRecord = AssertTrue<
+type _RejectsOpenRecord = AssertTrue<AssertViolation<CheckClosed<OpenDictEncoded, "Probe">>>;
+type _RejectsNestedOpenRecord = AssertTrue<
   AssertViolation<CheckClosed<{ readonly nested: OpenDictEncoded }, "Probe">>
 >;
-export type _RejectsUnknownArray = AssertTrue<
+type _RejectsUnknownArray = AssertTrue<
   AssertViolation<CheckClosed<ReadonlyArray<unknown>, "Probe">>
 >;
-export type _AllowsJson = AssertNever<CheckClosed<Schema.Json, "Json">>;
-export type _AllowsTypedRecord = AssertNever<
-  CheckClosed<Readonly<Record<string, string>>, "Params">
->;
+type _AllowsJson = AssertNever<CheckClosed<Schema.Json, "Json">>;
+type _AllowsTypedRecord = AssertNever<CheckClosed<Readonly<Record<string, string>>, "Params">>;
+
+// Keep every assertion referenced for `noUnusedLocals` without exporting from this entry file.
+((
+  _?: [
+    _ContractMustBeClosed,
+    _PortsMustBeClosed,
+    _ContactViewIsChecked,
+    _TaggedErrorIsChecked,
+    _RejectsUnknown,
+    _RejectsAny,
+    _RejectsOpenRecord,
+    _RejectsNestedOpenRecord,
+    _RejectsUnknownArray,
+    _AllowsJson,
+    _AllowsTypedRecord,
+  ],
+) => undefined)();

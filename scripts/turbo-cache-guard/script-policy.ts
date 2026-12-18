@@ -6,7 +6,7 @@ import * as EffectRecord from "effect/Record";
 import * as Str from "effect/String";
 import { hasBypassFlag } from "../turbo-run/config";
 
-export interface ScriptPolicyIssue {
+interface ScriptPolicyIssue {
   readonly scope: "script-cache-policy";
   readonly message: string;
 }

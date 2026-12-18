@@ -597,7 +597,7 @@ const statReaderFile = Effect.fn("LocalDiskBucketReader.stat")(function* (
 });
 
 /** Read-only bucket reader rooted at `options.root` without creating missing directories. */
-export const makeLocalDiskBucketReader = Effect.fn("LocalDiskBucketReader.make")(function* (
+const makeLocalDiskBucketReader = Effect.fn("LocalDiskBucketReader.make")(function* (
   options: LocalDiskBlobStorageOptions,
 ) {
   const fs = yield* FileSystem.FileSystem;

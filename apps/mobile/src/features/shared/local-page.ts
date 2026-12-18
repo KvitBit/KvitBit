@@ -7,7 +7,7 @@ import {
 } from "@kvitbit/ui-port/api";
 import * as Fn from "effect/Function";
 
-export const localPageStep = <A, Q extends object>(page: PagedState<A, Q>): PagedStep<A, Q> => {
+const localPageStep = <A, Q extends object>(page: PagedState<A, Q>): PagedStep<A, Q> => {
   const paged = { ...page, status: "loading_more" as const, seq: page.seq + 1 };
   return {
     paged,

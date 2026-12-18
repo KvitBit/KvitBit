@@ -41,7 +41,7 @@ export interface IdbEnvironment {
 }
 
 /** The browser's own objects, read on each access (getters), so a throw reaches `readBrowser`. */
-export const browserIdbEnvironment = (): IdbEnvironment => ({
+const browserIdbEnvironment = (): IdbEnvironment => ({
   get indexedDB() {
     return globalThis.indexedDB;
   },

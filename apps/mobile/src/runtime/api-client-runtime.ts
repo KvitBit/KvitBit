@@ -37,7 +37,7 @@ export const credentialsFor = (token: string | null): Credentials =>
 
 export type SessionApiRunner = ApiRunner & { readonly dispose: () => Promise<void> };
 
-export interface ApiRunnerOptions {
+interface ApiRunnerOptions {
   /** Signed-in user id when known at construction time (activates synchronously before first call). */
   readonly userId?: string | null;
   /** Shared-device ephemeral mode (ADR-0014). */

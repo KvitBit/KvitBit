@@ -22,7 +22,7 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 
 /** Official ARES REST root. Pinned: callers cannot redirect lookups to another host. */
-export const aresBaseUrl = "https://ares.gov.cz/ekonomicke-subjekty-v-be/rest";
+const aresBaseUrl = "https://ares.gov.cz/ekonomicke-subjekty-v-be/rest";
 
 export interface AresV3Config {
   /** Upper bound for one lookup, request and body decode included. Default 5 seconds. */
@@ -65,7 +65,7 @@ const AresRegistrations = Schema.Struct({
 });
 
 /** Subset of ARES `EkonomickySubjekt`. */
-export const AresSubject = Schema.Struct({
+const AresSubject = Schema.Struct({
   ico: Schema.String,
   obchodniJmeno: Schema.String.check(
     Schema.makeFilter((name: string) => Str.trim(name).length > 0, {
@@ -81,7 +81,7 @@ export const AresSubject = Schema.Struct({
   seznamRegistraci: AresRegistrations.pipe(Schema.NullOr, Schema.optionalKey),
   dalsiUdaje: AresExtra.pipe(Schema.Array, Schema.optionalKey),
 });
-export type AresSubject = typeof AresSubject.Type;
+type AresSubject = typeof AresSubject.Type;
 
 const nonBlank = (value: string | null | undefined): string | undefined => {
   const trimmed = Str.trim(value ?? "");
@@ -206,7 +206,7 @@ const isTradeRegisterNaturalPerson = (
 };
 
 /** Maps a decoded ARES subject to the port record. Pure; exported for tests. */
-export const toRegistryRecord = (subject: AresSubject): RegistryRecord => {
+const toRegistryRecord = (subject: AresSubject): RegistryRecord => {
   const entry = registerEntry(subject);
   return {
     name: Str.trim(subject.obchodniJmeno),
@@ -249,7 +249,7 @@ const icoPathSegment = /^\d{8}$/u;
  * record; 404 -> null; IČO not eight digits -> null without a request; anything else
  * (other status, transport error, timeout, malformed body, foreign IČO) -> RegistryUnavailable.
  */
-export const make = Effect.fn("make")(function* (config: AresV3Config = {}) {
+const make = Effect.fn("make")(function* (config: AresV3Config = {}) {
   const client = yield* HttpClient.HttpClient;
   const scopedClient = HttpClient.withScope(client);
   const timeout = config.timeout ?? defaultTimeout;
@@ -287,7 +287,7 @@ export const make = Effect.fn("make")(function* (config: AresV3Config = {}) {
 export const layerHttp = (config: AresV3Config = {}) => Layer.effect(CompanyRegistry, make(config));
 
 /** CompanyRegistry over the platform fetch client. */
-export const layerConfig = (config: AresV3Config = {}) =>
+const layerConfig = (config: AresV3Config = {}) =>
   layerHttp(config).pipe(Layer.provide(FetchHttpClient.layer));
 
 /** Default live layer: fetch transport, 5 second timeout. */

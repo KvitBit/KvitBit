@@ -60,7 +60,6 @@ const CoreReposSql: Layer.Layer<CoreRepos, never, SqlClient.SqlClient> = Layer.m
 );
 
 export { PushDevicesRepoSql } from "./repos/pushDevices";
-export { WebhooksRepoSql } from "./repos/workspaceWebhooks";
 
 /** The SQL `CoreStore`, every repository port and the `UserDirectory`. */
 export const PersistenceLive: Layer.Layer<

@@ -18,17 +18,17 @@ import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Fn from "effect/Function";
 
-export interface ReportPeriod {
+interface ReportPeriod {
   readonly from: IsoDate | null;
   readonly to: IsoDate | null;
 }
 
-export interface ReportMoney {
+interface ReportMoney {
   readonly amount: string;
   readonly currency: CurrencyCode;
 }
 
-export interface ReportAmountRow {
+interface ReportAmountRow {
   readonly key: string;
   readonly label: string | null;
   readonly count: number;
@@ -38,14 +38,14 @@ export interface ReportAmountRow {
   readonly original: ReportMoney | null;
 }
 
-export interface ReportAmountTotals {
+interface ReportAmountTotals {
   readonly count: number;
   readonly net: ReportMoney;
   readonly vat: ReportMoney;
   readonly gross: ReportMoney;
 }
 
-export interface RevenueReportData {
+interface RevenueReportData {
   readonly report: "revenue";
   readonly period: ReportPeriod;
   readonly groupBy: "month" | "contact" | "currency";
@@ -53,7 +53,7 @@ export interface RevenueReportData {
   readonly totals: ReportAmountTotals;
 }
 
-export interface ExpensesReportData {
+interface ExpensesReportData {
   readonly report: "expenses";
   readonly period: ReportPeriod;
   readonly groupBy: "month" | "contact" | "currency" | "category";
@@ -62,14 +62,14 @@ export interface ExpensesReportData {
   readonly incomplete: number;
 }
 
-export interface ProfitReportRow {
+interface ProfitReportRow {
   readonly month: string;
   readonly revenue: ReportMoney;
   readonly expenses: ReportMoney;
   readonly profit: ReportMoney;
 }
 
-export interface ProfitReportData {
+interface ProfitReportData {
   readonly report: "profit";
   readonly period: ReportPeriod;
   readonly incomplete: number | null;
@@ -81,14 +81,14 @@ export interface ProfitReportData {
   };
 }
 
-export interface CashflowReportPoint {
+interface CashflowReportPoint {
   readonly month: string;
   readonly in: ReportMoney;
   readonly out: ReportMoney;
   readonly net: ReportMoney;
 }
 
-export interface CashflowReportData {
+interface CashflowReportData {
   readonly report: "cashflow";
   readonly period: ReportPeriod;
   readonly points: ReadonlyArray<CashflowReportPoint>;
@@ -131,7 +131,7 @@ type VatSourceRef =
   | { readonly _tag: "Document"; readonly id: DocumentId }
   | { readonly _tag: "Expense"; readonly id: ExpenseId };
 
-export interface VatLineData {
+interface VatLineData {
   readonly month: string;
   readonly treatment: VatTreatment;
   readonly ratePercent: string;
@@ -140,7 +140,7 @@ export interface VatLineData {
   readonly documents: ReadonlyArray<VatSourceRef>;
 }
 
-export interface VatSummaryReportData {
+interface VatSummaryReportData {
   readonly report: "vat_summary";
   readonly period: ReportPeriod;
   readonly incomplete: number | null;

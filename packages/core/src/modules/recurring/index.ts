@@ -46,7 +46,7 @@ export {
   TemplateViewSchema,
   templateView,
 } from "./view";
-export type { RecurringWake, WakeStatus } from "./wakeups";
+export type { RecurringWake } from "./wakeups";
 export {
   RecurringWakeups,
   WAKE_MARGIN_MS,

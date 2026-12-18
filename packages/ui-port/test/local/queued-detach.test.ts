@@ -1,18 +1,19 @@
 import { expect, test } from "bun:test";
 import { RecurringIssuance } from "@kvitbit/core/runtime";
-import { IsoDate, TemplateId, Templates } from "@kvitbit/domain/contract";
-import * as Effect from "effect/Effect";
-import * as TestClock from "effect/testing/TestClock";
-import { member, WORKSPACE_A } from "../../../core/test/helpers";
 import {
   as,
   DocumentsStub,
   job,
+  member,
   ok,
   scenario,
   templateInput,
   templateView,
-} from "../../../core/test/modules/recurring/fixtures";
+  WORKSPACE_A,
+} from "@kvitbit/core/testing/scenarios";
+import { IsoDate, TemplateId, Templates } from "@kvitbit/domain/contract";
+import * as Effect from "effect/Effect";
+import * as TestClock from "effect/testing/TestClock";
 import type { LocalRemoteShape } from "../../src/local";
 import { LocalEngineTesting } from "../../src/testing";
 import { setup } from "./support";

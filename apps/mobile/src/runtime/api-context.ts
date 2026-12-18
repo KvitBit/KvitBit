@@ -46,7 +46,7 @@ export type ApiCredentials =
 
 export type ApiCall<A, E> = (api: OnlineClient) => Effect.Effect<A, E, never>;
 export type StoreCall<A, E> = (store: LocalStoreShape) => Effect.Effect<A, E, never>;
-export type SessionCall<A, E> = (session: LocalSessionShape) => Effect.Effect<A, E, never>;
+type SessionCall<A, E> = (session: LocalSessionShape) => Effect.Effect<A, E, never>;
 
 export interface ApiRunner {
   /** Runs one online-only call through `LocalStore.online` (guarded against queued edits). */

@@ -106,7 +106,7 @@ export const rawPrefixSegments = (prefix: string): ReadonlyArray<string> | undef
  * backslashes and control characters. Every adapter applies the same rule, so a key that works
  * in tests works in production.
  */
-export const keyProblem = (key: string): string | undefined => {
+const keyProblem = (key: string): string | undefined => {
   if (key.length === 0) return "empty";
   if (new TextEncoder().encode(key).byteLength > 1024) return "longer than 1024 UTF-8 bytes";
   if (Str.startsWith("/")(key)) return "absolute";

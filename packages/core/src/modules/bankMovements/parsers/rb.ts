@@ -116,7 +116,7 @@ const extractRbFields = (
   return { map, openingDirection };
 };
 
-export const splitRbAccountAndName = (
+const splitRbAccountAndName = (
   raw: string | undefined,
 ): { readonly account: string | null; readonly name: string | null } => {
   if (raw === undefined) return { account: null, name: null };

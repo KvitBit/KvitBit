@@ -33,7 +33,7 @@ export type LocalLayer = Layer.Layer<
   KvitbitApi | HttpClient.HttpClient
 >;
 
-export interface BrowserEnvironment {
+interface BrowserEnvironment {
   readonly persistence?: IdbEnvironment;
   readonly coordination?: CoordinationEnvironment;
   readonly keyValue?: KeyValueEnvironment;

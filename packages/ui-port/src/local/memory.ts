@@ -19,7 +19,6 @@ import { CachePlanner, type CacheState, emptyCache } from "./cache";
 import {
   KeyValue,
   type KeyValueShape,
-  LocalClock,
   type LocalClockShape,
   LocalCoordination,
   type LocalCoordinationShape,
@@ -38,7 +37,7 @@ import {
 import { databaseName, type Intent, type StorageScope, scopeFromDatabase } from "./schema";
 
 /** One database: its cache, its outbox and its lost-session stamp. */
-export interface MemoryDatabase {
+interface MemoryDatabase {
   readonly cache: CacheState;
   readonly outbox: ReadonlyArray<Intent>;
   readonly confirmations?: RecordConfirmations;
@@ -265,9 +264,6 @@ const tab = Effect.fn("LocalMemory.tab")(function* (
     Layer.succeed(KeyValue, values),
   );
 });
-
-/** A clock layer and its handle, shared by every tab of a test. */
-export const clockLayer = (testClock: TestClock) => Layer.succeed(LocalClock, testClock);
 
 export { clock };
 

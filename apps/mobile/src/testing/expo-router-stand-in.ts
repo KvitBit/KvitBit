@@ -104,7 +104,7 @@ export const expoRouterStandIn = (hooks: Partial<ExpoRouterHooks> = {}) => ({
   ...hooks,
 });
 
-export type ExpoRouterStandIn = ReturnType<typeof expoRouterStandIn>;
+type ExpoRouterStandIn = ReturnType<typeof expoRouterStandIn>;
 
 type RouterMethods = Partial<
   Record<keyof typeof unusedExports.router, (...args: never[]) => unknown>

@@ -44,7 +44,7 @@ import {
 } from "./common";
 import { GcsAccessToken } from "./gcs-access-token";
 
-export interface GcsBucketReaderOptions {
+interface GcsBucketReaderOptions {
   readonly bucket: string;
   /** Defaults to `https://storage.googleapis.com`; set for an emulator. */
   readonly endpoint?: string | undefined;

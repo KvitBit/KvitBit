@@ -28,7 +28,7 @@ const field = (cause: unknown, key: "name" | "message"): string => {
   return Predicate.isString(value) ? value : "";
 };
 
-export const describe = (cause: unknown): string => {
+const describe = (cause: unknown): string => {
   const name = field(cause, "name");
   const message = field(cause, "message");
   const label = name === "" ? "Error" : name;

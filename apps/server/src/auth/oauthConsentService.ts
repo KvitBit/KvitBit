@@ -261,7 +261,7 @@ const loadClient = Effect.fnUntraced(function* (
 
 type LoadedConsent = Effect.Success<ReturnType<typeof loadConsent>>;
 type ProviderDecision = Parameters<typeof processWorkspaceConsent>[0];
-export type OauthConsentPayload = HttpApiEndpoint.Request<
+type OauthConsentPayload = HttpApiEndpoint.Request<
   typeof Api.groups.oauthConsent.endpoints.decide
 >["payload"];
 

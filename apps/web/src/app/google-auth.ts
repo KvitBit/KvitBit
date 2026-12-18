@@ -8,20 +8,18 @@ import { currentSearch, leaveApp } from "./browser";
 import type { Locale } from "./prefs";
 
 const isOAuthProvider = Schema.is(OAuthProviderId);
-const hasGoogleSignIn = Schema.is(Schema.Struct({ googleSignInEnabled: Schema.Literal(true) }));
 
 export const GoogleCallbackError = Schema.NullOr(
   Schema.Literals(["failed", "nonAuthoritativeEmail", "invitationEmailMismatch"]),
 );
 export type GoogleCallbackError = typeof GoogleCallbackError.Type;
 
-export const OAuthErrorKey = Schema.Literals([
+const OAuthErrorKey = Schema.Literals([
   "failed",
   "nonAuthoritativeEmail",
   "invitationEmailMismatch",
   "emailNotVerified",
 ]);
-export type OAuthErrorKey = typeof OAuthErrorKey.Type;
 
 export const OAuthCallbackError = Schema.NullOr(
   Schema.Struct({ provider: OAuthProviderId, error: OAuthErrorKey }),
@@ -41,7 +39,7 @@ export const googleCallbackError = (search: string): GoogleCallbackError => {
   }
 };
 
-export const oauthCallbackError = (search: string): OAuthCallbackError => {
+const oauthCallbackError = (search: string): OAuthCallbackError => {
   const params = new URLSearchParams(search);
   if (params.has("googleAuth")) {
     const legacy = googleCallbackError(search);
@@ -84,15 +82,6 @@ export const loadOAuthSignIn = <Message>(
   request(getPublicConfig, extractProviders, () => emptyProviders).pipe(
     Effect.map((providers) =>
       result({ providers, callbackError: oauthCallbackError(currentSearch()) }),
-    ),
-  );
-
-export const loadGoogleSignIn = <Message>(
-  result: (status: { enabled: boolean; callbackError: GoogleCallbackError }) => Message,
-) =>
-  request(getPublicConfig, hasGoogleSignIn, () => false).pipe(
-    Effect.map((enabled) =>
-      result({ enabled, callbackError: googleCallbackError(currentSearch()) }),
     ),
   );
 
@@ -153,13 +142,6 @@ export const startOAuth = ({
     ),
     Effect.isSuccess,
   );
-
-export const startGoogleAuth = (input: {
-  path: "/sign-in/social" | "/link-social";
-  callbackURL: string;
-  errorPath: string;
-  invitationToken?: string | undefined;
-}) => startOAuth({ ...input, provider: "google" });
 
 const PROVIDER_NAMES: Readonly<Record<OAuthProviderId, string>> = {
   google: "Google",
@@ -285,7 +267,7 @@ const isLastMethodRefusal = Schema.is(
   }),
 );
 
-export const unlinkGoogle = (accountId: string) =>
+const unlinkGoogle = (accountId: string) =>
   sendAuthRequest({ path: "/unlink-account", method: "POST", body: { accountId } }).pipe(
     Effect.flatMap(Schema.decodeUnknownEffect(Schema.Struct({ status: Schema.Literal(true) }))),
     Effect.match({

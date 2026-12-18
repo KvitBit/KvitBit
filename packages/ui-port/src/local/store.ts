@@ -207,7 +207,7 @@ export class LocalStore extends Context.Service<LocalStore, LocalStoreShape>()(
 ) {}
 
 /** How the client may queue (ADR-0014 invariants 2 and 3). */
-export type SyncMode =
+type SyncMode =
   /** Web Locks present: intents queue and drain. */
   | "queueing"
   /** No Web Locks: writes go straight to the server, offline writes are refused. */

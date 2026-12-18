@@ -81,7 +81,7 @@ const withResolvedTheme = (
         resolvedTheme,
       }));
 
-export type PreferencesUpdate = HttpApiEndpoint.Request<
+type PreferencesUpdate = HttpApiEndpoint.Request<
   typeof Api.groups.me.endpoints.updatePreferences
 >["payload"];
 

@@ -202,6 +202,13 @@ const ruleCases: readonly RuleCase[] = [
       "export const MappedLive = Canonical.pipe(Effect.service, Effect.map((s) => ({ run: s.run })), Layer.effect(Target));",
   },
   {
+    rule: "no-scripts-relative-workspace-imports",
+    directory: "scripts",
+    invalid: 'import { foo } from "../packages/core/src/index"; export const run = () => foo;',
+    valid:
+      'import { releasePrefix } from "@kvitbit/mobile/release/storage-layout";\nimport { helper } from "./helper";\nexport const run = () => [releasePrefix, helper];',
+  },
+  {
     rule: "no-throw-in-effect-modules",
     invalid: "export const run = () => { throw new Error('invalid'); };",
     valid: 'export const run = () => Effect.fail(Invalid.make({ code: "invalid" }));',
@@ -1598,6 +1605,38 @@ export const f = (endpoint: { annotations: Context.Context<never> }) => Context.
         file: "apps/server/src/auth/cliAuthService.ts",
         source:
           'import * as SqlClient from "effect/sql/SqlClient";\nexport const s = () => SqlClient;',
+        rules: [],
+      },
+      // no-scripts-relative-workspace-imports scope & cases
+      {
+        file: "scripts/release/escape-apps-invalid.ts",
+        source: 'import { app } from "../../apps/server/src/app";\nexport const run = () => app;',
+        rules: ["no-scripts-relative-workspace-imports"],
+      },
+      {
+        file: "scripts/escape-infra-dynamic-invalid.ts",
+        source: 'export const load = () => import("../infra/alchemy/src/config");',
+        rules: ["no-scripts-relative-workspace-imports"],
+      },
+      {
+        file: "scripts/escape-packages-export-invalid.ts",
+        source: 'export { x } from "../packages/domain/src/index";',
+        rules: ["no-scripts-relative-workspace-imports"],
+      },
+      {
+        file: "scripts/system-notice.ts",
+        source:
+          'import { PgWorkerDatabaseLive } from "../apps/server/src/persistence/database";\nexport const db = () => PgWorkerDatabaseLive;',
+        rules: [],
+      },
+      {
+        file: "scripts/non-import-path-valid.ts",
+        source: 'export const mobileDir = "../../apps/mobile";',
+        rules: [],
+      },
+      {
+        file: "formal/scripts-escape-out-of-scope-valid.ts",
+        source: 'import { x } from "../packages/core/src/index";\nexport const run = () => x;',
         rules: [],
       },
     ];

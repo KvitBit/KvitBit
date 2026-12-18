@@ -487,7 +487,9 @@
       "includes": [
         "**",
         "!**/{test,tests,testing,__tests__,__fixtures__,generated}/**",
-        "!**/*.{test,spec,test-utils}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"
+        "!**/*.{test,spec,test-utils}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
+        // Cross-surface capability audit script comparing HTTP, web, and mobile dispositions.
+        "!apps/server/core-surface-audit.ts"
       ]
     },
     {
@@ -525,6 +527,22 @@
       "path": "./lint/no-passthrough-service-alias.grit",
       "resolutionKind": "config",
       "includes": ["packages/core/src/**"]
+    },
+    {
+      "path": "./lint/no-scripts-relative-workspace-imports.grit",
+      "resolutionKind": "config",
+      "includes": [
+        "scripts/**",
+        // Alert inbox parses raw mail with the forwarder's internal MIME parser.
+        "!scripts/alert-inbox/{dkim,format}.ts",
+        // Migration safety checks read Alchemy's internal release migration contracts.
+        "!scripts/check-{contraction-soak,migration-compat}.ts",
+        // Mobile release scripts share pure release layout helpers under apps/mobile/release.
+        "!scripts/release/mobile-{auto-release,release}.ts",
+        // System notice CLI and its test connect through the server's database layers.
+        "!scripts/system-notice.ts",
+        "!scripts/system-notice.test.ts"
+      ]
     }
   ],
   "linter": {

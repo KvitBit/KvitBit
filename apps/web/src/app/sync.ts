@@ -205,7 +205,7 @@ const serverSignOut = sendAuthRequest({ path: "/sign-out", method: "POST", body:
  * non-empty outbox so the shell can ask; a storage failure still signs out (ADR-0014
  * invariant 5 drops this user's cache at the next user's activation).
  */
-export const signOutCommand = (mode: "keepUnsynced" | "discardUnsynced"): SyncCommand =>
+const signOutCommand = (mode: "keepUnsynced" | "discardUnsynced"): SyncCommand =>
   shellCommand(
     Message,
     "SignOut",

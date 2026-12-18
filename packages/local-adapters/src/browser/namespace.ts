@@ -26,7 +26,7 @@ export const WEB_NAMESPACE: BrowserNamespace = {
 };
 
 // Web and PWA share session epochs but clean up different IndexedDB databases.
-export const keyForPwa = (key: string): string =>
+const keyForPwa = (key: string): string =>
   Str.startsWith("kvitbit.cleanup:")(key) || Str.startsWith("kvitbit.redact:")(key)
     ? `kvitbit-pwa:${key}`
     : key;

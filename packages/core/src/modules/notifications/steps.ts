@@ -50,7 +50,7 @@ import { NotificationTimers } from "./timers";
 import { TOPIC_POLICY, type TopicPolicy, targets } from "./topics";
 
 /** Retention of inbox rows and fanned-out events (ADR-0009, J3a exception). */
-export const NOTIFICATION_RETENTION_MILLIS = 90 * 24 * 60 * 60 * 1000;
+const NOTIFICATION_RETENTION_MILLIS = 90 * 24 * 60 * 60 * 1000;
 
 export class NotificationRetry extends Schema.TaggedError<
   NotificationRetry,

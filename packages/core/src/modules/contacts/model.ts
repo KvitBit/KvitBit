@@ -44,7 +44,7 @@ const ContactFields = {
  * The link of a BYO anchor to its remote card (carddav-design §2). Absent on built-in Contacts.
  * Refresh writes these and the particulars without bumping `revision` (design §4).
  */
-export const ContactRemote = Schema.Struct({
+const ContactRemote = Schema.Struct({
   bookId: Schema.String,
   /** vCard UID, or `sha256(FN|first EMAIL|ORG)` when `uidSynthetic`. */
   uid: Schema.String,
@@ -56,7 +56,6 @@ export const ContactRemote = Schema.Struct({
   /** Set on a confirmed 404/410; the anchor stays (issued documents reference it). */
   missingAt: OptionalText,
 });
-export type ContactRemote = typeof ContactRemote.Type;
 
 export const ContactRowSchema = Schema.Struct({
   id: ContactIdSchema,

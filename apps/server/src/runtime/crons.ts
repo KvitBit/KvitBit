@@ -124,7 +124,7 @@ const recurringSweep = Effect.gen(function* () {
  * `bookId:probeAttempt:dueAtMs` like the after-commit start, so a running wake is not duplicated
  * and a lost start (or a book in outage before wakes existed) gets one.
  */
-export const addressBookProbeSweep = Effect.gen(function* () {
+const addressBookProbeSweep = Effect.gen(function* () {
   const engine = yield* WorkflowEngine.WorkflowEngine;
   const due = yield* AddressBookProbe.dueProbes();
   yield* Effect.forEach(

@@ -35,7 +35,7 @@ const field = (row: Row, name: string): Scalar | undefined => {
   return isScalar(value) ? value : undefined;
 };
 
-export const matches: {
+const matches: {
   <A extends Row>(query: Query<A>): (row: A) => boolean;
   <A extends Row>(row: A, query: Query<A>): boolean;
 } = Fn.dual(2, <A extends Row>(row: A, query: Query<A>) => {

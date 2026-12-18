@@ -19,7 +19,7 @@ import type { AddressBooks } from "../modules/addressBooks/service";
 import type { Inbox } from "../modules/notifications/inbox";
 import type { WorkspaceAlertPreferences } from "../modules/notifications/workspace-preferences";
 
-export type CorePortServiceMap = {
+type CorePortServiceMap = {
   readonly Workspaces: Workspaces;
   readonly Documents: Documents;
   readonly Contacts: Contacts;
@@ -40,7 +40,7 @@ export type CorePortServiceMap = {
 
 export type CorePortServices = CorePortServiceMap[keyof CorePortServiceMap];
 
-export type CorePortOperations = {
+type CorePortOperations = {
   readonly [Service in keyof CorePortServiceMap]: CorePortServiceMap[Service]["Service"];
 };
 
@@ -226,7 +226,6 @@ type OperationId<Port extends OperationPort> = {
 }[keyof typeof corePorts];
 
 export type CoreOperationId = OperationId<"user">;
-export type RuntimePortOperationId = OperationId<"runtime">;
 
 const assignments = Arr.flatMap(
   Rec.toEntries(corePorts),
@@ -236,10 +235,5 @@ const assignments = Arr.flatMap(
 
 export const userOperationPort = Arr.map(
   Arr.filter(assignments, ({ port }) => port === "user"),
-  ({ id }) => id,
-);
-
-export const runtimePortOperations = Arr.map(
-  Arr.filter(assignments, ({ port }) => port === "runtime"),
   ({ id }) => id,
 );

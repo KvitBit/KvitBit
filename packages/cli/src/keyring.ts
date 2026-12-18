@@ -27,7 +27,7 @@ const encoder = new TextEncoder();
  * quotes, so anything outside this set (quotes, backslashes, whitespace, newlines) is refused.
  */
 const SAFE_VALUE = /^[A-Za-z0-9_.~+/=:#@[\]-]+$/;
-export const isSafeKeyringValue = (value: string): boolean => SAFE_VALUE.test(value);
+const isSafeKeyringValue = (value: string): boolean => SAFE_VALUE.test(value);
 
 export interface KeyringShape {
   readonly get: (account: string) => Effect.Effect<Option.Option<string>>;

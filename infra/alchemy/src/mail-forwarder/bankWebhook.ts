@@ -22,7 +22,7 @@ import { extractHeaderFromDomain } from "./auth";
 import type { BankMailConfig } from "./config";
 import type { ParsedEmail } from "./mime";
 
-export const MAX_BANK_BODY_BYTES = 512 * 1024;
+const MAX_BANK_BODY_BYTES = 512 * 1024;
 const DEFAULT_WEBHOOK_TIMEOUT = Duration.seconds(15);
 
 const SpfStatusSchema = Schema.Literals([

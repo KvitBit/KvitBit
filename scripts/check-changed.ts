@@ -34,7 +34,7 @@ const knipInput =
 const formalManifest = "formal/manifest.json";
 const formalDependencies = /^packages\/(?:api-contract|core|db|domain)\//;
 const scriptsDependencies =
-  /^(?:(?:lint|scripts|apps\/mobile\/release)\/|(?:issue-pool\.config|knip)\.ts$|packages\/effect-ui-jsx\/(?:package\.json|transform\.d\.mts)$)/;
+  /^(?:(?:lint|scripts|apps\/mobile\/release)\/|(?:issue-pool|knip)\.config\.ts$|packages\/effect-ui-jsx\/(?:package\.json|transform\.d\.mts)$)/;
 const craploadSource = /^(?:apps|packages|infra)\/.*\.(?:[cm]ts|tsx?|etsx)$/s;
 const lintRuleInput = /(?:^|\/)biome\.jsonc?$|^lint\/.*\.grit$|^(?:bun\.lock|package\.json)$/;
 const lintRuleTest = "lint/lint-rules.test.ts";

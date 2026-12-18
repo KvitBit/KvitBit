@@ -83,7 +83,7 @@ const cipherLayer = Layer.succeed(
   }),
 );
 
-export const pushLayer = (enabled = true) =>
+const pushLayer = (enabled = true) =>
   Layer.mergeAll(senderLayer(enabled), cipherLayer, PushDevicesRepoMemory).pipe(
     Layer.provideMerge(captureLayer),
   );

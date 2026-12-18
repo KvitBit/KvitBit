@@ -15,7 +15,6 @@ import * as Arr from "effect/Array";
 import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
-import { type Text, text } from "../text";
 import { contrastRatio, relativeLuminance } from "./color/contrast";
 import { Hct } from "./color/hct";
 import {
@@ -33,8 +32,8 @@ import {
 import { SCHEME_VARIANTS, type SchemeVariant } from "./scheme";
 
 /** WCAG 2.x AA: 4.5:1 for body text, 3:1 for large text and UI components (1.4.11). */
-export const AA_TEXT = 4.5;
-export const AA_UI = 3;
+const AA_TEXT = 4.5;
+const AA_UI = 3;
 
 export interface RolePair {
   readonly foreground: M3ColorRole;
@@ -143,7 +142,7 @@ export const auditTheme = (schemes: ResolvedTheme["schemes"]): ContrastIssue[] =
  * `color` that reaches each requirement against its partner. When no candidate satisfies all of
  * them, the one with the best worst-case margin.
  */
-export const nearestPassing: {
+const nearestPassing: {
   (
     partners: ReadonlyArray<{ readonly color: string; readonly required: number }>,
   ): (color: string) => string;
@@ -486,20 +485,3 @@ export const failingPairs = (roles: Readonly<Record<M3ColorRole, string>>): Role
     CHECKED_ROLE_PAIRS,
     (p) => ratioOf(roles[p.foreground], roles[p.background]) < p.required,
   );
-
-/** Render-ready descriptor for a failing contrast pair. */
-export const contrastIssueText = (issue: ContrastIssue): Text =>
-  text("theme.warning.low_contrast_pair", {
-    foreground: issue.foreground,
-    background: issue.background,
-    ratio: issue.ratio.toFixed(2),
-    required: issue.required.toFixed(1),
-  });
-
-/** Finds a foreground colour that contrasts with one background. */
-export const withContrast: {
-  (background: string, required: number): (foreground: string) => string;
-  (foreground: string, background: string, required: number): string;
-} = Fn.dual(3, (foreground: string, background: string, required: number): string =>
-  nearestPassing(foreground, [{ color: background, required }]),
-);

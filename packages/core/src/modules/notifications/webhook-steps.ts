@@ -34,12 +34,12 @@ import { NotificationsRepo } from "./repo";
 import { type WebhookRecord, WebhooksRepo } from "./webhooks-repo";
 
 /** Retryable webhook failure (non-2xx or network error); the workflow retries with backoff. */
-export class WebhookRetry extends Schema.TaggedError<
-  WebhookRetry,
-  { readonly brand: unique symbol }
->()("WebhookRetry", { webhookId: Schema.String, error: Schema.String }) {}
+class WebhookRetry extends Schema.TaggedError<WebhookRetry, { readonly brand: unique symbol }>()(
+  "WebhookRetry",
+  { webhookId: Schema.String, error: Schema.String },
+) {}
 
-export type WebhookDeliveryStatus = "delivered" | "rejected" | "skipped";
+type WebhookDeliveryStatus = "delivered" | "rejected" | "skipped";
 
 /**
  * A stored event the typed `WebhookEvent` cannot encode: a topic or params version from a newer

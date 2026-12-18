@@ -398,7 +398,6 @@ export const Route = Schema.Union([RouteCases.BankMovements, RouteCases.BankMove
 export type Route = typeof Route.Type;
 
 const IgnoreDialogMode = Schema.Literals(["ignore", "ignoreRemainder"]);
-export type IgnoreDialogMode = typeof IgnoreDialogMode.Type;
 
 const RemovePaymentTarget = Schema.Struct({
   paymentId: Schema.String,
@@ -579,7 +578,7 @@ export const sumStagedAmount = (rows: ReadonlyArray<StagedAllocationRow>): numbe
 export const movementRemainingNumber = (m: BankMovementSummaryRec): number =>
   parseAmountNumber(m.remainingAmount.amount);
 
-export const movementTotalNumber = (m: BankMovementSummaryRec): number =>
+const movementTotalNumber = (m: BankMovementSummaryRec): number =>
   parseAmountNumber(m.amount.amount);
 
 export const suggestedStageAmount: {
