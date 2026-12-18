@@ -6,13 +6,15 @@
  * The spec names the port errors and gives the value types only as field lists in comments;
  * field types below follow those comments.
  */
-import type * as BigDecimal from "effect/BigDecimal";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type * as Stream from "effect/Stream";
+import type { CnbFixing } from "./engines/fx";
 import type { BankMailFeedId, BankMailToken } from "./ids";
-import type { CurrencyCode, IsoDate } from "./vocabulary";
+import type { IsoDate } from "./vocabulary";
+
+export type { CnbFixing } from "./engines/fx";
 
 // CompanyRegistry ---------------------------------------------------------------------------
 
@@ -53,16 +55,6 @@ export class CompanyRegistry extends Context.Service<
 >()("@kvitbit/domain/ports/CompanyRegistry") {}
 
 // ExchangeRates -----------------------------------------------------------------------------
-
-export interface CnbFixing {
-  readonly fixingDate: IsoDate;
-  readonly sequence: number;
-  readonly rates: ReadonlyArray<{
-    readonly code: CurrencyCode;
-    readonly quantity: number; // množství
-    readonly rate: BigDecimal.BigDecimal;
-  }>;
-}
 
 export class RatesUnavailable extends Schema.TaggedError<
   RatesUnavailable,

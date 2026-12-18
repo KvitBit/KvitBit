@@ -110,7 +110,7 @@ const renderParties = (model: DocumentRenderModel, p: Prepared) => {
     <div class="k-lbl">${e(t.from)}</div>
     <div class="p-name">${e(issuer.name)}</div>
     <div class="p-addr">${e(Arr.join(issuer.addressLines, ", "))}</div>
-    ${p.registerEntry !== null && p.registerEntry !== "" ? `<div class="p-small" data-note="register_entry">${e(p.registerEntry)}</div>` : ""}
+    ${p.registerEntry !== null && p.registerEntry !== "" ? `<div class="p-small" data-note="commercial_register">${e(p.registerEntry)}</div>` : ""}
   </div>
   <div>
     <div class="k-lbl">${e(t.billedTo)}</div>

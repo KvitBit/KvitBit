@@ -1,211 +1,34 @@
 /**
  * The `Document → Contact → Workspace` override chain (core-ports 4.2, ui-port-contracts 8.15)
  * with a source badge per value, plus the "Billing defaults" form state of the Contact editor.
- *
- * Contact-overridable fields are exactly `ContactDefaults`: currency, language, dueDays,
- * paymentMethod, preferredSeriesByKind, defaultNote and reminderPolicy. Bank account, VAT
- * treatment and pricesIncludeVat are not Contact-overridable in the domain and stay out.
+ * Resolution delegates to `@kvitbit/domain/engines`; only `OverrideForm` lives here.
  */
 
-import {
-  type ContactDefaults,
-  CurrencyCode,
-  type DocumentKind,
-  type Locale,
-  type NumberingSeriesId,
-  type PaymentMethod,
-  type ReminderPolicy,
+import type {
+  ContactDefaults,
+  DocumentKind,
+  NumberingSeriesId,
+  ReminderPolicy,
 } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
-import * as Fn from "effect/Function";
 import * as Predicate from "effect/Predicate";
 import * as Rec from "effect/Record";
 import * as Result from "effect/Result";
 
-/** Where an effective value came from. `default` is the product fallback below the Workspace. */
-export type SettingSource = "document" | "contact" | "workspace" | "default";
-
-export interface Resolved<A> {
-  readonly value: A;
-  readonly source: SettingSource;
-  /** True when this level set its own value (`source` is the level asked about). */
-  readonly overridden: boolean;
-  /** What applies when this level's own value is cleared (the "Workspace default" hint). */
-  readonly inherited: A;
-  /** The inherited value's source. */
-  readonly inheritedSource: SettingSource;
-}
-
-export interface SettingLayers<A> {
-  readonly document?: A | undefined;
-  readonly contact?: A | undefined;
-  readonly workspace?: A | undefined;
-  readonly fallback: A;
-}
-
-const ORDER = ["document", "contact", "workspace"] as const;
-type Level = (typeof ORDER)[number];
-
-const firstSet = <A>(
-  layers: SettingLayers<A>,
-  from: number,
-): { readonly value: A; readonly source: SettingSource } => {
-  for (let i = from; i < ORDER.length; i++) {
-    const level = ORDER[i];
-    if (level === undefined) continue;
-    const value = layers[level];
-    if (value !== undefined) return { value, source: level };
-  }
-  return { value: layers.fallback, source: "default" };
-};
-
-/**
- * Resolves one setting as seen from `at` (default `document`): the first level from `at`
- * downwards that sets a value wins, else the product fallback. `inherited` is what the levels
- * below `at` give, so clearing `at`'s own value yields exactly `inherited`.
- */
-export const resolveSetting: {
-  (at?: Level): <A>(layers: SettingLayers<A>) => Resolved<A>;
-  <A>(layers: SettingLayers<A>, at?: Level): Resolved<A>;
-} = Fn.dual(
-  (args) => Predicate.isObjectOrArray(args[0]),
-  <A>(layers: SettingLayers<A>, at: Level = "document"): Resolved<A> => {
-    const index = ORDER.indexOf(at);
-    const own = firstSet(layers, index);
-    const below = firstSet(layers, index + 1);
-    return {
-      value: own.value,
-      source: own.source,
-      overridden: own.source === at,
-      inherited: below.value,
-      inheritedSource: below.source,
-    };
-  },
-);
-
-// --- Billing defaults ----------------------------------------------------------------------------
-
-/** Workspace-level values of the Contact-overridable fields. Absent fields use `PRODUCT_DEFAULTS`. */
-export interface WorkspaceBillingDefaults {
-  readonly currency?: CurrencyCode;
-  readonly language?: Locale;
-  readonly dueDays?: number;
-  readonly paymentMethod?: PaymentMethod;
-  /** Workspace default Numbering Series per kind. */
-  readonly seriesByKind?: Partial<Record<DocumentKind, NumberingSeriesId>>;
-  readonly defaultNote?: string;
-}
-
-/**
- * Product fallbacks when the Workspace leaves a field unset. CZK and bank transfer follow the
- * domain defaults (`DocumentInput.currency` "Workspace (CZK)"); 14 due days and Czech are
- * ui-port assumptions until the Workspace defaults schema is specified (workspaces.ts "open").
- */
-export const PRODUCT_DEFAULTS = {
-  currency: CurrencyCode.make("CZK"),
-  language: "cs",
-  dueDays: 14,
-  paymentMethod: "bank_transfer",
-  defaultNote: "",
-} as const;
-
-/** Values a Member typed on the Document itself (a typed value always wins). */
-export interface DocumentBillingValues {
-  readonly currency?: CurrencyCode;
-  readonly language?: Locale;
-  readonly dueDays?: number;
-  readonly paymentMethod?: PaymentMethod;
-  readonly series?: NumberingSeriesId;
-  readonly note?: string;
-}
-
-export interface EffectiveBilling {
-  readonly currency: Resolved<CurrencyCode>;
-  readonly language: Resolved<Locale>;
-  readonly dueDays: Resolved<number>;
-  readonly paymentMethod: Resolved<PaymentMethod>;
-  /** None when neither the Contact nor the Workspace names a series for the kind. */
-  readonly series: Resolved<NumberingSeriesId | null>;
-  readonly note: Resolved<string>;
-}
-
-/** Editor prefill for `kind` along Document → Contact → Workspace → product default. */
-export const resolveBilling = (input: {
-  readonly kind: DocumentKind;
-  readonly document?: DocumentBillingValues;
-  readonly contact?: ContactDefaults | undefined;
-  readonly workspace: WorkspaceBillingDefaults;
-}): EffectiveBilling => {
-  const d = input.document ?? {};
-  const c = input.contact ?? {};
-  const w = input.workspace;
-  return {
-    currency: resolveSetting({
-      document: d.currency,
-      contact: c.currency,
-      workspace: w.currency,
-      fallback: PRODUCT_DEFAULTS.currency,
-    }),
-    language: resolveSetting({
-      document: d.language,
-      contact: c.language,
-      workspace: w.language,
-      fallback: PRODUCT_DEFAULTS.language,
-    }),
-    dueDays: resolveSetting({
-      document: d.dueDays,
-      contact: c.dueDays,
-      workspace: w.dueDays,
-      fallback: PRODUCT_DEFAULTS.dueDays,
-    }),
-    paymentMethod: resolveSetting({
-      document: d.paymentMethod,
-      contact: c.paymentMethod,
-      workspace: w.paymentMethod,
-      fallback: PRODUCT_DEFAULTS.paymentMethod,
-    }),
-    series: resolveSetting<NumberingSeriesId | null>({
-      document: d.series,
-      contact: c.preferredSeriesByKind?.[input.kind],
-      workspace: w.seriesByKind?.[input.kind],
-      fallback: null,
-    }),
-    note: resolveSetting({
-      document: d.note,
-      contact: c.defaultNote,
-      workspace: w.defaultNote,
-      fallback: PRODUCT_DEFAULTS.defaultNote,
-    }),
-  };
-};
-
-/** Reminder schedule for a Contact: `inherit` (or absent) follows the Workspace schedule. */
-export const resolveReminders: {
-  (
-    workspaceOffsetsDays: ReadonlyArray<number>,
-  ): (contact: ReminderPolicy | undefined) => Resolved<ReadonlyArray<number>>;
-  (
-    contact: ReminderPolicy | undefined,
-    workspaceOffsetsDays: ReadonlyArray<number>,
-  ): Resolved<ReadonlyArray<number>>;
-} = Fn.dual(
-  2,
-  (
-    contact: ReminderPolicy | undefined,
-    workspaceOffsetsDays: ReadonlyArray<number>,
-  ): Resolved<ReadonlyArray<number>> => {
-    const own =
-      contact === undefined || contact.mode === "inherit"
-        ? undefined
-        : contact.mode === "disabled"
-          ? []
-          : contact.offsetsDays;
-    return resolveSetting(
-      { contact: own, workspace: workspaceOffsetsDays, fallback: [] },
-      "contact",
-    );
-  },
-);
+export type {
+  DocumentOverrides as DocumentBillingValues,
+  EffectiveBilling,
+  PartialWorkspaceBillingDefaults as WorkspaceBillingDefaults,
+  Resolved,
+  SettingLayers,
+  SettingSource,
+} from "@kvitbit/domain/engines";
+export {
+  PRODUCT_DEFAULTS,
+  resolveBilling,
+  resolveContactReminders as resolveReminders,
+  resolveSetting,
+} from "@kvitbit/domain/engines";
 
 // --- Contact "Billing defaults" form ------------------------------------------------------------
 

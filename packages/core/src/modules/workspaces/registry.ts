@@ -7,8 +7,8 @@
 
 import type { Locale, RegistryResult, Unavailable } from "@kvitbit/domain/contract";
 import { Invalid, TRADE_REGISTER_ENTRY } from "@kvitbit/domain/contract";
+import { isValidIco } from "@kvitbit/domain/engines";
 import { CompanyRegistry, type RegistryRecord } from "@kvitbit/domain/ports";
-import * as EffectArray from "effect/Array";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
@@ -22,23 +22,9 @@ import * as Str from "effect/String";
 import { orUnavailable } from "../../shared/errors";
 
 /** Cache lifetime per IČO. */
-const ICO_FORMAT = /^\d{8}$/;
 export const REGISTRY_CACHE_TTL = Duration.hours(24);
 
-/**
- * Czech IČO validity (adapted from Deskohub packages/ares): exactly eight digits and the check
- * digit `(11 − (weighted sum mod 11)) mod 10`, the first seven digits weighted 8 down to 2.
- */
-export const isValidIco = (ico: string): boolean => {
-  if (!ICO_FORMAT.test(ico)) return false;
-  const digits = EffectArray.map(EffectArray.fromIterable(ico), Number);
-  const weightedSum = EffectArray.reduce(
-    digits.slice(0, 7),
-    0,
-    (sum, digit, index) => sum + digit * (8 - index),
-  );
-  return (11 - (weightedSum % 11)) % 10 === digits[7];
-};
+export { isValidIco } from "@kvitbit/domain/engines";
 
 /** `Invalid{ico.checksum}` at `path` (default `["ico"]`). */
 export const icoChecksumInvalid = (path: ReadonlyArray<string | number> = ["ico"]): Invalid =>
