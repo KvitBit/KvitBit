@@ -325,7 +325,7 @@ const readGcsObject = Effect.fn("GcsState.read")(function* (
     `${GCS_API}/storage/v1/b/${transport.encodedBucket}/o/${encodeURIComponent(key)}`,
   ).pipe(HttpClientRequest.setUrlParams(UrlParams.fromInput({ alt: "media" })));
   const res = yield* transport.execute(req);
-  if (res.status === 404) return undefined;
+  if (res.status === 404) return;
   if (!isOkStatus(res.status)) {
     return yield* gcsError(`GCS state read returned HTTP ${res.status}`);
   }
@@ -359,7 +359,7 @@ const writeGcsObject = Effect.fn("GcsState.write")(function* (
     HttpClientRequest.setBody(HttpBody.text(body, "application/json")),
   );
   const res = yield* transport.execute(req);
-  if (res.status === 412) return undefined;
+  if (res.status === 412) return;
   if (!isOkStatus(res.status)) {
     return yield* gcsError(`GCS state write returned HTTP ${res.status}`);
   }
@@ -419,6 +419,12 @@ const makeGcsBucketObjects = (
   };
 };
 
+const defaultGcpCredentialsLayer = GcpCredentials.fromChain().pipe(
+  Layer.provide(BunFileSystem.layer),
+  Layer.provide(FetchHttpClient.layer),
+  Layer.orDie,
+);
+
 /**
  * Native Alchemy 2.0 GCS state layer backed by `passphraseEncryption` (`StateEncryption`) and
  * `makeBucketState` with the transitional `kvitbit:sealed:1:` migration codec.
@@ -427,6 +433,8 @@ export const makeTransitionalGcsState = (options: {
   readonly bucketName: string;
   readonly passphrase?: Redacted.Redacted<string> | undefined;
   readonly prefix?: string | undefined;
+  readonly httpClient?: Layer.Layer<HttpClient.HttpClient> | undefined;
+  readonly credentials?: Layer.Layer<GcpCredentials.Credentials> | undefined;
 }) => {
   const encryptionLayer =
     options.passphrase === undefined
@@ -467,13 +475,8 @@ export const makeTransitionalGcsState = (options: {
   ).pipe(
     Layer.provide(encryptionLayer),
     Layer.provide(SecureRandom.layerWebCrypto),
-    Layer.provide(
-      GcpCredentials.fromChain().pipe(
-        Layer.provide(BunFileSystem.layer),
-        Layer.provide(FetchHttpClient.layer),
-      ),
-    ),
-    Layer.provide(FetchHttpClient.layer),
+    Layer.provide(options.credentials ?? defaultGcpCredentialsLayer),
+    Layer.provide(options.httpClient ?? FetchHttpClient.layer),
     Layer.orDie,
   );
 };

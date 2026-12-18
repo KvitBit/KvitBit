@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
+import { Credentials } from "@alchemy.run/gcp";
 import { type BucketObjects, makeBucketState } from "alchemy/State/BucketState";
 import { passphraseEncryption } from "alchemy/State/PassphraseEncryption";
-import type { PersistedState, StateService } from "alchemy/State/State";
+import { type PersistedState, State, type StateService } from "alchemy/State/State";
 import { encodeState } from "alchemy/State/StateEncoding";
 import { isSealed, stateCodec } from "alchemy/State/StateEncryption";
 import * as Arr from "effect/Array";
@@ -9,15 +10,20 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Fn from "effect/Function";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import {
   isLegacySealedText,
+  makeTransitionalGcsState,
   makeTransitionalStateCodec,
   sealLegacyObjectForTest,
 } from "../src/state-encryption";
@@ -234,3 +240,131 @@ test.each([
     expect(current).toEqual(fixture.newer);
   }).pipe(Effect.scoped, Effect.provide(SecureRandom.layerWebCrypto), Effect.runPromise),
 );
+
+const makeMockGcsHttpLayer = () => {
+  const store = new Map<string, { text: string; generation: string }>();
+  let seq = 0;
+
+  const client = HttpClient.make((req, url) =>
+    Effect.sync(() => {
+      const jsonResponse = (status: number, body: Schema.Json, headers?: Record<string, string>) =>
+        HttpClientResponse.fromWeb(
+          req,
+          new Response(encodeJson(body), {
+            status,
+            headers: { "content-type": "application/json", ...headers },
+          }),
+        );
+
+      if (req.method === "POST" && Str.includes("/upload/storage/v1/b/")(url.pathname)) {
+        const name = url.searchParams.get("name") ?? "";
+        const cond = url.searchParams.get("ifGenerationMatch");
+        const current = store.get(name);
+        if (cond === "0" && current !== undefined) {
+          return jsonResponse(412, { error: { code: 412 } });
+        }
+        if (cond !== null && cond !== "0" && current?.generation !== cond) {
+          return jsonResponse(412, { error: { code: 412 } });
+        }
+        const text = req.body._tag === "Uint8Array" ? new TextDecoder().decode(req.body.body) : "";
+        const generation = String(++seq);
+        store.set(name, { text, generation });
+        return jsonResponse(200, { generation });
+      }
+
+      const objectMarker = "/storage/v1/b/test-bucket/o/";
+      if (Str.includes(objectMarker)(url.pathname)) {
+        const key = decodeURIComponent(Str.split(objectMarker)(url.pathname)[1] ?? "");
+        if (req.method === "GET") {
+          const entry = store.get(key);
+          if (entry === undefined)
+            return HttpClientResponse.fromWeb(req, new Response("", { status: 404 }));
+          return HttpClientResponse.fromWeb(
+            req,
+            new Response(entry.text, {
+              status: 200,
+              headers: { "x-goog-generation": entry.generation },
+            }),
+          );
+        }
+        if (req.method === "DELETE") {
+          const cond = url.searchParams.get("ifGenerationMatch");
+          const entry = store.get(key);
+          if (entry === undefined)
+            return HttpClientResponse.fromWeb(req, new Response("", { status: 404 }));
+          if (cond !== null && entry.generation !== cond) {
+            return HttpClientResponse.fromWeb(req, new Response("", { status: 412 }));
+          }
+          store.delete(key);
+          return HttpClientResponse.fromWeb(req, new Response("", { status: 204 }));
+        }
+      }
+
+      if (req.method === "GET" && Str.endsWith("/storage/v1/b/test-bucket/o")(url.pathname)) {
+        const prefix = url.searchParams.get("prefix") ?? "";
+        const delimiter = url.searchParams.get("delimiter");
+        const keys = Arr.filter([...store.keys()], (k) => Str.startsWith(prefix)(k));
+        if (delimiter === "/") {
+          const prefixSet = new Set<string>();
+          for (const k of keys) {
+            const rest = Str.slice(prefix.length)(k);
+            const slash = Option.getOrElse(Str.indexOf("/")(rest), () => -1);
+            if (slash >= 0) prefixSet.add(`${prefix}${Str.slice(0, slash + 1)(rest)}`);
+          }
+          return jsonResponse(200, { prefixes: [...prefixSet] });
+        }
+        return jsonResponse(200, { items: Arr.map(keys, (name) => ({ name })) });
+      }
+
+      return jsonResponse(500, { error: "unexpected" });
+    }),
+  );
+
+  return { store, layer: Layer.succeed(HttpClient.HttpClient, client) };
+};
+
+test("makeTransitionalGcsState round-trips sealed records over GCS REST transport", () =>
+  Effect.gen(function* () {
+    const mockHttp = makeMockGcsHttpLayer();
+    const mockCreds = Layer.succeed(
+      Credentials,
+      Effect.succeed({ accessToken: Redacted.make("test-token"), project: "test-project" }),
+    );
+    const layer = makeTransitionalGcsState({
+      bucketName: "test-bucket",
+      passphrase,
+      prefix: "state/",
+      httpClient: mockHttp.layer,
+      credentials: mockCreds,
+    });
+
+    const result = yield* Effect.gen(function* () {
+      const state = yield* yield* State;
+      yield* state.set({ ...address, value: record });
+      const fetched = yield* state.get(address);
+      const fqns = yield* state.list(scope);
+      const stacks = yield* state.listStacks();
+      yield* state.delete(address);
+      const afterDelete = yield* state.get(address);
+      return { fetched, fqns, stacks, afterDelete };
+    }).pipe(Effect.provide(layer));
+
+    expect(result.fetched).toEqual(record);
+    expect(result.fqns).toEqual([address.fqn]);
+    expect(result.stacks).toEqual([address.stack]);
+    expect(result.afterDelete).toBeUndefined();
+
+    const emptyPassphraseExit = yield* State.pipe(
+      Effect.asVoid,
+      Effect.provide(
+        makeTransitionalGcsState({
+          bucketName: "test-bucket",
+          passphrase: Redacted.make(""),
+          httpClient: mockHttp.layer,
+          credentials: mockCreds,
+        }),
+      ),
+      Effect.exit,
+    );
+    expect(Exit.isFailure(emptyPassphraseExit)).toBe(true);
+  }).pipe(Effect.scoped, Effect.runPromise));
