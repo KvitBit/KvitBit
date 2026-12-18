@@ -55,6 +55,7 @@ import {
   apkObjectKey,
   apkRoutePath,
   assertChannel,
+  assertJsApiVersion,
   assertRuntimeVersion,
   assetMetaObjectKey,
   assetObjectKey,
@@ -80,6 +81,8 @@ import {
   type StoredRollback,
   type StoredUpdate,
   type StoredUpdateAsset,
+  stagedPublicationObjectKey,
+  stagedPublicationPrefix,
 } from "../../apps/mobile/release/storage-layout";
 
 const decodeJson = Schema.decodeResult(Schema.fromJsonString(Schema.Unknown));
@@ -1121,8 +1124,162 @@ const parsePlatforms = (raw: readonly string[] | undefined): readonly MobilePlat
   return out;
 };
 
-const cmdPublishOta = Effect.fn("MobileRelease.cmdPublishOta")(function* (argv: readonly string[]) {
+const POSITIVE_INT_RE = /^[1-9]\d*$/;
+const JS_API_VERSION_RE = /^export const JS_API_VERSION = ([1-9]\d*);$/m;
+const SOURCE_SHA_RE = /^[0-9a-f]{7,64}$/i;
+
+const parseOptionalJsApiVersion = (
+  optionName: string,
+  raw: string | undefined,
+): Effect.Effect<number | undefined, ReleaseError> => {
+  if (!hasText(raw)) return Effect.undefined;
+  if (!POSITIVE_INT_RE.test(raw)) {
+    return Effect.fail(
+      ReleaseError.make({ message: `${optionName} must be a positive integer, got ${raw}.` }),
+    );
+  }
+  return Effect.sync(() => assertJsApiVersion(Number(raw)));
+};
+
+const readProjectJsApiVersion = Effect.fn("MobileRelease.readProjectJsApiVersion")(function* (
+  projectDir: string,
+) {
   const fs = yield* FileSystem.FileSystem;
+  const { join } = yield* Path.Path;
+  const source = yield* fs.readFileString(join(projectDir, "src/updates/app-version.ts"));
+  const match = JS_API_VERSION_RE.exec(source);
+  if (match?.[1] === undefined) {
+    return yield* ReleaseError.make({
+      message: `Could not read JS_API_VERSION from ${join(projectDir, "src/updates/app-version.ts")}.`,
+    });
+  }
+  return assertJsApiVersion(Number(match[1]));
+});
+
+const listStorageKeys = Effect.fn("MobileRelease.listStorageKeys")(function* (
+  target: StorageTarget,
+  prefix: string,
+): Effect.fn.Return<
+  readonly string[],
+  ReleaseError | PlatformError.PlatformError,
+  FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
+> {
+  if (target.kind === "none") return [];
+  if (target.kind === "dir") return yield* listLocalKeys(target.root, prefix);
+  const bucketPrefix = `gs://${target.bucket}/`;
+  const result = yield* runProcess(["gcloud", "storage", "ls", `${bucketPrefix}${prefix}`]);
+  if (result.exitCode !== 0) {
+    if (
+      Str.includes("matched no objects")(result.stderr) ||
+      Str.includes("NotFound")(result.stderr)
+    ) {
+      return [];
+    }
+    return yield* ReleaseError.make({
+      message: `gcloud storage ls failed for ${prefix}: ${Str.trim(result.stderr)}`,
+    });
+  }
+  return Arr.filterMap(Str.split(result.stdout, "\n"), (line) => {
+    const trimmed = Str.trim(line);
+    return Str.startsWith(bucketPrefix)(trimmed)
+      ? Result.succeed(Str.slice(bucketPrefix.length)(trimmed))
+      : Result.failVoid;
+  });
+});
+
+interface PromotableStagedUpdate {
+  readonly stagedKey: string;
+  readonly record: StoredUpdate;
+  readonly bytes: Uint8Array;
+}
+
+const findPromotableStagedUpdate = Effect.fn("MobileRelease.findPromotableStagedUpdate")(function* (
+  target: StorageTarget,
+  query: {
+    readonly jsApiVersion: number;
+    readonly channel: string;
+    readonly platform: MobilePlatform;
+    readonly runtimeVersion: string;
+    readonly sourceSha: string;
+  },
+): Effect.fn.Return<
+  PromotableStagedUpdate | undefined,
+  ReleaseError | PlatformError.PlatformError,
+  FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
+> {
+  const prefix = stagedPublicationPrefix(query);
+  const keys = yield* listStorageKeys(target, prefix);
+  const stagedKey = latestPublicationKey(keys);
+  if (stagedKey === undefined) return;
+  const bytes = yield* readStorageObject(target, stagedKey);
+  const parsed = parsePublication(new TextDecoder().decode(bytes));
+  if (
+    parsed.type !== "update" ||
+    parsed.channel !== query.channel ||
+    parsed.platform !== query.platform ||
+    parsed.runtimeVersion !== query.runtimeVersion ||
+    parsed.metadata["kvitbitSourceSha"] !== query.sourceSha
+  ) {
+    return;
+  }
+  return { stagedKey, record: parsed, bytes };
+});
+
+const exportExpoBundle = Effect.fn("MobileRelease.exportExpoBundle")(function* (
+  projectDir: string,
+  platforms: readonly MobilePlatform[],
+  origin: string,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const tempExportDir = yield* fs.makeTempDirectoryScoped({ prefix: "kvitbit-ota-export-" });
+  const exportArgs = [
+    process.execPath,
+    "x",
+    "--no-install",
+    "expo",
+    "export",
+    "--output-dir",
+    tempExportDir,
+    ...Arr.flatMap(platforms, (p) => ["--platform", p]),
+  ];
+  const exported = yield* withOtaCodeSigningEnv(
+    projectDir,
+    { ...Bun.env, EXPO_PUBLIC_API_ORIGIN: origin },
+    (env) => runProcess(exportArgs, { cwd: projectDir, env }),
+  );
+  if (exported.exitCode !== 0) {
+    return yield* ReleaseError.make({ message: `expo export failed:\n${exported.stderr}` });
+  }
+  return tempExportDir;
+});
+
+const uploadExportedAssets = Effect.fn("MobileRelease.uploadExportedAssets")(function* (
+  target: StorageTarget,
+  allFiles: readonly ExportedAssetFile[],
+) {
+  const seen = new Set<string>();
+  yield* Effect.forEach(
+    allFiles,
+    Effect.fnUntraced(function* (file) {
+      if (seen.has(file.sha256)) return;
+      seen.add(file.sha256);
+      yield* writeCreateOnly(target, assetObjectKey(file.sha256), file.bytes, {
+        contentType: file.meta.contentType,
+        cacheControl: ASSET_CACHE_CONTROL,
+        allowExisting: true,
+      });
+      yield* writeCreateOnly(
+        target,
+        assetMetaObjectKey(file.sha256),
+        new TextEncoder().encode(`${compactJson(file.meta)}\n`),
+        { contentType: "application/json; charset=utf-8", allowExisting: true },
+      );
+    }),
+    { concurrency: 1, discard: true },
+  );
+});
+
+const cmdPublishOta = Effect.fn("MobileRelease.cmdPublishOta")(function* (argv: readonly string[]) {
   const path = yield* Path.Path;
   const { resolve } = path;
   const { values } = parseArgs({
@@ -1133,6 +1290,9 @@ const cmdPublishOta = Effect.fn("MobileRelease.cmdPublishOta")(function* (argv: 
       channel: { type: "string", default: DEFAULT_UPDATE_CHANNEL },
       platform: { type: "string", multiple: true },
       "runtime-version": { type: "string" },
+      "stage-js-api-version": { type: "string" },
+      "promote-staged-js-api-version": { type: "string" },
+      "source-sha": { type: "string" },
       origin: { type: "string", default: DEFAULT_ORIGIN },
       "storage-dir": { type: "string" },
       bucket: { type: "string" },
@@ -1144,32 +1304,67 @@ const cmdPublishOta = Effect.fn("MobileRelease.cmdPublishOta")(function* (argv: 
   const projectDir = resolve(values.project);
   const channel = assertChannel(values.channel);
   const platforms = parsePlatforms(values.platform);
+  const stageJsApiVersion = yield* parseOptionalJsApiVersion(
+    "--stage-js-api-version",
+    values["stage-js-api-version"],
+  );
+  const promoteJsApiVersion = yield* parseOptionalJsApiVersion(
+    "--promote-staged-js-api-version",
+    values["promote-staged-js-api-version"],
+  );
+  if (stageJsApiVersion !== undefined && promoteJsApiVersion !== undefined) {
+    return yield* ReleaseError.make({
+      message:
+        "Specify either --stage-js-api-version or --promote-staged-js-api-version, not both.",
+    });
+  }
+  const sourceSha = hasText(values["source-sha"]) ? Str.trim(values["source-sha"]) : undefined;
+  if (sourceSha !== undefined && !SOURCE_SHA_RE.test(sourceSha)) {
+    return yield* ReleaseError.make({ message: `Invalid --source-sha: ${sourceSha}.` });
+  }
+  if (stageJsApiVersion !== undefined) {
+    const bundleJsApiVersion = yield* readProjectJsApiVersion(projectDir);
+    if (bundleJsApiVersion < stageJsApiVersion) {
+      return yield* ReleaseError.make({
+        message: `Refusing to stage JS API ${stageJsApiVersion}: project JS_API_VERSION is ${bundleJsApiVersion}.`,
+      });
+    }
+  }
   const target = resolveStorageTarget(path, values["storage-dir"], values.bucket, dryRun);
   const meta = yield* readAppMeta(projectDir);
 
   let exportDir = hasText(values["export-dir"]) ? resolve(values["export-dir"]) : undefined;
+  const requestedRuntime = values["runtime-version"];
+  const explicitRuntime = hasText(requestedRuntime)
+    ? assertRuntimeVersion(requestedRuntime)
+    : undefined;
 
-  if (exportDir === undefined && !dryRun) {
-    const tempExportDir = yield* fs.makeTempDirectoryScoped({ prefix: "kvitbit-ota-export-" });
-    const exportArgs = [
-      process.execPath,
-      "x",
-      "--no-install",
-      "expo",
-      "export",
-      "--output-dir",
-      tempExportDir,
-      ...Arr.flatMap(platforms, (p) => ["--platform", p]),
-    ];
-    const exported = yield* withOtaCodeSigningEnv(
-      projectDir,
-      { ...Bun.env, EXPO_PUBLIC_API_ORIGIN: values.origin },
-      (env) => runProcess(exportArgs, { cwd: projectDir, env }),
-    );
-    if (exported.exitCode !== 0) {
-      return yield* ReleaseError.make({ message: `expo export failed:\n${exported.stderr}` });
-    }
-    exportDir = tempExportDir;
+  const resolvedPlatforms = yield* Effect.forEach(
+    platforms,
+    Effect.fnUntraced(function* (platform) {
+      const runtimeVersion =
+        explicitRuntime ??
+        (dryRun
+          ? `dry-run-${meta.version}`
+          : yield* resolveRuntimeVersionFromExpo(projectDir, platform, values.origin));
+      const promotable =
+        !dryRun && promoteJsApiVersion !== undefined && sourceSha !== undefined
+          ? yield* findPromotableStagedUpdate(target, {
+              jsApiVersion: promoteJsApiVersion,
+              channel,
+              platform,
+              runtimeVersion,
+              sourceSha,
+            })
+          : undefined;
+      return { platform, runtimeVersion, promotable };
+    }),
+    { concurrency: 1 },
+  );
+
+  const needsExport = Arr.some(resolvedPlatforms, (entry) => entry.promotable === undefined);
+  if (needsExport && exportDir === undefined && !dryRun) {
+    exportDir = yield* exportExpoBundle(projectDir, platforms, values.origin);
   }
 
   const published: Array<{
@@ -1178,23 +1373,48 @@ const cmdPublishOta = Effect.fn("MobileRelease.cmdPublishOta")(function* (argv: 
     readonly publicationKey: string;
     readonly id: string;
     readonly assetCount: number;
+    readonly promotedFrom?: string;
   }> = [];
 
-  const requestedRuntime = values["runtime-version"];
-  const explicitRuntime = hasText(requestedRuntime)
-    ? assertRuntimeVersion(requestedRuntime)
-    : undefined;
   yield* Effect.forEach(
-    platforms,
-    Effect.fnUntraced(function* (platform) {
-      let runtimeVersion = explicitRuntime ?? `dry-run-${meta.version}`;
-      if (explicitRuntime === undefined && !dryRun) {
-        runtimeVersion = yield* resolveRuntimeVersionFromExpo(projectDir, platform, values.origin);
+    resolvedPlatforms,
+    Effect.fnUntraced(function* ({ platform, runtimeVersion, promotable }) {
+      if (promotable !== undefined) {
+        const liveKey = publicationObjectKey({
+          channel,
+          platform,
+          runtimeVersion,
+          createdAt: promotable.record.createdAt,
+          id: promotable.record.id,
+        });
+        yield* writeCreateOnly(target, liveKey, promotable.bytes, {
+          contentType: "application/json; charset=utf-8",
+          allowExisting: true,
+        });
+        published.push({
+          platform,
+          runtimeVersion,
+          publicationKey: liveKey,
+          id: promotable.record.id,
+          assetCount: promotable.record.assets.length + 1,
+          promotedFrom: promotable.stagedKey,
+        });
+        return;
       }
 
       const id = yield* SecureRandom.SecureRandom.use((random) => random.uuidV4());
       const createdAt = DateTime.formatIso(DateTime.nowUnsafe());
-      const pubKey = publicationObjectKey({ channel, platform, runtimeVersion, createdAt, id });
+      const pubKey =
+        stageJsApiVersion === undefined
+          ? publicationObjectKey({ channel, platform, runtimeVersion, createdAt, id })
+          : stagedPublicationObjectKey({
+              jsApiVersion: stageJsApiVersion,
+              channel,
+              platform,
+              runtimeVersion,
+              createdAt,
+              id,
+            });
 
       const platformExportDir = exportDir;
       if (platformExportDir === undefined) {
@@ -1204,6 +1424,8 @@ const cmdPublishOta = Effect.fn("MobileRelease.cmdPublishOta")(function* (argv: 
 
       const exported = yield* readExpoExport(platformExportDir, platform);
       const allFiles = [exported.launchAsset, ...exported.assets];
+      const metadata: Readonly<Record<string, string>> =
+        sourceSha === undefined ? {} : { kvitbitSourceSha: sourceSha };
       const record: StoredUpdate = {
         schema: 1,
         type: "update",
@@ -1214,42 +1436,17 @@ const cmdPublishOta = Effect.fn("MobileRelease.cmdPublishOta")(function* (argv: 
         runtimeVersion,
         launchAsset: exported.launchAsset.asset,
         assets: Arr.map(exported.assets, (a) => a.asset),
-        metadata: {},
+        metadata,
         extra: { expoClient: meta.expoConfig },
       };
 
       if (!dryRun) {
-        const seen = new Set<string>();
-        yield* Effect.forEach(
-          allFiles,
-          Effect.fnUntraced(function* (file) {
-            if (seen.has(file.sha256)) return;
-            seen.add(file.sha256);
-            yield* writeCreateOnly(target, assetObjectKey(file.sha256), file.bytes, {
-              contentType: file.meta.contentType,
-              cacheControl: ASSET_CACHE_CONTROL,
-              allowExisting: true,
-            });
-            yield* writeCreateOnly(
-              target,
-              assetMetaObjectKey(file.sha256),
-              new TextEncoder().encode(`${compactJson(file.meta)}\n`),
-              {
-                contentType: "application/json; charset=utf-8",
-                allowExisting: true,
-              },
-            );
-          }),
-          { concurrency: 1, discard: true },
-        );
+        yield* uploadExportedAssets(target, allFiles);
         yield* writeCreateOnly(
           target,
           pubKey,
           new TextEncoder().encode(`${prettyJson(record)}\n`),
-          {
-            contentType: "application/json; charset=utf-8",
-            allowExisting: false,
-          },
+          { contentType: "application/json; charset=utf-8", allowExisting: false },
         );
       }
 
@@ -1264,16 +1461,12 @@ const cmdPublishOta = Effect.fn("MobileRelease.cmdPublishOta")(function* (argv: 
     { concurrency: 1, discard: true },
   );
 
-  writeStdout(
-    prettyJson({
-      dryRun,
-      command: "publish-ota",
-      channel,
-      target,
-      published,
-    }),
-  );
-});
+  const output =
+    stageJsApiVersion === undefined
+      ? { dryRun, command: "publish-ota", channel, target, published }
+      : { dryRun, command: "publish-ota", channel, stageJsApiVersion, target, published };
+  writeStdout(prettyJson(output));
+}, Effect.scoped);
 
 const cmdRollback = Effect.fn("MobileRelease.cmdRollback")(function* (argv: readonly string[]) {
   const path = yield* Path.Path;
@@ -1377,6 +1570,7 @@ const cmdVerify = Effect.fn("MobileRelease.cmdVerify")(function* (argv: readonly
       channel: { type: "string", default: DEFAULT_UPDATE_CHANNEL },
       platform: { type: "string", default: "android" },
       "runtime-version": { type: "string" },
+      "stage-js-api-version": { type: "string" },
       certificate: { type: "string" },
       "signing-key": { type: "string" },
       "check-release": { type: "boolean", default: false },
@@ -1401,9 +1595,26 @@ const cmdVerify = Effect.fn("MobileRelease.cmdVerify")(function* (argv: readonly
 
     if (hasText(values["runtime-version"])) {
       const runtimeVersion = assertRuntimeVersion(values["runtime-version"]);
-      const prefix = publicationPrefix({ channel, platform, runtimeVersion });
-      const keys = yield* listLocalKeys(root, prefix);
-      const latestKey = latestPublicationKey(keys);
+      const stageJsApiVersion = yield* parseOptionalJsApiVersion(
+        "--stage-js-api-version",
+        values["stage-js-api-version"],
+      );
+      const prefixes =
+        stageJsApiVersion === undefined
+          ? [publicationPrefix({ channel, platform, runtimeVersion })]
+          : [
+              publicationPrefix({ channel, platform, runtimeVersion }),
+              stagedPublicationPrefix({
+                jsApiVersion: stageJsApiVersion,
+                channel,
+                platform,
+                runtimeVersion,
+              }),
+            ];
+      const keyGroups = yield* Effect.forEach(prefixes, (prefix) => listLocalKeys(root, prefix), {
+        concurrency: "unbounded",
+      });
+      const latestKey = latestPublicationKey(Arr.flatten(keyGroups));
       const latestJson =
         latestKey === undefined ? null : yield* fs.readFileString(join(root, latestKey));
       const latest = latestJson === null ? null : parsePublication(latestJson);

@@ -229,6 +229,42 @@ export const publicationObjectKey = (target: {
   return `${prefix}${ts}-${id}.json`;
 };
 
+export const assertJsApiVersion = (value: number): number => {
+  if (!Number.isInteger(value) || value < 1) {
+    throw new Error(`Invalid jsApiVersion: ${String(value)}.`);
+  }
+  return value;
+};
+
+export const stagedPublicationPrefix = (target: {
+  readonly jsApiVersion: number;
+  readonly channel: string;
+  readonly platform: MobilePlatform;
+  readonly runtimeVersion: string;
+}): string => {
+  const jsApiVersion = assertJsApiVersion(target.jsApiVersion);
+  const channel = assertChannel(target.channel);
+  if (!isMobilePlatform(target.platform)) {
+    throw new Error(`Invalid platform: ${encodeJson(target.platform)}`);
+  }
+  const runtimeVersion = assertRuntimeVersion(target.runtimeVersion);
+  return `mobile/updates/staged/js-api/${jsApiVersion}/channels/${channel}/${target.platform}/${runtimeVersion}/`;
+};
+
+export const stagedPublicationObjectKey = (target: {
+  readonly jsApiVersion: number;
+  readonly channel: string;
+  readonly platform: MobilePlatform;
+  readonly runtimeVersion: string;
+  readonly createdAt: Date | string;
+  readonly id: string;
+}): string => {
+  const prefix = stagedPublicationPrefix(target);
+  const ts = formatPublicationTimestamp(target.createdAt);
+  const id = assertUuid(target.id);
+  return `${prefix}${ts}-${id}.json`;
+};
+
 export const releasePrefix = (): string => "mobile/releases/";
 
 export const apkFileName = (version: string): string => {
@@ -263,19 +299,25 @@ export const apkRoutePath = (version: string): string => {
 
 // --- Selectors & parsers ---
 
-const isPublicationKey = (key: string): boolean => {
+const publicationFileName = (key: string): string => {
   const slash = Str.lastIndexOf("/")(key);
-  const fileName = Option.isNone(slash) ? key : Str.slice(slash.value + 1)(key);
-  return PUBLICATION_FILENAME_RE.test(fileName);
+  return Option.isNone(slash) ? key : Str.slice(slash.value + 1)(key);
 };
 
-/** Returns the lexicographically greatest publication object key, or `undefined` if none match. */
+const isPublicationKey = (key: string): boolean =>
+  PUBLICATION_FILENAME_RE.test(publicationFileName(key));
+
+/** Returns the newest publication key by timestamp filename (preferring live channel on ties). */
 export const latestPublicationKey = (keys: readonly string[]): string | undefined => {
   let latest: string | undefined;
+  let latestName = "";
   for (const key of keys) {
     if (!isPublicationKey(key)) continue;
-    if (latest === undefined || key > latest) {
+    const name = publicationFileName(key);
+    const isLiveTie = name === latestName && Str.startsWith("mobile/updates/channels/")(key);
+    if (latest === undefined || name > latestName || isLiveTie) {
       latest = key;
+      latestName = name;
     }
   }
   return latest;

@@ -23,6 +23,8 @@ import {
   releaseInfoObjectKey,
   type StoredRollback,
   type StoredUpdate,
+  stagedPublicationObjectKey,
+  stagedPublicationPrefix,
 } from "./storage-layout";
 
 const encodeJson = (
@@ -79,6 +81,37 @@ describe("storage-layout object keys", () => {
       publicationPrefix({ channel: "production", platform: "android", runtimeVersion: ".." }),
     ).toThrow();
     expect(() => apkObjectKey("1.0.0-beta.1")).toThrow();
+    expect(() =>
+      stagedPublicationPrefix({
+        jsApiVersion: 0,
+        channel: "production",
+        platform: "android",
+        runtimeVersion: "1.0.0",
+      }),
+    ).toThrow();
+  });
+
+  test("builds floor-gated staged publication prefixes and object keys", () => {
+    expect(
+      stagedPublicationPrefix({
+        jsApiVersion: 9,
+        channel: "production",
+        platform: "android",
+        runtimeVersion: "fp-1",
+      }),
+    ).toBe("mobile/updates/staged/js-api/9/channels/production/android/fp-1/");
+    expect(
+      stagedPublicationObjectKey({
+        jsApiVersion: 9,
+        channel: "production",
+        platform: "android",
+        runtimeVersion: "fp-1",
+        createdAt: "2026-12-18T18:50:00.000Z",
+        id: SAMPLE_UUID_1,
+      }),
+    ).toBe(
+      `mobile/updates/staged/js-api/9/channels/production/android/fp-1/20261218T185000000Z-${SAMPLE_UUID_1}.json`,
+    );
   });
 });
 
@@ -105,6 +138,17 @@ describe("selectors and parsers", () => {
       latestPublicationKey([k1, "mobile/updates/channels/production/android/1/notes.txt", k2]),
     ).toBe(k2);
     expect(latestPublicationKey([])).toBeUndefined();
+  });
+
+  test("latestPublicationKey compares timestamp filenames across live and staged prefixes", () => {
+    const olderLive = `mobile/updates/channels/production/android/1/20261124T080000000Z-${SAMPLE_UUID_1}.json`;
+    const stagedNewer = `mobile/updates/staged/js-api/9/channels/production/android/1/20261124T090000000Z-${SAMPLE_UUID_2}.json`;
+    const newerLive = `mobile/updates/channels/production/android/1/20261124T100000000Z-${SAMPLE_UUID_1}.json`;
+    const promotedLive = `mobile/updates/channels/production/android/1/20261124T090000000Z-${SAMPLE_UUID_2}.json`;
+    expect(latestPublicationKey([olderLive, stagedNewer])).toBe(stagedNewer);
+    expect(latestPublicationKey([stagedNewer, newerLive])).toBe(newerLive);
+    expect(latestPublicationKey([stagedNewer, promotedLive])).toBe(promotedLive);
+    expect(latestPublicationKey([promotedLive, stagedNewer])).toBe(promotedLive);
   });
 
   test("parsePublication validates StoredUpdate and StoredRollback", () => {

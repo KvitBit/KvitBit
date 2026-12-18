@@ -780,9 +780,11 @@ jobs:
         id: ota
         env:
           KVITBIT_MOBILE_STORAGE_BUCKET: ${{ vars.KVITBIT_MOBILE_STORAGE_BUCKET }}
+          SOURCE_SHA: ${{ needs.prepare.outputs.source-sha }}
         run: |
           set -euo pipefail
           runtime_version="${EXPLICIT_RUNTIME_VERSION:-${BUILD_RUNTIME_VERSION:-$AUTO_RUNTIME_VERSION}}"
+          js_api_floor="$(sed -nE 's/^export const MOBILE_MIN_SUPPORTED_JS_API_VERSION = ([1-9][0-9]*);$/\1/p' packages/api-contract/src/mobileFloor.ts | head -n 1)"
           args=(
             publish-ota
             --channel "$RELEASE_CHANNEL"
@@ -791,6 +793,12 @@ jobs:
           )
           if [ -n "$runtime_version" ]; then
             args+=(--runtime-version "$runtime_version")
+          fi
+          if [ -n "$SOURCE_SHA" ]; then
+            args+=(--source-sha "$SOURCE_SHA")
+            if [ -n "$js_api_floor" ]; then
+              args+=(--promote-staged-js-api-version "$js_api_floor")
+            fi
           fi
           output="$(bun run scripts/release/mobile-release.ts "${args[@]}")"
           printf '%s\n' "$output"

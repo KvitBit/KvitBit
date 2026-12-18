@@ -32,6 +32,7 @@ import {
   type StoredAssetMeta,
   type StoredRollback,
   type StoredUpdate,
+  stagedPublicationKey,
 } from "../../../src/http/mobile";
 import { makeLocalMobileStorage } from "../../../src/http/mobile/storage";
 
@@ -399,6 +400,73 @@ describe("mobile updates manifest route", () => {
       const res = await handler(signedManifestRequest());
       expect(res.status).toBe(503);
       expect(res.headers.get("cache-control")).toBe("no-store");
+    } finally {
+      await dispose();
+    }
+  });
+
+  test("serves floor-staged OTA immediately for matching JS API floor, ignores higher floors, and lets newer live publications win", async () => {
+    const floor = MOBILE_COMPATIBILITY_FLOOR.minSupportedJsApiVersion;
+    const liveOld = makeUpdateFixture({
+      id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      createdAt: "2026-12-18T15:00:00.000Z",
+    });
+    const stagedMatching = makeUpdateFixture({
+      id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      createdAt: "2026-12-18T18:50:00.000Z",
+    });
+    const stagedFuture = makeUpdateFixture({
+      id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+      createdAt: "2026-12-18T18:55:00.000Z",
+    });
+    await putFile(publicationKey(liveOld), encodeJson(liveOld));
+    await putFile(
+      stagedPublicationKey({ publication: stagedMatching, jsApiVersion: floor }),
+      encodeJson(stagedMatching),
+    );
+    await putFile(
+      stagedPublicationKey({ publication: stagedFuture, jsApiVersion: floor + 1 }),
+      encodeJson(stagedFuture),
+    );
+
+    const { handler, dispose } = makeWebHandler();
+    try {
+      const request = () =>
+        new Request(`${ORIGIN}/api/mobile/updates/manifest`, {
+          headers: {
+            "expo-protocol-version": "1",
+            "expo-platform": "android",
+            "expo-runtime-version": "1.4.0",
+          },
+        });
+
+      // Matching floor staged OTA beats older live channel while future floor+1 stays invisible.
+      const res1 = await handler(request());
+      expect(res1.status).toBe(200);
+      const parts1 = parseMultipart(res1.headers.get("content-type") ?? "", await res1.text());
+      const manifest1 = await Effect.runPromise(decodeManifest(parts1[0]?.body ?? ""));
+      expect(manifest1.id).toBe(stagedMatching.id);
+
+      // A newer live rollback overrides the older staged update.
+      const liveRollback: StoredRollback = {
+        schema: 1,
+        type: "rollBackToEmbedded",
+        id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+        createdAt: "2026-12-18T19:00:00.000Z",
+        channel: "production",
+        platform: "android",
+        runtimeVersion: "1.4.0",
+      };
+      await putFile(publicationKey(liveRollback), encodeJson(liveRollback));
+
+      const res2 = await handler(request());
+      expect(res2.status).toBe(200);
+      const parts2 = parseMultipart(res2.headers.get("content-type") ?? "", await res2.text());
+      expect(parts2[0]?.headers["content-disposition"]).toBe('form-data; name="directive"');
+      expect(decodeJson(parts2[0]?.body ?? "")).toEqual({
+        type: "rollBackToEmbedded",
+        parameters: { commitTime: liveRollback.createdAt },
+      });
     } finally {
       await dispose();
     }

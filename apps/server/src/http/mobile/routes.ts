@@ -15,6 +15,7 @@ import {
   MOBILE_MIN_SUPPORTED_VERSION_CODE,
   type ReleaseInfo,
 } from "@kvitbit/api-contract";
+import * as Arr from "effect/Array";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Signature from "effect/crypto/Signature";
 import * as Effect from "effect/Effect";
@@ -47,6 +48,7 @@ import {
   parsePublication,
   publicationPrefix,
   releaseApkKey,
+  stagedPublicationPrefix,
 } from "./layout";
 import { buildManifestResponse, type HeaderReader, readManifestRequest } from "./manifest";
 import { loadLatestRelease } from "./releases";
@@ -83,10 +85,12 @@ const manifestStorageUnavailable = () =>
 
 const loadManifestPublication = Effect.fnUntraced(function* (
   storage: MobileStorageService,
-  prefix: string,
+  prefixes: readonly string[],
 ) {
-  const keys = yield* storage.list(prefix).pipe(Effect.mapError(manifestStorageUnavailable));
-  const latestKey = latestPublicationKey(keys);
+  const keyGroups = yield* Effect.forEach(prefixes, (prefix) => storage.list(prefix), {
+    concurrency: "unbounded",
+  }).pipe(Effect.mapError(manifestStorageUnavailable));
+  const latestKey = latestPublicationKey(Arr.flatten(keyGroups));
   if (latestKey === undefined) return;
 
   // An object removed between list and get means there is no update.
@@ -119,13 +123,20 @@ const handleManifest = (config: MobileConfigValues, storage: MobileStorageServic
       });
     }
 
-    const prefix = publicationPrefix({
+    const target = {
       channel: parsed.channel,
       platform: parsed.platform,
       runtimeVersion: parsed.runtimeVersion,
-    });
+    };
+    const prefixes = [
+      publicationPrefix(target),
+      stagedPublicationPrefix({
+        ...target,
+        jsApiVersion: MOBILE_MIN_SUPPORTED_JS_API_VERSION,
+      }),
+    ];
 
-    const latest = yield* Effect.result(loadManifestPublication(storage, prefix));
+    const latest = yield* Effect.result(loadManifestPublication(storage, prefixes));
     if (latest._tag === "Failure") return latest.failure;
 
     const signingKeyPem = config.signingKeyPem.pipe(

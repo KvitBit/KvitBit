@@ -385,6 +385,62 @@ describe("mobile update controller", () => {
       fixture.restore();
     }
   });
+  test("hides browser download fallback when a required JS update fails on the latest APK and retries on foreground", async () => {
+    const fixture = nativeFixture(null, false);
+    fixture.setRelease(Response.json({ ...release, versionCode: 10 }));
+    const manifest = {
+      id: "ota-after-foreground",
+      createdAt: "2026-12-18T18:55:35.000Z",
+      runtimeVersion: "1.0.0",
+      launchAsset: {
+        hash: "abc",
+        key: "bundle",
+        contentType: "application/javascript",
+        url: "https://example.invalid/bundle.js",
+      },
+      assets: [],
+      metadata: {},
+    };
+    let available = false;
+    const check = spyOn(Updates, "checkForUpdateAsync").mockImplementation(
+      async (): Promise<Awaited<ReturnType<typeof Updates.checkForUpdateAsync>>> =>
+        available
+          ? { isAvailable: true, isRollBackToEmbedded: false, manifest, reason: undefined }
+          : {
+              isAvailable: false,
+              isRollBackToEmbedded: false,
+              manifest: undefined,
+              reason: Updates.UpdateCheckResultNotAvailableReason.NO_UPDATE_AVAILABLE_ON_SERVER,
+            },
+    );
+    const fetchUpdate = spyOn(Updates, "fetchUpdateAsync").mockResolvedValue({
+      isNew: true,
+      isRollBackToEmbedded: false,
+      manifest,
+    });
+    const reload = spyOn(Updates, "reloadAsync").mockResolvedValue(undefined);
+    try {
+      await root.render(<Probe requirement={{ ...required, reason: "js" }} />);
+      await waitForState("none:error");
+      expect(root.container().querySelector('[aria-label="Download in browser"]')).toBeNull();
+      expect(reload).not.toHaveBeenCalled();
+
+      available = true;
+      await act(fixture.foreground);
+      await waitForRender({
+        check: () => reload.mock.calls.length === 1,
+        attempts: 100,
+        label: "foreground retry OTA reload",
+      });
+      expect(fetchUpdate).toHaveBeenCalledTimes(1);
+    } finally {
+      check.mockRestore();
+      fetchUpdate.mockRestore();
+      reload.mockRestore();
+      await root.render(null);
+      fixture.restore();
+    }
+  });
   test("offers the newer APK when the server has no OTA update for this native runtime", async () => {
     const fixture = nativeFixture(null);
     fixture.setPermission(() => Promise.resolve(true));
