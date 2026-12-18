@@ -592,6 +592,7 @@ The outbox model and replay, session model and replay, retention, resume and sig
 
 ### LocalOutbox
 
+- Sync commit: `d8f312f54` (in sync: `local-outbox.replay` covered files `memory.ts` and `localOutbox.replay.test.ts` only renamed `*Shape` types to `*Service` and refactored nested ternaries; model, mutants and 12 replays rerun green).
 - Sync commit: `c234b7812` (before: `c165bf164`, `3c813a152`, `ffa92321f`). The session epochs and the paused write's stamp (`writes.ts` `stampOpen`) leave a signed-in user's outbox steps unchanged. Model, mutants and replay passed unchanged. The session-boundary changes to `drain.ts`, `writes.ts` and `intents.ts` (`mayDrain`, `Unauthorized` without a user, waiting for an activation in flight) leave a signed-in user's outbox steps unchanged; model, mutants and replay rerun green. The LocalCache fixes to `drain.ts` and `writes.ts` (CacheWrite tagging, the admission lock) leave the outbox steps unchanged; model, mutants and replay rerun green.
 - The VIEW-free witness search found a replay divergence: tab b held the lock across two ticks between `Acquire` and `Pick`, and the real `pick` used the clock read before its gated transaction. A drain cannot idle holding the lock, so `Tick` and `ClockBack` now require no holder; the suspension case is a stated assumption above.
 - The bug found and fixed: `OutboxReducer.resolve` requeued an edit of a discarded create. That edit could never get a server id. Found by `OrphanEditsNeedUser`. Fixed in `ffa92321f` with a pure test in `packages/ui-port/test/local/pure.test.ts`.
@@ -604,6 +605,7 @@ The outbox model and replay, session model and replay, retention, resume and sig
 
 ### LocalCache
 
+- Sync commit: `d8f312f54` (updated: `formal/manifest.json` `guardedSymbols` renamed `LocalRemoteShape` / `LocalCoordinationShape` to `LocalRemoteService` / `LocalCoordinationService`; covered files only renamed `*Shape` types and refactored nested ternaries; model, mutants and 64 replays rerun green).
 - Sync commit: `c234b7812` (before: `c165bf164`, `d36040150`). The session notice now carries an epoch and the tab's `sessionAt` judges it; `Session.pause` and a paused write stamp the database. LocalCache models neither: its `lostAt` is the server's cookie loss, not a database stamp. LocalSession covers both. Model, mutants and replay passed unchanged. At `c165bf164` the session notice gained a kind: `signedOut` also forgets the hearing tab's user (`onSignedOut`), and the new `HearSignedOut` witness replays it. Model, mutants and replay rerun green.
 - Bugs found and fixed. Each was a TLC counterexample against the original code, and each mutant restores one of them:
   - `unanchored_fresh`: a read begun with no checkpoint stayed fresh under a later head commit.
@@ -622,6 +624,7 @@ The outbox model and replay, session model and replay, retention, resume and sig
 
 ### LocalSession
 
+- Sync commit: `d8f312f54` (updated for `local-session.model` and `local-session.replay` where `formal/manifest.json` `guardedSymbols` renamed `LocalRemoteShape` / `LocalCoordinationShape` to `LocalRemoteService` / `LocalCoordinationService`; in sync for `local-retention.model`, `local-resume.model`, and `local-signins.model`; covered files only renamed `*Shape` types and refactored nested ternaries; all models, mutants and 33 replays rerun green).
 - Sync commit: `c234b7812`. Earlier ones: the session engine `6965d3e40`, the retention fixes `14abfd4f6`, writes that wait for an activation in flight `c165bf164`, and the fixes since `b3ee6c8ab`, `0c4fdfb21` and `ec2aad795`. `Write`, `OnlineWrite` and `Hear` are not enabled on a tab between its `SignIn` and `Activated`. For `Hear` that matches `c234b7812`, where `onSessionNotice` holds the activation permit. For `write` and `guard`, which only wait for an activation in flight, it is stronger than the code (see Assumptions).
 - Bug found and fixed: a tab that had not yet heard the sign-out queued an intent, recreating the signed-out user's database; `onSignedOut` then forgot the user without stamping it, leaving a database no tab held and no sweep would ever drop. Found by `NoOrphanDatabase`. Fixed in `14abfd4f6`: `onSignedOut` stamps the user's databases, and `onActivated` for another user stamps instead of dropping. `signedout-no-stamp` and `activated-no-stamp` restore the gap.
 - Product counterexamples from council round 1, confirmed by TLC and fixed in `b3ee6c8ab` and `0c4fdfb21`; sync round 2 then reworked the fix for the third. Each fix now has a mutant:

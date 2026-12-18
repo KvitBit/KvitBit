@@ -160,7 +160,7 @@
       "skill": "verify-document-lifecycle",
       "tier": 1,
       "kind": "tlc",
-      "syncCommit": "31f06a998",
+      "syncCommit": "d8f312f54",
       "spec": "formal/lifecycle/DocumentLifecycle.tla",
       "config": "formal/lifecycle/DocumentLifecycle.cfg",
       "wideConfig": "formal/lifecycle/DocumentLifecycle_wide.cfg",
@@ -291,7 +291,7 @@
       "coveredFiles": [
         {
           "path": "packages/core/src/modules/documents/transitions.ts",
-          "sha256": "b7728d6f1a958bbf0473cad839c9f0fbff36447a09b9ee08722e1cbbf7a94beb"
+          "sha256": "a64b0a4b1d97fa673bcfa39b470149c3df9775d2916b47cabc56c92e77d073fb"
         },
         {
           "path": "packages/core/src/modules/documents/lifecycle.ts",
@@ -319,7 +319,7 @@
         },
         {
           "path": "packages/core/src/store/memory.ts",
-          "sha256": "e93fbdb483345423606640713938b1769f55a81c5fb069c4154e68f1020ecd02"
+          "sha256": "e138a6cfbf12824e13bc2385b126e0451fb713207435e6a80cf231a48077a79d"
         },
         {
           "path": "packages/core/src/modules/documents/service.ts",
@@ -327,7 +327,7 @@
         },
         {
           "path": "packages/core/src/modules/documents/compose.ts",
-          "sha256": "735cfefaf6a6ff3d6512b49b52fd77ab7e8d94af2902be3b19380bad477df041"
+          "sha256": "989984e65f4c34eb562aac84894dc3d2078fbfac013eec1abeea6f2f18fa96f1"
         },
         {
           "path": "formal/lifecycle/DocumentLifecycle.tla",
@@ -438,13 +438,13 @@
       "skill": "verify-document-lifecycle",
       "tier": 1,
       "kind": "replay",
-      "syncCommit": "31f06a998",
+      "syncCommit": "d8f312f54",
       "replay": ["formal/lifecycle/lifecycle.replay.test.ts"],
       "timeoutSeconds": 120,
       "coveredFiles": [
         {
           "path": "packages/core/src/modules/documents/transitions.ts",
-          "sha256": "b7728d6f1a958bbf0473cad839c9f0fbff36447a09b9ee08722e1cbbf7a94beb"
+          "sha256": "a64b0a4b1d97fa673bcfa39b470149c3df9775d2916b47cabc56c92e77d073fb"
         },
         {
           "path": "packages/core/src/modules/documents/lifecycle.ts",
@@ -472,7 +472,7 @@
         },
         {
           "path": "packages/core/src/store/memory.ts",
-          "sha256": "e93fbdb483345423606640713938b1769f55a81c5fb069c4154e68f1020ecd02"
+          "sha256": "e138a6cfbf12824e13bc2385b126e0451fb713207435e6a80cf231a48077a79d"
         },
         {
           "path": "packages/core/src/modules/documents/service.ts",
@@ -480,7 +480,7 @@
         },
         {
           "path": "packages/core/src/modules/documents/compose.ts",
-          "sha256": "735cfefaf6a6ff3d6512b49b52fd77ab7e8d94af2902be3b19380bad477df041"
+          "sha256": "989984e65f4c34eb562aac84894dc3d2078fbfac013eec1abeea6f2f18fa96f1"
         },
         {
           "path": "formal/lifecycle/lifecycle.replay.test.ts",
@@ -859,7 +859,7 @@
       "id": "release.mobile-ota-closure",
       "skill": "verify-release-rollback",
       "tier": 1,
-      "syncCommit": "874d1d90",
+      "syncCommit": "d8f312f54",
       "kind": "replay",
       "replay": [
         "apps/mobile/release/ota-backend-closure.verify.test.ts",
@@ -881,7 +881,7 @@
         },
         {
           "path": "apps/mobile/release/ota-backend-closure.verify.test.ts",
-          "sha256": "56486f2224d341d8e75dfd54fa3497121c5d93310d8ca407547df01fc11b7679"
+          "sha256": "34f9fc0168762a0d0d9222c6f3a77c74b4e9fd49d418a9d3500a6f15b3705d37"
         },
         {
           "path": "apps/mobile/release/mobile-production-source.test.ts",
@@ -902,7 +902,7 @@
       "skill": "verify-outbox-recurring",
       "tier": 1,
       "kind": "tlc",
-      "syncCommit": "31f06a998",
+      "syncCommit": "d8f312f54",
       "spec": "formal/outbox/OutboxRecurring.tla",
       "config": "formal/outbox/OutboxRecurring.cfg",
       "wideConfig": "formal/outbox/OutboxRecurring_wide.cfg",
@@ -1022,7 +1022,7 @@
       "coveredFiles": [
         {
           "path": "packages/core/src/modules/recurring/issuance.ts",
-          "sha256": "de095abdc2d01b1b0b58ec11f34175979f70eea3edb28e183275d6163ad7fd5d"
+          "sha256": "b39be58551d710538b8f28cc86acf443633c27590e5cdf95b9e476114e1e471a"
         },
         {
           "path": "packages/core/src/modules/recurring/repo.ts",
@@ -1030,7 +1030,7 @@
         },
         {
           "path": "packages/core/src/modules/recurring/sweep.ts",
-          "sha256": "fccefcebb0f50c6623b913378bc6a3bc021186b51a57459c3807596d03c9c219"
+          "sha256": "f86b38b7420e758131f1490f568ec4c7c94fc09e9f5f80487fdb9bd445966cea"
         },
         {
           "path": "packages/core/src/modules/recurring/wakeups.ts",
@@ -1038,11 +1038,11 @@
         },
         {
           "path": "packages/core/src/modules/documents/deliveries/send.ts",
-          "sha256": "6310cd90abf9ed2fcb0102aa562e5a48a036c23a899c3e05b75ceecea576ac31"
+          "sha256": "1c1509de14fa0316e023d51abf65147a8b45bf57d6629faafe51d6290beb05b4"
         },
         {
           "path": "packages/core/src/modules/documents/deliveries/steps.ts",
-          "sha256": "be4e7ffc49801d55cf57777e1f8a90626f57aa6655010888b82fad8395481819"
+          "sha256": "c564f45824671ae0d73c0010638cbc22ed08454f4cf435c52517143a1ffb34e7"
         },
         {
           "path": "packages/core/src/modules/documents/deliveries/jobs.ts",
@@ -1054,11 +1054,11 @@
         },
         {
           "path": "packages/core/src/store/memory.ts",
-          "sha256": "e93fbdb483345423606640713938b1769f55a81c5fb069c4154e68f1020ecd02"
+          "sha256": "e138a6cfbf12824e13bc2385b126e0451fb713207435e6a80cf231a48077a79d"
         },
         {
           "path": "packages/core/src/store/CoreStore.ts",
-          "sha256": "4902fb2eb107627d3a4d39f582b5d2dacbfe01c3554d720a40e2f9c366561070"
+          "sha256": "e3d8c2b4b1fa6c4aa5549e156038fc46cb1603ec6cfdbaa8d44efc61f7502e13"
         },
         {
           "path": "packages/core/src/modules/documents/record.ts",
@@ -1173,13 +1173,13 @@
       "skill": "verify-outbox-recurring",
       "tier": 1,
       "kind": "replay",
-      "syncCommit": "31f06a998",
+      "syncCommit": "d8f312f54",
       "replay": ["formal/outbox/outbox.replay.test.ts"],
       "timeoutSeconds": 120,
       "coveredFiles": [
         {
           "path": "packages/core/src/modules/recurring/issuance.ts",
-          "sha256": "de095abdc2d01b1b0b58ec11f34175979f70eea3edb28e183275d6163ad7fd5d"
+          "sha256": "b39be58551d710538b8f28cc86acf443633c27590e5cdf95b9e476114e1e471a"
         },
         {
           "path": "packages/core/src/modules/recurring/repo.ts",
@@ -1187,7 +1187,7 @@
         },
         {
           "path": "packages/core/src/modules/recurring/sweep.ts",
-          "sha256": "fccefcebb0f50c6623b913378bc6a3bc021186b51a57459c3807596d03c9c219"
+          "sha256": "f86b38b7420e758131f1490f568ec4c7c94fc09e9f5f80487fdb9bd445966cea"
         },
         {
           "path": "packages/core/src/modules/recurring/wakeups.ts",
@@ -1195,11 +1195,11 @@
         },
         {
           "path": "packages/core/src/modules/documents/deliveries/send.ts",
-          "sha256": "6310cd90abf9ed2fcb0102aa562e5a48a036c23a899c3e05b75ceecea576ac31"
+          "sha256": "1c1509de14fa0316e023d51abf65147a8b45bf57d6629faafe51d6290beb05b4"
         },
         {
           "path": "packages/core/src/modules/documents/deliveries/steps.ts",
-          "sha256": "be4e7ffc49801d55cf57777e1f8a90626f57aa6655010888b82fad8395481819"
+          "sha256": "c564f45824671ae0d73c0010638cbc22ed08454f4cf435c52517143a1ffb34e7"
         },
         {
           "path": "packages/core/src/modules/documents/deliveries/jobs.ts",
@@ -1211,11 +1211,11 @@
         },
         {
           "path": "packages/core/src/store/memory.ts",
-          "sha256": "e93fbdb483345423606640713938b1769f55a81c5fb069c4154e68f1020ecd02"
+          "sha256": "e138a6cfbf12824e13bc2385b126e0451fb713207435e6a80cf231a48077a79d"
         },
         {
           "path": "packages/core/src/store/CoreStore.ts",
-          "sha256": "4902fb2eb107627d3a4d39f582b5d2dacbfe01c3554d720a40e2f9c366561070"
+          "sha256": "e3d8c2b4b1fa6c4aa5549e156038fc46cb1603ec6cfdbaa8d44efc61f7502e13"
         },
         {
           "path": "packages/core/src/modules/documents/record.ts",
@@ -1231,7 +1231,7 @@
         },
         {
           "path": "formal/outbox/outbox.replay.test.ts",
-          "sha256": "ff22e09398ca37dc6d3387934813a28043330859a8f870142af6f7d85c0e40d4"
+          "sha256": "571f7941c4ba9de1bd60f07b2bc7fb85e009a6c086e5318d81d448135ca881a2"
         }
       ],
       "guardedSymbols": [
@@ -1276,7 +1276,7 @@
       "skill": "verify-outbox-recurring",
       "tier": 1,
       "kind": "tlc",
-      "syncCommit": "31f06a998",
+      "syncCommit": "d8f312f54",
       "spec": "formal/outbox/AlertFanout.tla",
       "config": "formal/outbox/AlertFanout.cfg",
       "mutants": [
@@ -1374,11 +1374,11 @@
         },
         {
           "path": "packages/core/src/store/memory.ts",
-          "sha256": "e93fbdb483345423606640713938b1769f55a81c5fb069c4154e68f1020ecd02"
+          "sha256": "e138a6cfbf12824e13bc2385b126e0451fb713207435e6a80cf231a48077a79d"
         },
         {
           "path": "packages/core/src/store/CoreStore.ts",
-          "sha256": "4902fb2eb107627d3a4d39f582b5d2dacbfe01c3554d720a40e2f9c366561070"
+          "sha256": "e3d8c2b4b1fa6c4aa5549e156038fc46cb1603ec6cfdbaa8d44efc61f7502e13"
         },
         {
           "path": "apps/server/src/runtime/workflows.ts",
@@ -1462,7 +1462,7 @@
       "skill": "verify-outbox-recurring",
       "tier": 1,
       "kind": "tlc",
-      "syncCommit": "31f06a998",
+      "syncCommit": "d8f312f54",
       "spec": "formal/outbox/AlertFanout.tla",
       "config": "formal/outbox/AlertFanout_quiet.cfg",
       "mutants": [
@@ -1510,11 +1510,11 @@
         },
         {
           "path": "packages/core/src/store/memory.ts",
-          "sha256": "e93fbdb483345423606640713938b1769f55a81c5fb069c4154e68f1020ecd02"
+          "sha256": "e138a6cfbf12824e13bc2385b126e0451fb713207435e6a80cf231a48077a79d"
         },
         {
           "path": "packages/core/src/store/CoreStore.ts",
-          "sha256": "4902fb2eb107627d3a4d39f582b5d2dacbfe01c3554d720a40e2f9c366561070"
+          "sha256": "e3d8c2b4b1fa6c4aa5549e156038fc46cb1603ec6cfdbaa8d44efc61f7502e13"
         },
         {
           "path": "apps/server/src/runtime/workflows.ts",
@@ -1578,7 +1578,7 @@
       "skill": "verify-outbox-recurring",
       "tier": 1,
       "kind": "replay",
-      "syncCommit": "31f06a998",
+      "syncCommit": "d8f312f54",
       "replay": ["formal/outbox/alerts.replay.test.ts"],
       "timeoutSeconds": 120,
       "coveredFiles": [
@@ -1604,11 +1604,11 @@
         },
         {
           "path": "packages/core/src/store/memory.ts",
-          "sha256": "e93fbdb483345423606640713938b1769f55a81c5fb069c4154e68f1020ecd02"
+          "sha256": "e138a6cfbf12824e13bc2385b126e0451fb713207435e6a80cf231a48077a79d"
         },
         {
           "path": "packages/core/src/store/CoreStore.ts",
-          "sha256": "4902fb2eb107627d3a4d39f582b5d2dacbfe01c3554d720a40e2f9c366561070"
+          "sha256": "e3d8c2b4b1fa6c4aa5549e156038fc46cb1603ec6cfdbaa8d44efc61f7502e13"
         },
         {
           "path": "apps/server/src/runtime/workflows.ts",
@@ -1658,7 +1658,7 @@
       "skill": "verify-numbering",
       "tier": 1,
       "kind": "tlc",
-      "syncCommit": "31f06a998",
+      "syncCommit": "d8f312f54",
       "spec": "formal/numbering/Numbering.tla",
       "config": "formal/numbering/Numbering.cfg",
       "wideConfig": "formal/numbering/Numbering_wide.cfg",
@@ -1729,7 +1729,7 @@
       "coveredFiles": [
         {
           "path": "packages/core/src/modules/numbering/service.ts",
-          "sha256": "5691f64d6f685d32a244c5564c25c23bcf59c226751556218b40cbfb835a1e1f"
+          "sha256": "e3e0e798b16bc44aa818e29e7ffe440dc011d9cfeab446665d6afe7e941f810d"
         },
         {
           "path": "packages/core/src/store/numbering.ts",
@@ -1737,7 +1737,7 @@
         },
         {
           "path": "packages/core/src/store/CoreStore.ts",
-          "sha256": "4902fb2eb107627d3a4d39f582b5d2dacbfe01c3554d720a40e2f9c366561070"
+          "sha256": "e3d8c2b4b1fa6c4aa5549e156038fc46cb1603ec6cfdbaa8d44efc61f7502e13"
         },
         {
           "path": "packages/core/src/modules/documents/lifecycle.ts",
@@ -1837,13 +1837,13 @@
       "skill": "verify-numbering",
       "tier": 1,
       "kind": "replay",
-      "syncCommit": "31f06a998",
+      "syncCommit": "d8f312f54",
       "replay": ["formal/numbering/numbering.replay.test.ts"],
       "timeoutSeconds": 120,
       "coveredFiles": [
         {
           "path": "packages/core/src/modules/numbering/service.ts",
-          "sha256": "5691f64d6f685d32a244c5564c25c23bcf59c226751556218b40cbfb835a1e1f"
+          "sha256": "e3e0e798b16bc44aa818e29e7ffe440dc011d9cfeab446665d6afe7e941f810d"
         },
         {
           "path": "packages/core/src/store/numbering.ts",
@@ -1851,11 +1851,11 @@
         },
         {
           "path": "packages/core/src/store/memory.ts",
-          "sha256": "e93fbdb483345423606640713938b1769f55a81c5fb069c4154e68f1020ecd02"
+          "sha256": "e138a6cfbf12824e13bc2385b126e0451fb713207435e6a80cf231a48077a79d"
         },
         {
           "path": "packages/core/src/store/CoreStore.ts",
-          "sha256": "4902fb2eb107627d3a4d39f582b5d2dacbfe01c3554d720a40e2f9c366561070"
+          "sha256": "e3d8c2b4b1fa6c4aa5549e156038fc46cb1603ec6cfdbaa8d44efc61f7502e13"
         },
         {
           "path": "packages/core/src/modules/documents/lifecycle.ts",
@@ -1875,7 +1875,7 @@
         },
         {
           "path": "formal/numbering/numbering.replay.test.ts",
-          "sha256": "a4f8f46b2fe449a04c3846d6e5e41682a10debc08c83da0ef8116c2547141027"
+          "sha256": "179040648aea9bea87bd2a3b13abeffef4fc68fa18f3d4c75d205d616b19cbb1"
         }
       ],
       "guardedSymbols": [
@@ -1908,7 +1908,7 @@
       "skill": "verify-idempotency-cas",
       "tier": 1,
       "kind": "tlc",
-      "syncCommit": "31f06a998",
+      "syncCommit": "d8f312f54",
       "spec": "formal/idempotency/RequestLogCas.tla",
       "config": "formal/idempotency/RequestLogCas.cfg",
       "wideConfig": "formal/idempotency/RequestLogCas_wide.cfg",
@@ -1990,11 +1990,11 @@
         },
         {
           "path": "packages/core/src/store/CoreStore.ts",
-          "sha256": "4902fb2eb107627d3a4d39f582b5d2dacbfe01c3554d720a40e2f9c366561070"
+          "sha256": "e3d8c2b4b1fa6c4aa5549e156038fc46cb1603ec6cfdbaa8d44efc61f7502e13"
         },
         {
           "path": "packages/core/src/store/memory.ts",
-          "sha256": "e93fbdb483345423606640713938b1769f55a81c5fb069c4154e68f1020ecd02"
+          "sha256": "e138a6cfbf12824e13bc2385b126e0451fb713207435e6a80cf231a48077a79d"
         },
         {
           "path": "packages/core/src/store/tables.ts",
@@ -2002,7 +2002,7 @@
         },
         {
           "path": "packages/core/src/modules/contacts/live.ts",
-          "sha256": "f24a7bac6806db527a3b6d63601a561423dd751acd2306951b890d96efbee2cd"
+          "sha256": "ebc18bc061a44525fb564f5ad61eb098c3ec80ae25c408e201253cd7f7ba98b8"
         },
         {
           "path": "formal/idempotency/RequestLogCas.tla",
@@ -2043,8 +2043,8 @@
       ],
       "guardedSymbols": [
         "withIdempotency",
-        "CoreStoreShape.requestLog.claim",
-        "CoreStoreShape.requestLog.complete",
+        "CoreStoreService.requestLog.claim",
+        "CoreStoreService.requestLog.complete",
         "makeMemoryStore (requestLog, runFrame rollback)",
         "Collection.getForUpdate",
         "Collection.update",
@@ -2071,7 +2071,7 @@
       "skill": "verify-idempotency-cas",
       "tier": 1,
       "kind": "replay",
-      "syncCommit": "31f06a998",
+      "syncCommit": "d8f312f54",
       "replay": ["formal/idempotency/requestLogCas.replay.test.ts"],
       "timeoutSeconds": 120,
       "coveredFiles": [
@@ -2085,11 +2085,11 @@
         },
         {
           "path": "packages/core/src/store/CoreStore.ts",
-          "sha256": "4902fb2eb107627d3a4d39f582b5d2dacbfe01c3554d720a40e2f9c366561070"
+          "sha256": "e3d8c2b4b1fa6c4aa5549e156038fc46cb1603ec6cfdbaa8d44efc61f7502e13"
         },
         {
           "path": "packages/core/src/store/memory.ts",
-          "sha256": "e93fbdb483345423606640713938b1769f55a81c5fb069c4154e68f1020ecd02"
+          "sha256": "e138a6cfbf12824e13bc2385b126e0451fb713207435e6a80cf231a48077a79d"
         },
         {
           "path": "packages/core/src/store/tables.ts",
@@ -2097,7 +2097,7 @@
         },
         {
           "path": "packages/core/src/modules/contacts/live.ts",
-          "sha256": "f24a7bac6806db527a3b6d63601a561423dd751acd2306951b890d96efbee2cd"
+          "sha256": "ebc18bc061a44525fb564f5ad61eb098c3ec80ae25c408e201253cd7f7ba98b8"
         },
         {
           "path": "formal/idempotency/requestLogCas.replay.test.ts",
@@ -2106,8 +2106,8 @@
       ],
       "guardedSymbols": [
         "withIdempotency",
-        "CoreStoreShape.requestLog.claim",
-        "CoreStoreShape.requestLog.complete",
+        "CoreStoreService.requestLog.claim",
+        "CoreStoreService.requestLog.complete",
         "makeMemoryStore (requestLog, runFrame rollback)",
         "Collection.getForUpdate",
         "Collection.update",
@@ -2351,7 +2351,7 @@
       "skill": "verify-local-outbox",
       "tier": 1,
       "kind": "replay",
-      "syncCommit": "941603e71",
+      "syncCommit": "d8f312f54",
       "replay": ["formal/local-outbox/localOutbox.replay.test.ts"],
       "timeoutSeconds": 600,
       "coveredFiles": [
@@ -2373,7 +2373,7 @@
         },
         {
           "path": "packages/ui-port/src/local/memory.ts",
-          "sha256": "6c2f2e327a2a8a8e88c71d069376652a1bf9d401e763de4a230538c268869f99"
+          "sha256": "6b5db0ed997a05f65a7ce15dfbc6fc13e1943654c8729565109e3a00cf3bc848"
         },
         {
           "path": "formal/local-outbox/LocalOutbox.tla",
@@ -2385,7 +2385,7 @@
         },
         {
           "path": "formal/local-outbox/localOutbox.replay.test.ts",
-          "sha256": "93d6e416dc1eb94cc495ecbd79fd45b6f860700f48df6d4a5d068aec361d7a72"
+          "sha256": "ac1bf97b145eb3f5990d1f0a4a54e2b000e9b00a1dfeea194f31a38d14519391"
         },
         {
           "path": "formal/local-outbox/tlcTrace.testkit.ts",
@@ -2419,7 +2419,7 @@
       "skill": "verify-local-outbox",
       "tier": 1,
       "kind": "tlc",
-      "syncCommit": "941603e71",
+      "syncCommit": "d8f312f54",
       "spec": "formal/local-outbox/LocalCache.tla",
       "config": "formal/local-outbox/LocalCache.cfg",
       "wideConfig": "formal/local-outbox/LocalCache_wide.cfg",
@@ -2616,7 +2616,7 @@
         },
         {
           "path": "packages/ui-port/src/local/engine/context.ts",
-          "sha256": "bf4632c47fd90e91e1f14dd3945e3b1abdf9befc7f29af4f2008d1c0031b73b9"
+          "sha256": "3e425663839f3ef24282e487fc3684a0b778b321067e605b148a5fcb8e1d281c"
         },
         {
           "path": "packages/ui-port/src/local/engine/backfill.ts",
@@ -2644,7 +2644,7 @@
         },
         {
           "path": "packages/ui-port/src/local/engine/layer.ts",
-          "sha256": "dfdf9d4ab3e04d2e782062e14b7859d9c2bc541d996387c790011004c0d1fb14"
+          "sha256": "c65fd0f1cbce2154fa9e2dd9116ed8bcc7c630cfbf914b53d7d977c854ed37c3"
         },
         {
           "path": "formal/local-outbox/LocalCache.tla",
@@ -2744,7 +2744,7 @@
         },
         {
           "path": "packages/ui-port/src/local/ports.ts",
-          "sha256": "baa07249d546cacdf5e6d899293e1314dd53894e95bfefa4184e927b143a8d32"
+          "sha256": "49cafdfa4bc39d5d7a99655951b00ca51076d9b37a49d0669bfcb71bee07b6f1"
         }
       ],
       "guardedSymbols": [
@@ -2759,7 +2759,7 @@
         "Reads (getThrough, listThrough, localList, refresh)",
         "Push.run (contend, connect, consume, event)",
         "Tracking (track, restart, resume, revoke)",
-        "LocalRemoteShape.subscribeChanges, LocalCoordinationShape.foreground",
+        "LocalRemoteService.subscribeChanges, LocalCoordinationService.foreground",
         "Sync (pull, invalidateAccess, invalidateWorkspace)"
       ],
       "bounds": "Tabs {a, b} under symmetry; one record x at revision 1; 1 write by another device; 1 queued update; 1 feed compaction; the session ends once (lost cookie or sign-out). Wide: 2 writes by other devices and 1 queued update; separate push slice with two tabs and one coalesced pending hint, same write bound",
@@ -2784,7 +2784,7 @@
       "skill": "verify-local-outbox",
       "tier": 1,
       "kind": "replay",
-      "syncCommit": "941603e71",
+      "syncCommit": "d8f312f54",
       "replay": ["formal/local-outbox/localCache.replay.test.ts"],
       "timeoutSeconds": 300,
       "coveredFiles": [
@@ -2798,7 +2798,7 @@
         },
         {
           "path": "packages/ui-port/test/local/support.ts",
-          "sha256": "83e14633ad159c591b1ed6af6c60a62f32972c156125713dba06a23faebbe114"
+          "sha256": "7c9a3d6f15e4b6fd983d0a08151b6a5d99d246ab698ad731f33910785b8a995d"
         },
         {
           "path": "packages/ui-port/src/local/cache.ts",
@@ -2818,7 +2818,7 @@
         },
         {
           "path": "packages/ui-port/src/local/engine/context.ts",
-          "sha256": "bf4632c47fd90e91e1f14dd3945e3b1abdf9befc7f29af4f2008d1c0031b73b9"
+          "sha256": "3e425663839f3ef24282e487fc3684a0b778b321067e605b148a5fcb8e1d281c"
         },
         {
           "path": "packages/ui-port/src/local/engine/backfill.ts",
@@ -2846,11 +2846,11 @@
         },
         {
           "path": "packages/ui-port/src/local/engine/layer.ts",
-          "sha256": "dfdf9d4ab3e04d2e782062e14b7859d9c2bc541d996387c790011004c0d1fb14"
+          "sha256": "c65fd0f1cbce2154fa9e2dd9116ed8bcc7c630cfbf914b53d7d977c854ed37c3"
         },
         {
           "path": "packages/ui-port/src/local/memory.ts",
-          "sha256": "6c2f2e327a2a8a8e88c71d069376652a1bf9d401e763de4a230538c268869f99"
+          "sha256": "6b5db0ed997a05f65a7ce15dfbc6fc13e1943654c8729565109e3a00cf3bc848"
         },
         {
           "path": "formal/local-outbox/LocalCache.tla",
@@ -2862,7 +2862,7 @@
         },
         {
           "path": "formal/local-outbox/localCache.replay.test.ts",
-          "sha256": "7be07ea85f4e7632ca1a6698ddf780dc5db45953801e74954f8417a4b42316dc"
+          "sha256": "94aa82860264c1c26ce9838ab0258705ac5813046a06236330bcc90b430bfbcd"
         },
         {
           "path": "formal/local-outbox/tlcTrace.testkit.ts",
@@ -2878,7 +2878,7 @@
         },
         {
           "path": "packages/ui-port/src/local/ports.ts",
-          "sha256": "baa07249d546cacdf5e6d899293e1314dd53894e95bfefa4184e927b143a8d32"
+          "sha256": "49cafdfa4bc39d5d7a99655951b00ca51076d9b37a49d0669bfcb71bee07b6f1"
         }
       ],
       "guardedSymbols": [
@@ -2894,7 +2894,7 @@
         "LocalMemory (makeOrigin, tab, clock)",
         "Push.run (contend, connect, consume, event)",
         "Tracking (track, restart, resume, revoke)",
-        "LocalRemoteShape.subscribeChanges, LocalCoordinationShape.foreground",
+        "LocalRemoteService.subscribeChanges, LocalCoordinationService.foreground",
         "Sync (pull, invalidateAccess, invalidateWorkspace)"
       ],
       "bounds": "9 resumed detail cases (edit, delete or session expiry before, during or after a batch), 18 foreground cases (list or get, edit or delete or expiry before, during or after the read) and 15 TLC-generated witness traces (shortest path to each W_* under LocalCache_witness.cfg: base bounds, named tabs, no VIEW or SYMMETRY) played on the real LocalEngine with two in-memory tabs: ExpiredFeed, Invalidated, RefetchFresh, CasRaced, MismatchResync, ListRaced, HearWipes, HearSignedOut, DrainDropped, DrainStale, DrainUnanchored, ListAfterSignOut, Drain401, SignOutDiscard, EnqueueAfterSignOut. Compared after every step: cache record revision and stale flag, list revision or stale marker, checkpoint, outbox and blocked intents, user and paused per tab, pending call per tab, send in flight, sign-out at its drop, and the server feed, clock, compaction and lostAt. PushWitnessSpec also plays Handoff, Reconnect, PushMismatch and AccessLost through the background layer, comparing pull cursors and durable state at completed pulls.",
@@ -2915,7 +2915,7 @@
       "skill": "verify-local-outbox",
       "tier": 1,
       "kind": "tlc",
-      "syncCommit": "941603e71",
+      "syncCommit": "d8f312f54",
       "spec": "formal/local-outbox/LocalSession.tla",
       "config": "formal/local-outbox/LocalSession.cfg",
       "wideConfig": "formal/local-outbox/LocalSession_wide.cfg",
@@ -3110,7 +3110,7 @@
         },
         {
           "path": "packages/ui-port/src/local/memory.ts",
-          "sha256": "6c2f2e327a2a8a8e88c71d069376652a1bf9d401e763de4a230538c268869f99"
+          "sha256": "6b5db0ed997a05f65a7ce15dfbc6fc13e1943654c8729565109e3a00cf3bc848"
         },
         {
           "path": "packages/ui-port/src/local/engine/revoke.ts",
@@ -3122,7 +3122,7 @@
         },
         {
           "path": "packages/ui-port/src/local/engine/context.ts",
-          "sha256": "bf4632c47fd90e91e1f14dd3945e3b1abdf9befc7f29af4f2008d1c0031b73b9"
+          "sha256": "3e425663839f3ef24282e487fc3684a0b778b321067e605b148a5fcb8e1d281c"
         },
         {
           "path": "packages/ui-port/src/local/engine/drain.ts",
@@ -3138,7 +3138,7 @@
         },
         {
           "path": "packages/ui-port/src/local/engine/layer.ts",
-          "sha256": "dfdf9d4ab3e04d2e782062e14b7859d9c2bc541d996387c790011004c0d1fb14"
+          "sha256": "c65fd0f1cbce2154fa9e2dd9116ed8bcc7c630cfbf914b53d7d977c854ed37c3"
         },
         {
           "path": "formal/local-outbox/LocalSession.tla",
@@ -3234,7 +3234,7 @@
         },
         {
           "path": "packages/ui-port/src/local/ports.ts",
-          "sha256": "baa07249d546cacdf5e6d899293e1314dd53894e95bfefa4184e927b143a8d32"
+          "sha256": "49cafdfa4bc39d5d7a99655951b00ca51076d9b37a49d0669bfcb71bee07b6f1"
         },
         {
           "path": "packages/ui-port/src/local/engine/backfill.ts",
@@ -3256,7 +3256,7 @@
         "LocalEngine (onNotice, tick, the activation permit held by activate and the session-notice handler and awaited by write and guard)",
         "Push.run (contend, connect, consume, event)",
         "Tracking (track, restart, resume, revoke)",
-        "LocalRemoteShape.subscribeChanges, LocalCoordinationShape.foreground",
+        "LocalRemoteService.subscribeChanges, LocalCoordinationService.foreground",
         "Sync (pull, invalidateAccess, invalidateWorkspace)"
       ],
       "bounds": "Tabs {a, b} and users {u, v} under symmetry; 2 queued writes on day 0; day 0 (no retention ends before day 3; the retention and resume configs cover later days); 2 sign-ins (adopt and cleanup as two steps), 1 session the server ends, 2 sign-outs, no clock set-back. Wide: 3 sign-ins, days 0..1, 1 sign-out; fails LiveSessionUnstamped at depth 13 on an open product counterexample; a one-off local run without that invariant (not a CI check) passed every other invariant with 4,671,207 distinct states, depth 24, about 24 min on one worker. notice-without-permit needs 3 sign-ins and runs in local-signins.model; separate push slice with one outstanding stream reply across session boundaries",
@@ -3282,7 +3282,7 @@
       "skill": "verify-local-outbox",
       "tier": 1,
       "kind": "tlc",
-      "syncCommit": "941603e71",
+      "syncCommit": "d8f312f54",
       "spec": "formal/local-outbox/LocalSession.tla",
       "config": "formal/local-outbox/LocalSession_retention.cfg",
       "wideConfig": "formal/local-outbox/LocalSession_retention_wide.cfg",
@@ -3347,7 +3347,7 @@
         },
         {
           "path": "packages/ui-port/src/local/memory.ts",
-          "sha256": "6c2f2e327a2a8a8e88c71d069376652a1bf9d401e763de4a230538c268869f99"
+          "sha256": "6b5db0ed997a05f65a7ce15dfbc6fc13e1943654c8729565109e3a00cf3bc848"
         },
         {
           "path": "packages/ui-port/src/local/engine/revoke.ts",
@@ -3359,7 +3359,7 @@
         },
         {
           "path": "packages/ui-port/src/local/engine/context.ts",
-          "sha256": "bf4632c47fd90e91e1f14dd3945e3b1abdf9befc7f29af4f2008d1c0031b73b9"
+          "sha256": "3e425663839f3ef24282e487fc3684a0b778b321067e605b148a5fcb8e1d281c"
         },
         {
           "path": "packages/ui-port/src/local/engine/drain.ts",
@@ -3375,7 +3375,7 @@
         },
         {
           "path": "packages/ui-port/src/local/engine/layer.ts",
-          "sha256": "dfdf9d4ab3e04d2e782062e14b7859d9c2bc541d996387c790011004c0d1fb14"
+          "sha256": "c65fd0f1cbce2154fa9e2dd9116ed8bcc7c630cfbf914b53d7d977c854ed37c3"
         },
         {
           "path": "formal/local-outbox/LocalSession.tla",
@@ -3442,7 +3442,7 @@
       "skill": "verify-local-outbox",
       "tier": 1,
       "kind": "tlc",
-      "syncCommit": "941603e71",
+      "syncCommit": "d8f312f54",
       "spec": "formal/local-outbox/LocalSession.tla",
       "config": "formal/local-outbox/LocalSession_resume.cfg",
       "wideConfig": "formal/local-outbox/LocalSession_resume_wide.cfg",
@@ -3477,7 +3477,7 @@
         },
         {
           "path": "packages/ui-port/src/local/memory.ts",
-          "sha256": "6c2f2e327a2a8a8e88c71d069376652a1bf9d401e763de4a230538c268869f99"
+          "sha256": "6b5db0ed997a05f65a7ce15dfbc6fc13e1943654c8729565109e3a00cf3bc848"
         },
         {
           "path": "packages/ui-port/src/local/engine/revoke.ts",
@@ -3489,7 +3489,7 @@
         },
         {
           "path": "packages/ui-port/src/local/engine/context.ts",
-          "sha256": "bf4632c47fd90e91e1f14dd3945e3b1abdf9befc7f29af4f2008d1c0031b73b9"
+          "sha256": "3e425663839f3ef24282e487fc3684a0b778b321067e605b148a5fcb8e1d281c"
         },
         {
           "path": "packages/ui-port/src/local/engine/drain.ts",
@@ -3505,7 +3505,7 @@
         },
         {
           "path": "packages/ui-port/src/local/engine/layer.ts",
-          "sha256": "dfdf9d4ab3e04d2e782062e14b7859d9c2bc541d996387c790011004c0d1fb14"
+          "sha256": "c65fd0f1cbce2154fa9e2dd9116ed8bcc7c630cfbf914b53d7d977c854ed37c3"
         },
         {
           "path": "formal/local-outbox/LocalSession.tla",
@@ -3560,7 +3560,7 @@
       "skill": "verify-local-outbox",
       "tier": 1,
       "kind": "tlc",
-      "syncCommit": "941603e71",
+      "syncCommit": "d8f312f54",
       "spec": "formal/local-outbox/LocalSession.tla",
       "config": "formal/local-outbox/LocalSession_signins.cfg",
       "mutants": [
@@ -3583,7 +3583,7 @@
         },
         {
           "path": "packages/ui-port/src/local/memory.ts",
-          "sha256": "6c2f2e327a2a8a8e88c71d069376652a1bf9d401e763de4a230538c268869f99"
+          "sha256": "6b5db0ed997a05f65a7ce15dfbc6fc13e1943654c8729565109e3a00cf3bc848"
         },
         {
           "path": "packages/ui-port/src/local/engine/revoke.ts",
@@ -3595,7 +3595,7 @@
         },
         {
           "path": "packages/ui-port/src/local/engine/context.ts",
-          "sha256": "bf4632c47fd90e91e1f14dd3945e3b1abdf9befc7f29af4f2008d1c0031b73b9"
+          "sha256": "3e425663839f3ef24282e487fc3684a0b778b321067e605b148a5fcb8e1d281c"
         },
         {
           "path": "packages/ui-port/src/local/engine/drain.ts",
@@ -3611,7 +3611,7 @@
         },
         {
           "path": "packages/ui-port/src/local/engine/layer.ts",
-          "sha256": "dfdf9d4ab3e04d2e782062e14b7859d9c2bc541d996387c790011004c0d1fb14"
+          "sha256": "c65fd0f1cbce2154fa9e2dd9116ed8bcc7c630cfbf914b53d7d977c854ed37c3"
         },
         {
           "path": "formal/local-outbox/LocalSession.tla",
@@ -3658,7 +3658,7 @@
       "skill": "verify-local-outbox",
       "tier": 1,
       "kind": "replay",
-      "syncCommit": "941603e71",
+      "syncCommit": "d8f312f54",
       "replay": ["formal/local-outbox/localSession.replay.test.ts"],
       "timeoutSeconds": 900,
       "coveredFiles": [
@@ -3668,7 +3668,7 @@
         },
         {
           "path": "packages/ui-port/src/local/memory.ts",
-          "sha256": "6c2f2e327a2a8a8e88c71d069376652a1bf9d401e763de4a230538c268869f99"
+          "sha256": "6b5db0ed997a05f65a7ce15dfbc6fc13e1943654c8729565109e3a00cf3bc848"
         },
         {
           "path": "packages/ui-port/src/local/engine/revoke.ts",
@@ -3680,7 +3680,7 @@
         },
         {
           "path": "packages/ui-port/src/local/engine/context.ts",
-          "sha256": "bf4632c47fd90e91e1f14dd3945e3b1abdf9befc7f29af4f2008d1c0031b73b9"
+          "sha256": "3e425663839f3ef24282e487fc3684a0b778b321067e605b148a5fcb8e1d281c"
         },
         {
           "path": "packages/ui-port/src/local/engine/drain.ts",
@@ -3696,7 +3696,7 @@
         },
         {
           "path": "packages/ui-port/src/local/engine/layer.ts",
-          "sha256": "dfdf9d4ab3e04d2e782062e14b7859d9c2bc541d996387c790011004c0d1fb14"
+          "sha256": "c65fd0f1cbce2154fa9e2dd9116ed8bcc7c630cfbf914b53d7d977c854ed37c3"
         },
         {
           "path": "formal/local-outbox/LocalSession.tla",
@@ -3728,7 +3728,7 @@
         },
         {
           "path": "packages/ui-port/src/local/ports.ts",
-          "sha256": "baa07249d546cacdf5e6d899293e1314dd53894e95bfefa4184e927b143a8d32"
+          "sha256": "49cafdfa4bc39d5d7a99655951b00ca51076d9b37a49d0669bfcb71bee07b6f1"
         },
         {
           "path": "packages/ui-port/src/local/engine/backfill.ts",
@@ -3740,7 +3740,7 @@
         },
         {
           "path": "packages/ui-port/test/local/support.ts",
-          "sha256": "83e14633ad159c591b1ed6af6c60a62f32972c156125713dba06a23faebbe114"
+          "sha256": "7c9a3d6f15e4b6fd983d0a08151b6a5d99d246ab698ad731f33910785b8a995d"
         }
       ],
       "guardedSymbols": [
@@ -3755,7 +3755,7 @@
         "LocalMemory (makeOrigin, tab, clock, the local KeyValue area shared by an origin's tabs)",
         "Push.run (contend, connect, consume, event)",
         "Tracking (track, restart, resume, revoke)",
-        "LocalRemoteShape.subscribeChanges, LocalCoordinationShape.foreground",
+        "LocalRemoteService.subscribeChanges, LocalCoordinationService.foreground",
         "Sync (pull, invalidateAccess, invalidateWorkspace)"
       ],
       "bounds": "30 TLC-generated witness traces (shortest path to each W_* under LocalSession_witness.cfg, the session bounds, or LocalSession_witness_retention.cfg, the retention bounds; named tabs and users, no VIEW or SYMMETRY) played on two tabs of one in-memory origin with the real LocalEngine: StampOnce, ClampBack, Expired, Drain401, LostSweeps (retention); Resume, RetireOutbox, ActivatedForgets, SignedOutForgets, SignedOutStamps, ActivatedStamps, ForgotRefused, WriteRefused, HeardAfterActivation, EphemeralWipesCache, EphemeralDirect, EphemeralKeepsStamp, EphemeralSignOut, ResumedDrain, StaleRefused, PausedDirectRefused, AdoptsFlag, StaleSession, StaleSignedOut, StaleActivated, SignedOutAfterLoss, PauseStamps, PausedQueueStamps, EphemeralNoticeWipes, HeardResumes (sessions). Compared after every step: clock, cookie, each user's database (cache, lostAt, outbox rows with state and createdAt), each tab's user, shared-device and paused flags, sessionAt and unhandled session notices with their epochs (by rank), the ids the server applied, and the model's ghost flags against the fake server's one flag, xwire (a send under another user's cookie). PushWitnessSpec also plays PushUnauthorized on a connected tab, checking pause and cache loss.",
@@ -3777,7 +3777,7 @@
       "skill": "verify-auth-policy",
       "tier": 1,
       "kind": "exhaustive",
-      "syncCommit": "31215281c",
+      "syncCommit": "d8f312f54",
       "command": "bun test --cwd packages/core ./test/policy/can.property.test.ts ./test/store.test.ts ./test/modules/contacts/contacts.test.ts",
       "coveredFiles": [
         {
@@ -3818,7 +3818,7 @@
         },
         {
           "path": "packages/core/test/policy/can.property.test.ts",
-          "sha256": "f804dd1a97901f2f3a4e09f832f42721ea2180089da71f8a26fe65a5e62ba968"
+          "sha256": "6ed9cd0f2cb25d1fa245f8c560f0a704bff2163ecf2ece7a4afad46df7871772"
         },
         {
           "path": "packages/core/test/store.test.ts",
@@ -3864,7 +3864,7 @@
       "skill": "verify-money-access",
       "tier": 1,
       "kind": "exhaustive",
-      "syncCommit": "7a6aa3a28",
+      "syncCommit": "d8f312f54",
       "command": "bun test --cwd packages/domain ./test/money.property.test.ts ./test/money.test.ts",
       "coveredFiles": [
         {
@@ -3877,7 +3877,7 @@
         },
         {
           "path": "packages/domain/test/money.property.test.ts",
-          "sha256": "ab57154ccc73e9f3bb374e8e9c06cedd3ebd97ebb852255ce0205761c175f4b9"
+          "sha256": "73bdba95f357e3376cad3fbdb7061a69d94763f751c7d691024821c905fecd3b"
         },
         {
           "path": "packages/domain/test/money.test.ts",
@@ -3917,7 +3917,7 @@
       "skill": "verify-money-access",
       "tier": 1,
       "kind": "exhaustive",
-      "syncCommit": "77a5bb7",
+      "syncCommit": "d8f312f54",
       "command": "bun test --cwd packages/api-contract ./test/access.property.test.ts ./test/access.test.ts",
       "coveredFiles": [
         {
@@ -3930,7 +3930,7 @@
         },
         {
           "path": "packages/api-contract/test/access.property.test.ts",
-          "sha256": "9d7efc872e8715b0c17779500f87705a8805017319e380edb4c7b797af51c5c5"
+          "sha256": "7a9f9acaa1b64a684013143c153d17abdb5841be9f83460aab8517aa54527489"
         },
         {
           "path": "packages/api-contract/test/access.test.ts",
@@ -4038,16 +4038,16 @@
       "skill": "verify-vat-numbering-math",
       "tier": 1,
       "kind": "exhaustive",
-      "syncCommit": "7a6aa3a28",
+      "syncCommit": "d8f312f54",
       "command": "bun test --cwd packages/core ./test/engines/numbering.property.test.ts",
       "coveredFiles": [
         {
           "path": "packages/core/src/engines/numbering.ts",
-          "sha256": "220e186e0588a95f36ab8b57559e814358875c6ef0967bfa5a9ed2d645ec6207"
+          "sha256": "08507282228ff575bcdb573b0aa3c9ef4daab3138a8945bbae103416687eefc6"
         },
         {
           "path": "packages/core/test/engines/numbering.property.test.ts",
-          "sha256": "e43c6af2ed8f72ac4353fbf4d4ee179f2167a93c3a8daa1f2e31fc71c9ef19e5"
+          "sha256": "5a46c046c3ec11610697297e6383cbe8e9fbc5e552934f4da1f742a8050c57c2"
         }
       ],
       "guardedSymbols": ["parsePattern", "format"],
@@ -4065,20 +4065,20 @@
       "skill": "verify-vat-numbering-math",
       "tier": 1,
       "kind": "property",
-      "syncCommit": "7a6aa3a28",
+      "syncCommit": "d8f312f54",
       "command": "bun test --cwd packages/core ./test/engines/numbering.property.test.ts",
       "coveredFiles": [
         {
           "path": "packages/core/src/engines/numbering.ts",
-          "sha256": "220e186e0588a95f36ab8b57559e814358875c6ef0967bfa5a9ed2d645ec6207"
+          "sha256": "08507282228ff575bcdb573b0aa3c9ef4daab3138a8945bbae103416687eefc6"
         },
         {
           "path": "packages/core/src/engines/calendar.ts",
-          "sha256": "0c0965a63cc1f92bc896515e973c685c35b5353021dd49d1c97ce0eb00cbf7df"
+          "sha256": "93db60d148d37071c63b628c27eba049b0ecb0d1eecd08cfe8bf4a2f11c574f9"
         },
         {
           "path": "packages/core/test/engines/numbering.property.test.ts",
-          "sha256": "e43c6af2ed8f72ac4353fbf4d4ee179f2167a93c3a8daa1f2e31fc71c9ef19e5"
+          "sha256": "5a46c046c3ec11610697297e6383cbe8e9fbc5e552934f4da1f742a8050c57c2"
         }
       ],
       "guardedSymbols": [
@@ -4103,7 +4103,7 @@
       "skill": "verify-vat-numbering-math",
       "tier": 1,
       "kind": "property",
-      "syncCommit": "7a6aa3a28",
+      "syncCommit": "d8f312f54",
       "command": "bun test --cwd packages/core ./test/engines/advance-chain.property.test.ts",
       "coveredFiles": [
         {
@@ -4132,7 +4132,7 @@
         },
         {
           "path": "packages/core/src/modules/documents/compose.ts",
-          "sha256": "735cfefaf6a6ff3d6512b49b52fd77ab7e8d94af2902be3b19380bad477df041"
+          "sha256": "989984e65f4c34eb562aac84894dc3d2078fbfac013eec1abeea6f2f18fa96f1"
         },
         {
           "path": "packages/core/src/modules/documents/reports.ts",
@@ -4140,11 +4140,11 @@
         },
         {
           "path": "packages/core/src/modules/reports/compute.ts",
-          "sha256": "f7ea6e2b920ab9c7e44f56da0af886e9d2c7e1b142ed77c59468227322fb48c4"
+          "sha256": "fc340326392c4fb481896b7c51ea3bf7cf030403190569036556d7827f1949fd"
         },
         {
           "path": "packages/core/test/engines/advance-chain.property.test.ts",
-          "sha256": "911d248d2d8a56fe58c572d41d8b668d63b6b00ac82a907d1aaa75ac982b0a0c"
+          "sha256": "dfe7882bb96425245f84e424f9de4e94ed56625f08124fce36ea43f2bd60d74c"
         }
       ],
       "guardedSymbols": [
@@ -4179,7 +4179,7 @@
       "skill": "verify-deploy-config",
       "tier": 1,
       "kind": "exhaustive",
-      "syncCommit": "7a6aa3a28",
+      "syncCommit": "d8f312f54",
       "command": "bun test --cwd apps/server ./test/runtime/deploy-config.exhaustive.test.ts ./test/runtime/google-oauth-config.test.ts",
       "coveredFiles": [
         {
@@ -4192,11 +4192,11 @@
         },
         {
           "path": "apps/server/src/config.ts",
-          "sha256": "133a075d25a4538be09a446e910b134d2e5b5bf515a7de24b714e4d742f046fa"
+          "sha256": "697f78d7cc24c12505c9e8b302e29f7fa231fdce394f6a7dc3bdfc2014aea2f8"
         },
         {
           "path": "apps/server/src/http/config.ts",
-          "sha256": "2a66b4c64578fd5a37a01428422d9647e876dd4063ea32649dfa88326f9e5fe9"
+          "sha256": "49d81a2a10d059d2fb725c1da2d451927267dd2f9b6bd3b33ada4a31aa1e62d9"
         },
         {
           "path": "apps/server/src/main.ts",
@@ -4212,7 +4212,7 @@
         },
         {
           "path": "apps/server/src/wiring/email.ts",
-          "sha256": "0788c86a1d07a1cf7e458880990ca8ef15a57be45561928365ee3f627310f747"
+          "sha256": "e7851d0dd17baed697ae85eecd2bf15b1cac6438c5477db8cac0f9e94026128f"
         },
         {
           "path": "apps/server/src/wiring/blob.ts",
@@ -4228,7 +4228,7 @@
         },
         {
           "path": "apps/server/src/http/mobile/config.ts",
-          "sha256": "4fa0600148d20ec67cd8fe1c8020e68d437e3d67204d9c056ca2e557c745c819"
+          "sha256": "47a26226715aef171744f264a0c3cb07a774d0042694ca3bbce4b57a16ae7de5"
         },
         {
           "path": "apps/server/src/runtime/workflows.ts",
@@ -4268,11 +4268,11 @@
         },
         {
           "path": "apps/server/test/runtime/deploy-config.exhaustive.test.ts",
-          "sha256": "d2f95e4a275f43ee0046f08e6b4fe4aa7971a2fab01fef9572de5f9c9170c44b"
+          "sha256": "b17450160daf5c7409ffcfad05d682a734f2887916e783bc77c6856d04affbe3"
         },
         {
           "path": "apps/server/test/runtime/google-oauth-config.test.ts",
-          "sha256": "ecf343873e63f7dc08a5832064337287dc06c974a11d997348db202654fd6173"
+          "sha256": "b7e1efa728fc906d47b1c4d5a91d711a888364bf6eb387096c6848c64c400239"
         },
         {
           "path": "infra/alchemy/test/selfhost.test.ts",
@@ -4366,7 +4366,7 @@
       "skill": "verify-cli-auth",
       "tier": 1,
       "kind": "tlc",
-      "syncCommit": "7a6aa3a28",
+      "syncCommit": "d8f312f54",
       "spec": "formal/cli-auth/CliKeyring.tla",
       "config": "formal/cli-auth/CliKeyring.cfg",
       "wideConfig": "formal/cli-auth/CliKeyring_wide.cfg",
@@ -4407,7 +4407,7 @@
       "coveredFiles": [
         {
           "path": "packages/cli/src/keyring.ts",
-          "sha256": "38f8c1bfac08e06bf559b036ed361b08a4788902a8b67430b3f46a3c48720bb8"
+          "sha256": "21ece767d50d2022c135e0f5713e697be5aac816ec22d0a125422146449a29bf"
         },
         {
           "path": "packages/cli/src/settings.ts",
@@ -4415,7 +4415,7 @@
         },
         {
           "path": "packages/cli/src/commands/login.ts",
-          "sha256": "b85363b9a7f5126207494a54a3c777d5b513a3bc3daa13458b2c653f7c5fcb6c"
+          "sha256": "bbce2745f75fb2a3221d525f82cdfdcb26c01e8260943e9a344e71c9e3c81c4c"
         },
         {
           "path": "packages/cli/src/commands/config.ts",
@@ -4473,13 +4473,13 @@
       "skill": "verify-cli-auth",
       "tier": 1,
       "kind": "replay",
-      "syncCommit": "7a6aa3a28",
+      "syncCommit": "d8f312f54",
       "replay": ["formal/cli-auth/cliKeyring.replay.test.ts"],
       "timeoutSeconds": 120,
       "coveredFiles": [
         {
           "path": "packages/cli/src/keyring.ts",
-          "sha256": "38f8c1bfac08e06bf559b036ed361b08a4788902a8b67430b3f46a3c48720bb8"
+          "sha256": "21ece767d50d2022c135e0f5713e697be5aac816ec22d0a125422146449a29bf"
         },
         {
           "path": "packages/cli/src/settings.ts",
@@ -4487,7 +4487,7 @@
         },
         {
           "path": "packages/cli/src/commands/login.ts",
-          "sha256": "b85363b9a7f5126207494a54a3c777d5b513a3bc3daa13458b2c653f7c5fcb6c"
+          "sha256": "bbce2745f75fb2a3221d525f82cdfdcb26c01e8260943e9a344e71c9e3c81c4c"
         },
         {
           "path": "packages/cli/src/commands/config.ts",
@@ -4495,7 +4495,7 @@
         },
         {
           "path": "formal/cli-auth/cliKeyring.replay.test.ts",
-          "sha256": "1d7d1398592c9e2cf41454d0335dc24de064c6dc7d95554634ca900b6300b1af"
+          "sha256": "b868f0014659901610b9ac741b17db0fe735fb178a6bcd6f4e0c94887f2d76e2"
         }
       ],
       "guardedSymbols": [
@@ -4521,7 +4521,7 @@
       "skill": "verify-cli-auth",
       "tier": 1,
       "kind": "tlc",
-      "syncCommit": "33810b3e",
+      "syncCommit": "d8f312f54",
       "spec": "formal/cli-auth/CliAuthSession.tla",
       "config": "formal/cli-auth/CliAuthSession.cfg",
       "wideConfig": "formal/cli-auth/CliAuthSession_wide.cfg",
@@ -4622,7 +4622,7 @@
       "coveredFiles": [
         {
           "path": "apps/server/src/http/groups/cliAuth.ts",
-          "sha256": "ec560b5ebb04a035669826ba034375b7b59952910f71af36eae0e1745f0c171f"
+          "sha256": "a74b7a5c88a029b0e5019d1d1f9d8b6b2c98eb38b628603a63f533eaaf155c56"
         },
         {
           "path": "packages/adapters/src/sql/transaction.ts",
@@ -4713,13 +4713,13 @@
       "skill": "verify-cli-auth",
       "tier": 1,
       "kind": "replay",
-      "syncCommit": "33810b3e",
+      "syncCommit": "d8f312f54",
       "replay": ["formal/cli-auth/cliAuthSession.replay.test.ts"],
       "timeoutSeconds": 120,
       "coveredFiles": [
         {
           "path": "apps/server/src/http/groups/cliAuth.ts",
-          "sha256": "ec560b5ebb04a035669826ba034375b7b59952910f71af36eae0e1745f0c171f"
+          "sha256": "a74b7a5c88a029b0e5019d1d1f9d8b6b2c98eb38b628603a63f533eaaf155c56"
         },
         {
           "path": "packages/adapters/src/sql/transaction.ts",
@@ -4853,11 +4853,11 @@
         },
         {
           "path": "packages/core/src/modules/bankMovements/ingest.ts",
-          "sha256": "f3d4b22b27ee95deea8464371f97450aae882f9f3d995305055bf34c418dcf12"
+          "sha256": "10855427a1000d5c9c2e676e81d3cabd119753d49587b6028d497a53fb6e6d2d"
         },
         {
           "path": "packages/core/src/modules/bankMovements/service.ts",
-          "sha256": "735ada3e9a481dc974d0c8fdff8ed59e5b54c020b11990e97b3e2f4188107c6f"
+          "sha256": "9c9d51ad8bdd543162b1097a7408fd3cb33a4c992068acb486869f3d39401f36"
         },
         {
           "path": "packages/core/src/modules/bankMovements/seams.ts",
@@ -4928,7 +4928,8 @@
       "toolVersions": {
         "tla2tools": "1.7.4",
         "java": "17"
-      }
+      },
+      "syncCommit": "d8f312f54"
     },
     {
       "id": "bank-movements.replay",
@@ -4944,11 +4945,11 @@
         },
         {
           "path": "packages/core/src/modules/bankMovements/ingest.ts",
-          "sha256": "f3d4b22b27ee95deea8464371f97450aae882f9f3d995305055bf34c418dcf12"
+          "sha256": "10855427a1000d5c9c2e676e81d3cabd119753d49587b6028d497a53fb6e6d2d"
         },
         {
           "path": "packages/core/src/modules/bankMovements/service.ts",
-          "sha256": "735ada3e9a481dc974d0c8fdff8ed59e5b54c020b11990e97b3e2f4188107c6f"
+          "sha256": "9c9d51ad8bdd543162b1097a7408fd3cb33a4c992068acb486869f3d39401f36"
         },
         {
           "path": "packages/core/src/modules/bankMovements/seams.ts",
@@ -4980,7 +4981,8 @@
       ],
       "toolVersions": {
         "bun": "1.4.4"
-      }
+      },
+      "syncCommit": "d8f312f54"
     }
   ]
 }

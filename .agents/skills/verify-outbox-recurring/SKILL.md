@@ -209,6 +209,8 @@ Able-to-fail gate on the real code (2026-11-30, scratch break, `bun test ./forma
 
 ## Coverage record
 
+- Sync commit: `d8f312f54` (in sync: `recurring/{issuance,sweep}.ts`, `deliveries/{send,steps}.ts`, `store/{CoreStore,memory}.ts`, and `outbox.replay.test.ts` only renamed `*Shape` types to `*Service` and refactored nested ternaries; recurring, alerts, quiet-hours models, mutants, and replays rerun green).
+
 - In sync at `31f06a998` for recurring issuance, alert dispatch, quiet hours and their replays. The new table metadata and transaction buffer signal a change to readers after commit. They leave occurrence selection, workflow starts, retry guards and delivery decisions unchanged.
 
 - Sync commit `535cb148` (in sync: `runtime/workflows.ts` changed only inside the `DataExport` build (the Tax Profile table is archived only when the export row allows it); fan-out, claim, dispatch, release and digest workflows are unchanged. `outbox.alerts` base 88,940 distinct states (141.8 s), seven mutants violate; `outbox.alerts-quiet` base 15,767 distinct states, both mutants violate; replay 16 pass; all three PASS in 178.5 s on Bun 1.4.4.)
