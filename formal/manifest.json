@@ -299,15 +299,15 @@
         },
         {
           "path": "packages/core/src/modules/documents/lifecycle.ts",
-          "sha256": "d6ea6fa8423c75dd87cdfc874b5d016e98450ce8269d24402cbe55e159d324e0"
+          "sha256": "e98866fd0080967cfc988af9614d8239ea643064ff0ceb7b5b24a717b1bc7ba0"
         },
         {
           "path": "packages/core/src/modules/documents/final.ts",
-          "sha256": "b7dfb8ea14069e7059ea99558f89ce9b08a670cd707c845804591b3da8c320fc"
+          "sha256": "a2fe5fe61b3ebae97245d224f71398cf391b3fb4c2edf21a0ecc55db53c33152"
         },
         {
           "path": "packages/core/src/modules/documents/corrections.ts",
-          "sha256": "6707005319499584ee78832eff2a63f22552eab0fe5312bc121961131cd454ae"
+          "sha256": "c1dd9628f85299dd6b99361c889a91e86fbadbb9d24d4095feed907701025af6"
         },
         {
           "path": "packages/core/src/modules/documents/credit.ts",
@@ -319,11 +319,11 @@
         },
         {
           "path": "packages/core/src/modules/payments/service.ts",
-          "sha256": "bca5faf1ce017e3756f59b444f2d606fc2b1b2a0c5d885c4b1974b17e63d1b49"
+          "sha256": "42ea4ed939d02592ebddd2778967cd4983dc071c0a301a1cecb79e10378be5d2"
         },
         {
           "path": "packages/core/src/store/memory.ts",
-          "sha256": "c230a2c276294567ed8b21e4025630692f86399a41321408228dfd11a1d6af5d"
+          "sha256": "ea726e501d58aa8474bd5d2f14424318233b26a13fa1a8b419035ae6e44c3c20"
         },
         {
           "path": "packages/core/src/modules/documents/service.ts",
@@ -458,15 +458,15 @@
         },
         {
           "path": "packages/core/src/modules/documents/lifecycle.ts",
-          "sha256": "d6ea6fa8423c75dd87cdfc874b5d016e98450ce8269d24402cbe55e159d324e0"
+          "sha256": "e98866fd0080967cfc988af9614d8239ea643064ff0ceb7b5b24a717b1bc7ba0"
         },
         {
           "path": "packages/core/src/modules/documents/final.ts",
-          "sha256": "b7dfb8ea14069e7059ea99558f89ce9b08a670cd707c845804591b3da8c320fc"
+          "sha256": "a2fe5fe61b3ebae97245d224f71398cf391b3fb4c2edf21a0ecc55db53c33152"
         },
         {
           "path": "packages/core/src/modules/documents/corrections.ts",
-          "sha256": "6707005319499584ee78832eff2a63f22552eab0fe5312bc121961131cd454ae"
+          "sha256": "c1dd9628f85299dd6b99361c889a91e86fbadbb9d24d4095feed907701025af6"
         },
         {
           "path": "packages/core/src/modules/documents/credit.ts",
@@ -478,11 +478,11 @@
         },
         {
           "path": "packages/core/src/modules/payments/service.ts",
-          "sha256": "bca5faf1ce017e3756f59b444f2d606fc2b1b2a0c5d885c4b1974b17e63d1b49"
+          "sha256": "42ea4ed939d02592ebddd2778967cd4983dc071c0a301a1cecb79e10378be5d2"
         },
         {
           "path": "packages/core/src/store/memory.ts",
-          "sha256": "c230a2c276294567ed8b21e4025630692f86399a41321408228dfd11a1d6af5d"
+          "sha256": "ea726e501d58aa8474bd5d2f14424318233b26a13fa1a8b419035ae6e44c3c20"
         },
         {
           "path": "packages/core/src/modules/documents/service.ts",
@@ -1077,11 +1077,11 @@
         },
         {
           "path": "packages/core/src/modules/documents/deliveries/send.ts",
-          "sha256": "6310cd90abf9ed2fcb0102aa562e5a48a036c23a899c3e05b75ceecea576ac31"
+          "sha256": "1bd570615c9acdceb930c7a26ae845d4e39f43b5132dce262830f8f2daa68aaf"
         },
         {
           "path": "packages/core/src/modules/documents/deliveries/steps.ts",
-          "sha256": "2264e520b21e5aa6b5a08904395be28a824da45576af9ba17023839cae67a67b"
+          "sha256": "9df9ecbe8904f5feda66dc5bd53970fd310b68aa9df372586610f85cb6d33888"
         },
         {
           "path": "packages/core/src/modules/documents/deliveries/jobs.ts",
@@ -1093,11 +1093,11 @@
         },
         {
           "path": "packages/core/src/store/memory.ts",
-          "sha256": "c230a2c276294567ed8b21e4025630692f86399a41321408228dfd11a1d6af5d"
+          "sha256": "ea726e501d58aa8474bd5d2f14424318233b26a13fa1a8b419035ae6e44c3c20"
         },
         {
           "path": "packages/core/src/store/CoreStore.ts",
-          "sha256": "dba7cad5781a8b8d7b5a433c1f6597784980972c6b3504246bde9b1e33783273"
+          "sha256": "31b3fac9de9466502fc2a9e5da1c06bca3e74a55839e7ae8d77f2ab837ac5e9a"
         },
         {
           "path": "packages/core/src/modules/documents/record.ts",
@@ -1236,11 +1236,11 @@
         },
         {
           "path": "packages/core/src/modules/documents/deliveries/send.ts",
-          "sha256": "6310cd90abf9ed2fcb0102aa562e5a48a036c23a899c3e05b75ceecea576ac31"
+          "sha256": "1bd570615c9acdceb930c7a26ae845d4e39f43b5132dce262830f8f2daa68aaf"
         },
         {
           "path": "packages/core/src/modules/documents/deliveries/steps.ts",
-          "sha256": "2264e520b21e5aa6b5a08904395be28a824da45576af9ba17023839cae67a67b"
+          "sha256": "9df9ecbe8904f5feda66dc5bd53970fd310b68aa9df372586610f85cb6d33888"
         },
         {
           "path": "packages/core/src/modules/documents/deliveries/jobs.ts",
@@ -1252,11 +1252,11 @@
         },
         {
           "path": "packages/core/src/store/memory.ts",
-          "sha256": "c230a2c276294567ed8b21e4025630692f86399a41321408228dfd11a1d6af5d"
+          "sha256": "ea726e501d58aa8474bd5d2f14424318233b26a13fa1a8b419035ae6e44c3c20"
         },
         {
           "path": "packages/core/src/store/CoreStore.ts",
-          "sha256": "dba7cad5781a8b8d7b5a433c1f6597784980972c6b3504246bde9b1e33783273"
+          "sha256": "31b3fac9de9466502fc2a9e5da1c06bca3e74a55839e7ae8d77f2ab837ac5e9a"
         },
         {
           "path": "packages/core/src/modules/documents/record.ts",
@@ -1400,7 +1400,7 @@
         },
         {
           "path": "packages/core/src/modules/notifications/steps.ts",
-          "sha256": "33098ea90ad2e7946f19d7d8df8095f6775dea3818990cec9714f03ce6f621ff"
+          "sha256": "ee922d4debcac7b7eadec93861aff3ce2c994635b039934af468b1537baa3b36"
         },
         {
           "path": "packages/core/src/modules/notifications/jobs.ts",
@@ -1416,11 +1416,11 @@
         },
         {
           "path": "packages/core/src/store/memory.ts",
-          "sha256": "c230a2c276294567ed8b21e4025630692f86399a41321408228dfd11a1d6af5d"
+          "sha256": "ea726e501d58aa8474bd5d2f14424318233b26a13fa1a8b419035ae6e44c3c20"
         },
         {
           "path": "packages/core/src/store/CoreStore.ts",
-          "sha256": "dba7cad5781a8b8d7b5a433c1f6597784980972c6b3504246bde9b1e33783273"
+          "sha256": "31b3fac9de9466502fc2a9e5da1c06bca3e74a55839e7ae8d77f2ab837ac5e9a"
         },
         {
           "path": "apps/server/src/runtime/workflows.ts",
@@ -1537,7 +1537,7 @@
         },
         {
           "path": "packages/core/src/modules/notifications/steps.ts",
-          "sha256": "33098ea90ad2e7946f19d7d8df8095f6775dea3818990cec9714f03ce6f621ff"
+          "sha256": "ee922d4debcac7b7eadec93861aff3ce2c994635b039934af468b1537baa3b36"
         },
         {
           "path": "packages/core/src/modules/notifications/jobs.ts",
@@ -1553,11 +1553,11 @@
         },
         {
           "path": "packages/core/src/store/memory.ts",
-          "sha256": "c230a2c276294567ed8b21e4025630692f86399a41321408228dfd11a1d6af5d"
+          "sha256": "ea726e501d58aa8474bd5d2f14424318233b26a13fa1a8b419035ae6e44c3c20"
         },
         {
           "path": "packages/core/src/store/CoreStore.ts",
-          "sha256": "dba7cad5781a8b8d7b5a433c1f6597784980972c6b3504246bde9b1e33783273"
+          "sha256": "31b3fac9de9466502fc2a9e5da1c06bca3e74a55839e7ae8d77f2ab837ac5e9a"
         },
         {
           "path": "apps/server/src/runtime/workflows.ts",
@@ -1633,7 +1633,7 @@
         },
         {
           "path": "packages/core/src/modules/notifications/steps.ts",
-          "sha256": "33098ea90ad2e7946f19d7d8df8095f6775dea3818990cec9714f03ce6f621ff"
+          "sha256": "ee922d4debcac7b7eadec93861aff3ce2c994635b039934af468b1537baa3b36"
         },
         {
           "path": "packages/core/src/modules/notifications/jobs.ts",
@@ -1649,11 +1649,11 @@
         },
         {
           "path": "packages/core/src/store/memory.ts",
-          "sha256": "c230a2c276294567ed8b21e4025630692f86399a41321408228dfd11a1d6af5d"
+          "sha256": "ea726e501d58aa8474bd5d2f14424318233b26a13fa1a8b419035ae6e44c3c20"
         },
         {
           "path": "packages/core/src/store/CoreStore.ts",
-          "sha256": "dba7cad5781a8b8d7b5a433c1f6597784980972c6b3504246bde9b1e33783273"
+          "sha256": "31b3fac9de9466502fc2a9e5da1c06bca3e74a55839e7ae8d77f2ab837ac5e9a"
         },
         {
           "path": "apps/server/src/runtime/workflows.ts",
@@ -1779,11 +1779,11 @@
         },
         {
           "path": "packages/core/src/store/CoreStore.ts",
-          "sha256": "dba7cad5781a8b8d7b5a433c1f6597784980972c6b3504246bde9b1e33783273"
+          "sha256": "31b3fac9de9466502fc2a9e5da1c06bca3e74a55839e7ae8d77f2ab837ac5e9a"
         },
         {
           "path": "packages/core/src/modules/documents/lifecycle.ts",
-          "sha256": "d6ea6fa8423c75dd87cdfc874b5d016e98450ce8269d24402cbe55e159d324e0"
+          "sha256": "e98866fd0080967cfc988af9614d8239ea643064ff0ceb7b5b24a717b1bc7ba0"
         },
         {
           "path": "packages/core/src/modules/documents/service.ts",
@@ -1891,15 +1891,15 @@
         },
         {
           "path": "packages/core/src/store/memory.ts",
-          "sha256": "c230a2c276294567ed8b21e4025630692f86399a41321408228dfd11a1d6af5d"
+          "sha256": "ea726e501d58aa8474bd5d2f14424318233b26a13fa1a8b419035ae6e44c3c20"
         },
         {
           "path": "packages/core/src/store/CoreStore.ts",
-          "sha256": "dba7cad5781a8b8d7b5a433c1f6597784980972c6b3504246bde9b1e33783273"
+          "sha256": "31b3fac9de9466502fc2a9e5da1c06bca3e74a55839e7ae8d77f2ab837ac5e9a"
         },
         {
           "path": "packages/core/src/modules/documents/lifecycle.ts",
-          "sha256": "d6ea6fa8423c75dd87cdfc874b5d016e98450ce8269d24402cbe55e159d324e0"
+          "sha256": "e98866fd0080967cfc988af9614d8239ea643064ff0ceb7b5b24a717b1bc7ba0"
         },
         {
           "path": "packages/core/src/modules/documents/service.ts",
@@ -2019,7 +2019,7 @@
       "coveredFiles": [
         {
           "path": "packages/core/src/shared/idempotency.ts",
-          "sha256": "f3891cdc37187c5104beee3b622e2f42caa4d4a5753d131314e84e5404d564aa"
+          "sha256": "faf9ab867f032d0430f63c5e2d0067d92c36f80427711c8c7d7c490a1de90ed9"
         },
         {
           "path": "packages/core/src/shared/revision.ts",
@@ -2031,11 +2031,11 @@
         },
         {
           "path": "packages/core/src/store/CoreStore.ts",
-          "sha256": "dba7cad5781a8b8d7b5a433c1f6597784980972c6b3504246bde9b1e33783273"
+          "sha256": "31b3fac9de9466502fc2a9e5da1c06bca3e74a55839e7ae8d77f2ab837ac5e9a"
         },
         {
           "path": "packages/core/src/store/memory.ts",
-          "sha256": "c230a2c276294567ed8b21e4025630692f86399a41321408228dfd11a1d6af5d"
+          "sha256": "ea726e501d58aa8474bd5d2f14424318233b26a13fa1a8b419035ae6e44c3c20"
         },
         {
           "path": "packages/core/src/store/tables.ts",
@@ -2043,7 +2043,7 @@
         },
         {
           "path": "packages/core/src/modules/contacts/live.ts",
-          "sha256": "f24a7bac6806db527a3b6d63601a561423dd751acd2306951b890d96efbee2cd"
+          "sha256": "99fa4fdb029e480d96fb08a9aaf53f402430eff21b17f68b72feae9ce5b8eb84"
         },
         {
           "path": "formal/idempotency/RequestLogCas.tla",
@@ -2120,7 +2120,7 @@
       "coveredFiles": [
         {
           "path": "packages/core/src/shared/idempotency.ts",
-          "sha256": "f3891cdc37187c5104beee3b622e2f42caa4d4a5753d131314e84e5404d564aa"
+          "sha256": "faf9ab867f032d0430f63c5e2d0067d92c36f80427711c8c7d7c490a1de90ed9"
         },
         {
           "path": "packages/core/src/shared/requestOutcome.ts",
@@ -2128,11 +2128,11 @@
         },
         {
           "path": "packages/core/src/store/CoreStore.ts",
-          "sha256": "dba7cad5781a8b8d7b5a433c1f6597784980972c6b3504246bde9b1e33783273"
+          "sha256": "31b3fac9de9466502fc2a9e5da1c06bca3e74a55839e7ae8d77f2ab837ac5e9a"
         },
         {
           "path": "packages/core/src/store/memory.ts",
-          "sha256": "c230a2c276294567ed8b21e4025630692f86399a41321408228dfd11a1d6af5d"
+          "sha256": "ea726e501d58aa8474bd5d2f14424318233b26a13fa1a8b419035ae6e44c3c20"
         },
         {
           "path": "packages/core/src/store/tables.ts",
@@ -2140,7 +2140,7 @@
         },
         {
           "path": "packages/core/src/modules/contacts/live.ts",
-          "sha256": "f24a7bac6806db527a3b6d63601a561423dd751acd2306951b890d96efbee2cd"
+          "sha256": "99fa4fdb029e480d96fb08a9aaf53f402430eff21b17f68b72feae9ce5b8eb84"
         },
         {
           "path": "formal/idempotency/requestLogCas.replay.test.ts",
@@ -3890,7 +3890,7 @@
         },
         {
           "path": "packages/domain/src/vocabulary.ts",
-          "sha256": "dd56f81bd06d8372a42079bb6965b28daa146b9f1d3a690ddf6edcce60b0d55a"
+          "sha256": "a3ee7423a7b92ace2953acc2a41da443ce3e53a4d2b1c12e48f4e13b5101c4e6"
         },
         {
           "path": "packages/core/test/policy/can.property.test.ts",
@@ -3949,7 +3949,7 @@
         },
         {
           "path": "packages/domain/src/vocabulary.ts",
-          "sha256": "dd56f81bd06d8372a42079bb6965b28daa146b9f1d3a690ddf6edcce60b0d55a"
+          "sha256": "a3ee7423a7b92ace2953acc2a41da443ce3e53a4d2b1c12e48f4e13b5101c4e6"
         },
         {
           "path": "packages/domain/test/money.property.test.ts",
@@ -4106,7 +4106,7 @@
         },
         {
           "path": "packages/domain/src/vocabulary.ts",
-          "sha256": "dd56f81bd06d8372a42079bb6965b28daa146b9f1d3a690ddf6edcce60b0d55a"
+          "sha256": "a3ee7423a7b92ace2953acc2a41da443ce3e53a4d2b1c12e48f4e13b5101c4e6"
         },
         {
           "path": "packages/core/test/engines/vat-rounding.property.test.ts",
@@ -4228,7 +4228,7 @@
         },
         {
           "path": "packages/core/src/modules/documents/final.ts",
-          "sha256": "b7dfb8ea14069e7059ea99558f89ce9b08a670cd707c845804591b3da8c320fc"
+          "sha256": "a2fe5fe61b3ebae97245d224f71398cf391b3fb4c2edf21a0ecc55db53c33152"
         },
         {
           "path": "packages/core/src/modules/documents/credit.ts",
@@ -4236,7 +4236,7 @@
         },
         {
           "path": "packages/core/src/modules/documents/corrections.ts",
-          "sha256": "6707005319499584ee78832eff2a63f22552eab0fe5312bc121961131cd454ae"
+          "sha256": "c1dd9628f85299dd6b99361c889a91e86fbadbb9d24d4095feed907701025af6"
         },
         {
           "path": "packages/core/src/modules/documents/payments.ts",
@@ -4416,7 +4416,7 @@
         },
         {
           "path": "apps/server/test/runtime/deploy-config.exhaustive.test.ts",
-          "sha256": "ec03aa83767b4d3bcca9727bbf9179f29051a3a0115eba4410a743ed0ba0821a"
+          "sha256": "c0bc646fb24c5490a705efc542c8dfe8bd1ae52b317359e37ca9547c8792dc7a"
         },
         {
           "path": "apps/server/test/runtime/google-oauth-config.test.ts",
@@ -5012,7 +5012,7 @@
       "coveredFiles": [
         {
           "path": "packages/core/src/modules/bankMovements/feeds.ts",
-          "sha256": "3a057699166cef065c4fcfece32af66f1cc7c272b207e356e123b17135cdb0bf"
+          "sha256": "4cceddd7ee2aeae1dfa39b47cda59bdb68462917eb9920454cb1562e00bf23e7"
         },
         {
           "path": "packages/core/src/modules/bankMovements/ingest.ts",
@@ -5020,7 +5020,7 @@
         },
         {
           "path": "packages/core/src/modules/bankMovements/service.ts",
-          "sha256": "735ada3e9a481dc974d0c8fdff8ed59e5b54c020b11990e97b3e2f4188107c6f"
+          "sha256": "240645988b70a5c3f29f185de861508c48dec6bbb1e0d83f578bd3da597713e0"
         },
         {
           "path": "packages/core/src/modules/bankMovements/seams.ts",
@@ -5028,7 +5028,7 @@
         },
         {
           "path": "packages/core/src/modules/payments/service.ts",
-          "sha256": "bca5faf1ce017e3756f59b444f2d606fc2b1b2a0c5d885c4b1974b17e63d1b49"
+          "sha256": "42ea4ed939d02592ebddd2778967cd4983dc071c0a301a1cecb79e10378be5d2"
         },
         {
           "path": "formal/bank-movements/BankMovements.tla",
@@ -5105,7 +5105,7 @@
       "coveredFiles": [
         {
           "path": "packages/core/src/modules/bankMovements/feeds.ts",
-          "sha256": "3a057699166cef065c4fcfece32af66f1cc7c272b207e356e123b17135cdb0bf"
+          "sha256": "4cceddd7ee2aeae1dfa39b47cda59bdb68462917eb9920454cb1562e00bf23e7"
         },
         {
           "path": "packages/core/src/modules/bankMovements/ingest.ts",
@@ -5113,7 +5113,7 @@
         },
         {
           "path": "packages/core/src/modules/bankMovements/service.ts",
-          "sha256": "735ada3e9a481dc974d0c8fdff8ed59e5b54c020b11990e97b3e2f4188107c6f"
+          "sha256": "240645988b70a5c3f29f185de861508c48dec6bbb1e0d83f578bd3da597713e0"
         },
         {
           "path": "packages/core/src/modules/bankMovements/seams.ts",
@@ -5121,7 +5121,7 @@
         },
         {
           "path": "packages/core/src/modules/payments/service.ts",
-          "sha256": "bca5faf1ce017e3756f59b444f2d606fc2b1b2a0c5d885c4b1974b17e63d1b49"
+          "sha256": "42ea4ed939d02592ebddd2778967cd4983dc071c0a301a1cecb79e10378be5d2"
         },
         {
           "path": "formal/bank-movements/bankMovements.replay.test.ts",
