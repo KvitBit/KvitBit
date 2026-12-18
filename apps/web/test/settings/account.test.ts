@@ -1682,7 +1682,10 @@ describe("Account & Security page (Screen 22)", () => {
   test("maps SESSION_NOT_FRESH and passwordless delete-user SESSION_EXPIRED to re-auth banner with sign-in link", async () => {
     const fetch = mockFetch((input) => {
       const path = new URL(String(input)).pathname;
-      if (path === "/api/auth/unlink-account") {
+      if (
+        path === "/api/auth/unlink-account" ||
+        path === "/api/auth/passkey/generate-register-options"
+      ) {
         return Response.json(
           { code: "SESSION_NOT_FRESH", message: "Session is not fresh" },
           { status: 403 },
@@ -1735,6 +1738,45 @@ describe("Account & Security page (Screen 22)", () => {
       const secHtml = await renderText((send) => Account.view(afterUnlink, secCtx, send));
       expect(secHtml).toContain("For your security, please sign in again.");
       expect(secHtml).toContain('href="/sign-in?returnTo=%2Faccount%2Fsecurity"');
+
+      // Add passkey (with query string ?name=...) -> 403 SESSION_NOT_FRESH -> re-auth banner
+      const previousConstructor = Object.getOwnPropertyDescriptor(
+        globalThis,
+        "PublicKeyCredential",
+      );
+      const previousCredentials = Object.getOwnPropertyDescriptor(navigator, "credentials");
+      Object.defineProperty(globalThis, "PublicKeyCredential", {
+        configurable: true,
+        value: class PublicKeyCredentialFixture {},
+      });
+      Object.defineProperty(navigator, "credentials", {
+        configurable: true,
+        value: { create: () => Promise.resolve(null) },
+      });
+      try {
+        const named = Account.update(
+          baseSec,
+          Account.Message.ChangedNewPasskeyName({ value: "Pixel 9" }),
+          secCtx,
+        ).model;
+        const addingPasskey = Account.update(named, Account.Message.ClickedAddPasskey(), secCtx);
+        const passkeyResult = await runCommand(addingPasskey.commands, "AddPasskey");
+        const afterPasskey = Account.update(addingPasskey.model, passkeyResult, secCtx).model;
+        expect(afterPasskey.actionFailure?.text.key).toBe(
+          "error.unauthorized.reauthentication_required",
+        );
+      } finally {
+        if (previousConstructor === undefined) {
+          Reflect.deleteProperty(globalThis, "PublicKeyCredential");
+        } else {
+          Object.defineProperty(globalThis, "PublicKeyCredential", previousConstructor);
+        }
+        if (previousCredentials === undefined) {
+          Reflect.deleteProperty(navigator, "credentials");
+        } else {
+          Object.defineProperty(navigator, "credentials", previousCredentials);
+        }
+      }
 
       // Delete account without password -> 400 SESSION_EXPIRED -> actionFailure with sign-in action
       const dangerRoute: Account.Route = { _tag: "Account", tab: "danger" };

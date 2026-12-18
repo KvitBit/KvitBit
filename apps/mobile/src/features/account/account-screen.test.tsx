@@ -54,6 +54,7 @@ mock.module("expo-router", () => {
 
 const realUi = { ...(await import("../../ui")) };
 const { AccountIndexScreen, AccountScreen } = await import("./account-screen");
+const { DeleteAccountSection } = await import("./account-danger");
 const { default: AccountRoute } = await import("../../../app/account/[tab]");
 const { default: WorkspaceAccountIndexRoute } = await import("../../../app/w/[ws]/account/index");
 const { default: WorkspaceAccountTabRoute } = await import("../../../app/w/[ws]/account/[tab]");
@@ -705,5 +706,101 @@ describe("AccountScreen profile draft", () => {
       check: () => root.container().querySelector('[data-testid="session-row-tok-1"]') !== null,
       attempts: 50,
     });
+  });
+
+  test("replaces passkey loading skeletons with a Retry action and clears the error banner on recovery", async () => {
+    let calls = 0;
+    const passkeys = mock<AuthClient["passkeys"]>(() => {
+      calls += 1;
+      if (calls === 1) {
+        return Promise.resolve({ _tag: "Err", error: UiError.unexpected(500, null) });
+      }
+      return Promise.resolve({
+        _tag: "Ok",
+        value: [
+          {
+            id: "pk-1",
+            name: "YubiKey",
+            deviceType: "singleDevice",
+            backedUp: false,
+            createdAt: "2026-12-01T00:00:00Z",
+          },
+        ],
+      });
+    });
+    await root.render(
+      within(
+        <AccountScreen
+          key="passkeys-retry"
+          tab="security"
+          authClient={{ ...fakeAuth, passkeys }}
+        />,
+      ),
+    );
+    await waitForRender({
+      check: () =>
+        Str.includes("Something went wrong on our side.")(root.container().textContent ?? ""),
+      attempts: 50,
+    });
+    expect(root.container().querySelector('[role="progressbar"]')).toBeNull();
+    const retryButton = Arr.findFirst(
+      Array.from(root.container().querySelectorAll("button")),
+      (btn) => btn.textContent === "Try again",
+    );
+    expect(Option.isSome(retryButton)).toBe(true);
+    const retry = Option.getOrThrow(retryButton);
+    await act(async () => {
+      reactEventHandler(retry, "onClick")();
+      await Promise.resolve();
+    });
+    await waitForRender({
+      check: () => Str.includes("YubiKey")(root.container().textContent ?? ""),
+      attempts: 50,
+    });
+    expect(root.container().textContent).not.toContain("Something went wrong on our side.");
+  });
+
+  test("DeleteAccountSection shows a Sign in re-auth action using its returnTo destination", async () => {
+    pushed.length = 0;
+    const deleteAccount = mock<AuthClient["deleteAccount"]>(() =>
+      Promise.resolve({
+        _tag: "Err",
+        error: Unauthorized.make({ reason: "reauthentication_required" }),
+      }),
+    );
+    await root.render(
+      withinSignedIn(
+        <DeleteAccountSection
+          authClient={{ ...fakeAuth, deleteAccount }}
+          returnTo="/w/acme/settings/danger-zone"
+        />,
+      ),
+    );
+    await act(() => {
+      const input = root.container().querySelector('[data-testid="delete-account-phrase"]');
+      reactEventHandler(input, "onChange")({ target: { value: "filip@example.com" } });
+    });
+    await act(async () => {
+      const submit = root.container().querySelector('[data-testid="delete-account-submit"]');
+      reactEventHandler(submit, "onClick")();
+      await Promise.resolve();
+    });
+    await waitForRender({
+      check: () =>
+        Str.includes("For your security, please sign in again.")(
+          root.container().textContent ?? "",
+        ),
+      attempts: 50,
+    });
+    const signInButton = Arr.findFirst(
+      Array.from(root.container().querySelectorAll("button")),
+      (btn) => btn.textContent === "Sign in",
+    );
+    expect(Option.isSome(signInButton)).toBe(true);
+    const button = Option.getOrThrow(signInButton);
+    await act(() => {
+      reactEventHandler(button, "onClick")();
+    });
+    expect(pushed).toEqual(["/sign-in?returnTo=%2Fw%2Facme%2Fsettings%2Fdanger-zone"]);
   });
 });

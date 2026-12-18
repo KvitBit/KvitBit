@@ -55,11 +55,12 @@ const altchaHeaders = (proof: BotProofPayload, extra?: Record<string, string>) =
   proof === null ? { ...extra } : { ...extra, "x-altcha": proof };
 
 const isReauthAuthError = (
+  status: number,
   upper: string,
   context: { readonly reauthOnSessionExpired?: boolean },
 ): boolean =>
-  upper === "SESSION_NOT_FRESH" ||
-  (context.reauthOnSessionExpired === true && upper === "SESSION_EXPIRED");
+  (status === 403 && upper === "SESSION_NOT_FRESH") ||
+  (status === 400 && context.reauthOnSessionExpired === true && upper === "SESSION_EXPIRED");
 
 /** Maps a non-OK Better Auth response into a `UiError`. */
 const mapAuthError = (
@@ -72,7 +73,7 @@ const mapAuthError = (
   const upper = Str.toUpperCase(code);
   const msg = Str.toLowerCase(jsonString(body?.["message"]) ?? "");
 
-  if (isReauthAuthError(upper, context)) {
+  if (isReauthAuthError(response.status, upper, context)) {
     return Unauthorized.make({ reason: "reauthentication_required" });
   }
 

@@ -10,7 +10,7 @@ import LogOut from "lucide-react-native/icons/log-out";
 import { type ComponentRef, useEffect, useRef } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
-import { hrefOf, navigate } from "../../navigation/routes";
+import { hrefOf } from "../../navigation/routes";
 import { useSession } from "../../session/session-provider";
 import { useAppTheme } from "../../theme/theme-provider";
 import {
@@ -34,6 +34,7 @@ import type { AuthClient, PasskeyView } from "../auth/auth-port";
 import { useAuthClient } from "../auth/use-auth-client";
 import { NotificationPreferences } from "../notifications/notification-preferences";
 import { AutosaveStatus } from "../shared/autosave-status";
+import { ReauthErrorBanner } from "../shared/reauth-error-banner";
 import { forkFeatureEffect } from "../ui-effect";
 import { AccountDanger } from "./account-danger";
 import { useAccountFeedback, useAccountForms } from "./account-forms";
@@ -175,34 +176,14 @@ export function AccountScreen(props: {
       }
     >
       <AccountTabs active={props.tab} />
-      <AccountErrorBanner text={errorBanner} reauthRequired={reauthRequired} tab={props.tab} />
+      <ReauthErrorBanner
+        text={errorBanner}
+        reauthRequired={reauthRequired}
+        returnTo={hrefOf({ _tag: "Account", tab: props.tab })}
+      />
 
       {tabs[props.tab]}
     </Screen>
-  );
-}
-
-function AccountErrorBanner(props: {
-  readonly text: string | null;
-  readonly reauthRequired: boolean;
-  readonly tab: AccountTab;
-}) {
-  const { t } = useI18n();
-  if (props.text === null) return null;
-  if (!props.reauthRequired) return <Banner tone="error" text={props.text} />;
-  return (
-    <Banner
-      tone="error"
-      text={props.text}
-      action={{
-        label: t("common.action.signIn"),
-        onPress: () =>
-          navigate({
-            _tag: "SignIn",
-            returnTo: hrefOf({ _tag: "Account", tab: props.tab }),
-          }),
-      }}
-    />
   );
 }
 
