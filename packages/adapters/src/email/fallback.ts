@@ -69,6 +69,14 @@ export interface FallbackEmailSenderService extends EmailSenderService {
   ) => ReturnType<EmailSenderService["send"]>;
 }
 
+interface FallbackContext {
+  readonly primary: EmailSenderService;
+  readonly secondary: EmailSenderService;
+  readonly primaryName: string;
+  readonly secondaryName: string;
+  readonly record: (key: string, holder: Holder) => void;
+}
+
 export function makeFallbackEmailSender({
   primary,
   secondary,
@@ -81,54 +89,7 @@ export function makeFallbackEmailSender({
 }): FallbackEmailSenderService {
   const { holderFor, record } = makeHolderStore(deliveredRetention);
   const serialized = makeKeyLocks();
-
-  const nameOf = (provider: Provider): string =>
-    provider === "primary" ? primaryName : secondaryName;
-
-  /** One send to `provider`, recording what its outcome says about where the message is. */
-  const attempt = (provider: Provider, message: OutboundEmail, opts: FallbackSendOptions) =>
-    (provider === "primary" ? primary : secondary).send(message, opts).pipe(
-      Effect.catchTag("EmailOutcomeUnknown", (error) =>
-        Effect.fail(
-          error.provider !== undefined
-            ? error
-            : EmailOutcomeUnknown.make({ cause: error.cause, provider: nameOf(provider) }),
-        ),
-      ),
-      Effect.onExit((exit) =>
-        Effect.flatMap(Clock.currentTimeMillis, (at) =>
-          Effect.sync(() => {
-            const key = opts.idempotencyKey;
-            const state = holderState(exit);
-            if (state !== undefined) record(key, { provider, state, at });
-          }),
-        ),
-      ),
-    );
-
-  const stillUnknown = (provider: Provider, cause: EmailNotAccepted) =>
-    EmailOutcomeUnknown.make({
-      cause: { retryRefused: cause, earlierAttemptMayHaveSent: true },
-      provider: nameOf(provider),
-    });
-
-  const sendPinned = (provider: Provider, message: OutboundEmail, opts: FallbackSendOptions) =>
-    attempt(provider, message, opts).pipe(
-      Effect.catchTag("EmailNotAccepted", (error) => Effect.fail(stillUnknown(provider, error))),
-      Effect.tapErrorTag("EmailOutcomeUnknown", () =>
-        Clock.currentTimeMillis.pipe(
-          Effect.flatMap((at) =>
-            Effect.sync(() =>
-              record(opts.idempotencyKey, {
-                provider,
-                state: "unknown",
-                at,
-              }),
-            ),
-          ),
-        ),
-      ),
-    );
+  const ctx: FallbackContext = { primary, secondary, primaryName, secondaryName, record };
 
   return EmailSender.of({
     send: Effect.fn("FallbackEmailSender.send")(
@@ -137,21 +98,76 @@ export function makeFallbackEmailSender({
           opts.idempotencyKey,
           Effect.suspend(() => {
             const pinned = resolvePinned(opts.pinnedProvider, primaryName, secondaryName);
-            if (pinned !== undefined) {
-              return sendPinned(pinned, message, opts);
-            }
-            const held = holderFor(opts.idempotencyKey);
-            if (held !== undefined) {
-              return sendPinned(held.provider, message, opts);
-            }
-            return attempt("primary", message, opts).pipe(
-              Effect.catchTag("EmailNotAccepted", () => attempt("secondary", message, opts)),
+            const target = pinned ?? holderFor(opts.idempotencyKey)?.provider;
+            if (target !== undefined) return sendToPinned(ctx, target, message, opts);
+            return attemptProvider(ctx, "primary", message, opts).pipe(
+              Effect.catchTag("EmailNotAccepted", () =>
+                attemptProvider(ctx, "secondary", message, opts),
+              ),
             );
           }),
         ),
     ),
   });
 }
+
+const providerName = (ctx: FallbackContext, provider: Provider): string =>
+  provider === "primary" ? ctx.primaryName : ctx.secondaryName;
+
+const stampUnknownProvider = (name: string) => (error: EmailOutcomeUnknown) =>
+  Effect.fail(
+    error.provider !== undefined
+      ? error
+      : EmailOutcomeUnknown.make({ cause: error.cause, provider: name }),
+  );
+
+const stillUnknown = (name: string, cause: EmailNotAccepted) =>
+  EmailOutcomeUnknown.make({
+    cause: { retryRefused: cause, earlierAttemptMayHaveSent: true },
+    provider: name,
+  });
+
+const recordHolder = (
+  record: FallbackContext["record"],
+  key: string,
+  provider: Provider,
+  state: Holder["state"],
+) =>
+  Clock.currentTimeMillis.pipe(
+    Effect.flatMap((at) => Effect.sync(() => record(key, { provider, state, at }))),
+  );
+
+/** One send to `provider`, recording what its outcome says about where the message is. */
+const attemptProvider = (
+  ctx: FallbackContext,
+  provider: Provider,
+  message: OutboundEmail,
+  opts: FallbackSendOptions,
+) =>
+  (provider === "primary" ? ctx.primary : ctx.secondary).send(message, opts).pipe(
+    Effect.catchTag("EmailOutcomeUnknown", stampUnknownProvider(providerName(ctx, provider))),
+    Effect.onExit((exit) => {
+      const state = holderState(exit);
+      return state === undefined
+        ? Effect.void
+        : recordHolder(ctx.record, opts.idempotencyKey, provider, state);
+    }),
+  );
+
+const sendToPinned = (
+  ctx: FallbackContext,
+  provider: Provider,
+  message: OutboundEmail,
+  opts: FallbackSendOptions,
+) =>
+  attemptProvider(ctx, provider, message, opts).pipe(
+    Effect.catchTag("EmailNotAccepted", (error) =>
+      Effect.fail(stillUnknown(providerName(ctx, provider), error)),
+    ),
+    Effect.tapErrorTag("EmailOutcomeUnknown", () =>
+      recordHolder(ctx.record, opts.idempotencyKey, provider, "unknown"),
+    ),
+  );
 
 const mayHaveSent = new Set(["EmailOutcomeUnknown", "Interrupt", "Die"]);
 

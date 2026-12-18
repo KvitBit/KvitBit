@@ -19,11 +19,13 @@ import {
   TemplateId,
   UserId,
 } from "@kvitbit/domain/contract";
+import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Str from "effect/String";
 import * as SqlClient from "effect/sql/SqlClient";
 import { foldText } from "../../src/persistence/codec";
 import {
@@ -47,6 +49,7 @@ const Repos = Layer.mergeAll(
   PriceListRepoSql,
 );
 const now = "2026-12-01T10:00:00.000Z";
+const DIACRITIC_RE = /\p{Diacritic}/u;
 
 const run = <A, E>(
   effect: Effect.Effect<
@@ -350,11 +353,19 @@ describe("WS-02A SQL persistence alignment", () => {
           { ...ws1, bankAccountByCurrency: { CZK: acc1.id } },
           ws1.revision,
         );
-        yield* workspaces.updateWorkspace(
+        const ws3 = yield* workspaces.updateWorkspace(
           { ...ws2, bankAccountByCurrency: { CZK: acc2.id } },
           ws2.revision,
         );
         const bankRows = yield* sql<{
+          readonly id: string;
+          readonly is_default: boolean;
+          readonly revision: number;
+        }>`select id::text, is_default, revision from bank_accounts where workspace_id = ${workspaceId} order by label asc`;
+
+        // Clearing the last default bank account resets is_default back to false without bumping revision.
+        yield* workspaces.updateWorkspace({ ...ws3, bankAccountByCurrency: {} }, ws3.revision);
+        const clearedBankRows = yield* sql<{
           readonly id: string;
           readonly is_default: boolean;
           readonly revision: number;
@@ -454,13 +465,24 @@ describe("WS-02A SQL persistence alignment", () => {
           from contacts where id = ${contactId}::uuid
         `;
 
-        return { acc1Id: acc1.id, acc2Id: acc2.id, bankRows, bookLegacy, contactLegacy };
+        return {
+          acc1Id: acc1.id,
+          acc2Id: acc2.id,
+          bankRows,
+          clearedBankRows,
+          bookLegacy,
+          contactLegacy,
+        };
       }),
     );
 
     expect(result.bankRows).toEqual([
       { id: result.acc1Id, is_default: false, revision: 1 },
       { id: result.acc2Id, is_default: true, revision: 1 },
+    ]);
+    expect(result.clearedBankRows).toEqual([
+      { id: result.acc1Id, is_default: false, revision: 1 },
+      { id: result.acc2Id, is_default: false, revision: 1 },
     ]);
     expect(result.bookLegacy).toEqual({
       health: "unstable",
@@ -478,7 +500,23 @@ describe("WS-02A SQL persistence alignment", () => {
     });
   });
 
-  test("SQL search_text backfill expression matches codec.foldText across all shipped locales", async () => {
+  test("migration SQL search_text backfill matches codec.foldText across all shipped locales and every \\p{Diacritic} code point", async () => {
+    const migrationSql = await Bun.file(
+      new URL(
+        "../../../../packages/db/drizzle/20261218152140_persistence_bookkeeping_and_alignment/migration.sql",
+        import.meta.url,
+      ),
+    ).text();
+    const statements = Arr.map(Str.split(migrationSql, "--> statement-breakpoint"), Str.trim);
+    const contactsUpdate = Option.getOrUndefined(
+      Arr.findFirst(statements, Str.startsWith('UPDATE "contacts"')),
+    );
+    const priceListUpdate = Option.getOrUndefined(
+      Arr.findFirst(statements, Str.startsWith('UPDATE "price_list_items"')),
+    );
+    expect(contactsUpdate).toBeDefined();
+    expect(priceListUpdate).toBeDefined();
+
     const samples = [
       { name: "Łukasz Kowalski", query: "łukasz" },
       { name: "Nguyễn Văn Đức", query: "nguyen" },
@@ -486,9 +524,19 @@ describe("WS-02A SQL persistence alignment", () => {
       { name: "Příliš žluťoučký", query: "prilis zlutoucky" },
       { name: "Ľúbezná ťava", query: "lubezna tava" },
       { name: "Київ Їжак", query: "киів" },
+      { name: "Мар\u02bcяна Коваль", query: "Мар\u02bcяна" },
+      { name: "O\u00b4Brien s.r.o.", query: "O\u00b4Brien" },
+      { name: "Carets^Backtick`Dot\u00b7Test", query: "caretsbacktickdottest" },
     ] as const;
 
-    const results = await run(
+    const diacritics: Array<string> = [];
+    for (let cp = 0; cp <= 0x10ffff; cp += 1) {
+      if (cp >= 0xd800 && cp <= 0xdfff) continue;
+      const ch = String.fromCodePoint(cp);
+      if (DIACRITIC_RE.test(ch)) diacritics.push(ch);
+    }
+
+    const { sampleResults, diacriticMismatches } = await run(
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         const contacts = yield* ContactsRepo;
@@ -505,30 +553,20 @@ describe("WS-02A SQL persistence alignment", () => {
           `;
         }
 
-        // Execute the exact migration backfill expression for both tables.
-        yield* sql`
-          update contacts
-          set search_text = btrim(lower(regexp_replace(
-            normalize(
-              coalesce(name, '') || E'\n' || coalesce(ico, '') || E'\n' || coalesce(dic, '') || E'\n' || coalesce(array_to_string(billing_emails, E'\n'), ''),
-              NFD
-            ),
-            E'[\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]',
-            '',
-            'g'
-          )), E' \t\n\r\f\v')
-          where workspace_id = ${workspaceId} and search_text is null
-        `;
-        yield* sql`
-          update price_list_items
-          set search_text = btrim(lower(regexp_replace(
-            normalize(coalesce(name, '') || E'\n' || coalesce(description, ''), NFD),
-            E'[\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]',
-            '',
-            'g'
-          )), E' \t\n\r\f\v')
-          where workspace_id = ${workspaceId} and search_text is null
-        `;
+        // Batch every Unicode \p{Diacritic} code point into rows so the real migration UPDATE
+        // verifies all 1,247 code points against codec.foldText.
+        const chunkSize = 100;
+        const diacriticRows: Array<{ readonly id: string; readonly raw: string }> = [];
+        for (let i = 0; i < diacritics.length; i += chunkSize) {
+          const id = SecureRandom.uuidV7Unsafe();
+          const raw = `d${i}_${Arr.join(diacritics.slice(i, i + chunkSize), "z")}_end`;
+          diacriticRows.push({ id, raw });
+          yield* sql`insert into contacts (id, workspace_id, name, search_text) values (${id}, ${workspaceId}, ${raw}, null)`;
+        }
+
+        // Execute the exact UPDATE statements read from the committed migration file.
+        if (contactsUpdate !== undefined) yield* sql.unsafe(contactsUpdate);
+        if (priceListUpdate !== undefined) yield* sql.unsafe(priceListUpdate);
 
         const out: Array<{
           readonly name: string;
@@ -557,14 +595,28 @@ describe("WS-02A SQL persistence alignment", () => {
             priceListHits: itemFound.length,
           });
         }
-        return out;
+
+        const mismatches: Array<string> = [];
+        for (const entry of diacriticRows) {
+          const [row] = yield* sql<{ readonly search_text: string | null }>`
+            select search_text from contacts where workspace_id = ${workspaceId} and id = ${entry.id}::uuid
+          `;
+          const expected = foldText(`${entry.raw}\n\n\n`);
+          if (row?.search_text !== expected) {
+            mismatches.push(
+              `${entry.id}: got ${JSON.stringify(row?.search_text)} expected ${JSON.stringify(expected)}`,
+            );
+          }
+        }
+        return { sampleResults: out, diacriticMismatches: mismatches };
       }),
     );
 
-    for (const r of results) {
+    for (const r of sampleResults) {
       expect(r.contactSql).toBe(r.expected);
       expect(r.contactHits).toBe(1);
       expect(r.priceListHits).toBe(1);
     }
+    expect(diacriticMismatches).toEqual([]);
   });
 });
