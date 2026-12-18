@@ -169,14 +169,12 @@ export const records = {
   "reports.export.failed": "Xuất dữ liệu thất bại. Vui lòng thử lại.",
   "reports.dataExport.title": "Xuất dữ liệu không gian làm việc",
   "reports.dataExport.hint":
-    "Tệp nén ZIP chứa tất cả chứng từ, chi phí và liên hệ trong không gian làm việc này. Việc chuẩn bị có thể mất vài phút; trong lúc đó bạn có thể rời khỏi màn hình này.",
+    "Việc chuẩn bị có thể mất vài phút; trong lúc đó bạn có thể rời khỏi màn hình này.",
   "reports.dataExport.start": "Xuất toàn bộ dữ liệu (ZIP)",
   "reports.dataExport.preparing": "Đang chuẩn bị bản xuất…",
   "reports.dataExport.download": "Tải xuống ZIP",
   "reports.dataExport.expires": "Có sẵn đến {date}",
   "reports.tax.title": "Xuất tờ khai thuế (EPO XML)",
-  "reports.tax.intro":
-    "Tạo tệp XML cho Cơ quan Tài chính Séc từ chứng từ và chi phí trong Kvitbit.",
   "reports.tax.form": "Mẫu tờ khai",
   "reports.tax.cadence": "Kỳ tính thuế",
   "reports.tax.cadence.month": "Tháng",

@@ -474,6 +474,7 @@ describe("Workspace Settings -> Notifications (ADR-0011)", () => {
       ).model;
       const html1 = await renderText((send) => Settings.view(page1, ctx, send));
       expect(html1).toContain("Delivery log");
+      expect(html1).toContain("Last 30 days");
       expect(html1).toContain("Paid documents");
       expect(html1).toContain("HTTP 500");
       expect(html1).toContain("245 ms");

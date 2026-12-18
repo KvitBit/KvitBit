@@ -175,14 +175,12 @@ export const records = {
   "reports.export.failed": "Не вдалося виконати експорт. Спробуйте ще раз.",
   "reports.dataExport.title": "Експорт даних робочого простору",
   "reports.dataExport.hint":
-    "ZIP-архів з усіма документами, витратами та контактами цього робочого простору. Підготовка може тривати кілька хвилин; тим часом можна залишити цей екран.",
+    "Підготовка може тривати кілька хвилин; тим часом можна залишити цей екран.",
   "reports.dataExport.start": "Експортувати всі дані (ZIP)",
   "reports.dataExport.preparing": "Підготовка експорту…",
   "reports.dataExport.download": "Завантажити ZIP",
   "reports.dataExport.expires": "Доступно до {date}",
   "reports.tax.title": "Податкові звіти (EPO XML)",
-  "reports.tax.intro":
-    "Створіть XML-файл для Фінансової адміністрації Чехії з документів і витрат у Kvitbit.",
   "reports.tax.form": "Форма",
   "reports.tax.cadence": "Податковий період",
   "reports.tax.cadence.month": "Місяць",

@@ -147,8 +147,7 @@ export const settings = {
 
   "settings.dangerZone.title": "Nebezpečná zóna",
   "settings.dangerZone.transfer": "Odovzdať vlastníctvo",
-  "settings.dangerZone.transferBody":
-    "Vyberte člena, ktorý sa stane vlastníkom. Vy sa stanete správcom.",
+  "settings.dangerZone.transferBody": "Vy sa stanete správcom.",
   "settings.dangerZone.transferPick": "Nový vlastník",
   "settings.dangerZone.transferConfirm": "Odovzdať vlastníctvo používateľovi {name}?",
   "settings.dangerZone.close": "Uzavrieť pracovný priestor",
@@ -175,7 +174,7 @@ export const settings = {
   "settings.apiKeys.cappedByRole": "Môžete udeliť najviac tie oprávnenia, ktoré má vaša rola.",
 
   "settings.connectedApps.title": "Pripojené aplikácie",
-  "settings.connectedApps.intro": "Pripojené cez MCP.",
+  "settings.connectedApps.intro": "Cez MCP.",
   "settings.connectedApps.member": "Pripojil(a) {name}",
   "settings.connectedApps.revokeTitle": "Odpojiť {name}?",
   "settings.connectedApps.revokeBody": "Aplikácia okamžite stratí prístup.",

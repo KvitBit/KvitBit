@@ -76,8 +76,7 @@ const TABLE = {
     "reminders.maxNote": "Nejvíce {max} upomínek na jeden doklad (aktuálně {count}).",
     "reminders.newOffsetPlaceholder": "Počet dnů po splatnosti",
     "reminders.autoSendPtd": "Automaticky odesílat daňový doklad k přijaté platbě",
-    "reminders.autoSendPtdHint":
-      "Po zaúčtování platby na zálohovou fakturu se daňový doklad automaticky odešle odběrateli.",
+    "reminders.autoSendPtdHint": "Odešle se po zaúčtování platby na zálohovou fakturu.",
     "team.joined": "Členem od",
     "team.noInvitations": "Žádné čekající pozvánky.",
     "team.roleChanged": "Role upravena",
@@ -95,8 +94,6 @@ const TABLE = {
     "mcp.host": "Doména",
     "mcp.revoked": "Připojení odpojeno",
     "danger.exportStarted": "Export archivu byl spuštěn.",
-    "danger.exportDesc":
-      "Stáhněte si kompletní 10letý archiv dokladů, nákladů a plateb před uzavřením prostoru.",
     "danger.transferred": "Vlastnictví převedeno.",
     "danger.closed": "Pracovní prostor byl uzavřen.",
     "danger.noTransferCandidates": "V prostoru není žádný další člen pro převod vlastnictví.",
@@ -216,8 +213,7 @@ const TABLE = {
     "reminders.maxNote": "At most {max} reminders per document (currently {count}).",
     "reminders.newOffsetPlaceholder": "Days after due date",
     "reminders.autoSendPtd": "Auto-send payment tax document on receipt",
-    "reminders.autoSendPtdHint":
-      "Automatically emails the payment tax document once a proforma payment is recorded.",
+    "reminders.autoSendPtdHint": "Sent once a proforma payment is recorded.",
     "team.joined": "Joined",
     "team.noInvitations": "No pending invitations.",
     "team.roleChanged": "Role updated",
@@ -235,8 +231,6 @@ const TABLE = {
     "mcp.host": "Host",
     "mcp.revoked": "Connection revoked",
     "danger.exportStarted": "Archive export started.",
-    "danger.exportDesc":
-      "Download a full 10-year archive of documents, expenses, and payments before closing.",
     "danger.transferred": "Ownership transferred.",
     "danger.closed": "Workspace closed.",
     "danger.noTransferCandidates": "No other members available to receive ownership.",
@@ -360,8 +354,7 @@ const TABLE = {
     "reminders.maxNote": "Limit przypomnień na dokument: {max} (obecnie {count}).",
     "reminders.newOffsetPlaceholder": "Liczba dni po terminie płatności",
     "reminders.autoSendPtd": "Automatycznie wysyłaj fakturę zaliczkową po otrzymaniu płatności",
-    "reminders.autoSendPtdHint":
-      "Po zarejestrowaniu płatności do faktury proforma faktura zaliczkowa zostanie automatycznie wysłana do odbiorcy.",
+    "reminders.autoSendPtdHint": "Wysyłana po zarejestrowaniu płatności do faktury proforma.",
     "team.joined": "Data dołączenia",
     "team.noInvitations": "Brak oczekujących zaproszeń.",
     "team.roleChanged": "Zmieniono rolę",
@@ -379,8 +372,6 @@ const TABLE = {
     "mcp.host": "Domena",
     "mcp.revoked": "Aplikacja odłączona",
     "danger.exportStarted": "Rozpoczęto eksport archiwum.",
-    "danger.exportDesc":
-      "Przed zamknięciem pobierz pełne 10-letnie archiwum dokumentów, wydatków i płatności.",
     "danger.transferred": "Własność przekazana.",
     "danger.closed": "Przestrzeń robocza została zamknięta.",
     "danger.noTransferCandidates":
@@ -503,8 +494,7 @@ const TABLE = {
     "reminders.maxNote": "Najviac upomienok na jeden doklad: {max} (aktuálne {count}).",
     "reminders.newOffsetPlaceholder": "Počet dní po splatnosti",
     "reminders.autoSendPtd": "Automaticky odosielať daňový doklad k prijatej platbe",
-    "reminders.autoSendPtdHint":
-      "Po zaúčtovaní platby k zálohovej faktúre sa daňový doklad k prijatej platbe automaticky odošle odberateľovi.",
+    "reminders.autoSendPtdHint": "Odošle sa po zaúčtovaní platby k zálohovej faktúre.",
     "team.joined": "Členom od",
     "team.noInvitations": "Žiadne nevybavené pozvánky.",
     "team.roleChanged": "Rola upravená",
@@ -522,8 +512,6 @@ const TABLE = {
     "mcp.host": "Doména",
     "mcp.revoked": "Pripojenie zrušené",
     "danger.exportStarted": "Export archívu sa spustil.",
-    "danger.exportDesc":
-      "Pred uzavretím pracovného priestoru si stiahnite kompletný 10-ročný archív dokladov, nákladov a platieb.",
     "danger.transferred": "Vlastníctvo odovzdané.",
     "danger.closed": "Pracovný priestor bol uzavretý.",
     "danger.noTransferCandidates":
@@ -645,8 +633,7 @@ const TABLE = {
     "reminders.maxNote": "Максимум нагадувань на документ: {max} (зараз {count}).",
     "reminders.newOffsetPlaceholder": "Кількість днів після терміну оплати",
     "reminders.autoSendPtd": "Автоматично надсилати податковий документ після отримання платежу",
-    "reminders.autoSendPtdHint":
-      "Щойно платіж за рахунком-проформою зареєстровано, податковий документ до отриманого платежу автоматично надсилається клієнтові.",
+    "reminders.autoSendPtdHint": "Надсилається після реєстрації платежу за рахунком-проформою.",
     "team.joined": "Дата приєднання",
     "team.noInvitations": "Немає запрошень, що очікують.",
     "team.roleChanged": "Роль оновлено",
@@ -664,8 +651,6 @@ const TABLE = {
     "mcp.host": "Домен",
     "mcp.revoked": "Підключення відкликано",
     "danger.exportStarted": "Експорт архіву розпочато.",
-    "danger.exportDesc":
-      "Перш ніж закрити робочий простір, завантажте повний архів документів, витрат і платежів за 10 років.",
     "danger.transferred": "Право власності передано.",
     "danger.closed": "Робочий простір закрито.",
     "danger.noTransferCandidates":
@@ -786,8 +771,7 @@ const TABLE = {
     "reminders.maxNote": "Tối đa {max} lần nhắc cho mỗi chứng từ (hiện có {count}).",
     "reminders.newOffsetPlaceholder": "Số ngày sau hạn thanh toán",
     "reminders.autoSendPtd": "Tự động gửi chứng từ thuế khi nhận được thanh toán",
-    "reminders.autoSendPtdHint":
-      "Tự động gửi email chứng từ thuế cho khoản thanh toán ngay khi ghi nhận thanh toán cho hóa đơn chiếu lệ.",
+    "reminders.autoSendPtdHint": "Được gửi ngay khi ghi nhận thanh toán cho hóa đơn chiếu lệ.",
     "team.joined": "Ngày tham gia",
     "team.noInvitations": "Không có lời mời đang chờ.",
     "team.roleChanged": "Đã cập nhật vai trò",
@@ -805,8 +789,6 @@ const TABLE = {
     "mcp.host": "Tên miền",
     "mcp.revoked": "Đã ngắt kết nối",
     "danger.exportStarted": "Đã bắt đầu xuất bản lưu trữ.",
-    "danger.exportDesc":
-      "Trước khi đóng, hãy tải xuống toàn bộ bản lưu trữ 10 năm gồm chứng từ, chi phí và khoản thanh toán.",
     "danger.transferred": "Đã chuyển quyền sở hữu.",
     "danger.closed": "Đã đóng không gian làm việc.",
     "danger.noTransferCandidates": "Không có thành viên nào khác để nhận quyền sở hữu.",

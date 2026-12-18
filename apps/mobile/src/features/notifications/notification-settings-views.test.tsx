@@ -298,6 +298,7 @@ describe("WebhooksView", () => {
     expect(text).toContain("Immediate cutover (no grace window)");
     expect(text).toContain("24 hours");
     expect(text).toContain("Delivery log");
+    expect(text).toContain("Last 30 days");
     expect(text).toContain("Paid documents");
     expect(text).toContain("HTTP 502");
     expect(text).toContain("Bad gateway");

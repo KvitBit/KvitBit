@@ -2283,10 +2283,7 @@ const viewDangerZone = (model: Model, ctx: PageContext, send: Send<Message>): Ma
     <div class={ui.stack}>
       <Card>
         <CardTitle title={t.t("settings.dangerZone.export")} />
-        <div class="flex flex-col gap-1">
-          <p>{t.t("settings.dangerZone.retention")}</p>
-          <p class={cn(ui.small, ui.muted)}>{sCopy(ctx.locale, "danger.exportDesc")}</p>
-        </div>
+        <p>{t.t("settings.dangerZone.retention")}</p>
         <CardActions>
           <Button
             label={t.t("settings.dangerZone.export")}

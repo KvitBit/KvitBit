@@ -150,8 +150,7 @@ export const settings = {
 
   "settings.dangerZone.title": "Небезпечна зона",
   "settings.dangerZone.transfer": "Передати право власності",
-  "settings.dangerZone.transferBody":
-    "Виберіть учасника, який стане власником. Ви станете адміністратором.",
+  "settings.dangerZone.transferBody": "Ви станете адміністратором.",
   "settings.dangerZone.transferPick": "Новий власник",
   "settings.dangerZone.transferConfirm": "Передати право власності користувачу {name}?",
   "settings.dangerZone.close": "Закрити робочий простір",
@@ -179,7 +178,7 @@ export const settings = {
   "settings.apiKeys.cappedByRole": "Ви можете надати не більше дозволів, ніж має ваша роль.",
 
   "settings.connectedApps.title": "Підключені застосунки",
-  "settings.connectedApps.intro": "Підключено через MCP.",
+  "settings.connectedApps.intro": "Через MCP.",
   "settings.connectedApps.member": "Підключив(-ла) {name}",
   "settings.connectedApps.revokeTitle": "Відключити {name}?",
   "settings.connectedApps.revokeBody": "Застосунок негайно втратить доступ.",

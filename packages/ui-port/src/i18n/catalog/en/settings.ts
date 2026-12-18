@@ -138,8 +138,7 @@ export const settings = {
 
   "settings.dangerZone.title": "Danger zone",
   "settings.dangerZone.transfer": "Transfer ownership",
-  "settings.dangerZone.transferBody":
-    "Choose a member to become the owner. You will become an admin.",
+  "settings.dangerZone.transferBody": "You will become an admin.",
   "settings.dangerZone.transferPick": "New owner",
   "settings.dangerZone.transferConfirm": "Transfer ownership to {name}?",
   "settings.dangerZone.close": "Close workspace",
@@ -165,7 +164,7 @@ export const settings = {
   "settings.apiKeys.cappedByRole": "You can grant at most the permissions of your own role.",
 
   "settings.connectedApps.title": "Connected apps",
-  "settings.connectedApps.intro": "Connected via MCP.",
+  "settings.connectedApps.intro": "Via MCP.",
   "settings.connectedApps.member": "Connected by {name}",
   "settings.connectedApps.revokeTitle": "Disconnect {name}?",
   "settings.connectedApps.revokeBody": "The app loses access immediately.",
