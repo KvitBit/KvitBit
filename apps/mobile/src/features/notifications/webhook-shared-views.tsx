@@ -64,29 +64,37 @@ export function TopicSwitchGroups(props: {
 }) {
   const { t, text } = useI18n();
   return (
-    <View className="gap-2">
-      <Text variant="labelMedium" color="onSurfaceVariant">
-        {t("account.notifications.group.operational")}
-      </Text>
-      {Arr.map(OPERATIONAL_ALERT_TOPICS, (topic) => (
-        <SwitchRow
-          key={topic}
-          label={text(topicLabel(topic))}
-          value={props.selected.includes(topic)}
-          onChange={() => props.onToggle(topic)}
-        />
-      ))}
-      <Text variant="labelMedium" color="onSurfaceVariant">
-        {t("account.notifications.group.business")}
-      </Text>
-      {Arr.map(BUSINESS_ALERT_TOPICS, (topic) => (
-        <SwitchRow
-          key={topic}
-          label={text(topicLabel(topic))}
-          value={props.selected.includes(topic)}
-          onChange={() => props.onToggle(topic)}
-        />
-      ))}
+    <View className="gap-4">
+      <View className="gap-0.5">
+        <Text variant="labelMedium" color="onSurfaceVariant">
+          {t("account.notifications.group.operational")}
+        </Text>
+        <View>
+          {Arr.map(OPERATIONAL_ALERT_TOPICS, (topic) => (
+            <SwitchRow
+              key={topic}
+              label={text(topicLabel(topic))}
+              value={props.selected.includes(topic)}
+              onChange={() => props.onToggle(topic)}
+            />
+          ))}
+        </View>
+      </View>
+      <View className="gap-0.5">
+        <Text variant="labelMedium" color="onSurfaceVariant">
+          {t("account.notifications.group.business")}
+        </Text>
+        <View>
+          {Arr.map(BUSINESS_ALERT_TOPICS, (topic) => (
+            <SwitchRow
+              key={topic}
+              label={text(topicLabel(topic))}
+              value={props.selected.includes(topic)}
+              onChange={() => props.onToggle(topic)}
+            />
+          ))}
+        </View>
+      </View>
     </View>
   );
 }

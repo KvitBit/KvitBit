@@ -57,7 +57,7 @@ export function SwitchRow(props: {
 }) {
   const theme = useTheme();
   return (
-    <View className="min-h-14 flex-row items-center gap-3">
+    <View className="min-h-12 flex-row items-center gap-3 py-1">
       <View className="flex-1">
         <Text variant="row">{props.label}</Text>
         {props.description !== undefined && (

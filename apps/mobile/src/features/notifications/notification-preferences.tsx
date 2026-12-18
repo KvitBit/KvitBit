@@ -15,9 +15,10 @@ import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { useMemo } from "react";
+import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { useRemote } from "../../runtime/api-runtime";
-import { Banner, RemoteView, Section, SwitchRow, Text, ToggleListSkeleton } from "../../ui";
+import { Banner, Card, RemoteView, Section, SwitchRow, Text, ToggleListSkeleton } from "../../ui";
 import { NotificationTimingView } from "./notification-timing";
 import { PersonalWebhooks } from "./personal-webhooks";
 import { PushDevices } from "./push-devices";
@@ -48,25 +49,27 @@ function PreferenceGroup(props: {
   const { t, text } = useI18n();
   if (props.rows.length === 0) return null;
   return (
-    <>
-      <Text variant="titleMedium">{props.title}</Text>
+    <Section title={props.title}>
       {Arr.map(props.rows, (row) => (
-        <Section key={row.topic} title={text(row.label)}>
-          {Arr.map(row.cells, (cell) => (
-            <SwitchRow
-              key={cell.channel}
-              label={text(cell.label)}
-              {...(cell.locked ? { description: t("account.notifications.mandatory") } : {})}
-              value={cell.enabled}
-              disabled={cell.locked}
-              onChange={(enabled) =>
-                props.onToggle({ topic: row.topic, channel: cell.channel, enabled })
-              }
-            />
-          ))}
-        </Section>
+        <Card key={row.topic} className="gap-1">
+          <Text variant="titleSmall">{text(row.label)}</Text>
+          <View>
+            {Arr.map(row.cells, (cell) => (
+              <SwitchRow
+                key={cell.channel}
+                label={text(cell.label)}
+                {...(cell.locked ? { description: t("account.notifications.mandatory") } : {})}
+                value={cell.enabled}
+                disabled={cell.locked}
+                onChange={(enabled) =>
+                  props.onToggle({ topic: row.topic, channel: cell.channel, enabled })
+                }
+              />
+            ))}
+          </View>
+        </Card>
       ))}
-    </>
+    </Section>
   );
 }
 
@@ -79,7 +82,7 @@ export function NotificationPreferencesView(props: {
   const operational = Arr.filter(props.rows, (row) => topicDefaultEnabled(row.topic));
   const business = Arr.filter(props.rows, (row) => !topicDefaultEnabled(row.topic));
   return (
-    <>
+    <View className="gap-5">
       {props.error !== null && <Banner tone="error" text={text(describeError(props.error).text)} />}
       <PreferenceGroup
         title={t("account.notifications.group.operational")}
@@ -91,7 +94,7 @@ export function NotificationPreferencesView(props: {
         rows={business}
         onToggle={props.onToggle}
       />
-    </>
+    </View>
   );
 }
 

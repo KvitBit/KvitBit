@@ -41,31 +41,33 @@ function OverrideTopicCard(props: {
   return (
     <Card className="gap-1">
       <Text variant="titleSmall">{text(row.label)}</Text>
-      {Arr.map(row.cells, (cell) => {
-        const intent = { topic: row.topic, channel: cell.channel };
-        return (
-          <View key={cell.channel} className="gap-0.5">
-            <SwitchRow
-              label={text(cell.label)}
-              description={text(cell.source)}
-              value={cell.enabled}
-              disabled={cell.locked || props.busy}
-              onChange={(enabled) => props.onToggle(intent, enabled)}
-            />
-            {!cell.inherited && (
-              <View className="flex-row items-center">
-                <Button
-                  label={t("workspace.notifications.reset")}
-                  kind="text"
-                  disabled={props.busy}
-                  className="-ml-3"
-                  onPress={() => props.onReset(intent)}
-                />
-              </View>
-            )}
-          </View>
-        );
-      })}
+      <View>
+        {Arr.map(row.cells, (cell) => {
+          const intent = { topic: row.topic, channel: cell.channel };
+          return (
+            <View key={cell.channel}>
+              <SwitchRow
+                label={text(cell.label)}
+                description={text(cell.source)}
+                value={cell.enabled}
+                disabled={cell.locked || props.busy}
+                onChange={(enabled) => props.onToggle(intent, enabled)}
+              />
+              {!cell.inherited && (
+                <View className="flex-row items-center">
+                  <Button
+                    label={t("workspace.notifications.reset")}
+                    kind="text"
+                    disabled={props.busy}
+                    className="-ml-3"
+                    onPress={() => props.onReset(intent)}
+                  />
+                </View>
+              )}
+            </View>
+          );
+        })}
+      </View>
     </Card>
   );
 }
