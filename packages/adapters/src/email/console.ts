@@ -15,7 +15,7 @@ export const makeConsoleEmailSender = (): EmailSenderService =>
           Effect.annotateLogs({
             to: Arr.join(message.to, ", "),
             cc: Arr.join(message.cc ?? [], ", "),
-            replyTo: message.replyTo,
+            replyTo: message.replyTo ?? "",
             attachments: Arr.join(
               Arr.map(message.attachments, (a) => a.filename),
               ", ",

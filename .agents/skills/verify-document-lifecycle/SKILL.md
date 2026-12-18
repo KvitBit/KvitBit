@@ -1,6 +1,6 @@
 ---
 name: verify-document-lifecycle
-description: "Model-check the Proforma -> Payment Tax Document -> Final Invoice -> Credit Note lifecycle (cancel, lock, payments, PTDs, the Final Invoice, corrections, payment removal, competing transactions and aborts) with TLC, and replay its traces on the real core. Use before merging any change to packages/core/src/modules/documents/{lifecycle,transitions,final,credit,corrections,payments}.ts, packages/core/src/modules/payments/**, the row locks or transaction frames in packages/core/src/store/, or rules D3a, D5-D8, P2-P4, S4 in docs/design/core-ports.md."
+description: "Model-check the Proforma -> Payment Tax Document -> Final Invoice -> Credit Note lifecycle (cancel, lock, payments, PTDs, the Final Invoice, corrections, payment removal, competing transactions and aborts) with TLC, and replay its traces on the real core. Use before merging any change to packages/domain/src/engines/transitions.ts, packages/core/src/modules/documents/{lifecycle,transitions,final,credit,corrections,payments}.ts, packages/core/src/modules/payments/**, the row locks or transaction frames in packages/core/src/store/, or rules D3a, D5-D8, P2-P4, S4 in docs/design/core-ports.md."
 ---
 
 # Verify the document lifecycle

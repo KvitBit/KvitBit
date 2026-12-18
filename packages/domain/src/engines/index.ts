@@ -12,7 +12,7 @@ export type {
   ExpenseSelfAssessedTreatment,
   ExpenseVatLine,
 } from "./expenses";
-export { computeExpenseFigures, ExpenseMath } from "./expenses";
+export { computeExpenseFigures, ExpenseFigures, ExpenseFx, ExpenseMath } from "./expenses";
 export type { CnbFixing, FxRate } from "./fx";
 export { Fx, toCzk } from "./fx";
 export { isValidIco } from "./ico";

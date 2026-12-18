@@ -67,11 +67,11 @@ export interface Consumed {
  * the first chunk that takes the total over `maxBytes`, which stops the upstream there, so an
  * oversized body is never read to the end. The hash covers exactly the bytes passed on.
  */
-export const consumeBounded = Effect.fn("consumeBounded")(function* <E, R>(
-  body: Stream.Stream<Uint8Array>,
+export const consumeBounded = Effect.fn("consumeBounded")(function* <E, R, EStream = never>(
+  body: Stream.Stream<Uint8Array, EStream>,
   maxBytes: number,
   onChunk: (chunk: Uint8Array) => Effect.Effect<void, E, R>,
-): Effect.fn.Return<Consumed, BlobTooLarge | E, R> {
+): Effect.fn.Return<Consumed, BlobTooLarge | E | EStream, R> {
   const hash = new Bun.CryptoHasher("sha256");
   let bytes = 0;
   yield* Stream.runForEach(body, (chunk): Effect.Effect<void, BlobTooLarge | E, R> => {
@@ -84,10 +84,10 @@ export const consumeBounded = Effect.fn("consumeBounded")(function* <E, R>(
 });
 
 /** Buffers `body` into one array, failing with `BlobTooLarge` as soon as it passes `maxBytes`. */
-export const collectBounded = Effect.fn("collectBounded")(function* (
-  body: Stream.Stream<Uint8Array>,
+export const collectBounded = Effect.fn("collectBounded")(function* <EStream = never>(
+  body: Stream.Stream<Uint8Array, EStream>,
   maxBytes: number,
-): Effect.fn.Return<Consumed & { readonly data: Uint8Array }, BlobTooLarge> {
+): Effect.fn.Return<Consumed & { readonly data: Uint8Array }, BlobTooLarge | EStream> {
   const chunks: Array<Uint8Array> = [];
   const consumed = yield* consumeBounded(body, maxBytes, (chunk) =>
     Effect.sync(() => {

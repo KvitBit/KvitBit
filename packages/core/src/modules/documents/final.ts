@@ -212,6 +212,7 @@ export const issueFinalInvoice = Effect.fn("issueFinalInvoice")(
       {
         scope: { _tag: "Workspace", workspaceId },
         key: opts?.requestKey,
+        onClaim: opts?.onClaim,
         method: "Documents.issueFinalInvoice",
         payload: {
           schema: FinalPayload,

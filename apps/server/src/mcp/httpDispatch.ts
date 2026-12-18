@@ -10,7 +10,7 @@ import type { CoreStore } from "@kvitbit/core";
 import {
   type Conflict,
   Forbidden,
-  type RequestKey,
+  type RequestOptions,
   TemplateId,
   Templates,
   Unavailable,
@@ -256,13 +256,14 @@ const runWithKey = (
   tool: HttpTool,
   auth: AuthenticatedMcpCaller,
   raw: Schema.JsonObject,
-  key: RequestKey,
+  options: RequestOptions,
   operation: ToolOperation,
 ) =>
   runMcpRequest(
     {
       scope: { _tag: "Workspace", workspaceId: auth.grant.workspaceId },
-      key,
+      key: options.requestKey,
+      ...(options.onClaim !== undefined ? { onClaim: options.onClaim } : undefined),
       method: `Mcp.${tool.listing.name}`,
       payload: { schema: Schema.JsonObject, value: confirmationBoundArgs(raw) },
       result: Schema.Json,
@@ -278,10 +279,10 @@ const SELF_KEYED: ReadonlySet<string> = new Set(["imports.execute"]);
 
 const confirmedRun =
   (tool: HttpTool, auth: AuthenticatedMcpCaller, raw: Schema.JsonObject, run: ToolOperation) =>
-  (key: RequestKey) =>
+  (options: RequestOptions) =>
     SELF_KEYED.has(tool.operation.operationId)
-      ? Effect.andThen(runWithKey(tool, auth, raw, key, Effect.succeed(null)), run)
-      : runWithKey(tool, auth, raw, key, run);
+      ? Effect.andThen(runWithKey(tool, auth, raw, options, Effect.succeed(null)), run)
+      : runWithKey(tool, auth, raw, options, run);
 
 const decodeTemplateId = Schema.decodeUnknownOption(TemplateId);
 const templateSubject = (tool: HttpTool, args: HttpToolArgs) => {
@@ -396,7 +397,7 @@ const runUnconfirmed = (
         tool,
         auth,
         raw,
-        mcpRequestKey(auth.grant.grantId, args.idempotencyKey),
+        { requestKey: mcpRequestKey(auth.grant.grantId, args.idempotencyKey) },
         operation,
       );
 };

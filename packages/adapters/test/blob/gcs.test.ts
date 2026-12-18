@@ -563,7 +563,7 @@ describe("GcsBlobStorage review fixes", () => {
     expect(rendered).not.toContain("secret-session");
   });
 
-  test("a download that stalls mid-body dies after the idle timeout", async () => {
+  test("a download that stalls mid-body fails with BlobUnavailable after the idle timeout", async () => {
     let pulls = 0;
     const finishPull = Deferred.makeUnsafe<void>();
     const stalled = new ReadableStream<Uint8Array>({
@@ -577,14 +577,14 @@ describe("GcsBlobStorage review fixes", () => {
       },
     });
     const fake = fakeGcs([() => new Response(stalled, { status: 200 })]);
-    const defect = await withStore((store) =>
+    const error = await withStore((store) =>
       Effect.flatMap(store.get(key("ws/slow")), readAll),
     ).pipe(
       Effect.provide(layerFor(fake, { idleTimeout: "30 millis" })),
-      defectOf,
+      Effect.flip,
       Effect.runPromise,
     );
-    expect(defect).toMatchObject({ _tag: "BlobUnavailable", cause: { reason: "idle timeout" } });
+    expect(error).toMatchObject({ _tag: "BlobUnavailable", cause: { reason: "idle timeout" } });
   });
 });
 

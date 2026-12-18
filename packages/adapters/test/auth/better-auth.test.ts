@@ -190,7 +190,7 @@ afterAll(async () => {
 });
 
 const proof = async (scope: BotScope = "sign_up") => {
-  const challenge = await Effect.runPromise(botProtection.issue(scope));
+  const challenge = Option.getOrThrow(await Effect.runPromise(botProtection.issue(scope)));
   const solution = await solveChallenge({ challenge, deriveKey });
   return Buffer.from(encodeJson({ challenge, solution })).toString("base64");
 };

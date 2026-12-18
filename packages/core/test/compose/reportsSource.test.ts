@@ -404,7 +404,7 @@ describe("ReportsSourceLive", () => {
   test("combines sent, viewed, and paid events in timestamp and ID order", async () => {
     const through = "2026-11-23T09:00:00.000Z";
     const seen = ShareViewId.make("01900000-0000-7000-8000-00000000ff02");
-    const link = ShareLinkId.make("activity-share");
+    const link = ShareLinkId.make("01900000-0000-7000-8000-00000000ff03");
     const deliveryId = DeliveryId.make("01900000-0000-7000-8000-00000000ff04");
     const exit = await run(
       Effect.gen(function* () {

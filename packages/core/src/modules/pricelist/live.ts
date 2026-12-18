@@ -176,6 +176,7 @@ export const makePriceList: Effect.Effect<
           {
             scope: { _tag: "Workspace", workspaceId },
             key: opts?.requestKey,
+            onClaim: opts?.onClaim,
             method: "PriceList.save",
             payload: {
               schema: PriceListItemSavePayload,

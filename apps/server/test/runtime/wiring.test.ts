@@ -776,7 +776,7 @@ describe("wiring: email & SMTP URL parsing", () => {
       const noopChallenge = await buildNoopCheck(explicitNone);
       expect(noopChallenge._tag).toBe("Success");
       if (noopChallenge._tag !== "Success") throw new Error("Expected the asserted result");
-      expect(noopChallenge.success.parameters.algorithm).toBe("NONE");
+      expect(noopChallenge.success._tag).toBe("None");
     }
 
     // Development with whitespace-only ALTCHA_HMAC_KEY resolves "none" in BOTH layers (never passing whitespace to ALTCHA).
@@ -792,7 +792,7 @@ describe("wiring: email & SMTP URL parsing", () => {
     const devNoop = await buildNoopCheck(devWhitespace);
     expect(devNoop._tag).toBe("Success");
     if (devNoop._tag !== "Success") throw new Error("Expected the asserted result");
-    expect(devNoop.success.parameters.algorithm).toBe("NONE");
+    expect(devNoop.success._tag).toBe("None");
   });
 });
 

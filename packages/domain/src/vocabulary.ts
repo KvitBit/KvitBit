@@ -1,7 +1,9 @@
 /** Shared vocabulary (core-ports section 1). Terms follow CONTEXT.md. */
 import * as DateTime from "effect/DateTime";
+import type * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import type { Unavailable } from "./errors";
 import { PriceListItemId, RequestKey } from "./ids";
 
 /** URL name of a Workspace: lowercase letters, digits and hyphens, 3 to 40 chars, unique across the install. */
@@ -125,7 +127,14 @@ export type PageRequest = typeof PageRequest.Type;
  * JSON-RPC call ids, which restart per connection. Workflows derive their keys.
  */
 export const RequestOptions = Schema.Struct({ requestKey: Schema.optional(RequestKey) });
-export type RequestOptions = typeof RequestOptions.Type;
+export interface RequestOptions {
+  readonly requestKey?: RequestKey | undefined;
+  /**
+   * Server-side hook executed inside the same transaction immediately after the request-log row
+   * is claimed (for example MCP confirmation verification). Never part of wire DTO schemas.
+   */
+  readonly onClaim?: ((replayed: boolean) => Effect.Effect<void, Unavailable>) | undefined;
+}
 
 /** The API Key or MCP client a Member acts through. Shown in audit as "X via <name>". */
 export const ClientRef = Schema.Struct({
@@ -178,3 +187,12 @@ export type DeliveryPurpose = typeof DeliveryPurpose.Type;
 
 export const BrandingImage = Schema.Literals(["logo", "stamp"]);
 export type BrandingImage = typeof BrandingImage.Type;
+
+export const AddressBookKind = Schema.Literals(["carddav", "vcf_url"]);
+export type AddressBookKind = typeof AddressBookKind.Type;
+
+export const AddressBookHealth = Schema.Literals(["healthy", "unstable", "damaged"]);
+export type AddressBookHealth = typeof AddressBookHealth.Type;
+
+export const ContactsBackend = Schema.Literals(["builtin", "byo"]);
+export type ContactsBackend = typeof ContactsBackend.Type;

@@ -265,7 +265,7 @@ describe("Auth layer (Better Auth, RFC 8414, PrincipalResolverLive, ALTCHA)", ()
       BotProtection,
       BotProtection.of({
         issue: () =>
-          Effect.succeed({
+          Effect.succeedSome({
             parameters: {
               algorithm: "PBKDF2/SHA-256",
               nonce: "n",

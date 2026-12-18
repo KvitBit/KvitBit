@@ -29,6 +29,7 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -69,7 +70,10 @@ export class BotProtectionUnavailable extends Schema.TaggedError<
 export class BotProtection extends Context.Service<
   BotProtection,
   {
-    readonly issue: (scope: BotScope) => Effect.Effect<BotChallenge, BotProtectionUnavailable>;
+    /** `Option.none()` when bot protection is disabled (e.g. `NoopBotProtection`). */
+    readonly issue: (
+      scope: BotScope,
+    ) => Effect.Effect<Option.Option<BotChallenge>, BotProtectionUnavailable>;
     /**
      * Checks HMAC, proof of work and expiry, then consumes the challenge once (atomic Postgres
      * insert). `payload` is the raw `X-Altcha` header: base64 of `{ challenge, solution }`.
@@ -235,10 +239,11 @@ const issueChallenge = (
             parallelism: settings.parallelism,
           }
         : challengeOptions;
-    return yield* Effect.tryPromise({
+    const challenge = yield* Effect.tryPromise({
       try: () => createChallenge(signedOptions),
       catch: (cause) => BotProtectionUnavailable.make({ cause }),
     });
+    return Option.some(challenge);
   });
 
 const verifyChallenge = (signing: ChallengeSigning, sql: SqlClient.SqlClient) =>
@@ -311,24 +316,13 @@ export const AltchaBotProtectionConfig = (
   );
 
 /**
- * Self-host opt-out and tests. `issue` returns an empty challenge the edge never sends (it
- * answers 204 for Noop installs); `verify` accepts every payload.
+ * Self-host opt-out and tests. `issue` returns `Option.none()` (the edge answers 204 so clients
+ * skip the widget); `verify` accepts every payload.
  */
 export const NoopBotProtection: Layer.Layer<BotProtection> = Layer.succeed(
   BotProtection,
   BotProtection.of({
-    issue: Effect.fn("BotProtection.issue")(() =>
-      Effect.succeed({
-        parameters: {
-          algorithm: "NONE",
-          nonce: "",
-          salt: "",
-          cost: 0,
-          keyLength: 0,
-          keyPrefix: "",
-        },
-      }),
-    ),
+    issue: Effect.fn("BotProtection.issue")(() => Effect.succeedNone),
     verify: Effect.fn("BotProtection.verify")(() => Effect.void),
   }),
 );

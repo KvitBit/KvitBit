@@ -256,10 +256,9 @@ export const SettingsPatchFields = Schema.Struct({
   branding: Schema.optional(
     Schema.Struct({
       pdfTemplate: Schema.optional(PdfTemplate),
-      accentColor: Schema.optional(Schema.String),
+      accentColor: Schema.optional(Hex),
       footerText: Schema.String.pipe(Schema.NullOr, Schema.optional),
-      /** Checked by the module (theme.* issue codes), so it decodes as any value here. */
-      theme: Schema.Unknown.pipe(Schema.NullOr, Schema.optional),
+      theme: ThemeSource.pipe(Schema.NullOr, Schema.optional),
     }),
   ),
   defaults: Schema.optional(

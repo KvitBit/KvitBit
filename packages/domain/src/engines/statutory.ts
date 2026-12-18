@@ -7,8 +7,9 @@
  * a wording or Locale change leaves those digest-pinned modules (formal/manifest.json) untouched.
  */
 
+import * as Predicate from "effect/Predicate";
 import type { Localized } from "../locale";
-import { localizeRegisterEntry } from "../registerEntry";
+import { formatRegisterEntry, parseRegisterEntry, type RegisterEntry } from "../registerEntry";
 import { StatutoryCode, type StatutoryNote } from "../shared";
 import type { DocumentKind, Locale, TaxRegime, VatTreatment } from "../vocabulary";
 
@@ -186,6 +187,15 @@ const title = (input: {
   return (input.taxDocument && input.kind !== "proforma" ? entry.tax : entry.plain)[input.language];
 };
 
+const formatIssuerRegister = (
+  raw: string | RegisterEntry | null,
+  language: Locale,
+): string | null =>
+  formatRegisterEntry(
+    raw === null || Predicate.isString(raw) ? parseRegisterEntry(raw) : raw,
+    language,
+  );
+
 /**
  * Notes in print order: the Proforma disclaimer, the regime line, one line per non-rated
  * treatment present, then the §435 commercial register line (custom wording verbatim, the
@@ -195,7 +205,7 @@ const notes = (input: {
   readonly kind: DocumentKind;
   readonly regime: TaxRegime;
   readonly treatments: ReadonlySet<VatTreatment>;
-  readonly issuerRegisterEntry: string | null;
+  readonly issuerRegisterEntry: string | RegisterEntry | null;
   readonly language: Locale;
 }): ReadonlyArray<StatutoryNote> => {
   const out: Array<StatutoryNote> = [];
@@ -208,7 +218,7 @@ const notes = (input: {
   }
   if (input.treatments.has("reverse_charge")) add("reverse_charge");
   if (input.treatments.has("exempt_intra_eu_goods")) add("exempt_intra_eu_goods");
-  const register = localizeRegisterEntry(input.issuerRegisterEntry, input.language);
+  const register = formatIssuerRegister(input.issuerRegisterEntry, input.language);
   if (register !== null) out.push(note("commercial_register", register));
   return out;
 };

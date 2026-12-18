@@ -4,11 +4,10 @@ import { Analytics } from "../../runtime/analytics";
 
 import { Api } from "@kvitbit/api-contract";
 import { ShareVisitorDevice } from "@kvitbit/core";
-import { PublicShareLinks, Unavailable } from "@kvitbit/domain/contract";
+import { PublicShareLinks } from "@kvitbit/domain/contract";
 import * as Effect from "effect/Effect";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
-import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 import { compact, downloadResponse, fileDownload } from "../conventions";
 import { jsonizeSharedDocumentView } from "./documents/jsonize";
@@ -46,18 +45,6 @@ const withVisitorDevice = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     ),
   );
 
-const concatBytes = (chunks: ReadonlyArray<Uint8Array>): Uint8Array => {
-  let total = 0;
-  for (const chunk of chunks) total += chunk.byteLength;
-  const out = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    out.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return out;
-};
-
 export const PublicShareGroupLive = HttpApiBuilder.group(
   Api,
   "publicShare",
@@ -91,17 +78,10 @@ export const PublicShareGroupLive = HttpApiBuilder.group(
         Effect.fnUntraced(function* () {
           const caller = yield* RequestCaller;
           const file = yield* shareLinks.logo(caller);
-          const chunks = yield* Stream.runCollect(file.bytes).pipe(
-            Effect.mapError(() => Unavailable.make({ dependency: "blob_storage" })),
-          );
-          const body = concatBytes(chunks);
-          const hash = Bun.CryptoHasher.hash("sha256", body, "hex");
-          return downloadResponse({ etag: `"${hash}"`, cacheControl: "private, max-age=300" })({
-            filename: file.filename,
-            contentType: file.contentType,
-            sizeBytes: body.byteLength,
-            bytes: Stream.make(body),
-          });
+          return downloadResponse({
+            etag: file.sha256 === undefined ? undefined : `"${file.sha256}"`,
+            cacheControl: "private, max-age=300",
+          })(file);
         }),
       );
   }),

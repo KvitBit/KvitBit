@@ -50,6 +50,7 @@ export const createDraft = Effect.fn("createDraft")(
       {
         scope: { _tag: "Workspace", workspaceId },
         key: opts?.requestKey,
+        onClaim: opts?.onClaim,
         method: "Documents.createDraft",
         payload: { schema: DocumentInput, value: input },
         result: DocumentViewCodec,

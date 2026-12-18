@@ -17,6 +17,7 @@ import {
   VisitorHash,
 } from "@kvitbit/domain/contract";
 import { BlobUnavailable } from "@kvitbit/domain/ports";
+import { CryptoHasher } from "bun";
 import * as EffectArray from "effect/Array";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
@@ -59,7 +60,11 @@ const TOKEN_HASH = /^[0-9a-f]{64}$/;
 const V2_TOKEN = /^v2\./;
 const PDF_PATH = /\/pdf$/;
 const OTHER_USER = UserId.make("01900000-0000-7000-8000-00000000c009");
-const tokenNotFound = NotFound.make({ entity: "ShareLink", id: "token" });
+const tokenNotFound = (token: ShareToken) =>
+  NotFound.make({
+    entity: "ShareLink",
+    id: CryptoHasher.hash("sha256", token, "hex"),
+  });
 
 const ok = <A, E>(exit: Exit.Exit<A, E>): A => {
   if (Exit.isFailure(exit)) throw new Error(`expected success, got ${Cause.pretty(exit.cause)}`);
@@ -277,6 +282,7 @@ describe("create", () => {
             const activeForResultResult = yield* repo.activeFor(WS, doc.id);
             const after = Option.getOrThrow(activeForResultResult);
             return {
+              token,
               before,
               after,
               first,
@@ -292,8 +298,8 @@ describe("create", () => {
         }),
       ),
     );
-    expect(r.oldOpen.pipe(withoutStackTrace)).toEqual(Exit.fail(tokenNotFound));
-    expect(r.oldAgain.pipe(withoutStackTrace)).toEqual(Exit.fail(tokenNotFound));
+    expect(r.oldOpen.pipe(withoutStackTrace)).toEqual(Exit.fail(tokenNotFound(r.token)));
+    expect(r.oldAgain.pipe(withoutStackTrace)).toEqual(Exit.fail(tokenNotFound(r.token)));
     expect(r.first).toMatch(V2_TOKEN);
     expect(r.repeat).toBe(r.first);
     expect(r.after.id).not.toBe(r.before.id);
@@ -309,7 +315,7 @@ describe("create", () => {
 
 describe("revoke", () => {
   test("the token then returns NotFound; revoke repeats; create makes a new token", async () => {
-    const [revokedOpen, again, fresh, oldOpen, freshOpen, actions] = ok(
+    const [revokedToken, revokedOpen, again, fresh, oldOpen, freshOpen, actions] = ok(
       await run(
         Effect.gen(function* () {
           const testCaller = yield* TestCaller;
@@ -320,6 +326,7 @@ describe("revoke", () => {
           const againResult = yield* Effect.exit(s.revoke(testCaller, doc.id));
           const freshResult = tokenOf((yield* s.create(testCaller, doc.id)).url);
           return [
+            token,
             revokedOpenResult,
             againResult,
             freshResult === token,
@@ -330,10 +337,10 @@ describe("revoke", () => {
         }),
       ),
     );
-    expect(revokedOpen.pipe(withoutStackTrace)).toEqual(Exit.fail(tokenNotFound));
+    expect(revokedOpen.pipe(withoutStackTrace)).toEqual(Exit.fail(tokenNotFound(revokedToken)));
     expect(Exit.isSuccess(again)).toBe(true);
     expect(fresh).toBe(false);
-    expect(oldOpen.pipe(withoutStackTrace)).toEqual(Exit.fail(tokenNotFound));
+    expect(oldOpen.pipe(withoutStackTrace)).toEqual(Exit.fail(tokenNotFound(revokedToken)));
     expect(Exit.isSuccess(freshOpen)).toBe(true);
     expect(EffectArray.filter(actions, (a) => EffectString.startsWith("share.")(a))).toEqual([
       "share.create",
@@ -453,22 +460,23 @@ describe("open", () => {
   });
 
   test("unknown, malformed and retired-version tokens are the same NotFound", async () => {
+    const fake = ShareToken.make(`v1.${EffectString.repeat(43)("A")}`);
+    const garbage = ShareToken.make("garbage");
+    const retired = ShareToken.make(`v0.${EffectString.repeat(43)("A")}`);
     const results = ok(
       await run(
         Effect.gen(function* () {
           yield* shared;
-          const fake = ShareToken.make(`v1.${EffectString.repeat(43)("A")}`);
-          const retired = ShareToken.make(`v0.${EffectString.repeat(43)("A")}`);
           return [
-            yield* Effect.exit(visit(fake, open)),
-            yield* Effect.exit(visit(ShareToken.make("garbage"), open)),
-            yield* Effect.exit(visit(retired, open)),
+            [fake, yield* Effect.exit(visit(fake, open))] as const,
+            [garbage, yield* Effect.exit(visit(garbage, open))] as const,
+            [retired, yield* Effect.exit(visit(retired, open))] as const,
           ];
         }),
       ),
     );
-    for (const exit of results)
-      expect(exit.pipe(withoutStackTrace)).toEqual(Exit.fail(tokenNotFound));
+    for (const [tok, exit] of results)
+      expect(exit.pipe(withoutStackTrace)).toEqual(Exit.fail(tokenNotFound(tok)));
   });
 
   test("a visitor sees only its own token's document", async () => {
@@ -626,7 +634,7 @@ describe("pdf and logo", () => {
   });
 
   test("logo is NotFound without one and the Workspace logo with one; expired and revoked tokens fail", async () => {
-    const [missing, found, expired, revoked] = ok(
+    const [logoToken, missing, found, expired, revoked] = ok(
       await run(
         Effect.gen(function* () {
           const testCaller = yield* TestCaller;
@@ -645,6 +653,7 @@ describe("pdf and logo", () => {
           );
           yield* (yield* PublicShareLinks).revoke(testCaller, doc.id);
           return [
+            token,
             missingResult,
             foundResult,
             expiredResult,
@@ -654,11 +663,11 @@ describe("pdf and logo", () => {
       ),
     );
     expect(missing.pipe(withoutStackTrace)).toEqual(
-      Exit.fail(NotFound.make({ entity: "ShareLink", id: "logo" })),
+      Exit.fail(NotFound.make({ entity: "BrandingImage", id: WS })),
     );
     expect(found.contentType).toBe("image/png");
-    expect(expired.pipe(withoutStackTrace)).toEqual(Exit.fail(tokenNotFound));
-    expect(revoked.pipe(withoutStackTrace)).toEqual(Exit.fail(tokenNotFound));
+    expect(expired.pipe(withoutStackTrace)).toEqual(Exit.fail(tokenNotFound(logoToken)));
+    expect(revoked.pipe(withoutStackTrace)).toEqual(Exit.fail(tokenNotFound(logoToken)));
   });
 });
 
@@ -814,9 +823,10 @@ describe("share link failures and document history", () => {
         const { token } = yield* shared;
         const repo = yield* ShareLinksRepo;
         const offline = Effect.provideService(ShareLinksRepo, { ...repo, lockByTokenHash: down });
-        const invalid = yield* visit(ShareToken.make("garbage"), open).pipe(offline, Effect.flip);
+        const garbage = ShareToken.make("garbage");
+        const invalid = yield* visit(garbage, open).pipe(offline, Effect.flip);
         const valid = yield* visit(token, open).pipe(offline, Effect.flip);
-        expect(invalid).toEqual(tokenNotFound);
+        expect(invalid).toEqual(tokenNotFound(garbage));
         expect(valid).toEqual(database);
       }),
     ));
@@ -838,7 +848,7 @@ describe("share link failures and document history", () => {
           Effect.provideService(DocumentDeliveryReads, { ...reads, load: down }),
           Effect.flip,
         );
-        expect(absent).toEqual(tokenNotFound);
+        expect(absent).toEqual(tokenNotFound(token));
         expect(failed).toEqual(database);
       }),
     ));

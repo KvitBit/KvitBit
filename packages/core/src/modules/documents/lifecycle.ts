@@ -215,6 +215,7 @@ export const issue = Effect.fn("issue")(
       {
         scope: { _tag: "Workspace", workspaceId },
         key: opts?.requestKey,
+        onClaim: opts?.onClaim,
         method: "Documents.issue",
         payload: {
           schema: IssuePayload,
@@ -697,6 +698,7 @@ export const cancel = Effect.fn("cancel")(
       {
         scope: { _tag: "Workspace", workspaceId },
         key: opts?.requestKey,
+        onClaim: opts?.onClaim,
         method: "Documents.cancel",
         payload: {
           schema: CancelPayload,

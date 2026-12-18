@@ -128,15 +128,15 @@ export interface ExpensesImpl {
     id: ExpenseId,
     expectedRevision: number,
   ) => Effect.Effect<void, NotFound | Conflict | Forbidden | Unavailable>;
-  readonly attach: (
+  readonly attach: <E = never>(
     caller: Caller,
     id: ExpenseId,
     file: {
       readonly name: string;
       readonly contentType: string;
-      readonly bytes: Stream.Stream<Uint8Array>;
+      readonly bytes: Stream.Stream<Uint8Array, E>;
     },
-  ) => Effect.Effect<AttachmentView, NotFound | Invalid | Unavailable | Forbidden>;
+  ) => Effect.Effect<AttachmentView, NotFound | Invalid | Unavailable | Forbidden | E>;
   readonly detach: (
     caller: Caller,
     id: ExpenseId,
@@ -438,6 +438,7 @@ const recordExpense = Effect.fnUntraced(
       {
         scope: { _tag: "Workspace", workspaceId },
         key: opts?.requestKey,
+        onClaim: opts?.onClaim,
         method: "Expenses.record",
         payload: { schema: ExpenseInput, value: input },
         result: ExpenseViewSchema,
@@ -565,9 +566,15 @@ const removeExpense = Effect.fnUntraced(
 );
 
 const attachFile = Effect.fnUntraced(
-  function* (
+  function* <E = never>(
     { store, repo, blobs, maxBytes, types }: ExpenseServices,
-    ...[caller, id, file]: Parameters<ExpensesImpl["attach"]>
+    caller: Caller,
+    id: ExpenseId,
+    file: {
+      readonly name: string;
+      readonly contentType: string;
+      readonly bytes: Stream.Stream<Uint8Array, E>;
+    },
   ) {
     const { workspaceId } = yield* authorizeInWorkspace(caller, "expense.write");
     const contentType = EffectString.toLowerCase(
@@ -718,7 +725,13 @@ const readAttachment = Effect.fnUntraced(function* (
       Effect.fail(Unavailable.make({ dependency: "blob_storage" })),
     ),
   );
-  return { filename: row.name, contentType: row.contentType, bytes } satisfies FileDownload;
+  return {
+    filename: row.name,
+    contentType: row.contentType,
+    sha256: row.sha256,
+    sizeBytes: row.bytes,
+    bytes,
+  } satisfies FileDownload;
 }, orUnavailable);
 
 const getExpense = Effect.fnUntraced(function* (

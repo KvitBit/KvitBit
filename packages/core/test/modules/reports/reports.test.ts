@@ -110,7 +110,7 @@ const seedBoth = Effect.gen(function* () {
   });
 });
 
-const bodyText = (bytes: Stream.Stream<Uint8Array>) =>
+const bodyText = <E>(bytes: Stream.Stream<Uint8Array, E>) =>
   bytes.pipe(
     Stream.runCollect,
     Effect.map((chunks) =>

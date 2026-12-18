@@ -355,6 +355,7 @@ export const correct = Effect.fn("correct")(
       {
         scope: { _tag: "Workspace", workspaceId },
         key: opts?.requestKey,
+        onClaim: opts?.onClaim,
         method: "Documents.correct",
         payload: {
           schema: CorrectPayload,

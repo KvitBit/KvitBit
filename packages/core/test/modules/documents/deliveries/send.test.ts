@@ -1032,4 +1032,51 @@ describe("council round: ordering, language, overlapping attempts", () => {
     );
     expect(Exit.isSuccess(exit)).toBe(true);
   });
+
+  test("EmailOutcomeUnknown persists attemptedProvider, passes pinnedProvider on retry, and sends null replyTo (L-08, L-12)", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        const { deliveryId } = yield* queued;
+        const observed: Array<{
+          readonly pinnedProvider: string | null | undefined;
+          readonly replyTo: string | null;
+        }> = [];
+        let calls = 0;
+        const sender = EmailSender.of({
+          send: (message, opts) => {
+            calls += 1;
+            observed.push({ pinnedProvider: opts.pinnedProvider, replyTo: message.replyTo });
+            return calls === 1
+              ? Effect.fail(EmailOutcomeUnknown.make({ provider: "resend" }))
+              : Effect.succeed({ provider: "resend", providerMessageId: "resend-99" });
+          },
+        });
+        const first = yield* Effect.flip(
+          as(worker, deliver(worker, WORKSPACE_A, deliveryId)).pipe(
+            Effect.provideService(EmailSender, sender),
+          ),
+        );
+        const pending = yield* delivery(deliveryId);
+        const retry = yield* as(worker, dispatch(WORKSPACE_A, deliveryId)).pipe(
+          Effect.provideService(EmailSender, sender),
+        );
+        return { deliveryId, first, pending, retry, observed };
+      }),
+    );
+    expect(Exit.isSuccess(result)).toBe(true);
+    if (!Exit.isSuccess(result)) return;
+    expect(result.value.first).toEqual(
+      DeliveryRetry.make({ deliveryId: result.value.deliveryId, cause: "outcome_unknown" }),
+    );
+    expect(result.value.pending).toMatchObject({
+      status: "sending",
+      lastOutcome: "outcome_unknown",
+      attemptedProvider: "resend",
+    });
+    expect(result.value.retry).toBe("sent");
+    expect(result.value.observed).toEqual([
+      { pinnedProvider: undefined, replyTo: null },
+      { pinnedProvider: "resend", replyTo: null },
+    ]);
+  });
 });

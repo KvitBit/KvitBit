@@ -493,6 +493,7 @@ const makeSave = (
         {
           scope: { _tag: "Workspace", workspaceId },
           key: opts?.requestKey,
+          onClaim: opts?.onClaim,
           method: "Contacts.save",
           payload: {
             schema: ContactSavePayload,

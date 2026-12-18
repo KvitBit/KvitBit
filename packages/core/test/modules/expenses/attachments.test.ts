@@ -61,7 +61,7 @@ const sha256 = async (text: string) =>
     "",
   );
 
-const collect = (stream: Stream.Stream<Uint8Array>) =>
+const collect = <E>(stream: Stream.Stream<Uint8Array, E>) =>
   stream.pipe(
     Stream.runCollect,
     Effect.map((chunks) =>

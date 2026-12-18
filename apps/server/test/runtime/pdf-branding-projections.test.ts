@@ -1820,7 +1820,7 @@ describe("Phase 3A Round 1 fixes 6–8: PDF, branding, and document/share read p
       template: "classic",
       language: "cs",
     });
-    expect(PDF_RENDERER_VERSION).toBe("v3");
+    expect(PDF_RENDERER_VERSION).toBe("v4");
     expect(String(key)).toContain(`/${PDF_RENDERER_VERSION}/cs.pdf`);
 
     const capturedHtml: Array<string> = [];

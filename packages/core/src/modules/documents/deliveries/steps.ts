@@ -151,9 +151,7 @@ export const dispatch = Effect.fn("dispatch")(function* (workspaceId: WorkspaceI
     .send(
       {
         to: row.to,
-        // OutboundEmail.replyTo is required; an Issuing Entity without an email leaves it to
-        // the adapter's default sender (empty string).
-        replyTo: row.replyTo ?? "",
+        replyTo: row.replyTo,
         ...message,
         attachments: [
           { filename: row.attachment.filename, contentType: row.attachment.contentType, bytes },
@@ -166,10 +164,7 @@ export const dispatch = Effect.fn("dispatch")(function* (workspaceId: WorkspaceI
           language: row.language,
         },
       },
-      {
-        idempotencyKey: row.id,
-        pinnedProvider: row.attemptedProvider ?? undefined,
-      },
+      { idempotencyKey: row.id, pinnedProvider: row.attemptedProvider },
     )
     .pipe(Effect.result);
   // Counted from the locked row: overlapping attempts (a reconcile re-start) never lose one.
@@ -190,17 +185,15 @@ export const dispatch = Effect.fn("dispatch")(function* (workspaceId: WorkspaceI
         };
       }
       if (current.status !== "sending" || outcome._tag === "Success") return { attempts };
-      if (outcome.failure._tag === "EmailRejected") {
-        return { status: "failed", attempts, failure: "rejected" };
-      }
-      if (outcome.failure._tag === "EmailNotAccepted") {
-        return { attempts, lastOutcome: "not_accepted" };
-      }
-      return {
-        attempts,
-        lastOutcome: "outcome_unknown",
-        attemptedProvider: outcome.failure.provider ?? current.attemptedProvider ?? null,
-      };
+      return outcome.failure._tag === "EmailRejected"
+        ? { status: "failed", attempts, failure: "rejected" }
+        : outcome.failure._tag === "EmailNotAccepted"
+          ? { attempts, lastOutcome: "not_accepted" }
+          : {
+              attempts,
+              lastOutcome: "outcome_unknown",
+              attemptedProvider: outcome.failure.provider ?? current.attemptedProvider,
+            };
     }).pipe(Effect.tap(alertIfFailed)),
   );
   if (

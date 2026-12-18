@@ -210,6 +210,7 @@ const allocate = Effect.fn("BankMovements.allocate")(
       {
         scope: { _tag: "Workspace", workspaceId },
         key: opts?.requestKey,
+        onClaim: opts?.onClaim,
         method: "BankMovements.allocate",
         payload: {
           schema: AllocateBankMovementInputSchema,

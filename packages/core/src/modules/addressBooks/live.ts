@@ -4,7 +4,7 @@
  * `contact.write`. Remote reads and credential sealing run before any transaction.
  */
 import type { Caller, ContactId, RequestOptions, WorkspaceId } from "@kvitbit/domain/contract";
-import { Conflict, Invalid, NotFound } from "@kvitbit/domain/contract";
+import { AddressBookId, Conflict, Invalid, NotFound } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -74,10 +74,10 @@ export type Services =
   | RecurringWakeups;
 
 // Book ids are Uuid7; anything else is a book that does not exist (rule R2), never a 503.
-const BOOK_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const isAddressBookId = Schema.is(AddressBookId);
 
 const checkBookId = (id: string): Effect.Effect<void, NotFound> =>
-  BOOK_ID.test(id) ? Effect.void : Effect.fail(NotFound.make({ entity: "Workspace", id }));
+  isAddressBookId(id) ? Effect.void : Effect.fail(NotFound.make({ entity: "Workspace", id }));
 
 const getBook = Effect.fnUntraced(function* (workspaceId: WorkspaceId, id: string) {
   yield* checkBookId(id);
@@ -151,7 +151,7 @@ export const create = Effect.fn("AddressBooks.create")(function* (
   const input = yield* decodeInput(AddressBookInputSchema, raw);
   const fields = yield* requireFields(input);
   const payload = yield* createPayload(fields, input);
-  const id = yield* newId();
+  const id = yield* newId(AddressBookId.make);
   // Sealed before the transaction; a replay discards this envelope with its unused id.
   const auth = yield* sealedAuth(workspaceId, id, input);
   const now = yield* nowIso;
@@ -160,6 +160,7 @@ export const create = Effect.fn("AddressBooks.create")(function* (
     {
       scope: { _tag: "Workspace", workspaceId },
       key: opts?.requestKey,
+      onClaim: opts?.onClaim,
       method: "AddressBooks.create",
       payload: { schema: CreatePayload, value: payload },
       result: AddressBookViewSchema,
@@ -371,6 +372,7 @@ export const adopt = Effect.fn("AddressBooks.adopt")(function* (
       {
         scope: { _tag: "Workspace", workspaceId },
         key: opts?.requestKey,
+        onClaim: opts?.onClaim,
         method: "AddressBooks.adopt",
         payload: { schema: AdoptPayload, value: { bookId, input } },
         result: ContactViewSchema,

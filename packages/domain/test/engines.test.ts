@@ -3,6 +3,7 @@ import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
+import * as Schema from "effect/Schema";
 import { CurrencyCode, Invalid, IsoDate, LOCALES, NumberingSeriesId } from "../src/contract";
 import {
   addDays,
@@ -16,6 +17,7 @@ import {
   daysBetween,
   daysInMonth,
   divideRound,
+  ExpenseFigures,
   ExpenseMath,
   Fx,
   guard,
@@ -246,6 +248,18 @@ describe("StatutoryText", () => {
     expect(
       StatutoryText.title({ kind: "proforma", taxDocument: true, final: true, language: "cs" }),
     ).toBe("Zálohová faktura");
+    expect(
+      Arr.map(
+        StatutoryText.notes({
+          kind: "invoice",
+          language: "en",
+          regime: "non_vat_payer",
+          treatments: new Set(["outside_scope"]),
+          issuerRegisterEntry: { _tag: "TradeRegister" },
+        }),
+        (note) => note.text,
+      ),
+    ).toContain("Natural person registered in the Trade Register.");
   });
 });
 
@@ -400,6 +414,12 @@ describe("expenses", () => {
     // Claimable VAT = 21 + 12 = 33 EUR -> 50% = 16.5 EUR; CZK = 525 + 300 = 825 -> 50% = 412.5 CZK
     expect(fmt(foreign.deductibleVat)).toBe("16.5");
     expect(fmt(foreign.deductibleVatCzk)).toBe("412.5");
+    const roundTripped = Effect.runSync(
+      Schema.encodeEffect(ExpenseFigures)(foreign).pipe(
+        Effect.flatMap(Schema.decodeEffect(ExpenseFigures)),
+      ),
+    );
+    expect(roundTripped).toEqual(foreign);
   });
 });
 

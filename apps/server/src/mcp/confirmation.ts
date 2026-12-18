@@ -4,12 +4,11 @@ import {
   confirmationBoundArgs,
   mcpConfirmRequestKey,
 } from "@kvitbit/api-contract";
-import { StoreUnavailable } from "@kvitbit/core/ports";
 import {
   Conflict,
   Invalid,
   NotFound,
-  type RequestKey,
+  type RequestOptions,
   Unavailable,
   type UserId,
   type WorkspaceId,
@@ -28,8 +27,6 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
-
-import { RequestClaimCheck } from "../persistence/CoreStoreSql";
 
 const sha256 = (value: string): string => CryptoHasher.hash("sha256", value, "hex");
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Json));
@@ -222,7 +219,7 @@ const confirmMutation = Effect.fn("confirmMcpMutation")(function* <A, E, R>(
   args: BoundArgs,
   token: ConfirmationToken,
   subject: ConfirmationSubject | undefined,
-  execute: (requestKey: RequestKey) => Effect.Effect<A, E, R>,
+  execute: (options: RequestOptions) => Effect.Effect<A, E, R>,
 ) {
   const binding = sql`
       token_hash = ${sha256(token)} AND grant_id = ${context.grantId}
@@ -244,15 +241,10 @@ const confirmMutation = Effect.fn("confirmMcpMutation")(function* <A, E, R>(
       Effect.tapError((error) =>
         error._tag === "SqlError" ? Effect.void : Ref.set(rejection, error),
       ),
-      Effect.mapError((cause) => StoreUnavailable.make({ cause })),
+      Effect.mapError(() => Unavailable.make({ dependency: "database" })),
     );
 
-  return yield* execute(requestKey).pipe(
-    Effect.provideService(RequestClaimCheck, {
-      requestKey,
-      workspaceId: context.workspaceId,
-      check,
-    }),
+  return yield* execute({ requestKey, onClaim: check }).pipe(
     // The core's storage port fails the transaction with StoreUnavailable. Restore
     // the MCP validation error at the edge once the rollback is complete.
     Effect.catch((error) =>
@@ -272,7 +264,7 @@ const makeConfirmations = (sql: SqlClient.SqlClient) => ({
     args: BoundArgs,
     token: ConfirmationToken,
     subject: ConfirmationSubject | undefined,
-    execute: (requestKey: RequestKey) => Effect.Effect<A, E, R>,
+    execute: (options: RequestOptions) => Effect.Effect<A, E, R>,
   ) => confirmMutation(sql, context, args, token, subject, execute),
 });
 

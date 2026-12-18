@@ -50,6 +50,8 @@ export const ShareWorkspacesLive: Layer.Layer<
             Option.some<FileDownload>({
               filename: `logo.${ref.contentType === "image/png" ? "png" : "jpg"}`,
               contentType: ref.contentType,
+              sha256: ref.sha256,
+              sizeBytes: ref.bytes,
               bytes,
             }),
           ),

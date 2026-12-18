@@ -164,6 +164,7 @@ export interface CoreStoreShape {
       scope: RequestScope,
       key: RequestKey,
       now: string,
+      onClaim?: (replayed: boolean) => Effect.Effect<void, StoreUnavailable>,
     ) => Effect.Effect<Claim, StoreUnavailable>;
     /** Read-only check for a committed live entry without opening a write transaction or claiming. */
     readonly lookup: (

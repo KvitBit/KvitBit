@@ -359,6 +359,7 @@ const makeStartExport = (
         {
           scope: { _tag: "Workspace", workspaceId },
           key: opts?.requestKey,
+          onClaim: opts?.onClaim,
           method: "Reports.startExport",
           payload: { schema: StartExportPayload, value: {} },
           result: ExportJobViewSchema,

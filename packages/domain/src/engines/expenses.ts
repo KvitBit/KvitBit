@@ -7,8 +7,9 @@
 import * as EffectArray from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Order from "effect/Order";
-import type { VatBreakdown, VatBucket } from "../shared";
-import type { CurrencyCode, IsoDate, VatTreatment } from "../vocabulary";
+import * as Schema from "effect/Schema";
+import { VatBreakdown, VatBucket } from "../shared";
+import { type CurrencyCode, IsoDate, type VatTreatment } from "../vocabulary";
 import { divideRound, HUNDRED, roundAt, sumAll, ZERO } from "./decimal";
 import { Fx, type FxRate } from "./fx";
 import { TREATMENTS, VatMath } from "./vat";
@@ -31,15 +32,27 @@ export interface ExpenseFiguresInput {
   readonly fx: FxRate | null;
 }
 
-export interface ExpenseFiguresResult {
-  readonly taxPoint: IsoDate;
-  readonly totals: VatBreakdown;
-  readonly selfAssessed: ReadonlyArray<VatBucket>;
-  readonly fx: FxRate | null;
-  readonly totalCzk: BigDecimal.BigDecimal;
-  readonly deductibleVat: BigDecimal.BigDecimal;
-  readonly deductibleVatCzk: BigDecimal.BigDecimal;
-}
+export const ExpenseFx = Schema.Struct({
+  rate: Schema.BigDecimal,
+  quantity: Schema.Int,
+  fixingDate: Schema.NullOr(IsoDate),
+  source: Schema.Literals(["cnb", "manual"]),
+});
+
+/** Figures derived when a complete Expense is saved; single source of truth shared with core. */
+export const ExpenseFigures = Schema.Struct({
+  taxPoint: IsoDate,
+  /** Supplier figures, one bucket per (treatment, ratePercent); vatCzk filled for non-CZK. */
+  totals: VatBreakdown,
+  /** reverse_charge and exempt_intra_eu_goods buckets as the recipient self-assesses them. */
+  selfAssessed: Schema.Array(VatBucket),
+  fx: Schema.NullOr(ExpenseFx),
+  totalCzk: Schema.BigDecimal,
+  deductibleVat: Schema.BigDecimal,
+  deductibleVatCzk: Schema.BigDecimal,
+});
+export type ExpenseFigures = typeof ExpenseFigures.Type;
+export type ExpenseFiguresResult = ExpenseFigures;
 
 /** Treatments whose recipient self-assesses the VAT. */
 const SELF_ASSESSED: ReadonlySet<VatTreatment> = new Set([

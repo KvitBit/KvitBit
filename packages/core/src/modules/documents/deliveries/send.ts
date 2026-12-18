@@ -324,6 +324,7 @@ export const send = Effect.fn("send")(
       {
         scope: { _tag: "Workspace", workspaceId },
         key: opts?.requestKey,
+        onClaim: opts?.onClaim,
         method: "Documents.send",
         payload: {
           schema: SendPayload,

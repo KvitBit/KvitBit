@@ -353,7 +353,7 @@ const sendEmail = Effect.fn("sendEmail")(function* (
     .send(
       {
         to: [row.targetAddress],
-        replyTo: "",
+        replyTo: null,
         subject: rendered.subject,
         html: rendered.html,
         text: rendered.text,

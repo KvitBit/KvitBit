@@ -1,6 +1,6 @@
 ---
 name: verify-vat-numbering-math
-description: "Check VAT rounding, VAT buckets, CZK conversion, document numbering patterns and the Proforma -> Payment Tax Document -> Final Invoice -> Credit Note chain against independent BigInt and grammar oracles. Use before merging any change to packages/core/src/engines/{vat,decimal,fx,numbering}.ts or to the Final Invoice, Credit Note, correction or payment code in packages/core/src/modules/documents/, and when a VAT, CZK or document-number amount looks wrong."
+description: "Check VAT rounding, VAT buckets, CZK conversion, document numbering patterns and the Proforma -> Payment Tax Document -> Final Invoice -> Credit Note chain against independent BigInt and grammar oracles. Use before merging any change to packages/domain/src/engines/{vat,decimal,fx,numbering,calendar}.ts, packages/core/src/engines/{vat,decimal,fx,numbering,calendar}.ts, or to the Final Invoice, Credit Note, correction or payment code in packages/core/src/modules/documents/, and when a VAT, CZK or document-number amount looks wrong."
 ---
 
 # Verify VAT and numbering math
@@ -23,7 +23,7 @@ The central coverage record is `formal/manifest.json`; this skill's entries are 
 
 ## Does my change touch this?
 
-Yes, if the diff touches a file in the table, or anything those symbols call: `effect`'s `BigDecimal.round` or `divideUnsafe`, `parseIsoDate` in `packages/core/src/engines/calendar.ts`, `mergeBuckets` or the totals step in `packages/core/src/modules/documents/compose.ts`, `VatMath.netDeductions` in `vat.ts` or `taxableBucketsCzk` in `packages/core/src/modules/reports/compute.ts` (both sides of rule D8's CZK VAT), `remainingBuckets` in `credit.ts`.
+Yes, if the diff touches a file in the table, or anything those symbols call: `effect`'s `BigDecimal.round` or `divideUnsafe`, `parseIsoDate` in `packages/domain/src/engines/calendar.ts` (re-exported by `packages/core/src/engines/calendar.ts`), `mergeBuckets` or the totals step in `packages/core/src/modules/documents/compose.ts`, `VatMath.netDeductions` in `packages/domain/src/engines/vat.ts` or `taxableBucketsCzk` in `packages/core/src/modules/reports/compute.ts` (both sides of rule D8's CZK VAT), `remainingBuckets` in `credit.ts`.
 
 | Check | File | Covered files | Guarded symbols |
 |---|---|---|---|

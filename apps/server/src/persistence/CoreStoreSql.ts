@@ -30,7 +30,6 @@ import {
 } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Cause from "effect/Cause";
-import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -47,16 +46,6 @@ const LOCK_RETRIES = 3;
 
 /** Request-log entries live 24 hours (C3). */
 const TTL_MS = 24 * 60 * 60 * 1000;
-
-/** An edge check that must run with its idempotent write and result in the same transaction. */
-export class RequestClaimCheck extends Context.Service<
-  RequestClaimCheck,
-  {
-    readonly requestKey: RequestKey;
-    readonly workspaceId: WorkspaceId;
-    readonly check: (replayed: boolean) => Effect.Effect<void, StoreUnavailable>;
-  }
->()("@kvitbit/server/persistence/CoreStoreSql/RequestClaimCheck") {}
 
 const adapterScope = (scope: RequestScope) =>
   scope._tag === "Workspace" ? { workspaceId: scope.workspaceId } : { userId: scope.userId };
@@ -205,16 +194,10 @@ const toLogEntry = (
 };
 
 const claimLoggedRequest = (db: ReturnType<typeof withStoreSql>): RequestLog["claim"] =>
-  Effect.fn("claim")(function* (scope, key, now) {
+  Effect.fn("claim")(function* (scope, key, now, onClaim) {
     const outcome = yield* db(claimRequest(adapterScope(scope), key, { now }));
-    const hook = yield* Effect.serviceOption(RequestClaimCheck);
-    if (
-      Option.isSome(hook) &&
-      scope._tag === "Workspace" &&
-      hook.value.workspaceId === scope.workspaceId &&
-      hook.value.requestKey === key
-    ) {
-      yield* hook.value.check(outcome._tag === "Existing");
+    if (onClaim !== undefined) {
+      yield* onClaim(outcome._tag === "Existing");
     }
     if (outcome._tag === "Claimed") return outcome;
     return { _tag: "Existing" as const, entry: toLogEntry(scope, key, outcome.entry) };

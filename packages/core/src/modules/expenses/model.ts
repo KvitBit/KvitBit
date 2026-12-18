@@ -43,7 +43,7 @@ import {
   VatTreatment,
   WorkspaceId,
 } from "@kvitbit/domain/contract";
-import { computeExpenseFigures } from "@kvitbit/domain/engines";
+import { computeExpenseFigures, ExpenseFigures, ExpenseFx } from "@kvitbit/domain/engines";
 import type { CnbFixing } from "@kvitbit/domain/ports";
 import * as EffectArray from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
@@ -205,26 +205,7 @@ const StoredVatLine = Schema.Struct({
 });
 type StoredVatLine = typeof StoredVatLine.Type;
 
-const StoredFx = Schema.Struct({
-  rate: Schema.BigDecimal,
-  quantity: Schema.Int,
-  fixingDate: Schema.NullOr(IsoDate),
-  source: Schema.Literals(["cnb", "manual"]),
-});
-
-/** Figures derived when a complete Expense is saved; null while incomplete. */
-export const ExpenseFigures = Schema.Struct({
-  taxPoint: IsoDate,
-  /** Supplier figures, one bucket per (treatment, ratePercent); vatCzk filled for non-CZK. */
-  totals: VatBreakdownSchema,
-  /** reverse_charge and exempt_intra_eu_goods buckets as the recipient self-assesses them. */
-  selfAssessed: Schema.Array(VatBucketSchema),
-  fx: Schema.NullOr(StoredFx),
-  totalCzk: Schema.BigDecimal,
-  deductibleVat: Schema.BigDecimal,
-  deductibleVatCzk: Schema.BigDecimal,
-});
-export type ExpenseFigures = typeof ExpenseFigures.Type;
+export { ExpenseFigures };
 
 export const ExpenseRow = Schema.Struct({
   id: ExpenseId,
@@ -465,7 +446,7 @@ export const ExpenseViewFields = Schema.Struct({
   vat: StoredVatLine.pipe(Schema.Array, Schema.NullOr),
   totals: Schema.NullOr(VatBreakdownSchema),
   selfAssessed: Schema.Array(VatBucketSchema),
-  fx: Schema.NullOr(StoredFx),
+  fx: Schema.NullOr(ExpenseFx),
   totalCzk: Schema.NullOr(Schema.BigDecimal),
   deductibility: Deductibility,
   deductibleVat: NullableMoney,

@@ -420,6 +420,7 @@ const save = Effect.fn("save")(
       {
         scope: { _tag: "Workspace", workspaceId },
         key: opts?.requestKey,
+        onClaim: opts?.onClaim,
         method: "Templates.save",
         payload: { schema: SavePayload, value: input },
         result: TemplateViewSchema,
@@ -604,6 +605,7 @@ const use = Effect.fn("use")(
       {
         scope: { _tag: "Workspace", workspaceId },
         key: opts?.requestKey,
+        onClaim: opts?.onClaim,
         method: "Templates.use",
         payload: { schema: UsePayload, value: payload },
         result: ViewSnapshot,

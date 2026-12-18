@@ -5,8 +5,8 @@
  * process, and lookups are serialized, never fanned out in parallel. Nothing is persisted here.
  */
 
-import type { Locale, RegistryResult, Unavailable } from "@kvitbit/domain/contract";
-import { Invalid, TRADE_REGISTER_ENTRY } from "@kvitbit/domain/contract";
+import type { Locale, RegisterEntry, RegistryResult, Unavailable } from "@kvitbit/domain/contract";
+import { formatRegisterEntry, Invalid, parseRegisterEntry } from "@kvitbit/domain/contract";
 import { isValidIco } from "@kvitbit/domain/engines";
 import { CompanyRegistry, type RegistryRecord } from "@kvitbit/domain/ports";
 import * as Clock from "effect/Clock";
@@ -18,7 +18,6 @@ import * as Layer from "effect/Layer";
 import * as Predicate from "effect/Predicate";
 import * as Ref from "effect/Ref";
 import * as Semaphore from "effect/Semaphore";
-import * as Str from "effect/String";
 import { orUnavailable } from "../../shared/errors";
 
 /** Cache lifetime per IČO. */
@@ -42,12 +41,11 @@ export const validateIco: {
 
 export { TRADE_REGISTER_ENTRY } from "@kvitbit/domain/contract";
 
-const resolveRegisterEntry = (record: RegistryRecord, locale: Locale): string | null => {
-  if (record.registerEntry !== null && Str.trim(record.registerEntry) !== "") {
-    return record.registerEntry;
-  }
+const resolveRegisterEntry = (record: RegistryRecord): RegisterEntry | null => {
+  const parsed = parseRegisterEntry(record.registerEntry);
+  if (parsed !== null) return parsed;
   const isTradeRegister = record.tradeRegister ?? record.legalForm === "101";
-  return isTradeRegister ? TRADE_REGISTER_ENTRY[locale] : null;
+  return isTradeRegister ? { _tag: "TradeRegister" } : null;
 };
 
 const toRegistryResult = (ico: string, record: RegistryRecord, locale: Locale): RegistryResult => ({
@@ -56,7 +54,7 @@ const toRegistryResult = (ico: string, record: RegistryRecord, locale: Locale): 
   address: record.address,
   dic: record.dic,
   legalForm: record.legalForm,
-  registerEntry: resolveRegisterEntry(record, locale),
+  registerEntry: formatRegisterEntry(resolveRegisterEntry(record), locale),
   terminatedOn: record.terminatedOn,
 });
 

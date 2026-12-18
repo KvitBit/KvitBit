@@ -1,10 +1,15 @@
 /**
  * AES-256-GCM secret box over WebCrypto for BYO address book credentials (design §8).
- * Mirrors the core `SecretBox` port; the server binds this adapter to that port.
+ * Implements the shared `@kvitbit/domain/ports` `SecretBox` port directly.
  */
 
+import {
+  SecretBox,
+  type SecretBoxAad,
+  SecretBoxError,
+  SecretBoxKeyringError,
+} from "@kvitbit/domain/ports";
 import * as Arr from "effect/Array";
-import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Base64 from "effect/encoding/Base64";
 import * as Fn from "effect/Function";
@@ -15,36 +20,7 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 
-export class SecretBoxError extends Schema.TaggedError<
-  SecretBoxError,
-  { readonly brand: unique symbol }
->()("SecretBoxError", {
-  reason: Schema.Literals(["unknown_kid", "malformed", "auth_failed", "no_key"]),
-}) {}
-
-export class SecretBoxKeyringError extends Schema.TaggedError<
-  SecretBoxKeyringError,
-  { readonly brand: unique symbol }
->()("SecretBoxKeyringError", { message: Schema.String }) {}
-
-export interface SecretBoxAad {
-  readonly workspaceId: string;
-  readonly bookId: string;
-}
-
-export class SecretBox extends Context.Service<
-  SecretBox,
-  {
-    readonly seal: (
-      aad: SecretBoxAad,
-      plaintext: Redacted.Redacted,
-    ) => Effect.Effect<string, SecretBoxError>;
-    readonly open: (
-      aad: SecretBoxAad,
-      envelope: string,
-    ) => Effect.Effect<Redacted.Redacted, SecretBoxError>;
-  }
->()("@kvitbit/adapters/crypto/secretBox") {}
+export { SecretBox, type SecretBoxAad, SecretBoxError, SecretBoxKeyringError };
 
 export interface Keyring {
   readonly activeKid: string;

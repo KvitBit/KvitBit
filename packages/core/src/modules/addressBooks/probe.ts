@@ -77,9 +77,9 @@ const reach = Effect.fn("AddressBookProbe.reach")(function* (row: AddressBookHea
   if (Result.isSuccess(result)) return { _tag: "Success", source: "probe" } satisfies HealthEvent;
   const error = result.failure;
   switch (error._tag) {
-    case "RemoteUnavailable":
+    case "CarddavUnavailable":
       return failure(error.reason);
-    case "RemoteRefused":
+    case "CarddavRefused":
       return failure("refused");
     case "SecretBoxError":
       return failure("sealed_credentials");
@@ -285,5 +285,5 @@ export const refreshEvent = (error: RemoteUnavailable | RemoteRefused | null): H
     : {
         _tag: "Failure",
         source: "refresh",
-        reason: error._tag === "RemoteRefused" ? "refused" : error.reason,
+        reason: error._tag === "CarddavRefused" ? "refused" : error.reason,
       };

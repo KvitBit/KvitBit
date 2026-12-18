@@ -361,12 +361,12 @@ const appendChunk = Effect.fn("onChunk")(function* (
   }
 });
 
-const put = Effect.fn("BlobStorage.put")(function* (
+const put = Effect.fn("BlobStorage.put")(function* <E = never>(
   transport: Transport,
   uploadUrl: string,
   chunkSize: number,
   key: BlobKey,
-  body: Stream.Stream<Uint8Array>,
+  body: Stream.Stream<Uint8Array, E>,
   meta: Parameters<BlobStorage["Service"]["put"]>[2],
 ) {
   yield* checkKey(key);
@@ -438,15 +438,13 @@ const get = Effect.fn("BlobStorage.get")(function* (
     yield* drain(response);
     return Stream.empty;
   }
-  // The port's stream has no error channel: a connection lost or stalled mid-body is a
-  // defect.
   return response.stream.pipe(
+    Stream.mapError((cause) => BlobUnavailable.make({ cause })),
     Stream.timeoutOrElse({
       duration: idleTimeout,
       orElse: () =>
-        Stream.die(BlobUnavailable.make({ cause: { operation: "get", reason: "idle timeout" } })),
+        Stream.fail(BlobUnavailable.make({ cause: { operation: "get", reason: "idle timeout" } })),
     }),
-    Stream.orDie,
   );
 });
 
@@ -492,7 +490,13 @@ const make = (
 
     const transport = makeTransport(client, tokens, timeout, retries, backoff);
     return BlobStorage.of({
-      put: put.bind(undefined, transport, uploadUrl, chunkSize),
+      put: Effect.fnUntraced(function* <E = never>(
+        key: BlobKey,
+        body: Stream.Stream<Uint8Array, E>,
+        meta: Parameters<BlobStorage["Service"]["put"]>[2],
+      ) {
+        return yield* put(transport, uploadUrl, chunkSize, key, body, meta);
+      }),
       get: get.bind(undefined, transport, objectUrl, idleTimeout),
       delete: remove.bind(undefined, transport, objectUrl),
     });

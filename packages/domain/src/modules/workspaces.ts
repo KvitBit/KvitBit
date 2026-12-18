@@ -247,14 +247,14 @@ export class Workspaces extends Context.Service<
       caller: Caller,
     ) => Effect.Effect<ReadonlyArray<NumberingSeriesView>, Unavailable | Forbidden>;
 
-    readonly setBrandingImage: (
+    readonly setBrandingImage: <E = never>(
       caller: Caller,
       image: BrandingImage,
       file: {
         readonly contentType: string; // image/png or image/jpeg, at most 2 MB
-        readonly bytes: Stream.Stream<Uint8Array>;
+        readonly bytes: Stream.Stream<Uint8Array, E>;
       },
-    ) => Effect.Effect<ImageRef, Invalid | Unavailable | Forbidden>;
+    ) => Effect.Effect<ImageRef, Invalid | Unavailable | Forbidden | E>;
     readonly brandingImage: (
       caller: Caller,
       image: BrandingImage,

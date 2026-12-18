@@ -605,7 +605,7 @@ const makeMemoryNumbering = ({
 });
 
 const makeMemoryRequestLog = ({ read, write }: MemoryAccess): CoreStoreShape["requestLog"] => ({
-  claim: (scope, key, now) =>
+  claim: (scope, key, now, onClaim) =>
     write("requestLog.claim", (state, frame): Effect.Effect<Claim> => {
       if (frame.parent !== null) {
         return memoryDefect(
@@ -613,7 +613,11 @@ const makeMemoryRequestLog = ({ read, write }: MemoryAccess): CoreStoreShape["re
         );
       }
       return claimKey(state, logKey(scope, key), now);
-    }),
+    }).pipe(
+      Effect.tap((outcome) =>
+        onClaim === undefined ? Effect.void : onClaim(outcome._tag === "Existing"),
+      ),
+    ),
   lookup: (scope, key, now) =>
     read((state) => {
       const existing = state.requestLog.get(logKey(scope, key));

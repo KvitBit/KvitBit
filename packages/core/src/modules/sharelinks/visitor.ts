@@ -34,8 +34,8 @@ import { tokenVersion } from "./token";
 /** A view counts again once this long has passed since the visitor's last counted view. */
 export const VIEW_DEDUP_MILLIS = 60 * 60 * 1000;
 
-/** The token is not echoed (it would reach logs); every miss looks the same. */
-const unknownToken = NotFound.make({ entity: "ShareLink", id: "token" });
+/** The raw token is never echoed (it would reach logs); every miss carries the same hash id. */
+const unknownToken = (tokenHash: string) => NotFound.make({ entity: "ShareLink", id: tokenHash });
 
 /**
  * Rule R1a: authorizes `action` and checks the token's shape and key version before any
@@ -47,10 +47,11 @@ const visitorToken = Effect.fn("visitorToken")(function* (
 ) {
   const caller = yield* authorize(requestedBy, action);
   if (caller._tag !== "ShareLinkVisitor") return yield* Forbidden.make({ action });
+  const tokenHash = yield* sha256Hex(caller.token);
   if (tokenVersion(caller.token) !== (yield* ShareLinkKeys).version) {
-    return yield* unknownToken;
+    return yield* unknownToken(tokenHash);
   }
-  return { caller, tokenHash: yield* sha256Hex(caller.token) };
+  return { caller, tokenHash };
 });
 
 /** Inside a transaction: the caller's active link, row-locked; anything else is `NotFound`. */
@@ -62,16 +63,16 @@ const activeLink = Effect.fn("activeLink")(function* (tokenHash: string) {
     found.value.revokedAt !== null ||
     found.value.keyVersion !== keys.version
   ) {
-    return yield* unknownToken;
+    return yield* unknownToken(tokenHash);
   }
   return found.value;
 });
 
 /** The shared document; a document the link no longer reaches is the same `NotFound`. */
-const loadDocument = (link: ShareLink, language?: Locale) =>
+const loadDocument = (link: ShareLink, tokenHash: string, language?: Locale) =>
   Effect.flatMap(DocumentDeliveryReads, (reads) =>
     reads.load(link.workspaceId, link.documentId, language === undefined ? {} : { language }),
-  ).pipe(Effect.catchTag("NotFound", () => Effect.fail(unknownToken)));
+  ).pipe(Effect.catchTag("NotFound", () => Effect.fail(unknownToken(tokenHash))));
 
 const isIssuer = (caller: ShareLinkVisitorCaller, link: ShareLink) => {
   const user = caller.signedInUser;
@@ -180,7 +181,7 @@ export const open = Effect.fn("open")(function* (requestedBy: Caller) {
   return yield* (yield* CoreStore).transaction(
     Effect.gen(function* () {
       const link = yield* activeLink(tokenHash);
-      const document = yield* loadDocument(link);
+      const document = yield* loadDocument(link, tokenHash);
       const issuer = yield* isIssuer(caller, link);
       if (!issuer) yield* recordView(caller, link);
       return yield* sharedView(document, link, keys.pdfUrl(caller.token), issuer);
@@ -204,7 +205,7 @@ export const pdf = Effect.fn("pdf")(function* (
   const { document, link, issuer } = yield* store.transaction(
     Effect.gen(function* () {
       const active = yield* activeLink(tokenHash);
-      const loaded = yield* loadDocument(active, opts?.language);
+      const loaded = yield* loadDocument(active, tokenHash, opts?.language);
       return { document: loaded, link: active, issuer: yield* isIssuer(caller, active) };
     }),
   );
@@ -241,7 +242,7 @@ export const logo = Effect.fn("logo")(function* (caller: Caller) {
   const link = yield* (yield* CoreStore).transaction(activeLink(tokenHash));
   const found = yield* (yield* ShareWorkspaces).logo(link.workspaceId);
   if (Option.isNone(found)) {
-    return yield* NotFound.make({ entity: "ShareLink", id: "logo" });
+    return yield* NotFound.make({ entity: "BrandingImage", id: link.workspaceId });
   }
   return found.value;
 }, orUnavailable);

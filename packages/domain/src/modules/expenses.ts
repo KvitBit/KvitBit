@@ -113,15 +113,15 @@ export class Expenses extends Context.Service<
       id: ExpenseId,
       expectedRevision: number,
     ) => Effect.Effect<void, NotFound | Conflict | Unavailable | Forbidden>;
-    readonly attach: (
+    readonly attach: <E = never>(
       caller: Caller,
       id: ExpenseId,
       file: {
         readonly name: string;
         readonly contentType: string;
-        readonly bytes: Stream.Stream<Uint8Array>;
+        readonly bytes: Stream.Stream<Uint8Array, E>;
       },
-    ) => Effect.Effect<AttachmentView, NotFound | Invalid | Unavailable | Forbidden>;
+    ) => Effect.Effect<AttachmentView, NotFound | Invalid | Unavailable | Forbidden | E>;
     readonly detach: (
       caller: Caller,
       id: ExpenseId,

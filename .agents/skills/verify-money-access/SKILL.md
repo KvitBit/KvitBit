@@ -56,7 +56,7 @@ Access (oracle: 20-bit mask, bit 2i read and 2i + 1 write of area i):
 
 - Effect's `BigDecimal` is exact; the oracle compares with `BigDecimal.equals`, so scale (1.5 vs 1.50) is not checked.
 - Codes not in ISO 4217's list of non-2-decimal currencies use 2 decimals: a product fallback in `money.ts`, kept as is in the oracle.
-- `multiply` is not covered. `MoneyMath.round` is not the rounding the VAT engine and reports use: they call `roundAt` in `packages/core/src/engines/decimal.ts`, covered by the VAT engine check of the ADR-0005 streams (`verify-vat-numbering-math`), not here.
+- `multiply` is not covered. `MoneyMath.round` is not the rounding the VAT engine and reports use: they call `roundAt` in `packages/domain/src/engines/decimal.ts` (re-exported by `packages/core/src/engines/decimal.ts`), covered by the VAT engine check of the ADR-0005 streams (`verify-vat-numbering-math`), not here.
 - Mixed OAuth requests follow the `accessFromOAuthScopes` docblock reading of 6.3: `kvitbit:write` wins over everything; `kvitbit:read` plus per-area scopes is custom on top of the ten reads. Requests mixing per-area scopes of both halves with the presets are covered only through the closed-set round trip.
 - The canonical order "per area, read before write, areas in `SCOPE_AREAS` order" comes from `access.ts` and the area list at http-mcp-contracts.md:95; the spec does not otherwise fix an order.
 - Schema-backed calls cost 15-40 µs each, so `GrantedAccess` and `accessFromOAuthScopes` run on the closed sets and half-subsets, not all 2^20 raw lists. The role cap on grants (accountant read-only) is server code and not covered.

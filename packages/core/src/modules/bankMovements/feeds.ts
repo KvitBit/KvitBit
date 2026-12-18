@@ -333,7 +333,7 @@ export const rotateFeed = Effect.fn("BankMovements.rotateFeed")(
         }
         const found = yield* repo.findFeedByAccount(workspaceId, bankAccountId);
         if (Option.isNone(found)) {
-          return yield* NotFound.make({ entity: "BankMailFeed", id: bankAccountId });
+          return yield* NotFound.make({ entity: "BankAccount", id: bankAccountId });
         }
         const locked = yield* repo.lockFeed(workspaceId, found.value.id);
         const nextEpoch = locked.tokenEpoch + 1;

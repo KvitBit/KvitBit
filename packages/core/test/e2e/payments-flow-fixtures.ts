@@ -204,7 +204,7 @@ export const expenseInput = (supplier: ContactId) => ({
 
 export const expenseFields = (view: ExpenseView) => decodeView(view);
 
-export const bodyText = (bytes: Stream.Stream<Uint8Array>) =>
+export const bodyText = <E>(bytes: Stream.Stream<Uint8Array, E>) =>
   bytes.pipe(
     Stream.runCollect,
     Effect.map((chunks) =>

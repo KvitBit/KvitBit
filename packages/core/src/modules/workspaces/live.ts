@@ -50,6 +50,7 @@ import {
   NotFound,
   NumberingSeriesId as NumberingSeriesIdSchema,
   NumberingSeriesView,
+  PdfTemplate,
   Role as RoleSchema,
   Scope,
   ThemeSource,
@@ -234,9 +235,23 @@ const memberCaller = (input: {
 /** Material Theme Builder JSON is at most 64 KB encoded (domain theme.ts). */
 const THEME_JSON_MAX_BYTES = 64 * 1024;
 
+/** Raw settings patch before branding domain validation; branding issues keep specific codes. */
+const RawSettingsPatchFields = Schema.Struct({
+  ...SettingsPatchFields.fields,
+  branding: Schema.optional(
+    Schema.Struct({
+      pdfTemplate: Schema.optional(PdfTemplate),
+      accentColor: Schema.optional(Schema.String),
+      footerText: Schema.String.pipe(Schema.NullOr, Schema.optional),
+      theme: Schema.Unknown.pipe(Schema.NullOr, Schema.optional),
+    }),
+  ),
+});
+type RawSettingsPatch = typeof RawSettingsPatchFields.Type;
+
 /** The issue a theme source raises, or null when it is acceptable (contrast is apps/server's). */
 const themeIssueOf = (
-  theme: NonNullable<SettingsPatch["branding"]>["theme"],
+  theme: NonNullable<RawSettingsPatch["branding"]>["theme"],
 ): Issue["code"] | null => {
   if (theme === undefined || theme === null) return null;
   if (Predicate.hasProperty(theme, "_tag") && theme._tag === "Seed") {
@@ -282,12 +297,13 @@ const mergeBranding = (
   patch: SettingsPatch["branding"] | BrandingPatch | undefined,
 ): Branding => {
   if (patch === undefined) return current;
-  const merged = { ...current };
-  if (patch.pdfTemplate !== undefined) merged.pdfTemplate = patch.pdfTemplate;
-  if (patch.accentColor !== undefined) merged.accentColor = Hex.make(patch.accentColor);
-  if (patch.footerText !== undefined) merged.footerText = patch.footerText;
-  if (patch.theme === null || Schema.is(ThemeSource)(patch.theme)) merged.theme = patch.theme;
-  return merged;
+  return {
+    ...current,
+    pdfTemplate: patch.pdfTemplate ?? current.pdfTemplate,
+    accentColor: patch.accentColor ?? current.accentColor,
+    footerText: patch.footerText === undefined ? current.footerText : patch.footerText,
+    theme: patch.theme === undefined ? current.theme : patch.theme,
+  };
 };
 
 // The service ---------------------------------------------------------------------------------
@@ -783,6 +799,7 @@ const create = Effect.fnUntraced(function* (
   const idempotency = {
     scope: { _tag: "User", userId: caller.userId } as const,
     key: opts?.requestKey,
+    onClaim: opts?.onClaim,
     method: "Workspaces.create",
     // The decoded fields: the slug is a plain string here, so an invalid slug reaches
     // the slug rule below instead of failing the fingerprint encoding.
@@ -1139,7 +1156,7 @@ const updateIssuingEntity = Effect.fnUntraced(function* (
 const settingsIdentity = Effect.fnUntraced(function* (
   services: Pick<WorkspaceServices, "repo">,
   row: WorkspaceRow,
-  fields: SettingsPatch,
+  fields: RawSettingsPatch,
   now: string,
 ) {
   const issues: Array<Issue> = [];
@@ -1201,7 +1218,7 @@ const mergeWorkspaceDefaults = (
 
 const mergeReminderPolicy = (
   row: WorkspaceRow,
-  fields: SettingsPatch,
+  fields: RawSettingsPatch,
 ): WorkspaceRow["reminders"] => {
   const offsets = fields.reminderPolicy?.offsetsDays;
   return {
@@ -1303,7 +1320,7 @@ const auditSettings = (
 const prepareSettings = Effect.fnUntraced(function* (
   services: Pick<WorkspaceServices, "repo" | "series">,
   row: WorkspaceRow,
-  fields: SettingsPatch,
+  fields: RawSettingsPatch,
   now: string,
   date: IsoDate,
 ) {
@@ -1319,15 +1336,16 @@ const prepareSettings = Effect.fnUntraced(function* (
   const offsetsIssue = reminderOffsetsIssue(fields.reminderPolicy?.offsetsDays);
   if (offsetsIssue !== null) issues.push(offsetsIssue);
   yield* failIssues(issues);
+  const validated = yield* decodeInput(SettingsPatchFields, fields);
 
   const next: WorkspaceRow = {
     ...row,
     name: name ?? row.name,
-    slug: fields.slug === undefined ? row.slug : WorkspaceSlug.make(fields.slug),
+    slug: validated.slug === undefined ? row.slug : WorkspaceSlug.make(validated.slug),
     defaults: mergeWorkspaceDefaults(row, defaults),
-    reminders: mergeReminderPolicy(row, fields),
-    emailTexts: mergeEmailTexts(fields.emailTexts)(row.emailTexts),
-    branding: mergeBranding(row.branding, fields.branding),
+    reminders: mergeReminderPolicy(row, validated),
+    emailTexts: mergeEmailTexts(validated.emailTexts)(row.emailTexts),
+    branding: mergeBranding(row.branding, validated.branding),
   };
   return { next, slugChanged, seriesViews, promote: preferred.promote };
 });
@@ -1340,7 +1358,7 @@ const updateSettings = Effect.fnUntraced(function* (
     caller,
     "workspace.settings",
   );
-  const fields = yield* decodeInput(SettingsPatchFields, patch);
+  const fields = yield* decodeInput(RawSettingsPatchFields, patch);
   return yield* services.store.transaction(
     Effect.gen(function* () {
       const row = yield* lockForSettings(services, workspaceCaller, workspaceId, expectedRevision);
@@ -1577,6 +1595,7 @@ const saveBankAccount = Effect.fnUntraced(function* (
       // C6: replacing an existing account is idempotent by state and applies to the
       // current state; only a create (no id) is replayed from the request log.
       key: fields.id === undefined ? opts?.requestKey : undefined,
+      onClaim: fields.id === undefined ? opts?.onClaim : undefined,
       method: "Workspaces.saveBankAccount",
       payload: { schema: BankAccountFields, value: fields },
       result: BankAccountViewFields,
@@ -1698,6 +1717,7 @@ const configureSeries = Effect.fnUntraced(function* (
       scope: { _tag: "Workspace", workspaceId },
       // C6: as saveBankAccount, only a create (no id) uses the request log.
       key: input.id === undefined ? opts?.requestKey : undefined,
+      onClaim: input.id === undefined ? opts?.onClaim : undefined,
       method: "Workspaces.configureSeries",
       payload: { schema: SeriesInputSchema, value: input },
       result: NumberingSeriesView,
@@ -1739,9 +1759,9 @@ const copyBrandingBytes = (parts: ReadonlyArray<Uint8Array>, length: number) => 
   return out;
 };
 
-const readBrandingBytes = Effect.fnUntraced(function* (
+const readBrandingBytes = Effect.fnUntraced(function* <E = never>(
   contentType: (typeof BRANDING_IMAGE_TYPES)[number],
-  stream: Parameters<WorkspacesImpl["setBrandingImage"]>[2]["bytes"],
+  stream: Stream.Stream<Uint8Array, E>,
 ) {
   // Checked while streaming (W7): the size cap aborts early and the signature is checked
   // as soon as its signature's bytes have arrived (PNG 8, JPEG 3), before any further
@@ -1775,9 +1795,11 @@ const readBrandingBytes = Effect.fnUntraced(function* (
   return bytes;
 });
 
-const setBrandingImage = Effect.fnUntraced(function* (
+const setBrandingImage = Effect.fnUntraced(function* <E = never>(
   services: Pick<WorkspaceServices, "repo" | "blobs" | "store">,
-  ...[caller, image, file]: Parameters<WorkspacesImpl["setBrandingImage"]>
+  caller: Caller,
+  image: BrandingImage,
+  file: { readonly contentType: string; readonly bytes: Stream.Stream<Uint8Array, E> },
 ) {
   const { caller: workspaceCaller, workspaceId } = yield* authorizeInWorkspace(
     caller,
@@ -1848,6 +1870,8 @@ const brandingImage = Effect.fnUntraced(function* (
   const download: FileDownload = {
     filename: `${image}.${ref.contentType === "image/png" ? "png" : "jpg"}`,
     contentType: ref.contentType,
+    sha256: ref.sha256,
+    sizeBytes: ref.bytes,
     bytes,
   };
   return download;
@@ -2043,6 +2067,7 @@ const invite = Effect.fnUntraced(function* (
     {
       scope: { _tag: "Workspace", workspaceId },
       key: opts?.requestKey,
+      onClaim: opts?.onClaim,
       method: "Workspaces.invite",
       payload: { schema: InvitePayload, value: { email: address, role } },
       result: InvitationViewSchema,
@@ -2416,7 +2441,7 @@ export const makeWorkspaces = Effect.gen(function* () {
   const buildContext = yield* Effect.context<CoreStore | IdGenerator>();
   const context = Context.pick(CoreStore, IdGenerator)(buildContext);
 
-  const bind = bindWorkspaceOperation({
+  const services: WorkspaceServices = {
     repo,
     series,
     directory,
@@ -2430,7 +2455,8 @@ export const makeWorkspaces = Effect.gen(function* () {
     alerts,
     store,
     context,
-  });
+  };
+  const bind = bindWorkspaceOperation(services);
   const impl: WorkspacesImpl = {
     create: bind(create),
     listMine: bind(listMine),
@@ -2445,7 +2471,11 @@ export const makeWorkspaces = Effect.gen(function* () {
     removeBankAccount: bind(removeBankAccount),
     configureSeries: bind(configureSeries),
     listSeries: bind(listSeries),
-    setBrandingImage: bind(setBrandingImage),
+    setBrandingImage: (caller, image, file) =>
+      setBrandingImage(services, caller, image, file).pipe(
+        Effect.provideContext(services.context),
+        orUnavailable,
+      ),
     brandingImage: bind(brandingImage),
     removeBrandingImage: bind(removeBrandingImage),
     previewBranding: bind(previewBranding),

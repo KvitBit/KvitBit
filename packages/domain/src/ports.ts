@@ -8,13 +8,15 @@
  */
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
+import type * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import type * as Stream from "effect/Stream";
 import type { CnbFixing } from "./engines/fx";
-import type { BankMailFeedId, BankMailToken } from "./ids";
-import type { IsoDate } from "./vocabulary";
+import type { BankMailFeedId, BankMailToken, WorkspaceId } from "./ids";
+import type { AddressBookKind, IsoDate } from "./vocabulary";
 
 export type { CnbFixing } from "./engines/fx";
+export { AddressBookHealth, AddressBookKind, ContactsBackend } from "./vocabulary";
 
 // CompanyRegistry ---------------------------------------------------------------------------
 
@@ -76,7 +78,7 @@ export class ExchangeRates extends Context.Service<
 export interface OutboundEmail {
   readonly to: ReadonlyArray<string>;
   readonly cc?: ReadonlyArray<string>;
-  readonly replyTo: string;
+  readonly replyTo: string | null;
   readonly subject: string;
   readonly html: string;
   readonly text: string;
@@ -107,9 +109,8 @@ export class EmailOutcomeUnknown extends Schema.TaggedError<
   EmailOutcomeUnknown,
   { readonly brand: unique symbol }
 >()("EmailOutcomeUnknown", {
-  cause: Schema.optional(Schema.Defect()),
-  /** Provider that may already hold the message, persisted on `deliveries.attempted_provider` (L-12). */
   provider: Schema.optional(Schema.String),
+  cause: Schema.optional(Schema.Defect()),
 }) {}
 
 /** Transactional email. The idempotency key is the delivery id. */
@@ -120,8 +121,8 @@ export class EmailSender extends Context.Service<
       message: OutboundEmail,
       opts: {
         readonly idempotencyKey: string;
-        /** Persisted provider pin from an earlier ambiguous attempt (L-12). */
-        readonly pinnedProvider?: string | undefined;
+        /** Durable provider pin persisted on the outbox row after an uncertain attempt. */
+        readonly pinnedProvider?: string | null | undefined;
       },
     ) => Effect.Effect<
       { readonly provider: string; readonly providerMessageId: string },
@@ -297,20 +298,151 @@ export class BlobUnavailable extends Schema.TaggedError<
 export class BlobStorage extends Context.Service<
   BlobStorage,
   {
-    readonly put: (
+    readonly put: <E = never>(
       key: BlobKey,
-      body: Stream.Stream<Uint8Array>,
+      body: Stream.Stream<Uint8Array, E>,
       meta: { readonly contentType: string; readonly maxBytes: number },
     ) => Effect.Effect<
       { readonly key: BlobKey; readonly bytes: number; readonly sha256: string },
-      BlobTooLarge | BlobUnavailable
+      BlobTooLarge | BlobUnavailable | E
     >;
     readonly get: (
       key: BlobKey,
-    ) => Effect.Effect<Stream.Stream<Uint8Array>, BlobMissing | BlobUnavailable>;
+    ) => Effect.Effect<Stream.Stream<Uint8Array, BlobUnavailable>, BlobMissing | BlobUnavailable>;
     readonly delete: (key: BlobKey) => Effect.Effect<void, BlobUnavailable>; // idempotent
   }
 >()("@kvitbit/domain/ports/BlobStorage") {}
+
+// RemoteAddressBook & SecretBox (BYO CardDAV / vCard) ---------------------------------------
+
+export type BookKind = AddressBookKind;
+
+/** Where and how to reach one remote book. Credentials stay `Redacted` while in scope. */
+export interface BookConnection {
+  readonly kind: BookKind;
+  /** https URL of the CardDAV collection or the `.vcf` file. */
+  readonly url: string;
+  readonly basic: { readonly username: string; readonly password: Redacted.Redacted } | null;
+  /** 5 s interactive, 30 s in workflows (carddav-design §4). */
+  readonly timeout: "interactive" | "workflow";
+}
+export type RemoteBookConnection = BookConnection;
+
+/** The particulars one remote card carries, decoded by the vCard codec. */
+export interface RemoteCardData {
+  readonly uid: string;
+  /** True when the card had no UID and `uid` is `sha256(FN|first EMAIL|ORG)`. */
+  readonly uidSynthetic: boolean;
+  readonly href: string;
+  readonly etag: string | null;
+  readonly fn: string;
+  readonly org: string | null;
+  readonly emails: readonly string[];
+  readonly phone: string | null;
+  readonly note: string | null;
+  readonly address: {
+    readonly street: string | null;
+    readonly city: string | null;
+    readonly postalCode: string | null;
+    readonly country: string | null;
+  } | null;
+  /** `X-KVITBIT-ICO` / `X-KVITBIT-DIC` when present. */
+  readonly ico: string | null;
+  readonly dic: string | null;
+}
+export type RemoteCard = RemoteCardData;
+
+/** Result of a conditional fetch of one card or a `.vcf` file. */
+export type CardFetchResult =
+  | { readonly _tag: "Fresh"; readonly card: RemoteCardData }
+  | { readonly _tag: "NotModified" }
+  /** Confirmed 404/410: not a server failure (carddav-design §2, §5). */
+  | { readonly _tag: "Missing" };
+export type CardFetch = CardFetchResult;
+
+export const UnavailableReason = Schema.Literals([
+  "timeout",
+  "network",
+  "tls",
+  "server",
+  "credentials",
+  "too_large",
+  "malformed",
+]);
+export type UnavailableReason = typeof UnavailableReason.Type;
+
+/** A transient failure: timeout, DNS, TLS, connection, 5xx, 401/403 (carddav-design §5). */
+export class CarddavUnavailable extends Schema.TaggedError<
+  CarddavUnavailable,
+  { readonly brand: unique symbol }
+>()("CarddavUnavailable", {
+  reason: UnavailableReason,
+  detail: Schema.String,
+}) {}
+
+/** The URL failed the egress guard (scheme, port, denied address, APP_ORIGIN, *.run.app). */
+export class CarddavRefused extends Schema.TaggedError<
+  CarddavRefused,
+  { readonly brand: unique symbol }
+>()("CarddavRefused", {
+  detail: Schema.String,
+}) {}
+
+export type CarddavError = CarddavUnavailable | CarddavRefused;
+
+/** Read-only client for one remote book. Implemented in `@kvitbit/adapters/carddav`. */
+export class RemoteAddressBook extends Context.Service<
+  RemoteAddressBook,
+  {
+    /** Cheap reachability check (PROPFIND Depth 0 or HEAD) driving the health state machine. */
+    readonly probe: (book: BookConnection) => Effect.Effect<void, CarddavError>;
+    /** Every card of the book, served from the byte-capped per-instance ETag index. */
+    readonly list: (
+      workspaceId: WorkspaceId,
+      bookId: string,
+      book: BookConnection,
+    ) => Effect.Effect<readonly RemoteCardData[], CarddavError>;
+    /** Conditional GET of one card (`If-None-Match: etag`); for `vcf_url`, `href` is the file URL and the card is picked by `uid`. */
+    readonly fetchCard: (
+      book: BookConnection,
+      ref: { readonly href: string; readonly uid: string; readonly etag: string | null },
+    ) => Effect.Effect<CardFetchResult, CarddavError>;
+  }
+>()("@kvitbit/domain/ports/RemoteAddressBook") {}
+
+export interface SecretBoxAad {
+  readonly workspaceId: string;
+  readonly bookId: string;
+}
+
+export class SecretBoxError extends Schema.TaggedError<
+  SecretBoxError,
+  { readonly brand: unique symbol }
+>()("SecretBoxError", {
+  reason: Schema.Literals(["unknown_kid", "malformed", "auth_failed", "no_key"]),
+}) {}
+
+export class SecretBoxKeyringError extends Schema.TaggedError<
+  SecretBoxKeyringError,
+  { readonly brand: unique symbol }
+>()("SecretBoxKeyringError", {
+  message: Schema.String,
+}) {}
+
+/** AES-256-GCM envelope `{v, kid, iv, ct}` with AAD `workspaceId|bookId` (carddav-design §8). */
+export class SecretBox extends Context.Service<
+  SecretBox,
+  {
+    readonly seal: (
+      aad: SecretBoxAad,
+      plaintext: Redacted.Redacted,
+    ) => Effect.Effect<string, SecretBoxError>;
+    readonly open: (
+      aad: SecretBoxAad,
+      envelope: string,
+    ) => Effect.Effect<Redacted.Redacted, SecretBoxError>;
+  }
+>()("@kvitbit/domain/ports/SecretBox") {}
 
 // RequestOutcome ----------------------------------------------------------------------------
 

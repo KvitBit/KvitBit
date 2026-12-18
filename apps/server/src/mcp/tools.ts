@@ -60,10 +60,11 @@ import {
   Payments,
   PriceList,
   Reports,
-  type RequestKey,
+  type RequestOptions,
   TemplateInput,
   Templates,
   type TemplateView,
+  Unavailable,
   Workspaces,
 } from "@kvitbit/domain/contract";
 import { RequestOutcome } from "@kvitbit/domain/ports";
@@ -362,7 +363,7 @@ const requireActions = (
     }
   });
 
-const collectAllBytes = (stream: Stream.Stream<Uint8Array>): Effect.Effect<Uint8Array> =>
+const collectAllBytes = <E>(stream: Stream.Stream<Uint8Array, E>): Effect.Effect<Uint8Array, E> =>
   stream.pipe(
     Stream.runCollect,
     Effect.map((chunks) => {
@@ -409,7 +410,7 @@ const toolConfirmations = (
     confirm: <A, R>(
       token: ConfirmationToken | undefined,
       subject: ConfirmationSubject | undefined,
-      execute: (requestKey: RequestKey) => Effect.Effect<A, CoreError, R>,
+      execute: (options: RequestOptions) => Effect.Effect<A, CoreError, R>,
     ) =>
       token === undefined
         ? Effect.fail(confirmationRequiredError())
@@ -482,7 +483,9 @@ const getDocumentPdf = Effect.fnUntraced(function* ({
     ...(args.template !== undefined ? { template: args.template } : undefined),
     ...(args.language !== undefined ? { language: args.language } : undefined),
   });
-  const bytes = yield* collectAllBytes(download.bytes);
+  const bytes = yield* collectAllBytes(download.bytes).pipe(
+    Effect.catchTag("BlobUnavailable", () => Unavailable.make({ dependency: "blob_storage" })),
+  );
   const uri = documentPdfUri(args.documentId);
   const signedLink = yield* mintPdfDownloadLink(config, caller, grant, {
     documentId: args.documentId,
@@ -864,7 +867,7 @@ const createFromTemplate = Effect.fnUntraced(function* (request: ToolRequest) {
   const document = yield* confirm(
     args.confirmationToken,
     { table: "templates", id: args.templateId },
-    (requestKey) =>
+    (requestOptions) =>
       templates.use(
         caller,
         args.templateId,
@@ -872,7 +875,7 @@ const createFromTemplate = Effect.fnUntraced(function* (request: ToolRequest) {
           as: "issued",
           ...(args.patch !== undefined ? { patch: args.patch } : undefined),
         },
-        { requestKey },
+        requestOptions,
       ),
   );
   return yield* confirmedDocument(
@@ -937,14 +940,14 @@ const issueDocument = Effect.fnUntraced(function* (request: ToolRequest) {
   const documents = yield* Documents;
   if (step === "preview") return yield* previewIssue(request, documents, args);
 
-  const document = yield* confirm(args.confirmationToken, undefined, (requestKey) =>
+  const document = yield* confirm(args.confirmationToken, undefined, (requestOptions) =>
     documents.issue(
       caller,
       "draft" in args.from
         ? { draft: args.from.draft, expectedRevision: args.from.revision }
         : { input: args.from.input },
       {
-        requestKey,
+        ...requestOptions,
         ...(args.send !== undefined ? { send: args.send } : undefined),
       },
     ),
@@ -1003,7 +1006,7 @@ const sendDocument = Effect.fnUntraced(function* (request: ToolRequest) {
   const delivery = yield* confirm(
     args.confirmationToken,
     { table: "documents", id: args.documentId },
-    (requestKey) => documents.send(caller, args.documentId, sendOptions, { requestKey }),
+    (requestOptions) => documents.send(caller, args.documentId, sendOptions, requestOptions),
   );
   return yield* okResult("send_document", `Queued email delivery ${delivery.deliveryId}.`, {
     _tag: "Confirmed",
@@ -1030,7 +1033,7 @@ const sendReminder = Effect.fnUntraced(function* (request: ToolRequest) {
   const delivery = yield* confirm(
     args.confirmationToken,
     { table: "documents", id: args.documentId },
-    (requestKey) => documents.send(caller, args.documentId, sendOptions, { requestKey }),
+    (requestOptions) => documents.send(caller, args.documentId, sendOptions, requestOptions),
   );
   return yield* okResult("send_reminder", `Queued payment reminder ${delivery.deliveryId}.`, {
     _tag: "Confirmed",
@@ -1070,7 +1073,7 @@ const createFinalInvoice = Effect.fnUntraced(function* ({
   const document = yield* confirm(
     args.confirmationToken,
     { table: "documents", id: args.proformaId },
-    (requestKey) => documents.issueFinalInvoice(caller, args.proformaId, input, { requestKey }),
+    (requestOptions) => documents.issueFinalInvoice(caller, args.proformaId, input, requestOptions),
   );
   return yield* confirmedDocument(
     "create_final_invoice",
@@ -1115,7 +1118,7 @@ const createCreditNote = Effect.fnUntraced(function* ({
   const document = yield* confirm(
     args.confirmationToken,
     { table: "documents", id: args.documentId },
-    (requestKey) => documents.correct(caller, args.documentId, correctionInput, { requestKey }),
+    (requestOptions) => documents.correct(caller, args.documentId, correctionInput, requestOptions),
   );
   return yield* confirmedDocument(
     "create_credit_note",

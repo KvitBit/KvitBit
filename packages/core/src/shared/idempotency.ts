@@ -7,7 +7,7 @@
  *     payload: { schema: DocumentInput, value: input }, result: DocumentView }, body)
  */
 
-import type { RequestKey } from "@kvitbit/domain/contract";
+import type { RequestKey, Unavailable } from "@kvitbit/domain/contract";
 import { Conflict } from "@kvitbit/domain/contract";
 import { RequestOutcome } from "@kvitbit/domain/ports";
 import * as Clock from "effect/Clock";
@@ -16,8 +16,8 @@ import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import type { RequestScope, StoreUnavailable } from "../store/CoreStore";
-import { CoreStore } from "../store/CoreStore";
+import type { RequestScope } from "../store/CoreStore";
+import { CoreStore, StoreUnavailable } from "../store/CoreStore";
 import { canonicalJson } from "./canonicalJson";
 import { sha256Hex } from "./hash";
 
@@ -28,6 +28,8 @@ export interface IdempotencyOptions<A, P> {
   readonly scope: RequestScope;
   /** Absent: the body runs in a plain transaction with no replay protection. */
   readonly key: RequestKey | undefined;
+  /** Optional hook executed inside the transaction immediately after claiming `key`. */
+  readonly onClaim?: ((replayed: boolean) => Effect.Effect<void, Unavailable>) | undefined;
   /** Stable method name, e.g. `"Documents.createDraft"`; a different method is a mismatch. */
   readonly method: string;
   /** The request payload and its schema; its canonical JSON encoding is fingerprinted. */
@@ -122,7 +124,13 @@ export const withIdempotency: {
       Effect.gen(function* () {
         const now = yield* Clock.currentTimeMillis;
         const nowIso = DateTime.formatIso(DateTime.makeUnsafe(now));
-        const claim = yield* store.requestLog.claim(options.scope, key, nowIso);
+        const hook = options.onClaim;
+        const onClaim =
+          hook === undefined
+            ? undefined
+            : (replayed: boolean): Effect.Effect<void, StoreUnavailable> =>
+                hook(replayed).pipe(Effect.mapError((cause) => StoreUnavailable.make({ cause })));
+        const claim = yield* store.requestLog.claim(options.scope, key, nowIso, onClaim);
         if (claim._tag === "Existing") {
           return yield* decodeReplayEntry(claim.entry, {
             method: options.method,

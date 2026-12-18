@@ -742,9 +742,9 @@ describe("verify-deploy-config: apps/server runtime contract", () => {
           expect(challenge?._tag, `BotProtectionLive ${env} ${mode} ${keyCase}`).toBe(
             !testChallenge ? undefined : expected.ok ? "Success" : "Failure",
           );
-          expect(
-            challenge?._tag === "Success" ? challenge.success.parameters.algorithm : undefined,
-          ).toBe(expected.expectedMode === "none" ? "NONE" : undefined);
+          expect(challenge?._tag === "Success" ? challenge.success._tag : undefined).toBe(
+            expected.expectedMode === "none" ? "None" : undefined,
+          );
         }
       }
     }
@@ -3316,7 +3316,7 @@ describe("verify-deploy-config: bank mail configuration", () => {
           if (secretFlag === "invalid_bool") {
             expectedField = "KVITBIT_ENABLE_BANK_MAIL_WEBHOOK_SECRET";
           } else if (hasDomain || secretEnabled) {
-            if (!hasDomain || !domainValid) expectedField = "KVITBIT_BANK_MAIL_DOMAIN";
+            if (!(hasDomain && domainValid)) expectedField = "KVITBIT_BANK_MAIL_DOMAIN";
             else if (!secretEnabled) expectedField = "KVITBIT_ENABLE_BANK_MAIL_WEBHOOK_SECRET";
           }
 

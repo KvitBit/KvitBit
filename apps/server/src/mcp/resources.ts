@@ -27,6 +27,7 @@ import {
   PriceListItemView,
   Templates,
   TemplateView,
+  Unavailable,
   Workspaces,
   WorkspaceView,
 } from "@kvitbit/domain/contract";
@@ -145,8 +146,8 @@ const decodeId = <A>(schema: Schema.Codec<A, string>, raw: string, label: string
     Effect.mapError(() => ResourceInvalidParams.make({ message: `Invalid ${label}: ${raw}` })),
   );
 
-const collectBoundedBytes = Effect.fn("collectMcpResourceBytes")(function* (
-  stream: Stream.Stream<Uint8Array>,
+const collectBoundedBytes = Effect.fn("collectMcpResourceBytes")(function* <E>(
+  stream: Stream.Stream<Uint8Array, E>,
   maxBytes: number,
 ) {
   const chunks = yield* Stream.runCollect(stream);
@@ -241,7 +242,9 @@ const readDocumentPdfResource = Effect.fnUntraced(function* (
     ...(template !== undefined ? { template } : undefined),
     ...(language !== undefined ? { language } : undefined),
   });
-  const bytes = yield* collectBoundedBytes(download.bytes, MCP_RESOURCE_BLOB_MAX_BYTES);
+  const bytes = yield* collectBoundedBytes(download.bytes, MCP_RESOURCE_BLOB_MAX_BYTES).pipe(
+    Effect.catchTag("BlobUnavailable", () => Unavailable.make({ dependency: "blob_storage" })),
+  );
   return [
     {
       uri,
@@ -285,7 +288,9 @@ const readExpenseAttachmentResource = Effect.fnUntraced(function* (
   const attachmentId = yield* decodeId(AttachmentId, attachment, "attachmentId");
   const expenses = yield* Expenses;
   const download = yield* expenses.attachment(caller, expenseId, attachmentId);
-  const bytes = yield* collectBoundedBytes(download.bytes, MCP_RESOURCE_BLOB_MAX_BYTES);
+  const bytes = yield* collectBoundedBytes(download.bytes, MCP_RESOURCE_BLOB_MAX_BYTES).pipe(
+    Effect.catchTag("BlobUnavailable", () => Unavailable.make({ dependency: "blob_storage" })),
+  );
   return [
     {
       uri,

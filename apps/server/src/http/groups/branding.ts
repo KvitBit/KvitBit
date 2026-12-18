@@ -21,16 +21,6 @@ import * as Stream from "effect/Stream";
 import { downloadResponse, withRevision } from "../conventions";
 import { multipartFailureKind } from "./records/multipart";
 
-/** Sentinel defect used to abort core's `Stream.runForEach` cleanly when a multipart part fails mid-stream. */
-class MultipartStreamDefect {
-  readonly _tag = "MultipartStreamDefect";
-  readonly error: Multipart.MultipartError;
-
-  constructor(error: Multipart.MultipartError) {
-    this.error = error;
-  }
-}
-
 const mapMultipartError = (
   error: Multipart.MultipartError,
 ): Invalid | PayloadTooLarge | Unavailable => {
@@ -106,18 +96,10 @@ const putImageHandler = (workspaces: Workspaces["Service"]) =>
               issues: [{ path: ["file"], code: "request.malformed" }],
             });
           }
-          const bytes = part.content.pipe(
-            Stream.catch((err) => Stream.die(new MultipartStreamDefect(err))),
-          );
-          uploaded = yield* workspaces
-            .setBrandingImage(caller, params.image, { contentType: part.contentType, bytes })
-            .pipe(
-              Effect.catchDefect((defect) =>
-                defect instanceof MultipartStreamDefect
-                  ? defect.error.pipe(mapMultipartError, Effect.fail)
-                  : Effect.die(defect),
-              ),
-            );
+          uploaded = yield* workspaces.setBrandingImage(caller, params.image, {
+            contentType: part.contentType,
+            bytes: part.content,
+          });
         }),
       ).pipe(
         Effect.catchTag("MultipartError", (error) => error.pipe(mapMultipartError, Effect.fail)),
@@ -156,12 +138,10 @@ export const BrandingGroupLive = HttpApiBuilder.group(
         Effect.fnUntraced(function* ({ params }) {
           const caller = yield* RequestCaller;
           const file = yield* workspaces.brandingImage(caller, params.image);
-          const view = yield* workspaces.current(caller);
-          const ref = view.branding[params.image];
           return downloadResponse({
-            etag: ref === null ? undefined : `"${ref.sha256}"`,
+            etag: file.sha256 === undefined ? undefined : `"${file.sha256}"`,
             cacheControl: "private, max-age=300",
-          })(ref === null ? file : { ...file, sizeBytes: ref.bytes });
+          })(file);
         }),
       )
       .handle("removeImage", ({ params }) =>

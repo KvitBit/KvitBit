@@ -405,6 +405,7 @@ export const record = Effect.fn("record")(
       {
         scope: { _tag: "Workspace", workspaceId },
         key: opts?.requestKey,
+        onClaim: opts?.onClaim,
         method: "Payments.record",
         payload: { schema: RecordPaymentInputSchema, value: input },
         result: RecordResultCodec,

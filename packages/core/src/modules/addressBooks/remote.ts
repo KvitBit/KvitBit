@@ -67,7 +67,7 @@ export const connectionOf = Effect.fn("AddressBooks.connectionOf")(function* (
 
 /** A refused URL is the caller's input; anything else is a transient remote failure. */
 export const remoteFailure = (error: RemoteUnavailable | RemoteRefused): Invalid | Unavailable =>
-  error._tag === "RemoteRefused"
+  error._tag === "CarddavRefused"
     ? Invalid.make({
         issues: [{ path: ["url"], code: "request.malformed", params: { reason: "url_refused" } }],
       })
