@@ -69,74 +69,162 @@ jobs:
       contents: read
     outputs:
       should_deploy: ${{ steps.check.outputs.should_deploy }}
+      stage_mobile_ota: ${{ steps.check.outputs.stage_mobile_ota }}
+      target_js_api_version: ${{ steps.check.outputs.target_js_api_version }}
     steps:
       - name: Checkout main for commit diff
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' || (github.ref == 'refs/heads/main' && !inputs.rollback && !inputs.adopt_active && !inputs.dry_run && !inputs.bootstrap_foundation && !inputs.bootstrap_feedback_secret && !inputs.bootstrap_altcha_secret && !inputs.bootstrap_resend_secret && !inputs.bootstrap_turbo_cache_secret && !inputs.bootstrap_mobile_signing_key_secret)
         uses: actions/checkout@v7
         with:
-          fetch-depth: 0
+          fetch-depth: ${{ github.event_name == 'push' && '0' || '1' }}
           persist-credentials: false
       - name: Decide whether main has undeployed changes
         id: check
         env:
           GH_TOKEN: ${{ github.token }}
+          APP_ORIGIN: ${{ vars.APP_ORIGIN || 'https://kvitbit.com' }}
+          IS_NORMAL_DEPLOY: ${{ github.ref == 'refs/heads/main' && !inputs.rollback && !inputs.adopt_active && !inputs.dry_run && !inputs.bootstrap_foundation && !inputs.bootstrap_feedback_secret && !inputs.bootstrap_altcha_secret && !inputs.bootstrap_resend_secret && !inputs.bootstrap_turbo_cache_secret && !inputs.bootstrap_mobile_signing_key_secret }}
         run: |
           set -euo pipefail
-          if [ "$GITHUB_EVENT_NAME" != "push" ]; then
-            echo "should_deploy=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          # Query without server-side filters, which cap the accessible history.
+          should_deploy=false
           last_sha=
-          page=1
-          while :; do
-            runs=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/deploy.yml/runs?per_page=100&page=$page")
-            candidates=$(jq -r '.workflow_runs[] | select(.head_branch == "main" and .display_title == "Deploy production release") | [.id, .head_sha] | @tsv' <<< "$runs")
-            while IFS=$'\t' read -r run_id source_sha; do
-              [[ -n "$run_id" ]] || continue
-              # Notification-only retries do not rerun the successful production job.
-              jobs=$(gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/actions/runs/$run_id/jobs?filter=all&per_page=100")
-              if jq -e 'any(.[].jobs[]; .name == "Deploy (prod)" and .conclusion == "success")' <<< "$jobs" >/dev/null; then
-                last_sha="$source_sha"
+          if [ "$GITHUB_EVENT_NAME" != "push" ]; then
+            should_deploy=true
+          else
+            # Query without server-side filters, which cap the accessible history.
+            page=1
+            while :; do
+              runs=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/deploy.yml/runs?per_page=100&page=$page")
+              candidates=$(jq -r '.workflow_runs[] | select(.head_branch == "main" and .display_title == "Deploy production release") | [.id, .head_sha] | @tsv' <<< "$runs")
+              while IFS=$'\t' read -r run_id source_sha; do
+                [[ -n "$run_id" ]] || continue
+                # Notification-only retries do not rerun the successful production job.
+                jobs=$(gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/actions/runs/$run_id/jobs?filter=all&per_page=100")
+                if jq -e 'any(.[].jobs[]; .name == "Deploy (prod)" and .conclusion == "success")' <<< "$jobs" >/dev/null; then
+                  last_sha="$source_sha"
+                  break
+                fi
+              done <<< "$candidates"
+              if [[ -n "$last_sha" ]] || [[ "$(jq '.workflow_runs | length' <<< "$runs")" -lt 100 ]]; then
                 break
               fi
-            done <<< "$candidates"
-            if [[ -n "$last_sha" ]] || [[ "$(jq '.workflow_runs | length' <<< "$runs")" -lt 100 ]]; then
-              break
+              page=$((page + 1))
+            done
+            if [ -z "$last_sha" ]; then
+              echo "No previous successful deploy found; deploying."
+              should_deploy=true
+            elif [ "$last_sha" = "$GITHUB_SHA" ]; then
+              echo "main ($GITHUB_SHA) is already deployed; skipping."
+            elif ! git cat-file -e "${last_sha}^{commit}" 2>/dev/null; then
+              echo "Previous deployed commit $last_sha not in history; deploying."
+              should_deploy=true
+            else
+              changed="$(bash scripts/release/deploy-relevant-diff.sh "$last_sha" "$GITHUB_SHA")"
+              if [ -n "$changed" ]; then
+                echo "Undeployed changes detected since $last_sha:"
+                echo "$changed"
+                should_deploy=true
+              else
+                echo "No deploy-relevant changes since $last_sha; skipping."
+              fi
             fi
-            page=$((page + 1))
-          done
-          if [ -z "$last_sha" ]; then
-            echo "No previous successful deploy found; deploying."
-            echo "should_deploy=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          if [ "$last_sha" = "$GITHUB_SHA" ]; then
-            echo "main ($GITHUB_SHA) is already deployed; skipping."
-            echo "should_deploy=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          if ! git cat-file -e "${last_sha}^{commit}" 2>/dev/null; then
-            echo "Previous deployed commit $last_sha not in history; deploying."
-            echo "should_deploy=true" >> "$GITHUB_OUTPUT"
-            exit 0
           fi
 
-          changed="$(bash scripts/release/deploy-relevant-diff.sh "$last_sha" "$GITHUB_SHA")"
-          if [ -n "$changed" ]; then
-            echo "Undeployed changes detected since $last_sha:"
-            echo "$changed"
-            echo "should_deploy=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "No deploy-relevant changes since $last_sha; skipping."
-            echo "should_deploy=false" >> "$GITHUB_OUTPUT"
+          stage_mobile_ota=false
+          target_js_api_version=
+          if [ "$should_deploy" = "true" ] && [ "${IS_NORMAL_DEPLOY:-false}" = "true" ] && [ -f packages/api-contract/src/mobileFloor.ts ]; then
+            target_floor="$(bash scripts/release/read-mobile-js-floor.sh packages/api-contract/src/mobileFloor.ts)"
+            app_origin="${APP_ORIGIN:-https://kvitbit.com}"
+            live_floor="$(curl -fsS --max-time 10 "${app_origin%/}/api/v1/config" | jq -r '.mobile.minSupportedJsApiVersion // empty' 2>/dev/null || true)"
+            if ! [[ "$live_floor" =~ ^[1-9][0-9]*$ ]] && [ -n "$last_sha" ] && git cat-file -e "${last_sha}:packages/api-contract/src/mobileFloor.ts" 2>/dev/null; then
+              live_floor="$(git show "${last_sha}:packages/api-contract/src/mobileFloor.ts" | bash scripts/release/read-mobile-js-floor.sh -)"
+            fi
+            if [[ "$live_floor" =~ ^[1-9][0-9]*$ ]] && (( target_floor > live_floor )); then
+              echo "Mobile JS API floor increases (${live_floor} -> ${target_floor}); staging OTA before production rollout."
+              stage_mobile_ota=true
+              target_js_api_version="$target_floor"
+            fi
           fi
+
+          {
+            printf 'should_deploy=%s\n' "$should_deploy"
+            printf 'stage_mobile_ota=%s\n' "$stage_mobile_ota"
+            printf 'target_js_api_version=%s\n' "$target_js_api_version"
+          } >> "$GITHUB_OUTPUT"
+
+  stage-mobile-ota:
+    name: Stage mobile OTA for JS API floor bump
+    needs: check-pending
+    if: needs.check-pending.outputs.should_deploy == 'true' && needs.check-pending.outputs.stage_mobile_ota == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    # Never uses mobile-release (which holds the Android signing keystore).
+    environment: mobile-ota
+    env:
+      KVITBIT_ORIGIN: ${{ vars.KVITBIT_ORIGIN || 'https://kvitbit.com' }}
+      EXPO_PUBLIC_API_ORIGIN: ${{ vars.KVITBIT_ORIGIN || 'https://kvitbit.com' }}
+      MOBILE_UPDATES_CODE_SIGNING: required
+      TARGET_JS_API_VERSION: ${{ needs.check-pending.outputs.target_js_api_version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 1
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.2
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - uses: actions/cache@v6
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-
+
+      - run: bun install --frozen-lockfile
+
+      - name: Authenticate to Google Cloud
+        if: vars.GCP_WORKLOAD_IDENTITY_PROVIDER != ''
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_RELEASE_SERVICE_ACCOUNT }}
+
+      - name: Set up gcloud
+        if: vars.GCP_WORKLOAD_IDENTITY_PROVIDER != ''
+        uses: google-github-actions/setup-gcloud@v3
+
+      - name: Stage floor-gated Expo Updates OTA bundle
+        env:
+          KVITBIT_MOBILE_STORAGE_BUCKET: ${{ vars.KVITBIT_MOBILE_STORAGE_BUCKET }}
+        run: |
+          set -euo pipefail
+          runtime_version="$(
+            cd apps/mobile
+            bun x --no-install expo-updates runtimeversion:resolve --platform android --workflow managed \
+              | jq -r .runtimeVersion
+          )"
+          bun run scripts/release/mobile-release.ts publish-ota \
+            --channel production \
+            --platform android \
+            --origin "$KVITBIT_ORIGIN" \
+            --runtime-version "$runtime_version" \
+            --stage-js-api-version "$TARGET_JS_API_VERSION" \
+            --source-sha "$GITHUB_SHA"
 
   deploy:
     name: Deploy (prod)
-    needs: check-pending
-    if: needs.check-pending.outputs.should_deploy == 'true'
+    needs: [check-pending, stage-mobile-ota]
+    if: always() && !cancelled() && needs.check-pending.result == 'success' && needs.check-pending.outputs.should_deploy == 'true' && (needs.stage-mobile-ota.result == 'success' || needs.stage-mobile-ota.result == 'skipped')
     runs-on: ubuntu-latest
     timeout-minutes: ${{ inputs.edge_cutover && 270 || 45 }}
     permissions:

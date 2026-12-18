@@ -211,7 +211,20 @@ function WebhookItem(props: WebhooksViewProps & { readonly row: WebhookRow }) {
 export function WebhooksView(props: WebhooksViewProps) {
   const { t, text } = useI18n();
   return (
-    <Section title={t("workspace.webhooks.title")}>
+    <Section
+      title={t("workspace.webhooks.title")}
+      action={
+        props.draft === null ? (
+          <Button
+            testID="webhook-add"
+            kind="tonal"
+            icon={Plus}
+            label={t("workspace.webhooks.add")}
+            onPress={props.openDraft}
+          />
+        ) : undefined
+      }
+    >
       {props.error !== null && <Banner tone="error" text={text(describeError(props.error).text)} />}
       {props.secret !== null && (
         <SecretCard
@@ -220,15 +233,7 @@ export function WebhooksView(props: WebhooksViewProps) {
           onDone={props.dismissSecret}
         />
       )}
-      {props.draft === null ? (
-        <Button
-          testID="webhook-add"
-          kind="tonal"
-          icon={Plus}
-          label={t("workspace.webhooks.add")}
-          onPress={props.openDraft}
-        />
-      ) : (
+      {props.draft !== null && (
         <DraftForm
           draft={props.draft}
           busy={props.busy === "new"}

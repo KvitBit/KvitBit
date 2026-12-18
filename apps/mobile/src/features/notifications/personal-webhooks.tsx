@@ -283,7 +283,20 @@ export function PersonalWebhooksView(props: PersonalWebhooksViewProps) {
   const { t, text } = useI18n();
   const isEditing = props.editingId !== null;
   return (
-    <Section title={t("account.webhooks.title")}>
+    <Section
+      title={t("account.webhooks.title")}
+      action={
+        props.draft === null ? (
+          <Button
+            testID="personal-webhook-add"
+            kind="tonal"
+            icon={Plus}
+            label={t("account.webhooks.add")}
+            onPress={props.openDraft}
+          />
+        ) : undefined
+      }
+    >
       <Text variant="bodyMedium" color="onSurfaceVariant">
         {t("account.webhooks.intro")}
       </Text>
@@ -295,15 +308,7 @@ export function PersonalWebhooksView(props: PersonalWebhooksViewProps) {
           onDone={props.dismissSecret}
         />
       )}
-      {props.draft === null ? (
-        <Button
-          testID="personal-webhook-add"
-          kind="tonal"
-          icon={Plus}
-          label={t("account.webhooks.add")}
-          onPress={props.openDraft}
-        />
-      ) : (
+      {props.draft !== null && (
         <PersonalWebhookForm
           draft={props.draft}
           editing={isEditing}

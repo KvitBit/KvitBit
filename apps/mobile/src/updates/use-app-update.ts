@@ -20,6 +20,7 @@ import {
 } from "./native-release";
 import { prepareOptionalApk, reportReleaseRequirement } from "./native-update";
 import type { ReadyUpdate } from "./ota-update";
+import type { UpdateActivity } from "./update-activity";
 import {
   dismissUpdatePrompt,
   nextReadyUpdate,
@@ -37,30 +38,36 @@ const serverRequirement = () => undefined;
 
 function useReleaseChecks(versionCode: string | null, initialReadyUpdate: ReadyUpdate | undefined) {
   const [release, setRelease] = useState<NativeUpdateOffer>();
+  const [latestApkCurrent, setLatestApkCurrent] = useState(false);
   const [readyUpdate, setReadyUpdate] = useState(initialReadyUpdate);
   useEffect(() => {
     setReadyUpdate((previous) => nextReadyUpdate(previous, initialReadyUpdate));
   }, [initialReadyUpdate]);
 
-  useEffect(() => {
-    const onRelease = (check: NativeReleaseCheck) => {
-      reportReleaseRequirement({ check, installedBuildVersion: versionCode });
-      setRelease((previous) => nextNativeUpdate(previous, check));
-    };
-    return startUpdateChecks({
-      platform: Platform.OS,
-      updates: Updates,
-      dev,
-      installedBuildVersion: versionCode,
-      latestReleaseUrl,
-      appState: AppState,
-      now: Date.now,
-      onReadyUpdate: (found) => setReadyUpdate((previous) => nextReadyUpdate(previous, found)),
-      onNativeRelease: onRelease,
-    });
-  }, [versionCode]);
+  const onNativeRelease = useEffectEvent((check: NativeReleaseCheck) => {
+    reportReleaseRequirement({ check, installedBuildVersion: versionCode });
+    setRelease((previous) => nextNativeUpdate(previous, check));
+    if (check.kind === "newer") setLatestApkCurrent(false);
+    else if (check.kind === "current") setLatestApkCurrent(check.release !== undefined);
+  });
 
-  return { release, readyUpdate, setRelease };
+  useEffect(
+    () =>
+      startUpdateChecks({
+        platform: Platform.OS,
+        updates: Updates,
+        dev,
+        installedBuildVersion: versionCode,
+        latestReleaseUrl,
+        appState: AppState,
+        now: Date.now,
+        onReadyUpdate: (found) => setReadyUpdate((previous) => nextReadyUpdate(previous, found)),
+        onNativeRelease,
+      }),
+    [versionCode],
+  );
+
+  return { release, latestApkCurrent, readyUpdate, onNativeRelease };
 }
 
 function useMobileConfigCheck() {
@@ -95,10 +102,12 @@ function useOptionalApk(updater: ApkUpdater | undefined, offer: NativeUpdateOffe
 function useAutoRequiredJsUpdate({
   requirement,
   launchSettled,
+  activityKind,
   apply,
 }: {
   readonly requirement: UpgradeRequired | undefined;
   readonly launchSettled: boolean;
+  readonly activityKind: UpdateActivity["kind"];
   readonly apply: () => void;
 }) {
   const attempted = useRef(false);
@@ -113,6 +122,14 @@ function useAutoRequiredJsUpdate({
     attempted.current = true;
     runApply();
   }, [requirement?.reason, launchSettled]);
+
+  useEffect(() => {
+    if (requirement?.reason !== "js" || activityKind !== "error") return;
+    const subscription = AppState.addEventListener("change", (status) => {
+      if (status === "active") runApply();
+    });
+    return () => subscription.remove();
+  }, [requirement?.reason, activityKind]);
 }
 
 export const useRequiredUpdate = () =>
@@ -136,7 +153,10 @@ export function useAppUpdate({
     };
   });
   useMobileConfigCheck();
-  const { release, readyUpdate, setRelease } = useReleaseChecks(versionCode, initialReadyUpdate);
+  const { release, latestApkCurrent, readyUpdate, onNativeRelease } = useReleaseChecks(
+    versionCode,
+    initialReadyUpdate,
+  );
   const currentReadyUpdate = nextReadyUpdate(initialReadyUpdate, readyUpdate);
   const optionalApk = useOptionalApk(
     updater,
@@ -156,13 +176,15 @@ export function useAppUpdate({
     managedBy,
     requirement,
     release,
-    setRelease,
+    latestApkCurrent,
+    onNativeRelease,
     origin,
     latestReleaseUrl,
   });
   useAutoRequiredJsUpdate({
     requirement,
     launchSettled,
+    activityKind: actions.activity.kind,
     apply: () => actions.applyRequiredJs(currentReadyUpdate),
   });
   return {

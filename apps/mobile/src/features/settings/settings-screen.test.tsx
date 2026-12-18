@@ -1,5 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { WorkspaceId, WorkspaceSlug, type WorkspaceSummary } from "@kvitbit/domain/contract";
+import {
+  Locale,
+  WorkspaceId,
+  WorkspaceSlug,
+  type WorkspaceSummary,
+} from "@kvitbit/domain/contract";
+import { translator } from "@kvitbit/ui-port/i18n";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import type { Href } from "expo-router";
@@ -74,5 +80,13 @@ describe("Settings navigation screens", () => {
   test("SettingsScreen always keeps Back on both wide and compact windows", () => {
     expect(backButtonsAt(900, <SettingsScreen sectionParam="issuing-entity" />, within)).toBe(1);
     expect(backButtonsAt(390, <SettingsScreen sectionParam="issuing-entity" />, within)).toBe(1);
+  });
+
+  test("hoisted settings section titles match SettingsScreen titles in every locale", () => {
+    for (const locale of Locale.literals) {
+      const { t } = translator(locale);
+      expect(t("settings.bankAccounts.title")).toBe(t("settings.nav.bankAccounts"));
+      expect(t("settings.apiKeys.title")).toBe(t("settings.nav.apiKeys"));
+    }
   });
 });

@@ -30,7 +30,6 @@ import {
   Button,
   Card,
   EmptyState,
-  IconButton,
   ListSkeleton,
   RemoteView,
   Section,
@@ -463,8 +462,9 @@ function ApiKeyList({
             title={t("settings.apiKeys.title")}
             action={
               creatingOpen === true ? undefined : (
-                <IconButton
+                <Button
                   testID="api-key-open-create"
+                  kind="tonal"
                   icon={Plus}
                   label={t("settings.apiKeys.create")}
                   onPress={onOpen}

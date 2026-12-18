@@ -247,9 +247,10 @@ function NumberingSeriesList({
 }) {
   const { t } = useI18n();
   return (
-    <>
-      {editable && (
-        <View className="flex-row flex-wrap items-center gap-2">
+    <Section
+      title={t("settings.nav.numbering")}
+      action={
+        editable ? (
           <Button
             testID="numbering-add"
             kind="tonal"
@@ -257,9 +258,10 @@ function NumberingSeriesList({
             label={t("settings.numbering.add")}
             onPress={() => onOpenEditor(emptySeriesDraft())}
           />
-        </View>
-      )}
-
+        ) : undefined
+      }
+      className="gap-4"
+    >
       {Arr.map(DOCUMENT_KINDS, (kind) => (
         <NumberingSeriesGroup
           key={kind}
@@ -269,7 +271,7 @@ function NumberingSeriesList({
           onOpenEditor={onOpenEditor}
         />
       ))}
-    </>
+    </Section>
   );
 }
 
