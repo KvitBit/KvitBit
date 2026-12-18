@@ -291,7 +291,7 @@
       "coveredFiles": [
         {
           "path": "packages/core/src/modules/documents/transitions.ts",
-          "sha256": "b7728d6f1a958bbf0473cad839c9f0fbff36447a09b9ee08722e1cbbf7a94beb"
+          "sha256": "c59e42fdf5f26a7c480a1128802523046ebe7d998dd3d3c8202163574f24677b"
         },
         {
           "path": "packages/core/src/modules/documents/lifecycle.ts",
@@ -388,6 +388,10 @@
         {
           "path": "formal/lifecycle/DocumentLifecycle_mutant_final_unpaid.cfg",
           "sha256": "3677f665ffe1b8e38b21e06776eeb0694823de3f0c36b6777bf8b78b7db98120"
+        },
+        {
+          "path": "packages/domain/src/engines/transitions.ts",
+          "sha256": "fea8f12a702197103c6ffa5c29938e3aca6b98060863f7ff540169d5d1e95901"
         }
       ],
       "guardedSymbols": [
@@ -444,7 +448,7 @@
       "coveredFiles": [
         {
           "path": "packages/core/src/modules/documents/transitions.ts",
-          "sha256": "b7728d6f1a958bbf0473cad839c9f0fbff36447a09b9ee08722e1cbbf7a94beb"
+          "sha256": "c59e42fdf5f26a7c480a1128802523046ebe7d998dd3d3c8202163574f24677b"
         },
         {
           "path": "packages/core/src/modules/documents/lifecycle.ts",
@@ -485,6 +489,10 @@
         {
           "path": "formal/lifecycle/lifecycle.replay.test.ts",
           "sha256": "d20253726271499ed0f3ecc9e5de8bd8684b0df8fded58e91cb6ed296a1778e5"
+        },
+        {
+          "path": "packages/domain/src/engines/transitions.ts",
+          "sha256": "fea8f12a702197103c6ffa5c29938e3aca6b98060863f7ff540169d5d1e95901"
         }
       ],
       "guardedSymbols": [
@@ -3969,19 +3977,31 @@
       "coveredFiles": [
         {
           "path": "packages/core/src/engines/decimal.ts",
-          "sha256": "f9a5e9b8193aa4aba3cda3e6d6071f4e6e48c532a29da0dc43c62b50e1872515"
+          "sha256": "630d6766336e72762891016c9d06c026935d05d6566b550b58fc7939cba46088"
         },
         {
           "path": "packages/core/src/engines/vat.ts",
-          "sha256": "ff25a4534fcf005e01d76256a6985d21b82aa99fc5bed8383484c774d7fc182c"
+          "sha256": "82d59b58fe8568b80aedf94a20a2867924c84f3bea20cf4524538e7885438b81"
         },
         {
           "path": "packages/core/src/engines/fx.ts",
-          "sha256": "80a113bbbaf8f6b1a9af86683bcda6efb25aa683718f230d193a9e26f39b1279"
+          "sha256": "2d17ad339d806341ab5999b9809752351c1ba8cc7fe8cb9f8a8ef5ca2f8d7842"
         },
         {
           "path": "packages/core/test/engines/vat-rounding.property.test.ts",
           "sha256": "791b2af1175874cf0ad4f7ae4feb01854d51776bb0d5498ba201d8d834d7dda6"
+        },
+        {
+          "path": "packages/domain/src/engines/decimal.ts",
+          "sha256": "f9a5e9b8193aa4aba3cda3e6d6071f4e6e48c532a29da0dc43c62b50e1872515"
+        },
+        {
+          "path": "packages/domain/src/engines/vat.ts",
+          "sha256": "56ef7720a49a55686c638dd99d91e21930e4c133e308f24c2daa489f372c3d6a"
+        },
+        {
+          "path": "packages/domain/src/engines/fx.ts",
+          "sha256": "73ca7fb5008c3d01e793ed1705cb7f4b49119364cb809f347ef5d03a8eb691cc"
         }
       ],
       "guardedSymbols": ["roundAt", "divideRound", "VatMath.calculate", "toCzk"],
@@ -4006,15 +4026,15 @@
       "coveredFiles": [
         {
           "path": "packages/core/src/engines/vat.ts",
-          "sha256": "ff25a4534fcf005e01d76256a6985d21b82aa99fc5bed8383484c774d7fc182c"
+          "sha256": "82d59b58fe8568b80aedf94a20a2867924c84f3bea20cf4524538e7885438b81"
         },
         {
           "path": "packages/core/src/engines/fx.ts",
-          "sha256": "80a113bbbaf8f6b1a9af86683bcda6efb25aa683718f230d193a9e26f39b1279"
+          "sha256": "2d17ad339d806341ab5999b9809752351c1ba8cc7fe8cb9f8a8ef5ca2f8d7842"
         },
         {
           "path": "packages/core/src/engines/decimal.ts",
-          "sha256": "f9a5e9b8193aa4aba3cda3e6d6071f4e6e48c532a29da0dc43c62b50e1872515"
+          "sha256": "630d6766336e72762891016c9d06c026935d05d6566b550b58fc7939cba46088"
         },
         {
           "path": "packages/domain/src/vocabulary.ts",
@@ -4023,6 +4043,18 @@
         {
           "path": "packages/core/test/engines/vat-rounding.property.test.ts",
           "sha256": "791b2af1175874cf0ad4f7ae4feb01854d51776bb0d5498ba201d8d834d7dda6"
+        },
+        {
+          "path": "packages/domain/src/engines/vat.ts",
+          "sha256": "56ef7720a49a55686c638dd99d91e21930e4c133e308f24c2daa489f372c3d6a"
+        },
+        {
+          "path": "packages/domain/src/engines/fx.ts",
+          "sha256": "73ca7fb5008c3d01e793ed1705cb7f4b49119364cb809f347ef5d03a8eb691cc"
+        },
+        {
+          "path": "packages/domain/src/engines/decimal.ts",
+          "sha256": "f9a5e9b8193aa4aba3cda3e6d6071f4e6e48c532a29da0dc43c62b50e1872515"
         }
       ],
       "guardedSymbols": ["VatMath.calculate", "TREATMENTS", "rateFor", "toCzk"],
@@ -4043,11 +4075,15 @@
       "coveredFiles": [
         {
           "path": "packages/core/src/engines/numbering.ts",
-          "sha256": "220e186e0588a95f36ab8b57559e814358875c6ef0967bfa5a9ed2d645ec6207"
+          "sha256": "be410b88b3b6be9e793f8669936b58f21d14c2bdbc24d5550ce5908df879ce1e"
         },
         {
           "path": "packages/core/test/engines/numbering.property.test.ts",
           "sha256": "e43c6af2ed8f72ac4353fbf4d4ee179f2167a93c3a8daa1f2e31fc71c9ef19e5"
+        },
+        {
+          "path": "packages/domain/src/engines/numbering.ts",
+          "sha256": "a6c8693886448471cdecfc2ecdfc996eb001d66405f58ccde7f431ab54c15104"
         }
       ],
       "guardedSymbols": ["parsePattern", "format"],
@@ -4070,15 +4106,23 @@
       "coveredFiles": [
         {
           "path": "packages/core/src/engines/numbering.ts",
-          "sha256": "220e186e0588a95f36ab8b57559e814358875c6ef0967bfa5a9ed2d645ec6207"
+          "sha256": "be410b88b3b6be9e793f8669936b58f21d14c2bdbc24d5550ce5908df879ce1e"
         },
         {
           "path": "packages/core/src/engines/calendar.ts",
-          "sha256": "0c0965a63cc1f92bc896515e973c685c35b5353021dd49d1c97ce0eb00cbf7df"
+          "sha256": "843e969d76d1d193db70e05af72edf306d136ae77861bbd6f5555ea6995713b8"
         },
         {
           "path": "packages/core/test/engines/numbering.property.test.ts",
           "sha256": "e43c6af2ed8f72ac4353fbf4d4ee179f2167a93c3a8daa1f2e31fc71c9ef19e5"
+        },
+        {
+          "path": "packages/domain/src/engines/numbering.ts",
+          "sha256": "a6c8693886448471cdecfc2ecdfc996eb001d66405f58ccde7f431ab54c15104"
+        },
+        {
+          "path": "packages/domain/src/engines/calendar.ts",
+          "sha256": "5eb589d8193168e972583a21200db646afc9d7d65cefe5c35edac0d118c6a71a"
         }
       ],
       "guardedSymbols": [
@@ -4108,11 +4152,11 @@
       "coveredFiles": [
         {
           "path": "packages/core/src/engines/vat.ts",
-          "sha256": "ff25a4534fcf005e01d76256a6985d21b82aa99fc5bed8383484c774d7fc182c"
+          "sha256": "82d59b58fe8568b80aedf94a20a2867924c84f3bea20cf4524538e7885438b81"
         },
         {
           "path": "packages/core/src/engines/fx.ts",
-          "sha256": "80a113bbbaf8f6b1a9af86683bcda6efb25aa683718f230d193a9e26f39b1279"
+          "sha256": "2d17ad339d806341ab5999b9809752351c1ba8cc7fe8cb9f8a8ef5ca2f8d7842"
         },
         {
           "path": "packages/core/src/modules/documents/final.ts",
@@ -4145,6 +4189,14 @@
         {
           "path": "packages/core/test/engines/advance-chain.property.test.ts",
           "sha256": "911d248d2d8a56fe58c572d41d8b668d63b6b00ac82a907d1aaa75ac982b0a0c"
+        },
+        {
+          "path": "packages/domain/src/engines/vat.ts",
+          "sha256": "56ef7720a49a55686c638dd99d91e21930e4c133e308f24c2daa489f372c3d6a"
+        },
+        {
+          "path": "packages/domain/src/engines/fx.ts",
+          "sha256": "73ca7fb5008c3d01e793ed1705cb7f4b49119364cb809f347ef5d03a8eb691cc"
         }
       ],
       "guardedSymbols": [

@@ -27,11 +27,11 @@ Yes, if the diff touches a file in the table, or anything those symbols call: `e
 
 | Check | File | Covered files | Guarded symbols |
 |---|---|---|---|
-| 1 Rounding residue (verification) | `vat-rounding.property.test.ts` | `packages/core/src/engines/decimal.ts`, `vat.ts`, `fx.ts` | `roundAt`, `divideRound`, `VatMath.calculate` (bucket rounding, rules 3-5), `toCzk` |
-| 2 Buckets and CZK (property) | `vat-rounding.property.test.ts` | `packages/core/src/engines/vat.ts`, `fx.ts`, `decimal.ts`; treatments from `packages/domain/src/vocabulary.ts` | `VatMath.calculate`, `TREATMENTS`, `rateFor`, `assemble` (via `calculate`), `toCzk` |
-| 3a Pattern grammar (verification) | `numbering.property.test.ts` | `packages/core/src/engines/numbering.ts` | `parsePattern`, `format` |
-| 3b Format, periods, limits (property) | `numbering.property.test.ts` | `packages/core/src/engines/numbering.ts`, `calendar.ts` | `format`, `periodKey`, `fitsLength`, `MAX_NUMBER_LENGTH`, `MAX_COUNTER` |
-| 4 Advance chain net to zero (property) | `advance-chain.property.test.ts` | `packages/core/src/engines/vat.ts`, `fx.ts`; `packages/core/src/modules/documents/{final,credit,corrections,payments,compose,reports}.ts`; `packages/core/src/modules/reports/compute.ts` | `VatMath.splitAdvance`, `VatMath.fromBuckets`, `VatMath.negate`, `VatMath.netDeductions`, `deductionLines`, `issueFinalInvoice`, `remainderSpec`, `deductionBucketsOf`, `partialSpec`, `creditNoteRecord` field `fx`, `issuePaymentTaxDocument`, `mergeBuckets`, `reportFigures`, `ReportCompute.taxableBucketsCzk` |
+| 1 Rounding residue (verification) | `vat-rounding.property.test.ts` | `packages/domain/src/engines/{decimal,vat,fx}.ts`, `packages/core/src/engines/{decimal,vat,fx}.ts` | `roundAt`, `divideRound`, `VatMath.calculate` (bucket rounding, rules 3-5), `toCzk` |
+| 2 Buckets and CZK (property) | `vat-rounding.property.test.ts` | `packages/domain/src/engines/{vat,fx,decimal}.ts`, `packages/core/src/engines/{vat,fx,decimal}.ts`; treatments from `packages/domain/src/vocabulary.ts` | `VatMath.calculate`, `TREATMENTS`, `rateFor`, `assemble` (via `calculate`), `toCzk` |
+| 3a Pattern grammar (verification) | `numbering.property.test.ts` | `packages/domain/src/engines/numbering.ts`, `packages/core/src/engines/numbering.ts` | `parsePattern`, `format` |
+| 3b Format, periods, limits (property) | `numbering.property.test.ts` | `packages/domain/src/engines/{numbering,calendar}.ts`, `packages/core/src/engines/{numbering,calendar}.ts` | `format`, `periodKey`, `fitsLength`, `MAX_NUMBER_LENGTH`, `MAX_COUNTER` |
+| 4 Advance chain net to zero (property) | `advance-chain.property.test.ts` | `packages/domain/src/engines/{vat,fx}.ts`, `packages/core/src/engines/{vat,fx}.ts`; `packages/core/src/modules/documents/{final,credit,corrections,payments,compose,reports}.ts`; `packages/core/src/modules/reports/compute.ts` | `VatMath.splitAdvance`, `VatMath.fromBuckets`, `VatMath.negate`, `VatMath.netDeductions`, `deductionLines`, `issueFinalInvoice`, `remainderSpec`, `deductionBucketsOf`, `partialSpec`, `creditNoteRecord` field `fx`, `issuePaymentTaxDocument`, `mergeBuckets`, `reportFigures`, `ReportCompute.taxableBucketsCzk` |
 
 All test files are in `packages/core/test/engines/`.
 

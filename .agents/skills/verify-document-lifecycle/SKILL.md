@@ -25,9 +25,9 @@ Read every TLC result, pass or violation, with the `/statechart` skill: it print
 
 Yes, if the diff touches a covered file, a guarded symbol, or what they call: `DocumentsRepo.lock`/`update` (row lock and revision CAS), `CoreStore.transaction`, `withIdempotency` around these methods, `NumberingSeries.allocate` inside them, or the Postgres adapter's `SELECT ... FOR UPDATE`. `formal/manifest.json` (entries `lifecycle.model`, `lifecycle.replay`) holds the exact list with sha256 digests; `bun run verify:formal --check-digests` names drifted files.
 
-| Check | Covered files (`packages/core/src/`) | Guarded symbols |
+| Check | Covered files | Guarded symbols |
 |---|---|---|
-| `lifecycle.model` (TLC) and `lifecycle.replay` | `modules/documents/{transitions,lifecycle,final,corrections,credit,payments,service,compose}.ts`, `modules/payments/service.ts`, `store/memory.ts` | `TRANSITIONS`, `Documents.edit`, `guard`, `paymentsBlockCancel`, `hasFinalInvoice`, `hasDependents`, `cancel`, `lock`, `unlock`, `editIssued`, `issueFinalInvoice`, `deductionLines`, `plan` (final.ts, corrections.ts), `loadForCredit`, `correct`, `withinRemainder`, `issueCreditNote`, `settlementOf`, `isFullyCredited`, `DocumentPayments.lock`/`settle`, `issuePaymentTaxDocument`, `removalBlocked`, `Payments.record`/`remove` |
+| `lifecycle.model` (TLC) and `lifecycle.replay` | `packages/domain/src/engines/transitions.ts`, `packages/core/src/modules/documents/{transitions,lifecycle,final,corrections,credit,payments,service,compose}.ts`, `packages/core/src/modules/payments/service.ts`, `packages/core/src/store/memory.ts` | `TRANSITIONS`, `Documents.edit`, `guard`, `paymentsBlockCancel`, `hasFinalInvoice`, `hasDependents`, `cancel`, `lock`, `unlock`, `editIssued`, `issueFinalInvoice`, `deductionLines`, `plan` (final.ts, corrections.ts), `loadForCredit`, `correct`, `withinRemainder`, `issueCreditNote`, `settlementOf`, `isFullyCredited`, `DocumentPayments.lock`/`settle`, `issuePaymentTaxDocument`, `removalBlocked`, `Payments.record`/`remove` |
 
 The VAT, rounding and CZK amounts of these documents are `verify-vat-numbering-math`'s; this skill abstracts amounts to units per bucket. `compose.ts` is covered because it computes the Final Invoice's deduction lines that the replay compares with the PTDs; the replay uses prices without VAT only (`pricesIncludeVat` is not covered here).
 
