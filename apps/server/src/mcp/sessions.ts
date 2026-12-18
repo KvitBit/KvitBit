@@ -16,9 +16,8 @@ import {
 } from "../persistence/repos/mcpSessions";
 import type { AuthenticatedMcpCaller } from "./caller";
 
-export const MCP_SESSION_HEADER = "mcp-session-id";
+export { MCP_MAX_SUBSCRIPTIONS_PER_SESSION, MCP_SESSION_HEADER } from "@kvitbit/api-contract";
 export const MCP_SESSION_TTL_MILLIS = 24 * 60 * 60 * 1000;
-export const MCP_MAX_SUBSCRIPTIONS_PER_SESSION = 100;
 export const MCP_SSE_RETRY_MS = 2_000;
 
 const VISIBLE_ASCII_SESSION_ID = /^[\x21-\x7E]{1,256}$/;
@@ -42,7 +41,7 @@ export const sessionOwnerOf = (auth: AuthenticatedMcpCaller): McpSessionOwner =>
 
 export const sessionTimestamps = Effect.map(DateTime.now, (instant) => ({
   now: DateTime.formatIso(instant),
-  expiresAt: instant.pipe(DateTime.add({ hours: 24 }), DateTime.formatIso),
+  expiresAt: instant.pipe(DateTime.addDuration(MCP_SESSION_TTL_MILLIS), DateTime.formatIso),
 }));
 
 /** Version gate for `2025-11-25` empty-data SSE priming events (breaks `2025-03-26`/`2025-06-18`). */

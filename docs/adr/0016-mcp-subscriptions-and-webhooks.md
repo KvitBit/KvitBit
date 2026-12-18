@@ -144,8 +144,8 @@ Subscribable URIs (cap: 100 per session; idempotent subscribe/unsubscribe; `-326
 | URI / Template | Required Action / Scope | Backing Change Trigger(s) |
 |---|---|---|
 | `kvitbit://notifications` | `notification.read` (`notifications:read`) | `notifications` (`user_id = NEW.user_id`) |
-| `kvitbit://workspace` | `workspace.read` (`workspace:read`) | `workspaces`, `issuing_entities`, `tax_regime_periods`, `bank_accounts`, `numbering_series`, `branding_images` |
-| `kvitbit://templates` | `template.read` (`templates:read`) | `templates`, `template_lines` |
+| `kvitbit://workspace` | `workspace.read` (`workspace:read`) | `workspaces` (including branding columns), `issuing_entities`, `tax_regime_periods`, `bank_accounts`, `numbering_series` |
+| `kvitbit://templates` | `template.read` (`templates:read`) | `templates`, `template_lines`, `schedules` |
 | `kvitbit://price-list` | `catalog.read` (`catalog:read`) | `price_list_items` |
 | `kvitbit://documents` | `document.read` (`documents:read`) | `documents`, `document_lines`, `document_relations`, `payments` |
 | `kvitbit://documents/{documentId}` | `document.read` (`documents:read`) | Same as above (specific `document_id`) |
@@ -191,5 +191,5 @@ Mirror the existing `pushMode` / `pushTokenEncryptionKeySecretBinding` contract 
      - `DualSignatureGraceInvariant`: signing includes `previousSecret` iff `now < previousSecretExpiresAt` and `previousSecret != null`; after expiry or `expire-previous`, only the current secret signs.
      - `DocumentPaidSingleFire`: `document.paid` fires only on `!isPaid(before) && isPaid(after)` transitions, never on `paid <-> overpaid`, and can fire again only after leaving paid (`payment.removed`) and re-entering paid.
      - `PersonalWebhookJ3AndQuietHours`: non-critical personal webhook deliveries in quiet hours enter `deferred` (never `queued`), and no personal webhook send reaches a removed member, deleted user, disabled webhook, or filtered-out workspace.
-     - `RedeliverCreatesAuditTrail`: manual redeliver never overwrites original delivery history and always re-checks current webhook enabled/secret state.
+     - `RedeliverCreatesAuditTrail`: manual redeliver never overwrites original delivery history and always re-checks SSRF, `WebhookSender.enabled`, and current/grace secrets at send time (and live J3 membership/role/filter for personal webhooks).
 2. **Existing verification skills**: Run and keep green `verify-auth-policy`, `verify-money-access`, `verify-outbox-recurring`, `verify-document-lifecycle`, `verify-numbering`, `verify-idempotency-cas`, `verify-vat-numbering-math`, `verify-deploy-config`, and `verify-web-tea`. Commit verification & digest updates separately from product code per `AGENTS.md`.

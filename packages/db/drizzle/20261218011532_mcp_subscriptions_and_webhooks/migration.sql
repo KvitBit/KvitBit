@@ -121,6 +121,11 @@ BEGIN
   IF emitted ? dedupe_key THEN
     RETURN;
   END IF;
+  -- Serialize sequence allocation with sync_record_change / sync_bump_view on the Workspace
+  -- watermark row so mcp_resource_events.seq strictly matches commit order per Workspace.
+  INSERT INTO "public"."sync_watermarks" ("workspace_id", "seq") VALUES (ws, 0)
+    ON CONFLICT ("workspace_id") DO NOTHING;
+  PERFORM 1 FROM "public"."sync_watermarks" WHERE "workspace_id" = ws FOR NO KEY UPDATE;
   INSERT INTO "public"."mcp_resource_events" ("workspace_id", "user_id", "uri")
     VALUES (ws, target_user, resource_uri);
   PERFORM pg_notify('kvitbit_sync', ws::text);
@@ -203,6 +208,10 @@ CREATE CONSTRAINT TRIGGER "mcp_resource_event" AFTER INSERT OR UPDATE OR DELETE 
   EXECUTE FUNCTION "public"."mcp_record_table_event"('workspace_id', 'kvitbit://templates', '');
 --> statement-breakpoint
 CREATE CONSTRAINT TRIGGER "mcp_resource_event" AFTER INSERT OR UPDATE OR DELETE ON "public"."template_lines"
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
+  EXECUTE FUNCTION "public"."mcp_record_table_event"('workspace_id', 'kvitbit://templates', '');
+--> statement-breakpoint
+CREATE CONSTRAINT TRIGGER "mcp_resource_event" AFTER INSERT OR UPDATE OR DELETE ON "public"."schedules"
   DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
   EXECUTE FUNCTION "public"."mcp_record_table_event"('workspace_id', 'kvitbit://templates', '');
 --> statement-breakpoint

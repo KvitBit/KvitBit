@@ -11,6 +11,7 @@ import type { MemberCaller } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Random from "effect/Random";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
@@ -26,6 +27,7 @@ export interface McpSseTiming {
   readonly keepaliveMillis: number;
   readonly recheckEveryTicks: number;
   readonly rolloverMillis: number;
+  readonly rolloverJitterMillis?: number | undefined;
   readonly retryMs: number;
 }
 
@@ -33,6 +35,7 @@ export const DEFAULT_MCP_SSE_TIMING: McpSseTiming = {
   keepaliveMillis: 20_000,
   recheckEveryTicks: 3,
   rolloverMillis: 240_000,
+  rolloverJitterMillis: 10_000,
   retryMs: MCP_SSE_RETRY_MS,
 };
 
@@ -73,8 +76,11 @@ export const buildMcpSseStream = Effect.fn("mcp.sse.buildStream")(function* (
     cursor: replay.cursor,
     closed: false,
   });
+  const jitterMax = timing.rolloverJitterMillis ?? 0;
+  const rolloverDelayMillis =
+    timing.rolloverMillis + (jitterMax > 0 ? yield* Random.nextIntBetween(0, jitterMax) : 0);
   const ctx: ControlContext = { repo, input, timing, stateRef };
-  const live = buildControlStream(input.subscription, timing).pipe(
+  const live = buildControlStream(input.subscription, timing, rolloverDelayMillis).pipe(
     Stream.mapEffect((ev) => handleControlEvent(ctx, ev)),
     Stream.takeUntil((step) => step.stop),
     Stream.flatMap((step) => Stream.fromIterable(step.chunks)),
@@ -143,6 +149,7 @@ const MAX_DRAIN_BATCHES = 25;
 const buildControlStream = (
   subscription: Subscription,
   timing: McpSseTiming,
+  rolloverDelayMillis: number,
 ): Stream.Stream<ControlEvent> => {
   const wakes: Stream.Stream<ControlEvent> = Stream.fromQueue(subscription.changes).pipe(
     Stream.map(() => ({ _tag: "Wake" }) as const),
@@ -152,7 +159,7 @@ const buildControlStream = (
     Stream.map(([, index]) => ({ _tag: "Tick", index }) as const),
   );
   const rollover: Stream.Stream<ControlEvent> = Stream.fromEffect(
-    Effect.sleep(`${timing.rolloverMillis} millis`).pipe(Effect.as({ _tag: "Rollover" } as const)),
+    Effect.sleep(`${rolloverDelayMillis} millis`).pipe(Effect.as({ _tag: "Rollover" } as const)),
   );
   return wakes.pipe(Stream.merge(ticks), Stream.merge(rollover));
 };
@@ -321,24 +328,27 @@ const initialReplay = Effect.fn("mcp.sse.initialReplay")(function* (input: {
     .minEventSeq(input.owner.workspaceId)
     .pipe(Effect.orElseSucceed(() => Option.none<number>()));
   const agedOut =
-    Option.isSome(minSeqOpt) &&
-    input.lastEventSeq < minSeqOpt.value - 1 &&
-    latestSeq > input.lastEventSeq;
+    (Option.isNone(minSeqOpt) && input.lastEventSeq > 0) ||
+    (Option.isSome(minSeqOpt) &&
+      input.lastEventSeq < minSeqOpt.value - 1 &&
+      latestSeq > input.lastEventSeq);
 
   if (agedOut) {
-    // Valid cursor aged past retention: emit synthetic invalidation for every authorized subscription.
+    // Valid cursor aged past retention (including full purge): emit synthetic invalidation for
+    // every authorized subscription and keep Last-Event-ID monotonic.
+    const syntheticSeq = Math.max(latestSeq, input.lastEventSeq);
     const uris = yield* input.repo
       .listSubscriptions(input.owner.workspaceId, input.sessionId)
       .pipe(Effect.orElseSucceed(() => EMPTY_URIS));
     const authorized = Arr.filter(uris, (uri) => input.authorizeUri(input.caller, uri));
     for (const uri of authorized) {
-      const chunk = yield* formatResourceUpdatedSse(latestSeq, uri);
+      const chunk = yield* formatResourceUpdatedSse(syntheticSeq, uri);
       chunks.push(chunk);
     }
     if (chunks.length === 0 && supportsSsePriming(input.protocolVersion)) {
-      chunks.push(formatPrimingSse(latestSeq, input.retryMs));
+      chunks.push(formatPrimingSse(syntheticSeq, input.retryMs));
     }
-    return { chunks, cursor: latestSeq };
+    return { chunks, cursor: syntheticSeq };
   }
 
   const batch = yield* drainBatches({

@@ -211,3 +211,126 @@ test("buildMcpSseStream: stops immediately when superseded by a newer stream gen
     expect(out).toContain("data: \n\n");
     expect(out).not.toContain("kvitbit://workspace");
   }).pipe(Effect.provide(TestClock.layer()), Effect.runPromise));
+
+test("buildMcpSseStream: aged-out Last-Event-ID emits synthetic refresh even when all workspace events were purged", () =>
+  Effect.gen(function* () {
+    const { service, control } = makeMcpSessionsRepoMemory();
+    const owner = { workspaceId: ws, userId: userA, grantId: "grant-1" };
+    const session = yield* service.create({
+      id: "mcps_sse_test_purged",
+      ...owner,
+      protocolVersion: "2025-11-25",
+      now: "1970-01-01T00:00:00.000Z",
+      expiresAt: "2099-01-01T00:00:00.000Z",
+    });
+    yield* service.subscribe({
+      id: "01952000-0000-7000-8000-000000000104",
+      workspaceId: ws,
+      sessionId: session.id,
+      uri: "kvitbit://workspace",
+      maxSubscriptions: 100,
+      now: "1970-01-01T00:00:00.000Z",
+    });
+    yield* service.subscribe({
+      id: "01952000-0000-7000-8000-000000000105",
+      workspaceId: ws,
+      sessionId: session.id,
+      uri: "kvitbit://documents",
+      maxSubscriptions: 100,
+      now: "1970-01-01T00:00:00.000Z",
+    });
+
+    // Emit events 1 and 2, then purge everything past retention so mcp_resource_events is empty.
+    const seq1 = control.emitEvent({
+      workspaceId: ws,
+      userId: null,
+      uri: "kvitbit://workspace",
+      createdAt: "2026-01-01T00:00:00.000Z",
+    });
+    control.emitEvent({
+      workspaceId: ws,
+      userId: null,
+      uri: "kvitbit://documents",
+      createdAt: "2026-01-01T00:00:01.000Z",
+    });
+    yield* service.purgeExpired("2026-01-02T00:00:00.000Z", "2026-01-02T00:00:00.000Z");
+
+    const genOpt = yield* service.openStream(
+      session.id,
+      owner,
+      "1970-01-01T00:00:00.000Z",
+      "2099-01-01T00:00:00.000Z",
+    );
+    const gen = Option.getOrThrow(genOpt);
+    const changes = yield* Queue.dropping<"change">(1);
+    const stream = yield* buildMcpSseStream({
+      sessionId: session.id,
+      owner,
+      generation: gen,
+      protocolVersion: "2025-11-25",
+      initialCaller: makeCaller(userA),
+      lastEventSeq: seq1,
+      subscription: { changes, connected: Effect.succeed(true) },
+      recheckCaller: Effect.succeedSome(makeCaller(userA)),
+      // Authorize kvitbit://workspace only; kvitbit://documents must be filtered out.
+      authorizeUri: (_caller, uri) => uri === "kvitbit://workspace",
+      timing: { keepaliveMillis: 100, recheckEveryTicks: 3, rolloverMillis: 150, retryMs: 2000 },
+    }).pipe(Effect.provideService(McpSessionsRepo, service));
+
+    const fiber = yield* Stream.runCollect(stream).pipe(Effect.forkChild);
+    yield* TestClock.adjust("200 millis");
+    const collected = yield* Fiber.join(fiber);
+    const out = decodeChunks(collected);
+    expect(out).toContain(`id: ${seq1}\n`);
+    expect(out).toContain("kvitbit://workspace");
+    expect(out).not.toContain("kvitbit://documents");
+    expect(out).toContain("retry: 2000\n\n");
+  }).pipe(Effect.provide(TestClock.layer()), Effect.runPromise));
+
+test("buildMcpSseStream: applies rollover jitter within [rolloverMillis, rolloverMillis + rolloverJitterMillis]", () =>
+  Effect.gen(function* () {
+    const { service } = makeMcpSessionsRepoMemory();
+    const owner = { workspaceId: ws, userId: userA, grantId: "grant-1" };
+    const session = yield* service.create({
+      id: "mcps_sse_test_jitter",
+      ...owner,
+      protocolVersion: "2025-11-25",
+      now: "1970-01-01T00:00:00.000Z",
+      expiresAt: "2099-01-01T00:00:00.000Z",
+    });
+    const genOpt = yield* service.openStream(
+      session.id,
+      owner,
+      "1970-01-01T00:00:00.000Z",
+      "2099-01-01T00:00:00.000Z",
+    );
+    const gen = Option.getOrThrow(genOpt);
+    const changes = yield* Queue.dropping<"change">(1);
+    const stream = yield* buildMcpSseStream({
+      sessionId: session.id,
+      owner,
+      generation: gen,
+      protocolVersion: "2025-11-25",
+      initialCaller: makeCaller(userA),
+      lastEventSeq: null,
+      subscription: { changes, connected: Effect.succeed(true) },
+      recheckCaller: Effect.succeedSome(makeCaller(userA)),
+      authorizeUri: () => true,
+      timing: {
+        keepaliveMillis: 1000,
+        recheckEveryTicks: 3,
+        rolloverMillis: 100,
+        rolloverJitterMillis: 50,
+        retryMs: 2000,
+      },
+    }).pipe(Effect.provideService(McpSessionsRepo, service));
+
+    const fiber = yield* Stream.runCollect(stream).pipe(Effect.forkChild);
+    // Before rolloverMillis (100ms), stream must still be open.
+    yield* TestClock.adjust("99 millis");
+    expect(fiber.pollUnsafe()).toBeUndefined();
+    // After rolloverMillis + rolloverJitterMillis (150ms), stream must have rolled over cleanly.
+    yield* TestClock.adjust("51 millis");
+    const collected = yield* Fiber.join(fiber);
+    expect(decodeChunks(collected)).toContain("retry: 2000\n\n");
+  }).pipe(Effect.provide(TestClock.layer()), Effect.runPromise));

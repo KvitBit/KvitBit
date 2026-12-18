@@ -178,7 +178,7 @@ const SESSION_COLUMNS = Arr.join(", ")([
   "user_id",
   "grant_id",
   "protocol_version",
-  "stream_generation",
+  "stream_generation::text AS stream_generation",
   col.instant("last_seen_at"),
   col.instant("expires_at"),
   col.instant("closed_at"),
@@ -186,7 +186,7 @@ const SESSION_COLUMNS = Arr.join(", ")([
 ]);
 
 const EVENT_COLUMNS = Arr.join(", ")([
-  "seq",
+  "seq::text AS seq",
   "workspace_id::text AS workspace_id",
   "user_id",
   "uri",
@@ -277,7 +277,7 @@ const sqlSessionOps = (
           AND grant_id = ${owner.grantId}
           AND closed_at IS NULL
           AND expires_at > ${now}::timestamptz
-        RETURNING stream_generation`.pipe(
+        RETURNING stream_generation::text AS stream_generation`.pipe(
         Effect.map((rows) => firstIntField(rows, "stream_generation")),
         unavailable,
       ),
@@ -376,14 +376,14 @@ const sqlEventOps = (
   const eventCols = sql.unsafe(EVENT_COLUMNS);
   return {
     latestEventSeq: Effect.fn("McpSessionsRepo.latestEventSeq")((workspaceId) =>
-      sql<DbRow>`SELECT COALESCE(MAX(seq), 0) AS max_seq FROM mcp_resource_events
+      sql<DbRow>`SELECT COALESCE(MAX(seq), 0)::text AS max_seq FROM mcp_resource_events
         WHERE workspace_id = ${workspaceId}`.pipe(
         Effect.map((rows) => Option.getOrElse(firstIntField(rows, "max_seq"), () => 0)),
         unavailable,
       ),
     ),
     minEventSeq: Effect.fn("McpSessionsRepo.minEventSeq")((workspaceId) =>
-      sql<DbRow>`SELECT MIN(seq) AS min_seq FROM mcp_resource_events
+      sql<DbRow>`SELECT MIN(seq)::text AS min_seq FROM mcp_resource_events
         WHERE workspace_id = ${workspaceId}`.pipe(
         Effect.map((rows) => firstIntField(rows, "min_seq")),
         unavailable,
