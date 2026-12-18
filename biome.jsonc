@@ -377,6 +377,21 @@
       ]
     },
     {
+      "path": "./lint/no-shape-in-symbol-names.grit",
+      "resolutionKind": "config",
+      "includes": ["**", "!**/generated/**"]
+    },
+    {
+      "path": "./lint/no-wildcard-reexport.grit",
+      "resolutionKind": "config",
+      "includes": [
+        "{apps,packages,infra}/*/src/**",
+        "apps/mobile/app/**",
+        "!**/{test,tests,__tests__,__fixtures__,generated}/**",
+        "!**/*.{test,spec,test-utils}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"
+      ]
+    },
+    {
       "path": "./lint/design-system-classname-passthrough.grit",
       "resolutionKind": "config",
       "includes": [
@@ -390,7 +405,6 @@
       "resolutionKind": "config",
       "includes": [
         "apps/web/src/ui/**",
-        "apps/mobile/src/ui/**",
         "!**/*.{test,spec,test-utils}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"
       ]
     },
@@ -398,7 +412,7 @@
       "path": "./lint/design-system-icon-button-label.grit",
       "resolutionKind": "config",
       "includes": [
-        "**",
+        "apps/web/src/**",
         "!**/{test,tests,testing,__tests__,__fixtures__,generated}/**",
         "!**/*.{test,spec,test-utils}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"
       ]
@@ -407,7 +421,9 @@
       "path": "./lint/design-system-layout-only-classname.grit",
       "resolutionKind": "config",
       "includes": [
-        "**",
+        "apps/web/src/**",
+        "apps/mobile/src/**",
+        "apps/mobile/app/**",
         "!apps/web/src/ui/**",
         "!apps/mobile/src/ui/**",
         "!**/{test,tests,testing,__tests__,__fixtures__,generated}/**",
@@ -419,7 +435,6 @@
       "resolutionKind": "config",
       "includes": [
         "apps/web/src/ui/**",
-        "apps/mobile/src/ui/**",
         "!**/*.{test,spec,test-utils}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"
       ]
     },
@@ -427,7 +442,9 @@
       "path": "./lint/design-system-no-important.grit",
       "resolutionKind": "config",
       "includes": [
-        "**",
+        "apps/web/src/**",
+        "apps/mobile/src/**",
+        "apps/mobile/app/**",
         "!**/{test,tests,testing,__tests__,__fixtures__,generated}/**",
         "!**/*.{test,spec,test-utils}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"
       ]
@@ -436,7 +453,7 @@
       "path": "./lint/design-system-no-inline-style.grit",
       "resolutionKind": "config",
       "includes": [
-        "**",
+        "apps/web/src/**",
         "!**/{test,tests,testing,__tests__,__fixtures__,generated}/**",
         "!**/*.{test,spec,test-utils}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"
       ]
@@ -445,7 +462,7 @@
       "path": "./lint/design-system-no-raw-values.grit",
       "resolutionKind": "config",
       "includes": [
-        "**",
+        "apps/web/src/**",
         "!**/{test,tests,testing,__tests__,__fixtures__,generated}/**",
         "!**/*.{test,spec,test-utils}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"
       ]
@@ -454,7 +471,9 @@
       "path": "./lint/design-system-no-reach-in-selectors.grit",
       "resolutionKind": "config",
       "includes": [
-        "**",
+        "apps/web/src/**",
+        "apps/mobile/src/**",
+        "apps/mobile/app/**",
         "!apps/web/src/ui/**",
         "!apps/mobile/src/ui/**",
         "!**/{test,tests,testing,__tests__,__fixtures__,generated}/**",
@@ -465,9 +484,8 @@
       "path": "./lint/design-system-no-rebuilt-primitives.grit",
       "resolutionKind": "config",
       "includes": [
-        "**",
+        "apps/web/src/**",
         "!apps/web/src/ui/**",
-        "!apps/mobile/src/ui/**",
         "!**/{test,tests,testing,__tests__,__fixtures__,generated}/**",
         "!**/*.{test,spec,test-utils}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"
       ]
@@ -476,7 +494,9 @@
       "path": "./lint/design-system-no-template-classname.grit",
       "resolutionKind": "config",
       "includes": [
-        "**",
+        "apps/web/src/**",
+        "apps/mobile/src/**",
+        "apps/mobile/app/**",
         "!**/{test,tests,testing,__tests__,__fixtures__,generated}/**",
         "!**/*.{test,spec,test-utils}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"
       ]
@@ -485,7 +505,8 @@
       "path": "./lint/design-system-one-way-imports.grit",
       "resolutionKind": "config",
       "includes": [
-        "**",
+        "apps/web/**",
+        "apps/server/**",
         "!**/{test,tests,testing,__tests__,__fixtures__,generated}/**",
         "!**/*.{test,spec,test-utils}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
         // Cross-surface capability audit script comparing HTTP, web, and mobile dispositions.
@@ -496,7 +517,9 @@
       "path": "./lint/design-system-prefer-shorthand.grit",
       "resolutionKind": "config",
       "includes": [
-        "**",
+        "apps/web/src/**",
+        "apps/mobile/src/**",
+        "apps/mobile/app/**",
         "!**/{test,tests,testing,__tests__,__fixtures__,generated}/**",
         "!**/*.{test,spec,test-utils}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"
       ]
@@ -505,9 +528,8 @@
       "path": "./lint/design-system-semantic-tokens-only.grit",
       "resolutionKind": "config",
       "includes": [
-        "**",
+        "apps/web/src/**",
         "!apps/web/src/ui/**",
-        "!apps/mobile/src/ui/**",
         "!**/{test,tests,testing,__tests__,__fixtures__,generated}/**",
         "!**/*.{test,spec,test-utils}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"
       ]
@@ -516,8 +538,62 @@
       "path": "./lint/design-system-wrapped-libraries.grit",
       "resolutionKind": "config",
       "includes": [
-        "**",
+        "apps/web/src/**",
         "!apps/web/src/ui/**",
+        "!**/{test,tests,testing,__tests__,__fixtures__,generated}/**",
+        "!**/*.{test,spec,test-utils}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"
+      ]
+    },
+    {
+      "path": "./lint/mobile-design-system-closed-variants.grit",
+      "resolutionKind": "config",
+      "includes": [
+        "apps/mobile/src/ui/**",
+        "!**/*.{test,spec,test-utils}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"
+      ]
+    },
+    {
+      "path": "./lint/mobile-design-system-icon-button-label.grit",
+      "resolutionKind": "config",
+      "includes": [
+        "apps/mobile/**",
+        "!**/{test,tests,testing,__tests__,__fixtures__,generated}/**",
+        "!**/*.{test,spec,test-utils}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"
+      ]
+    },
+    {
+      "path": "./lint/mobile-design-system-no-boolean-variants.grit",
+      "resolutionKind": "config",
+      "includes": [
+        "apps/mobile/src/ui/**",
+        "!**/*.{test,spec,test-utils}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"
+      ]
+    },
+    {
+      "path": "./lint/mobile-design-system-no-inline-style.grit",
+      "resolutionKind": "config",
+      "includes": [
+        "apps/mobile/**",
+        "!**/{test,tests,testing,__tests__,__fixtures__,generated}/**",
+        "!**/*.{test,spec,test-utils}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"
+      ]
+    },
+    {
+      "path": "./lint/mobile-design-system-no-raw-colors.grit",
+      "resolutionKind": "config",
+      "includes": [
+        "apps/mobile/src/**",
+        "apps/mobile/app/**",
+        "!apps/mobile/src/ui/tokens.ts",
+        "!**/{test,tests,testing,__tests__,__fixtures__,generated}/**",
+        "!**/*.{test,spec,test-utils}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"
+      ]
+    },
+    {
+      "path": "./lint/mobile-design-system-no-rebuilt-primitives.grit",
+      "resolutionKind": "config",
+      "includes": [
+        "apps/mobile/**",
         "!apps/mobile/src/ui/**",
         "!**/{test,tests,testing,__tests__,__fixtures__,generated}/**",
         "!**/*.{test,spec,test-utils}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"
@@ -542,6 +618,43 @@
         // System notice CLI and its test connect through the server's database layers.
         "!scripts/system-notice.ts",
         "!scripts/system-notice.test.ts"
+      ]
+    },
+    {
+      "path": "./lint/mobile-design-system-one-way-imports.grit",
+      "resolutionKind": "config",
+      "includes": [
+        "apps/mobile/**",
+        "!**/{test,tests,testing,__tests__,__fixtures__,generated}/**",
+        "!**/*.{test,spec,test-utils}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"
+      ]
+    },
+    {
+      "path": "./lint/mobile-design-system-semantic-tokens-only.grit",
+      "resolutionKind": "config",
+      "includes": [
+        "apps/mobile/src/**",
+        "apps/mobile/app/**",
+        "!apps/mobile/src/ui/**",
+        // Launch splash matches the native splash master before theme tokens load.
+        "!apps/mobile/src/updates/launch-update.ts",
+        "!apps/mobile/src/updates/splash-reveal-overlay.tsx",
+        "!apps/mobile/src/updates/splash-surface.ts",
+        "!**/{test,tests,testing,__tests__,__fixtures__,generated}/**",
+        "!**/*.{test,spec,test-utils}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"
+      ]
+    },
+    {
+      "path": "./lint/mobile-design-system-wrapped-libraries.grit",
+      "resolutionKind": "config",
+      "includes": [
+        "apps/mobile/**",
+        "!apps/mobile/src/ui/**",
+        // Theme provider syncs runtime Uniwind CSS variables; launch splash paints the native splash SVG hand-off.
+        "!apps/mobile/src/theme/uniwind-theme.ts",
+        "!apps/mobile/src/updates/splash-reveal-overlay.tsx",
+        "!**/{test,tests,testing,__tests__,__fixtures__,generated}/**",
+        "!**/*.{test,spec,test-utils}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"
       ]
     }
   ],
@@ -580,7 +693,7 @@
         "noJsxLiterals": "off",
         "noMagicNumbers": "off",
         "noNegationElse": "off",
-        "noNestedTernary": "off",
+        "noNestedTernary": "error",
         "noTernary": "off",
         "useBlockStatements": "off",
         "useConsistentArrayType": "off",
@@ -1144,6 +1257,92 @@
         }
       }
     },
+    // Mobile design-system import guards. An override replaces noRestrictedImports options, so each
+    // narrower mobile override repeats the core bans and lucide-react-native root barrel ban.
+    {
+      "includes": ["apps/mobile/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "@kvitbit/core/runtime": "The core runtime port is reserved for server runtime and worker wiring.",
+                  "lucide-react-native": "Import each icon from its own entry, as in `import Mail from \"lucide-react-native/icons/mail\"`: Metro bundles every icon the root entry exports.",
+                  "lucide-react-native/icons": "Import each icon from its own entry, as in `import Mail from \"lucide-react-native/icons/mail\"`: Metro bundles every icon the barrel entry exports."
+                },
+                "patterns": [
+                  {
+                    "group": [
+                      "**/core/src/runtime*",
+                      "**/core/src/jobs*",
+                      "**/core/src/internal/system*",
+                      "**/core/src/modules/documents/deliveries/steps*",
+                      "**/core/src/modules/documents/reminders/select*",
+                      "**/core/src/modules/notifications/steps*",
+                      "**/core/src/modules/notifications/webhook-steps*",
+                      "**/core/src/modules/reports/exports*",
+                      "**/core/src/modules/notifications/digests*",
+                      "**/core/src/modules/recurring/issuance*",
+                      "**/core/src/modules/addressBooks/probe*"
+                    ],
+                    "message": "Surface adapters use the core user port."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": [
+        "apps/mobile/**",
+        "!apps/mobile/src/ui/**",
+        "!apps/mobile/src/testing/**",
+        "!**/*.test.ts",
+        "!**/*.test.tsx"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "@kvitbit/core/runtime": "The core runtime port is reserved for server runtime and worker wiring.",
+                  "lucide-react-native": "Import each icon from its own entry, as in `import Mail from \"lucide-react-native/icons/mail\"`: Metro bundles every icon the root entry exports.",
+                  "lucide-react-native/icons": "Import each icon from its own entry, as in `import Mail from \"lucide-react-native/icons/mail\"`: Metro bundles every icon the barrel entry exports.",
+                  "react-native": {
+                    "importNames": ["Text", "TextInput"],
+                    "message": "Use Text (src/ui/text.ts) or TextField (src/ui/field.tsx), which apply the theme type scale and font settings."
+                  }
+                },
+                "patterns": [
+                  {
+                    "group": [
+                      "**/core/src/runtime*",
+                      "**/core/src/jobs*",
+                      "**/core/src/internal/system*",
+                      "**/core/src/modules/documents/deliveries/steps*",
+                      "**/core/src/modules/documents/reminders/select*",
+                      "**/core/src/modules/notifications/steps*",
+                      "**/core/src/modules/notifications/webhook-steps*",
+                      "**/core/src/modules/reports/exports*",
+                      "**/core/src/modules/notifications/digests*",
+                      "**/core/src/modules/recurring/issuance*",
+                      "**/core/src/modules/addressBooks/probe*"
+                    ],
+                    "message": "Surface adapters use the core user port."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
     // Mobile routes and shell use LocalStore, never the transport or local adapter directly (ADR-0014).
     {
       "includes": [
@@ -1161,7 +1360,13 @@
               "level": "error",
               "options": {
                 "paths": {
-                  "@kvitbit/core/runtime": "The core runtime port is reserved for server runtime and worker wiring."
+                  "@kvitbit/core/runtime": "The core runtime port is reserved for server runtime and worker wiring.",
+                  "lucide-react-native": "Import each icon from its own entry, as in `import Mail from \"lucide-react-native/icons/mail\"`: Metro bundles every icon the root entry exports.",
+                  "lucide-react-native/icons": "Import each icon from its own entry, as in `import Mail from \"lucide-react-native/icons/mail\"`: Metro bundles every icon the barrel entry exports.",
+                  "react-native": {
+                    "importNames": ["Text", "TextInput"],
+                    "message": "Use Text (src/ui/text.ts) or TextField (src/ui/field.tsx), which apply the theme type scale and font settings."
+                  }
                 },
                 "patterns": [
                   {
@@ -1215,7 +1420,13 @@
               "options": {
                 "paths": {
                   "@kvitbit/core/runtime": "The core runtime port is reserved for server runtime and worker wiring.",
-                  "@kvitbit/core/testing": "@kvitbit/core/testing is reserved for tests and trace replays; never import it in app source."
+                  "@kvitbit/core/testing": "@kvitbit/core/testing is reserved for tests and trace replays; never import it in app source.",
+                  "lucide-react-native": "Import each icon from its own entry, as in `import Mail from \"lucide-react-native/icons/mail\"`: Metro bundles every icon the root entry exports.",
+                  "lucide-react-native/icons": "Import each icon from its own entry, as in `import Mail from \"lucide-react-native/icons/mail\"`: Metro bundles every icon the barrel entry exports.",
+                  "react-native": {
+                    "importNames": ["Text", "TextInput"],
+                    "message": "Use Text (src/ui/text.ts) or TextField (src/ui/field.tsx), which apply the theme type scale and font settings."
+                  }
                 },
                 "patterns": [
                   {
@@ -1294,7 +1505,13 @@
               "options": {
                 "paths": {
                   "@kvitbit/core/runtime": "The core runtime port is reserved for server runtime and worker wiring.",
-                  "@kvitbit/core/testing": "@kvitbit/core/testing is reserved for tests and trace replays; never import it in app source."
+                  "@kvitbit/core/testing": "@kvitbit/core/testing is reserved for tests and trace replays; never import it in app source.",
+                  "lucide-react-native": "Import each icon from its own entry, as in `import Mail from \"lucide-react-native/icons/mail\"`: Metro bundles every icon the root entry exports.",
+                  "lucide-react-native/icons": "Import each icon from its own entry, as in `import Mail from \"lucide-react-native/icons/mail\"`: Metro bundles every icon the barrel entry exports.",
+                  "react-native": {
+                    "importNames": ["Text", "TextInput"],
+                    "message": "Use Text (src/ui/text.ts) or TextField (src/ui/field.tsx), which apply the theme type scale and font settings."
+                  }
                 },
                 "patterns": [
                   {

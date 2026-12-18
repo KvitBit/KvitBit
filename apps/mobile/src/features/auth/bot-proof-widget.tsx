@@ -1,9 +1,9 @@
-import { CheckCircle2, ShieldAlert } from "lucide-react-native";
-import { ActivityIndicator, View } from "react-native";
+import CheckCircle2 from "lucide-react-native/icons/circle-check";
+import ShieldAlert from "lucide-react-native/icons/shield-exclamation-point";
+import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import type { BotProofState } from "../../platform/altcha/bot-proof";
-import { useTheme } from "../../theme/theme-provider";
-import { Banner, Icon, Text } from "../../ui";
+import { Banner, Icon, LoadingIndicator, Text } from "../../ui";
 
 /** Inline ALTCHA status, shown only when verification is slow, failed, or awaited on submit. */
 export function BotProofWidget(props: {
@@ -12,7 +12,6 @@ export function BotProofWidget(props: {
   readonly visible?: boolean;
 }) {
   const { t } = useI18n();
-  const theme = useTheme();
   const { state } = props;
 
   if (state._tag === "NotRequired") return null;
@@ -28,19 +27,15 @@ export function BotProofWidget(props: {
     );
   }
 
-  const percent =
-    state._tag === "Solved"
-      ? 100
-      : state._tag === "Solving"
-        ? Math.min(100, Math.max(0, Math.round(state.progress * 100)))
-        : 0;
-
-  const label =
-    state._tag === "Fetching"
-      ? t("auth.botProof.verifying")
-      : state._tag === "Solving"
-        ? t("auth.botProof.progress", { percent })
-        : t("auth.botProof.verified");
+  let percent = 0;
+  let label = t("auth.botProof.verifying");
+  if (state._tag === "Solved") {
+    percent = 100;
+    label = t("auth.botProof.verified");
+  } else if (state._tag === "Solving") {
+    percent = Math.min(100, Math.max(0, Math.round(state.progress * 100)));
+    label = t("auth.botProof.progress", { percent });
+  }
 
   return (
     <View
@@ -52,7 +47,7 @@ export function BotProofWidget(props: {
       {state._tag === "Solved" ? (
         <Icon icon={CheckCircle2} size={18} color="primary" />
       ) : (
-        <ActivityIndicator size="small" color={theme.colors.primary} />
+        <LoadingIndicator size="small" color="primary" />
       )}
       <View className="flex-1 gap-2">
         <Text variant="bodyMedium">{label}</Text>

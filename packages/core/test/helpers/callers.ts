@@ -48,6 +48,8 @@ export const member: {
   (args) => Schema.is(Role)(args[0]),
   (role: Role, options: MemberOptions = {}): MemberCaller => {
     const scopes = options.scopes ?? "all";
+    const defaultClient =
+      scopes === "all" ? null : ({ kind: "api_key", id: "key-1", name: "Test key" } as const);
     return {
       _tag: "Member",
       userId: options.userId ?? USER_A,
@@ -56,12 +58,7 @@ export const member: {
       scopes,
       locale: options.locale ?? "cs",
       channel: options.channel ?? (scopes === "all" ? "web" : "api"),
-      client:
-        options.client !== undefined
-          ? options.client
-          : scopes === "all"
-            ? null
-            : { kind: "api_key", id: "key-1", name: "Test key" },
+      client: options.client !== undefined ? options.client : defaultClient,
     };
   },
 );

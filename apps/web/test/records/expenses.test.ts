@@ -5,7 +5,7 @@ import { HtmlScene } from "@effect/ui/html/testing";
 import { Locator } from "@effect/ui/testing";
 import { PreconditionFailed } from "@kvitbit/api-contract";
 import { ExpenseId, type ExpensePatch, ExpenseView } from "@kvitbit/domain";
-import type { LocalStoreShape } from "@kvitbit/ui-port/local";
+import type { LocalStoreService } from "@kvitbit/ui-port/local";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { failureFromUnknown } from "../../src/app/api";
@@ -371,7 +371,7 @@ describe("Expenses page TEA", () => {
       reload.model,
     );
     const requestedPolicies: Array<string | undefined> = [];
-    const store: Partial<LocalStoreShape> = {
+    const store: Partial<LocalStoreService> = {
       get: (request) => {
         requestedPolicies.push(request.policy);
         return Effect.fail({ _tag: "Offline" });
@@ -1302,7 +1302,7 @@ test("expenses retains an interactive conflict in the outbox", async () => {
 test("expenses uses its own replayed revision even if blur beats the outbox reply", async () => {
   const { update, save, change, drained } = pendingSave();
   const writes: RecordedWrite[] = [];
-  const store: Partial<LocalStoreShape> = {
+  const store: Partial<LocalStoreService> = {
     ...queuingStore({ writes, id: "edit" }),
     confirmation: (_scope, id) =>
       Effect.succeed(id === "edit" ? { id: SAMPLE_VIEW.id, revision: 4 } : null),

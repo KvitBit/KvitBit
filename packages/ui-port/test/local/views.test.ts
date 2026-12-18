@@ -16,8 +16,8 @@ import * as TestClock from "effect/testing/TestClock";
 import { attempt } from "../../src/api/result";
 import { stringifyJson } from "../../src/json";
 import {
-  type LocalPersistenceShape,
-  type LocalRemoteShape,
+  type LocalPersistenceService,
+  type LocalRemoteService,
   onlineClient,
   StorageAborted,
   StorageQuota,
@@ -58,32 +58,36 @@ const withViews = (
             reason: new HttpClientError.TransportError({ request }),
           }),
         );
-      const body =
-        state.deleted === true
-          ? { _tag: "NotFound", entity: "Document", id: WS }
-          : state.forbidden === true
-            ? { _tag: "Forbidden", action: "member.read" }
-            : Str.includes(request.url, "/members")
-              ? members
-              : Str.includes(request.url, "/reports/")
-                ? {
-                    report: "revenue",
-                    period: { from: "2026-01-01", to: "2026-01-31" },
-                    groupBy: "month",
-                    rows: [],
-                    totals: {
-                      count: 0,
-                      net: { amount: "0", currency: "CZK" },
-                      vat: { amount: "0", currency: "CZK" },
-                      gross: { amount: "0", currency: "CZK" },
-                    },
-                  }
-                : [];
+      const resolveBody = () => {
+        if (state.deleted === true) return { _tag: "NotFound", entity: "Document", id: WS };
+        if (state.forbidden === true) return { _tag: "Forbidden", action: "member.read" };
+        if (Str.includes(request.url, "/members")) return members;
+        if (Str.includes(request.url, "/reports/")) {
+          return {
+            report: "revenue",
+            period: { from: "2026-01-01", to: "2026-01-31" },
+            groupBy: "month",
+            rows: [],
+            totals: {
+              count: 0,
+              net: { amount: "0", currency: "CZK" },
+              vat: { amount: "0", currency: "CZK" },
+              gross: { amount: "0", currency: "CZK" },
+            },
+          };
+        }
+        return [];
+      };
+      const resolveStatus = () => {
+        if (state.deleted === true) return 404;
+        return state.forbidden === true ? 403 : 200;
+      };
+      const body = resolveBody();
       return Effect.succeed(
         HttpClientResponse.fromWeb(
           request,
           new Response(stringifyJson(body), {
-            status: state.deleted === true ? 404 : state.forbidden === true ? 403 : 200,
+            status: resolveStatus(),
             headers: { "content-type": "application/json" },
           }),
         ),
@@ -92,7 +96,7 @@ const withViews = (
     const client = yield* HttpApiClient.make(Api, { baseUrl: "http://fake" }).pipe(
       Effect.provideService(HttpClient.HttpClient, http),
     );
-    const remote: LocalRemoteShape = {
+    const remote: LocalRemoteService = {
       ...tab.engine.remote,
       online: (guard, read) => onlineClient(guard)(client, read),
       changes: () =>
@@ -138,7 +142,7 @@ test("view quota preserves collections unless a denied reply cannot be removed",
       const api = yield* withViews(tab, state);
       yield* api.roster();
       const storage = yield* tab.engine.persistence.open(scope);
-      const persistence: LocalPersistenceShape = {
+      const persistence: LocalPersistenceService = {
         ...tab.engine.persistence,
         open: (owner) =>
           tab.engine.persistence.open(owner).pipe(
@@ -186,7 +190,7 @@ test.each([true, false])(
         });
         const queued = yield* storage.readOutbox;
         expect(queued.length).toBe(1);
-        const persistence: LocalPersistenceShape = {
+        const persistence: LocalPersistenceService = {
           ...tab.engine.persistence,
           open: (owner) =>
             tab.engine.persistence.open(owner).pipe(
@@ -422,7 +426,7 @@ test("a peer sign-in during view cleanup cannot preserve deleted payments", () =
       const api = yield* withViews(tab, state);
       yield* api.payments;
       const peer = yield* Fake.openTab(origin, server, clock);
-      const persistence: LocalPersistenceShape = {
+      const persistence: LocalPersistenceService = {
         ...tab.engine.persistence,
         open: (owner) =>
           tab.engine.persistence.open(owner).pipe(

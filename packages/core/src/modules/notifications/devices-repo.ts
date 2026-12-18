@@ -35,8 +35,10 @@ export class PushDevicesRepo extends Context.Service<
   }
 >()("@kvitbit/core/modules/notifications/devices-repo/PushDevicesRepo") {}
 
-const newestFirst = (a: PushDeviceRecord, b: PushDeviceRecord) =>
-  a.lastSeenAt < b.lastSeenAt ? 1 : a.lastSeenAt > b.lastSeenAt ? -1 : 0;
+const newestFirst = (a: PushDeviceRecord, b: PushDeviceRecord) => {
+  if (a.lastSeenAt < b.lastSeenAt) return 1;
+  return a.lastSeenAt > b.lastSeenAt ? -1 : 0;
+};
 
 /** In-memory `PushDevicesRepo` (tests). */
 export const PushDevicesRepoMemory: Layer.Layer<PushDevicesRepo> = Layer.effect(

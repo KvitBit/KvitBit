@@ -12,13 +12,13 @@ import {
   idempotencyHeaders,
   type Remote,
 } from "@kvitbit/ui-port/api";
-import type { LocalStoreShape } from "@kvitbit/ui-port/local";
+import type { LocalStoreService } from "@kvitbit/ui-port/local";
 import { canWriteWorkspace } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import { Ellipsis } from "lucide-react-native";
+import Ellipsis from "lucide-react-native/icons/ellipsis";
 import { useMemo, useState } from "react";
 import { View } from "react-native";
 import type { I18n } from "../../i18n/i18n-context";
@@ -91,7 +91,7 @@ const canShare = (doc: DocumentView, workspace: WorkspaceSummary) =>
   doc.share !== null || canWriteWorkspace(workspace);
 
 const currentDocument =
-  (workspaceId: WorkspaceSummary["id"], id: DocumentId) => (store: LocalStoreShape) =>
+  (workspaceId: WorkspaceSummary["id"], id: DocumentId) => (store: LocalStoreService) =>
     store
       .get({ collection: "documents", workspaceId, id, policy: "serverOnly" })
       .pipe(Effect.map((got) => got.value));

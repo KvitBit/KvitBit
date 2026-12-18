@@ -257,13 +257,11 @@ export const ScopeMatrixEditor = (o: ScopeMatrixProps): Markup => {
           ...(canWrite ? [{ id: "read_write", label: o.t.t("scopePicker.presetReadWrite") }] : []),
           { id: "custom", label: o.t.t("scopePicker.custom") },
         ]}
-        onSelect={(id) =>
-          id === "read" || id === "read_write"
-            ? o.onPreset(id)
-            : id === "custom"
-              ? o.onCustom
-              : undefined
-        }
+        onSelect={(id) => {
+          if (id === "read" || id === "read_write") return o.onPreset(id);
+          if (id === "custom") return o.onCustom;
+          return undefined;
+        }}
       />
       <p class={cn(ui.small, ui.muted)}>{o.t.t("scopePicker.writeImpliesRead")}</p>
       <div class="overflow-x-auto rounded-panel border border-outline-variant bg-surface-container-lowest">

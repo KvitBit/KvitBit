@@ -24,11 +24,11 @@ import {
   type ListRequest,
   type ListValue,
   LocalRemote,
-  type LocalRemoteShape,
+  type LocalRemoteService,
   LocalSession,
-  type LocalSessionShape,
+  type LocalSessionService,
   LocalStore,
-  type LocalStoreShape,
+  type LocalStoreService,
   type LookupKind,
   type LookupRequest,
   type LookupValue,
@@ -88,7 +88,7 @@ function lookupFrom(
 const read = <A>(value: A) => ({ value, source: "server" as const, pending: [] });
 
 const listFrom = <C extends CachedCollection>(
-  remote: LocalRemoteShape,
+  remote: LocalRemoteService,
   request: ListRequest<C>,
 ): Effect.Effect<ListValue<C>, Api.UiError> =>
   remote
@@ -104,7 +104,7 @@ const listFrom = <C extends CachedCollection>(
     );
 
 const getFrom = <C extends GettableCollection>(
-  remote: LocalRemoteShape,
+  remote: LocalRemoteService,
   request: GetRequest<C>,
 ): Effect.Effect<RecordValue<C>, Api.UiError> =>
   remote
@@ -124,7 +124,7 @@ let requestKeys = 0;
 type Ops<K extends IntentKind> = KindOps<WriteInput<K>, WriteValue<K>>;
 
 const writeThrough = <K extends IntentKind>(
-  remote: LocalRemoteShape,
+  remote: LocalRemoteService,
   kind: K,
   input: WriteInput<K>,
 ): Effect.Effect<Written<K>> =>
@@ -136,8 +136,10 @@ const writeThrough = <K extends IntentKind>(
       .encode(input)
       .pipe(Effect.mapError(() => Api.UiError.unexpected(422)));
     const target = ops.target(input);
-    const targetId =
-      target === null ? null : target._tag === "Server" ? target.id : `pending-${target.intentId}`;
+    let targetId: string | null = null;
+    if (target !== null) {
+      targetId = target._tag === "Server" ? target.id : `pending-${target.intentId}`;
+    }
     const intent: Intent = {
       id: intentId,
       kind,
@@ -210,9 +212,9 @@ const memory = new Map<string, string>();
 
 const makeTestLocalStoreImpl = (
   client: KvitbitApiClient,
-  remote: LocalRemoteShape,
-  overrides: Partial<LocalStoreShape>,
-): LocalStoreShape => ({
+  remote: LocalRemoteService,
+  overrides: Partial<LocalStoreService>,
+): LocalStoreService => ({
   online: (call) => call(client),
   recordForCapture: (request) => ui(client.expenses.record(request)),
   lookup: (request) => lookupFrom(client, request),
@@ -243,7 +245,9 @@ const makeTestLocalStoreImpl = (
 });
 
 /** `LocalStore` over `@kvitbit/local-adapters/remote` and the (mocked) global `fetch`. */
-export const testLocalStore = (overrides: Partial<LocalStoreShape> = {}): Layer.Layer<LocalStore> =>
+export const testLocalStore = (
+  overrides: Partial<LocalStoreService> = {},
+): Layer.Layer<LocalStore> =>
   Effect.gen(function* () {
     const client = yield* KvitbitApi;
     const remote = yield* LocalRemote;
@@ -272,7 +276,9 @@ const idleStatus: SyncStatus = {
   needsSession: false,
 };
 
-const makeTestLocalSession = (overrides: Partial<LocalSessionShape> = {}): LocalSessionShape => ({
+const makeTestLocalSession = (
+  overrides: Partial<LocalSessionService> = {},
+): LocalSessionService => ({
   activate: () => Effect.void,
   unsynced: Effect.succeed(0),
   signOut: () => Effect.void,
@@ -283,14 +289,15 @@ const makeTestLocalSession = (overrides: Partial<LocalSessionShape> = {}): Local
   ...overrides,
 });
 
-const testLocalSession = (overrides: Partial<LocalSessionShape> = {}): Layer.Layer<LocalSession> =>
-  Layer.succeed(LocalSession)(makeTestLocalSession(overrides));
+const testLocalSession = (
+  overrides: Partial<LocalSessionService> = {},
+): Layer.Layer<LocalSession> => Layer.succeed(LocalSession)(makeTestLocalSession(overrides));
 
 /** `RunApi`, `RunShell` and the doubles themselves (for subscriptions): what a test provides. */
 export const testRunApi = (
   doubles: {
-    readonly store?: Partial<LocalStoreShape>;
-    readonly session?: Partial<LocalSessionShape>;
+    readonly store?: Partial<LocalStoreService>;
+    readonly session?: Partial<LocalSessionService>;
   } = {},
 ) =>
   Layer.mergeAll(RunApi.fromClient, RunShell.fromServices).pipe(

@@ -1,9 +1,10 @@
 import { WorkspaceSettingsPatch, type WorkspaceView } from "@kvitbit/domain/contract";
 import type { Remote, UiError } from "@kvitbit/ui-port/api";
-import type { LocalStoreShape } from "@kvitbit/ui-port/local";
+import type { LocalStoreService } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Str from "effect/String";
-import { Plus, X } from "lucide-react-native";
+import Plus from "lucide-react-native/icons/plus";
+import X from "lucide-react-native/icons/x";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
@@ -155,7 +156,7 @@ export function RemindersSection() {
   const editable = canEditWorkspaceSettings(workspace.role, workspace.closed);
   const remote = useScopedStoreRemote({
     call: useCallback(
-      (store: LocalStoreShape) =>
+      (store: LocalStoreService) =>
         store.lookup({ kind: "workspace", workspaceId: workspace.id, policy: "networkFirst" }),
       [workspace.id],
     ),

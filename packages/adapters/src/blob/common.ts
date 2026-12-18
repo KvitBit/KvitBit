@@ -55,7 +55,7 @@ export interface BucketListOptions {
 }
 
 /** Read-only bucket operations over arbitrary object keys (outside `BlobStorage`). */
-export interface BucketReaderShape {
+export interface BucketReader {
   readonly list: (options?: BucketListOptions) => Stream.Stream<BucketObjectEntry, BlobUnavailable>;
   readonly stat: (
     key: RawObjectKey,

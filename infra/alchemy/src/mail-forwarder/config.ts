@@ -17,7 +17,7 @@ export interface BankMailConfig {
   readonly webhookSecret: string;
 }
 
-export interface MailForwarderConfigShape {
+export interface MailForwarderConfigValues {
   readonly domain: string;
   readonly mxHost: string;
   readonly forwardTo: string;
@@ -141,7 +141,7 @@ const resolveBankMailConfig = (raw: {
 };
 
 export const loadMailForwarderConfig: Effect.Effect<
-  MailForwarderConfigShape,
+  MailForwarderConfigValues,
   Config.ConfigError | InvalidMailForwarderConfig
 > = Effect.gen(function* () {
   const raw = yield* rawMailForwarderConfig;
@@ -189,7 +189,7 @@ export const loadMailForwarderConfig: Effect.Effect<
   const bankMail = yield* resolveBankMailConfig(raw);
   const allowedRecipients = new Set(Arr.map(aliases, (alias) => `${alias}@${domain}`));
 
-  const base: MailForwarderConfigShape = {
+  const base: MailForwarderConfigValues = {
     domain,
     mxHost,
     forwardTo,

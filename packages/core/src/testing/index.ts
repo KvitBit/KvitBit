@@ -77,6 +77,17 @@ export {
   ShareLinksTestLayer,
   WorkspacesTestLayer,
 } from "./layers";
-export * from "./ports";
+
+export {
+  CaptureEmailSender,
+  DisabledPushSender,
+  DisabledWebhookSender,
+  FakeCompanyRegistry,
+  FixtureRates,
+  MemoryBlobStorage,
+  PushTokenCipherTest,
+  WebhookSecretCipherTest,
+  WebhookSecretGeneratorTest,
+} from "./ports";
 export type { TestCoreOptions, TestCoreServices } from "./TestCore";
 export { CoreReposMemory, TestCore, TestCoreFakes } from "./TestCore";

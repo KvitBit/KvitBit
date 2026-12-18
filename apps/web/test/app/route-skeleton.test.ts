@@ -17,7 +17,7 @@ describe("Route-matched session splash and in-page loading skeletons", () => {
     const en = await renderPath(`/w/${WS}`, { locale: "en", session: unknownSession });
     expect(en.html).toContain('aria-busy="true"');
     expect(en.html).toContain(
-      "@container mx-auto flex w-full max-w-7xl flex-col gap-5 px-4 pt-4 pb-8 @[768px]:px-7 @[768px]:pt-6 @[768px]:pb-12",
+      "@container mx-auto flex w-full max-w-7xl flex-col gap-5 px-4 pt-4 pb-8 @3xl:px-7 @3xl:pt-6 @3xl:pb-12",
     );
     expect(en.html).toContain("kb-skeleton");
     expect(en.html).toContain("Dashboard");
@@ -26,7 +26,7 @@ describe("Route-matched session splash and in-page loading skeletons", () => {
     expect(en.html).toContain("Overdue");
     expect(en.html).toContain("Expenses (period)");
     expect(en.html).toContain(
-      'class="grid grid-cols-1 gap-3 @[360px]:grid-cols-2 @[760px]:grid-cols-4" data-slot="dashboard-kpis"',
+      'class="grid grid-cols-1 gap-3 @kpi:grid-cols-2 @split:grid-cols-4" data-slot="dashboard-kpis"',
     );
     expect(en.html).toContain("Cashflow (12 months)");
     expect(en.html).toContain('data-slot="bar-chart"');
@@ -49,7 +49,7 @@ describe("Route-matched session splash and in-page loading skeletons", () => {
     expect(en.html).toContain("Revenue (period)");
     expect(en.html).toContain("Expenses (period)");
     expect(en.html).toContain(
-      'class="grid grid-cols-1 gap-3 @[360px]:grid-cols-2 @[760px]:grid-cols-4" data-slot="dashboard-kpis"',
+      'class="grid grid-cols-1 gap-3 @kpi:grid-cols-2 @split:grid-cols-4" data-slot="dashboard-kpis"',
     );
     expect(en.html).toContain('data-slot="bar-chart"');
     expect(en.html).toContain("Incoming");

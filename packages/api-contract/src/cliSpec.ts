@@ -491,8 +491,11 @@ export const CLI_EXIT_CODES: ReadonlyArray<CliExitCodeSpec> = [
   },
 ];
 
-const statusClassOf = (status: number) =>
-  status >= 500 ? Option.some("5xx") : status >= 400 ? Option.some("4xx") : Option.none();
+const statusClassOf = (status: number) => {
+  if (status >= 500) return Option.some("5xx");
+  if (status >= 400) return Option.some("4xx");
+  return Option.none();
+};
 
 /** The exit code for a failed request answered with `status`. */
 export const cliExitCodeForStatus = (status: number): CliExitCode => {

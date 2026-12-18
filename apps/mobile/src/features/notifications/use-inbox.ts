@@ -1,6 +1,6 @@
 import type { WorkspaceSummary } from "@kvitbit/domain/contract";
 import type { UiError } from "@kvitbit/ui-port/api";
-import type { LocalStoreShape } from "@kvitbit/ui-port/local";
+import type { LocalStoreService } from "@kvitbit/ui-port/local";
 import type { InboxTab, NotificationItem } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -29,7 +29,7 @@ export interface Inbox {
   readonly open: (item: NotificationItem) => void;
 }
 
-const accountOutbox = (store: LocalStoreShape) => store.outbox({ _tag: "Account" });
+const accountOutbox = (store: LocalStoreService) => store.outbox({ _tag: "Account" });
 
 function usePendingReads(
   page: InboxPage,

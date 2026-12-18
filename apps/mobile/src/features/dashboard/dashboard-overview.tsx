@@ -9,7 +9,7 @@ import {
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Option from "effect/Option";
-import { AlertCircle } from "lucide-react-native";
+import AlertCircle from "lucide-react-native/icons/circle-exclamation-point";
 import { type ReactNode, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";

@@ -29,7 +29,11 @@ export const clamp: {
   (hi: number, x: number): (lo: number) => number;
   (lo: number, hi: number, x: number): number;
 } = Fn.dual(3, (lo: number, hi: number, x: number): number => Math.min(hi, Math.max(lo, x)));
-const signum = (x: number): number => (x < 0 ? -1 : x > 0 ? 1 : 0);
+const signum = (x: number): number => {
+  if (x < 0) return -1;
+  if (x > 0) return 1;
+  return 0;
+};
 
 const sanitizeDegrees = (deg: number): number => {
   const d = deg % 360;

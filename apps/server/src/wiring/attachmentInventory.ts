@@ -1,7 +1,7 @@
 import * as BunFileSystem from "@effect/platform-bun/BunFileSystem";
 import * as BunPath from "@effect/platform-bun/BunPath";
 import {
-  type BucketReaderShape,
+  type BucketReader,
   GcsAccessTokens,
   GcsBlobStorage,
   LocalDiskBlobStorage,
@@ -31,7 +31,7 @@ const attachmentKey = new RegExp(
 const ATTACHMENT_PREFIX = "workspaces/";
 const ATTACHMENT_GLOB = "workspaces/*/expenses/*/attachments/*";
 
-const fromBucketReader = (reader: BucketReaderShape) =>
+const fromBucketReader = (reader: BucketReader) =>
   AttachmentInventory.of({
     olderThan: (cutoffMs) =>
       reader

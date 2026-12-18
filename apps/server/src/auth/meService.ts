@@ -280,12 +280,12 @@ const makeUpdatePreferences = (sql: SqlClient.SqlClient, digest: Digest.Digest["
     return yield* withResolvedTheme(stored).pipe(Effect.provideService(Digest.Digest, digest));
   });
 
-export interface MeServiceShape {
+export interface MeServiceApi {
   readonly getPreferences: ReturnType<typeof makeGetPreferences>;
   readonly updatePreferences: ReturnType<typeof makeUpdatePreferences>;
 }
 
-export class MeService extends Context.Service<MeService, MeServiceShape>()(
+export class MeService extends Context.Service<MeService, MeServiceApi>()(
   "@kvitbit/server/auth/meService",
 ) {}
 

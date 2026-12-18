@@ -227,12 +227,13 @@ export type RouteBase = "/" | "/app/";
 const kebab = (value: string): string => {
   let segment = "";
   for (const character of value) {
-    segment +=
-      character >= "A" && character <= "Z"
-        ? `-${Str.toLowerCase(character)}`
-        : character === "_"
-          ? "-"
-          : character;
+    if (character >= "A" && character <= "Z") {
+      segment += `-${Str.toLowerCase(character)}`;
+    } else if (character === "_") {
+      segment += "-";
+    } else {
+      segment += character;
+    }
   }
   return segment;
 };
@@ -410,8 +411,11 @@ const pick = (q: Map<string, string>, keys: ReadonlyArray<string>): Record<strin
   return out;
 };
 
-const parseBool = (value: string | undefined): boolean | string | undefined =>
-  value === "true" ? true : value === "false" ? false : value;
+const parseBool = (value: string | undefined): boolean | string | undefined => {
+  if (value === "true") return true;
+  if (value === "false") return false;
+  return value;
+};
 
 const parseIntParam = (value: string | undefined): number | string | undefined =>
   value !== undefined && INTEGER_PARAM.test(value) ? Number(value) : value;
@@ -743,14 +747,12 @@ export const Routes = {
    * Anything else opens the app without a target (None).
    */
   fromDeepLink,
-  requires: (r: Route): "public" | "account" | "workspace" =>
-    r._tag === "CliAuthorize" && r.token === undefined
-      ? "public"
-      : PUBLIC_TAGS.has(r._tag)
-        ? "public"
-        : "ws" in r
-          ? "workspace"
-          : "account",
+  requires: (r: Route): "public" | "account" | "workspace" => {
+    if ((r._tag === "CliAuthorize" && r.token === undefined) || PUBLIC_TAGS.has(r._tag)) {
+      return "public";
+    }
+    return "ws" in r ? "workspace" : "account";
+  },
 };
 
 // --- Navigation ----------------------------------------------------------------------------------

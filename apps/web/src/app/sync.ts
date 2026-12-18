@@ -11,7 +11,7 @@ import {
   isTemplateConflict,
   LocalSession,
   LocalStore,
-  type LocalStoreShape,
+  type LocalStoreService,
   type OutboxScope,
   TemplateConflicts,
 } from "@kvitbit/ui-port/local";
@@ -145,7 +145,10 @@ const activationChanged = (previous: SessionState, next: SignedIn): boolean =>
   previous.user.id !== next.user.id ||
   (previous.sharedDevice === true) !== (next.sharedDevice === true);
 
-const panelRows = Effect.fn("Sync.panelRows")(function* (store: LocalStoreShape, scope: SyncScope) {
+const panelRows = Effect.fn("Sync.panelRows")(function* (
+  store: LocalStoreService,
+  scope: SyncScope,
+) {
   const rows = yield* store.outbox(toScope(scope));
   const templates =
     scope._tag === "Workspace" && Arr.some(rows, isTemplateConflict)

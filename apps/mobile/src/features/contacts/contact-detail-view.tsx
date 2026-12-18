@@ -11,7 +11,10 @@ import {
 import { enumKey } from "@kvitbit/ui-port/i18n";
 import type { Route } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
-import { FilePlus2, FileText, Receipt, RefreshCw } from "lucide-react-native";
+import FilePlus2 from "lucide-react-native/icons/file-plus-corner";
+import FileText from "lucide-react-native/icons/file-text";
+import Receipt from "lucide-react-native/icons/receipt";
+import RefreshCw from "lucide-react-native/icons/refresh-cw";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import {
@@ -256,12 +259,13 @@ function ContactParticulars({ contact }: { readonly contact: ContactRecord }) {
 
 function ContactBillingDefaults({ defaults }: { readonly defaults: ContactRecord["defaults"] }) {
   const { t } = useI18n();
-  const reminderLabel =
-    defaults.reminderPolicy === undefined || defaults.reminderPolicy.mode === "inherit"
-      ? t("contacts.override.workspaceDefault")
-      : defaults.reminderPolicy.mode === "disabled"
-        ? t(enumKey({ name: "reminderMode", value: "disabled" }))
-        : `${t(enumKey({ name: "reminderMode", value: "custom" }))} (${Arr.join(Arr.map(defaults.reminderPolicy.offsetsDays, String), ", ")})`;
+  const policy = defaults.reminderPolicy;
+  let reminderLabel = t("contacts.override.workspaceDefault");
+  if (policy !== undefined && policy.mode === "disabled") {
+    reminderLabel = t(enumKey({ name: "reminderMode", value: "disabled" }));
+  } else if (policy !== undefined && policy.mode === "custom") {
+    reminderLabel = `${t(enumKey({ name: "reminderMode", value: "custom" }))} (${Arr.join(Arr.map(policy.offsetsDays, String), ", ")})`;
+  }
   return (
     <Section title={t("contacts.detail.billingDefaults")}>
       <Card density="list">

@@ -9,11 +9,11 @@ import type {
 import { makeSite } from "@kvitbit/local-adapters/remote";
 import {
   KeyValue,
-  type KeyValueShape,
+  type KeyValueService,
   LocalCoordination,
-  type LocalCoordinationShape,
+  type LocalCoordinationService,
   LocalPersistence,
-  type LocalPersistenceShape,
+  type LocalPersistenceService,
   type StorageScope,
 } from "@kvitbit/ui-port/local";
 import { olderDetails } from "@kvitbit/ui-port/testing";
@@ -313,7 +313,7 @@ describe("mobile web local adapters", () => {
   test("key-value.web reads, writes, removes, and tolerates missing/throwing storage", async () => {
     const local = new MemoryStorage();
     const session = new MemoryStorage();
-    const runKv = <A>(env: KeyValueEnvironment, fn: (kv: KeyValueShape) => Effect.Effect<A>) =>
+    const runKv = <A>(env: KeyValueEnvironment, fn: (kv: KeyValueService) => Effect.Effect<A>) =>
       Effect.runPromise(
         Effect.gen(function* () {
           const kv = yield* KeyValue;
@@ -372,7 +372,7 @@ describe("mobile web local adapters", () => {
   test("coordination.web acquires exclusive locks, handles busy/abort, and fails closed without locks", async () => {
     const runCoord = <A, E>(
       env: CoordinationEnvironment,
-      fn: (coord: LocalCoordinationShape) => Effect.Effect<A, E>,
+      fn: (coord: LocalCoordinationService) => Effect.Effect<A, E>,
     ) =>
       Effect.runPromise(
         Effect.gen(function* () {
@@ -434,7 +434,7 @@ describe("mobile web local adapters", () => {
     };
     const scope: StorageScope = { _tag: "Workspace", userId: "u1", workspaceId: "w1" };
 
-    const runIdb = <A, E>(fn: (p: LocalPersistenceShape) => Effect.Effect<A, E>) =>
+    const runIdb = <A, E>(fn: (p: LocalPersistenceService) => Effect.Effect<A, E>) =>
       Effect.runPromise(
         Effect.gen(function* () {
           const p = yield* LocalPersistence;

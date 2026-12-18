@@ -39,46 +39,44 @@ export function TemplateImportScreen({
     useTemplateImport(templateId);
   const expired = failure !== null && isRequestIntentExpired(failure);
   if (writable && prefill !== null) return renderDraft(prefill);
+  let content: ReactNode = <DocumentEditorSkeleton label={t("common.state.loading")} />;
+  if (!writable) {
+    content = <Banner text={t(workspace.closed ? "shell.closedWorkspace" : "error.forbidden")} />;
+  } else if (failure !== null) {
+    content = (
+      <>
+        <Banner text={requestErrorText(failure, { t, text })} />
+        {expired ? (
+          <>
+            <Button
+              kind="outlined"
+              label={t("mobile.documents.reviewDocuments")}
+              testID="template-import-review-documents"
+              disabled={restarting}
+              onPress={() =>
+                navigate({ _tag: "Documents", ws: workspace.slug, query: {} }, { replace: true })
+              }
+            />
+            <Button
+              label={t("mobile.documents.startNewImport")}
+              testID="template-import-start-new"
+              busy={restarting}
+              onPress={() => startNewImport()}
+            />
+          </>
+        ) : (
+          <Button label={t("common.action.retry")} testID="template-import-retry" onPress={retry} />
+        )}
+      </>
+    );
+  }
   return (
     <Screen
       title={t("documents.editor.titleDraft")}
       back
       footer={writable && failure === null ? <DocumentEditorFooterSkeleton /> : undefined}
     >
-      {!writable ? (
-        <Banner text={t(workspace.closed ? "shell.closedWorkspace" : "error.forbidden")} />
-      ) : failure === null ? (
-        <DocumentEditorSkeleton label={t("common.state.loading")} />
-      ) : (
-        <>
-          <Banner text={requestErrorText(failure, { t, text })} />
-          {expired ? (
-            <>
-              <Button
-                kind="outlined"
-                label={t("mobile.documents.reviewDocuments")}
-                testID="template-import-review-documents"
-                disabled={restarting}
-                onPress={() =>
-                  navigate({ _tag: "Documents", ws: workspace.slug, query: {} }, { replace: true })
-                }
-              />
-              <Button
-                label={t("mobile.documents.startNewImport")}
-                testID="template-import-start-new"
-                busy={restarting}
-                onPress={() => startNewImport()}
-              />
-            </>
-          ) : (
-            <Button
-              label={t("common.action.retry")}
-              testID="template-import-retry"
-              onPress={retry}
-            />
-          )}
-        </>
-      )}
+      {content}
     </Screen>
   );
 }

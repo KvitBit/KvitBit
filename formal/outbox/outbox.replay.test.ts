@@ -62,7 +62,7 @@ import {
   Workspaces,
 } from "../../packages/domain/src/contract";
 import type {
-  EmailSender as EmailSenderShape,
+  EmailSender as EmailSenderService,
   RegistryRecord,
 } from "../../packages/domain/src/ports";
 import { EmailSender } from "../../packages/domain/src/ports";
@@ -604,7 +604,7 @@ test("CrashDelivery(record): the provider accepted, the process died; the resend
       const deliveryId = yield* queuedDelivery(w);
       yield* claim(w.workspaceId, deliveryId);
       const real = yield* EmailSender;
-      const diesAfterAccept: EmailSenderShape["Service"] = {
+      const diesAfterAccept: EmailSenderService["Service"] = {
         ...real,
         send: (message, opts) =>
           Effect.andThen(
@@ -637,12 +637,13 @@ test("Dispatch failures, Record, GiveUp: not accepted retries then gives up, rej
         yield* CaptureEmailSender.failNext(kind);
         const first = yield* Effect.exit(deliver(w.workspaceId, deliveryId));
         const afterFirst = yield* status(w, deliveryId);
-        const second =
-          afterFirst !== "sending"
-            ? null
-            : kind === "not_accepted"
+        let second: string | null = null;
+        if (afterFirst === "sending") {
+          second =
+            kind === "not_accepted"
               ? yield* giveUp(w.workspaceId, deliveryId)
               : yield* dispatch(w.workspaceId, deliveryId);
+        }
         return { first, afterFirst, second, provider: yield* provider };
       }),
     );

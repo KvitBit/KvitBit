@@ -44,7 +44,7 @@ interface CardRef {
 
 type Failure = CarddavUnavailable | CarddavRefused;
 
-export interface CarddavClientShape {
+export interface CarddavClientService {
   readonly probe: (book: BookConnection) => Effect.Effect<void, Failure>;
   readonly list: (
     workspaceId: string,
@@ -57,7 +57,7 @@ export interface CarddavClientShape {
   ) => Effect.Effect<CardFetchResult, Failure>;
 }
 
-export const makeCarddavClient = (options: CarddavClientOptions): CarddavClientShape => {
+export const makeCarddavClient = (options: CarddavClientOptions): CarddavClientService => {
   const ctx: Ctx = {
     egress: makeEgress({ ...defaultPolicy(options.appOrigin), ...options.policy }),
     index: makeBookIndex({ ...DEFAULT_LIMITS, ...options.limits }),

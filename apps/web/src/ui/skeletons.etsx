@@ -122,7 +122,7 @@ export const SkeletonKpi = ({
       <Skeleton
         width={valueWidth}
         height="var(--kb-kpi-skeleton-h)"
-        class="[--kb-kpi-skeleton-h:1.5rem] @[180px]:[--kb-kpi-skeleton-h:1.75rem]"
+        class="[--kb-kpi-skeleton-h:1.5rem] @card-compact:[--kb-kpi-skeleton-h:1.75rem]"
       />
     </div>
   </Card>
@@ -374,7 +374,7 @@ export const SkeletonDocumentPreview = ({
   readonly detailsTitle: string;
 }): Markup => (
   <div
-    class="grid grid-cols-1 items-start gap-4 min-[1025px]:grid-cols-[minmax(0,1.6fr)_minmax(280px,0.85fr)]"
+    class="grid grid-cols-1 items-start gap-4 split:grid-cols-[minmax(0,1.6fr)_minmax(280px,0.85fr)]"
     aria-busy={String(true)}
   >
     <section class="flex flex-col gap-4 rounded-panel border border-outline-variant bg-surface-container-lowest p-5">
@@ -655,7 +655,7 @@ export const SkeletonSharePaper = ({
           <Skeleton width="8.5rem" height="0.875rem" />
         </div>
       </div>
-      <div class="flex flex-col items-start gap-1.5 min-[761px]:items-end">
+      <div class="flex flex-col items-start gap-1.5 tablet:items-end">
         <Skeleton width="5.5rem" height="0.875rem" />
         <Skeleton width="9.5rem" height="2.125rem" />
         <div class={cn(ui.row, "mt-1.5")}>
@@ -664,7 +664,7 @@ export const SkeletonSharePaper = ({
         </div>
       </div>
     </header>
-    <section class="grid grid-cols-[minmax(0,1fr)] items-center gap-6 rounded-panel border border-outline-variant bg-surface-container-low p-4.5 min-[761px]:grid-cols-[auto_minmax(0,1fr)]">
+    <section class="grid grid-cols-[minmax(0,1fr)] items-center gap-6 rounded-panel border border-outline-variant bg-surface-container-low p-4.5 tablet:grid-cols-[auto_minmax(0,1fr)]">
       <div class="flex flex-col items-center gap-1.5">
         <Skeleton width="9.25rem" height="9.25rem" class="rounded-control" />
         <Skeleton width="5rem" height="0.875rem" />

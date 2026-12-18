@@ -1,6 +1,7 @@
 import type { OAuthProviderId } from "@kvitbit/api-contract";
 import * as Arr from "effect/Array";
-import { KeyRound, Lock } from "lucide-react-native";
+import KeyRound from "lucide-react-native/icons/key-round";
+import Lock from "lucide-react-native/icons/lock";
 import type { I18n } from "../../i18n/i18n-context";
 import { Icon } from "../../ui";
 import type { AuthMethodItem } from "./auth-methods";

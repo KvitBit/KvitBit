@@ -2,7 +2,7 @@ import type { BrandingView } from "@kvitbit/api-contract";
 import type { BrandingImage, Locale, WorkspaceId } from "@kvitbit/domain/contract";
 import { describeError, UiError } from "@kvitbit/ui-port/api";
 import * as Effect from "effect/Effect";
-import { FileText } from "lucide-react-native";
+import FileText from "lucide-react-native/icons/file-text";
 import { useCallback, useEffect, useState } from "react";
 import { Image, View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";

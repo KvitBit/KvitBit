@@ -41,4 +41,12 @@ export {
   searchPalette,
   toRanges,
 } from "./search";
-export type * from "./types";
+export type {
+  CommandId,
+  CommandSpec,
+  DocumentFacts,
+  PaletteContext,
+  RouteAt,
+  Subject,
+  SubjectKind,
+} from "./types";

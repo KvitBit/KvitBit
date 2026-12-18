@@ -118,7 +118,7 @@ export const generatedHttpTools = new Map(
         ...(requiresRevision ? ["expectedRevision"] : []),
       ],
     );
-    const { result, summary } = transferShape(policy.transfer, entry.operation, description);
+    const { result, summary } = transferSchema(policy.transfer, entry.operation, description);
     const outputSchema = confirmed
       ? {
           type: "object",
@@ -170,7 +170,7 @@ export const HttpToolArgs = Schema.Struct({
 export type HttpToolArgs = typeof HttpToolArgs.Type;
 
 /** Binary operations return a signed transfer link instead of the HTTP response body. */
-function transferShape(
+function transferSchema(
   transfer: Transfer | undefined,
   operation: OpenApi.OpenAPISpecOperation,
   description: string,

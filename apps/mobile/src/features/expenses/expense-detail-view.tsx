@@ -3,15 +3,13 @@ import { CurrencyCode } from "@kvitbit/domain/contract";
 import { describeError, type Remote, UiError } from "@kvitbit/ui-port/api";
 import { formatDate, formatMoney } from "@kvitbit/ui-port/format";
 import * as Arr from "effect/Array";
-import {
-  ArrowUpDown,
-  ArrowUpRight,
-  Download,
-  Paperclip,
-  Share2,
-  Trash2,
-  Upload,
-} from "lucide-react-native";
+import ArrowUpDown from "lucide-react-native/icons/arrow-up-down";
+import ArrowUpRight from "lucide-react-native/icons/arrow-up-right";
+import Download from "lucide-react-native/icons/download";
+import Paperclip from "lucide-react-native/icons/paperclip";
+import Share2 from "lucide-react-native/icons/share-2";
+import Trash2 from "lucide-react-native/icons/trash";
+import Upload from "lucide-react-native/icons/upload";
 import type { ReactNode } from "react";
 import { Pressable, View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";

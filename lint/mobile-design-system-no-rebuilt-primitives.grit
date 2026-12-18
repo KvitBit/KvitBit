@@ -1,0 +1,27 @@
+engine biome(1.0)
+language js(typescript, jsx)
+
+// Mobile port of `design-system-no-rebuilt-primitives`: outside `src/ui`, a
+// value import of a React Native control the design system already wraps.
+// `Text` and `TextInput` are banned by the root `noRestrictedImports` override.
+file($name, $body) where {
+  $body <: r"(?s).*(?:Switch|Modal|ActivityIndicator).*",
+  $body <: contains bubble or {
+    JsImport() as $import,
+    JsExport() as $import
+  } where {
+    $import <: contains JsModuleSource() as $source where {
+      $source <: r"^[\"']react-native[\"']$"
+    },
+    $import <: contains or {
+      JsNamedImportSpecifier(name=$part) as $specifier,
+      JsShorthandNamedImportSpecifier(local_name=$part) as $specifier,
+      JsExportNamedFromSpecifier(source_name=$part) as $specifier
+    } where {
+      $part <: r"^(?:Switch|Modal|ActivityIndicator)$",
+      not $specifier <: r"(?s)^type\s.*",
+      not $import <: r"(?s)^(?:import|export)\s+type\b.*",
+      register_diagnostic(span=$specifier, message="[mobile-design-system-no-rebuilt-primitives] This rebuilds a primitive the design system already has. Use SwitchRow, BackdropModal, FullScreenModal, or LoadingIndicator from src/ui.", severity="error")
+    }
+  }
+}

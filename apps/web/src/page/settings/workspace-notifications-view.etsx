@@ -95,8 +95,9 @@ const viewOverrides = (
 ): Markup => {
   const prefs = model.overrides;
   const rows: ReadonlyArray<ViewModels.OverrideRow> = overrideRowsOf(model);
-  const body =
-    prefs._tag === "Failed" ? (
+  let body: Markup;
+  if (prefs._tag === "Failed") {
+    body = (
       <Banner
         text={textOf(t, prefs.failure.text)}
         tone="error"
@@ -108,11 +109,12 @@ const viewOverrides = (
           />
         }
       />
-    ) : prefs._tag === "Loaded" || prefs._tag === "Refreshing" ? (
-      viewOverrideTable(rows, send, t)
-    ) : (
-      <SkeletonTable headers={[t.t("workspace.notifications.title"), "", ""]} rows={5} />
     );
+  } else if (prefs._tag === "Loaded" || prefs._tag === "Refreshing") {
+    body = viewOverrideTable(rows, send, t);
+  } else {
+    body = <SkeletonTable headers={[t.t("workspace.notifications.title"), "", ""]} rows={5} />;
+  }
   return (
     <Card>
       <CardTitle title={t.t("workspace.notifications.title")} />

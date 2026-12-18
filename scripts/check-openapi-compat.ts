@@ -343,7 +343,7 @@ const contentIssues = (
   });
 };
 
-const errorShape = (response: Json | undefined, document: Document) => {
+const errorSchema = (response: Json | undefined, document: Document) => {
   const { description: _, ...wire } = resolveObject(document, response);
   // Media types and header names are keys, not schema annotations.
   return Rec.map(wire, (entries) =>
@@ -358,7 +358,7 @@ const responseIssues = (before: Fields, after: Fields, base: Document, head: Doc
     const previous = before[status];
     const next = after[status];
     if (errorStatus.test(status)) {
-      return isDeepStrictEqual(errorShape(previous, base), errorShape(next, head)) &&
+      return isDeepStrictEqual(errorSchema(previous, base), errorSchema(next, head)) &&
         Rec.has<string, Json>(before, status) === Rec.has<string, Json>(after, status)
         ? []
         : [`changed error response ${status}`];

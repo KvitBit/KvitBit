@@ -12,14 +12,12 @@ import { enumKey } from "@kvitbit/ui-port/i18n";
 import type { OnlineClient } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
-import {
-  ArrowUpRight,
-  Copy,
-  ExternalLink,
-  RefreshCw,
-  ShieldAlert,
-  ShieldCheck,
-} from "lucide-react-native";
+import ArrowUpRight from "lucide-react-native/icons/arrow-up-right";
+import Copy from "lucide-react-native/icons/copy";
+import ExternalLink from "lucide-react-native/icons/external-link";
+import RefreshCw from "lucide-react-native/icons/refresh-cw";
+import ShieldCheck from "lucide-react-native/icons/shield-check";
+import ShieldAlert from "lucide-react-native/icons/shield-exclamation-point";
 import { useEffect, useMemo, useState } from "react";
 import { Linking, Pressable, View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";

@@ -9,7 +9,18 @@
 // Composition (core-ports 10) --------------------------------------------------------------
 export type { CoreExternalPorts, CoreRepos } from "./compose/CoreLive";
 export { CoreLive, CoreModulesLive } from "./compose/CoreLive";
-export * from "./contract";
+export type { CoreOperationId } from "./contract";
+export {
+  AgingBucket,
+  CashflowView,
+  can,
+  PaymentRounding,
+  PushDevices,
+  ReceivablesView,
+  userOperationPort,
+  VatSummaryView,
+  Webhooks,
+} from "./contract";
 // Module layers, driven ports and the explicit non-test members callers use ----------------
 export {
   AddressBookProbeJobs,
@@ -81,18 +92,14 @@ export {
   wakeKey,
 } from "./modules/recurring";
 export {
-  type AgingBucket,
-  CashflowView,
   ExportsRepo,
   ExportWorkflow,
   exportBlobKey,
   FxFixingCache,
-  ReceivablesView,
   type ReportPdfInput,
   ReportPdfRenderer,
   ReportsSource,
   type ReportViewData,
-  VatSummaryView,
 } from "./modules/reports";
 export {
   type ShareLink,
@@ -110,12 +117,15 @@ export {
   InvitationDelivery,
   InvitationTokens,
   MEMBERSHIP_USER_UNIQUE,
-  PaymentRounding,
   SLUG_ALIAS_UNIQUE,
   UserDirectory,
   WorkspacesRepo,
 } from "./modules/workspaces";
-export * from "./ports";
+
+export {
+  CoreStore,
+  StoreUnavailable,
+} from "./ports";
 export { FxFixings, FxFixingsLive } from "./shared/fx";
 export { IdGeneratorLive } from "./shared/ids";
 export { makeRequestOutcome } from "./shared/requestOutcome";

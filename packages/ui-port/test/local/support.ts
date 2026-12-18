@@ -27,7 +27,7 @@ import {
   LocalClock,
   LocalMemory,
   LocalRemote,
-  type LocalRemoteShape,
+  type LocalRemoteService,
   type Origin,
   type Reply,
   type SendResult,
@@ -212,7 +212,7 @@ export const remoteOf = (server: Server) =>
     HttpApiClient.make(Api, { baseUrl: "http://fake" }).pipe(
       Effect.provideService(HttpClient.HttpClient, offlineClient(server)),
     ),
-    (client): LocalRemoteShape => ({
+    (client): LocalRemoteService => ({
       lookups: () => Effect.fail(UiError.offline),
       preferences: Effect.fail(UiError.offline),
       send: (intent, targetId) =>

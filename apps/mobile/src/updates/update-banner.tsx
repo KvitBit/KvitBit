@@ -1,9 +1,13 @@
 import type { M3ColorRole } from "@kvitbit/api-contract";
-import { AlertCircle, Download, ExternalLink, ShieldAlert, X } from "lucide-react-native";
-import { ActivityIndicator, Pressable, View } from "react-native";
+import AlertCircle from "lucide-react-native/icons/circle-exclamation-point";
+import Download from "lucide-react-native/icons/download";
+import ExternalLink from "lucide-react-native/icons/external-link";
+import ShieldAlert from "lucide-react-native/icons/shield-exclamation-point";
+import X from "lucide-react-native/icons/x";
+import { Pressable, View } from "react-native";
 import { useI18n } from "../i18n/i18n-provider";
-import { useTheme } from "../theme/theme-provider";
 import { Icon, type IconComponent } from "../ui/icon";
+import { LoadingIndicator } from "../ui/loading-indicator";
 import { useBottomOverlayPlacement } from "../ui/overlay-context";
 import { cn } from "../ui/styles";
 import { Text } from "../ui/text-view";
@@ -24,7 +28,6 @@ const BADGE_ICON: Readonly<Record<Exclude<ActivityKind, "working">, IconComponen
 };
 
 function StatusBadge({ kind, tone }: { readonly kind: ActivityKind; readonly tone: DrawerTone }) {
-  const theme = useTheme();
   const isError = tone === "error";
   const badgeClass = isError
     ? "border-on-error/20 bg-on-error/15"
@@ -37,13 +40,43 @@ function StatusBadge({ kind, tone }: { readonly kind: ActivityKind; readonly ton
       className={cn("size-8 shrink-0 items-center justify-center rounded-badge border", badgeClass)}
     >
       {kind === "working" ? (
-        <ActivityIndicator size="small" color={theme.colors.inverseOnSurface} />
+        <LoadingIndicator size="small" color="inverseOnSurface" />
       ) : (
         <Icon icon={BADGE_ICON[kind]} size={16} color={iconColor} />
       )}
     </View>
   );
 }
+
+const DRAWER_BUTTON_BOX: Readonly<
+  Record<DrawerTone, Readonly<Record<"primary" | "text" | "tonal", string>>>
+> = {
+  info: {
+    primary: "flex-1 bg-inverse-on-surface",
+    tonal: "w-full border border-on-error/30 bg-on-error/15",
+    text: "bg-transparent",
+  },
+  error: {
+    primary: "flex-1 bg-on-error",
+    tonal: "w-full border border-on-error/30 bg-on-error/15",
+    text: "bg-transparent",
+  },
+};
+
+const DRAWER_BUTTON_TEXT: Readonly<
+  Record<DrawerTone, Readonly<Record<"primary" | "text" | "tonal", M3ColorRole>>>
+> = {
+  info: {
+    primary: "inverseSurface",
+    tonal: "inverseOnSurface",
+    text: "inverseOnSurface",
+  },
+  error: {
+    primary: "error",
+    tonal: "onError",
+    text: "onError",
+  },
+};
 
 function DrawerButton({
   label,
@@ -58,23 +91,8 @@ function DrawerButton({
   readonly variant: "primary" | "text" | "tonal";
   readonly external?: boolean;
 }) {
-  const isError = tone === "error";
-  const boxClass =
-    variant === "primary"
-      ? isError
-        ? "flex-1 bg-on-error"
-        : "flex-1 bg-inverse-on-surface"
-      : variant === "tonal"
-        ? "w-full border border-on-error/30 bg-on-error/15"
-        : "bg-transparent";
-  const textColor: M3ColorRole =
-    variant === "primary"
-      ? isError
-        ? "error"
-        : "inverseSurface"
-      : isError
-        ? "onError"
-        : "inverseOnSurface";
+  const boxClass = DRAWER_BUTTON_BOX[tone][variant];
+  const textColor = DRAWER_BUTTON_TEXT[tone][variant];
 
   return (
     <Pressable

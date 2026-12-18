@@ -97,6 +97,26 @@
 }
 
 /*
+ * Semantic viewport breakpoints and container query thresholds.
+ * Keeps responsive switches aligned with the shell chrome (901px sidebar/bottom-nav split)
+ * and component layouts without hardcoded arbitrary px/rem prefixes in markup.
+ */
+@theme {
+  --breakpoint-tablet: 761px;
+  --breakpoint-nav: 901px;
+  --breakpoint-split: 1025px;
+
+  --container-card-compact: 180px;
+  --container-kpi: 360px;
+  --container-compact: 480px;
+  --container-brand: 500px;
+  --container-form: 540px;
+  --container-panel: 640px;
+  --container-ledger: 681px;
+  --container-split: 760px;
+}
+
+/*
  * Side padding for full-bleed chrome: --kb-gutter plus the side insets. Inside the workspace
  * content column the left inset is --kb-column-inset-left (0px once the sidebar shows).
  */
@@ -133,7 +153,7 @@
     scroll-padding-top: calc(var(--kb-below-header) + 0.25rem);
   }
 
-  /* Bottom nav below 901px (it hides at min-[901px]): min-h-12 items, py-1.5 and its border. */
+  /* Bottom nav below 901px (it hides at nav:): min-h-12 items, py-1.5 and its border. */
   @media (width < 901px) {
     html:has([data-slot="bottom-nav"]) {
       scroll-padding-bottom: calc(4.25rem + var(--kb-inset-bottom));

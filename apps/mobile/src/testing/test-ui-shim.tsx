@@ -333,12 +333,14 @@ function ListRow(props: {
   readonly onPress?: () => void;
   readonly testID?: string;
 }) {
-  const subtitle =
-    props.subtitle === undefined ? null : Predicate.isString(props.subtitle) ? (
+  let subtitle: ReactNode = null;
+  if (props.subtitle !== undefined) {
+    subtitle = Predicate.isString(props.subtitle) ? (
       <span>{props.subtitle}</span>
     ) : (
       <MetaLine parts={props.subtitle} />
     );
+  }
   return (
     <div data-testid={props.testID}>
       {props.onPress !== undefined ? (

@@ -1,6 +1,6 @@
 import type { ContactId, ExpenseId, ExpenseSummary, WorkspaceId } from "@kvitbit/domain/contract";
 import { pageQuery, UiError } from "@kvitbit/ui-port/api";
-import type { LocalStoreShape } from "@kvitbit/ui-port/local";
+import type { LocalStoreService } from "@kvitbit/ui-port/local";
 import * as Effect from "effect/Effect";
 import {
   decodeExpenseDetail,
@@ -19,7 +19,7 @@ export const loadSupplierExpenses = Effect.fn("loadSupplierExpenses")(function* 
   workspaceId,
   contactId,
 }: {
-  readonly store: LocalStoreShape;
+  readonly store: LocalStoreService;
   readonly workspaceId: WorkspaceId;
   readonly contactId: ContactId;
 }) {

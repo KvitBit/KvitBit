@@ -35,7 +35,7 @@ import {
   BucketObjectNotFound,
   type BucketObjectRead,
   type BucketObjectStat,
-  type BucketReaderShape,
+  type BucketReader,
   checkKey,
   consumeBounded,
   type RawObjectKey,
@@ -231,12 +231,15 @@ const cancelSession = (transport: Transport, session: string) =>
 const answerOf = (
   { drain, refused }: Transport,
   response: HttpClientResponse.HttpClientResponse,
-): Effect.Effect<ChunkAnswer, BlobUnavailable> =>
-  response.status === 308
-    ? Effect.as(drain(response), { _tag: "Persisted", bytes: persistedBytes(response) })
-    : response.status === 200 || response.status === 201
-      ? Effect.as(drain(response), { _tag: "Done" })
-      : refused("session", response);
+): Effect.Effect<ChunkAnswer, BlobUnavailable> => {
+  if (response.status === 308) {
+    return Effect.as(drain(response), { _tag: "Persisted", bytes: persistedBytes(response) });
+  }
+  if (response.status === 200 || response.status === 201) {
+    return Effect.as(drain(response), { _tag: "Done" });
+  }
+  return refused("session", response);
+};
 
 /** The next byte offset to send, or undefined when this chunk is complete. */
 const nextChunkOffset = (
@@ -685,7 +688,7 @@ const readRawText = Effect.fn("GcsBucketReader.readText")(function* (
 
 const makeReader = (
   options: GcsBucketReaderOptions,
-): Effect.Effect<BucketReaderShape, never, HttpClient.HttpClient | GcsAccessToken> =>
+): Effect.Effect<BucketReader, never, HttpClient.HttpClient | GcsAccessToken> =>
   Effect.gen(function* () {
     const client = yield* HttpClient.HttpClient;
     const tokens = yield* GcsAccessToken;
@@ -707,7 +710,7 @@ const makeReader = (
       stat: (key) => statRaw(transport, rawObjectUrl, key),
       read: (key) => readRaw(transport, rawObjectUrl, key),
       readText: (key) => readRawText(transport, rawObjectUrl, timeout, key),
-    } satisfies BucketReaderShape;
+    } satisfies BucketReader;
   });
 
 export const GcsBlobStorage = {

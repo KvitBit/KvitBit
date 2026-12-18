@@ -1,6 +1,7 @@
 import { enumText } from "@kvitbit/ui-port/i18n";
 import * as Arr from "effect/Array";
-import { ShieldAlert, Trash2 } from "lucide-react-native";
+import ShieldAlert from "lucide-react-native/icons/shield-exclamation-point";
+import Trash2 from "lucide-react-native/icons/trash";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { useSession } from "../../session/session-provider";

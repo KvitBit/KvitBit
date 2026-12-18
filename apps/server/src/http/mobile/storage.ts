@@ -8,7 +8,7 @@ import * as BunFileSystem from "@effect/platform-bun/BunFileSystem";
 import * as BunPath from "@effect/platform-bun/BunPath";
 import {
   type BucketObjectNotFound,
-  type BucketReaderShape,
+  type BucketReader,
   GcsAccessTokens,
   GcsBlobStorage,
   LocalDiskBlobStorage,
@@ -41,7 +41,7 @@ interface MobileStorageStream {
   readonly contentType?: string | undefined;
 }
 
-export interface MobileStorageShape {
+export interface MobileStorageService {
   /** Lists all relative object keys starting with `prefix`. Missing prefix returns `[]`. */
   readonly list: (prefix: string) => Effect.Effect<ReadonlyArray<string>, MobileStorageUnavailable>;
   /** Reads an object as UTF-8 text. */
@@ -54,7 +54,7 @@ export interface MobileStorageShape {
   ) => Effect.Effect<MobileStorageStream, MobileStorageNotFound | MobileStorageUnavailable>;
 }
 
-export class MobileStorage extends Context.Service<MobileStorage, MobileStorageShape>()(
+export class MobileStorage extends Context.Service<MobileStorage, MobileStorageService>()(
   "@kvitbit/server/http/mobile/storage/MobileStorage",
 ) {}
 
@@ -68,7 +68,7 @@ const mapReadError = (
     ? MobileStorageNotFound.make({ key: error.key })
     : toUnavailable(error);
 
-const fromBucketReader = (reader: BucketReaderShape): MobileStorageShape => ({
+const fromBucketReader = (reader: BucketReader): MobileStorageService => ({
   list: (prefix) =>
     Stream.runCollect(reader.list({ prefix, symlinks: "reject" })).pipe(
       Effect.mapBoth({

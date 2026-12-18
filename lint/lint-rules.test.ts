@@ -260,6 +260,17 @@ const ruleCases: readonly RuleCase[] = [
     valid: "export const run = Effect.when(work, () => flag);",
   },
   {
+    rule: "no-shape-in-symbol-names",
+    invalid: "export interface LocalStoreShape { readonly id: string; }",
+    valid:
+      "export type Service = Context.Service.Shape<typeof Store>;\nexport const shape = theme.shape;",
+  },
+  {
+    rule: "no-wildcard-reexport",
+    invalid: 'export * from "./items";',
+    valid: 'export { item } from "./items";\nexport * as Items from "./items";',
+  },
+  {
     rule: "design-system-classname-passthrough",
     directory: "apps/web/src/ui",
     extension: "tsx",
@@ -371,6 +382,76 @@ const ruleCases: readonly RuleCase[] = [
     extension: "tsx",
     invalid: 'import { createButton } from "@ui-sdk/web";\nexport const x = () => createButton();',
     valid: 'import type { ButtonProps } from "@ui-sdk/web";\nexport type X = ButtonProps;',
+  },
+  {
+    rule: "mobile-design-system-closed-variants",
+    directory: "apps/mobile/src/ui",
+    extension: "tsx",
+    invalid: "export interface BadgeProps { readonly tone?: string; }",
+    valid:
+      'export interface BadgeProps { readonly tone?: "neutral" | "error"; readonly size?: number; }',
+  },
+  {
+    rule: "mobile-design-system-icon-button-label",
+    directory: "apps/mobile/src/features/documents",
+    extension: "tsx",
+    invalid:
+      'import X from "lucide-react-native/icons/x";\nexport const View = () => <Pressable onPress={close}><X /></Pressable>;',
+    valid:
+      'import X from "lucide-react-native/icons/x";\nexport const View = () => <Pressable accessibilityLabel="Close" onPress={close}><X /></Pressable>;',
+  },
+  {
+    rule: "mobile-design-system-no-boolean-variants",
+    directory: "apps/mobile/src/ui",
+    extension: "tsx",
+    invalid: "export interface ButtonProps { readonly isPrimary?: boolean; }",
+    valid: 'export interface ButtonProps { readonly kind?: "filled" | "outlined"; }',
+  },
+  {
+    rule: "mobile-design-system-no-inline-style",
+    directory: "apps/mobile/src/features/documents",
+    extension: "tsx",
+    invalid: "export const View = () => <Box style={{ padding: 8 }} />;",
+    valid: "export const View = ({ width }: { width: number }) => <Box style={{ width }} />;",
+  },
+  {
+    rule: "mobile-design-system-no-raw-colors",
+    directory: "apps/mobile/src/features/documents",
+    extension: "tsx",
+    invalid: 'export const accent = "#1F5FAF";',
+    valid:
+      'export const View = () => <TextField placeholder="#1D4ED8" color={theme.colors.primary} />;',
+  },
+  {
+    rule: "mobile-design-system-no-rebuilt-primitives",
+    directory: "apps/mobile/src/features/documents",
+    extension: "tsx",
+    invalid:
+      'import { ActivityIndicator } from "react-native";\nexport const View = () => <ActivityIndicator />;',
+    valid: 'import type { ModalProps } from "react-native";\nexport type X = ModalProps;',
+  },
+  {
+    rule: "mobile-design-system-one-way-imports",
+    directory: "apps/mobile/src/ui",
+    extension: "tsx",
+    invalid: 'import { x } from "../features/auth/auth-shell";\nexport const y = () => x();',
+    valid:
+      'import { useTheme } from "../theme/theme-provider";\nexport const y = () => useTheme();',
+  },
+  {
+    rule: "mobile-design-system-semantic-tokens-only",
+    directory: "apps/mobile/src/features/documents",
+    extension: "tsx",
+    invalid:
+      'import { brandColors } from "@kvitbit/brand";\nexport const c = brandColors.inkOnDark;',
+    valid: 'import type { MarkMaster } from "@kvitbit/brand";\nexport type M = MarkMaster;',
+  },
+  {
+    rule: "mobile-design-system-wrapped-libraries",
+    directory: "apps/mobile/src/features/documents",
+    extension: "tsx",
+    invalid: 'import Svg from "react-native-svg";\nexport const View = () => <Svg />;',
+    valid: 'import type { Path } from "react-native-svg";\nexport type P = typeof Path;',
   },
 ];
 
@@ -824,6 +905,104 @@ const scopeCases = [
     file: "apps/server/src/cross-app-invalid.ts",
     source: 'import { x } from "@kvitbit/web";\nexport const y = () => x();',
     rules: ["design-system-one-way-imports"],
+  },
+  {
+    file: "apps/mobile/src/cross-app-invalid.ts",
+    source: 'import { x } from "@kvitbit/web";\nexport const y = () => x();',
+    rules: ["mobile-design-system-one-way-imports"],
+  },
+  {
+    file: "apps/mobile/src/features/upward-app-invalid.ts",
+    source: 'import { x } from "../../app/sign-in";\nexport const y = () => x();',
+    rules: ["mobile-design-system-one-way-imports"],
+  },
+  {
+    file: "apps/mobile/src/ui/a/b/deep-upward-invalid.tsx",
+    source: 'import { x } from "../../../features/auth";\nexport const y = () => x();',
+    rules: ["mobile-design-system-one-way-imports"],
+  },
+  {
+    file: "apps/mobile/src/ui/a/b/deep-internal-valid.tsx",
+    source: 'import { x } from "../../tokens";\nexport const y = () => x();',
+    rules: [],
+  },
+  {
+    file: "apps/mobile/src/ui/a/b/c/very-deep-upward-invalid.tsx",
+    source: 'import { x } from "../../../../features/auth";\nexport const y = () => x();',
+    rules: ["mobile-design-system-one-way-imports"],
+  },
+  {
+    file: "apps/mobile/src/features/lucide-barrel-invalid.tsx",
+    source: 'import { Mail } from "lucide-react-native";\nexport const View = () => <Mail />;',
+    rules: ["noRestrictedImports"],
+  },
+  {
+    file: "apps/mobile/src/features/lucide-icons-barrel-invalid.tsx",
+    source:
+      'import { Mail } from "lucide-react-native/icons";\nexport const View = () => <Mail />;',
+    rules: ["noRestrictedImports"],
+  },
+  {
+    file: "apps/mobile/src/features/lucide-subpath-valid.tsx",
+    source:
+      'import Mail from "lucide-react-native/icons/mail";\nexport const View = () => <Mail />;',
+    rules: [],
+  },
+  {
+    file: "apps/mobile/src/features/rn-text-invalid.tsx",
+    source: 'import { Text } from "react-native";\nexport const View = () => <Text>Hi</Text>;',
+    rules: ["noRestrictedImports"],
+  },
+  {
+    file: "apps/mobile/benchmark/rn-text-invalid.tsx",
+    source: 'import { Text } from "react-native";\nexport const View = () => <Text>Hi</Text>;',
+    rules: ["noRestrictedImports"],
+  },
+  {
+    file: "apps/mobile/src/ui/rn-text-valid.tsx",
+    source: 'import { Text, TextInput } from "react-native";\nexport const x = [Text, TextInput];',
+    rules: [],
+  },
+  {
+    file: "apps/web/src/page/public/raw-variant-container-invalid.tsx",
+    source: 'export const View = () => <div class="@[560px]:grid-cols-2" />;',
+    rules: ["design-system-no-raw-values"],
+  },
+  {
+    file: "apps/web/src/page/public/raw-variant-rem-invalid.tsx",
+    source: 'export const View = () => <div class="@max-[40rem]:hidden" />;',
+    rules: ["design-system-no-raw-values"],
+  },
+  {
+    file: "apps/web/src/page/public/raw-variant-breakpoint-invalid.tsx",
+    source: 'export const View = () => <div class="data-[above-nav=true]:max-[901px]:bottom-4" />;',
+    rules: ["design-system-no-raw-values"],
+  },
+  {
+    file: "apps/web/src/page/public/raw-variant-media-invalid.tsx",
+    source: 'export const View = () => <div class="[@media(min-width:901px)]:block" />;',
+    rules: ["design-system-no-raw-values"],
+  },
+  {
+    file: "apps/web/src/page/public/raw-variant-named-valid.tsx",
+    source:
+      'export const View = () => <div class="@3xl:px-7 md:grid-cols-2 data-[checked]:bg-primary w-[var(--kb-width)] [&:last-child>td]:border-b-0" />;',
+    rules: [],
+  },
+  {
+    file: "packages/core/src/export-type-star-invalid.ts",
+    source: 'export type * from "./items";',
+    rules: ["no-wildcard-reexport"],
+  },
+  {
+    file: "packages/core/src/testing/export-star-invalid.ts",
+    source: 'export * from "./ports";',
+    rules: ["no-wildcard-reexport"],
+  },
+  {
+    file: "packages/core/src/prefix-shape-invalid.ts",
+    source: "export interface ShapeRecord { readonly id: string; }\nexport const shapeOf = 1;",
+    rules: ["no-shape-in-symbol-names", "no-shape-in-symbol-names"],
   },
   {
     file: "formal/probe.replay.test.ts",

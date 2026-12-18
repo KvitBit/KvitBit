@@ -75,6 +75,7 @@ const rules = {
   "no-repeated-computed-conditional-operand":
     "export const name = items[key] ? items[key].name : null;",
   "no-runtime-typeof": 'export const valid = typeof input === "string";',
+  "no-shape-in-symbol-names": "export const itemShape = 1;",
   "no-synchronous-subprocess":
     'import { execFileSync as run } from "node:child_process"; run("git");',
   "no-throw-in-effect-modules": "export const run = () => { throw new Error('invalid'); };",
@@ -84,6 +85,7 @@ const rules = {
   "no-unsafe-dictionary-type": "export type Dictionary = Record<string, unknown>;",
   "no-useless-alias": "const name = 'Anna'; const alias = name; console.log(alias);",
   "no-widen-then-assert": "const value: unknown = 1; export const number = value as number;",
+  "no-wildcard-reexport": 'export * from "./other";',
   "prefer-effect-fn": "export const run = () => Effect.gen(function* () { return yield* work; });",
   "prefer-effect-value": 'export const run = Effect.fn("load")(() => Effect.sync(read));',
   "prefer-effect-when": "export const run = flag ? work : Effect.void;",
@@ -111,6 +113,23 @@ const rules = {
   "design-system-semantic-tokens-only": 'export const View = () => <div class="bg-red-500" />;',
   "design-system-wrapped-libraries":
     'import { createButton } from "@ui-sdk/web";\nexport const x = () => createButton();',
+  "mobile-design-system-closed-variants":
+    "export interface ButtonProps { readonly variant?: string; }",
+  "mobile-design-system-icon-button-label":
+    "export const View = () => <Pressable><CloseIcon /></Pressable>;",
+  "mobile-design-system-no-boolean-variants":
+    "export interface ButtonProps { readonly isPrimary?: boolean; }",
+  "mobile-design-system-no-inline-style":
+    "export const Box = () => <View style={{ padding: 8 }} />;",
+  "mobile-design-system-no-raw-colors": 'export const tint = "#ff0000";',
+  "mobile-design-system-no-rebuilt-primitives":
+    'import { Switch } from "react-native";\nexport const control = Switch;',
+  "mobile-design-system-one-way-imports":
+    'import { x } from "../features/home";\nexport const y = () => x();',
+  "mobile-design-system-semantic-tokens-only":
+    'import { BrandMark } from "@kvitbit/brand";\nexport const mark = BrandMark;',
+  "mobile-design-system-wrapped-libraries":
+    'import { Svg } from "react-native-svg";\nexport const icon = Svg;',
 };
 
 const ruleDirs = {
@@ -128,6 +147,15 @@ const ruleDirs = {
   "design-system-classname-passthrough": "apps/web/src/ui",
   "design-system-closed-variants": "apps/web/src/ui",
   "design-system-no-boolean-variants": "apps/web/src/ui",
+  "mobile-design-system-closed-variants": "apps/mobile/src/ui",
+  "mobile-design-system-icon-button-label": "apps/mobile/src/parity",
+  "mobile-design-system-no-boolean-variants": "apps/mobile/src/ui",
+  "mobile-design-system-no-inline-style": "apps/mobile/src/parity",
+  "mobile-design-system-no-raw-colors": "apps/mobile/src/parity",
+  "mobile-design-system-no-rebuilt-primitives": "apps/mobile/src/parity",
+  "mobile-design-system-one-way-imports": "apps/mobile/src/ui",
+  "mobile-design-system-semantic-tokens-only": "apps/mobile/src/parity",
+  "mobile-design-system-wrapped-libraries": "apps/mobile/src/parity",
 };
 
 test("mirrors Biome rules, formatting and diagnostics for .etsx", async () => {

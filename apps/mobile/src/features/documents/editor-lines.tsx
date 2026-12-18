@@ -3,7 +3,9 @@ import { formatMoney } from "@kvitbit/ui-port/format";
 import { enumKey } from "@kvitbit/ui-port/i18n";
 import { displayAmount } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
-import { BookOpen, Plus, Trash2 } from "lucide-react-native";
+import BookOpen from "lucide-react-native/icons/book-open";
+import Plus from "lucide-react-native/icons/plus";
+import Trash2 from "lucide-react-native/icons/trash";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { Button, Card, Section, SegmentedChoice, Text, TextField } from "../../ui";
@@ -163,11 +165,12 @@ function EditorLineTotal({
 }) {
   const { t, locale } = useI18n();
   const inclVat = showVat && pricesIncludeVat === true;
-  const label = !showVat
-    ? t("documents.editor.line.total")
-    : inclVat
+  let label = t("documents.editor.line.total");
+  if (showVat) {
+    label = inclVat
       ? t("documents.editor.line.totalInclVat")
       : t("documents.editor.line.totalExclVat");
+  }
   const amount = displayAmount(inclVat ? lineCalc.gross : lineCalc.net);
   return (
     <Text variant="meta" color="onSurfaceVariant" numeric>

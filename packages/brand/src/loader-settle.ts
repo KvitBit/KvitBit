@@ -52,7 +52,11 @@ export interface LoaderSettlePlan {
 
 const mod = (value: number, cycle: number): number => ((value % cycle) + cycle) % cycle;
 
-const toUnitIndex = (n: number): 0 | 1 | 2 => (n === 1 ? 1 : n === 2 ? 2 : 0);
+const toUnitIndex = (n: number): 0 | 1 | 2 => {
+  if (n === 1) return 1;
+  if (n === 2) return 2;
+  return 0;
+};
 
 /**
  * While the intro still holds the fused bit, the stem eases back to the rest it just left instead

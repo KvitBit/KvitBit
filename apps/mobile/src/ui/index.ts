@@ -1,8 +1,15 @@
-export { BackdropModal, type BackdropModalProps } from "./backdrop-modal";
+export {
+  BackdropModal,
+  type BackdropModalProps,
+  FullScreenModal,
+  type FullScreenModalProps,
+} from "./backdrop-modal";
+export { BrandMark, type BrandMarkProps, BrandPattern, type BrandPatternProps } from "./brand";
 export { MarkLoader, type MarkLoaderProps } from "./brand-loader";
 export { Button, type ButtonKind, IconButton } from "./button";
 export { CachedReadNotice } from "./cached-read-notice";
 export { type Choice, SegmentedChoice, SwitchRow } from "./controls";
+export { FadeScrim, type FadeScrimProps } from "./fade-scrim";
 export { TextField, type TextFieldProps } from "./field";
 export {
   ChoiceList,
@@ -12,7 +19,7 @@ export {
   FilterSheet,
   SearchField,
 } from "./filters";
-export { Icon, type IconComponent } from "./icon";
+export { Icon, type IconComponent, VectorPath, type VectorPathProps } from "./icon";
 export {
   BREAKPOINTS,
   useWindowSizeClass,
@@ -20,11 +27,13 @@ export {
   type WindowSizeClass,
   windowSizeClass,
 } from "./layout";
+export { LoadingIndicator, type LoadingIndicatorProps } from "./loading-indicator";
 export { LocaleSelect, type LocaleSelectProps } from "./locale-select";
 export { MetaLine } from "./meta-line";
 export { type ConfirmRequest, type Overlay, OverlayProvider, useOverlay } from "./overlay";
 export { RemoteView } from "./remote-view";
 export { SplitRow } from "./responsive-grid";
+export { type SafeAreaSurface, SafeAreaView, type SafeAreaViewProps } from "./safe-area";
 export { AppBar, Screen, type ScreenProps } from "./screen";
 export {
   BrandingSkeleton,
@@ -77,4 +86,10 @@ export {
   Section,
 } from "./surface";
 export { Text, type TextProps, type TextVariant, textStyle } from "./text";
-export { cardHorizontalInset, contentMaxWidth, space, touchTarget } from "./tokens";
+export {
+  cardHorizontalInset,
+  contentMaxWidth,
+  defaultPdfAccentColor,
+  space,
+  touchTarget,
+} from "./tokens";

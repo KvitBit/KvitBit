@@ -44,7 +44,7 @@ import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import * as SqlClient from "effect/sql/SqlClient";
-import { HttpConfig, type HttpConfigShape } from "../http/config";
+import { HttpConfig, type HttpConfigValues } from "../http/config";
 import {
   dbUnavailable,
   enforceRoleScopeCap,
@@ -208,7 +208,7 @@ const purgeExpiredSessions = (sql: SqlClient.SqlClient, now: Date) =>
 
 const consumePollRow = Effect.fn("cliAuth.consumePollRow")(function* (
   sql: SqlClient.SqlClient,
-  config: HttpConfigShape,
+  config: HttpConfigValues,
   ident: string,
 ) {
   const rows = yield* sql<VerificationRow>`
@@ -309,7 +309,7 @@ type CliAuthDecidePayload = HttpApiEndpoint.Request<
 const applyDecision = Effect.fn("cliAuth.applyDecision")(function* (params: {
   readonly sql: SqlClient.SqlClient;
   readonly workspaces: Workspaces["Service"];
-  readonly config: HttpConfigShape;
+  readonly config: HttpConfigValues;
   readonly caller: Caller;
   readonly channel: "web" | "mobile" | "api" | "mcp";
   readonly rowId: string;
@@ -379,7 +379,7 @@ const applyDecision = Effect.fn("cliAuth.applyDecision")(function* (params: {
   };
 });
 
-const makeStart = (sql: SqlClient.SqlClient, config: HttpConfigShape) =>
+const makeStart = (sql: SqlClient.SqlClient, config: HttpConfigValues) =>
   Effect.fn("CliAuthService.start")(function* (deviceNameInput: string | undefined) {
     const deviceName = sanitizeDeviceName(deviceNameInput);
     const urlToken = randomToken();
@@ -409,7 +409,7 @@ const makeStart = (sql: SqlClient.SqlClient, config: HttpConfigShape) =>
     };
   });
 
-const makePoll = (sql: SqlClient.SqlClient, config: HttpConfigShape) =>
+const makePoll = (sql: SqlClient.SqlClient, config: HttpConfigValues) =>
   Effect.fn("CliAuthService.poll")((pollToken: string) =>
     consumePollRow(sql, config, pollIdentifier(pollToken)).pipe(
       transactionWithRetry,
@@ -457,7 +457,7 @@ const makeGetSession = (sql: SqlClient.SqlClient, workspaces: Workspaces["Servic
 const makeDecide = (
   sql: SqlClient.SqlClient,
   workspaces: Workspaces["Service"],
-  config: HttpConfigShape,
+  config: HttpConfigValues,
 ) =>
   Effect.fn("CliAuthService.decide")(function* (
     caller: Caller,
@@ -509,7 +509,7 @@ const makeWhoami = (sql: SqlClient.SqlClient) =>
     };
   });
 
-export interface CliAuthServiceShape {
+export interface CliAuthServiceApi {
   readonly start: ReturnType<typeof makeStart>;
   readonly poll: ReturnType<typeof makePoll>;
   readonly getSession: ReturnType<typeof makeGetSession>;
@@ -517,7 +517,7 @@ export interface CliAuthServiceShape {
   readonly whoami: ReturnType<typeof makeWhoami>;
 }
 
-export class CliAuthService extends Context.Service<CliAuthService, CliAuthServiceShape>()(
+export class CliAuthService extends Context.Service<CliAuthService, CliAuthServiceApi>()(
   "@kvitbit/server/auth/cliAuthService",
 ) {}
 

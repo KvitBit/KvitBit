@@ -252,18 +252,17 @@ const resolveSupplier = (
   suppliers: ExpenseSuppliers["Service"],
   caller: Caller,
   ref: SupplierRef,
-) =>
-  "contact" in ref
-    ? suppliers.contact(caller, ref.contact)
-    : "ico" in ref
-      ? suppliers.fromIco(caller, ref.ico)
-      : Effect.succeed<SupplierRecord>({
-          contactId: null,
-          name: ref.manual.name,
-          ico: ref.manual.ico ?? null,
-          dic: ref.manual.dic ?? null,
-          country: ref.manual.country ?? null,
-        });
+) => {
+  if ("contact" in ref) return suppliers.contact(caller, ref.contact);
+  if ("ico" in ref) return suppliers.fromIco(caller, ref.ico);
+  return Effect.succeed<SupplierRecord>({
+    contactId: null,
+    name: ref.manual.name,
+    ico: ref.manual.ico ?? null,
+    dic: ref.manual.dic ?? null,
+    country: ref.manual.country ?? null,
+  });
+};
 
 const EXPENSE_VS_PATTERN = /^\d{1,10}$/;
 
@@ -284,8 +283,10 @@ const keep = <A>(existing: A, patch: A | undefined): A => (patch === undefined ?
 const patchTotal = (
   existing: ExpenseRow["total"],
   patch: ExpenseFields["total"],
-): ExpenseRow["total"] =>
-  patch === undefined ? existing : patch === null ? null : BigDecimal.normalize(patch);
+): ExpenseRow["total"] => {
+  if (patch === undefined) return existing;
+  return patch === null ? null : BigDecimal.normalize(patch);
+};
 
 const patchVatLines = (
   existing: ExpenseRow["vatLines"],

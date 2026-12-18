@@ -14,7 +14,7 @@ import {
 import { IsoDate, TemplateId, Templates } from "@kvitbit/domain/contract";
 import * as Effect from "effect/Effect";
 import * as TestClock from "effect/testing/TestClock";
-import type { LocalRemoteShape } from "../../src/local";
+import type { LocalRemoteService } from "../../src/local";
 import { LocalEngineTesting } from "../../src/testing";
 import { setup } from "./support";
 
@@ -51,7 +51,7 @@ for (const timing of ["before", "after"] as const) {
           return issuance.run(caller, scheduleId, date).pipe(as(caller));
         };
 
-        const send: LocalRemoteShape["send"] = (intent, id) => {
+        const send: LocalRemoteService["send"] = (intent, id) => {
           if (!server.up) return tab.engine.remote.send(intent, id);
           if (
             intent.kind !== "templates.removeSchedule" ||

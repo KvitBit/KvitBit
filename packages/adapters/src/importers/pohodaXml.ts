@@ -22,9 +22,15 @@ import type {
 } from "./types";
 import { findBlocks, findFirstTag, findTag } from "./xml";
 
+const pohodaRateRaw = (rateVat: string | null): string => {
+  if (rateVat === "high") return "21";
+  if (rateVat === "low") return "12";
+  return "0";
+};
+
 const mapPohodaVat = (rateVat: string | null, externalId: string, warnings: Array<ImportWarning>) =>
   mapVatRate({
-    rateRaw: rateVat === "high" ? "21" : rateVat === "low" ? "12" : "0",
+    rateRaw: pohodaRateRaw(rateVat),
     reverseCharge: false,
     entity: "document",
     externalId,

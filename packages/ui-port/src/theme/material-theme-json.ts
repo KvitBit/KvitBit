@@ -108,12 +108,18 @@ const issue = (
 
 const invalid = (first: Issue, ...rest: Issue[]) => Invalid.make({ issues: [first, ...rest] });
 
+const codePointByteLength = (cp: number): number => {
+  if (cp < 0x80) return 1;
+  if (cp < 0x800) return 2;
+  return cp < 0x10000 ? 3 : 4;
+};
+
 /** UTF-8 length without TextEncoder (ui-port's lib has no DOM). */
 const utf8ByteLength = (s: string): number => {
   let bytes = 0;
   for (const ch of s) {
     const cp = Option.getOrElse(Str.codePointAt(ch, 0), () => 0);
-    bytes += cp < 0x80 ? 1 : cp < 0x800 ? 2 : cp < 0x10000 ? 3 : 4;
+    bytes += codePointByteLength(cp);
   }
   return bytes;
 };

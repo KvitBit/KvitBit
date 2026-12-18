@@ -1,9 +1,11 @@
 import type { TemplateId, TemplateView } from "@kvitbit/domain/contract";
 import { Remote } from "@kvitbit/ui-port/api";
 import { formatDate } from "@kvitbit/ui-port/format";
-import type { LocalStoreShape } from "@kvitbit/ui-port/local";
+import type { LocalStoreService } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
-import { CalendarClock, FileText, Plus } from "lucide-react-native";
+import CalendarClock from "lucide-react-native/icons/calendar-clock";
+import FileText from "lucide-react-native/icons/file-text";
+import Plus from "lucide-react-native/icons/plus";
 import { useCallback, useMemo, useState } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
@@ -142,7 +144,7 @@ export function TemplatesListScreen() {
 
   const remote = useScopedStoreRemote({
     call: useCallback(
-      (store: LocalStoreShape) => store.lookup({ kind: "templates", workspaceId: workspace.id }),
+      (store: LocalStoreService) => store.lookup({ kind: "templates", workspaceId: workspace.id }),
       [workspace.id],
     ),
     workspaceId: workspace.id,

@@ -125,8 +125,11 @@ export const formatExpenseMoney = (money: Money): ExpenseMoneyData => ({
 const formatNullableMoney = (money: Money | null): ExpenseMoneyData | null =>
   money === null ? null : formatExpenseMoney(money);
 
-export const deductibilityPercent = (d: ExpenseDeductibility): number =>
-  d === "full" ? 100 : d === "none" ? 0 : d.partial;
+export const deductibilityPercent = (d: ExpenseDeductibility): number => {
+  if (d === "full") return 100;
+  if (d === "none") return 0;
+  return d.partial;
+};
 
 export const supplierFromRef = (
   supplier: ExpenseSupplierRef | null | undefined,

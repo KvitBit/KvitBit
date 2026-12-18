@@ -2,7 +2,8 @@ import type { DocumentView, PaymentView, WorkspaceSlug } from "@kvitbit/domain/c
 import { formatDate, formatMoney } from "@kvitbit/ui-port/format";
 import { enumKey } from "@kvitbit/ui-port/i18n";
 import * as Arr from "effect/Array";
-import { CreditCard, Trash2 } from "lucide-react-native";
+import CreditCard from "lucide-react-native/icons/credit-card";
+import Trash2 from "lucide-react-native/icons/trash";
 import { View } from "react-native";
 import type { I18n } from "../../i18n/i18n-context";
 import { navigate } from "../../navigation/routes";

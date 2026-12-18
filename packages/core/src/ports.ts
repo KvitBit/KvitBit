@@ -3,6 +3,6 @@
  * `RequestOutcome`, and the core's own persistence port `CoreStore`, which a SQL adapter
  * implements.
  */
-export * from "@kvitbit/domain/ports";
-export type { CoreStoreShape, RequestLogEntry, RequestScope } from "./store/CoreStore";
+
+export type { CoreStoreService, RequestLogEntry, RequestScope } from "./store/CoreStore";
 export { CoreStore, StoreUnavailable, UniqueViolation } from "./store/CoreStore";

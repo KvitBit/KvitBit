@@ -49,16 +49,20 @@ const checkAuthorizeUrl = (candidate: string) => {
     : Effect.fail(invalidAuthorizeUrl);
 };
 
+const browserCommand = (
+  platform: string,
+  url: string,
+): readonly [string, ReadonlyArray<string>] => {
+  if (platform === "darwin") return ["open", [url]];
+  if (platform === "win32") return ["rundll32", ["url.dll,FileProtocolHandler", url]];
+  return ["xdg-open", [url]];
+};
+
 const openBrowserBestEffort = Effect.fn("cli.login.openBrowser")(function* (url: string) {
   const host = yield* CliHost;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   // No shell on Windows: `cmd /c start` would interpret metacharacters in the URL.
-  const [cmd, args]: readonly [string, ReadonlyArray<string>] =
-    host.platform === "darwin"
-      ? ["open", [url]]
-      : host.platform === "win32"
-        ? ["rundll32", ["url.dll,FileProtocolHandler", url]]
-        : ["xdg-open", [url]];
+  const [cmd, args] = browserCommand(host.platform, url);
   yield* spawner
     .exitCode(ChildProcess.make(cmd, [...args], { stdout: "ignore", stderr: "ignore" }))
     .pipe(Effect.ignore, Effect.forkDetach);

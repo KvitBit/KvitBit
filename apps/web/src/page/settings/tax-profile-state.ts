@@ -236,14 +236,22 @@ export const yearsOf: {
     `${current - 2}`,
     ...Rec.keys(draft.years),
   ]);
-  return Arr.sort(Array.from(years), (a: string, b: string) => (a < b ? 1 : a > b ? -1 : 0));
+  return Arr.sort(Array.from(years), (a: string, b: string) => {
+    if (a < b) return 1;
+    if (a > b) return -1;
+    return 0;
+  });
 });
 
 export const yearDraft = (state: TaxProfileState): YearDraft =>
   state.draft.years[state.year] ?? emptyYear();
 
 /** The order a child gets in a year it has no entry for: first, second, then third and later. */
-const defaultOrderOf = (index: number): TaxChildOrder => (index === 0 ? 1 : index === 1 ? 2 : 3);
+const defaultOrderOf = (index: number): TaxChildOrder => {
+  if (index === 0) return 1;
+  if (index === 1) return 2;
+  return 3;
+};
 
 /** The child's entry for the year, or the default one: its order from its place in the children. */
 export const childYearOf: {
@@ -403,12 +411,12 @@ const personHints = (base: string, person: PersonDraft, today: string): Readonly
   const required = Arr.flatMap(["firstName", "lastName"] as const, (field) =>
     p[field] === undefined ? [{ path: `${base}.${field}`, hint: "required" as const }] : [],
   );
-  const birth: ReadonlyArray<Hint> =
-    p.birthDate === undefined && p.birthNumber === undefined
-      ? [{ path: `${base}.birthDate`, hint: "birthNeeded" }]
-      : p.birthDate !== undefined && isDate(p.birthDate) && p.birthDate > today
-        ? [{ path: `${base}.birthDate`, hint: "futureDate" }]
-        : [];
+  let birth: ReadonlyArray<Hint> = [];
+  if (p.birthDate === undefined && p.birthNumber === undefined) {
+    birth = [{ path: `${base}.birthDate`, hint: "birthNeeded" }];
+  } else if (p.birthDate !== undefined && isDate(p.birthDate) && p.birthDate > today) {
+    birth = [{ path: `${base}.birthDate`, hint: "futureDate" }];
+  }
   return [
     ...required,
     ...formatHint(`${base}.firstName`, p.firstName, isName),

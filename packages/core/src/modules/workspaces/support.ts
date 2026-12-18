@@ -40,7 +40,7 @@ import { appendAudit } from "../../shared/audit";
 import type { IdGenerator } from "../../shared/ids";
 import type { CoreStore } from "../../store/CoreStore";
 import type { Alerts } from "../notifications/emit";
-import type { NumberingSeriesShape } from "../numbering/service";
+import type { NumberingSeriesService } from "../numbering/service";
 import {
   type BankAccountRow,
   type BankAccountViewFields,
@@ -77,7 +77,7 @@ export const MemberCallerSchema = Schema.TaggedStruct("Member", {
 
 export interface WorkspaceServices {
   readonly repo: WorkspacesRepo["Service"];
-  readonly series: Pick<NumberingSeriesShape, "configure" | "list" | "ensureDefaults">;
+  readonly series: Pick<NumberingSeriesService, "configure" | "list" | "ensureDefaults">;
   readonly directory: UserDirectory["Service"];
   readonly registry: RegistryLookup["Service"];
   readonly blobs: BlobStorage["Service"];

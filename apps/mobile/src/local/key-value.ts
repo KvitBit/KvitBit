@@ -3,7 +3,7 @@
  * `kvitbit-native:kv:local:<key>`; `"session"` stays in process memory for the app lifetime.
  */
 
-import { KeyValue, type KeyValueShape } from "@kvitbit/ui-port/local";
+import { KeyValue, type KeyValueService } from "@kvitbit/ui-port/local";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -18,7 +18,7 @@ const readLocal = (key: string) =>
     catch: () => "storage unavailable",
   });
 
-const shape: KeyValueShape = {
+const shape: KeyValueService = {
   localPresence: (key) =>
     readLocal(key).pipe(
       Effect.map((value) => value !== null),

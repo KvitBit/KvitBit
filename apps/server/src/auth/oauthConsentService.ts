@@ -40,7 +40,7 @@ import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import * as SqlClient from "effect/sql/SqlClient";
-import { HttpConfig, type HttpConfigShape } from "../http/config";
+import { HttpConfig, type HttpConfigValues } from "../http/config";
 import { AuthServer } from "./AuthServer";
 import { bindAuthLogging } from "./logging";
 import { processWorkspaceConsent, verifyWorkspaceConsent } from "./oauthWorkspace";
@@ -190,17 +190,26 @@ const parseConsentRequest = (
   };
 };
 
+const baseWireScopes = (
+  access: "read" | "read_write" | "custom",
+  scopes: ReadonlyArray<Scope>,
+): ReadonlyArray<string> => {
+  switch (access) {
+    case "read":
+      return ["kvitbit:read"];
+    case "read_write":
+      return ["kvitbit:write"];
+    case "custom":
+      return Arr.map(scopes, (s) => `kvitbit:${s}`);
+  }
+};
+
 const wireScopesForGrant = (
   access: "read" | "read_write" | "custom",
   scopes: ReadonlyArray<Scope>,
   offlineAccess: boolean,
 ): ReadonlyArray<string> => {
-  const base =
-    access === "read"
-      ? ["kvitbit:read"]
-      : access === "read_write"
-        ? ["kvitbit:write"]
-        : Arr.map(scopes, (s) => `kvitbit:${s}`);
+  const base = baseWireScopes(access, scopes);
   return offlineAccess ? [...base, OAUTH_OFFLINE_ACCESS] : base;
 };
 
@@ -217,7 +226,7 @@ const forwardHeaders = (request: HttpServerRequest.HttpServerRequest): Headers =
 
 const loadConsent = Effect.fnUntraced(function* (
   principal: Principal,
-  visitorSecret: HttpConfigShape["visitorSecret"],
+  visitorSecret: HttpConfigValues["visitorSecret"],
   consentId: string,
 ) {
   const nowMs = yield* Clock.currentTimeMillis;
@@ -374,7 +383,7 @@ const replyToConsent = Effect.fnUntraced(function* (
 const makeGetConsent = (
   sql: SqlClient.SqlClient,
   workspaces: Workspaces["Service"],
-  config: HttpConfigShape,
+  config: HttpConfigValues,
 ) =>
   Effect.fn("OauthConsentService.getConsent")(function* (
     caller: Caller,
@@ -425,7 +434,7 @@ const makeDecide = (
   sql: SqlClient.SqlClient,
   workspaces: Workspaces["Service"],
   auth: AuthServer["Service"],
-  config: HttpConfigShape,
+  config: HttpConfigValues,
 ) =>
   Effect.fn("OauthConsentService.decide")(function* (params: {
     readonly caller: Caller;
@@ -459,14 +468,14 @@ const makeDecide = (
     );
   });
 
-export interface OauthConsentServiceShape {
+export interface OauthConsentServiceApi {
   readonly getConsent: ReturnType<typeof makeGetConsent>;
   readonly decide: ReturnType<typeof makeDecide>;
 }
 
 export class OauthConsentService extends Context.Service<
   OauthConsentService,
-  OauthConsentServiceShape
+  OauthConsentServiceApi
 >()("@kvitbit/server/auth/oauthConsentService") {}
 
 export const OauthConsentServiceLive: Layer.Layer<

@@ -284,16 +284,27 @@ const collectAllCoverage = Effect.fn("Coverage.run")(function* (filter: readonly
   yield* Console.log(`Wrote merged LCOV coverage to ${mergedPath}`);
 });
 
+const cliProgram = Effect.fn("cliProgram")(function* (args: ReadonlyArray<string>) {
+  if (args.includes("--help") || args.includes("-h")) {
+    yield* Console.log(
+      "Usage: bun run coverage [workspace-path...] | --workspace <path> | --merge",
+    );
+    return;
+  }
+  if (args.includes("--merge")) {
+    yield* mergeWorkspaceCoverage();
+    return;
+  }
+  const wsIdx = args.indexOf("--workspace");
+  const workspace = wsIdx !== -1 ? args[wsIdx + 1] : undefined;
+  if (workspace !== undefined) {
+    yield* runSingleWorkspace(workspace);
+    return;
+  }
+  yield* collectAllCoverage(args);
+});
+
 if (import.meta.main) {
   const args = Bun.argv.slice(2);
-  const wsIdx = args.indexOf("--workspace");
-  const program =
-    args.includes("--help") || args.includes("-h")
-      ? Console.log("Usage: bun run coverage [workspace-path...] | --workspace <path> | --merge")
-      : args.includes("--merge")
-        ? mergeWorkspaceCoverage()
-        : wsIdx !== -1 && args[wsIdx + 1] !== undefined
-          ? runSingleWorkspace(args[wsIdx + 1] ?? "")
-          : collectAllCoverage(args);
-  BunRuntime.runMain(program.pipe(Effect.scoped, Effect.provide(BunServices.layer)));
+  BunRuntime.runMain(cliProgram(args).pipe(Effect.scoped, Effect.provide(BunServices.layer)));
 }

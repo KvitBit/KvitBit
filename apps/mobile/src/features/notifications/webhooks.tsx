@@ -13,7 +13,9 @@ import {
   webhookTestText,
 } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
-import { Copy, Plus, Trash2 } from "lucide-react-native";
+import Copy from "lucide-react-native/icons/copy";
+import Plus from "lucide-react-native/icons/plus";
+import Trash2 from "lucide-react-native/icons/trash";
 import { useMemo } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";

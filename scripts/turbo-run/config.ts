@@ -99,6 +99,17 @@ const resolveBaseCacheHome = (env: TurboRunEnv): string => {
   return joinPosix(home, ".cache");
 };
 
+const resolveCacheDir = (
+  inCi: boolean,
+  args: ReadonlyArray<string>,
+  explicitCacheDir: string | undefined,
+  baseCacheHome: string,
+): string | undefined => {
+  if (inCi || hasCacheDirFlag(args)) return undefined;
+  if (explicitCacheDir !== undefined && explicitCacheDir !== "") return explicitCacheDir;
+  return joinPosix(baseCacheHome, "kvitbit", "turbo-cache");
+};
+
 export const resolveTurboRunConfig = (params: {
   readonly args: ReadonlyArray<string>;
   readonly env: TurboRunEnv;
@@ -110,12 +121,7 @@ export const resolveTurboRunConfig = (params: {
       ? params.env.TURBO_CACHE_DIR
       : params.env.KVITBIT_TURBO_CACHE_DIR;
 
-  const cacheDir =
-    inCi || hasCacheDirFlag(params.args)
-      ? undefined
-      : explicitCacheDir !== undefined && explicitCacheDir !== ""
-        ? explicitCacheDir
-        : joinPosix(baseCacheHome, "kvitbit", "turbo-cache");
+  const cacheDir = resolveCacheDir(inCi, params.args, explicitCacheDir, baseCacheHome);
 
   const singleflightDir =
     params.env.KVITBIT_TURBO_SINGLEFLIGHT_DIR !== undefined &&

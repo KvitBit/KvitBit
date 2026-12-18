@@ -16,7 +16,7 @@ export {
   formatDecimal,
 } from "./csv";
 export * as Epo from "./epo";
-export type { ExportFile, ExportJobsShape } from "./exports";
+export type { ExportFile, ExportJobsService } from "./exports";
 export {
   EXPORT_RETENTION_MILLIS,
   ExportJobsLive,
@@ -39,9 +39,24 @@ export type {
   ReportExpense,
   ReportPayment,
   ReportsSourceData,
-  ReportsSourceShape,
+  ReportsSourceService,
   StoredFx,
 } from "./source";
 export { ReportsSource } from "./source";
 export { documentsTable, expensesTable, paymentsTable, reportTable } from "./tables";
-export * from "./views";
+export {
+  AgingBucket,
+  AmountRow,
+  AmountTotals,
+  CashflowView,
+  ExpensesView,
+  Period,
+  ProfitRow,
+  ProfitView,
+  ReceivablesView,
+  ReportViewData,
+  RevenueView,
+  VatLine,
+  VatSource,
+  VatSummaryView,
+} from "./views";

@@ -5,7 +5,7 @@
  * Cleanup checks must distinguish a failed read from a missing key.
  */
 
-import { KeyValue, type KeyValueShape } from "@kvitbit/ui-port/local";
+import { KeyValue, type KeyValueService } from "@kvitbit/ui-port/local";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -25,7 +25,7 @@ const browserKeyValueEnvironment: KeyValueEnvironment = {
   session: () => globalThis.sessionStorage,
 };
 
-const make = (namespace: BrowserNamespace, environment: KeyValueEnvironment): KeyValueShape => {
+const make = (namespace: BrowserNamespace, environment: KeyValueEnvironment): KeyValueService => {
   const using = <A>(area: Area, use: (storage: Storage) => A) =>
     Effect.try({
       try: () => {

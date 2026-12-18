@@ -6,13 +6,11 @@ import type { OnlineClient } from "@kvitbit/ui-port/local";
 import type { Period } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
-import {
-  ChevronLeft,
-  ChevronRight,
-  Download,
-  FileSpreadsheet,
-  FileText,
-} from "lucide-react-native";
+import ChevronLeft from "lucide-react-native/icons/chevron-left";
+import ChevronRight from "lucide-react-native/icons/chevron-right";
+import Download from "lucide-react-native/icons/download";
+import FileSpreadsheet from "lucide-react-native/icons/file-spreadsheet";
+import FileText from "lucide-react-native/icons/file-text";
 import { useCallback, useMemo, useState } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";

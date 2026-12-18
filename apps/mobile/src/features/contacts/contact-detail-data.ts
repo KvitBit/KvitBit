@@ -1,6 +1,6 @@
 import type { ContactId, WorkspaceSummary } from "@kvitbit/domain/contract";
 import { inWorkspace, Remote as RemoteOps } from "@kvitbit/ui-port/api";
-import type { LocalStoreShape, OnlineClient } from "@kvitbit/ui-port/local";
+import type { LocalStoreService, OnlineClient } from "@kvitbit/ui-port/local";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { useCallback, useMemo } from "react";
@@ -35,7 +35,7 @@ function useContactRecord(workspace: WorkspaceSummary, contactId: ContactId | nu
       () =>
         contactId === null
           ? null
-          : (store: LocalStoreShape) =>
+          : (store: LocalStoreService) =>
               Effect.map(
                 store.get({ collection: "contacts", workspaceId: workspace.id, id: contactId }),
                 (got) => parseContactView(got.value),
@@ -53,7 +53,7 @@ function useContactDocuments(workspace: WorkspaceSummary, contactId: ContactId |
       () =>
         contactId === null
           ? null
-          : (store: LocalStoreShape) =>
+          : (store: LocalStoreService) =>
               Effect.map(
                 store.list({
                   collection: "documents",
@@ -100,7 +100,7 @@ function useContactExpenses(
 ) {
   const loadedContactId = Option.getOrNull(RemoteOps.value(contactRemote.state))?.id ?? null;
   const loadExpenses = useCallback(
-    (store: LocalStoreShape) =>
+    (store: LocalStoreService) =>
       loadedContactId === null
         ? Effect.succeed([])
         : loadSupplierExpenses({

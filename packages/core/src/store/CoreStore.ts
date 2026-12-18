@@ -121,7 +121,7 @@ export interface ChangeSnapshot {
 
 // The port ----------------------------------------------------------------------------------
 
-export interface CoreStoreShape {
+export interface CoreStoreService {
   /**
    * Runs `effect` atomically: any failure, defect or interruption rolls back every write made
    * inside it. Nested calls are savepoints: an inner failure reverts only the inner writes.
@@ -206,6 +206,6 @@ export interface CoreStoreShape {
   };
 }
 
-export class CoreStore extends Context.Service<CoreStore, CoreStoreShape>()(
+export class CoreStore extends Context.Service<CoreStore, CoreStoreService>()(
   "@kvitbit/core/store/CoreStore",
 ) {}

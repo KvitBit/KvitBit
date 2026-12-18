@@ -1,6 +1,6 @@
 import type { DashboardView, ReportKind, WorkspaceSummary } from "@kvitbit/domain/contract";
 import { inWorkspace, type Remote, Remote as RemoteOps } from "@kvitbit/ui-port/api";
-import type { LocalStoreShape, OnlineClient } from "@kvitbit/ui-port/local";
+import type { LocalStoreService, OnlineClient } from "@kvitbit/ui-port/local";
 import {
   canManageInvitations,
   canWriteWorkspace,
@@ -10,7 +10,10 @@ import {
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import { useFocusEffect } from "expo-router";
-import { FilePlus2, MailPlus, UserPlus, Users } from "lucide-react-native";
+import FilePlus2 from "lucide-react-native/icons/file-plus-corner";
+import MailPlus from "lucide-react-native/icons/mail-plus";
+import UserPlus from "lucide-react-native/icons/user-plus";
+import Users from "lucide-react-native/icons/users";
 import { type ReactNode, useCallback, useMemo, useRef, useState } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
@@ -156,14 +159,12 @@ export function DashboardContent(props: DashboardContentProps) {
     hasExpenses: props.hasExpenses,
   });
 
-  const body =
-    mode === "empty" ? (
-      <GettingStarted workspace={workspace} onNavigate={onNavigate} />
-    ) : mode === "loading" ? (
-      <DashboardOverviewSkeleton label={t("common.state.loading")} />
-    ) : (
-      <DashboardReadyBody {...props} isWide={isWide} />
-    );
+  let body = <DashboardReadyBody {...props} isWide={isWide} />;
+  if (mode === "empty") {
+    body = <GettingStarted workspace={workspace} onNavigate={onNavigate} />;
+  } else if (mode === "loading") {
+    body = <DashboardOverviewSkeleton label={t("common.state.loading")} />;
+  }
 
   return <View className="gap-4">{body}</View>;
 }
@@ -289,7 +290,7 @@ function WorkspaceDashboardQuery({
 
   const recentDocs = useScopedStoreRemote({
     call: useCallback(
-      (store: LocalStoreShape) => loadRecentDocuments({ store, workspaceId: workspace.id }),
+      (store: LocalStoreService) => loadRecentDocuments({ store, workspaceId: workspace.id }),
       [workspace.id],
     ),
     workspaceId: workspace.id,
@@ -372,7 +373,7 @@ function useExpensePresence(workspace: WorkspaceSummary) {
     call: useMemo(
       () =>
         canWrite
-          ? (store: LocalStoreShape) =>
+          ? (store: LocalStoreService) =>
               Effect.map(
                 store.list({
                   collection: "expenses",

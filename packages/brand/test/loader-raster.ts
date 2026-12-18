@@ -49,11 +49,11 @@ const parsePolygon = (d: string): Polygon => {
   return points;
 };
 
-const shapes = (master: MarkMaster) => ({
+const masterPolygons = (master: MarkMaster) => ({
   chevron: parsePolygon(loaderMasters[master].chevron),
   mark: Arr.map(markMasters[master].paths, parsePolygon),
 });
-const polygons = { light: shapes("light"), dark: shapes("dark") } as const;
+const polygons = { light: masterPolygons("light"), dark: masterPolygons("dark") } as const;
 
 const edges = (polygon: Polygon): readonly (readonly [Point, Point])[] =>
   Arr.map(polygon, (p, i) => [p, polygon[(i + 1) % polygon.length] ?? p] as const);

@@ -18,12 +18,12 @@ import * as Str from "effect/String";
 import { CachePlanner, type CacheState, emptyCache } from "./cache";
 import {
   KeyValue,
-  type KeyValueShape,
-  type LocalClockShape,
+  type KeyValueService,
+  type LocalClockService,
   LocalCoordination,
-  type LocalCoordinationShape,
+  type LocalCoordinationService,
   LocalPersistence,
-  type LocalPersistenceShape,
+  type LocalPersistenceService,
   type LockOutcome,
   type OutboxUpdate,
   type PersistenceEvent,
@@ -135,7 +135,7 @@ const scopeStorage = (origin: Origin, name: string): ScopeStorage => ({
     }),
 });
 
-const persistence = (origin: Origin): LocalPersistenceShape => ({
+const persistence = (origin: Origin): LocalPersistenceService => ({
   open: (scope: StorageScope): Effect.Effect<ScopeStorage, StorageError> =>
     origin.available.pipe(
       Ref.get,
@@ -177,7 +177,7 @@ const busyOr = <A>(held: Option.Option<A>): LockOutcome<A> =>
   Option.match(held, { onNone: (): LockOutcome<A> => ({ _tag: "Busy" }), onSome: acquired });
 
 const withLock =
-  (origin: Origin, locksAvailable: boolean): LocalCoordinationShape["withLock"] =>
+  (origin: Origin, locksAvailable: boolean): LocalCoordinationService["withLock"] =>
   <A, E, R>(
     database: string,
     options: { readonly wait: boolean },
@@ -203,10 +203,10 @@ const coordination = (origin: Origin, tabId: number, locksAvailable: boolean) =>
     ),
     online: Ref.get(origin.online),
     reconnects: Stream.fromPubSub(origin.reconnects),
-  }) satisfies LocalCoordinationShape;
+  }) satisfies LocalCoordinationService;
 
 const keyValue = (origin: Origin) =>
-  Effect.map(Ref.make<ReadonlyMap<string, string>>(new Map()), (session): KeyValueShape => {
+  Effect.map(Ref.make<ReadonlyMap<string, string>>(new Map()), (session): KeyValueService => {
     const store = (area: "local" | "session") => (area === "local" ? origin.localStorage : session);
     return {
       localPresence: (key) =>
@@ -230,7 +230,7 @@ const keyValue = (origin: Origin) =>
   });
 
 /** A clock tests move by hand, and ids `00000000-…-<n>` in creation order. */
-export interface TestClock extends LocalClockShape {
+export interface TestClock extends LocalClockService {
   readonly advance: (millis: number) => Effect.Effect<void>;
 }
 

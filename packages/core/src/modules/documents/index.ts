@@ -144,7 +144,38 @@ export {
   settlementOf,
   withRounding,
 } from "./credit";
-export * from "./deliveries";
+export type {
+  DeliveryBrandingSnapshot,
+  DeliveryRecord,
+  DeliveryRenderSnapshot,
+  DeliveryStatus,
+  DocumentSenderDeps,
+  FrozenDeliveryRenderSnapshot,
+  ReminderStepRecord,
+  SendPlan,
+  StartedDelivery,
+} from "./deliveries";
+export {
+  attachmentOf,
+  DeliveriesRepo,
+  DeliveriesTable,
+  DeliveryBrandingSnapshotSchema,
+  DeliveryJobs,
+  DeliveryRenderSnapshotSchema,
+  DeliveryRetry,
+  DeliveryStatusSchema,
+  DOCUMENT_SEQUENCE,
+  DocumentSenderLive,
+  isTerminal,
+  plan,
+  previewOf,
+  previewSend,
+  queueDelivery,
+  REMINDER_STEP,
+  SendResultCodec,
+  send,
+  subjectOf,
+} from "./deliveries";
 export type { DeliveryDocument } from "./delivery";
 export { DocumentDeliveryReads, DocumentDeliveryReadsLive } from "./delivery";
 export { issueFinalInvoice, previewFinalInvoice } from "./final";
@@ -192,7 +223,22 @@ export {
   NUMBER_PER_KIND,
   SCHEDULE_OCCURRENCE,
 } from "./record";
-export * from "./reminders";
+export type {
+  DueReminder,
+  ReminderBlock,
+  ReminderState,
+} from "./reminders";
+export {
+  choiceOf,
+  dueReminderOf,
+  dueStep,
+  effectiveReminders,
+  remindable,
+  reminderState,
+  scheduleOf,
+  stepBlock,
+  stillOwed,
+} from "./reminders";
 export type { DocumentPage, DocumentSearch } from "./repo";
 export { DocumentsRepo } from "./repo";
 export { reportFigures } from "./reports";

@@ -13,7 +13,7 @@ import {
   Checkpoint,
   Intent,
   LocalPersistence,
-  type LocalPersistenceShape,
+  type LocalPersistenceService,
   type PersistenceEvent,
   RecordConfirmations,
   type ScopeStorage,
@@ -74,7 +74,7 @@ export const defaultLayer: Layer.Layer<LocalPersistence> = Layer.effect(LocalPer
     // Native has one writer. Share the decoded key indexes across handles and
     // publish a new snapshot only after its AsyncStorage write succeeds.
     const indexes = new Map<string, CacheState>();
-    const persistence: LocalPersistenceShape = {
+    const persistence: LocalPersistenceService = {
       open: (scope) => {
         const key = scopeKey(scope);
         return lock(recordScope(key)).pipe(Effect.as(makeScopeStorage(key, lock, indexes)));

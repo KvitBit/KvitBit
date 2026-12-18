@@ -19,7 +19,7 @@ import {
 } from "@kvitbit/ui-port/api";
 import { formatDate, formatMoney } from "@kvitbit/ui-port/format";
 import { enumKey } from "@kvitbit/ui-port/i18n";
-import type { LocalStoreShape } from "@kvitbit/ui-port/local";
+import type { LocalStoreService } from "@kvitbit/ui-port/local";
 import { canWriteWorkspace } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
@@ -28,14 +28,12 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-import {
-  AlertTriangle,
-  ArrowDown,
-  ArrowUp,
-  ArrowUpRight,
-  Ban,
-  RotateCcw,
-} from "lucide-react-native";
+import ArrowDown from "lucide-react-native/icons/arrow-down";
+import ArrowUp from "lucide-react-native/icons/arrow-up";
+import ArrowUpRight from "lucide-react-native/icons/arrow-up-right";
+import Ban from "lucide-react-native/icons/ban";
+import RotateCcw from "lucide-react-native/icons/rotate-ccw";
+import AlertTriangle from "lucide-react-native/icons/triangle-exclamation-point";
 import { useCallback, useMemo, useState } from "react";
 import { Pressable, View } from "react-native";
 import type { I18n } from "../../i18n/i18n-context";
@@ -106,7 +104,7 @@ export function BankMovementDetailScreen({ movementId }: { readonly movementId: 
   const { t } = useI18n();
   const detailRemote = useScopedStoreRemote({
     call: useMemo(
-      () => (store: LocalStoreShape) =>
+      () => (store: LocalStoreService) =>
         store
           .get({ collection: "bankMovements", workspaceId: workspace.id, id: movementId })
           .pipe(Effect.map((got) => got.value)),
@@ -321,7 +319,7 @@ function useTargetCatalog(
     call: useMemo(
       () =>
         enabled && direction === "in"
-          ? (store: LocalStoreShape) =>
+          ? (store: LocalStoreService) =>
               store
                 .list({
                   collection: "documents",
@@ -341,7 +339,7 @@ function useTargetCatalog(
     call: useMemo(
       () =>
         enabled && direction === "out"
-          ? (store: LocalStoreShape) =>
+          ? (store: LocalStoreService) =>
               store
                 .list({
                   collection: "expenses",

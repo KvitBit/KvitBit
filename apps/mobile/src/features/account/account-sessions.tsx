@@ -3,13 +3,11 @@ import { formatDate } from "@kvitbit/ui-port/format";
 import type { Translator } from "@kvitbit/ui-port/i18n";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
-import {
-  Monitor,
-  MonitorSmartphone,
-  Smartphone,
-  SquareTerminal,
-  Tablet,
-} from "lucide-react-native";
+import Monitor from "lucide-react-native/icons/monitor";
+import MonitorSmartphone from "lucide-react-native/icons/monitor-smartphone";
+import Smartphone from "lucide-react-native/icons/smartphone";
+import SquareTerminal from "lucide-react-native/icons/square-terminal";
+import Tablet from "lucide-react-native/icons/tablet";
 import { useI18n } from "../../i18n/i18n-provider";
 import {
   Badge,

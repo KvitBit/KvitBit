@@ -25,9 +25,9 @@ import * as Path from "effect/Path";
 import * as Str from "effect/String";
 import { POSTHOG_PROXY_PATH } from "./analyticsProxy";
 import { apiPath, isApiPath } from "./apiPaths";
-import { HttpConfig, type HttpConfigShape } from "./config";
+import { HttpConfig, type HttpConfigValues } from "./config";
 import { loadLatestRelease } from "./mobile/releases";
-import { MobileStorage, type MobileStorageShape } from "./mobile/storage";
+import { MobileStorage, type MobileStorageService } from "./mobile/storage";
 import { prefersMarkdown } from "./site/accept";
 import { publicPages } from "./site/pages";
 import { type AndroidReleaseLink, publicPageResponse } from "./site/publicResponse";
@@ -71,7 +71,7 @@ const CONTENT_TYPES: Readonly<Record<string, string>> = {
 
 const androidReleaseLink = Effect.fnUntraced(function* (
   path: string,
-  mobileStorage: Option.Option<MobileStorageShape>,
+  mobileStorage: Option.Option<MobileStorageService>,
 ): Effect.fn.Return<{
   readonly link: AndroidReleaseLink | undefined;
   readonly preload: AndroidReleaseLink | null | undefined;
@@ -92,7 +92,7 @@ const webHandler = Effect.fn("serveWeb")(function* (
   rootDir: string,
   origin: string,
   trial: string,
-  mobileStorage: Option.Option<MobileStorageShape>,
+  mobileStorage: Option.Option<MobileStorageService>,
   ssrRenderer: Option.Option<SsrRenderer>,
   ssrDeps: SsrSessionDeps,
 ) {
@@ -321,6 +321,12 @@ const isWebFallbackExcluded = (pathname: string): boolean =>
   WEB_EXCLUDED_EXACT.has(pathname) ||
   Arr.some(WEB_EXCLUDED_PREFIXES, (prefix) => Str.startsWith(prefix)(pathname));
 
+const pwaCacheControl = (relativePath: string): string => {
+  if (PWA_NO_CACHE.has(relativePath)) return "no-cache";
+  if (isHashedAsset(relativePath)) return "public, max-age=31536000, immutable";
+  return "public, max-age=300";
+};
+
 const pwaHandler = Effect.fn("servePwa")(function* (
   fs: FileSystem.FileSystem,
   path: Path.Path,
@@ -340,12 +346,7 @@ const pwaHandler = Effect.fn("servePwa")(function* (
   const candidate = safeResolve(path, rootDir, rel);
 
   if (candidate !== undefined && (yield* isPathType(fs, candidate, "File"))) {
-    const cacheControl = PWA_NO_CACHE.has(rel)
-      ? "no-cache"
-      : isHashedAsset(rel)
-        ? "public, max-age=31536000, immutable"
-        : "public, max-age=300";
-    return yield* serveFile(fs, path, candidate, cacheControl, headOnly);
+    return yield* serveFile(fs, path, candidate, pwaCacheControl(rel), headOnly);
   }
 
   // Don't SPA-fallback missing static asset files under /app/_expo/static/ or /app/assets/
@@ -388,7 +389,7 @@ const webResponseHeaders = (pathname: string, trial: string, contentType: string
 };
 
 export interface WebRoutesDeps {
-  readonly mobileStorage: Option.Option<MobileStorageShape>;
+  readonly mobileStorage: Option.Option<MobileStorageService>;
   readonly ssrDeps: SsrSessionDeps;
 }
 
@@ -418,9 +419,9 @@ const mountWebRoute = Effect.fnUntraced(function* <E, R>(
   router: HttpRouter.HttpRouter,
   fs: FileSystem.FileSystem,
   path: Path.Path,
-  config: HttpConfigShape,
+  config: HttpConfigValues,
   trial: string,
-  resolveDeps: (config: HttpConfigShape) => Effect.Effect<WebRoutesDeps, E, R>,
+  resolveDeps: (config: HttpConfigValues) => Effect.Effect<WebRoutesDeps, E, R>,
 ) {
   const { webDir, appOrigin } = config;
   if (Option.isNone(webDir) || !(yield* isPathType(fs, webDir.value, "Directory"))) return;
@@ -435,7 +436,7 @@ const mountWebRoute = Effect.fnUntraced(function* <E, R>(
 
 /** Registers optional PWA (`/app/*`) and Web (`/*`) static mounts with explicit web/SSR deps. */
 export const makeStaticRoutesLayer = <E, R>(
-  resolveDeps: (config: HttpConfigShape) => Effect.Effect<WebRoutesDeps, E, R>,
+  resolveDeps: (config: HttpConfigValues) => Effect.Effect<WebRoutesDeps, E, R>,
 ) =>
   HttpRouter.use(
     Effect.fn("mountStaticRoutes")(function* (router: HttpRouter.HttpRouter) {
@@ -462,7 +463,7 @@ export const StaticRoutesLive = makeStaticRoutesLayer((config) =>
  * `Analytics`), composed at the application root (`apps/server/src/app.ts`).
  */
 export const SsrRoutesLive = makeStaticRoutesLayer(
-  Effect.fn("resolveSsrRoutesDeps")(function* (config: HttpConfigShape) {
+  Effect.fn("resolveSsrRoutesDeps")(function* (config: HttpConfigValues) {
     const mobileStorage = yield* MobileStorage;
     const ssrDeps = yield* loadSsrDeps(config);
     return { mobileStorage: Option.some(mobileStorage), ssrDeps };

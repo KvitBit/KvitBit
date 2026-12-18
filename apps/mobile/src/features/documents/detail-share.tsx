@@ -2,7 +2,9 @@ import type { DocumentView } from "@kvitbit/domain/contract";
 import { formatDateTime } from "@kvitbit/ui-port/format";
 import { enumKey } from "@kvitbit/ui-port/i18n";
 import * as Arr from "effect/Array";
-import { Copy, Link2, Share2 } from "lucide-react-native";
+import Copy from "lucide-react-native/icons/copy";
+import Link2 from "lucide-react-native/icons/link-2";
+import Share2 from "lucide-react-native/icons/share-2";
 import { View } from "react-native";
 import type { I18n } from "../../i18n/i18n-context";
 import {

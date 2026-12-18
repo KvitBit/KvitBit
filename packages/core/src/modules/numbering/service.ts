@@ -25,7 +25,7 @@ import { Numbering, type NumberPattern } from "../../engines/numbering";
 import { IdGenerator } from "../../shared/ids";
 import {
   CoreStore,
-  type CoreStoreShape,
+  type CoreStoreService,
   type StoreUnavailable,
   type UniqueViolation,
 } from "../../store/CoreStore";
@@ -63,7 +63,7 @@ export interface Allocation {
   readonly seriesId: NumberingSeriesId;
 }
 
-export interface NumberingSeriesShape {
+export interface NumberingSeriesService {
   /**
    * Creates (no `id`) or edits a series. Pattern errors are `Invalid{pattern}`; `nextNumber`
    * below the current period's next counter is `Invalid{nextNumber, reason below_used}`;
@@ -130,7 +130,7 @@ export interface NumberingSeriesShape {
   ) => Effect.Effect<NumberingSeriesView, StoreUnavailable>;
 }
 
-export class NumberingSeries extends Context.Service<NumberingSeries, NumberingSeriesShape>()(
+export class NumberingSeries extends Context.Service<NumberingSeries, NumberingSeriesService>()(
   "@kvitbit/core/modules/numbering/service/NumberingSeries",
 ) {}
 
@@ -161,7 +161,7 @@ const counterKey = (row: SeriesRow, pattern: NumberPattern, date: IsoDate) => ({
   period: Numbering.periodKey(pattern, date),
 });
 
-const makeView = (store: CoreStoreShape): NumberingSeriesShape["view"] =>
+const makeView = (store: CoreStoreService): NumberingSeriesService["view"] =>
   Effect.fn("view")(function* (row, today) {
     const pattern = storedPattern(row);
     const key = counterKey(row, pattern, today);
@@ -210,7 +210,7 @@ const demoteDefault = Effect.fn("demoteDefault")(function* (
  * is a defect.
  */
 const defaultSafe = <A>(
-  store: CoreStoreShape,
+  store: CoreStoreService,
   write: Effect.Effect<A, NotFound | ConflictType | UniqueViolation | StoreUnavailable>,
 ): Effect.Effect<A, StoreUnavailable> => {
   const attempt = (left: number): Effect.Effect<A, StoreUnavailable> =>
@@ -227,7 +227,7 @@ const defaultSafe = <A>(
 
 const createSeries = Effect.fnUntraced(function* (
   repo: SeriesRepository,
-  store: CoreStoreShape,
+  store: CoreStoreService,
   ids: IdSource,
   workspaceId: WorkspaceId,
   input: ConfigureSeriesInput,
@@ -258,7 +258,7 @@ const createSeries = Effect.fnUntraced(function* (
 
 const editSeries = (
   repo: SeriesRepository,
-  store: CoreStoreShape,
+  store: CoreStoreService,
   workspaceId: WorkspaceId,
   locked: SeriesRow,
   input: ConfigureSeriesInput,
@@ -281,9 +281,9 @@ const editSeries = (
 
 const configureRow = Effect.fnUntraced(function* (
   repo: SeriesRepository,
-  store: CoreStoreShape,
+  store: CoreStoreService,
   ids: IdSource,
-  view: NumberingSeriesShape["view"],
+  view: NumberingSeriesService["view"],
   workspaceId: WorkspaceId,
   input: ConfigureSeriesInput,
   name: string,
@@ -313,7 +313,7 @@ const nextNumberTooLong = (field: "nextNumber" | "pattern") =>
   });
 
 const configureCounter = Effect.fnUntraced(function* (
-  store: CoreStoreShape,
+  store: CoreStoreService,
   row: SeriesRow,
   pattern: NumberPattern,
   today: IsoDate,
@@ -336,10 +336,10 @@ const configureCounter = Effect.fnUntraced(function* (
 
 const makeConfigure = (
   repo: SeriesRepository,
-  store: CoreStoreShape,
+  store: CoreStoreService,
   ids: IdSource,
-  view: NumberingSeriesShape["view"],
-): NumberingSeriesShape["configure"] =>
+  view: NumberingSeriesService["view"],
+): NumberingSeriesService["configure"] =>
   Effect.fn("configure")(function* (workspaceId, input, today) {
     const pattern = yield* Effect.fromResult(Numbering.parsePattern(input.pattern));
     const name = EffectString.trim(input.name);
@@ -359,7 +359,7 @@ const makeConfigure = (
   });
 
 const makeList =
-  (repo: SeriesRepository, view: NumberingSeriesShape["view"]): NumberingSeriesShape["list"] =>
+  (repo: SeriesRepository, view: NumberingSeriesService["view"]): NumberingSeriesService["list"] =>
   (workspaceId, today) =>
     Effect.flatMap(repo.list(workspaceId), (rows) =>
       Effect.forEach(rows, (row) => view(row, today), { concurrency: 1 }),
@@ -368,9 +368,9 @@ const makeList =
 const makeEnsureDefaults =
   (
     repo: SeriesRepository,
-    store: CoreStoreShape,
+    store: CoreStoreService,
     ids: IdSource,
-  ): NumberingSeriesShape["ensureDefaults"] =>
+  ): NumberingSeriesService["ensureDefaults"] =>
   (workspaceId, kinds) =>
     Effect.forEach(
       kinds,
@@ -401,7 +401,7 @@ const makeEnsureDefaults =
       { discard: true, concurrency: 1 },
     );
 
-const makeResolve = (repo: SeriesRepository): NumberingSeriesShape["resolve"] =>
+const makeResolve = (repo: SeriesRepository): NumberingSeriesService["resolve"] =>
   Effect.fn("resolve")(function* (workspaceId, kind, seriesId) {
     if (seriesId !== undefined) {
       const row = yield* repo.get(workspaceId, seriesId);
@@ -419,9 +419,9 @@ const makeResolve = (repo: SeriesRepository): NumberingSeriesShape["resolve"] =>
   });
 
 const makeAllocate = (
-  store: CoreStoreShape,
-  resolve: NumberingSeriesShape["resolve"],
-): NumberingSeriesShape["allocate"] =>
+  store: CoreStoreService,
+  resolve: NumberingSeriesService["resolve"],
+): NumberingSeriesService["allocate"] =>
   Effect.fn("allocate")(function* (input) {
     const row = yield* resolve(input.workspaceId, input.kind, input.seriesId);
     const pattern = storedPattern(row);
@@ -450,7 +450,7 @@ const makeAllocate = (
     }
   });
 
-const makeOverride = (store: CoreStoreShape): NumberingSeriesShape["override"] =>
+const makeOverride = (store: CoreStoreService): NumberingSeriesService["override"] =>
   Effect.fn("override")(function* (input) {
     const number = yield* Effect.fromResult(Numbering.checkManualNumber(input.number));
     const reserved = yield* reserveNumber({

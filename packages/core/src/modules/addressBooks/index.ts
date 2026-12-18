@@ -26,7 +26,22 @@ export {
   ContactsBackendSetting as ContactsBackendSettingSchema,
   toAddressBookView,
 } from "./model";
-export * from "./ports";
+export type {
+  CardFetch,
+  RemoteBookConnection,
+  RemoteCard,
+  SecretBoxAad,
+} from "./ports";
+export {
+  AddressBookHealth,
+  AddressBookKind,
+  ContactsBackend,
+  RemoteAddressBook,
+  RemoteRefused,
+  RemoteUnavailable,
+  SecretBox,
+  SecretBoxError,
+} from "./ports";
 export { AddressBooksRepo, AddressBooksTable, ContactsBackendRepo } from "./repo";
 export type { RefreshOutcome } from "./service";
 export { AddressBooks } from "./service";

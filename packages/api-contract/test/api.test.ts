@@ -399,26 +399,29 @@ describe("Api definition integrity", () => {
       ["apiKeys", [schema, auth, guard, session, member]],
       ["connectedApps", [schema, auth, guard, session, member]],
     ]);
+    const expectedMiddlewareFor = (r: { readonly group: string; readonly name: string }) => {
+      if (r.group === "invitations") {
+        return r.name === "accept" ? [schema, auth, guard, session] : [schema];
+      }
+      if (r.group === "cliAuth") {
+        if (r.name === "getSession" || r.name === "decide") return [schema, auth, guard, session];
+        if (r.name === "whoami") return [schema, auth, guard];
+        return [schema];
+      }
+      if (
+        r.group === "bankMovements" &&
+        (r.name === "listFeeds" ||
+          r.name === "getFeed" ||
+          r.name === "updateFeed" ||
+          r.name === "rotateFeed" ||
+          r.name === "listInboundLogs")
+      ) {
+        return [schema, auth, guard, session, member];
+      }
+      return expectations.get(r.group) ?? [schema, auth, guard, member];
+    };
     for (const r of reflected) {
-      const expected =
-        r.group === "invitations"
-          ? r.name === "accept"
-            ? [schema, auth, guard, session]
-            : [schema]
-          : r.group === "cliAuth"
-            ? r.name === "getSession" || r.name === "decide"
-              ? [schema, auth, guard, session]
-              : r.name === "whoami"
-                ? [schema, auth, guard]
-                : [schema]
-            : r.group === "bankMovements" &&
-                (r.name === "listFeeds" ||
-                  r.name === "getFeed" ||
-                  r.name === "updateFeed" ||
-                  r.name === "rotateFeed" ||
-                  r.name === "listInboundLogs")
-              ? [schema, auth, guard, session, member]
-              : (expectations.get(r.group) ?? [schema, auth, guard, member]);
+      const expected = expectedMiddlewareFor(r);
       const fresh =
         (r.group === "workspace" && r.name === "close") ||
         (r.group === "team" && r.name === "transferOwnership");

@@ -48,7 +48,7 @@ import type {
   ReportDocument,
   ReportExpense,
   ReportPayment,
-  ReportsSourceShape,
+  ReportsSourceService,
   StoredFx,
 } from "../modules/reports/source";
 import { compareActivity, ReportsSource } from "../modules/reports/source";
@@ -201,12 +201,9 @@ const paymentWithFx = (
   documents: ReadonlyMap<DocumentId, StoredFx | null>,
   expenses: ReadonlyMap<ExpenseId, StoredFx | null>,
 ) => {
-  const fx =
-    row.documentId !== null
-      ? documents.get(row.documentId)
-      : row.expenseId !== null
-        ? expenses.get(row.expenseId)
-        : undefined;
+  let fx: StoredFx | null | undefined;
+  if (row.documentId !== null) fx = documents.get(row.documentId);
+  else if (row.expenseId !== null) fx = expenses.get(row.expenseId);
   if (fx === undefined) return Effect.die(new Error(`payment ${row.id}: target not found`));
   return Effect.succeed<ReportPayment>({ ...reportPayment(row, fx), workspaceId });
 };
@@ -215,7 +212,7 @@ const makePayments = (
   payments: Context.Service.Shape<typeof PaymentsRepo>,
   documents: Context.Service.Shape<typeof DocumentsRepo>,
   expenses: Context.Service.Shape<typeof ExpensesRepo>,
-): ReportsSourceShape["payments"] =>
+): ReportsSourceService["payments"] =>
   Effect.fn("payments")(function* (workspaceId, range) {
     const rows = yield* payments.paidBetween(workspaceId, range);
     const documentIds = unique(
@@ -273,7 +270,7 @@ const makeRecentActivity = (
   deliveries: Context.Service.Shape<typeof DeliveriesRepo>,
   shareLinks: Context.Service.Shape<typeof ShareLinksRepo>,
   payments: Context.Service.Shape<typeof PaymentsRepo>,
-): ReportsSourceShape["recentActivity"] =>
+): ReportsSourceService["recentActivity"] =>
   Effect.fn("ReportsSource.recentActivity")(function* (workspaceId, kinds, through, limit) {
     const sent = yield* readActivityKind(kinds.has("sent"), () =>
       deliveries.latestDocumentActivity(workspaceId, through, limit),
@@ -359,7 +356,7 @@ export const ReportsSourceLive: Layer.Layer<
     const contactsRepo = yield* ContactsRepo;
     const taxProfilesRepo = yield* TaxProfilesRepo;
 
-    const documents: ReportsSourceShape["documents"] = (workspaceId, range) =>
+    const documents: ReportsSourceService["documents"] = (workspaceId, range) =>
       Effect.flatMap(
         documentsRepo.reportable(workspaceId, {
           field: range.field,
@@ -369,13 +366,13 @@ export const ReportsSourceLive: Layer.Layer<
         (rows) => toReportDocuments(documentsRepo, workspaceId, rows),
       );
 
-    const openReceivables: ReportsSourceShape["openReceivables"] = (workspaceId) =>
+    const openReceivables: ReportsSourceService["openReceivables"] = (workspaceId) =>
       documentsRepo.receivable(workspaceId).pipe(
         Effect.flatMap((rows) => toReportDocuments(documentsRepo, workspaceId, rows)),
         Effect.map((docs) => EffectArray.filter(docs, (d) => BigDecimal.isPositive(d.outstanding))),
       );
 
-    const taxRegimes: ReportsSourceShape["taxRegimes"] = (workspaceId) =>
+    const taxRegimes: ReportsSourceService["taxRegimes"] = (workspaceId) =>
       workspacesRepo.getWorkspace(workspaceId).pipe(
         Effect.map((row) =>
           EffectArray.map(row.taxRegimes, ({ effectiveFrom, regime }) => ({
@@ -410,7 +407,9 @@ export const ReportsSourceLive: Layer.Layer<
 );
 
 const makeTaxpayer =
-  (workspacesRepo: Context.Service.Shape<typeof WorkspacesRepo>): ReportsSourceShape["taxpayer"] =>
+  (
+    workspacesRepo: Context.Service.Shape<typeof WorkspacesRepo>,
+  ): ReportsSourceService["taxpayer"] =>
   (workspaceId) =>
     workspacesRepo.getWorkspace(workspaceId).pipe(
       Effect.map(({ issuingEntity: e }) => ({
@@ -453,7 +452,7 @@ const supplierCountries = Effect.fnUntraced(function* (
 const makeExpenses = (
   expenseRecords: Context.Service.Shape<typeof ExpenseRecords>,
   contactsRepo: Context.Service.Shape<typeof ContactsRepo>,
-): ReportsSourceShape["expenses"] =>
+): ReportsSourceService["expenses"] =>
   Effect.fn("ReportsSource.expenses")(function* (workspaceId, range) {
     const rows = yield* expenseRecords.complete(workspaceId, {
       field: range.field,

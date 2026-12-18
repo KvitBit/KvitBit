@@ -17,7 +17,7 @@ import type * as Schema from "effect/Schema";
 
 import { UiError } from "../../src/api/errors";
 import { stringifyJson } from "../../src/json";
-import { type LocalRemoteShape, onlineClient } from "../../src/local";
+import { type LocalRemoteService, onlineClient } from "../../src/local";
 import { LocalEngineTesting } from "../../src/testing";
 import { run, setup, USER, WS } from "./support";
 
@@ -90,7 +90,7 @@ describe("bankMovements local-first sync and PendingSync guard", () => {
         const detail = movementDetailJson(MOVEMENT_ID);
         let listCalls = 0;
         let getCalls = 0;
-        const remote: LocalRemoteShape = {
+        const remote: LocalRemoteService = {
           ...tab.engine.remote,
           list: (workspaceId, collection, query, ifNoneMatch) => {
             if (collection !== "bankMovements")
@@ -177,7 +177,7 @@ describe("bankMovements local-first sync and PendingSync guard", () => {
         const client = yield* HttpApiClient.make(Api, { baseUrl: "http://fake" }).pipe(
           Effect.provideService(HttpClient.HttpClient, http),
         );
-        const remote: LocalRemoteShape = {
+        const remote: LocalRemoteService = {
           ...tab.engine.remote,
           online: (guard, read) => onlineClient(guard)(client, read),
         };

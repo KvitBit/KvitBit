@@ -1,7 +1,8 @@
 import type { TaxRegime } from "@kvitbit/domain/contract";
 import { enumText } from "@kvitbit/ui-port/i18n";
 import * as Str from "effect/String";
-import { Building2, Search } from "lucide-react-native";
+import Building2 from "lucide-react-native/icons/building-complex";
+import Search from "lucide-react-native/icons/search";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import {

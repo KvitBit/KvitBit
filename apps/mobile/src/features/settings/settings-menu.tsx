@@ -1,24 +1,22 @@
 import { canManageWebhooks, type SettingsSection } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import { router } from "expo-router";
-import {
-  AlarmClock,
-  AlertTriangle,
-  BellRing,
-  BookUser,
-  Building2,
-  FileInput,
-  FileText,
-  Hash,
-  Info,
-  Key,
-  Landmark,
-  Palette,
-  Plug,
-  ReceiptText,
-  Users,
-  Webhook,
-} from "lucide-react-native";
+import AlarmClock from "lucide-react-native/icons/alarm-clock";
+import BellRing from "lucide-react-native/icons/bell-ring";
+import BookUser from "lucide-react-native/icons/book-user";
+import Building2 from "lucide-react-native/icons/building-complex";
+import FileInput from "lucide-react-native/icons/file-input";
+import FileText from "lucide-react-native/icons/file-text";
+import Hash from "lucide-react-native/icons/hash";
+import Info from "lucide-react-native/icons/info";
+import Key from "lucide-react-native/icons/key";
+import Landmark from "lucide-react-native/icons/landmark";
+import Palette from "lucide-react-native/icons/palette";
+import Plug from "lucide-react-native/icons/plug";
+import ReceiptText from "lucide-react-native/icons/receipt-text";
+import AlertTriangle from "lucide-react-native/icons/triangle-exclamation-point";
+import Users from "lucide-react-native/icons/users";
+import Webhook from "lucide-react-native/icons/webhook";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";

@@ -266,13 +266,13 @@ const makeRevokeApiKey = (sql: SqlClient.SqlClient, workspaces: Workspaces["Serv
     ),
   );
 
-export interface ApiKeysServiceShape {
+export interface ApiKeysServiceApi {
   readonly list: ReturnType<typeof makeListApiKeys>;
   readonly create: ReturnType<typeof makeCreateApiKey>;
   readonly revoke: ReturnType<typeof makeRevokeApiKey>;
 }
 
-export class ApiKeysService extends Context.Service<ApiKeysService, ApiKeysServiceShape>()(
+export class ApiKeysService extends Context.Service<ApiKeysService, ApiKeysServiceApi>()(
   "@kvitbit/server/auth/apiKeysService",
 ) {}
 

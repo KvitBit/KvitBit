@@ -41,7 +41,7 @@ import {
   BucketObjectNotFound,
   type BucketObjectRead,
   type BucketObjectStat,
-  type BucketReaderShape,
+  type BucketReader,
   checkKey,
   consumeBounded,
   partialDir,
@@ -622,7 +622,7 @@ const makeLocalDiskBucketReader = Effect.fn("LocalDiskBucketReader.make")(functi
         true,
       ),
     readText: (key) => withRegularFile(reader, key, readFileText, false),
-  } satisfies BucketReaderShape;
+  } satisfies BucketReader;
 });
 
 const platform = Layer.merge(BunFileSystem.layer, BunPath.layer);

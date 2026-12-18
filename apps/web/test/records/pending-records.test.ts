@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import type {
   Intent,
   IntentKind,
-  LocalStoreShape,
+  LocalStoreService,
   WriteInput,
   WriteValue,
   Written,
@@ -19,7 +19,7 @@ import { testLocalStore, testRunApi } from "../support/local-store";
 
 const workspaceId = "0193a000-0000-7000-8000-000000000001";
 const scope = { _tag: "Workspace" as const, userId: "user", workspaceId };
-const run = <M>(command: PageCommand<M> | undefined, store: Partial<LocalStoreShape>) => {
+const run = <M>(command: PageCommand<M> | undefined, store: Partial<LocalStoreService>) => {
   if (command?._tag !== "Effect") throw new Error("Expected a write command");
   return Effect.runPromise(command.effect.pipe(Effect.provide(testRunApi({ store }))));
 };
@@ -57,7 +57,7 @@ const offline = () => {
       }),
     );
   };
-  const store: Partial<LocalStoreShape> = {
+  const store: Partial<LocalStoreService> = {
     write,
     outbox: (requested) =>
       Effect.succeed(

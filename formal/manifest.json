@@ -2043,8 +2043,8 @@
       ],
       "guardedSymbols": [
         "withIdempotency",
-        "CoreStoreShape.requestLog.claim",
-        "CoreStoreShape.requestLog.complete",
+        "CoreStoreService.requestLog.claim",
+        "CoreStoreService.requestLog.complete",
         "makeMemoryStore (requestLog, runFrame rollback)",
         "Collection.getForUpdate",
         "Collection.update",
@@ -2106,8 +2106,8 @@
       ],
       "guardedSymbols": [
         "withIdempotency",
-        "CoreStoreShape.requestLog.claim",
-        "CoreStoreShape.requestLog.complete",
+        "CoreStoreService.requestLog.claim",
+        "CoreStoreService.requestLog.complete",
         "makeMemoryStore (requestLog, runFrame rollback)",
         "Collection.getForUpdate",
         "Collection.update",
@@ -2760,7 +2760,7 @@
         "Reads (getThrough, listThrough, localList, refresh)",
         "Push.run (contend, connect, consume, event)",
         "Tracking (track, restart, resume, revoke)",
-        "LocalRemoteShape.subscribeChanges, LocalCoordinationShape.foreground",
+        "LocalRemoteService.subscribeChanges, LocalCoordinationService.foreground",
         "Sync (pull, invalidateAccess, invalidateWorkspace)"
       ],
       "bounds": "Tabs {a, b} under symmetry; one record x at revision 1; 1 write by another device; 1 queued update; 1 feed compaction; the session ends once (lost cookie or sign-out). Wide: 2 writes by other devices and 1 queued update; separate push slice with two tabs and one coalesced pending hint, same write bound",
@@ -2895,7 +2895,7 @@
         "LocalMemory (makeOrigin, tab) + clock",
         "Push.run (contend, connect, consume, event)",
         "Tracking (track, restart, resume, revoke)",
-        "LocalRemoteShape.subscribeChanges, LocalCoordinationShape.foreground",
+        "LocalRemoteService.subscribeChanges, LocalCoordinationService.foreground",
         "Sync (pull, invalidateAccess, invalidateWorkspace)"
       ],
       "bounds": "9 resumed detail cases (edit, delete or session expiry before, during or after a batch), 18 foreground cases (list or get, edit or delete or expiry before, during or after the read) and 15 TLC-generated witness traces (shortest path to each W_* under LocalCache_witness.cfg: base bounds, named tabs, no VIEW or SYMMETRY) played on the real LocalEngine with two in-memory tabs: ExpiredFeed, Invalidated, RefetchFresh, CasRaced, MismatchResync, ListRaced, HearWipes, HearSignedOut, DrainDropped, DrainStale, DrainUnanchored, ListAfterSignOut, Drain401, SignOutDiscard, EnqueueAfterSignOut. Compared after every step: cache record revision and stale flag, list revision or stale marker, checkpoint, outbox and blocked intents, user and paused per tab, pending call per tab, send in flight, sign-out at its drop, and the server feed, clock, compaction and lostAt. PushWitnessSpec also plays Handoff, Reconnect, PushMismatch and AccessLost through the background layer, comparing pull cursors and durable state at completed pulls.",
@@ -3257,7 +3257,7 @@
         "LocalEngine / LocalEngineTesting (onNotice, tick, the activation permit held by activate and the session-notice handler and awaited by write and guard)",
         "Push.run (contend, connect, consume, event)",
         "Tracking (track, restart, resume, revoke)",
-        "LocalRemoteShape.subscribeChanges, LocalCoordinationShape.foreground",
+        "LocalRemoteService.subscribeChanges, LocalCoordinationService.foreground",
         "Sync (pull, invalidateAccess, invalidateWorkspace)"
       ],
       "bounds": "Tabs {a, b} and users {u, v} under symmetry; 2 queued writes on day 0; day 0 (no retention ends before day 3; the retention and resume configs cover later days); 2 sign-ins (adopt and cleanup as two steps), 1 session the server ends, 2 sign-outs, no clock set-back. Wide: 3 sign-ins, days 0..1, 1 sign-out; fails LiveSessionUnstamped at depth 13 on an open product counterexample; a one-off local run without that invariant (not a CI check) passed every other invariant with 4,671,207 distinct states, depth 24, about 24 min on one worker. notice-without-permit needs 3 sign-ins and runs in local-signins.model; separate push slice with one outstanding stream reply across session boundaries",
@@ -3756,7 +3756,7 @@
         "LocalMemory (makeOrigin, tab, the local KeyValue area shared by an origin's tabs) + clock",
         "Push.run (contend, connect, consume, event)",
         "Tracking (track, restart, resume, revoke)",
-        "LocalRemoteShape.subscribeChanges, LocalCoordinationShape.foreground",
+        "LocalRemoteService.subscribeChanges, LocalCoordinationService.foreground",
         "Sync (pull, invalidateAccess, invalidateWorkspace)"
       ],
       "bounds": "30 TLC-generated witness traces (shortest path to each W_* under LocalSession_witness.cfg, the session bounds, or LocalSession_witness_retention.cfg, the retention bounds; named tabs and users, no VIEW or SYMMETRY) played on two tabs of one in-memory origin with the real LocalEngine: StampOnce, ClampBack, Expired, Drain401, LostSweeps (retention); Resume, RetireOutbox, ActivatedForgets, SignedOutForgets, SignedOutStamps, ActivatedStamps, ForgotRefused, WriteRefused, HeardAfterActivation, EphemeralWipesCache, EphemeralDirect, EphemeralKeepsStamp, EphemeralSignOut, ResumedDrain, StaleRefused, PausedDirectRefused, AdoptsFlag, StaleSession, StaleSignedOut, StaleActivated, SignedOutAfterLoss, PauseStamps, PausedQueueStamps, EphemeralNoticeWipes, HeardResumes (sessions). Compared after every step: clock, cookie, each user's database (cache, lostAt, outbox rows with state and createdAt), each tab's user, shared-device and paused flags, sessionAt and unhandled session notices with their epochs (by rank), the ids the server applied, and the model's ghost flags against the fake server's one flag, xwire (a send under another user's cookie). PushWitnessSpec also plays PushUnauthorized on a connected tab, checking pause and cache loss.",

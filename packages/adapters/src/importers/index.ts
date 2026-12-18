@@ -3,7 +3,7 @@
  */
 
 export {
-  type ImportScopeShape,
+  type ImportScopeRequirements,
   importExecuteRequirements,
   importInspectRequirements,
 } from "./requirements";

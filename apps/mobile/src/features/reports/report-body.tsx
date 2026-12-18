@@ -15,12 +15,14 @@ const agingTone = (bucket: AgingBucketKey): BadgeTone => {
 
 function IncompleteExpenseNotice({ count }: { readonly count: number | null }) {
   const { t } = useI18n();
-  const text =
-    count === null
-      ? t("mobile.reports.thisResponseHasNoIncomplete")
-      : count === 0
-        ? t("mobile.reports.noIncompleteExpensesWerePresent")
-        : t("mobile.reports.incompleteExpensesExistInThis", { count });
+  let text: string;
+  if (count === null) {
+    text = t("mobile.reports.thisResponseHasNoIncomplete");
+  } else if (count === 0) {
+    text = t("mobile.reports.noIncompleteExpensesWerePresent");
+  } else {
+    text = t("mobile.reports.incompleteExpensesExistInThis", { count });
+  }
   return <Banner tone={count === 0 ? "info" : "warning"} text={text} />;
 }
 

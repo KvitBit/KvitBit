@@ -11,8 +11,8 @@ import {
   CachePlanner,
   KeyValue,
   LocalPersistence,
-  type LocalPersistenceShape,
-  type LocalRemoteShape,
+  type LocalPersistenceService,
+  type LocalRemoteService,
   StorageQuota,
 } from "../../src/local";
 import type { Engine } from "../../src/local/engine/context";
@@ -149,7 +149,7 @@ const lookupQuota = Effect.fn("Test.lookupQuota")(function* (engine: Engine) {
   const entries = { templates: { tag: "saved", body: [] } };
   yield* storage.commitCache(CachePlanner.planRecord("lookups", "v1", 1, entries, 1));
   let fail = true;
-  const persistence: LocalPersistenceShape = {
+  const persistence: LocalPersistenceService = {
     ...engine.persistence,
     open: (scope) =>
       engine.persistence.open(scope).pipe(
@@ -201,7 +201,7 @@ export const olderDetails = Effect.fn("Test.olderDetails")(function* (
   const { tab, origin, server, clock } = yield* setup();
   const calls: string[] = [];
   const network = yield* Ref.make({ online: true, interrupt: true });
-  const remote: LocalRemoteShape = {
+  const remote: LocalRemoteService = {
     ...tab.engine.remote,
     list: (_ws, collection, query) =>
       network.pipe(
@@ -212,12 +212,12 @@ export const olderDetails = Effect.fn("Test.olderDetails")(function* (
             "cursor" in query && query.cursor !== undefined
               ? Number(Str.slice(1)(query.cursor))
               : 0;
-          const ids =
-            collection === "documents"
-              ? Arr.makeBy(9, documentId)
-              : collection === "expenses"
-                ? Arr.makeBy(9, (n) => expenseId(index, n))
-                : [];
+          let ids: ReadonlyArray<string> = [];
+          if (collection === "documents") {
+            ids = Arr.makeBy(9, documentId);
+          } else if (collection === "expenses") {
+            ids = Arr.makeBy(9, (n) => expenseId(index, n));
+          }
           const items =
             collection === "documents"
               ? Arr.map(ids, documentSummary)

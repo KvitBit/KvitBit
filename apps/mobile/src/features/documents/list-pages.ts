@@ -80,21 +80,21 @@ const readDocumentPage = (
   scope: DocumentPageScope,
   query: NonNullable<DocumentPageStep["fetch"]>["query"],
   localOffset?: number,
-) =>
-  fromMobilePromise(() =>
-    scope.store((store) =>
-      store.list({
-        collection: "documents",
-        workspaceId: scope.workspaceId,
-        query,
-        ...(localOffset !== undefined
-          ? { localOffset }
-          : query.cursor === undefined
-            ? { localOffset: 0 }
-            : {}),
-      }),
-    ),
-  ).pipe(Effect.orElseSucceed(() => err(UiError.unexpected())));
+) => {
+  const resolvedOffset = localOffset ?? (query.cursor === undefined ? 0 : undefined);
+  const request =
+    resolvedOffset === undefined
+      ? { collection: "documents" as const, workspaceId: scope.workspaceId, query }
+      : {
+          collection: "documents" as const,
+          workspaceId: scope.workspaceId,
+          query,
+          localOffset: resolvedOffset,
+        };
+  return fromMobilePromise(() => scope.store((store) => store.list(request))).pipe(
+    Effect.orElseSucceed(() => err(UiError.unexpected())),
+  );
+};
 
 const mapDocumentListResult = (
   result: DocumentListResult,

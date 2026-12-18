@@ -231,7 +231,9 @@ type ExpenseFormFields = Pick<
 
 export const expenseFormFromDetail = (detail: ExpenseFormFields): ExpenseFormState => {
   const deductMode: DeductibilityMode =
-    detail.deductibility === "full" ? "full" : detail.deductibility === "none" ? "none" : "partial";
+    detail.deductibility === "full" || detail.deductibility === "none"
+      ? detail.deductibility
+      : "partial";
   return {
     status: detail.status,
     supplierName: detail.supplier?.name ?? "",

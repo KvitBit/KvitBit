@@ -17,7 +17,7 @@ const toCore = (error: Carddav.CarddavError) =>
     : RemoteUnavailable.make({ reason: error.reason, detail: error.detail });
 
 /** Core `RemoteAddressBook` over the SSRF-pinned CardDAV client. */
-export const bindRemoteAddressBook = (client: Carddav.CarddavClientShape) =>
+export const bindRemoteAddressBook = (client: Carddav.CarddavClientService) =>
   RemoteAddressBook.of({
     probe: Effect.fn("RemoteAddressBook.probe")((book) =>
       Effect.mapError(client.probe(book), toCore),

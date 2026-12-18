@@ -9,13 +9,13 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import type * as Option from "effect/Option";
 
-export interface CliHostShape {
+export interface CliHostService {
   readonly platform: string;
   readonly hostname: Effect.Effect<string>;
   readonly homedir: Effect.Effect<Option.Option<string>>;
 }
 
-export class CliHost extends Context.Service<CliHost, CliHostShape>()(
+export class CliHost extends Context.Service<CliHost, CliHostService>()(
   "@kvitbit/cli/host/CliHost",
 ) {}
 
