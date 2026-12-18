@@ -9,9 +9,11 @@ git diff --name-only --no-renames "$1" "$2" -- \
   packages/adapters \
   packages/api-contract \
   packages/brand \
+  packages/config-contract \
   packages/core \
   packages/db \
   packages/domain \
+  packages/theme \
   packages/ui-port/src/view-models \
   packages/ui-port/src/i18n \
   packages/ui-port/src/text.ts \
