@@ -130,7 +130,7 @@
     "mutant-cafe": "github:totalolage/mutant-cafe#9ba3b01",
     "pg": "8.23.1",
     "swagger2openapi": "7.0.8",
-    "turbo": "2.11.13",
+    "turbo": "2.11.14",
     "typescript": "7.0.2"
   },
   "overrides": {
