@@ -673,9 +673,11 @@ describe("verify-deploy-config: apps/server runtime contract", () => {
                 expect(productionServer ? actualBot?.mode : undefined).toBe(
                   productionServer ? "altcha" : undefined,
                 );
-                expect(productionServer ? actualBot?.hmacKey : undefined).toBe(
-                  productionServer ? "synthetic-altcha-hmac-key" : undefined,
-                );
+                expect(
+                  productionServer && actualBot?.hmacKey !== undefined
+                    ? Redacted.value(actualBot.hmacKey)
+                    : undefined,
+                ).toBe(productionServer ? "synthetic-altcha-hmac-key" : undefined);
               }
             }
           }

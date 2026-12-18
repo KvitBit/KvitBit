@@ -1,0 +1,30 @@
+engine biome(1.0)
+language js(typescript, jsx)
+
+pattern banned_contract_symbol() { r"^[\x22']?(?:load[A-Z]\w*|optionalEnvString)[\x22']?$" }
+
+or {
+  // Value import of effect/Config (type-only imports remain allowed for Config.ConfigError).
+  JsImport(import_clause=$clause) as $use where {
+    $clause <: contains JsModuleSource() as $source where {
+      $source <: r"^[\x22']effect/Config[\x22']$"
+    },
+    not $clause <: r"(?s)^type\b.*"
+  },
+  // Direct value reads through Config.*
+  JsStaticMemberExpression(object=r"^Config$") as $use,
+  JsComputedMemberExpression(object=r"^Config$") as $use,
+  // Importing load* / optionalEnvString from config-contract
+  or {
+    JsNamedImportSpecifier(name=$imported),
+    JsShorthandNamedImportSpecifier(local_name=$imported)
+  } as $use where {
+    $imported <: banned_contract_symbol(),
+    $use <: within JsImport() as $imp,
+    $imp <: contains JsModuleSource() as $source where {
+      $source <: r"^[\x22'].*config-contract[\x22']$"
+    }
+  }
+} where {
+  register_diagnostic(span=$use, message="[no-wiring-config-read] Read boot-validated config from BootRuntimeConfig or place non-boot env schemas in apps/server/src/wiring/config.ts.", severity="error")
+}

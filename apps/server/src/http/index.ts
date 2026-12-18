@@ -14,12 +14,13 @@ import { RequestIdsLive } from "./edge/requestId";
 import { FeedbackRoutesLive } from "./feedback/routes";
 import { HealthRoutesLive } from "./health";
 import { SiteDiscoveryRoutesLive } from "./site/routes";
-import { StaticRoutesLive } from "./static";
+import { SsrRoutesLive, StaticRoutesLive } from "./static";
 
 export { HttpConfigLive, HttpConfigTest } from "./config";
 export { RateLimiter, RateLimiterMemory, RateLimiterSql } from "./edge/RateLimiter";
+export { SsrRoutesLive };
 
-export const HttpRoutesLive = Layer.mergeAll(
+export const HttpCoreRoutesLive = Layer.mergeAll(
   RequestIdsLive,
   CorsLive,
   MobileVersionLive,
@@ -31,5 +32,6 @@ export const HttpRoutesLive = Layer.mergeAll(
   AnalyticsProxyRoutesLive,
   HealthRoutesLive,
   SiteDiscoveryRoutesLive,
-  StaticRoutesLive,
 );
+
+export const HttpRoutesLive = Layer.merge(HttpCoreRoutesLive, StaticRoutesLive);

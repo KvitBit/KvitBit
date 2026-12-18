@@ -7,6 +7,10 @@ import type { CoreRepos, UserDirectory } from "@kvitbit/core";
 import type { CoreStore } from "@kvitbit/core/ports";
 import * as Layer from "effect/Layer";
 import type * as SqlClient from "effect/sql/SqlClient";
+import {
+  type DocumentProjectionReplay,
+  DocumentProjectionReplaySql,
+} from "../projections/documents";
 import { CoreStoreSql } from "./CoreStoreSql";
 import { AddressBooksRepoSql, ContactsBackendRepoSql } from "./repos/addressBooks";
 import { BankMovementsRepoSql } from "./repos/bankMovements";
@@ -60,7 +64,7 @@ export { WebhooksRepoSql } from "./repos/workspaceWebhooks";
 
 /** The SQL `CoreStore`, every repository port and the `UserDirectory`. */
 export const PersistenceLive: Layer.Layer<
-  CoreStore | CoreRepos | UserDirectory,
+  CoreStore | CoreRepos | UserDirectory | DocumentProjectionReplay,
   never,
   SqlClient.SqlClient
-> = Layer.mergeAll(CoreStoreSql, CoreReposSql, UserDirectorySql);
+> = Layer.mergeAll(CoreStoreSql, CoreReposSql, UserDirectorySql, DocumentProjectionReplaySql);

@@ -56,7 +56,7 @@ export const fakePdfBytes: {
   2,
   (view: DocumentView, options: RenderOptions): Uint8Array =>
     new TextEncoder().encode(
-      `%PDF-fake ${view.id} r${view.revision} ${options.template} ${options.language}`,
+      `%PDF-fake ${view.id} r${view.revision} ${options.template ?? "classic"} ${options.language}`,
     ),
 );
 

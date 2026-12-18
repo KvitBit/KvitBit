@@ -67,7 +67,10 @@ import { OriginGuardLive } from "../../src/http/edge/originGuard";
 import { acceptLanguageLocale, bearerToken } from "../../src/http/edge/request";
 import { McpConfigTest, McpRoutesLive } from "../../src/mcp";
 import { PushDevicesRepoSql } from "../../src/persistence";
-import { ServerDocumentProjectionsLive } from "../../src/projections/documents";
+import {
+  DocumentProjectionReplayMemory,
+  ServerDocumentProjectionsLive,
+} from "../../src/projections/documents";
 import { type Analytics, AnalyticsNoop } from "../../src/runtime/analytics";
 import { TestDatabase } from "./database";
 
@@ -175,6 +178,7 @@ export const makeHarness = (options: HarnessOptions = {}) => {
   // `run` share one instance.
   const configLayer = HttpConfigTest(options.config);
   const projectedTestCore = ServerDocumentProjectionsLive.pipe(
+    Layer.provide(DocumentProjectionReplayMemory),
     Layer.provideMerge(TestCore(options)),
   );
   const dbAndCore = Layer.mergeAll(

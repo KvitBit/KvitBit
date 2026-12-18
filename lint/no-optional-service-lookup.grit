@@ -1,0 +1,65 @@
+engine biome(1.0)
+language js(typescript, jsx)
+
+pattern allowed_optional_service() {
+  r"^(?:RequestOutcome|InternalApiCaller|RequestClaimCheck|RuntimeEnv|(?:HttpRouter\.)?RouteContext|[\w$.]+\.transactionService)$"
+}
+
+pattern service_option_fn() {
+  or {
+    JsStaticMemberExpression(member=`serviceOption`),
+    JsComputedMemberExpression(member=r"^[\x22']serviceOption[\x22']$"),
+    JsIdentifierExpression() as $id where { $id <: r"^serviceOption$" }
+  }
+}
+
+pattern context_get_method() {
+  r"^[\x22']?(?:get|getOption|getUnsafe|getOrElse|getOrUndefined|unsafeGet)[\x22']?$"
+}
+
+pattern context_receiver() {
+  or {
+    r"^Context$",
+    JsIdentifierExpression() as $ns where {
+      $program <: contains JsNamespaceImportSpecifier(local_name=$binding) as $spec where {
+        $binding <: $ns,
+        $spec <: within JsImport() as $imp,
+        $imp <: contains JsModuleSource() as $src where {
+          $src <: r"^[\x22']effect/Context[\x22']$"
+        }
+      }
+    }
+  }
+}
+
+or {
+  // Direct call: Effect.serviceOption(Tag) / serviceOption(Tag)
+  JsCallExpression(callee=service_option_fn(), arguments=JsCallArguments(args=[
+    $tag, ...
+  ])) as $use where { not $tag <: allowed_optional_service() },
+  // Method pipe: Tag.pipe(Effect.serviceOption, ...)
+  JsCallExpression(callee=JsStaticMemberExpression(object=$tag, member=`pipe`), arguments=JsCallArguments(args=$args)) as $use where {
+    $args <: some service_option_fn(),
+    not $tag <: allowed_optional_service()
+  },
+  // Function pipe: Fn.pipe(Tag, Effect.serviceOption, ...) / pipe(Tag, Effect.serviceOption, ...)
+  JsCallExpression(callee=or {
+    JsStaticMemberExpression(member=`pipe`),
+    JsIdentifierExpression() as $pipeFn where { $pipeFn <: r"^pipe$" }
+  }, arguments=JsCallArguments(args=[$tag, $step, ...])) as $use where {
+    $step <: service_option_fn(),
+    not $tag <: allowed_optional_service()
+  },
+  // Context.get*(ctx, Tag) unless reading endpoint.annotations or an allowlisted tag
+  JsCallExpression(callee=or {
+    JsStaticMemberExpression(object=$receiver, member=$method),
+    JsComputedMemberExpression(object=$receiver, member=$method)
+  }, arguments=JsCallArguments(args=[$ctx, $tag, ...])) as $use where {
+    $receiver <: context_receiver(),
+    $method <: context_get_method(),
+    not $ctx <: r"^.*\.annotations$",
+    not $tag <: allowed_optional_service()
+  }
+} where {
+  register_diagnostic(span=$use, message="[no-optional-service-lookup] Declare service dependencies explicitly in R instead of probing optional services with Effect.serviceOption or Context.get*.", severity="error")
+}

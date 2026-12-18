@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { makeFakePdfEngine, PdfEngine } from "@kvitbit/adapters/pdf";
 import { BrandingPreview, ReportPdfRenderer, type ReportViewData } from "@kvitbit/core";
+import { CoreReposMemory, InMemoryCorePorts } from "@kvitbit/core/testing";
 import {
   CurrencyCode,
   IsoDate,
@@ -52,7 +53,10 @@ const renderWith = <A, E>(
   ) => Effect.Effect<A, E, ReportPdfRenderer | BrandingPreview>,
 ) => {
   const engine = makeFakePdfEngine();
-  const layer = makePdfRenderersLayer(Layer.succeed(PdfEngine, engine.service));
+  const pdfDeps = CoreReposMemory.pipe(Layer.provideMerge(InMemoryCorePorts()));
+  const layer = makePdfRenderersLayer(Layer.succeed(PdfEngine, engine.service)).pipe(
+    Layer.provide(pdfDeps),
+  );
   return Effect.runPromise(use(engine).pipe(Effect.provide(layer)));
 };
 

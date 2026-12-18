@@ -17,28 +17,25 @@ import {
   makeWebPushSender,
 } from "@kvitbit/adapters/push";
 import { PushSender, type PushTokenCipher } from "@kvitbit/domain/ports";
-import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
-import {
-  type KvitbitEnv,
-  liftValidation,
-  loadKvitbitEnv,
-  PUSH_ENV_VARS,
-  pushConfigFromEnv,
-  type ResolvedPushConfig,
-  resolvePushConfig,
-} from "../config-contract";
+import { BootRuntimeConfig, type KvitbitEnv, type ResolvedPushConfig } from "../config-contract";
 
 const fcmSender = (fcm: NonNullable<ResolvedPushConfig["fcm"]>) =>
   makeFcmPushSender(
     fcm.serviceAccount !== undefined
-      ? { projectId: fcm.projectId, serviceAccount: Redacted.make(fcm.serviceAccount) }
+      ? { projectId: fcm.projectId, serviceAccount: fcm.serviceAccount }
       : { projectId: fcm.projectId },
   );
+
+const webPushSender = (vapid: NonNullable<ResolvedPushConfig["vapid"]>) =>
+  makeWebPushSender({
+    publicKey: vapid.publicKey,
+    privateKey: Redacted.value(vapid.privateKey),
+    subject: vapid.subject,
+  });
 
 // resolvePushConfig guarantees the transport's credentials for its mode.
 const required = <A>(value: A | undefined, part: string): Effect.Effect<A> =>
@@ -60,19 +57,21 @@ const acquirePushSender = Effect.fnUntraced(function* (resolved: ResolvedPushCon
       return makeRoutingPushSender({ fcm });
     }
     case "web-push": {
-      const webPush = yield* Effect.flatMap(required(resolved.vapid, "vapid"), makeWebPushSender);
+      const webPush = yield* Effect.flatMap(required(resolved.vapid, "vapid"), webPushSender);
       return makeRoutingPushSender({ webPush });
     }
     case "fcm+web-push": {
       const fcm = yield* Effect.flatMap(required(resolved.fcm, "fcm"), fcmSender);
-      const webPush = yield* Effect.flatMap(required(resolved.vapid, "vapid"), makeWebPushSender);
+      const webPush = yield* Effect.flatMap(required(resolved.vapid, "vapid"), webPushSender);
       return makeRoutingPushSender({ fcm, webPush });
     }
   }
 });
 
 const cipherLayer = (env: KvitbitEnv, resolved: ResolvedPushConfig) => {
-  if (resolved.tokenKey !== undefined) return layerPushTokenCipher(resolved.tokenKey);
+  if (resolved.tokenKey !== undefined) {
+    return resolved.tokenKey.pipe(Redacted.value, layerPushTokenCipher);
+  }
   return env === "production"
     ? layerUnconfiguredPushTokenCipher
     : layerPushTokenCipher(DEV_PUSH_TOKEN_KEY);
@@ -94,22 +93,9 @@ export const makePushLayers = ({
     Layer.merge(cipherLayer(env, resolved)),
   );
 
-const readPushEnv = Effect.gen(function* () {
-  const entries: Record<string, string | undefined> = {};
-  for (const key of PUSH_ENV_VARS) {
-    const value = yield* Config.option(Config.String(key));
-    entries[key] = Option.getOrUndefined(value);
-  }
-  return pushConfigFromEnv(entries);
-});
-
-/** Live push ports configured from `KVITBIT_ENV` and the `KVITBIT_PUSH_*` variables. */
-export const PushPortsLive: Layer.Layer<PushSender | PushTokenCipher, Config.ConfigError> =
-  Layer.unwrap(
-    Effect.gen(function* () {
-      const env = yield* loadKvitbitEnv;
-      const raw = yield* readPushEnv;
-      const resolved = yield* liftValidation(resolvePushConfig(env, raw));
-      return makePushLayers({ env, resolved });
-    }),
+/** Live push ports configured from validated `BootRuntimeConfig`. */
+export const PushPortsLive: Layer.Layer<PushSender | PushTokenCipher, never, BootRuntimeConfig> =
+  BootRuntimeConfig.pipe(
+    Effect.map((boot) => makePushLayers({ env: boot.env, resolved: boot.push })),
+    Layer.unwrap,
   );

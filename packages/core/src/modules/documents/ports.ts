@@ -10,6 +10,7 @@
 import type { DocumentView, Locale, PdfTemplate, WorkspaceId } from "@kvitbit/domain/contract";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
+import type { DeliveryRenderSnapshot } from "./deliveries/record";
 
 export type { ContactForDocument } from "../contacts/snapshots";
 export { ContactSnapshots as DocumentContacts } from "../contacts/snapshots";
@@ -21,8 +22,11 @@ export { IssuerSnapshots as DocumentIssuers } from "../workspaces/issuer";
 // Renderer ----------------------------------------------------------------------------------
 
 export interface RenderOptions {
-  readonly template: PdfTemplate;
+  /** Explicit template override; absent lets the renderer apply the workspace default. */
+  readonly template?: PdfTemplate | undefined;
   readonly language: Locale;
+  /** Frozen enqueue-time render snapshot for email delivery attachments (J3). */
+  readonly deliverySnapshot?: DeliveryRenderSnapshot | undefined;
 }
 
 /**

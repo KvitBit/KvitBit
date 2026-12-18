@@ -20,7 +20,7 @@ import * as Layer from "effect/Layer";
 import * as Str from "effect/String";
 import { AllRoutesLive, EdgeServicesLive } from "./app";
 import { ServerConfig } from "./config";
-import { loadBootRuntimeConfig, makeRuntimeEnvLayer } from "./config-contract";
+import { BootRuntimeConfig, loadBootRuntimeConfig, makeRuntimeEnvLayer } from "./config-contract";
 import { withRequestLogging } from "./http/edge/requestId";
 import { runServerMain } from "./logging/logger";
 import { PersistenceLive, PgDatabaseLive } from "./persistence";
@@ -93,7 +93,9 @@ export const serverProgram = Effect.gen(function* () {
     pushMode: boot.push.mode,
     webhookMode: boot.webhook.mode,
   });
-  return yield* Layer.launch(ServerRuntimeLive);
+  return yield* Layer.launch(
+    ServerRuntimeLive.pipe(Layer.provide(Layer.succeed(BootRuntimeConfig, boot))),
+  );
 });
 
 // Older Node versions lack import.meta.main.

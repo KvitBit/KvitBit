@@ -4623,6 +4623,10 @@
       "wideTimeoutSeconds": 900,
       "coveredFiles": [
         {
+          "path": "apps/server/src/auth/cliAuthService.ts",
+          "sha256": ""
+        },
+        {
           "path": "apps/server/src/http/groups/cliAuth.ts",
           "sha256": "ec560b5ebb04a035669826ba034375b7b59952910f71af36eae0e1745f0c171f"
         },
@@ -4719,6 +4723,10 @@
       "replay": ["formal/cli-auth/cliAuthSession.replay.test.ts"],
       "timeoutSeconds": 120,
       "coveredFiles": [
+        {
+          "path": "apps/server/src/auth/cliAuthService.ts",
+          "sha256": ""
+        },
         {
           "path": "apps/server/src/http/groups/cliAuth.ts",
           "sha256": "ec560b5ebb04a035669826ba034375b7b59952910f71af36eae0e1745f0c171f"

@@ -12,6 +12,7 @@ import {
   type ReportViewData,
   ShareLinkKeys,
 } from "@kvitbit/core";
+import { CoreReposMemory, InMemoryCorePorts } from "@kvitbit/core/testing";
 import {
   BankAccountId,
   BankMailFeedId,
@@ -45,6 +46,7 @@ import * as Workflow from "effect/workflow/Workflow";
 import * as WorkflowEngine from "effect/workflow/WorkflowEngine";
 import { BotProtectionLive } from "../../src/app";
 import {
+  BootRuntimeConfig,
   composeRuntimeEnvLayers,
   loadBootRuntimeConfig,
   loadBotProtectionConfig,
@@ -383,10 +385,12 @@ describe("wiring: email & SMTP URL parsing", () => {
     expect(upgraded.success.env).toBe("production");
     expect(upgraded.success.email.mode).toBe("resend");
     expect(upgraded.success.blob.driver).toBe("gcs");
-    expect(upgraded.success.botProtection).toEqual({
-      mode: "altcha",
-      hmacKey: "synthetic-altcha-hmac-key",
-    });
+    expect(upgraded.success.botProtection?.mode).toBe("altcha");
+    expect(
+      upgraded.success.botProtection?.hmacKey !== undefined
+        ? Redacted.value(upgraded.success.botProtection.hmacKey)
+        : undefined,
+    ).toBe("synthetic-altcha-hmac-key");
 
     // Worker does not serve HTTP/bot-protection routes and boots in production without ALTCHA_HMAC_KEY,
     // while server fails fast when ALTCHA_HMAC_KEY is missing or whitespace-only.
@@ -637,7 +641,9 @@ describe("wiring: email & SMTP URL parsing", () => {
           { idempotencyKey: "parity-space-1" },
         ),
       ),
-      Effect.provide(EmailSenderLive.pipe(Layer.provideMerge(spaceLayer))),
+      Effect.provide(
+        EmailSenderLive.pipe(Layer.provide(Layer.succeed(BootRuntimeConfig, spaceBoot))),
+      ),
       Effect.runPromise,
     );
     expect(spaceBoot.env).toBe("development");
@@ -744,10 +750,15 @@ describe("wiring: email & SMTP URL parsing", () => {
       _tag: "Success",
       success: "altcha",
     });
-    expect(await loadLiveBotMode(prodOk)).toMatchObject({
-      _tag: "Success",
-      success: { mode: "altcha", hmacKey: "synthetic-key" },
-    });
+    const prodLiveBot = await loadLiveBotMode(prodOk);
+    expect(prodLiveBot._tag).toBe("Success");
+    if (prodLiveBot._tag !== "Success") throw new Error("Expected the asserted result");
+    expect(prodLiveBot.success.mode).toBe("altcha");
+    expect(
+      prodLiveBot.success.hmacKey !== undefined
+        ? Redacted.value(prodLiveBot.success.hmacKey)
+        : undefined,
+    ).toBe("synthetic-key");
 
     // Staging/preview with explicit KVITBIT_BOT_PROTECTION_MODE=none resolves NoopBotProtection & "none".
     for (const envName of ["staging", "preview"] as const) {
@@ -891,7 +902,9 @@ test("delivery reconciliation leaves a workflow suspended when failed is false",
 }, 30_000);
 
 describe("wiring: PDF renderers (DocumentRenderer, ReportPdfRenderer, BrandingPreview)", () => {
-  const pdfLayer = makePdfRenderersLayer(FakePdfEngine);
+  const pdfLayer = makePdfRenderersLayer(FakePdfEngine).pipe(
+    Layer.provide(CoreReposMemory.pipe(Layer.provideMerge(InMemoryCorePorts()))),
+  );
 
   test("DocumentRenderer computes SPAYD QR for CZK and EPC QR for EUR and renders PDF bytes", async () => {
     const czkModel = documentViewToRenderModel(sampleDocumentView("CZK"));

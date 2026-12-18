@@ -46,6 +46,34 @@ const ruleCases: readonly RuleCase[] = [
     valid: 'import { isIP } from "node:net"; export const check = isIP("1.1.1.1");',
   },
   {
+    rule: "no-optional-service-lookup",
+    directory: "apps/server/src",
+    invalid: `${effectImport}\nexport const probe = Effect.serviceOption(BlobStorage);`,
+    valid: `${effectImport}\nexport const probe = Effect.serviceOption(RequestOutcome);`,
+  },
+  {
+    rule: "no-hidden-metadata",
+    directory: "apps/server/src",
+    invalid: 'export const hidden = Symbol.for("kvitbit/hidden");',
+    valid:
+      'export const setProp = (obj: Record<string, number>) => Object.defineProperty(obj, "a", { value: 1, enumerable: true });',
+  },
+  {
+    rule: "no-wiring-config-read",
+    directory: "apps/server/src/wiring",
+    invalid: 'export const key = Config.String("API_KEY");',
+    valid:
+      'import type * as Config from "effect/Config";\nimport { BootRuntimeConfig } from "../config-contract";\nexport type Err = Config.ConfigError;\nexport const read = () => BootRuntimeConfig;',
+  },
+  {
+    rule: "no-sql-in-handlers",
+    directory: "apps/server/src/http/groups",
+    invalid:
+      'import * as SqlClient from "effect/sql/SqlClient";\nexport const db = () => SqlClient;',
+    valid:
+      'import { CliAuthService } from "../../auth/cliAuthService";\nexport const svc = () => CliAuthService;',
+  },
+  {
     rule: "no-leaked-send",
     directory: "apps/web/src",
     invalid: "const alias = send;",
@@ -1379,6 +1407,120 @@ test("Biome enforces every GritQL rule and keeps its configured path boundaries"
       {
         file: "packages/core/test/e2e/public-entry-import-valid.ts",
         source: 'export { LineViewData } from "@kvitbit/core";',
+        rules: [],
+      },
+      // no-optional-service-lookup scope & allowlist
+      {
+        file: "apps/server/src/wiring/optional-service-pipe-invalid.ts",
+        source: `${effectImport}\nexport const probe = BlobStorage.pipe(Effect.serviceOption);`,
+        rules: ["no-optional-service-lookup"],
+      },
+      {
+        file: "apps/server/src/wiring/context-get-invalid.ts",
+        source:
+          'import * as Context from "effect/Context";\nexport const probe = (ctx: Context.Context<never>) => Context.getOption(ctx, BlobStorage);',
+        rules: ["no-optional-service-lookup"],
+      },
+      {
+        file: "apps/server/src/http/optional-service-allowlist-valid.ts",
+        source: [
+          effectImport,
+          'import * as Context from "effect/Context";',
+          "export const a = Effect.serviceOption(InternalApiCaller);",
+          "export const b = Effect.serviceOption(RequestClaimCheck);",
+          "export const c = Effect.serviceOption(RuntimeEnv);",
+          "export const d = Effect.serviceOption(sql.transactionService);",
+          "export const e = (ctx: Context.Context<never>) => Context.getOrUndefined(ctx, HttpRouter.RouteContext);",
+          "export const f = (endpoint: { annotations: Context.Context<never> }) => Context.get(endpoint.annotations, Revisioned);",
+        ].join("\n"),
+        rules: [],
+      },
+      {
+        file: "packages/core/src/optional-service-out-of-scope-valid.ts",
+        source: `${effectImport}\nexport const probe = Effect.serviceOption(BlobStorage);`,
+        rules: [],
+      },
+      // no-hidden-metadata scope & cases
+      {
+        file: "packages/core/src/hidden-symbol-invalid.ts",
+        source: 'export const tag = Symbol("secret");',
+        rules: ["no-hidden-metadata"],
+      },
+      {
+        file: "apps/server/src/hidden-define-property-invalid.ts",
+        source:
+          'export const hide = (obj: Record<string, string>) => Object.defineProperty(obj, "k", { value: "v", enumerable: false });',
+        rules: ["no-hidden-metadata"],
+      },
+      {
+        file: "apps/server/src/hidden-reflect-define-invalid.ts",
+        source:
+          'export const hide = (obj: Record<string, string>) => Reflect.defineProperty(obj, "k", { value: "v" });',
+        rules: ["no-hidden-metadata"],
+      },
+      {
+        file: "apps/server/src/hidden-define-properties-invalid.ts",
+        source:
+          'export const hide = (obj: Record<string, string>) => Object.defineProperties(obj, { k: { value: "v", enumerable: false } });',
+        rules: ["no-hidden-metadata"],
+      },
+      {
+        file: "packages/core/src/well-known-symbol-valid.ts",
+        source: "export const iter = (obj: ReadonlyArray<string>) => Symbol.iterator in obj;",
+        rules: [],
+      },
+      // no-wiring-config-read scope & cases
+      {
+        file: "apps/server/src/wiring/load-contract-invalid.ts",
+        source:
+          'import { loadKvitbitEnv } from "../config-contract";\nexport const env = () => loadKvitbitEnv;',
+        rules: ["no-wiring-config-read"],
+      },
+      {
+        file: "apps/server/src/wiring/config-import-invalid.ts",
+        source: 'import * as Config from "effect/Config";\nexport const c = () => Config;',
+        rules: ["no-wiring-config-read"],
+      },
+      {
+        file: "apps/server/src/wiring/config.ts",
+        source:
+          'import * as Config from "effect/Config";\nimport { loadKvitbitEnv } from "../config-contract";\nexport const x = [Config.String("A"), loadKvitbitEnv];',
+        rules: [],
+      },
+      // no-sql-in-handlers scope & cases
+      {
+        file: "apps/server/src/http/groups/cliAuth.ts",
+        source:
+          'import * as SqlClient from "effect/sql/SqlClient";\nexport const s = () => SqlClient;',
+        rules: ["no-sql-in-handlers"],
+      },
+      {
+        file: "apps/server/src/http/groups/oauthConsent.ts",
+        source: "export const run = (sql: (s: TemplateStringsArray) => unknown) => sql`select 1`;",
+        rules: ["no-sql-in-handlers"],
+      },
+      {
+        file: "apps/server/src/http/groups/apiKeys.ts",
+        source:
+          'import * as SqlClient from "effect/sql/SqlClient";\nexport const s = () => SqlClient;',
+        rules: ["no-sql-in-handlers"],
+      },
+      {
+        file: "apps/server/src/http/groups/me.ts",
+        source:
+          'import * as SqlClient from "effect/sql/SqlClient";\nexport const s = () => SqlClient;',
+        rules: ["no-sql-in-handlers"],
+      },
+      {
+        file: "apps/server/src/http/groups/connectedApps.ts",
+        source:
+          'import * as SqlClient from "effect/sql/SqlClient";\nexport const s = () => SqlClient;',
+        rules: [],
+      },
+      {
+        file: "apps/server/src/auth/cliAuthService.ts",
+        source:
+          'import * as SqlClient from "effect/sql/SqlClient";\nexport const s = () => SqlClient;',
         rules: [],
       },
     ];

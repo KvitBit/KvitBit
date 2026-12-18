@@ -17,6 +17,7 @@ import {
   CoreStore,
   DeliveriesRepo,
   DocumentRenderer,
+  DocumentsModule,
   DocumentsRepo,
   StoreUnavailable,
   WorkspacesRepo,
@@ -86,6 +87,7 @@ import * as Str from "effect/String";
 import * as TestClock from "effect/testing/TestClock";
 import { PersistenceLive, PgliteTestDatabase } from "../../src/persistence";
 import {
+  DocumentProjectionReplayMemory,
   documentPdfCacheKey,
   resolveVariableSymbol,
   ServerDocumentProjectionsLive,
@@ -179,6 +181,7 @@ const makeLivePdfCore = (
   return {
     userId,
     layer: ServerDocumentProjectionsLive.pipe(
+      Layer.provide(DocumentProjectionReplayMemory),
       Layer.provideMerge(core),
       Layer.provideMerge(TestClock.layer()),
     ),
@@ -772,13 +775,9 @@ describe("Phase 3A Round 1 fixes 6–8: PDF, branding, and document/share read p
         expect(replayed.paymentQr).toEqual(issued.paymentQr);
 
         // J3: Rendering frozen historical view (rev 1) uses rev 1's variableSymbol & note, not rev 2's,
-        // and uses workspace default template ("modern_minimal") when ExplicitPdfTemplate is absent!
+        // and uses workspace default template ("modern_minimal") when template is omitted!
         const frozenView = { ...issued, paymentQr: null };
-        yield* renderer.render(
-          frozenView,
-          { template: "classic", language: "cs" },
-          memberCaller.workspaceId,
-        );
+        yield* renderer.render(frozenView, { language: "cs" }, memberCaller.workspaceId);
         const frozenHtml = capturedHtml.at(-1) ?? "";
         expect(frozenHtml).toContain("2612345678");
         expect(frozenHtml).not.toContain("777777");
@@ -1229,10 +1228,15 @@ describe("Phase 3A Round 1 fixes 6–8: PDF, branding, and document/share read p
         expect(deliveryRow.view.paymentQr?.payload).toContain("AM:700.00");
         expect(deliveryRow.view.paymentQr?.payload).toContain("X-VS:2612345678");
 
-        yield* renderer.render(deliveryRow.view, {
-          template: deliveryRow.attachment.template,
-          language: deliveryRow.language,
-        });
+        yield* renderer.render(
+          deliveryRow.view,
+          {
+            template: deliveryRow.attachment.template,
+            language: deliveryRow.language,
+            deliverySnapshot: deliveryRow.renderSnapshot,
+          },
+          memberCaller.workspaceId,
+        );
         const deliveryHtml = capturedHtml.at(-1) ?? "";
         const origLogoB64 = Buffer.from(LOGO_PNG).toString("base64");
         const newLogoB64 = Buffer.from(STAMP_PNG).toString("base64");
@@ -1289,24 +1293,19 @@ describe("Phase 3A Round 1 fixes 6–8: PDF, branding, and document/share read p
         const malformedRowDefect = malformedRowExit.pipe(Exit.findDefect, Result.getOrThrow);
         expect(Schema.isSchemaError(malformedRowDefect)).toBe(true);
 
-        // Exercise the renderer independently of SQL decoding with the live cache still warm.
-        const malformedView = Object.defineProperty(
-          { ...deliveryRow.view },
-          Symbol.for("kvitbit/server/DeliveryRenderSnapshot"),
-          { value: { ...malformedSnapshot, amountDue: money("700").amount } },
+        // Malformed frozen snapshot fails DeliveryRenderSnapshot schema validation at the boundary.
+        const malformedDecode = Schema.decodeUnknownResult(
+          DocumentsModule.DeliveryRenderSnapshotSchema,
+        )({
+          _tag: "Frozen",
+          ...malformedSnapshot,
+          amountDue: money("700").amount,
+        });
+        expect(Result.isFailure(malformedDecode)).toBe(true);
+        if (!Result.isFailure(malformedDecode)) throw new Error("Expected decode failure");
+        const { issues } = SchemaIssue.makeFormatterStandardSchemaV1()(
+          malformedDecode.failure.issue,
         );
-        const malformedRenderExit = yield* renderer
-          .render(malformedView, {
-            template: deliveryRow.attachment.template,
-            language: deliveryRow.language,
-          })
-          .pipe(Effect.exit);
-        expect(malformedRenderExit._tag).toBe("Failure");
-        const malformedRenderDefect = malformedRenderExit.pipe(Exit.findDefect, Result.getOrThrow);
-        const { cause: brandingIssue } = decode(
-          Schema.Struct({ cause: Schema.declare(SchemaIssue.isIssue) }),
-        )(malformedRenderDefect);
-        const { issues } = SchemaIssue.makeFormatterStandardSchemaV1()(brandingIssue);
         expect(issues).toContainEqual({
           path: ["branding", "logo", "updatedAt"],
           message: "Missing key",
@@ -1326,11 +1325,17 @@ describe("Phase 3A Round 1 fixes 6–8: PDF, branding, and document/share read p
           memberCaller.workspaceId,
           sent.deliveryId,
         );
+        expect(legacyQueuedRow.renderSnapshot?._tag).toBe("Legacy");
         const directLegacyExit = yield* Effect.exit(
-          renderer.render(legacyQueuedRow.view, {
-            template: legacyQueuedRow.attachment.template,
-            language: legacyQueuedRow.language,
-          }),
+          renderer.render(
+            legacyQueuedRow.view,
+            {
+              template: legacyQueuedRow.attachment.template,
+              language: legacyQueuedRow.language,
+              deliverySnapshot: legacyQueuedRow.renderSnapshot,
+            },
+            memberCaller.workspaceId,
+          ),
         );
         expect(directLegacyExit._tag).toBe("Failure");
 
@@ -1394,7 +1399,7 @@ describe("Phase 3A Round 1 fixes 6–8: PDF, branding, and document/share read p
         expect(bigEurReplay.revision).toBe(bigEurInv.revision);
         expect(bigEurReplay.paymentQr).toBeNull();
 
-        // 3. System caller export default template: restore modern_minimal, render without ExplicitPdfTemplate
+        // 3. System caller export default template: restore modern_minimal, render without template override
         const wsAfterClassic = yield* workspaces.current(memberCaller);
         yield* workspaces.updateSettings(
           memberCaller,
@@ -1426,13 +1431,11 @@ describe("Phase 3A Round 1 fixes 6–8: PDF, branding, and document/share read p
         expect(eurAfterPay.paymentQr?.format).toBe("epc");
         expect(eurAfterPay.paymentQr?.payload).toContain("EUR750.00");
 
-        // Render EUR PDF as System caller (export path, template="classic")
+        // Render EUR PDF as System caller (export path, omitted template uses workspace default)
         yield* renderer.render(
           { ...eurAfterPay, paymentQr: null },
-          {
-            template: "classic",
-            language: "en",
-          },
+          { language: "en" },
+          memberCaller.workspaceId,
         );
         const eurPdfHtml = capturedHtml.at(-1) ?? "";
         expect(eurPdfHtml).toContain("hero-val");
@@ -1521,6 +1524,7 @@ describe("Phase 3A Round 1 fixes 6–8: PDF, branding, and document/share read p
       Layer.provideMerge(Layer.mergeAll(spyRepos, spyFakes, spyPdf)),
     );
     const spyLayer = ServerDocumentProjectionsLive.pipe(
+      Layer.provide(DocumentProjectionReplayMemory),
       Layer.provideMerge(spyCore),
       Layer.provideMerge(TestClock.layer()),
     );

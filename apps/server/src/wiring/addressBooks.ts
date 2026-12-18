@@ -8,7 +8,7 @@ import { RemoteAddressBook, RemoteRefused, RemoteUnavailable } from "@kvitbit/co
 import { SecretBox } from "@kvitbit/domain/ports";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import { InvalidRuntimeConfig, loadValidatedAppOrigin, toConfigError } from "../config-contract";
+import { BootRuntimeConfig, InvalidRuntimeConfig, toConfigError } from "../config-contract";
 import { SecretBoxLive } from "./secretBox";
 
 const toCore = (error: Carddav.CarddavError) =>
@@ -30,8 +30,10 @@ export const bindRemoteAddressBook = (client: Carddav.CarddavClientShape) =>
     ),
   });
 
-const RemoteAddressBookLive = loadValidatedAppOrigin.pipe(
-  Effect.map((appOrigin) => bindRemoteAddressBook(Carddav.makeCarddavClient({ appOrigin }))),
+const RemoteAddressBookLive = BootRuntimeConfig.pipe(
+  Effect.map((boot) =>
+    bindRemoteAddressBook(Carddav.makeCarddavClient({ appOrigin: boot.appOrigin })),
+  ),
   Layer.effect(RemoteAddressBook),
 );
 

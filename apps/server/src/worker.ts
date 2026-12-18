@@ -11,7 +11,7 @@ import { CoreLive, IdGeneratorLive } from "@kvitbit/core";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Str from "effect/String";
-import { loadBootRuntimeConfig, makeRuntimeEnvLayer } from "./config-contract";
+import { BootRuntimeConfig, loadBootRuntimeConfig, makeRuntimeEnvLayer } from "./config-contract";
 import { runServerMain } from "./logging/logger";
 import { PersistenceLive, PgWorkerDatabaseLive } from "./persistence";
 import { ServerDocumentProjectionsLive } from "./projections/documents";
@@ -50,7 +50,9 @@ export const workerProgram = Effect.gen(function* () {
     pushMode: boot.push.mode,
     webhookMode: boot.webhook.mode,
   });
-  return yield* Layer.launch(WorkerLive);
+  return yield* Layer.launch(
+    WorkerLive.pipe(Layer.provide(Layer.succeed(BootRuntimeConfig, boot))),
+  );
 });
 
 // Older Node versions lack import.meta.main.

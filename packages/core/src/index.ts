@@ -53,8 +53,11 @@ export {
 } from "./modules/contacts";
 export {
   DeliveriesRepo,
+  type DeliveryBrandingSnapshot,
   DeliveryJobs,
   DeliveryLinkSnapshot,
+  type DeliveryRenderSnapshot,
+  DeliveryRenderSnapshotSchema,
   DocumentDeliveryReadsLive,
   DocumentPaymentsLive,
   DocumentRecord,
@@ -65,6 +68,7 @@ export {
   DocumentsRepo,
   DocumentViewCodec,
   DocumentViewData,
+  type FrozenDeliveryRenderSnapshot,
   type IssuerSnapshotRecord,
   LineViewData,
   outstandingOf,

@@ -136,14 +136,15 @@ export const dispatch = Effect.fn("dispatch")(function* (workspaceId: WorkspaceI
   const store = yield* CoreStore;
   const row = yield* (yield* DeliveriesRepo).get(workspaceId, id);
   if (row.status !== "sending") return row.status;
-  const bytes = yield* (yield* DocumentDeliveryReads).render(
-    row.view,
-    {
-      template: row.attachment.template,
-      language: row.language,
-    },
-    workspaceId,
-  );
+  const renderOptions =
+    row.renderSnapshot === undefined
+      ? { template: row.attachment.template, language: row.language }
+      : {
+          template: row.attachment.template,
+          language: row.language,
+          deliverySnapshot: row.renderSnapshot,
+        };
+  const bytes = yield* (yield* DocumentDeliveryReads).render(row.view, renderOptions, workspaceId);
   const copy = yield* resolveEmailCopy(row);
   const renderEmail = yield* DeliveryEmailRenderer;
   const message = yield* renderDeliveryEmail(renderEmail)(row, copy, bytes.length);

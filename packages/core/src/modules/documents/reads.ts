@@ -118,14 +118,9 @@ export const pdf = Effect.fn("pdf")(
     const row = yield* (yield* DocumentsRepo).get(workspaceId, id);
     const language = opts?.language ?? row.language;
     const view = yield* viewOf(row, { language });
-    const bytes = yield* (yield* DocumentRenderer).render(
-      view,
-      {
-        template: opts?.template ?? "classic",
-        language,
-      },
-      workspaceId,
-    );
+    const renderOptions =
+      opts?.template === undefined ? { language } : { template: opts.template, language };
+    const bytes = yield* (yield* DocumentRenderer).render(view, renderOptions, workspaceId);
     return {
       filename: filenameOf(row.number, row.id),
       contentType: "application/pdf",

@@ -5,9 +5,18 @@
 
 export type { StartedDelivery } from "./jobs";
 export { DeliveryJobs } from "./jobs";
-export type { DeliveryRecord, DeliveryStatus, ReminderStepRecord } from "./record";
+export type {
+  DeliveryBrandingSnapshot,
+  DeliveryRecord,
+  DeliveryRenderSnapshot,
+  DeliveryStatus,
+  FrozenDeliveryRenderSnapshot,
+  ReminderStepRecord,
+} from "./record";
 export {
   DeliveriesTable,
+  DeliveryBrandingSnapshot as DeliveryBrandingSnapshotSchema,
+  DeliveryRenderSnapshot as DeliveryRenderSnapshotSchema,
   DeliveryStatus as DeliveryStatusSchema,
   DOCUMENT_SEQUENCE,
   isTerminal,

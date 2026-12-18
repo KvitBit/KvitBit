@@ -76,6 +76,33 @@
       ]
     },
     {
+      "path": "./lint/no-optional-service-lookup.grit",
+      "resolutionKind": "config",
+      "includes": ["apps/server/src/**"]
+    },
+    {
+      "path": "./lint/no-hidden-metadata.grit",
+      "resolutionKind": "config",
+      "includes": ["apps/server/src/**", "packages/core/src/**"]
+    },
+    {
+      "path": "./lint/no-wiring-config-read.grit",
+      "resolutionKind": "config",
+      "includes": ["apps/server/src/wiring/**", "!apps/server/src/wiring/config.ts"]
+    },
+    {
+      "path": "./lint/no-sql-in-handlers.grit",
+      "resolutionKind": "config",
+      "includes": [
+        "apps/server/src/http/groups/**",
+        // Remaining SQL-backed groups not yet extracted into services.
+        "!apps/server/src/http/groups/connectedApps.ts",
+        "!apps/server/src/http/groups/notifications.ts",
+        "!apps/server/src/http/groups/team.ts",
+        "!apps/server/src/http/groups/workspace/revokeCredentials.ts"
+      ]
+    },
+    {
       "path": "./lint/no-leaked-send.grit",
       "includes": ["apps/web/src/**"]
     },

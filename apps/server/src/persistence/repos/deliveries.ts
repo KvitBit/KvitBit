@@ -17,7 +17,6 @@ import {
   Locale,
   Money,
   PdfTemplate,
-  type WorkspaceId,
 } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
@@ -27,15 +26,7 @@ import * as Layer from "effect/Layer";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import {
-  attachDeliverySnapshot,
-  type DeliveryBrandingSnapshot,
-  type DeliveryRenderSnapshot,
-  markLegacyDeliveryView,
-  projectDocumentFromSql,
-  readDeliverySnapshot,
-  readLegacyDeliveryInfo,
-} from "../../projections/documents";
+import { projectDocumentFromSql } from "../../projections/documents";
 import {
   asStringArray,
   decodeStored,
@@ -118,40 +109,42 @@ const readIssuer = decodeStored(DocumentRecord.fields.issuer);
 
 const decodeRenderModel = (
   raw: Schema.JsonObject,
-  meta: { readonly deliveryId: DeliveryId; readonly workspaceId: WorkspaceId },
-): DeliveryRecord["view"] => {
+): {
+  readonly view: DeliveryRecord["view"];
+  readonly renderSnapshot: DocumentsModule.DeliveryRenderSnapshot;
+} => {
   const { __snapshot, ...viewJson } = raw;
   const view = decodeDocumentView(viewJson);
-  if (__snapshot !== undefined) {
-    const snapshotRaw = readSnapshot(__snapshot);
-    const snapshot: DeliveryRenderSnapshot = {
-      variableSymbol: snapshotRaw.variableSymbol,
-      orderNumber: snapshotRaw.orderNumber,
-      note: snapshotRaw.note,
-      amountDue: BigDecimal.fromStringUnsafe(snapshotRaw.amountDue),
-      template: snapshotRaw.template,
-      branding: snapshotRaw.branding,
-    };
-    return attachDeliverySnapshot(view, snapshot);
+  if (__snapshot === undefined) {
+    return { view, renderSnapshot: { _tag: "Legacy" } };
   }
-  return markLegacyDeliveryView(view, meta);
+  const snapshotRaw = readSnapshot(__snapshot);
+  const renderSnapshot: DocumentsModule.DeliveryRenderSnapshot = {
+    _tag: "Frozen",
+    variableSymbol: snapshotRaw.variableSymbol,
+    orderNumber: snapshotRaw.orderNumber,
+    note: snapshotRaw.note,
+    amountDue: BigDecimal.fromStringUnsafe(snapshotRaw.amountDue),
+    template: snapshotRaw.template,
+    branding: snapshotRaw.branding,
+  };
+  return { view, renderSnapshot };
 };
 
-const encodeRenderModel = ({ view, emailAmount }: DeliveryRecord): string => {
+const encodeRenderModel = ({ view, emailAmount, renderSnapshot }: DeliveryRecord): string => {
   const encoded = readJsonObject(encodeDocumentView(view));
   const model =
     emailAmount === undefined
       ? encoded
       : { ...encoded, __emailAmount: encodeEmailAmount(emailAmount) };
-  const snapshot = readDeliverySnapshot(view);
-  if (snapshot === undefined) return encodeJson(model);
+  if (renderSnapshot?._tag !== "Frozen") return encodeJson(model);
   const serialized: typeof DeliverySnapshotJson.Type = {
-    variableSymbol: snapshot.variableSymbol,
-    orderNumber: snapshot.orderNumber,
-    note: snapshot.note,
-    amountDue: BigDecimal.format(snapshot.amountDue),
-    template: snapshot.template,
-    branding: snapshot.branding,
+    variableSymbol: renderSnapshot.variableSymbol,
+    orderNumber: renderSnapshot.orderNumber,
+    note: renderSnapshot.note,
+    amountDue: BigDecimal.format(renderSnapshot.amountDue),
+    template: renderSnapshot.template,
+    branding: renderSnapshot.branding,
   };
   return encodeJson({ ...model, __snapshot: serialized });
 };
@@ -174,10 +167,10 @@ const decodeRow = (row: DbRow): DeliveryRecord => {
   const deliveryId = readDeliveryId(row["id"]);
   const workspaceId = decodeWorkspaceId(row["workspace_id"]);
   const { __emailAmount, ...renderModel } = readRenderModel(row["render_model"]);
-  const view = decodeRenderModel(renderModel, { deliveryId, workspaceId });
+  const { view, renderSnapshot } = decodeRenderModel(renderModel);
   const attachment =
     (Predicate.isNullish(row["attachment"]) || row["attachment"] === "null") &&
-    readLegacyDeliveryInfo(view) !== undefined
+    renderSnapshot._tag === "Legacy"
       ? missingLegacyAttachment
       : readAttachment(row["attachment"]);
 
@@ -198,6 +191,7 @@ const decodeRow = (row: DbRow): DeliveryRecord => {
     emailAmount: __emailAmount === undefined ? undefined : readEmailAmount(__emailAmount),
     linkSnapshot: readLinkSnapshot(row["email_link_snapshot"] ?? null),
     view,
+    renderSnapshot,
     attachment,
     contactId: readContactId(row["contact_id"]),
     arms: Boolean(row["arms"]),
@@ -295,7 +289,7 @@ type WorkspaceBrandingRow = {
 
 const decodeBrandingSnapshot = (
   wsRow: WorkspaceBrandingRow | undefined,
-): DeliveryBrandingSnapshot | undefined =>
+): DocumentsModule.DeliveryBrandingSnapshot | undefined =>
   wsRow === undefined
     ? undefined
     : {
@@ -334,25 +328,26 @@ const insertDelivery = (
     }).pipe(Effect.catch(unavailable));
 
     const enrichedView =
-      projected === undefined
+      projected === undefined || projected.paymentQr === null
         ? row.view
-        : attachDeliverySnapshot(
-            projected.paymentQr === null
-              ? { ...row.view }
-              : { ...row.view, paymentQr: projected.paymentQr },
-            {
-              variableSymbol: projected.variableSymbol,
-              orderNumber: projected.orderNumber,
-              note: projected.note,
-              amountDue: projected.amountDue,
-              template: effectiveTemplate,
-              branding: brandingSnapshot,
-            },
-          );
+        : { ...row.view, paymentQr: projected.paymentQr };
+    const renderSnapshot: DocumentsModule.DeliveryRenderSnapshot | undefined =
+      projected === undefined
+        ? row.renderSnapshot
+        : {
+            _tag: "Frozen",
+            variableSymbol: projected.variableSymbol,
+            orderNumber: projected.orderNumber,
+            note: projected.note,
+            amountDue: projected.amountDue,
+            template: effectiveTemplate,
+            branding: brandingSnapshot,
+          };
 
     return yield* table.insert({
       ...row,
       view: enrichedView,
+      renderSnapshot,
       attachment: { ...row.attachment, template: effectiveTemplate },
     });
   });
@@ -364,7 +359,7 @@ const getDelivery = (
   Effect.fn("DeliveriesRepo.get")((workspaceId, id) =>
     table.get(workspaceId, id).pipe(
       Effect.flatMap((row) => {
-        if (row.status !== "sending" || readLegacyDeliveryInfo(row.view) === undefined) {
+        if (row.status !== "sending" || row.renderSnapshot?._tag !== "Legacy") {
           return Effect.succeed(row);
         }
         const updatedAt = DateTime.formatIso(DateTime.nowUnsafe());

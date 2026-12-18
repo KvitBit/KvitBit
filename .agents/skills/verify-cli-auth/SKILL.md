@@ -1,6 +1,6 @@
 ---
 name: verify-cli-auth
-description: Model-check the CLI secret-URL sign-in (start, poll, decide and expiry under concurrent row locks, unpolled key cleanup) and the CLI keychain save (overlapping logins, readback failure) with bounded TLC models, and replay their traces on the real CliAuthGroupLive handlers and the real CLI saveStoredConfig. Use before merging any change to apps/server/src/http/groups/cliAuth.ts, packages/adapters/src/sql/transaction.ts, packages/api-contract/src/{cliAuth,groups/cliAuth}.ts, apps/server/test/http/harness.ts, packages/cli/src/{keyring,settings}.ts, packages/cli/src/commands/{login,config}.ts, or formal/cli-auth/**.
+description: Model-check the CLI secret-URL sign-in (start, poll, decide and expiry under concurrent row locks, unpolled key cleanup) and the CLI keychain save (overlapping logins, readback failure) with bounded TLC models, and replay their traces on the real CliAuthGroupLive handlers and the real CLI saveStoredConfig. Use before merging any change to apps/server/src/auth/cliAuthService.ts, apps/server/src/http/groups/cliAuth.ts, packages/adapters/src/sql/transaction.ts, packages/api-contract/src/{cliAuth,groups/cliAuth}.ts, apps/server/test/http/harness.ts, packages/cli/src/{keyring,settings}.ts, packages/cli/src/commands/{login,config}.ts, or formal/cli-auth/**.
 ---
 
 # Verify CLI sign-in
@@ -31,7 +31,8 @@ Four checks: the session model (`cli-auth.session`, every interleaving of start,
 
 Covered files (`formal/manifest.json` holds their sha256 at the sync commit):
 
-- `apps/server/src/http/groups/cliAuth.ts`: `startHandler`, `purgeExpiredSessions` (expired rows, then disabled keys past `expires_at`, both `skip locked`), `consumePollRow` (lock, clock, expiry, enable `where enabled = false`), `lockPendingRow`, `liveNow`, `applyDecision`, `insertCliApiKey` (disabled, session expiry)
+- `apps/server/src/auth/cliAuthService.ts`: `makeStart`, `purgeExpiredSessions` (expired rows, then disabled keys past `expires_at`, both `skip locked`), `consumePollRow` (lock, clock, expiry, enable `where enabled = false`), `lockPendingRow`, `liveNow`, `applyDecision`, `insertCliApiKey` (disabled, session expiry)
+- `apps/server/src/http/groups/cliAuth.ts`: `CliAuthGroupLive` (thin HTTP adapter delegating to `CliAuthService`)
 - `packages/adapters/src/sql/transaction.ts`: `transactionWithRetry` (a retry re-runs the body, so the clock is re-read after the lock)
 - `packages/api-contract/src/cliAuth.ts`, `packages/api-contract/src/groups/cliAuth.ts`, `apps/server/test/http/harness.ts`: the wire shapes and the harness the session replay drives (replay only)
 - `packages/cli/src/keyring.ts`: `storeInKeyring` (set, readback, remove on fallback), the `Keyring` service the replay replaces
@@ -60,9 +61,9 @@ java -cp "$jar" tlc2.TLC -workers 1 -fp 0 -config CliAuthSession_probe_happy.cfg
 
 ## The session model (`formal/cli-auth/CliAuthSession.tla`)
 
-| Model step | Code (`cliAuth.ts` unless noted) | Effect |
+| Model step | Code (`cliAuthService.ts` unless noted) | Effect |
 |---|---|---|
-| `Start` | `startHandler`: clock, `expiresAt = now + TTL`, purge, insert Pending | row pending |
+| `Start` | `makeStart`: clock, `expiresAt = now + TTL`, purge, insert Pending | row pending |
 | `Tick` | time | now + 1 |
 | `Sweep` | first delete of `purgeExpiredSessions` (`skip locked`) and Better Auth's verification cleanup, which deletes any expired row at any time | expired, unlocked row absent; key untouched |
 | `Reclaim` | second delete of `purgeExpiredSessions`: `enabled = false and expires_at <= now` | an undelivered key past its expiry goes |
