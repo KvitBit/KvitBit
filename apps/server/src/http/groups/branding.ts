@@ -13,13 +13,13 @@ import {
   Workspaces,
   type WorkspaceView,
 } from "@kvitbit/domain/contract";
+import { resolveTheme } from "@kvitbit/theme";
 import * as Effect from "effect/Effect";
 import type * as Multipart from "effect/http/Multipart";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as Stream from "effect/Stream";
 import { downloadResponse, withRevision } from "../conventions";
 import { multipartFailureKind } from "./records/multipart";
-import { resolveTheme } from "./workspace/themeResolver";
 
 /** Sentinel defect used to abort core's `Stream.runForEach` cleanly when a multipart part fails mid-stream. */
 class MultipartStreamDefect {

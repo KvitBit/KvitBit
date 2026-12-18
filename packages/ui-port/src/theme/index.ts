@@ -1,30 +1,76 @@
 /**
- * `@kvitbit/ui-port/theme`: Material 3 theme engine (pure HCT / CAM16, tonal palettes, scheme
- * generation, harmonized financial colours), Material Theme Builder import, WCAG audit, theme
- * precedence, Elegant / Cozy style tokens, and CSS / React Native serializers.
+ * `@kvitbit/ui-port/theme`: Re-exports the pure Material 3 theme engine from `@kvitbit/theme`,
+ * plus UI copy descriptors, `ThemeEngine` / `effectiveTheme` state precedence, Elegant / Cozy
+ * style tokens, and CSS / React Native serializers.
  */
-export { harmonize } from "./color/blend";
-export { contrastRatio, relativeLuminance } from "./color/contrast";
-export { cam16FromRgb, Hct } from "./color/hct";
-export { PALETTE_TONES, TonalPalette } from "./color/palette";
-export { hexFromRgb, isHex, lstarFromRgb, type Rgb, rgbFromHex } from "./color/utils";
 export {
   AA_TEXT,
   AA_UI,
   auditScheme,
   auditTheme,
+  CANONICAL_PRESET_IDS,
+  type CanonicalPresetDefinition,
+  CanonicalPresetDefinitions,
   CHECKED_ROLE_PAIRS,
   type ContrastIssue,
-  contrastIssueText,
+  cam16FromRgb,
+  contrastRatio,
+  type DecodedThemeFile,
+  decodeMaterialTheme,
+  EXTENDED_SOURCE_COLORS,
+  type ExtendedInput,
+  type ExtendedScheme,
+  exhaustiveColor,
+  extendedScheme,
   failingPairs,
   feasibleLuminance,
+  Hct,
+  harmonize,
+  hexFromRgb,
+  isHex,
+  KvitbitDefaultTheme,
+  labFromRgb,
+  lstarFromRgb,
+  MATERIAL_THEME_FILE_WARNINGS,
+  MATERIAL_THEME_MAX_BYTES,
+  type MaterialThemeFileWarning,
+  MaterialThemeJson,
   nearestPassing,
+  PALETTE_TONES,
+  type PaletteTuning,
+  type ParsedThemeFile,
+  PRESET_IDS,
+  type PresetDefinition,
+  PresetDefinitions,
+  palettesOf,
+  parseMaterialThemeFile,
+  presetDefinitionOf,
+  type ResolvedSchemes,
+  type Rgb,
+  type RoleMap,
   type RolePair,
+  relativeLuminance,
   repairContrast,
+  resolveMaterialTheme,
+  resolvePreset,
+  resolveRecipe,
+  resolveSeed,
+  resolveTheme,
+  rgbFromHex,
+  SCHEME_VARIANTS,
+  type SchemePalettes,
+  type SchemeVariant,
+  schemeRoles,
+  seedRecipe,
+  type ThemeRecipe,
+  TonalPalette,
+  variantOf,
   withContrast,
-} from "./contrast-check";
+} from "@kvitbit/theme";
 export {
+  contrastIssueText,
   contrastNameText,
+  fileWarningText,
   modeNameText,
   presetNameText,
   styleNameText,
@@ -50,44 +96,6 @@ export {
   type ThemeOrigin,
   type ThemeState,
 } from "./engine";
-export {
-  EXTENDED_SOURCE_COLORS,
-  type ExtendedInput,
-  type ExtendedScheme,
-  extendedScheme,
-} from "./extended";
-export {
-  type DecodedThemeFile,
-  decodeMaterialTheme,
-  fileWarningText,
-  MATERIAL_THEME_FILE_WARNINGS,
-  MATERIAL_THEME_MAX_BYTES,
-  type MaterialThemeFileWarning,
-  MaterialThemeJson,
-  type ParsedThemeFile,
-  parseMaterialThemeFile,
-  resolveMaterialTheme,
-} from "./material-theme-json";
-export { PRESET_IDS, type PresetDefinition, PresetDefinitions } from "./presets";
-export {
-  KvitbitDefaultTheme,
-  type ResolvedSchemes,
-  resolvePreset,
-  resolveRecipe,
-  resolveSeed,
-  seedRecipe,
-} from "./resolve";
-export {
-  type PaletteTuning,
-  palettesOf,
-  type RoleMap,
-  SCHEME_VARIANTS,
-  type SchemePalettes,
-  type SchemeVariant,
-  schemeRoles,
-  type ThemeRecipe,
-  variantOf,
-} from "./scheme";
 export {
   type CssVariables,
   colorVariables,

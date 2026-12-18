@@ -16,6 +16,7 @@ import {
   dynamicRoles,
   dynamicSchemeRoles,
   effectiveTheme,
+  exhaustiveColor,
   failingPairs,
   feasibleLuminance,
   Hct,
@@ -32,7 +33,6 @@ import {
   type ThemeState,
   variantOf,
 } from "../../src/theme";
-import { exhaustiveColor } from "../../src/theme/contrast-check";
 
 const HEX_COLOR = /^#[0-9a-f]{6}$/i;
 

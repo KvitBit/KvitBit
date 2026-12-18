@@ -5,13 +5,18 @@ import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import {
+  CANONICAL_THEME_PRESET_SEEDS,
+  CanonicalThemePresetId,
+  CanonicalThemePresetIdFromInput,
   ContactDefaults,
   CurrencyCode,
   DocumentKind,
   DocumentStatus,
   IsoDate,
+  LEGACY_THEME_PRESET_ALIASES,
   localizeRegisterEntry,
   Money,
+  normalizeThemePresetId,
   PageRequest,
   ReminderPolicy,
   RequestKey,
@@ -21,7 +26,9 @@ import {
   ThemePreference,
   ThemePresetId,
   ThemeSource,
+  ThemeSourceInput,
   TRADE_REGISTER_ENTRY,
+  toLegacyThemePresetId,
   WorkspaceId,
   WorkspaceSlug,
 } from "../src/index";
@@ -172,10 +179,30 @@ describe("Contact overrides", () => {
 });
 
 describe("Theme", () => {
-  test("graphite_atelier leads the preset list", () => {
+  test("graphite_atelier leads the preset list and canonical presets rename sand to cobalt", () => {
     expect(ThemePresetId.literals[0]).toBe("graphite_atelier");
+    expect(CanonicalThemePresetId.literals).toEqual([
+      "graphite_atelier",
+      "forest",
+      "ocean",
+      "plum",
+      "cobalt",
+      "graphite",
+    ]);
+    expect(CANONICAL_THEME_PRESET_SEEDS.cobalt).toBe("#1D4ED8");
+    expect(LEGACY_THEME_PRESET_ALIASES.sand).toBe("cobalt");
+    expect(normalizeThemePresetId("sand")).toBe("cobalt");
+    expect(normalizeThemePresetId("cobalt")).toBe("cobalt");
+    expect(toLegacyThemePresetId("cobalt")).toBe("sand");
+    expect(toLegacyThemePresetId("sand")).toBe("sand");
+    expect(Schema.decodeExit(CanonicalThemePresetIdFromInput)("sand")).toEqual(
+      Exit.succeed("cobalt"),
+    );
+    expect(Schema.decodeExit(CanonicalThemePresetIdFromInput)("cobalt")).toEqual(
+      Exit.succeed("cobalt"),
+    );
   });
-  test("sources: preset, seed hex, raw Material Theme Builder JSON", () => {
+  test("sources: preset, seed hex, raw Material Theme Builder JSON, and transitional cobalt alias", () => {
     expect(accepts(ThemeSource, { _tag: "Preset", id: "forest" })).toBe(true);
     expect(accepts(ThemeSource, { _tag: "Seed", seed: "#1D4ED8" })).toBe(true);
     expect(accepts(ThemeSource, { _tag: "Seed", seed: "1D4ED8" })).toBe(false);
@@ -183,6 +210,12 @@ describe("Theme", () => {
       true,
     );
     expect(accepts(ThemeSource, { _tag: "Preset", id: "neon" })).toBe(false);
+    expect(Schema.decodeExit(ThemeSourceInput)({ _tag: "Preset", id: "cobalt" })).toEqual(
+      Exit.succeed({ _tag: "Preset", id: "sand" }),
+    );
+    expect(Schema.decodeExit(ThemeSourceInput)({ _tag: "Preset", id: "sand" })).toEqual(
+      Exit.succeed({ _tag: "Preset", id: "sand" }),
+    );
   });
   test("account preference carries style elegant or cozy", () => {
     const base = { mode: "system", contrast: "standard", dynamicColor: true, source: null };

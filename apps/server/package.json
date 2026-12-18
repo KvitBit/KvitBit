@@ -31,6 +31,7 @@
     "@kvitbit/core": "workspace:*",
     "@kvitbit/db": "workspace:*",
     "@kvitbit/domain": "workspace:*",
+    "@kvitbit/theme": "workspace:*",
     "@kvitbit/ui-port": "workspace:*",
     "better-auth": "1.7.30",
     "drizzle-orm": "1.0.0-rc.5",

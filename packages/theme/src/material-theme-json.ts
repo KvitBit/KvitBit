@@ -12,6 +12,7 @@ import {
   M3_COLOR_ROLES,
   type M3ColorRole,
   type ResolvedTheme,
+  type ThemeContrast,
 } from "@kvitbit/api-contract";
 import { Hex as HexSchema, Invalid, type Issue } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
@@ -23,7 +24,6 @@ import * as Rec from "effect/Record";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-import { type Text, text } from "../text";
 import { isHex } from "./color/utils";
 import type { ExtendedInput } from "./extended";
 import { schemesOf, seedRecipe, withContrastWarnings } from "./resolve";
@@ -108,7 +108,7 @@ const issue = (
 
 const invalid = (first: Issue, ...rest: Issue[]) => Invalid.make({ issues: [first, ...rest] });
 
-/** UTF-8 length without TextEncoder (ui-port's lib has no DOM). */
+/** UTF-8 length without DOM / Node globals. */
 const utf8ByteLength = (s: string): number => {
   let bytes = 0;
   for (const ch of s) {
@@ -257,9 +257,11 @@ export const parseMaterialThemeFile: {
 export const resolveMaterialTheme = ({
   json,
   maxBytes = MATERIAL_THEME_MAX_BYTES,
+  contrast,
 }: {
   readonly json: unknown;
   readonly maxBytes?: number;
+  readonly contrast?: ThemeContrast | undefined;
 }): Result.Result<ResolvedTheme, Invalid> => {
   // The structured path enforces the same encoded limit as the text parser (rule M1).
   const encoded = encodeJson(json);
@@ -274,18 +276,7 @@ export const resolveMaterialTheme = ({
         rolesFor: (v) => d.roles[v],
         extended: d.extended,
       }),
+      contrast,
     ),
   );
 };
-
-/** Copy for a file warning (`theme.warning.<code>`). */
-export const fileWarningText: {
-  (parsed?: Pick<ParsedThemeFile, "unknownRoles">): (warning: MaterialThemeFileWarning) => Text;
-  (warning: MaterialThemeFileWarning, parsed?: Pick<ParsedThemeFile, "unknownRoles">): Text;
-} = Fn.dual(
-  (args) => Predicate.isString(args[0]),
-  (warning: MaterialThemeFileWarning, parsed?: Pick<ParsedThemeFile, "unknownRoles">): Text =>
-    warning === "unknown_roles_ignored"
-      ? text("theme.warning.unknown_roles_ignored", { count: parsed?.unknownRoles.length ?? 0 })
-      : text(`theme.warning.${warning}`),
-);

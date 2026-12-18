@@ -105,6 +105,7 @@
         "@kvitbit/core": "workspace:*",
         "@kvitbit/db": "workspace:*",
         "@kvitbit/domain": "workspace:*",
+        "@kvitbit/theme": "workspace:*",
         "@kvitbit/ui-port": "workspace:*",
         "better-auth": "1.7.30",
         "drizzle-orm": "1.0.0-rc.5",
@@ -259,6 +260,15 @@
         "happy-dom": "21.0.4",
       },
     },
+    "packages/theme": {
+      "name": "@kvitbit/theme",
+      "version": "0.0.0",
+      "dependencies": {
+        "@kvitbit/api-contract": "workspace:*",
+        "@kvitbit/domain": "workspace:*",
+        "effect": "4.2.1",
+      },
+    },
     "packages/ui-port": {
       "name": "@kvitbit/ui-port",
       "version": "0.0.0",
@@ -266,6 +276,7 @@
         "@kvitbit/api-contract": "workspace:*",
         "@kvitbit/core": "workspace:*",
         "@kvitbit/domain": "workspace:*",
+        "@kvitbit/theme": "workspace:*",
         "class-variance-authority": "0.7.1",
         "clsx": "2.1.1",
         "effect": "4.2.1",
@@ -760,6 +771,8 @@
     "@kvitbit/mobile": ["@kvitbit/mobile@workspace:apps/mobile"],
 
     "@kvitbit/server": ["@kvitbit/server@workspace:apps/server"],
+
+    "@kvitbit/theme": ["@kvitbit/theme@workspace:packages/theme"],
 
     "@kvitbit/ui-port": ["@kvitbit/ui-port@workspace:packages/ui-port"],
 

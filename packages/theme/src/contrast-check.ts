@@ -9,13 +9,13 @@ import type {
   M3ColorRole,
   ResolvedScheme,
   ResolvedTheme,
+  ThemeContrast,
 } from "@kvitbit/api-contract";
 import { EXTENDED_ROLES, M3_COLOR_ROLES } from "@kvitbit/api-contract";
 import * as Arr from "effect/Array";
 import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
-import { type Text, text } from "../text";
 import { contrastRatio, relativeLuminance } from "./color/contrast";
 import { Hct } from "./color/hct";
 import {
@@ -30,7 +30,7 @@ import {
   rgbFromComponents,
   rgbFromHex,
 } from "./color/utils";
-import { SCHEME_VARIANTS, type SchemeVariant } from "./scheme";
+import { SCHEME_VARIANTS, type SchemeVariant, variantOf } from "./scheme";
 
 /** WCAG 2.x AA: 4.5:1 for body text, 3:1 for large text and UI components (1.4.11). */
 export const AA_TEXT = 4.5;
@@ -134,9 +134,20 @@ export const auditScheme: {
   return issues;
 });
 
-/** Failing pairs across all six schemes. */
-export const auditTheme = (schemes: ResolvedTheme["schemes"]): ContrastIssue[] =>
-  Arr.flatMap(SCHEME_VARIANTS, (v) => auditScheme(schemes[v], v));
+/** Failing pairs across all six schemes, or only the light/dark variants for `contrast`. */
+export const auditTheme: {
+  (contrast?: ThemeContrast): (schemes: ResolvedTheme["schemes"]) => ContrastIssue[];
+  (schemes: ResolvedTheme["schemes"], contrast?: ThemeContrast): ContrastIssue[];
+} = Fn.dual(
+  (args) => Predicate.isObjectOrArray(args[0]),
+  (schemes: ResolvedTheme["schemes"], contrast?: ThemeContrast): ContrastIssue[] => {
+    const variants: ReadonlyArray<SchemeVariant> =
+      contrast === undefined
+        ? SCHEME_VARIANTS
+        : [variantOf("light", contrast), variantOf("dark", contrast)];
+    return Arr.flatMap(variants, (v) => auditScheme(schemes[v], v));
+  },
+);
 
 /**
  * The colour of `color`'s hue and chroma (any tone 0..100, or black / white) closest in tone to
@@ -486,15 +497,6 @@ export const failingPairs = (roles: Readonly<Record<M3ColorRole, string>>): Role
     CHECKED_ROLE_PAIRS,
     (p) => ratioOf(roles[p.foreground], roles[p.background]) < p.required,
   );
-
-/** Render-ready descriptor for a failing contrast pair. */
-export const contrastIssueText = (issue: ContrastIssue): Text =>
-  text("theme.warning.low_contrast_pair", {
-    foreground: issue.foreground,
-    background: issue.background,
-    ratio: issue.ratio.toFixed(2),
-    required: issue.required.toFixed(1),
-  });
 
 /** Finds a foreground colour that contrasts with one background. */
 export const withContrast: {

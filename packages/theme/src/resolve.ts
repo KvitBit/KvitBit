@@ -8,17 +8,18 @@ import type {
   Hex,
   ResolvedScheme,
   ResolvedTheme,
-  ThemePresetId,
+  ThemeContrast,
   ThemeSource,
   ThemeWarning,
 } from "@kvitbit/api-contract";
+import { type ThemePresetIdInput, toLegacyThemePresetId } from "@kvitbit/domain/contract";
 import * as Fn from "effect/Function";
 import * as Predicate from "effect/Predicate";
 import * as Str from "effect/String";
 import { auditTheme } from "./contrast-check";
 import { DEFAULT_THEME_DATA } from "./default-theme.data";
 import { type ExtendedInput, extendedScheme } from "./extended";
-import { PresetDefinitions } from "./presets";
+import { presetDefinitionOf } from "./presets";
 import {
   palettesOf,
   type RoleMap,
@@ -29,14 +30,18 @@ import {
 
 export type ResolvedSchemes = ResolvedTheme["schemes"];
 
-/** Attach `theme.low_contrast` when any checked pair fails AA. */
+/** Attach `theme.low_contrast` when any checked pair fails AA (scoped to `contrast` if supplied). */
 export const withContrastWarnings: {
-  (schemes: ResolvedSchemes): (source: ThemeSource) => ResolvedTheme;
-  (source: ThemeSource, schemes: ResolvedSchemes): ResolvedTheme;
-} = Fn.dual(2, (source: ThemeSource, schemes: ResolvedSchemes): ResolvedTheme => {
-  const warnings: ThemeWarning[] = auditTheme(schemes).length > 0 ? ["theme.low_contrast"] : [];
-  return warnings.length > 0 ? { source, schemes, warnings } : { source, schemes };
-});
+  (schemes: ResolvedSchemes, contrast?: ThemeContrast): (source: ThemeSource) => ResolvedTheme;
+  (source: ThemeSource, schemes: ResolvedSchemes, contrast?: ThemeContrast): ResolvedTheme;
+} = Fn.dual(
+  (args) => Predicate.isObjectOrArray(args[0]) && "_tag" in args[0],
+  (source: ThemeSource, schemes: ResolvedSchemes, contrast?: ThemeContrast): ResolvedTheme => {
+    const warnings: ThemeWarning[] =
+      auditTheme(schemes, contrast).length > 0 ? ["theme.low_contrast"] : [];
+    return warnings.length > 0 ? { source, schemes, warnings } : { source, schemes };
+  },
+);
 
 /**
  * All six schemes for a recipe; `rolesFor` lets a file supply its own role maps. Each scheme's
@@ -81,22 +86,41 @@ export const schemesOf: {
 );
 
 export const resolveRecipe: {
-  (source: ThemeSource): (recipe: ThemeRecipe) => ResolvedTheme;
-  (recipe: ThemeRecipe, source: ThemeSource): ResolvedTheme;
+  (source: ThemeSource, contrast?: ThemeContrast): (recipe: ThemeRecipe) => ResolvedTheme;
+  (recipe: ThemeRecipe, source: ThemeSource, contrast?: ThemeContrast): ResolvedTheme;
 } = Fn.dual(
-  2,
-  (recipe: ThemeRecipe, source: ThemeSource): ResolvedTheme =>
-    withContrastWarnings(source, schemesOf(recipe)),
+  (args) => Predicate.isObjectOrArray(args[0]) && "seed" in args[0],
+  (recipe: ThemeRecipe, source: ThemeSource, contrast?: ThemeContrast): ResolvedTheme =>
+    withContrastWarnings(source, schemesOf(recipe), contrast),
 );
 
 /** Default recipe for a user's custom seed (tonal-spot-like with seed fidelity). */
 export const seedRecipe = (seed: Hex): ThemeRecipe => ({ seed: Str.toUpperCase(seed) });
 
-export const resolvePreset = (id: ThemePresetId): ResolvedTheme =>
-  resolveRecipe(PresetDefinitions[id], { _tag: "Preset", id });
+/** Resolve any canonical (`"cobalt"`) or legacy (`"sand"`) preset id to a `ResolvedTheme`. */
+export const resolvePreset: {
+  (contrast?: ThemeContrast): (id: ThemePresetIdInput) => ResolvedTheme;
+  (id: ThemePresetIdInput, contrast?: ThemeContrast): ResolvedTheme;
+} = Fn.dual(
+  (args) =>
+    Predicate.isString(args[0]) &&
+    (args.length > 1 || (args[0] !== "standard" && args[0] !== "medium" && args[0] !== "high")),
+  (id: ThemePresetIdInput, contrast?: ThemeContrast): ResolvedTheme =>
+    resolveRecipe(
+      presetDefinitionOf(id),
+      { _tag: "Preset", id: toLegacyThemePresetId(id) },
+      contrast,
+    ),
+);
 
-export const resolveSeed = (seed: Hex): ResolvedTheme =>
-  resolveRecipe(seedRecipe(seed), { _tag: "Seed", seed });
+export const resolveSeed: {
+  (contrast?: ThemeContrast): (seed: Hex) => ResolvedTheme;
+  (seed: Hex, contrast?: ThemeContrast): ResolvedTheme;
+} = Fn.dual(
+  (args) => Predicate.isString(args[0]) && Str.startsWith("#")(args[0]),
+  (seed: Hex, contrast?: ThemeContrast): ResolvedTheme =>
+    resolveRecipe(seedRecipe(seed), { _tag: "Seed", seed }, contrast),
+);
 
 /**
  * Kvitbit's default app theme: Graphite Atelier (spec 4.1 precedence step 4). Checked in as

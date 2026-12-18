@@ -1,11 +1,29 @@
 /**
- * Built-in presets: seed plus per-preset palette tuning. Ids are `ThemePresetId` from
- * @kvitbit/api-contract; the seeds here are the tuned design values, and api-contract's
- * `ThemePresets` table carries the same seeds (the preset test keeps them equal).
+ * Built-in presets: seed plus per-preset palette tuning.
+ *
+ * `CanonicalPresetDefinitions` is the single source of truth keyed by `CanonicalThemePresetId`
+ * (`"cobalt"` for Prague Ledger `#1D4ED8`). `PresetDefinitions` derives the v1 compatibility table
+ * keyed by `ThemePresetId` (aliasing legacy `"sand"` -> `"cobalt"` under ADR-0013 until Wave 4
+ * contraction). Seeds come directly from `CANONICAL_THEME_PRESET_SEEDS` in `@kvitbit/domain`.
  */
-import type { Hex, ThemePresetId } from "@kvitbit/api-contract";
+import {
+  CANONICAL_THEME_PRESET_SEEDS,
+  type CanonicalThemePresetId,
+  type Hex,
+  normalizeThemePresetId,
+  ThemePresetId,
+  type ThemePresetIdInput,
+} from "@kvitbit/domain/contract";
 import * as Rec from "effect/Record";
 import type { RoleMap, ThemeRecipe } from "./scheme";
+
+export interface CanonicalPresetDefinition extends ThemeRecipe {
+  readonly id: CanonicalThemePresetId;
+  /** English display name; UI copy comes from the catalog key `enum.themePreset.<id>`. */
+  readonly name: string;
+  /** Swatch shown in the preset picker. */
+  readonly swatch: Hex;
+}
 
 export interface PresetDefinition extends ThemeRecipe {
   readonly id: ThemePresetId;
@@ -75,13 +93,15 @@ const GRAPHITE_ATELIER_DARK: Partial<RoleMap> = {
   onErrorContainer: "#FECACA",
 };
 
-export const PresetDefinitions: Readonly<Record<ThemePresetId, PresetDefinition>> = {
+export const CanonicalPresetDefinitions: Readonly<
+  Record<CanonicalThemePresetId, CanonicalPresetDefinition>
+> = {
   /** Achromatic zinc chrome; colour is reserved for financial status. */
   graphite_atelier: {
     id: "graphite_atelier",
     name: "Graphite Atelier",
-    seed: "#111111",
-    swatch: "#111111",
+    seed: CANONICAL_THEME_PRESET_SEEDS.graphite_atelier,
+    swatch: CANONICAL_THEME_PRESET_SEEDS.graphite_atelier,
     primary: { hue: ZINC_VARIANT_HUE, chroma: 4 },
     secondary: { hue: ZINC_VARIANT_HUE, chroma: 4 },
     tertiary: { hue: ZINC_VARIANT_HUE, chroma: 6 },
@@ -93,8 +113,8 @@ export const PresetDefinitions: Readonly<Record<ThemePresetId, PresetDefinition>
   forest: {
     id: "forest",
     name: "Banknote Emerald",
-    seed: "#0F5D42",
-    swatch: "#0F5D42",
+    seed: CANONICAL_THEME_PRESET_SEEDS.forest,
+    swatch: CANONICAL_THEME_PRESET_SEEDS.forest,
     secondary: { chroma: 14 },
     tertiary: { hueShift: 45, chroma: 20 },
     neutral: { hueShift: -8, chroma: 5 },
@@ -104,8 +124,8 @@ export const PresetDefinitions: Readonly<Record<ThemePresetId, PresetDefinition>
   ocean: {
     id: "ocean",
     name: "Ocean",
-    seed: "#0E6B8C",
-    swatch: "#0E6B8C",
+    seed: CANONICAL_THEME_PRESET_SEEDS.ocean,
+    swatch: CANONICAL_THEME_PRESET_SEEDS.ocean,
     secondary: { chroma: 14 },
     tertiary: { hueShift: -60, chroma: 22 },
     neutral: { chroma: 5 },
@@ -115,19 +135,19 @@ export const PresetDefinitions: Readonly<Record<ThemePresetId, PresetDefinition>
   plum: {
     id: "plum",
     name: "Plum",
-    seed: "#6B2D5C",
-    swatch: "#6B2D5C",
+    seed: CANONICAL_THEME_PRESET_SEEDS.plum,
+    swatch: CANONICAL_THEME_PRESET_SEEDS.plum,
     secondary: { chroma: 15 },
     tertiary: { hueShift: -45, chroma: 22 },
     neutral: { chroma: 4 },
     neutralVariant: { chroma: 7 },
   },
   /** Prague Ledger: ledger cobalt, slate-blue neutrals, a brass tertiary. */
-  sand: {
-    id: "sand",
+  cobalt: {
+    id: "cobalt",
     name: "Prague Ledger",
-    seed: "#1D4ED8",
-    swatch: "#1D4ED8",
+    seed: CANONICAL_THEME_PRESET_SEEDS.cobalt,
+    swatch: CANONICAL_THEME_PRESET_SEEDS.cobalt,
     secondary: { chroma: 16 },
     tertiary: { hue: 75, chroma: 28 },
     neutral: { hue: 265, chroma: 6 },
@@ -137,8 +157,8 @@ export const PresetDefinitions: Readonly<Record<ThemePresetId, PresetDefinition>
   graphite: {
     id: "graphite",
     name: "Pure Graphite",
-    seed: "#4B5563",
-    swatch: "#4B5563",
+    seed: CANONICAL_THEME_PRESET_SEEDS.graphite,
+    swatch: CANONICAL_THEME_PRESET_SEEDS.graphite,
     secondary: { chroma: 6 },
     tertiary: { hueShift: -30, chroma: 10 },
     neutral: { chroma: 4 },
@@ -146,4 +166,27 @@ export const PresetDefinitions: Readonly<Record<ThemePresetId, PresetDefinition>
   },
 };
 
-export const PRESET_IDS: ReadonlyArray<ThemePresetId> = Rec.keys(PresetDefinitions);
+export const CANONICAL_PRESET_IDS: ReadonlyArray<CanonicalThemePresetId> = Rec.keys(
+  CanonicalPresetDefinitions,
+);
+
+/** Look up the canonical preset definition for any canonical or legacy (`"sand"`) preset id. */
+export const presetDefinitionOf = (id: ThemePresetIdInput): CanonicalPresetDefinition =>
+  CanonicalPresetDefinitions[normalizeThemePresetId(id)];
+
+const compatPresetDefinition = (id: ThemePresetId): PresetDefinition => ({
+  ...presetDefinitionOf(id),
+  id,
+});
+
+/** Compatibility view keyed by v1 `ThemePresetId` (`"sand"` delegates to `"cobalt"`). */
+export const PresetDefinitions: Readonly<Record<ThemePresetId, PresetDefinition>> = {
+  graphite_atelier: compatPresetDefinition("graphite_atelier"),
+  forest: compatPresetDefinition("forest"),
+  ocean: compatPresetDefinition("ocean"),
+  plum: compatPresetDefinition("plum"),
+  sand: compatPresetDefinition("sand"),
+  graphite: compatPresetDefinition("graphite"),
+};
+
+export const PRESET_IDS: ReadonlyArray<ThemePresetId> = ThemePresetId.literals;

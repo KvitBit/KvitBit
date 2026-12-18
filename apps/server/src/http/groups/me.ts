@@ -15,6 +15,7 @@ import {
   type ThemeStyle,
 } from "@kvitbit/api-contract";
 import { Conflict, type Invalid, type Locale } from "@kvitbit/domain/contract";
+import { resolveTheme } from "@kvitbit/theme";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
@@ -23,7 +24,6 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { withRevision } from "../conventions";
-import { resolveTheme } from "./workspace/themeResolver";
 
 interface UserPreferencesRow {
   readonly locale: Locale | null;
