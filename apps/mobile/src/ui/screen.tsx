@@ -118,7 +118,10 @@ export function AppBar(props: {
   const { isWide } = useWindowSizeClass();
   const onBack = resolveBackHandler(props.back, isWide);
   return (
-    <View className="min-h-16 flex-row flex-wrap items-center justify-between gap-x-2 gap-y-1 bg-surface px-1 py-1">
+    <View
+      testID="app-bar"
+      className="min-h-16 flex-row flex-wrap content-center items-center justify-between gap-x-2 gap-y-1 bg-surface px-1 py-1"
+    >
       <View className="min-w-36 flex-1 flex-row items-center">
         {onBack !== undefined && (
           <IconButton icon={ArrowLeft} label={t("common.action.back")} onPress={onBack} />

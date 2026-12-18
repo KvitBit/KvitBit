@@ -222,6 +222,14 @@ describe("Screen header action hoisting", () => {
       </TestProviders>,
     );
 
+  const appBar = () =>
+    Option.getOrUndefined(
+      Arr.findFirst(
+        Arr.fromIterable(root.container().querySelectorAll("View")),
+        (el) => reactProp(el, "testID") === "app-bar",
+      ),
+    );
+
   const appBarActions = () =>
     Option.getOrUndefined(
       Arr.findFirst(
@@ -255,6 +263,12 @@ describe("Screen header action hoisting", () => {
       </Screen>,
     );
 
+    const bar = appBar();
+    expect(bar).toBeDefined();
+    expect(String(bar !== undefined ? reactProp(bar, "className") : "")).toContain(
+      "content-center",
+    );
+
     const header = appBarActions();
     expect(header).toBeDefined();
     expect(String(header !== undefined ? reactProp(header, "className") : "")).toContain("pr-3");
@@ -273,6 +287,60 @@ describe("Screen header action hoisting", () => {
     expect(Predicate.isFunction(onPress)).toBe(true);
     if (Predicate.isFunction(onPress)) onPress();
     expect(onAdd).toHaveBeenCalledTimes(1);
+  });
+
+  test("propagates updated props and callbacks to a hoisted action in AppBar", async () => {
+    const firstPress = mock(() => undefined);
+    const secondPress = mock(() => undefined);
+
+    await mount(
+      <Screen title="Active sessions" back>
+        <Section
+          title="Active sessions"
+          action={
+            <Button
+              testID="sessions-revoke-others"
+              label="Sign out other sessions"
+              disabled
+              onPress={firstPress}
+            />
+          }
+        >
+          <Text>This device</Text>
+        </Section>
+      </Screen>,
+    );
+
+    const initialBtn = pressableByTestId(appBarActions(), "sessions-revoke-others");
+    expect(initialBtn).toBeDefined();
+    expect(initialBtn !== undefined ? reactProp(initialBtn, "disabled") : undefined).toBe(true);
+
+    await mount(
+      <Screen title="Active sessions" back>
+        <Section
+          title="Active sessions"
+          action={
+            <Button
+              testID="sessions-revoke-others"
+              label="Sign out other sessions"
+              disabled={false}
+              onPress={secondPress}
+            />
+          }
+        >
+          <Text>This device</Text>
+        </Section>
+      </Screen>,
+    );
+
+    const updatedBtn = pressableByTestId(appBarActions(), "sessions-revoke-others");
+    expect(updatedBtn).toBeDefined();
+    expect(updatedBtn !== undefined ? reactProp(updatedBtn, "disabled") : undefined).toBe(false);
+    const onPress = updatedBtn !== undefined ? reactProp(updatedBtn, "onPress") : undefined;
+    expect(Predicate.isFunction(onPress)).toBe(true);
+    if (Predicate.isFunction(onPress)) onPress();
+    expect(firstPress).toHaveBeenCalledTimes(0);
+    expect(secondPress).toHaveBeenCalledTimes(1);
   });
 
   test("updates and removes hoisted actions when props change or Section unmounts", async () => {
@@ -339,6 +407,12 @@ describe("Screen header action hoisting", () => {
           <Text>This device</Text>
         </Section>
       </Screen>,
+    );
+
+    const bar = appBar();
+    expect(bar).toBeDefined();
+    expect(String(bar !== undefined ? reactProp(bar, "className") : "")).toContain(
+      "content-center",
     );
 
     const header = appBarActions();
