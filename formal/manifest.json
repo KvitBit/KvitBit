@@ -4264,7 +4264,7 @@
         },
         {
           "path": ".github/workflows/deploy.yml",
-          "sha256": "7f8067c9d50b9793f4311d3519b518d3d0915e1407cbdb9930dcb9485fab6582"
+          "sha256": "e7465f0e58d97f395cdea91acdaaaff64ef6b9f155d367bd242d344f6f526b75"
         },
         {
           "path": "apps/server/test/runtime/deploy-config.exhaustive.test.ts",
