@@ -96,6 +96,29 @@ describe("preview Alchemy stack config", () => {
     expect(exit.value.sweepIntervalSeconds).toBe(30);
   });
 
+  test("wires optional bank mail domain onto the preview worker without leaking the webhook secret", async () => {
+    const exit = await runLoad({
+      ...baseEnv,
+      KVITBIT_BANK_MAIL_DOMAIN: "kvitbit.test",
+      KVITBIT_BANK_MAIL_WEBHOOK_SECRET: "bmwh_preview_secret_only_for_server",
+    });
+    expect(Exit.isSuccess(exit)).toBe(true);
+    if (Exit.isFailure(exit)) {
+      return;
+    }
+
+    expect(exit.value.bankMailDomain).toBe("kvitbit.test");
+    expect(exit.value.bankMailWebhookSecret).toBe("bmwh_preview_secret_only_for_server");
+
+    const script = buildPreviewRunnerStartupScript({
+      config: exit.value,
+      blobsBucket: "preview-blobs",
+    });
+    expect(script).toContain("KVITBIT_BANK_MAIL_DOMAIN=kvitbit.test\n");
+    expect(script).not.toContain("KVITBIT_BANK_MAIL_WEBHOOK_SECRET");
+    expect(script).not.toContain("bmwh_preview_secret_only_for_server");
+  });
+
   test("rejects invalid KVITBIT_PREVIEW_ID values", async () => {
     const invalidIds = ["UPPER", "too-long-preview-identifier-value", "-leading-dash", "a"];
     for (const previewId of invalidIds) {

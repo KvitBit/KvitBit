@@ -164,15 +164,18 @@ jobs:
           altcha_key="$(openssl rand -hex 32)"
           secrets_key="k1:$(openssl rand -base64 32)"
           mailpit_pw="$(openssl rand -hex 24)"
+          bank_mail_webhook_secret="bmwh_$(openssl rand -hex 32)"
           echo "::add-mask::$auth_secret"
           echo "::add-mask::$altcha_key"
           echo "::add-mask::$secrets_key"
           echo "::add-mask::$mailpit_pw"
+          echo "::add-mask::$bank_mail_webhook_secret"
           {
             echo "better_auth_secret=$auth_secret"
             echo "altcha_hmac_key=$altcha_key"
             echo "secrets_keys=$secrets_key"
             echo "mailpit_password=$mailpit_pw"
+            echo "bank_mail_webhook_secret=$bank_mail_webhook_secret"
           } >> "$GITHUB_OUTPUT"
 
       - name: Deploy disposable Alchemy preview stack
@@ -188,6 +191,8 @@ jobs:
           ALTCHA_HMAC_KEY: ${{ steps.secrets.outputs.altcha_hmac_key }}
           KVITBIT_SECRETS_KEYS: ${{ steps.secrets.outputs.secrets_keys }}
           MAILPIT_UI_PASSWORD: ${{ steps.secrets.outputs.mailpit_password }}
+          KVITBIT_BANK_MAIL_DOMAIN: kvitbit.test
+          KVITBIT_BANK_MAIL_WEBHOOK_SECRET: ${{ steps.secrets.outputs.bank_mail_webhook_secret }}
           KVITBIT_PREVIEW_SWEEP_INTERVAL_SECONDS: "15"
         run: |
           set -euo pipefail
@@ -250,6 +255,8 @@ jobs:
           KVITBIT_E2E_DATABASE_URL: ${{ steps.neon.outputs.database_direct_url }}
           KVITBIT_E2E_FLOWS: ${{ inputs.flows }}
           KVITBIT_E2E_RUN_ID: ${{ env.KVITBIT_PREVIEW_ID }}
+          KVITBIT_E2E_BANK_MAIL_DOMAIN: kvitbit.test
+          KVITBIT_E2E_BANK_MAIL_WEBHOOK_SECRET: ${{ steps.secrets.outputs.bank_mail_webhook_secret }}
         run: |
           # Only the disposable connection settings and candidate checkout enter the container.
           if [ -n "${GOOGLE_APPLICATION_CREDENTIALS:-}" ]; then
@@ -263,6 +270,7 @@ jobs:
             -e CI=true -e KVITBIT_E2E_BASE_URL -e KVITBIT_E2E_MAILPIT_URL \
             -e KVITBIT_E2E_MAILPIT_AUTH -e KVITBIT_E2E_DATABASE_URL \
             -e KVITBIT_E2E_FLOWS -e KVITBIT_E2E_RUN_ID \
+            -e KVITBIT_E2E_BANK_MAIL_DOMAIN -e KVITBIT_E2E_BANK_MAIL_WEBHOOK_SECRET \
             kvitbit-e2e-toolchain bash -euc '
               node -e "
                 const net = require(\"net\");
@@ -326,6 +334,8 @@ jobs:
           ALTCHA_HMAC_KEY: ${{ steps.secrets.outputs.altcha_hmac_key || 'unused' }}
           KVITBIT_SECRETS_KEYS: ${{ steps.secrets.outputs.secrets_keys || 'unused' }}
           MAILPIT_UI_PASSWORD: ${{ steps.secrets.outputs.mailpit_password || 'unused' }}
+          KVITBIT_BANK_MAIL_DOMAIN: kvitbit.test
+          KVITBIT_BANK_MAIL_WEBHOOK_SECRET: ${{ steps.secrets.outputs.bank_mail_webhook_secret || 'unused' }}
         run: |
           set +e
           bunx alchemy destroy --yes --config preview.run.ts --stage "preview-${KVITBIT_PREVIEW_ID}"

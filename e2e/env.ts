@@ -10,6 +10,8 @@ export interface E2EEnvironment {
   readonly baseUrl: string;
   readonly mailpitUrl: string;
   readonly mailpitAuth: string;
+  readonly bankMailDomain: string;
+  readonly bankMailWebhookSecret: string;
   readonly runId: string;
   readonly selectedFlows: ReadonlyArray<E2EFlowId>;
   readonly artifactsDir: string;
@@ -31,6 +33,8 @@ export const loadE2EEnvironment = (): E2EEnvironment => {
     readEnv("KVITBIT_E2E_MAILPIT_URL") || "http://127.0.0.1:8025",
   );
   const mailpitAuth = readEnv("KVITBIT_E2E_MAILPIT_AUTH");
+  const bankMailDomain = readEnv("KVITBIT_E2E_BANK_MAIL_DOMAIN");
+  const bankMailWebhookSecret = readEnv("KVITBIT_E2E_BANK_MAIL_WEBHOOK_SECRET");
   const runId = (readEnv("KVITBIT_E2E_RUN_ID") || `local-${Date.now().toString(36)}`).replace(
     nonSlugCharPattern,
     "-",
@@ -47,6 +51,8 @@ export const loadE2EEnvironment = (): E2EEnvironment => {
     baseUrl,
     mailpitUrl,
     mailpitAuth,
+    bankMailDomain,
+    bankMailWebhookSecret,
     runId,
     selectedFlows: parsed.selected,
     artifactsDir,
