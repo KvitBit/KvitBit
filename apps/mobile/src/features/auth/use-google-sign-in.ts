@@ -1,10 +1,7 @@
-import { OAuthProviderId } from "@kvitbit/api-contract";
+import type { OAuthProviderId } from "@kvitbit/api-contract";
 import { Routes } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
-import * as FetchHttpClient from "effect/http/FetchHttpClient";
-import * as HttpClient from "effect/http/HttpClient";
-import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import {
@@ -19,10 +16,10 @@ import { useEffect, useRef, useState } from "react";
 import type { LocalCopy } from "../../i18n/i18n-context";
 import { useI18n } from "../../i18n/i18n-provider";
 import { toBase64Url } from "../../platform/passkeys/passkey-codec";
+import { fetchPublicConfig } from "../../runtime/public-api";
 import { fromMobilePromise } from "../../runtime/request-intent";
 import type { Session } from "../../session/session-context";
 import { useSession } from "../../session/session-provider";
-import { mobileApiFetch } from "../../updates/app-version";
 import { forkFeatureEffect } from "../ui-effect";
 import {
   type OAuthMobileError,
@@ -34,19 +31,12 @@ import type { GoogleSignInProps } from "./use-sign-in-oauth";
 
 const encodeVerifier = Schema.encodeEffect(Schema.Uint8ArrayFromBase64Url);
 const preparedTicket = Schema.Struct({ ticket: Schema.String });
-const oauthConfig = Schema.Struct({
-  googleSignInEnabled: Schema.optional(Schema.Boolean),
-  oauthProviders: Schema.Array(OAuthProviderId).pipe(Schema.optional),
-});
 
 const checkAvailability = Effect.fn("OAuthSignIn.availability")(function* (origin: string) {
-  const response = yield* HttpClient.get(new URL("/api/v1/config", origin));
-  const config = yield* HttpClientResponse.filterStatusOk(response).pipe(
-    Effect.flatMap(HttpClientResponse.schemaBodyJson(oauthConfig)),
-  );
+  const config = yield* fetchPublicConfig({ origin, timeout: "10 seconds" });
   if (config.oauthProviders !== undefined) return config.oauthProviders;
   return config.googleSignInEnabled === true ? (["google"] as const) : ([] as const);
-}, Effect.timeout("10 seconds"));
+});
 
 const emptyProviders: ReadonlyArray<OAuthProviderId> = [];
 
@@ -58,9 +48,6 @@ function useOAuthProviders(origin: string): ReadonlyArray<OAuthProviderId> {
   useEffect(() => {
     const fiber = forkFeatureEffect(
       checkAvailability(origin).pipe(
-        // @effect-diagnostics-next-line strictEffectProvide:off
-        Effect.provide(FetchHttpClient.layer),
-        Effect.provideServiceEffect(FetchHttpClient.Fetch, mobileApiFetch),
         Effect.orElseSucceed(() => emptyProviders),
         Effect.tap((providers) => Effect.sync(() => setState({ origin, providers }))),
       ),

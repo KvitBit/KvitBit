@@ -11,8 +11,8 @@ import * as Str from "effect/String";
 import { Platform } from "react-native";
 import { apiUrl, authHeaders, errorFromResponse } from "../../platform/transfer/http";
 import type { ApiCredentials } from "../../runtime/api-runtime";
+import { mobileApiFetch } from "../../runtime/app-version";
 import { fromMobilePromise } from "../../runtime/request-intent";
-import { mobileApiFetch } from "../../updates/app-version";
 
 /** Copies text to clipboard using expo-clipboard, with the browser API as a fallback. */
 export const copyToClipboard = Effect.fn("Settings.copyToClipboard")(

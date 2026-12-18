@@ -22,7 +22,6 @@ import {
   useState,
 } from "react";
 import { useReloadSignal } from "../../runtime/api-runtime";
-import { runFeatureEffect } from "../ui-effect";
 import type { BankAccountOption, WorkspaceDefaultsView } from "./codecs";
 import {
   createEmptyLine,
@@ -145,7 +144,7 @@ export function useEditorDraft({
   const [templateLoadFailure, setTemplateLoadFailure] = useState<"storage" | "revision" | null>(
     null,
   );
-  const [templateLoadSignal, reloadTemplate] = useReloadSignal();
+  const [forkTemplateLoad, reloadTemplate] = useReloadSignal();
   const importDocId = originalDoc?.id ?? null;
   const importRevision = originalDoc?.revision ?? null;
   const { pendingDraftBaseline, pendingDraftMissing } = usePendingDraft(
@@ -159,7 +158,7 @@ export function useEditorDraft({
     requestOwner,
     importDocId,
     importRevision,
-    templateLoadSignal,
+    forkTemplateLoad,
     setCachedTemplate,
     setTemplateLoadFailure,
   });
@@ -220,7 +219,7 @@ function useImportedDraft({
   requestOwner,
   importDocId,
   importRevision,
-  templateLoadSignal,
+  forkTemplateLoad,
   setCachedTemplate,
   setTemplateLoadFailure,
 }: {
@@ -228,45 +227,32 @@ function useImportedDraft({
   readonly requestOwner: ReturnType<typeof useRequestOwner>;
   readonly importDocId: DocumentId | null;
   readonly importRevision: number | null;
-  readonly templateLoadSignal: ReturnType<typeof useReloadSignal>[0];
+  readonly forkTemplateLoad: ReturnType<typeof useReloadSignal>[0];
   readonly setCachedTemplate: EditorReferences["setCachedTemplate"];
   readonly setTemplateLoadFailure: Dispatch<SetStateAction<"storage" | "revision" | null>>;
 }) {
   useEffect(() => {
-    if (
-      draft !== null ||
-      requestOwner === null ||
-      importDocId === null ||
-      importRevision === null ||
-      templateLoadSignal.aborted
-    )
+    if (draft !== null || requestOwner === null || importDocId === null || importRevision === null)
       return;
-    let live = true;
-    runFeatureEffect(
+    return forkTemplateLoad(
       openImportedDraft(requestOwner, importDocId, importRevision).pipe(
         Effect.match({
           onSuccess: (seed) => {
-            if (live && !templateLoadSignal.aborted) {
-              setTemplateLoadFailure(null);
-              setCachedTemplate({ revision: importRevision, seed });
-            }
+            setTemplateLoadFailure(null);
+            setCachedTemplate({ revision: importRevision, seed });
           },
           onFailure: (error) => {
-            if (live && !templateLoadSignal.aborted)
-              setTemplateLoadFailure(error._tag === "StaleImportedDraft" ? "revision" : "storage");
+            setTemplateLoadFailure(error._tag === "StaleImportedDraft" ? "revision" : "storage");
           },
         }),
       ),
     );
-    return () => {
-      live = false;
-    };
   }, [
     draft,
     importDocId,
     importRevision,
     requestOwner,
-    templateLoadSignal,
+    forkTemplateLoad,
     setCachedTemplate,
     setTemplateLoadFailure,
   ]);

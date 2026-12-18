@@ -5,25 +5,35 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Option from "effect/Option";
 import * as Record from "effect/Record";
 import * as Schema from "effect/Schema";
-import { Platform } from "react-native";
-import { apiOrigin } from "../config/env";
-import { fromMobilePromise, runMobileEffect } from "../runtime/request-intent";
-import { readAndroidAppInfo } from "./app-info";
-import { readVersionCode } from "./native-release";
+import { NativeModules, Platform } from "react-native";
+import { fromMobilePromise, runMobileEffect } from "./request-intent";
 
 export const JS_API_VERSION = 8;
 
-const { minSupportedVersionCode, minSupportedJsApiVersion } = UpgradeRequiredDetails;
-const floorFields = { minSupportedVersionCode, minSupportedJsApiVersion };
 const UpgradeRequiredBody = Schema.TaggedStruct("UpgradeRequired", UpgradeRequiredDetails);
-const MobileConfigBody = Schema.Struct({
-  mobile: Schema.optional(Schema.Struct(floorFields)),
-});
-
 export type UpgradeRequired = typeof UpgradeRequiredBody.Type;
+
+const RawAppVersionModule = Schema.Struct({
+  versionCode: Schema.NullOr(Schema.String).pipe(Schema.optional),
+});
+const decodeAppVersionModule = Schema.decodeUnknownOption(RawAppVersionModule);
+
+const decodeUpgradeRequired = Schema.decodeUnknownOption(UpgradeRequiredBody);
+const apiPath = /^\/api\/v\d+(?:\/|$)/;
+const positiveVersionCode = /^[1-9]\d*$/;
+const numericVersionCode = /^\d+$/;
 
 let required: UpgradeRequired | undefined;
 const listeners = new Set<() => void>();
+
+export const readInstalledVersionCode = (): string | null => {
+  if (Platform.OS !== "android") return null;
+  const parsed = decodeAppVersionModule(NativeModules["KvitbitAppInfo"]);
+  return Option.isSome(parsed) ? (parsed.value.versionCode ?? null) : null;
+};
+
+export const parseInstalledVersionCode = (code: string | null): number | undefined =>
+  code !== null && numericVersionCode.test(code) ? Number(code) : undefined;
 
 export const getUpgradeRequired = () => required;
 
@@ -60,13 +70,8 @@ export const reportUpgradeRequired = (value: UpgradeRequired): void => {
   for (const listener of listeners) listener();
 };
 
-const decodeUpgradeRequired = Schema.decodeUnknownOption(UpgradeRequiredBody);
-const decodeMobileConfig = Schema.decodeUnknownOption(MobileConfigBody);
-const apiPath = /^\/api\/v\d+(?:\/|$)/;
-const positiveVersionCode = /^[1-9]\d*$/;
 export const appVersionHeaders = (): Record<string, string> => {
-  if (Platform.OS !== "android") return {};
-  const versionCode = readAndroidAppInfo().versionCode;
+  const versionCode = readInstalledVersionCode();
   return versionCode !== null && positiveVersionCode.test(versionCode)
     ? { "X-Kvitbit-App-Version": `${versionCode}/${JS_API_VERSION}` }
     : {};
@@ -121,35 +126,3 @@ export const mobileApiFetch = Effect.map(currentFetch, (send) =>
     send,
   ),
 );
-
-const configReason = (floors: (typeof MobileConfigBody.Type)["mobile"], code: string | null) => {
-  if (floors === undefined) return;
-  const installed = readVersionCode(code);
-  if (installed !== undefined && installed < floors.minSupportedVersionCode) return "native";
-  if (JS_API_VERSION < floors.minSupportedJsApiVersion) return "js";
-};
-
-const loadMobileConfig = Effect.fn("checkMobileConfig")(
-  function* (origin: string | undefined) {
-    if (Platform.OS !== "android") return;
-    const send = yield* currentFetch;
-    const signal = yield* Effect.abortSignal;
-    const response = yield* sendMobileApi(send, new URL("/api/v1/config", origin ?? apiOrigin()), {
-      cache: "no-store",
-      signal,
-    });
-    if (!response.ok) return;
-    const body = yield* fromMobilePromise(() => response.json());
-    const parsed = decodeMobileConfig(body);
-    const floors = Option.getOrUndefined(parsed)?.mobile;
-    const reason = configReason(floors, readAndroidAppInfo().versionCode);
-    if (floors !== undefined && reason !== undefined) {
-      reportUpgradeRequired({ _tag: "UpgradeRequired", ...floors, reason });
-    }
-  },
-  Effect.scoped,
-  Effect.timeout("5 seconds"),
-  (effect) => Effect.ignore(effect),
-);
-
-export const checkMobileConfig = (origin?: string) => loadMobileConfig(origin);

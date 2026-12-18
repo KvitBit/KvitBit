@@ -1,9 +1,16 @@
-import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
 import { bearer } from "@kvitbit/ui-port/api/transport";
 import * as Arr from "effect/Array";
 import * as Redacted from "effect/Redacted";
+import * as EffectString from "effect/String";
 import { NativeModules } from "react-native";
-import { JS_API_VERSION } from "../../updates/app-version";
+import {
+  getUpgradeRequired,
+  JS_API_VERSION,
+  subscribeUpgradeRequired,
+  type UpgradeRequired,
+} from "../../runtime/app-version";
+import { fileUriRef, indexedDbBlobRef, objectUrlRef, unavailableReceiptRef } from "./http";
 
 interface Seen {
   readonly method: string;
@@ -16,11 +23,35 @@ interface Seen {
 const missingPath = /\/workspaces\/missing\//;
 const seen: Array<Seen> = [];
 const written = new Map<string, string>();
+let nextUploadResponse: {
+  readonly status: number;
+  readonly body: string;
+  readonly headers: Record<string, string>;
+} | null = { status: 201, body: '{"id":"native-att"}', headers: {} };
 
 // The native adapter's Expo modules cannot load under Bun; the legacy API is stubbed over fetch.
 mock.module("expo-file-system/legacy", () => ({
   cacheDirectory: "file:///cache/",
-  createUploadTask: () => ({ uploadAsync: () => Promise.resolve(null) }),
+  createUploadTask: (
+    url: string,
+    fileUri: string,
+    options: { headers: { authorization?: string; "X-Kvitbit-App-Version"?: string } },
+    onProgress?: (data: { totalBytesSent: number; totalBytesExpectedToSend: number }) => void,
+  ) => {
+    seen.push({
+      method: "POST",
+      path: new URL(url).pathname,
+      auth: options.headers.authorization ?? null,
+      body: fileUri,
+      appVersion: options.headers["X-Kvitbit-App-Version"] ?? null,
+    });
+    return {
+      uploadAsync: () => {
+        onProgress?.({ totalBytesSent: 4, totalBytesExpectedToSend: 4 });
+        return Promise.resolve(nextUploadResponse);
+      },
+    };
+  },
   deleteAsync: () => Promise.resolve(),
   // Records the GET as the server would and answers like it, so no global fetch is needed.
   downloadAsync: (
@@ -179,35 +210,49 @@ describe("Transfer downloads", () => {
     expect(tags[0]).toBe(tags[1]);
   });
 
-  test("web upload attaches req.file.contentType when the stored blob has no MIME type", async () => {
+  test("web upload attaches req.file.contentType, sends X-Kvitbit-App-Version, and observes 426 upgrades", async () => {
     const sent: Array<FormData> = [];
+    const sentHeaders: Array<Record<string, string>> = [];
+    let nextStatus = 201;
+    let nextResponseText = '{"id":"att-1"}';
     const originalXhr = globalThis.XMLHttpRequest;
     class FakeXhr {
       withCredentials = false;
       status = 201;
       responseText = '{"id":"att-1"}';
+      headers: Record<string, string> = {};
       upload: { onprogress: ((e: ProgressEvent) => void) | null } = { onprogress: null };
       onload: (() => void) | null = null;
       onerror: (() => void) | null = null;
       ontimeout: (() => void) | null = null;
       onabort: (() => void) | null = null;
       open = () => undefined;
-      setRequestHeader = () => undefined;
+      setRequestHeader = (name: string, value: string) => {
+        this.headers[EffectString.toLowerCase(name)] = value;
+      };
       getResponseHeader = () => null;
       send(body: FormData) {
         sent.push(body);
+        sentHeaders.push({ ...this.headers });
+        this.status = nextStatus;
+        this.responseText = nextResponseText;
         queueMicrotask(() => this.onload?.());
       }
     }
     const xhrCtor: unknown = FakeXhr;
     // biome-ignore lint/nursery/noUnsafeTypeAssertion: minimal XHR test double
     globalThis.XMLHttpRequest = xhrCtor as typeof XMLHttpRequest;
+    const appInfoModule = "KvitbitAppInfo";
+    const initialAppInfo = NativeModules[appInfoModule];
+    NativeModules[appInfoModule] = { versionCode: "15" };
+    const observed: Array<UpgradeRequired | undefined> = [];
+    const unsubscribe = subscribeUpgradeRequired(() => observed.push(getUpgradeRequired()));
     try {
       const transfer = web.makeTransfer(targets());
       const uploaded = await transfer.upload({
         path: "/workspaces/w/expenses/e1/attachments",
         file: {
-          ref: "idb:user:receipt-1",
+          ref: indexedDbBlobRef({ userId: "user", key: "receipt-1" }),
           name: "receipt.png",
           contentType: "image/png",
           size: 4,
@@ -215,13 +260,147 @@ describe("Transfer downloads", () => {
         },
       });
       expect(uploaded._tag).toBe("Ok");
+      expect(sentHeaders[0]?.["x-kvitbit-app-version"]).toBe(`15/${JS_API_VERSION}`);
       const entry = sent[0]?.get("file");
       if (!(entry instanceof File)) throw new Error("Expected multipart File entry");
       expect(entry.name).toBe("receipt.png");
       expect(entry.type).toBe("image/png");
       expect(entry.size).toBe(4);
+
+      nextStatus = 426;
+      nextResponseText = `{"_tag":"UpgradeRequired","minSupportedVersionCode":99,"minSupportedJsApiVersion":${JS_API_VERSION + 1},"reason":"js"}`;
+      const upgradeBlocked = await transfer.upload({
+        path: "/workspaces/w/expenses/e1/attachments",
+        file: {
+          ref: indexedDbBlobRef({ userId: "user", key: "receipt-2" }),
+          name: "receipt.png",
+          contentType: "image/png",
+          size: 4,
+          sha256: "abc",
+        },
+      });
+      expect(upgradeBlocked._tag).toBe("Err");
+      expect(observed.at(-1)?.minSupportedVersionCode).toBe(99);
     } finally {
+      unsubscribe();
+      NativeModules[appInfoModule] = initialAppInfo;
       globalThis.XMLHttpRequest = originalXhr;
+    }
+  });
+
+  test("native upload enforces FileUri refs, sends X-Kvitbit-App-Version, and maps responses", async () => {
+    seen.length = 0;
+    const transfer = native.makeTransfer(targets());
+    const rejected = await transfer.upload({
+      path: "/workspaces/w/expenses/e1/attachments",
+      file: {
+        ref: unavailableReceiptRef("missing-1"),
+        name: "receipt.png",
+        contentType: "image/png",
+        size: 4,
+        sha256: "abc",
+      },
+    });
+    expect(rejected._tag).toBe("Err");
+    expect(seen).toEqual([]);
+
+    const progress: Array<number> = [];
+    nextUploadResponse = { status: 201, body: '{"id":"native-att"}', headers: {} };
+    const uploaded = await transfer.upload({
+      path: "/workspaces/w/expenses/e1/attachments",
+      file: {
+        ref: fileUriRef("file:///cache/receipt.png"),
+        name: "receipt.png",
+        contentType: "image/png",
+        size: 4,
+        sha256: "abc",
+      },
+      onProgress: (ratio) => {
+        progress.push(ratio);
+      },
+    });
+    expect(uploaded._tag).toBe("Ok");
+    expect(progress).toEqual([1]);
+    expect(seen[0]?.body).toBe("file:///cache/receipt.png");
+
+    nextUploadResponse = { status: 404, body: '{"_tag":"NotFound"}', headers: {} };
+    const failedUpload = await transfer.upload({
+      path: "/workspaces/w/expenses/e1/attachments",
+      file: {
+        ref: fileUriRef("file:///cache/receipt.png"),
+        name: "receipt.png",
+        contentType: "image/png",
+        size: 4,
+        sha256: "abc",
+      },
+    });
+    expect(failedUpload._tag).toBe("Err");
+  });
+
+  test("web open dispatches by SavedFileRef tag and rejects UnavailableReceipt", async () => {
+    const opened: Array<string> = [];
+    const hadWindow = "window" in globalThis;
+    const prevWindow = Reflect.get(globalThis, "window");
+    Reflect.set(globalThis, "window", {
+      open: (url: string) => {
+        opened.push(url);
+        return null;
+      },
+    });
+    const createUrlSpy = spyOn(URL, "createObjectURL").mockReturnValue(
+      "blob:https://kvitbit.test/created",
+    );
+    try {
+      const transfer = web.makeTransfer(targets());
+      expect(
+        (
+          await transfer.open({
+            ref: objectUrlRef("blob:https://kvitbit.test/existing"),
+            name: "a.pdf",
+            contentType: "application/pdf",
+            size: 4,
+          })
+        )._tag,
+      ).toBe("Ok");
+      expect(
+        (
+          await transfer.open({
+            ref: fileUriRef("https://kvitbit.test/doc.pdf"),
+            name: "b.pdf",
+            contentType: "application/pdf",
+            size: 4,
+          })
+        )._tag,
+      ).toBe("Ok");
+      expect(
+        (
+          await transfer.open({
+            ref: indexedDbBlobRef({ userId: "user", key: "receipt-1" }),
+            name: "c.png",
+            contentType: "image/png",
+            size: 4,
+          })
+        )._tag,
+      ).toBe("Ok");
+      expect(
+        (
+          await transfer.open({
+            ref: unavailableReceiptRef("gone"),
+            name: "d.png",
+            contentType: "image/png",
+            size: 4,
+          })
+        )._tag,
+      ).toBe("Err");
+      expect(opened).toEqual([
+        "blob:https://kvitbit.test/existing",
+        "https://kvitbit.test/doc.pdf",
+        "blob:https://kvitbit.test/created",
+      ]);
+    } finally {
+      createUrlSpy.mockRestore();
+      if (hadWindow) Reflect.set(globalThis, "window", prevWindow);
+      else Reflect.deleteProperty(globalThis, "window");
     }
   });
 });

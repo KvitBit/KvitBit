@@ -32,7 +32,7 @@ import {
   VatTreatment,
   type WorkspaceView,
 } from "@kvitbit/domain/contract";
-import { BUSINESS_TIME_ZONE } from "@kvitbit/ui-port/format";
+import { addDays, pragueDate } from "@kvitbit/domain/engines";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as DateTime from "effect/DateTime";
@@ -428,11 +428,7 @@ export const parseWorkspaceDefaults: {
 
 /** Current calendar date in Europe/Prague (`YYYY-MM-DD`). */
 export const todayIsoPrague = (now?: Date): IsoDate =>
-  (now === undefined ? DateTime.nowUnsafe() : DateTime.makeUnsafe(now)).pipe(
-    DateTime.setZoneNamedUnsafe(BUSINESS_TIME_ZONE),
-    DateTime.formatIsoDate,
-    IsoDate.make,
-  );
+  pragueDate(now === undefined ? DateTime.toEpochMillis(DateTime.nowUnsafe()) : now.getTime());
 
 /** Adds `days` calendar days to an ISO date (`YYYY-MM-DD`). */
 export const addDaysIso: {
@@ -441,9 +437,5 @@ export const addDaysIso: {
 } = Fn.dual(2, (iso: string, days: number): IsoDate => {
   const parsed = Schema.decodeOption(IsoDate)(iso);
   if (Option.isNone(parsed)) return todayIsoPrague();
-  return DateTime.makeUnsafe(`${parsed.value}T00:00:00Z`).pipe(
-    DateTime.add({ days }),
-    DateTime.formatIsoDateUtc,
-    IsoDate.make,
-  );
+  return addDays(parsed.value, days);
 });

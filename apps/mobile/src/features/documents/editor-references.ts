@@ -4,7 +4,8 @@ import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { useCallback, useMemo, useState } from "react";
-import { type ApiRunner, useApi, useScopedStoreRemote } from "../../runtime/api-runtime";
+import { useScopedStoreRemote } from "../../runtime/api-runtime";
+import { type ScopedEditorHandoff, useEditorHandoff } from "../shared/editor-handoff-context";
 import {
   type BankAccountOption,
   type ContactOption,
@@ -111,16 +112,12 @@ function useWorkspaceEditorQueries(workspaceId: WorkspaceId) {
   };
 }
 
-// The edit route must start from the validated revision even when storage is full.
-// Keep one pending replacement per signed-in API runner, outside route params.
-const replacements = new WeakMap<ApiRunner, { workspaceId: WorkspaceId; document: DocumentView }>();
-
 function useEditorSource(
   props: DocumentEditorProps,
   workspaceId: WorkspaceId,
   issueBase: DocumentView | null,
 ) {
-  const api = useApi();
+  const handoff = useEditorHandoff();
   const sourceDocId = props.mode === "edit" ? props.documentId : (props.duplicateId ?? null);
 
   const sourceDocRemote = useScopedStoreRemote({
@@ -128,8 +125,12 @@ function useEditorSource(
       () =>
         sourceDocId === null
           ? null
-          : getDocument(workspaceId, sourceDocId, props.mode === "edit" ? api : null),
-      [workspaceId, sourceDocId, props.mode, api],
+          : getDocument(
+              workspaceId,
+              sourceDocId,
+              props.mode === "edit" ? handoff.consumeValidatedEdit : null,
+            ),
+      [workspaceId, sourceDocId, props.mode, handoff.consumeValidatedEdit],
     ),
     workspaceId,
     collections: ["documents"],
@@ -166,7 +167,7 @@ function useEditorSource(
 
   return {
     stageValidatedEdit(document: DocumentView) {
-      replacements.set(api, { workspaceId, document });
+      handoff.stageValidatedEdit({ workspaceId, document });
     },
     sourceDocId,
     sourceDocRemote,
@@ -179,20 +180,18 @@ function useEditorSource(
   };
 }
 
-function getDocument(workspaceId: WorkspaceId, id: string, api: ApiRunner | null) {
-  const pending = api === null ? undefined : replacements.get(api);
+function getDocument(
+  workspaceId: WorkspaceId,
+  id: string,
+  consumeValidatedEdit: ScopedEditorHandoff["consumeValidatedEdit"] | null,
+) {
   // A cache event can arrive before workspace settings let the editor build its draft.
   // Keep the highest revision seen by this editor across successful refreshes.
   let latest: DocumentView | null = null;
   return Effect.fn("readEditorDocument")(function* (store: LocalStoreShape) {
-    if (
-      api !== null &&
-      pending?.workspaceId === workspaceId &&
-      pending.document.id === id &&
-      replacements.get(api) === pending
-    ) {
-      replacements.delete(api);
-      latest = pending.document;
+    const staged = consumeValidatedEdit?.(workspaceId, id) ?? null;
+    if (staged !== null) {
+      latest = staged;
       return latest;
     }
     return yield* store.get({ collection: "documents", workspaceId, id }).pipe(

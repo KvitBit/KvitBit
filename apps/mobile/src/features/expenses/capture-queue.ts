@@ -21,10 +21,14 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Str from "effect/String";
-import { unavailableRef } from "../../platform/capture/capture-keys";
 import { recordCaptureActivity } from "../../platform/capture/capture-session";
 import type { CaptureStorage } from "../../platform/capture/capture-storage-port";
-import type { SavedFile, TransferResult, UploadRequest } from "../../platform/transfer";
+import type {
+  SavedFile,
+  SavedFileRef,
+  TransferResult,
+  UploadRequest,
+} from "../../platform/transfer";
 import { fromMobilePromise, requestKeyReplayWindowOpen } from "../../runtime/request-intent";
 import { canWriteWorkspace } from "../dashboard/model";
 import { runFeatureEffect, runFeatureSync } from "../ui-effect";
@@ -81,8 +85,8 @@ interface QueueOptions {
     key: string,
     name: string,
     bytes: Uint8Array<ArrayBuffer>,
-  ) => Promise<string>;
-  readonly removeBytes: (ref: string) => Promise<void>;
+  ) => Promise<SavedFileRef>;
+  readonly removeBytes: (ref: SavedFileRef) => Promise<void>;
   readonly read?: typeof readReceipt;
   readonly key?: () => Promise<string>;
   readonly now?: () => number;
@@ -186,7 +190,7 @@ const saveJobs = Effect.fn("CaptureQueue.saveJobs")(function* (
 
 // Row storage collects unreferenced files itself, so a failed delete after the reference is gone
 // only leaves garbage. Legacy storage has no collector and reports the failure.
-const releaseFiles = (queue: Queue, refs: readonly string[]) => {
+const releaseFiles = (queue: Queue, refs: readonly SavedFileRef[]) => {
   const { removeBytes } = queue;
   const released = Effect.forEach(refs, (ref) => fromMobilePromise(() => removeBytes(ref)), {
     concurrency: "unbounded",
@@ -359,7 +363,7 @@ const matchesStoredReceipt = Effect.fn("CaptureQueue.matchesStoredReceipt")(func
   read: typeof readReceipt,
   receipt: CaptureFile,
 ) {
-  if (receipt.file.ref === unavailableRef(receipt.key)) return false;
+  if (receipt.file.ref._tag === "UnavailableReceipt") return false;
   const result = yield* Effect.result(fromMobilePromise(() => read(receipt.file)));
   if (Result.isFailure(result))
     return Schema.is(InvalidReceipt)(result.failure.cause) ? false : null;

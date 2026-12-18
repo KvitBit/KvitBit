@@ -10,9 +10,9 @@ import {
   type TemplateView,
   VatTreatment,
 } from "@kvitbit/domain/contract";
+import { Schedules } from "@kvitbit/domain/engines";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
-import * as DateTime from "effect/DateTime";
 import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
 import * as Rec from "effect/Record";
@@ -202,39 +202,13 @@ export const cadenceParts = (
   return { unit: "months", count: every.months };
 };
 
-const pad2 = (n: number): string => Str.padStart(2, "0")(String(n));
-
-const daysInMonth = (year: number, month1: number): number =>
-  DateTime.makeUnsafe({ year, month: month1, day: 1 }).pipe(
-    DateTime.endOf("month"),
-    DateTime.toPartsUtc,
-  ).day;
-
-const firstIsoDay = DateTime.toEpochMillis(DateTime.makeUnsafe("0000-01-01T00:00:00Z"));
-const lastIsoDay = DateTime.toEpochMillis(DateTime.makeUnsafe("9999-12-31T00:00:00Z"));
-const weekMs = 7 * 24 * 60 * 60 * 1000;
-
 /** Computes an occurrence within the date format, clamping the day at month end. */
 export const occurrenceAt: {
   (every: ScheduleEvery, k: number): (startOn: IsoDate) => IsoDate | null;
   (startOn: IsoDate, every: ScheduleEvery, k: number): IsoDate | null;
-} = Fn.dual(3, (startOn: IsoDate, every: ScheduleEvery, k: number): IsoDate | null => {
-  const start = DateTime.makeUnsafe(`${startOn}T00:00:00Z`);
-  if ("weeks" in every) {
-    const next = DateTime.toEpochMillis(start) + k * every.weeks * weekMs;
-    if (!Number.isFinite(next) || next < firstIsoDay || next > lastIsoDay) return null;
-    return IsoDate.make(DateTime.formatIsoDateUtc(DateTime.makeUnsafe(next)));
-  }
-  const { year, month, day } = DateTime.toPartsUtc(start);
-  const addMonths = "years" in every ? k * every.years * 12 : k * every.months;
-  const totalMonths = year * 12 + (month - 1) + addMonths;
-  const nextYear = Math.floor(totalMonths / 12);
-  if (!Number.isInteger(nextYear) || nextYear < 0 || nextYear > 9999) return null;
-  const nextMonth = (totalMonths % 12) + 1;
-  const nextDay = Math.min(day, daysInMonth(nextYear, nextMonth));
-  const yearPart = Str.padStart(4, "0")(String(nextYear));
-  return IsoDate.make(`${yearPart}-${pad2(nextMonth)}-${pad2(nextDay)}`);
-});
+} = Fn.dual(3, (startOn: IsoDate, every: ScheduleEvery, k: number): IsoDate | null =>
+  Schedules.occurrenceWithinRange({ startOn, every }, k),
+);
 
 /** Previews up to `count` occurrences starting at `startOn` (stopping after `endOn`). */
 export const previewOccurrences = ({

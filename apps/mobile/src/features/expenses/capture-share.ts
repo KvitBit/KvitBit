@@ -1,6 +1,7 @@
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import type { IncomingSharedFile } from "../../platform/capture/share-intent";
+import { fileUriRef } from "../../platform/transfer";
 import { fromMobilePromise } from "../../runtime/request-intent";
 import { runFeatureEffect } from "../ui-effect";
 import type { CaptureAccess, makeCaptureQueue } from "./capture-queue";
@@ -18,7 +19,7 @@ export const importSharedReceipts = Effect.fn("CaptureShare.import")(
     const files = yield* fromMobilePromise(() => inbox.list());
     if (!access.canWrite() || files.length === 0) return null;
     const sources = Arr.map(files, (file) => ({
-      ref: file.uri,
+      ref: fileUriRef(file.uri),
       source: file.uri,
       name: file.filename,
       contentType: file.mimeType,

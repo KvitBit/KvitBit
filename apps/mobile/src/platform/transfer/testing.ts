@@ -5,7 +5,7 @@
 import { mock } from "bun:test";
 import * as Effect from "effect/Effect";
 import { runMobileEffect } from "../../runtime/request-intent";
-import type { SavedFile, TransferResult } from "./http";
+import { fileUriRef, type SavedFile, type TransferResult } from "./http";
 import type { DownloadRequest, Transfer, UploadRequest } from "./port";
 
 export interface FakeTransfer extends Transfer {
@@ -45,7 +45,7 @@ export const fakeTransfer = (
             replies.download?.(req) ?? {
               _tag: "Ok",
               value: {
-                ref: `file:///cache/${req.filename}`,
+                ref: fileUriRef(`file:///cache/${req.filename}`),
                 name: req.filename,
                 contentType: req.contentType ?? "application/octet-stream",
                 size: 1,

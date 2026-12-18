@@ -9,6 +9,7 @@ import {
   type WorkspaceSlug,
   type WorkspaceView,
 } from "@kvitbit/domain/contract";
+import { pragueDate } from "@kvitbit/domain/engines";
 import { SettingsSection } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as DateTime from "effect/DateTime";
@@ -214,10 +215,6 @@ export const parseSettingsSection = (segment: string | undefined): SettingsSecti
 export const sectionTitleKey = (section: SettingsSection): `settings.nav.${SettingsSection}` =>
   `settings.nav.${section}`;
 
-/** Today's calendar date in YYYY-MM-DD (local). */
-export const todayIsoDate = (now: Date = DateTime.toDateUtc(DateTime.nowUnsafe())): string => {
-  const y = now.getFullYear();
-  const m = Str.padStart(2, "0")(String(now.getMonth() + 1));
-  const d = Str.padStart(2, "0")(String(now.getDate()));
-  return `${y}-${m}-${d}`;
-};
+/** Today's calendar date in Europe/Prague (`YYYY-MM-DD`). */
+export const todayIsoDate = (now: Date = DateTime.toDateUtc(DateTime.nowUnsafe())): string =>
+  pragueDate(now.getTime());

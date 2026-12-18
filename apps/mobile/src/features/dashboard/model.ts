@@ -8,8 +8,13 @@ import {
   IsoDate,
   type WorkspaceSummary,
 } from "@kvitbit/domain/contract";
+import {
+  daysInMonth,
+  formatIsoDate,
+  pragueDate as pragueDateFromMillis,
+} from "@kvitbit/domain/engines";
 import { type Remote, Remote as RemoteOps } from "@kvitbit/ui-port/api";
-import { BUSINESS_TIME_ZONE, parseIsoDate } from "@kvitbit/ui-port/format";
+import { parseIsoDate } from "@kvitbit/ui-port/format";
 import { Period } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
@@ -69,27 +74,10 @@ export const projectRemote: {
 const pad2 = (n: number): string => Str.padStart(2, "0")(String(n));
 
 const isoOf = (year: number, month: number, day: number): IsoDate =>
-  IsoDate.make(`${Str.padStart(4, "0")(String(year))}-${pad2(month)}-${pad2(day)}`);
-
-const lastDayOfMonth = (year: number, month: number): number =>
-  DateTime.makeUnsafe({ year, month, day: 1 }).pipe(DateTime.endOf("month"), DateTime.toPartsUtc)
-    .day;
+  formatIsoDate({ year, month, day });
 
 /** The calendar date in Europe/Prague (`YYYY-MM-DD`) of an instant. */
-export const pragueDate = (at: Date): IsoDate => {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: BUSINESS_TIME_ZONE,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(at);
-  const year =
-    Option.getOrUndefined(Arr.findFirst(parts, (p) => p.type === "year"))?.value ?? "2026";
-  const month =
-    Option.getOrUndefined(Arr.findFirst(parts, (p) => p.type === "month"))?.value ?? "01";
-  const day = Option.getOrUndefined(Arr.findFirst(parts, (p) => p.type === "day"))?.value ?? "01";
-  return IsoDate.make(`${year}-${month}-${day}`);
-};
+export const pragueDate = (at: Date): IsoDate => pragueDateFromMillis(at.getTime());
 
 /** Current calendar date in Europe/Prague (`YYYY-MM-DD`). */
 export const pragueToday = (now: Date = DateTime.toDateUtc(DateTime.nowUnsafe())): IsoDate =>
@@ -106,7 +94,7 @@ export const periodRange: {
     case "this_month":
       return {
         from: isoOf(year, month, 1),
-        to: isoOf(year, month, lastDayOfMonth(year, month)),
+        to: isoOf(year, month, daysInMonth(year, month)),
         reportPeriod: Period.make(`${year}-${pad2(month)}`),
       };
     case "last_month": {
@@ -114,7 +102,7 @@ export const periodRange: {
       const prevMonth = month === 1 ? 12 : month - 1;
       return {
         from: isoOf(prevYear, prevMonth, 1),
-        to: isoOf(prevYear, prevMonth, lastDayOfMonth(prevYear, prevMonth)),
+        to: isoOf(prevYear, prevMonth, daysInMonth(prevYear, prevMonth)),
         reportPeriod: Period.make(`${prevYear}-${pad2(prevMonth)}`),
       };
     }
@@ -124,7 +112,7 @@ export const periodRange: {
       const endMonth = startMonth + 2;
       return {
         from: isoOf(year, startMonth, 1),
-        to: isoOf(year, endMonth, lastDayOfMonth(year, endMonth)),
+        to: isoOf(year, endMonth, daysInMonth(year, endMonth)),
         reportPeriod: Period.make(`${year}-Q${quarter}`),
       };
     }

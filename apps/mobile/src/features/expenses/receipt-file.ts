@@ -4,7 +4,7 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { CryptoDigestAlgorithm, digest } from "expo-crypto";
 import { readReceiptBytes } from "../../platform/capture/receipt-files";
-import type { LocalFile, SavedFile } from "../../platform/transfer";
+import type { LocalFile, SavedFile, SavedFileRef } from "../../platform/transfer";
 import { fromMobilePromise } from "../../runtime/request-intent";
 import { runFeatureEffect } from "../ui-effect";
 import { ATTACHMENT_MAX_BYTES, validateAttachmentFile } from "./model";
@@ -24,7 +24,7 @@ export const readReceipt = Effect.fn("readReceipt")(
   function* (
     file: SavedFile,
     readBytes: (
-      ref: string,
+      ref: SavedFileRef,
       limit: number,
     ) => Promise<Uint8Array<ArrayBuffer> | null> = readReceiptBytes,
   ) {

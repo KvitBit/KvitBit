@@ -8,6 +8,7 @@ import {
   TemplateInput,
   type WorkspaceSummary,
 } from "@kvitbit/domain/contract";
+import { resolveBilling } from "@kvitbit/domain/engines";
 import {
   type ApiResult,
   err,
@@ -180,19 +181,33 @@ const resolveSeed = Effect.fn("TemplateImport.resolveSeed")(function* (
   if (series._tag === "Err") return series;
   const contactDefaults = contact.value.value.defaults;
   const defaults = parseWorkspaceDefaults(workspaceView.value, workspace.taxRegime);
-  const resolvedSeries =
-    source.series ??
-    contactDefaults.preferredSeriesByKind?.[source.kind] ??
-    Option.getOrUndefined(
-      Arr.findFirst(series.value, (row) => row.kind === source.kind && row.isDefault),
-    )?.id;
+  const workspaceDefaultSeries = Option.getOrUndefined(
+    Arr.findFirst(series.value, (row) => row.kind === source.kind && row.isDefault),
+  )?.id;
+  const billing = resolveBilling({
+    kind: source.kind,
+    document: {
+      series: source.series,
+      language: source.language,
+      note: source.note,
+    },
+    contact: contactDefaults,
+    workspace: {
+      language: defaults.language,
+      defaultNote: defaults.note,
+      seriesByKind:
+        workspaceDefaultSeries !== undefined
+          ? { [source.kind]: workspaceDefaultSeries }
+          : undefined,
+    },
+  });
   const seed: Types.Mutable<TemplateSeed> = {
     contact: source.contact,
-    language: source.language ?? contactDefaults.language ?? defaults.language,
+    language: billing.language.value,
     pricesIncludeVat: source.pricesIncludeVat ?? false,
-    note: source.note ?? contactDefaults.defaultNote ?? defaults.note ?? "",
+    note: billing.note.value,
   };
-  if (resolvedSeries !== undefined) seed.series = resolvedSeries;
+  if (billing.series.value !== null) seed.series = billing.series.value;
   if (source.bankAccount !== undefined) seed.bankAccount = source.bankAccount;
   if (source.variableSymbol !== undefined) seed.variableSymbol = source.variableSymbol;
   if (source.orderNumber !== undefined) seed.orderNumber = source.orderNumber;

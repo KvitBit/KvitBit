@@ -7,7 +7,7 @@ import { makeCaptureQueue } from "../../features/expenses/capture-queue";
 import { initialize, transaction } from "../../local/sqlite-store";
 import { database } from "../../testing/sqlite";
 import { makeSqliteLocks } from "../sqlite-lock-factory";
-import { done } from "../transfer/http";
+import { done, fileUriRef, type SavedFileRef } from "../transfer/http";
 import { lost, newest, prefix, unavailableRef } from "./capture-keys";
 import { captureRows, valueAt } from "./capture-rows";
 import {
@@ -26,7 +26,13 @@ const scope = {
 };
 const receipt = (key: string, contentType = "image/jpeg") => ({
   key,
-  file: { ref: "member/" + key, name: key, contentType, size: 8, sha256: "hash-" + key },
+  file: {
+    ref: fileUriRef("member/" + key),
+    name: key,
+    contentType,
+    size: 8,
+    sha256: "hash-" + key,
+  },
   sources: [],
 });
 const pdf: CaptureJob = {
@@ -46,8 +52,8 @@ const photos: CaptureJob = {
   expenseId: ExpenseId.make("01937c7a-0000-7000-8000-000000000002"),
   files: [{ ...receipt("one"), result: { kind: "uploaded" } }, receipt("two")],
 };
-const valid = (owner: string, key: string, ref: string) =>
-  Promise.resolve(ref === owner + "/" + key);
+const valid = (owner: string, key: string, ref: SavedFileRef) =>
+  Promise.resolve(ref._tag === "FileUri" && ref.uri === owner + "/" + key);
 const slot = prefix + Effect.runSync(encodeCaptureJournal([scope.principalId, scope.workspaceId]));
 let held = false;
 const locks = makeSqliteLocks({
@@ -230,7 +236,7 @@ test("SQLite replay isolates historical unowned paths and resumes valid siblings
       const expense = ExpenseId.make("01937c7a-0000-7000-8000-000000000002");
       const old = (key: string, path: string) => ({
         ...receipt(key),
-        file: { ...receipt(key).file, ref: `file:///files/expense-capture/${path}` },
+        file: { ...receipt(key).file, ref: fileUriRef(`file:///files/expense-capture/${path}`) },
       });
       const mixed = {
         ...photos,
@@ -250,7 +256,7 @@ test("SQLite replay isolates historical unowned paths and resumes valid siblings
         saveBytes: () => Promise.reject(new Error("Unexpected write")),
         removeBytes: () => Promise.resolve(),
         read: (file) => {
-          read.push(file.ref);
+          read.push(file.ref._tag === "FileUri" ? file.ref.uri : file.ref._tag);
           return Promise.resolve({
             file: { ...file, sha256: `hash-${file.name}` },
             bytes: new Uint8Array(8),
@@ -263,7 +269,7 @@ test("SQLite replay isolates historical unowned paths and resumes valid siblings
           yield* openCapture(sql, options(values, new Set()));
           yield* Effect.promise(() => onCaptureSessionActivate({ userId: "member" }));
           const jobs = yield* Effect.promise(() => queue.load(scope));
-          expect(jobs[1]?.files[2]?.file.ref).toBe(unavailableRef("three"));
+          expect(jobs[1]?.files[2]?.file.ref).toEqual(unavailableRef("three"));
           yield* Effect.promise(() =>
             queue.drain(
               { scope, canWrite: () => true },
@@ -273,7 +279,7 @@ test("SQLite replay isolates historical unowned paths and resumes valid siblings
                   return Promise.resolve(done(expense));
                 },
                 upload: ({ file }) => {
-                  sent.push(file.ref);
+                  sent.push(file.ref._tag === "FileUri" ? file.ref.uri : file.ref._tag);
                   return Promise.resolve(done({}));
                 },
               },

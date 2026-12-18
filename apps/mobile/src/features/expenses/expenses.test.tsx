@@ -16,6 +16,7 @@ import * as Rec from "effect/Record";
 import * as Str from "effect/String";
 import * as Network from "expo-network";
 import { act, type ReactElement } from "react";
+import { fileUriRef } from "../../platform/transfer";
 import {
   fakeTransfer,
   useFakeTransfer as installFakeTransfer,
@@ -1049,7 +1050,7 @@ describe("expenses screens and API/transfer integration", () => {
     const up = await transfer.upload({
       path: `/workspaces/${WS_ID}/expenses/${EXP_2}/attachments`,
       file: {
-        ref: "file:///tmp/receipt.jpg",
+        ref: fileUriRef("file:///tmp/receipt.jpg"),
         name: "receipt.jpg",
         contentType: "image/jpeg",
         size: 4096,
@@ -1087,7 +1088,7 @@ describe("expenses screens and API/transfer integration", () => {
     const failedUp = await failTransfer.upload({
       path: `/workspaces/${WS_ID}/expenses/${EXP_2}/attachments`,
       file: {
-        ref: "file:///tmp/receipt.jpg",
+        ref: fileUriRef("file:///tmp/receipt.jpg"),
         name: "receipt.jpg",
         contentType: "image/jpeg",
         size: 100,

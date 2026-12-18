@@ -272,6 +272,10 @@ describe("numbering-preview", () => {
     ]);
     expect(previewSeriesNumbers("YYYY-MM", 1, fixedDate)).toBeNull();
     expect(previewSeriesNumbers("YYYY-NNNN", 0, fixedDate)).toBeNull();
+    // Domain Numbering grammar: rejects MM without a year token and preserves literal words.
+    expect(hasCounterToken("MM-NNNN")).toBe(false);
+    expect(previewSeriesNumbers("MM-NNNN", 1, fixedDate)).toBeNull();
+    expect(formatSeriesNumber("MONTH-YYYY-NNN", 4, fixedDate)).toBe("MONTH-2026-004");
   });
 });
 

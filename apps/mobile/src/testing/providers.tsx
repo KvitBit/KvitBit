@@ -1,5 +1,6 @@
 import type { Locale } from "@kvitbit/ui-port/i18n";
 import type { ReactNode } from "react";
+import { EditorHandoffProvider } from "../features/shared/editor-handoff";
 import { I18nProvider } from "../i18n/i18n-provider";
 import { useSession } from "../session/session-provider";
 import { ThemeProvider } from "../theme/theme-provider";
@@ -23,7 +24,7 @@ export function TestProviders(props: {
     <I18nProvider initialLocale={props.locale ?? "en"}>
       <ThemeProvider>
         <OverlayContextProvider value={props.overlay ?? recordedOverlay()}>
-          {props.children}
+          <EditorHandoffProvider>{props.children}</EditorHandoffProvider>
         </OverlayContextProvider>
       </ThemeProvider>
     </I18nProvider>

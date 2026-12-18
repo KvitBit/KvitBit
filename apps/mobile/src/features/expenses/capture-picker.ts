@@ -6,7 +6,7 @@ import * as Str from "effect/String";
 import * as DocumentPicker from "expo-document-picker";
 import * as ImagePicker from "expo-image-picker";
 import { Platform } from "react-native";
-import type { LocalFile } from "../../platform/transfer";
+import { fileUriRef, type LocalFile, objectUrlRef } from "../../platform/transfer";
 import { fromMobilePromise } from "../../runtime/request-intent";
 import { runFeatureEffect } from "../ui-effect";
 import { takeInAppPhoto } from "./in-app-camera";
@@ -54,7 +54,8 @@ const assetToLocalFile = Effect.fn("CapturePicker.readAsset")(
     const name = asset.fileName ?? asset.name ?? fallbackName;
     const contentType = assetMimeType(asset, name, fallbackMime);
     const size = asset.fileSize ?? asset.size ?? 0;
-    const source = { ref: asset.uri, name, contentType, size };
+    const ref = Platform.OS === "web" ? objectUrlRef(asset.uri) : fileUriRef(asset.uri);
+    const source = { ref, name, contentType, size };
     // Leave rejected metadata for the caller to present alongside any accepted files.
     if (validateAttachmentFile(source) !== null) {
       return Effect.succeed({ ...source, sha256: "" });

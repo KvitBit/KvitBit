@@ -15,6 +15,7 @@ import { Animated, Platform, StyleSheet } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { NotificationsProvider } from "../src/features/notifications/notifications-provider";
 import { SystemNoticeFrame } from "../src/features/notifications/system-notice-bar";
+import { EditorHandoffProvider } from "../src/features/shared/editor-handoff";
 import { forkFeatureEffect } from "../src/features/ui-effect";
 import { I18nProvider } from "../src/i18n/i18n-provider";
 import {
@@ -156,26 +157,28 @@ function AppRoutes({
   return (
     <NavigationThemeProvider value={navTheme}>
       <ApiProvider token={token}>
-        <NotificationsProvider>
-          <OverlayProvider>
-            <StatusBar style={native.dark ? "light" : "dark"} />
-            <SystemNoticeFrame>
-              <Stack
-                screenOptions={{
-                  headerShown: false,
-                  contentStyle: { backgroundColor: native.colors.surface },
-                }}
+        <EditorHandoffProvider>
+          <NotificationsProvider>
+            <OverlayProvider>
+              <StatusBar style={native.dark ? "light" : "dark"} />
+              <SystemNoticeFrame>
+                <Stack
+                  screenOptions={{
+                    headerShown: false,
+                    contentStyle: { backgroundColor: native.colors.surface },
+                  }}
+                />
+              </SystemNoticeFrame>
+              <UpdateBannerView
+                prompt={appUpdate.prompt}
+                activity={appUpdate.activity}
+                onAccept={appUpdate.accept}
+                onDismiss={appUpdate.dismiss}
+                onFallback={appUpdate.fallback}
               />
-            </SystemNoticeFrame>
-            <UpdateBannerView
-              prompt={appUpdate.prompt}
-              activity={appUpdate.activity}
-              onAccept={appUpdate.accept}
-              onDismiss={appUpdate.dismiss}
-              onFallback={appUpdate.fallback}
-            />
-          </OverlayProvider>
-        </NotificationsProvider>
+            </OverlayProvider>
+          </NotificationsProvider>
+        </EditorHandoffProvider>
       </ApiProvider>
     </NavigationThemeProvider>
   );

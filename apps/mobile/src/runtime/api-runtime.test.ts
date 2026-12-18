@@ -6,8 +6,8 @@ import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
 import * as Network from "expo-network";
 import { NativeModules } from "react-native";
-import { JS_API_VERSION } from "../updates/app-version";
 import { credentialsFor, makeApiRunner, makeSessionApiRunner } from "./api-client-runtime";
+import { JS_API_VERSION } from "./app-version";
 
 test("disposing a session runtime resolves an in-flight call as cancelled", async () => {
   const runtime = makeApiRunner("https://kvitbit.test", credentialsFor(null), () => "en");

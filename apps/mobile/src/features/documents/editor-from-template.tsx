@@ -106,7 +106,7 @@ function useTemplateImport(templateId: TemplateId) {
   const writable = canWriteWorkspace(workspace);
   const [prefill, setPrefill] = useState<TemplateInput | null>(null);
   const [failure, setFailure] = useState<UiError | null>(null);
-  const [importSignal, reloadImport] = useReloadSignal();
+  const [forkImport, reloadImport] = useReloadSignal();
   const retry = () => {
     setFailure(null);
     reloadImport();
@@ -121,25 +121,26 @@ function useTemplateImport(templateId: TemplateId) {
   });
 
   useEffect(() => {
-    if (prefill !== null || !writable || requestOwner === null || importSignal.aborted) return;
-    let active = true;
-    runFeatureEffect(importTemplate(requestOwner, workspace, templateId, api)).then((result) => {
-      if (!active || importSignal.aborted) return;
-      if (result._tag === "Err") {
-        setFailure(result.error);
-      } else if ("prefill" in result.value) {
-        setPrefill(result.value.prefill);
-      } else {
-        navigate(
-          { _tag: "DocumentEdit", ws: workspace.slug, id: result.value.id },
-          { replace: true },
-        );
-      }
-    });
-    return () => {
-      active = false;
-    };
-  }, [api, importSignal, prefill, requestOwner, templateId, workspace, writable]);
+    if (prefill !== null || !writable || requestOwner === null) return;
+    return forkImport(
+      importTemplate(requestOwner, workspace, templateId, api).pipe(
+        Effect.tap((result) =>
+          Effect.sync(() => {
+            if (result._tag === "Err") {
+              setFailure(result.error);
+            } else if ("prefill" in result.value) {
+              setPrefill(result.value.prefill);
+            } else {
+              navigate(
+                { _tag: "DocumentEdit", ws: workspace.slug, id: result.value.id },
+                { replace: true },
+              );
+            }
+          }),
+        ),
+      ),
+    );
+  }, [api, forkImport, prefill, requestOwner, templateId, workspace, writable]);
 
   return { writable, prefill, failure, restarting, startNewImport, retry };
 }

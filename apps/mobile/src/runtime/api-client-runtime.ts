@@ -22,8 +22,8 @@ import * as Stream from "effect/Stream";
 import { makeMobileLocalLayer, SiteOrigin } from "../local";
 import { ClockLive } from "../local/clock";
 import { LocalRemoteLive, withIfNoneMatch } from "../local/remote";
-import { mobileApiFetch } from "../updates/app-version";
 import type { ApiRunner } from "./api-context";
+import { mobileApiFetch } from "./app-version";
 
 export const credentialsFor = (token: string | null): Credentials =>
   token === null ? sessionCookie : bearer(token);

@@ -9,7 +9,7 @@ import { LocalEngine, type LocalSession, type LocalStore } from "@kvitbit/ui-por
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import type * as HttpClient from "effect/http/HttpClient";
 import * as Layer from "effect/Layer";
-import { mobileApiFetch } from "../updates/app-version";
+import { mobileApiFetch } from "../runtime/app-version";
 
 import { ClockLive } from "./clock";
 import * as Coordination from "./coordination";

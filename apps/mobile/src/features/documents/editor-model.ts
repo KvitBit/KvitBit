@@ -24,6 +24,7 @@ import {
   type TaxRegime,
   type VatTreatment,
 } from "@kvitbit/domain/contract";
+import { resolveBilling } from "@kvitbit/domain/engines";
 import { parseIsoDate } from "@kvitbit/ui-port/format";
 import {
   calculate,
@@ -196,26 +197,34 @@ export const draftForNew = (params: {
 }): EditorDraft => {
   const today = params.today ?? todayIsoPrague();
   const ws = params.workspaceDefaults;
-  const cd = params.contact?.defaults;
-  const currency = cd?.currency ?? ws.currency;
-  const dueDays = cd?.dueDays ?? ws.dueDays;
-  const preferredSeries =
-    cd?.preferredSeriesByKind?.[params.kind] ?? ws.preferredSeriesByKind[params.kind];
+  const billing = resolveBilling({
+    kind: params.kind,
+    contact: params.contact?.defaults,
+    workspace: {
+      currency: ws.currency,
+      language: ws.language,
+      dueDays: ws.dueDays,
+      paymentMethod: ws.paymentMethod,
+      seriesByKind: ws.preferredSeriesByKind,
+      defaultNote: ws.note,
+    },
+  });
+  const currency = billing.currency.value;
   return {
     kind: params.kind,
     contactId: params.contact?.id ?? null,
     currency,
     issuedOn: today,
     taxableSupplyOn: today,
-    dueOn: addDaysIso(today, dueDays),
-    language: cd?.language ?? ws.language,
-    seriesId: defaultSeriesId(params.seriesList, params.kind, preferredSeries),
+    dueOn: addDaysIso(today, billing.dueDays.value),
+    language: billing.language.value,
+    seriesId: defaultSeriesId(params.seriesList, params.kind, billing.series.value ?? undefined),
     bankAccountId: defaultBankAccountId(params.bankAccounts, currency),
-    paymentMethod: cd?.paymentMethod ?? ws.paymentMethod,
+    paymentMethod: billing.paymentMethod.value,
     pricesIncludeVat: false,
     variableSymbol: "",
     orderNumber: "",
-    note: cd?.defaultNote ?? ws.note ?? "",
+    note: billing.note.value,
     fxMode: "cnb",
     manualFxRate: "",
     manualFxQuantity: "1",
@@ -428,10 +437,16 @@ export const applyContactDefaults: {
     seriesList: ReadonlyArray<NumberingSeriesView>,
   ): EditorDraft => {
     const cd = contact.defaults;
-    const currency = cd.currency ?? workspaceDefaults.currency;
-    const dueDays = cd.dueDays ?? workspaceDefaults.dueDays;
-    const preferredSeries =
-      cd.preferredSeriesByKind?.[draft.kind] ?? workspaceDefaults.preferredSeriesByKind[draft.kind];
+    const billing = resolveBilling({
+      kind: draft.kind,
+      contact: cd,
+      workspace: {
+        currency: workspaceDefaults.currency,
+        dueDays: workspaceDefaults.dueDays,
+        seriesByKind: workspaceDefaults.preferredSeriesByKind,
+      },
+    });
+    const currency = billing.currency.value;
     return {
       ...draft,
       contactId: contact.id,
@@ -440,10 +455,12 @@ export const applyContactDefaults: {
       paymentMethod: cd.paymentMethod ?? draft.paymentMethod,
       dueOn:
         parseIsoDate(draft.issuedOn) !== undefined
-          ? addDaysIso(draft.issuedOn, dueDays)
+          ? addDaysIso(draft.issuedOn, billing.dueDays.value)
           : draft.dueOn,
       bankAccountId: defaultBankAccountId(bankAccounts, currency),
-      seriesId: defaultSeriesId(seriesList, draft.kind, preferredSeries) ?? draft.seriesId,
+      seriesId:
+        defaultSeriesId(seriesList, draft.kind, billing.series.value ?? undefined) ??
+        draft.seriesId,
       note: draft.note === "" && cd.defaultNote !== undefined ? cd.defaultNote : draft.note,
     };
   },

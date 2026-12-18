@@ -17,6 +17,7 @@ import {
   encodeCaptureRow,
 } from "../../features/expenses/capture-journal";
 import { statement } from "../../local/sqlite-store";
+import type { SavedFileRef } from "../transfer/http";
 import { lost, newest, prefix, unavailableRef } from "./capture-keys";
 
 type Database = SqlClient.SqlClient;
@@ -41,7 +42,7 @@ export const parseSlot = Effect.fn("Capture.parseSlot")(function* (slot: string)
     : { principalId: parts[1], workspaceId: parts[2], rejected: true };
 });
 
-type Validate = (owner: string, key: string, ref: string) => Promise<boolean>;
+type Validate = (owner: string, key: string, ref: SavedFileRef) => Promise<boolean>;
 const validateJob = Effect.fn("Capture.validate")(function* (
   scope: Owner,
   job: CaptureJob,
@@ -65,7 +66,10 @@ const validateJob = Effect.fn("Capture.validate")(function* (
   for (const entry of job.files) {
     if (entry.result !== undefined && (job.submission === undefined || job.expenseId === null))
       return yield* invalidCapture();
-    if (entry.file.ref === unavailableRef(entry.key)) continue;
+    if (entry.file.ref._tag === "UnavailableReceipt") {
+      if (entry.file.ref.key !== entry.key) return yield* invalidCapture();
+      continue;
+    }
     const owned = yield* Effect.tryPromise({
       try: () => valid(scope.principalId, entry.key, entry.file.ref),
       catch: invalidCapture,
@@ -133,10 +137,12 @@ const update = Effect.fn("Capture.update")(function* (
   const seq = rows[0]?.["seq"];
   if (!Schema.is(Schema.Int)(seq)) return yield* invalidCapture();
   yield* statement(sql`DELETE FROM capture_file WHERE job=${seq}`);
-  for (const file of job.files)
+  for (const file of job.files) {
+    if (file.file.ref._tag !== "FileUri") continue;
     yield* statement(
-      sql`INSERT INTO capture_file(job,id,ref) VALUES(${seq},${file.key},${file.file.ref})`,
+      sql`INSERT INTO capture_file(job,id,ref) VALUES(${seq},${file.key},${file.file.ref.uri})`,
     );
+  }
 });
 
 export const valueAt = Effect.fn("Capture.valueAt")(function* (sql: Database, slot: string) {

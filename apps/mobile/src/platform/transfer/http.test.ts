@@ -4,14 +4,23 @@ import { Invalid, NotFound } from "@kvitbit/domain/contract";
 import { dispositionFileName } from "@kvitbit/ui-port";
 import { describeError } from "@kvitbit/ui-port/api";
 import { bearer, sessionCookie } from "@kvitbit/ui-port/api/transport";
+import * as Effect from "effect/Effect";
 import * as Redacted from "effect/Redacted";
+import * as Schema from "effect/Schema";
 import {
   apiUrl,
   authHeaders,
   downloadedFile,
   errorFromResponse,
+  fileUriRef,
+  idbBlobStoreKey,
+  indexedDbBlobRef,
+  objectUrlRef,
+  PersistedSavedFileRef,
   parseJson,
   safeFileName,
+  savedFileDisplayUri,
+  unavailableReceiptRef,
 } from "./http";
 
 describe("transfer http helpers", () => {
@@ -91,21 +100,56 @@ describe("transfer http helpers", () => {
 
   test("downloadedFile falls back to the request's name and media type", () => {
     const request = { filename: "f.zip", contentType: "application/zip" };
-    expect(
-      downloadedFile({ ref: "r", size: 2, request, disposition: null, contentType: "" }),
-    ).toEqual({ ref: "r", name: "f.zip", contentType: "application/zip", size: 2 });
+    const ref = fileUriRef("file:///cache/r");
+    expect(downloadedFile({ ref, size: 2, request, disposition: null, contentType: "" })).toEqual({
+      ref,
+      name: "f.zip",
+      contentType: "application/zip",
+      size: 2,
+    });
     expect(
       downloadedFile({
-        ref: "r",
+        ref,
         size: 2,
         request: { filename: "f.bin" },
         disposition: 'attachment; filename="x.csv"',
         contentType: null,
       }),
-    ).toEqual({ ref: "r", name: "x.csv", contentType: "application/octet-stream", size: 2 });
+    ).toEqual({ ref, name: "x.csv", contentType: "application/octet-stream", size: 2 });
     expect(
-      downloadedFile({ ref: "r", size: 2, request, disposition: null, contentType: "text/csv" })
+      downloadedFile({ ref, size: 2, request, disposition: null, contentType: "text/csv" })
         .contentType,
     ).toBe("text/csv");
+  });
+
+  test("SavedFileRef decodes legacy strings, formats display URIs, and encodes canonically", () => {
+    const decode = (input: typeof PersistedSavedFileRef.Encoded) =>
+      Effect.runSync(Schema.decodeEffect(PersistedSavedFileRef)(input));
+    const encode = (input: typeof PersistedSavedFileRef.Type) =>
+      Effect.runSync(Schema.encodeEffect(PersistedSavedFileRef)(input));
+
+    expect(decode("file:///cache/a.pdf")).toEqual(fileUriRef("file:///cache/a.pdf"));
+    expect(decode("blob:https://kvitbit.test/123")).toEqual(
+      objectUrlRef("blob:https://kvitbit.test/123"),
+    );
+    expect(decode("data:image/png;base64,AA==")).toEqual(
+      objectUrlRef("data:image/png;base64,AA=="),
+    );
+    expect(decode("idb:user-1:key-1")).toEqual(
+      indexedDbBlobRef({ userId: "user-1", key: "key-1" }),
+    );
+    expect(decode("idb:bare-key")).toEqual(indexedDbBlobRef({ userId: "anon", key: "bare-key" }));
+    expect(decode("missing-receipt:k1")).toEqual(unavailableReceiptRef("k1"));
+
+    const idb = indexedDbBlobRef({ userId: "u1", key: "k1" });
+    expect(decode(idb)).toEqual(idb);
+    expect(encode(idb)).toEqual(idb);
+    expect(idbBlobStoreKey(idb)).toBe("u1:k1");
+
+    expect(savedFileDisplayUri(fileUriRef("file:///a.png"))).toBe("file:///a.png");
+    expect(savedFileDisplayUri(objectUrlRef("blob:1"))).toBe("blob:1");
+    expect(savedFileDisplayUri(idb)).toBeNull();
+    expect(savedFileDisplayUri(unavailableReceiptRef("k1"))).toBeNull();
+    expect(Effect.runSync(Effect.succeed(true))).toBe(true);
   });
 });

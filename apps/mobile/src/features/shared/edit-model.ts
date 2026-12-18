@@ -19,9 +19,6 @@ import { useCallback, useEffect, useState } from "react";
 import { type ApiRunner, useApi, useManualStoreRemote } from "../../runtime/api-runtime";
 import { useSession } from "../../session/session-provider";
 
-// Only an explicit inbox navigation moves focus. An arriving 412 must not steal it from typing.
-export const requestedReview = new WeakMap<ApiRunner, string>();
-
 export function useEditReview({
   workspaceId,
   kind,

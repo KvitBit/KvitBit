@@ -3,6 +3,7 @@ import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Order from "effect/Order";
 import * as Str from "effect/String";
+import { fileUriRef } from "../transfer/http";
 import { onCaptureSessionActivate } from "./capture-session";
 
 // An in-memory stand-in for expo-file-system's object API. Paths are percent-encoded
@@ -152,8 +153,8 @@ beforeEach(() => {
 describe("saving receipt bytes", () => {
   test("publishes the file only under the user's key directory", async () => {
     const ref = await saveReceiptBytes("key-1", "scan one.jpg", bytes(1, 2, 3));
-    expect(ref).toBe(`${ROOT}/user-1/key-1/scan%20one.jpg`);
-    expect(listing()).toEqual([ref]);
+    expect(ref).toEqual(fileUriRef(`${ROOT}/user-1/key-1/scan%20one.jpg`));
+    expect(listing()).toEqual([ref.uri]);
     expect(dirs.has(`${ROOT}/user-1/.staging`)).toBe(true);
     expect(await validReceiptRef("user-1", "key-1", ref)).toBe(true);
   });
@@ -161,7 +162,7 @@ describe("saving receipt bytes", () => {
   test("a key collision never overwrites a committed receipt", async () => {
     const ref = await saveReceiptBytes("same", "one.pdf", bytes(1));
     await expect(saveReceiptBytes("same", "one.pdf", bytes(2))).rejects.toBeDefined();
-    expect(files.get(ref)).toEqual(bytes(1));
+    expect(files.get(ref.uri)).toEqual(bytes(1));
   });
 
   test("never leaves a short write behind", async () => {
@@ -179,8 +180,8 @@ describe("saving receipt bytes", () => {
   test("replaces a staging leftover from an earlier attempt", async () => {
     put(`${ROOT}/user-1/.staging/key-1`, bytes(9, 9, 9, 9));
     const ref = await saveReceiptBytes("key-1", "a.pdf", bytes(1, 2));
-    expect(listing()).toEqual([ref]);
-    expect(files.get(ref)).toEqual(bytes(1, 2));
+    expect(listing()).toEqual([ref.uri]);
+    expect(files.get(ref.uri)).toEqual(bytes(1, 2));
   });
 
   test.each(["", ".", "..", ".staging", "a/b", "a\\b"])("refuses the key %p", async (key) => {
@@ -222,9 +223,9 @@ describe("process death during a save", () => {
     expect(recovered).toEqual(Arr.map(states, () => [kept]));
     // Death after the commit: the published file is complete and kept.
     restore(states.at(-1) ?? snapshot());
-    await collectReceiptFiles("user-1", new Set([kept, ref]));
-    expect(listing()).toEqual(sorted([kept, ref]));
-    expect(files.get(ref)).toEqual(bytes(1, 2, 3));
+    await collectReceiptFiles("user-1", new Set([kept, ref.uri]));
+    expect(listing()).toEqual(sorted([kept, ref.uri]));
+    expect(files.get(ref.uri)).toEqual(bytes(1, 2, 3));
   });
 });
 
@@ -266,13 +267,13 @@ describe("collecting receipt files", () => {
 
 describe("validating and removing refs", () => {
   test("validates path ownership even when the file is missing", async () => {
-    const ref = `${ROOT}/user-1/key-1/a.pdf`;
+    const ref = fileUriRef(`${ROOT}/user-1/key-1/a.pdf`);
     expect(await validReceiptRef("user-1", "key-1", ref)).toBe(true);
     expect(await validReceiptRef("user-2", "key-1", ref)).toBe(false);
     expect(await validReceiptRef("user-1", "key-2", ref)).toBe(false);
-    expect(await validReceiptRef("user-1", "key-1", `${ROOT}/user-1/key-1/../../a.pdf`)).toBe(
-      false,
-    );
+    expect(
+      await validReceiptRef("user-1", "key-1", fileUriRef(`${ROOT}/user-1/key-1/../../a.pdf`)),
+    ).toBe(false);
   });
 
   test("removes the key directory of a valid ref only", async () => {
@@ -280,10 +281,10 @@ describe("validating and removing refs", () => {
     const sibling = `${ROOT}/user-1/key-2/b.pdf`;
     put(ref);
     put(sibling);
-    await removeReceiptBytes(`${ROOT}/user-1/key-2`);
-    await removeReceiptBytes(`${DOCUMENT}/other/x/y/z.pdf`);
+    await removeReceiptBytes(fileUriRef(`${ROOT}/user-1/key-2`));
+    await removeReceiptBytes(fileUriRef(`${DOCUMENT}/other/x/y/z.pdf`));
     expect(listing()).toEqual([ref, sibling]);
-    await removeReceiptBytes(ref);
+    await removeReceiptBytes(fileUriRef(ref));
     expect(listing()).toEqual([sibling]);
     expect(dirs.has(`${ROOT}/user-1/key-1`)).toBe(false);
   });

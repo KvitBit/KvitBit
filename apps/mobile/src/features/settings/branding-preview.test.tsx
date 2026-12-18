@@ -6,6 +6,7 @@ import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import * as Str from "effect/String";
 import { act } from "react";
+import { fileUriRef } from "../../platform/transfer";
 import {
   fakeTransfer,
   useFakeTransfer as installFakeTransfer,
@@ -56,7 +57,7 @@ const transfer = fakeTransfer({
       : {
           _tag: "Ok",
           value: {
-            ref: `file:///cache/${req.filename}`,
+            ref: fileUriRef(`file:///cache/${req.filename}`),
             name: req.filename,
             contentType: req.contentType ?? "image/png",
             size: 1,

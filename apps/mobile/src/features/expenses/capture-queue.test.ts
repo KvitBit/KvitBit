@@ -14,7 +14,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import type { CaptureStorage } from "../../platform/capture/capture-storage-port";
-import { done, failed } from "../../platform/transfer/http";
+import { done, failed, fileUriRef, type SavedFileRef } from "../../platform/transfer/http";
 import {
   type CaptureAccess,
   type CaptureFields,
@@ -38,8 +38,14 @@ const workspace: WorkspaceSummary = Schema.decodeEffect(WorkspaceSummarySchema)(
 const expenseId = ExpenseId.make("01937c7a-0000-7000-8000-000000000002");
 const scope = { principalId: "account", workspaceId: workspace.id, workspaceSlug: workspace.slug };
 const access: CaptureAccess = { scope, canWrite: () => true };
-const first = { ref: "cache:first", name: "receipt.pdf", contentType: "application/pdf", size: 1 };
-const second = { ...first, ref: "cache:second" };
+const refKey = (ref: SavedFileRef) => (ref._tag === "FileUri" ? ref.uri : ref._tag);
+const first = {
+  ref: fileUriRef("cache:first"),
+  name: "receipt.pdf",
+  contentType: "application/pdf",
+  size: 1,
+};
+const second = { ...first, ref: fileUriRef("cache:second") };
 const a = Uint8Array.of(97, 98, 99);
 const b = Uint8Array.of(0, 255, 7);
 const fields: CaptureFields = {
@@ -55,8 +61,8 @@ function fixture() {
   let clock = 0;
   const journal = new Map<string, string>();
   const bytes = new Map<string, Uint8Array<ArrayBuffer>>([
-    [first.ref, a],
-    [second.ref, b],
+    [first.ref.uri, a],
+    [second.ref.uri, b],
   ]);
   const writes = { beforeSave: (_value: string): void => undefined };
   const storage: CaptureStorage = {
@@ -78,7 +84,7 @@ function fixture() {
       read: (file) =>
         readReceipt(file, (ref) =>
           Effect.sync(() => {
-            const captured = bytes.get(ref);
+            const captured = bytes.get(refKey(ref));
             if (captured === undefined) throw new Error("Missing file");
             return captured.slice();
           }).pipe(Effect.runPromise),
@@ -87,11 +93,11 @@ function fixture() {
         Effect.sync(() => {
           const ref = `saved:${key}`;
           bytes.set(ref, data.slice());
-          return ref;
+          return fileUriRef(ref);
         }).pipe(Effect.runPromise),
       removeBytes: (ref) =>
         Effect.sync(() => {
-          bytes.delete(ref);
+          bytes.delete(refKey(ref));
         }).pipe(Effect.runPromise),
       now: () => clock,
     });
@@ -121,8 +127,8 @@ describe("expense capture replay", () => {
     expect(one.file.size).toBe(3);
     expect(two.file.sha256).not.toBe(one.file.sha256);
     expect(one.key).not.toBe(two.key);
-    disk.bytes.delete(first.ref);
-    disk.bytes.delete(second.ref);
+    disk.bytes.delete(first.ref.uri);
+    disk.bytes.delete(second.ref.uri);
 
     const records = new Map<string, ExpenseId>();
     const attached = new Map<string, string>();
@@ -150,7 +156,7 @@ describe("expense capture replay", () => {
         const key = request.headers?.["idempotency-key"];
         if (key === undefined) throw new Error("Missing attachment key");
         sentKeys.push(key);
-        expect(disk.bytes.get(request.file.ref)).toEqual(key === one.key ? a : b);
+        expect(disk.bytes.get(refKey(request.file.ref))).toEqual(key === one.key ? a : b);
         expect(request.path).toBe(`/workspaces/${workspace.id}/expenses/${expenseId}/attachments`);
         if (attached.has(key)) return done({});
         attached.set(key, request.file.sha256);
@@ -257,7 +263,7 @@ describe("expense capture replay", () => {
     const { job } = await queue.stage(access, expenseId, [first]);
     const receipt = job?.files[0];
     if (job === undefined || receipt === undefined) throw new Error("Missing staged receipt");
-    disk.bytes.set(receipt.file.ref, b);
+    disk.bytes.set(refKey(receipt.file.ref), b);
     const network: CaptureNetwork = {
       record: () =>
         Effect.sync(() => {
@@ -383,7 +389,12 @@ describe("expense capture replay", () => {
     // Additional rejection on the same expense appends without losing earlier ones.
     disk.bytes.set("cache:third", Uint8Array.of(1, 2, 3, 4));
     const secondStage = await reopened.stage(access, expenseId, [
-      { ref: "cache:third", name: "huge-scan.pdf", contentType: "application/pdf", size: 4 },
+      {
+        ref: fileUriRef("cache:third"),
+        name: "huge-scan.pdf",
+        contentType: "application/pdf",
+        size: 4,
+      },
     ]);
     if (secondStage.job === undefined) throw new Error("Missing second job");
     await reopened.submit(
@@ -456,7 +467,7 @@ describe("Android receipt-share intake", () => {
   test("acknowledges only after bytes and draft are saved, and dedupes re-delivery", async () => {
     const disk = fixture();
     const share = {
-      uri: first.ref,
+      uri: first.ref.uri,
       filename: first.name,
       mimeType: first.contentType,
       sizeBytes: first.size,
@@ -473,7 +484,7 @@ describe("Android receipt-share intake", () => {
       const [persisted] = await disk.start().load(scope);
       const file = persisted?.files[0]?.file;
       expect(file?.size).toBe(a.byteLength);
-      expect(file !== undefined && disk.bytes.get(file.ref)).toEqual(a);
+      expect(file !== undefined && disk.bytes.get(refKey(file.ref))).toEqual(a);
       if (++attempts === 1) throw new Error("App stopped before acknowledgement");
     };
     expect(
