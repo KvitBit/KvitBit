@@ -1,4 +1,4 @@
-import type { MemberView, UserId } from "@kvitbit/domain/contract";
+import type { MemberView, UserId, WorkspaceSlug } from "@kvitbit/domain/contract";
 import { inWorkspace } from "@kvitbit/ui-port/api";
 import type { OnlineClient } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
@@ -9,6 +9,7 @@ import { router } from "expo-router";
 import { useMemo, useState } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
+import { hrefOf, navigate } from "../../navigation/routes";
 import { useApi, useRemote } from "../../runtime/api-runtime";
 import {
   Banner,
@@ -102,7 +103,7 @@ export function DangerZoneSection() {
 
   return (
     <View className="gap-4">
-      {errorState.banner !== null && <Banner text={errorState.banner} tone="error" />}
+      <DangerErrorBanner errorState={errorState} workspaceSlug={workspace.slug} />
 
       <DataExportCard key={workspace.id} workspaceId={workspace.id} />
 
@@ -134,6 +135,35 @@ export function DangerZoneSection() {
 
       <DeleteAccountSection />
     </View>
+  );
+}
+
+function DangerErrorBanner(props: {
+  readonly errorState: FormErrorState;
+  readonly workspaceSlug: WorkspaceSlug;
+}) {
+  const { t } = useI18n();
+  if (props.errorState.banner === null) return null;
+  if (!props.errorState.reauthRequired) {
+    return <Banner text={props.errorState.banner} tone="error" />;
+  }
+  return (
+    <Banner
+      text={props.errorState.banner}
+      tone="error"
+      action={{
+        label: t("common.action.signIn"),
+        onPress: () =>
+          navigate({
+            _tag: "SignIn",
+            returnTo: hrefOf({
+              _tag: "Settings",
+              ws: props.workspaceSlug,
+              section: "dangerZone",
+            }),
+          }),
+      }}
+    />
   );
 }
 

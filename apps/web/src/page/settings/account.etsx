@@ -14,6 +14,7 @@ import {
   PushDevices,
   PushDeviceView,
   type ThemeSource,
+  Unauthorized,
   VapidPublicKey,
 } from "@kvitbit/api-contract";
 import {
@@ -37,6 +38,7 @@ import {
   authFetch,
   Failure,
   failureFromUnknown,
+  failureOf,
   lookupStrict,
   queuedWrite,
   request,
@@ -97,7 +99,7 @@ import {
   Tabs,
   TextField,
 } from "../../ui/kit.etsx";
-import { cn, ui } from "../../ui/styles";
+import { buttonVariants, cn, ui } from "../../ui/styles";
 import { sCopy } from "./copy";
 import { PasskeyItem, SessionItem } from "./models";
 import { NotificationMatrix } from "./notification-matrix-view.etsx";
@@ -335,7 +337,9 @@ export const Message = UiSchema.TaggedEnum({
   StartedOAuthLink: { provider: OAuthProviderId, redirected: Schema.Boolean },
   FinishedOAuthUnlink: {
     provider: OAuthProviderId,
-    error: Schema.NullOr(Schema.Literals(["lastMethod", "unlinkFailed"])),
+    error: Schema.NullOr(
+      Schema.Literals(["lastMethod", "unlinkFailed", "reauthenticationRequired"]),
+    ),
   },
   FailedAccounts: { seq: Remote.Seq, failure: Failure },
   ChangedNewPasskeyName: { value: Schema.String },
@@ -2081,9 +2085,13 @@ const oauthHandlers = (model: Model) =>
     FinishedOAuthUnlink: ({ provider, error }) => {
       const security = model.security;
       const hasPassword = Remote.load(security.hasPassword);
+      const reauthRequired = error === "reauthenticationRequired";
       return {
         model: {
           ...model,
+          actionFailure: reauthRequired
+            ? failureOf(Unauthorized.make({ reason: "reauthentication_required" }))
+            : model.actionFailure,
           security: {
             ...security,
             hasPassword,
@@ -2092,7 +2100,7 @@ const oauthHandlers = (model: Model) =>
               error === null
                 ? Arr.filter(security.oauthAccounts, (entry) => entry.provider !== provider)
                 : security.oauthAccounts,
-            oauthError: error === null ? null : { provider, error },
+            oauthError: error === null || reauthRequired ? null : { provider, error },
           },
         },
         commands: [cmdLoadAccounts(Remote.seqOf(hasPassword))],
@@ -3413,7 +3421,20 @@ export const view: {
         }))}
       />
       {model.actionFailure !== null && (
-        <Banner tone="error" text={textOf(t, model.actionFailure.text)} />
+        <Banner
+          tone="error"
+          text={textOf(t, model.actionFailure.text)}
+          action={
+            model.actionFailure.text.key === "error.unauthorized.reauthentication_required" ? (
+              <a
+                class={buttonVariants({ size: "small" })}
+                href={href({ _tag: "SignIn", returnTo: href({ _tag: "Account", tab: activeTab }) })}
+              >
+                {t.t("common.action.signIn")}
+              </a>
+            ) : undefined
+          }
+        />
       )}
       {body}
     </Page>

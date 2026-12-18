@@ -54,16 +54,27 @@ const jsonNumber = Fn.flow(Schema.decodeUnknownOption(Schema.Finite), Option.get
 const altchaHeaders = (proof: BotProofPayload, extra?: Record<string, string>) =>
   proof === null ? { ...extra } : { ...extra, "x-altcha": proof };
 
+const isReauthAuthError = (
+  upper: string,
+  context: { readonly reauthOnSessionExpired?: boolean },
+): boolean =>
+  upper === "SESSION_NOT_FRESH" ||
+  (context.reauthOnSessionExpired === true && upper === "SESSION_EXPIRED");
+
 /** Maps a non-OK Better Auth response into a `UiError`. */
 const mapAuthError = (
   response: AuthResponse,
-  context: { readonly notFoundOn400?: boolean } = {},
+  context: { readonly notFoundOn400?: boolean; readonly reauthOnSessionExpired?: boolean } = {},
 ): UiError => {
   const body = jsonObject(response.body);
   const tag = jsonString(body?.["_tag"]);
   const code = jsonString(body?.["code"]) ?? jsonString(body?.["error"]) ?? tag ?? "";
   const upper = Str.toUpperCase(code);
   const msg = Str.toLowerCase(jsonString(body?.["message"]) ?? "");
+
+  if (isReauthAuthError(upper, context)) {
+    return Unauthorized.make({ reason: "reauthentication_required" });
+  }
 
   if (tag === "InvalidBotProof" || code === "InvalidBotProof" || upper === "INVALID_BOT_PROOF") {
     return InvalidBotProof.make({});
@@ -607,7 +618,7 @@ const deleteAccount =
             body: confirm.password !== undefined ? { password: confirm.password } : {},
           }),
         );
-        if (!res.ok) return err(mapAuthError(res));
+        if (!res.ok) return err(mapAuthError(res, { reauthOnSessionExpired: true }));
         const afterDeleteAccount = deps.afterDeleteAccount;
         if (afterDeleteAccount !== undefined) {
           yield* Effect.tryPromise({ try: afterDeleteAccount, catch: () => undefined }).pipe(

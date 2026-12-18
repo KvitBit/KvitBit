@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
+import { Unauthorized } from "@kvitbit/api-contract";
 import { WorkspaceId, WorkspaceSlug, type WorkspaceSummary } from "@kvitbit/domain/contract";
 import { UiError } from "@kvitbit/ui-port/api";
 import * as Arr from "effect/Array";
@@ -631,6 +632,78 @@ describe("AccountScreen profile draft", () => {
         .container()
         .querySelector<HTMLButtonElement>('[data-testid="account-sign-out"]');
       expect(button?.disabled).toBe(false);
+    });
+  });
+
+  test("shows a Sign in re-auth action when a sensitive action returns reauthentication_required", async () => {
+    pushed.length = 0;
+    const { text } = await addPasskeyWith({
+      _tag: "Err",
+      error: Unauthorized.make({ reason: "reauthentication_required" }),
+    });
+    expect(text).toContain("For your security, please sign in again.");
+    const signInButton = Arr.findFirst(
+      Array.from(root.container().querySelectorAll("button")),
+      (btn) => btn.textContent === "Sign in",
+    );
+    expect(Option.isSome(signInButton)).toBe(true);
+    const button = Option.getOrThrow(signInButton);
+    await act(() => {
+      reactEventHandler(button, "onClick")();
+    });
+    expect(pushed).toEqual(["/sign-in?returnTo=%2Faccount%2Fsecurity"]);
+  });
+
+  test("replaces sessions loading skeletons with a Retry action when loading sessions fails", async () => {
+    let calls = 0;
+    const sessions = mock<AuthClient["sessions"]>(() => {
+      calls += 1;
+      if (calls === 1) {
+        return Promise.resolve({ _tag: "Err", error: UiError.unexpected(500, null) });
+      }
+      return Promise.resolve({
+        _tag: "Ok",
+        value: [
+          {
+            id: "tok-1",
+            current: true,
+            userAgent: "Firefox",
+            ipAddress: "127.0.0.1",
+            createdAt: "2026-12-01T00:00:00Z",
+            updatedAt: "2026-12-01T00:00:00Z",
+            expiresAt: "2026-12-25T00:00:00Z",
+          },
+        ],
+      });
+    });
+    await root.render(
+      within(
+        <AccountScreen
+          key="sessions-retry"
+          tab="sessions"
+          authClient={{ ...fakeAuth, sessions }}
+        />,
+      ),
+    );
+    await waitForRender({
+      check: () =>
+        Str.includes("Something went wrong on our side.")(root.container().textContent ?? ""),
+      attempts: 50,
+    });
+    expect(root.container().querySelector('[aria-label="Loading…"]')).toBeNull();
+    const retryButton = Arr.findFirst(
+      Array.from(root.container().querySelectorAll("button")),
+      (btn) => btn.textContent === "Try again",
+    );
+    expect(Option.isSome(retryButton)).toBe(true);
+    const retry = Option.getOrThrow(retryButton);
+    await act(async () => {
+      reactEventHandler(retry, "onClick")();
+      await Promise.resolve();
+    });
+    await waitForRender({
+      check: () => root.container().querySelector('[data-testid="session-row-tok-1"]') !== null,
+      attempts: 50,
     });
   });
 });

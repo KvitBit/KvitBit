@@ -10,6 +10,7 @@ import {
   type ConnectedAppView,
   READ_SCOPES,
   SCOPE_AREAS,
+  Unauthorized,
 } from "@kvitbit/api-contract";
 import {
   BankAccountId,
@@ -2035,5 +2036,21 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
     const loadingTaxHtml = await renderText((send) => Settings.view(loadingTax, taxCtx, send));
     expect(loadingTaxHtml).not.toContain("kb-tax-regime-select");
     expect(loadingTaxHtml).not.toContain("kb-tax-effective");
+  });
+
+  test("renders sign-in re-auth action on Danger Zone banner when reauthentication_required occurs", async () => {
+    const route: Settings.Route = { _tag: "Settings", ws: WS, section: "dangerZone" };
+    const ctx = ctxFor({ route, locale: "en" });
+    const base = Settings.init(route, ctx).model;
+    const failed = Settings.update(
+      base,
+      Settings.Message.FailedAction({
+        failure: failureFromUnknown(Unauthorized.make({ reason: "reauthentication_required" })),
+      }),
+      ctx,
+    ).model;
+    const html = await renderText((send) => Settings.view(failed, ctx, send));
+    expect(html).toContain("For your security, please sign in again.");
+    expect(html).toContain(`href="/sign-in?returnTo=%2Fw%2F${WS}%2Fsettings%2Fdanger-zone"`);
   });
 });

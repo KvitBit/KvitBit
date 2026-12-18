@@ -284,14 +284,22 @@ const isLastMethodRefusal = Schema.is(
     json: Schema.Struct({ code: Schema.Literal("FAILED_TO_UNLINK_LAST_ACCOUNT") }),
   }),
 );
+const isReauthRequired = Schema.is(
+  Schema.TaggedStruct("Unauthorized", {
+    reason: Schema.Literal("reauthentication_required"),
+  }),
+);
 
 export const unlinkGoogle = (accountId: string) =>
   sendAuthRequest({ path: "/unlink-account", method: "POST", body: { accountId } }).pipe(
     Effect.flatMap(Schema.decodeUnknownEffect(Schema.Struct({ status: Schema.Literal(true) }))),
     Effect.match({
       onSuccess: () => null,
-      onFailure: (failure) =>
-        isLastMethodRefusal(failure) ? ("lastMethod" as const) : ("unlinkFailed" as const),
+      onFailure: (failure) => {
+        if (isReauthRequired(failure)) return "reauthenticationRequired" as const;
+        if (isLastMethodRefusal(failure)) return "lastMethod" as const;
+        return "unlinkFailed" as const;
+      },
     }),
   );
 

@@ -10,6 +10,7 @@ import LogOut from "lucide-react-native/icons/log-out";
 import { type ComponentRef, useEffect, useRef } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
+import { hrefOf, navigate } from "../../navigation/routes";
 import { useSession } from "../../session/session-provider";
 import { useAppTheme } from "../../theme/theme-provider";
 import {
@@ -125,9 +126,12 @@ export function AccountScreen(props: {
     userId: user?.id,
     userEmail: user?.email,
   });
-  const { busy, errorBanner, setErrorBanner, handleSignOut } = feedback;
+  const { busy, errorBanner, reauthRequired, setErrorBanner, handleSignOut } = feedback;
   const { loadPasskeys } = passkeys;
   const { loadSessions } = sessions;
+  const retrySessions = () => {
+    forkFeatureEffect(Effect.promise(loadSessions));
+  };
 
   useEffect(() => {
     setErrorBanner(null);
@@ -147,8 +151,10 @@ export function AccountScreen(props: {
     sessions: (
       <AccountSessions
         sessions={sessions.sessions}
+        failed={sessions.failedLoad}
         busy={busy}
         onRevoke={sessions.handleRevokeSession}
+        onRetry={retrySessions}
       />
     ),
     notifications: <NotificationPreferences />,
@@ -169,10 +175,34 @@ export function AccountScreen(props: {
       }
     >
       <AccountTabs active={props.tab} />
-      {errorBanner !== null && <Banner tone="error" text={errorBanner} />}
+      <AccountErrorBanner text={errorBanner} reauthRequired={reauthRequired} tab={props.tab} />
 
       {tabs[props.tab]}
     </Screen>
+  );
+}
+
+function AccountErrorBanner(props: {
+  readonly text: string | null;
+  readonly reauthRequired: boolean;
+  readonly tab: AccountTab;
+}) {
+  const { t } = useI18n();
+  if (props.text === null) return null;
+  if (!props.reauthRequired) return <Banner tone="error" text={props.text} />;
+  return (
+    <Banner
+      tone="error"
+      text={props.text}
+      action={{
+        label: t("common.action.signIn"),
+        onPress: () =>
+          navigate({
+            _tag: "SignIn",
+            returnTo: hrefOf({ _tag: "Account", tab: props.tab }),
+          }),
+      }}
+    />
   );
 }
 
@@ -352,8 +382,21 @@ function PasskeyList({
   readonly busy: boolean;
 }) {
   const { t } = useI18n();
-  const { passkeys } = passkeyForm;
-  if (passkeys === null) return <ListSkeleton rows={2} showTrailing={false} />;
+  const { passkeys, failedLoad, loadPasskeys } = passkeyForm;
+  if (passkeys === null) {
+    if (failedLoad) {
+      return (
+        <EmptyState
+          title={t("account.security.passkeys")}
+          action={{
+            label: t("common.action.retry"),
+            onPress: () => forkFeatureEffect(Effect.promise(loadPasskeys)),
+          }}
+        />
+      );
+    }
+    return <ListSkeleton rows={2} showTrailing={false} />;
+  }
   if (passkeys.length === 0) return <EmptyState title={t("account.security.noPasskeys")} />;
   return Arr.map(passkeys, (pk) => (
     <PasskeyRow key={pk.id} pk={pk} form={passkeyForm} busy={busy} />

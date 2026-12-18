@@ -6,7 +6,7 @@
  * must not import the transport at runtime: pages import it (import-reachability test).
  */
 
-import { ALTCHA_HEADER, RateLimited } from "@kvitbit/api-contract";
+import { ALTCHA_HEADER, RateLimited, Unauthorized } from "@kvitbit/api-contract";
 import { WorkspaceId } from "@kvitbit/domain/contract";
 import { Api } from "@kvitbit/ui-port";
 import {
@@ -395,6 +395,13 @@ const retryAfterOf = (response: SiteResponse, json: Schema.Json): number =>
   retryAfterFromJson(json) ??
   DEFAULT_RATE_LIMIT_RETRY_SECONDS;
 
+const isSessionNotFresh = Schema.is(Schema.Struct({ code: Schema.Literal("SESSION_NOT_FRESH") }));
+const isSessionExpired = Schema.is(Schema.Struct({ code: Schema.Literal("SESSION_EXPIRED") }));
+
+const isReauthAuthError = (path: string, status: number, json: Schema.Json): boolean =>
+  (status === 403 && isSessionNotFresh(json)) ||
+  (status === 400 && path === "/delete-user" && isSessionExpired(json));
+
 const executeAuthSite = Effect.fn("executeAuthSite")(function* (
   store: LocalStoreService,
   init: AuthCall,
@@ -412,6 +419,9 @@ const executeAuthSite = Effect.fn("executeAuthSite")(function* (
     return yield* RateLimited.make({ retryAfterSeconds: retryAfterOf(response, json) });
   }
   const json = yield* responseJson(response);
+  if (isReauthAuthError(init.path, response.status, json)) {
+    return yield* Unauthorized.make({ reason: "reauthentication_required" });
+  }
   if (!isOk(response)) return yield* AuthResponseError.make({ status: response.status, json });
   return json;
 });
