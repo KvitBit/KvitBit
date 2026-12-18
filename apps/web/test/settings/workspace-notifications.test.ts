@@ -524,4 +524,60 @@ describe("Workspace Settings -> Notifications (ADR-0011)", () => {
       fetch.mockRestore();
     }
   });
+
+  test("copying a webhook secret shows the checkmark only after a successful copy and resets on dismiss", async () => {
+    const { ctx, model } = loadedFor("owner");
+    const withSecret = Settings.update(
+      model,
+      Settings.Message.CreatedWebhook({ created: { webhook: hook, secret: "whsec_live_123" } }),
+      ctx,
+    ).model;
+    expect(withSecret.webhooksForm.secretCopied).toBe(false);
+    expect(await renderText((send) => Settings.view(withSecret, ctx, send))).not.toContain(
+      'data-testid="webhook-secret-copied"',
+    );
+
+    const failedCopy = Settings.update(
+      withSecret,
+      Settings.Message.CopiedWebhookSecret({ copied: false }),
+      ctx,
+    );
+    expect(failedCopy.model.webhooksForm.secretCopied).toBe(false);
+    expect(failedCopy.outMessage).toBeUndefined();
+
+    const copied = Settings.update(
+      withSecret,
+      Settings.Message.CopiedWebhookSecret({ copied: true }),
+      ctx,
+    );
+    expect(copied.model.webhooksForm.secretCopied).toBe(true);
+    expect(copied.outMessage).toBeDefined();
+    expect(await renderText((send) => Settings.view(copied.model, ctx, send))).toContain(
+      'data-testid="webhook-secret-copied"',
+    );
+
+    const dismissed = Settings.update(
+      copied.model,
+      Settings.Message.ClickedDismissWebhookSecret(),
+      ctx,
+    ).model;
+    expect(dismissed.webhooksForm.secret).toBeNull();
+    expect(dismissed.webhooksForm.secretCopied).toBe(false);
+  });
+
+  test("hides the empty state while the webhook create form is open", async () => {
+    const { ctx, model } = loadedFor("owner");
+    const empty = Settings.update(
+      model,
+      Settings.Message.DeletedWebhook({ id: hookId }),
+      ctx,
+    ).model;
+    expect(await renderText((send) => Settings.view(empty, ctx, send))).toContain(
+      "No webhooks yet.",
+    );
+    const opened = Settings.update(empty, Settings.Message.ClickedToggleCreateWebhook(), ctx).model;
+    expect(await renderText((send) => Settings.view(opened, ctx, send))).not.toContain(
+      "No webhooks yet.",
+    );
+  });
 });

@@ -38,6 +38,7 @@ export const initialWebhooksForm: Model["webhooksForm"] = {
   showErrors: false,
   saving: false,
   secret: null,
+  secretCopied: false,
   busyId: null,
   deletingId: null,
   rotatingId: null,
@@ -173,7 +174,9 @@ function webhookDraftHandlers(model: Model, wsId: WorkspaceId | undefined) {
       model.webhooksForm.secret === null
         ? { model }
         : { model, commands: [cmdCopyWebhookSecret(model.webhooksForm.secret)] },
-    ClickedDismissWebhookSecret: () => ({ model: withForm(model, { secret: null }) }),
+    ClickedDismissWebhookSecret: () => ({
+      model: withForm(model, { secret: null, secretCopied: false }),
+    }),
   } satisfies Partial<UpdateHandlers>;
 }
 
@@ -202,6 +205,7 @@ function onCreatedWebhook(
     saving: false,
     showErrors: false,
     secret: created.secret,
+    secretCopied: false,
   });
   if (model.webhooks._tag === "Loaded") {
     return {
@@ -250,10 +254,13 @@ function webhookActionHandlers(model: Model, ctx: PageContext, wsId: WorkspaceId
       },
       outMessage: Intent_.toast(t.t("workspace.webhooks.deleted")),
     }),
-    CopiedWebhookSecret: () => ({
-      model,
-      outMessage: Intent_.toast(t.t("workspace.webhooks.secret.copied")),
-    }),
+    CopiedWebhookSecret: ({ copied }) =>
+      copied
+        ? {
+            model: withForm(model, { secretCopied: true }),
+            outMessage: Intent_.toast(t.t("workspace.webhooks.secret.copied")),
+          }
+        : { model },
     FailedWebhookAction: ({ failure }) => ({
       model: {
         ...withForm(model, { busyId: null, saving: false, rotatingId: null, expiringId: null }),
@@ -279,7 +286,12 @@ function webhookRotateHandlers(model: Model, ctx: PageContext, wsId: WorkspaceId
     ClickedConfirmRotateWebhook: () => confirmRotateWebhook(model, wsId),
     RotatedWebhookSecret: ({ rotated }) => ({
       model: {
-        ...withForm(model, { busyId: null, rotatingId: null, secret: rotated.secret }),
+        ...withForm(model, {
+          busyId: null,
+          rotatingId: null,
+          secret: rotated.secret,
+          secretCopied: false,
+        }),
         webhooks: mapWebhooks(model, (webhooks) =>
           ViewModels.upsertWebhook({ webhooks, webhook: rotated.webhook }),
         ),
@@ -550,7 +562,7 @@ function cmdCopyWebhookSecret(secret: string): PageCommand<Message> {
   return cmd(
     Message,
     "Settings.CopyWebhookSecret",
-    writeClipboard(secret).pipe(Effect.as(Message.CopiedWebhookSecret())),
+    writeClipboard(secret).pipe(Effect.map((copied) => Message.CopiedWebhookSecret({ copied }))),
   );
 }
 

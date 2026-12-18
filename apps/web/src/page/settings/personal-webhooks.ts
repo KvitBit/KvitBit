@@ -58,6 +58,7 @@ export const PersonalWebhooksState = Schema.Struct({
   showErrors: Schema.Boolean,
   saving: Schema.Boolean,
   secret: Schema.NullOr(Schema.String),
+  secretCopied: Schema.Boolean,
   busyId: Schema.NullOr(PersonalWebhookId),
   deletingId: Schema.NullOr(PersonalWebhookId),
   rotatingId: Schema.NullOr(PersonalWebhookId),
@@ -84,7 +85,7 @@ export const PersonalWebhooksMessage = UiSchema.TaggedEnum({
   Created: { created: PersonalWebhookCreated },
   Updated: { webhook: PersonalWebhookView },
   ClickedCopySecret: {},
-  CopiedSecret: {},
+  CopiedSecret: { copied: Schema.Boolean },
   ClickedDismissSecret: {},
   ToggledEnabled: { id: PersonalWebhookId, enabled: Schema.Boolean },
   ClickedTest: { id: PersonalWebhookId },
@@ -128,6 +129,7 @@ export const initialPersonalWebhooks: PersonalWebhooksState = {
   showErrors: false,
   saving: false,
   secret: null,
+  secretCopied: false,
   busyId: null,
   deletingId: null,
   rotatingId: null,
@@ -221,7 +223,7 @@ function draftHandlers(state: PersonalWebhooksState) {
       state.secret === null
         ? { model: state }
         : { model: state, commands: [cmdCopySecret(state.secret)] },
-    ClickedDismissSecret: () => ({ model: { ...state, secret: null } }),
+    ClickedDismissSecret: () => ({ model: { ...state, secret: null, secretCopied: false } }),
   } satisfies Partial<Handlers>;
 }
 
@@ -261,10 +263,13 @@ function actionHandlers(state: PersonalWebhooksState, ctx: PageContext) {
       },
       outMessage: Intent_.toast(t.t("account.webhooks.deleted")),
     }),
-    CopiedSecret: () => ({
-      model: state,
-      outMessage: Intent_.toast(t.t("workspace.webhooks.secret.copied")),
-    }),
+    CopiedSecret: ({ copied }) =>
+      copied
+        ? {
+            model: { ...state, secretCopied: true },
+            outMessage: Intent_.toast(t.t("workspace.webhooks.secret.copied")),
+          }
+        : { model: state },
     FailedAction: ({ failure }) => ({
       model: {
         ...state,
@@ -299,6 +304,7 @@ function rotateHandlers(state: PersonalWebhooksState, ctx: PageContext) {
         busyId: null,
         rotatingId: null,
         secret: rotated.secret,
+        secretCopied: false,
         list: mapWebhooks(state, (webhooks) =>
           ViewModels.upsertPersonalWebhook({ webhooks, webhook: rotated.webhook }),
         ),
@@ -412,6 +418,7 @@ function onCreated(state: PersonalWebhooksState, created: PersonalWebhookCreated
     saving: false,
     showErrors: false,
     secret: created.secret,
+    secretCopied: false,
   };
   if (state.list._tag === "Loaded") {
     return {
@@ -678,6 +685,8 @@ function cmdCopySecret(secret: string): PageCommand<PersonalWebhooksMessage> {
   return cmd(
     PersonalWebhooksMessage,
     "Account.CopyPersonalWebhookSecret",
-    writeClipboard(secret).pipe(Effect.as(PersonalWebhooksMessage.CopiedSecret())),
+    writeClipboard(secret).pipe(
+      Effect.map((copied) => PersonalWebhooksMessage.CopiedSecret({ copied })),
+    ),
   );
 }

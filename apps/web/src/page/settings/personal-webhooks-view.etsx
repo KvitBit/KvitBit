@@ -265,7 +265,8 @@ const viewList = (
   if (list._tag !== "Loaded" && list._tag !== "Refreshing") {
     return <SkeletonTable headers={[t.t("account.webhooks.title")]} rows={2} />;
   }
-  if (rows.length === 0) return <EmptyState title={t.t("account.webhooks.empty")} />;
+  if (rows.length === 0)
+    return state.draft === null ? <EmptyState title={t.t("account.webhooks.empty")} /> : [];
   return (
     <ul class="m-0 flex list-none flex-col divide-y divide-outline-variant p-0">
       {Arr.map(rows, (row) => viewWebhook(state, row, ctx, act, t))}
@@ -284,6 +285,7 @@ const viewDialogs = (state: PersonalWebhooksState, act: Act, t: T): ReadonlyArra
           <WebhookSecretDialog
             id="kb-personal-webhook-secret-dialog"
             secret={state.secret}
+            copied={state.secretCopied}
             onCopy={act(PersonalWebhooksMessage.ClickedCopySecret())}
             onDismiss={act(PersonalWebhooksMessage.ClickedDismissSecret())}
             t={t}

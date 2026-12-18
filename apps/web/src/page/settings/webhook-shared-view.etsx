@@ -10,6 +10,7 @@ import * as Option from "effect/Option";
 import { textOf, type translator } from "../../app/i18n";
 import type { Locale } from "../../app/prefs";
 import type { Markup } from "../../ui/html";
+import { Icon } from "../../ui/icons.etsx";
 import {
   Badge,
   type BadgeTone,
@@ -76,7 +77,7 @@ export const WebhookTopicGroups = ({
   readonly t: T;
 }): Markup => (
   <fieldset class={ui.stack}>
-    <legend class="font-semibold">{t.t("workspace.webhooks.topics")}</legend>
+    <legend class="mb-2 font-semibold">{t.t("workspace.webhooks.topics")}</legend>
     {renderTopicGroup({
       prefix,
       heading: t.t("account.notifications.group.operational"),
@@ -189,12 +190,14 @@ export const WebhookRotationNotice = ({
 export const WebhookSecretDialog = ({
   id,
   secret,
+  copied,
   onCopy,
   onDismiss,
   t,
 }: {
   readonly id: string;
   readonly secret: string;
+  readonly copied?: boolean | undefined;
   readonly onCopy: Action;
   readonly onDismiss: Action;
   readonly t: T;
@@ -204,12 +207,24 @@ export const WebhookSecretDialog = ({
     title={t.t("workspace.webhooks.secret.title")}
     body={[
       <Banner tone="info" text={t.t("workspace.webhooks.secret.warning")} />,
-      <div
-        class="select-all break-all rounded-panel border border-outline bg-surface-container-low p-3 font-mono text-xs"
-        data-testid="webhook-secret"
-        data-feedback-private=""
-      >
-        {secret}
+      <div class="flex items-center justify-between gap-3 rounded-panel border border-outline bg-surface-container-low p-3">
+        <span
+          class="min-w-0 flex-1 select-all break-all font-mono text-xs"
+          data-testid="webhook-secret"
+          data-feedback-private=""
+        >
+          {secret}
+        </span>
+        {copied === true && (
+          <span
+            class="inline-flex shrink-0 items-center text-paid"
+            role="status"
+            aria-label={t.t("workspace.webhooks.secret.copied")}
+            data-testid="webhook-secret-copied"
+          >
+            <Icon name="check" size={16} />
+          </span>
+        )}
       </div>,
     ]}
     actions={[

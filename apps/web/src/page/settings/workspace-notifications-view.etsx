@@ -305,7 +305,12 @@ const viewWebhookList = (
   if (hooks._tag === "Failed") return [];
   if (hooks._tag !== "Loaded" && hooks._tag !== "Refreshing")
     return <SkeletonTable headers={[t.t("workspace.webhooks.title")]} rows={2} />;
-  if (rows.length === 0) return <EmptyState title={t.t("workspace.webhooks.empty")} />;
+  if (rows.length === 0)
+    return model.webhooksForm.draft === null ? (
+      <EmptyState title={t.t("workspace.webhooks.empty")} />
+    ) : (
+      []
+    );
   return (
     <ul class="m-0 flex list-none flex-col divide-y divide-outline-variant p-0">
       {Arr.map(rows, (row) => viewWebhook(model.webhooksForm, row, locale, send, t))}
@@ -325,6 +330,7 @@ const viewWebhookDialogs = (model: Model, send: Send<Message>, t: T): ReadonlyAr
           <WebhookSecretDialog
             id="kb-webhook-secret-dialog"
             secret={form.secret}
+            copied={form.secretCopied}
             onCopy={send(Message.ClickedCopyWebhookSecret())}
             onDismiss={send(Message.ClickedDismissWebhookSecret())}
             t={t}

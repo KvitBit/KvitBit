@@ -1600,6 +1600,21 @@ describe("Account & Security page (Screen 22)", () => {
       expect(await renderText((send) => Account.view(rotated.model, ctx, send))).toContain(
         "Rotating",
       );
+      expect(rotated.model.personalWebhooks.secretCopied).toBe(false);
+      const copied = sendPw(
+        rotated.model,
+        Account.PersonalWebhooksMessage.CopiedSecret({ copied: true }),
+      );
+      expect(copied.model.personalWebhooks.secretCopied).toBe(true);
+      expect(copied.outMessage).toBeDefined();
+      expect(await renderText((send) => Account.view(copied.model, ctx, send))).toContain(
+        'data-testid="webhook-secret-copied"',
+      );
+      const dismissedSecret = sendPw(
+        copied.model,
+        Account.PersonalWebhooksMessage.ClickedDismissSecret(),
+      ).model;
+      expect(dismissedSecret.personalWebhooks.secretCopied).toBe(false);
 
       const askExpire = sendPw(
         rotated.model,
