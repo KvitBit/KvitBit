@@ -1207,7 +1207,7 @@ const viewVatThreshold = (
         <div class={"h-2 w-full overflow-hidden rounded-badge bg-surface-container-high"}>
           <div
             class={cn(
-              "h-full transition-[width] duration-200 ease-out",
+              "h-full transition-[width] duration-[var(--kb-motion-duration-indicator)] ease-[var(--kb-motion-ease-standard)] motion-reduce:transition-none",
               ratio >= 80 ? "bg-error" : "bg-primary",
             )}
             style={{ width: `${ratio}%` }}

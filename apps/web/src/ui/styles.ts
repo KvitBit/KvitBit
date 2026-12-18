@@ -3,12 +3,12 @@
  * Every color, radius and font utility resolves through `@theme inline` in `src/styles/index.css`
  * to Kvitbit's runtime Material 3 and Elegant/Cozy CSS custom properties.
  */
-import { cn, cva } from "@kvitbit/ui-port/style";
+import { cva } from "@kvitbit/ui-port/style";
 
-export { cn };
+export { cn } from "@kvitbit/ui-port/style";
 
 export const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-1.5 rounded-control border font-medium cursor-pointer no-underline whitespace-nowrap transition-[background-color,border-color,color] duration-150 ease-out disabled:opacity-45 disabled:cursor-not-allowed aria-disabled:opacity-45 aria-disabled:cursor-not-allowed data-[disabled]:opacity-45 data-[disabled]:cursor-not-allowed aria-[busy=true]:cursor-progress aria-[busy=true]:opacity-80 data-[pending]:cursor-progress data-[pending]:opacity-80",
+  "inline-flex items-center justify-center gap-1.5 rounded-control border font-medium cursor-pointer no-underline whitespace-nowrap transition-[background-color,border-color,color] duration-[var(--kb-motion-duration-micro)] ease-[var(--kb-motion-ease-standard)] disabled:opacity-45 disabled:cursor-not-allowed aria-disabled:opacity-45 aria-disabled:cursor-not-allowed data-[disabled]:opacity-45 data-[disabled]:cursor-not-allowed aria-[busy=true]:cursor-progress aria-[busy=true]:opacity-80 data-[pending]:cursor-progress data-[pending]:opacity-80",
   {
     variants: {
       variant: {
@@ -63,7 +63,7 @@ export const cardVariants = cva(
 );
 
 export const controlVariants = cva(
-  "w-full min-h-11 rounded-control border border-outline bg-surface-container-lowest px-2.5 py-1.5 text-on-surface transition-[border-color,box-shadow] duration-150 ease-out hover:border-on-surface-variant focus-visible:outline-none focus-visible:border-primary focus-visible:shadow-[0_0_0_1px_var(--md-sys-color-primary)] aria-[invalid=true]:border-error [[data-invalid]_&]:border-error disabled:opacity-50 disabled:cursor-not-allowed data-[disabled]:opacity-50 data-[disabled]:cursor-not-allowed md:min-h-9",
+  "w-full min-h-11 rounded-control border border-outline bg-surface-container-lowest px-2.5 py-1.5 text-on-surface transition-[border-color,box-shadow] duration-[var(--kb-motion-duration-micro)] ease-[var(--kb-motion-ease-standard)] hover:border-on-surface-variant focus-visible:outline-none focus-visible:border-primary focus-visible:shadow-[0_0_0_1px_var(--md-sys-color-primary)] aria-[invalid=true]:border-error [[data-invalid]_&]:border-error disabled:opacity-50 disabled:cursor-not-allowed data-[disabled]:opacity-50 data-[disabled]:cursor-not-allowed md:min-h-9",
   {
     variants: {
       kind: {
@@ -122,7 +122,7 @@ export const barToneVariants = cva("w-[min(1rem,45%)] min-h-px rounded-t-xs", {
 });
 
 export const chipVariants = cva(
-  "inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center gap-1.5 rounded-badge border px-3 text-xs font-medium transition-[background-color,border-color,color] duration-150 ease-out disabled:cursor-not-allowed disabled:opacity-45 md:min-h-8 md:min-w-8",
+  "inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center gap-1.5 rounded-badge border px-3 text-xs font-medium transition-[background-color,border-color,color] duration-[var(--kb-motion-duration-micro)] ease-[var(--kb-motion-ease-standard)] disabled:cursor-not-allowed disabled:opacity-45 md:min-h-8 md:min-w-8",
   {
     variants: {
       active: {
@@ -156,7 +156,7 @@ export const botProofVariants = cva(
         idle: [
           "text-on-surface-variant",
           "motion-safe:before:size-3 motion-safe:before:flex-none motion-safe:before:rounded-full motion-safe:before:border-2 motion-safe:before:border-outline-variant motion-safe:before:border-t-current",
-          "motion-safe:data-[active=true]:before:animate-spin motion-safe:data-[active=true]:before:[--animate-spin:spin_750ms_linear_infinite]",
+          "motion-safe:data-[active=true]:before:animate-spin motion-safe:data-[active=true]:before:[--animate-spin:spin_var(--kb-motion-duration-spinner)_linear_infinite]",
         ],
         verified: "text-on-surface-variant",
         failed: "text-error",
@@ -167,7 +167,7 @@ export const botProofVariants = cva(
 );
 
 export const dropzoneVariants = cva(
-  "flex flex-wrap items-center justify-between gap-3 rounded-panel border border-dashed px-5 py-4 transition-[background-color,border-color] duration-150 ease-out",
+  "flex flex-wrap items-center justify-between gap-3 rounded-panel border border-dashed px-5 py-4 transition-[background-color,border-color] duration-[var(--kb-motion-duration-micro)] ease-[var(--kb-motion-ease-standard)]",
   {
     variants: {
       active: {
@@ -180,7 +180,7 @@ export const dropzoneVariants = cva(
 );
 
 export const selectableCardVariants = cva(
-  "flex cursor-pointer text-left border rounded-panel transition-[background-color,border-color] duration-150 ease-out",
+  "flex cursor-pointer text-left border rounded-panel transition-[background-color,border-color] duration-[var(--kb-motion-duration-micro)] ease-[var(--kb-motion-ease-standard)]",
   {
     variants: {
       layout: {
@@ -195,6 +195,9 @@ export const selectableCardVariants = cva(
     defaultVariants: { layout: "column", selected: false },
   },
 );
+
+const popupMotion =
+  "origin-[var(--transform-origin,center)] transition-[opacity,scale] duration-[var(--kb-motion-duration-micro)] ease-[var(--kb-motion-ease-standard-decelerate)] data-[ending-style]:duration-[var(--kb-motion-duration-exit-quick)] data-[ending-style]:ease-[var(--kb-motion-ease-standard-accelerate)] data-[starting-style]:opacity-0 data-[ending-style]:opacity-0 motion-safe:data-[starting-style]:scale-[0.96] motion-safe:data-[ending-style]:scale-[0.96]";
 
 /** Common layout & typography utility constants composed via `cn(...)`. */
 export const ui = {
@@ -220,6 +223,8 @@ export const ui = {
   formGrid: "grid grid-cols-1 gap-3 @form:grid-cols-2",
   formGrid3: "grid grid-cols-1 gap-3 @form:grid-cols-3",
   formGridAuto: "grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-3.5",
+  popupMotion,
+  menuContent: `min-w-45 rounded-control border border-outline-variant bg-surface-container-lowest p-1 text-on-surface shadow-[0_8px_24px_-12px_color-mix(in_srgb,var(--md-sys-color-shadow)_40%,transparent)] ${popupMotion}`,
   menuItem:
     "flex min-h-11 w-full cursor-pointer items-center gap-2 rounded-control border-0 bg-transparent px-2.5 py-2 text-left text-inherit no-underline hover:bg-surface-container focus-visible:bg-surface-container data-[highlighted]:bg-surface-container md:min-h-9",
   navItem:

@@ -1717,7 +1717,7 @@ const numberingSeriesRow = (
     <div
       key={kind}
       class={cn(
-        "grid grid-cols-[minmax(0,1fr)_minmax(112px,0.75fr)] items-end gap-x-3 gap-y-2.5 border-b border-outline-variant px-3 py-3.5 transition-colors duration-150 ease-out [grid-template-areas:'kind_preview'_'pattern_start'] last:border-b-0 hover:bg-surface-container-low focus-within:bg-surface-container @ledger:grid-cols-[minmax(156px,1.15fr)_minmax(156px,1.15fr)_124px_minmax(156px,1fr)] @ledger:items-center @ledger:gap-3 @ledger:px-3.5 @ledger:py-3 @ledger:[grid-template-areas:none]",
+        "grid grid-cols-[minmax(0,1fr)_minmax(112px,0.75fr)] items-end gap-x-3 gap-y-2.5 border-b border-outline-variant px-3 py-3.5 transition-colors duration-[var(--kb-motion-duration-micro)] ease-[var(--kb-motion-ease-standard)] [grid-template-areas:'kind_preview'_'pattern_start'] last:border-b-0 hover:bg-surface-container-low focus-within:bg-surface-container @ledger:grid-cols-[minmax(156px,1.15fr)_minmax(156px,1.15fr)_124px_minmax(156px,1fr)] @ledger:items-center @ledger:gap-3 @ledger:px-3.5 @ledger:py-3 @ledger:[grid-template-areas:none]",
         issue !== null &&
           "bg-[color-mix(in_srgb,var(--md-sys-color-error-container)_32%,var(--md-sys-color-surface-container-lowest))]",
       )}

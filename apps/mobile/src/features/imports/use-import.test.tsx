@@ -1,7 +1,13 @@
-import { afterAll, expect, mock, test } from "bun:test";
+import { afterAll, expect, mock, spyOn, test } from "bun:test";
 import { WorkspaceId, WorkspaceSlug, type WorkspaceSummary } from "@kvitbit/domain/contract";
+import { importCopy } from "@kvitbit/ui-port/view-models";
+import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Predicate from "effect/Predicate";
+import * as Str from "effect/String";
 import { act } from "react";
+import { Animated } from "react-native";
 import { ApiProvider } from "../../runtime/api-provider-view";
 import { clientRoot, waitForRender } from "../../testing/client-root";
 import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
@@ -104,6 +110,7 @@ afterAll(() => server.stop(true));
 
 const { ImportPreview } = await import("./import-preview");
 const { ImportLossyDialog, ImportUpload } = await import("./import-upload");
+const { ImportWizard } = await import("./import-wizard");
 const { useImportWizard } = await import("./use-import");
 
 // biome-ignore lint/style/useComponentExportOnlyModules: This test fixture is never hot-reloaded.
@@ -188,4 +195,106 @@ test("native wizard sends selected files and categories to the typed import endp
       include: { contacts: true, documents: true, payments: false, expenses: false },
     },
   ]);
+});
+
+const reactProp = (node: Element, name: string): unknown => {
+  const keys = Arr.filter(Reflect.ownKeys(node), Predicate.isString);
+  return Option.match(Arr.findFirst(keys, Str.startsWith("__reactProps")), {
+    onNone: () => undefined,
+    onSome: (key) => {
+      const props: unknown = Reflect.get(node, key);
+      return props instanceof Object ? Reflect.get(props, name) : undefined;
+    },
+  });
+};
+
+const pressWithText = (container: Element, label: string) =>
+  Option.getOrUndefined(
+    Arr.findFirst(Arr.fromIterable(container.querySelectorAll("pressable")), (el) =>
+      Str.includes(label)(el.textContent ?? ""),
+    ),
+  );
+
+test("ImportWizard keeps ImportLossyDialog mounted through its exit animation when leaving lossy step", async () => {
+  requests.length = 0;
+  nextFile = summary;
+  const toValues: number[] = [];
+  let pendingFinish: ((result: { finished: boolean }) => void) | undefined;
+  const timingSpy = spyOn(Animated, "timing").mockImplementation((_value, config) => {
+    if (Predicate.isNumber(config.toValue)) toValues.push(config.toValue);
+    return {
+      start: (done?: (result: { finished: boolean }) => void) => {
+        pendingFinish = done;
+      },
+      stop: () => undefined,
+      reset: () => undefined,
+    };
+  });
+  const parallelSpy = spyOn(Animated, "parallel").mockImplementation(() => ({
+    start: (done?: (result: { finished: boolean }) => void) => {
+      pendingFinish = done;
+    },
+    stop: () => undefined,
+    reset: () => undefined,
+  }));
+
+  try {
+    await root.render(null);
+    await root.render(
+      <TestProviders locale="en">
+        <ApiProvider token={null} origin={server.url.origin}>
+          <WorkspaceProvider
+            workspace={workspace}
+            workspaces={[workspace]}
+            reload={() => undefined}
+          >
+            <ImportWizard />
+          </WorkspaceProvider>
+        </ApiProvider>
+      </TestProviders>,
+    );
+
+    const tap = async (label: string) => {
+      await waitForRender({
+        check: () => pressWithText(root.container(), label) !== undefined,
+        attempts: 200,
+        label,
+      });
+      const node = pressWithText(root.container(), label);
+      await act(() => {
+        const onPress = node === undefined ? undefined : reactProp(node, "onPress");
+        if (Predicate.isFunction(onPress)) onPress();
+      });
+    };
+
+    const copy = importCopy("en");
+    await tap("Fakturoid");
+    await tap(copy.addFiles);
+    await tap(copy.continue);
+    await waitForRender({
+      check: () => root.container().querySelector("modal") !== null,
+      attempts: 200,
+      label: "lossy modal open",
+    });
+    await act(() => {
+      pendingFinish?.({ finished: true });
+    });
+
+    toValues.length = 0;
+    await tap(copy.back);
+
+    // Modal stays mounted and animates exit before unmounting.
+    expect(toValues).toEqual([0, 0]);
+    const modal = root.container().querySelector("modal");
+    expect(modal).not.toBeNull();
+    expect(modal === null ? undefined : reactProp(modal, "visible")).toBe(true);
+
+    await act(() => {
+      pendingFinish?.({ finished: true });
+    });
+    expect(root.container().querySelector("modal")).toBeNull();
+  } finally {
+    timingSpy.mockRestore();
+    parallelSpy.mockRestore();
+  }
 });

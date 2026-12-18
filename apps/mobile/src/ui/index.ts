@@ -30,6 +30,7 @@ export {
 export { LoadingIndicator, type LoadingIndicatorProps } from "./loading-indicator";
 export { LocaleSelect, type LocaleSelectProps } from "./locale-select";
 export { MetaLine } from "./meta-line";
+export { useMeasureSheet } from "./motion";
 export { type ConfirmRequest, type Overlay, OverlayProvider, useOverlay } from "./overlay";
 export { RemoteView } from "./remote-view";
 export { SplitRow } from "./responsive-grid";

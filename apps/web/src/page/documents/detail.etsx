@@ -2988,9 +2988,7 @@ const renderActionMenu = (
     <UiMenuContent
       use={(builder) =>
         builder
-          .class(
-            "min-w-[180px] rounded-control border border-outline-variant bg-surface-container-lowest p-1 text-on-surface shadow-[0_8px_24px_-12px_color-mix(in_srgb,var(--md-sys-color-shadow)_40%,transparent)]",
-          )
+          .class(ui.menuContent)
           .attr("side", "bottom")
           .attr("align", "end")
           .attr("side-offset", "4")

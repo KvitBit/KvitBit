@@ -2,9 +2,17 @@ import { describe, expect, mock, spyOn, test } from "bun:test";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as Str from "effect/String";
 import type { ReactElement } from "react";
 import * as React from "react";
-import { BackHandler, type StyleProp, StyleSheet, type ViewStyle } from "react-native";
+import {
+  AccessibilityInfo,
+  Animated,
+  BackHandler,
+  type StyleProp,
+  StyleSheet,
+  type ViewStyle,
+} from "react-native";
 import { clientRoot } from "../testing/client-root";
 import { allText, findAll, hostTree } from "../testing/element-tree";
 import { TestProviders } from "../testing/providers";
@@ -13,6 +21,7 @@ import { LaunchUpdateScreen } from "./launch-update-screen";
 import { RequiredUpdateScreen } from "./required-update-screen";
 import { SPLASH_MARK_HEIGHT } from "./splash-surface";
 import type { UpdateActivity } from "./update-activity";
+import { IndeterminateProgress } from "./update-status";
 
 const within = (node: ReactElement) => <TestProviders>{node}</TestProviders>;
 const root = clientRoot();
@@ -230,5 +239,41 @@ describe("RequiredUpdateScreen layout", () => {
     });
     expect(pathToMark(scroll[0])).toBeUndefined();
     expect(allText(scroll[0])).toContain("The update failed.");
+  });
+
+  test("IndeterminateProgress renders a static bar without looping under reduced motion", async () => {
+    const loopSpy = spyOn(Animated, "loop");
+    let emitReduceMotion: ((enabled: boolean) => void) | undefined;
+    const listenerSpy = spyOn(AccessibilityInfo, "addEventListener").mockImplementation(
+      (event, listener) => {
+        if (event === "reduceMotionChanged") {
+          emitReduceMotion = (enabled) => {
+            Reflect.apply(listener, undefined, [enabled]);
+          };
+        }
+        return { remove: () => undefined };
+      },
+    );
+    const animatedViews = () =>
+      Arr.filter(
+        Arr.fromIterable(root.container().querySelectorAll("*")),
+        (el) => Str.toLowerCase(el.tagName) === "animated.view",
+      );
+    try {
+      await root.render(null);
+      await root.render(within(<IndeterminateProgress label="Installing update" />));
+      expect(loopSpy).toHaveBeenCalledTimes(1);
+      expect(animatedViews()).toHaveLength(1);
+
+      loopSpy.mockClear();
+      await React.act(() => {
+        emitReduceMotion?.(true);
+      });
+      expect(loopSpy).toHaveBeenCalledTimes(0);
+      expect(animatedViews()).toHaveLength(0);
+    } finally {
+      loopSpy.mockRestore();
+      listenerSpy.mockRestore();
+    }
   });
 });
