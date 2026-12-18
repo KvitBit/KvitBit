@@ -31,6 +31,12 @@ const sharedTypecheckInput = /^(?:package\.json|bun\.lock|tsconfig[^/]*\.json|tu
 const knipInput =
   /\.(?:jsonc?|sh)$|(?:^|\/)(?:\.gitignore|bunfig\.toml)$|^bun\.lock$|^\.github\/(?:workflows\/[^/]+\.ya?ml$|actions\/)/;
 const formalManifest = "formal/manifest.json";
+const formalTasksInputs = new Set([
+  formalManifest,
+  "turbo.json",
+  "package.json",
+  "scripts/generate-formal-tasks.ts",
+]);
 const formalDependencies = /^packages\/(?:api-contract|core|db|domain)\//;
 const scriptsDependencies =
   /^(?:(?:lint|scripts|apps\/mobile\/release)\/|(?:issue-pool\.config|knip)\.ts$)/;
@@ -262,6 +268,9 @@ export const planChecks = (input: {
         ),
       ],
     });
+  }
+  if (Arr.some(input.files, (file) => formalTasksInputs.has(file))) {
+    checks.push({ name: "Formal tasks sync", args: ["run", "check:formal-tasks"] });
   }
   if (
     Arr.some(

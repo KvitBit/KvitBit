@@ -224,15 +224,22 @@ test("mobile release changes typecheck the scripts project and run tests from th
   });
 });
 
-test("a changed formal manifest checks digests, while documentation does not schedule code checks", () => {
+test("a changed formal manifest checks digests and task sync, while documentation does not schedule code checks", () => {
   const input = { present: [], workspaces: [], tests: [], covered: new Set<string>() };
   expect(
     Arr.map(planChecks({ ...input, files: ["formal/manifest.json"] }), (check) => check.args),
   ).toEqual([
     ["run", "knip:check"],
     ["scripts/turbo-run.ts", "//#typecheck:formal"],
+    ["run", "check:formal-tasks"],
     ["run", "verify:formal", "--check-digests"],
   ]);
+  for (const file of ["turbo.json", "package.json", "scripts/generate-formal-tasks.ts"]) {
+    expect(planChecks({ ...input, files: [file] })).toContainEqual({
+      name: "Formal tasks sync",
+      args: ["run", "check:formal-tasks"],
+    });
+  }
   expect(planChecks({ ...input, files: ["docs/notes.md"] })).toEqual([]);
 });
 
