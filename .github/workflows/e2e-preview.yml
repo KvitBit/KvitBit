@@ -79,6 +79,7 @@ jobs:
       PREVIEW_NEON_PROJECT_ID: ${{ vars.PREVIEW_NEON_PROJECT_ID }}
       PREVIEW_NEON_PARENT_BRANCH_ID: ${{ vars.PREVIEW_NEON_PARENT_BRANCH_ID }}
       KVITBIT_PREVIEW_ID: r${{ github.run_id }}-${{ github.run_attempt }}
+      KVITBIT_PREVIEW_BANK_MAIL_DOMAIN: kvitbit.test
     steps:
       - name: Checkout trusted control plane
         uses: actions/checkout@v7
@@ -191,7 +192,7 @@ jobs:
           ALTCHA_HMAC_KEY: ${{ steps.secrets.outputs.altcha_hmac_key }}
           KVITBIT_SECRETS_KEYS: ${{ steps.secrets.outputs.secrets_keys }}
           MAILPIT_UI_PASSWORD: ${{ steps.secrets.outputs.mailpit_password }}
-          KVITBIT_BANK_MAIL_DOMAIN: kvitbit.test
+          KVITBIT_BANK_MAIL_DOMAIN: ${{ env.KVITBIT_PREVIEW_BANK_MAIL_DOMAIN }}
           KVITBIT_BANK_MAIL_WEBHOOK_SECRET: ${{ steps.secrets.outputs.bank_mail_webhook_secret }}
           KVITBIT_PREVIEW_SWEEP_INTERVAL_SECONDS: "15"
         run: |
@@ -255,7 +256,7 @@ jobs:
           KVITBIT_E2E_DATABASE_URL: ${{ steps.neon.outputs.database_direct_url }}
           KVITBIT_E2E_FLOWS: ${{ inputs.flows }}
           KVITBIT_E2E_RUN_ID: ${{ env.KVITBIT_PREVIEW_ID }}
-          KVITBIT_E2E_BANK_MAIL_DOMAIN: kvitbit.test
+          KVITBIT_E2E_BANK_MAIL_DOMAIN: ${{ env.KVITBIT_PREVIEW_BANK_MAIL_DOMAIN }}
           KVITBIT_E2E_BANK_MAIL_WEBHOOK_SECRET: ${{ steps.secrets.outputs.bank_mail_webhook_secret }}
         run: |
           # Only the disposable connection settings and candidate checkout enter the container.
@@ -334,7 +335,7 @@ jobs:
           ALTCHA_HMAC_KEY: ${{ steps.secrets.outputs.altcha_hmac_key || 'unused' }}
           KVITBIT_SECRETS_KEYS: ${{ steps.secrets.outputs.secrets_keys || 'unused' }}
           MAILPIT_UI_PASSWORD: ${{ steps.secrets.outputs.mailpit_password || 'unused' }}
-          KVITBIT_BANK_MAIL_DOMAIN: kvitbit.test
+          KVITBIT_BANK_MAIL_DOMAIN: ${{ env.KVITBIT_PREVIEW_BANK_MAIL_DOMAIN }}
           KVITBIT_BANK_MAIL_WEBHOOK_SECRET: ${{ steps.secrets.outputs.bank_mail_webhook_secret || 'unused' }}
         run: |
           set +e
