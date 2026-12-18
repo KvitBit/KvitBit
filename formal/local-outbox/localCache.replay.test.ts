@@ -79,7 +79,7 @@ import {
 const SPEC = Bun.fileURLToPath(new URL("./LocalCache.tla", import.meta.url));
 const CONFIG = Bun.fileURLToPath(new URL("./LocalCache_witness.cfg", import.meta.url));
 const T0 = 1_700_000_000_000;
-const X = "c-1";
+const X = "01932f5e-7b6a-7c3d-8e9f-000000000001";
 const TABS = ["a", "b"] as const;
 const SCOPE = { _tag: "Workspace", userId: USER, workspaceId: WS } as const;
 

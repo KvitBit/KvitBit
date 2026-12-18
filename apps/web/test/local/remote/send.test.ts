@@ -34,13 +34,65 @@ const replyTo = async (status: number, body: Schema.Json): Promise<Reply> =>
   (await send(() => json(status)(body), update(), CONTACT)).reply;
 
 describe("LocalRemote.send routes each kind to its endpoint", () => {
-  for (const [create, edit, path, method] of [
-    ["priceList.create", "priceList.update", "price-list-items", "PUT"],
-    ["expenses.record", "expenses.edit", "expenses", "PATCH"],
-  ] as const) {
+  const cases = [
+    {
+      create: "priceList.create" as const,
+      edit: "priceList.update" as const,
+      path: "price-list-items",
+      method: "PUT",
+      payload: { name: "Design", unitPrice: "100", currency: "CZK" },
+      body: {
+        id: CONTACT,
+        name: "Design",
+        description: null,
+        unit: null,
+        unitPrice: "100",
+        currency: "CZK",
+        vat: null,
+        archived: false,
+        revision: 4,
+      },
+      expectedFragment: '"name":"Design"',
+    },
+    {
+      create: "expenses.record" as const,
+      edit: "expenses.edit" as const,
+      path: "expenses",
+      method: "PATCH",
+      payload: { status: "incomplete", note: "offline" },
+      body: {
+        id: CONTACT,
+        revision: 4,
+        status: "incomplete",
+        supplier: null,
+        supplierDocumentNumber: null,
+        variableSymbol: null,
+        issuedOn: null,
+        taxableSupplyOn: null,
+        dueOn: null,
+        currency: null,
+        total: null,
+        vat: null,
+        totals: null,
+        selfAssessed: [],
+        fx: null,
+        totalCzk: null,
+        deductibility: "full",
+        deductibleVat: null,
+        deductibleVatCzk: null,
+        category: null,
+        tags: [],
+        note: "offline",
+        attachments: [],
+        payment: { settlement: "unpaid", paid: null, payments: 0 },
+        createdAt: "2026-12-01T00:00:00Z",
+        updatedAt: "2026-12-01T00:00:00Z",
+      },
+      expectedFragment: '"note":"offline"',
+    },
+  ];
+  for (const { create, edit, path, method, payload, body, expectedFragment } of cases) {
     test(`${create} and ${edit} preserve the key, body and revision`, async () => {
-      const payload = { status: "incomplete", note: "offline" };
-      const body = { ...payload, id: CONTACT, revision: 4 };
       const created = await send(
         () => json(201)(body),
         intent(create)({ payload, expectedRevision: null }),
@@ -52,7 +104,7 @@ describe("LocalRemote.send routes each kind to its endpoint", () => {
       expect(updated.calls[0]?.method).toBe(method);
       expect(updated.calls[0]?.url.pathname).toBe(`/api/v1/workspaces/${WS}/${path}/${CONTACT}`);
       expect(updated.calls[0]?.headers.get("if-match")).toBe('"3"');
-      expect(updated.calls[0]?.body).toContain('"note":"offline"');
+      expect(updated.calls[0]?.body).toContain(expectedFragment);
     });
   }
 
@@ -350,7 +402,26 @@ describe("offline template and inbox writes", () => {
     contact: CONTACT,
     lines: [{ description: "Service" }] as const,
   };
-  const saved = { id: DOC, revision: 4, schedule: null, name: payload.name, input: payload };
+  const schedule = {
+    id: "0193a000-0000-7000-8000-000000000811",
+    every: { months: 1 },
+    startOn: "2026-01-01",
+    endOn: null,
+    issueAs: "invoice",
+    autoSend: true,
+    nextOccurrence: "2026-12-01",
+    paused: false,
+    pausedReason: null,
+    pausedError: null,
+  };
+  const saved = {
+    id: DOC,
+    revision: 4,
+    archived: false,
+    schedule: null,
+    name: payload.name,
+    input: payload,
+  };
   const scheduledRequest = {
     params: { workspaceId: WorkspaceId.make(WS), templateId: TemplateId.make(DOC) },
     headers: ifMatchHeaders(3),
@@ -368,7 +439,7 @@ describe("offline template and inbox writes", () => {
     expect(outcome._tag).toBe("Failure");
   });
   test("scheduled edits repeat the guard after reading and preserve If-Match", async () => {
-    const remote = withRemote(() => json(200)({ ...saved, schedule: { pausedReason: null } }));
+    const remote = withRemote(() => json(200)({ ...saved, schedule }));
     let guards = 0;
     await remote.run((r) =>
       r
@@ -409,7 +480,7 @@ describe("offline template and inbox writes", () => {
   });
   test("a schedule attached before reconnect stops even a user-retried edit", async () => {
     const result = await send(
-      () => json(200)({ ...saved, schedule: { pausedReason: null } }),
+      () => json(200)({ ...saved, schedule }),
       intent("templates.update")({ payload, expectedRevision: 4 }),
       DOC,
     );

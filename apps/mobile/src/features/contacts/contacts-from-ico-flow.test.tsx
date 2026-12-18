@@ -66,6 +66,7 @@ const created = {
   phone: null,
   note: null,
   defaults: {},
+  registryFetchedAt: null,
   archived: false,
 };
 const fromIcoCalls: unknown[] = [];

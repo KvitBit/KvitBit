@@ -353,7 +353,7 @@ describe("server render smoke (all route groups × every locale)", () => {
           email: "billing@issuer.test",
           phone: null,
           web: null,
-          regime: "non_vat",
+          regime: "non_vat_payer",
           bankAccount: null,
         },
         branding: {

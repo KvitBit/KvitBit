@@ -4,12 +4,17 @@ import {
   contact,
   document,
   documentInput,
+  documentSummary,
   draft,
   expense,
+  expenseSummary,
   registryResult,
   workspace,
 } from "./fixtures";
 import { API_KEY, authedEnv, files, id, jsonText, runCli, WORKSPACE } from "./harness";
+
+const CONTACT_NAME_LINE = /name:\s+Acme s\.r\.o\./;
+const CONTACT_ROLES_LINE = /roles:\s+\["customer"\]/;
 
 const base = `https://kvitbit.com/api/v1/workspaces/${WORKSPACE}`;
 const ok = (body: Parameters<typeof JSON.stringify>[0]) => ({ status: 200, body });
@@ -96,8 +101,8 @@ describe("contacts", () => {
       replies: [ok(contact)],
     });
     expect(result.requests[0]?.url.href).toBe(`${base}/contacts/${contact.id}`);
-    expect(result.stdout).toContain("name:     Acme s.r.o.");
-    expect(result.stdout).toContain('roles:    ["customer"]');
+    expect(result.stdout).toMatch(CONTACT_NAME_LINE);
+    expect(result.stdout).toMatch(CONTACT_ROLES_LINE);
   });
 
   test("create builds the payload from field flags", async () => {
@@ -224,14 +229,16 @@ describe("documents", () => {
   test("list decodes its filters into the query string", async () => {
     const result = await runCli(
       ["documents", "list", "--kind", "invoice", "--status", "issued", "--from", "2026-01-01"],
-      { env: authedEnv, replies: [page([{ id: document.id, number: "2026-0001" }])] },
+      { env: authedEnv, replies: [page([documentSummary])] },
     );
     expect(result.code).toBe(0);
     const params = result.requests[0]?.url.searchParams;
     expect(params?.get("kind")).toBe("invoice");
     expect(params?.get("status")).toBe("issued");
     expect(params?.get("from")).toBe("2026-01-01");
-    expect(result.stdout).toBe(`${document.id}  2026-0001`);
+    expect(result.stdout).toBe(
+      `${document.id}  2026-0001  issued  invoice  2026-11-23  2026-12-07`,
+    );
   });
 
   test("list rejects an unknown kind before any request", async () => {
@@ -341,10 +348,10 @@ describe("expenses", () => {
   test("list passes --incomplete", async () => {
     const result = await runCli(["expenses", "list", "--incomplete"], {
       env: authedEnv,
-      replies: [page([{ id: expense.id, status: "incomplete" }])],
+      replies: [page([expenseSummary])],
     });
     expect(result.requests[0]?.url.searchParams.get("incomplete")).toBe("true");
-    expect(result.stdout).toBe(`${expense.id}  incomplete`);
+    expect(result.stdout).toBe(`${expense.id}  incomplete  -  -`);
   });
 
   test("get, create and update", async () => {
@@ -355,12 +362,15 @@ describe("expenses", () => {
     expect(got.requests[0]?.url.href).toBe(`${base}/expenses/${expense.id}`);
     expect(got.json).toEqual(expense);
 
-    const made = await runCli(["expenses", "create", "--input", '{"supplier":"Hosting Co"}'], {
-      env: authedEnv,
-      replies: [created(expense)],
-    });
+    const made = await runCli(
+      ["expenses", "create", "--input", '{"supplier":{"manual":{"name":"Hosting Co"}}}'],
+      {
+        env: authedEnv,
+        replies: [created(expense)],
+      },
+    );
     expect(made.requests[0]?.method).toBe("POST");
-    expect(made.requests[0]?.body).toEqual({ supplier: "Hosting Co" });
+    expect(made.requests[0]?.body).toEqual({ supplier: { manual: { name: "Hosting Co" } } });
 
     const edited = await runCli(
       ["expenses", "update", expense.id, "--input", '{"status":"complete"}', "--if-match", '"5"'],
@@ -401,7 +411,7 @@ describe("expenses", () => {
         "expenses",
         "create",
         "--input",
-        '{"supplier":"Hosting Co"}',
+        '{"supplier":{"manual":{"name":"Hosting Co"}}}',
         "--idempotency-key",
         "exp-0001",
       ],
@@ -409,7 +419,14 @@ describe("expenses", () => {
     );
     expect(made.requests[0]?.headers["idempotency-key"]).toBe("exp-0001");
     const bad = await runCli(
-      ["expenses", "create", "--input", '{"supplier":"Hosting Co"}', "--idempotency-key", "short"],
+      [
+        "expenses",
+        "create",
+        "--input",
+        '{"supplier":{"manual":{"name":"Hosting Co"}}}',
+        "--idempotency-key",
+        "short",
+      ],
       { env: authedEnv },
     );
     expect(bad.code).toBe(2);

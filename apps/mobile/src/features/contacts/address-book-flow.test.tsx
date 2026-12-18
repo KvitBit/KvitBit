@@ -45,11 +45,26 @@ let failBrowse = false;
 let missingCard = false;
 const contact = {
   id: contactId,
-  name: "First card",
-  revision: 1,
-  defaults: {},
   roles: ["customer"],
-  remote: { bookId: "book-a", uid: "first", uidSynthetic: false },
+  name: "First card",
+  ico: null,
+  dic: null,
+  legalForm: null,
+  address: { street: null, city: null, postalCode: null, country: "CZ" },
+  billingEmails: [],
+  phone: null,
+  note: null,
+  defaults: {},
+  registryFetchedAt: null,
+  archived: false,
+  revision: 1,
+  remote: {
+    bookId: "book-a",
+    uid: "first",
+    uidSynthetic: false,
+    particularsAt: null,
+    missingAt: null,
+  },
 };
 let server: ReturnType<typeof Bun.serve>;
 

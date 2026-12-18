@@ -924,16 +924,23 @@ test("tombstone deletes and reverse-index list drops scale with affected pages a
     }),
   ));
 
+const contactUuid = (i: number) => `01930000-0000-7000-8000-${Str.padStart(12, "0")(String(i))}`;
+
 const makeContactBody = (i: number) => ({
-  id: `con-${i}`,
+  id: contactUuid(i),
+  roles: ["customer"],
   name: i % 10 === 0 ? `Alpha Client ${i}` : `Beta Client ${i}`,
   ico: null,
   dic: null,
+  legalForm: null,
+  address: { street: null, city: null, postalCode: null, country: "CZ" },
   billingEmails: [],
-  archived: false,
-  roles: ["customer"],
-  revision: 1,
+  phone: null,
+  note: null,
   defaults: {},
+  registryFetchedAt: null,
+  archived: false,
+  revision: 1,
 });
 
 const makeCanonicalContactPages = (
@@ -941,7 +948,7 @@ const makeCanonicalContactPages = (
   pageSize: number,
 ): ReadonlyArray<CachedList> =>
   Arr.makeBy(pageCount, (p) => {
-    const ids = Arr.makeBy(pageSize, (k) => `con-${p * pageSize + k}`);
+    const ids = Arr.makeBy(pageSize, (k) => contactUuid(p * pageSize + k));
     const items = Arr.makeBy(pageSize, (k) => makeContactBody(p * pageSize + k));
     const cursor = p === 0 ? null : `c-${p}`;
     const nextCursor = p + 1 < pageCount ? `c-${p + 1}` : null;
@@ -966,7 +973,7 @@ const seedEngineFixture = Effect.fnUntraced(function* (
     putRecords: [
       ...Arr.makeBy(200, (i) => ({
         collection: "contacts" as const,
-        id: `con-${i}`,
+        id: contactUuid(i),
         revision: 1,
         body: makeContactBody(i),
         stale: false,
@@ -1027,7 +1034,7 @@ test("LocalEngine over SQLite keeps warm reads, #710 indexed queries, lookups an
 
       // 1. Warm point detail read decodes 1 cache_record row and writes nothing.
       const detail = yield* measure(
-        store.get({ workspaceId: WS, collection: "contacts", id: "con-42" }),
+        store.get({ workspaceId: WS, collection: "contacts", id: contactUuid(42) }),
       );
       expect(detail.result.source).toBe("cache");
       expect(detail.payloads).toBe(1);
@@ -1086,7 +1093,7 @@ test("LocalEngine over SQLite keeps warm reads, #710 indexed queries, lookups an
       const coldEdit = yield* measure(
         store.write("contacts.update", {
           workspaceId: WS,
-          contactId: "con-43",
+          contactId: contactUuid(43),
           expectedRevision: 1,
           payload: { name: "Updated 43" },
         }),
@@ -1098,7 +1105,7 @@ test("LocalEngine over SQLite keeps warm reads, #710 indexed queries, lookups an
       const warmEdit = yield* measure(
         store.write("contacts.update", {
           workspaceId: WS,
-          contactId: "con-42",
+          contactId: contactUuid(42),
           expectedRevision: 1,
           payload: { name: "Updated 42" },
         }),

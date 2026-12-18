@@ -249,12 +249,12 @@ describe("OnboardingScreen resume and root launcher", () => {
         Response.json(
           {
             id: "01950000-0000-7000-8000-000000000010",
-            workspaceId: RESUME_WS_ID,
+            name: null,
             iban: "CZ6508000000192000145399",
             bic: "GIBACZPX",
             currency: "CZK",
             isDefault: true,
-            archivedAt: null,
+            revision: 1,
           },
           { status: 201 },
         ),

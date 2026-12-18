@@ -145,6 +145,7 @@ const buildShareFixture = (token: string): unknown | null => {
     lines: [
       {
         id: demoId(401),
+        item: null,
         description: isCreditNote
           ? "Dobropis: návrh vizuální identity"
           : "Návrh vizuální identity a typografie",
@@ -154,6 +155,7 @@ const buildShareFixture = (token: string): unknown | null => {
         ratePercent: isProforma ? "0" : "21",
         amount: isCreditNote ? (isEur ? "-1500.00" : "-40000.00") : isEur ? "1500.00" : "40000.00",
         treatment: isProforma ? "outside_scope" : "standard",
+        deducts: null,
       },
     ],
     totals: {
@@ -174,7 +176,7 @@ const buildShareFixture = (token: string): unknown | null => {
       vatCzk: isEur ? { amount: "7938.00", currency: "CZK" } : null,
     },
     statutoryNotes: isProforma
-      ? [{ code: "proforma.not_tax_document", text: "Zálohová faktura není daňovým dokladem." }]
+      ? [{ code: "proforma_not_tax_document", text: "Zálohová faktura není daňovým dokladem." }]
       : [],
     paymentQr: sharePaymentQr(isPaid || isCreditNote, isEur),
     language: isEur ? "en" : "cs",

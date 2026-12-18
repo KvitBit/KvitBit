@@ -65,12 +65,14 @@ type DemoWire<T> = T extends BigDecimal.BigDecimal
 
 type DemoContact = Omit<typeof ContactOptionData.Encoded, "defaults"> & {
   defaults: Partial<(typeof ContactOptionData.Encoded)["defaults"]>;
+  registryFetchedAt: string | null;
 };
 type DemoDocument = DemoWire<typeof DocumentView.Encoded> & {
   contact: typeof ContactSnapshotData.Encoded;
 };
 type DemoPayment = Omit<DemoWire<typeof PaymentViewData.Encoded>, "target"> & {
   target: { document: string | undefined };
+  bankMovementId: string | null;
 };
 type DemoTemplate = Omit<DemoWire<typeof TemplateViewData.Encoded>, "input"> & {
   input: Schema.Json;
@@ -100,6 +102,7 @@ const contacts: [DemoContact, DemoContact, ...Array<DemoContact>] = [
     phone: "+420 225 340 111",
     note: null,
     defaults: { dueDays: 14, currency: "CZK", language: "cs", paymentMethod: "bank_transfer" },
+    registryFetchedAt: null,
     archived: false,
     revision: 1,
   },
@@ -115,6 +118,7 @@ const contacts: [DemoContact, DemoContact, ...Array<DemoContact>] = [
     phone: null,
     note: null,
     defaults: { dueDays: 30, currency: "EUR", language: "en", paymentMethod: "bank_transfer" },
+    registryFetchedAt: null,
     archived: false,
     revision: 1,
   },
@@ -462,6 +466,7 @@ const payments: Array<DemoPayment> = [
     method: "bank_transfer",
     note: "Bankovní převod",
     taxDocument: DOC_3_ID,
+    bankMovementId: null,
     createdAt: "2026-11-05T14:20:00Z",
   },
 ];
@@ -473,6 +478,7 @@ const templates: Array<DemoTemplate> = [
     revision: 2,
     archived: false,
     input: {
+      name: "Měsíční podpora webu — Alza",
       kind: "invoice",
       contact: CONTACT_1_ID,
       currency: "CZK",
@@ -508,6 +514,7 @@ const templates: Array<DemoTemplate> = [
     revision: 3,
     archived: false,
     input: {
+      name: "Kvartální retainer — Nordic Studio",
       kind: "invoice",
       contact: CONTACT_2_ID,
       currency: "EUR",
@@ -753,6 +760,7 @@ const documentEditorLookupRoutes: ReadonlyArray<DemoRoute> = [
         phone: null,
         note: null,
         defaults: {},
+        registryFetchedAt: null,
         archived: false,
         revision: 1,
       };
@@ -1198,6 +1206,7 @@ const recordDocumentPayment: DemoRoute["respond"] = ({ body }) => {
     method: input?.method ?? "bank_transfer",
     note: input?.note ?? null,
     taxDocument: null,
+    bankMovementId: null,
     createdAt: "2026-11-24T13:10:00Z",
   };
   const issued: Array<DemoDocument> = [];

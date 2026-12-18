@@ -609,7 +609,34 @@ describe("Workspace Onboarding Wizard (Screen 07)", () => {
     const workspace = {
       id: DEMO_WORKSPACE.id,
       slug: "wire-setup",
+      name: "Test Workspace",
+      closed: false,
       revision: 1,
+      issuingEntity: {
+        name: "Test Workspace",
+        ico: null,
+        dic: null,
+        address: { street: "", city: "", postalCode: "", country: "CZ" },
+        legalForm: null,
+        registerEntry: null,
+        email: null,
+        phone: null,
+        web: null,
+      },
+      taxRegime: "non_vat_payer",
+      taxRegimeHistory: [{ regime: "non_vat_payer", effectiveFrom: "2026-01-01" }],
+      defaults: {
+        currency: "CZK",
+        language: "cs",
+        dueDays: 14,
+        paymentMethod: "bank_transfer",
+        defaultNote: null,
+        paymentRounding: "none",
+        paymentTaxDocumentAutoSend: true,
+        preferredSeriesByKind: {},
+      },
+      reminderPolicy: { enabled: true, proformas: false, offsetsDays: [3, 10, 30] },
+      bankAccounts: [],
       branding: {
         pdfTemplate: "classic",
         accentColor: "#123456",
@@ -665,7 +692,18 @@ describe("Workspace Onboarding Wizard (Screen 07)", () => {
         bankBodies.push(await requestBody(request));
         return bankKeys.length === 1
           ? Response.json({ _tag: "Unavailable" }, { status: 503 })
-          : Response.json({ id: "bank-created" }, { status: 201 });
+          : Response.json(
+              {
+                id: "0193a000-0000-7000-8000-000000000299",
+                name: null,
+                iban: "CZ9320100000002000145399",
+                bic: "FIOBCZPPXXX",
+                currency: "CZK",
+                isDefault: true,
+                revision: 1,
+              },
+              { status: 201 },
+            );
       }
       if (path === `${base}/numbering-series` && request.method === "GET") {
         return Response.json([invoice]);

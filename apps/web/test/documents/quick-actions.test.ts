@@ -94,7 +94,30 @@ describe("Invoice row actions", () => {
         Str.endsWith("/receivables")(new URL(request.url).pathname)
           ? Response.json({
               report: "receivables",
-              buckets: [{ bucket: "not_due", documents: [{ id: DOC_ID, outstanding }] }],
+              period: { from: "2026-01-01", to: "2026-12-31" },
+              asOf: "2026-12-01",
+              buckets: [
+                {
+                  bucket: "not_due",
+                  count: 1,
+                  total: outstanding,
+                  documents: [
+                    {
+                      id: DOC_ID,
+                      kind: "invoice",
+                      number: "2026-0001",
+                      contact: { id: invoice.contact.contactId, name: invoice.contact.name },
+                      currency: "CZK",
+                      dueOn: "2026-12-15",
+                      daysOverdue: 0,
+                      outstanding,
+                      outstandingCzk: outstanding,
+                    },
+                  ],
+                },
+              ],
+              total: outstanding,
+              overdue: { total: { amount: "0", currency: "CZK" }, count: 0 },
             })
           : jsonDocument(invoice),
     });

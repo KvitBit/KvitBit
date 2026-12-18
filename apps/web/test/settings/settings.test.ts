@@ -22,6 +22,7 @@ import {
   UserId,
   WorkspaceId,
   WorkspaceSlug,
+  type WorkspaceView,
 } from "@kvitbit/domain";
 import { createSend, renderActions, type Send } from "@kvitbit/effect-ui-jsx/runtime";
 import { I18n, ViewModels } from "@kvitbit/ui-port";
@@ -36,11 +37,7 @@ import { definePage } from "../../src/app/page";
 import * as Remote from "../../src/app/remote";
 import { demoRoutes } from "../../src/demo";
 import { match } from "../../src/demo/router";
-import {
-  czechAccountFromIban,
-  previewNumberingPattern,
-  type WorkspaceDetail,
-} from "../../src/page/settings/models";
+import { czechAccountFromIban, previewNumberingPattern } from "../../src/page/settings/models";
 import * as Settings from "../../src/page/settings/settings";
 import type { Markup } from "../../src/ui/html";
 import { SyncTabsScroll, UiSelect } from "../../src/ui/sdk";
@@ -82,7 +79,7 @@ const workspaceFixture = <A>(endpoint: string, schema: Schema.Decoder<A>) => {
   );
 };
 
-const sampleWorkspace: WorkspaceDetail = {
+const sampleWorkspace: WorkspaceView = {
   id: WorkspaceId.make(DEMO_WORKSPACE.id),
   slug: WorkspaceSlug.make(DEMO_WORKSPACE.slug),
   name: DEMO_WORKSPACE.name,
@@ -112,6 +109,7 @@ const sampleWorkspace: WorkspaceDetail = {
     defaultNote: "Děkujeme.",
     paymentRounding: "whole_unit",
     paymentTaxDocumentAutoSend: true,
+    preferredSeriesByKind: {},
   },
   reminderPolicy: {
     enabled: true,

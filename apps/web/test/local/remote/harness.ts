@@ -103,7 +103,22 @@ export const intent =
     ...overrides,
   });
 
-export const contactJson = { id: CONTACT, name: "Acme s.r.o.", defaults: {}, revision: 4 };
+export const contactJson = {
+  id: CONTACT,
+  roles: ["customer"],
+  name: "Acme s.r.o.",
+  ico: null,
+  dic: null,
+  legalForm: null,
+  address: { street: null, city: null, postalCode: null, country: "CZ" },
+  billingEmails: [],
+  phone: null,
+  note: null,
+  defaults: {},
+  registryFetchedAt: null,
+  archived: false,
+  revision: 4,
+};
 
 const bd = (n: number) => BigDecimal.fromBigInt(BigInt(n));
 const money = (n: number) => ({ amount: bd(n), currency: "CZK" as const });

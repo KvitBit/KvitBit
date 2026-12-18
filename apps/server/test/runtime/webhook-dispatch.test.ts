@@ -69,7 +69,7 @@ test("AlertFanout POSTs to matching webhooks; not-accepted retries, a refused ad
     layerWebhookSecretCipher(DEV_WEBHOOK_SECRET_KEY),
   );
   const workflow = makeWorkflowHandlersLayer({ deliveryRetrySchedule: Schedule.recurs(2) }).pipe(
-    Layer.provide(ports),
+    Layer.provideMerge(ports),
     Layer.provideMerge(WorkflowEngine.layerMemory),
   );
   const exit = await runSqlCore({
