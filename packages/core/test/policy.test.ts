@@ -40,8 +40,13 @@ const GROUPS: ReadonlyArray<{
       "report.run",
       "report.export",
       "expense.attachment.read",
+      "notification.read",
     ],
     allowed: ["owner", "admin", "member", "accountant", "System"],
+  },
+  {
+    actions: ["notification.write"],
+    allowed: ["owner", "admin", "member", "accountant"],
   },
   {
     actions: [
@@ -70,7 +75,10 @@ const GROUPS: ReadonlyArray<{
     allowed: ["owner", "admin", "member", "System"],
   },
   { actions: ["document.unlock", "document.overrideNumber"], allowed: ["owner", "admin"] },
-  { actions: ["workspace.settings", "webhook.manage"], allowed: ["owner", "admin"] },
+  {
+    actions: ["workspace.settings", "webhook.read", "webhook.manage"],
+    allowed: ["owner", "admin"],
+  },
   { actions: ["member.invite", "member.setRole", "invitation.read"], allowed: ["owner", "admin"] },
   { actions: ["member.manageAdmins", "contact.setBackend"], allowed: ["owner"] },
   { actions: ["member.leave"], allowed: ["admin", "member", "accountant"] },
@@ -132,7 +140,6 @@ describe("can: table 2.3", () => {
 
 describe("can: scopes (R1)", () => {
   const SESSION_ONLY: ReadonlyArray<Action> = [
-    "webhook.manage",
     "workspace.close",
     "workspace.transferOwnership",
     "apiKey.manage",
@@ -143,7 +150,7 @@ describe("can: scopes (R1)", () => {
     "grant.revoke.own",
   ];
 
-  test("every Action maps to one of the ten areas", () => {
+  test("every Action maps to one of the twelve areas", () => {
     for (const action of ACTIONS) {
       expect(SCOPE_AREAS).toContain(actionScope(action).area);
     }
@@ -227,6 +234,8 @@ const SCOPES: Readonly<Record<Action, string>> = {
   "share.read": "share:read",
   "report.run": "reports:read",
   "report.export": "reports:read",
+  "notification.read": "notifications:read",
+  "notification.write": "notifications:write",
   "contact.write": "contacts:write",
   "priceList.write": "catalog:write",
   "template.write": "templates:write",
@@ -245,7 +254,8 @@ const SCOPES: Readonly<Record<Action, string>> = {
   "document.unlock": "documents:write",
   "document.overrideNumber": "documents:write",
   "workspace.settings": "workspace:write",
-  "webhook.manage": "workspace:write",
+  "webhook.read": "webhooks:read",
+  "webhook.manage": "webhooks:write",
   "member.invite": "members:write",
   "member.setRole": "members:write",
   "invitation.read": "members:read",
@@ -288,7 +298,7 @@ describe("can: special rules", () => {
   });
 
   // `taxProfile.export` is a write only so tokens need workspace:write; accountant grants are read-only.
-  test("the accountant holds no write outside leave, own grants and the Tax Profile export", () => {
+  test("the accountant holds no write outside leave, own grants, notifications and the Tax Profile export", () => {
     const accountant = member("accountant");
     const writes = EffectArray.filter(
       ACTIONS,
@@ -298,6 +308,7 @@ describe("can: special rules", () => {
       "grant.create",
       "grant.revoke.own",
       "member.leave",
+      "notification.write",
       "taxProfile.export",
     ]);
   });

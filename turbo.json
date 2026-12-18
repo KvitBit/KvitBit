@@ -226,6 +226,7 @@
         "packages/api-contract/test/access.property.test.ts",
         "packages/api-contract/test/access.test.ts",
         "packages/adapters/src/sql/transaction.ts",
+        "packages/adapters/src/webhook/**",
         "packages/cli/src/keyring.ts",
         "packages/cli/src/settings.ts",
         "packages/cli/src/commands/config.ts",
@@ -233,6 +234,7 @@
         "packages/ui-port/src/local/**",
         "packages/ui-port/test/local/support.ts",
         "packages/db/drizzle/20261123175822_init/migration.sql",
+        "packages/db/drizzle/20261218011532_mcp_subscriptions_and_webhooks/migration.sql",
         "apps/mobile/release/mobile-production-source.test.ts",
         "apps/mobile/release/ota-backend-closure.verify.test.ts",
         "apps/server/src/**",
@@ -557,6 +559,48 @@
         "packages/adapters/src/**",
         "packages/core/src/**",
         "packages/db/src/**",
+        "packages/db/drizzle/**",
+        "packages/domain/src/**"
+      ],
+      "outputs": []
+    },
+    "//#formal:tlc:mcp-subscriptions": {
+      "inputs": [
+        "formal/run-formal.ts",
+        "formal/toolchain/**",
+        "formal/manifest.json",
+        "formal/mcp-webhooks/McpSubscriptions*.tla",
+        "formal/mcp-webhooks/McpSubscriptions*.cfg"
+      ],
+      "passThroughEnv": ["JAVA_HOME"],
+      "env": ["FORMAL_JAVA", "TLA2TOOLS"],
+      "outputs": []
+    },
+    "//#formal:tlc:webhook-lifecycle": {
+      "inputs": [
+        "formal/run-formal.ts",
+        "formal/toolchain/**",
+        "formal/manifest.json",
+        "formal/mcp-webhooks/WebhookLifecycle*.tla",
+        "formal/mcp-webhooks/WebhookLifecycle*.cfg"
+      ],
+      "passThroughEnv": ["JAVA_HOME"],
+      "env": ["FORMAL_JAVA", "TLA2TOOLS"],
+      "outputs": []
+    },
+    "//#formal:replay:mcp-webhooks": {
+      "inputs": [
+        "formal/run-formal.ts",
+        "formal/manifest.json",
+        "formal/mcp-webhooks/mcpWebhooks.replay.test.ts",
+        "apps/server/src/**",
+        "apps/server/test/**",
+        "packages/api-contract/src/**",
+        "packages/adapters/src/**",
+        "packages/core/src/**",
+        "packages/core/test/**",
+        "packages/db/src/**",
+        "packages/db/drizzle/**",
         "packages/domain/src/**"
       ],
       "outputs": []
@@ -709,6 +753,9 @@
         "//#formal:replay:cli-auth-keyring",
         "//#formal:tlc:cli-auth",
         "//#formal:replay:cli-auth",
+        "//#formal:tlc:mcp-subscriptions",
+        "//#formal:tlc:webhook-lifecycle",
+        "//#formal:replay:mcp-webhooks",
         "//#formal:tlc:bank-movements",
         "//#formal:replay:bank-movements"
       ],
@@ -846,6 +893,30 @@
       "env": ["FORMAL_JAVA", "TLA2TOOLS"],
       "outputs": []
     },
+    "//#formal:wide:mcp-subscriptions": {
+      "inputs": [
+        "formal/run-formal.ts",
+        "formal/toolchain/**",
+        "formal/manifest.json",
+        "formal/mcp-webhooks/McpSubscriptions*.tla",
+        "formal/mcp-webhooks/McpSubscriptions*.cfg"
+      ],
+      "passThroughEnv": ["JAVA_HOME"],
+      "env": ["FORMAL_JAVA", "TLA2TOOLS"],
+      "outputs": []
+    },
+    "//#formal:wide:webhook-lifecycle": {
+      "inputs": [
+        "formal/run-formal.ts",
+        "formal/toolchain/**",
+        "formal/manifest.json",
+        "formal/mcp-webhooks/WebhookLifecycle*.tla",
+        "formal/mcp-webhooks/WebhookLifecycle*.cfg"
+      ],
+      "passThroughEnv": ["JAVA_HOME"],
+      "env": ["FORMAL_JAVA", "TLA2TOOLS"],
+      "outputs": []
+    },
     "//#formal:wide:bank-movements": {
       "inputs": [
         "formal/run-formal.ts",
@@ -892,6 +963,9 @@
         "//#formal:replay:cli-auth-keyring",
         "//#formal:wide:cli-auth",
         "//#formal:replay:cli-auth",
+        "//#formal:wide:mcp-subscriptions",
+        "//#formal:wide:webhook-lifecycle",
+        "//#formal:replay:mcp-webhooks",
         "//#formal:wide:bank-movements",
         "//#formal:replay:bank-movements"
       ],

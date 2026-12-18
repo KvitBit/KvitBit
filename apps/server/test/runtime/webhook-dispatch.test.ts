@@ -40,6 +40,8 @@ const hook = (id: WebhookId, url: string, topics: ReadonlyArray<string>, secret:
   name: id,
   url,
   secretCiphertext: secret,
+  previousSecretCiphertext: null,
+  previousSecretExpiresAt: null,
   topics,
   enabled: true,
   lastDeliveredAt: null,

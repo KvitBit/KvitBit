@@ -85,18 +85,28 @@ export const toNullableIsoString = (value: Date | string | null | undefined): st
 /** Normalizes stored `(access, scopes)` columns into a schema-consistent `GrantedAccess`. */
 const isScope = Schema.is(Scope);
 
+const sameScopeSet = (actual: ReadonlyArray<Scope>, expected: ReadonlyArray<Scope>): boolean =>
+  actual.length === expected.length && Arr.every(expected, (scope, i) => actual[i] === scope);
+
 export const normalizeStoredAccess = (stored: {
   readonly access: AccessMode;
   readonly scopes: ReadonlyArray<string>;
 }): GrantedAccess => {
   const { access, scopes } = stored;
+  const normalized = normalizeScopes(Arr.filter(scopes, isScope));
+  // Pre-existing presets stored fewer scopes before new ScopeAreas were added; PrincipalResolver
+  // enforces stored scopes verbatim, so downgrade stale presets to "custom" instead of widening display.
   switch (access) {
     case "read":
-      return { access: "read", scopes: READ_SCOPES };
+      return sameScopeSet(normalized, READ_SCOPES)
+        ? { access: "read", scopes: READ_SCOPES }
+        : { access: "custom", scopes: normalized };
     case "read_write":
-      return { access: "read_write", scopes: ALL_SCOPES };
+      return sameScopeSet(normalized, ALL_SCOPES)
+        ? { access: "read_write", scopes: ALL_SCOPES }
+        : { access: "custom", scopes: normalized };
     case "custom":
-      return { access: "custom", scopes: normalizeScopes(Arr.filter(scopes, isScope)) };
+      return { access: "custom", scopes: normalized };
   }
 };
 

@@ -54,8 +54,7 @@ export const taxProfile = {
 
   "settings.taxProfile.year.title": "Dane roczne",
   "settings.taxProfile.year.label": "Rok podatkowy",
-  "settings.taxProfile.year.intro":
-    "Dane za jeden rok podatkowy. Liczba miesięcy to miesiące, w których warunek był spełniony.",
+  "settings.taxProfile.year.intro": "Liczba miesięcy to miesiące, w których warunek był spełniony.",
   "settings.taxProfile.year.activityMonths": "Miesiące prowadzenia działalności",
   "settings.taxProfile.year.spouseMonths": "Miesiące ulgi na małżonka",
   "settings.taxProfile.year.spouseZtppMonths": "W tym miesiące, gdy małżonek miał ZTP/P",

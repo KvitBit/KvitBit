@@ -224,6 +224,70 @@ describe("shell notifications", () => {
     });
   });
 
+  test("clicking notifications with Expense, Expenses, Contact, and Contacts targets navigates to the right routes", () => {
+    const expenseId = "0193a0b0-0000-7000-8000-000000000101";
+    const contactId = "0193a0b0-0000-7000-8000-000000000202";
+    const mk = (
+      id: string,
+      topic: string,
+      params: Readonly<Record<string, string | number | null>>,
+    ): NotificationView =>
+      decodeView({
+        id,
+        workspaceId: DEMO_WORKSPACE.id,
+        topic,
+        severity: "info",
+        params,
+        resource: null,
+        readAt: null,
+        createdAt: "2026-11-30T10:00:00Z",
+      });
+    const expenseCreated = mk("0193a0b0-0000-7000-8000-0000000000b1", "expense.created", {
+      topic: "expense.created",
+      version: 1,
+      expenseId,
+      description: "Hosting",
+      amount: "120.00",
+      currency: "EUR",
+      supplierName: null,
+    });
+    const expenseDeleted = mk("0193a0b0-0000-7000-8000-0000000000b2", "expense.deleted", {
+      topic: "expense.deleted",
+      version: 1,
+      expenseId,
+      description: "Hosting",
+      amount: "120.00",
+      currency: "EUR",
+    });
+    const contactCreated = mk("0193a0b0-0000-7000-8000-0000000000b3", "contact.created", {
+      topic: "contact.created",
+      version: 1,
+      contactId,
+      name: "Acme s.r.o.",
+      ico: null,
+    });
+    const contactInvalidId = mk("0193a0b0-0000-7000-8000-0000000000b4", "contact.updated", {
+      topic: "contact.updated",
+      version: 1,
+      contactId: "not-a-uuid",
+      name: "Acme s.r.o.",
+      ico: null,
+    });
+    const inbox = withInbox([expenseCreated, expenseDeleted, contactCreated, contactInvalidId], 4);
+    expect(
+      updateNotifications(inbox, Message.ClickedNotification({ id: expenseCreated.id })).navigate,
+    ).toBe(`/w/${WS}/expenses/${expenseId}`);
+    expect(
+      updateNotifications(inbox, Message.ClickedNotification({ id: expenseDeleted.id })).navigate,
+    ).toBe(`/w/${WS}/expenses`);
+    expect(
+      updateNotifications(inbox, Message.ClickedNotification({ id: contactCreated.id })).navigate,
+    ).toBe(`/w/${WS}/contacts/${contactId}`);
+    expect(
+      updateNotifications(inbox, Message.ClickedNotification({ id: contactInvalidId.id })).navigate,
+    ).toBe(`/w/${WS}/contacts`);
+  });
+
   test("clicking a row of an unknown workspace marks it read and stays", () => {
     const result = updateNotifications(
       withInbox([FOREIGN], 1),

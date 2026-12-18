@@ -1,7 +1,7 @@
 /** Workspace-scoped runners without a record subject: team, reports, registry contacts. */
 
 import { ContactId, IsoDate, type UserId, type WorkspaceId } from "@kvitbit/domain/contract";
-import { Api } from "@kvitbit/ui-port";
+import { Api, Format } from "@kvitbit/ui-port";
 import { type CommandId, copyLocale } from "@kvitbit/ui-port/commands";
 import { LocalStore } from "@kvitbit/ui-port/local";
 import * as BigDecimal from "effect/BigDecimal";
@@ -103,8 +103,9 @@ const fxRate = runner(
     const rate = yield* store.online((c) =>
       c.reports.fxRate({ params: { workspaceId: ws.id, currency: code }, query: { on } }),
     );
+    const fixing = Format.formatDate({ locale: request.locale, date: rate.fixingDate });
     const line = `${rate.quantity} ${rate.currency} = ${decimalText(request, rate.rate)} CZK`;
-    return done({ toast: `${toast(request.locale, "fxRate")} ${rate.fixingDate}: ${line}` });
+    return done({ toast: `${toast(request.locale, "fxRate")} ${fixing}: ${line}` });
   }),
 );
 

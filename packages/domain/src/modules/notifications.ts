@@ -48,8 +48,44 @@ export const AlertTopic = Schema.Literals([
   "carddav.server_damaged",
   "bank_payment.matched",
   "bank_payment.unmatched",
+  "document.issued",
+  "document.cancelled",
+  "document.paid",
+  "payment.recorded",
+  "payment.removed",
+  "expense.created",
+  "expense.deleted",
+  "contact.created",
+  "contact.updated",
 ]);
 export type AlertTopic = typeof AlertTopic.Type;
+
+/**
+ * Whether a topic is enabled by default for personal channels when no preference row exists
+ * (ADR-0016): operational/security topics default on, the nine business topics opt in.
+ */
+export const TOPIC_DEFAULT_ENABLED: Readonly<Record<AlertTopic, boolean>> = {
+  "document.delivery_failed": true,
+  "recurring.failed": true,
+  "export.failed": true,
+  "member.joined": true,
+  "workspace.api_key_created": true,
+  "carddav.server_unstable": true,
+  "carddav.server_damaged": true,
+  "bank_payment.matched": true,
+  "bank_payment.unmatched": true,
+  "document.issued": false,
+  "document.cancelled": false,
+  "document.paid": false,
+  "payment.recorded": false,
+  "payment.removed": false,
+  "expense.created": false,
+  "expense.deleted": false,
+  "contact.created": false,
+  "contact.updated": false,
+};
+
+export const topicDefaultEnabled = (topic: AlertTopic): boolean => TOPIC_DEFAULT_ENABLED[topic];
 
 const v1 = <const T extends AlertTopic, F extends Schema.Struct.Fields>(topic: T, fields: F) =>
   Schema.Struct({ topic: Schema.Literal(topic), version: Schema.Literal(1), ...fields });
@@ -107,6 +143,92 @@ export const BankPaymentUnmatchedV1 = v1("bank_payment.unmatched", {
   variableSymbol: Schema.NullOr(Schema.String),
 });
 
+export const DocumentIssuedV1 = v1("document.issued", {
+  documentId: Schema.String,
+  kind: Schema.String,
+  documentNumber: Schema.String,
+  currency: Schema.String,
+  grossAmount: Schema.String,
+  contactName: Schema.NullOr(Schema.String),
+});
+export const DocumentCancelledV1 = v1("document.cancelled", {
+  documentId: Schema.String,
+  kind: Schema.String,
+  documentNumber: Schema.NullOr(Schema.String),
+  creditNoteId: Schema.NullOr(Schema.String),
+});
+export const DocumentPaidV1 = v1("document.paid", {
+  documentId: Schema.String,
+  kind: Schema.String,
+  documentNumber: Schema.NullOr(Schema.String),
+  currency: Schema.String,
+  grossAmount: Schema.String,
+  paidAmount: Schema.String,
+  settlement: Schema.String,
+});
+export const PaymentRecordedV1 = v1("payment.recorded", {
+  paymentId: Schema.String,
+  targetKind: Schema.Literals(["document", "expense"]),
+  targetId: Schema.String,
+  documentNumber: Schema.NullOr(Schema.String),
+  currency: Schema.String,
+  amount: Schema.String,
+  method: Schema.String,
+});
+export const PaymentRemovedV1 = v1("payment.removed", {
+  paymentId: Schema.String,
+  targetKind: Schema.Literals(["document", "expense"]),
+  targetId: Schema.String,
+  documentNumber: Schema.NullOr(Schema.String),
+  currency: Schema.String,
+  amount: Schema.String,
+});
+export const ExpenseCreatedV1 = v1("expense.created", {
+  expenseId: Schema.String,
+  description: Schema.NullOr(Schema.String),
+  currency: Schema.NullOr(Schema.String),
+  amount: Schema.NullOr(Schema.String),
+  supplierName: Schema.NullOr(Schema.String),
+});
+export const ExpenseDeletedV1 = v1("expense.deleted", {
+  expenseId: Schema.String,
+  description: Schema.NullOr(Schema.String),
+  currency: Schema.NullOr(Schema.String),
+  amount: Schema.NullOr(Schema.String),
+});
+export const ContactCreatedV1 = v1("contact.created", {
+  contactId: Schema.String,
+  name: Schema.String,
+  ico: Schema.NullOr(Schema.String),
+});
+export const ContactUpdatedV1 = v1("contact.updated", {
+  contactId: Schema.String,
+  name: Schema.String,
+  ico: Schema.NullOr(Schema.String),
+});
+
+/** Current params schema keyed by topic. */
+export const TOPIC_SCHEMAS = {
+  "document.delivery_failed": DocumentDeliveryFailedV1,
+  "recurring.failed": RecurringFailedV1,
+  "export.failed": ExportFailedV1,
+  "member.joined": MemberJoinedV1,
+  "workspace.api_key_created": ApiKeyCreatedV1,
+  "carddav.server_unstable": CarddavServerUnstableV1,
+  "carddav.server_damaged": CarddavServerDamagedV1,
+  "bank_payment.matched": BankPaymentMatchedV1,
+  "bank_payment.unmatched": BankPaymentUnmatchedV1,
+  "document.issued": DocumentIssuedV1,
+  "document.cancelled": DocumentCancelledV1,
+  "document.paid": DocumentPaidV1,
+  "payment.recorded": PaymentRecordedV1,
+  "payment.removed": PaymentRemovedV1,
+  "expense.created": ExpenseCreatedV1,
+  "expense.deleted": ExpenseDeletedV1,
+  "contact.created": ContactCreatedV1,
+  "contact.updated": ContactUpdatedV1,
+} as const satisfies { readonly [T in AlertTopic]: Schema.Top };
+
 /** Every params version this build renders. */
 export const AlertParams = Schema.Union([
   DocumentDeliveryFailedV1,
@@ -118,6 +240,15 @@ export const AlertParams = Schema.Union([
   CarddavServerDamagedV1,
   BankPaymentMatchedV1,
   BankPaymentUnmatchedV1,
+  DocumentIssuedV1,
+  DocumentCancelledV1,
+  DocumentPaidV1,
+  PaymentRecordedV1,
+  PaymentRemovedV1,
+  ExpenseCreatedV1,
+  ExpenseDeletedV1,
+  ContactCreatedV1,
+  ContactUpdatedV1,
 ]);
 export type AlertParams = typeof AlertParams.Type;
 

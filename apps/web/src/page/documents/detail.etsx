@@ -2753,6 +2753,7 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>) => {
   const { doc } = bundle;
   const contact = readContactSnapshot(doc.contact);
   const permissions = documentActions(doc, ws.role);
+  const { canOpen } = availableActions(model, permissions);
 
   return (
     <Page>
@@ -2765,7 +2766,7 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>) => {
         }
         title={doc.number ?? txt(locale, "draftTitle")}
         {...(contact === undefined ? {} : { subtitle: contact.name })}
-        actions={renderDocumentActions(send, locale, model.busy, doc, ws, permissions)}
+        actions={renderDocumentActions(send, locale, model.busy, canOpen, doc, ws, permissions)}
       />
       {renderDetailTabs(locale, route, slug, doc, Remote.dataOf(model.activity)?.payments)}
       {renderDetailTab(send, locale, model, ws, bundle, model.activity, permissions)}
@@ -2843,6 +2844,7 @@ const renderDocumentActions = (
   send: Send<Message>,
   locale: PageContext["locale"],
   busy: boolean,
+  canOpen: ReturnType<typeof availableActions>["canOpen"],
   doc: DocumentView,
   ws: NonNullable<PageContext["workspace"]>,
   permissions: ReturnType<typeof documentActions>,
@@ -2853,6 +2855,7 @@ const renderDocumentActions = (
           <Button
             label={txt(locale, action.label)}
             variant={action.variant}
+            disabled={!canOpen(action.dialog)}
             testId={`document-action-${action.dialog}`}
             onClick={send(Message.OpenedDialog({ dialog: action.dialog }))}
           />,

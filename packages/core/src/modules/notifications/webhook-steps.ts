@@ -1,17 +1,18 @@
 /**
- * Workspace webhook job steps (ADR-0011), run by AlertFanout after its fan-out activity:
+ * Workspace webhook job steps (ADR-0011, ADR-0016), run by AlertFanout after its fan-out activity:
  * - `webhookTargets`: ids of the enabled webhooks subscribed to the event's topic; empty while
  *   the WebhookSender is disabled, so nothing is sent;
- * - `deliverWebhook`: one signed POST; records `last_delivered_at` or `last_error`. A refused
- *   address (`WebhookRejected`) is final; a non-2xx or network error fails with `WebhookRetry`
- *   so the workflow retries with backoff (receivers dedupe on the event id).
- * Quiet hours and digests do not apply: webhooks follow the Workspace, not a recipient.
+ * - `deliverWebhook`: one signed POST with dynamic dual-signature grace evaluation; records
+ *   `last_delivered_at` / `last_error` and inserts a 30-day `workspace_webhook_deliveries` row
+ *   on every attempt. A refused address (`WebhookRejected`) is final; a non-2xx or network error
+ *   fails with `WebhookRetry` so the workflow retries with backoff.
  */
 import {
   type AlertEventId,
   AlertTopic,
   WEBHOOK_TEST_TOPIC,
   WEBHOOK_TOPIC_EVENTS,
+  WebhookDeliveryId,
   WebhookEvent,
   type WebhookId,
   WebhookTestEvent,
@@ -22,16 +23,23 @@ import {
   WebhookRejected,
   WebhookSecretCipher,
   WebhookSender,
+  type WebhookSendResult,
 } from "@kvitbit/domain/ports";
 import * as EffectArray from "effect/Array";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+import { newId } from "../../shared/ids";
 import { CoreStore } from "../../store/CoreStore";
 import type { AlertEventRecord } from "./record";
 import { NotificationsRepo } from "./repo";
-import { type WebhookRecord, WebhooksRepo } from "./webhooks-repo";
+import {
+  type WebhookDeliveryLogStatus,
+  type WebhookDeliveryRecord,
+  WebhooksRepo,
+} from "./webhooks-repo";
 
 /** Retryable webhook failure (non-2xx or network error); the workflow retries with backoff. */
 export class WebhookRetry extends Schema.TaggedError<
@@ -40,6 +48,14 @@ export class WebhookRetry extends Schema.TaggedError<
 >()("WebhookRetry", { webhookId: Schema.String, error: Schema.String }) {}
 
 export type WebhookDeliveryStatus = "delivered" | "rejected" | "skipped";
+
+/** Minimum fields required to sign and POST a webhook (shared by workspace & personal webhooks). */
+export interface SigningTarget {
+  readonly url: string;
+  readonly secretCiphertext: string;
+  readonly previousSecretCiphertext: string | null;
+  readonly previousSecretExpiresAt: string | null;
+}
 
 /**
  * A stored event the typed `WebhookEvent` cannot encode: a topic or params version from a newer
@@ -58,8 +74,19 @@ const UnknownWebhookEvent = Schema.Struct({
 const encodeTest = Schema.encodeEffect(Schema.fromJsonString(WebhookTestEvent));
 const encodeEvent = Schema.encodeUnknownEffect(Schema.fromJsonString(WebhookEvent));
 const encodeUnknownEvent = Schema.encodeEffect(Schema.fromJsonString(UnknownWebhookEvent));
+const JsonCodec = Schema.fromJsonString(Schema.Unknown);
+const decodeJson = Schema.decodeUnknownOption(JsonCodec);
+const encodeJson = Schema.encodeUnknownEffect(JsonCodec);
 
-/** The body `Webhooks.test` sends: a `webhook.test` event without params. */
+/** Encodes a stored delivery's JSON payload back to its JSON wire string. */
+export const encodePayloadJson = (delivery: Pick<WebhookDeliveryRecord, "payloadJson">) =>
+  Effect.orDie(encodeJson(delivery.payloadJson));
+
+/** Parses a JSON wire string for storage in `payload_json`. */
+export const decodePayloadJson = (body: string): unknown =>
+  Option.getOrElse(decodeJson(body), () => body);
+
+/** The body `Webhooks.test` / `PersonalWebhooks.test` sends: a `webhook.test` event without params. */
 export const testWebhookBody = (fields: {
   readonly eventId: string;
   readonly workspaceId: string;
@@ -116,26 +143,77 @@ export const describeFailure = (error: WebhookRejected | WebhookNotAccepted): st
   return error.status === undefined ? "network_error" : `http_${error.status}`;
 };
 
+const nowIso = Effect.map(DateTime.now, DateTime.formatIso);
+
+const decryptSecret = (cipher: WebhookSecretCipher["Service"], ciphertext: string) =>
+  cipher
+    .decrypt(ciphertext)
+    .pipe(
+      Effect.catchDefect(() => Effect.fail(WebhookRejected.make({ reason: "secret_unreadable" }))),
+    );
+
+/** Whether the previous secret is still inside its rotation grace window at `now`. */
+export const hasActiveGraceSecret = (input: {
+  readonly row: SigningTarget;
+  readonly now: string;
+}): boolean =>
+  input.row.previousSecretCiphertext !== null &&
+  input.row.previousSecretExpiresAt !== null &&
+  Date.parse(input.row.previousSecretExpiresAt) > Date.parse(input.now);
+
 /**
- * Decrypts the secret and POSTs `body`, signed by the sender. An unreadable secret (wrong or
- * rotated key, corrupt row) is final like a refused address: retrying cannot fix it.
+ * Decrypts the active secret (and previous secret when its grace window is still open at attempt
+ * time) and POSTs `body`, signed by the sender. An unreadable secret is final like a refused URL.
  */
 export const sendSigned = Effect.fn("sendSigned")(function* (
-  row: WebhookRecord,
+  row: SigningTarget,
   eventId: string,
   body: string,
 ) {
   const sender = yield* WebhookSender;
   const cipher = yield* WebhookSecretCipher;
-  const secret = yield* cipher
-    .decrypt(row.secretCiphertext)
-    .pipe(
-      Effect.catchDefect(() => Effect.fail(WebhookRejected.make({ reason: "secret_unreadable" }))),
-    );
-  return yield* sender.send({ url: row.url, secret, body, eventId });
+  const secret = yield* decryptSecret(cipher, row.secretCiphertext);
+  const now = yield* nowIso;
+  const previousSecret =
+    hasActiveGraceSecret({ row, now }) && row.previousSecretCiphertext !== null
+      ? yield* decryptSecret(cipher, row.previousSecretCiphertext)
+      : undefined;
+  return yield* sender.send(
+    previousSecret === undefined
+      ? { url: row.url, secret, body, eventId }
+      : { url: row.url, secret, previousSecret, body, eventId },
+  );
 });
 
-const nowIso = Effect.map(DateTime.now, DateTime.formatIso);
+/** Summarizes a `sendSigned` Result into fields for `workspace_webhook_deliveries`. */
+export const summarizeSendOutcome = (input: {
+  readonly outcome: Result.Result<WebhookSendResult, WebhookRejected | WebhookNotAccepted>;
+  readonly at: string;
+}): {
+  readonly status: WebhookDeliveryLogStatus;
+  readonly httpStatus: number | null;
+  readonly durationMs: number | null;
+  readonly error: string | null;
+  readonly deliveredAt: string | null;
+} => {
+  if (Result.isSuccess(input.outcome)) {
+    return {
+      status: "delivered",
+      httpStatus: input.outcome.success.status,
+      durationMs: input.outcome.success.durationMs ?? null,
+      error: null,
+      deliveredAt: input.at,
+    };
+  }
+  const err = input.outcome.failure;
+  return {
+    status: err._tag === "WebhookRejected" ? "rejected" : "failed",
+    httpStatus: err.status ?? null,
+    durationMs: err.durationMs ?? null,
+    error: describeFailure(err),
+    deliveredAt: null,
+  };
+};
 
 const readEvent = Effect.fn("readEvent")(function* (workspaceId: WorkspaceId, id: AlertEventId) {
   const store = yield* CoreStore;
@@ -156,11 +234,12 @@ export const webhookTargets = Effect.fn("webhookTargets")(function* (
   return EffectArray.map(rows, (r) => r.id);
 });
 
-/** One POST of the event to one webhook; idempotent apart from the receiver's dedupe. */
+/** One POST of the event to one webhook; logs a 30-day delivery row on every attempt. */
 export const deliverWebhook = Effect.fn("deliverWebhook")(function* (
   workspaceId: WorkspaceId,
   id: AlertEventId,
   webhookId: WebhookId,
+  attempt = 1,
 ) {
   const sender = yield* WebhookSender;
   const repo = yield* WebhooksRepo;
@@ -173,11 +252,30 @@ export const deliverWebhook = Effect.fn("deliverWebhook")(function* (
   const body = yield* webhookBody(event);
   const outcome = yield* Effect.result(sendSigned(row.value, event.id, body));
   const at = yield* nowIso;
-  if (outcome._tag === "Success") {
+  const summary = summarizeSendOutcome({ outcome, at });
+  const deliveryRow: WebhookDeliveryRecord = {
+    id: yield* newId(WebhookDeliveryId.make),
+    workspaceId,
+    webhookId,
+    alertEventId: event.id,
+    eventId: event.id,
+    topic: event.topic,
+    status: summary.status,
+    httpStatus: summary.httpStatus,
+    attempt: Math.max(1, attempt),
+    durationMs: summary.durationMs,
+    payloadJson: decodePayloadJson(body),
+    error: summary.error,
+    redeliveredFromId: null,
+    deliveredAt: summary.deliveredAt,
+    createdAt: at,
+  };
+  yield* repo.insertDelivery(deliveryRow);
+  if (Result.isSuccess(outcome)) {
     yield* repo.recordResult(workspaceId, webhookId, { _tag: "Delivered", at });
     return "delivered" satisfies WebhookDeliveryStatus;
   }
-  const error = describeFailure(outcome.failure);
+  const error = summary.error ?? describeFailure(outcome.failure);
   yield* repo.recordResult(workspaceId, webhookId, { _tag: "Failed", at, error });
   if (outcome.failure._tag === "WebhookRejected") {
     return "rejected" satisfies WebhookDeliveryStatus;

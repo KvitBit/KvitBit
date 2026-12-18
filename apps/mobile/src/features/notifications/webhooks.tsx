@@ -1,11 +1,10 @@
-/** Workspace webhooks (ADR-0011); the panel renders only for owners and admins. */
+/** Workspace webhooks (ADR-0011, ADR-0016); the panel renders only for owners and admins. */
 import type { WorkspaceId } from "@kvitbit/domain/contract";
 import { describeError, inWorkspace } from "@kvitbit/ui-port/api";
+import { formatDateTime } from "@kvitbit/ui-port/format";
 import { CachedCollection, type OnlineClient } from "@kvitbit/ui-port/local";
 import {
-  NOTIFICATION_TOPICS,
   toggleDraftTopic,
-  topicLabel,
   type WebhookDraft,
   type WebhookRow,
   webhookDraftErrors,
@@ -13,7 +12,8 @@ import {
   webhookTestText,
 } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
-import Copy from "lucide-react-native/icons/copy";
+import History from "lucide-react-native/icons/history";
+import KeyRound from "lucide-react-native/icons/key-round";
 import Plus from "lucide-react-native/icons/plus";
 import Trash2 from "lucide-react-native/icons/trash";
 import { useMemo } from "react";
@@ -35,40 +35,25 @@ import {
 } from "../../ui";
 import { forkFeatureEffect } from "../ui-effect";
 import { useWebhooks, type Webhooks } from "./use-webhooks";
-import { confirmWebhookDelete, copyWebhookSecret } from "./webhook-intents";
+import {
+  confirmExpirePreviousSecret,
+  confirmWebhookDelete,
+  copyWebhookSecret,
+} from "./webhook-intents";
+import {
+  RotateSecretCard,
+  RotationStatus,
+  SecretCard,
+  TopicSwitchGroups,
+  WebhookDeliveryLog,
+} from "./webhook-shared-views";
 
-export type WebhooksViewProps = Omit<Webhooks, "webhooks" | "remove"> & {
+export type WebhooksViewProps = Omit<Webhooks, "webhooks" | "remove" | "expirePreviousSecret"> & {
   readonly rows: ReadonlyArray<WebhookRow>;
   readonly onCopySecret: (secret: string) => void;
   readonly onDelete: (row: WebhookRow) => void;
+  readonly onExpirePrevious: (row: WebhookRow) => void;
 };
-
-function SecretCard(props: {
-  readonly secret: string;
-  readonly onCopy: () => void;
-  readonly onDone: () => void;
-}) {
-  const { t } = useI18n();
-  return (
-    <Card className="gap-2">
-      <Text variant="titleMedium">{t("workspace.webhooks.secret.title")}</Text>
-      <Banner tone="warning" text={t("workspace.webhooks.secret.warning")} />
-      <Text testID="webhook-secret-value" variant="row" numeric selectable>
-        {props.secret}
-      </Text>
-      <View className="flex-row flex-wrap gap-2">
-        <Button
-          testID="webhook-copy-secret"
-          kind="filled"
-          icon={Copy}
-          label={t("workspace.webhooks.secret.copy")}
-          onPress={props.onCopy}
-        />
-        <Button kind="text" label={t("workspace.webhooks.secret.done")} onPress={props.onDone} />
-      </View>
-    </Card>
-  );
-}
 
 function DraftForm(props: {
   readonly draft: WebhookDraft;
@@ -98,14 +83,10 @@ function DraftForm(props: {
       <Text variant="labelMedium" color="onSurfaceVariant">
         {t("workspace.webhooks.topics")}
       </Text>
-      {Arr.map(NOTIFICATION_TOPICS, (topic) => (
-        <SwitchRow
-          key={topic}
-          label={text(topicLabel(topic))}
-          value={draft.topics.includes(topic)}
-          onChange={() => props.onEdit(toggleDraftTopic({ draft, topic }))}
-        />
-      ))}
+      <TopicSwitchGroups
+        selected={draft.topics}
+        onToggle={(topic) => props.onEdit(toggleDraftTopic({ draft, topic }))}
+      />
       {errors.topics !== undefined && <Banner tone="error" text={text(errors.topics)} />}
       <View className="flex-row gap-2">
         <Button
@@ -127,43 +108,102 @@ function WebhookItem(props: WebhooksViewProps & { readonly row: WebhookRow }) {
   const { t, text } = useI18n();
   const { row } = props;
   const blocked = props.busy !== null;
+  const deliveriesOpen = props.deliveries.openId === row.id;
   return (
-    <View testID={`webhook-${row.id}`} className="gap-2 py-2">
-      <Text variant="row">{row.name}</Text>
-      <Text variant="bodySmall" color="onSurfaceVariant" selectable>
-        {row.url}
-      </Text>
-      <Text variant="bodySmall" color={row.failing ? "error" : "onSurfaceVariant"}>
-        {text(row.status)}
-      </Text>
-      <SwitchRow
-        label={t("workspace.webhooks.enabled")}
-        value={row.enabled}
-        disabled={blocked}
-        onChange={(enabled) => props.setEnabled(row.id, enabled)}
-      />
-      {props.notice?.id === row.id && (
-        <Banner
-          tone={props.notice.delivered ? "info" : "error"}
-          text={text(webhookTestText(props.notice))}
+    <View testID={`webhook-${row.id}`}>
+      <Card className="gap-3">
+        <View className="gap-1">
+          <Text variant="row">{row.name}</Text>
+          <Text variant="bodySmall" color="onSurfaceVariant" selectable>
+            {row.url}
+          </Text>
+          {row.topics.length > 0 && (
+            <Text variant="bodySmall" color="onSurfaceVariant">
+              {Arr.join(Arr.map(row.topics, text), ", ")}
+            </Text>
+          )}
+          <Text variant="bodySmall" color={row.failing ? "error" : "onSurfaceVariant"}>
+            {text(row.status)}
+          </Text>
+        </View>
+        <RotationStatus
+          previousSecretExpiresAt={row.previousSecretExpiresAt}
+          isRotating={row.isRotating}
+          busy={blocked}
+          onExpire={() => props.onExpirePrevious(row)}
         />
-      )}
-      <View className="flex-row gap-2">
-        <Button
-          label={t("workspace.webhooks.test")}
-          kind="tonal"
-          busy={props.busy === row.id}
+        <SwitchRow
+          label={t("workspace.webhooks.enabled")}
+          value={row.enabled}
           disabled={blocked}
-          onPress={() => props.test(row.id)}
+          onChange={(enabled) => props.setEnabled(row.id, enabled)}
         />
-        <Button
-          label={t("workspace.webhooks.delete")}
-          kind="danger"
-          icon={Trash2}
-          disabled={blocked}
-          onPress={() => props.onDelete(row)}
-        />
-      </View>
+        {props.notice?.id === row.id && (
+          <Banner
+            tone={props.notice.delivered ? "info" : "error"}
+            text={text(webhookTestText(props.notice))}
+          />
+        )}
+        <View className="flex-row flex-wrap gap-2">
+          <Button
+            label={t("workspace.webhooks.test")}
+            kind="outlined"
+            busy={props.busy === row.id}
+            disabled={blocked}
+            className="grow"
+            onPress={() => props.test(row.id)}
+          />
+          <Button
+            testID={`webhook-rotate-${row.id}`}
+            label={t("workspace.webhooks.rotate.action")}
+            kind="outlined"
+            icon={KeyRound}
+            disabled={blocked}
+            className="grow"
+            onPress={() => props.openRotate(row.id)}
+          />
+        </View>
+        <View className="flex-row flex-wrap items-center justify-between gap-2 border-t border-outline-variant pt-1">
+          <Button
+            testID={`webhook-deliveries-${row.id}`}
+            label={
+              deliveriesOpen
+                ? t("workspace.webhooks.deliveries.hide")
+                : t("workspace.webhooks.deliveries.show")
+            }
+            kind="text"
+            icon={History}
+            className="-ml-3"
+            onPress={() => props.toggleDeliveries(row.id)}
+          />
+          <Button
+            label={t("workspace.webhooks.delete")}
+            kind="text"
+            icon={Trash2}
+            disabled={blocked}
+            className="-mr-3"
+            onPress={() => props.onDelete(row)}
+          />
+        </View>
+        {props.rotatingId === row.id && (
+          <RotateSecretCard
+            graceSeconds={props.rotateGraceSeconds}
+            busy={props.busy === row.id}
+            onSelectGrace={props.setRotateGraceSeconds}
+            onConfirm={() => props.rotateSecret(row.id)}
+            onCancel={props.cancelRotate}
+          />
+        )}
+        {deliveriesOpen && (
+          <WebhookDeliveryLog
+            intro={t("workspace.webhooks.deliveries.intro")}
+            webhookEnabled={row.enabled}
+            state={props.deliveries}
+            onLoadMore={props.loadMoreDeliveries}
+            onRedeliver={(deliveryId) => props.redeliver(row.id, deliveryId)}
+          />
+        )}
+      </Card>
     </View>
   );
 }
@@ -172,9 +212,6 @@ export function WebhooksView(props: WebhooksViewProps) {
   const { t, text } = useI18n();
   return (
     <Section title={t("workspace.webhooks.title")}>
-      <Text variant="bodyMedium" color="onSurfaceVariant">
-        {t("workspace.webhooks.intro")}
-      </Text>
       {props.error !== null && <Banner tone="error" text={text(describeError(props.error).text)} />}
       {props.secret !== null && (
         <SecretCard
@@ -200,7 +237,9 @@ export function WebhooksView(props: WebhooksViewProps) {
           onCancel={props.cancelDraft}
         />
       )}
-      {props.rows.length === 0 && <EmptyState title={t("workspace.webhooks.empty")} />}
+      {props.rows.length === 0 && props.draft === null && (
+        <EmptyState title={t("workspace.webhooks.empty")} />
+      )}
       {Arr.map(props.rows, (row) => (
         <WebhookItem key={row.id} {...props} row={row} />
       ))}
@@ -209,23 +248,36 @@ export function WebhooksView(props: WebhooksViewProps) {
 }
 
 function LoadedWebhooks(props: Parameters<typeof useWebhooks>[0]) {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   const overlay = useOverlay();
   const hooks = useWebhooks(props);
   return (
     <WebhooksView
       {...hooks}
-      rows={webhookRows(hooks.webhooks)}
+      rows={webhookRows({
+        webhooks: hooks.webhooks,
+        formatDate: (instant) => formatDateTime({ locale, instant }),
+      })}
       onCopySecret={(secret) => forkFeatureEffect(copyWebhookSecret({ overlay, t, secret }))}
       onDelete={(row) =>
         forkFeatureEffect(confirmWebhookDelete({ overlay, t, row, remove: hooks.remove }))
+      }
+      onExpirePrevious={(row) =>
+        forkFeatureEffect(
+          confirmExpirePreviousSecret({
+            overlay,
+            t,
+            row,
+            expire: hooks.expirePreviousSecret,
+          }),
+        )
       }
     />
   );
 }
 
 const loadWebhooks = (workspaceId: WorkspaceId) => (api: OnlineClient) =>
-  api.workspaceNotifications.listWebhooks({ params: inWorkspace(workspaceId) });
+  api.workspaceWebhooks.listWebhooks({ params: inWorkspace(workspaceId) });
 
 export function WebhooksPanel(props: { readonly workspaceId: WorkspaceId }) {
   const remote = useRemote({

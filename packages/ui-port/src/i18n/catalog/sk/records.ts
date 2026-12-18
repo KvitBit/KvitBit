@@ -234,14 +234,12 @@ export const records = {
   "reports.export.failed": "Export sa nepodaril. Skúste to znova.",
   "reports.dataExport.title": "Export údajov firmy",
   "reports.dataExport.hint":
-    "ZIP archív so všetkými dokladmi, nákladmi a kontaktmi tejto firmy. Príprava môže trvať niekoľko minút; medzitým môžete obrazovku opustiť.",
+    "Príprava môže trvať niekoľko minút; medzitým môžete obrazovku opustiť.",
   "reports.dataExport.start": "Exportovať všetky údaje (ZIP)",
   "reports.dataExport.preparing": "Pripravujeme export…",
   "reports.dataExport.download": "Stiahnuť ZIP",
   "reports.dataExport.expires": "K dispozícii do {date}",
   "reports.tax.title": "Daňové podania (EPO XML)",
-  "reports.tax.intro":
-    "Pripravte XML súbor pre českú Finančnú správu z dokladov a nákladov v Kvitbite.",
   "reports.tax.form": "Formulár",
   "reports.tax.cadence": "Zdaňovacie obdobie",
   "reports.tax.cadence.month": "Mesiac",

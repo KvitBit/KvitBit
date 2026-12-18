@@ -573,7 +573,7 @@ describe("Workspace Onboarding Wizard (Screen 07)", () => {
     expect(step4Cs.html).toContain("Výchozí hodnoty dokladů");
 
     const en = await renderPath("/onboarding?step=5", { locale: "en", session: signedIn });
-    expect(en.html).toContain("Live miniature invoice preview");
+    expect(en.html).toContain("Invoice preview");
   });
 
   test("writes the issuer, bank and numbering through the typed API and resumes lost replies", async () => {

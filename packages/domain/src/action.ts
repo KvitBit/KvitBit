@@ -22,6 +22,7 @@ export const Action = Schema.Literals([
   "share.read",
   "report.run",
   "report.export",
+  "notification.read",
   // Writes open to member
   "contact.write",
   "priceList.write",
@@ -38,10 +39,12 @@ export const Action = Schema.Literals([
   "document.lock",
   "share.write",
   "payment.write",
+  "notification.write",
   // owner and admin
   "document.unlock",
   "document.overrideNumber",
   "workspace.settings",
+  "webhook.read",
   "webhook.manage",
   "member.invite",
   "member.setRole",

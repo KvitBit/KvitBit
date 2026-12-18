@@ -1,21 +1,26 @@
 /**
- * Stateless MCP Streamable HTTP JSON-RPC 2.0 dispatcher (http-mcp-contracts section 6.1, 6.8).
+ * Hybrid stateless/stateful MCP Streamable HTTP JSON-RPC 2.0 dispatcher (ADR-0016,
+ * http-mcp-contracts sections 6.1, 6.8).
  *
  * - Supported protocol versions: `2025-11-25`, `2025-06-18`, `2025-03-26` (default when header
  *   absent). Unsupported versions answer 400.
- * - JSON response mode only; batches rejected; notifications answer 202 Accepted.
- * - Origin validated when present (foreign origin -> 403).
- * - Body limit 1 MB (413).
- * - Defects answer JSON-RPC `-32603` with `X-Request-Id` and nothing else.
+ * - `POST /mcp`: JSON response mode; batches rejected; notifications answer 202 Accepted.
+ *   Stateless clients without `MCP-Session-Id` stay supported; `initialize` mints a session.
+ * - `GET /mcp`: Cloud Run-safe SSE (`Accept: text/event-stream` else 406) with `Last-Event-ID`.
+ * - `DELETE /mcp`: terminates session and clears subscriptions (204 No Content).
+ * - Origin validated when present (foreign origin -> 403); body limit 1 MB (413).
  */
 
 import {
   MCP_DEFAULT_PROTOCOL_VERSION,
+  MCP_MAX_SUBSCRIPTIONS_PER_SESSION,
   MCP_PROTOCOL_VERSION,
   MCP_SERVER_NAME,
+  MCP_SESSION_HEADER,
   MCP_SUPPORTED_PROTOCOL_VERSIONS,
   RATE_LIMITS,
 } from "@kvitbit/api-contract";
+import { IdGenerator } from "@kvitbit/core";
 import * as Arr from "effect/Array";
 import * as ByteSize from "effect/ByteSize";
 import * as Effect from "effect/Effect";
@@ -24,9 +29,14 @@ import type * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import type * as Scope from "effect/Scope";
+import * as Stream from "effect/Stream";
+import * as Str from "effect/String";
 import type { PrincipalResolver } from "../auth/PrincipalResolver";
 import { RateLimiter } from "../http/edge/RateLimiter";
 import { requestIdFor } from "../http/edge/requestId";
+import { type McpSessionRecord, McpSessionsRepo } from "../persistence/repos/mcpSessions";
+import { SyncBroadcaster } from "../runtime/syncBroadcaster";
 import {
   type AuthenticatedMcpCaller,
   authenticateMcpRequest,
@@ -36,11 +46,22 @@ import type { McpConfigValues } from "./config";
 import { encodeToolError, formatCoreErrorText } from "./errors";
 import { MCP_SERVER_INSTRUCTIONS } from "./guide";
 import {
+  authorizeSubscribableUri,
   listResourceTemplates,
   listStaticResources,
   type McpResourceServices,
   readResource,
+  verifySubscribableResource,
 } from "./resources";
+import {
+  loadActiveSession,
+  mintSession,
+  parseLastEventId,
+  sessionOwnerOf,
+  sessionTimestamps,
+  terminateSession,
+} from "./sessions";
+import { buildMcpSseStream } from "./sse";
 import { callTool, listTools, type McpToolServices } from "./tools";
 
 const MCP_BODY_MAX_BYTES = 1024 * 1024;
@@ -91,7 +112,10 @@ export type McpTransportServices =
   | PrincipalResolver
   | RateLimiter
   | McpToolServices
-  | McpResourceServices;
+  | McpResourceServices
+  | McpSessionsRepo
+  | SyncBroadcaster
+  | IdGenerator;
 
 type ResponseHeaders = Record<string, string>;
 type Response = HttpServerResponse.HttpServerResponse;
@@ -260,24 +284,26 @@ const parseRequest = Effect.fnUntraced(function* (
   return { id, method, params };
 });
 
-const initialize = (
+const initialize = Effect.fnUntraced(function* (
   id: JsonRpcId,
   params: Schema.JsonObject,
+  auth: AuthenticatedMcpCaller,
   version: string,
   responseHeaders: ResponseHeaders,
-) => {
+) {
   const { protocolVersion: clientVersion } = params;
   const negotiatedVersion =
     isString(clientVersion) && SUPPORTED_VERSIONS.has(clientVersion)
       ? clientVersion
       : MCP_PROTOCOL_VERSION;
+  const session = yield* mintSession(auth, negotiatedVersion);
   return jsonRpcSuccess(
     id,
     {
       protocolVersion: negotiatedVersion,
       capabilities: {
         tools: { listChanged: false },
-        resources: { subscribe: false, listChanged: false },
+        resources: { subscribe: true, listChanged: false },
       },
       serverInfo: {
         name: MCP_SERVER_NAME,
@@ -285,9 +311,99 @@ const initialize = (
       },
       instructions: MCP_SERVER_INSTRUCTIONS,
     },
-    { ...responseHeaders, "mcp-protocol-version": negotiatedVersion },
+    {
+      ...responseHeaders,
+      "mcp-protocol-version": negotiatedVersion,
+      [MCP_SESSION_HEADER]: session.id,
+    },
   );
-};
+});
+
+const subscribeMethod = Effect.fnUntraced(function* (
+  id: JsonRpcId,
+  params: Schema.JsonObject,
+  auth: AuthenticatedMcpCaller,
+  session: Option.Option<McpSessionRecord>,
+  responseHeaders: ResponseHeaders,
+) {
+  if (Option.isNone(session)) {
+    return jsonRpcError(
+      id,
+      -32600,
+      "MCP-Session-Id header is required for resources/subscribe",
+      400,
+      responseHeaders,
+    );
+  }
+  const { uri } = params;
+  if (!isString(uri) || uri.length === 0) {
+    return jsonRpcError(id, -32602, "Invalid params: missing resource uri", 200, responseHeaders);
+  }
+  const verified = yield* verifySubscribableResource(uri, auth.caller).pipe(Effect.result);
+  if (verified._tag === "Failure") {
+    const err = verified.failure;
+    if (err._tag === "ResourceInvalidParams") {
+      return jsonRpcError(id, -32602, err.message, 200, responseHeaders);
+    }
+    const data = yield* encodeToolError(err);
+    return jsonRpcError(id, -32002, formatCoreErrorText(auth.caller)(err), 200, responseHeaders, {
+      ...data,
+      uri,
+    });
+  }
+  const repo = yield* McpSessionsRepo;
+  const ids = yield* IdGenerator;
+  const subId = yield* ids.next;
+  const { now } = yield* sessionTimestamps;
+  const outcome = yield* repo
+    .subscribe({
+      id: subId,
+      workspaceId: auth.grant.workspaceId,
+      sessionId: session.value.id,
+      uri,
+      maxSubscriptions: MCP_MAX_SUBSCRIPTIONS_PER_SESSION,
+      now,
+    })
+    .pipe(Effect.orDie);
+  if (outcome === "session_closed") {
+    return jsonRpcError(id, -32001, "Session not found or expired", 404, responseHeaders);
+  }
+  if (outcome === "cap_exceeded") {
+    return jsonRpcError(
+      id,
+      -32000,
+      `Subscription limit reached (max ${MCP_MAX_SUBSCRIPTIONS_PER_SESSION} per session)`,
+      200,
+      responseHeaders,
+    );
+  }
+  return jsonRpcSuccess(id, {}, responseHeaders);
+});
+
+const unsubscribeMethod = Effect.fnUntraced(function* (
+  id: JsonRpcId,
+  params: Schema.JsonObject,
+  auth: AuthenticatedMcpCaller,
+  session: Option.Option<McpSessionRecord>,
+  responseHeaders: ResponseHeaders,
+) {
+  if (Option.isNone(session)) {
+    return jsonRpcError(
+      id,
+      -32600,
+      "MCP-Session-Id header is required for resources/unsubscribe",
+      400,
+      responseHeaders,
+    );
+  }
+  const { uri } = params;
+  if (!isString(uri) || uri.length === 0) {
+    return jsonRpcError(id, -32602, "Invalid params: missing resource uri", 200, responseHeaders);
+  }
+  const repo = yield* McpSessionsRepo;
+  yield* repo.unsubscribe(auth.grant.workspaceId, session.value.id, uri).pipe(Effect.orDie);
+  return jsonRpcSuccess(id, {}, responseHeaders);
+});
 
 const callToolMethod = Effect.fnUntraced(function* (
   id: JsonRpcId,
@@ -347,12 +463,13 @@ const readResourceMethod = Effect.fnUntraced(function* (
 const dispatch = Effect.fnUntraced(function* (
   { id, method, params }: Effect.Success<ReturnType<typeof parseRequest>>,
   auth: AuthenticatedMcpCaller,
+  session: Option.Option<McpSessionRecord>,
   config: McpConfigValues,
   responseHeaders: ResponseHeaders,
 ) {
   switch (method) {
     case "initialize":
-      return initialize(id, params, config.version, responseHeaders);
+      return yield* initialize(id, params, auth, config.version, responseHeaders);
     case "ping":
       return jsonRpcSuccess(id, {}, responseHeaders);
     case "tools/list":
@@ -369,9 +486,39 @@ const dispatch = Effect.fnUntraced(function* (
       );
     case "resources/read":
       return yield* readResourceMethod(id, params, auth, responseHeaders);
+    case "resources/subscribe":
+      return yield* subscribeMethod(id, params, auth, session, responseHeaders);
+    case "resources/unsubscribe":
+      return yield* unsubscribeMethod(id, params, auth, session, responseHeaders);
     default:
       return jsonRpcError(id, -32601, `Method not found: ${method}`, 200, responseHeaders);
   }
+});
+
+const readSessionHeader = (request: HttpServerRequest.HttpServerRequest): string | undefined => {
+  const raw = request.headers[MCP_SESSION_HEADER];
+  return isString(raw) && raw.length > 0 ? raw : undefined;
+};
+
+const resolveOptionalSession = Effect.fnUntraced(function* (
+  request: HttpServerRequest.HttpServerRequest,
+  auth: AuthenticatedMcpCaller,
+  responseHeaders: ResponseHeaders,
+) {
+  const sessionId = readSessionHeader(request);
+  if (sessionId === undefined) {
+    return { session: Option.none<McpSessionRecord>(), headers: responseHeaders };
+  }
+  const active = yield* loadActiveSession(sessionId, auth).pipe(Effect.orDie);
+  if (Option.isNone(active)) {
+    return yield* Effect.fail(
+      jsonRpcError(null, -32001, "Session not found or expired", 404, responseHeaders),
+    );
+  }
+  return {
+    session: active,
+    headers: { ...responseHeaders, [MCP_SESSION_HEADER]: active.value.id },
+  };
 });
 
 export const handleMcpPost = Effect.fn("handleMcpPost")(
@@ -390,8 +537,205 @@ export const handleMcpPost = Effect.fn("handleMcpPost")(
       const auth = yield* authenticate(request, config, baseHeaders);
       yield* consumeGrantRateLimit(auth, headers);
       const bytes = yield* readBody(request, headers);
-      const rpc = yield* parseRequest(bytes, headers);
-      return yield* dispatch(rpc, auth, config, headers);
+      const parsed = yield* parseRequest(bytes, headers).pipe(Effect.result);
+      if (parsed._tag === "Failure") {
+        // Validate session header on client notifications (202) too when present.
+        if (parsed.failure.status === 202) {
+          const resolved = yield* resolveOptionalSession(request, auth, headers);
+          return HttpServerResponse.empty({ status: 202, headers: resolved.headers });
+        }
+        return parsed.failure;
+      }
+      if (parsed.success.method === "initialize") {
+        return yield* dispatch(parsed.success, auth, Option.none(), config, headers);
+      }
+      const resolved = yield* resolveOptionalSession(request, auth, headers);
+      return yield* dispatch(parsed.success, auth, resolved.session, config, resolved.headers);
+    }).pipe(
+      Effect.catch(Effect.succeed),
+      Effect.catchDefect(() =>
+        Effect.succeed(
+          jsonRpcError(null, -32603, `Internal error (requestId: ${requestId})`, 500, baseHeaders),
+        ),
+      ),
+    );
+  },
+);
+
+const acceptsEventStream = (request: HttpServerRequest.HttpServerRequest): boolean => {
+  const accept = request.headers["accept"];
+  return isString(accept) && Str.includes("text/event-stream")(Str.toLowerCase(accept));
+};
+
+const parseSseRequestParams = Effect.fnUntraced(function* (
+  request: HttpServerRequest.HttpServerRequest,
+  headers: ResponseHeaders,
+) {
+  if (!acceptsEventStream(request)) {
+    return yield* Effect.fail(
+      jsonRpcError(
+        null,
+        -32000,
+        "Not Acceptable: Accept header must include text/event-stream",
+        406,
+        headers,
+      ),
+    );
+  }
+  const sessionId = readSessionHeader(request);
+  if (sessionId === undefined) {
+    return yield* Effect.fail(
+      jsonRpcError(null, -32600, "MCP-Session-Id header is required", 400, headers),
+    );
+  }
+  const lastEventHeader = request.headers["last-event-id"];
+  const parsedCursor = parseLastEventId(isString(lastEventHeader) ? lastEventHeader : undefined);
+  if (!parsedCursor.valid) {
+    return yield* Effect.fail(
+      jsonRpcError(null, -32600, "Invalid Last-Event-ID header", 400, headers),
+    );
+  }
+  return { sessionId, lastEventSeq: parsedCursor.seq };
+});
+
+const openSseSession = Effect.fnUntraced(function* (
+  sessionId: string,
+  auth: AuthenticatedMcpCaller,
+  headers: ResponseHeaders,
+) {
+  const active = yield* loadActiveSession(sessionId, auth).pipe(Effect.orDie);
+  if (Option.isNone(active)) {
+    return yield* Effect.fail(
+      jsonRpcError(null, -32001, "Session not found or expired", 404, headers),
+    );
+  }
+  const owner = sessionOwnerOf(auth);
+  const repo = yield* McpSessionsRepo;
+  const { now, expiresAt } = yield* sessionTimestamps;
+  const genOpt = yield* repo.openStream(sessionId, owner, now, expiresAt).pipe(Effect.orDie);
+  if (Option.isNone(genOpt)) {
+    return yield* Effect.fail(
+      jsonRpcError(null, -32001, "Session not found or expired", 404, headers),
+    );
+  }
+  return { session: active.value, owner, generation: genOpt.value };
+});
+
+const matchesSameGrant = (
+  refreshed: AuthenticatedMcpCaller,
+  original: AuthenticatedMcpCaller,
+): boolean =>
+  refreshed.grant.grantId === original.grant.grantId &&
+  refreshed.principal.userId === original.principal.userId &&
+  refreshed.grant.workspaceId === original.grant.workspaceId;
+
+const makeSseResponse = Effect.fnUntraced(function* (
+  request: HttpServerRequest.HttpServerRequest,
+  config: McpConfigValues,
+  auth: AuthenticatedMcpCaller,
+  headers: ResponseHeaders,
+) {
+  const { sessionId, lastEventSeq } = yield* parseSseRequestParams(request, headers);
+  const { session, owner, generation } = yield* openSseSession(sessionId, auth, headers);
+  const broadcaster = yield* SyncBroadcaster;
+  const services = yield* Effect.context<McpTransportServices>();
+  const effectiveVersion = request.headers["mcp-protocol-version"] ?? session.protocolVersion;
+
+  const recheckCaller = authenticateMcpRequest(config)(request).pipe(
+    Effect.map((refreshed) =>
+      matchesSameGrant(refreshed, auth) ? Option.some(refreshed.caller) : Option.none(),
+    ),
+    Effect.orElseSucceed(() => Option.none()),
+    Effect.provideContext(services),
+  );
+
+  // Register SyncBroadcaster BEFORE initialReplay so writes after HTTP 200 are never missed.
+  const subscription = yield* broadcaster
+    .subscribe(owner.workspaceId)
+    .pipe(
+      Effect.catchTag("Unavailable", () =>
+        Effect.fail(jsonRpcError(null, -32000, "Event stream unavailable", 503, headers)),
+      ),
+    );
+  const sseStream = (yield* buildMcpSseStream({
+    sessionId,
+    owner,
+    generation,
+    protocolVersion: effectiveVersion,
+    initialCaller: auth.caller,
+    lastEventSeq,
+    subscription,
+    recheckCaller,
+    authorizeUri: (caller, uri) => authorizeSubscribableUri({ caller, uri }),
+  })).pipe(Stream.provideContext(services));
+
+  return HttpServerResponse.stream(sseStream, {
+    status: 200,
+    contentType: "text/event-stream",
+    headers: {
+      ...headers,
+      "cache-control": "no-cache, no-transform",
+      "x-accel-buffering": "no",
+      [MCP_SESSION_HEADER]: sessionId,
+    },
+  });
+});
+
+export const handleMcpGet = Effect.fn("handleMcpGet")(
+  (
+    request: HttpServerRequest.HttpServerRequest,
+    config: McpConfigValues,
+  ): Effect.Effect<Response, never, McpTransportServices | Scope.Scope> => {
+    const requestId = requestIdFor(request.headers["x-request-id"]);
+    const baseHeaders = {
+      "x-request-id": requestId,
+      "cache-control": "no-store",
+    };
+
+    return Effect.gen(function* () {
+      const headers = yield* protocolHeaders(request, config, baseHeaders);
+      const auth = yield* authenticate(request, config, baseHeaders);
+      yield* consumeGrantRateLimit(auth, headers);
+      return yield* makeSseResponse(request, config, auth, headers);
+    }).pipe(
+      Effect.catch(Effect.succeed),
+      Effect.catchDefect(() =>
+        Effect.succeed(
+          jsonRpcError(null, -32603, `Internal error (requestId: ${requestId})`, 500, baseHeaders),
+        ),
+      ),
+    );
+  },
+);
+
+export const handleMcpDelete = Effect.fn("handleMcpDelete")(
+  (
+    request: HttpServerRequest.HttpServerRequest,
+    config: McpConfigValues,
+  ): Effect.Effect<Response, never, McpTransportServices> => {
+    const requestId = requestIdFor(request.headers["x-request-id"]);
+    const baseHeaders = {
+      "x-request-id": requestId,
+      "cache-control": "no-store",
+    };
+
+    return Effect.gen(function* () {
+      const headers = yield* protocolHeaders(request, config, baseHeaders);
+      const auth = yield* authenticate(request, config, baseHeaders);
+      yield* consumeGrantRateLimit(auth, headers);
+      const sessionId = readSessionHeader(request);
+      if (sessionId === undefined) {
+        return yield* Effect.fail(
+          jsonRpcError(null, -32600, "MCP-Session-Id header is required", 400, headers),
+        );
+      }
+      const closed = yield* terminateSession(sessionId, auth).pipe(Effect.orDie);
+      if (!closed) {
+        return yield* Effect.fail(
+          jsonRpcError(null, -32001, "Session not found or expired", 404, headers),
+        );
+      }
+      return HttpServerResponse.empty({ status: 204, headers });
     }).pipe(
       Effect.catch(Effect.succeed),
       Effect.catchDefect(() =>

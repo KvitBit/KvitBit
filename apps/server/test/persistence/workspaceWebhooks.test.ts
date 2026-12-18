@@ -22,6 +22,8 @@ const row = (id: WebhookId, topics: ReadonlyArray<string>, createdAt: string) =>
   name: `hook ${id}`,
   url: "https://hooks.example.com/k",
   secretCiphertext: "cipher",
+  previousSecretCiphertext: null,
+  previousSecretExpiresAt: null,
   topics,
   enabled: true,
   lastDeliveredAt: null,

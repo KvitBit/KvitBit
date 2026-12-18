@@ -20,7 +20,11 @@ import { BankMovementsGroup } from "./groups/bankMovements";
 import { CliAuthGroup } from "./groups/cliAuth";
 import { DocumentsGroup, ShareLinksGroup } from "./groups/documents";
 import { ImportsGroup } from "./groups/imports";
-import { NotificationsGroup, WorkspaceNotificationsGroup } from "./groups/notifications";
+import {
+  NotificationsGroup,
+  WorkspaceNotificationsGroup,
+  WorkspaceWebhooksGroup,
+} from "./groups/notifications";
 import {
   BotProtectionGroup,
   ConfigGroup,
@@ -134,6 +138,7 @@ export class Api extends HttpApi.make("kvitbit")
   .add(WorkspaceNotificationsGroup)
   // workspace (session or API Key, then Workspaces.enter)
   .add(WorkspaceGroup, TeamGroup, BrandingGroup, ApiKeysGroup, ConnectedAppsGroup)
+  .add(WorkspaceWebhooksGroup)
   .add(ContactsGroup, PriceListGroup, DocumentsGroup, ShareLinksGroup)
   .add(PaymentsGroup, BankMovementsGroup, ExpensesGroup, TemplatesGroup, ReportsGroup, ImportsGroup)
   .add(AddressBooksGroup, SyncGroup, TaxProfileGroup)

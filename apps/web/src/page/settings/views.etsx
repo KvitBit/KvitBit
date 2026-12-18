@@ -117,7 +117,7 @@ const viewMoreHub = (ctx: PageContext): Markup => {
     <Page>
       <PageHeader
         title={sCopy(ctx.locale, "more.title")}
-        subtitle={ctx.workspace?.name ?? sCopy(ctx.locale, "more.subtitle")}
+        {...(ctx.workspace === null ? {} : { subtitle: ctx.workspace.name })}
       />
       <Card>
         <CardTitle title={sCopy(ctx.locale, "more.workspace")} />
@@ -449,7 +449,11 @@ const viewTaxRegime = (model: Model, ctx: PageContext, send: Send<Message>): Mar
                 columns={[
                   {
                     header: sCopy(ctx.locale, "tax.effective"),
-                    cell: (row) => <span class={ui.mono}>{row.effectiveFrom}</span>,
+                    cell: (row) => (
+                      <span class={ui.num}>
+                        {Format.formatDate({ locale: ctx.locale, date: row.effectiveFrom })}
+                      </span>
+                    ),
                   },
                   {
                     header: sCopy(ctx.locale, "tax.regime"),
@@ -1704,7 +1708,11 @@ const viewTeamMembers = (
               },
               {
                 header: sCopy(ctx.locale, "team.joined"),
-                cell: (m) => <span class={ui.mono}>{Str.slice(0, 10)(m.joinedAt)}</span>,
+                cell: (m) => (
+                  <span class={ui.num}>
+                    {Format.formatInstantDate({ locale: ctx.locale, instant: m.joinedAt })}
+                  </span>
+                ),
               },
               {
                 header: "",
@@ -1840,7 +1848,11 @@ const viewTeamInvitationsBody = (
         },
         {
           header: t.t("common.field.expires"),
-          cell: (i) => <span class={ui.mono}>{Str.slice(0, 10)(i.expiresAt)}</span>,
+          cell: (i) => (
+            <span class={ui.num}>
+              {Format.formatInstantDate({ locale: ctx.locale, instant: i.expiresAt })}
+            </span>
+          ),
         },
         {
           header: "",
@@ -1996,7 +2008,6 @@ const viewApiKeyList = (
           : []),
       ]}
     />
-    <p class={ui.muted}>{t.t("settings.apiKeys.intro")}</p>
     {viewApiKeyListBody(model, ctx, send, t, editable, rows)}
   </Card>
 );
@@ -2051,10 +2062,10 @@ const viewApiKeyListBody = (
         {
           header: t.t("common.field.expires"),
           cell: (k) => (
-            <span class={ui.mono}>
+            <span class={ui.num}>
               {k.expiresAt === null
                 ? t.t("settings.apiKeys.noExpiry")
-                : Str.slice(0, 10)(k.expiresAt)}
+                : Format.formatInstantDate({ locale: ctx.locale, instant: k.expiresAt })}
             </span>
           ),
         },
@@ -2278,10 +2289,10 @@ const viewConnectedAppsListBody = (
         {
           header: t.t("common.field.lastUsed"),
           cell: (g) => (
-            <span class={ui.mono}>
+            <span class={ui.num}>
               {g.lastUsedAt === null
                 ? sCopy(ctx.locale, "api.never")
-                : Str.slice(0, 10)(g.lastUsedAt)}
+                : Format.formatInstantDate({ locale: ctx.locale, instant: g.lastUsedAt })}
             </span>
           ),
         },
@@ -2362,10 +2373,7 @@ const viewDangerZone = (model: Model, ctx: PageContext, send: Send<Message>): Ma
     <div class={ui.stack}>
       <Card>
         <CardTitle title={t.t("settings.dangerZone.export")} />
-        <div class="flex flex-col gap-1">
-          <p>{t.t("settings.dangerZone.retention")}</p>
-          <p class={cn(ui.small, ui.muted)}>{sCopy(ctx.locale, "danger.exportDesc")}</p>
-        </div>
+        <p>{t.t("settings.dangerZone.retention")}</p>
         <CardActions>
           <Button
             label={t.t("settings.dangerZone.export")}

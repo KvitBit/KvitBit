@@ -19,8 +19,10 @@ import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
+import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Rec from "effect/Record";
+import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { runMcpRequest } from "../runtime/mcpRequests";
@@ -256,14 +258,35 @@ type ToolOperation = Effect.Effect<
   HttpToolRouter | CoreStore | McpConfig
 >;
 
-const runWithKey = (
+/** Operations whose response carries a one-time signing secret that must never sit in `request_log`. */
+const SECRET_RESULT_OPS: ReadonlySet<string> = new Set([
+  "workspaceWebhooks.createWebhook",
+  "workspaceWebhooks.rotateWebhookSecret",
+]);
+
+const decodeJsonObject = Schema.decodeUnknownOption(Schema.JsonObject);
+
+const redactSecretField = (value: Schema.Json): Schema.Json =>
+  Option.match(decodeJsonObject(value), {
+    onNone: () => value,
+    onSome: (obj) => Rec.filter(obj, (_, key) => key !== "secret"),
+  });
+
+const runWithKey = Effect.fnUntraced(function* (
   tool: HttpTool,
   auth: AuthenticatedMcpCaller,
   raw: Schema.JsonObject,
   key: RequestKey,
   operation: ToolOperation,
-) =>
-  runMcpRequest(
+) {
+  const liveSecretResult = yield* Ref.make<Schema.Json | undefined>(undefined);
+  const redact = SECRET_RESULT_OPS.has(tool.operation.operationId);
+  const recordedOp: ToolOperation = redact
+    ? Effect.flatMap(operation, (value) =>
+        Ref.set(liveSecretResult, value).pipe(Effect.as(redactSecretField(value))),
+      )
+    : operation;
+  const stored = yield* runMcpRequest(
     {
       scope: { _tag: "Workspace", workspaceId: auth.grant.workspaceId },
       key,
@@ -271,8 +294,10 @@ const runWithKey = (
       payload: { schema: Schema.JsonObject, value: confirmationBoundArgs(raw) },
       result: Schema.Json,
     },
-    operation,
+    recordedOp,
   ).pipe(Effect.catchTag("StoreUnavailable", () => Unavailable.make({ dependency: "database" })));
+  return (yield* Ref.get(liveSecretResult)) ?? stored;
+});
 
 /**
  * Operations that claim their own per-entity request keys, which must run in the outermost

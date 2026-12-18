@@ -32,6 +32,7 @@ export {
   formatDate,
   formatDateRange,
   formatDateTime,
+  formatInstantDate,
   formatMonth,
   formatMonthShort,
   parseIsoDate,

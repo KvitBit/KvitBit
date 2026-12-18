@@ -455,6 +455,54 @@
   }
 }
 
+/* Regular column subgrid shared across grouped notification preference and override matrices. */
+.kb-notif-matrix {
+  --kb-matrix-cols: minmax(10rem, 1.35fr) repeat(3, minmax(7.25rem, 1fr));
+  display: grid;
+  grid-template-columns: var(--kb-matrix-cols);
+  inline-size: 100%;
+}
+
+.kb-notif-matrix[data-cols="2"] {
+  --kb-matrix-cols: minmax(10rem, 1.35fr) repeat(2, minmax(7.25rem, 1fr));
+}
+
+.kb-notif-matrix[data-cols="4"] {
+  --kb-matrix-cols: minmax(10rem, 1.35fr) repeat(4, minmax(6.25rem, 1fr));
+}
+
+.kb-notif-matrix-group,
+.kb-notif-matrix-head,
+.kb-notif-matrix-row {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: var(--kb-matrix-cols);
+}
+
+@supports (grid-template-columns: subgrid) {
+  .kb-notif-matrix-group,
+  .kb-notif-matrix-head,
+  .kb-notif-matrix-row {
+    grid-template-columns: subgrid;
+  }
+}
+
+/* Pin wrapped channel labels to the first-line baseline shared with the topic cell. */
+.kb-notif-matrix-row td label {
+  align-items: flex-start;
+  padding-block: 0.875rem;
+}
+
+.kb-notif-matrix-row td label > :first-child {
+  margin-block: -1px;
+}
+
+@media (width >= 48rem) {
+  .kb-notif-matrix-row td label {
+    padding-block: 0.5rem;
+  }
+}
+
 /* Native popover toggletip (ⓘ) with progressive CSS Anchor Positioning. */
 [popover].kb-infotip {
   max-width: min(22rem, calc(100vw - 2rem));

@@ -59,7 +59,9 @@ export const POLICY = {
   "share.read": read("share"),
   "report.run": read("reports"),
   "report.export": read("reports"),
-  // Writes open to `member`.
+  "notification.read": read("notifications"),
+  // Writes open to `member` (and `notification.write` to every role for own alerts).
+  "notification.write": write("notifications", ALL),
   "contact.write": write("contacts", WRITERS),
   "priceList.write": write("catalog", WRITERS),
   "template.write": write("templates", WRITERS),
@@ -79,7 +81,8 @@ export const POLICY = {
   "document.unlock": write("documents", MANAGERS),
   "document.overrideNumber": write("documents", MANAGERS),
   "workspace.settings": write("workspace", MANAGERS),
-  "webhook.manage": { ...write("workspace", MANAGERS), sessionOnly: true },
+  "webhook.read": { area: "webhooks", level: "read", roles: MANAGERS },
+  "webhook.manage": write("webhooks", MANAGERS),
   "member.invite": write("members", MANAGERS),
   "member.setRole": write("members", MANAGERS),
   "invitation.read": { area: "members", level: "read", roles: MANAGERS },

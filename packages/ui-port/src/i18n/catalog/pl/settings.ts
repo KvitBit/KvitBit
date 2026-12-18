@@ -179,8 +179,7 @@ export const settings = {
 
   "settings.dangerZone.title": "Strefa niebezpieczna",
   "settings.dangerZone.transfer": "Przekaż własność",
-  "settings.dangerZone.transferBody":
-    "Wybierz członka, który zostanie właścicielem. Ty zostaniesz administratorem.",
+  "settings.dangerZone.transferBody": "Ty zostaniesz administratorem.",
   "settings.dangerZone.transferPick": "Nowy właściciel",
   "settings.dangerZone.transferConfirm": "Przekazać własność użytkownikowi {name}?",
   "settings.dangerZone.close": "Zamknij przestrzeń roboczą",
@@ -192,8 +191,6 @@ export const settings = {
   "settings.dangerZone.export": "Eksportuj wszystkie dane",
 
   "settings.apiKeys.title": "Klucze API",
-  "settings.apiKeys.intro":
-    "Klucze API pozwalają skryptom i integracjom działać w Twoim imieniu w granicach wybranych uprawnień.",
   "settings.apiKeys.create": "Utwórz klucz API",
   "settings.apiKeys.name": "Nazwa klucza",
   "settings.apiKeys.expiry": "Wygasa",
@@ -210,7 +207,7 @@ export const settings = {
   "settings.apiKeys.cappedByRole": "Możesz przyznać co najwyżej uprawnienia swojej roli.",
 
   "settings.connectedApps.title": "Połączone aplikacje",
-  "settings.connectedApps.intro": "Asystenci AI i inne aplikacje połączone przez MCP.",
+  "settings.connectedApps.intro": "Przez MCP.",
   "settings.connectedApps.member": "Połączył(a): {name}",
   "settings.connectedApps.revokeTitle": "Odłączyć aplikację {name}?",
   "settings.connectedApps.revokeBody": "Aplikacja natychmiast straci dostęp.",

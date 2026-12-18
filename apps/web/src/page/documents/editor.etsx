@@ -144,7 +144,6 @@ const CopyTable: Copy<
   | "newProformaTitle"
   | "editDraftTitle"
   | "editIssuedTitle"
-  | "subtitle"
   | "backToList"
   | "saveDraft"
   | "issue"
@@ -237,7 +236,6 @@ const CopyTable: Copy<
     newProformaTitle: "Nová zálohová faktura",
     editDraftTitle: "Upravit koncept",
     editIssuedTitle: "Upravit vystavený doklad",
-    subtitle: "Vyplňte údaje dokladu a zkontrolujte souhrn vpravo",
     backToList: "Zpět na doklady",
     saveDraft: "Uložit koncept",
     issue: "Vystavit doklad",
@@ -334,7 +332,6 @@ const CopyTable: Copy<
     newProformaTitle: "New proforma",
     editDraftTitle: "Edit draft",
     editIssuedTitle: "Edit issued document",
-    subtitle: "Fill in document details and check the summary on the right",
     backToList: "Back to documents",
     saveDraft: "Save draft",
     issue: "Issue document",
@@ -440,7 +437,6 @@ const CopyTable: Copy<
     newProformaTitle: "Nowa faktura proforma",
     editDraftTitle: "Edytuj wersję roboczą",
     editIssuedTitle: "Edytuj wystawiony dokument",
-    subtitle: "Uzupełnij dane dokumentu i sprawdź podsumowanie po prawej",
     backToList: "Wróć do dokumentów",
     saveDraft: "Zapisz wersję roboczą",
     issue: "Wystaw dokument",
@@ -538,7 +534,6 @@ const CopyTable: Copy<
     newProformaTitle: "Nová zálohová faktúra",
     editDraftTitle: "Upraviť koncept",
     editIssuedTitle: "Upraviť vystavený doklad",
-    subtitle: "Vyplňte údaje dokladu a skontrolujte súhrn vpravo",
     backToList: "Späť na doklady",
     saveDraft: "Uložiť koncept",
     issue: "Vystaviť doklad",
@@ -636,7 +631,6 @@ const CopyTable: Copy<
     newProformaTitle: "Новий рахунок-проформа",
     editDraftTitle: "Редагування чернетки",
     editIssuedTitle: "Редагування виставленого документа",
-    subtitle: "Заповніть дані документа й перевірте підсумок праворуч",
     backToList: "Назад до документів",
     saveDraft: "Зберегти чернетку",
     issue: "Виставити документ",
@@ -733,7 +727,6 @@ const CopyTable: Copy<
     newProformaTitle: "Hóa đơn chiếu lệ mới",
     editDraftTitle: "Chỉnh sửa bản nháp",
     editIssuedTitle: "Chỉnh sửa chứng từ đã phát hành",
-    subtitle: "Điền thông tin chứng từ và kiểm tra phần tóm tắt bên phải",
     backToList: "Quay lại danh sách chứng từ",
     saveDraft: "Lưu bản nháp",
     issue: "Phát hành chứng từ",
@@ -3332,7 +3325,6 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup =
     <Page>
       <PageHeader
         title={title(model, ctx)}
-        subtitle={txt(locale, "subtitle")}
         actions={renderEditorActions(send, locale, model, ws, mayEdit, retainedSymbol)}
       />
       {editorNotices(model, ctx, send)}

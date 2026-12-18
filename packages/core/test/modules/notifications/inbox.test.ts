@@ -156,3 +156,45 @@ for (const source of ["membership", "notification"] as const) {
       }),
     ));
 }
+
+test("optional workspaceId strictly isolates list, unreadCount, markRead and markAllRead to one Workspace", () =>
+  scenario(
+    Effect.gen(function* () {
+      const { admin, workspaceId, higher, lower, older, hidden, repo } = yield* populated;
+      const store = yield* CoreStore;
+      const workspaces = yield* WorkspacesRepo;
+      // Add admin as a live member of WORKSPACE_B too so both Workspaces are visible without filter.
+      yield* store.transaction(
+        workspaces.insertMembership({
+          id: NotificationId.make("01900000-0000-7000-8000-000000000099"),
+          workspaceId: WORKSPACE_B,
+          revision: 1,
+          userId: admin.userId,
+          role: "member",
+          joinedAt: at,
+          removedAt: null,
+        }),
+      );
+      const inbox = yield* Inbox.pipe(Effect.provide(InboxLive));
+      const all = yield* inbox.list(admin, page);
+      expect(all.items).toHaveLength(4);
+      const onlyA = yield* inbox.list(admin, { ...page, workspaceId });
+      expect(onlyA.items).toEqual([higher, lower, older]);
+      const onlyB = yield* inbox.list(admin, { ...page, workspaceId: WORKSPACE_B });
+      expect(onlyB.items).toEqual([hidden]);
+      const unreadB = yield* inbox.unreadCount(admin, WORKSPACE_B);
+      expect(unreadB.count).toBe(1);
+      // Cross-workspace markRead returns NotFound even though admin is a live member of both.
+      const cross = yield* Effect.flip(inbox.markRead(admin, hidden.id, workspaceId));
+      expect(cross).toEqual(NotFound.make({ entity: "Workspace", id: hidden.id }));
+      // markAllRead scoped to workspaceId leaves WORKSPACE_B untouched.
+      const markedA = yield* inbox.markAllRead(admin, workspaceId);
+      expect(markedA).toBe(3);
+      const afterA = yield* inbox.unreadCount(admin, workspaceId);
+      expect(afterA.count).toBe(0);
+      const afterB = yield* inbox.unreadCount(admin, WORKSPACE_B);
+      expect(afterB.count).toBe(1);
+      const untouchedB = yield* repo.getNotification(WORKSPACE_B, hidden.id);
+      expect(untouchedB.readAt).toBeNull();
+    }),
+  ));

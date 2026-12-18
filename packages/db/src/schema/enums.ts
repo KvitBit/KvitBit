@@ -149,6 +149,8 @@ export const scopeAreaValues = [
   "templates",
   "reports",
   "share",
+  "notifications",
+  "webhooks",
 ] as const;
 /** http-mcp-contracts.md:98 `AccessMode`. */
 export const accessModeValues = ["read", "read_write", "custom"] as const;

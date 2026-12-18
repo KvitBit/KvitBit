@@ -339,9 +339,9 @@ const directDownloadContent = (
         [Str.trim(t.t("public.androidDownload.size", { size: "" })), formatBytes(data.sizeBytes)],
         [
           local(ctx.locale, "releasedOn"),
-          Format.formatDate({
+          Format.formatInstantDate({
             locale: ctx.locale,
-            date: Str.slice(0, 10)(data.releasedAt),
+            instant: data.releasedAt,
           }),
         ],
         [local(ctx.locale, "minSdk"), `API ${data.minAndroidSdk}+`],

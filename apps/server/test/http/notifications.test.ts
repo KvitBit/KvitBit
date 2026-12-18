@@ -132,17 +132,22 @@ describe("notifications group", () => {
     expect(await (await get("/notifications/unread-count")).json()).toEqual({ count: 0 });
   });
 
-  test("preferences default on; mandatory in-app cannot be disabled", async () => {
+  test("operational preferences default on, business topics opt-in; mandatory in-app cannot be disabled", async () => {
     const initial = decodePreferences(
       await (await get("/account/notification-preferences")).json(),
     );
-    expect(Arr.every(initial.preferences, (p) => p.enabled)).toBe(true);
+    expect(
+      findPref(initial.preferences, (p) => p.topic === "member.joined" && p.channel === "email"),
+    ).toMatchObject({ enabled: true, mandatory: false });
+    expect(
+      findPref(initial.preferences, (p) => p.topic === "document.issued" && p.channel === "email"),
+    ).toMatchObject({ enabled: false, mandatory: false });
     expect(
       findPref(
         initial.preferences,
         (p) => p.topic === "document.delivery_failed" && p.channel === "in_app",
       ),
-    ).toMatchObject({ mandatory: true });
+    ).toMatchObject({ enabled: true, mandatory: true });
 
     const patchPrefs = (body: typeof NotificationPreferencesPatch.Encoded) =>
       h.fetch("/api/v1/account/notification-preferences", {
@@ -164,7 +169,7 @@ describe("notifications group", () => {
     ).toMatchObject({ enabled: false, mandatory: false });
   });
 
-  test("timing round-trips; unknown zone and webhook channel are 422; push stays instant", async () => {
+  test("timing round-trips; unknown zone is 422; webhook and push stay instant", async () => {
     const patch = (body: typeof NotificationPreferencesPatch.Encoded) =>
       h.fetch("/api/v1/account/notification-preferences", {
         ...json(body),
@@ -185,9 +190,11 @@ describe("notifications group", () => {
 
     expect((await patch({ timeZone: "Mars/Olympus_Mons" })).status).toBe(422);
     const webhook = await patch({
-      preferences: [{ topic: "member.joined", channel: "webhook", enabled: true }],
+      preferences: [
+        { topic: "member.joined", channel: "webhook", enabled: true, digestMode: "daily" },
+      ],
     });
-    expect(webhook.status).toBe(422);
+    expect(webhook.status).toBe(200);
 
     const digests = await patch({
       preferences: [
@@ -203,6 +210,7 @@ describe("notifications group", () => {
       findPref(saved, (p) => p.topic === "member.joined" && p.channel === channel);
     expect(of("email")).toMatchObject({ digestMode: "daily" });
     expect(of("push")).toMatchObject({ digestMode: "instant" });
+    expect(of("webhook")).toMatchObject({ enabled: true, digestMode: "instant" });
   });
 
   test("workspace overrides: override, inherit, mandatory in-app disable is 422", async () => {

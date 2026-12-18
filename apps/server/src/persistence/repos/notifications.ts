@@ -122,7 +122,7 @@ const DELIVERY_COLUMNS = Arr.join(", ")([
   col.instant("created_at"),
 ]);
 
-const DeliveryChannel = Schema.Literals(["email", "push"]);
+const DeliveryChannel = Schema.Literals(["email", "push", "webhook"]);
 
 const decodeDelivery = (row: DbRow): DeliveryRecord => ({
   id: NotificationDeliveryId.make(text(row["id"])),

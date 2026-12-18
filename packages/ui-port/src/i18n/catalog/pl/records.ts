@@ -230,14 +230,12 @@ export const records = {
   "reports.export.failed": "Eksport się nie powiódł. Spróbuj ponownie.",
   "reports.dataExport.title": "Eksport danych przestrzeni roboczej",
   "reports.dataExport.hint":
-    "Archiwum ZIP ze wszystkimi dokumentami, wydatkami i kontaktami tej przestrzeni roboczej. Przygotowanie może potrwać kilka minut; w tym czasie możesz opuścić ten ekran.",
+    "Przygotowanie może potrwać kilka minut; w tym czasie możesz opuścić ten ekran.",
   "reports.dataExport.start": "Eksportuj wszystkie dane (ZIP)",
   "reports.dataExport.preparing": "Przygotowywanie eksportu…",
   "reports.dataExport.download": "Pobierz ZIP",
   "reports.dataExport.expires": "Dostępne do {date}",
   "reports.tax.title": "Deklaracje podatkowe (EPO XML)",
-  "reports.tax.intro":
-    "Przygotuj plik XML dla czeskiej administracji skarbowej z dokumentów i wydatków w Kvitbit.",
   "reports.tax.form": "Formularz",
   "reports.tax.cadence": "Okres rozliczeniowy",
   "reports.tax.cadence.month": "Miesiąc",

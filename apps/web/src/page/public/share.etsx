@@ -458,9 +458,9 @@ const shareDocumentHeader = (
           {doc.updatedAt !== null && (
             <span class={ui.footnote}>
               {local(ctx.locale, "updatedOn", {
-                date: Format.formatDate({
+                date: Format.formatInstantDate({
                   locale: ctx.locale,
-                  date: Str.slice(0, 10)(doc.updatedAt),
+                  instant: doc.updatedAt,
                 }),
               })}
             </span>
