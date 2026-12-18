@@ -302,6 +302,35 @@ describe("FallbackEmailSender pinning", () => {
     expect(succeeded).toEqual(Exit.succeed({ provider: "smtp", providerMessageId: "smtp-id" }));
     expect(primary.calls).toEqual([]);
   });
+
+  test("EmailOutcomeUnknown stamps the attempted provider name on both primary and secondary failures", async () => {
+    const primary = sequenced("resend", [EmailOutcomeUnknown.make({}), EmailNotAccepted.make({})]);
+    const secondary = sequenced("smtp", [EmailOutcomeUnknown.make({})]);
+    const fallback = makeFallbackEmailSender({
+      primary: primary.sender,
+      secondary: secondary.sender,
+      primaryName: "resend",
+      secondaryName: "smtp",
+    });
+
+    const firstError = (exit: Exit.Exit<unknown, SendError>) => {
+      if (Exit.isSuccess(exit)) return undefined;
+      const reason = exit.cause.reasons[0];
+      return reason !== undefined && "error" in reason ? reason.error : undefined;
+    };
+
+    const primaryUnknown = await run(fallback.send(message(), { idempotencyKey: "stamp-1" }));
+    expect(firstError(primaryUnknown)).toMatchObject({
+      _tag: "EmailOutcomeUnknown",
+      provider: "resend",
+    });
+
+    const secondaryUnknown = await run(fallback.send(message(), { idempotencyKey: "stamp-2" }));
+    expect(firstError(secondaryUnknown)).toMatchObject({
+      _tag: "EmailOutcomeUnknown",
+      provider: "smtp",
+    });
+  });
 });
 
 describe("CaptureEmailSender", () => {

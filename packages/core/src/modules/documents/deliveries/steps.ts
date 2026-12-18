@@ -166,7 +166,10 @@ export const dispatch = Effect.fn("dispatch")(function* (workspaceId: WorkspaceI
           language: row.language,
         },
       },
-      { idempotencyKey: row.id },
+      {
+        idempotencyKey: row.id,
+        pinnedProvider: row.attemptedProvider ?? undefined,
+      },
     )
     .pipe(Effect.result);
   // Counted from the locked row: overlapping attempts (a reconcile re-start) never lose one.
@@ -187,13 +190,17 @@ export const dispatch = Effect.fn("dispatch")(function* (workspaceId: WorkspaceI
         };
       }
       if (current.status !== "sending" || outcome._tag === "Success") return { attempts };
-      return outcome.failure._tag === "EmailRejected"
-        ? { status: "failed", attempts, failure: "rejected" }
-        : {
-            attempts,
-            lastOutcome:
-              outcome.failure._tag === "EmailNotAccepted" ? "not_accepted" : "outcome_unknown",
-          };
+      if (outcome.failure._tag === "EmailRejected") {
+        return { status: "failed", attempts, failure: "rejected" };
+      }
+      if (outcome.failure._tag === "EmailNotAccepted") {
+        return { attempts, lastOutcome: "not_accepted" };
+      }
+      return {
+        attempts,
+        lastOutcome: "outcome_unknown",
+        attemptedProvider: outcome.failure.provider ?? current.attemptedProvider ?? null,
+      };
     }).pipe(Effect.tap(alertIfFailed)),
   );
   if (

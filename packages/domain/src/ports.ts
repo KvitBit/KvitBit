@@ -108,6 +108,8 @@ export class EmailOutcomeUnknown extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("EmailOutcomeUnknown", {
   cause: Schema.optional(Schema.Defect()),
+  /** Provider that may already hold the message, persisted on `deliveries.attempted_provider` (L-12). */
+  provider: Schema.optional(Schema.String),
 }) {}
 
 /** Transactional email. The idempotency key is the delivery id. */
@@ -116,7 +118,11 @@ export class EmailSender extends Context.Service<
   {
     readonly send: (
       message: OutboundEmail,
-      opts: { readonly idempotencyKey: string },
+      opts: {
+        readonly idempotencyKey: string;
+        /** Persisted provider pin from an earlier ambiguous attempt (L-12). */
+        readonly pinnedProvider?: string | undefined;
+      },
     ) => Effect.Effect<
       { readonly provider: string; readonly providerMessageId: string },
       EmailRejected | EmailNotAccepted | EmailOutcomeUnknown

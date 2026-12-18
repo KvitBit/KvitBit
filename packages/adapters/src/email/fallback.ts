@@ -40,10 +40,7 @@ interface Holder {
   readonly at: number;
 }
 
-export type FallbackSendOptions = Parameters<EmailSenderService["send"]>[1] & {
-  /** Durable provider pin persisted on the delivery outbox row (`deliveries.attempted_provider`). */
-  readonly pinnedProvider?: string | undefined;
-};
+export type FallbackSendOptions = Parameters<EmailSenderService["send"]>[1];
 
 const resolvePinned = (
   pinnedProvider: string | undefined,
@@ -85,9 +82,19 @@ export function makeFallbackEmailSender({
   const { holderFor, record } = makeHolderStore(deliveredRetention);
   const serialized = makeKeyLocks();
 
+  const nameOf = (provider: Provider): string =>
+    provider === "primary" ? primaryName : secondaryName;
+
   /** One send to `provider`, recording what its outcome says about where the message is. */
   const attempt = (provider: Provider, message: OutboundEmail, opts: FallbackSendOptions) =>
     (provider === "primary" ? primary : secondary).send(message, opts).pipe(
+      Effect.catchTag("EmailOutcomeUnknown", (error) =>
+        Effect.fail(
+          error.provider !== undefined
+            ? error
+            : EmailOutcomeUnknown.make({ cause: error.cause, provider: nameOf(provider) }),
+        ),
+      ),
       Effect.onExit((exit) =>
         Effect.flatMap(Clock.currentTimeMillis, (at) =>
           Effect.sync(() => {
@@ -99,12 +106,15 @@ export function makeFallbackEmailSender({
       ),
     );
 
-  const stillUnknown = (cause: EmailNotAccepted) =>
-    EmailOutcomeUnknown.make({ cause: { retryRefused: cause, earlierAttemptMayHaveSent: true } });
+  const stillUnknown = (provider: Provider, cause: EmailNotAccepted) =>
+    EmailOutcomeUnknown.make({
+      cause: { retryRefused: cause, earlierAttemptMayHaveSent: true },
+      provider: nameOf(provider),
+    });
 
   const sendPinned = (provider: Provider, message: OutboundEmail, opts: FallbackSendOptions) =>
     attempt(provider, message, opts).pipe(
-      Effect.catchTag("EmailNotAccepted", (error) => error.pipe(stillUnknown, Effect.fail)),
+      Effect.catchTag("EmailNotAccepted", (error) => Effect.fail(stillUnknown(provider, error))),
       Effect.tapErrorTag("EmailOutcomeUnknown", () =>
         Clock.currentTimeMillis.pipe(
           Effect.flatMap((at) =>

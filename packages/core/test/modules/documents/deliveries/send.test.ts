@@ -18,12 +18,13 @@ import {
   ScheduleId,
   Unavailable,
 } from "@kvitbit/domain/contract";
-import { EmailNotAccepted, EmailSender } from "@kvitbit/domain/ports";
+import { EmailNotAccepted, EmailOutcomeUnknown, EmailSender } from "@kvitbit/domain/ports";
 import * as EffectArray from "effect/Array";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
+import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as EffectString from "effect/String";
@@ -821,6 +822,51 @@ describe("DocumentDelivery job steps", () => {
       }),
     );
     expect(Exit.isSuccess(exit)).toBe(true);
+  });
+
+  test("EmailOutcomeUnknown persists attemptedProvider and passes pinnedProvider on retry (L-12)", async () => {
+    const seenPins: Array<string | undefined> = [];
+    let call = 0;
+    const pinnedEmailLayer = Layer.succeed(EmailSender, {
+      send: (_msg, opts) => {
+        seenPins.push(opts.pinnedProvider);
+        call += 1;
+        return call === 1
+          ? Effect.fail(EmailOutcomeUnknown.make({ provider: "smtp" }))
+          : Effect.succeed({ provider: "smtp", providerMessageId: "smtp-msg-1" });
+      },
+    });
+
+    const exit = await run(
+      Effect.gen(function* () {
+        const { deliveryId } = yield* queued;
+        const first = yield* Effect.flip(
+          as(worker, deliver(worker, WORKSPACE_A, deliveryId)).pipe(
+            Effect.provide(pinnedEmailLayer),
+          ),
+        );
+        expect(first).toEqual(DeliveryRetry.make({ deliveryId, cause: "outcome_unknown" }));
+        const afterUnknown = yield* delivery(deliveryId);
+        expect(afterUnknown).toMatchObject({
+          status: "sending",
+          lastOutcome: "outcome_unknown",
+          attemptedProvider: "smtp",
+        });
+
+        const second = yield* as(worker, dispatch(WORKSPACE_A, deliveryId)).pipe(
+          Effect.provide(pinnedEmailLayer),
+        );
+        expect(second).toBe("sent");
+        const afterSent = yield* delivery(deliveryId);
+        expect(afterSent).toMatchObject({
+          status: "sent",
+          provider: "smtp",
+          attemptedProvider: "smtp",
+        });
+      }),
+    );
+    expect(Exit.isSuccess(exit)).toBe(true);
+    expect(seenPins).toEqual([undefined, "smtp"]);
   });
 
   test("a document cancelled after queueing is skipped at claim (J3)", async () => {
