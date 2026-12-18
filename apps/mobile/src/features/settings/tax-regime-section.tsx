@@ -17,13 +17,13 @@ import { useApi, useScopedStoreRemote } from "../../runtime/api-runtime";
 import {
   Badge,
   Card,
+  DateField,
   ListRow,
   RemoteView,
   Section,
   SegmentedChoice,
   TaxRegimeSkeleton,
   Text,
-  TextField,
 } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { AutosaveStatus } from "../shared/autosave-status";
@@ -185,14 +185,14 @@ function TaxRegimeChangeForm({
         <Text variant="meta" color="onSurfaceVariant">
           {t(`enum.taxRegimeHint.${selectedRegime}`)}
         </Text>
-        <TextField
+        <DateField
           label={t("settings.taxRegime.effectiveFrom")}
           supporting={t("settings.taxRegime.keepsOld")}
           value={effectiveFrom}
-          placeholder="YYYY-MM-DD"
           error={fieldErrorText(errorState, ["taxRegime", "effectiveFrom"], i18n)}
-          onChangeText={onChangeEffectiveFrom}
+          onChange={onChangeEffectiveFrom}
           onBlur={onBlurEffectiveFrom}
+          testID="tax-regime-effective-from"
         />
       </Card>
     </Section>

@@ -167,6 +167,22 @@ describe("NotificationTimingView", () => {
     const toggle = findAll(tree, Switch)[0];
     toggle?.props.onValueChange?.(false);
     expect(onQuietCommit).toHaveBeenCalledWith({ enabled: false, start: "22:00", end: "07:00" });
+    const comboboxes = findAll<{ readonly testID?: string; readonly accessibilityRole?: string }>(
+      tree,
+      "Pressable",
+    );
+    expect(
+      Arr.some(
+        comboboxes,
+        (n) => n.props.testID === "quiet-hours-start" && n.props.accessibilityRole === "combobox",
+      ),
+    ).toBe(true);
+    expect(
+      Arr.some(
+        comboboxes,
+        (n) => n.props.testID === "quiet-hours-end" && n.props.accessibilityRole === "combobox",
+      ),
+    ).toBe(true);
   });
 });
 
@@ -293,13 +309,29 @@ describe("WebhooksView", () => {
     expect(text).toContain("Copy secret");
   });
 
-  test("renders the create form with one switch per event and hides empty state", () => {
+  test("renders the create form with one switch per event, hides empty state, and sets URL keyboard props", () => {
     const tree = hostTree(<WebhooksView {...props} rows={[]} draft={emptyWebhookDraft} />, within);
     const text = allText(tree);
     expect(text).toContain("Create webhook");
     expect(text).toContain("HTTPS URL");
     expect(text).not.toContain("No webhooks yet.");
     expect(findAll(tree, Switch).length).toBe(emptyWebhookDraft.topics.length);
+    const urlInput = Option.getOrUndefined(
+      Arr.findFirst(
+        findAll<{
+          readonly accessibilityLabel?: string;
+          readonly keyboardType?: string;
+          readonly autoCapitalize?: string;
+          readonly autoCorrect?: boolean;
+        }>(tree, "TextInput"),
+        (n) => n.props.accessibilityLabel === "HTTPS URL",
+      ),
+    );
+    expect(urlInput?.props).toMatchObject({
+      keyboardType: "url",
+      autoCapitalize: "none",
+      autoCorrect: false,
+    });
   });
 
   test("renders rotation status, grace presets picker and delivery log with redeliver", () => {
@@ -445,6 +477,22 @@ describe("PersonalWebhooksView", () => {
     expect(text).toContain("Acme s.r.o.");
     expect(text).not.toContain("No personal webhooks yet.");
     expect(findAll(tree, Switch).length).toBe(1 + 18);
+    const urlInput = Option.getOrUndefined(
+      Arr.findFirst(
+        findAll<{
+          readonly accessibilityLabel?: string;
+          readonly keyboardType?: string;
+          readonly autoCapitalize?: string;
+          readonly autoCorrect?: boolean;
+        }>(tree, "TextInput"),
+        (n) => n.props.accessibilityLabel === "HTTPS URL",
+      ),
+    );
+    expect(urlInput?.props).toMatchObject({
+      keyboardType: "url",
+      autoCapitalize: "none",
+      autoCorrect: false,
+    });
 
     const listTree = hostTree(
       <PersonalWebhooksView {...props} rows={personalWebhookRows([personalWebhook])} />,

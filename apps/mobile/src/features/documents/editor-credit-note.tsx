@@ -24,6 +24,7 @@ import {
   Banner,
   Button,
   Card,
+  DateField,
   EmptyState,
   ListRow,
   ListSkeleton,
@@ -139,11 +140,12 @@ export function CreditNoteCreatorScreen() {
           onChangeText={setReason}
           testID="credit-note-create-reason"
         />
-        <TextField
+        <DateField
           label={t("common.field.date")}
           value={correctedOn}
-          onChangeText={setCorrectedOn}
-          placeholder="YYYY-MM-DD"
+          onChange={setCorrectedOn}
+          clearable
+          testID="credit-note-create-date"
         />
       </Card>
     </Screen>

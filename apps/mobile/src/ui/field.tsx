@@ -91,14 +91,14 @@ export function TextField({
   );
 }
 
-function FieldLabel({
+export function FieldLabel({
   label,
   hasError,
   labelAction,
 }: {
   readonly label: string;
   readonly hasError: boolean;
-  readonly labelAction: ReactNode;
+  readonly labelAction?: ReactNode;
 }) {
   const text = (
     <Text variant="labelMedium" color={hasError ? "error" : "onSurfaceVariant"}>
@@ -116,7 +116,7 @@ function FieldLabel({
 }
 
 /** Below the control row at full width, so an action stays aligned with the input box. */
-function FieldMessage({
+export function FieldMessage({
   error,
   supporting,
 }: {

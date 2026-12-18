@@ -28,6 +28,7 @@ import {
   BackdropModal,
   Banner,
   Button,
+  DateField,
   LocaleSelect,
   SegmentedChoice,
   SwitchRow,
@@ -178,11 +179,11 @@ export function RecordPaymentModal(props: {
         keyboardType="decimal-pad"
         testID="payment-amount-input"
       />
-      <TextField
+      <DateField
         label={t("documents.payment.date")}
         value={paidOn}
-        onChangeText={setPaidOn}
-        placeholder="YYYY-MM-DD"
+        onChange={setPaidOn}
+        inline
         testID="payment-date-input"
       />
       <SegmentedChoice
@@ -503,11 +504,13 @@ export function CancelDocumentModal(props: {
         error={error}
         testID="cancel-reason-input"
       />
-      <TextField
+      <DateField
         label={t("documents.cancel.date")}
         value={onDate}
-        onChangeText={setOnDate}
-        placeholder="YYYY-MM-DD"
+        onChange={setOnDate}
+        clearable
+        inline
+        testID="cancel-date-input"
       />
     </DialogShell>
   );
@@ -637,11 +640,13 @@ export function CreditNoteModal(props: {
         onChangeText={setReason}
         testID="credit-note-reason"
       />
-      <TextField
+      <DateField
         label={t("common.field.date")}
         value={correctedOn}
-        onChangeText={setCorrectedOn}
-        placeholder="YYYY-MM-DD"
+        onChange={setCorrectedOn}
+        clearable
+        inline
+        testID="credit-note-date-input"
       />
       {mode === "partial" && (
         <CreditNoteLineFields

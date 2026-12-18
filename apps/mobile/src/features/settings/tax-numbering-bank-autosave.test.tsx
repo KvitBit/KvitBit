@@ -156,13 +156,6 @@ function findInputByValue(container: HTMLElement, value: string): HTMLInputEleme
   return input;
 }
 
-function findInputByPlaceholder(container: HTMLElement, placeholder: string): HTMLInputElement {
-  const inputs = Array.from(container.querySelectorAll<HTMLInputElement>("input"));
-  const input = Option.getOrNull(Arr.findFirst(inputs, (node) => node.placeholder === placeholder));
-  if (input === null) throw new Error(`Input not found for placeholder: ${placeholder}`);
-  return input;
-}
-
 function findButtonByText(container: HTMLElement, label: string): HTMLButtonElement {
   const buttons = Array.from(container.querySelectorAll("button"));
   const button = Option.getOrNull(Arr.findFirst(buttons, (node) => node.textContent === label));
@@ -330,7 +323,10 @@ describe("Tax regime, Numbering series, and Bank accounts autosave", () => {
     expect(taxPatches[0]?.ifMatch).toBe('"3"');
 
     // Invalid date blocks autosave on blur.
-    const dateInput = findInputByPlaceholder(root.container(), "YYYY-MM-DD");
+    const dateInput = root
+      .container()
+      .querySelector<HTMLInputElement>('[data-testid="tax-regime-effective-from"]');
+    if (dateInput === null) throw new Error("Expected tax-regime-effective-from input");
     await act(() => {
       setInputValue(dateInput, "not-a-date");
       blurInput(dateInput);

@@ -334,6 +334,7 @@ function IssuingEntityForm({
           />
           <TextField
             label={t("common.field.dic")}
+            autoCapitalize="characters"
             value={draft.dic ?? ""}
             disabled={readOnly}
             error={fieldErrorText(errorState, ["dic"], i18n)}
@@ -386,7 +387,9 @@ function IssuingEntityForm({
             label={t("common.field.website")}
             value={draft.web ?? ""}
             disabled={readOnly}
+            keyboardType="url"
             autoCapitalize="none"
+            autoCorrect={false}
             error={fieldErrorText(errorState, ["web"], i18n)}
             onChangeText={(value) => updateField("web", value)}
             onBlur={autosave.flush}

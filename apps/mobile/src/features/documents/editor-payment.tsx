@@ -101,6 +101,8 @@ export function EditorPaymentSection({
               label={t("documents.editor.variableSymbol")}
               value={draft.variableSymbol}
               onChangeText={(value) => setDraft({ ...draft, variableSymbol: value })}
+              keyboardType="number-pad"
+              maxLength={10}
               disabled={isLocked}
             />
           </View>

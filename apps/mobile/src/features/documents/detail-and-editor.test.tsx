@@ -861,7 +861,7 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
     );
     await change("credit-note-reason", "  Correct quantities  ");
     await act(() => {
-      const date = root.container().querySelector('input[placeholder="YYYY-MM-DD"]');
+      const date = root.container().querySelector('[data-testid="credit-note-date-input"]');
       reactEventHandler(date, "onChange")({ target: { value: "" } });
     });
     await chooseMode("Partial credit");

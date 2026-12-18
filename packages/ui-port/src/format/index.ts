@@ -22,6 +22,7 @@ export {
 } from "./bank";
 export {
   BUSINESS_TIME_ZONE,
+  type CalendarDate,
   formatDate,
   formatDateRange,
   formatDateTime,
