@@ -38,10 +38,11 @@ import {
   ReportKind,
   ReportView,
   ScheduleRule,
-  TaxExportQuery,
+  TaxExportProfileUse,
   TaxExportView,
   TaxExportWarning,
   TaxExportWarningCode,
+  TaxExportWireQuery,
   TaxForm,
   TaxSummaryKey,
   TaxSummaryLine,
@@ -527,10 +528,10 @@ export const ExportFormat = Schema.Literals(["csv", "pdf"]);
 export type ExportFormat = typeof ExportFormat.Type;
 
 /**
- * Tax export request body: the `TaxExportQuery` fields except `form`, which is a path param.
+ * Tax export request body: the `TaxExportWireQuery` fields except `form`, which is a path param.
  * A body, not a query string, because corrective filings carry the earlier EPO files.
  */
-const { form: _form, ...TaxExportFields } = TaxExportQuery.fields;
+const { form: _form, ...TaxExportFields } = TaxExportWireQuery.fields;
 const TaxExportInput = Schema.Struct(TaxExportFields);
 /** The pre-corrective query string of the GET aliases; corrective filings need the POST body. */
 const LegacyTaxExportQuery = Struct.pick(TaxExportFields, [
@@ -550,7 +551,15 @@ const LEGACY_TAX_EXPORT = deprecateEndpoint({ deprecatedAt: "2026-12-08T00:00:00
  * before corrective filings. Frozen, because widening a response enum breaks existing clients.
  */
 export const LegacyTaxExportView = Schema.Struct({
-  ...Struct.omit(TaxExportView.fields, ["dphdp3Rows", "dphdp3Purchases", "dphkh1A2"]),
+  form: TaxForm,
+  period: Schema.Struct({
+    year: Schema.Int,
+    month: Schema.NullOr(Schema.Int),
+    quarter: Schema.NullOr(Schema.Int),
+    from: IsoDate,
+    to: IsoDate,
+  }),
+  filename: Schema.String,
   summary: Schema.Array(
     Schema.Struct({
       ...TaxSummaryLine.fields,
@@ -600,6 +609,8 @@ export const LegacyTaxExportView = Schema.Struct({
       ]),
     }),
   ),
+  blocked: Schema.Boolean,
+  taxProfile: Schema.optional(TaxExportProfileUse),
 });
 
 export class ReportsGroup extends HttpApiGroup.make("reports")

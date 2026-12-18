@@ -934,6 +934,7 @@ describe("wiring: PDF renderers (DocumentRenderer, ReportPdfRenderer, BrandingPr
         rows: [
           {
             key: "2026-01",
+            group: { _tag: "Month", month: "2026-01" },
             label: "2026-01",
             count: 2,
             net: money("1000"),

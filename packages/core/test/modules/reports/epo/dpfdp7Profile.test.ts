@@ -1,5 +1,6 @@
 import { describe, expect, it as test } from "bun:test";
 import type {
+  Dpfdp7FilingType,
   IncomeExpenseMode,
   TaxChildYear,
   TaxProfile,
@@ -11,8 +12,8 @@ import * as Option from "effect/Option";
 import * as EffectRecord from "effect/Record";
 import { buildTaxExport, withProfileDefaults } from "../../../../src/modules/reports/epo";
 import { NO_CORRECTION } from "../../../../src/modules/reports/epo/correction";
-import type { EpoCorrection, EpoQuery } from "../../../../src/modules/reports/epo/model";
-import { periodOf } from "../../../../src/modules/reports/epo/period";
+import type { Dpfdp7Query, EpoCorrection } from "../../../../src/modules/reports/epo/model";
+import { yearlyPeriod } from "../../../../src/modules/reports/epo/period";
 import type { ReportTaxpayer } from "../../../../src/modules/reports/source";
 import { d, s } from "../fixtures";
 import { vety, xsdErrors } from "./xsd";
@@ -33,11 +34,11 @@ const TAXPAYER: ReportTaxpayer = {
 const query = (
   mode: IncomeExpenseMode,
   correction: Partial<EpoCorrection> = {},
-  filingType: EpoQuery["filingType"] = "B",
+  filingType: Dpfdp7FilingType = "B",
   year = 2025,
-): EpoQuery => ({
+): Dpfdp7Query => ({
   form: "DPFDP7",
-  period: periodOf({ year }),
+  period: yearlyPeriod(year),
   office: "451",
   workplace: "2001",
   subjectType: "F",
@@ -52,7 +53,7 @@ interface Run {
   readonly mode?: IncomeExpenseMode;
   readonly profile: TaxProfile | null;
   readonly correction?: Partial<EpoCorrection>;
-  readonly filingType?: EpoQuery["filingType"];
+  readonly filingType?: Dpfdp7FilingType;
 }
 
 const dpfo = (run: Run) =>

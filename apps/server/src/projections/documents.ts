@@ -503,7 +503,7 @@ const projectKeyedDocumentWrites = (
   hasSqlRequestLog: boolean,
 ): Pick<
   Documents["Service"],
-  "createDraft" | "issue" | "cancel" | "correct" | "issueFinalInvoice"
+  "createDraft" | "issue" | "importHistorical" | "cancel" | "correct" | "issueFinalInvoice"
 > => {
   const memoryViewReplays = new Map<string, DocumentView>();
   const memoryCancelReplays = new Map<string, CancelResult>();
@@ -564,6 +564,14 @@ const projectKeyedDocumentWrites = (
         "issueFinalInvoice",
         opts?.requestKey,
         baseDocuments.issueFinalInvoice(caller, proforma, input, opts),
+      ),
+    ),
+    importHistorical: Effect.fn("Documents.importHistorical")((caller, input, opts) =>
+      projectKeyedView(
+        caller,
+        "importHistorical",
+        opts?.requestKey,
+        baseDocuments.importHistorical(caller, input, opts),
       ),
     ),
   };

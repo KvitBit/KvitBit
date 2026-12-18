@@ -34,8 +34,8 @@ export const importInspectRequirements = (bundle: ImportScopeShape): ReadonlyArr
 ];
 
 /**
- * Write actions for every area `executeImportScopeShape` touches under `include`. Documents keep
- * their source number through `document.overrideNumber` and may be cancelled after issue.
+ * Write actions for every area `executeImportBundle` touches under `include`. Historical
+ * documents import directly through `Documents.importHistorical` under `import.run`.
  */
 export const importExecuteRequirements = ({
   bundle,
@@ -47,10 +47,7 @@ export const importExecuteRequirements = ({
   const documents = include.documents && bundle.documents.length > 0;
   return [
     ...when(include.contacts && bundle.contacts.length > 0, ["contact.write"]),
-    ...when(documents, ["document.issue", "document.edit", "document.overrideNumber"]),
-    ...when(documents && EffectArray.some(bundle.documents, (doc) => doc.cancelled), [
-      "document.cancel",
-    ]),
+    ...when(documents, ["import.run"]),
     ...when(include.payments && hasPayments(bundle, include), ["payment.write"]),
     ...when(include.expenses && bundle.expenses.length > 0, ["expense.write"]),
   ];

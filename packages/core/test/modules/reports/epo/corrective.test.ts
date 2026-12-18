@@ -1,5 +1,5 @@
 import { describe, expect, it as test } from "bun:test";
-import type { TaxExportQuery } from "@kvitbit/domain/contract";
+import type { TaxExportWireQuery } from "@kvitbit/domain/contract";
 import { IsoDate } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
 import * as Cause from "effect/Cause";
@@ -10,7 +10,7 @@ import * as EffectString from "effect/String";
 import { buildTaxExport, resolveTaxQuery } from "../../../../src/modules/reports/epo";
 import { NO_CORRECTION, reasonLines } from "../../../../src/modules/reports/epo/correction";
 import type { EpoCorrection } from "../../../../src/modules/reports/epo/model";
-import { periodOf } from "../../../../src/modules/reports/epo/period";
+import { yearlyPeriod } from "../../../../src/modules/reports/epo/period";
 import { readFiledForm } from "../../../../src/modules/reports/epo/previous";
 import { bucket, d, document, expense } from "../fixtures";
 import { records, single, summaryOf, vatExport } from "./vatExport";
@@ -31,7 +31,7 @@ const blocking = (view: {
     (w) => w.code,
   );
 
-const reasons = (q: TaxExportQuery): ReadonlyArray<string> => {
+const reasons = (q: TaxExportWireQuery): ReadonlyArray<string> => {
   const exit = resolveTaxQuery(q).pipe(Effect.exit, Effect.runSync);
   if (Exit.isSuccess(exit)) return [];
   const error = exit.cause.pipe(Cause.findErrorOption, Option.getOrUndefined);
@@ -47,7 +47,7 @@ const reasons = (q: TaxExportQuery): ReadonlyArray<string> => {
 const DISCOVERED = IsoDate.make("2026-12-01");
 
 describe("corrective filing requests", () => {
-  const dp3: TaxExportQuery = { form: "DPHDP3", year: 2026, month: 11, office: "451" };
+  const dp3: TaxExportWireQuery = { form: "DPHDP3", year: 2026, month: 11, office: "451" };
 
   test("accept the fields each form and filing type uses", () => {
     expect(
@@ -606,7 +606,7 @@ const dpfo = (revenue: string, expenses: string, c: Partial<EpoCorrection>) =>
   buildTaxExport({
     query: {
       form: "DPFDP7",
-      period: periodOf({ year: 2025 }),
+      period: yearlyPeriod(2025),
       office: "451",
       workplace: "2001",
       subjectType: "F",

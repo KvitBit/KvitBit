@@ -12,7 +12,7 @@ import { sumAll, ZERO } from "../../../engines/decimal";
 import { isCorrective } from "./correction";
 import { changedRows } from "./dphshvFollowUp";
 import type { EpoSale } from "./ledger";
-import { amountLine, countLine, type EpoBuilder, type EpoContext } from "./model";
+import { amountLine, countLine, type DphshvQuery, type EpoBuilder, type EpoContext } from "./model";
 import { EU_VAT_PREFIXES, type VatId, vatTaxpayerAttrs } from "./party";
 import { periodAttrs } from "./period";
 import { type ListEntry, type ListedRow, listVety, rowKey, sortRows } from "./shRows";
@@ -102,7 +102,7 @@ const codeTotal = (rows: ReadonlyArray<ListedRow>, code: SupplyCode) =>
     (sum, row) => BigDecimal.sum(sum, row.value),
   );
 
-const vetaD = (ctx: EpoContext): XmlElement =>
+const vetaD = (ctx: EpoContext<DphshvQuery>): XmlElement =>
   veta("VetaD", [
     ["dokument", "SHV"],
     ["k_uladis", "DPH"],
@@ -111,7 +111,7 @@ const vetaD = (ctx: EpoContext): XmlElement =>
     ["d_poddp", epoDate(ctx.filedOn)],
   ]);
 
-const vetaP = (ctx: EpoContext): XmlElement =>
+const vetaP = (ctx: EpoContext<DphshvQuery>): XmlElement =>
   veta(
     "VetaP",
     vatTaxpayerAttrs(ctx.taxpayer, {
@@ -135,12 +135,13 @@ const listSummary = (entries: ReadonlyArray<ListEntry>) => {
 };
 
 /** Souhrnné (R) lists the period; následné (N) only its changes (`dphshvFollowUp`). */
-export const dphshv: EpoBuilder = (ctx) => {
+export const dphshv: EpoBuilder<"DPHSHV"> = (ctx) => {
   const rows = shRows(ctx.sales);
   const followUp = isCorrective(ctx) ? changedRows(ctx, rows) : null;
   const entries = followUp?.entries ?? EffectArray.map(rows, (row) => ({ row, storno: false }));
   const stornoCount = EffectArray.filter(entries, (e) => e.storno).length;
   return {
+    form: "DPHSHV",
     vety: [vetaD(ctx), vetaP(ctx), ...listVety(entries)],
     summary: [
       ...listSummary(entries),

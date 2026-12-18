@@ -58,6 +58,15 @@ export const DocumentInput = Schema.Struct({
 });
 export type DocumentInput = typeof DocumentInput.Type;
 
+/** Historical document import input: preserves the source number without advancing a series counter. */
+export const HistoricalDocumentInput = Schema.Struct({
+  ...DocumentInput.fields,
+  number: Schema.NonEmptyString,
+  cancelled: Schema.optional(Schema.Boolean),
+  cancellationReason: Schema.optional(Schema.String),
+});
+export type HistoricalDocumentInput = typeof HistoricalDocumentInput.Type;
+
 /** Every DocumentInput field except kind, each optional, plus two edit-only fields. */
 export const DocumentPatch = Schema.Struct({
   contact: Schema.optional(ContactId),
@@ -276,6 +285,12 @@ export class Documents extends Context.Service<
         | { readonly draft: DocumentId; readonly expectedRevision: number }
         | { readonly input: DocumentInput },
       opts?: RequestOptions & { readonly send?: SendOptions },
+    ) => Effect.Effect<DocumentDetailView, CoreError>;
+    /** Import a historical document preserving its source number without advancing any series counter (`import.run`). */
+    readonly importHistorical: (
+      caller: Caller,
+      input: HistoricalDocumentInput,
+      opts?: RequestOptions,
     ) => Effect.Effect<DocumentDetailView, CoreError>;
     /** Drafts and unlocked issued documents. Issued edits are audited field by field. */
     readonly edit: (

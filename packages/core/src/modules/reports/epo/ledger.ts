@@ -64,9 +64,26 @@ interface AssessedInput extends EpoInputLine {
   readonly deductibleBase: BigDecimal.BigDecimal;
 }
 
+type SelfAssessedSupplyKind = "goods" | "services";
+export type SelfAssessedRate = "standard" | "reduced";
+export type SelfAssessedChannel = "eu_goods" | "eu_services" | "domestic" | "third_country";
+
+/** Discriminated self-assessment classification for DPHDP3 Veta1 rows ř.3–13. */
+type SelfAssessedClass =
+  | {
+      readonly _tag: "Classified";
+      readonly channel: SelfAssessedChannel;
+      readonly rate: SelfAssessedRate;
+    }
+  | {
+      readonly _tag: "UnknownOrigin";
+      readonly rate: SelfAssessedRate;
+    };
+
 export interface Assessment extends EpoAmounts {
-  readonly goods: boolean;
-  readonly reduced: boolean;
+  readonly supplyKind: SelfAssessedSupplyKind;
+  readonly rate: SelfAssessedRate;
+  readonly classification: SelfAssessedClass;
 }
 
 export interface EpoPurchase {
@@ -181,23 +198,50 @@ const inputLine = (
   return { base, vat, deductible: claims ? deductibleShare(vat, e.deductiblePercent) : ZERO };
 };
 
-/** Expense buckets keep the original treatment. Only ratePercent identifies the rate. */
-const assessmentsOf = (e: ReportExpense, regime: TaxRegime) => {
-  const { output, input } = expenseVat(e, regime);
-  const claims = new Map(EffectArray.map(input, (line) => [line.bucket, line.vat] as const));
-  return EffectArray.map(output, ({ bucket, base, vat }) => ({
-    goods: bucket.treatment === "exempt_intra_eu_goods",
-    reduced: BigDecimal.equals(bucket.ratePercent, VatMath.rateFor("reduced", e.taxPoint)),
-    base,
-    vat,
-    deductible: claims.get(bucket) ?? ZERO,
-    // Applying a ratio inferred from rounded VAT can shift ř.43/44 by a whole koruna.
-    deductibleBase: claims.has(bucket) ? deductibleShare(base, e.deductiblePercent) : ZERO,
-  }));
+const classifyAssessment = (
+  supplier: EpoSupplier,
+  supplyKind: SelfAssessedSupplyKind,
+  rate: SelfAssessedRate,
+): SelfAssessedClass => {
+  if (supplier.origin === "unknown") return { _tag: "UnknownOrigin", rate };
+  if (supplier.origin !== "eu") return { _tag: "Classified", channel: supplier.origin, rate };
+  const channel: SelfAssessedChannel =
+    supplyKind === "goods"
+      ? "eu_goods"
+      : supplier.vatId?.country === "XI"
+        ? "third_country"
+        : "eu_services";
+  return { _tag: "Classified", channel, rate };
 };
 
-const byRate = (lines: ReturnType<typeof assessmentsOf>, reduced: boolean): AssessedInput => {
-  const hits = EffectArray.filter(lines, (line) => line.reduced === reduced);
+/** Expense buckets keep the original treatment. Only ratePercent identifies the rate. */
+const assessmentsOf = (e: ReportExpense, supplier: EpoSupplier, regime: TaxRegime) => {
+  const { output, input } = expenseVat(e, regime);
+  const claims = new Map(EffectArray.map(input, (line) => [line.bucket, line.vat] as const));
+  return EffectArray.map(output, ({ bucket, base, vat }) => {
+    const supplyKind: SelfAssessedSupplyKind =
+      bucket.treatment === "exempt_intra_eu_goods" ? "goods" : "services";
+    const rate: SelfAssessedRate = BigDecimal.equals(
+      bucket.ratePercent,
+      VatMath.rateFor("reduced", e.taxPoint),
+    )
+      ? "reduced"
+      : "standard";
+    return {
+      supplyKind,
+      rate,
+      classification: classifyAssessment(supplier, supplyKind, rate),
+      base,
+      vat,
+      deductible: claims.get(bucket) ?? ZERO,
+      // Applying a ratio inferred from rounded VAT can shift ř.43/44 by a whole koruna.
+      deductibleBase: claims.has(bucket) ? deductibleShare(base, e.deductiblePercent) : ZERO,
+    };
+  });
+};
+
+const byRate = (lines: ReturnType<typeof assessmentsOf>, rate: SelfAssessedRate): AssessedInput => {
+  const hits = EffectArray.filter(lines, (line) => line.rate === rate);
   return {
     base: total(hits, (line) => line.base),
     vat: total(hits, (line) => line.vat),
@@ -208,18 +252,19 @@ const byRate = (lines: ReturnType<typeof assessmentsOf>, reduced: boolean): Asse
 
 const toPurchase = (e: ReportExpense, regime: TaxRegime): EpoPurchase => {
   const claims = regime === "vat_payer";
-  const assessments = assessmentsOf(e, regime);
+  const supplier = supplierOf(e);
+  const assessments = assessmentsOf(e, supplier, regime);
   return {
     id: e.id,
     label: e.supplierDocumentNumber ?? e.id,
     supplierDocumentNumber: e.supplierDocumentNumber,
     taxPoint: e.taxPoint,
-    supplier: supplierOf(e),
+    supplier,
     assessments,
     standard: inputLine(e, e.totals.buckets, "standard", claims),
     reduced: inputLine(e, e.totals.buckets, "reduced", claims),
-    selfAssessedStandard: byRate(assessments, false),
-    selfAssessedReduced: byRate(assessments, true),
+    selfAssessedStandard: byRate(assessments, "standard"),
+    selfAssessedReduced: byRate(assessments, "reduced"),
     limitGross: e.totals.gross.amount.pipe(toCzk(e.currency, e.fx), abs),
     proportional: e.deductiblePercent < 100,
   };

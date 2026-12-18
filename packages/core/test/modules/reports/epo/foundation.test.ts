@@ -1,6 +1,11 @@
 import { describe, expect, it as test } from "bun:test";
 import { IsoDate, TAX_FILING_TYPES } from "@kvitbit/domain/contract";
-import { correctionOf } from "../../../../src/modules/reports/epo/correction";
+import {
+  dpfdp7CorrectionOf,
+  dphdp3CorrectionOf,
+  dphkh1CorrectionOf,
+  dphshvCorrectionOf,
+} from "../../../../src/modules/reports/epo/correction";
 import { sortEntries } from "../../../../src/modules/reports/epo/shRows";
 import {
   amount2,
@@ -56,25 +61,30 @@ describe("EPO XML writer", () => {
     expect(TAX_FILING_TYPES.DPHSHV).toEqual(["R", "N"]);
   });
 
-  test("correctionOf preserves corrective fields", () => {
+  test("per-form correction builders preserve their own corrective fields", () => {
     const discoveredOn = IsoDate.make("2026-04-01");
-    const correction = correctionOf({
-      form: "DPHDP3",
-      filingType: "D",
-      year: 2026,
-      month: 3,
-      office: "451",
+    expect(dphdp3CorrectionOf({ discoveredOn, reason: "late invoice" })).toEqual({
       discoveredOn,
-      callReference: "REF-1",
-      reason: "late invoice",
-      lastKnownTax: 1000,
-      lastKnownLoss: 50,
-    });
-    expect(correction).toEqual({
-      discoveredOn,
-      callReference: "REF-1",
       reason: "late invoice",
       previousFilings: [],
+    });
+    expect(dphkh1CorrectionOf({ discoveredOn, callReference: "REF-1" })).toEqual({
+      discoveredOn,
+      callReference: "REF-1",
+    });
+    expect(dphshvCorrectionOf({ previousFilings: ["<xml/>"] })).toEqual({
+      previousFilings: ["<xml/>"],
+    });
+    expect(
+      dpfdp7CorrectionOf({
+        discoveredOn,
+        reason: "late invoice",
+        lastKnownTax: 1000,
+        lastKnownLoss: 50,
+      }),
+    ).toEqual({
+      discoveredOn,
+      reason: "late invoice",
       lastKnownTax: 1000,
       lastKnownLoss: 50,
     });

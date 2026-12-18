@@ -4,13 +4,14 @@
  */
 
 import { Api, LegacyTaxExportView, RequestCaller } from "@kvitbit/api-contract";
+import { ReportsModule } from "@kvitbit/core";
 import {
   Invalid,
   isCorrectiveFiling,
   Reports,
   TAX_FILING_TYPES,
-  type TaxExportQuery,
   type TaxExportView,
+  type TaxExportWireQuery,
   type TaxForm,
   type WorkspaceId,
 } from "@kvitbit/domain/contract";
@@ -27,7 +28,7 @@ interface TaxExportParams {
   readonly workspaceId: WorkspaceId;
   readonly form: TaxForm;
 }
-type TaxExportInput = Omit<TaxExportQuery, "form">;
+type TaxExportInput = Omit<TaxExportWireQuery, "form">;
 
 /**
  * The GET aliases cannot carry corrective fields, so the form's corrective filing types need the
@@ -57,9 +58,13 @@ const rejectCorrective = <A, E, R>(
 const isLegacySummaryLine = Schema.is(LegacyTaxExportView.fields.summary.value);
 const isLegacyWarning = Schema.is(LegacyTaxExportView.fields.warnings.value);
 const toLegacyPreview = (view: TaxExportView) => ({
-  ...view,
+  form: view.form,
+  period: view.period,
+  filename: view.filename,
   summary: Arr.filter(view.summary, isLegacySummaryLine),
   warnings: Arr.filter(view.warnings, isLegacyWarning),
+  blocked: view.blocked,
+  ...(view.form === "DPFDP7" && view.taxProfile !== undefined && { taxProfile: view.taxProfile }),
 });
 
 /**
@@ -70,28 +75,25 @@ const taxExportHandlers = (
   reports: Context.Service.Shape<typeof Reports>,
   analytics: Context.Service.Shape<typeof Analytics>,
 ) => {
-  const preview = (params: TaxExportParams, input: TaxExportInput) =>
-    Effect.flatMap(RequestCaller, (caller) =>
-      reports.taxExportPreview(caller, { ...input, form: params.form }),
-    );
-  const file = (params: TaxExportParams, input: TaxExportInput) =>
-    Effect.flatMap(RequestCaller, (caller) =>
-      reports.taxExportFile(caller, { ...input, form: params.form }).pipe(
-        Effect.tap(
-          Effect.fn("Analytics.captureTaxExport")(function* () {
-            if (caller._tag === "Member") {
-              yield* analytics.capture({
-                event: "tax_export_downloaded",
-                userId: caller.userId,
-                workspaceId: params.workspaceId,
-                form: params.form,
-              });
-            }
-          }),
-        ),
-        Effect.map((download) => fileDownload(download)),
-      ),
-    );
+  const preview = Effect.fn("preview")(function* (params: TaxExportParams, input: TaxExportInput) {
+    const caller = yield* RequestCaller;
+    const query = yield* ReportsModule.Epo.parseTaxExportQuery({ ...input, form: params.form });
+    return yield* reports.taxExportPreview(caller, query);
+  });
+  const file = Effect.fn("file")(function* (params: TaxExportParams, input: TaxExportInput) {
+    const caller = yield* RequestCaller;
+    const query = yield* ReportsModule.Epo.parseTaxExportQuery({ ...input, form: params.form });
+    const download = yield* reports.taxExportFile(caller, query);
+    if (caller._tag === "Member") {
+      yield* analytics.capture({
+        event: "tax_export_downloaded",
+        userId: caller.userId,
+        workspaceId: params.workspaceId,
+        form: params.form,
+      });
+    }
+    return fileDownload(download);
+  });
   const legacyPreview = (params: TaxExportParams, input: TaxExportInput) =>
     rejectCorrective(params, input, Effect.map(preview(params, input), toLegacyPreview));
   const legacyFile = (params: TaxExportParams, input: TaxExportInput) =>

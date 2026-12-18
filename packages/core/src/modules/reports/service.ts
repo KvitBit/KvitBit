@@ -491,12 +491,29 @@ const PROFILE_WITHHELD: TaxExportView["warnings"][number] = {
   severity: "warning",
 };
 
+const appendViewWarning = (
+  view: TaxExportView,
+  warning: TaxExportView["warnings"][number],
+): TaxExportView => {
+  const warnings = [...view.warnings, warning];
+  switch (view.form) {
+    case "DPHDP3":
+      return { ...view, warnings };
+    case "DPHKH1":
+      return { ...view, warnings };
+    case "DPHSHV":
+      return { ...view, warnings };
+    case "DPFDP7":
+      return { ...view, warnings };
+  }
+};
+
 const withWarning = (
   built: ReturnType<typeof buildTaxExport>,
   warning: TaxExportView["warnings"][number],
 ): ReturnType<typeof buildTaxExport> => ({
   ...built,
-  view: { ...built.view, warnings: [...built.view.warnings, warning] },
+  view: appendViewWarning(built.view, warning),
 });
 
 const taxExport = Effect.fnUntraced(function* (

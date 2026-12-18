@@ -135,7 +135,7 @@ describe("MCP bulk import authorizes every scope area the files touch", () => {
     const denied = await execute(h, narrow.token, preview.confirmationToken);
     expect(denied.result?.isError).toBe(true);
     expect((await decodeForbidden(denied.result?.structuredContent)).error.action).toBe(
-      "document.issue",
+      "import.run",
     );
     expect(await stored()).toEqual({ contacts: 0, documents: 0 });
   });

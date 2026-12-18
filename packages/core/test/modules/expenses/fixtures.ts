@@ -59,6 +59,7 @@ export const scenarioWithLayer =
             name: "Dodavatel s.r.o.",
             ico: "27074358",
             dic: "CZ27074358",
+            country: "CZ",
           },
           {
             workspaceId: WORKSPACE_B,
@@ -66,6 +67,7 @@ export const scenarioWithLayer =
             name: "Other workspace s.r.o.",
             ico: "25596641",
             dic: null,
+            country: "CZ",
           },
         ]);
         return yield* body;

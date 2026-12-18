@@ -208,9 +208,18 @@ const clampOutstanding = (
   return BigDecimal.isPositive(diff) ? diff : ZERO;
 };
 
+type DocumentCandidateReason = Extract<
+  BankMovementCandidateView,
+  { readonly targetKind: "document" }
+>["reason"];
+type ExpenseCandidateReason = Extract<
+  BankMovementCandidateView,
+  { readonly targetKind: "expense" }
+>["reason"];
+
 const toDocCandidateView = (
   d: IncomingMatchCandidate,
-  reason: BankMovementCandidateView["reason"],
+  reason: DocumentCandidateReason,
 ): BankMovementCandidateView => ({
   targetKind: "document",
   targetId: d.id,
@@ -226,7 +235,7 @@ const toDocCandidateView = (
 
 const toExpCandidateView = (
   e: OutgoingMatchCandidate,
-  reason: BankMovementCandidateView["reason"],
+  reason: ExpenseCandidateReason,
 ): BankMovementCandidateView | null => {
   if (e.currency === null || e.total === null) return null;
   return {
@@ -248,7 +257,7 @@ const docCandidateReason = (
   vs: string | null,
   rem: BigDecimal.BigDecimal,
   duplicateTargetId: string | null | undefined,
-): BankMovementCandidateView["reason"] | null => {
+): DocumentCandidateReason | null => {
   if (duplicateTargetId === d.id) return "possible_duplicate_target";
   if (vs !== null && normalizeVs(d.variableSymbol) === vs) return "exact_vs";
   const outstanding = clampOutstanding(d.owed, d.paid);
@@ -261,7 +270,7 @@ const expenseCandidateReason = (
   vs: string | null,
   rem: BigDecimal.BigDecimal,
   duplicateTargetId: string | null | undefined,
-): BankMovementCandidateView["reason"] | null => {
+): ExpenseCandidateReason | null => {
   if (duplicateTargetId === e.id) return "possible_duplicate_target";
   if (vs !== null && normalizeVs(e.variableSymbol) === vs) return "exact_vs";
   if (vs !== null && e.supplierNumberVs === vs) return "supplier_number";
@@ -340,15 +349,27 @@ export const buildCandidates = (input: {
 export const toPossibleDuplicateView = (input: {
   readonly payment: PaymentRecord;
   readonly targetLabel: string | null;
-}): PossibleDuplicatePaymentView => ({
-  paymentId: input.payment.id,
-  targetKind: input.payment.documentId !== null ? "document" : "expense",
-  targetId: input.payment.documentId ?? input.payment.expenseId ?? "",
-  targetLabel: input.targetLabel,
-  amount: MoneyMath.make(input.payment.amount, input.payment.currency),
-  paidOn: input.payment.paidOn,
-  method: input.payment.method,
-});
+}): PossibleDuplicatePaymentView => {
+  const base = {
+    paymentId: input.payment.id,
+    targetLabel: input.targetLabel,
+    amount: MoneyMath.make(input.payment.amount, input.payment.currency),
+    paidOn: input.payment.paidOn,
+    method: input.payment.method,
+  };
+  if (input.payment.documentId !== null) {
+    return {
+      ...base,
+      targetKind: "document",
+      targetId: input.payment.documentId,
+    };
+  }
+  return {
+    ...base,
+    targetKind: "expense",
+    targetId: Option.getOrThrow(Option.fromNullOr(input.payment.expenseId)),
+  };
+};
 
 /**
  * Computes the canonical deduplication fingerprint per ADR-0015 §4:

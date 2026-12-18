@@ -128,6 +128,15 @@ export type TaxOfficeCode = typeof TaxOfficeCode.Type;
 export const TaxSubjectType = Schema.Literals(["F", "P"]);
 export type TaxSubjectType = typeof TaxSubjectType.Type;
 
+export const Dphdp3FilingType = Schema.Literals(["B", "O", "D", "E"]);
+export type Dphdp3FilingType = typeof Dphdp3FilingType.Type;
+export const Dphkh1FilingType = Schema.Literals(["B", "O", "N", "E"]);
+export type Dphkh1FilingType = typeof Dphkh1FilingType.Type;
+export const DphshvFilingType = Schema.Literals(["R", "N"]);
+export type DphshvFilingType = typeof DphshvFilingType.Type;
+export const Dpfdp7FilingType = Schema.Literals(["B", "O", "D", "E"]);
+export type Dpfdp7FilingType = typeof Dpfdp7FilingType.Type;
+
 /**
  * Filing type as each form codes it. DPHDP3 and DPFDP7: B řádné, O opravné, D dodatečné,
  * E dodatečné opravné. DPHKH1: B, O, N následné, E. DPHSHV: R souhrnné, N následné.
@@ -161,38 +170,106 @@ export const IncomeExpenseMode = Schema.Literals([
 ]);
 export type IncomeExpenseMode = typeof IncomeExpenseMode.Type;
 
-/**
- * One tax export request. VAT forms take `month` or `quarter` (exactly one); DPFDP7 takes the
- * year only. Omitted options default per form (core-ports 4.9 tax exports).
- */
-export const TaxExportQuery = Schema.Struct({
-  form: TaxForm,
+const taxExportQueryCommon = {
   year: Schema.Int,
-  month: Schema.optional(Schema.Int),
-  quarter: Schema.optional(Schema.Int),
   office: TaxOfficeCode,
   /** `c_pracufo`, the territorial workplace (4 digits). DPFDP7 accepts "" to skip the profile default. */
   workplace: Schema.optional(Schema.String),
+};
+
+const vatPeriodQueryFields = {
+  month: Schema.optional(Schema.Int),
+  quarter: Schema.optional(Schema.Int),
   subjectType: Schema.optional(TaxSubjectType),
-  filingType: Schema.optional(TaxFilingType),
-  expenseMode: Schema.optional(IncomeExpenseMode),
-  /** `d_zjist`, the day the reasons for a corrective filing were found (DPHDP3, DPHKH1, DPFDP7). */
+};
+
+export const Dphdp3TaxExportQuery = Schema.Struct({
+  form: Schema.Literal("DPHDP3"),
+  ...taxExportQueryCommon,
+  ...vatPeriodQueryFields,
+  filingType: Schema.optional(Dphdp3FilingType),
+  /** `d_zjist`, the day the reasons for a corrective filing were found. */
+  discoveredOn: Schema.optional(IsoDate),
+  /** DPHDP3 D/E: the reasons for the filing, written as `VetaR` lines of 72 characters. */
+  reason: Schema.optional(Schema.String),
+  /** DPHDP3 D/E: the EPO XML files already filed for the form and period. */
+  previousFilings: Schema.String.pipe(Schema.Array, Schema.optional),
+});
+export type Dphdp3TaxExportQuery = typeof Dphdp3TaxExportQuery.Type;
+
+export const Dphkh1TaxExportQuery = Schema.Struct({
+  form: Schema.Literal("DPHKH1"),
+  ...taxExportQueryCommon,
+  ...vatPeriodQueryFields,
+  filingType: Schema.optional(Dphkh1FilingType),
+  /** `d_zjist`, the day the reasons for a corrective filing were found. */
   discoveredOn: Schema.optional(IsoDate),
   /** DPHKH1 N/E `c_jed_vyzvy`: the tax office call's reference, `99999999/99/9999-99999-999999`. */
   callReference: Schema.optional(Schema.String),
-  /** DPHDP3 and DPFDP7 D/E: the reasons for the filing, written as `VetaR` lines of 72 characters. */
-  reason: Schema.optional(Schema.String),
-  /**
-   * DPHDP3 D/E and DPHSHV N: the EPO XML files already filed for the form and period, the one
-   * řádné/opravné (DPHSHV souhrnné) filing and every later dodatečné/následné one.
-   */
+});
+export type Dphkh1TaxExportQuery = typeof Dphkh1TaxExportQuery.Type;
+
+export const DphshvTaxExportQuery = Schema.Struct({
+  form: Schema.Literal("DPHSHV"),
+  ...taxExportQueryCommon,
+  ...vatPeriodQueryFields,
+  filingType: Schema.optional(DphshvFilingType),
+  /** DPHSHV N: the EPO XML files already filed for the form and period. */
   previousFilings: Schema.String.pipe(Schema.Array, Schema.optional),
+});
+export type DphshvTaxExportQuery = typeof DphshvTaxExportQuery.Type;
+
+export const Dpfdp7TaxExportQuery = Schema.Struct({
+  form: Schema.Literal("DPFDP7"),
+  ...taxExportQueryCommon,
+  subjectType: Schema.optional(Schema.Literal("F")),
+  filingType: Schema.optional(Dpfdp7FilingType),
+  expenseMode: Schema.optional(IncomeExpenseMode),
+  /** `d_zjist`, the day the reasons for a corrective filing were found. */
+  discoveredOn: Schema.optional(IsoDate),
+  /** DPFDP7 D/E: the reasons for the filing, written as `VetaR` lines of 72 characters. */
+  reason: Schema.optional(Schema.String),
   /** DPFDP7 D/E ř.78: the last known tax, whole CZK. */
   lastKnownTax: Schema.optional(Schema.Int),
   /** DPFDP7 D/E ř.81: the last known tax loss, whole CZK (0 when omitted). */
   lastKnownLoss: Schema.optional(Schema.Int),
 });
+export type Dpfdp7TaxExportQuery = typeof Dpfdp7TaxExportQuery.Type;
+
+/**
+ * One tax export request, discriminated by `form`. VAT forms take `month` or `quarter`
+ * (exactly one); DPFDP7 takes the year only. Omitted options default per form.
+ */
+export const TaxExportQuery = Schema.Union([
+  Dphdp3TaxExportQuery,
+  Dphkh1TaxExportQuery,
+  DphshvTaxExportQuery,
+  Dpfdp7TaxExportQuery,
+]);
 export type TaxExportQuery = typeof TaxExportQuery.Type;
+
+/**
+ * Flat wire-level tax export request used at the HTTP boundary (where `:form` is a path param
+ * and invalid cross-form combinations are validated into structured `Invalid` issues).
+ */
+export const TaxExportWireQuery = Schema.Struct({
+  form: TaxForm,
+  year: Schema.Int,
+  month: Schema.optional(Schema.Int),
+  quarter: Schema.optional(Schema.Int),
+  office: TaxOfficeCode,
+  workplace: Schema.optional(Schema.String),
+  subjectType: Schema.optional(TaxSubjectType),
+  filingType: Schema.optional(TaxFilingType),
+  expenseMode: Schema.optional(IncomeExpenseMode),
+  discoveredOn: Schema.optional(IsoDate),
+  callReference: Schema.optional(Schema.String),
+  reason: Schema.optional(Schema.String),
+  previousFilings: Schema.String.pipe(Schema.Array, Schema.optional),
+  lastKnownTax: Schema.optional(Schema.Int),
+  lastKnownLoss: Schema.optional(Schema.Int),
+});
+export type TaxExportWireQuery = typeof TaxExportWireQuery.Type;
 
 /** Add a code here also to the api-contract test pinning the GET alias's frozen subset. */
 export const TaxExportWarningCode = Schema.Literals([
@@ -333,29 +410,87 @@ const Dphkh1A2 = Schema.Struct({
   reduced: Schema.Struct(assessedAmounts),
 });
 
-export const TaxExportView = Schema.Struct({
-  form: TaxForm,
-  period: Schema.Struct({
-    year: Schema.Int,
-    month: Schema.NullOr(Schema.Int),
-    quarter: Schema.NullOr(Schema.Int),
-    from: IsoDate,
-    to: IsoDate,
-  }),
+export const MonthlyTaxExportPeriod = Schema.Struct({
+  year: Schema.Int,
+  month: Schema.Int,
+  quarter: Schema.Null,
+  from: IsoDate,
+  to: IsoDate,
+});
+export const QuarterlyTaxExportPeriod = Schema.Struct({
+  year: Schema.Int,
+  month: Schema.Null,
+  quarter: Schema.Int,
+  from: IsoDate,
+  to: IsoDate,
+});
+export const YearlyTaxExportPeriod = Schema.Struct({
+  year: Schema.Int,
+  month: Schema.Null,
+  quarter: Schema.Null,
+  from: IsoDate,
+  to: IsoDate,
+});
+export const VatTaxExportPeriod = Schema.Union([MonthlyTaxExportPeriod, QuarterlyTaxExportPeriod]);
+export type VatTaxExportPeriod = typeof VatTaxExportPeriod.Type;
+export const TaxExportPeriod = Schema.Union([
+  MonthlyTaxExportPeriod,
+  QuarterlyTaxExportPeriod,
+  YearlyTaxExportPeriod,
+]);
+export type TaxExportPeriod = typeof TaxExportPeriod.Type;
+
+const taxExportViewCommon = {
   /** `<FORM>-<period>.xml`, e.g. `DPHDP3-2026-11.xml`, `DPHKH1-2026-Q3.xml`, `DPFDP7-2025.xml`. */
   filename: Schema.String,
   summary: Schema.Array(TaxSummaryLine),
+  warnings: Schema.Array(TaxExportWarning),
+  /** True when a warning has severity `error`; the file download then fails Invalid. */
+  blocked: Schema.Boolean,
+  /** Populated by core for DPFDP7 only; kept optional on the wire for backwards compatibility. */
+  taxProfile: Schema.optional(TaxExportProfileUse),
+};
+
+export const Dphdp3TaxExportView = Schema.Struct({
+  form: Schema.Literal("DPHDP3"),
+  period: VatTaxExportPeriod,
+  ...taxExportViewCommon,
   /** DPHDP3 only. B/O period values or D/E differences, one entry per emitted attribute. */
   dphdp3Rows: Dphdp3Field.pipe(Schema.Array, Schema.optionalKey),
   /** With expense.read, per-document contributions before whole-row rounding. Omitted on D/E returns. */
   dphdp3Purchases: Dphdp3Purchase.pipe(Schema.Array, Schema.optionalKey),
+});
+export type Dphdp3TaxExportView = typeof Dphdp3TaxExportView.Type;
+
+export const Dphkh1TaxExportView = Schema.Struct({
+  form: Schema.Literal("DPHKH1"),
+  period: VatTaxExportPeriod,
+  ...taxExportViewCommon,
   /** With expense.read, one-based VetaA2 order and full assessed CZK amounts by rate. */
   dphkh1A2: Dphkh1A2.pipe(Schema.Array, Schema.optionalKey),
-  warnings: Schema.Array(TaxExportWarning),
-  /** True when a warning has severity `error`; the file download then fails Invalid. */
-  blocked: Schema.Boolean,
-  taxProfile: Schema.optional(TaxExportProfileUse),
 });
+export type Dphkh1TaxExportView = typeof Dphkh1TaxExportView.Type;
+
+export const DphshvTaxExportView = Schema.Struct({
+  form: Schema.Literal("DPHSHV"),
+  period: VatTaxExportPeriod,
+  ...taxExportViewCommon,
+});
+export type DphshvTaxExportView = typeof DphshvTaxExportView.Type;
+
+export const Dpfdp7TaxExportView = Schema.Struct({
+  form: Schema.Literal("DPFDP7"),
+  period: YearlyTaxExportPeriod,
+  ...taxExportViewCommon,
+});
+export type Dpfdp7TaxExportView = typeof Dpfdp7TaxExportView.Type;
+
+export const TaxExportView = Schema.Union([
+  Dphdp3TaxExportView,
+  Dphkh1TaxExportView,
+  DphshvTaxExportView,
+  Dpfdp7TaxExportView,
+]);
 export type TaxExportView = typeof TaxExportView.Type;
 
 export class Reports extends Context.Service<

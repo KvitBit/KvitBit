@@ -219,6 +219,7 @@ export const DocumentsStubLayer = Layer.effectContext(
 
     const documents = Documents.of({
       preview: unsupported,
+      importHistorical: unsupported,
       edit: unsupported,
       lock: unsupported,
       unlock: unsupported,

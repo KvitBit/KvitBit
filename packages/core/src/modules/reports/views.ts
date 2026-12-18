@@ -5,6 +5,8 @@
  */
 import {
   CashflowPoint,
+  ContactId,
+  CurrencyCode,
   DocumentId,
   ExpenseId,
   IsoDate,
@@ -16,10 +18,41 @@ import * as Schema from "effect/Schema";
 
 export const Period = Schema.Struct({ from: IsoDate, to: IsoDate });
 
+/** Discriminated group key of an `AmountRow` in revenue or expenses reports. */
+export const AmountRowGroup = Schema.Union([
+  Schema.TaggedStruct("Month", { month: Schema.String }),
+  Schema.TaggedStruct("Contact", { id: ContactId, name: Schema.String }),
+  Schema.TaggedStruct("ContactName", { name: Schema.String }),
+  Schema.TaggedStruct("UnassignedContact", {}),
+  Schema.TaggedStruct("Currency", { currency: CurrencyCode }),
+  Schema.TaggedStruct("Category", { category: Schema.String }),
+  Schema.TaggedStruct("Uncategorized", {}),
+]);
+export type AmountRowGroup = typeof AmountRowGroup.Type;
+
+export const amountRowGroupKey = (group: AmountRowGroup): string => {
+  switch (group._tag) {
+    case "Month":
+      return group.month;
+    case "Contact":
+      return group.id;
+    case "ContactName":
+      return `name:${group.name}`;
+    case "UnassignedContact":
+    case "Uncategorized":
+      return "";
+    case "Currency":
+      return group.currency;
+    case "Category":
+      return group.category;
+  }
+};
+
 /** One group of the revenue or expenses report. */
 export const AmountRow = Schema.Struct({
-  /** month `YYYY-MM`, contact id (or `name:<name>`), currency code, or category ("" = none). */
+  /** Stable serialized key derived from `group` (wire and CSV compatibility). */
   key: Schema.String,
+  group: AmountRowGroup,
   label: Schema.NullOr(Schema.String),
   count: Schema.Int,
   net: Money,

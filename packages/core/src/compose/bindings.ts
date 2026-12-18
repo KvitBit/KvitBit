@@ -6,11 +6,12 @@
  */
 
 import type { ContactView, NumberingSeriesId, WorkspaceId } from "@kvitbit/domain/contract";
-import { type Caller, Contacts, NotFound } from "@kvitbit/domain/contract";
+import { type Caller, Contacts, ExpenseSupplierCountry, NotFound } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
+import * as EffectString from "effect/String";
 import { ContactSeriesLookup, ContactSnapshots } from "../modules/contacts";
 import { ContactViewSchema } from "../modules/contacts/model";
 import {
@@ -97,12 +98,17 @@ export const ExpenseSuppliersLive: Layer.Layer<ExpenseSuppliers, never, Contacts
   Effect.service,
   Effect.map((contacts): typeof ExpenseSuppliers.Service => {
     // The domain ContactView is a placeholder schema; the contacts module returns ContactViewData.
+    const isSupplierCountry = Schema.is(ExpenseSupplierCountry);
+    const snapshotCountry = (country: string): string | null => {
+      const upper = EffectString.toUpperCase(EffectString.trim(country));
+      return isSupplierCountry(upper) ? upper : null;
+    };
     const supplier = ({ id, name, ico, dic, address }: typeof ContactViewSchema.Type) => ({
       contactId: id,
       name,
       ico,
       dic,
-      country: address.country,
+      country: snapshotCountry(address.country),
     });
     const decodeSupplier = (view: ContactView) =>
       Schema.decodeUnknownEffect(ContactViewSchema)(view).pipe(Effect.orDie, Effect.map(supplier));

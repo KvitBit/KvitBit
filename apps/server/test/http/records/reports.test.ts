@@ -158,7 +158,15 @@ describe("reports group", () => {
       report: "revenue",
       period,
       groupBy: "month",
-      rows: [{ key: "2026-11", label: null, original: null, ...revenueTotals }],
+      rows: [
+        {
+          key: "2026-11",
+          group: { _tag: "Month", month: "2026-11" },
+          label: null,
+          original: null,
+          ...revenueTotals,
+        },
+      ],
       totals: revenueTotals,
     });
 
@@ -370,6 +378,7 @@ describe("reports group", () => {
         Effect.runSync,
       );
       expect(view.summary).toBeArray();
+      if (view.form !== "DPHDP3") throw new Error(`Expected DPHDP3, got ${view.form}`);
       expect(view.dphdp3Rows).toEqual([]);
       expect(view.dphdp3Purchases).toEqual([]);
       const legacy = await h.fetch(
@@ -401,6 +410,7 @@ describe("reports group", () => {
         await res.json(),
       );
       expect(view.blocked).toBe(false);
+      if (view.form !== "DPHDP3") throw new Error(`Expected DPHDP3, got ${view.form}`);
       expect(view.dphdp3Rows).toMatchObject([
         { row: 1, column: "base", valueCzk: "-100" },
         { row: 1, column: "tax", valueCzk: "-21" },

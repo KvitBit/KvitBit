@@ -1119,3 +1119,47 @@ describe("ContactSnapshots (Documents read port)", () => {
     expect(elsewhere).toMatchObject({ _tag: "NotFound", entity: "Contact" });
   });
 });
+
+describe("Contacts.findByIco", () => {
+  test("matches exact normalized active IČO, ignores substrings, archived rows, and other Workspaces", async () => {
+    const exit = await run(
+      owner,
+      Effect.gen(function* () {
+        const contacts = yield* Contacts;
+        const createdView = yield* contacts.fromIco(owner, ACME_ICO);
+        const created = view(createdView);
+        const exact = yield* contacts.findByIco(owner, ACME_ICO);
+        const spaced = yield* contacts.findByIco(owner, " 270 743 58 ");
+        const prefix = yield* contacts.findByIco(owner, "2707");
+        const empty = yield* contacts.findByIco(owner, "   ");
+        const otherWorkspace = yield* contacts.findByIco(
+          member("owner", { workspaceId: WORKSPACE_B }),
+          ACME_ICO,
+        );
+        const forbidden = yield* Effect.flip(
+          contacts.findByIco(member("owner", { scopes: ["documents:read"] }), ACME_ICO),
+        );
+        yield* contacts.archive(owner, created.id);
+        const afterArchive = yield* contacts.findByIco(owner, ACME_ICO);
+        return {
+          created,
+          exact: exact === null ? null : view(exact),
+          spaced: spaced === null ? null : view(spaced),
+          prefix,
+          empty,
+          otherWorkspace,
+          forbidden,
+          afterArchive,
+        };
+      }),
+    );
+    const r = successOf(exit);
+    expect(r.exact?.id).toBe(r.created.id);
+    expect(r.spaced?.id).toBe(r.created.id);
+    expect(r.prefix).toBeNull();
+    expect(r.empty).toBeNull();
+    expect(r.otherWorkspace).toBeNull();
+    expect(r.forbidden).toMatchObject({ _tag: "Forbidden", action: "contact.read" });
+    expect(r.afterArchive).toBeNull();
+  });
+});

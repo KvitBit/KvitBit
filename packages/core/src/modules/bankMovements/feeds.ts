@@ -93,20 +93,29 @@ const unconfiguredFeedView = (
 
 const feedToView = Effect.fn("feedToView")(function* (row: BankMailFeedRow) {
   const tokens = yield* BankMailTokens;
-  const configured = tokens.domain !== null;
-  const address = configured ? (yield* tokens.derive(row.id, row.tokenEpoch)).address : null;
-  return {
+  const base = {
     id: row.id,
     bankAccountId: row.bankAccountId,
-    configured,
     enabled: row.enabled,
-    address,
     tokenEpoch: row.tokenEpoch,
     allowForwarded: row.allowForwarded,
     allowedSenders: row.allowedSenders,
     lastReceivedAt: row.lastReceivedAt,
     lastOutcome: row.lastOutcome,
     revision: row.revision,
+  };
+  if (tokens.domain !== null) {
+    const address = (yield* tokens.derive(row.id, row.tokenEpoch)).address;
+    return {
+      ...base,
+      configured: true,
+      address,
+    } satisfies BankMailFeedView;
+  }
+  return {
+    ...base,
+    configured: false,
+    address: null,
   } satisfies BankMailFeedView;
 });
 

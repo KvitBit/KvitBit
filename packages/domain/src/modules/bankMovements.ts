@@ -85,13 +85,13 @@ export type BankMailSpfStatus = typeof BankMailSpfStatus.Type;
 export const BankMailDkimStatus = Schema.Literals(["pass", "fail", "temperror", "permerror"]);
 export type BankMailDkimStatus = typeof BankMailDkimStatus.Type;
 
-/** Per-Bank-Account Bank Mail Feed configuration (`workspace.settings`). */
-export const BankMailFeedView = Schema.Struct({
-  id: Schema.NullOr(BankMailFeedId),
+/** A provisioned Bank Mail Feed with an active receiving domain. */
+export const ConfiguredBankMailFeedView = Schema.Struct({
+  id: BankMailFeedId,
   bankAccountId: BankAccountId,
-  configured: Schema.Boolean,
+  configured: Schema.Literal(true),
   enabled: Schema.Boolean,
-  address: Schema.NullOr(Schema.String),
+  address: Schema.String,
   tokenEpoch: Schema.Int,
   allowForwarded: Schema.Boolean,
   allowedSenders: Schema.Array(Schema.String),
@@ -99,6 +99,43 @@ export const BankMailFeedView = Schema.Struct({
   lastOutcome: Schema.NullOr(BankMailInboundOutcome),
   revision: Schema.Int,
 });
+
+/** A provisioned Bank Mail Feed while the deployment's receiving domain is not configured. */
+export const UnconfiguredDomainBankMailFeedView = Schema.Struct({
+  id: BankMailFeedId,
+  bankAccountId: BankAccountId,
+  configured: Schema.Literal(false),
+  enabled: Schema.Boolean,
+  address: Schema.Null,
+  tokenEpoch: Schema.Int,
+  allowForwarded: Schema.Boolean,
+  allowedSenders: Schema.Array(Schema.String),
+  lastReceivedAt: Schema.NullOr(Schema.String),
+  lastOutcome: Schema.NullOr(BankMailInboundOutcome),
+  revision: Schema.Int,
+});
+
+/** A Bank Account without a provisioned Bank Mail Feed row yet. */
+export const UnprovisionedBankMailFeedView = Schema.Struct({
+  id: Schema.Null,
+  bankAccountId: BankAccountId,
+  configured: Schema.Boolean,
+  enabled: Schema.Literal(false),
+  address: Schema.Null,
+  tokenEpoch: Schema.Literal(0),
+  allowForwarded: Schema.Literal(false),
+  allowedSenders: Schema.Array(Schema.String),
+  lastReceivedAt: Schema.Null,
+  lastOutcome: Schema.Null,
+  revision: Schema.Literal(0),
+});
+
+/** Per-Bank-Account Bank Mail Feed configuration (`workspace.settings`). */
+export const BankMailFeedView = Schema.Union([
+  ConfiguredBankMailFeedView,
+  UnconfiguredDomainBankMailFeedView,
+  UnprovisionedBankMailFeedView,
+]);
 export type BankMailFeedView = typeof BankMailFeedView.Type;
 
 export const UpdateBankMailFeedInput = Schema.Struct({
@@ -165,29 +202,58 @@ export const ReopenBankMovementInput = Schema.Struct({
 });
 export type ReopenBankMovementInput = typeof ReopenBankMovementInput.Type;
 
-export const BankMovementAllocationView = Schema.Struct({
+const allocationBase = {
   paymentId: PaymentId,
-  targetKind: Schema.Literals(["document", "expense"]),
-  targetId: Schema.String,
   targetLabel: Schema.NullOr(Schema.String),
-  documentKind: Schema.NullOr(DocumentKind),
   counterpartyName: Schema.NullOr(Schema.String),
   amount: Money,
   paidOn: IsoDate,
+};
+
+export const DocumentBankMovementAllocationView = Schema.Struct({
+  ...allocationBase,
+  targetKind: Schema.Literal("document"),
+  targetId: DocumentId,
+  documentKind: Schema.NullOr(DocumentKind),
   taxDocumentId: Schema.NullOr(DocumentId),
 });
+
+export const ExpenseBankMovementAllocationView = Schema.Struct({
+  ...allocationBase,
+  targetKind: Schema.Literal("expense"),
+  targetId: ExpenseId,
+  documentKind: Schema.Null,
+  taxDocumentId: Schema.Null,
+});
+
+export const BankMovementAllocationView = Schema.Union([
+  DocumentBankMovementAllocationView,
+  ExpenseBankMovementAllocationView,
+]);
 export type BankMovementAllocationView = typeof BankMovementAllocationView.Type;
 
-export const BankMovementCandidateView = Schema.Struct({
-  targetKind: Schema.Literals(["document", "expense"]),
-  targetId: Schema.String,
+const candidateBase = {
   label: Schema.NullOr(Schema.String),
-  documentKind: Schema.NullOr(DocumentKind),
   counterpartyName: Schema.NullOr(Schema.String),
   variableSymbol: Schema.NullOr(Schema.String),
   total: Money,
   outstanding: Money,
   dueOn: Schema.NullOr(IsoDate),
+};
+
+export const DocumentBankMovementCandidateView = Schema.Struct({
+  ...candidateBase,
+  targetKind: Schema.Literal("document"),
+  targetId: DocumentId,
+  documentKind: DocumentKind,
+  reason: Schema.Literals(["exact_vs", "amount_match", "possible_duplicate_target"]),
+});
+
+export const ExpenseBankMovementCandidateView = Schema.Struct({
+  ...candidateBase,
+  targetKind: Schema.Literal("expense"),
+  targetId: ExpenseId,
+  documentKind: Schema.Null,
   reason: Schema.Literals([
     "exact_vs",
     "supplier_number",
@@ -195,17 +261,37 @@ export const BankMovementCandidateView = Schema.Struct({
     "possible_duplicate_target",
   ]),
 });
+
+export const BankMovementCandidateView = Schema.Union([
+  DocumentBankMovementCandidateView,
+  ExpenseBankMovementCandidateView,
+]);
 export type BankMovementCandidateView = typeof BankMovementCandidateView.Type;
 
-export const PossibleDuplicatePaymentView = Schema.Struct({
+const possibleDuplicateBase = {
   paymentId: PaymentId,
-  targetKind: Schema.Literals(["document", "expense"]),
-  targetId: Schema.String,
   targetLabel: Schema.NullOr(Schema.String),
   amount: Money,
   paidOn: IsoDate,
   method: Schema.String,
+};
+
+export const DocumentPossibleDuplicatePaymentView = Schema.Struct({
+  ...possibleDuplicateBase,
+  targetKind: Schema.Literal("document"),
+  targetId: DocumentId,
 });
+
+export const ExpensePossibleDuplicatePaymentView = Schema.Struct({
+  ...possibleDuplicateBase,
+  targetKind: Schema.Literal("expense"),
+  targetId: ExpenseId,
+});
+
+export const PossibleDuplicatePaymentView = Schema.Union([
+  DocumentPossibleDuplicatePaymentView,
+  ExpensePossibleDuplicatePaymentView,
+]);
 export type PossibleDuplicatePaymentView = typeof PossibleDuplicatePaymentView.Type;
 
 export const BankMovementSummary = Schema.Struct({

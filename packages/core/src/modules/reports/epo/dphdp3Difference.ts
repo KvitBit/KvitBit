@@ -12,7 +12,7 @@ import * as Fn from "effect/Function";
 import { sumAll } from "../../../engines/decimal";
 import { type PreviousFiling, previousSet, reasonLines, reasonRecords } from "./correction";
 import { amountOf, type ReturnRows, type Row, record, row } from "./dphdp3Rows";
-import { amountLine, type EpoContext } from "./model";
+import { amountLine, type Dphdp3Query, type EpoContext } from "./model";
 import { filedAmount, vetyNamed } from "./previous";
 import { integerText, nonZero, veta, type XmlElement } from "./xml";
 
@@ -60,7 +60,7 @@ const computedNames = (rows: ReadonlyArray<ReadonlyArray<Row>>): ReadonlySet<str
   new Set([...EffectArray.flatMap(rows, names), "odp_sum_nar"]);
 
 const outcomeWarnings = (
-  ctx: EpoContext,
+  ctx: EpoContext<Dphdp3Query>,
   complete: boolean,
   changed: boolean,
   dano: BigDecimal.BigDecimal,
@@ -89,7 +89,7 @@ const vetaSix = (
     ["dano", integerText(dano)],
   ]);
 
-const difference = (ctx: EpoContext, rows: ReturnRows) => {
+const difference = (ctx: EpoContext<Dphdp3Query>, rows: ReturnRows) => {
   const set = previousSet(ctx, {
     typeAttr: "dapdph_forma",
     baselineTypes: ["B", "O"],
@@ -146,6 +146,6 @@ const difference = (ctx: EpoContext, rows: ReturnRows) => {
 type Difference = ReturnType<typeof difference>;
 
 export const differenceReturn: {
-  (rows: ReturnRows): (ctx: EpoContext) => Difference;
-  (ctx: EpoContext, rows: ReturnRows): Difference;
+  (rows: ReturnRows): (ctx: EpoContext<Dphdp3Query>) => Difference;
+  (ctx: EpoContext<Dphdp3Query>, rows: ReturnRows): Difference;
 } = Fn.dual(2, difference);

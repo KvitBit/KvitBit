@@ -27,24 +27,33 @@ import * as Effect from "effect/Effect";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as Option from "effect/Option";
 
-const requireAdminOrOwner = Effect.fn("requireAdminOrOwner")(function* () {
+const requireInspectCaller = Effect.fn("requireInspectCaller")(function* (bundle: ImportBundle) {
   const caller = yield* RequestCaller;
   if (caller._tag !== "Member" || !roleCan(caller.role, "import.run")) {
     return yield* Forbidden.make({ action: "import.run" });
   }
+  const missing = EffectArray.findFirst(
+    importInspectRequirements(bundle),
+    (action) => !can(caller, action),
+  );
+  if (Option.isSome(missing)) return yield* Forbidden.make({ action: missing.value });
   return caller;
 });
 
 /**
- * Checks every grant the parsed files need before any read or write. Execution re-parses and
- * re-derives, so a grant narrowed after inspection fails here instead of part-way.
+ * Checks Core's `"import.run"` gate and every grant the parsed files need before any write.
+ * Execution re-parses and re-derives, so a grant narrowed after inspection fails whole.
  */
-const requireImportGrants = Effect.fn("requireImportGrants")(function* (
-  requirements: (bundle: ImportBundle) => ReadonlyArray<Action>,
+const requireExecuteCaller = Effect.fn("requireExecuteCaller")(function* (
   bundle: ImportBundle,
+  include: ImportInclude | undefined,
 ) {
-  const caller = yield* requireAdminOrOwner();
-  const missing = EffectArray.findFirst(requirements(bundle), (action) => !can(caller, action));
+  const caller = yield* RequestCaller;
+  if (caller._tag !== "Member" || !can(caller, "import.run")) {
+    return yield* Forbidden.make({ action: "import.run" });
+  }
+  const requirements: ReadonlyArray<Action> = importExecuteRequirements({ bundle, include });
+  const missing = EffectArray.findFirst(requirements, (action) => !can(caller, action));
   if (Option.isSome(missing)) return yield* Forbidden.make({ action: missing.value });
   return caller;
 });
@@ -60,13 +69,13 @@ const runInspect = Effect.fn("imports.runInspect")(function* (
     provider: payload.provider,
     files: payload.files,
   });
-  const caller = yield* requireImportGrants(importInspectRequirements, inspected.bundle);
+  const caller = yield* requireInspectCaller(inspected.bundle);
   const preview = yield* previewImportBundle({
     caller,
     bundle: inspected.bundle,
   }).pipe(
     Effect.provideService(Contacts, contacts),
-    Effect.mapError(() => Unavailable.make({ dependency: "database" })),
+    Effect.catchTag("SchemaError", () => Unavailable.make({ dependency: "database" })),
   );
   return {
     detectedFiles: inspected.detectedFiles,
@@ -92,10 +101,7 @@ const runExecute = Effect.fn("imports.runExecute")(function* (
     provider: payload.provider,
     files: payload.files,
   });
-  const caller = yield* requireImportGrants(
-    (bundle) => importExecuteRequirements({ bundle, include: payload.include }),
-    inspected.bundle,
-  );
+  const caller = yield* requireExecuteCaller(inspected.bundle, payload.include);
   const execInput =
     payload.include !== undefined
       ? { caller, bundle: inspected.bundle, include: payload.include }
@@ -105,7 +111,7 @@ const runExecute = Effect.fn("imports.runExecute")(function* (
     Effect.provideService(Documents, services.documents),
     Effect.provideService(Payments, services.payments),
     Effect.provideService(Expenses, services.expenses),
-    Effect.mapError(() => Unavailable.make({ dependency: "database" })),
+    Effect.catchTag("SchemaError", () => Unavailable.make({ dependency: "database" })),
   );
   return {
     provider: result.provider,

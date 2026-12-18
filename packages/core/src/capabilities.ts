@@ -82,6 +82,7 @@ const corePorts = {
     createDraft: "user",
     discardDraft: "user",
     issue: "user",
+    importHistorical: "runtime",
     edit: "user",
     lock: "user",
     unlock: "user",
@@ -102,6 +103,7 @@ const corePorts = {
     save: "user",
     archive: "user",
     get: "user",
+    findByIco: "runtime",
     search: "user",
   },
   PriceList: {

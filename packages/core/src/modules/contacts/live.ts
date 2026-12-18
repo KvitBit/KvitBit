@@ -80,6 +80,10 @@ export interface ContactsImpl {
     caller: Caller,
     id: ContactId,
   ) => Effect.Effect<ContactViewData, NotFound | Forbidden | Unavailable>;
+  readonly findByIco: (
+    caller: Caller,
+    ico: string,
+  ) => Effect.Effect<ContactViewData | null, Forbidden | Unavailable>;
   readonly search: (
     caller: Caller,
     q: {
@@ -551,6 +555,27 @@ const makeGet = (context: ContactContext, repo: ContactRepository): ContactsImpl
     (_) => orUnavailable(_),
   );
 
+const ICO_WHITESPACE = /\s+/gu;
+
+const normalizeIco = (raw: string): string =>
+  EffectString.replace(ICO_WHITESPACE, "")(EffectString.trim(raw));
+
+const makeFindByIco = (
+  context: ContactContext,
+  repo: ContactRepository,
+): ContactsImpl["findByIco"] =>
+  Effect.fn("findByIco")(
+    function* (caller: Caller, ico) {
+      const { workspaceId } = yield* authorizeInWorkspace(caller, "contact.read");
+      const normalized = normalizeIco(ico);
+      if (normalized === "") return null;
+      const found = yield* repo.findActiveByIco(workspaceId, normalized);
+      return Option.match(found, { onNone: () => null, onSome: toContactView });
+    },
+    Effect.provide(context),
+    (_) => orUnavailable(_),
+  );
+
 const makeSearch = (context: ContactContext, repo: ContactRepository): ContactsImpl["search"] =>
   Effect.fn("search")(
     function* (caller: Caller, q) {
@@ -622,6 +647,7 @@ export const makeContacts: Effect.Effect<
     save: makeSave(context, repo, seriesLookup),
     archive: makeArchive(context, store, repo),
     get: makeGet(context, repo),
+    findByIco: makeFindByIco(context, repo),
     search: makeSearch(context, repo),
   };
 });

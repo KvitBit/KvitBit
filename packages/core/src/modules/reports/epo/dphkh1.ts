@@ -17,7 +17,7 @@ import {
   type EpoSupplier,
   total,
 } from "./ledger";
-import { amountLine, countLine, type EpoBuilder, type EpoContext } from "./model";
+import { amountLine, countLine, type Dphkh1Query, type EpoBuilder, type EpoContext } from "./model";
 import { clip, czechDicNumber } from "./party";
 import { periodAttrs } from "./period";
 import {
@@ -95,12 +95,41 @@ const baseOf = (l: Lines) => BigDecimal.sum(l.standard.base, l.reduced.base);
 const aggregate = (name: string, sum: Lines): ReadonlyArray<XmlElement> =>
   hasAmounts(sum.standard) || hasAmounts(sum.reduced) ? [veta(name, amountAttrs(sum))] : [];
 
-const a1 = (s: EpoSale, dic: string) =>
+/** §92a domestic reverse-charge supply subject codes (`kod_pred_pl`). */
+type Section92aCode =
+  | "1"
+  | "1a"
+  | "2"
+  | "3"
+  | "4"
+  | "5"
+  | "6"
+  | "11"
+  | "12"
+  | "13"
+  | "14"
+  | "15"
+  | "16"
+  | "17"
+  | "18"
+  | "19"
+  | "20"
+  | "21";
+
+interface Section92aSubject {
+  readonly code: Section92aCode;
+  readonly assumed: boolean;
+}
+
+/** Until document/expense lines carry a §92a code, A1/B1 default to code 4 (construction work). */
+const DEFAULT_SECTION_92A: Section92aSubject = { code: "4", assumed: true };
+
+const a1 = (s: EpoSale, dic: string, section92a: Section92aSubject) =>
   veta("VetaA1", [
     ["dic_odb", dic],
     ["c_evid_dd", evidence(s.label)],
     ["duzp", epoDate(s.taxPoint)],
-    ["kod_pred_pl", "4"],
+    ["kod_pred_pl", section92a.code],
     ["zakl_dane1", amount2(s.reverseCharge)],
   ]);
 
@@ -126,12 +155,12 @@ const a4 = (s: EpoSale, dic: string) =>
     ...amountAttrs(s),
   ]);
 
-const b1 = (p: EpoPurchase, dic: string) =>
+const b1 = (p: EpoPurchase, dic: string, section92a: Section92aSubject) =>
   veta("VetaB1", [
     ["dic_dod", dic],
     ["c_evid_dd", evidence(p.label)],
     ["duzp", epoDate(p.taxPoint)],
-    ["kod_pred_pl", "4"],
+    ["kod_pred_pl", section92a.code],
     ...amountAttrs(selfAssessedLines(p)),
   ]);
 
@@ -159,6 +188,15 @@ interface WithDic<A> {
   readonly row: A;
   readonly dic: string;
 }
+
+interface Section92aRow<A> extends WithDic<A> {
+  readonly section92a: Section92aSubject;
+}
+
+const withDefaultSection92a = <A>(
+  items: ReadonlyArray<WithDic<A>>,
+): ReadonlyArray<Section92aRow<A>> =>
+  EffectArray.map(items, (item) => ({ ...item, section92a: DEFAULT_SECTION_92A }));
 
 /** Rows whose counterparty has a Czech DIČ (`kept`), and the rest (`missing`). */
 const splitByDic = <A>(rows: ReadonlyArray<A>, party: (row: A) => Party) => ({
@@ -192,7 +230,7 @@ const salesPlan = (sales: ReadonlyArray<EpoSale>) => {
   const taxed = EffectArray.filter(sales, hasOutput);
   const large = splitByDic(EffectArray.filter(taxed, overLimit), buyer);
   return {
-    a1: a1Rows.kept,
+    a1: withDefaultSection92a(a1Rows.kept),
     a4: large.kept,
     a5: EffectArray.filter(taxed, (s) => !itemisedOrNot(s, s.buyer)),
     warnings: [
@@ -225,7 +263,7 @@ const purchasesPlan = (purchases: ReadonlyArray<EpoPurchase>) => {
   const large = splitByDic(EffectArray.filter(claimed, overLimit), supplier);
   return {
     a2: a2Rows,
-    b1: b1Rows.kept,
+    b1: withDefaultSection92a(b1Rows.kept),
     b2: large.kept,
     b3: EffectArray.filter(claimed, (p) => !itemisedOrNot(p, p.supplier)),
     warnings: [
@@ -270,7 +308,7 @@ const controlRecord = (sales: SalesPlan, purchases: PurchasesPlan): ReadonlyArra
       ];
 };
 
-const header = (ctx: EpoContext): XmlElement =>
+const header = (ctx: EpoContext<Dphkh1Query>): XmlElement =>
   veta("VetaD", [
     ["dokument", "KH1"],
     ["k_uladis", "DPH"],
@@ -281,11 +319,11 @@ const header = (ctx: EpoContext): XmlElement =>
   ]);
 
 const records = (sales: SalesPlan, purchases: PurchasesPlan): ReadonlyArray<XmlElement> => [
-  ...EffectArray.map(sales.a1, (w) => a1(w.row, w.dic)),
+  ...EffectArray.map(sales.a1, (w) => a1(w.row, w.dic, w.section92a)),
   ...EffectArray.map(purchases.a2, a2),
   ...EffectArray.map(sales.a4, (w) => a4(w.row, w.dic)),
   ...aggregate("VetaA5", sumLines(sales.a5)),
-  ...EffectArray.map(purchases.b1, (w) => b1(w.row, w.dic)),
+  ...EffectArray.map(purchases.b1, (w) => b1(w.row, w.dic, w.section92a)),
   ...EffectArray.map(purchases.b2, (w) => b2(w.row, w.dic)),
   ...aggregate("VetaB3", sumLines(EffectArray.map(purchases.b3, claimedLines))),
   ...controlRecord(sales, purchases),
@@ -301,19 +339,20 @@ const summaryOf = (sales: SalesPlan, purchases: PurchasesPlan) => [
   amountLine("kh_b3_base", baseOf(sumLines(EffectArray.map(purchases.b3, claimedLines)))),
 ];
 
-/** One reminder that `kod_pred_pl` was set to 4 (construction work) on every A1/B1 record. */
+/** One reminder when any A1/B1 record carries an assumed §92a subject code. */
 const codeAssumed = (
   sales: SalesPlan,
   purchases: PurchasesPlan,
 ): ReadonlyArray<TaxExportWarning> =>
-  sales.a1.length + purchases.b1.length > 0
+  EffectArray.some([...sales.a1, ...purchases.b1], (w) => w.section92a.assumed)
     ? [{ code: "reverse_charge_code_assumed", severity: "warning" }]
     : [];
 
-export const dphkh1: EpoBuilder = (ctx) => {
+export const dphkh1: EpoBuilder<"DPHKH1"> = (ctx) => {
   const sales = salesPlan(EffectArray.sort(ctx.sales, byTaxPoint));
   const purchases = purchasesPlan(EffectArray.sort(ctx.purchases, byTaxPoint));
   return {
+    form: "DPHKH1",
     vety: [header(ctx), taxpayerRecord(ctx), ...records(sales, purchases)],
     ...(ctx.includePurchaseDetails === true && {
       dphkh1A2: EffectArray.map(purchases.a2, (p, index) => ({

@@ -251,22 +251,32 @@ const getLive = (repo: ExpensesRepo["Service"], ws: WorkspaceId, id: ExpenseId) 
 const lockLive = (repo: ExpensesRepo["Service"], ws: WorkspaceId, id: ExpenseId) =>
   Effect.flatMap(repo.lock(ws, id), live);
 
+const snapshotSupplier = (record: SupplierRecord): SupplierRecord => ({
+  contactId: record.contactId,
+  name: record.name,
+  ico: record.ico,
+  dic: record.dic,
+  country: record.country ?? null,
+});
+
 const resolveSupplier = (
   suppliers: ExpenseSuppliers["Service"],
   caller: Caller,
   ref: SupplierRef,
 ) =>
   "contact" in ref
-    ? suppliers.contact(caller, ref.contact)
+    ? Effect.map(suppliers.contact(caller, ref.contact), snapshotSupplier)
     : "ico" in ref
-      ? suppliers.fromIco(caller, ref.ico)
-      : Effect.succeed<SupplierRecord>({
-          contactId: null,
-          name: ref.manual.name,
-          ico: ref.manual.ico ?? null,
-          dic: ref.manual.dic ?? null,
-          country: ref.manual.country ?? null,
-        });
+      ? Effect.map(suppliers.fromIco(caller, ref.ico), snapshotSupplier)
+      : Effect.succeed<SupplierRecord>(
+          snapshotSupplier({
+            contactId: null,
+            name: ref.manual.name,
+            ico: ref.manual.ico ?? null,
+            dic: ref.manual.dic ?? null,
+            country: ref.manual.country ?? null,
+          }),
+        );
 
 const EXPENSE_VS_PATTERN = /^\d{1,10}$/;
 

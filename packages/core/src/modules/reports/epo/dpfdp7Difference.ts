@@ -9,12 +9,12 @@ import * as BigDecimal from "effect/BigDecimal";
 import * as Fn from "effect/Function";
 import { isCorrective, reasonLines, triggerAttrs } from "./correction";
 import type { DpfoTax } from "./dpfoTax";
-import { amountLine, type EpoContext } from "./model";
+import { amountLine, type Dpfdp7Query, type EpoContext } from "./model";
 import { integerText, type XmlAttr } from "./xml";
 
 const whole = (value: number) => BigDecimal.fromBigInt(BigInt(value));
 
-const figures = (ctx: EpoContext, tax: DpfoTax) => {
+const figures = (ctx: EpoContext<Dpfdp7Query>, tax: DpfoTax) => {
   const { lastKnownTax, lastKnownLoss } = ctx.query.correction;
   const lastTax = whole(lastKnownTax ?? 0);
   const lastLoss = whole(lastKnownLoss);
@@ -28,7 +28,7 @@ const figures = (ctx: EpoContext, tax: DpfoTax) => {
 };
 
 /** ř.78-83 for VetaD; nothing on a řádné/opravné return. */
-const differenceAttrs = (ctx: EpoContext, tax: DpfoTax): ReadonlyArray<XmlAttr> => {
+const differenceAttrs = (ctx: EpoContext<Dpfdp7Query>, tax: DpfoTax): ReadonlyArray<XmlAttr> => {
   const f = figures(ctx, tax);
   const loss: ReadonlyArray<XmlAttr> = f.withLoss
     ? [
@@ -52,7 +52,10 @@ const needsReason = (taxDifference: BigDecimal.BigDecimal, lossDifference: BigDe
   BigDecimal.isPositive(lossDifference) ||
   (BigDecimal.isZero(taxDifference) && BigDecimal.isZero(lossDifference));
 
-const differenceWarnings = (ctx: EpoContext, tax: DpfoTax): ReadonlyArray<TaxExportWarning> => {
+const differenceWarnings = (
+  ctx: EpoContext<Dpfdp7Query>,
+  tax: DpfoTax,
+): ReadonlyArray<TaxExportWarning> => {
   const f = figures(ctx, tax);
   const warnings: Array<TaxExportWarning> = [
     { code: "dpfo_difference_provisional", severity: "info" },
@@ -80,11 +83,11 @@ const NONE: DpfoDifference = { attrs: [], summary: [], warnings: [] };
 
 /** What a dodatečné return adds to the regular one; nothing on a řádné/opravné return. */
 export const dpfoDifference: {
-  (tax: DpfoTax): (ctx: EpoContext) => DpfoDifference;
-  (ctx: EpoContext, tax: DpfoTax): DpfoDifference;
+  (tax: DpfoTax): (ctx: EpoContext<Dpfdp7Query>) => DpfoDifference;
+  (ctx: EpoContext<Dpfdp7Query>, tax: DpfoTax): DpfoDifference;
 } = Fn.dual(
   2,
-  (ctx: EpoContext, tax: DpfoTax): DpfoDifference =>
+  (ctx: EpoContext<Dpfdp7Query>, tax: DpfoTax): DpfoDifference =>
     isCorrective(ctx)
       ? {
           attrs: differenceAttrs(ctx, tax),

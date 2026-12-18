@@ -74,7 +74,8 @@ const toRecord = (row: ExpenseRow): ExpenseRecord | null => {
     id: row.id,
     supplierDocumentNumber: row.supplierDocumentNumber,
     variableSymbol: row.variableSymbol,
-    supplier: row.supplier,
+    supplier:
+      row.supplier === null ? null : { ...row.supplier, country: row.supplier.country ?? null },
     category: row.category,
     tags: row.tags,
     issuedOn: row.issuedOn,

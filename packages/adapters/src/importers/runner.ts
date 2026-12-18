@@ -2,7 +2,7 @@
  * Provider-agnostic ImportBundle preview & execution runner targeting @kvitbit/domain services.
  */
 
-import type { DocumentInput, DocumentView, MemberCaller } from "@kvitbit/domain/contract";
+import type { DocumentView, HistoricalDocumentInput, MemberCaller } from "@kvitbit/domain/contract";
 import {
   ContactId,
   Contacts,
@@ -15,7 +15,6 @@ import {
 import * as EffectArray from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type {
   ImportBundle,
@@ -43,12 +42,11 @@ const findExistingContactByIco = Effect.fn("findExistingContactByIco")(function*
   ico: string,
 ) {
   const contacts = yield* Contacts;
-  const found = yield* contacts.search(caller, { text: ico, limit: 10 });
-  const match = EffectArray.findFirst(found.items, (item) => item["ico"] === ico);
-  if (Option.isNone(match)) {
+  const found = yield* contacts.findByIco(caller, ico);
+  if (found === null) {
     return null;
   }
-  return yield* Schema.decodeUnknownEffect(ContactId)(match.value["id"]);
+  return yield* Schema.decodeUnknownEffect(ContactId)(found["id"]);
 });
 
 /** Computes a dry-run preview (including IČO duplicate matches) without writing any records. */
@@ -172,8 +170,9 @@ const importDocument = Effect.fn("importDocument")(function* (
     return 0;
   }
 
-  const input: DocumentInput = {
+  const input: HistoricalDocumentInput = {
     kind: doc.kind,
+    number: doc.number,
     contact: contactId,
     lines: [firstLine, ...restLines],
     currency: doc.currency,
@@ -190,33 +189,21 @@ const importDocument = Effect.fn("importDocument")(function* (
       doc.manualFxRate !== undefined
         ? { manual: { rate: BigDecimal.fromStringUnsafe(doc.manualFxRate), quantity: 1 } }
         : undefined,
+    ...(doc.cancelled && {
+      cancelled: true,
+      cancellationReason: `Imported as cancelled from ${bundle.provider}`,
+    }),
   };
 
-  const issued = yield* documents.issue(
-    caller,
-    { input },
-    { requestKey: makeRequestKey(bundle, "document", doc.externalId) },
-  );
+  const imported = yield* documents.importHistorical(caller, input, {
+    requestKey: makeRequestKey(bundle, "document", doc.externalId),
+  });
 
-  let current = yield* documents.get(caller, issued.id);
-  if (current.number !== doc.number) {
-    current = yield* documents.edit(caller, current.id, { number: doc.number }, current.revision);
+  if (!includePayments || imported.status !== "issued") {
+    return 0;
   }
 
-  const paymentsRecorded = includePayments
-    ? yield* recordDocumentPayments(caller, bundle, doc, current.id)
-    : 0;
-
-  if (doc.cancelled && current.status === "issued") {
-    yield* documents.cancel(
-      caller,
-      current.id,
-      { reason: `Imported as cancelled from ${bundle.provider}`, on: doc.issuedOn },
-      { requestKey: makeRequestKey(bundle, "cancel", doc.externalId) },
-    );
-  }
-
-  return paymentsRecorded;
+  return yield* recordDocumentPayments(caller, bundle, doc, imported.id);
 });
 
 const recordExpensePayments = Effect.fn("recordExpensePayments")(function* (

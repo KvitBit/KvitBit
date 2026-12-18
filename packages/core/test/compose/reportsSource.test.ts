@@ -7,16 +7,20 @@ import { TestCaller } from "../helpers/callerContext";
 import { describe, expect, test } from "bun:test";
 import type { DocumentView, ExpenseView } from "@kvitbit/domain/contract";
 import {
+  ContactId,
+  Contacts,
   CurrencyCode,
   DeliveryId,
   DocumentId,
   Documents,
   ExpenseId,
+  Expenses,
   IsoDate,
   IssuingEntityPatch,
   MoneyMath,
   PaymentId,
   Payments,
+  Reports,
   ShareViewId,
   VisitorHash,
   Workspaces,
@@ -66,7 +70,7 @@ import { WorkspacesTestLayer } from "../../src/modules/workspaces";
 import { WorkspacesRepo, WorkspacesRepoMemory } from "../../src/modules/workspaces/repo";
 import { CoreStore, StoreUnavailable } from "../../src/store/CoreStore";
 import { InMemoryPortsLive } from "../../src/testing";
-import { member, runTest, TEST_NOW, WORKSPACE_A, WORKSPACE_B } from "../helpers";
+import { account, member, runCore, runTest, TEST_NOW, WORKSPACE_A, WORKSPACE_B } from "../helpers";
 import {
   as,
   B_BUYER,
@@ -122,6 +126,7 @@ const suppliers = Effect.flatMap(FakeSupplierDirectory, (dir) =>
       name: "Dodavatel s.r.o.",
       ico: "27074358",
       dic: "CZ27074358",
+      country: "SK",
     },
   ]),
 );
@@ -337,7 +342,7 @@ describe("ReportsSourceLive repository failures", () => {
     expect(rows[0]?.supplier).toMatchObject({ contactId: null, country: "US" });
   });
 
-  test("expense and payment reports propagate supplier and exchange-rate lookup failures", async () => {
+  test("expense and payment reports propagate repository failures without live Contact lookups", async () => {
     const result = ok(
       await run(
         Effect.gen(function* () {
@@ -350,23 +355,28 @@ describe("ReportsSourceLive repository failures", () => {
           yield* insertExpensePayment(store, expense);
           const contacts = yield* ContactsRepo;
           const expenses = yield* ExpensesRepo;
-          const reports = yield* ReportsSource.pipe(
+          // ReportsSourceLive must read the snapshotted supplier.country without calling ContactsRepo.
+          const reportsWithDownContacts = yield* ReportsSource.pipe(
             Effect.provide(Layer.fresh(ReportsSourceLive)),
             Effect.provideService(ContactsRepo, { ...contacts, get: unavailable }),
+          );
+          const expensesStillRead = yield* reportsWithDownContacts
+            .expenses(WORKSPACE_A, { ...NOV, field: "taxPoint" })
+            .pipe(store.transaction);
+          const reportsWithDownExpenses = yield* ReportsSource.pipe(
+            Effect.provide(Layer.fresh(ReportsSourceLive)),
             Effect.provideService(ExpensesRepo, { ...expenses, get: unavailable }),
           );
           return {
-            expenses: yield* reports
-              .expenses(WORKSPACE_A, { ...NOV, field: "taxPoint" })
-              .pipe(store.transaction, Effect.flip),
-            payments: yield* reports
+            snapshottedCountry: expensesStillRead[0]?.supplier?.country ?? null,
+            payments: yield* reportsWithDownExpenses
               .payments(WORKSPACE_A, NOV)
               .pipe(store.transaction, Effect.flip),
           };
         }),
       ),
     );
-    expect(result).toEqual({ expenses: outage, payments: outage });
+    expect(result).toEqual({ snapshottedCountry: "SK", payments: outage });
   });
 });
 
@@ -564,30 +574,6 @@ describe("ReportsSourceLive", () => {
           yield* recordExpense({ status: "incomplete" });
           const store = yield* CoreStore;
           yield* insertExpensePayment(store, expense);
-          // The saved supplier Contact gives the Expense's supplier its country.
-          yield* store.transaction(
-            Effect.flatMap(ContactsRepo, (repo) =>
-              repo.insert({
-                id: SUPPLIER_CONTACT,
-                workspaceId: WORKSPACE_A,
-                revision: 1,
-                roles: ["supplier"],
-                name: "Dodavatel s.r.o.",
-                ico: "27074358",
-                dic: "CZ27074358",
-                legalForm: null,
-                address: { street: null, city: null, postalCode: null, country: "SK" },
-                billingEmails: [],
-                phone: null,
-                note: null,
-                defaults: { reminderPolicy: { mode: "inherit" } },
-                registryFetchedAt: null,
-                archivedAt: null,
-                createdAt: "2026-11-23T09:00:00.000Z",
-                updatedAt: "2026-11-23T09:00:00.000Z",
-              }),
-            ),
-          );
 
           return {
             ids: { draft, inv, early, credited, cn, cancelled, proforma, fi, eur, other, expense },
@@ -867,5 +853,91 @@ describe("ReportsSourceLive", () => {
       ],
       other: [],
     });
+  });
+
+  test("L-07: changing a Contact's country after recording an expense never alters historical DPHDP3/DPHKH1 self-assessment exports", async () => {
+    const exit = await runCore(
+      account(),
+      Effect.gen(function* () {
+        const ws = yield* Workspaces;
+        const contacts = yield* Contacts;
+        const expenses = yield* Expenses;
+        const reports = yield* Reports;
+        const owner = yield* ws.create(account(), { name: "Acme s.r.o.", taxRegime: "vat_payer" });
+        yield* ws.updateIssuingEntity(owner, IssuingEntityPatch.make({ dic: "CZ27074358" }), 1);
+        // Supplier in Germany without a DIČ: only the snapshotted country distinguishes EU vs third-country.
+        const supplier = yield* contacts.save(owner, {
+          name: "Cloud GmbH",
+          roles: ["supplier"],
+          address: { street: "Strasse 1", city: "Berlin", postalCode: "10115", country: "DE" },
+        });
+        const supplierId = ContactId.make(String(supplier["id"]));
+        const recorded = yield* expenses.record(owner, {
+          supplier: { contact: supplierId },
+          supplierDocumentNumber: "DE-INV-1",
+          issuedOn: "2026-11-10",
+          taxableSupplyOn: "2026-11-10",
+          currency: "CZK",
+          total: "10000",
+          vat: [{ treatment: "reverse_charge", base: "10000", vat: "0", selfAssessed: "standard" }],
+        });
+
+        const beforeDphdp3 = yield* reports.taxExportPreview(owner, {
+          form: "DPHDP3",
+          year: 2026,
+          month: 11,
+          office: "451",
+        });
+        const beforeDphkh1 = yield* reports.taxExportPreview(owner, {
+          form: "DPHKH1",
+          year: 2026,
+          month: 11,
+          office: "451",
+        });
+
+        // Later mutate the Contact's country to US (third-country) and verify historical exports stay EU (ř.5).
+        yield* contacts.save(owner, {
+          id: supplierId,
+          expectedRevision: supplier.revision,
+          address: { street: "1 Market St", city: "SF", postalCode: "94105", country: "US" },
+        });
+
+        const afterDphdp3 = yield* reports.taxExportPreview(owner, {
+          form: "DPHDP3",
+          year: 2026,
+          month: 11,
+          office: "451",
+        });
+        const afterDphkh1 = yield* reports.taxExportPreview(owner, {
+          form: "DPHKH1",
+          year: 2026,
+          month: 11,
+          office: "451",
+        });
+
+        return {
+          recordedSupplier: fields(recorded).supplier,
+          beforeDphdp3,
+          afterDphdp3,
+          beforeDphkh1,
+          afterDphkh1,
+        };
+      }),
+      { fixings: [EUR_FIXING] },
+    );
+    const r = exit.pipe(ok);
+    expect(r.recordedSupplier?.country).toBe("DE");
+    // Row 5 (p_sl23_e / dan_psl23_e) is EU services reverse charge, NOT row 12 (p_sl23_z third-country).
+    const rowAttrs = (view: typeof r.beforeDphdp3) =>
+      view.form === "DPHDP3"
+        ? EffectArray.map(view.dphdp3Rows ?? [], (f) => `${f.row}:${f.attribute}=${f.valueCzk}`)
+        : [];
+    expect(rowAttrs(r.beforeDphdp3)).toContain("5:p_sl23_e=10000");
+    expect(rowAttrs(r.afterDphdp3)).toEqual(rowAttrs(r.beforeDphdp3));
+    if (r.beforeDphkh1.form !== "DPHKH1" || r.afterDphkh1.form !== "DPHKH1") {
+      throw new Error("Expected DPHKH1 views");
+    }
+    expect(r.afterDphkh1.dphkh1A2).toEqual(r.beforeDphkh1.dphkh1A2);
+    expect(r.afterDphkh1.warnings).toEqual(r.beforeDphkh1.warnings);
   });
 });

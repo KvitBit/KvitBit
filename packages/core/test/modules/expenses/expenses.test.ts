@@ -71,6 +71,7 @@ describe("Expenses.record", () => {
       name: "Dodavatel s.r.o.",
       ico: "27074358",
       dic: "CZ27074358",
+      country: "CZ",
     });
     const buckets = view.totals?.buckets ?? [];
     expect(EffectArray.map(buckets, (b) => [b.treatment, fmt(b.ratePercent), fmt(b.vat)])).toEqual([
@@ -381,6 +382,7 @@ describe("authorization and Workspace scoping", () => {
           name: "Dodavatel s.r.o.",
           ico: "27074358",
           dic: "CZ27074358",
+          country: "CZ",
         },
         { contactId: null, name: "Foreign GmbH", country: "DE", ico: null, dic: "DE123" },
       ]),

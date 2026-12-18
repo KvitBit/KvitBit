@@ -1,7 +1,7 @@
 /**
  * Tax identities as EPO wants them: a DIČ is its numeric part without `CZ`, an EU VAT ID is
  * split into the state prefix (`k_stat`) and the number (`c_vat`), and the taxpayer block
- * (`VetaP`) splits the Issuing Entity's name and street into the form's fields.
+ * (`VetaP`) structures the Issuing Entity's identity, address, and contact into typed fields.
  */
 import type { TaxOfficeCode, TaxSubjectType } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
@@ -153,6 +153,38 @@ export const splitPersonName = (raw: string): PersonName => {
   };
 };
 
+/** Discriminated taxpayer identity for EPO `VetaP`. */
+type TaxpayerIdentity =
+  | {
+      readonly _tag: "NaturalPerson";
+      readonly title: string | undefined;
+      readonly first: string | undefined;
+      readonly last: string | undefined;
+    }
+  | {
+      readonly _tag: "LegalEntity";
+      readonly name: string | undefined;
+    };
+
+/** Structured EPO taxpayer address fields (`ulice`, `c_pop`, `c_orient`, `naz_obce`, `psc`, `k_stat`). */
+interface TaxpayerAddress extends StreetParts {
+  readonly city: string | undefined;
+  readonly postalCode: string | undefined;
+  readonly country: string | undefined;
+}
+
+interface TaxpayerContact {
+  readonly email: string | undefined;
+  readonly phone: string | undefined;
+}
+
+export interface StructuredTaxpayer {
+  readonly dic: string | null;
+  readonly identity: TaxpayerIdentity;
+  readonly address: TaxpayerAddress;
+  readonly contact: TaxpayerContact;
+}
+
 /** Digits of a Czech postal code (`110 00` → `11000`); other countries keep their form. */
 const postalCode = (taxpayer: ReportTaxpayer) =>
   clip(
@@ -165,30 +197,53 @@ const postalCode = (taxpayer: ReportTaxpayer) =>
 const phone = (raw: string | null) =>
   clip(raw === null ? null : EffectString.replace(NOT_PHONE, "")(raw), 14);
 
-/** Name attributes: `jmeno`/`prijmeni`/`titul` for F, `zkrobchjm` for P. */
-const nameAttrs = (
-  taxpayer: ReportTaxpayer,
-  subjectType: TaxSubjectType,
-): ReadonlyArray<XmlAttr> => {
-  if (subjectType === "P") return [["zkrobchjm", clip(taxpayer.name, 255)]];
-  const name = splitPersonName(taxpayer.name);
-  return [
-    ["jmeno", name.first],
-    ["prijmeni", name.last],
-    ["titul", name.title],
-  ];
-};
-
-const addressAttrs = (taxpayer: ReportTaxpayer): ReadonlyArray<XmlAttr> => {
+/** Parses `ReportTaxpayer` once into typed identity, address, and contact fields for EPO XML. */
+export const structureTaxpayer: {
+  (subjectType: TaxSubjectType): (taxpayer: ReportTaxpayer) => StructuredTaxpayer;
+  (taxpayer: ReportTaxpayer, subjectType: TaxSubjectType): StructuredTaxpayer;
+} = Fn.dual(2, (taxpayer: ReportTaxpayer, subjectType: TaxSubjectType): StructuredTaxpayer => {
   const street = splitStreet(taxpayer.street);
-  return [
-    ["ulice", street.street],
-    ["c_pop", street.houseNumber],
-    ["c_orient", street.orientationNumber],
-    ["naz_obce", clip(taxpayer.city, 48)],
-    ["psc", postalCode(taxpayer)],
-  ];
-};
+  const identity: TaxpayerIdentity =
+    subjectType === "P"
+      ? { _tag: "LegalEntity", name: clip(taxpayer.name, 255) }
+      : { _tag: "NaturalPerson", ...splitPersonName(taxpayer.name) };
+  return {
+    dic: taxpayerDic(taxpayer),
+    identity,
+    address: {
+      ...street,
+      city: clip(taxpayer.city, 48),
+      postalCode: postalCode(taxpayer),
+      country: clip(EffectString.toUpperCase(taxpayer.country), 2),
+    },
+    contact: {
+      email: clip(taxpayer.email, 255),
+      phone: phone(taxpayer.phone),
+    },
+  };
+});
+
+const identityAttrs = (identity: TaxpayerIdentity): ReadonlyArray<XmlAttr> =>
+  identity._tag === "LegalEntity"
+    ? [["zkrobchjm", identity.name]]
+    : [
+        ["jmeno", identity.first],
+        ["prijmeni", identity.last],
+        ["titul", identity.title],
+      ];
+
+const addressAttrs = (address: TaxpayerAddress): ReadonlyArray<XmlAttr> => [
+  ["ulice", address.street],
+  ["c_pop", address.houseNumber],
+  ["c_orient", address.orientationNumber],
+  ["naz_obce", address.city],
+  ["psc", address.postalCode],
+];
+
+const contactAttrs = (contact: TaxpayerContact): ReadonlyArray<XmlAttr> => [
+  ["email", contact.email],
+  ["c_telef", contact.phone],
+];
 
 /** The taxpayer's DIČ digits, or null when the Issuing Entity has no Czech DIČ. */
 export const taxpayerDic = (taxpayer: ReportTaxpayer | null): string | null =>
@@ -206,23 +261,18 @@ export interface VatTaxpayerOptions {
 export const vatTaxpayerAttrs: {
   (options: VatTaxpayerOptions): (taxpayer: ReportTaxpayer) => ReadonlyArray<XmlAttr>;
   (taxpayer: ReportTaxpayer, options: VatTaxpayerOptions): ReadonlyArray<XmlAttr>;
-} = Fn.dual(
-  2,
-  (taxpayer: ReportTaxpayer, options: VatTaxpayerOptions): ReadonlyArray<XmlAttr> => [
+} = Fn.dual(2, (taxpayer: ReportTaxpayer, options: VatTaxpayerOptions): ReadonlyArray<XmlAttr> => {
+  const structured = structureTaxpayer(taxpayer, options.subjectType);
+  return [
     ["c_ufo", options.office],
     ["c_pracufo", options.workplace],
-    ["dic", taxpayerDic(taxpayer) ?? undefined],
+    ["dic", structured.dic ?? undefined],
     ["typ_ds", options.subjectType],
-    ...nameAttrs(taxpayer, options.subjectType),
-    ...addressAttrs(taxpayer),
-    ...(options.contact ? contactAttrs(taxpayer) : []),
-  ],
-);
-
-const contactAttrs = (taxpayer: ReportTaxpayer): ReadonlyArray<XmlAttr> => [
-  ["email", clip(taxpayer.email, 255)],
-  ["c_telef", phone(taxpayer.phone)],
-];
+    ...identityAttrs(structured.identity),
+    ...addressAttrs(structured.address),
+    ...(options.contact ? contactAttrs(structured.contact) : []),
+  ];
+});
 
 /** `VetaP` of DPFDP7: no `c_ufo` / `typ_ds` (the office is `VetaD.c_ufo_cil`), adds `k_stat`. */
 export const dpfoTaxpayerAttrs: {
@@ -230,14 +280,17 @@ export const dpfoTaxpayerAttrs: {
   (taxpayer: ReportTaxpayer, workplace: string | undefined): ReadonlyArray<XmlAttr>;
 } = Fn.dual(
   2,
-  (taxpayer: ReportTaxpayer, workplace: string | undefined): ReadonlyArray<XmlAttr> => [
-    ["c_pracufo", workplace],
-    ["dic", taxpayerDic(taxpayer) ?? undefined],
-    ...nameAttrs(taxpayer, "F"),
-    ...addressAttrs(taxpayer),
-    ["k_stat", clip(EffectString.toUpperCase(taxpayer.country), 2)],
-    ...contactAttrs(taxpayer),
-  ],
+  (taxpayer: ReportTaxpayer, workplace: string | undefined): ReadonlyArray<XmlAttr> => {
+    const structured = structureTaxpayer(taxpayer, "F");
+    return [
+      ["c_pracufo", workplace],
+      ["dic", structured.dic ?? undefined],
+      ...identityAttrs(structured.identity),
+      ...addressAttrs(structured.address),
+      ["k_stat", structured.address.country],
+      ...contactAttrs(structured.contact),
+    ];
+  },
 );
 
 /**

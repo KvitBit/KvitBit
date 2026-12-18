@@ -44,6 +44,11 @@ export class Contacts extends Context.Service<
       caller: Caller,
       id: ContactId,
     ) => Effect.Effect<ContactView, NotFound | Unavailable | Forbidden>;
+    /** Exact active-Contact lookup by normalized IČO (whitespace stripped). Null when absent. */
+    readonly findByIco: (
+      caller: Caller,
+      ico: string,
+    ) => Effect.Effect<ContactView | null, Unavailable | Forbidden>;
     readonly search: (
       caller: Caller,
       q: {

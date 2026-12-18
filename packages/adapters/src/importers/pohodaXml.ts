@@ -24,7 +24,18 @@ import { findBlocks, findFirstTag, findTag } from "./xml";
 
 const mapPohodaVat = (rateVat: string | null, externalId: string, warnings: Array<ImportWarning>) =>
   mapVatRate({
-    rateRaw: rateVat === "high" ? "21" : rateVat === "low" ? "12" : "0",
+    rateRaw:
+      rateVat === "high"
+        ? "21"
+        : rateVat === "low"
+          ? "12"
+          : rateVat === "third" || rateVat === "historyLow"
+            ? "10"
+            : rateVat === "historyHigh"
+              ? "15"
+              : rateVat === "none"
+                ? "0"
+                : rateVat,
     reverseCharge: false,
     entity: "document",
     externalId,
@@ -35,6 +46,7 @@ const extractPohodaContact = (
   partnerBlock: string,
   externalId: string,
   role: "customer" | "supplier",
+  warnings: Array<ImportWarning>,
 ): ImportedContact | null => {
   const name = findFirstTag({ xml: partnerBlock, tags: ["typ:company", "typ:name"] });
   if (name === null) {
@@ -50,7 +62,12 @@ const extractPohodaContact = (
       street: findTag({ xml: partnerBlock, tag: "typ:street" }),
       city: findTag({ xml: partnerBlock, tag: "typ:city" }),
       postalCode: findTag({ xml: partnerBlock, tag: "typ:zip" }),
-      country: parseCountry(findTag({ xml: partnerBlock, tag: "typ:ids" })),
+      country: parseCountry(findTag({ xml: partnerBlock, tag: "typ:ids" }), {
+        entity: "contact",
+        externalId,
+        contactName: name,
+        warnings,
+      }),
     },
     billingEmails: parseEmails([findTag({ xml: partnerBlock, tag: "adb:email" })]),
     phone: findTag({ xml: partnerBlock, tag: "adb:phone" }),
@@ -88,6 +105,7 @@ const parsePohodaReceivedExpense = ({
   dueOn,
   contacts,
   expenses,
+  warnings,
 }: {
   readonly block: string;
   readonly header: string;
@@ -100,8 +118,9 @@ const parsePohodaReceivedExpense = ({
   readonly dueOn: ImportedExpense["dueOn"];
   readonly contacts: Array<ImportedContact>;
   readonly expenses: Array<ImportedExpense>;
+  readonly warnings: Array<ImportWarning>;
 }): void => {
-  const supplier = extractPohodaContact(partnerBlock, contactExternalId, "supplier");
+  const supplier = extractPohodaContact(partnerBlock, contactExternalId, "supplier", warnings);
   if (supplier !== null) {
     contacts.push(supplier);
   }
@@ -114,7 +133,12 @@ const parsePohodaReceivedExpense = ({
     issuedOn,
     taxableSupplyOn,
     dueOn,
-    currency: parseCurrency(findTag({ xml: block, tag: "typ:ids" })),
+    currency: parseCurrency(findTag({ xml: block, tag: "typ:ids" }), {
+      entity: "expense",
+      externalId,
+      documentNumber: number,
+      warnings,
+    }),
     total,
     vatLines: [],
     tags: [],
@@ -160,6 +184,7 @@ const parsePohodaInvoice = (
       dueOn,
       contacts,
       expenses,
+      warnings,
     });
     return;
   }
@@ -176,7 +201,7 @@ const parsePohodaInvoice = (
     return;
   }
 
-  const buyer = extractPohodaContact(partnerBlock, contactExternalId, "customer");
+  const buyer = extractPohodaContact(partnerBlock, contactExternalId, "customer", warnings);
   if (buyer !== null) {
     contacts.push(buyer);
   }
@@ -191,7 +216,12 @@ const parsePohodaInvoice = (
     return;
   }
 
-  const currency = parseCurrency(findTag({ xml: block, tag: "typ:ids" }));
+  const currency = parseCurrency(findTag({ xml: block, tag: "typ:ids" }), {
+    entity: "document",
+    externalId,
+    documentNumber: number,
+    warnings,
+  });
   const fxRate = findTag({ xml: block, tag: "typ:rate" });
   const paymentMethod = parsePaymentMethod(findTag({ xml: header, tag: "typ:paymentType" }));
   const variableSymbol = findTag({ xml: header, tag: "inv:symVar" });
@@ -229,7 +259,7 @@ export const parsePohodaXml = (xml: string): ParsedFragment => {
     if (block === undefined) {
       continue;
     }
-    const contact = extractPohodaContact(block, `pohoda-adb-${i}`, "customer");
+    const contact = extractPohodaContact(block, `pohoda-adb-${i}`, "customer", warnings);
     if (contact !== null) {
       contacts.push(contact);
     }
