@@ -110,6 +110,8 @@ describe("web motion system", () => {
       }),
     );
     expect(selectHtml).toContain(ui.popupMotion);
+    expect(ui.popupMotion).toContain("transition-[opacity,translate]");
+    expect(ui.popupMotion).not.toContain("scale-");
     expect(selectHtml).toContain("motion-reduce:transition-none");
 
     const infoTipHtml = await renderMarkup(

@@ -196,8 +196,9 @@ export const selectableCardVariants = cva(
   },
 );
 
+// Translate + opacity (never scale) so 44px menu/select touch targets keep full bounds on frame 0.
 const popupMotion =
-  "origin-[var(--transform-origin,center)] transition-[opacity,scale] duration-[var(--kb-motion-duration-micro)] ease-[var(--kb-motion-ease-standard-decelerate)] data-[ending-style]:duration-[var(--kb-motion-duration-exit-quick)] data-[ending-style]:ease-[var(--kb-motion-ease-standard-accelerate)] data-[starting-style]:opacity-0 data-[ending-style]:opacity-0 motion-safe:data-[starting-style]:scale-[0.96] motion-safe:data-[ending-style]:scale-[0.96]";
+  "transition-[opacity,translate] duration-[var(--kb-motion-duration-micro)] ease-[var(--kb-motion-ease-standard-decelerate)] data-[ending-style]:duration-[var(--kb-motion-duration-exit-quick)] data-[ending-style]:ease-[var(--kb-motion-ease-standard-accelerate)] data-[starting-style]:opacity-0 data-[ending-style]:opacity-0 motion-safe:data-[starting-style]:-translate-y-1 motion-safe:data-[ending-style]:-translate-y-1";
 
 /** Common layout & typography utility constants composed via `cn(...)`. */
 export const ui = {
