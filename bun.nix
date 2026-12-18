@@ -1342,6 +1342,10 @@
     url = "https://registry.npmjs.org/@react-native/asset-utils/-/asset-utils-0.88.1.tgz";
     hash = "sha512-BLb5FF7NgggGYiCsA7KKkK2qFhn0K+6iGXOI+4Ucd+G7Robzw9Gt4WsWwxLt+Od+G+/hyqfz8ASokyWFZ6VcLw==";
   };
+  "@react-native/asset-utils@0.88.2" = fetchurl {
+    url = "https://registry.npmjs.org/@react-native/asset-utils/-/asset-utils-0.88.2.tgz";
+    hash = "sha512-pgCxATgFs5rR7f61ZluwEIW4WDc3qH9HlFqY9NxBO02SgoO9pfhMG/RmDu3TlVLprsfXGLb5hStbd2VEnnARCg==";
+  };
   "@react-native/babel-plugin-codegen@0.88.1" = fetchurl {
     url = "https://registry.npmjs.org/@react-native/babel-plugin-codegen/-/babel-plugin-codegen-0.88.1.tgz";
     hash = "sha512-2r7aeE3dXu3hawHNYHgazWQl9MJNjcnA/gxLApFK2gPMxBCLiQOHVUSaemDQz4mKPs5svulbhtDehxo6LzTzpQ==";
@@ -1354,25 +1358,41 @@
     url = "https://registry.npmjs.org/@react-native/codegen/-/codegen-0.88.1.tgz";
     hash = "sha512-URPgPhnsxqeQSLyTRVzhZZ8iNXtZdR1Jop6lqaQacymvl3byghXisNIRR1YyG6PbXUfzPan5Jmz/kPhUUsZ2Yw==";
   };
-  "@react-native/community-cli-plugin@0.88.1" = fetchurl {
-    url = "https://registry.npmjs.org/@react-native/community-cli-plugin/-/community-cli-plugin-0.88.1.tgz";
-    hash = "sha512-L2CQvzsOMz4oof6AVLSzesFL1Q92nrtXpK0uQH2VwdOmzzgkiHql8WFQSo9VLvMFGJDg8+G6enrHH573ruqqWA==";
+  "@react-native/codegen@0.88.2" = fetchurl {
+    url = "https://registry.npmjs.org/@react-native/codegen/-/codegen-0.88.2.tgz";
+    hash = "sha512-ghUtN8yszpUdMQD05veBTPC1uk0mdACAL16XPcKO4HbDgaZPxMD02jPobxDGaoQEbA2o1SjTqABh7Z0qs1zQCg==";
+  };
+  "@react-native/community-cli-plugin@0.88.2" = fetchurl {
+    url = "https://registry.npmjs.org/@react-native/community-cli-plugin/-/community-cli-plugin-0.88.2.tgz";
+    hash = "sha512-WCkkq8T52F6wSGiQuWoGOdCahY6oCuvGPARnA/ESvyDF0KL2EVAeWPm4tCesBpS/5rj8FSidCPhaLygfAN9rEw==";
   };
   "@react-native/debugger-frontend@0.88.1" = fetchurl {
     url = "https://registry.npmjs.org/@react-native/debugger-frontend/-/debugger-frontend-0.88.1.tgz";
     hash = "sha512-4ZjH2093hZWWgsYs5ExqjzJX5uCS4R5yZa17eRHsQClUc6RjlV61kLdIk722sQReLL+NYtBn2RJtdcQtLCwiug==";
   };
+  "@react-native/debugger-frontend@0.88.2" = fetchurl {
+    url = "https://registry.npmjs.org/@react-native/debugger-frontend/-/debugger-frontend-0.88.2.tgz";
+    hash = "sha512-r5yro2casktUG7vBazCBrEI8MdDJTRfEO4R+Bw1HysLgdGOh9bq5ajhRK7VhHBdtaEYJzZpah6Irv5UAGyQr9g==";
+  };
   "@react-native/debugger-shell@0.88.1" = fetchurl {
     url = "https://registry.npmjs.org/@react-native/debugger-shell/-/debugger-shell-0.88.1.tgz";
     hash = "sha512-vrOLlxkp/417qcSUiS3x3gmdoQHYA/26oEKIWPB4EekJG0uJxKXsMR0tHIDiJWO0JH/2BO3M+507DjR1U74jQg==";
+  };
+  "@react-native/debugger-shell@0.88.2" = fetchurl {
+    url = "https://registry.npmjs.org/@react-native/debugger-shell/-/debugger-shell-0.88.2.tgz";
+    hash = "sha512-k1B3RlZHk0qQUQXhCHSj4bhlGFRRbC8V6CrAlC7h1dI5EGaQxwkRSNlTwJ0cqvRBcmSVW2pL92ormaaeQs9kDQ==";
   };
   "@react-native/dev-middleware@0.88.1" = fetchurl {
     url = "https://registry.npmjs.org/@react-native/dev-middleware/-/dev-middleware-0.88.1.tgz";
     hash = "sha512-0smOWE3NCdEYUwPiEdiwVXjTdvXcwSejviCM0YZB0Dj6HaQ+uu4hpSrvgERDevr5dvtSaqr8N4TdYZCLXiVgFw==";
   };
-  "@react-native/gradle-plugin@0.88.1" = fetchurl {
-    url = "https://registry.npmjs.org/@react-native/gradle-plugin/-/gradle-plugin-0.88.1.tgz";
-    hash = "sha512-zalxoJJ/m5kxLnBy9I1zYrx4jaPxPXdys8DeROvrSOa3pSQkTwVVXRZ4FkXCdGodVA9KR2WitplDo/URNjyvFA==";
+  "@react-native/dev-middleware@0.88.2" = fetchurl {
+    url = "https://registry.npmjs.org/@react-native/dev-middleware/-/dev-middleware-0.88.2.tgz";
+    hash = "sha512-/B32/GqJUw3VGmslSB0WHYuNMbcx04sk/FZb3yjkqzI/yBSikAP5FJjBFoqfUY8ZYrqltdT7gFtmcNwaurx27w==";
+  };
+  "@react-native/gradle-plugin@0.88.2" = fetchurl {
+    url = "https://registry.npmjs.org/@react-native/gradle-plugin/-/gradle-plugin-0.88.2.tgz";
+    hash = "sha512-xNPYO7Tr+hysP10RhQELi7V7Ljn5ku446unSBpe07yVRMDy3xQSK75by99U0BM85NKh+CdMWHBFhts4IRcUMDA==";
   };
   "@react-native/js-polyfills@0.88.1" = fetchurl {
     url = "https://registry.npmjs.org/@react-native/js-polyfills/-/js-polyfills-0.88.1.tgz";
@@ -1394,9 +1414,13 @@
     url = "https://registry.npmjs.org/@react-native/normalize-colors/-/normalize-colors-0.88.1.tgz";
     hash = "sha512-2SAKiLyZRf+peBLkhhJWGY5vC26w1Uj9QBgUZvjAnOxjgeEKUGBE5riPS0R7+YoqSrRL0w8ucwZB4M+vvy9HMg==";
   };
-  "@react-native/virtualized-lists@0.88.1" = fetchurl {
-    url = "https://registry.npmjs.org/@react-native/virtualized-lists/-/virtualized-lists-0.88.1.tgz";
-    hash = "sha512-Zt+OGvJE6VgmzgemZL8TSA0VomNWpHMNcG0OvLkkBQEGrzY8OdDHRfjJh7S+f+UFJF77kicRC6o6mt3A7ER9lQ==";
+  "@react-native/normalize-colors@0.88.2" = fetchurl {
+    url = "https://registry.npmjs.org/@react-native/normalize-colors/-/normalize-colors-0.88.2.tgz";
+    hash = "sha512-mNyPIowOVF69TtapUamISRBdvUd5KHMlUhRz72837XoZyQkL/XM6X/oa7lMlSth+WyMlztPEiQtmWOiDK0UtlQ==";
+  };
+  "@react-native/virtualized-lists@0.88.2" = fetchurl {
+    url = "https://registry.npmjs.org/@react-native/virtualized-lists/-/virtualized-lists-0.88.2.tgz";
+    hash = "sha512-FDrJMuWUPy5bGE+j46pW1iJH+0BPdTR3GXLZK8ZEHSH3CqGkAeW2TmgI3gjmmgr7Co/rLoCs65e/o9zuAD6TZw==";
   };
   "@redis/bloom@6.4.0" = fetchurl {
     url = "https://registry.npmjs.org/@redis/bloom/-/bloom-6.4.0.tgz";
@@ -3569,9 +3593,9 @@
     url = "https://registry.npmjs.org/react-native-worklets/-/react-native-worklets-0.14.0.tgz";
     hash = "sha512-FAMNVHF8ClJmC61V+2jDOCUDjaZPnda+PBK5QqMkGtn13D3itDkkJxrFb0pCSnIfRTuIS/muE338usqEcRbuSg==";
   };
-  "react-native@0.88.1" = fetchurl {
-    url = "https://registry.npmjs.org/react-native/-/react-native-0.88.1.tgz";
-    hash = "sha512-wajWcLZ93GCN7k4Uwh4CS4L2Ah8ohcvkOXnvIYmh4Yvuqho5j3APZ9qozK+nQrHWSgauq4h8D3HN5DKK84SrHA==";
+  "react-native@0.88.2" = fetchurl {
+    url = "https://registry.npmjs.org/react-native/-/react-native-0.88.2.tgz";
+    hash = "sha512-+J5vQDLtZWLqqF5He+ooqJsM9ghSIGFBocxAmzP7g7Im1O5QN9i0DLDRSa1p4bqzU3vQkP8ZDHA5K0ngS6bxXA==";
   };
   "react-refresh@0.14.2" = fetchurl {
     url = "https://registry.npmjs.org/react-refresh/-/react-refresh-0.14.2.tgz";
