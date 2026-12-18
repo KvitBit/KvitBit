@@ -4030,9 +4030,9 @@
     url = "https://registry.npmjs.org/unimodules-app-loader/-/unimodules-app-loader-58.0.2.tgz";
     hash = "sha512-d7vZN9/awIwPCqzfw1qR/geJEzv3ElW0VdwXFnPw29QZYoAZI0jqXGKPZVG1vQCfhEiWJtBX/nVm1XI8wshrDg==";
   };
-  "uniwind@1.14.0" = fetchurl {
-    url = "https://registry.npmjs.org/uniwind/-/uniwind-1.14.0.tgz";
-    hash = "sha512-/BPPRlsV3Nvs9rQs2WCdzU28xmL9fzjWN+M3zsYviLcNYAtB00GSx59sN2TlTonWSU8I+H3xf2txrIT4OaGxCA==";
+  "uniwind@1.14.1" = fetchurl {
+    url = "https://registry.npmjs.org/uniwind/-/uniwind-1.14.1.tgz";
+    hash = "sha512-7Gs/V56sggDyPhfsrRt2mJgL/v22sGDU6tfEESrkfvb+/KL0y/jTXOM2tk5Op5TxQb8J5c5hAtbH5cELWmAiAg==";
   };
   "unpipe@1.0.0" = fetchurl {
     url = "https://registry.npmjs.org/unpipe/-/unpipe-1.0.0.tgz";
