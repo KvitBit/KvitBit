@@ -431,4 +431,84 @@ describe("Bank Movements list & detail UI (ADR-0015)", () => {
       fetch.mockRestore();
     }
   });
+
+  test("target search decodes wire-string DocumentSummary amounts and filters out paid documents", async () => {
+    const route: BankMovements.Route = { _tag: "BankMovement", ws: WS, id: MOVEMENT_ID };
+    const ctx = ctxFor({ route, locale: "en" });
+    const started = BankMovements.init(route, ctx);
+    const loaded = BankMovements.update(
+      started.model,
+      BankMovements.Message.LoadedDetail({
+        seq: Remote.seqOf(started.model.detail),
+        movement: SAMPLE_DETAIL,
+      }),
+      ctx,
+    ).model;
+    const typed = BankMovements.update(
+      loaded,
+      BankMovements.Message.ChangedTargetSearch({ value: "2026-0002" }),
+      ctx,
+    ).model;
+
+    const fetch = mockWire(() =>
+      Response.json({
+        items: [
+          {
+            id: DOC_A_ID,
+            kind: "invoice",
+            number: "2026-0001",
+            status: "issued",
+            locked: false,
+            settlement: "paid",
+            overdue: false,
+            revision: 2,
+            contact: { id: "0190a0a0-0000-7000-8000-000000000901", name: "Paid Client s.r.o." },
+            issuedOn: "2026-12-18",
+            dueOn: "2027-01-01",
+            total: { amount: "4200", currency: "CZK" },
+          },
+          {
+            id: DOC_B_ID,
+            kind: "invoice",
+            number: "2026-0002",
+            status: "issued",
+            locked: false,
+            settlement: "unpaid",
+            overdue: false,
+            revision: 2,
+            contact: { id: "0190a0a0-0000-7000-8000-000000000901", name: "Open Client s.r.o." },
+            issuedOn: "2026-12-18",
+            dueOn: "2027-01-01",
+            total: { amount: "1500", currency: "CZK" },
+          },
+        ],
+        nextCursor: null,
+      }),
+    );
+
+    try {
+      const submitted = BankMovements.update(
+        typed,
+        BankMovements.Message.SubmittedTargetSearch(),
+        ctx,
+      );
+      const reply = await run(commandNamed(submitted.commands, "SearchDocs"));
+      expect(reply._tag).toBe("LoadedTargetResults");
+      const withResults = BankMovements.update(submitted.model, reply, ctx).model;
+      expect(Remote.dataOf(withResults.targetResults)).toEqual([
+        {
+          targetKind: "document",
+          targetId: DOC_B_ID,
+          label: "2026-0002",
+          sublabel: "Open Client s.r.o.",
+          suggestedAmount: "1500",
+          currency: "CZK",
+        },
+      ]);
+      const html = await renderText((send) => BankMovements.view(withResults, ctx, send));
+      expect(html).toContain(`data-testid="bm-add-search-target-${DOC_B_ID}"`);
+    } finally {
+      fetch.mockRestore();
+    }
+  });
 });

@@ -73,7 +73,10 @@ const DocumentWire = Schema.Struct({
   total: Schema.Struct({ amount: Schema.BigDecimal, currency: Schema.String }),
 });
 
-const decodeDocument = Schema.decodeUnknownOption(DocumentWire);
+// Opaque document list fields can arrive as wire JSON strings (`total.amount: "1500"`).
+const decodeDocument = Schema.decodeUnknownOption(
+  Schema.Union([DocumentWire, Schema.toCodecJson(DocumentWire)]),
+);
 
 const matchesExpenseSearch = (
   text: string,
