@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { strictEqual } from "node:assert/strict";
 import { DocumentFixtures } from "@kvitbit/core/testing";
-import { ContactId, Contacts, type MemberCaller, Workspaces } from "@kvitbit/domain/contract";
+import { type ContactId, Contacts, type MemberCaller, Workspaces } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
@@ -116,7 +116,7 @@ describe("shareLinks and publicShare groups", () => {
         }),
       ),
     );
-    contactId = Schema.decodeUnknownEffect(ContactId)(contact["id"]).pipe(Effect.runSync);
+    contactId = contact.id;
   });
 
   afterEach(async () => {

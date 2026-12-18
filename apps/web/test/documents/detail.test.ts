@@ -1,16 +1,20 @@
 import { describe, expect, test } from "bun:test";
 import { Html, HtmlServer } from "@effect/ui/html";
 import {
+  BankAccountId,
   CurrencyCode,
   DocumentView,
   IsoDate,
   IssuerSnapshot,
+  LineId,
   LineView,
   PaymentId,
   type ShareViewEvent,
   ShareViewId,
+  WorkspaceId,
 } from "@kvitbit/domain";
 import { createSend, renderActions } from "@kvitbit/effect-ui-jsx/runtime";
+import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
@@ -297,7 +301,25 @@ describe("DocumentDetail page (Screen 11)", () => {
         body: await request.json(),
       });
       if (requests.length === 1) throw new TypeError("lost payment reply");
-      return Response.json({ payment: {}, settlement: "paid", issued: [] }, { status: 201 });
+      return Response.json(
+        {
+          payment: {
+            id: "0193a000-0000-7000-8000-000000000901",
+            target: { document: DOC_ID },
+            amount: { amount: "300", currency: "CZK" },
+            paidOn: "2026-11-24",
+            method: "bank_transfer",
+            note: null,
+            taxDocument: null,
+            bankMovementId: null,
+            revision: 1,
+            createdAt: "2026-11-24T10:00:00.000Z",
+          },
+          settlement: "paid",
+          issued: [],
+        },
+        { status: 201 },
+      );
     };
     const failed = update(payment.model, await runCommand({ commands: payment.commands, fetch }));
     expect(failed.model.dialogError).not.toBeNull();
@@ -547,7 +569,7 @@ describe("DocumentDetail page (Screen 11)", () => {
   test("formats bank account by document currency (domestic for CZK, grouped IBAN for EUR)", async () => {
     const ctx = ctxFor({ route, locale: "en" });
     const issuerWithBank = IssuerSnapshot.make({
-      workspaceId: "0193a000-0000-7000-8000-000000000100",
+      workspaceId: WorkspaceId.make("0193a000-0000-7000-8000-000000000100"),
       name: "Novák Design s.r.o.",
       ico: "14285714",
       dic: "CZ14285714",
@@ -558,9 +580,9 @@ describe("DocumentDetail page (Screen 11)", () => {
       web: null,
       regime: "vat_payer",
       bankAccount: {
-        id: "01950000-0000-7000-8000-000000000099",
+        id: BankAccountId.make("01950000-0000-7000-8000-000000000099"),
         name: "Fio CZK",
-        currency: "CZK",
+        currency: CurrencyCode.make("CZK"),
         accountNumber: "2902502148/2010",
         iban: "CZ7220100000002902502148",
         bic: "FIOBCZPP",
@@ -590,15 +612,15 @@ describe("DocumentDetail page (Screen 11)", () => {
       ...sampleProforma,
       lines: [
         LineView.make({
-          id: "01900000-0000-7000-8000-000000000101",
+          id: LineId.make("01900000-0000-7000-8000-000000000101"),
           item: null,
           description: "consulting services provided for the period 11/2026",
           quantity: null,
           unit: null,
-          unitPrice: "180000",
+          unitPrice: BigDecimal.fromStringUnsafe("180000"),
           treatment: "standard",
-          ratePercent: "21",
-          amount: "180000",
+          ratePercent: BigDecimal.fromStringUnsafe("21"),
+          amount: BigDecimal.fromStringUnsafe("180000"),
           deducts: null,
         }),
       ],
@@ -613,15 +635,15 @@ describe("DocumentDetail page (Screen 11)", () => {
       lines: [
         ...lumpSumDoc.lines,
         LineView.make({
-          id: "01900000-0000-7000-8000-000000000102",
+          id: LineId.make("01900000-0000-7000-8000-000000000102"),
           item: null,
           description: "Support hours",
-          quantity: "2",
+          quantity: BigDecimal.fromStringUnsafe("2"),
           unit: "hod",
-          unitPrice: "2000",
+          unitPrice: BigDecimal.fromStringUnsafe("2000"),
           treatment: "standard",
-          ratePercent: "21",
-          amount: "4000",
+          ratePercent: BigDecimal.fromStringUnsafe("21"),
+          amount: BigDecimal.fromStringUnsafe("4000"),
           deducts: null,
         }),
       ],
@@ -634,7 +656,7 @@ describe("DocumentDetail page (Screen 11)", () => {
 
   test("labels line total by pricing basis and aligns net subtotal in cs and en", async () => {
     const nonVatIssuer = IssuerSnapshot.make({
-      workspaceId: "0193a000-0000-7000-8000-000000000001",
+      workspaceId: WorkspaceId.make("0193a000-0000-7000-8000-000000000001"),
       name: "Non VAT s.r.o.",
       ico: "12345678",
       dic: null,
@@ -654,15 +676,15 @@ describe("DocumentDetail page (Screen 11)", () => {
       issuer: nonVatIssuer,
       lines: [
         LineView.make({
-          id: "01900000-0000-7000-8000-000000000103",
+          id: LineId.make("01900000-0000-7000-8000-000000000103"),
           item: null,
           description: "Design work",
-          quantity: "1",
+          quantity: BigDecimal.fromStringUnsafe("1"),
           unit: "ks",
-          unitPrice: "10000",
+          unitPrice: BigDecimal.fromStringUnsafe("10000"),
           treatment: "outside_scope",
-          ratePercent: "0",
-          amount: "10000",
+          ratePercent: BigDecimal.fromStringUnsafe("0"),
+          amount: BigDecimal.fromStringUnsafe("10000"),
           deducts: null,
         }),
       ],

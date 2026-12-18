@@ -510,7 +510,7 @@ const rereadPending = (model: Model, wsId: WorkspaceId | undefined): PageReturn<
 const cmdSaveBankAccount = (
   workspaceId: WorkspaceId,
   editing: { readonly id: BankAccountId; readonly revision: number } | null,
-  payload: Schema.JsonObject,
+  payload: BankAccountInput,
 ) =>
   cmd(
     Message,
@@ -1699,7 +1699,7 @@ const saveBankAccountFromForm = (model: Model, wsId: WorkspaceId | undefined) =>
         name: Str.trim(f.name) || null,
         iban: Str.toUpperCase(Str.replace(/\s+/g, "")(f.iban)),
         bic: Str.trim(f.bic) || null,
-        currency: f.currency,
+        currency: CurrencyCode.make(f.currency),
         isDefault: f.isDefault,
       }),
     ],
@@ -1790,7 +1790,7 @@ const bankAccountHandlers = (
               name: found.name,
               iban: found.iban,
               bic: found.bic,
-              currency: found.currency,
+              currency: CurrencyCode.make(found.currency),
               isDefault: true,
             },
           ),
@@ -3134,7 +3134,7 @@ const autosaveTaxRegimeCommand = (
           payload: IssuingEntityPatch.make({
             taxRegime: {
               regime: f.nextRegime,
-              effectiveFrom: Str.trim(f.effectiveFrom),
+              effectiveFrom: IsoDate.make(Str.trim(f.effectiveFrom)),
             },
           }),
         }),

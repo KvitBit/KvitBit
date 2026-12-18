@@ -38,17 +38,6 @@ import { runFeatureEffect } from "../ui-effect";
 import { parseWorkspaceDefaults } from "./codecs";
 
 const fields = TemplateInput.fields;
-const Source = Schema.Struct({
-  contact: ContactId,
-  kind: fields.kind,
-  language: fields.language,
-  series: fields.series,
-  pricesIncludeVat: fields.pricesIncludeVat,
-  bankAccount: fields.bankAccount,
-  variableSymbol: fields.variableSymbol,
-  orderNumber: fields.orderNumber,
-  note: fields.note,
-});
 const Seed = Schema.Struct({
   contact: ContactId,
   language: Locale,
@@ -128,14 +117,11 @@ const readTemplate = Effect.fn("TemplateImport.readTemplate")(function* (
   );
   if (template._tag === "Err") return template;
   const savedTemplate = Option.getOrNull(
-    Arr.findFirst(template.value, (row) => row["id"] === templateId),
+    Arr.findFirst(template.value, (row) => row.id === templateId),
   );
   if (savedTemplate === null) return err(UiError.unexpected());
-  const input = savedTemplate["input"];
-  const decoded = Schema.decodeUnknownOption(Source)(input);
-  if (Option.isNone(decoded)) return err(UiError.unexpected());
-  const prefill = Schema.decodeUnknownOption(Schema.toCodecJson(TemplateInput))(input);
-  return ok({ value: { source: decoded.value, prefill } });
+  const input = savedTemplate.input;
+  return ok({ value: { source: input, prefill: Option.some(input) } });
 });
 
 const offlinePrefill = (decoded: Option.Option<TemplateInput>) =>

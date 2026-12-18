@@ -159,8 +159,8 @@ export const buildPriceListInput = (form: PriceListFormState): PriceListItemInpu
     name: Str.trim(form.name),
     description: emptyToNull(form.description),
     unit: emptyToNull(form.unit),
-    unitPrice: normalizeDecimalInput(form.unitPrice),
-    currency: Str.toUpperCase(Str.trim(form.currency)),
+    unitPrice: BigDecimal.fromStringUnsafe(normalizeDecimalInput(form.unitPrice)),
+    currency: CurrencyCode.make(Str.toUpperCase(Str.trim(form.currency))),
     vat: form.vat,
   });
 

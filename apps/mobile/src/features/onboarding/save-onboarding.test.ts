@@ -36,6 +36,68 @@ const branding = {
   logo: null,
   stamp: null,
 };
+
+const workspaceWire = (overrides: {
+  readonly id?: string;
+  readonly slug?: string;
+  readonly revision: number;
+  readonly issuingEntity?: {
+    readonly dic?: string | null;
+    readonly address?: {
+      readonly street: string;
+      readonly city: string;
+      readonly postalCode: string;
+      readonly country: string;
+    };
+  };
+}) => ({
+  id: overrides.id ?? WORKSPACE_ID,
+  slug: overrides.slug ?? WORKSPACE_SLUG,
+  name: "Acme",
+  closed: false,
+  revision: overrides.revision,
+  issuingEntity: {
+    name: "Acme",
+    ico: "12345678",
+    dic: overrides.issuingEntity?.dic ?? "CZ123",
+    address: overrides.issuingEntity?.address ?? {
+      street: "Main 1",
+      city: "Prague",
+      postalCode: "11000",
+      country: "CZ",
+    },
+    legalForm: null,
+    registerEntry: null,
+    email: "info@acme.cz",
+    phone: null,
+    web: null,
+  },
+  taxRegime: "non_vat_payer",
+  taxRegimeHistory: [],
+  defaults: {
+    currency: "CZK",
+    language: "en",
+    dueDays: 14,
+    paymentMethod: "bank_transfer",
+    defaultNote: null,
+    paymentRounding: "none",
+    paymentTaxDocumentAutoSend: false,
+    preferredSeriesByKind: {},
+  },
+  reminderPolicy: { enabled: false, proformas: false, offsetsDays: [] },
+  bankAccounts: [],
+  branding,
+});
+
+const bankAccountWire = {
+  id: "01950000-0000-7000-8000-000000000099",
+  name: "Main",
+  iban: "CZ0000",
+  bic: null,
+  currency: "CZK",
+  isDefault: true,
+  revision: 1,
+};
 const unavailable = () =>
   Response.json({ _tag: "Unavailable", dependency: "database" }, { status: 503 });
 const TRAILING_SLASH = /\/$/;
@@ -124,7 +186,7 @@ const memoryStorage = (): {
 };
 
 test("an issuer or bank failure resumes the same workspace across remounts at the failed step", async () => {
-  const workspace = { id: WORKSPACE_ID, revision: 2, slug: "acme", branding };
+  const workspace = workspaceWire({ id: WORKSPACE_ID, revision: 2, slug: "acme" });
   const calls: string[] = [];
   const bankKeys: string[] = [];
   let failure: "issuer" | "bank" | null = "issuer";
@@ -140,7 +202,7 @@ test("an issuer or bank failure resumes the same workspace across remounts at th
     bank: (request) => {
       calls.push(`bank:${workspace.id}`);
       bankKeys.push(request.headers.get("idempotency-key") ?? "");
-      return failure === "bank" ? unavailable() : Response.json({}, { status: 201 });
+      return failure === "bank" ? unavailable() : Response.json(bankAccountWire, { status: 201 });
     },
   });
 
@@ -152,7 +214,7 @@ test("an issuer or bank failure resumes the same workspace across remounts at th
   const input = {
     workspace: NewWorkspace.make({ name: "Acme" }),
     issuingEntity: IssuingEntityPatch.make({ dic: "CZ123" }),
-    bank: BankAccountInput.make({ iban: "CZ0000" }),
+    bank: BankAccountInput.make({ iban: "CZ0000", currency: CurrencyCode.make("CZK") }),
   };
   const run = () =>
     saveOnboarding(api, input, {
@@ -217,15 +279,20 @@ test.each([true, false])(
         Response.json({ _tag: "PreconditionFailed", currentRevision: 3 }, { status: 412 }),
       lookups: () =>
         lookupResponse({
-          workspace: {
-            ...workspace,
+          workspace: workspaceWire({
+            id: workspace.id,
+            slug: workspace.slug,
             revision: 3,
-            branding,
             issuingEntity: {
               dic: "CZ123",
-              address: { city: matches ? "Prague" : "Brno", country: "CZ" },
+              address: {
+                street: "Main 1",
+                city: matches ? "Prague" : "Brno",
+                postalCode: "11000",
+                country: "CZ",
+              },
             },
-          },
+          }),
         }),
     });
     const { storage } = memoryStorage();
@@ -236,7 +303,10 @@ test.each([true, false])(
       api,
       {
         workspace: NewWorkspace.make({ name: "Acme" }),
-        issuingEntity: IssuingEntityPatch.make({ dic: "CZ123", address: { city: "Prague" } }),
+        issuingEntity: IssuingEntityPatch.make({
+          dic: "CZ123",
+          address: { street: "Main 1", city: "Prague", postalCode: "11000", country: "CZ" },
+        }),
         bank: null,
       },
       {
@@ -255,7 +325,7 @@ test.each([true, false])(
 );
 
 test("ambiguous create response preserves incomplete state across remount and replays the create key", async () => {
-  const workspace = { id: WORKSPACE_ID, revision: 1, slug: "acme-ambig", branding };
+  const workspace = workspaceWire({ id: WORKSPACE_ID, revision: 1, slug: "acme-ambig" });
   const createKeys: string[] = [];
   const calls: string[] = [];
   const api = startApi({
@@ -270,7 +340,7 @@ test("ambiguous create response preserves incomplete state across remount and re
     },
     bank: () => {
       calls.push("bank");
-      return Response.json({}, { status: 201 });
+      return Response.json(bankAccountWire, { status: 201 });
     },
   });
 
@@ -281,7 +351,7 @@ test("ambiguous create response preserves incomplete state across remount and re
   const input = {
     workspace: NewWorkspace.make({ name: "Acme" }),
     issuingEntity: IssuingEntityPatch.make({ dic: "CZ123" }),
-    bank: BankAccountInput.make({ iban: "CZ0000" }),
+    bank: BankAccountInput.make({ iban: "CZ0000", currency: CurrencyCode.make("CZK") }),
   };
 
   const first = await saveOnboarding(api, input, {
@@ -318,7 +388,7 @@ test("ambiguous create response preserves incomplete state across remount and re
 });
 
 test("persistSuccess writes acknowledged state before clearing create/bank keys and retains keys if persistence fails", async () => {
-  const workspace = { id: WORKSPACE_ID, revision: 1, slug: "acme-persist", branding };
+  const workspace = workspaceWire({ id: WORKSPACE_ID, revision: 1, slug: "acme-persist" });
   const createKeys: string[] = [];
   const bankKeys: string[] = [];
   const api = startApi({
@@ -328,7 +398,7 @@ test("persistSuccess writes acknowledged state before clearing create/bank keys 
     },
     bank: (request) => {
       bankKeys.push(request.headers.get("idempotency-key") ?? "");
-      return Response.json({}, { status: 201 });
+      return Response.json(bankAccountWire, { status: 201 });
     },
   });
   const scope = { origin: api.origin, userId: "user-persist-order" };
@@ -372,7 +442,7 @@ test("persistSuccess writes acknowledged state before clearing create/bank keys 
   const input = {
     workspace: NewWorkspace.make({ name: "Acme Persist" }),
     issuingEntity: null,
-    bank: BankAccountInput.make({ iban: "CZ9999" }),
+    bank: BankAccountInput.make({ iban: "CZ9999", currency: CurrencyCode.make("CZK") }),
   };
   const fields = sampleFields({ name: "Acme Persist", iban: "CZ9999" });
 
@@ -449,7 +519,7 @@ test("expired replay window on create or bank returns expired error without rese
     },
     bank: () => {
       calls.push("bank");
-      return Response.json({}, { status: 201 });
+      return Response.json(bankAccountWire, { status: 201 });
     },
   });
 
@@ -462,8 +532,8 @@ test("expired replay window on create or bank returns expired error without rese
     revision: 2,
     slug: WorkspaceSlug.make("exp"),
   };
-  const bank = BankAccountInput.make({ iban: "CZ7777" });
-  const fingerprint = await sha256(jsonText({ iban: "CZ7777" }));
+  const bank = BankAccountInput.make({ iban: "CZ7777", currency: CurrencyCode.make("CZK") });
+  const fingerprint = await sha256(jsonText({ currency: "CZK", iban: "CZ7777" }));
   const bankSlot = await requestIntentSlot([owner, `onboard/bank/${workspace.id}`]);
   await AsyncStorage.setItem(
     bankSlot,

@@ -19,7 +19,7 @@ export const AuditEntry = Schema.Struct({
   action: Schema.String, // e.g. "document.edit", "document.unlock", "payment.record"
   revision: Schema.NullOr(Schema.Int), // subject revision after the change
   changes: Schema.Array(
-    Schema.Struct({ path: Schema.String, before: Schema.Unknown, after: Schema.Unknown }),
+    Schema.Struct({ path: Schema.String, before: Schema.Json, after: Schema.Json }),
   ),
   reason: Schema.NullOr(Schema.String),
 });

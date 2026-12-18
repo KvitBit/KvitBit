@@ -44,7 +44,7 @@ const ContactSource = Schema.Struct({
 });
 
 export interface ContactRecord {
-  readonly remote?: typeof ContactSource.Type | undefined;
+  readonly remote?: typeof ContactSource.Type;
   readonly id: ContactId;
   readonly roles: readonly [ContactRole, ...Array<ContactRole>];
   readonly name: string;
@@ -183,7 +183,7 @@ export const parseContactView = Fn.flow(
           return email._tag === "Some" ? [email.value] : [];
         })
       : [];
-    return {
+    const record: ContactRecord = {
       id: row.id,
       name: row.name,
       revision: row.revision,
@@ -203,8 +203,8 @@ export const parseContactView = Fn.flow(
       defaults: Option.getOrElse(decodeDefaults(row.defaults), (): ContactDefaults => ({})),
       registryFetchedAt: asNullableString(row.registryFetchedAt),
       archived: row.archived === true,
-      remote: row.remote,
     };
+    return row.remote === undefined ? record : { ...record, remote: row.remote };
   }),
   Option.getOrNull,
 );

@@ -12,6 +12,40 @@ import { LocalEngineTesting } from "../../src/testing";
 import { Fake, run, setup, USER, WS, WS2 } from "./support";
 
 const scope = { _tag: "Workspace", workspaceId: WS } as const;
+const CAPTURE_ID = "01932f5e-7b6a-7c3d-8e9f-0000000000c1";
+const expenseOk = (id: string, revision: number): Reply => ({
+  _tag: "Ok",
+  id,
+  revision,
+  body: {
+    id,
+    revision,
+    status: "incomplete",
+    supplier: null,
+    supplierDocumentNumber: null,
+    variableSymbol: null,
+    issuedOn: null,
+    taxableSupplyOn: null,
+    dueOn: null,
+    currency: null,
+    total: null,
+    vat: null,
+    totals: null,
+    selfAssessed: [],
+    fx: null,
+    totalCzk: null,
+    deductibility: "full",
+    deductibleVat: null,
+    deductibleVatCzk: null,
+    category: null,
+    tags: [],
+    note: "first",
+    attachments: [],
+    payment: { settlement: "unpaid", paid: null, payments: 0 },
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+  },
+});
 const ok = (id: string, revision: number): Reply => ({
   _tag: "Ok",
   id,
@@ -132,13 +166,13 @@ test("only the capture job retries its create, including after a lost reply", as
         headers: { "idempotency-key": key },
         payload: receipt,
       };
-      server.next.push({ _tag: "Network" }, ok("capture", 1));
+      server.next.push({ _tag: "Network" }, expenseOk(CAPTURE_ID, 1));
       const lost = yield* Effect.flip(tab.store.recordForCapture(request));
       expect(lost).toBeDefined();
       const outbox = yield* tab.store.outbox(scope);
       expect(outbox).toEqual([]);
       const confirmed = yield* tab.store.recordForCapture(request);
-      expect(confirmed).toMatchObject({ id: "capture" });
+      expect(confirmed).toMatchObject({ id: CAPTURE_ID });
       expect(Arr.map(server.sent, (row) => row.requestKey)).toEqual([key, key]);
       yield* tab.session.onSessionLost;
       const paused = yield* Effect.flip(tab.store.recordForCapture(request));

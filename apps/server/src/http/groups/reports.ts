@@ -21,7 +21,6 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as Schema from "effect/Schema";
 import { Analytics } from "../../runtime/analytics";
 import { compact, fileDownload, requestOptions } from "../conventions";
-import { jsonizeReport } from "./records/json";
 
 interface TaxExportParams {
   readonly workspaceId: WorkspaceId;
@@ -114,14 +113,11 @@ export const ReportsGroupLive = HttpApiBuilder.group(
       )
       .handle("run", ({ params, query }) =>
         Effect.flatMap(RequestCaller, (caller) =>
-          Effect.map(
-            reports.run(caller, {
-              report: params.report,
-              period: { from: query.from, to: query.to },
-              ...compact({ groupBy: query.groupBy }),
-            }),
-            jsonizeReport,
-          ),
+          reports.run(caller, {
+            report: params.report,
+            period: { from: query.from, to: query.to },
+            ...compact({ groupBy: query.groupBy }),
+          }),
         ),
       )
       .handle("export", ({ params, query }) =>

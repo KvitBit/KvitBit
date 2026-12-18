@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { PayloadTooLarge } from "@kvitbit/api-contract";
 import {
+  CurrencyCode,
   ExpenseId,
   Invalid,
   WorkspaceId,
@@ -10,6 +11,7 @@ import {
 } from "@kvitbit/domain/contract";
 import { UiError } from "@kvitbit/ui-port/api";
 import * as Arr from "effect/Array";
+import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
@@ -135,8 +137,8 @@ describe("expense capture replay", () => {
         expect(persisted?.submission?.payload).toEqual(payload);
         expect(payload).toEqual({
           status: "incomplete",
-          total: "45.50",
-          currency: "CZK",
+          total: BigDecimal.normalize(BigDecimal.fromStringUnsafe("45.50")),
+          currency: CurrencyCode.make("CZK"),
           supplier: { manual: { name: "Supplier" } },
         });
         createKeys.push(key);

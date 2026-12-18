@@ -246,8 +246,8 @@ describe("SQL CoreStore: audit", () => {
           revision: 2,
           changes: [
             { path: "name", before: "A", after: "B" },
-            { path: "note", before: undefined, after: null },
-            { path: "phone", before: null, after: undefined },
+            { path: "note", before: null, after: "added" },
+            { path: "phone", before: { code: "+420", number: "123" }, after: null },
           ],
           reason: null,
         };

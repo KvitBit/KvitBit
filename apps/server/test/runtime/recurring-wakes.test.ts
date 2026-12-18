@@ -3,7 +3,6 @@ import { RecurringModule, type RecurringWake, RecurringWakeups } from "@kvitbit/
 import { RequestedRecurringWakes } from "@kvitbit/core/testing";
 import {
   Caller,
-  ContactId,
   Contacts,
   IsoDate,
   type TemplateSchedule,
@@ -83,7 +82,7 @@ const setup = (schedule: TemplateSchedule) =>
       roles: ["customer"],
       billingEmails: ["buyer@example.test"],
     });
-    const contactId = yield* Schema.decodeUnknownEffect(ContactId)(contact["id"]);
+    const contactId = contact.id;
     const templates = yield* Templates;
     const savedView = yield* templates.save(caller, {
       name: "Monthly hosting",
@@ -195,7 +194,7 @@ test("a run that pauses, then a resume: the held occurrence issues exactly once 
     effect: Effect.gen(function* () {
       const s = yield* setup({ ...MONTHLY, startOn: d("2026-11-23"), autoSend: true });
       const contacts = yield* Contacts;
-      const withEmail = { name: "Buyer", roles: ["customer" as const] };
+      const withEmail = { name: "Buyer", roles: ["customer"] as const };
       const dropped = yield* contacts.save(s.caller, {
         ...withEmail,
         id: s.contactId,

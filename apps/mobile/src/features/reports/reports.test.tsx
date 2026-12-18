@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 import {
+  CurrencyCode,
   DocumentId,
   IsoDate,
   ReportView,
@@ -9,6 +10,7 @@ import {
 } from "@kvitbit/domain/contract";
 import { Period } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
+import * as BigDecimal from "effect/BigDecimal";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -165,39 +167,42 @@ describe("reports model", () => {
   });
 
   test("decodes VAT summary and receivables reports", () => {
+    const czk = CurrencyCode.make("CZK");
+    const m = (amount: string) => ({ amount: BigDecimal.fromStringUnsafe(amount), currency: czk });
     const vat = decodeReportView(
       ReportView.make({
         report: "vat_summary",
-        period: { from: "2026-11-01", to: "2026-11-30" },
+        period: { from: IsoDate.make("2026-11-01"), to: IsoDate.make("2026-11-30") },
         output: [
           {
             month: "2026-11",
             treatment: "standard",
-            ratePercent: "21",
-            base: { amount: "10000.00", currency: "CZK" },
-            vat: { amount: "2100.00", currency: "CZK" },
+            ratePercent: BigDecimal.fromStringUnsafe("21"),
+            base: m("10000.00"),
+            vat: m("2100.00"),
             documents: [{ _tag: "Document", id: DOC_1 }],
           },
         ],
         input: [],
         totals: {
-          output: { amount: "2100.00", currency: "CZK" },
-          input: { amount: "500.00", currency: "CZK" },
-          payable: { amount: "1600.00", currency: "CZK" },
+          output: m("2100.00"),
+          input: m("500.00"),
+          payable: m("1600.00"),
         },
       }),
       "vat_summary",
     );
     if (vat.report !== "vat_summary") throw new Error("Expected a VAT summary");
-    expect(vat.totals.payable.amount).toBe("1600.00");
+    expect(vat.totals.payable.amount).toBe("1600");
     expect(vat.incomplete).toBeNull();
     expect(vat.output).toHaveLength(1);
   });
 
   test("labels known and legacy unknown incomplete inputs on profit and VAT summaries", async () => {
     const { ReportBody } = await import("./report-body");
-    const period = { from: "2026-11-01", to: "2026-11-30" };
-    const money = { amount: "100.00", currency: "CZK" };
+    const czk = CurrencyCode.make("CZK");
+    const period = { from: IsoDate.make("2026-11-01"), to: IsoDate.make("2026-11-30") };
+    const money = { amount: BigDecimal.fromStringUnsafe("100.00"), currency: czk };
     const profit = decodeReportView(
       ReportView.make({
         report: "profit",
@@ -428,32 +433,35 @@ describe("reports screen and API/export integration", () => {
     expect(text).not.toContain("Export CSV");
 
     const { ReportBody } = await import("./report-body");
+    const czk = CurrencyCode.make("CZK");
+    const m9500 = { amount: BigDecimal.fromStringUnsafe("9500.00"), currency: czk };
     const receivables = decodeReportView(
       ReportView.make({
         report: "receivables",
+        period: { from: IsoDate.make("2026-11-01"), to: IsoDate.make("2026-11-30") },
         asOf: IsoDate.make("2026-11-30"),
         buckets: [
           {
             bucket: "1_30",
             count: 1,
-            total: { amount: "9500.00", currency: "CZK" },
+            total: m9500,
             documents: [
               {
                 id: DOC_1,
                 kind: "invoice",
                 number: "2026-0001",
                 contact: { id: null, name: "Acme s.r.o." },
-                currency: "CZK",
+                currency: czk,
                 dueOn: IsoDate.make("2026-11-10"),
                 daysOverdue: 20,
-                outstanding: { amount: "9500.00", currency: "CZK" },
-                outstandingCzk: { amount: "9500.00", currency: "CZK" },
+                outstanding: m9500,
+                outstandingCzk: m9500,
               },
             ],
           },
         ],
-        total: { amount: "9500.00", currency: "CZK" },
-        overdue: { total: { amount: "9500.00", currency: "CZK" }, count: 1 },
+        total: m9500,
+        overdue: { total: m9500, count: 1 },
       }),
       "receivables",
     );
@@ -508,7 +516,7 @@ describe("reports screen and API/export integration", () => {
     if (profitRes._tag !== "Ok") throw new Error("Expected a profit report response");
     const profit = decodeReportView(profitRes.value, "profit");
     if (profit.report !== "profit") throw new Error("Expected a profit report");
-    expect(profit.totals.profit.amount).toBe("38000.00");
+    expect(profit.totals.profit.amount).toBe("38000");
 
     const recRes = await api.run((c) =>
       c.reports.run({
@@ -521,7 +529,7 @@ describe("reports screen and API/export integration", () => {
     if (receivables.report !== "receivables") throw new Error("Expected a receivables report");
     expect(receivables.overdue.count).toBe(1);
     expect(receivables.buckets[0]?.documents[0]?.number).toBe("2026-0077");
-    expect(receivables.buckets[0]?.documents[0]?.outstanding.amount).toBe("9500.00");
+    expect(receivables.buckets[0]?.documents[0]?.outstanding.amount).toBe("9500");
 
     // Export CSV & PDF via Transfer
     const csvReq = buildReportExportRequest({

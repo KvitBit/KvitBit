@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { strictEqual } from "node:assert/strict";
 import {
-  ContactId,
+  type ContactId,
   Contacts,
   type DocumentId,
   Documents,
@@ -51,7 +51,7 @@ beforeEach(async () => {
         address: { city: "Brno", country: "CZ" },
         roles: ["customer", "supplier"],
       });
-      const contactId = yield* Schema.decodeUnknownEffect(ContactId)(contact["id"]);
+      const contactId = contact.id;
       const doc = yield* documents.issue(member, {
         input: {
           kind: "invoice",

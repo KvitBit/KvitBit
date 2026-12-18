@@ -30,7 +30,6 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import * as Ref from "effect/Ref";
-import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 import { ReportsSourceLive } from "../../src/compose/reportsSource";
 import { ContactsRepo, ContactsRepoMemory } from "../../src/modules/contacts/repo";
@@ -50,12 +49,7 @@ import {
   FakeSupplierDirectory,
 } from "../../src/modules/expenses";
 import { NumberingSeries } from "../../src/modules/numbering";
-import {
-  PaymentsRepo,
-  PaymentsRepoMemory,
-  PaymentsTestLayer,
-  PaymentViewData,
-} from "../../src/modules/payments";
+import { PaymentsRepo, PaymentsRepoMemory, PaymentsTestLayer } from "../../src/modules/payments";
 import { ReportCompute } from "../../src/modules/reports";
 import type { DateRange, StoredFx } from "../../src/modules/reports/source";
 import { ReportsSource } from "../../src/modules/reports/source";
@@ -344,8 +338,8 @@ describe("ReportsSourceLive repository failures", () => {
           const store = yield* CoreStore;
           const expense = yield* recordExpense({
             ...czkInput,
-            currency: "EUR",
-            taxableSupplyOn: "2026-11-22",
+            currency: EUR,
+            taxableSupplyOn: IsoDate.make("2026-11-22"),
           });
           yield* insertExpensePayment(store, expense);
           const contacts = yield* ContactsRepo;
@@ -414,7 +408,7 @@ describe("ReportsSourceLive", () => {
         yield* pay(doc, "10");
         const removed = yield* pay(doc, "10");
         const payments = yield* Payments;
-        const removedView = yield* Schema.decodeUnknownEffect(PaymentViewData)(removed.payment);
+        const removedView = removed.payment;
         yield* payments.remove(caller, removedView.id, "duplicate");
 
         const deliveries = yield* DeliveriesRepo;
@@ -558,8 +552,8 @@ describe("ReportsSourceLive", () => {
 
           const expense = yield* recordExpense({
             ...czkInput,
-            currency: "EUR",
-            taxableSupplyOn: "2026-11-22",
+            currency: EUR,
+            taxableSupplyOn: IsoDate.make("2026-11-22"),
           });
           yield* recordExpense({ status: "incomplete" });
           const store = yield* CoreStore;
@@ -841,7 +835,7 @@ describe("ReportsSourceLive", () => {
           ws.create(accountOf(OWNER), { name: "Acme s.r.o." }),
         );
         const change = IssuingEntityPatch.make({
-          taxRegime: { regime: "vat_payer", effectiveFrom: "2027-01-01" },
+          taxRegime: { regime: "vat_payer", effectiveFrom: IsoDate.make("2027-01-01") },
         });
         yield* as(owner, ws.updateIssuingEntity(owner, change, 1));
         return {

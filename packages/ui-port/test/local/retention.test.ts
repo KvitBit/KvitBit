@@ -202,8 +202,12 @@ describe("shared-device session", () => {
         const { origin, server, clock } = yield* setup();
         const tab = yield* Fake.openTab(origin, server, clock);
         yield* tab.session.activate(USER, { ephemeral: true });
-        Fake.serverPut(server, "c-1", "Acme");
-        const read = yield* tab.store.get({ collection: "contacts", workspaceId: WS, id: "c-1" });
+        Fake.serverPut(server, "01932f5e-7b6a-7c3d-8e9f-000000000001", "Acme");
+        const read = yield* tab.store.get({
+          collection: "contacts",
+          workspaceId: WS,
+          id: "01932f5e-7b6a-7c3d-8e9f-000000000001",
+        });
         const written = yield* tab.store.write("contacts.create", create("Beta"));
         const outbox = yield* tab.store.outbox(workspace);
         yield* LocalEngineTesting.tick(tab.engine);
@@ -218,8 +222,12 @@ describe("shared-device session", () => {
     const result = await run(
       Effect.gen(function* () {
         const { tab, origin, server } = yield* setup();
-        Fake.serverPut(server, "c-1", "Acme");
-        yield* tab.store.get({ collection: "contacts", workspaceId: WS, id: "c-1" });
+        Fake.serverPut(server, "01932f5e-7b6a-7c3d-8e9f-000000000001", "Acme");
+        yield* tab.store.get({
+          collection: "contacts",
+          workspaceId: WS,
+          id: "01932f5e-7b6a-7c3d-8e9f-000000000001",
+        });
         yield* goOffline(origin, server);
         yield* tab.store.write("contacts.create", create("Queued"));
         yield* goOnline(origin, server);
@@ -278,8 +286,12 @@ describe("session boundary", () => {
     const result = await run(
       Effect.gen(function* () {
         const { tab, origin, server, clock } = yield* setup();
-        Fake.serverPut(server, "c-1", "Acme");
-        yield* tab.store.get({ collection: "contacts", workspaceId: WS, id: "c-1" });
+        Fake.serverPut(server, "01932f5e-7b6a-7c3d-8e9f-000000000001", "Acme");
+        yield* tab.store.get({
+          collection: "contacts",
+          workspaceId: WS,
+          id: "01932f5e-7b6a-7c3d-8e9f-000000000001",
+        });
         const other = yield* Fake.openTab(origin, server, clock);
         yield* other.session.activate(USER);
         yield* tab.engine.coordination.notices.pipe(
@@ -319,8 +331,12 @@ describe("council fixes", () => {
         const other = yield* Fake.openTab(origin, server, clock);
         yield* other.session.activate(USER, { ephemeral: true });
         yield* Effect.yieldNow;
-        Fake.serverPut(server, "c-1", "Acme");
-        yield* tab.store.get({ collection: "contacts", workspaceId: WS, id: "c-1" });
+        Fake.serverPut(server, "01932f5e-7b6a-7c3d-8e9f-000000000001", "Acme");
+        yield* tab.store.get({
+          collection: "contacts",
+          workspaceId: WS,
+          id: "01932f5e-7b6a-7c3d-8e9f-000000000001",
+        });
         const written = yield* tab.store.write("contacts.create", create("Beta"));
         const db = yield* database(origin);
         return {
@@ -639,10 +655,14 @@ describe("council fixes", () => {
     const result = await run(
       Effect.gen(function* () {
         const { tab, origin, server } = yield* setup();
-        Fake.serverPut(server, "c-1", "Acme");
+        Fake.serverPut(server, "01932f5e-7b6a-7c3d-8e9f-000000000001", "Acme");
         const storage = yield* tab.engine.persistence.open(scope);
         yield* storage.commitCache(CachePlanner.planCheckpoint("1", null, 0));
-        yield* tab.store.get({ collection: "contacts", workspaceId: WS, id: "c-1" });
+        yield* tab.store.get({
+          collection: "contacts",
+          workspaceId: WS,
+          id: "01932f5e-7b6a-7c3d-8e9f-000000000001",
+        });
         const cached = (yield* database(origin))?.cache.records.size;
         yield* LocalEngineTesting.onNotice(tab.engine, {
           database: `kvitbit-web:${USER}:account`,
@@ -727,14 +747,18 @@ describe("council fixes", () => {
     const result = await run(
       Effect.gen(function* () {
         const { tab: a, origin, server, clock } = yield* setup();
-        Fake.serverPut(server, "c-1", "Acme");
+        Fake.serverPut(server, "01932f5e-7b6a-7c3d-8e9f-000000000001", "Acme");
         const b = yield* Fake.openTab(origin, server, clock);
         yield* b.session.activate("user-2");
         const c = yield* Fake.openTab(origin, server, clock);
         yield* c.session.activate(USER, { ephemeral: true });
         const storage = yield* a.engine.persistence.open(scope);
         yield* storage.commitCache(CachePlanner.planCheckpoint("1", null, 0));
-        yield* a.store.get({ collection: "contacts", workspaceId: WS, id: "c-1" });
+        yield* a.store.get({
+          collection: "contacts",
+          workspaceId: WS,
+          id: "01932f5e-7b6a-7c3d-8e9f-000000000001",
+        });
         const epochC = yield* Ref.get(c.engine.sessionAt);
         yield* LocalEngineTesting.onNotice(a.engine, {
           database: "kvitbit-web:user-2:account",

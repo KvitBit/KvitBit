@@ -15,6 +15,7 @@ import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
 import { Format } from "@kvitbit/ui-port";
 import { Autosave, type AutosaveInput } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
+import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
@@ -284,69 +285,83 @@ const loadItemsCommand = (
     ),
   );
 
-const writeItem = (ws: string, draft: EditorDraft, seq?: number) => {
+const writeItemHandlers = (
+  draft: EditorDraft,
+  seq?: number,
+): WriteHandlers<"priceList.create" | "priceList.update", Message> => {
+  if (seq === undefined) {
+    return {
+      confirmed: (raw) => Message.SavedItem({ item: normalizePriceListItem(raw) }),
+      queued: () => Message.QueuedItem(),
+      failed: (failure) => Message.FailedSave({ failure }),
+    };
+  }
+  return {
+    confirmed: (raw) =>
+      Message.AutosaveConfirmed({
+        editorKey: draft.idempotencyKey,
+        seq,
+        item: normalizePriceListItem(raw),
+      }),
+    queued: (edit) =>
+      Message.AutosaveSettled({
+        editorKey: draft.idempotencyKey,
+        seq,
+        outcome: { _tag: "Queued", intentId: edit.intentId },
+      }),
+    failed: (failure) =>
+      Message.AutosaveSettled({
+        editorKey: draft.idempotencyKey,
+        seq,
+        outcome: autosaveFailure(failure),
+      }),
+  };
+};
+
+function writeItem(ws: string, draft: EditorDraft, seq?: number) {
   const workspaceId = WorkspaceId.make(ws);
   const payload = PriceListItemInput.make({
     name: Str.trim(draft.name),
     description: Str.trim(draft.description) || null,
     unit: Str.trim(draft.unit) || null,
-    unitPrice: String(parseUserDecimal(draft.unitPrice) ?? 0),
+    unitPrice: BigDecimal.fromStringUnsafe(String(parseUserDecimal(draft.unitPrice) ?? 0)),
     currency: CurrencyCode.make(draft.currency),
-    vat: draft.vat === "" ? null : draft.vat,
+    vat: draft.vat === "" ? null : Schema.is(VatTreatment)(draft.vat) ? draft.vat : null,
   });
-  const handlers = {
-    confirmed: (raw) =>
-      seq === undefined
-        ? Message.SavedItem({ item: normalizePriceListItem(raw) })
-        : Message.AutosaveConfirmed({
-            editorKey: draft.idempotencyKey,
-            seq,
-            item: normalizePriceListItem(raw),
-          }),
-    queued: (edit) =>
-      seq === undefined
-        ? Message.QueuedItem()
-        : Message.AutosaveSettled({
-            editorKey: draft.idempotencyKey,
-            seq,
-            outcome: { _tag: "Queued", intentId: edit.intentId },
-          }),
-    failed: (failure) =>
-      seq === undefined
-        ? Message.FailedSave({ failure })
-        : Message.AutosaveSettled({
-            editorKey: draft.idempotencyKey,
-            seq,
-            outcome: autosaveFailure(failure),
-          }),
-  } satisfies WriteHandlers<"priceList.create", Message>;
+  const handlers = writeItemHandlers(draft, seq);
+  const name = seq === undefined ? "PriceList.SaveItem" : "PriceList.AutosaveItem";
+  if (draft.id === null) {
+    return apiCommand(
+      Message,
+      name,
+      queuedWrite<"priceList.create", Message>(
+        "priceList.create",
+        { workspaceId, payload, requestKey: draft.idempotencyKey },
+        handlers,
+      ),
+    );
+  }
   return apiCommand(
     Message,
-    seq === undefined ? "PriceList.SaveItem" : "PriceList.AutosaveItem",
-    draft.id === null
-      ? queuedWrite<"priceList.create", Message>(
-          "priceList.create",
-          { workspaceId, payload, requestKey: draft.idempotencyKey },
+    name,
+    recordRef({ workspaceId, editor: draft, id: draft.id }).pipe(
+      Effect.flatMap((target) =>
+        queuedWrite<"priceList.update", Message>(
+          "priceList.update",
+          {
+            workspaceId,
+            payload,
+            itemId: target.id,
+            expectedRevision: target.revision,
+            resolvedCreateId: target.resolvedCreateId,
+            afterIntentId: draft.autosave.sessionIntents.at(-1),
+          },
           handlers,
-        )
-      : recordRef({ workspaceId, editor: draft, id: draft.id }).pipe(
-          Effect.flatMap((target) =>
-            queuedWrite<"priceList.update", Message>(
-              "priceList.update",
-              {
-                workspaceId,
-                payload,
-                itemId: target.id,
-                expectedRevision: target.revision,
-                resolvedCreateId: target.resolvedCreateId,
-                afterIntentId: draft.autosave.sessionIntents.at(-1),
-              },
-              handlers,
-            ),
-          ),
         ),
+      ),
+    ),
   );
-};
+}
 
 const archiveItemCommand = (workspaceId: string, itemId: string): PageCommand<Message> =>
   apiCommand(

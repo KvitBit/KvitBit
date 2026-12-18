@@ -121,7 +121,12 @@ const cacheOf = (origin: Origin) =>
 const contact = (origin: Origin) =>
   Effect.map(cacheOf(origin), (cache) =>
     Option.fromNullishOr(
-      cache.records.get(CachePlanner.recordKey("contacts" satisfies GettableCollection, "c-1")),
+      cache.records.get(
+        CachePlanner.recordKey(
+          "contacts" satisfies GettableCollection,
+          "01932f5e-7b6a-7c3d-8e9f-000000000001",
+        ),
+      ),
     ),
   );
 
@@ -129,7 +134,7 @@ describe("cache coverage (LocalCache.tla CacheCovered)", () => {
   test("a read begun and settled without a checkpoint stores nothing (unanchored_fresh)", () => {
     const record = {
       collection: "contacts",
-      id: "c-1",
+      id: "01932f5e-7b6a-7c3d-8e9f-000000000001",
       revision: 2,
       body: {},
       stale: false,
@@ -148,10 +153,10 @@ describe("cache coverage (LocalCache.tla CacheCovered)", () => {
     const result = await run(
       Effect.gen(function* () {
         const { origin, server, hooks, a, b } = yield* twoTabs();
-        Fake.serverPut(server, "c-1", "Acme");
+        Fake.serverPut(server, "01932f5e-7b6a-7c3d-8e9f-000000000001", "Acme");
         // a's list reply holds revision 1; meanwhile c-1 moves to 2 and b's page covers it
         hooks.list = Effect.suspend(() => {
-          Fake.serverPut(server, "c-1", "Acme Ltd");
+          Fake.serverPut(server, "01932f5e-7b6a-7c3d-8e9f-000000000001", "Acme Ltd");
           return b.session.sync(WS);
         });
         yield* a.session.sync(WS);
@@ -171,15 +176,15 @@ describe("cache coverage (LocalCache.tla CacheCovered)", () => {
       Effect.gen(function* () {
         const { origin, server, hooks, a, b } = yield* twoTabs();
         yield* a.session.sync(WS);
-        Fake.serverPut(server, "c-1", "Acme");
+        Fake.serverPut(server, "01932f5e-7b6a-7c3d-8e9f-000000000001", "Acme");
         // our update lands revision 2; another device writes 3 and b's page covers both
         hooks.send = Effect.suspend(() => {
-          Fake.serverPut(server, "c-1", "Elsewhere");
+          Fake.serverPut(server, "01932f5e-7b6a-7c3d-8e9f-000000000001", "Elsewhere");
           return b.session.sync(WS);
         });
         yield* a.store.write("contacts.update", {
           workspaceId: WS,
-          contactId: "c-1",
+          contactId: "01932f5e-7b6a-7c3d-8e9f-000000000001",
           expectedRevision: 1,
           payload: { name: "Mine" },
         });
@@ -196,11 +201,11 @@ describe("session loss and sign-out (LocalCache.tla CachesStayEmpty, NoSilentLos
       Effect.gen(function* () {
         const { origin, server, hooks, a } = yield* twoTabs();
         yield* a.session.sync(WS);
-        Fake.serverPut(server, "c-1", "Acme");
+        Fake.serverPut(server, "01932f5e-7b6a-7c3d-8e9f-000000000001", "Acme");
         hooks.send = a.session.onSessionLost;
         yield* a.store.write("contacts.update", {
           workspaceId: WS,
-          contactId: "c-1",
+          contactId: "01932f5e-7b6a-7c3d-8e9f-000000000001",
           expectedRevision: 1,
           payload: { name: "Mine" },
         });
@@ -214,14 +219,14 @@ describe("session loss and sign-out (LocalCache.tla CachesStayEmpty, NoSilentLos
     const result = await run(
       Effect.gen(function* () {
         const { origin, server, hooks, a } = yield* twoTabs();
-        Fake.serverPut(server, "c-1", "Acme");
+        Fake.serverPut(server, "01932f5e-7b6a-7c3d-8e9f-000000000001", "Acme");
         yield* a.session.sync(WS);
         // another device moves c-1 to revision 2: our update expecting 1 gets 412
-        Fake.serverPut(server, "c-1", "Elsewhere");
+        Fake.serverPut(server, "01932f5e-7b6a-7c3d-8e9f-000000000001", "Elsewhere");
         hooks.get = a.session.onSessionLost;
         const written = yield* a.store.write("contacts.update", {
           workspaceId: WS,
-          contactId: "c-1",
+          contactId: "01932f5e-7b6a-7c3d-8e9f-000000000001",
           expectedRevision: 1,
           payload: { name: "Mine" },
         });
@@ -235,7 +240,7 @@ describe("session loss and sign-out (LocalCache.tla CachesStayEmpty, NoSilentLos
     const result = await run(
       Effect.gen(function* () {
         const { origin, server, a, b } = yield* twoTabs();
-        Fake.serverPut(server, "c-1", "Acme");
+        Fake.serverPut(server, "01932f5e-7b6a-7c3d-8e9f-000000000001", "Acme");
         yield* a.session.onSessionLost;
         // b has not heard yet: its sync still commits
         yield* b.session.sync(WS);
@@ -257,7 +262,7 @@ describe("session loss and sign-out (LocalCache.tla CachesStayEmpty, NoSilentLos
     const result = await run(
       Effect.gen(function* () {
         const { origin, server, hooks, a } = yield* twoTabs();
-        Fake.serverPut(server, "c-1", "Acme");
+        Fake.serverPut(server, "01932f5e-7b6a-7c3d-8e9f-000000000001", "Acme");
         hooks.list = Effect.ignore(a.session.signOut("discardUnsynced"));
         yield* a.session.sync(WS);
         return (yield* cacheOf(origin)).records.size;
@@ -312,7 +317,7 @@ describe("session loss and sign-out (LocalCache.tla CachesStayEmpty, NoSilentLos
             Ref.set(a.engine.paused, true).pipe(Effect.andThen(storage.commitCache(plan))),
         };
         yield* EngineContext.guardCache(a.engine, scope, pausing).commitCache(
-          CachePlanner.planRecord("contacts", "c-1", 1, {}, T0),
+          CachePlanner.planRecord("contacts", "01932f5e-7b6a-7c3d-8e9f-000000000001", 1, {}, T0),
         );
         return (yield* cacheOf(origin)).records.size;
       }),

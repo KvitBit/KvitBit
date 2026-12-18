@@ -6,7 +6,7 @@ import { LocalEngineTesting } from "../../src/testing";
 import { Fake, run, setup, USER, WS } from "./support";
 
 const scope = { _tag: "Workspace", workspaceId: WS } as const;
-const id = "c-9";
+const id = "01932f5e-7b6a-7c3d-8e9f-000000000009";
 const kind = "contacts.update";
 const read = (store: LocalStoreShape) => EditConflicts.read(store, WS, kind, id);
 const input = { workspaceId: WS, contactId: id, expectedRevision: 1, payload: { name: "Mine" } };

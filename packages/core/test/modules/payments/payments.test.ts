@@ -65,7 +65,7 @@ const hasTaxDocument = Conflict.make({
 
 const czk = (amount: string) => MoneyMath.make(dec(amount), CZK);
 const view = (value: PaymentView) =>
-  Schema.decodeUnknownOption(PaymentViewData)(value).pipe(Option.getOrThrow);
+  Schema.decodeOption(PaymentViewData)(value).pipe(Option.getOrThrow);
 const docId = (d: DocumentView) => DocumentId.make(d.id);
 
 /** 2 x 1000 standard + 500 reduced: gross 2980 CZK. */

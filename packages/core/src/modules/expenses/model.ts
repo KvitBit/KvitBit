@@ -23,24 +23,26 @@
 import type { Issue, IssueCode, VatBucket } from "@kvitbit/domain/contract";
 import {
   AttachmentId,
-  AttachmentView,
-  ContactId,
+  AttachmentView as AttachmentViewFields,
   CurrencyCode,
+  Deductibility,
+  ExpenseInput as ExpenseFields,
   ExpenseId,
-  type ExpenseInput,
   type ExpensePatch,
+  ExpenseSettlement,
   ExpenseStatus,
-  ExpenseSummary,
-  ExpenseSupplierCountry,
-  ExpenseView,
+  ExpenseSummary as ExpenseSummaryFields,
+  ExpenseView as ExpenseViewFields,
   Invalid,
   IsoDate,
-  Money,
   MoneyMath,
+  ExpenseFxView as StoredFx,
+  ExpenseVatLineView as StoredVatLine,
+  ExpenseSupplierView as SupplierRecord,
   ExpenseSupplierRef as SupplierRef,
   VatBreakdown as VatBreakdownSchema,
   VatBucket as VatBucketSchema,
-  VatTreatment,
+  type VatTreatment,
   WorkspaceId,
 } from "@kvitbit/domain/contract";
 import type { CnbFixing } from "@kvitbit/domain/ports";
@@ -51,8 +53,7 @@ import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import * as Predicate from "effect/Predicate";
-import * as EffectRecord from "effect/Record";
-import * as Result from "effect/Result";
+import type * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as SchemaIssue from "effect/SchemaIssue";
 import { divideRound, HUNDRED, roundAt, sumAll, ZERO } from "../../engines/decimal";
@@ -64,56 +65,19 @@ const CZK = CurrencyCode.make("CZK");
 
 // Input --------------------------------------------------------------------------------------
 
-export { SupplierRef };
+export {
+  AttachmentViewFields,
+  Deductibility,
+  ExpenseFields,
+  ExpenseSettlement,
+  ExpenseSummaryFields,
+  ExpenseViewFields,
+  SupplierRecord,
+  SupplierRef,
+};
 
-/** The rate a self-assessed line (reverse charge, intra-EU acquisition) is taxed at. */
-const SelfAssessedTreatment = Schema.Literals(["standard", "reduced"]);
-type SelfAssessedTreatment = typeof SelfAssessedTreatment.Type;
+type SelfAssessedTreatment = "standard" | "reduced";
 
-/** One line of the received document's VAT breakdown, as the supplier printed it. */
-const VatLineInput = Schema.Struct({
-  treatment: VatTreatment,
-  base: Schema.BigDecimal,
-  /** Supplier VAT. Must be 0 for non-rated treatments (reverse charge included). */
-  vat: Schema.optional(Schema.BigDecimal),
-  /** reverse_charge and exempt_intra_eu_goods only (self-assessed by the recipient); default "standard". */
-  selfAssessed: Schema.optional(SelfAssessedTreatment),
-});
-
-/** Input VAT deductibility: full, none, or a partial percentage (coefficient, §76). */
-export const Deductibility = Schema.Union([
-  Schema.Literals(["full", "none"]),
-  Schema.Struct({
-    partial: Schema.Int.pipe(Schema.check(Schema.isBetween({ minimum: 1, maximum: 99 }))),
-  }),
-]);
-export type Deductibility = typeof Deductibility.Type;
-
-const optionalNullable = <S extends Schema.Top>(schema: S) =>
-  schema.pipe(Schema.NullOr, Schema.optional);
-
-/** The concrete `ExpenseInput` / `ExpensePatch` fields. Every field is optional on the wire. */
-export const ExpenseFields = Schema.Struct({
-  status: Schema.optional(ExpenseStatus),
-  supplier: optionalNullable(SupplierRef),
-  supplierDocumentNumber: optionalNullable(Schema.String),
-  variableSymbol: optionalNullable(Schema.String),
-  issuedOn: optionalNullable(IsoDate),
-  taxableSupplyOn: optionalNullable(IsoDate),
-  dueOn: optionalNullable(IsoDate),
-  currency: optionalNullable(CurrencyCode),
-  /** Gross amount of the received document in `currency`. */
-  total: optionalNullable(Schema.BigDecimal),
-  /** Absent or null: a receipt with a single total and no VAT lines. */
-  vat: VatLineInput.pipe(Schema.Array, optionalNullable),
-  deductibility: Schema.optional(Deductibility),
-  category: optionalNullable(Schema.String),
-  tags: Schema.String.pipe(Schema.Array, Schema.optional),
-  note: optionalNullable(Schema.String),
-});
-export type ExpenseFields = typeof ExpenseFields.Type;
-
-const ExpenseFieldsJson = Schema.toCodecJson(ExpenseFields);
 const formatIssues = SchemaIssue.makeFormatterStandardSchemaV1();
 
 export const invalid: {
@@ -147,13 +111,13 @@ const encodePath = Schema.encodeOption(
 );
 
 /**
- * Decodes the open part of an `ExpenseInput` / `ExpensePatch` strictly: unknown keys and wrong
- * shapes are `request.malformed`, one issue per failing path.
+ * Validates an `ExpenseInput` / `ExpensePatch` strictly: unknown keys and wrong shapes are
+ * `request.malformed`, one issue per failing path.
  */
 export const decodeFields = (
-  input: ExpenseInput | ExpensePatch,
+  input: ExpenseFields | ExpensePatch,
 ): Effect.Effect<ExpenseFields, Invalid> =>
-  Schema.decodeUnknownEffect(ExpenseFieldsJson)(input, {
+  Schema.decodeEffect(ExpenseFields)(input, {
     onExcessProperty: "error",
     errors: "all",
   }).pipe(
@@ -172,46 +136,7 @@ export const decodeFields = (
     }),
   );
 
-/** Plain JSON data (what the wire delivers); anything else in an open field is malformed. */
-export const isJsonValue = <A>(value: A): value is A & Schema.Json => {
-  if (value === null || Predicate.isString(value) || Predicate.isBoolean(value)) return true;
-  if (Predicate.isNumber(value)) return Number.isFinite(value);
-  if (EffectArray.isArray(value)) return EffectArray.every(value, isJsonValue);
-  if (Predicate.isObject(value)) {
-    const proto = Object.getPrototypeOf(value);
-    return (
-      (proto === Object.prototype || proto === null) &&
-      EffectArray.every(EffectRecord.values(value), isJsonValue)
-    );
-  }
-  return false;
-};
-
 // Rows ---------------------------------------------------------------------------------------
-
-export const SupplierRecord = Schema.Struct({
-  contactId: Schema.NullOr(ContactId),
-  name: Schema.NullOr(Schema.String),
-  ico: Schema.NullOr(Schema.String),
-  dic: Schema.NullOr(Schema.String),
-  country: ExpenseSupplierCountry.pipe(Schema.NullOr, Schema.optional),
-});
-export type SupplierRecord = typeof SupplierRecord.Type;
-
-const StoredVatLine = Schema.Struct({
-  treatment: VatTreatment,
-  base: Schema.BigDecimal,
-  vat: Schema.BigDecimal,
-  selfAssessed: Schema.NullOr(SelfAssessedTreatment),
-});
-type StoredVatLine = typeof StoredVatLine.Type;
-
-const StoredFx = Schema.Struct({
-  rate: Schema.BigDecimal,
-  quantity: Schema.Int,
-  fixingDate: Schema.NullOr(IsoDate),
-  source: Schema.Literals(["cnb", "manual"]),
-});
 
 /** Figures derived when a complete Expense is saved; null while incomplete. */
 export const ExpenseFigures = Schema.Struct({
@@ -533,8 +458,6 @@ export const computeFigures: {
 /** Whether `computeFigures` needs a CNB fixing. */
 export const needsFixing = (row: ExpenseRow) => row.currency !== null && row.currency !== CZK;
 
-export type ExpenseSettlement = "unpaid" | "partially_paid" | "paid" | "overpaid";
-
 /** Settlement derived from the paid sum and the current total (rule P1: never stored). */
 export const settlementOf = (row: ExpenseRow): ExpenseSettlement => {
   if (row.payments === 0 || BigDecimal.isZero(row.paid)) return "unpaid";
@@ -544,74 +467,6 @@ export const settlementOf = (row: ExpenseRow): ExpenseSettlement => {
 };
 
 // Views --------------------------------------------------------------------------------------
-
-export const AttachmentViewFields = Schema.Struct({
-  id: AttachmentId,
-  expenseId: ExpenseId,
-  name: Schema.String,
-  contentType: Schema.String,
-  bytes: Schema.Finite,
-  sha256: Schema.String,
-  createdAt: Schema.String,
-});
-export type AttachmentViewFields = typeof AttachmentViewFields.Type;
-
-const NullableMoney = Schema.NullOr(Money);
-
-/** The concrete `ExpenseView`. */
-export const ExpenseViewFields = Schema.Struct({
-  id: ExpenseId,
-  revision: Schema.Int,
-  status: ExpenseStatus,
-  supplier: Schema.NullOr(SupplierRecord),
-  supplierDocumentNumber: Schema.NullOr(Schema.String),
-  variableSymbol: Schema.NullOr(Schema.String),
-  issuedOn: Schema.NullOr(IsoDate),
-  taxableSupplyOn: Schema.NullOr(IsoDate),
-  dueOn: Schema.NullOr(IsoDate),
-  currency: Schema.NullOr(CurrencyCode),
-  /** As entered; shown even before a currency is chosen (incomplete). */
-  total: Schema.NullOr(Schema.BigDecimal),
-  vat: StoredVatLine.pipe(Schema.Array, Schema.NullOr),
-  totals: Schema.NullOr(VatBreakdownSchema),
-  selfAssessed: Schema.Array(VatBucketSchema),
-  fx: Schema.NullOr(StoredFx),
-  totalCzk: Schema.NullOr(Schema.BigDecimal),
-  deductibility: Deductibility,
-  deductibleVat: NullableMoney,
-  deductibleVatCzk: Schema.NullOr(Schema.BigDecimal),
-  category: Schema.NullOr(Schema.String),
-  tags: Schema.Array(Schema.String),
-  note: Schema.NullOr(Schema.String),
-  attachments: Schema.Array(AttachmentViewFields),
-  payment: Schema.Struct({
-    settlement: Schema.Literals(["unpaid", "partially_paid", "paid", "overpaid"]),
-    paid: NullableMoney,
-    payments: Schema.Int,
-  }),
-  createdAt: Schema.String,
-  updatedAt: Schema.String,
-});
-export type ExpenseViewFields = typeof ExpenseViewFields.Type;
-
-/** The concrete `ExpenseSummary`. */
-export const ExpenseSummaryFields = Schema.Struct({
-  id: ExpenseId,
-  revision: Schema.Int,
-  status: ExpenseStatus,
-  supplierName: Schema.NullOr(Schema.String),
-  supplierDocumentNumber: Schema.NullOr(Schema.String),
-  variableSymbol: Schema.NullOr(Schema.String),
-  issuedOn: Schema.NullOr(IsoDate),
-  /** As entered; shown even before a currency is chosen (incomplete). */
-  total: Schema.NullOr(Schema.BigDecimal),
-  currency: Schema.NullOr(CurrencyCode),
-  category: Schema.NullOr(Schema.String),
-  tags: Schema.Array(Schema.String),
-  attachments: Schema.Int,
-  settlement: Schema.Literals(["unpaid", "partially_paid", "paid", "overpaid"]),
-});
-export type ExpenseSummaryFields = typeof ExpenseSummaryFields.Type;
 
 const money = (amount: BigDecimal.BigDecimal | null, currency: CurrencyCode | null) =>
   amount === null || currency === null
@@ -689,27 +544,16 @@ export const summaryFields: {
   }),
 );
 
-/** JSON encoders for the open domain views (the domain schemas carry these fields as Unknown). */
+/** Encodes an ExpenseView to JSON object form for field-level audit diffs. */
 const encodeViewJson = Schema.encodeOption(Schema.toCodecJson(ExpenseViewFields));
-const encodeSummaryJson = Schema.encodeOption(Schema.toCodecJson(ExpenseSummaryFields));
-export const encodeView = (input: ExpenseViewFields): ExpenseView =>
-  Option.getOrThrow(encodeViewJson(input).pipe(Option.filter(Schema.is(ExpenseView))));
-export const encodeSummary = (input: ExpenseSummaryFields): ExpenseSummary =>
-  Option.getOrThrow(encodeSummaryJson(input).pipe(Option.filter(Schema.is(ExpenseSummary))));
+export const viewToJsonObject = (input: ExpenseViewFields): Schema.JsonObject =>
+  Option.getOrThrow(encodeViewJson(input).pipe(Option.filter(Schema.is(Schema.JsonObject))));
 /** `attach`'s result: the attachment plus the Expense revision after it (attach bumps it). */
 export const AttachResultFields = Schema.Struct({
   ...AttachmentViewFields.fields,
   expenseRevision: Schema.Int,
 });
 export type AttachResultFields = typeof AttachResultFields.Type;
-const encodeAttachmentJson = Schema.encodeOption(Schema.toCodecJson(AttachResultFields));
-export const encodeAttachment = (input: AttachResultFields): AttachmentView =>
-  AttachmentView.make(Option.getOrThrow(encodeAttachmentJson(input)));
-/** Decoders for tests and in-process callers that read the open views back. */
-const decodeViewJson = Schema.decodeUnknownResult(Schema.toCodecJson(ExpenseViewFields));
-const decodeSummaryJson = Schema.decodeUnknownResult(Schema.toCodecJson(ExpenseSummaryFields));
-export const decodeView = (...args: Parameters<typeof decodeViewJson>): ExpenseViewFields =>
-  Result.getOrThrowWith(decodeViewJson(...args), (error) => error);
-export const decodeSummary = (
-  ...args: Parameters<typeof decodeSummaryJson>
-): ExpenseSummaryFields => Result.getOrThrowWith(decodeSummaryJson(...args), (error) => error);
+/** Identity helpers kept for tests reading closed views directly. */
+export const decodeView = (view: ExpenseViewFields): ExpenseViewFields => view;
+export const decodeSummary = (summary: ExpenseSummaryFields): ExpenseSummaryFields => summary;

@@ -10,6 +10,7 @@ import type {
   DocumentInput,
   DocumentView,
   ExpenseId,
+  ExpenseInput,
   MemberCaller,
 } from "@kvitbit/domain/contract";
 import {
@@ -84,12 +85,12 @@ export const inWorkspace = <A, E>(body: Body<A, E>) =>
             owner,
             BankAccountInput.make({
               iban: "CZ65 0800 0000 1920 0014 5399",
-              currency: "CZK",
+              currency: CZK,
             }),
           );
           yield* ws.saveBankAccount(
             owner,
-            BankAccountInput.make({ iban: "DE89370400440532013000", currency: "EUR" }),
+            BankAccountInput.make({ iban: "DE89370400440532013000", currency: EUR }),
           );
           const contacts = yield* Contacts;
           const customer = yield* contacts.save(owner, {
@@ -189,15 +190,15 @@ export const payExpense = ({
 /**
  * A complete CZK Expense from `supplier`: 100 + 21 % VAT = 121 CZK, tax point TODAY.
  */
-export const expenseInput = (supplier: ContactId) => ({
+export const expenseInput = (supplier: ContactId): ExpenseInput => ({
   supplier: { contact: supplier },
   supplierDocumentNumber: "FV-2026-001",
   issuedOn: TODAY,
   taxableSupplyOn: TODAY,
-  dueOn: "2026-12-04",
-  currency: "CZK",
-  total: "121.00",
-  vat: [{ treatment: "standard", base: "100.00", vat: "21.00" }],
+  dueOn: IsoDate.make("2026-12-04"),
+  currency: CZK,
+  total: dec("121.00"),
+  vat: [{ treatment: "standard", base: dec("100.00"), vat: dec("21.00") }],
   category: "software",
   tags: [],
 });

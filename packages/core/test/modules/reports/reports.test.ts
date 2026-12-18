@@ -76,7 +76,7 @@ const run = <A, E>(
 ) => runTest(caller, Effect.provide(body, ReportsTestLayer), { fixings });
 
 const reportView = (value: ReportView) =>
-  Schema.decodeUnknownOption(ReportViewData)(value).pipe(Option.getOrThrow);
+  Schema.decodeOption(ReportViewData)(value).pipe(Option.getOrThrow);
 const receivablesView = (value: ReportView) =>
   Schema.decodeUnknownOption(ReceivablesView)(value).pipe(Option.getOrThrow);
 const revenueView = (value: ReportView) =>

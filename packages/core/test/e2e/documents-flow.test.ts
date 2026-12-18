@@ -70,9 +70,7 @@ describe("onboarding", () => {
                   vat: "standard",
                 }),
               );
-              const unitPrice = yield* Schema.decodeUnknownEffect(Schema.toType(Schema.BigDecimal))(
-                item["unitPrice"],
-              );
+              const unitPrice = item.unitPrice;
               const items = yield* priceList.list(owner);
               const found = yield* Effect.flatMap(Contacts, (c) =>
                 c.search(owner, { text: "Odběratel" }),

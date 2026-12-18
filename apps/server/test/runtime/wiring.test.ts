@@ -13,6 +13,7 @@ import {
   ShareLinkKeys,
 } from "@kvitbit/core";
 import {
+  BankAccountId,
   BankMailFeedId,
   ContactId,
   ContactSnapshot,
@@ -112,7 +113,7 @@ const sampleDocumentView = (currency: "CZK" | "EUR" = "CZK"): DocumentView => ({
     web: "https://dodavatel.cz",
     regime: "vat_payer",
     bankAccount: {
-      id: "01950000-0000-7000-8000-000000000004",
+      id: BankAccountId.make("01950000-0000-7000-8000-000000000004"),
       name: "Hlavní",
       currency: CurrencyCode.make(currency),
       accountNumber: "19-2000145399/0800",

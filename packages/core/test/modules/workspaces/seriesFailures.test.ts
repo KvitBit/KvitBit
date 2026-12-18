@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   BankAccountInput,
   Conflict,
+  CurrencyCode,
   Invalid,
   IsoDate,
   NotFound,
@@ -142,7 +143,10 @@ describe("workspace snapshots", () => {
         const ws = yield* W;
         const save = (iban: string) =>
           ws
-            .saveBankAccount(owner, BankAccountInput.make({ iban, currency: "CZK" }))
+            .saveBankAccount(
+              owner,
+              BankAccountInput.make({ iban, currency: CurrencyCode.make("CZK") }),
+            )
             .pipe(as(owner), Effect.flatMap(bankAccountView));
         const first = yield* save("CZ6508000000192000145399");
         const other = yield* save("CZ6907101781240000004159");
@@ -168,7 +172,10 @@ describe("workspace snapshots", () => {
         const account = yield* ws
           .saveBankAccount(
             owner,
-            BankAccountInput.make({ iban: "CZ6508000000192000145399", currency: "CZK" }),
+            BankAccountInput.make({
+              iban: "CZ6508000000192000145399",
+              currency: CurrencyCode.make("CZK"),
+            }),
           )
           .pipe(as(owner), Effect.flatMap(bankAccountView));
         const repo = yield* WorkspacesRepo;

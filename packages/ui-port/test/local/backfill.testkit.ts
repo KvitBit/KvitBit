@@ -21,6 +21,66 @@ import { Tracking } from "../../src/local/engine/tracking";
 import { Fake, setup, USER, WS } from "./support";
 
 const zero = { amount: "0", currency: "CZK" };
+const CONTACT_ID = "0193a000-0000-7000-8000-000000000099";
+const expenseId = (page: number, n: number) =>
+  `0193a000-0000-7000-8000-${Str.padStart(6, "0")(String(page))}${Str.padStart(6, "0")(String(n))}`;
+const expenseSummary = (id: string) => ({
+  id,
+  revision: 1,
+  status: "complete",
+  supplierName: null,
+  supplierDocumentNumber: null,
+  variableSymbol: null,
+  issuedOn: null,
+  total: null,
+  currency: null,
+  category: null,
+  tags: [],
+  attachments: 0,
+  settlement: "unpaid",
+});
+const expenseView = (id: string) => ({
+  id,
+  revision: 1,
+  status: "complete",
+  supplier: null,
+  supplierDocumentNumber: null,
+  variableSymbol: null,
+  issuedOn: null,
+  taxableSupplyOn: null,
+  dueOn: null,
+  currency: null,
+  total: null,
+  vat: null,
+  totals: null,
+  selfAssessed: [],
+  fx: null,
+  totalCzk: null,
+  deductibility: "full",
+  deductibleVat: null,
+  deductibleVatCzk: null,
+  category: null,
+  tags: [],
+  note: null,
+  attachments: [],
+  payment: { settlement: "unpaid", paid: null, payments: 0 },
+  createdAt: "2026-01-01T00:00:00.000Z",
+  updatedAt: "2026-01-01T00:00:00.000Z",
+});
+const documentSummary = (id: string) => ({
+  id,
+  kind: "invoice",
+  number: null,
+  status: "draft",
+  locked: false,
+  settlement: "unpaid",
+  overdue: false,
+  revision: 1,
+  contact: { id: CONTACT_ID, name: "Acme" },
+  issuedOn: "2026-01-01",
+  dueOn: "2026-01-14",
+  total: zero,
+});
 const draft = (id: string) => ({
   id,
   kind: "invoice",
@@ -31,8 +91,28 @@ const draft = (id: string) => ({
   overdue: false,
   revision: 1,
   taxDocument: false,
-  contact: {},
-  issuer: {},
+  contact: {
+    contactId: CONTACT_ID,
+    name: "Acme",
+    ico: null,
+    dic: null,
+    legalForm: null,
+    address: { street: null, city: null, postalCode: null, country: "CZ" },
+    billingEmails: [],
+  },
+  issuer: {
+    workspaceId: WS,
+    name: "Studio",
+    ico: null,
+    dic: null,
+    address: { street: null, city: null, postalCode: null, country: "CZ" },
+    registerEntry: null,
+    email: null,
+    phone: null,
+    web: null,
+    regime: "non_vat_payer",
+    bankAccount: null,
+  },
   dates: { issuedOn: "2026-01-01", taxableSupplyOn: null, dueOn: "2026-01-14" },
   paymentMethod: "bank_transfer",
   lines: [],
@@ -136,9 +216,12 @@ export const olderDetails = Effect.fn("Test.olderDetails")(function* (
             collection === "documents"
               ? Arr.makeBy(9, documentId)
               : collection === "expenses"
-                ? Arr.makeBy(9, (n) => `e-${index}-${n}`)
+                ? Arr.makeBy(9, (n) => expenseId(index, n))
                 : [];
-          const items = Arr.map(ids, (id) => ({ id, status: "complete" }));
+          const items =
+            collection === "documents"
+              ? Arr.map(ids, documentSummary)
+              : Arr.map(ids, expenseSummary);
           const nextCursor = index < 10 && collection === "expenses" ? `p${index + 1}` : null;
           return Effect.succeed({
             _tag: "Fresh" as const,
@@ -154,12 +237,12 @@ export const olderDetails = Effect.fn("Test.olderDetails")(function* (
         Ref.get,
         Effect.flatMap((connection) => {
           calls.push(id);
-          if (!connection.online || (connection.interrupt && id === "e-0-8"))
+          if (!connection.online || (connection.interrupt && id === expenseId(0, 8)))
             return Effect.fail(UiError.offline);
           return Effect.succeed({
             _tag: "Found" as const,
             revision: 1,
-            body: collection === "documents" ? draft(id) : { id, status: "complete", revision: 1 },
+            body: collection === "documents" ? draft(id) : expenseView(id),
           });
         }),
       ),
@@ -197,22 +280,30 @@ export const olderDetails = Effect.fn("Test.olderDetails")(function* (
       query: { limit: 50 },
       localOffset: first.nextLocalOffset,
     });
-    const detail = yield* store.get({ workspaceId: WS, collection: "expenses", id: "e-10-8" });
+    const detail = yield* store.get({
+      workspaceId: WS,
+      collection: "expenses",
+      id: expenseId(10, 8),
+    });
     const olderDraft = yield* store.get({
       workspaceId: WS,
       collection: "documents",
       id: documentId(8),
     });
+    const firstItem = second.value.items[0];
     return {
       quota,
       offset: first.nextLocalOffset,
-      firstOnSecondPage: second.value.items[0],
+      firstOnSecondPage:
+        firstItem === undefined
+          ? undefined
+          : { id: String(firstItem.id), status: firstItem.status },
       cursor: second.value.nextCursor,
       draft: String(olderDraft.value.id),
       source: detail.source,
       status: detail.value.status,
       total: (yield* store.snapshot(WS)).expenses.length,
-      firstReads: Arr.filter(calls, (id) => id === "e-0-0").length,
+      firstReads: Arr.filter(calls, (id) => id === expenseId(0, 0)).length,
     };
   }).pipe(Effect.provide(adapter));
 });

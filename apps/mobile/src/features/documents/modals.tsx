@@ -776,7 +776,11 @@ function useCreditNoteForm(visible: boolean, parsedLines: ReadonlyArray<LineItem
     setCorrectedOn(todayIsoPrague());
     setQuantities(
       EffectRecord.fromEntries(
-        Arr.map(parsedLines, (line) => [line.id, decimalToInputString(line.quantity)] as const),
+        Arr.map(
+          parsedLines,
+          (line) =>
+            [line.id, line.quantity === null ? "1" : decimalToInputString(line.quantity)] as const,
+        ),
       ),
     );
     setError(null);

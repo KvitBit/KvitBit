@@ -5,10 +5,17 @@ import { TestCaller } from "../helpers/callerContext";
  */
 
 import { describe, expect, test } from "bun:test";
-import type { Caller, ContactView, DocumentInput, MemberCaller } from "@kvitbit/domain/contract";
+import type {
+  Caller,
+  ContactView,
+  DocumentInput,
+  ExpenseInput,
+  MemberCaller,
+} from "@kvitbit/domain/contract";
 import {
   ContactId,
   Contacts,
+  CurrencyCode,
   DocumentId,
   Documents,
   ExpenseId,
@@ -73,15 +80,15 @@ const invoiceInput = (contact: ContactId): DocumentInput => ({
   issuedOn: IsoDate.make("2026-11-23"),
 });
 
-const expenseInput = (contact: ContactId) => ({
+const expenseInput = (contact: ContactId): ExpenseInput => ({
   supplier: { contact },
   supplierDocumentNumber: "FV-2026-001",
-  issuedOn: "2026-11-20",
-  taxableSupplyOn: "2026-11-19",
-  dueOn: "2026-12-04",
-  currency: "CZK",
-  total: "121.00",
-  vat: [{ treatment: "standard", base: "100.00", vat: "21.00" }],
+  issuedOn: IsoDate.make("2026-11-20"),
+  taxableSupplyOn: IsoDate.make("2026-11-19"),
+  dueOn: IsoDate.make("2026-12-04"),
+  currency: CurrencyCode.make("CZK"),
+  total: dec("121.00"),
+  vat: [{ treatment: "standard", base: dec("100.00"), vat: dec("21.00") }],
   category: "software",
 });
 

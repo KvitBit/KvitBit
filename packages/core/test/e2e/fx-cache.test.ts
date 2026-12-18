@@ -60,7 +60,7 @@ describe("FX fixings read through one shared cache", () => {
           );
           const flatMapResult = yield* Effect.flatMap(Expenses, (e) =>
             Effect.flatMap(TestCaller, (caller) =>
-              e.record(caller, { ...expenseInput(supplier), currency: "EUR" }),
+              e.record(caller, { ...expenseInput(supplier), currency: EUR }),
             ),
           );
           const expense = expenseFields(flatMapResult);

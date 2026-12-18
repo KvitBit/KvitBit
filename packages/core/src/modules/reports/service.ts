@@ -25,7 +25,6 @@ import {
   Invalid,
   IsoDate,
   Reports,
-  ReportView,
 } from "@kvitbit/domain/contract";
 import { BlobStorage } from "@kvitbit/domain/ports";
 import * as Clock from "effect/Clock";
@@ -574,11 +573,6 @@ export const makeReports = Effect.gen(function* () {
   };
 });
 
-/**
- * The one cast at the layer boundary (board #340/#341): `run` yields the concrete
- * `ReportViewData`, which the opaque branded `ReportView` does not accept, so only its success
- * value is cast; the error channel is checked against the tag.
- */
 export const ReportsLive: Layer.Layer<
   Reports,
   never,
@@ -590,14 +584,4 @@ export const ReportsLive: Layer.Layer<
   | BlobStorage
   | FxFixings
   | ReportPdfRenderer
-> = makeReports.pipe(
-  Effect.map((impl) =>
-    Reports.of({
-      ...impl,
-      run: Effect.fn("Reports.run")((caller, q) =>
-        Effect.map(impl.run(caller, q), (view) => ReportView.make(view)),
-      ),
-    }),
-  ),
-  Layer.effect(Reports),
-);
+> = Layer.effect(Reports, makeReports);

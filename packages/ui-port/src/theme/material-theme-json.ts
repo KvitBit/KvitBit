@@ -94,7 +94,7 @@ const FILE_SCHEME_KEY = {
 } as const satisfies Record<SchemeVariant, keyof MaterialThemeJson["schemes"]>;
 
 const ROLE_SET: ReadonlySet<string> = new Set(M3_COLOR_ROLES);
-const RawThemeFile = Schema.Record(Schema.String, Schema.Unknown);
+const RawThemeFile = Schema.JsonObject;
 const isRawThemeFile = Schema.is(RawThemeFile);
 const Json = Schema.fromJsonString(Schema.Unknown);
 const decodeJson = Schema.decodeExit(Schema.fromJsonString(Schema.Json));

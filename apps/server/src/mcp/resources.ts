@@ -36,7 +36,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 import { guideMarkdown } from "./guide";
-import { jsonizeOpenValue, makeResourceEncoder, prepareDocumentView } from "./wire";
+import { makeResourceEncoder } from "./wire";
 
 class ResourceInvalidParams extends Schema.TaggedError<
   ResourceInvalidParams,
@@ -193,21 +193,21 @@ export type McpResourceServices =
 const readWorkspaceResource = Effect.fnUntraced(function* (uri: string, caller: MemberCaller) {
   const ws = yield* Workspaces;
   const view = yield* ws.current(caller);
-  const encoded = yield* encodeWorkspace(jsonizeOpenValue(view));
+  const encoded = yield* encodeWorkspace(view);
   return [yield* jsonContent(uri, encoded)];
 });
 
 const readTemplatesResource = Effect.fnUntraced(function* (uri: string, caller: MemberCaller) {
   const templates = yield* Templates;
   const items = yield* templates.list(caller);
-  const encoded = yield* encodeTemplates(Arr.map(items, jsonizeOpenValue));
+  const encoded = yield* encodeTemplates(items);
   return [yield* jsonContent(uri, encoded)];
 });
 
 const readPriceListResource = Effect.fnUntraced(function* (uri: string, caller: MemberCaller) {
   const priceList = yield* PriceList;
   const items = yield* priceList.list(caller);
-  const encoded = yield* encodePriceList(Arr.map(items, jsonizeOpenValue));
+  const encoded = yield* encodePriceList(items);
   return [yield* jsonContent(uri, encoded)];
 });
 
@@ -219,7 +219,7 @@ const readDocumentResource = Effect.fnUntraced(function* (
   const docId = yield* decodeId(DocumentId, documentId, "documentId");
   const documents = yield* Documents;
   const doc = yield* documents.get(caller, docId);
-  const encoded = yield* encodeDocument(prepareDocumentView(doc));
+  const encoded = yield* encodeDocument(doc);
   return [yield* jsonContent(uri, encoded)];
 });
 
@@ -259,7 +259,7 @@ const readContactResource = Effect.fnUntraced(function* (
   const contactId = yield* decodeId(ContactId, id, "contactId");
   const contacts = yield* Contacts;
   const contact = yield* contacts.get(caller, contactId);
-  const encoded = yield* encodeContact(jsonizeOpenValue(contact));
+  const encoded = yield* encodeContact(contact);
   return [yield* jsonContent(uri, encoded)];
 });
 
@@ -271,7 +271,7 @@ const readExpenseResource = Effect.fnUntraced(function* (
   const expenseId = yield* decodeId(ExpenseId, id, "expenseId");
   const expenses = yield* Expenses;
   const expense = yield* expenses.get(caller, expenseId);
-  const encoded = yield* encodeExpense(jsonizeOpenValue(expense));
+  const encoded = yield* encodeExpense(expense);
   return [yield* jsonContent(uri, encoded)];
 });
 

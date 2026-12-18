@@ -82,8 +82,8 @@ const actorColumns = (actor: AuditEntry["actor"]) =>
         actor_job: encodeJson(actor.job),
       };
 
-// JSON omits undefined change values. Restore them on read, as in the memory store.
-const AuditChangeValue = Schema.Unknown.pipe(Schema.withDecodingDefaultKey(Effect.undefined));
+// Legacy JSON rows could omit undefined change values; decode missing keys as null.
+const AuditChangeValue = Schema.Json.pipe(Schema.withDecodingDefaultKey(Effect.succeed(null)));
 const StoredAudit = Schema.Struct({
   ...AuditEntry.fields,
   id: StoredUuid,

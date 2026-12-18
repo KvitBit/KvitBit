@@ -4,6 +4,7 @@ import {
   BankAccountId,
   BankAccountInput,
   Conflict,
+  CurrencyCode,
   Forbidden,
   Invalid,
   IsoDate,
@@ -122,7 +123,9 @@ describe("current, updateIssuingEntity, updateSettings", () => {
         const ws = yield* W;
         const snapshots = yield* WorkspaceSnapshots;
         const s = yield* seed();
-        const change = { taxRegime: { regime: "vat_payer", effectiveFrom: "2027-01-01" } };
+        const change = {
+          taxRegime: { regime: "vat_payer" as const, effectiveFrom: IsoDate.make("2027-01-01") },
+        };
         const updateIssuingEntityResult = yield* as(s.owner)(
           ws.updateIssuingEntity(s.owner, IssuingEntityPatch.make(change), 1),
         );
@@ -143,7 +146,10 @@ describe("current, updateIssuingEntity, updateSettings", () => {
         const kinds = EffectArray.map(series, (x) => x.kind);
         expect(kinds).toContain("payment_tax_document");
         const back = {
-          taxRegime: { regime: "non_vat_payer", effectiveFrom: "2026-12-01" },
+          taxRegime: {
+            regime: "non_vat_payer" as const,
+            effectiveFrom: IsoDate.make("2026-12-01"),
+          },
         };
         const updateIssuingEntityFailure = yield* ws
           .updateIssuingEntity(s.owner, IssuingEntityPatch.make(back), 2)
@@ -218,7 +224,7 @@ describe("current, updateIssuingEntity, updateSettings", () => {
         const patch = {
           defaults: {
             dueDays: 30,
-            currency: "EUR",
+            currency: CurrencyCode.make("EUR"),
             paymentMethod: "cash",
             defaultNote: "Díky",
             paymentRounding: "whole_unit",
@@ -364,8 +370,13 @@ describe("bank accounts", () => {
       Effect.gen(function* () {
         const ws = yield* W;
         const s = yield* seed();
-        const save = (input: (typeof BankAccountFields)["Encoded"]) =>
-          as(s.admin)(ws.saveBankAccount(s.admin, BankAccountInput.make(input)));
+        const save = (input: (typeof BankAccountFields)["Encoded"]) => {
+          const { id, expectedRevision, ...rest } = input;
+          const base = { ...rest, currency: CurrencyCode.make(input.currency) };
+          const withId = id === undefined ? base : { ...base, id: BankAccountId.make(id) };
+          const payload = expectedRevision === undefined ? withId : { ...withId, expectedRevision };
+          return as(s.admin)(ws.saveBankAccount(s.admin, payload));
+        };
         const result = yield* save({ iban: IBAN_CZ, currency: "CZK", name: "Hlavní" });
         const a = yield* bankAccountView(result);
         expect(a).toMatchObject({
@@ -451,7 +462,7 @@ describe("bank accounts", () => {
       Effect.gen(function* () {
         const ws = yield* W;
         const s = yield* seed();
-        const input = { iban: IBAN_CZ, currency: "CZK" };
+        const input = { iban: IBAN_CZ, currency: CurrencyCode.make("CZK") };
         const first = yield* as(s.admin)(
           ws.saveBankAccount(s.admin, BankAccountInput.make(input), key("b1")),
         );
@@ -471,10 +482,15 @@ describe("bank accounts", () => {
         const ws = yield* W;
         const refs = yield* BankAccountReferencesFake;
         const s = yield* seed();
-        const save = (input: (typeof BankAccountFields)["Encoded"]) =>
-          ws
-            .saveBankAccount(s.admin, BankAccountInput.make(input))
+        const save = (input: (typeof BankAccountFields)["Encoded"]) => {
+          const { id, expectedRevision, ...rest } = input;
+          const base = { ...rest, currency: CurrencyCode.make(input.currency) };
+          const withId = id === undefined ? base : { ...base, id: BankAccountId.make(id) };
+          const payload = expectedRevision === undefined ? withId : { ...withId, expectedRevision };
+          return ws
+            .saveBankAccount(s.admin, payload)
             .pipe(as(s.admin), Effect.flatMap(bankAccountView));
+        };
         const a = yield* save({ iban: IBAN_CZ, currency: "CZK" });
         const b = yield* save({ iban: IBAN_CZ_2, currency: "CZK" });
         const eur = yield* save({ iban: IBAN_DE, currency: "EUR" });
@@ -786,7 +802,10 @@ describe("scope-limited API key callers (R1)", () => {
         const updated = yield* workspaceView(updateSettingsResult);
         expect(updated.name).toBe("Acme 2");
         const saveBankAccountFailure = yield* ws
-          .saveBankAccount(read, BankAccountInput.make({ iban: IBAN_CZ, currency: "CZK" }))
+          .saveBankAccount(
+            read,
+            BankAccountInput.make({ iban: IBAN_CZ, currency: CurrencyCode.make("CZK") }),
+          )
           .pipe(as(read), failure);
         expect(saveBankAccountFailure).toEqual(Forbidden.make({ action: "workspace.settings" }));
         const closeFailure = yield* ws
@@ -847,7 +866,10 @@ describe("cross-workspace access is NotFound (R2)", () => {
         const a = yield* seed("Alpha");
         const b = yield* seed("Beta");
         const saveBankAccountResult = yield* as(b.admin)(
-          ws.saveBankAccount(b.admin, BankAccountInput.make({ iban: IBAN_CZ, currency: "CZK" })),
+          ws.saveBankAccount(
+            b.admin,
+            BankAccountInput.make({ iban: IBAN_CZ, currency: CurrencyCode.make("CZK") }),
+          ),
         );
         const account = yield* bankAccountView(saveBankAccountResult);
         const removeBankAccountFailure = yield* ws

@@ -102,20 +102,31 @@ const onUniqueViolation = (violation: UniqueViolation): Effect.Effect<never, Con
     ? Effect.fail(duplicateIco)
     : Effect.die(violation);
 
+const encodeContactViewJson = Schema.encodeOption(Schema.toCodecJson(ContactViewSchema));
+const toContactJsonObject = (view: ContactViewData): Schema.JsonObject =>
+  Option.getOrThrow(encodeContactViewJson(view).pipe(Option.filter(Schema.is(Schema.JsonObject))));
+
 /** One change per view field that differs (audit `changes`, rule C5). */
 const changesOf = (
   before: ContactViewData | null,
   after: ContactViewData,
 ): AuditEntry["changes"] => {
   // The remote link is bookkeeping of a BYO anchor, not a user-visible change.
+  const beforeJson = before === null ? null : toContactJsonObject(before);
+  const afterJson = toContactJsonObject(after);
   const { remote: _remote, ...fields } = after;
   const keys = EffectRecord.keys(fields);
   return EffectArray.map(
     EffectArray.filter(
       EffectArray.filter(keys, (key) => key !== "id" && key !== "revision"),
-      (key) => before === null || canonicalJson(before[key]) !== canonicalJson(after[key]),
+      (key) =>
+        beforeJson === null || canonicalJson(beforeJson[key]) !== canonicalJson(afterJson[key]),
     ),
-    (key) => ({ path: key, before: before === null ? null : before[key], after: after[key] }),
+    (key) => ({
+      path: key,
+      before: beforeJson === null ? null : (beforeJson[key] ?? null),
+      after: afterJson[key] ?? null,
+    }),
   );
 };
 

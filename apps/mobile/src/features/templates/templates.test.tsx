@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 import {
   IsoDate,
   TemplateId,
-  type TemplateView,
+  TemplateView,
   WorkspaceId,
   WorkspaceSlug,
   type WorkspaceSummary,
@@ -84,6 +84,19 @@ const WORKSPACE: WorkspaceSummary = {
 
 const TRAILING_SLASH_RE = /\/$/;
 
+const TemplateViewJson = Schema.toCodecJson(TemplateView);
+const activeScheduleWire = {
+  id: "01937c7a-0000-7000-8000-000000000701",
+  every: { months: 1 },
+  startOn: "2026-11-01",
+  endOn: null,
+  issueAs: "invoice",
+  autoSend: true,
+  nextOccurrence: "2026-12-01",
+  paused: false,
+  pausedReason: null,
+  pausedError: null,
+};
 const activeTemplateWire = {
   id: TPL_1,
   name: "Monthly Hosting",
@@ -108,21 +121,15 @@ const activeTemplateWire = {
       },
     ],
   },
-  schedule: {
-    id: "01937c7a-0000-7000-8000-000000000701",
-    every: { months: 1 },
-    startOn: "2026-11-01",
-    endOn: null,
-    issueAs: "invoice",
-    autoSend: true,
-    nextOccurrence: "2026-12-01",
-    paused: false,
-    pausedReason: null,
-    pausedError: null,
-  },
+  schedule: activeScheduleWire,
 };
 
-const refreshedTemplateWire: TemplateView = {
+const decodeTemplateWire = (wire: Schema.Json): TemplateView =>
+  Effect.runSync(Schema.decodeEffect(TemplateViewJson)(wire));
+
+const activeTemplate = decodeTemplateWire(activeTemplateWire);
+
+const refreshedTemplateWire = {
   ...activeTemplateWire,
   name: "Updated elsewhere",
   revision: 3,
@@ -132,6 +139,7 @@ const refreshedTemplateWire: TemplateView = {
     due: { inDays: 60 },
   },
 };
+const refreshedTemplate = decodeTemplateWire(refreshedTemplateWire);
 
 const decodeTemplateWrite = Schema.decodeUnknownOption(
   Schema.Struct({
@@ -140,7 +148,7 @@ const decodeTemplateWrite = Schema.decodeUnknownOption(
   }),
 );
 
-const makeTemplateUpdateServer = (initial: TemplateView) => {
+const makeTemplateUpdateServer = (initial: typeof activeTemplateWire) => {
   let template = initial;
   const updates: Array<{ readonly ifMatch: string | null; readonly payload: unknown }> = [];
   const server = Bun.serve({
@@ -196,19 +204,20 @@ const pausedTemplateWire = {
   id: TPL_2,
   name: "Quarterly Retainer",
   schedule: {
-    ...activeTemplateWire.schedule,
+    ...activeScheduleWire,
     id: "01937c7a-0000-7000-8000-000000000702",
     every: { months: 3 },
     paused: true,
     pausedReason: "fx.rate_missing" as const,
   },
 };
+const pausedTemplate = decodeTemplateWire(pausedTemplateWire);
 
 describe("templates & recurring model", () => {
   test("decodes template and classifies schedule states and filters", () => {
-    const active = decodeTemplate(activeTemplateWire);
-    const paused = decodeTemplate(pausedTemplateWire);
-    const oneOff = decodeTemplate({ ...activeTemplateWire, schedule: null });
+    const active = decodeTemplate(activeTemplate);
+    const paused = decodeTemplate(pausedTemplate);
+    const oneOff = decodeTemplate({ ...activeTemplate, schedule: null });
 
     if (active === null || paused === null || oneOff === null) {
       throw new Error("Expected all template fixtures to decode");
@@ -792,10 +801,10 @@ describe("templates screens and API integration", () => {
       });
       const loaded = decodeTemplate(
         operation === "paused"
-          ? pausedTemplateWire
+          ? pausedTemplate
           : {
-              ...activeTemplateWire,
-              schedule: operation === "removeSchedule" ? activeTemplateWire.schedule : null,
+              ...activeTemplate,
+              schedule: operation === "removeSchedule" ? activeTemplate.schedule : null,
             },
       );
       if (loaded === null) throw new Error("Missing template");
@@ -937,7 +946,7 @@ describe("templates screens and API integration", () => {
   });
 
   test("trailing body and schedule autosave edits use the updated revision in If-Match", async () => {
-    const loaded = decodeTemplate(activeTemplateWire);
+    const loaded = decodeTemplate(activeTemplate);
     if (loaded === null) throw new Error("Expected decoded template");
     const bodyIfMatches: Array<string | null> = [];
     const scheduleIfMatches: Array<string | null> = [];
@@ -1063,8 +1072,8 @@ describe("templates screens and API integration", () => {
   });
 
   test("refreshes a clean template body and revision together before saving", async () => {
-    const initial = decodeTemplate(activeTemplateWire);
-    const refreshed = decodeTemplate(refreshedTemplateWire);
+    const initial = decodeTemplate(activeTemplate);
+    const refreshed = decodeTemplate(refreshedTemplate);
     if (initial === null || refreshed === null) throw new Error("Expected decoded templates");
     const fixture = makeTemplateUpdateServer(refreshedTemplateWire);
     const probe = createTemplateActionsProbe(root, fixture.server.url.origin);
@@ -1109,8 +1118,8 @@ describe("templates screens and API integration", () => {
   });
 
   test("keeps a dirty manual template form on its previous revision through refresh", async () => {
-    const initial = decodeTemplate(activeTemplateWire);
-    const refreshed = decodeTemplate(refreshedTemplateWire);
+    const initial = decodeTemplate(activeTemplate);
+    const refreshed = decodeTemplate(refreshedTemplate);
     if (initial === null || refreshed === null) throw new Error("Expected decoded templates");
     const fixture = makeTemplateUpdateServer(refreshedTemplateWire);
     const probe = createTemplateActionsProbe(root, fixture.server.url.origin);
@@ -1146,8 +1155,8 @@ describe("templates screens and API integration", () => {
   });
 
   test("keeps a dirty autosaved template form on its previous revision through refresh", async () => {
-    const initial = decodeTemplate(activeTemplateWire);
-    const refreshed = decodeTemplate(refreshedTemplateWire);
+    const initial = decodeTemplate(activeTemplate);
+    const refreshed = decodeTemplate(refreshedTemplate);
     if (initial === null || refreshed === null) throw new Error("Expected decoded templates");
     const fixture = makeTemplateUpdateServer(refreshedTemplateWire);
     const probe = createTemplateActionsProbe(root, fixture.server.url.origin);

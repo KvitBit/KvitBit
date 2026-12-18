@@ -81,8 +81,8 @@ test("the legacy tool names, schemas, and annotations match the published contra
     annotations,
   }));
   const encode = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
-  // record_expense advertises contact, IČO, manual supplier details (including country), and variableSymbol.
+  // Closed domain schemas advertise concrete JSON Schemas for all legacy tool inputs and outputs.
   expect(CryptoHasher.hash("sha256", Effect.runSync(encode(snapshot)), "hex")).toBe(
-    "7dd97f74b73b58fb078d62fc482325e4945afe6a167ed73333ed72ed943d1844",
+    "1fdb58a20286a875df54b5e60874c9b66cef917de07b92814698c5fd6e8ab06c",
   );
 });

@@ -61,7 +61,6 @@ test("the Workspace export carries the Tax Profile only when the export row allo
           name: "Tax profile export fixture",
           taxRegime: "non_vat_payer",
           ico: "25596641",
-          address: { city: "Praha", country: "CZ" },
         },
       );
       const profile = JSON.stringify({ firstName: "Jan", birthNumber: "8001011234" });

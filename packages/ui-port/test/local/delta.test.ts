@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { ContactId } from "@kvitbit/domain/contract";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
@@ -16,18 +17,25 @@ import { LocalEngineTesting } from "../../src/testing";
 import { Fake, run, setup, USER, WS } from "./support";
 
 const scope = { _tag: "Workspace", workspaceId: WS, userId: USER } as const;
+const CX = ContactId.make("01932f5e-7b6a-7c3d-8e9f-000000000011");
+const CY = ContactId.make("01932f5e-7b6a-7c3d-8e9f-000000000012");
 const initial = {
-  id: "x",
+  id: CX,
   revision: 1,
   name: "Acme",
   archived: false,
-  roles: ["customer"],
+  roles: ["customer" as const] as const,
   ico: null,
   dic: null,
-  billingEmails: [],
+  legalForm: null,
+  address: { street: null, city: null, postalCode: null, country: "CZ" },
+  billingEmails: [] as const,
+  phone: null,
+  note: null,
+  registryFetchedAt: null,
   defaults: {},
 };
-const other = { ...initial, id: "y", name: "Beta" };
+const other = { ...initial, id: CY, name: "Beta" };
 const marker: CachedList = {
   collection: "contacts",
   key: CachePlanner.backfillKey,
@@ -72,16 +80,16 @@ test("reopening a completed cache fetches just the edited contact and keeps both
       const first = CachePlanner.listKey(CachePlanner.defaultQuery("contacts"));
       const second = CachePlanner.listKey(CachePlanner.defaultQuery("contacts", "next"));
       yield* storage.commitCache({
-        ...CachePlanner.planRecord("contacts", "y", 1, other, 1),
+        ...CachePlanner.planRecord("contacts", CY, 1, other, 1),
         putLists: [
           marker,
-          { ...marker, key: first, ids: ["x"], body: { items: [initial], nextCursor: "next" } },
-          { ...marker, key: second, ids: ["y"], body: { items: [other], nextCursor: null } },
+          { ...marker, key: first, ids: [CX], body: { items: [initial], nextCursor: "next" } },
+          { ...marker, key: second, ids: [CY], body: { items: [other], nextCursor: null } },
         ],
       });
       const updated = { ...other, revision: 2, note: "updated" };
-      server.contacts.set("y", { revision: 2, body: updated });
-      server.feed.push({ seq: 1, collection: "contacts", id: "y", revision: 2, op: "upsert" });
+      server.contacts.set(CY, { revision: 2, body: updated });
+      server.feed.push({ seq: 1, collection: "contacts", id: CY, revision: 2, op: "upsert" });
       const next = yield* Fake.openTab(origin, server, clock);
       const calls: string[] = [];
       const remote: LocalRemoteShape = {
@@ -117,7 +125,7 @@ test("reopening a completed cache fetches just the edited contact and keeps both
     }),
   );
   expect(result).toEqual({
-    calls: ["y"],
+    calls: [CY],
     items: [initial, { ...other, revision: 2, note: "updated" }],
     source: "cache",
     status: "complete",

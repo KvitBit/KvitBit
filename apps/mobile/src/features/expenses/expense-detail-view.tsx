@@ -1,4 +1,4 @@
-import type { PaymentId, PaymentMethod } from "@kvitbit/domain/contract";
+import type { PaymentId, PaymentMethod, PaymentView } from "@kvitbit/domain/contract";
 import { CurrencyCode } from "@kvitbit/domain/contract";
 import { describeError, type Remote, UiError } from "@kvitbit/ui-port/api";
 import { formatDate, formatMoney } from "@kvitbit/ui-port/format";
@@ -49,7 +49,7 @@ import {
 interface ExpensePaymentsProps {
   readonly writable: boolean;
   readonly paymentsRemote: {
-    readonly state: Remote<readonly unknown[], UiError>;
+    readonly state: Remote<ReadonlyArray<PaymentView>, UiError>;
     readonly reload: () => void;
   };
   readonly showPaymentForm: boolean;
@@ -360,7 +360,7 @@ function ExpensePaymentHistory({
   writable,
   handleRemovePayment,
 }: Pick<ExpensePaymentsProps, "writable" | "handleRemovePayment"> & {
-  readonly rawPayments: readonly unknown[];
+  readonly rawPayments: ReadonlyArray<PaymentView>;
 }) {
   const { t } = useI18n();
   const payments = Arr.filter(

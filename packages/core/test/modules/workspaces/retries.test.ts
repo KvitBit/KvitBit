@@ -6,6 +6,7 @@ import {
   BankAccountId,
   BankAccountInput,
   Conflict,
+  CurrencyCode,
   Forbidden,
   Invalid,
   RequestKey,
@@ -89,12 +90,19 @@ describe("idempotent by state (C6)", () => {
         const s = yield* seed();
         // The first CZK account is the currency default (always in use); remove the second.
         yield* as(s.admin)(
-          ws.saveBankAccount(s.admin, BankAccountInput.make({ iban: IBAN, currency: "CZK" })),
+          ws.saveBankAccount(
+            s.admin,
+            BankAccountInput.make({ iban: IBAN, currency: CurrencyCode.make("CZK") }),
+          ),
         );
         const saveBankAccountResult = yield* as(s.admin)(
           ws.saveBankAccount(
             s.admin,
-            BankAccountInput.make({ iban: IBAN, currency: "CZK", name: "Druhý" }),
+            BankAccountInput.make({
+              iban: IBAN,
+              currency: CurrencyCode.make("CZK"),
+              name: "Druhý",
+            }),
           ),
         );
         const account = yield* bankAccountView(saveBankAccountResult);
@@ -138,10 +146,15 @@ describe("idempotent by state (C6)", () => {
       Effect.gen(function* () {
         const ws = yield* W;
         const s = yield* seed();
-        const save = (input: (typeof BankAccountFields)["Encoded"]) =>
-          ws
-            .saveBankAccount(s.admin, BankAccountInput.make(input))
+        const save = (input: (typeof BankAccountFields)["Encoded"]) => {
+          const { id, expectedRevision, ...rest } = input;
+          const base = { ...rest, currency: CurrencyCode.make(input.currency) };
+          const withId = id === undefined ? base : { ...base, id: BankAccountId.make(id) };
+          const payload = expectedRevision === undefined ? withId : { ...withId, expectedRevision };
+          return ws
+            .saveBankAccount(s.admin, payload)
             .pipe(as(s.admin), Effect.flatMap(bankAccountView));
+        };
         const a = yield* save({ iban: IBAN, currency: "CZK", name: "Hlavní", bic: "GIBACZPX" });
         const same = {
           id: a.id,
@@ -170,35 +183,32 @@ describe("idempotent by state (C6)", () => {
         const refs = yield* BankAccountReferencesFake;
         const s = yield* seed();
         const saveBankAccountResult = yield* as(s.admin)(
-          ws.saveBankAccount(s.admin, BankAccountInput.make({ iban: IBAN, currency: "CZK" })),
+          ws.saveBankAccount(
+            s.admin,
+            BankAccountInput.make({ iban: IBAN, currency: CurrencyCode.make("CZK") }),
+          ),
         );
         const a = yield* bankAccountView(saveBankAccountResult);
         yield* refs.set(s.workspaceId, BankAccountId.make(a.id), 1);
         const saveBankAccountFailure = yield* ws
-          .saveBankAccount(
-            s.admin,
-            BankAccountInput.make({
-              id: a.id,
-              expectedRevision: a.revision,
-              iban: IBAN,
-              currency: "EUR",
-            }),
-          )
+          .saveBankAccount(s.admin, {
+            id: a.id,
+            expectedRevision: a.revision,
+            iban: IBAN,
+            currency: CurrencyCode.make("EUR"),
+          })
           .pipe(as(s.admin), failure);
         expect(saveBankAccountFailure).toEqual(
           Conflict.make({ reason: "illegal_transition", detail: "bank_account.in_use" }),
         );
         yield* refs.set(s.workspaceId, BankAccountId.make(a.id), 0);
         const saveBankAccountResult2 = yield* as(s.admin)(
-          ws.saveBankAccount(
-            s.admin,
-            BankAccountInput.make({
-              id: a.id,
-              expectedRevision: a.revision,
-              iban: IBAN,
-              currency: "EUR",
-            }),
-          ),
+          ws.saveBankAccount(s.admin, {
+            id: a.id,
+            expectedRevision: a.revision,
+            iban: IBAN,
+            currency: CurrencyCode.make("EUR"),
+          }),
         );
         const moved = yield* bankAccountView(saveBankAccountResult2);
         expect(moved).toMatchObject({ currency: "EUR", isDefault: true });

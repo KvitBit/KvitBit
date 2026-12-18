@@ -1,33 +1,27 @@
 /**
- * Contact rows, the concrete Contact view and the save input (core-ports 4.2). The domain leaves
- * particulars open (`ContactInput`/`ContactView` are `OpenStruct`s); the fields here follow the
- * `contacts` table of packages/db. VAT-payer status is never inferred from a DIČ, so the view
- * carries no VAT-payer flag at all.
+ * Contact rows and save input (core-ports 4.2). The concrete `ContactInput`, `ContactView`, and
+ * `ContactAddress` schemas live in `@kvitbit/domain/contract` and are re-exported here under their
+ * core names. VAT-payer status is never inferred from a DIČ, so the view carries no VAT-payer flag.
  */
-import type { ContactRole } from "@kvitbit/domain/contract";
 import {
-  ContactDefaults,
+  ContactAddress,
+  type ContactDefaults,
   ContactId as ContactIdSchema,
+  type ContactRole,
+  ContactRole as ContactRoleSchema,
+  ContactInput as ContactSaveFields,
+  ContactView as ContactViewSchema,
   WorkspaceId,
 } from "@kvitbit/domain/contract";
 import * as Schema from "effect/Schema";
 
-const ContactRoleSchema = Schema.Literals(["customer", "supplier"]);
+export { ContactAddress, ContactSaveFields, ContactViewSchema };
+export type ContactViewData = ContactViewSchema;
 
 const OptionalText = Schema.NullOr(Schema.String);
 /** A trimmed, non-empty name. */
 const Name = Schema.Trimmed.pipe(Schema.check(Schema.isMinLength(1)));
 const Email = Schema.String.pipe(Schema.check(Schema.isPattern(/^[^\s@]+@[^\s@]+\.[^\s@]+$/)));
-/** ISO 3166-1 alpha-2. */
-const Country = Schema.String.pipe(Schema.check(Schema.isPattern(/^[A-Z]{2}$/)));
-
-export const ContactAddress = Schema.Struct({
-  street: OptionalText,
-  city: OptionalText,
-  postalCode: OptionalText,
-  country: Country,
-});
-export type ContactAddress = typeof ContactAddress.Type;
 
 /** Particulars and overrides, as stored and as echoed by the view. */
 const ContactFields = {
@@ -41,7 +35,7 @@ const ContactFields = {
   billingEmails: Schema.Array(Email),
   phone: OptionalText,
   note: OptionalText,
-  defaults: ContactDefaults,
+  defaults: ContactViewSchema.fields.defaults,
   /** When particulars were last taken from the company registry (`fromIco`). */
   registryFetchedAt: OptionalText,
 };
@@ -76,25 +70,6 @@ export const ContactRowSchema = Schema.Struct({
 });
 export type ContactRow = typeof ContactRowSchema.Type;
 
-/** The concrete `ContactView`: stored particulars and overrides (rule C4) plus `revision`. */
-export const ContactViewSchema = Schema.Struct({
-  id: ContactIdSchema,
-  ...ContactFields,
-  /** Present on a BYO anchor: its particulars are read-only (carddav-design §6). */
-  remote: Schema.optionalKey(
-    Schema.Struct({
-      bookId: Schema.String,
-      uid: Schema.String,
-      uidSynthetic: Schema.Boolean,
-      particularsAt: OptionalText,
-      missingAt: OptionalText,
-    }),
-  ),
-  archived: Schema.Boolean,
-  revision: Schema.Int,
-});
-export type ContactViewData = typeof ContactViewSchema.Type;
-
 export const toContactView = (row: ContactRow): ContactViewData => {
   const view: ContactViewData = {
     id: row.id,
@@ -116,34 +91,6 @@ export const toContactView = (row: ContactRow): ContactViewData => {
   const { bookId, uid, uidSynthetic, particularsAt, missingAt } = row.remote;
   return { ...view, remote: { bookId, uid, uidSynthetic, particularsAt, missingAt } };
 };
-
-/**
- * The open fields of `ContactInput` that `save` reads. Every field is optional: on create an
- * absent field takes its default (`roles` `["customer"]`, `country` `"CZ"`, others empty) and
- * `name` is required; on an existing Contact an absent field keeps its stored value, `null`
- * clears it, and `defaults`, when given, replaces the whole override set (an override left out
- * falls back to the Workspace).
- */
-export const ContactSaveFields = Schema.Struct({
-  roles: ContactRoleSchema.pipe(Schema.NonEmptyArray, Schema.optional),
-  name: Schema.optional(Name),
-  ico: Schema.optional(OptionalText),
-  dic: Schema.optional(OptionalText),
-  legalForm: Schema.optional(OptionalText),
-  address: Schema.optional(
-    Schema.Struct({
-      street: Schema.optional(OptionalText),
-      city: Schema.optional(OptionalText),
-      postalCode: Schema.optional(OptionalText),
-      country: Schema.optional(Country),
-    }),
-  ),
-  billingEmails: Email.pipe(Schema.Array, Schema.optional),
-  phone: Schema.optional(OptionalText),
-  note: Schema.optional(OptionalText),
-  defaults: Schema.optional(ContactDefaults),
-});
-export type ContactSaveFields = typeof ContactSaveFields.Type;
 
 /** The whole `save` input, decoded strictly (unknown fields are Invalid). */
 export const ContactSaveInput = Schema.Struct({

@@ -353,7 +353,7 @@ export const draftFromDocument: {
         key: nextLineKey(),
         itemId: line.item,
         description: line.description,
-        quantity: decimalToInputString(line.quantity),
+        quantity: line.quantity === null ? "1" : decimalToInputString(line.quantity),
         unit: line.unit ?? "",
         unitPrice: decimalToInputString(line.unitPrice),
         treatment: line.treatment,

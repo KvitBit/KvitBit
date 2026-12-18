@@ -10,9 +10,7 @@ import { type Caller, Contacts, NotFound } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Schema from "effect/Schema";
 import { ContactSeriesLookup, ContactSnapshots } from "../modules/contacts";
-import { ContactViewSchema } from "../modules/contacts/model";
 import {
   DeliveriesRepo,
   DocumentContacts,
@@ -96,19 +94,16 @@ export const PaymentSettingsLive: Layer.Layer<PaymentSettings, never, WorkspaceS
 export const ExpenseSuppliersLive: Layer.Layer<ExpenseSuppliers, never, Contacts> = Contacts.pipe(
   Effect.service,
   Effect.map((contacts): typeof ExpenseSuppliers.Service => {
-    // The domain ContactView is a placeholder schema; the contacts module returns ContactViewData.
-    const supplier = ({ id, name, ico, dic }: typeof ContactViewSchema.Type) => ({
+    const supplier = ({ id, name, ico, dic }: ContactView) => ({
       contactId: id,
       name,
       ico,
       dic,
     });
-    const decodeSupplier = (view: ContactView) =>
-      Schema.decodeUnknownEffect(ContactViewSchema)(view).pipe(Effect.orDie, Effect.map(supplier));
     return {
-      contact: (caller, id) => contacts.get(caller, id).pipe(Effect.flatMap(decodeSupplier)),
+      contact: (caller, id) => contacts.get(caller, id).pipe(Effect.map(supplier)),
       fromIco: (caller, ico) =>
-        contacts.fromIco(caller, ico, { role: "supplier" }).pipe(Effect.flatMap(decodeSupplier)),
+        contacts.fromIco(caller, ico, { role: "supplier" }).pipe(Effect.map(supplier)),
     };
   }),
   Layer.effect(ExpenseSuppliers),

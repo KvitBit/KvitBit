@@ -319,7 +319,7 @@ function LineItems({
           <ListRow
             key={line.id}
             title={line.description}
-            subtitle={`${formatQuantity({ locale, value: line.quantity })}${(line.unit ?? "") !== "" ? ` ${line.unit}` : ""} × ${formatMoney(
+            subtitle={`${formatQuantity({ locale, value: line.quantity ?? BigDecimal.fromBigInt(1n) })}${(line.unit ?? "") !== "" ? ` ${line.unit}` : ""} × ${formatMoney(
               locale,
               MoneyMath.make(line.unitPrice, currency),
             )} · ${t("common.field.vat")} ${formatVatRate(locale, Number(BigDecimal.format(line.ratePercent)))}`}

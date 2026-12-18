@@ -1,20 +1,24 @@
 import type { ExportFormat, ReportGroupBy } from "@kvitbit/api-contract";
 import {
-  ContactId,
-  CurrencyCode,
-  DocumentId,
-  DocumentKind,
-  ExpenseId,
+  type AmountRow,
+  type AmountTotals,
+  type ContactId,
+  type CurrencyCode,
+  type DocumentId,
+  type DocumentKind,
+  type ExpenseId,
   IsoDate,
-  ReportKind,
+  type Money,
+  type ReportKind,
   type ReportView,
-  VatTreatment,
+  type VatLine,
+  type VatTreatment,
 } from "@kvitbit/domain/contract";
 import { Period } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
+import * as BigDecimal from "effect/BigDecimal";
 import * as DateTime from "effect/DateTime";
 import * as Fn from "effect/Function";
-import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import type { DownloadRequest } from "../../platform/transfer";
@@ -296,281 +300,142 @@ export const buildReportExportRequest = (params: {
   };
 };
 
-// --- Safe ReportView decoder ----------------------------------------------------------------------
+// --- Closed ReportView projection -----------------------------------------------------------------
 
-const CZK = CurrencyCode.make("CZK");
-const ZERO_CZK: ReportMoney = { amount: "0", currency: CZK };
-
-const ReportRecord = Schema.Record(Schema.String, Schema.Unknown);
-const emptyReportRecord = (): typeof ReportRecord.Type => ({});
-const asRecord = Fn.flow(
-  Schema.decodeUnknownOption(ReportRecord),
-  Option.getOrElse(emptyReportRecord),
-);
-const asString = Fn.flow(Schema.decodeUnknownOption(Schema.String), Option.getOrNull);
-const asNumber = Fn.flow(
-  Schema.decodeUnknownOption(Schema.Finite),
-  Option.getOrElse(() => 0),
-);
-const asOptionalInt = Fn.flow(Schema.decodeUnknownOption(Schema.Int), Option.getOrNull);
-const asDate = Fn.flow(Schema.decodeUnknownOption(IsoDate), Option.getOrNull);
-const asCurrency = Fn.flow(
-  Schema.decodeUnknownOption(CurrencyCode),
-  Option.getOrElse(() => CZK),
-);
-const asContactId = Fn.flow(Schema.decodeUnknownOption(ContactId), Option.getOrNull);
-const asDocumentId = Fn.flow(Schema.decodeUnknownOption(DocumentId), Option.getOrNull);
-const asDocumentKind = Fn.flow(
-  Schema.decodeUnknownOption(DocumentKind),
-  Option.getOrElse(() => "invoice" as const),
-);
-const asDecimal = Fn.flow(
-  Schema.decodeUnknownOption(Schema.Union([Schema.String, Schema.Finite])),
-  Option.map((value) => Str.trim(String(value))),
-  Option.filter((value) => value !== ""),
-  Option.getOrElse(() => "0"),
-);
-const asVat = Fn.flow(
-  Schema.decodeUnknownOption(VatTreatment),
-  Option.getOrElse(() => "standard" as const),
-);
-const decodeReportKind = Schema.decodeUnknownOption(ReportKind);
-const decodeAgingBucket = Schema.decodeUnknownOption(
-  Schema.Literals(["not_due", "1_30", "31_60", "61_90", "over_90"]),
-);
-const decodeVatSource = Schema.decodeUnknownOption(
-  Schema.Union([
-    Schema.TaggedStruct("Document", { id: DocumentId }),
-    Schema.TaggedStruct("Expense", { id: ExpenseId }),
-  ]),
-);
-
-const decodeMoney = Fn.flow(
-  asRecord,
-  (row): ReportMoney => ({
-    amount: asDecimal(row["amount"]),
-    currency: asCurrency(row["currency"]),
-  }),
-);
-
-const decodePeriod = Fn.flow(
-  asRecord,
-  (row): ReportPeriod => ({
-    from: asDate(row["from"]),
-    to: asDate(row["to"]),
-  }),
-);
-
-const decodeAmountRow = Fn.flow(
-  asRecord,
-  (row): ReportAmountRow => ({
-    key: asString(row["key"]) ?? "",
-    label: asString(row["label"]),
-    count: asNumber(row["count"]),
-    net: decodeMoney(row["net"]),
-    vat: decodeMoney(row["vat"]),
-    gross: decodeMoney(row["gross"]),
-    original:
-      row["original"] === null || row["original"] === undefined
-        ? null
-        : decodeMoney(row["original"]),
-  }),
-);
-
-const decodeAmountTotals = Fn.flow(
-  asRecord,
-  (row): ReportAmountTotals => ({
-    count: asNumber(row["count"]),
-    net: decodeMoney(row["net"]),
-    vat: decodeMoney(row["vat"]),
-    gross: decodeMoney(row["gross"]),
-  }),
-);
-
-const decodeVatLine = Fn.flow(asRecord, (row): VatLineData => {
-  const docs = Arr.isArray(row["documents"]) ? row["documents"] : [];
-  return {
-    month: asString(row["month"]) ?? "",
-    treatment: asVat(row["treatment"]),
-    ratePercent: asDecimal(row["ratePercent"]),
-    base: decodeMoney(row["base"]),
-    vat: decodeMoney(row["vat"]),
-    documents: Arr.flatMap(docs, (value) => {
-      const decoded = decodeVatSource(value);
-      return decoded._tag === "Some" ? [decoded.value] : [];
-    }),
-  };
+const formatMoney = (money: Money): ReportMoney => ({
+  amount: BigDecimal.format(money.amount),
+  currency: money.currency,
 });
 
-const decodeRevenueReport = (
-  r: typeof ReportRecord.Type,
-  period: ReportPeriod,
-): Extract<DecodedReport, { report: "revenue" }> => ({
-  report: "revenue",
-  period,
-  groupBy: r["groupBy"] === "contact" || r["groupBy"] === "currency" ? r["groupBy"] : "month",
-  rows: Arr.isArray(r["rows"]) ? Arr.map(r["rows"], (row) => decodeAmountRow(row)) : [],
-  totals: decodeAmountTotals(r["totals"]),
+const mapAmountRow = (row: AmountRow): ReportAmountRow => ({
+  key: row.key,
+  label: row.label,
+  count: row.count,
+  net: formatMoney(row.net),
+  vat: formatMoney(row.vat),
+  gross: formatMoney(row.gross),
+  original: row.original === null ? null : formatMoney(row.original),
 });
 
-const decodeExpensesReport = (
-  r: typeof ReportRecord.Type,
-  period: ReportPeriod,
-): Extract<DecodedReport, { report: "expenses" }> => ({
-  report: "expenses",
-  period,
-  groupBy:
-    r["groupBy"] === "contact" || r["groupBy"] === "currency" || r["groupBy"] === "category"
-      ? r["groupBy"]
-      : "month",
-  rows: Arr.isArray(r["rows"]) ? Arr.map(r["rows"], (row) => decodeAmountRow(row)) : [],
-  totals: decodeAmountTotals(r["totals"]),
-  incomplete: asNumber(r["incomplete"]),
+const mapAmountTotals = (totals: AmountTotals): ReportAmountTotals => ({
+  count: totals.count,
+  net: formatMoney(totals.net),
+  vat: formatMoney(totals.vat),
+  gross: formatMoney(totals.gross),
 });
 
-const decodeProfitReport = (
-  r: typeof ReportRecord.Type,
-  period: ReportPeriod,
-): Extract<DecodedReport, { report: "profit" }> => {
-  const totals = asRecord(r["totals"]);
-  const rows = Arr.isArray(r["rows"]) ? r["rows"] : [];
-  return {
-    report: "profit",
-    period,
-    incomplete: asOptionalInt(r["incomplete"]),
-    rows: Arr.map(rows, (entry) => {
-      const row = asRecord(entry);
+const mapVatLine = (line: VatLine): VatLineData => ({
+  month: line.month,
+  treatment: line.treatment,
+  ratePercent: BigDecimal.format(line.ratePercent),
+  base: formatMoney(line.base),
+  vat: formatMoney(line.vat),
+  documents: line.documents,
+});
+
+const mapReceivablesReport = (
+  value: Extract<ReportView, { readonly report: "receivables" }>,
+): ReceivablesReportData => ({
+  report: "receivables",
+  period: value.period,
+  asOf: value.asOf,
+  buckets: Arr.map(value.buckets, (bucket) => ({
+    bucket: bucket.bucket,
+    count: bucket.count,
+    total: formatMoney(bucket.total),
+    documents: Arr.map(bucket.documents, (doc) => ({
+      id: doc.id,
+      kind: doc.kind,
+      number: doc.number,
+      contact: doc.contact,
+      currency: doc.currency,
+      dueOn: doc.dueOn,
+      daysOverdue: doc.daysOverdue,
+      outstanding: formatMoney(doc.outstanding),
+      outstandingCzk: formatMoney(doc.outstandingCzk),
+    })),
+  })),
+  total: formatMoney(value.total),
+  overdue: {
+    total: formatMoney(value.overdue.total),
+    count: value.overdue.count,
+  },
+});
+
+const mapReport = (value: ReportView): DecodedReport => {
+  switch (value.report) {
+    case "revenue":
       return {
-        month: asString(row["month"]) ?? "",
-        revenue: decodeMoney(row["revenue"]),
-        expenses: decodeMoney(row["expenses"]),
-        profit: decodeMoney(row["profit"]),
+        report: "revenue",
+        period: value.period,
+        groupBy: value.groupBy,
+        rows: Arr.map(value.rows, mapAmountRow),
+        totals: mapAmountTotals(value.totals),
       };
-    }),
-    totals: {
-      revenue: decodeMoney(totals["revenue"]),
-      expenses: decodeMoney(totals["expenses"]),
-      profit: decodeMoney(totals["profit"]),
-    },
-  };
-};
-
-const decodeCashflowReport = (
-  r: typeof ReportRecord.Type,
-  period: ReportPeriod,
-): Extract<DecodedReport, { report: "cashflow" }> => {
-  const totals = asRecord(r["totals"]);
-  const points = Arr.isArray(r["points"]) ? r["points"] : [];
-  return {
-    report: "cashflow",
-    period,
-    points: Arr.map(points, (entry) => {
-      const pt = asRecord(entry);
+    case "expenses":
       return {
-        month: asString(pt["month"]) ?? "",
-        in: decodeMoney(pt["in"]),
-        out: decodeMoney(pt["out"]),
-        net: decodeMoney(pt["net"]),
+        report: "expenses",
+        period: value.period,
+        groupBy: value.groupBy,
+        rows: Arr.map(value.rows, mapAmountRow),
+        totals: mapAmountTotals(value.totals),
+        incomplete: value.incomplete,
       };
-    }),
-    totals: {
-      in: decodeMoney(totals["in"]),
-      out: decodeMoney(totals["out"]),
-      net: decodeMoney(totals["net"]),
-    },
-  };
-};
-
-const decodeReceivableDocument = Fn.flow(asRecord, (doc): ReadonlyArray<ReceivableDocumentRow> => {
-  const id = asDocumentId(doc["id"]);
-  if (id === null) return [];
-  const contact = asRecord(doc["contact"]);
-  return [
-    {
-      id,
-      kind: asDocumentKind(doc["kind"]),
-      number: asString(doc["number"]),
-      contact: {
-        id: asContactId(contact["id"]),
-        name: asString(contact["name"]) ?? "",
-      },
-      currency: asCurrency(doc["currency"]),
-      dueOn: asDate(doc["dueOn"]),
-      daysOverdue: asNumber(doc["daysOverdue"]),
-      outstanding: decodeMoney(doc["outstanding"]),
-      outstandingCzk: decodeMoney(doc["outstandingCzk"]),
-    },
-  ];
-});
-
-const decodeReceivablesReport = (
-  r: typeof ReportRecord.Type,
-  period: ReportPeriod,
-): Extract<DecodedReport, { report: "receivables" }> => {
-  const overdue = asRecord(r["overdue"]);
-  const buckets = Arr.isArray(r["buckets"]) ? r["buckets"] : [];
-  return {
-    report: "receivables",
-    period,
-    asOf: asDate(r["asOf"]) ?? period.to,
-    buckets: Arr.map(buckets, (entry) => {
-      const b = asRecord(entry);
-      const docs = Arr.isArray(b["documents"]) ? b["documents"] : [];
+    case "profit":
       return {
-        bucket: Option.getOrElse(decodeAgingBucket(b["bucket"]), () => "not_due" as const),
-        count: asNumber(b["count"]),
-        total: decodeMoney(b["total"]),
-        documents: Arr.flatMap(docs, (doc) => decodeReceivableDocument(doc)),
+        report: "profit",
+        period: value.period,
+        incomplete: value.incomplete ?? null,
+        rows: Arr.map(value.rows, (row) => ({
+          month: row.month,
+          revenue: formatMoney(row.revenue),
+          expenses: formatMoney(row.expenses),
+          profit: formatMoney(row.profit),
+        })),
+        totals: {
+          revenue: formatMoney(value.totals.revenue),
+          expenses: formatMoney(value.totals.expenses),
+          profit: formatMoney(value.totals.profit),
+        },
       };
-    }),
-    total: r["total"] !== undefined ? decodeMoney(r["total"]) : ZERO_CZK,
-    overdue: {
-      total: overdue["total"] !== undefined ? decodeMoney(overdue["total"]) : ZERO_CZK,
-      count: asNumber(overdue["count"]),
-    },
-  };
+    case "cashflow":
+      return {
+        report: "cashflow",
+        period: value.period,
+        points: Arr.map(value.points, (pt) => ({
+          month: pt.month,
+          in: formatMoney(pt.in),
+          out: formatMoney(pt.out),
+          net: formatMoney(pt.net),
+        })),
+        totals: {
+          in: formatMoney(value.totals.in),
+          out: formatMoney(value.totals.out),
+          net: formatMoney(value.totals.net),
+        },
+      };
+    case "receivables":
+      return mapReceivablesReport(value);
+    case "vat_summary":
+      return {
+        report: "vat_summary",
+        period: value.period,
+        incomplete: value.incomplete ?? null,
+        output: Arr.map(value.output, mapVatLine),
+        input: Arr.map(value.input, mapVatLine),
+        totals: {
+          output: formatMoney(value.totals.output),
+          input: formatMoney(value.totals.input),
+          payable: formatMoney(value.totals.payable),
+        },
+      };
+  }
 };
-
-const decodeVatSummaryReport = (
-  r: typeof ReportRecord.Type,
-  period: ReportPeriod,
-): Extract<DecodedReport, { report: "vat_summary" }> => {
-  const totals = asRecord(r["totals"]);
-  return {
-    report: "vat_summary",
-    period,
-    incomplete: asOptionalInt(r["incomplete"]),
-    output: Arr.isArray(r["output"]) ? Arr.map(r["output"], (row) => decodeVatLine(row)) : [],
-    input: Arr.isArray(r["input"]) ? Arr.map(r["input"], (row) => decodeVatLine(row)) : [],
-    totals: {
-      output: decodeMoney(totals["output"]),
-      input: decodeMoney(totals["input"]),
-      payable: decodeMoney(totals["payable"]),
-    },
-  };
-};
-
-const reportDecoders = {
-  revenue: decodeRevenueReport,
-  expenses: decodeExpensesReport,
-  profit: decodeProfitReport,
-  cashflow: decodeCashflowReport,
-  receivables: decodeReceivablesReport,
-  vat_summary: decodeVatSummaryReport,
-} satisfies Record<
-  ReportKind,
-  (record: typeof ReportRecord.Type, period: ReportPeriod) => DecodedReport
->;
 
 export const decodeReportView: {
   (fallbackReport: ReportKind): (value: ReportView) => DecodedReport;
   (value: ReportView, fallbackReport: ReportKind): DecodedReport;
-} = Fn.dual(2, (value: ReportView, fallbackReport: ReportKind): DecodedReport => {
-  const r = asRecord(value);
-  const kind = Option.getOrElse(decodeReportKind(r["report"]), () => fallbackReport);
-  const period = decodePeriod(r["period"]);
-  return reportDecoders[kind](r, period);
-});
+} = Fn.dual(2, (value: ReportView, _fallbackReport: ReportKind): DecodedReport => mapReport(value));
 
 // --- Workspace data export (async ZIP) ------------------------------------------------------------
 

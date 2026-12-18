@@ -65,7 +65,20 @@ const withViews = (
             ? { _tag: "Forbidden", action: "member.read" }
             : Str.includes(request.url, "/members")
               ? members
-              : [];
+              : Str.includes(request.url, "/reports/")
+                ? {
+                    report: "revenue",
+                    period: { from: "2026-01-01", to: "2026-01-31" },
+                    groupBy: "month",
+                    rows: [],
+                    totals: {
+                      count: 0,
+                      net: { amount: "0", currency: "CZK" },
+                      vat: { amount: "0", currency: "CZK" },
+                      gross: { amount: "0", currency: "CZK" },
+                    },
+                  }
+                : [];
       return Effect.succeed(
         HttpClientResponse.fromWeb(
           request,

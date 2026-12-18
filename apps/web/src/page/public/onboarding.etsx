@@ -18,7 +18,7 @@ import {
   type NumberingSeriesView,
   RegistryResult,
   TaxRegime,
-  WorkspaceId,
+  type WorkspaceId,
   WorkspaceSlug,
   WorkspaceView,
 } from "@kvitbit/domain";
@@ -696,7 +696,7 @@ const ApplyOnboardingSetupCmd = defineApiCommand({
     return yield* callApi(
       Effect.fn("apply workspace setup")(function* (client: Client) {
         yield* storeDraft(keyValue, args.draftKey, args.draft);
-        const workspaceId = yield* Schema.decodeUnknownEffect(WorkspaceId)(args.workspace["id"]);
+        const workspaceId = args.workspace.id;
         if (!progress.issuingEntity) {
           yield* saveOnboardingIssuer(client, workspaceId, lookup, args);
           progress.issuingEntity = true;

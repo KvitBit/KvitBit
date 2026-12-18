@@ -9,6 +9,7 @@ import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import * as Str from "effect/String";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as TestClock from "effect/testing/TestClock";
 import { UiError } from "../../src/api/errors";
@@ -79,7 +80,7 @@ describe("LocalStore writes", () => {
         yield* goOnline(origin, server);
         yield* LocalEngineTesting.drainAll(tab.engine);
         const after = yield* tab.store.outbox(workspace);
-        const contact = server.contacts.get("c-1");
+        const contact = server.contacts.get("01932f5e-7b6a-7c3d-8e9f-000000000001");
         return { updated: updated._tag, queued, after, contact };
       }),
     );
@@ -94,18 +95,19 @@ describe("LocalStore writes", () => {
     const result = await run(
       Effect.gen(function* () {
         const { tab, server } = yield* setup();
-        Fake.serverPut(server, "c-9", "Old");
-        Fake.serverPut(server, "c-9", "Changed elsewhere");
+        const c9 = "01932f5e-7b6a-7c3d-8e9f-000000000009";
+        Fake.serverPut(server, c9, "Old");
+        Fake.serverPut(server, c9, "Changed elsewhere");
         const written = yield* tab.store.write("contacts.update", {
           workspaceId: WS,
-          contactId: "c-9",
+          contactId: c9,
           expectedRevision: 1,
           payload: { name: "Mine" },
         });
         const stale = yield* tab.store.outbox(workspace);
         const id = stale[0]?.id ?? "";
         yield* tab.store.resolve(workspace, id, 2);
-        const review = yield* EditConflicts.read(tab.store, WS, "contacts.update", "c-9");
+        const review = yield* EditConflicts.read(tab.store, WS, "contacts.update", c9);
         if (review === null) return yield* Effect.die("revision alone must not replace an edit");
         yield* EditConflicts.submit(tab.store, review, review.suggested);
         yield* LocalEngineTesting.drainAll(tab.engine);
@@ -116,7 +118,9 @@ describe("LocalStore writes", () => {
     expect(result.written).toBe("Stale");
     expect(result.stale).toBe("Stale");
     expect(result.after).toEqual([]);
-    expect(nameOf(result.server.contacts.get("c-9")?.body)).toBe("Mine");
+    expect(nameOf(result.server.contacts.get("01932f5e-7b6a-7c3d-8e9f-000000000009")?.body)).toBe(
+      "Mine",
+    );
   });
 
   test("a refused write answers Rejected and stays Blocked until discarded", async () => {
@@ -145,7 +149,7 @@ describe("LocalStore writes", () => {
         return yield* Effect.exit(
           tab.store.write("contacts.update", {
             workspaceId: WS,
-            contactId: "c-1",
+            contactId: "01932f5e-7b6a-7c3d-8e9f-000000000001",
             expectedRevision: null,
             payload: { name: "x" },
           }),
@@ -316,7 +320,7 @@ describe("fail closed", () => {
           );
         return {
           same: yield* guard(WS, "c-9"),
-          otherWorkspace: yield* guard(WS2, "c-1"),
+          otherWorkspace: yield* guard(WS2, "01932f5e-7b6a-7c3d-8e9f-000000000001"),
           read: yield* Effect.exit(
             LocalEngineTesting.guard(tab.engine, {
               group: "contacts",
@@ -337,7 +341,7 @@ describe("fail closed", () => {
     const result = await run(
       Effect.gen(function* () {
         const { tab, server, origin } = yield* setup();
-        Fake.serverPut(server, "c-1", "Acme");
+        Fake.serverPut(server, "01932f5e-7b6a-7c3d-8e9f-000000000001", "Acme");
         yield* tab.session.sync(WS);
         yield* Ref.set(origin.available, false);
         const signedOut = yield* Effect.exit(tab.session.signOut("keepUnsynced"));
@@ -346,7 +350,9 @@ describe("fail closed", () => {
             group: "contacts",
             endpoint: "archive",
             method: "POST",
-            request: { params: { workspaceId: WS, contactId: "c-1" } },
+            request: {
+              params: { workspaceId: WS, contactId: "01932f5e-7b6a-7c3d-8e9f-000000000001" },
+            },
           }),
         );
         const databases = yield* Ref.get(origin.databases);
@@ -398,7 +404,7 @@ describe("reads and sync", () => {
               body: {
                 items: [
                   {
-                    id: "c-1",
+                    id: "01932f5e-7b6a-7c3d-8e9f-000000000001",
                     name: "Acme",
                     ico: null,
                     dic: null,
@@ -409,7 +415,7 @@ describe("reads and sync", () => {
                 ],
                 nextCursor: "opaque-next-page",
               },
-              ids: ["c-1"],
+              ids: ["01932f5e-7b6a-7c3d-8e9f-000000000001"],
               revisions: [1],
               tag: "contacts-v1",
             },
@@ -445,7 +451,7 @@ describe("reads and sync", () => {
     const result = await run(
       Effect.gen(function* () {
         const { tab, server } = yield* setup();
-        Fake.serverPut(server, "c-1", "Acme");
+        Fake.serverPut(server, "01932f5e-7b6a-7c3d-8e9f-000000000001", "Acme");
         yield* tab.session.sync(WS);
         const store = LocalEngineTesting.makeStore({
           ...tab.engine,
@@ -456,7 +462,11 @@ describe("reads and sync", () => {
           (limit) => store.list({ collection: "contacts", workspaceId: WS, query: { limit } }),
           { concurrency: 1 },
         );
-        const detail = yield* store.get({ collection: "contacts", workspaceId: WS, id: "c-1" });
+        const detail = yield* store.get({
+          collection: "contacts",
+          workspaceId: WS,
+          id: "01932f5e-7b6a-7c3d-8e9f-000000000001",
+        });
         return [...Arr.map(requests, (page) => page.source), detail.source, nameOf(detail.value)];
       }).pipe(Effect.timeout("2 seconds")),
     );
@@ -469,9 +479,9 @@ describe("reads and sync", () => {
         const { tab, server, origin, clock } = yield* setup();
         const other = yield* Fake.openTab(origin, server, clock);
         yield* other.session.activate(USER);
-        Fake.serverPut(server, "c-1", "Acme");
+        Fake.serverPut(server, "01932f5e-7b6a-7c3d-8e9f-000000000001", "Acme");
         yield* tab.session.sync(WS);
-        Fake.serverPut(server, "c-1", "Updated");
+        Fake.serverPut(server, "01932f5e-7b6a-7c3d-8e9f-000000000001", "Updated");
         yield* other.session.sync(WS);
         const request = { collection: "contacts", workspaceId: WS, query: { limit: 100 } } as const;
         const waiting = yield* Stream.runHead(tab.store.changes).pipe(
@@ -490,11 +500,11 @@ describe("reads and sync", () => {
     const deleted = await run(
       Effect.gen(function* () {
         const { tab, server } = yield* setup();
-        Fake.serverPut(server, "c-1", "Delete");
-        Fake.serverPut(server, "c-2", "Update");
+        Fake.serverPut(server, "01932f5e-7b6a-7c3d-8e9f-000000000001", "Delete");
+        Fake.serverPut(server, "01932f5e-7b6a-7c3d-8e9f-000000000002", "Update");
         yield* tab.session.sync(WS);
-        Fake.serverDelete(server, "c-1");
-        Fake.serverPut(server, "c-2", "Updated");
+        Fake.serverDelete(server, "01932f5e-7b6a-7c3d-8e9f-000000000001");
+        Fake.serverPut(server, "01932f5e-7b6a-7c3d-8e9f-000000000002", "Updated");
         const session = LocalEngineTesting.makeSession({
           ...tab.engine,
           remote: { ...tab.engine.remote, get: () => Effect.never },
@@ -505,7 +515,7 @@ describe("reads and sync", () => {
         yield* Effect.forkChild(session.sync(WS));
         yield* Fiber.join(changed);
         const storage = yield* tab.engine.persistence.open(scope);
-        return yield* storage.readRecord("contacts", "c-1");
+        return yield* storage.readRecord("contacts", "01932f5e-7b6a-7c3d-8e9f-000000000001");
       }).pipe(Effect.timeout("3 seconds")),
     );
     expect(deleted).toEqual(Option.none());
@@ -515,7 +525,13 @@ describe("reads and sync", () => {
     const result = await run(
       Effect.gen(function* () {
         const { tab, server, origin } = yield* setup();
-        for (let i = 0; i < 51; i++) Fake.serverPut(server, `c-${i}`, "Acme");
+        for (let i = 0; i < 51; i++) {
+          Fake.serverPut(
+            server,
+            `01932f5e-7b6a-7c3d-8e9f-${Str.padStart(12, "0")(String(i))}`,
+            "Acme",
+          );
+        }
         yield* tab.session.sync(WS);
         const storage = yield* tab.engine.persistence.open(scope);
         const rows = Arr.take([...server.contacts.values()], 50);
@@ -542,7 +558,7 @@ describe("reads and sync", () => {
           tab.store.get({
             collection: "contacts",
             workspaceId: WS,
-            id: "c-1",
+            id: "01932f5e-7b6a-7c3d-8e9f-000000000001",
             policy: "serverOnly",
           }),
         );
@@ -563,14 +579,16 @@ describe("reads and sync", () => {
         const { tab, server, origin } = yield* setup();
         yield* goOffline(origin, server);
         yield* tab.session.sync(WS);
-        Fake.serverPut(server, "c-1", "Missed");
+        Fake.serverPut(server, "01932f5e-7b6a-7c3d-8e9f-000000000001", "Missed");
         yield* goOnline(origin, server);
         yield* LocalEngineTesting.tick(tab.engine);
         const storage = yield* tab.engine.persistence.open(scope);
         return yield* storage.readList("contacts", CachePlanner.listKey({ limit: 100 }));
       }),
     );
-    expect(Option.map(result, (list) => list.ids)).toEqual(Option.some(["c-1"]));
+    expect(Option.map(result, (list) => list.ids)).toEqual(
+      Option.some(["01932f5e-7b6a-7c3d-8e9f-000000000001"]),
+    );
   });
 
   test("session expiry on a shorter bootstrap page also wipes the workspace", async () => {
@@ -601,7 +619,7 @@ describe("reads and sync", () => {
     const result = await run(
       Effect.gen(function* () {
         const { tab, server } = yield* setup();
-        Fake.serverPut(server, "c-1", "Acme");
+        Fake.serverPut(server, "01932f5e-7b6a-7c3d-8e9f-000000000001", "Acme");
         const interrupted = LocalEngineTesting.makeSession({
           ...tab.engine,
           remote: { ...tab.engine.remote, list: () => Effect.fail(UiError.offline) },
@@ -623,7 +641,7 @@ describe("reads and sync", () => {
     const result = await run(
       Effect.gen(function* () {
         const { tab, server } = yield* setup();
-        Fake.serverPut(server, "c-1", "Acme");
+        Fake.serverPut(server, "01932f5e-7b6a-7c3d-8e9f-000000000001", "Acme");
         yield* tab.session.sync(WS);
         const denied = LocalEngineTesting.makeSession({
           ...tab.engine,
@@ -635,9 +653,12 @@ describe("reads and sync", () => {
         yield* denied.sync(WS);
         const storage = yield* tab.engine.persistence.open(scope);
         yield* storage.commitCache(
-          CachePlanner.readAt(CachePlanner.planRecord("contacts", "c-1", 1, {}, 0), "1"),
+          CachePlanner.readAt(
+            CachePlanner.planRecord("contacts", "01932f5e-7b6a-7c3d-8e9f-000000000001", 1, {}, 0),
+            "1",
+          ),
         );
-        const after = yield* storage.readRecord("contacts", "c-1");
+        const after = yield* storage.readRecord("contacts", "01932f5e-7b6a-7c3d-8e9f-000000000001");
         const page = yield* storage.readList("contacts", CachePlanner.listKey({ limit: 100 }));
         return [Option.isNone(after), Option.isNone(page)];
       }),
@@ -649,22 +670,26 @@ describe("reads and sync", () => {
     const result = await run(
       Effect.gen(function* () {
         const { tab, server, origin } = yield* setup();
-        Fake.serverPut(server, "c-1", "Acme");
+        Fake.serverPut(server, "01932f5e-7b6a-7c3d-8e9f-000000000001", "Acme");
         yield* tab.session.sync(WS);
-        Fake.serverDelete(server, "c-1");
+        Fake.serverDelete(server, "01932f5e-7b6a-7c3d-8e9f-000000000001");
         yield* tab.session.sync(WS);
         const storage = yield* tab.engine.persistence.open(scope);
         const late = CachePlanner.planRecord(
           "contacts",
-          "c-1",
+          "01932f5e-7b6a-7c3d-8e9f-000000000001",
           1,
-          Fake.contactBody("c-1", 1, "Acme"),
+          Fake.contactBody("01932f5e-7b6a-7c3d-8e9f-000000000001", 1, "Acme"),
           0,
         );
         yield* storage.commitCache(CachePlanner.readAt(late, "1"));
         yield* goOffline(origin, server);
         return yield* Effect.result(
-          tab.store.get({ collection: "contacts", workspaceId: WS, id: "c-1" }),
+          tab.store.get({
+            collection: "contacts",
+            workspaceId: WS,
+            id: "01932f5e-7b6a-7c3d-8e9f-000000000001",
+          }),
         );
       }),
     );
@@ -675,19 +700,19 @@ describe("reads and sync", () => {
     const result = await run(
       Effect.gen(function* () {
         const { tab, server, origin } = yield* setup();
-        Fake.serverPut(server, "c-1", "Acme");
+        Fake.serverPut(server, "01932f5e-7b6a-7c3d-8e9f-000000000001", "Acme");
         yield* tab.session.sync(WS);
         const online = yield* tab.store.get({
           collection: "contacts",
           workspaceId: WS,
-          id: "c-1",
+          id: "01932f5e-7b6a-7c3d-8e9f-000000000001",
           policy: "networkFirst",
         });
         yield* goOffline(origin, server);
         const offline = yield* tab.store.get({
           collection: "contacts",
           workspaceId: WS,
-          id: "c-1",
+          id: "01932f5e-7b6a-7c3d-8e9f-000000000001",
         });
         return { online: online.source, offline: offline.source, name: nameOf(offline.value) };
       }),
@@ -699,7 +724,7 @@ describe("reads and sync", () => {
     const sources = await run(
       Effect.gen(function* () {
         const { tab, server } = yield* setup();
-        Fake.serverPut(server, "c-1", "Acme");
+        Fake.serverPut(server, "01932f5e-7b6a-7c3d-8e9f-000000000001", "Acme");
         // a read anchored to a checkpoint stores its list (an unanchored one lands stale)
         yield* tab.session.sync(WS);
         const request = {
@@ -720,13 +745,21 @@ describe("reads and sync", () => {
     const result = await run(
       Effect.gen(function* () {
         const { tab, server, origin } = yield* setup();
-        Fake.serverPut(server, "c-1", "Acme");
+        Fake.serverPut(server, "01932f5e-7b6a-7c3d-8e9f-000000000001", "Acme");
         yield* tab.session.sync(WS);
-        yield* tab.store.get({ collection: "contacts", workspaceId: WS, id: "c-1" });
-        Fake.serverPut(server, "c-1", "Renamed");
+        yield* tab.store.get({
+          collection: "contacts",
+          workspaceId: WS,
+          id: "01932f5e-7b6a-7c3d-8e9f-000000000001",
+        });
+        Fake.serverPut(server, "01932f5e-7b6a-7c3d-8e9f-000000000001", "Renamed");
         yield* tab.session.sync(WS);
         yield* goOffline(origin, server);
-        const cached = yield* tab.store.get({ collection: "contacts", workspaceId: WS, id: "c-1" });
+        const cached = yield* tab.store.get({
+          collection: "contacts",
+          workspaceId: WS,
+          id: "01932f5e-7b6a-7c3d-8e9f-000000000001",
+        });
         return nameOf(cached.value);
       }),
     );
@@ -737,9 +770,9 @@ describe("reads and sync", () => {
     const result = await run(
       Effect.gen(function* () {
         const { tab, server, origin } = yield* setup();
-        Fake.serverPut(server, "c-1", "Acme");
+        Fake.serverPut(server, "01932f5e-7b6a-7c3d-8e9f-000000000001", "Acme");
         yield* tab.session.sync(WS);
-        Fake.serverPut(server, "c-2", "Beta");
+        Fake.serverPut(server, "01932f5e-7b6a-7c3d-8e9f-000000000002", "Beta");
         server.forgottenBefore = server.feed.length + 1;
         yield* tab.session.sync(WS);
         const storage = yield* tab.engine.persistence.open(scope);
@@ -751,7 +784,11 @@ describe("reads and sync", () => {
           workspaceId: WS,
           query: { limit: 100 },
         });
-        const record = yield* tab.store.get({ collection: "contacts", workspaceId: WS, id: "c-2" });
+        const record = yield* tab.store.get({
+          collection: "contacts",
+          workspaceId: WS,
+          id: "01932f5e-7b6a-7c3d-8e9f-000000000002",
+        });
         return {
           cursor: Option.map(checkpoint, (c) => c.cursor),
           names: Arr.map(list.value.items, (item) => nameOf(item)),
@@ -786,8 +823,12 @@ describe("session", () => {
     const result = await run(
       Effect.gen(function* () {
         const { tab, server, origin } = yield* setup();
-        Fake.serverPut(server, "c-1", "Acme");
-        yield* tab.store.get({ collection: "contacts", workspaceId: WS, id: "c-1" });
+        Fake.serverPut(server, "01932f5e-7b6a-7c3d-8e9f-000000000001", "Acme");
+        yield* tab.store.get({
+          collection: "contacts",
+          workspaceId: WS,
+          id: "01932f5e-7b6a-7c3d-8e9f-000000000001",
+        });
         yield* goOffline(origin, server);
         yield* tab.store.write("contacts.create", create("Queued"));
         yield* tab.session.onSessionLost;
@@ -796,7 +837,7 @@ describe("session", () => {
         yield* LocalEngineTesting.drainAll(tab.engine);
         const storage = yield* tab.engine.persistence.open(scope);
         return {
-          record: yield* storage.readRecord("contacts", "c-1"),
+          record: yield* storage.readRecord("contacts", "01932f5e-7b6a-7c3d-8e9f-000000000001"),
           outbox: (yield* storage.readOutbox).length,
           sent: server.sent.length,
           paused: yield* Ref.get(tab.engine.paused),
@@ -852,13 +893,24 @@ describe("session", () => {
     const result = await run(
       Effect.gen(function* () {
         const { tab, server } = yield* setup();
-        Fake.serverPut(server, "c-1", "Acme");
-        yield* tab.store.get({ collection: "contacts", workspaceId: WS, id: "c-1" });
+        Fake.serverPut(server, "01932f5e-7b6a-7c3d-8e9f-000000000001", "Acme");
+        yield* tab.store.get({
+          collection: "contacts",
+          workspaceId: WS,
+          id: "01932f5e-7b6a-7c3d-8e9f-000000000001",
+        });
         server.next.push({ _tag: "Http", status: 401, code: null, lostWorkspace: false });
         const written = yield* tab.store.write("contacts.create", create("Beta"));
-        yield* tab.store.get({ collection: "contacts", workspaceId: WS, id: "c-1" });
+        yield* tab.store.get({
+          collection: "contacts",
+          workspaceId: WS,
+          id: "01932f5e-7b6a-7c3d-8e9f-000000000001",
+        });
         const storage = yield* tab.engine.persistence.open(scope);
-        const record = yield* storage.readRecord("contacts", "c-1");
+        const record = yield* storage.readRecord(
+          "contacts",
+          "01932f5e-7b6a-7c3d-8e9f-000000000001",
+        );
         return {
           written: written._tag,
           record: Option.isSome(record),
@@ -874,7 +926,7 @@ describe("session", () => {
     const result = await run(
       Effect.gen(function* () {
         const { tab, server, origin } = yield* setup();
-        Fake.serverPut(server, "c-1", "Acme");
+        Fake.serverPut(server, "01932f5e-7b6a-7c3d-8e9f-000000000001", "Acme");
         yield* tab.session.sync(WS);
         yield* tab.session.sync(WS2);
         yield* goOffline(origin, server);

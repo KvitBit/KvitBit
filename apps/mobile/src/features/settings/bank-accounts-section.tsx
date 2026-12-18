@@ -2,6 +2,7 @@ import {
   type BankAccountId,
   BankAccountInput,
   type BankMailFeedView,
+  CurrencyCode,
   type WorkspaceId,
   type WorkspaceSlug,
 } from "@kvitbit/domain/contract";
@@ -405,7 +406,7 @@ function bankAccountInput(draft: BankAccountDraft): BankAccountInput {
     name: Str.trim(draft.name) || null,
     iban: Str.toUpperCase(Str.replace(/\s+/g, "")(draft.iban)),
     bic: Str.toUpperCase(Str.trim(draft.bic)) || null,
-    currency: Str.toUpperCase(Str.trim(draft.currency)),
+    currency: CurrencyCode.make(Str.toUpperCase(Str.trim(draft.currency))),
     isDefault: draft.isDefault,
   });
 }

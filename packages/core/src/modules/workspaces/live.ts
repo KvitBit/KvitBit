@@ -93,13 +93,13 @@ import {
   DEFAULT_BRANDING,
   DEFAULT_REMINDERS,
   type InvitationRow,
-  type IssuingEntity,
+  IssuingEntity,
   IssuingEntityPatchFields,
   NewWorkspaceFields,
   type SeriesByKind,
   type SettingsPatchFields as SettingsPatch,
   SettingsPatchFields,
-  type WorkspaceRow,
+  WorkspaceRow,
   type WorkspaceViewFields,
 } from "./model";
 import {
@@ -175,13 +175,21 @@ const InvitePayload = Schema.Struct({ email: Schema.String, role: RoleSchema });
 
 type AuditChange = AuditEntry["changes"][number];
 const encodeJson = Schema.encodeOption(Schema.fromJsonString(Schema.Unknown));
-const jsonString = (value: AuditChange["before"]) => Option.getOrUndefined(encodeJson(value));
+const jsonString = (value: Schema.Json | undefined) =>
+  value === undefined ? undefined : Option.getOrUndefined(encodeJson(value));
+const encodeWorkspaceRowJson = Schema.encodeOption(Schema.toCodecJson(WorkspaceRow));
+const encodeIssuingEntityJson = Schema.encodeOption(Schema.toCodecJson(IssuingEntity));
+const isJsonRecord = Schema.is(Schema.Record(Schema.String, Schema.Json));
+const workspaceJsonObject = (row: WorkspaceRow): Readonly<Record<string, Schema.Json>> =>
+  Option.getOrThrow(encodeWorkspaceRowJson(row).pipe(Option.filter(isJsonRecord)));
+const issuingEntityJsonObject = (entity: IssuingEntity): Readonly<Record<string, Schema.Json>> =>
+  Option.getOrThrow(encodeIssuingEntityJson(entity).pipe(Option.filter(isJsonRecord)));
 
 /** Changed top-level fields of two records, as audit changes under `prefix`. */
 const diff = (
   prefix: string,
-  before: Readonly<Record<string, AuditChange["before"]>>,
-  after: Readonly<Record<string, AuditChange["before"]>>,
+  before: Readonly<Record<string, Schema.Json>>,
+  after: Readonly<Record<string, Schema.Json>>,
 ): Array<AuditChange> => {
   const keys = new Set([...EffectRecord.keys(before), ...EffectRecord.keys(after)]);
   const out: Array<AuditChange> = [];
@@ -1119,7 +1127,11 @@ const applyIssuingEntityPatch = Effect.fnUntraced(function* (
     yield* services.series.ensureDefaults(workspaceId, ["payment_tax_document"]);
   }
   yield* audit(caller, workspaceId, "workspace.issuingEntity.update", next.revision, [
-    ...diff("issuingEntity.", row.issuingEntity, issuingEntity),
+    ...diff(
+      "issuingEntity.",
+      issuingEntityJsonObject(row.issuingEntity),
+      issuingEntityJsonObject(issuingEntity),
+    ),
     ...(taxRegimes === row.taxRegimes
       ? []
       : [{ path: "taxRegimes", before: row.taxRegimes, after: taxRegimes }]),
@@ -1293,8 +1305,8 @@ const auditSettings = (
   promote: ReadonlyArray<SeriesView>,
 ) => {
   const workspaceId = row.id;
-  const { revision: _a, ...beforeFields } = row;
-  const { revision: _b, ...afterFields } = saved;
+  const { revision: _a, ...beforeFields } = workspaceJsonObject(row);
+  const { revision: _b, ...afterFields } = workspaceJsonObject(saved);
   return audit(caller, workspaceId, "workspace.settings.update", saved.revision, [
     ...diff("", beforeFields, afterFields),
     ...EffectArray.map(promote, (s) => ({

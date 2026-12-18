@@ -40,7 +40,22 @@ const parseJson = (source: string): unknown => Effect.runSync(decodeJson(source)
 
 const ws = WorkspaceId.make("01932f5e-7b6a-7c3d-8e9f-0a1b2c3d4e5f");
 const contactId = ContactId.make("01932f5e-7b6a-7c3d-8e9f-0a1b2c3d4e60");
-const contact = { id: "c1", name: "Acme s.r.o.", defaults: {}, revision: 3 };
+const contact = {
+  id: contactId,
+  name: "Acme s.r.o.",
+  roles: ["customer"],
+  ico: null,
+  dic: null,
+  legalForm: null,
+  address: { street: null, city: null, postalCode: null, country: "CZ" },
+  billingEmails: [],
+  phone: null,
+  note: null,
+  archived: false,
+  registryFetchedAt: null,
+  defaults: {},
+  revision: 3,
+};
 const base = "https://app.kvitbit.test";
 
 const cookieConfig: KvitbitApiConfig = {

@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
   Conflict,
-  ContactId,
   Contacts,
   DocumentId,
   Documents,
@@ -12,7 +11,6 @@ import {
   NotFound,
   Reports,
   ScheduleId,
-  TemplateId,
   Templates,
   Unavailable,
   UserId,
@@ -75,7 +73,7 @@ const setupWorkspaceAndContact = () =>
       c.save(ownerCaller, { name: "Buyer s.r.o.", billingEmails: ["billing@buyer.cz"] }),
     );
 
-    const contactId = yield* Schema.decodeUnknownEffect(ContactId)(contact["id"]);
+    const contactId = contact.id;
     return {
       workspaceId,
       ownerCaller,
@@ -105,7 +103,7 @@ const scheduleInvoice = Effect.gen(function* () {
   const { workspaceId, ownerCaller, contactId } = yield* setupWorkspaceAndContact();
   const templates = yield* Templates;
   const saved = yield* templates.save(ownerCaller, templateInput({ contact: contactId }));
-  const templateId = yield* Schema.decodeUnknownEffect(TemplateId)(saved["id"]);
+  const templateId = saved.id;
   const scheduled = yield* templates.schedule(
     ownerCaller,
     templateId,

@@ -3,10 +3,14 @@ import type { AccountPreferences, WorkspaceLookups } from "@kvitbit/api-contract
 import {
   BankAccountId,
   ContactId,
+  IsoDate,
   NumberingSeriesId,
+  ScheduleId,
+  TemplateId,
   TemplateView,
 } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
+import * as BigDecimal from "effect/BigDecimal";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -40,7 +44,25 @@ const preferences = (revision: number): AccountPreferences => ({
   },
 });
 const denied = { _tag: "Denied" } as const;
-const template = TemplateView.make({ id: WS2, name: "Saved", revision: 1, schedule: null });
+const template = TemplateView.make({
+  id: TemplateId.make(WS2),
+  name: "Saved",
+  revision: 1,
+  archived: false,
+  input: {
+    name: "Saved",
+    kind: "invoice",
+    contact: ContactId.make(WS2),
+    lines: [
+      {
+        description: "Work",
+        quantity: BigDecimal.fromBigInt(1n),
+        unitPrice: BigDecimal.fromBigInt(100n),
+      },
+    ],
+  },
+  schedule: null,
+});
 const request = { kind: "templates", workspaceId: WS } as const;
 const fixture = Effect.gen(function* () {
   const { tab, server, origin, clock } = yield* setup();
@@ -612,7 +634,19 @@ test("offline template edits survive restart, overlay only the local lookup and 
           _tag: "Ok",
           id: WS2,
           revision,
-          body: { name, revision, id: WS2, schedule: null },
+          body: {
+            id: WS2,
+            name,
+            revision,
+            archived: false,
+            input: {
+              name,
+              kind: "invoice",
+              contact: WS2,
+              lines: [{ description: "Work", quantity: "1", unitPrice: "100" }],
+            },
+            schedule: null,
+          },
         });
       yield* LocalEngineTesting.drainAll(restarted.engine);
       expect(Arr.map(Arr.takeRight(server.sent, 2), (i) => i.expectedRevision)).toEqual([1, 2]);
@@ -720,7 +754,23 @@ test("a rejected template update fetches the latest server record", () =>
         revision: 2,
         canRetry: true,
       });
-      const attached = [{ ...template, schedule: { pausedReason: null } }];
+      const attached = [
+        {
+          ...template,
+          schedule: {
+            id: ScheduleId.make(WS2),
+            every: { months: 1 },
+            startOn: IsoDate.make("2026-12-01"),
+            endOn: null,
+            issueAs: "invoice" as const,
+            autoSend: false,
+            nextOccurrence: IsoDate.make("2026-12-01"),
+            paused: false,
+            pausedReason: null,
+            pausedError: null,
+          },
+        },
+      ];
       expect(TemplateConflicts.compare(stale, attached)?.canRetry).toBe(false);
       const removal = { ...stale, kind: "templates.removeSchedule" } as const;
       expect(TemplateConflicts.compare(removal, attached)).toMatchObject({

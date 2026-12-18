@@ -160,8 +160,8 @@ describe("price list model", () => {
         name: "Senior Consulting",
         description: null,
         unit: "h",
-        unitPrice: "2500.50",
-        currency: "CZK",
+        unitPrice: BigDecimal.fromStringUnsafe("2500.50"),
+        currency: CurrencyCode.make("CZK"),
         vat: "standard",
       }),
     );

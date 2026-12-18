@@ -8,6 +8,7 @@ import {
   CurrencyCode,
   Expenses,
   Invalid,
+  IsoDate,
   MoneyMath,
   WorkspaceId,
 } from "@kvitbit/domain/contract";
@@ -214,7 +215,11 @@ describe("list", () => {
     const exit = await scenario(
       Effect.gen(function* () {
         const testCaller = yield* TestCaller;
-        yield* record({ ...czkInput, currency: "EUR", taxableSupplyOn: "2026-11-22" });
+        yield* record({
+          ...czkInput,
+          currency: CurrencyCode.make("EUR"),
+          taxableSupplyOn: IsoDate.make("2026-11-22"),
+        });
         const s = yield* Expenses;
         const page = yield* s.list(testCaller, {});
         const forged = yield* Effect.exit(s.list(testCaller, { cursor: btoa('["all",""]') }));
@@ -300,7 +305,11 @@ describe("edit and the supplier upsert", () => {
           s.edit(
             testCaller,
             id,
-            { currency: "EUR", taxableSupplyOn: "2026-11-22", supplier: { ico: "11111111" } },
+            {
+              currency: CurrencyCode.make("EUR"),
+              taxableSupplyOn: IsoDate.make("2026-11-22"),
+              supplier: { ico: "11111111" },
+            },
             2,
           ),
         );

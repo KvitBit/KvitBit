@@ -1,8 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { ContactsModule } from "@kvitbit/core";
+import type { ContactsModule } from "@kvitbit/core";
 import { Conflict, Contacts, type MemberCaller } from "@kvitbit/domain/contract";
 import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
 import { fakeAddressBooks } from "./addressBooks-fake";
 import { as, type Harness, json, makeHarness, type TestUser } from "./harness";
 
@@ -70,10 +69,7 @@ beforeEach(async () => {
   member = await h.createWorkspace(owner);
   base = `/api/v1/workspaces/${member.workspaceId}`;
   contact = await h.run(
-    Effect.gen(function* () {
-      const saved = yield* (yield* Contacts).save(member, { name: "Odběratel a.s." });
-      return yield* Schema.decodeUnknownEffect(ContactsModule.ContactViewSchema)(saved);
-    }),
+    Effect.flatMap(Contacts, (c) => c.save(member, { name: "Odběratel a.s." })),
   );
 });
 afterEach(async () => {

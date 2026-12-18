@@ -1,4 +1,9 @@
-import { IssuingEntityPatch, type TaxRegime, type WorkspaceView } from "@kvitbit/domain/contract";
+import {
+  IsoDate,
+  IssuingEntityPatch,
+  type TaxRegime,
+  type WorkspaceView,
+} from "@kvitbit/domain/contract";
 import { ifMatchHeaders, inWorkspace, type Remote, type UiError } from "@kvitbit/ui-port/api";
 import type { LocalStoreShape } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
@@ -238,7 +243,7 @@ function useTaxRegimeSettings() {
         const publishError = whileCurrent(isCurrent)(setErrorState);
         publishError(noFormError);
         const payload = IssuingEntityPatch.make({
-          taxRegime: { regime, effectiveFrom },
+          taxRegime: { regime, effectiveFrom: IsoDate.make(effectiveFrom) },
         });
         const result = yield* Effect.promise(() =>
           api.run((client) =>

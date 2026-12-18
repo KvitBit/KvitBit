@@ -78,7 +78,7 @@ const run = <A, E>(
 
 const owner = member("owner");
 const view = (value: ContactView) =>
-  Schema.decodeUnknownOption(ContactViewSchema)(value).pipe(Option.getOrThrow);
+  Schema.decodeOption(ContactViewSchema)(value).pipe(Option.getOrThrow);
 const VAT_KEY = /vat/i;
 type SaveInput = Parameters<Contacts["Service"]["save"]>[1];
 
@@ -555,7 +555,10 @@ describe("Contacts.fromIco", () => {
       registryFetchedAt: DateTime.makeUnsafe(TEST_NOW).pipe(DateTime.formatIso),
       revision: 1,
     });
-    expect(EffectArray.some(EffectRecord.keys(rawContact), (k) => VAT_KEY.test(k))).toBe(false);
+    const { remote: _remote, ...rawContactFields } = rawContact;
+    expect(EffectArray.some(EffectRecord.keys(rawContactFields), (k) => VAT_KEY.test(k))).toBe(
+      false,
+    );
     expect(EffectArray.map(entries, (e) => e.action)).toEqual(["contact.save"]);
   });
 

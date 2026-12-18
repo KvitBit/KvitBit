@@ -1,13 +1,18 @@
 import { describe, expect, expectTypeOf, test } from "bun:test";
 import {
+  ContactId,
+  CurrencyCode,
   LOCALES,
   type Locale,
+  TemplateId,
   type TemplateView,
+  WorkspaceId,
   WorkspaceSlug,
   WorkspaceView,
 } from "@kvitbit/domain/contract";
 import { translator, LOCALES as UI_LOCALES } from "@kvitbit/ui-port/i18n";
 import * as Arr from "effect/Array";
+import * as BigDecimal from "effect/BigDecimal";
 import { parseWorkspaceDefaults } from "../features/documents/codecs";
 import { decodeTemplate } from "../features/templates/model";
 import { type LocalCopy, makeI18n } from "./i18n-context";
@@ -24,10 +29,28 @@ const sample: LocalCopy = {
   vi: "Lưu",
 };
 
-const workspaceWithLanguage = (language: string | number) =>
+const workspaceWithLanguage = (language: Locale) =>
   WorkspaceView.make({
+    id: WorkspaceId.make("019a0000-0000-7000-8000-000000000000"),
     slug: WorkspaceSlug.make("acme-sro"),
+    name: "Acme s.r.o.",
+    closed: false,
     revision: 1,
+    issuingEntity: {
+      name: "Acme s.r.o.",
+      ico: null,
+      dic: null,
+      address: { street: "Ulice 1", city: "Praha", postalCode: "11000", country: "CZ" },
+      legalForm: null,
+      registerEntry: null,
+      email: "info@acme.cz",
+      phone: null,
+      web: null,
+    },
+    taxRegime: "vat_payer",
+    taxRegimeHistory: [],
+    reminderPolicy: { enabled: false, proformas: false, offsetsDays: [] },
+    bankAccounts: [],
     branding: {
       pdfTemplate: "classic",
       accentColor: "#1F5FAF",
@@ -36,17 +59,35 @@ const workspaceWithLanguage = (language: string | number) =>
       logo: null,
       stamp: null,
     },
-    defaults: { currency: "CZK", language },
+    defaults: {
+      currency: CurrencyCode.make("CZK"),
+      language,
+      dueDays: 14,
+      paymentMethod: "bank_transfer",
+      defaultNote: null,
+      paymentRounding: "none",
+      paymentTaxDocumentAutoSend: false,
+      preferredSeriesByKind: {},
+    },
   });
 
-const templateWithLanguage = (language: string | undefined): TemplateView => ({
-  id: "019a0000-0000-7000-8000-000000000001",
-  name: "Hosting",
-  revision: 1,
-  archived: false,
-  schedule: null,
-  input: { name: "Hosting", kind: "invoice", currency: "CZK", language, lines: [] },
-});
+const templateWithLanguage = (language: Locale | undefined): TemplateView => {
+  const baseInput = {
+    name: "Hosting",
+    kind: "invoice" as const,
+    contact: ContactId.make("019a0000-0000-7000-8000-000000000002"),
+    currency: CurrencyCode.make("CZK"),
+    lines: [{ description: "Hosting", unitPrice: BigDecimal.fromStringUnsafe("100") }],
+  } as const;
+  return {
+    id: TemplateId.make("019a0000-0000-7000-8000-000000000001"),
+    name: "Hosting",
+    revision: 1,
+    archived: false,
+    schedule: null,
+    input: language === undefined ? baseInput : { ...baseInput, language },
+  };
+};
 
 describe("mobile locales", () => {
   test("pickers, contact languages and the shared Locale list agree", () => {
@@ -90,22 +131,19 @@ describe("mobile locales", () => {
     expect(saves).toEqual([sample.cs, sample.en, sample.pl, sample.sk, sample.uk, sample.vi]);
   });
 
-  test("document defaults keep every Locale and fall back to cs for unknown values", () => {
+  test("document defaults keep every Locale and fall back to cs when workspace is missing", () => {
     for (const locale of LOCALES) {
       expect(parseWorkspaceDefaults(workspaceWithLanguage(locale), "vat_payer").language).toBe(
         locale,
       );
     }
-    expect(parseWorkspaceDefaults(workspaceWithLanguage("de"), "vat_payer").language).toBe("cs");
-    expect(parseWorkspaceDefaults(workspaceWithLanguage(7), "vat_payer").language).toBe("cs");
     expect(parseWorkspaceDefaults(null, "vat_payer").language).toBe("cs");
   });
 
-  test("templates keep every Locale and clear unknown languages", () => {
+  test("templates keep every Locale and return null when language is omitted", () => {
     for (const locale of LOCALES) {
       expect(decodeTemplate(templateWithLanguage(locale))?.language).toBe(locale);
     }
-    expect(decodeTemplate(templateWithLanguage("de"))?.language).toBeNull();
     expect(decodeTemplate(templateWithLanguage(undefined))?.language).toBeNull();
   });
 });

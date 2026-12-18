@@ -43,6 +43,7 @@ import {
   UserDirectoryFake,
 } from "@kvitbit/core/testing";
 import {
+  BankAccountId,
   BankAccountInput,
   Caller,
   ContactId,
@@ -218,7 +219,7 @@ const sampleDocumentView = (overrides: Partial<DocumentView> = {}): DocumentView
   revision: 1,
   taxDocument: true,
   contact: ContactSnapshot.make({
-    contactId: "01950000-0000-7000-8000-000000000002",
+    contactId: ContactId.make("01950000-0000-7000-8000-000000000002"),
     name: "Odběratel a.s.",
     ico: "87654321",
     dic: "CZ87654321",
@@ -238,7 +239,7 @@ const sampleDocumentView = (overrides: Partial<DocumentView> = {}): DocumentView
     web: null,
     regime: "vat_payer",
     bankAccount: {
-      id: "01950000-0000-7000-8000-000000000004",
+      id: BankAccountId.make("01950000-0000-7000-8000-000000000004"),
       name: "Hlavní",
       accountNumber: "123456789/0100",
       iban: "CZ6508000000192000145399",
@@ -308,18 +309,7 @@ describe("Phase 3A Round 1 fixes 6–8: PDF, branding, and document/share read p
         });
         const memberCaller = yield* workspaces.create(accountCaller, {
           name: "Ateliér Kalný s.r.o.",
-          issuingEntity: {
-            name: "Ateliér Kalný s.r.o.",
-            ico: "12345678",
-            dic: "CZ12345678",
-            address: {
-              street: "Křižíkova 185/35",
-              city: "Praha 8",
-              postalCode: "186 00",
-              country: "CZ",
-            },
-          },
-          initialTaxRegime: "vat_payer",
+          taxRegime: "vat_payer",
         });
 
         // Add CZK bank account with IBAN, upload logo & stamp, set modern_minimal + accent + footer
@@ -328,7 +318,6 @@ describe("Phase 3A Round 1 fixes 6–8: PDF, branding, and document/share read p
           BankAccountInput.make({
             name: "Hlavní CZK",
             currency: CurrencyCode.make("CZK"),
-            accountNumber: "123456789/0100",
             iban: "CZ6508000000192000145399",
             bic: "GIBACZPX",
             isDefault: true,
@@ -516,7 +505,7 @@ describe("Phase 3A Round 1 fixes 6–8: PDF, branding, and document/share read p
       const owner = http.addUser("Petra");
       const member = await http.createWorkspace(owner, {
         name: "HTTP Studio s.r.o.",
-        initialTaxRegime: "vat_payer",
+        taxRegime: "vat_payer",
       });
       const authHeader = { authorization: `Bearer session:${owner.id}` };
 
@@ -528,7 +517,6 @@ describe("Phase 3A Round 1 fixes 6–8: PDF, branding, and document/share read p
             BankAccountInput.make({
               name: "CZK",
               currency: CurrencyCode.make("CZK"),
-              accountNumber: "123456789/0100",
               iban: "CZ6508000000192000145399",
               bic: "GIBACZPX",
               isDefault: true,
@@ -598,7 +586,7 @@ describe("Phase 3A Round 1 fixes 6–8: PDF, branding, and document/share read p
       const owner = mcp.addUser("Karel");
       const member = await mcp.createWorkspace(owner, {
         name: "MCP Studio s.r.o.",
-        initialTaxRegime: "vat_payer",
+        taxRegime: "vat_payer",
       });
       const grant = mcp.addGrant({
         user: owner,
@@ -619,7 +607,6 @@ describe("Phase 3A Round 1 fixes 6–8: PDF, branding, and document/share read p
             BankAccountInput.make({
               name: "CZK",
               currency: CurrencyCode.make("CZK"),
-              accountNumber: "123456789/0100",
               iban: "CZ6508000000192000145399",
               bic: "GIBACZPX",
               isDefault: true,
@@ -688,18 +675,7 @@ describe("Phase 3A Round 1 fixes 6–8: PDF, branding, and document/share read p
         });
         const memberCaller = yield* workspaces.create(accountCaller, {
           name: "Ateliér Kalný s.r.o.",
-          issuingEntity: {
-            name: "Ateliér Kalný s.r.o.",
-            ico: "12345678",
-            dic: "CZ12345678",
-            address: {
-              street: "Křižíkova 185/35",
-              city: "Praha 8",
-              postalCode: "186 00",
-              country: "CZ",
-            },
-          },
-          initialTaxRegime: "non_vat_payer",
+          taxRegime: "non_vat_payer",
         });
 
         yield* workspaces.saveBankAccount(
@@ -707,7 +683,6 @@ describe("Phase 3A Round 1 fixes 6–8: PDF, branding, and document/share read p
           BankAccountInput.make({
             name: "Hlavní CZK",
             currency: CurrencyCode.make("CZK"),
-            accountNumber: "123456789/0100",
             iban: "CZ6508000000192000145399",
             bic: "GIBACZPX",
             isDefault: true,
@@ -892,7 +867,7 @@ describe("Phase 3A Round 1 fixes 6–8: PDF, branding, and document/share read p
       const httpOwner = http.addUser("Hana");
       const httpMember = await http.createWorkspace(httpOwner, {
         name: "EUR Studio s.r.o.",
-        initialTaxRegime: "non_vat_payer",
+        taxRegime: "non_vat_payer",
       });
       const authHeader = { authorization: `Bearer session:${httpOwner.id}` };
 
@@ -964,7 +939,7 @@ describe("Phase 3A Round 1 fixes 6–8: PDF, branding, and document/share read p
       const mcpOwner = mcp.addUser("Marek");
       const mcpMember = await mcp.createWorkspace(mcpOwner, {
         name: "EUR Studio s.r.o.",
-        initialTaxRegime: "non_vat_payer",
+        taxRegime: "non_vat_payer",
       });
       const grant = mcp.addGrant({
         user: mcpOwner,
@@ -1115,13 +1090,7 @@ describe("Phase 3A Round 1 fixes 6–8: PDF, branding, and document/share read p
         });
         const memberCaller = yield* workspaces.create(accountCaller, {
           name: "SQL Studio s.r.o.",
-          issuingEntity: {
-            name: "SQL Studio s.r.o.",
-            ico: "12345678",
-            dic: "CZ12345678",
-            address: { street: "Ulice 1", city: "Praha", postalCode: "110 00", country: "CZ" },
-          },
-          initialTaxRegime: "non_vat_payer",
+          taxRegime: "non_vat_payer",
         });
 
         yield* workspaces.saveBankAccount(
@@ -1129,7 +1098,6 @@ describe("Phase 3A Round 1 fixes 6–8: PDF, branding, and document/share read p
           BankAccountInput.make({
             name: "CZK",
             currency: CurrencyCode.make("CZK"),
-            accountNumber: "123456789/0100",
             iban: "CZ6508000000192000145399",
             bic: "GIBACZPX",
             isDefault: true,
@@ -1545,7 +1513,7 @@ describe("Phase 3A Round 1 fixes 6–8: PDF, branding, and document/share read p
         const documents = yield* Documents;
         const memberCaller = yield* workspaces.create(
           Caller.account({ userId, email: "eva@example.cz", locale: "cs", channel: "web" }),
-          { name: "Spy Studio", initialTaxRegime: "non_vat_payer" },
+          { name: "Spy Studio", taxRegime: "non_vat_payer" },
         );
 
         yield* workspaces.saveBankAccount(
@@ -1845,12 +1813,6 @@ describe("Phase 3A Round 1 fixes 6–8: PDF, branding, and document/share read p
         });
         const owner = yield* workspaces.create(accountCaller, {
           name: "Ateliér Test s.r.o.",
-          issuingEntity: {
-            name: "Ateliér Test s.r.o.",
-            ico: "12345678",
-            dic: "CZ12345678",
-            address: { street: "Ulice 1", city: "Praha", postalCode: "110 00", country: "CZ" },
-          },
           taxRegime: "vat_payer",
         });
         const contact = yield* contacts.save(owner, {

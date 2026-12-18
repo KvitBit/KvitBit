@@ -11,6 +11,7 @@ import {
   BankAccountId,
   BankAccountInput,
   Conflict,
+  CurrencyCode,
   Forbidden,
   Invalid,
   IsoDate,
@@ -134,7 +135,9 @@ describe("W2: the baseline Tax Regime period is never replaced", () => {
         const s = yield* seed();
         const before = (yield* snapshots.get(s.workspaceId, IsoDate.make("2026-11-22"))).taxRegime;
         expect(before).toBe("non_vat_payer");
-        const change = { taxRegime: { regime: "vat_payer", effectiveFrom: "2026-11-23" } };
+        const change = {
+          taxRegime: { regime: "vat_payer" as const, effectiveFrom: IsoDate.make("2026-11-23") },
+        };
         const updateIssuingEntityResult = yield* as(s.owner)(
           ws.updateIssuingEntity(s.owner, IssuingEntityPatch.make(change), 1),
         );
@@ -148,7 +151,12 @@ describe("W2: the baseline Tax Regime period is never replaced", () => {
           "non_vat_payer",
         );
         // A second change on the same date replaces the non-first period only.
-        const back = { taxRegime: { regime: "non_vat_payer", effectiveFrom: "2026-11-23" } };
+        const back = {
+          taxRegime: {
+            regime: "non_vat_payer" as const,
+            effectiveFrom: IsoDate.make("2026-11-23"),
+          },
+        };
         const updateIssuingEntityResult2 = yield* as(s.owner)(
           ws.updateIssuingEntity(s.owner, IssuingEntityPatch.make(back), next.revision),
         );
@@ -165,10 +173,15 @@ describe("bank accounts", () => {
   const setup = Effect.gen(function* () {
     const ws = yield* W;
     const s = yield* seed();
-    const save = (input: (typeof BankAccountFields)["Encoded"]) =>
-      ws
-        .saveBankAccount(s.admin, BankAccountInput.make(input))
+    const save = (input: (typeof BankAccountFields)["Encoded"]) => {
+      const { id, expectedRevision, ...rest } = input;
+      const base = { ...rest, currency: CurrencyCode.make(input.currency) };
+      const withId = id === undefined ? base : { ...base, id: BankAccountId.make(id) };
+      const payload = expectedRevision === undefined ? withId : { ...withId, expectedRevision };
+      return ws
+        .saveBankAccount(s.admin, payload)
         .pipe(as(s.admin), Effect.flatMap(bankAccountView));
+    };
     const remove = (id: BankAccountId, replacement?: BankAccountId, expectedRevision = 1) =>
       as(s.admin)(ws.removeBankAccount(s.admin, id, replacement, expectedRevision));
     return { ws, s, save, remove };
@@ -219,7 +232,10 @@ describe("bank accounts", () => {
           ws.create(accountOf(OUTSIDER), { name: "Jiná s.r.o." }),
         );
         const saveBankAccountResult = yield* as(other)(
-          ws.saveBankAccount(other, BankAccountInput.make({ iban: IBAN_CZ, currency: "CZK" })),
+          ws.saveBankAccount(
+            other,
+            BankAccountInput.make({ iban: IBAN_CZ, currency: CurrencyCode.make("CZK") }),
+          ),
         );
         const foreign = yield* bankAccountView(saveBankAccountResult);
         const a = yield* save({ iban: IBAN_CZ, currency: "CZK" });
@@ -254,13 +270,13 @@ describe("bank accounts", () => {
           ws
             .saveBankAccount(
               s.admin,
-              BankAccountInput.make({
+              {
                 id: a.id,
                 expectedRevision,
                 iban: IBAN_CZ,
-                currency: "CZK",
+                currency: CurrencyCode.make("CZK"),
                 name,
-              }),
+              },
               k === undefined ? undefined : key(k),
             )
             .pipe(as(s.admin), Effect.flatMap(bankAccountView));
@@ -310,7 +326,7 @@ describe("W5/R1a: a closed Workspace returns no cached write result", () => {
         const bank = as(s.admin)(
           ws.saveBankAccount(
             s.admin,
-            BankAccountInput.make({ iban: IBAN_CZ, currency: "CZK" }),
+            BankAccountInput.make({ iban: IBAN_CZ, currency: CurrencyCode.make("CZK") }),
             key("b1"),
           ),
         );
@@ -669,7 +685,7 @@ describe("round 2: stale callers, closed precedence, safe counters, owned chunks
         const bank = as(s.admin)(
           ws.saveBankAccount(
             s.admin,
-            BankAccountInput.make({ iban: IBAN_CZ, currency: "CZK" }),
+            BankAccountInput.make({ iban: IBAN_CZ, currency: CurrencyCode.make("CZK") }),
             key("b1"),
           ),
         );
@@ -681,7 +697,10 @@ describe("round 2: stale callers, closed precedence, safe counters, owned chunks
         const failureResult = yield* failure(bank);
         expect(failureResult).toEqual(settings);
         const saveBankAccountFailure = yield* ws
-          .saveBankAccount(s.admin, BankAccountInput.make({ iban: IBAN_DE, currency: "EUR" }))
+          .saveBankAccount(
+            s.admin,
+            BankAccountInput.make({ iban: IBAN_DE, currency: CurrencyCode.make("EUR") }),
+          )
           .pipe(as(s.admin), failure);
         expect(saveBankAccountFailure).toEqual(settings);
         const configureSeriesFailure = yield* ws
@@ -689,7 +708,7 @@ describe("round 2: stale callers, closed precedence, safe counters, owned chunks
           .pipe(as(s.admin), failure);
         expect(configureSeriesFailure).toEqual(settings);
         const updateSettingsFailure = yield* ws
-          .updateSettings(s.admin, { dueDays: 30 }, revision)
+          .updateSettings(s.admin, { defaults: { dueDays: 30 } }, revision)
           .pipe(as(s.admin), failure);
         expect(updateSettingsFailure).toEqual(settings);
       }),
@@ -739,7 +758,10 @@ describe("round 2: stale callers, closed precedence, safe counters, owned chunks
           .pipe(as(s.admin), failure);
         expect(configureSeriesFailure).toEqual(forbidden("workspace.settings"));
         const saveBankAccountFailure = yield* ws
-          .saveBankAccount(s.admin, BankAccountInput.make({ iban: "nope", currency: "CZK" }))
+          .saveBankAccount(
+            s.admin,
+            BankAccountInput.make({ iban: "nope", currency: CurrencyCode.make("CZK") }),
+          )
           .pipe(as(s.admin), failure);
         expect(saveBankAccountFailure).toEqual(forbidden("workspace.settings"));
         const inviteFailure = yield* ws
@@ -852,10 +874,10 @@ describe("round 3: transfer needs the caller's own role; access before revision"
       Effect.gen(function* () {
         const ws = yield* W;
         const s = yield* seed();
-        const settings = { dueDays: 30 };
+        const settings = { defaults: { dueDays: 30 } };
         const entity = { name: "Acme a.s." };
         // An authorized caller with a stale revision still gets the C2 conflict.
-        yield* as(s.owner)(ws.updateSettings(s.owner, { dueDays: 21 }, 1));
+        yield* as(s.owner)(ws.updateSettings(s.owner, { defaults: { dueDays: 21 } }, 1));
         const updateSettingsFailure = yield* ws
           .updateSettings(s.admin, settings, 1)
           .pipe(as(s.admin), failure);

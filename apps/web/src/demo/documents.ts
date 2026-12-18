@@ -199,8 +199,8 @@ const ISSUER_SNAPSHOT = {
   email: "fakturace@novakdesign.example.cz",
   phone: "+420 602 111 222",
   web: "https://novakdesign.example.cz",
-  regime: "vat_payer",
-  bankAccount: bankAccounts[0],
+  regime: "vat_payer" as const,
+  bankAccount: bankAccounts[0] ?? null,
 };
 
 const toContactSnapshot = (c: DemoContact) => ({
@@ -210,7 +210,7 @@ const toContactSnapshot = (c: DemoContact) => ({
   dic: c.dic,
   legalForm: c.legalForm,
   address: c.address,
-  billingEmails: c.billingEmails,
+  billingEmails: [...c.billingEmails],
 });
 
 const documentFixtures: [DemoDocument, ...Array<DemoDocument>] = [
@@ -261,7 +261,10 @@ const documentFixtures: [DemoDocument, ...Array<DemoDocument>] = [
     },
     fx: null,
     statutoryNotes: [
-      { code: "register", text: "Spisová značka C 351029 vedená u Městského soudu v Praze." },
+      {
+        code: "commercial_register",
+        text: "Spisová značka C 351029 vedená u Městského soudu v Praze.",
+      },
     ],
     paymentQr: null,
     related: [],

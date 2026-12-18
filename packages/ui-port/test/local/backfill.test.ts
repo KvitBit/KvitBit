@@ -5,7 +5,7 @@ import * as Option from "effect/Option";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { CachePlanner, emptyCache, StorageQuota } from "../../src/local";
 import { LocalEngineTesting } from "../../src/testing";
-import { run, setup, USER, WS } from "./support";
+import { Fake, run, setup, USER, WS } from "./support";
 
 const scope = { _tag: "Workspace", userId: USER, workspaceId: WS } as const;
 
@@ -172,21 +172,12 @@ test("stale empty searches cannot hide an upsert before or after repair", async 
         query: { text: "Acme", role: undefined, cursor: undefined, limit: 25 },
       } as const;
       yield* tab.store.list({ ...request, policy: "networkFirst" });
-      server.contacts.set("c", {
+      const cid = "01932f5e-7b6a-7c3d-8e9f-000000000099";
+      server.contacts.set(cid, {
         revision: 1,
-        body: {
-          id: "c",
-          name: "Acme",
-          archived: false,
-          roles: ["customer"],
-          ico: null,
-          dic: null,
-          billingEmails: [],
-          revision: 1,
-          defaults: {},
-        },
+        body: Fake.contactBody(cid, 1, "Acme"),
       });
-      server.feed.push({ seq: 1, collection: "contacts", op: "upsert", id: "c", revision: 1 });
+      server.feed.push({ seq: 1, collection: "contacts", op: "upsert", id: cid, revision: 1 });
       yield* tab.session.sync(WS);
       server.up = false;
       const before = yield* Effect.result(tab.store.list(request));

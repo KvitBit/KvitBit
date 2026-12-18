@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { DocumentInput } from "@kvitbit/domain/contract";
 import {
-  ContactId,
   Contacts,
   Documents,
   Expenses,
@@ -17,7 +16,6 @@ import * as EffectArray from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
-import * as Schema from "effect/Schema";
 import { CoreLive, type CoreLiveRequires, type CoreRequirements } from "../../src/compose/CoreLive";
 import { AddressBookProbeJobsMemory } from "../../src/modules/addressBooks";
 import { AlertJobsMemory, NotificationTimersMemory } from "../../src/modules/notifications";
@@ -140,7 +138,7 @@ describe("TestCore", () => {
               c.save(owner, { name: "Acme s.r.o.", billingEmails: ["fakturace@acme.cz"] }),
             );
             const docs = yield* Documents;
-            const contactId = yield* Schema.decodeUnknownEffect(ContactId)(contact["id"]);
+            const contactId = contact.id;
             const input: DocumentInput = {
               kind: "invoice",
               contact: contactId,

@@ -8,7 +8,7 @@ test("native storage resumes a failed detail batch and opens older expenses and 
   const result = await defaultLayer.pipe(olderDetails, Effect.runPromise);
   expect(result).toEqual({
     offset: 50,
-    firstOnSecondPage: { id: "e-5-5", status: "complete" },
+    firstOnSecondPage: { id: "0193a000-0000-7000-8000-000005000005", status: "complete" },
     cursor: null,
     draft: "0193a000-0000-7000-8000-000000000108",
     source: "cache",

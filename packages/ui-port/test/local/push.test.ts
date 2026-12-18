@@ -80,15 +80,20 @@ test("a single leader catches up on takeover and followers poll only after healt
       expect(before).toBe(0);
       // Lose the nudge while the leader still holds the lock. The follower's periodic
       // pull must commit the missed row before any leadership change or reconnect.
-      Fake.serverPut(server, "c-1", "Missed");
+      Fake.serverPut(server, "01932f5e-7b6a-7c3d-8e9f-000000000001", "Missed");
       yield* clock.advance(45_000);
       yield* LocalEngineTesting.tick(b.engine);
       const after = yield* Ref.get(b.pulls);
       expect(after).toBe(1);
       const storage = yield* a.engine.persistence.open(scope);
-      const caughtUp = yield* storage.readRecord("contacts", "c-1");
-      expect(Option.getOrThrow(caughtUp).body).toEqual(Fake.contactBody("c-1", 1, "Missed"));
-      Fake.serverPut(server, "c-2", "During takeover");
+      const caughtUp = yield* storage.readRecord(
+        "contacts",
+        "01932f5e-7b6a-7c3d-8e9f-000000000001",
+      );
+      expect(Option.getOrThrow(caughtUp).body).toEqual(
+        Fake.contactBody("01932f5e-7b6a-7c3d-8e9f-000000000001", 1, "Missed"),
+      );
+      Fake.serverPut(server, "01932f5e-7b6a-7c3d-8e9f-000000000002", "During takeover");
       yield* Fiber.interrupt(leader);
       const next = yield* Queue.take(b.opened);
       expect(next).toBe("2");
@@ -120,7 +125,7 @@ test("a burst while pulling schedules one more pull, including a compacted curso
       yield* Queue.take(opened);
       yield* Queue.offer(events, { _tag: "Nudge" });
       yield* Deferred.await(waiting);
-      Fake.serverPut(server, "c-1", "Changed");
+      Fake.serverPut(server, "01932f5e-7b6a-7c3d-8e9f-000000000001", "Changed");
       server.forgottenBefore = 1;
       for (let i = 0; i < 20; i++) yield* Queue.offer(events, { _tag: "Nudge" });
       yield* Effect.yieldNow;
@@ -193,7 +198,7 @@ test("foreground and session boundaries release the lock and reconnect catches m
       yield* Queue.take(opened);
       yield* Queue.offer(foreground, false);
       yield* Queue.take(closed);
-      Fake.serverPut(server, "c-1", "Hidden");
+      Fake.serverPut(server, "01932f5e-7b6a-7c3d-8e9f-000000000001", "Hidden");
       yield* Queue.offer(foreground, true);
       const cursor = yield* Queue.take(opened);
       expect(cursor).toBe("1");
@@ -238,11 +243,11 @@ test("graceful reconnect and heartbeat timeout release the lock, then pull befor
       yield* Queue.take(opened);
       yield* Queue.offer(events, { _tag: "Reconnect" });
       yield* Queue.take(closed);
-      Fake.serverPut(server, "c-1", "Between streams");
+      Fake.serverPut(server, "01932f5e-7b6a-7c3d-8e9f-000000000001", "Between streams");
       yield* TestClock.adjust("2 seconds");
       const cursor = yield* Queue.take(opened);
       expect(cursor).toBe("1");
-      Fake.serverDelete(server, "c-1");
+      Fake.serverDelete(server, "01932f5e-7b6a-7c3d-8e9f-000000000001");
       yield* TestClock.adjust("48 seconds");
       yield* Queue.take(closed);
       const recovered = yield* Queue.take(opened);
@@ -406,7 +411,7 @@ for (const failure of ["wipe", "outbox"] as const) {
       Effect.gen(function* () {
         const { tab, origin, server, clock } = yield* setup();
         yield* Effect.yieldNow;
-        Fake.serverPut(server, "c-1", "Confidential");
+        Fake.serverPut(server, "01932f5e-7b6a-7c3d-8e9f-000000000001", "Confidential");
         yield* tab.session.sync(WS);
         yield* Ref.set(origin.online, false);
         const input = { workspaceId: WS, payload: { name: "Pending" } };
@@ -428,7 +433,11 @@ for (const failure of ["wipe", "outbox"] as const) {
         expect(Option.isSome(before)).toBe(failure === "wipe");
         expect(pending[0]?.state._tag).toBe("Queued");
         const read = yield* Effect.result(
-          second.store.get({ collection: "contacts", workspaceId: WS, id: "c-1" }),
+          second.store.get({
+            collection: "contacts",
+            workspaceId: WS,
+            id: "01932f5e-7b6a-7c3d-8e9f-000000000001",
+          }),
         );
         expect(read).toMatchObject({ _tag: "Failure", failure: { _tag: "Offline" } });
         yield* Ref.set(origin.online, false);
@@ -449,7 +458,7 @@ test("an unreadable AccessLost marker blocks cache and drain until another tab r
     Effect.gen(function* () {
       const { tab, origin, server, clock } = yield* setup();
       yield* Effect.yieldNow;
-      Fake.serverPut(server, "c-1", "Confidential");
+      Fake.serverPut(server, "01932f5e-7b6a-7c3d-8e9f-000000000001", "Confidential");
       yield* tab.session.sync(WS);
       yield* Ref.set(origin.online, false);
       yield* tab.store.write("contacts.create", { workspaceId: WS, payload: { name: "Pending" } });
@@ -474,7 +483,7 @@ test("an unreadable AccessLost marker blocks cache and drain until another tab r
         LocalEngineTesting.makeStore(unreadable).get({
           collection: "contacts",
           workspaceId: WS,
-          id: "c-1",
+          id: "01932f5e-7b6a-7c3d-8e9f-000000000001",
         }),
       );
       expect(read).toMatchObject({ _tag: "Failure", failure: { _tag: "Offline" } });
@@ -538,7 +547,7 @@ for (const method of ["get", "list"] as const) {
       Effect.gen(function* () {
         const { tab, origin, server } = yield* setup();
         yield* Effect.yieldNow;
-        Fake.serverPut(server, "c-1", "Confidential");
+        Fake.serverPut(server, "01932f5e-7b6a-7c3d-8e9f-000000000001", "Confidential");
         yield* tab.session.sync(WS);
         yield* Ref.set(origin.online, false);
         yield* tab.store.write("contacts.create", {
@@ -556,7 +565,11 @@ for (const method of ["get", "list"] as const) {
         const result =
           method === "get"
             ? yield* Effect.result(
-                store.get({ collection: "contacts", workspaceId: WS, id: "c-1" }),
+                store.get({
+                  collection: "contacts",
+                  workspaceId: WS,
+                  id: "01932f5e-7b6a-7c3d-8e9f-000000000001",
+                }),
               )
             : yield* Effect.result(
                 store.list({ collection: "contacts", workspaceId: WS, query: {} }),
@@ -578,7 +591,7 @@ test("an unreadable marker after a commit does not erase the checkpoint", () =>
     Effect.gen(function* () {
       const { tab, server } = yield* setup();
       yield* Effect.yieldNow;
-      Fake.serverPut(server, "c-1", "Existing");
+      Fake.serverPut(server, "01932f5e-7b6a-7c3d-8e9f-000000000001", "Existing");
       yield* tab.session.sync(WS);
       const storage = yield* tab.engine.persistence.open(scope);
       const before = yield* storage.readCheckpoint;
@@ -609,7 +622,7 @@ test("an unreadable marker after a commit does not erase the checkpoint", () =>
       yield* LocalEngineTesting.makeStore(engine).get({
         collection: "contacts",
         workspaceId: WS,
-        id: "c-1",
+        id: "01932f5e-7b6a-7c3d-8e9f-000000000001",
         policy: "networkFirst",
       });
       const written = yield* Ref.get(committed);
@@ -642,7 +655,9 @@ for (const replacement of ["same user", "peer account"] as const) {
           const pending = yield* Effect.forkChild(
             method === "list"
               ? store.list({ ...request, query: {} }).pipe(Effect.asVoid, Effect.exit)
-              : store.get({ ...request, id: "c-1" }).pipe(Effect.asVoid, Effect.exit),
+              : store
+                  .get({ ...request, id: "01932f5e-7b6a-7c3d-8e9f-000000000001" })
+                  .pipe(Effect.asVoid, Effect.exit),
           );
           yield* Deferred.await(started);
           const current = peer ? yield* Fake.openTab(origin, server, clock) : tab;
@@ -659,7 +674,7 @@ for (const replacement of ["same user", "peer account"] as const) {
             yield* tab.session.signOut("discardUnsynced");
             yield* tab.session.activate(USER);
           }
-          Fake.serverPut(server, "c-2", "Replacement");
+          Fake.serverPut(server, "01932f5e-7b6a-7c3d-8e9f-000000000002", "Replacement");
           yield* current.session.sync(WS);
           yield* Ref.set(origin.online, false);
           yield* current.store.write("contacts.create", {
@@ -695,7 +710,7 @@ for (const status of [401, 404]) {
           });
           yield* peer.session.activate(USER);
           const notice = yield* Fiber.join(hearing);
-          Fake.serverPut(server, "c-1", "Existing");
+          Fake.serverPut(server, "01932f5e-7b6a-7c3d-8e9f-000000000001", "Existing");
           yield* peer.session.sync(WS);
           const storage = yield* tab.engine.persistence.open(scope);
           const before = yield* storage.readCheckpoint;
@@ -714,7 +729,7 @@ for (const status of [401, 404]) {
             store.get({
               collection: "contacts",
               workspaceId: WS,
-              id: "c-1",
+              id: "01932f5e-7b6a-7c3d-8e9f-000000000001",
               policy: "networkFirst",
             }),
           );
@@ -736,7 +751,12 @@ test("a peer activation posted before a denial cannot re-enable offline edits wh
         remote: { ...tab.engine.remote, get },
       });
       const deny = Effect.result(
-        store.get({ collection: "contacts", workspaceId: WS, id: "c-1", policy: "networkFirst" }),
+        store.get({
+          collection: "contacts",
+          workspaceId: WS,
+          id: "01932f5e-7b6a-7c3d-8e9f-000000000001",
+          policy: "networkFirst",
+        }),
       );
       const earlier = yield* deny;
       expect(earlier._tag).toBe("Failure");
@@ -746,7 +766,7 @@ test("a peer activation posted before a denial cannot re-enable offline edits wh
       });
       yield* peer.session.activate(USER);
       const notice = yield* Fiber.join(hearing);
-      Fake.serverPut(server, "c-1", "Repopulated");
+      Fake.serverPut(server, "01932f5e-7b6a-7c3d-8e9f-000000000001", "Repopulated");
       yield* peer.session.sync(WS);
       const storage = yield* peer.engine.persistence.open(scope);
       const before = yield* storage.readCheckpoint;
@@ -802,7 +822,7 @@ for (const mode of ["sync", "poll"] as const) {
             collection: "contacts",
             workspaceId: WS,
             policy: "networkFirst",
-            id: "c-1",
+            id: "01932f5e-7b6a-7c3d-8e9f-000000000001",
           }),
         );
         expect(first).toMatchObject({ _tag: "Failure", failure: { _tag: "NotFound" } });
@@ -812,7 +832,7 @@ for (const mode of ["sync", "poll"] as const) {
         });
         yield* peer.session.activate(USER);
         const activation = yield* Fiber.join(notice);
-        Fake.serverPut(server, "c-1", "Recovered");
+        Fake.serverPut(server, "01932f5e-7b6a-7c3d-8e9f-000000000001", "Recovered");
         yield* peer.session.sync(WS);
         const storage = yield* peer.engine.persistence.open(scope);
         yield* Ref.set(origin.online, false);
@@ -866,7 +886,7 @@ for (const status of [401, 404]) {
           yield* peer.session.activate(USER);
           const notice = yield* Fiber.join(hearing);
           const activation = Option.getOrThrow(notice);
-          Fake.serverPut(server, "c-1", "Recovered");
+          Fake.serverPut(server, "01932f5e-7b6a-7c3d-8e9f-000000000001", "Recovered");
           yield* peer.session.sync(WS);
           const storage = yield* peer.engine.persistence.open(scope);
           const before = yield* storage.readCheckpoint;
@@ -905,7 +925,7 @@ for (const status of [401, 404]) {
         });
         yield* peer.session.activate(USER);
         const activation = yield* Fiber.join(hearing);
-        Fake.serverPut(server, "c-1", "Existing");
+        Fake.serverPut(server, "01932f5e-7b6a-7c3d-8e9f-000000000001", "Existing");
         yield* peer.session.sync(WS);
         const storage = yield* tab.engine.persistence.open(scope);
         const started = yield* Deferred.make<void>();
@@ -1013,7 +1033,7 @@ for (const status of [401, 404]) {
         });
         yield* peer.session.activate(USER);
         const activation = yield* Fiber.join(hearing);
-        Fake.serverPut(server, "c-1", "Existing");
+        Fake.serverPut(server, "01932f5e-7b6a-7c3d-8e9f-000000000001", "Existing");
         yield* peer.session.sync(WS);
         const storage = yield* tab.engine.persistence.open(scope);
         const started = yield* Deferred.make<void>();
@@ -1063,7 +1083,11 @@ for (const status of [401, 404]) {
         yield* Ref.set(origin.online, false);
         server.up = false;
         const answer = yield* Effect.result(
-          tab.store.get({ collection: "contacts", workspaceId: WS, id: "c-1" }),
+          tab.store.get({
+            collection: "contacts",
+            workspaceId: WS,
+            id: "01932f5e-7b6a-7c3d-8e9f-000000000001",
+          }),
         );
         expect(answer).toMatchObject({ _tag: "Failure", failure: { _tag: "Offline" } });
         const after = yield* storage.readCheckpoint;
