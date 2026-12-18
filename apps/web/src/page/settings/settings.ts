@@ -885,7 +885,7 @@ const cmdTransferOwnership = (workspaceId: WorkspaceId, to: UserId) =>
     Message,
     "Settings.TransferOwnership",
     req(
-      (c) => c.team.transferOwnership({ params: { workspaceId }, payload: { to } }),
+      (c) => c.team.transferOwnership({ params: { workspaceId }, headers: {}, payload: { to } }),
       () => Message.TransferredOwnership(),
       (failure) => Message.FailedAction({ failure }),
     ),

@@ -490,7 +490,9 @@ const SYSTEM_NOTICE_LANGUAGE: Localized<"cs" | "en"> = {
 };
 
 type LocalizableSystemNotice = Omit<SystemNotice, "text"> & {
-  readonly text: { readonly cs: string; readonly en: string } & Partial<Localized<string>>;
+  readonly text: { readonly cs: string; readonly en: string } & Readonly<
+    Partial<Record<Locale, string | undefined>>
+  >;
 };
 
 const EXTRA_NOTICE_LOCALES = ["pl", "sk", "uk", "vi"] as const;

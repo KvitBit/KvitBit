@@ -221,6 +221,7 @@ function useOwnershipTransfer(
       api.run((client) =>
         client.team.transferOwnership({
           params: inWorkspace(workspace.id),
+          headers: {},
           payload: { to: targetAdminId },
         }),
       ),
