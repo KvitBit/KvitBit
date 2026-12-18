@@ -56,6 +56,12 @@ const ROUTE_GROUPS: ReadonlyArray<RouteCase> = [
   },
   { name: "templates", path: `/w/${WS}/templates`, expectedChrome: "workspace" },
   { name: "expenses", path: `/w/${WS}/expenses`, expectedChrome: "workspace" },
+  { name: "bank-movements", path: `/w/${WS}/bank-movements`, expectedChrome: "workspace" },
+  {
+    name: "bank-movement detail",
+    path: `/w/${WS}/bank-movements/${demoId(500)}`,
+    expectedChrome: "workspace",
+  },
   { name: "contacts", path: `/w/${WS}/contacts`, expectedChrome: "workspace" },
   { name: "price-list", path: `/w/${WS}/price-list`, expectedChrome: "workspace" },
   { name: "reports", path: `/w/${WS}/reports/revenue?period=2026`, expectedChrome: "workspace" },
@@ -123,8 +129,8 @@ describe("server render smoke (all route groups × every locale)", () => {
     }
   });
 
-  test("covers all 28 route cases across every locale", () => {
-    expect(ROUTE_GROUPS.length).toBe(28);
+  test("covers all 30 route cases across every locale", () => {
+    expect(ROUTE_GROUPS.length).toBe(30);
     expect(LOCALES).toEqual(["cs", "en", "pl", "sk", "uk", "vi"]);
   });
 

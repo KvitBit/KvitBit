@@ -1,4 +1,5 @@
 import { Api } from "@kvitbit/api-contract";
+import * as Arr from "effect/Array";
 import type * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
@@ -56,6 +57,8 @@ export const onlineClient =
           return;
         if (decision.kind === "issued") return issuedEdit(client, guard);
         if (decision.kind === "paymentRemoval") return removePayment(client, guard, method);
+        if (decision.kind === "bankMovementAllocate")
+          return allocateBankMovement(client, guard, method);
         if (decision.kind === "scheduled") return scheduledEdit(client, guard);
         return (...args: ReadonlyArray<unknown>) =>
           Effect.andThen(guard({ group, endpoint, method, request: args[0] }), () => {
@@ -102,6 +105,33 @@ const removePayment = (client: ContractClient, guard: Guard, method: string) =>
       return yield* Effect.fail(UiError.pendingSync);
     yield* guard({ group: "payments", endpoint: "remove", method, request });
     return yield* client.payments.remove({ params, payload });
+  });
+
+type AllocateBankMovementRequest = Parameters<OnlineClient["bankMovements"]["allocate"]>[0];
+type AllocationItem = AllocateBankMovementRequest["payload"]["allocations"][number];
+
+const hasAllocationTarget = (entry: AllocationItem): boolean => {
+  if (!Predicate.isReadonlyObject(entry)) return false;
+  const target = Reflect.get(entry, "target");
+  return (
+    Predicate.isReadonlyObject(target) &&
+    (Predicate.isString(Reflect.get(target, "document")) ||
+      Predicate.isString(Reflect.get(target, "expense")))
+  );
+};
+
+// Every allocation leg targets a Document or Expense that may have undrained local edits.
+const allocateBankMovement = (client: ContractClient, guard: Guard, method: string) =>
+  Effect.fn("LocalRemote.allocateBankMovement")(function* (request: AllocateBankMovementRequest) {
+    const allocations = request.payload.allocations;
+    if (
+      !Arr.isArray(allocations) ||
+      allocations.length === 0 ||
+      !Arr.every(allocations, hasAllocationTarget)
+    )
+      return yield* Effect.fail(UiError.pendingSync);
+    yield* guard({ group: "bankMovements", endpoint: "allocate", method, request });
+    return yield* client.bankMovements.allocate(request);
   });
 
 declare const update: ContractClient["templates"]["update"];

@@ -107,6 +107,9 @@ const importAreas = (mode: "read" | "confirm", anyOf: readonly [Action, ...Array
 const webhook = session(
   "Webhook administration can configure external destinations and disclose signing secrets. Use the workspace administration UI.",
 );
+const bankMailFeed = session(
+  "Bank Mail Feed administration manages secret inbound routing addresses and forwarding logs. Use the workspace settings UI.",
+);
 
 const endpointPolicies: EndpointPolicies = {
   config: {
@@ -235,6 +238,19 @@ const endpointPolicies: EndpointPolicies = {
     remove: confirm("payment.write"),
     listForDocument: legacy("list_payments"),
     listForExpense: legacy("list_payments"),
+  },
+  bankMovements: {
+    listFeeds: bankMailFeed,
+    getFeed: bankMailFeed,
+    updateFeed: bankMailFeed,
+    rotateFeed: bankMailFeed,
+    listInboundLogs: bankMailFeed,
+    list: read("payment.read"),
+    get: read("payment.read"),
+    allocate: write("payment.write"),
+    ignore: write("payment.write"),
+    ignoreRemainder: write("payment.write"),
+    reopen: write("payment.write"),
   },
   expenses: {
     list: legacy("list_expenses"),

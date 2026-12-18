@@ -68,6 +68,7 @@ import { href } from "../../app/routing";
 import type { ImportMessage } from "../import/state";
 import { updateImport } from "../import/update";
 import { AddressBooks } from "./address-books";
+import { BankMailFeedSection, initialBankMailFeedPanel } from "./bank-mail-feed";
 import { sCopy } from "./copy";
 import { BankAccount, previewNumberingPattern, WorkspaceDetail } from "./models";
 import { blockedNotice, saveUnlessPending } from "./save-guard";
@@ -87,7 +88,6 @@ import {
   type WorkspaceSubmission,
 } from "./state";
 import { TaxProfileSection } from "./tax-profile";
-
 import { initialWebhooksForm, WorkspaceNotifications } from "./workspace-notifications";
 
 export { Message, Model, Route, SETTINGS_SECTIONS, scopePickerFromModel } from "./state";
@@ -125,6 +125,7 @@ const loadSection = (model: Model, ctx: PageContext): PageReturn<Model, Message>
       pendingSeq,
       ...AddressBooks.startLoads({ start, model, section, ctx }),
       ...TaxProfileSection.startLoads({ start, model, section, ctx }),
+      ...BankMailFeedSection.startLoads({ start, model, section, ctx }),
       workspace: start(
         model.workspace,
         reads.includes("workspace"),
@@ -1068,6 +1069,8 @@ const initialModel = (route: Route, ctx: PageContext): Model => ({
   addressBookEditor: AddressBooks.initialAddressBookEditor,
   taxProfile: TaxProfileSection.initial(ctx.today),
   bankAccounts: Remote.idle,
+  bankMailFeeds: Remote.idle,
+  bankMailFeedPanel: initialBankMailFeedPanel,
   branding: Remote.idle,
   series: Remote.idle,
   members: Remote.idle,
@@ -1108,6 +1111,7 @@ const startSettingsLoad =
 
 const closeSectionDialogs = (model: Model) => ({
   bankForm: { ...model.bankForm, removingId: null },
+  bankMailFeedPanel: { ...model.bankMailFeedPanel, confirmRotate: false },
   teamForm: { ...model.teamForm, removingUserId: null, confirmLeave: false },
   apiKeysForm: { ...model.apiKeysForm, revokingId: null },
   connectedAppsForm: { revokingGrantId: null },
@@ -1613,6 +1617,10 @@ const bankAccountRemovalHandlers = (
             ),
           },
           bankForm: { ...model.bankForm, removingId: null, replacementId: "" },
+          bankMailFeedPanel:
+            model.bankMailFeedPanel.selectedAccountId === id
+              ? initialBankMailFeedPanel
+              : model.bankMailFeedPanel,
         },
         outMessage: Intent_.toast(t.t("common.toast.deleted")),
       };
@@ -2842,6 +2850,7 @@ const dispatch = (
     ...issuingEntityHandlers(model, ctx, t, wsId),
     ...taxRegimeHandlers(model, wsId),
     ...bankAccountHandlers(model, t, wsId),
+    ...BankMailFeedSection.handlers(model, ctx, wsId),
     ...brandingHandlers(model, ctx, t, wsId),
     ...numberingHandlers(model, t, wsId),
     ...documentDefaultsHandlers(model, wsId),

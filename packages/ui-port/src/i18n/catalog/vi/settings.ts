@@ -71,6 +71,36 @@ export const settings = {
   "settings.bankAccounts.removeTitle": "Gỡ tài khoản này?",
   "settings.bankAccounts.replacement": "Tài khoản thay thế",
 
+  "settings.bankMailFeed.title": "Nhận email ngân hàng",
+  "settings.bankMailFeed.intro":
+    "Gửi email thông báo giao dịch từ ngân hàng của bạn để tự động khớp thanh toán.",
+  "settings.bankMailFeed.enabled": "Bật tự động phát hiện thanh toán",
+  "settings.bankMailFeed.notConfigured": "Chưa được cấu hình trên máy chủ này.",
+  "settings.bankMailFeed.address": "Địa chỉ email nhận thông báo",
+  "settings.bankMailFeed.copyAddress": "Sao chép địa chỉ",
+  "settings.bankMailFeed.copied": "Đã sao chép địa chỉ.",
+  "settings.bankMailFeed.rotate": "Đổi địa chỉ",
+  "settings.bankMailFeed.rotateTitle": "Đổi địa chỉ nhận email?",
+  "settings.bankMailFeed.rotateBody":
+    "Địa chỉ hiện tại sẽ ngừng hoạt động ngay lập tức. Hãy cập nhật địa chỉ mới trong cài đặt ngân hàng.",
+  "settings.bankMailFeed.rotated": "Đã đổi địa chỉ nhận email.",
+  "settings.bankMailFeed.allowForwarded": "Cho phép email được chuyển tiếp",
+  "settings.bankMailFeed.allowForwardedHint":
+    "Chấp nhận thông báo được chuyển tiếp từ hộp thư của bạn (ví dụ: Gmail hoặc Seznam).",
+  "settings.bankMailFeed.allowedSenders": "Người gửi chuyển tiếp được phép",
+  "settings.bankMailFeed.allowedSendersHint": "Mỗi dòng một địa chỉ email hoặc tên miền.",
+  "settings.bankMailFeed.monetaFloorHint":
+    "Moneta Money Bank chỉ gửi email thông báo cho các giao dịch từ 100 CZK trở lên.",
+  "settings.bankMailFeed.lastReceived": "Nhận gần nhất: {date}",
+  "settings.bankMailFeed.logsTitle": "Email đến gần đây (14 ngày)",
+  "settings.bankMailFeed.logsEmpty": "Chưa có email nào trong 14 ngày qua.",
+  "settings.bankMailFeed.logAuthPassed": "Đã xác minh SPF/DKIM",
+  "settings.bankMailFeed.logAuthFailed": "Lỗi SPF/DKIM",
+  "settings.bankMailFeed.forwardingConfirm": "Xác nhận chuyển tiếp từ {email}",
+  "settings.bankMailFeed.forwardingApprove": "Phê duyệt chuyển tiếp",
+  "settings.bankMailFeed.forwardingCode": "Mã xác nhận: {code}",
+  "settings.bankMailFeed.saved": "Đã lưu cài đặt nhận email ngân hàng.",
+
   "settings.branding.title": "Thương hiệu",
   "settings.branding.logo": "Logo",
   "settings.branding.stamp": "Con dấu và chữ ký",

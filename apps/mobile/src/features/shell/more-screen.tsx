@@ -1,6 +1,7 @@
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import {
+  ArrowUpDown,
   BarChart3,
   Building2,
   Check,
@@ -44,6 +45,7 @@ import { forkFeatureEffect } from "../ui-effect";
 import { filterWorkspaces, hiddenTabItems, type MoreNavItem, roleLabelKey } from "./more-model";
 
 const HIDDEN_TAB_ICON: Readonly<Record<string, IconComponent>> = {
+  bankMovements: ArrowUpDown,
   contacts: Users,
   templates: FileSpreadsheet,
   priceList: Tag,

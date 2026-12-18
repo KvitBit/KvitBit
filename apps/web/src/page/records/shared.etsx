@@ -199,6 +199,7 @@ export const ExpenseSummaryRecord = Schema.Struct({
   status: ExpenseStatusLiteral,
   supplierName: Schema.NullOr(Schema.String),
   supplierDocumentNumber: Schema.NullOr(Schema.String),
+  variableSymbol: Schema.String.pipe(Schema.NullOr, Schema.optionalKey),
   issuedOn: Schema.NullOr(Schema.String),
   total: Schema.NullOr(Schema.String),
   currency: Schema.NullOr(Schema.String),
@@ -215,6 +216,7 @@ export const ExpenseViewRecord = Schema.Struct({
   status: ExpenseStatusLiteral,
   supplier: Schema.NullOr(ExpenseSupplierRecord),
   supplierDocumentNumber: Schema.NullOr(Schema.String),
+  variableSymbol: Schema.String.pipe(Schema.NullOr, Schema.optionalKey),
   issuedOn: Schema.NullOr(Schema.String),
   taxableSupplyOn: Schema.NullOr(Schema.String),
   dueOn: Schema.NullOr(Schema.String),
@@ -249,6 +251,7 @@ export const PaymentRecord = Schema.Struct({
   paidOn: Schema.String,
   method: PaymentMethod,
   note: Schema.NullOr(Schema.String),
+  bankMovementId: Schema.String.pipe(Schema.NullOr, Schema.optionalKey),
   createdAt: Schema.String,
 });
 export type PaymentRecord = typeof PaymentRecord.Type;
@@ -588,6 +591,7 @@ export const normalizeExpenseSummary = (raw: ExpenseSummary): ExpenseSummaryReco
     status: r["status"] === "incomplete" ? "incomplete" : "complete",
     supplierName: optStr(r["supplierName"]),
     supplierDocumentNumber: optStr(r["supplierDocumentNumber"]),
+    variableSymbol: optStr(r["variableSymbol"]),
     issuedOn: optStr(r["issuedOn"]),
     total: optDecimalToString(r["total"]),
     currency: optStr(r["currency"]),
@@ -676,6 +680,7 @@ export const normalizeExpenseView = (raw: ExpenseView): ExpenseViewRecord => {
     status: r["status"] === "incomplete" ? "incomplete" : "complete",
     supplier: parseExpenseSupplier(r["supplier"]),
     supplierDocumentNumber: optStr(r["supplierDocumentNumber"]),
+    variableSymbol: optStr(r["variableSymbol"]),
     issuedOn: optStr(r["issuedOn"]),
     taxableSupplyOn: optStr(r["taxableSupplyOn"]),
     dueOn: optStr(r["dueOn"]),
@@ -710,6 +715,7 @@ export const normalizePayment = (raw: PaymentView): PaymentRecord => {
     paidOn: str(r["paidOn"]),
     method: readPaymentMethod(r["method"]) ? r["method"] : "bank_transfer",
     note: optStr(r["note"]),
+    bankMovementId: optStr(r["bankMovementId"]),
     createdAt: str(r["createdAt"]),
   };
 };

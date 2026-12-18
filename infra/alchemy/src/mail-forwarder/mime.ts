@@ -101,16 +101,32 @@ const parseHeaders = (headerBlock: string): Map<string, Array<string>> => {
 const firstHeader = (headers: Map<string, Array<string>>, name: string): string | undefined =>
   headers.get(Str.toLowerCase(name))?.[0];
 
+const CHARSET_ALIASES = new Map<string, string>([
+  ["us-ascii", "utf-8"],
+  ["ascii", "utf-8"],
+  ["latin1", "iso-8859-1"],
+  ["iso8859-1", "iso-8859-1"],
+  ["iso_8859-1", "iso-8859-1"],
+  ["windows-1250", "windows-1250"],
+  ["windows1250", "windows-1250"],
+  ["win-1250", "windows-1250"],
+  ["win1250", "windows-1250"],
+  ["cp1250", "windows-1250"],
+  ["x-cp1250", "windows-1250"],
+  ["iso-8859-2", "iso-8859-2"],
+  ["iso8859-2", "iso-8859-2"],
+  ["iso_8859-2", "iso-8859-2"],
+  ["latin2", "iso-8859-2"],
+  ["latin-2", "iso-8859-2"],
+  ["l2", "iso-8859-2"],
+  ["csisolatin2", "iso-8859-2"],
+]);
+
 const decodeCharset = (bytes: Uint8Array, charsetRaw?: string): string => {
   const normalized = Str.toLowerCase(
     Str.replace(/^["']|["']$/g, "")(Str.trim(charsetRaw ?? "utf-8")),
   );
-  const mapped =
-    normalized === "us-ascii" || normalized === "ascii"
-      ? "utf-8"
-      : normalized === "latin1" || normalized === "iso8859-1"
-        ? "iso-8859-1"
-        : normalized;
+  const mapped = CHARSET_ALIASES.get(normalized) ?? normalized;
   return Result.try(() => new TextDecoder(mapped, { fatal: false }).decode(bytes)).pipe(
     Result.getOrElse(() => new TextDecoder("utf-8", { fatal: false }).decode(bytes)),
   );

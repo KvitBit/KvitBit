@@ -11,6 +11,7 @@ import { Subscription, UiSchema, View } from "@effect/ui";
  */
 import {
   AttachmentId,
+  BankMovementId,
   ContactId,
   CurrencyCode,
   ExpenseId,
@@ -80,6 +81,7 @@ import {
   Dialog,
   Dl,
   EmptyState,
+  InfoTip,
   LinkButton,
   Mono,
   Page,
@@ -204,6 +206,10 @@ const tLocal = copy({
     attachmentRemoved: "Příloha odebrána.",
     selfAssessedRate: "Samovyměření",
     readOnlyBadge: "Režim účetní (jen pro čtení)",
+    invalidVariableSymbol: "Variabilní symbol smí obsahovat 1 až 10 číslic.",
+    bankMovementChip: "Bankovní pohyb",
+    paymentsReopenTip:
+      "Odebráním platby spárované s bankovním pohybem se pohyb znovu otevře ke kontrole.",
   },
   en: {
     subtitle:
@@ -260,6 +266,10 @@ const tLocal = copy({
     attachmentRemoved: "Attachment removed.",
     selfAssessedRate: "Self-assessed",
     readOnlyBadge: "Accountant mode (read-only)",
+    invalidVariableSymbol: "Variable symbol must be 1 to 10 digits.",
+    bankMovementChip: "Bank movement",
+    paymentsReopenTip:
+      "Removing a payment linked to a Bank Movement reopens that movement for review.",
   },
   pl: {
     subtitle:
@@ -318,6 +328,10 @@ const tLocal = copy({
     attachmentRemoved: "Załącznik usunięty.",
     selfAssessedRate: "Samonaliczenie",
     readOnlyBadge: "Tryb księgowego (tylko do odczytu)",
+    invalidVariableSymbol: "Symbol zmienny musi składać się z 1–10 cyfr.",
+    bankMovementChip: "Operacja bankowa",
+    paymentsReopenTip:
+      "Usunięcie płatności powiązanej z operacją bankową otwiera tę operację ponownie.",
   },
   sk: {
     subtitle: "Prijaté faktúry a účtenky s rozpisom DPH, odpočtom, kurzom ČNB a prílohami.",
@@ -373,6 +387,10 @@ const tLocal = copy({
     attachmentRemoved: "Príloha odobratá.",
     selfAssessedRate: "Samozdanenie",
     readOnlyBadge: "Režim účtovníka (len na čítanie)",
+    invalidVariableSymbol: "Variabilný symbol môže obsahovať 1 až 10 číslic.",
+    bankMovementChip: "Bankový pohyb",
+    paymentsReopenTip:
+      "Odobratím platby spárovanej s bankovým pohybom sa pohyb znova otvorí na kontrolu.",
   },
   uk: {
     subtitle:
@@ -430,6 +448,10 @@ const tLocal = copy({
     attachmentRemoved: "Вкладення прибрано.",
     selfAssessedRate: "Самонарахування",
     readOnlyBadge: "Режим бухгалтера (лише перегляд)",
+    invalidVariableSymbol: "Варіабельний символ має містити від 1 до 10 цифр.",
+    bankMovementChip: "Банківська операція",
+    paymentsReopenTip:
+      "Видалення платежу, пов’язаного з банківською операцією, знову відкриває її для перевірки.",
   },
   vi: {
     subtitle:
@@ -486,6 +508,10 @@ const tLocal = copy({
     attachmentRemoved: "Đã gỡ tệp đính kèm.",
     selfAssessedRate: "Tự kê khai",
     readOnlyBadge: "Chế độ kế toán (chỉ xem)",
+    invalidVariableSymbol: "Mã tham chiếu (VS) chỉ được gồm 1 đến 10 chữ số.",
+    bankMovementChip: "Giao dịch ngân hàng",
+    paymentsReopenTip:
+      "Xóa khoản thanh toán gắn với giao dịch ngân hàng sẽ mở lại giao dịch đó để xem xét.",
   },
 });
 
@@ -524,6 +550,7 @@ const ExpenseEditorDraft = Schema.Struct({
   aresSeq: Schema.Int,
   aresError: Schema.NullOr(Schema.String),
   supplierDocumentNumber: Schema.String,
+  variableSymbol: Schema.String,
   issuedOn: Schema.String,
   taxableSupplyOn: Schema.String,
   dueOn: Schema.String,
@@ -630,6 +657,7 @@ export const Message = UiSchema.TaggedEnum({
       "supplierDic",
       "supplierCountry",
       "supplierDocumentNumber",
+      "variableSymbol",
       "issuedOn",
       "taxableSupplyOn",
       "dueOn",
@@ -936,6 +964,7 @@ const buildExpensePayload = (ed: ExpenseEditorDraft) => {
     status: ed.status,
     supplier: expenseSupplierPayload(ed),
     supplierDocumentNumber: trimToNull(ed.supplierDocumentNumber),
+    variableSymbol: trimToNull(ed.variableSymbol),
     issuedOn: trimToNull(ed.issuedOn),
     taxableSupplyOn: trimToNull(ed.taxableSupplyOn),
     dueOn: trimToNull(ed.dueOn),
@@ -1164,8 +1193,18 @@ const expenseValidForAutosave = (ed: ExpenseEditorDraft): boolean => {
   );
 };
 
+const VARIABLE_SYMBOL_PATTERN = /^\d{1,10}$/;
+
+const isVariableSymbolValid = (value: string): boolean => {
+  const trimmed = Str.trim(value);
+  return trimmed === "" || VARIABLE_SYMBOL_PATTERN.test(trimmed);
+};
+
 const expenseGate = (ed: ExpenseEditorDraft, pending: Model["pending"]) => ({
-  valid: supplierCountryError(ed) === null && expenseValidForAutosave(ed),
+  valid:
+    supplierCountryError(ed) === null &&
+    isVariableSymbolValid(ed.variableSymbol) &&
+    expenseValidForAutosave(ed),
   pending: pendingRows({ pending, id: ed.id }),
 });
 
@@ -1209,6 +1248,7 @@ const emptyEditor = (autosaveFloor = 0): ExpenseEditorDraft => {
     aresSeq: 0,
     aresError: null,
     supplierDocumentNumber: "",
+    variableSymbol: "",
     issuedOn: today,
     taxableSupplyOn: today,
     dueOn: "",
@@ -1260,6 +1300,7 @@ const editorFromExpense = (e: ExpenseViewRecord, autosaveFloor = 0): ExpenseEdit
     aresSeq: 0,
     aresError: null,
     supplierDocumentNumber: textOrEmpty(e.supplierDocumentNumber),
+    variableSymbol: textOrEmpty(e.variableSymbol),
     issuedOn: e.issuedOn ?? todayIso(),
     taxableSupplyOn: e.taxableSupplyOn ?? e.issuedOn ?? todayIso(),
     dueOn: textOrEmpty(e.dueOn),
@@ -1306,6 +1347,7 @@ const PendingExpenseFields = Schema.Struct({
     ]),
   ),
   supplierDocumentNumber: optionalText,
+  variableSymbol: Schema.optionalKey(optionalText),
   issuedOn: optionalText,
   taxableSupplyOn: optionalText,
   dueOn: optionalText,
@@ -1339,6 +1381,7 @@ const pendingExpenseEditor = (row: PendingRecord, floor: number): ExpenseEditorD
     supplierDic: textOrEmpty(manual?.dic),
     supplierCountry: textOrEmpty(manual?.country),
     supplierDocumentNumber: textOrEmpty(p.supplierDocumentNumber),
+    variableSymbol: textOrEmpty(p.variableSymbol),
     issuedOn: textOrEmpty(p.issuedOn),
     taxableSupplyOn: textOrEmpty(p.taxableSupplyOn),
     dueOn: textOrEmpty(p.dueOn),
@@ -2057,6 +2100,9 @@ const expenseValidationError = (
     return supplierError === "name"
       ? `${tLocal(locale, "supplierName")} · ${tr.t("common.state.required")}`
       : tr.t("expenses.editor.invalidCountry");
+  }
+  if (!isVariableSymbolValid(ed.variableSymbol)) {
+    return tLocal(locale, "invalidVariableSymbol");
   }
   if (ed.status !== "complete") return null;
   if (parseUserDecimal(ed.total) === null || Str.trim(ed.issuedOn) === "") {
@@ -3339,6 +3385,27 @@ const viewExpenseSupplierForm = (
         }
       />
       <TextField
+        id={"exp-variable-symbol"}
+        label={tr.t("expenses.editor.variableSymbol")}
+        value={ed.variableSymbol}
+        mono={true}
+        inputMode={"numeric"}
+        placeholder={"2026120441"}
+        error={
+          isVariableSymbolValid(ed.variableSymbol)
+            ? undefined
+            : tLocal(ctx.locale, "invalidVariableSymbol")
+        }
+        labelAction={
+          <InfoTip
+            id="kb-exp-vs-tip"
+            label={tr.t("expenses.editor.variableSymbol")}
+            text={tr.t("expenses.editor.variableSymbolHint")}
+          />
+        }
+        onInput={(value) => send(Message.ChangedEditorField({ field: "variableSymbol", value }))}
+      />
+      <TextField
         id={"exp-supplier-name"}
         label={tLocal(ctx.locale, "supplierName")}
         value={ed.supplierName}
@@ -3723,6 +3790,14 @@ const viewExpenseDetailCards = (
               "—"
             ),
           ],
+          [
+            tr.t("expenses.detail.variableSymbol"),
+            loadedExpense.variableSymbol !== null && loadedExpense.variableSymbol !== undefined ? (
+              <Mono value={loadedExpense.variableSymbol} />
+            ) : (
+              "—"
+            ),
+          ],
           [tr.t("expenses.editor.issueDate"), dateText(ctx.locale, loadedExpense.issuedOn)],
           [
             tr.t("expenses.editor.taxableSupplyDate"),
@@ -3762,8 +3837,13 @@ const viewExpenseDetailCards = (
     <Card>
       <CardTitle
         title={tLocal(ctx.locale, "paymentsTitle")}
-        actions={
-          writable && loadedExpense.status === "complete"
+        actions={[
+          <InfoTip
+            id="kb-exp-payments-tip"
+            label={tLocal(ctx.locale, "paymentsTitle")}
+            text={tLocal(ctx.locale, "paymentsReopenTip")}
+          />,
+          ...(writable && loadedExpense.status === "complete"
             ? [
                 <Button
                   label={tr.t("expenses.detail.partialPayment")}
@@ -3771,8 +3851,8 @@ const viewExpenseDetailCards = (
                   onClick={send(Message.OpenedPaymentDialog({ presetFull: false }))}
                 />,
               ]
-            : []
-        }
+            : []),
+        ]}
       />
       {payments.length === 0 ? (
         <p class={ui.muted}>{tLocal(ctx.locale, "paymentsEmpty")}</p>
@@ -3788,7 +3868,30 @@ const viewExpenseDetailCards = (
             },
             {
               header: tLocal(ctx.locale, "method"),
-              cell: (p) => enumLabel(tr, "paymentMethod", p.method),
+              cell: (p) => {
+                const ws = ctx.workspace?.slug;
+                const movementId = p.bankMovementId;
+                return (
+                  <div class={ui.row}>
+                    <span>{enumLabel(tr, "paymentMethod", p.method)}</span>
+                    {movementId !== null && movementId !== undefined && ws !== undefined && (
+                      <a
+                        class="inline-flex items-center gap-1 rounded-badge border border-primary/35 bg-primary-container/50 px-2 py-0.5 text-xs font-medium text-on-primary-container no-underline hover:underline"
+                        href={href({
+                          _tag: "BankMovement",
+                          ws,
+                          id: BankMovementId.make(movementId),
+                        })}
+                        data-testid={`expense-payment-movement-${p.id}`}
+                      >
+                        <Icon name="bankMovements" size={12} />
+                        {tLocal(ctx.locale, "bankMovementChip")}
+                        <Icon name="externalLink" size={12} />
+                      </a>
+                    )}
+                  </div>
+                );
+              },
             },
             {
               header: tr.t("common.field.amount"),

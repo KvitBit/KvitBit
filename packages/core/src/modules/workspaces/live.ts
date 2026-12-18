@@ -104,6 +104,7 @@ import {
 } from "./model";
 import {
   BankAccountReferences,
+  BankMailFeedRevoker,
   BrandingPreview,
   InvitationDelivery,
   InvitationTokens,
@@ -305,6 +306,7 @@ interface WorkspaceServices {
   readonly tokens: InvitationTokens["Service"];
   readonly preview: BrandingPreview["Service"];
   readonly references: BankAccountReferences["Service"];
+  readonly feedRevoker: Option.Option<BankMailFeedRevoker["Service"]>;
   readonly alerts: Alerts["Service"];
   readonly store: CoreStore["Service"];
   readonly context: Context.Context<CoreStore | IdGenerator>;
@@ -1612,7 +1614,7 @@ const replacementBankAccount = Effect.fnUntraced(function* (
 });
 
 const removeBankAccount = Effect.fnUntraced(function* (
-  services: Pick<WorkspaceServices, "repo" | "references" | "store">,
+  services: Pick<WorkspaceServices, "repo" | "references" | "feedRevoker" | "store">,
   ...[caller, id, replacement, expectedRevision]: Parameters<WorkspacesImpl["removeBankAccount"]>
 ) {
   const { caller: workspaceCaller, workspaceId } = yield* authorizeInWorkspace(
@@ -1652,6 +1654,9 @@ const removeBankAccount = Effect.fnUntraced(function* (
       yield* storeOnly(
         services.repo.updateBankAccount({ ...account, archived: true }, account.revision),
       );
+      if (Option.isSome(services.feedRevoker)) {
+        yield* services.feedRevoker.value.disableForBankAccount(workspaceId, id);
+      }
       const next = yield* storeOnly(
         services.repo.updateWorkspace(
           { ...workspace, bankAccountByCurrency: byCurrency },
@@ -2428,6 +2433,7 @@ export const makeWorkspaces = Effect.gen(function* () {
   const tokens = yield* InvitationTokens;
   const preview = yield* BrandingPreview;
   const references = yield* BankAccountReferences;
+  const feedRevoker = yield* Effect.serviceOption(BankMailFeedRevoker);
   const alerts = yield* Alerts;
   const store = yield* CoreStore;
   // Only the store and ids: the build-time context may hold per-request services, and providing
@@ -2445,6 +2451,7 @@ export const makeWorkspaces = Effect.gen(function* () {
     tokens,
     preview,
     references,
+    feedRevoker,
     alerts,
     store,
     context,

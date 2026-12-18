@@ -3,12 +3,19 @@ import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import type * as Redacted from "effect/Redacted";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 
 const trailingDotPattern = /\.$/;
 
 export type MailRelayMode = "archive-only" | "resend";
+
+export interface BankMailConfig {
+  readonly domain: string;
+  readonly webhookUrl: string;
+  readonly webhookSecret: string;
+}
 
 export interface MailForwarderConfigShape {
   readonly domain: string;
@@ -24,6 +31,7 @@ export interface MailForwarderConfigShape {
   readonly healthPort: number;
   readonly tlsCertPath: Option.Option<string>;
   readonly tlsKeyPath: Option.Option<string>;
+  readonly bankMail?: BankMailConfig;
 }
 
 export class InvalidMailForwarderConfig extends Schema.TaggedError<
@@ -63,7 +71,74 @@ const rawMailForwarderConfig = Config.all({
   healthPort: Config.Int("KVITBIT_MAIL_HEALTH_PORT").pipe(Config.withDefault(8081)),
   tlsCertPath: optionalNonEmpty("KVITBIT_MAIL_TLS_CERT_PATH"),
   tlsKeyPath: optionalNonEmpty("KVITBIT_MAIL_TLS_KEY_PATH"),
+  bankMailDomain: optionalNonEmpty("KVITBIT_BANK_MAIL_DOMAIN"),
+  bankMailWebhookUrl: optionalNonEmpty("KVITBIT_BANK_MAIL_WEBHOOK_URL"),
+  bankMailWebhookSecret: optionalNonEmpty("KVITBIT_BANK_MAIL_WEBHOOK_SECRET"),
 });
+
+const resolveBankMailConfig = (raw: {
+  readonly bankMailDomain: Option.Option<string>;
+  readonly bankMailWebhookUrl: Option.Option<string>;
+  readonly bankMailWebhookSecret: Option.Option<string>;
+}): Effect.Effect<BankMailConfig | undefined, InvalidMailForwarderConfig> => {
+  const hasDomain = Option.isSome(raw.bankMailDomain);
+  const hasUrl = Option.isSome(raw.bankMailWebhookUrl);
+  const hasSecret = Option.isSome(raw.bankMailWebhookSecret);
+  if (!(hasDomain || hasUrl || hasSecret)) {
+    return Effect.undefined;
+  }
+  if (!Option.isSome(raw.bankMailDomain)) {
+    return Effect.fail(
+      InvalidMailForwarderConfig.make({
+        field: "KVITBIT_BANK_MAIL_DOMAIN",
+        reason: "required when bank mail webhook env vars are set",
+      }),
+    );
+  }
+  if (!Option.isSome(raw.bankMailWebhookUrl)) {
+    return Effect.fail(
+      InvalidMailForwarderConfig.make({
+        field: "KVITBIT_BANK_MAIL_WEBHOOK_URL",
+        reason: "required when bank mail env vars are set",
+      }),
+    );
+  }
+  if (!Option.isSome(raw.bankMailWebhookSecret)) {
+    return Effect.fail(
+      InvalidMailForwarderConfig.make({
+        field: "KVITBIT_BANK_MAIL_WEBHOOK_SECRET",
+        reason: "required when bank mail env vars are set",
+      }),
+    );
+  }
+  const domain = Str.replace(trailingDotPattern, "")(Str.toLowerCase(raw.bankMailDomain.value));
+  if (domain.length === 0) {
+    return Effect.fail(
+      InvalidMailForwarderConfig.make({
+        field: "KVITBIT_BANK_MAIL_DOMAIN",
+        reason: "must be non-empty",
+      }),
+    );
+  }
+  const webhookUrl = raw.bankMailWebhookUrl.value;
+  const parsedUrl = Result.try(() => new URL(webhookUrl));
+  if (
+    Result.isFailure(parsedUrl) ||
+    (parsedUrl.success.protocol !== "https:" && parsedUrl.success.protocol !== "http:")
+  ) {
+    return Effect.fail(
+      InvalidMailForwarderConfig.make({
+        field: "KVITBIT_BANK_MAIL_WEBHOOK_URL",
+        reason: "must be a valid http(s) URL",
+      }),
+    );
+  }
+  return Effect.succeed({
+    domain,
+    webhookUrl,
+    webhookSecret: raw.bankMailWebhookSecret.value,
+  });
+};
 
 export const loadMailForwarderConfig: Effect.Effect<
   MailForwarderConfigShape,
@@ -111,9 +186,10 @@ export const loadMailForwarderConfig: Effect.Effect<
     });
   }
 
+  const bankMail = yield* resolveBankMailConfig(raw);
   const allowedRecipients = new Set(Arr.map(aliases, (alias) => `${alias}@${domain}`));
 
-  return {
+  const base: MailForwarderConfigShape = {
     domain,
     mxHost,
     forwardTo,
@@ -128,4 +204,5 @@ export const loadMailForwarderConfig: Effect.Effect<
     tlsCertPath: raw.tlsCertPath,
     tlsKeyPath: raw.tlsKeyPath,
   };
+  return bankMail === undefined ? base : { ...base, bankMail };
 });

@@ -6,6 +6,7 @@ import * as Layer from "effect/Layer";
 import { AuthRoutesLive } from "../auth/routes";
 import { AnalyticsProxyRoutesLive } from "./analyticsProxy";
 import { ApiRoutesLive } from "./api";
+import { BankMailWebhookRoutesLive } from "./bankMailWebhook";
 import { DavRoutesLive } from "./dav/routes";
 import { CorsLive } from "./edge/cors";
 import { MobileVersionLive } from "./edge/mobileVersion";
@@ -23,6 +24,7 @@ export const HttpRoutesLive = Layer.mergeAll(
   CorsLive,
   MobileVersionLive,
   ApiRoutesLive,
+  BankMailWebhookRoutesLive,
   AuthRoutesLive,
   FeedbackRoutesLive,
   DavRoutesLive,

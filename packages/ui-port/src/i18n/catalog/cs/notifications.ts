@@ -47,6 +47,21 @@ export const notifications = {
   },
   "notifications.topic.unknown.title": "Oznámení",
   "notifications.topic.unknown.body": "Pro zobrazení podrobností aktualizujte aplikaci.",
+  "notifications.topic.bank_payment.matched.title": "Bankovní platba spárována",
+  "notifications.topic.bank_payment.matched.body":
+    "Bankovní platba {amount} {currency} byla automaticky spárována.",
+  "notifications.topic.bank_payment.matched.bodyLabel":
+    "Bankovní platba {amount} {currency} byla automaticky spárována s {label}.",
+  "notifications.topic.bank_payment.unmatched.title": "Bankovní pohyb ke kontrole",
+  "notifications.topic.bank_payment.unmatched.body": "Bankovní pohyb vyžaduje ruční kontrolu.",
+  "notifications.topic.bank_payment.unmatched.bodyAmount":
+    "Bankovní pohyb {amount} {currency} vyžaduje ruční kontrolu.",
+  "notifications.topic.bank_payment.auth_rejected.title": "Bankovní e-mail zamítnut",
+  "notifications.topic.bank_payment.auth_rejected.body":
+    "Příchozí bankovní e-mail neprošel ověřením SPF/DKIM.",
+  "notifications.topic.bank_payment.parse_failed.title": "Bankovní e-mail se nepodařilo zpracovat",
+  "notifications.topic.bank_payment.parse_failed.body":
+    "Příchozí bankovní e-mail se nepodařilo načíst. Zkontrolujte záznam příjmu v Bankovních účtech.",
 
   "notifications.systemNotice.dismiss": "Zavřít",
   "notifications.systemNotice.label": "Provozní oznámení",
@@ -65,6 +80,8 @@ export const notifications = {
   "account.notifications.topic.workspace.api_key_created": "Nové API klíče",
   "account.notifications.topic.carddav.server_unstable": "Nedostupné adresáře",
   "account.notifications.topic.carddav.server_damaged": "Adresáře mimo provoz",
+  "account.notifications.topic.bank_payment.matched": "Spárované bankovní platby",
+  "account.notifications.topic.bank_payment.unmatched": "Bankovní pohyby ke kontrole",
   "account.notifications.channel.push": "Push",
   "account.pushDevices.title": "Připojená zařízení",
   "account.pushDevices.enroll": "Zapnout push oznámení na tomto zařízení",

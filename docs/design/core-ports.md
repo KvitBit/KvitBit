@@ -271,7 +271,7 @@ export class RequestOutcome extends Context.Service<RequestOutcome, {
 |---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
 | `*.read` (including `member.read`, `share.read` for view tracking), `document.pdf`, `document.history`, `report.run`, `report.export` (report files and the full data export), `expense.attachment.read` | ✓ | ✓ | ✓ | ✓ | | | | ✓ |
 | `contact.write`, `priceList.write`, `template.write`, `schedule.write`, `expense.write` | ✓ | ✓ | ✓ | | | | | |
-| `document.draft`, `document.issue`, `document.edit`, `document.cancel`, `document.correct`, `document.finalInvoice`, `document.send`, `document.lock`, `share.write`, `payment.write` | ✓ | ✓ | ✓ | | | | | `issue`, `send` only |
+| `document.draft`, `document.issue`, `document.edit`, `document.cancel`, `document.correct`, `document.finalInvoice`, `document.send`, `document.lock`, `share.write`, `payment.write` | ✓ | ✓ | ✓ | | | | | `issue`, `send`, `payment.write` only |
 | `document.unlock` (reason required), `document.overrideNumber` | ✓ | ✓ | | | | | | |
 | `workspace.settings` (Issuing Entity, Tax Regime, slug, bank accounts, Numbering Series, defaults, reminder policy, branding and its images and preview), `webhook.manage` | ✓ | ✓ | | | | | | |
 | `member.invite`, `member.setRole` (target and role are `member` or `accountant` only), `invitation.read` | ✓ | ✓ | | | | | | |

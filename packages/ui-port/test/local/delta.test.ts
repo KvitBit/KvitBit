@@ -144,6 +144,7 @@ const expense = {
   status: "complete",
   supplier: { name: "Supplier" },
   supplierDocumentNumber: null,
+  variableSymbol: "20260001",
   issuedOn,
   total: "200",
   currency: "CZK",
@@ -152,17 +153,50 @@ const expense = {
   attachments: [{ name: "receipt" }],
   payment: { settlement: "paid" },
 };
+const movement = {
+  id: "x",
+  revision: 2,
+  bankAccountId: "01932f5e-7b6a-7c3d-8e9f-0a1b2c3d4e5a",
+  bankProvider: "fio",
+  direction: "in",
+  amount: { amount: "1000", currency: "CZK" },
+  allocatedAmount: { amount: "1000", currency: "CZK" },
+  ignoredAmount: { amount: "0", currency: "CZK" },
+  remainingAmount: { amount: "0", currency: "CZK" },
+  bookedOn: issuedOn,
+  variableSymbol: "20260001",
+  counterpartyAccount: "123456/2010",
+  counterpartyName: "Acme",
+  message: "Invoice 1",
+  status: "matched",
+  reviewReason: null,
+  linkedCount: 1,
+  primaryTargetLabel: "2026-0001",
+  createdAt: "2026-01-03T10:00:00Z",
+  updatedAt: "2026-01-03T10:05:00Z",
+  constantSymbol: "0308",
+  specificSymbol: null,
+  providerRef: "fio-123",
+  ignoreReason: null,
+  allocations: [],
+  candidates: [],
+  possibleDuplicate: null,
+};
 
 const maintain = Effect.fn("Test.maintain")(function* (
-  collection: "documents" | "expenses",
-  body: typeof invoice | typeof expense,
+  collection: "documents" | "expenses" | "bankMovements",
+  body: typeof invoice | typeof expense | typeof movement,
   oldDate = issuedOn,
 ) {
   const { tab } = yield* setup();
   yield* tab.session.sync(WS);
   const storage = yield* tab.engine.persistence.open(scope);
   const key = CachePlanner.listKey(CachePlanner.defaultQuery(collection));
-  const items = [{ id: "x", revision: 1, issuedOn: oldDate }];
+  const items = [
+    collection === "bankMovements"
+      ? { id: "x", revision: 1, bookedOn: oldDate }
+      : { id: "x", revision: 1, issuedOn: oldDate },
+  ];
   yield* storage.commitCache({
     ...emptyPlan,
     putLists: [
@@ -226,6 +260,7 @@ test("a confirmed expense edit refreshes payment and attachment summaries locall
           status: "complete",
           supplierName: "Supplier",
           supplierDocumentNumber: null,
+          variableSymbol: "20260001",
           issuedOn,
           total: "200",
           currency: "CZK",
@@ -238,6 +273,43 @@ test("a confirmed expense edit refreshes payment and attachment summaries locall
       nextCursor: null,
     },
   });
+});
+
+test("a confirmed bank movement update refreshes its summary without detail-only fields", async () => {
+  expect(await run(maintain("bankMovements", movement))).toEqual({
+    calls: [],
+    stale: false,
+    body: {
+      items: [
+        {
+          id: "x",
+          revision: 2,
+          bankAccountId: movement.bankAccountId,
+          bankProvider: "fio",
+          direction: "in",
+          amount: movement.amount,
+          allocatedAmount: movement.allocatedAmount,
+          ignoredAmount: movement.ignoredAmount,
+          remainingAmount: movement.remainingAmount,
+          bookedOn: issuedOn,
+          variableSymbol: "20260001",
+          counterpartyAccount: "123456/2010",
+          counterpartyName: "Acme",
+          message: "Invoice 1",
+          status: "matched",
+          reviewReason: null,
+          linkedCount: 1,
+          primaryTargetLabel: "2026-0001",
+          createdAt: movement.createdAt,
+          updatedAt: movement.updatedAt,
+        },
+      ],
+      nextCursor: null,
+    },
+  });
+  expect((await run(maintain("bankMovements", movement, "2025-01-01"))).calls).toEqual([
+    "bankMovements",
+  ]);
 });
 
 test("a changed invoice sort key requires the server's page boundaries", async () => {

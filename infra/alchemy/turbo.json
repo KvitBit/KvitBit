@@ -52,7 +52,10 @@
         "src/mail-forwarder/**",
         "src/resources/mail.ts",
         "src/resources/network.ts",
-        "test/mail-forwarder.test.ts"
+        "test/mail-forwarder.test.ts",
+        "test/bank-mail.test.ts",
+        "test/deploy-workflow.ts",
+        "$TURBO_ROOT$/.github/workflows/deploy.yml"
       ],
       "env": ["TZ"],
       "passThroughEnv": ["CI"],

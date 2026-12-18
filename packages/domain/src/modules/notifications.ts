@@ -46,6 +46,8 @@ export const AlertTopic = Schema.Literals([
   "workspace.api_key_created",
   "carddav.server_unstable",
   "carddav.server_damaged",
+  "bank_payment.matched",
+  "bank_payment.unmatched",
 ]);
 export type AlertTopic = typeof AlertTopic.Type;
 
@@ -86,6 +88,24 @@ export const CarddavServerDamagedV1 = v1("carddav.server_damaged", {
   pausedScheduleCount: Schema.Int,
   reason: Schema.String,
 });
+export const BankPaymentMatchedV1 = v1("bank_payment.matched", {
+  movementId: Schema.String,
+  bankAccountId: Schema.String,
+  targetKind: Schema.Literals(["document", "expense"]),
+  targetId: Schema.String,
+  targetLabel: Schema.NullOr(Schema.String),
+  amount: Schema.String,
+  currency: Schema.String,
+});
+export const BankPaymentUnmatchedV1 = v1("bank_payment.unmatched", {
+  bankAccountId: Schema.String,
+  movementId: Schema.NullOr(Schema.String),
+  inboundLogId: Schema.NullOr(Schema.String),
+  reason: Schema.String,
+  amount: Schema.NullOr(Schema.String),
+  currency: Schema.NullOr(Schema.String),
+  variableSymbol: Schema.NullOr(Schema.String),
+});
 
 /** Every params version this build renders. */
 export const AlertParams = Schema.Union([
@@ -96,6 +116,8 @@ export const AlertParams = Schema.Union([
   ApiKeyCreatedV1,
   CarddavServerUnstableV1,
   CarddavServerDamagedV1,
+  BankPaymentMatchedV1,
+  BankPaymentUnmatchedV1,
 ]);
 export type AlertParams = typeof AlertParams.Type;
 

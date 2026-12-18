@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
-import { WorkspaceSlug } from "@kvitbit/domain/contract";
+import { BankMovementId, WorkspaceSlug } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import type { Href } from "expo-router";
 import { expoRouterStandIn } from "../testing/expo-router-stand-in";
@@ -36,10 +36,12 @@ describe("mobile navigation routes", () => {
   test("uses router.navigate for stack-backed tab roots without dispatching dismissAll", () => {
     navigate({ _tag: "Contacts", ws, query: {} });
     navigate({ _tag: "Documents", ws, query: { status: "issued" } });
+    navigate({ _tag: "BankMovements", ws, query: { status: "unmatched" } });
 
     expect(calls).toEqual([
       { method: "navigate", href: "/w/acme/contacts" },
       { method: "navigate", href: "/w/acme/documents?status=issued" },
+      { method: "navigate", href: "/w/acme/bank-movements?status=unmatched" },
     ]);
   });
 
@@ -60,11 +62,14 @@ describe("mobile navigation routes", () => {
   });
 
   test("uses router.push for drill-down detail and editor routes", () => {
+    const movementId = BankMovementId.make("01937c7a-0000-7000-8000-000000000901");
     navigate({ _tag: "DocumentNew", ws, kind: "invoice" });
     navigate({ _tag: "ExpenseCapture", ws });
     navigate({ _tag: "Contact", ws, id: "new", mode: "edit" });
+    navigate({ _tag: "BankMovement", ws, id: movementId });
 
-    expect(Arr.map(calls, (c) => c.method)).toEqual(["push", "push", "push"]);
+    expect(Arr.map(calls, (c) => c.method)).toEqual(["push", "push", "push", "push"]);
+    expect(calls[3]?.href).toBe(`/w/acme/bank-movements/${movementId}`);
   });
 
   test("uses router.replace when replace: true is passed", () => {
@@ -103,13 +108,16 @@ describe("mobile navigation routes", () => {
   });
 
   test("classifies stack tab roots and flat tab destinations accurately", () => {
+    const movementId = BankMovementId.make("01937c7a-0000-7000-8000-000000000901");
     expect(isStackTabRoot({ _tag: "Contacts", ws, query: {} })).toBe(true);
     expect(isStackTabRoot({ _tag: "Documents", ws, query: {} })).toBe(true);
+    expect(isStackTabRoot({ _tag: "BankMovements", ws, query: {} })).toBe(true);
     expect(isFlatTabDestination({ _tag: "Settings", ws, section: "taxRegime" })).toBe(true);
     expect(
       isFlatTabDestination({ _tag: "Reports", ws, report: "vat_summary", period: "this_month" }),
     ).toBe(true);
     expect(isStackTabRoot({ _tag: "Contact", ws, id: "new", mode: "edit" })).toBe(false);
+    expect(isStackTabRoot({ _tag: "BankMovement", ws, id: movementId })).toBe(false);
     expect(isFlatTabDestination({ _tag: "DocumentNew", ws, kind: "invoice" })).toBe(false);
   });
 });

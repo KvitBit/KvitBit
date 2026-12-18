@@ -72,6 +72,36 @@ export const settings = {
   "settings.bankAccounts.removeTitle": "Usunąć ten rachunek?",
   "settings.bankAccounts.replacement": "Rachunek zastępczy",
 
+  "settings.bankMailFeed.title": "Odbiór e-maili bankowych",
+  "settings.bankMailFeed.intro":
+    "Wysyłaj powiadomienia e-mail o transakcjach ze swojego banku, aby automatycznie dopasowywać płatności.",
+  "settings.bankMailFeed.enabled": "Włącz automatyczne wykrywanie płatności",
+  "settings.bankMailFeed.notConfigured": "Funkcja nie jest skonfigurowana na tym serwerze.",
+  "settings.bankMailFeed.address": "Adres e-mail do odbioru",
+  "settings.bankMailFeed.copyAddress": "Kopiuj adres",
+  "settings.bankMailFeed.copied": "Adres skopiowany.",
+  "settings.bankMailFeed.rotate": "Wygeneruj nowy adres",
+  "settings.bankMailFeed.rotateTitle": "Zmienić adres do odbioru?",
+  "settings.bankMailFeed.rotateBody":
+    "Dotychczasowy adres przestanie działać natychmiast. Zaktualizuj adres w ustawieniach banku.",
+  "settings.bankMailFeed.rotated": "Adres do odbioru został zmieniony.",
+  "settings.bankMailFeed.allowForwarded": "Zezwalaj na przekierowane e-maile",
+  "settings.bankMailFeed.allowForwardedHint":
+    "Akceptuj powiadomienia przekierowywane z własnej skrzynki (np. Gmail lub Seznam).",
+  "settings.bankMailFeed.allowedSenders": "Dozwoleni nadawcy przekierowań",
+  "settings.bankMailFeed.allowedSendersHint": "Jeden adres e-mail lub domena w wierszu.",
+  "settings.bankMailFeed.monetaFloorHint":
+    "Moneta Money Bank wysyła powiadomienia e-mail dopiero od kwoty 100 CZK.",
+  "settings.bankMailFeed.lastReceived": "Ostatnio odebrano: {date}",
+  "settings.bankMailFeed.logsTitle": "Ostatnie przychodzące e-maile (14 dni)",
+  "settings.bankMailFeed.logsEmpty": "Brak odebranych e-maili w ciągu ostatnich 14 dni.",
+  "settings.bankMailFeed.logAuthPassed": "SPF/DKIM zweryfikowane",
+  "settings.bankMailFeed.logAuthFailed": "Błąd SPF/DKIM",
+  "settings.bankMailFeed.forwardingConfirm": "Potwierdzenie przekierowania od {email}",
+  "settings.bankMailFeed.forwardingApprove": "Zatwierdź przekierowanie",
+  "settings.bankMailFeed.forwardingCode": "Kod potwierdzający: {code}",
+  "settings.bankMailFeed.saved": "Zapisano ustawienia odbioru e-maili bankowych.",
+
   "settings.branding.title": "Identyfikacja wizualna",
   "settings.branding.logo": "Logo",
   "settings.branding.stamp": "Pieczątka i podpis",

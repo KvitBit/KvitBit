@@ -81,8 +81,8 @@ test("the legacy tool names, schemas, and annotations match the published contra
     annotations,
   }));
   const encode = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
-  // record_expense advertises contact, IČO and manual supplier details including country.
+  // record_expense advertises contact, IČO, manual supplier details (including country), and variableSymbol.
   expect(CryptoHasher.hash("sha256", Effect.runSync(encode(snapshot)), "hex")).toBe(
-    "d1c63608e04d0552f14cf1a3bd088a0d3ccd6da15cdda27a1b652ca390f1517e",
+    "7dd97f74b73b58fb078d62fc482325e4945afe6a167ed73333ed72ed943d1844",
   );
 });

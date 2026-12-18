@@ -79,6 +79,44 @@ const API_KEY_CREATED: Lines = {
   vi: "Một khóa API mới đã được tạo.",
 };
 
+const bankPaymentMatched = (label: string, amount: string, currency: string): Lines => {
+  const ref = label === "" ? "" : ` ${label}`;
+  return {
+    cs: `Bankovní platba ${amount} ${currency} byla automaticky spárována${ref}.`,
+    en: `Bank payment ${amount} ${currency} was automatically matched${ref}.`,
+    pl: `Płatność bankowa ${amount} ${currency} została automatycznie dopasowana${ref}.`,
+    sk: `Banková platba ${amount} ${currency} bola automaticky spárovaná${ref}.`,
+    uk: `Банківський платіж ${amount} ${currency} автоматично зіставлено${ref}.`,
+    vi: `Khoản thanh toán ngân hàng ${amount} ${currency} đã được tự động khớp${ref}.`,
+  };
+};
+
+const bankPaymentUnmatched = (
+  amount: string | null,
+  currency: string | null,
+  reason: string,
+): Lines => {
+  if (reason === "auth_rejected") {
+    return {
+      cs: "Příchozí bankovní e-mail neprošel ověřením SPF/DKIM.",
+      en: "An inbound bank email failed SPF/DKIM verification.",
+      pl: "Przychodzący e-mail bankowy nie przeszedł weryfikacji SPF/DKIM.",
+      sk: "Prichádzajúci bankový e-mail neprešiel overením SPF/DKIM.",
+      uk: "Вхідний банківський лист не пройшов перевірку SPF/DKIM.",
+      vi: "Email ngân hàng đến không vượt qua xác minh SPF/DKIM.",
+    };
+  }
+  const value = amount !== null && currency !== null ? ` (${amount} ${currency})` : "";
+  return {
+    cs: `Bankovní pohyb${value} vyžaduje ruční kontrolu.`,
+    en: `A bank movement${value} requires manual review.`,
+    pl: `Operacja bankowa${value} wymaga ręcznej weryfikacji.`,
+    sk: `Bankový pohyb${value} vyžaduje ručnú kontrolu.`,
+    uk: `Банківська операція${value} потребує ручної перевірки.`,
+    vi: `Giao dịch ngân hàng${value} cần được xem xét thủ công.`,
+  };
+};
+
 const GENERIC_ALERT: Lines = {
   cs: "Nové upozornění v Kvitbitu.",
   en: "New alert in Kvitbit.",
@@ -107,6 +145,12 @@ const describe = (p: AlertParams | UnknownAlertParams): Lines => {
     case "carddav.server_damaged":
       if (p.version === "unknown" || !("serverName" in p)) break;
       return serverDamaged(p.serverName);
+    case "bank_payment.matched":
+      if (p.version === "unknown" || !("amount" in p)) break;
+      return bankPaymentMatched(p.targetLabel ?? "", p.amount, p.currency);
+    case "bank_payment.unmatched":
+      if (p.version === "unknown" || !("reason" in p)) break;
+      return bankPaymentUnmatched(p.amount, p.currency, p.reason);
   }
   return GENERIC_ALERT;
 };
@@ -148,6 +192,24 @@ const DELIVERY_FAILED_PUSH: Lines = {
   vi: "Không thể gửi chứng từ.",
 };
 
+const BANK_PAYMENT_MATCHED_PUSH: Lines = {
+  cs: "Bankovní platba byla spárována.",
+  en: "A bank payment was matched.",
+  pl: "Dopasowano płatność bankową.",
+  sk: "Banková platba bola spárovaná.",
+  uk: "Банківський платіж зіставлено.",
+  vi: "Đã khớp một khoản thanh toán ngân hàng.",
+};
+
+const BANK_PAYMENT_UNMATCHED_PUSH: Lines = {
+  cs: "Bankovní pohyb vyžaduje kontrolu.",
+  en: "A bank movement needs review.",
+  pl: "Operacja bankowa wymaga weryfikacji.",
+  sk: "Bankový pohyb vyžaduje kontrolu.",
+  uk: "Банківська операція потребує перевірки.",
+  vi: "Một giao dịch ngân hàng cần xem xét.",
+};
+
 const WARNING_TITLE: Lines = {
   cs: "Kvitbit: vyžaduje pozornost",
   en: "Kvitbit: needs attention",
@@ -169,7 +231,11 @@ export const renderPush = (input: {
   const body =
     input.topic === "document.delivery_failed"
       ? DELIVERY_FAILED_PUSH
-      : describe({ topic: input.topic, version: "unknown", raw: null });
+      : input.topic === "bank_payment.matched"
+        ? BANK_PAYMENT_MATCHED_PUSH
+        : input.topic === "bank_payment.unmatched"
+          ? BANK_PAYMENT_UNMATCHED_PUSH
+          : describe({ topic: input.topic, version: "unknown", raw: null });
   const title = input.severity === "warning" ? WARNING_TITLE[input.locale] : "Kvitbit";
   return { title, body: body[input.locale] };
 };

@@ -72,6 +72,10 @@ export const commands = {
   "nav.overdue": { title: "Show overdue invoices", keywords: "late unpaid due" },
   "nav.templates": { title: "Go to templates", keywords: "recurring schedules" },
   "nav.expenses": { title: "Go to expenses", keywords: "costs receipts bills" },
+  "nav.bankMovements": {
+    title: "Go to bank movements",
+    keywords: "bank payments matching reconciliation",
+  },
   "nav.contacts": { title: "Go to contacts", keywords: "customers suppliers clients" },
   "nav.priceList": { title: "Go to price list", keywords: "products services items" },
   "report.revenue": { title: "Revenue report", keywords: "income sales" },

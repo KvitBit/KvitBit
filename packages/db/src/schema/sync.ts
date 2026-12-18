@@ -52,7 +52,7 @@ export const syncChanges = pgTable(
     check("sync_changes_op", sql`${t.op} in ('upsert', 'delete')`),
     check(
       "sync_changes_collection",
-      sql`${t.collection} in ('contacts', 'priceListItems', 'expenses', 'documents')`,
+      sql`${t.collection} in ('contacts', 'priceListItems', 'expenses', 'documents', 'bankMovements')`,
     ),
   ],
 );

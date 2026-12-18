@@ -200,6 +200,7 @@ const allowedKeys: Readonly<Record<CachedCollection, ReadonlyArray<string>>> = {
     "cursor",
     "limit",
   ],
+  bankMovements: ["status", "direction", "bankAccountId", "cursor", "limit"],
 };
 
 const validQueryField = (key: string, value: Schema.Json | undefined): boolean => {
@@ -353,6 +354,15 @@ const documentMatches = (row: JsonRecord, query: Query): Option.Option<boolean> 
   return Option.map(checks, (values) => Arr.every(values, (matched) => matched));
 };
 
+const bankMovementMatches = (row: JsonRecord, query: Query): Option.Option<boolean> => {
+  const checks = Option.all([
+    enumMatch(row, query, "status"),
+    enumMatch(row, query, "direction"),
+    enumMatch(row, query, "bankAccountId"),
+  ]);
+  return Option.map(checks, (values) => Arr.every(values, (matched) => matched));
+};
+
 const matchesFor = (collection: CachedCollection, row: JsonRecord, query: Query) => {
   switch (collection) {
     case "contacts":
@@ -363,6 +373,8 @@ const matchesFor = (collection: CachedCollection, row: JsonRecord, query: Query)
       return expenseMatches(row, query);
     case "documents":
       return documentMatches(row, query);
+    case "bankMovements":
+      return bankMovementMatches(row, query);
   }
 };
 

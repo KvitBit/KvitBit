@@ -136,6 +136,8 @@ export const collectionOfGroup = (group: string): CachedCollection | null => {
     case "documents":
     case "payments":
       return "documents";
+    case "bankMovements":
+      return "bankMovements";
     default:
       return null;
   }

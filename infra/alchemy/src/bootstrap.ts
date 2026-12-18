@@ -9,7 +9,11 @@ import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-import { edgeOriginSecretBinding, type KvitbitStackConfig } from "./config";
+import {
+  bankMailWebhookSecretId,
+  edgeOriginSecretBinding,
+  type KvitbitStackConfig,
+} from "./config";
 import { releaseWorkloadConfig } from "./release/replay-config";
 import { declareReleaseAdoption } from "./resources/adoption";
 import { declareCloudflareDns, declareCloudflareEdge } from "./resources/cloudflare";
@@ -433,6 +437,9 @@ const declareWorkloadStack = Effect.fn("declareWorkloadStack")(function* (
       : yield* declareMailForwarder(config, config.mail, {
           networkSelfLink: network.networkSelfLink,
           resendSecretName: foundation.resendSecretName,
+          bankMailWebhookSecretName: foundation.secretResources.get(
+            bankMailWebhookSecretId(config.stage),
+          )?.name,
         });
   const turboCache =
     config.turboCache === undefined

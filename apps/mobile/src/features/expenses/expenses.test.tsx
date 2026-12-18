@@ -1330,6 +1330,7 @@ describe("expenses screens and API/transfer integration", () => {
             "documents",
             "expenses",
             "price-list-items",
+            "bank-movements",
           ],
           (name) => prefix + name,
         ),

@@ -170,6 +170,7 @@ const expenseSpec: TableSpec<ExpenseRow> = {
       "supplier_dic",
       "supplier_country",
       "supplier_document_number",
+      "variable_symbol",
       col.date("issued_on"),
       col.date("taxable_supply_on"),
       col.date("due_on"),
@@ -189,27 +190,15 @@ const expenseSpec: TableSpec<ExpenseRow> = {
     ],
     ", ",
   ),
-  decode: decodeEach((row: DbRow): ExpenseRow => {
-    const hasSupplier =
-      row["contact_id"] !== null ||
-      row["supplier_name"] !== null ||
-      row["supplier_ico"] !== null ||
-      row["supplier_dic"] !== null;
-    return {
+  decode: decodeEach(
+    (row: DbRow): ExpenseRow => ({
       id: readExpenseId(row["id"]),
       workspaceId: decodeWorkspaceId(row["workspace_id"]),
       revision: Number(row["revision"]),
       status: readExpenseStatus(row["status"]),
-      supplier: hasSupplier
-        ? {
-            contactId: readNullableContactId(row["contact_id"] ?? null),
-            name: readNullableText(row["supplier_name"] ?? null),
-            ico: readNullableText(row["supplier_ico"] ?? null),
-            dic: readNullableText(row["supplier_dic"] ?? null),
-            country: readNullableText(row["supplier_country"] ?? null),
-          }
-        : null,
+      supplier: decodeExpenseSupplier(row),
       supplierDocumentNumber: readNullableText(row["supplier_document_number"] ?? null),
+      variableSymbol: readNullableText(row["variable_symbol"] ?? null),
       issuedOn: readNullableIsoDate(row["issued_on"] ?? null),
       taxableSupplyOn: readNullableIsoDate(row["taxable_supply_on"] ?? null),
       dueOn: readNullableIsoDate(row["due_on"] ?? null),
@@ -226,8 +215,8 @@ const expenseSpec: TableSpec<ExpenseRow> = {
       removedAt: readNullableText(row["removed_at"] ?? null),
       createdAt: readText(row["created_at"]),
       updatedAt: readText(row["updated_at"]),
-    };
-  }),
+    }),
+  ),
   encode: (row) => ({
     id: row.id,
     workspace_id: row.workspaceId,
@@ -238,6 +227,7 @@ const expenseSpec: TableSpec<ExpenseRow> = {
     supplier_dic: row.supplier?.dic ?? null,
     supplier_country: row.supplier?.country ?? null,
     supplier_document_number: row.supplierDocumentNumber,
+    variable_symbol: row.variableSymbol,
     issued_on: row.issuedOn,
     taxable_supply_on: row.taxableSupplyOn,
     due_on: row.dueOn,
@@ -395,6 +385,31 @@ export const ExpensesRepoSql: Layer.Layer<ExpensesRepo, never, SqlClient.SqlClie
         attachments.remove(ws, id, expectedRevision),
       ),
       attachmentsOf,
+      findByVariableSymbol: Effect.fn("ExpensesRepo.findByVariableSymbol")((ws, normalizedVs) =>
+        expenses.select(
+          ws,
+          sql`removed_at is null and (
+            (variable_symbol is not null and ltrim(regexp_replace(variable_symbol, '[^0-9]', '', 'g'), '0') = ${normalizedVs})
+            or (variable_symbol is null and supplier_document_number is not null and ltrim(regexp_replace(supplier_document_number, '[^0-9]', '', 'g'), '0') = ${normalizedVs})
+          )`,
+        ),
+      ),
     });
   }),
 );
+
+function decodeExpenseSupplier(row: DbRow): ExpenseRow["supplier"] {
+  const hasSupplier =
+    row["contact_id"] !== null ||
+    row["supplier_name"] !== null ||
+    row["supplier_ico"] !== null ||
+    row["supplier_dic"] !== null;
+  if (!hasSupplier) return null;
+  return {
+    contactId: readNullableContactId(row["contact_id"] ?? null),
+    name: readNullableText(row["supplier_name"] ?? null),
+    ico: readNullableText(row["supplier_ico"] ?? null),
+    dic: readNullableText(row["supplier_dic"] ?? null),
+    country: readNullableText(row["supplier_country"] ?? null),
+  };
+}

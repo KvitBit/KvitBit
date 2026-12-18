@@ -51,6 +51,7 @@ export interface HttpConfigShape {
   readonly visitorSecret: Redacted.Redacted<string>;
   readonly posthog: PostHogSettings | null;
   readonly feedback?: FeedbackConfig | undefined;
+  readonly bankMailWebhookSecret?: Redacted.Redacted<string> | undefined;
 }
 
 export class HttpConfig extends Context.Service<HttpConfig, HttpConfigShape>()(
@@ -85,6 +86,7 @@ export const makeHttpConfig = (
         | "signUp"
         | "botProtection"
         | "feedback"
+        | "bankMailWebhookSecret"
         | "posthog"
         | "googleOAuth"
         | "githubOAuth"
@@ -114,6 +116,7 @@ export const makeHttpConfig = (
     visitorSecret: base.visitorSecret,
     posthog: base.posthog ?? null,
     feedback: base.feedback,
+    bankMailWebhookSecret: base.bankMailWebhookSecret,
   };
 };
 
@@ -140,6 +143,13 @@ export const HttpConfigLive: Layer.Layer<HttpConfig, Config.ConfigError> = Layer
     const feedbackOwners = yield* Config.String("KVITBIT_FEEDBACK_OWNER_EMAILS").pipe(
       Config.withDefault(""),
     );
+    const bankMailSecretOpt = yield* Config.option(
+      Config.Redacted("KVITBIT_BANK_MAIL_WEBHOOK_SECRET"),
+    );
+    const bankMailWebhookSecret = bankMailSecretOpt.pipe(
+      Option.filter((s) => s.pipe(Redacted.value, Str.trim).length > 0),
+      Option.getOrUndefined,
+    );
     return makeHttpConfig({
       appOrigin: server.appOrigin,
       trustedProxyHops: server.trustedProxyHops,
@@ -162,6 +172,7 @@ export const HttpConfigLive: Layer.Layer<HttpConfig, Config.ConfigError> = Layer
         feedbackRepo,
         feedbackOwners,
       ),
+      bankMailWebhookSecret,
     });
   }),
 );

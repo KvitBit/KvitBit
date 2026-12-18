@@ -548,3 +548,17 @@ export class BankAccountReferencesFake extends Context.Service<
     }),
   );
 }
+
+/**
+ * Narrow optional seam invoked inside `removeBankAccount` when a Bank Account is archived
+ * so its Bank Mail Feed (if any) is disabled inside the same transaction (ADR-0015).
+ */
+export class BankMailFeedRevoker extends Context.Service<
+  BankMailFeedRevoker,
+  {
+    readonly disableForBankAccount: (
+      workspaceId: WorkspaceId,
+      bankAccountId: BankAccountId,
+    ) => Effect.Effect<void, StoreUnavailable>;
+  }
+>()("@kvitbit/core/modules/workspaces/ports/BankMailFeedRevoker") {}

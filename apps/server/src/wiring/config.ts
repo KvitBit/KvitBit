@@ -37,6 +37,7 @@ export interface ShareSecretsConfig {
   readonly authSecret: Redacted.Redacted<string>;
   readonly shareKeyVersion: number;
   readonly appOrigin: string;
+  readonly bankMailDomain: string | null;
 }
 
 export interface PdfWiringConfig {
@@ -117,7 +118,9 @@ export const ShareSecretsConfigSchema: Effect.Effect<ShareSecretsConfig, Config.
       Config.withDefault(1),
     );
     const appOrigin = yield* loadValidatedAppOrigin;
-    return { authSecret, shareKeyVersion, appOrigin } satisfies ShareSecretsConfig;
+    const rawDomain = yield* optionalTrimmedString("KVITBIT_BANK_MAIL_DOMAIN");
+    const bankMailDomain = rawDomain !== undefined ? Str.toLowerCase(rawDomain) : null;
+    return { authSecret, shareKeyVersion, appOrigin, bankMailDomain } satisfies ShareSecretsConfig;
   });
 
 export const PdfWiringConfigSchema: Config.Config<PdfWiringConfig> = Config.all({

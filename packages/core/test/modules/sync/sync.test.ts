@@ -390,7 +390,7 @@ describe("Sync.changes access", () => {
     );
     const { pages, systemPage } = successOf(exit);
     for (const page of [...pages, systemPage]) {
-      expect(page.tag).toBe("1.15.2");
+      expect(page.tag).toBe("1.31.2");
       expect(page.changes).toHaveLength(1);
     }
   });
@@ -538,6 +538,7 @@ describe("Sync.changes over child tables", () => {
                   method: "bank_transfer",
                   note: null,
                   taxDocumentId: null,
+                  bankMovementId: null,
                   removedAt: null,
                   createdAt: "2026-11-23T09:00:00.000Z",
                   updatedAt: "2026-11-23T09:00:00.000Z",

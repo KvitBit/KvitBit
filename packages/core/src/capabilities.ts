@@ -1,4 +1,5 @@
 import type {
+  BankMovements,
   Contacts,
   Documents,
   Expenses,
@@ -26,6 +27,7 @@ type CorePortOperations = {
   readonly Expenses: Expenses["Service"];
   readonly Templates: Templates["Service"];
   readonly Payments: Payments["Service"];
+  readonly BankMovements: BankMovements["Service"];
   readonly PublicShareLinks: PublicShareLinks["Service"];
   readonly Reports: Reports["Service"];
   readonly AddressBooks: AddressBooks["Service"];
@@ -131,6 +133,20 @@ const corePorts = {
     record: "user",
     remove: "user",
     listFor: "user",
+  },
+  BankMovements: {
+    listFeeds: "user",
+    getFeed: "user",
+    updateFeed: "user",
+    rotateFeed: "user",
+    listInboundLogs: "user",
+    list: "user",
+    get: "user",
+    allocate: "user",
+    ignore: "user",
+    ignoreRemainder: "user",
+    reopen: "user",
+    ingestEmail: "runtime",
   },
   PublicShareLinks: {
     create: "user",

@@ -1199,6 +1199,35 @@ export const Mono = ({ value }: { readonly value: string }): Markup => (
   <span class={ui.mono}>{value}</span>
 );
 
+/**
+ * Compact ⓘ toggletip backed by native Popover API (`popover="auto"`) and CSS Anchor Positioning
+ * (`.kb-infotip`). Keeps explainers off the main layout while remaining keyboard and touch friendly.
+ */
+export const InfoTip = ({
+  id,
+  label,
+  text,
+}: {
+  readonly id: string;
+  readonly label: string;
+  readonly text: string;
+}): Markup => (
+  <span class="inline-flex items-center">
+    <button
+      type="button"
+      class="inline-flex size-4.5 flex-none cursor-pointer items-center justify-center rounded-full border border-outline-variant bg-transparent text-xs leading-none font-semibold text-on-surface-variant transition-colors duration-150 hover:border-primary hover:text-primary"
+      aria-label={label}
+      title={text}
+      {...{ popovertarget: id }}
+    >
+      i
+    </button>
+    <div id={id} class="kb-infotip" role="tooltip" {...{ popover: "auto" }}>
+      {text}
+    </div>
+  </span>
+);
+
 export const Amount = ({ value }: { readonly value: string }): Markup => (
   <span class={ui.num}>{value}</span>
 );

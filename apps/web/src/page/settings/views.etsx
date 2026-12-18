@@ -26,6 +26,7 @@ import { type PendingEdit, pendingLabels } from "../../app/pending";
 import * as Remote from "../../app/remote";
 import { defaultReportRoute, href } from "../../app/routing";
 import type { Markup } from "../../ui/html";
+import { Icon } from "../../ui/icons.etsx";
 import {
   ActionButton,
   Badge,
@@ -55,6 +56,8 @@ import { bannerVariants, buttonVariants, cn, ui } from "../../ui/styles";
 import { canOpenImport } from "../import/access";
 import { viewImport } from "../import/view.etsx";
 import { viewAddressBooks } from "./address-books-view.etsx";
+import { findFeedForAccount } from "./bank-mail-feed";
+import { viewBankMailFeedCell, viewBankMailFeedPanel } from "./bank-mail-feed-view.etsx";
 import { sCopy } from "./copy";
 import { EmailTextsEditor } from "./email-texts-view.etsx";
 import {
@@ -103,6 +106,7 @@ const viewMoreHub = (ctx: PageContext): Markup => {
     );
 
   const workspaceLinks: ReadonlyArray<{ readonly label: string; readonly to: string }> = [
+    { label: t.t("shell.nav.bankMovements"), to: href({ _tag: "BankMovements", ws, query: {} }) },
     { label: t.t("shell.nav.contacts"), to: href({ _tag: "Contacts", ws, query: {} }) },
     { label: t.t("shell.nav.templates"), to: href({ _tag: "Templates", ws }) },
     { label: t.t("shell.nav.priceList"), to: href({ _tag: "PriceList", ws }) },
@@ -463,96 +467,126 @@ const viewTaxRegime = (model: Model, ctx: PageContext, send: Send<Message>): Mar
 // --- Section 3: Bank Accounts -------------------------------------------------------------------
 
 const viewBankAccountTable = (
+  model: Model,
+  ctx: PageContext,
   send: Send<Message>,
   t: ReturnType<typeof translator>,
   editable: boolean,
   rows: ReadonlyArray<BankAccount>,
-): Markup => (
-  <Table<BankAccount>
-    caption={t.t("settings.bankAccounts.title")}
-    rows={rows}
-    rowKey={(b) => b.id}
-    columns={[
-      {
-        header: t.t("settings.bankAccounts.label"),
-        cell: (b) => b.name ?? "—",
-      },
-      {
-        header: t.t("common.field.iban"),
-        cell: (b) => {
-          const formattedIban = Format.formatIban(b.iban);
-          const primary = Format.formatBankAccount(b) ?? formattedIban;
-          return (
-            <div class={ui.stack}>
-              <span class={ui.mono}>{primary}</span>
-              {primary !== formattedIban && (
-                <span class={cn(ui.small, ui.muted, ui.mono)}>{formattedIban}</span>
-              )}
-            </div>
-          );
+): Markup => {
+  const feeds = Remote.dataOf(model.bankMailFeeds) ?? [];
+  const selectedFeedId = model.bankMailFeedPanel.selectedAccountId;
+  return (
+    <Table<BankAccount>
+      caption={t.t("settings.bankAccounts.title")}
+      rows={rows}
+      rowKey={(b) => b.id}
+      columns={[
+        {
+          header: t.t("settings.bankAccounts.label"),
+          cell: (b) => b.name ?? "—",
         },
-      },
-      {
-        header: t.t("common.field.bic"),
-        cell: (b) => <span class={ui.mono}>{b.bic ?? "—"}</span>,
-      },
-      {
-        header: t.t("common.field.currency"),
-        cell: (b) => (
-          <div class={ui.row}>
-            <Badge label={b.currency} tone={"outline"} />
-            {b.isDefault && (
-              <Badge
-                label={t.t("settings.bankAccounts.default", { currency: b.currency })}
-                tone={"paid"}
-              />
-            )}
-          </div>
-        ),
-      },
-      {
-        header: "",
-        align: "end",
-        cell: (b) =>
-          editable ? (
+        {
+          header: t.t("common.field.iban"),
+          cell: (b) => {
+            const formattedIban = Format.formatIban(b.iban);
+            const primary = Format.formatBankAccount(b) ?? formattedIban;
+            return (
+              <div class={ui.stack}>
+                <span class={ui.mono}>{primary}</span>
+                {primary !== formattedIban && (
+                  <span class={cn(ui.small, ui.muted, ui.mono)}>{formattedIban}</span>
+                )}
+              </div>
+            );
+          },
+        },
+        {
+          header: t.t("common.field.bic"),
+          cell: (b) => <span class={ui.mono}>{b.bic ?? "—"}</span>,
+        },
+        {
+          header: t.t("common.field.currency"),
+          cell: (b) => (
             <div class={ui.row}>
-              {!b.isDefault && (
-                <Button
-                  label={t.t("settings.bankAccounts.makeDefault", {
-                    currency: b.currency,
-                  })}
-                  small={true}
-                  variant={"ghost"}
-                  testId={`bank-account-make-default-${b.id}`}
-                  onClick={send(Message.ClickedMakeBankDefault({ id: b.id }))}
+              <Badge label={b.currency} tone={"outline"} />
+              {b.isDefault && (
+                <Badge
+                  label={t.t("settings.bankAccounts.default", { currency: b.currency })}
+                  tone={"paid"}
                 />
               )}
-              <Button
-                data-row-primary="true"
-                label={t.t("common.action.edit")}
-                small={true}
-                variant={"ghost"}
-                testId={`bank-account-edit-${b.id}`}
-                onClick={send(Message.ClickedEditBank({ id: b.id }))}
-              />
-              <Button
-                label={t.t("common.action.remove")}
-                small={true}
-                variant={"danger"}
-                testId={`bank-account-remove-${b.id}`}
-                onClick={send(Message.ClickedAskRemoveBank({ id: b.id }))}
-              />
             </div>
-          ) : (
-            ""
           ),
-      },
-    ]}
-  />
-);
+        },
+        ...(editable
+          ? [
+              {
+                header: t.t("settings.bankMailFeed.title"),
+                cell: (b: BankAccount) => viewBankMailFeedCell({ account: b, feeds, ctx }),
+              },
+            ]
+          : []),
+        {
+          header: "",
+          align: "end",
+          cell: (b) => {
+            if (!editable) return "";
+            const feed = findFeedForAccount(feeds, b.id);
+            const active = feed?.enabled === true;
+            const selected = selectedFeedId === b.id;
+            return (
+              <div class={ui.row}>
+                <Button
+                  label={
+                    active
+                      ? t.t("settings.bankMailFeed.title")
+                      : sCopy(ctx.locale, "mailFeed.setup")
+                  }
+                  icon={<Icon name="mail" size={14} />}
+                  small={true}
+                  variant={selected ? "primary" : "secondary"}
+                  testId={`bank-account-mail-feed-${b.id}`}
+                  onClick={send(Message.SelectedBankMailFeed({ bankAccountId: b.id }))}
+                />
+                {!b.isDefault && (
+                  <Button
+                    label={t.t("settings.bankAccounts.makeDefault", {
+                      currency: b.currency,
+                    })}
+                    small={true}
+                    variant={"ghost"}
+                    testId={`bank-account-make-default-${b.id}`}
+                    onClick={send(Message.ClickedMakeBankDefault({ id: b.id }))}
+                  />
+                )}
+                <Button
+                  data-row-primary="true"
+                  label={t.t("common.action.edit")}
+                  small={true}
+                  variant={"ghost"}
+                  testId={`bank-account-edit-${b.id}`}
+                  onClick={send(Message.ClickedEditBank({ id: b.id }))}
+                />
+                <Button
+                  label={t.t("common.action.remove")}
+                  small={true}
+                  variant={"danger"}
+                  testId={`bank-account-remove-${b.id}`}
+                  onClick={send(Message.ClickedAskRemoveBank({ id: b.id }))}
+                />
+              </div>
+            );
+          },
+        },
+      ]}
+    />
+  );
+};
 
 const viewBankAccountList = (
   model: Model,
+  ctx: PageContext,
   send: Send<Message>,
   t: ReturnType<typeof translator>,
   editable: boolean,
@@ -568,6 +602,7 @@ const viewBankAccountList = (
               t.t("common.field.iban"),
               t.t("common.field.bic"),
               t.t("common.field.currency"),
+              ...(editable ? [t.t("settings.bankMailFeed.title")] : []),
               { label: "", align: "end" },
             ]}
             rows={2}
@@ -581,7 +616,7 @@ const viewBankAccountList = (
               <EmptyState title={t.t("settings.bankAccounts.empty")} />
             ),
           ]
-        : [viewBankAccountTable(send, t, editable, rows)]}
+        : [viewBankAccountTable(model, ctx, send, t, editable, rows)]}
   </Card>
 );
 
@@ -739,9 +774,12 @@ const viewBankAccounts = (model: Model, ctx: PageContext, send: Send<Message>): 
       ? undefined
       : Option.getOrUndefined(Arr.findFirst(rows, (b) => b.id === f.removingId));
 
+  const feedPanel = viewBankMailFeedPanel({ model, ctx, send, editable, accounts: rows });
+
   return (
     <div class={ui.stack}>
-      {viewBankAccountList(model, send, t, editable, rows)}
+      {viewBankAccountList(model, ctx, send, t, editable, rows)}
+      {feedPanel}
       {viewBankAccountForm(ctx, send, t, editable, f)}
       {viewBankAccountRemoval(ctx, send, t, f, removing, rows)}
     </div>

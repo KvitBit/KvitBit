@@ -8,6 +8,7 @@
  *   core-identity, bound from its Workspace snapshot).
  */
 import type {
+  BankMovementId,
   Caller,
   CurrencyCode,
   ExpenseId,
@@ -15,6 +16,7 @@ import type {
   NotFound,
   WorkspaceId,
 } from "@kvitbit/domain/contract";
+import type * as BigDecimal from "effect/BigDecimal";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 import type { StoreUnavailable } from "../../store/CoreStore";
@@ -66,3 +68,23 @@ export class PaymentSettings extends Context.Service<
     ) => Effect.Effect<boolean, NotFound | StoreUnavailable>;
   }
 >()("@kvitbit/core/modules/payments/ports/PaymentSettings") {}
+
+/**
+ * Narrow optional seam from `Payments.remove` into `bankMovements` (ADR-0015).
+ * Keeps S4 lock order (`bank_movements` locked BEFORE Document/Expense) without circular module imports.
+ */
+export class BankMovementPayments extends Context.Service<
+  BankMovementPayments,
+  {
+    readonly lock: (
+      workspaceId: WorkspaceId,
+      movementId: BankMovementId,
+    ) => Effect.Effect<void, StoreUnavailable>;
+    readonly onPaymentRemoved: (
+      caller: Caller,
+      workspaceId: WorkspaceId,
+      movementId: BankMovementId,
+      removedAmount: BigDecimal.BigDecimal,
+    ) => Effect.Effect<void, StoreUnavailable>;
+  }
+>()("@kvitbit/core/modules/payments/ports/BankMovementPayments") {}

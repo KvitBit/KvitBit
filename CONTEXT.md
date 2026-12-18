@@ -120,6 +120,14 @@ _Avoid_: Cost, bill, purchase, received invoice
 A recorded settlement event (full or partial) applied to an issued document or an Expense, with amount, currency, date, and method.
 _Avoid_: Transaction, settlement, transfer
 
+**Bank Mail Feed**:
+A rotatable per-Bank-Account receiving email address and authentication policy that accepts automated bank movement notifications for a Workspace, along with its short-lived log of non-payment or rejected inbound emails.
+_Avoid_: Bank inbox, payment alias, bank webhook
+
+**Bank Movement**:
+One incoming or outgoing transfer parsed from a Bank Mail Feed notification, tracked independently from Payments until automatically or manually matched (in full or split) to issued documents or Expenses, or ignored.
+_Avoid_: Bank transaction, bank record, statement line
+
 **QR Platba**:
 A Czech SPAYD-formatted payment QR code embedded on issued documents and public share links for instant bank transfer scanning.
 _Avoid_: Payment barcode, bank QR

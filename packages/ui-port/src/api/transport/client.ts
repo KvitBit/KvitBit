@@ -275,6 +275,7 @@ const make = (
         documents: group("documents"),
         shareLinks: group("shareLinks"),
         payments: group("payments"),
+        bankMovements: group("bankMovements"),
         expenses: group("expenses"),
         templates: group("templates"),
         reports: group("reports"),

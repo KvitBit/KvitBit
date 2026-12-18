@@ -57,6 +57,7 @@ const makeHealthRoutes = (config: MailForwarderConfigShape, tlsEnabled: boolean)
         relayMode: config.relayMode,
         tlsEnabled,
         aliasCount: config.allowedRecipients.size,
+        bankMailEnabled: config.bankMail !== undefined,
       }),
     ),
   );
@@ -67,19 +68,24 @@ export const MailForwarderLive = Layer.unwrap(
     const tlsMaterial = yield* readOptionalTlsMaterial(config);
     const tlsEnabled = tlsMaterial !== undefined;
 
-    const relayLayer = layerMailRelay({
+    const baseRelayConfig = {
       domain: config.domain,
       forwardTo: config.forwardTo,
       forwardFrom: config.forwardFrom,
       archiveBucket: config.archiveBucket,
       relayMode: config.relayMode,
       resendApiKey: config.resendApiKey,
-    }).pipe(Layer.provide(FetchHttpClient.layer));
+    };
+    const relayLayer = layerMailRelay(
+      config.bankMail === undefined
+        ? baseRelayConfig
+        : { ...baseRelayConfig, bankMail: config.bankMail },
+    ).pipe(Layer.provide(FetchHttpClient.layer));
 
     const smtpLayer = Layer.effectDiscard(
       Effect.gen(function* () {
         const relay = yield* MailRelay;
-        const bound = yield* startSmtpServer({
+        const baseSmtpOptions = {
           host: "0.0.0.0",
           port: config.smtpPort,
           domain: config.domain,
@@ -87,13 +93,19 @@ export const MailForwarderLive = Layer.unwrap(
           allowedRecipients: config.allowedRecipients,
           onMessage: relay.handleMessage,
           ...(tlsMaterial ?? {}),
-        });
+        };
+        const bound = yield* startSmtpServer(
+          config.bankMail === undefined
+            ? baseSmtpOptions
+            : { ...baseSmtpOptions, bankMailDomain: config.bankMail.domain },
+        );
         yield* Effect.logInfo("mail_forwarder_started", {
           mxHost: config.mxHost,
           domain: config.domain,
           smtpPort: bound.port,
           relayMode: config.relayMode,
           tlsEnabled,
+          bankMailEnabled: config.bankMail !== undefined,
           aliases: [...config.allowedRecipients].sort(Order.String),
         });
       }),

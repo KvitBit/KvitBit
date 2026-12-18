@@ -1,4 +1,5 @@
 export * from "./auth";
+export * from "./bankMovements";
 export * from "./contacts";
 export * from "./documents";
 export * from "./enums";

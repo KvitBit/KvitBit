@@ -34,6 +34,23 @@ const pairs: ReadonlyArray<readonly [string, ReadonlyArray<string>, ReadonlyArra
   ["ThemeMode", Enums.themeModeValues, Domain.ThemeMode.literals],
   ["ThemeStyle", Enums.themeStyleValues, Domain.ThemeStyle.literals],
   ["ThemeContrast", Enums.themeContrastValues, Domain.ThemeContrast.literals],
+  ["BankProvider", Enums.bankProviderValues, Domain.BankProvider.literals],
+  [
+    "BankMovementDirection",
+    Enums.bankMovementDirectionValues,
+    Domain.BankMovementDirection.literals,
+  ],
+  ["BankMovementStatus", Enums.bankMovementStatusValues, Domain.BankMovementStatus.literals],
+  [
+    "BankMovementReviewReason",
+    Enums.bankMovementReviewReasonValues,
+    Domain.BankMovementReviewReason.literals,
+  ],
+  [
+    "BankMailInboundOutcome",
+    Enums.bankMailInboundOutcomeValues,
+    Domain.BankMailInboundOutcome.literals,
+  ],
 ];
 
 describe("db enums match @kvitbit/domain literals", () => {

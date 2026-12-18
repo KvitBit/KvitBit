@@ -12,6 +12,7 @@ export * from "./errors";
 export * from "./ids";
 export * from "./locale";
 export * from "./modules/audit";
+export * from "./modules/bankMovements";
 export * from "./modules/contacts";
 export * from "./modules/documents";
 export * from "./modules/expenses";

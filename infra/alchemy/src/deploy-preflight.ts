@@ -67,6 +67,7 @@ export const SECRET_FLAG_ENV_VARS = [
   "KVITBIT_ENABLE_ALTCHA_HMAC_KEY_SECRET",
   "KVITBIT_ENABLE_TURBO_CACHE",
   "KVITBIT_ENABLE_SECRETS_KEYS_SECRET",
+  "KVITBIT_ENABLE_BANK_MAIL_WEBHOOK_SECRET",
 ] as const;
 type SecretFlagEnvVar = (typeof SECRET_FLAG_ENV_VARS)[number];
 
@@ -463,9 +464,11 @@ export const validateDeployPreflight = (env: DeployEnv): DeployPreflightResult =
   const modes = validateProductionModes(env);
   if (!modes.ok) return modes;
 
-  // The Alchemy stack check rejects an enabled keyring without a kid in every mode, bootstraps too.
-  const keyring = validateSecretsKeyring(env, normalizedBooleans);
-  if (keyring !== undefined) return keyring;
+  // The Alchemy stack check rejects an enabled keyring without a kid or a half-configured bank
+  // mail feed in every mode, bootstraps too.
+  const preBootstrap =
+    validateSecretsKeyring(env, normalizedBooleans) ?? validateBankMail(env, normalizedBooleans);
+  if (preBootstrap !== undefined) return preBootstrap;
 
   const edgeProvider = trimOptional(env["KVITBIT_EDGE_PROVIDER"]);
   if (edgeProvider !== undefined && edgeProvider !== "gcp" && edgeProvider !== "cloudflare") {
@@ -718,6 +721,34 @@ const validateSecretsKeyring = (
         "KVITBIT_ENABLE_SECRETS_KEYS_SECRET=true requires the KVITBIT_SECRETS_ACTIVE_KID repository variable.",
       )
     : undefined;
+
+const validateBankMail = (
+  env: DeployEnv,
+  normalizedBooleans: SecretFlags,
+): DeployPreflightFailure | undefined => {
+  const domain = trimOptional(env["KVITBIT_BANK_MAIL_DOMAIN"]);
+  const enableSecret = normalizedBooleans.KVITBIT_ENABLE_BANK_MAIL_WEBHOOK_SECRET;
+  if (domain === undefined && !enableSecret) return undefined;
+  if (domain === undefined) {
+    return failPreflight(
+      "KVITBIT_BANK_MAIL_DOMAIN",
+      "KVITBIT_ENABLE_BANK_MAIL_WEBHOOK_SECRET=true requires KVITBIT_BANK_MAIL_DOMAIN.",
+    );
+  }
+  if (!isValidDomain(domain)) {
+    return failPreflight(
+      "KVITBIT_BANK_MAIL_DOMAIN",
+      `Invalid domain in KVITBIT_BANK_MAIL_DOMAIN: '${domain}'`,
+    );
+  }
+  if (!enableSecret) {
+    return failPreflight(
+      "KVITBIT_ENABLE_BANK_MAIL_WEBHOOK_SECRET",
+      "KVITBIT_BANK_MAIL_DOMAIN requires KVITBIT_ENABLE_BANK_MAIL_WEBHOOK_SECRET=true.",
+    );
+  }
+  return undefined;
+};
 
 const validateProductionSecrets = (
   emailMode: EmailMode | undefined,

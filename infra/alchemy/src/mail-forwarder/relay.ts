@@ -28,8 +28,17 @@ import * as Option from "effect/Option";
 import type * as Redacted from "effect/Redacted";
 import * as Ref from "effect/Ref";
 import * as Str from "effect/String";
-import type { MailRelayMode } from "./config";
+import {
+  type DkimSignatureResult,
+  type DnsResolverService,
+  type SpfResult,
+  verifyDkim,
+  verifySpf,
+} from "./auth";
+import { buildBankMailWebhookPayload, postBankMailWebhook } from "./bankWebhook";
+import type { BankMailConfig, MailRelayMode } from "./config";
 import { type ParsedEmail, parseEmail, trimAsciiWsp } from "./mime";
+import { parseBankMailToken } from "./smtp";
 
 const zaZaZaPattern = /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/;
 const resendBasePattern = /\/+$/;
@@ -62,6 +71,8 @@ export interface MailRelayConfig {
   readonly metadataTokenUrl?: string;
   readonly maxForwardedAttachmentBytes?: number;
   readonly requestTimeout?: Duration.Input;
+  readonly bankMail?: BankMailConfig;
+  readonly dnsResolver?: DnsResolverService;
 }
 
 export interface MailRelayService {
@@ -660,6 +671,219 @@ const forwardArchivedMessage = (
     };
   });
 
+interface BankRecipientTarget {
+  readonly recipient: string;
+  readonly token: string;
+}
+
+const partitionRecipients = (
+  recipients: ReadonlyArray<string>,
+  bankMailDomain: string | undefined,
+): {
+  readonly aliasRecipients: ReadonlyArray<string>;
+  readonly bankRecipients: ReadonlyArray<BankRecipientTarget>;
+} => {
+  const aliasRecipients: Array<string> = [];
+  const bankRecipients: Array<BankRecipientTarget> = [];
+  for (const recipient of recipients) {
+    const token =
+      bankMailDomain === undefined ? null : parseBankMailToken(recipient, bankMailDomain);
+    if (token !== null) {
+      bankRecipients.push({ recipient, token });
+    } else {
+      aliasRecipients.push(recipient);
+    }
+  }
+  return { aliasRecipients, bankRecipients };
+};
+
+const isAllAuthTempError = (spf: SpfResult, dkim: ReadonlyArray<DkimSignatureResult>): boolean => {
+  const allDkimTempError = Arr.every(dkim, (sig) => sig.status === "temperror");
+  if (spf.status === "temperror" && allDkimTempError) return true;
+  return spf.status === "none" && dkim.length > 0 && allDkimTempError;
+};
+
+const deliverBankRecipients = (params: {
+  readonly client: HttpClient.HttpClient;
+  readonly bankMail: BankMailConfig;
+  readonly dnsResolver: DnsResolverService | undefined;
+  readonly timeout: Duration.Input;
+  readonly message: InboundMessage;
+  readonly parsed: ParsedEmail;
+  readonly bankRecipients: ReadonlyArray<BankRecipientTarget>;
+}): Effect.Effect<RelayResult> =>
+  Effect.gen(function* () {
+    const { client, bankMail, dnsResolver, timeout, message, parsed, bankRecipients } = params;
+    const spf = yield* verifySpf(
+      { remoteIp: message.remoteIp, mailFrom: message.mailFrom, heloDomain: message.helo },
+      dnsResolver,
+    );
+    const dkim = yield* verifyDkim(
+      message.rawBytes,
+      dnsResolver === undefined ? undefined : { dns: dnsResolver },
+    );
+
+    if (isAllAuthTempError(spf, dkim)) {
+      yield* Effect.logError("bank_mail_auth_temperror", {
+        remoteIp: message.remoteIp,
+        spfStatus: spf.status,
+        spfDomain: spf.domain,
+        dkimCount: dkim.length,
+      });
+      return {
+        smtpCode: 451 as const,
+        smtpMessage: "4.4.3 Temporary authentication lookup failure",
+      };
+    }
+
+    const receivedAtMs = yield* Clock.currentTimeMillis;
+    for (const target of bankRecipients) {
+      const payload = buildBankMailWebhookPayload({
+        token: target.token,
+        receivedAtMs,
+        remoteIp: message.remoteIp,
+        helo: message.helo,
+        mailFrom: message.mailFrom,
+        parsed,
+        spf,
+        dkim,
+      });
+      const postResult = yield* Effect.result(
+        postBankMailWebhook({ client, bankMail, payload, timeout }),
+      );
+      if (postResult._tag === "Failure") {
+        yield* Effect.logError("bank_mail_webhook_transient_error", {
+          remoteIp: message.remoteIp,
+          status: postResult.failure.status,
+          reason: postResult.failure.reason,
+        });
+        return {
+          smtpCode: 451 as const,
+          smtpMessage: "4.3.0 Temporary bank feed delivery failure",
+        };
+      }
+      if (postResult.success.permanentClientError) {
+        yield* Effect.logWarning("bank_mail_webhook_permanent_client_error", {
+          remoteIp: message.remoteIp,
+          status: postResult.success.status,
+        });
+      }
+    }
+
+    yield* Effect.logInfo("bank_mail_forwarded", {
+      remoteIp: message.remoteIp,
+      tls: message.tls,
+      recipientCount: bankRecipients.length,
+      spfStatus: spf.status,
+      dkimCount: dkim.length,
+    });
+    return {
+      smtpCode: 250 as const,
+      smtpMessage: "2.0.0 OK",
+    };
+  });
+
+interface AliasDeliveryDeps {
+  readonly config: MailRelayConfig;
+  readonly archiveToGcs: ReturnType<typeof makeGcsArchive>;
+  readonly postResend: ReturnType<typeof makePostResend>;
+  readonly alertRecipient: string;
+  readonly maxAttachmentBytes: number;
+}
+
+const deliverAliasRecipients = (
+  deps: AliasDeliveryDeps,
+  aliasMessage: InboundMessage,
+  parsed: ParsedEmail,
+): Effect.Effect<RelayResult> =>
+  Effect.gen(function* () {
+    const deliveryFingerprint = computeDeliveryFingerprint(aliasMessage);
+    const includeAlertsCopy = canonicalRecipients(aliasMessage.rcptTo).includes(
+      deps.alertRecipient,
+    );
+    const archiveResult = yield* Effect.result(
+      deps.archiveToGcs(aliasMessage.rawBytes, deliveryFingerprint, includeAlertsCopy),
+    );
+    if (archiveResult._tag === "Failure") {
+      yield* Effect.logError("mail_archive_failed", {
+        remoteIp: aliasMessage.remoteIp,
+        rcptTo: aliasMessage.rcptTo,
+        sizeBytes: aliasMessage.rawBytes.byteLength,
+        reason: archiveResult.failure.reason,
+      });
+      return { smtpCode: 451 as const, smtpMessage: "4.3.0 Temporary storage error" };
+    }
+    const archive = archiveResult.success;
+
+    if (deps.config.relayMode === "archive-only") {
+      yield* Effect.logInfo("mail_archived_only", {
+        remoteIp: aliasMessage.remoteIp,
+        tls: aliasMessage.tls,
+        rcptTo: aliasMessage.rcptTo,
+        sizeBytes: aliasMessage.rawBytes.byteLength,
+        archivePath: archive.uri,
+      });
+      return {
+        smtpCode: 250 as const,
+        smtpMessage: "2.0.0 OK archived",
+        archivePath: archive.uri,
+      };
+    }
+
+    return yield* forwardArchivedMessage(
+      deps.config,
+      deps.postResend,
+      aliasMessage,
+      parsed,
+      deliveryFingerprint,
+      archive.uri,
+      deps.maxAttachmentBytes,
+    );
+  });
+
+const routeInboundMessage = (params: {
+  readonly aliasDeps: AliasDeliveryDeps;
+  readonly client: HttpClient.HttpClient;
+  readonly timeout: Duration.Input;
+  readonly message: InboundMessage;
+}): Effect.Effect<RelayResult> =>
+  Effect.gen(function* () {
+    const { aliasDeps, client, timeout, message } = params;
+    const { config } = aliasDeps;
+    const parsed = parseEmail(message.rawBytes);
+    const recipients = canonicalRecipients(message.rcptTo);
+    const { aliasRecipients, bankRecipients } = partitionRecipients(
+      recipients,
+      config.bankMail?.domain,
+    );
+
+    if (bankRecipients.length === 0 || config.bankMail === undefined) {
+      return yield* deliverAliasRecipients(aliasDeps, message, parsed);
+    }
+
+    const bankResult = yield* deliverBankRecipients({
+      client,
+      bankMail: config.bankMail,
+      dnsResolver: config.dnsResolver,
+      timeout,
+      message,
+      parsed,
+      bankRecipients,
+    });
+
+    // Bank-only messages bypass GCS archival and Resend forwarding completely.
+    if (aliasRecipients.length === 0) {
+      return bankResult;
+    }
+
+    const aliasResult = yield* deliverAliasRecipients(
+      aliasDeps,
+      { ...message, rcptTo: aliasRecipients },
+      parsed,
+    );
+    return bankResult.smtpCode !== 250 ? bankResult : aliasResult;
+  });
+
 const makeMailRelay = (
   config: MailRelayConfig,
 ): Effect.Effect<MailRelayService, never, HttpClient.HttpClient> =>
@@ -675,59 +899,20 @@ const makeMailRelay = (
       "",
     )(config.gcsUploadBaseUrl ?? DEFAULT_GCS_UPLOAD_BASE_URL);
     const metadataUrl = config.metadataTokenUrl ?? DEFAULT_METADATA_TOKEN_URL;
-    const maxAttachmentBytes =
-      config.maxForwardedAttachmentBytes ?? DEFAULT_MAX_FORWARDED_ATTACHMENT_BYTES;
     const timeout = config.requestTimeout ?? DEFAULT_TIMEOUT;
 
     const getAccessToken = accessToken(client, metadataUrl, timeout, tokenRef);
-    const archiveToGcs = makeGcsArchive(client, config, gcsBase, getAccessToken, timeout);
-    const postResend = makePostResend(client, resendBase, config, timeout);
-    const alertRecipient = `alerts@${Str.toLowerCase(config.domain)}`;
+    const aliasDeps: AliasDeliveryDeps = {
+      config,
+      archiveToGcs: makeGcsArchive(client, config, gcsBase, getAccessToken, timeout),
+      postResend: makePostResend(client, resendBase, config, timeout),
+      alertRecipient: `alerts@${Str.toLowerCase(config.domain)}`,
+      maxAttachmentBytes:
+        config.maxForwardedAttachmentBytes ?? DEFAULT_MAX_FORWARDED_ATTACHMENT_BYTES,
+    };
 
     const handleMessage: MailRelayService["handleMessage"] = Effect.fn("MailRelay.handleMessage")(
-      function* (message) {
-        const parsed = parseEmail(message.rawBytes);
-        const deliveryFingerprint = computeDeliveryFingerprint(message);
-        const includeAlertsCopy = canonicalRecipients(message.rcptTo).includes(alertRecipient);
-        const archiveResult = yield* Effect.result(
-          archiveToGcs(message.rawBytes, deliveryFingerprint, includeAlertsCopy),
-        );
-        if (archiveResult._tag === "Failure") {
-          yield* Effect.logError("mail_archive_failed", {
-            remoteIp: message.remoteIp,
-            rcptTo: message.rcptTo,
-            sizeBytes: message.rawBytes.byteLength,
-            reason: archiveResult.failure.reason,
-          });
-          return { smtpCode: 451 as const, smtpMessage: "4.3.0 Temporary storage error" };
-        }
-        const archive = archiveResult.success;
-
-        if (config.relayMode === "archive-only") {
-          yield* Effect.logInfo("mail_archived_only", {
-            remoteIp: message.remoteIp,
-            tls: message.tls,
-            rcptTo: message.rcptTo,
-            sizeBytes: message.rawBytes.byteLength,
-            archivePath: archive.uri,
-          });
-          return {
-            smtpCode: 250 as const,
-            smtpMessage: "2.0.0 OK archived",
-            archivePath: archive.uri,
-          };
-        }
-
-        return yield* forwardArchivedMessage(
-          config,
-          postResend,
-          message,
-          parsed,
-          deliveryFingerprint,
-          archive.uri,
-          maxAttachmentBytes,
-        );
-      },
+      (message) => routeInboundMessage({ aliasDeps, client, timeout, message }),
     );
 
     return MailRelay.of({ handleMessage });

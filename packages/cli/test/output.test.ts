@@ -26,4 +26,28 @@ describe("renderText", () => {
     expect(renderText(true)).toBe("true");
     expect(renderText(null)).toBe("-");
   });
+
+  test("summary rows format Money amounts and bank movement fields", () => {
+    expect(
+      renderText({
+        items: [
+          {
+            id: "m1",
+            bookedOn: "2026-12-10",
+            direction: "in",
+            amount: { amount: "1210", currency: "CZK" },
+            status: "unmatched",
+            variableSymbol: "20260001",
+            counterpartyName: "Acme s.r.o.",
+          },
+          {
+            id: "m2",
+            amount: { amount: "10", currency: "CZK", extra: true },
+            status: "ignored",
+          },
+        ],
+        nextCursor: null,
+      }),
+    ).toBe("m1  2026-12-10  in  1210 CZK  unmatched  20260001  Acme s.r.o.\nm2  ignored");
+  });
 });

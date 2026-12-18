@@ -13,6 +13,7 @@ import {
   ShareLinkKeys,
 } from "@kvitbit/core";
 import {
+  BankMailFeedId,
   ContactId,
   ContactSnapshot,
   CurrencyCode,
@@ -28,7 +29,7 @@ import {
   ShareToken,
   WorkspaceId,
 } from "@kvitbit/domain/contract";
-import { BlobKey, BlobStorage, EmailSender } from "@kvitbit/domain/ports";
+import { BankMailTokens, BlobKey, BlobStorage, EmailSender } from "@kvitbit/domain/ports";
 import * as BigDecimal from "effect/BigDecimal";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
@@ -58,6 +59,7 @@ import {
   EmailSenderLive,
   type EmailWiringConfig,
   EmailWiringConfigSchema,
+  makeBankMailTokensLayer,
   makeBlobStorageLayer,
   makeEmailSenderLayer,
   makeInvitationTokensLayer,
@@ -71,6 +73,8 @@ import {
 } from "../../src/wiring/attachmentInventory";
 import { DeliveryJobsLive } from "../../src/wiring/workflows";
 import { NoQueriesSqlLive } from "./no-queries-sql";
+
+const BANK_MAIL_ADDRESS_RE = /^bank\.[a-z0-9]{32}@kvitbit\.com$/;
 
 const money = (amount: string, currency = "CZK"): Money => ({
   amount: BigDecimal.fromStringUnsafe(amount),
@@ -202,6 +206,7 @@ describe("wiring: secrets (HKDF ShareLinkKeys & InvitationTokens)", () => {
             authSecret: secret,
             shareKeyVersion: 3,
             appOrigin: "https://kvitbit.com///",
+            bankMailDomain: null,
           }),
         ),
       ),
@@ -234,6 +239,30 @@ describe("wiring: secrets (HKDF ShareLinkKeys & InvitationTokens)", () => {
       218, 205, 9, 3, 189, 15, 128, 237, 14, 32, 88, 182, 43, 170, 251, 45, 33, 1, 86, 220, 77, 248,
       187, 68, 22, 237, 29, 92, 151, 75, 247, 184,
     ]);
+  });
+
+  test("BankMailTokens derives deterministic 32-char dot-prefixed addresses and hashes per (feedId, epoch)", async () => {
+    const secret = Redacted.make("bank-mail-hkdf-secret");
+    const feedId = BankMailFeedId.make("01950000-0000-7000-8000-000000000088");
+
+    const result = await Effect.runPromise(
+      Effect.gen(function* () {
+        const tokens = yield* BankMailTokens;
+        const e1a = yield* tokens.derive(feedId, 1);
+        const e1b = yield* tokens.derive(feedId, 1);
+        const e2 = yield* tokens.derive(feedId, 2);
+        const hashed = yield* tokens.hash(e1a.token);
+        return { domain: tokens.domain, e1a, e1b, e2, hashed };
+      }).pipe(Effect.provide(makeBankMailTokensLayer(secret, "kvitbit.com"))),
+    );
+
+    expect(result.domain).toBe("kvitbit.com");
+    expect(result.e1a).toEqual(result.e1b);
+    expect(result.e1a.address).toMatch(BANK_MAIL_ADDRESS_RE);
+    expect(result.e2.address).toMatch(BANK_MAIL_ADDRESS_RE);
+    expect(result.e1a.token).not.toBe(result.e2.token);
+    expect(result.e1a.tokenHash).toBe(result.hashed);
+    expect(result.e1a.tokenHash).toHaveLength(64);
   });
 });
 

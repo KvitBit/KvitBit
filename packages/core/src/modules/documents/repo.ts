@@ -20,6 +20,7 @@ import type {
 import * as EffectArray from "effect/Array";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Fn from "effect/Function";
 import * as Layer from "effect/Layer";
 import * as EffectRecord from "effect/Record";
 import * as EffectString from "effect/String";
@@ -139,6 +140,11 @@ export class DocumentsRepo extends Context.Service<
       workspaceId: WorkspaceId,
       bankAccountId: BankAccountId,
     ) => Effect.Effect<ReadonlyArray<DocumentRecord>, StoreUnavailable>;
+    /** Documents in the Workspace whose normalized variable symbol equals `normalizedVs`. */
+    readonly findByVariableSymbol: (
+      workspaceId: WorkspaceId,
+      normalizedVs: string,
+    ) => Effect.Effect<ReadonlyArray<DocumentRecord>, StoreUnavailable>;
   }
 >()("@kvitbit/core/modules/documents/repo/DocumentsRepo") {}
 
@@ -219,6 +225,12 @@ const reportableDocuments = (table: Collection<DocumentRecord>) =>
         ),
   );
 
+const NON_DIGITS_RE = /\D+/g;
+const LEADING_ZEROS_RE = /^0+/;
+
+const normalizeVsDigits = (raw: string): string =>
+  Fn.pipe(raw, EffectString.replace(NON_DIGITS_RE, ""), EffectString.replace(LEADING_ZEROS_RE, ""));
+
 /** In-memory `DocumentsRepo` on `MemoryTables` (tests). */
 export const DocumentsRepoMemory: Layer.Layer<DocumentsRepo, never, MemoryTables> =
   MemoryTables.pipe(
@@ -266,6 +278,17 @@ export const DocumentsRepoMemory: Layer.Layer<DocumentsRepo, never, MemoryTables
                   row.given.bankAccount === bankAccountId ||
                   row.issuer.bankAccount?.id === bankAccountId,
               ),
+            ),
+        ),
+        findByVariableSymbol: Effect.fn("DocumentsRepo.findByVariableSymbol")(
+          (workspaceId, normalizedVs) =>
+            Effect.map(table.list(workspaceId, {}), (rows) =>
+              EffectArray.filter(rows, (row) => {
+                const raw = row.variableSymbol;
+                if (raw === null) return false;
+                const clean = normalizeVsDigits(raw);
+                return clean !== "" && clean === normalizedVs;
+              }),
             ),
         ),
       });

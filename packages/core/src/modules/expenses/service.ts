@@ -204,6 +204,7 @@ const AUDITED: ReadonlyArray<keyof ReturnType<typeof viewFields>> = [
   "status",
   "supplier",
   "supplierDocumentNumber",
+  "variableSymbol",
   "issuedOn",
   "taxableSupplyOn",
   "dueOn",
@@ -267,6 +268,53 @@ const resolveSupplier = (
           country: ref.manual.country ?? null,
         });
 
+const EXPENSE_VS_PATTERN = /^\d{1,10}$/;
+
+const parseExpenseVariableSymbol = (
+  value: string | null,
+): Effect.Effect<string | null, Invalid> => {
+  if (value === null) return Effect.succeed(null);
+  const trimmed = EffectString.trim(value);
+  if (trimmed === "") return Effect.succeed(null);
+  if (!EXPENSE_VS_PATTERN.test(trimmed)) {
+    return Effect.fail(invalid("expense.variable_symbol_invalid", ["variableSymbol"]));
+  }
+  return Effect.succeed(trimmed);
+};
+
+const keep = <A>(existing: A, patch: A | undefined): A => (patch === undefined ? existing : patch);
+
+const patchTotal = (
+  existing: ExpenseRow["total"],
+  patch: ExpenseFields["total"],
+): ExpenseRow["total"] =>
+  patch === undefined ? existing : patch === null ? null : BigDecimal.normalize(patch);
+
+const patchVatLines = (
+  existing: ExpenseRow["vatLines"],
+  patch: ExpenseFields["vat"],
+): ExpenseRow["vatLines"] => {
+  if (patch === undefined) return existing;
+  if (patch === null) return null;
+  return EffectArray.map(patch, (l) => ({
+    treatment: l.treatment,
+    base: BigDecimal.normalize(l.base),
+    vat: BigDecimal.normalize(l.vat ?? BigDecimal.fromBigInt(0n)),
+    selfAssessed: l.selfAssessed ?? null,
+  }));
+};
+
+const patchSupplier = Effect.fn("patchSupplier")(function* (
+  suppliers: ExpenseSuppliers["Service"],
+  caller: Caller,
+  existing: ExpenseRow["supplier"],
+  patch: ExpenseFields["supplier"],
+) {
+  if (patch === undefined) return existing;
+  if (patch === null) return null;
+  return yield* resolveSupplier(suppliers, caller, patch);
+});
+
 /** Applies the given fields onto `base` (absent keys keep, null clears). */
 const applyFields = Effect.fn("applyFields")(function* (
   suppliers: ExpenseSuppliers["Service"],
@@ -274,40 +322,23 @@ const applyFields = Effect.fn("applyFields")(function* (
   base: ExpenseRow,
   fields: ExpenseFields,
 ) {
-  const supplier =
-    fields.supplier === undefined
-      ? base.supplier
-      : fields.supplier === null
-        ? null
-        : yield* resolveSupplier(suppliers, caller, fields.supplier);
-  const keep = <A>(existing: A, patch: A | undefined): A =>
-    patch === undefined ? existing : patch;
+  const supplier = yield* patchSupplier(suppliers, caller, base.supplier, fields.supplier);
+  const variableSymbol =
+    fields.variableSymbol === undefined
+      ? base.variableSymbol
+      : yield* parseExpenseVariableSymbol(fields.variableSymbol);
   const next: ExpenseRow = {
     ...base,
     status: fields.status ?? base.status,
     supplier,
     supplierDocumentNumber: keep(base.supplierDocumentNumber, fields.supplierDocumentNumber),
+    variableSymbol,
     issuedOn: keep(base.issuedOn, fields.issuedOn),
     taxableSupplyOn: keep(base.taxableSupplyOn, fields.taxableSupplyOn),
     dueOn: keep(base.dueOn, fields.dueOn),
     currency: keep(base.currency, fields.currency),
-    total:
-      fields.total === undefined
-        ? base.total
-        : fields.total === null
-          ? null
-          : BigDecimal.normalize(fields.total),
-    vatLines:
-      fields.vat === undefined
-        ? base.vatLines
-        : fields.vat === null
-          ? null
-          : EffectArray.map(fields.vat, (l) => ({
-              treatment: l.treatment,
-              base: BigDecimal.normalize(l.base),
-              vat: BigDecimal.normalize(l.vat ?? BigDecimal.fromBigInt(0n)),
-              selfAssessed: l.selfAssessed ?? null,
-            })),
+    total: patchTotal(base.total, fields.total),
+    vatLines: patchVatLines(base.vatLines, fields.vat),
     deductiblePercent:
       fields.deductibility === undefined ? base.deductiblePercent : percentOf(fields.deductibility),
     category: keep(base.category, fields.category),
@@ -421,6 +452,7 @@ const recordExpense = Effect.fnUntraced(
           status: "complete",
           supplier: null,
           supplierDocumentNumber: null,
+          variableSymbol: null,
           issuedOn: null,
           taxableSupplyOn: null,
           dueOn: null,

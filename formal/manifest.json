@@ -4763,6 +4763,224 @@
       "toolVersions": {
         "bun": "1.4.2"
       }
+    },
+    {
+      "id": "bank-movements.model",
+      "skill": "verify-bank-movements",
+      "tier": 1,
+      "kind": "tlc",
+      "spec": "formal/bank-movements/BankMovements.tla",
+      "config": "formal/bank-movements/BankMovements.cfg",
+      "wideConfig": "formal/bank-movements/BankMovements_wide.cfg",
+      "mutants": [
+        {
+          "name": "no-fingerprint-dedupe",
+          "config": "formal/bank-movements/BankMovements_mutant_no_fingerprint_dedupe.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "FingerprintUnique"
+          },
+          "description": "IngestEmail skips fingerprint uniqueness check and inserts duplicate rows"
+        },
+        {
+          "name": "allow-over-allocation",
+          "config": "formal/bank-movements/BankMovements_mutant_allow_over_allocation.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "NoOverAllocation"
+          },
+          "description": "Allocate skips remaining-amount check and allocates more than the movement total"
+        },
+        {
+          "name": "remove-skips-reopen",
+          "config": "formal/bank-movements/BankMovements_mutant_remove_skips_reopen.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "AllocationLedgerMatchesPayments"
+          },
+          "description": "Payments.remove omits BankMovementPayments.onPaymentRemoved"
+        },
+        {
+          "name": "ignore-allocated-movement",
+          "config": "formal/bank-movements/BankMovements_mutant_ignore_allocated_movement.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "IgnoredNeverAllocated"
+          },
+          "description": "BankMovements.ignore allows ignoring a movement that already has linked payments"
+        },
+        {
+          "name": "wrong-direction-target",
+          "config": "formal/bank-movements/BankMovements_mutant_wrong_direction_target.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "DirectionMatchesTarget"
+          },
+          "description": "BankMovements.allocate skips direction vs Document/Expense target validation"
+        },
+        {
+          "name": "reopen-despite-p3-block",
+          "config": "formal/bank-movements/BankMovements_mutant_reopen_despite_p3_block.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "P3BlockRespected"
+          },
+          "description": "Payments.remove bypasses the P3 Proforma PTD block and reopens the movement"
+        },
+        {
+          "name": "accept-rotated-token",
+          "config": "formal/bank-movements/BankMovements_mutant_accept_rotated_token.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "RotatedTokenRejected"
+          },
+          "description": "IngestEmail accepts a routing token from an older epoch after RotateFeed"
+        }
+      ],
+      "timeoutSeconds": 120,
+      "wideTimeoutSeconds": 300,
+      "coveredFiles": [
+        {
+          "path": "packages/core/src/modules/bankMovements/feeds.ts",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+        },
+        {
+          "path": "packages/core/src/modules/bankMovements/ingest.ts",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+        },
+        {
+          "path": "packages/core/src/modules/bankMovements/service.ts",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+        },
+        {
+          "path": "packages/core/src/modules/bankMovements/seams.ts",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+        },
+        {
+          "path": "packages/core/src/modules/payments/service.ts",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+        },
+        {
+          "path": "formal/bank-movements/BankMovements.tla",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+        },
+        {
+          "path": "formal/bank-movements/BankMovements.cfg",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+        },
+        {
+          "path": "formal/bank-movements/BankMovements_wide.cfg",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+        },
+        {
+          "path": "formal/bank-movements/BankMovements_mutant_no_fingerprint_dedupe.cfg",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+        },
+        {
+          "path": "formal/bank-movements/BankMovements_mutant_allow_over_allocation.cfg",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+        },
+        {
+          "path": "formal/bank-movements/BankMovements_mutant_remove_skips_reopen.cfg",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+        },
+        {
+          "path": "formal/bank-movements/BankMovements_mutant_ignore_allocated_movement.cfg",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+        },
+        {
+          "path": "formal/bank-movements/BankMovements_mutant_wrong_direction_target.cfg",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+        },
+        {
+          "path": "formal/bank-movements/BankMovements_mutant_reopen_despite_p3_block.cfg",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+        },
+        {
+          "path": "formal/bank-movements/BankMovements_mutant_accept_rotated_token.cfg",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+        }
+      ],
+      "guardedSymbols": [
+        "BankMovements.rotateFeed",
+        "BankMovements.ingestEmail",
+        "BankMovements.allocate",
+        "BankMovements.ignore",
+        "BankMovements.ignoreRemainder",
+        "BankMovements.reopen",
+        "BankMovementPaymentsLive",
+        "BankMailFeedRevokerLive",
+        "Payments.remove"
+      ],
+      "bounds": "Base: 2 Documents (Proforma + Invoice), 1 Expense, 1 incoming + 1 outgoing fingerprint, Amt=2, MaxEpoch=2. Wide: 2 Documents, 2 Expenses, Amt=3, MaxEpoch=3.",
+      "assumptions": [
+        "Transactions serialize under S4 canonical lock order (bank_movements -> sorted targets -> payments -> numbering_counters); SQL row-lock contention belongs to pg-contention tests",
+        "Amounts are abstract positive integers; exact currency rounding and VAT bucket math belong to verify-money-access and verify-vat-numbering-math",
+        "SPF/DKIM auth, MIME decoding, and Czech bank email parsing belong to the mail-forwarder and parser unit suites"
+      ],
+      "toolVersions": {
+        "tla2tools": "1.7.4",
+        "java": "17"
+      }
+    },
+    {
+      "id": "bank-movements.replay",
+      "skill": "verify-bank-movements",
+      "tier": 1,
+      "kind": "replay",
+      "replay": ["formal/bank-movements/bankMovements.replay.test.ts"],
+      "timeoutSeconds": 120,
+      "coveredFiles": [
+        {
+          "path": "packages/core/src/modules/bankMovements/feeds.ts",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+        },
+        {
+          "path": "packages/core/src/modules/bankMovements/ingest.ts",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+        },
+        {
+          "path": "packages/core/src/modules/bankMovements/service.ts",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+        },
+        {
+          "path": "packages/core/src/modules/bankMovements/seams.ts",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+        },
+        {
+          "path": "packages/core/src/modules/payments/service.ts",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+        },
+        {
+          "path": "formal/bank-movements/bankMovements.replay.test.ts",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+        }
+      ],
+      "guardedSymbols": [
+        "BankMovements.rotateFeed",
+        "BankMovements.ingestEmail",
+        "BankMovements.allocate",
+        "BankMovements.ignore",
+        "BankMovements.ignoreRemainder",
+        "BankMovements.reopen",
+        "BankMovementPaymentsLive",
+        "BankMailFeedRevokerLive",
+        "Payments.remove"
+      ],
+      "bounds": "Seven sequential traces on real TestCore covering all seven BankMovements.tla invariants and FeedArchiveMonotone.",
+      "assumptions": [
+        "Runs on the in-memory CoreStore (serialized transactions); multi-session Postgres row locking is covered by the model and SQL contention tests"
+      ],
+      "toolVersions": {
+        "bun": "1.4.4"
+      }
     }
   ]
 }

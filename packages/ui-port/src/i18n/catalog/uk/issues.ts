@@ -44,6 +44,26 @@ export const issues = {
   "issue.theme.low_contrast": "Деякі кольори цієї теми мають низький контраст.",
   "issue.reminder.document_settled": "Документ уже оплачено, тому нагадування не надіслано.",
   "issue.expense.incomplete": "У витраті бракує обов’язкових даних.",
+  "issue.expense.variable_symbol_invalid": "Змінний символ має містити від 1 до 10 цифр.",
+  "issue.bank_movement.currency_mismatch":
+    "Валюта розподілу має збігатися з валютою банківської операції.",
+  "issue.bank_movement.direction_mismatch":
+    "Вхідні операції прив’язуються до документів, а вихідні — до витрат.",
+  "issue.bank_movement.amount_exceeds_remaining":
+    "Розподілена сума перевищує залишок нерозподіленої суми.",
+  "issue.bank_movement.allocations_required": "Додайте принаймні один цільовий запис.",
+  "issue.bank_movement.duplicate_target": "Кожен документ або витрату можна вказати лише раз.",
+  "issue.bank_movement.cannot_ignore_allocated":
+    "Операцію з прив’язаними платежами не можна ігнорувати. Проігноруйте залишок або спочатку видаліть платежі.",
+  "issue.bank_movement.no_remainder": "У цієї операції немає нерозподіленого залишку.",
+  "issue.bank_movement.cannot_reopen":
+    "Повторно відкрити можна лише проігноровану операцію або операцію із закритим залишком.",
+  "issue.bank_mail_feed.not_configured":
+    "Поштовий прийом банківських платежів не налаштовано на сервері.",
+  "issue.bank_mail_feed.bank_account_archived":
+    "Архівні банківські рахунки не можуть використовувати поштовий прийом платежів.",
+  "issue.bank_mail_feed.allowed_sender_invalid":
+    "Введіть коректну адресу електронної пошти або домен.",
   "issue.export.not_ready": "Експорт ще готується.",
   "issue.page.cursor_mismatch": "Список змінився. Завантажте його знову з початку.",
   "issue.request.malformed": "Запит не вдалося розпізнати.",

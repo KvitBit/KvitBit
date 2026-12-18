@@ -23,6 +23,7 @@ interface NavigationOptions {
 const STACK_TAB_ROOTS: ReadonlySet<Route["_tag"]> = new Set([
   "Documents",
   "Expenses",
+  "BankMovements",
   "Contacts",
   "Templates",
 ]);

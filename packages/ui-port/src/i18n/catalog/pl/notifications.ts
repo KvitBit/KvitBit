@@ -48,6 +48,21 @@ export const notifications = {
     other: "Książka adresowa {name} przestała działać. Wstrzymano {count} faktury cyklicznej.",
   },
   "notifications.topic.unknown.title": "Powiadomienie",
+  "notifications.topic.bank_payment.matched.title": "Płatność bankowa dopasowana",
+  "notifications.topic.bank_payment.matched.body":
+    "Płatność bankowa {amount} {currency} została automatycznie dopasowana.",
+  "notifications.topic.bank_payment.matched.bodyLabel":
+    "Płatność bankowa {amount} {currency} została automatycznie dopasowana do {label}.",
+  "notifications.topic.bank_payment.unmatched.title": "Operacja bankowa wymaga weryfikacji",
+  "notifications.topic.bank_payment.unmatched.body": "Operacja bankowa wymaga ręcznej weryfikacji.",
+  "notifications.topic.bank_payment.unmatched.bodyAmount":
+    "Operacja bankowa na kwotę {amount} {currency} wymaga ręcznej weryfikacji.",
+  "notifications.topic.bank_payment.auth_rejected.title": "E-mail bankowy odrzucony",
+  "notifications.topic.bank_payment.auth_rejected.body":
+    "Przychodzący e-mail bankowy nie przeszedł weryfikacji SPF/DKIM.",
+  "notifications.topic.bank_payment.parse_failed.title": "Nie udało się odczytać e-maila bankowego",
+  "notifications.topic.bank_payment.parse_failed.body":
+    "Przychodzący e-mail bankowy nie mógł zostać przetworzony. Sprawdź dziennik w Rachunkach bankowych.",
   "notifications.topic.unknown.body": "Zaktualizuj aplikację, aby zobaczyć szczegóły.",
 
   "notifications.systemNotice.dismiss": "Zamknij",
@@ -67,6 +82,8 @@ export const notifications = {
   "account.notifications.topic.workspace.api_key_created": "Nowe klucze API",
   "account.notifications.topic.carddav.server_unstable": "Niedostępne książki adresowe",
   "account.notifications.topic.carddav.server_damaged": "Książki adresowe, które przestały działać",
+  "account.notifications.topic.bank_payment.matched": "Dopasowane płatności bankowe",
+  "account.notifications.topic.bank_payment.unmatched": "Operacje bankowe do weryfikacji",
   "account.notifications.channel.push": "Push",
   "account.pushDevices.title": "Połączone urządzenia",
   "account.pushDevices.enroll": "Włącz powiadomienia push na tym urządzeniu",

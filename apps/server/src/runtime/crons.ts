@@ -407,6 +407,12 @@ const runHousekeeping = Effect.fnUntraced(function* (
     WHERE ends_at < ${nowIso}::timestamptz - interval '90 days'
   `;
 
+  // 1d. Bank Mail inbound diagnostic logs older than 14 days (ADR-0015)
+  yield* sql`
+    DELETE FROM bank_mail_inbound_logs
+    WHERE received_at < ${nowIso}::timestamptz - interval '14 days'
+  `;
+
   // 2. Expired idempotency request_log rows (> 24h)
   yield* sql`
     DELETE FROM request_log WHERE created_at < ${requestLogCutoff}::timestamptz

@@ -3,10 +3,20 @@ import { CurrencyCode } from "@kvitbit/domain/contract";
 import { describeError, type Remote, UiError } from "@kvitbit/ui-port/api";
 import { formatDate, formatMoney } from "@kvitbit/ui-port/format";
 import * as Arr from "effect/Array";
-import { Download, Paperclip, Share2, Trash2, Upload } from "lucide-react-native";
+import {
+  ArrowUpDown,
+  ArrowUpRight,
+  Download,
+  Paperclip,
+  Share2,
+  Trash2,
+  Upload,
+} from "lucide-react-native";
 import type { ReactNode } from "react";
-import { View } from "react-native";
+import { Pressable, View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
+import { navigate } from "../../navigation/routes";
+import { useTheme } from "../../theme/theme-provider";
 import {
   Badge,
   type BadgeTone,
@@ -22,6 +32,7 @@ import {
   Text,
   TextField,
 } from "../../ui";
+import { useWorkspace } from "../../workspace/workspace-provider";
 import type { RejectedReceipt } from "./capture-queue";
 import {
   decodeExpenseDetail,
@@ -175,6 +186,11 @@ function ExpenseMetadata({ detail }: { readonly detail: ExpenseDetailData }) {
       {detail.supplierDocumentNumber !== null && (
         <Text variant="bodyMedium" color="onSurfaceVariant">
           {t("expenses.editor.number")}: {detail.supplierDocumentNumber}
+        </Text>
+      )}
+      {detail.variableSymbol !== null && (
+        <Text variant="bodyMedium" color="onSurfaceVariant" numeric testID="expense-detail-vs">
+          {`${t("expenses.detail.variableSymbol")}: ${detail.variableSymbol}`}
         </Text>
       )}
       <ExpenseDates issuedOn={detail.issuedOn} dueOn={detail.dueOn} />
@@ -380,6 +396,8 @@ function ExpensePaymentRow({
   readonly p: ExpensePaymentData;
 }) {
   const { t, locale } = useI18n();
+  const theme = useTheme();
+  const { workspace } = useWorkspace();
   return (
     <Card>
       <View className="flex-row items-center gap-2">
@@ -391,6 +409,23 @@ function ExpensePaymentRow({
             {formatDate({ locale, date: p.paidOn })} · {t(`enum.paymentMethod.${p.method}`)}
           </Text>
           {p.note !== null && <Text variant="bodySmall">{p.note}</Text>}
+          {p.bankMovementId !== null && (
+            <Pressable
+              testID={`expense-payment-movement-${p.id}`}
+              accessibilityRole="button"
+              onPress={() => {
+                if (p.bankMovementId === null) return;
+                navigate({ _tag: "BankMovement", ws: workspace.slug, id: p.bankMovementId });
+              }}
+              className="mt-1 flex-row items-center gap-1 self-start rounded-badge bg-secondary-container px-2 py-0.5 active:opacity-75"
+            >
+              <ArrowUpDown size={12} color={theme.colors.onSecondaryContainer} />
+              <Text variant="labelMedium" color="onSecondaryContainer">
+                {t("bankMovements.detail.title")}
+              </Text>
+              <ArrowUpRight size={12} color={theme.colors.onSecondaryContainer} />
+            </Pressable>
+          )}
         </View>
         {writable && (
           <IconButton

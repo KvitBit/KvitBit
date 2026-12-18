@@ -46,6 +46,7 @@ export const decodeList: ListDecoders = {
   priceListItems: decoderOf(COLLECTION_SCHEMAS.priceListItems.list),
   expenses: decoderOf(COLLECTION_SCHEMAS.expenses.list),
   documents: decoderOf(COLLECTION_SCHEMAS.documents.list),
+  bankMovements: decoderOf(COLLECTION_SCHEMAS.bankMovements.list),
 };
 
 type RecordDecoders = {
@@ -58,6 +59,7 @@ export const decodeRecord: RecordDecoders = {
   contacts: decoderOf(COLLECTION_SCHEMAS.contacts.record),
   expenses: decoderOf(COLLECTION_SCHEMAS.expenses.record),
   documents: decoderOf(COLLECTION_SCHEMAS.documents.record),
+  bankMovements: decoderOf(COLLECTION_SCHEMAS.bankMovements.record),
 };
 
 export const isGettable = (collection: CachedCollection): collection is GettableCollection =>

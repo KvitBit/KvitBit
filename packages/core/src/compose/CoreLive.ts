@@ -29,6 +29,7 @@
  * an enclosing transaction) on every call.
  */
 import type {
+  BankMailTokens,
   BlobStorage,
   CompanyRegistry,
   EmailSender,
@@ -45,6 +46,12 @@ import {
   type RemoteAddressBook,
   type SecretBox,
 } from "../modules/addressBooks";
+import {
+  BankMailFeedRevokerLive,
+  BankMovementPaymentsLive,
+  BankMovementsLive,
+  type BankMovementsRepo,
+} from "../modules/bankMovements";
 import { ContactSnapshotsLive, ContactsLive, type ContactsRepo } from "../modules/contacts";
 import {
   type DeliveriesRepo,
@@ -144,7 +151,8 @@ export type CoreRepos =
   | TaxProfilesRepo
   | FxFixingCache
   | NotificationsRepo
-  | NotificationSettingsRepo;
+  | NotificationSettingsRepo
+  | BankMovementsRepo;
 
 /** Ports implemented outside the core (adapters, apps/server). */
 export type CoreExternalPorts =
@@ -166,7 +174,8 @@ export type CoreExternalPorts =
   | RecurringWakeups
   | ShareLinkKeys
   | RemoteAddressBook
-  | SecretBox;
+  | SecretBox
+  | BankMailTokens;
 
 // Tiers, lowest first; each tier is built from the outputs of the tiers below it.
 
@@ -181,6 +190,8 @@ const repoSeams = Layer.mergeAll(
   WorkspaceAlertPreferencesLive,
   DocumentActivityLive,
   BankAccountReferencesLive,
+  BankMovementPaymentsLive,
+  BankMailFeedRevokerLive,
   ShareWorkspacesLive,
   FxFixingsLive,
 );
@@ -229,6 +240,7 @@ const documents = Layer.mergeAll(DocumentsLive, ExpensesLive);
 
 const dependents = Layer.mergeAll(
   PaymentsLive,
+  BankMovementsLive,
   PublicShareLinksLive,
   TemplatesLive,
   RecurringIssuanceLive,

@@ -46,6 +46,21 @@ export const notifications = {
     other: "Adresár {name} prestal fungovať. Pozastavilo sa {count} opakovaných faktúr.",
   },
   "notifications.topic.unknown.title": "Oznámenie",
+  "notifications.topic.bank_payment.matched.title": "Banková platba spárovaná",
+  "notifications.topic.bank_payment.matched.body":
+    "Banková platba {amount} {currency} bola automaticky spárovaná.",
+  "notifications.topic.bank_payment.matched.bodyLabel":
+    "Banková platba {amount} {currency} bola automaticky spárovaná s {label}.",
+  "notifications.topic.bank_payment.unmatched.title": "Bankový pohyb na kontrolu",
+  "notifications.topic.bank_payment.unmatched.body": "Bankový pohyb vyžaduje ručnú kontrolu.",
+  "notifications.topic.bank_payment.unmatched.bodyAmount":
+    "Bankový pohyb {amount} {currency} vyžaduje ručnú kontrolu.",
+  "notifications.topic.bank_payment.auth_rejected.title": "Bankový e-mail zamietnutý",
+  "notifications.topic.bank_payment.auth_rejected.body":
+    "Prichádzajúci bankový e-mail neprešiel overením SPF/DKIM.",
+  "notifications.topic.bank_payment.parse_failed.title": "Bankový e-mail sa nepodarilo spracovať",
+  "notifications.topic.bank_payment.parse_failed.body":
+    "Prichádzajúci bankový e-mail sa nepodarilo načítať. Skontrolujte záznam príjmu v Bankových účtoch.",
   "notifications.topic.unknown.body": "Na zobrazenie podrobností aktualizujte aplikáciu.",
 
   "notifications.systemNotice.dismiss": "Zavrieť",
@@ -65,6 +80,8 @@ export const notifications = {
   "account.notifications.topic.workspace.api_key_created": "Nové API kľúče",
   "account.notifications.topic.carddav.server_unstable": "Nedostupné adresáre",
   "account.notifications.topic.carddav.server_damaged": "Adresáre mimo prevádzky",
+  "account.notifications.topic.bank_payment.matched": "Spárované bankové platby",
+  "account.notifications.topic.bank_payment.unmatched": "Bankové pohyby na kontrolu",
   "account.notifications.channel.push": "Push",
   "account.pushDevices.title": "Pripojené zariadenia",
   "account.pushDevices.enroll": "Zapnúť push oznámenia na tomto zariadení",
