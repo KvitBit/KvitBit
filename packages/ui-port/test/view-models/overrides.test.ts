@@ -158,4 +158,16 @@ describe("OverrideForm", () => {
     expect(OverrideForm.isDirty(f)).toBe(false);
     expect(OverrideForm.toInput(f)).toEqual({});
   });
+
+  test("dirtyFields tracks emailTexts overrides", () => {
+    const f = OverrideForm.init({ emailTexts: { document: { cs: { subject: "Faktura" } } } });
+    expect(OverrideForm.dirtyFields(f)).toEqual([]);
+    const edited = {
+      ...f,
+      current: { emailTexts: { document: { cs: { subject: "Nová" } } } },
+    };
+    expect(OverrideForm.dirtyFields(edited)).toEqual(["emailTexts"]);
+    const cleared = OverrideForm.clear(f, "emailTexts");
+    expect(OverrideForm.dirtyFields(cleared)).toEqual(["emailTexts"]);
+  });
 });

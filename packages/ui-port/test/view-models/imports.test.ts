@@ -5,6 +5,7 @@ import * as Predicate from "effect/Predicate";
 import * as Rec from "effect/Record";
 import * as Str from "effect/String";
 import {
+  canImportData,
   type ImportSelection,
   importCopy,
   importGuide,
@@ -13,6 +14,16 @@ import {
   importWarningReason,
   toggleImportCategory,
 } from "../../src/view-models";
+
+test("canImportData delegates to unified roleCan policy for import.run", () => {
+  expect(canImportData("owner")).toBe(true);
+  expect(canImportData("admin")).toBe(true);
+  expect(canImportData("member")).toBe(false);
+  expect(canImportData("accountant")).toBe(false);
+  expect(canImportData(null)).toBe(false);
+  expect(canImportData(undefined)).toBe(false);
+  expect(canImportData("unknown")).toBe(false);
+});
 
 test("turning off contacts removes dependent documents and payments", () => {
   const selection: ImportSelection = {

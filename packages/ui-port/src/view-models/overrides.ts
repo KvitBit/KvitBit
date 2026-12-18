@@ -88,6 +88,19 @@ const deepEqual = <A>(a: A, b: A): boolean => {
 
 type OverrideFieldKey = keyof ContactDefaults;
 
+const OVERRIDE_FIELD_RECORD = {
+  currency: true,
+  language: true,
+  dueDays: true,
+  paymentMethod: true,
+  preferredSeriesByKind: true,
+  defaultNote: true,
+  reminderPolicy: true,
+  emailTexts: true,
+} as const satisfies Readonly<Record<OverrideFieldKey, true>>;
+
+const OVERRIDE_FIELD_KEYS: ReadonlyArray<OverrideFieldKey> = Rec.keys(OVERRIDE_FIELD_RECORD);
+
 export const OverrideForm = {
   init: (initial: ContactDefaults = {}): OverrideForm => {
     const normalized = normalizeDefaults(initial);
@@ -122,18 +135,8 @@ export const OverrideForm = {
   isOverridden: (form: OverrideForm, field: OverrideFieldKey): boolean =>
     form.current[field] !== undefined,
   /** Fields whose value differs from the loaded one. */
-  dirtyFields: (form: OverrideForm): ReadonlyArray<OverrideFieldKey> => {
-    const keys: ReadonlyArray<OverrideFieldKey> = [
-      "currency",
-      "language",
-      "dueDays",
-      "paymentMethod",
-      "preferredSeriesByKind",
-      "defaultNote",
-      "reminderPolicy",
-    ];
-    return Arr.filter(keys, (k) => !deepEqual(form.initial[k], form.current[k]));
-  },
+  dirtyFields: (form: OverrideForm): ReadonlyArray<OverrideFieldKey> =>
+    Arr.filter(OVERRIDE_FIELD_KEYS, (k) => !deepEqual(form.initial[k], form.current[k])),
   isDirty: (form: OverrideForm): boolean => OverrideForm.dirtyFields(form).length > 0,
   /** `ContactInput.defaults` to send: only the fields this Contact overrides. */
   toInput: (form: OverrideForm): ContactDefaults => normalizeDefaults(form.current),
