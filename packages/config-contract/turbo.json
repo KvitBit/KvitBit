@@ -3,11 +3,8 @@
   "extends": ["//"],
   "tasks": {
     "test:suite": {
-      "dependsOn": ["^transit"],
-      "inputs": ["package.json", "tsconfig.json", "src/**", "test/**"],
-      "env": ["TZ"],
-      "passThroughEnv": ["CI"],
-      "outputs": []
+      "dependsOn": ["test"],
+      "cache": false
     }
   }
 }
