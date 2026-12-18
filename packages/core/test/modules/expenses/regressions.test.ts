@@ -34,6 +34,7 @@ import {
 } from "../../../src/modules/expenses";
 import { CoreStore, StoreUnavailable } from "../../../src/store/CoreStore";
 import {
+  AlertsTestLayer,
   ExpensesRepoMemory,
   FakeExpenseSuppliers,
   type FakeSupplier,
@@ -136,7 +137,9 @@ describe("size limit vs type sniffing", () => {
       makeExpensesLive({ maxAttachmentBytes: 24 }),
       ExpensePayablesLive,
       ExpenseRecordsLive,
-    ).pipe(Layer.provideMerge(FakeExpenseSuppliers), Layer.provideMerge(ExpensesRepoMemory));
+    ).pipe(
+      Layer.provideMerge(Layer.mergeAll(FakeExpenseSuppliers, ExpensesRepoMemory, AlertsTestLayer)),
+    );
     // 32-byte ftyp box whose HEIC brand sits at bytes 28..31, past the 24-byte limit.
     const box = ftyp("mif1", "mif1", "mif1", "mif1", "heic");
     expect(box.length).toBe(32);
@@ -281,8 +284,7 @@ const EmptyDirectory = Ref.make<ReadonlyArray<FakeSupplier>>([]).pipe(
 describe("edit and the supplier upsert", () => {
   test("a failed edit leaves no upserted Contact; a successful one keeps it", async () => {
     const layer = Layer.mergeAll(ExpensesLive, ExpensePayablesLive, ExpenseRecordsLive).pipe(
-      Layer.provideMerge(UpsertingSuppliers),
-      Layer.provideMerge(ExpensesRepoMemory),
+      Layer.provideMerge(Layer.mergeAll(UpsertingSuppliers, ExpensesRepoMemory, AlertsTestLayer)),
       Layer.merge(EmptyDirectory),
     );
     const exit = await scenarioWithLayer(layer)(
@@ -351,8 +353,7 @@ describe("attach and an uncertain commit", () => {
       Layer.provide(ExpensesRepoMemory),
     );
     const layer = Layer.mergeAll(ExpensesLive, ExpensePayablesLive, ExpenseRecordsLive).pipe(
-      Layer.provideMerge(FakeExpenseSuppliers),
-      Layer.provideMerge(FlakyRepo),
+      Layer.provideMerge(Layer.mergeAll(FakeExpenseSuppliers, FlakyRepo, AlertsTestLayer)),
     );
     const exit = await scenarioWithLayer(layer)(
       Effect.gen(function* () {

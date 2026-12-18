@@ -234,8 +234,10 @@ describe("makeAuth configuration", () => {
     expect(options.user.deleteUser.enabled).toBe(true);
     expect(OAUTH_SCOPES_SUPPORTED).toContain("kvitbit:read");
     expect(OAUTH_SCOPES_SUPPORTED).toContain("kvitbit:documents:write");
+    expect(OAUTH_SCOPES_SUPPORTED).toContain("kvitbit:notifications:read");
+    expect(OAUTH_SCOPES_SUPPORTED).toContain("kvitbit:webhooks:write");
     expect(OAUTH_SCOPES_SUPPORTED).toContain("offline_access");
-    expect(OAUTH_SCOPES_SUPPORTED).toHaveLength(2 + 20 + 1);
+    expect(OAUTH_SCOPES_SUPPORTED).toHaveLength(2 + 24 + 1);
     expect(API_KEY_PLUGIN_PATHS).toContain("/api-key/create");
     expect(options.disabledPaths).toEqual([...API_KEY_PLUGIN_PATHS]);
   });

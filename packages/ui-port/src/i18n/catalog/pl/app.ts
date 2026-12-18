@@ -78,8 +78,7 @@ export const app = {
   "onboarding.wizard.bank.optional": "Rachunek możesz dodać później.",
   "onboarding.wizard.bank.noQrWarning":
     "Bez rachunku bankowego na fakturach nie będzie kodu QR do płatności.",
-  "onboarding.wizard.numbering.intro":
-    "Tak będą wyglądać numery Twoich dokumentów. Możesz to później zmienić.",
+  "onboarding.wizard.numbering.intro": "Możesz to później zmienić.",
   "onboarding.wizard.numbering.preview": "Kolejne numery: {numbers}",
   "onboarding.wizard.submit": "Utwórz przestrzeń roboczą",
   "onboarding.wizard.creating": "Tworzenie przestrzeni roboczej…",

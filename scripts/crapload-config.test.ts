@@ -12,7 +12,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 
-import { isFileRecord, mapEtsxLineHits } from "./coverage";
+import { checkPinnedBunVersion, isFileRecord, mapEtsxLineHits, pinnedBunVersion } from "./coverage";
 import { applyMissingCoverage, findRegressions } from "./crapload-crap";
 
 const readReport = Schema.decodeUnknownEffect(
@@ -85,6 +85,33 @@ test("coverage drops LCOV records for modules a test loaded from a data URL", ()
   expect(isFileRecord(record("src/webhook/sign.ts"))).toBe(true);
   expect(isFileRecord(record("../api-contract/src/docs/pages/webhooks.ts"))).toBe(true);
   expect(isFileRecord(record("C:\\repo\\src\\sign.ts"))).toBe(true);
+});
+
+test("coverage enforces the pinned Bun version from packageManager", () => {
+  expect(pinnedBunVersion("bun@1.4.2")).toEqual(Option.some("1.4.2"));
+  expect(pinnedBunVersion("bun@1.4.2+sha512.abc")).toEqual(Option.some("1.4.2"));
+  expect(pinnedBunVersion("pnpm@9.0.0")).toEqual(Option.none());
+  expect(pinnedBunVersion(undefined)).toEqual(Option.none());
+
+  expect(
+    checkPinnedBunVersion({ actual: "1.4.2", packageManager: "bun@1.4.2" }).pipe(
+      Effect.exit,
+      Effect.runSync,
+    )._tag,
+  ).toBe("Success");
+  expect(
+    checkPinnedBunVersion({ actual: "1.4.4", packageManager: undefined }).pipe(
+      Effect.exit,
+      Effect.runSync,
+    )._tag,
+  ).toBe("Success");
+
+  const mismatch = checkPinnedBunVersion({
+    actual: "1.4.4",
+    packageManager: "bun@1.4.2",
+  }).pipe(Effect.flip, Effect.runSync);
+  expect(mismatch.message).toContain("Bun 1.4.2");
+  expect(mismatch.message).toContain("Bun 1.4.4");
 });
 
 test("projects Bun's generated JSX coverage onto the original source lines", () => {

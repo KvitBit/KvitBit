@@ -13,6 +13,7 @@ import { orUnavailable } from "../../shared/errors";
 import { FxFixings } from "../../shared/fx";
 import { IdGenerator } from "../../shared/ids";
 import { CoreStore } from "../../store/CoreStore";
+import { Alerts } from "../notifications/emit";
 import { NumberingSeries } from "../numbering";
 import { DocumentActivity } from "./activity";
 import { correct, previewCorrection } from "./corrections";
@@ -38,7 +39,8 @@ export type DocumentsDeps =
   | DocumentPriceList
   | DocumentRenderer
   | DocumentSender
-  | DocumentActivity;
+  | DocumentActivity
+  | Alerts;
 
 /**
  * `edit` dispatches on the locked row's state (transition table): drafts (P1's `editDraft`),
@@ -95,6 +97,7 @@ const captureDocumentsDeps = Context.pick(
   DocumentRenderer,
   DocumentSender,
   DocumentActivity,
+  Alerts,
 );
 
 const bindDocumentsDeps = Effect.map(Effect.context<DocumentsDeps>(), (buildContext) => {

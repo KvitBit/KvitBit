@@ -25,10 +25,17 @@ import {
   type DocBlock,
   type DocSection,
   docPageMarkdown,
+  PersonalWebhookCreateInput,
+  PersonalWebhookView,
   WEBHOOK_HEADERS,
   WEBHOOK_RETRY,
+  WEBHOOK_ROTATE_GRACE_DEFAULT_SECONDS,
+  WEBHOOK_ROTATE_GRACE_MAX_SECONDS,
   WEBHOOK_USER_AGENT,
   WEBHOOKS_SCHEMA_PATH,
+  WebhookDeliveryView,
+  WebhookRotateInput,
+  WebhookView,
   webhookRetryDelays,
   webhooksJsonSchema,
 } from "../../src";
@@ -72,11 +79,22 @@ const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect);
 
 describe("webhooks guide parity", () => {
   test("the guide has its sections and one topic section per AlertTopic", () => {
-    for (const title of ["Payload", "Topics", "Test event", "Headers", "Retries"]) {
+    for (const title of [
+      "Set up a webhook",
+      "Rotate signing secrets",
+      "Delivery log and redeliver",
+      "Personal webhooks",
+      "Payload",
+      "Topics",
+      "Test event",
+      "Headers",
+      "Retries",
+    ]) {
       expect(blocksOf(title)).not.toHaveLength(0);
     }
     const topics = Arr.flatMap(blocksOf("Topics"), (b) => (b._tag === "Section" ? [b.title] : []));
     expect(topics).toEqual([...AlertTopic.literals]);
+    expect(topics).toHaveLength(18);
   });
 
   test("the envelope table lists exactly every topic event's fields", () => {
@@ -137,15 +155,17 @@ describe("webhooks guide parity", () => {
     expect(markdown).toContain(`${delays.length + 1} attempts at most`);
   });
 
-  test("the management table lists only real OpenAPI operations", () =>
+  test("the management tables list only real OpenAPI operations", () =>
     run(
       Effect.gen(function* () {
         const spec = yield* decodeSpec(Api.pipe(OpenApi.fromApi));
-        const rows = rowsOf("Set up a webhook");
-        expect(rows).not.toHaveLength(0);
-        for (const [method = "", path = ""] of rows) {
-          const openApiPath = Str.replace(/:(\w+)/g, "{$1}")(unquote(path));
-          expect(Rec.keys(spec.paths[openApiPath] ?? {})).toContain(Str.toLowerCase(method));
+        for (const title of ["Set up a webhook", "Personal webhooks"]) {
+          const rows = rowsOf(title);
+          expect(rows).not.toHaveLength(0);
+          for (const [method = "", path = ""] of rows) {
+            const openApiPath = Str.replace(/:(\w+)/g, "{$1}")(unquote(path));
+            expect(Rec.keys(spec.paths[openApiPath] ?? {})).toContain(Str.toLowerCase(method));
+          }
         }
       }),
     ));
@@ -236,4 +256,66 @@ describe("webhooks JSON Schema and OpenAPI parity", () => {
         expect(text).not.toContain("#/$defs/");
       }),
     ));
+
+  test("rotation, delivery log, and personal webhook schemas validate bounds and shapes", () => {
+    const uuid7 = "01936f3e-7b4c-7d2a-9f1e-3c5a7b9d1e2f";
+    expect(WEBHOOK_ROTATE_GRACE_DEFAULT_SECONDS).toBe(86_400);
+    expect(WEBHOOK_ROTATE_GRACE_MAX_SECONDS).toBe(604_800);
+    expect(Schema.is(WebhookRotateInput)({})).toBe(true);
+    expect(Schema.is(WebhookRotateInput)({ gracePeriodSeconds: 0 })).toBe(true);
+    expect(Schema.is(WebhookRotateInput)({ gracePeriodSeconds: 604_800 })).toBe(true);
+    expect(Schema.is(WebhookRotateInput)({ gracePeriodSeconds: -1 })).toBe(false);
+    expect(Schema.is(WebhookRotateInput)({ gracePeriodSeconds: 604_801 })).toBe(false);
+    expect(
+      Schema.is(WebhookView)({
+        id: uuid7,
+        name: "Ops",
+        url: "https://hooks.example.com/kvitbit",
+        topics: ["document.issued", "document.paid"],
+        enabled: true,
+        previousSecretExpiresAt: "2026-12-19T00:00:00.000Z",
+        lastDeliveredAt: null,
+        lastError: null,
+        createdAt: "2026-12-18T00:00:00.000Z",
+      }),
+    ).toBe(true);
+    expect(
+      Schema.is(WebhookDeliveryView)({
+        id: uuid7,
+        eventId: uuid7,
+        topic: "document.paid",
+        status: "delivered",
+        httpStatus: 204,
+        attempt: 1,
+        durationMs: 42,
+        error: null,
+        redeliveredFromId: null,
+        deliveredAt: "2026-12-18T00:00:00.000Z",
+        createdAt: "2026-12-18T00:00:00.000Z",
+      }),
+    ).toBe(true);
+    expect(
+      Schema.is(PersonalWebhookCreateInput)({
+        name: "My hook",
+        url: "https://hooks.example.com/me",
+        workspaceFilterIds: [uuid7],
+        topics: ["contact.created"],
+      }),
+    ).toBe(true);
+    expect(
+      Schema.is(PersonalWebhookView)({
+        id: uuid7,
+        name: "My hook",
+        url: "https://hooks.example.com/me",
+        workspaceFilterIds: null,
+        topics: ["contact.created"],
+        enabled: true,
+        previousSecretExpiresAt: null,
+        lastDeliveredAt: null,
+        lastError: null,
+        createdAt: "2026-12-18T00:00:00.000Z",
+        updatedAt: "2026-12-18T00:00:00.000Z",
+      }),
+    ).toBe(true);
+  });
 });

@@ -65,16 +65,11 @@ export {
   TimeZoneName,
   UnreadCountView,
   VapidPublicKey,
-  WebhookCreate,
-  WebhookCreated,
-  WebhookPatch,
-  Webhooks,
-  WebhookTestResult,
-  WebhookView,
   WorkspaceNotificationPreferences,
   WorkspaceNotificationPreferencesPatch,
   WorkspaceNotificationPreferenceView,
   WorkspaceNotificationsGroup,
+  WorkspaceWebhooksGroup,
 } from "./notifications";
 export {
   BotProtectionGroup,

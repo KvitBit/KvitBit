@@ -69,7 +69,7 @@ import { FxFixingsLive } from "../shared/fx";
  * Requires `InMemoryPortsLive` (CoreStore, MemoryTables, IdGenerator, CompanyRegistry).
  */
 export const ContactsTestLayer = Layer.mergeAll(ContactsLive, ContactSnapshotsLive).pipe(
-  Layer.provideMerge(Layer.merge(ContactsRepoMemory, FakeContactSeries.layer)),
+  Layer.provideMerge(Layer.mergeAll(ContactsRepoMemory, FakeContactSeries.layer, AlertsTestLayer)),
   Layer.provide(RegistryLookup.layer),
 );
 
@@ -96,6 +96,7 @@ export const DocumentsTestLayer = Layer.mergeAll(
       DocumentFakesLive,
       DocumentSenderStub,
       DocumentActivityNone,
+      AlertsTestLayer,
     ),
   ),
 );
@@ -135,7 +136,9 @@ export const ExpensesTestLayer = Layer.mergeAll(
   ExpensesLive,
   ExpensePayablesLive,
   ExpenseRecordsLive,
-).pipe(Layer.provideMerge(FakeExpenseSuppliers), Layer.provideMerge(ExpensesRepoMemory));
+).pipe(
+  Layer.provideMerge(Layer.mergeAll(FakeExpenseSuppliers, ExpensesRepoMemory, AlertsTestLayer)),
+);
 
 /**
  * `Payments` on the memory repo and the port fakes (whose recording `DocumentSender` replaces

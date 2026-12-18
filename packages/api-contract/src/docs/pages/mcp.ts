@@ -2,6 +2,7 @@ import * as Arr from "effect/Array";
 import { OAUTH_SCOPES_SUPPORTED } from "../../access";
 import {
   MCP_DEFAULT_PROTOCOL_VERSION,
+  MCP_MAX_SUBSCRIPTIONS_PER_SESSION,
   MCP_PATH,
   MCP_PROTOCOL_VERSION,
   MCP_RESOURCES,
@@ -21,6 +22,8 @@ export const MCP_METHODS = [
   "resources/list",
   "resources/templates/list",
   "resources/read",
+  "resources/subscribe",
+  "resources/unsubscribe",
 ] as const;
 
 const toolModes: Readonly<Record<string, string>> = {
@@ -58,7 +61,9 @@ export const mcpDoc: DocPage = {
     ),
     section("Connect", [
       list([
-        `Endpoint: ${c(`POST ${MCP_PATH}`)} with Streamable HTTP. ${c(`GET ${MCP_PATH}`)} and ${c(`DELETE ${MCP_PATH}`)} answer HTTP 405, so there is no server-sent event stream or session to delete.`,
+        `Endpoint: Streamable HTTP at ${c(MCP_PATH)}. ${c(`POST ${MCP_PATH}`)} returns JSON responses (and ${c("202 Accepted")} for client notifications) and mints a Postgres-backed ${c("MCP-Session-Id")} header on ${c("initialize")}. Stateless ${c("POST")} methods continue working when ${c("MCP-Session-Id")} is omitted.`,
+        `Server-Sent Events (${c(`GET ${MCP_PATH}`)}): requires Bearer OAuth auth, ${c("MCP-Session-Id")}, and ${c("Accept: text/event-stream")} (returns ${c("406")} otherwise). Streams ${c("notifications/resources/updated")} events, supports ${c("Last-Event-ID")} replay across disconnects, re-verifies auth and scopes every 60 s, and rolls over cleanly at ~240 s with a ${c("retry:")} hint. On protocol ${c("2025-11-25")} it emits an immediate priming event.`,
+        `Session termination (${c(`DELETE ${MCP_PATH}`)}): requires Bearer OAuth auth and ${c("MCP-Session-Id")}, closes the session and its subscriptions, and returns ${c("204 No Content")}.`,
         `Authorization: OAuth 2.1 for one workspace, discovered from [${OAUTH_PROTECTED_RESOURCE_METADATA_PATH}${MCP_PATH}](${OAUTH_PROTECTED_RESOURCE_METADATA_PATH}${MCP_PATH}). The [authentication guide](/docs/auth#oauth-21-for-mcp-clients) covers registration, PKCE, and tokens.`,
         `Protocol versions: ${codes(MCP_SUPPORTED_PROTOCOL_VERSIONS)}. The server prefers ${c(MCP_PROTOCOL_VERSION)} and assumes ${c(MCP_DEFAULT_PROTOCOL_VERSION)} when ${c("MCP-Protocol-Version")} is missing.`,
         `Methods: ${codes(MCP_METHODS)}. The server offers no prompts.`,
@@ -79,12 +84,16 @@ export const mcpDoc: DocPage = {
       ),
     ]),
     section("Resources", [
+      p(
+        `Subscribe to subscribable JSON resources with ${c("resources/subscribe")} and unsubscribe with ${c("resources/unsubscribe")} (requires ${c("MCP-Session-Id")}, up to ${MCP_MAX_SUBSCRIPTIONS_PER_SESSION} subscriptions per session). Collection URIs (${c("kvitbit://notifications")}, ${c("kvitbit://documents")}, ${c("kvitbit://contacts")}, ${c("kvitbit://expenses")}) return bounded JSON pages; ${c("kvitbit://notifications")} is strictly scoped to the authenticated member within the granted workspace.`,
+      ),
       table(
-        ["URI", "Kind", "Type"],
+        ["URI", "Kind", "Type", "Subscribable"],
         Arr.map(MCP_RESOURCES, (resource) => [
           c(resource.uri),
           resource.kind === "static" ? "Resource" : "Template",
           c(resource.mimeType),
+          resource.subscribable ? "Yes" : "No",
         ]),
       ),
     ]),

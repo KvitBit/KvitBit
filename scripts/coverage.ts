@@ -19,6 +19,44 @@ class CoverageError extends Schema.TaggedError<CoverageError, { readonly brand: 
   },
 ) {}
 
+const PackageManifest = Schema.Struct({
+  packageManager: Schema.optional(Schema.String),
+});
+
+const pinnedBunPrefix = /^bun@([^\s+]+)/;
+
+/** Extract the pinned Bun version from a package.json `packageManager` field. */
+export const pinnedBunVersion = (packageManager: string | undefined): Option.Option<string> => {
+  if (packageManager === undefined) return Option.none();
+  const match = pinnedBunPrefix.exec(Str.trim(packageManager));
+  return match?.[1] === undefined ? Option.none() : Option.some(match[1]);
+};
+
+/** Reject coverage runs whose Bun runtime differs from package.json's pinned Bun version. */
+export const checkPinnedBunVersion = (input: {
+  readonly actual: string;
+  readonly packageManager: string | undefined;
+}): Effect.Effect<void, CoverageError> => {
+  const expected = pinnedBunVersion(input.packageManager);
+  if (Option.isNone(expected) || expected.value === input.actual) return Effect.void;
+  return CoverageError.make({
+    message: `Coverage requires Bun ${expected.value} (pinned in package.json), but running Bun ${input.actual}. Bun's line instrumentation varies across versions and breaks the Crapload baseline.`,
+  });
+};
+
+const requirePinnedBunVersion = Effect.fn("Coverage.requirePinnedBunVersion")(function* (
+  root: string,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const pathApi = yield* Path.Path;
+  const manifestText = yield* fs.readFileString(pathApi.join(root, "package.json"));
+  const manifest = yield* Schema.decodeEffect(Schema.fromJsonString(PackageManifest))(manifestText);
+  yield* checkPinnedBunVersion({
+    actual: Bun.version,
+    packageManager: manifest.packageManager,
+  });
+});
+
 interface WorkspaceTarget {
   readonly path: string;
   readonly testArgs: readonly string[];
@@ -209,6 +247,7 @@ const runSingleWorkspace = Effect.fn("Coverage.workspace")(function* (workspaceP
   const fs = yield* FileSystem.FileSystem;
   const pathApi = yield* Path.Path;
   const root = yield* pathApi.fromFileUrl(new URL("..", import.meta.url));
+  yield* requirePinnedBunVersion(root);
   const target = Option.getOrUndefined(
     Arr.findFirst(WORKSPACES, (ws) => ws.path === workspacePath),
   );
@@ -256,6 +295,7 @@ const collectAllCoverage = Effect.fn("Coverage.run")(function* (filter: readonly
   const fs = yield* FileSystem.FileSystem;
   const pathApi = yield* Path.Path;
   const root = yield* pathApi.fromFileUrl(new URL("..", import.meta.url));
+  yield* requirePinnedBunVersion(root);
   const selected =
     filter.length === 0
       ? WORKSPACES

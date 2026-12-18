@@ -9,6 +9,8 @@ import {
   PushSender,
   PushTokenCipher,
   PushTokenInvalid,
+  WebhookSecretCipher,
+  WebhookSender,
 } from "@kvitbit/domain/ports";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -83,10 +85,33 @@ const cipherLayer = Layer.succeed(
   }),
 );
 
+const disabledWebhookLayer = Layer.mergeAll(
+  Layer.succeed(
+    WebhookSender,
+    WebhookSender.of({
+      enabled: false,
+      send: () => Effect.die("webhook sender is disabled in pushLayer"),
+    }),
+  ),
+  Layer.succeed(
+    WebhookSecretCipher,
+    WebhookSecretCipher.of({
+      encrypt: (secret) => Effect.succeed(`enc:${secret}`),
+      decrypt: (ciphertext) =>
+        Str.startsWith("enc:")(ciphertext)
+          ? Effect.succeed(Str.slice("enc:".length)(ciphertext))
+          : Effect.die("undecryptable webhook secret"),
+    }),
+  ),
+);
+
 const pushLayer = (enabled = true) =>
-  Layer.mergeAll(senderLayer(enabled), cipherLayer, PushDevicesRepoMemory).pipe(
-    Layer.provideMerge(captureLayer),
-  );
+  Layer.mergeAll(
+    senderLayer(enabled),
+    cipherLayer,
+    PushDevicesRepoMemory,
+    disabledWebhookLayer,
+  ).pipe(Layer.provideMerge(captureLayer));
 
 /** Provides the push services; push is enabled unless `enabled` is false. */
 export const withPush =

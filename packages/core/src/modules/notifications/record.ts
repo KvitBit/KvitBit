@@ -58,8 +58,8 @@ export const NotificationDeliveryRecord = Schema.Struct({
   revision: Schema.Finite,
   notificationId: NotificationId,
   /** External channels only; in-app reads need no delivery row. */
-  channel: Schema.Literals(["email", "push"]),
-  /** The email address, or the `push_devices` id for a push row (one row per device). */
+  channel: Schema.Literals(["email", "push", "webhook"]),
+  /** Email address, `push_devices` id (push), or `personal_webhooks` id (webhook). */
   targetAddress: Schema.String,
   status: NotificationDeliveryStatus,
   /** Quiet hours (ADR-0011): a `deferred` row is released to `queued` at this instant. */

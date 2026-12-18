@@ -81,8 +81,8 @@ test("the legacy tool names, schemas, and annotations match the published contra
     annotations,
   }));
   const encode = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
-  // Closed domain schemas advertise concrete JSON Schemas for all legacy tool inputs and outputs.
+  // Closed domain schemas + ADR-0016 notification tools + ADR-0015 record_expense fields.
   expect(CryptoHasher.hash("sha256", Effect.runSync(encode(snapshot)), "hex")).toBe(
-    "1fdb58a20286a875df54b5e60874c9b66cef917de07b92814698c5fd6e8ab06c",
+    "4a4290a735b90c6a6b1cb415aeaf93d2ffc36cfaac5e1709d69d325be01819d7",
   );
 });

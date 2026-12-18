@@ -34,7 +34,12 @@ import type { WorkspaceBillingDefaults } from "../../../src/shared/overrides";
 import { resolveDocumentDefaults, resolveReminders } from "../../../src/shared/overrides";
 import type { CoreStore } from "../../../src/store/CoreStore";
 import { StoreUnavailable } from "../../../src/store/CoreStore";
-import { ContactsTestLayer, FakeCompanyRegistry, FakeContactSeries } from "../../../src/testing";
+import {
+  AlertsTestLayer,
+  ContactsTestLayer,
+  FakeCompanyRegistry,
+  FakeContactSeries,
+} from "../../../src/testing";
 import {
   account,
   member,
@@ -483,6 +488,7 @@ describe("Contacts authorization and tenancy", () => {
       Layer.provide(racing),
       Layer.provide(RegistryLookup.layer),
       Layer.provide(FakeContactSeries.layer),
+      Layer.provide(AlertsTestLayer),
     );
     const exit = await runTest(
       owner,
@@ -515,6 +521,7 @@ describe("Contacts authorization and tenancy", () => {
       Layer.provide(failing),
       Layer.provide(RegistryLookup.layer),
       Layer.provide(FakeContactSeries.layer),
+      Layer.provide(AlertsTestLayer),
     );
     const exit = await runTest(
       owner,

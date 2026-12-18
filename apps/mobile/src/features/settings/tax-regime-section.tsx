@@ -5,6 +5,7 @@ import {
   type WorkspaceView,
 } from "@kvitbit/domain/contract";
 import { ifMatchHeaders, inWorkspace, type Remote, type UiError } from "@kvitbit/ui-port/api";
+import { formatDate, parseIsoDate } from "@kvitbit/ui-port/format";
 import type { LocalStoreService } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -104,7 +105,7 @@ function TaxRegimeHistory({
   taxRegime,
   taxRegimeHistory,
 }: Pick<ParsedWorkspace, "taxRegime" | "taxRegimeHistory">) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   return (
     <>
       <Card>
@@ -126,18 +127,25 @@ function TaxRegimeHistory({
               badge={<Badge label={t("common.state.all")} tone="info" />}
             />
           ) : (
-            Arr.map(taxRegimeHistory, (period, idx) => (
-              <ListRow
-                key={`${period.effectiveFrom}-${period.position}`}
-                title={t(`enum.taxRegime.${period.regime}`)}
-                subtitle={`${t("settings.taxRegime.effectiveFrom")}: ${period.effectiveFrom}`}
-                badge={
-                  idx === taxRegimeHistory.length - 1 ? (
-                    <Badge label={t("mobile.settings.current")} tone="success" />
-                  ) : undefined
-                }
-              />
-            ))
+            Arr.map(taxRegimeHistory, (period, idx) => {
+              const effectiveDate = parseIsoDate(period.effectiveFrom);
+              const formattedEffectiveFrom =
+                effectiveDate === undefined
+                  ? period.effectiveFrom
+                  : formatDate({ locale, date: effectiveDate });
+              return (
+                <ListRow
+                  key={`${period.effectiveFrom}-${period.position}`}
+                  title={t(`enum.taxRegime.${period.regime}`)}
+                  subtitle={`${t("settings.taxRegime.effectiveFrom")}: ${formattedEffectiveFrom}`}
+                  badge={
+                    idx === taxRegimeHistory.length - 1 ? (
+                      <Badge label={t("mobile.settings.current")} tone="success" />
+                    ) : undefined
+                  }
+                />
+              );
+            })
           )}
         </Card>
       </Section>

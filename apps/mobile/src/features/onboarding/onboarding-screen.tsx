@@ -1,4 +1,5 @@
 import type { TaxRegime } from "@kvitbit/domain/contract";
+import { formatDate } from "@kvitbit/ui-port/format";
 import { enumText } from "@kvitbit/ui-port/i18n";
 import * as Str from "effect/String";
 import Building2 from "lucide-react-native/icons/building-complex";
@@ -240,19 +241,22 @@ function EntityStep({
 }
 
 function AresBanner({ status }: { readonly status: AresStatus }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   switch (status._tag) {
-    case "found":
-      return status.terminatedOn === null ? (
-        <Banner tone="info" text={t("onboarding.wizard.entity.found")} />
-      ) : (
+    case "found": {
+      if (status.terminatedOn === null) {
+        return <Banner tone="info" text={t("onboarding.wizard.entity.found")} />;
+      }
+      const date = formatDate({ locale, date: status.terminatedOn });
+      return (
         <Banner
           tone="warning"
           text={t("mobile.onboarding.aresReportsThisCompanyTerminated", {
-            date: status.terminatedOn,
+            date,
           })}
         />
       );
+    }
     case "not_found":
       return <Banner tone="warning" text={t("onboarding.wizard.entity.notFound")} />;
     case "unavailable":

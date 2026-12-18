@@ -12,12 +12,17 @@ import {
 } from "../../../src/modules/contacts";
 import { RegistryLookup } from "../../../src/modules/workspaces/registry";
 import { CoreStore, StoreUnavailable } from "../../../src/store/CoreStore";
-import { ContactsRepoMemory, FakeContactSeries } from "../../../src/testing";
+import { AlertsTestLayer, ContactsRepoMemory, FakeContactSeries } from "../../../src/testing";
 import { member, runTest, WORKSPACE_A } from "../../helpers";
 import { ACME_ICO, acmeRecord, registry, successOf } from "./harness";
 
 const owner = member("owner");
-const ports = Layer.mergeAll(ContactsRepoMemory, RegistryLookup.layer, FakeContactSeries.layer);
+const ports = Layer.mergeAll(
+  ContactsRepoMemory,
+  RegistryLookup.layer,
+  FakeContactSeries.layer,
+  AlertsTestLayer,
+);
 const run = <A, E>(effect: Effect.Effect<A, E, Effect.Services<typeof makeContacts>>) =>
   runTest(owner, Effect.provide(effect, ports), { registry });
 

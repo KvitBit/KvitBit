@@ -94,9 +94,6 @@ function DigestSection(props: NotificationTimingViewProps) {
   }));
   return (
     <Section title={t("account.notifications.digest.title")}>
-      <Text variant="bodyMedium" color="onSurfaceVariant">
-        {t("account.notifications.digest.intro")}
-      </Text>
       {Arr.map(props.digest, (row) => (
         <SegmentedChoice
           key={row.topic}

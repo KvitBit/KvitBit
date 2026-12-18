@@ -1,14 +1,15 @@
-/** Webhook intents that need the overlay or the clipboard (ADR-0011). */
-import type { WebhookRow } from "@kvitbit/ui-port/view-models";
+/** Webhook intents that need the overlay or the clipboard (ADR-0011, ADR-0016). */
+import type { PersonalWebhookRow, WebhookRow } from "@kvitbit/ui-port/view-models";
 import * as Effect from "effect/Effect";
 import type { I18n } from "../../i18n/i18n-provider";
 import { copyToClipboard } from "../../platform/clipboard";
 import type { Overlay } from "../../ui";
 
 type WebhookId = WebhookRow["id"];
+type PersonalWebhookId = PersonalWebhookRow["id"];
 type Translate = I18n["t"];
 
-/** Asks before deleting; removes only on confirmation. */
+/** Asks before deleting a workspace webhook; removes only on confirmation. */
 export const confirmWebhookDelete = Effect.fn("Webhooks.confirmDelete")(function* (input: {
   readonly overlay: Overlay;
   readonly t: Translate;
@@ -26,6 +27,52 @@ export const confirmWebhookDelete = Effect.fn("Webhooks.confirmDelete")(function
     }),
   );
   if (confirmed) input.remove(row.id);
+  return confirmed;
+});
+
+/** Asks before deleting a personal webhook; removes only on confirmation. */
+export const confirmPersonalWebhookDelete = Effect.fn("PersonalWebhooks.confirmDelete")(
+  function* (input: {
+    readonly overlay: Overlay;
+    readonly t: Translate;
+    readonly row: PersonalWebhookRow;
+    readonly remove: (id: PersonalWebhookId) => void;
+  }) {
+    const { overlay, t, row } = input;
+    const confirmed = yield* Effect.promise(() =>
+      overlay.confirm({
+        title: t("workspace.webhooks.delete"),
+        body: t("account.webhooks.deleteConfirm", { name: row.name }),
+        confirmLabel: t("workspace.webhooks.delete"),
+        cancelLabel: t("workspace.webhooks.cancel"),
+        destructive: true,
+      }),
+    );
+    if (confirmed) input.remove(row.id);
+    return confirmed;
+  },
+);
+
+/** Asks before expiring a previous signing secret early; expires only on confirmation. */
+export const confirmExpirePreviousSecret = Effect.fn("Webhooks.confirmExpirePrevious")(function* <
+  Id extends string,
+>(input: {
+  readonly overlay: Overlay;
+  readonly t: Translate;
+  readonly row: { readonly id: Id; readonly name: string };
+  readonly expire: (id: Id) => void;
+}) {
+  const { overlay, t, row } = input;
+  const confirmed = yield* Effect.promise(() =>
+    overlay.confirm({
+      title: t("workspace.webhooks.rotation.expirePrevious"),
+      body: t("workspace.webhooks.rotation.expireConfirm", { name: row.name }),
+      confirmLabel: t("workspace.webhooks.rotation.expirePrevious"),
+      cancelLabel: t("workspace.webhooks.cancel"),
+      destructive: true,
+    }),
+  );
+  if (confirmed) input.expire(row.id);
   return confirmed;
 });
 

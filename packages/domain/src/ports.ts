@@ -233,13 +233,21 @@ export class SecretBox extends Context.Service<
 
 // WebhookSender -----------------------------------------------------------------------------
 
-/** A signed Workspace webhook POST (ADR-0011). `body` is the exact JSON that gets signed. */
+/** A signed outbound webhook POST (ADR-0011, ADR-0016). `body` is the exact JSON that gets signed. */
 export interface OutboundWebhook {
   readonly url: string;
   /** Decrypted signing secret; HMAC-SHA256 over `${timestamp}.${body}` → X-Kvitbit-Signature. */
   readonly secret: string;
+  /** Previous signing secret when a rotation grace window is active; emits a second signature. */
+  readonly previousSecret?: string | undefined;
   readonly body: string;
   readonly eventId: string;
+}
+
+/** Delivery timing and HTTP status returned by `WebhookSender.send`. */
+export interface WebhookSendResult {
+  readonly status: number;
+  readonly durationMs?: number | undefined;
 }
 
 /** The URL is refused (non-HTTPS, private/loopback/link-local address, redirect): never retry. */
@@ -248,6 +256,8 @@ export class WebhookRejected extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("WebhookRejected", {
   reason: Schema.String,
+  status: Schema.optional(Schema.Int),
+  durationMs: Schema.optional(Schema.Int),
 }) {}
 /** Network error or non-2xx answer; retrying the same POST is safe (receivers dedupe on event id). */
 export class WebhookNotAccepted extends Schema.TaggedError<
@@ -255,17 +265,18 @@ export class WebhookNotAccepted extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("WebhookNotAccepted", {
   status: Schema.optional(Schema.Int),
+  durationMs: Schema.optional(Schema.Int),
   cause: Schema.optional(Schema.Defect()),
 }) {}
 
-/** Workspace webhook transport. `enabled: false` (mode `disabled`) queues no webhook deliveries. */
+/** Outbound webhook transport. `enabled: false` (mode `disabled`) queues no webhook deliveries. */
 export class WebhookSender extends Context.Service<
   WebhookSender,
   {
     readonly enabled: boolean;
     readonly send: (
       message: OutboundWebhook,
-    ) => Effect.Effect<{ readonly status: number }, WebhookRejected | WebhookNotAccepted>;
+    ) => Effect.Effect<WebhookSendResult, WebhookRejected | WebhookNotAccepted>;
   }
 >()("@kvitbit/domain/ports/WebhookSender") {}
 

@@ -54,8 +54,7 @@ export const taxProfile = {
 
   "settings.taxProfile.year.title": "Údaje za zdaňovacie obdobie",
   "settings.taxProfile.year.label": "Zdaňovacie obdobie",
-  "settings.taxProfile.year.intro":
-    "Údaje za jeden rok. Počet mesiacov znamená mesiace, keď podmienka platila.",
+  "settings.taxProfile.year.intro": "Počet mesiacov znamená mesiace, keď podmienka platila.",
   "settings.taxProfile.year.activityMonths": "Počet mesiacov podnikania",
   "settings.taxProfile.year.spouseMonths": "Počet mesiacov zľavy na manželku/manžela",
   "settings.taxProfile.year.spouseZtppMonths":

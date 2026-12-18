@@ -1,5 +1,6 @@
 import type { InvitationView, MemberView, WorkspaceSummary } from "@kvitbit/domain/contract";
 import { idempotencyHeaders, inWorkspace } from "@kvitbit/ui-port/api";
+import { formatInstantDate } from "@kvitbit/ui-port/format";
 import { CachedCollection, type OnlineClient } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -510,6 +511,7 @@ function TeamInvitation(props: {
   readonly reload: () => void;
 }) {
   const { inv, actions, busy, reload } = props;
+  const { locale } = useI18n();
   const { t } = actions;
   const pending = inv.status === "pending";
   return (
@@ -519,7 +521,9 @@ function TeamInvitation(props: {
           <Text variant="titleSmall">{inv.email}</Text>
           <Text variant="meta" color="onSurfaceVariant">
             {t("settings.team.invitedBy", { name: inv.invitedBy.name })} ·{" "}
-            {t("settings.team.expiresOn", { date: Str.slice(0, 10)(inv.expiresAt) })}
+            {t("settings.team.expiresOn", {
+              date: formatInstantDate({ locale, instant: inv.expiresAt }),
+            })}
           </Text>
         </View>
         <Badge label={t(`enum.role.${inv.role}`)} tone="neutral" />

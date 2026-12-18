@@ -16,4 +16,4 @@ export {
   makeCaptureWebhookSender,
   makeConsoleWebhookSender,
 } from "./local";
-export { generateWebhookSecret } from "./sign";
+export { generateWebhookSecret, signedHeaders, verifyWebhookSignature } from "./sign";

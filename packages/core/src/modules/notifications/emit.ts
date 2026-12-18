@@ -17,6 +17,7 @@ import * as Layer from "effect/Layer";
 import { IdGenerator, newId } from "../../shared/ids";
 import { CoreStore, type StoreUnavailable } from "../../store/CoreStore";
 import { AlertJobs, AlertJobsMemory } from "./jobs";
+import { PersonalWebhooksRepoMemory } from "./personal-webhooks-repo";
 import { NotificationsRepo, NotificationsRepoMemory } from "./repo";
 import { NotificationSettingsRepoMemory } from "./settings-repo";
 import { NotificationTimersMemory } from "./timers";
@@ -30,6 +31,15 @@ export interface AlertInput {
   /** One logical event per key and Workspace; a repeated emit is a no-op. */
   readonly dedupeKey: string;
 }
+
+/**
+ * When true, `Alerts.emit` skips opt-in business topics (`!defaultEnabled`), preventing bulk
+ * imports from flooding Member Alerts or outbound webhooks (ADR-0016 §2).
+ */
+export const SuppressBusinessAlerts = Context.Reference<boolean>(
+  "@kvitbit/core/modules/notifications/emit/SuppressBusinessAlerts",
+  { defaultValue: () => false },
+);
 
 export class Alerts extends Context.Service<
   Alerts,
@@ -52,6 +62,8 @@ export const AlertsLive: Layer.Layer<
     const ids = yield* IdGenerator;
     return Alerts.of({
       emit: Effect.fn("Alerts.emit")(function* (input) {
+        const policy = TOPIC_POLICY[input.params.topic];
+        if (!policy.defaultEnabled && (yield* SuppressBusinessAlerts)) return;
         const id = yield* Effect.provideService(newId(AlertEventId.make), IdGenerator, ids);
         const at = yield* Effect.map(DateTime.now, DateTime.formatIso);
         const inserted = yield* repo.insertEvent({
@@ -59,7 +71,7 @@ export const AlertsLive: Layer.Layer<
           workspaceId: input.workspaceId,
           revision: 1,
           topic: input.params.topic,
-          severity: TOPIC_POLICY[input.params.topic].severity,
+          severity: policy.severity,
           actorUserId: input.actorUserId,
           params: input.params,
           resourceType: input.resource?.type ?? null,
@@ -82,6 +94,7 @@ export const AlertsTestLayer = AlertsLive.pipe(
     Layer.mergeAll(
       NotificationsRepoMemory,
       NotificationSettingsRepoMemory,
+      PersonalWebhooksRepoMemory,
       AlertJobsMemory,
       NotificationTimersMemory,
     ),

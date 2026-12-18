@@ -1115,7 +1115,12 @@ const closeSectionDialogs = (model: Model) => ({
   teamForm: { ...model.teamForm, removingUserId: null, confirmLeave: false },
   apiKeysForm: { ...model.apiKeysForm, revokingId: null },
   connectedAppsForm: { revokingGrantId: null },
-  webhooksForm: { ...model.webhooksForm, deletingId: null },
+  webhooksForm: {
+    ...model.webhooksForm,
+    deletingId: null,
+    rotatingId: null,
+    expiringId: null,
+  },
   dangerForm: { ...model.dangerForm, confirmTransfer: false, closeConfirmName: "" },
   addressBookEditor: {
     ...model.addressBookEditor,

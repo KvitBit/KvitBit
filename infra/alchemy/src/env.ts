@@ -86,6 +86,11 @@ const pushPlainEnv = (config: KvitbitStackConfig): ReadonlyArray<PlainEnvVar> =>
   return vars;
 };
 
+const webhookPlainEnv = (config: KvitbitStackConfig): ReadonlyArray<PlainEnvVar> =>
+  config.webhookMode === undefined
+    ? []
+    : [{ name: "KVITBIT_WEBHOOK_MODE", value: config.webhookMode }];
+
 const optionalServerPlainEnv = (config: KvitbitStackConfig): ReadonlyArray<PlainEnvVar> => {
   const optional: ReadonlyArray<readonly [string, string | undefined]> = [
     ["APP_ORIGIN", config.appOrigin],
@@ -136,6 +141,7 @@ export const serverPlainEnv = ({
     ...secretsPlainEnv(config),
     ...bankMailPlainEnv(config),
     ...pushPlainEnv(config),
+    ...webhookPlainEnv(config),
     ...optionalServerPlainEnv(config),
   ];
 };
@@ -181,6 +187,7 @@ export const runnerPlainEnv = ({
     ...secretsPlainEnv(config),
     ...bankMailPlainEnv(config),
     ...pushPlainEnv(config),
+    ...webhookPlainEnv(config),
   ];
 
   if (config.appOrigin !== undefined) {

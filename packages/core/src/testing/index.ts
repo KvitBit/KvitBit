@@ -31,6 +31,7 @@ export {
 export { PushDevicesRepoMemory } from "../modules/notifications/devices-repo";
 export { AlertsTestLayer } from "../modules/notifications/emit";
 export { AlertJobsMemory, StartedAlertJobs } from "../modules/notifications/jobs";
+export { PersonalWebhooksRepoMemory } from "../modules/notifications/personal-webhooks-repo";
 export {
   NotificationTimersMemory,
   StartedNotificationTimers,

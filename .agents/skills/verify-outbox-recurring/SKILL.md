@@ -209,6 +209,8 @@ Able-to-fail gate on the real code (2026-11-30, scratch break, `bun test ./forma
 
 ## Coverage record
 
+- Sync commit `335892723` (in sync, ADR-0016): `topics.ts` gained 9 opt-in business topics (`defaultEnabled: false`), `emit.ts` added `SuppressBusinessAlerts` for bulk import suppression, `steps.ts` widened `notification_deliveries` to include `channel = 'webhook'` (personal webhooks, reusing quiet-hours `deliver_after` and J3 recheck; modelled directly in `verify-mcp-webhooks`), and `workflows.ts` passed `attempt` to `deliverWebhook`. `outbox.alerts` (88,940 distinct states, 7 mutants), `outbox.alerts-quiet` (15,767 distinct states, 2 mutants), and `outbox.alerts-replay` (16 pass) all passed on Bun 1.4.4.
+
 - Sync commit: `d8f312f54` (in sync: `recurring/{issuance,sweep}.ts`, `deliveries/{send,steps}.ts`, `store/{CoreStore,memory}.ts`, and `outbox.replay.test.ts` only renamed `*Shape` types to `*Service` and refactored nested ternaries; recurring, alerts, quiet-hours models, mutants, and replays rerun green).
 
 - In sync at `31f06a998` for recurring issuance, alert dispatch, quiet hours and their replays. The new table metadata and transaction buffer signal a change to readers after commit. They leave occurrence selection, workflow starts, retry guards and delivery decisions unchanged.

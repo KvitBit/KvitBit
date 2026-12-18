@@ -1,6 +1,6 @@
 /** Components that render one notification hook and hand its value to a test. */
 
-import type { PushDeviceView, WebhookView } from "@kvitbit/api-contract";
+import type { PersonalWebhookView, PushDeviceView, WebhookView } from "@kvitbit/api-contract";
 import type { WorkspaceId, WorkspaceSummary } from "@kvitbit/domain/contract";
 import {
   NOTIFICATION_CHANNELS,
@@ -14,6 +14,10 @@ import {
   type Preferences,
   useNotificationTiming,
 } from "../features/notifications/use-notification-timing";
+import {
+  type PersonalWebhooksController,
+  usePersonalWebhooks,
+} from "../features/notifications/use-personal-webhooks";
 import { usePushDevices } from "../features/notifications/use-push-devices";
 import { useSystemNotices } from "../features/notifications/use-system-notices";
 import { useUnreadPoll } from "../features/notifications/use-unread-poll";
@@ -97,5 +101,13 @@ export function WebhooksProbe(props: {
   readonly sink: (webhooks: Webhooks) => void;
 }) {
   props.sink(useWebhooks({ workspaceId: props.workspaceId, loaded: props.loaded }));
+  return null;
+}
+
+export function PersonalWebhooksProbe(props: {
+  readonly loaded: ReadonlyArray<PersonalWebhookView>;
+  readonly sink: (webhooks: PersonalWebhooksController) => void;
+}) {
+  props.sink(usePersonalWebhooks({ loaded: props.loaded }));
   return null;
 }

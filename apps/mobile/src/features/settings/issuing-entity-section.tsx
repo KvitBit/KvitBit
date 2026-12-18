@@ -6,7 +6,7 @@ import {
   type Remote,
   type UiError,
 } from "@kvitbit/ui-port/api";
-import { applyAddressInputChange, legalFormLabel } from "@kvitbit/ui-port/format";
+import { applyAddressInputChange, formatDate, legalFormLabel } from "@kvitbit/ui-port/format";
 import type { LocalStoreService } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -516,18 +516,19 @@ function AresLookupFeedback({
   onCancel: () => void;
 }) {
   const i18n = useI18n();
-  const { t } = i18n;
+  const { t, locale } = i18n;
   if (ares._tag === "Failed") {
     return <Banner text={i18n.text(describeError(ares.error).text)} tone="error" />;
   }
   if (ares._tag !== "Found") return null;
   const { terminatedOn } = ares.result;
+  const terminatedDate = terminatedOn === null ? null : formatDate({ locale, date: terminatedOn });
   return (
     <View className="gap-2 pt-2">
-      {terminatedOn !== null && (
+      {terminatedDate !== null && (
         <Banner
           tone="warning"
-          text={t("mobile.settings.entityWasTerminatedInAres", { date: terminatedOn })}
+          text={t("mobile.settings.entityWasTerminatedInAres", { date: terminatedDate })}
         />
       )}
       <AresDiffs diffs={ares.diffs} onApply={onApply} onCancel={onCancel} />

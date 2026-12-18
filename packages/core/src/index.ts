@@ -19,7 +19,6 @@ export {
   ReceivablesView,
   userOperationPort,
   VatSummaryView,
-  Webhooks,
 } from "./contract";
 // Module layers, driven ports and the explicit non-test members callers use ----------------
 export {
@@ -73,9 +72,16 @@ export {
   NotificationSettingsRepo,
   NotificationsRepo,
   NotificationTimers,
+  type PersonalWebhookDeliveryRow,
+  type PersonalWebhookRecord,
+  PersonalWebhooks,
+  PersonalWebhooksLive,
+  PersonalWebhooksRepo,
   PushDevicesLive,
   PushDevicesRepo,
+  SuppressBusinessAlerts,
   WebhookSecretGenerator,
+  Webhooks,
   WebhooksLive,
   WebhooksRepo,
   WorkspaceAlertPreferences,
@@ -127,5 +133,5 @@ export {
   StoreUnavailable,
 } from "./ports";
 export { FxFixings, FxFixingsLive } from "./shared/fx";
-export { IdGeneratorLive } from "./shared/ids";
+export { IdGenerator, IdGeneratorLive } from "./shared/ids";
 export { makeRequestOutcome } from "./shared/requestOutcome";

@@ -48,6 +48,11 @@ export type PushMode = (typeof PUSH_MODES)[number];
 
 export const ALCHEMY_PROD_PUSH_MODES = ["disabled", "fcm"] as const;
 
+export const WEBHOOK_MODES = ["disabled", "console", "capture", "http"] as const;
+export type WebhookMode = (typeof WEBHOOK_MODES)[number];
+
+export const ALCHEMY_PROD_WEBHOOK_MODES = ["disabled", "http"] as const;
+
 export const DEPLOY_MODES = [
   "normal",
   "bootstrap_foundation",
@@ -351,6 +356,10 @@ export const isPushMode = Schema.is(Schema.Literals(PUSH_MODES));
 
 export const isAlchemyProdPushMode = Schema.is(Schema.Literals(ALCHEMY_PROD_PUSH_MODES));
 
+export const isWebhookMode = Schema.is(Schema.Literals(WEBHOOK_MODES));
+
+export const isAlchemyProdWebhookMode = Schema.is(Schema.Literals(ALCHEMY_PROD_WEBHOOK_MODES));
+
 export const isForbiddenOptOutPrefixKey = (key: string): boolean =>
   FORBIDDEN_OPT_OUT_PATTERN.test(key);
 
@@ -650,6 +659,14 @@ const validateProductionModes = (
     return failPreflight(
       "KVITBIT_PUSH_MODE",
       `Unsupported or non-production KVITBIT_PUSH_MODE='${pushMode}' in GCP production deploys (expected disabled or fcm).`,
+    );
+  }
+
+  const webhookMode = trimOptional(env["KVITBIT_WEBHOOK_MODE"]);
+  if (webhookMode !== undefined && !isAlchemyProdWebhookMode(webhookMode)) {
+    return failPreflight(
+      "KVITBIT_WEBHOOK_MODE",
+      `Unsupported or non-production KVITBIT_WEBHOOK_MODE='${webhookMode}' in GCP production deploys (expected disabled or http).`,
     );
   }
   return { ok: true, emailMode };

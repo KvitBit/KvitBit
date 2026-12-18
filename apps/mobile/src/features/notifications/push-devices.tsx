@@ -69,14 +69,7 @@ export function PushDevicesView(
 
 function PushDevicesSection(props: { readonly children: ReactNode }) {
   const { t } = useI18n();
-  return (
-    <Section title={t("account.pushDevices.title")}>
-      <Text variant="bodyMedium" color="onSurfaceVariant">
-        {t("account.pushDevices.intro")}
-      </Text>
-      {props.children}
-    </Section>
-  );
+  return <Section title={t("account.pushDevices.title")}>{props.children}</Section>;
 }
 
 function PushDevicesLoading() {

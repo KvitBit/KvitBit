@@ -154,7 +154,6 @@ const ALLOWED_MIME_TYPES = "application/pdf,image/jpeg,image/png,image/heic";
 
 const tLocal = copy({
   cs: {
-    subtitle: "Přijaté faktury a účtenky s rozpisem DPH, odpočtem, kurzem ČNB a přílohami.",
     snapUpload: "Vyfotit / Nahrát",
     partialList: "Výsledky zahrnují jen načtené výdaje.",
     filterAll: "Vše ({count})",
@@ -165,7 +164,7 @@ const tLocal = copy({
     colStatus: "Stav",
     dropTitle: "Přetáhněte sem PDF nebo fotku účtenky",
     dropSub: "Vytvoří se neúplný náklad s přílohou, který můžete ihned doplnit.",
-    captureSubtitle: "Nahrajte účtenky nebo faktury (PDF, JPG, PNG, HEIC) přímo do nákladů.",
+    captureSubtitle: "PDF, JPG, PNG, HEIC",
     captureQueue: "Fronta nahrávání",
     captureEmpty: "Zatím jste nevybrali žádné soubory.",
     backToList: "Zpět na náklady",
@@ -213,8 +212,6 @@ const tLocal = copy({
       "Odebráním platby spárované s bankovním pohybem se pohyb znovu otevře ke kontrole.",
   },
   en: {
-    subtitle:
-      "Received invoices and receipts with VAT breakdown, deductibility, CNB FX and attachments.",
     snapUpload: "Snap / Upload",
     partialList: "Results include only the expenses loaded so far.",
     filterAll: "All ({count})",
@@ -225,7 +222,7 @@ const tLocal = copy({
     colStatus: "Status",
     dropTitle: "Drop a PDF or receipt photo here",
     dropSub: "Creates an incomplete expense with the attachment ready to complete.",
-    captureSubtitle: "Upload receipts or invoices (PDF, JPG, PNG, HEIC) directly into expenses.",
+    captureSubtitle: "PDF, JPG, PNG, HEIC",
     captureQueue: "Upload queue",
     captureEmpty: "No files selected yet.",
     backToList: "Back to expenses",
@@ -273,8 +270,6 @@ const tLocal = copy({
       "Removing a payment linked to a Bank Movement reopens that movement for review.",
   },
   pl: {
-    subtitle:
-      "Otrzymane faktury i paragony z rozbiciem VAT, odliczeniem, kursem ČNB i załącznikami.",
     snapUpload: "Zdjęcie / Prześlij",
     partialList: "Wyniki obejmują tylko wczytane wydatki.",
     filterAll: "Wszystkie ({count})",
@@ -285,8 +280,7 @@ const tLocal = copy({
     colStatus: "Status",
     dropTitle: "Upuść tutaj plik PDF lub zdjęcie paragonu",
     dropSub: "Powstanie niekompletny wydatek z załącznikiem, który możesz od razu uzupełnić.",
-    captureSubtitle:
-      "Przesyłaj paragony lub faktury (PDF, JPG, PNG, HEIC) bezpośrednio do wydatków.",
+    captureSubtitle: "PDF, JPG, PNG, HEIC",
     captureQueue: "Kolejka przesyłania",
     captureEmpty: "Nie wybrano jeszcze plików.",
     backToList: "Wróć do wydatków",
@@ -335,7 +329,6 @@ const tLocal = copy({
       "Usunięcie płatności powiązanej z operacją bankową otwiera tę operację ponownie.",
   },
   sk: {
-    subtitle: "Prijaté faktúry a účtenky s rozpisom DPH, odpočtom, kurzom ČNB a prílohami.",
     snapUpload: "Odfotiť / Nahrať",
     partialList: "Výsledky zahŕňajú iba načítané výdavky.",
     filterAll: "Všetky ({count})",
@@ -346,7 +339,7 @@ const tLocal = copy({
     colStatus: "Stav",
     dropTitle: "Presuňte sem PDF alebo fotku účtenky",
     dropSub: "Vytvorí sa neúplný náklad s prílohou, ktorý môžete hneď doplniť.",
-    captureSubtitle: "Nahrajte účtenky alebo faktúry (PDF, JPG, PNG, HEIC) priamo do nákladov.",
+    captureSubtitle: "PDF, JPG, PNG, HEIC",
     captureQueue: "Front nahrávania",
     captureEmpty: "Zatiaľ ste nevybrali žiadne súbory.",
     backToList: "Späť na náklady",
@@ -394,8 +387,6 @@ const tLocal = copy({
       "Odobratím platby spárovanej s bankovým pohybom sa pohyb znova otvorí na kontrolu.",
   },
   uk: {
-    subtitle:
-      "Отримані рахунки й чеки з розбивкою ПДВ, податковим кредитом, курсом ЧНБ і вкладеннями.",
     snapUpload: "Сфотографувати / вивантажити",
     partialList: "Результати містять лише завантажені витрати.",
     filterAll: "Усі ({count})",
@@ -406,7 +397,7 @@ const tLocal = copy({
     colStatus: "Статус",
     dropTitle: "Перетягніть сюди PDF або фото чека",
     dropSub: "Буде створено неповну витрату з вкладенням, яку можна одразу доповнити.",
-    captureSubtitle: "Вивантажуйте чеки або рахунки (PDF, JPG, PNG, HEIC) прямо у витрати.",
+    captureSubtitle: "PDF, JPG, PNG, HEIC",
     captureQueue: "Черга вивантаження",
     captureEmpty: "Файли ще не вибрано.",
     backToList: "Назад до витрат",
@@ -455,8 +446,6 @@ const tLocal = copy({
       "Видалення платежу, пов’язаного з банківською операцією, знову відкриває її для перевірки.",
   },
   vi: {
-    subtitle:
-      "Hóa đơn và biên lai nhận được, kèm chi tiết thuế GTGT, khấu trừ, tỷ giá CNB và tệp đính kèm.",
     snapUpload: "Chụp / Tải lên",
     partialList: "Kết quả chỉ bao gồm các chi phí đã tải.",
     filterAll: "Tất cả ({count})",
@@ -467,7 +456,7 @@ const tLocal = copy({
     colStatus: "Trạng thái",
     dropTitle: "Thả tệp PDF hoặc ảnh biên lai vào đây",
     dropSub: "Tạo một chi phí chưa đầy đủ kèm tệp đính kèm để bạn hoàn thiện ngay.",
-    captureSubtitle: "Tải biên lai hoặc hóa đơn (PDF, JPG, PNG, HEIC) lên thẳng mục chi phí.",
+    captureSubtitle: "PDF, JPG, PNG, HEIC",
     captureQueue: "Hàng đợi tải lên",
     captureEmpty: "Chưa chọn tệp nào.",
     backToList: "Quay lại danh sách chi phí",
@@ -3143,7 +3132,6 @@ const viewExpenseList = (
     <Page>
       <PageHeader
         title={tr.t("expenses.list.title")}
-        subtitle={tLocal(ctx.locale, "subtitle")}
         actions={
           writable
             ? [

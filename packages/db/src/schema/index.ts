@@ -143,14 +143,21 @@ export {
   expenses,
 } from "./expenses";
 export {
+  mcpResourceEvents,
+  mcpSessions,
+  mcpSubscriptions,
+} from "./mcp";
+export {
   alertEvents,
   notificationDeliveries,
   notificationPreferences,
   notificationSettings,
   notifications,
+  personalWebhooks,
   pushDevices,
   systemNotices,
   workspaceNotificationPreferences,
+  workspaceWebhookDeliveries,
   workspaceWebhooks,
 } from "./notifications";
 export {

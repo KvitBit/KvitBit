@@ -80,6 +80,8 @@ import {
   type NotificationSettingsRepo,
   type NotificationsRepo,
   type NotificationTimers,
+  PersonalWebhooksLive,
+  type PersonalWebhooksRepo,
   PushDevicesLive,
   type PushDevicesRepo,
   type WebhookSecretGenerator,
@@ -158,6 +160,7 @@ export type CoreRepos =
   | NotificationSettingsRepo
   | PushDevicesRepo
   | WebhooksRepo
+  | PersonalWebhooksRepo
   | BankMovementsRepo;
 
 /** Ports implemented outside the core (adapters, apps/server). */
@@ -201,6 +204,7 @@ const repoSeams = Layer.mergeAll(
   WorkspaceAlertPreferencesLive,
   PushDevicesLive,
   WebhooksLive,
+  PersonalWebhooksLive,
   DocumentActivityLive,
   BankAccountReferencesLive,
   BankMovementPaymentsLive,

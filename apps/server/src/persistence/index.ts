@@ -20,10 +20,12 @@ import { DocumentsRepoSql } from "./repos/documents";
 import { ExpensesRepoSql } from "./repos/expenses";
 import { ExportsRepoSql } from "./repos/exports";
 import { FxFixingCacheSql } from "./repos/fxcache";
+import { type McpSessionsRepo, McpSessionsRepoSql } from "./repos/mcpSessions";
 import { NotificationSettingsRepoSql } from "./repos/notificationSettings";
 import { NotificationsRepoSql } from "./repos/notifications";
 import { NumberingSeriesRepoSql } from "./repos/numbering";
 import { PaymentsRepoSql } from "./repos/payments";
+import { PersonalWebhooksRepoSql } from "./repos/personalWebhooks";
 import { PriceListRepoSql } from "./repos/pricelist";
 import { PushDevicesRepoSql } from "./repos/pushDevices";
 import { RecurringRepoSql } from "./repos/recurring";
@@ -53,17 +55,26 @@ const CoreReposSql: Layer.Layer<CoreRepos, never, SqlClient.SqlClient> = Layer.m
   NotificationSettingsRepoSql,
   PushDevicesRepoSql,
   WebhooksRepoSql,
+  PersonalWebhooksRepoSql,
   AddressBooksRepoSql,
   ContactsBackendRepoSql,
   TaxProfilesRepoSql,
   BankMovementsRepoSql,
 );
 
+export { McpSessionsRepo, McpSessionsRepoSql } from "./repos/mcpSessions";
+export { PersonalWebhooksRepoSql } from "./repos/personalWebhooks";
 export { PushDevicesRepoSql } from "./repos/pushDevices";
 
-/** The SQL `CoreStore`, every repository port and the `UserDirectory`. */
+/** The SQL `CoreStore`, every repository port, MCP sessions, `UserDirectory`, and document projection replay. */
 export const PersistenceLive: Layer.Layer<
-  CoreStore | CoreRepos | UserDirectory | DocumentProjectionReplay,
+  CoreStore | CoreRepos | McpSessionsRepo | UserDirectory | DocumentProjectionReplay,
   never,
   SqlClient.SqlClient
-> = Layer.mergeAll(CoreStoreSql, CoreReposSql, UserDirectorySql, DocumentProjectionReplaySql);
+> = Layer.mergeAll(
+  CoreStoreSql,
+  CoreReposSql,
+  McpSessionsRepoSql,
+  UserDirectorySql,
+  DocumentProjectionReplaySql,
+);

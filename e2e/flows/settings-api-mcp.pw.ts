@@ -175,6 +175,16 @@ const pragueDate = (offset: number): string => {
   return date.toISOString().slice(0, 10);
 };
 
+/** Mirrors @kvitbit/ui-port formatDate({ locale: "en" }) without importing workspace TS into Node Playwright. */
+const enDateFormat = new Intl.DateTimeFormat("en-GB", {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+  timeZone: "UTC",
+});
+const formatEnDate = (isoDate: string): string =>
+  enDateFormat.format(new Date(`${isoDate}T00:00:00Z`));
+
 const documentPdf = async (page: Page, ws: BootstrappedWorkspace, documentId: string) => {
   const res = await page.request.get(`/api/v1/workspaces/${ws.id}/documents/${documentId}/pdf`);
   expect(res.ok(), `PDF ${documentId} failed (${res.status()})`).toBe(true);
@@ -277,7 +287,7 @@ const switchToVatPayer = async ({ page, ws }: Session, effectiveFrom: string) =>
     .getByRole("row")
     .filter({ has: page.getByRole("cell", { name: "VAT payer", exact: true }) });
   await expect(vatPayerRow).toHaveCount(1);
-  await expect(vatPayerRow).toContainText(effectiveFrom);
+  await expect(vatPayerRow).toContainText(formatEnDate(effectiveFrom));
   await expect(history.getByRole("cell", { name: "Not a VAT payer", exact: true })).toHaveCount(1);
 };
 

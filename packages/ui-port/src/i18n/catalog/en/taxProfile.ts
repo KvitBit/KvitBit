@@ -53,8 +53,7 @@ export const taxProfile = {
 
   "settings.taxProfile.year.title": "Annual facts",
   "settings.taxProfile.year.label": "Tax year",
-  "settings.taxProfile.year.intro":
-    "Facts for one tax year. Months count the months a condition held.",
+  "settings.taxProfile.year.intro": "Months count the months a condition held.",
   "settings.taxProfile.year.activityMonths": "Months of business activity",
   "settings.taxProfile.year.spouseMonths": "Months of the spouse credit",
   "settings.taxProfile.year.spouseZtppMonths": "Of these, months the spouse held ZTP/P",

@@ -1,6 +1,6 @@
-// 1011 is 0.1.11, the oldest runtime with a JS API 8 OTA; older installs must install an APK.
+// 1011 is 0.1.11, the oldest runtime with a JS API 9 OTA; older installs must install an APK.
 export const MOBILE_MIN_SUPPORTED_VERSION_CODE = 1011;
-export const MOBILE_MIN_SUPPORTED_JS_API_VERSION = 8;
+export const MOBILE_MIN_SUPPORTED_JS_API_VERSION = 9;
 export const APP_VERSION_HEADER = "x-kvitbit-app-version";
 
 export const MOBILE_COMPATIBILITY_FLOOR = {

@@ -84,16 +84,20 @@ const post = ({ url, body, headers, timeoutMs }: PostInput) =>
     return Effect.sync(() => req.destroy());
   });
 
-const classify = (outcome: PostOutcome) => {
+const classify = (outcome: PostOutcome, durationMs: number) => {
   if (outcome._tag === "error") {
     return outcome.error.message === FORBIDDEN_ADDRESS
-      ? Effect.fail(rejected(FORBIDDEN_ADDRESS))
-      : Effect.fail(WebhookNotAccepted.make({ cause: outcome.error }));
+      ? Effect.fail(WebhookRejected.make({ reason: FORBIDDEN_ADDRESS, durationMs }))
+      : Effect.fail(WebhookNotAccepted.make({ durationMs, cause: outcome.error }));
   }
   const { status } = outcome;
-  if (status >= 200 && status < 300) return Effect.succeed({ status });
-  if (status >= 300 && status < 400) return Effect.fail(rejected("redirects are not followed"));
-  return Effect.fail(WebhookNotAccepted.make({ status }));
+  if (status >= 200 && status < 300) return Effect.succeed({ status, durationMs });
+  if (status >= 300 && status < 400) {
+    return Effect.fail(
+      WebhookRejected.make({ reason: "redirects are not followed", status, durationMs }),
+    );
+  }
+  return Effect.fail(WebhookNotAccepted.make({ status, durationMs }));
 };
 
 /** Signs and POSTs each webhook over HTTPS with the SSRF guard. */
@@ -103,7 +107,8 @@ export const makeHttpWebhookSender = (
   enabled: true,
   send: Effect.fn("HttpWebhookSender.send")(function* (message: OutboundWebhook) {
     const url = yield* validateWebhookUrl(message.url);
-    const timestamp = String(Math.floor((yield* Clock.currentTimeMillis) / 1000));
+    const startedAt = yield* Clock.currentTimeMillis;
+    const timestamp = String(Math.floor(startedAt / 1000));
     const headers = yield* signedHeaders({ message, timestamp });
     const outcome = yield* post({
       url,
@@ -111,6 +116,8 @@ export const makeHttpWebhookSender = (
       headers,
       timeoutMs: opts.timeoutMs ?? DEFAULT_TIMEOUT_MS,
     });
-    return yield* classify(outcome);
+    const finishedAt = yield* Clock.currentTimeMillis;
+    const durationMs = Math.max(0, Math.round(finishedAt - startedAt));
+    return yield* classify(outcome, durationMs);
   }),
 });

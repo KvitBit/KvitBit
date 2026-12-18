@@ -9,7 +9,6 @@ import type { Locale } from "../../app/prefs";
 const TABLE = {
   cs: {
     "more.title": "Více",
-    "more.subtitle": "Další sekce prostoru a nastavení účtu",
     "more.workspace": "Pracovní prostor",
     "more.settings": "Nastavení prostoru",
     "more.account": "Účet a zabezpečení",
@@ -91,8 +90,7 @@ const TABLE = {
     "reminders.maxNote": "Nejvíce {max} upomínek na jeden doklad (aktuálně {count}).",
     "reminders.newOffsetPlaceholder": "Počet dnů po splatnosti",
     "reminders.autoSendPtd": "Automaticky odesílat daňový doklad k přijaté platbě",
-    "reminders.autoSendPtdHint":
-      "Po zaúčtování platby na zálohovou fakturu se daňový doklad automaticky odešle odběrateli.",
+    "reminders.autoSendPtdHint": "Odešle se po zaúčtování platby na zálohovou fakturu.",
     "team.joined": "Členem od",
     "team.noInvitations": "Žádné čekající pozvánky.",
     "team.roleChanged": "Role upravena",
@@ -110,8 +108,6 @@ const TABLE = {
     "mcp.host": "Doména",
     "mcp.revoked": "Připojení odpojeno",
     "danger.exportStarted": "Export archivu byl spuštěn.",
-    "danger.exportDesc":
-      "Stáhněte si kompletní 10letý archiv dokladů, nákladů a plateb před uzavřením prostoru.",
     "danger.transferred": "Vlastnictví převedeno.",
     "danger.closed": "Pracovní prostor byl uzavřen.",
     "danger.noTransferCandidates": "V prostoru není žádný další člen pro převod vlastnictví.",
@@ -138,7 +134,6 @@ const TABLE = {
     "account.security.unnamedPasskey": "Přístupový klíč",
     "account.sessions.unknownDevice": "Relace prohlížeče",
     "account.sessions.title": "Aktivní relace",
-    "account.sessions.subtitle": "Zařízení, na kterých jste právě přihlášeni.",
     "account.sessions.revoked": "Relace ukončena",
     "account.sessions.othersRevoked": "Ostatní relace ukončeny",
     "account.sessions.empty": "Žádné aktivní relace.",
@@ -165,7 +160,6 @@ const TABLE = {
   },
   en: {
     "more.title": "More",
-    "more.subtitle": "Workspace sections and account settings",
     "more.workspace": "Workspace",
     "more.settings": "Workspace settings",
     "more.account": "Account & security",
@@ -247,8 +241,7 @@ const TABLE = {
     "reminders.maxNote": "At most {max} reminders per document (currently {count}).",
     "reminders.newOffsetPlaceholder": "Days after due date",
     "reminders.autoSendPtd": "Auto-send payment tax document on receipt",
-    "reminders.autoSendPtdHint":
-      "Automatically emails the payment tax document once a proforma payment is recorded.",
+    "reminders.autoSendPtdHint": "Sent once a proforma payment is recorded.",
     "team.joined": "Joined",
     "team.noInvitations": "No pending invitations.",
     "team.roleChanged": "Role updated",
@@ -266,8 +259,6 @@ const TABLE = {
     "mcp.host": "Host",
     "mcp.revoked": "Connection revoked",
     "danger.exportStarted": "Archive export started.",
-    "danger.exportDesc":
-      "Download a full 10-year archive of documents, expenses, and payments before closing.",
     "danger.transferred": "Ownership transferred.",
     "danger.closed": "Workspace closed.",
     "danger.noTransferCandidates": "No other members available to receive ownership.",
@@ -294,7 +285,6 @@ const TABLE = {
     "account.security.unnamedPasskey": "Passkey",
     "account.sessions.unknownDevice": "Browser session",
     "account.sessions.title": "Active sessions",
-    "account.sessions.subtitle": "Devices where you are currently signed in.",
     "account.sessions.revoked": "Session signed out",
     "account.sessions.othersRevoked": "Other sessions signed out",
     "account.sessions.empty": "No active sessions.",
@@ -324,7 +314,6 @@ const TABLE = {
     "pending.saveBlockedAttention":
       "Twoja wcześniejsza zmiana wymaga uwagi przed synchronizacją. Rozwiąż ją w panelu synchronizacji i zapisz ponownie.",
     "more.title": "Więcej",
-    "more.subtitle": "Sekcje przestrzeni roboczej i ustawienia konta",
     "more.workspace": "Przestrzeń robocza",
     "more.settings": "Ustawienia przestrzeni roboczej",
     "more.account": "Konto i bezpieczeństwo",
@@ -407,8 +396,7 @@ const TABLE = {
     "reminders.maxNote": "Limit przypomnień na dokument: {max} (obecnie {count}).",
     "reminders.newOffsetPlaceholder": "Liczba dni po terminie płatności",
     "reminders.autoSendPtd": "Automatycznie wysyłaj fakturę zaliczkową po otrzymaniu płatności",
-    "reminders.autoSendPtdHint":
-      "Po zarejestrowaniu płatności do faktury proforma faktura zaliczkowa zostanie automatycznie wysłana do odbiorcy.",
+    "reminders.autoSendPtdHint": "Wysyłana po zarejestrowaniu płatności do faktury proforma.",
     "team.joined": "Data dołączenia",
     "team.noInvitations": "Brak oczekujących zaproszeń.",
     "team.roleChanged": "Zmieniono rolę",
@@ -426,8 +414,6 @@ const TABLE = {
     "mcp.host": "Domena",
     "mcp.revoked": "Aplikacja odłączona",
     "danger.exportStarted": "Rozpoczęto eksport archiwum.",
-    "danger.exportDesc":
-      "Przed zamknięciem pobierz pełne 10-letnie archiwum dokumentów, wydatków i płatności.",
     "danger.transferred": "Własność przekazana.",
     "danger.closed": "Przestrzeń robocza została zamknięta.",
     "danger.noTransferCandidates":
@@ -455,7 +441,6 @@ const TABLE = {
     "account.security.unnamedPasskey": "Klucz dostępu",
     "account.sessions.unknownDevice": "Sesja przeglądarki",
     "account.sessions.title": "Aktywne sesje",
-    "account.sessions.subtitle": "Urządzenia, na których zalogowano się na to konto.",
     "account.sessions.revoked": "Sesja wylogowana",
     "account.sessions.othersRevoked": "Pozostałe sesje wylogowane",
     "account.sessions.empty": "Brak aktywnych sesji.",
@@ -482,7 +467,6 @@ const TABLE = {
     "pending.saveBlockedAttention":
       "Vaša predchádzajúca zmena vyžaduje pozornosť, kým sa môže synchronizovať. Vyriešte ju v paneli synchronizácie a uložte znova.",
     "more.title": "Viac",
-    "more.subtitle": "Sekcie pracovného priestoru a nastavenia účtu",
     "more.workspace": "Pracovný priestor",
     "more.settings": "Nastavenia pracovného priestoru",
     "more.account": "Účet a zabezpečenie",
@@ -566,8 +550,7 @@ const TABLE = {
     "reminders.maxNote": "Najviac upomienok na jeden doklad: {max} (aktuálne {count}).",
     "reminders.newOffsetPlaceholder": "Počet dní po splatnosti",
     "reminders.autoSendPtd": "Automaticky odosielať daňový doklad k prijatej platbe",
-    "reminders.autoSendPtdHint":
-      "Po zaúčtovaní platby k zálohovej faktúre sa daňový doklad k prijatej platbe automaticky odošle odberateľovi.",
+    "reminders.autoSendPtdHint": "Odošle sa po zaúčtovaní platby k zálohovej faktúre.",
     "team.joined": "Členom od",
     "team.noInvitations": "Žiadne nevybavené pozvánky.",
     "team.roleChanged": "Rola upravená",
@@ -585,8 +568,6 @@ const TABLE = {
     "mcp.host": "Doména",
     "mcp.revoked": "Pripojenie zrušené",
     "danger.exportStarted": "Export archívu sa spustil.",
-    "danger.exportDesc":
-      "Pred uzavretím pracovného priestoru si stiahnite kompletný 10-ročný archív dokladov, nákladov a platieb.",
     "danger.transferred": "Vlastníctvo odovzdané.",
     "danger.closed": "Pracovný priestor bol uzavretý.",
     "danger.noTransferCandidates":
@@ -614,7 +595,6 @@ const TABLE = {
     "account.security.unnamedPasskey": "Prístupový kľúč",
     "account.sessions.unknownDevice": "Relácia prehliadača",
     "account.sessions.title": "Aktívne relácie",
-    "account.sessions.subtitle": "Zariadenia, na ktorých ste práve prihlásení.",
     "account.sessions.revoked": "Relácia ukončená",
     "account.sessions.othersRevoked": "Ostatné relácie ukončené",
     "account.sessions.empty": "Žiadne aktívne relácie.",
@@ -641,7 +621,6 @@ const TABLE = {
     "pending.saveBlockedAttention":
       "Ваша попередня зміна потребує уваги, перш ніж її можна буде синхронізувати. Розв’яжіть її на панелі синхронізації та збережіть ще раз.",
     "more.title": "Більше",
-    "more.subtitle": "Розділи робочого простору й налаштування облікового запису",
     "more.workspace": "Робочий простір",
     "more.settings": "Налаштування робочого простору",
     "more.account": "Обліковий запис і безпека",
@@ -724,8 +703,7 @@ const TABLE = {
     "reminders.maxNote": "Максимум нагадувань на документ: {max} (зараз {count}).",
     "reminders.newOffsetPlaceholder": "Кількість днів після терміну оплати",
     "reminders.autoSendPtd": "Автоматично надсилати податковий документ після отримання платежу",
-    "reminders.autoSendPtdHint":
-      "Щойно платіж за рахунком-проформою зареєстровано, податковий документ до отриманого платежу автоматично надсилається клієнтові.",
+    "reminders.autoSendPtdHint": "Надсилається після реєстрації платежу за рахунком-проформою.",
     "team.joined": "Дата приєднання",
     "team.noInvitations": "Немає запрошень, що очікують.",
     "team.roleChanged": "Роль оновлено",
@@ -743,8 +721,6 @@ const TABLE = {
     "mcp.host": "Домен",
     "mcp.revoked": "Підключення відкликано",
     "danger.exportStarted": "Експорт архіву розпочато.",
-    "danger.exportDesc":
-      "Перш ніж закрити робочий простір, завантажте повний архів документів, витрат і платежів за 10 років.",
     "danger.transferred": "Право власності передано.",
     "danger.closed": "Робочий простір закрито.",
     "danger.noTransferCandidates":
@@ -772,7 +748,6 @@ const TABLE = {
     "account.security.unnamedPasskey": "Ключ доступу",
     "account.sessions.unknownDevice": "Сеанс браузера",
     "account.sessions.title": "Активні сеанси",
-    "account.sessions.subtitle": "Пристрої, на яких ви зараз увійшли в обліковий запис.",
     "account.sessions.revoked": "Сеанс завершено",
     "account.sessions.othersRevoked": "Інші сеанси завершено",
     "account.sessions.empty": "Немає активних сеансів.",
@@ -799,7 +774,6 @@ const TABLE = {
     "pending.saveBlockedAttention":
       "Thay đổi trước đó của bạn cần được chú ý trước khi có thể đồng bộ. Hãy xử lý trong bảng đồng bộ rồi lưu lại.",
     "more.title": "Thêm",
-    "more.subtitle": "Các mục của không gian làm việc và cài đặt tài khoản",
     "more.workspace": "Không gian làm việc",
     "more.settings": "Cài đặt không gian làm việc",
     "more.account": "Tài khoản và bảo mật",
@@ -881,8 +855,7 @@ const TABLE = {
     "reminders.maxNote": "Tối đa {max} lần nhắc cho mỗi chứng từ (hiện có {count}).",
     "reminders.newOffsetPlaceholder": "Số ngày sau hạn thanh toán",
     "reminders.autoSendPtd": "Tự động gửi chứng từ thuế khi nhận được thanh toán",
-    "reminders.autoSendPtdHint":
-      "Tự động gửi email chứng từ thuế cho khoản thanh toán ngay khi ghi nhận thanh toán cho hóa đơn chiếu lệ.",
+    "reminders.autoSendPtdHint": "Được gửi ngay khi ghi nhận thanh toán cho hóa đơn chiếu lệ.",
     "team.joined": "Ngày tham gia",
     "team.noInvitations": "Không có lời mời đang chờ.",
     "team.roleChanged": "Đã cập nhật vai trò",
@@ -900,8 +873,6 @@ const TABLE = {
     "mcp.host": "Tên miền",
     "mcp.revoked": "Đã ngắt kết nối",
     "danger.exportStarted": "Đã bắt đầu xuất bản lưu trữ.",
-    "danger.exportDesc":
-      "Trước khi đóng, hãy tải xuống toàn bộ bản lưu trữ 10 năm gồm chứng từ, chi phí và khoản thanh toán.",
     "danger.transferred": "Đã chuyển quyền sở hữu.",
     "danger.closed": "Đã đóng không gian làm việc.",
     "danger.noTransferCandidates": "Không có thành viên nào khác để nhận quyền sở hữu.",
@@ -928,7 +899,6 @@ const TABLE = {
     "account.security.unnamedPasskey": "Khóa truy cập",
     "account.sessions.unknownDevice": "Phiên trình duyệt",
     "account.sessions.title": "Phiên đang hoạt động",
-    "account.sessions.subtitle": "Các thiết bị bạn đang đăng nhập.",
     "account.sessions.revoked": "Đã đăng xuất phiên",
     "account.sessions.othersRevoked": "Đã đăng xuất các phiên khác",
     "account.sessions.empty": "Không có phiên đang hoạt động.",

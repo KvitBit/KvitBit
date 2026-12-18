@@ -344,6 +344,10 @@ export const webhookJob = {
   targets: (workspaceId: WorkspaceId, alertEventId: AlertEventId) =>
     webhooks.webhookTargets(workspaceId, alertEventId),
   /** One signed POST: `delivered | rejected | skipped`, or `WebhookRetry`. */
-  deliver: (workspaceId: WorkspaceId, alertEventId: AlertEventId, webhookId: WebhookId) =>
-    webhooks.deliverWebhook(workspaceId, alertEventId, webhookId),
+  deliver: (
+    workspaceId: WorkspaceId,
+    alertEventId: AlertEventId,
+    webhookId: WebhookId,
+    attempt?: number,
+  ) => webhooks.deliverWebhook(workspaceId, alertEventId, webhookId, attempt),
 } as const;

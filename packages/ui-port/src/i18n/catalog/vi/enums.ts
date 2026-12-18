@@ -107,6 +107,8 @@ export const enums = {
   "enum.scopeArea.templates": "Mẫu",
   "enum.scopeArea.reports": "Báo cáo",
   "enum.scopeArea.share": "Liên kết chia sẻ",
+  "enum.scopeArea.notifications": "Thông báo",
+  "enum.scopeArea.webhooks": "Webhook",
   "enum.scopeLevel.read": "Đọc",
   "enum.scopeLevel.write": "Ghi",
   "enum.scopeLevel.none": "Không có quyền",

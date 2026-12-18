@@ -28,11 +28,17 @@ import {
 import { ApiKeyId, type Principal, SESSION_COOKIE, Unauthorized } from "@kvitbit/api-contract";
 import {
   type AddressBooks,
+  PersonalWebhooksLive,
   PushDevicesLive,
   WebhookSecretGenerator,
   WebhooksLive,
 } from "@kvitbit/core";
-import { TestCore, type TestCoreOptions, WebhooksRepoMemory } from "@kvitbit/core/testing";
+import {
+  PersonalWebhooksRepoMemory,
+  TestCore,
+  type TestCoreOptions,
+  WebhooksRepoMemory,
+} from "@kvitbit/core/testing";
 import {
   Caller,
   type NewWorkspace,
@@ -66,7 +72,7 @@ import { HttpConfigTest, HttpRoutesLive, RateLimiterMemory } from "../../src/htt
 import { OriginGuardLive } from "../../src/http/edge/originGuard";
 import { acceptLanguageLocale, bearerToken } from "../../src/http/edge/request";
 import { McpConfigTest, McpRoutesLive } from "../../src/mcp";
-import { PushDevicesRepoSql } from "../../src/persistence";
+import { McpSessionsRepoSql, PushDevicesRepoSql } from "../../src/persistence";
 import {
   DocumentProjectionReplayMemory,
   ServerDocumentProjectionsLive,
@@ -200,18 +206,19 @@ export const makeHarness = (options: HarnessOptions = {}) => {
     Layer.provide(dbAndCore),
   );
   // Memory repo: TestCore keeps Workspaces in memory, so the SQL table's FK has no parent row.
-  const webhookLayer = Layer.fresh(WebhooksLive).pipe(
-    Layer.provideMerge(
-      Layer.mergeAll(
-        Layer.fresh(WebhooksRepoMemory),
-        options.webhookSender ?? layerDisabledWebhooks,
-        layerWebhookSecretCipher(DEV_WEBHOOK_SECRET_KEY),
-        Layer.succeed(WebhookSecretGenerator, { generate: generateWebhookSecret }),
-      ),
-    ),
-    Layer.provide(dbAndCore),
+  const webhookPorts = Layer.mergeAll(
+    Layer.fresh(WebhooksRepoMemory),
+    Layer.fresh(PersonalWebhooksRepoMemory),
+    options.webhookSender ?? layerDisabledWebhooks,
+    layerWebhookSecretCipher(DEV_WEBHOOK_SECRET_KEY),
+    Layer.succeed(WebhookSecretGenerator, { generate: generateWebhookSecret }),
   );
-  const baseCore = Layer.mergeAll(dbAndCore, botLayer, pushLayer, webhookLayer);
+  const webhookLayer = Layer.mergeAll(
+    Layer.fresh(WebhooksLive),
+    Layer.fresh(PersonalWebhooksLive),
+  ).pipe(Layer.provideMerge(webhookPorts), Layer.provide(dbAndCore));
+  const mcpSessionsLayer = McpSessionsRepoSql.pipe(Layer.provide(dbAndCore));
+  const baseCore = Layer.mergeAll(dbAndCore, botLayer, pushLayer, webhookLayer, mcpSessionsLayer);
   const authLayer = (
     options.authOverrides === undefined
       ? AuthServerLive

@@ -10,13 +10,14 @@ import type {
   Reports,
   TaxProfiles,
   Templates,
-  Webhooks,
   Workspaces,
 } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Rec from "effect/Record";
 import type { AddressBooks } from "../modules/addressBooks/service";
 import type { Inbox } from "../modules/notifications/inbox";
+import type { PersonalWebhooks } from "../modules/notifications/personal-webhooks";
+import type { Webhooks } from "../modules/notifications/webhooks";
 import type { WorkspaceAlertPreferences } from "../modules/notifications/workspace-preferences";
 
 type CorePortServiceMap = {
@@ -35,6 +36,7 @@ type CorePortServiceMap = {
   readonly Inbox: Inbox;
   readonly WorkspaceAlertPreferences: WorkspaceAlertPreferences;
   readonly Webhooks: Webhooks;
+  readonly PersonalWebhooks: PersonalWebhooks;
   readonly PushDevices: PushDevices;
 };
 
@@ -208,6 +210,21 @@ const corePorts = {
     update: "user",
     remove: "user",
     test: "user",
+    rotateSecret: "user",
+    expirePreviousSecret: "user",
+    listDeliveries: "user",
+    redeliver: "user",
+  },
+  PersonalWebhooks: {
+    list: "user",
+    create: "user",
+    update: "user",
+    remove: "user",
+    test: "user",
+    rotateSecret: "user",
+    expirePreviousSecret: "user",
+    listDeliveries: "user",
+    redeliver: "user",
   },
   PushDevices: {
     list: "user",

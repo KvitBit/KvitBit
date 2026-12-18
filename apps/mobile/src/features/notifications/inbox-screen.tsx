@@ -1,9 +1,9 @@
 import type { WorkspaceSummary } from "@kvitbit/domain/contract";
+import { formatInstantDate } from "@kvitbit/ui-port/format";
 import type { OnlineClient } from "@kvitbit/ui-port/local";
 import { type InboxTab, inboxEmptyText, type NotificationItem } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
-import * as Str from "effect/String";
 import { useCallback } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
@@ -54,7 +54,7 @@ function InboxRow(props: {
   readonly workspaces: ReadonlyArray<WorkspaceSummary>;
   readonly onOpen: (item: NotificationItem) => void;
 }) {
-  const { t, text } = useI18n();
+  const { locale, t, text } = useI18n();
   const { item } = props;
   const ws = Option.getOrElse(workspaceName({ item, workspaces: props.workspaces }), () =>
     t("notifications.unknownWorkspace"),
@@ -63,7 +63,7 @@ function InboxRow(props: {
     <ListRow
       title={text(item.title)}
       subtitle={`${text(item.body)}\n${ws}`}
-      trailing={Str.slice(0, 10)(item.createdAt)}
+      trailing={formatInstantDate({ locale, instant: item.createdAt })}
       badge={item.unread ? <Badge tone="info" label={t("notifications.tab.unread")} /> : undefined}
       onPress={() => props.onOpen(item)}
       chevron

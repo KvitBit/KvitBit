@@ -518,6 +518,32 @@ describe("palette runners", () => {
     });
   });
 
+  test("report.fxRate formats the CNB fixing date for the active locale", async () => {
+    answering(() =>
+      Response.json({
+        currency: "EUR",
+        quantity: 1,
+        rate: "25.2",
+        fixingDate: "2026-12-07",
+        source: "cnb",
+      }),
+    );
+    const enOutcome = await run(
+      request({ id: "report.fxRate", locale: "en", params: { currency: "EUR" } }),
+    );
+    expect(enOutcome).toMatchObject({
+      _tag: "Done",
+      toast: "CNB rate 7 Dec 2026: 1 EUR = 25.2 CZK",
+    });
+    const csOutcome = await run(
+      request({ id: "report.fxRate", locale: "cs", params: { currency: "EUR" } }),
+    );
+    expect(csOutcome).toMatchObject({
+      _tag: "Done",
+      toast: "Kurz ČNB 7. 12. 2026: 1 EUR = 25,2 CZK",
+    });
+  });
+
   test("passkey.add returns Cancelled quietly when the browser prompt is dismissed", async () => {
     answering(() =>
       Response.json({

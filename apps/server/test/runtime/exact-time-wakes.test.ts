@@ -35,7 +35,7 @@ import {
 } from "../../src/runtime/workflows";
 import { AddressBookProbeJobsLive, NotificationTimersLive } from "../../src/wiring/workflows";
 import { SqlTestCore } from "../persistence/conformance/sqlCore";
-import { DisabledPushPortsForTests } from "./disabledPorts";
+import { DisabledPushPortsForTests, DisabledWebhookPortsForTests } from "./disabledPorts";
 
 const alice = {
   userId: UserId.make("01950000-0000-7000-8000-000000000001"),
@@ -51,6 +51,7 @@ const testLayer = () =>
   Layer.mergeAll(addressBookProbeLayer, notificationReleaseLayer, digestWakeLayer).pipe(
     Layer.provideMerge(engine),
     Layer.provideMerge(DisabledPushPortsForTests),
+    Layer.provideMerge(DisabledWebhookPortsForTests),
     Layer.provideMerge(SqlTestCore({ users: [alice], wakes })),
     Layer.provideMerge(TestClock.layer()),
   );

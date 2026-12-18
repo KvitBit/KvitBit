@@ -428,6 +428,21 @@ const runHousekeeping = Effect.fnUntraced(function* (
       AND (consumed_at IS NULL OR consumed_at <= ${requestLogCutoff}::timestamptz)
   `;
 
+  // 3b. 30-day Workspace webhook delivery log & expired MCP sessions / resource events (ADR-0016)
+  yield* sql`
+    DELETE FROM workspace_webhook_deliveries
+    WHERE created_at < ${nowIso}::timestamptz - interval '30 days'
+  `;
+  yield* sql`
+    DELETE FROM mcp_sessions
+    WHERE expires_at <= ${nowIso}::timestamptz
+       OR (closed_at IS NOT NULL AND closed_at <= ${requestLogCutoff}::timestamptz)
+  `;
+  yield* sql`
+    DELETE FROM mcp_resource_events
+    WHERE created_at <= ${requestLogCutoff}::timestamptz
+  `;
+
   yield* sql`
     INSERT INTO share_view_rollups AS existing (workspace_id, share_link_id, day, views, downloads)
     SELECT workspace_id, share_link_id, (at AT TIME ZONE 'UTC')::date,

@@ -32,6 +32,7 @@ import { DocumentsRepoMemory } from "../modules/documents/repo";
 import { ExpensesRepoMemory } from "../modules/expenses/repo";
 import { PushDevicesRepoMemory } from "../modules/notifications/devices-repo";
 import { AlertJobsMemory } from "../modules/notifications/jobs";
+import { PersonalWebhooksRepoMemory } from "../modules/notifications/personal-webhooks-repo";
 import { NotificationsRepoMemory } from "../modules/notifications/repo";
 import { NotificationSettingsRepoMemory } from "../modules/notifications/settings-repo";
 import { NotificationTimersMemory } from "../modules/notifications/timers";
@@ -85,6 +86,7 @@ export const CoreReposMemory = Layer.mergeAll(
   NotificationSettingsRepoMemory,
   PushDevicesRepoMemory,
   WebhooksRepoMemory,
+  PersonalWebhooksRepoMemory,
   BankMovementsRepoMemory,
 );
 

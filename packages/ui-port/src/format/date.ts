@@ -107,6 +107,36 @@ export const formatDate = ({
 }): string =>
   dateFormat(locale, optionsFor(locale, style)).format(DateTime.toEpochMillis(toUtc(asDate(date))));
 
+const parseInstantMillis = (instant: string | Date): number => {
+  // Date.parse interprets offsetless timestamps in the device's time zone.
+  const parsed = Predicate.isString(instant) ? Date.parse(instant) : instant.getTime();
+  const dateValue = Option.getOrThrowWith(
+    DateTime.make(parsed),
+    () => new RangeError(`Not a timestamp: ${String(instant)}`),
+  );
+  return DateTime.toEpochMillis(dateValue);
+};
+
+const formatMillisDate = (
+  locale: Locale,
+  millis: number,
+  style: DateStyle,
+  timeZone: string,
+): string => dateFormat(locale, { ...optionsFor(locale, style), timeZone }).format(millis);
+
+/** Formats an instant (ISO timestamp or Date) as a localized date in Europe/Prague. */
+export const formatInstantDate = ({
+  locale,
+  instant,
+  style = "default",
+  timeZone = BUSINESS_TIME_ZONE,
+}: {
+  readonly locale: Locale;
+  readonly instant: string | Date;
+  readonly style?: DateStyle;
+  readonly timeZone?: string;
+}): string => formatMillisDate(locale, parseInstantMillis(instant), style, timeZone);
+
 /** Formats an instant (ISO timestamp or Date) in Europe/Prague: cs `23. 11. 2026 14:05`. */
 export const formatDateTime = ({
   locale,
@@ -117,14 +147,8 @@ export const formatDateTime = ({
   readonly instant: string | Date;
   readonly timeZone?: string;
 }): string => {
-  // Date.parse interprets offsetless timestamps in the device's time zone.
-  const parsed = Predicate.isString(instant) ? Date.parse(instant) : instant.getTime();
-  const dateValue = Option.getOrThrowWith(
-    DateTime.make(parsed),
-    () => new RangeError(`Not a timestamp: ${String(instant)}`),
-  );
-  const millis = DateTime.toEpochMillis(dateValue);
-  const date = dateFormat(locale, { ...optionsFor(locale, "default"), timeZone }).format(millis);
+  const millis = parseInstantMillis(instant);
+  const date = formatMillisDate(locale, millis, "default", timeZone);
   const time = dateFormat(locale, {
     hour: "2-digit",
     minute: "2-digit",

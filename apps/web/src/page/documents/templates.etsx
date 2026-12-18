@@ -121,7 +121,6 @@ export type Route = typeof Route.Type;
 
 const CopyTable: Copy<
   | "listTitle"
-  | "listSubtitle"
   | "newTemplate"
   | "backToList"
   | "emptyTitle"
@@ -193,7 +192,6 @@ const CopyTable: Copy<
 > = {
   cs: {
     listTitle: "Šablony a pravidelná fakturace",
-    listSubtitle: "Opakované šablony faktur, automatické rozvrhy a přehled běhů",
     newTemplate: "Nová šablona",
     backToList: "Zpět na šablony",
     emptyTitle: "Zatím nemáte žádné šablony",
@@ -266,7 +264,6 @@ const CopyTable: Copy<
   },
   en: {
     listTitle: "Templates & Recurring",
-    listSubtitle: "Reusable invoice templates, recurring schedules, and run history",
     newTemplate: "New template",
     backToList: "Back to templates",
     emptyTitle: "No templates yet",
@@ -339,8 +336,6 @@ const CopyTable: Copy<
   },
   pl: {
     listTitle: "Szablony i faktury cykliczne",
-    listSubtitle:
-      "Szablony faktur wielokrotnego użytku, harmonogramy cykliczne i historia uruchomień",
     newTemplate: "Nowy szablon",
     backToList: "Wróć do szablonów",
     emptyTitle: "Nie masz jeszcze szablonów",
@@ -413,7 +408,6 @@ const CopyTable: Copy<
   },
   sk: {
     listTitle: "Šablóny a pravidelná fakturácia",
-    listSubtitle: "Opakovane použiteľné šablóny faktúr, pravidelné plány a história spustení",
     newTemplate: "Nová šablóna",
     backToList: "Späť na šablóny",
     emptyTitle: "Zatiaľ žiadne šablóny",
@@ -486,8 +480,6 @@ const CopyTable: Copy<
   },
   uk: {
     listTitle: "Шаблони й регулярні рахунки",
-    listSubtitle:
-      "Шаблони рахунків для повторного використання, розклади повторення та історія запусків",
     newTemplate: "Новий шаблон",
     backToList: "Назад до шаблонів",
     emptyTitle: "Шаблонів ще немає",
@@ -561,7 +553,6 @@ const CopyTable: Copy<
   },
   vi: {
     listTitle: "Mẫu và hóa đơn định kỳ",
-    listSubtitle: "Mẫu hóa đơn dùng lại, lịch định kỳ và lịch sử các lần chạy",
     newTemplate: "Mẫu mới",
     backToList: "Quay lại danh sách mẫu",
     emptyTitle: "Chưa có mẫu nào",
@@ -2442,7 +2433,6 @@ const renderTemplateList = (
     <Page>
       <PageHeader
         title={txt(locale, "listTitle")}
-        subtitle={txt(locale, "listSubtitle")}
         actions={[
           <LinkButton
             label={txt(locale, "newTemplate")}

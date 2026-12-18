@@ -19,10 +19,11 @@ const owner = roleScopeCeiling("owner");
 const accountant = roleScopeCeiling("accountant");
 
 describe("role ceiling", () => {
-  test("owner, admin and member may grant all twenty; accountant only the ten reads", () => {
-    expect(owner.size).toBe(20);
-    expect(roleScopeCeiling("admin").size).toBe(20);
-    expect(roleScopeCeiling("member").size).toBe(20);
+  test("owner, admin and member may grant all twenty-four; accountant only the twelve reads", () => {
+    expect(owner.size).toBe(24);
+    expect(roleScopeCeiling("admin").size).toBe(24);
+    expect(roleScopeCeiling("member").size).toBe(24);
+    expect(accountant.size).toBe(12);
     expect([...accountant]).toEqual([...READ_SCOPES]);
   });
 
@@ -61,11 +62,11 @@ describe("matrix reducer", () => {
     expect(effectiveScopes(s)).toEqual(READ_SCOPES);
     s = ScopePicker.setArea(s, "share", "write");
     expect(s.mode).toBe("custom");
-    expect(effectiveScopes(s)).toHaveLength(11);
+    expect(effectiveScopes(s)).toHaveLength(13);
     s = ScopePicker.choosePreset(s, "read_write");
     expect(effectiveScopes(s)).toEqual(ALL_SCOPES);
     s = ScopePicker.setArea(ScopePicker.chooseCustom(s), "members", "none");
-    expect(effectiveScopes(s)).toHaveLength(18);
+    expect(effectiveScopes(s)).toHaveLength(22);
   });
 
   test("a custom request outside the ceiling is capped on load", () => {
@@ -104,15 +105,23 @@ describe("contract scope strings", () => {
     fromOAuthScopes(["offline_access"]).pipe(Option.isNone, expect).toBe(true);
   });
 
-  test("describeAccess renders one row per area", () => {
+  test("describeAccess renders one row per area (including notifications and webhooks)", () => {
     const rows = describeAccess({
       access: "custom",
-      scopes: ["documents:read", "documents:write", "share:read"],
+      scopes: [
+        "documents:read",
+        "documents:write",
+        "share:read",
+        "webhooks:write",
+        "notifications:read",
+      ],
     });
-    expect(rows).toHaveLength(10);
+    expect(rows).toHaveLength(12);
     expect(Arr.filter(rows, (r) => r.level !== "none")).toEqual([
       { area: "documents", level: "write" },
       { area: "share", level: "read" },
+      { area: "notifications", level: "read" },
+      { area: "webhooks", level: "write" },
     ]);
   });
 });
@@ -150,7 +159,7 @@ describe("MCP consent", () => {
     });
   });
 
-  test("read_write request for an accountant opens in custom with the ten reads", () => {
+  test("read_write request for an accountant opens in custom with the twelve reads", () => {
     const s = ScopePicker.forConsent({ access: "read_write", scopes: ALL_SCOPES }, accountant);
     expect(s.mode).toBe("custom");
     expect(effectiveScopes(s)).toEqual(READ_SCOPES);

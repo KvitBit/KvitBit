@@ -43,6 +43,7 @@ import { FxFixings } from "../../../src/shared/fx";
 import { makeRequestOutcome } from "../../../src/shared/requestOutcome";
 import { CoreStore, StoreUnavailable, UniqueViolation } from "../../../src/store/CoreStore";
 import {
+  AlertsTestLayer,
   DocumentActivityNone,
   DocumentFakesLive,
   DocumentFixtures,
@@ -470,6 +471,7 @@ describe("seams", () => {
           DocumentFakesLive,
           sender,
           DocumentActivityNone,
+          AlertsTestLayer,
         ),
       ),
     );
@@ -1112,6 +1114,7 @@ describe("document storage and rollback", () => {
           DocumentFakesLive,
           DocumentSenderStub,
           DocumentActivityNone,
+          AlertsTestLayer,
         ),
       ),
     );
