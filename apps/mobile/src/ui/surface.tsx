@@ -3,13 +3,25 @@ import ChevronDown from "lucide-react-native/icons/chevron-down";
 import ChevronRight from "lucide-react-native/icons/chevron-right";
 import ChevronUp from "lucide-react-native/icons/chevron-up";
 import * as React from "react";
-import { createContext, isValidElement, type ReactNode, useContext } from "react";
+import {
+  createContext,
+  isValidElement,
+  type ReactNode,
+  useContext,
+  useId,
+  useLayoutEffect,
+  useState,
+} from "react";
 import { Pressable, View, type ViewStyle } from "react-native";
 import { useTheme } from "../theme/theme-provider";
 import { Button } from "./button";
 import { Icon, type IconComponent } from "./icon";
 import { MetaLine } from "./meta-line";
-import { ScreenTitleContext } from "./screen-title-context";
+import {
+  hasActionNode,
+  ScreenHeaderActionsContext,
+  ScreenTitleContext,
+} from "./screen-title-context";
 import {
   badgeTextVariants,
   badgeVariants,
@@ -84,10 +96,34 @@ export function Section(props: {
   readonly action?: ReactNode;
   readonly className?: string;
 }) {
-  const title = useContext(ScreenTitleContext) === props.title ? undefined : props.title;
+  const screenTitle = useContext(ScreenTitleContext);
+  const headerActions = useContext(ScreenHeaderActionsContext);
+  const actionId = useId();
+  const matchesScreenTitle = props.title !== undefined && screenTitle === props.title;
+  const title = matchesScreenTitle ? undefined : props.title;
+  const hasAction = hasActionNode(props.action);
+  const shouldHoist = matchesScreenTitle && headerActions !== undefined && hasAction;
+  const [hoisted, setHoisted] = useState<boolean>(false);
+
+  // Hoist the action into AppBar before paint when the section title already matches the Screen title;
+  // stays inline during static/SSR passes where layout effects do not run.
+  useLayoutEffect(() => {
+    if (shouldHoist) {
+      headerActions.set(actionId, props.action);
+      setHoisted(true);
+    } else {
+      headerActions?.remove(actionId);
+      setHoisted(false);
+    }
+  }, [shouldHoist, headerActions, actionId, props.action]);
+
+  useLayoutEffect(() => () => headerActions?.remove(actionId), [headerActions, actionId]);
+
+  const inlineAction = hoisted === true && shouldHoist ? undefined : props.action;
+
   return (
     <View className={cn("gap-2", props.className)}>
-      {!(title === undefined && props.action === undefined) && (
+      {!(title === undefined && !hasActionNode(inlineAction)) && (
         <View className="min-h-12 flex-row items-center justify-end">
           {title !== undefined && (
             <Text
@@ -99,7 +135,7 @@ export function Section(props: {
               {title}
             </Text>
           )}
-          {props.action}
+          {inlineAction}
         </View>
       )}
       {props.children}

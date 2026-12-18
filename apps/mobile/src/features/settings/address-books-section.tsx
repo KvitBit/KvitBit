@@ -6,6 +6,7 @@ import type { AutosaveInput } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import { usePreventRemove } from "expo-router";
+import Plus from "lucide-react-native/icons/plus";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 import { type I18n, useI18n } from "../../i18n/i18n-provider";
@@ -45,7 +46,13 @@ type Payload = NonNullable<ReturnType<typeof addressBookPayload>>;
 
 export function AddressBooksSection() {
   const { workspace } = useWorkspace();
-  const { local } = useI18n();
+  return <AddressBooksWorkspace key={workspace.id} />;
+}
+
+function AddressBooksWorkspace() {
+  const { workspace } = useWorkspace();
+  const { local, t } = useI18n();
+  const [selection, select] = useState<Selection | null>(null);
   const backend = useRemote(
     useCallback(
       (client: OnlineClient) =>
@@ -56,17 +63,29 @@ export function AddressBooksSection() {
   const backendSetting = backend.state._tag === "Ready" ? backend.state.value : null;
   const activeBookId = backendSetting?.backend === "byo" ? backendSetting.addressBookId : null;
   const canReadBooks = canEditWorkspaceSettings(workspace.role, false);
+  const editable = canReadBooks && !workspace.closed;
 
   return (
     <Section
-      title={local({
-        cs: "Adresáře",
-        en: "Address books",
-        pl: "Książki adresowe",
-        sk: "Adresáre",
-        uk: "Адресні книги",
-        vi: "Sổ địa chỉ",
-      })}
+      title={t("settings.nav.addressBooks")}
+      action={
+        editable && selection === null ? (
+          <Button
+            testID="address-book-connect"
+            kind="tonal"
+            icon={Plus}
+            label={local({
+              cs: "Připojit adresář",
+              en: "Connect address book",
+              pl: "Połącz książkę adresową",
+              sk: "Pripojiť adresár",
+              uk: "Підключити адресну книгу",
+              vi: "Kết nối sổ địa chỉ",
+            })}
+            onPress={() => select({ kind: "new" })}
+          />
+        ) : undefined
+      }
     >
       <RemoteView
         state={backend.state}
@@ -77,8 +96,9 @@ export function AddressBooksSection() {
       </RemoteView>
       {canReadBooks && (
         <AddressBookManager
-          key={workspace.id}
           editable={!workspace.closed}
+          selection={selection}
+          select={select}
           activeBookId={activeBookId}
           backendReady={backendSetting !== null}
           onBackendChanged={backend.reload}
@@ -113,11 +133,15 @@ function BackendLabel({ setting }: { readonly setting: ContactsBackendSetting })
 
 function AddressBookManager({
   editable,
+  selection,
+  select,
   activeBookId,
   backendReady,
   onBackendChanged,
 }: {
   readonly editable: boolean;
+  readonly selection: Selection | null;
+  readonly select: (selection: Selection | null) => void;
   readonly activeBookId: string | null;
   readonly backendReady: boolean;
   readonly onBackendChanged: () => void;
@@ -126,7 +150,6 @@ function AddressBookManager({
   const { local, t } = useI18n();
   const backendSwitch = useBackendSwitch(onBackendChanged);
   const canSwitch = backendReady && canSwitchContactsBackend(workspace.role, workspace.closed);
-  const [selection, select] = useState<Selection | null>(null);
   const books = useRemote(
     useCallback(
       (client: OnlineClient) => client.addressBooks.list({ params: inWorkspace(workspace.id) }),
@@ -182,19 +205,6 @@ function AddressBookManager({
 
   return (
     <>
-      {editable && (
-        <Button
-          label={local({
-            cs: "Připojit adresář",
-            en: "Connect address book",
-            pl: "Połącz książkę adresową",
-            sk: "Pripojiť adresár",
-            uk: "Підключити адресну книгу",
-            vi: "Kết nối sổ địa chỉ",
-          })}
-          onPress={() => select({ kind: "new" })}
-        />
-      )}
       {canSwitch && activeBookId !== null && (
         <BackendSwitchButton
           {...backendSwitch}
