@@ -2,7 +2,7 @@
  * Account -> Notifications -> Personal Webhooks view (ADR-0016 §4).
  */
 import type { Action } from "@kvitbit/effect-ui-jsx/runtime";
-import { ViewModels } from "@kvitbit/ui-port";
+import { Format, ViewModels } from "@kvitbit/ui-port";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import { textOf, translator } from "../../app/i18n";
@@ -10,7 +10,6 @@ import type { PageContext } from "../../app/page";
 import * as Remote from "../../app/remote";
 import type { Markup } from "../../ui/html";
 import {
-  Badge,
   Banner,
   Button,
   Card,
@@ -23,12 +22,13 @@ import {
   SkeletonTable,
   TextField,
 } from "../../ui/kit.etsx";
-import { cn, ui } from "../../ui/styles";
+import { ui } from "../../ui/styles";
 import { PersonalWebhooksMessage, type PersonalWebhooksState } from "./personal-webhooks";
 import { deliveriesOf } from "./webhook-deliveries";
 import {
   WebhookDeliveriesSection,
   WebhookExpireDialog,
+  WebhookItemHeader,
   WebhookRotateDialog,
   WebhookRotationNotice,
   WebhookSecretDialog,
@@ -156,25 +156,33 @@ const viewWebhook = (
   const test = state.testResult;
   const deliveryState = deliveriesOf({ map: state.deliveries, id: row.id });
   return (
-    <li class={cn(ui.stack, "py-3")} data-personal-webhook={row.id}>
-      <div class={ui.row}>
-        <span class="font-semibold">{row.name}</span>
-        <Badge label={textOf(t, row.workspaceScopeLabel)} tone="outline" />
-      </div>
-      <span class={cn(ui.small, ui.muted, "break-all")}>{row.url}</span>
-      <span class={cn(ui.small, ui.muted)}>
-        {Arr.join(
-          Arr.map(row.topics, (l) => textOf(t, l)),
-          ", ",
-        )}
-      </span>
-      <div class={ui.row}>
-        <Badge label={textOf(t, row.status)} tone={row.failing ? "error" : "neutral"} />
-      </div>
+    <li
+      class="@container flex flex-col gap-3 py-4 first:pt-1 last:pb-1"
+      data-personal-webhook={row.id}
+    >
+      <WebhookItemHeader
+        checkboxId={`kb-personal-webhook-enabled-${row.id}`}
+        name={row.name}
+        scopeBadge={textOf(t, row.workspaceScopeLabel)}
+        url={row.url}
+        topics={Arr.map(row.topics, (l) => textOf(t, l))}
+        statusLabel={textOf(t, row.status)}
+        failing={row.failing}
+        enabled={row.enabled}
+        disabled={busy}
+        onToggleEnabled={(enabled) =>
+          act(PersonalWebhooksMessage.ToggledEnabled({ id: row.id, enabled }))
+        }
+        t={t}
+      />
       {WebhookRotationNotice({
         isRotating: row.isRotating,
         previousSecretExpiresAt: row.previousSecretExpiresAt,
         locale: ctx.locale,
+        expireAction: {
+          disabled: busy,
+          onExpire: act(PersonalWebhooksMessage.ClickedAskExpirePrevious({ id: row.id })),
+        },
         t,
       })}
       {test?.id === row.id && (
@@ -183,14 +191,7 @@ const viewWebhook = (
           text={textOf(t, ViewModels.webhookTestText(test.result))}
         />
       )}
-      <Checkbox
-        id={`kb-personal-webhook-enabled-${row.id}`}
-        label={t.t("workspace.webhooks.enabled")}
-        checked={row.enabled}
-        disabled={busy}
-        onToggle={(enabled) => act(PersonalWebhooksMessage.ToggledEnabled({ id: row.id, enabled }))}
-      />
-      <CardActions>
+      <div class="flex flex-wrap items-center justify-between gap-2">
         <Button
           label={
             deliveryState.expanded
@@ -199,45 +200,39 @@ const viewWebhook = (
           }
           small={true}
           variant="ghost"
+          class="-ml-2.5"
           onClick={act(PersonalWebhooksMessage.ClickedToggleDeliveries({ id: row.id }))}
         />
-        <Button
-          label={t.t("account.webhooks.edit")}
-          small={true}
-          variant="ghost"
-          disabled={busy}
-          onClick={act(PersonalWebhooksMessage.ClickedStartEdit({ id: row.id }))}
-        />
-        <Button
-          label={t.t("workspace.webhooks.test")}
-          small={true}
-          busy={state.busyId === row.id}
-          disabled={busy || !row.enabled}
-          onClick={act(PersonalWebhooksMessage.ClickedTest({ id: row.id }))}
-        />
-        <Button
-          label={t.t("workspace.webhooks.rotate.action")}
-          small={true}
-          disabled={busy}
-          onClick={act(PersonalWebhooksMessage.ClickedAskRotate({ id: row.id }))}
-        />
-        {row.isRotating && (
+        <div class={ui.row}>
           <Button
-            label={t.t("workspace.webhooks.rotation.expirePrevious")}
+            label={t.t("account.webhooks.edit")}
             small={true}
             variant="ghost"
             disabled={busy}
-            onClick={act(PersonalWebhooksMessage.ClickedAskExpirePrevious({ id: row.id }))}
+            onClick={act(PersonalWebhooksMessage.ClickedStartEdit({ id: row.id }))}
           />
-        )}
-        <Button
-          label={t.t("workspace.webhooks.delete")}
-          small={true}
-          variant="danger"
-          disabled={busy}
-          onClick={act(PersonalWebhooksMessage.ClickedAskDelete({ id: row.id }))}
-        />
-      </CardActions>
+          <Button
+            label={t.t("workspace.webhooks.test")}
+            small={true}
+            busy={state.busyId === row.id}
+            disabled={busy || !row.enabled}
+            onClick={act(PersonalWebhooksMessage.ClickedTest({ id: row.id }))}
+          />
+          <Button
+            label={t.t("workspace.webhooks.rotate.action")}
+            small={true}
+            disabled={busy}
+            onClick={act(PersonalWebhooksMessage.ClickedAskRotate({ id: row.id }))}
+          />
+          <Button
+            label={t.t("workspace.webhooks.delete")}
+            small={true}
+            variant="danger"
+            disabled={busy}
+            onClick={act(PersonalWebhooksMessage.ClickedAskDelete({ id: row.id }))}
+          />
+        </div>
+      </div>
       {deliveryState.expanded && (
         <WebhookDeliveriesSection
           state={deliveryState}
@@ -262,13 +257,20 @@ const viewList = (
   t: T,
 ): Markup | ReadonlyArray<Markup> => {
   const list = state.list;
-  const rows = ViewModels.personalWebhookRows(Remote.dataOf(list)?.webhooks ?? []);
+  const rows = ViewModels.personalWebhookRows({
+    webhooks: Remote.dataOf(list)?.webhooks ?? [],
+    formatDate: (instant) => Format.formatDateTime({ locale: ctx.locale, instant }),
+  });
   if (list._tag === "Failed") return [];
   if (list._tag !== "Loaded" && list._tag !== "Refreshing") {
     return <SkeletonTable headers={[t.t("account.webhooks.title")]} rows={2} />;
   }
   if (rows.length === 0) return <EmptyState title={t.t("account.webhooks.empty")} />;
-  return <ul class={ui.stack}>{Arr.map(rows, (row) => viewWebhook(state, row, ctx, act, t))}</ul>;
+  return (
+    <ul class="m-0 flex list-none flex-col divide-y divide-outline-variant p-0">
+      {Arr.map(rows, (row) => viewWebhook(state, row, ctx, act, t))}
+    </ul>
+  );
 };
 
 const viewDialogs = (state: PersonalWebhooksState, act: Act, t: T): ReadonlyArray<Markup> => {

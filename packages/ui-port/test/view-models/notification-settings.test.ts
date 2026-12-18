@@ -220,6 +220,17 @@ describe("webhooks", () => {
     expect(status({ ...hook, lastDeliveredAt: "2026-12-01" })).toBe(
       "workspace.webhooks.status.delivered",
     );
+    const formatted = webhookRows({
+      webhooks: [{ ...hook, lastDeliveredAt: "2026-12-18T07:55:00Z" }],
+      formatDate: () => "18 Dec 2026, 08:55",
+    })[0];
+    expect(formatted?.status && translate("en", formatted.status)).toBe(
+      "Last delivered 18 Dec 2026, 08:55",
+    );
+    const httpErr = webhookRows({ webhooks: [{ ...hook, lastError: "http_502" }], now })[0];
+    expect(httpErr?.status && translate("en", httpErr.status)).toBe(
+      "Last delivery failed: HTTP 502",
+    );
     expect(status({ ...hook, lastError: "500" })).toBe("workspace.webhooks.status.error");
     expect(webhookRows({ webhooks: [{ ...hook, lastError: "500" }], now })[0]?.failing).toBe(true);
     expect(status({ ...hook, enabled: false })).toBe("workspace.webhooks.status.disabled");
@@ -342,6 +353,13 @@ describe("webhook delivery log", () => {
         httpStatus: 302,
         error: "Redirect rejected",
       }),
+      delivery({
+        id: WebhookDeliveryId.make("0190a0a0-0000-7000-8000-000000000014"),
+        status: "failed",
+        httpStatus: 500,
+        error: "http_500",
+        deliveredAt: null,
+      }),
     ]);
     expect(rows[0]).toMatchObject({
       tone: "success",
@@ -374,6 +392,7 @@ describe("webhook delivery log", () => {
       canRedeliver: true,
     });
     expect(rows[2]?.topicLabel.key).toBe("notifications.topic.unknown.title");
+    expect(rows[3]?.error).toBeNull();
 
     const disabledRows = webhookDeliveryRows({
       deliveries: [delivery()],

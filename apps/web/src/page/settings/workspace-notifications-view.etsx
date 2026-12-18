@@ -3,7 +3,7 @@
  * and admins (`canManageWebhooks`); the server enforces the same rule with 403.
  */
 import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
-import { ViewModels } from "@kvitbit/ui-port";
+import { Format, ViewModels } from "@kvitbit/ui-port";
 import * as Arr from "effect/Array";
 import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
@@ -13,7 +13,6 @@ import type { PageContext } from "../../app/page";
 import * as Remote from "../../app/remote";
 import type { Markup } from "../../ui/html";
 import {
-  Badge,
   Banner,
   Button,
   Card,
@@ -32,6 +31,7 @@ import { deliveriesOf } from "./webhook-deliveries";
 import {
   WebhookDeliveriesSection,
   WebhookExpireDialog,
+  WebhookItemHeader,
   WebhookRotateDialog,
   WebhookRotationNotice,
   WebhookSecretDialog,
@@ -189,22 +189,27 @@ const viewWebhook = (
   const busy = form.busyId !== null;
   const deliveryState = deliveriesOf({ map: form.deliveries, id: row.id });
   return (
-    <li class={cn(ui.stack, "py-3")} data-webhook={row.id}>
-      <span class="font-semibold">{row.name}</span>
-      <span class={cn(ui.small, ui.muted, "break-all")}>{row.url}</span>
-      <span class={cn(ui.small, ui.muted)}>
-        {Arr.join(
-          Arr.map(row.topics, (l) => textOf(t, l)),
-          ", ",
-        )}
-      </span>
-      <div class={ui.row}>
-        <Badge label={textOf(t, row.status)} tone={row.failing ? "error" : "neutral"} />
-      </div>
+    <li class="@container flex flex-col gap-3 py-4 first:pt-1 last:pb-1" data-webhook={row.id}>
+      <WebhookItemHeader
+        checkboxId={`kb-webhook-enabled-${row.id}`}
+        name={row.name}
+        url={row.url}
+        topics={Arr.map(row.topics, (l) => textOf(t, l))}
+        statusLabel={textOf(t, row.status)}
+        failing={row.failing}
+        enabled={row.enabled}
+        disabled={busy}
+        onToggleEnabled={(enabled) => send(Message.ToggledWebhookEnabled({ id: row.id, enabled }))}
+        t={t}
+      />
       {WebhookRotationNotice({
         isRotating: row.isRotating,
         previousSecretExpiresAt: row.previousSecretExpiresAt,
         locale,
+        expireAction: {
+          disabled: busy,
+          onExpire: send(Message.ClickedAskExpireWebhookPrevious({ id: row.id })),
+        },
         t,
       })}
       {test?.id === row.id && (
@@ -213,14 +218,7 @@ const viewWebhook = (
           text={textOf(t, ViewModels.webhookTestText(test.result))}
         />
       )}
-      <Checkbox
-        id={`kb-webhook-enabled-${row.id}`}
-        label={t.t("workspace.webhooks.enabled")}
-        checked={row.enabled}
-        disabled={busy}
-        onToggle={(enabled) => send(Message.ToggledWebhookEnabled({ id: row.id, enabled }))}
-      />
-      <CardActions>
+      <div class="flex flex-wrap items-center justify-between gap-2">
         <Button
           label={
             deliveryState.expanded
@@ -229,38 +227,32 @@ const viewWebhook = (
           }
           small={true}
           variant="ghost"
+          class="-ml-2.5"
           onClick={send(Message.ClickedToggleWebhookDeliveries({ id: row.id }))}
         />
-        <Button
-          label={t.t("workspace.webhooks.test")}
-          small={true}
-          busy={form.busyId === row.id}
-          disabled={busy || !row.enabled}
-          onClick={send(Message.ClickedTestWebhook({ id: row.id }))}
-        />
-        <Button
-          label={t.t("workspace.webhooks.rotate.action")}
-          small={true}
-          disabled={busy}
-          onClick={send(Message.ClickedAskRotateWebhook({ id: row.id }))}
-        />
-        {row.isRotating && (
+        <div class={ui.row}>
           <Button
-            label={t.t("workspace.webhooks.rotation.expirePrevious")}
+            label={t.t("workspace.webhooks.test")}
             small={true}
-            variant="ghost"
-            disabled={busy}
-            onClick={send(Message.ClickedAskExpireWebhookPrevious({ id: row.id }))}
+            busy={form.busyId === row.id}
+            disabled={busy || !row.enabled}
+            onClick={send(Message.ClickedTestWebhook({ id: row.id }))}
           />
-        )}
-        <Button
-          label={t.t("workspace.webhooks.delete")}
-          small={true}
-          variant="danger"
-          disabled={busy}
-          onClick={send(Message.ClickedAskDeleteWebhook({ id: row.id }))}
-        />
-      </CardActions>
+          <Button
+            label={t.t("workspace.webhooks.rotate.action")}
+            small={true}
+            disabled={busy}
+            onClick={send(Message.ClickedAskRotateWebhook({ id: row.id }))}
+          />
+          <Button
+            label={t.t("workspace.webhooks.delete")}
+            small={true}
+            variant="danger"
+            disabled={busy}
+            onClick={send(Message.ClickedAskDeleteWebhook({ id: row.id }))}
+          />
+        </div>
+      </div>
       {deliveryState.expanded && (
         <WebhookDeliveriesSection
           state={deliveryState}
@@ -306,13 +298,16 @@ const viewWebhookList = (
   t: T,
 ): Markup | ReadonlyArray<Markup> => {
   const hooks = model.webhooks;
-  const rows = ViewModels.webhookRows(Remote.dataOf(hooks)?.webhooks ?? []);
+  const rows = ViewModels.webhookRows({
+    webhooks: Remote.dataOf(hooks)?.webhooks ?? [],
+    formatDate: (instant) => Format.formatDateTime({ locale, instant }),
+  });
   if (hooks._tag === "Failed") return [];
   if (hooks._tag !== "Loaded" && hooks._tag !== "Refreshing")
     return <SkeletonTable headers={[t.t("workspace.webhooks.title")]} rows={2} />;
   if (rows.length === 0) return <EmptyState title={t.t("workspace.webhooks.empty")} />;
   return (
-    <ul class={ui.stack}>
+    <ul class="m-0 flex list-none flex-col divide-y divide-outline-variant p-0">
       {Arr.map(rows, (row) => viewWebhook(model.webhooksForm, row, locale, send, t))}
     </ul>
   );

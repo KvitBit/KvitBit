@@ -97,27 +97,91 @@ export const WebhookTopicGroups = ({
   </fieldset>
 );
 
+export const WebhookItemHeader = ({
+  checkboxId,
+  name,
+  scopeBadge,
+  url,
+  topics,
+  statusLabel,
+  failing,
+  enabled,
+  disabled,
+  onToggleEnabled,
+  t,
+}: {
+  readonly checkboxId: string;
+  readonly name: string;
+  readonly scopeBadge?: string | undefined;
+  readonly url: string;
+  readonly topics: ReadonlyArray<string>;
+  readonly statusLabel: string;
+  readonly failing: boolean;
+  readonly enabled: boolean;
+  readonly disabled: boolean;
+  readonly onToggleEnabled: (enabled: boolean) => Action;
+  readonly t: T;
+}): Markup => (
+  <div class="flex flex-col gap-2 @[560px]:flex-row @[560px]:items-start @[560px]:justify-between @[560px]:gap-4">
+    <div class="flex min-w-0 flex-col gap-1">
+      <div class={ui.row}>
+        <span class="font-semibold">{name}</span>
+        {scopeBadge !== undefined && <Badge label={scopeBadge} tone="outline" />}
+        <Badge label={statusLabel} tone={failing ? "error" : "neutral"} />
+      </div>
+      <span class={cn(ui.small, ui.muted, ui.mono, "break-all")}>{url}</span>
+      <span class={cn(ui.small, ui.muted)}>{Arr.join(topics, ", ")}</span>
+    </div>
+    <div class="flex shrink-0 items-center">
+      <Checkbox
+        id={checkboxId}
+        label={t.t("workspace.webhooks.enabled")}
+        checked={enabled}
+        disabled={disabled}
+        onToggle={onToggleEnabled}
+      />
+    </div>
+  </div>
+);
+
 export const WebhookRotationNotice = ({
   isRotating,
   previousSecretExpiresAt,
   locale,
+  expireAction,
   t,
 }: {
   readonly isRotating: boolean;
   readonly previousSecretExpiresAt: string | null;
   readonly locale: Locale;
+  readonly expireAction?: { readonly disabled: boolean; readonly onExpire: Action } | undefined;
   readonly t: T;
 }): ReadonlyArray<Markup> => {
   if (!isRotating || previousSecretExpiresAt === null) return [];
   const formatted = Format.formatDateTime({ locale, instant: previousSecretExpiresAt });
   const notice = ViewModels.webhookRotationLabel({ previousSecretExpiresAt: formatted });
   return [
-    <div class={ui.row} data-testid="webhook-rotation-status">
-      <Badge label={t.t("workspace.webhooks.rotation.badge")} tone="proforma" />
-      {Option.match(notice, {
-        onNone: () => "",
-        onSome: (label) => <span class={cn(ui.small, ui.muted)}>{textOf(t, label)}</span>,
-      })}
+    <div
+      class="flex flex-col items-start gap-2 rounded-control border border-outline-variant bg-surface-container-low px-3 py-2 @[560px]:flex-row @[560px]:items-center @[560px]:justify-between"
+      data-testid="webhook-rotation-status"
+    >
+      <div class={cn(ui.row, "min-w-0")}>
+        <Badge label={t.t("workspace.webhooks.rotation.badge")} tone="proforma" />
+        {Option.match(notice, {
+          onNone: () => "",
+          onSome: (label) => <span class={cn(ui.small, ui.muted)}>{textOf(t, label)}</span>,
+        })}
+      </div>
+      {expireAction !== undefined && (
+        <Button
+          label={t.t("workspace.webhooks.rotation.expirePrevious")}
+          small={true}
+          variant="ghost"
+          class="-ml-2.5 shrink-0 @[560px]:ml-0 @[560px]:-mr-2.5"
+          disabled={expireAction.disabled}
+          onClick={expireAction.onExpire}
+        />
+      )}
     </div>,
   ];
 };
@@ -267,7 +331,7 @@ const viewDeliveryRow = ({
 }): Markup => (
   <li
     key={row.id}
-    class="flex flex-wrap items-center justify-between gap-2 rounded-control border border-outline-variant bg-surface-container-low p-2.5"
+    class="flex flex-col items-start gap-2 rounded-control border border-outline-variant bg-surface-container-low px-3 py-2.5 @[520px]:flex-row @[520px]:items-center @[520px]:justify-between"
     data-delivery={row.id}
   >
     <div class="flex min-w-0 flex-col gap-1">
@@ -285,6 +349,7 @@ const viewDeliveryRow = ({
       label={t.t("workspace.webhooks.deliveries.redeliver")}
       small={true}
       variant="ghost"
+      class="-ml-2.5 shrink-0 @[520px]:ml-0 @[520px]:-mr-2.5"
       busy={redeliveringId === row.id}
       disabled={!row.canRedeliver || redeliveringId !== null}
       onClick={onRedeliver(row.id)}
@@ -343,6 +408,7 @@ export const WebhookDeliveriesSection = ({
             label={t.t("notifications.loadMore")}
             small={true}
             variant="ghost"
+            class="-ml-2.5"
             busy={state.loadingMore}
             disabled={state.loading || state.loadingMore}
             onClick={onLoadMore}

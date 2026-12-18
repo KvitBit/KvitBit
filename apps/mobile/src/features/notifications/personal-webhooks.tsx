@@ -2,6 +2,7 @@
 import type { PersonalWebhookView } from "@kvitbit/api-contract";
 import type { WorkspaceSummary } from "@kvitbit/domain/contract";
 import { describeError } from "@kvitbit/ui-port/api";
+import { formatDateTime } from "@kvitbit/ui-port/format";
 import type { OnlineClient } from "@kvitbit/ui-port/local";
 import {
   isPersonalWebhookDraftValid,
@@ -306,7 +307,7 @@ function LoadedPersonalWebhooks(props: {
   readonly workspaces: ReadonlyArray<WorkspaceSummary>;
   readonly confirmWrite?: () => void;
 }) {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   const overlay = useOverlay();
   const hooks = usePersonalWebhooks({
     loaded: props.loaded,
@@ -315,7 +316,10 @@ function LoadedPersonalWebhooks(props: {
   return (
     <PersonalWebhooksView
       {...hooks}
-      rows={personalWebhookRows(hooks.webhooks)}
+      rows={personalWebhookRows({
+        webhooks: hooks.webhooks,
+        formatDate: (instant) => formatDateTime({ locale, instant }),
+      })}
       workspaces={props.workspaces}
       onEdit={(row) =>
         Option.map(

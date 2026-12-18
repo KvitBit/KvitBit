@@ -3079,35 +3079,39 @@ const viewPushDevice = (
   const busy = model.push.busyId === row.id;
   const notice = model.push.notice;
   return (
-    <li class={cn(ui.stack, "py-3")} data-device={row.id}>
-      <span class="font-semibold">{row.label}</span>
-      <span class={cn(ui.small, ui.muted)}>
-        {`${textOf(t, row.platform)} · ${t.t("account.pushDevices.lastSeen", {
-          date: Format.formatDateTime({ locale: ctx.locale, instant: row.lastSeenAt }),
-        })}`}
-      </span>
+    <li class="@container flex flex-col gap-2 py-3 first:pt-1 last:pb-1" data-device={row.id}>
+      <div class="flex flex-col gap-2 @[520px]:flex-row @[520px]:items-center @[520px]:justify-between @[520px]:gap-4">
+        <div class="flex min-w-0 flex-col gap-0.5">
+          <span class="font-semibold">{row.label}</span>
+          <span class={cn(ui.small, ui.muted)}>
+            {`${textOf(t, row.platform)} · ${t.t("account.pushDevices.lastSeen", {
+              date: Format.formatDateTime({ locale: ctx.locale, instant: row.lastSeenAt }),
+            })}`}
+          </span>
+        </div>
+        <div class={cn(ui.row, "shrink-0")}>
+          <Button
+            label={t.t("account.pushDevices.test")}
+            small={true}
+            busy={busy}
+            disabled={model.push.busyId !== null || model.push.enrolling}
+            onClick={send(Message.ClickedTestPush({ id: row.id }))}
+          />
+          <Button
+            label={t.t("account.pushDevices.remove")}
+            small={true}
+            variant="danger"
+            disabled={model.push.busyId !== null || model.push.enrolling}
+            onClick={send(Message.ClickedRemovePushDevice({ id: row.id }))}
+          />
+        </div>
+      </div>
       {notice?.id === row.id && (
         <Banner
           tone={notice.sent ? "info" : "error"}
           text={textOf(t, ViewModels.pushTestText(notice.sent))}
         />
       )}
-      <CardActions>
-        <Button
-          label={t.t("account.pushDevices.test")}
-          small={true}
-          busy={busy}
-          disabled={model.push.busyId !== null || model.push.enrolling}
-          onClick={send(Message.ClickedTestPush({ id: row.id }))}
-        />
-        <Button
-          label={t.t("account.pushDevices.remove")}
-          small={true}
-          variant="danger"
-          disabled={model.push.busyId !== null || model.push.enrolling}
-          onClick={send(Message.ClickedRemovePushDevice({ id: row.id }))}
-        />
-      </CardActions>
     </li>
   );
 };
@@ -3150,7 +3154,9 @@ const viewPushDevices = (model: Model, ctx: PageContext, send: Send<Message>): M
     ) : rows.length === 0 ? (
       <EmptyState title={t.t("account.pushDevices.empty")} />
     ) : (
-      <ul class={ui.stack}>{Arr.map(rows, (row) => viewPushDevice(model, row, ctx, send))}</ul>
+      <ul class="m-0 flex list-none flex-col divide-y divide-outline-variant p-0">
+        {Arr.map(rows, (row) => viewPushDevice(model, row, ctx, send))}
+      </ul>
     );
   return (
     <Card>

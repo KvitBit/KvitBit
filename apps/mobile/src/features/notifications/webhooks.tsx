@@ -1,6 +1,7 @@
 /** Workspace webhooks (ADR-0011, ADR-0016); the panel renders only for owners and admins. */
 import type { WorkspaceId } from "@kvitbit/domain/contract";
 import { describeError, inWorkspace } from "@kvitbit/ui-port/api";
+import { formatDateTime } from "@kvitbit/ui-port/format";
 import { CachedCollection, type OnlineClient } from "@kvitbit/ui-port/local";
 import {
   toggleDraftTopic,
@@ -227,13 +228,16 @@ export function WebhooksView(props: WebhooksViewProps) {
 }
 
 function LoadedWebhooks(props: Parameters<typeof useWebhooks>[0]) {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   const overlay = useOverlay();
   const hooks = useWebhooks(props);
   return (
     <WebhooksView
       {...hooks}
-      rows={webhookRows(hooks.webhooks)}
+      rows={webhookRows({
+        webhooks: hooks.webhooks,
+        formatDate: (instant) => formatDateTime({ locale, instant }),
+      })}
       onCopySecret={(secret) => forkFeatureEffect(copyWebhookSecret({ overlay, t, secret }))}
       onDelete={(row) =>
         forkFeatureEffect(confirmWebhookDelete({ overlay, t, row, remove: hooks.remove }))

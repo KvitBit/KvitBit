@@ -337,16 +337,40 @@ export interface WebhookRow {
   readonly isRotating: boolean;
 }
 
-const webhookStatus = (w: {
-  readonly enabled: boolean;
-  readonly lastDeliveredAt: string | null;
-  readonly lastError: string | null;
-}): Text => {
+const HTTP_ERROR_CODE = /^http_(\d{3})$/;
+
+const formatWebhookError = (error: string): string =>
+  Option.match(Str.match(HTTP_ERROR_CODE)(error), {
+    onNone: () => error,
+    onSome: (match) => `HTTP ${match[1] ?? ""}`,
+  });
+
+const formatDeliveryError = (delivery: {
+  readonly httpStatus: number | null;
+  readonly error: string | null;
+}): string | null => {
+  if (delivery.error === null) return null;
+  if (delivery.httpStatus !== null && delivery.error === `http_${delivery.httpStatus}`) {
+    return null;
+  }
+  return formatWebhookError(delivery.error);
+};
+
+const webhookStatus = (
+  w: {
+    readonly enabled: boolean;
+    readonly lastDeliveredAt: string | null;
+    readonly lastError: string | null;
+  },
+  formatDate?: (instant: string) => string,
+): Text => {
   if (!w.enabled) return message("workspace.webhooks.status.disabled");
   if (w.lastError !== null)
-    return message("workspace.webhooks.status.error", { error: w.lastError });
-  if (w.lastDeliveredAt !== null)
-    return message("workspace.webhooks.status.delivered", { date: w.lastDeliveredAt });
+    return message("workspace.webhooks.status.error", { error: formatWebhookError(w.lastError) });
+  if (w.lastDeliveredAt !== null) {
+    const date = formatDate === undefined ? w.lastDeliveredAt : formatDate(w.lastDeliveredAt);
+    return message("workspace.webhooks.status.delivered", { date });
+  }
   return message("workspace.webhooks.status.never");
 };
 
@@ -355,18 +379,20 @@ export type WebhookRowsInput =
   | {
       readonly webhooks: ReadonlyArray<WebhookView>;
       readonly now?: string | number;
+      readonly formatDate?: (instant: string) => string;
     };
 
 export const webhookRows = (input: WebhookRowsInput): ReadonlyArray<WebhookRow> => {
   const webhooks = "webhooks" in input ? input.webhooks : input;
   const now = "webhooks" in input ? input.now : undefined;
+  const formatDate = "webhooks" in input ? input.formatDate : undefined;
   return Arr.map(webhooks, (w) => ({
     id: w.id,
     name: w.name,
     url: w.url,
     enabled: w.enabled,
     topics: Arr.map(w.topics, topicLabel),
-    status: webhookStatus(w),
+    status: webhookStatus(w, formatDate),
     failing: w.enabled && w.lastError !== null,
     previousSecretExpiresAt: w.previousSecretExpiresAt,
     isRotating: isWebhookRotating(
@@ -552,7 +578,7 @@ export const webhookDeliveryRow = (input: WebhookDeliveryRowInput): WebhookDeliv
       delivery.durationMs === null
         ? undefined
         : message("workspace.webhooks.deliveries.duration", { ms: delivery.durationMs }),
-    error: delivery.error,
+    error: formatDeliveryError(delivery),
     redeliveredFromId: delivery.redeliveredFromId,
     deliveredAt: delivery.deliveredAt,
     createdAt: delivery.createdAt,
@@ -619,6 +645,7 @@ export type PersonalWebhookRowsInput =
   | {
       readonly webhooks: ReadonlyArray<PersonalWebhookView>;
       readonly now?: string | number;
+      readonly formatDate?: (instant: string) => string;
     };
 
 export const personalWebhookRows = (
@@ -626,6 +653,7 @@ export const personalWebhookRows = (
 ): ReadonlyArray<PersonalWebhookRow> => {
   const webhooks = "webhooks" in input ? input.webhooks : input;
   const now = "webhooks" in input ? input.now : undefined;
+  const formatDate = "webhooks" in input ? input.formatDate : undefined;
   return Arr.map(webhooks, (w) => ({
     id: w.id,
     name: w.name,
@@ -634,7 +662,7 @@ export const personalWebhookRows = (
     workspaceScopeLabel: personalWebhookScopeLabel(w.workspaceFilterIds),
     topics: Arr.map(w.topics, topicLabel),
     enabled: w.enabled,
-    status: webhookStatus(w),
+    status: webhookStatus(w, formatDate),
     failing: w.enabled && w.lastError !== null,
     previousSecretExpiresAt: w.previousSecretExpiresAt,
     isRotating: isWebhookRotating(
