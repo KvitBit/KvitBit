@@ -17,14 +17,8 @@ import {
   ExpenseId,
   PaymentId,
 } from "../ids";
-import {
-  DocumentKind,
-  IsoDate,
-  Money,
-  type Page,
-  PageRequest,
-  type RequestOptions,
-} from "../vocabulary";
+import type { RequestOptions } from "../ports";
+import { DocumentKind, IsoDate, Money, type Page, PageRequest } from "../vocabulary";
 
 export const BankProvider = Schema.Literals([
   "fio",

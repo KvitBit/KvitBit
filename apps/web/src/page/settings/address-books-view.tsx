@@ -1,5 +1,6 @@
 /** @jsxImportSource @kvitbit/effect-ui-jsx */
 import type { AddressBookView } from "@kvitbit/api-contract";
+import { AddressBookId } from "@kvitbit/domain/contract";
 import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
 import * as Arr from "effect/Array";
 import * as Fn from "effect/Function";
@@ -510,7 +511,9 @@ const viewBackendSwitch = (model: Model, ctx: PageContext, send: Send<Message>):
         send(
           Message.SwitchContactsBackend({
             setting:
-              value === BUILTIN ? { backend: "builtin" } : { backend: "byo", addressBookId: value },
+              value === BUILTIN
+                ? { backend: "builtin" }
+                : { backend: "byo", addressBookId: AddressBookId.make(value) },
           }),
         )
       }

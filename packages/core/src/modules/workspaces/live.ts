@@ -25,7 +25,10 @@ import type {
   Issue,
   MemberCaller,
   MemberView,
+  NewWorkspace,
+  OnClaimError,
   RegistryResult,
+  RequestOptions,
   Role,
   NumberingSeriesView as SeriesView,
   TaxRegime,
@@ -751,7 +754,7 @@ const resolveWorkspaceRegistry = Effect.fnUntraced(function* (
   services: Pick<WorkspaceServices, "registry">,
   ico: string | undefined,
   locale: Locale,
-  idempotency: IdempotencyOptions<MemberCaller, NewWorkspaceFields>,
+  idempotency: IdempotencyOptions<MemberCaller, NewWorkspaceFields, OnClaimError>,
 ) {
   if (ico === undefined || ico === "") return { _tag: "Create", record: null } as const;
 
@@ -764,9 +767,11 @@ const resolveWorkspaceRegistry = Effect.fnUntraced(function* (
   return { _tag: "Create", record } as const;
 });
 
-const create = Effect.fnUntraced(function* (
+const create = Effect.fnUntraced(function* <E extends OnClaimError = never>(
   services: CreateWorkspaceServices & Pick<WorkspaceServices, "registry">,
-  ...[caller, input, opts]: Parameters<WorkspacesImpl["create"]>
+  caller: Caller,
+  input: NewWorkspace,
+  opts?: RequestOptions<E>,
 ) {
   yield* authorize(caller, "workspace.create");
   if (caller._tag !== "Account") return yield* Forbidden.make({ action: "workspace.create" });
@@ -2022,12 +2027,15 @@ const lockWorkspaceForInvite = Effect.fnUntraced(function* (
   return workspace;
 });
 
-const invite = Effect.fnUntraced(function* (
+const invite = Effect.fnUntraced(function* <E extends OnClaimError = never>(
   services: Pick<
     WorkspaceServices,
     "repo" | "directory" | "delivery" | "tokens" | "store" | "context"
   >,
-  ...[caller, email, role, opts]: Parameters<WorkspacesImpl["invite"]>
+  caller: Caller,
+  email: string,
+  role: Exclude<Role, "owner">,
+  opts?: RequestOptions<E>,
 ) {
   yield* checkMembershipChange(caller, { _tag: "Invite", role });
   const member = yield* memberWorkspace(caller, "member.invite");
@@ -2307,9 +2315,11 @@ const applyTransferOwnership = Effect.fnUntraced(function* (
   return { ok: true as const };
 });
 
-const transferOwnership = Effect.fnUntraced(function* (
+const transferOwnership = Effect.fnUntraced(function* <E extends OnClaimError = never>(
   services: Pick<WorkspaceServices, "repo" | "store">,
-  ...[caller, to, opts]: Parameters<WorkspacesImpl["transferOwnership"]>
+  caller: Caller,
+  to: UserId,
+  opts?: RequestOptions<E>,
 ) {
   // Admit a former owner who re-entered as admin when replaying a keyed transfer (C3),
   // while still enforcing caller kind and scopes before touching the store.
@@ -2482,7 +2492,11 @@ export const makeWorkspaces = Effect.gen(function* () {
   };
   const bind = bindWorkspaceOperation(services);
   const impl: WorkspacesImpl = {
-    create: bind(create),
+    create: (caller, input, opts) =>
+      create(services, caller, input, opts).pipe(
+        Effect.provideContext(services.context),
+        orUnavailable,
+      ),
     listMine: bind(listMine),
     enter: bind(enter),
     acceptInvitation: bind(acceptInvitation),
@@ -2505,12 +2519,20 @@ export const makeWorkspaces = Effect.gen(function* () {
     previewBranding: bind(previewBranding),
     members: bind(members),
     invitations: bind(invitations),
-    invite: bind(invite),
+    invite: (caller, email, role, opts) =>
+      invite(services, caller, email, role, opts).pipe(
+        Effect.provideContext(services.context),
+        orUnavailable,
+      ),
     resendInvitation: bind(resendInvitation),
     revokeInvitation: bind(revokeInvitation),
     setRole: bind(setRole),
     leave: bind(leave),
-    transferOwnership: bind(transferOwnership),
+    transferOwnership: (caller, to, opts) =>
+      transferOwnership(services, caller, to, opts).pipe(
+        Effect.provideContext(services.context),
+        orUnavailable,
+      ),
     close: bind(close),
     recordAccessEvent: bind(recordAccessEvent),
   };

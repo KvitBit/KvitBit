@@ -1,13 +1,16 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { ContactsModule } from "@kvitbit/core";
-import { Conflict, Contacts, type MemberCaller } from "@kvitbit/domain/contract";
+import { AddressBookId, Conflict, Contacts, type MemberCaller } from "@kvitbit/domain/contract";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { fakeAddressBooks } from "./addressBooks-fake";
 import { as, type Harness, json, makeHarness, type TestUser } from "./harness";
 
+const BOOK_1 = AddressBookId.make("0192f0c4-0000-7000-8000-000000000001");
+const BOOK_9 = AddressBookId.make("0192f0c4-0000-7000-8000-000000000009");
+
 const view = {
-  id: "ab_1",
+  id: BOOK_1,
   name: "Firma",
   kind: "carddav" as const,
   url: "https://dav.example.cz/books/firma/",
@@ -99,9 +102,9 @@ describe("addressBooks group", () => {
     const list = await send("/address-books", "GET");
     expect(list.status).toBe(200);
     expect(await list.json()).toEqual([view]);
-    const got = await send("/address-books/ab_9", "GET");
+    const got = await send(`/address-books/${BOOK_9}`, "GET");
     expect(got.headers.get("etag")).toBe(`"${view.revision}"`);
-    expect(await got.json()).toEqual({ ...view, id: "ab_9" });
+    expect(await got.json()).toEqual({ ...view, id: BOOK_9 });
   });
 
   test("create takes write-only credentials and the Idempotency-Key; answers 201 + Location", async () => {
@@ -129,29 +132,34 @@ describe("addressBooks group", () => {
   });
 
   test("update and remove need If-Match; a stale revision is 412", async () => {
-    expect((await sendJson("/address-books/ab_1", "PUT", { name: "N" })).status).toBe(428);
+    expect((await sendJson(`/address-books/${BOOK_1}`, "PUT", { name: "N" })).status).toBe(428);
     const stale = await sendJson(
-      "/address-books/ab_1",
+      `/address-books/${BOOK_1}`,
       "PUT",
       { name: "N" },
       { "if-match": '"1"' },
     );
     expect(stale.status).toBe(412);
-    const ok = await sendJson("/address-books/ab_1", "PUT", { name: "N" }, { "if-match": '"3"' });
+    const ok = await sendJson(
+      `/address-books/${BOOK_1}`,
+      "PUT",
+      { name: "N" },
+      { "if-match": '"3"' },
+    );
     expect(ok.status).toBe(200);
     expect(ok.headers.get("etag")).toBe('"4"');
-    expect((await send("/address-books/ab_1", "DELETE")).status).toBe(428);
-    const removed = await send("/address-books/ab_1", "DELETE", { "if-match": '"3"' });
+    expect((await send(`/address-books/${BOOK_1}`, "DELETE")).status).toBe(428);
+    const removed = await send(`/address-books/${BOOK_1}`, "DELETE", { "if-match": '"3"' });
     expect(removed.status).toBe(204);
     expect(calls).toEqual([
-      { method: "update", args: ["ab_1", { name: "N", expectedRevision: 3 }] },
-      { method: "remove", args: ["ab_1", 3] },
+      { method: "update", args: [BOOK_1, { name: "N", expectedRevision: 3 }] },
+      { method: "remove", args: [BOOK_1, 3] },
     ]);
   });
 
   test("the contacts backend is readable and switchable over HTTP", async () => {
     expect(await (await send("/contacts-backend", "GET")).json()).toEqual({ backend: "builtin" });
-    const setting = { backend: "byo", addressBookId: "ab_1" };
+    const setting = { backend: "byo", addressBookId: BOOK_1 };
     const res = await sendJson("/contacts-backend", "PUT", setting);
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual(setting);
@@ -160,15 +168,15 @@ describe("addressBooks group", () => {
   });
 
   test("browse passes only the given query fields", async () => {
-    const res = await send("/address-books/ab_1/cards?text=nov&limit=10", "GET");
+    const res = await send(`/address-books/${BOOK_1}/cards?text=nov&limit=10`, "GET");
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ items: [], nextCursor: null });
-    expect(calls).toEqual([{ method: "browse", args: ["ab_1", { text: "nov", limit: 10 }] }]);
+    expect(calls).toEqual([{ method: "browse", args: [BOOK_1, { text: "nov", limit: 10 }] }]);
   });
 
   test("adopt maps Idempotency-Key to requestKey and returns the contact", async () => {
     const res = await sendJson(
-      "/address-books/ab_1/cards/adopt",
+      `/address-books/${BOOK_1}/cards/adopt`,
       "POST",
       { uid: "card-1", roles: ["customer"] },
       { "idempotency-key": "key-0002" },
@@ -179,7 +187,7 @@ describe("addressBooks group", () => {
     expect(calls).toEqual([
       {
         method: "adopt",
-        args: ["ab_1", { uid: "card-1", roles: ["customer"] }, { requestKey: "key-0002" }],
+        args: [BOOK_1, { uid: "card-1", roles: ["customer"] }, { requestKey: "key-0002" }],
       },
     ]);
   });

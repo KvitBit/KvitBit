@@ -1,4 +1,4 @@
-import { ContactId, type WorkspaceSummary } from "@kvitbit/domain/contract";
+import { AddressBookId, ContactId, type WorkspaceSummary } from "@kvitbit/domain/contract";
 import {
   describeError,
   idempotencyHeaders,
@@ -175,7 +175,10 @@ function useBrowsePages(workspaceId: WorkspaceSummary["id"], bookId: string) {
         Effect.gen(function* () {
           const result = yield* Effect.promise(() =>
             api.run((client) =>
-              client.addressBooks.browse({ params: inWorkspace(workspaceId, { bookId }), query }),
+              client.addressBooks.browse({
+                params: inWorkspace(workspaceId, { bookId: AddressBookId.make(bookId) }),
+                query,
+              }),
             ),
           );
           const next = Paged.receive(current.current, seq, result);

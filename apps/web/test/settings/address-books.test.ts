@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { Html, HtmlServer } from "@effect/ui/html";
 import type { AddressBookView } from "@kvitbit/api-contract";
+import { AddressBookId } from "@kvitbit/domain/contract";
 import { createSend, renderActions } from "@kvitbit/effect-ui-jsx/runtime";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -18,7 +19,7 @@ const context = (role: "owner" | "admin" | "member", closed = false) => ({
   workspace: { ...DEMO_WORKSPACE, role, closed },
 });
 const book: AddressBookView = {
-  id: "book-1",
+  id: AddressBookId.make("0192f0c4-0000-7000-8000-000000000001"),
   name: "Directory",
   kind: "carddav",
   url: "https://example.com/contacts",
@@ -296,7 +297,11 @@ test("only the owner switches the contact source; a failure keeps the current so
 
 test("existing address book edit uses Autosave without locking inputs and surfaces ValidationError", async () => {
   const ctx = context("owner");
-  const targetBook = { ...book, id: "book-auto", revision: 1 };
+  const targetBook: AddressBookView = {
+    ...book,
+    id: AddressBookId.make("0192f0c4-0000-7000-8000-000000000002"),
+    revision: 1,
+  };
   const loaded = update(
     update(init(route, ctx).model, Message.GotAddressBooks({ seq: 1, data: [targetBook] }), ctx)
       .model,

@@ -12,7 +12,8 @@ import type * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import type * as Stream from "effect/Stream";
 import type { CnbFixing } from "./engines/fx";
-import type { BankMailFeedId, BankMailToken, WorkspaceId } from "./ids";
+import type { Conflict, Invalid, NotFound, Unavailable } from "./errors";
+import { type BankMailFeedId, type BankMailToken, RequestKey, type WorkspaceId } from "./ids";
 import type { AddressBookKind, IsoDate } from "./vocabulary";
 
 export type { CnbFixing } from "./engines/fx";
@@ -444,7 +445,21 @@ export class SecretBox extends Context.Service<
   }
 >()("@kvitbit/domain/ports/SecretBox") {}
 
-// RequestOutcome ----------------------------------------------------------------------------
+// RequestOptions & RequestOutcome -----------------------------------------------------------
+
+/** Typed failures an idempotency `onClaim` hook may return inside the claim transaction. */
+export type OnClaimError = Invalid | Conflict | NotFound | Unavailable;
+
+/**
+ * Retry-safety token and optional in-transaction claim hook. HTTP maps `Idempotency-Key` to
+ * `requestKey`; MCP passes `onClaim` to verify confirmations atomically with the request-log
+ * claim. Never part of wire DTO schemas.
+ */
+export const RequestOptions = Schema.Struct({ requestKey: Schema.optional(RequestKey) });
+export interface RequestOptions<E extends OnClaimError = OnClaimError> {
+  readonly requestKey?: RequestKey | undefined;
+  readonly onClaim?: ((replayed: boolean) => Effect.Effect<void, E>) | undefined;
+}
 
 /**
  * Replay signal (core-ports 2.1). Optional: core reads it with `Effect.serviceOption`, so it

@@ -15,9 +15,10 @@ import {
   NumberingSeriesId,
   ScheduleId,
 } from "../ids";
+import type { RequestOptions } from "../ports";
 import type { FileDownload } from "../shared";
 import { StatutoryNote, VatBreakdown } from "../shared";
-import type { Page, PageRequest, PdfTemplate, RequestOptions } from "../vocabulary";
+import type { Page, PageRequest, PdfTemplate } from "../vocabulary";
 import {
   CurrencyCode,
   DeliveryPurpose,

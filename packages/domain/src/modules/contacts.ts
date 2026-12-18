@@ -7,8 +7,9 @@ import type { Caller } from "../caller";
 import { ContactDefaults } from "../contact";
 import type { Conflict, Forbidden, Invalid, NotFound, Unavailable } from "../errors";
 import type { ContactId, PriceListItemId } from "../ids";
+import type { RequestOptions } from "../ports";
 import { OpenStruct } from "../shared";
-import type { Page, RequestOptions } from "../vocabulary";
+import type { Page } from "../vocabulary";
 
 /** Partly specified: particulars, VAT IDs and invoicing emails are not yet defined (open). */
 export const ContactInput = OpenStruct({

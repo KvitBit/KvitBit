@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 import {
+  AddressBookId,
   type Role,
   WorkspaceId,
   WorkspaceSlug,
@@ -74,7 +75,7 @@ const decodePreferences = Schema.decodeUnknownOption(
 const WORKSPACE_ID = WorkspaceId.make("0193a1a2-b3c4-7d5e-8f90-1234567890ab");
 
 const testBook = {
-  id: "team-book",
+  id: AddressBookId.make("0193a1a2-b3c4-7d5e-8f90-1234567890ac"),
   name: "Team address book",
   kind: "vcf_url",
   url: "https://example.test/team.vcf",

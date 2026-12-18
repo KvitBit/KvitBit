@@ -1,7 +1,9 @@
 import { AddressBookInput, type AddressBookView } from "@kvitbit/api-contract";
+import { AddressBookId } from "@kvitbit/domain/contract";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { type DemoRoute, status } from "./router";
+import { demoId } from "./shell";
 import type { DemoStore } from "./store";
 
 const collection = "/api/v1/workspaces/:workspaceId/address-books";
@@ -25,7 +27,7 @@ const createBook =
     const { name, kind, url, credentials } = decoded.value;
     if (name === undefined || kind === undefined || url === undefined) return status(400, null);
     const book: AddressBookView = {
-      id: `demo-address-book-${store.nextAddressBookSeq()}`,
+      id: AddressBookId.make(demoId(900 + store.nextAddressBookSeq())),
       name,
       kind,
       url,

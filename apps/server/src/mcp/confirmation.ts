@@ -23,7 +23,6 @@ import * as Layer from "effect/Layer";
 import * as Order from "effect/Order";
 import * as Predicate from "effect/Predicate";
 import * as Rec from "effect/Record";
-import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
@@ -235,25 +234,12 @@ const confirmMutation = Effect.fn("confirmMcpMutation")(function* <A, E, R>(
   }
 
   const requestKey = mcpConfirmRequestKey(approval.id);
-  const rejection = yield* Ref.make<Invalid | Conflict | NotFound | null>(null);
   const check = (replayed: boolean) =>
     checkConfirmation(sql, context, approval.id, binding, subject, replayed).pipe(
-      Effect.tapError((error) =>
-        error._tag === "SqlError" ? Effect.void : Ref.set(rejection, error),
-      ),
-      Effect.mapError(() => Unavailable.make({ dependency: "database" })),
+      Effect.catchTag("SqlError", () => Unavailable.make({ dependency: "database" })),
     );
 
-  return yield* execute({ requestKey, onClaim: check }).pipe(
-    // The core's storage port fails the transaction with StoreUnavailable. Restore
-    // the MCP validation error at the edge once the rollback is complete.
-    Effect.catch((error) =>
-      rejection.pipe(
-        Ref.get,
-        Effect.flatMap((rejected) => Effect.fail(rejected ?? error)),
-      ),
-    ),
-  );
+  return yield* execute({ requestKey, onClaim: check });
 });
 
 const makeConfirmations = (sql: SqlClient.SqlClient) => ({

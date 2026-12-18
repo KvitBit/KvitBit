@@ -5,6 +5,7 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as Option from "effect/Option";
 import * as Str from "effect/String";
 import { HttpConfig } from "../config";
+import { HEALTHZ_PATH } from "../health";
 import { internalApiCaller } from "./internalCaller";
 import { hasOriginSecret } from "./originSecret";
 
@@ -22,7 +23,7 @@ export const OriginGuardLive = HttpRouter.use(
       Effect.flatMap(internalApiCaller, (caller) => {
         if (Option.isSome(caller)) return handle;
         return Effect.flatMap(HttpServerRequest.HttpServerRequest, (request) =>
-          Str.split(request.url, "?")[0] === "/healthz" || hasOriginSecret(request, secret)
+          Str.split(request.url, "?")[0] === HEALTHZ_PATH || hasOriginSecret(request, secret)
             ? handle
             : Effect.succeed(forbidden),
         );

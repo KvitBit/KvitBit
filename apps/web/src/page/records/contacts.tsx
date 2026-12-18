@@ -10,6 +10,7 @@ import { BrowseCard, RefreshResult } from "@kvitbit/api-contract";
  *   and per-field billing override editor
  */
 import {
+  AddressBookId,
   type ContactDefaults,
   ContactId,
   ContactInput,
@@ -1888,7 +1889,7 @@ const browseAddressBook = (workspaceId: WorkspaceId, bookId: string, cursor: str
     request(
       (client) =>
         client.addressBooks.browse({
-          params: { workspaceId, bookId },
+          params: { workspaceId, bookId: AddressBookId.make(bookId) },
           query: cursor === null ? {} : { cursor },
         }),
       ({ items, nextCursor }): Message =>
@@ -1999,7 +2000,7 @@ const addressBookWriteHandlers = (model: Model, ctx: PageContext) => {
             busy: false,
             adoption: null,
             cards: Arr.map(state.cards, (card) =>
-              card.uid === uid ? { ...card, contactId } : card,
+              card.uid === uid ? { ...card, contactId: ContactId.make(contactId) } : card,
             ),
           }),
           list,
@@ -2063,7 +2064,7 @@ const adoptAddressBookCard = (workspaceId: WorkspaceId, bookId: string, uid: str
     request(
       (client) =>
         client.addressBooks.adopt({
-          params: { workspaceId, bookId },
+          params: { workspaceId, bookId: AddressBookId.make(bookId) },
           headers: { "idempotency-key": key },
           payload: { uid },
         }),

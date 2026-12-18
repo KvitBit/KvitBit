@@ -3,7 +3,13 @@
  * (owner and admin), the backend switch `contact.setBackend` (owner only); browse takes `contact.read`, adopt and refresh
  * `contact.write`. Remote reads and credential sealing run before any transaction.
  */
-import type { Caller, ContactId, RequestOptions, WorkspaceId } from "@kvitbit/domain/contract";
+import type {
+  Caller,
+  ContactId,
+  OnClaimError,
+  RequestOptions,
+  WorkspaceId,
+} from "@kvitbit/domain/contract";
 import { AddressBookId, Conflict, Invalid, NotFound } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -142,10 +148,10 @@ const HEALTHY = {
   nextProbeAt: null,
 } as const;
 
-export const create = Effect.fn("AddressBooks.create")(function* (
+export const create = Effect.fn("AddressBooks.create")(function* <E extends OnClaimError = never>(
   caller: Caller,
   raw: AddressBookInput,
-  opts?: RequestOptions,
+  opts?: RequestOptions<E>,
 ) {
   const { workspaceId } = yield* authorizeInWorkspace(caller, "workspace.settings");
   const input = yield* decodeInput(AddressBookInputSchema, raw);

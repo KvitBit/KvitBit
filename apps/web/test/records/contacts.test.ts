@@ -145,7 +145,7 @@ describe("Contacts page TEA", () => {
     expect(
       step(Contacts.Message.AdoptedCard({ uid: card.uid, contactId: SAMPLE_CONTACT.id })),
     ).toHaveLength(1);
-    expect(model.addressBook.cards[0]?.contactId).toBe(SAMPLE_CONTACT.id);
+    expect(model.addressBook.cards[0]?.contactId).toBe(ContactId.make(SAMPLE_CONTACT.id));
     expect(model.list._tag).toBe("Loading");
   });
 

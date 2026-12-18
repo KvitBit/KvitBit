@@ -69,7 +69,7 @@ export const withRevision = Effect.fnUntraced(function* <A, E, R>(
 /** `Idempotency-Key` -> `RequestOptions.requestKey` (section 3.2). */
 export const requestOptions = (headers: {
   readonly "idempotency-key"?: IdempotencyKey | undefined;
-}): RequestOptions => {
+}): RequestOptions<never> => {
   const key = headers["idempotency-key"];
   return key === undefined ? {} : { requestKey: RequestKey.make(key) };
 };

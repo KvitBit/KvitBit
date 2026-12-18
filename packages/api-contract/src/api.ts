@@ -44,6 +44,7 @@ import {
   TeamGroup,
   WorkspaceGroup,
 } from "./groups/workspace";
+import { EndpointBodyLimit, EndpointRateLimit } from "./http";
 import { RATE_LIMITS, rateLimitText, restQuotaGuide } from "./rateLimits";
 import { SchemaErrors } from "./security";
 import { REST_API_POLICY_PATH, REST_API_POLICY_TITLE, restApiPolicy } from "./versioning";
@@ -125,6 +126,20 @@ const onboardingDescription = Arr.join(
   " ",
 );
 
+const AnnotatedBrandingGroup = BrandingGroup.add(
+  BrandingGroup.endpoints.previewPdf.annotate(EndpointRateLimit, "previewPdf"),
+  BrandingGroup.endpoints.updateBranding.annotate(EndpointBodyLimit, "theme"),
+);
+
+const AnnotatedContactsGroup = ContactsGroup.add(
+  ContactsGroup.endpoints.fromIco.annotate(EndpointRateLimit, "registry"),
+);
+
+const AnnotatedReportsGroup = ReportsGroup.add(
+  ReportsGroup.endpoints.taxExportPreview.annotate(EndpointBodyLimit, "taxExport"),
+  ReportsGroup.endpoints.taxExport.annotate(EndpointBodyLimit, "taxExport"),
+);
+
 export class Api extends HttpApi.make("kvitbit")
   // public
   .add(ConfigGroup, BotProtectionGroup, PublicShareGroup, InvitationsGroup, CliAuthGroup)
@@ -133,9 +148,16 @@ export class Api extends HttpApi.make("kvitbit")
   .add(NotificationsGroup)
   .add(WorkspaceNotificationsGroup)
   // workspace (session or API Key, then Workspaces.enter)
-  .add(WorkspaceGroup, TeamGroup, BrandingGroup, ApiKeysGroup, ConnectedAppsGroup)
-  .add(ContactsGroup, PriceListGroup, DocumentsGroup, ShareLinksGroup)
-  .add(PaymentsGroup, BankMovementsGroup, ExpensesGroup, TemplatesGroup, ReportsGroup, ImportsGroup)
+  .add(WorkspaceGroup, TeamGroup, AnnotatedBrandingGroup, ApiKeysGroup, ConnectedAppsGroup)
+  .add(AnnotatedContactsGroup, PriceListGroup, DocumentsGroup, ShareLinksGroup)
+  .add(
+    PaymentsGroup,
+    BankMovementsGroup,
+    ExpensesGroup,
+    TemplatesGroup,
+    AnnotatedReportsGroup,
+    ImportsGroup,
+  )
   .add(AddressBooksGroup, SyncGroup, TaxProfileGroup)
   .prefix(API_PREFIX)
   .middleware(SchemaErrors)

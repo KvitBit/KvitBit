@@ -3,7 +3,7 @@ import {
   type AddressBookView,
   type ContactsBackendSetting,
 } from "@kvitbit/api-contract";
-import type { WorkspaceId } from "@kvitbit/domain";
+import { AddressBookId, type WorkspaceId } from "@kvitbit/domain/contract";
 import { Api } from "@kvitbit/ui-port";
 import { Autosave, type AutosaveInput, type AutosaveStep } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
@@ -87,7 +87,8 @@ const loadBook = (workspaceId: WorkspaceId, bookId: string, seq: number) =>
     Message,
     "Settings.LoadAddressBook",
     request(
-      (client) => client.addressBooks.get({ params: { workspaceId, bookId } }),
+      (client) =>
+        client.addressBooks.get({ params: { workspaceId, bookId: AddressBookId.make(bookId) } }),
       (book): Message => Message.GotAddressBook({ seq, book }),
       (failure) => Message.FailedAddressBook({ seq, failure }),
     ),

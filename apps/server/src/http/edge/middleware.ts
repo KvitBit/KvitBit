@@ -10,6 +10,10 @@ import {
   Authentication,
   CurrentPrincipal,
   EdgeGuard,
+  EndpointBodyLimit,
+  type EndpointBodyLimitKind,
+  EndpointRateLimit,
+  type EndpointRateLimitKind,
   FreshSession,
   OriginRejected,
   PayloadTooLarge,
@@ -32,6 +36,7 @@ import {
 } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as ByteSize from "effect/ByteSize";
+import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage";
@@ -127,38 +132,32 @@ const MULTIPART_BODY_MAX_BYTES = ATTACHMENT_MAX_BYTES + 64 * 1024;
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
-/** Endpoint-specific limits of section 2.5, keyed `group.endpoint`, counted per user. */
-const ENDPOINT_LIMITS: Readonly<Record<string, RatePolicy>> = {
-  "registry.lookupCompany": { name: "registry", rule: RATE_LIMITS.registry },
-  "contacts.fromIco": { name: "registry", rule: RATE_LIMITS.registry },
-  "themes.resolve": { name: "theme-resolve", rule: RATE_LIMITS.themeResolve },
-  "branding.previewPdf": { name: "preview-pdf", rule: RATE_LIMITS.previewPdf },
+/** Endpoint-specific rate limits of section 2.5, counted per user. */
+const RATE_POLICY_BY_KIND: Readonly<Record<EndpointRateLimitKind, RatePolicy>> = {
+  registry: { name: "registry", rule: RATE_LIMITS.registry },
+  themeResolve: { name: "theme-resolve", rule: RATE_LIMITS.themeResolve },
+  previewPdf: { name: "preview-pdf", rule: RATE_LIMITS.previewPdf },
 };
-
-/** Endpoints whose JSON body is a theme document (64 KB, section 1). */
-const THEME_BODY_ENDPOINTS = new Set([
-  "themes.resolve",
-  "branding.updateBranding",
-  "me.updatePreferences",
-]);
 
 /**
  * Tax export requests carry up to 12 earlier EPO files of 512 KiB each (core rejects more), so
  * their JSON body may reach 8 MB with escaping (section 1).
  */
-const TAX_EXPORT_BODY_ENDPOINTS = new Set(["reports.taxExportPreview", "reports.taxExport"]);
 const TAX_EXPORT_BODY_MAX_BYTES = 8 * 1024 * 1024;
 
-const jsonLimitFor = (endpointKey: string): number => {
-  if (THEME_BODY_ENDPOINTS.has(endpointKey)) return THEME_JSON_MAX_BYTES + 4 * 1024;
-  if (TAX_EXPORT_BODY_ENDPOINTS.has(endpointKey)) return TAX_EXPORT_BODY_MAX_BYTES;
-  return JSON_BODY_MAX_BYTES;
+const JSON_BODY_LIMIT_BY_KIND: Readonly<Record<EndpointBodyLimitKind, number>> = {
+  default: JSON_BODY_MAX_BYTES,
+  theme: THEME_JSON_MAX_BYTES + 4 * 1024,
+  taxExport: TAX_EXPORT_BODY_MAX_BYTES,
 };
 
-const bodyLimitFor = (endpointKey: string, contentType: string | undefined): number =>
+const bodyLimitFor = (
+  bodyLimitKind: EndpointBodyLimitKind,
+  contentType: string | undefined,
+): number =>
   Str.startsWith("multipart/")(Str.toLowerCase(contentType ?? ""))
     ? MULTIPART_BODY_MAX_BYTES
-    : jsonLimitFor(endpointKey);
+    : JSON_BODY_LIMIT_BY_KIND[bodyLimitKind];
 
 const readOrigin = Option.liftThrowable((value: string) => new URL(value).origin);
 const originOf = (value: string | undefined): string | undefined =>
@@ -218,7 +217,7 @@ const tighterRatePolicy = (
 const checkRateLimits = Effect.fnUntraced(function* (
   limiter: RateLimiterShape,
   principal: Principal,
-  endpointKey: string,
+  rateLimitKind: EndpointRateLimitKind | undefined,
 ) {
   const credential = yield* checkCredentialRateLimit(limiter, principal);
   if (credential?.decision.allowed === false) {
@@ -226,7 +225,7 @@ const checkRateLimits = Effect.fnUntraced(function* (
     return yield* RateLimited.make({ retryAfterSeconds: credential.decision.retryAfterSeconds });
   }
 
-  const special = ENDPOINT_LIMITS[endpointKey];
+  const special = rateLimitKind === undefined ? undefined : RATE_POLICY_BY_KIND[rateLimitKind];
   if (special === undefined) {
     if (credential !== undefined) yield* publishRateLimit(credential);
     return;
@@ -244,10 +243,10 @@ const checkRateLimits = Effect.fnUntraced(function* (
 const withBodyLimit = <A, E, R>(
   handler: Effect.Effect<A, E, R>,
   request: HttpServerRequest.HttpServerRequest,
-  endpointKey: string,
+  bodyLimitKind: EndpointBodyLimitKind,
 ) => {
   // Section 1: declared bodies over the limit get 413 before the handler runs.
-  const limitBytes = bodyLimitFor(endpointKey, request.headers["content-type"]);
+  const limitBytes = bodyLimitFor(bodyLimitKind, request.headers["content-type"]);
   const declared = request.headers["content-length"];
   if (declared !== undefined && Number(declared) > limitBytes) {
     return Effect.fail(PayloadTooLarge.make({ limitBytes }));
@@ -277,10 +276,12 @@ const EdgeGuardLive = Layer.effect(
         const principal = yield* CurrentPrincipal;
         const request = yield* HttpServerRequest.HttpServerRequest;
         const endpointKey = `${group.identifier}.${endpoint.identifier}`;
+        const rateLimitKind = Context.get(endpoint.annotations, EndpointRateLimit);
+        const bodyLimitKind = Context.get(endpoint.annotations, EndpointBodyLimit);
 
         yield* checkWriteOrigin(request, principal, config.trustedOrigins);
-        yield* checkRateLimits(limiter, principal, endpointKey);
-        const response = yield* withBodyLimit(handler, request, endpointKey);
+        yield* checkRateLimits(limiter, principal, rateLimitKind);
+        const response = yield* withBodyLimit(handler, request, bodyLimitKind);
         yield* captureOperation(endpointKey, principal, response.status).pipe(
           Effect.provideService(Analytics, analytics),
         );

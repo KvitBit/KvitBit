@@ -6,8 +6,8 @@ import * as Schema from "effect/Schema";
 import type { Caller } from "../caller";
 import type { Conflict, Forbidden, Invalid, NotFound, Unavailable } from "../errors";
 import { ContactId, DocumentId, ExpenseId, ExportId } from "../ids";
+import type { OnClaimError, RequestOptions } from "../ports";
 import type { FileDownload } from "../shared";
-import type { RequestOptions } from "../vocabulary";
 import { CurrencyCode, DocumentKind, IsoDate, Money } from "../vocabulary";
 
 export const ReportKind = Schema.Literals([
@@ -535,10 +535,10 @@ export class Reports extends Context.Service<
 
     // Full data export (report.export): ZIP of document PDFs, Expense attachments and CSVs.
     /** Starts the DataExport workflow. Returns the running job when one is already running. */
-    readonly startExport: (
+    readonly startExport: <E extends OnClaimError = never>(
       caller: Caller,
-      opts?: RequestOptions,
-    ) => Effect.Effect<ExportJobView, Conflict | Unavailable | Forbidden>;
+      opts?: RequestOptions<E>,
+    ) => Effect.Effect<ExportJobView, Conflict | Unavailable | Forbidden | E>;
     readonly getExport: (
       caller: Caller,
       id: ExportId,

@@ -25,6 +25,7 @@ export * from "./modules/taxWorkplaces";
 export * from "./modules/webhooks";
 export * from "./modules/workspaces";
 export * as MoneyMath from "./money";
+export { type OnClaimError, RequestOptions } from "./ports";
 export * from "./registerEntry";
 export * from "./scope";
 export * from "./shared";

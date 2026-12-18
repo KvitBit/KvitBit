@@ -17,7 +17,14 @@ import * as OpenApi from "effect/http-api/OpenApi";
 import * as Schema from "effect/Schema";
 import { ConsentDecision, ConsentResult, ConsentView } from "../edge";
 import { RateLimited, RevisionedEdgeErrors } from "../edge-errors";
-import { Created, IdempotencyHeaders, IfMatchHeaders, Revisioned } from "../http";
+import {
+  Created,
+  EndpointBodyLimit,
+  EndpointRateLimit,
+  IdempotencyHeaders,
+  IfMatchHeaders,
+  Revisioned,
+} from "../http";
 import { Authentication, EdgeGuard, SessionOnly } from "../security";
 import {
   AccountPreferences,
@@ -42,7 +49,8 @@ export class MeGroup extends HttpApiGroup.make("me")
       error: [Invalid.schema, ...RevisionedEdgeErrors],
     })
       .annotate(OpenApi.Summary, "Update account preferences")
-      .annotate(Revisioned, true),
+      .annotate(Revisioned, true)
+      .annotate(EndpointBodyLimit, "theme"),
   )
   .middleware(SessionOnly)
   .middleware(EdgeGuard)
@@ -104,7 +112,9 @@ export class RegistryGroup extends HttpApiGroup.make("registry")
         RateLimited.schema,
         Forbidden.schema,
       ],
-    }).annotate(OpenApi.Summary, "Look up a company by IČO"),
+    })
+      .annotate(OpenApi.Summary, "Look up a company by IČO")
+      .annotate(EndpointRateLimit, "registry"),
   )
   .middleware(EdgeGuard)
   .middleware(Authentication) {}
@@ -116,7 +126,10 @@ export class ThemesGroup extends HttpApiGroup.make("themes")
       payload: ThemeResolveRequest,
       success: ResolvedTheme,
       error: [Invalid.schema, RateLimited.schema],
-    }).annotate(OpenApi.Summary, "Resolve a theme"),
+    })
+      .annotate(OpenApi.Summary, "Resolve a theme")
+      .annotate(EndpointRateLimit, "themeResolve")
+      .annotate(EndpointBodyLimit, "theme"),
   )
   .middleware(EdgeGuard)
   .middleware(Authentication) {}

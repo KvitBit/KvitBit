@@ -5,6 +5,7 @@
  */
 
 import {
+  AddressBookId,
   Conflict,
   ContactId,
   ContactView,
@@ -35,7 +36,7 @@ export const AddressBookKind = Schema.Literals(["carddav", "vcf_url"]);
 export const AddressBookHealth = Schema.Literals(["healthy", "unstable", "damaged"]);
 
 export const AddressBookView = Schema.Struct({
-  id: Schema.String,
+  id: AddressBookId,
   name: Schema.String,
   kind: AddressBookKind,
   url: Schema.String,
@@ -79,12 +80,12 @@ export type AddressBookInput = typeof AddressBookInput.Type;
 
 export const ContactsBackendSetting = Schema.Union([
   Schema.Struct({ backend: Schema.Literal("builtin") }),
-  Schema.Struct({ backend: Schema.Literal("byo"), addressBookId: Schema.String }),
+  Schema.Struct({ backend: Schema.Literal("byo"), addressBookId: AddressBookId }),
 ]);
 export type ContactsBackendSetting = typeof ContactsBackendSetting.Type;
 
 export const BrowseCard = Schema.Struct({
-  bookId: Schema.String,
+  bookId: AddressBookId,
   uid: Schema.String,
   uidSynthetic: Schema.Boolean,
   href: Schema.String,
@@ -93,7 +94,7 @@ export const BrowseCard = Schema.Struct({
   org: OptionalText,
   emails: Schema.Array(Schema.String),
   ico: OptionalText,
-  contactId: Schema.NullOr(Schema.String),
+  contactId: Schema.NullOr(ContactId),
 });
 export type BrowseCard = typeof BrowseCard.Type;
 
@@ -111,7 +112,7 @@ export const RefreshResult = Schema.Struct({
   contact: ContactView,
 });
 
-const BookParams = { ...WorkspaceParams, bookId: Schema.String };
+const BookParams = { ...WorkspaceParams, bookId: AddressBookId };
 
 export class AddressBooksGroup extends HttpApiGroup.make("addressBooks")
   .add(

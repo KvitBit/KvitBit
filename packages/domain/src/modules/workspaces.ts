@@ -13,10 +13,11 @@ import {
   UserId,
   WorkspaceId,
 } from "../ids";
+import type { OnClaimError, RequestOptions } from "../ports";
 import type { FileDownload } from "../shared";
 import { OpenStruct } from "../shared";
 import { Hex, ThemeSource } from "../theme";
-import type { ClientRef, DocumentKind, RequestOptions } from "../vocabulary";
+import type { ClientRef, DocumentKind } from "../vocabulary";
 import {
   type BrandingImage,
   DocumentKind as DocumentKindSchema,
@@ -160,11 +161,11 @@ export class Workspaces extends Context.Service<
   {
     // Account caller
     /** Onboarding. Prefills the Issuing Entity from CompanyRegistry when ico is given. Caller becomes owner. */
-    readonly create: (
+    readonly create: <E extends OnClaimError = never>(
       caller: Caller,
       input: NewWorkspace,
-      opts?: RequestOptions,
-    ) => Effect.Effect<MemberCaller, Invalid | Conflict | Unavailable | Forbidden>;
+      opts?: RequestOptions<E>,
+    ) => Effect.Effect<MemberCaller, Invalid | Conflict | Unavailable | Forbidden | E>;
     readonly listMine: (
       caller: Caller,
     ) => Effect.Effect<ReadonlyArray<WorkspaceSummary>, Unavailable | Forbidden>;
@@ -283,12 +284,12 @@ export class Workspaces extends Context.Service<
     readonly invitations: (
       caller: Caller,
     ) => Effect.Effect<ReadonlyArray<InvitationView>, Unavailable | Forbidden>;
-    readonly invite: (
+    readonly invite: <E extends OnClaimError = never>(
       caller: Caller,
       email: string,
       role: Exclude<Role, "owner">,
-      opts?: RequestOptions,
-    ) => Effect.Effect<InvitationView, Invalid | Conflict | Unavailable | Forbidden>;
+      opts?: RequestOptions<E>,
+    ) => Effect.Effect<InvitationView, Invalid | Conflict | Unavailable | Forbidden | E>;
     /** Sends the email again and extends expiry by 7 days. Pending invitations only. */
     readonly resendInvitation: (
       caller: Caller,
@@ -306,11 +307,11 @@ export class Workspaces extends Context.Service<
     ) => Effect.Effect<void, NotFound | Conflict | Unavailable | Forbidden>;
     /** The caller leaves the Workspace. The owner must transfer ownership first (rule R3). */
     readonly leave: (caller: Caller) => Effect.Effect<void, Conflict | Unavailable | Forbidden>;
-    readonly transferOwnership: (
+    readonly transferOwnership: <E extends OnClaimError = never>(
       caller: Caller,
       to: UserId,
-      opts?: RequestOptions,
-    ) => Effect.Effect<void, NotFound | Conflict | Unavailable | Forbidden>;
+      opts?: RequestOptions<E>,
+    ) => Effect.Effect<void, NotFound | Conflict | Unavailable | Forbidden | E>;
     /** Makes the Workspace read-only. Purging is an operator task because of statutory retention. */
     readonly close: (
       caller: Caller,

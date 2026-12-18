@@ -10,6 +10,7 @@ import type {
   FxRateView,
   Locale,
   NotFound,
+  OnClaimError,
   ReportQuery,
   RequestOptions,
   TaxExportQuery,
@@ -163,10 +164,10 @@ export interface ReportsImpl {
     caller: Caller,
     q: TaxExportQuery,
   ) => Effect.Effect<FileDownload, Invalid | Forbidden | Unavailable>;
-  readonly startExport: (
+  readonly startExport: <E extends OnClaimError = never>(
     caller: Caller,
-    opts?: RequestOptions,
-  ) => Effect.Effect<ExportJobView, Forbidden | ConflictError | Unavailable>;
+    opts?: RequestOptions<E>,
+  ) => Effect.Effect<ExportJobView, Forbidden | ConflictError | Unavailable | E>;
   readonly getExport: (
     caller: Caller,
     id: ExportId,
@@ -352,7 +353,10 @@ const makeStartExport = (
   workflow: ExportRunner,
   ids: Context.Service.Shape<typeof IdGenerator>,
 ): ReportsImpl["startExport"] =>
-  Effect.fn("startExport")(function* (caller: Caller, opts) {
+  Effect.fn("startExport")(function* <E extends OnClaimError = never>(
+    caller: Caller,
+    opts?: RequestOptions<E>,
+  ) {
     const { caller: workspaceCaller, workspaceId } = yield* authorizeInWorkspace(
       caller,
       "report.export",
