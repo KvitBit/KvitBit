@@ -23,6 +23,7 @@ const lockedInAppPattern = /id="kb-notif-document\.delivery_failed-in_app"[^>]*d
 const disabledDeleteSubmitPattern =
   /<button[^>]* disabled(?:="")?>(?:Delete my account|Smazat můj účet)/;
 const disabledRemoveButtonPattern = /<button[^>]*disabled[^>]*>Remove<\/button>/;
+const matrixRowPattern = /<tr[^>]*class="kb-notif-matrix-row[^"]*"[\s\S]*?<\/tr>/;
 const isNamedOperation = Schema.is(Schema.Struct({ name: Schema.String }));
 
 const TIMING = {
@@ -417,6 +418,8 @@ describe("Account & Security page (Screen 22)", () => {
     const off = await renderText((send) => Account.view(disabled, ctx, send));
     expect(off).not.toContain("kb-notif-member.joined-push");
     expect(off).not.toContain("Connected devices");
+    expect(off).toContain('data-cols="3"');
+    expect(off).toContain('scope="rowgroup"');
 
     const enabled = Account.update(
       withPrefs,
@@ -439,6 +442,10 @@ describe("Account & Security page (Screen 22)", () => {
     ).model;
     const emptyHtml = await renderText((send) => Account.view(empty, ctx, send));
     expect(emptyHtml).toContain('id="kb-notif-member.joined-push"');
+    expect(emptyHtml).toContain('data-cols="4"');
+    const firstMatrixRow = Option.getOrElse(Str.match(matrixRowPattern)(emptyHtml), () => [""])[0];
+    expect(Str.split("<th")(firstMatrixRow).length - 1).toBe(1);
+    expect(Str.split("<td")(firstMatrixRow).length - 1).toBe(4);
     expect(emptyHtml).toContain("No devices receive push notifications yet.");
 
     const id = PushDeviceId.make("0190a0a0-0000-7000-8000-000000000001");
