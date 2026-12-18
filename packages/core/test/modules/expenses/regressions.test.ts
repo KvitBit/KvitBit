@@ -23,7 +23,6 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as EffectString from "effect/String";
 import {
-  decodeSummary,
   ExpensePayables,
   ExpensePayablesLive,
   ExpenseRecordsLive,
@@ -226,7 +225,7 @@ describe("list", () => {
         const page = yield* s.list(testCaller, {});
         const forged = yield* Effect.exit(s.list(testCaller, { cursor: btoa('["all",""]') }));
         return {
-          currency: EffectArray.map(page.items, (i) => decodeSummary(i).currency),
+          currency: EffectArray.map(page.items, (i) => i.currency),
           forged,
         };
       }),

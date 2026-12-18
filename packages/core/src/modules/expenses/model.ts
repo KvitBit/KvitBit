@@ -554,6 +554,3 @@ export const AttachResultFields = Schema.Struct({
   expenseRevision: Schema.Int,
 });
 export type AttachResultFields = typeof AttachResultFields.Type;
-/** Identity helpers kept for tests reading closed views directly. */
-export const decodeView = (view: ExpenseViewFields): ExpenseViewFields => view;
-export const decodeSummary = (summary: ExpenseSummaryFields): ExpenseSummaryFields => summary;

@@ -20,7 +20,6 @@ import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
-import { decodeSummary } from "../../../src/modules/expenses";
 import { canonicalJson } from "../../../src/shared/canonicalJson";
 import { sha256Hex } from "../../../src/shared/hash";
 import { CoreStore } from "../../../src/store/CoreStore";
@@ -779,13 +778,12 @@ describe("Expenses.list", () => {
           s.list(testCaller, { incomplete: true, cursor: first.nextCursor ?? "" }),
         );
         const garbage = yield* Effect.exit(s.list(testCaller, { cursor: "%%%" }));
-        const ids = (p: typeof first) =>
-          EffectArray.map(p.items, (i) => ExpenseId.make(decodeSummary(i).id));
+        const ids = (p: typeof first) => EffectArray.map(p.items, (i) => ExpenseId.make(i.id));
         return {
           first: ids(first),
           second: ids(second),
           end: second.nextCursor,
-          incomplete: EffectArray.map(incomplete.items, (i) => decodeSummary(i).status),
+          incomplete: EffectArray.map(incomplete.items, (i) => i.status),
           mismatch: mismatch.pipe(
             issuesOf,
             EffectArray.map((i) => i.code),

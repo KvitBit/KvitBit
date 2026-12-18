@@ -53,7 +53,7 @@ export {
   type DeliveryEmailInput,
   DeliveryEmailRenderer,
 } from "./modules/documents/deliveries/emailRenderer";
-export { decodeView as decodeExpenseView, ExpensesRepo } from "./modules/expenses";
+export { ExpensesRepo } from "./modules/expenses";
 export {
   AlertJobs,
   Alerts,

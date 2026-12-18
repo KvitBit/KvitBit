@@ -1258,7 +1258,95 @@
                     "message": "Mobile features stay isolated: import shared helpers from ../shared/** or @kvitbit/ui-port, and compose across features in app/ or src/shell/."
                   },
                   {
-                    "group": ["../../shell", "../../shell/**"],
+                    "group": [
+                      "**/features",
+                      "**/features/**",
+                      "!**/features/shared",
+                      "!**/features/shared/**"
+                    ],
+                    "message": "Mobile features stay isolated: import shared helpers from ../shared/** or @kvitbit/ui-port, and compose across features in app/ or src/shell/."
+                  },
+                  {
+                    "group": ["**/shell", "**/shell/**"],
+                    "message": "Mobile features must not depend on src/shell/; shell composes features, not the reverse."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    // Nested files under a mobile feature (features/<name>/<sub>/**) may import ../sibling inside the same feature,
+    // while sibling features (../../<other>, **/features/<other>) and shell/local/core sinks remain banned.
+    {
+      "includes": [
+        "apps/mobile/src/features/*/*/**/*.ts",
+        "apps/mobile/src/features/*/*/**/*.tsx",
+        "!apps/mobile/src/features/**/*.test.ts",
+        "!apps/mobile/src/features/**/*.test.tsx"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "@kvitbit/core/runtime": "The core runtime port is reserved for server runtime and worker wiring.",
+                  "@kvitbit/core/testing": "@kvitbit/core/testing is reserved for tests and trace replays; never import it in app source."
+                },
+                "patterns": [
+                  {
+                    "group": [
+                      "**/core/src/runtime*",
+                      "**/core/src/jobs*",
+                      "**/core/src/internal/system*",
+                      "**/core/src/modules/documents/deliveries/steps*",
+                      "**/core/src/modules/documents/reminders/select*",
+                      "**/core/src/modules/notifications/steps*",
+                      "**/core/src/modules/notifications/webhook-steps*",
+                      "**/core/src/modules/reports/exports*",
+                      "**/core/src/modules/notifications/digests*",
+                      "**/core/src/modules/recurring/issuance*",
+                      "**/core/src/modules/addressBooks/probe*"
+                    ],
+                    "message": "Surface adapters use the core user port."
+                  },
+                  {
+                    "group": ["**/api/transport", "**/api/transport/**"],
+                    "message": "Only composition roots and apps/mobile/src/local use the transport; mobile features use LocalStore (ADR-0014)."
+                  },
+                  {
+                    "group": ["../**/local", "../**/local/**", "./**/local", "./**/local/**"],
+                    "message": "The mobile local adapter stays inside apps/mobile/src/local; import the ports from @kvitbit/ui-port/local (ADR-0014)."
+                  },
+                  {
+                    "group": ["@kvitbit/local-adapters", "@kvitbit/local-adapters/**"],
+                    "message": "Only composition roots and apps/mobile/src/local use @kvitbit/local-adapters; mobile features use LocalStore (ADR-0014)."
+                  },
+                  {
+                    "group": [
+                      "../../*",
+                      "../../*/**",
+                      "!../../shared",
+                      "!../../shared/**",
+                      "!../../..",
+                      "!../../../**"
+                    ],
+                    "message": "Mobile features stay isolated: import shared helpers from ../../shared/** or @kvitbit/ui-port, and compose across features in app/ or src/shell/."
+                  },
+                  {
+                    "group": [
+                      "**/features",
+                      "**/features/**",
+                      "!**/features/shared",
+                      "!**/features/shared/**"
+                    ],
+                    "message": "Mobile features stay isolated: import shared helpers from ../../shared/** or @kvitbit/ui-port, and compose across features in app/ or src/shell/."
+                  },
+                  {
+                    "group": ["**/shell", "**/shell/**"],
                     "message": "Mobile features must not depend on src/shell/; shell composes features, not the reverse."
                   }
                 ]

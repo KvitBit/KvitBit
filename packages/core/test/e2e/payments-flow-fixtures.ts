@@ -6,7 +6,6 @@ import { TestCaller } from "../helpers/callerContext";
  * supplier saved through `Contacts`. Every step goes through the service tags.
  */
 
-import { decodeExpenseView as decodeView } from "@kvitbit/core";
 import type { TestCoreServices } from "@kvitbit/core/testing";
 import type {
   ContactView,
@@ -204,7 +203,7 @@ export const expenseInput = (supplier: ContactId): ExpenseInput => ({
   tags: [],
 });
 
-export const expenseFields = (view: ExpenseView) => decodeView(view);
+export const expenseFields = (view: ExpenseView) => view;
 
 export const bodyText = (bytes: Stream.Stream<Uint8Array>) =>
   bytes.pipe(

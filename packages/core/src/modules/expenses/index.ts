@@ -17,13 +17,7 @@ export type {
   SupplierRecord,
   SupplierRef,
 } from "./model";
-export {
-  AttachmentRow,
-  decodeSummary,
-  decodeView,
-  ExpenseRow,
-  settlementOf,
-} from "./model";
+export { AttachmentRow, ExpenseRow, settlementOf } from "./model";
 export type { PaidState, Payable } from "./payables";
 export { ExpensePayables, ExpensePayablesLive } from "./payables";
 export type { ExpenseRange, ExpenseRecord } from "./records";

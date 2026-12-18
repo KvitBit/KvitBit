@@ -1400,6 +1400,27 @@ test("Biome enforces every GritQL rule and keeps its configured path boundaries"
         rules: ["noRestrictedImports"],
       },
       {
+        file: "apps/mobile/src/features/contacts/cross-feature-reentry-invalid.ts",
+        source: 'export { parseDocumentSummary } from "../../features/documents/codecs";',
+        rules: ["noRestrictedImports"],
+      },
+      {
+        file: "apps/mobile/src/features/contacts/sub/cross-feature-nested-invalid.ts",
+        source: 'export { parseDocumentSummary } from "../../documents/codecs";',
+        rules: ["noRestrictedImports"],
+      },
+      {
+        file: "apps/mobile/src/features/contacts/sub/same-feature-parent-valid.ts",
+        source:
+          'export { helper } from "../sibling";\nexport { pragueTodayIsoDate } from "../../shared/dates";\nexport { Text } from "../../../ui";',
+        rules: [],
+      },
+      {
+        file: "apps/mobile/src/features/contacts/sub/shell-nested-invalid.ts",
+        source: 'export { MoreScreen } from "../../../shell/more-screen";',
+        rules: ["noRestrictedImports"],
+      },
+      {
         file: "apps/mobile/src/features/contacts/shell-import-invalid.ts",
         source: 'export { MoreScreen } from "../../shell/more-screen";',
         rules: ["noRestrictedImports"],
