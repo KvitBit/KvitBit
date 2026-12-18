@@ -25,6 +25,8 @@ interface WorkspaceTarget {
 
 const WORKSPACES: readonly WorkspaceTarget[] = [
   { path: "packages/domain", testArgs: ["--pass-with-no-tests"] },
+  { path: "packages/config-contract", testArgs: ["--pass-with-no-tests"] },
+  { path: "packages/theme", testArgs: ["--pass-with-no-tests"] },
   { path: "packages/api-contract", testArgs: ["--pass-with-no-tests"] },
   { path: "packages/brand", testArgs: ["--pass-with-no-tests"] },
   { path: "packages/db", testArgs: ["--pass-with-no-tests"] },
@@ -34,6 +36,8 @@ const WORKSPACES: readonly WorkspaceTarget[] = [
   { path: "packages/core", testArgs: ["--pass-with-no-tests"] },
   { path: "packages/cli", testArgs: [] },
   { path: "apps/server", testArgs: ["--pass-with-no-tests"] },
+  { path: "apps/mail-forwarder", testArgs: ["--pass-with-no-tests"] },
+  { path: "apps/edge-worker", testArgs: ["--pass-with-no-tests"] },
   { path: "apps/web", testArgs: ["test"] },
   { path: "apps/mobile", testArgs: [] },
   {
