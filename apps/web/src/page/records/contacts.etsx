@@ -120,8 +120,6 @@ export type Route = typeof Route.Type;
 
 const tLocal = copy({
   cs: {
-    subtitle:
-      "Odběratelé a dodavatelé s automatickým načítáním z ARES a vlastními fakturačními pravidly.",
     colName: "Název",
     colRoles: "Role",
     colIds: "IČO / DIČ",
@@ -178,7 +176,6 @@ const tLocal = copy({
     advancedOverrides: "Pokročilé fakturační a e-mailové předvolby",
   },
   en: {
-    subtitle: "Customers and suppliers with ARES registry lookup and per-contact billing defaults.",
     colName: "Name",
     colRoles: "Roles",
     colIds: "IČO / VAT ID",
@@ -235,8 +232,6 @@ const tLocal = copy({
   pl: {
     pendingBlocksEdit:
       "Ten kontakt ma zmiany oczekujące na synchronizację. Edytuj go po ich wysłaniu.",
-    subtitle:
-      "Klienci i dostawcy z wyszukiwaniem w rejestrze ARES i własnymi ustawieniami fakturowania dla każdego kontaktu.",
     colName: "Nazwa",
     colRoles: "Role",
     colIds: "IČO / DIČ",
@@ -293,8 +288,6 @@ const tLocal = copy({
   sk: {
     pendingBlocksEdit:
       "Kontakt má zmeny čakajúce na synchronizáciu. Upravte ho až po ich odoslaní.",
-    subtitle:
-      "Odberatelia a dodávatelia s vyhľadávaním v registri ARES a vlastnými fakturačnými údajmi pre každý kontakt.",
     colName: "Názov",
     colRoles: "Roly",
     colIds: "IČO / IČ DPH",
@@ -351,8 +344,6 @@ const tLocal = copy({
   uk: {
     pendingBlocksEdit:
       "Цей контакт має зміни, що очікують на синхронізацію. Редагуйте його після їх надсилання.",
-    subtitle:
-      "Клієнти й постачальники з пошуком у реєстрі ARES і власними типовими налаштуваннями рахунків.",
     colName: "Назва",
     colRoles: "Ролі",
     colIds: "IČO / DIČ",
@@ -410,8 +401,6 @@ const tLocal = copy({
   vi: {
     pendingBlocksEdit:
       "Liên hệ này có thay đổi đang chờ đồng bộ. Hãy chỉnh sửa sau khi các thay đổi được gửi đi.",
-    subtitle:
-      "Khách hàng và nhà cung cấp, tra cứu từ sổ đăng ký ARES và mặc định lập hóa đơn riêng cho từng liên hệ.",
     colName: "Tên",
     colRoles: "Vai trò",
     colIds: "IČO / DIČ",
@@ -2504,7 +2493,6 @@ const viewContactList = (
     <Page>
       <PageHeader
         title={tr.t("contacts.list.title")}
-        subtitle={tLocal(ctx.locale, "subtitle")}
         actions={
           writable
             ? [

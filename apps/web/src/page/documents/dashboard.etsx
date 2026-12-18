@@ -72,7 +72,6 @@ export type Route = typeof Route.Type;
 
 const CopyTable: Copy<
   | "title"
-  | "subtitle"
   | "newInvoice"
   | "newProforma"
   | "newTemplate"
@@ -106,7 +105,6 @@ const CopyTable: Copy<
 > = {
   cs: {
     title: "Přehled",
-    subtitle: "Souhrn fakturace, peněžních toků a dokladů k vyřízení",
     newInvoice: "Nová faktura",
     newProforma: "Nová zálohová faktura",
     newTemplate: "Nová šablona",
@@ -140,7 +138,6 @@ const CopyTable: Copy<
   },
   en: {
     title: "Dashboard",
-    subtitle: "Summary of invoicing, cashflow, and items needing attention",
     newInvoice: "New invoice",
     newProforma: "New proforma",
     newTemplate: "New template",
@@ -174,7 +171,6 @@ const CopyTable: Copy<
   },
   pl: {
     title: "Pulpit",
-    subtitle: "Podsumowanie fakturowania, przepływów pieniężnych i spraw do załatwienia",
     newInvoice: "Nowa faktura",
     newProforma: "Nowa faktura proforma",
     newTemplate: "Nowy szablon",
@@ -208,7 +204,6 @@ const CopyTable: Copy<
   },
   sk: {
     title: "Prehľad",
-    subtitle: "Súhrn fakturácie, peňažných tokov a dokladov na vybavenie",
     newInvoice: "Nová faktúra",
     newProforma: "Nová zálohová faktúra",
     newTemplate: "Nová šablóna",
@@ -242,7 +237,6 @@ const CopyTable: Copy<
   },
   uk: {
     title: "Головна панель",
-    subtitle: "Огляд рахунків, грошового потоку та справ, що потребують уваги",
     newInvoice: "Новий рахунок",
     newProforma: "Нова проформа",
     newTemplate: "Новий шаблон",
@@ -276,7 +270,6 @@ const CopyTable: Copy<
   },
   vi: {
     title: "Bảng điều khiển",
-    subtitle: "Tổng quan về lập hóa đơn, dòng tiền và các mục cần xử lý",
     newInvoice: "Hóa đơn mới",
     newProforma: "Hóa đơn chiếu lệ mới",
     newTemplate: "Mẫu mới",
@@ -567,7 +560,6 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup =
       {[
         <PageHeader
           title={txt(locale, "title")}
-          subtitle={txt(locale, "subtitle")}
           actions={
             canCreateDraft
               ? [

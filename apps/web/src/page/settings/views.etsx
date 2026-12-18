@@ -113,7 +113,7 @@ const viewMoreHub = (ctx: PageContext): Markup => {
     <Page>
       <PageHeader
         title={sCopy(ctx.locale, "more.title")}
-        subtitle={ctx.workspace?.name ?? sCopy(ctx.locale, "more.subtitle")}
+        {...(ctx.workspace === null ? {} : { subtitle: ctx.workspace.name })}
       />
       <Card>
         <CardTitle title={sCopy(ctx.locale, "more.workspace")} />

@@ -9,7 +9,6 @@ import type { Locale } from "../../app/prefs";
 const TABLE = {
   cs: {
     "more.title": "Více",
-    "more.subtitle": "Další sekce prostoru a nastavení účtu",
     "more.workspace": "Pracovní prostor",
     "more.settings": "Nastavení prostoru",
     "more.account": "Účet a zabezpečení",
@@ -146,7 +145,6 @@ const TABLE = {
   },
   en: {
     "more.title": "More",
-    "more.subtitle": "Workspace sections and account settings",
     "more.workspace": "Workspace",
     "more.settings": "Workspace settings",
     "more.account": "Account & security",
@@ -286,7 +284,6 @@ const TABLE = {
     "pending.saveBlockedAttention":
       "Twoja wcześniejsza zmiana wymaga uwagi przed synchronizacją. Rozwiąż ją w panelu synchronizacji i zapisz ponownie.",
     "more.title": "Więcej",
-    "more.subtitle": "Sekcje przestrzeni roboczej i ustawienia konta",
     "more.workspace": "Przestrzeń robocza",
     "more.settings": "Ustawienia przestrzeni roboczej",
     "more.account": "Konto i bezpieczeństwo",
@@ -425,7 +422,6 @@ const TABLE = {
     "pending.saveBlockedAttention":
       "Vaša predchádzajúca zmena vyžaduje pozornosť, kým sa môže synchronizovať. Vyriešte ju v paneli synchronizácie a uložte znova.",
     "more.title": "Viac",
-    "more.subtitle": "Sekcie pracovného priestoru a nastavenia účtu",
     "more.workspace": "Pracovný priestor",
     "more.settings": "Nastavenia pracovného priestoru",
     "more.account": "Účet a zabezpečenie",
@@ -565,7 +561,6 @@ const TABLE = {
     "pending.saveBlockedAttention":
       "Ваша попередня зміна потребує уваги, перш ніж її можна буде синхронізувати. Розв’яжіть її на панелі синхронізації та збережіть ще раз.",
     "more.title": "Більше",
-    "more.subtitle": "Розділи робочого простору й налаштування облікового запису",
     "more.workspace": "Робочий простір",
     "more.settings": "Налаштування робочого простору",
     "more.account": "Обліковий запис і безпека",
@@ -704,7 +699,6 @@ const TABLE = {
     "pending.saveBlockedAttention":
       "Thay đổi trước đó của bạn cần được chú ý trước khi có thể đồng bộ. Hãy xử lý trong bảng đồng bộ rồi lưu lại.",
     "more.title": "Thêm",
-    "more.subtitle": "Các mục của không gian làm việc và cài đặt tài khoản",
     "more.workspace": "Không gian làm việc",
     "more.settings": "Cài đặt không gian làm việc",
     "more.account": "Tài khoản và bảo mật",
