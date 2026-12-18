@@ -236,6 +236,48 @@ kvitbit expenses delete <id> --if-match <revision>
 | `--idempotency-key <key>` | create | Retry key (8-128 letters, digits, - or _); a repeat with the same key does not create twice |
 | `--if-match <revision>` | update, delete | Revision the record must still be at (its `revision` field); the write fails if it changed |
 
+### kvitbit webhooks
+
+Manage workspace webhooks, signing secret rotation and deliveries.
+
+```text
+kvitbit webhooks list
+kvitbit webhooks create [--name <text>] [--url <https-url>] [--topics <topic,...>] [--input <json|@file>]
+kvitbit webhooks update <id> [--name <text>] [--url <https-url>] [--topics <topic,...>] [--enabled true|false] [--input <json|@file>]
+kvitbit webhooks delete <id>
+kvitbit webhooks test <id>
+kvitbit webhooks rotate-secret <id> [--grace-seconds <seconds>]
+kvitbit webhooks expire-previous <id>
+kvitbit webhooks deliveries <id> [--cursor <cursor>] [--limit <n>]
+kvitbit webhooks redeliver <id> <delivery-id>
+```
+
+| Command | Does |
+| --- | --- |
+| `kvitbit webhooks list` | List workspace webhooks. |
+| `kvitbit webhooks create` | Create a workspace webhook. |
+| `kvitbit webhooks update` | Update a workspace webhook. |
+| `kvitbit webhooks delete` | Delete a workspace webhook. |
+| `kvitbit webhooks test` | Send a signed test event to a workspace webhook. |
+| `kvitbit webhooks rotate-secret` | Rotate a workspace webhook signing secret with an optional grace window. |
+| `kvitbit webhooks expire-previous` | Immediately expire a workspace webhook's previous signing secret. |
+| `kvitbit webhooks deliveries` | List workspace webhook deliveries (last 30 days). |
+| `kvitbit webhooks redeliver` | Redeliver a recorded workspace webhook delivery. |
+
+| Option | Used by | Meaning |
+| --- | --- | --- |
+| `--name <text>` | create, update | Webhook name |
+| `--url <https-url>` | create, update | HTTPS destination URL |
+| `--topics <topic,...>` | create | Comma-separated alert topics to subscribe to |
+| `--input <json\|@file>` | create, update | Request body as JSON, or @path to read it from a file |
+| `<id>` | update, delete, test, rotate-secret, expire-previous, deliveries, redeliver | Webhook id |
+| `--topics <topic,...>` | update | Comma-separated alert topics |
+| `--enabled true\|false` | update | Enable or disable deliveries |
+| `--grace-seconds <seconds>` | rotate-secret | Grace period in seconds for the previous secret (0 to 604800, default 86400) |
+| `--cursor <cursor>` | deliveries | Continue from the cursor printed by the previous page |
+| `--limit <n>` | deliveries | Results per page, 1 to 100 |
+| `<delivery-id>` | redeliver | Delivery id |
+
 ## Writes
 
 ### Request bodies

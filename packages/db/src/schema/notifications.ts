@@ -225,8 +225,9 @@ export const notificationSettings = pgTable(
 );
 
 /**
- * Signed outbound Workspace webhooks (ADR-0011). `secret_ciphertext` is AES-256-GCM under
- * KVITBIT_WEBHOOK_SECRET_ENCRYPTION_KEY; the raw secret is shown once. Not in EXPORT_TABLES.
+ * Signed outbound Workspace webhooks (ADR-0011, ADR-0016). `secret_ciphertext` and optional
+ * grace-window `previous_secret_ciphertext` are AES-256-GCM under
+ * KVITBIT_WEBHOOK_SECRET_ENCRYPTION_KEY; raw secrets are shown once. Not in EXPORT_TABLES.
  */
 export const workspaceWebhooks = pgTable(
   "workspace_webhooks",
@@ -236,6 +237,8 @@ export const workspaceWebhooks = pgTable(
     name: text("name").notNull(),
     url: text("url").notNull(),
     secretCiphertext: text("secret_ciphertext").notNull(),
+    previousSecretCiphertext: text("previous_secret_ciphertext"),
+    previousSecretExpiresAt: instant("previous_secret_expires_at"),
     topics: text("topics").array().notNull(),
     enabled: boolean("enabled").notNull().default(true),
     lastDeliveredAt: instant("last_delivered_at"),
@@ -247,6 +250,94 @@ export const workspaceWebhooks = pgTable(
     unique("workspace_webhooks_workspace_id_id_unique").on(t.workspaceId, t.id),
     index("workspace_webhooks_workspace_idx").on(t.workspaceId),
     check("workspace_webhooks_https", sql`${t.url} like 'https://%'`),
+    check(
+      "workspace_webhooks_previous_secret_pair",
+      sql`(${t.previousSecretCiphertext} is null) = (${t.previousSecretExpiresAt} is null)`,
+    ),
+  ],
+);
+
+/**
+ * 30-day delivery attempt log for Workspace webhooks (ADR-0016). Purged by housekeeping;
+ * excluded from EXPORT_TABLES. Stores `payload_json` so owners/admins can trigger manual redeliver.
+ */
+export const workspaceWebhookDeliveries = pgTable(
+  "workspace_webhook_deliveries",
+  {
+    id: id(),
+    workspaceId: workspaceIdColumn().references(() => workspaces.id, { onDelete: "cascade" }),
+    webhookId: uuid("webhook_id").notNull(),
+    alertEventId: uuid("alert_event_id"),
+    eventId: text("event_id").notNull(),
+    topic: text("topic").notNull(),
+    status: text("status").notNull(),
+    httpStatus: integer("http_status"),
+    attempt: integer("attempt").notNull().default(1),
+    durationMs: integer("duration_ms"),
+    payloadJson: jsonb("payload_json").notNull(),
+    error: text("error"),
+    redeliveredFromId: uuid("redelivered_from_id"),
+    deliveredAt: instant("delivered_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique("workspace_webhook_deliveries_workspace_id_id_unique").on(t.workspaceId, t.id),
+    foreignKey({
+      name: "workspace_webhook_deliveries_webhook_fk",
+      columns: [t.workspaceId, t.webhookId],
+      foreignColumns: [workspaceWebhooks.workspaceId, workspaceWebhooks.id],
+    }).onDelete("cascade"),
+    index("workspace_webhook_deliveries_webhook_created_idx").on(
+      t.workspaceId,
+      t.webhookId,
+      t.createdAt,
+    ),
+    index("workspace_webhook_deliveries_created_idx").on(t.createdAt),
+    check(
+      "workspace_webhook_deliveries_status",
+      sql`${t.status} in ('delivered', 'failed', 'rejected')`,
+    ),
+    check("workspace_webhook_deliveries_attempt_positive", sql`${t.attempt} >= 1`),
+    check(
+      "workspace_webhook_deliveries_duration_nonnegative",
+      sql`${t.durationMs} is null or ${t.durationMs} >= 0`,
+    ),
+  ],
+);
+
+/**
+ * Account-wide Personal Webhooks (ADR-0016). Hard-purged on account deletion via FK cascade;
+ * global/account-scoped like `push_devices`, excluded from EXPORT_TABLES. Deliveries flow through
+ * `notification_deliveries` (`channel = 'webhook'`) for quiet-hours deferral and J3 re-checks.
+ */
+export const personalWebhooks = pgTable(
+  "personal_webhooks",
+  {
+    id: id(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    url: text("url").notNull(),
+    secretCiphertext: text("secret_ciphertext").notNull(),
+    previousSecretCiphertext: text("previous_secret_ciphertext"),
+    previousSecretExpiresAt: instant("previous_secret_expires_at"),
+    /** NULL matches all Workspaces the user is a live Member of; non-null restricts to those IDs. */
+    workspaceFilterIds: uuid("workspace_filter_ids").array(),
+    topics: text("topics").array().notNull(),
+    enabled: boolean("enabled").notNull().default(true),
+    lastDeliveredAt: instant("last_delivered_at"),
+    lastError: text("last_error"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index("personal_webhooks_user_idx").on(t.userId),
+    check("personal_webhooks_https", sql`${t.url} like 'https://%'`),
+    check(
+      "personal_webhooks_previous_secret_pair",
+      sql`(${t.previousSecretCiphertext} is null) = (${t.previousSecretExpiresAt} is null)`,
+    ),
   ],
 );
 

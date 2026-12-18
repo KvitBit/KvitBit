@@ -262,6 +262,7 @@ export const DocumentsTestLayer = Layer.mergeAll(
       DocumentFakesLive,
       DocumentSenderStub,
       DocumentActivityNone,
+      AlertsTestLayer,
     ),
   ),
 );

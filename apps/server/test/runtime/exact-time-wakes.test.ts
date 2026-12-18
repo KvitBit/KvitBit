@@ -30,6 +30,7 @@ import {
   addressBookProbeLayer,
   DigestWakeWorkflow,
   DisabledPushPortsForTests,
+  DisabledWebhookPortsForTests,
   digestWakeLayer,
   NotificationReleaseWorkflow,
   notificationReleaseLayer,
@@ -51,6 +52,7 @@ const testLayer = () =>
   Layer.mergeAll(addressBookProbeLayer, notificationReleaseLayer, digestWakeLayer).pipe(
     Layer.provideMerge(engine),
     Layer.provideMerge(DisabledPushPortsForTests),
+    Layer.provideMerge(DisabledWebhookPortsForTests),
     Layer.provideMerge(SqlTestCore({ users: [alice], wakes })),
     Layer.provideMerge(TestClock.layer()),
   );

@@ -82,19 +82,19 @@ Rules:
 
 ### 2.2 Scope vocabulary
 
-Core defines `Scope = \`${ScopeArea}:${"read" | "write"}\`` over ten areas: `workspace`, `members`, `contacts`, `catalog`, `documents`, `payments`, `expenses`, `templates`, `reports`, `share`. The edge never invents finer scopes; it only chooses which of these a credential carries.
+Core defines `Scope = \`${ScopeArea}:${"read" | "write"}\`` over twelve areas: `workspace`, `members`, `contacts`, `catalog`, `documents`, `payments`, `expenses`, `templates`, `reports`, `share`, `notifications`, `webhooks`. The edge never invents finer scopes; it only chooses which of these a credential carries.
 
 | Access mode (UI and consent wording) | Core scopes |
 |---|---|
-| `read` preset ("Read only") | all ten `<area>:read` |
-| `read_write` preset ("Read and write") | all ten `<area>:read` and `<area>:write` |
+| `read` preset ("Read only") | all twelve `<area>:read` |
+| `read_write` preset ("Read and write") | all twelve `<area>:read` and `<area>:write` |
 | `custom` (granular scopes) | explicit non-empty subset of `${ScopeArea}:${"read" | "write"}` (selecting `<area>:write` implies `<area>:read`) |
 
-Both API Keys (flow 10.7) and MCP grants (flow 10.8, 10.9) support quick presets (`read`, `read_write`) and granular per-area `read`/`write` selection across all ten `ScopeArea`s in v1, stored as the expanded `Scope[]` list. The wire types, shared by the `apiKeys`, `connectedApps` and `oauthConsent` groups:
+Both API Keys (flow 10.7) and MCP grants (flow 10.8, 10.9) support quick presets (`read`, `read_write`) and granular per-area `read`/`write` selection across all twelve `ScopeArea`s in v1, stored as the expanded `Scope[]` list. The wire types, shared by the `apiKeys`, `connectedApps` and `oauthConsent` groups:
 
 ```ts
 // packages/api-contract/src/edge.ts (ScopeArea and Scope re-exported from @kvitbit/core/contract)
-export const ScopeArea = Schema.Literals(["workspace", "members", "contacts", "catalog", "documents", "payments", "expenses", "templates", "reports", "share"])
+export const ScopeArea = Schema.Literals(["workspace", "members", "contacts", "catalog", "documents", "payments", "expenses", "templates", "reports", "share", "notifications", "webhooks"])
 export const ScopeLevel = Schema.Literals(["read", "write"])
 export const Scope = Schema.TemplateLiteral([ScopeArea, ":", ScopeLevel])   // e.g. "documents:write"
 export const AccessMode = Schema.Literals(["read", "read_write", "custom"])
@@ -490,7 +490,7 @@ Downloads:
 
 ### 3.5 Groups
 
-29 groups, 153 endpoints. In the tables, `{ws}` is `/api/v1/workspaces/{workspaceId}`, "If-Match" marks a required `If-Match` (412 and 428 apply), "Idem" marks an accepted `Idempotency-Key`, and "G<n>" marks an endpoint that waits on a core gap from section 9. Every Workspace group runs `Authentication` then `WorkspaceMember`, so its endpoints can also fail with `Unauthorized`, `OriginRejected`, `RateLimited`, `NotFound{Workspace}` and `Forbidden`; the tables list only the errors beyond those.
+30 groups, 166 endpoints. In the tables, `{ws}` is `/api/v1/workspaces/{workspaceId}`, "If-Match" marks a required `If-Match` (412 and 428 apply), "Idem" marks an accepted `Idempotency-Key`, and "G<n>" marks an endpoint that waits on a core gap from section 9. Every Workspace group runs `Authentication` then `WorkspaceMember`, so its endpoints can also fail with `Unauthorized`, `OriginRejected`, `RateLimited`, `NotFound{Workspace}` and `Forbidden`; the tables list only the errors beyond those.
 
 #### 3.5.1 Public groups (no credential)
 
@@ -598,18 +598,36 @@ The `notifications` group (ADR-0009 phase 1) runs `Authentication`, `EdgeGuard` 
 | `notifications` | `revokePushDevice` | `DELETE /api/v1/account/push-devices/{id}` | `PushDevices.revoke` | | 204 | `NotFound` (not own or already revoked) |
 | `notifications` | `testPushDevice` | `POST /api/v1/account/push-devices/{id}/test` | `PushDevices.sendTest` | | `{ sent }` (`false` when push is off or the provider refused; a dead token revokes the device) | `NotFound` |
 | `notifications` | `vapidPublicKey` | `GET /api/v1/push/vapid-public-key` | `PushSender` | | `{ enabled, publicKey, transports: { fcm, webPush } }` | |
+| `notifications` | `listPersonalWebhooks` | `GET /api/v1/notifications/webhooks` | `PersonalWebhooks.list` | | `{ webhooks }` | |
+| `notifications` | `createPersonalWebhook` | `POST /api/v1/notifications/webhooks` | `PersonalWebhooks.create` | | `{ webhook, secret }` (secret shown once) | `Invalid` |
+| `notifications` | `updatePersonalWebhook` | `PATCH /api/v1/notifications/webhooks/{webhookId}` | `PersonalWebhooks.update` | | `PersonalWebhookView` | `Invalid`, `NotFound` |
+| `notifications` | `deletePersonalWebhook` | `DELETE /api/v1/notifications/webhooks/{webhookId}` | `PersonalWebhooks.remove` | | 204 | `NotFound` |
+| `notifications` | `testPersonalWebhook` | `POST /api/v1/notifications/webhooks/{webhookId}/test` | `PersonalWebhooks.test` | | `{ delivered, status, error }` | `NotFound` |
+| `notifications` | `rotatePersonalWebhookSecret` | `POST /api/v1/notifications/webhooks/{webhookId}/rotate-secret` | `PersonalWebhooks.rotateSecret` | | `{ webhook, secret }` (secret shown once) | `Invalid`, `NotFound` |
+| `notifications` | `expirePersonalWebhookPreviousSecret` | `POST /api/v1/notifications/webhooks/{webhookId}/expire-previous-secret` | `PersonalWebhooks.expirePreviousSecret` | | `PersonalWebhookView` | `NotFound` |
+| `notifications` | `listPersonalWebhookDeliveries` | `GET /api/v1/notifications/webhooks/{webhookId}/deliveries` | `PersonalWebhooks.listDeliveries` | | `WebhookDeliveriesPage` | `Invalid`, `NotFound` |
+| `notifications` | `redeliverPersonalWebhookDelivery` | `POST /api/v1/notifications/webhooks/{webhookId}/deliveries/{deliveryId}/redeliver` | `PersonalWebhooks.redeliver` | | `WebhookRedeliverResponse` | `NotFound` |
 
-The `workspaceNotifications` group (ADR-0011) runs `Authentication`, `EdgeGuard`, `SessionOnly` and `WorkspaceMember`. Notification overrides are the caller's own and write no AuditEntry. Webhook endpoints need owner or admin (`Forbidden` otherwise) and write an AuditEntry; the signing secret appears only in the `createWebhook` response.
+The `workspaceNotifications` group (ADR-0011) runs `Authentication`, `EdgeGuard`, `SessionOnly` and `WorkspaceMember`. Notification overrides are the caller's own and write no AuditEntry.
 
 | Group | Endpoint | Method and path | Backed by | Headers | Success | Errors |
 |---|---|---|---|---|---|---|
 | `workspaceNotifications` | `getPreferences` | `GET {ws}/notification-preferences` | `WorkspaceAlertPreferences.get` | | `WorkspaceNotificationPreferences` (`inherited` marks rows with no override) | |
 | `workspaceNotifications` | `updatePreferences` | `PATCH {ws}/notification-preferences` | `WorkspaceAlertPreferences.set` | | `WorkspaceNotificationPreferences` (`inherit: true` drops an override) | `Invalid` (mandatory in-app topics) |
-| `workspaceNotifications` | `listWebhooks` | `GET {ws}/webhooks` | `Webhooks.list` | | `{ webhooks }` | |
-| `workspaceNotifications` | `createWebhook` | `POST {ws}/webhooks` | `Webhooks.create` | | `{ webhook, secret }` (secret shown once) | `Invalid` (not HTTPS, private address) |
-| `workspaceNotifications` | `updateWebhook` | `PATCH {ws}/webhooks/{webhookId}` | `Webhooks.update` | | `WebhookView` | `Invalid`, `NotFound` |
-| `workspaceNotifications` | `deleteWebhook` | `DELETE {ws}/webhooks/{webhookId}` | `Webhooks.remove` | | 204 | `NotFound` |
-| `workspaceNotifications` | `testWebhook` | `POST {ws}/webhooks/{webhookId}/test` | `Webhooks.test` | | `{ delivered, status, error }` | `NotFound` |
+
+The `workspaceWebhooks` group (ADR-0011, ADR-0016) runs `Authentication`, `EdgeGuard` and `WorkspaceMember` (accepting sessions, API keys, and MCP grants). Read endpoints need owner or admin (`webhook.read`, `webhooks:read`); mutating and secret endpoints need owner or admin (`webhook.manage`, `webhooks:write`) and write an AuditEntry. Signing secrets appear only in `createWebhook` and `rotateWebhookSecret` responses.
+
+| Group | Endpoint | Method and path | Backed by | Headers | Success | Errors |
+|---|---|---|---|---|---|---|
+| `workspaceWebhooks` | `listWebhooks` | `GET {ws}/webhooks` | `Webhooks.list` | | `{ webhooks }` | |
+| `workspaceWebhooks` | `createWebhook` | `POST {ws}/webhooks` | `Webhooks.create` | | `{ webhook, secret }` (secret shown once) | `Invalid` (not HTTPS, private address) |
+| `workspaceWebhooks` | `updateWebhook` | `PATCH {ws}/webhooks/{webhookId}` | `Webhooks.update` | | `WebhookView` | `Invalid`, `NotFound` |
+| `workspaceWebhooks` | `deleteWebhook` | `DELETE {ws}/webhooks/{webhookId}` | `Webhooks.remove` | | 204 | `NotFound` |
+| `workspaceWebhooks` | `testWebhook` | `POST {ws}/webhooks/{webhookId}/test` | `Webhooks.test` | | `{ delivered, status, error }` | `NotFound` |
+| `workspaceWebhooks` | `rotateWebhookSecret` | `POST {ws}/webhooks/{webhookId}/rotate-secret` | `Webhooks.rotateSecret` | | `{ webhook, secret }` (secret shown once) | `Invalid`, `NotFound` |
+| `workspaceWebhooks` | `expireWebhookPreviousSecret` | `POST {ws}/webhooks/{webhookId}/expire-previous-secret` | `Webhooks.expirePreviousSecret` | | `WebhookView` | `NotFound` |
+| `workspaceWebhooks` | `listWebhookDeliveries` | `GET {ws}/webhooks/{webhookId}/deliveries` | `Webhooks.listDeliveries` | | `WebhookDeliveriesPage` | `Invalid`, `NotFound` |
+| `workspaceWebhooks` | `redeliverWebhookDelivery` | `POST {ws}/webhooks/{webhookId}/deliveries/{deliveryId}/redeliver` | `Webhooks.redeliver` | | `WebhookRedeliverResponse` | `NotFound` |
 
 `systemNotices` returns `{ notices: [] }` when the read fails, so a database fault never blocks the shell. Operators manage rows with `bun run notice add|list|expire`; web refetches on its 60-second tick and window focus, mobile on app foreground and after a failed load.
 
@@ -1501,6 +1519,9 @@ Mode "1" is single-call. Mode "2" requires preview and confirmation. The table b
 | `send_reminder` | 7.4 | `Documents.send` with `purpose: "reminder"` (G11) | `document.send` (`documents:write`) | 2 | O |
 | `create_final_invoice` | 3.8 | `Documents.issueFinalInvoice` | `document.finalInvoice` (`documents:write`) | 2 | D |
 | `create_credit_note` | 3.9 | `Documents.correct` | `document.correct` (`documents:write`) | 2 | D |
+| `list_notifications` | ADR-0016 | `Inbox.list` (grant Workspace only) | `notification.read` (`notifications:read`) | 1 | RO |
+| `mark_notification_read` | ADR-0016 | `Inbox.markRead` (grant Workspace only) | `notification.write` (`notifications:write`) | 1 | I |
+| `mark_all_notifications_read` | ADR-0016 | `Inbox.markAllRead` (grant Workspace only) | `notification.write` (`notifications:write`) | 1 | I |
 
 Not exposed in v1 (flow 10.10): unlock, discard draft, cancel, edits to issued documents (`update_draft` refuses them with `Conflict{illegal_transition}`), settings, team, API Keys, Recurring Schedule changes, share link create or revoke, Expense file upload.
 

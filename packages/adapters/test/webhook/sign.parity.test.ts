@@ -19,7 +19,11 @@ import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-import { generateWebhookSecret, signedHeaders } from "../../src/webhook/sign";
+import {
+  generateWebhookSecret,
+  signedHeaders,
+  verifyWebhookSignature,
+} from "../../src/webhook/sign";
 
 const codeBlocks = (blocks: ReadonlyArray<DocBlock>): ReadonlyArray<string> =>
   Arr.flatMap(blocks, (block) => {
@@ -52,33 +56,100 @@ const nowSeconds = Clock.currentTimeMillis.pipe(
 );
 const body = '{"eventId":"e1","topic":"webhook.test","name":"Šárka €"}';
 
-const sign = (secret: string, timestamp: string) =>
-  Effect.runPromise(signedHeaders({ message: { secret, body, eventId: "e1" }, timestamp }));
+const sign = (secret: string, timestamp: string, previousSecret?: string) =>
+  Effect.runPromise(
+    signedHeaders({ message: { secret, previousSecret, body, eventId: "e1" }, timestamp }),
+  );
 
 describe("webhook signing parity", () => {
-  test("the signature is the documented HMAC-SHA256 over `<timestamp>.<body>`", async () => {
+  test("single-signature header is byte-identical HMAC-SHA256 over `<timestamp>.<body>`", async () => {
     const headers = await sign("s3cret", "42");
     const expected = new Bun.CryptoHasher("sha256", "s3cret")
       .update(webhookSignedMessage({ timestamp: "42", body }))
       .digest("hex");
     expect(headers[WEBHOOK_HEADERS.signature]).toBe(`${WEBHOOK_SIGNATURE_PREFIX}${expected}`);
+    expect(headers[WEBHOOK_HEADERS.signature]).not.toContain(",");
     expect(headers[WEBHOOK_HEADERS.timestamp]).toBe("42");
     expect(headers[WEBHOOK_HEADERS.eventId]).toBe("e1");
     expect(headers["user-agent"]).toBe(WEBHOOK_USER_AGENT);
   });
 
-  test("the guide's sample verifies a real signature and rejects tampering", async () => {
+  test("dual-signature header emits comma-separated `sha256=<current>, sha256=<previous>`", async () => {
+    const headers = await sign("new-secret", "42", "old-secret");
+    const current = new Bun.CryptoHasher("sha256", "new-secret")
+      .update(webhookSignedMessage({ timestamp: "42", body }))
+      .digest("hex");
+    const previous = new Bun.CryptoHasher("sha256", "old-secret")
+      .update(webhookSignedMessage({ timestamp: "42", body }))
+      .digest("hex");
+    expect(headers[WEBHOOK_HEADERS.signature]).toBe(
+      `${WEBHOOK_SIGNATURE_PREFIX}${current}, ${WEBHOOK_SIGNATURE_PREFIX}${previous}`,
+    );
+  });
+
+  test("guide sample and adapter verifier match on single, dual, replay, and malformed cases", async () => {
     expect(Option.isSome(sample)).toBe(true);
-    const { verifyKvitbitWebhook: verify } = await sample.pipe(
+    const { verifyKvitbitWebhook: verifySample } = await sample.pipe(
       Option.getOrElse(() => ""),
       loadSample,
     );
-    const secret = await Effect.runPromise(generateWebhookSecret);
-    const headers = await sign(secret, nowSeconds);
-    expect(verify(body, headers, secret)).toBe(true);
-    expect(verify(`${body} `, headers, secret)).toBe(false);
-    expect(verify(body, headers, `${secret}x`)).toBe(false);
-    const stale = await sign(secret, String(Number(nowSeconds) - 600));
-    expect(verify(body, stale, secret)).toBe(false);
+    const verifyBoth = async (
+      rawBody: string,
+      headers: Record<string, string>,
+      secret: string,
+    ): Promise<boolean> => {
+      const fromSample = verifySample(rawBody, headers, secret);
+      const fromAdapter = await Effect.runPromise(
+        verifyWebhookSignature({ rawBody, headers, secret }),
+      );
+      expect(fromSample).toBe(fromAdapter);
+      return fromSample;
+    };
+
+    const currentSecret = await Effect.runPromise(generateWebhookSecret);
+    const previousSecret = await Effect.runPromise(generateWebhookSecret);
+    const otherSecret = await Effect.runPromise(generateWebhookSecret);
+
+    // Single signature
+    const single = await sign(currentSecret, nowSeconds);
+    expect(await verifyBoth(body, single, currentSecret)).toBe(true);
+    expect(await verifyBoth(`${body} `, single, currentSecret)).toBe(false);
+    expect(await verifyBoth(body, single, `${currentSecret}x`)).toBe(false);
+
+    // Dual signature (matches either current or previous, rejects unrelated)
+    const dual = await sign(currentSecret, nowSeconds, previousSecret);
+    expect(await verifyBoth(body, dual, currentSecret)).toBe(true);
+    expect(await verifyBoth(body, dual, previousSecret)).toBe(true);
+    expect(await verifyBoth(body, dual, otherSecret)).toBe(false);
+    expect(await verifyBoth(`${body} `, dual, currentSecret)).toBe(false);
+    expect(await verifyBoth(`${body} `, dual, previousSecret)).toBe(false);
+
+    // Replay tolerance (±300 s)
+    const pastStale = await sign(currentSecret, String(Number(nowSeconds) - 301));
+    expect(await verifyBoth(body, pastStale, currentSecret)).toBe(false);
+    const futureStale = await sign(currentSecret, String(Number(nowSeconds) + 305));
+    expect(await verifyBoth(body, futureStale, currentSecret)).toBe(false);
+    const withinWindow = await sign(currentSecret, String(Number(nowSeconds) - 295));
+    expect(await verifyBoth(body, withinWindow, currentSecret)).toBe(true);
+
+    // Strict integer timestamp validation
+    for (const badTs of [`${nowSeconds}.5`, ` ${nowSeconds} `, "", "abc", "-1"]) {
+      const forged = await sign(currentSecret, badTs);
+      expect(await verifyBoth(body, forged, currentSecret)).toBe(false);
+    }
+
+    // Candidate cap (max 8 signatures)
+    const validSig = single[WEBHOOK_HEADERS.signature];
+    const zeroDigest = `${WEBHOOK_SIGNATURE_PREFIX}${Str.repeat(64)("0")}`;
+    const eightSigs = {
+      ...single,
+      [WEBHOOK_HEADERS.signature]: Arr.join([...Arr.makeBy(7, () => zeroDigest), validSig], ", "),
+    };
+    expect(await verifyBoth(body, eightSigs, currentSecret)).toBe(true);
+    const nineSigs = {
+      ...single,
+      [WEBHOOK_HEADERS.signature]: Arr.join([...Arr.makeBy(8, () => zeroDigest), validSig], ", "),
+    };
+    expect(await verifyBoth(body, nineSigs, currentSecret)).toBe(false);
   });
 });

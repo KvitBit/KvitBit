@@ -15,15 +15,19 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { API_PREFIX } from "../../api";
-import { WorkspaceNotificationsGroup } from "../../groups/notifications";
+import { NotificationsGroup, WorkspaceWebhooksGroup } from "../../groups/notifications";
 import {
   WEBHOOK_CONTENT_TYPE,
   WEBHOOK_HEADERS,
   WEBHOOK_RETRY,
+  WEBHOOK_ROTATE_GRACE_DEFAULT_SECONDS,
+  WEBHOOK_ROTATE_GRACE_MAX_SECONDS,
   WEBHOOK_SECRET_BYTES,
   WEBHOOK_SIGNATURE_ALGORITHM,
+  WEBHOOK_SIGNATURE_MAX_CANDIDATES,
   WEBHOOK_SIGNATURE_PREFIX,
   WEBHOOK_TIMEOUT_SECONDS,
+  WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS,
   WEBHOOK_USER_AGENT,
   WEBHOOKS_SCHEMA_PATH,
   webhookRetryDelays,
@@ -249,11 +253,26 @@ const retrySummary = () => {
 
 // Management endpoints -------------------------------------------------------------------------
 
-/** The session-only webhook endpoints, read from the HttpApi group. */
+/** Workspace webhook endpoints, read from `WorkspaceWebhooksGroup`. */
 const webhookEndpoints = (): ReadonlyArray<readonly [string, string, string]> =>
   Arr.map(
-    Arr.filter(Rec.values(WorkspaceNotificationsGroup.endpoints), (endpoint) =>
-      Str.includes("/webhooks")(endpoint.path),
+    Rec.values(WorkspaceWebhooksGroup.endpoints),
+    (endpoint) =>
+      [
+        endpoint.method,
+        c(`${API_PREFIX}${endpoint.path}`),
+        endpoint.annotations.pipe(
+          Context.getOption(OpenApi.Summary),
+          Option.getOrElse(() => ""),
+        ),
+      ] as const,
+  );
+
+/** Account-wide personal webhook endpoints (session-only), read from `NotificationsGroup`. */
+const personalWebhookEndpoints = (): ReadonlyArray<readonly [string, string, string]> =>
+  Arr.map(
+    Arr.filter(Rec.values(NotificationsGroup.endpoints), (endpoint) =>
+      Str.includes("/notifications/webhooks")(endpoint.path),
     ),
     (endpoint) =>
       [
@@ -288,23 +307,41 @@ const exampleEvent: WebhookEvent = {
   createdAt: "2026-12-08T09:30:00.000Z",
 };
 
-/** Node 18+ sample; the parity test runs it against the real signer. */
+/** Node 18+ dual-signature verifier sample; the parity test runs it against the real signer. */
 const VERIFY_SAMPLE = `import { createHmac, timingSafeEqual } from "node:crypto";
 
-const TOLERANCE_SECONDS = 300;
+const TOLERANCE_SECONDS = ${WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS};
+const MAX_SIGNATURES = ${WEBHOOK_SIGNATURE_MAX_CANDIDATES};
 
 // rawBody: the request body exactly as received, as a string. Parse JSON only after this passes.
 export function verifyKvitbitWebhook(rawBody, headers, secret) {
   const timestamp = headers["${WEBHOOK_HEADERS.timestamp}"];
-  const signature = headers["${WEBHOOK_HEADERS.signature}"];
-  if (typeof timestamp !== "string" || typeof signature !== "string") return false;
+  const signatureHeader = headers["${WEBHOOK_HEADERS.signature}"];
+  if (typeof timestamp !== "string" || !/^\\d+$/.test(timestamp)) return false;
+  if (typeof signatureHeader !== "string" || signatureHeader.length === 0) return false;
+
   const age = Math.abs(Date.now() / 1000 - Number(timestamp));
   if (!(age <= TOLERANCE_SECONDS)) return false;
-  const expected =
-    "${WEBHOOK_SIGNATURE_PREFIX}" + createHmac("sha256", secret).update(\`\${timestamp}.\${rawBody}\`).digest("hex");
-  const a = Buffer.from(signature);
-  const b = Buffer.from(expected);
-  return a.length === b.length && timingSafeEqual(a, b);
+
+  const candidates = signatureHeader
+    .split(",")
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0);
+  if (candidates.length === 0 || candidates.length > MAX_SIGNATURES) return false;
+
+  const expected = Buffer.from(
+    "${WEBHOOK_SIGNATURE_PREFIX}" + createHmac("sha256", secret).update(\`\${timestamp}.\${rawBody}\`).digest("hex"),
+    "utf8",
+  );
+
+  let matched = false;
+  for (const candidate of candidates) {
+    const actual = Buffer.from(candidate, "utf8");
+    if (actual.length === expected.length && timingSafeEqual(actual, expected)) {
+      matched = true;
+    }
+  }
+  return matched;
 }`;
 
 const EXPRESS_SAMPLE = `import express from "express";
@@ -338,7 +375,7 @@ const headerRows = [
   ],
   [
     c(WEBHOOK_HEADERS.signature),
-    `${c(`${WEBHOOK_SIGNATURE_PREFIX}<hex>`)}: the lowercase hex ${WEBHOOK_SIGNATURE_ALGORITHM} of the signed message.`,
+    `${c(`${WEBHOOK_SIGNATURE_PREFIX}<hex>`)} (or ${c(`${WEBHOOK_SIGNATURE_PREFIX}<current>, ${WEBHOOK_SIGNATURE_PREFIX}<previous>`)} during a secret rotation grace window): lowercase hex ${WEBHOOK_SIGNATURE_ALGORITHM} of the signed message.`,
   ],
 ];
 
@@ -364,15 +401,37 @@ export const webhooksDoc: DocPage = {
         "Send a test event and check that your endpoint answers with a 2xx status.",
       ]),
       p(
-        "The same operations are REST endpoints. They accept only a signed-in session: an API key or OAuth token cannot manage webhooks.",
+        `The same operations are available over REST, the CLI (${c("kvitbit webhooks ...")}), and Remote MCP. Workspace webhooks require an owner or admin role and the ${c("webhooks:read")} (list and delivery log) or ${c("webhooks:write")} (create, update, delete, test, rotate, expire, redeliver) scope when called with an API key or MCP OAuth token.`,
       ),
       table(["Method", "Path", "Operation"], webhookEndpoints()),
       p(
-        `Creating a webhook takes ${c("name")}, ${c("url")} and a non-empty ${c("topics")} list, and returns the webhook with its ${c("secret")}. Each webhook reports ${c("lastDeliveredAt")} and ${c("lastError")} for its latest attempt. The test endpoint sends a signed ${c(WEBHOOK_TEST_TOPIC)} event once, without retries, and returns ${c('{"delivered": ..., "status": ..., "error": ...}')}; ${c('"error": "disabled"')} means the server sends no webhooks.`,
+        `Creating a webhook takes ${c("name")}, ${c("url")} and a non-empty ${c("topics")} list, and returns the webhook with its ${c("secret")}. Each webhook reports ${c("previousSecretExpiresAt")}, ${c("lastDeliveredAt")} and ${c("lastError")}. The test endpoint sends a signed ${c(WEBHOOK_TEST_TOPIC)} event once, without retries, and returns ${c('{"delivered": ..., "status": ..., "error": ...}')}; ${c('"error": "disabled"')} means the server sends no webhooks.`,
       ),
       note(
         `Self-hosted servers send webhooks only with ${c("KVITBIT_WEBHOOK_MODE=http")}; the default, ${c("disabled")}, sends nothing. Signing secrets are stored encrypted under ${c("KVITBIT_WEBHOOK_SECRET_ENCRYPTION_KEY")} (32 bytes, base64), which production requires in ${c("http")} mode.`,
       ),
+    ]),
+    section("Rotate signing secrets", [
+      p(
+        `Call ${c("POST .../rotate-secret")} to generate a fresh signing secret without downtime. By default the previous secret stays active for a grace window of ${formatSeconds(WEBHOOK_ROTATE_GRACE_DEFAULT_SECONDS)} (${WEBHOOK_ROTATE_GRACE_DEFAULT_SECONDS} seconds, up to ${formatSeconds(WEBHOOK_ROTATE_GRACE_MAX_SECONDS)} / ${WEBHOOK_ROTATE_GRACE_MAX_SECONDS} seconds). Pass ${c('{"gracePeriodSeconds": 0}')} to cut over immediately—for example on suspected compromise or when your receiver checks only a single signature.`,
+      ),
+      p(
+        `While ${c("previousSecretExpiresAt")} is in the future, Kvitbit signs every delivery, retry, test, and manual redeliver with both secrets in a comma-separated list: ${c(`${WEBHOOK_SIGNATURE_PREFIX}<current>, ${WEBHOOK_SIGNATURE_PREFIX}<previous>`)}. Every retry re-checks expiry at send time. Once your receiver runs with the new secret, call ${c("POST .../expire-previous-secret")} to clear the previous secret immediately.`,
+      ),
+      note(
+        `Before using a non-zero grace window, make sure your endpoint splits ${c(WEBHOOK_HEADERS.signature)} on ${c(",")} and accepts any matching ${c(WEBHOOK_SIGNATURE_PREFIX)} signature. If your verifier compares the whole header as one string, rotate with ${c("gracePeriodSeconds: 0")}.`,
+      ),
+    ]),
+    section("Delivery log and redeliver", [
+      p(
+        `Kvitbit retains Workspace webhook delivery attempts for 30 days (including status ${c("delivered")}, ${c("failed")}, or ${c("rejected")}, HTTP status, attempt number, duration in milliseconds, and error). Call ${c("GET .../deliveries")} to inspect recent attempts and ${c("POST .../deliveries/:deliveryId/redeliver")} to resend a recorded payload immediately with fresh signing headers and current SSRF and secret checks; each redeliver writes a new delivery log entry referencing ${c("redeliveredFromId")}.`,
+      ),
+    ]),
+    section("Personal webhooks", [
+      p(
+        `Any signed-in member can configure account-wide personal webhooks under ${c("/api/v1/notifications/webhooks")} (session-only). Personal webhooks deliver your own Member Alerts across all your workspaces or an explicit ${c("workspaceFilterIds")} subset, respect your personal ${c("webhook")} channel preferences, per-workspace overrides, and quiet hours deferral, and retain 90 days of delivery history.`,
+      ),
+      table(["Method", "Path", "Operation"], personalWebhookEndpoints()),
     ]),
     section("Payload", [
       p(
@@ -400,10 +459,11 @@ export const webhooksDoc: DocPage = {
     section("Verify signatures", [
       steps([
         "Read the raw request body before any JSON parsing. Re-serialized JSON does not match the signature.",
+        `Validate ${c(WEBHOOK_HEADERS.timestamp)} is a strict integer Unix timestamp within ±${WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS} seconds of your clock.`,
         `Build the signed message: the ${c(WEBHOOK_HEADERS.timestamp)} value, a dot, then the raw body: ${c("<timestamp>.<body>")}.`,
         `Compute ${WEBHOOK_SIGNATURE_ALGORITHM} of that message. The key is the secret string's UTF-8 bytes, used as shown; do not base64-decode it.`,
-        `Compare ${c(WEBHOOK_SIGNATURE_PREFIX)} plus the lowercase hex digest with ${c(WEBHOOK_HEADERS.signature)} in constant time.`,
-        "Reject timestamps more than five minutes from your clock to limit replays, then deduplicate on the event id.",
+        `Split ${c(WEBHOOK_HEADERS.signature)} on ${c(",")}, trim each token (accepting at most ${WEBHOOK_SIGNATURE_MAX_CANDIDATES} signatures), and compare ${c(WEBHOOK_SIGNATURE_PREFIX)} plus the lowercase hex digest against every candidate in constant time without short-circuiting.`,
+        "Deduplicate accepted deliveries on `x-kvitbit-event-id` for at least 24 hours.",
       ]),
       code("js", VERIFY_SAMPLE),
       p("With Express, keep the raw body for that route:"),

@@ -145,6 +145,42 @@ export const LOCAL_POLICY = {
       kind: "read",
       ...server("Delivery and device subscriptions belong to the notification service"),
     },
+    listPersonalWebhooks: {
+      kind: "read",
+      ...server("Webhook delivery and notification routing run on the server"),
+    },
+    createPersonalWebhook: {
+      kind: "write",
+      ...server("Webhook delivery and notification routing run on the server"),
+    },
+    updatePersonalWebhook: {
+      kind: "write",
+      ...server("Webhook delivery and notification routing run on the server"),
+    },
+    deletePersonalWebhook: {
+      kind: "write",
+      ...server("Webhook delivery and notification routing run on the server"),
+    },
+    testPersonalWebhook: {
+      kind: "write",
+      ...server("Webhook delivery and notification routing run on the server"),
+    },
+    rotatePersonalWebhookSecret: {
+      kind: "write",
+      ...server("Webhook delivery and notification routing run on the server"),
+    },
+    expirePersonalWebhookPreviousSecret: {
+      kind: "write",
+      ...server("Webhook delivery and notification routing run on the server"),
+    },
+    listPersonalWebhookDeliveries: {
+      kind: "read",
+      ...server("Webhook delivery and notification routing run on the server"),
+    },
+    redeliverPersonalWebhookDelivery: {
+      kind: "write",
+      ...server("Webhook delivery and notification routing run on the server"),
+    },
   },
   workspaceNotifications: {
     getPreferences: snapshot(WorkspaceNotificationPreferences),
@@ -152,6 +188,8 @@ export const LOCAL_POLICY = {
       kind: "write",
       ...server("Webhook delivery and notification routing run on the server"),
     },
+  },
+  workspaceWebhooks: {
     listWebhooks: {
       kind: "read",
       ...server("Webhook delivery and notification routing run on the server"),
@@ -169,6 +207,22 @@ export const LOCAL_POLICY = {
       ...server("Webhook delivery and notification routing run on the server"),
     },
     testWebhook: {
+      kind: "write",
+      ...server("Webhook delivery and notification routing run on the server"),
+    },
+    rotateWebhookSecret: {
+      kind: "write",
+      ...server("Webhook delivery and notification routing run on the server"),
+    },
+    expireWebhookPreviousSecret: {
+      kind: "write",
+      ...server("Webhook delivery and notification routing run on the server"),
+    },
+    listWebhookDeliveries: {
+      kind: "read",
+      ...server("Webhook delivery and notification routing run on the server"),
+    },
+    redeliverWebhookDelivery: {
       kind: "write",
       ...server("Webhook delivery and notification routing run on the server"),
     },

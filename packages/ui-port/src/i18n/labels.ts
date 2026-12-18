@@ -221,6 +221,8 @@ const ENUM_KEYS: EnumKeys = {
     templates: "enum.scopeArea.templates",
     reports: "enum.scopeArea.reports",
     share: "enum.scopeArea.share",
+    notifications: "enum.scopeArea.notifications",
+    webhooks: "enum.scopeArea.webhooks",
   },
   scopeLevel: {
     read: "enum.scopeLevel.read",

@@ -58,6 +58,7 @@ describe("mounted notifications refresh", () => {
     url: "https://example.test/hook",
     topics: ["member.joined"],
     enabled: true,
+    previousSecretExpiresAt: null,
     lastDeliveredAt: null,
     lastError: null,
     createdAt: "2026-11-30T10:00:00Z",

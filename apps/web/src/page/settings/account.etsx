@@ -107,8 +107,18 @@ import {
   withDigest,
   withToggle,
 } from "./notification-prefs";
+import {
+  initialPersonalWebhooks,
+  liftPersonalWebhooks,
+  loadPersonalWebhooks,
+  PersonalWebhooksMessage,
+  PersonalWebhooksState,
+  updatePersonalWebhooks,
+} from "./personal-webhooks";
+import { PersonalWebhooksSection } from "./personal-webhooks-view.etsx";
 import { blockedNotice, saveUnlessPending } from "./save-guard";
 
+export { PersonalWebhooksMessage } from "./personal-webhooks";
 export const Route = RouteCases.Account;
 export type Route = typeof Route.Type;
 export type AccountTab = Route["tab"];
@@ -215,6 +225,7 @@ export const Model = Schema.Struct({
   /** A quiet-hours time that is not HH:MM; it is not saved. */
   quietHoursInvalid: Schema.Boolean,
   push: PushState,
+  personalWebhooks: PersonalWebhooksState,
   profile: ProfileForm,
   appearance: AppearanceState,
   security: SecurityState,
@@ -288,6 +299,8 @@ export const Message = UiSchema.TaggedEnum({
   EnrolledPushDevice: { device: PushDeviceView },
   BlockedPushEnroll: { issue: PushEnrollIssue },
   FailedPushEnroll: { failure: Failure },
+  // Personal Webhooks (ADR-0016)
+  PersonalWebhooks: { message: PersonalWebhooksMessage },
   // Profile
   ChangedName: { value: Schema.String },
   ChangedLocale: { locale: Locale },
@@ -927,6 +940,7 @@ const initialAccountModel = (route: Route, ctx: PageContext): Model => {
       enrolling: false,
       enrollIssue: null,
     },
+    personalWebhooks: initialPersonalWebhooks,
     danger: {
       confirmText: "",
       deleting: false,
@@ -941,12 +955,22 @@ const loadNotificationPrefs = (model: Model): PageReturn<Model, Message> => {
   const notifications = Remote.load(model.notifications);
   const status = Remote.load(model.push.status);
   const devices = Remote.load(model.push.devices);
+  const personal = loadPersonalWebhooks(model.personalWebhooks);
   return {
-    model: { ...model, notifications, push: { ...model.push, status, devices } },
+    model: {
+      ...model,
+      notifications,
+      push: { ...model.push, status, devices },
+      personalWebhooks: personal.state,
+    },
     commands: [
       cmdLoadNotificationPrefs(Remote.seqOf(notifications)),
       cmdLoadPushStatus(Remote.seqOf(status)),
       cmdLoadPushDevices(Remote.seqOf(devices)),
+      ...liftPersonalWebhooks({
+        commands: [personal.command],
+        wrap: (message) => Message.PersonalWebhooks({ message }),
+      }),
     ],
   };
 };
@@ -2221,6 +2245,7 @@ export const update: {
     ...notificationHandlers(model),
     ...notificationSettingsHandlers(model),
     ...pushHandlers(model),
+    PersonalWebhooks: ({ message: sub }) => handlePersonalWebhooksMessage(model, sub, ctx),
     ...profileHandlers(model, ctx, t),
     ...appearanceHandlers(model, ctx),
     ...passkeyHandlers(model, ctx, t),
@@ -2230,6 +2255,23 @@ export const update: {
     ...accountDeletionHandlers(model, ctx),
   } satisfies UpdateHandlers);
 });
+
+const handlePersonalWebhooksMessage = (
+  model: Model,
+  sub: PersonalWebhooksMessage,
+  ctx: PageContext,
+): PageReturn<Model, Message> => {
+  const next = updatePersonalWebhooks({ state: model.personalWebhooks, message: sub, ctx });
+  const commands = liftPersonalWebhooks({
+    commands: next.commands,
+    wrap: (inner) => Message.PersonalWebhooks({ message: inner }),
+  });
+  const updatedModel: Model = { ...model, personalWebhooks: next.model };
+  if (commands.length === 0 && next.outMessage === undefined) return { model: updatedModel };
+  if (commands.length === 0) return { model: updatedModel, outMessage: next.outMessage };
+  if (next.outMessage === undefined) return { model: updatedModel, commands };
+  return { model: updatedModel, commands, outMessage: next.outMessage };
+};
 
 // --- Title --------------------------------------------------------------------------------------
 
@@ -3005,31 +3047,69 @@ const viewNotificationCell = (
   </div>
 );
 
+const viewNotificationGroup = ({
+  heading,
+  topics,
+  rows,
+  channels,
+  send,
+  t,
+}: {
+  readonly heading: string;
+  readonly topics: ReadonlyArray<AlertTopic>;
+  readonly rows: ReadonlyArray<ViewModels.PreferenceRow>;
+  readonly channels: ReadonlyArray<NotificationChannel>;
+  readonly send: Send<Message>;
+  readonly t: ReturnType<typeof translator>;
+}): Markup => (
+  <div class={ui.stack}>
+    <h3 class="text-sm font-semibold">{heading}</h3>
+    <Table<ViewModels.PreferenceRow>
+      caption={heading}
+      rows={Arr.filter(rows, (r) => topics.includes(r.topic))}
+      rowKey={(r) => r.topic}
+      columns={[
+        {
+          header: t.t("account.notifications.title"),
+          cell: (r) => <span>{textOf(t, r.label)}</span>,
+        },
+        ...Arr.map(channels, (channel, index) => ({
+          header: textOf(t, ViewModels.channelLabel(channel)),
+          cell: (r: ViewModels.PreferenceRow) =>
+            Option.match(Arr.get(r.cells, index), {
+              onNone: () => "",
+              onSome: (cell) => viewNotificationCell(r, cell, send, t),
+            }),
+        })),
+      ]}
+    />
+  </div>
+);
+
 const viewNotificationRows = (
   rows: ReadonlyArray<ViewModels.PreferenceRow>,
   channels: ReadonlyArray<NotificationChannel>,
   send: Send<Message>,
   t: ReturnType<typeof translator>,
 ): Markup => (
-  <Table<ViewModels.PreferenceRow>
-    caption={t.t("account.notifications.title")}
-    rows={rows}
-    rowKey={(r) => r.topic}
-    columns={[
-      {
-        header: t.t("account.notifications.title"),
-        cell: (r) => <span>{textOf(t, r.label)}</span>,
-      },
-      ...Arr.map(channels, (channel, index) => ({
-        header: textOf(t, ViewModels.channelLabel(channel)),
-        cell: (r: ViewModels.PreferenceRow) =>
-          Option.match(Arr.get(r.cells, index), {
-            onNone: () => "",
-            onSome: (cell) => viewNotificationCell(r, cell, send, t),
-          }),
-      })),
-    ]}
-  />
+  <div class={ui.stack}>
+    {viewNotificationGroup({
+      heading: t.t("account.notifications.group.operational"),
+      topics: ViewModels.OPERATIONAL_ALERT_TOPICS,
+      rows,
+      channels,
+      send,
+      t,
+    })}
+    {viewNotificationGroup({
+      heading: t.t("account.notifications.group.business"),
+      topics: ViewModels.BUSINESS_ALERT_TOPICS,
+      rows,
+      channels,
+      send,
+      t,
+    })}
+  </div>
 );
 
 /** Push is configured on the server (VAPID key served); hides the push column otherwise. */
@@ -3128,21 +3208,27 @@ const viewPushDevices = (model: Model, ctx: PageContext, send: Send<Message>): M
   );
 };
 
-const viewDigest = (
-  prefs: typeof NotificationPreferences.Type,
-  send: Send<Message>,
-  t: ReturnType<typeof translator>,
-): Markup => {
-  const modes = Arr.map(ViewModels.DIGEST_MODES, (mode) => ({
-    value: mode,
-    label: textOf(t, ViewModels.digestModeLabel(mode)),
-  }));
-  return (
-    <Card>
-      <CardTitle title={t.t("account.notifications.digest.title")} />
-      <p class={ui.muted}>{t.t("account.notifications.digest.intro")}</p>
-      <div data-slot="form-grid" class={ui.formGridAuto}>
-        {Arr.map(ViewModels.digestRows(prefs), (row) => (
+const viewDigestGroup = ({
+  heading,
+  topics,
+  rows,
+  modes,
+  send,
+  t,
+}: {
+  readonly heading: string;
+  readonly topics: ReadonlyArray<AlertTopic>;
+  readonly rows: ReadonlyArray<ViewModels.DigestRow>;
+  readonly modes: ReadonlyArray<{ readonly value: string; readonly label: string }>;
+  readonly send: Send<Message>;
+  readonly t: ReturnType<typeof translator>;
+}): Markup => (
+  <div class={ui.stack}>
+    <h3 class="text-sm font-semibold">{heading}</h3>
+    <div data-slot="form-grid" class={ui.formGridAuto}>
+      {Arr.map(
+        Arr.filter(rows, (row) => topics.includes(row.topic)),
+        (row) => (
           <SelectField
             id={`kb-digest-${row.topic}`}
             label={textOf(t, row.label)}
@@ -3154,8 +3240,42 @@ const viewDigest = (
                 : undefined
             }
           />
-        ))}
-      </div>
+        ),
+      )}
+    </div>
+  </div>
+);
+
+const viewDigest = (
+  prefs: typeof NotificationPreferences.Type,
+  send: Send<Message>,
+  t: ReturnType<typeof translator>,
+): Markup => {
+  const modes = Arr.map(ViewModels.DIGEST_MODES, (mode) => ({
+    value: mode,
+    label: textOf(t, ViewModels.digestModeLabel(mode)),
+  }));
+  const rows = ViewModels.digestRows(prefs);
+  return (
+    <Card>
+      <CardTitle title={t.t("account.notifications.digest.title")} />
+      <p class={ui.muted}>{t.t("account.notifications.digest.intro")}</p>
+      {viewDigestGroup({
+        heading: t.t("account.notifications.group.operational"),
+        topics: ViewModels.OPERATIONAL_ALERT_TOPICS,
+        rows,
+        modes,
+        send,
+        t,
+      })}
+      {viewDigestGroup({
+        heading: t.t("account.notifications.group.business"),
+        topics: ViewModels.BUSINESS_ALERT_TOPICS,
+        rows,
+        modes,
+        send,
+        t,
+      })}
     </Card>
   );
 };
@@ -3219,7 +3339,7 @@ const viewTiming = (
 const viewNotifications = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
   const t = translator(ctx.locale);
   const prefs = model.notifications;
-  const channels = ViewModels.notificationChannels(pushEnabled(model));
+  const channels = ViewModels.notificationChannels({ push: pushEnabled(model), webhook: true });
   const body =
     prefs._tag === "Failed" ? (
       <Banner
@@ -3241,7 +3361,7 @@ const viewNotifications = (model: Model, ctx: PageContext, send: Send<Message>):
         t,
       )
     ) : (
-      <SkeletonTable headers={[t.t("account.notifications.title"), "", ""]} rows={5} />
+      <SkeletonTable headers={[t.t("account.notifications.title"), "", "", ""]} rows={5} />
     );
   return (
     <div class={ui.stack}>
@@ -3255,6 +3375,11 @@ const viewNotifications = (model: Model, ctx: PageContext, send: Send<Message>):
         viewDigest(prefs.data, send, t),
       ]}
       {pushEnabled(model) && viewPushDevices(model, ctx, send)}
+      <PersonalWebhooksSection
+        state={model.personalWebhooks}
+        ctx={ctx}
+        act={(message) => send(Message.PersonalWebhooks({ message }))}
+      />
     </div>
   );
 };

@@ -1,7 +1,8 @@
 /**
- * Workspace Settings -> Notifications view (ADR-0011). Webhooks render only for owners and admins
- * (`canManageWebhooks`); the server enforces the same rule with 403.
+ * Workspace Settings -> Notifications view (ADR-0011, ADR-0016). Webhooks render only for owners
+ * and admins (`canManageWebhooks`); the server enforces the same rule with 403.
  */
+import type { AlertTopic } from "@kvitbit/domain/contract";
 import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
 import { ViewModels } from "@kvitbit/ui-port";
 import * as Arr from "effect/Array";
@@ -28,6 +29,15 @@ import {
 } from "../../ui/kit.etsx";
 import { cn, ui } from "../../ui/styles";
 import { Message, type Model } from "./state";
+import { deliveriesOf } from "./webhook-deliveries";
+import {
+  WebhookDeliveriesSection,
+  WebhookExpireDialog,
+  WebhookRotateDialog,
+  WebhookRotationNotice,
+  WebhookSecretDialog,
+  WebhookTopicGroups,
+} from "./webhook-shared-view.etsx";
 import { OVERRIDE_CHANNELS, overrideRowsOf } from "./workspace-notifications";
 
 type T = ReturnType<typeof translator>;
@@ -62,30 +72,68 @@ const viewOverrideCell = (
   </div>
 );
 
-const viewOverrideTable = (
+const viewOverrideGroup = ({
+  heading,
+  topics,
+  rows,
+  send,
+  t,
+}: {
+  readonly heading: string;
+  readonly topics: ReadonlyArray<AlertTopic>;
+  readonly rows: ReadonlyArray<ViewModels.OverrideRow>;
+  readonly send: Send<Message>;
+  readonly t: T;
+}): Markup => {
+  const groupRows = Arr.filter(rows, (r) => topics.includes(r.topic));
+  return (
+    <div class={ui.stack}>
+      <h3 class="text-sm font-semibold">{heading}</h3>
+      {Table<ViewModels.OverrideRow>({
+        caption: heading,
+        rows: groupRows,
+        rowKey: (r) => r.topic,
+        columns: [
+          {
+            header: t.t("account.notifications.title"),
+            cell: (r) => <span>{textOf(t, r.label)}</span>,
+          },
+          ...Arr.map(OVERRIDE_CHANNELS, (channel, index) => ({
+            header: textOf(t, ViewModels.channelLabel(channel)),
+            cell: (r: ViewModels.OverrideRow) =>
+              Option.match(Arr.get(r.cells, index), {
+                onNone: () => "",
+                onSome: (cell) => viewOverrideCell(r, cell, send, t),
+              }),
+          })),
+        ],
+      })}
+    </div>
+  );
+};
+
+const viewOverrideTables = (
   rows: ReadonlyArray<ViewModels.OverrideRow>,
   send: Send<Message>,
   t: T,
-): Markup =>
-  Table<ViewModels.OverrideRow>({
-    caption: t.t("workspace.notifications.title"),
-    rows,
-    rowKey: (r) => r.topic,
-    columns: [
-      {
-        header: t.t("account.notifications.title"),
-        cell: (r) => <span>{textOf(t, r.label)}</span>,
-      },
-      ...Arr.map(OVERRIDE_CHANNELS, (channel, index) => ({
-        header: textOf(t, ViewModels.channelLabel(channel)),
-        cell: (r: ViewModels.OverrideRow) =>
-          Option.match(Arr.get(r.cells, index), {
-            onNone: () => "",
-            onSome: (cell) => viewOverrideCell(r, cell, send, t),
-          }),
-      })),
-    ],
-  });
+): Markup => (
+  <div class={ui.stack}>
+    {viewOverrideGroup({
+      heading: t.t("account.notifications.group.operational"),
+      topics: ViewModels.OPERATIONAL_ALERT_TOPICS,
+      rows,
+      send,
+      t,
+    })}
+    {viewOverrideGroup({
+      heading: t.t("account.notifications.group.business"),
+      topics: ViewModels.BUSINESS_ALERT_TOPICS,
+      rows,
+      send,
+      t,
+    })}
+  </div>
+);
 
 const viewOverrides = (
   model: Model,
@@ -109,9 +157,9 @@ const viewOverrides = (
         }
       />
     ) : prefs._tag === "Loaded" || prefs._tag === "Refreshing" ? (
-      viewOverrideTable(rows, send, t)
+      viewOverrideTables(rows, send, t)
     ) : (
-      <SkeletonTable headers={[t.t("workspace.notifications.title"), "", ""]} rows={5} />
+      <SkeletonTable headers={[t.t("workspace.notifications.title"), "", "", ""]} rows={5} />
     );
   return (
     <Card>
@@ -132,7 +180,6 @@ const viewDraft = (
   const errors = ViewModels.webhookDraftErrors(draft);
   const shown = (e: ViewModels.WebhookDraftErrors[keyof ViewModels.WebhookDraftErrors]) =>
     form.showErrors && e !== undefined ? textOf(t, e) : undefined;
-  const topicsError = shown(errors.topics);
   return (
     <div class={ui.stack} data-testid="webhook-draft">
       <div data-slot="form-grid" class={ui.formGridAuto}>
@@ -153,18 +200,13 @@ const viewDraft = (
           onInput={(value) => send(Message.ChangedWebhookUrl({ value }))}
         />
       </div>
-      <fieldset class={ui.stack}>
-        <legend class="font-semibold">{t.t("workspace.webhooks.topics")}</legend>
-        {Arr.map(ViewModels.NOTIFICATION_TOPICS, (topic) => (
-          <Checkbox
-            id={`kb-webhook-topic-${topic}`}
-            label={textOf(t, ViewModels.topicLabel(topic))}
-            checked={draft.topics.includes(topic)}
-            onToggle={() => send(Message.ToggledWebhookDraftTopic({ topic }))}
-          />
-        ))}
-        {topicsError !== undefined && <Banner tone="error" text={topicsError} />}
-      </fieldset>
+      <WebhookTopicGroups
+        prefix="kb-webhook-topic"
+        selected={draft.topics}
+        error={shown(errors.topics)}
+        onToggle={(topic) => send(Message.ToggledWebhookDraftTopic({ topic }))}
+        t={t}
+      />
       <CardActions>
         <Button
           label={t.t("workspace.webhooks.create")}
@@ -180,11 +222,13 @@ const viewDraft = (
 const viewWebhook = (
   form: Model["webhooksForm"],
   row: ViewModels.WebhookRow,
+  locale: PageContext["locale"],
   send: Send<Message>,
   t: T,
 ): Markup => {
   const test = form.testResult;
   const busy = form.busyId !== null;
+  const deliveryState = deliveriesOf({ map: form.deliveries, id: row.id });
   return (
     <li class={cn(ui.stack, "py-3")} data-webhook={row.id}>
       <span class="font-semibold">{row.name}</span>
@@ -195,7 +239,15 @@ const viewWebhook = (
           ", ",
         )}
       </span>
-      <Badge label={textOf(t, row.status)} tone={row.failing ? "error" : "neutral"} />
+      <div class={ui.row}>
+        <Badge label={textOf(t, row.status)} tone={row.failing ? "error" : "neutral"} />
+      </div>
+      {WebhookRotationNotice({
+        isRotating: row.isRotating,
+        previousSecretExpiresAt: row.previousSecretExpiresAt,
+        locale,
+        t,
+      })}
       {test?.id === row.id && (
         <Banner
           tone={test.result.delivered ? "info" : "error"}
@@ -211,12 +263,37 @@ const viewWebhook = (
       />
       <CardActions>
         <Button
+          label={
+            deliveryState.expanded
+              ? t.t("workspace.webhooks.deliveries.hide")
+              : t.t("workspace.webhooks.deliveries.show")
+          }
+          small={true}
+          variant="ghost"
+          onClick={send(Message.ClickedToggleWebhookDeliveries({ id: row.id }))}
+        />
+        <Button
           label={t.t("workspace.webhooks.test")}
           small={true}
           busy={form.busyId === row.id}
           disabled={busy || !row.enabled}
           onClick={send(Message.ClickedTestWebhook({ id: row.id }))}
         />
+        <Button
+          label={t.t("workspace.webhooks.rotate.action")}
+          small={true}
+          disabled={busy}
+          onClick={send(Message.ClickedAskRotateWebhook({ id: row.id }))}
+        />
+        {row.isRotating && (
+          <Button
+            label={t.t("workspace.webhooks.rotation.expirePrevious")}
+            small={true}
+            variant="ghost"
+            disabled={busy}
+            onClick={send(Message.ClickedAskExpireWebhookPrevious({ id: row.id }))}
+          />
+        )}
         <Button
           label={t.t("workspace.webhooks.delete")}
           small={true}
@@ -225,38 +302,22 @@ const viewWebhook = (
           onClick={send(Message.ClickedAskDeleteWebhook({ id: row.id }))}
         />
       </CardActions>
+      {deliveryState.expanded && (
+        <WebhookDeliveriesSection
+          state={deliveryState}
+          webhookEnabled={row.enabled}
+          intro={t.t("workspace.webhooks.deliveries.intro")}
+          locale={locale}
+          onLoadMore={send(Message.ClickedLoadMoreWebhookDeliveries({ id: row.id }))}
+          onRedeliver={(deliveryId) =>
+            send(Message.ClickedRedeliverWebhook({ webhookId: row.id, deliveryId }))
+          }
+          t={t}
+        />
+      )}
     </li>
   );
 };
-
-const viewSecretDialog = (secret: string, send: Send<Message>, t: T): Markup => (
-  <Dialog
-    id="kb-webhook-secret-dialog"
-    title={t.t("workspace.webhooks.secret.title")}
-    body={[
-      <Banner tone="info" text={t.t("workspace.webhooks.secret.warning")} />,
-      <div
-        class="select-all break-all rounded-panel border border-outline bg-surface-container-low p-3 font-mono text-xs"
-        data-testid="webhook-secret"
-        data-feedback-private=""
-      >
-        {secret}
-      </div>,
-    ]}
-    actions={[
-      <Button
-        label={t.t("workspace.webhooks.secret.copy")}
-        onClick={send(Message.ClickedCopyWebhookSecret())}
-      />,
-      <Button
-        label={t.t("workspace.webhooks.secret.done")}
-        variant="primary"
-        onClick={send(Message.ClickedDismissWebhookSecret())}
-      />,
-    ]}
-    onClose={send(Message.ClickedDismissWebhookSecret())}
-  />
-);
 
 const viewDeleteDialog = (name: string, send: Send<Message>, t: T): Markup => (
   <Dialog
@@ -281,6 +342,7 @@ const viewDeleteDialog = (name: string, send: Send<Message>, t: T): Markup => (
 
 const viewWebhookList = (
   model: Model,
+  locale: PageContext["locale"],
   send: Send<Message>,
   t: T,
 ): Markup | ReadonlyArray<Markup> => {
@@ -292,17 +354,68 @@ const viewWebhookList = (
   if (rows.length === 0) return <EmptyState title={t.t("workspace.webhooks.empty")} />;
   return (
     <ul class={ui.stack}>
-      {Arr.map(rows, (row) => viewWebhook(model.webhooksForm, row, send, t))}
+      {Arr.map(rows, (row) => viewWebhook(model.webhooksForm, row, locale, send, t))}
     </ul>
   );
 };
 
-const viewWebhooks = (model: Model, send: Send<Message>, t: T): Markup => {
+const viewWebhookDialogs = (model: Model, send: Send<Message>, t: T): ReadonlyArray<Markup> => {
   const form = model.webhooksForm;
-  const deleting = Arr.findFirst(
-    Remote.dataOf(model.webhooks)?.webhooks ?? [],
-    (w) => w.id === form.deletingId,
-  );
+  const list = Remote.dataOf(model.webhooks)?.webhooks ?? [];
+  const deleting = Arr.findFirst(list, (w) => w.id === form.deletingId);
+  const expiring = Arr.findFirst(list, (w) => w.id === form.expiringId);
+  return [
+    ...(form.secret === null
+      ? []
+      : [
+          <WebhookSecretDialog
+            id="kb-webhook-secret-dialog"
+            secret={form.secret}
+            onCopy={send(Message.ClickedCopyWebhookSecret())}
+            onDismiss={send(Message.ClickedDismissWebhookSecret())}
+            t={t}
+          />,
+        ]),
+    ...(form.rotatingId === null
+      ? []
+      : [
+          <WebhookRotateDialog
+            id="kb-webhook-rotate-dialog"
+            graceSeconds={form.rotateGraceSeconds}
+            busy={form.busyId === form.rotatingId}
+            onChangeGrace={(seconds) => send(Message.ChangedRotateWebhookGrace({ seconds }))}
+            onCancel={send(Message.ClickedCancelRotateWebhook())}
+            onConfirm={send(Message.ClickedConfirmRotateWebhook())}
+            t={t}
+          />,
+        ]),
+    ...Option.match(expiring, {
+      onNone: () => [],
+      onSome: (w) => [
+        <WebhookExpireDialog
+          id="kb-webhook-expire-dialog"
+          name={w.name}
+          busy={form.busyId === w.id}
+          onCancel={send(Message.ClickedCancelExpireWebhookPrevious())}
+          onConfirm={send(Message.ClickedConfirmExpireWebhookPrevious())}
+          t={t}
+        />,
+      ],
+    }),
+    ...Option.match(deleting, {
+      onNone: () => [],
+      onSome: (w) => [viewDeleteDialog(w.name, send, t)],
+    }),
+  ];
+};
+
+const viewWebhooks = (
+  model: Model,
+  locale: PageContext["locale"],
+  send: Send<Message>,
+  t: T,
+): Markup => {
+  const form = model.webhooksForm;
   return (
     <Card>
       <CardTitle
@@ -332,12 +445,8 @@ const viewWebhooks = (model: Model, send: Send<Message>, t: T): Markup => {
         />
       )}
       {form.draft !== null && viewDraft(form, form.draft, send, t)}
-      {viewWebhookList(model, send, t)}
-      {form.secret !== null && viewSecretDialog(form.secret, send, t)}
-      {Option.match(deleting, {
-        onNone: () => [],
-        onSome: (w) => [viewDeleteDialog(w.name, send, t)],
-      })}
+      {viewWebhookList(model, locale, send, t)}
+      {viewWebhookDialogs(model, send, t)}
     </Card>
   );
 };
@@ -351,7 +460,7 @@ export const viewNotificationsSection: {
   return (
     <div class={ui.stack}>
       {viewOverrides(model, send, t, ctx.locale)}
-      {manage && viewWebhooks(model, send, t)}
+      {manage && viewWebhooks(model, ctx.locale, send, t)}
     </div>
   );
 });

@@ -10,6 +10,9 @@ import {
   ConnectedAppView,
   ContactsBackendSetting,
   WebhookCreated,
+  WebhookDeliveriesPage,
+  WebhookRedeliverResponse,
+  WebhookRotateResponse,
   Webhooks,
   WebhookTestResult,
   WebhookView,
@@ -29,7 +32,13 @@ import {
   RegistryResult,
   UserId,
 } from "@kvitbit/domain";
-import { AlertTopic, Locale, NotificationChannel, WebhookId } from "@kvitbit/domain/contract";
+import {
+  AlertTopic,
+  Locale,
+  NotificationChannel,
+  WebhookDeliveryId,
+  WebhookId,
+} from "@kvitbit/domain/contract";
 import { ViewModels } from "@kvitbit/ui-port";
 import * as Fn from "effect/Function";
 import * as Schema from "effect/Schema";
@@ -41,6 +50,7 @@ import * as Remote from "../../app/remote";
 import { ImportMessage, Wizard } from "../import/state";
 import { BankAccount, WorkspaceDetail } from "./models";
 import { TaxProfileMessage, TaxProfileState } from "./tax-profile-state";
+import { WebhookDeliveriesState } from "./webhook-deliveries";
 
 export const Route = Schema.Union([RouteCases.Settings, RouteCases.More]);
 export type Route = typeof Route.Type;
@@ -206,7 +216,7 @@ const ApiKeysForm = Schema.Struct({
   revokingId: Schema.NullOr(ApiKeyId),
 });
 
-/** Webhook management (ADR-0011); `draft` is null while the create form is closed. */
+/** Webhook management (ADR-0011, ADR-0016); `draft` is null while the create form is closed. */
 const WebhooksForm = Schema.Struct({
   draft: Schema.NullOr(
     Schema.Struct({ name: Schema.String, url: Schema.String, topics: Schema.Array(AlertTopic) }),
@@ -216,7 +226,11 @@ const WebhooksForm = Schema.Struct({
   secret: Schema.NullOr(Schema.String),
   busyId: Schema.NullOr(WebhookId),
   deletingId: Schema.NullOr(WebhookId),
+  rotatingId: Schema.NullOr(WebhookId),
+  rotateGraceSeconds: Schema.Int,
+  expiringId: Schema.NullOr(WebhookId),
   testResult: Schema.NullOr(Schema.Struct({ id: WebhookId, result: WebhookTestResult })),
+  deliveries: Schema.Record(Schema.String, WebhookDeliveriesState),
 });
 
 const ConnectedAppsForm = Schema.Struct({
@@ -617,6 +631,26 @@ export const Message = UiSchema.TaggedEnum({
   ClickedCancelDeleteWebhook: {},
   ClickedConfirmDeleteWebhook: {},
   DeletedWebhook: { id: WebhookId },
+  ClickedAskRotateWebhook: { id: WebhookId },
+  ChangedRotateWebhookGrace: { seconds: Schema.Int },
+  ClickedCancelRotateWebhook: {},
+  ClickedConfirmRotateWebhook: {},
+  RotatedWebhookSecret: { rotated: WebhookRotateResponse },
+  ClickedAskExpireWebhookPrevious: { id: WebhookId },
+  ClickedCancelExpireWebhookPrevious: {},
+  ClickedConfirmExpireWebhookPrevious: {},
+  ExpiredWebhookPreviousSecret: { webhook: WebhookView },
+  ClickedToggleWebhookDeliveries: { id: WebhookId },
+  ClickedLoadMoreWebhookDeliveries: { id: WebhookId },
+  GotWebhookDeliveries: {
+    id: WebhookId,
+    page: WebhookDeliveriesPage,
+    append: Schema.Boolean,
+  },
+  FailedWebhookDeliveries: { id: WebhookId, failure: Failure },
+  ClickedRedeliverWebhook: { webhookId: WebhookId, deliveryId: WebhookDeliveryId },
+  RedeliveredWebhook: { webhookId: WebhookId, response: WebhookRedeliverResponse },
+  FailedRedeliverWebhook: { webhookId: WebhookId, failure: Failure },
   FailedWebhookAction: { failure: Failure },
 
   // Autosave

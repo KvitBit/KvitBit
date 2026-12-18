@@ -455,7 +455,7 @@ describe("digest mode (ADR-0011)", () => {
         const initial = yield* inbox.preferences(s.admin);
         expect(initial.timeZone).toBe("Europe/Prague");
         expect(initial.quietHours.enabled).toBe(false);
-        expect(EffectArray.some(initial.preferences, (p) => p.channel === "webhook")).toBe(false);
+        expect(EffectArray.some(initial.preferences, (p) => p.channel === "webhook")).toBe(true);
         const next = yield* inbox.setPreferences(s.admin, {
           timeZone: "America/New_York",
           quietHours: { enabled: true, start: "21:00", end: "06:30" },
@@ -474,12 +474,24 @@ describe("digest mode (ADR-0011)", () => {
         expect(push?.digestMode).toBe("instant");
         const badZone = yield* failure(inbox.setPreferences(s.admin, { timeZone: "Mars/Base" }));
         expect(badZone._tag).toBe("Invalid");
-        const webhook = yield* failure(
+        const webhook = yield* inbox.setPreferences(s.admin, {
+          preferences: [
+            { topic: "member.joined", channel: "webhook", enabled: false, digestMode: "daily" },
+          ],
+        });
+        const webhookPref = Option.getOrUndefined(
+          EffectArray.findFirst(
+            webhook.preferences,
+            (p) => p.topic === "member.joined" && p.channel === "webhook",
+          ),
+        );
+        expect(webhookPref).toMatchObject({ enabled: false, digestMode: "instant" });
+        const mandatoryOff = yield* failure(
           inbox.setPreferences(s.admin, {
-            preferences: [{ topic: "member.joined", channel: "webhook", enabled: true }],
+            preferences: [{ topic: "document.delivery_failed", channel: "in_app", enabled: false }],
           }),
         );
-        expect(webhook._tag).toBe("Invalid");
+        expect(mandatoryOff._tag).toBe("Invalid");
       }),
     );
   });

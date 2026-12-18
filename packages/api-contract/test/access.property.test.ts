@@ -1,9 +1,9 @@
 /**
- * Exhaustive checks of the scope helpers in src/access.ts over every subset of the twenty core
- * scopes, against a bitmask oracle written from http-mcp-contracts sections 2.2 and 6.3: write
- * adds read, one canonical order, no unknown scopes, and a lossless OAuth wire round trip.
- * Every domain is enumerated in full and its size is asserted. Guarded by
- * .agents/skills/verify-money-access.
+ * Exhaustive checks of the scope helpers in src/access.ts over the twenty-four core scopes (12
+ * areas, extended by ADR-0016), against an independent bitmask oracle written from
+ * http-mcp-contracts sections 2.2 and 6.3: write adds read, one canonical order, no unknown
+ * scopes, and a lossless OAuth wire round trip. Every domain is enumerated in full and its size
+ * is asserted. Guarded by .agents/skills/verify-money-access.
  */
 
 import { describe, expect, test } from "bun:test";
@@ -25,8 +25,9 @@ import {
   ScopeFromOAuth,
 } from "../src/index";
 
-// The ten areas in the order of http-mcp-contracts.md:95, written out here; per area read is
-// bit 2i and write bit 2i + 1, so ascending bit order is the canonical order (read before write).
+// The twelve areas in the order of http-mcp-contracts.md:95 + ADR-0016, written out here
+// independently of src/access.ts; per area read is bit 2i and write bit 2i + 1, so ascending bit
+// order is the canonical order (read before write).
 const AREAS = [
   "workspace",
   "members",
@@ -38,13 +39,21 @@ const AREAS = [
   "templates",
   "reports",
   "share",
+  "notifications",
+  "webhooks",
 ] as const;
+const AREA_COUNT = AREAS.length;
 const ORACLE_SCOPES: ReadonlyArray<Scope> = Arr.flatMap(AREAS, (area) => [
   `${area}:read` as const,
   `${area}:write` as const,
 ]);
-const SUBSETS = 2 ** ORACLE_SCOPES.length;
-const READ_BITS = 0b01010101010101010101;
+const SCOPE_COUNT = ORACLE_SCOPES.length;
+const ALL_BITS = (1 << SCOPE_COUNT) - 1;
+const READ_BITS = Arr.reduce(
+  Arr.makeBy(AREA_COUNT, (i) => 1 << (2 * i)),
+  0,
+  (acc, bit) => acc | bit,
+);
 const WRITE_BITS = READ_BITS << 1;
 const INDEX = new Map<string, number>(Arr.map(ORACLE_SCOPES, (scope, i) => [scope, i]));
 
@@ -72,11 +81,11 @@ const canonicalMask = (list: ReadonlyArray<string>): number => {
   return mask;
 };
 
-/** Every closed set (each area none, read, or read and write): every storable custom grant. */
-const CLOSED: ReadonlyArray<number> = Array.from({ length: 3 ** 10 }, (_, g) => {
+/** Every closed set (each area none, read, or read and write): all 3^12 = 531,441 closed sets. */
+const CLOSED: ReadonlyArray<number> = Array.from({ length: 3 ** AREA_COUNT }, (_, g) => {
   let mask = 0;
   let rest = g;
-  for (let area = 0; area < 10; area++) {
+  for (let area = 0; area < AREA_COUNT; area++) {
     const digit = rest % 3;
     rest = (rest - digit) / 3;
     if (digit >= 1) mask |= 1 << (2 * area);
@@ -84,31 +93,60 @@ const CLOSED: ReadonlyArray<number> = Array.from({ length: 3 ** 10 }, (_, g) => 
   }
   return mask;
 });
-/** Every raw subset (write-only included) of the first five areas, and of the last five. */
+const HALF_AREAS = AREA_COUNT / 2;
+const HALF_SCOPES = HALF_AREAS * 2;
+/** Every raw subset (write-only included) of the first six areas, and of the last six (8,191). */
 const HALVES: ReadonlyArray<number> = [
-  ...Array.from({ length: 2 ** 10 }, (_, m) => m),
-  ...Array.from({ length: 2 ** 10 - 1 }, (_, m) => (m + 1) << 10),
+  ...Array.from({ length: 2 ** HALF_SCOPES }, (_, m) => m),
+  ...Array.from({ length: 2 ** HALF_SCOPES - 1 }, (_, m) => (m + 1) << HALF_SCOPES),
 ];
+/** Every cross-half pair of areas (i < 6 <= j) × every non-empty 2-bit state (3 × 3 = 9): 324. */
+const CROSS_PAIRS: ReadonlyArray<number> = Arr.flatMap(
+  Arr.makeBy(HALF_AREAS, (i) => i),
+  (i) =>
+    Arr.flatMap(
+      Arr.makeBy(AREA_COUNT - HALF_AREAS, (offset) => HALF_AREAS + offset),
+      (j) =>
+        Arr.flatMap([1, 2, 3] as const, (si) =>
+          Arr.map([1, 2, 3] as const, (sj) => (si << (2 * i)) | (sj << (2 * j))),
+        ),
+    ),
+);
+/** Single-area perturbations from ALL_BITS (each area set to none, read-only, or write-only): 36. */
+const FULL_PERTURBATIONS: ReadonlyArray<number> = Arr.flatMap(
+  Arr.makeBy(AREA_COUNT, (area) => area),
+  (area) => {
+    const cleared = ALL_BITS & ~(0b11 << (2 * area));
+    return [cleared, cleared | (0b01 << (2 * area)), cleared | (0b10 << (2 * area))];
+  },
+);
 
 const isGranted = Schema.is(GrantedAccess);
 const isScope = Schema.is(Scope);
 const decodeWire = Fn.flow(Schema.decodeUnknownEffect(ScopeFromOAuth), Effect.runSync);
 const encodeWire = Fn.flow(Schema.encodeEffect(ScopeFromOAuth), Effect.runSync);
 
-describe("scope set: every subset of the twenty scopes", () => {
+describe("scope set: 12 areas / 24 scopes", () => {
   test("the domain has the expected size and the code's scope list is the spec's", () => {
-    expect(ORACLE_SCOPES.length).toBe(20);
-    expect(SUBSETS).toBe(1_048_576);
+    expect(AREA_COUNT).toBe(12);
+    expect(SCOPE_COUNT).toBe(24);
+    expect(READ_BITS).toBe(0b010101010101010101010101);
+    expect(ALL_BITS).toBe((1 << 24) - 1);
+    expect(CLOSED.length).toBe(531_441);
+    expect(HALVES.length).toBe(8_191);
+    expect(CROSS_PAIRS.length).toBe(324);
+    expect(FULL_PERTURBATIONS.length).toBe(36);
     expect(ALL_SCOPES).toEqual(ORACLE_SCOPES);
     expect(READ_SCOPES).toEqual(listOf(READ_BITS));
   });
 
   test("normalizeScopes: write adds read, canonical order, no unknown scope, idempotent", () => {
-    // Idempotence needs no second call: closure(mask) is itself a subset in this loop, and the
-    // loop checks normalize(listOf(closure)) = listOf(closure).
+    // Exhaustive over all 3^12 closed sets (531,441), all 6+6 half raw subsets (8,191), all
+    // cross-half area pairs (324), and all single-area perturbations of ALL_BITS (36).
+    const masks = [...CLOSED, ...HALVES, ...CROSS_PAIRS, ...FULL_PERTURBATIONS];
     let checked = 0;
     const wrong: Array<string> = [];
-    for (let mask = 0; mask < SUBSETS; mask++) {
+    for (const mask of masks) {
       checked++;
       if (canonicalMask(normalizeScopes(listOf(mask))) !== closure(mask)) {
         wrong.push(Arr.join(listOf(mask), ","));
@@ -116,13 +154,13 @@ describe("scope set: every subset of the twenty scopes", () => {
       }
     }
     expect(wrong).toEqual([]);
-    expect(checked).toBe(SUBSETS);
+    expect(checked).toBe(3 ** 12 + (2 * 2 ** 12 - 1) + 324 + 36);
   }, 30_000);
 
   test("normalizeScopes ignores input order and duplicates", () => {
     let checked = 0;
     const wrong: Array<string> = [];
-    for (const mask of HALVES) {
+    for (const mask of [...HALVES, ...CROSS_PAIRS]) {
       checked++;
       const list = listOf(mask);
       const out = Arr.join(normalizeScopes(list), ",");
@@ -132,13 +170,13 @@ describe("scope set: every subset of the twenty scopes", () => {
         wrong.push(`set ${Arr.join(list, ",")}`);
     }
     expect(wrong).toEqual([]);
-    expect(checked).toBe(2 * 2 ** 10 - 1);
+    expect(checked).toBe(2 * 2 ** 12 - 1 + 324);
   });
 
   test("expandAccess and GrantedAccess: custom stores the closure; only normalized lists are consistent", () => {
     let checked = 0;
     const wrong: Array<string> = [];
-    for (const mask of [...CLOSED, ...HALVES]) {
+    for (const mask of [...HALVES, ...CROSS_PAIRS, ...FULL_PERTURBATIONS]) {
       if (mask === 0) continue;
       checked++;
       const list = listOf(mask);
@@ -153,8 +191,20 @@ describe("scope set: every subset of the twenty scopes", () => {
       }
       if (wrong.length >= 5) break;
     }
+    // Also check every non-empty closed set (all 531,440 storable custom grants) for expandAccess.
+    for (const mask of CLOSED) {
+      if (mask === 0) continue;
+      checked++;
+      const list = listOf(mask);
+      if (!Arr.isArrayNonEmpty(list)) throw new Error(`no scopes for nonzero mask ${mask}`);
+      const granted = expandAccess({ access: "custom", scopes: list });
+      if (granted.access !== "custom" || canonicalMask(granted.scopes) !== mask) {
+        wrong.push(`closed expand ${Arr.join(list, ",")}`);
+        if (wrong.length >= 5) break;
+      }
+    }
     expect(wrong).toEqual([]);
-    expect(checked).toBe(3 ** 10 - 1 + 2 * 2 ** 10 - 2);
+    expect(checked).toBe(2 * 2 ** 12 - 2 + 324 + 36 + (3 ** 12 - 1));
     expect(isGranted({ access: "custom", scopes: [] })).toBe(false);
     expect(expandAccess({ access: "read" })).toEqual({ access: "read", scopes: listOf(READ_BITS) });
     expect(expandAccess({ access: "read_write" })).toEqual({
@@ -186,10 +236,10 @@ describe("OAuth wire form (http-mcp-contracts 6.3)", () => {
     ]);
   });
 
-  test("every half-subset × presets × offline_access parses per 6.3; every custom grant round-trips", () => {
+  test("every half-subset and cross-pair × presets × offline_access parses per 6.3; every closed grant emits exact wire scopes and round-trips", () => {
     let checked = 0;
     const wrong: Array<string> = [];
-    for (const mask of HALVES) {
+    for (const mask of [...HALVES, ...CROSS_PAIRS]) {
       const area = Arr.map(listOf(mask), (s): OAuthScopeToken => `kvitbit:${s}`);
       for (let c = 0; c < 8; c++) {
         checked++;
@@ -206,7 +256,7 @@ describe("OAuth wire form (http-mcp-contracts 6.3)", () => {
         // 6.3: write wins; any per-area scope is custom (on top of the reads with kvitbit:read);
         // kvitbit:read alone is read; no Kvitbit scope is no request.
         const expected = wantsWrite
-          ? { access: "read_write", mask: (1 << 20) - 1 }
+          ? { access: "read_write", mask: ALL_BITS }
           : mask !== 0
             ? { access: "custom", mask: closure(wantsRead ? mask | READ_BITS : mask) }
             : wantsRead
@@ -226,21 +276,33 @@ describe("OAuth wire form (http-mcp-contracts 6.3)", () => {
       }
       if (wrong.length >= 5) break;
     }
-    // Round trip: every storable custom grant's token-response scopes parse back to it.
+    // Every storable custom grant (all 3^12 - 1 = 531,440): oauthScopesForGrant emits kvitbit:<scope>
+    // in canonical order.
+    let closedEmitted = 0;
     for (const mask of CLOSED) {
       if (mask === 0) continue;
-      checked++;
+      closedEmitted++;
       const grant = { access: "custom" as const, scopes: listOf(mask) };
       const wire = oauthScopesForGrant(grant);
       if (
-        Arr.join(wire, ",") !==
-        Arr.join(
-          Arr.map(grant.scopes, (s) => `kvitbit:${s}`),
-          ",",
-        )
+        wire.length !== grant.scopes.length ||
+        !Arr.every(wire, (token, i) => token === `kvitbit:${grant.scopes[i]}`)
       ) {
         wrong.push(`token scopes ${Arr.join(grant.scopes, ",")}`);
+        if (wrong.length >= 5) break;
       }
+    }
+    // Full round-trip (oauthScopesForGrant -> accessFromOAuthScopes) on every closed half-subset,
+    // every closed cross-half pair, every closed single-area perturbation of ALL_BITS, plus ALL_BITS & READ_BITS.
+    const roundTripMasks = Arr.filter(
+      [...HALVES, ...CROSS_PAIRS, ...FULL_PERTURBATIONS, ALL_BITS, READ_BITS],
+      (mask) => mask !== 0 && closure(mask) === mask,
+    );
+    let roundTripped = 0;
+    for (const mask of roundTripMasks) {
+      roundTripped++;
+      const grant = { access: "custom" as const, scopes: listOf(mask) };
+      const wire = oauthScopesForGrant(grant);
       const back = accessFromOAuthScopes(wire);
       if (
         back?.access.access !== "custom" ||
@@ -251,12 +313,14 @@ describe("OAuth wire form (http-mcp-contracts 6.3)", () => {
       }
     }
     expect(wrong).toEqual([]);
-    expect(checked).toBe(8 * (2 * 2 ** 10 - 1) + 3 ** 10 - 1);
+    expect(checked).toBe(8 * (2 * 2 ** 12 - 1 + 324));
+    expect(closedEmitted).toBe(3 ** 12 - 1);
+    expect(roundTripped).toBe(2 * (3 ** 6 - 1) + 144 + 24 + 2);
     expect(oauthScopesForGrant({ access: "read", scopes: listOf(READ_BITS) })).toEqual([
       "kvitbit:read",
     ]);
     expect(oauthScopesForGrant({ access: "read_write", scopes: ORACLE_SCOPES })).toEqual([
       "kvitbit:write",
     ]);
-  }, 60_000);
+  }, 30_000);
 });

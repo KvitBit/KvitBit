@@ -92,7 +92,10 @@ function LoadedWorkspaceOverrides(props: {
   readonly push: boolean;
   readonly confirmWrite: () => void;
 }) {
-  const channels = useMemo(() => notificationChannels(props.push), [props.push]);
+  const channels = useMemo(
+    () => notificationChannels({ push: props.push, webhook: true }),
+    [props.push],
+  );
   const loaded = useMemo(
     () => overrideRows({ prefs: props.prefs, channels }),
     [props.prefs, channels],

@@ -62,6 +62,7 @@ import { withIdempotency } from "../../shared/idempotency";
 import { IdGenerator, newId } from "../../shared/ids";
 import { checkRevision } from "../../shared/revision";
 import { CoreStore } from "../../store/CoreStore";
+import { Alerts } from "../notifications/emit";
 import type { ExpenseFields, ExpenseRow, SupplierRecord, SupplierRef } from "./model";
 import {
   computeFigures,
@@ -171,6 +172,7 @@ export const makeExpenses = Effect.fn("makeExpenses")(function* (options: Expens
   const blobs = yield* BlobStorage;
   const rates = yield* FxFixings;
   const suppliers = yield* ExpenseSuppliers;
+  const alerts = yield* Alerts;
   const ids = yield* IdGenerator;
 
   const provide = <A, E>(
@@ -178,7 +180,7 @@ export const makeExpenses = Effect.fn("makeExpenses")(function* (options: Expens
   ): Effect.Effect<A, E> =>
     effect.pipe(Effect.provideService(CoreStore, store), Effect.provideService(IdGenerator, ids));
 
-  const services = { store, repo, blobs, rates, suppliers, ...limits };
+  const services = { store, repo, blobs, rates, suppliers, alerts, ...limits };
   const impl: ExpensesImpl = {
     record: (caller, input, opts) => provide(recordExpense(services, caller, input, opts)),
     edit: (caller, id, patch, expectedRevision) =>
@@ -238,6 +240,7 @@ interface ExpenseServices {
   readonly blobs: BlobStorage["Service"];
   readonly rates: FxFixings["Service"];
   readonly suppliers: ExpenseSuppliers["Service"];
+  readonly alerts: Alerts["Service"];
   readonly maxBytes: number;
   readonly types: ReadonlyArray<string>;
 }
@@ -395,7 +398,7 @@ const preservePaymentTerms = (current: ExpenseRow, prepared: ExpenseRow) => {
 
 const recordExpense = Effect.fnUntraced(
   function* (
-    { repo, rates, suppliers }: ExpenseServices,
+    { repo, rates, suppliers, alerts }: ExpenseServices,
     ...[caller, input, opts]: Parameters<ExpensesImpl["record"]>
   ) {
     const { caller: workspaceCaller, workspaceId } = yield* authorizeInWorkspace(
@@ -447,6 +450,26 @@ const recordExpense = Effect.fnUntraced(
           subject: subject(saved.id),
           action: "expense.record",
           revision: saved.revision,
+        });
+        yield* alerts.emit({
+          workspaceId,
+          actorUserId: workspaceCaller._tag === "Member" ? workspaceCaller.userId : null,
+          resource: { type: "Expense", id: saved.id },
+          dedupeKey: `expense.created:${saved.id}`,
+          params: {
+            topic: "expense.created",
+            version: 1,
+            expenseId: saved.id,
+            description: saved.note ?? saved.supplierDocumentNumber ?? null,
+            currency: saved.currency,
+            amount:
+              saved.figures === null
+                ? saved.total === null
+                  ? null
+                  : BigDecimal.format(saved.total)
+                : BigDecimal.format(saved.figures.totals.gross.amount),
+            supplierName: saved.supplier?.name ?? null,
+          },
         });
         return yield* viewOf(repo, workspaceId, saved);
       }),
@@ -503,7 +526,7 @@ const editExpense = Effect.fnUntraced(
 
 const removeExpense = Effect.fnUntraced(
   function* (
-    { store, repo }: ExpenseServices,
+    { store, repo, alerts }: ExpenseServices,
     ...[caller, id, expectedRevision]: Parameters<ExpensesImpl["remove"]>
   ) {
     const { workspaceId } = yield* authorizeInWorkspace(caller, "expense.write");
@@ -524,6 +547,25 @@ const removeExpense = Effect.fnUntraced(
           subject: subject(id),
           action: "expense.remove",
           revision: saved.revision,
+        });
+        yield* alerts.emit({
+          workspaceId,
+          actorUserId: caller._tag === "Member" ? caller.userId : null,
+          resource: { type: "Expense", id: saved.id },
+          dedupeKey: `expense.deleted:${saved.id}`,
+          params: {
+            topic: "expense.deleted",
+            version: 1,
+            expenseId: saved.id,
+            description: saved.note ?? saved.supplierDocumentNumber ?? null,
+            currency: saved.currency,
+            amount:
+              saved.figures === null
+                ? saved.total === null
+                  ? null
+                  : BigDecimal.format(saved.total)
+                : BigDecimal.format(saved.figures.totals.gross.amount),
+          },
         });
       }),
     );

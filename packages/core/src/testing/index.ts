@@ -41,8 +41,10 @@ export {
   NotificationSettingsRepoMemory,
   NotificationsRepoMemory,
   NotificationTimersMemory,
+  PersonalWebhooksRepoMemory,
   StartedAlertJobs,
   StartedNotificationTimers,
+  WebhooksRepoMemory,
 } from "../modules/notifications";
 export { NumberingSeriesRepoMemory, NumberingTestLayer } from "../modules/numbering";
 export {

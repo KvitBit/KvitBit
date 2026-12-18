@@ -95,4 +95,116 @@ describe("alert copy in every Locale", () => {
       renderPush({ topic: "document.delivery_failed", severity: "info", locale: "vi" }),
     ).toEqual({ title: "Kvitbit", body: "Không thể gửi chứng từ." });
   });
+
+  test("all 9 business topics translate across all 6 locales and keep push copy strictly PII-free", () => {
+    const BUSINESS = [
+      {
+        topic: "document.issued",
+        params: {
+          version: 1,
+          documentId: "d1",
+          kind: "invoice",
+          documentNumber: "2026-9999",
+          currency: "CZK",
+          grossAmount: "42000",
+          contactName: "Secret Buyer s.r.o.",
+        },
+      },
+      {
+        topic: "document.cancelled",
+        params: {
+          version: 1,
+          documentId: "d1",
+          kind: "invoice",
+          documentNumber: "2026-9999",
+          creditNoteId: null,
+        },
+      },
+      {
+        topic: "document.paid",
+        params: {
+          version: 1,
+          documentId: "d1",
+          kind: "invoice",
+          documentNumber: "2026-9999",
+          currency: "CZK",
+          grossAmount: "42000",
+          paidAmount: "42000",
+          settlement: "paid",
+        },
+      },
+      {
+        topic: "payment.recorded",
+        params: {
+          version: 1,
+          paymentId: "p1",
+          targetKind: "document",
+          targetId: "d1",
+          documentNumber: "2026-9999",
+          currency: "CZK",
+          amount: "42000",
+          method: "bank_transfer",
+        },
+      },
+      {
+        topic: "payment.removed",
+        params: {
+          version: 1,
+          paymentId: "p1",
+          targetKind: "document",
+          targetId: "d1",
+          documentNumber: "2026-9999",
+          currency: "CZK",
+          amount: "42000",
+        },
+      },
+      {
+        topic: "expense.created",
+        params: {
+          version: 1,
+          expenseId: "e1",
+          description: "Private Laptop",
+          currency: "CZK",
+          amount: "42000",
+          supplierName: "Secret Supplier",
+        },
+      },
+      {
+        topic: "expense.deleted",
+        params: {
+          version: 1,
+          expenseId: "e1",
+          description: "Private Laptop",
+          currency: "CZK",
+          amount: "42000",
+        },
+      },
+      {
+        topic: "contact.created",
+        params: { version: 1, contactId: "c1", name: "Secret Buyer s.r.o.", ico: "12345678" },
+      },
+      {
+        topic: "contact.updated",
+        params: { version: 1, contactId: "c1", name: "Secret Buyer s.r.o.", ico: "12345678" },
+      },
+    ] as const;
+
+    for (const { topic, params } of BUSINESS) {
+      const en = renderAlert({ topic, params: { topic, ...params }, locale: "en" }).text;
+      const pushEn = renderPush({ topic, severity: "info", locale: "en" }).body;
+      for (const locale of NEW_LOCALES) {
+        const text = renderAlert({ topic, params: { topic, ...params }, locale }).text;
+        expect(text.length).toBeGreaterThan(0);
+        expect(text).not.toBe(en);
+        const push = renderPush({ topic, severity: "info", locale }).body;
+        expect(push.length).toBeGreaterThan(0);
+        expect(push).not.toBe(pushEn);
+        // PII-free push invariant (ADR-0010): no names, numbers, or amounts.
+        expect(push).not.toContain("Secret Buyer");
+        expect(push).not.toContain("2026-9999");
+        expect(push).not.toContain("42000");
+        expect(push).not.toContain("Private Laptop");
+      }
+    }
+  });
 });

@@ -1,0 +1,284 @@
+/** Shared presentational building blocks for workspace and personal webhooks (ADR-0016). */
+import type { AlertTopic, WebhookDeliveryId } from "@kvitbit/domain/contract";
+import { describeError } from "@kvitbit/ui-port/api";
+import { formatDateTime } from "@kvitbit/ui-port/format";
+import {
+  BUSINESS_ALERT_TOPICS,
+  OPERATIONAL_ALERT_TOPICS,
+  topicLabel,
+  WEBHOOK_ROTATE_GRACE_PRESETS,
+  type WebhookDeliveryRow,
+  webhookDeliveryRows,
+  webhookRotationLabel,
+} from "@kvitbit/ui-port/view-models";
+import * as Arr from "effect/Array";
+import * as Option from "effect/Option";
+import { Copy, RotateCw } from "lucide-react-native";
+import { View } from "react-native";
+import { useI18n } from "../../i18n/i18n-provider";
+import {
+  Badge,
+  Banner,
+  Button,
+  Card,
+  EmptyState,
+  ListSkeleton,
+  MetaLine,
+  SegmentedChoice,
+  SwitchRow,
+  Text,
+} from "../../ui";
+import type { RedeliverNotice, WebhookDeliveriesState } from "./use-webhook-deliveries";
+
+export function SecretCard(props: {
+  readonly secret: string;
+  readonly onCopy: () => void;
+  readonly onDone: () => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <Card className="gap-2">
+      <Text variant="titleMedium">{t("workspace.webhooks.secret.title")}</Text>
+      <Banner tone="warning" text={t("workspace.webhooks.secret.warning")} />
+      <Text testID="webhook-secret-value" variant="row" numeric selectable>
+        {props.secret}
+      </Text>
+      <View className="flex-row flex-wrap gap-2">
+        <Button
+          testID="webhook-copy-secret"
+          kind="filled"
+          icon={Copy}
+          label={t("workspace.webhooks.secret.copy")}
+          onPress={props.onCopy}
+        />
+        <Button kind="text" label={t("workspace.webhooks.secret.done")} onPress={props.onDone} />
+      </View>
+    </Card>
+  );
+}
+
+export function TopicSwitchGroups(props: {
+  readonly selected: ReadonlyArray<AlertTopic>;
+  readonly onToggle: (topic: AlertTopic) => void;
+}) {
+  const { t, text } = useI18n();
+  return (
+    <View className="gap-2">
+      <Text variant="labelMedium" color="onSurfaceVariant">
+        {t("account.notifications.group.operational")}
+      </Text>
+      {Arr.map(OPERATIONAL_ALERT_TOPICS, (topic) => (
+        <SwitchRow
+          key={topic}
+          label={text(topicLabel(topic))}
+          value={props.selected.includes(topic)}
+          onChange={() => props.onToggle(topic)}
+        />
+      ))}
+      <Text variant="labelMedium" color="onSurfaceVariant">
+        {t("account.notifications.group.business")}
+      </Text>
+      {Arr.map(BUSINESS_ALERT_TOPICS, (topic) => (
+        <SwitchRow
+          key={topic}
+          label={text(topicLabel(topic))}
+          value={props.selected.includes(topic)}
+          onChange={() => props.onToggle(topic)}
+        />
+      ))}
+    </View>
+  );
+}
+
+export function RotationStatus(props: {
+  readonly previousSecretExpiresAt: string | null;
+  readonly isRotating: boolean;
+  readonly busy: boolean;
+  readonly onExpire: () => void;
+}) {
+  const { t, text } = useI18n();
+  if (!props.isRotating) return null;
+  const label = webhookRotationLabel({ previousSecretExpiresAt: props.previousSecretExpiresAt });
+  return (
+    <View className="gap-2">
+      <View className="flex-row flex-wrap items-center gap-2">
+        <Badge tone="warning" label={t("workspace.webhooks.rotation.badge")} />
+        {Option.isSome(label) && (
+          <Text variant="bodySmall" color="onSurfaceVariant">
+            {text(label.value)}
+          </Text>
+        )}
+      </View>
+      <View className="flex-row">
+        <Button
+          testID="webhook-expire-previous"
+          kind="outlined"
+          label={t("workspace.webhooks.rotation.expirePrevious")}
+          disabled={props.busy}
+          onPress={props.onExpire}
+        />
+      </View>
+    </View>
+  );
+}
+
+export function RotateSecretCard(props: {
+  readonly graceSeconds: number;
+  readonly busy: boolean;
+  readonly onSelectGrace: (seconds: number) => void;
+  readonly onConfirm: () => void;
+  readonly onCancel: () => void;
+}) {
+  const { t, text } = useI18n();
+  const choices = Arr.map(WEBHOOK_ROTATE_GRACE_PRESETS, (preset) => ({
+    value: String(preset.seconds),
+    label: text(preset.label),
+  }));
+  const onChange = (value: string) => {
+    Option.map(
+      Arr.findFirst(WEBHOOK_ROTATE_GRACE_PRESETS, (p) => String(p.seconds) === value),
+      (preset) => props.onSelectGrace(preset.seconds),
+    );
+  };
+  return (
+    <Card className="gap-2">
+      <Text variant="titleSmall">{t("workspace.webhooks.rotate.title")}</Text>
+      <Text variant="bodySmall" color="onSurfaceVariant">
+        {t("workspace.webhooks.rotate.intro")}
+      </Text>
+      <SegmentedChoice
+        label={t("workspace.webhooks.rotate.gracePeriod")}
+        value={String(props.graceSeconds)}
+        choices={choices}
+        onChange={onChange}
+      />
+      <View className="flex-row flex-wrap gap-2">
+        <Button
+          testID="webhook-rotate-confirm"
+          label={t("workspace.webhooks.rotate.confirm")}
+          busy={props.busy}
+          onPress={props.onConfirm}
+        />
+        <Button
+          kind="text"
+          label={t("workspace.webhooks.cancel")}
+          disabled={props.busy}
+          onPress={props.onCancel}
+        />
+      </View>
+    </Card>
+  );
+}
+
+function RedeliverNoticeBanner(props: { readonly notice: RedeliverNotice }) {
+  const { t } = useI18n();
+  const { notice } = props;
+  return (
+    <Banner
+      tone={notice.delivered ? "info" : "error"}
+      text={
+        notice.delivered
+          ? t("workspace.webhooks.deliveries.redelivered")
+          : t("workspace.webhooks.deliveries.redeliverFailed", { error: notice.error ?? "—" })
+      }
+    />
+  );
+}
+
+function DeliveryRowItem(props: {
+  readonly row: WebhookDeliveryRow;
+  readonly redelivering: boolean;
+  readonly disabled: boolean;
+  readonly onRedeliver: () => void;
+}) {
+  const { t, text, locale } = useI18n();
+  const { row } = props;
+  const metaParts = Arr.getSomes([
+    Option.fromNullishOr(row.httpStatusLabel).pipe(Option.map(text)),
+    Option.some(text(row.attemptLabel)),
+    Option.fromNullishOr(row.durationLabel).pipe(Option.map(text)),
+    Option.some(formatDateTime({ locale, instant: row.createdAt })),
+  ]);
+  return (
+    <View
+      testID={`webhook-delivery-${row.id}`}
+      className="gap-1 border-b border-outline-variant py-2"
+    >
+      <View className="flex-row flex-wrap items-center gap-2">
+        <Text variant="row">{text(row.topicLabel)}</Text>
+        <Badge tone={row.tone} label={text(row.statusLabel)} />
+        {row.redeliveredFromId !== null && (
+          <Badge tone="info" label={t("workspace.webhooks.deliveries.redeliveredBadge")} />
+        )}
+      </View>
+      <MetaLine parts={metaParts} />
+      {row.error !== null && (
+        <Text variant="bodySmall" color="error">
+          {row.error}
+        </Text>
+      )}
+      {row.canRedeliver && (
+        <View className="flex-row">
+          <Button
+            testID={`webhook-redeliver-${row.id}`}
+            kind="text"
+            icon={RotateCw}
+            label={t("workspace.webhooks.deliveries.redeliver")}
+            busy={props.redelivering}
+            disabled={props.disabled}
+            onPress={props.onRedeliver}
+          />
+        </View>
+      )}
+    </View>
+  );
+}
+
+export function WebhookDeliveryLog<Id extends string>(props: {
+  readonly intro: string;
+  readonly webhookEnabled: boolean;
+  readonly state: WebhookDeliveriesState<Id>;
+  readonly onLoadMore: () => void;
+  readonly onRedeliver: (deliveryId: WebhookDeliveryId) => void;
+}) {
+  const { t, text } = useI18n();
+  const { state } = props;
+  const rows = webhookDeliveryRows({
+    deliveries: state.items,
+    webhookEnabled: props.webhookEnabled,
+  });
+  return (
+    <Card className="gap-2">
+      <Text variant="titleSmall">{t("workspace.webhooks.deliveries.title")}</Text>
+      <Text variant="bodySmall" color="onSurfaceVariant">
+        {props.intro}
+      </Text>
+      {state.error !== null && <Banner tone="error" text={text(describeError(state.error).text)} />}
+      {state.notice !== null && <RedeliverNoticeBanner notice={state.notice} />}
+      {state.loading && rows.length === 0 ? (
+        <ListSkeleton rows={2} showLeading={false} />
+      ) : rows.length === 0 ? (
+        <EmptyState title={t("workspace.webhooks.deliveries.empty")} />
+      ) : (
+        Arr.map(rows, (row) => (
+          <DeliveryRowItem
+            key={row.id}
+            row={row}
+            redelivering={state.redeliveringId === row.id}
+            disabled={state.redeliveringId !== null}
+            onRedeliver={() => props.onRedeliver(row.id)}
+          />
+        ))
+      )}
+      {state.nextCursor !== null && (
+        <Button
+          testID="webhook-deliveries-load-more"
+          kind="text"
+          label={t("notifications.loadMore")}
+          busy={state.loading}
+          onPress={props.onLoadMore}
+        />
+      )}
+    </Card>
+  );
+}

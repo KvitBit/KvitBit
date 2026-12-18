@@ -26,4 +26,6 @@ export {
   signedHeaders,
   signWebhook,
   TIMESTAMP_HEADER,
+  type VerifyWebhookInput,
+  verifyWebhookSignature,
 } from "./sign";

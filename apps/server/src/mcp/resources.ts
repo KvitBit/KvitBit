@@ -1,27 +1,36 @@
 /**
- * MCP Resources (http-mcp-contracts section 6.7):
- * - 4 static resources (`resources/list`)
+ * MCP Resources (http-mcp-contracts section 6.7, ADR-0016):
+ * - 8 static resources (`resources/list`)
  * - 5 RFC 6570 URI templates (`resources/templates/list`)
  * - `resources/read` handler with 5 MB blob limit (`Invalid{attachment.too_large}`)
  */
 
-import { MCP_RESOURCE_BLOB_MAX_BYTES, MCP_RESOURCES } from "@kvitbit/api-contract";
-import { can } from "@kvitbit/core";
 import {
+  MCP_RESOURCE_BLOB_MAX_BYTES,
+  MCP_RESOURCES,
+  NotificationPage,
+} from "@kvitbit/api-contract";
+import { can, Inbox } from "@kvitbit/core";
+import {
+  type Action,
   AttachmentId,
   ContactId,
   Contacts,
   ContactView,
   type CoreError,
   DocumentId,
+  DocumentSummary,
   Documents,
   DocumentView,
   ExpenseId,
+  ExpenseSummary,
   Expenses,
   ExpenseView,
+  Forbidden,
   Invalid,
   Locale,
   type MemberCaller,
+  Page,
   PdfTemplate,
   PriceList,
   PriceListItemView,
@@ -32,6 +41,7 @@ import {
 } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
@@ -64,6 +74,11 @@ type McpResourceContent =
 const RESOURCE_METADATA: Readonly<
   Record<string, { readonly name: string; readonly description: string }>
 > = {
+  "kvitbit://notifications": {
+    name: "Notifications",
+    description:
+      "Authenticated member's Member Alerts strictly within the granted Workspace (up to 50 recent items).",
+  },
   "kvitbit://workspace": {
     name: "Workspace",
     description:
@@ -76,6 +91,19 @@ const RESOURCE_METADATA: Readonly<
   "kvitbit://price-list": {
     name: "Price List",
     description: "Catalog of Price List Items in the current Workspace.",
+  },
+  "kvitbit://documents": {
+    name: "Documents",
+    description:
+      "Recent documents in the current Workspace (bounded summary page, up to 50 items).",
+  },
+  "kvitbit://contacts": {
+    name: "Contacts",
+    description: "Contacts in the current Workspace (bounded summary page, up to 50 items).",
+  },
+  "kvitbit://expenses": {
+    name: "Expenses",
+    description: "Recent expenses in the current Workspace (bounded summary page, up to 50 items).",
   },
   "kvitbit://guide": {
     name: "Kvitbit Guide",
@@ -172,8 +200,12 @@ const encodeWorkspace = makeResourceEncoder(WorkspaceView);
 const encodeTemplates = makeResourceEncoder(Schema.Array(TemplateView));
 const encodePriceList = makeResourceEncoder(Schema.Array(PriceListItemView));
 const encodeDocument = makeResourceEncoder(DocumentView);
+const encodeDocumentsPage = makeResourceEncoder(Page(DocumentSummary));
+const encodeNotificationsPage = makeResourceEncoder(NotificationPage);
 const encodeContact = makeResourceEncoder(ContactView);
+const encodeContactsPage = makeResourceEncoder(Page(ContactView));
 const encodeExpense = makeResourceEncoder(ExpenseView);
+const encodeExpensesPage = makeResourceEncoder(Page(ExpenseSummary));
 
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Json));
 const jsonContent = (uri: string, encoded: Schema.Json) =>
@@ -188,7 +220,168 @@ export type McpResourceServices =
   | PriceList
   | Documents
   | Contacts
-  | Expenses;
+  | Expenses
+  | Inbox;
+
+const COLLECTION_PAGE_LIMIT = 50;
+
+const STATIC_SUBSCRIBABLE: Readonly<Record<string, Action>> = {
+  "kvitbit://notifications": "notification.read",
+  "kvitbit://workspace": "workspace.read",
+  "kvitbit://templates": "template.read",
+  "kvitbit://price-list": "priceList.read",
+  "kvitbit://documents": "document.read",
+  "kvitbit://contacts": "contact.read",
+  "kvitbit://expenses": "expense.read",
+};
+
+const isDocumentId = Schema.is(DocumentId);
+const isContactId = Schema.is(ContactId);
+const isExpenseId = Schema.is(ExpenseId);
+
+type SubscribableTarget =
+  | { readonly kind: "static"; readonly action: Action }
+  | { readonly kind: "document"; readonly action: "document.read"; readonly id: DocumentId }
+  | { readonly kind: "contact"; readonly action: "contact.read"; readonly id: ContactId }
+  | { readonly kind: "expense"; readonly action: "expense.read"; readonly id: ExpenseId };
+
+const parseSubscribableTarget = (uri: string): Option.Option<SubscribableTarget> => {
+  const staticAction = STATIC_SUBSCRIBABLE[uri];
+  if (staticAction !== undefined) return Option.some({ kind: "static", action: staticAction });
+  const parsed = URL.parse(uri);
+  if (parsed === null || parsed.protocol !== "kvitbit:" || parsed.search !== "") {
+    return Option.none();
+  }
+  const segments = Arr.map(
+    Arr.filter(Str.split(parsed.pathname, "/"), (s) => s.length > 0),
+    decodeURIComponent,
+  );
+  if (segments.length !== 1) return Option.none();
+  const [id = ""] = segments;
+  if (parsed.hostname === "documents" && isDocumentId(id)) {
+    return Option.some({ kind: "document", action: "document.read", id });
+  }
+  if (parsed.hostname === "contacts" && isContactId(id)) {
+    return Option.some({ kind: "contact", action: "contact.read", id });
+  }
+  if (parsed.hostname === "expenses" && isExpenseId(id)) {
+    return Option.some({ kind: "expense", action: "expense.read", id });
+  }
+  return Option.none();
+};
+
+/** Whether `caller` is currently authorized to receive updates for `uri` (used by SSE & subscribe). */
+export const authorizeSubscribableUri = ({
+  caller,
+  uri,
+}: {
+  readonly caller: MemberCaller;
+  readonly uri: string;
+}): boolean =>
+  Option.match(parseSubscribableTarget(uri), {
+    onNone: () => false,
+    onSome: (target) => can(caller, target.action),
+  });
+
+/**
+ * Validates that `uri` is a supported subscribable resource, checks read scope, and verifies
+ * single-entity existence inside the caller's Workspace (rule R2).
+ */
+export const verifySubscribableResource = Effect.fn("verifySubscribableResource")(function* (
+  uri: string,
+  caller: MemberCaller,
+): Effect.fn.Return<void, ResourceInvalidParams | CoreError, McpResourceServices> {
+  const parsed = parseSubscribableTarget(uri);
+  if (Option.isNone(parsed)) {
+    return yield* ResourceInvalidParams.make({
+      message: `Resource URI does not support subscriptions: ${uri}`,
+    });
+  }
+  const target = parsed.value;
+  if (!can(caller, target.action)) {
+    return yield* Forbidden.make({ action: target.action });
+  }
+  if (target.kind === "document") {
+    yield* (yield* Documents).get(caller, target.id);
+  } else if (target.kind === "contact") {
+    yield* (yield* Contacts).get(caller, target.id);
+  } else if (target.kind === "expense") {
+    yield* (yield* Expenses).get(caller, target.id);
+  }
+});
+
+const readNotificationsResource = Effect.fnUntraced(function* (uri: string, caller: MemberCaller) {
+  if (!can(caller, "notification.read")) {
+    return yield* Forbidden.make({ action: "notification.read" });
+  }
+  const inbox = yield* Inbox;
+  const page = yield* inbox.list(
+    { userId: caller.userId },
+    {
+      unreadOnly: false,
+      limit: COLLECTION_PAGE_LIMIT,
+      cursor: null,
+      workspaceId: caller.workspaceId,
+    },
+  );
+  const body = {
+    nextCursor: page.nextCursor,
+    items: Arr.map(page.items, (row) => ({
+      id: row.id,
+      workspaceId: row.workspaceId,
+      topic: row.topic,
+      severity: row.severity,
+      params: jsonizeOpenValue(row.params),
+      resource:
+        row.resourceType === null || row.resourceId === null
+          ? null
+          : { type: row.resourceType, id: row.resourceId },
+      readAt: row.readAt,
+      createdAt: row.createdAt,
+    })),
+  };
+  const encoded = yield* encodeNotificationsPage(body);
+  return [yield* jsonContent(uri, encoded)];
+});
+
+const readDocumentsCollectionResource = Effect.fnUntraced(function* (
+  uri: string,
+  caller: MemberCaller,
+) {
+  const documents = yield* Documents;
+  const page = yield* documents.list(caller, { limit: COLLECTION_PAGE_LIMIT });
+  const encoded = yield* encodeDocumentsPage({
+    items: Arr.map(page.items, jsonizeOpenValue),
+    nextCursor: page.nextCursor,
+  });
+  return [yield* jsonContent(uri, encoded)];
+});
+
+const readContactsCollectionResource = Effect.fnUntraced(function* (
+  uri: string,
+  caller: MemberCaller,
+) {
+  const contacts = yield* Contacts;
+  const page = yield* contacts.search(caller, { limit: COLLECTION_PAGE_LIMIT });
+  const encoded = yield* encodeContactsPage({
+    items: Arr.map(page.items, jsonizeOpenValue),
+    nextCursor: page.nextCursor,
+  });
+  return [yield* jsonContent(uri, encoded)];
+});
+
+const readExpensesCollectionResource = Effect.fnUntraced(function* (
+  uri: string,
+  caller: MemberCaller,
+) {
+  const expenses = yield* Expenses;
+  const page = yield* expenses.list(caller, { limit: COLLECTION_PAGE_LIMIT });
+  const encoded = yield* encodeExpensesPage({
+    items: Arr.map(page.items, jsonizeOpenValue),
+    nextCursor: page.nextCursor,
+  });
+  return [yield* jsonContent(uri, encoded)];
+});
 
 const readWorkspaceResource = Effect.fnUntraced(function* (uri: string, caller: MemberCaller) {
   const ws = yield* Workspaces;
@@ -344,12 +537,20 @@ export const readResource = Effect.fn("readMcpResource")(function* (
   switch (uri) {
     case "kvitbit://guide":
       return [{ uri, mimeType: "text/markdown", text: guideMarkdown(caller.locale) }];
+    case "kvitbit://notifications":
+      return yield* readNotificationsResource(uri, caller);
     case "kvitbit://workspace":
       return yield* readWorkspaceResource(uri, caller);
     case "kvitbit://templates":
       return yield* readTemplatesResource(uri, caller);
     case "kvitbit://price-list":
       return yield* readPriceListResource(uri, caller);
+    case "kvitbit://documents":
+      return yield* readDocumentsCollectionResource(uri, caller);
+    case "kvitbit://contacts":
+      return yield* readContactsCollectionResource(uri, caller);
+    case "kvitbit://expenses":
+      return yield* readExpensesCollectionResource(uri, caller);
     default:
       return yield* readTemplatedResource(uri, caller);
   }

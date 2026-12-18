@@ -7,13 +7,19 @@
  * compare-and-set before sending, so a crash after the claim loses that digest (at most once);
  * the inbox still holds every alert.
  */
-import { type Locale, NotificationDeliveryId, type UserId } from "@kvitbit/domain/contract";
+import {
+  AlertTopic,
+  type Locale,
+  NotificationDeliveryId,
+  type UserId,
+} from "@kvitbit/domain/contract";
 import { EmailSender } from "@kvitbit/domain/ports";
 import * as EffectArray from "effect/Array";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import { newId } from "../../shared/ids";
 import { CoreStore } from "../../store/CoreStore";
 import { UserDirectory } from "../workspaces/ports";
@@ -37,6 +43,8 @@ const KINDS = ["daily", "weekly"] as const satisfies ReadonlyArray<DigestKind>;
 /** A week plus a day: covers a 169-hour DST week and a sweep that runs late. */
 const LOOKBACK_MILLIS = 8 * 24 * 60 * 60 * 1000;
 
+const isAlertTopic = Schema.is(AlertTopic);
+
 /** Rows whose effective email mode in their Workspace is `kind`; critical ones went instantly. */
 const digestRows = Effect.fn("digestRows")(function* (
   userId: UserId,
@@ -48,12 +56,13 @@ const digestRows = Effect.fn("digestRows")(function* (
   const user = yield* notificationsRepo.preferencesOfUser(userId);
   const overrides = yield* settingsRepo.overridesOfUser(userId);
   return EffectArray.filter(rows, (row) => {
-    if (!(row.topic in TOPIC_POLICY) || row.severity === "critical") return false;
+    if (!isAlertTopic(row.topic) || row.severity === "critical") return false;
     const match = (p: { readonly topic: string; readonly channel: string }) =>
       p.topic === row.topic && p.channel === "email";
     const email = resolvePreference({
       mandatory: false,
       channel: "email",
+      defaultEnabled: TOPIC_POLICY[row.topic].defaultEnabled,
       override: Option.getOrUndefined(
         EffectArray.findFirst(overrides, (o) => o.workspaceId === row.workspaceId && match(o)),
       ),

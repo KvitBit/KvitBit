@@ -1,11 +1,20 @@
 import { describe, expect, mock, test } from "bun:test";
-import { WebhookView, WorkspaceNotificationPreferences } from "@kvitbit/api-contract";
+import {
+  PersonalWebhookView,
+  WEBHOOK_ROTATE_GRACE_DEFAULT_SECONDS,
+  WebhookDeliveryView,
+  WebhookView,
+  WorkspaceNotificationPreferences,
+} from "@kvitbit/api-contract";
+import { WorkspaceId, WorkspaceSlug, type WorkspaceSummary } from "@kvitbit/domain/contract";
 import { message, translator } from "@kvitbit/ui-port/i18n";
 import {
   digestRows,
+  emptyPersonalWebhookDraft,
   emptyWebhookDraft,
   NOTIFICATION_CHANNELS,
   overrideRows,
+  personalWebhookRows,
   webhookRows,
 } from "@kvitbit/ui-port/view-models";
 import * as Effect from "effect/Effect";
@@ -27,7 +36,13 @@ mock.module("expo-clipboard", () => ({
 const { NotificationTimingView } = await import("./notification-timing");
 const { WorkspaceOverridesView } = await import("./workspace-notifications");
 const { WebhooksView } = await import("./webhooks");
-const { confirmWebhookDelete, copyWebhookSecret } = await import("./webhook-intents");
+const { PersonalWebhooksView } = await import("./personal-webhooks");
+const {
+  confirmExpirePreviousSecret,
+  confirmPersonalWebhookDelete,
+  confirmWebhookDelete,
+  copyWebhookSecret,
+} = await import("./webhook-intents");
 
 const within = (node: ReactElement) => <TestProviders>{node}</TestProviders>;
 const noop = () => undefined;
@@ -38,10 +53,61 @@ const webhook = Schema.decodeEffect(WebhookView)({
   url: "https://example.test/hook",
   topics: ["member.joined"],
   enabled: true,
+  previousSecretExpiresAt: null,
   lastDeliveredAt: null,
   lastError: "timeout",
   createdAt: "2026-11-30T10:00:00Z",
 }).pipe(Effect.runSync);
+
+const rotatingWebhook = Schema.decodeEffect(WebhookView)({
+  id: "0193a0b0-0000-7000-8000-0000000000d2",
+  name: "Billing",
+  url: "https://example.test/billing",
+  topics: ["document.paid"],
+  enabled: true,
+  previousSecretExpiresAt: "2026-12-01T10:00:00Z",
+  lastDeliveredAt: null,
+  lastError: null,
+  createdAt: "2026-11-30T10:00:00Z",
+}).pipe(Effect.runSync);
+
+const personalWebhook = Schema.decodeEffect(PersonalWebhookView)({
+  id: "0193a0b0-0000-7000-8000-0000000000f1",
+  name: "My Phone Hook",
+  url: "https://example.test/me",
+  workspaceFilterIds: ["0193a0b0-0000-7000-8000-0000000000bb"],
+  topics: ["member.joined"],
+  enabled: true,
+  previousSecretExpiresAt: "2026-12-01T10:00:00Z",
+  lastDeliveredAt: null,
+  lastError: null,
+  createdAt: "2026-11-30T10:00:00Z",
+  updatedAt: "2026-11-30T10:00:00Z",
+}).pipe(Effect.runSync);
+
+const delivery = Schema.decodeEffect(WebhookDeliveryView)({
+  id: "0193a0b0-0000-7000-8000-0000000000e1",
+  eventId: "evt_1",
+  topic: "document.paid",
+  status: "failed",
+  httpStatus: 502,
+  attempt: 3,
+  durationMs: 120,
+  error: "Bad gateway",
+  redeliveredFromId: null,
+  deliveredAt: null,
+  createdAt: "2026-11-30T10:00:00Z",
+}).pipe(Effect.runSync);
+
+const WORKSPACE: WorkspaceSummary = {
+  id: WorkspaceId.make("0193a0b0-0000-7000-8000-0000000000bb"),
+  slug: WorkspaceSlug.make("acme"),
+  name: "Acme s.r.o.",
+  role: "owner",
+  memberCount: 1,
+  taxRegime: "vat_payer",
+  closed: false,
+};
 
 describe("NotificationTimingView", () => {
   const base = {
@@ -129,8 +195,20 @@ describe("WorkspaceOverridesView", () => {
 });
 
 describe("WebhooksView", () => {
+  const emptyDeliveries = {
+    openId: null,
+    items: [],
+    nextCursor: null,
+    loading: false,
+    redeliveringId: null,
+    error: null,
+    notice: null,
+  };
   const props = {
     draft: null,
+    rotatingId: null,
+    rotateGraceSeconds: WEBHOOK_ROTATE_GRACE_DEFAULT_SECONDS,
+    deliveries: emptyDeliveries,
     busy: null,
     notice: null,
     secret: null,
@@ -139,11 +217,19 @@ describe("WebhooksView", () => {
     editDraft: noop,
     cancelDraft: noop,
     dismissSecret: noop,
+    openRotate: noop,
+    setRotateGraceSeconds: noop,
+    cancelRotate: noop,
     create: noop,
     setEnabled: noop,
     test: noop,
+    rotateSecret: noop,
+    toggleDeliveries: noop,
+    loadMoreDeliveries: noop,
+    redeliver: noop,
     onCopySecret: noop,
     onDelete: noop,
+    onExpirePrevious: noop,
   } as const;
 
   test("lists webhooks with status, a test result and actions, or an empty state", () => {
@@ -186,6 +272,118 @@ describe("WebhooksView", () => {
     expect(text).toContain("HTTPS URL");
     expect(findAll(tree, Switch).length).toBe(emptyWebhookDraft.topics.length);
   });
+
+  test("renders rotation status, grace presets picker and delivery log with redeliver", () => {
+    const tree = hostTree(
+      <WebhooksView
+        {...props}
+        rows={webhookRows([rotatingWebhook])}
+        rotatingId={rotatingWebhook.id}
+        deliveries={{
+          ...emptyDeliveries,
+          openId: rotatingWebhook.id,
+          items: [delivery],
+          nextCursor: "next",
+        }}
+      />,
+      within,
+    );
+    const text = allText(tree);
+    expect(text).toContain("Rotating");
+    expect(text).toContain("Previous secret active until 2026-12-01T10:00:00Z");
+    expect(text).toContain("Expire previous secret now");
+    expect(text).toContain("Immediate cutover (no grace window)");
+    expect(text).toContain("24 hours");
+    expect(text).toContain("Delivery log");
+    expect(text).toContain("Paid documents");
+    expect(text).toContain("HTTP 502");
+    expect(text).toContain("Bad gateway");
+    expect(text).toContain("Redeliver");
+    expect(text).toContain("Load more");
+  });
+});
+
+describe("PersonalWebhooksView", () => {
+  const emptyDeliveries = {
+    openId: null,
+    items: [],
+    nextCursor: null,
+    loading: false,
+    redeliveringId: null,
+    error: null,
+    notice: null,
+  };
+  const props = {
+    draft: null,
+    editingId: null,
+    rotatingId: null,
+    rotateGraceSeconds: WEBHOOK_ROTATE_GRACE_DEFAULT_SECONDS,
+    deliveries: emptyDeliveries,
+    busy: null,
+    notice: null,
+    secret: null,
+    error: null,
+    workspaces: [WORKSPACE],
+    openDraft: noop,
+    editDraft: noop,
+    cancelDraft: noop,
+    dismissSecret: noop,
+    openRotate: noop,
+    setRotateGraceSeconds: noop,
+    cancelRotate: noop,
+    create: noop,
+    saveEdit: noop,
+    setEnabled: noop,
+    test: noop,
+    rotateSecret: noop,
+    toggleDeliveries: noop,
+    loadMoreDeliveries: noop,
+    redeliver: noop,
+    onEdit: noop,
+    onCopySecret: noop,
+    onDelete: noop,
+    onExpirePrevious: noop,
+  } as const;
+
+  test("lists personal webhooks with workspace scope, rotation status and 90-day deliveries", () => {
+    const empty = hostTree(<PersonalWebhooksView {...props} rows={[]} />, within);
+    expect(allText(empty)).toContain("No personal webhooks yet.");
+
+    const tree = hostTree(
+      <PersonalWebhooksView
+        {...props}
+        rows={personalWebhookRows([personalWebhook])}
+        deliveries={{
+          ...emptyDeliveries,
+          openId: personalWebhook.id,
+          items: [delivery],
+        }}
+      />,
+      within,
+    );
+    const text = allText(tree);
+    expect(text).toContain("My Phone Hook");
+    expect(text).toContain("1 workspace");
+    expect(text).toContain("Previous secret active until 2026-12-01T10:00:00Z");
+    expect(text).toContain("Recent delivery attempts from the last 90 days.");
+  });
+
+  test("renders create form with workspace scope picker for selected workspaces", () => {
+    const tree = hostTree(
+      <PersonalWebhooksView
+        {...props}
+        rows={[]}
+        draft={{ ...emptyPersonalWebhookDraft, workspaceFilterIds: [WORKSPACE.id] }}
+      />,
+      within,
+    );
+    const text = allText(tree);
+    expect(text).toContain("Create personal webhook");
+    expect(text).toContain("All workspaces");
+    expect(text).toContain("Selected workspaces");
+    expect(text).toContain("Acme s.r.o.");
+    expect(findAll(tree, Switch).length).toBe(1 + 16);
+  });
 });
 
 describe("webhook intents", () => {
@@ -211,5 +409,35 @@ describe("webhook intents", () => {
     );
     expect(clipboard).toEqual(["whsec_1"]);
     expect(overlay.toasts).toEqual(["Secret copied."]);
+  });
+
+  test("confirms personal webhook deletion and previous secret expiry", async () => {
+    const personalRow = personalWebhookRows([personalWebhook])[0];
+    if (personalRow === undefined) throw new Error("no personal row");
+    const overlay = recordedOverlay();
+    const remove = mock((_: string) => undefined);
+    const expire = mock((_: string) => undefined);
+    overlay.answer = false;
+    expect(
+      await Effect.runPromise(
+        confirmPersonalWebhookDelete({ overlay, t, row: personalRow, remove }),
+      ),
+    ).toBe(false);
+    expect(remove).not.toHaveBeenCalled();
+
+    overlay.answer = true;
+    expect(
+      await Effect.runPromise(
+        confirmPersonalWebhookDelete({ overlay, t, row: personalRow, remove }),
+      ),
+    ).toBe(true);
+    expect(remove).toHaveBeenCalledWith(personalRow.id);
+
+    expect(
+      await Effect.runPromise(
+        confirmExpirePreviousSecret({ overlay, t, row: personalRow, expire }),
+      ),
+    ).toBe(true);
+    expect(expire).toHaveBeenCalledWith(personalRow.id);
   });
 });

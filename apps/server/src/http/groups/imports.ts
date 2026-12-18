@@ -12,7 +12,7 @@ import {
   previewImportBundle,
 } from "@kvitbit/adapters/importers";
 import { Api, RequestCaller } from "@kvitbit/api-contract";
-import { can } from "@kvitbit/core";
+import { can, SuppressBusinessAlerts } from "@kvitbit/core";
 import {
   type Action,
   Contacts,
@@ -101,6 +101,7 @@ const runExecute = Effect.fn("imports.runExecute")(function* (
       ? { caller, bundle: inspected.bundle, include: payload.include }
       : { caller, bundle: inspected.bundle };
   const result = yield* executeImportBundle(execInput).pipe(
+    Effect.provideService(SuppressBusinessAlerts, true),
     Effect.provideService(Contacts, services.contacts),
     Effect.provideService(Documents, services.documents),
     Effect.provideService(Payments, services.payments),

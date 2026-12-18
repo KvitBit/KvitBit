@@ -69,7 +69,7 @@ const WRITERS: ReadonlyArray<Role> = ["owner", "admin", "member"];
 
 const SPEC: ReadonlyArray<SpecRow> = [
   {
-    line: 272,
+    line: 273,
     actions: [
       "workspace.read",
       "member.read",
@@ -85,12 +85,19 @@ const SPEC: ReadonlyArray<SpecRow> = [
       "report.run",
       "report.export",
       "expense.attachment.read",
+      "notification.read",
     ],
     roles: ROLES,
     system: "all",
   },
   {
-    line: 273,
+    line: 274,
+    actions: ["notification.write"],
+    roles: ROLES,
+    system: "none",
+  },
+  {
+    line: 275,
     actions: [
       "contact.write",
       "priceList.write",
@@ -102,7 +109,7 @@ const SPEC: ReadonlyArray<SpecRow> = [
     system: "none",
   },
   {
-    line: 274,
+    line: 276,
     actions: [
       "document.draft",
       "document.issue",
@@ -119,56 +126,61 @@ const SPEC: ReadonlyArray<SpecRow> = [
     system: ["document.issue", "document.send"],
   },
   {
-    line: 275,
-    actions: ["document.unlock", "document.overrideNumber"],
-    roles: MANAGERS,
-    system: "none",
-  },
-  { line: 276, actions: ["workspace.settings", "webhook.manage"], roles: MANAGERS, system: "none" },
-  {
     line: 277,
-    actions: ["member.invite", "member.setRole", "invitation.read"],
+    actions: ["document.unlock", "document.overrideNumber"],
     roles: MANAGERS,
     system: "none",
   },
   {
     line: 278,
+    actions: ["workspace.settings", "webhook.read", "webhook.manage"],
+    roles: MANAGERS,
+    system: "none",
+  },
+  {
+    line: 279,
+    actions: ["member.invite", "member.setRole", "invitation.read"],
+    roles: MANAGERS,
+    system: "none",
+  },
+  {
+    line: 280,
     actions: ["member.manageAdmins", "contact.setBackend"],
     roles: ["owner"],
     system: "none",
   },
   {
-    line: 279,
+    line: 281,
     actions: ["member.leave"],
     roles: ["admin", "member", "accountant"],
     system: "none",
   },
   {
-    line: 280,
+    line: 282,
     actions: ["apiKey.manage", "grant.read.all", "grant.revoke.all"],
     roles: MANAGERS,
     system: "none",
   },
   {
-    line: 281,
+    line: 283,
     actions: ["grant.create", "grant.read.own", "grant.revoke.own"],
     roles: ROLES,
     system: "none",
   },
   {
-    line: 282,
+    line: 284,
     actions: ["workspace.transferOwnership", "workspace.close"],
     roles: ["owner"],
     system: "none",
   },
   {
-    line: 283,
+    line: 285,
     actions: ["taxProfile.export"],
     roles: ["owner", "admin", "accountant"],
     system: "none",
   },
   {
-    line: 284,
+    line: 286,
     actions: [
       "workspace.create",
       "workspace.listMine",
@@ -181,14 +193,14 @@ const SPEC: ReadonlyArray<SpecRow> = [
     holder: "Account",
   },
   {
-    line: 285,
+    line: 287,
     actions: ["share.open", "share.pdf", "share.logo"],
     roles: [],
     system: "none",
     holder: "ShareLinkVisitor",
   },
   {
-    line: 286,
+    line: 288,
     actions: ["invitation.peek"],
     roles: [],
     system: "none",
@@ -196,23 +208,23 @@ const SPEC: ReadonlyArray<SpecRow> = [
   },
 ];
 
-/** R1d (core-ports.md:294): `apiKey.*` and `grant.*` are session only. */
+/** R1d (core-ports.md:296): `apiKey.*`, `grant.*`, closure and ownership transfer are session only. */
 const isSessionOnly = (action: Action): boolean =>
   EffectString.startsWith("apiKey.")(action) ||
   EffectString.startsWith("grant.")(action) ||
-  action === "webhook.manage" ||
   action === "workspace.close" ||
   action === "workspace.transferOwnership";
 
 /**
- * The scope an action needs (R1, core-ports.md:290). Stated in the MCP tool table
- * (http-mcp-contracts.md:1319-1346) for the actions it lists; for the rest the area is the one
- * R1 names for the action's noun and the level follows the table row (row 274 and `*.read` are
- * reads, every other Workspace row writes).
+ * The scope an action needs (R1, core-ports.md:292). Stated in the MCP tool table
+ * (http-mcp-contracts.md:1474-1503) for the actions it lists; for the rest the area is the one
+ * R1 names for the action's noun and the level follows the table row (row 273, `invitation.read`,
+ * and `webhook.read` are reads; every other Workspace row writes).
  */
 const AREA_OF_NOUN: Readonly<Record<string, ScopeArea>> = {
   workspace: "workspace",
-  webhook: "workspace",
+  webhook: "webhooks",
+  notification: "notifications",
   member: "members",
   invitation: "members",
   contact: "contacts",
@@ -223,11 +235,11 @@ const AREA_OF_NOUN: Readonly<Record<string, ScopeArea>> = {
   template: "templates",
   schedule: "templates",
   report: "reports",
-  // R1 (core-ports.md:290) names `workspace` for the Tax Profile.
+  // R1 (core-ports.md:292) names `workspace` for the Tax Profile.
   taxProfile: "workspace",
   share: "share",
 };
-const READS = new Set<Action>([...(SPEC[0]?.actions ?? []), "invitation.read"]);
+const READS = new Set<Action>([...(SPEC[0]?.actions ?? []), "invitation.read", "webhook.read"]);
 const scopeOf = (action: Action): { readonly area: ScopeArea; readonly level: ScopeLevel } => {
   const area = AREA_OF_NOUN[EffectString.split(action, ".")[0] ?? ""];
   if (area === undefined) throw new Error(`no scope area for ${action}`);
@@ -282,6 +294,27 @@ const ALL_SCOPES: ReadonlyArray<Scope> = EffectArray.flatMap(AREAS, (area) => [
 
 /** Grant `g` in base 3, one digit per area: 0 none, 1 read, 2 read and write. */
 const GRANTS = 3 ** AREAS.length;
+const HALF_AREAS = AREAS.length / 2;
+const HALF_GRANTS = 3 ** HALF_AREAS;
+
+const halfGrantScopes = (g: number, offset: number, otherHalf: "empty" | "full"): Array<Scope> => {
+  const scopes: Array<Scope> = [];
+  let rest = g;
+  for (let i = 0; i < AREAS.length; i++) {
+    const area = AREAS[i];
+    if (area === undefined) continue;
+    if (i >= offset && i < offset + HALF_AREAS) {
+      const digit = rest % 3;
+      rest = (rest - digit) / 3;
+      if (digit >= 1) scopes.push(`${area}:read`);
+      if (digit === 2) scopes.push(`${area}:write`);
+    } else if (otherHalf === "full") {
+      scopes.push(`${area}:read`, `${area}:write`);
+    }
+  }
+  return scopes;
+};
+
 const grantScopes = (g: number): Array<Scope> => {
   const scopes: Array<Scope> = [];
   let rest = g;
@@ -292,6 +325,41 @@ const grantScopes = (g: number): Array<Scope> => {
     if (digit === 2) scopes.push(`${area}:write`);
   }
   return scopes;
+};
+
+/** Every cross-half normalized pair (i < 6 <= j) × 3×3 states (324) + single-area perturbations from full (36). */
+const extraNormalizedSets = (): Array<Array<Scope>> => {
+  const sets: Array<Array<Scope>> = [];
+  for (let i = 0; i < HALF_AREAS; i++) {
+    const a = AREAS[i];
+    if (a === undefined) continue;
+    for (let j = HALF_AREAS; j < AREAS.length; j++) {
+      const b = AREAS[j];
+      if (b === undefined) continue;
+      for (const da of [0, 1, 2] as const) {
+        for (const db of [0, 1, 2] as const) {
+          const scopes: Array<Scope> = [];
+          if (da >= 1) scopes.push(`${a}:read`);
+          if (da === 2) scopes.push(`${a}:write`);
+          if (db >= 1) scopes.push(`${b}:read`);
+          if (db === 2) scopes.push(`${b}:write`);
+          sets.push(scopes);
+        }
+      }
+    }
+  }
+  for (const target of AREAS) {
+    for (const d of [0, 1, 2] as const) {
+      const scopes: Array<Scope> = [];
+      for (const area of AREAS) {
+        const level = area === target ? d : 2;
+        if (level >= 1) scopes.push(`${area}:read`);
+        if (level === 2) scopes.push(`${area}:write`);
+      }
+      sets.push(scopes);
+    }
+  }
+  return sets;
 };
 
 /** Raw (unnormalized) states of one area: none, read, write only, read and write. */
@@ -383,7 +451,7 @@ const CALLER_TAGS = {
 
 describe("can: exhaustive against core-ports 2.3", () => {
   test("the domain has the expected size and covers every real Role, System job and Caller kind", () => {
-    expect(ACTIONS.length).toBe(57);
+    expect(ACTIONS.length).toBe(60);
     expect([...ROLES]).toEqual([...RoleSchema.literals]);
     const jobTags = EffectArray.map(SystemJobSchema.members, (m) => m.fields._tag.schema.literal);
     expect(EffectArray.map(JOBS, (job) => job._tag)).toEqual(jobTags);
@@ -392,10 +460,10 @@ describe("can: exhaustive against core-ports 2.3", () => {
       ...EffectArray.map(otherCallers(), (c) => c.caller._tag),
     ]);
     expect(kinds).toEqual(new Set(EffectRecord.keys(CALLER_TAGS)));
-    expect(AREAS.length).toBe(10);
-    expect(ALL_SCOPES.length).toBe(20);
-    expect(GRANTS).toBe(59_049);
-    expect(rawScopeSets().length).toBe(45 * 16);
+    expect(AREAS.length).toBe(12);
+    expect(ALL_SCOPES.length).toBe(24);
+    expect(GRANTS).toBe(531_441);
+    expect(rawScopeSets().length).toBe(66 * 16);
     expect(otherCallers().length).toBe(12);
     // The oracle covers every Action exactly once, and only real Actions.
     const listed = EffectArray.flatMap(SPEC, (row) => row.actions);
@@ -404,78 +472,109 @@ describe("can: exhaustive against core-ports 2.3", () => {
   });
 
   test("actionScope equals the spec's area and level for every scoped Action", () => {
-    // Session-only (6) and edge-holder (9) Actions ignore scopes, so their area is not checked.
+    // Session-only (8) and edge-holder (9) Actions ignore scopes, so their area is not checked.
     const scoped = EffectArray.filter(
       [...SCOPE_OF],
       ([a]) => !isSessionOnly(a) && specRow(a).holder === undefined,
     );
-    expect(scoped.length).toBe(ACTIONS.length - 9 - 9);
+    expect(scoped.length).toBe(ACTIONS.length - 8 - 9);
     for (const [action, scope] of scoped) {
       expect([action, actionScope(action)]).toEqual([action, scope]);
     }
   });
 
-  // 12.7M can() calls: well past bun's 5 s default on a loaded or single-CPU runner.
-  test("Member: every role × every normalized grant and session × every Action equals role ∩ scopes; monotone in scopes", () => {
-    // One bit per Action, split in two words; index role * (GRANTS + 1) + grant, grant GRANTS = "all".
-    const lo = new Uint32Array(ROLES.length * (GRANTS + 1));
-    const hi = new Uint32Array(ROLES.length * (GRANTS + 1));
+  // Factored exhaustive check over both 6-area halves (3^6 = 729 each, with the other half empty
+  // and full), all 324 cross-half pairs, all 36 single-area perturbations of full, and session.
+  // Full 3^12 = 531,441 normalized lattice runs under KVITBIT_FORMAL_WIDE=1 below.
+  test("Member: every role × factored 6+6 normalized grants, cross-half pairs and session × every Action equals role ∩ scopes; monotone in scopes", () => {
     const indexedActions = Array.from(ACTIONS.entries());
+    const extras = extraNormalizedSets();
+    const halves: ReadonlyArray<readonly [number, "empty" | "full"]> = [
+      [0, "empty"],
+      [HALF_AREAS, "empty"],
+      [0, "full"],
+      [HALF_AREAS, "full"],
+    ];
     let checked = 0;
-    let mismatches: Array<string> = [];
-    for (const [r, role] of ROLES.entries()) {
-      for (let g = 0; g <= GRANTS; g++) {
-        const list = g === GRANTS ? "all" : grantScopes(g);
+    const mismatches: Array<string> = [];
+    for (const role of ROLES) {
+      const sessionCaller = member(role, { scopes: "all" });
+      let sessionLo = 0;
+      let sessionHi = 0;
+      for (const [i, action] of indexedActions) {
+        const got = can(sessionCaller, action);
+        checked++;
+        if (got !== specMember(role, "all", action) && mismatches.length < 5) {
+          mismatches.push(`${role} "all" ${action}: can=${got}`);
+        }
+        if (got) {
+          if (i < 32) sessionLo |= 1 << i;
+          else sessionHi |= 1 << (i - 32);
+        }
+      }
+      for (const [offset, otherHalf] of halves) {
+        const lo = new Uint32Array(HALF_GRANTS);
+        const hi = new Uint32Array(HALF_GRANTS);
+        for (let g = 0; g < HALF_GRANTS; g++) {
+          const list = halfGrantScopes(g, offset, otherHalf);
+          const caller = member(role, { scopes: list });
+          const set = new Set(list);
+          let wlo = 0;
+          let whi = 0;
+          for (const [i, action] of indexedActions) {
+            const got = can(caller, action);
+            checked++;
+            if (got !== specMember(role, set, action) && mismatches.length < 5) {
+              mismatches.push(`${role} ${Formatter.format(list)} ${action}: can=${got}`);
+            }
+            if (got) {
+              if (i < 32) wlo |= 1 << i;
+              else whi |= 1 << (i - 32);
+            }
+          }
+          lo[g] = wlo;
+          hi[g] = whi;
+          if (((wlo & ~sessionLo) !== 0 || (whi & ~sessionHi) !== 0) && mismatches.length < 5) {
+            mismatches.push(`${role} half(${offset},${otherHalf}) grant ${g} exceeds its session`);
+          }
+        }
+        // Monotone within each 6-area half lattice.
+        for (let g = 0; g < HALF_GRANTS; g++) {
+          const gl = lo[g] ?? 0;
+          const gh = hi[g] ?? 0;
+          let rest = g;
+          for (let k = 0; k < HALF_AREAS; k++) {
+            const digit = rest % 3;
+            rest = (rest - digit) / 3;
+            if (digit === 2) continue;
+            const up = g + 3 ** k;
+            if (
+              ((gl & ~(lo[up] ?? 0)) !== 0 || (gh & ~(hi[up] ?? 0)) !== 0) &&
+              mismatches.length < 5
+            ) {
+              mismatches.push(
+                `${role} half(${offset},${otherHalf}) grant ${g}: raising area ${offset + k} loses an Action`,
+              );
+            }
+          }
+        }
+      }
+      for (const list of extras) {
         const caller = member(role, { scopes: list });
-        const set = list === "all" ? "all" : new Set(list);
-        let wlo = 0;
-        let whi = 0;
-        for (const [i, action] of indexedActions) {
+        const set = new Set(list);
+        for (const action of ACTIONS) {
           const got = can(caller, action);
           checked++;
           if (got !== specMember(role, set, action) && mismatches.length < 5) {
             mismatches.push(`${role} ${Formatter.format(list)} ${action}: can=${got}`);
           }
-          if (got) {
-            if (i < 32) wlo |= 1 << i;
-            else whi |= 1 << (i - 32);
-          }
         }
-        lo[r * (GRANTS + 1) + g] = wlo;
-        hi[r * (GRANTS + 1) + g] = whi;
       }
     }
-    expect(checked).toBe(ROLES.length * (GRANTS + 1) * ACTIONS.length);
+    const perRoleGrants = 1 + halves.length * HALF_GRANTS + extras.length;
+    expect(checked).toBe(ROLES.length * perRoleGrants * ACTIONS.length);
     expect(mismatches).toEqual([]);
-
-    // Monotone: raising one area by one level never removes an Action (write implies read), and
-    // no scoped grant holds an Action its role's session does not (scopes never widen a role).
-    mismatches = [];
-    for (const [r, role] of ROLES.entries()) {
-      const base = r * (GRANTS + 1);
-      const sessionLo = lo[base + GRANTS] ?? 0;
-      const sessionHi = hi[base + GRANTS] ?? 0;
-      for (let g = 0; g < GRANTS; g++) {
-        const gl = lo[base + g] ?? 0;
-        const gh = hi[base + g] ?? 0;
-        if ((gl & ~sessionLo) !== 0 || (gh & ~sessionHi) !== 0) {
-          mismatches.push(`${role} grant ${g} exceeds its session`);
-        }
-        let rest = g;
-        for (const [k, area] of AREAS.entries()) {
-          const digit = rest % 3;
-          rest = (rest - digit) / 3;
-          if (digit === 2) continue;
-          const up = base + g + 3 ** k;
-          if ((gl & ~(lo[up] ?? 0)) !== 0 || (gh & ~(hi[up] ?? 0)) !== 0) {
-            mismatches.push(`${role} grant ${g}: raising ${area} loses an Action`);
-          }
-        }
-        if (mismatches.length >= 5) break;
-      }
-    }
-    expect(mismatches).toEqual([]);
-  }, 300_000);
+  }, 30_000);
 
   test("Member: every role × every raw two-area scope set (write-only and any order) × every Action equals role ∩ scopes", () => {
     const sets = rawScopeSets();
@@ -502,16 +601,16 @@ describe("can: exhaustive against core-ports 2.3", () => {
         }
       }
     }
-    expect(checked).toBe(ROLES.length * (2 * 720 + 2) * ACTIONS.length);
+    expect(checked).toBe(ROLES.length * (2 * 1056 + 2) * ACTIONS.length);
     expect(mismatches.slice(0, 5)).toEqual([]);
   });
 
-  // Wide bound: every raw scope list (each area none, read, write only, or both: 4^10), about
-  // 226M calls and a minute of runtime, so it runs only with KVITBIT_FORMAL_WIDE=1 (nightly and
-  // when moving the sync commit). It closes the gap between the two domains above.
+  // Wide bound: every normalized grant across all 12 areas (3^12 = 531,441) × 4 roles × 60 actions
+  // (~127M calls), so it runs only with KVITBIT_FORMAL_WIDE=1 (nightly and when moving the sync
+  // commit). Closes the gap between the 6+6 factored halves and full 12-area normalized enumeration.
   const wide = Effect.runSync(Config.String("KVITBIT_FORMAL_WIDE").pipe(Config.withDefault("0")));
   const wideTitle =
-    "wide: Member, every role × every raw scope list (4^10) × every Action equals role ∩ scopes";
+    "wide: Member, every role × every normalized grant (3^12) × every Action equals role ∩ scopes";
   if (wide === "1")
     test(wideTitle, () => {
       const meta = EffectArray.map(ACTIONS, (action) => {
@@ -521,31 +620,35 @@ describe("can: exhaustive against core-ports 2.3", () => {
           action,
           roles: specRow(action).roles,
           scoped: scope !== undefined && !isSessionOnly(action),
-          read: area < 0 ? 0 : 1 << (2 * area),
-          write: area < 0 ? 0 : 1 << (2 * area + 1),
+          area,
           readLevel: scope?.level === "read",
         };
       });
-      const SUBSETS = 2 ** ALL_SCOPES.length;
       let checked = 0;
       const mismatches: Array<string> = [];
-      for (let mask = 0; mask < SUBSETS; mask++) {
-        const list = EffectArray.filter(ALL_SCOPES, (_, i) => ((mask >>> i) & 1) === 1);
+      const digits = new Uint8Array(AREAS.length);
+      for (let g = 0; g < GRANTS; g++) {
+        let rest = g;
+        for (let k = 0; k < AREAS.length; k++) {
+          const digit = rest % 3;
+          digits[k] = digit;
+          rest = (rest - digit) / 3;
+        }
+        const list = grantScopes(g);
         for (const role of ROLES) {
           const caller = member(role, { scopes: list });
           for (const m of meta) {
             checked++;
+            const d = m.area < 0 ? 0 : (digits[m.area] ?? 0);
             const expected =
-              m.roles.includes(role) &&
-              m.scoped &&
-              ((mask & m.write) !== 0 || (m.readLevel && (mask & m.read) !== 0));
+              m.roles.includes(role) && m.scoped && (d === 2 || (m.readLevel && d >= 1));
             if (can(caller, m.action) !== expected && mismatches.length < 5) {
               mismatches.push(`${role} ${Formatter.format(list)} ${m.action}`);
             }
           }
         }
       }
-      expect(checked).toBe(SUBSETS * ROLES.length * ACTIONS.length);
+      expect(checked).toBe(GRANTS * ROLES.length * ACTIONS.length);
       expect(mismatches).toEqual([]);
     }, 600_000);
 

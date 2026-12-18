@@ -4,7 +4,15 @@
  */
 
 import { BunHttpServer } from "@effect/platform-bun";
+import { PgliteClient } from "@effect/sql-pglite";
+import {
+  DEV_WEBHOOK_SECRET_KEY,
+  generateWebhookSecret,
+  layerDisabledWebhooks,
+  layerWebhookSecretCipher,
+} from "@kvitbit/adapters/webhook";
 import { ALL_SCOPES, Api, type Principal, READ_SCOPES, Unauthorized } from "@kvitbit/api-contract";
+import { WebhookSecretGenerator, WebhooksLive } from "@kvitbit/core";
 import type { TestCoreOptions } from "@kvitbit/core/testing";
 import {
   Caller,
@@ -23,6 +31,7 @@ import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
+import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -39,9 +48,11 @@ import { ImportsGroupLive } from "../../src/http/groups/imports";
 import { ReportsGroupLive } from "../../src/http/groups/reports";
 import { TeamGroupLive } from "../../src/http/groups/team";
 import { TemplatesGroupLive } from "../../src/http/groups/templates";
+import { WorkspaceWebhooksGroupLive } from "../../src/http/groups/workspaceWebhooks";
 import { McpConfigTest, McpRoutesLive } from "../../src/mcp";
 import { ServerDocumentProjectionsLive } from "../../src/projections/documents";
 import { AnalyticsNoop } from "../../src/runtime/analytics";
+import { syncBroadcaster, syncChannel } from "../../src/runtime/syncBroadcaster";
 import { SqlTestCore } from "../persistence/conformance/sqlCore";
 
 export const MCP_ORIGIN = "https://kvitbit.test";
@@ -148,6 +159,17 @@ export const makeMcpHarness = (options: McpHarnessOptions = {}) => {
     TestClock.setTime(Date.parse("2026-11-23T10:00:00Z")),
   ).pipe(Layer.provideMerge(TestClock.layer()));
   const core = ServerDocumentProjectionsLive.pipe(
+    Layer.provideMerge(
+      WebhooksLive.pipe(
+        Layer.provideMerge(
+          Layer.mergeAll(
+            layerDisabledWebhooks,
+            layerWebhookSecretCipher(DEV_WEBHOOK_SECRET_KEY),
+            Layer.succeed(WebhookSecretGenerator, { generate: generateWebhookSecret }),
+          ),
+        ),
+      ),
+    ),
     Layer.provideMerge(SqlTestCore(coreOptions)),
     Layer.provideMerge(clockLayer),
   );
@@ -186,6 +208,17 @@ export const makeMcpHarness = (options: McpHarnessOptions = {}) => {
     return seeded;
   };
   const sharedCore = Layer.effectContext(runtime.contextEffect);
+  const broadcasterLayer = PgliteClient.PgliteClient.pipe(
+    Effect.map((pg) =>
+      syncBroadcaster<never>(
+        pg
+          .listen(syncChannel)
+          .pipe(Effect.map((notifications) => ({ take: Queue.take(notifications) }))),
+      ),
+    ),
+    Layer.unwrap,
+    Layer.provide(sharedCore),
+  );
   const limiterLayer =
     rateLimiter !== undefined ? rateLimiter : RateLimiterSql.pipe(Layer.provide(sharedCore));
   const testApi = HttpApi.make("kvitbit").add(
@@ -195,6 +228,7 @@ export const makeMcpHarness = (options: McpHarnessOptions = {}) => {
     Api.groups.expenses,
     Api.groups.reports,
     Api.groups.imports,
+    Api.groups.workspaceWebhooks,
   );
   const testRoutes = HttpApiBuilder.layer(testApi).pipe(
     Layer.provide([
@@ -204,6 +238,7 @@ export const makeMcpHarness = (options: McpHarnessOptions = {}) => {
       ExpensesGroupLive,
       ReportsGroupLive,
       ImportsGroupLive,
+      WorkspaceWebhooksGroupLive,
     ]),
     HttpRouter.provideRequest(Digest.layerWebCrypto),
     Layer.provide([DeprecationHeadersLive, EdgeMiddlewareLive, SchemaErrorsLive]),
@@ -211,6 +246,7 @@ export const makeMcpHarness = (options: McpHarnessOptions = {}) => {
   const app = Layer.merge(McpRoutesLive, testRoutes).pipe(
     Layer.provide([
       sharedCore,
+      broadcasterLayer,
       limiterLayer,
       FakeMcpPrincipalResolver(grants),
       McpConfigTest({ appOrigin: MCP_ORIGIN }),

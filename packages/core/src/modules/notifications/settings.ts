@@ -172,20 +172,23 @@ export interface EffectivePreference {
   readonly digestMode: DigestMode;
 }
 
-const DEFAULT_PREFERENCE: EffectivePreference = { enabled: true, digestMode: "instant" };
-
 /**
- * Resolution for one recipient, topic and channel (ADR-0011): the mandatory rule, then the
- * Workspace override, then the user preference, then the topic default (enabled, instant).
- * Only email honours a non-instant digest mode.
+ * Resolution for one recipient, topic and channel (ADR-0011, ADR-0016): the mandatory rule, then
+ * the Workspace override, then the user preference, then the topic default (`defaultEnabled`,
+ * instant). Only email honours a non-instant digest mode.
  */
 export const resolvePreference = (input: {
   readonly mandatory: boolean;
   readonly channel: NotificationChannel;
+  readonly defaultEnabled?: boolean | undefined;
   readonly override: StoredPreference | undefined;
   readonly user: StoredPreference | undefined;
 }): EffectivePreference => {
-  const stored = input.override ?? input.user ?? DEFAULT_PREFERENCE;
+  const fallback: EffectivePreference = {
+    enabled: input.defaultEnabled ?? true,
+    digestMode: "instant",
+  };
+  const stored = input.override ?? input.user ?? fallback;
   const digestMode = input.channel === "email" ? stored.digestMode : "instant";
   return { enabled: input.mandatory || stored.enabled, digestMode };
 };

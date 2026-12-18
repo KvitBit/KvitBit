@@ -258,8 +258,8 @@ const csvLine = (fields: ReadonlyArray<string | null | undefined>) =>
 // Personal and health data: archived only when the export's starter held `taxProfile.export`.
 const TAX_PROFILE_TABLE = "workspace_tax_profiles";
 
-// Workspace-owned data only. Auth secrets, request replays, and global cache rows are operational data.
-const EXPORT_TABLES = [
+// Workspace-owned data only. Auth secrets, request replays, webhook secrets/logs, MCP sessions, and global cache rows are operational data.
+export const EXPORT_TABLES = [
   "workspaces",
   "workspace_slug_aliases",
   "issuing_entities",
@@ -459,7 +459,7 @@ const deliverWebhookDurably = Effect.fn("deliverWebhookDurably")(function* (
       name: `webhook-${webhookId}-${attempt}`,
       success: WebhookAttempt,
       execute: webhookJob
-        .deliver(workspaceId, alertEventId, webhookId)
+        .deliver(workspaceId, alertEventId, webhookId, attempt + 1)
         .pipe(Effect.catch(retryLater), Effect.catchDefect(retryLater)),
     });
     attempt += 1;

@@ -26,10 +26,12 @@ import {
   ListContactsArgs,
   ListDocumentsArgs,
   ListExpensesArgs,
+  ListNotificationsArgs,
   ListPaymentsArgs,
   ListPriceListItemsArgs,
   LockDocumentArgs,
   LookupAresArgs,
+  MarkNotificationReadArgs,
   MCP_EMBEDDED_PDF_MAX_BYTES,
   MCP_TOOLS,
   type McpToolName,
@@ -46,7 +48,7 @@ import {
   UpdateDraftArgs,
   UpsertContactArgs,
 } from "@kvitbit/api-contract";
-import { type CoreStore, can, makeRequestOutcome } from "@kvitbit/core";
+import { type CoreStore, can, Inbox, makeRequestOutcome } from "@kvitbit/core";
 import {
   Conflict,
   Contacts,
@@ -162,6 +164,12 @@ const TOOL_DESCRIPTIONS: Readonly<Record<McpToolName, string>> = {
   create_credit_note:
     "Issue a Credit Note (full or partial correction) against an issued Invoice or Payment Tax Document." +
     TWO_STEP_NOTE,
+  list_notifications:
+    "List the authenticated member's Member Alerts strictly within the granted Workspace.",
+  mark_notification_read:
+    "Mark one Member Alert read for the authenticated member within the granted Workspace.",
+  mark_all_notifications_read:
+    "Mark all unread Member Alerts read for the authenticated member within the granted Workspace.",
 };
 
 /** Pre-computed JSON Schemas for every tool in `MCP_TOOLS`. */
@@ -388,6 +396,7 @@ export type McpToolServices =
   | PriceList
   | Templates
   | Reports
+  | Inbox
   | McpConfirmations
   | CoreStore
   | HttpToolRouter;
@@ -1124,6 +1133,69 @@ const createCreditNote = Effect.fnUntraced(function* ({
   );
 });
 
+const listNotifications = Effect.fnUntraced(function* ({ caller, normalizedInput }: ToolRequest) {
+  const args = yield* decodeArgs(ListNotificationsArgs, normalizedInput);
+  const inbox = yield* Inbox;
+  const page = yield* inbox.list(
+    { userId: caller.userId },
+    {
+      unreadOnly: args.unreadOnly ?? false,
+      limit: args.limit ?? 20,
+      cursor: args.cursor ?? null,
+      workspaceId: caller.workspaceId,
+    },
+  );
+  const structured = {
+    nextCursor: page.nextCursor,
+    items: Arr.map(page.items, (row) => ({
+      id: row.id,
+      workspaceId: row.workspaceId,
+      topic: row.topic,
+      severity: row.severity,
+      params: row.params,
+      resource:
+        row.resourceType === null || row.resourceId === null
+          ? null
+          : { type: row.resourceType, id: row.resourceId },
+      readAt: row.readAt,
+      createdAt: row.createdAt,
+    })),
+  };
+  return yield* okResult(
+    "list_notifications",
+    `Returned ${structured.items.length} notification(s).`,
+    structured,
+  );
+});
+
+const markNotificationRead = Effect.fnUntraced(function* ({
+  caller,
+  normalizedInput,
+}: ToolRequest) {
+  const args = yield* decodeArgs(MarkNotificationReadArgs, normalizedInput);
+  const inbox = yield* Inbox;
+  yield* inbox.markRead({ userId: caller.userId }, args.notificationId, caller.workspaceId);
+  return yield* okResult(
+    "mark_notification_read",
+    `Marked notification ${args.notificationId} as read.`,
+    { notificationId: args.notificationId, read: true },
+  );
+});
+
+const markAllNotificationsRead = Effect.fnUntraced(function* ({
+  caller,
+  normalizedInput,
+}: ToolRequest) {
+  yield* decodeArgs(NoArgs, normalizedInput);
+  const inbox = yield* Inbox;
+  const updated = yield* inbox.markAllRead({ userId: caller.userId }, caller.workspaceId);
+  return yield* okResult(
+    "mark_all_notifications_read",
+    `Marked ${updated} notification(s) as read.`,
+    { updated },
+  );
+});
+
 type ToolHandler = (
   request: ToolRequest,
 ) => Effect.Effect<
@@ -1162,6 +1234,9 @@ const TOOL_HANDLERS = {
   send_reminder: sendReminder,
   create_final_invoice: createFinalInvoice,
   create_credit_note: createCreditNote,
+  list_notifications: listNotifications,
+  mark_notification_read: markNotificationRead,
+  mark_all_notifications_read: markAllNotificationsRead,
 } satisfies Record<McpToolName, ToolHandler>;
 
 export const callTool = Effect.fn("callTool")(function* (

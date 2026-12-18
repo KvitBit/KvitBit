@@ -25,7 +25,7 @@ export const makeConsoleWebhookSender = (): WebhookSenderService =>
     send: Effect.fn("ConsoleWebhookSender.send")((message: OutboundWebhook) =>
       Effect.log("Webhook (not sent)").pipe(
         Effect.annotateLogs({ url: message.url, eventId: message.eventId }),
-        Effect.as({ status: 200 }),
+        Effect.as({ status: 200, durationMs: 0 }),
       ),
     ),
   });
@@ -45,7 +45,7 @@ export const makeCaptureWebhookSender = (): CaptureWebhookSender => {
       send: Effect.fn("CaptureWebhookSender.send")((message: OutboundWebhook) =>
         Effect.sync(() => {
           store.push(message);
-          return { status: 200 };
+          return { status: 200, durationMs: 0 };
         }),
       ),
     }),

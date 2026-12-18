@@ -164,10 +164,11 @@ import { Context } from "effect"
 
 export type Channel = "web" | "mobile" | "api" | "mcp"
 
-/** The ten permission areas of rule R1. API Keys and MCP grants carry any non-empty subset of Scope. */
+/** The twelve permission areas of rule R1. API Keys and MCP grants carry any non-empty subset of Scope. */
 export type ScopeArea =
   | "workspace" | "members" | "contacts" | "catalog" | "documents"
   | "payments" | "expenses" | "templates" | "reports" | "share"
+  | "notifications" | "webhooks"
 export type Scope = `${ScopeArea}:${"read" | "write"}` // e.g. "documents:write"; write implies read at grant time
 
 export interface MemberCaller {
@@ -269,11 +270,12 @@ export class RequestOutcome extends Context.Service<RequestOutcome, {
 
 | Action group | owner | admin | member | accountant | Account | ShareLinkVisitor | InvitationHolder | System |
 |---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
-| `*.read` (including `member.read`, `share.read` for view tracking), `document.pdf`, `document.history`, `report.run`, `report.export` (report files and the full data export), `expense.attachment.read` | ✓ | ✓ | ✓ | ✓ | | | | ✓ |
+| `*.read` (including `member.read`, `share.read` for view tracking, `notification.read`), `document.pdf`, `document.history`, `report.run`, `report.export` (report files and the full data export), `expense.attachment.read` | ✓ | ✓ | ✓ | ✓ | | | | ✓ |
+| `notification.write` (mark own Member Alerts read within the granted Workspace) | ✓ | ✓ | ✓ | ✓ | | | | |
 | `contact.write`, `priceList.write`, `template.write`, `schedule.write`, `expense.write` | ✓ | ✓ | ✓ | | | | | |
 | `document.draft`, `document.issue`, `document.edit`, `document.cancel`, `document.correct`, `document.finalInvoice`, `document.send`, `document.lock`, `share.write`, `payment.write` | ✓ | ✓ | ✓ | | | | | `issue`, `send` only |
 | `document.unlock` (reason required), `document.overrideNumber` | ✓ | ✓ | | | | | | |
-| `workspace.settings` (Issuing Entity, Tax Regime, slug, bank accounts, Numbering Series, defaults, reminder policy, branding and its images and preview), `webhook.manage` | ✓ | ✓ | | | | | | |
+| `workspace.settings` (Issuing Entity, Tax Regime, slug, bank accounts, Numbering Series, defaults, reminder policy, branding and its images and preview), `webhook.read`, `webhook.manage` | ✓ | ✓ | | | | | | |
 | `member.invite`, `member.setRole` (target and role are `member` or `accountant` only), `invitation.read` | ✓ | ✓ | | | | | | |
 | `member.manageAdmins` (invite as, promote to, demote from, or remove an `admin`), `contact.setBackend` (switch the contacts backend) | ✓ | | | | | | | |
 | `member.leave` | | ✓ | ✓ | ✓ | | | | |
@@ -287,11 +289,11 @@ export class RequestOutcome extends Context.Service<RequestOutcome, {
 
 Rules:
 
-- R1. Effective permission = role table ∩ scopes. Each `Action` belongs to one `ScopeArea` (`workspace`, `members`, `contacts`, `catalog`, `documents`, `payments`, `expenses`, `templates`, `reports`, `share`) and is a read or a write. A token with `documents:read` only can read documents and nothing else, whatever the role. `taxProfile.export` belongs to `workspace` and is a write, the scope editing the Tax Profile needs, so a token holds it only with `workspace:write` (an `accountant` grant is read-only).
+- R1. Effective permission = role table ∩ scopes. Each `Action` belongs to one `ScopeArea` (`workspace`, `members`, `contacts`, `catalog`, `documents`, `payments`, `expenses`, `templates`, `reports`, `share`, `notifications`, `webhooks`) and is a read or a write. A token with `documents:read` only can read documents and nothing else, whatever the role. `taxProfile.export` belongs to `workspace` and is a write, the scope editing the Tax Profile needs, so a token holds it only with `workspace:write` (an `accountant` grant is read-only). `webhook.read` and `webhook.manage` belong to `webhooks`; `notification.read` and `notification.write` belong to `notifications`.
 - R1a. `can` runs before anything else in a method, including the request-log replay of rule C3, so a Member who lost access cannot replay a stored result.
 - R1b. Locking is open to `member` because it only restricts; unlocking needs `owner` or `admin`. This is a product decision, not a legal one.
 - R1c. Admin changes are owner only (user-flows section 4). `invite` with role `admin`, `setRole` to `admin`, and `setRole` (including removal) of a Member who is an `admin` need `member.manageAdmins` in addition to `member.invite` or `member.setRole`. Admins manage `member` and `accountant` Members only. `can(caller, "member.manageAdmins")` is what ui-port uses to offer the `admin` role.
-- R1d. `apiKey.*` and `grant.*` guard credentials that apps/server owns. These actions and `webhook.manage`, `workspace.close`, and `workspace.transferOwnership` require a session caller with `scopes: "all"`. The HTTP edge also requires fresh authentication for closure and ownership transfer. An `accountant` may create only read-only grants. The edge caps grant access by role.
+- R1d. `apiKey.*` and `grant.*` guard credentials that apps/server owns. These actions and `workspace.close` and `workspace.transferOwnership` require a session caller with `scopes: "all"`. `webhook.read` and `webhook.manage` accept session callers, API Keys, and MCP tokens carrying `webhooks:read` / `webhooks:write` (ADR-0016). The HTTP edge also requires fresh authentication for closure and ownership transfer. An `accountant` may create only read-only grants. The edge caps grant access by role.
 - R1e. `registry.lookup` covers the Account caller (onboarding). A Member caller of `Workspaces.lookupCompany` needs `contact.read` instead (MCP `lookup_ares`, contact editor prefill).
 - R2. A record that belongs to another Workspace is `NotFound`, never `Forbidden`.
 - R3. A Workspace always has exactly one `owner`. Removing or demoting the owner fails with `Conflict{illegal_transition}`, and the owner cannot `leave` (`Conflict{illegal_transition}`, detail `member.owner_cannot_leave`); ownership moves only through `transferOwnership`.

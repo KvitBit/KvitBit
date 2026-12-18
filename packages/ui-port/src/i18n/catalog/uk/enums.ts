@@ -72,6 +72,8 @@ export const enums = {
   "enum.scopeArea.templates": "Шаблони",
   "enum.scopeArea.reports": "Звіти",
   "enum.scopeArea.share": "Посилання для доступу",
+  "enum.scopeArea.notifications": "Сповіщення",
+  "enum.scopeArea.webhooks": "Вебхуки",
   "enum.scopeLevel.read": "Читання",
   "enum.scopeLevel.write": "Запис",
   "enum.scopeLevel.none": "Без доступу",

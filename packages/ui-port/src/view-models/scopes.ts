@@ -1,6 +1,6 @@
 /**
  * The shared scope picker of API Key creation (screen 21) and MCP OAuth consent (screen 05),
- * ui-port-contracts 8.21 and 8.5, over the ten `ScopeArea`s × {none, read, write}.
+ * ui-port-contracts 8.21 and 8.5, over the twelve `ScopeArea`s × {none, read, write}.
  *
  * Invariants: `<area>:write` implies `<area>:read`; nothing outside `grantable` is ever selected
  * (API Keys: the creator's role cap; consent: `offerableScopes` = expanded request ∩ role cap);
@@ -132,8 +132,8 @@ const scopeOf = (area: ScopeArea, level: "read" | "write"): Scope => `${area}:${
 
 /**
  * Scopes a role may put on an API Key or MCP grant (core R1d, http-mcp-contracts A2): owner,
- * admin and member any of the twenty (role ∩ scopes is still enforced per call by core R1);
- * accountant only the ten `<area>:read`. Who may create keys at all is `can(apiKey.manage)`.
+ * admin and member any of the twenty-four (role ∩ scopes is still enforced per call by core R1);
+ * accountant only the twelve `<area>:read`. Who may create keys at all is `can(apiKey.manage)`.
  */
 export const roleScopeCeiling = (role: Role): ReadonlySet<Scope> =>
   new Set(role === "accountant" ? READ_SCOPES : ALL_SCOPES);

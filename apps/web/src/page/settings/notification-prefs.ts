@@ -27,7 +27,7 @@ export const patchFor = ({
   ViewModels.preferencePatch({
     rows: ViewModels.preferenceRowsFor({
       prefs: data,
-      channels: ViewModels.notificationChannels(true),
+      channels: ViewModels.notificationChannels({ push: true, webhook: true }),
     }),
     ...toggle,
   });
@@ -99,14 +99,8 @@ export const revertSettings = ({
         (p) => p.topic === change.topic && p.channel === change.channel,
       ),
       {
-        onNone: () => ({
-          ...acc,
-          preferences: Arr.filter(
-            acc.preferences,
-            (p) => !(p.topic === change.topic && p.channel === change.channel),
-          ),
-        }),
-        onSome: (old) => withDigest({ data: acc, topic: old.topic, mode: old.digestMode }),
+        onNone: () => dropPreference(acc, change.topic, change.channel),
+        onSome: (old) => restorePreference(acc, old),
       },
     ),
   );
@@ -116,3 +110,30 @@ export const revertSettings = ({
     quietHours: payload.quietHours === undefined ? restored.quietHours : previous.quietHours,
   };
 };
+
+function dropPreference(
+  data: Preferences,
+  topic: AlertTopic,
+  channel: NotificationChannel,
+): Preferences {
+  return {
+    ...data,
+    preferences: Arr.filter(data.preferences, (p) => p.topic !== topic || p.channel !== channel),
+  };
+}
+
+function restorePreference(
+  data: Preferences,
+  old: Preferences["preferences"][number],
+): Preferences {
+  const matches = (p: Preferences["preferences"][number]) =>
+    p.topic === old.topic && p.channel === old.channel;
+  return {
+    ...data,
+    preferences: Arr.some(data.preferences, matches)
+      ? Arr.map(data.preferences, (p) =>
+          matches(p) ? { ...p, enabled: old.enabled, digestMode: old.digestMode } : p,
+        )
+      : [...data.preferences, old],
+  };
+}

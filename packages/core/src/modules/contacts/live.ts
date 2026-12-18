@@ -42,6 +42,7 @@ import { withIdempotency } from "../../shared/idempotency";
 import { IdGenerator, newId } from "../../shared/ids";
 import type { CoreStoreShape, UniqueViolation } from "../../store/CoreStore";
 import { CoreStore, StoreUnavailable } from "../../store/CoreStore";
+import { Alerts } from "../notifications/emit";
 import { RegistryLookup, validateIco } from "../workspaces/registry";
 import { decodeInput, foldText, invalidAt } from "./input";
 import type { ContactRow, ContactSaveFields, ContactViewData } from "./model";
@@ -232,7 +233,7 @@ const parseCursor = (
 };
 
 type ContactRepository = Context.Service.Shape<typeof ContactsRepo>;
-type ContactContext = Context.Context<CoreStore | IdGenerator | ContactsRepo>;
+type ContactContext = Context.Context<CoreStore | IdGenerator | ContactsRepo | Alerts>;
 
 /**
  * Each `preferredSeriesByKind` entry must name a series of this Workspace that numbers that
@@ -284,6 +285,46 @@ const audit = (caller: Caller, before: ContactRow | null, after: ContactRow, act
     changes: changesOf(before === null ? null : toContactView(before), toContactView(after)),
   });
 
+const emitContactCreated = Effect.fn("emitContactCreated")(function* (
+  caller: Caller,
+  row: ContactRow,
+) {
+  const alerts = yield* Alerts;
+  yield* alerts.emit({
+    workspaceId: row.workspaceId,
+    actorUserId: caller._tag === "Member" ? caller.userId : null,
+    resource: { type: "Contact", id: row.id },
+    dedupeKey: `contact.created:${row.id}`,
+    params: {
+      topic: "contact.created",
+      version: 1,
+      contactId: row.id,
+      name: row.name,
+      ico: row.ico,
+    },
+  });
+});
+
+const emitContactUpdated = Effect.fn("emitContactUpdated")(function* (
+  caller: Caller,
+  row: ContactRow,
+) {
+  const alerts = yield* Alerts;
+  yield* alerts.emit({
+    workspaceId: row.workspaceId,
+    actorUserId: caller._tag === "Member" ? caller.userId : null,
+    resource: { type: "Contact", id: row.id },
+    dedupeKey: `contact.updated:${row.id}:${row.revision}`,
+    params: {
+      topic: "contact.updated",
+      version: 1,
+      contactId: row.id,
+      name: row.name,
+      ico: row.ico,
+    },
+  });
+});
+
 const create = Effect.fn("create")(function* (
   repo: ContactRepository,
   seriesLookup: Context.Service.Shape<typeof ContactSeriesLookup>,
@@ -323,6 +364,7 @@ const create = Effect.fn("create")(function* (
     .insert(row)
     .pipe(Effect.catchTag("UniqueViolation", onUniqueViolation));
   yield* audit(caller, null, inserted, "contact.save");
+  yield* emitContactCreated(caller, inserted);
   return inserted;
 });
 
@@ -353,6 +395,7 @@ const edit = Effect.fn("edit")(function* (
     .update(next, current.revision)
     .pipe(Effect.catchTag("UniqueViolation", onUniqueViolation));
   yield* audit(caller, current, updated, "contact.save");
+  yield* emitContactUpdated(caller, updated);
   return updated;
 });
 
@@ -402,6 +445,7 @@ const refresh = Effect.fn("refresh")(function* (
     }),
   );
   yield* audit(caller, current, updated, "contact.save");
+  yield* emitContactUpdated(caller, updated);
   return Option.some(updated);
 });
 
@@ -417,7 +461,7 @@ const upsertByIco = (
   result: RegistryResult,
   role: ContactRole | undefined,
   attempt: number,
-): Effect.Effect<ContactRow, StoreUnavailable, CoreStore | IdGenerator | ContactsRepo> =>
+): Effect.Effect<ContactRow, StoreUnavailable, CoreStore | IdGenerator | ContactsRepo | Alerts> =>
   Effect.gen(function* () {
     if (attempt > UPSERT_ATTEMPTS) {
       // Sustained contention is an expected outcome, not a bug: retryable Unavailable{database}.
@@ -450,7 +494,12 @@ const upsertByIco = (
     };
     // Savepoint: a concurrent fromIco may insert the same IČO first; then look again.
     return yield* store.transaction(repo.insert(fresh)).pipe(
-      Effect.tap((inserted) => audit(caller, null, inserted, "contact.save")),
+      Effect.tap((inserted) =>
+        Effect.andThen(
+          audit(caller, null, inserted, "contact.save"),
+          emitContactCreated(caller, inserted),
+        ),
+      ),
       Effect.catchTag("UniqueViolation", (violation) =>
         violation.constraint === CONTACTS_ACTIVE_ICO_UNIQUE ? again() : Effect.die(violation),
       ),
@@ -603,15 +652,17 @@ const searchPage = (rows: ReadonlyArray<ContactRow>, limit: number, filter: stri
 export const makeContacts: Effect.Effect<
   ContactsImpl,
   never,
-  CoreStore | IdGenerator | ContactsRepo | RegistryLookup | ContactSeriesLookup
+  CoreStore | IdGenerator | ContactsRepo | RegistryLookup | ContactSeriesLookup | Alerts
 > = Effect.gen(function* () {
   const store = yield* CoreStore;
   const repo = yield* ContactsRepo;
+  const alerts = yield* Alerts;
   // Only these services: the caller stays the one of each call.
   const ids = yield* IdGenerator;
   const context = Context.make(CoreStore, store).pipe(
     Context.add(IdGenerator, ids),
     Context.add(ContactsRepo, repo),
+    Context.add(Alerts, alerts),
   );
   const registry = yield* RegistryLookup;
   const seriesLookup = yield* ContactSeriesLookup;
@@ -626,12 +677,12 @@ export const makeContacts: Effect.Effect<
 });
 
 /**
- * `Contacts` on CoreStore, IdGenerator, `ContactsRepo`, the process-wide `RegistryLookup`
+ * `Contacts` on CoreStore, IdGenerator, `ContactsRepo`, `Alerts`, the process-wide `RegistryLookup`
  * (shared with `Workspaces.lookupCompany`, rule W9) and `ContactSeriesLookup` (from the
  * numbering module at integration).
  */
 export const ContactsLive: Layer.Layer<
   Contacts,
   never,
-  CoreStore | IdGenerator | ContactsRepo | RegistryLookup | ContactSeriesLookup
+  CoreStore | IdGenerator | ContactsRepo | RegistryLookup | ContactSeriesLookup | Alerts
 > = Layer.effect(Contacts, makeContacts);

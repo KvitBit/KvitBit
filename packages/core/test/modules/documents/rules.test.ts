@@ -43,6 +43,7 @@ import {
   SCHEDULE_OCCURRENCE,
 } from "../../../src/modules/documents";
 import { applyPatch, specFromInput } from "../../../src/modules/documents/compose";
+import { AlertsTestLayer } from "../../../src/modules/notifications";
 import { NumberingSeries, NumberingTestLayer } from "../../../src/modules/numbering";
 import { FxFixings } from "../../../src/shared/fx";
 import { makeRequestOutcome } from "../../../src/shared/requestOutcome";
@@ -467,6 +468,7 @@ describe("seams", () => {
           DocumentFakesLive,
           sender,
           DocumentActivityNone,
+          AlertsTestLayer,
         ),
       ),
     );
@@ -1109,6 +1111,7 @@ describe("document storage and rollback", () => {
           DocumentFakesLive,
           DocumentSenderStub,
           DocumentActivityNone,
+          AlertsTestLayer,
         ),
       ),
     );

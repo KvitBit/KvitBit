@@ -81,8 +81,8 @@ test("the legacy tool names, schemas, and annotations match the published contra
     annotations,
   }));
   const encode = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
-  // record_expense advertises contact, IČO and manual supplier details including country.
+  // Includes ADR-0016 notification tools (list_notifications, mark_notification_read, mark_all_notifications_read).
   expect(CryptoHasher.hash("sha256", Effect.runSync(encode(snapshot)), "hex")).toBe(
-    "d1c63608e04d0552f14cf1a3bd088a0d3ccd6da15cdda27a1b652ca390f1517e",
+    "4fba7b9c78b84812ca804393e1cf6f16d98d3e2900bec346b0c440258528b7f5",
   );
 });

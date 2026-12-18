@@ -1,4 +1,8 @@
-import type { AlertTopic, NotificationChannel } from "@kvitbit/domain/contract";
+import {
+  type AlertTopic,
+  type NotificationChannel,
+  topicDefaultEnabled,
+} from "@kvitbit/domain/contract";
 import { describeError, type UiError } from "@kvitbit/ui-port/api";
 import type { OnlineClient } from "@kvitbit/ui-port/local";
 import {
@@ -15,6 +19,7 @@ import { useI18n } from "../../i18n/i18n-provider";
 import { useRemote } from "../../runtime/api-runtime";
 import { Banner, RemoteView, Section, SwitchRow, Text, ToggleListSkeleton } from "../../ui";
 import { NotificationTimingView } from "./notification-timing";
+import { PersonalWebhooks } from "./personal-webhooks";
 import { PushDevices } from "./push-devices";
 import {
   type PreferenceToggleInput,
@@ -35,18 +40,16 @@ const getPreferences = (api: OnlineClient) =>
     { concurrency: "unbounded" },
   );
 
-export function NotificationPreferencesView(props: {
+function PreferenceGroup(props: {
+  readonly title: string;
   readonly rows: ReadonlyArray<PreferenceRow>;
-  readonly error: UiError | null;
   readonly onToggle: (input: PreferenceToggleInput) => void;
 }) {
   const { t, text } = useI18n();
+  if (props.rows.length === 0) return null;
   return (
     <>
-      <Text variant="bodyMedium" color="onSurfaceVariant">
-        {t("account.notifications.intro")}
-      </Text>
-      {props.error !== null && <Banner tone="error" text={text(describeError(props.error).text)} />}
+      <Text variant="titleMedium">{props.title}</Text>
       {Arr.map(props.rows, (row) => (
         <Section key={row.topic} title={text(row.label)}>
           {Arr.map(row.cells, (cell) => (
@@ -63,6 +66,34 @@ export function NotificationPreferencesView(props: {
           ))}
         </Section>
       ))}
+    </>
+  );
+}
+
+export function NotificationPreferencesView(props: {
+  readonly rows: ReadonlyArray<PreferenceRow>;
+  readonly error: UiError | null;
+  readonly onToggle: (input: PreferenceToggleInput) => void;
+}) {
+  const { t, text } = useI18n();
+  const operational = Arr.filter(props.rows, (row) => topicDefaultEnabled(row.topic));
+  const business = Arr.filter(props.rows, (row) => !topicDefaultEnabled(row.topic));
+  return (
+    <>
+      <Text variant="bodyMedium" color="onSurfaceVariant">
+        {t("account.notifications.intro")}
+      </Text>
+      {props.error !== null && <Banner tone="error" text={text(describeError(props.error).text)} />}
+      <PreferenceGroup
+        title={t("account.notifications.group.operational")}
+        rows={operational}
+        onToggle={props.onToggle}
+      />
+      <PreferenceGroup
+        title={t("account.notifications.group.business")}
+        rows={business}
+        onToggle={props.onToggle}
+      />
     </>
   );
 }
@@ -126,10 +157,11 @@ export function NotificationPreferences() {
       loading={<ToggleListSkeleton rows={4} />}
     >
       {({ prefs, push }) => {
-        const channels = notificationChannels(push.enabled);
+        const channels = notificationChannels({ push: push.enabled, webhook: true });
         return (
           <>
             <LoadedSettings prefs={prefs} channels={channels} />
+            <PersonalWebhooks />
             {push.fcm && <PushDevices />}
           </>
         );

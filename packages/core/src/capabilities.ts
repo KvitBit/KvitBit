@@ -15,6 +15,7 @@ import * as Rec from "effect/Record";
 import type { AddressBooks } from "./modules/addressBooks/service";
 import type { PushDevices } from "./modules/notifications/devices";
 import type { Inbox } from "./modules/notifications/inbox";
+import type { PersonalWebhooks } from "./modules/notifications/personal-webhooks";
 import type { Webhooks } from "./modules/notifications/webhooks";
 import type { WorkspaceAlertPreferences } from "./modules/notifications/workspace-preferences";
 
@@ -33,6 +34,7 @@ type CorePortOperations = {
   readonly Inbox: Inbox["Service"];
   readonly WorkspaceAlertPreferences: WorkspaceAlertPreferences["Service"];
   readonly Webhooks: Webhooks["Service"];
+  readonly PersonalWebhooks: PersonalWebhooks["Service"];
   readonly PushDevices: PushDevices["Service"];
 };
 
@@ -186,6 +188,21 @@ const corePorts = {
     update: "user",
     remove: "user",
     test: "user",
+    rotateSecret: "user",
+    expirePreviousSecret: "user",
+    listDeliveries: "user",
+    redeliver: "user",
+  },
+  PersonalWebhooks: {
+    list: "user",
+    create: "user",
+    update: "user",
+    remove: "user",
+    test: "user",
+    rotateSecret: "user",
+    expirePreviousSecret: "user",
+    listDeliveries: "user",
+    redeliver: "user",
   },
   PushDevices: {
     list: "user",

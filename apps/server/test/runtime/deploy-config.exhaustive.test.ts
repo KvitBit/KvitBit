@@ -3312,6 +3312,109 @@ describe("verify-deploy-config: webhook configuration", () => {
     // 5 envs x 4 modes x 2 key states, minus production console/capture (4) and keyless http (1).
     expect(built).toBe(40 - 4 - 1);
   });
+
+  test("Alchemy preflight, stack loader, and server/worker env agree on webhook modes", async () => {
+    const alchemyModes = ["absent", ...WEBHOOK_MODES, "smtp"] as const;
+    const basePreflightEnv = {
+      KVITBIT_STAGE: "prod",
+      GCP_PROJECT_ID: "kvitbit-prod",
+      GCP_PROJECT_NUMBER: "449188423567",
+      GCP_REGION: "europe-west3",
+      GCP_ZONE: "europe-west3-a",
+      GCP_WORKLOAD_IDENTITY_PROVIDER:
+        "projects/449188423567/locations/global/workloadIdentityPools/gh/providers/gh",
+      GCP_DEPLOYER_SERVICE_ACCOUNT: "deployer@kvitbit-prod.iam.gserviceaccount.com",
+      ALCHEMY_STATE_BUCKET: "alchemy-state-kvitbit-prod",
+      APP_ORIGIN: "https://kvitbit.com",
+      EMAIL_FROM: "Kvitbit <noreply@kvitbit.cz>",
+      KVITBIT_EDGE_DOMAINS: "kvitbit.com",
+      KVITBIT_EMAIL_MODE: "resend",
+      KVITBIT_BLOB_DRIVER: "gcs",
+      KVITBIT_BOT_PROTECTION_MODE: "altcha",
+      KVITBIT_ENABLE_RESEND_SECRET: "true",
+      KVITBIT_ENABLE_ALTCHA_HMAC_KEY_SECRET: "true",
+    } satisfies Record<string, string>;
+    for (const mode of alchemyModes) {
+      const env = {
+        ...basePreflightEnv,
+        KVITBIT_WEBHOOK_MODE: mode === "absent" ? undefined : mode,
+      };
+      const expectedProd = mode === "absent" || mode === "disabled" || mode === "http";
+      const preflight = validateDeployPreflight(env);
+      expect(preflight.ok, `preflight webhookMode=${mode}`).toBe(expectedProd);
+      if (!preflight.ok) continue;
+
+      const loaded = await Effect.runPromise(
+        loadStackConfig.pipe(
+          Effect.provide(
+            makeStackEnvLayer({
+              KVITBIT_STAGE: "prod",
+              KVITBIT_GCP_PROJECT_ID: "kvitbit-prod",
+              KVITBIT_GCP_PROJECT_NUMBER: "449188423567",
+              KVITBIT_GCP_REGION: "europe-west3",
+              KVITBIT_GCP_ZONE: "europe-west3-a",
+              KVITBIT_ALCHEMY_STATE_BUCKET: "alchemy-state-kvitbit-prod",
+              KVITBIT_IMAGE_DIGEST:
+                "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+              KVITBIT_APP_ORIGIN: "https://kvitbit.com",
+              KVITBIT_EMAIL_MODE: "resend",
+              KVITBIT_EMAIL_FROM: "Kvitbit <noreply@kvitbit.cz>",
+              KVITBIT_BLOB_DRIVER: "gcs",
+              KVITBIT_BOT_PROTECTION_MODE: "altcha",
+              KVITBIT_EDGE_DOMAINS: "kvitbit.com",
+              KVITBIT_ENABLE_RESEND_SECRET: "true",
+              KVITBIT_ENABLE_ALTCHA_HMAC_KEY_SECRET: "true",
+              KVITBIT_WEBHOOK_MODE: mode === "absent" ? undefined : mode,
+            }),
+          ),
+        ),
+      );
+      const serverEnv = EffectRecord.fromEntries([
+        ...Arr.map(
+          serverPlainEnv({
+            config: loaded,
+            buckets: {
+              blobsBucket: loaded.blobsBucket,
+              mobileAssetsBucket: loaded.mobileAssetsBucket,
+            },
+          }),
+          (v) => [v.name, v.value] as const,
+        ),
+        ...Arr.map(
+          serverSecretEnv(loaded),
+          (v) =>
+            [
+              v.name,
+              v.name === "KVITBIT_WEBHOOK_SECRET_ENCRYPTION_KEY"
+                ? VALID_KEY
+                : materializeSecretValue(v.name),
+            ] as const,
+        ),
+      ]);
+      const runnerConfig = buildRunnerWorkerConfig({ config: loaded });
+      const runnerEnv = EffectRecord.fromEntries([
+        ...Arr.map(runnerConfig.plainEnv, (v) => [v.name, v.value] as const),
+        ...Arr.map(
+          runnerConfig.secrets,
+          (v) =>
+            [
+              v.environmentVariable,
+              v.environmentVariable === "KVITBIT_WEBHOOK_SECRET_ENCRYPTION_KEY"
+                ? VALID_KEY
+                : "synthetic-secret",
+            ] as const,
+        ),
+      ]);
+      expect(
+        validateServerRuntimeEnv(serverEnv, "server").ok,
+        `cross-layer server webhookMode=${mode}`,
+      ).toBe(true);
+      expect(
+        validateServerRuntimeEnv(runnerEnv, "worker").ok,
+        `cross-layer worker webhookMode=${mode}`,
+      ).toBe(true);
+    }
+  });
 });
 
 describe("verify-deploy-config: runtime edge origin trust", () => {

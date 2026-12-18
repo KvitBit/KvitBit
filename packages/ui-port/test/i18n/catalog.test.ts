@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { ThemeWarning, UnauthorizedReason } from "@kvitbit/api-contract";
 import {
+  AlertTopic,
   ConflictReason,
   DeliveryStatus,
   DocumentKind,
@@ -310,6 +311,16 @@ describe("enum labels follow the domain unions", () => {
     for (const catalog of LOCALES)
       for (const named of LOCALES)
         expect(record(catalog)[`enum.locale.${named}`]).toBe(native[named]);
+  });
+
+  test("every AlertTopic has inbox title, body, and settings label in every locale", () => {
+    const keys = Arr.flatMap(AlertTopic.literals, (topic) => [
+      `notifications.topic.${topic}.title`,
+      `notifications.topic.${topic}.body`,
+      `account.notifications.topic.${topic}`,
+    ]);
+    expect(AlertTopic.literals).toHaveLength(16);
+    expect(Arr.filter(keys, (k) => !isMessageKey(k))).toEqual([]);
   });
 
   test("Czech accounting terms", () => {

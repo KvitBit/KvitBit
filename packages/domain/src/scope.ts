@@ -5,7 +5,7 @@
  */
 import * as Schema from "effect/Schema";
 
-/** The ten permission areas of rule R1. */
+/** The twelve permission areas of rule R1 (extended by ADR-0016). */
 export const SCOPE_AREAS = [
   "workspace",
   "members",
@@ -17,6 +17,8 @@ export const SCOPE_AREAS = [
   "templates",
   "reports",
   "share",
+  "notifications",
+  "webhooks",
 ] as const;
 
 export const ScopeArea = Schema.Literals(SCOPE_AREAS);
