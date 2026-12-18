@@ -33,6 +33,12 @@ const issueDisabled = /<button(?=[^>]*data-testid="document-issue-submit")[^>]* 
 const paymentDisabled =
   /<button(?=[^>]*data-testid="document-payment-submit")[^>]* disabled(?:=| |>)/;
 
+const sendActionDisabled =
+  /<button(?=[^>]*data-testid="document-action-send")[^>]* disabled(?:=| |>)/;
+
+const paymentActionDisabled =
+  /<button(?=[^>]*data-testid="document-action-payment")[^>]* disabled(?:=| |>)/;
+
 describe("DocumentDetail page (Screen 11)", () => {
   const route: Detail.Route = { _tag: "Document", ws: WS, id: DOC_ID, tab: "preview" };
 
@@ -797,5 +803,25 @@ describe("DocumentDetail page (Screen 11)", () => {
     const html = (await renderDetail(pending.model, ctx)).html;
     expect(html).toContain("data-pending");
     expect(html).toContain("Waiting to sync");
+  });
+
+  test("primary action buttons stay disabled while a write is settling or another action holds a retry key", async () => {
+    const { model, ctx } = loadedDetail(sampleProforma);
+
+    const idleHtml = (await renderDetail(model, ctx)).html;
+    expect(idleHtml).not.toMatch(sendActionDisabled);
+    expect(idleHtml).not.toMatch(paymentActionDisabled);
+
+    // An SSE refresh can update the document while the preceding write is still settling.
+    const busyHtml = (await renderDetail({ ...model, busy: true, pendingAction: "issue" }, ctx))
+      .html;
+    expect(busyHtml).toMatch(sendActionDisabled);
+    expect(busyHtml).toMatch(paymentActionDisabled);
+
+    // After a retryable failure, only the pending action stays enabled so the user can retry it.
+    const retryHtml = (await renderDetail({ ...model, busy: false, pendingAction: "payment" }, ctx))
+      .html;
+    expect(retryHtml).toMatch(sendActionDisabled);
+    expect(retryHtml).not.toMatch(paymentActionDisabled);
   });
 });
