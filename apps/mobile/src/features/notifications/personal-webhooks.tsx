@@ -208,7 +208,7 @@ function PersonalWebhookItem(
             kind="outlined"
             busy={props.busy === row.id}
             disabled={blocked}
-            className="flex-1"
+            className="grow"
             onPress={() => props.test(row.id)}
           />
           <Button
@@ -217,7 +217,7 @@ function PersonalWebhookItem(
             kind="outlined"
             icon={Pencil}
             disabled={blocked}
-            className="flex-1"
+            className="grow"
             onPress={() => props.onEdit(row)}
           />
           <Button
@@ -226,6 +226,7 @@ function PersonalWebhookItem(
             kind="outlined"
             icon={KeyRound}
             disabled={blocked}
+            className="grow"
             onPress={() => props.openRotate(row.id)}
           />
         </View>

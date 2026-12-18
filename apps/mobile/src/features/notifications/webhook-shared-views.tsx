@@ -143,7 +143,7 @@ export function RotateSecretCard(props: {
     );
   };
   return (
-    <Card className="gap-2">
+    <View className="gap-2 border-t border-outline-variant pt-3">
       <Text variant="titleSmall">{t("workspace.webhooks.rotate.title")}</Text>
       <Text variant="bodySmall" color="onSurfaceVariant">
         {t("workspace.webhooks.rotate.intro")}
@@ -168,7 +168,7 @@ export function RotateSecretCard(props: {
           onPress={props.onCancel}
         />
       </View>
-    </Card>
+    </View>
   );
 }
 

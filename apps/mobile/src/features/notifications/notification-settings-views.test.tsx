@@ -18,11 +18,13 @@ import {
   personalWebhookRows,
   webhookRows,
 } from "@kvitbit/ui-port/view-models";
+import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import type { ReactElement } from "react";
-import { Switch } from "react-native";
+import { Pressable, Switch, View } from "react-native";
 import { allText, findAll, hostTree } from "../../testing/element-tree";
 import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { TestProviders } from "../../testing/providers";
@@ -190,6 +192,14 @@ describe("WorkspaceOverridesView", () => {
     const text = allText(tree);
     expect(text).toContain("Account default");
     expect(text).toContain("Custom for this workspace");
+    expect(text).toContain("Operational");
+    expect(text).toContain("Business activity (opt-in)");
+    const businessHeadingAt = Option.getOrElse(
+      Str.indexOf("Business activity (opt-in)")(text),
+      () => -1,
+    );
+    const paidAt = Option.getOrElse(Str.indexOf("Paid documents")(text), () => -1);
+    expect(paidAt).toBeGreaterThan(businessHeadingAt);
     expect(Str.split("Use account default")(text).length).toBe(2);
     expect(findAll(tree, Switch).length).toBe(rows.length * 2);
   });
@@ -248,10 +258,20 @@ describe("WebhooksView", () => {
     );
     const text = allText(tree);
     expect(text).toContain("CI");
+    expect(text).toContain("New team members");
     expect(text).toContain("Last delivery failed: timeout");
     expect(text).toContain("Test event delivered (HTTP 204).");
     expect(text).toContain("Send test");
     expect(text).toContain("Delete");
+    const rotateBtn = Option.getOrUndefined(
+      Arr.findFirst(
+        findAll(tree, Pressable),
+        (p) => p.props.testID === `webhook-rotate-${webhook.id}`,
+      ),
+    );
+    expect(rotateBtn?.props.className).toContain("grow");
+    expect(rotateBtn?.props.className).toContain("shrink-0");
+    expect(rotateBtn?.props.className).not.toContain("flex-1");
   });
 
   test("shows the secret once with copy and the not-shown-again warning", () => {
@@ -266,11 +286,12 @@ describe("WebhooksView", () => {
     expect(text).toContain("Copy secret");
   });
 
-  test("renders the create form with one switch per event", () => {
+  test("renders the create form with one switch per event and hides empty state", () => {
     const tree = hostTree(<WebhooksView {...props} rows={[]} draft={emptyWebhookDraft} />, within);
     const text = allText(tree);
     expect(text).toContain("Create webhook");
     expect(text).toContain("HTTPS URL");
+    expect(text).not.toContain("No webhooks yet.");
     expect(findAll(tree, Switch).length).toBe(emptyWebhookDraft.topics.length);
   });
 
@@ -304,6 +325,33 @@ describe("WebhooksView", () => {
     expect(text).toContain("Bad gateway");
     expect(text).toContain("Redeliver");
     expect(text).toContain("Load more");
+
+    const delivered = {
+      ...delivery,
+      status: "delivered" as const,
+      httpStatus: 200,
+      error: null,
+      createdAt: "2026-11-29T08:00:00Z",
+      deliveredAt: "2026-11-30T10:15:00Z",
+    };
+    const finalTree = hostTree(
+      <WebhooksView
+        {...props}
+        rows={webhookRows([rotatingWebhook])}
+        deliveries={{ ...emptyDeliveries, openId: rotatingWebhook.id, items: [delivered] }}
+      />,
+      within,
+    );
+    const finalText = allText(finalTree);
+    expect(finalText).toContain(formatDateTime({ locale: "en", instant: delivered.deliveredAt }));
+    expect(finalText).not.toContain(formatDateTime({ locale: "en", instant: delivered.createdAt }));
+    const rowView = Option.getOrUndefined(
+      Arr.findFirst(
+        findAll(finalTree, View),
+        (v) => v.props.testID === `webhook-delivery-${delivered.id}`,
+      ),
+    );
+    expect(rowView?.props.className).not.toContain("border-b");
   });
 });
 
@@ -388,7 +436,30 @@ describe("PersonalWebhooksView", () => {
     expect(text).toContain("All workspaces");
     expect(text).toContain("Selected workspaces");
     expect(text).toContain("Acme s.r.o.");
+    expect(text).not.toContain("No personal webhooks yet.");
     expect(findAll(tree, Switch).length).toBe(1 + 16);
+
+    const listTree = hostTree(
+      <PersonalWebhooksView {...props} rows={personalWebhookRows([personalWebhook])} />,
+      within,
+    );
+    const editBtn = Option.getOrUndefined(
+      Arr.findFirst(
+        findAll(listTree, Pressable),
+        (p) => p.props.testID === `personal-webhook-edit-${personalWebhook.id}`,
+      ),
+    );
+    const rotateBtn = Option.getOrUndefined(
+      Arr.findFirst(
+        findAll(listTree, Pressable),
+        (p) => p.props.testID === `personal-webhook-rotate-${personalWebhook.id}`,
+      ),
+    );
+    expect(editBtn?.props.className).toContain("grow");
+    expect(editBtn?.props.className).toContain("shrink-0");
+    expect(editBtn?.props.className).not.toContain("flex-1");
+    expect(rotateBtn?.props.className).toContain("grow");
+    expect(rotateBtn?.props.className).toContain("shrink-0");
   });
 });
 

@@ -141,13 +141,13 @@ function WebhookItem(props: WebhooksViewProps & { readonly row: WebhookRow }) {
             text={text(webhookTestText(props.notice))}
           />
         )}
-        <View className="flex-row gap-2">
+        <View className="flex-row flex-wrap gap-2">
           <Button
             label={t("workspace.webhooks.test")}
             kind="outlined"
             busy={props.busy === row.id}
             disabled={blocked}
-            className="flex-1"
+            className="grow"
             onPress={() => props.test(row.id)}
           />
           <Button
@@ -156,7 +156,7 @@ function WebhookItem(props: WebhooksViewProps & { readonly row: WebhookRow }) {
             kind="outlined"
             icon={KeyRound}
             disabled={blocked}
-            className="flex-1"
+            className="grow"
             onPress={() => props.openRotate(row.id)}
           />
         </View>
