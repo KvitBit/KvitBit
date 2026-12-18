@@ -231,7 +231,7 @@
               // The HTTP adapter fixture uses the same native server factory as production.
               "apps/server/test/runtime/logging.test.ts",
               // DKIM uses Node's raw public-key import, RSA and Ed25519 verification.
-              "scripts/alert-inbox/dkim.ts",
+              "infra/alchemy/src/mail-forwarder/dkim-core.ts",
               // Stable IDs are generated synchronously at the CLI's serialization boundary.
               "scripts/alert-inbox/service.ts",
               // The legacy export opens the retired poller SQLite ledger read-only.

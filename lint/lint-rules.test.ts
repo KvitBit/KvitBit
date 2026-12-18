@@ -122,6 +122,13 @@ const ruleCases: readonly RuleCase[] = [
     valid: 'export const git = ChildProcess.make("git", ["status"]);',
   },
   {
+    rule: "no-direct-bun-spawn-or-stdio",
+    directory: "infra/alchemy/src/release",
+    invalid: 'export const run = () => Bun.spawn(["git"]);',
+    valid:
+      'export const hash = (text: string) => new Bun.CryptoHasher("sha256").update(Bun.stripANSI(text)).digest("hex");',
+  },
+  {
     rule: "no-throw-in-effect-modules",
     invalid: "export const run = () => { throw new Error('invalid'); };",
     valid: 'export const run = () => Effect.fail(Invalid.make({ code: "invalid" }));',
@@ -706,6 +713,47 @@ const scopeCases = [
   {
     file: "formal/probe.replay.test.ts",
     source: `${runEffect}\nthrow new Error('fixture');`,
+    rules: [],
+  },
+  {
+    file: "infra/alchemy/src/release/stdio-write-invalid.ts",
+    source:
+      'export const emit = () => { process.stdout.write("a"); process.stderr.write("b"); process["stderr"]["write"]("c"); };',
+    rules: [
+      "no-direct-bun-spawn-or-stdio",
+      "no-direct-bun-spawn-or-stdio",
+      "no-direct-bun-spawn-or-stdio",
+    ],
+  },
+  {
+    file: "infra/alchemy/src/release/bun-spawn-computed-invalid.ts",
+    source: 'import { spawn } from "bun"; export const run = () => [Bun["spawn"](["git"]), spawn];',
+    rules: ["no-direct-bun-spawn-or-stdio", "no-direct-bun-spawn-or-stdio"],
+  },
+  {
+    file: "infra/alchemy/src/release/bun-helpers-valid.ts",
+    source:
+      'export const digest = (raw: string) => new Bun.CryptoHasher("sha256").update(Bun.stripANSI(raw)).digest("hex");',
+    rules: [],
+  },
+  {
+    file: "infra/alchemy/src/release/globals-invalid.ts",
+    source: 'export const load = () => [fetch("https://example.test"), globalThis];',
+    rules: ["noRestrictedGlobals", "noRestrictedGlobals"],
+  },
+  {
+    file: "infra/alchemy/test/release-globals-invalid.test.ts",
+    source: 'export const spy = () => [fetch("https://example.test"), globalThis];',
+    rules: ["noRestrictedGlobals", "noRestrictedGlobals"],
+  },
+  {
+    file: "infra/alchemy/test/cloudflare-edge-valid.test.ts",
+    source: 'export const worker = () => [fetch("https://example.test"), globalThis];',
+    rules: [],
+  },
+  {
+    file: "infra/alchemy/src/other-spawn-valid.ts",
+    source: 'export const run = () => { Bun.spawn(["git"]); process.stderr.write("ok"); };',
     rules: [],
   },
 ];

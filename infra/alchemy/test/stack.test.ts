@@ -2550,7 +2550,7 @@ fi
                 ],
               },
             });
-            const convergence = makeConvergence({
+            const convergence = yield* makeConvergence({
               stage: "prod",
               project: "kvitbit-prod",
               region: "europe-west3",
@@ -2577,16 +2577,15 @@ fi
             yield* TestClock.adjust("13 minutes");
             return yield* Fiber.join(fiber);
           }).pipe(
-            Effect.provide(
-              Layer.merge(
-                TestClock.layer(),
-                ConfigProvider.layer(
-                  ConfigProvider.fromEnv({
-                    env: { KVITBIT_GCP_ZONE: "europe-west3-a", KVITBIT_RUNNER_COUNT: "1" },
-                  }),
-                ),
+            Effect.provide([
+              BunServices.layer,
+              TestClock.layer(),
+              ConfigProvider.layer(
+                ConfigProvider.fromEnv({
+                  env: { KVITBIT_GCP_ZONE: "europe-west3-a", KVITBIT_RUNNER_COUNT: "1" },
+                }),
               ),
-            ),
+            ]),
             Effect.runPromise,
           );
 

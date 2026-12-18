@@ -164,7 +164,11 @@
       "outputs": []
     },
     "//#test:alert-inbox": {
-      "inputs": ["scripts/alert-inbox/**", "infra/alchemy/src/mail-forwarder/mime.ts"],
+      "inputs": [
+        "scripts/alert-inbox/**",
+        "infra/alchemy/src/mail-forwarder/dkim-core.ts",
+        "infra/alchemy/src/mail-forwarder/mime.ts"
+      ],
       "outputs": []
     },
     "//#test:system-notice": {

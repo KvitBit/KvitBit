@@ -1,8 +1,16 @@
 import * as Arr from "effect/Array";
 import type * as Config from "effect/Config";
 import * as ConfigProvider from "effect/ConfigProvider";
+import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import type * as HttpClientRequest from "effect/http/HttpClientRequest";
+import type * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Order from "effect/Order";
+import type * as PlatformError from "effect/PlatformError";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
@@ -92,30 +100,32 @@ interface Drained {
   readonly tail: ReadonlyArray<string>;
 }
 
-// A diagnostic line is redacted, copied to this process's stderr, and kept in the failure tail.
-const diagnose = (tail: ReadonlyArray<string>, line: string) => {
-  process.stderr.write(`${line}\n`);
+// A diagnostic line is redacted, copied to stderr via Console, and kept in the failure tail.
+const diagnose = Effect.fn(function* (tail: ReadonlyArray<string>, line: string) {
+  yield* Console.error(line);
   return Arr.takeRight([...tail, line], outputTail);
-};
+});
 
 const drain = (
-  stream: ReadableStream<Uint8Array>,
+  stream: Stream.Stream<Uint8Array, PlatformError.PlatformError>,
   redact: (line: string) => string,
   options: { readonly name: string; readonly diagnostic: boolean; readonly keep: boolean },
 ) =>
-  Stream.fromReadableStream({
-    evaluate: () => stream,
-    onError: () => failure(`Could not read ${options.name}`),
-  }).pipe(
+  stream.pipe(
+    Stream.mapError(() => failure(`Could not read ${options.name}`)),
     Stream.decodeText(),
     Stream.splitLines,
     Stream.runFoldEffect(
       (): Drained => ({ text: "", tail: [] }),
-      (drained, line) =>
-        Effect.sync(() => ({
+      Effect.fn(function* (drained, line) {
+        const tail = options.diagnostic
+          ? yield* diagnose(drained.tail, redact(line))
+          : drained.tail;
+        return {
           text: options.keep ? `${drained.text}${line}\n` : "",
-          tail: options.diagnostic ? diagnose(drained.tail, redact(line)) : drained.tail,
-        })),
+          tail,
+        };
+      }),
     ),
   );
 
@@ -132,6 +142,18 @@ const failureDetail = (code: number, stdout: Drained, stderr: Drained) =>
     "\n",
   );
 
+export interface CommandOptions {
+  readonly cwd?: string;
+  readonly label?: string;
+  readonly allowExitCode?: number;
+  readonly diagnosticStdout?: boolean;
+}
+
+export type CommandRunner = (
+  args: readonly [string, ...string[]],
+  options?: CommandOptions,
+) => Effect.Effect<string, ReleaseError>;
+
 /**
  * Runs a subprocess and returns its trimmed stdout, with `\r\n` and lone `\r` read as line ends.
  * Stderr is redacted, copied to this process's stderr while it runs, and its tail is included in
@@ -140,62 +162,73 @@ const failureDetail = (code: number, stdout: Drained, stderr: Drained) =>
  */
 export const command = Effect.fn(function* (
   args: readonly [string, ...string[]],
-  options?: {
-    readonly cwd: string;
-    readonly label?: string;
-    readonly allowExitCode?: number;
-    readonly diagnosticStdout?: boolean;
-  },
+  options?: CommandOptions,
 ) {
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const label = options?.label ?? args[0];
   const redact = yield* makeRedactor(args);
-  const child = yield* Effect.try({
-    try: () =>
-      Bun.spawn([...args], {
-        cwd: options?.cwd ?? process.cwd(),
-        stdout: "pipe",
-        stderr: "pipe",
-      }),
-    catch: () => failure(`${label} could not start`),
+  const [executable, ...rest] = args;
+  const spec = ChildProcess.make(executable, rest, {
+    cwd: options?.cwd ?? process.cwd(),
+    stdout: "pipe",
+    stderr: "pipe",
   });
-  const [code, stdout, stderr] = yield* Effect.all(
-    [
-      Effect.promise(() => child.exited),
-      drain(child.stdout, redact, {
-        name: `${label} output`,
-        diagnostic: options?.diagnosticStdout === true,
-        keep: true,
-      }),
-      drain(child.stderr, redact, { name: `${label} errors`, diagnostic: true, keep: false }),
-    ],
-    { concurrency: "unbounded" },
-  ).pipe(Effect.onInterrupt(() => Effect.sync(() => child.kill())));
+  const [code, stdout, stderr] = yield* Effect.scoped(
+    Effect.gen(function* () {
+      const child = yield* spawner
+        .spawn(spec)
+        .pipe(Effect.mapError(() => failure(`${label} could not start`)));
+      return yield* Effect.all(
+        [
+          child.exitCode.pipe(
+            Effect.mapBoth({
+              onSuccess: Number,
+              onFailure: () => failure(`${label} could not complete`),
+            }),
+          ),
+          drain(child.stdout, redact, {
+            name: `${label} output`,
+            diagnostic: options?.diagnosticStdout === true,
+            keep: true,
+          }),
+          drain(child.stderr, redact, { name: `${label} errors`, diagnostic: true, keep: false }),
+        ],
+        { concurrency: "unbounded" },
+      );
+    }),
+  );
   if (code !== 0 && code !== options?.allowExitCode) {
     return yield* failure(`${label} failed with ${failureDetail(code, stdout, stderr)}`);
   }
   return Str.trim(stdout.text);
 });
 
-export const request = Effect.fn(function* (
-  url: string,
-  init: RequestInit,
-  fetcher: (url: string, init: RequestInit) => Promise<Response> = fetch,
-) {
-  const response = yield* Effect.tryPromise<Response, ReleaseError>({
-    try: (signal) =>
-      fetcher(url, {
-        ...init,
-        signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
-        redirect: "error",
-      }),
-    catch: () => failure("Release HTTP request failed"),
-  });
-  if (!response.ok) return yield* failure(`Release HTTP request returned ${response.status}`);
+export const makeCommand = Effect.fn(function* (): Effect.fn.Return<
+  CommandRunner,
+  never,
+  ChildProcessSpawner.ChildProcessSpawner
+> {
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  return (args, options) =>
+    command(args, options).pipe(
+      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+    );
+});
+
+export const request = Effect.fn(function* (req: HttpClientRequest.HttpClientRequest) {
+  const client = (yield* HttpClient.HttpClient).pipe(HttpClient.timeout("30 seconds"));
+  const response = yield* client.execute(req).pipe(
+    Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }),
+    Effect.mapError(() => failure("Release HTTP request failed")),
+  );
+  if (response.status < 200 || response.status >= 300) {
+    return yield* failure(`Release HTTP request returned ${response.status}`);
+  }
   return response;
 });
 
-export const responseJson = (response: Response) =>
-  Effect.tryPromise({
-    try: () => response.text(),
-    catch: () => failure("Could not read release HTTP response"),
-  }).pipe(Effect.flatMap(json));
+export const responseJson = (response: HttpClientResponse.HttpClientResponse) =>
+  response.text.pipe(
+    Effect.mapError(() => failure("Could not read release HTTP response")),
+    Effect.flatMap(json),
+  );

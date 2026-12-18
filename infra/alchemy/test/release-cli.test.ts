@@ -1,10 +1,12 @@
-import { expect, spyOn, test } from "bun:test";
+import { expect, test } from "bun:test";
+import * as BunServices from "@effect/platform-bun/BunServices";
 import * as Arr from "effect/Array";
 import * as Cause from "effect/Cause";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
-import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Str from "effect/String";
 import {
   formatReleaseFailure,
@@ -35,37 +37,38 @@ test("CLI dispatch reads a plan and builds the release adapters for drift-check"
       GOOGLE_ACCESS_TOKEN: "fixture-token",
     },
   });
-  const fakeFetch: typeof globalThis.fetch = Object.assign(
-    async (url: string | Request | URL) =>
-      Str.includes(String(url), "alt=media")
-        ? Response.json({
-            phase: "rolling_back",
-            lkgManifest: manifest,
-            candidateManifest: manifest,
-            history: [],
-          })
-        : Response.json({ generation: "7" }),
-    { preconnect: globalThis.fetch.preconnect },
+  const urls: string[] = [];
+  const fakeHttp = HttpClient.make((request, url) =>
+    Effect.sync(() => {
+      urls.push(url.href);
+      return HttpClientResponse.fromWeb(
+        request,
+        Str.includes(url.href, "alt=media")
+          ? Response.json({
+              phase: "rolling_back",
+              lkgManifest: manifest,
+              candidateManifest: manifest,
+              history: [],
+            })
+          : Response.json({ generation: "7" }),
+      );
+    }),
   );
-  const fetch = spyOn(globalThis, "fetch").mockImplementation(fakeFetch);
   const run = (args: readonly string[]) =>
     runReleaseCli(args).pipe(
       Effect.provideService(FileSystem.FileSystem, fixture),
       Effect.provideService(ConfigProvider.ConfigProvider, config),
-      Effect.provide(FetchHttpClient.layer),
+      Effect.provideService(HttpClient.HttpClient, fakeHttp),
+      Effect.provide(BunServices.layer),
       Effect.runPromise,
     );
-  try {
-    await run(["plan-adopt-gate", "plan.txt"]);
-    await expect(run(["drift-check"])).rejects.toThrow(
-      "Cannot check drift during a release operation",
-    );
-    expect(fetch.mock.calls[0]?.[0]).toContain("fixture-bucket/o/release%2Fstaging.json");
-    await expect(run(["drift-check", "extra"])).rejects.toThrow("Usage");
-    await expect(run(["deploy", "manifest.json"])).rejects.toThrow();
-  } finally {
-    fetch.mockRestore();
-  }
+  await run(["plan-adopt-gate", "plan.txt"]);
+  await expect(run(["drift-check"])).rejects.toThrow(
+    "Cannot check drift during a release operation",
+  );
+  expect(urls[0]).toContain("fixture-bucket/o/release%2Fstaging.json");
+  await expect(run(["drift-check", "extra"])).rejects.toThrow("Usage");
+  await expect(run(["deploy", "manifest.json"])).rejects.toThrow();
 });
 
 test("adoption resumes after a lost create acknowledgement and refuses a different manifest", async () => {

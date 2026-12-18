@@ -1,12 +1,18 @@
 import { expect, test } from "bun:test";
+import * as BunServices from "@effect/platform-bun/BunServices";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
-import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
 import { checkConsoleDrift, checkMigrationEndpoint, checkNeon } from "../src/release/drift";
 
 const cloud = { stage: "prod", project: "test-project", region: "test-region" };
+
+const noopHttp = HttpClient.make((request) =>
+  Effect.succeed(HttpClientResponse.fromWeb(request, Response.json({}))),
+);
 
 const check = (nameservers: string[], oauth: string, github: string) =>
   checkConsoleDrift(cloud, "example.test", {
@@ -19,21 +25,20 @@ const check = (nameservers: string[], oauth: string, github: string) =>
       return Effect.succeed(`{"value":"${github}"}`);
     },
   }).pipe(
-    Effect.provide(
-      Layer.merge(
-        FetchHttpClient.layer,
-        ConfigProvider.layer(
-          ConfigProvider.fromEnv({
-            env: {
-              KVITBIT_MANAGED_GITHUB_REPO: "test/repo",
-              KVITBIT_GCP_PROJECT_NUMBER: "123",
-              KVITBIT_GCP_ZONE: "test-zone",
-              KVITBIT_ALCHEMY_STATE_BUCKET: "test-state",
-            },
-          }),
-        ),
+    Effect.provide([
+      Layer.succeed(HttpClient.HttpClient, noopHttp),
+      BunServices.layer,
+      ConfigProvider.layer(
+        ConfigProvider.fromEnv({
+          env: {
+            KVITBIT_MANAGED_GITHUB_REPO: "test/repo",
+            KVITBIT_GCP_PROJECT_NUMBER: "123",
+            KVITBIT_GCP_ZONE: "test-zone",
+            KVITBIT_ALCHEMY_STATE_BUCKET: "test-state",
+          },
+        }),
       ),
-    ),
+    ]),
     Effect.runPromise,
   );
 
@@ -50,42 +55,46 @@ test("reports mismatched nameservers, disabled OAuth versions, and GitHub variab
 });
 
 test("rejects Neon branch drift using a read-only request", async () => {
-  const methods: (string | undefined)[] = [];
-  const run = checkNeon("project", "branch", "mock-token", (_url, init) => {
-    methods.push(init.method);
-    return Promise.resolve(
-      Response.json({
-        branch: {
-          id: "branch",
-          project_id: "project",
-          name: "main",
-          current_state: "ready",
-          state_changed_at: "2026-12-05T00:00:00Z",
-          creation_source: "console",
-          default: false,
-          protected: false,
-          cpu_used_sec: 0,
-          compute_time_seconds: 0,
-          active_time_seconds: 0,
-          written_data_bytes: 0,
-          data_transfer_bytes: 0,
-          created_at: "2026-12-05T00:00:00Z",
-          updated_at: "2026-12-05T00:00:00Z",
-        },
-      }),
-    );
-  });
+  const methods: string[] = [];
+  const client = HttpClient.make((request) =>
+    Effect.sync(() => {
+      methods.push(request.method);
+      return HttpClientResponse.fromWeb(
+        request,
+        Response.json({
+          branch: {
+            id: "branch",
+            project_id: "project",
+            name: "main",
+            current_state: "ready",
+            state_changed_at: "2026-12-05T00:00:00Z",
+            creation_source: "console",
+            default: false,
+            protected: false,
+            cpu_used_sec: 0,
+            compute_time_seconds: 0,
+            active_time_seconds: 0,
+            written_data_bytes: 0,
+            data_transfer_bytes: 0,
+            created_at: "2026-12-05T00:00:00Z",
+            updated_at: "2026-12-05T00:00:00Z",
+          },
+        }),
+      );
+    }),
+  );
+  const run = checkNeon("project", "branch", "mock-token").pipe(
+    Effect.provideService(HttpClient.HttpClient, client),
+  );
   await expect(run.pipe(Effect.runPromise)).rejects.toThrow("Neon production branch differs");
   expect(methods).toEqual(["GET"]);
 });
 
 test("prevents migrating a different Neon branch than the snapshot branch", async () => {
-  const mock = {
-    project: "project",
-    branch: "branch",
-    apiKey: "mock-token",
-    fetch: () =>
-      Promise.resolve(
+  const client = HttpClient.make((request) =>
+    Effect.succeed(
+      HttpClientResponse.fromWeb(
+        request,
         Response.json({
           endpoints: [
             {
@@ -113,22 +122,32 @@ test("prevents migrating a different Neon branch than the snapshot branch", asyn
           ],
         }),
       ),
-  };
+    ),
+  );
+  const mock = { project: "project", branch: "branch", apiKey: "mock-token" };
   await checkMigrationEndpoint({
     ...mock,
     database: Redacted.make("postgres://owner@db.example.test/app"),
-  }).pipe(Effect.runPromise);
+  }).pipe(Effect.provideService(HttpClient.HttpClient, client), Effect.runPromise);
   await expect(
     checkMigrationEndpoint({
       ...mock,
       database: Redacted.make("postgres://owner@wrong.example.test/app"),
-    }).pipe(Effect.runPromise),
+    }).pipe(Effect.provideService(HttpClient.HttpClient, client), Effect.runPromise),
   ).rejects.toThrow("outside the configured Neon snapshot branch");
 });
 
 test("rejects a string in the Neon default branch flag", async () => {
-  const run = checkNeon("project", "branch", "mock-token", () =>
-    Promise.resolve(Response.json({ branch: { id: "branch", name: "main", default: "false" } })),
+  const client = HttpClient.make((request) =>
+    Effect.succeed(
+      HttpClientResponse.fromWeb(
+        request,
+        Response.json({ branch: { id: "branch", name: "main", default: "false" } }),
+      ),
+    ),
+  );
+  const run = checkNeon("project", "branch", "mock-token").pipe(
+    Effect.provideService(HttpClient.HttpClient, client),
   );
   await expect(run.pipe(Effect.runPromise)).rejects.toThrow("Invalid Neon branch data");
 });

@@ -488,33 +488,6 @@
     },
     "infra/alchemy/src/mail-forwarder/mime.ts::decodeRfc5987Param": {
       "score": 55.38082350070106
-    },
-    "infra/alchemy/src/resources/edge-backend-service.ts::admitBackendService": {
-      "score": 32.88392225711981
-    },
-    "infra/alchemy/src/resources/edge-backend-service.ts::backendServiceDrift": {
-      "score": 127.70351240203533
-    },
-    "infra/alchemy/src/resources/edge-backend-service.ts::patchBackendService": {
-      "score": 67.09144394800518
-    },
-    "infra/alchemy/src/resources/edge-backend-service.ts::reconcileBackendService": {
-      "score": 34.95729601927947
-    },
-    "infra/alchemy/src/resources/edge-compute-api.ts::makeEdgeComputeApi": {
-      "score": 103.82616447430048
-    },
-    "infra/alchemy/src/resources/edge-compute-api.ts::makeOperationSettler": {
-      "score": 72.80478105786825
-    },
-    "infra/alchemy/src/resources/edge-security-policy.ts::admitSecurityPolicy": {
-      "score": 44.82076273231759
-    },
-    "infra/alchemy/src/resources/edge-security-policy.ts::reconcileSecurityPolicy": {
-      "score": 54.13725456776668
-    },
-    "infra/alchemy/src/resources/edge-security-policy.ts::syncSecurityPolicyRulePass": {
-      "score": 57.45862696383502
     }
   }
 }

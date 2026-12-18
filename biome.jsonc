@@ -133,6 +133,11 @@
       "includes": ["**", "!**/generated/**"]
     },
     {
+      "path": "./lint/no-direct-bun-spawn-or-stdio.grit",
+      "resolutionKind": "config",
+      "includes": ["infra/alchemy/src/release/**"]
+    },
+    {
       "path": "./lint/no-bare-promises.grit",
       "resolutionKind": "config",
       "includes": [
@@ -974,6 +979,24 @@
       "includes": ["apps/mobile/src/config/env.ts"],
       "linter": {
         "rules": { "correctness": { "noProcessGlobal": "off" }, "style": { "noProcessEnv": "off" } }
+      }
+    },
+    {
+      "includes": ["infra/alchemy/src/release/**", "infra/alchemy/test/release-*.test.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedGlobals": {
+              "level": "error",
+              "options": {
+                "deniedGlobals": {
+                  "fetch": "Release HTTP calls go through Effect HttpClient.HttpClient.",
+                  "globalThis": "Inject Effect services (HttpClient, Console, ChildProcessSpawner) instead of accessing or spying on globalThis."
+                }
+              }
+            }
+          }
+        }
       }
     },
     // Mobile features and routes use LocalStore, never the transport or local adapter directly (ADR-0014).

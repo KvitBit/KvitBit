@@ -13,12 +13,12 @@ const isValidEmailFromPattern = /[\r\n]/;
 const bracketMatchPattern = /^[^<>]*<([^<>]+)>$/;
 
 /**
- * Pure, zero-dependency preflight & shared config validation helpers for GCP Alchemy deploys
+ * Pure preflight & shared config validation helpers for GCP Alchemy deploys
  * (`.github/workflows/deploy.yml` and `infra/alchemy/src/config.ts`).
  *
- * Intentionally imports zero third-party packages so `.github/workflows/deploy.yml` can execute
- * `bun infra/alchemy/src/preflight-cli.ts` immediately after checkout/setup-bun, before
- * `bun install`, GCP OIDC auth, Docker build, or database migrations.
+ * `.github/workflows/deploy.yml` runs `bun install --frozen-lockfile` before
+ * `bun infra/alchemy/src/preflight-cli.ts`, which fails fast on config and
+ * secret-contract errors before GCP OIDC auth, Docker build, or database migrations.
  */
 
 export const DEPLOY_STAGES = ["prod", "staging"] as const;

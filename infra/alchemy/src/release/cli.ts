@@ -1,15 +1,16 @@
-import * as BunFileSystem from "@effect/platform-bun/BunFileSystem";
 import * as BunRuntime from "@effect/platform-bun/BunRuntime";
+import * as BunServices from "@effect/platform-bun/BunServices";
 import * as Arr from "effect/Array";
 import * as Cause from "effect/Cause";
 import * as Config from "effect/Config";
 import * as ConfigProvider from "effect/ConfigProvider";
+import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
-import * as Layer from "effect/Layer";
 import * as Predicate from "effect/Predicate";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { expectedNeonDatabase, productionNeonIdentity } from "../resources/neon";
@@ -35,7 +36,15 @@ import { isSourceAncestor, makeMigrations, resolveSourceSha } from "./migrations
 import { makeNeonSnapshots } from "./neon-snapshot";
 import { makeReleaseOrchestrator } from "./orchestrator";
 import { gateAdoptionPlan } from "./plan-gate";
-import { command, config, decode, failure, json, makeRedactor } from "./support";
+import {
+  type CommandRunner,
+  config,
+  decode,
+  failure,
+  json,
+  makeCommand,
+  makeRedactor,
+} from "./support";
 
 const usage = `Usage: bun infra/alchemy/src/release/cli.ts <command>
   seal-manifest <draft.json>
@@ -73,14 +82,12 @@ const loadTarget = Config.all({
   region: Config.String("KVITBIT_GCP_REGION"),
 });
 
-const accessToken = Effect.gen(function* () {
+const makeAccessToken = Effect.fn("makeAccessToken")(function* (shell: CommandRunner) {
   const cutover = yield* config(
     Config.Boolean("KVITBIT_EDGE_CUTOVER").pipe(Config.withDefault(false)),
   );
   const token = yield* config(Config.String("GOOGLE_ACCESS_TOKEN").pipe(Config.withDefault("")));
-  return !cutover && token !== ""
-    ? token
-    : yield* command(["gcloud", "auth", "print-access-token"]);
+  return !cutover && token !== "" ? token : yield* shell(["gcloud", "auth", "print-access-token"]);
 });
 
 const loadLedger = Effect.fn(function* (stage: string) {
@@ -90,7 +97,8 @@ const loadLedger = Effect.fn(function* (stage: string) {
       Config.withDefault(`release/${stage}.json`),
     ),
   );
-  return makeGcsLedger({ bucket, object, accessToken });
+  const shell = yield* makeCommand();
+  return yield* makeGcsLedger({ bucket, object, accessToken: makeAccessToken(shell) });
 });
 
 const neonCredentials = config(
@@ -106,24 +114,36 @@ const createSnapshot = Effect.fn(function* (candidate: ReleaseManifest) {
   const retention = yield* config(
     Config.Int("KVITBIT_NEON_SNAPSHOT_RETENTION").pipe(Config.withDefault(1)),
   );
-  yield* makeNeonSnapshots({ ...credentials, retention }).create(candidate);
+  const snapshots = yield* makeNeonSnapshots({ ...credentials, retention });
+  yield* snapshots.create(candidate);
 });
+
+type AlchemyReleaseAdapter = Effect.Success<ReturnType<typeof makeAlchemyRelease>>;
+type CloudRunAdapter = Effect.Success<ReturnType<typeof makeCloudRun>>;
+type MigrationsAdapter = Effect.Success<ReturnType<typeof makeMigrations>>;
 
 const loadRelease = Effect.fn(function* (fs: FileSystem.FileSystem) {
   const target = yield* config(loadTarget);
   const ledger = yield* loadLedger(target.stage);
-  const alchemy = makeAlchemyRelease(target.stage);
-  const cloudRun = makeCloudRun({ target });
+  const alchemy = yield* makeAlchemyRelease(target.stage);
+  const cloudRun = yield* makeCloudRun({ target });
   const http = yield* HttpClient.HttpClient;
-  const convergence = makeConvergence(target);
-  const migrations = makeMigrations(fs);
-  const driftCheck = makeDriftCheck({ target, alchemy, cloudRun, http });
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const convergence = yield* makeConvergence(target);
+  const migrations = yield* makeMigrations(fs);
+  const driftCheck = makeDriftCheck({ target, alchemy, cloudRun, http, spawner });
   const release = makeReleaseOrchestrator({
     ledger,
     alchemy,
-    snapshots: { create: createSnapshot },
+    snapshots: {
+      create: (candidate) =>
+        createSnapshot(candidate).pipe(Effect.provideService(HttpClient.HttpClient, http)),
+    },
     migrations,
-    isAncestor: isSourceAncestor,
+    isAncestor: (ancestor, descendant) =>
+      isSourceAncestor(ancestor, descendant).pipe(
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+      ),
     convergence: {
       verify: (manifest) => convergence.verify(manifest).pipe(withReleaseConfig(manifest)),
     },
@@ -166,14 +186,8 @@ const checkCandidateDrift = Effect.fn(function* ({
     readonly branch: string;
     readonly apiKey: string;
   };
-  readonly identity: Awaited<ReturnType<typeof productionDatabaseIdentity>> extends Effect.Effect<
-    infer A,
-    infer _E,
-    infer _R
-  >
-    ? A
-    : never;
-  readonly alchemy: ReturnType<typeof makeAlchemyRelease>;
+  readonly identity: Effect.Success<ReturnType<typeof productionDatabaseIdentity>>;
+  readonly alchemy: AlchemyReleaseAdapter;
 }) {
   if (candidate === undefined || candidate.releaseId === active.releaseId) return;
   const database = yield* config(Config.Redacted("DATABASE_URL_UNPOOLED"));
@@ -186,11 +200,13 @@ const makeDriftCheck = ({
   alchemy,
   cloudRun,
   http,
+  spawner,
 }: {
   readonly target: { readonly stage: string; readonly project: string; readonly region: string };
-  readonly alchemy: ReturnType<typeof makeAlchemyRelease>;
-  readonly cloudRun: ReturnType<typeof makeCloudRun>;
+  readonly alchemy: AlchemyReleaseAdapter;
+  readonly cloudRun: CloudRunAdapter;
   readonly http: HttpClient.HttpClient;
+  readonly spawner: ChildProcessSpawner.ChildProcessSpawner["Service"];
 }) =>
   Effect.fn(function* (active: ReleaseManifest, candidate?: ReleaseManifest) {
     yield* alchemy.verify(active);
@@ -198,18 +214,20 @@ const makeDriftCheck = ({
     yield* cloudRun.check(active);
     yield* checkConsoleDrift(target, zones).pipe(
       Effect.provideService(HttpClient.HttpClient, http),
+      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
       withReleaseConfig(active),
     );
     const credentials = yield* neonCredentials;
     const identity = yield* productionDatabaseIdentity(target.stage, credentials);
-    yield* checkNeon(credentials.project, credentials.branch, credentials.apiKey);
-    yield* checkCandidateDrift({ active, candidate, credentials, identity, alchemy });
+    yield* checkNeon(credentials.project, credentials.branch, credentials.apiKey).pipe(
+      Effect.provideService(HttpClient.HttpClient, http),
+    );
+    yield* checkCandidateDrift({ active, candidate, credentials, identity, alchemy }).pipe(
+      Effect.provideService(HttpClient.HttpClient, http),
+    );
   });
 
-const runMigrationPreflight = (
-  migrations: ReturnType<typeof makeMigrations>,
-  candidate: ReleaseManifest,
-) =>
+const runMigrationPreflight = (migrations: MigrationsAdapter, candidate: ReleaseManifest) =>
   migrations.preflight !== undefined
     ? Effect.asVoid(migrations.preflight(candidate))
     : Effect.asVoid(migrations.pending(candidate));
@@ -359,7 +377,7 @@ const runLedgerCommand = Effect.fn(function* (
 export const runReleaseCli = Effect.fn(function* (args: readonly string[]) {
   const [action, operand, ...extra] = args;
   if (action === "--help" || action === "-h") {
-    process.stdout.write(`${usage}\n`);
+    yield* Console.log(usage);
     return;
   }
   const forceContract =
@@ -385,11 +403,12 @@ export const runReleaseCli = Effect.fn(function* (args: readonly string[]) {
 
 const printSealedManifest = Effect.fn(function* (draft: ReleaseManifest) {
   const stage = yield* config(Config.String("KVITBIT_STAGE"));
-  const sealed = yield* makeAlchemyRelease(stage).seal(draft);
+  const alchemy = yield* makeAlchemyRelease(stage);
+  const sealed = yield* alchemy.seal(draft);
   const output = yield* Schema.encodeEffect(Schema.fromJsonString(ReleaseManifest))(sealed).pipe(
     Effect.mapError(() => failure("Could not encode the sealed release manifest")),
   );
-  process.stdout.write(`${output}\n`);
+  yield* Console.log(output);
 });
 
 // Recovery wraps both failures as `cause: [releaseCause, recoveryError]`; print the whole chain.
@@ -431,16 +450,15 @@ export const formatReleaseFailure = Effect.fn(function* (cause: unknown) {
 if (import.meta.main) {
   BunRuntime.runMain(
     runReleaseCli(process.argv.slice(2)).pipe(
-      // @effect-diagnostics-next-line strictEffectProvide:off -- CLI entry point.
-      Effect.provide(Layer.merge(BunFileSystem.layer, FetchHttpClient.layer)),
+      Effect.provide([BunServices.layer, FetchHttpClient.layer]),
       // Defects get the redacting report too; interrupt-only causes keep the runtime's teardown.
       Effect.catchCauseIf(
         (cause) => !Cause.hasInterruptsOnly(cause),
         (cause) =>
           formatReleaseFailure(cause).pipe(
-            Effect.flatMap((report) =>
+            Effect.flatMap((report) => Console.error(report)),
+            Effect.tap(() =>
               Effect.sync(() => {
-                process.stderr.write(`${report}\n`);
                 process.exitCode = 1;
               }),
             ),
