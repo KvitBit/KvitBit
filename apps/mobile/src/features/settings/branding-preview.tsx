@@ -185,6 +185,7 @@ export function BrandingPdfPreview({
       {pdf !== null && (
         <PdfPage
           pdf={pdf}
+          downloadLabel={t("documents.detail.actions.downloadPdf")}
           accessibilityLabel={t("settings.branding.pdfPreview")}
           onRenderError={() => setError(UiError.unexpected())}
         />

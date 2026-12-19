@@ -2,7 +2,23 @@ import * as Arr from "effect/Array";
 import { useEffect, useState } from "react";
 import type { PdfPageProps } from "./pdf-page";
 
-export function PdfPage({ pdf, accessibilityLabel, onRenderError }: PdfPageProps) {
+export function PdfPage(props: PdfPageProps) {
+  const [unavailable, setUnavailable] = useState(false);
+  if (navigator.pdfViewerEnabled === false || unavailable === true) {
+    return (
+      <a
+        className="text-primary underline"
+        href={`data:application/pdf;base64,${props.pdf}`}
+        download="preview.pdf"
+      >
+        {props.downloadLabel}
+      </a>
+    );
+  }
+  return <EmbeddedPage {...props} onRenderError={() => setUnavailable(true)} />;
+}
+
+function EmbeddedPage({ pdf, accessibilityLabel, onRenderError }: PdfPageProps) {
   const [visible, setVisible] = useState<string | null>(null);
   const [pending, setPending] = useState<string | null>(null);
   useEffect(() => {
