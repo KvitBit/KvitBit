@@ -1,17 +1,14 @@
 import type { BrandingView } from "@kvitbit/api-contract";
-import type { BrandingImage, Locale, PdfTemplate, WorkspaceId } from "@kvitbit/domain/contract";
+import type { BrandingImage, PdfTemplate, WorkspaceId } from "@kvitbit/domain/contract";
 import { describeError, UiError } from "@kvitbit/ui-port/api";
 import * as Effect from "effect/Effect";
-import * as Base64 from "effect/encoding/Base64";
-import * as FetchHttpClient from "effect/http/FetchHttpClient";
-import * as Stream from "effect/Stream";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Image, View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
+import { requestBrandingPdf } from "../../platform/branding-pdf";
 import { PdfPage } from "../../platform/pdf-page";
-import { streamFetch } from "../../platform/stream-fetch";
 import { type Transfer, useTransfer } from "../../platform/transfer";
-import { type ApiRunner, useApi } from "../../runtime/api-runtime";
+import { useApi } from "../../runtime/api-runtime";
 import { fromMobilePromise } from "../../runtime/request-intent";
 import { Banner, Section } from "../../ui";
 import { forkFeatureEffect, runFeatureCallback } from "../shared/ui-effect";
@@ -110,35 +107,6 @@ interface PreviewProps {
   readonly images: string;
 }
 
-const requestPreview = (
-  api: ApiRunner,
-  workspaceId: WorkspaceId,
-  locale: Locale,
-  branding: {
-    readonly pdfTemplate: PdfTemplate;
-    readonly accentColor: string;
-    readonly footerText: string | null;
-  },
-) =>
-  fromMobilePromise(() =>
-    api.run((client) =>
-      client.branding
-        .previewPdf({
-          params: { workspaceId },
-          payload: {
-            branding,
-            kind: "invoice",
-            language: locale,
-          },
-        })
-        .pipe(
-          Effect.flatMap(Stream.mkUint8Array),
-          Effect.map(Base64.encode),
-          Effect.provideServiceEffect(FetchHttpClient.Fetch, streamFetch),
-        ),
-    ),
-  );
-
 export function BrandingPdfPreview({
   workspaceId,
   pdfTemplate,
@@ -159,7 +127,7 @@ export function BrandingPdfPreview({
     const delay = previousFooter.current === footerText ? 0 : 350;
     previousFooter.current = footerText;
     return runFeatureCallback({
-      effect: requestPreview(api, workspaceId, locale, {
+      effect: requestBrandingPdf(api, workspaceId, locale, {
         pdfTemplate,
         accentColor,
         footerText,
