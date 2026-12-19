@@ -49,11 +49,14 @@ import { type BetterAuthOptions, type BetterAuthPlugin, betterAuth, type User } 
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import {
   APIError,
+  createAuthEndpoint,
   createAuthMiddleware,
   getAuthoritativeSessionFromCtx,
   getOAuthState,
+  sensitiveSessionMiddleware,
 } from "better-auth/api";
 import { setSessionCookie } from "better-auth/cookies";
+import { parseSessionOutput } from "better-auth/db";
 import { bearer, genericOAuth, magicLink } from "better-auth/plugins";
 import * as Arr from "effect/Array";
 import * as DateTime from "effect/DateTime";
@@ -1173,6 +1176,22 @@ const makeSharedDevicePlugin = () => {
 /** Set by the HTTP adapter after resolving the client IP. */
 export const AUTH_CLIENT_IP_HEADER = "x-kvitbit-client-ip";
 
+/**
+ * Shared freshness window (5 minutes, rule A6). Drives Better Auth's `session.freshAge` for
+ * sensitive account operations and Kvitbit's `/api/v1` danger-action middleware.
+ */
+export const FRESH_SESSION_MAX_AGE_SECONDS = 5 * 60;
+
+/** Matches Better Auth's `freshSessionMiddleware` check (`freshAgeSeconds === 0` disables it). */
+export const isSessionFresh = (input: {
+  readonly authenticatedAtMs: number;
+  readonly nowMs: number;
+  readonly freshAgeSeconds?: number;
+}): boolean => {
+  const freshAgeSeconds = input.freshAgeSeconds ?? FRESH_SESSION_MAX_AGE_SECONDS;
+  return freshAgeSeconds === 0 || input.nowMs - input.authenticatedAtMs < freshAgeSeconds * 1000;
+};
+
 /** The Better Auth options `makeAuth` passes; exported for inspection in tests. */
 export const authOptions = (config: AuthConfig) => {
   const guards = makeEdgeGuards(config);
@@ -1192,6 +1211,7 @@ export const authOptions = (config: AuthConfig) => {
     },
     socialProviders: configuredSocialProviders(config),
     session: {
+      freshAge: FRESH_SESSION_MAX_AGE_SECONDS,
       additionalFields: {
         // Signed in with "This is a shared device": session-only cookie, reported to the client.
         sharedDevice: { type: "boolean", required: false, defaultValue: false, input: false },
@@ -1286,6 +1306,7 @@ export const authOptions = (config: AuthConfig) => {
         metadataProfile: "mcp-2026-07-28",
       }),
       extraHooks,
+      activeSessionsListPlugin(),
       // After `extraHooks`, so it sees every session cookie queued before it.
       makeSharedDevicePlugin(),
     ],
@@ -1296,3 +1317,47 @@ export const authOptions = (config: AuthConfig) => {
 export const makeAuth = (config: AuthConfig) => betterAuth(authOptions(config));
 
 export type Auth = ReturnType<typeof makeAuth>;
+
+/**
+ * Overrides Better Auth's `GET /list-sessions` so viewing active sessions works on any valid
+ * session (matching `/revoke-session` and `/revoke-other-sessions`), instead of rejecting
+ * sessions older than `freshAge` with 403 `SESSION_NOT_FRESH`.
+ */
+function activeSessionsListPlugin() {
+  return {
+    id: "kvitbit-active-sessions",
+    endpoints: {
+      listSessions: createAuthEndpoint(
+        "/list-sessions",
+        {
+          method: "GET",
+          use: [sensitiveSessionMiddleware],
+          requireHeaders: true,
+        },
+        (ctx) =>
+          runAuthPromise(
+            Effect.gen(function* () {
+              const now = yield* DateTime.now;
+              const nowMs = DateTime.toEpochMillis(now);
+              const sessions = yield* Effect.tryPromise({
+                try: () =>
+                  ctx.context.internalAdapter.listSessions(ctx.context.session.user.id, {
+                    onlyActiveSessions: true,
+                  }),
+                catch: (cause) => ({ cause }),
+              }).pipe(
+                Effect.catch(({ cause }) =>
+                  Effect.andThen(
+                    Effect.logError("auth list-sessions failed", { cause }),
+                    Effect.fail(new APIError("INTERNAL_SERVER_ERROR")),
+                  ),
+                ),
+              );
+              const active = Arr.filter(sessions, (entry) => entry.expiresAt.getTime() > nowMs);
+              return Arr.map(active, (entry) => parseSessionOutput(ctx.context.options, entry));
+            }),
+          ),
+      ),
+    },
+  } satisfies BetterAuthPlugin;
+}

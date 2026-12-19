@@ -15,12 +15,14 @@ import {
 export interface FormErrorState {
   readonly banner: string | null;
   readonly staleRevision: boolean;
+  readonly reauthRequired: boolean;
   readonly issues: ReadonlyArray<FieldIssue>;
 }
 
 export const noFormError: FormErrorState = {
   banner: null,
   staleRevision: false,
+  reauthRequired: false,
   issues: [],
 };
 
@@ -35,6 +37,7 @@ export const formErrorFrom: {
   return {
     banner: view.surface === "silent" ? null : i18n.text(view.text),
     staleRevision: view.staleRevision,
+    reauthRequired: error._tag === "Unauthorized" && error.reason === "reauthentication_required",
     issues: view.issues,
   };
 });

@@ -1,12 +1,11 @@
 /**
  * Rule A6 (http-mcp-contracts 2.1): owner-only danger actions (`close`, `transferOwnership`)
- * require a fresh session authenticated within the last 5 minutes.
+ * require a fresh session using Better Auth's `session.freshAge` window (5 minutes).
  */
+import { FRESH_SESSION_MAX_AGE_SECONDS, isSessionFresh } from "@kvitbit/adapters/auth";
 import { CurrentPrincipal, Unauthorized } from "@kvitbit/api-contract";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
-
-const FRESH_SESSION_MAX_AGE_MS = 5 * 60 * 1000;
 
 export const requireFreshSession: Effect.Effect<void, Unauthorized, CurrentPrincipal> = Effect.gen(
   function* () {
@@ -19,7 +18,13 @@ export const requireFreshSession: Effect.Effect<void, Unauthorized, CurrentPrinc
       return yield* Unauthorized.make({ reason: "reauthentication_required" });
     }
     const now = yield* Clock.currentTimeMillis;
-    if (now - authenticatedAt > FRESH_SESSION_MAX_AGE_MS) {
+    if (
+      !isSessionFresh({
+        authenticatedAtMs: authenticatedAt,
+        nowMs: now,
+        freshAgeSeconds: FRESH_SESSION_MAX_AGE_SECONDS,
+      })
+    ) {
       return yield* Unauthorized.make({ reason: "reauthentication_required" });
     }
   },

@@ -39,9 +39,11 @@ const FORM_ICONS = {
 export interface AccountSessionsProps {
   /** Null while the list loads. */
   readonly sessions: ReadonlyArray<SessionView> | null;
+  readonly failed?: boolean;
   readonly busy: boolean;
   /** Signs out one session by id, or every other session with `"others"`. */
   readonly onRevoke: (id: string) => void;
+  readonly onRetry?: () => void;
 }
 
 export function AccountSessions(props: AccountSessionsProps) {
@@ -60,7 +62,7 @@ export function AccountSessions(props: AccountSessionsProps) {
         />
       }
     >
-      <SessionList sessions={props.sessions} busy={props.busy} onRevoke={props.onRevoke} />
+      <SessionList {...props} />
     </Section>
   );
 }
@@ -68,6 +70,18 @@ export function AccountSessions(props: AccountSessionsProps) {
 function SessionList(props: AccountSessionsProps) {
   const { t } = useI18n();
   if (props.sessions === null) {
+    if (props.failed === true) {
+      return (
+        <Card>
+          <EmptyState
+            title={t("account.security.sessions")}
+            {...(props.onRetry === undefined
+              ? {}
+              : { action: { label: t("common.action.retry"), onPress: props.onRetry } })}
+          />
+        </Card>
+      );
+    }
     return <ListSkeleton rows={2} trailing="action" label={t("common.state.loading")} />;
   }
   if (props.sessions.length === 0) {

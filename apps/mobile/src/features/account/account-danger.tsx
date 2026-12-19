@@ -4,9 +4,9 @@ import ShieldAlert from "lucide-react-native/icons/shield-exclamation-point";
 import Trash2 from "lucide-react-native/icons/trash";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
+import { hrefOf } from "../../navigation/routes";
 import { useSession } from "../../session/session-provider";
 import {
-  Banner,
   Button,
   Card,
   ListRow,
@@ -17,6 +17,7 @@ import {
   TextField,
 } from "../../ui";
 import type { AuthClient } from "../shared/auth-port";
+import { ReauthErrorBanner } from "../shared/reauth-error-banner";
 import { useAuthClient } from "../shared/use-auth-client";
 import { useAccountDanger, useAccountFeedback, type useAccountForms } from "./account-forms";
 
@@ -99,7 +100,10 @@ export function AccountDanger({
 }
 
 /** Standalone Delete account section for Settings -> Danger zone. */
-export function DeleteAccountSection(props: { readonly authClient?: AuthClient }) {
+export function DeleteAccountSection(props: {
+  readonly authClient?: AuthClient;
+  readonly returnTo?: string;
+}) {
   const { state } = useSession();
   const contextAuth = useAuthClient();
   const auth = props.authClient ?? contextAuth;
@@ -115,7 +119,11 @@ export function DeleteAccountSection(props: { readonly authClient?: AuthClient }
 
   return (
     <View className="gap-4">
-      {feedback.errorBanner !== null && <Banner text={feedback.errorBanner} tone="error" />}
+      <ReauthErrorBanner
+        text={feedback.errorBanner}
+        reauthRequired={feedback.reauthRequired}
+        returnTo={props.returnTo ?? hrefOf({ _tag: "Account", tab: "danger" })}
+      />
       <AccountDanger form={danger} busy={feedback.busy} />
     </View>
   );

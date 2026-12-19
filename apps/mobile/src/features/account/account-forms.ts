@@ -57,9 +57,19 @@ export function useAccountFeedback(auth: AuthClient) {
   const { text } = useI18n();
   const confirmSignOut = useConfirmSignOut();
   const [busy, setBusy] = useState(false);
-  const [errorBanner, setErrorBanner] = useState<string | null>(null);
+  const [errorBanner, setErrorBannerState] = useState<string | null>(null);
+  const [reauthRequired, setReauthRequired] = useState(false);
+  const setErrorBanner = useCallback((message: string | null) => {
+    setErrorBannerState(message);
+    setReauthRequired(false);
+  }, []);
   const reportError = useCallback(
-    (error: UiError) => setErrorBanner(text(authErrorText(error))),
+    (error: UiError) => {
+      setErrorBannerState(text(authErrorText(error)));
+      setReauthRequired(
+        error._tag === "Unauthorized" && error.reason === "reauthentication_required",
+      );
+    },
     [text],
   );
 
@@ -92,7 +102,16 @@ export function useAccountFeedback(auth: AuthClient) {
       }),
     );
 
-  return { busy, errorBanner, setErrorBanner, reportError, mutation, submit, handleSignOut };
+  return {
+    busy,
+    errorBanner,
+    reauthRequired,
+    setErrorBanner,
+    reportError,
+    mutation,
+    submit,
+    handleSignOut,
+  };
 }
 
 type AccountFeedback = ReturnType<typeof useAccountFeedback>;
@@ -164,20 +183,27 @@ function useAuthList<A>(
   feedback: AccountFeedback,
 ) {
   const [items, setItems] = useState<ReadonlyArray<A> | null>(null);
-  const { reportError } = feedback;
+  const [failed, setFailed] = useState(false);
+  const { reportError, setErrorBanner } = feedback;
   const reload = useCallback(
     () =>
       runFeatureEffect(
         Effect.gen(function* () {
+          setFailed(false);
+          setErrorBanner(null);
           const res = yield* Effect.promise(load);
-          if (res._tag === "Ok") setItems(res.value);
-          else if (res._tag === "Err") reportError(res.error);
+          if (res._tag === "Ok") {
+            setItems(res.value);
+          } else if (res._tag === "Err") {
+            setFailed(true);
+            reportError(res.error);
+          }
         }),
       ),
-    [load, reportError],
+    [load, reportError, setErrorBanner],
   );
 
-  return { items, setItems, reload };
+  return { items, setItems, failed, reload };
 }
 
 function useAccountPasskeys(auth: AuthClient, feedback: AccountFeedback) {
@@ -187,6 +213,7 @@ function useAccountPasskeys(auth: AuthClient, feedback: AccountFeedback) {
   const {
     items: passkeys,
     setItems: setPasskeys,
+    failed: failedLoad,
     reload: loadPasskeys,
   } = useAuthList(fetchPasskeys, feedback);
   const [newPasskeyName, setNewPasskeyName] = useState("");
@@ -208,6 +235,7 @@ function useAccountPasskeys(auth: AuthClient, feedback: AccountFeedback) {
 
   return {
     passkeys,
+    failedLoad,
     loadPasskeys,
     newPasskeyName,
     setNewPasskeyName,
@@ -380,6 +408,7 @@ function useAccountSessions(auth: AuthClient, feedback: AccountFeedback) {
   const {
     items: sessions,
     setItems: setSessions,
+    failed: failedLoad,
     reload: loadSessions,
   } = useAuthList(fetchSessions, feedback);
 
@@ -392,7 +421,7 @@ function useAccountSessions(auth: AuthClient, feedback: AccountFeedback) {
       },
     );
 
-  return { sessions, loadSessions, handleRevokeSession };
+  return { sessions, failedLoad, loadSessions, handleRevokeSession };
 }
 
 function filterSessions(sessions: ReadonlyArray<SessionView> | null, id: string) {

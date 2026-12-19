@@ -17,7 +17,7 @@ export default function Route() {
         webhooks: (workspaceId) => <WebhooksPanel workspaceId={workspaceId} />,
         importData: <ImportWizard />,
         dataExport: (workspaceId) => <DataExportCard key={workspaceId} workspaceId={workspaceId} />,
-        deleteAccount: <DeleteAccountSection />,
+        deleteAccount: (returnTo) => <DeleteAccountSection returnTo={returnTo} />,
       }}
     />
   );

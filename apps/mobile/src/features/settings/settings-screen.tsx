@@ -47,7 +47,7 @@ export interface SettingsExternalPanels {
   readonly webhooks?: (workspaceId: WorkspaceId) => ReactNode;
   readonly importData?: ReactNode;
   readonly dataExport?: (workspaceId: WorkspaceId) => ReactNode;
-  readonly deleteAccount?: ReactNode;
+  readonly deleteAccount?: (returnTo: string) => ReactNode;
 }
 
 const renderSection = (

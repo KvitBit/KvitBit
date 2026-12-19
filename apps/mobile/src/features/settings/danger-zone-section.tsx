@@ -9,6 +9,7 @@ import { router } from "expo-router";
 import { type ReactNode, useMemo, useState } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
+import { hrefOf } from "../../navigation/routes";
 import { useApi, useRemote } from "../../runtime/api-runtime";
 import {
   Banner,
@@ -23,13 +24,14 @@ import {
   useOverlay,
 } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
+import { ReauthErrorBanner } from "../shared/reauth-error-banner";
 import { forkFeatureEffect } from "../shared/ui-effect";
 import { canCloseWorkspace, canTransferOwnership } from "./permissions";
 import { type FormErrorState, formErrorFrom, noFormError } from "./settings-feedback";
 
 export interface DangerZoneSectionProps {
   readonly dataExport?: ReactNode;
-  readonly deleteAccount?: ReactNode;
+  readonly deleteAccount?: ((returnTo: string) => ReactNode) | undefined;
 }
 
 /** Settings -> Danger zone (flows 2.8, 2.9): transfer ownership, close workspace (owner only), and delete account. */
@@ -52,12 +54,18 @@ export function DangerZoneSection(props: DangerZoneSectionProps = {}) {
     setErrorState,
   );
 
+  const dangerZoneReturnTo = hrefOf({
+    _tag: "Settings",
+    ws: workspace.slug,
+    section: "dangerZone",
+  });
+
   if (!(canTransfer || canClose)) {
     return (
       <View className="gap-4">
         {props.dataExport}
         <Banner text={t("mobile.settings.onlyTheWorkspaceOwnerCan")} tone="info" />
-        {props.deleteAccount}
+        {props.deleteAccount?.(dangerZoneReturnTo)}
       </View>
     );
   }
@@ -95,7 +103,11 @@ export function DangerZoneSection(props: DangerZoneSectionProps = {}) {
 
   return (
     <View className="gap-4">
-      {errorState.banner !== null && <Banner text={errorState.banner} tone="error" />}
+      <ReauthErrorBanner
+        text={errorState.banner}
+        reauthRequired={errorState.reauthRequired}
+        returnTo={dangerZoneReturnTo}
+      />
 
       {props.dataExport}
 
@@ -125,7 +137,7 @@ export function DangerZoneSection(props: DangerZoneSectionProps = {}) {
         onClose={() => forkFeatureEffect(handleClose())}
       />
 
-      {props.deleteAccount}
+      {props.deleteAccount?.(dangerZoneReturnTo)}
     </View>
   );
 }
@@ -152,6 +164,7 @@ function CloseWorkspaceCard({
         </Text>
         <Banner text={t("settings.dangerZone.retention")} tone="warning" />
         <TextField
+          testID="danger-close-confirm"
           label={t("settings.dangerZone.closeConfirm", { name: workspaceName })}
           value={confirmName}
           onChangeText={onChangeConfirmName}
