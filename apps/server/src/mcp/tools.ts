@@ -691,6 +691,19 @@ const editDocument = Effect.fnUntraced(function* ({ caller, normalizedInput }: T
   );
 });
 
+const contactSaveOptions = (
+  grantId: ToolRequest["grant"]["grantId"],
+  idempotencyKey: string | undefined,
+  isCreate: boolean,
+) => {
+  const requestKey =
+    idempotencyKey !== undefined ? mcpRequestKey(grantId, idempotencyKey) : undefined;
+  if (isCreate) {
+    return requestKey !== undefined ? { requestKey, create: true } : { create: true };
+  }
+  return requestKey !== undefined ? { requestKey } : undefined;
+};
+
 const upsertContact = Effect.fnUntraced(function* ({
   caller,
   normalizedInput,
@@ -716,9 +729,7 @@ const upsertContact = Effect.fnUntraced(function* ({
               ? { id: args.contactId, expectedRevision: args.revision }
               : undefined),
           },
-          args.idempotencyKey !== undefined
-            ? { requestKey: mcpRequestKey(grant.grantId, args.idempotencyKey) }
-            : undefined,
+          contactSaveOptions(grant.grantId, args.idempotencyKey, args.contactId === undefined),
         );
   return yield* okResult("upsert_contact", `Saved contact (rev ${contact.revision}).`, {
     contact: jsonizeOpenValue(contact),
