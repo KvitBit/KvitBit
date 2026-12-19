@@ -16,7 +16,7 @@ import {
   RequestCaller,
   Unauthorized,
 } from "@kvitbit/api-contract";
-import { Credentials, can, roleScopeCeiling } from "@kvitbit/core";
+import { Credentials, can, roleCan, roleScopeCeiling } from "@kvitbit/core";
 import {
   type Caller,
   Forbidden,
@@ -179,8 +179,6 @@ const defaultKeyName = (deviceName: string): string =>
 
 const toEpochMs = (value: Date | string): number =>
   DateTime.toEpochMillis(DateTime.makeUnsafe(value));
-
-const isManagerRole = (role: string): boolean => role === "owner" || role === "admin";
 
 type CeremonySource = "ceremony" | "legacy";
 
@@ -473,7 +471,7 @@ const getSessionHandler = (sql: SqlClient.SqlClient, workspaces: Workspaces["Ser
 
       const mine = yield* workspaces.listMine(caller);
       const eligible = Arr.map(
-        Arr.filter(mine, (ws) => isManagerRole(ws.role)),
+        Arr.filter(mine, (ws) => roleCan(ws.role, "apiKey.manage")),
         (ws) => ({
           id: ws.id,
           name: ws.name,

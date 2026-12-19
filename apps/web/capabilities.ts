@@ -14,6 +14,9 @@ export const webCoreCapabilities: Readonly<Record<string, Capability>> = {
   "Workspaces.listSeries": { routes: ["workspace.listSeries"] },
   "Workspaces.close": { routes: ["workspace.close"] },
   "Workspaces.create": { routes: ["myWorkspaces.create"] },
+  "Workspaces.provision": {
+    gap: "Adopt atomic onboarding provisioning in WS-09B2.",
+  },
   "Workspaces.listMine": { routes: ["myWorkspaces.listMine"] },
   "Workspaces.acceptInvitation": { routes: ["invitations.accept"] },
   "Workspaces.lookupCompany": { routes: ["registry.lookupCompany"] },
@@ -71,6 +74,9 @@ export const webCoreCapabilities: Readonly<Record<string, Capability>> = {
   "Templates.archive": { routes: ["templates.archive"] },
   "Templates.resume": { routes: ["templates.resume"] },
   "Templates.use": { routes: ["templates.use"] },
+  "Templates.previewUse": {
+    gap: "Adopt template draft-seed preview in WS-09B2.",
+  },
   "Templates.get": { routes: ["templates.get"] },
   "Templates.list": { routes: ["templates.list"] },
   "Templates.runs": { routes: ["templates.runs"] },

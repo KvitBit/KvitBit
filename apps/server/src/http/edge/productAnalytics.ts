@@ -37,3 +37,30 @@ export const captureOperation = Effect.fn("Analytics.captureOperation")(function
     workspaceId,
   });
 });
+
+export const captureWorkspaceOperation = Effect.fn("Analytics.captureWorkspaceOperation")(
+  function* ({
+    key,
+    principal,
+    workspaceId,
+    status,
+    analytics,
+  }: {
+    readonly key: string;
+    readonly principal: Principal;
+    readonly workspaceId: WorkspaceId;
+    readonly status: number;
+    readonly analytics: Analytics["Service"];
+  }) {
+    const action = actions.get(key);
+    if (action === undefined || status < 200 || status >= 300) return;
+    if (yield* requestWasReplayed) return;
+    yield* analytics.capture({
+      event: "product_action",
+      action,
+      userId: principal.userId,
+      channel: principal.channel,
+      workspaceId,
+    });
+  },
+);

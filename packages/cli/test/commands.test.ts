@@ -437,7 +437,7 @@ describe("expenses", () => {
   test("list passes --incomplete", async () => {
     const result = await runCli(["expenses", "list", "--incomplete"], {
       env: authedEnv,
-      replies: [page([{ id: expense.id, status: "incomplete" }])],
+      replies: [page([{ id: expense.id, status: "incomplete", supplierContactId: null }])],
     });
     expect(result.requests[0]?.url.searchParams.get("incomplete")).toBe("true");
     expect(result.stdout).toBe(`${expense.id}  incomplete`);

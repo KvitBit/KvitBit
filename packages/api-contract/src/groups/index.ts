@@ -4,9 +4,11 @@ export * from "./bankMovements";
 export * from "./cliAuth";
 export * from "./documents";
 export {
+  ImportExecuteInput,
   ImportExecuteResponse,
   ImportFilePayload,
   ImportIncludeSchema,
+  ImportInspectInput,
   ImportInspectResponse,
   ImportProviderIdSchema,
 } from "./imports";

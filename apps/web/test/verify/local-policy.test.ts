@@ -106,6 +106,7 @@ const readPosts = new Set([
   "reports.taxExportPreview",
   "reports.taxExport",
   "branding.previewPdf",
+  "templates.previewUse",
 ]);
 
 const compatible = (key: string, op: Endpoint, kind: Decision["kind"]) => {

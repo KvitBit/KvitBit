@@ -80,14 +80,16 @@ export const ExpenseView = OpenStruct({
   revision: Schema.Int, // edit and remove take expectedRevision (rule C2)
 });
 export type ExpenseView = typeof ExpenseView.Type;
-/** Carries `status: ExpenseStatus`. */
+/** Carries `status: ExpenseStatus` and `supplierContactId: ContactId | null`. */
 export const ExpenseSummary = OpenStruct({
   status: ExpenseStatus,
+  supplierContactId: Schema.NullOr(ContactId),
 });
 export type ExpenseSummary = typeof ExpenseSummary.Type;
-/** `incomplete?: boolean` plus cursor and limit (PageRequest). */
+/** `incomplete?: boolean`, `supplierContactId?: ContactId`, plus cursor and limit (PageRequest). */
 export const ExpenseQuery = OpenStruct({
   incomplete: Schema.optional(Schema.Boolean), // true lists only incomplete Expenses
+  supplierContactId: Schema.optional(ContactId),
   ...PageRequest.fields,
 });
 export type ExpenseQuery = typeof ExpenseQuery.Type;
@@ -216,6 +218,12 @@ export class Templates extends Context.Service<
       input?: { readonly as?: "draft" | "issued"; readonly patch?: DocumentPatch },
       opts?: RequestOptions,
     ) => Effect.Effect<DocumentView, CoreError>;
+    /** Resolves the template and optional patch into a draft DocumentInput seed without persisting. */
+    readonly previewUse: (
+      caller: Caller,
+      template: TemplateId,
+      input?: { readonly patch?: DocumentPatch },
+    ) => Effect.Effect<DocumentInput, NotFound | Conflict | Invalid | Unavailable | Forbidden>;
     readonly get: (
       caller: Caller,
       id: TemplateId,

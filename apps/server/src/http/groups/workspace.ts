@@ -12,43 +12,7 @@ import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as Predicate from "effect/Predicate";
-import { requestOptions, setLocation, withRevision } from "../conventions";
-
-const bankAccountIdOf = (view: BankAccountView): string | undefined =>
-  Predicate.isObjectOrArray(view) &&
-  Predicate.hasProperty(view, "id") &&
-  Predicate.isString(view.id)
-    ? view.id
-    : undefined;
-
-const bankAccountWithId = (
-  payload: BankAccountInput,
-  id: BankAccountId,
-  expectedRevision: number,
-): BankAccountInput & { readonly id: BankAccountId; readonly expectedRevision: number } => {
-  const fields = Predicate.isObject(payload) ? payload : {};
-  return { ...BankAccountInput.make(fields), id, expectedRevision };
-};
-
-const createBankAccountHandler = (workspaces: Workspaces["Service"]) =>
-  HttpApiBuilder.handler(Api, "workspace", "createBankAccount", ({ params, headers, payload }) =>
-    Effect.flatMap(RequestCaller, (caller) =>
-      Effect.tap(workspaces.saveBankAccount(caller, payload, requestOptions(headers)), (view) => {
-        const id = bankAccountIdOf(view);
-        if (id === undefined) return Effect.void;
-        return setLocation(`${API_PREFIX}/workspaces/${params.workspaceId}/bank-accounts/${id}`);
-      }),
-    ),
-  );
-
-const createSeriesHandler = (workspaces: Workspaces["Service"]) =>
-  HttpApiBuilder.handler(Api, "workspace", "createSeries", ({ params, headers, payload }) =>
-    Effect.flatMap(RequestCaller, (caller) =>
-      Effect.tap(workspaces.configureSeries(caller, payload, requestOptions(headers)), (view) =>
-        setLocation(`${API_PREFIX}/workspaces/${params.workspaceId}/numbering-series/${view.id}`),
-      ),
-    ),
-  );
+import { requestOptions, setLocation, withRevision, withRevisionTag } from "../conventions";
 
 export const WorkspaceGroupLive = HttpApiBuilder.group(
   Api,
@@ -56,19 +20,23 @@ export const WorkspaceGroupLive = HttpApiBuilder.group(
   Effect.fnUntraced(function* (handlers) {
     const workspaces = yield* Workspaces;
     return handlers
-      .handle("current", () => Effect.flatMap(RequestCaller, workspaces.current))
+      .handle("current", () =>
+        Effect.flatMap(RequestCaller, (caller) =>
+          Effect.flatMap(workspaces.current(caller), withRevisionTag),
+        ),
+      )
       .handle("updateIssuingEntity", ({ headers, payload }) =>
         Effect.flatMap(RequestCaller, (caller) =>
           withRevision(headers["if-match"], (expectedRevision) =>
             workspaces.updateIssuingEntity(caller, payload, expectedRevision),
-          ),
+          ).pipe(Effect.flatMap(withRevisionTag)),
         ),
       )
       .handle("updateSettings", ({ headers, payload }) =>
         Effect.flatMap(RequestCaller, (caller) =>
           withRevision(headers["if-match"], (expectedRevision) =>
             workspaces.updateSettings(caller, payload, expectedRevision),
-          ),
+          ).pipe(Effect.flatMap(withRevisionTag)),
         ),
       )
       .handle("listBankAccounts", () =>
@@ -88,7 +56,7 @@ export const WorkspaceGroupLive = HttpApiBuilder.group(
               caller,
               bankAccountWithId(payload, params.bankAccountId, expectedRevision),
             ),
-          ),
+          ).pipe(Effect.flatMap(withRevisionTag)),
         ),
       )
       .handle("removeBankAccount", ({ params, headers, query }) =>
@@ -115,3 +83,51 @@ export const WorkspaceGroupLive = HttpApiBuilder.group(
       );
   }),
 );
+
+function bankAccountIdOf(view: BankAccountView): string | undefined {
+  return Predicate.isObjectOrArray(view) &&
+    Predicate.hasProperty(view, "id") &&
+    Predicate.isString(view.id)
+    ? view.id
+    : undefined;
+}
+
+function bankAccountWithId(
+  payload: BankAccountInput,
+  id: BankAccountId,
+  expectedRevision: number,
+): BankAccountInput & { readonly id: BankAccountId; readonly expectedRevision: number } {
+  const fields = Predicate.isObject(payload) ? payload : {};
+  return { ...BankAccountInput.make(fields), id, expectedRevision };
+}
+
+function createBankAccountHandler(workspaces: Workspaces["Service"]) {
+  return HttpApiBuilder.handler(
+    Api,
+    "workspace",
+    "createBankAccount",
+    ({ params, headers, payload }) =>
+      Effect.flatMap(RequestCaller, (caller) =>
+        workspaces.saveBankAccount(caller, payload, requestOptions(headers)).pipe(
+          Effect.tap((view) => {
+            const id = bankAccountIdOf(view);
+            if (id === undefined) return Effect.void;
+            return setLocation(
+              `${API_PREFIX}/workspaces/${params.workspaceId}/bank-accounts/${id}`,
+            );
+          }),
+          Effect.flatMap(withRevisionTag),
+        ),
+      ),
+  );
+}
+
+function createSeriesHandler(workspaces: Workspaces["Service"]) {
+  return HttpApiBuilder.handler(Api, "workspace", "createSeries", ({ params, headers, payload }) =>
+    Effect.flatMap(RequestCaller, (caller) =>
+      Effect.tap(workspaces.configureSeries(caller, payload, requestOptions(headers)), (view) =>
+        setLocation(`${API_PREFIX}/workspaces/${params.workspaceId}/numbering-series/${view.id}`),
+      ),
+    ),
+  );
+}

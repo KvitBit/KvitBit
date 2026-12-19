@@ -92,6 +92,10 @@ export const LOCAL_POLICY = {
   myWorkspaces: {
     listMine: { kind: "read", ...server("The session needs current workspace membership") },
     create: { kind: "write", ...server("Membership and workspace creation are authoritative") },
+    provision: {
+      kind: "write",
+      ...server("Atomic workspace provisioning is authoritative on the server"),
+    },
   },
   oauthConsent: {
     getConsent: { kind: "read", ...server("Consent applies to a pending authorization") },
@@ -421,6 +425,10 @@ export const LOCAL_POLICY = {
     removeSchedule: { kind: "queue", intent: "templates.removeSchedule" },
     resume: { kind: "write", ...server("Resume can issue and send overdue occurrences") },
     runs: RecurringRunView.pipe(Page, snapshot),
+    previewUse: {
+      kind: "read",
+      ...server("Template preview resolves current template defaults on the server"),
+    },
     use: {
       kind: "write",
       ...server("Instantiation resolves current template and document defaults"),
@@ -438,14 +446,6 @@ export const LOCAL_POLICY = {
       ...server("Exports and exchange rates use authoritative financial data"),
     },
     taxExport: {
-      kind: "download",
-      ...server("Exports and exchange rates use authoritative financial data"),
-    },
-    legacyTaxExportPreview: {
-      kind: "read",
-      ...server("Exports and exchange rates use authoritative financial data"),
-    },
-    legacyTaxExport: {
       kind: "download",
       ...server("Exports and exchange rates use authoritative financial data"),
     },

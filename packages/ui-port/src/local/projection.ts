@@ -185,9 +185,9 @@ const defaultListKey = (collection: CachedCollection): string =>
   CachePlanner.listKey(CachePlanner.defaultQuery(collection));
 
 const allowedKeys: Readonly<Record<CachedCollection, ReadonlyArray<string>>> = {
-  contacts: ["text", "role", "cursor", "limit"],
+  contacts: ["text", "role", "ico", "cursor", "limit"],
   priceListItems: ["text", "includeArchived"],
-  expenses: ["incomplete", "cursor", "limit"],
+  expenses: ["incomplete", "supplierContactId", "cursor", "limit"],
   documents: [
     "kind",
     "status",
@@ -258,9 +258,18 @@ const boolQuery = (query: Query, key: string): boolean | undefined => {
   return Predicate.isBoolean(value) ? value : undefined;
 };
 
+const contactIcoMatch = (row: JsonRecord, query: Query): Option.Option<boolean> => {
+  const expected = stringQuery(query, "ico");
+  return expected === undefined
+    ? Option.some(true)
+    : Option.map(optionalTextAt(row, "ico"), (actual) => actual === expected);
+};
+
 const contactMatches = (row: JsonRecord, query: Query): Option.Option<boolean> => {
   const active = activeMatch(row);
   if (Option.isNone(active) || !active.value) return active;
+  const icoMatch = contactIcoMatch(row, query);
+  if (Option.isNone(icoMatch) || !icoMatch.value) return icoMatch;
   const role = stringQuery(query, "role");
   const text = stringQuery(query, "text");
   const roles = stringArrayAt(row, "roles");
@@ -292,8 +301,20 @@ const priceListMatches = (row: JsonRecord, query: Query): Option.Option<boolean>
 };
 
 const expenseMatches = (row: JsonRecord, query: Query): Option.Option<boolean> => {
-  if (boolQuery(query, "incomplete") !== true) return Option.some(true);
-  return Option.map(textAt(row, "status"), (status) => status === "incomplete");
+  const incomplete = boolQuery(query, "incomplete");
+  const supplierContactId = stringQuery(query, "supplierContactId");
+  const checks = Option.all([
+    incomplete === true
+      ? Option.map(textAt(row, "status"), (status) => status === "incomplete")
+      : Option.some(true),
+    supplierContactId !== undefined
+      ? Option.map(
+          optionalTextAt(row, "supplierContactId"),
+          (actual) => actual === supplierContactId,
+        )
+      : Option.some(true),
+  ]);
+  return Option.map(checks, (values) => Arr.every(values, (matched) => matched));
 };
 
 const enumMatch = (row: JsonRecord, query: Query, key: string): Option.Option<boolean> => {

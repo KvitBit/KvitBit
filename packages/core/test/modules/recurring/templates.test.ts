@@ -299,6 +299,38 @@ describe("Templates.archive", () => {
   });
 });
 
+describe("Templates.previewUse", () => {
+  test("resolves the draft seed with optional patch without creating a document", async () => {
+    const exit = await scenario(member("owner"))(
+      Effect.gen(function* () {
+        const t = yield* Templates;
+        const saved = yield* t.save(member("owner"), templateInput({ note: "Template note" }));
+        const id = (yield* templateView(saved)).id;
+        const base = yield* t.previewUse(member("owner"), id);
+        const patched = yield* t.previewUse(member("owner"), id, {
+          patch: { note: "Overridden note", orderNumber: "PO-42" },
+        });
+        const badNumber = yield* Effect.exit(
+          t.previewUse(member("owner"), id, { patch: { number: "2026-0001" } }),
+        );
+        yield* t.archive(member("owner"), id);
+        const archived = yield* Effect.exit(t.previewUse(member("owner"), id));
+        return { base, patched, badNumber, archived };
+      }),
+    );
+    const { base, patched, badNumber, archived } = ok(exit);
+    expect(base.note).toBe("Template note");
+    expect(patched.note).toBe("Overridden note");
+    expect(patched.orderNumber).toBe("PO-42");
+    expect(badNumber.pipe(withoutStackTrace)).toEqual(
+      Exit.fail(Conflict.make({ reason: "illegal_transition" })),
+    );
+    expect(archived.pipe(withoutStackTrace)).toEqual(
+      Exit.fail(Conflict.make({ reason: "illegal_transition" })),
+    );
+  });
+});
+
 describe("Templates.use", () => {
   test("creates a draft or issues with template values as defaults and the patch on top", async () => {
     const exit = await scenario(member("member"))(

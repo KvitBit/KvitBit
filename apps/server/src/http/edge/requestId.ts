@@ -56,8 +56,9 @@ export const RequestIdsLive = HttpRouter.middleware(
         ),
       ),
       HttpEffect.withPreResponseHandler((_request, response) =>
-        normalizeApiError(response, requestId, request.method, request.url).pipe(
-          Effect.map((normalized) => HttpServerResponse.setHeader(normalized, HEADER, requestId)),
+        normalizeApiError({ response, requestId, requestTarget: request.url }).pipe(
+          HttpServerResponse.setHeader(HEADER, requestId),
+          Effect.succeed,
         ),
       ),
       Effect.ensuring(

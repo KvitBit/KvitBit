@@ -24,6 +24,7 @@ import { PrincipalResolver } from "../../auth/PrincipalResolver";
 import { Analytics } from "../../runtime/analytics";
 import { feedbackRoute } from "../apiPaths";
 import { HttpConfig } from "../config";
+import { registerMethodNotAllowed } from "../edge/apiErrors";
 import { RateLimiter } from "../edge/RateLimiter";
 import { isRequestBodyTooLarge } from "../edge/request";
 import { canSubmitFeedback, feedbackSessionCookie } from "./access";
@@ -160,5 +161,6 @@ export const FeedbackRoutesLive = HttpRouter.use(
         });
       }),
     );
+    yield* registerMethodNotAllowed(router, [feedbackRoute]);
   }),
 ).pipe(Layer.provide(FetchHttpClient.layer));

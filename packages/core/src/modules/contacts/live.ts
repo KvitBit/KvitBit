@@ -89,6 +89,7 @@ export interface ContactsImpl {
     q: {
       readonly text?: string;
       readonly role?: ContactRole;
+      readonly ico?: string;
       readonly cursor?: string;
       /** 1 to 100, default 50 (http-mcp-contracts 342). */
       readonly limit?: number;
@@ -212,9 +213,10 @@ const sameContent = (a: ContactRow, b: ContactRow): boolean => {
 // bumps its revision and may move it, so a changed revision makes the cursor stale
 // (`page.cursor_mismatch`, which ui-port treats as "reload from the first page").
 
-const filterHash = (text: string, role: ContactRole | undefined) =>
-  Effect.map(sha256Hex(canonicalJson([text, role ?? null])), (hex) =>
-    EffectString.slice(0, 16)(hex),
+const filterHash = (text: string, role: ContactRole | undefined, ico: string | undefined) =>
+  Effect.map(
+    sha256Hex(canonicalJson(ico === undefined ? [text, role ?? null] : [text, role ?? null, ico])),
+    (hex) => EffectString.slice(0, 16)(hex),
   );
 
 const makeCursor = (filter: string, last: ContactRow) => `${filter}.${last.revision}.${last.id}`;
@@ -581,11 +583,14 @@ const makeSearch = (context: ContactContext, repo: ContactRepository): ContactsI
         return yield* invalidAt(["limit"], "request.malformed");
       }
       const text = q.text === undefined ? "" : foldText(q.text);
-      const filter = yield* filterHash(text, q.role);
+      const icoRaw = q.ico === undefined ? "" : normalizeIco(q.ico);
+      const ico = icoRaw === "" ? undefined : icoRaw;
+      const filter = yield* filterHash(text, q.role, ico);
       const after = yield* searchAnchor(repo, workspaceId, q.cursor, filter);
       const rows = yield* repo.search(workspaceId, {
         text: text === "" ? undefined : text,
         role: q.role,
+        ico,
         after,
         limit: limit + 1,
       });

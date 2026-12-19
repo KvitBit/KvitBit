@@ -381,14 +381,6 @@ describe("reports group", () => {
       if (view.form !== "DPHDP3") throw new Error(`Expected DPHDP3, got ${view.form}`);
       expect(view.dphdp3Rows).toEqual([]);
       expect(view.dphdp3Purchases).toEqual([]);
-      const legacy = await h.fetch(
-        `${wsBase}/tax-exports/DPHDP3/preview?year=2026&month=11&office=451`,
-        { headers: as.mobile(owner) },
-      );
-      expect(legacy.status).toBe(200);
-      const legacyView = await legacy.json();
-      expect(legacyView).not.toHaveProperty("dphdp3Rows");
-      expect(legacyView).not.toHaveProperty("dphdp3Purchases");
       expect(view.warnings).toContainEqual({ code: "missing_taxpayer_dic", severity: "error" });
     });
 
@@ -545,58 +537,18 @@ describe("reports group", () => {
       });
     });
 
-    test("the deprecated GET aliases serve the same export from a query string", async () => {
-      expect(await setTaxpayerDic()).toBe(200);
+    test("retired GET tax-export aliases return 405 Method Not Allowed", async () => {
       const get = (path: string) =>
         h.fetch(`${wsBase}/tax-exports/${path}`, { headers: as.mobile(owner) });
       const query = "year=2026&quarter=3&office=452&workplace=2103";
-      const preview = await get(`DPHKH1/preview?${query}`);
-      expect(preview.status).toBe(200);
-      expect(preview.headers.get("deprecation")).toStartWith("@");
-      const posted = await taxExport("DPHKH1/preview", {
-        year: 2026,
-        quarter: 3,
-        office: "452",
-        workplace: "2103",
-      });
-      expect(posted.headers.get("deprecation")).toBeNull();
-      const legacyView = Schema.decodeUnknownEffect(Schema.JsonObject)(await preview.json()).pipe(
-        Effect.runSync,
-      );
-      expect(legacyView).not.toHaveProperty("dphkh1A2");
-      expect(await posted.json()).toEqual({ ...legacyView, dphkh1A2: [] });
-
-      const file = await get(`DPHKH1?${query}`);
-      expect(file.status).toBe(200);
-      expect(file.headers.get("content-type")).toBe("application/xml; charset=utf-8");
-      expect(file.headers.get("deprecation")).toStartWith("@");
-      expect(await file.text()).toStartWith("<?xml");
-
-      const bad = await get("DPHDP3/preview?year=2026&month=11&quarter=4&office=451");
-      expect(bad.status).toBe(422);
-
-      // Corrective filings carry earlier files and dates only in the POST body.
-      const shv = "year=2026&month=11&office=451&filingType=N";
-      const [shvPreview, shvFile] = await Promise.all([
-        get(`DPHSHV/preview?${shv}`),
-        get(`DPHSHV?${shv}`),
+      const [preview, file] = await Promise.all([
+        get(`DPHKH1/preview?${query}`),
+        get(`DPHKH1?${query}`),
       ]);
-      expect([shvPreview.status, shvFile.status]).toEqual([422, 422]);
-      const issue = {
-        code: "request.malformed",
-        params: { reason: "corrective_filing_requires_post" },
-      };
-      expect(await Promise.all([issueCode(shvPreview), issueCode(shvFile)])).toMatchObject([
-        issue,
-        issue,
-      ]);
-
-      // A filing type the form lacks keeps the core's own rejection.
-      const unsupported = await get("DPHDP3/preview?year=2026&month=11&office=451&filingType=N");
-      expect(unsupported.status).toBe(422);
-      expect(await issueCode(unsupported)).not.toMatchObject({
-        params: { reason: "corrective_filing_requires_post" },
-      });
+      expect(preview.status).toBe(405);
+      expect(preview.headers.get("allow")).toBe("POST");
+      expect(file.status).toBe(405);
+      expect(file.headers.get("allow")).toBe("POST");
     });
   });
 });

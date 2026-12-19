@@ -1,30 +1,27 @@
 /**
  * The API-wide `SchemaErrors` middleware wraps the endpoint's security middleware. Besides the
  * `request.malformed` transform it carries the per-request response rules of section 3.2 and
- * 3.3 that need the endpoint, since the contract declares no separate middleware for them:
+ * 3.3 that need no handler code:
  *
  * - a fresh `RequestOutcome` per request; a replayed request answers `Idempotent-Replayed: true`;
- * - `ETag: "<revision>"` on success for endpoints annotated `Revisioned` (the server's
- *   `EntityTagResponse` rule);
  * - error headers: `Retry-After` (429, and 503 when `retryAfterSeconds` is set), `ETag` of the
- *   current revision on 412, `WWW-Authenticate: Bearer realm="kvitbit"` on 401 for bearer callers;
+ *   current revision on 412, `WWW-Authenticate: Bearer realm="kvitbit"` on 401 for bearer callers.
+ *
+ * Success `ETag: "<revision>"` headers are emitted directly from typed revisions in handlers via
+ * `withRevisionTag` without re-parsing serialized response bytes.
  */
 
-import { entityTag, Revisioned, SchemaErrors, schemaErrorToInvalid } from "@kvitbit/api-contract";
+import { entityTag, SchemaErrors, schemaErrorToInvalid } from "@kvitbit/api-contract";
 import { makeRequestOutcome } from "@kvitbit/core";
 import type { Invalid } from "@kvitbit/domain/contract";
 import { RequestOutcome } from "@kvitbit/domain/ports";
-import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as HttpEffect from "effect/http/HttpEffect";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as HttpApiError from "effect/http-api/HttpApiError";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
-import * as Schema from "effect/Schema";
-import * as Str from "effect/String";
 import type * as Types from "effect/Types";
 
 import { logUnavailable } from "../../logging/dependency";
@@ -71,27 +68,11 @@ const errorHeaders = (
   }
 };
 
-const decodeRevision = Schema.decodeUnknownOption(
-  Schema.fromJsonString(Schema.Struct({ revision: Schema.Finite })),
-);
-
-/** The revision of a JSON response body, if it has one. */
-const revisionOf = (response: HttpServerResponse.HttpServerResponse): number | undefined => {
-  const body = response.body;
-  if (body._tag !== "Uint8Array" || !Str.startsWith("application/json")(body.contentType))
-    return undefined;
-  return decodeRevision(new TextDecoder().decode(body.body)).pipe(
-    Option.map(({ revision }) => revision),
-    Option.getOrUndefined,
-  );
-};
-
 export const SchemaErrorsLive = Layer.succeed(
   SchemaErrors,
   SchemaErrors.of(
-    Effect.fnUntraced(function* (handler, { endpoint }) {
+    Effect.fnUntraced(function* (handler) {
       const outcome = yield* makeRequestOutcome;
-      const revisioned = Context.get(endpoint.annotations, Revisioned);
       const request = yield* HttpServerRequest.HttpServerRequest;
       const response = yield* handler.pipe(
         Effect.provideService(RequestOutcome, outcome),
@@ -113,11 +94,6 @@ export const SchemaErrorsLive = Layer.succeed(
       );
       if (yield* outcome.replayed) {
         yield* header("idempotent-replayed", "true");
-      }
-      if (revisioned && response.status < 300) {
-        const revision = revisionOf(response);
-        if (revision !== undefined)
-          return HttpServerResponse.setHeader(response, "etag", entityTag(revision));
       }
       return response;
     }),

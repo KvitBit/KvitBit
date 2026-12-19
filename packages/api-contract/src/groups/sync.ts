@@ -4,14 +4,11 @@ import {
   BankAccountView,
   CHANGE_FEED_LIMIT_MAX,
   ChangeFeedPage,
-  Forbidden,
-  Invalid,
   NumberingSeriesView,
   SyncCollection,
   TaxFilingDefaults,
   TaxProfileView,
   TemplateView,
-  Unavailable,
   WorkspaceView,
 } from "@kvitbit/domain/contract";
 import * as HttpApiEndpoint from "effect/http-api/HttpApiEndpoint";
@@ -20,6 +17,7 @@ import * as HttpApiSchema from "effect/http-api/HttpApiSchema";
 import * as OpenApi from "effect/http-api/OpenApi";
 import * as Schema from "effect/Schema";
 import { BrandingView } from "../edge";
+import { ForbiddenHttpError, InvalidHttpError, UnavailableHttpError } from "../error-envelope";
 import { IfNoneMatchHeaders, NotModified } from "../http";
 import { Authentication, EdgeGuard, WorkspaceMember } from "../security";
 import { WorkspaceParams } from "./shared";
@@ -80,14 +78,14 @@ export class SyncGroup extends HttpApiGroup.make("sync")
       params: WorkspaceParams,
       query: WorkspaceLookupsQueryFields,
       success: WorkspaceLookups,
-      error: Unavailable.schema,
+      error: UnavailableHttpError,
     }).annotate(OpenApi.Summary, "Read synchronized Workspace editor lookups"),
     HttpApiEndpoint.get("changes", "/changes", {
       params: WorkspaceParams,
       query: ChangeFeedQueryFields,
       headers: IfNoneMatchHeaders,
       success: ChangeFeedPage,
-      error: [Invalid.schema, Forbidden.schema, Unavailable.schema, NotModified.schema],
+      error: [InvalidHttpError, ForbiddenHttpError, UnavailableHttpError, NotModified.schema],
     }).annotate(OpenApi.Summary, "Read the Workspace change feed"),
     HttpApiEndpoint.get("subscribeChanges", "/changes/stream", {
       params: WorkspaceParams,
@@ -96,7 +94,7 @@ export class SyncGroup extends HttpApiGroup.make("sync")
         events: SyncEvent,
         contentType: "text/event-stream; charset=utf-8",
       }),
-      error: [Invalid.schema, Forbidden.schema, Unavailable.schema],
+      error: [InvalidHttpError, ForbiddenHttpError, UnavailableHttpError],
     }).annotate(OpenApi.Summary, "Subscribe to Workspace change notifications"),
   )
   .prefix("/workspaces/:workspaceId")

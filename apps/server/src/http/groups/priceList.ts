@@ -13,6 +13,7 @@ import {
   requestOptions,
   setLocation,
   withRevision,
+  withRevisionTag,
 } from "../conventions";
 import { jsonizePriceListItem } from "./records/json";
 
@@ -41,6 +42,7 @@ export const PriceListGroupLive = HttpApiBuilder.group(
                 `${API_PREFIX}/workspaces/${params.workspaceId}/price-list-items/${view["id"]}`,
               );
             }),
+            Effect.flatMap(withRevisionTag),
           ),
         ),
       )
@@ -56,7 +58,7 @@ export const PriceListGroupLive = HttpApiBuilder.group(
               }),
               jsonizePriceListItem,
             );
-          }),
+          }).pipe(Effect.flatMap(withRevisionTag)),
         ),
       )
       .handle("archive", ({ params }) =>

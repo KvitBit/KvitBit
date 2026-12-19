@@ -7,6 +7,7 @@
 import {
   type Disposition,
   type EntityTag,
+  entityTag,
   type IdempotencyKey,
   ifNoneMatchHits,
   NotModified,
@@ -31,6 +32,7 @@ import * as HttpEffect from "effect/http/HttpEffect";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as Option from "effect/Option";
+import * as Predicate from "effect/Predicate";
 import * as Record from "effect/Record";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
@@ -79,6 +81,24 @@ export const setLocation = (path: string) =>
   HttpEffect.appendPreResponseHandler((_request, response) =>
     response.pipe(HttpServerResponse.setHeader("location", path), Effect.succeed),
   );
+
+/** Sets `ETag: "<revision>"` on 2xx responses directly from a typed revision without re-parsing JSON. */
+export const setRevisionTag = (revision: number) =>
+  HttpEffect.appendPreResponseHandler((_request, response) =>
+    response.status < 300
+      ? response.pipe(HttpServerResponse.setHeader("etag", entityTag(revision)), Effect.succeed)
+      : Effect.succeed(response),
+  );
+
+/** Emits `ETag: "<revision>"` when `value` carries a numeric `revision` field. */
+export const withRevisionTag = <A>(
+  value: A,
+): Effect.Effect<A, never, HttpServerRequest.HttpServerRequest> =>
+  Predicate.isObject(value) &&
+  Predicate.hasProperty(value, "revision") &&
+  Predicate.isNumber(value.revision)
+    ? Effect.as(setRevisionTag(value.revision), value)
+    : Effect.succeed(value);
 
 /**
  * Conditional GET (section 3.2) for a list or the change feed: on a 200 or 304 sets `ETag` from

@@ -16,6 +16,7 @@ import {
   requestOptions,
   setLocation,
   withRevision,
+  withRevisionTag,
 } from "../conventions";
 import { streamSingleFile } from "./records/multipart";
 
@@ -67,22 +68,27 @@ export const ExpensesGroupLive = HttpApiBuilder.group(
       )
       .handle("record", ({ params, headers, payload }) =>
         Effect.flatMap(RequestCaller, (caller) =>
-          Effect.tap(expenses.record(caller, payload, requestOptions(headers)), (view) => {
-            if (!Predicate.isString(view["id"])) return Effect.void;
-            return setLocation(
-              `${API_PREFIX}/workspaces/${params.workspaceId}/expenses/${view["id"]}`,
-            );
-          }),
+          expenses.record(caller, payload, requestOptions(headers)).pipe(
+            Effect.tap((view) => {
+              if (!Predicate.isString(view["id"])) return Effect.void;
+              return setLocation(
+                `${API_PREFIX}/workspaces/${params.workspaceId}/expenses/${view["id"]}`,
+              );
+            }),
+            Effect.flatMap(withRevisionTag),
+          ),
         ),
       )
       .handle("get", ({ params }) =>
-        Effect.flatMap(RequestCaller, (caller) => expenses.get(caller, params.expenseId)),
+        Effect.flatMap(RequestCaller, (caller) =>
+          Effect.flatMap(expenses.get(caller, params.expenseId), withRevisionTag),
+        ),
       )
       .handle("edit", ({ params, headers, payload }) =>
         Effect.flatMap(RequestCaller, (caller) =>
           withRevision(headers["if-match"], (expectedRevision) =>
             expenses.edit(caller, params.expenseId, payload, expectedRevision),
-          ),
+          ).pipe(Effect.flatMap(withRevisionTag)),
         ),
       )
       .handle("remove", ({ params, headers }) =>

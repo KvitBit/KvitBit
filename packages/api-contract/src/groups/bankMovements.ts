@@ -12,11 +12,7 @@ import {
   BankMovementStatus,
   BankMovementSummary,
   BankMovementView,
-  Conflict,
-  Invalid,
-  NotFound,
   Page,
-  Unavailable,
   UpdateBankMailFeedInput,
 } from "@kvitbit/domain/contract";
 import * as HttpApiEndpoint from "effect/http-api/HttpApiEndpoint";
@@ -25,8 +21,15 @@ import * as OpenApi from "effect/http-api/OpenApi";
 import * as Schema from "effect/Schema";
 import { RevisionedEdgeErrors } from "../edge-errors";
 import {
+  ConflictHttpError,
+  InvalidHttpError,
+  NotFoundHttpError,
+  UnavailableHttpError,
+} from "../error-envelope";
+import {
   IdempotencyHeaders,
   IfMatchHeaders,
+  IfNoneMatchHeaders,
   NotModified,
   PageQueryFields,
   Revisioned,
@@ -53,29 +56,29 @@ const BankMailFeedEndpoints = HttpApiGroup.make("bankMovements")
     HttpApiEndpoint.get("listFeeds", "/bank-mail/feeds", {
       params: WorkspaceParams,
       success: Schema.Array(BankMailFeedView),
-      error: [Unavailable.schema],
+      error: [UnavailableHttpError],
     }).annotate(OpenApi.Summary, "List Bank Mail Feeds for workspace bank accounts"),
     HttpApiEndpoint.get("getFeed", "/bank-mail/feeds/:bankAccountId", {
       params: FeedParams,
       success: BankMailFeedView,
-      error: [NotFound.schema, Unavailable.schema],
+      error: [NotFoundHttpError, UnavailableHttpError],
     }).annotate(OpenApi.Summary, "Get Bank Mail Feed configuration for a bank account"),
     HttpApiEndpoint.patch("updateFeed", "/bank-mail/feeds/:bankAccountId", {
       params: FeedParams,
       payload: UpdateBankMailFeedInput,
       success: BankMailFeedView,
-      error: [NotFound.schema, Invalid.schema, Conflict.schema, Unavailable.schema],
+      error: [NotFoundHttpError, InvalidHttpError, ConflictHttpError, UnavailableHttpError],
     }).annotate(OpenApi.Summary, "Update Bank Mail Feed settings for a bank account"),
     HttpApiEndpoint.post("rotateFeed", "/bank-mail/feeds/:bankAccountId/rotate", {
       params: FeedParams,
       success: BankMailFeedView,
-      error: [NotFound.schema, Invalid.schema, Conflict.schema, Unavailable.schema],
+      error: [NotFoundHttpError, InvalidHttpError, ConflictHttpError, UnavailableHttpError],
     }).annotate(OpenApi.Summary, "Rotate the secret Bank Mail Feed receiving address"),
     HttpApiEndpoint.get("listInboundLogs", "/bank-mail/feeds/:bankAccountId/logs", {
       params: FeedParams,
       query: PageQueryFields,
       success: Page(BankMailInboundLogView),
-      error: [NotFound.schema, Invalid.schema, Unavailable.schema],
+      error: [NotFoundHttpError, InvalidHttpError, UnavailableHttpError],
     }).annotate(OpenApi.Summary, "List 14-day inbound bank-mail diagnostic logs"),
   )
   .middleware(WorkspaceMember)
@@ -86,6 +89,7 @@ const BankMovementEndpoints = HttpApiGroup.make("bankMovements")
   .add(
     HttpApiEndpoint.get("list", "/bank-movements", {
       params: WorkspaceParams,
+      headers: IfNoneMatchHeaders,
       query: {
         status: Schema.optional(BankMovementStatus),
         direction: Schema.optional(BankMovementDirection),
@@ -94,12 +98,12 @@ const BankMovementEndpoints = HttpApiGroup.make("bankMovements")
         ...PageQueryFields,
       },
       success: Page(BankMovementSummary),
-      error: [Invalid.schema, Unavailable.schema, NotModified.schema],
+      error: [InvalidHttpError, UnavailableHttpError, NotModified.schema],
     }).annotate(OpenApi.Summary, "List Bank Movements"),
     HttpApiEndpoint.get("get", "/bank-movements/:movementId", {
       params: MovementParams,
       success: BankMovementView,
-      error: [NotFound.schema, Unavailable.schema],
+      error: [NotFoundHttpError, UnavailableHttpError],
     })
       .annotate(OpenApi.Summary, "Get a Bank Movement with linked payments and match candidates")
       .annotate(Revisioned, true),
@@ -118,10 +122,10 @@ const BankMovementEndpoints = HttpApiGroup.make("bankMovements")
       payload: IgnoreBankMovementPayload,
       success: BankMovementView,
       error: [
-        NotFound.schema,
-        Invalid.schema,
-        Conflict.schema,
-        Unavailable.schema,
+        NotFoundHttpError,
+        InvalidHttpError,
+        ConflictHttpError,
+        UnavailableHttpError,
         ...RevisionedEdgeErrors,
       ],
     })
@@ -133,10 +137,10 @@ const BankMovementEndpoints = HttpApiGroup.make("bankMovements")
       payload: IgnoreBankMovementPayload,
       success: BankMovementView,
       error: [
-        NotFound.schema,
-        Invalid.schema,
-        Conflict.schema,
-        Unavailable.schema,
+        NotFoundHttpError,
+        InvalidHttpError,
+        ConflictHttpError,
+        UnavailableHttpError,
         ...RevisionedEdgeErrors,
       ],
     })
@@ -147,10 +151,10 @@ const BankMovementEndpoints = HttpApiGroup.make("bankMovements")
       headers: IfMatchHeaders,
       success: BankMovementView,
       error: [
-        NotFound.schema,
-        Invalid.schema,
-        Conflict.schema,
-        Unavailable.schema,
+        NotFoundHttpError,
+        InvalidHttpError,
+        ConflictHttpError,
+        UnavailableHttpError,
         ...RevisionedEdgeErrors,
       ],
     })

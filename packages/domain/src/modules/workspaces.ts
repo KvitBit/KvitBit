@@ -85,6 +85,23 @@ export type BankAccountInput = typeof BankAccountInput.Type;
 export const BankAccountView = Schema.Unknown.pipe(Schema.brand("BankAccountView"));
 export type BankAccountView = typeof BankAccountView.Type;
 
+export const ProvisionSeriesInput = Schema.Struct({
+  kind: DocumentKindSchema,
+  name: Schema.NonEmptyString,
+  pattern: Schema.NonEmptyString,
+  nextNumber: Schema.optionalKey(Schema.Int.pipe(Schema.check(Schema.isGreaterThanOrEqualTo(1)))),
+  isDefault: Schema.optionalKey(Schema.Boolean),
+});
+export type ProvisionSeriesInput = typeof ProvisionSeriesInput.Type;
+
+export const ProvisionWorkspaceInput = Schema.Struct({
+  workspace: NewWorkspace,
+  issuingEntity: Schema.optionalKey(IssuingEntityPatch),
+  bankAccount: Schema.optionalKey(BankAccountInput),
+  series: ProvisionSeriesInput.pipe(Schema.Array, Schema.optionalKey),
+});
+export type ProvisionWorkspaceInput = typeof ProvisionWorkspaceInput.Type;
+
 export const InvitationRole = Schema.Literals(["admin", "member", "accountant"]);
 export const InvitationStatus = Schema.Literals(["pending", "expired", "revoked", "accepted"]);
 
@@ -166,6 +183,12 @@ export class Workspaces extends Context.Service<
       input: NewWorkspace,
       opts?: RequestOptions<E>,
     ) => Effect.Effect<MemberCaller, Invalid | Conflict | Unavailable | Forbidden | E>;
+    /** Atomic onboarding: creates the Workspace and applies optional initial entity, bank account, and series in one transaction. */
+    readonly provision: <E extends OnClaimError = never>(
+      caller: Caller,
+      input: ProvisionWorkspaceInput,
+      opts?: RequestOptions<E>,
+    ) => Effect.Effect<WorkspaceView, Invalid | Conflict | Unavailable | Forbidden | E>;
     readonly listMine: (
       caller: Caller,
     ) => Effect.Effect<ReadonlyArray<WorkspaceSummary>, Unavailable | Forbidden>;

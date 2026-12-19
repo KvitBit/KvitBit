@@ -27,7 +27,12 @@ const expense = Schema.decodeUnknownOption(
   Schema.Struct({
     ...identity,
     status: Schema.String,
-    supplier: Schema.NullOr(Schema.Struct({ name: Schema.String })),
+    supplier: Schema.NullOr(
+      Schema.Struct({
+        name: Schema.String,
+        contactId: Schema.String.pipe(Schema.NullOr, Schema.optional),
+      }),
+    ),
     supplierDocumentNumber: Schema.NullOr(Schema.String),
     variableSymbol: Schema.NullOr(Schema.String),
     issuedOn: Schema.NullOr(Schema.String),
@@ -97,6 +102,7 @@ const summary = (row: CachedRecord): Item | undefined => {
       const { supplier, attachments, payment, ...fields } = decoded.value;
       return {
         ...fields,
+        supplierContactId: supplier?.contactId ?? null,
         supplierName: supplier?.name ?? null,
         attachments: attachments.length,
         settlement: payment.settlement,

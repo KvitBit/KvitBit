@@ -106,7 +106,9 @@ describe("LocalStore.snapshot", () => {
           "expenses",
           { limit: 100 },
           {
-            items: [{ id: "e-1", status: "complete", supplierName: "Shell" }],
+            items: [
+              { id: "e-1", status: "complete", supplierContactId: null, supplierName: "Shell" },
+            ],
             nextCursor: null,
           },
         );
@@ -129,7 +131,10 @@ describe("LocalStore.snapshot", () => {
           tab,
           "expenses",
           { limit: 100 },
-          { items: [{ id: "e-1", status: "complete" }], nextCursor: "p2" },
+          {
+            items: [{ id: "e-1", status: "complete", supplierContactId: null }],
+            nextCursor: "p2",
+          },
         );
         return yield* tab.store.snapshot(WS);
       }),

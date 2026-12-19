@@ -297,6 +297,7 @@ describe("bank-movements model", () => {
         {
           id: EXP_1,
           status: "complete",
+          supplierContactId: null,
           supplierName: "Cloud Hosting",
           supplierDocumentNumber: "INV-42",
           variableSymbol: "42",
@@ -313,6 +314,7 @@ describe("bank-movements model", () => {
         {
           id: ExpenseId.make("01937c7a-0000-7000-8000-000000000088"),
           status: "complete",
+          supplierContactId: null,
           supplierName: "Euro Vendor",
           supplierDocumentNumber: null,
           variableSymbol: null,

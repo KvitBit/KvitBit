@@ -258,6 +258,7 @@ test("a confirmed expense edit refreshes payment and attachment summaries locall
           id: "x",
           revision: 2,
           status: "complete",
+          supplierContactId: null,
           supplierName: "Supplier",
           supplierDocumentNumber: null,
           variableSymbol: "20260001",

@@ -50,6 +50,7 @@ type CoreCatalog = {
 const corePorts = {
   Workspaces: {
     create: "user",
+    provision: "user",
     listMine: "user",
     enter: "runtime",
     acceptInvitation: "user",
@@ -127,6 +128,7 @@ const corePorts = {
     schedule: "user",
     resume: "user",
     use: "user",
+    previewUse: "user",
     get: "user",
     list: "user",
     runs: "user",

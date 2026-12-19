@@ -54,7 +54,6 @@ import { PrincipalResolver } from "../../auth/PrincipalResolver";
 import { Analytics } from "../../runtime/analytics";
 import { HttpConfig } from "../config";
 import { requireFreshSession } from "../groups/workspace/freshSession";
-import { internalApiCaller } from "./internalCaller";
 import { captureOperation } from "./productAnalytics";
 import { RateLimiter, type RateLimiterShape } from "./RateLimiter";
 import {
@@ -91,26 +90,9 @@ const AuthenticationLive = Layer.effect(
   Effect.gen(function* () {
     const resolver = yield* PrincipalResolver;
     const config = yield* HttpConfig;
-    const authenticate = Effect.fnUntraced(function* <A, E, R>(
-      handler: Effect.Effect<A, E, R>,
-      {
-        group,
-        endpoint,
-      }: {
-        readonly group: { readonly identifier: string };
-        readonly endpoint: { readonly identifier: string };
-      },
-    ) {
+    const authenticate = Effect.fnUntraced(function* <A, E, R>(handler: Effect.Effect<A, E, R>) {
       const request = yield* HttpServerRequest.HttpServerRequest;
-      const internal = yield* internalApiCaller;
-      const principal = yield* Option.match(internal, {
-        onNone: () => resolver.fromApiRequest(headersRequest(request, config.appOrigin)),
-        onSome: ({ operationId, principal: verified }) =>
-          operationId === `${group.identifier}.${endpoint.identifier}` &&
-          verified.credential._tag === "McpGrant"
-            ? Effect.succeed(verified)
-            : Effect.fail(Unauthorized.make({ reason: "invalid" })),
-      });
+      const principal = yield* resolver.fromApiRequest(headersRequest(request, config.appOrigin));
       return yield* handler.pipe(
         Effect.provideService(CurrentPrincipal, principal),
         Effect.provideService(RequestCaller, principalCaller(principal)),

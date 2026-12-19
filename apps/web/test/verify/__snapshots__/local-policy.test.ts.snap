@@ -18,6 +18,7 @@ me.getPreferences | GET | lookup preferences | store
 me.updatePreferences | PATCH | queue account.updatePreferences | store
 myWorkspaces.listMine | GET | read | server — The session needs current workspace membership
 myWorkspaces.create | POST | write | server — Membership and workspace creation are authoritative
+myWorkspaces.provision | POST | write | server — Atomic workspace provisioning is authoritative on the server
 oauthConsent.getConsent | GET | read | server — Consent applies to a pending authorization
 oauthConsent.decide | POST | write | server — Consent applies to a pending authorization
 registry.lookupCompany | GET | read | server — Company data comes from the live registry
@@ -136,14 +137,13 @@ templates.setSchedule | PUT | write | server — Setting a schedule activates is
 templates.removeSchedule | DELETE | queue templates.removeSchedule | store
 templates.resume | POST | write | server — Resume can issue and send overdue occurrences
 templates.runs | GET | read | server — Exact workspace snapshot on connection loss, invalidated by the change feed
+templates.previewUse | POST | read | server — Template preview resolves current template defaults on the server
 templates.use | POST | write | server — Instantiation resolves current template and document defaults
 reports.dashboard | GET | read | server — Exact workspace snapshot on connection loss, invalidated by the change feed
 reports.run | GET | read | server — Exact workspace snapshot on connection loss, invalidated by the change feed
 reports.export | GET | download | server — Exports and exchange rates use authoritative financial data
 reports.taxExportPreview | POST | read | server — Exports and exchange rates use authoritative financial data
 reports.taxExport | POST | download | server — Exports and exchange rates use authoritative financial data
-reports.legacyTaxExportPreview | GET | read | server — Exports and exchange rates use authoritative financial data
-reports.legacyTaxExport | GET | download | server — Exports and exchange rates use authoritative financial data
 reports.fxRate | GET | read | server — Exports and exchange rates use authoritative financial data
 reports.startExport | POST | write | server — Exports and exchange rates use authoritative financial data
 reports.getExport | GET | read | server — Exports and exchange rates use authoritative financial data

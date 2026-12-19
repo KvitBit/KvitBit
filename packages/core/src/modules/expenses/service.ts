@@ -772,12 +772,17 @@ const listExpenses = Effect.fnUntraced(function* (
   if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
     return yield* invalid("request.malformed", ["limit"]);
   }
-  const filter = q.incomplete === true ? "incomplete" : "all";
+  const statusFilter = q.incomplete === true ? "incomplete" : "all";
+  const filter =
+    q.supplierContactId === undefined
+      ? statusFilter
+      : `${statusFilter}:supplier:${q.supplierContactId}`;
   const beforeId = yield* decodePageBoundary(q.cursor, filter);
   // Rows and attachment counts come from one snapshot (one repository read).
   const rows = yield* store.transaction(
     repo.page(workspaceId, {
-      status: filter === "incomplete" ? "incomplete" : undefined,
+      status: statusFilter === "incomplete" ? "incomplete" : undefined,
+      supplierContactId: q.supplierContactId,
       beforeId,
       limit: limit + 1,
     }),

@@ -132,6 +132,7 @@ const list = Command.make(
     const paging = yield* pageQuery(flags);
     const page = yield* client.contacts.search({
       params: { workspaceId },
+      headers: {},
       query: {
         text: Option.getOrUndefined(flags.search),
         role: Option.getOrUndefined(flags.kind),

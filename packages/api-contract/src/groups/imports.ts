@@ -112,7 +112,7 @@ export class ImportsGroup extends HttpApiGroup.make("imports")
       params: WorkspaceParams,
       payload: ImportInspectInput,
       success: ImportInspectResponse,
-      error: [...CoreErrors, PayloadTooLarge, RateLimited],
+      error: [...CoreErrors, PayloadTooLarge.schema, RateLimited.schema],
     }).annotate(OpenApi.Summary, "Inspect exported files and return a dry-run import preview"),
   )
   .add(
@@ -120,7 +120,7 @@ export class ImportsGroup extends HttpApiGroup.make("imports")
       params: WorkspaceParams,
       payload: ImportExecuteInput,
       success: ImportExecuteResponse,
-      error: [...CoreErrors, PayloadTooLarge, RateLimited],
+      error: [...CoreErrors, PayloadTooLarge.schema, RateLimited.schema],
     }).annotate(OpenApi.Summary, "Execute an idempotent import of exported provider files"),
   )
   .middleware(WorkspaceMember)

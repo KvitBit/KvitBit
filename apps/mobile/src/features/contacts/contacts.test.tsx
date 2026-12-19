@@ -150,6 +150,7 @@ describe("supplier expense history", () => {
               id: listedId,
               revision: 1,
               status: "complete",
+              supplierContactId: null,
               supplierName: sampleContact.name,
             })),
             nextCursor: second ? null : "expense-next",

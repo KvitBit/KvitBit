@@ -4,7 +4,7 @@
  */
 
 import { BunHttpServer } from "@effect/platform-bun";
-import { ALL_SCOPES, Api, type Principal, READ_SCOPES, Unauthorized } from "@kvitbit/api-contract";
+import { ALL_SCOPES, type Principal, READ_SCOPES, Unauthorized } from "@kvitbit/api-contract";
 import type { TestCoreOptions } from "@kvitbit/core/testing";
 import {
   Caller,
@@ -17,11 +17,8 @@ import {
   Workspaces,
 } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
-import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as HttpRouter from "effect/http/HttpRouter";
-import * as HttpApi from "effect/http-api/HttpApi";
-import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
 import * as Option from "effect/Option";
@@ -31,16 +28,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Statement from "effect/sql/Statement";
 import * as TestClock from "effect/testing/TestClock";
 import { PrincipalResolver } from "../../src/auth/PrincipalResolver";
-import { HttpConfigTest, type RateLimiter, RateLimiterSql } from "../../src/http";
-import { DeprecationHeadersLive } from "../../src/http/edge/deprecation";
-import { EdgeMiddlewareLive } from "../../src/http/edge/middleware";
-import { SchemaErrorsLive } from "../../src/http/edge/response";
-import { BrandingGroupLive } from "../../src/http/groups/branding";
-import { ExpensesGroupLive } from "../../src/http/groups/expenses";
-import { ImportsGroupLive } from "../../src/http/groups/imports";
-import { ReportsGroupLive } from "../../src/http/groups/reports";
-import { TeamGroupLive } from "../../src/http/groups/team";
-import { TemplatesGroupLive } from "../../src/http/groups/templates";
+import { type RateLimiter, RateLimiterSql } from "../../src/http";
 import { McpConfigTest, McpRoutesLive } from "../../src/mcp";
 import { ServerDocumentProjectionsLive } from "../../src/projections/documents";
 import { AnalyticsNoop } from "../../src/runtime/analytics";
@@ -231,34 +219,13 @@ export const makeMcpHarness = (options: McpHarnessOptions = {}) => {
   const sharedCore = Layer.effectContext(runtime.contextEffect);
   const limiterLayer =
     rateLimiter !== undefined ? rateLimiter : RateLimiterSql.pipe(Layer.provide(sharedCore));
-  const testApi = HttpApi.make("kvitbit").add(
-    Api.groups.templates,
-    Api.groups.team,
-    Api.groups.branding,
-    Api.groups.expenses,
-    Api.groups.reports,
-    Api.groups.imports,
-  );
-  const testRoutes = HttpApiBuilder.layer(testApi).pipe(
-    Layer.provide([
-      TemplatesGroupLive,
-      TeamGroupLive,
-      BrandingGroupLive,
-      ExpensesGroupLive,
-      ReportsGroupLive,
-      ImportsGroupLive,
-    ]),
-    HttpRouter.provideRequest(Digest.layerWebCrypto),
-    Layer.provide([DeprecationHeadersLive, EdgeMiddlewareLive, SchemaErrorsLive]),
-  );
   const resolverLayer = FakeMcpPrincipalResolver(grants).pipe(Layer.provide(sharedCore));
-  const app = Layer.merge(McpRoutesLive, testRoutes).pipe(
+  const app = McpRoutesLive.pipe(
     Layer.provide([
       sharedCore,
       limiterLayer,
       resolverLayer,
       McpConfigTest({ appOrigin: MCP_ORIGIN }),
-      HttpConfigTest({ appOrigin: MCP_ORIGIN }),
       BunHttpServer.layerHttpServices,
       AnalyticsNoop,
     ]),

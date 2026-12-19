@@ -75,6 +75,7 @@ const search = Effect.gen(function* () {
   const api = yield* KvitbitApi;
   return yield* api.contacts.search({
     params: inWorkspace(ws),
+    headers: {},
     query: pageQuery({ text: "acme", role: "customer" as const }, "cur-1"),
   });
 });
@@ -371,7 +372,7 @@ describe("client configuration", () => {
     const mock = mockFetch(() => json({ status: 200, body: { items: [], nextCursor: null } }));
     const command = call(
       "contacts.search",
-      (api) => api.contacts.search({ params: inWorkspace(ws), query: pageQuery({}) }),
+      (api) => api.contacts.search({ params: inWorkspace(ws), headers: {}, query: pageQuery({}) }),
       (result) => ({ _tag: "GotContacts" as const, result }),
       { key: "contacts" },
     );
@@ -478,7 +479,7 @@ describe("review round 1 regressions", () => {
     const mock = mockFetch(() => json({ status: 200, body: { items: [], nextCursor: null } }));
     const command = call(
       "contacts.search",
-      (api) => api.contacts.search({ params: inWorkspace(ws), query: pageQuery({}) }),
+      (api) => api.contacts.search({ params: inWorkspace(ws), headers: {}, query: pageQuery({}) }),
       (result) => result._tag,
     );
     const failing = call(
@@ -771,6 +772,7 @@ describe("review round 4 regressions", () => {
       const api = yield* KvitbitApi;
       return yield* api.contacts.search({
         params: inWorkspace(ws),
+        headers: {},
         query: pageQuery({}),
         responseMode: "response-only",
       });

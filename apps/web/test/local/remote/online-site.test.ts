@@ -285,7 +285,11 @@ describe("ShellTransportLive", () => {
       Effect.gen(function* () {
         const api = yield* KvitbitApi;
         return yield* Effect.flip(
-          api.documents.list({ params: { workspaceId: WorkspaceId.make(WS) }, query: {} }),
+          api.documents.list({
+            params: { workspaceId: WorkspaceId.make(WS) },
+            headers: {},
+            query: {},
+          }),
         );
       }).pipe(
         Effect.provideService(IfNoneMatch, '"t-1"'),

@@ -620,36 +620,13 @@ function markRemoteMissingSql(
 
 function searchContactsSql(sql: SqlClient.SqlClient): Repo["search"] {
   return Effect.fn("ContactsRepo.search")(function* (workspaceId, query) {
-    const folded = query.text === undefined ? "" : foldText(query.text);
-    const conditions = Arr.filter(
-      [
-        sql`c.workspace_id = ${workspaceId}`,
-        sql`c.archived_at is null`,
-        query.role !== undefined ? sql`${query.role}::contact_role = any(c.roles)` : undefined,
-        folded !== ""
-          ? sql`strpos(
-              coalesce(
-                s.cached_search_text,
-                c.search_text,
-                lower(c.name || E'\n' || coalesce(c.ico, '') || E'\n' || coalesce(c.dic, '') || E'\n' || coalesce(c.billing_emails::text, ''))
-              ),
-              ${folded}
-            ) > 0`
-          : undefined,
-        query.after !== undefined
-          ? sql`(coalesce(s.cached_name, c.name) collate "C" > ${query.after[0]} collate "C"
-              or (coalesce(s.cached_name, c.name) collate "C" = ${query.after[0]} collate "C" and c.id > ${query.after[1]}::uuid))`
-          : undefined,
-      ],
-      Predicate.isNotUndefined,
-    );
     const rows = yield* unavailable(
       sql<DbRow>`
         select ${sql.unsafe(CONTACT_SELECT_PREFIXED)}
         from contacts c
         left join contact_sync_state s
           on s.workspace_id = c.workspace_id and s.contact_id = c.id
-        where ${sql.and(conditions)}
+        where ${contactSearchWhere(sql, workspaceId, query)}
         order by coalesce(s.cached_name, c.name) collate "C" asc, c.id asc
         limit ${query.limit}
       `,
@@ -658,6 +635,38 @@ function searchContactsSql(sql: SqlClient.SqlClient): Repo["search"] {
       decodeContacts(rows).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
     );
   });
+}
+
+function contactSearchWhere(
+  sql: SqlClient.SqlClient,
+  workspaceId: Parameters<Repo["search"]>[0],
+  query: Parameters<Repo["search"]>[1],
+) {
+  const folded = query.text === undefined ? "" : foldText(query.text);
+  const conditions = Arr.filter(
+    [
+      sql`c.workspace_id = ${workspaceId}`,
+      sql`c.archived_at is null`,
+      query.role !== undefined ? sql`${query.role}::contact_role = any(c.roles)` : undefined,
+      query.ico !== undefined ? sql`c.ico = ${query.ico}` : undefined,
+      folded !== ""
+        ? sql`strpos(
+            coalesce(
+              s.cached_search_text,
+              c.search_text,
+              lower(c.name || E'\n' || coalesce(c.ico, '') || E'\n' || coalesce(c.dic, '') || E'\n' || coalesce(c.billing_emails::text, ''))
+            ),
+            ${folded}
+          ) > 0`
+        : undefined,
+      query.after !== undefined
+        ? sql`(coalesce(s.cached_name, c.name) collate "C" > ${query.after[0]} collate "C"
+            or (coalesce(s.cached_name, c.name) collate "C" = ${query.after[0]} collate "C" and c.id > ${query.after[1]}::uuid))`
+        : undefined,
+    ],
+    Predicate.isNotUndefined,
+  );
+  return sql.and(conditions);
 }
 
 /** One query for the anchors of `uids`; an empty list skips the database. */

@@ -29,6 +29,7 @@ import {
   ReportView,
 } from "@kvitbit/domain/contract";
 import { BlobStorage } from "@kvitbit/domain/ports";
+import * as EffectArray from "effect/Array";
 import * as Clock from "effect/Clock";
 import type * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -128,7 +129,10 @@ const validateQuery = Effect.fn("validateQuery")(function* (q: ReportQuery) {
   if (q.groupBy !== undefined && !allowed.includes(q.groupBy)) {
     return yield* malformed(["groupBy"], "not_supported");
   }
-  return { report: q.report, period, groupBy: q.groupBy };
+  if (q.contactId !== undefined && q.report !== "receivables") {
+    return yield* malformed(["contactId"], "not_supported");
+  }
+  return { report: q.report, period, groupBy: q.groupBy, contactId: q.contactId };
 });
 
 /** The method surface with honest error types (see the module comment). */
@@ -229,9 +233,13 @@ const readReport = Effect.fnUntraced(function* (
       return Compute.cashflow(value_1, period);
     }
     case "receivables": {
-      const value_1 = yield* source.openReceivables(workspaceId);
+      const open = yield* source.openReceivables(workspaceId);
+      const filtered =
+        q.contactId === undefined
+          ? open
+          : EffectArray.filter(open, (doc) => doc.contact.id === q.contactId);
       const today_1 = yield* today;
-      return Compute.receivables(value_1, period, today_1);
+      return Compute.receivables(filtered, period, today_1);
     }
     case "vat_summary": {
       const docs = yield* source.documents(workspaceId, { ...period, field: "taxPoint" });

@@ -1,15 +1,11 @@
 /** Public groups, no credential (http-mcp-contracts section 3.5.1). */
 
 import {
-  Conflict,
-  Forbidden,
   InvitationPeek,
   InvitationToken,
   Locale,
-  NotFound,
   SharedDocumentView,
   ShareToken,
-  Unavailable,
   WorkspaceSummary,
 } from "@kvitbit/domain/contract";
 import * as HttpApiEndpoint from "effect/http-api/HttpApiEndpoint";
@@ -20,6 +16,12 @@ import * as Schema from "effect/Schema";
 import { AltchaChallenge, BotScope } from "../altcha";
 import { ConfigView } from "../edge";
 import { RateLimited, Unauthorized } from "../edge-errors";
+import {
+  ConflictHttpError,
+  ForbiddenHttpError,
+  NotFoundHttpError,
+  UnavailableHttpError,
+} from "../error-envelope";
 import { ImageBytes, PdfBytes } from "../http";
 import { Authentication, EdgeGuard, SessionOnly, ShareLinkVisitor } from "../security";
 
@@ -36,7 +38,7 @@ export class BotProtectionGroup extends HttpApiGroup.make("botProtection").add(
   HttpApiEndpoint.get("issueChallenge", "/bot-protection/challenges/:scope", {
     params: { scope: BotScope },
     success: [AltchaChallenge, HttpApiSchema.NoContent], // 204 when the install runs Noop
-    error: [RateLimited.schema, Unavailable.schema],
+    error: [RateLimited.schema, UnavailableHttpError],
   }).annotate(OpenApi.Summary, "Issue a bot-protection challenge"),
 ) {}
 
@@ -47,7 +49,7 @@ export class PublicShareGroup extends HttpApiGroup.make("publicShare")
     HttpApiEndpoint.get("open", "/", {
       params: ShareParams,
       success: SharedDocumentView,
-      error: [NotFound.schema, Unavailable.schema, Forbidden.schema, RateLimited.schema],
+      error: [NotFoundHttpError, UnavailableHttpError, ForbiddenHttpError, RateLimited.schema],
     }).annotate(OpenApi.Summary, "Open a shared document"),
   )
   .add(
@@ -55,14 +57,14 @@ export class PublicShareGroup extends HttpApiGroup.make("publicShare")
       params: ShareParams,
       query: { language: Schema.optional(Locale) },
       success: PdfBytes,
-      error: [NotFound.schema, Unavailable.schema, Forbidden.schema, RateLimited.schema],
+      error: [NotFoundHttpError, UnavailableHttpError, ForbiddenHttpError, RateLimited.schema],
     }).annotate(OpenApi.Summary, "Download a shared document's PDF"),
   )
   .add(
     HttpApiEndpoint.get("logo", "/logo", {
       params: ShareParams,
       success: ImageBytes,
-      error: [NotFound.schema, Unavailable.schema, Forbidden.schema],
+      error: [NotFoundHttpError, UnavailableHttpError, ForbiddenHttpError],
     }).annotate(OpenApi.Summary, "Get a shared document's logo"),
   )
   .prefix("/share/:token")
@@ -75,7 +77,7 @@ export class InvitationsGroup extends HttpApiGroup.make("invitations")
     HttpApiEndpoint.get("peek", "/invitations/:token", {
       params: InvitationParams,
       success: InvitationPeek,
-      error: [NotFound.schema, RateLimited.schema, Unavailable.schema],
+      error: [NotFoundHttpError, RateLimited.schema, UnavailableHttpError],
     }).annotate(OpenApi.Summary, "Preview an invitation"),
   )
   .add(
@@ -84,10 +86,10 @@ export class InvitationsGroup extends HttpApiGroup.make("invitations")
       success: WorkspaceSummary,
       error: [
         Unauthorized.schema,
-        NotFound.schema,
-        Conflict.schema,
-        Unavailable.schema,
-        Forbidden.schema,
+        NotFoundHttpError,
+        ConflictHttpError,
+        UnavailableHttpError,
+        ForbiddenHttpError,
       ],
     })
       .annotate(OpenApi.Summary, "Accept an invitation")

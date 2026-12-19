@@ -103,6 +103,11 @@ export interface TemplatesImpl {
     input?: { readonly as?: "draft" | "issued"; readonly patch?: DocumentPatch },
     opts?: RequestOptions,
   ) => Effect.Effect<DocumentView, CoreFailure | NotFound>;
+  readonly previewUse: (
+    caller: Caller,
+    template: TemplateId,
+    input?: { readonly patch?: DocumentPatch },
+  ) => Effect.Effect<DocumentInput, NotFound | Conflict | Forbidden | Unavailable>;
   readonly get: (
     caller: Caller,
     id: TemplateId,
@@ -366,13 +371,14 @@ const applyPatch = (
   const selected: Readonly<Record<string, DocumentPatch[(typeof PATCH_FIELDS)[number]]>> =
     Struct.pick(patch, PATCH_FIELDS);
   const definedFields = EffectRecord.filter(selected, (value) => value !== undefined);
-  const { fx: originalFx, ...original } = base;
+  const { fx: originalFx, emailTexts: originalEmailTexts, ...original } = base;
   const fx = patch.fx === undefined ? originalFx : patch.fx;
-  return Result.succeed({
-    ...original,
-    ...definedFields,
-    fx: fx ?? undefined,
-  });
+  const emailTexts = patch.emailTexts === undefined ? originalEmailTexts : patch.emailTexts;
+  const optional = EffectRecord.filter(
+    { fx: fx ?? undefined, emailTexts: emailTexts ?? undefined },
+    Predicate.isNotUndefined,
+  );
+  return Result.succeed({ ...original, ...definedFields, ...optional });
 };
 
 const CursorJson = Schema.fromJsonString(Schema.Tuple([Schema.String, IsoDate, Schema.String]));
@@ -404,6 +410,7 @@ export const makeTemplates = Effect.gen(function* () {
     schedule: schedule.bind(undefined, services),
     resume: resume.bind(undefined, services),
     use: use.bind(undefined, services),
+    previewUse: previewUse.bind(undefined, services),
     get: get.bind(undefined, services),
     list: list.bind(undefined, services),
     runs: runs.bind(undefined, services),
@@ -642,6 +649,27 @@ const createFromTemplate = Effect.fnUntraced(function* (
   );
   return { json };
 });
+
+const previewUse = Effect.fn("previewUse")(
+  function* (
+    { store, repo }: TemplateServices,
+    caller: Caller,
+    templateId: TemplateId,
+    input?: { readonly patch?: DocumentPatch },
+  ) {
+    const { workspaceId } = yield* authorizeInWorkspace(caller, "template.read");
+    return yield* store.transaction(
+      Effect.gen(function* () {
+        const row = yield* repo.getTemplate(workspaceId, templateId);
+        if (row.archivedAt !== null) return yield* illegal();
+        return yield* Effect.fromResult(applyPatch(documentInputOf(row.input), input?.patch));
+      }),
+    );
+  },
+  provide,
+  dieOnUnique,
+  orUnavailable,
+);
 
 const get = Effect.fn("get")(
   function* ({ store, repo }: TemplateServices, caller: Caller, id: TemplateId) {

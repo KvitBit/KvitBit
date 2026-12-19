@@ -57,6 +57,7 @@ const snapshotWith = (status: string): LocalSnapshot => ({
     {
       id: EXPENSE,
       status: "complete",
+      supplierContactId: null,
       supplierName: "Shell",
       supplierDocumentNumber: "FV-7",
       tags: ["palivo"],

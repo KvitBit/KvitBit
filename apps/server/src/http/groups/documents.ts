@@ -19,6 +19,7 @@ import {
   requestWasReplayed,
   setLocation,
   withRevision,
+  withRevisionTag,
 } from "../conventions";
 import { jsonizeAuditEntries, jsonizeDocumentPage, jsonizeDocumentView } from "./documents/jsonize";
 
@@ -53,7 +54,9 @@ export const DocumentsGroupLive = HttpApiBuilder.group(
         "get",
         Effect.fnUntraced(function* ({ params }) {
           const caller = yield* RequestCaller;
-          return yield* Effect.map(documents.get(caller, params.documentId), jsonizeDocumentView);
+          return yield* documents
+            .get(caller, params.documentId)
+            .pipe(Effect.map(jsonizeDocumentView), Effect.flatMap(withRevisionTag));
         }),
       )
       .handle("edit", editHandler(documents, captureSave))
@@ -69,17 +72,18 @@ export const DocumentsGroupLive = HttpApiBuilder.group(
         "lock",
         Effect.fnUntraced(function* ({ params }) {
           const caller = yield* RequestCaller;
-          return yield* Effect.map(documents.lock(caller, params.documentId), jsonizeDocumentView);
+          return yield* documents
+            .lock(caller, params.documentId)
+            .pipe(Effect.map(jsonizeDocumentView), Effect.flatMap(withRevisionTag));
         }),
       )
       .handle(
         "unlock",
         Effect.fnUntraced(function* ({ params, payload }) {
           const caller = yield* RequestCaller;
-          return yield* Effect.map(
-            documents.unlock(caller, params.documentId, payload.reason),
-            jsonizeDocumentView,
-          );
+          return yield* documents
+            .unlock(caller, params.documentId, payload.reason)
+            .pipe(Effect.map(jsonizeDocumentView), Effect.flatMap(withRevisionTag));
         }),
       )
       .handle("cancel", cancelHandler(documents))
@@ -222,6 +226,7 @@ const createDraftHandler = (
           ),
         ),
         Effect.map(jsonizeDocumentView),
+        Effect.flatMap(withRevisionTag),
       ),
     ),
   );
@@ -253,6 +258,7 @@ const issueFromInputHandler = (
             ),
           ),
           Effect.map(jsonizeDocumentView),
+          Effect.flatMap(withRevisionTag),
         ),
     ),
   );
@@ -274,6 +280,7 @@ const editHandler = (
           ),
         ),
         Effect.map(jsonizeDocumentView),
+        Effect.flatMap(withRevisionTag),
       ),
     ),
   );
@@ -298,6 +305,7 @@ const issueDraftHandler = (
           captureDocument("document_issued", params.workspaceId, view.kind, "draft", payload.send),
         ),
         Effect.map(jsonizeDocumentView),
+        Effect.flatMap(withRevisionTag),
       ),
     ),
   );
@@ -321,6 +329,7 @@ const correctHandler = (documents: Documents["Service"]) =>
       documents.correct(caller, params.documentId, payload, requestOptions(headers)).pipe(
         Effect.tap((view) => setLocation(documentLocation(params.workspaceId, view.id))),
         Effect.map(jsonizeDocumentView),
+        Effect.flatMap(withRevisionTag),
       ),
     ),
   );
@@ -331,6 +340,7 @@ const issueFinalInvoiceHandler = (documents: Documents["Service"]) =>
       documents.issueFinalInvoice(caller, params.documentId, payload, requestOptions(headers)).pipe(
         Effect.tap((view) => setLocation(documentLocation(params.workspaceId, view.id))),
         Effect.map(jsonizeDocumentView),
+        Effect.flatMap(withRevisionTag),
       ),
     ),
   );

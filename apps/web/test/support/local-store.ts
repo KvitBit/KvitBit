@@ -104,15 +104,15 @@ function listFrom(
   const params = { workspaceId: request.workspaceId };
   switch (request.collection) {
     case "contacts":
-      return ui(client.contacts.search({ params, query: request.query }));
+      return ui(client.contacts.search({ params, headers: {}, query: request.query }));
     case "priceListItems":
-      return ui(client.priceList.list({ params, query: request.query }));
+      return ui(client.priceList.list({ params, headers: {}, query: request.query }));
     case "expenses":
-      return ui(client.expenses.list({ params, query: request.query }));
+      return ui(client.expenses.list({ params, headers: {}, query: request.query }));
     case "documents":
-      return ui(client.documents.list({ params, query: request.query }));
+      return ui(client.documents.list({ params, headers: {}, query: request.query }));
     case "bankMovements":
-      return ui(client.bankMovements.list({ params, query: request.query }));
+      return ui(client.bankMovements.list({ params, headers: {}, query: request.query }));
   }
 }
 

@@ -77,6 +77,7 @@ import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as SchemaIssue from "effect/SchemaIssue";
 import * as Stream from "effect/Stream";
+import type { CoreOperations } from "../operations";
 import type { AuthenticatedMcpCaller } from "./caller";
 import { McpConfig } from "./config";
 import {
@@ -85,7 +86,7 @@ import {
   McpConfirmations,
 } from "./confirmation";
 import { coreErrorToolResult, type McpToolCallResult } from "./errors";
-import { callHttpTool, type HttpToolRouter } from "./httpDispatch";
+import { callHttpTool } from "./httpDispatch";
 import { policyAdmits } from "./httpOperations";
 import { generatedHttpTools } from "./httpToolsCatalog";
 import { mintPdfDownloadLink } from "./pdfDownload";
@@ -391,7 +392,7 @@ export type McpToolServices =
   | Reports
   | McpConfirmations
   | CoreStore
-  | HttpToolRouter;
+  | CoreOperations;
 
 const toolConfirmations = (
   auth: AuthenticatedMcpCaller,

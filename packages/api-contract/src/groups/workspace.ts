@@ -6,20 +6,16 @@ import {
   BankAccountView,
   BrandingImage,
   BrandingPatch,
-  Conflict,
   DocumentKind,
   ImageRef,
-  Invalid,
   InvitationId,
   InvitationRole,
   InvitationView,
   IssuingEntityPatch,
   Locale,
   MemberView,
-  NotFound,
   NumberingSeriesId,
   NumberingSeriesView,
-  Unavailable,
   UserId,
   WorkspaceSettingsPatch,
   WorkspaceView,
@@ -31,6 +27,12 @@ import * as Schema from "effect/Schema";
 import { ApiKeyId } from "../api-key";
 import { ApiKeyCreate, ApiKeyCreated, ApiKeyView, BrandingView, ConnectedAppView } from "../edge";
 import { PayloadTooLarge, RateLimited, RevisionedEdgeErrors, Unauthorized } from "../edge-errors";
+import {
+  ConflictHttpError,
+  InvalidHttpError,
+  NotFoundHttpError,
+  UnavailableHttpError,
+} from "../error-envelope";
 import {
   AcceptedEmpty,
   BrandingImagePayload,
@@ -59,7 +61,7 @@ const CloseWorkspaceInput = Schema.Struct({ confirmName: Schema.String });
 const SetRoleInput = Schema.Struct({ role: InvitationRole });
 const InviteInput = Schema.Struct({ email: Schema.NonEmptyString, role: InvitationRole });
 const TransferOwnershipInput = Schema.Struct({ to: UserId });
-const BrandingPreviewInput = Schema.Struct({
+export const BrandingPreviewInput = Schema.Struct({
   branding: BrandingPatch,
   kind: DocumentKind,
   language: Locale,
@@ -73,7 +75,7 @@ export class WorkspaceGroup extends HttpApiGroup.make("workspace")
     HttpApiEndpoint.get("current", "/", {
       params: WorkspaceParams,
       success: WorkspaceView,
-      error: Unavailable.schema,
+      error: UnavailableHttpError,
     })
       .annotate(OpenApi.Summary, "Get the workspace")
       .annotate(Revisioned, true),
@@ -84,7 +86,7 @@ export class WorkspaceGroup extends HttpApiGroup.make("workspace")
       headers: IfMatchHeaders,
       payload: IssuingEntityPatch,
       success: WorkspaceView,
-      error: [Invalid.schema, Conflict.schema, ...RevisionedEdgeErrors, Unavailable.schema],
+      error: [InvalidHttpError, ConflictHttpError, ...RevisionedEdgeErrors, UnavailableHttpError],
     })
       .annotate(OpenApi.Summary, "Update the issuing entity")
       .annotate(Revisioned, true),
@@ -95,7 +97,7 @@ export class WorkspaceGroup extends HttpApiGroup.make("workspace")
       headers: IfMatchHeaders,
       payload: WorkspaceSettingsPatch,
       success: WorkspaceView,
-      error: [Invalid.schema, Conflict.schema, ...RevisionedEdgeErrors, Unavailable.schema],
+      error: [InvalidHttpError, ConflictHttpError, ...RevisionedEdgeErrors, UnavailableHttpError],
     })
       .annotate(OpenApi.Summary, "Update workspace settings")
       .annotate(Revisioned, true),
@@ -104,7 +106,7 @@ export class WorkspaceGroup extends HttpApiGroup.make("workspace")
     HttpApiEndpoint.get("listBankAccounts", "/bank-accounts", {
       params: WorkspaceParams,
       success: Schema.Array(BankAccountView),
-      error: Unavailable.schema,
+      error: UnavailableHttpError,
     }).annotate(OpenApi.Summary, "List bank accounts"),
   )
   .add(
@@ -113,7 +115,7 @@ export class WorkspaceGroup extends HttpApiGroup.make("workspace")
       headers: IdempotencyHeaders,
       payload: BankAccountInput,
       success: Created(BankAccountView),
-      error: [Invalid.schema, NotFound.schema, Conflict.schema, Unavailable.schema],
+      error: [InvalidHttpError, NotFoundHttpError, ConflictHttpError, UnavailableHttpError],
     })
       .annotate(OpenApi.Summary, "Add a bank account")
       .annotate(Revisioned, true),
@@ -125,11 +127,11 @@ export class WorkspaceGroup extends HttpApiGroup.make("workspace")
       payload: BankAccountInput,
       success: BankAccountView,
       error: [
-        Invalid.schema,
-        NotFound.schema,
-        Conflict.schema,
+        InvalidHttpError,
+        NotFoundHttpError,
+        ConflictHttpError,
         ...RevisionedEdgeErrors,
-        Unavailable.schema,
+        UnavailableHttpError,
       ],
     })
       .annotate(OpenApi.Summary, "Update a bank account")
@@ -142,11 +144,11 @@ export class WorkspaceGroup extends HttpApiGroup.make("workspace")
       query: { replacement: Schema.optional(BankAccountId) },
       success: NoContent,
       error: [
-        Conflict.schema,
-        Invalid.schema,
-        NotFound.schema,
+        ConflictHttpError,
+        InvalidHttpError,
+        NotFoundHttpError,
         ...RevisionedEdgeErrors,
-        Unavailable.schema,
+        UnavailableHttpError,
       ],
     }).annotate(OpenApi.Summary, "Remove a bank account"),
   )
@@ -154,7 +156,7 @@ export class WorkspaceGroup extends HttpApiGroup.make("workspace")
     HttpApiEndpoint.get("listSeries", "/numbering-series", {
       params: WorkspaceParams,
       success: Schema.Array(NumberingSeriesView),
-      error: Unavailable.schema,
+      error: UnavailableHttpError,
     }).annotate(OpenApi.Summary, "List numbering series"),
   )
   .add(
@@ -163,7 +165,7 @@ export class WorkspaceGroup extends HttpApiGroup.make("workspace")
       headers: IdempotencyHeaders,
       payload: SeriesInput,
       success: Created(NumberingSeriesView),
-      error: [Invalid.schema, Conflict.schema, NotFound.schema, Unavailable.schema],
+      error: [InvalidHttpError, ConflictHttpError, NotFoundHttpError, UnavailableHttpError],
     }).annotate(OpenApi.Summary, "Create a numbering series"),
   )
   .add(
@@ -171,7 +173,7 @@ export class WorkspaceGroup extends HttpApiGroup.make("workspace")
       params: SeriesParams,
       payload: SeriesInput,
       success: NumberingSeriesView,
-      error: [Invalid.schema, Conflict.schema, NotFound.schema, Unavailable.schema],
+      error: [InvalidHttpError, ConflictHttpError, NotFoundHttpError, UnavailableHttpError],
     }).annotate(OpenApi.Summary, "Update a numbering series"),
   )
   .add(
@@ -179,7 +181,7 @@ export class WorkspaceGroup extends HttpApiGroup.make("workspace")
       params: WorkspaceParams,
       payload: CloseWorkspaceInput,
       success: NoContent,
-      error: [Invalid.schema, Unauthorized.schema, Unavailable.schema], // fresh session required (rule A6)
+      error: [InvalidHttpError, Unauthorized.schema, UnavailableHttpError], // fresh session required (rule A6)
     })
       .annotate(OpenApi.Summary, "Close the workspace")
       .middleware(FreshSession),
@@ -201,7 +203,7 @@ export class TeamGroup extends HttpApiGroup.make("team")
     HttpApiEndpoint.get("listMembers", "/members", {
       params: WorkspaceParams,
       success: Schema.Array(MemberView),
-      error: Unavailable.schema,
+      error: UnavailableHttpError,
     }).annotate(OpenApi.Summary, "List members"),
   )
   .add(
@@ -209,28 +211,28 @@ export class TeamGroup extends HttpApiGroup.make("team")
       params: MemberParams,
       payload: SetRoleInput,
       success: NoContent,
-      error: [Conflict.schema, NotFound.schema, Unavailable.schema],
+      error: [ConflictHttpError, NotFoundHttpError, UnavailableHttpError],
     }).annotate(OpenApi.Summary, "Change a member's role"),
   )
   .add(
     HttpApiEndpoint.delete("removeMember", "/members/:userId", {
       params: MemberParams,
       success: NoContent,
-      error: [Conflict.schema, NotFound.schema, Unavailable.schema],
+      error: [ConflictHttpError, NotFoundHttpError, UnavailableHttpError],
     }).annotate(OpenApi.Summary, "Remove a member"),
   )
   .add(
     HttpApiEndpoint.post("leave", "/members/me/leave", {
       params: WorkspaceParams,
       success: NoContent,
-      error: [Conflict.schema, Unavailable.schema],
+      error: [ConflictHttpError, UnavailableHttpError],
     }).annotate(OpenApi.Summary, "Leave the workspace"),
   )
   .add(
     HttpApiEndpoint.get("listInvitations", "/invitations", {
       params: WorkspaceParams,
       success: Schema.Array(InvitationView),
-      error: Unavailable.schema,
+      error: UnavailableHttpError,
     }).annotate(OpenApi.Summary, "List pending invitations"),
   )
   .add(
@@ -239,21 +241,21 @@ export class TeamGroup extends HttpApiGroup.make("team")
       headers: IdempotencyHeaders,
       payload: InviteInput,
       success: Created(InvitationView),
-      error: [Invalid.schema, Conflict.schema, Unavailable.schema],
+      error: [InvalidHttpError, ConflictHttpError, UnavailableHttpError],
     }).annotate(OpenApi.Summary, "Invite a member"),
   )
   .add(
     HttpApiEndpoint.delete("revokeInvitation", "/invitations/:invitationId", {
       params: InvitationParams,
       success: NoContent,
-      error: [NotFound.schema, Unavailable.schema],
+      error: [NotFoundHttpError, UnavailableHttpError],
     }).annotate(OpenApi.Summary, "Revoke an invitation"),
   )
   .add(
     HttpApiEndpoint.post("resendInvitation", "/invitations/:invitationId/resend", {
       params: InvitationParams,
       success: AcceptedEmpty,
-      error: [Conflict.schema, NotFound.schema, Unavailable.schema],
+      error: [ConflictHttpError, NotFoundHttpError, UnavailableHttpError],
     }).annotate(OpenApi.Summary, "Resend an invitation"),
   )
   .add(
@@ -262,7 +264,7 @@ export class TeamGroup extends HttpApiGroup.make("team")
       headers: IdempotencyHeaders,
       payload: TransferOwnershipInput,
       success: NoContent,
-      error: [Conflict.schema, Unauthorized.schema, NotFound.schema, Unavailable.schema], // Unauthorized: fresh session (A6)
+      error: [ConflictHttpError, Unauthorized.schema, NotFoundHttpError, UnavailableHttpError], // Unauthorized: fresh session (A6)
     })
       .annotate(OpenApi.Summary, "Transfer workspace ownership")
       .middleware(FreshSession),
@@ -279,7 +281,7 @@ export class BrandingGroup extends HttpApiGroup.make("branding")
     HttpApiEndpoint.get("getBranding", "/", {
       params: WorkspaceParams,
       success: BrandingView,
-      error: Unavailable.schema,
+      error: UnavailableHttpError,
     })
       .annotate(OpenApi.Summary, "Get branding")
       .annotate(Revisioned, true),
@@ -290,7 +292,7 @@ export class BrandingGroup extends HttpApiGroup.make("branding")
       headers: IfMatchHeaders,
       payload: BrandingPatch,
       success: BrandingView,
-      error: [Invalid.schema, Conflict.schema, ...RevisionedEdgeErrors, Unavailable.schema],
+      error: [InvalidHttpError, ConflictHttpError, ...RevisionedEdgeErrors, UnavailableHttpError],
     })
       .annotate(OpenApi.Summary, "Update branding")
       .annotate(Revisioned, true),
@@ -300,7 +302,7 @@ export class BrandingGroup extends HttpApiGroup.make("branding")
       params: WorkspaceParams,
       payload: BrandingPreviewInput,
       success: PdfBytes,
-      error: [Invalid.schema, Unavailable.schema, RateLimited.schema],
+      error: [InvalidHttpError, UnavailableHttpError, RateLimited.schema],
     }).annotate(OpenApi.Summary, "Preview branding as a PDF"),
   )
   .add(
@@ -308,21 +310,21 @@ export class BrandingGroup extends HttpApiGroup.make("branding")
       params: ImageParams,
       payload: BrandingImagePayload,
       success: ImageRef,
-      error: [Invalid.schema, PayloadTooLarge.schema, Unavailable.schema],
+      error: [InvalidHttpError, PayloadTooLarge.schema, UnavailableHttpError],
     }).annotate(OpenApi.Summary, "Upload a branding image"),
   )
   .add(
     HttpApiEndpoint.get("getImage", "/:image", {
       params: ImageParams,
       success: ImageBytes,
-      error: [Unavailable.schema, NotFound.schema],
+      error: [UnavailableHttpError, NotFoundHttpError],
     }).annotate(OpenApi.Summary, "Download a branding image"),
   )
   .add(
     HttpApiEndpoint.delete("removeImage", "/:image", {
       params: ImageParams,
       success: NoContent,
-      error: Unavailable.schema,
+      error: UnavailableHttpError,
     }).annotate(OpenApi.Summary, "Remove a branding image"),
   )
   .prefix("/workspaces/:workspaceId/branding")
@@ -343,7 +345,7 @@ export class ApiKeysGroup extends HttpApiGroup.make("apiKeys")
       params: WorkspaceParams,
       payload: ApiKeyCreate,
       success: Created(ApiKeyCreated),
-      error: Invalid.schema,
+      error: InvalidHttpError,
     }).annotate(OpenApi.Summary, "Create an API key"),
   )
   .add(

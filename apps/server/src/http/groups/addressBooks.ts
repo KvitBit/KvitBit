@@ -6,7 +6,13 @@ import { AddressBookId, ContactId } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
-import { compact, requestOptions, setLocation, withRevision } from "../conventions";
+import {
+  compact,
+  requestOptions,
+  setLocation,
+  withRevision,
+  withRevisionTag,
+} from "../conventions";
 
 export const AddressBooksGroupLive = HttpApiBuilder.group(
   Api,
@@ -21,7 +27,9 @@ export const AddressBooksGroupLive = HttpApiBuilder.group(
       )
       .handle("get", ({ params }) =>
         Effect.flatMap(RequestCaller, (caller) =>
-          Effect.map(books.get(caller, params.bookId), toBookView),
+          books
+            .get(caller, params.bookId)
+            .pipe(Effect.map(toBookView), Effect.flatMap(withRevisionTag)),
         ),
       )
       .handle("create", ({ params, headers, payload }) =>
@@ -62,7 +70,9 @@ export const AddressBooksGroupLive = HttpApiBuilder.group(
         ),
       )
       .handle("refresh", ({ params }) =>
-        Effect.flatMap(RequestCaller, (caller) => books.refresh(caller, params.contactId)),
+        Effect.flatMap(RequestCaller, (caller) =>
+          Effect.flatMap(books.refresh(caller, params.contactId), withRevisionTag),
+        ),
       );
   }),
 );
@@ -78,6 +88,7 @@ function createAddressBook(
     Effect.tap((view) =>
       setLocation(`${API_PREFIX}/workspaces/${workspaceId}/address-books/${view.id}`),
     ),
+    Effect.flatMap(withRevisionTag),
   );
 }
 
@@ -90,17 +101,17 @@ function updateAddressBook(
 ) {
   return withRevision(headers["if-match"], (expectedRevision) =>
     Effect.map(books.update(caller, bookId, { ...payload, expectedRevision }), toBookView),
-  );
+  ).pipe(Effect.flatMap(withRevisionTag));
 }
 
-function toBookView(view: AddressBooksModule.AddressBookView) {
+export function toBookView(view: AddressBooksModule.AddressBookView) {
   return {
     ...view,
     id: AddressBookId.make(view.id),
   };
 }
 
-function toBackendSetting(setting: AddressBooksModule.ContactsBackendSetting) {
+export function toBackendSetting(setting: AddressBooksModule.ContactsBackendSetting) {
   return setting.backend === "byo"
     ? { backend: "byo" as const, addressBookId: AddressBookId.make(setting.addressBookId) }
     : setting;
@@ -114,7 +125,7 @@ function toBrowseCard(card: AddressBooksModule.BrowseCard) {
   };
 }
 
-function toBrowsePage(page: {
+export function toBrowsePage(page: {
   readonly items: ReadonlyArray<AddressBooksModule.BrowseCard>;
   readonly nextCursor: string | null;
 }) {

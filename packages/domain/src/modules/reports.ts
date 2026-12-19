@@ -29,6 +29,7 @@ export interface ReportQuery {
   readonly report: ReportKind;
   readonly period: ReportPeriod;
   readonly groupBy?: "month" | "contact" | "currency" | "category";
+  readonly contactId?: ContactId;
 }
 
 export const ReportView = Schema.Unknown.pipe(Schema.brand("ReportView"));

@@ -13,6 +13,7 @@
 import {
   MOBILE_MIN_SUPPORTED_JS_API_VERSION,
   MOBILE_MIN_SUPPORTED_VERSION_CODE,
+  makeApiErrorBody,
   type ReleaseInfo,
 } from "@kvitbit/api-contract";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -31,6 +32,7 @@ import {
   mobileManifestRoute,
   releaseApkRoute,
 } from "../apiPaths";
+import { registerMethodNotAllowed } from "../edge/apiErrors";
 import { MobileConfig, type MobileConfigShape } from "./config";
 import {
   androidPackage,
@@ -158,7 +160,7 @@ const handleUpdateAsset = (storage: MobileStorageShape) =>
     const params = yield* HttpRouter.params;
     const sha256 = params["sha256"] ?? "";
     if (!isValidSha256(sha256)) {
-      return HttpServerResponse.text("Update asset not found", {
+      return HttpServerResponse.jsonUnsafe(makeApiErrorBody(404, { _tag: "NotFound" }), {
         status: 404,
         headers: noStoreHeaders,
       });
@@ -167,7 +169,7 @@ const handleUpdateAsset = (storage: MobileStorageShape) =>
     const streamResult = yield* Effect.result(storage.getStream(assetKey(sha256)));
     if (streamResult._tag === "Failure") {
       if (streamResult.failure._tag === "MobileStorageNotFound") {
-        return HttpServerResponse.text("Update asset not found", {
+        return HttpServerResponse.jsonUnsafe(makeApiErrorBody(404, { _tag: "NotFound" }), {
           status: 404,
           headers: noStoreHeaders,
         });
@@ -220,7 +222,7 @@ const handleLatestRelease = (config: MobileConfigShape, storage: MobileStorageSh
         return HttpServerResponse.empty({ status: 204, headers: noStoreHeaders });
       }
       return HttpServerResponse.jsonUnsafe(
-        { error: "No Android release published" },
+        makeApiErrorBody(404, { _tag: "NotFound", error: "No Android release published" }),
         { status: 404, headers: noStoreHeaders },
       );
     }
@@ -249,7 +251,7 @@ const handleReleaseApk = (storage: MobileStorageShape) =>
     const params = yield* HttpRouter.params;
     const version = params["version"] ?? "";
     if (!isValidReleaseVersion(version)) {
-      return HttpServerResponse.text("Release APK not found", {
+      return HttpServerResponse.jsonUnsafe(makeApiErrorBody(404, { _tag: "NotFound" }), {
         status: 404,
         headers: noStoreHeaders,
       });
@@ -258,7 +260,7 @@ const handleReleaseApk = (storage: MobileStorageShape) =>
     const streamResult = yield* Effect.result(storage.getStream(releaseApkKey(version)));
     if (streamResult._tag === "Failure") {
       if (streamResult.failure._tag === "MobileStorageNotFound") {
-        return HttpServerResponse.text("Release APK not found", {
+        return HttpServerResponse.jsonUnsafe(makeApiErrorBody(404, { _tag: "NotFound" }), {
           status: 404,
           headers: noStoreHeaders,
         });
@@ -320,6 +322,12 @@ export const MobileRoutesLive = HttpRouter.use(
     yield* router.add(...latestReleaseRoute, handleLatestRelease(config, storage));
     yield* router.add(...releaseApkRoute, handleReleaseApk(storage));
     yield* router.add("GET", "/.well-known/assetlinks.json", handleAssetLinks(config));
+    yield* registerMethodNotAllowed(router, [
+      mobileManifestRoute,
+      mobileAssetRoute,
+      latestReleaseRoute,
+      releaseApkRoute,
+    ]);
   }),
 ).pipe(
   HttpRouter.provideRequest(

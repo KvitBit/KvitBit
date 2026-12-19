@@ -18,7 +18,7 @@ import * as Effect from "effect/Effect";
 import type * as Multipart from "effect/http/Multipart";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as Stream from "effect/Stream";
-import { downloadResponse, withRevision } from "../conventions";
+import { downloadResponse, withRevision, withRevisionTag } from "../conventions";
 import { multipartFailureKind } from "./records/multipart";
 
 const mapMultipartError = (
@@ -74,7 +74,7 @@ const updateBrandingHandler = (workspaces: Workspaces["Service"]) =>
             { branding: payload },
             expectedRevision,
           );
-          return yield* toBrandingView(view, preResolved);
+          return yield* Effect.flatMap(toBrandingView(view, preResolved), withRevisionTag);
         }),
       ),
     ),
@@ -121,7 +121,10 @@ export const BrandingGroupLive = HttpApiBuilder.group(
     return handlers
       .handle("getBranding", () =>
         Effect.flatMap(RequestCaller, (caller) =>
-          Effect.flatMap(workspaces.current(caller), (view) => toBrandingView(view)),
+          workspaces.current(caller).pipe(
+            Effect.flatMap((view) => toBrandingView(view)),
+            Effect.flatMap(withRevisionTag),
+          ),
         ),
       )
       .handle("updateBranding", updateBrandingHandler(workspaces))

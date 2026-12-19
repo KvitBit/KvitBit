@@ -96,6 +96,30 @@ const isSessionResponse = Schema.is(
 
 const isSharedDeviceSession = Schema.is(Schema.Struct({ sharedDevice: Schema.Literal(true) }));
 
+const isJsonObject = Schema.is(Schema.Record(Schema.String, Schema.Json));
+
+const adaptBetterAuthError = Effect.fnUntraced(function* (response: Response) {
+  if (
+    response.status < 400 ||
+    response.status >= 600 ||
+    response.status === 500 ||
+    !isJsonMediaType(response.headers.get("content-type"))
+  ) {
+    return response;
+  }
+  const text = yield* fromAuthPromise(() => response.text()).pipe(Effect.orElseSucceed(() => ""));
+  const decoded = yield* Schema.decodeEffect(Schema.fromJsonString(Schema.Json))(text).pipe(
+    Effect.orElseSucceed(() => undefined),
+  );
+  const fields = isJsonObject(decoded) ? decoded : {};
+  const headers = new Headers(response.headers);
+  headers.delete("content-length");
+  return Response.json(makeApiErrorBody(response.status, fields), {
+    status: response.status,
+    headers,
+  });
+});
+
 export const fromWebResponse = Effect.fn("fromAuthWebResponse")(function* (
   response: Response,
   sessionRequest?: {
@@ -210,56 +234,68 @@ export const AuthRoutesLive = HttpRouter.use(
     const config = yield* HttpConfig;
     const sql = yield* SqlClient.SqlClient;
     const limiter = yield* RateLimiter;
-    const dispatch = makeAuthDispatch(auth, config, sql, limiter);
-    const routeIndex = authRoutes(auth, enabledMobileProviders(config));
-
-    const handleAuth = Effect.gen(function* () {
-      const request = yield* HttpServerRequest.HttpServerRequest;
-      if (Number(request.headers["content-length"]) > JSON_BODY_MAX_BYTES) return oversized;
-
-      const url = new URL(leadingSlashes(request.url), config.appOrigin);
-      const ip = clientIp(request, config);
-      const webReq = yield* toWebRequest(request, url.toString(), ip).pipe(Effect.result);
-      if (webReq._tag === "Failure") {
-        const reason = webReq.failure.reason;
-        return reason._tag === "RequestParseError" &&
-          reason.reason !== undefined &&
-          reason.reason in bodyTooLarge
-          ? oversized
-          : HttpServerResponse.empty({ status: 400 });
-      }
-      const webRes = yield* dispatch(webReq.success, url.pathname, ip);
-      const withAllow = yield* withMethodFallback(routeIndex, webRes, request.method, url.pathname);
-      const response = yield* discardReplacedAuthBody(withAllow, url.pathname);
-      const httpResponse = yield* fromWebResponse(
-        response,
-        request.method === "GET" && url.pathname === "/api/auth/get-session"
-          ? {
-              hasCookie: feedbackSessionCookie(request) !== undefined,
-              feedback: config.feedback,
-              sql,
-            }
-          : undefined,
-      );
-      return shouldPreserveOAuth(response, url.pathname)
-        ? preserveOAuthError(httpResponse)
-        : httpResponse;
-    });
-
-    const handleWellKnown = Effect.gen(function* () {
-      const webReq = new Request(
-        `${config.appOrigin}/api/auth/.well-known/oauth-authorization-server`,
-        { method: "GET" },
-      );
-      const webRes = yield* withDrizzleSqlContext(() => auth.handler(webReq)).pipe(Effect.orDie);
-      return yield* fromWebResponse(webRes);
-    });
+    const handleAuth = makeAuthHandler(auth, config, sql, limiter);
+    const handleWellKnown = makeWellKnownHandler(auth, config);
 
     yield* router.add("*", "/api/auth/*", handleAuth);
     yield* router.add("GET", "/.well-known/oauth-authorization-server", handleWellKnown);
     yield* router.add("GET", "/.well-known/oauth-authorization-server/api/auth", handleWellKnown);
   }),
 );
+
+function makeAuthHandler(
+  auth: AuthServer["Service"],
+  config: HttpConfig["Service"],
+  sql: SqlClient.SqlClient,
+  limiter: RateLimiter["Service"],
+) {
+  const dispatch = makeAuthDispatch(auth, config, sql, limiter);
+  const routeIndex = authRoutes(auth, enabledMobileProviders(config));
+
+  return Effect.gen(function* () {
+    const request = yield* HttpServerRequest.HttpServerRequest;
+    if (Number(request.headers["content-length"]) > JSON_BODY_MAX_BYTES) return oversized;
+
+    const url = new URL(leadingSlashes(request.url), config.appOrigin);
+    const ip = clientIp(request, config);
+    const webReq = yield* toWebRequest(request, url.toString(), ip).pipe(Effect.result);
+    if (webReq._tag === "Failure") {
+      const reason = webReq.failure.reason;
+      return reason._tag === "RequestParseError" &&
+        reason.reason !== undefined &&
+        reason.reason in bodyTooLarge
+        ? oversized
+        : HttpServerResponse.empty({ status: 400 });
+    }
+    const webRes = yield* dispatch(webReq.success, url.pathname, ip);
+    const withAllow = yield* withMethodFallback(routeIndex, webRes, request.method, url.pathname);
+    const response = yield* discardReplacedAuthBody(withAllow, url.pathname);
+    const preserveOAuth = shouldPreserveOAuth(response, url.pathname);
+    const adapted = preserveOAuth ? response : yield* adaptBetterAuthError(response);
+    const httpResponse = yield* fromWebResponse(
+      adapted,
+      request.method === "GET" && url.pathname === "/api/auth/get-session"
+        ? {
+            hasCookie: feedbackSessionCookie(request) !== undefined,
+            feedback: config.feedback,
+            sql,
+          }
+        : undefined,
+    );
+    return preserveOAuth ? preserveOAuthError(httpResponse) : httpResponse;
+  });
+}
+
+function makeWellKnownHandler(auth: AuthServer["Service"], config: HttpConfig["Service"]) {
+  return Effect.gen(function* () {
+    const webReq = new Request(
+      `${config.appOrigin}/api/auth/.well-known/oauth-authorization-server`,
+      { method: "GET" },
+    );
+    const webRes = yield* withDrizzleSqlContext(() => auth.handler(webReq)).pipe(Effect.orDie);
+    return yield* fromWebResponse(webRes);
+  });
+}
 
 function enabledMobileProviders(config: HttpConfig["Service"]): ReadonlySet<OAuthProviderId> {
   const providers = new Set<OAuthProviderId>();

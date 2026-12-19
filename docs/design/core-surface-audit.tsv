@@ -1,5 +1,6 @@
 operation	http_routes	http_gap	mcp	web	mobile
 Workspaces.create	myWorkspaces.create		myWorkspaces.create=session: This operation uses an account session. MCP grants are bound to an existing workspace.	routes myWorkspaces.create	routes myWorkspaces.create
+Workspaces.provision	myWorkspaces.provision		myWorkspaces.provision=session: This operation uses an account session. MCP grants are bound to an existing workspace.	gap: Adopt atomic onboarding provisioning in WS-09B2.	gap: Adopt atomic onboarding provisioning in WS-10B.
 Workspaces.listMine	myWorkspaces.listMine		myWorkspaces.listMine=session: This operation uses an account session. MCP grants are bound to an existing workspace.	routes myWorkspaces.listMine	routes myWorkspaces.listMine
 Workspaces.acceptInvitation	invitations.accept		invitations.accept=channel: The invitation token belongs to a prospective member outside the grant's workspace context.	routes invitations.accept	routes invitations.accept
 Workspaces.lookupCompany	registry.lookupCompany		registry.lookupCompany=legacy lookup_ares	routes registry.lookupCompany	routes registry.lookupCompany
@@ -63,6 +64,7 @@ Templates.archive	templates.archive		templates.archive=tool templates_archive (c
 Templates.schedule	templates.setSchedule, templates.removeSchedule		templates.setSchedule=tool templates_set_schedule (confirm); templates.removeSchedule=tool templates_remove_schedule (confirm)	routes templates.setSchedule, templates.removeSchedule	routes templates.setSchedule, templates.removeSchedule
 Templates.resume	templates.resume		templates.resume=tool templates_resume (confirm)	routes templates.resume	routes templates.resume
 Templates.use	templates.use		templates.use=legacy create_from_template	routes templates.use	routes templates.use
+Templates.previewUse	templates.previewUse		templates.previewUse=tool templates_preview_use (read)	gap: Adopt template draft-seed preview in WS-09B2.	gap: Adopt template draft-seed preview in WS-10B.
 Templates.get	templates.get		templates.get=tool templates_get (read)	routes templates.get	routes templates.get
 Templates.list	templates.list		templates.list=legacy list_invoice_templates	routes templates.list	routes templates.list
 Templates.runs	templates.runs		templates.runs=tool templates_runs (read)	routes templates.runs	routes templates.runs
@@ -87,8 +89,8 @@ PublicShareLinks.open	publicShare.open		publicShare.open=channel: The share toke
 PublicShareLinks.pdf	publicShare.pdf		publicShare.pdf=channel: The share token grants access to a public document without a workspace credential.	routes publicShare.pdf	excluded: Public share links open in the browser as a token-bearing visitor.
 PublicShareLinks.logo	publicShare.logo		publicShare.logo=channel: The share token grants access to a public document without a workspace credential.	routes publicShare.logo	excluded: Public share links open in the browser as a token-bearing visitor.
 Reports.run	reports.run		reports.run=legacy get_report	routes reports.run	routes reports.run
-Reports.taxExportPreview	reports.taxExportPreview, reports.legacyTaxExportPreview		reports.taxExportPreview=tool reports_tax_export_preview (read); reports.legacyTaxExportPreview=channel: Deprecated GET alias of taxExportPreview for HTTP clients.	routes reports.taxExportPreview	gap: EPO tax exports ship on web first; add a mobile screen.
-Reports.taxExportFile	reports.taxExport, reports.legacyTaxExport		reports.taxExport=tool reports_tax_export (read); reports.legacyTaxExport=channel: Deprecated GET alias of taxExport for HTTP clients.	routes reports.taxExport	gap: EPO tax exports ship on web first; add a mobile screen.
+Reports.taxExportPreview	reports.taxExportPreview		reports.taxExportPreview=tool reports_tax_export_preview (read)	routes reports.taxExportPreview	gap: EPO tax exports ship on web first; add a mobile screen.
+Reports.taxExportFile	reports.taxExport		reports.taxExport=tool reports_tax_export (read)	routes reports.taxExport	gap: EPO tax exports ship on web first; add a mobile screen.
 Reports.export	reports.export		reports.export=tool reports_export (read)	routes reports.export	routes reports.export
 Reports.dashboard	reports.dashboard		reports.dashboard=tool reports_dashboard (read)	routes reports.dashboard	routes reports.dashboard
 Reports.fxRate	reports.fxRate		reports.fxRate=legacy get_fx_rate	routes reports.fxRate	routes reports.fxRate

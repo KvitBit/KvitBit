@@ -300,28 +300,51 @@ const pageExpenses = (
   expenses: SqlTable<ExpenseRow>,
 ): ExpensesRepo["Service"]["page"] =>
   Effect.fn("ExpensesRepo.page")(function* (ws, request) {
-    const conditions = [sql`removed_at is null`];
-    if (request.status !== undefined) conditions.push(sql`status = ${request.status}`);
-    if (request.beforeId !== undefined) {
-      conditions.push(sql`id < ${request.beforeId}::uuid`);
-    }
     const rows = yield* expenses.select(
       ws,
-      sql.and(conditions),
+      expensePageWhere(sql, request),
       sql`order by id desc limit ${request.limit}`,
     );
     if (rows.length === 0) return [];
-    const countRows = yield* unavailable(
-      sql<{ expense_id: string; n: string }>`
-              select expense_id, count(*)::text as n
-              from attachments
-              where workspace_id = ${ws} and expense_id in ${sql.in(Arr.map(rows, (r) => r.id))}
-              group by expense_id
-            `,
-    );
-    const counts = new Map(Arr.map(countRows, (c) => [c.expense_id, Number(c.n)] as const));
+    const counts = yield* attachmentCounts(sql, ws, rows);
     return Arr.map(rows, (row) => ({ row, attachments: counts.get(row.id) ?? 0 }));
   });
+
+function expensePageWhere(
+  sql: SqlClient.SqlClient,
+  request: Parameters<ExpensesRepo["Service"]["page"]>[1],
+) {
+  const conditions = Arr.filter(
+    [
+      sql`removed_at is null`,
+      request.status !== undefined ? sql`status = ${request.status}` : undefined,
+      request.supplierContactId !== undefined
+        ? sql`contact_id = ${request.supplierContactId}::uuid`
+        : undefined,
+      request.beforeId !== undefined ? sql`id < ${request.beforeId}::uuid` : undefined,
+    ],
+    Predicate.isNotUndefined,
+  );
+  return sql.and(conditions);
+}
+
+function attachmentCounts(
+  sql: SqlClient.SqlClient,
+  ws: WorkspaceId,
+  rows: ReadonlyArray<ExpenseRow>,
+) {
+  return sql<{ expense_id: string; n: string }>`
+    select expense_id, count(*)::text as n
+    from attachments
+    where workspace_id = ${ws} and expense_id in ${sql.in(Arr.map(rows, (r) => r.id))}
+    group by expense_id
+  `.pipe(
+    unavailable,
+    Effect.map(
+      (countRows) => new Map(Arr.map(countRows, (c) => [c.expense_id, Number(c.n)] as const)),
+    ),
+  );
+}
 
 const completeInExpenses = (
   sql: SqlClient.SqlClient,

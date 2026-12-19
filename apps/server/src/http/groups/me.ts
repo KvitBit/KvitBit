@@ -17,7 +17,7 @@ import {
   UserPreferencesRepo,
   UserPreferencesRepoSql,
 } from "../../persistence/repos/userPreferences";
-import { withRevision } from "../conventions";
+import { withRevision, withRevisionTag } from "../conventions";
 
 type PreferencesUpdate = HttpApiEndpoint.Request<
   typeof Api.groups.me.endpoints.updatePreferences
@@ -71,13 +71,16 @@ export const MeGroupLive = HttpApiBuilder.group(
         Effect.fnUntraced(function* () {
           const principal = yield* CurrentPrincipal;
           const stored = yield* repo.get(principal.userId);
-          return yield* withResolvedTheme(stored);
+          return yield* Effect.flatMap(withResolvedTheme(stored), withRevisionTag);
         }),
       )
       .handle("updatePreferences", ({ headers, payload }) =>
         withRevision(headers["if-match"], (expectedRevision) =>
           changePreferences(repo, payload, expectedRevision),
-        ).pipe(Effect.catchTag("Conflict", (e) => Effect.die(e))),
+        ).pipe(
+          Effect.flatMap(withRevisionTag),
+          Effect.catchTag("Conflict", (e) => Effect.die(e)),
+        ),
       );
   }),
 ).pipe(Layer.provide(UserPreferencesRepoSql));

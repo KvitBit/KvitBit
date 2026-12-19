@@ -121,6 +121,8 @@ export interface ContactSearch {
   /** Case- and diacritics-insensitive substring of name, IČO, DIČ or a billing email. */
   readonly text?: string | undefined;
   readonly role?: ContactRole | undefined;
+  /** Exact normalized IČO match. */
+  readonly ico?: string | undefined;
   /** Keyset: the `(name, id)` of the last row of the previous page. */
   readonly after?: readonly [name: string, id: string] | undefined;
   readonly limit: number;
@@ -213,6 +215,7 @@ const matchesText = (row: ContactRow, folded: string): boolean =>
 
 const matchesSearch = (row: ContactRow, query: ContactSearch, folded: string): boolean =>
   (query.role === undefined || row.roles.includes(query.role)) &&
+  (query.ico === undefined || row.ico === query.ico) &&
   (folded === "" || matchesText(row, folded));
 
 const compareByNameThenId = (a: ContactRow, b: ContactRow): number => {

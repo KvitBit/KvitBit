@@ -7,7 +7,6 @@ import * as Str from "effect/String";
 import { OAUTH_SCOPES_SUPPORTED, type OAuthScopeToken } from "./access";
 import { DeprecationHeaders } from "./deprecation";
 import { REGISTRATION_CHECK, REGISTRATION_PATH, SANDBOX_CHECK } from "./docs/pages/developers";
-import { describeApiErrors } from "./error-envelope";
 import {
   MeGroup,
   MyWorkspacesGroup,
@@ -192,7 +191,7 @@ export class Api extends HttpApi.make("kvitbit")
   ])
   .annotate(OpenApi.Version, "1.0.0")
   .annotate(OpenApi.Transform, (spec) => {
-    const document = addWebhooksToOpenApi(describeApiErrors(spec));
+    const document = addWebhooksToOpenApi(spec);
     const components = document["components"];
     return {
       ...document,

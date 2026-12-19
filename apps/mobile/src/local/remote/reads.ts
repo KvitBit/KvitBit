@@ -97,35 +97,35 @@ type Lister = {
 export const LISTS: Lister = {
   contacts: (api, workspaceId, query) =>
     api.contacts
-      .search({ params: { workspaceId }, query })
+      .search({ params: { workspaceId }, headers: {}, query })
       .pipe(
         Effect.mapError(callFailure),
         Effect.flatMap(encodeBody(COLLECTION_SCHEMAS.contacts.list)),
       ),
   priceListItems: (api, workspaceId, query) =>
     api.priceList
-      .list({ params: { workspaceId }, query })
+      .list({ params: { workspaceId }, headers: {}, query })
       .pipe(
         Effect.mapError(callFailure),
         Effect.flatMap(encodeBody(COLLECTION_SCHEMAS.priceListItems.list)),
       ),
   expenses: (api, workspaceId, query) =>
     api.expenses
-      .list({ params: { workspaceId }, query })
+      .list({ params: { workspaceId }, headers: {}, query })
       .pipe(
         Effect.mapError(callFailure),
         Effect.flatMap(encodeBody(COLLECTION_SCHEMAS.expenses.list)),
       ),
   documents: (api, workspaceId, query) =>
     api.documents
-      .list({ params: { workspaceId }, query })
+      .list({ params: { workspaceId }, headers: {}, query })
       .pipe(
         Effect.mapError(callFailure),
         Effect.flatMap(encodeBody(COLLECTION_SCHEMAS.documents.list)),
       ),
   bankMovements: (api, workspaceId, query) =>
     api.bankMovements
-      .list({ params: { workspaceId }, query })
+      .list({ params: { workspaceId }, headers: {}, query })
       .pipe(
         Effect.mapError(callFailure),
         Effect.flatMap(encodeBody(COLLECTION_SCHEMAS.bankMovements.list)),

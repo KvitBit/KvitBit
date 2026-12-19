@@ -138,7 +138,11 @@ export const olderDetails = Effect.fn("Test.olderDetails")(function* (
               : collection === "expenses"
                 ? Arr.makeBy(9, (n) => `e-${index}-${n}`)
                 : [];
-          const items = Arr.map(ids, (id) => ({ id, status: "complete" }));
+          const items = Arr.map(ids, (id) =>
+            collection === "expenses"
+              ? { id, status: "complete", supplierContactId: null }
+              : { id, status: "complete" },
+          );
           const nextCursor = index < 10 && collection === "expenses" ? `p${index + 1}` : null;
           return Effect.succeed({
             _tag: "Fresh" as const,

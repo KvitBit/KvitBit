@@ -66,7 +66,7 @@ const list = Command.make(
       limit: flags.limit,
     };
     const query = yield* decodeFlags(ListQuery)(Rec.getSomes(filters));
-    const page = yield* client.documents.list({ params: { workspaceId }, query });
+    const page = yield* client.documents.list({ params: { workspaceId }, headers: {}, query });
     yield* print.value(Page(DocumentSummary))(page);
   }),
 ).pipe(Command.withDescription(spec.list.description));

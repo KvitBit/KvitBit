@@ -54,6 +54,7 @@ export class Contacts extends Context.Service<
       caller: Caller,
       q: {
         readonly text?: string;
+        readonly ico?: string;
         readonly role?: ContactRole;
         readonly cursor?: string;
         readonly limit?: number; // 1 to 100, default 50

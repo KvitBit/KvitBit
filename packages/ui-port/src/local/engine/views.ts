@@ -1,5 +1,6 @@
 import { PageQueryFields, ReportGroupBy } from "@kvitbit/api-contract";
 import {
+  ContactId,
   DocumentId,
   ExpenseId,
   IsoDate,
@@ -47,6 +48,7 @@ const requestKey = Schema.decodeUnknownOption(
         from: Schema.optional(IsoDate),
         to: Schema.optional(IsoDate),
         groupBy: Schema.optional(ReportGroupBy),
+        contactId: Schema.optional(ContactId),
       }),
     ),
   }),

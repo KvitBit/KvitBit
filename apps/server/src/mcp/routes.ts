@@ -18,10 +18,10 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as Layer from "effect/Layer";
 import type * as SqlClient from "effect/sql/SqlClient";
+import { CoreOperationsLive } from "../operations";
 import { protectedResourceMetadata } from "./caller";
 import { McpConfig } from "./config";
 import { McpConfirmationsLive } from "./confirmation";
-import { HttpToolRouter, responseError } from "./httpDispatch";
 import { handlePdfDownload } from "./pdfDownload";
 import { handleTransfer } from "./transfer";
 import { handleMcpPost, type McpTransportServices } from "./transport";
@@ -41,9 +41,7 @@ const methodNotAllowed = HttpServerResponse.jsonUnsafe(
 export const McpRoutesLive = HttpRouter.use(
   Effect.fn("registerMcpRoutes")(function* (router: HttpRouter.HttpRouter) {
     const config = yield* McpConfig;
-    const services = yield* Effect.context<
-      Exclude<McpTransportServices, HttpToolRouter> | SqlClient.SqlClient
-    >();
+    const services = yield* Effect.context<McpTransportServices | SqlClient.SqlClient>();
     const metadata = protectedResourceMetadata(config.appOrigin);
     const metadataResponse = Effect.succeed(
       HttpServerResponse.jsonUnsafe(metadata, {
@@ -60,17 +58,11 @@ export const McpRoutesLive = HttpRouter.use(
     );
     yield* router.add("GET", MCP_PATH, Effect.succeed(methodNotAllowed));
     yield* router.add("DELETE", MCP_PATH, Effect.succeed(methodNotAllowed));
-    // The router erases individual endpoint error types. Normalize them at this boundary.
-    // @effect-diagnostics-next-line anyUnknownInErrorContext:off
-    const apiDispatch = router.asHttpEffect().pipe(Effect.mapError(responseError));
     yield* router.add(
       "POST",
       MCP_PATH,
       Effect.flatMap(HttpServerRequest.HttpServerRequest, (request) =>
-        handleMcpPost(request, config).pipe(
-          Effect.provideService(HttpToolRouter, apiDispatch),
-          Effect.provideContext(services),
-        ),
+        handleMcpPost(request, config).pipe(Effect.provideContext(services)),
       ),
     );
     yield* router.add(
@@ -82,13 +74,10 @@ export const McpRoutesLive = HttpRouter.use(
       }),
     );
     const transfer = Effect.flatMap(HttpServerRequest.HttpServerRequest, (request) =>
-      handleTransfer(config, request).pipe(
-        Effect.provideService(HttpToolRouter, apiDispatch),
-        Effect.provideContext(services),
-      ),
+      handleTransfer(config, request).pipe(Effect.provideContext(services)),
     );
     for (const method of ["GET", "POST", "PUT"] as const) {
       yield* router.add(method, MCP_TRANSFER_PATH, transfer);
     }
   }),
-).pipe(Layer.provide(McpConfirmationsLive));
+).pipe(Layer.provide(Layer.merge(McpConfirmationsLive, CoreOperationsLive)));

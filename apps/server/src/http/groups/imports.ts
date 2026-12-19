@@ -15,6 +15,7 @@ import { Api, RequestCaller } from "@kvitbit/api-contract";
 import { can, roleCan } from "@kvitbit/core";
 import {
   type Action,
+  type Caller,
   Contacts,
   Documents,
   Expenses,
@@ -27,8 +28,10 @@ import * as Effect from "effect/Effect";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as Option from "effect/Option";
 
-const requireInspectCaller = Effect.fn("requireInspectCaller")(function* (bundle: ImportBundle) {
-  const caller = yield* RequestCaller;
+const requireInspectCaller = Effect.fn("requireInspectCaller")(function* (
+  caller: Caller,
+  bundle: ImportBundle,
+) {
   if (caller._tag !== "Member" || !roleCan(caller.role, "import.run")) {
     return yield* Forbidden.make({ action: "import.run" });
   }
@@ -45,10 +48,10 @@ const requireInspectCaller = Effect.fn("requireInspectCaller")(function* (bundle
  * Execution re-parses and re-derives, so a grant narrowed after inspection fails whole.
  */
 const requireExecuteCaller = Effect.fn("requireExecuteCaller")(function* (
+  caller: Caller,
   bundle: ImportBundle,
   include: ImportInclude | undefined,
 ) {
-  const caller = yield* RequestCaller;
   if (caller._tag !== "Member" || !can(caller, "import.run")) {
     return yield* Forbidden.make({ action: "import.run" });
   }
@@ -58,8 +61,9 @@ const requireExecuteCaller = Effect.fn("requireExecuteCaller")(function* (
   return caller;
 });
 
-const runInspect = Effect.fn("imports.runInspect")(function* (
+export const runImportInspect = Effect.fn("imports.runInspect")(function* (
   contacts: Contacts["Service"],
+  caller: Caller,
   payload: {
     readonly provider: ImportProviderId;
     readonly files: ReadonlyArray<ImportFileInput>;
@@ -69,9 +73,9 @@ const runInspect = Effect.fn("imports.runInspect")(function* (
     provider: payload.provider,
     files: payload.files,
   });
-  const caller = yield* requireInspectCaller(inspected.bundle);
+  const member = yield* requireInspectCaller(caller, inspected.bundle);
   const preview = yield* previewImportBundle({
-    caller,
+    caller: member,
     bundle: inspected.bundle,
   }).pipe(
     Effect.provideService(Contacts, contacts),
@@ -84,13 +88,14 @@ const runInspect = Effect.fn("imports.runInspect")(function* (
   };
 });
 
-const runExecute = Effect.fn("imports.runExecute")(function* (
+export const runImportExecute = Effect.fn("imports.runExecute")(function* (
   services: {
     readonly contacts: Contacts["Service"];
     readonly documents: Documents["Service"];
     readonly payments: Payments["Service"];
     readonly expenses: Expenses["Service"];
   },
+  caller: Caller,
   payload: {
     readonly provider: ImportProviderId;
     readonly files: ReadonlyArray<ImportFileInput>;
@@ -101,11 +106,11 @@ const runExecute = Effect.fn("imports.runExecute")(function* (
     provider: payload.provider,
     files: payload.files,
   });
-  const caller = yield* requireExecuteCaller(inspected.bundle, payload.include);
+  const member = yield* requireExecuteCaller(caller, inspected.bundle, payload.include);
   const execInput =
     payload.include !== undefined
-      ? { caller, bundle: inspected.bundle, include: payload.include }
-      : { caller, bundle: inspected.bundle };
+      ? { caller: member, bundle: inspected.bundle, include: payload.include }
+      : { caller: member, bundle: inspected.bundle };
   const result = yield* executeImportBundle(execInput).pipe(
     Effect.provideService(Contacts, services.contacts),
     Effect.provideService(Documents, services.documents),
@@ -135,7 +140,13 @@ export const ImportsGroupLive = HttpApiBuilder.group(
     };
 
     return handlers
-      .handle("inspect", ({ payload }) => runInspect(services.contacts, payload))
-      .handle("execute", ({ payload }) => runExecute(services, payload));
+      .handle("inspect", ({ payload }) =>
+        Effect.flatMap(RequestCaller, (caller) =>
+          runImportInspect(services.contacts, caller, payload),
+        ),
+      )
+      .handle("execute", ({ payload }) =>
+        Effect.flatMap(RequestCaller, (caller) => runImportExecute(services, caller, payload)),
+      );
   }),
 );

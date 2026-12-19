@@ -4,21 +4,18 @@
  * credentials are write-only and appear in no response.
  */
 
-import {
-  AddressBookId,
-  Conflict,
-  ContactId,
-  ContactView,
-  Invalid,
-  NotFound,
-  Page,
-  Unavailable,
-} from "@kvitbit/domain/contract";
+import { AddressBookId, ContactId, ContactView, Page } from "@kvitbit/domain/contract";
 import * as HttpApiEndpoint from "effect/http-api/HttpApiEndpoint";
 import * as HttpApiGroup from "effect/http-api/HttpApiGroup";
 import * as OpenApi from "effect/http-api/OpenApi";
 import * as Schema from "effect/Schema";
 import { RevisionedEdgeErrors } from "../edge-errors";
+import {
+  ConflictHttpError,
+  InvalidHttpError,
+  NotFoundHttpError,
+  UnavailableHttpError,
+} from "../error-envelope";
 import {
   Created,
   IdempotencyHeaders,
@@ -119,14 +116,14 @@ export class AddressBooksGroup extends HttpApiGroup.make("addressBooks")
     HttpApiEndpoint.get("list", "/address-books", {
       params: WorkspaceParams,
       success: Schema.Array(AddressBookView),
-      error: [Unavailable.schema],
+      error: [UnavailableHttpError],
     }).annotate(OpenApi.Summary, "List address books"),
   )
   .add(
     HttpApiEndpoint.get("get", "/address-books/:bookId", {
       params: BookParams,
       success: AddressBookView,
-      error: [Unavailable.schema, NotFound.schema],
+      error: [UnavailableHttpError, NotFoundHttpError],
     })
       .annotate(OpenApi.Summary, "Get an address book")
       .annotate(Revisioned, true),
@@ -137,7 +134,7 @@ export class AddressBooksGroup extends HttpApiGroup.make("addressBooks")
       headers: IdempotencyHeaders,
       payload: AddressBookCreateInput,
       success: Created(AddressBookView),
-      error: [Invalid.schema, Conflict.schema, Unavailable.schema],
+      error: [InvalidHttpError, ConflictHttpError, UnavailableHttpError],
     })
       .annotate(OpenApi.Summary, "Connect an address book")
       .annotate(Revisioned, true),
@@ -149,11 +146,11 @@ export class AddressBooksGroup extends HttpApiGroup.make("addressBooks")
       payload: AddressBookInput,
       success: AddressBookView,
       error: [
-        Invalid.schema,
-        Conflict.schema,
-        Unavailable.schema,
+        InvalidHttpError,
+        ConflictHttpError,
+        UnavailableHttpError,
         ...RevisionedEdgeErrors,
-        NotFound.schema,
+        NotFoundHttpError,
       ],
     })
       .annotate(OpenApi.Summary, "Update an address book")
@@ -165,11 +162,11 @@ export class AddressBooksGroup extends HttpApiGroup.make("addressBooks")
       headers: IfMatchHeaders,
       success: NoContent,
       error: [
-        Invalid.schema,
-        Conflict.schema,
-        Unavailable.schema,
+        InvalidHttpError,
+        ConflictHttpError,
+        UnavailableHttpError,
         ...RevisionedEdgeErrors,
-        NotFound.schema,
+        NotFoundHttpError,
       ],
     }).annotate(OpenApi.Summary, "Remove an address book"),
   )
@@ -177,7 +174,7 @@ export class AddressBooksGroup extends HttpApiGroup.make("addressBooks")
     HttpApiEndpoint.get("getBackend", "/contacts-backend", {
       params: WorkspaceParams,
       success: ContactsBackendSetting,
-      error: [Unavailable.schema],
+      error: [UnavailableHttpError],
     }).annotate(OpenApi.Summary, "Get the contacts backend"),
   )
   // Owner only (`contact.setBackend`); the switch is one transaction with no data move.
@@ -186,7 +183,7 @@ export class AddressBooksGroup extends HttpApiGroup.make("addressBooks")
       params: WorkspaceParams,
       payload: ContactsBackendSetting,
       success: ContactsBackendSetting,
-      error: [Invalid.schema, Unavailable.schema, NotFound.schema],
+      error: [InvalidHttpError, UnavailableHttpError, NotFoundHttpError],
     }).annotate(OpenApi.Summary, "Switch the contacts backend"),
   )
   .add(
@@ -194,7 +191,7 @@ export class AddressBooksGroup extends HttpApiGroup.make("addressBooks")
       params: BookParams,
       query: { text: Schema.optional(Schema.String), ...PageQueryFields },
       success: Page(BrowseCard),
-      error: [Invalid.schema, Unavailable.schema, NotFound.schema],
+      error: [InvalidHttpError, UnavailableHttpError, NotFoundHttpError],
     }).annotate(OpenApi.Summary, "Browse an address book's cards"),
   )
   .add(
@@ -203,7 +200,7 @@ export class AddressBooksGroup extends HttpApiGroup.make("addressBooks")
       headers: IdempotencyHeaders,
       payload: AdoptInput,
       success: ContactView,
-      error: [Invalid.schema, Conflict.schema, Unavailable.schema, NotFound.schema],
+      error: [InvalidHttpError, ConflictHttpError, UnavailableHttpError, NotFoundHttpError],
     })
       .annotate(OpenApi.Summary, "Adopt a card as a contact")
       .annotate(Revisioned, true),
@@ -212,7 +209,7 @@ export class AddressBooksGroup extends HttpApiGroup.make("addressBooks")
     HttpApiEndpoint.post("refresh", "/contacts/:contactId/refresh", {
       params: { ...WorkspaceParams, contactId: ContactId },
       success: RefreshResult,
-      error: [Invalid.schema, Unavailable.schema, NotFound.schema],
+      error: [InvalidHttpError, UnavailableHttpError, NotFoundHttpError],
     }).annotate(OpenApi.Summary, "Re-read an adopted contact from its address book"),
   )
   .prefix("/workspaces/:workspaceId")
