@@ -859,15 +859,17 @@ describe("Settings sections wired to KvitbitApi", () => {
     try {
       await root.render(
         <TestProviders locale="en" overlay={overlay}>
-          <ApiProvider token={null} origin={origin}>
-            <WorkspaceProvider
-              workspace={makeWorkspace()}
-              workspaces={[makeWorkspace()]}
-              reload={() => undefined}
-            >
-              <IssuingEntitySection />
-            </WorkspaceProvider>
-          </ApiProvider>
+          <SignedInTestSession origin={origin} token={null}>
+            <ApiProvider token={null} origin={origin}>
+              <WorkspaceProvider
+                workspace={makeWorkspace()}
+                workspaces={[makeWorkspace()]}
+                reload={() => undefined}
+              >
+                <IssuingEntitySection />
+              </WorkspaceProvider>
+            </ApiProvider>
+          </SignedInTestSession>
         </TestProviders>,
       );
 
