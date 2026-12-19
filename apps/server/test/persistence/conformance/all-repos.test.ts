@@ -284,11 +284,11 @@ describe("PersistenceLive SQL conformance (all 12 CoreRepos over PGlite)", () =>
                 render_model = render_model - '__snapshot'
               where workspace_id = ${member.workspaceId} and id = ${delivery.deliveryId}`;
         // DeliveriesRepo.get is a pure read: legacy rows missing __snapshot decode with
-        // renderSnapshot: null without mutating the row (delivery send fails them explicitly).
+        // renderSnapshot: { _tag: "Legacy" } without mutating the row (delivery send fails them explicitly).
         const legacyDelivery = yield* deliveriesRepo.get(member.workspaceId, delivery.deliveryId);
         expect(legacyDelivery).toMatchObject({
           status: "sending",
-          renderSnapshot: null,
+          renderSnapshot: { _tag: "Legacy" },
         });
 
         const workspacesRepo = yield* WorkspacesRepo;

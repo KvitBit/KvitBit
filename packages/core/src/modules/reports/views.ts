@@ -4,10 +4,9 @@
  */
 import {
   AgingBucket,
+  AmountRowGroup,
   AmountTotals,
   CashflowView,
-  ContactId,
-  CurrencyCode,
   Money,
   ReportPeriod as Period,
   ProfitRow,
@@ -21,6 +20,7 @@ import * as Schema from "effect/Schema";
 
 export {
   AgingBucket,
+  AmountRowGroup,
   AmountTotals,
   CashflowView,
   Period,
@@ -31,18 +31,6 @@ export {
   VatSource,
   VatSummaryView,
 };
-
-/** Discriminated group key of an `AmountRow` in revenue or expenses reports. */
-export const AmountRowGroup = Schema.Union([
-  Schema.TaggedStruct("Month", { month: Schema.String }),
-  Schema.TaggedStruct("Contact", { id: ContactId, name: Schema.String }),
-  Schema.TaggedStruct("ContactName", { name: Schema.String }),
-  Schema.TaggedStruct("UnassignedContact", {}),
-  Schema.TaggedStruct("Currency", { currency: CurrencyCode }),
-  Schema.TaggedStruct("Category", { category: Schema.String }),
-  Schema.TaggedStruct("Uncategorized", {}),
-]);
-export type AmountRowGroup = typeof AmountRowGroup.Type;
 
 export const amountRowGroupKey = (group: AmountRowGroup): string => {
   switch (group._tag) {

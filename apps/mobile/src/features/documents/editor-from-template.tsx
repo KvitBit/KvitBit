@@ -1,15 +1,9 @@
-import {
-  type DocumentInput,
-  type TemplateId,
-  TemplateInput,
-  type WorkspaceSummary,
-} from "@kvitbit/domain/contract";
+import type { DocumentInput, TemplateId, WorkspaceSummary } from "@kvitbit/domain/contract";
 import { type ApiResult, err, isRetryable, ok, type UiError } from "@kvitbit/ui-port/api";
 import { canWriteWorkspace } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
 import { type ReactNode, useEffect, useState } from "react";
 import { useI18n } from "../../i18n/i18n-provider";
 import { type ApiRunner, useApi, useReloadSignal } from "../../runtime/api-runtime";
@@ -24,8 +18,6 @@ import {
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { requestErrorText } from "../shared/request-mutation";
 
-const decodeTemplatePrefill = Schema.decodeUnknownOption(Schema.toCodecJson(TemplateInput));
-
 const cachedTemplatePrefill = Effect.fn("TemplatePreview.cachedFallback")(function* (
   api: ApiRunner,
   workspaceId: WorkspaceSummary["id"],
@@ -35,8 +27,8 @@ const cachedTemplatePrefill = Effect.fn("TemplatePreview.cachedFallback")(functi
     api.store((store) => store.lookup({ kind: "templates", workspaceId })),
   ).pipe(Effect.orElseSucceed(() => err({ _tag: "Offline" } as const)));
   if (templates._tag === "Err") return Option.none();
-  const match = Arr.findFirst(templates.value, (row) => row["id"] === templateId);
-  return Option.flatMap(match, (row) => decodeTemplatePrefill(row["input"]));
+  const match = Arr.findFirst(templates.value, (row) => row.id === templateId);
+  return Option.map(match, (row) => row.input);
 });
 
 const previewTemplateDraft = Effect.fn("TemplatePreview.load")(function* (

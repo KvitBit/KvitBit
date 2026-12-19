@@ -1306,7 +1306,11 @@ test("expenses uses its own replayed revision even if blur beats the outbox repl
   const store: Partial<LocalStoreService> = {
     ...queuingStore({ writes, id: "edit" }),
     get: () =>
-      Schema.decodeUnknownEffect(ExpenseView)({ ...SAMPLE_VIEW, revision: 4 }).pipe(
+      Schema.decodeEffect(Schema.toCodecJson(ExpenseView))({
+        ...SAMPLE_VIEW,
+        variableSymbol: null,
+        revision: 4,
+      }).pipe(
         Effect.orDie,
         Effect.map((value) => ({ value, source: "cache" as const, pending: [] })),
       ),

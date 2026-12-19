@@ -85,6 +85,6 @@ test("the legacy tool names, schemas, and annotations match the published contra
   // ValueChange|RedactedChange (WS-04A), SystemJob.AddressBookHealth (ADR-0017), WS-04B1 expanded schemas,
   // WS-06B server filters, and WS-07A create IDs.
   expect(CryptoHasher.hash("sha256", Effect.runSync(encode(snapshot)), "hex")).toBe(
-    "ff700342a601132f6ea22bb555f72bb4fe66c188d6be29e88976b567f9cb5645",
+    "4db191ea391923156603badb5b6ba037e5b790ef389e130367a107fdb147b645",
   );
 });

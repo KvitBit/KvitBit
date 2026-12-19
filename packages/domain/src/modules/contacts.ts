@@ -148,6 +148,7 @@ const DecimalString = Schema.String.pipe(
  * a nullable one.
  */
 export const PriceListItemInput = Schema.Struct({
+  id: Schema.optional(PriceListItemId),
   name: Schema.optional(Name),
   description: Schema.optional(OptionalText),
   unit: Schema.optional(OptionalText),

@@ -55,10 +55,23 @@ export const ReceivableRow = Schema.Struct({
 });
 export type ReceivableRow = typeof ReceivableRow.Type;
 
+/** Discriminated group key of an `AmountRow` in revenue or expenses reports. */
+export const AmountRowGroup = Schema.Union([
+  Schema.TaggedStruct("Month", { month: Schema.String }),
+  Schema.TaggedStruct("Contact", { id: ContactId, name: Schema.String }),
+  Schema.TaggedStruct("ContactName", { name: Schema.String }),
+  Schema.TaggedStruct("UnassignedContact", {}),
+  Schema.TaggedStruct("Currency", { currency: CurrencyCode }),
+  Schema.TaggedStruct("Category", { category: Schema.String }),
+  Schema.TaggedStruct("Uncategorized", {}),
+]);
+export type AmountRowGroup = typeof AmountRowGroup.Type;
+
 /** One group of the revenue or expenses report. */
 export const AmountRow = Schema.Struct({
   /** month `YYYY-MM`, contact id (or `name:<name>`), currency code, or category ("" = none). */
   key: Schema.String,
+  group: Schema.optional(AmountRowGroup),
   label: Schema.NullOr(Schema.String),
   count: Schema.Int,
   net: Money,

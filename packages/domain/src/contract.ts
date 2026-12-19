@@ -244,6 +244,7 @@ export type { ReportQuery } from "./modules/reports";
 export {
   AgingBucket,
   AmountRow,
+  AmountRowGroup,
   AmountTotals,
   CashflowPoint,
   CashflowView,

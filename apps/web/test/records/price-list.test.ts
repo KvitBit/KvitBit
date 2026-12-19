@@ -478,7 +478,10 @@ test("price-list uses its own replayed revision even if blur beats the outbox re
   const store: Partial<LocalStoreService> = {
     ...queuingStore({ writes, id: "edit" }),
     list: () =>
-      Schema.decodeUnknownEffect(PriceListItemView)({ ...SAMPLE_ITEM, revision: 4 }).pipe(
+      Schema.decodeEffect(Schema.toCodecJson(PriceListItemView))({
+        ...SAMPLE_ITEM,
+        revision: 4,
+      }).pipe(
         Effect.orDie,
         Effect.map((item) => ({ value: [item], source: "cache" as const, pending: [] })),
       ),
