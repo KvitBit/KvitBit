@@ -2033,7 +2033,7 @@
         },
         {
           "path": "packages/core/src/modules/contacts/live.ts",
-          "sha256": "d4e7b7af338ed99768d08268c7bede81c41ba100c3ef955bc93ec32f242e0411"
+          "sha256": "7ad8e2c65637204d7c88d9e2337d9d9c73a4fd088803835d22071d9fead84269"
         },
         {
           "path": "formal/idempotency/RequestLogCas.tla",
@@ -2130,7 +2130,7 @@
         },
         {
           "path": "packages/core/src/modules/contacts/live.ts",
-          "sha256": "d4e7b7af338ed99768d08268c7bede81c41ba100c3ef955bc93ec32f242e0411"
+          "sha256": "7ad8e2c65637204d7c88d9e2337d9d9c73a4fd088803835d22071d9fead84269"
         },
         {
           "path": "formal/idempotency/requestLogCas.replay.test.ts",
@@ -2652,7 +2652,7 @@
         },
         {
           "path": "packages/ui-port/src/local/engine/delta.ts",
-          "sha256": "fc3620ec5989346a0578c153e1c29f40599e41835b75b7c9b42fa4aca9125ddc"
+          "sha256": "f3df40aaa7b3b4b9df39f21fc744b1ec82905c37ef40dc399f6aff1b0fe491ed"
         },
         {
           "path": "packages/ui-port/src/local/progress.ts",
@@ -2863,7 +2863,7 @@
         },
         {
           "path": "packages/ui-port/src/local/engine/delta.ts",
-          "sha256": "fc3620ec5989346a0578c153e1c29f40599e41835b75b7c9b42fa4aca9125ddc"
+          "sha256": "f3df40aaa7b3b4b9df39f21fc744b1ec82905c37ef40dc399f6aff1b0fe491ed"
         },
         {
           "path": "packages/ui-port/src/local/progress.ts",
@@ -3880,7 +3880,7 @@
         },
         {
           "path": "packages/domain/src/vocabulary.ts",
-          "sha256": "3eba50107cf07b3762fb7b10ef41468aaf418f1a702e079cb70801605c62fe11"
+          "sha256": "113517adece5e959b9f992d8ef82936be169a12b96398f6726bacceb4c9ef8cd"
         },
         {
           "path": "packages/core/test/policy/can.property.test.ts",
@@ -3900,7 +3900,7 @@
         },
         {
           "path": "docs/design/http-mcp-contracts.md",
-          "sha256": "daf2eaa8f66454187fa6f6f8c24054106f696bdd35e9f11f6769300ce9ba5d25"
+          "sha256": "0fd01dcf114029feb17f90d639869539f7c2c288f615bfe7d392ed75705376fc"
         }
       ],
       "guardedSymbols": [
@@ -3939,7 +3939,7 @@
         },
         {
           "path": "packages/domain/src/vocabulary.ts",
-          "sha256": "3eba50107cf07b3762fb7b10ef41468aaf418f1a702e079cb70801605c62fe11"
+          "sha256": "113517adece5e959b9f992d8ef82936be169a12b96398f6726bacceb4c9ef8cd"
         },
         {
           "path": "packages/domain/test/money.property.test.ts",
@@ -4096,7 +4096,7 @@
         },
         {
           "path": "packages/domain/src/vocabulary.ts",
-          "sha256": "3eba50107cf07b3762fb7b10ef41468aaf418f1a702e079cb70801605c62fe11"
+          "sha256": "113517adece5e959b9f992d8ef82936be169a12b96398f6726bacceb4c9ef8cd"
         },
         {
           "path": "packages/core/test/engines/vat-rounding.property.test.ts",
@@ -4764,7 +4764,7 @@
       "coveredFiles": [
         {
           "path": "apps/server/src/http/groups/cliAuth.ts",
-          "sha256": "c3cc08d58fb5c6b38398e42e24ea7fba06b813f41439048a38df65518e89f74b"
+          "sha256": "771bc43583fd8822335ee9de44ddd5f6028c30fbab88467a41bd0f7c5309690e"
         },
         {
           "path": "packages/adapters/src/sql/transaction.ts",
@@ -4871,7 +4871,7 @@
       "coveredFiles": [
         {
           "path": "apps/server/src/http/groups/cliAuth.ts",
-          "sha256": "c3cc08d58fb5c6b38398e42e24ea7fba06b813f41439048a38df65518e89f74b"
+          "sha256": "771bc43583fd8822335ee9de44ddd5f6028c30fbab88467a41bd0f7c5309690e"
         },
         {
           "path": "packages/adapters/src/sql/transaction.ts",
@@ -4883,7 +4883,7 @@
         },
         {
           "path": "packages/api-contract/src/groups/cliAuth.ts",
-          "sha256": "967d88c16b96f4f994403091f1e5c0892cccaa6f4b6251038fe027739d663613"
+          "sha256": "876d4bc728329fe2bfd67cb1105edbf9a534520e9288131594abcf352efbbb4f"
         },
         {
           "path": "apps/server/test/http/harness.ts",
