@@ -137,7 +137,7 @@ describe("Core Credentials module", () => {
     expect(res.remaining).toHaveLength(0);
   });
 
-  test("roleScopeCeiling enforces 17-scope cap for member and read-only cap for accountant on MCP grants", async () => {
+  test("roleScopeCeiling enforces 21-scope cap for member and read-only cap for accountant on MCP grants", async () => {
     const res = await runWorld(
       Effect.gen(function* () {
         const { member, accountant } = yield* setupWorkspace;
@@ -204,7 +204,7 @@ describe("Core Credentials module", () => {
       }),
     );
 
-    expect(res.memberAllowed.scopes).toHaveLength(17);
+    expect(res.memberAllowed.scopes).toHaveLength(21);
     expect(res.memberWorkspaceWrite.pipe(withoutStackTrace)).toEqual(
       Exit.fail(Forbidden.make({ action: "grant.create" })),
     );
@@ -217,7 +217,7 @@ describe("Core Credentials module", () => {
     expect(res.accountantWrite.pipe(withoutStackTrace)).toEqual(
       Exit.fail(Forbidden.make({ action: "grant.create" })),
     );
-    expect(res.accountantRead.scopes).toHaveLength(10);
+    expect(res.accountantRead.scopes).toHaveLength(12);
   });
 
   test("stale demoted admin cannot create API keys and member removal revokes credentials transactionally", async () => {

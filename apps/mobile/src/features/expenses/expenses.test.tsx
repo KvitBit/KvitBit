@@ -1496,7 +1496,7 @@ describe("expenses screens and API/transfer integration", () => {
     try {
       await root.render(
         <TestProviders>
-          <SessionProvider origin={localServer.url.origin}>
+          <SignedInTestSession origin={localServer.url.origin} token="tok">
             <ApiProvider token="tok" origin={localServer.url.origin}>
               <WorkspaceProvider
                 workspace={WORKSPACE}
@@ -1506,7 +1506,7 @@ describe("expenses screens and API/transfer integration", () => {
                 <ExpenseDetailScreen expenseId={EXP_1} initialMode="edit" />
               </WorkspaceProvider>
             </ApiProvider>
-          </SessionProvider>
+          </SignedInTestSession>
         </TestProviders>,
       );
 
