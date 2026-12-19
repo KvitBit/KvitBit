@@ -1,60 +1,70 @@
-import { expect, spyOn, test } from "bun:test";
-import { act } from "react";
-import { clientRoot } from "../testing/client-root";
-import { PdfPage } from "./pdf-page.web";
+import { describe, expect, test } from "bun:test";
+import { chromium, type Page } from "@playwright/test";
 
-const root = clientRoot();
-const show = (sample: string) =>
-  root.render(
-    <PdfPage
-      pdf={btoa(sample)}
-      accessibilityLabel="Invoice"
-      downloadLabel="Download PDF"
-      onRenderError={() => undefined}
-    />,
-  );
+const sample = async (page: Page, color: string) => {
+  await page.setContent(`<body style="background:${color}"></body>`);
+  return (await page.pdf({ format: "A4", printBackground: true })).toString("base64");
+};
 
-test("without a native Base64 decoder, keeps the displayed page until the new PDF loads", async () => {
-  const decoder = Object.getOwnPropertyDescriptor(Uint8Array, "fromBase64");
-  Reflect.deleteProperty(Uint8Array, "fromBase64");
-  const create = spyOn(URL, "createObjectURL")
-    .mockReturnValueOnce("blob:first")
-    .mockReturnValueOnce("blob:next");
-  try {
-    await show("first");
-    const page = root.container().querySelector("object");
-    if (page === null) throw new Error("Missing first page");
-    await act(() => {
-      page.dispatchEvent(new Event("load"));
+const show = (page: Page, pdf: string) =>
+  page.evaluate((data) => {
+    document.body.setAttribute("data-pdf", data);
+    globalThis.dispatchEvent(new Event("sample"));
+  }, pdf);
+
+const executablePath = chromium.executablePath();
+describe.skipIf(!(await Bun.file(executablePath).exists()))("Web PDF preview", () => {
+  test("PDF edits keep a painted page until the replacement is ready", async () => {
+    const bundle = await Bun.build({
+      entrypoints: [`${import.meta.dir}/../testing/pdf-preview.web.tsx`],
+      target: "browser",
+      define: { "process.env.NODE_ENV": '"production"' },
     });
-    await show("next");
-    expect(root.container().querySelector("object")).toBe(page);
-    expect(page.className).not.toContain("invisible");
-    expect(root.container().querySelectorAll("object")).toHaveLength(2);
-    const next = root.container().querySelector<HTMLObjectElement>('object[data^="blob:next"]');
-    await act(() => {
-      next?.dispatchEvent(new Event("load"));
-    });
-    expect(root.container().querySelector("object")).toBe(next);
-    const blob = create.mock.calls[1]?.[0];
-    expect(blob instanceof Blob ? await blob.text() : null).toBe("next");
-  } finally {
-    create.mockRestore();
-    if (decoder !== undefined) Object.defineProperty(Uint8Array, "fromBase64", decoder);
-  }
-});
-
-test("offers the latest sample for download if PDF initialization fails", async () => {
-  const create = spyOn(URL, "createObjectURL").mockImplementation(() => {
-    throw new Error("unavailable");
-  });
-  try {
-    await show("failed");
-    await show("latest");
-    const link = root.container().querySelector("a");
-    expect(link?.textContent).toBe("Download PDF");
-    expect(link?.getAttribute("href")).toBe(`data:application/pdf;base64,${btoa("latest")}`);
-  } finally {
-    create.mockRestore();
-  }
+    const script = bundle.outputs[0];
+    if (!bundle.success || script === undefined) throw new Error(String(bundle.logs));
+    const browser = await chromium.launch({ executablePath });
+    try {
+      const page = await browser.newPage();
+      const red = await sample(page, "#cc0000");
+      const green = await sample(page, "#00bb00");
+      await page.setContent("<body></body>");
+      await page.evaluate(() => {
+        Reflect.deleteProperty(Uint8Array, "fromBase64");
+      });
+      await page.addScriptTag({ type: "module", content: await script.text() });
+      await show(page, red);
+      await page.waitForSelector("canvas");
+      const frames = await page.evaluate((data) => {
+        const colors: string[] = [];
+        const read = () => {
+          const pixel = document
+            .querySelector("canvas")
+            ?.getContext("2d")
+            ?.getImageData(20, 20, 1, 1).data;
+          return pixel === undefined ? "blank" : `${pixel[0]},${pixel[1]},${pixel[2]}`;
+        };
+        colors.push(read());
+        document.body.setAttribute("data-pdf", data);
+        globalThis.dispatchEvent(new Event("sample"));
+        const { promise, resolve } = Promise.withResolvers<string[]>();
+        const check = () => {
+          const color = read();
+          colors.push(color);
+          if (color === "0,187,0" || colors.length > 180) resolve(colors);
+          else requestAnimationFrame(check);
+        };
+        requestAnimationFrame(check);
+        return promise;
+      }, green);
+      expect(new Set(frames)).toEqual(new Set(["204,0,0", "0,187,0"]));
+      expect(frames.at(-1)).toBe("0,187,0");
+      await show(page, btoa("invalid"));
+      const link = page.getByRole("link", { name: "Download PDF" });
+      await link.waitFor({ timeout: 3000 });
+      await show(page, btoa("latest"));
+      await page.waitForSelector(`a[href="data:application/pdf;base64,${btoa("latest")}"]`);
+    } finally {
+      await browser.close();
+    }
+  }, 30000);
 });

@@ -1,93 +1,48 @@
-import * as Arr from "effect/Array";
+import * as Effect from "effect/Effect";
 import * as Base64 from "effect/encoding/Base64";
-import * as Result from "effect/Result";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { runFeatureCallback } from "../features/shared/ui-effect";
 import type { PdfPageProps } from "./pdf-page";
+import { tryPlatformPromise } from "./platform-effect";
 
-export function PdfPage(props: PdfPageProps) {
-  const [unavailable, setUnavailable] = useState(false);
-  const fallback = useCallback(() => setUnavailable(true), []);
-  if (navigator.pdfViewerEnabled === false || unavailable === true) {
-    return (
-      <a
-        className="text-primary underline"
-        href={`data:application/pdf;base64,${props.pdf}`}
-        download="preview.pdf"
-      >
-        {props.downloadLabel}
-      </a>
-    );
-  }
-  return <EmbeddedPage {...props} onRenderError={fallback} />;
-}
+const rasterize = Effect.fn("Branding.rasterize")(function* (pdf: string) {
+  const bytes = yield* Effect.fromResult(Base64.decode(pdf));
+  const renderer = yield* tryPlatformPromise(() => import("./pdf-render.web"));
+  return yield* renderer.renderPage(bytes);
+});
 
-function EmbeddedPage({ pdf, accessibilityLabel, onRenderError }: PdfPageProps) {
-  const [visible, setVisible] = useState<string | null>(null);
-  const [pending, setPending] = useState<string | null>(null);
-  // Chromium can enforce object-src without firing an error on the PDF element.
-  useEffect(() => {
-    const blocked = (event: SecurityPolicyViolationEvent) => {
-      if (event.effectiveDirective === "object-src" && event.disposition === "enforce")
-        onRenderError();
-    };
-    document.addEventListener("securitypolicyviolation", blocked);
-    return () => document.removeEventListener("securitypolicyviolation", blocked);
-  }, [onRenderError]);
-  useEffect(() => {
-    const url = Result.flatMap(Base64.decode(pdf), (bytes) =>
-      Result.try(() => URL.createObjectURL(new Blob([bytes.slice()], { type: "application/pdf" }))),
-    );
-    if (Result.isFailure(url)) onRenderError();
-    else setPending(url.success);
-  }, [pdf, onRenderError]);
-  return (
-    <div className="relative aspect-[210/297]">
-      {Arr.map([visible, pending], (url) =>
-        url === null ? null : (
-          <Frame
-            key={url}
-            url={url}
-            title={accessibilityLabel}
-            hidden={url !== visible}
-            onReady={() => {
-              setVisible(url);
-              setPending(null);
-            }}
-            onError={onRenderError}
-          />
+export function PdfPage({ pdf, accessibilityLabel, downloadLabel }: PdfPageProps) {
+  const host = useRef<HTMLDivElement>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(
+    () =>
+      runFeatureCallback({
+        effect: rasterize(pdf).pipe(
+          Effect.tap((canvas) =>
+            Effect.sync(() => {
+              // A browser PDF viewer can fire load before it paints. Publish only a finished bitmap.
+              host.current?.replaceChildren(canvas);
+              setFailed(false);
+            }),
+          ),
+          Effect.catch(() => Effect.sync(() => setFailed(true))),
         ),
-      )}
-    </div>
+        onExit: () => undefined,
+      }),
+    [pdf],
   );
-}
-
-function Frame({
-  url,
-  title,
-  hidden,
-  onReady,
-  onError,
-}: {
-  url: string;
-  title: string;
-  hidden: boolean;
-  onReady: () => void;
-  onError: () => void;
-}) {
-  useEffect(() => () => URL.revokeObjectURL(url), [url]);
   return (
-    <object
-      type="application/pdf"
-      aria-label={title}
-      title={title}
-      data={`${url}#toolbar=0&view=Fit`}
-      onLoad={onReady}
-      ref={(node) => {
-        if (node === null) return;
-        node.addEventListener("error", onError);
-        return () => node.removeEventListener("error", onError);
-      }}
-      className={hidden ? "invisible absolute inset-0 size-full" : "absolute inset-0 size-full"}
-    />
+    <>
+      <div role="img" aria-label={accessibilityLabel} ref={host} />
+      {failed === true && (
+        <a
+          className="text-primary underline"
+          href={`data:application/pdf;base64,${pdf}`}
+          download="preview.pdf"
+        >
+          {downloadLabel}
+        </a>
+      )}
+    </>
   );
 }
