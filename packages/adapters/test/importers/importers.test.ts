@@ -645,16 +645,41 @@ describe("export-only provider importers", () => {
                 // Text search also matches names, pushing the exact registration onto page two.
                 for (let index = 0; index < 10; index += 1) {
                   yield* contacts.save(owner, { name: `A reference ${index} (27074358)` });
+                  yield* contacts.save(owner, { name: `Z reference ${index} (27074358)` });
                 }
                 const beforeDocs = yield* documents.list(owner, {});
                 const beforeExpenses = yield* expenses.list(owner, {});
-                const retry = yield* executeImportBundle({ caller: owner, bundle });
+                let edited = false;
+                const retry = yield* executeImportBundle({ caller: owner, bundle }).pipe(
+                  Effect.provideService(Contacts, {
+                    ...contacts,
+                    search: (...args) =>
+                      contacts.search(...args).pipe(
+                        Effect.tap((page) =>
+                          Effect.gen(function* () {
+                            // A concurrent edit invalidates the cursor after the exact match.
+                            if (page.items[0]?.id !== original.id || page.nextCursor === null)
+                              return;
+                            const anchor = page.items.at(-1);
+                            if (anchor === undefined) return;
+                            yield* contacts.save(owner, {
+                              id: anchor.id,
+                              expectedRevision: anchor.revision,
+                              note: "Edited during import",
+                            });
+                            edited = true;
+                          }),
+                        ),
+                      ),
+                  }),
+                );
                 return {
+                  edited,
                   original,
                   retry,
                   beforeDocs,
                   beforeExpenses,
-                  contacts: yield* contacts.search(owner, {}),
+                  contacts: yield* contacts.search(owner, { limit: 50 }),
                   docs: yield* documents.list(owner, {}),
                   expenses: yield* expenses.list(owner, {}),
                 };
@@ -665,6 +690,7 @@ describe("export-only provider importers", () => {
         ),
       );
       expect(result.retry.warnings).toEqual([]);
+      expect(result.edited).toBe(true);
       expect(result.retry.contactIdMap.get("b") === result.original.id).toBe(
         previous !== "neither",
       );

@@ -6,7 +6,6 @@ import type { DocumentInput, DocumentView, MemberCaller } from "@kvitbit/domain/
 import {
   type ContactId,
   Contacts,
-  type ContactView,
   Documents,
   type ExpenseId,
   Expenses,
@@ -46,31 +45,17 @@ const findContact = Effect.fn("findContact")(function* (
   contact: ImportedContact,
 ) {
   const ico = contact.ico ?? contact.previousRegistration?.ico;
-  if (ico === null || ico === undefined) return { match: null, candidates: [] };
+  if (ico === null || ico === undefined) return null;
   const contacts = yield* Contacts;
-  // Text search also matches names. Exact registrations may be on later pages.
-  const candidates: ContactView[] = [];
+  // Text search also matches names. Active IČO is unique within the workspace,
+  // so an exact hit settles the lookup even if more text matches follow.
   let page = yield* contacts.search(caller, { text: ico, limit: 10 });
   while (true) {
-    candidates.push(...EffectArray.filter(page.items, (item) => item.ico === ico));
-    if (page.nextCursor === null) break;
+    const found = EffectArray.findFirst(page.items, (item) => item.ico === ico);
+    if (Option.isSome(found)) return found.value;
+    if (page.nextCursor === null) return null;
     page = yield* contacts.search(caller, { text: ico, limit: 10, cursor: page.nextCursor });
   }
-  // Older imports stored some foreign registrations in IČO and shared the contact
-  // across source IDs. Never match a foreign registration by number alone.
-  const match = EffectArray.findFirst(
-    candidates,
-    (item) =>
-      contact.ico !== null ||
-      (item.address.country === contact.address.country &&
-        item.name === contact.name &&
-        item.note === contact.previousRegistration?.note &&
-        item.dic === contact.dic),
-  );
-  return {
-    match: Option.isSome(match) ? match.value.id : null,
-    candidates,
-  };
 });
 
 /** Computes a dry-run preview (including IČO duplicate matches) without writing any records. */
@@ -86,7 +71,7 @@ export const previewImportBundle = Effect.fn("previewImportBundle")(function* ({
     if (contact.ico === null) {
       continue;
     }
-    const { match: existing } = yield* findContact(caller, contact);
+    const existing = yield* findContact(caller, contact);
     if (existing !== null) {
       contactsMatchedByIco += 1;
     }
@@ -141,19 +126,26 @@ const importContact = Effect.fn("importContact")(function* (
   warnings: ImportWarning[],
   include: ImportInclude,
 ) {
-  const { match, candidates } = yield* findContact(caller, contact);
-  if (match !== null) return match;
-  if (contact.previousRegistration !== undefined) {
-    for (const candidate of candidates) {
-      const linked = yield* hasLinkedRequest(
-        caller,
-        bundle,
-        include,
-        contact.externalId,
-        candidate.id,
-      );
-      if (linked) return candidate.id;
-    }
+  const candidate = yield* findContact(caller, contact);
+  if (candidate !== null) {
+    if (contact.ico !== null) return candidate.id;
+    // A previous parser stored foreign registrations as IČO. Require matching
+    // identity fields or a historical request linking this alias to the contact.
+    if (
+      candidate.address.country === contact.address.country &&
+      candidate.name === contact.name &&
+      candidate.note === contact.previousRegistration?.note &&
+      candidate.dic === contact.dic
+    )
+      return candidate.id;
+    const linked = yield* hasLinkedRequest(
+      caller,
+      bundle,
+      include,
+      contact.externalId,
+      candidate.id,
+    );
+    if (linked) return candidate.id;
   }
   const contacts = yield* Contacts;
   const save = (fields: Pick<ImportedContact, "ico" | "note">) =>
