@@ -66,4 +66,81 @@ SET "pause_reason_json" = CASE
 END
 WHERE "paused_at" IS NOT NULL
 	AND "pause_reason_json" IS NULL
-	AND ("paused_reason" IS NOT NULL OR "paused_error" IS NOT NULL);
+	AND ("paused_reason" IS NOT NULL OR "paused_error" IS NOT NULL);--> statement-breakpoint
+-- ADR-0013 expand triggers: keep typed columns in sync with legacy writers during rolling deploy.
+CREATE OR REPLACE FUNCTION "public"."sync_schedules_pause_reason_json"() RETURNS trigger LANGUAGE plpgsql
+SET search_path = pg_catalog, public AS $$
+BEGIN
+	IF NEW."paused_at" IS NULL THEN
+		IF TG_OP = 'UPDATE' AND NEW."pause_reason_json" IS NOT NULL AND NEW."pause_reason_json" IS NOT DISTINCT FROM OLD."pause_reason_json" THEN
+			NEW."pause_reason_json" := NULL;
+		END IF;
+		RETURN NEW;
+	END IF;
+
+	IF (TG_OP = 'INSERT' AND NEW."pause_reason_json" IS NULL)
+		OR (
+			TG_OP = 'UPDATE'
+			AND NEW."pause_reason_json" IS NOT DISTINCT FROM OLD."pause_reason_json"
+			AND (
+				NEW."paused_at" IS DISTINCT FROM OLD."paused_at"
+				OR NEW."paused_reason" IS DISTINCT FROM OLD."paused_reason"
+				OR NEW."paused_error" IS DISTINCT FROM OLD."paused_error"
+			)
+		)
+	THEN
+		NEW."pause_reason_json" := CASE
+			WHEN NEW."paused_reason" IS NOT NULL THEN jsonb_build_object('_tag', 'Issue', 'code', NEW."paused_reason")
+			WHEN NEW."paused_error" = 'address_book_damaged' THEN jsonb_build_object('_tag', 'AddressBookDamaged')
+			WHEN NEW."paused_error" = 'address_book_card_missing' THEN jsonb_build_object('_tag', 'AddressBookCardMissing')
+			WHEN NEW."paused_error" LIKE 'NotFound:%' THEN jsonb_build_object('_tag', 'NotFound', 'entity', substring(NEW."paused_error" from 10))
+			WHEN NEW."paused_error" LIKE 'Forbidden:%' THEN jsonb_build_object('_tag', 'Forbidden', 'action', substring(NEW."paused_error" from 11))
+			WHEN NEW."paused_error" LIKE 'Conflict:%' THEN jsonb_build_object('_tag', 'Conflict', 'reason', substring(NEW."paused_error" from 10))
+			ELSE NULL
+		END;
+	END IF;
+	RETURN NEW;
+END
+$$;--> statement-breakpoint
+CREATE TRIGGER "schedules_sync_pause_reason_json"
+	BEFORE INSERT OR UPDATE ON "public"."schedules"
+	FOR EACH ROW
+	EXECUTE FUNCTION "public"."sync_schedules_pause_reason_json"();--> statement-breakpoint
+CREATE OR REPLACE FUNCTION "public"."sync_notification_deliveries_status"() RETURNS trigger LANGUAGE plpgsql
+SET search_path = pg_catalog, public AS $$
+BEGIN
+	IF NEW."delivery_status"::text = NEW."status"::text THEN
+		RETURN NEW;
+	END IF;
+	IF TG_OP = 'INSERT' THEN
+		IF NEW."delivery_status" = 'queued'::"public"."notification_delivery_status"
+			AND NEW."status" <> 'queued'::"public"."delivery_status"
+		THEN
+			NEW."delivery_status" := NEW."status"::text::"public"."notification_delivery_status";
+		ELSIF NEW."status" = 'queued'::"public"."delivery_status"
+			AND NEW."delivery_status" <> 'queued'::"public"."notification_delivery_status"
+		THEN
+			NEW."status" := NEW."delivery_status"::text::"public"."delivery_status";
+		ELSE
+			NEW."delivery_status" := NEW."status"::text::"public"."notification_delivery_status";
+		END IF;
+		RETURN NEW;
+	END IF;
+	IF NEW."status" IS DISTINCT FROM OLD."status"
+		AND NEW."delivery_status" IS NOT DISTINCT FROM OLD."delivery_status"
+	THEN
+		NEW."delivery_status" := NEW."status"::text::"public"."notification_delivery_status";
+	ELSIF NEW."delivery_status" IS DISTINCT FROM OLD."delivery_status"
+		AND NEW."status" IS NOT DISTINCT FROM OLD."status"
+	THEN
+		NEW."status" := NEW."delivery_status"::text::"public"."delivery_status";
+	ELSE
+		NEW."delivery_status" := NEW."status"::text::"public"."notification_delivery_status";
+	END IF;
+	RETURN NEW;
+END
+$$;--> statement-breakpoint
+CREATE TRIGGER "notification_deliveries_sync_status"
+	BEFORE INSERT OR UPDATE ON "public"."notification_deliveries"
+	FOR EACH ROW
+	EXECUTE FUNCTION "public"."sync_notification_deliveries_status"();
