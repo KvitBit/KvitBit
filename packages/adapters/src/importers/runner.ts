@@ -23,6 +23,7 @@ import type {
   ImportedContact,
   ImportedDocument,
   ImportedExpense,
+  ImportedExpenseVatLine,
   ImportInclude,
   ImportPreview,
   ImportWarning,
@@ -125,32 +126,41 @@ const importContact = Effect.fn("importContact")(function* (
     }
   }
   const contacts = yield* Contacts;
-  const saved = yield* contacts
-    .save(
+  const save = (fields: Pick<ImportedContact, "ico" | "note">) =>
+    contacts.save(
       caller,
       {
         name: contact.name,
         roles: [...contact.roles],
-        ico: contact.ico,
+        ico: fields.ico,
         dic: contact.dic,
         address: contact.address,
         billingEmails: [...contact.billingEmails],
         phone: contact.phone,
-        note: contact.note,
+        note: fields.note,
         defaults: contact.defaults,
       },
       { requestKey: makeRequestKey(bundle, "contact", contact.externalId) },
-    )
-    .pipe(
-      Effect.catchTag(
-        "Invalid",
-        skipInvalid(warnings, {
-          entity: "contact",
-          externalId: contact.externalId,
-          contactName: contact.name,
-        }),
-      ),
     );
+  const write = save(contact).pipe(
+    Effect.catchTag("Conflict", (error) =>
+      error.reason === "idempotency_mismatch" && contact.previousRegistration !== undefined
+        ? save(contact.previousRegistration).pipe(
+            Effect.catchTag("Invalid", () => Effect.fail(error)),
+          )
+        : Effect.fail(error),
+    ),
+  );
+  const saved = yield* write.pipe(
+    Effect.catchTag(
+      "Invalid",
+      skipInvalid(warnings, {
+        entity: "contact",
+        externalId: contact.externalId,
+        contactName: contact.name,
+      }),
+    ),
+  );
   if (saved === null) return null;
   return saved.id;
 });
@@ -312,6 +322,44 @@ const resolveSupplier = (exp: ImportedExpense, matches: ContactMatches) => {
   return exp.supplierManual === undefined ? undefined : { manual: exp.supplierManual };
 };
 
+// A summary can group several lines, but a change in the tax breakdown is not a replay.
+const vatTotals = (lines: readonly ImportedExpenseVatLine[]) => {
+  const totals = new Map<string, BigDecimal.BigDecimal>();
+  for (const line of lines) {
+    for (const field of ["base", "vat"] as const) {
+      const amount = BigDecimal.fromString(line[field]);
+      if (Option.isNone(amount)) return;
+      const key = `${line.treatment}.${field}`;
+      totals.set(key, BigDecimal.sum(totals.get(key) ?? BigDecimal.fromBigInt(0n), amount.value));
+    }
+  }
+  return totals;
+};
+
+const sameVat = (left: ImportedExpense["vatLines"], right: ImportedExpense["vatLines"]) => {
+  const before = vatTotals(left);
+  const after = vatTotals(right);
+  if (before === undefined || after === undefined || before.size !== after.size) return false;
+  for (const [key, value] of before) {
+    const current = after.get(key);
+    if (current === undefined || !BigDecimal.equals(value, current)) return false;
+  }
+  return true;
+};
+
+// Only retry a mismatched request with the previous parser's fields and the same key.
+// Core still requires the stored fingerprint to match before returning the original row.
+const previousExpense = (
+  exp: ImportedExpense,
+  fields: NonNullable<ImportedExpense["previousFields"]>,
+): ImportedExpense => ({
+  ...exp,
+  supplierManual:
+    exp.supplierManual === undefined ? undefined : { ...exp.supplierManual, ico: fields.ico },
+  note: fields.note,
+  vatLines: fields.vatLines,
+});
+
 const importExpense = Effect.fn("importExpense")(function* (
   caller: MemberCaller,
   bundle: ImportBundle,
@@ -333,12 +381,12 @@ const importExpense = Effect.fn("importExpense")(function* (
     return null;
   }
 
-  const recorded = yield* expenses
-    .record(
+  const record = (fields: ImportedExpense) =>
+    expenses.record(
       caller,
       {
         status: supplier !== undefined ? "complete" : "incomplete",
-        supplier,
+        supplier: resolveSupplier(fields, matches) ?? undefined,
         supplierDocumentNumber: exp.supplierDocumentNumber,
         issuedOn: exp.issuedOn,
         taxableSupplyOn: exp.taxableSupplyOn,
@@ -346,30 +394,41 @@ const importExpense = Effect.fn("importExpense")(function* (
         currency: exp.currency,
         total: BigDecimal.fromStringUnsafe(exp.total),
         vat:
-          exp.vatLines.length > 0
-            ? EffectArray.map(exp.vatLines, (line) => ({
+          fields.vatLines.length > 0
+            ? EffectArray.map(fields.vatLines, (line) => ({
                 treatment: line.treatment,
                 base: BigDecimal.fromStringUnsafe(line.base),
                 vat: BigDecimal.fromStringUnsafe(line.vat),
               }))
             : undefined,
         tags: [...exp.tags],
-        note: exp.note,
+        note: fields.note,
       },
       { requestKey: makeRequestKey(bundle, "expense", exp.externalId) },
-    )
-    .pipe(
-      Effect.catchTag(
-        "Invalid",
-        skipInvalid(warnings, {
-          entity: "expense",
-          externalId: exp.externalId,
-          documentNumber: exp.supplierDocumentNumber ?? undefined,
-          date: exp.issuedOn,
-          total: exp.total,
-        }),
-      ),
     );
+  const write = record(exp).pipe(
+    Effect.catchTag("Conflict", (error) =>
+      error.reason === "idempotency_mismatch" &&
+      exp.previousFields !== undefined &&
+      sameVat(exp.vatLines, exp.previousFields.vatLines)
+        ? record(previousExpense(exp, exp.previousFields)).pipe(
+            Effect.catchTag("Invalid", () => Effect.fail(error)),
+          )
+        : Effect.fail(error),
+    ),
+  );
+  const recorded = yield* write.pipe(
+    Effect.catchTag(
+      "Invalid",
+      skipInvalid(warnings, {
+        entity: "expense",
+        externalId: exp.externalId,
+        documentNumber: exp.supplierDocumentNumber ?? undefined,
+        date: exp.issuedOn,
+        total: exp.total,
+      }),
+    ),
+  );
   if (recorded === null) return null;
 
   return includePayments ? yield* recordExpensePayments(caller, bundle, exp, recorded.id) : 0;

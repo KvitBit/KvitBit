@@ -65,7 +65,13 @@ export interface ImportWarning {
   readonly message: string;
 }
 
+interface PreviousRegistration {
+  readonly ico: string | null;
+  readonly note: string | null;
+}
+
 export interface ImportedContact {
+  readonly previousRegistration?: PreviousRegistration | undefined;
   readonly externalId: string;
   readonly name: string;
   readonly roles: readonly [ContactRole, ...Array<ContactRole>];
@@ -134,6 +140,11 @@ export interface ImportedExpenseVatLine {
 }
 
 export interface ImportedExpense {
+  readonly previousFields?:
+    | (PreviousRegistration & {
+        readonly vatLines: ReadonlyArray<ImportedExpenseVatLine>;
+      })
+    | undefined;
   readonly externalId: string;
   readonly supplierExternalId?: string | undefined;
   readonly supplierManual?:

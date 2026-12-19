@@ -48,9 +48,15 @@ const registration = (block: string, prefix: "" | "supplier_") => {
   const country = parseCountry(findTag({ xml: block, tag: `${prefix}country` }));
   const number = findTag({ xml: block, tag: `${prefix}registration_no` });
   const note = findTag({ xml: block, tag: "private_note" });
-  if (country === "CZ" || number === null) return { country, ico: number, note };
+  if (country === "CZ" || number === null)
+    return { country, ico: number, note, previousRegistration: undefined };
   const label = `Registration number (${country}): ${number}`;
-  return { country, ico: null, note: note === null ? label : `${note}\n${label}` };
+  return {
+    country,
+    previousRegistration: { ico: number, note },
+    ico: null,
+    note: note === null ? label : `${note}\n${label}`,
+  };
 };
 
 const parseSubjectBlock = (block: string, index: number): ImportedContact | null => {
@@ -63,12 +69,13 @@ const parseSubjectBlock = (block: string, index: number): ImportedContact | null
   const dueDays = dueRaw !== null ? Number.parseInt(dueRaw, 10) : Number.NaN;
   const currency = findTag({ xml: block, tag: "currency" });
   const language = parseLocale(findTag({ xml: block, tag: "language" }));
-  const { country, ico, note } = registration(block, "");
+  const { country, ico, note, previousRegistration } = registration(block, "");
   const hasDue = Number.isFinite(dueDays) && dueDays > 0;
 
   return {
     externalId,
     name,
+    previousRegistration,
     roles: mapRoles(findTag({ xml: block, tag: "type" })),
     ico,
     dic: findTag({ xml: block, tag: "vat_no" }),
@@ -231,14 +238,14 @@ const parseInvoiceBlock = (
   };
 };
 
-const expenseVat = (block: string, externalId: string, warnings: ImportWarning[]) => {
+const expenseVat = (
+  lines: readonly string[],
+  summary: boolean,
+  externalId: string,
+  warnings: ImportWarning[],
+) => {
   const vatLines: Array<ImportedExpenseVatLine> = [];
-  // Fakturoid's summary includes quantities and rounding. Older exports use line totals.
-  const items = EffectArray.flatMap(findBlocks({ xml: block, tag: "vat_summary" }), (xml) =>
-    findBlocks({ xml, tag: "item" }),
-  );
-  const summary = items.length > 0;
-  for (const line of summary ? items : findBlocks({ xml: block, tag: "line" })) {
+  for (const line of lines) {
     const base = summary
       ? findTag({ xml: line, tag: "price" })
       : (findTag({ xml: line, tag: "total_price_without_vat" }) ??
@@ -262,6 +269,25 @@ const expenseVat = (block: string, externalId: string, warnings: ImportWarning[]
   return vatLines;
 };
 
+const expenseFields = (block: string, externalId: string, warnings: ImportWarning[]) => {
+  const { ico, note, previousRegistration } = registration(block, "supplier_");
+  const lines = findBlocks({ xml: block, tag: "line" });
+  // Fakturoid's summary includes quantities and rounding. Older exports use line totals.
+  const items = EffectArray.flatMap(findBlocks({ xml: block, tag: "vat_summary" }), (xml) =>
+    findBlocks({ xml, tag: "item" }),
+  );
+  const summary = items.length > 0;
+  const vatLines = expenseVat(summary ? items : lines, summary, externalId, warnings);
+  const previousFields =
+    summary || previousRegistration !== undefined
+      ? {
+          ...(previousRegistration ?? { ico, note }),
+          vatLines: expenseVat(lines, false, externalId, []),
+        }
+      : undefined;
+  return { ico, note, vatLines, previousFields };
+};
+
 const parseExpenseBlock = (
   block: string,
   index: number,
@@ -275,8 +301,7 @@ const parseExpenseBlock = (
   }
 
   const currency = parseCurrency(findTag({ xml: block, tag: "currency" }));
-  const vatLines = expenseVat(block, externalId, warnings);
-  const { ico, note } = registration(block, "supplier_");
+  const { ico, note, vatLines, previousFields } = expenseFields(block, externalId, warnings);
   const subjectId = findTag({ xml: block, tag: "subject_id" });
   const supplierName = findTag({ xml: block, tag: "supplier_name" });
   const tags = EffectArray.filter(
@@ -286,6 +311,7 @@ const parseExpenseBlock = (
 
   return {
     externalId,
+    previousFields,
     supplierExternalId: subjectId ?? undefined,
     supplierManual:
       supplierName !== null

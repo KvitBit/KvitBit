@@ -482,4 +482,68 @@ describe("export-only provider importers", () => {
       { treatment: "reduced", base: "50", vat: "6" },
     ]);
   });
+
+  test("replays previous Fakturoid writes and finishes pending rows without masking changed input", async () => {
+    const contacts = (country: string) => `<subjects><subject><id>177</id><name>Example</name>
+      <country>${country}</country><registration_no>27074358</registration_no></subject></subjects>`;
+    const line =
+      "<line><unit_price>100</unit_price><vat_rate>21</vat_rate><total_vat>21</total_vat></line>";
+    const summary =
+      "<vat_summary><item><price>200</price><vat>42</vat><vat_rate>21</vat_rate></item></vat_summary>";
+    const expense = (
+      id: string,
+      extra: string,
+    ) => `<expense><id>${id}</id><original_number>${id}</original_number>
+      <supplier_name>Example</supplier_name><issued_on>2025-01-02</issued_on><total>242</total>
+      <lines>${line}${line}</lines>${extra}</expense>`;
+    const inspect = (xml: string) =>
+      inspectImportFiles({
+        provider: "fakturoid",
+        files: [
+          { name: "contacts.xml", content: contacts("DE") },
+          { name: "expenses.xml", content: `<expenses>${xml}</expenses>` },
+        ],
+      }).bundle;
+    const previous = inspect(expense("801", ""));
+    const seed = {
+      ...previous,
+      contacts: EffectArray.map(previous.contacts, (contact) => ({
+        ...contact,
+        ico: "27074358",
+        note: null,
+      })),
+    };
+    const current = inspect(expense("801", summary) + expense("802", summary));
+    const outcome = ok(
+      await runCore(
+        account(),
+        Effect.gen(function* () {
+          const { owner } = yield* onboard(account(), "vat_payer");
+          return yield* asCaller(
+            owner,
+            Effect.gen(function* () {
+              const run = (bundle: typeof current) =>
+                executeImportBundle({ caller: owner, bundle });
+              const first = yield* run(seed);
+              const retry = yield* run(current);
+              const changed = yield* Effect.flip(
+                run(inspect(expense("801", `${summary}<private_note>Changed</private_note>`))),
+              );
+              const rows = yield* (yield* Expenses).list(owner, {});
+              const changedVat = yield* Effect.flip(
+                run(inspect(expense("801", Str.replace(summary, "<vat_rate>21", "<vat_rate>12")))),
+              );
+              return { first, retry, changed, changedVat, rows };
+            }),
+          );
+        }),
+        { registry },
+      ),
+    );
+    expect(outcome.retry.contactIdMap.get("177")).toBe(outcome.first.contactIdMap.get("177"));
+    expect(outcome.retry.expensesImported).toBe(2);
+    expect(outcome.rows.items).toHaveLength(2);
+    expect(outcome.changedVat).toMatchObject({ _tag: "Conflict", reason: "idempotency_mismatch" });
+    expect(outcome.changed).toMatchObject({ _tag: "Conflict", reason: "idempotency_mismatch" });
+  });
 });
