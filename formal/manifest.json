@@ -2033,7 +2033,7 @@
         },
         {
           "path": "packages/core/src/modules/contacts/live.ts",
-          "sha256": "7ad8e2c65637204d7c88d9e2337d9d9c73a4fd088803835d22071d9fead84269"
+          "sha256": "9295c5d7531724d98e1547a3ac47319c5cdf42421751008495a9f17b7e0cd5f5"
         },
         {
           "path": "formal/idempotency/RequestLogCas.tla",
@@ -2130,7 +2130,7 @@
         },
         {
           "path": "packages/core/src/modules/contacts/live.ts",
-          "sha256": "7ad8e2c65637204d7c88d9e2337d9d9c73a4fd088803835d22071d9fead84269"
+          "sha256": "9295c5d7531724d98e1547a3ac47319c5cdf42421751008495a9f17b7e0cd5f5"
         },
         {
           "path": "formal/idempotency/requestLogCas.replay.test.ts",
@@ -3892,7 +3892,7 @@
         },
         {
           "path": "packages/core/test/modules/contacts/contacts.test.ts",
-          "sha256": "0358d8aea99e277fd4d6118fd0cb6e3c0c9447ffd2ca05b09d791eb68c3a5c02"
+          "sha256": "9315a74934a9d89ac5aa7740e9416c84783a5019a8a1abb221192a1a19bc7a6c"
         },
         {
           "path": "docs/design/core-ports.md",
