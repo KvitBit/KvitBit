@@ -25,11 +25,11 @@ const WHOLE_SECRET_PATTERNS: ReadonlyArray<RegExp> = [
 ];
 const KEY_VALUE_SECRET_PATTERN = /\b(token|secret|apikey|api_key|password|passwd|auth)=([^&\s]+)/gi;
 
-const SENSITIVE_ACCOUNT_SUBJECT_PATTERNS: ReadonlyArray<RegExp> = [
+export const SENSITIVE_ACCOUNT_SUBJECT_PATTERNS: ReadonlyArray<RegExp> = [
   /\b(?:invited to join|invitation to join|you['’]?ve been invited|you are invited|accept(?:ing)? your invite|team invite|organization invite)\b/i,
   /\b(?:verify your email|confirm your email|email verification|verify your address|confirm your account|activate your account)\b/i,
   /\b(?:reset your password|password reset|forgot your password|recover your password|change your password)\b/i,
-  /\b(?:sign[- ]?in code|login code|verification code|one[- ]?time (?:code|passcode|password)|security code|magic link|sign[- ]?in link|log[- ]?in link|confirm your sign[- ]?in)\b/i,
+  /\b(?:sign[- ]?in code|log[- ]?in code|verification code|one[- ]?time (?:code|passcode|password)|security code|magic link|sign[- ]?in link|log[- ]?in link|(?:verify|confirm)\s+your\s+(?:[\w.-]+\s+){0,2}(?:log[- ]?in|sign[- ]?in)|(?:log[- ]?in|sign[- ]?in)\s+verification)\b/i,
 ];
 
 export const isSensitiveAccountEmail = (verified: DkimVerified): boolean => {
