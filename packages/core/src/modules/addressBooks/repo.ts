@@ -22,6 +22,7 @@ export const AddressBooksTable = defineCollection<AddressBookRow>({
   name: "address_books",
   entity: "AddressBook",
   schema: AddressBookRowSchema,
+  view: true,
 });
 
 const HealthStateSchema = Schema.Struct({
@@ -244,6 +245,7 @@ const BackendTable = defineCollection({
   name: "workspace_contacts_backend",
   entity: "Workspace",
   schema: BackendRowSchema,
+  view: true,
 });
 
 export const ContactsBackendRepoMemory: Layer.Layer<ContactsBackendRepo, never, MemoryTables> =

@@ -22,6 +22,26 @@ export {
   Autosave,
   AutosaveSchema,
 } from "./autosave";
+export type {
+  BankMailFeedDirtyFields,
+  BankMailFeedDraft,
+} from "./bank-mail-feed";
+export {
+  ALLOWED_BANK_MAIL_SENDER_PATTERN,
+  areAllowedSendersValid,
+  CLEAN_FEED_DIRTY_FIELDS,
+  canAutosaveFeedDraft,
+  diffFeedPatch,
+  dirtyFieldsFromDiff,
+  feedDraftFromView,
+  formatAllowedSenders,
+  isOlderFeedRevision,
+  isValidAllowedSender,
+  mergeFeedWithDraft,
+  parseAllowedSenders,
+  rebaseUntouchedDraft,
+  sameFeedDraft,
+} from "./bank-mail-feed";
 export type { Crumb } from "./breadcrumbs";
 export { breadcrumbs } from "./breadcrumbs";
 export type {

@@ -3,6 +3,7 @@ import { Html, HtmlServer } from "@effect/ui/html";
 import type { WebhookDeliveryView, WebhookView } from "@kvitbit/api-contract";
 import { WebhookDeliveryId, WebhookId } from "@kvitbit/domain/contract";
 import { createSend, renderActions, type Send } from "@kvitbit/effect-ui-jsx/runtime";
+import type { Intent, IntentKind, LocalStoreService } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -14,6 +15,7 @@ import * as Settings from "../../src/page/settings/settings";
 import type { Markup } from "../../src/ui/html";
 import { mockWire, run } from "../public/wire";
 import { ctxFor, DEMO_WORKSPACE, WS } from "../support";
+import { testRunApi } from "../support/local-store";
 
 const renderText = async (view: (send: Send<Settings.Message>) => Markup): Promise<string> => {
   const fixture = Html.component({
@@ -275,12 +277,12 @@ describe("Workspace Settings -> Notifications (ADR-0011)", () => {
         Settings.Message.ToggledWebhookEnabled({ id: hookId, enabled: false }),
         ctx,
       );
-      const busy = Settings.update(
-        toggling.model,
-        Settings.Message.ClickedTestWebhook({ id: hookId }),
-        ctx,
+      expect(Remote.dataOf(toggling.model.webhooks)?.webhooks[0]?.enabled).toBe(false);
+      expect(toggling.model.webhooksForm.busyId).toBeNull();
+      const togglingHtml = await renderText((send) => Settings.view(toggling.model, ctx, send));
+      expect(togglingHtml).not.toMatch(
+        new RegExp(`id="kb-webhook-enabled-${hookId}"[^>]*disabled`),
       );
-      expect(busy.commands ?? []).toEqual([]);
       const toggled = Settings.update(
         toggling.model,
         await run(commandNamed(toggling.commands, "UpdateWebhook")),
@@ -294,6 +296,12 @@ describe("Workspace Settings -> Notifications (ADR-0011)", () => {
         Settings.Message.ClickedTestWebhook({ id: hookId }),
         ctx,
       );
+      const busy = Settings.update(
+        testing.model,
+        Settings.Message.ClickedTestWebhook({ id: hookId }),
+        ctx,
+      );
+      expect(busy.commands ?? []).toEqual([]);
       const tested = Settings.update(
         testing.model,
         await run(commandNamed(testing.commands, "TestWebhook")),
@@ -577,5 +585,203 @@ describe("Workspace Settings -> Notifications (ADR-0011)", () => {
     expect(await renderText((send) => Settings.view(opened, ctx, send))).not.toContain(
       "No webhooks yet.",
     );
+  });
+
+  test("optimistically toggles and resets overrides, rolls back only the failed cell, and keeps optimistic state when queued", async () => {
+    const { ctx, model } = loadedFor("member");
+    const queuedIntent = (kind: IntentKind, id: string): Intent => ({
+      id,
+      kind,
+      scope: { _tag: "Workspace", userId: "user-1", workspaceId: DEMO_WORKSPACE.id },
+      aggregate: `workspace:${DEMO_WORKSPACE.id}:notifications`,
+      target: null,
+      requestKey: `key-${id}`,
+      expectedRevision: null,
+      payload: {},
+      attempts: 0,
+      firstSentAt: null,
+      createdAt: 0,
+      seq: 0,
+      state: { _tag: "Queued" },
+    });
+    const recorded: Array<{ readonly kind: string; readonly input: unknown }> = [];
+    const store: Partial<LocalStoreService> = {
+      write: (kind, input) => {
+        recorded.push({ kind, input });
+        return Effect.succeed({
+          _tag: "Queued",
+          intent: queuedIntent(kind, `intent-${recorded.length}`),
+        });
+      },
+    };
+    const runQueued = (command: PageCommand<Settings.Message> | undefined) => {
+      if (command?._tag !== "Effect") throw new Error("Expected Effect command");
+      return Effect.runPromise(command.effect.pipe(Effect.provide(testRunApi({ store }))));
+    };
+
+    // Optimistic toggle updates model.overrides immediately
+    const toggled = Settings.update(
+      model,
+      Settings.Message.ToggledOverride({
+        topic: "export.failed",
+        channel: "in_app",
+        enabled: false,
+      }),
+      ctx,
+    );
+    expect(
+      Arr.findFirst(
+        Remote.dataOf(toggled.model.overrides)?.preferences ?? [],
+        (p) => p.topic === "export.failed" && p.channel === "in_app",
+      ).pipe(Option.map((p) => ({ enabled: p.enabled, inherited: p.inherited }))),
+    ).toEqual(Option.some({ enabled: false, inherited: false }));
+
+    // Sibling reset while first toggle is in flight also applies optimistically
+    const reset = Settings.update(
+      toggled.model,
+      Settings.Message.ClickedResetOverride({ topic: "member.joined", channel: "email" }),
+      ctx,
+    );
+    expect(
+      Arr.findFirst(
+        Remote.dataOf(reset.model.overrides)?.preferences ?? [],
+        (p) => p.topic === "member.joined" && p.channel === "email",
+      ),
+    ).toEqual(Option.none());
+
+    // Failure of the first toggle reverts ONLY export.failed/in_app, preserving the sibling reset
+    const failFetch = mockWire(() => new Response("down", { status: 503 }));
+    try {
+      const failReply = await run(commandNamed(toggled.commands, "SaveOverrides"));
+      expect(failReply._tag).toBe("FailedSaveOverrides");
+      const rolledBack = Settings.update(reset.model, failReply, ctx).model;
+      expect(rolledBack.actionFailure).not.toBeNull();
+      expect(
+        Arr.findFirst(
+          Remote.dataOf(rolledBack.overrides)?.preferences ?? [],
+          (p) => p.topic === "export.failed" && p.channel === "in_app",
+        ),
+      ).toEqual(Option.none());
+      expect(
+        Arr.findFirst(
+          Remote.dataOf(rolledBack.overrides)?.preferences ?? [],
+          (p) => p.topic === "member.joined" && p.channel === "email",
+        ),
+      ).toEqual(Option.none());
+
+      // Failure of the reset restores member.joined/email back to its prior custom override
+      const resetFailReply = await run(commandNamed(reset.commands, "SaveOverrides"));
+      expect(resetFailReply._tag).toBe("FailedSaveOverrides");
+      const resetRestored = Settings.update(rolledBack, resetFailReply, ctx).model;
+      expect(
+        Arr.findFirst(
+          Remote.dataOf(resetRestored.overrides)?.preferences ?? [],
+          (p) => p.topic === "member.joined" && p.channel === "email",
+        ).pipe(Option.map((p) => ({ enabled: p.enabled, inherited: p.inherited }))),
+      ).toEqual(Option.some({ enabled: false, inherited: false }));
+    } finally {
+      failFetch.mockRestore();
+    }
+
+    // Queued offline write keeps optimistic override state without rollback or error
+    const queuedReply = await runQueued(commandNamed(toggled.commands, "SaveOverrides"));
+    expect(queuedReply._tag).toBe("QueuedOverrides");
+    const afterQueued = Settings.update(toggled.model, queuedReply, ctx).model;
+    expect(afterQueued.actionFailure).toBeNull();
+    expect(
+      Arr.findFirst(
+        Remote.dataOf(afterQueued.overrides)?.preferences ?? [],
+        (p) => p.topic === "export.failed" && p.channel === "in_app",
+      ).pipe(Option.map((p) => ({ enabled: p.enabled, inherited: p.inherited }))),
+    ).toEqual(Option.some({ enabled: false, inherited: false }));
+    expect(recorded[0]?.kind).toBe("workspaceNotifications.updatePreferences");
+  });
+
+  test("optimistically toggles webhook enabled without locking checkboxes, rolls back on failure, and keeps optimistic state when queued", async () => {
+    const { ctx, model } = loadedFor("owner");
+    const queuedIntent = (kind: IntentKind, id: string): Intent => ({
+      id,
+      kind,
+      scope: { _tag: "Workspace", userId: "user-1", workspaceId: DEMO_WORKSPACE.id },
+      aggregate: `webhook:${hookId}`,
+      target: null,
+      requestKey: `key-${id}`,
+      expectedRevision: null,
+      payload: {},
+      attempts: 0,
+      firstSentAt: null,
+      createdAt: 0,
+      seq: 0,
+      state: { _tag: "Queued" },
+    });
+    const recorded: Array<{ readonly kind: string; readonly input: unknown }> = [];
+    const store: Partial<LocalStoreService> = {
+      write: (kind, input) => {
+        recorded.push({ kind, input });
+        return Effect.succeed({
+          _tag: "Queued",
+          intent: queuedIntent(kind, `intent-${recorded.length}`),
+        });
+      },
+    };
+    const runQueued = (command: PageCommand<Settings.Message> | undefined) => {
+      if (command?._tag !== "Effect") throw new Error("Expected Effect command");
+      return Effect.runPromise(command.effect.pipe(Effect.provide(testRunApi({ store }))));
+    };
+
+    const toggling = Settings.update(
+      model,
+      Settings.Message.ToggledWebhookEnabled({ id: hookId, enabled: false }),
+      ctx,
+    );
+    expect(Remote.dataOf(toggling.model.webhooks)?.webhooks[0]?.enabled).toBe(false);
+    expect(toggling.model.webhooksForm.busyId).toBeNull();
+
+    // Queued offline keeps optimistic disabled state with no failure
+    const queuedReply = await runQueued(commandNamed(toggling.commands, "UpdateWebhook"));
+    expect(queuedReply._tag).toBe("QueuedWebhookToggle");
+    const afterQueued = Settings.update(toggling.model, queuedReply, ctx).model;
+    expect(afterQueued.actionFailure).toBeNull();
+    expect(Remote.dataOf(afterQueued.webhooks)?.webhooks[0]?.enabled).toBe(false);
+    expect(recorded[0]).toEqual({
+      kind: "workspaceWebhooks.updateWebhook",
+      input: {
+        workspaceId: DEMO_WORKSPACE.id,
+        webhookId: hookId,
+        payload: { enabled: false },
+      },
+    });
+
+    // Failure reverts only that webhook's enabled flag and reports actionFailure
+    const failFetch = mockWire(() => new Response("down", { status: 503 }));
+    try {
+      const failReply = await run(commandNamed(toggling.commands, "UpdateWebhook"));
+      expect(failReply._tag).toBe("FailedWebhookToggle");
+      const reverted = Settings.update(toggling.model, failReply, ctx).model;
+      expect(Remote.dataOf(reverted.webhooks)?.webhooks[0]?.enabled).toBe(true);
+      expect(reverted.actionFailure).not.toBeNull();
+
+      // Rapid second toggle supersedes the first: a stale failure or confirmation from the first
+      // toggle cannot clobber the newer local enabled state.
+      const reEnabled = Settings.update(
+        toggling.model,
+        Settings.Message.ToggledWebhookEnabled({ id: hookId, enabled: true }),
+        ctx,
+      );
+      expect(Remote.dataOf(reEnabled.model.webhooks)?.webhooks[0]?.enabled).toBe(true);
+      const afterStaleFail = Settings.update(reEnabled.model, failReply, ctx).model;
+      expect(Remote.dataOf(afterStaleFail.webhooks)?.webhooks[0]?.enabled).toBe(true);
+      const firstHook = Remote.dataOf(model.webhooks)?.webhooks[0];
+      expect(firstHook).toBeDefined();
+      if (firstHook === undefined) return;
+      const staleOk = Settings.Message.UpdatedWebhook({
+        webhook: { ...firstHook, enabled: false },
+        seq: 1,
+      });
+      const afterStaleOk = Settings.update(reEnabled.model, staleOk, ctx).model;
+      expect(Remote.dataOf(afterStaleOk.webhooks)?.webhooks[0]?.enabled).toBe(true);
+    } finally {
+      failFetch.mockRestore();
+    }
   });
 });

@@ -119,6 +119,12 @@ export const KIND_OPS: KindTable = {
   "templates.update": inWorkspace(INTENT_SPECS["templates.update"]),
   "templates.removeSchedule": inWorkspace(INTENT_SPECS["templates.removeSchedule"]),
   "notifications.markRead": inAccount(INTENT_SPECS["notifications.markRead"]),
+  "notifications.updatePreferences": inAccount(INTENT_SPECS["notifications.updatePreferences"]),
+  "workspaceNotifications.updatePreferences": inWorkspace(
+    INTENT_SPECS["workspaceNotifications.updatePreferences"],
+  ),
+  "workspaceWebhooks.updateWebhook": inWorkspace(INTENT_SPECS["workspaceWebhooks.updateWebhook"]),
+  "bankMovements.updateFeed": inWorkspace(INTENT_SPECS["bankMovements.updateFeed"]),
   "contacts.create": inWorkspace(INTENT_SPECS["contacts.create"]),
   "contacts.update": inWorkspace(INTENT_SPECS["contacts.update"]),
   "documents.createDraft": inWorkspace(INTENT_SPECS["documents.createDraft"]),

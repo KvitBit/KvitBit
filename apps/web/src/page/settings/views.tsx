@@ -57,7 +57,7 @@ import { bannerVariants, buttonVariants, cn, ui } from "../../ui/styles";
 import { canOpenImport } from "../import/access";
 import { viewImport } from "../import/view";
 import { viewAddressBooks } from "./address-books-view";
-import { findFeedForAccount } from "./bank-mail-feed";
+import { effectiveBankMailFeeds, findFeedForAccount } from "./bank-mail-feed";
 import { viewBankMailFeedCell, viewBankMailFeedPanel } from "./bank-mail-feed-view";
 import { sCopy } from "./copy";
 import { EmailTextsEditor } from "./email-texts-view";
@@ -479,7 +479,7 @@ const viewBankAccountTable = (
   editable: boolean,
   rows: ReadonlyArray<BankAccount>,
 ): Markup => {
-  const feeds = Remote.dataOf(model.bankMailFeeds) ?? [];
+  const feeds = effectiveBankMailFeeds(model);
   const selectedFeedId = model.bankMailFeedPanel.selectedAccountId;
   return (
     <Table<BankAccount>
@@ -2576,7 +2576,27 @@ export const viewSettingsPage: {
       {model.actionFailure !== null &&
         model.route._tag === "Settings" &&
         model.route.section === section && (
-          <Banner tone="error" text={textOf(t, model.actionFailure.text)} />
+          <Banner
+            tone="error"
+            text={textOf(t, model.actionFailure.text)}
+            action={
+              model.actionFailure.text.key === "error.unauthorized.reauthentication_required" ? (
+                <a
+                  class={buttonVariants({ size: "small" })}
+                  href={href(
+                    workspace === null
+                      ? { _tag: "SignIn" }
+                      : {
+                          _tag: "SignIn",
+                          returnTo: href({ _tag: "Settings", ws: workspace.slug, section }),
+                        },
+                  )}
+                >
+                  {t.t("common.action.signIn")}
+                </a>
+              ) : undefined
+            }
+          />
         )}
       {body}
       {sectionFailure(model, section, t, send)}

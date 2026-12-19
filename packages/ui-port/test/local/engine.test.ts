@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { NotFound } from "@kvitbit/domain/contract";
+import { BankAccountId, NotFound, WebhookId } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -887,5 +887,198 @@ describe("session", () => {
     );
     expect(result.before).toBe(2);
     expect(result.names).toEqual([]);
+  });
+});
+
+describe("unrevisioned config PATCH writes", () => {
+  const bankAccountId = BankAccountId.make("01940000-0000-7000-8000-000000000001");
+  const webhookId = WebhookId.make("01940000-0000-7000-8000-000000000002");
+
+  const feedBody = (enabled: boolean) => ({
+    id: "01940000-0000-7000-8000-000000000003",
+    bankAccountId,
+    configured: true,
+    enabled,
+    address: "feed@mail.kvitbit.test",
+    tokenEpoch: 1,
+    allowForwarded: false,
+    allowedSenders: [],
+    lastReceivedAt: null,
+    lastOutcome: null,
+    revision: 2,
+  });
+
+  const webhookBody = (enabled: boolean) => ({
+    id: webhookId,
+    name: "Accounting",
+    url: "https://hooks.example.test/kvitbit",
+    topics: ["document.delivery_failed"],
+    enabled,
+    lastDeliveredAt: null,
+    lastError: null,
+    previousSecretExpiresAt: null,
+    createdAt: "2026-01-01T00:00:00Z",
+  });
+
+  const accountPrefsBody = {
+    preferences: [
+      {
+        topic: "document.delivery_failed",
+        channel: "email",
+        enabled: true,
+        mandatory: false,
+        digestMode: "instant",
+      },
+    ],
+    timeZone: "Europe/Prague",
+    quietHours: { enabled: false, start: "22:00", end: "07:00" },
+  };
+
+  const workspacePrefsBody = {
+    preferences: [
+      {
+        topic: "document.delivery_failed",
+        channel: "email",
+        enabled: false,
+        digestMode: "instant",
+        mandatory: false,
+        inherited: false,
+      },
+    ],
+  };
+
+  test("online writes confirm all four unrevisioned PATCH kinds without an expectedRevision", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        const { tab, server } = yield* setup();
+        server.next.push(
+          { _tag: "Ok", id: bankAccountId, revision: 2, body: feedBody(true) },
+          { _tag: "Ok", id: webhookId, revision: null, body: webhookBody(false) },
+          { _tag: "Ok", id: "account", revision: null, body: accountPrefsBody },
+          { _tag: "Ok", id: WS, revision: null, body: workspacePrefsBody },
+        );
+        const feed = yield* tab.store.write("bankMovements.updateFeed", {
+          workspaceId: WS,
+          bankAccountId,
+          payload: { enabled: true },
+        });
+        const webhook = yield* tab.store.write("workspaceWebhooks.updateWebhook", {
+          workspaceId: WS,
+          webhookId,
+          payload: { enabled: false },
+        });
+        const accountPrefs = yield* tab.store.write("notifications.updatePreferences", {
+          payload: {
+            preferences: [{ topic: "document.delivery_failed", channel: "email", enabled: true }],
+          },
+        });
+        const workspacePrefs = yield* tab.store.write("workspaceNotifications.updatePreferences", {
+          workspaceId: WS,
+          payload: {
+            preferences: [{ topic: "document.delivery_failed", channel: "email", enabled: false }],
+          },
+        });
+        return {
+          feed: feed._tag === "Confirmed" ? feed.value.enabled : feed._tag,
+          webhook: webhook._tag === "Confirmed" ? webhook.value.enabled : webhook._tag,
+          accountPrefs:
+            accountPrefs._tag === "Confirmed" ? accountPrefs.value.timeZone : accountPrefs._tag,
+          workspacePrefs:
+            workspacePrefs._tag === "Confirmed"
+              ? workspacePrefs.value.preferences[0]?.enabled
+              : workspacePrefs._tag,
+          sentKinds: Arr.map(server.sent, (entry) => entry.kind),
+          sentTargets: Arr.map(server.sent, (entry) =>
+            entry.target?._tag === "Server" ? entry.target.id : null,
+          ),
+        };
+      }),
+    );
+    expect(result).toEqual({
+      feed: true,
+      webhook: false,
+      accountPrefs: "Europe/Prague",
+      workspacePrefs: false,
+      sentKinds: [
+        "bankMovements.updateFeed",
+        "workspaceWebhooks.updateWebhook",
+        "notifications.updatePreferences",
+        "workspaceNotifications.updatePreferences",
+      ],
+      sentTargets: [bankAccountId, webhookId, null, null],
+    });
+  });
+
+  test("offline feed and webhook edits queue, guard conflicting online calls, and drain FIFO on reconnect", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        const { tab, server, origin } = yield* setup();
+        yield* goOffline(origin, server);
+        const feedFirst = yield* tab.store.write("bankMovements.updateFeed", {
+          workspaceId: WS,
+          bankAccountId,
+          payload: { enabled: false },
+        });
+        const feedSecond = yield* tab.store.write("bankMovements.updateFeed", {
+          workspaceId: WS,
+          bankAccountId,
+          payload: { enabled: true },
+        });
+        const webhookQueued = yield* tab.store.write("workspaceWebhooks.updateWebhook", {
+          workspaceId: WS,
+          webhookId,
+          payload: { enabled: false },
+        });
+        const rotateBlocked = yield* Effect.exit(
+          LocalEngine.guard(tab.engine, {
+            group: "bankMovements",
+            endpoint: "rotateFeed",
+            method: "POST",
+            request: { params: { workspaceId: WS, bankAccountId } },
+          }),
+        );
+        const deleteBlocked = yield* Effect.exit(
+          LocalEngine.guard(tab.engine, {
+            group: "workspaceWebhooks",
+            endpoint: "deleteWebhook",
+            method: "DELETE",
+            request: { params: { workspaceId: WS, webhookId } },
+          }),
+        );
+        server.next.push(
+          { _tag: "Ok", id: bankAccountId, revision: 2, body: feedBody(false) },
+          { _tag: "Ok", id: bankAccountId, revision: 3, body: feedBody(true) },
+          { _tag: "Ok", id: webhookId, revision: null, body: webhookBody(false) },
+        );
+        yield* goOnline(origin, server);
+        yield* LocalEngine.tick(tab.engine);
+        return {
+          tags: [feedFirst._tag, feedSecond._tag, webhookQueued._tag],
+          rotateBlocked: Exit.isFailure(rotateBlocked),
+          deleteBlocked: Exit.isFailure(deleteBlocked),
+          outboxAfter: (yield* tab.store.outbox(workspace)).length,
+          sent: Arr.map(server.sent, (entry) => ({
+            kind: entry.kind,
+            targetId: entry.target?._tag === "Server" ? entry.target.id : null,
+            payload: entry.payload,
+          })),
+        };
+      }),
+    );
+    expect(result).toEqual({
+      tags: ["Queued", "Queued", "Queued"],
+      rotateBlocked: true,
+      deleteBlocked: true,
+      outboxAfter: 0,
+      sent: [
+        { kind: "bankMovements.updateFeed", targetId: bankAccountId, payload: { enabled: false } },
+        { kind: "bankMovements.updateFeed", targetId: bankAccountId, payload: { enabled: true } },
+        {
+          kind: "workspaceWebhooks.updateWebhook",
+          targetId: webhookId,
+          payload: { enabled: false },
+        },
+      ],
+    });
   });
 });

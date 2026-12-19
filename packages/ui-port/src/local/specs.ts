@@ -10,8 +10,16 @@ import {
   AccountPreferencesPatch,
   type Api,
   BrandingView,
+  NotificationPreferences,
+  NotificationPreferencesPatch,
+  WebhookPatch,
+  WebhookView,
+  WorkspaceNotificationPreferences,
+  WorkspaceNotificationPreferencesPatch,
 } from "@kvitbit/api-contract";
 import {
+  type BankAccountId,
+  BankMailFeedView,
   BankMovementSummary,
   BankMovementView,
   BrandingPatch,
@@ -31,6 +39,8 @@ import {
   TemplateCreateInput,
   TemplateInput,
   TemplateView,
+  UpdateBankMailFeedInput,
+  type WebhookId,
   type WorkspaceId,
   WorkspaceSettingsPatch,
   WorkspaceView,
@@ -116,11 +126,6 @@ interface SpecDefinition {
   readonly requestKey: (input: never) => string | null;
 }
 
-const targetOf = (ref: RecordRef<string>): TargetRef =>
-  Predicate.isString(ref)
-    ? { _tag: "Server", id: ref }
-    : { _tag: "Pending", intentId: ref.pendingIntentId };
-
 /** `document:<id>`, `contact:<id>`, `workspace`, `account` (ADR-0014 "Ordering"). */
 export const aggregateKey = {
   template: (id: string) => `template:${id}`,
@@ -132,6 +137,10 @@ export const aggregateKey = {
     ref._tag === "Server" ? `expense:${ref.id}` : `pending:${ref.intentId}`,
   contact: (ref: TargetRef): string =>
     ref._tag === "Server" ? `contact:${ref.id}` : `pending:${ref.intentId}`,
+  bankMailFeed: (bankAccountId: string): string => `bankMailFeed:${bankAccountId}`,
+  webhook: (webhookId: string): string => `webhook:${webhookId}`,
+  workspaceNotificationPreferences: "workspaceNotificationPreferences",
+  notificationPreferences: "notificationPreferences",
   pending: (intentId: string): string => `pending:${intentId}`,
   workspace: "workspace",
   account: "account",
@@ -229,6 +238,23 @@ interface AccountUpdatePreferences {
   readonly expectedRevision: number;
   readonly payload: AccountPreferencesPatch;
 }
+interface NotificationUpdatePreferences {
+  readonly payload: typeof NotificationPreferencesPatch.Type;
+}
+interface WorkspaceNotificationUpdatePreferences {
+  readonly workspaceId: WorkspaceId;
+  readonly payload: typeof WorkspaceNotificationPreferencesPatch.Type;
+}
+interface WorkspaceWebhookUpdate {
+  readonly workspaceId: WorkspaceId;
+  readonly webhookId: WebhookId;
+  readonly payload: WebhookPatch;
+}
+interface BankMailFeedUpdate {
+  readonly workspaceId: WorkspaceId;
+  readonly bankAccountId: BankAccountId;
+  readonly payload: UpdateBankMailFeedInput;
+}
 
 /**
  * A queued draft edit: no `number` (issued only, rule D4) and no `refreshParties` (rule D10).
@@ -238,6 +264,83 @@ export const DraftPatch = DocumentPatch.mapFields(Struct.omit(["number", "refres
 
 const Empty = Schema.Struct({});
 const NoValue = Schema.Null;
+
+/** Idempotent field-level writes that carry no optimistic revision (`expectedRevision === null`). */
+const UNREVISIONED_PATCH_SPECS = {
+  "notifications.markRead": {
+    payload: Schema.String,
+    value: NoValue,
+    collection: null,
+    scope: "Account",
+    isCreate: false,
+    conflictStrategy: "idempotent",
+    payloadOf: (input: { readonly id: string }) => input.id,
+    target: () => null,
+    aggregate: (input: { readonly id: string }) => `notification:${input.id}`,
+    expectedRevision: () => null,
+    requestKey: () => null,
+  },
+  "notifications.updatePreferences": {
+    payload: NotificationPreferencesPatch,
+    value: NotificationPreferences,
+    collection: null,
+    scope: "Account",
+    isCreate: false,
+    conflictStrategy: "idempotent",
+    payloadOf: (input: NotificationUpdatePreferences) => input.payload,
+    target: () => null,
+    aggregate: () => aggregateKey.notificationPreferences,
+    expectedRevision: () => null,
+    requestKey: () => null,
+  } satisfies Spec<
+    NotificationUpdatePreferences,
+    typeof NotificationPreferencesPatch,
+    typeof NotificationPreferences
+  >,
+  "workspaceNotifications.updatePreferences": {
+    payload: WorkspaceNotificationPreferencesPatch,
+    value: WorkspaceNotificationPreferences,
+    collection: null,
+    scope: "Workspace",
+    isCreate: false,
+    conflictStrategy: "idempotent",
+    payloadOf: (input: WorkspaceNotificationUpdatePreferences) => input.payload,
+    target: () => null,
+    aggregate: () => aggregateKey.workspaceNotificationPreferences,
+    expectedRevision: () => null,
+    requestKey: () => null,
+  } satisfies Spec<
+    WorkspaceNotificationUpdatePreferences,
+    typeof WorkspaceNotificationPreferencesPatch,
+    typeof WorkspaceNotificationPreferences
+  >,
+  "workspaceWebhooks.updateWebhook": {
+    payload: WebhookPatch,
+    value: WebhookView,
+    collection: null,
+    scope: "Workspace",
+    isCreate: false,
+    conflictStrategy: "idempotent",
+    payloadOf: (input: WorkspaceWebhookUpdate) => input.payload,
+    target: (input: WorkspaceWebhookUpdate) => targetOf(input.webhookId),
+    aggregate: (input: WorkspaceWebhookUpdate) => aggregateKey.webhook(input.webhookId),
+    expectedRevision: () => null,
+    requestKey: () => null,
+  } satisfies Spec<WorkspaceWebhookUpdate, typeof WebhookPatch, typeof WebhookView>,
+  "bankMovements.updateFeed": {
+    payload: UpdateBankMailFeedInput,
+    value: BankMailFeedView,
+    collection: null,
+    scope: "Workspace",
+    isCreate: false,
+    conflictStrategy: "idempotent",
+    payloadOf: (input: BankMailFeedUpdate) => input.payload,
+    target: (input: BankMailFeedUpdate) => targetOf(input.bankAccountId),
+    aggregate: (input: BankMailFeedUpdate) => aggregateKey.bankMailFeed(input.bankAccountId),
+    expectedRevision: () => null,
+    requestKey: () => null,
+  } satisfies Spec<BankMailFeedUpdate, typeof UpdateBankMailFeedInput, typeof BankMailFeedView>,
+} as const;
 
 export const INTENT_SPECS = {
   "templates.create": {
@@ -263,19 +366,7 @@ export const INTENT_SPECS = {
     payload: Empty,
     payloadOf: (_input: TemplateChange) => ({}),
   },
-  "notifications.markRead": {
-    payload: Schema.String,
-    value: NoValue,
-    collection: null,
-    scope: "Account",
-    isCreate: false,
-    conflictStrategy: "idempotent",
-    payloadOf: (input: { readonly id: string }) => input.id,
-    target: () => null,
-    aggregate: (input: { readonly id: string }) => `notification:${input.id}`,
-    expectedRevision: () => null,
-    requestKey: () => null,
-  },
+  ...UNREVISIONED_PATCH_SPECS,
   "priceList.create": {
     payload: PriceListItemInput,
     value: PriceListItemView,
@@ -487,3 +578,9 @@ export type WriteValue<K extends IntentKind> = Specs[K]["value"]["Type"];
 export type WriteRequest<K extends IntentKind = IntentKind> = K extends IntentKind
   ? { readonly kind: K } & WriteInput<K>
   : never;
+
+function targetOf(ref: RecordRef<string>): TargetRef {
+  return Predicate.isString(ref)
+    ? { _tag: "Server", id: ref }
+    : { _tag: "Pending", intentId: ref.pendingIntentId };
+}

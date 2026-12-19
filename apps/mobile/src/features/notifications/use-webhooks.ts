@@ -1,7 +1,8 @@
 /** Workspace webhooks (ADR-0011, ADR-0016): CRUD, test, secret rotation, and delivery log. */
 import { WEBHOOK_ROTATE_GRACE_DEFAULT_SECONDS, type WebhookView } from "@kvitbit/api-contract";
 import type { WebhookDeliveryId, WorkspaceId } from "@kvitbit/domain/contract";
-import type { UiError } from "@kvitbit/ui-port/api";
+import type { ApiResult, UiError } from "@kvitbit/ui-port/api";
+import type { Written } from "@kvitbit/ui-port/local";
 import {
   emptyWebhookDraft,
   upsertWebhook,
@@ -13,11 +14,15 @@ import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useApi } from "../../runtime/api-runtime";
+import { type ApiRunner, editorWrite, useApi } from "../../runtime/api-runtime";
 import { forkFeatureEffect } from "../ui-effect";
 import { useWebhookDeliveries } from "./use-webhook-deliveries";
 
 type WebhookId = WebhookView["id"];
+type Setter<A> = (update: (current: A) => A) => void;
+type ToggleResult = ApiResult<
+  Extract<Written<"workspaceWebhooks.updateWebhook">, { readonly _tag: "Confirmed" | "Queued" }>
+>;
 
 export interface WebhookTestNotice {
   readonly id: WebhookId;
@@ -47,6 +52,13 @@ export function useWebhooks(props: {
   const runner = useWebhookRunner(props.confirmWrite);
   const deliveries = useWorkspaceWebhookDeliveries(workspaceId, props.confirmWrite);
   const rotation = useWebhookRotation(workspaceId, rows.setWebhooks, runner);
+  const setEnabled = useWebhookToggle({
+    api: runner.api,
+    workspaceId,
+    setWebhooks: rows.setWebhooks,
+    setError: runner.setError,
+    confirmWrite: props.confirmWrite,
+  });
   const actions = useWebhookActions({
     workspaceId,
     draft,
@@ -77,6 +89,7 @@ export function useWebhooks(props: {
     rotateSecret: rotation.rotateSecret,
     expirePreviousSecret: rotation.expirePreviousSecret,
     ...actions,
+    setEnabled,
     toggleDeliveries: deliveries.toggle,
     loadMoreDeliveries: deliveries.loadMore,
     redeliver: deliveries.redeliver,
@@ -85,7 +98,6 @@ export function useWebhooks(props: {
 
 export type Webhooks = ReturnType<typeof useWebhooks>;
 
-type Setter<A> = (update: (current: A) => A) => void;
 type Runner = ReturnType<typeof useWebhookRunner>;
 
 function upsertInto(setWebhooks: Setter<ReadonlyArray<WebhookView>>) {
@@ -93,8 +105,96 @@ function upsertInto(setWebhooks: Setter<ReadonlyArray<WebhookView>>) {
     setWebhooks((current) => upsertWebhook({ webhooks: current, webhook }));
 }
 
+function setWebhookEnabled(
+  setWebhooks: Setter<ReadonlyArray<WebhookView>>,
+  id: WebhookId,
+  enabled: boolean,
+) {
+  setWebhooks((current) =>
+    Arr.map(current, (webhook) => (webhook.id === id ? { ...webhook, enabled } : webhook)),
+  );
+}
+
 function hookParams(workspaceId: WorkspaceId, webhookId: WebhookId) {
   return { workspaceId, webhookId };
+}
+
+function useWebhookToggle(input: {
+  readonly api: ApiRunner;
+  readonly workspaceId: WorkspaceId;
+  readonly setWebhooks: Setter<ReadonlyArray<WebhookView>>;
+  readonly setError: (error: UiError | null) => void;
+  readonly confirmWrite?: (() => void) | undefined;
+}) {
+  const toggleSeqRef = useRef(new Map<WebhookId, number>());
+  const workspaceIdRef = useRef(input.workspaceId);
+  if (workspaceIdRef.current !== input.workspaceId) {
+    workspaceIdRef.current = input.workspaceId;
+    toggleSeqRef.current.clear();
+  }
+  return (id: WebhookId, enabled: boolean) => {
+    const requestWorkspaceId = input.workspaceId;
+    const seq = (toggleSeqRef.current.get(id) ?? 0) + 1;
+    toggleSeqRef.current.set(id, seq);
+    setWebhookEnabled(input.setWebhooks, id, enabled);
+    input.setError(null);
+    writeWebhookEnabled(input.api, requestWorkspaceId, id, enabled).pipe(
+      Effect.tap((result) =>
+        Effect.sync(() => {
+          if (workspaceIdRef.current !== requestWorkspaceId) return;
+          settleWebhookToggle({
+            result,
+            id,
+            enabled,
+            isLatest: toggleSeqRef.current.get(id) === seq,
+            setWebhooks: input.setWebhooks,
+            setError: input.setError,
+            confirmWrite: input.confirmWrite,
+          });
+        }),
+      ),
+      forkFeatureEffect,
+    );
+  };
+}
+
+function writeWebhookEnabled(
+  api: ApiRunner,
+  workspaceId: WorkspaceId,
+  webhookId: WebhookId,
+  enabled: boolean,
+) {
+  return Effect.promise(() =>
+    api.store((store) =>
+      store
+        .write("workspaceWebhooks.updateWebhook", {
+          workspaceId,
+          webhookId,
+          payload: { enabled },
+        })
+        .pipe(Effect.flatMap(editorWrite({ store, scope: { _tag: "Workspace", workspaceId } }))),
+    ),
+  );
+}
+
+function settleWebhookToggle(input: {
+  readonly result: ToggleResult;
+  readonly id: WebhookId;
+  readonly enabled: boolean;
+  readonly isLatest: boolean;
+  readonly setWebhooks: Setter<ReadonlyArray<WebhookView>>;
+  readonly setError: (error: UiError | null) => void;
+  readonly confirmWrite?: (() => void) | undefined;
+}) {
+  const { result } = input;
+  if (result._tag !== "Ok") {
+    if (input.isLatest) setWebhookEnabled(input.setWebhooks, input.id, !input.enabled);
+    input.setError(result.error);
+    return;
+  }
+  if (result.value._tag !== "Confirmed") return;
+  input.confirmWrite?.();
+  if (input.isLatest) upsertInto(input.setWebhooks)(result.value.value);
 }
 
 function useWebhookRows(workspaceId: WorkspaceId, loaded: ReadonlyArray<WebhookView>) {
@@ -141,7 +241,7 @@ function useWebhookRunner(confirmWrite: (() => void) | undefined) {
     },
     [api, confirmWrite],
   );
-  return { state, setState, error, run };
+  return { api, state, setState, error, setError, run };
 }
 
 function useWebhookActions(input: {
@@ -168,16 +268,6 @@ function useWebhookActions(input: {
       },
     );
   };
-  const setEnabled = (id: WebhookId, enabled: boolean) =>
-    runner.run(
-      id,
-      (client) =>
-        client.workspaceWebhooks.updateWebhook({
-          params: hookParams(workspaceId, id),
-          payload: { enabled },
-        }),
-      upsert,
-    );
   const test = (id: WebhookId) =>
     runner.run(
       id,
@@ -193,7 +283,7 @@ function useWebhookActions(input: {
         onRemoved(id);
       },
     );
-  return { create, setEnabled, test, remove };
+  return { create, test, remove };
 }
 
 function useWebhookRotation(

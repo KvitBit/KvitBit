@@ -228,6 +228,29 @@ const writers: Writers = {
     ui(client.notifications.markRead({ params: { id: NotificationId.make(input.id) } })).pipe(
       Effect.as(null),
     ),
+  "notifications.updatePreferences": (client, _key, input) =>
+    ui(client.notifications.updatePreferences({ payload: input.payload })),
+  "workspaceNotifications.updatePreferences": (client, _key, input) =>
+    ui(
+      client.workspaceNotifications.updatePreferences({
+        params: { workspaceId: input.workspaceId },
+        payload: input.payload,
+      }),
+    ),
+  "workspaceWebhooks.updateWebhook": (client, _key, input) =>
+    ui(
+      client.workspaceWebhooks.updateWebhook({
+        params: { workspaceId: input.workspaceId, webhookId: input.webhookId },
+        payload: input.payload,
+      }),
+    ),
+  "bankMovements.updateFeed": (client, _key, input) =>
+    ui(
+      client.bankMovements.updateFeed({
+        params: { workspaceId: input.workspaceId, bankAccountId: input.bankAccountId },
+        payload: input.payload,
+      }),
+    ),
   "contacts.create": (client, mintedKey, input) =>
     ui(
       client.contacts.create({

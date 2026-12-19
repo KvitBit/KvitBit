@@ -201,7 +201,7 @@ const viewWebhook = (
         statusLabel={textOf(t, row.status)}
         failing={row.failing}
         enabled={row.enabled}
-        disabled={busy}
+        disabled={false}
         onToggleEnabled={(enabled) => send(Message.ToggledWebhookEnabled({ id: row.id, enabled }))}
         t={t}
       />

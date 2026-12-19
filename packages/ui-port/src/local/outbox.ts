@@ -131,7 +131,12 @@ const admit = (outbox: Outbox, draft: NewIntent): Admission => {
     );
     return hasCreate ? { _tag: "Admitted" } : { _tag: "Orphan" };
   }
-  if (target?._tag === "Server" && draft.expectedRevision === null) {
+  // Unrevisioned idempotent PATCHes (`conflictStrategy: "idempotent"`) never carry If-Match.
+  if (
+    target?._tag === "Server" &&
+    draft.expectedRevision === null &&
+    spec.conflictStrategy !== "idempotent"
+  ) {
     const head = draft.aggregate === null ? undefined : onAggregate(outbox, draft.aggregate)[0];
     return head !== undefined && !orphaned(outbox, head)
       ? { _tag: "Admitted" }
@@ -302,7 +307,7 @@ const confirm = (outbox: Outbox, intent: Intent, reply: Extract<Reply, { _tag: "
     onNone: () => retargeted,
     onSome: (follower) =>
       follower.expectedRevision === null &&
-      !INTENT_SPECS[follower.kind].isCreate &&
+      INTENT_SPECS[follower.kind].conflictStrategy !== "idempotent" &&
       reply.revision !== null
         ? replace(retargeted, { ...follower, expectedRevision: reply.revision })
         : retargeted,

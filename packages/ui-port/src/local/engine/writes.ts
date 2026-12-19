@@ -93,7 +93,7 @@ const sendDirect = <K extends IntentKind>(
   Effect.gen(function* () {
     const ops: Ops<K> = KIND_OPS[kind];
     const target = ops.target(input);
-    if (target?._tag === "Pending" || revisionMissing(ops, input)) {
+    if (target?._tag === "Pending" || revisionMissing(kind, ops, input)) {
       return yield* Effect.fail(UiError.unexpected());
     }
     const payload = yield* ops.encode(input).pipe(Effect.mapError(() => UiError.unexpected()));
@@ -299,7 +299,7 @@ const queued = <K extends IntentKind>(
     }
     if (admitted._tag === "Orphan") {
       // A revisionless update targeting a server record with no queued predecessor cannot invent If-Match.
-      if (revisionMissing(ops, input)) return yield* Effect.fail(UiError.unexpected());
+      if (revisionMissing(kind, ops, input)) return yield* Effect.fail(UiError.unexpected());
       // The pending create it names already left the outbox: the page re-reads the record.
       return { _tag: "Rejected", intent: null, error: UiError.pendingSync };
     }
@@ -311,9 +311,15 @@ const queued = <K extends IntentKind>(
 
 /**
  * An update without an expected revision is valid only behind an undrained intent on its
- * aggregate; against a standalone server record it would skip the 412 check.
+ * aggregate or for an unrevisioned idempotent PATCH; against a standalone revisioned server
+ * record it would skip the 412 check.
  */
-const revisionMissing = <K extends IntentKind>(ops: Ops<K>, input: WriteInput<K>): boolean => {
+const revisionMissing = <K extends IntentKind>(
+  kind: K,
+  ops: Ops<K>,
+  input: WriteInput<K>,
+): boolean => {
+  if (INTENT_SPECS[kind].conflictStrategy === "idempotent") return false;
   const target = ops.target(input);
   return target?._tag === "Server" && ops.expectedRevision(input) === null;
 };

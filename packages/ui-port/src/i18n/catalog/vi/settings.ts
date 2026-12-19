@@ -99,7 +99,6 @@ export const settings = {
   "settings.bankMailFeed.forwardingConfirm": "Xác nhận chuyển tiếp từ {email}",
   "settings.bankMailFeed.forwardingApprove": "Phê duyệt chuyển tiếp",
   "settings.bankMailFeed.forwardingCode": "Mã xác nhận: {code}",
-  "settings.bankMailFeed.saved": "Đã lưu cài đặt nhận email ngân hàng.",
 
   "settings.branding.title": "Thương hiệu",
   "settings.branding.logo": "Logo",

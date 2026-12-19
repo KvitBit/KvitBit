@@ -1,5 +1,6 @@
 import { PageQueryFields, ReportGroupBy } from "@kvitbit/api-contract";
 import {
+  BankAccountId,
   ContactId,
   DocumentId,
   ExpenseId,
@@ -37,6 +38,8 @@ const requestKey = Schema.decodeUnknownOption(
   Schema.Struct({
     params: Schema.Struct({
       workspaceId: WorkspaceId,
+      bankAccountId: Schema.optional(BankAccountId),
+      bookId: Schema.optional(Schema.String),
       templateId: Schema.optional(TemplateId),
       documentId: Schema.optional(DocumentId),
       expenseId: Schema.optional(ExpenseId),

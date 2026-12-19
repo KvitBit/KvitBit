@@ -2,6 +2,7 @@ import {
   type BankAccountId,
   BankAccountInput,
   type BankMailFeedView,
+  type CurrencyCode,
   type WorkspaceId,
   type WorkspaceSlug,
 } from "@kvitbit/domain/contract";
@@ -110,9 +111,16 @@ export function BankAccountsSection() {
     () => (readyAccounts === null ? [] : Arr.filterMap(readyAccounts, parseBankAccountView)),
     [readyAccounts],
   );
+  const optimisticAccounts = useOptimisticDefaultAccounts(workspace.id, parsedAccounts);
 
   const feedback = { i18n, overlay, reload: remote.reload, setErrorState };
-  const editor = useBankAccountEditor(api, workspace.id, editable, feedback);
+  const editor = useBankAccountEditor(
+    api,
+    workspace.id,
+    editable,
+    feedback,
+    optimisticAccounts.controls,
+  );
   const removal = useBankAccountRemoval(api, workspace.id, editable, {
     ...feedback,
     onRemoved: (id) => {
@@ -132,7 +140,7 @@ export function BankAccountsSection() {
           api={api}
           workspaceId={workspace.id}
           workspaceSlug={workspace.slug}
-          accounts={parsedAccounts}
+          accounts={optimisticAccounts.accounts}
           editable={editable}
           canViewFeeds={canViewFeeds}
           feedsByAccount={feeds.byAccount}
@@ -175,13 +183,17 @@ function useWorkspaceFeeds(workspaceId: WorkspaceId, canViewFeeds: boolean) {
     (id: BankAccountId) => setSelectedId((current) => (current === id ? null : current)),
     [],
   );
-  const onChanged = useCallback(
-    (updated: BankMailFeedView) => {
-      if (feedsRemote.state._tag !== "Ready") return;
-      feedsRemote.set(upsertFeed({ feeds: feedsRemote.state.value, updated }));
-    },
-    [feedsRemote],
-  );
+  const feedsRef = useRef<ReadonlyArray<BankMailFeedView> | null>(null);
+  if (feedsRemote.state._tag === "Ready") feedsRef.current = feedsRemote.state.value;
+  const setFeedsRef = useRef(feedsRemote.set);
+  setFeedsRef.current = feedsRemote.set;
+  const onChanged = useCallback((updated: BankMailFeedView) => {
+    const current = feedsRef.current;
+    if (current === null) return;
+    const next = upsertFeed({ feeds: current, updated });
+    feedsRef.current = next;
+    setFeedsRef.current(next);
+  }, []);
   return { byAccount, selectedId, toggle, clearIfSelected, onChanged };
 }
 
@@ -257,6 +269,7 @@ function BankAccountsBody({
           workspaceSlug={workspaceSlug}
           account={selectedFeedAccount}
           editable={editable}
+          initialFeed={feedsByAccount.get(selectedFeedAccount.id)}
           onFeedChanged={onFeedChanged}
         />
       )}
@@ -287,11 +300,117 @@ interface BankAccountFeedback {
   readonly setErrorState: (error: FormErrorState) => void;
 }
 
+interface OptimisticDefault {
+  readonly id: BankAccountId;
+  readonly confirmed: boolean;
+  readonly revision?: number | undefined;
+}
+
+interface OptimisticDefaultControls {
+  readonly begin: (account: BankAccountData) => number;
+  readonly confirm: (account: BankAccountData, seq: number, revision?: number) => void;
+  readonly rollback: (currency: CurrencyCode, seq: number) => void;
+}
+
+function applyOptimisticDefaults(
+  accounts: ReadonlyArray<BankAccountData>,
+  optimistic: ReadonlyMap<CurrencyCode, OptimisticDefault>,
+): ReadonlyArray<BankAccountData> {
+  if (optimistic.size === 0) return accounts;
+  return Arr.map(accounts, (account) => {
+    const entry = optimistic.get(account.currency);
+    if (entry === undefined) return account;
+    const isDefault = account.id === entry.id;
+    const revision = isDefault && entry.revision !== undefined ? entry.revision : account.revision;
+    return account.isDefault === isDefault && account.revision === revision
+      ? account
+      : { ...account, isDefault, revision };
+  });
+}
+
+function clearConfirmedDefaults(
+  current: ReadonlyMap<CurrencyCode, OptimisticDefault>,
+): ReadonlyMap<CurrencyCode, OptimisticDefault> {
+  let changed = false;
+  const next = new Map<CurrencyCode, OptimisticDefault>();
+  for (const [currency, entry] of current) {
+    if (entry.confirmed) changed = true;
+    else next.set(currency, entry);
+  }
+  return changed ? next : current;
+}
+
+function useOptimisticDefaultAccounts(
+  workspaceId: WorkspaceId,
+  parsedAccounts: ReadonlyArray<BankAccountData>,
+) {
+  const [optimisticDefaults, setOptimisticDefaults] = useState<
+    ReadonlyMap<CurrencyCode, OptimisticDefault>
+  >(() => new Map());
+  const currencySeqRef = useRef(new Map<CurrencyCode, number>());
+  const lastWorkspaceRef = useRef(workspaceId);
+  const lastLoadedRef = useRef(parsedAccounts);
+
+  useEffect(() => {
+    if (lastWorkspaceRef.current !== workspaceId) {
+      lastWorkspaceRef.current = workspaceId;
+      lastLoadedRef.current = parsedAccounts;
+      currencySeqRef.current.clear();
+      setOptimisticDefaults(new Map());
+      return;
+    }
+    if (lastLoadedRef.current === parsedAccounts) return;
+    lastLoadedRef.current = parsedAccounts;
+    setOptimisticDefaults(clearConfirmedDefaults);
+  }, [workspaceId, parsedAccounts]);
+
+  const accounts = useMemo(
+    () => applyOptimisticDefaults(parsedAccounts, optimisticDefaults),
+    [parsedAccounts, optimisticDefaults],
+  );
+
+  const controls = useMemo<OptimisticDefaultControls>(
+    () => ({
+      begin: (account) => {
+        const seq = (currencySeqRef.current.get(account.currency) ?? 0) + 1;
+        currencySeqRef.current.set(account.currency, seq);
+        setOptimisticDefaults((current) => {
+          const next = new Map(current);
+          next.set(account.currency, { id: account.id, confirmed: false });
+          return next;
+        });
+        return seq;
+      },
+      confirm: (account, seq, revision) => {
+        if (currencySeqRef.current.get(account.currency) !== seq) return;
+        setOptimisticDefaults((current) => {
+          const next = new Map(current);
+          next.set(account.currency, { id: account.id, confirmed: true, revision });
+          return next;
+        });
+      },
+      rollback: (currency, seq) => {
+        if (currencySeqRef.current.get(currency) !== seq) return;
+        setOptimisticDefaults((current) => {
+          if (!current.has(currency)) return current;
+          const next = new Map(current);
+          next.delete(currency);
+          return next;
+        });
+      },
+    }),
+    [],
+  );
+
+  return { accounts, controls };
+}
+
 function useBankAccountEditor(
   api: ApiRunner,
   workspaceId: WorkspaceId,
   editable: boolean,
   { i18n, overlay, reload, setErrorState }: BankAccountFeedback,
+  optimisticDefault: OptimisticDefaultControls,
 ) {
   const { t } = i18n;
   const { state: session } = useSession();
@@ -345,6 +464,7 @@ function useBankAccountEditor(
     editable,
     { i18n, overlay, reload, setErrorState },
     syncUpdatedAccount,
+    optimisticDefault,
   );
 
   return {
@@ -364,21 +484,24 @@ function useMakeDefaultBankAccount(
   api: ApiRunner,
   workspaceId: WorkspaceId,
   editable: boolean,
-  { i18n, overlay, reload, setErrorState }: BankAccountFeedback,
+  { i18n, reload, setErrorState }: BankAccountFeedback,
   syncUpdatedAccount: (account: BankAccountData) => void,
+  optimisticDefault: OptimisticDefaultControls,
 ) {
   return Effect.fn("bank-accounts-section.handleMakeDefault")(function* (account: BankAccountData) {
     if (!editable) return;
     setErrorState(noFormError);
+    const seq = optimisticDefault.begin(account);
     const result = yield* makeAccountDefault(api, workspaceId, account);
     if (result._tag !== "Ok") {
+      optimisticDefault.rollback(account.currency, seq);
       setErrorState(formErrorFrom(result.error, i18n));
       return;
     }
     const parsed = Result.getOrUndefined(parseBankAccountView(result.value));
+    optimisticDefault.confirm(account, seq, parsed?.revision);
     if (parsed !== undefined) syncUpdatedAccount(parsed);
     reload();
-    overlay.toast(i18n.t("common.toast.saved"));
   });
 }
 

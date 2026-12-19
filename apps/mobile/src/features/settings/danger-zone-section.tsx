@@ -9,6 +9,7 @@ import { router } from "expo-router";
 import { useMemo, useState } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
+import { hrefOf } from "../../navigation/routes";
 import { useApi, useRemote } from "../../runtime/api-runtime";
 import {
   Banner,
@@ -25,6 +26,7 @@ import {
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { DeleteAccountSection } from "../account/account-danger";
 import { DataExportCard } from "../reports/data-export";
+import { ReauthErrorBanner } from "../shared/reauth-error-banner";
 import { forkFeatureEffect } from "../ui-effect";
 import { canCloseWorkspace, canTransferOwnership } from "./permissions";
 import { type FormErrorState, formErrorFrom, noFormError } from "./settings-feedback";
@@ -49,6 +51,12 @@ export function DangerZoneSection() {
     setErrorState,
   );
 
+  const dangerZoneReturnTo = hrefOf({
+    _tag: "Settings",
+    ws: workspace.slug,
+    section: "dangerZone",
+  });
+
   if (!(canTransfer || canClose)) {
     return (
       <View className="gap-4">
@@ -64,7 +72,7 @@ export function DangerZoneSection() {
           })}
           tone="info"
         />
-        <DeleteAccountSection />
+        <DeleteAccountSection returnTo={dangerZoneReturnTo} />
       </View>
     );
   }
@@ -102,7 +110,11 @@ export function DangerZoneSection() {
 
   return (
     <View className="gap-4">
-      {errorState.banner !== null && <Banner text={errorState.banner} tone="error" />}
+      <ReauthErrorBanner
+        text={errorState.banner}
+        reauthRequired={errorState.reauthRequired}
+        returnTo={dangerZoneReturnTo}
+      />
 
       <DataExportCard key={workspace.id} workspaceId={workspace.id} />
 
@@ -132,7 +144,7 @@ export function DangerZoneSection() {
         onClose={() => forkFeatureEffect(handleClose())}
       />
 
-      <DeleteAccountSection />
+      <DeleteAccountSection returnTo={dangerZoneReturnTo} />
     </View>
   );
 }
@@ -159,6 +171,7 @@ function CloseWorkspaceCard({
         </Text>
         <Banner text={t("settings.dangerZone.retention")} tone="warning" />
         <TextField
+          testID="danger-close-confirm"
           label={t("settings.dangerZone.closeConfirm", { name: workspaceName })}
           value={confirmName}
           onChangeText={onChangeConfirmName}

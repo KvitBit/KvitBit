@@ -397,6 +397,67 @@ describe("notification hooks against a stub API", () => {
     current().toggle({ topic: "member.joined", channel: "email", enabled: false });
   });
 
+  test("useNotificationPreferences keeps optimistic toggle when queued offline without setting an error", async () => {
+    const api = makeSessionApiRunner({
+      origin: server.url.origin,
+      credentials: sessionCookie,
+      acceptLanguage: () => "en",
+      userId: "prefs-offline-test",
+    });
+    let writesSettled = 0;
+    const trackedApi: typeof api = {
+      ...api,
+      store: async (call) => {
+        const result = await api.store(call);
+        writesSettled += 1;
+        return result;
+      },
+    };
+    const current = () => rendered("prefs");
+    const emailEnabled = () =>
+      Arr.findFirst(current().rows, (row) => row.topic === "member.joined").pipe(
+        Option.flatMap((row) => Arr.findFirst(row.cells, (cell) => cell.channel === "email")),
+        Option.map((cell) => cell.enabled),
+        Option.getOrUndefined,
+      );
+    const loaded = preferenceRows(
+      Schema.decodeUnknownEffect(NotificationPreferences)(preferences(true)).pipe(Effect.runSync),
+    );
+    try {
+      await root.render(
+        <TestProviders>
+          <ApiContext.Provider value={trackedApi}>
+            <PreferencesProbe
+              key="prefs-offline"
+              loaded={loaded}
+              sink={(v) => {
+                seen.prefs = v;
+              }}
+            />
+          </ApiContext.Provider>
+        </TestProviders>,
+      );
+      await waitForRender({ check: () => emailEnabled() === true, attempts: 50 });
+
+      unavailableRead = "/notification-preferences";
+      current().toggle({ topic: "member.joined", channel: "email", enabled: false });
+      await waitForRender({
+        check: () => emailEnabled() === false && writesSettled === 1,
+        attempts: 100,
+        label: "queued preference write settled",
+      });
+      const outbox = await api.store((store) => store.outbox({ _tag: "Account" }));
+      if (outbox._tag === "Err") throw new Error(outbox.error._tag);
+      expect(Arr.map(outbox.value, (row) => row.kind)).toContain("notifications.updatePreferences");
+      expect(emailEnabled()).toBe(false);
+      expect(current().error).toBeNull();
+    } finally {
+      unavailableRead = null;
+      await root.render(null);
+      await api.dispose();
+    }
+  });
+
   test("usePushDevices sends a test push, reports the result and removes a device", async () => {
     const id = PushDeviceId.make("0193a0b0-0000-7000-8000-0000000000c1");
     const current = () => rendered("push");

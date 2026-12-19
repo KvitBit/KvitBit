@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   CachePlanner,
   emptyPlan,
+  INTENT_KINDS,
   type Intent,
   KeyValue,
   LocalCoordination,
@@ -29,7 +30,7 @@ import {
 } from "./coordination";
 import { NOTICE_CHANNEL } from "./coordination.web";
 import { parseScope } from "./idb/persistence.web";
-import { PWA_DATABASE_PREFIX, pwaDatabaseName, REGISTRY_NAME } from "./idb/schema";
+import { PWA_DATABASE_PREFIX, pwaDatabaseName, REGISTRY_NAME, SCOPE_VERSION } from "./idb/schema";
 import { defaultLayer as nativeKeyValueLayer } from "./key-value";
 import { sqlitePersistence } from "./sqlite-persistence";
 
@@ -47,6 +48,34 @@ describe("mobile local adapters", () => {
     expect(parseScope("kvitbit-pwa:u1:account")).toEqual(Option.some(accScope));
     expect(parseScope("kvitbit-web:u1:w1")).toEqual(Option.none());
     expect(parseScope("kvitbit-expense-capture")).toEqual(Option.none());
+  });
+
+  test("PWA SCOPE_VERSION matches the known INTENT_KINDS vocabulary (ADR-0014 invariant 2)", () => {
+    // Adding an IntentKind must bump SCOPE_VERSION in both apps/web and apps/mobile so older tabs
+    // receive versionchange instead of failing to decode the new outbox row.
+    expect(SCOPE_VERSION).toBe(6);
+    expect([...INTENT_KINDS]).toEqual([
+      "priceList.create",
+      "priceList.update",
+      "expenses.record",
+      "expenses.edit",
+      "templates.create",
+      "templates.update",
+      "templates.removeSchedule",
+      "notifications.markRead",
+      "notifications.updatePreferences",
+      "workspaceNotifications.updatePreferences",
+      "workspaceWebhooks.updateWebhook",
+      "bankMovements.updateFeed",
+      "contacts.create",
+      "contacts.update",
+      "documents.createDraft",
+      "documents.editDraft",
+      "documents.discardDraft",
+      "workspace.updateSettings",
+      "branding.updateBranding",
+      "account.updatePreferences",
+    ]);
   });
 
   test("native coordination acquires exclusive in-process locks", async () => {

@@ -4,8 +4,11 @@
  * an earlier one, because a database may skip any number of versions.
  */
 
-// v5 adds dedicated normalized cache stores for lookups, collection progress, and saved views.
-export const SCOPE_VERSION = 5;
+// v5 closes older connections before notifications.updatePreferences,
+// workspaceNotifications.updatePreferences, workspaceWebhooks.updateWebhook,
+// or bankMovements.updateFeed intents enter the existing outbox.
+// v6 adds dedicated normalized cache stores for lookups, collection progress, and saved views.
+export const SCOPE_VERSION = 6;
 
 export const STORES = {
   /** `CachedRecord`, keyed `[collection, id]`. */
@@ -49,7 +52,7 @@ const upgradeScope = (db: IDBDatabase, oldVersion: number): void => {
     db.createObjectStore(STORES.outbox, { keyPath: "id" });
   }
   if (oldVersion < 2) db.createObjectStore(STORES.retention);
-  if (oldVersion < 5) {
+  if (oldVersion < 6) {
     if (!db.objectStoreNames.contains(STORES.lookups)) {
       db.createObjectStore(STORES.lookups, { keyPath: "id" });
     }

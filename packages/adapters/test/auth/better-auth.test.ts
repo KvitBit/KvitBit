@@ -20,6 +20,7 @@ import {
   authOptions,
   CLIENT_METADATA_GUARD_MAX_BYTES,
   type EmailRateLimiter,
+  FRESH_SESSION_MAX_AGE_SECONDS,
   guardClientMetadataFetch,
   makeAuth,
   makeEmailRateLimiter,
@@ -223,9 +224,11 @@ describe("makeAuth configuration", () => {
       "oauth-provider",
       "cimd",
       "kvitbit-edge-hooks",
+      "kvitbit-active-sessions",
       "kvitbit-shared-device",
     ]);
     const options = authOptions(config());
+    expect(options.session.freshAge).toBe(FRESH_SESSION_MAX_AGE_SECONDS);
     expect(options.emailAndPassword.requireEmailVerification).toBe(true);
     expect(options.emailAndPassword.revokeSessionsOnPasswordReset).toBe(true);
     expect(options.advanced.cookiePrefix).toBe("kvitbit");

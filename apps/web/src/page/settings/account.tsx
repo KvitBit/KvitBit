@@ -15,6 +15,7 @@ import {
   PushDevices,
   PushDeviceView,
   type ThemeSource,
+  Unauthorized,
   VapidPublicKey,
 } from "@kvitbit/api-contract";
 import {
@@ -38,6 +39,7 @@ import {
   authFetch,
   Failure,
   failureFromUnknown,
+  failureOf,
   lookupStrict,
   queuedWrite,
   request,
@@ -98,7 +100,7 @@ import {
   Tabs,
   TextField,
 } from "../../ui/kit";
-import { cn, ui } from "../../ui/styles";
+import { buttonVariants, cn, ui } from "../../ui/styles";
 import { sCopy } from "./copy";
 import { PasskeyItem, SessionItem } from "./models";
 import { NotificationMatrix } from "./notification-matrix-view";
@@ -285,6 +287,7 @@ export const Message = UiSchema.TaggedEnum({
     enabled: Schema.Boolean,
   },
   SavedNotificationPrefs: { data: NotificationPreferences },
+  QueuedNotificationPrefs: { edit: PendingEdit },
   FailedSaveNotificationPref: {
     topic: AlertTopic,
     channel: NotificationChannel,
@@ -347,7 +350,9 @@ export const Message = UiSchema.TaggedEnum({
   StartedOAuthLink: { provider: OAuthProviderId, redirected: Schema.Boolean },
   FinishedOAuthUnlink: {
     provider: OAuthProviderId,
-    error: Schema.NullOr(Schema.Literals(["lastMethod", "unlinkFailed"])),
+    error: Schema.NullOr(
+      Schema.Literals(["lastMethod", "unlinkFailed", "reauthenticationRequired"]),
+    ),
   },
   FailedAccounts: { seq: Remote.Seq, failure: Failure },
   ChangedNewPasskeyName: { value: Schema.String },
@@ -420,10 +425,14 @@ const cmdSaveNotificationPref = (
   cmd(
     Message,
     "Account.SaveNotificationPref",
-    request(
-      (c) => c.notifications.updatePreferences({ payload }),
-      (data): Message => Message.SavedNotificationPrefs({ data }),
-      (failure): Message => Message.FailedSaveNotificationPref({ ...toggle, failure }),
+    queuedWrite(
+      "notifications.updatePreferences",
+      { payload },
+      {
+        confirmed: (data): Message => Message.SavedNotificationPrefs({ data }),
+        queued: (edit): Message => Message.QueuedNotificationPrefs({ edit }),
+        failed: (failure): Message => Message.FailedSaveNotificationPref({ ...toggle, failure }),
+      },
     ),
   );
 
@@ -435,10 +444,15 @@ const cmdSaveNotificationSettings = (
   cmd(
     Message,
     "Account.SaveNotificationSettings",
-    request(
-      (c) => c.notifications.updatePreferences({ payload }),
-      (data): Message => Message.SavedNotificationPrefs({ data }),
-      (failure): Message => Message.FailedSaveNotificationSettings({ previous, payload, failure }),
+    queuedWrite(
+      "notifications.updatePreferences",
+      { payload },
+      {
+        confirmed: (data): Message => Message.SavedNotificationPrefs({ data }),
+        queued: (edit): Message => Message.QueuedNotificationPrefs({ edit }),
+        failed: (failure): Message =>
+          Message.FailedSaveNotificationSettings({ previous, payload, failure }),
+      },
     ),
   );
 
@@ -1282,6 +1296,7 @@ const notificationHandlers = (model: Model) =>
       };
     },
     SavedNotificationPrefs: ({ data }) => ({ model: mapNotificationPrefs(model, () => data) }),
+    QueuedNotificationPrefs: () => ({ model }),
     FailedSaveNotificationPref: ({ failure, ...toggle }) => ({
       model: {
         ...mapNotificationPrefs(model, (d) =>
@@ -2113,9 +2128,13 @@ const oauthHandlers = (model: Model) =>
     FinishedOAuthUnlink: ({ provider, error }) => {
       const security = model.security;
       const hasPassword = Remote.load(security.hasPassword);
+      const reauthRequired = error === "reauthenticationRequired";
       return {
         model: {
           ...model,
+          actionFailure: reauthRequired
+            ? failureOf(Unauthorized.make({ reason: "reauthentication_required" }))
+            : model.actionFailure,
           security: {
             ...security,
             hasPassword,
@@ -2124,7 +2143,7 @@ const oauthHandlers = (model: Model) =>
               error === null
                 ? Arr.filter(security.oauthAccounts, (entry) => entry.provider !== provider)
                 : security.oauthAccounts,
-            oauthError: error === null ? null : { provider, error },
+            oauthError: error === null || reauthRequired ? null : { provider, error },
           },
         },
         commands: [cmdLoadAccounts(Remote.seqOf(hasPassword))],
@@ -3449,7 +3468,20 @@ export const view: {
         }))}
       />
       {model.actionFailure !== null && (
-        <Banner tone="error" text={textOf(t, model.actionFailure.text)} />
+        <Banner
+          tone="error"
+          text={textOf(t, model.actionFailure.text)}
+          action={
+            model.actionFailure.text.key === "error.unauthorized.reauthentication_required" ? (
+              <a
+                class={buttonVariants({ size: "small" })}
+                href={href({ _tag: "SignIn", returnTo: href({ _tag: "Account", tab: activeTab }) })}
+              >
+                {t.t("common.action.signIn")}
+              </a>
+            ) : undefined
+          }
+        />
       )}
       {body}
     </Page>

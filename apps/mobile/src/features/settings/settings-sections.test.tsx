@@ -34,6 +34,7 @@ import { ThemeProvider } from "../../theme/theme-provider";
 import { DEFAULT_PREFERENCE, type ThemePreference } from "../../theme/theme-state";
 import { OverlayContextProvider } from "../../ui/overlay";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
+import { reactEventHandler } from "../documents/react-event.test-utils";
 import { uiShim } from "../documents/test-ui-shim";
 
 const push = mock((_url: string) => undefined);
@@ -213,6 +214,23 @@ describe("Settings sections wired to KvitbitApi", () => {
         const path = Str.replace(TRAILING_SLASH, "")(url.pathname);
         if (bookMutations !== null && Str.includes("/address-books")(path)) {
           return bookMutations(req, path);
+        }
+        if (path === `/api/v1/workspaces/${WORKSPACE_ID}/close`) {
+          return Response.json(
+            {
+              _tag: "Unauthorized",
+              code: "Unauthorized",
+              message: "Re-authentication required",
+              reason: "reauthentication_required",
+            },
+            { status: 401 },
+          );
+        }
+        if (path === "/api/auth/delete-user") {
+          return Response.json(
+            { code: "SESSION_EXPIRED", message: "Session expired" },
+            { status: 400 },
+          );
         }
         if (path === `/api/v1/workspaces/${WORKSPACE_ID}/contacts-backend`) {
           if (req.method === "PUT") {
@@ -870,5 +888,94 @@ describe("Settings sections wired to KvitbitApi", () => {
     } finally {
       aresTerminatedOn = null;
     }
+  });
+
+  test("DangerZoneSection shows a Sign in re-auth action for workspace close and standalone Delete account", async () => {
+    const overlay = recordedOverlay();
+    overlay.answer = true;
+    push.mockClear();
+    const sessionValue = {
+      state: {
+        status: "signed-in" as const,
+        user: { id: "u-1", email: "filip@example.com", name: "Filip", emailVerified: true },
+        token: "tok",
+      },
+      origin,
+      auth: makeAuthFetch(origin, () => "tok"),
+      signedIn: () => Promise.resolve(true),
+      refresh: () => Promise.resolve(),
+      clear: () => Promise.resolve(),
+    };
+    await root.render(
+      <TestProviders locale="en" overlay={overlay}>
+        <SessionContext.Provider value={sessionValue}>
+          <ApiProvider token="tok" origin={origin}>
+            <WorkspaceProvider
+              workspace={makeWorkspace({ role: "owner" })}
+              workspaces={[makeWorkspace({ role: "owner" })]}
+              reload={() => undefined}
+            >
+              <DangerZoneSection />
+            </WorkspaceProvider>
+          </ApiProvider>
+        </SessionContext.Provider>
+      </TestProviders>,
+    );
+
+    const findSignIn = () =>
+      Arr.findFirst(
+        Array.from(root.container().querySelectorAll("button")),
+        (btn) => btn.textContent === "Sign in",
+      );
+
+    // 1. Workspace close -> 401 reauthentication_required -> Sign in action
+    await act(() => {
+      const input = root.container().querySelector('[data-testid="danger-close-confirm"]');
+      reactEventHandler(input, "onChange")({ target: { value: "Acme s.r.o." } });
+    });
+    await act(async () => {
+      const submit = root.container().querySelector('[data-testid="danger-close-submit"]');
+      reactEventHandler(submit, "onClick")();
+      await Promise.resolve();
+    });
+    await waitForRender({
+      check: () => Option.isSome(findSignIn()),
+      attempts: 50,
+    });
+    const closeSignIn = Option.getOrThrow(findSignIn());
+    await act(() => {
+      reactEventHandler(closeSignIn, "onClick")();
+    });
+    expect(push).toHaveBeenCalledWith("/sign-in?returnTo=%2Fw%2Facme%2Fsettings%2Fdanger-zone");
+
+    // 2. Standalone DeleteAccountSection -> 400 SESSION_EXPIRED -> Sign in action
+    push.mockClear();
+    await act(() => {
+      const input = root.container().querySelector('[data-testid="delete-account-phrase"]');
+      reactEventHandler(input, "onChange")({ target: { value: "filip@example.com" } });
+    });
+    await act(async () => {
+      const submit = root.container().querySelector('[data-testid="delete-account-submit"]');
+      reactEventHandler(submit, "onClick")();
+      await Promise.resolve();
+    });
+    await waitForRender({
+      check: () =>
+        Arr.filter(
+          Array.from(root.container().querySelectorAll("button")),
+          (btn) => btn.textContent === "Sign in",
+        ).length === 2,
+      attempts: 50,
+    });
+    const signInButtons = Arr.filter(
+      Array.from(root.container().querySelectorAll("button")),
+      (btn) => btn.textContent === "Sign in",
+    );
+    const deleteSignIn = signInButtons[1];
+    expect(deleteSignIn).toBeDefined();
+    await act(() => {
+      reactEventHandler(deleteSignIn ?? null, "onClick")();
+    });
+    expect(push).toHaveBeenCalledWith("/sign-in?returnTo=%2Fw%2Facme%2Fsettings%2Fdanger-zone");
   });
 });
