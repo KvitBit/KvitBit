@@ -43,6 +43,16 @@ const mapRoles = (type: string | null): readonly [ContactRole, ...Array<ContactR
   return ["customer"];
 };
 
+// Only Czech registration numbers are IČOs and eligible for duplicate matching.
+const registration = (block: string, prefix: "" | "supplier_") => {
+  const country = parseCountry(findTag({ xml: block, tag: `${prefix}country` }));
+  const number = findTag({ xml: block, tag: `${prefix}registration_no` });
+  const note = findTag({ xml: block, tag: "private_note" });
+  if (country === "CZ" || number === null) return { country, ico: number, note };
+  const label = `Registration number (${country}): ${number}`;
+  return { country, ico: null, note: note === null ? label : `${note}\n${label}` };
+};
+
 const parseSubjectBlock = (block: string, index: number): ImportedContact | null => {
   const name = findTag({ xml: block, tag: "name" });
   if (name === null) {
@@ -53,26 +63,27 @@ const parseSubjectBlock = (block: string, index: number): ImportedContact | null
   const dueDays = dueRaw !== null ? Number.parseInt(dueRaw, 10) : Number.NaN;
   const currency = findTag({ xml: block, tag: "currency" });
   const language = parseLocale(findTag({ xml: block, tag: "language" }));
+  const { country, ico, note } = registration(block, "");
   const hasDue = Number.isFinite(dueDays) && dueDays > 0;
 
   return {
     externalId,
     name,
     roles: mapRoles(findTag({ xml: block, tag: "type" })),
-    ico: findTag({ xml: block, tag: "registration_no" }),
+    ico,
     dic: findTag({ xml: block, tag: "vat_no" }),
     address: {
       street: findTag({ xml: block, tag: "street" }),
       city: findTag({ xml: block, tag: "city" }),
       postalCode: findTag({ xml: block, tag: "zip" }),
-      country: parseCountry(findTag({ xml: block, tag: "country" })),
+      country,
     },
     billingEmails: parseEmails([
       findTag({ xml: block, tag: "email" }),
       findTag({ xml: block, tag: "email_copy" }),
     ]),
     phone: findTag({ xml: block, tag: "phone" }),
-    note: findTag({ xml: block, tag: "private_note" }),
+    note,
     defaults:
       currency !== null || language !== undefined || hasDue
         ? {
@@ -220,6 +231,37 @@ const parseInvoiceBlock = (
   };
 };
 
+const expenseVat = (block: string, externalId: string, warnings: ImportWarning[]) => {
+  const vatLines: Array<ImportedExpenseVatLine> = [];
+  // Fakturoid's summary includes quantities and rounding. Older exports use line totals.
+  const items = EffectArray.flatMap(findBlocks({ xml: block, tag: "vat_summary" }), (xml) =>
+    findBlocks({ xml, tag: "item" }),
+  );
+  const summary = items.length > 0;
+  for (const line of summary ? items : findBlocks({ xml: block, tag: "line" })) {
+    const base = summary
+      ? findTag({ xml: line, tag: "price" })
+      : (findTag({ xml: line, tag: "total_price_without_vat" }) ??
+        findTag({ xml: line, tag: "unit_price" }));
+    if (base === null) {
+      continue;
+    }
+    vatLines.push({
+      treatment: mapVatRate({
+        rateRaw: findTag({ xml: line, tag: "vat_rate" }),
+        reverseCharge: false,
+        entity: "expense",
+        externalId,
+        warnings,
+      }),
+      base,
+      vat: findTag({ xml: line, tag: summary ? "vat" : "total_vat" }) ?? "0",
+    });
+  }
+
+  return vatLines;
+};
+
 const parseExpenseBlock = (
   block: string,
   index: number,
@@ -233,27 +275,8 @@ const parseExpenseBlock = (
   }
 
   const currency = parseCurrency(findTag({ xml: block, tag: "currency" }));
-  const vatLines: Array<ImportedExpenseVatLine> = [];
-  for (const line of findBlocks({ xml: block, tag: "line" })) {
-    const base =
-      findTag({ xml: line, tag: "total_price_without_vat" }) ??
-      findTag({ xml: line, tag: "unit_price" });
-    if (base === null) {
-      continue;
-    }
-    vatLines.push({
-      treatment: mapVatRate({
-        rateRaw: findTag({ xml: line, tag: "vat_rate" }),
-        reverseCharge: false,
-        entity: "expense",
-        externalId,
-        warnings,
-      }),
-      base,
-      vat: findTag({ xml: line, tag: "total_vat" }) ?? "0",
-    });
-  }
-
+  const vatLines = expenseVat(block, externalId, warnings);
+  const { ico, note } = registration(block, "supplier_");
   const subjectId = findTag({ xml: block, tag: "subject_id" });
   const supplierName = findTag({ xml: block, tag: "supplier_name" });
   const tags = EffectArray.filter(
@@ -268,7 +291,7 @@ const parseExpenseBlock = (
       supplierName !== null
         ? {
             name: supplierName,
-            ico: findTag({ xml: block, tag: "supplier_registration_no" }),
+            ico,
             dic: findTag({ xml: block, tag: "supplier_vat_no" }),
           }
         : undefined,
@@ -280,7 +303,7 @@ const parseExpenseBlock = (
     total,
     vatLines,
     tags,
-    note: findTag({ xml: block, tag: "private_note" }),
+    note,
     payments: parsePayments(block, `exp:${externalId}`, currency, null),
   };
 };

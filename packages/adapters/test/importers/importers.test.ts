@@ -445,4 +445,41 @@ describe("export-only provider importers", () => {
     );
     expect(outcome.expenses.items).toHaveLength(2);
   });
+
+  test("Fakturoid keeps foreign registrations out of IČO matching and uses VAT summary amounts", () => {
+    const { bundle } = inspectImportFiles({
+      provider: "fakturoid",
+      files: [
+        {
+          name: "subjects.xml",
+          content: `<subjects><subject>
+          <id>7</id><name>Example</name><country>DE</country>
+          <registration_no>HRB42</registration_no><private_note>Original</private_note>
+        </subject></subjects>`,
+        },
+        {
+          name: "expenses.xml",
+          content: `<expenses><expense>
+          <id>8</id><issued_on>2025-01-02</issued_on><total>298</total>
+          <supplier_name>Example</supplier_name><supplier_country>DE</supplier_country>
+          <supplier_registration_no>HRB42</supplier_registration_no>
+          <lines><line><quantity>2</quantity><unit_price>100</unit_price><vat_rate>21</vat_rate></line>
+          <line><unit_price>50</unit_price><vat_rate>12</vat_rate></line></lines>
+          <vat_summary>
+            <item><vat_rate>21</vat_rate><price>200</price><vat>42</vat><native_price>5000</native_price></item>
+            <item><vat_rate>12</vat_rate><price>50</price><vat>6</vat></item>
+          </vat_summary>
+        </expense></expenses>`,
+        },
+      ],
+    });
+    expect(bundle.contacts[0]?.ico).toBeNull();
+    expect(bundle.contacts[0]?.note).toBe("Original\nRegistration number (DE): HRB42");
+    expect(bundle.expenses[0]?.supplierManual?.ico).toBeNull();
+    expect(bundle.expenses[0]?.note).toBe("Registration number (DE): HRB42");
+    expect(bundle.expenses[0]?.vatLines).toEqual([
+      { treatment: "standard", base: "200", vat: "42" },
+      { treatment: "reduced", base: "50", vat: "6" },
+    ]);
+  });
 });
