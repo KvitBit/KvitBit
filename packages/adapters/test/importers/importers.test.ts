@@ -385,4 +385,64 @@ describe("export-only provider importers", () => {
       ).toEqual(["99", "1000", "3000", "2999"]);
     }
   });
+
+  test("correcting a rejected supplier imports all its deferred expenses exactly once", async () => {
+    const bundleFor = (registration: string) =>
+      inspectImportFiles({
+        provider: "fakturoid",
+        files: [
+          {
+            name: "contacts.xml",
+            content: Str.replace(FAKTUROID_SUBJECTS_XML, "27074358", registration),
+          },
+          {
+            name: "manual.xml",
+            content: Str.replace(
+              FAKTUROID_EXPENSES_XML,
+              "<subject_id>",
+              "<supplier_name>Cloud Hosting</supplier_name><subject_id>",
+            ),
+          },
+          {
+            name: "linked.xml",
+            content: Fn.pipe(
+              FAKTUROID_EXPENSES_XML,
+              Str.replace("3001", "3002"),
+              Str.replace("FV-2025-998", "FV-2025-999"),
+            ),
+          },
+        ],
+      }).bundle;
+    const outcome = ok(
+      await runCore(
+        account(),
+        Effect.gen(function* () {
+          const { owner } = yield* onboard(account(), "vat_payer");
+          return yield* asCaller(
+            owner,
+            Effect.gen(function* () {
+              const run = (registration: string) =>
+                executeImportBundle({
+                  caller: owner,
+                  bundle: bundleFor(registration),
+                  include: { contacts: true, documents: true, expenses: true, payments: false },
+                });
+              const first = yield* run("GB12345");
+              const corrected = yield* run("27074358");
+              yield* run("27074358");
+              const expenses = yield* (yield* Expenses).list(owner, {});
+              return { first, corrected, expenses };
+            }),
+          );
+        }),
+        { registry },
+      ),
+    );
+    expect(outcome.first.expensesImported).toBe(0);
+    expect(outcome.corrected.expensesImported).toBe(2);
+    expect(EffectArray.map(outcome.expenses.items, (row) => row.supplierDocumentNumber)).toEqual(
+      expect.arrayContaining(["FV-2025-998", "FV-2025-999"]),
+    );
+    expect(outcome.expenses.items).toHaveLength(2);
+  });
 });

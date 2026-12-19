@@ -307,8 +307,9 @@ const resolveSupplier = (exp: ImportedExpense, matches: ContactMatches) => {
   const id = exp.supplierExternalId;
   const contact = id === undefined ? undefined : matches.ids.get(id);
   if (contact !== undefined) return { contact };
-  if (exp.supplierManual !== undefined) return { manual: exp.supplierManual };
-  return id !== undefined && matches.rejected.has(id) ? null : undefined;
+  // A corrected contact must not change the supplier under an already used expense request key.
+  if (id !== undefined && matches.rejected.has(id)) return null;
+  return exp.supplierManual === undefined ? undefined : { manual: exp.supplierManual };
 };
 
 const importExpense = Effect.fn("importExpense")(function* (
