@@ -5,7 +5,7 @@
     "": {
       "name": "kvitbit",
       "devDependencies": {
-        "@babel/parser": "8.1.6",
+        "@babel/parser": "8.1.7",
         "@babel/types": "8.1.3",
         "@biomejs/biome": "2.6.10",
         "@distilled.cloud/neon": "1.0.0-rc.23",
@@ -252,7 +252,7 @@
       "name": "@kvitbit/effect-ui-jsx",
       "version": "0.0.0",
       "dependencies": {
-        "@babel/parser": "8.1.6",
+        "@babel/parser": "8.1.7",
         "@babel/types": "8.1.3",
         "@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@5f8b357",
         "@jridgewell/gen-mapping": "0.3.13",
@@ -369,7 +369,7 @@
 
     "@babel/helpers": ["@babel/helpers@7.29.15", "", { "dependencies": { "@babel/template": "^7.29.7", "@babel/types": "^7.29.15" } }, "sha512-l+ezV2czw3t2d2ELq+3CwPL4WLKK5O8IywBXb9/gpmbCOVZFmRYJPmHVqSCv2k+8iKbE30Zf54siOoIZ52XOxA=="],
 
-    "@babel/parser": ["@babel/parser@8.1.6", "", { "dependencies": { "@babel/types": "^8.1.6" }, "bin": { "parser": "bin/babel-parser.js" } }, "sha512-ewaBwtMMn8yE9QWL1HFqeLuUYn+x99czIYeK+zy0Be6RvVsSLbXf8T9/MO4u9WUHBtmAfjLbIBNbQUvPuDRE/Q=="],
+    "@babel/parser": ["@babel/parser@8.1.7", "", { "dependencies": { "@babel/types": "^8.1.6" }, "bin": { "parser": "bin/babel-parser.js" } }, "sha512-IeoTsDpexObyay4A7bgKja/7NjfJ1rJiDylxwudtKuNwDB9LTjZfe+KCzqIGVL4hIr6QGAdpPWtiJwZdaivP/Q=="],
 
     "@babel/plugin-proposal-decorators": ["@babel/plugin-proposal-decorators@7.29.7", "", { "dependencies": { "@babel/helper-create-class-features-plugin": "^7.29.7", "@babel/helper-plugin-utils": "^7.29.7", "@babel/plugin-syntax-decorators": "^7.29.7" }, "peerDependencies": { "@babel/core": "^7.0.0-0" } }, "sha512-EtU0Hi3GvrTqD56xKmZvV/uCXK2ZbwVNPNLAquVItcAZpUhkXwWlo3Fmj0c2LxgSf2I8IDULeAepwNP1OefLXg=="],
 
