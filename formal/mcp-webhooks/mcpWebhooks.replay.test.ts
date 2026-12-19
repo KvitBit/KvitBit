@@ -946,7 +946,7 @@ describe("WebhookLifecycle.tla replay", () => {
         const webhookRow = Option.getOrThrow(
           Arr.findFirst(
             deliveries,
-            (d) => d.channel === "webhook" && d.targetAddress === String(created.webhook.id),
+            (d) => d.target._tag === "PersonalWebhook" && d.target.webhookId === created.webhook.id,
           ),
         );
         expect(webhookRow.status).toBe("deferred");
@@ -1017,7 +1017,7 @@ describe("WebhookLifecycle.tla replay", () => {
         const deliveries = yield* store.transaction(
           repo.deliveriesOfEvent(fanoutJob.workspaceId, fanoutJob.id),
         );
-        const webhookRows = Arr.filter(deliveries, (d) => d.channel === "webhook");
+        const webhookRows = Arr.filter(deliveries, (d) => d.target._tag === "PersonalWebhook");
         expect(webhookRows.length).toBe(3);
 
         for (const row of webhookRows) {
@@ -1026,7 +1026,7 @@ describe("WebhookLifecycle.tla replay", () => {
         const after = yield* store.transaction(
           repo.deliveriesOfEvent(fanoutJob.workspaceId, fanoutJob.id),
         );
-        const afterHooks = Arr.filter(after, (d) => d.channel === "webhook");
+        const afterHooks = Arr.filter(after, (d) => d.target._tag === "PersonalWebhook");
         expect(Arr.map(afterHooks, (d) => d.status)).toEqual(["skipped", "skipped", "skipped"]);
         expect((yield* Ref.get(capture.sent)).length).toBe(0);
         expect(hMember.webhook.id).toBeTruthy();
