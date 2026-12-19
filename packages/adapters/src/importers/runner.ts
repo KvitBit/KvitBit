@@ -43,6 +43,7 @@ const makeRequestKey = (bundle: ImportBundle, entity: string, externalId: string
 const findContact = Effect.fn("findContact")(function* (
   caller: MemberCaller,
   contact: ImportedContact,
+  history?: { bundle: ImportBundle; include: ImportInclude },
 ) {
   const ico = contact.ico ?? contact.previousRegistration?.ico;
   if (ico === null || ico === undefined) return null;
@@ -60,7 +61,23 @@ const findContact = Effect.fn("findContact")(function* (
           item.note === contact.previousRegistration?.note &&
           item.dic === contact.dic)),
   );
-  return Option.isSome(match) ? match.value.id : null;
+  if (Option.isSome(match)) return match.value.id;
+  if (history !== undefined && contact.previousRegistration !== undefined) {
+    for (const candidate of found.items) {
+      if (candidate.ico !== ico) continue;
+      if (
+        yield* hasLinkedRequest(
+          caller,
+          history.bundle,
+          history.include,
+          contact.externalId,
+          candidate.id,
+        )
+      )
+        return candidate.id;
+    }
+  }
+  return null;
 });
 
 /** Computes a dry-run preview (including IČO duplicate matches) without writing any records. */
@@ -129,8 +146,9 @@ const importContact = Effect.fn("importContact")(function* (
   bundle: ImportBundle,
   contact: ImportedContact,
   warnings: ImportWarning[],
+  include: ImportInclude,
 ) {
-  const existing = yield* findContact(caller, contact);
+  const existing = yield* findContact(caller, contact, { bundle, include });
   if (existing !== null) return existing;
   const contacts = yield* Contacts;
   const save = (fields: Pick<ImportedContact, "ico" | "note">) =>
@@ -197,13 +215,11 @@ const recordDocumentPayments = Effect.fn("recordDocumentPayments")(function* (
   return count;
 });
 
-const importDocument = Effect.fn("importDocument")(function* (
+const issueDocument = Effect.fn("issueDocument")(function* (
   caller: MemberCaller,
   bundle: ImportBundle,
   doc: ImportedDocument,
   contactId: ContactId,
-  includePayments: boolean,
-  warnings: ImportWarning[],
 ) {
   const documents = yield* Documents;
 
@@ -215,7 +231,7 @@ const importDocument = Effect.fn("importDocument")(function* (
     vat: line.vat,
   }));
   if (firstLine === undefined) {
-    return 0;
+    return null;
   }
 
   const input: DocumentInput = {
@@ -238,19 +254,33 @@ const importDocument = Effect.fn("importDocument")(function* (
         : undefined,
   };
 
-  const issued = yield* documents
-    .issue(caller, { input }, { requestKey: makeRequestKey(bundle, "document", doc.externalId) })
-    .pipe(
-      Effect.catchTag(
-        "Invalid",
-        skipInvalid(warnings, {
-          entity: "document",
-          externalId: doc.externalId,
-          documentNumber: doc.number,
-          date: doc.issuedOn,
-        }),
-      ),
-    );
+  return yield* documents.issue(
+    caller,
+    { input },
+    { requestKey: makeRequestKey(bundle, "document", doc.externalId) },
+  );
+});
+
+const importDocument = Effect.fn("importDocument")(function* (
+  caller: MemberCaller,
+  bundle: ImportBundle,
+  doc: ImportedDocument,
+  contactId: ContactId,
+  includePayments: boolean,
+  warnings: ImportWarning[],
+) {
+  const documents = yield* Documents;
+  const issued = yield* issueDocument(caller, bundle, doc, contactId).pipe(
+    Effect.catchTag(
+      "Invalid",
+      skipInvalid(warnings, {
+        entity: "document",
+        externalId: doc.externalId,
+        documentNumber: doc.number,
+        date: doc.issuedOn,
+      }),
+    ),
+  );
   if (issued === null) return null;
 
   let current = yield* documents.get(caller, issued.id);
@@ -302,13 +332,13 @@ const importContacts = Effect.fn("importContacts")(function* (
   caller: MemberCaller,
   bundle: ImportBundle,
   warnings: ImportWarning[],
-  enabled: boolean,
+  include: ImportInclude,
 ) {
   const ids = new Map<string, ContactId>();
   const rejected = new Set<string>();
-  if (enabled) {
+  if (include.contacts) {
     for (const contact of bundle.contacts) {
-      const id = yield* importContact(caller, bundle, contact, warnings);
+      const id = yield* importContact(caller, bundle, contact, warnings, include);
       if (id === null) rejected.add(contact.externalId);
       else ids.set(contact.externalId, id);
     }
@@ -368,27 +398,14 @@ const previousExpense = (
   vatLines: fields.vatLines,
 });
 
-const importExpense = Effect.fn("importExpense")(function* (
+const recordExpense = Effect.fn("recordExpense")(function* (
   caller: MemberCaller,
   bundle: ImportBundle,
   exp: ImportedExpense,
   matches: ContactMatches,
-  includePayments: boolean,
-  warnings: ImportWarning[],
 ) {
   const expenses = yield* Expenses;
   const supplier = resolveSupplier(exp, matches);
-  if (supplier === null) {
-    warnings.push({
-      entity: "expense",
-      externalId: exp.externalId,
-      documentNumber: exp.supplierDocumentNumber ?? undefined,
-      code: "import.invalid",
-      message: "supplier (contact.invalid)",
-    });
-    return null;
-  }
-
   const record = (fields: ImportedExpense) =>
     expenses.record(
       caller,
@@ -414,7 +431,7 @@ const importExpense = Effect.fn("importExpense")(function* (
       },
       { requestKey: makeRequestKey(bundle, "expense", exp.externalId) },
     );
-  const write = record(exp).pipe(
+  return yield* record(exp).pipe(
     Effect.catchTag("Conflict", (error) =>
       error.reason === "idempotency_mismatch" &&
       exp.previousFields !== undefined &&
@@ -426,7 +443,58 @@ const importExpense = Effect.fn("importExpense")(function* (
         : Effect.fail(error),
     ),
   );
-  const recorded = yield* write.pipe(
+});
+
+// The old importer could reuse an IČO without saving a request for the alias.
+// Only an exact replay of a linked write can establish a different-name association.
+const hasLinkedRequest = Effect.fn("hasLinkedRequest")(function* (
+  caller: MemberCaller,
+  bundle: ImportBundle,
+  include: ImportInclude,
+  externalId: string,
+  id: ContactId,
+) {
+  for (const doc of include.documents ? bundle.documents : []) {
+    if (doc.contactExternalId !== externalId) continue;
+    const issued = yield* issueDocument(caller, bundle, doc, id).pipe(
+      Effect.provideService(ReplayOnly, true),
+      Effect.catchTag("Conflict", () => Effect.succeed(null)),
+    );
+    if (issued !== null) return true;
+  }
+  const matches: ContactMatches = { ids: new Map([[externalId, id]]), rejected: new Set() };
+  for (const exp of include.expenses ? bundle.expenses : []) {
+    if (exp.supplierExternalId !== externalId) continue;
+    const recorded = yield* recordExpense(caller, bundle, exp, matches).pipe(
+      Effect.provideService(ReplayOnly, true),
+      Effect.catchTag("Conflict", () => Effect.succeed(null)),
+    );
+    if (recorded !== null) return true;
+  }
+  return false;
+});
+
+const importExpense = Effect.fn("importExpense")(function* (
+  caller: MemberCaller,
+  bundle: ImportBundle,
+  exp: ImportedExpense,
+  matches: ContactMatches,
+  includePayments: boolean,
+  warnings: ImportWarning[],
+) {
+  const supplier = resolveSupplier(exp, matches);
+  if (supplier === null) {
+    warnings.push({
+      entity: "expense",
+      externalId: exp.externalId,
+      documentNumber: exp.supplierDocumentNumber ?? undefined,
+      code: "import.invalid",
+      message: "supplier (contact.invalid)",
+    });
+    return null;
+  }
+
+  const recorded = yield* recordExpense(caller, bundle, exp, matches).pipe(
     Effect.catchTag(
       "Invalid",
       skipInvalid(warnings, {
@@ -454,7 +522,7 @@ export const executeImportBundle = Effect.fn("executeImportBundle")(function* ({
   readonly include?: ImportInclude;
 }) {
   const warnings: Array<ImportWarning> = [...bundle.warnings];
-  const matches = yield* importContacts(caller, bundle, warnings, include.contacts);
+  const matches = yield* importContacts(caller, bundle, warnings, include);
   const contactIdMap = matches.ids;
 
   let documentsImported = 0;

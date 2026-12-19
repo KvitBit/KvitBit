@@ -588,6 +588,96 @@ describe("export-only provider importers", () => {
     expect(result.retry.contactsImported).toBe(3);
   });
 
+  for (const previous of ["invoice", "expense", "neither"]) {
+    test(`foreign trading names need a matching historical request (saved ${previous})`, async () => {
+      const { bundle } = inspectImportFiles({
+        provider: "fakturoid",
+        files: [
+          {
+            name: "contacts.xml",
+            content: `<subjects><subject><id>b</id><name>Trading Name</name>
+          <country>DE</country><registration_no>27074358</registration_no></subject></subjects>`,
+          },
+          {
+            name: "invoices.xml",
+            content: `<invoices><invoice><id>101</id><number>2025-0001</number>
+          <subject_id>b</subject_id><issued_on>2025-01-02</issued_on><currency>CZK</currency>
+          <lines><line><name>Service</name><quantity>1</quantity><unit_price>100</unit_price>
+          <vat_rate>21</vat_rate></line></lines></invoice></invoices>`,
+          },
+          {
+            name: "expenses.xml",
+            content: `<expenses><expense><id>301</id><subject_id>b</subject_id>
+          <supplier_name>Trading Name</supplier_name><issued_on>2025-01-02</issued_on>
+          <currency>CZK</currency><total>100</total></expense></expenses>`,
+          },
+        ],
+      });
+      const result = ok(
+        await runCore(
+          account(),
+          Effect.gen(function* () {
+            const { owner } = yield* onboard(account(), "vat_payer");
+            return yield* asCaller(
+              owner,
+              Effect.gen(function* () {
+                const contacts = yield* Contacts;
+                const documents = yield* Documents;
+                const expenses = yield* Expenses;
+                const original = yield* contacts.save(owner, {
+                  name: "Legal Name",
+                  ico: "27074358",
+                  address: { country: "DE" },
+                });
+                // Recreate the old parser's IČO match, which left no contact request for b.
+                yield* executeImportBundle({
+                  caller: owner,
+                  bundle: {
+                    ...bundle,
+                    contacts: EffectArray.map(bundle.contacts, (contact) => ({
+                      ...contact,
+                      ico: "27074358",
+                    })),
+                    documents: previous === "invoice" ? bundle.documents : [],
+                    expenses: previous === "expense" ? bundle.expenses : [],
+                  },
+                });
+                const beforeDocs = yield* documents.list(owner, {});
+                const beforeExpenses = yield* expenses.list(owner, {});
+                const retry = yield* executeImportBundle({ caller: owner, bundle });
+                return {
+                  original,
+                  retry,
+                  beforeDocs,
+                  beforeExpenses,
+                  contacts: yield* contacts.search(owner, {}),
+                  docs: yield* documents.list(owner, {}),
+                  expenses: yield* expenses.list(owner, {}),
+                };
+              }),
+            );
+          }),
+          { registry },
+        ),
+      );
+      expect(result.retry.warnings).toEqual([]);
+      expect(result.retry.contactIdMap.get("b") === result.original.id).toBe(
+        previous !== "neither",
+      );
+      expect(
+        EffectArray.filter(result.contacts.items, (item) => item.address.country === "DE"),
+      ).toHaveLength(previous === "neither" ? 2 : 1);
+      expect(result.docs.items).toHaveLength(1);
+      expect(result.expenses.items).toHaveLength(1);
+      expect(EffectArray.map(result.docs.items, (row) => row.id)).toEqual(
+        expect.arrayContaining(EffectArray.map(result.beforeDocs.items, (row) => row.id)),
+      );
+      expect(EffectArray.map(result.expenses.items, (row) => row.id)).toEqual(
+        expect.arrayContaining(EffectArray.map(result.beforeExpenses.items, (row) => row.id)),
+      );
+    });
+  }
+
   test("manual supplier replay reuses the saved expense and expiry cannot create another", async () => {
     const inspect = (country: string) =>
       inspectImportFiles({
