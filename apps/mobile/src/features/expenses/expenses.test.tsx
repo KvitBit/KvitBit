@@ -30,7 +30,7 @@ import { clientRoot, waitForRender } from "../../testing/client-root";
 import { allText, hostTree } from "../../testing/element-tree";
 import { eventually } from "../../testing/eventually";
 import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
-import { SignedInFixture, TestProviders } from "../../testing/providers";
+import { SignedInFixture, SignedInTestSession, TestProviders } from "../../testing/providers";
 import { recordedOverlay } from "../../testing/recorded-overlay";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
 import { reactEventHandler } from "../documents/react-event.test-utils";
@@ -1002,6 +1002,7 @@ describe("expenses screens and API/transfer integration", () => {
     const clients: ClientRefs = {};
     let loadedCount = 0;
 
+    await tokenStore.write("expenses-test-session");
     await root.render(
       within(
         <ExpensesProbe
@@ -1011,6 +1012,8 @@ describe("expenses screens and API/transfer integration", () => {
             loadedCount = count;
           }}
         />,
+        WORKSPACE,
+        true,
       ),
     );
     await Effect.runPromise(eventually(() => loadedCount === 1 && clients.current !== undefined));
@@ -1390,7 +1393,7 @@ describe("expenses screens and API/transfer integration", () => {
     try {
       await root.render(
         <TestProviders>
-          <SessionProvider origin={localServer.url.origin}>
+          <SignedInTestSession origin={localServer.url.origin}>
             <ApiProvider token="tok" origin={localServer.url.origin}>
               <WorkspaceProvider
                 workspace={WORKSPACE}
@@ -1400,7 +1403,7 @@ describe("expenses screens and API/transfer integration", () => {
                 <ExpenseDetailScreen expenseId={EXP_1} initialMode="edit" />
               </WorkspaceProvider>
             </ApiProvider>
-          </SessionProvider>
+          </SignedInTestSession>
         </TestProviders>,
       );
 

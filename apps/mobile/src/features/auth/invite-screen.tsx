@@ -10,6 +10,7 @@ import { useMemo, useState } from "react";
 import type { I18n } from "../../i18n/i18n-context";
 import { useI18n } from "../../i18n/i18n-provider";
 import { hrefOf, navigate } from "../../navigation/routes";
+import { useViewerPreferences } from "../../preferences/viewer-preferences-context";
 import { type ApiRunner, useApi, useRemote } from "../../runtime/api-runtime";
 import { useSession } from "../../session/session-provider";
 import {
@@ -22,7 +23,6 @@ import {
   Screen,
   Text,
 } from "../../ui";
-import { lastWorkspace } from "../../workspace/last-workspace";
 import { runFeatureEffect } from "../ui-effect";
 import type { AuthClient } from "./auth-port";
 import { useAuthClient } from "./use-auth-client";
@@ -31,6 +31,7 @@ export function InviteScreen(props: { readonly token: string; readonly authClien
   const i18n = useI18n();
   const session = useSession();
   const api = useApi();
+  const { saveLastWorkspace } = useViewerPreferences();
   const contextAuth = useAuthClient();
   const auth = props.authClient ?? contextAuth;
 
@@ -73,7 +74,12 @@ export function InviteScreen(props: { readonly token: string; readonly authClien
             actionError,
             onAccept: () => {
               runFeatureEffect(
-                acceptInvitation(api, token, { setBusy, setActionError, text: i18n.text }),
+                acceptInvitation(api, token, {
+                  setBusy,
+                  setActionError,
+                  saveLastWorkspace,
+                  text: i18n.text,
+                }),
               );
             },
             onSignOut: () => signOutForInvitation(auth, setBusy),
@@ -193,6 +199,7 @@ const acceptInvitation = Effect.fn("InviteScreen.acceptInvitation")(function* (
   view: {
     readonly setBusy: (busy: boolean) => void;
     readonly setActionError: (error: string | null) => void;
+    readonly saveLastWorkspace: (slug: string) => Promise<void>;
     readonly text: I18n["text"];
   },
 ) {
@@ -203,7 +210,7 @@ const acceptInvitation = Effect.fn("InviteScreen.acceptInvitation")(function* (
   );
   view.setBusy(false);
   if (result._tag === "Ok") {
-    yield* Effect.promise(() => lastWorkspace.write(result.value.slug));
+    yield* Effect.promise(() => view.saveLastWorkspace(result.value.slug));
     navigate({ _tag: "Dashboard", ws: result.value.slug }, { replace: true });
     return;
   }

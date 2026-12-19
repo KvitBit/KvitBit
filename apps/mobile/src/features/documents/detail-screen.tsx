@@ -23,14 +23,13 @@ import { parseContactSnapshot } from "./codecs";
 import { type DetailDialog, makeDetailActions, type RemovingPayment } from "./detail-actions";
 import { DetailContent } from "./detail-content";
 import { type DetailTab, useDetailRemotes } from "./detail-remotes";
-import { usePaymentMutation, useRequestMutation, useRequestOwner } from "./request-mutation";
+import { usePaymentMutation, useRequestMutation } from "./request-mutation";
 
 export function DocumentDetailScreen() {
   const { workspace } = useWorkspace();
   const i18n = useI18n();
   const { t, locale } = i18n;
   const { run, store } = useApi();
-  const requestOwner = useRequestOwner(workspace.id);
   const runMutation = useRequestMutation(workspace.id);
   const runPayment = usePaymentMutation(workspace.id);
   const transfer = useTransfer();
@@ -78,7 +77,6 @@ export function DocumentDetailScreen() {
     i18n,
     run,
     store,
-    requestOwner,
     runMutation,
     runPayment,
     transfer,

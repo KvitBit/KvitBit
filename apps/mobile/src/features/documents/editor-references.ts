@@ -3,7 +3,7 @@ import type { LocalStoreShape } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo } from "react";
 import { useScopedStoreRemote } from "../../runtime/api-runtime";
 import { type ScopedEditorHandoff, useEditorHandoff } from "../shared/editor-handoff-context";
 import {
@@ -12,13 +12,11 @@ import {
   type PriceListOption,
   parseBankAccountOption,
   parseContactOption,
-  parseContactSnapshot,
   parsePriceListOption,
   parseWorkspaceDefaults,
   type WorkspaceDefaultsView,
 } from "./codecs";
 import type { DocumentEditorProps } from "./editor-state";
-import type { TemplateSeed } from "./template-import";
 
 export function useEditorReferences({
   issueBase,
@@ -142,28 +140,6 @@ function useEditorSource(
         ? issueBase
         : sourceDocRemote.state.value
       : null;
-  const [cachedTemplate, setCachedTemplate] = useState<{
-    readonly revision: number;
-    readonly seed: TemplateSeed | null;
-  } | null>(null);
-  const templateContactId =
-    (cachedTemplate?.seed ?? null) !== null &&
-    originalDoc !== null &&
-    originalDoc.status === "draft"
-      ? parseContactSnapshot(originalDoc.contact).contactId
-      : null;
-  const templateContactRemote = useScopedStoreRemote({
-    call: useMemo(
-      () => (templateContactId === null ? null : getContact(workspaceId, templateContactId)),
-      [workspaceId, templateContactId],
-    ),
-    workspaceId,
-    collections: ["contacts"],
-  });
-  const templateContactArchived =
-    templateContactId !== null &&
-    templateContactRemote.state._tag === "Ready" &&
-    parseContactOption(templateContactRemote.state.value).archived;
 
   return {
     stageValidatedEdit(document: DocumentView) {
@@ -172,11 +148,6 @@ function useEditorSource(
     sourceDocId,
     sourceDocRemote,
     originalDoc,
-    cachedTemplate,
-    setCachedTemplate,
-    templateContactId,
-    templateContactRemote,
-    templateContactArchived,
   };
 }
 
@@ -207,9 +178,6 @@ function getDocument(
     );
   });
 }
-
-const getContact = (workspaceId: WorkspaceId, id: string) => (store: LocalStoreShape) =>
-  store.get({ collection: "contacts", workspaceId, id }).pipe(Effect.map((got) => got.value));
 
 function useEditorOptions(
   {
@@ -275,10 +243,6 @@ export function editorReferencesReady(references: EditorReferences) {
     seriesRemote,
     sourceDocId,
     sourceDocRemote,
-    originalDoc,
-    cachedTemplate,
-    templateContactId,
-    templateContactRemote,
   } = references;
   return (
     wsRemote.state._tag === "Ready" &&
@@ -286,9 +250,7 @@ export function editorReferencesReady(references: EditorReferences) {
     bankAccountsRemote.state._tag === "Ready" &&
     seriesRemote.state._tag === "Ready" &&
     (sourceDocId === null ||
-      (sourceDocRemote.state._tag === "Ready" && !sourceDocRemote.state.refreshing)) &&
-    (originalDoc === null || cachedTemplate?.revision === originalDoc.revision) &&
-    (templateContactId === null || templateContactRemote.state._tag === "Ready")
+      (sourceDocRemote.state._tag === "Ready" && !sourceDocRemote.state.refreshing))
   );
 }
 

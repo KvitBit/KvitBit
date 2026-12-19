@@ -12,11 +12,11 @@ import type { I18n } from "../../i18n/i18n-context";
 import { useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
 import { passkeyBridge } from "../../platform/passkeys/passkey-bridge";
+import { useViewerPreferences } from "../../preferences/viewer-preferences-context";
 import { ApiContext, type ApiRunner } from "../../runtime/api-runtime";
 import { useSession } from "../../session/session-provider";
 import { tokenStore } from "../../session/token-store";
 import { Banner, Button, Screen, SwitchRow, Text, TextField, useWindowSizeClass } from "../../ui";
-import { lastWorkspace } from "../../workspace/last-workspace";
 import { forkFeatureEffect, runFeatureEffect } from "../ui-effect";
 import { acceptInvitedSignup } from "./accept-invited-signup";
 import { checkEmailHref, inviteReturnTo } from "./auth-links";
@@ -294,10 +294,12 @@ function useSignUpActions({
   const sendLink = (address: string) =>
     runFeatureEffect(sendPasskeyLink(auth, bot, address, { name: form.name, locale: i18n.locale }));
   const api = useContext(ApiContext);
+  const { saveLastWorkspace } = useViewerPreferences();
   const submit: SignUpSubmission = {
     i18n,
     origin,
     withToken: api?.withToken,
+    saveLastWorkspace,
     setBusy,
     setErrorBanner,
     auth,
@@ -342,6 +344,7 @@ function signUpScope(invitation: string | undefined, method: SignupMethod) {
 
 interface SignUpSubmission extends SignUpServices {
   readonly withToken?: ApiRunner["withToken"];
+  readonly saveLastWorkspace: (slug: string) => Promise<void>;
   readonly bot: BotProofHandle;
   readonly busy: boolean;
   readonly returnTo: string | null;
@@ -474,27 +477,32 @@ const completeInvitedSignup = Effect.fn("completeInvitedSignup")(function* (
   {
     i18n,
     withToken,
+    saveLastWorkspace,
     setErrorBanner,
-  }: Pick<SignUpSubmission, "i18n" | "withToken" | "setErrorBanner">,
+  }: Pick<SignUpSubmission, "i18n" | "withToken" | "saveLastWorkspace" | "setErrorBanner">,
   token: InvitationToken,
   account: AuthSession,
 ) {
   const joined = yield* Effect.promise(() =>
     acceptInvitedSignup({
       token,
-      createRunner: () => withToken?.(tokenStore.usesBearer ? account.token : null),
+      createRunner: () =>
+        withToken?.(tokenStore.usesBearer ? account.token : null, account.user.id),
     }),
   );
   if (joined._tag === "Err") {
     setErrorBanner(i18n.text(describeError(joined.error).text));
     return;
   }
-  yield* Effect.promise(() => lastWorkspace.write(joined.value.slug));
+  yield* Effect.promise(() => saveLastWorkspace(joined.value.slug));
   navigate({ _tag: "Dashboard", ws: joined.value.slug }, { replace: true });
 });
 
 const joinInvitation = Effect.fn("joinInvitation")(function* (
-  actions: Pick<SignUpSubmission, "i18n" | "withToken" | "setBusy" | "setErrorBanner">,
+  actions: Pick<
+    SignUpSubmission,
+    "i18n" | "withToken" | "saveLastWorkspace" | "setBusy" | "setErrorBanner"
+  >,
   rawToken: string,
   account: AuthSession,
 ) {

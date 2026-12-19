@@ -52,8 +52,10 @@ const make = (environment: KeyValueEnvironment): KeyValueShape => {
   };
 };
 
+export const defaultKeyValue: KeyValueShape = make(browserKeyValueEnvironment);
+
 export const layer = (
   environment: KeyValueEnvironment = browserKeyValueEnvironment,
 ): Layer.Layer<KeyValue> => Layer.succeed(KeyValue)(make(environment));
 
-export const defaultLayer: Layer.Layer<KeyValue> = layer();
+export const defaultLayer: Layer.Layer<KeyValue> = Layer.succeed(KeyValue)(defaultKeyValue);

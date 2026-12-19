@@ -15,11 +15,10 @@ import * as Str from "effect/String";
 import { act } from "react";
 import { Linking } from "react-native";
 import { ApiProvider } from "../../runtime/api-provider-view";
-import { SessionProvider } from "../../session/session-provider";
 import { clientRoot, waitForRender } from "../../testing/client-root";
 import { eventually } from "../../testing/eventually";
 import { lookupResponse } from "../../testing/lookups";
-import { TestProviders } from "../../testing/providers";
+import { SignedInTestSession, TestProviders } from "../../testing/providers";
 import { recordedOverlay } from "../../testing/recorded-overlay";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
 import { uiShim } from "../documents/test-ui-shim";
@@ -252,7 +251,7 @@ describe("Bank Mail Feed settings panel", () => {
     try {
       await root.render(
         <TestProviders locale="en" overlay={overlay}>
-          <SessionProvider origin={origin}>
+          <SignedInTestSession origin={origin} token={null}>
             <ApiProvider token={null} origin={origin}>
               <WorkspaceProvider
                 workspace={WORKSPACE}
@@ -262,7 +261,7 @@ describe("Bank Mail Feed settings panel", () => {
                 <BankAccountsSection key="feed-configured" />
               </WorkspaceProvider>
             </ApiProvider>
-          </SessionProvider>
+          </SignedInTestSession>
         </TestProviders>,
       );
 
@@ -362,7 +361,7 @@ describe("Bank Mail Feed settings panel", () => {
 
     await root.render(
       <TestProviders locale="en" overlay={recordedOverlay()}>
-        <SessionProvider origin={origin}>
+        <SignedInTestSession origin={origin} token={null}>
           <ApiProvider token={null} origin={origin}>
             <WorkspaceProvider
               workspace={WORKSPACE}
@@ -372,7 +371,7 @@ describe("Bank Mail Feed settings panel", () => {
               <BankAccountsSection key="feed-unconfigured" />
             </WorkspaceProvider>
           </ApiProvider>
-        </SessionProvider>
+        </SignedInTestSession>
       </TestProviders>,
     );
 

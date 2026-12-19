@@ -19,7 +19,7 @@ import {
   type RejectedReceipt,
   summarizeCaptureJobs,
 } from "./capture-queue";
-import { captureQueue } from "./capture-queue-instance";
+import { type CaptureQueueInstance, useCaptureQueue } from "./capture-queue-instance";
 import { decodeExpenseDetail } from "./model";
 
 const EMPTY_SUMMARY: CaptureQueueSummary = { pendingCount: 0, blockedCount: 0, hasBlocked: false };
@@ -84,6 +84,7 @@ function canStillCapture(
 }
 
 const loadQueueSummary = Effect.fn("CaptureQueueSummary.load")(function* (
+  queue: CaptureQueueInstance,
   principalId: CapturePrincipal,
   workspaces: readonly WorkspaceSummary[],
 ) {
@@ -91,7 +92,7 @@ const loadQueueSummary = Effect.fn("CaptureQueueSummary.load")(function* (
     workspaces,
     (item) =>
       fromMobilePromise(() =>
-        captureQueue.load({ principalId, workspaceId: item.id, workspaceSlug: item.slug }),
+        queue.load({ principalId, workspaceId: item.id, workspaceSlug: item.slug }),
       ).pipe(Effect.map((jobs) => ({ jobs, canWrite: mayCapture(principalId, item) }))),
     { concurrency: "unbounded" },
   );
@@ -99,6 +100,7 @@ const loadQueueSummary = Effect.fn("CaptureQueueSummary.load")(function* (
 });
 
 export function useCaptureQueueSummary(): CaptureQueueSummary {
+  const queue = useCaptureQueue();
   const { workspaces } = useWorkspace();
   const { state } = useSession();
   const principalId = state.status === "signed-in" ? state.user.id : null;
@@ -110,16 +112,18 @@ export function useCaptureQueueSummary(): CaptureQueueSummary {
       return;
     }
     return watchCaptureQueue(
+      queue,
       (scope) => scope.principalId === principalId,
-      loadQueueSummary(principalId, workspaces),
+      loadQueueSummary(queue, principalId, workspaces),
       setSummary,
     );
-  }, [principalId, workspaces]);
+  }, [queue, principalId, workspaces]);
 
   return summary;
 }
 
 export function useRejectedReceipts(expenseId: ExpenseId | null) {
+  const queue = useCaptureQueue();
   const { workspace } = useWorkspace();
   const { state } = useSession();
   const principalId = state.status === "signed-in" ? state.user.id : null;
@@ -133,27 +137,33 @@ export function useRejectedReceipts(expenseId: ExpenseId | null) {
     }
     const scope = { principalId, workspaceId: workspace.id, workspaceSlug: workspace.slug };
     return watchCaptureQueue(
+      queue,
       (changed) => changed.principalId === principalId && changed.workspaceId === workspace.id,
-      fromMobilePromise(() => captureQueue.loadRejected(scope, expenseId)),
+      fromMobilePromise(() => queue.loadRejected(scope, expenseId)),
       setRejected,
     );
-  }, [expenseId, principalId, workspace.id, workspace.slug]);
+  }, [queue, expenseId, principalId, workspace.id, workspace.slug]);
 
-  return { rejected, ...rejectedReceiptActions(current, expenseId) };
+  return { rejected, ...rejectedReceiptActions(queue, current, expenseId) };
 }
 
-function rejectedReceiptActions(current: CaptureAccess | null, expenseId: ExpenseId | null) {
+function rejectedReceiptActions(
+  queue: CaptureQueueInstance,
+  current: CaptureAccess | null,
+  expenseId: ExpenseId | null,
+) {
   if (current === null || expenseId === null) {
     const noop = () => runFeatureEffect(Effect.void);
     return { dismiss: noop, clearAll: noop };
   }
   return {
-    dismiss: (fileKey: string) => captureQueue.dismissRejected(current, expenseId, fileKey),
-    clearAll: () => captureQueue.clearRejected(current, expenseId),
+    dismiss: (fileKey: string) => queue.dismissRejected(current, expenseId, fileKey),
+    clearAll: () => queue.clearRejected(current, expenseId),
   };
 }
 
 function watchCaptureQueue<A, E>(
+  queue: CaptureQueueInstance,
   matches: (scope: CaptureScope) => boolean,
   load: Effect.Effect<A, E>,
   publish: (value: A) => void,
@@ -169,7 +179,7 @@ function watchCaptureQueue<A, E>(
     Effect.ignore,
     runFeatureEffect,
   );
-  const unsubscribe = captureQueue.subscribe((scope) => {
+  const unsubscribe = queue.subscribe((scope) => {
     if (matches(scope)) refresh();
   });
   refresh();
@@ -220,6 +230,7 @@ export function useCaptureNetwork(): CaptureNetwork {
 }
 
 export function useWorkspaceCaptureJobs() {
+  const queue = useCaptureQueue();
   const { current } = useCaptureAccess();
   const [snapshot, setSnapshot] = useState<{
     readonly scope: CaptureScope;
@@ -229,11 +240,12 @@ export function useWorkspaceCaptureJobs() {
     if (current === null) return;
     const { scope } = current;
     return watchCaptureQueue(
+      queue,
       (changed) =>
         changed.principalId === scope.principalId && changed.workspaceId === scope.workspaceId,
-      fromMobilePromise(() => captureQueue.load(scope)),
+      fromMobilePromise(() => queue.load(scope)),
       (jobs) => setSnapshot({ scope, jobs }),
     );
-  }, [current]);
+  }, [queue, current]);
   return snapshot?.scope === current?.scope ? (snapshot?.jobs ?? []) : [];
 }

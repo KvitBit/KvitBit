@@ -23,7 +23,7 @@ import * as Order from "effect/Order";
 import * as Str from "effect/String";
 import type { ReactElement } from "react";
 import { View } from "react-native";
-import { makeApiRunner } from "../../runtime/api-client-runtime";
+import { makeApiRunner, makeSessionApiRunner } from "../../runtime/api-client-runtime";
 import { ApiProvider } from "../../runtime/api-provider-view";
 import { SessionProvider } from "../../session/session-provider";
 import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
@@ -128,56 +128,42 @@ const linkedExpense = (id: ExpenseId, supplierDocumentNumber: string) => ({
 });
 
 describe("supplier expense history", () => {
-  test("follows the expense cursor, matches the linked ID and preserves list order", async () => {
-    const ids = Array.from({ length: 7 }, (_, index) => expenseId(index + 10));
+  test("queries by supplierContactId without N+1 detail reads and preserves list order", async () => {
     const first = expenseId(10);
     const last = expenseId(16);
-    const removed = expenseId(15);
     const queries: string[] = [];
-    const reads: string[] = [];
-    let active = 0;
-    let peak = 0;
-    let failLast = false;
+    const detailReads: string[] = [];
+    let failSecondPage = false;
     const server = Bun.serve({
       port: 0,
-      fetch: async (request) => {
+      fetch: (request) => {
         const url = new URL(request.url);
         if (Str.endsWith("/expenses")(url.pathname)) {
           queries.push(url.search);
           const second = url.searchParams.has("cursor");
+          if (second && failSecondPage) {
+            return Response.json({ _tag: "Unavailable", dependency: "database" }, { status: 503 });
+          }
+          const summary = (id: ExpenseId, supplierDocumentNumber: string) => ({
+            id,
+            revision: 1,
+            status: "complete",
+            supplierContactId: sampleContact.id,
+            supplierName: sampleContact.name,
+            supplierDocumentNumber,
+            issuedOn: "2026-11-26",
+            total: "200",
+            currency: "CZK",
+          });
           return Response.json({
-            items: Arr.map(second ? [first, last] : ids.slice(0, -1), (listedId) => ({
-              id: listedId,
-              revision: 1,
-              status: "complete",
-              supplierContactId: null,
-              supplierName: sampleContact.name,
-            })),
+            items: second
+              ? [summary(first, "FIRST"), summary(last, "LATER")]
+              : [summary(first, "FIRST")],
             nextCursor: second ? null : "expense-next",
           });
         }
-        const id = ExpenseId.make(Str.split("/")(url.pathname).at(-1) ?? "");
-        reads.push(id);
-        peak = Math.max(peak, ++active);
-        await Bun.sleep(id === first ? 30 : 5);
-        active -= 1;
-        if (id === removed)
-          return Response.json({ _tag: "NotFound", entity: "Expense", id }, { status: 404 });
-        if (id === last && failLast) {
-          return Response.json({ _tag: "Unavailable", dependency: "database" }, { status: 503 });
-        }
-        const record = linkedExpense(id, id === first ? "FIRST" : "LATER");
-        return Response.json(
-          id === first || id === last
-            ? record
-            : {
-                ...record,
-                supplier: {
-                  contactId: id === expenseId(11) ? workspace.id : null,
-                  name: sampleContact.name,
-                },
-              },
-        );
+        detailReads.push(url.pathname);
+        return Response.json({ _tag: "NotFound", entity: "Expense", id: first }, { status: 404 });
       },
     });
     const runner = makeApiRunner(server.url.origin, sessionCookie, () => "en");
@@ -199,16 +185,17 @@ describe("supplier expense history", () => {
         "expense-next",
       ]);
       expect(
-        Arr.map(queries, (query) => Arr.sort(new URLSearchParams(query).keys(), Order.String)),
-      ).toEqual([["limit"], ["cursor", "limit"]]);
+        Arr.map(queries, (query) => new URLSearchParams(query).get("supplierContactId")),
+      ).toEqual([sampleContact.id, sampleContact.id]);
       expect(
-        new Set(Arr.map(queries, (query) => new URLSearchParams(query).get("limit"))).size,
-      ).toBe(1);
-      expect(Arr.sort(reads, Order.String)).toEqual(Arr.sort(ids, Order.String));
-      expect(peak).toBeGreaterThan(1);
-      expect(peak).toBeLessThanOrEqual(4);
+        Arr.map(queries, (query) => Arr.sort(new URLSearchParams(query).keys(), Order.String)),
+      ).toEqual([
+        ["limit", "supplierContactId"],
+        ["cursor", "limit", "supplierContactId"],
+      ]);
+      expect(detailReads).toEqual([]);
 
-      failLast = true;
+      failSecondPage = true;
       const failed = await Effect.runPromiseExit(load);
       expect(Exit.isFailure(failed) && fromCause(failed.cause)._tag).toBe("Unavailable");
     } finally {
@@ -408,7 +395,13 @@ describe("contacts model", () => {
         return Response.json(sampleContact);
       },
     });
-    const api = makeApiRunner(server.url.origin, sessionCookie, () => "en");
+    const api = makeSessionApiRunner({
+      origin: server.url.origin,
+      credentials: sessionCookie,
+      acceptLanguage: () => "en",
+      userId: "contacts-test-user",
+      ephemeral: true,
+    });
     try {
       const saved = await api.store((store) =>
         applyRegistryPreview({

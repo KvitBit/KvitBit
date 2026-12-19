@@ -7,10 +7,11 @@ import { useEffect, useMemo, useState } from "react";
 import { onboardingStore } from "../src/features/onboarding/onboarding-persistence";
 import { forkFeatureEffect } from "../src/features/ui-effect";
 import { hrefOf } from "../src/navigation/routes";
+import { useViewerPreferences } from "../src/preferences/viewer-preferences-context";
 import { useRemote } from "../src/runtime/api-runtime";
 import { useSession } from "../src/session/session-provider";
 import { ScreenSkeleton } from "../src/ui/skeleton";
-import { lastWorkspace, pickWorkspace } from "../src/workspace/last-workspace";
+import { pickWorkspace } from "../src/workspace/last-workspace";
 
 interface PendingOnboarding {
   readonly key: string;
@@ -20,6 +21,7 @@ interface PendingOnboarding {
 /** Launch: sign in, onboard (no Workspace yet or incomplete onboarding) or open the last Workspace's dashboard. */
 export default function Index() {
   const session = useSession();
+  const { loadLastWorkspace } = useViewerPreferences();
   const signedIn = session.state.status === "signed-in";
   const userId = session.state.status === "signed-in" ? session.state.user.id : null;
   const onboardingScopeKey = userId === null ? null : `${session.origin}\0${userId}`;
@@ -38,8 +40,8 @@ export default function Index() {
   );
 
   useEffect(() => {
-    Effect.promise(lastWorkspace.read).pipe(Effect.map(setRemembered), forkFeatureEffect);
-  }, []);
+    Effect.promise(loadLastWorkspace).pipe(Effect.map(setRemembered), forkFeatureEffect);
+  }, [loadLastWorkspace]);
 
   useRestoreOnboarding(session.origin, userId, onboardingScopeKey, setPendingOnboarding);
 

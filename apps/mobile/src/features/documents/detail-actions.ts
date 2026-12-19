@@ -29,9 +29,7 @@ import {
   requestErrorText,
   type usePaymentMutation,
   type useRequestMutation,
-  type useRequestOwner,
 } from "./request-mutation";
-import { recordImportedDraftWrite } from "./template-import";
 
 export type DetailDialog = DocumentDialog | "unlock" | null;
 
@@ -45,7 +43,6 @@ interface DetailActionContext {
   readonly i18n: I18n;
   readonly run: ApiRunner["run"];
   readonly store: ApiRunner["store"];
-  readonly requestOwner: ReturnType<typeof useRequestOwner>;
   readonly runMutation: ReturnType<typeof useRequestMutation>;
   readonly runPayment: ReturnType<typeof usePaymentMutation>;
   readonly transfer: Transfer;
@@ -69,7 +66,6 @@ const handleIssue = Effect.fn("handleIssue")(function* (
   const {
     workspace,
     i18n,
-    requestOwner,
     runMutation,
     overlay,
     setBusyAction,
@@ -77,7 +73,7 @@ const handleIssue = Effect.fn("handleIssue")(function* (
     reportError,
     setDocument,
   } = context;
-  const { t, local } = i18n;
+  const { t } = i18n;
   const confirmed = yield* fromMobilePromise(() =>
     overlay.confirm({
       title: t("documents.issue.title", {
@@ -106,31 +102,6 @@ const handleIssue = Effect.fn("handleIssue")(function* (
     return;
   }
   setDocument(result.value);
-  if (requestOwner !== null) {
-    const checkpointSaved = yield* recordImportedDraftWrite(
-      requestOwner,
-      doc.id,
-      null,
-      doc.revision,
-      result.value.revision,
-    ).pipe(
-      Effect.as(true),
-      Effect.orElseSucceed(() => false),
-    );
-    if (!checkpointSaved) {
-      reportError(
-        local({
-          cs: "Doklad byl vystaven, ale nastavení šablony se na tomto zařízení nepodařilo uložit.",
-          en: "The document was issued, but its template settings could not be saved on this device.",
-          pl: "Dokument został wystawiony, ale nie udało się zapisać ustawień szablonu na tym urządzeniu.",
-          sk: "Doklad bol vystavený, ale nastavenia šablóny sa na tomto zariadení nepodarilo uložiť.",
-          uk: "Документ виставлено, але налаштування шаблону не вдалося зберегти на цьому пристрої.",
-          vi: "Chứng từ đã được phát hành, nhưng không thể lưu cài đặt mẫu trên thiết bị này.",
-        }),
-      );
-      return;
-    }
-  }
   overlay.toast(t("documents.issue.done", { number: result.value.number ?? "" }));
 }, runFeatureEffect);
 

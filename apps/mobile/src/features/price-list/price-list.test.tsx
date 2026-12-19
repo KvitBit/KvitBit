@@ -453,6 +453,7 @@ describe("usePriceList autosave", () => {
             current().pending.length === 1 &&
             current().autosave.state.status._tag === "WaitingToSync",
           attempts: 150,
+          label: "queued offline edit",
         });
         expect(writes).toEqual([]);
         await edit("Still typing", false);
@@ -460,6 +461,7 @@ describe("usePriceList autosave", () => {
         await waitForRender({
           check: () => current().draft.form?.editingRevision === 3,
           attempts: 150,
+          label: "reconnected revision 3",
         });
         expect(current().draft.form?.name).toBe("Still typing");
         expect(current().draft.form?.editingId).toBe(itemId);
@@ -467,12 +469,14 @@ describe("usePriceList autosave", () => {
         await waitForRender({
           check: () => current().draft.form?.editingRevision === 4,
           attempts: 150,
+          label: "flushed revision 4",
         });
         revision += 1;
         await edit("Concurrent change", true);
         await waitForRender({
           check: () => current().autosave.state.status._tag === "Stale",
           attempts: 150,
+          label: "stale conflict",
         });
         expect(writes).toEqual(['"2"', '"3"', '"4"']);
       } finally {
@@ -744,7 +748,13 @@ describe("usePriceList autosave", () => {
       },
     });
 
-    const api = makeApiRunner(server.url.origin, sessionCookie, () => "en");
+    const api = makeSessionApiRunner({
+      origin: server.url.origin,
+      credentials: sessionCookie,
+      acceptLanguage: () => "en",
+      userId: "price-list-test-user",
+      ephemeral: true,
+    });
     let hook: ReturnType<typeof usePriceList> | undefined;
     const current = () => {
       if (hook === undefined) throw new Error("hook not rendered");

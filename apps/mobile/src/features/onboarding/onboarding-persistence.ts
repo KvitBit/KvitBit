@@ -26,12 +26,6 @@ const OnboardingWorkspaceRef = Schema.Struct({
 });
 export type OnboardingWorkspaceRef = typeof OnboardingWorkspaceRef.Type;
 
-const OnboardingProgress = Schema.Struct({
-  workspace: OnboardingWorkspaceRef,
-  issuerSaved: Schema.Boolean,
-});
-export type OnboardingProgress = typeof OnboardingProgress.Type;
-
 const OnboardingFormFields = Schema.Struct({
   ico: Schema.String,
   name: Schema.String,
@@ -56,11 +50,10 @@ const PersistedOnboarding = Schema.fromJsonString(
     origin: Schema.String,
     userId: Schema.String,
     step: OnboardingStep,
-    progress: Schema.NullOr(OnboardingProgress),
     fields: OnboardingFormFields,
   }),
 );
-type PersistedOnboarding = typeof PersistedOnboarding.Type;
+export type PersistedOnboarding = typeof PersistedOnboarding.Type;
 
 export interface OnboardingStorage {
   readonly getItem: (key: string) => Promise<string | null>;

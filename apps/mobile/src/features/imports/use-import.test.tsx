@@ -5,7 +5,7 @@ import { act } from "react";
 import { ApiProvider } from "../../runtime/api-provider-view";
 import { clientRoot, waitForRender } from "../../testing/client-root";
 import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
-import { TestProviders } from "../../testing/providers";
+import { SignedInTestSession, TestProviders } from "../../testing/providers";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
 
 mock.module("expo-router", expoRouterStandIn);
@@ -150,11 +150,17 @@ function WizardControls() {
 test("native wizard sends selected files and categories to the typed import endpoints", async () => {
   await root.render(
     <TestProviders locale="en">
-      <ApiProvider token={null} origin={server.url.origin}>
-        <WorkspaceProvider workspace={workspace} workspaces={[workspace]} reload={() => undefined}>
-          <WizardControls />
-        </WorkspaceProvider>
-      </ApiProvider>
+      <SignedInTestSession origin={server.url.origin} token={null}>
+        <ApiProvider token={null} origin={server.url.origin}>
+          <WorkspaceProvider
+            workspace={workspace}
+            workspaces={[workspace]}
+            reload={() => undefined}
+          >
+            <WizardControls />
+          </WorkspaceProvider>
+        </ApiProvider>
+      </SignedInTestSession>
     </TestProviders>,
   );
   const button = (id: string) =>

@@ -8,18 +8,17 @@ import * as Str from "effect/String";
 import { type Dispatch, type SetStateAction, useEffect, useState } from "react";
 import { useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
+import { useViewerPreferences } from "../../preferences/viewer-preferences-context";
 import { type ApiRunner, useApi } from "../../runtime/api-runtime";
 import {
   isRequestIntentExpired,
   requestIntentReconciliationCopy,
 } from "../../runtime/request-intent";
 import { useSession } from "../../session/session-provider";
-import { lastWorkspace } from "../../workspace/last-workspace";
 import { forkFeatureEffect, runFeatureCallback } from "../ui-effect";
 import { onboardingInput } from "./onboarding-input";
 import {
   type OnboardingFormFields,
-  type OnboardingProgress,
   type OnboardingStep,
   onboardingStore,
 } from "./onboarding-persistence";
@@ -58,14 +57,13 @@ function initialOnboardingStep(step: number | undefined): OnboardingStep {
 
 type SetFields = Dispatch<SetStateAction<OnboardingFormFields>>;
 
-function useOnboardingProgress(
+function useOnboardingDraft(
   stepAtMount: number | undefined,
   origin: string,
   userId: string | null,
   setFields: SetFields,
 ) {
   const [step, setStep] = useState<OnboardingStep>(initialOnboardingStep(stepAtMount));
-  const [progress, setProgress] = useState<OnboardingProgress | null>(null);
   const [hydratedScope, setHydratedScope] = useState<string | null>(null);
   const activeScope = userId === null ? null : `${origin}\0${userId}`;
   const hydrating = activeScope !== null && hydratedScope !== activeScope;
@@ -82,7 +80,6 @@ function useOnboardingProgress(
         const saved = exit.value;
         if (saved !== null) {
           setStep(saved.step);
-          setProgress(saved.progress);
           setFields(saved.fields);
         }
         setHydratedScope(activeScope);
@@ -91,7 +88,7 @@ function useOnboardingProgress(
     return () => interrupt();
   }, [origin, userId, activeScope, setFields]);
 
-  return { step, setStep, progress, setProgress, hydrating };
+  return { step, setStep, hydrating };
 }
 
 function aresFields(result: RegistryResult): Partial<OnboardingFormFields> {
@@ -184,8 +181,8 @@ export function useOnboarding(initialStep: number | undefined) {
   const { state: session } = useSession();
   const userId = session.status === "signed-in" ? session.user.id : null;
   const [fields, setFields] = useState(() => initialFields(locale));
-  const wizard = useOnboardingProgress(initialStep, api.origin, userId, setFields);
-  const { step, setStep, progress, hydrating } = wizard;
+  const wizard = useOnboardingDraft(initialStep, api.origin, userId, setFields);
+  const { step, setStep, hydrating } = wizard;
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const entity = useOnboardingEntity(api, fields, setFields, () => setErrorBanner(null));
   const { requireName, clearNameError } = entity;
@@ -214,7 +211,6 @@ export function useOnboarding(initialStep: number | undefined) {
     fields,
     busy,
     hydrating,
-    progress,
     errorBanner,
     updateField,
     entity,
@@ -243,12 +239,13 @@ function useOnboardingSubmit(input: {
   readonly api: ApiRunner;
   readonly userId: string | null;
   readonly fields: OnboardingFormFields;
-  readonly wizard: ReturnType<typeof useOnboardingProgress>;
+  readonly wizard: ReturnType<typeof useOnboardingDraft>;
   readonly requireName: () => boolean;
   readonly setErrorBanner: (message: string | null) => void;
 }) {
   const { api, userId, fields, wizard, requireName, setErrorBanner } = input;
   const { text, local } = useI18n();
+  const { saveLastWorkspace } = useViewerPreferences();
   const [busy, setBusy] = useState(false);
 
   const create = Effect.fn("onboarding-screen.handleCreate")(function* () {
@@ -264,6 +261,7 @@ function useOnboardingSubmit(input: {
       userId,
       fields,
       wizard,
+      saveLastWorkspace,
       onError: (error) =>
         setErrorBanner(
           isRequestIntentExpired(error)
@@ -281,29 +279,27 @@ const saveAndOpenWorkspace = Effect.fn("Onboarding.saveAndOpenWorkspace")(functi
   readonly api: ApiRunner;
   readonly userId: string;
   readonly fields: OnboardingFormFields;
-  readonly wizard: ReturnType<typeof useOnboardingProgress>;
+  readonly wizard: ReturnType<typeof useOnboardingDraft>;
+  readonly saveLastWorkspace: (slug: string) => Promise<void>;
   readonly onError: (error: UiError) => void;
   readonly onDone: () => void;
 }) {
-  const { api, userId, fields, wizard, onError, onDone } = input;
+  const { api, userId, fields, wizard, saveLastWorkspace, onError, onDone } = input;
   const payload = onboardingInput(fields);
   const saved = yield* Effect.promise(() =>
     saveOnboarding(api, payload, {
       scope: { origin: api.origin, userId },
       fields,
       step: wizard.step,
-      progress: wizard.progress,
-      onProgress: wizard.setProgress,
     }),
   );
-  if (saved.result._tag === "Err") {
+  if (saved._tag === "Err") {
     onDone();
-    onError(saved.result.error);
-    if (saved.step === "issuer") wizard.setStep(1);
+    onError(saved.error);
     return;
   }
-  const ws = saved.result.value;
-  yield* Effect.promise(() => lastWorkspace.write(ws.slug));
+  const ws = saved.value;
+  yield* Effect.promise(() => saveLastWorkspace(ws.slug));
   onDone();
   navigate({ _tag: "Dashboard", ws: ws.slug }, { replace: true });
 });

@@ -5,7 +5,7 @@ import {
   type PasskeyBridge,
   passkeyBridge as unavailablePasskeys,
 } from "../../platform/passkeys/passkey-bridge";
-import { credentialsFor, makeApiRunner } from "../../runtime/api-client-runtime";
+import { credentialsFor, makeSessionApiRunner } from "../../runtime/api-client-runtime";
 import {
   type AuthFetch,
   type AuthRequest,
@@ -186,7 +186,13 @@ describe("AuthClient", () => {
       const joined = await acceptInvitedSignup({
         token: InvitationToken.make("inv1"),
         createRunner: () =>
-          makeApiRunner(server.url.origin, credentialsFor(res.value?.token ?? null), () => "en"),
+          makeSessionApiRunner({
+            origin: server.url.origin,
+            credentials: credentialsFor(res.value?.token ?? null),
+            acceptLanguage: () => "en",
+            userId: res.value?.user.id ?? null,
+            ephemeral: true,
+          }),
       });
       expect(joined._tag === "Ok" && String(joined.value.slug)).toBe("acme");
       expect(join).toEqual({

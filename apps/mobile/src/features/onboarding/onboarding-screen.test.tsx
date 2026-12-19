@@ -87,9 +87,7 @@ afterEach(async () => {
 const startFakeServer = (
   userId: string,
   handlers: {
-    readonly onBank?: (req: Request) => Response;
-    readonly onCreate?: () => Response;
-    readonly onIssuer?: () => Response;
+    readonly onProvision?: (req: Request) => Promise<Response> | Response;
     readonly workspaces?: ReadonlyArray<WorkspaceSummary>;
   },
 ) => {
@@ -109,21 +107,24 @@ const startFakeServer = (
           session: { id: `sess-${userId}` },
         });
       }
+      if (req.method === "GET" && url.pathname === "/api/v1/me/preferences") {
+        return Response.json({
+          locale: "en",
+          mode: "system",
+          style: "elegant",
+          contrast: "standard",
+          dynamicColor: true,
+          theme: null,
+          revision: 1,
+        });
+      }
       if (req.method === "GET" && url.pathname === "/api/v1/workspaces") {
         calls.push("listMine");
         return Response.json(handlers.workspaces ?? []);
       }
-      if (req.method === "POST" && url.pathname === "/api/v1/workspaces") {
-        calls.push("create");
-        return handlers.onCreate?.() ?? Response.json({}, { status: 500 });
-      }
-      if (req.method === "PATCH" && Str.endsWith("/issuing-entity")(url.pathname)) {
-        calls.push("issuer");
-        return handlers.onIssuer?.() ?? Response.json({}, { status: 500 });
-      }
-      if (req.method === "POST" && Str.endsWith("/bank-accounts")(url.pathname)) {
-        calls.push(`bank:${url.pathname}`);
-        return handlers.onBank?.(req) ?? Response.json({}, { status: 500 });
+      if (req.method === "POST" && url.pathname === "/api/v1/workspaces/provision") {
+        calls.push("provision");
+        return handlers.onProvision?.(req) ?? Response.json({}, { status: 500 });
       }
       calls.push(`unexpected:${req.method}:${url.pathname}`);
       return Response.json({}, { status: 404 });
@@ -135,24 +136,30 @@ const startFakeServer = (
 
 const signedInTree = (origin: string, node: ReactElement) => (
   <TestProviders>
-    <ApiProvider token="test-bearer" origin={origin}>
-      <SessionProvider origin={origin}>{node}</SessionProvider>
-    </ApiProvider>
+    <SessionProvider origin={origin}>
+      <ApiProvider token="test-bearer" origin={origin}>
+        {node}
+      </ApiProvider>
+    </SessionProvider>
   </TestProviders>
 );
 
 const RESUME_WS_ID = WorkspaceId.make("01950000-0000-7000-8000-000000000001");
 const RESUME_WS_SLUG = WorkspaceSlug.make("acme");
+const branding = {
+  pdfTemplate: "classic",
+  accentColor: "#1F5FAF",
+  footerText: null,
+  theme: null,
+  logo: null,
+  stamp: null,
+};
 
-const persistedBankResume = (origin: string, userId: string) => ({
+const persistedDraft = (origin: string, userId: string) => ({
   version: 1 as const,
   origin,
   userId,
   step: 3 as const,
-  progress: {
-    workspace: { id: RESUME_WS_ID, slug: RESUME_WS_SLUG, revision: 2 },
-    issuerSaved: true,
-  },
   fields: {
     ico: "12345678",
     name: "Acme s.r.o.",
@@ -242,25 +249,20 @@ describe("OnboardingScreen resume and root launcher", () => {
     expect(postalEl.value).toBe("170 00");
   });
 
-  test("remounting after a failed bank step resumes at step 3 and skips create and issuer", async () => {
+  test("remounting restores the persisted draft and provisions atomically in one request", async () => {
     const userId = "user-screen-resume";
+    const receivedBodies: unknown[] = [];
     const { origin, calls } = startFakeServer(userId, {
-      onBank: () =>
-        Response.json(
-          {
-            id: "01950000-0000-7000-8000-000000000010",
-            workspaceId: RESUME_WS_ID,
-            iban: "CZ6508000000192000145399",
-            bic: "GIBACZPX",
-            currency: "CZK",
-            isDefault: true,
-            archivedAt: null,
-          },
+      onProvision: async (req) => {
+        receivedBodies.push(await req.json());
+        return Response.json(
+          { id: RESUME_WS_ID, slug: RESUME_WS_SLUG, revision: 1, branding },
           { status: 201 },
-        ),
+        );
+      },
     });
     await tokenStore.write("test-bearer");
-    await onboardingStore.write(persistedBankResume(origin, userId));
+    await onboardingStore.write(persistedDraft(origin, userId));
 
     await root.render(signedInTree(origin, <OnboardingScreen />));
     await waitFor(() => ibanValue() === "CZ6508000000192000145399", "hydrated step 3 IBAN");
@@ -274,27 +276,44 @@ describe("OnboardingScreen resume and root launcher", () => {
     });
     await waitFor(() => replacements.includes(dashboardHref), "dashboard navigation");
 
-    expect(calls).toEqual([`bank:/api/v1/workspaces/${RESUME_WS_ID}/bank-accounts`]);
+    expect(calls).toEqual(["provision"]);
+    expect(receivedBodies).toHaveLength(1);
     expect(await onboardingStore.read(origin, userId)).toBeNull();
   });
 
   test("retrying an expired onboarding request intent surfaces reconciliation copy", async () => {
     const userId = "user-screen-expired";
     const { origin, calls } = startFakeServer(userId, {
-      onBank: () => Response.json({}, { status: 201 }),
+      onProvision: () => Response.json({}, { status: 201 }),
     });
     await tokenStore.write("test-bearer");
-    await onboardingStore.write(persistedBankResume(origin, userId));
+    const draft = persistedDraft(origin, userId);
+    await onboardingStore.write(draft);
 
     const owner = onboardingOwner({ origin, userId });
-    const bankPayload = {
-      bic: "GIBACZPX",
-      currency: "CZK",
-      iban: "CZ6508000000192000145399",
-      isDefault: true,
+    const canonicalPayload = {
+      bankAccount: {
+        bic: "GIBACZPX",
+        currency: "CZK",
+        iban: "CZ6508000000192000145399",
+        isDefault: true,
+      },
+      issuingEntity: {
+        address: { city: "Prague", country: "CZ", postalCode: "11000", street: "Main 1" },
+        dic: "CZ12345678",
+        ico: "12345678",
+        name: "Acme s.r.o.",
+      },
+      workspace: {
+        defaults: { currency: "CZK", language: "en" },
+        ico: "12345678",
+        name: "Acme s.r.o.",
+        slug: "acme",
+        taxRegime: "non_vat_payer",
+      },
     };
-    const fingerprint = await sha256(jsonText(bankPayload));
-    const slot = await requestIntentSlot([owner, `onboard/bank/${RESUME_WS_ID}`]);
+    const fingerprint = await sha256(jsonText(canonicalPayload));
+    const slot = await requestIntentSlot([owner, "onboard/provision"]);
     await AsyncStorage.setItem(
       slot,
       jsonText({
@@ -342,7 +361,7 @@ describe("OnboardingScreen resume and root launcher", () => {
       ],
     });
     await tokenStore.write("test-bearer");
-    await onboardingStore.write(persistedBankResume(origin, userId));
+    await onboardingStore.write(persistedDraft(origin, userId));
 
     try {
       await root.render(signedInTree(origin, <Index />));
@@ -351,6 +370,9 @@ describe("OnboardingScreen resume and root launcher", () => {
           root.container().querySelector("[data-redirect]")?.getAttribute("data-redirect") ===
           "/onboarding",
         "redirect to /onboarding",
+      );
+      expect(root.container().querySelector("[data-redirect]")?.getAttribute("data-redirect")).toBe(
+        "/onboarding",
       );
 
       // Once onboarding is cleared, relaunch opens the workspace dashboard.
@@ -362,7 +384,7 @@ describe("OnboardingScreen resume and root launcher", () => {
         () =>
           root.container().querySelector("[data-redirect]")?.getAttribute("data-redirect") ===
           dashboardHref,
-        `redirect to ${dashboardHref}`,
+        "redirect to workspace dashboard",
       );
       expect(root.container().querySelector("[data-redirect]")?.getAttribute("data-redirect")).toBe(
         dashboardHref,

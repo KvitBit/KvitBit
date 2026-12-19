@@ -1,5 +1,6 @@
 import type { RecordPaymentInput, RecordPaymentResult } from "@kvitbit/api-contract";
 import {
+  type ContactId,
   type DocumentId,
   type DocumentView,
   MoneyMath,
@@ -36,7 +37,7 @@ import {
 import { canWriteWorkspace } from "../dashboard/model";
 import { decodeReportView } from "../reports/model";
 import { runFeatureEffect } from "../ui-effect";
-import { todayIsoPrague } from "./codecs";
+import { parseContactSnapshot, todayIsoPrague } from "./codecs";
 import { type RecordPaymentFormValues, RecordPaymentModal } from "./modals";
 import { requestErrorText, usePaymentMutation } from "./request-mutation";
 
@@ -334,7 +335,8 @@ function PaymentQuickAction({
   const runPayment = usePaymentMutation(workspace.id);
   const [busy, setBusy] = useState(false);
   const today = useMemo(() => todayIsoPrague(), []);
-  const receivablesRemote = useReceivables(workspace.id, today);
+  const contactId = parseContactSnapshot(doc.contact).contactId;
+  const receivablesRemote = useReceivables(workspace.id, today, contactId);
   const receivable = getReceivable(receivablesRemote.state, doc.id);
   // The modal resets edited fields when its default changes, including during a retry.
   const balance = receivable?.outstanding.amount;
@@ -391,15 +393,17 @@ function PaymentQuickAction({
 function useReceivables(
   workspaceId: WorkspaceSummary["id"],
   today: ReturnType<typeof todayIsoPrague>,
+  contactId: ContactId | null,
 ) {
   return useRemote(
     useMemo(
       () => (api) =>
         api.reports.run({
           params: { workspaceId, report: "receivables" },
-          query: { from: today, to: today },
+          query:
+            contactId === null ? { from: today, to: today } : { from: today, to: today, contactId },
         }),
-      [workspaceId, today],
+      [workspaceId, today, contactId],
     ),
   );
 }

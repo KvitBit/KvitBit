@@ -114,7 +114,7 @@ const readCachedConfirmation = Effect.fnUntraced(function* (
     );
   }
   return yield* store
-    .list({ collection: "priceListItems", workspaceId, query: {}, policy: "cacheFirst" })
+    .list({ collection: "priceListItems", workspaceId, query: {}, policy: "networkFirst" })
     .pipe(
       Effect.map(({ value }) => {
         const found = Arr.findFirst(
@@ -194,7 +194,9 @@ export function usePendingCompletion({
       return;
     return runFeatureCallback({
       effect: Effect.promise(() =>
-        api.store((store) => readCachedConfirmation(store, workspaceId, collection, canonicalId)),
+        api.store((store) =>
+          readDrainedConfirmation(store, workspaceId, collection, canonicalId, intentId),
+        ),
       ),
       onExit: (exit) => {
         if (Exit.isFailure(exit)) return;
@@ -204,3 +206,15 @@ export function usePendingCompletion({
     });
   }, [api, workspaceId, collection, canonicalId, ready, records, intentId]);
 }
+
+const readDrainedConfirmation = Effect.fnUntraced(function* (
+  store: LocalStoreShape,
+  workspaceId: WorkspaceId,
+  collection: PendingCollection,
+  id: string,
+  intentId: string,
+) {
+  const rows = yield* store.outbox({ _tag: "Workspace", workspaceId });
+  if (Arr.some(rows, (row) => row.id === intentId)) return null;
+  return yield* readCachedConfirmation(store, workspaceId, collection, id);
+});

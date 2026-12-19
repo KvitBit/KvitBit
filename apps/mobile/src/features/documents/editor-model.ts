@@ -54,7 +54,6 @@ import {
   todayIsoPrague,
   type WorkspaceDefaultsView,
 } from "./codecs";
-import type { TemplateSeed } from "./template-import";
 
 export type EditableDocumentKind = "invoice" | "proforma";
 
@@ -330,7 +329,6 @@ export const draftFromDocument: {
       readonly bankAccounts: ReadonlyArray<BankAccountOption>;
       readonly seriesList: ReadonlyArray<NumberingSeriesView>;
       readonly duplicate?: boolean;
-      readonly importedSeed?: TemplateSeed | null;
       readonly today?: IsoDate;
     },
   ): EditorDraft;
@@ -339,7 +337,6 @@ export const draftFromDocument: {
     readonly bankAccounts: ReadonlyArray<BankAccountOption>;
     readonly seriesList: ReadonlyArray<NumberingSeriesView>;
     readonly duplicate?: boolean;
-    readonly importedSeed?: TemplateSeed | null;
     readonly today?: IsoDate;
   }): (doc: DocumentView) => EditorDraft;
 } = Fn.dual(
@@ -351,7 +348,6 @@ export const draftFromDocument: {
       readonly bankAccounts: ReadonlyArray<BankAccountOption>;
       readonly seriesList: ReadonlyArray<NumberingSeriesView>;
       readonly duplicate?: boolean;
-      readonly importedSeed?: TemplateSeed | null;
       readonly today?: IsoDate;
     },
   ): EditorDraft => {
@@ -374,7 +370,6 @@ export const draftFromDocument: {
     const today = params.today ?? todayIsoPrague();
     const isDuplicate = params.duplicate === true;
     // DocumentView omits these persisted terms. Defaults are suitable only for a new copy.
-    const stored = params.importedSeed ?? undefined;
     return {
       kind,
       contactId: contact.contactId,
@@ -382,25 +377,22 @@ export const draftFromDocument: {
       issuedOn: isDuplicate ? today : doc.dates.issuedOn,
       taxableSupplyOn: isDuplicate ? today : (doc.dates.taxableSupplyOn ?? doc.dates.issuedOn),
       dueOn: isDuplicate ? addDaysIso(today, params.workspaceDefaults.dueDays) : doc.dates.dueOn,
-      language: stored?.language ?? (isDuplicate ? params.workspaceDefaults.language : null),
-      seriesId:
-        stored?.series ??
-        (isDuplicate && stored === undefined
-          ? defaultSeriesId(
-              params.seriesList,
-              kind,
-              params.workspaceDefaults.preferredSeriesByKind[kind],
-            )
-          : null),
+      language: isDuplicate ? params.workspaceDefaults.language : null,
+      seriesId: isDuplicate
+        ? defaultSeriesId(
+            params.seriesList,
+            kind,
+            params.workspaceDefaults.preferredSeriesByKind[kind],
+          )
+        : null,
       bankAccountId:
         issuer.bankAccount?.id ??
-        stored?.bankAccount ??
         (isDuplicate ? defaultBankAccountId(params.bankAccounts, currency) : null),
       paymentMethod: doc.paymentMethod,
-      pricesIncludeVat: stored?.pricesIncludeVat ?? (isDuplicate ? false : null),
-      variableSymbol: stored?.variableSymbol ?? "",
-      orderNumber: stored?.orderNumber ?? "",
-      note: stored?.note ?? "",
+      pricesIncludeVat: isDuplicate ? false : null,
+      variableSymbol: "",
+      orderNumber: "",
+      note: "",
       fxMode: doc.fx?.source === "manual" ? "manual" : "cnb",
       manualFxRate: doc.fx !== null ? decimalToInputString(doc.fx.rate) : "",
       manualFxQuantity: doc.fx !== null ? String(doc.fx.quantity) : "1",

@@ -1,9 +1,7 @@
 import { WorkspaceId, WorkspaceSlug } from "@kvitbit/domain/contract";
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Effect from "effect/Effect";
-import { type CaptureJob, encodeCaptureJournal } from "../src/features/expenses/capture-journal";
-import { currentBinding } from "../src/platform/capture/capture-binding";
-import { prefix } from "../src/platform/capture/capture-keys";
+import type { CaptureJob } from "../src/features/expenses/capture-journal";
+import type { CaptureBinding } from "../src/platform/capture/capture-binding";
 import { onCaptureSessionActivate } from "../src/platform/capture/capture-session";
 import { readReceiptBytes, saveReceiptBytes } from "../src/platform/capture/receipt-files";
 import { fromMobilePromise } from "../src/runtime/request-intent";
@@ -13,10 +11,12 @@ const scope = {
   workspaceId: WorkspaceId.make("01937c7a-0000-7000-8000-000000000001"),
   workspaceSlug: WorkspaceSlug.make("sample"),
 };
-const activate = fromMobilePromise(() => onCaptureSessionActivate({ userId: scope.principalId }));
+const activate = (binding: CaptureBinding) =>
+  fromMobilePromise(() => onCaptureSessionActivate({ userId: scope.principalId, binding }));
 const bytes = new Uint8Array([37, 80, 68, 70]);
-export const seedReceipt = Effect.gen(function* () {
-  yield* activate;
+
+export const seedReceipt = Effect.fn("seedReceipt")(function* (binding: CaptureBinding) {
+  yield* activate(binding);
   const ref = yield* fromMobilePromise(() => saveReceiptBytes("receipt", "sample.pdf", bytes));
   const job: CaptureJob = {
     key: "job",
@@ -41,16 +41,14 @@ export const seedReceipt = Effect.gen(function* () {
       payload: { status: "incomplete", currency: "CZK" },
     },
   };
-  const rows = currentBinding()?.storage.rows;
-  if (rows !== undefined) return yield* fromMobilePromise(() => rows.change(scope, [], [job]));
-  const slot = yield* encodeCaptureJournal([scope.principalId, scope.workspaceId]);
-  const body = yield* encodeCaptureJournal([job]);
-  yield* fromMobilePromise(() => AsyncStorage.setItem(prefix + slot, body));
+  const rows = binding.storage.rows;
+  if (rows === undefined) return yield* Effect.fail("binding");
+  yield* fromMobilePromise(() => rows.change(scope, [], [job]));
 });
 
-export const verifyReceipt = Effect.gen(function* () {
-  yield* activate;
-  const rows = currentBinding()?.storage.rows;
+export const verifyReceipt = Effect.fn("verifyReceipt")(function* (binding: CaptureBinding) {
+  yield* activate(binding);
+  const rows = binding.storage.rows;
   if (rows === undefined) return yield* Effect.fail("binding");
   const jobs = yield* fromMobilePromise(() => rows.list(scope));
   const ref = jobs[0]?.files[0]?.file.ref;

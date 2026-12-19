@@ -1,16 +1,8 @@
-/** Remembers the last opened Workspace, so launch opens it again (KeyValue cache, spec 5.4). */
+/** Workspace selection helper paired with ViewerPreferences' `last-workspace` slot (spec 5.4). */
 
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as EffectArray from "effect/Array";
 import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
-
-const KEY = "kvitbit.last-workspace";
-
-export const lastWorkspace = {
-  read: (): Promise<string | null> => AsyncStorage.getItem(KEY).catch(() => null),
-  write: (slug: string): Promise<void> => AsyncStorage.setItem(KEY, slug).catch(() => undefined),
-};
 
 /** The Workspace to open: the remembered one while still a member, else the first open one. */
 interface WorkspaceChoice {

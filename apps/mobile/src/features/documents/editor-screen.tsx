@@ -89,7 +89,7 @@ function useDocumentEditor(props: DocumentEditorProps) {
     workspaceId: workspace.id,
     taxRegime: workspace.taxRegime,
   });
-  const form = useEditorDraft({ props, references, requestOwner });
+  const form = useEditorDraft({ props, references });
   const canSubmit = useInitializeEditor({
     props,
     references,
@@ -301,24 +301,16 @@ export function DocumentEditorScreen(props: DocumentEditorProps) {
   const { originalDoc } = editor.references;
   const isLocked = originalDoc?.locked === true;
   const isIssued = originalDoc?.status === "issued";
-  const hasSavedTerms =
-    props.mode === "new" || (editor.references.cachedTemplate?.seed ?? null) !== null;
+  const hasSavedTerms = props.mode === "new";
   const isLoading =
     editor.form.draft === null &&
-    editor.form.templateLoadFailure === null &&
     editor.form.pendingDraftMissing === false &&
-    editor.controls.pendingCheckpoint === null &&
-    editor.references.sourceDocRemote.state._tag !== "Failed" &&
-    !(
-      editor.references.templateContactId !== null &&
-      editor.references.templateContactRemote.state._tag === "Failed"
-    );
+    editor.references.sourceDocRemote.state._tag !== "Failed";
   const showFooter =
     !editor.conflict.waiting &&
     editor.conflict.review === null &&
     editor.form.draft !== null &&
-    !isLocked &&
-    editor.controls.pendingCheckpoint === null;
+    !isLocked;
 
   return (
     <Screen
@@ -404,24 +396,13 @@ interface EditorContentProps {
 
 function EditorContent({ editor, isLocked, isIssued, hasSavedTerms }: EditorContentProps) {
   const { t, local, text } = useI18n();
-  const { sourceDocRemote, templateContactId, templateContactRemote } = editor.references;
-  const { draft, templateLoadFailure, pendingDraftMissing } = editor.form;
+  const { sourceDocRemote } = editor.references;
+  const { draft, pendingDraftMissing } = editor.form;
   if (sourceDocRemote.state._tag === "Failed") {
     return (
       <RemoteView
         state={sourceDocRemote.state}
         onRetry={sourceDocRemote.reload}
-        loading={<DocumentEditorSkeleton label={t("common.state.loading")} />}
-      >
-        {() => null}
-      </RemoteView>
-    );
-  }
-  if (templateContactId !== null && templateContactRemote.state._tag === "Failed") {
-    return (
-      <RemoteView
-        state={templateContactRemote.state}
-        onRetry={templateContactRemote.reload}
         loading={<DocumentEditorSkeleton label={t("common.state.loading")} />}
       >
         {() => null}
@@ -460,8 +441,6 @@ function EditorContent({ editor, isLocked, isIssued, hasSavedTerms }: EditorCont
       />
     );
   }
-  if (editor.controls.pendingCheckpoint !== null)
-    return <CheckpointRecovery writes={editor.writes} />;
   if (draft !== null) {
     return (
       <>
@@ -475,9 +454,6 @@ function EditorContent({ editor, isLocked, isIssued, hasSavedTerms }: EditorCont
         />
       </>
     );
-  }
-  if (templateLoadFailure !== null) {
-    return <TemplateLoadError editor={editor} failure={templateLoadFailure} />;
   }
   return <DocumentEditorSkeleton label={t("common.state.loading")} />;
 }
@@ -517,64 +493,6 @@ function lookupFailureBanner(
   return null;
 }
 
-function CheckpointRecovery({ writes }: { readonly writes: DocumentEditor["writes"] }) {
-  const { t, local } = useI18n();
-  return (
-    <>
-      <Banner
-        text={local({
-          cs: "Doklad se uložil, ale nastavení šablony se na tomto zařízení nepodařilo uložit. Než budete pokračovat, zkuste obnovu znovu.",
-          en: "The document was saved, but its template settings could not be saved on this device. Retry recovery to continue.",
-          pl: "Dokument został zapisany, ale nie udało się zapisać ustawień szablonu na tym urządzeniu. Aby kontynuować, ponów odzyskiwanie.",
-          sk: "Doklad sa uložil, ale nastavenia šablóny sa na tomto zariadení nepodarilo uložiť. Skôr než budete pokračovať, skúste obnovu znova.",
-          uk: "Документ збережено, але налаштування шаблону не вдалося зберегти на цьому пристрої. Щоб продовжити, повторіть відновлення.",
-          vi: "Chứng từ đã được lưu, nhưng không thể lưu cài đặt mẫu trên thiết bị này. Hãy thử khôi phục lại để tiếp tục.",
-        })}
-      />
-      <Button
-        label={t("common.action.retry")}
-        testID="editor-template-checkpoint-retry"
-        busy={writes.busyMode !== null}
-        onPress={() => writes.retryCheckpoint()}
-      />
-    </>
-  );
-}
-
-function TemplateLoadError({
-  editor,
-  failure,
-}: {
-  readonly editor: DocumentEditor;
-  readonly failure: "storage" | "revision";
-}) {
-  const { t, local } = useI18n();
-  return (
-    <Banner
-      text={
-        failure === "revision"
-          ? local({
-              cs: "Uložené nastavení šablony neodpovídá této verzi dokladu. Úpravy jsou pozastavené, aby se nezměnily údaje na dokladu.",
-              en: "The saved template settings do not match this document revision. Editing is paused to protect the document’s terms.",
-              pl: "Zapisane ustawienia szablonu nie pasują do tej wersji dokumentu. Edycja została wstrzymana, aby nie zmienić danych dokumentu.",
-              sk: "Uložené nastavenia šablóny nezodpovedajú tejto verzii dokladu. Úpravy sú pozastavené, aby sa nezmenili údaje na doklade.",
-              uk: "Збережені налаштування шаблону не відповідають цій версії документа. Редагування призупинено, щоб не змінити дані документа.",
-              vi: "Cài đặt mẫu đã lưu không khớp với phiên bản này của chứng từ. Việc chỉnh sửa tạm dừng để không làm thay đổi thông tin trên chứng từ.",
-            })
-          : t("error.unknown")
-      }
-      action={{
-        label: t("common.action.retry"),
-        onPress: () => {
-          editor.form.setTemplateLoadFailure(null);
-          editor.references.sourceDocRemote.reload();
-          editor.form.reloadTemplate();
-        },
-      }}
-    />
-  );
-}
-
 function EditorForm({
   editor,
   draft,
@@ -605,7 +523,6 @@ function EditorForm({
           isLocked={isLocked}
           isIssued={isIssued}
           hasSavedTerms={hasSavedTerms}
-          draft={draft}
         />
         <ReviewField name="terms">
           <EditorPartiesSection
@@ -677,13 +594,7 @@ function EditorForm({
   );
 }
 
-function EditorBanners({
-  editor,
-  draft,
-  isLocked,
-  isIssued,
-  hasSavedTerms,
-}: EditorContentProps & { readonly draft: EditorDraft }) {
+function EditorBanners({ editor, isLocked, isIssued, hasSavedTerms }: EditorContentProps) {
   const { t, local } = useI18n();
   const { bannerError, priceMismatchWarning } = editor.controls;
   return (
@@ -702,19 +613,6 @@ function EditorBanners({
             sk: "Niektoré uložené nastavenia sa v editore nezobrazujú. Uložením sa zmenia iba upravené polia.",
             uk: "Деякі збережені налаштування недоступні в цьому редакторі. Під час збереження зміняться лише поля, які ви редагуєте.",
             vi: "Một số cài đặt đã lưu không hiển thị trong trình chỉnh sửa này. Khi lưu, chỉ các trường bạn sửa mới thay đổi.",
-          })}
-        />
-      )}
-      {editor.references.templateContactArchived && draft.contactId === null && (
-        <Banner
-          tone="warning"
-          text={local({
-            cs: "Kontakt ze šablony je archivovaný. Vyberte jiný kontakt.",
-            en: "The template's contact is archived. Select another contact.",
-            pl: "Kontakt z szablonu jest zarchiwizowany. Wybierz inny kontakt.",
-            sk: "Kontakt zo šablóny je archivovaný. Vyberte iný kontakt.",
-            uk: "Контакт із шаблону архівовано. Виберіть інший контакт.",
-            vi: "Liên hệ trong mẫu đã được lưu trữ. Hãy chọn liên hệ khác.",
           })}
         />
       )}

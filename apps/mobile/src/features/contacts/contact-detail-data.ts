@@ -79,7 +79,7 @@ function useContactReceivables(workspace: WorkspaceSummary, contactId: ContactId
               Effect.map(
                 client.reports.run({
                   params: inWorkspace(workspace.id, { report: "receivables" }),
-                  query: { from: today, to: today },
+                  query: { from: today, to: today, contactId },
                 }),
                 (view) => {
                   const report = decodeReportView(view, "receivables");

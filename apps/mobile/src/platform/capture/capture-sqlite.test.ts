@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { ExpenseId, WorkspaceId, WorkspaceSlug } from "@kvitbit/domain/contract";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import type { CaptureJob } from "../../features/expenses/capture-journal";
 import { encodeCaptureJournal } from "../../features/expenses/capture-journal";
@@ -8,7 +9,7 @@ import { initialize, transaction } from "../../local/sqlite-store";
 import { database } from "../../testing/sqlite";
 import { makeSqliteLocks } from "../sqlite-lock-factory";
 import { done, fileUriRef, type SavedFileRef } from "../transfer/http";
-import { lost, newest, prefix, unavailableRef } from "./capture-keys";
+import { newest } from "./capture-keys";
 import { captureRows, valueAt } from "./capture-rows";
 import {
   onCaptureSessionActivate,
@@ -17,7 +18,6 @@ import {
   sweepCaptureRetention,
 } from "./capture-session";
 import { openCapture } from "./capture-sqlite";
-import { captureStorage } from "./capture-storage";
 
 const scope = {
   principalId: "member",
@@ -54,7 +54,6 @@ const photos: CaptureJob = {
 };
 const valid = (owner: string, key: string, ref: SavedFileRef) =>
   Promise.resolve(ref._tag === "FileUri" && ref.uri === owner + "/" + key);
-const slot = prefix + Effect.runSync(encodeCaptureJournal([scope.principalId, scope.workspaceId]));
 let held = false;
 const locks = makeSqliteLocks({
   tryAcquire: (name) => {
@@ -67,7 +66,7 @@ const locks = makeSqliteLocks({
     return Promise.resolve();
   },
 });
-const options = (values: Map<string, string>, refs: Set<string>) => ({
+const options = (refs: Set<string>) => ({
   locks,
   valid,
   run: <A, E>(work: Effect.Effect<A, E>) => work,
@@ -75,55 +74,44 @@ const options = (values: Map<string, string>, refs: Set<string>) => ({
     for (const ref of kept) refs.add(ref);
     return Promise.resolve();
   },
-  source: {
-    getAllKeys: () => Promise.resolve([...values.keys()]),
-    getItem: (key: string) => Promise.resolve(values.get(key) ?? null),
-    removeItem: (key: string) => {
-      values.delete(key);
-      return Promise.resolve();
-    },
-  },
 });
 
-test("real upgrade preserves order, partial progress, retention and references across reopen", () =>
+test("SQLite capture persists jobs, retention and references across reopen", () =>
   database(
     Effect.fnUntraced(function* (a, b) {
-      const values = new Map([
-        [slot, yield* encodeCaptureJournal([pdf, photos])],
-        [lost, "100"],
-        [newest, "200"],
-      ]);
       const refs = new Set<string>();
-      const deps = options(values, refs);
-      yield* initialize(a);
-      yield* Effect.scoped(openCapture(a, deps));
-      expect(values.size).toBe(0);
-      const loss = yield* valueAt(a, lost);
-      expect(loss).toBe("100");
-      const activity = yield* valueAt(a, newest);
-      expect(activity).toBe("200");
-      yield* initialize(b);
-      yield* Effect.scoped(
-        Effect.gen(function* () {
-          yield* openCapture(b, deps);
-          yield* Effect.promise(() => onCaptureSessionActivate({ userId: "member", now: 300 }));
-          const rows = captureStorage.rows;
-          if (rows === undefined) return yield* Effect.die("Missing rows");
-          const listed = yield* Effect.promise(() => rows.list(scope));
-          expect(listed).toEqual([pdf, photos]);
-          const claimed = yield* Effect.promise(() => rows.list(scope, "photos"));
-          expect(claimed).toEqual([photos]);
-          expect(refs).toEqual(new Set(["member/file", "member/one", "member/two"]));
-          yield* Effect.promise(() => onCaptureSessionLost(400));
-          const early = yield* Effect.promise(() => sweepCaptureRetention(500));
-          expect(early).toBe(false);
-          const expired = yield* Effect.promise(() => sweepCaptureRetention(200 + 168 * 3600000));
-          expect(expired).toBe(true);
-          const files = yield* a`SELECT * FROM capture_file`;
-          expect(files).toEqual([]);
-          yield* Effect.promise(() => onCaptureSessionSignOut());
-        }),
+      const deps = options(refs);
+      const first = yield* openCapture(a, deps);
+      yield* Effect.promise(() =>
+        onCaptureSessionActivate({ userId: "member", now: 200, binding: first }),
       );
+      const firstRows = first.storage.rows;
+      if (firstRows === undefined) return yield* Effect.die("Missing rows");
+      yield* Effect.promise(() => firstRows.change(scope, [], [pdf, photos]));
+      const second = yield* openCapture(b, deps);
+      yield* Effect.promise(() =>
+        onCaptureSessionActivate({ userId: "member", now: 300, binding: second }),
+      );
+      const rows = second.storage.rows;
+      if (rows === undefined) return yield* Effect.die("Missing rows");
+      const listed = yield* Effect.promise(() => rows.list(scope));
+      expect(listed).toEqual([pdf, photos]);
+      const claimed = yield* Effect.promise(() => rows.list(scope, "photos"));
+      expect(claimed).toEqual([photos]);
+      expect(refs).toEqual(new Set(["member/file", "member/one", "member/two"]));
+      yield* Effect.promise(() => onCaptureSessionLost({ now: 400, binding: second }));
+      const early = yield* Effect.promise(() =>
+        sweepCaptureRetention({ now: 500, binding: second }),
+      );
+      expect(early).toBe(false);
+      const now = yield* Clock.currentTimeMillis;
+      const expired = yield* Effect.promise(() =>
+        sweepCaptureRetention({ now: now + 168 * 3600000 + 10_000, binding: second }),
+      );
+      expect(expired).toBe(true);
+      const files = yield* a`SELECT * FROM capture_file`;
+      expect(files).toEqual([]);
+      yield* Effect.promise(() => onCaptureSessionSignOut({ binding: second }));
     }),
   ));
 
@@ -152,107 +140,58 @@ test("row updates compare only touched jobs and roll back stale changes atomical
     }),
   ));
 
-test("wrong owner, workspace, duplicate keys and impossible partial progress preserve legacy input", () =>
-  database(
-    Effect.fnUntraced(function* (a) {
-      yield* initialize(a);
-      for (const broken of [
-        { ...pdf, scope: { ...scope, principalId: "other" } },
-        {
-          ...pdf,
-          scope: {
-            ...scope,
-            workspaceId: WorkspaceId.make("01937c7a-0000-7000-8000-000000000003"),
-          },
-        },
-        { ...pdf, files: [receipt("one"), receipt("one")] },
-        { ...photos, expenseId: null },
-      ]) {
-        const legacy = yield* encodeCaptureJournal([broken]);
-        const values = new Map([[slot, legacy]]);
-        const error = yield* Effect.scoped(openCapture(a, options(values, new Set()))).pipe(
-          Effect.flip,
-        );
-        expect(error._tag).toBe("StorageAborted");
-        expect(values.get(slot)).toBe(legacy);
-        const jobs = yield* a`SELECT * FROM capture_job`;
-        expect(jobs).toEqual([]);
-      }
-    }),
-  ));
-
 test("session changes fence late workers, shared devices and rejected names", () =>
   database(
     Effect.fnUntraced(function* (a) {
-      yield* initialize(a);
       const rejectedSlot = yield* encodeCaptureJournal([
         "rejected",
         scope.principalId,
         scope.workspaceId,
         photos.expenseId,
       ]);
-      const values = new Map([[prefix + rejectedSlot, "[]"]]);
-      yield* Effect.scoped(
-        Effect.gen(function* () {
-          const binding = yield* openCapture(a, options(values, new Set()));
-          const rows = binding.storage.rows;
-          if (rows === undefined) return yield* Effect.die("Missing rows");
-          const activate = (userId: string, ephemeral = false) =>
-            Effect.promise(() => onCaptureSessionActivate({ userId, ephemeral }));
-          yield* activate("member");
-          const loaded = yield* Effect.promise(() => binding.storage.load(rejectedSlot));
-          expect(loaded).toBe("[]");
-          yield* Effect.promise(() => binding.storage.save(rejectedSlot, "[]", "[]"));
-          const { submission: _, ...draft } = pdf;
-          yield* Effect.promise(() => rows.change(scope, [], [draft]));
-          const stamp = yield* valueAt(a, newest);
-          expect(stamp).not.toBeNull();
-          const refused = () =>
-            Effect.tryPromise({
-              try: () => rows.change(scope, [draft], []),
-              catch: () => "refused" as const,
-            }).pipe(Effect.flip);
-          yield* activate("member", true);
-          yield* refused();
-          yield* activate("member");
-          const preserved = yield* Effect.promise(() => rows.list(scope));
-          expect(preserved).toEqual([draft]);
-          yield* activate("other");
-          yield* refused();
-          const removed = yield* valueAt(a, rejectedSlot);
-          expect(removed).toBeNull();
-          yield* activate("member");
-          const empty = yield* Effect.promise(() => rows.list(scope));
-          expect(empty).toEqual([]);
-          yield* Effect.promise(() => onCaptureSessionSignOut());
-        }),
-      );
+      const binding = yield* openCapture(a, options(new Set()));
+      const rows = binding.storage.rows;
+      if (rows === undefined) return yield* Effect.die("Missing rows");
+      const activate = (userId: string, ephemeral = false) =>
+        Effect.promise(() => onCaptureSessionActivate({ userId, ephemeral, binding }));
+      yield* activate("member");
+      yield* Effect.promise(() => binding.storage.save(rejectedSlot, "[]", "[]"));
+      const loaded = yield* Effect.promise(() => binding.storage.load(rejectedSlot));
+      expect(loaded).toBe("[]");
+      const { submission: _, ...draft } = pdf;
+      yield* Effect.promise(() => rows.change(scope, [], [draft]));
+      const stamp = yield* valueAt(a, newest);
+      expect(stamp).not.toBeNull();
+      const refused = () =>
+        Effect.tryPromise({
+          try: () => rows.change(scope, [draft], []),
+          catch: () => "refused" as const,
+        }).pipe(Effect.flip);
+      yield* activate("member", true);
+      yield* refused();
+      yield* activate("member");
+      const preserved = yield* Effect.promise(() => rows.list(scope));
+      expect(preserved).toEqual([draft]);
+      yield* activate("other");
+      yield* refused();
+      const removed = yield* valueAt(a, rejectedSlot);
+      expect(removed).toBeNull();
+      yield* activate("member");
+      const empty = yield* Effect.promise(() => rows.list(scope));
+      expect(empty).toEqual([]);
+      yield* Effect.promise(() => onCaptureSessionSignOut({ binding }));
     }),
   ));
 
-test("SQLite replay isolates historical unowned paths and resumes valid siblings", () =>
+test("SQLite replay drains queued receipts and removes completed jobs", () =>
   database(
     Effect.fnUntraced(function* (sql) {
       const expense = ExpenseId.make("01937c7a-0000-7000-8000-000000000002");
-      const old = (key: string, path: string) => ({
-        ...receipt(key),
-        file: { ...receipt(key).file, ref: fileUriRef(`file:///files/expense-capture/${path}`) },
-      });
-      const mixed = {
-        ...photos,
-        files: [
-          ...photos.files,
-          old("three", "anon/three/scan.jpg"),
-          old("four", "four/photo.jpg"),
-          old("five", "other/five/photo.jpg"),
-        ],
-      };
-      const text = yield* encodeCaptureJournal([pdf, mixed]);
-      const values = new Map([[slot, text]]);
       const sent: string[] = [];
       const read: string[] = [];
+      const binding = yield* openCapture(sql, options(new Set()));
       const queue = makeCaptureQueue({
-        storage: captureStorage,
+        storage: binding.storage,
         saveBytes: () => Promise.reject(new Error("Unexpected write")),
         removeBytes: () => Promise.resolve(),
         read: (file) => {
@@ -263,36 +202,29 @@ test("SQLite replay isolates historical unowned paths and resumes valid siblings
           });
         },
       });
-      yield* initialize(sql);
-      yield* Effect.scoped(
-        Effect.gen(function* () {
-          yield* openCapture(sql, options(values, new Set()));
-          yield* Effect.promise(() => onCaptureSessionActivate({ userId: "member" }));
-          const jobs = yield* Effect.promise(() => queue.load(scope));
-          expect(jobs[1]?.files[2]?.file.ref).toEqual(unavailableRef("three"));
-          yield* Effect.promise(() =>
-            queue.drain(
-              { scope, canWrite: () => true },
-              {
-                record: (_scope, key) => {
-                  sent.push(key);
-                  return Promise.resolve(done(expense));
-                },
-                upload: ({ file }) => {
-                  sent.push(file.ref._tag === "FileUri" ? file.ref.uri : file.ref._tag);
-                  return Promise.resolve(done({}));
-                },
-              },
-            ),
-          );
-          expect(read).toEqual(["member/file", "member/two"]);
-          expect(sent).toEqual(["pdf", "member/file", "member/two"]);
-          const rejected = yield* Effect.promise(() => queue.loadRejected(scope, expense));
-          expect(rejected).toHaveLength(3);
-          const remaining = yield* Effect.promise(() => queue.load(scope));
-          expect(remaining).toEqual([]);
-          yield* Effect.promise(() => onCaptureSessionSignOut());
-        }),
+      yield* Effect.promise(() => onCaptureSessionActivate({ userId: "member", binding }));
+      const rows = binding.storage.rows;
+      if (rows === undefined) return yield* Effect.die("Missing rows");
+      yield* Effect.promise(() => rows.change(scope, [], [pdf, photos]));
+      yield* Effect.promise(() =>
+        queue.drain(
+          { scope, canWrite: () => true },
+          {
+            record: (_scope, key) => {
+              sent.push(key);
+              return Promise.resolve(done(expense));
+            },
+            upload: ({ file }) => {
+              sent.push(file.ref._tag === "FileUri" ? file.ref.uri : file.ref._tag);
+              return Promise.resolve(done({}));
+            },
+          },
+        ),
       );
+      expect(read).toEqual(["member/file", "member/two"]);
+      expect(sent).toEqual(["pdf", "member/file", "member/two"]);
+      const remaining = yield* Effect.promise(() => queue.load(scope));
+      expect(remaining).toEqual([]);
+      yield* Effect.promise(() => onCaptureSessionSignOut({ binding }));
     }),
   ));

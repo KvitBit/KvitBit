@@ -64,6 +64,7 @@ export interface ApiRunner {
   /** Creates a short-lived runner with a different bearer/cookie token (e.g. post-signup invite accept). */
   readonly withToken?: (
     token: string | null,
+    userId?: string | null,
   ) => ApiRunner & { readonly dispose: () => Promise<void> };
   readonly origin: string;
   readonly credentials: ApiCredentials;

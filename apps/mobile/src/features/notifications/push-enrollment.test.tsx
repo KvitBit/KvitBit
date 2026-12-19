@@ -9,7 +9,7 @@ import * as Schema from "effect/Schema";
 import { ApiProvider } from "../../runtime/api-provider-view";
 import { clientRoot, waitForRender } from "../../testing/client-root";
 import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
-import { TestProviders } from "../../testing/providers";
+import { SignedInTestSession, TestProviders } from "../../testing/providers";
 import type { NativePush, PushPermission } from "./native-push";
 import type { usePushEnrollment } from "./push-enrollment-context";
 import { PushEnrollmentProvider } from "./push-enrollment-provider";
@@ -198,22 +198,24 @@ describe("push enrollment against a stub API", () => {
   ) =>
     root.render(
       <TestProviders>
-        <ApiProvider token="tok" origin={server.url.origin}>
-          <PushEnrollmentProvider push={push} accountId={String(accountId)}>
-            <PushEnrollmentProbe
-              sink={(enrollment) => {
-                latestEnrollment = enrollment;
-              }}
-            />
-            <PushDevicesProbe
-              key={screenKey}
-              loaded={loaded}
-              sink={(devices: Devices) => {
-                latest = devices;
-              }}
-            />
-          </PushEnrollmentProvider>
-        </ApiProvider>
+        <SignedInTestSession origin={server.url.origin} userId={String(accountId)}>
+          <ApiProvider token="tok" origin={server.url.origin}>
+            <PushEnrollmentProvider push={push} accountId={String(accountId)}>
+              <PushEnrollmentProbe
+                sink={(enrollment) => {
+                  latestEnrollment = enrollment;
+                }}
+              />
+              <PushDevicesProbe
+                key={screenKey}
+                loaded={loaded}
+                sink={(devices: Devices) => {
+                  latest = devices;
+                }}
+              />
+            </PushEnrollmentProvider>
+          </ApiProvider>
+        </SignedInTestSession>
       </TestProviders>,
     );
 
@@ -520,15 +522,17 @@ describe("push enrollment against a stub API", () => {
 
     await root.render(
       <TestProviders>
-        <ApiProvider token="tok" origin={server.url.origin}>
-          <PushEnrollmentProvider push={custom.push} accountId={null}>
-            <PushEnrollmentProbe
-              sink={(enrollment) => {
-                latestEnrollment = enrollment;
-              }}
-            />
-          </PushEnrollmentProvider>
-        </ApiProvider>
+        <SignedInTestSession origin={server.url.origin} userId={String(accountId)}>
+          <ApiProvider token="tok" origin={server.url.origin}>
+            <PushEnrollmentProvider push={custom.push} accountId={null}>
+              <PushEnrollmentProbe
+                sink={(enrollment) => {
+                  latestEnrollment = enrollment;
+                }}
+              />
+            </PushEnrollmentProvider>
+          </ApiProvider>
+        </SignedInTestSession>
       </TestProviders>,
     );
     expect(currentEnrollment().permission).toBe("unsupported");

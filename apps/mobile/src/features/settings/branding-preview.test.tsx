@@ -15,7 +15,7 @@ import { ApiProvider } from "../../runtime/api-provider-view";
 import { clientRoot, waitForRender } from "../../testing/client-root";
 import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { lookupResponse } from "../../testing/lookups";
-import { TestProviders } from "../../testing/providers";
+import { SignedInTestSession, TestProviders } from "../../testing/providers";
 import { recordedOverlay } from "../../testing/recorded-overlay";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
 import { uiShim } from "../documents/test-ui-shim";
@@ -127,15 +127,17 @@ describe("BrandingSection saved images and PDF preview", () => {
   test("reads each saved image, shows failures per image and opens the saved-branding PDF", async () => {
     await root.render(
       <TestProviders locale="en" overlay={recordedOverlay()}>
-        <ApiProvider token="tok" origin={server.url.origin}>
-          <WorkspaceProvider
-            workspace={WORKSPACE}
-            workspaces={[WORKSPACE]}
-            reload={() => undefined}
-          >
-            <BrandingSection />
-          </WorkspaceProvider>
-        </ApiProvider>
+        <SignedInTestSession origin={server.url.origin}>
+          <ApiProvider token="tok" origin={server.url.origin}>
+            <WorkspaceProvider
+              workspace={WORKSPACE}
+              workspaces={[WORKSPACE]}
+              reload={() => undefined}
+            >
+              <BrandingSection />
+            </WorkspaceProvider>
+          </ApiProvider>
+        </SignedInTestSession>
       </TestProviders>,
     );
 
