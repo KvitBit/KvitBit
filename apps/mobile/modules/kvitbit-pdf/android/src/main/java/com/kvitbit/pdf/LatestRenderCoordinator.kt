@@ -7,7 +7,8 @@ internal data class RenderRequest(
   val generation: Long,
   val pdf: String,
   val targetWidth: Int,
-  val targetHeight: Int
+  val targetHeight: Int,
+  val pageIndex: Int = 0
 )
 
 /**
@@ -28,7 +29,7 @@ internal class LatestRenderCoordinator<T : Any>(
   private var pending: RenderRequest? = null
   private var workerScheduled = false
 
-  fun submit(pdf: String, targetWidth: Int, targetHeight: Int) {
+  fun submit(pdf: String, targetWidth: Int, targetHeight: Int, pageIndex: Int = 0) {
     val shouldStartWorker = synchronized(lock) {
       if (disposed) {
         return
@@ -38,7 +39,8 @@ internal class LatestRenderCoordinator<T : Any>(
         generation = generation,
         pdf = pdf,
         targetWidth = targetWidth,
-        targetHeight = targetHeight
+        targetHeight = targetHeight,
+        pageIndex = pageIndex
       )
       if (workerScheduled) {
         false

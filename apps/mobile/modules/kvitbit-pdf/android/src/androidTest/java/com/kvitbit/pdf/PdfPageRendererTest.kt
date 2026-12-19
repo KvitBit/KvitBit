@@ -12,7 +12,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 
-class PdfFirstPageRendererTest {
+class PdfPageRendererTest {
   @Test
   fun rendersFirstA4PageIntoBoundedBitmapAndCleansUpTempFile() {
     val cacheDir = InstrumentationRegistry.getInstrumentation().targetContext.cacheDir
@@ -20,7 +20,7 @@ class PdfFirstPageRendererTest {
     tempDir.deleteRecursively()
 
     val base64Pdf = buildTwoPageA4PdfBase64()
-    val bitmap = PdfFirstPageRenderer.renderFirstPage(
+    val first = PdfPageRenderer.renderPage(
       cacheDir = cacheDir,
       rawBase64Pdf = base64Pdf,
       targetWidth = 3000,
@@ -28,7 +28,9 @@ class PdfFirstPageRendererTest {
       maxDimension = 1024
     )
 
+    val bitmap = first.bitmap
     try {
+      assertEquals(2, first.pageCount)
       assertEquals(724, bitmap.width)
       assertEquals(1024, bitmap.height)
       // Top-left corner drawn blue on page 1; bottom-right corner remains white background.
@@ -44,6 +46,21 @@ class PdfFirstPageRendererTest {
   }
 
   @Test
+  fun rendersLaterPagesAndClampsAfterAnEditRemovesPages() {
+    val cache = InstrumentationRegistry.getInstrumentation().targetContext.cacheDir
+    val pdf = buildTwoPageA4PdfBase64()
+    for (index in listOf(1, 4)) {
+      val page = PdfPageRenderer.renderPage(cache, pdf, 300, 400, pageIndex = index)
+      try {
+        assertEquals(2, page.pageCount)
+        assertEquals(Color.RED, page.bitmap.getPixel(10, 10))
+      } finally {
+        page.bitmap.recycle()
+      }
+    }
+  }
+
+  @Test
   fun cleansUpTempFileWhenPdfIsCorrupt() {
     val cacheDir = InstrumentationRegistry.getInstrumentation().targetContext.cacheDir
     val tempDir = File(cacheDir, "kvitbit-pdf")
@@ -51,7 +68,7 @@ class PdfFirstPageRendererTest {
 
     val corruptBase64 = Base64.getEncoder().encodeToString("not-a-pdf".toByteArray())
     try {
-      PdfFirstPageRenderer.renderFirstPage(
+      PdfPageRenderer.renderPage(
         cacheDir = cacheDir,
         rawBase64Pdf = corruptBase64,
         targetWidth = 600,

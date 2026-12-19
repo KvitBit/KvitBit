@@ -1,7 +1,6 @@
 package com.kvitbit.pdf
 
 import android.content.Context
-import android.graphics.Bitmap
 import android.os.Handler
 import android.os.Looper
 import android.widget.ImageView
@@ -16,6 +15,7 @@ class KvitbitPdfView(
 ) : ExpoView(context, appContext) {
   override val shouldUseAndroidLayout: Boolean = true
 
+  private val onPageCount by EventDispatcher()
   private val onRenderError by EventDispatcher()
   private val mainHandler = Handler(Looper.getMainLooper())
   private val imageView = ImageView(context).apply {
@@ -30,18 +30,15 @@ class KvitbitPdfView(
       Thread(runnable, "KvitbitPdfRenderer").apply { isDaemon = true }
     },
     render = { request ->
-      PdfFirstPageRenderer.renderFirstPage(
+      PdfPageRenderer.renderPage(
         cacheDir = context.cacheDir,
         rawBase64Pdf = request.pdf,
         targetWidth = request.targetWidth,
-        targetHeight = request.targetHeight
+        targetHeight = request.targetHeight,
+        pageIndex = request.pageIndex
       )
     },
-    recycle = { bitmap ->
-      if (!bitmap.isRecycled) {
-        bitmap.recycle()
-      }
-    },
+    recycle = { it.bitmap.recycle() },
     deliverOnMain = { block -> mainHandler.post(block) },
     onRendered = ::handleRendered,
     onError = ::handleRenderError
@@ -55,11 +52,21 @@ class KvitbitPdfView(
   private var submittedPdf: String? = null
   private var submittedWidth: Int = 0
   private var submittedHeight: Int = 0
-  private var displayedBitmap: Bitmap? = null
+  private var pageIndex = 0
   private var isDisposed: Boolean = false
 
   init {
     addView(imageView)
+  }
+
+  fun setPageIndex(index: Int) {
+    if (pageIndex == index || isDisposed) return
+    pageIndex = index
+    coordinator.cancelPending()
+    submittedPdf = null
+    renderedPdf = null
+    failedPdf = null
+    scheduleRenderIfNeeded()
   }
 
   fun setPdf(pdf: String?) {
@@ -75,7 +82,6 @@ class KvitbitPdfView(
       renderedPdf = null
       renderedWidth = 0
       renderedHeight = 0
-      displayedBitmap = null
       imageView.setImageDrawable(null)
       return
     }
@@ -98,7 +104,6 @@ class KvitbitPdfView(
     submittedPdf = null
     submittedWidth = 0
     submittedHeight = 0
-    displayedBitmap = null
     imageView.setImageDrawable(null)
   }
 
@@ -153,22 +158,23 @@ class KvitbitPdfView(
     submittedPdf = pdf
     submittedWidth = contentWidth
     submittedHeight = contentHeight
-    coordinator.submit(pdf, contentWidth, contentHeight)
+    coordinator.submit(pdf, contentWidth, contentHeight, pageIndex)
   }
 
-  private fun handleRendered(request: RenderRequest, bitmap: Bitmap) {
+  private fun handleRendered(request: RenderRequest, page: RenderedPage) {
+    val bitmap = page.bitmap
     if (isDisposed || request.pdf != currentPdf) {
       if (!bitmap.isRecycled) {
         bitmap.recycle()
       }
       return
     }
-    displayedBitmap = bitmap
     renderedPdf = request.pdf
     renderedWidth = request.targetWidth
     renderedHeight = request.targetHeight
     failedPdf = null
     imageView.setImageBitmap(bitmap)
+    onPageCount(mapOf("count" to page.pageCount))
   }
 
   private fun handleRenderError(request: RenderRequest) {

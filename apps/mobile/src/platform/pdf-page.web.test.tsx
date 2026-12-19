@@ -2,7 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { chromium, type Page } from "@playwright/test";
 
 const sample = async (page: Page, color: string) => {
-  await page.setContent(`<body style="background:${color}"></body>`);
+  await page.setContent(
+    `<style>@page { margin: 0 } body { margin: 0 } footer { break-before: page; background: ${color}; height: 100px }</style><main>Invoice</main><footer>Updated footer ${color}</footer>`,
+  );
   return (await page.pdf({ format: "A4", printBackground: true })).toString("base64");
 };
 
@@ -33,14 +35,14 @@ describe.skipIf(!(await Bun.file(executablePath).exists()))("Web PDF preview", (
       });
       await page.addScriptTag({ type: "module", content: await script.text() });
       await show(page, red);
-      await page.waitForSelector("canvas");
+      await page.waitForSelector("canvas:nth-child(2)");
       const frames = await page.evaluate((data) => {
         const colors: string[] = [];
         const read = () => {
           const pixel = document
-            .querySelector("canvas")
+            .querySelector<HTMLCanvasElement>("canvas:nth-child(2)")
             ?.getContext("2d")
-            ?.getImageData(20, 20, 1, 1).data;
+            ?.getImageData(400, 20, 1, 1).data;
           return pixel === undefined ? "blank" : `${pixel[0]},${pixel[1]},${pixel[2]}`;
         };
         colors.push(read());

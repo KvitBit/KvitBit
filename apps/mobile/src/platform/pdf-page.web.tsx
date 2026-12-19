@@ -8,7 +8,7 @@ import { tryPlatformPromise } from "./platform-effect";
 const rasterize = Effect.fn("Branding.rasterize")(function* (pdf: string) {
   const bytes = yield* Effect.fromResult(Base64.decode(pdf));
   const renderer = yield* tryPlatformPromise(() => import("./pdf-render.web"));
-  return yield* renderer.renderPage(bytes);
+  return yield* renderer.renderPages(bytes);
 });
 
 export function PdfPage({ pdf, accessibilityLabel, downloadLabel }: PdfPageProps) {
@@ -18,10 +18,10 @@ export function PdfPage({ pdf, accessibilityLabel, downloadLabel }: PdfPageProps
     () =>
       runFeatureCallback({
         effect: rasterize(pdf).pipe(
-          Effect.tap((canvas) =>
+          Effect.tap((pages) =>
             Effect.sync(() => {
-              // A browser PDF viewer can fire load before it paints. Publish only a finished bitmap.
-              host.current?.replaceChildren(canvas);
+              // A browser PDF viewer can fire load before it paints. Publish only finished pages.
+              host.current?.replaceChildren(pages);
               setFailed(false);
             }),
           ),

@@ -8,7 +8,11 @@ class KvitbitPdfModule : Module() {
     Name("KvitbitPdf")
 
     View(KvitbitPdfView::class) {
-      Events("onRenderError")
+      Events("onRenderError", "onPageCount")
+
+      Prop("pageIndex") { view: KvitbitPdfView, index: Int ->
+        view.setPageIndex(index)
+      }
 
       Prop("pdf") { view: KvitbitPdfView, pdf: String? ->
         view.setPdf(pdf)
