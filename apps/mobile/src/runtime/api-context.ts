@@ -15,8 +15,8 @@ import type {
   CachedCollection,
   IntentKind,
   LocalChange,
-  LocalSessionShape,
-  LocalStoreShape,
+  LocalSessionService,
+  LocalStoreService,
   OnlineClient,
   OutboxScope,
   SyncStatus,
@@ -47,8 +47,8 @@ export type ApiCredentials =
   | { readonly _tag: "Bearer"; readonly token: string | Redacted.Redacted<string> };
 
 export type ApiCall<A, E> = (api: OnlineClient) => Effect.Effect<A, E, never>;
-export type StoreCall<A, E> = (store: LocalStoreShape) => Effect.Effect<A, E, never>;
-export type SessionCall<A, E> = (session: LocalSessionShape) => Effect.Effect<A, E, never>;
+export type StoreCall<A, E> = (store: LocalStoreService) => Effect.Effect<A, E, never>;
+export type SessionCall<A, E> = (session: LocalSessionService) => Effect.Effect<A, E, never>;
 
 export interface ApiRunner {
   /** Runs one online-only call through `LocalStore.online` (guarded against queued edits). */
@@ -71,7 +71,7 @@ export interface ApiRunner {
 }
 
 interface EditorWriteScope {
-  readonly store: Pick<LocalStoreShape, "discard">;
+  readonly store: Pick<LocalStoreService, "discard">;
   readonly scope: OutboxScope;
 }
 

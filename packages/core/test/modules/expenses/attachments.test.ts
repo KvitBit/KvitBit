@@ -28,6 +28,7 @@ import {
   FakeExpenseSuppliers,
   makeExpensesLive,
 } from "../../../src/modules/expenses";
+import { AlertsTestLayer } from "../../../src/modules/notifications";
 import { CoreStore } from "../../../src/store/CoreStore";
 import { MemoryBlobStorage, WORKSPACE_A, WORKSPACE_B } from "../../helpers";
 import { TestCaller } from "../../helpers/callerContext";
@@ -149,7 +150,9 @@ describe("attachments", () => {
       makeExpensesLive({ maxAttachmentBytes: 24 }),
       ExpensePayablesLive,
       ExpenseRecordsLive,
-    ).pipe(Layer.provideMerge(FakeExpenseSuppliers), Layer.provideMerge(ExpensesRepoMemory));
+    ).pipe(
+      Layer.provideMerge(Layer.mergeAll(FakeExpenseSuppliers, ExpensesRepoMemory, AlertsTestLayer)),
+    );
     const exit = await scenarioWithLayer(layer)(
       Effect.gen(function* () {
         const testCaller = yield* TestCaller;

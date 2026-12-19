@@ -300,7 +300,7 @@ describe("Auth page (Screen 02)", () => {
 
     const { html } = await Effect.runPromise(HtmlServer.renderToHtml(component, null));
     expect(html).toContain('data-slot="auth-methods-large"');
-    expect(html).toContain("@[640px]:col-span-2");
+    expect(html).toContain("@panel:col-span-2");
     expect(html).toContain('data-slot="auth-methods-compact"');
     expect(html).toContain("bg-surface-container-low");
     expect(html).toContain('aria-label="Apple"');

@@ -2,8 +2,9 @@
  * `McpRoutesLive` on `effect/http` `HttpRouter`:
  * - `GET /.well-known/oauth-protected-resource`
  * - `GET /.well-known/oauth-protected-resource/mcp`
- * - `POST /mcp` (Streamable HTTP JSON-RPC 2.0)
- * - `GET /mcp` and `DELETE /mcp` (405 Method Not Allowed, `Allow: POST`)
+ * - `POST /mcp` (Streamable HTTP JSON-RPC 2.0, stateless + `MCP-Session-Id`)
+ * - `GET /mcp` (Streamable HTTP SSE with `Last-Event-ID` resumability, ADR-0016)
+ * - `DELETE /mcp` (Session termination, 204 No Content, ADR-0016)
  * - `GET /mcp/downloads/pdf` and `GET|POST|PUT /mcp/transfers` (signed links, section 6.10)
  */
 import {
@@ -24,17 +25,22 @@ import { McpConfig } from "./config";
 import { McpConfirmationsLive } from "./confirmation";
 import { handlePdfDownload } from "./pdfDownload";
 import { handleTransfer } from "./transfer";
-import { handleMcpPost, type McpTransportServices } from "./transport";
+import {
+  handleMcpDelete,
+  handleMcpGet,
+  handleMcpPost,
+  type McpTransportServices,
+} from "./transport";
 
 const methodNotAllowed = HttpServerResponse.jsonUnsafe(
   {
     jsonrpc: "2.0",
-    error: { code: -32000, message: "Method Not Allowed: use POST /mcp" },
+    error: { code: -32000, message: "Method Not Allowed: use GET, POST, or DELETE /mcp" },
     id: null,
   },
   {
     status: 405,
-    headers: { allow: "POST", "cache-control": "no-store" },
+    headers: { allow: "GET, POST, DELETE", "cache-control": "no-store" },
   },
 );
 
@@ -56,8 +62,20 @@ export const McpRoutesLive = HttpRouter.use(
       `${OAUTH_PROTECTED_RESOURCE_METADATA_PATH}${MCP_PATH}`,
       metadataResponse,
     );
-    yield* router.add("GET", MCP_PATH, Effect.succeed(methodNotAllowed));
-    yield* router.add("DELETE", MCP_PATH, Effect.succeed(methodNotAllowed));
+    yield* router.add(
+      "GET",
+      MCP_PATH,
+      Effect.flatMap(HttpServerRequest.HttpServerRequest, (request) =>
+        handleMcpGet(request, config).pipe(Effect.provideContext(services)),
+      ),
+    );
+    yield* router.add(
+      "DELETE",
+      MCP_PATH,
+      Effect.flatMap(HttpServerRequest.HttpServerRequest, (request) =>
+        handleMcpDelete(request, config).pipe(Effect.provideContext(services)),
+      ),
+    );
     yield* router.add(
       "POST",
       MCP_PATH,
@@ -65,6 +83,9 @@ export const McpRoutesLive = HttpRouter.use(
         handleMcpPost(request, config).pipe(Effect.provideContext(services)),
       ),
     );
+    for (const method of ["PUT", "PATCH"] as const) {
+      yield* router.add(method, MCP_PATH, Effect.succeed(methodNotAllowed));
+    }
     yield* router.add(
       "GET",
       MCP_PDF_DOWNLOAD_PATH,

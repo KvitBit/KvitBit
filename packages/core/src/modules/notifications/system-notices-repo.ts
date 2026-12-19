@@ -47,7 +47,8 @@ const SEVERITY_RANK: Readonly<Record<AlertSeverity, number>> = {
 const activeOrder = (a: SystemNoticeRecord, b: SystemNoticeRecord) => {
   const sev = SEVERITY_RANK[b.severity] - SEVERITY_RANK[a.severity];
   if (sev !== 0) return sev;
-  return a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0;
+  if (a.createdAt === b.createdAt) return 0;
+  return a.createdAt < b.createdAt ? 1 : -1;
 };
 
 /** In-memory `SystemNoticesRepo` (tests). */

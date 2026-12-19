@@ -275,7 +275,10 @@ export const expenseCostCzk: {
 export const compareStrings: {
   (b: string): (a: string) => number;
   (a: string, b: string): number;
-} = Fn.dual(2, (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0));
+} = Fn.dual(2, (a: string, b: string): number => {
+  if (a < b) return -1;
+  return a > b ? 1 : 0;
+});
 
 export const monthOf = (date: IsoDate): string => EffectString.slice(0, 7)(date);
 
@@ -646,16 +649,13 @@ export const AGING_BUCKETS: ReadonlyArray<AgingBucket> = [
 ];
 
 /** Flow 9.5: not due, 1 to 30, 31 to 60, 61 to 90, over 90 days past due. */
-export const agingBucket = (daysOverdue: number): AgingBucket =>
-  daysOverdue <= 0
-    ? "not_due"
-    : daysOverdue <= 30
-      ? "1_30"
-      : daysOverdue <= 60
-        ? "31_60"
-        : daysOverdue <= 90
-          ? "61_90"
-          : "over_90";
+export const agingBucket = (daysOverdue: number): AgingBucket => {
+  if (daysOverdue <= 0) return "not_due";
+  if (daysOverdue <= 30) return "1_30";
+  if (daysOverdue <= 60) return "31_60";
+  if (daysOverdue <= 90) return "61_90";
+  return "over_90";
+};
 
 const receivableRow = (d: ReportDocument, asOf: IsoDate): ReceivableRow => ({
   id: d.id,
@@ -754,16 +754,14 @@ const treatmentOrder = (t: VatTreatment) => TREATMENTS.indexOf(t);
 /** Month, then treatment in `TREATMENTS` order, then rate descending; sources by kind then id. */
 const finish = (lines: Map<string, VatAccumulator>): ReadonlyArray<VatLine> =>
   EffectArray.map(
-    [...lines.values()].sort(
-      (a, b) =>
-        compareStrings(a.month, b.month) ||
-        treatmentOrder(a.treatment) - treatmentOrder(b.treatment) ||
-        (BigDecimal.isLessThan(a.ratePercent, b.ratePercent)
-          ? 1
-          : BigDecimal.isGreaterThan(a.ratePercent, b.ratePercent)
-            ? -1
-            : 0),
-    ),
+    [...lines.values()].sort((a, b) => {
+      const monthDiff = compareStrings(a.month, b.month);
+      if (monthDiff !== 0) return monthDiff;
+      const treatmentDiff = treatmentOrder(a.treatment) - treatmentOrder(b.treatment);
+      if (treatmentDiff !== 0) return treatmentDiff;
+      if (BigDecimal.isLessThan(a.ratePercent, b.ratePercent)) return 1;
+      return BigDecimal.isGreaterThan(a.ratePercent, b.ratePercent) ? -1 : 0;
+    }),
     (l) => ({
       month: l.month,
       treatment: l.treatment,

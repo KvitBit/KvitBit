@@ -6,7 +6,7 @@ import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import {
   _assertPageRequirements,
-  collectChildShapes,
+  collectChildCases,
   filterRef,
   keyedElements,
   LikeButton,
@@ -101,9 +101,9 @@ test("forwards refs and issued mounts to Effect UI nodes", () => {
 });
 
 test("component props preserve JSX child arity and fragments flatten nested input", () => {
-  const childShapes = collectChildShapes();
-  expect(childShapes.absent).toEqual({});
-  expect(childShapes.single).toEqual({ children: 0 });
-  expect(childShapes.many).toEqual({ children: [false, null, [["nested"], true]] });
-  expect<unknown>(childShapes.fragment).toEqual([false, null, "nested", "0", false]);
+  const childCases = collectChildCases();
+  expect(childCases.absent).toEqual({});
+  expect(childCases.single).toEqual({ children: 0 });
+  expect(childCases.many).toEqual({ children: [false, null, [["nested"], true]] });
+  expect<unknown>(childCases.fragment).toEqual([false, null, "nested", "0", false]);
 });

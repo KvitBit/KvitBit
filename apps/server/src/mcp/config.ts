@@ -15,7 +15,7 @@ import { derivePdfDownloadKey } from "../wiring/secrets";
 
 const DEFAULT_TEST_PDF_DOWNLOAD_KEY = new Uint8Array(32).fill(0x5a);
 
-export interface McpConfigShape {
+export interface McpConfigValues {
   /** Public origin, no trailing slash (APP_ORIGIN). */
   readonly appOrigin: string;
   /** Origins allowed in the `Origin` header on `/mcp` requests (empty/absent Origin is allowed). */
@@ -26,7 +26,7 @@ export interface McpConfigShape {
   readonly pdfDownloadKey: Uint8Array;
 }
 
-export class McpConfig extends Context.Service<McpConfig, McpConfigShape>()(
+export class McpConfig extends Context.Service<McpConfig, McpConfigValues>()(
   "@kvitbit/server/mcp/config/McpConfig",
 ) {}
 
@@ -49,7 +49,7 @@ export const makeMcpConfig = (base: {
   readonly trustedOrigins?: ReadonlyArray<string>;
   readonly version?: string;
   readonly pdfDownloadKey?: Uint8Array;
-}): McpConfigShape => {
+}): McpConfigValues => {
   const appOrigin = new URL(base.appOrigin).origin;
   return {
     appOrigin,

@@ -5,6 +5,7 @@
  */
 import type {
   CoreRepos,
+  PersonalWebhooksRepo,
   PushDevicesRepo,
   SystemNoticesRepo,
   UserDirectory,
@@ -23,10 +24,12 @@ import { DocumentsRepoSql } from "./repos/documents";
 import { ExpensesRepoSql } from "./repos/expenses";
 import { ExportsRepoSql } from "./repos/exports";
 import { FxFixingCacheSql } from "./repos/fxcache";
+import { type McpSessionsRepo, McpSessionsRepoSql } from "./repos/mcpSessions";
 import { NotificationSettingsRepoSql } from "./repos/notificationSettings";
 import { NotificationsRepoSql } from "./repos/notifications";
 import { NumberingSeriesRepoSql } from "./repos/numbering";
 import { PaymentsRepoSql } from "./repos/payments";
+import { PersonalWebhooksRepoSql } from "./repos/personalWebhooks";
 import { PriceListRepoSql } from "./repos/pricelist";
 import { PushDevicesRepoSql } from "./repos/pushDevices";
 import { RecurringRepoSql } from "./repos/recurring";
@@ -63,13 +66,22 @@ const CoreReposSql: Layer.Layer<CoreRepos, never, SqlClient.SqlClient> = Layer.m
 );
 
 export { CredentialsRepoSql } from "./repos/credentials";
+export { McpSessionsRepo, McpSessionsRepoSql } from "./repos/mcpSessions";
+export { PersonalWebhooksRepoSql } from "./repos/personalWebhooks";
 export { PushDevicesRepoSql } from "./repos/pushDevices";
 export { SystemNoticesRepoSql } from "./repos/systemNotices";
 export { WebhooksRepoSql } from "./repos/workspaceWebhooks";
 
-/** The SQL `CoreStore`, every repository port, the push device registry and the `UserDirectory`. */
+/** The SQL `CoreStore`, every repository port, push/webhook registries, MCP sessions and `UserDirectory`. */
 export const PersistenceLive: Layer.Layer<
-  CoreStore | CoreRepos | PushDevicesRepo | SystemNoticesRepo | WebhooksRepo | UserDirectory,
+  | CoreStore
+  | CoreRepos
+  | PushDevicesRepo
+  | SystemNoticesRepo
+  | WebhooksRepo
+  | PersonalWebhooksRepo
+  | McpSessionsRepo
+  | UserDirectory,
   never,
   SqlClient.SqlClient
 > = Layer.mergeAll(
@@ -78,5 +90,7 @@ export const PersistenceLive: Layer.Layer<
   PushDevicesRepoSql,
   SystemNoticesRepoSql,
   WebhooksRepoSql,
+  PersonalWebhooksRepoSql,
+  McpSessionsRepoSql,
   UserDirectorySql,
 );

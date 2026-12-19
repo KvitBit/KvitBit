@@ -1,8 +1,8 @@
 import { issuesAt } from "@kvitbit/ui-port/api";
 import * as Arr from "effect/Array";
-import { Users } from "lucide-react-native";
+import Users from "lucide-react-native/icons/users";
 import { useI18n } from "../../i18n/i18n-provider";
-import { Card, ListRow, Section, SwitchRow, Text, TextField } from "../../ui";
+import { Card, DateField, ListRow, Section, SwitchRow, Text, TextField } from "../../ui";
 import type { ContactOption } from "./codecs";
 import type { EditorValidation } from "./editor-model";
 import type { EditorControls, EditorDraftFields } from "./editor-state";
@@ -89,31 +89,29 @@ export function EditorDatesSection({
   return (
     <Section title={t("documents.editor.section.dates")}>
       <Card>
-        <TextField
+        <DateField
           label={t("documents.editor.issueDate")}
           value={draft.issuedOn}
-          onChangeText={(value) => setDraft({ ...draft, issuedOn: value })}
-          placeholder="YYYY-MM-DD"
+          onChange={(value) => setDraft({ ...draft, issuedOn: value })}
           disabled={isLocked}
           {...dateError(validation?.issuedOn)}
           testID="editor-issued-on"
         />
         {showTaxableSupplyDate && (
-          <TextField
+          <DateField
             label={t("documents.editor.taxableSupplyDate")}
             value={draft.taxableSupplyOn}
-            onChangeText={(value) => setDraft({ ...draft, taxableSupplyOn: value })}
-            placeholder="YYYY-MM-DD"
+            onChange={(value) => setDraft({ ...draft, taxableSupplyOn: value })}
+            clearable
             disabled={isLocked}
             {...dateError(validation?.taxableSupplyOn)}
             testID="editor-taxable-supply-on"
           />
         )}
-        <TextField
+        <DateField
           label={t("documents.editor.dueDate")}
           value={draft.dueOn}
-          onChangeText={(value) => setDraft({ ...draft, dueOn: value })}
-          placeholder="YYYY-MM-DD"
+          onChange={(value) => setDraft({ ...draft, dueOn: value })}
           disabled={isLocked}
           {...dateError(validation?.dueOn)}
           testID="editor-due-on"

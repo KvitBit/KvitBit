@@ -59,7 +59,7 @@ const PageLink = ({ page, current }: { readonly page: DocPage; readonly current:
     {page.id === current.id && pageSections(page).length > 0 && (
       <SectionLinks
         sections={pageSections(page)}
-        class="mt-1 hidden space-y-0.5 border-l border-outline-variant pl-2 @[900px]:block"
+        class="mt-1 hidden space-y-0.5 border-l border-outline-variant pl-2 @4xl:block"
       />
     )}
   </li>
@@ -68,13 +68,13 @@ const PageLink = ({ page, current }: { readonly page: DocPage; readonly current:
 const Sidebar = ({ current }: { readonly current: DocPage }): Markup => (
   <nav
     aria-label="Developer docs"
-    class="min-w-0 @[900px]:-mx-1 @[900px]:px-1 @[900px]:sticky @[900px]:top-[calc(1rem+var(--kb-below-header))] @[900px]:max-h-[calc(100dvh-2rem-var(--kb-below-header)-var(--kb-inset-bottom))] @[900px]:self-start @[900px]:overflow-y-auto"
+    class="min-w-0 @4xl:-mx-1 @4xl:px-1 @4xl:sticky @4xl:top-[calc(1rem+var(--kb-below-header))] @4xl:max-h-[calc(100dvh-2rem-var(--kb-below-header)-var(--kb-inset-bottom))] @4xl:self-start @4xl:overflow-y-auto"
   >
-    <ul class="flex flex-wrap gap-1 @[900px]:flex-col @[900px]:flex-nowrap">
+    <ul class="flex flex-wrap gap-1 @4xl:flex-col @4xl:flex-nowrap">
       {Arr.map(DEVELOPER_DOCS, (page) => (
         <PageLink page={page} current={current} />
       ))}
-      <li class="border-l border-outline-variant pl-1 @[900px]:mt-2 @[900px]:border-t @[900px]:border-l-0 @[900px]:pt-2 @[900px]:pl-0">
+      <li class="border-l border-outline-variant pl-1 @4xl:mt-2 @4xl:border-t @4xl:border-l-0 @4xl:pt-2 @4xl:pl-0">
         <a class={pageItem} href={API_REFERENCE_PATH}>
           API reference
         </a>
@@ -84,7 +84,7 @@ const Sidebar = ({ current }: { readonly current: DocPage }): Markup => (
 );
 
 const OnThisPage = ({ sections }: { readonly sections: ReadonlyArray<DocSection> }): Markup => (
-  <nav aria-label="On this page" class="@[900px]:hidden">
+  <nav aria-label="On this page" class="@4xl:hidden">
     <p class={cn(ui.small, ui.muted, "mb-1 font-medium")}>On this page</p>
     <SectionLinks sections={sections} class="-ml-2.5 flex flex-wrap gap-x-1 gap-y-0.5" />
   </nav>
@@ -95,8 +95,8 @@ const view = (model: typeof Model.Type, _ctx: PageContext): Markup => {
   const sections = pageSections(page);
   return (
     // Doc content is English in every locale.
-    <div class="@container mx-auto w-full max-w-6xl px-4 py-8 @[768px]:px-8" lang="en">
-      <div class="grid gap-6 @[900px]:grid-cols-[13rem_minmax(0,1fr)] @[900px]:gap-10">
+    <div class="@container mx-auto w-full max-w-6xl px-4 py-8 @3xl:px-8" lang="en">
+      <div class="grid gap-6 @4xl:grid-cols-[13rem_minmax(0,1fr)] @4xl:gap-10">
         <Sidebar current={page} />
         <article class="min-w-0 max-w-3xl space-y-6 leading-relaxed">
           <header class="space-y-2">

@@ -178,7 +178,7 @@ describe("MarkLoader runtime behavior", () => {
       const chevronCalls = chevron === undefined ? [] : (recorded.get(chevron) ?? []);
       expect(chevronCalls[0]).toEqual({ matrix: [1, 0, 0, 1, expected.chevronX, 0] });
 
-      // Web platform path uses WebShape's style.transform payload.
+      // Web platform path uses WebSvgElement's style.transform payload.
       const prevOs = Platform.OS;
       Object.assign(Platform, { OS: "web" });
       try {

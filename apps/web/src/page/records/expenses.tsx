@@ -157,7 +157,6 @@ const ALLOWED_MIME_TYPES = "application/pdf,image/jpeg,image/png,image/heic";
 
 const tLocal = copy({
   cs: {
-    subtitle: "Přijaté faktury a účtenky s rozpisem DPH, odpočtem, kurzem ČNB a přílohami.",
     snapUpload: "Vyfotit / Nahrát",
     partialList: "Výsledky zahrnují jen načtené výdaje.",
     filterAll: "Vše ({count})",
@@ -168,7 +167,7 @@ const tLocal = copy({
     colStatus: "Stav",
     dropTitle: "Přetáhněte sem PDF nebo fotku účtenky",
     dropSub: "Vytvoří se neúplný náklad s přílohou, který můžete ihned doplnit.",
-    captureSubtitle: "Nahrajte účtenky nebo faktury (PDF, JPG, PNG, HEIC) přímo do nákladů.",
+    captureSubtitle: "PDF, JPG, PNG, HEIC",
     captureQueue: "Fronta nahrávání",
     captureEmpty: "Zatím jste nevybrali žádné soubory.",
     backToList: "Zpět na náklady",
@@ -216,8 +215,6 @@ const tLocal = copy({
       "Odebráním platby spárované s bankovním pohybem se pohyb znovu otevře ke kontrole.",
   },
   en: {
-    subtitle:
-      "Received invoices and receipts with VAT breakdown, deductibility, CNB FX and attachments.",
     snapUpload: "Snap / Upload",
     partialList: "Results include only the expenses loaded so far.",
     filterAll: "All ({count})",
@@ -228,7 +225,7 @@ const tLocal = copy({
     colStatus: "Status",
     dropTitle: "Drop a PDF or receipt photo here",
     dropSub: "Creates an incomplete expense with the attachment ready to complete.",
-    captureSubtitle: "Upload receipts or invoices (PDF, JPG, PNG, HEIC) directly into expenses.",
+    captureSubtitle: "PDF, JPG, PNG, HEIC",
     captureQueue: "Upload queue",
     captureEmpty: "No files selected yet.",
     backToList: "Back to expenses",
@@ -276,8 +273,6 @@ const tLocal = copy({
       "Removing a payment linked to a Bank Movement reopens that movement for review.",
   },
   pl: {
-    subtitle:
-      "Otrzymane faktury i paragony z rozbiciem VAT, odliczeniem, kursem ČNB i załącznikami.",
     snapUpload: "Zdjęcie / Prześlij",
     partialList: "Wyniki obejmują tylko wczytane wydatki.",
     filterAll: "Wszystkie ({count})",
@@ -288,8 +283,7 @@ const tLocal = copy({
     colStatus: "Status",
     dropTitle: "Upuść tutaj plik PDF lub zdjęcie paragonu",
     dropSub: "Powstanie niekompletny wydatek z załącznikiem, który możesz od razu uzupełnić.",
-    captureSubtitle:
-      "Przesyłaj paragony lub faktury (PDF, JPG, PNG, HEIC) bezpośrednio do wydatków.",
+    captureSubtitle: "PDF, JPG, PNG, HEIC",
     captureQueue: "Kolejka przesyłania",
     captureEmpty: "Nie wybrano jeszcze plików.",
     backToList: "Wróć do wydatków",
@@ -338,7 +332,6 @@ const tLocal = copy({
       "Usunięcie płatności powiązanej z operacją bankową otwiera tę operację ponownie.",
   },
   sk: {
-    subtitle: "Prijaté faktúry a účtenky s rozpisom DPH, odpočtom, kurzom ČNB a prílohami.",
     snapUpload: "Odfotiť / Nahrať",
     partialList: "Výsledky zahŕňajú iba načítané výdavky.",
     filterAll: "Všetky ({count})",
@@ -349,7 +342,7 @@ const tLocal = copy({
     colStatus: "Stav",
     dropTitle: "Presuňte sem PDF alebo fotku účtenky",
     dropSub: "Vytvorí sa neúplný náklad s prílohou, ktorý môžete hneď doplniť.",
-    captureSubtitle: "Nahrajte účtenky alebo faktúry (PDF, JPG, PNG, HEIC) priamo do nákladov.",
+    captureSubtitle: "PDF, JPG, PNG, HEIC",
     captureQueue: "Front nahrávania",
     captureEmpty: "Zatiaľ ste nevybrali žiadne súbory.",
     backToList: "Späť na náklady",
@@ -397,8 +390,6 @@ const tLocal = copy({
       "Odobratím platby spárovanej s bankovým pohybom sa pohyb znova otvorí na kontrolu.",
   },
   uk: {
-    subtitle:
-      "Отримані рахунки й чеки з розбивкою ПДВ, податковим кредитом, курсом ЧНБ і вкладеннями.",
     snapUpload: "Сфотографувати / вивантажити",
     partialList: "Результати містять лише завантажені витрати.",
     filterAll: "Усі ({count})",
@@ -409,7 +400,7 @@ const tLocal = copy({
     colStatus: "Статус",
     dropTitle: "Перетягніть сюди PDF або фото чека",
     dropSub: "Буде створено неповну витрату з вкладенням, яку можна одразу доповнити.",
-    captureSubtitle: "Вивантажуйте чеки або рахунки (PDF, JPG, PNG, HEIC) прямо у витрати.",
+    captureSubtitle: "PDF, JPG, PNG, HEIC",
     captureQueue: "Черга вивантаження",
     captureEmpty: "Файли ще не вибрано.",
     backToList: "Назад до витрат",
@@ -458,8 +449,6 @@ const tLocal = copy({
       "Видалення платежу, пов’язаного з банківською операцією, знову відкриває її для перевірки.",
   },
   vi: {
-    subtitle:
-      "Hóa đơn và biên lai nhận được, kèm chi tiết thuế GTGT, khấu trừ, tỷ giá CNB và tệp đính kèm.",
     snapUpload: "Chụp / Tải lên",
     partialList: "Kết quả chỉ bao gồm các chi phí đã tải.",
     filterAll: "Tất cả ({count})",
@@ -470,7 +459,7 @@ const tLocal = copy({
     colStatus: "Trạng thái",
     dropTitle: "Thả tệp PDF hoặc ảnh biên lai vào đây",
     dropSub: "Tạo một chi phí chưa đầy đủ kèm tệp đính kèm để bạn hoàn thiện ngay.",
-    captureSubtitle: "Tải biên lai hoặc hóa đơn (PDF, JPG, PNG, HEIC) lên thẳng mục chi phí.",
+    captureSubtitle: "PDF, JPG, PNG, HEIC",
     captureQueue: "Hàng đợi tải lên",
     captureEmpty: "Chưa chọn tệp nào.",
     backToList: "Quay lại danh sách chi phí",
@@ -1312,11 +1301,22 @@ const expenseFxDraft = (fx: ExpenseViewRecord["fx"]) => ({
   fxFixingDate: fx?.fixingDate ?? null,
 });
 
+const deductibilityPercentOf = (deduction: ExpenseViewRecord["deductibility"]): string => {
+  if (deduction === "full") return "100";
+  if (deduction === "none") return "0";
+  return String(deduction.partial);
+};
+
+const deductibilityModePercent = (mode: ExpenseEditorDraft["deductibilityMode"]): string => {
+  if (mode === "full") return "100";
+  if (mode === "none") return "0";
+  return "50";
+};
+
 const editorFromExpense = (e: ExpenseViewRecord, autosaveFloor = 0): ExpenseEditorDraft => {
   const deduction = e.deductibility;
   const dedMode = deduction === "full" || deduction === "none" ? deduction : "partial";
-  const dedPct =
-    deduction === "full" ? "100" : deduction === "none" ? "0" : String(deduction.partial);
+  const dedPct = deductibilityPercentOf(deduction);
   return {
     id: e.id,
     revision: e.revision,
@@ -1418,12 +1418,7 @@ const pendingExpenseEditor = (row: PendingRecord, floor: number): ExpenseEditorD
       selfAssessed: line.selfAssessed ?? null,
     })),
     deductibilityMode: deduction === "full" || deduction === "none" ? deduction : "partial",
-    deductibilityPercent:
-      deduction === "full" || deduction === "none"
-        ? deduction === "full"
-          ? "100"
-          : "0"
-        : String(deduction.partial),
+    deductibilityPercent: deductibilityPercentOf(deduction),
     category: textOrEmpty(p.category),
     tagsText: Arr.join(p.tags, ", "),
     note: textOrEmpty(p.note),
@@ -1857,6 +1852,12 @@ const expenseDetailHandlers = (
     }),
   }) satisfies Partial<UpdateHandlers>;
 
+const computeAutoVat = (rate: number, baseNum: number | null, fallback: string): string => {
+  if (rate === 0) return "0.00";
+  if (baseNum !== null) return formatDecimalFixed((baseNum * rate) / 100, 2);
+  return fallback;
+};
+
 const changeExpenseVatRow = (
   row: typeof VatRowDraft.Type,
   field: Extract<Message, { _tag: "ChangedVatRow" }>["field"],
@@ -1866,16 +1867,10 @@ const changeExpenseVatRow = (
     const isSelfAssessed = value === "reverse_charge" || value === "exempt_intra_eu_goods";
     const rate = vatRatePercent(value);
     const baseNum = parseUserDecimal(row.base);
-    const computedVat =
-      rate === 0
-        ? "0.00"
-        : baseNum !== null
-          ? formatDecimalFixed((baseNum * rate) / 100, 2)
-          : row.vat;
     return {
       ...row,
       treatment: value,
-      vat: computedVat,
+      vat: computeAutoVat(rate, baseNum, row.vat),
       selfAssessed: isSelfAssessed ? ("standard" as const) : null,
     };
   }
@@ -1888,13 +1883,7 @@ const changeExpenseVatRow = (
   if (field === "base") {
     const rate = vatRatePercent(row.treatment);
     const baseNum = parseUserDecimal(value);
-    const autoVat =
-      baseNum !== null && rate > 0
-        ? formatDecimalFixed((baseNum * rate) / 100, 2)
-        : rate === 0
-          ? "0.00"
-          : row.vat;
-    return { ...row, base: value, vat: autoVat };
+    return { ...row, base: value, vat: computeAutoVat(rate, baseNum, row.vat) };
   }
   return { ...row, vat: value };
 };
@@ -1971,7 +1960,7 @@ const expenseEditorFieldsHandlers = (model: Model, wsId: string | undefined) =>
             editor: {
               ...model.editor,
               deductibilityMode: mode,
-              deductibilityPercent: mode === "full" ? "100" : mode === "none" ? "0" : "50",
+              deductibilityPercent: deductibilityModePercent(mode),
             },
           },
         },
@@ -2949,7 +2938,7 @@ const renderAttachmentViewer = (
       : "";
 
   return (
-    <Card class="flex flex-col gap-3 @[760px]:sticky @[760px]:top-[calc(var(--kb-below-header)+1rem)]">
+    <Card class="flex flex-col gap-3 @split:sticky @split:top-[calc(var(--kb-below-header)+1rem)]">
       <CardTitle
         title={tr.t("expenses.detail.attachments")}
         actions={[
@@ -3179,7 +3168,6 @@ const viewExpenseList = (
     <Page>
       <PageHeader
         title={tr.t("expenses.list.title")}
-        subtitle={tLocal(ctx.locale, "subtitle")}
         actions={
           writable
             ? [
@@ -3309,14 +3297,12 @@ const viewExpenseCapture = (
       }
     />
     <div
-      class={
-        "grid grid-cols-1 items-start gap-4 @[760px]:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]"
-      }
+      class={"grid grid-cols-1 items-start gap-4 @split:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]"}
     >
       <div
         data-slot={"capture-stage"}
         class={cn(
-          "flex min-h-70 flex-col items-center justify-center gap-3 rounded-panel border border-dashed px-5 py-7 text-center transition-[background-color,border-color] duration-150 ease-out",
+          "flex min-h-70 flex-col items-center justify-center gap-3 rounded-panel border border-dashed px-5 py-7 text-center transition-[background-color,border-color] duration-[var(--kb-motion-duration-micro)] ease-[var(--kb-motion-ease-standard)]",
           model.dragActive
             ? "border-primary bg-primary-container text-on-primary-container"
             : "border-outline bg-surface-container-low",
@@ -3360,20 +3346,8 @@ const viewExpenseCapture = (
                 </div>
                 <div class={ui.row}>
                   <Badge
-                    label={
-                      job.status === "done"
-                        ? enumLabel(tr, "captureJob", "done")
-                        : job.status === "failed"
-                          ? enumLabel(tr, "captureJob", "failed")
-                          : enumLabel(tr, "captureJob", "uploading")
-                    }
-                    tone={
-                      job.status === "done"
-                        ? "paid"
-                        : job.status === "failed"
-                          ? "error"
-                          : "proforma"
-                    }
+                    label={enumLabel(tr, "captureJob", captureJobBadgeStatus(job.status))}
+                    tone={captureJobBadgeTone(job.status)}
                   />
                   {job.expenseId !== null && (
                     <LinkButton
@@ -3397,6 +3371,43 @@ const viewExpenseCapture = (
     </div>
   </Page>
 );
+
+const captureJobBadgeStatus = (status: string): "done" | "failed" | "uploading" => {
+  if (status === "done") return "done";
+  if (status === "failed") return "failed";
+  return "uploading";
+};
+
+const captureJobBadgeTone = (status: string): "paid" | "error" | "proforma" => {
+  if (status === "done") return "paid";
+  if (status === "failed") return "error";
+  return "proforma";
+};
+
+const expenseFxBannerText = (locale: PageContext["locale"], ed: ExpenseEditorDraft): string => {
+  if (ed.fxBusy) return tLocal(locale, "fxLoading");
+  if (ed.fxRate !== "") {
+    return tLocal(locale, "fxFixingNote", {
+      date: dateText(locale, ed.fxFixingDate),
+      qty: ed.fxQuantity,
+      currency: ed.currency,
+      rate: ed.fxRate,
+    });
+  }
+  return tLocal(locale, "fxRateLabel", { currency: ed.currency });
+};
+
+const expenseEditorTitle = (ed: ExpenseEditorDraft, tr: ReturnType<typeof translator>): string => {
+  if (ed.id === null) return tr.t("expenses.list.new");
+  if (ed.supplierName === "") return tr.t("expenses.editor.title");
+  return ed.supplierName;
+};
+
+const expenseSkeletonActionWidths = (isEdit: boolean, writable: boolean): ReadonlyArray<string> => {
+  if (isEdit) return ["5.5rem", "6.5rem"];
+  if (writable) return ["7.5rem", "5.5rem", "5.5rem"];
+  return [];
+};
 
 const viewExpenseSupplierForm = (
   ctx: PageContext,
@@ -3532,23 +3543,7 @@ const viewExpenseDetailsForm = (
         onChange={(value) => send(Message.ChangedEditorField({ field: "currency", value }))}
       />
     </div>
-    {ed.currency !== "CZK" && (
-      <Banner
-        tone={"info"}
-        text={
-          ed.fxBusy
-            ? tLocal(ctx.locale, "fxLoading")
-            : ed.fxRate !== ""
-              ? tLocal(ctx.locale, "fxFixingNote", {
-                  date: dateText(ctx.locale, ed.fxFixingDate),
-                  qty: ed.fxQuantity,
-                  currency: ed.currency,
-                  rate: ed.fxRate,
-                })
-              : tLocal(ctx.locale, "fxRateLabel", { currency: ed.currency })
-        }
-      />
-    )}
+    {ed.currency !== "CZK" && <Banner tone={"info"} text={expenseFxBannerText(ctx.locale, ed)} />}
     <div class={ui.stack}>
       <div data-slot={"spread"} class={ui.spread}>
         <h3>{tr.t("expenses.editor.vatBreakdown")}</h3>
@@ -3563,7 +3558,7 @@ const viewExpenseDetailsForm = (
         {Arr.map(ed.vatLines, (row, idx) => (
           <div
             class={
-              "grid grid-cols-1 items-end gap-2 @[540px]:grid-cols-[minmax(140px,1.3fr)_minmax(90px,1fr)_minmax(90px,1fr)_auto]"
+              "grid grid-cols-1 items-end gap-2 @form:grid-cols-[minmax(140px,1.3fr)_minmax(90px,1fr)_minmax(90px,1fr)_auto]"
             }
           >
             <SelectField
@@ -3736,13 +3731,7 @@ const viewExpenseEditor = (
   return (
     <Page>
       <PageHeader
-        title={
-          ed.id === null
-            ? tr.t("expenses.list.new")
-            : ed.supplierName === ""
-              ? tr.t("expenses.editor.title")
-              : ed.supplierName
-        }
+        title={expenseEditorTitle(ed, tr)}
         eyebrow={
           route._tag === "Expenses" ? (
             <Button
@@ -3775,7 +3764,7 @@ const viewExpenseEditor = (
       <div
         data-slot={"expense-split"}
         class={
-          "grid grid-cols-1 items-start gap-5 @[760px]:grid-cols-[minmax(280px,0.95fr)_minmax(0,1.35fr)]"
+          "grid grid-cols-1 items-start gap-5 @split:grid-cols-[minmax(280px,0.95fr)_minmax(0,1.35fr)]"
         }
       >
         {renderAttachmentViewer(send, ctx, model, loadedExpense, writable)}
@@ -4145,7 +4134,7 @@ const viewExpenseDetail = (
       <div
         data-slot={"expense-split"}
         class={
-          "grid grid-cols-1 items-start gap-5 @[760px]:grid-cols-[minmax(280px,0.95fr)_minmax(0,1.35fr)]"
+          "grid grid-cols-1 items-start gap-5 @split:grid-cols-[minmax(280px,0.95fr)_minmax(0,1.35fr)]"
         }
       >
         {renderAttachmentViewer(send, ctx, model, loadedExpense, writable)}
@@ -4248,9 +4237,7 @@ export const view: {
             />
           }
           titleWidth="13rem"
-          actionWidths={
-            isEdit ? ["5.5rem", "6.5rem"] : writable ? ["7.5rem", "5.5rem", "5.5rem"] : []
-          }
+          actionWidths={expenseSkeletonActionWidths(isEdit, writable)}
         />
         {!isEdit && (
           <div class={ui.row}>

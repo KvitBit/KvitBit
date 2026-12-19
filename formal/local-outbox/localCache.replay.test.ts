@@ -44,7 +44,7 @@ import {
   LocalEngine,
   LocalMemory,
   LocalPersistence,
-  type LocalPersistenceShape,
+  type LocalPersistenceService,
   LocalRemote,
   type Origin,
   type RemotePushEvent,
@@ -261,7 +261,7 @@ const held = <A>(
   });
 
 /** The first drop of a sign-out waits while a gate is armed (SignOutCount .. SignOutDrop). */
-const gatedDrop = (inner: LocalPersistenceShape, tab: () => Tab): LocalPersistenceShape => ({
+const gatedDrop = (inner: LocalPersistenceService, tab: () => Tab): LocalPersistenceService => ({
   ...inner,
   drop: (scope) =>
     Effect.suspend(() => {
@@ -554,6 +554,11 @@ interface Observed {
 
 const BLOCKED = new Set(["Blocked", "NeedsSignIn"]);
 
+const syncLabel = (call: Tab["pending"]) => {
+  if (call === null) return "idle";
+  return call.kind === "feed" ? `feed:${call.cursor}` : call.kind;
+};
+
 const observeTab = (tab: Tab) =>
   Effect.gen(function* () {
     const call = tab.pending;
@@ -561,7 +566,7 @@ const observeTab = (tab: Tab) =>
     return {
       user: state._tag === "Active",
       paused: state.paused,
-      sy: call === null ? "idle" : call.kind === "feed" ? `feed:${call.cursor}` : call.kind,
+      sy: syncLabel(call),
     };
   });
 
@@ -1276,9 +1281,10 @@ for (const invalidation of ["advance", "partial", "wipe", "deny"] as const) {
       const cp = Option.getOrNull(result.checkpoint);
       expect(result.views.size).toBe(0);
       expect(cp?.viewTag).toBe(invalidation === "advance" ? "2" : undefined);
-      expect(cp?.cursor).toBe(
-        invalidation === "wipe" ? undefined : invalidation === "deny" ? "a" : "b",
-      );
+      let expectedCursor: string | undefined = "b";
+      if (invalidation === "wipe") expectedCursor = undefined;
+      else if (invalidation === "deny") expectedCursor = "a";
+      expect(cp?.cursor).toBe(expectedCursor);
     });
   }
 }

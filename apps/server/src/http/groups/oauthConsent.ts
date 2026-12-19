@@ -35,7 +35,7 @@ import { AuthServer } from "../../auth/AuthServer";
 import { bindAuthLogging } from "../../auth/logging";
 import { processWorkspaceConsent, verifyWorkspaceConsent } from "../../auth/oauthWorkspace";
 import { Analytics } from "../../runtime/analytics";
-import { HttpConfig, type HttpConfigShape } from "../config";
+import { HttpConfig, type HttpConfigValues } from "../config";
 
 const isOAuthScopeToken = Schema.is(OAuthScopeToken);
 
@@ -160,17 +160,26 @@ const parseConsentRequest = (
   };
 };
 
+const baseWireScopes = (
+  access: "read" | "read_write" | "custom",
+  scopes: ReadonlyArray<Scope>,
+): ReadonlyArray<string> => {
+  switch (access) {
+    case "read":
+      return ["kvitbit:read"];
+    case "read_write":
+      return ["kvitbit:write"];
+    case "custom":
+      return Arr.map(scopes, (s) => `kvitbit:${s}`);
+  }
+};
+
 const wireScopesForGrant = (
   access: "read" | "read_write" | "custom",
   scopes: ReadonlyArray<Scope>,
   offlineAccess: boolean,
 ): ReadonlyArray<string> => {
-  const base =
-    access === "read"
-      ? ["kvitbit:read"]
-      : access === "read_write"
-        ? ["kvitbit:write"]
-        : Arr.map(scopes, (s) => `kvitbit:${s}`);
+  const base = baseWireScopes(access, scopes);
   return offlineAccess ? [...base, OAUTH_OFFLINE_ACCESS] : base;
 };
 
@@ -186,7 +195,7 @@ const forwardHeaders = (request: HttpServerRequest.HttpServerRequest): Headers =
 };
 
 const loadConsent = Effect.fnUntraced(function* (
-  visitorSecret: HttpConfigShape["visitorSecret"],
+  visitorSecret: HttpConfigValues["visitorSecret"],
   consentId: string,
 ) {
   const principal = yield* CurrentPrincipal;
@@ -327,7 +336,7 @@ const decideConsent = (
   workspaces: Workspaces["Service"],
   credentials: Credentials["Service"],
   auth: AuthServer["Service"],
-  config: HttpConfigShape,
+  config: HttpConfigValues,
 ) =>
   HttpApiBuilder.handler(
     Api,

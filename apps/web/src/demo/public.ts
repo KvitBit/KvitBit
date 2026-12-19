@@ -77,22 +77,21 @@ const buildShareFixture = (token: string): unknown | null => {
   const currency = isEur ? "EUR" : "CZK";
 
   const amounts = shareAmounts(isProforma, isCreditNote, isEur);
+  const kind = shareKind(isProforma, isCreditNote);
+  const number = shareNumber(isProforma, isCreditNote, isEur);
+  const settlement = shareSettlement(isPaid, isCreditNote);
+  const issuedOn = isOverdue ? "2026-09-01" : "2026-11-10";
+  const lineAmount = shareLineAmount(isCreditNote, isEur);
 
   const raw = {
-    kind: isProforma ? "proforma" : isCreditNote ? "credit_note" : "invoice",
-    number: isProforma
-      ? "ZF-2026-0018"
-      : isCreditNote
-        ? "OD-2026-0003"
-        : isEur
-          ? "2026-0043"
-          : "2026-0042",
+    kind,
+    number,
     status: "issued",
-    settlement: isPaid ? "paid" : isCreditNote ? "credited" : "unpaid",
+    settlement,
     taxDocument: !isProforma,
     dates: {
-      issuedOn: isOverdue ? "2026-09-01" : "2026-11-10",
-      taxableSupplyOn: isProforma ? null : isOverdue ? "2026-09-01" : "2026-11-10",
+      issuedOn,
+      taxableSupplyOn: isProforma ? null : issuedOn,
       dueOn: isOverdue ? "2026-09-15" : "2026-11-24",
     },
     issuer: {
@@ -152,7 +151,7 @@ const buildShareFixture = (token: string): unknown | null => {
         unit: "ks",
         unitPrice: isEur ? "1500.00" : "40000.00",
         ratePercent: isProforma ? "0" : "21",
-        amount: isCreditNote ? (isEur ? "-1500.00" : "-40000.00") : isEur ? "1500.00" : "40000.00",
+        amount: lineAmount,
         treatment: isProforma ? "outside_scope" : "standard",
       },
     ],
@@ -192,84 +191,133 @@ const buildShareFixture = (token: string): unknown | null => {
   return wire(shareCodec, raw);
 };
 
+const shareKind = (isProforma: boolean, isCreditNote: boolean) => {
+  if (isProforma) return "proforma";
+  if (isCreditNote) return "credit_note";
+  return "invoice";
+};
+
+const shareNumber = (isProforma: boolean, isCreditNote: boolean, isEur: boolean) => {
+  if (isProforma) return "ZF-2026-0018";
+  if (isCreditNote) return "OD-2026-0003";
+  return isEur ? "2026-0043" : "2026-0042";
+};
+
+const shareSettlement = (isPaid: boolean, isCreditNote: boolean) => {
+  if (isPaid) return "paid";
+  if (isCreditNote) return "credited";
+  return "unpaid";
+};
+
+const shareLineAmount = (isCreditNote: boolean, isEur: boolean) => {
+  const base = isEur ? "1500.00" : "40000.00";
+  return isCreditNote ? `-${base}` : base;
+};
+
+const shareNetAmount = (isCreditNote: boolean, isEur: boolean) => {
+  if (isCreditNote) return "-40000.00";
+  return isEur ? "1500.00" : "40000.00";
+};
+
+const shareVatAmount = (isProforma: boolean, isCreditNote: boolean, isEur: boolean) => {
+  if (isProforma) return "0.00";
+  if (isCreditNote) return "-8400.00";
+  return isEur ? "315.00" : "8400.00";
+};
+
+const shareGrossAmount = (isProforma: boolean, isCreditNote: boolean, isEur: boolean) => {
+  if (isCreditNote) return "-48400.00";
+  if (isEur) return "1815.00";
+  return isProforma ? "40000.00" : "48400.00";
+};
+
 const shareAmounts = (isProforma: boolean, isCreditNote: boolean, isEur: boolean) => ({
-  net: isCreditNote ? "-40000.00" : isEur ? "1500.00" : "40000.00",
-  vat: isProforma ? "0.00" : isCreditNote ? "-8400.00" : isEur ? "315.00" : "8400.00",
-  gross: isCreditNote ? "-48400.00" : isEur ? "1815.00" : isProforma ? "40000.00" : "48400.00",
+  net: shareNetAmount(isCreditNote, isEur),
+  vat: shareVatAmount(isProforma, isCreditNote, isEur),
+  gross: shareGrossAmount(isProforma, isCreditNote, isEur),
 });
 
-const sharePaymentQr = (settled: boolean, isEur: boolean) =>
-  settled
-    ? null
-    : isEur
-      ? {
-          format: "epc",
-          payload: Arr.join(
-            [
-              "BCD",
-              "002",
-              "1",
-              "SCT",
-              "FIOBCZPPXXX",
-              "Novak Design s.r.o.",
-              "CZ9320100000002000145399",
-              "EUR1815.00",
-              "",
-              "20260043",
-            ],
-            "\n",
-          ),
-        }
-      : {
-          format: "spayd",
-          payload:
-            "SPD*1.0*ACC:CZ9320100000002000145399*AM:48400.00*CC:CZK*X-VS:20260042*MSG:Faktura 2026-0042",
-        };
+const sharePaymentQr = (settled: boolean, isEur: boolean) => {
+  if (settled) return null;
+  if (isEur) {
+    return {
+      format: "epc",
+      payload: Arr.join(
+        [
+          "BCD",
+          "002",
+          "1",
+          "SCT",
+          "FIOBCZPPXXX",
+          "Novak Design s.r.o.",
+          "CZ9320100000002000145399",
+          "EUR1815.00",
+          "",
+          "20260043",
+        ],
+        "\n",
+      ),
+    };
+  }
+  return {
+    format: "spayd",
+    payload:
+      "SPD*1.0*ACC:CZ9320100000002000145399*AM:48400.00*CC:CZK*X-VS:20260042*MSG:Faktura 2026-0042",
+  };
+};
+
+const invitationStatusFor = (token: string) => {
+  switch (token) {
+    case "demo-expired":
+      return "expired";
+    case "demo-revoked":
+      return "revoked";
+    case "demo-accepted":
+      return "accepted";
+    default:
+      return "pending";
+  }
+};
 
 const buildInvitationFixture = (token: string): unknown | null => {
   if (token === "not-found") return null;
-  const invStatus =
-    token === "demo-expired"
-      ? "expired"
-      : token === "demo-revoked"
-        ? "revoked"
-        : token === "demo-accepted"
-          ? "accepted"
-          : "pending";
   return wire(InvitationPeek, {
     workspaceName: DEMO_WORKSPACE.name,
     inviterName: "Petr Svoboda",
     role: "member",
     email: DEMO_USER.email,
-    status: invStatus,
+    status: invitationStatusFor(token),
     expiresAt: "2026-12-01T12:00:00Z",
   });
 };
 
+const consentWorkspacesFor = (consentId: string) => {
+  if (consentId === "demo-empty") return [];
+  if (consentId === "demo-accountant") {
+    return [
+      {
+        id: DEMO_WORKSPACE.id,
+        name: DEMO_WORKSPACE.name,
+        role: "accountant" as const,
+        maxAccess: "read" as const,
+        grantableScopes: [...READ_SCOPES],
+        offerableScopes: [...READ_SCOPES],
+      },
+    ];
+  }
+  return Arr.map(DEMO_WORKSPACES, (w) => ({
+    id: w.id,
+    name: w.name,
+    role: w.role,
+    maxAccess: "read_write" as const,
+    grantableScopes: [...ALL_SCOPES],
+    offerableScopes: [...ALL_SCOPES],
+  }));
+};
+
 const buildConsentFixture = (consentId: string): unknown | null => {
   if (consentId === "expired") return null;
-  const workspaces =
-    consentId === "demo-empty"
-      ? []
-      : consentId === "demo-accountant"
-        ? [
-            {
-              id: DEMO_WORKSPACE.id,
-              name: DEMO_WORKSPACE.name,
-              role: "accountant" as const,
-              maxAccess: "read" as const,
-              grantableScopes: [...READ_SCOPES],
-              offerableScopes: [...READ_SCOPES],
-            },
-          ]
-        : Arr.map(DEMO_WORKSPACES, (w) => ({
-            id: w.id,
-            name: w.name,
-            role: w.role,
-            maxAccess: "read_write" as const,
-            grantableScopes: [...ALL_SCOPES],
-            offerableScopes: [...ALL_SCOPES],
-          }));
+  const workspaces = consentWorkspacesFor(consentId);
 
   return wire(ConsentView, {
     client: {

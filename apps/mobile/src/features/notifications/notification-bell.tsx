@@ -1,6 +1,6 @@
 import { bellLabel, unreadBadge } from "@kvitbit/ui-port/view-models";
 import { router, useFocusEffect } from "expo-router";
-import { Bell } from "lucide-react-native";
+import Bell from "lucide-react-native/icons/bell";
 import { useCallback } from "react";
 import { Pressable, View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";

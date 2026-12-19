@@ -69,22 +69,24 @@ export function TemplateImportScreen({
   const { t, local, text } = useI18n();
   const { writable, prefill, failure, retry } = useTemplatePreview(templateId);
   if (writable && prefill !== null) return renderDraft(prefill);
+  let content: ReactNode = <DocumentEditorSkeleton label={t("common.state.loading")} />;
+  if (!writable) {
+    content = <Banner text={t(workspace.closed ? "shell.closedWorkspace" : "error.forbidden")} />;
+  } else if (failure !== null) {
+    content = (
+      <>
+        <Banner text={requestErrorText(failure, { local, text })} />
+        <Button label={t("common.action.retry")} testID="template-import-retry" onPress={retry} />
+      </>
+    );
+  }
   return (
     <Screen
       title={t("documents.editor.titleDraft")}
       back
       footer={writable && failure === null ? <DocumentEditorFooterSkeleton /> : undefined}
     >
-      {!writable ? (
-        <Banner text={t(workspace.closed ? "shell.closedWorkspace" : "error.forbidden")} />
-      ) : failure === null ? (
-        <DocumentEditorSkeleton label={t("common.state.loading")} />
-      ) : (
-        <>
-          <Banner text={requestErrorText(failure, { local, text })} />
-          <Button label={t("common.action.retry")} testID="template-import-retry" onPress={retry} />
-        </>
-      )}
+      {content}
     </Screen>
   );
 }

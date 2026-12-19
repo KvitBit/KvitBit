@@ -79,8 +79,7 @@ export const app = {
   "onboarding.wizard.bank.optional": "Банківський рахунок можна додати пізніше.",
   "onboarding.wizard.bank.noQrWarning":
     "Без банківського рахунку в рахунках не буде QR-коду для оплати.",
-  "onboarding.wizard.numbering.intro":
-    "Так виглядатимуть номери ваших документів. Це можна змінити пізніше.",
+  "onboarding.wizard.numbering.intro": "Це можна змінити пізніше.",
   "onboarding.wizard.numbering.preview": "Наступні номери: {numbers}",
   "onboarding.wizard.submit": "Створити робочий простір",
   "onboarding.wizard.creating": "Створюємо робочий простір…",

@@ -30,6 +30,8 @@ import {
   type AddressBooks,
   CredentialsLive,
   MemberCredentialsRevokerLive,
+  PersonalWebhooksLive,
+  PersonalWebhooksRepoMemory,
   PushDevicesLive,
   WebhookSecretGenerator,
   WebhooksLive,
@@ -72,6 +74,7 @@ import { acceptLanguageLocale, bearerToken } from "../../src/http/edge/request";
 import { McpConfigTest, McpRoutesLive } from "../../src/mcp";
 import {
   CredentialsRepoSql,
+  McpSessionsRepoSql,
   PushDevicesRepoSql,
   SystemNoticesRepoSql,
 } from "../../src/persistence";
@@ -242,15 +245,15 @@ export const makeHarness = (options: HarnessOptions = {}) => {
     Layer.provide(dbAndCore),
   );
   // Memory repo: TestCore keeps Workspaces in memory, so the SQL table's FK has no parent row.
-  const webhookLayer = WebhooksLive.pipe(
-    Layer.provideMerge(
-      Layer.mergeAll(
-        WebhooksRepoMemory,
-        options.webhookSender ?? layerDisabledWebhooks,
-        layerWebhookSecretCipher(DEV_WEBHOOK_SECRET_KEY),
-        Layer.succeed(WebhookSecretGenerator, { generate: generateWebhookSecret }),
-      ),
-    ),
+  const webhookPorts = Layer.mergeAll(
+    WebhooksRepoMemory,
+    PersonalWebhooksRepoMemory,
+    options.webhookSender ?? layerDisabledWebhooks,
+    layerWebhookSecretCipher(DEV_WEBHOOK_SECRET_KEY),
+    Layer.succeed(WebhookSecretGenerator, { generate: generateWebhookSecret }),
+  );
+  const webhookLayer = Layer.mergeAll(WebhooksLive, PersonalWebhooksLive).pipe(
+    Layer.provideMerge(webhookPorts),
     Layer.provide(dbAndCore),
   );
   const credentialsRepoLayer = CredentialsRepoSql.pipe(Layer.provide(dbAndCore));
@@ -261,6 +264,7 @@ export const makeHarness = (options: HarnessOptions = {}) => {
     MemberCredentialsRevokerLive.pipe(Layer.fresh),
   ).pipe(Layer.provide(Layer.mergeAll(dbAndCore, credentialsRepoLayer, ApiKeyGeneratorLive)));
   const systemNoticesLayer = SystemNoticesRepoSql.pipe(Layer.provide(dbAndCore));
+  const mcpSessionsLayer = McpSessionsRepoSql.pipe(Layer.provide(dbAndCore));
   const baseCore = Layer.mergeAll(
     dbAndCore,
     botLayer,
@@ -268,6 +272,7 @@ export const makeHarness = (options: HarnessOptions = {}) => {
     webhookLayer,
     credentialsLayer,
     systemNoticesLayer,
+    mcpSessionsLayer,
   );
   const authLayer = (
     options.authOverrides === undefined

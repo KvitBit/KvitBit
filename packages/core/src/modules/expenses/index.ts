@@ -5,6 +5,7 @@
  * implements on the domain `Contacts` tag.
  */
 import * as Layer from "effect/Layer";
+import { AlertsTestLayer } from "../notifications/emit";
 import { ExpensePayablesLive } from "./payables";
 import { ExpenseRecordsLive } from "./records";
 import { ExpensesRepoMemory } from "./repo";
@@ -63,4 +64,6 @@ export const ExpensesTestLayer = Layer.mergeAll(
   ExpensesLive,
   ExpensePayablesLive,
   ExpenseRecordsLive,
-).pipe(Layer.provideMerge(FakeExpenseSuppliers), Layer.provideMerge(ExpensesRepoMemory));
+).pipe(
+  Layer.provideMerge(Layer.mergeAll(FakeExpenseSuppliers, ExpensesRepoMemory, AlertsTestLayer)),
+);

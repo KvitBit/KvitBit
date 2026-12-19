@@ -6,12 +6,12 @@ import {
   type Remote,
   type UiError,
 } from "@kvitbit/ui-port/api";
-import { applyAddressInputChange, legalFormLabel } from "@kvitbit/ui-port/format";
-import type { LocalStoreShape } from "@kvitbit/ui-port/local";
+import { applyAddressInputChange, formatDate, legalFormLabel } from "@kvitbit/ui-port/format";
+import type { LocalStoreService } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
-import { RefreshCw } from "lucide-react-native";
+import RefreshCw from "lucide-react-native/icons/refresh-cw";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
@@ -61,7 +61,7 @@ export function IssuingEntitySection() {
   const editable = canEditWorkspaceSettings(workspace.role, workspace.closed);
   const remote = useScopedStoreRemote({
     call: useCallback(
-      (store: LocalStoreShape) =>
+      (store: LocalStoreService) =>
         store.lookup({ kind: "workspace", workspaceId: workspace.id, policy: "networkFirst" }),
       [workspace.id],
     ),
@@ -334,6 +334,7 @@ function IssuingEntityForm({
           />
           <TextField
             label={t("common.field.dic")}
+            autoCapitalize="characters"
             value={draft.dic ?? ""}
             disabled={readOnly}
             error={fieldErrorText(errorState, ["dic"], i18n)}
@@ -395,7 +396,9 @@ function IssuingEntityForm({
             label={t("common.field.website")}
             value={draft.web ?? ""}
             disabled={readOnly}
+            keyboardType="url"
             autoCapitalize="none"
+            autoCorrect={false}
             error={fieldErrorText(errorState, ["web"], i18n)}
             onChangeText={(value) => updateField("web", value)}
             onBlur={autosave.flush}
@@ -525,24 +528,25 @@ function AresLookupFeedback({
   onCancel: () => void;
 }) {
   const i18n = useI18n();
-  const { local } = i18n;
+  const { local, locale } = i18n;
   if (ares._tag === "Failed") {
     return <Banner text={i18n.text(describeError(ares.error).text)} tone="error" />;
   }
   if (ares._tag !== "Found") return null;
   const { terminatedOn } = ares.result;
+  const terminatedDate = terminatedOn === null ? null : formatDate({ locale, date: terminatedOn });
   return (
     <View className="gap-2 pt-2">
-      {terminatedOn !== null && (
+      {terminatedDate !== null && (
         <Banner
           tone="warning"
           text={local({
-            cs: `Subjekt byl v ARES ukončen dne ${terminatedOn}.`,
-            en: `Entity was terminated in ARES on ${terminatedOn}.`,
-            pl: `Według ARES podmiot zakończył działalność ${terminatedOn}.`,
-            sk: `Podľa ARES subjekt zanikol dňa ${terminatedOn}.`,
-            uk: `Згідно з ARES, суб’єкт припинив діяльність ${terminatedOn}.`,
-            vi: `Theo ARES, chủ thể đã chấm dứt hoạt động vào ngày ${terminatedOn}.`,
+            cs: `Subjekt byl v ARES ukončen dne ${terminatedDate}.`,
+            en: `Entity was terminated in ARES on ${terminatedDate}.`,
+            pl: `Według ARES podmiot zakończył działalność ${terminatedDate}.`,
+            sk: `Podľa ARES subjekt zanikol dňa ${terminatedDate}.`,
+            uk: `Згідно з ARES, суб’єкт припинив діяльність ${terminatedDate}.`,
+            vi: `Theo ARES, chủ thể đã chấm dứt hoạt động vào ngày ${terminatedDate}.`,
           })}
         />
       )}

@@ -1,5 +1,5 @@
 import type { WorkspaceId } from "@kvitbit/domain/contract";
-import type { LocalStoreShape } from "@kvitbit/ui-port/local";
+import type { LocalStoreService } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import {
@@ -12,7 +12,7 @@ export const loadRecentDocuments = ({
   store,
   workspaceId,
 }: {
-  readonly store: LocalStoreShape;
+  readonly store: LocalStoreService;
   readonly workspaceId: WorkspaceId;
 }) =>
   Effect.map(

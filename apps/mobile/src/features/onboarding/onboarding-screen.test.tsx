@@ -9,6 +9,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Arr from "effect/Array";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Str from "effect/String";
 import { act, createElement, type ReactElement } from "react";
 import { ApiProvider } from "../../runtime/api-provider-view";
@@ -87,6 +88,7 @@ afterEach(async () => {
 const startFakeServer = (
   userId: string,
   handlers: {
+    readonly onAres?: () => Response;
     readonly onProvision?: (req: Request) => Promise<Response> | Response;
     readonly workspaces?: ReadonlyArray<WorkspaceSummary>;
   },
@@ -125,6 +127,10 @@ const startFakeServer = (
       if (req.method === "POST" && url.pathname === "/api/v1/workspaces/provision") {
         calls.push("provision");
         return handlers.onProvision?.(req) ?? Response.json({}, { status: 500 });
+      }
+      if (req.method === "GET" && Str.startsWith("/api/v1/registry/companies/")(url.pathname)) {
+        calls.push(`ares:${url.pathname}`);
+        return handlers.onAres?.() ?? Response.json({}, { status: 404 });
       }
       calls.push(`unexpected:${req.method}:${url.pathname}`);
       return Response.json({}, { status: 404 });
@@ -216,6 +222,49 @@ describe("OnboardingScreen resume and root launcher", () => {
   });
   afterAll(() => {
     mock.module("../../ui", () => realUi);
+  });
+
+  test("step 1 formats ARES termination date for the active locale", async () => {
+    const userId = "user-ares-terminated";
+    const { origin } = startFakeServer(userId, {
+      onAres: () =>
+        Response.json({
+          ico: "27082440",
+          name: "Old Co s.r.o.",
+          address: { street: "Main 1", city: "Praha", postalCode: "11000", country: "CZ" },
+          dic: null,
+          legalForm: "112",
+          registerEntry: null,
+          terminatedOn: "2020-05-31",
+        }),
+    });
+    await tokenStore.write("test-bearer");
+    await root.render(signedInTree(origin, <OnboardingScreen initialStep={1} />));
+
+    const icoInput = () =>
+      root.container().querySelector<HTMLInputElement>('[data-testid="onboarding-ico"]');
+    await waitFor(() => icoInput() !== null, "onboarding ico input");
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    await act(() => {
+      const el = icoInput();
+      if (el !== null) {
+        setter?.call(el, "27082440");
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+    });
+    const lookupButton = () =>
+      Arr.findFirst(root.container().querySelectorAll("button"), (b) =>
+        Str.includes("Load from ARES")(b.textContent),
+      );
+    await waitFor(() => Option.isSome(lookupButton()), "ARES lookup button");
+    await act(() => {
+      Option.getOrUndefined(lookupButton())?.click();
+    });
+    await waitFor(
+      () => Str.includes("31 May 2020")(root.container().textContent ?? ""),
+      "localized ARES termination date",
+    );
+    expect(root.container().textContent).not.toContain("2020-05-31");
   });
 
   test("step 1 splits a pasted full address across empty address inputs", async () => {

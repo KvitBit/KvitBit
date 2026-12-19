@@ -413,7 +413,7 @@ export const Select = (o: SelectOptions): Markup => {
             {current?.label ?? ""}
           </UiSelectValue>
           <span
-            class="inline-flex flex-none text-on-surface-variant transition-transform duration-150 ease-out group-data-[open]:rotate-180"
+            class="inline-flex flex-none text-on-surface-variant transition-transform duration-[var(--kb-motion-duration-micro)] ease-[var(--kb-motion-ease-standard)] group-data-[open]:rotate-180 motion-reduce:transition-none"
             aria-hidden="true"
           >
             <Icon name="chevron" size={14} />
@@ -424,7 +424,10 @@ export const Select = (o: SelectOptions): Markup => {
         use={(builder) =>
           builder
             .class(
-              "max-h-[min(320px,var(--available-height,320px))] min-w-[max(var(--anchor-width,160px),160px)] overflow-auto rounded-control border border-outline-variant bg-surface-container-lowest p-1 text-on-surface shadow-[0_8px_24px_-12px_color-mix(in_srgb,var(--md-sys-color-shadow)_40%,transparent)]",
+              cn(
+                "max-h-[min(320px,var(--available-height,320px))] min-w-[max(var(--anchor-width,160px),160px)] overflow-auto rounded-control border border-outline-variant bg-surface-container-lowest p-1 text-on-surface shadow-[0_8px_24px_-12px_color-mix(in_srgb,var(--md-sys-color-shadow)_40%,transparent)]",
+                ui.popupMotion,
+              ),
             )
             .attr("side-offset", "4")
             .attr("hidden", "")
@@ -483,7 +486,7 @@ export const Checkbox = (o: {
       // biome-ignore lint/a11y/noLabelWithoutControl: UiCheckbox supplies the control.
       <label class="inline-flex min-h-11 w-fit cursor-pointer items-center gap-2 md:min-h-8">
         <UiCheckbox
-          class="group inline-flex size-4.5 flex-none cursor-pointer items-center justify-center rounded-sm border-2 border-outline bg-surface-container-lowest text-on-primary transition-[background-color,border-color] duration-120 ease-out aria-[checked=true]:border-primary aria-[checked=true]:bg-primary data-[checked]:border-primary data-[checked]:bg-primary data-[disabled]:cursor-not-allowed data-[disabled]:opacity-45"
+          class="group inline-flex size-4.5 flex-none cursor-pointer items-center justify-center rounded-sm border-2 border-outline bg-surface-container-lowest text-on-primary transition-[background-color,border-color] duration-[var(--kb-motion-duration-micro)] ease-[var(--kb-motion-ease-standard)] aria-[checked=true]:border-primary aria-[checked=true]:bg-primary data-[checked]:border-primary data-[checked]:bg-primary data-[disabled]:cursor-not-allowed data-[disabled]:opacity-45"
           id={o.id}
           checked={o.checked}
           role="checkbox"
@@ -639,7 +642,7 @@ export const CardActions = ({
 
 export function Page({ children }: { readonly children?: Children }): Markup {
   return (
-    <div class="@container mx-auto flex w-full max-w-7xl flex-col gap-5 px-4 pt-4 pb-8 @[768px]:px-7 @[768px]:pt-6 @[768px]:pb-12">
+    <div class="@container mx-auto flex w-full max-w-7xl flex-col gap-5 px-4 pt-4 pb-8 @3xl:px-7 @3xl:pt-6 @3xl:pb-12">
       {children}
     </div>
   );
@@ -799,6 +802,12 @@ export const SkeletonTable = ({
   );
 };
 
+const SKELETON_RADIUS_CLASS = {
+  default: "",
+  control: "rounded-control",
+  panel: "rounded-panel",
+} as const;
+
 export const Skeleton = ({
   width = "100%",
   height = "1em",
@@ -811,11 +820,7 @@ export const Skeleton = ({
   readonly class?: string | undefined;
 }): Markup => (
   <span
-    class={cn(
-      "kb-skeleton block",
-      radius === "control" ? "rounded-control" : radius === "panel" ? "rounded-panel" : "",
-      skeletonClass,
-    )}
+    class={cn("kb-skeleton block", SKELETON_RADIUS_CLASS[radius], skeletonClass)}
     style={{ width, height }}
     aria-hidden={String(true)}
   >
@@ -894,7 +899,7 @@ export const Tabs = (o: {
         }
       >
         {items}
-        <UiTabsIndicator class="pointer-events-none absolute bottom-0 left-[var(--active-tab-left,0)] h-0.5 w-[var(--active-tab-width,0)] bg-primary transition-[left,width] duration-[180ms] ease-out data-[activation-direction=none]:transition-none" />
+        <UiTabsIndicator class="pointer-events-none absolute bottom-0 left-[var(--active-tab-left,0)] h-0.5 w-[var(--active-tab-width,0)] bg-primary transition-[left,width] duration-[var(--kb-motion-duration-indicator)] ease-[var(--kb-motion-ease-standard)] data-[activation-direction=none]:transition-none motion-reduce:transition-none" />
       </UiTabsList>
     </UiTabs>
   );
@@ -932,7 +937,7 @@ export const Segmented = (o: SegmentedOptions): Markup => (
     }}
   >
     {[
-      <UiSegmentedControlIndicator class="pointer-events-none absolute top-[var(--segmented-control-indicator-top,0)] left-[var(--segmented-control-indicator-left,0)] -z-10 h-[var(--segmented-control-indicator-height,0)] w-[var(--segmented-control-indicator-width,0)] bg-primary-container transition-[top,left,width,height] duration-[180ms] ease-out data-[activation-direction=none]:transition-none" />,
+      <UiSegmentedControlIndicator class="pointer-events-none absolute top-[var(--segmented-control-indicator-top,0)] left-[var(--segmented-control-indicator-left,0)] -z-10 h-[var(--segmented-control-indicator-height,0)] w-[var(--segmented-control-indicator-width,0)] bg-primary-container transition-[top,left,width,height] duration-[var(--kb-motion-duration-indicator)] ease-[var(--kb-motion-ease-standard)] data-[activation-direction=none]:transition-none motion-reduce:transition-none" />,
       ...Arr.map<ReadonlyArray<SegmentChoice>, Markup>(o.items, (it) => (
         <UiSegmentedControlItem
           key={it.id}
@@ -977,7 +982,7 @@ const SearchClearButton = (o: { readonly label: string; readonly onClear: Action
     type="button"
     aria-label={o.label}
     title={o.label}
-    class="absolute top-1/2 right-0.5 inline-flex min-h-11 min-w-11 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full text-on-surface-variant transition-colors duration-150 ease-out hover:bg-surface-container-high hover:text-on-surface md:min-h-8 md:min-w-8"
+    class="absolute top-1/2 right-0.5 inline-flex min-h-11 min-w-11 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full text-on-surface-variant transition-colors duration-[var(--kb-motion-duration-micro)] ease-[var(--kb-motion-ease-standard)] hover:bg-surface-container-high hover:text-on-surface md:min-h-8 md:min-w-8"
     use={(builder) =>
       builder
         .attr("tabindex", "-1")
@@ -1075,9 +1080,9 @@ export const Kpi = (o: {
       <span class="text-xs text-on-surface-variant">{o.label}</span>
       <span
         class={cn(
-          "font-display text-base leading-6 break-words @[180px]:text-xl @[180px]:leading-7",
+          "font-display text-base leading-6 break-words @card-compact:text-xl @card-compact:leading-7",
           ui.num,
-          "whitespace-normal @[180px]:whitespace-nowrap",
+          "whitespace-normal @card-compact:whitespace-nowrap",
         )}
       >
         {o.value}
@@ -1101,10 +1106,14 @@ export const Dl = ({
 );
 
 const DIALOG_BACKDROP_CLASS =
-  "fixed inset-0 bg-[color-mix(in_srgb,var(--md-sys-color-scrim)_40%,transparent)] transition-opacity duration-160 ease-out data-[ending-style]:opacity-0 data-[starting-style]:opacity-0";
+  "fixed inset-0 bg-[color-mix(in_srgb,var(--md-sys-color-scrim)_40%,transparent)] transition-opacity duration-[var(--kb-motion-duration-dialog-enter)] ease-[var(--kb-motion-ease-standard-decelerate)] data-[ending-style]:duration-[var(--kb-motion-duration-exit)] data-[ending-style]:ease-[var(--kb-motion-ease-standard-accelerate)] data-[ending-style]:opacity-0 data-[starting-style]:opacity-0 motion-reduce:duration-[var(--kb-motion-duration-micro)] motion-reduce:data-[ending-style]:duration-[var(--kb-motion-duration-exit-quick)]";
 // Insets set to the safe-area insets make m-auto centre the dialog inside the safe area.
-const DIALOG_CONTENT_CLASS =
-  "fixed inset-[var(--kb-inset-top)_var(--kb-inset-right)_var(--kb-inset-bottom)_var(--kb-inset-left)] m-auto h-fit max-h-[calc(100dvh-32px-var(--kb-inset-top)-var(--kb-inset-bottom))] w-[min(520px,calc(100vw-32px-var(--kb-inset-left)-var(--kb-inset-right)))] overflow-auto rounded-panel border border-outline-variant bg-surface-container-lowest p-5 text-on-surface shadow-[0_12px_32px_-12px_color-mix(in_srgb,var(--md-sys-color-shadow)_35%,transparent)] transition-[opacity,translate] duration-160 ease-out data-[ending-style]:translate-y-1.5 data-[starting-style]:translate-y-1.5 data-[ending-style]:opacity-0 data-[starting-style]:opacity-0";
+const DIALOG_SURFACE_CLASS =
+  "fixed inset-[var(--kb-inset-top)_var(--kb-inset-right)_var(--kb-inset-bottom)_var(--kb-inset-left)] m-auto h-fit max-h-[calc(100dvh-32px-var(--kb-inset-top)-var(--kb-inset-bottom))] w-[min(520px,calc(100vw-32px-var(--kb-inset-left)-var(--kb-inset-right)))] overflow-auto rounded-panel border border-outline-variant bg-surface-container-lowest p-5 text-on-surface shadow-[0_12px_32px_-12px_color-mix(in_srgb,var(--md-sys-color-shadow)_35%,transparent)]";
+const DIALOG_CONTENT_CLASS = cn(
+  DIALOG_SURFACE_CLASS,
+  "transition-[opacity,translate,scale] duration-[var(--kb-motion-duration-dialog-enter)] ease-[var(--kb-motion-ease-emphasized-decelerate)] data-[ending-style]:duration-[var(--kb-motion-duration-exit)] data-[ending-style]:ease-[var(--kb-motion-ease-emphasized-accelerate)] data-[ending-style]:opacity-0 data-[starting-style]:opacity-0 motion-safe:data-[starting-style]:translate-y-2 motion-safe:data-[starting-style]:scale-[0.97] motion-safe:data-[ending-style]:translate-y-1 motion-safe:data-[ending-style]:scale-[0.98] motion-reduce:duration-[var(--kb-motion-duration-micro)] motion-reduce:data-[ending-style]:duration-[var(--kb-motion-duration-exit-quick)]",
+);
 const DIALOG_TITLE_CLASS =
   "mb-3 block font-display text-sm leading-5 font-[var(--kb-font-display-weight)] tracking-[-0.01em]";
 
@@ -1123,11 +1132,7 @@ export const NativeDialog = (o: DialogOptions): Markup => (
     modal={true}
     onCancel={o.onClose}
     aria-labelledby={`${o.id}-title`}
-    class={cn(
-      DIALOG_CONTENT_CLASS,
-      "overscroll-contain backdrop:overflow-hidden backdrop:overscroll-contain backdrop:bg-[color-mix(in_srgb,var(--md-sys-color-scrim)_40%,transparent)]",
-      o.contentClass,
-    )}
+    class={cn("kb-dialog", DIALOG_SURFACE_CLASS, o.contentClass)}
   >
     <h2 class={DIALOG_TITLE_CLASS} id={`${o.id}-title`}>
       {o.title}
@@ -1216,7 +1221,7 @@ export const InfoTip = ({
   <span class="inline-flex items-center">
     <button
       type="button"
-      class="inline-flex size-4.5 flex-none cursor-pointer items-center justify-center rounded-full border border-outline-variant bg-transparent text-xs leading-none font-semibold text-on-surface-variant transition-colors duration-150 hover:border-primary hover:text-primary"
+      class="inline-flex size-4.5 flex-none cursor-pointer items-center justify-center rounded-full border border-outline-variant bg-transparent text-xs leading-none font-semibold text-on-surface-variant transition-colors duration-[var(--kb-motion-duration-micro)] ease-[var(--kb-motion-ease-standard)] hover:border-primary hover:text-primary"
       aria-label={label}
       title={text}
       {...{ popovertarget: id }}
@@ -1232,6 +1237,19 @@ export const InfoTip = ({
 export const Amount = ({ value }: { readonly value: string }): Markup => (
   <span class={ui.num}>{value}</span>
 );
+
+const inputToneClass = (tone: "default" | "mono" | "num" | "monoNum"): string => {
+  switch (tone) {
+    case "mono":
+      return ui.mono;
+    case "num":
+      return ui.num;
+    case "monoNum":
+      return cn(ui.mono, "tabular-nums");
+    default:
+      return "";
+  }
+};
 
 export const Input = ({
   tone = "default",
@@ -1257,17 +1275,7 @@ export const Input = ({
   readonly step?: string | undefined;
 }): Markup => (
   <input
-    class={cn(
-      controlVariants({ kind: "input" }),
-      tone === "mono"
-        ? ui.mono
-        : tone === "num"
-          ? ui.num
-          : tone === "monoNum"
-            ? cn(ui.mono, "tabular-nums")
-            : "",
-      inputClass,
-    )}
+    class={cn(controlVariants({ kind: "input" }), inputToneClass(tone), inputClass)}
     {...rest}
   />
 );

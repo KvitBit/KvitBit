@@ -14,7 +14,13 @@
 
 import { createServer } from "node:http";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
-import { CoreLive, IdGeneratorLive, PushDevicesLive, WebhooksLive } from "@kvitbit/core";
+import {
+  CoreLive,
+  IdGeneratorLive,
+  PersonalWebhooksLive,
+  PushDevicesLive,
+  WebhooksLive,
+} from "@kvitbit/core";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as HttpMiddleware from "effect/http/HttpMiddleware";
@@ -43,6 +49,7 @@ const ServerCoreLive = Layer.mergeAll(
   ServerDocumentProjectionsLive.pipe(Layer.provideMerge(CoreLive)),
   PushDevicesLive,
   WebhooksLive,
+  PersonalWebhooksLive,
 );
 
 const serverPgLayer = (databaseUrl: Redacted.Redacted<string>) =>

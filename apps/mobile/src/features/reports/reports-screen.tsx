@@ -6,13 +6,11 @@ import type { OnlineClient } from "@kvitbit/ui-port/local";
 import type { Period } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
-import {
-  ChevronLeft,
-  ChevronRight,
-  Download,
-  FileSpreadsheet,
-  FileText,
-} from "lucide-react-native";
+import ChevronLeft from "lucide-react-native/icons/chevron-left";
+import ChevronRight from "lucide-react-native/icons/chevron-right";
+import Download from "lucide-react-native/icons/download";
+import FileSpreadsheet from "lucide-react-native/icons/file-spreadsheet";
+import FileText from "lucide-react-native/icons/file-text";
 import { useCallback, useMemo, useState } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
@@ -31,6 +29,7 @@ import {
   Screen,
   SegmentedChoice,
   Text,
+  useMeasureSheet,
   useOverlay,
 } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
@@ -223,21 +222,31 @@ function reportGrouping(report: ReportKind, groupBy: ReportGroupBy): ReportGroup
   return undefined;
 }
 
-function ReportExportModal({
-  visible,
-  onClose,
-  workspaceId,
-  report,
-  period,
-  groupBy: effectiveGroupBy,
-}: {
+interface ReportExportModalProps {
   readonly visible: boolean;
   readonly onClose: () => void;
   readonly workspaceId: WorkspaceId;
   readonly report: ReportKind;
   readonly period: Period;
   readonly groupBy: ReportGroupBy | undefined;
-}) {
+}
+
+function ReportExportModal(props: ReportExportModalProps) {
+  const [mounted, setMounted] = useState<boolean>(props.visible);
+  if (props.visible && mounted === false) setMounted(true);
+  if (mounted === false) return null;
+  return <ReportExportSheet {...props} onDismissed={() => setMounted(false)} />;
+}
+
+function ReportExportSheet({
+  visible,
+  onClose,
+  onDismissed,
+  workspaceId,
+  report,
+  period,
+  groupBy: effectiveGroupBy,
+}: ReportExportModalProps & { readonly onDismissed: () => void }) {
   const { t, text } = useI18n();
   const transfer = useTransfer();
   const overlay = useOverlay();
@@ -276,16 +285,47 @@ function ReportExportModal({
     [effectiveGroupBy, onClose, overlay, period, report, t, text, transfer, workspaceId],
   );
 
-  if (!visible) return null;
-
   return (
     <BackdropModal
       visible={visible}
+      animationType="slide"
       onClose={onClose}
+      onDismissed={onDismissed}
       dismissible={exportBusy === null}
       backdropClassName="justify-end p-4"
     >
-      <Card className="w-full max-w-md gap-3">
+      <ReportExportSheetCard
+        report={report}
+        period={period}
+        exportBusy={exportBusy}
+        exportError={exportError}
+        onExport={handleExport}
+        onClose={onClose}
+      />
+    </BackdropModal>
+  );
+}
+
+function ReportExportSheetCard({
+  report,
+  period,
+  exportBusy,
+  exportError,
+  onExport,
+  onClose,
+}: {
+  readonly report: ReportKind;
+  readonly period: Period;
+  readonly exportBusy: ExportFormat | null;
+  readonly exportError: string | null;
+  readonly onExport: (format: ExportFormat) => void;
+  readonly onClose: () => void;
+}) {
+  const { t } = useI18n();
+  const measureSheet = useMeasureSheet();
+  return (
+    <View onLayout={measureSheet} className="w-full max-w-md">
+      <Card className="w-full gap-3">
         <View className="gap-1">
           <Text variant="titleMedium">{t("reports.export.title")}</Text>
           <Text variant="meta" color="onSurfaceVariant">
@@ -303,7 +343,7 @@ function ReportExportModal({
             busy={exportBusy === "csv"}
             disabled={exportBusy !== null && exportBusy !== "csv"}
             onPress={() => {
-              handleExport("csv");
+              onExport("csv");
             }}
             testID="report-export-csv"
           />
@@ -314,7 +354,7 @@ function ReportExportModal({
             busy={exportBusy === "pdf"}
             disabled={exportBusy !== null && exportBusy !== "pdf"}
             onPress={() => {
-              handleExport("pdf");
+              onExport("pdf");
             }}
             testID="report-export-pdf"
           />
@@ -327,6 +367,6 @@ function ReportExportModal({
           />
         </View>
       </Card>
-    </BackdropModal>
+    </View>
   );
 }

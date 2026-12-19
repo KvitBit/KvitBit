@@ -41,6 +41,7 @@ import { withIdempotency } from "../../shared/idempotency";
 import { newId } from "../../shared/ids";
 import { CoreStore } from "../../store/CoreStore";
 import { NumberingSeries } from "../numbering";
+import { emitDocumentCancelled, emitDocumentIssued, emitDocumentPaidIfEntered } from "./alerts";
 import type { Composed } from "./compose";
 import { applyPatch, compose, specFromInput, specFromRecord } from "./compose";
 import { loadForCredit } from "./corrections";
@@ -224,6 +225,7 @@ const commitIssue = Effect.fnUntraced(function* (
     revision: row.revision,
     changes: [{ path: "number", before: null, after: row.number }],
   });
+  yield* emitDocumentIssued(workspaceCaller, row);
   if (opts?.send === undefined) return yield* viewOf(row);
   yield* (yield* DocumentSender).send(workspaceCaller, row.id, opts.send);
   // The sender may have written the document (reminder choice, revision).
@@ -617,6 +619,7 @@ export const editIssued = Effect.fn("editIssued")(function* (
     revision: saved.revision,
     changes: diffRecords(row, saved),
   });
+  yield* emitDocumentPaidIfEntered(caller, row.settlement, saved);
   return yield* viewOf(saved);
 });
 
@@ -775,6 +778,7 @@ export const cancel = Effect.fn("cancel")(
             ],
             reason,
           });
+          yield* emitDocumentCancelled(caller, original, creditNote.id);
           return {
             document: yield* viewOf(original),
             creditNote: yield* viewOf(creditNote),
@@ -809,6 +813,7 @@ export const cancel = Effect.fn("cancel")(
           ],
           reason,
         });
+        yield* emitDocumentCancelled(caller, next, null);
         return { document: yield* viewOf(next), creditNote: null } satisfies CancelResult;
       }),
     );

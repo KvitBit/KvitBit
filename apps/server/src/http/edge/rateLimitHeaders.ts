@@ -2,7 +2,7 @@ import { RateLimited, type RateRule } from "@kvitbit/api-contract";
 import * as Effect from "effect/Effect";
 import * as HttpEffect from "effect/http/HttpEffect";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
-import type { RateDecision, RateLimiterShape } from "./RateLimiter";
+import type { RateDecision, RateLimiterService } from "./RateLimiter";
 
 export interface RatePolicy {
   readonly name: string;
@@ -34,7 +34,7 @@ export const publishRateLimit = Effect.fnUntraced(function* ({
 });
 
 export const consumeRestRateLimit = Effect.fnUntraced(function* (
-  limiter: RateLimiterShape,
+  limiter: RateLimiterService,
   policy: RatePolicy,
   subject: string,
 ) {

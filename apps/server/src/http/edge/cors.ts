@@ -24,6 +24,7 @@ export const CorsLive = HttpRouter.use(
           "Idempotent-Replayed",
           "Location",
           "MCP-Protocol-Version",
+          "MCP-Session-Id",
           "Retry-After",
           "WWW-Authenticate",
           "X-Request-Id",

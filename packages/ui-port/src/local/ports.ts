@@ -178,7 +178,7 @@ export type PersistenceEvent =
   /** `onclose`/`UnknownError` reopen: the scope's cache was wiped as suspect. */
   | { readonly _tag: "Reopened"; readonly scope: StorageScope };
 
-export interface LocalPersistenceShape {
+export interface LocalPersistenceService {
   readonly open: (scope: StorageScope) => Effect.Effect<ScopeStorage, StorageError>;
   /** Closes the connection (if open) and deletes the scope's database. */
   readonly drop: (scope: StorageScope) => Effect.Effect<void, StorageError>;
@@ -226,7 +226,7 @@ export interface StoreNotice {
   readonly epoch?: number;
 }
 
-export interface LocalCoordinationShape {
+export interface LocalCoordinationService {
   /** `false` when Web Locks is missing: no intent may be persisted (fail closed). */
   readonly locksAvailable: boolean;
   /**
@@ -328,7 +328,7 @@ export interface RemotePushEvent {
 }
 
 /** The server, as the store sees it: every reply classified, every body encoded JSON. */
-export interface LocalRemoteShape {
+export interface LocalRemoteService {
   readonly lookups: (
     workspaceId: WorkspaceId,
     tags: Partial<Record<keyof WorkspaceLookups, string>>,
@@ -370,7 +370,7 @@ export interface LocalRemoteShape {
 }
 
 /** Browser key-value storage for preferences and small keys (ui-port-contracts 5.4, `KeyValue`). */
-export interface KeyValueShape {
+export interface KeyValueService {
   /** None means storage could not be read. Only Some(false) confirms absence. */
   readonly localPresence: (key: string) => Effect.Effect<Option.Option<boolean>>;
   readonly get: (area: "local" | "session", key: string) => Effect.Effect<Option.Option<string>>;
@@ -379,28 +379,29 @@ export interface KeyValueShape {
 }
 
 /** The current clock and id source, injected so the reducer and its replay stay deterministic. */
-export interface LocalClockShape {
+export interface LocalClockService {
   readonly now: Effect.Effect<number>;
   /** A UUIDv7, for intent ids and request keys. */
   readonly uuid: Effect.Effect<string>;
 }
 
-export class LocalPersistence extends Context.Service<LocalPersistence, LocalPersistenceShape>()(
+export class LocalPersistence extends Context.Service<LocalPersistence, LocalPersistenceService>()(
   "@kvitbit/ui-port/local/ports/LocalPersistence",
 ) {}
 
-export class LocalCoordination extends Context.Service<LocalCoordination, LocalCoordinationShape>()(
-  "@kvitbit/ui-port/local/ports/LocalCoordination",
-) {}
+export class LocalCoordination extends Context.Service<
+  LocalCoordination,
+  LocalCoordinationService
+>()("@kvitbit/ui-port/local/ports/LocalCoordination") {}
 
-export class LocalRemote extends Context.Service<LocalRemote, LocalRemoteShape>()(
+export class LocalRemote extends Context.Service<LocalRemote, LocalRemoteService>()(
   "@kvitbit/ui-port/local/ports/LocalRemote",
 ) {}
 
-export class KeyValue extends Context.Service<KeyValue, KeyValueShape>()(
+export class KeyValue extends Context.Service<KeyValue, KeyValueService>()(
   "@kvitbit/ui-port/local/ports/KeyValue",
 ) {}
 
-export class LocalClock extends Context.Service<LocalClock, LocalClockShape>()(
+export class LocalClock extends Context.Service<LocalClock, LocalClockService>()(
   "@kvitbit/ui-port/local/ports/LocalClock",
 ) {}

@@ -14,7 +14,9 @@ import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Str from "effect/String";
-import { Plus, User, X } from "lucide-react-native";
+import Plus from "lucide-react-native/icons/plus";
+import User from "lucide-react-native/icons/user";
+import X from "lucide-react-native/icons/x";
 import {
   type Dispatch,
   type SetStateAction,

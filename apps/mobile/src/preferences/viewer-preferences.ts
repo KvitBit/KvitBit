@@ -9,7 +9,7 @@
 
 import { Locale, ThemeContrast, ThemeMode, ThemeStyle } from "@kvitbit/domain/contract";
 import { DEFAULT_LOCALE } from "@kvitbit/ui-port/i18n";
-import { KeyValue, type KeyValueShape, LocalStore } from "@kvitbit/ui-port/local";
+import { KeyValue, type KeyValueService, LocalStore } from "@kvitbit/ui-port/local";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
@@ -78,14 +78,14 @@ export const parseViewerPrefs = (raw: string | null | undefined): Option.Option<
 export const serializeViewerPrefs = (prefs: ViewerPrefs): string =>
   Option.getOrThrow(encodeViewerPrefs(prefs));
 
-export interface ViewerPreferencesShape {
+export interface ViewerPreferencesService {
   readonly loadPrefs: (fallbackLocale?: Locale) => Effect.Effect<ViewerPrefs>;
   readonly savePrefs: (prefs: ViewerPrefs) => Effect.Effect<void>;
   readonly loadLastWorkspace: Effect.Effect<string | null>;
   readonly saveLastWorkspace: (slug: string) => Effect.Effect<void>;
 }
 
-export const makeViewerPreferences = (kv: KeyValueShape): ViewerPreferencesShape => ({
+export const makeViewerPreferences = (kv: KeyValueService): ViewerPreferencesService => ({
   loadPrefs: (fallbackLocale = DEFAULT_LOCALE) =>
     kv.get("local", PREFS_STORAGE_KEY).pipe(
       Effect.map((stored) =>
@@ -106,9 +106,10 @@ export const makeViewerPreferences = (kv: KeyValueShape): ViewerPreferencesShape
   saveLastWorkspace: (slug) => kv.set("local", LAST_WORKSPACE_STORAGE_KEY, slug),
 });
 
-export class ViewerPreferences extends Context.Service<ViewerPreferences, ViewerPreferencesShape>()(
-  "@kvitbit/mobile/preferences/viewer-preferences/ViewerPreferences",
-) {
+export class ViewerPreferences extends Context.Service<
+  ViewerPreferences,
+  ViewerPreferencesService
+>()("@kvitbit/mobile/preferences/viewer-preferences/ViewerPreferences") {
   static readonly layerFromKeyValue: Layer.Layer<ViewerPreferences, never, KeyValue> =
     KeyValue.pipe(Effect.map(makeViewerPreferences), Layer.effect(this));
 

@@ -3,13 +3,14 @@ import * as BunServices from "@effect/platform-bun/BunServices";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
-import { isFileRecord } from "./coverage";
+import { checkPinnedBunVersion, isFileRecord, pinnedBunVersion } from "./coverage";
 import { applyMissingCoverage, findRegressions } from "./crapload-crap";
 
 const readReport = Schema.decodeUnknownEffect(
@@ -84,6 +85,32 @@ test("coverage drops LCOV records for modules a test loaded from a data URL", ()
   expect(isFileRecord(record("C:\\repo\\src\\sign.ts"))).toBe(true);
 });
 
+test("coverage enforces the pinned Bun version from packageManager", () => {
+  expect(pinnedBunVersion("bun@1.4.2")).toEqual(Option.some("1.4.2"));
+  expect(pinnedBunVersion("bun@1.4.2+sha512.abc")).toEqual(Option.some("1.4.2"));
+  expect(pinnedBunVersion("pnpm@9.0.0")).toEqual(Option.none());
+  expect(pinnedBunVersion(undefined)).toEqual(Option.none());
+
+  expect(
+    checkPinnedBunVersion({ actual: "1.4.2", packageManager: "bun@1.4.2" }).pipe(
+      Effect.exit,
+      Effect.runSync,
+    )._tag,
+  ).toBe("Success");
+  expect(
+    checkPinnedBunVersion({ actual: "1.4.4", packageManager: undefined }).pipe(
+      Effect.exit,
+      Effect.runSync,
+    )._tag,
+  ).toBe("Success");
+
+  const mismatch = checkPinnedBunVersion({
+    actual: "1.4.4",
+    packageManager: "bun@1.4.2",
+  }).pipe(Effect.flip, Effect.runSync);
+  expect(mismatch.message).toContain("Bun 1.4.2");
+  expect(mismatch.message).toContain("Bun 1.4.4");
+});
 test("Crapload scores sources absent from LCOV at zero coverage and rejects any regression", () => {
   const unit = {
     id: "apps/example.ts::plan",

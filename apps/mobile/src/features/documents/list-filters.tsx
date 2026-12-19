@@ -1,6 +1,9 @@
 import type { Translator } from "@kvitbit/ui-port/i18n";
 import * as Arr from "effect/Array";
-import { ChevronDown, Clock, Funnel, X } from "lucide-react-native";
+import ChevronDown from "lucide-react-native/icons/chevron-down";
+import Clock from "lucide-react-native/icons/clock";
+import Funnel from "lucide-react-native/icons/funnel";
+import X from "lucide-react-native/icons/x";
 import { useState } from "react";
 import { View } from "react-native";
 import {

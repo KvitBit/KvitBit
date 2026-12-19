@@ -633,7 +633,7 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
       ctx,
     );
     const html = await renderText((send) => Settings.view(model, ctx, send));
-    const dates = Str.match(html, />2026-11-23</g).pipe(Option.getOrThrow);
+    const dates = Str.match(html, />23 Nov 2026</g).pipe(Option.getOrThrow);
     expect(dates).toHaveLength(2);
   });
 
@@ -1271,7 +1271,7 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
     expect(saved.commands?.length).toBe(1);
   });
 
-  test("toggles granular Read/Write scopes across all 10 ScopeAreas and reveals one-time kvb_ secret", async () => {
+  test("toggles granular Read/Write scopes across all 12 ScopeAreas and reveals one-time kvb_ secret", async () => {
     const route: Settings.Route = { _tag: "Settings", ws: WS, section: "apiKeys" };
     const ctx = ctxFor({ route, locale: "en" });
     let { model } = Settings.init(route, ctx);
@@ -1290,8 +1290,8 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
     ).model;
     expect(model.apiKeysForm.selectedScopes.length).toBe(ALL_SCOPES.length);
 
-    // Toggle every one of the 10 ScopeAreas: unchecking read clears write too
-    expect(SCOPE_AREAS.length).toBe(10);
+    // Toggle every one of the 12 ScopeAreas: unchecking read clears write too
+    expect(SCOPE_AREAS.length).toBe(12);
     for (const area of SCOPE_AREAS) {
       model = Settings.update(
         model,
@@ -1311,11 +1311,13 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
       expect(model.apiKeysForm.selectedScopes).toContain(`${area}:write`);
     }
 
-    // Verify all 10 areas appear in the rendered scope matrix
+    // Verify all 12 areas appear in the rendered scope matrix
     const matrixHtml = await renderText((send) => Settings.view(model, ctx, send));
     expect(matrixHtml).toContain('data-slot="scope-matrix"');
     expect(matrixHtml).toContain("Documents");
     expect(matrixHtml).toContain("Share links");
+    expect(matrixHtml).toContain("Notifications");
+    expect(matrixHtml).toContain("Webhooks");
 
     // Verify accountant role ceiling caps write scopes
     const accountantCtx = {
@@ -1346,7 +1348,12 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
     );
     expect(pending.commands).toHaveLength(1);
     expect(pending.model.apiKeys).toEqual({ _tag: "Loading", seq: 2 });
-    const existing = { ...createdKey, id: ApiKeyId.make("y7x4m2p8q1r7"), name: "Existing key" };
+    const existing: ApiKeyView = {
+      ...createdKey,
+      id: ApiKeyId.make("y7x4m2p8q1r7"),
+      name: "Existing key",
+      expiresAt: "2027-06-30T00:00:00Z",
+    };
     const stale = Settings.update(
       pending.model,
       Settings.Message.GotApiKeys({ seq: 1, items: [existing] }),
@@ -1368,6 +1375,8 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
     expect(model.apiKeysForm.createdSecret).toBe(secret);
     const keysHtml = await renderText((send) => Settings.view(model, ctx, send));
     expect(keysHtml).toContain(secret);
+    expect(keysHtml).toContain('class="kb-num">30 Jun 2027<');
+    expect(keysHtml).not.toContain("2027-06-30");
     expect(keysHtml).toContain(`data-testid="api-key-revoke-${keyId}"`);
     expect(keysHtml).toContain(`data-testid="api-key-revoke-${existing.id}"`);
 
@@ -1396,6 +1405,8 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
     const html = await renderText((send) => Settings.view(model, ctx, send));
     expect(html).toContain("Claude Desktop");
     expect(html).toContain("claude.ai");
+    expect(html).toContain('class="kb-num">24 Nov 2026<');
+    expect(html).not.toContain("2026-11-24");
     expect(html).toContain('data-testid="connected-app-revoke-grant-1"');
 
     model = Settings.update(

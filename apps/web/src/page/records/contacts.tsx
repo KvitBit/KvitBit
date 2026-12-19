@@ -122,8 +122,6 @@ export type Route = typeof Route.Type;
 
 const tLocal = copy({
   cs: {
-    subtitle:
-      "Odběratelé a dodavatelé s automatickým načítáním z ARES a vlastními fakturačními pravidly.",
     colName: "Název",
     colRoles: "Role",
     colIds: "IČO / DIČ",
@@ -180,7 +178,6 @@ const tLocal = copy({
     advancedOverrides: "Pokročilé fakturační a e-mailové předvolby",
   },
   en: {
-    subtitle: "Customers and suppliers with ARES registry lookup and per-contact billing defaults.",
     colName: "Name",
     colRoles: "Roles",
     colIds: "IČO / VAT ID",
@@ -237,8 +234,6 @@ const tLocal = copy({
   pl: {
     pendingBlocksEdit:
       "Ten kontakt ma zmiany oczekujące na synchronizację. Edytuj go po ich wysłaniu.",
-    subtitle:
-      "Klienci i dostawcy z wyszukiwaniem w rejestrze ARES i własnymi ustawieniami fakturowania dla każdego kontaktu.",
     colName: "Nazwa",
     colRoles: "Role",
     colIds: "IČO / DIČ",
@@ -295,8 +290,6 @@ const tLocal = copy({
   sk: {
     pendingBlocksEdit:
       "Kontakt má zmeny čakajúce na synchronizáciu. Upravte ho až po ich odoslaní.",
-    subtitle:
-      "Odberatelia a dodávatelia s vyhľadávaním v registri ARES a vlastnými fakturačnými údajmi pre každý kontakt.",
     colName: "Názov",
     colRoles: "Roly",
     colIds: "IČO / IČ DPH",
@@ -353,8 +346,6 @@ const tLocal = copy({
   uk: {
     pendingBlocksEdit:
       "Цей контакт має зміни, що очікують на синхронізацію. Редагуйте його після їх надсилання.",
-    subtitle:
-      "Клієнти й постачальники з пошуком у реєстрі ARES і власними типовими налаштуваннями рахунків.",
     colName: "Назва",
     colRoles: "Ролі",
     colIds: "IČO / DIČ",
@@ -412,8 +403,6 @@ const tLocal = copy({
   vi: {
     pendingBlocksEdit:
       "Liên hệ này có thay đổi đang chờ đồng bộ. Hãy chỉnh sửa sau khi các thay đổi được gửi đi.",
-    subtitle:
-      "Khách hàng và nhà cung cấp, tra cứu từ sổ đăng ký ARES và mặc định lập hóa đơn riêng cho từng liên hệ.",
     colName: "Tên",
     colRoles: "Vai trò",
     colIds: "IČO / DIČ",
@@ -2172,15 +2161,18 @@ export const update: {
   } satisfies UpdateHandlers);
 });
 
+const contactSubscriptionCollections = (
+  route: PageContext["route"],
+): ReadonlyArray<"contacts" | "documents" | "expenses"> => {
+  if (route._tag === "Contacts") return ["contacts"];
+  if (route._tag === "Contact" && route.id !== "new") return ["contacts", "documents", "expenses"];
+  return [];
+};
+
 const subscriptionsImpl = (ctx: PageContext, model: Model) => {
   const { route, workspace } = ctx;
   if (workspace === null) return [];
-  const collections =
-    route._tag === "Contacts"
-      ? (["contacts"] as const)
-      : route._tag === "Contact"
-        ? (["contacts", "documents", "expenses"] as const)
-        : ([] as const);
+  const collections = contactSubscriptionCollections(route);
   return [
     ...EditReviewFlow.subscriptions(
       ctx,
@@ -2478,12 +2470,12 @@ const viewContactList = (
   route: Extract<Route, { _tag: "Contacts" }>,
 ): Markup => {
   const rawContacts = Remote.dataOf(model.list);
-  const visibleContacts =
-    rawContacts === undefined
-      ? undefined
-      : model.showArchived
-        ? rawContacts
-        : Arr.filter(rawContacts, (c) => !c.archived);
+  let visibleContacts: typeof rawContacts;
+  if (rawContacts !== undefined) {
+    visibleContacts = model.showArchived
+      ? rawContacts
+      : Arr.filter(rawContacts, (c) => !c.archived);
+  }
 
   const headers = [
     tLocal(ctx.locale, "colName"),
@@ -2516,7 +2508,6 @@ const viewContactList = (
     <Page>
       <PageHeader
         title={tr.t("contacts.list.title")}
-        subtitle={tLocal(ctx.locale, "subtitle")}
         actions={
           writable
             ? [
@@ -2721,7 +2712,7 @@ const viewContactEditBilling = (
   <div class="mt-4 flex flex-col gap-3">
     <div
       class={
-        "grid grid-cols-1 items-center gap-2.5 border-b border-outline-variant py-2.5 last:border-b-0 @[540px]:grid-cols-[minmax(140px,1fr)_minmax(0,1.4fr)_auto]"
+        "grid grid-cols-1 items-center gap-2.5 border-b border-outline-variant py-2.5 last:border-b-0 @form:grid-cols-[minmax(140px,1fr)_minmax(0,1.4fr)_auto]"
       }
     >
       <div class={"flex flex-col gap-0.5"}>
@@ -2761,7 +2752,7 @@ const viewContactEditBilling = (
     </div>
     <div
       class={
-        "grid grid-cols-1 items-center gap-2.5 border-b border-outline-variant py-2.5 last:border-b-0 @[540px]:grid-cols-[minmax(140px,1fr)_minmax(0,1.4fr)_auto]"
+        "grid grid-cols-1 items-center gap-2.5 border-b border-outline-variant py-2.5 last:border-b-0 @form:grid-cols-[minmax(140px,1fr)_minmax(0,1.4fr)_auto]"
       }
     >
       <div class={"flex flex-col gap-0.5"}>
@@ -2798,7 +2789,7 @@ const viewContactEditBilling = (
     </div>
     <div
       class={
-        "grid grid-cols-1 items-center gap-2.5 border-b border-outline-variant py-2.5 last:border-b-0 @[540px]:grid-cols-[minmax(140px,1fr)_minmax(0,1.4fr)_auto]"
+        "grid grid-cols-1 items-center gap-2.5 border-b border-outline-variant py-2.5 last:border-b-0 @form:grid-cols-[minmax(140px,1fr)_minmax(0,1.4fr)_auto]"
       }
     >
       <div class={"flex flex-col gap-0.5"}>
@@ -2833,7 +2824,7 @@ const viewContactEditBilling = (
     </div>
     <div
       class={
-        "grid grid-cols-1 items-center gap-2.5 border-b border-outline-variant py-2.5 last:border-b-0 @[540px]:grid-cols-[minmax(140px,1fr)_minmax(0,1.4fr)_auto]"
+        "grid grid-cols-1 items-center gap-2.5 border-b border-outline-variant py-2.5 last:border-b-0 @form:grid-cols-[minmax(140px,1fr)_minmax(0,1.4fr)_auto]"
       }
     >
       <div class={"flex flex-col gap-0.5"}>
@@ -2875,7 +2866,7 @@ const viewContactEditBilling = (
     </div>
     <div
       class={
-        "grid grid-cols-1 items-center gap-2.5 border-b border-outline-variant py-2.5 last:border-b-0 @[540px]:grid-cols-[minmax(140px,1fr)_minmax(0,1.4fr)_auto]"
+        "grid grid-cols-1 items-center gap-2.5 border-b border-outline-variant py-2.5 last:border-b-0 @form:grid-cols-[minmax(140px,1fr)_minmax(0,1.4fr)_auto]"
       }
     >
       <div class={"flex flex-col gap-0.5"}>
@@ -2955,6 +2946,45 @@ const viewContactEditBilling = (
   </div>
 );
 
+const contactEditorTitle = (
+  isCreate: boolean,
+  ed: ContactEditor,
+  tr: ReturnType<typeof translator>,
+): string => {
+  if (isCreate) return tr.t("contacts.list.new");
+  if (ed.name === "") return tr.t("contacts.editor.title");
+  return ed.name;
+};
+
+const contactEditorActions = (
+  isCreate: boolean,
+  model: Model,
+  ctx: PageContext,
+  send: Send<Message>,
+  tr: ReturnType<typeof translator>,
+  ed: ContactEditor,
+) => {
+  if (isCreate) {
+    return [
+      <Button
+        label={tr.t("common.action.create")}
+        variant={"primary"}
+        busy={ed.saving}
+        onClick={send(Message.SubmittedEditor())}
+      />,
+    ];
+  }
+  if (model.conflict !== undefined) return [];
+  return [
+    <AutosaveStatus
+      locale={ctx.locale}
+      state={ed.autosave}
+      onRetry={send(Message.ClickedRetryAutosave())}
+      onReload={send(Message.ClickedReloadAutosave())}
+    />,
+  ];
+};
+
 const contactEditorHeading = (
   model: Model,
   ctx: PageContext,
@@ -2967,13 +2997,7 @@ const contactEditorHeading = (
   return (
     <div class={ui.stack}>
       <PageHeader
-        title={
-          isCreate
-            ? tr.t("contacts.list.new")
-            : ed.name === ""
-              ? tr.t("contacts.editor.title")
-              : ed.name
-        }
+        title={contactEditorTitle(isCreate, ed, tr)}
         eyebrow={
           <LinkButton
             label={tLocal(ctx.locale, "backToList")}
@@ -2986,27 +3010,7 @@ const contactEditorHeading = (
             small={true}
           />
         }
-        actions={
-          isCreate
-            ? [
-                <Button
-                  label={tr.t("common.action.create")}
-                  variant={"primary"}
-                  busy={ed.saving}
-                  onClick={send(Message.SubmittedEditor())}
-                />,
-              ]
-            : model.conflict !== undefined
-              ? []
-              : [
-                  <AutosaveStatus
-                    locale={ctx.locale}
-                    state={ed.autosave}
-                    onRetry={send(Message.ClickedRetryAutosave())}
-                    onReload={send(Message.ClickedReloadAutosave())}
-                  />,
-                ]
-        }
+        actions={contactEditorActions(isCreate, model, ctx, send, tr, ed)}
       />
       {model.conflict !== undefined && canWrite(ctx) && (
         <InlineReview
@@ -3187,13 +3191,11 @@ const viewContactBilling = (
           tr.t("contacts.editor.defaults.reminders"),
           <div class={ui.row}>
             <strong>
-              {contact.defaults.reminderPolicy?.mode === "disabled"
-                ? tLocal(ctx.locale, "remindersDisabled")
-                : resolvedReminders.source === "contact"
-                  ? tLocal(ctx.locale, "remindersCustom", {
-                      offsets: Arr.join(Arr.map(resolvedReminders.value, String), ", "),
-                    })
-                  : tLocal(ctx.locale, "remindersInherit")}
+              {contactRemindersLabel(
+                ctx.locale,
+                contact.defaults.reminderPolicy?.mode,
+                resolvedReminders,
+              )}
             </strong>
             {sourceBadge(resolvedReminders.source)}
           </div>,
@@ -3202,6 +3204,24 @@ const viewContactBilling = (
     />
   </Card>
 );
+
+const contactRemindersLabel = (
+  locale: PageContext["locale"],
+  mode: ContactView["defaults"]["reminderPolicy"] extends infer P
+    ? P extends { readonly mode: infer M }
+      ? M | undefined
+      : undefined
+    : undefined,
+  resolvedReminders: { readonly source: string; readonly value: ReadonlyArray<number> },
+): string => {
+  if (mode === "disabled") return tLocal(locale, "remindersDisabled");
+  if (resolvedReminders.source === "contact") {
+    return tLocal(locale, "remindersCustom", {
+      offsets: Arr.join(Arr.map(resolvedReminders.value, String), ", "),
+    });
+  }
+  return tLocal(locale, "remindersInherit");
+};
 
 const viewContactDocuments = (
   ctx: PageContext,
@@ -3558,7 +3578,7 @@ const viewContactDetail = (
       </div>
       <div
         class={
-          "grid grid-cols-1 items-start gap-4 @[760px]:grid-cols-[minmax(0,1.4fr)_minmax(280px,1fr)]"
+          "grid grid-cols-1 items-start gap-4 @split:grid-cols-[minmax(0,1.4fr)_minmax(280px,1fr)]"
         }
       >
         {viewContactParticulars(ctx, tr, contact)}

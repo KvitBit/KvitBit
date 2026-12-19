@@ -281,13 +281,13 @@ export const CommandTrigger = ({
       buttonVariants({ variant: look === "compact" ? "secondary" : "ghost", size: "small" }),
       "gap-2 px-2",
       look === "compact"
-        ? "text-on-surface-variant @[640px]:min-w-40 @[640px]:justify-start"
+        ? "text-on-surface-variant @panel:min-w-40 @panel:justify-start"
         : undefined,
     )}
     onClick={onClick}
   >
     <Icon name="search" />
-    {look === "compact" && <span class="hidden flex-1 text-left @[640px]:inline">{text}</span>}
-    <kbd class={cn(ui.kbd, "hidden @[480px]:inline")}>{formatShortcut("mod+k")}</kbd>
+    {look === "compact" && <span class="hidden flex-1 text-left @panel:inline">{text}</span>}
+    <kbd class={cn(ui.kbd, "hidden @compact:inline")}>{formatShortcut("mod+k")}</kbd>
   </button>
 );

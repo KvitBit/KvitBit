@@ -9,7 +9,7 @@ import {
   LocalCoordination,
   LocalEngine,
   LocalPersistence,
-  type LocalPersistenceShape,
+  type LocalPersistenceService,
   type LocalSession,
   type LocalStore,
   type StorageError,
@@ -36,7 +36,7 @@ export type MobileLocalLayer = Layer.Layer<
   KvitbitApi | HttpClient.HttpClient
 >;
 
-const failedPersistence = (error: StorageError): LocalPersistenceShape => ({
+const failedPersistence = (error: StorageError): LocalPersistenceService => ({
   open: () => Effect.fail(error),
   drop: () => Effect.fail(error),
   scopes: Effect.fail(error),

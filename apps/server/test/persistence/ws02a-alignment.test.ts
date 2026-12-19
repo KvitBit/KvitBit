@@ -503,7 +503,7 @@ describe("WS-02A SQL persistence alignment", () => {
   test("migration SQL search_text backfill matches codec.foldText across all shipped locales and every \\p{Diacritic} code point", async () => {
     const migrationSql = await Bun.file(
       new URL(
-        "../../../../packages/db/drizzle/20261218152140_persistence_bookkeeping_and_alignment/migration.sql",
+        "../../../../packages/db/drizzle/20261218153000_persistence_bookkeeping_and_alignment/migration.sql",
         import.meta.url,
       ),
     ).text();

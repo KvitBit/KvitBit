@@ -1454,7 +1454,6 @@ export const view: {
         <div class={"@container flex flex-col gap-4"}>
           <div class={"grid gap-1"}>
             <CardTitle title={tr.t("reports.tax.title")} />
-            <p class={ui.muted}>{tr.t("reports.tax.intro")}</p>
             {taxProfileLink(ctx, tr, "edit")}
           </div>
           <form

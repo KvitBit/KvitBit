@@ -16,9 +16,9 @@ export interface ButtonProps {
   /** Shows a spinner and blocks presses (a save in flight). */
   readonly busy?: boolean;
   readonly accessibilityLabel?: string;
-  readonly accessibilityHint?: string;
-  readonly testID?: string;
-  readonly className?: string;
+  readonly accessibilityHint?: string | undefined;
+  readonly testID?: string | undefined;
+  readonly className?: string | undefined;
 }
 
 const fgByKind = {
@@ -54,11 +54,8 @@ export function Button({
       className={cn(buttonVariants({ kind, disabled: disabled === true }), className)}
     >
       <View className="flex-row items-center justify-center gap-2">
-        {busy === true ? (
-          <ActivityIndicator size="small" color={theme.colors[fg]} />
-        ) : icon === undefined ? null : (
-          <Icon icon={icon} size={18} color={fg} />
-        )}
+        {busy === true && <ActivityIndicator size="small" color={theme.colors[fg]} />}
+        {busy !== true && icon !== undefined && <Icon icon={icon} size={18} color={fg} />}
         <Text variant="labelLarge" color={fg} numberOfLines={1}>
           {label}
         </Text>
@@ -73,8 +70,8 @@ export function IconButton(props: {
   readonly onPress: () => void;
   readonly disabled?: boolean;
   readonly children?: ReactNode;
-  readonly className?: string;
-  readonly testID?: string;
+  readonly className?: string | undefined;
+  readonly testID?: string | undefined;
 }) {
   return (
     <Pressable

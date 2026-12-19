@@ -2,7 +2,7 @@ import type { VatTreatment } from "@kvitbit/domain/contract";
 import type { AutosaveInput } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
-import { Plus } from "lucide-react-native";
+import Plus from "lucide-react-native/icons/plus";
 import type { ReactNode } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
@@ -11,6 +11,7 @@ import {
   Button,
   Card,
   CurrencySelect,
+  DateField,
   Section,
   SegmentedChoice,
   TextField,
@@ -101,6 +102,7 @@ function ExpenseSupplierFields({ form, onFieldChange, onBlur, errMsg }: FormSect
       />
       <TextField
         label={t("common.field.ico")}
+        keyboardType="number-pad"
         value={form.supplierIco}
         onChangeText={(supplierIco) =>
           onFieldChange((f) => ({ ...f, supplierIco, supplierContactId: null }), "text")
@@ -110,6 +112,7 @@ function ExpenseSupplierFields({ form, onFieldChange, onBlur, errMsg }: FormSect
       />
       <TextField
         label={t("common.field.dic")}
+        autoCapitalize="characters"
         value={form.supplierDic}
         onChangeText={(supplierDic) =>
           onFieldChange((f) => ({ ...f, supplierDic, supplierContactId: null }), "text")
@@ -157,31 +160,32 @@ function ExpenseDateFields({ form, onFieldChange, onBlur, errMsg }: FormSectionP
   const { t } = useI18n();
   return (
     <Section title={t("common.field.date")}>
-      <TextField
+      <DateField
         label={t("expenses.editor.issueDate")}
-        placeholder="YYYY-MM-DD"
         value={form.issuedOn}
-        onChangeText={(issuedOn) => onFieldChange((f) => ({ ...f, issuedOn }), "text")}
+        onChange={(issuedOn) => onFieldChange((f) => ({ ...f, issuedOn }), "text")}
         onBlur={onBlur}
+        clearable={form.status !== "complete"}
         error={errMsg("issuedOn")}
+        testID="expense-issued-on"
       />
-      <TextField
+      <DateField
         label={t("expenses.editor.taxableSupplyDate")}
-        placeholder="YYYY-MM-DD"
         value={form.taxableSupplyOn}
-        onChangeText={(taxableSupplyOn) =>
-          onFieldChange((f) => ({ ...f, taxableSupplyOn }), "text")
-        }
+        onChange={(taxableSupplyOn) => onFieldChange((f) => ({ ...f, taxableSupplyOn }), "text")}
         onBlur={onBlur}
+        clearable
         error={errMsg("taxableSupplyOn")}
+        testID="expense-taxable-supply-on"
       />
-      <TextField
+      <DateField
         label={t("expenses.editor.dueDate")}
-        placeholder="YYYY-MM-DD"
         value={form.dueOn}
-        onChangeText={(dueOn) => onFieldChange((f) => ({ ...f, dueOn }), "text")}
+        onChange={(dueOn) => onFieldChange((f) => ({ ...f, dueOn }), "text")}
         onBlur={onBlur}
+        clearable
         error={errMsg("dueOn")}
+        testID="expense-due-on"
       />
     </Section>
   );

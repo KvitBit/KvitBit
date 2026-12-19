@@ -26,12 +26,11 @@ import {
 
 export { ScheduleRule } from "../shared";
 
-const stepOf = (rule: ScheduleRule): { unit: "weeks" | "months" | "years"; n: number } =>
-  "weeks" in rule.every
-    ? { unit: "weeks", n: rule.every.weeks }
-    : "months" in rule.every
-      ? { unit: "months", n: rule.every.months }
-      : { unit: "years", n: rule.every.years };
+const stepOf = (rule: ScheduleRule): { unit: "weeks" | "months" | "years"; n: number } => {
+  if ("weeks" in rule.every) return { unit: "weeks", n: rule.every.weeks };
+  if ("months" in rule.every) return { unit: "months", n: rule.every.months };
+  return { unit: "years", n: rule.every.years };
+};
 
 const occurrenceShift = (rule: ScheduleRule, k: number) => {
   const { unit, n } = stepOf(rule);

@@ -106,6 +106,8 @@ export const enums = {
   "enum.scopeArea.templates": "Szablony",
   "enum.scopeArea.reports": "Raporty",
   "enum.scopeArea.share": "Linki do udostępnienia",
+  "enum.scopeArea.notifications": "Powiadomienia",
+  "enum.scopeArea.webhooks": "Webhooki",
   "enum.scopeLevel.read": "Odczyt",
   "enum.scopeLevel.write": "Zapis",
   "enum.scopeLevel.none": "Brak dostępu",

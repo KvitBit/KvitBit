@@ -158,7 +158,7 @@ export const compareActivity: {
   return a.id < b.id ? 1 : -1;
 });
 
-export interface ReportsSourceShape {
+export interface ReportsSourceService {
   readonly recentActivity: (
     workspaceId: WorkspaceId,
     kinds: ReadonlySet<DashboardActivity["kind"]>,
@@ -210,7 +210,7 @@ export interface TaxRegimePeriod {
   readonly regime: TaxRegime;
 }
 
-export class ReportsSource extends Context.Service<ReportsSource, ReportsSourceShape>()(
+export class ReportsSource extends Context.Service<ReportsSource, ReportsSourceService>()(
   "@kvitbit/core/modules/reports/source/ReportsSource",
 ) {}
 
@@ -284,7 +284,7 @@ const makeFake = Effect.gen(function* () {
 /** In-memory `ReportsSource` serving the rows seeded through `ReportsSourceFake`. */
 export const ReportsSourceMemory: Layer.Layer<ReportsSource | ReportsSourceFake> =
   ReportsSourceFake.pipe(
-    Effect.map((fake): ReportsSourceShape => {
+    Effect.map((fake): ReportsSourceService => {
       const read = Effect.fn("read")(function* <A>(f: (d: ReportsSourceData) => A) {
         if (yield* Ref.get(fake.unavailable)) {
           return yield* StoreUnavailable.make({});

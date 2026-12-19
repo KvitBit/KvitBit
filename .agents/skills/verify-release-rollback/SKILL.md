@@ -92,4 +92,6 @@ Keep the model's action boundaries aligned with the release operations and revie
 
 ## Coverage record
 
+- Sync commit: `d8f312f54` (in sync: `apps/mobile/release/ota-backend-closure.verify.test.ts` only refactored a nested ternary; `release.mobile-ota-closure`, `release.mobile-ota-gate`, `release.model`, and `release.replay` rerun green).
+
 The model checks the rollback floor through successful claims, aborted operations, partial migration failures, and crash recovery. The replay covers the runtime transitions at the provider boundaries; the TLC model checks eventual settlement within its stated fairness assumptions.

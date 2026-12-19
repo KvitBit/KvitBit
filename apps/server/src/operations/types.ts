@@ -37,7 +37,7 @@ export interface UploadCallInput {
   readonly maxBytes: number;
 }
 
-export interface CoreOperationsShape {
+export interface CoreOperationsService {
   readonly invoke: (
     operationId: string,
     input: OperationCallInput,
@@ -53,6 +53,6 @@ export interface CoreOperationsShape {
   readonly hasOperation: (operationId: string) => boolean;
 }
 
-export class CoreOperations extends Context.Service<CoreOperations, CoreOperationsShape>()(
+export class CoreOperations extends Context.Service<CoreOperations, CoreOperationsService>()(
   "@kvitbit/server/operations/types/CoreOperations",
 ) {}

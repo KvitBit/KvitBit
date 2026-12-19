@@ -52,19 +52,16 @@ export function makeFallbackEmailSender({
     provider === "primary" ? primaryName : secondaryName;
 
   const attempt = (provider: Provider, message: OutboundEmail, opts: FallbackSendOptions) =>
-    (provider === "primary" ? primary : secondary)
-      .send(message, opts)
-      .pipe(
-        Effect.catchTag("EmailOutcomeUnknown", (error) =>
-          Effect.fail(
-            error.provider !== undefined
-              ? error
-              : error.cause !== undefined
-                ? EmailOutcomeUnknown.make({ provider: providerName(provider), cause: error.cause })
-                : EmailOutcomeUnknown.make({ provider: providerName(provider) }),
-          ),
-        ),
-      );
+    (provider === "primary" ? primary : secondary).send(message, opts).pipe(
+      Effect.catchTag("EmailOutcomeUnknown", (error) => {
+        if (error.provider !== undefined) return Effect.fail(error);
+        return Effect.fail(
+          error.cause !== undefined
+            ? EmailOutcomeUnknown.make({ provider: providerName(provider), cause: error.cause })
+            : EmailOutcomeUnknown.make({ provider: providerName(provider) }),
+        );
+      }),
+    );
 
   const stillUnknown = (provider: Provider, cause: EmailNotAccepted) =>
     EmailOutcomeUnknown.make({

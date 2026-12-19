@@ -30,7 +30,7 @@ export interface McpGrantIdentity {
   readonly clientName: string;
 }
 
-export interface PrincipalResolverShape {
+export interface PrincipalResolverService {
   /** Session cookie, session bearer or `kvb_` API key -> principal (channel web|mobile|api). */
   readonly fromApiRequest: (request: Request) => Effect.Effect<Principal, Unauthorized>;
   /**
@@ -61,6 +61,7 @@ export interface PrincipalResolverShape {
   }) => Effect.Effect<Option.Option<McpGrantIdentity>, Unavailable>;
 }
 
-export class PrincipalResolver extends Context.Service<PrincipalResolver, PrincipalResolverShape>()(
-  "@kvitbit/server/auth/PrincipalResolver",
-) {}
+export class PrincipalResolver extends Context.Service<
+  PrincipalResolver,
+  PrincipalResolverService
+>()("@kvitbit/server/auth/PrincipalResolver") {}

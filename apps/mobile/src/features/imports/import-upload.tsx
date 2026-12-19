@@ -7,7 +7,10 @@ import {
 } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
-import { FilePlus2, FileText, ReceiptText, X } from "lucide-react-native";
+import FilePlus2 from "lucide-react-native/icons/file-plus-corner";
+import FileText from "lucide-react-native/icons/file-text";
+import ReceiptText from "lucide-react-native/icons/receipt-text";
+import X from "lucide-react-native/icons/x";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { BackdropModal, Button, Card, Icon, IconButton, Section, Text } from "../../ui";
@@ -134,10 +137,14 @@ export function ImportUpload({
 }
 
 export function ImportLossyDialog({
+  visible = true,
+  onDismissed,
   provider,
   inspection,
   wizard,
 }: {
+  readonly visible?: boolean | undefined;
+  readonly onDismissed?: (() => void) | undefined;
   readonly provider: ImportProvider;
   readonly inspection: ImportInspection;
   readonly wizard: ReturnType<typeof useImportWizard>;
@@ -150,7 +157,9 @@ export function ImportLossyDialog({
   const padding = useInsetPadding({ base: 16 });
   return (
     <BackdropModal
+      visible={visible}
       onClose={() => wizard.back(provider)}
+      onDismissed={onDismissed}
       backdropClassName="justify-center"
       backdropStyle={padding}
     >

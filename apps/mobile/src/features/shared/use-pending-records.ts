@@ -3,7 +3,7 @@ import { UiError } from "@kvitbit/ui-port/api";
 import {
   aggregateKey,
   type Intent,
-  type LocalStoreShape,
+  type LocalStoreService,
   type RecordRef,
 } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
@@ -57,7 +57,7 @@ export function usePendingRecords({
     workspaceId,
     collections: [collection],
     call: useCallback(
-      (store: LocalStoreShape) =>
+      (store: LocalStoreService) =>
         Effect.map(store.outbox({ _tag: "Workspace", workspaceId }), (rows) => ({
           api,
           workspaceId,
@@ -78,7 +78,7 @@ export const acceptEditorWrite = ({
   store,
   workspaceId,
 }: {
-  readonly store: LocalStoreShape;
+  readonly store: LocalStoreService;
   readonly workspaceId: WorkspaceId;
 }) => editorWrite({ store, scope: { _tag: "Workspace", workspaceId } });
 
@@ -98,7 +98,7 @@ interface Confirmation {
 }
 
 const readCachedConfirmation = Effect.fnUntraced(function* (
-  store: LocalStoreShape,
+  store: LocalStoreService,
   workspaceId: WorkspaceId,
   collection: PendingCollection,
   id: string,
@@ -138,7 +138,7 @@ const recordAggregate = (collection: PendingCollection, id: string): string =>
 // A save can race the React subscription. Check the outbox first; if the queued intent already
 // drained, adopt its confirmed revision from the cache under the permanent UUIDv7 record id.
 export const resolveEditorTarget = Effect.fn("Editor.resolveTarget")(function* (
-  store: LocalStoreShape,
+  store: LocalStoreService,
   workspaceId: WorkspaceId,
   collection: PendingCollection,
   target: EditorTarget,
@@ -208,7 +208,7 @@ export function usePendingCompletion({
 }
 
 const readDrainedConfirmation = Effect.fnUntraced(function* (
-  store: LocalStoreShape,
+  store: LocalStoreService,
   workspaceId: WorkspaceId,
   collection: PendingCollection,
   id: string,

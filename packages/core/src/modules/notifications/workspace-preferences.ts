@@ -11,6 +11,7 @@ import {
   Invalid,
   type NotificationChannel,
   PersonalChannel,
+  topicDefaultEnabled,
   type Unavailable,
   type UserId,
   type WorkspaceId,
@@ -105,6 +106,7 @@ const viewsOf = Effect.fn("WorkspaceAlertPreferences.views")(function* (member: 
       const resolved = resolvePreference({
         mandatory,
         channel,
+        defaultEnabled: topicDefaultEnabled(topic),
         override,
         user: Option.getOrUndefined(EffectArray.findFirst(user, match)),
       });

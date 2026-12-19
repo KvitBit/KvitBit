@@ -1151,18 +1151,21 @@ export const recomputeExpensePayment = ({
   const pays = Arr.filter(store.expensePayments, (p) => p.target.expense === expense.id);
   const sum = Arr.reduce(pays, 0, (acc, p) => acc + Number(p.amount.amount));
   const total = Number(expense.total ?? "0");
+  let settlement: "unpaid" | "partially_paid" | "paid" | "overpaid";
+  if (pays.length === 0 || sum <= 0) {
+    settlement = "unpaid";
+  } else if (sum < total) {
+    settlement = "partially_paid";
+  } else if (sum === total) {
+    settlement = "paid";
+  } else {
+    settlement = "overpaid";
+  }
   expense.payment = {
     payments: pays.length,
     paid:
       pays.length === 0 ? null : { amount: sum.toFixed(2), currency: expense.currency ?? "CZK" },
-    settlement:
-      pays.length === 0 || sum <= 0
-        ? "unpaid"
-        : sum < total
-          ? "partially_paid"
-          : sum === total
-            ? "paid"
-            : "overpaid",
+    settlement,
   };
 };
 

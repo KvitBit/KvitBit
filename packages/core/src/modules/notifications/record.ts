@@ -10,6 +10,7 @@ import {
   NotificationDeliveryId,
   NotificationDeliveryStatus,
   NotificationId,
+  PersonalWebhookId,
   PushDeviceId,
   UserId,
   WorkspaceId,
@@ -67,25 +68,49 @@ export const PushDeviceDeliveryTarget = Schema.TaggedStruct("PushDevice", {
 });
 export type PushDeviceDeliveryTarget = typeof PushDeviceDeliveryTarget.Type;
 
-/** Typed external delivery target: email address vs push device id (never a `"digest"` sentinel). */
+export const PersonalWebhookDeliveryTarget = Schema.TaggedStruct("PersonalWebhook", {
+  webhookId: PersonalWebhookId,
+});
+export type PersonalWebhookDeliveryTarget = typeof PersonalWebhookDeliveryTarget.Type;
+
+/** Typed external delivery target: email address, push device id, or personal webhook id (never a `"digest"` sentinel). */
 export const NotificationDeliveryTarget = Schema.Union([
   EmailDeliveryTarget,
   PushDeviceDeliveryTarget,
+  PersonalWebhookDeliveryTarget,
 ]);
 export type NotificationDeliveryTarget = typeof NotificationDeliveryTarget.Type;
 
-export const deliveryChannel = (target: NotificationDeliveryTarget): "email" | "push" =>
-  target._tag === "Email" ? "email" : "push";
+export const deliveryChannel = (
+  target: NotificationDeliveryTarget,
+): "email" | "push" | "webhook" => {
+  switch (target._tag) {
+    case "Email":
+      return "email";
+    case "PushDevice":
+      return "push";
+    case "PersonalWebhook":
+      return "webhook";
+  }
+};
 
-export const deliveryTargetKey = (target: NotificationDeliveryTarget): string =>
-  target._tag === "Email" ? target.address : target.deviceId;
+export const deliveryTargetKey = (target: NotificationDeliveryTarget): string => {
+  switch (target._tag) {
+    case "Email":
+      return target.address;
+    case "PushDevice":
+      return target.deviceId;
+    case "PersonalWebhook":
+      return target.webhookId;
+  }
+};
 
 export const NotificationDeliveryRecord = Schema.Struct({
   id: NotificationDeliveryId,
   workspaceId: WorkspaceId,
   revision: Schema.Finite,
   notificationId: NotificationId,
-  /** External delivery target (email address or push device id). */
+  /** External delivery target (email address, push device id, or personal webhook id). */
   target: NotificationDeliveryTarget,
   status: NotificationDeliveryStatus,
   /** Quiet hours (ADR-0011): a `deferred` row is released to `queued` at this instant. */

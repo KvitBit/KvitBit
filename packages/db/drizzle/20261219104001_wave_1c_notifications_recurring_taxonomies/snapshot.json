@@ -2,9 +2,10 @@
   "type": "diff",
   "version": "10",
   "dialect": "postgres",
-  "id": "185b0159-1c48-4edb-9f2f-8bc6c197e07c",
+  "id": "cf585ca8-e3b1-4496-994c-9240e64e179b",
   "prevIds": [
-    "59971870-331b-4e0a-b7e0-54a1dc5c6a25"
+    "59971870-331b-4e0a-b7e0-54a1dc5c6a25",
+    "d461e237-4245-4c30-91d1-f6a7ecf26aba"
   ],
   "footprints": [
     {
@@ -97,6 +98,24 @@
         "column",
         "public",
         "notification_deliveries",
+        "target_personal_webhook_id"
+      ],
+      "writes": [
+        "s|col|public.notification_deliveries.target_personal_webhook_id",
+        "n|col|public.notification_deliveries.target_personal_webhook_id",
+        "e|col|public.notification_deliveries.target_personal_webhook_id"
+      ],
+      "reads": [
+        "n|tbl|public.notification_deliveries",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "notification_deliveries",
         "delivery_status"
       ],
       "writes": [
@@ -151,24 +170,6 @@
       "statementTarget": [
         "column",
         "public",
-        "system_notices",
-        "bodies"
-      ],
-      "writes": [
-        "s|col|public.system_notices.bodies",
-        "n|col|public.system_notices.bodies",
-        "e|col|public.system_notices.bodies"
-      ],
-      "reads": [
-        "n|tbl|public.system_notices",
-        "n|sch|public"
-      ]
-    },
-    {
-      "statementType": "add_column",
-      "statementTarget": [
-        "column",
-        "public",
         "schedules",
         "pause_reason_json"
       ],
@@ -179,6 +180,24 @@
       ],
       "reads": [
         "n|tbl|public.schedules",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "system_notices",
+        "bodies"
+      ],
+      "writes": [
+        "s|col|public.system_notices.bodies",
+        "n|col|public.system_notices.bodies",
+        "e|col|public.system_notices.bodies"
+      ],
+      "reads": [
+        "n|tbl|public.system_notices",
         "n|sch|public"
       ]
     },
@@ -222,6 +241,7 @@
         "n|sch|public",
         "n|col|public.notification_deliveries.target_email",
         "n|col|public.notification_deliveries.target_device_id",
+        "n|col|public.notification_deliveries.target_personal_webhook_id",
         "n|col|public.notification_deliveries.channel"
       ]
     },
@@ -271,7 +291,8 @@
         "values": [
           "in_app",
           "email",
-          "push"
+          "push",
+          "webhook"
         ],
         "entityType": "enums"
       }
@@ -298,6 +319,22 @@
         "schema": "public",
         "table": "notification_deliveries",
         "name": "target_device_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "notification_deliveries",
+        "name": "target_personal_webhook_id",
         "type": "uuid",
         "typeSchema": null,
         "notNull": false,
@@ -360,8 +397,8 @@
       "op": "create",
       "row": {
         "schema": "public",
-        "table": "system_notices",
-        "name": "bodies",
+        "table": "schedules",
+        "name": "pause_reason_json",
         "type": "jsonb",
         "typeSchema": null,
         "notNull": false,
@@ -376,8 +413,8 @@
       "op": "create",
       "row": {
         "schema": "public",
-        "table": "schedules",
-        "name": "pause_reason_json",
+        "table": "system_notices",
+        "name": "bodies",
         "type": "jsonb",
         "typeSchema": null,
         "notNull": false,
@@ -431,7 +468,7 @@
         "schema": "public",
         "table": "notification_deliveries",
         "name": "notification_deliveries_typed_target_consistent",
-        "value": "(\"target_email\" is null and \"target_device_id\" is null) or (\"target_email\" is not null and \"target_device_id\" is null and \"channel\" = 'email') or (\"target_email\" is null and \"target_device_id\" is not null and \"channel\" = 'push')",
+        "value": "(\"target_email\" is null and \"target_device_id\" is null and \"target_personal_webhook_id\" is null) or (\"target_email\" is not null and \"target_device_id\" is null and \"target_personal_webhook_id\" is null and \"channel\" = 'email') or (\"target_email\" is null and \"target_device_id\" is not null and \"target_personal_webhook_id\" is null and \"channel\" = 'push') or (\"target_email\" is null and \"target_device_id\" is null and \"target_personal_webhook_id\" is not null and \"channel\" = 'webhook')",
         "entityType": "checks"
       }
     },

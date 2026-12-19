@@ -6,6 +6,11 @@ const quality = /^(?:0(?:\.\d{0,3})?|1(?:\.0{0,3})?)$/;
 const qParameter = /^\s*q\s*=\s*(\S+)\s*$/;
 const charset = /^\s*charset\s*=\s*(?:"utf-8"|utf-8)\s*$/;
 
+const parseWeight = (q: string | undefined): number => {
+  if (q === undefined) return 1;
+  return quality.test(q) ? Number(q) : 0;
+};
+
 const readRange = (range: string) => {
   const [type, ...parameters] = Str.split(";")(Str.toLowerCase(range));
   const qIndex = Option.getOrElse(
@@ -16,7 +21,7 @@ const readRange = (range: string) => {
   const mediaParameters = qIndex < 0 ? parameters : parameters.slice(0, qIndex);
   return {
     type: Str.trim(type),
-    weight: q === undefined ? 1 : quality.test(q) ? Number(q) : 0,
+    weight: parseWeight(q),
     matchesCharset: Arr.every(mediaParameters, (parameter) => charset.test(parameter)),
     specificity: mediaParameters.length,
   };

@@ -37,17 +37,58 @@ describe("MCP Streamable HTTP transport, OAuth metadata, and authentication", ()
     );
   });
 
-  test("GET /mcp and DELETE /mcp answer 405 with Allow: POST", async () => {
+  test("GET /mcp and DELETE /mcp require Bearer auth, Accept/MCP-Session-Id headers, and valid sessions", async () => {
     const h = makeMcpHarness();
     cleanup = h.dispose;
 
-    await Promise.all(
-      Arr.map(["GET", "DELETE"], async (method) => {
-        const res = await h.fetch("/mcp", { method });
-        expect(res.status).toBe(405);
-        expect(res.headers.get("allow")).toBe("POST");
-      }),
-    );
+    const owner = h.addUser("Stream Owner");
+    const ws = await h.createWorkspace(owner);
+    const grant = h.addReadWriteGrant(owner, ws.workspaceId);
+
+    // Unauthenticated GET/DELETE -> 401
+    for (const method of ["GET", "DELETE"]) {
+      const res = await h.fetch("/mcp", { method });
+      expect(res.status).toBe(401);
+    }
+
+    // Unsupported HTTP methods -> 405 with Allow: GET, POST, DELETE
+    for (const method of ["PUT", "PATCH"]) {
+      const res = await h.fetch("/mcp", { method });
+      expect(res.status).toBe(405);
+      expect(res.headers.get("allow")).toBe("GET, POST, DELETE");
+      expect(res.headers.get("cache-control")).toBe("no-store");
+    }
+
+    // Authenticated GET without Accept: text/event-stream -> 406
+    const badAccept = await h.fetch("/mcp", {
+      method: "GET",
+      headers: { authorization: `Bearer ${grant.token}`, accept: "application/json" },
+    });
+    expect(badAccept.status).toBe(406);
+
+    // Authenticated GET without MCP-Session-Id -> 400
+    const missingSessionGet = await h.fetch("/mcp", {
+      method: "GET",
+      headers: { authorization: `Bearer ${grant.token}`, accept: "text/event-stream" },
+    });
+    expect(missingSessionGet.status).toBe(400);
+
+    // Authenticated DELETE without MCP-Session-Id -> 400
+    const missingSessionDelete = await h.fetch("/mcp", {
+      method: "DELETE",
+      headers: { authorization: `Bearer ${grant.token}` },
+    });
+    expect(missingSessionDelete.status).toBe(400);
+
+    // Authenticated DELETE with unknown MCP-Session-Id -> 404
+    const unknownSessionDelete = await h.fetch("/mcp", {
+      method: "DELETE",
+      headers: {
+        authorization: `Bearer ${grant.token}`,
+        "mcp-session-id": "nonexistent-session-id",
+      },
+    });
+    expect(unknownSessionDelete.status).toBe(404);
   });
 
   test("401 WWW-Authenticate distinguishes missing token vs invalid/expired/cookie/kvb_ key", async () => {
@@ -138,11 +179,12 @@ describe("MCP Streamable HTTP transport, OAuth metadata, and authentication", ()
     );
     expect(init.res.status).toBe(200);
     expect(init.res.headers.get("mcp-protocol-version")).toBe(MCP_PROTOCOL_VERSION);
+    expect(init.res.headers.get("mcp-session-id")).toBeTruthy();
     expect(init.json["result"]).toMatchObject({
       protocolVersion: MCP_PROTOCOL_VERSION,
       capabilities: {
         tools: { listChanged: false },
-        resources: { subscribe: false, listChanged: false },
+        resources: { subscribe: true, listChanged: false },
       },
       serverInfo: { name: "kvitbit", version: "0.0.0-test" },
     });

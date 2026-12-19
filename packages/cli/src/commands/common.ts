@@ -58,10 +58,10 @@ export const idempotencyHeaders = (raw: Option.Option<string>) =>
 
 /** Session, client and Workspace id for a Workspace command. */
 export const inWorkspace = Effect.fn("cli.inWorkspace")(function* () {
-  const { print, settings } = yield* session();
+  const { json, print, settings } = yield* session();
   const workspaceId = yield* resolveWorkspace(settings);
   const client = yield* connect(settings);
-  return { print, client, workspaceId };
+  return { json, print, client, workspaceId };
 });
 
 const PageQuery = Schema.Struct(PageQueryFields);

@@ -1,7 +1,7 @@
 /**
  * A synthetic LocalStore workload for the Android storage benchmark (#730). Everything is a pure
  * function of the config and a JSON `Progress`, so a restarted process can verify what an earlier
- * one wrote. It drives `LocalPersistenceShape` directly; no engine, clock, randomness or Promise.
+ * one wrote. It drives `LocalPersistenceService` directly; no engine, clock, randomness or Promise.
  */
 
 import { WORKSPACE_LOOKUPS } from "@kvitbit/domain/contract";
@@ -16,7 +16,7 @@ import {
   emptyPlan,
   type Intent,
   Intent as IntentSchema,
-  type LocalPersistenceShape,
+  type LocalPersistenceService,
   LookupSnapshot,
   type ScopeStorage,
   type StorageScope,
@@ -119,7 +119,7 @@ export const make = Effect.fn("Workload.make")(function* (input: WorkloadConfig)
     lists: model.lists,
     expectedOutbox: (p: Progress) => expectedOutbox(config, p),
     /** Drops the scope, then writes checkpoint `c0`, records, lists, lookups and pending edits. */
-    seed: (persistence: LocalPersistenceShape) => seed(model, persistence),
+    seed: (persistence: LocalPersistenceService) => seed(model, persistence),
     pointRead: (storage: ScopeStorage, i: number) => pointRead(model, storage, i),
     listRead: (storage: ScopeStorage, i: number) => listRead(model, storage, i),
     lookupRead,
@@ -333,7 +333,7 @@ const expectedOutbox = (config: Required<WorkloadConfig>, p: Progress) =>
 
 const seed = Effect.fn("Workload.seed")(function* (
   { config, indices, lists }: Model,
-  persistence: LocalPersistenceShape,
+  persistence: LocalPersistenceService,
 ) {
   yield* persistence.drop(config.scope);
   const storage = yield* persistence.open(config.scope);

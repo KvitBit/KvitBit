@@ -54,8 +54,7 @@ export const taxProfile = {
 
   "settings.taxProfile.year.title": "Річні дані",
   "settings.taxProfile.year.label": "Податковий рік",
-  "settings.taxProfile.year.intro":
-    "Дані за один податковий рік. Кількість місяців — це місяці, коли умова виконувалася.",
+  "settings.taxProfile.year.intro": "Кількість місяців — це місяці, коли умова виконувалася.",
   "settings.taxProfile.year.activityMonths": "Місяці підприємницької діяльності",
   "settings.taxProfile.year.spouseMonths": "Місяці знижки на дружину/чоловіка",
   "settings.taxProfile.year.spouseZtppMonths": "З них місяці, коли дружина/чоловік мали ZTP/P",

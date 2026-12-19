@@ -29,7 +29,7 @@ const compactMethodClass =
 const renderLargeMethod = (item: AuthMethodItem, index: number, total: number): Markup => {
   const spanFull = total % 2 === 1 && index === total - 1;
   return (
-    <div key={item.id} class={cn("min-w-0", spanFull && "@[640px]:col-span-2")}>
+    <div key={item.id} class={cn("min-w-0", spanFull && "@panel:col-span-2")}>
       <Button
         label={item.label}
         icon={item.icon}
@@ -84,7 +84,7 @@ export const AuthMethods = ({
           <div
             key="large"
             data-slot="auth-methods-large"
-            class="grid grid-cols-1 gap-2 @[640px]:grid-cols-2"
+            class="grid grid-cols-1 gap-2 @panel:grid-cols-2"
           >
             {Arr.map(large, (item, index) => renderLargeMethod(item, index, large.length))}
           </div>

@@ -3,7 +3,7 @@ import { Html, HtmlServer } from "@effect/ui/html";
 import { AccountPreferences } from "@kvitbit/api-contract";
 import { createSend, renderActions } from "@kvitbit/effect-ui-jsx/runtime";
 import { Api } from "@kvitbit/ui-port";
-import type { Intent, IntentKind, LocalStoreShape } from "@kvitbit/ui-port/local";
+import type { Intent, IntentKind, LocalStoreService } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -34,7 +34,7 @@ const commandNamed = <M>(commands: ReadonlyArray<PageCommand<M>> | undefined, na
 /** Runs one command against a store double (no fetch): the Queued and outbox paths. */
 const runWithStore = <M>(
   commands: ReadonlyArray<PageCommand<M>>,
-  store: Partial<LocalStoreShape>,
+  store: Partial<LocalStoreService>,
 ) => {
   const [command] = commands;
   if (command?._tag !== "Effect") throw new Error("Expected one Effect command");
@@ -111,7 +111,7 @@ interface Recorded {
 }
 
 /** A store whose writes queue (offline), recording what the page asked for. */
-const queuingStore = (recorded: Array<Recorded>): Partial<LocalStoreShape> => ({
+const queuingStore = (recorded: Array<Recorded>): Partial<LocalStoreService> => ({
   write: (kind, input) => {
     recorded.push({ kind, input });
     return Effect.succeed({ _tag: "Queued", intent: queuedIntent(kind) });
@@ -121,7 +121,7 @@ const queuingStore = (recorded: Array<Recorded>): Partial<LocalStoreShape> => ({
 /** A queuing store whose outbox holds the intents it queued until `drain`. */
 const outboxStore = (recorded: Array<Recorded>, initial: ReadonlyArray<Intent> = []) => {
   const intents = [...initial];
-  const store: Partial<LocalStoreShape> = {
+  const store: Partial<LocalStoreService> = {
     write: (kind, input) => {
       recorded.push({ kind, input });
       const intent = queuedIntent(kind, `intent-${recorded.length}`);

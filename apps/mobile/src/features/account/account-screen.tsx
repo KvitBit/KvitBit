@@ -1,10 +1,12 @@
 import type { ThemeContrast, ThemeMode, ThemeStyle, WorkspaceSlug } from "@kvitbit/domain/contract";
+import { formatInstantDate } from "@kvitbit/ui-port/format";
 import { enumText } from "@kvitbit/ui-port/i18n";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
 import { router } from "expo-router";
-import { KeyRound, LogOut } from "lucide-react-native";
+import KeyRound from "lucide-react-native/icons/key-round";
+import LogOut from "lucide-react-native/icons/log-out";
 import { type ComponentRef, useEffect, useRef } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
@@ -367,7 +369,7 @@ function PasskeyRow({
   readonly form: ReturnType<typeof useAccountForms>["passkeys"];
   readonly busy: boolean;
 }) {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   const {
     renamingId,
     renameText,
@@ -393,7 +395,13 @@ function PasskeyRow({
         </View>
       ) : (
         <>
-          <ListRow leading={KeyRound} title={pk.name} subtitle={Str.slice(0, 10)(pk.createdAt)} />
+          <ListRow
+            leading={KeyRound}
+            title={pk.name}
+            subtitle={
+              pk.createdAt === "" ? "—" : formatInstantDate({ locale, instant: pk.createdAt })
+            }
+          />
           <View className="flex-row justify-end gap-2">
             <Button
               kind="text"

@@ -951,6 +951,7 @@ describe("Self-hosting and CI deploy artifacts", () => {
       "KVITBIT_ENABLE_ALTCHA_HMAC_KEY_SECRET",
       "KVITBIT_ENABLE_TURBO_CACHE",
       "KVITBIT_BOT_PROTECTION_MODE",
+      "KVITBIT_WEBHOOK_MODE",
     ]) {
       expect(workflow).toContain(`vars.${varName}`);
     }
@@ -979,6 +980,7 @@ describe("Self-hosting and CI deploy artifacts", () => {
         "{ env.KVITBIT_ENABLE_ALTCHA_HMAC_KEY_SECRET }",
       ),
       KVITBIT_BOT_PROTECTION_MODE: literalInterpolation("{ env.KVITBIT_BOT_PROTECTION_MODE }"),
+      KVITBIT_WEBHOOK_MODE: literalInterpolation("{ env.KVITBIT_WEBHOOK_MODE }"),
       KVITBIT_BOOTSTRAP_ALTCHA_SECRET: literalInterpolation("{ env.BOOTSTRAP_ALTCHA_SECRET }"),
       KVITBIT_FEEDBACK_GITHUB_REPO: `${shellReference("{ vars.KVITBIT_FEEDBACK_GITHUB_REPO ")}}`,
       KVITBIT_FEEDBACK_OWNER_EMAILS: `${shellReference("{ vars.KVITBIT_FEEDBACK_OWNER_EMAILS ")}}`,
@@ -994,6 +996,18 @@ describe("Self-hosting and CI deploy artifacts", () => {
     );
     expect(workflow).toContain(`kvitbit-${shellReference("KVITBIT_STAGE")}-feedback-github-token`);
     expect(workflow).toContain(`kvitbit-${literalInterpolation("KVITBIT_STAGE")}-altcha-hmac-key`);
+    expect(workflow).toContain(
+      `kvitbit-${shellReference("KVITBIT_STAGE")}-webhook-secret-encryption-key`,
+    );
+    const releaseStep = Option.getOrUndefined(
+      Arr.findFirst(
+        parsed.jobs.deploy.steps,
+        (step) => step.name === "Execute production release operation",
+      ),
+    );
+    expect(releaseStep?.env?.["KVITBIT_WEBHOOK_MODE"]).toBe(
+      literalInterpolation("{ env.KVITBIT_WEBHOOK_MODE }"),
+    );
 
     const preflightPos = Option.getOrElse(
       Str.indexOf("gcloud artifacts repositories describe kvitbit")(workflow),
@@ -1660,6 +1674,9 @@ printf '%s\\n' "$KVITBIT_ENABLE_FEEDBACK_GITHUB_TOKEN_SECRET" "$KVITBIT_IMAGE_DI
         { KVITBIT_ENABLE_RESEND_SECRET: "true", KVITBIT_ENABLE_ALTCHA_HMAC_KEY_SECRET: "false" },
         { KVITBIT_ENABLE_RESEND_SECRET: "true", KVITBIT_BOT_PROTECTION_MODE: "none" },
         { KVITBIT_ENABLE_RESEND_SECRET: "true", KVITBIT_BOT_PROTECTION_MODE: "disabled" },
+        { KVITBIT_ENABLE_RESEND_SECRET: "true", KVITBIT_WEBHOOK_MODE: "capture" },
+        { KVITBIT_ENABLE_RESEND_SECRET: "true", KVITBIT_WEBHOOK_MODE: "console" },
+        { KVITBIT_ENABLE_RESEND_SECRET: "true", KVITBIT_WEBHOOK_MODE: "smtp" },
         {
           KVITBIT_ENABLE_RESEND_SECRET: "true",
           KVITBIT_REPO_VARS_JSON: encodeJson({ KVITBIT_DISABLE_BOT_PROTECTION: "true" }),
@@ -1688,6 +1705,95 @@ printf '%s\\n' "$KVITBIT_ENABLE_FEEDBACK_GITHUB_TOKEN_SECRET" "$KVITBIT_IMAGE_DI
         });
         expect(rejected.exitCode).not.toBe(0);
       }
+
+      for (const okWebhookMode of ["disabled", "http"] as const) {
+        const accepted = await runCommand({
+          command: ["bash", "-c", validateStep?.run ?? ""],
+          cwd: repoRoot,
+          env: {
+            PATH: systemPath,
+            ...baseVars,
+            KVITBIT_ENABLE_RESEND_SECRET: "true",
+            KVITBIT_WEBHOOK_MODE: okWebhookMode,
+          },
+        });
+        expect(accepted.exitCode).toBe(0);
+      }
+    } finally {
+      await Effect.runPromise(fs.remove(sandbox, { recursive: true, force: true }));
+    }
+  });
+
+  test("deploy.yml Secret Manager preflight enforces webhook secret key only when KVITBIT_WEBHOOK_MODE=http", async () => {
+    const workflow = parseDeployWorkflow(
+      await Effect.runPromise(fs.readFileString(join(repoRoot, ".github/workflows/deploy.yml"))),
+    );
+    const preflightStep = Option.getOrUndefined(
+      Arr.findFirst(
+        workflow.jobs.deploy.steps,
+        (step) => step.name === "Preflight Artifact Registry and Secret Manager versions",
+      ),
+    );
+    expect(preflightStep?.run).toBeDefined();
+
+    const sandbox = await Effect.runPromise(
+      fs.makeTempDirectory({ prefix: "kvitbit-webhook-preflight-" }),
+    );
+    try {
+      await Effect.runPromise(
+        fs.writeFileString(
+          join(sandbox, "gcloud"),
+          `#!/bin/sh
+set -eu
+case "$1 $2 $3" in
+  'artifacts repositories describe') exit 0 ;;
+  'secrets versions describe')
+    if [ "$8" = 'kvitbit-prod-webhook-secret-encryption-key' ]; then
+      [ -n "$WEBHOOK_KEY_VERSION_STATE" ] || exit 1
+      printf '%s\\n' "$WEBHOOK_KEY_VERSION_STATE"
+    else
+      printf 'ENABLED\\n'
+    fi ;;
+  *) exit 1 ;;
+esac
+`,
+          { mode: 0o755 },
+        ),
+      );
+
+      const runPreflight = (env: Record<string, string>) =>
+        runCommand({
+          command: ["bash", "-c", preflightStep?.run ?? ""],
+          cwd: repoRoot,
+          env: {
+            PATH: `${sandbox}:${systemPath}`,
+            GCP_PROJECT_ID: "kvitbit-prod",
+            GCP_REGION: "europe-west3",
+            KVITBIT_STAGE: "prod",
+            WEBHOOK_KEY_VERSION_STATE: "",
+            ...env,
+          },
+        });
+
+      expect((await runPreflight({ KVITBIT_WEBHOOK_MODE: "disabled" })).exitCode).toBe(0);
+
+      for (const badState of ["", "DISABLED", "DESTROYED"] as const) {
+        const failed = await runPreflight({
+          KVITBIT_WEBHOOK_MODE: "http",
+          WEBHOOK_KEY_VERSION_STATE: badState,
+        });
+        expect(failed.exitCode).toBe(1);
+        expect(failed.stdout).toContain("kvitbit-prod-webhook-secret-encryption-key");
+      }
+
+      expect(
+        (
+          await runPreflight({
+            KVITBIT_WEBHOOK_MODE: "http",
+            WEBHOOK_KEY_VERSION_STATE: "ENABLED",
+          })
+        ).exitCode,
+      ).toBe(0);
     } finally {
       await Effect.runPromise(fs.remove(sandbox, { recursive: true, force: true }));
     }

@@ -146,6 +146,11 @@ export const effectiveContrast: {
     systemHighContrast && CONTRAST_RANK[preferred] < CONTRAST_RANK.medium ? "medium" : preferred,
 );
 
+const draftThemeOf = (draft: ThemeDraft | undefined): ResolvedTheme | undefined => {
+  if (draft === undefined) return undefined;
+  return draft._tag === "Branding" ? draft.theme : Option.getOrUndefined(draft.theme);
+};
+
 /** Which source wins: draft > dynamic colour (when on and available) > account > workspace > default. */
 export const pickThemeSource = (
   state: ThemeState,
@@ -153,12 +158,7 @@ export const pickThemeSource = (
   | { readonly origin: "dynamic"; readonly dynamic: DynamicRoles }
   | { readonly origin: Exclude<ThemeOrigin, "dynamic">; readonly theme: ResolvedTheme } => {
   const draft = Option.getOrUndefined(state.draft);
-  const draftTheme =
-    draft === undefined
-      ? undefined
-      : draft._tag === "Branding"
-        ? draft.theme
-        : Option.getOrUndefined(draft.theme);
+  const draftTheme = draftThemeOf(draft);
   if (draftTheme !== undefined) return { origin: "draft", theme: draftTheme };
   const dynamic = Option.getOrUndefined(state.system.dynamic);
   if (state.preference.dynamicColor && dynamic !== undefined) return { origin: "dynamic", dynamic };

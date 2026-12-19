@@ -1,6 +1,7 @@
 import type { AccessMode, ApiKeyCreate, ApiKeyCreated, ApiKeyView } from "@kvitbit/api-contract";
 import { IsoDate } from "@kvitbit/domain/contract";
 import { inWorkspace } from "@kvitbit/ui-port/api";
+import { formatInstantDate } from "@kvitbit/ui-port/format";
 import type { OnlineClient } from "@kvitbit/ui-port/local";
 import {
   type AreaLevel,
@@ -14,7 +15,10 @@ import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Str from "effect/String";
-import { Copy, KeyRound, Plus, Trash2 } from "lucide-react-native";
+import Copy from "lucide-react-native/icons/copy";
+import KeyRound from "lucide-react-native/icons/key-round";
+import Plus from "lucide-react-native/icons/plus";
+import Trash2 from "lucide-react-native/icons/trash";
 import { useMemo, useState } from "react";
 import { View } from "react-native";
 import { type I18n, useI18n } from "../../i18n/i18n-provider";
@@ -24,6 +28,7 @@ import {
   Banner,
   Button,
   Card,
+  DateField,
   EmptyState,
   ListSkeleton,
   RemoteView,
@@ -65,10 +70,6 @@ export function ApiKeysSection() {
   return (
     <View className="gap-4">
       {errorState.banner !== null && <Banner text={errorState.banner} tone="error" />}
-
-      <Text variant="bodyMedium" color="onSurfaceVariant">
-        {t("settings.apiKeys.intro")}
-      </Text>
 
       {creation.secret !== null && (
         <ApiKeySecretCard
@@ -325,13 +326,14 @@ function ApiKeyCreateForm({
           error={fieldErrorText(errorState, ["name"], i18n)}
           onChangeText={setName}
         />
-        <TextField
+        <DateField
           label={t("settings.apiKeys.expiry")}
           supporting={t("settings.apiKeys.noExpiry")}
-          placeholder="YYYY-MM-DD"
           value={expiresOn}
+          clearable
           error={fieldErrorText(errorState, ["expiresOn"], i18n)}
-          onChangeText={setExpiresOn}
+          onChange={setExpiresOn}
+          testID="api-key-expiry"
         />
         <SegmentedChoice<AccessMode>
           label={t("settings.apiKeys.access")}
@@ -499,6 +501,7 @@ function ApiKeyCard({
   readonly t: I18n["t"];
   readonly onRevoke: (key: ApiKeyView) => void;
 }) {
+  const { locale } = useI18n();
   return (
     <Card>
       <View className="flex-row items-center gap-2">
@@ -511,12 +514,14 @@ function ApiKeyCard({
         <Badge label={t(`enum.accessMode.${apiKey.access}`)} tone="info" />
       </View>
       <Text variant="meta" color="onSurfaceVariant">
-        {t("common.field.created")}: {Str.slice(0, 10)(apiKey.createdAt)} ·{" "}
+        {t("common.field.created")}: {formatInstantDate({ locale, instant: apiKey.createdAt })} ·{" "}
         {t("common.field.lastUsed")}:{" "}
-        {apiKey.lastUsedAt === null ? t("common.time.never") : Str.slice(0, 10)(apiKey.lastUsedAt)}
+        {apiKey.lastUsedAt === null
+          ? t("common.time.never")
+          : formatInstantDate({ locale, instant: apiKey.lastUsedAt })}
         {apiKey.expiresAt === null
           ? ""
-          : ` · ${t("common.field.expires")}: ${Str.slice(0, 10)(apiKey.expiresAt)}`}
+          : ` · ${t("common.field.expires")}: ${formatInstantDate({ locale, instant: apiKey.expiresAt })}`}
       </Text>
       <View className="flex-row flex-wrap items-center gap-2">
         <Button

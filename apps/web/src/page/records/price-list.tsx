@@ -95,7 +95,6 @@ export type Route = typeof Route.Type;
 
 const tLocal = copy({
   cs: {
-    subtitle: "Uložené položky slouží jako výchozí hodnoty při vytváření dokladů.",
     newItem: "Nová položka ceníku",
     editItem: "Upravit položku",
     vatDefault: "Výchozí (dle režimu prostoru)",
@@ -110,7 +109,6 @@ const tLocal = copy({
     staleNotice: "Položka byla mezitím upravena. Načtěte aktuální stav.",
   },
   en: {
-    subtitle: "Saved items supply default values when drafting documents.",
     newItem: "New price list item",
     editItem: "Edit item",
     vatDefault: "Default (by workspace tax regime)",
@@ -125,7 +123,6 @@ const tLocal = copy({
     staleNotice: "This item changed elsewhere. Reload to get the latest version.",
   },
   pl: {
-    subtitle: "Zapisane pozycje podpowiadają wartości domyślne przy tworzeniu dokumentów.",
     newItem: "Nowa pozycja cennika",
     editItem: "Edytuj pozycję",
     vatDefault: "Domyślna (według statusu VAT przestrzeni)",
@@ -141,7 +138,6 @@ const tLocal = copy({
       "Ta pozycja została zmieniona w innym miejscu. Wczytaj ją ponownie, aby zobaczyć najnowszą wersję.",
   },
   sk: {
-    subtitle: "Uložené položky slúžia ako predvolené hodnoty pri vytváraní dokladov.",
     newItem: "Nová položka cenníka",
     editItem: "Upraviť položku",
     vatDefault: "Predvolené (podľa daňového režimu priestoru)",
@@ -156,7 +152,6 @@ const tLocal = copy({
     staleNotice: "Položka bola medzitým upravená. Načítajte aktuálny stav.",
   },
   uk: {
-    subtitle: "Збережені позиції підставляють типові значення під час створення документів.",
     newItem: "Нова позиція прайс-листа",
     editItem: "Редагувати позицію",
     vatDefault: "Типово (за податковим режимом робочого простору)",
@@ -172,7 +167,6 @@ const tLocal = copy({
       "Цю позицію змінено в іншому місці. Перезавантажте, щоб отримати актуальну версію.",
   },
   vi: {
-    subtitle: "Các mục đã lưu cung cấp giá trị mặc định khi soạn chứng từ.",
     newItem: "Mục bảng giá mới",
     editItem: "Sửa mục",
     vatDefault: "Mặc định (theo chế độ thuế của không gian làm việc)",
@@ -1133,13 +1127,7 @@ const viewPriceListItems = (
           ),
         }
       : undefined;
-    return (
-      <EmptyState
-        title={tr.t("priceList.empty.title")}
-        body={tLocal(ctx.locale, "subtitle")}
-        {...action}
-      />
-    );
+    return <EmptyState title={tr.t("priceList.empty.title")} {...action} />;
   }
   return viewPriceListTable(ctx, send, tr, writable, items);
 };
@@ -1243,7 +1231,7 @@ const priceListEditorGrid = (
       placeholder={tr.t("common.unit.hour")}
       onInput={(value) => send(Message.ChangedField({ field: "unit", value }))}
     />
-    <div class="@[540px]:col-span-2">
+    <div class="@form:col-span-2">
       <SelectField
         id={"pli-vat"}
         class="min-w-[min(100%,18rem)]"
@@ -1374,7 +1362,6 @@ export const view: {
     <Page>
       <PageHeader
         title={tr.t("priceList.title")}
-        subtitle={tLocal(ctx.locale, "subtitle")}
         actions={
           writable
             ? [
@@ -1411,7 +1398,7 @@ export const view: {
         class={
           model.editor === null
             ? "grid grid-cols-1 gap-4"
-            : "grid grid-cols-1 items-start gap-4 @[760px]:grid-cols-[minmax(0,1.4fr)_minmax(300px,0.9fr)]"
+            : "grid grid-cols-1 items-start gap-4 @split:grid-cols-[minmax(0,1.4fr)_minmax(300px,0.9fr)]"
         }
       >
         {listBody}

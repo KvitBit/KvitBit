@@ -7,7 +7,7 @@
 
 import {
   LocalCoordination,
-  type LocalCoordinationShape,
+  type LocalCoordinationService,
   type LockOutcome,
   type StoreNotice,
 } from "@kvitbit/ui-port/local";
@@ -221,7 +221,7 @@ const make = Effect.fn("LocalCoordination.browser")(function* (
   const channel = yield* readBrowser(() => environment.channel);
   const connectivity = yield* readBrowser(() => environment.connectivity);
   const notices = yield* noticeBoard(channel);
-  const coordination: LocalCoordinationShape = {
+  const coordination: LocalCoordinationService = {
     ...locking(locks),
     ...notices,
     online: Effect.map(
@@ -236,7 +236,7 @@ const make = Effect.fn("LocalCoordination.browser")(function* (
 
 const locking = (
   locks: LockRequester | undefined,
-): Pick<LocalCoordinationShape, "locksAvailable" | "withLock"> =>
+): Pick<LocalCoordinationService, "locksAvailable" | "withLock"> =>
   locks === undefined
     ? { locksAvailable: false, withLock: () => Effect.succeed({ _tag: "Unsupported" }) }
     : { locksAvailable: true, withLock: withLockOn(locks) };
@@ -248,14 +248,14 @@ const noticeBoard = Effect.fn("LocalCoordination.notices")(function* (
   const opened =
     open === undefined ? Option.none<NoticeChannel>() : yield* Effect.option(openChannel(open));
   if (Option.isNone(opened)) {
-    const silent: Pick<LocalCoordinationShape, "notify" | "notices"> = {
+    const silent: Pick<LocalCoordinationService, "notify" | "notices"> = {
       notify: () => Effect.void,
       notices: Stream.empty,
     };
     return silent;
   }
   const channel = opened.value;
-  const board: Pick<LocalCoordinationShape, "notify" | "notices"> = {
+  const board: Pick<LocalCoordinationService, "notify" | "notices"> = {
     notify: (notice) =>
       Effect.ignore(Effect.try({ try: () => channel.postMessage(notice), catch: () => "closed" })),
     notices: noticesFrom(channel),

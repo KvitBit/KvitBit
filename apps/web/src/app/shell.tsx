@@ -217,7 +217,7 @@ const Breadcrumbs = ({ ctx }: { readonly ctx: PageContext }): Markup => {
             <li
               class={cn(
                 "flex min-w-0 items-center gap-1.5",
-                early ? "hidden @[640px]:flex" : undefined,
+                early ? "hidden @panel:flex" : undefined,
               )}
             >
               {index > 0 && (
@@ -308,7 +308,10 @@ const Switcher = ({ model, ctx, send }: ChromeProps): Markup => {
         use={(builder) =>
           builder
             .class(
-              "max-h-[var(--available-height,360px)] min-w-[var(--anchor-width,224px)] overflow-auto rounded-control border border-outline-variant bg-surface-container-lowest p-1 text-on-surface shadow-[0_8px_24px_-12px_color-mix(in_srgb,var(--md-sys-color-shadow)_40%,transparent)]",
+              cn(
+                "max-h-[var(--available-height,360px)] min-w-[var(--anchor-width,224px)] overflow-auto rounded-control border border-outline-variant bg-surface-container-lowest p-1 text-on-surface shadow-[0_8px_24px_-12px_color-mix(in_srgb,var(--md-sys-color-shadow)_40%,transparent)]",
+                ui.popupMotion,
+              ),
             )
             .attr("side", "bottom")
             .attr("align", "start")
@@ -353,7 +356,7 @@ const ToastRegion = ({
     use={(builder) =>
       builder
         .class(
-          "fixed right-[max(1rem,var(--kb-inset-right))] bottom-[max(1rem,var(--kb-inset-bottom))] z-[60] flex max-w-[min(420px,calc(100vw-max(1rem,var(--kb-inset-left))-max(1rem,var(--kb-inset-right))))] flex-col gap-2 [&_[data-slot=toast]]:flex [&_[data-slot=toast]]:items-center [&_[data-slot=toast]]:justify-between [&_[data-slot=toast]]:gap-3 [&_[data-slot=toast]]:rounded-control [&_[data-slot=toast]]:bg-inverse-surface [&_[data-slot=toast]]:px-3.5 [&_[data-slot=toast]]:py-2.5 [&_[data-slot=toast]]:text-sm [&_[data-slot=toast]]:text-inverse-on-surface [&_[data-slot=toast]]:shadow-[0_8px_24px_-12px_color-mix(in_srgb,var(--md-sys-color-shadow)_40%,transparent)] [&_[data-slot=toast][data-type=error]]:bg-error [&_[data-slot=toast][data-type=error]]:text-on-error [&_[data-slot=toast-close]]:cursor-pointer [&_[data-slot=toast-close]]:rounded-control [&_[data-slot=toast-close]]:border-0 [&_[data-slot=toast-close]]:bg-transparent [&_[data-slot=toast-close]]:px-1.5 [&_[data-slot=toast-close]]:py-0.5 [&_[data-slot=toast-close]]:text-xs [&_[data-slot=toast-close]]:text-inherit [&_[data-slot=toast-close]]:opacity-85 hover:[&_[data-slot=toast-close]]:opacity-100 data-[above-nav=true]:max-[901px]:bottom-[calc(4.75rem+var(--kb-inset-bottom))]",
+          "fixed right-[max(1rem,var(--kb-inset-right))] bottom-[max(1rem,var(--kb-inset-bottom))] z-[60] flex max-w-[min(420px,calc(100vw-max(1rem,var(--kb-inset-left))-max(1rem,var(--kb-inset-right))))] flex-col gap-2 [&_[data-slot=toast]]:flex [&_[data-slot=toast]]:items-center [&_[data-slot=toast]]:justify-between [&_[data-slot=toast]]:gap-3 [&_[data-slot=toast]]:rounded-control [&_[data-slot=toast]]:bg-inverse-surface [&_[data-slot=toast]]:px-3.5 [&_[data-slot=toast]]:py-2.5 [&_[data-slot=toast]]:text-sm [&_[data-slot=toast]]:text-inverse-on-surface [&_[data-slot=toast]]:shadow-[0_8px_24px_-12px_color-mix(in_srgb,var(--md-sys-color-shadow)_40%,transparent)] [&_[data-slot=toast]]:transition-[opacity,translate] [&_[data-slot=toast]]:duration-[var(--kb-motion-duration-toast-enter)] [&_[data-slot=toast]]:ease-[var(--kb-motion-ease-standard-decelerate)] [&_[data-slot=toast][data-ending-style]]:duration-[var(--kb-motion-duration-exit)] [&_[data-slot=toast][data-ending-style]]:ease-[var(--kb-motion-ease-standard-accelerate)] [&_[data-slot=toast][data-starting-style]]:opacity-0 [&_[data-slot=toast][data-ending-style]]:opacity-0 motion-safe:[&_[data-slot=toast][data-starting-style]]:translate-y-2 motion-safe:[&_[data-slot=toast][data-ending-style]]:translate-y-2 motion-reduce:[&_[data-slot=toast]]:duration-[var(--kb-motion-duration-micro)] motion-reduce:[&_[data-slot=toast][data-ending-style]]:duration-[var(--kb-motion-duration-exit-quick)] [&_[data-slot=toast][data-type=error]]:bg-error [&_[data-slot=toast][data-type=error]]:text-on-error [&_[data-slot=toast-close]]:cursor-pointer [&_[data-slot=toast-close]]:rounded-control [&_[data-slot=toast-close]]:border-0 [&_[data-slot=toast-close]]:bg-transparent [&_[data-slot=toast-close]]:px-1.5 [&_[data-slot=toast-close]]:py-0.5 [&_[data-slot=toast-close]]:text-xs [&_[data-slot=toast-close]]:text-inherit [&_[data-slot=toast-close]]:opacity-85 hover:[&_[data-slot=toast-close]]:opacity-100 data-[above-nav=true]:max-nav:bottom-[calc(4.75rem+var(--kb-inset-bottom))]",
         )
         .attr("data-above-nav", String(aboveNav))
         .attr("side", "bottom")
@@ -379,7 +382,7 @@ const SessionFailureBanner = ({
   readonly failure: Failure;
   readonly send: Send<Message>;
 }): Markup => (
-  <div class="mx-auto flex w-full max-w-7xl flex-col gap-3 px-4 pt-4 pb-2 @[768px]:px-7 @[768px]:pt-6">
+  <div class="mx-auto flex w-full max-w-7xl flex-col gap-3 px-4 pt-4 pb-2 @3xl:px-7 @3xl:pt-6">
     <Banner
       tone={failure.tag === "RateLimited" ? "warning" : "error"}
       text={textOf(tr(ctx), failure.text)}
@@ -460,20 +463,20 @@ const PublicChrome = ({
       : "/";
   return composePublicFrame({
     header: (
-      <header class="@container sticky top-0 z-20 flex items-center justify-between gap-2 border-b border-outline-variant bg-[color-mix(in_srgb,var(--md-sys-color-surface)_92%,transparent)] [--kb-gutter:0.75rem] px-safe pt-[calc(0.75rem+var(--kb-inset-top))] pb-3 backdrop-blur-sm @[480px]:gap-3 @[480px]:[--kb-gutter:1rem] @[768px]:[--kb-gutter:1.75rem] @[768px]:pt-[calc(0.875rem+var(--kb-inset-top))] @[768px]:pb-3.5">
+      <header class="@container sticky top-0 z-20 flex items-center justify-between gap-2 border-b border-outline-variant bg-[color-mix(in_srgb,var(--md-sys-color-surface)_92%,transparent)] [--kb-gutter:0.75rem] px-safe pt-[calc(0.75rem+var(--kb-inset-top))] pb-3 backdrop-blur-sm @compact:gap-3 @compact:[--kb-gutter:1rem] @3xl:[--kb-gutter:1.75rem] @3xl:pt-[calc(0.875rem+var(--kb-inset-top))] @3xl:pb-3.5">
         <a
           class="inline-flex min-h-11 min-w-11 shrink-0 items-center md:min-h-9 md:min-w-9"
           href={home}
           aria-label="Kvitbit"
         >
-          <span class="inline-flex @[500px]:hidden" data-slot="brand-mark">
+          <span class="inline-flex @brand:hidden" data-slot="brand-mark">
             <Mark size={22} />
           </span>
-          <span class="hidden @[500px]:inline-flex" data-slot="brand-lockup">
+          <span class="hidden @brand:inline-flex" data-slot="brand-lockup">
             <Lockup layout="horizontal" height={22} />
           </span>
         </a>
-        <div class="flex min-w-0 flex-wrap items-center justify-end gap-1.5 @[480px]:gap-2">
+        <div class="flex min-w-0 flex-wrap items-center justify-end gap-1.5 @compact:gap-2">
           {[
             ...publicTrigger(model, ctx, send),
             <CompactPrefs
@@ -488,14 +491,14 @@ const PublicChrome = ({
                     <a
                       class={cn(
                         buttonVariants({ variant: "ghost", size: "small" }),
-                        "px-2 @[580px]:px-2.5",
+                        "px-2 @xl:px-2.5",
                       )}
                       data-variant="ghost"
                       href={href({ _tag: "Account", tab: "profile" })}
                       aria-label={text(ctx.locale, "account")}
                     >
                       <Icon name="user" />
-                      <span class="hidden @[580px]:inline">{text(ctx.locale, "account")}</span>
+                      <span class="hidden @xl:inline">{text(ctx.locale, "account")}</span>
                     </a>
                   </UiButton>,
                   <Button
@@ -532,7 +535,7 @@ const PublicChrome = ({
     footer: (
       <footer
         class={
-          "flex flex-wrap justify-between gap-4 border-t border-outline-variant [--kb-gutter:1rem] px-safe pt-3 pb-[calc(0.75rem+var(--kb-inset-bottom))] text-xs text-on-surface-variant @[768px]:[--kb-gutter:1.75rem] @[768px]:pt-5 @[768px]:pb-[calc(1.25rem+var(--kb-inset-bottom))] [&_a]:text-inherit"
+          "flex flex-wrap justify-between gap-4 border-t border-outline-variant [--kb-gutter:1rem] px-safe pt-3 pb-[calc(0.75rem+var(--kb-inset-bottom))] text-xs text-on-surface-variant @3xl:[--kb-gutter:1.75rem] @3xl:pt-5 @3xl:pb-[calc(1.25rem+var(--kb-inset-bottom))] [&_a]:text-inherit"
         }
       >
         <span class={ui.row}>
@@ -578,7 +581,7 @@ const WorkspaceChrome = ({
   composeWorkspaceFrame({
     sidebar: (
       <aside
-        class="sticky top-0 hidden h-dvh flex-col gap-1 overflow-y-auto border-r border-outline-variant bg-surface-container-low pt-[calc(0.875rem+var(--kb-inset-top))] pr-3 pb-[calc(0.875rem+var(--kb-inset-bottom))] pl-[calc(0.75rem+var(--kb-inset-left))] min-[901px]:flex"
+        class="sticky top-0 hidden h-dvh flex-col gap-1 overflow-y-auto border-r border-outline-variant bg-surface-container-low pt-[calc(0.875rem+var(--kb-inset-top))] pr-3 pb-[calc(0.875rem+var(--kb-inset-bottom))] pl-[calc(0.75rem+var(--kb-inset-left))] nav:flex"
         data-slot="sidebar"
       >
         <div class="px-2 pt-1 pb-3">
@@ -609,9 +612,9 @@ const WorkspaceChrome = ({
       </aside>
     ),
     header: (
-      <header class="sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-outline-variant bg-[color-mix(in_srgb,var(--md-sys-color-surface)_92%,transparent)] [--kb-gutter:1rem] px-safe pt-[calc(0.625rem+var(--kb-inset-top))] pb-2.5 backdrop-blur-sm @[768px]:[--kb-gutter:1.75rem]">
+      <header class="sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-outline-variant bg-[color-mix(in_srgb,var(--md-sys-color-surface)_92%,transparent)] [--kb-gutter:1rem] px-safe pt-[calc(0.625rem+var(--kb-inset-top))] pb-2.5 backdrop-blur-sm @3xl:[--kb-gutter:1.75rem]">
         <span class="flex min-w-0 items-center gap-2.5">
-          <span class="inline-flex flex-none min-[901px]:hidden">
+          <span class="inline-flex flex-none nav:hidden">
             <Mark size={22} />
           </span>
           <Breadcrumbs ctx={ctx} />
@@ -630,7 +633,7 @@ const WorkspaceChrome = ({
     main,
     bottomNav: (
       <nav
-        class="sticky bottom-0 z-25 grid grid-cols-4 border-t border-outline-variant bg-surface-container pt-1.5 pr-[calc(0.25rem+var(--kb-inset-right))] pb-[calc(6px+var(--kb-inset-bottom))] pl-[calc(0.25rem+var(--kb-inset-left))] min-[901px]:hidden"
+        class="sticky bottom-0 z-25 grid grid-cols-4 border-t border-outline-variant bg-surface-container pt-1.5 pr-[calc(0.25rem+var(--kb-inset-right))] pb-[calc(6px+var(--kb-inset-bottom))] pl-[calc(0.25rem+var(--kb-inset-left))] nav:hidden"
         data-slot="bottom-nav"
         aria-label={text(ctx.locale, "mainNav")}
       >

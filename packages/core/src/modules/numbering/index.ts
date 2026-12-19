@@ -13,7 +13,7 @@ export {
   NumberingSeriesTable,
   SeriesRow,
 } from "./repo";
-export type { Allocation, ConfigureSeriesInput, NumberingSeriesShape } from "./service";
+export type { Allocation, ConfigureSeriesInput, NumberingSeriesService } from "./service";
 export {
   DEFAULT_SERIES_NAMES,
   DEFAULT_SERIES_PATTERNS,

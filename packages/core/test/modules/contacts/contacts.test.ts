@@ -31,6 +31,7 @@ import {
 } from "../../../src/modules/contacts";
 import type { ContactSaveFields } from "../../../src/modules/contacts/model";
 import type { FakeSeries } from "../../../src/modules/contacts/series";
+import { AlertsTestLayer } from "../../../src/modules/notifications";
 import { RegistryLookup } from "../../../src/modules/workspaces/registry";
 import type { WorkspaceBillingDefaults } from "../../../src/shared/overrides";
 import { resolveDocumentDefaults, resolveReminders } from "../../../src/shared/overrides";
@@ -486,6 +487,7 @@ describe("Contacts authorization and tenancy", () => {
       Layer.provide(racing),
       Layer.provide(RegistryLookup.layer),
       Layer.provide(FakeContactSeries.layer),
+      Layer.provide(AlertsTestLayer),
     );
     const exit = await runTest(
       owner,
@@ -519,6 +521,7 @@ describe("Contacts authorization and tenancy", () => {
       Layer.provide(failing),
       Layer.provide(RegistryLookup.layer),
       Layer.provide(FakeContactSeries.layer),
+      Layer.provide(AlertsTestLayer),
     );
     const exit = await runTest(
       owner,

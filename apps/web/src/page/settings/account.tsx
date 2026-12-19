@@ -101,6 +101,7 @@ import {
 import { cn, ui } from "../../ui/styles";
 import { sCopy } from "./copy";
 import { PasskeyItem, SessionItem } from "./models";
+import { NotificationMatrix } from "./notification-matrix-view";
 import {
   patchFor,
   revertSettings,
@@ -108,8 +109,18 @@ import {
   withDigest,
   withToggle,
 } from "./notification-prefs";
+import {
+  initialPersonalWebhooks,
+  liftPersonalWebhooks,
+  loadPersonalWebhooks,
+  PersonalWebhooksMessage,
+  PersonalWebhooksState,
+  updatePersonalWebhooks,
+} from "./personal-webhooks";
+import { PersonalWebhooksSection } from "./personal-webhooks-view";
 import { blockedNotice, saveUnlessPending } from "./save-guard";
 
+export { PersonalWebhooksMessage } from "./personal-webhooks";
 export const Route = RouteCases.Account;
 export type Route = typeof Route.Type;
 export type AccountTab = Route["tab"];
@@ -227,6 +238,7 @@ export const Model = Schema.Struct({
   /** A quiet-hours time that is not HH:MM; it is not saved. */
   quietHoursInvalid: Schema.Boolean,
   push: PushState,
+  personalWebhooks: PersonalWebhooksState,
   profile: ProfileForm,
   appearance: AppearanceState,
   security: SecurityState,
@@ -300,6 +312,8 @@ export const Message = UiSchema.TaggedEnum({
   EnrolledPushDevice: { device: PushDeviceView },
   BlockedPushEnroll: { issue: PushEnrollIssue },
   FailedPushEnroll: { failure: Failure },
+  // Personal Webhooks (ADR-0016)
+  PersonalWebhooks: { message: PersonalWebhooksMessage },
   // Profile
   ChangedName: { value: Schema.String },
   ChangedLocale: { locale: Locale },
@@ -506,14 +520,12 @@ const cmdRemovePushDevice = (id: PushDeviceId) =>
 const toThemeSource = (choice: ThemeChoice): ThemeSource =>
   choice._tag === "Preset" ? { _tag: "Preset", id: choice.id } : { _tag: "Seed", seed: choice.hex };
 
-const fromThemeSource = (source: ThemeSource | null, fallback: ThemeChoice): ThemeChoice =>
-  source === null
-    ? fallback
-    : source._tag === "Preset"
-      ? { _tag: "Preset", id: source.id }
-      : source._tag === "Seed"
-        ? { _tag: "Seed", hex: source.seed }
-        : fallback;
+const fromThemeSource = (source: ThemeSource | null, fallback: ThemeChoice): ThemeChoice => {
+  if (source === null) return fallback;
+  if (source._tag === "Preset") return { _tag: "Preset", id: source.id };
+  if (source._tag === "Seed") return { _tag: "Seed", hex: source.seed };
+  return fallback;
+};
 
 const prefsFromAccount = (data: AccountPreferences, current: Prefs): Prefs => ({
   ...current,
@@ -937,6 +949,7 @@ const initialAccountModel = (route: Route, ctx: PageContext): Model => {
       enrolling: false,
       enrollIssue: null,
     },
+    personalWebhooks: initialPersonalWebhooks,
     danger: {
       confirmText: "",
       deleting: false,
@@ -951,12 +964,22 @@ const loadNotificationPrefs = (model: Model): PageReturn<Model, Message> => {
   const notifications = Remote.load(model.notifications);
   const status = Remote.load(model.push.status);
   const devices = Remote.load(model.push.devices);
+  const personal = loadPersonalWebhooks(model.personalWebhooks);
   return {
-    model: { ...model, notifications, push: { ...model.push, status, devices } },
+    model: {
+      ...model,
+      notifications,
+      push: { ...model.push, status, devices },
+      personalWebhooks: personal.state,
+    },
     commands: [
       cmdLoadNotificationPrefs(Remote.seqOf(notifications)),
       cmdLoadPushStatus(Remote.seqOf(status)),
       cmdLoadPushDevices(Remote.seqOf(devices)),
+      ...liftPersonalWebhooks({
+        commands: [personal.command],
+        wrap: (message) => Message.PersonalWebhooks({ message }),
+      }),
     ],
   };
 };
@@ -2252,6 +2275,7 @@ export const update: {
     ...notificationHandlers(model),
     ...notificationSettingsHandlers(model),
     ...pushHandlers(model),
+    PersonalWebhooks: ({ message: sub }) => handlePersonalWebhooksMessage(model, sub, ctx),
     ...profileHandlers(model, ctx, t),
     ...appearanceHandlers(model, ctx),
     ...passkeyHandlers(model, ctx, t),
@@ -2261,6 +2285,23 @@ export const update: {
     ...accountDeletionHandlers(model, ctx),
   } satisfies UpdateHandlers);
 });
+
+const handlePersonalWebhooksMessage = (
+  model: Model,
+  sub: PersonalWebhooksMessage,
+  ctx: PageContext,
+): PageReturn<Model, Message> => {
+  const next = updatePersonalWebhooks({ state: model.personalWebhooks, message: sub, ctx });
+  const commands = liftPersonalWebhooks({
+    commands: next.commands,
+    wrap: (inner) => Message.PersonalWebhooks({ message: inner }),
+  });
+  const updatedModel: Model = { ...model, personalWebhooks: next.model };
+  if (commands.length === 0 && next.outMessage === undefined) return { model: updatedModel };
+  if (commands.length === 0) return { model: updatedModel, outMessage: next.outMessage };
+  if (next.outMessage === undefined) return { model: updatedModel, commands };
+  return { model: updatedModel, commands, outMessage: next.outMessage };
+};
 
 // --- Title --------------------------------------------------------------------------------------
 
@@ -2515,7 +2556,7 @@ const viewAppearance = (model: Model, ctx: PageContext, send: Send<Message>): Ma
   return (
     <div
       class={
-        "grid grid-cols-1 items-start gap-5 @[760px]:grid-cols-[minmax(0,1fr)_minmax(300px,420px)]"
+        "grid grid-cols-1 items-start gap-5 @split:grid-cols-[minmax(0,1fr)_minmax(300px,420px)]"
       }
     >
       <Card>
@@ -2598,7 +2639,13 @@ const viewPasskeyTable = (
       },
       {
         header: t.t("common.field.created"),
-        cell: (row) => <span class={ui.mono}>{Str.slice(0, 10)(row.createdAt)}</span>,
+        cell: (row) => (
+          <span class={ui.num}>
+            {row.createdAt === ""
+              ? "—"
+              : Format.formatInstantDate({ locale: t.locale, instant: row.createdAt })}
+          </span>
+        ),
       },
       {
         header: "",
@@ -2668,36 +2715,48 @@ const viewSecurityPasskeys = (
         }
       />
     )}
-    {model.security.passkeys._tag === "Loading"
-      ? [
-          <SkeletonTable
-            headers={[
-              t.t("common.field.name"),
-              t.t("common.field.created"),
-              { label: "", align: "end" },
-            ]}
-            rows={2}
-          />,
-        ]
-      : model.security.passkeys._tag === "Failed"
-        ? [
-            <Banner
-              tone={"error"}
-              text={textOf(t, model.security.passkeys.failure.text)}
-              action={
-                <Button
-                  label={t.t("common.action.retry")}
-                  small={true}
-                  onClick={send(Message.ClickedRetry())}
-                />
-              }
-            />,
-          ]
-        : passkeys !== undefined && passkeys.length === 0
-          ? [<EmptyState title={t.t("account.security.noPasskeys")} />]
-          : [viewPasskeyTable(model, send, t, passkeys)]}
+    {viewPasskeySectionBody(model, send, t, passkeys)}
   </Card>
 );
+
+const viewPasskeySectionBody = (
+  model: Model,
+  send: Send<Message>,
+  t: ReturnType<typeof translator>,
+  passkeys: ReadonlyArray<PasskeyItem> | undefined,
+): ReadonlyArray<Markup> => {
+  if (model.security.passkeys._tag === "Loading") {
+    return [
+      <SkeletonTable
+        headers={[
+          t.t("common.field.name"),
+          t.t("common.field.created"),
+          { label: "", align: "end" },
+        ]}
+        rows={2}
+      />,
+    ];
+  }
+  if (model.security.passkeys._tag === "Failed") {
+    return [
+      <Banner
+        tone={"error"}
+        text={textOf(t, model.security.passkeys.failure.text)}
+        action={
+          <Button
+            label={t.t("common.action.retry")}
+            small={true}
+            onClick={send(Message.ClickedRetry())}
+          />
+        }
+      />,
+    ];
+  }
+  if (passkeys !== undefined && passkeys.length === 0) {
+    return [<EmptyState title={t.t("account.security.noPasskeys")} />];
+  }
+  return [viewPasskeyTable(model, send, t, passkeys)];
+};
 
 const viewSecurityPassword = (
   ctx: PageContext,
@@ -2879,9 +2938,9 @@ const viewSessionTable = (
       {
         header: t.t("common.field.updated"),
         cell: (s) => (
-          <span class={ui.mono}>
+          <span class={ui.num}>
             {t.t("account.security.lastActive", {
-              date: Str.slice(0, 10)(s.updatedAt),
+              date: Format.formatInstantDate({ locale: t.locale, instant: s.updatedAt }),
             })}
           </span>
         ),
@@ -2913,36 +2972,40 @@ const viewSessionRows = (
   send: Send<Message>,
   t: ReturnType<typeof translator>,
   rows: ReadonlyArray<SessionItem> | undefined,
-): ReadonlyArray<Markup> =>
-  model.sessions.list._tag === "Loading"
-    ? [
-        <SkeletonTable
-          headers={[
-            t.t("common.field.name"),
-            "IP",
-            t.t("common.field.updated"),
-            { label: "", align: "end" },
-          ]}
-          rows={3}
-        />,
-      ]
-    : model.sessions.list._tag === "Failed"
-      ? [
-          <Banner
-            tone={"error"}
-            text={textOf(t, model.sessions.list.failure.text)}
-            action={
-              <Button
-                label={t.t("common.action.retry")}
-                small={true}
-                onClick={send(Message.ClickedRetry())}
-              />
-            }
-          />,
-        ]
-      : rows !== undefined && rows.length === 0
-        ? [<EmptyState title={sCopy(ctx.locale, "account.sessions.empty")} />]
-        : [viewSessionTable(model, send, t, rows)];
+): ReadonlyArray<Markup> => {
+  if (model.sessions.list._tag === "Loading") {
+    return [
+      <SkeletonTable
+        headers={[
+          t.t("common.field.name"),
+          "IP",
+          t.t("common.field.updated"),
+          { label: "", align: "end" },
+        ]}
+        rows={3}
+      />,
+    ];
+  }
+  if (model.sessions.list._tag === "Failed") {
+    return [
+      <Banner
+        tone={"error"}
+        text={textOf(t, model.sessions.list.failure.text)}
+        action={
+          <Button
+            label={t.t("common.action.retry")}
+            small={true}
+            onClick={send(Message.ClickedRetry())}
+          />
+        }
+      />,
+    ];
+  }
+  if (rows !== undefined && rows.length === 0) {
+    return [<EmptyState title={sCopy(ctx.locale, "account.sessions.empty")} />];
+  }
+  return [viewSessionTable(model, send, t, rows)];
+};
 
 const viewSessions = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
   const t = translator(ctx.locale);
@@ -2965,7 +3028,6 @@ const viewSessions = (model: Model, ctx: PageContext, send: Send<Message>): Mark
           />,
         ]}
       />
-      <p class={ui.muted}>{sCopy(ctx.locale, "account.sessions.subtitle")}</p>
       {viewSessionRows(model, ctx, send, t, rows)}
     </Card>
   );
@@ -3025,7 +3087,7 @@ const viewNotificationCell = (
   send: Send<Message>,
   t: ReturnType<typeof translator>,
 ): Markup => (
-  <div class={ui.stack}>
+  <div class="flex flex-col items-start gap-0.5">
     <Checkbox
       id={`kb-notif-${row.topic}-${cell.channel}`}
       label={textOf(t, cell.label)}
@@ -3036,7 +3098,7 @@ const viewNotificationCell = (
       }
     />
     {cell.locked && (
-      <span class={cn(ui.small, ui.muted)}>{t.t("account.notifications.mandatory")}</span>
+      <span class={cn(ui.small, ui.muted, "pl-6.5")}>{t.t("account.notifications.mandatory")}</span>
     )}
   </div>
 );
@@ -3046,27 +3108,19 @@ const viewNotificationRows = (
   channels: ReadonlyArray<NotificationChannel>,
   send: Send<Message>,
   t: ReturnType<typeof translator>,
-): Markup => (
-  <Table<ViewModels.PreferenceRow>
-    caption={t.t("account.notifications.title")}
-    rows={rows}
-    rowKey={(r) => r.topic}
-    columns={[
-      {
-        header: t.t("account.notifications.title"),
-        cell: (r) => <span>{textOf(t, r.label)}</span>,
-      },
-      ...Arr.map(channels, (channel, index) => ({
-        header: textOf(t, ViewModels.channelLabel(channel)),
-        cell: (r: ViewModels.PreferenceRow) =>
-          Option.match(Arr.get(r.cells, index), {
-            onNone: () => "",
-            onSome: (cell) => viewNotificationCell(r, cell, send, t),
-          }),
-      })),
-    ]}
-  />
-);
+): Markup =>
+  NotificationMatrix<ViewModels.PreferenceRow>({
+    label: t.t("account.notifications.title"),
+    topicHeader: t.t("account.notifications.title"),
+    channels,
+    rows,
+    renderCell: (row, index) =>
+      Option.match(Arr.get(row.cells, index), {
+        onNone: () => "",
+        onSome: (cell) => viewNotificationCell(row, cell, send, t),
+      }),
+    t,
+  });
 
 /** Push is configured on the server (VAPID key served); hides the push column otherwise. */
 const pushEnabled = (model: Model): boolean => Remote.dataOf(model.push.status)?.enabled === true;
@@ -3081,35 +3135,39 @@ const viewPushDevice = (
   const busy = model.push.busyId === row.id;
   const notice = model.push.notice;
   return (
-    <li class={cn(ui.stack, "py-3")} data-device={row.id}>
-      <span class="font-semibold">{row.label}</span>
-      <span class={cn(ui.small, ui.muted)}>
-        {`${textOf(t, row.platform)} · ${t.t("account.pushDevices.lastSeen", {
-          date: Format.formatDateTime({ locale: ctx.locale, instant: row.lastSeenAt }),
-        })}`}
-      </span>
+    <li class="@container flex flex-col gap-2 py-3 first:pt-1 last:pb-1" data-device={row.id}>
+      <div class="flex flex-col gap-2 @lg:flex-row @lg:items-center @lg:justify-between @lg:gap-4">
+        <div class="flex min-w-0 flex-col gap-0.5">
+          <span class="font-semibold">{row.label}</span>
+          <span class={cn(ui.small, ui.muted)}>
+            {`${textOf(t, row.platform)} · ${t.t("account.pushDevices.lastSeen", {
+              date: Format.formatDateTime({ locale: ctx.locale, instant: row.lastSeenAt }),
+            })}`}
+          </span>
+        </div>
+        <div class={cn(ui.row, "shrink-0")}>
+          <Button
+            label={t.t("account.pushDevices.test")}
+            small={true}
+            busy={busy}
+            disabled={model.push.busyId !== null || model.push.enrolling}
+            onClick={send(Message.ClickedTestPush({ id: row.id }))}
+          />
+          <Button
+            label={t.t("account.pushDevices.remove")}
+            small={true}
+            variant="danger"
+            disabled={model.push.busyId !== null || model.push.enrolling}
+            onClick={send(Message.ClickedRemovePushDevice({ id: row.id }))}
+          />
+        </div>
+      </div>
       {notice?.id === row.id && (
         <Banner
           tone={notice.sent ? "info" : "error"}
           text={textOf(t, ViewModels.pushTestText(notice.sent))}
         />
       )}
-      <CardActions>
-        <Button
-          label={t.t("account.pushDevices.test")}
-          small={true}
-          busy={busy}
-          disabled={model.push.busyId !== null || model.push.enrolling}
-          onClick={send(Message.ClickedTestPush({ id: row.id }))}
-        />
-        <Button
-          label={t.t("account.pushDevices.remove")}
-          small={true}
-          variant="danger"
-          disabled={model.push.busyId !== null || model.push.enrolling}
-          onClick={send(Message.ClickedRemovePushDevice({ id: row.id }))}
-        />
-      </CardActions>
     </li>
   );
 };
@@ -3140,45 +3198,59 @@ const viewPushEnroll = (
   ];
 };
 
-const viewPushDevices = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
-  const t = translator(ctx.locale);
+const viewPushDevicesBody = (
+  model: Model,
+  ctx: PageContext,
+  send: Send<Message>,
+  t: ReturnType<typeof translator>,
+): Markup => {
   const devices = model.push.devices;
   const rows = ViewModels.pushDeviceRows(Remote.dataOf(devices)?.devices ?? []);
-  const body =
-    devices._tag === "Failed" ? (
-      <Banner tone="error" text={textOf(t, devices.failure.text)} />
-    ) : devices._tag === "Idle" || devices._tag === "Loading" ? (
-      <SkeletonTable headers={[t.t("account.pushDevices.title")]} rows={2} />
-    ) : rows.length === 0 ? (
-      <EmptyState title={t.t("account.pushDevices.empty")} />
-    ) : (
-      <ul class={ui.stack}>{Arr.map(rows, (row) => viewPushDevice(model, row, ctx, send))}</ul>
-    );
+  if (devices._tag === "Failed")
+    return <Banner tone="error" text={textOf(t, devices.failure.text)} />;
+  if (devices._tag === "Idle" || devices._tag === "Loading") {
+    return <SkeletonTable headers={[t.t("account.pushDevices.title")]} rows={2} />;
+  }
+  if (rows.length === 0) return <EmptyState title={t.t("account.pushDevices.empty")} />;
+  return (
+    <ul class="m-0 flex list-none flex-col divide-y divide-outline-variant p-0">
+      {Arr.map(rows, (row) => viewPushDevice(model, row, ctx, send))}
+    </ul>
+  );
+};
+
+const viewPushDevices = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
+  const t = translator(ctx.locale);
   return (
     <Card>
       <CardTitle title={t.t("account.pushDevices.title")} />
-      <p class={ui.muted}>{t.t("account.pushDevices.intro")}</p>
-      {body}
+      {viewPushDevicesBody(model, ctx, send, t)}
       {viewPushEnroll(model, ctx, send)}
     </Card>
   );
 };
 
-const viewDigest = (
-  prefs: typeof NotificationPreferences.Type,
-  send: Send<Message>,
-  t: ReturnType<typeof translator>,
-): Markup => {
-  const modes = Arr.map(ViewModels.DIGEST_MODES, (mode) => ({
-    value: mode,
-    label: textOf(t, ViewModels.digestModeLabel(mode)),
-  }));
-  return (
-    <Card>
-      <CardTitle title={t.t("account.notifications.digest.title")} />
-      <p class={ui.muted}>{t.t("account.notifications.digest.intro")}</p>
-      <div data-slot="form-grid" class={ui.formGridAuto}>
-        {Arr.map(ViewModels.digestRows(prefs), (row) => (
+const viewDigestGroup = ({
+  heading,
+  topics,
+  rows,
+  modes,
+  send,
+  t,
+}: {
+  readonly heading: string;
+  readonly topics: ReadonlyArray<AlertTopic>;
+  readonly rows: ReadonlyArray<ViewModels.DigestRow>;
+  readonly modes: ReadonlyArray<{ readonly value: string; readonly label: string }>;
+  readonly send: Send<Message>;
+  readonly t: ReturnType<typeof translator>;
+}): Markup => (
+  <div class="flex flex-col gap-2">
+    <h3 class="text-sm font-semibold">{heading}</h3>
+    <div data-slot="form-grid" class={ui.formGridAuto}>
+      {Arr.map(
+        Arr.filter(rows, (row) => topics.includes(row.topic)),
+        (row) => (
           <SelectField
             id={`kb-digest-${row.topic}`}
             label={textOf(t, row.label)}
@@ -3190,7 +3262,42 @@ const viewDigest = (
                 : undefined
             }
           />
-        ))}
+        ),
+      )}
+    </div>
+  </div>
+);
+
+const viewDigest = (
+  prefs: typeof NotificationPreferences.Type,
+  send: Send<Message>,
+  t: ReturnType<typeof translator>,
+): Markup => {
+  const modes = Arr.map(ViewModels.DIGEST_MODES, (mode) => ({
+    value: mode,
+    label: textOf(t, ViewModels.digestModeLabel(mode)),
+  }));
+  const rows = ViewModels.digestRows(prefs);
+  return (
+    <Card>
+      <CardTitle title={t.t("account.notifications.digest.title")} />
+      <div class="flex flex-col gap-6">
+        {viewDigestGroup({
+          heading: t.t("account.notifications.group.operational"),
+          topics: ViewModels.OPERATIONAL_ALERT_TOPICS,
+          rows,
+          modes,
+          send,
+          t,
+        })}
+        {viewDigestGroup({
+          heading: t.t("account.notifications.group.business"),
+          topics: ViewModels.BUSINESS_ALERT_TOPICS,
+          rows,
+          modes,
+          send,
+          t,
+        })}
       </div>
     </Card>
   );
@@ -3252,12 +3359,14 @@ const viewTiming = (
   );
 };
 
-const viewNotifications = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
-  const t = translator(ctx.locale);
-  const prefs = model.notifications;
-  const channels = ViewModels.notificationChannels(pushEnabled(model));
-  const body =
-    prefs._tag === "Failed" ? (
+const viewNotificationsBody = (
+  prefs: Model["notifications"],
+  channels: ReturnType<typeof ViewModels.notificationChannels>,
+  send: Send<Message>,
+  t: ReturnType<typeof translator>,
+): Markup => {
+  if (prefs._tag === "Failed") {
+    return (
       <Banner
         tone={"error"}
         text={textOf(t, prefs.failure.text)}
@@ -3269,21 +3378,28 @@ const viewNotifications = (model: Model, ctx: PageContext, send: Send<Message>):
           />
         }
       />
-    ) : prefs._tag === "Loaded" || prefs._tag === "Refreshing" ? (
-      viewNotificationRows(
-        ViewModels.preferenceRowsFor({ prefs: prefs.data, channels }),
-        channels,
-        send,
-        t,
-      )
-    ) : (
-      <SkeletonTable headers={[t.t("account.notifications.title"), "", ""]} rows={5} />
     );
+  }
+  if (prefs._tag === "Loaded" || prefs._tag === "Refreshing") {
+    return viewNotificationRows(
+      ViewModels.preferenceRowsFor({ prefs: prefs.data, channels }),
+      channels,
+      send,
+      t,
+    );
+  }
+  return <SkeletonTable headers={[t.t("account.notifications.title"), "", "", ""]} rows={5} />;
+};
+
+const viewNotifications = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
+  const t = translator(ctx.locale);
+  const prefs = model.notifications;
+  const channels = ViewModels.notificationChannels({ push: pushEnabled(model), webhook: true });
+  const body = viewNotificationsBody(prefs, channels, send, t);
   return (
     <div class={ui.stack}>
       <Card>
         <CardTitle title={t.t("account.notifications.title")} />
-        <p class={ui.muted}>{t.t("account.notifications.intro")}</p>
         {body}
       </Card>
       {(prefs._tag === "Loaded" || prefs._tag === "Refreshing") && [
@@ -3291,6 +3407,11 @@ const viewNotifications = (model: Model, ctx: PageContext, send: Send<Message>):
         viewDigest(prefs.data, send, t),
       ]}
       {pushEnabled(model) && viewPushDevices(model, ctx, send)}
+      <PersonalWebhooksSection
+        state={model.personalWebhooks}
+        ctx={ctx}
+        act={(message) => send(Message.PersonalWebhooks({ message }))}
+      />
     </div>
   );
 };

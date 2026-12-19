@@ -232,7 +232,10 @@ const inputChanges = Effect.fn("Templates.inputChanges")(function* (
     before === null ? {} : yield* encodeInput(before).pipe(Effect.flatMap(decodeInputFields));
   const b = yield* encodeInput(after).pipe(Effect.flatMap(decodeInputFields));
   const keys = [...new Set([...EffectRecord.keys(a), ...EffectRecord.keys(b)])].sort(
-    (left, right) => (left < right ? -1 : left > right ? 1 : 0),
+    (left, right) => {
+      if (left < right) return -1;
+      return left > right ? 1 : 0;
+    },
   );
   const changes = yield* Effect.forEach(
     keys,
@@ -806,13 +809,13 @@ const setSchedule = Effect.fnUntraced(function* (
   settings: ScheduleSettings,
 ) {
   const day = yield* today;
+  const cadenceOf = () => {
+    if (settings.cadenceUnit === "weeks") return { weeks: settings.cadenceInterval };
+    if (settings.cadenceUnit === "months") return { months: settings.cadenceInterval };
+    return { years: settings.cadenceInterval };
+  };
   const rule = {
-    every:
-      settings.cadenceUnit === "weeks"
-        ? { weeks: settings.cadenceInterval }
-        : settings.cadenceUnit === "months"
-          ? { months: settings.cadenceInterval }
-          : { years: settings.cadenceInterval },
+    every: cadenceOf(),
     startOn: settings.startOn,
     endOn: settings.endOn ?? undefined,
   };

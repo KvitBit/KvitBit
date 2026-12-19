@@ -6,11 +6,13 @@ import {
   isSkippedImportItem,
 } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
-import { ArrowRight, Share2 } from "lucide-react-native";
-import { ActivityIndicator, View } from "react-native";
+import ArrowRight from "lucide-react-native/icons/arrow-right";
+import Share2 from "lucide-react-native/icons/share-2";
+import { useState } from "react";
+import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
-import { Badge, Banner, Button, Card, Text } from "../../ui";
+import { Badge, Banner, Button, Card, LoadingIndicator, Text } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { ImportPreview } from "./import-preview";
 import { ChooseImportProvider, ImportLossyDialog, ImportUpload } from "./import-upload";
@@ -22,7 +24,7 @@ function ImportProgress({ include }: { readonly include: ImportSelection }) {
   return (
     <Card>
       <View className="flex-row items-center gap-3" accessibilityLiveRegion="polite">
-        <ActivityIndicator />
+        <LoadingIndicator />
         <Text variant="titleMedium">{copy.importing}</Text>
       </View>
       <View className="flex-row gap-1">
@@ -109,18 +111,8 @@ function WizardStep({ wizard }: { readonly wizard: ReturnType<typeof useImportWi
     case "choose":
       return <ChooseImportProvider choose={wizard.choose} />;
     case "upload":
-      return <ImportUpload provider={step.provider} wizard={wizard} />;
     case "lossy":
-      return (
-        <>
-          <ImportUpload provider={step.provider} wizard={wizard} />
-          <ImportLossyDialog
-            provider={step.provider}
-            inspection={step.inspection}
-            wizard={wizard}
-          />
-        </>
-      );
+      return <ImportUpload provider={step.provider} wizard={wizard} />;
     case "preview":
       return (
         <ImportPreview provider={step.provider} inspection={step.inspection} wizard={wizard} />
@@ -132,12 +124,39 @@ function WizardStep({ wizard }: { readonly wizard: ReturnType<typeof useImportWi
   }
 }
 
+function LossyDialogHost({ wizard }: { readonly wizard: ReturnType<typeof useImportWizard> }) {
+  const { step } = wizard;
+  const activeLossy =
+    step.tag === "lossy" ? { provider: step.provider, inspection: step.inspection } : null;
+  const [rendered, setRendered] = useState(activeLossy);
+  if (
+    activeLossy !== null &&
+    (rendered === null ||
+      rendered.provider !== activeLossy.provider ||
+      rendered.inspection !== activeLossy.inspection)
+  ) {
+    setRendered(activeLossy);
+  }
+  const shown = activeLossy ?? rendered;
+  if (shown === null) return null;
+  return (
+    <ImportLossyDialog
+      visible={activeLossy !== null}
+      onDismissed={() => setRendered(null)}
+      provider={shown.provider}
+      inspection={shown.inspection}
+      wizard={wizard}
+    />
+  );
+}
+
 function Wizard() {
   const wizard = useImportWizard();
   return (
     <View className="gap-4">
       {wizard.error !== null && <Banner text={wizard.error} />}
       <WizardStep wizard={wizard} />
+      <LossyDialogHost wizard={wizard} />
     </View>
   );
 }

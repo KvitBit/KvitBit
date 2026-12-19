@@ -629,9 +629,10 @@ const remove = Effect.fn("CaptureQueue.remove")(function* (
   const receipt = Option.getOrUndefined(Arr.findFirst(job.files, (entry) => entry.key === fileKey));
   if (receipt === undefined) return;
   const files = Arr.filter(job.files, (entry) => entry.key !== fileKey);
-  const remaining = Arr.flatMap(jobs, (entry) =>
-    entry !== job ? [entry] : files.length === 0 ? [] : [{ ...job, files }],
-  );
+  const remaining = Arr.flatMap(jobs, (entry) => {
+    if (entry !== job) return [entry];
+    return files.length === 0 ? [] : [{ ...job, files }];
+  });
   yield* saveJobs(queue, access.scope, remaining, jobs);
   yield* releaseFiles(queue, [receipt.file.ref]);
 });

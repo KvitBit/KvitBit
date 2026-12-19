@@ -29,12 +29,15 @@ import {
   isValidEmailFrom,
   PROD_BOT_PROTECTION_MODES,
   PROD_EMAIL_MODES,
+  PROD_WEBHOOK_MODES,
   PUSH_MODES,
   type PushMode,
   parseCsvDomainList,
   parseOptionalBoolean,
   trimOptional,
   validateOriginUrl,
+  WEBHOOK_MODES,
+  type WebhookMode,
 } from "@kvitbit/config-contract";
 import * as Arr from "effect/Array";
 import * as EffectRecord from "effect/Record";
@@ -64,13 +67,19 @@ export {
   isValidEmailFrom,
   PROD_BOT_PROTECTION_MODES,
   PROD_EMAIL_MODES,
+  PROD_WEBHOOK_MODES as ALCHEMY_PROD_WEBHOOK_MODES,
   PUSH_MODES,
   type PushMode,
   parseCsvDomainList,
   parseOptionalBoolean,
   trimOptional,
   validateOriginUrl,
+  WEBHOOK_MODES,
+  type WebhookMode,
 };
+
+export const isWebhookMode = Schema.is(Schema.Literals(WEBHOOK_MODES));
+export const isAlchemyProdWebhookMode = Schema.is(Schema.Literals(PROD_WEBHOOK_MODES));
 
 const digitsOnlyPattern = /^\d+$/;
 const cloudflareAccountIdPattern = /^[a-f0-9]{32}$/i;
@@ -345,6 +354,14 @@ const validateProductionModes = (
     return failPreflight(
       "KVITBIT_PUSH_MODE",
       `Unsupported or non-production KVITBIT_PUSH_MODE='${pushMode}' in GCP production deploys (expected disabled or fcm).`,
+    );
+  }
+
+  const webhookMode = trimOptional(env["KVITBIT_WEBHOOK_MODE"]);
+  if (webhookMode !== undefined && !isAlchemyProdWebhookMode(webhookMode)) {
+    return failPreflight(
+      "KVITBIT_WEBHOOK_MODE",
+      `Unsupported or non-production KVITBIT_WEBHOOK_MODE='${webhookMode}' in GCP production deploys (expected disabled or http).`,
     );
   }
   return { ok: true, emailMode };

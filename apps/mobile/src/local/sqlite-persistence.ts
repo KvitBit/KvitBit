@@ -1,6 +1,6 @@
 import {
   EpochMillis,
-  type LocalPersistenceShape,
+  type LocalPersistenceService,
   type ScopeStorage,
   StorageAborted,
   type StorageError,
@@ -104,7 +104,7 @@ export const sqlitePersistence = Effect.fn("SQLite.persistence")(function* (
   run: Run = (work) => work,
 ) {
   const ensure = yield* run(initialize(sql));
-  const persistence: LocalPersistenceShape = {
+  const persistence: LocalPersistenceService = {
     open: (scope) =>
       run(ensure(scope)).pipe(Effect.flatMap(({ lifetime }) => storage(sql, lifetime, scope, run))),
     scopes: run(

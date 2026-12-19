@@ -7,14 +7,16 @@ import {
 } from "@kvitbit/domain/contract";
 import { idempotencyHeaders, ifMatchHeaders, inWorkspace } from "@kvitbit/ui-port/api";
 import { formatBankAccount } from "@kvitbit/ui-port/format";
-import type { LocalStoreShape, OnlineClient } from "@kvitbit/ui-port/local";
+import type { LocalStoreService, OnlineClient } from "@kvitbit/ui-port/local";
 import { roleCan } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Str from "effect/String";
-import { Mail, Plus, Trash2 } from "lucide-react-native";
+import Mail from "lucide-react-native/icons/mail";
+import Plus from "lucide-react-native/icons/plus";
+import Trash2 from "lucide-react-native/icons/trash";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { View } from "react-native";
 import { type I18n, useI18n } from "../../i18n/i18n-provider";
@@ -83,7 +85,7 @@ export function BankAccountsSection() {
   const canViewFeeds = roleCan(workspace.role, "workspace.settings");
   const remote = useScopedStoreRemote({
     call: useCallback(
-      (store: LocalStoreShape) =>
+      (store: LocalStoreService) =>
         store.lookup({ kind: "bankAccounts", workspaceId: workspace.id, policy: "networkFirst" }),
       [workspace.id],
     ),

@@ -1,6 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { NotificationView } from "@kvitbit/api-contract";
-import { WorkspaceId, WorkspaceSlug, type WorkspaceSummary } from "@kvitbit/domain/contract";
+import {
+  type AlertParams,
+  ContactId,
+  ExpenseId,
+  WorkspaceId,
+  WorkspaceSlug,
+  type WorkspaceSummary,
+} from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
@@ -112,6 +119,64 @@ describe("inbox", () => {
       section: "team",
     });
     expect(routeForItem({ item, workspaces: [] }).pipe(Option.isNone)).toBe(true);
+  });
+
+  test("routes Expense, Expenses, Contact and Contacts notification targets", () => {
+    const expenseId = ExpenseId.make("0193a0b0-0000-7000-8000-0000000000e1");
+    const contactId = ContactId.make("0193a0b0-0000-7000-8000-0000000000c1");
+    const makeView = (n: number, params: AlertParams) =>
+      decodeView({
+        id: `0193a0b0-0000-7000-8000-0000000000b${n}`,
+        workspaceId: WS,
+        topic: params.topic,
+        severity: "info",
+        params,
+        resource: null,
+        readAt: null,
+        createdAt: "2026-11-30T10:00:00Z",
+      });
+    const { items } = page([
+      makeView(1, {
+        topic: "expense.created",
+        version: 1,
+        expenseId,
+        description: "Hosting",
+        supplierName: null,
+        amount: "500",
+        currency: "CZK",
+      }),
+      makeView(2, {
+        topic: "expense.deleted",
+        version: 1,
+        expenseId,
+        description: "Hosting",
+        amount: "500",
+        currency: "CZK",
+      }),
+      makeView(3, {
+        topic: "contact.created",
+        version: 1,
+        contactId,
+        name: "Acme",
+        ico: null,
+      }),
+      makeView(4, {
+        topic: "contact.updated",
+        version: 1,
+        contactId: "not-a-uuid",
+        name: "Acme",
+        ico: null,
+      }),
+    ]);
+    const routes = Arr.map(items, (item) =>
+      routeForItem({ item, workspaces: [WORKSPACE] }).pipe(Option.getOrUndefined),
+    );
+    expect(routes).toEqual([
+      { _tag: "Expense", ws: WORKSPACE.slug, id: expenseId, mode: "view" },
+      { _tag: "Expenses", ws: WORKSPACE.slug, query: {} },
+      { _tag: "Contact", ws: WORKSPACE.slug, id: contactId, mode: "view" },
+      { _tag: "Contacts", ws: WORKSPACE.slug, query: {} },
+    ]);
   });
 });
 

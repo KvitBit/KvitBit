@@ -5,7 +5,10 @@ import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
 import * as Str from "effect/String";
-import { Camera, Paperclip, Plus, Receipt } from "lucide-react-native";
+import Camera from "lucide-react-native/icons/camera";
+import Paperclip from "lucide-react-native/icons/paperclip";
+import Plus from "lucide-react-native/icons/plus";
+import Receipt from "lucide-react-native/icons/receipt";
 import {
   type Dispatch,
   type SetStateAction,

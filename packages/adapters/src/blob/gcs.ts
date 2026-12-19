@@ -215,12 +215,15 @@ const cancelSession = (transport: Transport, session: string) =>
 const answerOf = (
   { drain, refused }: Transport,
   response: HttpClientResponse.HttpClientResponse,
-): Effect.Effect<ChunkAnswer, BlobUnavailable> =>
-  response.status === 308
-    ? Effect.as(drain(response), { _tag: "Persisted", bytes: persistedBytes(response) })
-    : response.status === 200 || response.status === 201
-      ? Effect.as(drain(response), { _tag: "Done" })
-      : refused("session", response);
+): Effect.Effect<ChunkAnswer, BlobUnavailable> => {
+  if (response.status === 308) {
+    return Effect.as(drain(response), { _tag: "Persisted", bytes: persistedBytes(response) });
+  }
+  if (response.status === 200 || response.status === 201) {
+    return Effect.as(drain(response), { _tag: "Done" });
+  }
+  return refused("session", response);
+};
 
 /** The next byte offset to send, or undefined when this chunk is complete. */
 const nextChunkOffset = (

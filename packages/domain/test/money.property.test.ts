@@ -244,7 +244,11 @@ describe("arithmetic laws over a bounded grid", () => {
         if (!MoneyMath.equals(diff, ok(MoneyMath.add(ma, MoneyMath.negate(mb))))) {
           wrong.push(`a-b != a+-b ${at3(a)} ${at3(b)}`);
         }
-        const order = at3(a) < at3(b) ? -1 : at3(a) > at3(b) ? 1 : 0;
+        const left = at3(a);
+        const right = at3(b);
+        let order = 0;
+        if (left < right) order = -1;
+        else if (left > right) order = 1;
         if (ok(MoneyMath.compare(ma, mb)) !== order) wrong.push(`compare ${at3(a)} ${at3(b)}`);
         if (MoneyMath.equals(ma, mb) !== (order === 0)) wrong.push(`equals ${at3(a)} ${at3(b)}`);
       }

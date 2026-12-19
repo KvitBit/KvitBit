@@ -11,7 +11,7 @@ import {
   emptyCache,
   emptyPlan,
   LocalEngine,
-  type LocalRemoteShape,
+  type LocalRemoteService,
 } from "../../src/local";
 import { Backfill } from "../../src/local/engine/backfill";
 import { repairDelta } from "../../src/local/engine/delta";
@@ -92,7 +92,7 @@ test("reopening a completed cache fetches just the edited contact and keeps both
       server.feed.push({ seq: 1, collection: "contacts", id: "y", revision: 2, op: "upsert" });
       const next = yield* Fake.openTab(origin, server, clock);
       const calls: string[] = [];
-      const remote: LocalRemoteShape = {
+      const remote: LocalRemoteService = {
         ...next.engine.remote,
         list: (...args) => {
           calls.push(args[1]);
@@ -219,7 +219,7 @@ const maintain = Effect.fn("Test.maintain")(function* (
     staleLists: [collection],
   });
   const calls: string[] = [];
-  const remote: LocalRemoteShape = {
+  const remote: LocalRemoteService = {
     ...tab.engine.remote,
     list: (...args) => {
       calls.push(args[1]);
@@ -340,7 +340,7 @@ test("a create needs a list read, and a concurrent edit silently retries the rej
       yield* storage.commitCache(create);
       server.contacts.set("x", { revision: 1, body: initial });
       let requests = 0;
-      const remote: LocalRemoteShape = {
+      const remote: LocalRemoteService = {
         ...tab.engine.remote,
         list: (...args) =>
           tab.engine.remote.list(...args).pipe(

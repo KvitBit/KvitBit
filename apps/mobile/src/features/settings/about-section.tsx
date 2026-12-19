@@ -1,3 +1,4 @@
+import { formatDateTime } from "@kvitbit/ui-port/format";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import { useEffect, useState } from "react";
@@ -94,7 +95,13 @@ const buildAboutRows = (
       optionalRow("installer", t("settings.about.installer"), info.installer),
       optionalRow("runtimeVersion", t("settings.about.runtimeVersion"), info.runtimeVersion),
       optionalRow("update", t("settings.about.update"), updateValue),
-      optionalRow("updateDate", t("settings.about.updateDate"), info.updateCreatedAt),
+      optionalRow(
+        "updateDate",
+        t("settings.about.updateDate"),
+        info.updateCreatedAt === null
+          ? null
+          : formatDateTime({ locale: i18n.locale, instant: info.updateCreatedAt }),
+      ),
     ],
     isRow,
   );

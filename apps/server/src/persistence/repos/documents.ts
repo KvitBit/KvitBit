@@ -510,6 +510,12 @@ const overdueSql = (sql: SqlClient.SqlClient, today: string): Statement.Fragment
   and due_on < ${today}::date
 )`;
 
+const overdueFilterSql = (
+  sql: SqlClient.SqlClient,
+  overdue: NonNullable<DocumentSearch[1]["overdue"]>,
+): Statement.Fragment =>
+  overdue.value ? overdueSql(sql, overdue.today) : sql`not ${overdueSql(sql, overdue.today)}`;
+
 const documentSearchWhere = (
   sql: SqlClient.SqlClient,
   s: DocumentSearch[1],
@@ -523,11 +529,7 @@ const documentSearchWhere = (
       s.contactId !== undefined ? sql`contact_id = ${s.contactId}` : undefined,
       s.from !== undefined ? sql`issued_on >= ${s.from}::date` : undefined,
       s.to !== undefined ? sql`issued_on <= ${s.to}::date` : undefined,
-      s.overdue !== undefined
-        ? s.overdue.value
-          ? overdueSql(sql, s.overdue.today)
-          : sql`not ${overdueSql(sql, s.overdue.today)}`
-        : undefined,
+      s.overdue === undefined ? undefined : overdueFilterSql(sql, s.overdue),
       s.text !== undefined && s.text !== ""
         ? sql`strpos(coalesce(search_text, lower(coalesce(number, '') || E'\n' || coalesce(contact_snapshot->>'name', ''))), ${Str.toLowerCase(s.text)}) > 0`
         : undefined,

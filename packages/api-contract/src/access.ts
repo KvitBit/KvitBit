@@ -65,8 +65,8 @@ const sameMembers = (a: ReadonlyArray<Scope>, b: ReadonlyArray<Scope>): boolean 
 };
 
 /**
- * Consistency of a mode with its stored list: `read` is exactly the ten reads and `read_write`
- * all twenty scopes (each once, any order); `custom` is a non-empty list in `normalizeScopes`
+ * Consistency of a mode with its stored list: `read` is exactly the twelve reads and `read_write`
+ * all twenty-four scopes (each once, any order); `custom` is a non-empty list in `normalizeScopes`
  * form. Applies to every struct that
  * spreads `GrantedAccess.fields`, since spreading fields drops struct-level checks.
  */
@@ -78,10 +78,12 @@ export const isGrantedAccessConsistent = Schema.makeFilter<{
     switch (access) {
       case "read":
         return (
-          sameMembers(scopes, READ_SCOPES) || "read access carries exactly the ten <area>:read"
+          sameMembers(scopes, READ_SCOPES) || "read access carries exactly the twelve <area>:read"
         );
       case "read_write":
-        return sameMembers(scopes, ALL_SCOPES) || "read_write access carries all twenty scopes";
+        return (
+          sameMembers(scopes, ALL_SCOPES) || "read_write access carries all twenty-four scopes"
+        );
       case "custom":
         return (
           (scopes.length > 0 && sameList(scopes, normalizeScopes(scopes))) ||
@@ -168,7 +170,7 @@ export interface OAuthScopeRequest {
 /**
  * Reads the tokens of an OAuth `scope` parameter, keeping the form the client asked in (6.3):
  * `kvitbit:write` wins over everything and is `read_write`; `kvitbit:read` without per-area
- * scopes is `read`; any explicit per-area scope makes the request `custom` (on top of the ten
+ * scopes is `read`; any explicit per-area scope makes the request `custom` (on top of the twelve
  * reads when `kvitbit:read` is also present), even when the list equals a preset's expansion.
  * Consent may still offer the user a preset. Returns `undefined` when no Kvitbit scope is present.
  */

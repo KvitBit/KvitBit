@@ -8,15 +8,15 @@ import { cn, cva, type VariantProps } from "@kvitbit/ui-port/style";
 export { cn, cva, type VariantProps };
 
 export const buttonVariants = cva(
-  "min-h-12 shrink-0 justify-center rounded-control px-5 active:opacity-85",
+  "min-h-12 shrink-0 justify-center rounded-control active:opacity-85",
   {
     variants: {
       kind: {
-        filled: "bg-primary",
-        tonal: "bg-secondary-container",
-        outlined: "border border-outline bg-transparent",
-        text: "bg-transparent",
-        danger: "bg-error",
+        filled: "bg-primary px-5",
+        tonal: "bg-secondary-container px-5",
+        outlined: "border border-outline bg-transparent px-5",
+        text: "bg-transparent px-3",
+        danger: "bg-error px-5",
       },
       disabled: {
         true: "opacity-40",
@@ -125,3 +125,14 @@ export const fieldBoxVariants = cva("min-h-14 flex-row items-center rounded-cont
     disabled: false,
   },
 });
+
+export function fieldBoxState({
+  hasError,
+  active,
+}: {
+  readonly hasError: boolean;
+  readonly active: boolean;
+}): "error" | "focused" | "idle" {
+  if (hasError) return "error";
+  return active ? "focused" : "idle";
+}

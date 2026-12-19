@@ -9,20 +9,18 @@ import type {
 import { err, type Remote, Remote as RemoteOps, UiError } from "@kvitbit/ui-port/api";
 import { formatDate, formatMoney } from "@kvitbit/ui-port/format";
 import { enumKey } from "@kvitbit/ui-port/i18n";
-import type { LocalStoreShape } from "@kvitbit/ui-port/local";
+import type { LocalStoreService } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Str from "effect/String";
-import {
-  AlertTriangle,
-  ArrowDown,
-  ArrowUp,
-  ChevronDown,
-  ChevronRight,
-  FileText,
-  Mail,
-} from "lucide-react-native";
+import ArrowDown from "lucide-react-native/icons/arrow-down";
+import ArrowUp from "lucide-react-native/icons/arrow-up";
+import ChevronDown from "lucide-react-native/icons/chevron-down";
+import ChevronRight from "lucide-react-native/icons/chevron-right";
+import FileText from "lucide-react-native/icons/file-text";
+import Mail from "lucide-react-native/icons/mail";
+import AlertTriangle from "lucide-react-native/icons/triangle-exclamation-point";
 import {
   type Dispatch,
   type SetStateAction,
@@ -179,7 +177,7 @@ export function BankMovementsListScreen(props: BankMovementsListScreenProps) {
 function useBankAccountMap(workspaceId: WorkspaceId) {
   const remote = useScopedStoreRemote({
     call: useMemo(
-      () => (store: LocalStoreShape) =>
+      () => (store: LocalStoreService) =>
         store.lookup({ kind: "bankAccounts", workspaceId, policy: "cacheFirst" }),
       [workspaceId],
     ),
@@ -399,20 +397,23 @@ function MovementFiltersBar({
         ))}
       </FilterChipRow>
       <FilterChipRow testID="bank-movements-secondary-chips">
-        {Arr.map(MOVEMENT_DIRECTION_FILTERS, (dir) => (
-          <FilterChip
-            key={dir}
-            testID={`bank-movements-direction-${dir}`}
-            {...(dir === "in" ? { icon: ArrowDown } : dir === "out" ? { icon: ArrowUp } : {})}
-            label={
-              dir === "all"
-                ? t("bankMovements.list.filter.direction")
-                : t(enumKey({ name: "bankMovementDirection", value: dir }))
-            }
-            selected={filters.direction === dir}
-            onPress={() => onDirectionChange(dir)}
-          />
-        ))}
+        {Arr.map(MOVEMENT_DIRECTION_FILTERS, (dir) => {
+          const directionIcons = { in: { icon: ArrowDown }, out: { icon: ArrowUp }, all: {} };
+          return (
+            <FilterChip
+              key={dir}
+              testID={`bank-movements-direction-${dir}`}
+              {...directionIcons[dir]}
+              label={
+                dir === "all"
+                  ? t("bankMovements.list.filter.direction")
+                  : t(enumKey({ name: "bankMovementDirection", value: dir }))
+              }
+              selected={filters.direction === dir}
+              onPress={() => onDirectionChange(dir)}
+            />
+          );
+        })}
         {accounts.length > 0 && (
           <FilterChip
             testID="bank-movements-account-filter"

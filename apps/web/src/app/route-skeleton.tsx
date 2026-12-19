@@ -33,7 +33,6 @@ import type { Locale } from "./prefs";
 const text = copy({
   cs: {
     dashTitle: "Přehled",
-    dashSubtitle: "Souhrn fakturace, peněžních toků a dokladů k vyřízení",
     kpiRevenue: "Tržby za období",
     kpiUnpaid: "Neuhrazeno",
     kpiOverdue: "Po splatnosti",
@@ -61,15 +60,11 @@ const text = copy({
     payAmount: "Částka",
     payNote: "Poznámka",
     payTaxDoc: "Daňový doklad",
-    templatesSub: "Opakované faktury a automatické rozvrhy vystavování",
     tplTabTemplate: "Šablona",
     tplTabSchedule: "Rozvrh",
     tplTabRuns: "Historie",
-    contactsSub: "Zákazníci a dodavatelé pracovního prostoru",
     contactIdentity: "Údaje kontaktu",
     contactAddress: "Adresa",
-    priceListSub: "Opakovaně fakturované položky a služby",
-    expensesSub: "Přijaté faktury, účtenky a výdaje pracovního prostoru",
     expenseAttachment: "Příloha",
     expenseSupplier: "Dodavatel",
     expenseDetails: "Údaje nákladu",
@@ -106,7 +101,6 @@ const text = copy({
   },
   en: {
     dashTitle: "Dashboard",
-    dashSubtitle: "Summary of invoicing, cashflow, and items needing attention",
     kpiRevenue: "Revenue (period)",
     kpiUnpaid: "Unpaid",
     kpiOverdue: "Overdue",
@@ -134,15 +128,11 @@ const text = copy({
     payAmount: "Amount",
     payNote: "Note",
     payTaxDoc: "Tax document",
-    templatesSub: "Reusable invoices and automatic recurring schedules",
     tplTabTemplate: "Template",
     tplTabSchedule: "Schedule",
     tplTabRuns: "History",
-    contactsSub: "Customers and suppliers in this workspace",
     contactIdentity: "Contact details",
     contactAddress: "Address",
-    priceListSub: "Reusable line items and services",
-    expensesSub: "Incoming bills, receipts, and workspace expenses",
     expenseAttachment: "Attachment",
     expenseSupplier: "Supplier",
     expenseDetails: "Expense details",
@@ -179,8 +169,6 @@ const text = copy({
   },
   pl: {
     dashTitle: "Pulpit",
-    dashSubtitle:
-      "Podsumowanie fakturowania, przepływów pieniężnych i dokumentów wymagających uwagi",
     kpiRevenue: "Przychody w okresie",
     kpiUnpaid: "Nieopłacone",
     kpiOverdue: "Po terminie",
@@ -208,15 +196,11 @@ const text = copy({
     payAmount: "Kwota",
     payNote: "Notatka",
     payTaxDoc: "Faktura zaliczkowa",
-    templatesSub: "Faktury cykliczne i automatyczne harmonogramy wystawiania",
     tplTabTemplate: "Szablon",
     tplTabSchedule: "Harmonogram",
     tplTabRuns: "Historia",
-    contactsSub: "Klienci i dostawcy w tej przestrzeni roboczej",
     contactIdentity: "Dane kontaktu",
     contactAddress: "Adres",
-    priceListSub: "Pozycje i usługi fakturowane wielokrotnie",
-    expensesSub: "Otrzymane faktury, paragony i wydatki przestrzeni roboczej",
     expenseAttachment: "Załącznik",
     expenseSupplier: "Dostawca",
     expenseDetails: "Dane wydatku",
@@ -253,7 +237,6 @@ const text = copy({
   },
   sk: {
     dashTitle: "Prehľad",
-    dashSubtitle: "Súhrn fakturácie, peňažných tokov a dokladov na vybavenie",
     kpiRevenue: "Tržby za obdobie",
     kpiUnpaid: "Neuhradené",
     kpiOverdue: "Po splatnosti",
@@ -281,15 +264,11 @@ const text = copy({
     payAmount: "Suma",
     payNote: "Poznámka",
     payTaxDoc: "Daňový doklad",
-    templatesSub: "Opakované faktúry a automatické plány vystavovania",
     tplTabTemplate: "Šablóna",
     tplTabSchedule: "Plán",
     tplTabRuns: "História",
-    contactsSub: "Odberatelia a dodávatelia pracovného priestoru",
     contactIdentity: "Údaje kontaktu",
     contactAddress: "Adresa",
-    priceListSub: "Opakovane fakturované položky a služby",
-    expensesSub: "Prijaté faktúry, účtenky a náklady pracovného priestoru",
     expenseAttachment: "Príloha",
     expenseSupplier: "Dodávateľ",
     expenseDetails: "Údaje nákladu",
@@ -326,8 +305,6 @@ const text = copy({
   },
   uk: {
     dashTitle: "Головна панель",
-    dashSubtitle:
-      "Підсумок виставлення рахунків, грошових потоків і документів, що потребують уваги",
     kpiRevenue: "Виручка за період",
     kpiUnpaid: "Не оплачено",
     kpiOverdue: "Прострочено",
@@ -355,15 +332,11 @@ const text = copy({
     payAmount: "Сума",
     payNote: "Примітка",
     payTaxDoc: "Податковий документ",
-    templatesSub: "Шаблони рахунків і автоматичні розклади виставлення",
     tplTabTemplate: "Шаблон",
     tplTabSchedule: "Розклад",
     tplTabRuns: "Історія",
-    contactsSub: "Клієнти й постачальники робочого простору",
     contactIdentity: "Дані контакту",
     contactAddress: "Адреса",
-    priceListSub: "Позиції та послуги для повторного виставлення",
-    expensesSub: "Отримані рахунки, чеки та витрати робочого простору",
     expenseAttachment: "Вкладення",
     expenseSupplier: "Постачальник",
     expenseDetails: "Дані витрати",
@@ -400,7 +373,6 @@ const text = copy({
   },
   vi: {
     dashTitle: "Bảng điều khiển",
-    dashSubtitle: "Tổng quan về lập hóa đơn, dòng tiền và các chứng từ cần xử lý",
     kpiRevenue: "Doanh thu trong kỳ",
     kpiUnpaid: "Chưa thanh toán",
     kpiOverdue: "Quá hạn",
@@ -428,15 +400,11 @@ const text = copy({
     payAmount: "Số tiền",
     payNote: "Ghi chú",
     payTaxDoc: "Chứng từ thuế",
-    templatesSub: "Hóa đơn mẫu tái sử dụng và lịch phát hành định kỳ tự động",
     tplTabTemplate: "Mẫu",
     tplTabSchedule: "Lịch định kỳ",
     tplTabRuns: "Lịch sử",
-    contactsSub: "Khách hàng và nhà cung cấp trong không gian làm việc",
     contactIdentity: "Thông tin liên hệ",
     contactAddress: "Địa chỉ",
-    priceListSub: "Các mục và dịch vụ thường xuyên lập hóa đơn",
-    expensesSub: "Hóa đơn nhận được, biên lai và chi phí của không gian làm việc",
     expenseAttachment: "Tệp đính kèm",
     expenseSupplier: "Nhà cung cấp",
     expenseDetails: "Thông tin chi phí",
@@ -474,7 +442,7 @@ const text = copy({
 });
 
 const PAGE_SHELL_CLASS =
-  "@container mx-auto flex w-full max-w-7xl flex-col gap-5 px-4 pt-4 pb-8 @[768px]:px-7 @[768px]:pt-6 @[768px]:pb-12";
+  "@container mx-auto flex w-full max-w-7xl flex-col gap-5 px-4 pt-4 pb-8 @3xl:px-7 @3xl:pt-6 @3xl:pb-12";
 
 const BusyPage = ({
   label,
@@ -492,13 +460,9 @@ const BusyPage = ({
 );
 
 const dashboardSkeleton = (locale: Locale): ReadonlyArray<Markup> => [
-  <SkeletonPageHeader
-    title={text(locale, "dashTitle")}
-    subtitle={text(locale, "dashSubtitle")}
-    actionWidths={["7.5rem", "7.5rem"]}
-  />,
+  <SkeletonPageHeader title={text(locale, "dashTitle")} actionWidths={["7.5rem", "7.5rem"]} />,
   <div
-    class="grid grid-cols-1 gap-3 @[360px]:grid-cols-2 @[760px]:grid-cols-4"
+    class="grid grid-cols-1 gap-3 @kpi:grid-cols-2 @split:grid-cols-4"
     data-slot="dashboard-kpis"
   >
     <SkeletonKpi label={text(locale, "kpiRevenue")} />
@@ -506,7 +470,7 @@ const dashboardSkeleton = (locale: Locale): ReadonlyArray<Markup> => [
     <SkeletonKpi label={text(locale, "kpiOverdue")} />
     <SkeletonKpi label={text(locale, "kpiExpenses")} />
   </div>,
-  <div class="grid grid-cols-1 items-start gap-4 min-[1025px]:grid-cols-[minmax(0,1.45fr)_minmax(300px,1fr)]">
+  <div class="grid grid-cols-1 items-start gap-4 split:grid-cols-[minmax(0,1.45fr)_minmax(300px,1fr)]">
     <div class={ui.stack}>
       <Card>
         <CardTitle title={text(locale, "cashflowTitle")} />
@@ -673,11 +637,7 @@ const documentEditorSkeleton = (locale: Locale): ReadonlyArray<Markup> => {
 const templatesSkeleton = (locale: Locale): ReadonlyArray<Markup> => {
   const t = translator(locale);
   return [
-    <SkeletonPageHeader
-      title={t.t("templates.list.title")}
-      subtitle={text(locale, "templatesSub")}
-      actionWidths={["8rem"]}
-    />,
+    <SkeletonPageHeader title={t.t("templates.list.title")} actionWidths={["8rem"]} />,
     <SkeletonTemplateCards cards={3} />,
   ];
 };
@@ -729,11 +689,7 @@ const templateDetailSkeleton = (
 const contactsSkeleton = (locale: Locale): ReadonlyArray<Markup> => {
   const t = translator(locale);
   return [
-    <SkeletonPageHeader
-      title={t.t("contacts.list.title")}
-      subtitle={text(locale, "contactsSub")}
-      actionWidths={["10rem", "7.5rem"]}
-    />,
+    <SkeletonPageHeader title={t.t("contacts.list.title")} actionWidths={["10rem", "7.5rem"]} />,
     <SkeletonFilterBar chips={3} hasCheckbox={true} />,
     <SkeletonTable
       headers={[
@@ -794,11 +750,7 @@ const contactDetailSkeleton = (
 const priceListSkeleton = (locale: Locale): ReadonlyArray<Markup> => {
   const t = translator(locale);
   return [
-    <SkeletonPageHeader
-      title={t.t("priceList.title")}
-      subtitle={text(locale, "priceListSub")}
-      actionWidths={["7rem"]}
-    />,
+    <SkeletonPageHeader title={t.t("priceList.title")} actionWidths={["7rem"]} />,
     <SkeletonFilterBar hasCheckbox={true} />,
     <SkeletonTable
       headers={[
@@ -817,11 +769,7 @@ const priceListSkeleton = (locale: Locale): ReadonlyArray<Markup> => {
 const expensesSkeleton = (locale: Locale): ReadonlyArray<Markup> => {
   const t = translator(locale);
   return [
-    <SkeletonPageHeader
-      title={t.t("expenses.list.title")}
-      subtitle={text(locale, "expensesSub")}
-      actionWidths={["7.5rem", "7.5rem"]}
-    />,
+    <SkeletonPageHeader title={t.t("expenses.list.title")} actionWidths={["7.5rem", "7.5rem"]} />,
     <div class="flex flex-wrap items-center justify-between gap-3 rounded-panel border border-dashed border-outline bg-surface-container-low px-5 py-4">
       <div class="flex items-center gap-3">
         <Skeleton width="2.5rem" height="2.5rem" radius="control" class="flex-none" />
@@ -1257,7 +1205,7 @@ const onboardingSkeleton = (locale: Locale, label: string): Markup => {
   return (
     <BusyPage label={label} class="mx-auto flex w-full max-w-4xl flex-col gap-5 px-5 pt-7 pb-16">
       <SkeletonPageHeader title={t.t("onboarding.wizard.title")} subtitleWidth="8rem" />
-      <div class="grid grid-cols-2 gap-2 min-[761px]:grid-cols-5" aria-hidden={String(true)}>
+      <div class="grid grid-cols-2 gap-2 tablet:grid-cols-5" aria-hidden={String(true)}>
         {Arr.map(steps, (step, idx) => (
           <div
             class={

@@ -230,6 +230,85 @@ function TextField(props: {
   );
 }
 
+const clearLabel = "Clear";
+
+function DateField(props: {
+  readonly label: string;
+  readonly value: string;
+  readonly onChange: (value: string) => void;
+  readonly onBlur?: () => void;
+  readonly error?: string | null;
+  readonly supporting?: string;
+  readonly disabled?: boolean;
+  readonly clearable?: boolean;
+  readonly minDate?: string;
+  readonly maxDate?: string;
+  readonly testID?: string;
+  readonly placeholder?: string;
+}) {
+  return (
+    <div>
+      <span>{props.label}</span>
+      <input
+        type="date"
+        aria-label={props.label}
+        data-testid={props.testID}
+        value={props.value}
+        min={props.minDate}
+        max={props.maxDate}
+        placeholder={props.placeholder}
+        disabled={props.disabled === true}
+        onChange={(e) => props.onChange(e.target.value)}
+        onBlur={props.onBlur}
+      />
+      {props.clearable === true && props.value !== "" && props.disabled !== true && (
+        <button
+          type="button"
+          data-testid={props.testID === undefined ? undefined : `${props.testID}-clear`}
+          onClick={() => {
+            props.onChange("");
+            props.onBlur?.();
+          }}
+        >
+          {clearLabel}
+        </button>
+      )}
+      {(props.error ?? "") !== "" && <span>{props.error}</span>}
+      {(props.supporting ?? "") !== "" && <span>{props.supporting}</span>}
+    </div>
+  );
+}
+
+function TimeField(props: {
+  readonly label: string;
+  readonly value: string;
+  readonly onChange: (value: string) => void;
+  readonly onBlur?: () => void;
+  readonly error?: string | null;
+  readonly supporting?: string;
+  readonly disabled?: boolean;
+  readonly testID?: string;
+  readonly placeholder?: string;
+}) {
+  return (
+    <div>
+      <span>{props.label}</span>
+      <input
+        type="time"
+        aria-label={props.label}
+        data-testid={props.testID}
+        value={props.value}
+        placeholder={props.placeholder}
+        disabled={props.disabled === true}
+        onChange={(e) => props.onChange(e.target.value)}
+        onBlur={props.onBlur}
+      />
+      {(props.error ?? "") !== "" && <span>{props.error}</span>}
+      {(props.supporting ?? "") !== "" && <span>{props.supporting}</span>}
+    </div>
+  );
+}
+
 function Icon() {
   return null;
 }
@@ -333,12 +412,14 @@ function ListRow(props: {
   readonly onPress?: () => void;
   readonly testID?: string;
 }) {
-  const subtitle =
-    props.subtitle === undefined ? null : Predicate.isString(props.subtitle) ? (
+  let subtitle: ReactNode = null;
+  if (props.subtitle !== undefined) {
+    subtitle = Predicate.isString(props.subtitle) ? (
       <span>{props.subtitle}</span>
     ) : (
       <MetaLine parts={props.subtitle} />
     );
+  }
   return (
     <div data-testid={props.testID}>
       {props.onPress !== undefined ? (
@@ -510,12 +591,14 @@ export const uiShim = {
   useWindowSizeClass,
   Button,
   CurrencySelect,
+  DateField,
   IconButton,
   LocaleSelect,
   SearchableSelect,
   SegmentedChoice,
   SwitchRow,
   TextField,
+  TimeField,
   Icon,
   useOverlay,
   OverlayProvider,

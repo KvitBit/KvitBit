@@ -90,7 +90,6 @@ export type Route = typeof Route.Type;
 
 const CopyTable: Copy<
   | "title"
-  | "subtitle"
   | "newInvoice"
   | "newProforma"
   | "searchPlaceholder"
@@ -120,7 +119,6 @@ const CopyTable: Copy<
 > = {
   cs: {
     title: "Doklady",
-    subtitle: "Faktury, zálohové faktury, daňové doklady k platbě a opravné daňové doklady",
     newInvoice: "Nová faktura",
     newProforma: "Nová zálohová faktura",
     searchPlaceholder: "Hledat podle čísla nebo odběratele…",
@@ -150,7 +148,6 @@ const CopyTable: Copy<
   },
   en: {
     title: "Documents",
-    subtitle: "Invoices, proformas, payment tax documents, and credit notes",
     newInvoice: "New invoice",
     newProforma: "New proforma",
     searchPlaceholder: "Search by number or customer…",
@@ -180,7 +177,6 @@ const CopyTable: Copy<
   },
   pl: {
     title: "Dokumenty",
-    subtitle: "Faktury, faktury proforma, faktury zaliczkowe i faktury korygujące",
     newInvoice: "Nowa faktura",
     newProforma: "Nowa faktura proforma",
     searchPlaceholder: "Szukaj według numeru lub nabywcy…",
@@ -210,8 +206,6 @@ const CopyTable: Copy<
   },
   sk: {
     title: "Doklady",
-    subtitle:
-      "Faktúry, zálohové faktúry, daňové doklady k prijatej platbe a opravné daňové doklady",
     newInvoice: "Nová faktúra",
     newProforma: "Nová zálohová faktúra",
     searchPlaceholder: "Hľadať podľa čísla alebo odberateľa…",
@@ -241,7 +235,6 @@ const CopyTable: Copy<
   },
   uk: {
     title: "Документи",
-    subtitle: "Рахунки, проформи, податкові документи до платежів і коригувальні документи",
     newInvoice: "Новий рахунок",
     newProforma: "Нова проформа",
     searchPlaceholder: "Шукати за номером або клієнтом…",
@@ -271,7 +264,6 @@ const CopyTable: Copy<
   },
   vi: {
     title: "Chứng từ",
-    subtitle: "Hóa đơn, hóa đơn chiếu lệ, chứng từ thuế cho khoản thanh toán và hóa đơn điều chỉnh",
     newInvoice: "Hóa đơn mới",
     newProforma: "Hóa đơn chiếu lệ mới",
     searchPlaceholder: "Tìm theo số hoặc khách hàng…",
@@ -832,7 +824,6 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup =
     <Page>
       <PageHeader
         title={txt(locale, "title")}
-        subtitle={txt(locale, "subtitle")}
         actions={
           canCreateDraft
             ? [
@@ -1085,20 +1076,16 @@ const renderList = (
       )}
       {renderPendingDrafts(locale, slug, pendingDrafts)}
       {data !== undefined && data.items.length === 0 && queuedCreatesBadge(locale, data)}
-      {data === undefined ? (
-        failed ? (
-          ""
-        ) : (
-          <SkeletonTable headers={headers} rows={6} />
-        )
-      ) : data.items.length === 0 ? (
-        pendingDrafts.length === 0 && !pendingDraftsFailed ? (
-          renderEmptyDocuments({ send, locale, slug, hasFilters, canCreateDraft, canImport })
-        ) : (
-          ""
-        )
-      ) : (
-        renderDocumentTable(
+      {(() => {
+        if (data === undefined) {
+          return failed ? "" : <SkeletonTable headers={headers} rows={6} />;
+        }
+        if (data.items.length === 0) {
+          return pendingDrafts.length === 0 && !pendingDraftsFailed
+            ? renderEmptyDocuments({ send, locale, slug, hasFilters, canCreateDraft, canImport })
+            : "";
+        }
+        return renderDocumentTable(
           send,
           quickSend,
           locale,
@@ -1108,8 +1095,8 @@ const renderList = (
           canPayment,
           canShare,
           model.quickAction,
-        )
-      )}
+        );
+      })()}
     </div>
   );
 };

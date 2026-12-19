@@ -1,10 +1,11 @@
 import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 import {
   NotificationPreferences,
+  PersonalWebhookView,
   WebhookView,
   WorkspaceNotificationPreferences,
 } from "@kvitbit/api-contract";
-import { WorkspaceId } from "@kvitbit/domain/contract";
+import { WebhookDeliveryId, WorkspaceId } from "@kvitbit/domain/contract";
 import { NOTIFICATION_CHANNELS, overrideRows } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -19,13 +20,18 @@ import { SignedInTestSession, TestProviders } from "../../testing/providers";
 
 mock.module("expo-router", () => expoRouterStandIn());
 
-const { OverridesProbe, TimingProbe, WebhooksProbe } = await import(
+const { OverridesProbe, PersonalWebhooksProbe, TimingProbe, WebhooksProbe } = await import(
   "../../testing/notification-probes"
 );
 type Probed<P> = P extends { readonly sink: (value: infer V) => void } ? V : never;
 
 const WS = WorkspaceId.make("0193a0b0-0000-7000-8000-0000000000bb");
 const HOOK_ID = "0193a0b0-0000-7000-8000-0000000000d1";
+const PERSONAL_HOOK_ID = "0193a0b0-0000-7000-8000-0000000000f1";
+const DELIVERY_ID_1 = "0193a0b0-0000-7000-8000-0000000000e1";
+const DELIVERY_ID_2 = "0193a0b0-0000-7000-8000-0000000000e2";
+const DELIVERY_ID_3 = "0193a0b0-0000-7000-8000-0000000000e3";
+const GRACE_UNTIL = "2026-12-01T10:00:00Z";
 
 const prefsJson = (timeZone: string) =>
   ({
@@ -56,30 +62,111 @@ const workspacePrefsJson = (inherited: boolean) =>
     ],
   }) as const;
 
-const hookJson = (enabled: boolean) =>
+const hookJson = (enabled: boolean, previousSecretExpiresAt: string | null = null) =>
   ({
     id: HOOK_ID,
     name: "CI",
     url: "https://example.test/hook",
     topics: ["member.joined"],
     enabled,
+    previousSecretExpiresAt,
     lastDeliveredAt: null,
     lastError: null,
+    createdAt: "2026-11-30T10:00:00Z",
+  }) as const;
+
+const personalHookJson = (
+  opts: {
+    readonly enabled?: boolean;
+    readonly name?: string;
+    readonly previousSecretExpiresAt?: string | null;
+    readonly workspaceFilterIds?: ReadonlyArray<string> | null;
+  } = {},
+) =>
+  ({
+    id: PERSONAL_HOOK_ID,
+    name: opts.name ?? "Personal",
+    url: "https://example.test/personal",
+    workspaceFilterIds: opts.workspaceFilterIds ?? null,
+    topics: ["member.joined"],
+    enabled: opts.enabled ?? true,
+    previousSecretExpiresAt: opts.previousSecretExpiresAt ?? null,
+    lastDeliveredAt: null,
+    lastError: null,
+    createdAt: "2026-11-30T10:00:00Z",
+    updatedAt: "2026-11-30T10:00:00Z",
+  }) as const;
+
+const deliveryJson = (id: string, redeliveredFromId: string | null = null) =>
+  ({
+    id,
+    eventId: "evt_1",
+    topic: "member.joined",
+    status: "delivered",
+    httpStatus: 200,
+    attempt: 1,
+    durationMs: 42,
+    error: null,
+    redeliveredFromId,
+    deliveredAt: "2026-11-30T10:00:00Z",
     createdAt: "2026-11-30T10:00:00Z",
   }) as const;
 
 const requests: Array<{ readonly line: string; readonly body: string }> = [];
 let failNext = false;
 
+const respondPersonalWebhook = (req: Request, path: string): Response => {
+  if (Str.endsWith("/rotate-secret")(path))
+    return Response.json({
+      webhook: personalHookJson({ previousSecretExpiresAt: GRACE_UNTIL }),
+      secret: "pwhsec_2",
+      previousSecretExpiresAt: GRACE_UNTIL,
+    });
+  if (Str.endsWith("/expire-previous-secret")(path))
+    return Response.json(personalHookJson({ previousSecretExpiresAt: null }));
+  if (Str.endsWith("/redeliver")(path))
+    return Response.json({ delivery: deliveryJson(DELIVERY_ID_3, DELIVERY_ID_1) });
+  if (Str.endsWith("/deliveries")(path)) {
+    const cursor = new URL(req.url).searchParams.get("cursor");
+    return cursor === null
+      ? Response.json({ items: [deliveryJson(DELIVERY_ID_1)], nextCursor: "p2" })
+      : Response.json({ items: [deliveryJson(DELIVERY_ID_2)], nextCursor: null });
+  }
+  if (Str.endsWith("/test")(path))
+    return Response.json({ delivered: true, status: 204, error: null });
+  if (req.method === "POST")
+    return Response.json({ webhook: personalHookJson(), secret: "pwhsec_1" });
+  if (req.method === "PATCH")
+    return Response.json(personalHookJson({ name: "Renamed", enabled: false }));
+  if (req.method === "DELETE") return new Response(null, { status: 204 });
+  return Response.json({ _tag: "NotFound", entity: "Route" }, { status: 404 });
+};
+
 const respond = (req: Request, path: string, body: string): Response => {
   if (failNext) {
     failNext = false;
     return Response.json({ _tag: "Unavailable" }, { status: 503 });
   }
+  if (Str.includes("/notifications/webhooks")(path)) return respondPersonalWebhook(req, path);
   if (Str.endsWith("/account/notification-preferences")(path))
     return Response.json(prefsJson("UTC"));
   if (Str.endsWith("/notification-preferences")(path))
     return Response.json(workspacePrefsJson(Str.includes("inherit")(body)));
+  if (Str.endsWith("/rotate-secret")(path))
+    return Response.json({
+      webhook: hookJson(true, GRACE_UNTIL),
+      secret: "whsec_2",
+      previousSecretExpiresAt: GRACE_UNTIL,
+    });
+  if (Str.endsWith("/expire-previous-secret")(path)) return Response.json(hookJson(true, null));
+  if (Str.endsWith("/redeliver")(path))
+    return Response.json({ delivery: deliveryJson(DELIVERY_ID_3, DELIVERY_ID_1) });
+  if (Str.endsWith("/deliveries")(path)) {
+    const cursor = new URL(req.url).searchParams.get("cursor");
+    return cursor === null
+      ? Response.json({ items: [deliveryJson(DELIVERY_ID_1)], nextCursor: "c2" })
+      : Response.json({ items: [deliveryJson(DELIVERY_ID_2)], nextCursor: null });
+  }
   if (Str.endsWith("/test")(path))
     return Response.json({ delivered: false, status: 500, error: "boom" });
   if (req.method === "POST") return Response.json({ webhook: hookJson(true), secret: "whsec_1" });
@@ -299,5 +386,116 @@ describe("notification settings hooks against a stub API", () => {
     failNext = true;
     current().test(id);
     await waitForRender({ check: () => current().error !== null, attempts: 50 });
+  });
+
+  test("useWebhooks rotates secret, expires previous secret, pages deliveries and redelivers", async () => {
+    let hooks: Probed<Parameters<typeof WebhooksProbe>[0]> | undefined;
+    const current = () => {
+      if (hooks === undefined) throw new Error("webhooks not rendered");
+      return hooks;
+    };
+    const loaded = decode(WebhookView, hookJson(true));
+    await root.render(
+      within(
+        <WebhooksProbe
+          key="rotate-deliveries"
+          workspaceId={WS}
+          loaded={[loaded]}
+          sink={(v) => {
+            hooks = v;
+          }}
+        />,
+      ),
+    );
+
+    current().openRotate(loaded.id);
+    await waitForRender({ check: () => current().rotatingId === loaded.id, attempts: 50 });
+    current().setRotateGraceSeconds(3600);
+    await waitForRender({ check: () => current().rotateGraceSeconds === 3600, attempts: 50 });
+    current().rotateSecret(loaded.id);
+    await waitForRender({ check: () => current().secret === "whsec_2", attempts: 50 });
+    expect(current().rotatingId).toBeNull();
+    expect(current().webhooks[0]?.previousSecretExpiresAt).toBe(GRACE_UNTIL);
+    expect(requests.at(-1)?.body).toContain('"gracePeriodSeconds":3600');
+
+    current().expirePreviousSecret(loaded.id);
+    await waitForRender({
+      check: () => current().webhooks[0]?.previousSecretExpiresAt === null,
+      attempts: 50,
+    });
+
+    current().toggleDeliveries(loaded.id);
+    await waitForRender({ check: () => current().deliveries.items.length === 1, attempts: 50 });
+    expect(current().deliveries.nextCursor).toBe("c2");
+    current().loadMoreDeliveries();
+    await waitForRender({ check: () => current().deliveries.items.length === 2, attempts: 50 });
+    expect(current().deliveries.nextCursor).toBeNull();
+
+    current().redeliver(loaded.id, WebhookDeliveryId.make(DELIVERY_ID_1));
+    await waitForRender({ check: () => current().deliveries.items.length === 3, attempts: 50 });
+    expect(current().deliveries.items[0]?.id).toBe(WebhookDeliveryId.make(DELIVERY_ID_3));
+    expect(current().deliveries.notice?.delivered).toBe(true);
+  });
+
+  test("usePersonalWebhooks creates, edits, toggles, tests, rotates, expires, redelivers and deletes", async () => {
+    let hooks: Probed<Parameters<typeof PersonalWebhooksProbe>[0]> | undefined;
+    const current = () => {
+      if (hooks === undefined) throw new Error("personal webhooks not rendered");
+      return hooks;
+    };
+    await root.render(
+      within(
+        <PersonalWebhooksProbe
+          loaded={[]}
+          sink={(v) => {
+            hooks = v;
+          }}
+        />,
+      ),
+    );
+    current().openDraft();
+    await waitForRender({ check: () => current().draft !== null, attempts: 50 });
+    current().editDraft({
+      name: "Personal",
+      url: "https://example.test/personal",
+      topics: ["member.joined"],
+      workspaceFilterIds: [WS],
+      enabled: true,
+    });
+    await waitForRender({ check: () => current().draft?.name === "Personal", attempts: 50 });
+    current().create();
+    await waitForRender({ check: () => current().secret === "pwhsec_1", attempts: 50 });
+    expect(current().webhooks.length).toBe(1);
+    current().dismissSecret();
+
+    const loaded = decode(PersonalWebhookView, personalHookJson());
+    current().openEdit(loaded);
+    await waitForRender({ check: () => current().editingId === loaded.id, attempts: 50 });
+    current().saveEdit();
+    await waitForRender({ check: () => current().webhooks[0]?.name === "Renamed", attempts: 50 });
+
+    current().test(loaded.id);
+    await waitForRender({ check: () => current().notice?.delivered === true, attempts: 50 });
+
+    current().rotateSecret(loaded.id, 0);
+    await waitForRender({ check: () => current().secret === "pwhsec_2", attempts: 50 });
+    expect(current().webhooks[0]?.previousSecretExpiresAt).toBe(GRACE_UNTIL);
+
+    current().expirePreviousSecret(loaded.id);
+    await waitForRender({
+      check: () => current().webhooks[0]?.previousSecretExpiresAt === null,
+      attempts: 50,
+    });
+
+    current().toggleDeliveries(loaded.id);
+    await waitForRender({ check: () => current().deliveries.items.length === 1, attempts: 50 });
+    current().loadMoreDeliveries();
+    await waitForRender({ check: () => current().deliveries.items.length === 2, attempts: 50 });
+    current().redeliver(loaded.id, WebhookDeliveryId.make(DELIVERY_ID_1));
+    await waitForRender({ check: () => current().deliveries.items.length === 3, attempts: 50 });
+
+    current().remove(loaded.id);
+    await waitForRender({ check: () => current().webhooks.length === 0, attempts: 50 });
+    expect(current().deliveries.openId).toBeNull();
   });
 });

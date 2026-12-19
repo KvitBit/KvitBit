@@ -209,7 +209,9 @@ export const periodPresets = (
   const m = now.getUTCMonth() + 1;
   const firstSupportedMonth = y === 0 && m === 1;
   const prevY = m === 1 && !firstSupportedMonth ? y - 1 : y;
-  const prevM = firstSupportedMonth ? m : m === 1 ? 12 : m - 1;
+  let prevM = m - 1;
+  if (firstSupportedMonth) prevM = m;
+  else if (m === 1) prevM = 12;
   const q = Math.floor((m - 1) / 3) + 1;
   return {
     thisMonth: Period.make(`${yearText(y)}-${pad2(m)}`),

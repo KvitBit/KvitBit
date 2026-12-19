@@ -22,7 +22,7 @@ import * as Str from "effect/String";
 import { CredentialRevokerLive } from "../src/api";
 import { run } from "../src/cli";
 import { KeyringMemory, KeyringUnavailable } from "../src/keyring";
-import { CredentialRevoker, type CredentialRevokerShape } from "../src/settings";
+import { CredentialRevoker, type CredentialRevokerService } from "../src/settings";
 
 export const WORKSPACE = "0192f0c4-1b2c-7d3e-8f40-000000000001";
 export const API_KEY = "kvb_key123_secretsecretsecret";
@@ -76,7 +76,7 @@ export interface Options {
   /** In-memory platform keyring; defaults to unavailable so file-fallback tests stay isolated. */
   readonly keyring?: Map<string, string>;
   /** Optional server-side revocation hook (`"live"` wires `CredentialRevokerLive`). */
-  readonly revoker?: CredentialRevokerShape | "live";
+  readonly revoker?: CredentialRevokerService | "live";
 }
 
 interface Invocation extends Options {
@@ -151,20 +151,18 @@ const invoke = Effect.fn("test.invoke")(function* (invocation: Invocation) {
   const env = { XDG_CONFIG_HOME: configDir, ...invocation.env };
   const keyringLayer =
     invocation.keyring === undefined ? KeyringUnavailable : KeyringMemory(invocation.keyring);
-  const runEffect =
-    invocation.revoker === undefined
-      ? run(invocation.args)
-      : invocation.revoker === "live"
-        ? run(invocation.args).pipe(
-            Effect.provide(
-              CredentialRevokerLive.pipe(
-                Layer.provide(Layer.succeed(HttpClient.HttpClient, client)),
-              ),
-            ),
-          )
-        : run(invocation.args).pipe(
-            Effect.provideService(CredentialRevoker, CredentialRevoker.of(invocation.revoker)),
-          );
+  let runEffect = run(invocation.args);
+  if (invocation.revoker === "live") {
+    runEffect = runEffect.pipe(
+      Effect.provide(
+        CredentialRevokerLive.pipe(Layer.provide(Layer.succeed(HttpClient.HttpClient, client))),
+      ),
+    );
+  } else if (invocation.revoker !== undefined) {
+    runEffect = runEffect.pipe(
+      Effect.provideService(CredentialRevoker, CredentialRevoker.of(invocation.revoker)),
+    );
+  }
   const code = yield* runEffect.pipe(
     Effect.provide(keyringLayer),
     Effect.provideService(HttpClient.HttpClient, client),

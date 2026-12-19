@@ -1,6 +1,7 @@
 import { describe, expect, spyOn, it as test } from "bun:test";
 import { Html, HtmlServer } from "@effect/ui/html";
-import { PushDeviceId } from "@kvitbit/domain/contract";
+import type { PersonalWebhookView, WebhookDeliveryView } from "@kvitbit/api-contract";
+import { PersonalWebhookId, PushDeviceId, WebhookDeliveryId } from "@kvitbit/domain/contract";
 import { createSend, renderActions, type Send } from "@kvitbit/effect-ui-jsx/runtime";
 import { I18n, Theme } from "@kvitbit/ui-port";
 import * as Arr from "effect/Array";
@@ -11,6 +12,7 @@ import * as Str from "effect/String";
 import { type PageCommand, RunApi } from "../../src/app/commands";
 import * as Remote from "../../src/app/remote";
 import * as Account from "../../src/page/settings/account";
+import { revertSettings } from "../../src/page/settings/notification-prefs";
 import type { Markup } from "../../src/ui/html";
 import { mockWire, run } from "../public/wire";
 import { ctxFor, DEMO_USER, DEMO_WORKSPACE, renderPath, signedIn } from "../support";
@@ -21,6 +23,7 @@ const lockedInAppPattern = /id="kb-notif-document\.delivery_failed-in_app"[^>]*d
 const disabledDeleteSubmitPattern =
   /<button[^>]* disabled(?:="")?>(?:Delete my account|Smazat můj účet)/;
 const disabledRemoveButtonPattern = /<button[^>]*disabled[^>]*>Remove<\/button>/;
+const matrixRowPattern = /<tr[^>]*class="kb-notif-matrix-row[^"]*"[\s\S]*?<\/tr>/;
 const isNamedOperation = Schema.is(Schema.Struct({ name: Schema.String }));
 
 const TIMING = {
@@ -234,6 +237,7 @@ describe("Account & Security page (Screen 22)", () => {
       "Account.LoadNotificationPrefs",
       "Account.LoadPushStatus",
       "Account.LoadPushDevices",
+      "Account.LoadPersonalWebhooks",
     ]);
     const seq =
       started.model.notifications._tag === "Loading" ? started.model.notifications.seq : 0;
@@ -414,6 +418,8 @@ describe("Account & Security page (Screen 22)", () => {
     const off = await renderText((send) => Account.view(disabled, ctx, send));
     expect(off).not.toContain("kb-notif-member.joined-push");
     expect(off).not.toContain("Connected devices");
+    expect(off).toContain('data-cols="3"');
+    expect(off).toContain('scope="rowgroup"');
 
     const enabled = Account.update(
       withPrefs,
@@ -436,6 +442,10 @@ describe("Account & Security page (Screen 22)", () => {
     ).model;
     const emptyHtml = await renderText((send) => Account.view(empty, ctx, send));
     expect(emptyHtml).toContain('id="kb-notif-member.joined-push"');
+    expect(emptyHtml).toContain('data-cols="4"');
+    const firstMatrixRow = Option.getOrElse(Str.match(matrixRowPattern)(emptyHtml), () => [""])[0];
+    expect(Str.split("<th")(firstMatrixRow).length - 1).toBe(1);
+    expect(Str.split("<td")(firstMatrixRow).length - 1).toBe(4);
     expect(emptyHtml).toContain("No devices receive push notifications yet.");
 
     const id = PushDeviceId.make("0190a0a0-0000-7000-8000-000000000001");
@@ -1334,5 +1344,352 @@ describe("Account & Security page (Screen 22)", () => {
     expect(cancelled.model.security.renamingId).toBeNull();
     expect(cancelled.model.security.renameAutosave.status._tag).toBe("Clean");
     expect(cancelled.commands ?? []).toEqual([]);
+  });
+
+  test("revertSettings restores both enabled and digestMode on the matching (topic, channel) row", () => {
+    const previous = {
+      preferences: [
+        {
+          topic: "member.joined" as const,
+          channel: "email" as const,
+          enabled: false,
+          mandatory: false,
+          digestMode: "weekly" as const,
+        },
+        {
+          topic: "document.paid" as const,
+          channel: "webhook" as const,
+          enabled: true,
+          mandatory: false,
+          digestMode: "instant" as const,
+        },
+      ],
+      ...TIMING,
+    };
+    const mutated = {
+      preferences: [
+        {
+          topic: "member.joined" as const,
+          channel: "email" as const,
+          enabled: true,
+          mandatory: false,
+          digestMode: "daily" as const,
+        },
+        {
+          topic: "document.paid" as const,
+          channel: "webhook" as const,
+          enabled: false,
+          mandatory: false,
+          digestMode: "instant" as const,
+        },
+      ],
+      ...TIMING,
+    };
+    const reverted = revertSettings({
+      data: mutated,
+      previous,
+      payload: {
+        preferences: [
+          { topic: "member.joined", channel: "email", enabled: true, digestMode: "daily" },
+          { topic: "document.paid", channel: "webhook", enabled: false },
+        ],
+      },
+    });
+    expect(reverted.preferences).toEqual(previous.preferences);
+  });
+
+  test("renders webhook channel column and manages Personal Webhooks CRUD, rotation, and deliveries", async () => {
+    const route: Account.Route = { _tag: "Account", tab: "notifications" };
+    const ctx = ctxFor({ route, locale: "en" });
+    const started = Account.init(route, ctx);
+    const seqOf = (r: Remote.Remote<unknown>) => (r._tag === "Idle" ? 0 : r.seq);
+
+    const pId1 = PersonalWebhookId.make("0190a0a0-0000-7000-8000-000000000201");
+    const pId2 = PersonalWebhookId.make("0190a0a0-0000-7000-8000-000000000202");
+    const delId1 = WebhookDeliveryId.make("0190a0a0-0000-7000-8000-000000000301");
+    const delId2 = WebhookDeliveryId.make("0190a0a0-0000-7000-8000-000000000302");
+
+    const existing: PersonalWebhookView = {
+      id: pId1,
+      name: "My Slack Bridge",
+      url: "https://personal.example.com/hook",
+      workspaceFilterIds: null,
+      topics: ["document.paid"],
+      enabled: true,
+      previousSecretExpiresAt: null,
+      lastDeliveredAt: null,
+      lastError: null,
+      createdAt: "2026-12-01T10:00:00Z",
+      updatedAt: "2026-12-01T10:00:00Z",
+    };
+
+    const withPrefs = Account.update(
+      started.model,
+      Account.Message.GotNotificationPrefs({
+        seq: seqOf(started.model.notifications),
+        data: { preferences: [], ...TIMING },
+      }),
+      ctx,
+    ).model;
+    const loaded = Account.update(
+      withPrefs,
+      Account.Message.PersonalWebhooks({
+        message: Account.PersonalWebhooksMessage.GotList({
+          seq: seqOf(started.model.personalWebhooks.list),
+          data: { webhooks: [existing] },
+        }),
+      }),
+      ctx,
+    ).model;
+
+    const loadedHtml = await renderText((send) => Account.view(loaded, ctx, send));
+    expect(loadedHtml).toContain('id="kb-notif-document.paid-webhook"');
+    expect(loadedHtml).toContain("Operational and security alerts");
+    expect(loadedHtml).toContain("Business activity (opt-in)");
+    expect(loadedHtml).toContain("Personal webhooks");
+    expect(loadedHtml).toContain("My Slack Bridge");
+    expect(loadedHtml).toContain("All workspaces");
+
+    // Toggling a webhook notification preference works and emits a PATCH
+    const webhookToggle = Account.update(
+      loaded,
+      Account.Message.ToggledNotificationPref({
+        topic: "document.paid",
+        channel: "webhook",
+        enabled: true,
+      }),
+      ctx,
+    );
+    expect(Arr.map(webhookToggle.commands ?? [], operationName)).toEqual([
+      "Account.SaveNotificationPref",
+    ]);
+
+    const sendPw = (model: Account.Model, message: Account.PersonalWebhooksMessage) =>
+      Account.update(model, Account.Message.PersonalWebhooks({ message }), ctx);
+
+    // Create flow with workspace subset validation
+    let m = sendPw(loaded, Account.PersonalWebhooksMessage.ClickedToggleCreate()).model;
+    m = sendPw(m, Account.PersonalWebhooksMessage.ChangedName({ value: "Finance Bot" })).model;
+    m = sendPw(
+      m,
+      Account.PersonalWebhooksMessage.ChangedUrl({ value: "https://finance.example.com/wh" }),
+    ).model;
+    m = sendPw(m, Account.PersonalWebhooksMessage.SelectedCustomWorkspaces()).model;
+
+    const missingWs = sendPw(m, Account.PersonalWebhooksMessage.ClickedSubmitDraft());
+    expect(missingWs.commands ?? []).toEqual([]);
+    expect(await renderText((send) => Account.view(missingWs.model, ctx, send))).toContain(
+      "Choose at least one workspace",
+    );
+
+    m = sendPw(
+      missingWs.model,
+      Account.PersonalWebhooksMessage.ToggledDraftWorkspace({ workspaceId: DEMO_WORKSPACE.id }),
+    ).model;
+    const creating = sendPw(m, Account.PersonalWebhooksMessage.ClickedSubmitDraft());
+    expect(Arr.map(creating.commands ?? [], operationName)).toEqual([
+      "Account.CreatePersonalWebhook",
+    ]);
+
+    const createdView: PersonalWebhookView = {
+      ...existing,
+      id: pId2,
+      name: "Finance Bot",
+      url: "https://finance.example.com/wh",
+      workspaceFilterIds: [DEMO_WORKSPACE.id],
+    };
+    const delivery: WebhookDeliveryView = {
+      id: delId1,
+      eventId: "pevt_1",
+      topic: "document.paid",
+      status: "failed",
+      httpStatus: 502,
+      attempt: 1,
+      durationMs: 130,
+      error: "Bad Gateway",
+      redeliveredFromId: null,
+      deliveredAt: null,
+      createdAt: "2026-12-02T10:00:00Z",
+    };
+    const redelivered: WebhookDeliveryView = {
+      ...delivery,
+      id: delId2,
+      status: "delivered",
+      httpStatus: 200,
+      durationMs: 55,
+      error: null,
+      redeliveredFromId: delId1,
+      deliveredAt: "2026-12-02T10:01:00Z",
+      createdAt: "2026-12-02T10:01:00Z",
+    };
+
+    const expiresAt = "2026-12-19T12:00:00Z";
+    const wire = mockWire((request) => {
+      const path = new URL(request.url).pathname;
+      if (request.method === "POST" && path === "/api/v1/notifications/webhooks") {
+        return Response.json({ webhook: createdView, secret: "whsec_personal_once" });
+      }
+      if (request.method === "PATCH") {
+        return Response.json({ ...createdView, enabled: false });
+      }
+      if (Str.endsWith("/test")(path)) {
+        return Response.json({ delivered: true, status: 200, error: null });
+      }
+      if (Str.endsWith("/rotate-secret")(path)) {
+        return Response.json({
+          webhook: { ...existing, previousSecretExpiresAt: expiresAt },
+          secret: "whsec_personal_rot",
+          previousSecretExpiresAt: expiresAt,
+        });
+      }
+      if (Str.endsWith("/expire-previous-secret")(path)) {
+        return Response.json({ ...existing, previousSecretExpiresAt: null });
+      }
+      if (Str.endsWith("/redeliver")(path)) {
+        return Response.json({ delivery: redelivered });
+      }
+      if (Str.endsWith("/deliveries")(path)) {
+        return Response.json({ items: [delivery], nextCursor: null });
+      }
+      if (request.method === "DELETE") {
+        return new Response(null, { status: 204 });
+      }
+      throw new Error(`Unexpected request: ${request.method} ${path}`);
+    });
+    try {
+      const createdReply = await runCommand(creating.commands, "CreatePersonalWebhook");
+      const created = Account.update(creating.model, createdReply, ctx).model;
+      expect(created.personalWebhooks.secret).toBe("whsec_personal_once");
+      expect(Remote.dataOf(created.personalWebhooks.list)?.webhooks.length).toBe(2);
+      const secretHtml = await renderText((send) => Account.view(created, ctx, send));
+      expect(secretHtml).toContain("whsec_personal_once");
+      expect(secretHtml).toContain("data-feedback-private");
+      expect(secretHtml).toContain("1 workspace");
+
+      const dismissed = sendPw(
+        created,
+        Account.PersonalWebhooksMessage.ClickedDismissSecret(),
+      ).model;
+      expect(dismissed.personalWebhooks.secret).toBeNull();
+
+      // Toggle enabled
+      const toggling = sendPw(
+        dismissed,
+        Account.PersonalWebhooksMessage.ToggledEnabled({ id: pId2, enabled: false }),
+      );
+      const toggled = Account.update(
+        toggling.model,
+        await runCommand(toggling.commands, "UpdatePersonalWebhook"),
+        ctx,
+      ).model;
+      expect(Remote.dataOf(toggled.personalWebhooks.list)?.webhooks[1]?.enabled).toBe(false);
+
+      // Test
+      const testing = sendPw(toggled, Account.PersonalWebhooksMessage.ClickedTest({ id: pId1 }));
+      const tested = Account.update(
+        testing.model,
+        await runCommand(testing.commands, "TestPersonalWebhook"),
+        ctx,
+      ).model;
+      expect(await renderText((send) => Account.view(tested, ctx, send))).toContain(
+        "Test event delivered (HTTP 200).",
+      );
+
+      // Rotate + Expire previous
+      const askRot = sendPw(
+        tested,
+        Account.PersonalWebhooksMessage.ClickedAskRotate({ id: pId1 }),
+      ).model;
+      const rotGrace = sendPw(
+        askRot,
+        Account.PersonalWebhooksMessage.ChangedRotateGrace({ seconds: 0 }),
+      ).model;
+      const rotating = sendPw(rotGrace, Account.PersonalWebhooksMessage.ClickedConfirmRotate());
+      const rotated = Account.update(
+        rotating.model,
+        await runCommand(rotating.commands, "RotatePersonalWebhookSecret"),
+        ctx,
+      );
+      expect(rotated.model.personalWebhooks.secret).toBe("whsec_personal_rot");
+      expect(await renderText((send) => Account.view(rotated.model, ctx, send))).toContain(
+        "Rotating",
+      );
+      expect(rotated.model.personalWebhooks.secretCopied).toBe(false);
+      const copied = sendPw(
+        rotated.model,
+        Account.PersonalWebhooksMessage.CopiedSecret({ copied: true }),
+      );
+      expect(copied.model.personalWebhooks.secretCopied).toBe(true);
+      expect(copied.outMessage).toBeDefined();
+      expect(await renderText((send) => Account.view(copied.model, ctx, send))).toContain(
+        'data-testid="webhook-secret-copied"',
+      );
+      const dismissedSecret = sendPw(
+        copied.model,
+        Account.PersonalWebhooksMessage.ClickedDismissSecret(),
+      ).model;
+      expect(dismissedSecret.personalWebhooks.secretCopied).toBe(false);
+
+      const askExpire = sendPw(
+        rotated.model,
+        Account.PersonalWebhooksMessage.ClickedAskExpirePrevious({ id: pId1 }),
+      ).model;
+      const expiring = sendPw(
+        askExpire,
+        Account.PersonalWebhooksMessage.ClickedConfirmExpirePrevious(),
+      );
+      const expired = Account.update(
+        expiring.model,
+        await runCommand(expiring.commands, "ExpirePersonalWebhookPreviousSecret"),
+        ctx,
+      ).model;
+      expect(
+        Remote.dataOf(expired.personalWebhooks.list)?.webhooks[0]?.previousSecretExpiresAt,
+      ).toBeNull();
+
+      // Deliveries + Redeliver
+      const openedDel = sendPw(
+        expired,
+        Account.PersonalWebhooksMessage.ClickedToggleDeliveries({ id: pId1 }),
+      );
+      const loadedDel = Account.update(
+        openedDel.model,
+        await runCommand(openedDel.commands, "ListPersonalWebhookDeliveries"),
+        ctx,
+      ).model;
+      const delHtml = await renderText((send) => Account.view(loadedDel, ctx, send));
+      expect(delHtml).toContain("Last 90 days");
+      expect(delHtml).toContain("HTTP 502");
+
+      const redelivering = sendPw(
+        loadedDel,
+        Account.PersonalWebhooksMessage.ClickedRedeliver({ webhookId: pId1, deliveryId: delId1 }),
+      );
+      const afterRedeliver = Account.update(
+        redelivering.model,
+        await runCommand(redelivering.commands, "RedeliverPersonalWebhookDelivery"),
+        ctx,
+      ).model;
+      expect(afterRedeliver.personalWebhooks.deliveries[pId1]?.items[0]?.id).toBe(delId2);
+
+      // Delete with confirmation
+      const askDel = sendPw(
+        afterRedeliver,
+        Account.PersonalWebhooksMessage.ClickedAskDelete({ id: pId2 }),
+      ).model;
+      expect(await renderText((send) => Account.view(askDel, ctx, send))).toContain(
+        "Delete personal webhook Finance Bot?",
+      );
+      const deleting = sendPw(askDel, Account.PersonalWebhooksMessage.ClickedConfirmDelete());
+      const deleted = Account.update(
+        deleting.model,
+        await runCommand(deleting.commands, "DeletePersonalWebhook"),
+        ctx,
+      );
+      expect(Remote.dataOf(deleted.model.personalWebhooks.list)?.webhooks.length).toBe(1);
+      expect(deleted.outMessage).toBeDefined();
+    } finally {
+      wire.mockRestore();
+    }
   });
 });

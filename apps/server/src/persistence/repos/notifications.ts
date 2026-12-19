@@ -15,6 +15,7 @@ import {
   NotificationDeliveryStatus,
   NotificationId,
   PersonalChannel,
+  PersonalWebhookId,
   PushDeviceId,
   UserId,
 } from "@kvitbit/domain/contract";
@@ -118,6 +119,7 @@ const DELIVERY_COLUMNS = Arr.join(", ")([
   "target_address",
   "target_email",
   "target_device_id::text AS target_device_id",
+  "target_personal_webhook_id::text AS target_personal_webhook_id",
   "status",
   "delivery_status",
   "workflow_attempt",
@@ -130,19 +132,23 @@ const DELIVERY_COLUMNS = Arr.join(", ")([
   col.instant("created_at"),
 ]);
 
-const DeliveryChannel = Schema.Literals(["email", "push"]);
+const DeliveryChannel = Schema.Literals(["email", "push", "webhook"]);
 
 const decodeTarget = (row: DbRow): DeliveryRecord["target"] => {
   const deviceId = nullableText(row["target_device_id"] ?? null);
   if (deviceId !== null) return { _tag: "PushDevice", deviceId: PushDeviceId.make(deviceId) };
+  const webhookId = nullableText(row["target_personal_webhook_id"] ?? null);
+  if (webhookId !== null)
+    return { _tag: "PersonalWebhook", webhookId: PersonalWebhookId.make(webhookId) };
   const email = nullableText(row["target_email"] ?? null);
   if (email !== null) return { _tag: "Email", address: email };
   // ADR-0013 expand fallback for rows written before typed target columns existed.
   const channel = decodeStored(DeliveryChannel)(row["channel"]);
   const address = text(row["target_address"]);
-  return channel === "push"
-    ? { _tag: "PushDevice", deviceId: PushDeviceId.make(address) }
-    : { _tag: "Email", address };
+  if (channel === "push") return { _tag: "PushDevice", deviceId: PushDeviceId.make(address) };
+  if (channel === "webhook")
+    return { _tag: "PersonalWebhook", webhookId: PersonalWebhookId.make(address) };
+  return { _tag: "Email", address };
 };
 
 const decodeDelivery = (row: DbRow): DeliveryRecord => ({
@@ -397,14 +403,17 @@ const insertDeliveryOp = (
     const targetAddress = NotificationsModule.deliveryTargetKey(row.target);
     const targetEmail = row.target._tag === "Email" ? row.target.address : null;
     const targetDeviceId = row.target._tag === "PushDevice" ? row.target.deviceId : null;
+    const targetPersonalWebhookId =
+      row.target._tag === "PersonalWebhook" ? row.target.webhookId : null;
     // ADR-0013 expand dual-write: populate legacy channel/target_address/status alongside typed columns.
     yield* sql`
       INSERT INTO notification_deliveries (id, workspace_id, notification_id, channel,
-        target_address, target_email, target_device_id, status, delivery_status,
-        workflow_attempt, idempotency_key, attempts, last_error, deliver_after, sent_at,
-        updated_at, created_at)
+        target_address, target_email, target_device_id, target_personal_webhook_id, status,
+        delivery_status, workflow_attempt, idempotency_key, attempts, last_error, deliver_after,
+        sent_at, updated_at, created_at)
       VALUES (${row.id}, ${row.workspaceId}, ${row.notificationId}, ${channel},
-        ${targetAddress}, ${targetEmail}, ${targetDeviceId}::uuid, ${row.status},
+        ${targetAddress}, ${targetEmail}, ${targetDeviceId}::uuid,
+        ${targetPersonalWebhookId}::uuid, ${row.status},
         ${row.status}::notification_delivery_status, ${row.workflowAttempt},
         ${row.idempotencyKey}, ${row.attempts}, ${row.lastError}, ${row.deliverAfter},
         ${row.sentAt}, ${row.updatedAt}, ${row.createdAt})

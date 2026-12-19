@@ -284,12 +284,10 @@ export const resolveContactReminders: {
     contact: ReminderPolicy | undefined,
     workspaceOffsetsDays: ReadonlyArray<number>,
   ): Resolved<ReadonlyArray<number>> => {
-    const own =
-      contact === undefined || contact.mode === "inherit"
-        ? undefined
-        : contact.mode === "disabled"
-          ? []
-          : contact.offsetsDays;
+    let own: ReadonlyArray<number> | undefined;
+    if (contact !== undefined && contact.mode !== "inherit") {
+      own = contact.mode === "disabled" ? [] : contact.offsetsDays;
+    }
     return resolveSetting(
       { contact: own, workspace: workspaceOffsetsDays, fallback: [] },
       "contact",

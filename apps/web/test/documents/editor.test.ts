@@ -14,7 +14,7 @@ import { Api, ViewModels } from "@kvitbit/ui-port";
 import type {
   Intent,
   LocalChange,
-  LocalStoreShape,
+  LocalStoreService,
   LookupKind,
   LookupRequest,
   LookupValue,
@@ -89,7 +89,7 @@ const pendingDraftPayload = Effect.runSync(
 
 const disabledEditor = /<fieldset[^>]*disabled/;
 
-const deniedTemplateLookup: LocalStoreShape["lookup"] = <K extends LookupKind>(
+const deniedTemplateLookup: LocalStoreService["lookup"] = <K extends LookupKind>(
   request: LookupRequest<K>,
 ) =>
   request.kind === "templates"
@@ -906,7 +906,7 @@ describe("DocumentEditor due term toggle", () => {
     const outboxMessages = (
       ctx: ReturnType<typeof ctxFor>,
       model: Editor.Model,
-      store: Partial<LocalStoreShape>,
+      store: Partial<LocalStoreService>,
       take?: number,
     ) => {
       const [subscription] = Editor.subscriptions(ctx, model);

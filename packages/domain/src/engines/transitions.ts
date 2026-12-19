@@ -159,8 +159,10 @@ export const TRANSITIONS: Readonly<
   },
 };
 
-export const stateOf = (row: DocumentLifecycleSubject): LifecycleState =>
-  row.status === "issued" ? (row.locked ? "locked" : "issued") : row.status;
+export const stateOf = (row: DocumentLifecycleSubject): LifecycleState => {
+  if (row.status !== "issued") return row.status;
+  return row.locked ? "locked" : "issued";
+};
 
 export const outcomeOf: {
   (action: LifecycleAction): (row: DocumentLifecycleSubject) => TransitionOutcome;

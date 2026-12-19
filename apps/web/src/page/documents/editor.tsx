@@ -146,7 +146,6 @@ const CopyTable: Copy<
   | "newProformaTitle"
   | "editDraftTitle"
   | "editIssuedTitle"
-  | "subtitle"
   | "backToList"
   | "saveDraft"
   | "issue"
@@ -239,7 +238,6 @@ const CopyTable: Copy<
     newProformaTitle: "Nová zálohová faktura",
     editDraftTitle: "Upravit koncept",
     editIssuedTitle: "Upravit vystavený doklad",
-    subtitle: "Vyplňte údaje dokladu a zkontrolujte souhrn vpravo",
     backToList: "Zpět na doklady",
     saveDraft: "Uložit koncept",
     issue: "Vystavit doklad",
@@ -336,7 +334,6 @@ const CopyTable: Copy<
     newProformaTitle: "New proforma",
     editDraftTitle: "Edit draft",
     editIssuedTitle: "Edit issued document",
-    subtitle: "Fill in document details and check the summary on the right",
     backToList: "Back to documents",
     saveDraft: "Save draft",
     issue: "Issue document",
@@ -442,7 +439,6 @@ const CopyTable: Copy<
     newProformaTitle: "Nowa faktura proforma",
     editDraftTitle: "Edytuj wersję roboczą",
     editIssuedTitle: "Edytuj wystawiony dokument",
-    subtitle: "Uzupełnij dane dokumentu i sprawdź podsumowanie po prawej",
     backToList: "Wróć do dokumentów",
     saveDraft: "Zapisz wersję roboczą",
     issue: "Wystaw dokument",
@@ -540,7 +536,6 @@ const CopyTable: Copy<
     newProformaTitle: "Nová zálohová faktúra",
     editDraftTitle: "Upraviť koncept",
     editIssuedTitle: "Upraviť vystavený doklad",
-    subtitle: "Vyplňte údaje dokladu a skontrolujte súhrn vpravo",
     backToList: "Späť na doklady",
     saveDraft: "Uložiť koncept",
     issue: "Vystaviť doklad",
@@ -638,7 +633,6 @@ const CopyTable: Copy<
     newProformaTitle: "Новий рахунок-проформа",
     editDraftTitle: "Редагування чернетки",
     editIssuedTitle: "Редагування виставленого документа",
-    subtitle: "Заповніть дані документа й перевірте підсумок праворуч",
     backToList: "Назад до документів",
     saveDraft: "Зберегти чернетку",
     issue: "Виставити документ",
@@ -735,7 +729,6 @@ const CopyTable: Copy<
     newProformaTitle: "Hóa đơn chiếu lệ mới",
     editDraftTitle: "Chỉnh sửa bản nháp",
     editIssuedTitle: "Chỉnh sửa chứng từ đã phát hành",
-    subtitle: "Điền thông tin chứng từ và kiểm tra phần tóm tắt bên phải",
     backToList: "Quay lại danh sách chứng từ",
     saveDraft: "Lưu bản nháp",
     issue: "Phát hành chứng từ",
@@ -1109,12 +1102,11 @@ const loadLookupsCommand = (workspaceId: WorkspaceId, seq: Remote.Seq): PageComm
     ),
   );
 
-const sourceDocumentId = (route: Route): DocumentId | null =>
-  route._tag === "DocumentEdit"
-    ? route.id
-    : route._tag === "DocumentNew" && route.from?._tag === "Duplicate"
-      ? route.from.id
-      : null;
+const sourceDocumentId = (route: Route): DocumentId | null => {
+  if (route._tag === "DocumentEdit") return route.id;
+  if (route._tag === "DocumentNew" && route.from?._tag === "Duplicate") return route.from.id;
+  return null;
+};
 
 const loadSourceDocumentCommand = (
   workspaceId: WorkspaceId,
@@ -2073,12 +2065,15 @@ const draftOperation = (
   input: DocumentInput,
 ): DraftOperation => {
   const doc = model.savedDoc;
-  const ref =
-    doc !== null
-      ? { id: doc.id, revision: doc.revision }
-      : model.pendingCreate !== null
-        ? { id: { pendingIntentId: model.pendingCreate }, revision: null }
-        : null;
+  let ref: {
+    readonly id: DocumentId | { readonly pendingIntentId: string };
+    readonly revision: number | null;
+  } | null = null;
+  if (doc !== null) {
+    ref = { id: doc.id, revision: doc.revision };
+  } else if (model.pendingCreate !== null) {
+    ref = { id: { pendingIntentId: model.pendingCreate }, revision: null };
+  }
   if (ref !== null) {
     return { _tag: "Edit", ...ref, input, patch: buildDraftPatch(input, model.savedInput) };
   }
@@ -3429,7 +3424,6 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup =
     <Page>
       <PageHeader
         title={title(model, ctx)}
-        subtitle={txt(locale, "subtitle")}
         actions={renderEditorActions(send, locale, model, ws, mayEdit, retainedSymbol)}
       />
       {editorNotices(model, ctx, send)}
@@ -3439,7 +3433,7 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup =
       {renderRevisionNotice(locale, model)}
       {renderDraftStatus(locale, model)}
       {renderRegimeNotice(locale, ws.taxRegime)}
-      <div class="grid grid-cols-1 items-start gap-5 @[760px]:grid-cols-[minmax(0,1.35fr)_minmax(320px,0.95fr)]">
+      <div class="grid grid-cols-1 items-start gap-5 @split:grid-cols-[minmax(0,1.35fr)_minmax(320px,0.95fr)]">
         <fieldset class="m-0 min-w-0 border-0 p-0" disabled={!mayEdit || writeFreezesForm(model)}>
           {renderEditorForm(send, locale, model, data, ws, issuedIso, retainedSymbol)}
         </fieldset>
@@ -3596,65 +3590,60 @@ const renderDraftActions = (
   ];
 };
 
-const lookupFailure = (model: Model): Failure | undefined =>
-  model.sourceDocument._tag === "Failed"
-    ? model.sourceDocument.failure
-    : model.pendingDraft._tag === "Failed"
-      ? model.pendingDraft.failure
-      : model.lookups._tag === "Failed"
-        ? model.lookups.failure
-        : model.syncedLookups._tag === "Failed"
-          ? model.syncedLookups.failure
-          : undefined;
+const lookupFailure = (model: Model): Failure | undefined => {
+  if (model.sourceDocument._tag === "Failed") return model.sourceDocument.failure;
+  if (model.pendingDraft._tag === "Failed") return model.pendingDraft.failure;
+  if (model.lookups._tag === "Failed") return model.lookups.failure;
+  if (model.syncedLookups._tag === "Failed") return model.syncedLookups.failure;
+  return undefined;
+};
+
+const editorErrorAction = (send: Send<Message>, locale: PageContext["locale"], model: Model) => {
+  if (model.revisionState === "stale" || model.revisionState === "loading") {
+    return (
+      <Button
+        label={txt(locale, "reloadRevision")}
+        onClick={send(Message.ClickedReloadRevision())}
+        small={true}
+        disabled={model.revisionState === "loading"}
+      />
+    );
+  }
+  if (model.autosaveError !== null && model.submitError === null) {
+    return (
+      <Button
+        label={sharedCopy(locale, "retry")}
+        onClick={send(Message.ClickedRetryAutosave())}
+        small={true}
+      />
+    );
+  }
+  return undefined;
+};
 
 const renderEditorError = (send: Send<Message>, locale: PageContext["locale"], model: Model) => {
   const t = translator(locale);
   const error = model.submitError ?? model.autosaveError;
   const lookup = lookupFailure(model);
-  return lookup !== undefined
-    ? [
-        <Banner
-          text={textOf(t, lookup.text)}
-          tone="error"
-          action={
-            <Button
-              label={sharedCopy(locale, "retry")}
-              onClick={send(Message.ClickedRetry())}
-              small={true}
-            />
-          }
-        />,
-      ]
-    : error !== null
-      ? [
-          <Banner
-            text={error}
-            tone="error"
-            {...(model.revisionState === "stale" || model.revisionState === "loading"
-              ? {
-                  action: (
-                    <Button
-                      label={txt(locale, "reloadRevision")}
-                      onClick={send(Message.ClickedReloadRevision())}
-                      small={true}
-                      disabled={model.revisionState === "loading"}
-                    />
-                  ),
-                }
-              : model.autosaveError !== null && model.submitError === null
-                ? {
-                    action: (
-                      <Button
-                        label={sharedCopy(locale, "retry")}
-                        onClick={send(Message.ClickedRetryAutosave())}
-                        small={true}
-                      />
-                    ),
-                  }
-                : {})}
-          />,
-        ]
-      : [];
+  if (lookup !== undefined) {
+    return [
+      <Banner
+        text={textOf(t, lookup.text)}
+        tone="error"
+        action={
+          <Button
+            label={sharedCopy(locale, "retry")}
+            onClick={send(Message.ClickedRetry())}
+            small={true}
+          />
+        }
+      />,
+    ];
+  }
+  if (error === null) return [];
+  const action = editorErrorAction(send, locale, model);
+  if (action === undefined) return [<Banner text={error} tone="error" />];
+  return [<Banner text={error} tone="error" action={action} />];
 };
 
 /** Queued edits from an earlier session hold saves until they sync (see `waitForSync`). */
@@ -3685,12 +3674,16 @@ const renderSyncedNotice = (
 
 const renderDraftStatus = (locale: PageContext["locale"], model: Model) => {
   const activeWrite = model.draftWrite?.running === true;
-  const draftStatus =
-    activeWrite && model.draftWrite?.intent === "autosave"
-      ? txt(locale, "savingDraft")
-      : !model.dirty && model.savedDoc?.status === "draft" && model.revisionState === "current"
-        ? txt(locale, "draftSaved")
-        : "";
+  let draftStatus = "";
+  if (activeWrite && model.draftWrite?.intent === "autosave") {
+    draftStatus = txt(locale, "savingDraft");
+  } else if (
+    !model.dirty &&
+    model.savedDoc?.status === "draft" &&
+    model.revisionState === "current"
+  ) {
+    draftStatus = txt(locale, "draftSaved");
+  }
   const badge = <PendingBadge edits={model.pending} {...pendingLabels(locale)} />;
   if (draftStatus === "" && model.pending.length === 0) return [];
   return [
@@ -3701,12 +3694,14 @@ const renderDraftStatus = (locale: PageContext["locale"], model: Model) => {
   ];
 };
 
-const renderRegimeNotice = (locale: PageContext["locale"], regime: TaxRegime) =>
-  regime === "non_vat_payer"
-    ? [<Banner text={txt(locale, "regimeNonVat")} tone="info" />]
-    : regime === "identified_person"
-      ? [<Banner text={txt(locale, "regimeIdentified")} tone="info" />]
-      : [];
+const renderRegimeNotice = (locale: PageContext["locale"], regime: TaxRegime) => {
+  if (regime === "non_vat_payer")
+    return [<Banner text={txt(locale, "regimeNonVat")} tone="info" />];
+  if (regime === "identified_person") {
+    return [<Banner text={txt(locale, "regimeIdentified")} tone="info" />];
+  }
+  return [];
+};
 
 const editorVatOptions = (
   locale: PageContext["locale"],
@@ -3903,29 +3898,22 @@ const renderEditorPreview = (
   const preview = computePreview(model, regime);
   const serverDoc = Remote.dataOf(model.serverPreview) ?? (model.dirty ? null : model.savedDoc);
   const displayBuckets = serverDoc?.totals.buckets ?? preview?.breakdown.buckets ?? [];
+  const totalsSource = serverDoc?.totals ?? preview?.breakdown ?? null;
   const displayTotals =
-    serverDoc !== null
-      ? {
-          net: serverDoc.totals.net,
-          vat: serverDoc.totals.vat,
-          gross: serverDoc.totals.gross,
-          vatCzk: serverDoc.totals.vatCzk,
-          roundingAdjustment: serverDoc.totals.roundingAdjustment,
-        }
-      : preview !== null
-        ? {
-            net: preview.breakdown.net,
-            vat: preview.breakdown.vat,
-            gross: preview.breakdown.gross,
-            vatCzk: preview.breakdown.vatCzk,
-            roundingAdjustment: preview.breakdown.roundingAdjustment,
-          }
-        : null;
+    totalsSource === null
+      ? null
+      : {
+          net: totalsSource.net,
+          vat: totalsSource.vat,
+          gross: totalsSource.gross,
+          vatCzk: totalsSource.vatCzk,
+          roundingAdjustment: totalsSource.roundingAdjustment,
+        };
   const selectedContact = Arr.findFirst(data?.contacts ?? [], (c) => c.id === model.contactId).pipe(
     Option.getOrUndefined,
   );
   return (
-    <aside class="flex flex-col gap-3 @[760px]:sticky @[760px]:top-[calc(var(--kb-below-header)+1rem)]">
+    <aside class="flex flex-col gap-3 @split:sticky @split:top-[calc(var(--kb-below-header)+1rem)]">
       <Card>
         {[
           <CardTitle
@@ -4463,7 +4451,7 @@ const renderEditorLine = (
 ) => (
   <div
     key={line.key}
-    class="grid grid-cols-2 items-start gap-2 border-b border-outline-variant py-2.5 last:border-b-0 @[760px]:grid-cols-[minmax(0,2.2fr)_76px_76px_110px_140px_auto]"
+    class="grid grid-cols-2 items-start gap-2 border-b border-outline-variant py-2.5 last:border-b-0 @split:grid-cols-[minmax(0,2.2fr)_76px_76px_110px_140px_auto]"
   >
     <TextField
       id={`line-desc-${line.key}`}

@@ -101,6 +101,8 @@ export function EditorPaymentSection({
               label={t("documents.editor.variableSymbol")}
               value={draft.variableSymbol}
               onChangeText={(value) => setDraft({ ...draft, variableSymbol: value })}
+              keyboardType="number-pad"
+              maxLength={10}
               disabled={isLocked}
             />
           </View>
@@ -321,16 +323,13 @@ function VatPricingBasis({
     );
   }
   const keepSaved = savedValueChoice(local);
+  let pricesIncludeVatChoice: "keep" | "inclusive" | "exclusive" = "exclusive";
+  if (draft.pricesIncludeVat === null) pricesIncludeVatChoice = "keep";
+  else if (draft.pricesIncludeVat === true) pricesIncludeVatChoice = "inclusive";
   return (
     <SegmentedChoice
       label={t("documents.editor.pricesIncludeVat")}
-      value={
-        draft.pricesIncludeVat === null
-          ? "keep"
-          : draft.pricesIncludeVat === true
-            ? "inclusive"
-            : "exclusive"
-      }
+      value={pricesIncludeVatChoice}
       choices={[
         keepSaved,
         {

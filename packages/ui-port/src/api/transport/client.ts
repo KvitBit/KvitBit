@@ -195,6 +195,7 @@ const make = (
         themes: group("themes"),
         notifications: group("notifications"),
         workspaceNotifications: group("workspaceNotifications"),
+        workspaceWebhooks: group("workspaceWebhooks"),
         workspace: group("workspace"),
         team: group("team"),
         branding: group("branding"),

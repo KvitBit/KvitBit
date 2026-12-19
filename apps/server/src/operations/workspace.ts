@@ -238,14 +238,14 @@ function brandingOps({
         return yield* withRevisionValue(
           expectedRevision,
           Effect.fnUntraced(function* (rev) {
-            const preResolved =
-              decoded.theme === undefined
-                ? undefined
-                : decoded.theme === null
-                  ? null
-                  : yield* resolveTheme(decoded.theme).pipe(
-                      Effect.provideService(Digest.Digest, digest),
-                    );
+            let preResolved: Effect.Success<ReturnType<typeof resolveTheme>> | null | undefined;
+            if (decoded.theme === null) {
+              preResolved = null;
+            } else if (decoded.theme !== undefined) {
+              preResolved = yield* resolveTheme(decoded.theme).pipe(
+                Effect.provideService(Digest.Digest, digest),
+              );
+            }
             const view = yield* workspaces.updateSettings(caller, { branding: decoded }, rev);
             return yield* toBrandingView(view, preResolved).pipe(
               Effect.provideService(Digest.Digest, digest),

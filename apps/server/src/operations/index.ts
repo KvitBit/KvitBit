@@ -1,7 +1,7 @@
 export { CoreOperationsLive, type CoreOperationsRequirements } from "./catalog";
 export {
   CoreOperations,
-  type CoreOperationsShape,
+  type CoreOperationsService,
   type DownloadCallInput,
   HttpToolFailure,
   type OperationCallInput,

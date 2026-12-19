@@ -97,6 +97,19 @@ export {
   type ThemeState,
 } from "./engine";
 export {
+  type CubicBezierTuple,
+  cubicBezierCss,
+  MOTION_CSS_VARIABLES,
+  MOTION_DURATION_MS,
+  MOTION_EASING,
+  MOTION_EASING_CSS,
+  MOTION_SPEC,
+  type MotionDurationName,
+  type MotionEasingName,
+  type MotionPhase,
+  type OverlayMotionSpec,
+} from "./motion";
+export {
   type CssVariables,
   colorVariables,
   cssDeclarations,

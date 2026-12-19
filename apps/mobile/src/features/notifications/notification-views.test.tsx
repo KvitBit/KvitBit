@@ -100,6 +100,23 @@ describe("push", () => {
     expect(allText(tree)).toContain("Push");
   });
 
+  test("adds a webhook channel switch and groups operational and business topics", () => {
+    const rows = preferenceRowsFor({
+      prefs: decodePrefs({ preferences: [] }),
+      channels: notificationChannels({ push: true, webhook: true }),
+    });
+    const tree = hostTree(
+      <NotificationPreferencesView rows={rows} error={null} onToggle={() => undefined} />,
+      within,
+    );
+    const text = allText(tree);
+    expect(rows.length).toBe(18);
+    expect(findAll(tree, Switch).length).toBe(rows.length * 4);
+    expect(text).toContain("Webhook");
+    expect(text).toContain("Operational and security alerts");
+    expect(text).toContain("Business activity (opt-in)");
+  });
+
   test("lists devices with test and remove actions, or an empty state", () => {
     const id = PushDeviceId.make("0193a0b0-0000-7000-8000-0000000000c1");
     const onTest = mock((_: PushDeviceId) => undefined);

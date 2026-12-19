@@ -15,7 +15,7 @@ import {
   UiError,
 } from "@kvitbit/ui-port/api";
 import { parseIsoDate } from "@kvitbit/ui-port/format";
-import { type LocalStoreShape, type OnlineClient, recordIdOf } from "@kvitbit/ui-port/local";
+import { type LocalStoreService, type OnlineClient, recordIdOf } from "@kvitbit/ui-port/local";
 import type { AutosaveInput } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
@@ -24,7 +24,8 @@ import * as Option from "effect/Option";
 import * as Rec from "effect/Record";
 import * as Str from "effect/String";
 import type * as Types from "effect/Types";
-import { Edit3, Trash2 } from "lucide-react-native";
+import Edit3 from "lucide-react-native/icons/pen-line";
+import Trash2 from "lucide-react-native/icons/trash";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { I18n, LocalCopy } from "../../i18n/i18n-context";
 import { useI18n } from "../../i18n/i18n-provider";
@@ -304,7 +305,7 @@ function useExpenseRemotes(workspaceId: WorkspaceSummary["id"], expenseId: Expen
       () =>
         expenseId === null
           ? null
-          : (store: LocalStoreShape) =>
+          : (store: LocalStoreService) =>
               store
                 .get({ collection: "expenses", workspaceId, id: expenseId })
                 .pipe(Effect.map((got) => got.value)),

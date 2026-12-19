@@ -26,6 +26,7 @@ import {
   FORBIDDEN_OPT_OUT_ENV_VARS,
   findForbiddenOptOutFlag,
   isAlchemyProdPushMode,
+  isAlchemyProdWebhookMode,
   isBlobDriver,
   isBotProtectionMode,
   isEmailMode,
@@ -34,10 +35,12 @@ import {
   isPushMode,
   isValidDomain,
   isValidEmailFrom,
+  isWebhookMode,
   type PushMode,
   parseCsvDomainList,
   parseOptionalBoolean,
   validateOriginUrl,
+  type WebhookMode,
 } from "./deploy-preflight";
 
 const trailingDotPattern = /\.$/;
@@ -83,6 +86,18 @@ export const bankMailWebhookSecretBinding = (stage: KvitbitStage): KvitbitSecret
 export const pushTokenEncryptionKeySecretBinding = (stage: KvitbitStage): KvitbitSecretBinding => ({
   environmentVariable: "KVITBIT_PUSH_TOKEN_ENCRYPTION_KEY",
   secretId: `kvitbit-${stage}-push-token-encryption-key`,
+  managedExternally: true,
+  version: "latest",
+  required: true,
+  consumers: ["server", "runner"],
+});
+
+/** Pre-provisioned AES-256-GCM key for webhook signing secrets; both server and runner encrypt/decrypt. */
+export const webhookSecretEncryptionKeySecretBinding = (
+  stage: KvitbitStage,
+): KvitbitSecretBinding => ({
+  environmentVariable: "KVITBIT_WEBHOOK_SECRET_ENCRYPTION_KEY",
+  secretId: `kvitbit-${stage}-webhook-secret-encryption-key`,
   managedExternally: true,
   version: "latest",
   required: true,
@@ -148,6 +163,7 @@ export interface KvitbitStackConfig {
   readonly botProtectionMode?: BotProtectionMode | undefined;
   readonly pushMode?: PushMode | undefined;
   readonly fcmProjectId?: string | undefined;
+  readonly webhookMode?: WebhookMode | undefined;
   readonly alertEmail?: string | undefined;
   readonly posthogKey?: string | undefined;
   readonly posthogHost?: string | undefined;
@@ -540,6 +556,7 @@ const validateStack = (config: KvitbitStackConfig): StackConfigFailure | undefin
     validateEmailMode(config) ??
     validateBotProtectionMode(config) ??
     validatePushMode(config) ??
+    validateWebhookMode(config) ??
     validateSecretsKeyring(config) ??
     validateBankMail(config);
   if (invalid !== undefined) return invalid;
@@ -548,6 +565,7 @@ const validateStack = (config: KvitbitStackConfig): StackConfigFailure | undefin
   return (
     validateCloudflareEdge(config) ??
     validatePushSecrets(config) ??
+    validateWebhookSecrets(config) ??
     validateWorkloadSecrets(config) ??
     validateWorkloadStorageAndOrigin(config, blobDriver) ??
     validateRuntime(config)
@@ -931,6 +949,31 @@ const validatePushSecrets = (config: KvitbitStackConfig): StackConfigFailure | u
     return failStack(
       "secrets",
       "pushMode='fcm' requires KVITBIT_PUSH_TOKEN_ENCRYPTION_KEY secret binding for server and runner",
+    );
+  }
+  return undefined;
+};
+
+const validateWebhookMode = (config: KvitbitStackConfig): StackConfigFailure | undefined => {
+  if (config.webhookMode === undefined) return undefined;
+  if (!isWebhookMode(config.webhookMode)) {
+    return failStack("webhookMode", `invalid webhook mode '${String(config.webhookMode)}'`);
+  }
+  if (config.stage === "prod" && !isAlchemyProdWebhookMode(config.webhookMode)) {
+    return failStack(
+      "webhookMode",
+      `non-production webhook mode '${config.webhookMode}' is forbidden when stage='prod'`,
+    );
+  }
+  return undefined;
+};
+
+const validateWebhookSecrets = (config: KvitbitStackConfig): StackConfigFailure | undefined => {
+  if (config.webhookMode !== "http") return undefined;
+  if (!hasSecret(config, "KVITBIT_WEBHOOK_SECRET_ENCRYPTION_KEY", ["server", "runner"])) {
+    return failStack(
+      "secrets",
+      "webhookMode='http' requires KVITBIT_WEBHOOK_SECRET_ENCRYPTION_KEY secret binding for server and runner",
     );
   }
   return undefined;
@@ -1329,6 +1372,7 @@ const loadStackConfigForTarget = Effect.fn("Alchemy.loadStackConfigForTarget")(f
     botProtectionMode: runtime.botProtectionMode,
     pushMode: runtime.pushMode,
     fcmProjectId: runtime.fcmProjectId,
+    webhookMode: runtime.webhookMode,
     alertEmail: integrations.alertEmail,
     posthogKey: integrations.posthogKey,
     posthogHost: integrations.posthogHost,
@@ -1344,6 +1388,7 @@ const loadStackConfigForTarget = Effect.fn("Alchemy.loadStackConfigForTarget")(f
       ...defaultSecretBindings(stage, secrets),
       ...network.originSecretBindings,
       ...(runtime.pushMode === "fcm" ? [pushTokenEncryptionKeySecretBinding(stage)] : []),
+      ...(runtime.webhookMode === "http" ? [webhookSecretEncryptionKeySecretBinding(stage)] : []),
     ],
     dnsZones: network.dnsZones,
     edge: network.edge,
@@ -1461,47 +1506,45 @@ const loadWorkloadSizing = Effect.fn("Alchemy.loadWorkloadSizing")(function* (
   return { imageDigest, runnerCount, runnerMachineType, serverMinInstances, serverMaxInstances };
 });
 
+const loadOptionalMode = <T extends string>(
+  name: string,
+  isValid: (value: string) => value is T,
+): Effect.Effect<T | undefined, Config.ConfigError | InvalidStackConfig> =>
+  Effect.gen(function* () {
+    const raw = yield* optionalNonEmptyString(name);
+    if (raw === undefined) return undefined;
+    if (!isValid(raw)) {
+      return yield* InvalidStackConfig.make({
+        field: name,
+        reason: `unsupported ${name} '${raw}'`,
+      });
+    }
+    return raw;
+  });
+
 const loadRuntimeModes = Effect.fn("Alchemy.loadRuntimeModes")(function* () {
   const appOrigin = yield* optionalNonEmptyString("KVITBIT_APP_ORIGIN");
   const emailFrom = yield* optionalNonEmptyString("KVITBIT_EMAIL_FROM");
-
-  const emailModeRaw = yield* optionalNonEmptyString("KVITBIT_EMAIL_MODE");
-  if (emailModeRaw !== undefined && !isEmailMode(emailModeRaw)) {
-    return yield* InvalidStackConfig.make({
-      field: "KVITBIT_EMAIL_MODE",
-      reason: `unsupported KVITBIT_EMAIL_MODE '${emailModeRaw}'`,
-    });
-  }
-  const emailMode: EmailMode | undefined = emailModeRaw;
-
-  const blobDriverRaw = yield* optionalNonEmptyString("KVITBIT_BLOB_DRIVER");
-  if (blobDriverRaw !== undefined && !isBlobDriver(blobDriverRaw)) {
-    return yield* InvalidStackConfig.make({
-      field: "KVITBIT_BLOB_DRIVER",
-      reason: `unsupported KVITBIT_BLOB_DRIVER '${blobDriverRaw}'`,
-    });
-  }
-  const blobDriver: BlobDriver = blobDriverRaw ?? "gcs";
-
-  const botProtectionModeRaw = yield* optionalNonEmptyString("KVITBIT_BOT_PROTECTION_MODE");
-  if (botProtectionModeRaw !== undefined && !isBotProtectionMode(botProtectionModeRaw)) {
-    return yield* InvalidStackConfig.make({
-      field: "KVITBIT_BOT_PROTECTION_MODE",
-      reason: `unsupported KVITBIT_BOT_PROTECTION_MODE '${botProtectionModeRaw}'`,
-    });
-  }
-  const botProtectionMode: BotProtectionMode | undefined = botProtectionModeRaw;
-
-  const pushModeRaw = yield* optionalNonEmptyString("KVITBIT_PUSH_MODE");
-  if (pushModeRaw !== undefined && !isPushMode(pushModeRaw)) {
-    return yield* InvalidStackConfig.make({
-      field: "KVITBIT_PUSH_MODE",
-      reason: `unsupported KVITBIT_PUSH_MODE '${pushModeRaw}'`,
-    });
-  }
-  const pushMode: PushMode | undefined = pushModeRaw;
+  const emailMode = yield* loadOptionalMode("KVITBIT_EMAIL_MODE", isEmailMode);
+  const blobDriver: BlobDriver =
+    (yield* loadOptionalMode("KVITBIT_BLOB_DRIVER", isBlobDriver)) ?? "gcs";
+  const botProtectionMode = yield* loadOptionalMode(
+    "KVITBIT_BOT_PROTECTION_MODE",
+    isBotProtectionMode,
+  );
+  const pushMode = yield* loadOptionalMode("KVITBIT_PUSH_MODE", isPushMode);
   const fcmProjectId = yield* optionalNonEmptyString("KVITBIT_FCM_PROJECT_ID");
-  return { appOrigin, emailFrom, emailMode, blobDriver, botProtectionMode, pushMode, fcmProjectId };
+  const webhookMode = yield* loadOptionalMode("KVITBIT_WEBHOOK_MODE", isWebhookMode);
+  return {
+    appOrigin,
+    emailFrom,
+    emailMode,
+    blobDriver,
+    botProtectionMode,
+    pushMode,
+    fcmProjectId,
+    webhookMode,
+  };
 });
 
 const loadIntegrationConfig = Effect.fn("Alchemy.loadIntegrationConfig")(function* () {

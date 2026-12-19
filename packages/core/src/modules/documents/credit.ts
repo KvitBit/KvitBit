@@ -38,6 +38,7 @@ import { VatMath } from "../../engines/vat";
 import { appendAudit } from "../../shared/audit";
 import { newId } from "../../shared/ids";
 import { NumberingSeries } from "../numbering";
+import { emitDocumentIssued, emitDocumentPaidIfEntered } from "./alerts";
 import { mergeBuckets } from "./compose";
 import type { DocumentRecord, LineRecord } from "./record";
 import { DocumentsRepo } from "./repo";
@@ -560,5 +561,7 @@ export const issueCreditNote = Effect.fn("issueCreditNote")(function* (
     ],
     reason: input.reason,
   });
+  yield* emitDocumentIssued(caller, creditNote);
+  yield* emitDocumentPaidIfEntered(caller, original.settlement, updated);
   return { original: updated, creditNote } as const;
 });

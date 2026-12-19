@@ -492,18 +492,17 @@ const parseVatBreakdown = (u: WireField): VatBreakdownRecord | null => {
 
 const parseContactReminders = (value: WireField): ReminderPolicyRecord | undefined => {
   const rp = asRecord(value);
-  return rp["mode"] === "disabled"
-    ? { mode: "disabled" }
-    : rp["mode"] === "custom"
-      ? {
-          mode: "custom",
-          offsetsDays: Arr.isArray(rp["offsetsDays"])
-            ? Arr.map(rp["offsetsDays"], (x) => (readNumber(x) ? Math.trunc(x) : 0))
-            : [],
-        }
-      : rp["mode"] === "inherit"
-        ? { mode: "inherit" }
-        : undefined;
+  if (rp["mode"] === "disabled") return { mode: "disabled" };
+  if (rp["mode"] === "inherit") return { mode: "inherit" };
+  if (rp["mode"] === "custom") {
+    return {
+      mode: "custom",
+      offsetsDays: Arr.isArray(rp["offsetsDays"])
+        ? Arr.map(rp["offsetsDays"], (x) => (readNumber(x) ? Math.trunc(x) : 0))
+        : [],
+    };
+  }
+  return undefined;
 };
 
 const parseContactDefaults = (def: ReturnType<typeof asRecord>): ContactDefaultsRecord => {
@@ -1113,7 +1112,11 @@ export const partialDeductibilityPercent = (percent: string): number =>
 const expenseDeductibilityPercent = (
   mode: ExpensePreviewInput["deductibilityMode"],
   percent: string,
-): number => (mode === "full" ? 100 : mode === "none" ? 0 : partialDeductibilityPercent(percent));
+): number => {
+  if (mode === "full") return 100;
+  if (mode === "none") return 0;
+  return partialDeductibilityPercent(percent);
+};
 
 const expensePreviewCzk = (
   input: ExpensePreviewInput,

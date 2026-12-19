@@ -5,7 +5,7 @@
  * Cleanup checks must distinguish a failed read from a missing key.
  */
 
-import { KeyValue, type KeyValueShape } from "@kvitbit/ui-port/local";
+import { KeyValue, type KeyValueService } from "@kvitbit/ui-port/local";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -30,7 +30,7 @@ export const browserKeyValueEnvironment: KeyValueEnvironment = {
   session: () => globalThis.sessionStorage,
 };
 
-const make = (environment: KeyValueEnvironment): KeyValueShape => {
+const make = (environment: KeyValueEnvironment): KeyValueService => {
   const using = <A>(area: Area, use: (storage: Storage) => A) =>
     Effect.try({
       try: () => {
@@ -52,7 +52,7 @@ const make = (environment: KeyValueEnvironment): KeyValueShape => {
   };
 };
 
-export const defaultKeyValue: KeyValueShape = make(browserKeyValueEnvironment);
+export const defaultKeyValue: KeyValueService = make(browserKeyValueEnvironment);
 
 export const layer = (
   environment: KeyValueEnvironment = browserKeyValueEnvironment,

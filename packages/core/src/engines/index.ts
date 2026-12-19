@@ -2,7 +2,25 @@
  * Pure engines (`@kvitbit/core/engines`, core-ports section 5): thin re-exports over
  * `@kvitbit/domain/engines` so existing core imports stay intact. No services, no I/O; browser safe.
  */
-export * from "./calendar";
+export type { CalendarDay } from "./calendar";
+export {
+  addDays,
+  addDaysWithinRange,
+  addMonths,
+  addMonthsWithinRange,
+  compareDates,
+  daysBetween,
+  daysInMonth,
+  formatIsoDate,
+  fromEpochDay,
+  isCalendarDate,
+  isInIsoRange,
+  MAX_ISO_DATE,
+  parseIsoDate,
+  pragueDate,
+  pragueStartOfDay,
+  toEpochDay,
+} from "./calendar";
 export { divideRound, HUNDRED, roundAt, sumAll, ZERO } from "./decimal";
 export type { CnbFixing, FxRate } from "./fx";
 export { Fx } from "./fx";

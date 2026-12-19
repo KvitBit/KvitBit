@@ -39,6 +39,7 @@ import { withIdempotency } from "../../shared/idempotency";
 import { newId } from "../../shared/ids";
 import { CoreStore } from "../../store/CoreStore";
 import { NumberingSeries } from "../numbering";
+import { emitDocumentIssued, emitDocumentPaidIfEntered } from "./alerts";
 import type { DocumentSpec, LineSpec } from "./compose";
 import { applyPatch, compose, specFromRecord } from "./compose";
 import { remainingBuckets } from "./credit";
@@ -273,6 +274,8 @@ export const issueFinalInvoice = Effect.fn("issueFinalInvoice")(
           revision: updated.revision,
           changes: [{ path: "finalInvoice", before: null, after: id }],
         });
+        yield* emitDocumentIssued(caller, saved);
+        yield* emitDocumentPaidIfEntered(caller, "unpaid", saved);
         return yield* viewOf(saved);
       }),
     );

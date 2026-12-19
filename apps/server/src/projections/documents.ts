@@ -296,6 +296,18 @@ export const resolveDocumentFieldsAtRevision = (params: {
     };
   });
 
+const qrAmountForDocument = (view: DocumentView, amountDue?: BigDecimal.BigDecimal) => {
+  if (amountDue !== undefined) return amountDue;
+  if (
+    view.settlement === "paid" ||
+    view.settlement === "overpaid" ||
+    view.settlement === "credited"
+  ) {
+    return ZERO;
+  }
+  return view.totals.gross.amount;
+};
+
 /** Enriches a `DocumentView` with the canonical `paymentQr` if not already populated. */
 const enrichDocumentView = (
   view: DocumentView,
@@ -305,14 +317,7 @@ const enrichDocumentView = (
   if (view.paymentQr !== null || view.status === "cancelled") return view;
   const issuer = view.issuer;
   Schema.asserts(IssuerSnapshotData, issuer);
-  const amount =
-    amountDue !== undefined
-      ? amountDue
-      : view.settlement === "paid" ||
-          view.settlement === "overpaid" ||
-          view.settlement === "credited"
-        ? ZERO
-        : view.totals.gross.amount;
+  const amount = qrAmountForDocument(view, amountDue);
   const paymentQr = computeDocumentPaymentQr({
     kind: view.kind,
     status: view.status,

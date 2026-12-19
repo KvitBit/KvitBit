@@ -46,6 +46,7 @@ import {
   StackEnv,
   validateStackConfig,
   validateStackConfigSync,
+  webhookSecretEncryptionKeySecretBinding,
 } from "../src/config";
 import { validateDeployPreflight } from "../src/deploy-preflight";
 import { type PlainEnvVar, runnerPlainEnv, serverPlainEnv, serverSecretEnv } from "../src/env";
@@ -3588,4 +3589,265 @@ test("pushMode=fcm wires env vars, Secret Manager key for server and runner, and
       (g) => g.workload,
     ),
   ).toEqual(["server", "runner"]);
+});
+
+test("webhookMode=http wires env vars and Secret Manager key for server and runner", async () => {
+  const loaded = await Effect.runPromise(
+    loadStackConfig.pipe(
+      Effect.provide(
+        makeStackEnvLayer({
+          KVITBIT_STAGE: "prod",
+          KVITBIT_GCP_PROJECT_ID: "kvitbit-prod",
+          KVITBIT_GCP_PROJECT_NUMBER: "449188423567",
+          KVITBIT_GCP_REGION: "europe-west3",
+          KVITBIT_GCP_ZONE: "europe-west3-a",
+          KVITBIT_ALCHEMY_STATE_BUCKET: "alchemy-state-kvitbit-prod",
+          KVITBIT_IMAGE_DIGEST:
+            "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          KVITBIT_APP_ORIGIN: "https://kvitbit.com",
+          KVITBIT_EMAIL_MODE: "resend",
+          KVITBIT_EMAIL_FROM: "Kvitbit <noreply@kvitbit.cz>",
+          KVITBIT_BLOB_DRIVER: "gcs",
+          KVITBIT_BOT_PROTECTION_MODE: "altcha",
+          KVITBIT_EDGE_DOMAINS: "kvitbit.com",
+          KVITBIT_ENABLE_RESEND_SECRET: "true",
+          KVITBIT_ENABLE_ALTCHA_HMAC_KEY_SECRET: "true",
+          KVITBIT_WEBHOOK_MODE: "http",
+        }),
+      ),
+    ),
+  );
+
+  const serverPlain = serverPlainEnv({
+    config: loaded,
+    buckets: {
+      blobsBucket: loaded.blobsBucket,
+      mobileAssetsBucket: loaded.mobileAssetsBucket,
+    },
+  });
+  expect(serverPlain).toContainEqual({ name: "KVITBIT_WEBHOOK_MODE", value: "http" });
+
+  const serverSecrets = serverSecretEnv(loaded);
+  expect(serverSecrets).toContainEqual({
+    name: "KVITBIT_WEBHOOK_SECRET_ENCRYPTION_KEY",
+    valueSource: {
+      secretKeyRef: {
+        secret: "projects/kvitbit-prod/secrets/kvitbit-prod-webhook-secret-encryption-key",
+        version: "latest",
+      },
+    },
+  });
+
+  const runnerConfig = buildRunnerWorkerConfig({ config: loaded });
+  expect(runnerConfig.plainEnv).toContainEqual({ name: "KVITBIT_WEBHOOK_MODE", value: "http" });
+  expect(runnerConfig.secrets).toContainEqual({
+    environmentVariable: "KVITBIT_WEBHOOK_SECRET_ENCRYPTION_KEY",
+    secretId: "kvitbit-prod-webhook-secret-encryption-key",
+    version: "latest",
+    required: true,
+  });
+
+  expect(
+    Arr.some(
+      secretDeclarations(loaded),
+      (decl) => decl.secretId === "kvitbit-prod-webhook-secret-encryption-key",
+    ),
+  ).toBe(false);
+
+  const accessGrants = secretAccessorGrants(loaded);
+  expect(
+    Arr.map(
+      Arr.filter(accessGrants, (g) => g.secretId === "kvitbit-prod-webhook-secret-encryption-key"),
+      (g) => g.workload,
+    ),
+  ).toEqual(["server", "runner"]);
+});
+
+test("webhookMode validation enforces prod modes, staging support, and required encryption key", async () => {
+  const baseProdEnv = {
+    KVITBIT_STAGE: "prod",
+    KVITBIT_GCP_PROJECT_ID: "kvitbit-prod",
+    KVITBIT_GCP_PROJECT_NUMBER: "449188423567",
+    KVITBIT_GCP_REGION: "europe-west3",
+    KVITBIT_GCP_ZONE: "europe-west3-a",
+    KVITBIT_ALCHEMY_STATE_BUCKET: "alchemy-state-kvitbit-prod",
+    KVITBIT_IMAGE_DIGEST: "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    KVITBIT_APP_ORIGIN: "https://kvitbit.com",
+    KVITBIT_EMAIL_MODE: "resend",
+    KVITBIT_EMAIL_FROM: "Kvitbit <noreply@kvitbit.cz>",
+    KVITBIT_BLOB_DRIVER: "gcs",
+    KVITBIT_BOT_PROTECTION_MODE: "altcha",
+    KVITBIT_EDGE_DOMAINS: "kvitbit.com",
+    KVITBIT_ENABLE_RESEND_SECRET: "true",
+    KVITBIT_ENABLE_ALTCHA_HMAC_KEY_SECRET: "true",
+  };
+
+  // Explicit disabled projects KVITBIT_WEBHOOK_MODE=disabled without binding the encryption key.
+  const disabled = await Effect.runPromise(
+    loadStackConfig.pipe(
+      Effect.provide(makeStackEnvLayer({ ...baseProdEnv, KVITBIT_WEBHOOK_MODE: "disabled" })),
+    ),
+  );
+  expect(disabled.webhookMode).toBe("disabled");
+  expect(
+    serverPlainEnv({
+      config: disabled,
+      buckets: {
+        blobsBucket: disabled.blobsBucket,
+        mobileAssetsBucket: disabled.mobileAssetsBucket,
+      },
+    }),
+  ).toContainEqual({ name: "KVITBIT_WEBHOOK_MODE", value: "disabled" });
+  expect(buildRunnerWorkerConfig({ config: disabled }).plainEnv).toContainEqual({
+    name: "KVITBIT_WEBHOOK_MODE",
+    value: "disabled",
+  });
+  expect(
+    Arr.some(serverSecretEnv(disabled), (s) => s.name === "KVITBIT_WEBHOOK_SECRET_ENCRYPTION_KEY"),
+  ).toBe(false);
+  expect(
+    Arr.some(
+      buildRunnerWorkerConfig({ config: disabled }).secrets,
+      (s) => s.environmentVariable === "KVITBIT_WEBHOOK_SECRET_ENCRYPTION_KEY",
+    ),
+  ).toBe(false);
+
+  // Absent mode keeps webhookMode unset and omits the encryption key.
+  const absent = await Effect.runPromise(
+    loadStackConfig.pipe(Effect.provide(makeStackEnvLayer(baseProdEnv))),
+  );
+  expect(absent.webhookMode).toBeUndefined();
+  expect(
+    Arr.some(
+      serverPlainEnv({
+        config: absent,
+        buckets: {
+          blobsBucket: absent.blobsBucket,
+          mobileAssetsBucket: absent.mobileAssetsBucket,
+        },
+      }),
+      (v) => v.name === "KVITBIT_WEBHOOK_MODE",
+    ),
+  ).toBe(false);
+
+  // Prod rejects capture, console, and unsupported modes in both loadStackConfig and preflight.
+  for (const rejectedMode of ["capture", "console", "smtp"] as const) {
+    const exit = await Effect.runPromiseExit(
+      loadStackConfig.pipe(
+        Effect.provide(makeStackEnvLayer({ ...baseProdEnv, KVITBIT_WEBHOOK_MODE: rejectedMode })),
+      ),
+    );
+    expect(exit._tag).toBe("Failure");
+
+    const preflight = validateDeployPreflight({
+      KVITBIT_STAGE: "prod",
+      GCP_PROJECT_ID: "kvitbit-prod",
+      GCP_PROJECT_NUMBER: "449188423567",
+      GCP_REGION: "europe-west3",
+      GCP_ZONE: "europe-west3-a",
+      GCP_WORKLOAD_IDENTITY_PROVIDER:
+        "projects/449188423567/locations/global/workloadIdentityPools/gh/providers/gh",
+      GCP_DEPLOYER_SERVICE_ACCOUNT: "deployer@kvitbit-prod.iam.gserviceaccount.com",
+      ALCHEMY_STATE_BUCKET: "alchemy-state-kvitbit-prod",
+      APP_ORIGIN: "https://kvitbit.com",
+      EMAIL_FROM: "Kvitbit <noreply@kvitbit.cz>",
+      KVITBIT_EDGE_DOMAINS: "kvitbit.com",
+      KVITBIT_EMAIL_MODE: "resend",
+      KVITBIT_BLOB_DRIVER: "gcs",
+      KVITBIT_BOT_PROTECTION_MODE: "altcha",
+      KVITBIT_ENABLE_RESEND_SECRET: "true",
+      KVITBIT_ENABLE_ALTCHA_HMAC_KEY_SECRET: "true",
+      KVITBIT_WEBHOOK_MODE: rejectedMode,
+    });
+    expect(preflight).toMatchObject({ ok: false, field: "KVITBIT_WEBHOOK_MODE" });
+  }
+
+  // Missing or single-workload encryption key binding is rejected when webhookMode=http.
+  const baseProdConfig = sampleProdConfig();
+  expect(validateStackConfigSync({ ...baseProdConfig, webhookMode: "capture" })).toMatchObject({
+    ok: false,
+    error: { field: "webhookMode" },
+  });
+  expect(validateStackConfigSync({ ...baseProdConfig, webhookMode: "console" })).toMatchObject({
+    ok: false,
+    error: { field: "webhookMode" },
+  });
+  expect(validateStackConfigSync({ ...baseProdConfig, webhookMode: "http" })).toMatchObject({
+    ok: false,
+    error: { field: "secrets" },
+  });
+  const serverOnlyBinding = {
+    ...webhookSecretEncryptionKeySecretBinding("prod"),
+    consumers: ["server"] as const,
+  };
+  expect(
+    validateStackConfigSync({
+      ...baseProdConfig,
+      webhookMode: "http",
+      secrets: [...baseProdConfig.secrets, serverOnlyBinding],
+    }),
+  ).toMatchObject({ ok: false, error: { field: "secrets" } });
+  const runnerOnlyBinding = {
+    ...webhookSecretEncryptionKeySecretBinding("prod"),
+    consumers: ["runner"] as const,
+  };
+  expect(
+    validateStackConfigSync({
+      ...baseProdConfig,
+      webhookMode: "http",
+      secrets: [...baseProdConfig.secrets, runnerOnlyBinding],
+    }),
+  ).toMatchObject({ ok: false, error: { field: "secrets" } });
+  expect(
+    validateStackConfigSync({
+      ...baseProdConfig,
+      webhookMode: "http",
+      secrets: [...baseProdConfig.secrets, webhookSecretEncryptionKeySecretBinding("prod")],
+    }),
+  ).toMatchObject({ ok: true });
+
+  // Staging allows capture/console without encryption key and wires the staging key for http.
+  const baseStagingEnv = {
+    ...baseProdEnv,
+    KVITBIT_STAGE: "staging",
+    KVITBIT_EMAIL_MODE: "capture",
+    KVITBIT_BOT_PROTECTION_MODE: "none",
+    KVITBIT_ENABLE_RESEND_SECRET: "false",
+    KVITBIT_ENABLE_ALTCHA_HMAC_KEY_SECRET: "false",
+  };
+  for (const mode of ["capture", "console"] as const) {
+    const staging = await Effect.runPromise(
+      loadStackConfig.pipe(
+        Effect.provide(makeStackEnvLayer({ ...baseStagingEnv, KVITBIT_WEBHOOK_MODE: mode })),
+      ),
+    );
+    expect(staging.webhookMode).toBe(mode);
+    expect(
+      Arr.some(serverSecretEnv(staging), (s) => s.name === "KVITBIT_WEBHOOK_SECRET_ENCRYPTION_KEY"),
+    ).toBe(false);
+  }
+  const stagingHttp = await Effect.runPromise(
+    loadStackConfig.pipe(
+      Effect.provide(makeStackEnvLayer({ ...baseStagingEnv, KVITBIT_WEBHOOK_MODE: "http" })),
+    ),
+  );
+  expect(stagingHttp.webhookMode).toBe("http");
+  expect(
+    Arr.some(
+      serverSecretEnv(stagingHttp),
+      (s) =>
+        s.name === "KVITBIT_WEBHOOK_SECRET_ENCRYPTION_KEY" &&
+        s.valueSource.secretKeyRef.secret ===
+          "projects/kvitbit-prod/secrets/kvitbit-staging-webhook-secret-encryption-key",
+    ),
+  ).toBe(true);
+  expect(
+    validateStackConfigSync({
+      ...stagingHttp,
+      secrets: Arr.filter(
+        stagingHttp.secrets,
+        (s) => s.environmentVariable !== "KVITBIT_WEBHOOK_SECRET_ENCRYPTION_KEY",
+      ),
+    }),
+  ).toMatchObject({ ok: false, error: { field: "secrets" } });
 });

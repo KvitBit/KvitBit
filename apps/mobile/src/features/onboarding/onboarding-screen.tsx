@@ -1,7 +1,9 @@
 import type { TaxRegime } from "@kvitbit/domain/contract";
+import { formatDate } from "@kvitbit/ui-port/format";
 import { enumText } from "@kvitbit/ui-port/i18n";
 import * as Str from "effect/String";
-import { Building2, Search } from "lucide-react-native";
+import Building2 from "lucide-react-native/icons/building-complex";
+import Search from "lucide-react-native/icons/search";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import {
@@ -232,24 +234,27 @@ function EntityStep({
 }
 
 function AresBanner({ status }: { readonly status: AresStatus }) {
-  const { t, local } = useI18n();
+  const { t, local, locale } = useI18n();
   switch (status._tag) {
-    case "found":
-      return status.terminatedOn === null ? (
-        <Banner tone="info" text={t("onboarding.wizard.entity.found")} />
-      ) : (
+    case "found": {
+      if (status.terminatedOn === null) {
+        return <Banner tone="info" text={t("onboarding.wizard.entity.found")} />;
+      }
+      const date = formatDate({ locale, date: status.terminatedOn });
+      return (
         <Banner
           tone="warning"
           text={local({
-            cs: `ARES: firma má datum zániku (${status.terminatedOn}). Zkontrolujte údaje.`,
-            en: `ARES reports this company terminated on ${status.terminatedOn}. Verify details.`,
-            pl: `Według ARES firma zakończyła działalność ${status.terminatedOn}. Sprawdź dane.`,
-            sk: `Podľa ARES firma zanikla ${status.terminatedOn}. Skontrolujte údaje.`,
-            uk: `Згідно з ARES, компанія припинила діяльність ${status.terminatedOn}. Перевірте дані.`,
-            vi: `Theo ARES, công ty này đã chấm dứt hoạt động vào ngày ${status.terminatedOn}. Hãy kiểm tra lại thông tin.`,
+            cs: `ARES: firma má datum zániku (${date}). Zkontrolujte údaje.`,
+            en: `ARES reports this company terminated on ${date}. Verify details.`,
+            pl: `Według ARES firma zakończyła działalność ${date}. Sprawdź dane.`,
+            sk: `Podľa ARES firma zanikla ${date}. Skontrolujte údaje.`,
+            uk: `Згідно з ARES, компанія припинила діяльність ${date}. Перевірте дані.`,
+            vi: `Theo ARES, công ty này đã chấm dứt hoạt động vào ngày ${date}. Hãy kiểm tra lại thông tin.`,
           })}
         />
       );
+    }
     case "not_found":
       return <Banner tone="warning" text={t("onboarding.wizard.entity.notFound")} />;
     case "unavailable":

@@ -1,13 +1,13 @@
 import { expect, test } from "bun:test";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
-import { EditConflicts, LocalEngine, type LocalStoreShape } from "../../src/local";
+import { EditConflicts, LocalEngine, type LocalStoreService } from "../../src/local";
 import { Fake, run, setup, USER, WS } from "./support";
 
 const scope = { _tag: "Workspace", workspaceId: WS } as const;
 const id = "c-9";
 const kind = "contacts.update";
-const read = (store: LocalStoreShape) => EditConflicts.read(store, WS, kind, id);
+const read = (store: LocalStoreService) => EditConflicts.read(store, WS, kind, id);
 const input = { workspaceId: WS, contactId: id, expectedRevision: 1, payload: { name: "Mine" } };
 
 const stale = Effect.fn("test.stale")(function* (offline: boolean) {

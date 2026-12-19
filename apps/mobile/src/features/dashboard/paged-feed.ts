@@ -6,7 +6,7 @@ import {
   Remote as RemoteOps,
   UiError,
 } from "@kvitbit/ui-port/api";
-import type { LocalStoreShape } from "@kvitbit/ui-port/local";
+import type { LocalStoreService } from "@kvitbit/ui-port/local";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import { type Dispatch, type SetStateAction, useEffect, useState } from "react";
@@ -23,7 +23,7 @@ import {
 export const feedRequest = Effect.timeout(DEFAULT_TIMEOUT);
 
 export interface PagedFeedRequest<A, E> {
-  readonly load: ((store: LocalStoreShape) => Effect.Effect<A, E>) | null;
+  readonly load: ((store: LocalStoreService) => Effect.Effect<A, E>) | null;
   readonly workspaceId?: WorkspaceId;
   readonly collections?: StoreChangeFilter["collections"];
 }
@@ -48,7 +48,7 @@ export const scanFeedPages = Effect.fn("scanFeedPages")(function* <A, E, F>({
   } while (cursor !== null);
 });
 
-type StoreFeed<A, E> = (store: LocalStoreShape) => Effect.Effect<A, E>;
+type StoreFeed<A, E> = (store: LocalStoreService) => Effect.Effect<A, E>;
 
 const readPagedFeed = <A, E>(
   store: ApiRunner["store"],

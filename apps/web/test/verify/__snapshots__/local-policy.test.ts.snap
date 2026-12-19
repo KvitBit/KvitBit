@@ -35,13 +35,17 @@ notifications.registerPushDevice | POST | write | server — Delivery and device
 notifications.revokePushDevice | DELETE | write | server — Delivery and device subscriptions belong to the notification service
 notifications.testPushDevice | POST | write | server — Delivery and device subscriptions belong to the notification service
 notifications.vapidPublicKey | GET | read | server — Delivery and device subscriptions belong to the notification service
+notifications.listPersonalWebhooks | GET | read | server — Webhook delivery and notification routing run on the server
+notifications.createPersonalWebhook | POST | write | server — Webhook delivery and notification routing run on the server
+notifications.updatePersonalWebhook | PATCH | write | server — Webhook delivery and notification routing run on the server
+notifications.deletePersonalWebhook | DELETE | write | server — Webhook delivery and notification routing run on the server
+notifications.testPersonalWebhook | POST | write | server — Webhook delivery and notification routing run on the server
+notifications.rotatePersonalWebhookSecret | POST | write | server — Webhook delivery and notification routing run on the server
+notifications.expirePersonalWebhookPreviousSecret | POST | write | server — Webhook delivery and notification routing run on the server
+notifications.listPersonalWebhookDeliveries | GET | read | server — Webhook delivery and notification routing run on the server
+notifications.redeliverPersonalWebhookDelivery | POST | write | server — Webhook delivery and notification routing run on the server
 workspaceNotifications.getPreferences | GET | read | server — Exact workspace snapshot on connection loss, invalidated by the change feed
 workspaceNotifications.updatePreferences | PATCH | write | server — Webhook delivery and notification routing run on the server
-workspaceNotifications.listWebhooks | GET | read | server — Webhook delivery and notification routing run on the server
-workspaceNotifications.createWebhook | POST | write | server — Webhook delivery and notification routing run on the server
-workspaceNotifications.updateWebhook | PATCH | write | server — Webhook delivery and notification routing run on the server
-workspaceNotifications.deleteWebhook | DELETE | write | server — Webhook delivery and notification routing run on the server
-workspaceNotifications.testWebhook | POST | write | server — Webhook delivery and notification routing run on the server
 workspace.current | GET | lookup workspace | store
 workspace.updateIssuingEntity | PATCH | write | server — Issuing identity, numbering and banking affect financial output
 workspace.updateSettings | PATCH | queue workspace.updateSettings | store
@@ -73,6 +77,15 @@ apiKeys.createApiKey | POST | write | server — Key issuance and revocation req
 apiKeys.revokeApiKey | DELETE | write | server — Key issuance and revocation require current access
 connectedApps.listConnectedApps | GET | read | server — Grant revocation is immediate
 connectedApps.revokeConnectedApp | DELETE | write | server — Grant revocation is immediate
+workspaceWebhooks.listWebhooks | GET | read | server — Webhook delivery and notification routing run on the server
+workspaceWebhooks.createWebhook | POST | write | server — Webhook delivery and notification routing run on the server
+workspaceWebhooks.updateWebhook | PATCH | write | server — Webhook delivery and notification routing run on the server
+workspaceWebhooks.deleteWebhook | DELETE | write | server — Webhook delivery and notification routing run on the server
+workspaceWebhooks.testWebhook | POST | write | server — Webhook delivery and notification routing run on the server
+workspaceWebhooks.rotateWebhookSecret | POST | write | server — Webhook delivery and notification routing run on the server
+workspaceWebhooks.expireWebhookPreviousSecret | POST | write | server — Webhook delivery and notification routing run on the server
+workspaceWebhooks.listWebhookDeliveries | GET | read | server — Webhook delivery and notification routing run on the server
+workspaceWebhooks.redeliverWebhookDelivery | POST | write | server — Webhook delivery and notification routing run on the server
 contacts.search | GET | list contacts | store
 contacts.get | GET | get contacts | store
 contacts.create | POST | queue contacts.create | store

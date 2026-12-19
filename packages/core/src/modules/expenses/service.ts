@@ -62,6 +62,7 @@ import { withIdempotency } from "../../shared/idempotency";
 import { IdGenerator, newId } from "../../shared/ids";
 import { checkRevision } from "../../shared/revision";
 import { CoreStore } from "../../store/CoreStore";
+import { Alerts } from "../notifications/emit";
 import type { ExpenseFields, ExpenseRow, SupplierRecord, SupplierRef } from "./model";
 import {
   computeFigures,
@@ -172,6 +173,7 @@ export const makeExpenses = Effect.fn("makeExpenses")(function* (options: Expens
   const blobs = yield* BlobStorage;
   const rates = yield* FxFixings;
   const suppliers = yield* ExpenseSuppliers;
+  const alerts = yield* Alerts;
   const ids = yield* IdGenerator;
 
   const provide = <A, E>(
@@ -179,7 +181,7 @@ export const makeExpenses = Effect.fn("makeExpenses")(function* (options: Expens
   ): Effect.Effect<A, E> =>
     effect.pipe(Effect.provideService(CoreStore, store), Effect.provideService(IdGenerator, ids));
 
-  const services = { store, repo, blobs, rates, suppliers, ...limits };
+  const services = { store, repo, blobs, rates, suppliers, alerts, ...limits };
   const impl: ExpensesImpl = {
     record: (caller, input, opts) => provide(recordExpense(services, caller, input, opts)),
     edit: (caller, id, patch, expectedRevision) =>
@@ -240,6 +242,7 @@ interface ExpenseServices {
   readonly blobs: BlobStorage["Service"];
   readonly rates: FxFixings["Service"];
   readonly suppliers: ExpenseSuppliers["Service"];
+  readonly alerts: Alerts["Service"];
   readonly maxBytes: number;
   readonly types: ReadonlyArray<string>;
 }
@@ -264,20 +267,19 @@ const resolveSupplier = (
   suppliers: ExpenseSuppliers["Service"],
   caller: Caller,
   ref: SupplierRef,
-) =>
-  "contact" in ref
-    ? Effect.map(suppliers.contact(caller, ref.contact), snapshotSupplier)
-    : "ico" in ref
-      ? Effect.map(suppliers.fromIco(caller, ref.ico), snapshotSupplier)
-      : Effect.succeed<SupplierRecord>(
-          snapshotSupplier({
-            contactId: null,
-            name: ref.manual.name,
-            ico: ref.manual.ico ?? null,
-            dic: ref.manual.dic ?? null,
-            country: ref.manual.country ?? null,
-          }),
-        );
+) => {
+  if ("contact" in ref) return Effect.map(suppliers.contact(caller, ref.contact), snapshotSupplier);
+  if ("ico" in ref) return Effect.map(suppliers.fromIco(caller, ref.ico), snapshotSupplier);
+  return Effect.succeed<SupplierRecord>(
+    snapshotSupplier({
+      contactId: null,
+      name: ref.manual.name,
+      ico: ref.manual.ico ?? null,
+      dic: ref.manual.dic ?? null,
+      country: ref.manual.country ?? null,
+    }),
+  );
+};
 
 const EXPENSE_VS_PATTERN = /^\d{1,10}$/;
 
@@ -298,8 +300,10 @@ const keep = <A>(existing: A, patch: A | undefined): A => (patch === undefined ?
 const patchTotal = (
   existing: ExpenseRow["total"],
   patch: ExpenseFields["total"],
-): ExpenseRow["total"] =>
-  patch === undefined ? existing : patch === null ? null : BigDecimal.normalize(patch);
+): ExpenseRow["total"] => {
+  if (patch === undefined) return existing;
+  return patch === null ? null : BigDecimal.normalize(patch);
+};
 
 const patchVatLines = (
   existing: ExpenseRow["vatLines"],
@@ -440,7 +444,7 @@ const isExpenseId = Schema.is(ExpenseIdSchema);
 
 const recordExpense = Effect.fnUntraced(
   function* (
-    { repo, rates, suppliers }: ExpenseServices,
+    { repo, rates, suppliers, alerts }: ExpenseServices,
     ...[caller, input, opts]: Parameters<ExpensesImpl["record"]>
   ) {
     const { caller: workspaceCaller, workspaceId } = yield* authorizeInWorkspace(
@@ -506,6 +510,21 @@ const recordExpense = Effect.fnUntraced(
           action: "expense.record",
           revision: saved.revision,
         });
+        yield* alerts.emit({
+          workspaceId,
+          actorUserId: workspaceCaller._tag === "Member" ? workspaceCaller.userId : null,
+          resource: { type: "Expense", id: saved.id },
+          dedupeKey: `expense.created:${saved.id}`,
+          params: {
+            topic: "expense.created",
+            version: 1,
+            expenseId: saved.id,
+            description: saved.note ?? saved.supplierDocumentNumber ?? null,
+            currency: saved.currency,
+            amount: formatExpenseAmount(saved),
+            supplierName: saved.supplier?.name ?? null,
+          },
+        });
         return yield* viewOf(repo, workspaceId, saved);
       }),
     );
@@ -513,6 +532,16 @@ const recordExpense = Effect.fnUntraced(
   orUnavailable,
   dieOnUnique,
 );
+
+function formatExpenseAmount(saved: {
+  readonly figures: {
+    readonly totals: { readonly gross: { readonly amount: BigDecimal.BigDecimal } };
+  } | null;
+  readonly total: BigDecimal.BigDecimal | null;
+}): string | null {
+  if (saved.figures !== null) return BigDecimal.format(saved.figures.totals.gross.amount);
+  return saved.total === null ? null : BigDecimal.format(saved.total);
+}
 
 const editExpense = Effect.fnUntraced(
   function* (
@@ -561,7 +590,7 @@ const editExpense = Effect.fnUntraced(
 
 const removeExpense = Effect.fnUntraced(
   function* (
-    { store, repo }: ExpenseServices,
+    { store, repo, alerts }: ExpenseServices,
     ...[caller, id, expectedRevision]: Parameters<ExpensesImpl["remove"]>
   ) {
     const { workspaceId } = yield* authorizeInWorkspace(caller, "expense.write");
@@ -582,6 +611,20 @@ const removeExpense = Effect.fnUntraced(
           subject: subject(id),
           action: "expense.remove",
           revision: saved.revision,
+        });
+        yield* alerts.emit({
+          workspaceId,
+          actorUserId: caller._tag === "Member" ? caller.userId : null,
+          resource: { type: "Expense", id: saved.id },
+          dedupeKey: `expense.deleted:${saved.id}`,
+          params: {
+            topic: "expense.deleted",
+            version: 1,
+            expenseId: saved.id,
+            description: saved.note ?? saved.supplierDocumentNumber ?? null,
+            currency: saved.currency,
+            amount: formatExpenseAmount(saved),
+          },
         });
       }),
     );

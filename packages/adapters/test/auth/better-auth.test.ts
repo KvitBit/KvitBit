@@ -72,12 +72,13 @@ const cimdDocument = (clientId: string, extra: Schema.JsonObject = {}) => ({
   ...extra,
 });
 const cimdFetches: Array<string> = [];
+const requestUrlOf = (input: string | URL | Request): string => {
+  if (Schema.is(Schema.String)(input)) return input;
+  return input instanceof URL ? input.href : input.url;
+};
+
 const fetchClientMetadata = (input: string | URL | Request) => {
-  const url = Schema.is(Schema.String)(input)
-    ? input
-    : input instanceof URL
-      ? input.href
-      : input.url;
+  const url = requestUrlOf(input);
   cimdFetches.push(url);
   if (url === CIMD_CLIENT_ID) return Response.json(cimdDocument(CIMD_CLIENT_ID));
   if (url === CIMD_SLOW_CLIENT_ID) {
@@ -232,8 +233,10 @@ describe("makeAuth configuration", () => {
     expect(options.user.deleteUser.enabled).toBe(true);
     expect(OAUTH_SCOPES_SUPPORTED).toContain("kvitbit:read");
     expect(OAUTH_SCOPES_SUPPORTED).toContain("kvitbit:documents:write");
+    expect(OAUTH_SCOPES_SUPPORTED).toContain("kvitbit:notifications:read");
+    expect(OAUTH_SCOPES_SUPPORTED).toContain("kvitbit:webhooks:write");
     expect(OAUTH_SCOPES_SUPPORTED).toContain("offline_access");
-    expect(OAUTH_SCOPES_SUPPORTED).toHaveLength(2 + 20 + 1);
+    expect(OAUTH_SCOPES_SUPPORTED).toHaveLength(2 + 24 + 1);
     expect(OAUTH_CONSENT_DISABLED_PATHS).toEqual([
       "/oauth2/get-consent",
       "/oauth2/get-consents",

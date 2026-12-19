@@ -15,7 +15,7 @@ import {
   tryReserveNumber,
 } from "@kvitbit/adapters/sql";
 import { DocumentsModule } from "@kvitbit/core";
-import type { CoreStoreShape, RequestLogEntry, RequestScope } from "@kvitbit/core/ports";
+import type { CoreStoreService, RequestLogEntry, RequestScope } from "@kvitbit/core/ports";
 import { CoreStore, type StoreUnavailable } from "@kvitbit/core/ports";
 import {
   AuditEntry,
@@ -178,7 +178,7 @@ const transactionOperations = (sql: SqlClient.SqlClient) => {
   return { transaction, requireTransaction };
 };
 
-type RequestLog = CoreStoreShape["requestLog"];
+type RequestLog = CoreStoreService["requestLog"];
 
 const toLogEntry = (
   scope: RequestScope,
@@ -266,7 +266,7 @@ const makeCoreStoreSql = Effect.gen(function* () {
   const db = withStoreSql(sql);
   const { transaction, requireTransaction } = transactionOperations(sql);
 
-  const store: CoreStoreShape = {
+  const store: CoreStoreService = {
     transaction,
     afterCommit: makeAfterCommit(sql, requireTransaction),
     counters: {
@@ -290,7 +290,7 @@ const makeCoreStoreSql = Effect.gen(function* () {
 function makeAfterCommit(
   sql: SqlClient.SqlClient,
   requireTransaction: (op: string) => Effect.Effect<void>,
-): CoreStoreShape["afterCommit"] {
+): CoreStoreService["afterCommit"] {
   return (effect) =>
     Effect.andThen(
       requireTransaction("afterCommit"),
@@ -309,7 +309,7 @@ function makeAfterCommit(
 function requestLogOperations(
   sql: SqlClient.SqlClient,
   db: ReturnType<typeof withStoreSql>,
-): CoreStoreShape["requestLog"] {
+): CoreStoreService["requestLog"] {
   return {
     claim: claimLoggedRequest(db),
     lookup: lookupLoggedRequest(db),
@@ -320,7 +320,7 @@ function requestLogOperations(
 function auditOperations(
   sql: SqlClient.SqlClient,
   requireTransaction: (op: string) => Effect.Effect<void>,
-): CoreStoreShape["audit"] {
+): CoreStoreService["audit"] {
   return {
     append: (workspaceId, entry) =>
       Effect.andThen(
@@ -375,7 +375,7 @@ const toChangeEntry = (row: DbRow): ChangeEntry =>
  * Reads of `sync_changes`, written only by the `sync_record_change` triggers at COMMIT (rule
  * S8). The watermark takes the newest entry per collection through its index.
  */
-const changeLogSql = (sql: SqlClient.SqlClient): CoreStoreShape["changes"] => ({
+const changeLogSql = (sql: SqlClient.SqlClient): CoreStoreService["changes"] => ({
   snapshot: Effect.fn("CoreStoreSql.changes.snapshot")(function* (workspaceId, collections) {
     const rows = yield* unavailable(
       sql<DbRow>`select

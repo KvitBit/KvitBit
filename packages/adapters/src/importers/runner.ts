@@ -240,12 +240,12 @@ const importExpense = Effect.fn("importExpense")(function* (
   const expenses = yield* Expenses;
   const contactId =
     exp.supplierExternalId !== undefined ? contactIdMap.get(exp.supplierExternalId) : undefined;
-  const supplier =
-    contactId !== undefined
-      ? { contact: contactId }
-      : exp.supplierManual !== undefined
-        ? { manual: exp.supplierManual }
-        : undefined;
+  const resolveSupplier = () => {
+    if (contactId !== undefined) return { contact: contactId };
+    if (exp.supplierManual !== undefined) return { manual: exp.supplierManual };
+    return undefined;
+  };
+  const supplier = resolveSupplier();
 
   const recorded = yield* expenses.record(
     caller,

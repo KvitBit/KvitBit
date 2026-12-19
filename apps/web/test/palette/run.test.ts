@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it as test } from "bun:test";
 import { ContactId, DocumentId, ExpenseId, UserId } from "@kvitbit/domain/contract";
 import { COMMANDS } from "@kvitbit/ui-port/commands";
-import type { LocalStoreShape } from "@kvitbit/ui-port/local";
+import type { LocalStoreService } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
@@ -95,7 +95,7 @@ afterEach(() => {
   restore = null;
 });
 
-const run = (req: RunRequest, store: Partial<LocalStoreShape> = {}): Promise<RunOutcome> =>
+const run = (req: RunRequest, store: Partial<LocalStoreService> = {}): Promise<RunOutcome> =>
   Effect.runPromise(
     runCommand(req).pipe(
       Effect.provide(testRunApi({ store })),
@@ -444,13 +444,11 @@ describe("palette runners", () => {
       deviceLabel: `d${n}`,
       lastSeenAt: "2026-12-01T00:00:00Z",
     });
-    answering((entry) =>
-      entry.method === "GET"
-        ? Response.json({ devices: [device(1), device(2)] })
-        : Str.includes("0701")(entry.path)
-          ? new Response(null, { status: 500 })
-          : Response.json({ sent: true }),
-    );
+    answering((entry) => {
+      if (entry.method === "GET") return Response.json({ devices: [device(1), device(2)] });
+      if (Str.includes("0701")(entry.path)) return new Response(null, { status: 500 });
+      return Response.json({ sent: true });
+    });
     const outcome = await run(request({ id: "pushDevice.sendTest" }));
     expect(outcome).toMatchObject({ _tag: "Done", toast: "Test notification sent" });
   });
@@ -461,6 +459,32 @@ describe("palette runners", () => {
     expect(outcome).toMatchObject({
       toast: "Share link created",
       navigate: href({ _tag: "Document", ws: ws.slug, id: DOC_ID, tab: "share" }),
+    });
+  });
+
+  test("report.fxRate formats the CNB fixing date for the active locale", async () => {
+    answering(() =>
+      Response.json({
+        currency: "EUR",
+        quantity: 1,
+        rate: "25.2",
+        fixingDate: "2026-12-07",
+        source: "cnb",
+      }),
+    );
+    const enOutcome = await run(
+      request({ id: "report.fxRate", locale: "en", params: { currency: "EUR" } }),
+    );
+    expect(enOutcome).toMatchObject({
+      _tag: "Done",
+      toast: "CNB rate 7 Dec 2026: 1 EUR = 25.2 CZK",
+    });
+    const csOutcome = await run(
+      request({ id: "report.fxRate", locale: "cs", params: { currency: "EUR" } }),
+    );
+    expect(csOutcome).toMatchObject({
+      _tag: "Done",
+      toast: "Kurz ČNB 7. 12. 2026: 1 EUR = 25,2 CZK",
     });
   });
 

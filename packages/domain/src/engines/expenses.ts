@@ -129,11 +129,12 @@ const selfAssessedBuckets = (
     const g = groups.get(key) ?? { treatment: line.treatment, as, base: ZERO };
     groups.set(key, { ...g, base: BigDecimal.sum(g.base, line.base) });
   }
-  const ordered = [...groups.values()].sort(
-    (a, b) =>
-      TREATMENTS.indexOf(a.treatment) - TREATMENTS.indexOf(b.treatment) ||
-      (a.as === b.as ? 0 : a.as === "standard" ? -1 : 1),
-  );
+  const ordered = [...groups.values()].sort((a, b) => {
+    const cmp = TREATMENTS.indexOf(a.treatment) - TREATMENTS.indexOf(b.treatment);
+    if (cmp !== 0) return cmp;
+    if (a.as === b.as) return 0;
+    return a.as === "standard" ? -1 : 1;
+  });
   return EffectArray.map(ordered, ({ treatment, as, base }) => {
     const ratePercent = VatMath.rateFor(as, taxPoint);
     const vat = base.pipe(BigDecimal.multiply(ratePercent), divideRound(HUNDRED, 2));

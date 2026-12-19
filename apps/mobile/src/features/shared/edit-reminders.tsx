@@ -5,7 +5,7 @@ import {
   type WorkspaceSummary,
 } from "@kvitbit/domain/contract";
 import { describeError } from "@kvitbit/ui-port/api";
-import { EditConflicts, type LocalStoreShape } from "@kvitbit/ui-port/local";
+import { EditConflicts, type LocalStoreService } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -47,7 +47,7 @@ function ScopedReminders({
   const handoff = useEditorHandoff();
   const { subscribe, store } = api;
   const read = useCallback(
-    (local: LocalStoreShape) => local.outbox({ _tag: "Workspace", workspaceId: workspace.id }),
+    (local: LocalStoreService) => local.outbox({ _tag: "Workspace", workspaceId: workspace.id }),
     [workspace.id],
   );
   const { state, reload } = useManualStoreRemote(read);

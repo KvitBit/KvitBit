@@ -5,7 +5,7 @@ import {
   Intent,
   type ListRequest,
   LocalStore,
-  type LocalStoreShape,
+  type LocalStoreService,
   type OutboxScope,
   type ReadSource,
 } from "@kvitbit/ui-port/local";
@@ -52,12 +52,12 @@ const queuedIntent = Effect.runSync(
 const awaited = ["kvitbit_create_invoice_draft", "kvitbit_list_documents"];
 
 /** Mounts the workspace tools over a test `LocalStore` and returns the draft tool. */
-const draftTool = async (write?: LocalStoreShape["write"], listSource: ReadSource = "server") => {
+const draftTool = async (write?: LocalStoreService["write"], listSource: ReadSource = "server") => {
   const active = new Map<string, ModelContextTool>();
   const registered = Promise.withResolvers<void>();
   const navigations: Array<string> = [];
   const writes: Array<{ readonly kind: string; readonly input: object }> = [];
-  const recorded: LocalStoreShape["write"] | undefined =
+  const recorded: LocalStoreService["write"] | undefined =
     write === undefined
       ? undefined
       : (kind, input) => {
@@ -65,7 +65,7 @@ const draftTool = async (write?: LocalStoreShape["write"], listSource: ReadSourc
           return write(kind, input);
         };
   const discards: Array<{ readonly scope: OutboxScope; readonly intentId: string }> = [];
-  const discard: LocalStoreShape["discard"] = (scope, intentId) =>
+  const discard: LocalStoreService["discard"] = (scope, intentId) =>
     Effect.sync(() => {
       discards.push({ scope, intentId });
     });

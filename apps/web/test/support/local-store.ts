@@ -30,9 +30,9 @@ import {
   type ListRequest,
   type ListValue,
   LocalSession,
-  type LocalSessionShape,
+  type LocalSessionService,
   LocalStore,
-  type LocalStoreShape,
+  type LocalStoreService,
   type LookupKind,
   type LookupRequest,
   type LookupValue,
@@ -344,8 +344,8 @@ const read = <A>(value: A) => ({ value, source: "server" as const, pending: [] }
 
 const makeTestLocalStoreImpl = (
   client: KvitbitApiClient,
-  overrides: Partial<LocalStoreShape>,
-): LocalStoreShape => ({
+  overrides: Partial<LocalStoreService>,
+): LocalStoreService => ({
   online: (call) => call(client),
   recordForCapture: (request) => ui(client.expenses.record(request)),
   lookup: (request) => lookupFrom(client, request),
@@ -384,12 +384,14 @@ const makeTestLocalStoreImpl = (
 });
 
 export const makeTestLocalStore: {
-  (overrides: Partial<LocalStoreShape>): (client: KvitbitApiClient) => LocalStoreShape;
-  (client: KvitbitApiClient, overrides: Partial<LocalStoreShape>): LocalStoreShape;
+  (overrides: Partial<LocalStoreService>): (client: KvitbitApiClient) => LocalStoreService;
+  (client: KvitbitApiClient, overrides: Partial<LocalStoreService>): LocalStoreService;
 } = Fn.dual(2, makeTestLocalStoreImpl);
 
 /** `LocalStore` over the typed client and the (mocked) global `fetch`. */
-export const testLocalStore = (overrides: Partial<LocalStoreShape> = {}): Layer.Layer<LocalStore> =>
+export const testLocalStore = (
+  overrides: Partial<LocalStoreService> = {},
+): Layer.Layer<LocalStore> =>
   KvitbitApi.pipe(
     Effect.map((client) => makeTestLocalStore(client, overrides)),
     Layer.effect(LocalStore),
@@ -409,8 +411,8 @@ const idleStatus: SyncStatus = {
 };
 
 export const makeTestLocalSession = (
-  overrides: Partial<LocalSessionShape> = {},
-): LocalSessionShape => ({
+  overrides: Partial<LocalSessionService> = {},
+): LocalSessionService => ({
   activate: () => Effect.void,
   unsynced: Effect.succeed(0),
   signOut: () => Effect.void,
@@ -422,14 +424,14 @@ export const makeTestLocalSession = (
 });
 
 export const testLocalSession = (
-  overrides: Partial<LocalSessionShape> = {},
+  overrides: Partial<LocalSessionService> = {},
 ): Layer.Layer<LocalSession> => Layer.succeed(LocalSession)(makeTestLocalSession(overrides));
 
 /** `RunApi`, `RunShell` and the doubles themselves (for subscriptions): what a test provides. */
 export const testRunApi = (
   doubles: {
-    readonly store?: Partial<LocalStoreShape>;
-    readonly session?: Partial<LocalSessionShape>;
+    readonly store?: Partial<LocalStoreService>;
+    readonly session?: Partial<LocalSessionService>;
   } = {},
 ) => {
   const base = Layer.merge(testLocalStore(doubles.store), testLocalSession(doubles.session));

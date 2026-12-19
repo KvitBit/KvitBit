@@ -1,5 +1,5 @@
 import * as SqliteClient from "@effect/sql-sqlite-react-native/SqliteClient";
-import type { LocalCoordinationShape } from "@kvitbit/ui-port/local";
+import type { LocalCoordinationService } from "@kvitbit/ui-port/local";
 import * as Effect from "effect/Effect";
 import * as Reactivity from "effect/reactivity/Reactivity";
 import { openCapture } from "../platform/capture/capture-sqlite";
@@ -29,7 +29,7 @@ export const openNativeDatabase = Effect.fn("SQLite.open")(function* () {
   const opened: NativeDatabase = {
     persistence,
     capture,
-    coordinate: (base: LocalCoordinationShape): LocalCoordinationShape => ({
+    coordinate: (base: LocalCoordinationService): LocalCoordinationService => ({
       ...base,
       ...sqliteLocks,
     }),

@@ -5,9 +5,8 @@
  */
 import type { NotificationView } from "@kvitbit/api-contract";
 import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
-import { ViewModels } from "@kvitbit/ui-port";
+import { Format, ViewModels } from "@kvitbit/ui-port";
 import * as Arr from "effect/Array";
-import * as Str from "effect/String";
 import type { Markup } from "../ui/html";
 import { Icon } from "../ui/icons";
 import { ActionButton, Button } from "../ui/kit";
@@ -45,7 +44,7 @@ export const SystemNoticeBar = ({ model, ctx, send }: Props): Markup => {
             key={key}
             class={cn(
               // The bar renders above the chrome at the document top, so its first notice clears the top inset.
-              "flex items-center justify-between gap-3 [--kb-gutter:1rem] px-safe py-2 text-sm first:pt-[calc(0.5rem+var(--kb-inset-top))] @[768px]:[--kb-gutter:1.75rem]",
+              "flex items-center justify-between gap-3 [--kb-gutter:1rem] px-safe py-2 text-sm first:pt-[calc(0.5rem+var(--kb-inset-top))] @3xl:[--kb-gutter:1.75rem]",
               NOTICE_TONE[notice.severity],
             )}
             role={notice.severity === "critical" ? "alert" : "status"}
@@ -74,10 +73,12 @@ export const SystemNoticeBar = ({ model, ctx, send }: Props): Markup => {
 
 const InboxRow = ({
   view,
+  locale,
   t,
   send,
 }: {
   readonly view: NotificationView;
+  readonly locale: PageContext["locale"];
   readonly t: Translator;
   readonly send: Send<Message>;
 }): Markup => {
@@ -95,8 +96,8 @@ const InboxRow = ({
             <span>{textOf(t, item.title)}</span>
           </span>
           <span class={cn(ui.small, ui.muted)}>{textOf(t, item.body)}</span>
-          <span class={cn(ui.small, ui.muted, ui.mono)}>
-            {Str.replace("T", " ")(Str.slice(0, 16)(item.createdAt))}
+          <span class={cn(ui.small, ui.muted, ui.num)}>
+            {Format.formatDateTime({ locale, instant: item.createdAt })}
           </span>
         </ActionButton>
       </UiButton>
@@ -104,7 +105,12 @@ const InboxRow = ({
   );
 };
 
-const inboxBody = (model: Model, t: Translator, send: Send<Message>): Markup => {
+const inboxBody = (
+  model: Model,
+  locale: PageContext["locale"],
+  t: Translator,
+  send: Send<Message>,
+): Markup => {
   const state = model.notifications;
   const items = state.items;
   if (items._tag === "Failed") {
@@ -119,7 +125,7 @@ const inboxBody = (model: Model, t: Translator, send: Send<Message>): Markup => 
   return (
     <ul class="m-0 flex list-none flex-col gap-0.5 p-0">
       {Arr.map(items.data, (view) => (
-        <InboxRow view={view} t={t} send={send} />
+        <InboxRow view={view} locale={locale} t={t} send={send} />
       ))}
     </ul>
   );
@@ -177,7 +183,7 @@ const Inbox = ({ model, ctx, send }: Props): Markup => {
           onClick={send(Message.ClickedMarkAllRead())}
         />
       </div>
-      {inboxBody(model, t, send)}
+      {inboxBody(model, ctx.locale, t, send)}
     </div>
   );
 };

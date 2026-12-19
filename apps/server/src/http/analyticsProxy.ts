@@ -8,7 +8,7 @@ import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as Str from "effect/String";
-import { HttpConfig, type HttpConfigShape } from "./config";
+import { HttpConfig, type HttpConfigValues } from "./config";
 import { RateLimiter } from "./edge/RateLimiter";
 import { clientIp } from "./edge/request";
 
@@ -40,7 +40,7 @@ const badGateway = HttpServerResponse.empty({
 const isAllowedOrigin = (
   originHeader: string | undefined,
   hostHeader: string | undefined,
-  config: HttpConfigShape,
+  config: HttpConfigValues,
 ): boolean => {
   if (originHeader === undefined) return true;
   const parsed = URL.parse(originHeader);

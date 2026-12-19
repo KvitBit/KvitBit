@@ -7,7 +7,7 @@
 import {
   LocalMemory,
   LocalPersistence,
-  type LocalPersistenceShape,
+  type LocalPersistenceService,
   type StorageError,
 } from "@kvitbit/ui-port/local";
 import * as Context from "effect/Context";
@@ -25,7 +25,7 @@ const getSharedMemoryOrigin = Effect.fn("Persistence.memoryOrigin")(function* ()
   return sharedMemoryOrigin;
 });
 
-const failedPersistence = (error: StorageError): LocalPersistenceShape => ({
+const failedPersistence = (error: StorageError): LocalPersistenceService => ({
   open: () => Effect.fail(error),
   drop: () => Effect.fail(error),
   scopes: Effect.fail(error),

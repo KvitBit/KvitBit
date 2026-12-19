@@ -3,7 +3,7 @@ import {
   aggregateKey,
   type Intent,
   LocalStore,
-  type LocalStoreShape,
+  type LocalStoreService,
   type RecordRef,
   recordIdOf,
 } from "@kvitbit/ui-port/local";
@@ -99,7 +99,7 @@ export const Replay = Schema.Struct({
 });
 
 const readConfirmed = Effect.fnUntraced(function* (
-  store: LocalStoreShape,
+  store: LocalStoreService,
   workspaceId: WorkspaceId,
   group: RecordGroup,
   id: string,

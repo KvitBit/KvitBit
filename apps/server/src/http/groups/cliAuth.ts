@@ -41,7 +41,7 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import * as SqlClient from "effect/sql/SqlClient";
 import { Analytics } from "../../runtime/analytics";
-import { HttpConfig, type HttpConfigShape } from "../config";
+import { HttpConfig, type HttpConfigValues } from "../config";
 import { enterWorkspace } from "../edge/middleware";
 import { RateLimiter } from "../edge/RateLimiter";
 import { consumeRestRateLimit } from "../edge/rateLimitHeaders";
@@ -344,7 +344,7 @@ const findSessionRow = Effect.fnUntraced(function* (
 const startHandler = (
   sql: SqlClient.SqlClient,
   limiter: RateLimiter["Service"],
-  config: HttpConfigShape,
+  config: HttpConfigValues,
 ) =>
   HttpApiBuilder.handler(
     Api,
@@ -408,7 +408,7 @@ const enableCliKey = Effect.fnUntraced(function* (
 
 const consumePollRow = Effect.fn("cliAuth.consumePollRow")(function* (
   sql: SqlClient.SqlClient,
-  config: HttpConfigShape,
+  config: HttpConfigValues,
   ident: string,
 ) {
   const row = yield* lockPollRow(sql, ident);
@@ -434,7 +434,7 @@ const consumePollRow = Effect.fn("cliAuth.consumePollRow")(function* (
 const pollHandler = (
   sql: SqlClient.SqlClient,
   limiter: RateLimiter["Service"],
-  config: HttpConfigShape,
+  config: HttpConfigValues,
 ) =>
   HttpApiBuilder.handler(
     Api,
@@ -547,7 +547,7 @@ type DecidePayload = HttpApiEndpoint.Request<typeof Api.groups.cliAuth.endpoints
 const applyDecision = Effect.fn("cliAuth.applyDecision")(function* (params: {
   readonly sql: SqlClient.SqlClient;
   readonly workspaces: Workspaces["Service"];
-  readonly config: HttpConfigShape;
+  readonly config: HttpConfigValues;
   readonly caller: Caller;
   readonly channel: "web" | "mobile" | "api" | "mcp";
   readonly rowId: string;
@@ -613,7 +613,7 @@ const decideHandler = (
   sql: SqlClient.SqlClient,
   workspaces: Workspaces["Service"],
   analytics: Analytics["Service"],
-  config: HttpConfigShape,
+  config: HttpConfigValues,
 ) =>
   HttpApiBuilder.handler(
     Api,

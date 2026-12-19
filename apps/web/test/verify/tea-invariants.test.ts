@@ -540,22 +540,26 @@ describe("route round-trip & Shell access gate invariants", () => {
 
     let checks = 0;
 
+    const expectedMemberGate = (
+      route: (typeof memberRoutes)[number],
+      scope: (typeof expectedScope)[keyof typeof expectedScope],
+      session: SessionState,
+    ): Gate => {
+      if (route._tag === "Landing" && session._tag === "SignedIn") {
+        return { _tag: "Redirect", route: { _tag: "Dashboard", ws: WS_MEMBER } };
+      }
+      if (scope === "public" || session._tag === "SignedIn") return { _tag: "Allow" };
+      if (session._tag === "Unknown") return { _tag: "Wait" };
+      if (session._tag === "Unavailable") return { _tag: "Retry" };
+      return { _tag: "Redirect", route: { _tag: "SignIn", returnTo: href(route) } };
+    };
+
     for (const route of memberRoutes) {
       const scope = expectedScope[route._tag];
       for (const session of sessions) {
         const result = gate(route, session, href(route), null);
         checks += 1;
-        const expected: Gate =
-          route._tag === "Landing" && session._tag === "SignedIn"
-            ? { _tag: "Redirect", route: { _tag: "Dashboard", ws: WS_MEMBER } }
-            : scope === "public" || session._tag === "SignedIn"
-              ? { _tag: "Allow" }
-              : session._tag === "Unknown"
-                ? { _tag: "Wait" }
-                : session._tag === "Unavailable"
-                  ? { _tag: "Retry" }
-                  : { _tag: "Redirect", route: { _tag: "SignIn", returnTo: href(route) } };
-        expect(result).toEqual(expected);
+        expect(result).toEqual(expectedMemberGate(route, scope, session));
       }
     }
 
@@ -564,12 +568,12 @@ describe("route round-trip & Shell access gate invariants", () => {
       const scope = expectedScope[route._tag];
       const result = gate(route, signedInSession, href(route), null);
       checks += 1;
-      const expected: Gate =
-        route._tag === "Landing"
-          ? { _tag: "Redirect", route: { _tag: "Dashboard", ws: WS_MEMBER } }
-          : scope === "workspace"
-            ? { _tag: "Redirect", route: { _tag: "Error", kind: "no_access" } }
-            : { _tag: "Allow" };
+      let expected: Gate = { _tag: "Allow" };
+      if (route._tag === "Landing") {
+        expected = { _tag: "Redirect", route: { _tag: "Dashboard", ws: WS_MEMBER } };
+      } else if (scope === "workspace") {
+        expected = { _tag: "Redirect", route: { _tag: "Error", kind: "no_access" } };
+      }
       expect(result).toEqual(expected);
     }
 
@@ -1134,12 +1138,12 @@ const bindingNames = (name: ts.BindingName): ReadonlyArray<string> =>
 
 const importNames = ({ importClause }: ts.ImportDeclaration): ReadonlyArray<string> => {
   const bindings = importClause?.namedBindings;
-  const named =
-    bindings === undefined
-      ? []
-      : ts.isNamespaceImport(bindings)
-        ? [bindings.name.text]
-        : Arr.map(bindings.elements, (element) => element.name.text);
+  let named: ReadonlyArray<string> = [];
+  if (bindings !== undefined) {
+    named = ts.isNamespaceImport(bindings)
+      ? [bindings.name.text]
+      : Arr.map(bindings.elements, (element) => element.name.text);
+  }
   return importClause?.name === undefined ? named : [importClause.name.text, ...named];
 };
 

@@ -228,6 +228,12 @@
         "apps/server/src/http/groups/cliAuth.ts",
         "apps/server/src/http/mobile/config.ts",
         "apps/server/src/main.ts",
+        "apps/server/src/mcp/resources.ts",
+        "apps/server/src/mcp/routes.ts",
+        "apps/server/src/mcp/sessions.ts",
+        "apps/server/src/mcp/sse.ts",
+        "apps/server/src/mcp/transport.ts",
+        "apps/server/src/persistence/repos/mcpSessions.ts",
         "apps/server/src/runtime/workflows.ts",
         "apps/server/src/wiring/blob.ts",
         "apps/server/src/wiring/config.ts",
@@ -256,6 +262,9 @@
         "infra/alchemy/test/release.test.ts",
         "infra/alchemy/test/selfhost.test.ts",
         "packages/adapters/src/sql/transaction.ts",
+        "packages/adapters/src/webhook/http.ts",
+        "packages/adapters/src/webhook/local.ts",
+        "packages/adapters/src/webhook/sign.ts",
         "packages/api-contract/src/access.ts",
         "packages/api-contract/src/cliAuth.ts",
         "packages/api-contract/src/groups/cliAuth.ts",
@@ -300,9 +309,14 @@
         "packages/core/src/modules/documents/transitions.ts",
         "packages/core/src/modules/notifications/emit.ts",
         "packages/core/src/modules/notifications/jobs.ts",
+        "packages/core/src/modules/notifications/personal-webhooks-live.ts",
+        "packages/core/src/modules/notifications/personal-webhooks.ts",
         "packages/core/src/modules/notifications/repo.ts",
         "packages/core/src/modules/notifications/steps.ts",
         "packages/core/src/modules/notifications/topics.ts",
+        "packages/core/src/modules/notifications/webhook-steps.ts",
+        "packages/core/src/modules/notifications/webhooks-live.ts",
+        "packages/core/src/modules/notifications/webhooks.ts",
         "packages/core/src/modules/numbering/service.ts",
         "packages/core/src/modules/payments/service.ts",
         "packages/core/src/modules/recurring/issuance.ts",
@@ -328,6 +342,7 @@
         "packages/core/test/policy/can.property.test.ts",
         "packages/core/test/store.test.ts",
         "packages/db/drizzle/20261123175822_init/migration.sql",
+        "packages/db/drizzle/20261218011532_mcp_subscriptions_and_webhooks/migration.sql",
         "packages/domain/src/action.ts",
         "packages/domain/src/caller.ts",
         "packages/domain/src/engines/calendar.ts",
@@ -719,6 +734,48 @@
       "env": ["FORMAL_JAVA", "TLA2TOOLS"],
       "outputs": []
     },
+    "//#formal:tlc:mcp-subscriptions": {
+      "inputs": [
+        "formal/run-formal.ts",
+        "formal/toolchain/**",
+        "formal/manifest.json",
+        "formal/mcp-webhooks/McpSubscriptions.tla",
+        "formal/mcp-webhooks/McpSubscriptions.cfg",
+        "formal/mcp-webhooks/McpSubscriptions_mutant_no_session_binding.cfg",
+        "formal/mcp-webhooks/McpSubscriptions_mutant_no_user_isolation.cfg",
+        "formal/mcp-webhooks/McpSubscriptions_mutant_no_scope_recheck.cfg",
+        "formal/mcp-webhooks/McpSubscriptions_mutant_no_generation_fence.cfg",
+        "formal/mcp-webhooks/McpSubscriptions_mutant_deliver_closed.cfg",
+        "formal/mcp-webhooks/McpSubscriptions_mutant_no_commit_lock.cfg",
+        "formal/mcp-webhooks/McpSubscriptions_mutant_miss_empty_purge.cfg",
+        "formal/mcp-webhooks/McpSubscriptions*.tla",
+        "formal/mcp-webhooks/McpSubscriptions*.cfg"
+      ],
+      "passThroughEnv": ["JAVA_HOME"],
+      "env": ["FORMAL_JAVA", "TLA2TOOLS"],
+      "outputs": []
+    },
+    "//#formal:tlc:webhook-lifecycle": {
+      "inputs": [
+        "formal/run-formal.ts",
+        "formal/toolchain/**",
+        "formal/manifest.json",
+        "formal/mcp-webhooks/WebhookLifecycle.tla",
+        "formal/mcp-webhooks/WebhookLifecycle.cfg",
+        "formal/mcp-webhooks/WebhookLifecycle_mutant_sign_expired_grace.cfg",
+        "formal/mcp-webhooks/WebhookLifecycle_mutant_drop_active_grace.cfg",
+        "formal/mcp-webhooks/WebhookLifecycle_mutant_overwrite_on_redeliver.cfg",
+        "formal/mcp-webhooks/WebhookLifecycle_mutant_double_fire_overpaid.cfg",
+        "formal/mcp-webhooks/WebhookLifecycle_mutant_send_personal_deferred_early.cfg",
+        "formal/mcp-webhooks/WebhookLifecycle_mutant_send_personal_ineligible.cfg",
+        "formal/mcp-webhooks/WebhookLifecycle_mutant_leak_after_delete.cfg",
+        "formal/mcp-webhooks/WebhookLifecycle*.tla",
+        "formal/mcp-webhooks/WebhookLifecycle*.cfg"
+      ],
+      "passThroughEnv": ["JAVA_HOME"],
+      "env": ["FORMAL_JAVA", "TLA2TOOLS"],
+      "outputs": []
+    },
     "//#formal:replay:imports": {
       "inputs": [
         "formal/run-formal.ts",
@@ -897,6 +954,23 @@
       ],
       "outputs": []
     },
+    "//#formal:replay:mcp-webhooks": {
+      "inputs": [
+        "formal/run-formal.ts",
+        "formal/manifest.json",
+        "formal/mcp-webhooks/mcpWebhooks.replay.test.ts",
+        "apps/server/src/**",
+        "apps/server/test/**",
+        "packages/api-contract/src/**",
+        "packages/adapters/src/**",
+        "packages/core/src/**",
+        "packages/core/test/**",
+        "packages/db/src/**",
+        "packages/db/drizzle/**",
+        "packages/domain/src/**"
+      ],
+      "outputs": []
+    },
     "//#formal:all": {
       "dependsOn": [
         "//#formal:selftest",
@@ -932,7 +1006,10 @@
         "//#formal:tlc:cli-auth",
         "//#formal:replay:cli-auth",
         "//#formal:tlc:bank-movements",
-        "//#formal:replay:bank-movements"
+        "//#formal:replay:bank-movements",
+        "//#formal:tlc:mcp-subscriptions",
+        "//#formal:tlc:webhook-lifecycle",
+        "//#formal:replay:mcp-webhooks"
       ],
       "cache": false
     },
@@ -1227,6 +1304,48 @@
       "env": ["FORMAL_JAVA", "TLA2TOOLS"],
       "outputs": []
     },
+    "//#formal:wide:mcp-subscriptions": {
+      "inputs": [
+        "formal/run-formal.ts",
+        "formal/toolchain/**",
+        "formal/manifest.json",
+        "formal/mcp-webhooks/McpSubscriptions.tla",
+        "formal/mcp-webhooks/McpSubscriptions_wide.cfg",
+        "formal/mcp-webhooks/McpSubscriptions_mutant_no_session_binding.cfg",
+        "formal/mcp-webhooks/McpSubscriptions_mutant_no_user_isolation.cfg",
+        "formal/mcp-webhooks/McpSubscriptions_mutant_no_scope_recheck.cfg",
+        "formal/mcp-webhooks/McpSubscriptions_mutant_no_generation_fence.cfg",
+        "formal/mcp-webhooks/McpSubscriptions_mutant_deliver_closed.cfg",
+        "formal/mcp-webhooks/McpSubscriptions_mutant_no_commit_lock.cfg",
+        "formal/mcp-webhooks/McpSubscriptions_mutant_miss_empty_purge.cfg",
+        "formal/mcp-webhooks/McpSubscriptions*.tla",
+        "formal/mcp-webhooks/McpSubscriptions*.cfg"
+      ],
+      "passThroughEnv": ["JAVA_HOME"],
+      "env": ["FORMAL_JAVA", "TLA2TOOLS"],
+      "outputs": []
+    },
+    "//#formal:wide:webhook-lifecycle": {
+      "inputs": [
+        "formal/run-formal.ts",
+        "formal/toolchain/**",
+        "formal/manifest.json",
+        "formal/mcp-webhooks/WebhookLifecycle.tla",
+        "formal/mcp-webhooks/WebhookLifecycle_wide.cfg",
+        "formal/mcp-webhooks/WebhookLifecycle_mutant_sign_expired_grace.cfg",
+        "formal/mcp-webhooks/WebhookLifecycle_mutant_drop_active_grace.cfg",
+        "formal/mcp-webhooks/WebhookLifecycle_mutant_overwrite_on_redeliver.cfg",
+        "formal/mcp-webhooks/WebhookLifecycle_mutant_double_fire_overpaid.cfg",
+        "formal/mcp-webhooks/WebhookLifecycle_mutant_send_personal_deferred_early.cfg",
+        "formal/mcp-webhooks/WebhookLifecycle_mutant_send_personal_ineligible.cfg",
+        "formal/mcp-webhooks/WebhookLifecycle_mutant_leak_after_delete.cfg",
+        "formal/mcp-webhooks/WebhookLifecycle*.tla",
+        "formal/mcp-webhooks/WebhookLifecycle*.cfg"
+      ],
+      "passThroughEnv": ["JAVA_HOME"],
+      "env": ["FORMAL_JAVA", "TLA2TOOLS"],
+      "outputs": []
+    },
     "//#formal:wide": {
       "dependsOn": [
         "//#formal:selftest",
@@ -1262,7 +1381,10 @@
         "//#formal:wide:cli-auth",
         "//#formal:replay:cli-auth",
         "//#formal:wide:bank-movements",
-        "//#formal:replay:bank-movements"
+        "//#formal:replay:bank-movements",
+        "//#formal:wide:mcp-subscriptions",
+        "//#formal:wide:webhook-lifecycle",
+        "//#formal:replay:mcp-webhooks"
       ],
       "cache": false
     },

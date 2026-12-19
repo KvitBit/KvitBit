@@ -344,14 +344,14 @@ export const _assertMappedRequirements: IsAny<MappedRequirements> extends true
       : never
     : never = true;
 
-const recordedChildShapes: Array<{ readonly children?: Children }> = [];
+const recordedChildCases: Array<{ readonly children?: Children }> = [];
 const RecordChildren = (props: { readonly children?: Children }) => {
-  recordedChildShapes.push(props);
+  recordedChildCases.push(props);
   return <span />;
 };
 
-export const collectChildShapes = () => {
-  recordedChildShapes.length = 0;
+export const collectChildCases = () => {
+  recordedChildCases.length = 0;
   const _a = <RecordChildren />;
   const _b = <RecordChildren>{0}</RecordChildren>;
   const _c = (
@@ -369,9 +369,9 @@ export const collectChildShapes = () => {
     </>
   );
   return {
-    absent: recordedChildShapes[0],
-    single: recordedChildShapes[1],
-    many: recordedChildShapes[2],
+    absent: recordedChildCases[0],
+    single: recordedChildCases[1],
+    many: recordedChildCases[2],
     fragment,
     rendered: [_a, _b, _c],
   };

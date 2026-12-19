@@ -99,8 +99,20 @@ One attempt to email an issued document to recipients, such as the initial send,
 _Avoid_: Email job, send, notification
 
 **Member Alert**:
-A Workspace-scoped event shown to the Members its topic targets, in their in-app inbox and optionally by instant email ([ADR-0009](docs/adr/0009-alerting-and-notifications.md)).
+A Workspace-scoped event (operational, security, or opt-in business lifecycle) shown to the Members its topic targets, in their in-app inbox and optionally delivered via email, push, Personal Webhook, or MCP Subscription ([ADR-0009](docs/adr/0009-alerting-and-notifications.md), [ADR-0016](docs/adr/0016-mcp-subscriptions-and-webhooks.md)).
 _Avoid_: Notification, activity, Delivery
+
+**Personal Webhook**:
+An account-scoped HTTPS endpoint registered by a Member to receive their own signed Member Alerts across all or selected Workspaces, following personal preferences, per-Workspace overrides, quiet hours, and live membership checks ([ADR-0016](docs/adr/0016-mcp-subscriptions-and-webhooks.md)).
+_Avoid_: User hook, Workspace webhook
+
+**Webhook Delivery**:
+One recorded outbound HTTP delivery attempt (initial, retried, test, or manual redeliver) for a Workspace webhook or Personal Webhook, capturing status, HTTP code, error, and timestamp without exposing signing secrets ([ADR-0016](docs/adr/0016-mcp-subscriptions-and-webhooks.md)).
+_Avoid_: Delivery (reserved for customer document emails), webhook log
+
+**MCP Subscription**:
+A session-bound subscription created by an MCP client via `resources/subscribe` for `kvitbit://notifications` or a Workspace JSON/collection resource, delivering `notifications/resources/updated` over resumable Streamable HTTP SSE ([ADR-0016](docs/adr/0016-mcp-subscriptions-and-webhooks.md)).
+_Avoid_: SSE channel, webhook subscription, stream listener
 
 **System Notice**:
 A banner about the deployment or the Workspace's current state, read from configuration or derived from Workspace data; it has no per-user read state.

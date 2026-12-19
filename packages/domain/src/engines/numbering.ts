@@ -71,19 +71,18 @@ const hasControl = (text: string): boolean =>
   EffectArray.some(EffectArray.fromIterable(text), (char) => char < " " || char === "\u007f");
 
 const renderedLength = (tokens: ReadonlyArray<PatternToken>): number =>
-  EffectArray.reduce(
-    tokens,
-    0,
-    (n, t) =>
-      n +
-      (t._tag === "Year4"
-        ? 4
-        : t._tag === "Literal"
-          ? t.text.length
-          : t._tag === "Counter"
-            ? t.width
-            : 2),
-  );
+  EffectArray.reduce(tokens, 0, (n, t) => {
+    switch (t._tag) {
+      case "Year4":
+        return n + 4;
+      case "Literal":
+        return n + t.text.length;
+      case "Counter":
+        return n + t.width;
+      default:
+        return n + 2;
+    }
+  });
 
 const tokenizePattern = (pattern: string): Result.Result<ReadonlyArray<PatternToken>, Invalid> => {
   const tokens: Array<PatternToken> = [];
@@ -126,7 +125,10 @@ const validateTokens = (
   const hasMonth = EffectArray.some(tokens, (t) => t._tag === "Month");
   if (hasMonth && !hasYear) return Result.fail(patternInvalid("month_without_year"));
   if (renderedLength(tokens) > MAX_NUMBER_LENGTH) return Result.fail(patternInvalid("too_long"));
-  return Result.succeed({ tokens, reset: hasMonth ? "monthly" : hasYear ? "yearly" : "never" });
+  let reset: NumberPattern["reset"] = "never";
+  if (hasMonth) reset = "monthly";
+  else if (hasYear) reset = "yearly";
+  return Result.succeed({ tokens, reset });
 };
 
 export const parsePattern = (pattern: string): Result.Result<NumberPattern, Invalid> => {
@@ -249,18 +251,10 @@ export const checkNextCounter: {
  */
 const checkManualNumber = (number: string): Result.Result<string, Invalid> => {
   const trimmed = EffectString.trim(number);
-  return trimmed.length === 0 || trimmed.length > MAX_NUMBER_LENGTH || hasControl(trimmed)
-    ? Result.fail(
-        patternInvalid(
-          trimmed.length === 0
-            ? "empty"
-            : trimmed.length > MAX_NUMBER_LENGTH
-              ? "too_long"
-              : "control_character",
-          "number",
-        ),
-      )
-    : Result.succeed(trimmed);
+  if (trimmed.length === 0) return Result.fail(patternInvalid("empty", "number"));
+  if (trimmed.length > MAX_NUMBER_LENGTH) return Result.fail(patternInvalid("too_long", "number"));
+  if (hasControl(trimmed)) return Result.fail(patternInvalid("control_character", "number"));
+  return Result.succeed(trimmed);
 };
 
 /**

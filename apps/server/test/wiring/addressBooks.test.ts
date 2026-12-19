@@ -11,7 +11,7 @@ const book = {
   timeout: "interactive",
 } as const;
 
-const failing = (error: Carddav.CarddavError): Carddav.CarddavClientShape => ({
+const failing = (error: Carddav.CarddavError): Carddav.CarddavClientService => ({
   probe: () => Effect.fail(error),
   list: () => Effect.fail(error),
   fetchCard: () => Effect.fail(error),

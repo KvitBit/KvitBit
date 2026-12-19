@@ -19,7 +19,11 @@ const relativeSpecifier = /^(?:\.\.?\/|\.\.?$)/;
 const directorySpecifier = /(?:\/|(?:^|\/)\.\.?)$/;
 const declarationFile = /\.d\.[cm]?ts$/;
 const explicitModuleFile = /\.[cm]ts$/;
-const comparePaths = (left, right) => (left < right ? -1 : left > right ? 1 : 0);
+const comparePaths = (left, right) => {
+  if (left < right) return -1;
+  if (left > right) return 1;
+  return 0;
+};
 
 function displayPath(file) {
   const fromCheckout = relative(checkout, file);

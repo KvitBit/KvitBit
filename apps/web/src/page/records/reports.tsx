@@ -891,13 +891,11 @@ const viewAmountReportTable = (
       columns={[
         {
           header: tLocal(ctx.locale, "groupCol"),
-          cell: (r) =>
-            r.label ??
-            (data.groupBy === "month"
-              ? Format.formatMonth(ctx.locale, r.key)
-              : r.key === ""
-                ? "—"
-                : r.key),
+          cell: (r) => {
+            if (r.label !== null) return r.label;
+            if (data.groupBy === "month") return Format.formatMonth(ctx.locale, r.key);
+            return r.key === "" ? "—" : r.key;
+          },
         },
         {
           header: tLocal(ctx.locale, "count"),
@@ -940,14 +938,15 @@ const viewAmountReportTable = (
     />
   );
 
-const incompleteExpenseNotice = (ctx: PageContext, count: number | null): Markup =>
-  count === null ? (
-    <Banner text={tLocal(ctx.locale, "incompleteInputsUnknown")} tone="warning" />
-  ) : count === 0 ? (
-    <Banner text={tLocal(ctx.locale, "noIncompleteExpenses")} tone="info" />
-  ) : (
-    <Banner text={tLocal(ctx.locale, "incompleteNotice", { count })} tone="warning" />
-  );
+const incompleteExpenseNotice = (ctx: PageContext, count: number | null): Markup => {
+  if (count === null) {
+    return <Banner text={tLocal(ctx.locale, "incompleteInputsUnknown")} tone="warning" />;
+  }
+  if (count === 0) {
+    return <Banner text={tLocal(ctx.locale, "noIncompleteExpenses")} tone="info" />;
+  }
+  return <Banner text={tLocal(ctx.locale, "incompleteNotice", { count })} tone="warning" />;
+};
 
 const renderAmountReport = (
   ctx: PageContext,
@@ -1209,7 +1208,7 @@ const viewVatThreshold = (
         <div class={"h-2 w-full overflow-hidden rounded-badge bg-surface-container-high"}>
           <div
             class={cn(
-              "h-full transition-[width] duration-200 ease-out",
+              "h-full transition-[width] duration-[var(--kb-motion-duration-indicator)] ease-[var(--kb-motion-ease-standard)] motion-reduce:transition-none",
               ratio >= 80 ? "bg-error" : "bg-primary",
             )}
             style={{ width: `${ratio}%` }}
@@ -1708,12 +1707,9 @@ export const view: {
     href: href({ _tag: "Reports", ws: route.ws, report: kind, period: route.period }),
   }));
 
-  const groupItems =
-    route.report === "revenue"
-      ? (["month", "contact", "currency"] as const)
-      : route.report === "expenses"
-        ? (["month", "contact", "currency", "category"] as const)
-        : [];
+  let groupItems: ReadonlyArray<"month" | "contact" | "currency" | "category"> = [];
+  if (route.report === "revenue") groupItems = ["month", "contact", "currency"];
+  else if (route.report === "expenses") groupItems = ["month", "contact", "currency", "category"];
 
   const controls = viewReportControls(model, ctx, send, tr, route, groupItems);
 
@@ -1726,13 +1722,10 @@ export const view: {
       <PageHeader title={tr.t("reports.suite.title")} subtitle={tLocal(ctx.locale, "subtitle")} />
       <Card data-testid="tax-export-shortcut">
         <div
-          class={
-            "flex flex-col gap-3 @[640px]:flex-row @[640px]:items-center @[640px]:justify-between"
-          }
+          class={"flex flex-col gap-3 @panel:flex-row @panel:items-center @panel:justify-between"}
         >
           <div class={"grid gap-1"}>
             <CardTitle title={tr.t("reports.tax.title")} />
-            <p class={ui.muted}>{tr.t("reports.tax.intro")}</p>
           </div>
           <LinkButton
             label={taxExportEntryLabel(ctx.locale, "open")}

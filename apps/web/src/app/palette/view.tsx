@@ -226,7 +226,7 @@ const Footer = ({
     >
       {statusText(locale, palette, count)}
     </p>
-    <span class="hidden text-xs text-on-surface-variant @[520px]:inline">
+    <span class="hidden text-xs text-on-surface-variant @lg:inline">
       {text(locale)("palette.hint.prefixes")}
     </span>
   </div>

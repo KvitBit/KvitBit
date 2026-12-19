@@ -260,12 +260,10 @@ export const draftFromPendingInput: {
     seriesList: params.seriesList,
   });
   const issuedOn = input.issuedOn ?? base.issuedOn;
-  const dueOn =
-    input.due === undefined
-      ? base.dueOn
-      : "on" in input.due
-        ? input.due.on
-        : addDaysIso(issuedOn, input.due.inDays);
+  let dueOn = base.dueOn;
+  if (input.due !== undefined) {
+    dueOn = "on" in input.due ? input.due.on : addDaysIso(issuedOn, input.due.inDays);
+  }
   return {
     ...base,
     contactId: input.contact,

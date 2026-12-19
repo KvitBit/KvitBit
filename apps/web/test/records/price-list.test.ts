@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { HtmlServer } from "@effect/ui/html";
 import { PreconditionFailed } from "@kvitbit/api-contract";
-import type { LocalStoreShape } from "@kvitbit/ui-port/local";
+import type { LocalStoreService } from "@kvitbit/ui-port/local";
 import * as Effect from "effect/Effect";
 import { definePage } from "../../src/app/page";
 import * as PriceList from "../../src/page/records/price-list";
@@ -387,7 +387,7 @@ describe("PriceList page TEA", () => {
     const { html } = await Effect.runPromise(
       HtmlServer.renderToHtml(page, vatCtx).pipe(Effect.provide(testRunApi())),
     );
-    expect(html).toContain("@[540px]:col-span-2");
+    expect(html).toContain("@form:col-span-2");
     expect(html).toContain("min-w-[min(100%,18rem)]");
     expect(html).toContain("Standard rate, 21% today");
   });
@@ -473,7 +473,7 @@ test("price-list retains an interactive conflict in the outbox", async () => {
 test("price-list uses its own replayed revision even if blur beats the outbox reply", async () => {
   const { update, save, change, drained } = pendingSave();
   const writes: RecordedWrite[] = [];
-  const store: Partial<LocalStoreShape> = {
+  const store: Partial<LocalStoreService> = {
     ...queuingStore({ writes, id: "edit" }),
     list: () =>
       Effect.succeed({

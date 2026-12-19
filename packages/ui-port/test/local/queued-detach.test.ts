@@ -13,7 +13,7 @@ import {
   templateInput,
   templateView,
 } from "../../../core/test/modules/recurring/fixtures";
-import { LocalEngine, type LocalRemoteShape } from "../../src/local";
+import { LocalEngine, type LocalRemoteService } from "../../src/local";
 import { setup } from "./support";
 
 const due = IsoDate.make("2026-11-23");
@@ -49,7 +49,7 @@ for (const timing of ["before", "after"] as const) {
           return issuance.run(caller, scheduleId, date).pipe(as(caller));
         };
 
-        const send: LocalRemoteShape["send"] = (intent, id) => {
+        const send: LocalRemoteService["send"] = (intent, id) => {
           if (!server.up) return tab.engine.remote.send(intent, id);
           if (
             intent.kind !== "templates.removeSchedule" ||

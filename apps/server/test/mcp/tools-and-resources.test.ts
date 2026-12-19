@@ -1439,10 +1439,10 @@ describe("MCP tools, resources, two-step confirmation, and scope enforcement", (
     }
   });
 
-  test("all 9 MCP resources list and read properly (4 static + 5 templates)", async () => {
+  test("all 13 MCP resources list and read properly (8 static + 5 templates)", async () => {
     const { h, rw, seeded } = await setupSeededWorkspace();
 
-    // List 4 static resources
+    // List 8 static resources
     const staticList = await h.rpc(rw.token, "resources/list");
     const { resources: statics } = await Schema.decodeUnknownPromise(
       Schema.Struct({ resources: Schema.Array(Schema.Struct({ uri: Schema.String })) }),
@@ -1453,7 +1453,7 @@ describe("MCP tools, resources, two-step confirmation, and scope enforcement", (
         (r) => r.uri,
       ),
     );
-    expect(statics).toHaveLength(4);
+    expect(statics).toHaveLength(8);
 
     // List 5 resource templates
     const tmplList = await h.rpc(rw.token, "resources/templates/list");

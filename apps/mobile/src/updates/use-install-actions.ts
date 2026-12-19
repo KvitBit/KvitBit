@@ -13,13 +13,13 @@ import {
 } from "../runtime/app-version";
 import { fromMobilePromise } from "../runtime/request-intent";
 import type { ApkUpdater } from "./apk-updater";
-import { checkNativeRelease, type NativeUpdateOffer, nextNativeUpdate } from "./native-release";
 import {
-  apkUrl,
-  compatibleApk,
-  installVerifiedApk,
-  reportReleaseRequirement,
-} from "./native-update";
+  checkNativeRelease,
+  type NativeReleaseCheck,
+  type NativeUpdateOffer,
+  nextNativeUpdate,
+} from "./native-release";
+import { apkUrl, compatibleApk, installVerifiedApk } from "./native-update";
 import { type ReadyUpdate, reloadIntoUpdate, reloadRequiredUpdate } from "./ota-update";
 import type { UpdatePrompt } from "./update-prompt";
 import { useUpdateAction } from "./use-update-action";
@@ -37,7 +37,8 @@ interface InstallContext {
   readonly managedBy: string | null;
   readonly requirement: UpgradeRequired | undefined;
   readonly release: NativeUpdateOffer | undefined;
-  readonly setRelease: (offer: NativeUpdateOffer) => void;
+  readonly latestApkCurrent: boolean;
+  readonly onNativeRelease: (check: NativeReleaseCheck) => void;
   readonly origin: string;
   readonly latestReleaseUrl: string;
 }
@@ -68,6 +69,7 @@ export function useInstallActions(context: InstallContext) {
         return () =>
           run(openBrowser(eligibleBrowserUrl({ offer, origin: context.origin, requirement })));
       if (requirement === undefined || activity.kind !== "error") return;
+      if (requirement.reason === "js" && context.latestApkCurrent) return;
       return () => run(openBrowser(new URL("/android", context.origin).href));
     },
   };
@@ -208,7 +210,7 @@ function installerFallbackUrl({
 }
 
 const findRequiredRelease = Effect.fnUntraced(function* (
-  { release, versionCode, latestReleaseUrl, setRelease }: InstallContext,
+  { release, versionCode, latestReleaseUrl, onNativeRelease }: InstallContext,
   required: UpgradeRequired,
 ) {
   if (release !== undefined && release.versionCode >= required.minSupportedVersionCode)
@@ -220,8 +222,7 @@ const findRequiredRelease = Effect.fnUntraced(function* (
     // @effect-diagnostics-next-line strictEffectProvide:off
     Effect.provide(FetchHttpClient.layer),
   );
-  reportReleaseRequirement({ check, installedBuildVersion: versionCode });
-  if (check.kind === "newer") setRelease(check.offer);
+  onNativeRelease(check);
   return nextNativeUpdate(undefined, check);
 });
 

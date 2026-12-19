@@ -465,8 +465,9 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup =
   const peek = model.peek.data;
   const roleLabel = t.translate(I18n.enumText({ name: "role", value: peek.role }));
   const statusLabel = t.translate(I18n.enumText({ name: "invitationStatus", value: peek.status }));
-  const statusBadgeTone =
-    peek.status === "pending" ? "proforma" : peek.status === "accepted" ? "paid" : "error";
+  let statusBadgeTone: "proforma" | "paid" | "error" = "error";
+  if (peek.status === "pending") statusBadgeTone = "proforma";
+  else if (peek.status === "accepted") statusBadgeTone = "paid";
 
   const wrongAccount =
     ctx.session._tag === "SignedIn" &&
@@ -492,7 +493,7 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup =
             [local(ctx.locale, "roleLabel"), roleLabel],
             [
               local(ctx.locale, "expiresLabel"),
-              Format.formatDate({ locale: ctx.locale, date: Str.slice(0, 10)(peek.expiresAt) }),
+              Format.formatInstantDate({ locale: ctx.locale, instant: peek.expiresAt }),
             ],
           ]}
         />

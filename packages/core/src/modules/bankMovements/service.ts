@@ -227,22 +227,16 @@ const allocate = Effect.fn("BankMovements.allocate")(
         const delta = yield* validateAllocations(row, input.allocations);
         const sorted = EffectArray.sort(input.allocations, byCanonicalTarget);
         for (const item of sorted) {
-          yield* recordForBankMovement(
-            workspaceCaller,
-            workspaceId,
-            {
-              target: item.target,
-              amount: item.amount,
-              paidOn: row.bookedOn,
-              method: "bank_transfer",
-              ...(item.note !== undefined
-                ? { note: item.note }
-                : row.message !== null
-                  ? { note: row.message }
-                  : {}),
-            },
-            row.id,
-          );
+          const paymentBase = {
+            target: item.target,
+            amount: item.amount,
+            paidOn: row.bookedOn,
+            method: "bank_transfer" as const,
+          };
+          let paymentInput: typeof paymentBase & { readonly note?: string } = paymentBase;
+          if (item.note !== undefined) paymentInput = { ...paymentBase, note: item.note };
+          else if (row.message !== null) paymentInput = { ...paymentBase, note: row.message };
+          yield* recordForBankMovement(workspaceCaller, workspaceId, paymentInput, row.id);
         }
         const nextAllocated = row.allocatedAmount.pipe(BigDecimal.sum(delta), BigDecimal.normalize);
         const nextRemaining = row.amount.pipe(

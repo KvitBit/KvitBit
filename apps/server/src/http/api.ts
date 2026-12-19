@@ -58,6 +58,7 @@ import { TemplatesGroupLive } from "./groups/templates";
 import { ThemesGroupLive } from "./groups/themes";
 import { WorkspaceGroupLive } from "./groups/workspace";
 import { WorkspaceNotificationsGroupLive } from "./groups/workspaceNotifications";
+import { WorkspaceWebhooksGroupLive } from "./groups/workspaceWebhooks";
 
 const ApiGroupsLive = Layer.mergeAll(
   ConfigGroupLive,
@@ -90,6 +91,7 @@ const ApiGroupsLive = Layer.mergeAll(
   AddressBooksGroupLive,
   TaxProfileGroupLive,
   WorkspaceNotificationsGroupLive,
+  WorkspaceWebhooksGroupLive,
 ).pipe(Layer.provide([DeprecationHeadersLive, EdgeMiddlewareLive, SchemaErrorsLive]));
 
 const metadataPaths = new Set<string>([

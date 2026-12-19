@@ -195,6 +195,7 @@ describe("Settings sections wired to KvitbitApi", () => {
   const root = clientRoot();
   let server: ReturnType<typeof Bun.serve>;
   let origin: string;
+  let aresTerminatedOn: string | null = null;
   let lastIfMatch: string | null = null;
   let prefsRequested = false;
   let backendBookId: string | null = null;
@@ -329,7 +330,7 @@ describe("Settings sections wired to KvitbitApi", () => {
             dic: "CZ27082440",
             legalForm: "112",
             registerEntry: "C 12345",
-            terminatedOn: null,
+            terminatedOn: aresTerminatedOn,
           });
         }
         if (
@@ -583,9 +584,10 @@ describe("Settings sections wired to KvitbitApi", () => {
       const { method, headers } = request;
       if (method === "GET") {
         const view = book === null ? null : { ...testBook, ...book };
-        return Response.json(
-          Str.endsWith("/address-books")(path) ? (view === null ? [] : [view]) : view,
-        );
+        if (Str.endsWith("/address-books")(path)) {
+          return Response.json(view === null ? [] : [view]);
+        }
+        return Response.json(view);
       }
       const payload: unknown = method === "DELETE" ? null : await request.json();
       mutations.push({
@@ -831,5 +833,42 @@ describe("Settings sections wired to KvitbitApi", () => {
     expect(root.container().textContent).toContain("Legal form");
 
     expect(lastIfMatch).toBeNull();
+  });
+
+  test("IssuingEntitySection formats ARES termination date for the active locale", async () => {
+    const overlay = recordedOverlay();
+    aresTerminatedOn = "2020-05-31";
+    try {
+      await root.render(
+        <TestProviders locale="en" overlay={overlay}>
+          <ApiProvider token={null} origin={origin}>
+            <WorkspaceProvider
+              workspace={makeWorkspace()}
+              workspaces={[makeWorkspace()]}
+              reload={() => undefined}
+            >
+              <IssuingEntitySection />
+            </WorkspaceProvider>
+          </ApiProvider>
+        </TestProviders>,
+      );
+
+      await Effect.runPromise(
+        eventually(() => Str.includes("Refresh from ARES")(root.container().textContent ?? "")),
+      );
+      await act(() => {
+        root.container().querySelector<HTMLElement>('[data-testid="ares-refresh-button"]')?.click();
+      });
+      await Effect.runPromise(
+        eventually(() =>
+          Str.includes("Entity was terminated in ARES on 31 May 2020.")(
+            root.container().textContent ?? "",
+          ),
+        ),
+      );
+      expect(root.container().textContent).not.toContain("2020-05-31");
+    } finally {
+      aresTerminatedOn = null;
+    }
   });
 });

@@ -183,5 +183,6 @@ const sortDesc = <T extends { readonly createdAt: string; readonly id: string }>
 ): ReadonlyArray<T> =>
   [...rows].sort((a, b) => {
     if (a.createdAt !== b.createdAt) return a.createdAt < b.createdAt ? 1 : -1;
-    return a.id < b.id ? 1 : a.id > b.id ? -1 : 0;
+    if (a.id === b.id) return 0;
+    return a.id < b.id ? 1 : -1;
   });

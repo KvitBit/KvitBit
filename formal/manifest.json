@@ -5136,6 +5136,469 @@
       "toolVersions": {
         "bun": "1.4.4"
       }
+    },
+    {
+      "id": "mcp-webhooks.subscriptions",
+      "skill": "verify-mcp-webhooks",
+      "tier": 1,
+      "kind": "tlc",
+      "spec": "formal/mcp-webhooks/McpSubscriptions.tla",
+      "config": "formal/mcp-webhooks/McpSubscriptions.cfg",
+      "wideConfig": "formal/mcp-webhooks/McpSubscriptions_wide.cfg",
+      "mutants": [
+        {
+          "name": "no-session-binding",
+          "config": "formal/mcp-webhooks/McpSubscriptions_mutant_no_session_binding.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "SessionOwnershipBound"
+          },
+          "description": "Omits grant/owner binding on MCP-Session-Id, violating SessionOwnershipBound"
+        },
+        {
+          "name": "no-user-isolation",
+          "config": "formal/mcp-webhooks/McpSubscriptions_mutant_no_user_isolation.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "NoCrossUserNotification"
+          },
+          "description": "Omits user_id filter on kvitbit://notifications, violating NoCrossUserNotification"
+        },
+        {
+          "name": "no-scope-recheck",
+          "config": "formal/mcp-webhooks/McpSubscriptions_mutant_no_scope_recheck.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "NoUnauthorizedDelivery"
+          },
+          "description": "Omits periodic grant/scope re-check on SSE delivery, violating NoUnauthorizedDelivery"
+        },
+        {
+          "name": "no-generation-fence",
+          "config": "formal/mcp-webhooks/McpSubscriptions_mutant_no_generation_fence.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "SingleActiveStreamDelivery"
+          },
+          "description": "Omits stream_generation superseding check, violating SingleActiveStreamDelivery"
+        },
+        {
+          "name": "deliver-closed",
+          "config": "formal/mcp-webhooks/McpSubscriptions_mutant_deliver_closed.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "ClosedSessionSilent"
+          },
+          "description": "Delivers events after DELETE /mcp closes the session, violating ClosedSessionSilent"
+        },
+        {
+          "name": "no-commit-lock",
+          "config": "formal/mcp-webhooks/McpSubscriptions_mutant_no_commit_lock.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "NoEventLossAcrossRollover"
+          },
+          "description": "Allocates event seq without the sync_watermarks lock so out-of-order commits get skipped, violating NoEventLossAcrossRollover"
+        },
+        {
+          "name": "miss-empty-purge",
+          "config": "formal/mcp-webhooks/McpSubscriptions_mutant_miss_empty_purge.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "NoEventLossAcrossRollover"
+          },
+          "description": "Omits synthetic refresh when Last-Event-ID > 0 reconnects after all workspace events were purged, violating NoEventLossAcrossRollover"
+        }
+      ],
+      "timeoutSeconds": 180,
+      "wideTimeoutSeconds": 900,
+      "coveredFiles": [
+        {
+          "path": "apps/server/src/mcp/routes.ts",
+          "sha256": "6a69742d5c7aa39bd86b8be5c6597f5df7e822255562cefdb357deb96ebc6e71"
+        },
+        {
+          "path": "apps/server/src/mcp/transport.ts",
+          "sha256": "0aa95cedeaaa29506310fbbc2e98b6796c82df226c8a5f6d0fbd5ea00c478146"
+        },
+        {
+          "path": "apps/server/src/mcp/resources.ts",
+          "sha256": "f0d16f2d7b894203eb65f7f832d1f16d8f42a0868ac2dcb0704d541f60a58bda"
+        },
+        {
+          "path": "apps/server/src/mcp/sessions.ts",
+          "sha256": "2f8a0cfc393c1c8c13d783a29d0b2b3097ead44e82b24fa52bd28c64b4401bde"
+        },
+        {
+          "path": "apps/server/src/mcp/sse.ts",
+          "sha256": "86a307cff47686431e3238e8aec4def8dbaf3b7b946a4a167e741b160ecb4397"
+        },
+        {
+          "path": "apps/server/src/persistence/repos/mcpSessions.ts",
+          "sha256": "6adda2d0e118ba15d7b4a7ba411c4d223d6900358cdd2572db982c1792d9024b"
+        },
+        {
+          "path": "packages/db/drizzle/20261218011532_mcp_subscriptions_and_webhooks/migration.sql",
+          "sha256": "7025acd7b19e870fc35dee69d2221640dcb95ed2cff2b828c2748c037531581b"
+        },
+        {
+          "path": "formal/mcp-webhooks/McpSubscriptions.tla",
+          "sha256": "0068ed529afeb9cd61ecaa1cec27098969d4840b593850d6321017c3b9f33d51"
+        },
+        {
+          "path": "formal/mcp-webhooks/McpSubscriptions.cfg",
+          "sha256": "3c0d91d073538de8ee1126199f6817774fcd0c000c1762c9a1d00daffb13661f"
+        },
+        {
+          "path": "formal/mcp-webhooks/McpSubscriptions_wide.cfg",
+          "sha256": "cbed0d60d14f76d9619aaa4ee961e6c86209d29f123851dda9276e12b4112247"
+        },
+        {
+          "path": "formal/mcp-webhooks/McpSubscriptions_mutant_no_session_binding.cfg",
+          "sha256": "ce3130e86057033c7c8d9bb64288317d13864eb20350a52fd85e947e23f0ec4f"
+        },
+        {
+          "path": "formal/mcp-webhooks/McpSubscriptions_mutant_no_user_isolation.cfg",
+          "sha256": "2c14005051db83949fadbaf1d3945f68743d1353d58c08347520adeeeb27c8e5"
+        },
+        {
+          "path": "formal/mcp-webhooks/McpSubscriptions_mutant_no_scope_recheck.cfg",
+          "sha256": "68c8547c7d6030777212ea260a174e1a226fc225592c3463508eb229cb0a5a29"
+        },
+        {
+          "path": "formal/mcp-webhooks/McpSubscriptions_mutant_no_generation_fence.cfg",
+          "sha256": "179fc0c3054f501529145faf7f13b4e56d8ebd86374f98b33516c31ea60db043"
+        },
+        {
+          "path": "formal/mcp-webhooks/McpSubscriptions_mutant_deliver_closed.cfg",
+          "sha256": "6036d6b7452453dfd06dc661bfa53aebe5b7faf7df83b787a15cba3754b6b5d2"
+        },
+        {
+          "path": "formal/mcp-webhooks/McpSubscriptions_mutant_no_commit_lock.cfg",
+          "sha256": "0a66413edfebb9224dbbb519951a44f6ec2de5f13d3ee0705e9167f7613fab52"
+        },
+        {
+          "path": "formal/mcp-webhooks/McpSubscriptions_mutant_miss_empty_purge.cfg",
+          "sha256": "c75698f1fe98c40097a1124fc464a9dff7902d18fe7dd4165f7108d558ac8049"
+        }
+      ],
+      "guardedSymbols": [
+        "McpRoutesLive",
+        "handleMcpPost",
+        "handleMcpGet",
+        "handleMcpDelete",
+        "buildMcpSseStream",
+        "mintMcpSession",
+        "loadActiveSession",
+        "authorizeSubscribableUri"
+      ],
+      "bounds": "Base: Grants = {g1, g2}, Uris = {notif, doc}, MaxSeq = 2 (1,613,504 distinct states). Wide: MaxSeq = 3.",
+      "assumptions": [
+        "One MCP session row in one Workspace with two distinct user grants g1 and g2 and two representative URIs (user-scoped notif and workspace-scoped doc)",
+        "SSE delivery checks session state, stream_generation, live grant/scope, and user_id before emitting each event",
+        "Cloud Run 240 s rollover closes the stream cleanly while preserving Last-Event-ID cursor"
+      ],
+      "toolVersions": {
+        "tla2tools": "1.7.4",
+        "java": "17"
+      },
+      "syncCommit": "c0e1d760e",
+      "turboSlug": "mcp-subscriptions",
+      "turboInputs": [
+        "formal/mcp-webhooks/McpSubscriptions*.tla",
+        "formal/mcp-webhooks/McpSubscriptions*.cfg"
+      ],
+      "needsTlc": true
+    },
+    {
+      "id": "mcp-webhooks.webhooks",
+      "skill": "verify-mcp-webhooks",
+      "tier": 1,
+      "kind": "tlc",
+      "spec": "formal/mcp-webhooks/WebhookLifecycle.tla",
+      "config": "formal/mcp-webhooks/WebhookLifecycle.cfg",
+      "wideConfig": "formal/mcp-webhooks/WebhookLifecycle_wide.cfg",
+      "mutants": [
+        {
+          "name": "sign-expired-grace",
+          "config": "formal/mcp-webhooks/WebhookLifecycle_mutant_sign_expired_grace.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "DualSignatureGraceInvariant"
+          },
+          "description": "Includes previousSecret even after graceUntil passes, violating DualSignatureGraceInvariant"
+        },
+        {
+          "name": "drop-active-grace",
+          "config": "formal/mcp-webhooks/WebhookLifecycle_mutant_drop_active_grace.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "DualSignatureGraceInvariant"
+          },
+          "description": "Omits previousSecret while grace window is active, violating DualSignatureGraceInvariant"
+        },
+        {
+          "name": "overwrite-on-redeliver",
+          "config": "formal/mcp-webhooks/WebhookLifecycle_mutant_overwrite_on_redeliver.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "RedeliverCreatesAuditTrail"
+          },
+          "description": "Overwrites original delivery row on redeliver instead of appending a linked row, violating RedeliverCreatesAuditTrail"
+        },
+        {
+          "name": "double-fire-overpaid",
+          "config": "formal/mcp-webhooks/WebhookLifecycle_mutant_double_fire_overpaid.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "DocumentPaidSingleFire"
+          },
+          "description": "Emits document.paid on paid <-> overpaid transitions, violating DocumentPaidSingleFire"
+        },
+        {
+          "name": "send-personal-deferred-early",
+          "config": "formal/mcp-webhooks/WebhookLifecycle_mutant_send_personal_deferred_early.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "PersonalDeferredNotSentEarly"
+          },
+          "description": "Dispatches a quiet-hours deferred personal webhook before release, violating PersonalDeferredNotSentEarly"
+        },
+        {
+          "name": "send-personal-ineligible",
+          "config": "formal/mcp-webhooks/WebhookLifecycle_mutant_send_personal_ineligible.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "PersonalNoIneligibleSend"
+          },
+          "description": "Skips J3 membership/enabled/workspace-filter recheck at claim time, violating PersonalNoIneligibleSend"
+        },
+        {
+          "name": "leak-after-delete",
+          "config": "formal/mcp-webhooks/WebhookLifecycle_mutant_leak_after_delete.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "DeletedUserHasNoHook"
+          },
+          "description": "Retains personal_webhooks row after user deletion, violating DeletedUserHasNoHook"
+        }
+      ],
+      "timeoutSeconds": 180,
+      "coveredFiles": [
+        {
+          "path": "packages/core/src/modules/notifications/webhooks.ts",
+          "sha256": "1669303414f424b744aa558fa86031402f02ddfa2c0a03d6372eb16292ab9213"
+        },
+        {
+          "path": "packages/core/src/modules/notifications/webhooks-live.ts",
+          "sha256": "e53f1b8865d0ed64a7536337f657ad3a18ec6a2a90048891f2c2c5805439b4ac"
+        },
+        {
+          "path": "packages/core/src/modules/notifications/webhook-steps.ts",
+          "sha256": "2059953f14d52391ef0fbacc801888fb732b40e83ad45b46bbaf201ef21a1b5e"
+        },
+        {
+          "path": "packages/core/src/modules/notifications/personal-webhooks.ts",
+          "sha256": "2c715b44afe9a74d253874e221efecbe2f778a0a1dd1cb0005030d2c9716bbb0"
+        },
+        {
+          "path": "packages/core/src/modules/notifications/personal-webhooks-live.ts",
+          "sha256": "bb490454ee2dad430f8fc7e9d5959fc2cd713b0ff63fd27aa3fbd3abca78fc45"
+        },
+        {
+          "path": "packages/adapters/src/webhook/sign.ts",
+          "sha256": "6cd0fbf29876382cbc4a1bf85b9626df0dfebb488537908d69dcde355060e1c0"
+        },
+        {
+          "path": "packages/adapters/src/webhook/http.ts",
+          "sha256": "78afdb76ea0cab12d2a4f0a8ebaa34386643d3f0257cefc1f3794b2a2e1cae33"
+        },
+        {
+          "path": "packages/adapters/src/webhook/local.ts",
+          "sha256": "a80fae7bb78d02a1b3c28d72f1af748b46b91360521b37dc929693d4a9a37bc1"
+        },
+        {
+          "path": "formal/mcp-webhooks/WebhookLifecycle.tla",
+          "sha256": "972967d2aea10f7771e1544961245cd92ac805f76386562087a0a1304e7ed075"
+        },
+        {
+          "path": "formal/mcp-webhooks/WebhookLifecycle.cfg",
+          "sha256": "760de92f1f717d339e1323334b381e54803d9cd777f91f01389269a51c5a1c1e"
+        },
+        {
+          "path": "formal/mcp-webhooks/WebhookLifecycle_wide.cfg",
+          "sha256": "140124c9cb3b3f2e3e3dc51c45785de86ccb7c21141c34f31dc76388358466e0"
+        },
+        {
+          "path": "formal/mcp-webhooks/WebhookLifecycle_mutant_sign_expired_grace.cfg",
+          "sha256": "8a196572ca9e355c2fa3db887877591e21b1c72f681d2ef4ead8e914fc5de07b"
+        },
+        {
+          "path": "formal/mcp-webhooks/WebhookLifecycle_mutant_double_fire_overpaid.cfg",
+          "sha256": "c763fbfc0c766052f7a832c4c1046d19f039b14946e54c964a6364f55a485268"
+        },
+        {
+          "path": "formal/mcp-webhooks/WebhookLifecycle_mutant_send_personal_deferred_early.cfg",
+          "sha256": "de9b02a0e1f67ad38d53f4f3f4bdbcae4fc9b8cb8c8ec9b10b6d68f65edaf678"
+        },
+        {
+          "path": "formal/mcp-webhooks/WebhookLifecycle_mutant_send_personal_ineligible.cfg",
+          "sha256": "191d1590730fa041a988f63c399edd81eba20e16f96af6951ead3d929fca6480"
+        },
+        {
+          "path": "formal/mcp-webhooks/WebhookLifecycle_mutant_leak_after_delete.cfg",
+          "sha256": "46ed017a8debaf4b3235f28f24c998fac60e42260412d51adb40fa6e2c3288f2"
+        },
+        {
+          "path": "formal/mcp-webhooks/WebhookLifecycle_mutant_drop_active_grace.cfg",
+          "sha256": "73f21e5685f8e532a45d79dd6f6f9422573255a09640b8594328dcd091671496"
+        },
+        {
+          "path": "formal/mcp-webhooks/WebhookLifecycle_mutant_overwrite_on_redeliver.cfg",
+          "sha256": "b487bf0920dbc8957db5627ea7334639340b3b524e713e9a4ec4ec80c30dfb7f"
+        }
+      ],
+      "guardedSymbols": [
+        "signedHeaders",
+        "verifyWebhookSignature",
+        "hasActiveGraceSecret",
+        "sendSigned",
+        "WebhooksLive",
+        "PersonalWebhooksLive",
+        "deliverWebhook"
+      ],
+      "bounds": "Base: MaxTime = 2 (71,744 distinct states). Wide: MaxTime = 3.",
+      "assumptions": [
+        "Discrete clock models secret rotation grace boundary (now < graceUntil) and immediate cutover / expire-previous",
+        "Document settlement transitions cover unpaid, partial, paid, and overpaid",
+        "Personal webhook delivery models quiet-hours deferral, J3 live eligibility checks, and FK-cascaded user deletion"
+      ],
+      "toolVersions": {
+        "tla2tools": "1.7.4",
+        "java": "17"
+      },
+      "syncCommit": "c0e1d760e",
+      "turboSlug": "webhook-lifecycle",
+      "turboInputs": [
+        "formal/mcp-webhooks/WebhookLifecycle*.tla",
+        "formal/mcp-webhooks/WebhookLifecycle*.cfg"
+      ],
+      "needsTlc": true
+    },
+    {
+      "id": "mcp-webhooks.replay",
+      "skill": "verify-mcp-webhooks",
+      "tier": 1,
+      "kind": "replay",
+      "replay": ["formal/mcp-webhooks/mcpWebhooks.replay.test.ts"],
+      "timeoutSeconds": 120,
+      "coveredFiles": [
+        {
+          "path": "apps/server/src/mcp/routes.ts",
+          "sha256": "6a69742d5c7aa39bd86b8be5c6597f5df7e822255562cefdb357deb96ebc6e71"
+        },
+        {
+          "path": "apps/server/src/mcp/transport.ts",
+          "sha256": "0aa95cedeaaa29506310fbbc2e98b6796c82df226c8a5f6d0fbd5ea00c478146"
+        },
+        {
+          "path": "apps/server/src/mcp/resources.ts",
+          "sha256": "f0d16f2d7b894203eb65f7f832d1f16d8f42a0868ac2dcb0704d541f60a58bda"
+        },
+        {
+          "path": "apps/server/src/mcp/sessions.ts",
+          "sha256": "2f8a0cfc393c1c8c13d783a29d0b2b3097ead44e82b24fa52bd28c64b4401bde"
+        },
+        {
+          "path": "apps/server/src/mcp/sse.ts",
+          "sha256": "86a307cff47686431e3238e8aec4def8dbaf3b7b946a4a167e741b160ecb4397"
+        },
+        {
+          "path": "apps/server/src/persistence/repos/mcpSessions.ts",
+          "sha256": "6adda2d0e118ba15d7b4a7ba411c4d223d6900358cdd2572db982c1792d9024b"
+        },
+        {
+          "path": "packages/db/drizzle/20261218011532_mcp_subscriptions_and_webhooks/migration.sql",
+          "sha256": "7025acd7b19e870fc35dee69d2221640dcb95ed2cff2b828c2748c037531581b"
+        },
+        {
+          "path": "packages/core/src/modules/notifications/webhooks.ts",
+          "sha256": "1669303414f424b744aa558fa86031402f02ddfa2c0a03d6372eb16292ab9213"
+        },
+        {
+          "path": "packages/core/src/modules/notifications/webhooks-live.ts",
+          "sha256": "e53f1b8865d0ed64a7536337f657ad3a18ec6a2a90048891f2c2c5805439b4ac"
+        },
+        {
+          "path": "packages/core/src/modules/notifications/webhook-steps.ts",
+          "sha256": "2059953f14d52391ef0fbacc801888fb732b40e83ad45b46bbaf201ef21a1b5e"
+        },
+        {
+          "path": "packages/core/src/modules/notifications/personal-webhooks.ts",
+          "sha256": "2c715b44afe9a74d253874e221efecbe2f778a0a1dd1cb0005030d2c9716bbb0"
+        },
+        {
+          "path": "packages/core/src/modules/notifications/personal-webhooks-live.ts",
+          "sha256": "bb490454ee2dad430f8fc7e9d5959fc2cd713b0ff63fd27aa3fbd3abca78fc45"
+        },
+        {
+          "path": "packages/adapters/src/webhook/sign.ts",
+          "sha256": "6cd0fbf29876382cbc4a1bf85b9626df0dfebb488537908d69dcde355060e1c0"
+        },
+        {
+          "path": "formal/mcp-webhooks/mcpWebhooks.replay.test.ts",
+          "sha256": "b224cc4c5a4b82aba5014229cb41bd1f337bf447b530478fe4ad54002f84af4e"
+        }
+      ],
+      "guardedSymbols": [
+        "McpRoutesLive",
+        "buildMcpSseStream",
+        "signedHeaders",
+        "verifyWebhookSignature",
+        "hasActiveGraceSecret",
+        "WebhooksLive",
+        "PersonalWebhooksLive",
+        "alertSteps.fanout",
+        "alertSteps.deliver",
+        "alertSteps.releaseDeferred"
+      ],
+      "bounds": "Nine trace tests replaying all twelve McpSubscriptions.tla and WebhookLifecycle.tla invariants against real MCP routes/SSE, CoreLive documents/payments/webhooks/notifications, and PGlite FK cascade.",
+      "assumptions": [
+        "SSE timing and secret rotation expiry use Effect TestClock",
+        "Cross-grant session isolation and account-deletion cascade run on migrated PGlite"
+      ],
+      "toolVersions": {
+        "bun": "1.4.2"
+      },
+      "syncCommit": "c0e1d760e",
+      "turboSlug": "mcp-webhooks",
+      "turboInputs": [
+        "formal/mcp-webhooks/mcpWebhooks.replay.test.ts",
+        "apps/server/src/**",
+        "apps/server/test/**",
+        "packages/api-contract/src/**",
+        "packages/adapters/src/**",
+        "packages/core/src/**",
+        "packages/core/test/**",
+        "packages/db/src/**",
+        "packages/db/drizzle/**",
+        "packages/domain/src/**"
+      ],
+      "needsTlc": false
     }
   ]
 }

@@ -8,7 +8,7 @@ import type {
   Intent,
   Listed,
   ListRequest,
-  LocalStoreShape,
+  LocalStoreService,
 } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -78,7 +78,7 @@ const render = (model: Contacts.Model, ctx: ReturnType<typeof ctxFor>) =>
     ).pipe(Effect.provide(testRunApi())),
   );
 
-const run = <M>(command: PageCommand<M> | undefined, store: Partial<LocalStoreShape> = {}) => {
+const run = <M>(command: PageCommand<M> | undefined, store: Partial<LocalStoreService> = {}) => {
   if (command?._tag !== "Effect") throw new Error("Expected a page effect command");
   return Effect.runPromise(command.effect.pipe(Effect.provide(testRunApi({ store }))));
 };
@@ -230,7 +230,7 @@ describe("Contacts over LocalStore", () => {
 
   test("create: Rejected keeps the input and a resubmit reuses the editor's request key", async () => {
     const keys: Array<string> = [];
-    const write: LocalStoreShape["write"] = (_kind, input) => {
+    const write: LocalStoreService["write"] = (_kind, input) => {
       if (Predicate.hasProperty(input, "requestKey") && Predicate.isString(input.requestKey)) {
         keys.push(input.requestKey);
       }
@@ -397,7 +397,7 @@ const reviewIntent: Intent = {
   base: CONTACT_VIEW,
   payload: { phone: "123", billingEmails: ["mine@example.org"] },
 };
-const reviewStore: Partial<LocalStoreShape> = {
+const reviewStore: Partial<LocalStoreService> = {
   changes: Stream.empty,
   outbox: () => Effect.succeed([reviewIntent]),
   get: () =>

@@ -13,6 +13,7 @@ import {
   signedHeaders,
   signWebhook,
   validateWebhookUrl,
+  verifyWebhookSignature,
 } from "@kvitbit/adapters/webhook";
 import { WebhookSecretCipher } from "@kvitbit/domain/ports";
 import * as Effect from "effect/Effect";
@@ -73,6 +74,49 @@ describe("signWebhook", () => {
     expect(headers["x-kvitbit-timestamp"]).toBe("42");
   });
 
+  test("signedHeaders emit comma-separated dual signatures when previousSecret is present", async () => {
+    const headers = await Effect.runPromise(
+      signedHeaders({
+        message: { ...message("https://x.test"), previousSecret: "old-s3cret" },
+        timestamp: "42",
+      }),
+    );
+    const current = await sign("s3cret", "42", '{"a":1}');
+    const previous = await sign("old-s3cret", "42", '{"a":1}');
+    expect(headers[SIGNATURE_HEADER]).toBe(`sha256=${current}, sha256=${previous}`);
+  });
+
+  test("verifyWebhookSignature honours custom nowMs and toleranceSeconds", async () => {
+    const headers = await Effect.runPromise(
+      signedHeaders({
+        message: { ...message("https://x.test"), previousSecret: "old-s3cret" },
+        timestamp: "1700000000",
+      }),
+    );
+    expect(
+      await Effect.runPromise(
+        verifyWebhookSignature({
+          rawBody: '{"a":1}',
+          headers,
+          secret: "old-s3cret",
+          nowMs: 1_700_000_050_000,
+          toleranceSeconds: 60,
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      await Effect.runPromise(
+        verifyWebhookSignature({
+          rawBody: '{"a":1}',
+          headers,
+          secret: "old-s3cret",
+          nowMs: 1_700_000_061_000,
+          toleranceSeconds: 60,
+        }),
+      ),
+    ).toBe(false);
+  });
+
   test("generateWebhookSecret gives 32 random bytes", async () => {
     const a = await Effect.runPromise(generateWebhookSecret);
     const b = await Effect.runPromise(generateWebhookSecret);
@@ -118,6 +162,9 @@ describe("HTTP sender", () => {
     expect(error).toEqual(
       expect.objectContaining({ _tag: "WebhookRejected", reason: "forbidden address" }),
     );
+    expect(
+      error !== undefined && error._tag === "WebhookRejected" ? error.durationMs : -1,
+    ).toBeGreaterThanOrEqual(0);
   });
 });
 
@@ -128,17 +175,19 @@ describe("local senders", () => {
     expect(error?._tag).toBe("WebhookNotAccepted");
   });
 
-  test("console answers 200", async () => {
+  test("console answers 200 with durationMs", async () => {
     const result = await Effect.runPromise(
       makeConsoleWebhookSender().send(message("https://x.test")),
     );
-    expect(result.status).toBe(200);
+    expect(result).toEqual({ status: 200, durationMs: 0 });
   });
 
-  test("capture records each POST", async () => {
+  test("capture records each POST including previousSecret and returns durationMs", async () => {
     const capture = makeCaptureWebhookSender();
-    await Effect.runPromise(capture.sender.send(message("https://x.test")));
-    expect(capture.captured()).toEqual([message("https://x.test")]);
+    const payload = { ...message("https://x.test"), previousSecret: "old-s3cret" };
+    const result = await Effect.runPromise(capture.sender.send(payload));
+    expect(result).toEqual({ status: 200, durationMs: 0 });
+    expect(capture.captured()).toEqual([payload]);
   });
 });
 

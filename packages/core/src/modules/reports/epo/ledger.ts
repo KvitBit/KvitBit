@@ -205,12 +205,14 @@ const classifyAssessment = (
 ): SelfAssessedClass => {
   if (supplier.origin === "unknown") return { _tag: "UnknownOrigin", rate };
   if (supplier.origin !== "eu") return { _tag: "Classified", channel: supplier.origin, rate };
-  const channel: SelfAssessedChannel =
-    supplyKind === "goods"
-      ? "eu_goods"
-      : supplier.vatId?.country === "XI"
-        ? "third_country"
-        : "eu_services";
+  let channel: SelfAssessedChannel;
+  if (supplyKind === "goods") {
+    channel = "eu_goods";
+  } else if (supplier.vatId?.country === "XI") {
+    channel = "third_country";
+  } else {
+    channel = "eu_services";
+  }
   return { _tag: "Classified", channel, rate };
 };
 

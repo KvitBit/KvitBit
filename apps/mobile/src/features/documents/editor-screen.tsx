@@ -1,13 +1,14 @@
 import type { DocumentId, TemplateId, WorkspaceId } from "@kvitbit/domain/contract";
 import { describeError } from "@kvitbit/ui-port/api";
-import type { LocalStoreShape } from "@kvitbit/ui-port/local";
+import type { LocalStoreService } from "@kvitbit/ui-port/local";
 import { roleCan } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { router } from "expo-router";
-import { Save, Send } from "lucide-react-native";
-import { useEffect, useRef } from "react";
+import Save from "lucide-react-native/icons/save";
+import Send from "lucide-react-native/icons/send";
+import { type ReactNode, useEffect, useRef } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
@@ -70,10 +71,11 @@ export function DocumentFromTemplateScreen({ templateId }: { readonly templateId
 }
 export type { DocumentEditorProps } from "./editor-state";
 
-const validatedDocument = (workspaceId: WorkspaceId, id: DocumentId) => (store: LocalStoreShape) =>
-  store
-    .get({ collection: "documents", workspaceId, id, policy: "serverOnly" })
-    .pipe(Effect.map((got) => got.value));
+const validatedDocument =
+  (workspaceId: WorkspaceId, id: DocumentId) => (store: LocalStoreService) =>
+    store
+      .get({ collection: "documents", workspaceId, id, policy: "serverOnly" })
+      .pipe(Effect.map((got) => got.value));
 
 function useDocumentEditor(props: DocumentEditorProps) {
   const { workspace } = useWorkspace();
@@ -312,6 +314,20 @@ export function DocumentEditorScreen(props: DocumentEditorProps) {
     editor.form.draft !== null &&
     !isLocked;
 
+  let footer: ReactNode;
+  if (showFooter && editor.canSubmit) {
+    footer = (
+      <EditorFooter
+        isIssued={isIssued}
+        writes={editor.writes}
+        autosave={editor.autosave}
+        onReload={editor.handleReload}
+      />
+    );
+  } else if (isLoading || showFooter) {
+    footer = <DocumentEditorFooterSkeleton />;
+  }
+
   return (
     <Screen
       title={editorTitle(props, originalDoc, editor.t)}
@@ -323,18 +339,7 @@ export function DocumentEditorScreen(props: DocumentEditorProps) {
           navigate({ _tag: "Documents", ws: editor.workspace.slug, query: {} }, { replace: true });
         }
       }}
-      footer={
-        showFooter && editor.canSubmit ? (
-          <EditorFooter
-            isIssued={isIssued}
-            writes={editor.writes}
-            autosave={editor.autosave}
-            onReload={editor.handleReload}
-          />
-        ) : isLoading || showFooter ? (
-          <DocumentEditorFooterSkeleton />
-        ) : undefined
-      }
+      footer={footer}
     >
       <EditorContent
         editor={editor}

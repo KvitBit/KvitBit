@@ -158,7 +158,43 @@ export {
   settlementOf,
   withRounding,
 } from "./credit";
-export * from "./deliveries";
+export type {
+  DeliveryBrandingSnapshot,
+  DeliveryFormatVersion,
+  DeliveryRecord,
+  DeliveryRenderSnapshot,
+  DeliveryStatus,
+  DocumentSenderDeps,
+  ReminderStepRecord,
+  SendPlan,
+  StartedDelivery,
+} from "./deliveries";
+export {
+  attachmentOf,
+  DeliveriesRepo,
+  DeliveriesRepoMemory,
+  DeliveriesTable,
+  DeliveryBrandingSnapshotSchema,
+  DeliveryFormatVersionSchema,
+  DeliveryJobs,
+  DeliveryJobsMemory,
+  DeliveryRenderSnapshotSchema,
+  DeliveryRetry,
+  DeliveryShareLinks,
+  DeliveryStatusSchema,
+  DOCUMENT_SEQUENCE,
+  DocumentSenderLive,
+  isTerminal,
+  plan,
+  previewOf,
+  previewSend,
+  queueDelivery,
+  REMINDER_STEP,
+  SendResultCodec,
+  StartedDeliveries,
+  send,
+  subjectOf,
+} from "./deliveries";
 export type { DeliveryDocument, SharedDocumentLock } from "./delivery";
 export { DocumentDeliveryReads, DocumentDeliveryReadsLive } from "./delivery";
 export type { RenderCall } from "./fakes";
@@ -218,7 +254,22 @@ export {
   NUMBER_PER_KIND,
   SCHEDULE_OCCURRENCE,
 } from "./record";
-export * from "./reminders";
+export type {
+  DueReminder,
+  ReminderBlock,
+  ReminderState,
+} from "./reminders";
+export {
+  choiceOf,
+  dueReminderOf,
+  dueStep,
+  effectiveReminders,
+  remindable,
+  reminderState,
+  scheduleOf,
+  stepBlock,
+  stillOwed,
+} from "./reminders";
 export type { DocumentPage, DocumentSearch } from "./repo";
 export { DocumentsRepo, DocumentsRepoMemory } from "./repo";
 export { reportFigures } from "./reports";
@@ -278,6 +329,7 @@ export const DocumentsTestLayer = Layer.mergeAll(
       DocumentFakesLive,
       DocumentSenderStub,
       DocumentActivityNone,
+      AlertsTestLayer,
     ),
   ),
 );

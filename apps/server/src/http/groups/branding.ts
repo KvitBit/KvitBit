@@ -39,12 +39,16 @@ export const toBrandingView = Effect.fnUntraced(function* (
   preResolved?: ResolvedTheme | null,
 ) {
   const b = view.branding;
-  const resolvedTheme =
-    preResolved !== undefined
-      ? preResolved
-      : b.theme === null
-        ? null
-        : yield* resolveTheme(b.theme).pipe(Effect.catchTag("Invalid", () => Effect.succeed(null)));
+  let resolvedTheme: ResolvedTheme | null;
+  if (preResolved !== undefined) {
+    resolvedTheme = preResolved;
+  } else if (b.theme === null) {
+    resolvedTheme = null;
+  } else {
+    resolvedTheme = yield* resolveTheme(b.theme).pipe(
+      Effect.catchTag("Invalid", () => Effect.succeed(null)),
+    );
+  }
   return {
     pdfTemplate: b.pdfTemplate,
     accentColor: b.accentColor,
@@ -63,12 +67,12 @@ const updateBrandingHandler = (workspaces: Workspaces["Service"]) =>
       withRevision(
         headers["if-match"],
         Effect.fnUntraced(function* (expectedRevision) {
-          const preResolved =
-            payload.theme === undefined
-              ? undefined
-              : payload.theme === null
-                ? null
-                : yield* resolveTheme(payload.theme);
+          let preResolved: ResolvedTheme | null | undefined;
+          if (payload.theme === undefined || payload.theme === null) {
+            preResolved = payload.theme;
+          } else {
+            preResolved = yield* resolveTheme(payload.theme);
+          }
           const view = yield* workspaces.updateSettings(
             caller,
             { branding: payload },

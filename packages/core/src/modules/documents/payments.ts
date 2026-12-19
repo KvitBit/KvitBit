@@ -51,7 +51,9 @@ import { appendAudit } from "../../shared/audit";
 import { FxFixings } from "../../shared/fx";
 import { IdGenerator, newId } from "../../shared/ids";
 import { CoreStore, type StoreUnavailable } from "../../store/CoreStore";
+import { Alerts } from "../notifications/emit";
 import { NumberingSeries } from "../numbering";
+import { emitDocumentIssued, emitDocumentPaidIfEntered } from "./alerts";
 import { digitsOf, isFullyCredited, owedOf, settlementOf } from "./credit";
 import { DocumentIssuers } from "./ports";
 import type { DocumentRecord, LineRecord } from "./record";
@@ -330,6 +332,7 @@ const settle = Effect.fn("settle")(function* (
     ],
     reason: audit.reason ?? null,
   });
+  yield* emitDocumentPaidIfEntered(caller, row.settlement, next);
   return payableOf(next, credits);
 });
 
@@ -509,6 +512,7 @@ const issuePaymentTaxDocument = Effect.fn("issuePaymentTaxDocument")(function* (
     revision: updated.revision,
     changes: [{ path: "taxDocuments", before: null, after: id }],
   });
+  yield* emitDocumentIssued(caller, ptd);
   return yield* viewOf(ptd);
 });
 
@@ -644,7 +648,8 @@ export type DocumentPaymentsDeps =
   | DocumentsRepo
   | NumberingSeries
   | FxFixings
-  | DocumentIssuers;
+  | DocumentIssuers
+  | Alerts;
 
 export const DocumentPaymentsLive: Layer.Layer<DocumentPayments, never, DocumentPaymentsDeps> =
   Layer.effect(
@@ -660,6 +665,7 @@ export const DocumentPaymentsLive: Layer.Layer<DocumentPayments, never, Document
         NumberingSeries,
         FxFixings,
         DocumentIssuers,
+        Alerts,
       )(buildContext);
       // The call site's context wins: its CoreStore transaction frame.
       const run = <A, E>(effect: Effect.Effect<A, E, DocumentPaymentsDeps>) =>

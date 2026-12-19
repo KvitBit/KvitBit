@@ -291,11 +291,9 @@ const scopeForRoute = (
       if (route.invitation !== undefined) return "invitation_accept";
       return signUpMethod === "passkey" ? "magic_link" : "sign_up";
     case "SignIn":
-      return signInMethod === "magic_link"
-        ? "magic_link"
-        : signInMethod === "password"
-          ? "sign_in"
-          : null;
+      if (signInMethod === "magic_link") return "magic_link";
+      if (signInMethod === "password") return "sign_in";
+      return null;
     case "ResetPassword":
       return route.token === undefined ? "password_reset" : null;
     default:
@@ -952,12 +950,14 @@ const applyBotProof = (
   { seq, status, header, reason }: Extract<Message, { readonly _tag: "GotBotProof" }>,
 ): PageReturn<Model, Message> => {
   if (seq !== model.botSeq || model.botProof._tag !== "Solving") return { model };
-  const botProof: BotProofState =
-    status === "not_required"
-      ? { _tag: "NotRequired" }
-      : status === "solved" && header !== null
-        ? { _tag: "Solved", seq, header }
-        : { _tag: "Failed", seq, reason: reason ?? "failed" };
+  let botProof: BotProofState;
+  if (status === "not_required") {
+    botProof = { _tag: "NotRequired" };
+  } else if (status === "solved" && header !== null) {
+    botProof = { _tag: "Solved", seq, header };
+  } else {
+    botProof = { _tag: "Failed", seq, reason: reason ?? "failed" };
+  }
   return { model: { ...model, botProof } };
 };
 
@@ -1633,37 +1633,35 @@ const authShell = ({
 }): Markup => (
   <div
     data-slot={slot}
-    class="grid w-[min(440px,100%)] grid-cols-1 overflow-hidden rounded-panel border-[length:var(--kb-panel-border-width,1px)] border-outline-variant bg-surface-container-lowest @[640px]:w-[min(780px,100%)] @[640px]:grid-cols-[minmax(224px,272px)_1fr]"
+    class="grid w-[min(440px,100%)] grid-cols-1 overflow-hidden rounded-panel border-[length:var(--kb-panel-border-width,1px)] border-outline-variant bg-surface-container-lowest @panel:w-[min(780px,100%)] @panel:grid-cols-[minmax(224px,272px)_1fr]"
   >
     <div
       data-slot="auth-brand-rail"
-      class="relative isolate flex flex-col justify-between gap-6 px-6 pt-6 pb-0 @[640px]:border-r @[640px]:border-outline-variant @[640px]:bg-surface-container-low @[640px]:p-7"
+      class="relative isolate flex flex-col justify-between gap-6 px-6 pt-6 pb-0 @panel:border-r @panel:border-outline-variant @panel:bg-surface-container-low @panel:p-7"
     >
       <div
         aria-hidden="true"
-        class="kb-pattern pointer-events-none absolute inset-0 hidden opacity-35 @[640px]:block"
+        class="kb-pattern pointer-events-none absolute inset-0 hidden opacity-35 @panel:block"
       />
-      <div class="relative z-10 flex flex-col gap-3 @[640px]:gap-5">
+      <div class="relative z-10 flex flex-col gap-3 @panel:gap-5">
         <div class={ui.row}>
           <Lockup layout="horizontal" height={22} />
         </div>
         <div class="flex flex-col gap-1.5">
-          <h1 class="@[640px]:text-xl @[640px]:leading-7">{heading}</h1>
-          <p class="hidden text-xs leading-4.5 text-on-surface-variant @[640px]:block">
-            {subtitle}
-          </p>
+          <h1 class="@panel:text-xl @panel:leading-7">{heading}</h1>
+          <p class="hidden text-xs leading-4.5 text-on-surface-variant @panel:block">{subtitle}</p>
         </div>
       </div>
-      <div class="relative z-10 hidden flex-wrap items-center gap-1.5 text-xs text-on-surface-variant @[640px]:flex">
+      <div class="relative z-10 hidden flex-wrap items-center gap-1.5 text-xs text-on-surface-variant @panel:flex">
         <span>{footerPrompt}</span>
         <a class="font-medium text-on-surface" href={footerHref}>
           {footerLabel}
         </a>
       </div>
     </div>
-    <div class="flex flex-col gap-4.5 px-6 pt-4.5 pb-3.5 @[640px]:px-7 @[640px]:pt-7 @[640px]:pb-3.5">
+    <div class="flex flex-col gap-4.5 px-6 pt-4.5 pb-3.5 @panel:px-7 @panel:pt-7 @panel:pb-3.5">
       {body}
-      <div class="flex flex-wrap items-center justify-between gap-2 pb-2.5 text-xs text-on-surface-variant @[640px]:hidden">
+      <div class="flex flex-wrap items-center justify-between gap-2 pb-2.5 text-xs text-on-surface-variant @panel:hidden">
         <span>
           {footerPrompt}{" "}
           <a class="font-medium text-on-surface" href={footerHref}>

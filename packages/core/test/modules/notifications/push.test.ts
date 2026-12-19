@@ -50,10 +50,11 @@ const setup = Effect.gen(function* () {
 });
 
 const deviceIdOf = (r: {
-  readonly target:
-    | { readonly _tag: "Email"; readonly address: string }
-    | { readonly _tag: "PushDevice"; readonly deviceId: PushDeviceId };
-}): PushDeviceId => (r.target._tag === "PushDevice" ? r.target.deviceId : PushDeviceId.make(""));
+  readonly target: { readonly _tag: string; readonly deviceId?: PushDeviceId };
+}): PushDeviceId =>
+  r.target._tag === "PushDevice" && r.target.deviceId !== undefined
+    ? r.target.deviceId
+    : PushDeviceId.make("");
 
 describe("Member Alert push (ADR-0010)", () => {
   test("fan-out queues one push row per active device of the recipient", async () => {

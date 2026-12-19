@@ -1120,7 +1120,12 @@ const closeSectionDialogs = (model: Model) => ({
   teamForm: { ...model.teamForm, dialog: { _tag: "Closed" } as const },
   apiKeysForm: { ...model.apiKeysForm, revokingId: null },
   connectedAppsForm: { revokingGrantId: null },
-  webhooksForm: { ...model.webhooksForm, deletingId: null },
+  webhooksForm: {
+    ...model.webhooksForm,
+    deletingId: null,
+    rotatingId: null,
+    expiringId: null,
+  },
   dangerForm: {
     ...model.dangerForm,
     transferDialog:
@@ -1261,8 +1266,9 @@ const gotBranding = (
     autosaveReloading: reloadingBranding ? null : model.autosaveReloading,
   };
   if (model.branding._tag === "Refreshing" && !reloadingBranding) return { model: loaded };
-  const themeChoice =
-    data.theme === null ? "" : data.theme._tag === "Preset" ? data.theme.id : "seed";
+  let themeChoice = "seed";
+  if (data.theme === null) themeChoice = "";
+  else if (data.theme._tag === "Preset") themeChoice = data.theme.id;
   const themeSeed = data.theme !== null && data.theme._tag === "Seed" ? data.theme.seed : "";
   return {
     model: {
@@ -1647,27 +1653,30 @@ const bankAccountRemovalHandlers = (
     },
   }) satisfies Partial<UpdateHandlers>;
 
+const replaceBankAccount = (existing: BankAccount, item: BankAccount): BankAccount => {
+  if (existing.id === item.id) return item;
+  if (item.isDefault && existing.currency === item.currency) {
+    return { ...existing, isDefault: false };
+  }
+  return existing;
+};
+
 const upsertBankAccount = (
   existing: ReadonlyArray<BankAccount>,
   item: BankAccount,
 ): ReadonlyArray<BankAccount> => {
   const exists = Arr.some(existing, (b) => b.id === item.id);
-  return exists
-    ? Arr.map(existing, (b) =>
-        b.id === item.id
-          ? item
-          : item.isDefault && b.currency === item.currency
-            ? { ...b, isDefault: false }
-            : b,
-      )
-    : [
-        ...(item.isDefault
-          ? Arr.map(existing, (b) =>
-              b.currency === item.currency ? { ...b, isDefault: false } : b,
-            )
-          : existing),
-        item,
-      ];
+  if (exists) return Arr.map(existing, (b) => replaceBankAccount(b, item));
+  const prior = item.isDefault
+    ? Arr.map(existing, (b) => (b.currency === item.currency ? { ...b, isDefault: false } : b))
+    : existing;
+  return [...prior, item];
+};
+
+const nextBankFormDefault = (form: Model["bankForm"], item: BankAccount): boolean => {
+  if (form.editingId === item.id) return item.isDefault;
+  if (item.isDefault && form.currency === item.currency) return false;
+  return form.isDefault;
 };
 
 const savedBankAccount = (
@@ -1691,12 +1700,7 @@ const savedBankAccount = (
         }
       : {
           ...f,
-          isDefault:
-            f.editingId === item.id
-              ? item.isDefault
-              : item.isDefault && f.currency === item.currency
-                ? false
-                : f.isDefault,
+          isDefault: nextBankFormDefault(f, item),
           saving: false,
         };
   return {
@@ -2093,25 +2097,34 @@ const brandingHandlers = (
     ...brandingSaveHandlers(model, ctx, t, wsId),
   }) satisfies Partial<UpdateHandlers>;
 
+const replaceSeries = (
+  existing: NumberingSeriesView,
+  item: NumberingSeriesView,
+): NumberingSeriesView => {
+  if (existing.id === item.id) return item;
+  if (item.isDefault && existing.kind === item.kind) return { ...existing, isDefault: false };
+  return existing;
+};
+
 const upsertSeries = (
   existing: ReadonlyArray<NumberingSeriesView>,
   item: NumberingSeriesView,
 ): ReadonlyArray<NumberingSeriesView> => {
   const exists = Arr.some(existing, (s) => s.id === item.id);
-  return exists
-    ? Arr.map(existing, (s) =>
-        s.id === item.id
-          ? item
-          : item.isDefault && s.kind === item.kind
-            ? { ...s, isDefault: false }
-            : s,
-      )
-    : [
-        ...(item.isDefault
-          ? Arr.map(existing, (s) => (s.kind === item.kind ? { ...s, isDefault: false } : s))
-          : existing),
-        item,
-      ];
+  if (exists) return Arr.map(existing, (s) => replaceSeries(s, item));
+  const prior = item.isDefault
+    ? Arr.map(existing, (s) => (s.kind === item.kind ? { ...s, isDefault: false } : s))
+    : existing;
+  return [...prior, item];
+};
+
+const nextNumberingFormDefault = (
+  form: Model["numberingForm"],
+  item: NumberingSeriesView,
+): boolean => {
+  if (form.editingId === item.id) return item.isDefault;
+  if (item.isDefault && form.kind === item.kind) return false;
+  return form.isDefault;
 };
 
 const saveNumberingSeriesHandlers = (
@@ -2159,12 +2172,7 @@ const saveNumberingSeriesHandlers = (
             }
           : {
               ...f,
-              isDefault:
-                f.editingId === item.id
-                  ? item.isDefault
-                  : item.isDefault && f.kind === item.kind
-                    ? false
-                    : f.isDefault,
+              isDefault: nextNumberingFormDefault(f, item),
               saving: false,
             };
       return {
@@ -3362,12 +3370,12 @@ const resetReloadedWorkspaceForm = (
 ): Model => {
   const reconciled = reconcileWorkspaceForms(model, data);
   const synced = syncFormsFromWorkspace(model, data);
-  const emailTexts =
-    form === "defaultsForm"
-      ? { ...reconciled.emailTexts, document: synced.emailTexts.document }
-      : form === "remindersForm"
-        ? { ...reconciled.emailTexts, reminder: synced.emailTexts.reminder }
-        : reconciled.emailTexts;
+  let emailTexts = reconciled.emailTexts;
+  if (form === "defaultsForm") {
+    emailTexts = { ...reconciled.emailTexts, document: synced.emailTexts.document };
+  } else if (form === "remindersForm") {
+    emailTexts = { ...reconciled.emailTexts, reminder: synced.emailTexts.reminder };
+  }
   return { ...reconciled, [form]: synced[form], emailTexts };
 };
 
@@ -3505,12 +3513,9 @@ const handleSettledSettingsAutosave = (
   targetId: string | undefined,
   wsId: WorkspaceId,
 ): PageReturn<Model, Message> => {
-  const activeId =
-    form === "bankForm"
-      ? model.bankForm.editingId
-      : form === "numberingForm"
-        ? model.numberingForm.editingId
-        : undefined;
+  let activeId: string | null | undefined;
+  if (form === "bankForm") activeId = model.bankForm.editingId;
+  else if (form === "numberingForm") activeId = model.numberingForm.editingId;
   if (targetId !== undefined && activeId !== targetId) {
     return outcome._tag === "Failed"
       ? { model: { ...model, actionFailure: outcome.error } }

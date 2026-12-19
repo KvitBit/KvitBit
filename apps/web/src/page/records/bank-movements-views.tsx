@@ -348,13 +348,7 @@ const viewMovementsTable = (
           align: "end",
           cell: (m) => (
             <LinkButton
-              label={
-                m.status === "partially_matched"
-                  ? bmCopy(ctx.locale, "allocateAction")
-                  : m.status === "unmatched"
-                    ? bmCopy(ctx.locale, "reviewAction")
-                    : bmCopy(ctx.locale, "openAction")
-              }
+              label={movementActionLabel(ctx.locale, m.status)}
               href={href({ _tag: "BankMovement", ws, id: BankMovementId.make(m.id) })}
               variant={
                 m.status === "unmatched" || m.status === "partially_matched" ? "primary" : "ghost"
@@ -366,6 +360,57 @@ const viewMovementsTable = (
       ]}
     />
   );
+};
+
+const movementActionLabel = (
+  locale: PageContext["locale"],
+  status: BankMovementViewRec["status"],
+): string => {
+  if (status === "partially_matched") return bmCopy(locale, "allocateAction");
+  if (status === "unmatched") return bmCopy(locale, "reviewAction");
+  return bmCopy(locale, "openAction");
+};
+
+const viewListBody = (
+  model: Model,
+  ctx: PageContext,
+  tr: ReturnType<typeof translator>,
+  ws: Model["route"]["ws"],
+  items: ReadonlyArray<BankMovementSummaryRec>,
+  loading: boolean,
+): Markup => {
+  if (loading) {
+    return (
+      <SkeletonTable
+        headers={[
+          tr.t("bankMovements.list.column.counterparty"),
+          tr.t("bankMovements.list.column.date"),
+          { label: tr.t("bankMovements.list.column.amount"), align: "end" },
+          tr.t("bankMovements.list.column.status"),
+          { label: "", align: "end" },
+        ]}
+        rows={6}
+      />
+    );
+  }
+  if (items.length === 0) {
+    return (
+      <Card>
+        <EmptyState
+          title={tr.t("bankMovements.list.empty.title")}
+          body={tr.t("bankMovements.list.empty.body")}
+          action={
+            <LinkButton
+              label={tr.t("bankMovements.list.empty.cta")}
+              href={href({ _tag: "Settings", ws, section: "bankAccounts" })}
+              variant="primary"
+            />
+          }
+        />
+      </Card>
+    );
+  }
+  return viewMovementsTable(model, ctx, tr, ws, items);
 };
 
 const viewListPage = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
@@ -406,34 +451,7 @@ const viewListPage = (model: Model, ctx: PageContext, send: Send<Message>): Mark
           }
         />
       )}
-      {loading ? (
-        <SkeletonTable
-          headers={[
-            tr.t("bankMovements.list.column.counterparty"),
-            tr.t("bankMovements.list.column.date"),
-            { label: tr.t("bankMovements.list.column.amount"), align: "end" },
-            tr.t("bankMovements.list.column.status"),
-            { label: "", align: "end" },
-          ]}
-          rows={6}
-        />
-      ) : items.length === 0 ? (
-        <Card>
-          <EmptyState
-            title={tr.t("bankMovements.list.empty.title")}
-            body={tr.t("bankMovements.list.empty.body")}
-            action={
-              <LinkButton
-                label={tr.t("bankMovements.list.empty.cta")}
-                href={href({ _tag: "Settings", ws, section: "bankAccounts" })}
-                variant="primary"
-              />
-            }
-          />
-        </Card>
-      ) : (
-        viewMovementsTable(model, ctx, tr, ws, items)
-      )}
+      {viewListBody(model, ctx, tr, ws, items, loading)}
     </Page>
   );
 };
@@ -572,7 +590,7 @@ const viewDuplicateBanner = (
           text={bmCopy(ctx.locale, "duplicateTip")}
         />
       </div>
-      <div class="grid grid-cols-1 gap-2 @[520px]:grid-cols-2">
+      <div class="grid grid-cols-1 gap-2 @lg:grid-cols-2">
         <div class="flex items-center justify-between gap-2 rounded-control border border-outline-variant bg-surface-container-lowest px-3 py-2">
           <div class="flex flex-col gap-0.5">
             <span class={cn(ui.small, ui.muted)}>{bmCopy(ctx.locale, "bankMovementBox")}</span>

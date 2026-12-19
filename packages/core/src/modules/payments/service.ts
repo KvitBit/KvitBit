@@ -43,6 +43,7 @@ import { withIdempotency } from "../../shared/idempotency";
 import { IdGenerator, newId } from "../../shared/ids";
 import { CoreStore } from "../../store/CoreStore";
 import { DocumentPayments, DocumentSender, now } from "../documents";
+import { Alerts } from "../notifications/emit";
 import { PaymentDocuments } from "./documentReads";
 import { BankMovementPayments, ExpensePayables, PaymentSettings } from "./ports";
 import type { PaymentRecord } from "./record";
@@ -59,7 +60,8 @@ export type PaymentsDeps =
   | DocumentSender
   | ExpensePayables
   | PaymentSettings
-  | BankMovementPayments;
+  | BankMovementPayments
+  | Alerts;
 
 type Settled = "partially_paid" | "paid" | "overpaid";
 const SettledSchema = Schema.Literals(["partially_paid", "paid", "overpaid"]);
@@ -304,6 +306,14 @@ const recordOnDocument = Effect.fn("recordOnDocument")(function* (
     on.kind === "proforma"
       ? yield* taxDocumentFor(caller, workspaceId, on.id, inserted)
       : { row: inserted, issued: [] };
+  yield* emitPaymentRecorded({
+    caller,
+    workspaceId,
+    payment: row,
+    targetKind: "document",
+    targetId: on.id,
+    documentNumber: on.number,
+  });
   return { payment: toView(row), settlement: yield* asSettled(settled.settlement), issued };
 });
 
@@ -394,6 +404,14 @@ const recordOnExpense = Effect.fn("recordOnExpense")(function* (
     { path: "payment", before: null, after: particulars(inserted) },
     null,
   );
+  yield* emitPaymentRecorded({
+    caller,
+    workspaceId,
+    payment: inserted,
+    targetKind: "expense",
+    targetId: id,
+    documentNumber: null,
+  });
   return {
     payment: toView(inserted),
     settlement: yield* asSettled(settled.settlement),
@@ -474,7 +492,7 @@ const removeDocumentPayment = Effect.fn("removeDocumentPayment")(function* (
 ) {
   const repo = yield* PaymentsRepo;
   const seam = yield* DocumentPayments;
-  yield* seam.lock(workspaceId, documentId);
+  const lockedDoc = yield* seam.lock(workspaceId, documentId);
   const row = yield* repo.lock(workspaceId, id);
   if (row.removedAt !== null) return;
   const block = yield* seam.removalBlocked(workspaceId, documentId, row.taxDocumentId);
@@ -500,6 +518,14 @@ const removeDocumentPayment = Effect.fn("removeDocumentPayment")(function* (
     ],
   });
   yield* notifyLinkedMovementRemoved(movementSeam, workspaceCaller, workspaceId, row);
+  yield* emitPaymentRemoved({
+    caller: workspaceCaller,
+    workspaceId,
+    payment: row,
+    targetKind: "document",
+    targetId: documentId,
+    documentNumber: lockedDoc.requested.number,
+  });
 });
 
 const removeExpensePayment = Effect.fn("removeExpensePayment")(function* (
@@ -542,6 +568,14 @@ const removeExpensePayment = Effect.fn("removeExpensePayment")(function* (
     why,
   );
   yield* notifyLinkedMovementRemoved(movementSeam, workspaceCaller, workspaceId, row);
+  yield* emitPaymentRemoved({
+    caller: workspaceCaller,
+    workspaceId,
+    payment: row,
+    targetKind: "expense",
+    targetId: expenseId,
+    documentNumber: null,
+  });
 });
 
 /**
@@ -632,6 +666,7 @@ const make = Effect.gen(function* () {
     ExpensePayables,
     PaymentSettings,
     BankMovementPayments,
+    Alerts,
   )(buildContext);
   // The call site's context wins: its caller, RequestOutcome and CoreStore transaction frame.
   const run = <A, E>(effect: Effect.Effect<A, E, PaymentsDeps>) =>
@@ -649,3 +684,62 @@ export const PaymentsLive: Layer.Layer<Payments, never, PaymentsDeps> = Layer.ef
   Payments,
   make,
 );
+
+function emitPaymentRecorded(input: {
+  readonly caller: Caller;
+  readonly workspaceId: WorkspaceId;
+  readonly payment: PaymentRecord;
+  readonly targetKind: "document" | "expense";
+  readonly targetId: string;
+  readonly documentNumber: string | null;
+}) {
+  return Effect.gen(function* () {
+    const alerts = yield* Alerts;
+    yield* alerts.emit({
+      workspaceId: input.workspaceId,
+      actorUserId: input.caller._tag === "Member" ? input.caller.userId : null,
+      resource: { type: "Payment", id: input.payment.id },
+      dedupeKey: `payment.recorded:${input.payment.id}`,
+      params: {
+        topic: "payment.recorded",
+        version: 1,
+        paymentId: input.payment.id,
+        targetKind: input.targetKind,
+        targetId: input.targetId,
+        documentNumber: input.documentNumber,
+        currency: input.payment.currency,
+        amount: BigDecimal.format(input.payment.amount),
+        method: input.payment.method,
+      },
+    });
+  });
+}
+
+function emitPaymentRemoved(input: {
+  readonly caller: Caller;
+  readonly workspaceId: WorkspaceId;
+  readonly payment: PaymentRecord;
+  readonly targetKind: "document" | "expense";
+  readonly targetId: string;
+  readonly documentNumber: string | null;
+}) {
+  return Effect.gen(function* () {
+    const alerts = yield* Alerts;
+    yield* alerts.emit({
+      workspaceId: input.workspaceId,
+      actorUserId: input.caller._tag === "Member" ? input.caller.userId : null,
+      resource: { type: "Payment", id: input.payment.id },
+      dedupeKey: `payment.removed:${input.payment.id}`,
+      params: {
+        topic: "payment.removed",
+        version: 1,
+        paymentId: input.payment.id,
+        targetKind: input.targetKind,
+        targetId: input.targetId,
+        documentNumber: input.documentNumber,
+        currency: input.payment.currency,
+        amount: BigDecimal.format(input.payment.amount),
+      },
+    });
+  });
+}

@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import {
-  type ImportScopeShape,
+  type ImportScopeRequirements,
   importExecuteRequirements,
   importInspectRequirements,
 } from "../../src/importers";
 
-const bundle = (parts: Partial<ImportScopeShape>): ImportScopeShape => ({
+const bundle = (parts: Partial<ImportScopeRequirements>): ImportScopeRequirements => ({
   contacts: [],
   documents: [],
   expenses: [],

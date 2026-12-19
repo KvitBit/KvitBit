@@ -20,7 +20,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
-import { Keyring, type KeyringShape } from "../../packages/cli/src/keyring";
+import { Keyring, type KeyringService } from "../../packages/cli/src/keyring";
 import {
   dropPreviousEntry,
   keyringAccountOf,
@@ -67,7 +67,7 @@ const makeWorld = Effect.fn("replay.makeWorld")(function* () {
       Effect.onExit(() => Queue.offer(done, { login, op })),
     );
 
-  const keyringFor = (login: LoginId, outcome: Outcome): KeyringShape => ({
+  const keyringFor = (login: LoginId, outcome: Outcome): KeyringService => ({
     get: (account) =>
       gated(
         login,

@@ -16,6 +16,7 @@ import {
   makeApiErrorBody,
   type ReleaseInfo,
 } from "@kvitbit/api-contract";
+import * as Arr from "effect/Array";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Signature from "effect/crypto/Signature";
 import * as Effect from "effect/Effect";
@@ -33,7 +34,7 @@ import {
   releaseApkRoute,
 } from "../apiPaths";
 import { registerMethodNotAllowed } from "../edge/apiErrors";
-import { MobileConfig, type MobileConfigShape } from "./config";
+import { MobileConfig, type MobileConfigValues } from "./config";
 import {
   androidPackage,
   apkContentType,
@@ -49,10 +50,11 @@ import {
   parsePublication,
   publicationPrefix,
   releaseApkKey,
+  stagedPublicationPrefix,
 } from "./layout";
 import { buildManifestResponse, type HeaderReader, readManifestRequest } from "./manifest";
 import { loadLatestRelease } from "./releases";
-import { MobileStorage, type MobileStorageShape } from "./storage";
+import { MobileStorage, type MobileStorageService } from "./storage";
 
 const textEncoder = new TextEncoder();
 
@@ -84,11 +86,13 @@ const manifestStorageUnavailable = () =>
   });
 
 const loadManifestPublication = Effect.fnUntraced(function* (
-  storage: MobileStorageShape,
-  prefix: string,
+  storage: MobileStorageService,
+  prefixes: readonly string[],
 ) {
-  const keys = yield* storage.list(prefix).pipe(Effect.mapError(manifestStorageUnavailable));
-  const latestKey = latestPublicationKey(keys);
+  const keyGroups = yield* Effect.forEach(prefixes, (prefix) => storage.list(prefix), {
+    concurrency: "unbounded",
+  }).pipe(Effect.mapError(manifestStorageUnavailable));
+  const latestKey = latestPublicationKey(Arr.flatten(keyGroups));
   if (latestKey === undefined) return;
 
   // An object removed between list and get means there is no update.
@@ -108,7 +112,7 @@ const loadManifestPublication = Effect.fnUntraced(function* (
   );
 });
 
-const handleManifest = (config: MobileConfigShape, storage: MobileStorageShape) =>
+const handleManifest = (config: MobileConfigValues, storage: MobileStorageService) =>
   Effect.fnUntraced(function* (request: HttpServerRequest.HttpServerRequest) {
     const parsed = readManifestRequest({
       headers: headerReaderOf(request),
@@ -121,13 +125,20 @@ const handleManifest = (config: MobileConfigShape, storage: MobileStorageShape) 
       });
     }
 
-    const prefix = publicationPrefix({
+    const target = {
       channel: parsed.channel,
       platform: parsed.platform,
       runtimeVersion: parsed.runtimeVersion,
-    });
+    };
+    const prefixes = [
+      publicationPrefix(target),
+      stagedPublicationPrefix({
+        ...target,
+        jsApiVersion: MOBILE_MIN_SUPPORTED_JS_API_VERSION,
+      }),
+    ];
 
-    const latest = yield* Effect.result(loadManifestPublication(storage, prefix));
+    const latest = yield* Effect.result(loadManifestPublication(storage, prefixes));
     if (latest._tag === "Failure") return latest.failure;
 
     const signingKeyPem = config.signingKeyPem.pipe(
@@ -155,7 +166,7 @@ const handleManifest = (config: MobileConfigShape, storage: MobileStorageShape) 
     });
   });
 
-const handleUpdateAsset = (storage: MobileStorageShape) =>
+const handleUpdateAsset = (storage: MobileStorageService) =>
   Effect.fnUntraced(function* () {
     const params = yield* HttpRouter.params;
     const sha256 = params["sha256"] ?? "";
@@ -202,7 +213,7 @@ const handleUpdateAsset = (storage: MobileStorageShape) =>
     });
   });
 
-const handleLatestRelease = (config: MobileConfigShape, storage: MobileStorageShape) =>
+const handleLatestRelease = (config: MobileConfigValues, storage: MobileStorageService) =>
   Effect.fnUntraced(function* (request: HttpServerRequest.HttpServerRequest) {
     const lookup = yield* loadLatestRelease(storage);
     if (lookup._tag === "Unavailable") {
@@ -246,7 +257,7 @@ const handleLatestRelease = (config: MobileConfigShape, storage: MobileStorageSh
     });
   });
 
-const handleReleaseApk = (storage: MobileStorageShape) =>
+const handleReleaseApk = (storage: MobileStorageService) =>
   Effect.fnUntraced(function* () {
     const params = yield* HttpRouter.params;
     const version = params["version"] ?? "";
@@ -287,7 +298,7 @@ const handleReleaseApk = (storage: MobileStorageShape) =>
     });
   });
 
-const handleAssetLinks = (config: MobileConfigShape) => () =>
+const handleAssetLinks = (config: MobileConfigValues) => () =>
   Effect.succeed(
     HttpServerResponse.jsonUnsafe(
       config.androidAssetLinksSha256.length === 0

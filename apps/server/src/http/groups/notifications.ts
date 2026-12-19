@@ -7,8 +7,20 @@
 
 import { parseSubscription } from "@kvitbit/adapters/push";
 import { Api, CurrentPrincipal, type PushDeviceView } from "@kvitbit/api-contract";
-import { Inbox, type InboxPage, PushDevices, SystemNoticesRepo } from "@kvitbit/core";
-import { Invalid, type PushDeviceId } from "@kvitbit/domain/contract";
+import {
+  Inbox,
+  type InboxPage,
+  PersonalWebhooks,
+  PushDevices,
+  SystemNoticesRepo,
+} from "@kvitbit/core";
+import {
+  Invalid,
+  type PersonalWebhookId,
+  type PushDeviceId,
+  type UserId,
+  type WebhookDeliveryId,
+} from "@kvitbit/domain/contract";
 import { PushSender } from "@kvitbit/domain/ports";
 import { CryptoHasher } from "bun";
 import * as Arr from "effect/Array";
@@ -139,6 +151,68 @@ const pushHandlers = (devices: PushDevices["Service"], sender: PushSender["Servi
     }),
 });
 
+/** ADR-0016 account-wide personal webhook handlers (session only). */
+const personalWebhookHandlers = (
+  personalWebhooks: PersonalWebhooks["Service"],
+  user: Effect.Effect<{ readonly userId: UserId }, never, CurrentPrincipal>,
+) => ({
+  list: () =>
+    user.pipe(
+      Effect.flatMap(personalWebhooks.list),
+      Effect.map((webhooks) => ({ webhooks })),
+    ),
+  create: ({
+    payload,
+  }: {
+    readonly payload: Parameters<PersonalWebhooks["Service"]["create"]>[1];
+  }) => Effect.flatMap(user, (u) => personalWebhooks.create(u, payload)),
+  update: ({
+    params,
+    payload,
+  }: {
+    readonly params: { readonly webhookId: PersonalWebhookId };
+    readonly payload: Parameters<PersonalWebhooks["Service"]["update"]>[2];
+  }) => Effect.flatMap(user, (u) => personalWebhooks.update(u, params.webhookId, payload)),
+  remove: ({ params }: { readonly params: { readonly webhookId: PersonalWebhookId } }) =>
+    Effect.flatMap(user, (u) => personalWebhooks.remove(u, params.webhookId)),
+  test: ({ params }: { readonly params: { readonly webhookId: PersonalWebhookId } }) =>
+    Effect.flatMap(user, (u) => personalWebhooks.test(u, params.webhookId)),
+  rotateSecret: ({
+    params,
+    payload,
+  }: {
+    readonly params: { readonly webhookId: PersonalWebhookId };
+    readonly payload: Parameters<PersonalWebhooks["Service"]["rotateSecret"]>[2];
+  }) => Effect.flatMap(user, (u) => personalWebhooks.rotateSecret(u, params.webhookId, payload)),
+  expirePreviousSecret: ({
+    params,
+  }: {
+    readonly params: { readonly webhookId: PersonalWebhookId };
+  }) => Effect.flatMap(user, (u) => personalWebhooks.expirePreviousSecret(u, params.webhookId)),
+  listDeliveries: ({
+    params,
+    query,
+  }: {
+    readonly params: { readonly webhookId: PersonalWebhookId };
+    readonly query: { readonly cursor?: string | undefined; readonly limit?: number | undefined };
+  }) =>
+    Effect.flatMap(user, (u) =>
+      personalWebhooks.listDeliveries(u, params.webhookId, {
+        limit: query.limit,
+        cursor: query.cursor ?? null,
+      }),
+    ),
+  redeliver: ({
+    params,
+  }: {
+    readonly params: {
+      readonly webhookId: PersonalWebhookId;
+      readonly deliveryId: WebhookDeliveryId;
+    };
+  }) =>
+    Effect.flatMap(user, (u) => personalWebhooks.redeliver(u, params.webhookId, params.deliveryId)),
+});
+
 export const NotificationsGroupLive = HttpApiBuilder.group(
   Api,
   "notifications",
@@ -147,8 +221,10 @@ export const NotificationsGroupLive = HttpApiBuilder.group(
     const devices = yield* PushDevices;
     const pushSender = yield* PushSender;
     const notices = yield* SystemNoticesRepo;
+    const personalWebhooks = yield* PersonalWebhooks;
     const push = pushHandlers(devices, pushSender);
     const user = Effect.map(CurrentPrincipal, (p) => ({ userId: p.userId }));
+    const personal = personalWebhookHandlers(personalWebhooks, user);
     return handlers
       .handle(
         "list",
@@ -189,6 +265,15 @@ export const NotificationsGroupLive = HttpApiBuilder.group(
       .handle("registerPushDevice", push.register)
       .handle("revokePushDevice", push.revoke)
       .handle("testPushDevice", push.sendTest)
-      .handle("vapidPublicKey", push.vapidPublicKey);
+      .handle("vapidPublicKey", push.vapidPublicKey)
+      .handle("listPersonalWebhooks", personal.list)
+      .handle("createPersonalWebhook", personal.create)
+      .handle("updatePersonalWebhook", personal.update)
+      .handle("deletePersonalWebhook", personal.remove)
+      .handle("testPersonalWebhook", personal.test)
+      .handle("rotatePersonalWebhookSecret", personal.rotateSecret)
+      .handle("expirePersonalWebhookPreviousSecret", personal.expirePreviousSecret)
+      .handle("listPersonalWebhookDeliveries", personal.listDeliveries)
+      .handle("redeliverPersonalWebhookDelivery", personal.redeliver);
   }),
 );

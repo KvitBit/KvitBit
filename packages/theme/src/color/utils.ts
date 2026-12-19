@@ -35,7 +35,10 @@ export const lerp: {
   (a: number, b: number, t: number): number;
 } = Fn.dual(3, (a: number, b: number, t: number): number => (1 - t) * a + t * b);
 
-export const signum = (x: number): number => (x < 0 ? -1 : x > 0 ? 1 : 0);
+export const signum = (x: number): number => {
+  if (x < 0) return -1;
+  return x > 0 ? 1 : 0;
+};
 
 export const sanitizeDegrees = (deg: number): number => {
   const d = deg % 360;

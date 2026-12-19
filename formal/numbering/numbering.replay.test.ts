@@ -67,8 +67,8 @@ const dayIn = (p: Period) => IsoDate.make(`${p}-06-01`);
 const fmt = (p: Period, seq: number) => `${p}-${EffectString.padStart(4, "0")(String(seq))}`;
 const seqOf = (n: string) => Number(EffectString.slice(5)(n));
 
-type FixturesShape = DocumentFixtures["Service"];
-const issuer: Parameters<FixturesShape["putIssuer"]>[0] = {
+type DocumentFixturesService = DocumentFixtures["Service"];
+const issuer: Parameters<DocumentFixturesService["putIssuer"]>[0] = {
   party: {
     workspaceId: WS,
     name: "Dodavatel s.r.o.",
@@ -104,7 +104,7 @@ const issuer: Parameters<FixturesShape["putIssuer"]>[0] = {
   paymentRounding: "none",
   revision: 1,
 };
-const buyer: Parameters<FixturesShape["putContact"]>[1] = {
+const buyer: Parameters<DocumentFixturesService["putContact"]>[1] = {
   party: {
     contactId: BUYER,
     name: "Odběratel a.s.",
@@ -295,14 +295,18 @@ const replay = (steps: ReadonlyArray<Step>) =>
         }),
         Effect.catchTags({
           Crash: () => Effect.succeed<Outcome>({ kind: "aborted" }),
-          Conflict: (e) =>
-            e.reason === "duplicate"
-              ? Effect.succeed<Outcome>({ kind: "conflict" })
-              : e.reason === "revision_changed"
-                ? Effect.succeed<Outcome>({ kind: "revision_changed" })
-                : e.reason === "illegal_transition"
-                  ? Effect.succeed<Outcome>({ kind: "illegal" })
-                  : Effect.fail(e),
+          Conflict: (e) => {
+            switch (e.reason) {
+              case "duplicate":
+                return Effect.succeed<Outcome>({ kind: "conflict" });
+              case "revision_changed":
+                return Effect.succeed<Outcome>({ kind: "revision_changed" });
+              case "illegal_transition":
+                return Effect.succeed<Outcome>({ kind: "illegal" });
+              default:
+                return Effect.fail(e);
+            }
+          },
         }),
       );
     };

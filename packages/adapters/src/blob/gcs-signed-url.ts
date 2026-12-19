@@ -112,7 +112,10 @@ const canonicalParts = (request: GcsSignedUrlRequest, method: "GET" | "HEAD", is
       Arr.map(
         Rec.toEntries(params),
         ([name, value]) => [encodeRfc3986(name), encodeRfc3986(value)] as const,
-      ).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+      ).sort(([a], [b]) => {
+        if (a < b) return -1;
+        return a > b ? 1 : 0;
+      }),
       ([name, value]) => `${name}=${value}`,
     ),
     "&",

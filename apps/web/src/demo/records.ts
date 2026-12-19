@@ -190,6 +190,12 @@ const buildExpensesReport = (
   incomplete: Arr.filter(store.expenses, (e) => e.status === "incomplete").length,
 });
 
+const pickGroupValue = <T>(groupBy: string | undefined, contact: T, currency: T, month: T): T => {
+  if (groupBy === "contact") return contact;
+  if (groupBy === "currency") return currency;
+  return month;
+};
+
 const buildRevenueReport = (
   period: { readonly from: string; readonly to: string },
   groupBy?: string,
@@ -199,8 +205,8 @@ const buildRevenueReport = (
   groupBy: groupBy ?? "month",
   rows: [
     {
-      key: groupBy === "contact" ? demoId(201) : groupBy === "currency" ? "EUR" : "2026-09",
-      label: groupBy === "contact" ? "Nordic Craft s.r.o." : groupBy === "currency" ? "EUR" : null,
+      key: pickGroupValue(groupBy, demoId(201), "EUR", "2026-09"),
+      label: pickGroupValue<string | null>(groupBy, "Nordic Craft s.r.o.", "EUR", null),
       count: 3,
       net: { amount: "165000.00", currency: "CZK" },
       vat: { amount: "34650.00", currency: "CZK" },
@@ -208,9 +214,8 @@ const buildRevenueReport = (
       original: groupBy === "currency" ? { amount: "7922.62", currency: "EUR" } : null,
     },
     {
-      key: groupBy === "contact" ? demoId(203) : groupBy === "currency" ? "CZK" : "2026-10",
-      label:
-        groupBy === "contact" ? "Studio Křivánek s.r.o." : groupBy === "currency" ? "CZK" : null,
+      key: pickGroupValue(groupBy, demoId(203), "CZK", "2026-10"),
+      label: pickGroupValue<string | null>(groupBy, "Studio Křivánek s.r.o.", "CZK", null),
       count: 4,
       net: { amount: "198000.00", currency: "CZK" },
       vat: { amount: "41580.00", currency: "CZK" },
@@ -218,8 +223,8 @@ const buildRevenueReport = (
       original: groupBy === "currency" ? { amount: "239580.00", currency: "CZK" } : null,
     },
     {
-      key: groupBy === "contact" ? "other" : groupBy === "currency" ? "USD" : "2026-11",
-      label: groupBy === "contact" ? "Ostatní klienti" : groupBy === "currency" ? "USD" : null,
+      key: pickGroupValue(groupBy, "other", "USD", "2026-11"),
+      label: pickGroupValue<string | null>(groupBy, "Ostatní klienti", "USD", null),
       count: 5,
       net: { amount: "242000.00", currency: "CZK" },
       vat: { amount: "50820.00", currency: "CZK" },

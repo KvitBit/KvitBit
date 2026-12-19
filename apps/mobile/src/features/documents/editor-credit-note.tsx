@@ -9,7 +9,7 @@ import {
 } from "@kvitbit/domain/contract";
 import { idempotencyHeaders } from "@kvitbit/ui-port/api";
 import { documentRowTitle, formatDate, formatMoney, parseIsoDate } from "@kvitbit/ui-port/format";
-import type { LocalStoreShape } from "@kvitbit/ui-port/local";
+import type { LocalStoreService } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
@@ -24,6 +24,7 @@ import {
   Banner,
   Button,
   Card,
+  DateField,
   EmptyState,
   ListRow,
   ListSkeleton,
@@ -45,7 +46,7 @@ function useCreditSourceQueries(
 ) {
   const issuedRemote = useScopedStoreRemote({
     call: useCallback(
-      (store: LocalStoreShape) =>
+      (store: LocalStoreService) =>
         store
           .list({
             collection: "documents",
@@ -63,7 +64,7 @@ function useCreditSourceQueries(
       () =>
         selectedDocId === null
           ? null
-          : (store: LocalStoreShape) =>
+          : (store: LocalStoreService) =>
               store
                 .get({ collection: "documents", workspaceId, id: selectedDocId })
                 .pipe(Effect.map((got) => got.value)),
@@ -155,11 +156,12 @@ export function CreditNoteCreatorScreen() {
           onChangeText={setReason}
           testID="credit-note-create-reason"
         />
-        <TextField
+        <DateField
           label={t("common.field.date")}
           value={correctedOn}
-          onChangeText={setCorrectedOn}
-          placeholder="YYYY-MM-DD"
+          onChange={setCorrectedOn}
+          clearable
+          testID="credit-note-create-date"
         />
       </Card>
     </Screen>

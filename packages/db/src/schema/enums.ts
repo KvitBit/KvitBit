@@ -90,7 +90,7 @@ export const alertSeverityValues = ["info", "warning", "critical"] as const;
 /** ADR-0009 `alert_events.status`: fan-out intent state. */
 export const alertEventStatusValues = ["pending", "fanning_out", "fanned_out", "failed"] as const;
 /** Personal notification channels (excludes Workspace-level `"webhook"`). */
-export const personalChannelValues = ["in_app", "email", "push"] as const;
+export const personalChannelValues = ["in_app", "email", "push", "webhook"] as const;
 /** ADR-0009 notification channels; only external channels get delivery rows. */
 export const notificationChannelValues = ["in_app", "email", "push", "webhook"] as const;
 /** ADR-0011 email cadence. */
@@ -177,6 +177,8 @@ export const scopeAreaValues = [
   "templates",
   "reports",
   "share",
+  "notifications",
+  "webhooks",
 ] as const;
 /** http-mcp-contracts.md:98 `AccessMode`. */
 export const accessModeValues = ["read", "read_write", "custom"] as const;

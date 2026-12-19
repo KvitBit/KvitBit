@@ -4,7 +4,15 @@
  */
 
 import { BunHttpServer } from "@effect/platform-bun";
+import { PgliteClient } from "@effect/sql-pglite";
+import {
+  DEV_WEBHOOK_SECRET_KEY,
+  generateWebhookSecret,
+  layerDisabledWebhooks,
+  layerWebhookSecretCipher,
+} from "@kvitbit/adapters/webhook";
 import { ALL_SCOPES, type Principal, READ_SCOPES, Unauthorized } from "@kvitbit/api-contract";
+import { WebhookSecretGenerator, WebhooksLive } from "@kvitbit/core";
 import type { TestCoreOptions } from "@kvitbit/core/testing";
 import {
   Caller,
@@ -22,6 +30,7 @@ import * as HttpRouter from "effect/http/HttpRouter";
 import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
 import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -32,6 +41,7 @@ import { type RateLimiter, RateLimiterSql } from "../../src/http";
 import { McpConfigTest, McpRoutesLive } from "../../src/mcp";
 import { ServerDocumentProjectionsLive } from "../../src/projections/documents";
 import { AnalyticsNoop } from "../../src/runtime/analytics";
+import { syncBroadcaster, syncChannel } from "../../src/runtime/syncBroadcaster";
 import { SqlTestCore } from "../persistence/conformance/sqlCore";
 
 export const MCP_ORIGIN = "https://kvitbit.test";
@@ -173,6 +183,17 @@ export const makeMcpHarness = (options: McpHarnessOptions = {}) => {
     TestClock.setTime(Date.parse("2026-11-23T10:00:00Z")),
   ).pipe(Layer.provideMerge(TestClock.layer()));
   const core = ServerDocumentProjectionsLive.pipe(
+    Layer.provideMerge(
+      WebhooksLive.pipe(
+        Layer.provideMerge(
+          Layer.mergeAll(
+            layerDisabledWebhooks,
+            layerWebhookSecretCipher(DEV_WEBHOOK_SECRET_KEY),
+            Layer.succeed(WebhookSecretGenerator, { generate: generateWebhookSecret }),
+          ),
+        ),
+      ),
+    ),
     Layer.provideMerge(SqlTestCore(coreOptions)),
     Layer.provideMerge(clockLayer),
   );
@@ -217,12 +238,24 @@ export const makeMcpHarness = (options: McpHarnessOptions = {}) => {
     return seeded;
   };
   const sharedCore = Layer.effectContext(runtime.contextEffect);
+  const broadcasterLayer = PgliteClient.PgliteClient.pipe(
+    Effect.map((pg) =>
+      syncBroadcaster<never>(
+        pg
+          .listen(syncChannel)
+          .pipe(Effect.map((notifications) => ({ take: Queue.take(notifications) }))),
+      ),
+    ),
+    Layer.unwrap,
+    Layer.provide(sharedCore),
+  );
   const limiterLayer =
     rateLimiter !== undefined ? rateLimiter : RateLimiterSql.pipe(Layer.provide(sharedCore));
   const resolverLayer = FakeMcpPrincipalResolver(grants).pipe(Layer.provide(sharedCore));
   const app = McpRoutesLive.pipe(
     Layer.provide([
       sharedCore,
+      broadcasterLayer,
       limiterLayer,
       resolverLayer,
       McpConfigTest({ appOrigin: MCP_ORIGIN }),

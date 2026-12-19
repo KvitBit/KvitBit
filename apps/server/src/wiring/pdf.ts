@@ -190,20 +190,28 @@ const buildReference = (
   return null;
 };
 
+const resolveQrAmount = (
+  view: DocumentView,
+  context: DocumentRenderContext | undefined,
+): BigDecimal.BigDecimal => {
+  if (context?.amountDue !== undefined) return context.amountDue;
+  if (
+    view.settlement === "paid" ||
+    view.settlement === "overpaid" ||
+    view.settlement === "credited"
+  ) {
+    return BigDecimal.fromStringUnsafe("0");
+  }
+  return view.totals.gross.amount;
+};
+
 const resolveRenderPaymentQr = (
   view: DocumentView,
   issuer: typeof DocumentsModule.DocumentViewData.fields.issuer.Type,
   variableSymbol: string | null,
   context: DocumentRenderContext | undefined,
 ): DocumentRenderModel["paymentQr"] => {
-  const qrAmount =
-    context?.amountDue !== undefined
-      ? context.amountDue
-      : view.settlement === "paid" ||
-          view.settlement === "overpaid" ||
-          view.settlement === "credited"
-        ? BigDecimal.fromStringUnsafe("0")
-        : view.totals.gross.amount;
+  const qrAmount = resolveQrAmount(view, context);
   return context?.paymentQr !== undefined
     ? context.paymentQr
     : (view.paymentQr ??
@@ -219,18 +227,24 @@ const resolveRenderPaymentQr = (
         }));
 };
 
+const deductionGrossTotal = (
+  line: DocumentsModule.LineViewData,
+  pricesIncludeVat: boolean,
+): BigDecimal.BigDecimal | undefined => {
+  if (line.deducts === null) return undefined;
+  if (pricesIncludeVat) return line.amount;
+  if (line.deductedVat !== undefined && line.deductedVat !== null) {
+    return BigDecimal.sum(line.amount, line.deductedVat);
+  }
+  return undefined;
+};
+
 const renderLineOf = (
   line: DocumentsModule.LineViewData,
   pricesIncludeVat: boolean,
 ): RenderLine => {
   const isDeduction = line.deducts !== null;
-  const grossTotal = !isDeduction
-    ? undefined
-    : pricesIncludeVat
-      ? line.amount
-      : line.deductedVat !== undefined && line.deductedVat !== null
-        ? BigDecimal.sum(line.amount, line.deductedVat)
-        : undefined;
+  const grossTotal = deductionGrossTotal(line, pricesIncludeVat);
   const base: RenderLine = {
     description: line.description,
     quantity: line.quantity,

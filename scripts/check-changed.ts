@@ -360,13 +360,17 @@ const checkChanged = Effect.fn("CheckChanged.run")(function* (ref: string) {
   }
 });
 
+const cliProgram = (ref: string, extra: ReadonlyArray<string>) => {
+  if (extra.length > 0) {
+    return Effect.fail(CheckError.make({ message: "Usage: bun run check:changed [ref]" }));
+  }
+  if (ref === "--help" || ref === "-h") {
+    return Console.log("Usage: bun run check:changed [ref]\nDefault ref: origin/main");
+  }
+  return checkChanged(ref);
+};
+
 if (import.meta.main) {
   const [ref = "origin/main", ...extra] = Bun.argv.slice(2);
-  const program =
-    extra.length > 0
-      ? Effect.fail(CheckError.make({ message: "Usage: bun run check:changed [ref]" }))
-      : ref === "--help" || ref === "-h"
-        ? Console.log("Usage: bun run check:changed [ref]\nDefault ref: origin/main")
-        : checkChanged(ref);
-  BunRuntime.runMain(program.pipe(Effect.provide(BunServices.layer)));
+  BunRuntime.runMain(cliProgram(ref, extra).pipe(Effect.provide(BunServices.layer)));
 }

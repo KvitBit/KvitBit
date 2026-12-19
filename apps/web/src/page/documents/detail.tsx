@@ -2754,6 +2754,7 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>) => {
   const { doc } = bundle;
   const contact = readContactSnapshot(doc.contact);
   const permissions = documentActions(doc, ws.role);
+  const { canOpen } = availableActions(model, permissions);
 
   return (
     <Page>
@@ -2766,7 +2767,7 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>) => {
         }
         title={doc.number ?? txt(locale, "draftTitle")}
         {...(contact === undefined ? {} : { subtitle: contact.name })}
-        actions={renderDocumentActions(send, locale, model.busy, doc, ws, permissions)}
+        actions={renderDocumentActions(send, locale, model.busy, canOpen, doc, ws, permissions)}
       />
       {renderDetailTabs(locale, route, slug, doc, Remote.dataOf(model.activity)?.payments)}
       {renderDetailTab(send, locale, model, ws, bundle, model.activity, permissions)}
@@ -2844,6 +2845,7 @@ const renderDocumentActions = (
   send: Send<Message>,
   locale: PageContext["locale"],
   busy: boolean,
+  canOpen: ReturnType<typeof availableActions>["canOpen"],
   doc: DocumentView,
   ws: NonNullable<PageContext["workspace"]>,
   permissions: ReturnType<typeof documentActions>,
@@ -2854,6 +2856,7 @@ const renderDocumentActions = (
           <Button
             label={txt(locale, action.label)}
             variant={action.variant}
+            disabled={!canOpen(action.dialog)}
             testId={`document-action-${action.dialog}`}
             onClick={send(Message.OpenedDialog({ dialog: action.dialog }))}
           />,
@@ -2989,9 +2992,7 @@ const renderActionMenu = (
     <UiMenuContent
       use={(builder) =>
         builder
-          .class(
-            "min-w-[180px] rounded-control border border-outline-variant bg-surface-container-lowest p-1 text-on-surface shadow-[0_8px_24px_-12px_color-mix(in_srgb,var(--md-sys-color-shadow)_40%,transparent)]",
-          )
+          .class(ui.menuContent)
           .attr("side", "bottom")
           .attr("align", "end")
           .attr("side-offset", "4")
@@ -3264,19 +3265,17 @@ const auditListClass = "m-0 flex list-none flex-col p-0";
 const historyRowClass = "flex flex-col gap-1 sm:flex-row sm:items-baseline sm:gap-4";
 const auditItemClass = "flex flex-col gap-1 border-b border-outline-variant py-2.5 last:border-b-0";
 
-const renderShareTab = (
+const renderShareTabBody = (
   send: Send<Message>,
   locale: PageContext["locale"],
   doc: DocumentView,
   shareViews: (typeof DetailActivity.Type)["shareViews"],
   busy: boolean,
   canWriteShare: boolean,
-) => (
-  <Card>
-    <CardTitle title={txt(locale, "shareTitle")} />
-    {doc.status === "draft" ? (
-      <Banner text={txt(locale, "shareDraftBlocked")} tone="info" />
-    ) : doc.share === null ? (
+) => {
+  if (doc.status === "draft") return <Banner text={txt(locale, "shareDraftBlocked")} tone="info" />;
+  if (doc.share === null) {
+    return (
       <EmptyState
         title={translator(locale).t("documents.share.none")}
         action={
@@ -3290,37 +3289,52 @@ const renderShareTab = (
           ) : undefined
         }
       />
-    ) : (
-      <div class={ui.stack}>
-        <div
-          data-slot="share-url"
-          class="flex items-center gap-2 overflow-x-auto rounded-control border border-outline-variant bg-surface-container-low px-2.5 py-2"
-        >
-          <span class={cn(ui.mono, "flex-1")} data-feedback-private="">
-            {doc.share.url}
-          </span>
-          <Button
-            label={txt(locale, "shareCopy")}
-            onClick={send(Message.ClickedCopyShare({ url: doc.share.url }))}
-            small={true}
-          />
-          {canWriteShare && (
-            <Button
-              label={txt(locale, "shareRevoke")}
-              onClick={send(Message.ClickedRevokeShare())}
-              variant="danger"
-              small={true}
-              busy={busy}
-            />
-          )}
-        </div>
-        <span class={cn(ui.small, ui.muted, ui.num)}>
-          {txt(locale, "shareStats", { views: doc.share.views })}
+    );
+  }
+  return (
+    <div class={ui.stack}>
+      <div
+        data-slot="share-url"
+        class="flex items-center gap-2 overflow-x-auto rounded-control border border-outline-variant bg-surface-container-low px-2.5 py-2"
+      >
+        <span class={cn(ui.mono, "flex-1")} data-feedback-private="">
+          {doc.share.url}
         </span>
-        <h3>{txt(locale, "shareEventsTitle")}</h3>
-        {renderShareEvents(send, shareViews, locale)}
+        <Button
+          label={txt(locale, "shareCopy")}
+          onClick={send(Message.ClickedCopyShare({ url: doc.share.url }))}
+          small={true}
+        />
+        {canWriteShare && (
+          <Button
+            label={txt(locale, "shareRevoke")}
+            onClick={send(Message.ClickedRevokeShare())}
+            variant="danger"
+            small={true}
+            busy={busy}
+          />
+        )}
       </div>
-    )}
+      <span class={cn(ui.small, ui.muted, ui.num)}>
+        {txt(locale, "shareStats", { views: doc.share.views })}
+      </span>
+      <h3>{txt(locale, "shareEventsTitle")}</h3>
+      {renderShareEvents(send, shareViews, locale)}
+    </div>
+  );
+};
+
+const renderShareTab = (
+  send: Send<Message>,
+  locale: PageContext["locale"],
+  doc: DocumentView,
+  shareViews: (typeof DetailActivity.Type)["shareViews"],
+  busy: boolean,
+  canWriteShare: boolean,
+) => (
+  <Card>
+    <CardTitle title={txt(locale, "shareTitle")} />
+    {renderShareTabBody(send, locale, doc, shareViews, busy, canWriteShare)}
   </Card>
 );
 
@@ -3328,22 +3342,26 @@ const renderShareEvents = (
   send: Send<Message>,
   shareViews: (typeof DetailActivity.Type)["shareViews"],
   locale: PageContext["locale"],
-) =>
-  shareViews === null ? (
-    <Banner
-      text={txt(locale, "shareEventsFailed")}
-      tone="error"
-      action={
-        <Button
-          label={txt(locale, "dlgPreviewRetry")}
-          onClick={send(Message.ClickedRetry())}
-          small={true}
-        />
-      }
-    />
-  ) : shareViews.length === 0 ? (
-    <p class={cn(ui.small, ui.muted)}>{txt(locale, "shareEventsEmpty")}</p>
-  ) : (
+) => {
+  if (shareViews === null) {
+    return (
+      <Banner
+        text={txt(locale, "shareEventsFailed")}
+        tone="error"
+        action={
+          <Button
+            label={txt(locale, "dlgPreviewRetry")}
+            onClick={send(Message.ClickedRetry())}
+            small={true}
+          />
+        }
+      />
+    );
+  }
+  if (shareViews.length === 0) {
+    return <p class={cn(ui.small, ui.muted)}>{txt(locale, "shareEventsEmpty")}</p>;
+  }
+  return (
     <ul class={auditListClass}>
       {Arr.map(shareViews, (ev) => (
         <li key={ev.id} class={auditItemClass}>
@@ -3355,6 +3373,7 @@ const renderShareEvents = (
       ))}
     </ul>
   );
+};
 
 const renderHistoryTab = (
   locale: PageContext["locale"],
@@ -3411,7 +3430,7 @@ const renderPreviewTab = (
   const contact = readContactSnapshot(doc.contact);
   const lines = readLines(doc.lines);
   return (
-    <div class="grid grid-cols-1 items-start gap-4 @[760px]:grid-cols-[minmax(0,1.6fr)_minmax(280px,0.85fr)]">
+    <div class="grid grid-cols-1 items-start gap-4 @split:grid-cols-[minmax(0,1.6fr)_minmax(280px,0.85fr)]">
       <section class="flex flex-col gap-4 rounded-panel border border-outline-variant bg-surface-container-lowest p-5">
         <div class={ui.row}>
           {[kindBadge(locale, doc.kind), <Mono value={doc.number ?? txt(locale, "draftTitle")} />]}
@@ -3430,12 +3449,13 @@ const renderPreviewTab = (
                     header: txt(locale, "colQty"),
                     align: "end" as const,
                     numeric: true,
-                    cell: (l: ReturnType<typeof readLines>[number]) =>
-                      l.quantity !== null
-                        ? `${fmtNum(locale, l.quantity)}${l.unit !== null && l.unit !== "" ? ` ${l.unit}` : ""}`
-                        : l.unit !== null && l.unit !== ""
-                          ? l.unit
-                          : "",
+                    cell: (l: ReturnType<typeof readLines>[number]) => {
+                      const unit = l.unit !== null && l.unit !== "" ? l.unit : "";
+                      if (l.quantity === null) return unit;
+                      return unit !== ""
+                        ? `${fmtNum(locale, l.quantity)} ${unit}`
+                        : fmtNum(locale, l.quantity);
+                    },
                   },
                   {
                     header: txt(locale, "colPrice"),
@@ -3530,6 +3550,12 @@ const renderPreviewTab = (
   );
 };
 
+const deliveryStatusTone = (status: DocumentView["deliveries"][number]["status"]) => {
+  if (status === "sent") return "paid" as const;
+  if (status === "failed") return "error" as const;
+  return "neutral" as const;
+};
+
 const renderDeliveries = (
   locale: PageContext["locale"],
   doc: DocumentView,
@@ -3547,9 +3573,7 @@ const renderDeliveries = (
               <span class={ui.small}>{Arr.join(del.to, ", ")}</span>
               <Badge
                 label={textOf(t, I18n.enumText({ name: "deliveryStatus", value: del.status }))}
-                tone={
-                  del.status === "sent" ? "paid" : del.status === "failed" ? "error" : "neutral"
-                }
+                tone={deliveryStatusTone(del.status)}
               />
             </div>
             <span class={cn(ui.footnote, ui.num)}>{fmtDateTime(locale, del.at)}</span>
@@ -3566,7 +3590,7 @@ const renderDocumentParties = (
   issuer: ReturnType<typeof readIssuerSnapshot>,
   contact: ReturnType<typeof readContactSnapshot>,
 ) => (
-  <div class="grid grid-cols-1 gap-4 border-y border-outline-variant py-3 @[540px]:grid-cols-2">
+  <div class="grid grid-cols-1 gap-4 border-y border-outline-variant py-3 @form:grid-cols-2">
     <div class="flex flex-col gap-1">
       <span class="text-xs uppercase tracking-[0.04em] text-on-surface-variant">
         {txt(locale, "issuerLabel")}

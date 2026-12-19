@@ -73,13 +73,26 @@ notifications registerPushDevice POST /api/v1/account/push-devices 200 -
 notifications revokePushDevice DELETE /api/v1/account/push-devices/:id 204 -
 notifications testPushDevice POST /api/v1/account/push-devices/:id/test 200 -
 notifications vapidPublicKey GET /api/v1/push/vapid-public-key 200 -
+notifications listPersonalWebhooks GET /api/v1/notifications/webhooks 200 -
+notifications createPersonalWebhook POST /api/v1/notifications/webhooks 200 -
+notifications updatePersonalWebhook PATCH /api/v1/notifications/webhooks/:webhookId 200 -
+notifications deletePersonalWebhook DELETE /api/v1/notifications/webhooks/:webhookId 204 -
+notifications testPersonalWebhook POST /api/v1/notifications/webhooks/:webhookId/test 200 -
+notifications rotatePersonalWebhookSecret POST /api/v1/notifications/webhooks/:webhookId/rotate-secret 200 -
+notifications expirePersonalWebhookPreviousSecret POST /api/v1/notifications/webhooks/:webhookId/expire-previous-secret 200 -
+notifications listPersonalWebhookDeliveries GET /api/v1/notifications/webhooks/:webhookId/deliveries 200 -
+notifications redeliverPersonalWebhookDelivery POST /api/v1/notifications/webhooks/:webhookId/deliveries/:deliveryId/redeliver 200 -
 workspaceNotifications getPreferences GET {ws}/notification-preferences 200 -
 workspaceNotifications updatePreferences PATCH {ws}/notification-preferences 200 -
-workspaceNotifications listWebhooks GET {ws}/webhooks 200 -
-workspaceNotifications createWebhook POST {ws}/webhooks 200 -
-workspaceNotifications updateWebhook PATCH {ws}/webhooks/:webhookId 200 -
-workspaceNotifications deleteWebhook DELETE {ws}/webhooks/:webhookId 204 -
-workspaceNotifications testWebhook POST {ws}/webhooks/:webhookId/test 200 -
+workspaceWebhooks listWebhooks GET {ws}/webhooks 200 -
+workspaceWebhooks createWebhook POST {ws}/webhooks 200 -
+workspaceWebhooks updateWebhook PATCH {ws}/webhooks/:webhookId 200 -
+workspaceWebhooks deleteWebhook DELETE {ws}/webhooks/:webhookId 204 -
+workspaceWebhooks testWebhook POST {ws}/webhooks/:webhookId/test 200 -
+workspaceWebhooks rotateWebhookSecret POST {ws}/webhooks/:webhookId/rotate-secret 200 -
+workspaceWebhooks expireWebhookPreviousSecret POST {ws}/webhooks/:webhookId/expire-previous-secret 200 -
+workspaceWebhooks listWebhookDeliveries GET {ws}/webhooks/:webhookId/deliveries 200 -
+workspaceWebhooks redeliverWebhookDelivery POST {ws}/webhooks/:webhookId/deliveries/:deliveryId/redeliver 200 -
 workspace current GET {ws} 200 E
 workspace updateIssuingEntity PATCH {ws}/issuing-entity 200 ME
 workspace updateSettings PATCH {ws}/settings 200 ME
@@ -307,10 +320,10 @@ const hasError = (r: Reflected, status: number, sample: ErrorSample): boolean =>
   Arr.some(r.errors.get(status) ?? [], (schema) => Schema.is(schema)(sample));
 
 describe("Api definition integrity", () => {
-  test("has exactly the spec's 30 groups and 165 endpoints", () => {
-    expect(new Set(Arr.map(reflected, (r) => r.group)).size).toBe(30);
-    expect(reflected.length).toBe(165);
-    expect(spec.length).toBe(165);
+  test("has exactly the spec's 31 groups and 178 endpoints", () => {
+    expect(new Set(Arr.map(reflected, (r) => r.group)).size).toBe(31);
+    expect(reflected.length).toBe(178);
+    expect(spec.length).toBe(178);
   });
 
   test.each(Arr.map(spec, (row) => [`${row.group}.${row.name}`, row] as const))(
@@ -400,26 +413,29 @@ describe("Api definition integrity", () => {
       ["apiKeys", [schema, auth, guard, session, member]],
       ["connectedApps", [schema, auth, guard, session, member]],
     ]);
+    const expectedMiddlewareFor = (r: { readonly group: string; readonly name: string }) => {
+      if (r.group === "invitations") {
+        return r.name === "accept" ? [schema, auth, guard, session] : [schema];
+      }
+      if (r.group === "cliAuth") {
+        if (r.name === "getSession" || r.name === "decide") return [schema, auth, guard, session];
+        if (r.name === "whoami" || r.name === "revoke") return [schema, auth, guard];
+        return [schema];
+      }
+      if (
+        r.group === "bankMovements" &&
+        (r.name === "listFeeds" ||
+          r.name === "getFeed" ||
+          r.name === "updateFeed" ||
+          r.name === "rotateFeed" ||
+          r.name === "listInboundLogs")
+      ) {
+        return [schema, auth, guard, session, member];
+      }
+      return expectations.get(r.group) ?? [schema, auth, guard, member];
+    };
     for (const r of reflected) {
-      const expected =
-        r.group === "invitations"
-          ? r.name === "accept"
-            ? [schema, auth, guard, session]
-            : [schema]
-          : r.group === "cliAuth"
-            ? r.name === "getSession" || r.name === "decide"
-              ? [schema, auth, guard, session]
-              : r.name === "whoami" || r.name === "revoke"
-                ? [schema, auth, guard]
-                : [schema]
-            : r.group === "bankMovements" &&
-                (r.name === "listFeeds" ||
-                  r.name === "getFeed" ||
-                  r.name === "updateFeed" ||
-                  r.name === "rotateFeed" ||
-                  r.name === "listInboundLogs")
-              ? [schema, auth, guard, session, member]
-              : (expectations.get(r.group) ?? [schema, auth, guard, member]);
+      const expected = expectedMiddlewareFor(r);
       const fresh =
         (r.group === "workspace" && r.name === "close") ||
         (r.group === "team" && r.name === "transferOwnership");
@@ -539,13 +555,26 @@ notifications.registerPushDevice PushDevices.register Invalid,Unavailable,Forbid
 notifications.revokePushDevice PushDevices.revoke NotFound,Unavailable,Forbidden
 notifications.testPushDevice PushDevices.sendTest NotFound,Unavailable,Forbidden
 notifications.vapidPublicKey PushSender Unavailable,Forbidden
+notifications.listPersonalWebhooks PersonalWebhooks.list Unavailable,Forbidden
+notifications.createPersonalWebhook PersonalWebhooks.create Invalid,Unavailable,Forbidden
+notifications.updatePersonalWebhook PersonalWebhooks.update Invalid,NotFound,Unavailable,Forbidden
+notifications.deletePersonalWebhook PersonalWebhooks.remove NotFound,Unavailable,Forbidden
+notifications.testPersonalWebhook PersonalWebhooks.test NotFound,Unavailable,Forbidden
+notifications.rotatePersonalWebhookSecret PersonalWebhooks.rotateSecret Invalid,NotFound,Unavailable,Forbidden
+notifications.expirePersonalWebhookPreviousSecret PersonalWebhooks.expirePreviousSecret NotFound,Unavailable,Forbidden
+notifications.listPersonalWebhookDeliveries PersonalWebhooks.listDeliveries Invalid,NotFound,Unavailable,Forbidden
+notifications.redeliverPersonalWebhookDelivery PersonalWebhooks.redeliver NotFound,Unavailable,Forbidden
 workspaceNotifications.getPreferences WorkspaceAlertPreferences.get Unavailable,Forbidden
 workspaceNotifications.updatePreferences WorkspaceAlertPreferences.set Invalid,Unavailable,Forbidden
-workspaceNotifications.listWebhooks Webhooks.list Unavailable,Forbidden
-workspaceNotifications.createWebhook Webhooks.create Invalid,Unavailable,Forbidden
-workspaceNotifications.updateWebhook Webhooks.update Invalid,NotFound,Unavailable,Forbidden
-workspaceNotifications.deleteWebhook Webhooks.remove NotFound,Unavailable,Forbidden
-workspaceNotifications.testWebhook Webhooks.test NotFound,Unavailable,Forbidden
+workspaceWebhooks.listWebhooks Webhooks.list Unavailable,Forbidden
+workspaceWebhooks.createWebhook Webhooks.create Invalid,Unavailable,Forbidden
+workspaceWebhooks.updateWebhook Webhooks.update Invalid,NotFound,Unavailable,Forbidden
+workspaceWebhooks.deleteWebhook Webhooks.remove NotFound,Unavailable,Forbidden
+workspaceWebhooks.testWebhook Webhooks.test NotFound,Unavailable,Forbidden
+workspaceWebhooks.rotateWebhookSecret Webhooks.rotateSecret Invalid,NotFound,Unavailable,Forbidden
+workspaceWebhooks.expireWebhookPreviousSecret Webhooks.expirePreviousSecret NotFound,Unavailable,Forbidden
+workspaceWebhooks.listWebhookDeliveries Webhooks.listDeliveries Invalid,NotFound,Unavailable,Forbidden
+workspaceWebhooks.redeliverWebhookDelivery Webhooks.redeliver NotFound,Unavailable,Forbidden
 workspace.current Workspaces.current Unavailable,Forbidden
 workspace.updateIssuingEntity Workspaces.updateIssuingEntity Invalid,Conflict,Unavailable,Forbidden
 workspace.updateSettings Workspaces.updateSettings Invalid,Conflict,Unavailable,Forbidden

@@ -11,7 +11,7 @@ import { editBase } from "./editBase";
 import { choose, compareEdit, EditReview, validEdit } from "./editComparison";
 import { OutboxReducer } from "./outbox";
 import type { Intent } from "./schema";
-import type { LocalStoreShape } from "./store";
+import type { LocalStoreService } from "./store";
 
 const staleHead = (rows: readonly Intent[], kind: EditReview["kind"], id: string) =>
   Option.getOrNull(
@@ -27,7 +27,7 @@ const staleHead = (rows: readonly Intent[], kind: EditReview["kind"], id: string
 
 // An accountant can still read a record after losing write access.
 const authorize = Effect.fn("EditConflicts.authorize")(function* (
-  store: LocalStoreShape,
+  store: LocalStoreService,
   workspaceId: WorkspaceId,
   kind: EditReview["kind"],
 ) {
@@ -74,7 +74,7 @@ const sameScope = (row: Intent, workspaceId: WorkspaceId, userId: string) =>
   row.scope.userId === userId;
 
 const fetchLatest = Effect.fn("EditConflicts.fetchLatest")(function* (
-  store: LocalStoreShape,
+  store: LocalStoreService,
   workspaceId: WorkspaceId,
   kind: EditReview["kind"],
   id: string,
@@ -91,7 +91,7 @@ const fetchLatest = Effect.fn("EditConflicts.fetchLatest")(function* (
 });
 
 const inspect = Effect.fn("EditConflicts.inspect")(function* (
-  store: LocalStoreShape,
+  store: LocalStoreService,
   workspaceId: WorkspaceId,
   kind: EditReview["kind"],
   id: string,
@@ -130,7 +130,7 @@ const inspect = Effect.fn("EditConflicts.inspect")(function* (
 });
 
 const read = Effect.fn("EditConflicts.read")(function* (
-  store: LocalStoreShape,
+  store: LocalStoreService,
   workspaceId: WorkspaceId,
   kind: EditReview["kind"],
   id: string,
@@ -141,7 +141,7 @@ const read = Effect.fn("EditConflicts.read")(function* (
 });
 
 const forEditor = Effect.fn("EditConflicts.forEditor")(function* (
-  store: LocalStoreShape,
+  store: LocalStoreService,
   workspaceId: WorkspaceId,
   kind: EditReview["kind"],
   id: string,
@@ -164,7 +164,7 @@ const diff = (payload: Schema.Json, current: Schema.Json) => {
 };
 
 const submit = Effect.fn("EditConflicts.submit")(function* (
-  store: LocalStoreShape,
+  store: LocalStoreService,
   review: EditReview,
   payload: Schema.Json,
 ) {

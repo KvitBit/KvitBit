@@ -4,7 +4,25 @@
  * lifecycle transitions, override resolution, expense VAT figures, BigDecimal rounding helpers,
  * and Czech IČO checksum validation. No services, no I/O, no Node APIs; browser safe.
  */
-export * from "./calendar";
+export type { CalendarDay } from "./calendar";
+export {
+  addDays,
+  addDaysWithinRange,
+  addMonths,
+  addMonthsWithinRange,
+  compareDates,
+  daysBetween,
+  daysInMonth,
+  formatIsoDate,
+  fromEpochDay,
+  isCalendarDate,
+  isInIsoRange,
+  MAX_ISO_DATE,
+  parseIsoDate,
+  pragueDate,
+  pragueStartOfDay,
+  toEpochDay,
+} from "./calendar";
 export { divideRound, HUNDRED, roundAt, sumAll, ZERO } from "./decimal";
 export type {
   ExpenseFiguresInput,

@@ -104,9 +104,6 @@ const importAreas = (mode: "read" | "confirm", anyOf: readonly [Action, ...Array
   anyOf,
   mode,
 });
-const webhook = session(
-  "Webhook administration can configure external destinations and disclose signing secrets. Use the workspace administration UI.",
-);
 const bankMailFeed = session(
   "Bank Mail Feed administration manages secret inbound routing addresses and forwarding logs. Use the workspace settings UI.",
 );
@@ -150,15 +147,30 @@ const endpointPolicies: EndpointPolicies = {
     revokePushDevice: device,
     testPushDevice: device,
     vapidPublicKey: device,
+    listPersonalWebhooks: account,
+    createPersonalWebhook: account,
+    updatePersonalWebhook: account,
+    deletePersonalWebhook: account,
+    testPersonalWebhook: account,
+    rotatePersonalWebhookSecret: account,
+    expirePersonalWebhookPreviousSecret: account,
+    listPersonalWebhookDeliveries: account,
+    redeliverPersonalWebhookDelivery: account,
   },
   workspaceNotifications: {
     getPreferences: account,
     updatePreferences: account,
-    listWebhooks: webhook,
-    createWebhook: webhook,
-    updateWebhook: webhook,
-    deleteWebhook: webhook,
-    testWebhook: webhook,
+  },
+  workspaceWebhooks: {
+    listWebhooks: read("webhook.read"),
+    createWebhook: confirm("webhook.manage", true),
+    updateWebhook: confirm("webhook.manage", true),
+    deleteWebhook: confirm("webhook.manage", true),
+    testWebhook: confirm("webhook.manage", true),
+    rotateWebhookSecret: confirm("webhook.manage", true),
+    expireWebhookPreviousSecret: confirm("webhook.manage", true),
+    listWebhookDeliveries: read("webhook.read"),
+    redeliverWebhookDelivery: confirm("webhook.manage", true),
   },
   workspace: {
     current: legacy("get_workspace"),

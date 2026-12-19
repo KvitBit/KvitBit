@@ -541,8 +541,11 @@ const sameOverride = (a: FxOverride | null, b: FxOverride | null) =>
 const bucketKey = (b: Pick<VatBucket, "treatment" | "ratePercent">) =>
   `${b.treatment}|${b.ratePercent.pipe(BigDecimal.normalize, BigDecimal.format)}`;
 
-const addOpt = (a: BigDecimal.BigDecimal | null, b: BigDecimal.BigDecimal | null) =>
-  a === null ? b : b === null ? a : a.pipe(BigDecimal.sum(b), BigDecimal.normalize);
+const addOpt = (a: BigDecimal.BigDecimal | null, b: BigDecimal.BigDecimal | null) => {
+  if (a === null) return b;
+  if (b === null) return a;
+  return a.pipe(BigDecimal.sum(b), BigDecimal.normalize);
+};
 
 /** Sums buckets per (treatment, rate), first-seen order. */
 export const mergeBuckets = (
@@ -782,21 +785,30 @@ const resolveSeriesId = Effect.fnUntraced(function* (
   return series.id;
 });
 
+const selectBankAccount = (
+  issuer: IssuerForDocument,
+  currency: CurrencyCode,
+  given: BankAccountId | undefined,
+  frozen: ComposeOptions["freeze"],
+) => {
+  const kept = frozen?.bankAccount;
+  if (
+    kept !== undefined &&
+    frozen?.currency === currency &&
+    (given === undefined || given === kept?.id)
+  ) {
+    return kept === null ? null : { ...kept, isDefault: false };
+  }
+  return pickBankAccount(issuer, currency, given);
+};
+
 const resolveBankAccount = Effect.fnUntraced(function* (
   issuer: IssuerForDocument,
   currency: CurrencyCode,
   given: BankAccountId | undefined,
   frozen: ComposeOptions["freeze"],
 ): Effect.fn.Return<BankAccountRecord | null, Invalid | NotFound> {
-  const kept = frozen?.bankAccount;
-  const account =
-    kept !== undefined &&
-    frozen?.currency === currency &&
-    (given === undefined || given === kept?.id)
-      ? kept === null
-        ? null
-        : { ...kept, isDefault: false }
-      : pickBankAccount(issuer, currency, given);
+  const account = selectBankAccount(issuer, currency, given, frozen);
   if (account === undefined) {
     return yield* NotFound.make({ entity: "BankAccount", id: given ?? "" });
   }

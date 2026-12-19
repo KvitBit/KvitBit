@@ -222,8 +222,10 @@ const runAuthPromise = <A, E>(effect: Effect.Effect<A, E>): Promise<A> => Effect
 const isNonEmptyString = Schema.is(Schema.NonEmptyString);
 const isString = Schema.is(Schema.String);
 
-const metadataUrl = (input: string | URL | Request): string =>
-  isString(input) ? input : input instanceof URL ? input.href : input.url;
+const metadataUrl = (input: string | URL | Request): string => {
+  if (isString(input)) return input;
+  return input instanceof URL ? input.href : input.url;
+};
 
 /**
  * 5 per minute per email across the bot-protected paths, after the proof passed; 429

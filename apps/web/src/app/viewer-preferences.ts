@@ -6,7 +6,7 @@
  */
 
 import { TaxOfficeCode, TaxSubjectType, type WorkspaceId } from "@kvitbit/domain/contract";
-import { LocalStore, type LocalStoreShape } from "@kvitbit/ui-port/local";
+import { LocalStore, type LocalStoreService } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -82,7 +82,7 @@ const browserLanguages = (): ReadonlyArray<string> | undefined =>
 const browserCookie = (name: string): string | undefined =>
   globalThis.document === undefined ? undefined : readCookie(document.cookie, name);
 
-export interface ViewerPreferencesShape {
+export interface ViewerPreferencesService {
   readonly loadPrefs: Effect.Effect<Prefs>;
   readonly savePrefs: (prefs: Prefs) => Effect.Effect<void>;
   readonly loadLastWorkspace: Effect.Effect<string | null>;
@@ -94,7 +94,7 @@ export interface ViewerPreferencesShape {
   }) => Effect.Effect<void>;
 }
 
-const makeViewerPreferences = (store: LocalStoreShape): ViewerPreferencesShape => ({
+const makeViewerPreferences = (store: LocalStoreService): ViewerPreferencesService => ({
   loadPrefs: store.keyValue.get("local", PREFS_STORAGE_KEY).pipe(
     Effect.map((stored) =>
       prefsFrom({
@@ -132,9 +132,10 @@ const makeViewerPreferences = (store: LocalStoreShape): ViewerPreferencesShape =
     }),
 });
 
-export class ViewerPreferences extends Context.Service<ViewerPreferences, ViewerPreferencesShape>()(
-  "@kvitbit/web/app/viewer-preferences/ViewerPreferences",
-) {
+export class ViewerPreferences extends Context.Service<
+  ViewerPreferences,
+  ViewerPreferencesService
+>()("@kvitbit/web/app/viewer-preferences/ViewerPreferences") {
   static readonly layer: Layer.Layer<ViewerPreferences, never, LocalStore> = LocalStore.pipe(
     Effect.map(makeViewerPreferences),
     Layer.effect(this),

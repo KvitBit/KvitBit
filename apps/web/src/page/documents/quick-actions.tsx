@@ -343,13 +343,12 @@ export const renderQuickActionMenu = (o: {
 }): Markup => (
   <UiMenu
     class="relative inline-block"
-    onAction={({ value }: { readonly value: string }) =>
-      value === "share"
-        ? o.send(QuickActionMessage.Selected({ kind: "share", id: o.id, number: o.number }))
-        : value === "payment"
-          ? o.send(QuickActionMessage.Selected({ kind: "payment", id: o.id, number: o.number }))
-          : undefined
-    }
+    onAction={({ value }: { readonly value: string }) => {
+      if (value === "share" || value === "payment") {
+        return o.send(QuickActionMessage.Selected({ kind: value, id: o.id, number: o.number }));
+      }
+      return undefined;
+    }}
   >
     <UiMenuTrigger>
       <ActionButton
@@ -370,9 +369,7 @@ export const renderQuickActionMenu = (o: {
     <UiMenuContent
       use={(builder) =>
         builder
-          .class(
-            "min-w-[180px] rounded-control border border-outline-variant bg-surface-container-lowest p-1 text-on-surface shadow-[0_8px_24px_-12px_color-mix(in_srgb,var(--md-sys-color-shadow)_40%,transparent)]",
-          )
+          .class(ui.menuContent)
           .attr("side", "bottom")
           .attr("align", "end")
           .attr("side-offset", "4")

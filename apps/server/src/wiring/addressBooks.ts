@@ -11,7 +11,7 @@ import { InvalidRuntimeConfig, loadValidatedAppOrigin, toConfigError } from "../
 import { SecretBoxLive } from "./secretBox";
 
 /** Shared `RemoteAddressBook` over the SSRF-pinned CardDAV client. */
-export const bindRemoteAddressBook = (client: Carddav.CarddavClientShape) =>
+export const bindRemoteAddressBook = (client: Carddav.CarddavClientService) =>
   RemoteAddressBook.of(client);
 
 const RemoteAddressBookLive = loadValidatedAppOrigin.pipe(

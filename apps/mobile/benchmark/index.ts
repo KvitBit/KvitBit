@@ -1,8 +1,9 @@
-import type { LocalPersistenceShape, ScopeStorage } from "@kvitbit/ui-port/local";
+import type { LocalPersistenceService, ScopeStorage } from "@kvitbit/ui-port/local";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { createElement } from "react";
+// biome-ignore lint/style/noRestrictedImports: Standalone storage benchmark mounts without ThemeProvider.
 import { AppRegistry, NativeModules, Text } from "react-native";
 import { openNativeDatabase } from "../src/local/sqlite.native";
 import type { CaptureBinding } from "../src/platform/capture/capture-binding";
@@ -56,7 +57,7 @@ const samples = Effect.fnUntraced(function* (
 
 const seed = Effect.fnUntraced(function* (
   fixture: Workload,
-  persistence: LocalPersistenceShape,
+  persistence: LocalPersistenceService,
   capture: CaptureBinding,
 ) {
   yield* measure("seed", fixture.seed(persistence));
@@ -67,7 +68,7 @@ const seed = Effect.fnUntraced(function* (
 
 const resume = Effect.fnUntraced(function* (
   fixture: Workload,
-  persistence: LocalPersistenceShape,
+  persistence: LocalPersistenceService,
   capture: CaptureBinding,
   raw: string,
 ) {

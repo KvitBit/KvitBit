@@ -73,7 +73,6 @@ export type Route = typeof Route.Type;
 
 const CopyTable: Copy<
   | "title"
-  | "subtitle"
   | "newInvoice"
   | "newProforma"
   | "newTemplate"
@@ -107,7 +106,6 @@ const CopyTable: Copy<
 > = {
   cs: {
     title: "Přehled",
-    subtitle: "Souhrn fakturace, peněžních toků a dokladů k vyřízení",
     newInvoice: "Nová faktura",
     newProforma: "Nová zálohová faktura",
     newTemplate: "Nová šablona",
@@ -141,7 +139,6 @@ const CopyTable: Copy<
   },
   en: {
     title: "Dashboard",
-    subtitle: "Summary of invoicing, cashflow, and items needing attention",
     newInvoice: "New invoice",
     newProforma: "New proforma",
     newTemplate: "New template",
@@ -175,7 +172,6 @@ const CopyTable: Copy<
   },
   pl: {
     title: "Pulpit",
-    subtitle: "Podsumowanie fakturowania, przepływów pieniężnych i spraw do załatwienia",
     newInvoice: "Nowa faktura",
     newProforma: "Nowa faktura proforma",
     newTemplate: "Nowy szablon",
@@ -209,7 +205,6 @@ const CopyTable: Copy<
   },
   sk: {
     title: "Prehľad",
-    subtitle: "Súhrn fakturácie, peňažných tokov a dokladov na vybavenie",
     newInvoice: "Nová faktúra",
     newProforma: "Nová zálohová faktúra",
     newTemplate: "Nová šablóna",
@@ -243,7 +238,6 @@ const CopyTable: Copy<
   },
   uk: {
     title: "Головна панель",
-    subtitle: "Огляд рахунків, грошового потоку та справ, що потребують уваги",
     newInvoice: "Новий рахунок",
     newProforma: "Нова проформа",
     newTemplate: "Новий шаблон",
@@ -277,7 +271,6 @@ const CopyTable: Copy<
   },
   vi: {
     title: "Bảng điều khiển",
-    subtitle: "Tổng quan về lập hóa đơn, dòng tiền và các mục cần xử lý",
     newInvoice: "Hóa đơn mới",
     newProforma: "Hóa đơn chiếu lệ mới",
     newTemplate: "Mẫu mới",
@@ -568,7 +561,6 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup =
       {[
         <PageHeader
           title={txt(locale, "title")}
-          subtitle={txt(locale, "subtitle")}
           actions={
             canCreateDraft
               ? [
@@ -588,7 +580,7 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup =
         <CachedReadNotice locale={locale} confirmedAt={model.dashboardSnapshotAt} />,
         ...renderDashboardError(send, locale, model.dashboard),
         renderKpis(locale, dashData),
-        <div class="grid grid-cols-1 items-start gap-4 @[760px]:grid-cols-[minmax(0,1.45fr)_minmax(300px,1fr)]">
+        <div class="grid grid-cols-1 items-start gap-4 @split:grid-cols-[minmax(0,1.45fr)_minmax(300px,1fr)]">
           <div class={ui.stack}>
             <Card>
               <CardTitle title={txt(locale, "cashflowTitle")} />
@@ -633,7 +625,7 @@ export const view: {
 } = Fn.dual(3, viewImpl);
 
 const renderKpis = (locale: PageContext["locale"], dashData: DashboardView | undefined) => {
-  const dashKpisClass = "grid grid-cols-1 gap-3 @[360px]:grid-cols-2 @[760px]:grid-cols-4";
+  const dashKpisClass = "grid grid-cols-1 gap-3 @kpi:grid-cols-2 @split:grid-cols-4";
   return dashData === undefined ? (
     <div class={dashKpisClass} data-slot="dashboard-kpis" aria-busy={String(true)}>
       <SkeletonKpi label={txt(locale, "kpiRevenue")} />
@@ -792,18 +784,40 @@ const renderMostOverdue = (
           />,
         ]}
       />
-      {documents === undefined ? (
-        <SkeletonDocList rows={3} />
-      ) : documents.length === 0 ? (
-        <EmptyState title={t("dashboard.overdue.empty")} />
-      ) : (
-        <ol class={docListClass} aria-label={cardTitle}>
-          {Arr.map(documents, (doc) =>
-            renderOverdueRow(send, locale, slug, doc, canPayment, canShare, quickAction),
-          )}
-        </ol>
+      {renderOverdueBody(
+        send,
+        locale,
+        slug,
+        documents,
+        cardTitle,
+        canPayment,
+        canShare,
+        quickAction,
       )}
     </Card>
+  );
+};
+
+const renderOverdueBody = (
+  send: (message: QuickActionMessage) => Action,
+  locale: PageContext["locale"],
+  slug: NonNullable<PageContext["workspace"]>["slug"],
+  documents: DashboardView["overdueDocuments"] | undefined,
+  cardTitle: string,
+  canPayment: boolean,
+  canShare: boolean,
+  quickAction: QuickActionModel,
+) => {
+  if (documents === undefined) return <SkeletonDocList rows={3} />;
+  if (documents.length === 0) {
+    return <EmptyState title={translator(locale).t("dashboard.overdue.empty")} />;
+  }
+  return (
+    <ol class={docListClass} aria-label={cardTitle}>
+      {Arr.map(documents, (doc) =>
+        renderOverdueRow(send, locale, slug, doc, canPayment, canShare, quickAction),
+      )}
+    </ol>
   );
 };
 
@@ -860,6 +874,37 @@ const renderOverdueRow = (
   );
 };
 
+const renderRecentActivityBody = (
+  locale: PageContext["locale"],
+  slug: NonNullable<PageContext["workspace"]>["slug"],
+  events: DashboardView["recentActivity"] | undefined,
+  cardTitle: string,
+) => {
+  const { t } = translator(locale);
+  if (events === undefined) return <SkeletonDocList rows={4} />;
+  if (events.length === 0) return <EmptyState title={t("dashboard.recent.empty")} />;
+  return (
+    <ol class={docListClass} aria-label={cardTitle}>
+      {Arr.map(events, ({ id, kind, at, document: doc }) => (
+        <li key={id} class={docRowClass}>
+          <a
+            class={docRowLinkClass}
+            href={href({ _tag: "Document", ws: slug, id: doc.id, tab: "preview" })}
+          >
+            {t(`dashboard.recent.${kind}`, {
+              number: doc.number ?? t(enumKey({ name: "documentKind", value: doc.kind })),
+              contact: doc.contact.name,
+            })}
+          </a>
+          <time class={cn(ui.small, ui.muted)} use={(builder) => builder.attr("datetime", at)}>
+            {fmtDateTime(locale, at)}
+          </time>
+        </li>
+      ))}
+    </ol>
+  );
+};
+
 const renderRecentActivity = (
   locale: PageContext["locale"],
   slug: NonNullable<PageContext["workspace"]>["slug"],
@@ -870,30 +915,7 @@ const renderRecentActivity = (
   return (
     <Card>
       <CardTitle title={cardTitle} />
-      {events === undefined ? (
-        <SkeletonDocList rows={4} />
-      ) : events.length === 0 ? (
-        <EmptyState title={t("dashboard.recent.empty")} />
-      ) : (
-        <ol class={docListClass} aria-label={cardTitle}>
-          {Arr.map(events, ({ id, kind, at, document: doc }) => (
-            <li key={id} class={docRowClass}>
-              <a
-                class={docRowLinkClass}
-                href={href({ _tag: "Document", ws: slug, id: doc.id, tab: "preview" })}
-              >
-                {t(`dashboard.recent.${kind}`, {
-                  number: doc.number ?? t(enumKey({ name: "documentKind", value: doc.kind })),
-                  contact: doc.contact.name,
-                })}
-              </a>
-              <time class={cn(ui.small, ui.muted)} use={(builder) => builder.attr("datetime", at)}>
-                {fmtDateTime(locale, at)}
-              </time>
-            </li>
-          ))}
-        </ol>
-      )}
+      {renderRecentActivityBody(locale, slug, events, cardTitle)}
     </Card>
   );
 };

@@ -7,8 +7,8 @@ import type { Action } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
 import type { ImportInclude } from "./types";
 
-/** The parts of an `ImportScopeShape` that decide its grants. */
-export interface ImportScopeShape {
+/** The parts of an `ImportScopeRequirements` that decide its grants. */
+export interface ImportScopeRequirements {
   readonly contacts: ReadonlyArray<unknown>;
   readonly documents: ReadonlyArray<{
     readonly cancelled: boolean;
@@ -21,12 +21,14 @@ const ALL: ImportInclude = { contacts: true, documents: true, payments: true, ex
 
 const when = (condition: boolean, actions: ReadonlyArray<Action>) => (condition ? actions : []);
 
-const hasPayments = (bundle: ImportScopeShape, include: ImportInclude) =>
+const hasPayments = (bundle: ImportScopeRequirements, include: ImportInclude) =>
   (include.documents && EffectArray.some(bundle.documents, (doc) => doc.payments.length > 0)) ||
   (include.expenses && EffectArray.some(bundle.expenses, (exp) => exp.payments.length > 0));
 
 /** Read actions for every area an inspection previews (IČO matching reads Contacts). */
-export const importInspectRequirements = (bundle: ImportScopeShape): ReadonlyArray<Action> => [
+export const importInspectRequirements = (
+  bundle: ImportScopeRequirements,
+): ReadonlyArray<Action> => [
   ...when(bundle.contacts.length > 0, ["contact.read"]),
   ...when(bundle.documents.length > 0, ["document.read"]),
   ...when(hasPayments(bundle, ALL), ["payment.read"]),
@@ -41,7 +43,7 @@ export const importExecuteRequirements = ({
   bundle,
   include = ALL,
 }: {
-  readonly bundle: ImportScopeShape;
+  readonly bundle: ImportScopeRequirements;
   readonly include?: ImportInclude | undefined;
 }): ReadonlyArray<Action> => {
   const documents = include.documents && bundle.documents.length > 0;

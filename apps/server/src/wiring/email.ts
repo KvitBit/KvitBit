@@ -88,7 +88,8 @@ export const parseSmtpUrl = (
 } => {
   const url = new URL(rawUrl);
   const secure = url.protocol === "smtps:";
-  const port = url.port !== "" ? Number.parseInt(url.port, 10) : secure ? 465 : 587;
+  const defaultPort = secure ? 465 : 587;
+  const port = url.port !== "" ? Number.parseInt(url.port, 10) : defaultPort;
   const auth =
     url.username !== "" || url.password !== ""
       ? {

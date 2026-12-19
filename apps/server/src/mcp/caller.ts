@@ -17,7 +17,7 @@ import type * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as EffectRecord from "effect/Record";
 import * as Schema from "effect/Schema";
 import { PrincipalResolver } from "../auth/PrincipalResolver";
-import type { McpConfigShape } from "./config";
+import type { McpConfigValues } from "./config";
 
 type McpGrantCredential = Extract<PrincipalCredential, { readonly _tag: "McpGrant" }>;
 
@@ -74,7 +74,7 @@ const toHeadersWebRequest = (
  * then enters the grant's Workspace via `Workspaces.enter` so membership and current role are
  * re-read on every request. Missing or revoked membership maps to `Unauthorized{invalid}`.
  */
-export const authenticateMcpRequest = (config: McpConfigShape) =>
+export const authenticateMcpRequest = (config: McpConfigValues) =>
   Effect.fn("authenticateMcpRequest")(function* (
     request: HttpServerRequest.HttpServerRequest,
   ): Effect.fn.Return<AuthenticatedMcpCaller, Unauthorized, PrincipalResolver | Workspaces> {

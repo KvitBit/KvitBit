@@ -1,6 +1,6 @@
 import type { Locale } from "@kvitbit/domain/contract";
 import { DEFAULT_LOCALE, negotiateLocale } from "@kvitbit/ui-port/i18n";
-import type { KeyValueShape } from "@kvitbit/ui-port/local";
+import type { KeyValueService } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import { getLocales } from "expo-localization";
@@ -29,7 +29,7 @@ const deviceLocale = (): Locale =>
 
 export function ViewerPreferencesProvider(props: {
   readonly children: ReactNode;
-  readonly keyValue: KeyValueShape;
+  readonly keyValue: KeyValueService;
 }) {
   const { keyValue } = props;
   const service = useMemo(() => makeViewerPreferences(keyValue), [keyValue]);

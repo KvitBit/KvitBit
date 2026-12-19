@@ -217,11 +217,12 @@ const buildCreatedDocument = (
   const seq = store.nextSeq();
   const id = demoId(seq);
   const kind = input?.kind ?? "invoice";
+  const issuedNumber = kind === "proforma" ? `ZF-2026-00${seq}` : `2026-00${seq}`;
   return {
     ...(store.documents[0] ?? store.initialDocument),
     id,
     kind,
-    number: issued ? (kind === "proforma" ? `ZF-2026-00${seq}` : `2026-00${seq}`) : null,
+    number: issued ? issuedNumber : null,
     status: issued ? "issued" : "draft",
     locked: false,
     settlement: "unpaid",

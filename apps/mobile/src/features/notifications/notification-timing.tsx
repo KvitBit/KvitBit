@@ -20,7 +20,7 @@ import {
   SegmentedChoice,
   SwitchRow,
   Text,
-  TextField,
+  TimeField,
 } from "../../ui";
 import { AutosaveStatus } from "../shared/autosave-status";
 import type { UseAutosaveResult } from "../shared/use-autosave";
@@ -60,19 +60,21 @@ function QuietHoursSection(props: NotificationTimingViewProps) {
         <View className="gap-2">
           <View className="flex-row gap-2">
             <View className="flex-1">
-              <TextField
+              <TimeField
                 label={t("account.notifications.quietHours.start")}
                 value={quiet.start}
-                onChangeText={(start) => props.onQuietEdit({ ...quiet, start })}
+                onChange={(start) => props.onQuietEdit({ ...quiet, start })}
                 onBlur={props.onQuietBlur}
+                testID="quiet-hours-start"
               />
             </View>
             <View className="flex-1">
-              <TextField
+              <TimeField
                 label={t("account.notifications.quietHours.end")}
                 value={quiet.end}
-                onChangeText={(end) => props.onQuietEdit({ ...quiet, end })}
+                onChange={(end) => props.onQuietEdit({ ...quiet, end })}
                 onBlur={props.onQuietBlur}
+                testID="quiet-hours-end"
               />
             </View>
           </View>
@@ -94,9 +96,6 @@ function DigestSection(props: NotificationTimingViewProps) {
   }));
   return (
     <Section title={t("account.notifications.digest.title")}>
-      <Text variant="bodyMedium" color="onSurfaceVariant">
-        {t("account.notifications.digest.intro")}
-      </Text>
       {Arr.map(props.digest, (row) => (
         <SegmentedChoice
           key={row.topic}

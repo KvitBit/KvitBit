@@ -497,8 +497,11 @@ const documentSettlementBadge = (
   }
 };
 
-const sourceTone = (source: ViewModels.SettingSource): BadgeTone =>
-  source === "document" ? "proforma" : source === "contact" ? "paid" : "outline";
+const sourceTone = (source: ViewModels.SettingSource): BadgeTone => {
+  if (source === "document") return "proforma";
+  if (source === "contact") return "paid";
+  return "outline";
+};
 
 const sourceBadgeImpl = (locale: AppLocale, source: ViewModels.SettingSource): Markup => {
   const t = translator(locale);

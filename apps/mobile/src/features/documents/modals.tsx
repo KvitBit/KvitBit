@@ -29,6 +29,7 @@ import {
   BackdropModal,
   Banner,
   Button,
+  DateField,
   LocaleSelect,
   SegmentedChoice,
   SwitchRow,
@@ -60,6 +61,7 @@ function DialogShell(props: {
   readonly visible: boolean;
   readonly title: string;
   readonly onClose: () => void;
+  readonly onDismissed?: (() => void) | undefined;
   readonly children: React.ReactNode;
   readonly actions: React.ReactNode;
 }) {
@@ -71,7 +73,12 @@ function DialogShell(props: {
     base: 16,
   });
   return (
-    <BackdropModal visible={props.visible} onClose={props.onClose} backdropStyle={padding}>
+    <BackdropModal
+      visible={props.visible}
+      onClose={props.onClose}
+      onDismissed={props.onDismissed}
+      backdropStyle={padding}
+    >
       <View
         className="max-h-[88%] w-full max-w-xl gap-3 bg-surface-container-high p-6"
         style={{ borderRadius: theme.shape.panel + 12 }}
@@ -107,6 +114,7 @@ export function RecordPaymentModal(props: {
   readonly showPtdNotice: boolean;
   readonly busy: boolean;
   readonly onClose: () => void;
+  readonly onDismissed?: (() => void) | undefined;
   readonly onSubmit: (values: RecordPaymentFormValues) => void;
 }) {
   const { t, local } = useI18n();
@@ -172,6 +180,7 @@ export function RecordPaymentModal(props: {
       visible={props.visible}
       title={t("documents.payment.title")}
       onClose={props.onClose}
+      onDismissed={props.onDismissed}
       actions={
         <>
           <Button kind="text" label={t("common.action.cancel")} onPress={props.onClose} />
@@ -197,11 +206,11 @@ export function RecordPaymentModal(props: {
         keyboardType="decimal-pad"
         testID="payment-amount-input"
       />
-      <TextField
+      <DateField
         label={t("documents.payment.date")}
         value={paidOn}
-        onChangeText={setPaidOn}
-        placeholder="YYYY-MM-DD"
+        onChange={setPaidOn}
+        inline
         testID="payment-date-input"
       />
       <SegmentedChoice
@@ -230,6 +239,10 @@ export function RemovePaymentModal(props: {
   const { t, local } = useI18n();
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [shownTaxDoc, setShownTaxDoc] = useState<boolean>(props.hasTaxDocument);
+  if (props.visible && shownTaxDoc !== props.hasTaxDocument) {
+    setShownTaxDoc(props.hasTaxDocument);
+  }
 
   useEffect(() => {
     if (props.visible) {
@@ -277,7 +290,7 @@ export function RemovePaymentModal(props: {
       <Text variant="bodyMedium" color="onSurfaceVariant">
         {t("documents.payment.removeBody")}
       </Text>
-      {props.hasTaxDocument && (
+      {shownTaxDoc && (
         <Banner
           tone="warning"
           text={local({
@@ -586,11 +599,13 @@ export function CancelDocumentModal(props: {
         error={error}
         testID="cancel-reason-input"
       />
-      <TextField
+      <DateField
         label={t("documents.cancel.date")}
         value={onDate}
-        onChangeText={setOnDate}
-        placeholder="YYYY-MM-DD"
+        onChange={setOnDate}
+        clearable
+        inline
+        testID="cancel-date-input"
       />
     </DialogShell>
   );
@@ -741,11 +756,13 @@ export function CreditNoteModal(props: {
         onChangeText={setReason}
         testID="credit-note-reason"
       />
-      <TextField
+      <DateField
         label={t("common.field.date")}
         value={correctedOn}
-        onChangeText={setCorrectedOn}
-        placeholder="YYYY-MM-DD"
+        onChange={setCorrectedOn}
+        clearable
+        inline
+        testID="credit-note-date-input"
       />
       {mode === "partial" && (
         <CreditNoteLineFields

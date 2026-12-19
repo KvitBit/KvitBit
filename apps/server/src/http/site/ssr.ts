@@ -17,7 +17,7 @@ import type * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import * as SqlClient from "effect/sql/SqlClient";
-import { PrincipalResolver, type PrincipalResolverShape } from "../../auth/PrincipalResolver";
+import { PrincipalResolver, type PrincipalResolverService } from "../../auth/PrincipalResolver";
 import { Analytics } from "../../runtime/analytics";
 import { RateLimiter } from "../edge/RateLimiter";
 import { acceptLanguageLocale, type ClientIpConfig } from "../edge/request";
@@ -66,7 +66,7 @@ export interface SsrRenderResult {
 export type SsrRenderer = (input: SsrRenderInput) => Effect.Effect<SsrRenderResult, SsrError>;
 
 export interface SsrSessionDeps {
-  readonly principalResolver: Option.Option<PrincipalResolverShape>;
+  readonly principalResolver: Option.Option<PrincipalResolverService>;
   readonly workspaces: Option.Option<Context.Service.Shape<typeof Workspaces>>;
   readonly sql: Option.Option<SqlClient.SqlClient>;
   readonly feedback: FeedbackConfig | undefined;
@@ -276,6 +276,11 @@ export const spliceSsrHtml: {
   return Str.replace(rootDivPattern, escapeReplacement(rootReplacement))(html);
 });
 
+const fallbackInitialData = (androidRelease: ReleaseInfo | null | undefined) =>
+  androidRelease === undefined
+    ? undefined
+    : ({ _tag: "AndroidRelease", release: androidRelease } as const);
+
 /** Runs the SSR renderer with a timeout and falls back to `templateHtml` on any error. */
 export const renderSsrIntoTemplate = Effect.fn("renderSsrIntoTemplate")(function* (
   renderer: Option.Option<SsrRenderer>,
@@ -297,9 +302,7 @@ export const renderSsrIntoTemplate = Effect.fn("renderSsrIntoTemplate")(function
   const signedInUserId = session._tag === "SignedIn" ? session.user.id : undefined;
   const initialData =
     deps.preload === undefined
-      ? androidRelease === undefined
-        ? undefined
-        : ({ _tag: "AndroidRelease", release: androidRelease } as const)
+      ? fallbackInitialData(androidRelease)
       : yield* preloadSsrPageData(
           url.pathname,
           today,

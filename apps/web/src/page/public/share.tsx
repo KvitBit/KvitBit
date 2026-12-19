@@ -459,16 +459,16 @@ const shareDocumentHeader = (
           {doc.updatedAt !== null && (
             <span class={ui.footnote}>
               {local(ctx.locale, "updatedOn", {
-                date: Format.formatDate({
+                date: Format.formatInstantDate({
                   locale: ctx.locale,
-                  date: Str.slice(0, 10)(doc.updatedAt),
+                  instant: doc.updatedAt,
                 }),
               })}
             </span>
           )}
         </div>
       </div>
-      <div class="flex flex-col items-start gap-1 @[761px]:items-end">
+      <div class="flex flex-col items-start gap-1 @split:items-end">
         <span class={cn(ui.small, ui.muted)}>{t.t("share.view.amountDue")}</span>
         <span class={cn("font-display text-3xl leading-8.5", ui.num)}>{amountDueDisplay.text}</span>
         <div class={cn(ui.row, "mt-1.5")}>
@@ -513,7 +513,7 @@ const sharePaymentSection = (
   const vs = digitsOf(doc.number);
   return [
     <section
-      class="grid grid-cols-[minmax(0,1fr)] items-center gap-6 rounded-panel border border-outline-variant bg-surface-container-low p-4.5 @[761px]:grid-cols-[auto_minmax(0,1fr)]"
+      class="grid grid-cols-[minmax(0,1fr)] items-center gap-6 rounded-panel border border-outline-variant bg-surface-container-low p-4.5 @split:grid-cols-[auto_minmax(0,1fr)]"
       aria-label={t.t("share.view.bankDetails")}
     >
       {doc.paymentQr !== null && (
@@ -671,16 +671,17 @@ const shareLineItems = (
                 header: t.t("common.field.quantity"),
                 align: "end" as const,
                 numeric: true,
-                cell: (r: (typeof lines)[number]): string =>
-                  r.parsed === undefined
-                    ? ""
-                    : r.parsed.quantity !== null
-                      ? Format.formatQuantity({
-                          locale: ctx.locale,
-                          value: r.parsed.quantity,
-                          unit: r.parsed.unit ?? undefined,
-                        })
-                      : (r.parsed.unit ?? ""),
+                cell: (r: (typeof lines)[number]): string => {
+                  if (r.parsed === undefined) return "";
+                  if (r.parsed.quantity !== null) {
+                    return Format.formatQuantity({
+                      locale: ctx.locale,
+                      value: r.parsed.quantity,
+                      unit: r.parsed.unit ?? undefined,
+                    });
+                  }
+                  return r.parsed.unit ?? "";
+                },
               },
               {
                 header: t.t("common.field.unitPrice"),

@@ -201,13 +201,13 @@ const cfgChecks = (words: string[]) => {
   const properties = new Set<string>();
   let into: Set<string> | undefined;
   for (const w of words) {
-    if (CFG_KEYWORDS.has(w))
-      into = Str.startsWith("INVARIANT")(w)
-        ? invariants
-        : Str.startsWith("PROPERT")(w)
-          ? properties
-          : undefined;
-    else into?.add(w);
+    if (CFG_KEYWORDS.has(w)) {
+      if (Str.startsWith("INVARIANT")(w)) into = invariants;
+      else if (Str.startsWith("PROPERT")(w)) into = properties;
+      else into = undefined;
+    } else {
+      into?.add(w);
+    }
   }
   return { invariants, properties };
 };
@@ -1178,9 +1178,13 @@ const main = Effect.fn("Formal.main")(function* (argv: readonly string[]) {
     out(`toolchain: tla2tools ${tools.tlaVersion} (sha256 verified), java ${tools.javaVersion}`);
 
   const results: CheckResult[] = [];
+  const checkState = (r: CheckResult) => {
+    if (r.skipped !== undefined) return "SKIP";
+    return r.ok ? "PASS" : "FAIL";
+  };
   const report = (r: CheckResult) => {
     results.push(r);
-    const state = r.skipped !== undefined ? "SKIP" : r.ok ? "PASS" : "FAIL";
+    const state = checkState(r);
     out(
       `${state} ${r.id} (${r.seconds.toFixed(1)}s)${r.skipped !== undefined ? ` -- ${r.skipped}` : ""}`,
     );

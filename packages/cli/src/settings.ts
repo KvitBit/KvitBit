@@ -117,7 +117,7 @@ export interface RevokeCredentialTarget {
 
 export type RevokeOutcome = "revoked" | "skipped" | "failed";
 
-export interface CredentialRevokerShape {
+export interface CredentialRevokerService {
   /**
    * Best-effort server-side self-revocation of the stored CLI API key during `logout`.
    * Wired by a live layer once the self-revoke endpoint is available.
@@ -125,9 +125,10 @@ export interface CredentialRevokerShape {
   readonly revoke: (target: RevokeCredentialTarget) => Effect.Effect<RevokeOutcome>;
 }
 
-export class CredentialRevoker extends Context.Service<CredentialRevoker, CredentialRevokerShape>()(
-  "@kvitbit/cli/settings/CredentialRevoker",
-) {}
+export class CredentialRevoker extends Context.Service<
+  CredentialRevoker,
+  CredentialRevokerService
+>()("@kvitbit/cli/settings/CredentialRevoker") {}
 
 const nonEmpty = (value: Option.Option<string>) =>
   value.pipe(

@@ -15,7 +15,7 @@ import * as Base64 from "effect/encoding/Base64";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Str from "effect/String";
-import type { PrincipalResolverShape } from "../../auth/PrincipalResolver";
+import type { PrincipalResolverService } from "../../auth/PrincipalResolver";
 
 export interface DavKey {
   readonly principal: Principal;
@@ -45,7 +45,7 @@ export const basicApiKey = (header: string | undefined): Option.Option<string> =
 
 /** Resolves the Basic credential to its API Key principal; `None` means 401. */
 export const authenticateDav = Effect.fn("Dav.authenticate")(function* (
-  resolver: PrincipalResolverShape,
+  resolver: PrincipalResolverService,
   _appOrigin: string,
   authorization: string | undefined,
 ) {

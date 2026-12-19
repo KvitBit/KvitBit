@@ -36,7 +36,10 @@ export const canonicalJson = <A>(value: A): string => {
   }
   if (!Predicate.isObject(value) || Predicate.isFunction(value)) return "null";
   const entries = Arr.filter(EffectRecord.toEntries(value), ([, item]) => item !== undefined);
-  entries.sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0));
+  entries.sort(([left], [right]) => {
+    if (left < right) return -1;
+    return left > right ? 1 : 0;
+  });
   return `{${Arr.join(
     Arr.map(entries, ([key, item]) => `${quote(key)}:${canonicalJson(item)}`),
     ",",

@@ -1,0 +1,14 @@
+engine biome(1.0)
+language js(typescript, jsx)
+
+file($name, $body) where {
+  $body <: r"(?s).*\bexport\b.*",
+  $body <: contains bubble {
+    or {
+      `export * from $source` as $statement,
+      `export type * from $source` as $statement
+    } where {
+      register_diagnostic(span=$statement, message="[no-wildcard-reexport] Workspace re-exports must be explicit: list the named exports instead of `export *`, or expose an explicit namespace with `export * as Name`.", severity="error")
+    }
+  }
+}

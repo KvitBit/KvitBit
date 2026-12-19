@@ -114,17 +114,17 @@ export const claim = Effect.fn("claim")(
           if (row.status === "sending" && reason === null) return row.status;
           // A sending row may have reached the provider (a job that died before recording the
           // attempt), so skipping it keeps that uncertainty and its reminder step (isReleased).
-          const next = yield* transition(workspaceId, id, () =>
-            reason === null
-              ? { status: "sending" }
-              : row.status === "sending"
-                ? {
-                    status: "skipped",
-                    failure: reason,
-                    lastOutcome: row.lastOutcome ?? "outcome_unknown",
-                  }
-                : { status: "skipped", failure: reason },
-          );
+          const next = yield* transition(workspaceId, id, () => {
+            if (reason === null) return { status: "sending" };
+            if (row.status === "sending") {
+              return {
+                status: "skipped",
+                failure: reason,
+                lastOutcome: row.lastOutcome ?? "outcome_unknown",
+              };
+            }
+            return { status: "skipped", failure: reason };
+          });
           return next.status;
         }),
       ),
@@ -203,15 +203,17 @@ export const dispatch = Effect.fn("dispatch")(function* (workspaceId: WorkspaceI
         };
       }
       if (current.status !== "sending" || outcome._tag === "Success") return { attempts };
-      return outcome.failure._tag === "EmailRejected"
-        ? { status: "failed", attempts, failure: "rejected" }
-        : outcome.failure._tag === "EmailNotAccepted"
-          ? { attempts, lastOutcome: "not_accepted" }
-          : {
-              attempts,
-              lastOutcome: "outcome_unknown",
-              attemptedProvider: outcome.failure.provider ?? current.attemptedProvider,
-            };
+      if (outcome.failure._tag === "EmailRejected") {
+        return { status: "failed", attempts, failure: "rejected" };
+      }
+      if (outcome.failure._tag === "EmailNotAccepted") {
+        return { attempts, lastOutcome: "not_accepted" };
+      }
+      return {
+        attempts,
+        lastOutcome: "outcome_unknown",
+        attemptedProvider: outcome.failure.provider ?? current.attemptedProvider,
+      };
     }).pipe(Effect.tap(alertIfFailed)),
   );
   if (

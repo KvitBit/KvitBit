@@ -227,14 +227,12 @@ export const records = {
   "reports.export.failed": "The export failed. Try again.",
   "reports.dataExport.title": "Workspace data export",
   "reports.dataExport.hint":
-    "A ZIP archive of all documents, expenses and contacts in this workspace. Preparing it can take a few minutes; you can leave this screen meanwhile.",
+    "Preparing it can take a few minutes; you can leave this screen meanwhile.",
   "reports.dataExport.start": "Export all data (ZIP)",
   "reports.dataExport.preparing": "Preparing export…",
   "reports.dataExport.download": "Download ZIP",
   "reports.dataExport.expires": "Available until {date}",
   "reports.tax.title": "Tax exports (EPO XML)",
-  "reports.tax.intro":
-    "Create an XML file for the Czech Financial Administration from your Kvitbit documents and expenses.",
   "reports.tax.form": "Form",
   "reports.tax.cadence": "Tax period",
   "reports.tax.cadence.month": "Month",

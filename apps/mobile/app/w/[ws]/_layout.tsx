@@ -13,7 +13,10 @@ import {
   usePathname,
   useUnstableGlobalHref,
 } from "expo-router";
-import { FileText, House, Menu, Receipt } from "lucide-react-native";
+import FileText from "lucide-react-native/icons/file-text";
+import House from "lucide-react-native/icons/house";
+import Menu from "lucide-react-native/icons/menu";
+import Receipt from "lucide-react-native/icons/receipt";
 import { useEffect, useMemo, useState } from "react";
 import { Keyboard, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";

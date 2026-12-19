@@ -6,7 +6,7 @@ import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { latestRelease, releasePrefix } from "./layout";
-import type { MobileStorageShape } from "./storage";
+import type { MobileStorageService } from "./storage";
 
 const releaseInfoKeyPattern = /^mobile\/releases\/[^/]+\/release\.json$/;
 const decodeReleaseInfo = Schema.decodeEffect(Schema.fromJsonString(ReleaseInfo));
@@ -17,7 +17,7 @@ export type LatestReleaseLookup =
   | { readonly _tag: "Unavailable" }
   | { readonly _tag: "Malformed" };
 
-const readOneRelease = Effect.fnUntraced(function* (storage: MobileStorageShape, key: string) {
+const readOneRelease = Effect.fnUntraced(function* (storage: MobileStorageService, key: string) {
   const jsonResult = yield* Effect.result(storage.getText(key));
   if (jsonResult._tag === "Failure") {
     return jsonResult.failure._tag === "MobileStorageUnavailable"
@@ -31,7 +31,7 @@ const readOneRelease = Effect.fnUntraced(function* (storage: MobileStorageShape,
 
 /** Lists `mobile/releases/<version>/release.json` objects and returns the highest `versionCode`. */
 export const loadLatestRelease = Effect.fnUntraced(function* (
-  storage: MobileStorageShape,
+  storage: MobileStorageService,
 ): Effect.fn.Return<LatestReleaseLookup> {
   const keysResult = yield* Effect.result(storage.list(releasePrefix));
   if (keysResult._tag === "Failure") return { _tag: "Unavailable" };

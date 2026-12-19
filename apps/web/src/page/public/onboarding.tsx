@@ -25,7 +25,7 @@ import {
 import { Numbering } from "@kvitbit/domain/engines";
 import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
 import { Api, Format, I18n } from "@kvitbit/ui-port";
-import { type KeyValueShape, LocalStore } from "@kvitbit/ui-port/local";
+import { type KeyValueService, LocalStore } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
@@ -197,7 +197,7 @@ const readDraft = (key: string) =>
 
 /** Takes the key-value store directly: it also runs inside an online call, which has no services. */
 const storeDraft = Effect.fn("storeOnboardingDraft")(
-  function* (keyValue: KeyValueShape, key: string | null, model: Model) {
+  function* (keyValue: KeyValueService, key: string | null, model: Model) {
     if (key === null) return;
     if (model.provisioned) {
       yield* keyValue.remove("session", key);
@@ -1019,7 +1019,7 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup =
         subtitle={t.t("onboarding.wizard.stepOf", { step: model.step, steps: 5 })}
       />
       <nav
-        class="grid grid-cols-2 gap-2 @[761px]:grid-cols-5"
+        class="grid grid-cols-2 gap-2 @split:grid-cols-5"
         aria-label={t.t("onboarding.wizard.title")}
       >
         {Arr.map(steps, (s) => (
@@ -1322,7 +1322,7 @@ const numberingSeriesRow = (
     <div
       key={kind}
       class={cn(
-        "grid grid-cols-[minmax(0,1fr)_minmax(112px,0.75fr)] items-end gap-x-3 gap-y-2.5 border-b border-outline-variant px-3 py-3.5 transition-colors duration-150 ease-out [grid-template-areas:'kind_preview'_'pattern_start'] last:border-b-0 hover:bg-surface-container-low focus-within:bg-surface-container @[681px]:grid-cols-[minmax(156px,1.15fr)_minmax(156px,1.15fr)_124px_minmax(156px,1fr)] @[681px]:items-center @[681px]:gap-3 @[681px]:px-3.5 @[681px]:py-3 @[681px]:[grid-template-areas:none]",
+        "grid grid-cols-[minmax(0,1fr)_minmax(112px,0.75fr)] items-end gap-x-3 gap-y-2.5 border-b border-outline-variant px-3 py-3.5 transition-colors duration-[var(--kb-motion-duration-micro)] ease-[var(--kb-motion-ease-standard)] [grid-template-areas:'kind_preview'_'pattern_start'] last:border-b-0 hover:bg-surface-container-low focus-within:bg-surface-container @ledger:grid-cols-[minmax(156px,1.15fr)_minmax(156px,1.15fr)_124px_minmax(156px,1fr)] @ledger:items-center @ledger:gap-3 @ledger:px-3.5 @ledger:py-3 @ledger:[grid-template-areas:none]",
         issue !== null &&
           "bg-[color-mix(in_srgb,var(--md-sys-color-error-container)_32%,var(--md-sys-color-surface-container-lowest))]",
       )}
@@ -1330,7 +1330,7 @@ const numberingSeriesRow = (
       {...{ role: "group", "aria-labelledby": rowHeadingId }}
       data-series-kind={kind}
     >
-      <div class="min-w-0 self-center [grid-area:kind] @[681px]:[grid-area:auto]">
+      <div class="min-w-0 self-center [grid-area:kind] @ledger:[grid-area:auto]">
         <span
           id={rowHeadingId}
           class="text-sm font-semibold text-on-surface"
@@ -1355,9 +1355,9 @@ const seriesPatternInput = (
   patternInvalid: boolean,
   rowPreviewId: string,
 ) => (
-  <div class="flex min-w-0 flex-col gap-1 [grid-area:pattern] @[681px]:[grid-area:auto]">
+  <div class="flex min-w-0 flex-col gap-1 [grid-area:pattern] @ledger:[grid-area:auto]">
     <label
-      class="text-xs font-medium text-on-surface-variant @[681px]:sr-only"
+      class="text-xs font-medium text-on-surface-variant @ledger:sr-only"
       for={`onb-pattern-${kind}`}
     >
       {t.t("settings.numbering.pattern")}
@@ -1385,9 +1385,9 @@ const seriesStartInput = (
   startInvalid: boolean,
   rowPreviewId: string,
 ) => (
-  <div class="flex min-w-0 flex-col gap-1 [grid-area:start] @[681px]:[grid-area:auto]">
+  <div class="flex min-w-0 flex-col gap-1 [grid-area:start] @ledger:[grid-area:auto]">
     <label
-      class="text-xs font-medium text-on-surface-variant @[681px]:sr-only"
+      class="text-xs font-medium text-on-surface-variant @ledger:sr-only"
       for={`onb-start-${kind}`}
     >
       {local(ctx.locale, "startNumber")}
@@ -1421,7 +1421,7 @@ const seriesRowPreview = (
 ) => (
   <div
     id={rowPreviewId}
-    class="flex min-w-0 flex-col items-end justify-center gap-0.5 self-center text-right [grid-area:preview] @[681px]:[grid-area:auto]"
+    class="flex min-w-0 flex-col items-end justify-center gap-0.5 self-center text-right [grid-area:preview] @ledger:[grid-area:auto]"
     data-slot="series-row-preview"
     aria-live="polite"
   >
@@ -1481,7 +1481,7 @@ const numberingStep = (
           >
             {[
               <div
-                class="hidden items-center gap-3 border-b border-outline-variant bg-surface-container-low px-3.5 py-2.5 text-xs font-medium text-on-surface-variant @[681px]:grid @[681px]:grid-cols-[minmax(156px,1.15fr)_minmax(156px,1.15fr)_124px_minmax(156px,1fr)]"
+                class="hidden items-center gap-3 border-b border-outline-variant bg-surface-container-low px-3.5 py-2.5 text-xs font-medium text-on-surface-variant @ledger:grid @ledger:grid-cols-[minmax(156px,1.15fr)_minmax(156px,1.15fr)_124px_minmax(156px,1fr)]"
                 aria-hidden="true"
               >
                 <span>{local(ctx.locale, "documentType")}</span>
@@ -1499,7 +1499,7 @@ const numberingStep = (
             <h3 id="onb-defaults-heading">{t.t("settings.documentDefaults.title")}</h3>
             <p class={cn(ui.small, ui.muted)}>{local(ctx.locale, "defaultsIntro")}</p>
           </div>
-          <div class="grid grid-cols-1 gap-4 @[561px]:grid-cols-2" data-slot="onboarding-defaults">
+          <div class="grid grid-cols-1 gap-4 @xl:grid-cols-2" data-slot="onboarding-defaults">
             <SelectField
               id="onb-def-currency"
               label={local(ctx.locale, "defaultCurrency")}

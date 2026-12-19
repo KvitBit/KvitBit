@@ -51,7 +51,7 @@ export const PostHogConfig = Config.all({ apiKey: postHogKey, host: postHogHost 
   ),
 );
 
-export interface ServerConfigShape {
+export interface ServerConfigValues {
   readonly env: KvitbitEnv;
   readonly host: string;
   readonly port: number;
@@ -86,7 +86,7 @@ const requireNonEmptyRedacted = (
     return value;
   });
 
-export const ServerConfig: Effect.Effect<ServerConfigShape, Config.ConfigError> = Effect.gen(
+export const ServerConfig: Effect.Effect<ServerConfigValues, Config.ConfigError> = Effect.gen(
   function* () {
     const env = yield* loadKvitbitEnv;
     const host = yield* Config.String("HOST").pipe(Config.withDefault("0.0.0.0"));
@@ -115,6 +115,6 @@ export const ServerConfig: Effect.Effect<ServerConfigShape, Config.ConfigError> 
       webDir,
       pwaDir,
       trustedProxyHops,
-    } satisfies ServerConfigShape;
+    } satisfies ServerConfigValues;
   },
 );

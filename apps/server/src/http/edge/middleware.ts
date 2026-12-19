@@ -55,7 +55,7 @@ import { Analytics } from "../../runtime/analytics";
 import { HttpConfig } from "../config";
 import { requireFreshSession } from "../groups/workspace/freshSession";
 import { captureOperation } from "./productAnalytics";
-import { RateLimiter, type RateLimiterShape } from "./RateLimiter";
+import { RateLimiter, type RateLimiterService } from "./RateLimiter";
 import {
   type CheckedRatePolicy,
   consumeRestRateLimit,
@@ -162,7 +162,7 @@ const checkWriteOrigin = (
 };
 
 const checkCredentialRateLimit = Effect.fnUntraced(function* (
-  limiter: RateLimiterShape,
+  limiter: RateLimiterService,
   principal: Principal,
 ): Effect.fn.Return<CheckedRatePolicy | undefined> {
   const credential = principal.credential;
@@ -197,7 +197,7 @@ const tighterRatePolicy = (
 };
 
 const checkRateLimits = Effect.fnUntraced(function* (
-  limiter: RateLimiterShape,
+  limiter: RateLimiterService,
   principal: Principal,
   rateLimitKind: EndpointRateLimitKind | undefined,
 ) {

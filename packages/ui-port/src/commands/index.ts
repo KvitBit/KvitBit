@@ -51,5 +51,22 @@ export {
   searchPalette,
   toRanges,
 } from "./search";
-export type * from "./types";
+export type {
+  Availability,
+  CommandGroup,
+  CommandId,
+  CommandSpec,
+  DocumentFacts,
+  Execution,
+  HttpOperation,
+  PaletteContext,
+  ParamKind,
+  ParamSpec,
+  Reach,
+  RouteAt,
+  RouteBuilder,
+  Subject,
+  SubjectKind,
+  Surface,
+} from "./types";
 export { SURFACES } from "./types";

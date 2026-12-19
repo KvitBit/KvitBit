@@ -29,8 +29,9 @@ const analyticsPathname = (path: string): string => {
   const parsed = Routes.fromPath(path, ROUTE_BASE);
   if (Option.isSome(parsed)) return `${base}${Routes.analyticsTemplate(parsed.value)}`;
   const input = pathOnly(path);
-  const local =
-    input === base ? "/" : Str.startsWith(ROUTE_BASE)(input) ? Str.slice(base.length)(input) : "";
+  let local = "";
+  if (input === base) local = "/";
+  else if (Str.startsWith(ROUTE_BASE)(input)) local = Str.slice(base.length)(input);
   const pathname = local === "/" ? local : Str.replace(pathnamePattern, "")(local);
   return Routes.isAnalyticsTemplate(pathname) ? `${base}${pathname}` : `${base}/[id]`;
 };

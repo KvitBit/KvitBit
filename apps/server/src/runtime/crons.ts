@@ -404,6 +404,21 @@ const runHousekeeping = Effect.fnUntraced(function* (
   // Keep consumed confirmations available while their core request result can still be replayed.
   yield* repo.purgeExpiredMcpConfirmations(nowIso, requestLogCutoff);
 
+  // 3b. 30-day Workspace webhook delivery log & expired MCP sessions / resource events (ADR-0016)
+  yield* sql`
+    DELETE FROM workspace_webhook_deliveries
+    WHERE created_at < ${nowIso}::timestamptz - interval '30 days'
+  `;
+  yield* sql`
+    DELETE FROM mcp_sessions
+    WHERE expires_at <= ${nowIso}::timestamptz
+       OR (closed_at IS NOT NULL AND closed_at <= ${requestLogCutoff}::timestamptz)
+  `;
+  yield* sql`
+    DELETE FROM mcp_resource_events
+    WHERE created_at <= ${requestLogCutoff}::timestamptz
+  `;
+
   yield* repo.rollupShareViewEvents(`${Str.slice(0, 10)(nowIso)}T00:00:00.000Z`);
 
   // 4. Completed ClusterCron messages & replies past retention (prevents unbounded cluster_* growth)

@@ -41,10 +41,10 @@ import * as Predicate from "effect/Predicate";
 import * as Result from "effect/Result";
 import * as Str from "effect/String";
 import * as SqlClient from "effect/sql/SqlClient";
-import { PrincipalResolver, type PrincipalResolverShape } from "../../auth/PrincipalResolver";
+import { PrincipalResolver, type PrincipalResolverService } from "../../auth/PrincipalResolver";
 import { makeDavContactsRepo } from "../../persistence/repos/davContacts";
 import { HttpConfig } from "../config";
-import { RateLimiter, type RateLimiterShape } from "../edge/RateLimiter";
+import { RateLimiter, type RateLimiterService } from "../edge/RateLimiter";
 import { isRequestBodyTooLarge } from "../edge/request";
 import { authenticateDav, type DavAccess, type DavKey, enterDavWorkspace } from "./auth";
 import { type DavTarget, isCanonicalDavPath, parseDavPath } from "./paths";
@@ -124,8 +124,11 @@ const bookResponse = Effect.fn("Dav.bookResponse")(function* (
 /** `Depth: 0` stays 0; `1`, `infinity` and a missing header list one level. */
 const listsChildren = (depth: string | undefined) => Str.trim(depth ?? "infinity") !== "0";
 
-const denied = (access: DavAccess) =>
-  access === "allowed" ? undefined : access === "forbidden" ? empty(forbidden) : notFound;
+const denied = (access: DavAccess) => {
+  if (access === "allowed") return undefined;
+  if (access === "forbidden") return empty(forbidden);
+  return notFound;
+};
 
 interface DavContext {
   readonly store: DavStore;
@@ -286,9 +289,9 @@ export const answerUnavailable = <A, E, R>(effect: Effect.Effect<A, E | Unavaila
 
 interface DavDeps {
   readonly origin: string;
-  readonly resolver: PrincipalResolverShape;
+  readonly resolver: PrincipalResolverService;
   readonly workspaces: Workspaces["Service"];
-  readonly limiter: RateLimiterShape;
+  readonly limiter: RateLimiterService;
   readonly store: DavStore;
 }
 

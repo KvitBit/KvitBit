@@ -22,20 +22,18 @@ import type {
 } from "./types";
 import { findBlocks, findFirstTag, findTag } from "./xml";
 
+const pohodaRateRaw = (rateVat: string | null): string | null => {
+  if (rateVat === "high") return "21";
+  if (rateVat === "low") return "12";
+  if (rateVat === "third" || rateVat === "historyLow") return "10";
+  if (rateVat === "historyHigh") return "15";
+  if (rateVat === "none") return "0";
+  return rateVat;
+};
+
 const mapPohodaVat = (rateVat: string | null, externalId: string, warnings: Array<ImportWarning>) =>
   mapVatRate({
-    rateRaw:
-      rateVat === "high"
-        ? "21"
-        : rateVat === "low"
-          ? "12"
-          : rateVat === "third" || rateVat === "historyLow"
-            ? "10"
-            : rateVat === "historyHigh"
-              ? "15"
-              : rateVat === "none"
-                ? "0"
-                : rateVat,
+    rateRaw: pohodaRateRaw(rateVat),
     reverseCharge: false,
     entity: "document",
     externalId,

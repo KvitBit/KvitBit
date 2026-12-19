@@ -71,7 +71,7 @@ export const authDoc: DocPage = {
     ]),
     section("Scopes", [
       p(
-        `A scope has the form ${c("<area>:<level>")}, for example ${c("documents:write")}. The level is ${c("read")} or ${c("write")}, and ${c("write")} includes ${c("read")}.`,
+        `A scope has the form ${c("<area>:<level>")}, for example ${c("documents:write")}. The level is ${c("read")} or ${c("write")}, and ${c("write")} includes ${c("read")}. The ${c("notifications")} area gates reading and marking a member's own workspace alerts (such as Remote MCP notification resources and tools); ${c("webhooks")} gates workspace webhook inspection and management for owners and admins.`,
       ),
       table(
         ["Area", "Read scope", "Write scope"],

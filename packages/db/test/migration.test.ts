@@ -129,6 +129,7 @@ describe("schema invariants", () => {
       "user_preferences",
       "notification_preferences",
       "push_devices",
+      "personal_webhooks",
       "notification_settings",
       "system_notices",
       "altcha_replays",
@@ -695,5 +696,123 @@ describe("auth boundary and credentials migration (WS-05A)", () => {
         `insert into rate_limit_events (scope, bucket, count, window_start_ms) values ('other', 'b1', 1, 1000)`,
       ),
     ).rejects.toThrow("rate_limit_events_scope_values");
+  });
+});
+
+describe("ADR-0016 MCP subscriptions and expanded webhooks", () => {
+  const ws1 = "0190c000-0000-7000-8000-000000000001";
+  const ws2 = "0190c000-0000-7000-8000-000000000002";
+  const wh1 = "0190c000-0000-7000-8000-000000000011";
+  const sess1 = "mcps_session_one_for_migration_test";
+  const user1 = "u-mcp-wh-1";
+  const user2 = "u-mcp-wh-2";
+
+  beforeAll(async () => {
+    await client.exec(`
+      insert into auth."user" (id, name, email) values
+        ('${user1}', 'Alice', 'alice-mcp@example.test'),
+        ('${user2}', 'Bob', 'bob-mcp@example.test');
+      insert into workspaces (id, slug, name) values
+        ('${ws1}', 'mcp-one', 'MCP One'),
+        ('${ws2}', 'mcp-two', 'MCP Two');
+      insert into workspace_webhooks (id, workspace_id, name, url, secret_ciphertext, topics)
+        values ('${wh1}', '${ws1}', 'Hook', 'https://hooks.example.test/one', 'enc-1', array['document.issued']);
+      insert into mcp_sessions (id, workspace_id, user_id, grant_id, protocol_version, last_seen_at, expires_at)
+        values ('${sess1}', '${ws1}', '${user1}', 'grant-1', '2025-11-25', now(), now() + interval '24 hours');
+    `);
+  });
+
+  test("workspace_webhook_deliveries and mcp_subscriptions enforce S7 cross-workspace FKs", async () => {
+    await expect(
+      client.query(
+        `insert into workspace_webhook_deliveries (id, workspace_id, webhook_id, event_id, topic, status, payload_json)
+         values (gen_random_uuid(), $1, $2, 'ev-1', 'document.issued', 'delivered', '{}'::jsonb)`,
+        [ws2, wh1],
+      ),
+    ).rejects.toThrow("workspace_webhook_deliveries_webhook_fk");
+
+    await expect(
+      client.query(
+        `insert into mcp_subscriptions (id, workspace_id, session_id, uri)
+         values (gen_random_uuid(), $1, $2, 'kvitbit://workspace')`,
+        [ws2, sess1],
+      ),
+    ).rejects.toThrow("mcp_subscriptions_session_fk");
+  });
+
+  test("previous_secret columns must be paired on workspace and personal webhooks", async () => {
+    await expect(
+      client.query(
+        `update workspace_webhooks set previous_secret_ciphertext = 'old-enc' where id = $1`,
+        [wh1],
+      ),
+    ).rejects.toThrow("workspace_webhooks_previous_secret_pair");
+
+    await expect(
+      client.query(
+        `insert into personal_webhooks (id, user_id, name, url, secret_ciphertext, previous_secret_ciphertext, topics)
+         values (gen_random_uuid(), $1, 'Bad', 'https://me.example.test/hook', 'enc', 'old', array['document.paid'])`,
+        [user1],
+      ),
+    ).rejects.toThrow("personal_webhooks_previous_secret_pair");
+  });
+
+  test("deleting a user hard-purges personal_webhooks and mcp_sessions with subscriptions", async () => {
+    const sess2 = "mcps_session_two_cascade_test";
+    await client.exec(`
+      insert into personal_webhooks (id, user_id, name, url, secret_ciphertext, topics)
+        values (gen_random_uuid(), '${user2}', 'Bob Hook', 'https://bob.example.test/h', 'enc', array['document.paid']);
+      insert into mcp_sessions (id, workspace_id, user_id, grant_id, protocol_version, last_seen_at, expires_at)
+        values ('${sess2}', '${ws1}', '${user2}', 'grant-2', '2025-11-25', now(), now() + interval '24 hours');
+      insert into mcp_subscriptions (id, workspace_id, session_id, uri)
+        values (gen_random_uuid(), '${ws1}', '${sess2}', 'kvitbit://notifications');
+    `);
+    await client.query(`delete from auth."user" where id = $1`, [user2]);
+    const hooks = await rows<{ c: string }>(
+      `select count(*)::text as c from personal_webhooks where user_id = '${user2}'`,
+    );
+    const sessions = await rows<{ c: string }>(
+      `select count(*)::text as c from mcp_sessions where id = '${sess2}'`,
+    );
+    const subs = await rows<{ c: string }>(
+      `select count(*)::text as c from mcp_subscriptions where session_id = '${sess2}'`,
+    );
+    expect(hooks[0]?.c).toBe("0");
+    expect(sessions[0]?.c).toBe("0");
+    expect(subs[0]?.c).toBe("0");
+  });
+
+  test("mcp_resource_events triggers gate on active subscriptions and isolate user notifications", async () => {
+    // No subscriptions on ws2 yet -> mutations write zero mcp_resource_events rows.
+    await client.query(`update workspaces set name = 'MCP Two Updated' where id = $1`, [ws2]);
+    const beforeSub = await rows<{ uri: string }>(
+      `select uri from mcp_resource_events where workspace_id = '${ws2}'`,
+    );
+    expect(beforeSub).toEqual([]);
+
+    // Add a subscription on ws1 -> workspace, contacts, templates, and notifications emit events.
+    await client.query(
+      `insert into mcp_subscriptions (id, workspace_id, session_id, uri)
+       values (gen_random_uuid(), $1, $2, 'kvitbit://workspace')`,
+      [ws1, sess1],
+    );
+    const contactId = "0190c000-0000-7000-8000-0000000000c9";
+    const alertId = "0190c000-0000-7000-8000-0000000000a9";
+    await client.exec(`
+      update workspaces set name = 'MCP One Updated' where id = '${ws1}';
+      insert into contacts (id, workspace_id, name) values ('${contactId}', '${ws1}', 'Acme');
+      insert into alert_events (id, workspace_id, topic, severity, params_json, dedupe_key)
+        values ('${alertId}', '${ws1}', 'document.paid', 'info', '{"version":1}'::jsonb, 'dp-1');
+      insert into notifications (id, workspace_id, alert_event_id, user_id, topic, severity, params_json)
+        values (gen_random_uuid(), '${ws1}', '${alertId}', '${user1}', 'document.paid', 'info', '{"version":1}'::jsonb);
+    `);
+
+    const events = await rows<{ uri: string; user_id: string | null }>(
+      `select uri, user_id from mcp_resource_events where workspace_id = '${ws1}' order by seq asc`,
+    );
+    expect(events).toContainEqual({ uri: "kvitbit://workspace", user_id: null });
+    expect(events).toContainEqual({ uri: "kvitbit://contacts", user_id: null });
+    expect(events).toContainEqual({ uri: `kvitbit://contacts/${contactId}`, user_id: null });
+    expect(events).toContainEqual({ uri: "kvitbit://notifications", user_id: user1 });
   });
 });
