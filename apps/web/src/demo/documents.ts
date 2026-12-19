@@ -19,6 +19,7 @@ import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
+import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { type DemoRoute, status } from "./router";
@@ -733,6 +734,33 @@ const templateRoutes = (store: DemoStore): ReadonlyArray<DemoRoute> => [
   },
 ];
 
+const decodeJsonObject = Schema.decodeUnknownOption(Schema.JsonObject);
+
+const decodePreviewUsePatch = Schema.decodeUnknownOption(
+  Schema.Struct({
+    patch: Schema.optionalKey(Schema.JsonObject),
+  }),
+);
+
+const previewUseSeed = (
+  input: Schema.Json,
+  patch: Schema.JsonObject | undefined,
+): Schema.JsonObject => {
+  const base: Record<string, Schema.Json> = {};
+  const decodedBase = Option.getOrUndefined(decodeJsonObject(input));
+  if (decodedBase !== undefined) {
+    for (const [key, value] of Rec.toEntries(decodedBase)) {
+      if (value !== undefined) base[key] = value;
+    }
+  }
+  if (patch !== undefined) {
+    for (const [key, value] of Rec.toEntries(patch)) {
+      if (value !== undefined) base[key] = value;
+    }
+  }
+  return base;
+};
+
 const recurringTemplateRoutes = (store: DemoStore): ReadonlyArray<DemoRoute> => [
   {
     method: "PUT",
@@ -790,6 +818,18 @@ const recurringTemplateRoutes = (store: DemoStore): ReadonlyArray<DemoRoute> => 
       items: store.runsByTemplate.get(params["templateId"] ?? "") ?? [],
       nextCursor: null,
     }),
+  },
+  {
+    method: "POST",
+    path: "/api/v1/workspaces/:workspaceId/templates/:templateId/preview-use",
+    respond: ({ params, body }) => {
+      const found = findTemplate(store, params["templateId"]);
+      if (found === undefined) return templateNotFound(params["templateId"]);
+      if (found.archived) {
+        return status(409, { _tag: "Conflict", reason: "illegal_transition" });
+      }
+      return previewUseSeed(found.input, Option.getOrUndefined(decodePreviewUsePatch(body))?.patch);
+    },
   },
   {
     method: "POST",

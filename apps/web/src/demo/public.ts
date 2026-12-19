@@ -334,6 +334,32 @@ const decodeWorkspace = Schema.decodeUnknownOption(
     name: Schema.optionalKey(Schema.String),
   }),
 );
+const decodeProvisionWorkspace = Schema.decodeUnknownOption(
+  Schema.Struct({
+    workspace: Schema.Struct({
+      slug: Schema.optionalKey(WorkspaceSlug),
+      name: Schema.optionalKey(Schema.String),
+    }),
+  }),
+);
+
+const createdWorkspaceResponse = (slug: WorkspaceSlug | undefined, name: string | undefined) => {
+  const created = wire(WorkspaceView, {
+    id: demoId(105),
+    slug: slug ?? "novy-prostor",
+    name: name ?? "Nový prostor",
+    branding: {
+      pdfTemplate: "classic",
+      accentColor: "#111111",
+      footerText: null,
+      theme: null,
+      logo: null,
+      stamp: null,
+    },
+    revision: 1,
+  });
+  return isStatus(created) ? created : status(201, created);
+};
 
 const publicConfigRoutes: ReadonlyArray<DemoRoute> = [
   {
@@ -519,27 +545,22 @@ const onboardingRoutes: ReadonlyArray<DemoRoute> = [
       return wire(RegistryResult, hit);
     },
   },
+  // Atomic workspace provisioning (onboarding)
+  {
+    method: "POST",
+    path: "/api/v1/workspaces/provision",
+    respond: ({ body }) => {
+      const input = Option.getOrUndefined(decodeProvisionWorkspace(body));
+      return createdWorkspaceResponse(input?.workspace.slug, input?.workspace.name);
+    },
+  },
   // Workspace creation (onboarding)
   {
     method: "POST",
     path: "/api/v1/workspaces",
     respond: ({ body }) => {
       const input = Option.getOrUndefined(decodeWorkspace(body));
-      const created = wire(WorkspaceView, {
-        id: demoId(105),
-        slug: input?.slug ?? "novy-prostor",
-        name: input?.name ?? "Nový prostor",
-        branding: {
-          pdfTemplate: "classic",
-          accentColor: "#111111",
-          footerText: null,
-          theme: null,
-          logo: null,
-          stamp: null,
-        },
-        revision: 1,
-      });
-      return isStatus(created) ? created : status(201, created);
+      return createdWorkspaceResponse(input?.slug, input?.name);
     },
   },
 ];

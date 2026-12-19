@@ -235,12 +235,125 @@ const buildRevenueReport = (
   },
 });
 
+const sumCzk = (amounts: ReadonlyArray<string>): string => {
+  const zero = BigDecimal.fromNumberUnsafe(0);
+  const total = Arr.reduce(amounts, zero, (acc, value) =>
+    BigDecimal.sum(
+      acc,
+      Option.getOrElse(BigDecimal.fromString(value), () => zero),
+    ),
+  );
+  return BigDecimal.format(BigDecimal.round(total, { scale: 2, mode: "half-from-zero" }));
+};
+
+interface DemoReceivableDocument {
+  readonly id: string;
+  readonly kind: string;
+  readonly number: string;
+  readonly contact: { readonly id: string; readonly name: string };
+  readonly currency: string;
+  readonly dueOn: string;
+  readonly daysOverdue: number;
+  readonly outstanding: { readonly amount: string; readonly currency: string };
+  readonly outstandingCzk: { readonly amount: string; readonly currency: string };
+}
+
+interface DemoReceivableBucket {
+  readonly bucket: string;
+  readonly documents: ReadonlyArray<DemoReceivableDocument>;
+}
+
+const demoReceivableBuckets: ReadonlyArray<DemoReceivableBucket> = [
+  {
+    bucket: "not_due",
+    documents: [
+      {
+        id: demoId(601),
+        kind: "invoice",
+        number: "2026-0042",
+        contact: { id: demoId(201), name: "Nordic Craft s.r.o." },
+        currency: "CZK",
+        dueOn: "2026-12-05",
+        daysOverdue: 0,
+        outstanding: { amount: "58685.00", currency: "CZK" },
+        outstandingCzk: { amount: "58685.00", currency: "CZK" },
+      },
+    ],
+  },
+  {
+    bucket: "1_30",
+    documents: [
+      {
+        id: demoId(602),
+        kind: "invoice",
+        number: "2026-0041",
+        contact: { id: demoId(201), name: "Nordic Craft s.r.o." },
+        currency: "EUR",
+        dueOn: "2026-11-12",
+        daysOverdue: 12,
+        outstanding: { amount: "2450.00", currency: "EUR" },
+        outstandingCzk: { amount: "61740.00", currency: "CZK" },
+      },
+      {
+        id: demoId(603),
+        kind: "invoice",
+        number: "2026-0038",
+        contact: { id: demoId(203), name: "Studio Křivánek s.r.o." },
+        currency: "CZK",
+        dueOn: "2026-11-20",
+        daysOverdue: 4,
+        outstanding: { amount: "18150.00", currency: "CZK" },
+        outstandingCzk: { amount: "18150.00", currency: "CZK" },
+      },
+    ],
+  },
+];
+
+const buildReceivablesReport = (
+  period: { readonly from: string; readonly to: string },
+  contactId?: string,
+) => {
+  const buckets = Arr.map(demoReceivableBuckets, ({ bucket, documents }) => {
+    const matched =
+      contactId === undefined
+        ? documents
+        : Arr.filter(documents, (doc) => doc.contact.id === contactId);
+    const total = sumCzk(Arr.map(matched, (doc) => doc.outstandingCzk.amount));
+    return {
+      bucket,
+      count: matched.length,
+      total: { amount: total, currency: "CZK" },
+      documents: matched,
+    };
+  });
+  const allDocs = Arr.flatMap(buckets, (b) => b.documents);
+  const overdueDocs = Arr.filter(allDocs, (doc) => doc.daysOverdue > 0);
+  return {
+    report: "receivables",
+    period,
+    asOf: period.to,
+    buckets,
+    total: {
+      amount: sumCzk(Arr.map(allDocs, (doc) => doc.outstandingCzk.amount)),
+      currency: "CZK",
+    },
+    overdue: {
+      total: {
+        amount: sumCzk(Arr.map(overdueDocs, (doc) => doc.outstandingCzk.amount)),
+        currency: "CZK",
+      },
+      count: overdueDocs.length,
+    },
+  };
+};
+
 const buildDemoReport = (
   store: DemoStore,
   report: string,
   from: string,
   to: string,
   groupBy?: string,
+  contactId?: string,
 ) => {
   const period = { from, to };
   switch (report) {
@@ -277,62 +390,7 @@ const buildDemoReport = (
         },
       };
     case "receivables":
-      return {
-        report: "receivables",
-        period,
-        asOf: to,
-        buckets: [
-          {
-            bucket: "not_due",
-            count: 1,
-            total: { amount: "58685.00", currency: "CZK" },
-            documents: [
-              {
-                id: demoId(601),
-                kind: "invoice",
-                number: "2026-0042",
-                contact: { id: demoId(201), name: "Nordic Craft s.r.o." },
-                currency: "CZK",
-                dueOn: "2026-12-05",
-                daysOverdue: 0,
-                outstanding: { amount: "58685.00", currency: "CZK" },
-                outstandingCzk: { amount: "58685.00", currency: "CZK" },
-              },
-            ],
-          },
-          {
-            bucket: "1_30",
-            count: 2,
-            total: { amount: "79890.00", currency: "CZK" },
-            documents: [
-              {
-                id: demoId(602),
-                kind: "invoice",
-                number: "2026-0041",
-                contact: { id: demoId(201), name: "Nordic Craft s.r.o." },
-                currency: "EUR",
-                dueOn: "2026-11-12",
-                daysOverdue: 12,
-                outstanding: { amount: "2450.00", currency: "EUR" },
-                outstandingCzk: { amount: "61740.00", currency: "CZK" },
-              },
-              {
-                id: demoId(603),
-                kind: "invoice",
-                number: "2026-0038",
-                contact: { id: demoId(203), name: "Studio Křivánek s.r.o." },
-                currency: "CZK",
-                dueOn: "2026-11-20",
-                daysOverdue: 4,
-                outstanding: { amount: "18150.00", currency: "CZK" },
-                outstandingCzk: { amount: "18150.00", currency: "CZK" },
-              },
-            ],
-          },
-        ],
-        total: { amount: "138575.00", currency: "CZK" },
-        overdue: { total: { amount: "79890.00", currency: "CZK" }, count: 2 },
-      };
+      return buildReceivablesReport(period, contactId);
     case "vat_summary":
       return {
         report: "vat_summary",
@@ -417,9 +475,11 @@ const listContacts =
   (store: DemoStore): DemoRoute["respond"] =>
   (req) => {
     const text = Str.toLowerCase(Str.trim(req.query.get("text") ?? ""));
+    const ico = Str.trim(req.query.get("ico") ?? "");
     const role = req.query.get("role");
     const items = Arr.filter(store.contacts, (c) => {
       if (role !== null && !Arr.some(c.roles, (value) => value === role)) return false;
+      if (ico !== "" && c.ico !== ico) return false;
       if (text === "") return true;
       return (
         Str.includes(text)(Str.toLowerCase(c.name)) ||
@@ -791,8 +851,14 @@ const expenseRoutes = (store: DemoStore): ReadonlyArray<DemoRoute> => [
     path: "/api/v1/workspaces/:workspaceId/expenses",
     respond: (req) => {
       const incomplete = req.query.get("incomplete") === "true";
+      const supplierContactId = req.query.get("supplierContactId");
       const items = Arr.map(
-        Arr.filter(store.expenses, (e) => (!incomplete ? true : e.status === "incomplete")),
+        Arr.filter(
+          store.expenses,
+          (e) =>
+            (!incomplete || e.status === "incomplete") &&
+            (supplierContactId === null || e.supplier?.contactId === supplierContactId),
+        ),
         toExpenseSummary,
       );
       return { items, nextCursor: null };
@@ -905,6 +971,7 @@ const reportRoutes = (store: DemoStore): ReadonlyArray<DemoRoute> => [
         req.query.get("from") ?? "2026-01-01",
         req.query.get("to") ?? "2026-12-31",
         req.query.get("groupBy") ?? undefined,
+        req.query.get("contactId") ?? undefined,
       ),
   },
   {

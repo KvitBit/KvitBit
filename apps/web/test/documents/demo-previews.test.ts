@@ -1,11 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { DocumentView } from "@kvitbit/domain";
+import { DocumentInput, DocumentView } from "@kvitbit/domain";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-import { routes } from "../../src/demo/documents";
+import { createDocumentRoutes, routes } from "../../src/demo/documents";
 import { isStatus, match } from "../../src/demo/router";
 import { DEMO_WORKSPACE } from "../../src/demo/shell";
+import { createDemoStore } from "../../src/demo/store";
 
 const DOC = "0193a000-0000-7000-8000-000000000259";
 const base = `/api/v1/workspaces/${DEMO_WORKSPACE.id}/documents`;
@@ -60,5 +61,53 @@ describe("document preview demo routes", () => {
       const res = callDemo(`${base}/${missing}/${suffix}`, {});
       expect(isStatus(res) && res.status).toBe(404);
     }
+  });
+
+  test("previews a template seed without saving a draft and rejects archived or missing templates", () => {
+    const store = createDemoStore();
+    const freshRoutes = createDocumentRoutes(store);
+    const tplId = store.templates[0]?.id;
+    if (tplId === undefined) throw new Error("Expected seeded demo template");
+    const tplPath = `/api/v1/workspaces/${DEMO_WORKSPACE.id}/templates/${tplId}/preview-use`;
+    const found = match(freshRoutes, "POST", tplPath);
+    if (found === undefined) throw new Error(`No route for ${tplPath}`);
+
+    const decoded = Effect.runSync(
+      Schema.decodeUnknownEffect(Schema.toCodecJson(DocumentInput))(
+        found.route.respond({
+          method: "POST",
+          path: tplPath,
+          params: found.params,
+          query: new URLSearchParams(),
+          body: { patch: { note: "Patched seed note" } },
+        }),
+      ),
+    );
+    expect(decoded.kind).toBe("invoice");
+    expect(decoded.note).toBe("Patched seed note");
+    expect(decoded.lines).toHaveLength(1);
+
+    // Missing template returns 404
+    const missingPath = `/api/v1/workspaces/${DEMO_WORKSPACE.id}/templates/0193a000-0000-7000-8000-000000009999/preview-use`;
+    const missingMatch = match(freshRoutes, "POST", missingPath);
+    const missingRes = missingMatch?.route.respond({
+      method: "POST",
+      path: missingPath,
+      params: missingMatch.params,
+      query: new URLSearchParams(),
+      body: {},
+    });
+    expect(isStatus(missingRes) && missingRes.status).toBe(404);
+
+    // Archived template returns 409
+    if (store.templates[0] !== undefined) store.templates[0].archived = true;
+    const archivedRes = found.route.respond({
+      method: "POST",
+      path: tplPath,
+      params: found.params,
+      query: new URLSearchParams(),
+      body: {},
+    });
+    expect(isStatus(archivedRes) && archivedRes.status).toBe(409);
   });
 });

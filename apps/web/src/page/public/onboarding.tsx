@@ -11,28 +11,25 @@ import { UiSchema } from "@effect/ui";
 import {
   BankAccountInput,
   CurrencyCode,
-  DocumentKind,
   Locale as DomainLocale,
   ISO_CURRENCY_OPTIONS,
   IsoDate,
   IssuingEntityPatch,
   isIsoCurrencyCode,
-  type NumberingSeriesView,
+  ProvisionWorkspaceInput,
   RegistryResult,
   TaxRegime,
-  WorkspaceId,
   WorkspaceSlug,
   WorkspaceView,
 } from "@kvitbit/domain";
 import { Numbering } from "@kvitbit/domain/engines";
 import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
 import { Api, Format, I18n } from "@kvitbit/ui-port";
-import { type KeyValueShape, LocalStore, type LocalStoreShape } from "@kvitbit/ui-port/local";
+import { type KeyValueShape, LocalStore } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
-import * as EffectRecord from "effect/Record";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
@@ -76,27 +73,6 @@ export type Route = typeof Route.Type;
 
 const AresRemote = Remote.remoteSchema(RegistryResult);
 
-const SetupProgress = Schema.Struct({
-  issuingEntity: Schema.Boolean,
-  bankAccount: Schema.Boolean,
-  series: Schema.Boolean,
-});
-type SetupProgress = typeof SetupProgress.Type;
-
-const emptySetupProgress: SetupProgress = {
-  issuingEntity: false,
-  bankAccount: false,
-  series: false,
-};
-
-const SeriesRequestKeys = Schema.Struct({
-  invoice: Schema.String,
-  proforma: Schema.String,
-  payment_tax_document: Schema.String,
-  credit_note: Schema.String,
-});
-type SeriesRequestKeys = typeof SeriesRequestKeys.Type;
-
 export const Model = Schema.Struct({
   route: Route,
   step: Schema.Int,
@@ -132,16 +108,13 @@ export const Model = Schema.Struct({
   creditNoteStart: Schema.String,
   defaultCurrency: CurrencyCode,
   defaultLanguage: DomainLocale,
-  // Step 5: Submit & resumable setup progress
+  // Step 5: Submit & idempotent atomic provisioning
   stepError: Schema.NullOr(Schema.String),
   submitSeq: Remote.Seq,
   submitting: Schema.Boolean,
   submitFailure: Schema.NullOr(Failure),
-  createRequestKey: Schema.NullOr(Schema.String),
-  bankRequestKey: Schema.NullOr(Schema.String),
-  seriesRequestKeys: Schema.optionalKey(SeriesRequestKeys),
-  createdWorkspace: Schema.NullOr(WorkspaceView),
-  setupDone: SetupProgress,
+  provisionRequestKey: Schema.NullOr(Schema.String),
+  provisioned: Schema.Boolean,
   draftReady: Schema.Boolean,
   interruptedWrite: Schema.Boolean,
   importAfterSetup: Schema.optionalKey(Schema.Boolean),
@@ -195,16 +168,12 @@ export const Message = UiSchema.TaggedEnum({
   FailedAres: { seq: Remote.Seq, failure: Failure },
   ClickedCreateWorkspace: {},
   ClickedCreateAndImport: {},
-  GotRequestKeys: {
+  GotProvisionRequestKey: {
     seq: Remote.Seq,
-    createKey: Schema.NullOr(Schema.String),
-    bankKey: Schema.String,
-    seriesKeys: SeriesRequestKeys,
+    requestKey: Schema.String,
   },
-  CompletedCreate: { seq: Remote.Seq, workspace: WorkspaceView },
-  FailedCreate: { seq: Remote.Seq, failure: Failure },
-  CompletedSetup: { seq: Remote.Seq, slug: WorkspaceSlug },
-  FailedSetup: { seq: Remote.Seq, setupDone: SetupProgress, failure: Failure },
+  CompletedProvision: { seq: Remote.Seq, workspace: WorkspaceView },
+  FailedProvision: { seq: Remote.Seq, failure: Failure },
 });
 export type Message = typeof Message.Type;
 
@@ -230,7 +199,7 @@ const readDraft = (key: string) =>
 const storeDraft = Effect.fn("storeOnboardingDraft")(
   function* (keyValue: KeyValueShape, key: string | null, model: Model) {
     if (key === null) return;
-    if (model.setupDone.series) {
+    if (model.provisioned) {
       yield* keyValue.remove("session", key);
       return;
     }
@@ -265,7 +234,6 @@ const local = copy({
     patternTooLong: "Nejvýše 20 znaků",
     defaultsIntro: "Použije se automaticky pro nové doklady.",
     seriesInvalid: "Zadejte vzor a kladné celé počáteční číslo pro každou řadu.",
-    resume: "Dokončit nastavení",
     defaultCurrency: "Výchozí měna",
     defaultLanguage: "Výchozí jazyk dokladů",
     previewHeading: "Živý náhled faktury",
@@ -298,7 +266,6 @@ const local = copy({
     patternTooLong: "At most 20 characters",
     defaultsIntro: "Applied automatically to new documents.",
     seriesInvalid: "Enter a pattern and a positive whole starting number for each series.",
-    resume: "Finish workspace setup",
     defaultCurrency: "Default currency",
     defaultLanguage: "Default document language",
     previewHeading: "Live miniature invoice preview",
@@ -331,7 +298,6 @@ const local = copy({
     patternTooLong: "Maksymalnie 20 znaków",
     defaultsIntro: "Stosowane automatycznie do nowych dokumentów.",
     seriesInvalid: "Dla każdej serii podaj wzór i dodatni całkowity numer początkowy.",
-    resume: "Dokończ konfigurację przestrzeni",
     defaultCurrency: "Domyślna waluta",
     defaultLanguage: "Domyślny język dokumentów",
     previewHeading: "Podgląd faktury na żywo",
@@ -364,7 +330,6 @@ const local = copy({
     patternTooLong: "Najviac 20 znakov",
     defaultsIntro: "Použije sa automaticky pre nové doklady.",
     seriesInvalid: "Pre každý rad zadajte vzor a kladné celé počiatočné číslo.",
-    resume: "Dokončiť nastavenie",
     defaultCurrency: "Predvolená mena",
     defaultLanguage: "Predvolený jazyk dokladov",
     previewHeading: "Živý náhľad faktúry",
@@ -397,7 +362,6 @@ const local = copy({
     patternTooLong: "Не більше 20 символів",
     defaultsIntro: "Застосовується автоматично до нових документів.",
     seriesInvalid: "Для кожної серії введіть шаблон і додатний цілий початковий номер.",
-    resume: "Завершити налаштування робочого простору",
     defaultCurrency: "Типова валюта",
     defaultLanguage: "Типова мова документів",
     previewHeading: "Живий попередній перегляд рахунку",
@@ -430,7 +394,6 @@ const local = copy({
     patternTooLong: "Tối đa 20 ký tự",
     defaultsIntro: "Tự động áp dụng cho chứng từ mới.",
     seriesInvalid: "Nhập mẫu số và số bắt đầu là số nguyên dương cho từng dãy đánh số.",
-    resume: "Hoàn tất thiết lập không gian làm việc",
     defaultCurrency: "Tiền tệ mặc định",
     defaultLanguage: "Ngôn ngữ chứng từ mặc định",
     previewHeading: "Xem trước hóa đơn trực tiếp",
@@ -446,16 +409,12 @@ const local = copy({
   },
 });
 
-const CreateWorkspaceArgs = Schema.Struct({
+const ProvisionWorkspaceArgs = Schema.Struct({
   draftKey: Schema.NullOr(Schema.String),
   draft: Model,
   seq: Remote.Seq,
   idempotencyKey: Schema.String,
-  name: Schema.String,
-  slug: Schema.optional(WorkspaceSlug),
-  taxRegime: TaxRegime,
-  currency: CurrencyCode,
-  language: DomainLocale,
+  payload: ProvisionWorkspaceInput,
 });
 
 const LookupAresCmd = defineApiCommand({
@@ -470,33 +429,30 @@ const LookupAresCmd = defineApiCommand({
     ),
 });
 
-const CreateWorkspaceCmd = defineApiCommand({
+const ProvisionWorkspaceCmd = defineApiCommand({
   message: Message,
-  name: "OnboardingCreateWorkspace",
-  args: CreateWorkspaceArgs.fields,
-  execute: Effect.fn("create workspace")(function* ({
+  name: "OnboardingProvisionWorkspace",
+  args: ProvisionWorkspaceArgs.fields,
+  execute: Effect.fn("provision workspace")(function* ({
     draftKey: currentDraftKey,
     draft,
     seq,
     idempotencyKey,
-    name,
-    slug,
-    taxRegime,
-    currency,
-    language,
-  }: typeof CreateWorkspaceArgs.Type) {
-    const details = { name, taxRegime, defaults: { currency, language } };
-    const payload = slug === undefined ? details : { ...details, slug };
+    payload,
+  }: typeof ProvisionWorkspaceArgs.Type) {
     const store = yield* LocalStore;
     yield* storeDraft(store.keyValue, currentDraftKey, draft);
     return yield* callApi(
-      (client) =>
-        client.myWorkspaces.create({
-          headers: { "idempotency-key": idempotencyKey },
+      Effect.fn("call provision workspace")(function* (client: Client) {
+        const workspace = yield* client.myWorkspaces.provision({
+          headers: Api.idempotencyHeaders(idempotencyKey),
           payload,
-        }),
-      (workspace) => Message.CompletedCreate({ seq, workspace }),
-      (failure) => Message.FailedCreate({ seq, failure }),
+        });
+        yield* storeDraft(store.keyValue, currentDraftKey, { ...draft, provisioned: true });
+        return workspace;
+      }),
+      (workspace) => Message.CompletedProvision({ seq, workspace }),
+      (failure) => Message.FailedProvision({ seq, failure }),
     );
   }),
 });
@@ -534,231 +490,54 @@ const eligibleSeries = (taxRegime: TaxRegime) =>
     ({ kind }) => kind !== "payment_tax_document" || taxRegime === "vat_payer",
   );
 
-const nullableText = Schema.NullOr(Schema.String);
-const readIssuingEntity = Schema.decodeUnknownOption(
-  Schema.Struct({
-    name: Schema.String,
-    ico: nullableText,
-    dic: nullableText,
-    legalForm: nullableText,
-    registerEntry: nullableText,
-    address: Schema.Struct({
-      street: Schema.String,
-      city: Schema.String,
-      postalCode: Schema.String,
-      country: Schema.String,
-    }),
-  }),
-);
-
-const ApplySetupArgs = Schema.Struct({
-  draftKey: Schema.NullOr(Schema.String),
-  draft: Model,
-  seq: Remote.Seq,
-  workspace: WorkspaceView,
-  setupDone: SetupProgress,
-  bankRequestKey: Schema.String,
-  legalName: Schema.String,
-  ico: Schema.String,
-  dic: Schema.String,
-  street: Schema.String,
-  city: Schema.String,
-  postalCode: Schema.String,
-  country: Schema.String,
-  legalForm: Schema.String,
-  registerEntry: Schema.String,
-  iban: Schema.String,
-  bic: Schema.String,
-  bankCurrency: CurrencyCode,
-  series: Schema.Array(
-    Schema.Struct({
-      kind: DocumentKind,
-      requestKey: Schema.String,
-      name: Schema.String,
-      pattern: Schema.String,
-      nextNumber: Schema.Int,
-    }),
-  ),
-});
-
-type ApplySetupArgs = typeof ApplySetupArgs.Type;
-
-const saveOnboardingIssuer = Effect.fnUntraced(function* (
-  client: Client,
-  workspaceId: WorkspaceId,
-  lookup: LocalStoreShape["lookup"],
-  args: ApplySetupArgs,
-) {
-  const current = yield* lookup({ kind: "workspace", workspaceId, policy: "serverOnly" });
-  const address = {
-    street: Str.trim(args.street),
-    city: Str.trim(args.city),
-    postalCode: Str.trim(args.postalCode),
-    country: Str.toUpperCase(Str.trim(args.country)) || "CZ",
-  };
-  const issuer = {
-    name: Str.trim(args.legalName),
-    ico: Str.trim(args.ico) || null,
-    dic: Str.trim(args.dic) || null,
-    legalForm: Str.trim(args.legalForm) || null,
-    registerEntry: Str.trim(args.registerEntry) || null,
-  };
-  const stored = Option.getOrUndefined(readIssuingEntity(current["issuingEntity"]));
-  const matches =
-    stored !== undefined &&
-    Arr.every(EffectRecord.toEntries(issuer), ([key, value]) => stored[key] === value) &&
-    Arr.every(EffectRecord.toEntries(address), ([key, value]) => stored.address[key] === value);
-  if (!matches) {
-    yield* client.workspace.updateIssuingEntity({
-      params: { workspaceId },
-      headers: Api.ifMatchHeaders(current.revision),
-      payload: IssuingEntityPatch.make({ ...issuer, address }),
-    });
-  }
-});
-
-const saveOnboardingBankAccount = Effect.fnUntraced(function* (
-  client: Client,
-  workspaceId: WorkspaceId,
-  args: ApplySetupArgs,
-) {
-  const rawIban = Str.toUpperCase(Str.replace(/\s+/g, "")(args.iban));
-  if (rawIban !== "") {
-    yield* client.workspace.createBankAccount({
-      params: { workspaceId },
-      headers: Api.idempotencyHeaders(args.bankRequestKey),
-      payload: BankAccountInput.make({
-        iban: rawIban,
-        bic: Str.toUpperCase(Str.trim(args.bic)) || null,
-        currency: args.bankCurrency,
-        isDefault: true,
-      }),
-    });
-  }
-});
-
-const saveOnboardingSeries = Effect.fnUntraced(function* (
-  client: Client,
-  workspaceId: WorkspaceId,
-  existing: readonly NumberingSeriesView[],
-  entry: ApplySetupArgs["series"][number],
-) {
-  const match =
-    Arr.findFirst(existing, (s) => s.kind === entry.kind && s.isDefault).pipe(
-      Option.getOrUndefined,
-    ) ?? Arr.findFirst(existing, (s) => s.kind === entry.kind).pipe(Option.getOrUndefined);
-  if (match !== undefined) {
-    const changedPattern = match.pattern !== entry.pattern;
-    const setCounter = entry.nextNumber > (changedPattern ? 1 : match.nextCounter);
-    if (!match.isDefault || changedPattern || setCounter) {
-      const series = {
-        kind: entry.kind,
-        name: match.name,
-        pattern: entry.pattern,
-        isDefault: true,
-      };
-      yield* client.workspace.updateSeries({
-        params: { workspaceId, seriesId: match.id },
-        payload: setCounter ? { ...series, nextNumber: entry.nextNumber } : series,
-      });
-    }
-  } else {
-    yield* client.workspace.createSeries({
-      params: { workspaceId },
-      headers: Api.idempotencyHeaders(entry.requestKey),
-      payload: {
-        kind: entry.kind,
-        name: entry.name,
-        pattern: entry.pattern,
-        nextNumber: entry.nextNumber,
-        isDefault: true,
-      },
-    });
-  }
-});
-
-const saveOnboardingNumbering = Effect.fnUntraced(function* (
-  client: Client,
-  workspaceId: WorkspaceId,
-  lookup: LocalStoreShape["lookup"],
-  entries: ApplySetupArgs["series"],
-) {
-  const existing = yield* lookup({ kind: "series", workspaceId, policy: "serverOnly" });
-  for (const entry of entries) {
-    yield* saveOnboardingSeries(client, workspaceId, existing, entry);
-  }
-});
-
-const ApplyOnboardingSetupCmd = defineApiCommand({
-  message: Message,
-  name: "OnboardingApplySetup",
-  args: ApplySetupArgs.fields,
-  execute: Effect.fn("apply onboarding setup")(function* (args) {
-    const progress = { ...args.setupDone };
-    const { keyValue, lookup } = yield* LocalStore;
-    return yield* callApi(
-      Effect.fn("apply workspace setup")(function* (client: Client) {
-        yield* storeDraft(keyValue, args.draftKey, args.draft);
-        const workspaceId = yield* Schema.decodeUnknownEffect(WorkspaceId)(args.workspace["id"]);
-        if (!progress.issuingEntity) {
-          yield* saveOnboardingIssuer(client, workspaceId, lookup, args);
-          progress.issuingEntity = true;
-        }
-
-        if (!progress.bankAccount) {
-          yield* saveOnboardingBankAccount(client, workspaceId, args);
-          progress.bankAccount = true;
-        }
-
-        if (!progress.series) {
-          yield* saveOnboardingNumbering(client, workspaceId, lookup, args.series);
-          progress.series = true;
-        }
-
-        yield* storeDraft(keyValue, args.draftKey, { ...args.draft, setupDone: progress });
-        return args.workspace.slug;
-      }),
-      (slug) => Message.CompletedSetup({ seq: args.seq, slug }),
-      (failure) => Message.FailedSetup({ seq: args.seq, setupDone: { ...progress }, failure }),
-    );
-  }),
-});
-
-const buildSetupCmd = (
-  model: Model,
-  seq: Remote.Seq,
-  workspace: WorkspaceView,
-  bankKey: string,
-  seriesKeys: SeriesRequestKeys,
-  key: string | null,
-) =>
-  ApplyOnboardingSetupCmd({
-    draftKey: key,
-    draft: model,
-    seq,
-    workspace,
-    setupDone: model.setupDone,
-    bankRequestKey: bankKey,
-    legalName: model.legalName,
-    ico: model.ico,
-    dic: model.dic,
-    street: model.street,
-    city: model.city,
-    postalCode: model.postalCode,
-    country: model.country,
-    legalForm: model.legalForm,
-    registerEntry: model.registerEntry,
-    iban: model.iban,
-    bic: model.bic,
-    bankCurrency: model.bankCurrency,
-    series: Arr.map(eligibleSeries(model.taxRegime), (series) => ({
-      kind: series.kind,
-      requestKey: seriesKeys[series.kind],
-      name: series.name,
-      pattern: Str.trim(model[series.pattern]),
-      nextNumber: Number(model[series.start]),
-    })),
+const buildIssuingEntityPatch = (model: Model): IssuingEntityPatch =>
+  IssuingEntityPatch.make({
+    name: Str.trim(model.legalName),
+    ico: Str.trim(model.ico) || null,
+    dic: Str.trim(model.dic) || null,
+    legalForm: Str.trim(model.legalForm) || null,
+    registerEntry: Str.trim(model.registerEntry) || null,
+    address: {
+      street: Str.trim(model.street),
+      city: Str.trim(model.city),
+      postalCode: Str.trim(model.postalCode),
+      country: Str.toUpperCase(Str.trim(model.country)) || "CZ",
+    },
   });
+
+const buildBankAccountInput = (model: Model): BankAccountInput | undefined => {
+  const rawIban = Str.toUpperCase(Str.replace(/\s+/g, "")(model.iban));
+  if (rawIban === "") return undefined;
+  return BankAccountInput.make({
+    iban: rawIban,
+    bic: Str.toUpperCase(Str.trim(model.bic)) || null,
+    currency: model.bankCurrency,
+    isDefault: true,
+  });
+};
+
+const buildProvisionPayload = (model: Model): ProvisionWorkspaceInput => {
+  const slug = model.slugEdited ? Str.trim(model.slug) : "";
+  const workspaceDetails = {
+    name: Str.trim(model.workspaceName) || Str.trim(model.legalName),
+    taxRegime: model.taxRegime,
+    defaults: { currency: model.defaultCurrency, language: model.defaultLanguage },
+  };
+  const workspace =
+    slug === "" ? workspaceDetails : { ...workspaceDetails, slug: WorkspaceSlug.make(slug) };
+  const issuingEntity = buildIssuingEntityPatch(model);
+  const bankAccount = buildBankAccountInput(model);
+  const series = Arr.map(eligibleSeries(model.taxRegime), (entry) => ({
+    kind: entry.kind,
+    name: entry.name,
+    pattern: Str.trim(model[entry.pattern]),
+    nextNumber: Number(model[entry.start]),
+    isDefault: true,
+  }));
+  return bankAccount === undefined
+    ? { workspace, issuingEntity, series }
+    : { workspace, issuingEntity, bankAccount, series };
+};
 
 const clampStep = (n: number | undefined): number => {
   if (n === undefined || Number.isNaN(n)) return 1;
@@ -829,10 +608,8 @@ const initImpl = (route: Route, ctx: PageContext): PageReturn<Model, Message> =>
     submitSeq: 0,
     submitting: false,
     submitFailure: null,
-    createRequestKey: null,
-    bankRequestKey: null,
-    createdWorkspace: null,
-    setupDone: emptySetupProgress,
+    provisionRequestKey: null,
+    provisioned: false,
     draftReady: draftKey(ctx) === null,
     interruptedWrite: false,
   },
@@ -881,15 +658,8 @@ const editingLocked = (model: Model) =>
   !model.draftReady ||
   model.submitting ||
   model.interruptedWrite ||
-  (model.createdWorkspace === null && model.createRequestKey !== null);
-
-const bankLocked = (model: Model) =>
-  model.setupDone.bankAccount || (model.setupDone.issuingEntity && model.bankRequestKey !== null);
-
-const bankFields = new Set(["czechAccount", "iban", "bic"]);
-const seriesFields = new Set<string>(
-  Arr.flatMap(setupSeries, ({ pattern, start }) => [pattern, start]),
-);
+  model.provisionRequestKey !== null ||
+  model.provisioned;
 
 const updateWizard = (
   model: Model,
@@ -909,60 +679,45 @@ const updateWizard = (
     ChangedField: (event) => changeWizardField(model, event),
     PastedAddress: (event) => pasteWizardAddress(model, event),
     SelectedTaxRegime: ({ regime }) => ({
-      model:
-        editingLocked(model) || model.createdWorkspace !== null
-          ? model
-          : { ...model, taxRegime: regime, stepError: null },
+      model: editingLocked(model) ? model : { ...model, taxRegime: regime, stepError: null },
     }),
     SelectedBankCurrency: ({ currency }) => ({
-      model:
-        editingLocked(model) || bankLocked(model) ? model : { ...model, bankCurrency: currency },
+      model: editingLocked(model) ? model : { ...model, bankCurrency: currency },
     }),
     SelectedDefaultCurrency: ({ currency }) => ({
-      model:
-        editingLocked(model) || model.createdWorkspace !== null
-          ? model
-          : { ...model, defaultCurrency: currency },
+      model: editingLocked(model) ? model : { ...model, defaultCurrency: currency },
     }),
     SelectedDefaultLanguage: ({ language }) => ({
-      model:
-        editingLocked(model) || model.createdWorkspace !== null
-          ? model
-          : { ...model, defaultLanguage: language },
+      model: editingLocked(model) ? model : { ...model, defaultLanguage: language },
     }),
     ClickedLookupAres: () => lookupWizardAres(model, ctx),
     GotAres: (event) => applyAresResult(model, event),
     FailedAres: ({ seq, failure }) => ({
       model: { ...model, ares: Remote.fail(model.ares, seq, failure) },
     }),
-    ClickedCreateWorkspace: () =>
-      submitWizard(model, ctx, model.createdWorkspace !== null && model.importAfterSetup === true),
+    ClickedCreateWorkspace: () => submitWizard(model, ctx, false),
     ClickedCreateAndImport: () => submitWizard(model, ctx, true),
-    GotRequestKeys: (event) => applyWizardRequestKeys(model, ctx, event),
-    CompletedCreate: (event) => completeWorkspaceCreation(model, ctx, event),
-    FailedCreate: (event) => failWorkspaceCreation(model, event),
-    CompletedSetup: (event) => completeWorkspaceSetup(model, event),
-    FailedSetup: (event) => failWorkspaceSetup(model, event),
+    GotProvisionRequestKey: (event) => applyProvisionRequestKey(model, ctx, event),
+    CompletedProvision: (event) => completeWorkspaceProvision(model, event),
+    FailedProvision: (event) => failWorkspaceProvision(model, event),
   } satisfies MessageHandlers<Message, PageReturn<Model, Message>>);
 
 const changeWizardField = (
   model: Model,
   { field, value }: Extract<Message, { readonly _tag: "ChangedField" }>,
 ): PageReturn<Model, Message> => {
-  if (editingLocked(model) || workspaceFieldLocked(model, field)) return { model };
+  if (editingLocked(model)) return { model };
   const next: Model = { ...model, [field]: value, stepError: null, submitFailure: null };
   if (field === "legalName") {
     const wsName =
-      model.createdWorkspace === null &&
-      (model.workspaceName === "" || model.workspaceName === model.legalName)
+      model.workspaceName === "" || model.workspaceName === model.legalName
         ? value
         : model.workspaceName;
     return {
       model: {
         ...next,
         workspaceName: wsName,
-        slug:
-          model.slugEdited || model.createdWorkspace !== null ? model.slug : slugifyName(wsName),
+        slug: model.slugEdited ? model.slug : slugifyName(wsName),
       },
     };
   }
@@ -986,29 +741,18 @@ const changeWizardField = (
   return { model: next };
 };
 
-const workspaceFieldLocked = (
-  model: Model,
-  field: Extract<Message, { readonly _tag: "ChangedField" }>["field"],
-): boolean =>
-  model.createdWorkspace !== null &&
-  (bankFields.has(field)
-    ? bankLocked(model)
-    : !seriesFields.has(field) &&
-      (model.setupDone.issuingEntity || field === "workspaceName" || field === "slug"));
-
 const pasteWizardAddress = (
   model: Model,
   { street, city, postalCode }: Extract<Message, { readonly _tag: "PastedAddress" }>,
 ): PageReturn<Model, Message> => {
   if (editingLocked(model)) return { model };
-  if (model.createdWorkspace !== null && model.setupDone.issuingEntity) return { model };
   return {
     model: { ...model, street, city, postalCode, stepError: null, submitFailure: null },
   };
 };
 
 const lookupWizardAres = (model: Model, ctx: PageContext): PageReturn<Model, Message> => {
-  if (editingLocked(model) || model.createdWorkspace !== null) return { model };
+  if (editingLocked(model)) return { model };
   const check = Format.validateIco(model.ico);
   if (!Result.isSuccess(check)) {
     return { model: { ...model, stepError: local(ctx.locale, "icoInvalid") } };
@@ -1027,13 +771,7 @@ const applyAresResult = (
   { seq, result }: Extract<Message, { readonly _tag: "GotAres" }>,
 ): PageReturn<Model, Message> => {
   const ares = Remote.succeed(model.ares, seq, result);
-  if (
-    ares === model.ares ||
-    ares._tag !== "Loaded" ||
-    editingLocked(model) ||
-    model.createdWorkspace !== null
-  )
-    return { model };
+  if (ares === model.ares || ares._tag !== "Loaded" || editingLocked(model)) return { model };
   const wsName = result.name;
   return {
     model: {
@@ -1059,7 +797,7 @@ const submitWizard = (
   ctx: PageContext,
   importAfterSetup: boolean,
 ): PageReturn<Model, Message> => {
-  if (!model.draftReady || model.submitting || model.setupDone.series) return { model };
+  if (!model.draftReady || model.submitting || model.provisioned) return { model };
   for (const step of [1, 3, 4]) {
     const stepError = validateStep({ ...model, step }, ctx);
     if (stepError !== null) return { model: { ...model, step, stepError } };
@@ -1076,122 +814,62 @@ const submitWizard = (
     },
     commands: [
       browserCommand(
-        "OnboardingRequestKeys",
+        "OnboardingProvisionRequestKey",
         Effect.gen(function* () {
-          const createKey =
-            model.createRequestKey ?? (model.createdWorkspace === null ? yield* Api.uuidV7 : null);
-          const bankKey = model.bankRequestKey ?? (yield* Api.uuidV7);
-          const seriesKeys =
-            model.seriesRequestKeys ??
-            (yield* Effect.all(
-              {
-                invoice: Api.uuidV7,
-                proforma: Api.uuidV7,
-                payment_tax_document: Api.uuidV7,
-                credit_note: Api.uuidV7,
-              },
-              { concurrency: 1 },
-            ));
-          return Message.GotRequestKeys({ seq, createKey, bankKey, seriesKeys });
+          const requestKey = model.provisionRequestKey ?? (yield* Api.uuidV7);
+          return Message.GotProvisionRequestKey({ seq, requestKey });
         }),
       ),
     ],
   };
 };
 
-const applyWizardRequestKeys = (
+const applyProvisionRequestKey = (
   model: Model,
   ctx: PageContext,
-  { seq, createKey, bankKey, seriesKeys }: Extract<Message, { readonly _tag: "GotRequestKeys" }>,
+  { seq, requestKey }: Extract<Message, { readonly _tag: "GotProvisionRequestKey" }>,
 ): PageReturn<Model, Message> => {
-  if (
-    seq !== model.submitSeq ||
-    !model.submitting ||
-    (model.createdWorkspace === null && createKey === null)
-  )
-    return { model };
-  const draft = {
-    ...model,
-    createRequestKey: createKey,
-    bankRequestKey: bankKey,
-    seriesRequestKeys: seriesKeys,
-  };
-  if (model.createdWorkspace !== null) {
-    return {
-      model: draft,
-      commands: [
-        buildSetupCmd(draft, seq, model.createdWorkspace, bankKey, seriesKeys, draftKey(ctx)),
-      ],
-    };
-  }
-  if (createKey === null) return { model };
-  const slug = model.slugEdited ? Str.trim(model.slug) : "";
+  if (seq !== model.submitSeq || !model.submitting || model.provisioned) return { model };
+  const draft: Model = { ...model, provisionRequestKey: requestKey };
   return {
     model: draft,
     commands: [
-      CreateWorkspaceCmd({
+      ProvisionWorkspaceCmd({
         draftKey: draftKey(ctx),
         draft,
         seq,
-        idempotencyKey: createKey,
-        name: Str.trim(model.workspaceName) || Str.trim(model.legalName),
-        slug: slug === "" ? undefined : WorkspaceSlug.make(slug),
-        taxRegime: model.taxRegime,
-        currency: model.defaultCurrency,
-        language: model.defaultLanguage,
+        idempotencyKey: requestKey,
+        payload: buildProvisionPayload(draft),
       }),
     ],
   };
 };
 
-const completeWorkspaceCreation = (
-  model: Model,
-  ctx: PageContext,
-  { seq, workspace }: Extract<Message, { readonly _tag: "CompletedCreate" }>,
-): PageReturn<Model, Message> => {
-  const { bankRequestKey, seriesRequestKeys } = model;
-  if (
-    seq !== model.submitSeq ||
-    !model.submitting ||
-    model.createdWorkspace !== null ||
-    bankRequestKey === null ||
-    seriesRequestKeys === undefined
-  )
-    return { model };
-  const nextModel: Model = { ...model, createdWorkspace: workspace };
-  return {
-    model: nextModel,
-    commands: [
-      buildSetupCmd(nextModel, seq, workspace, bankRequestKey, seriesRequestKeys, draftKey(ctx)),
-    ],
-  };
+const invalidStepForFailure = (failure: Failure, currentStep: number): number => {
+  if (failure.tag !== "Invalid") return currentStep;
+  const path = failure.issues[0]?.path ?? "";
+  if (Str.startsWith("bankAccount")(path)) return 3;
+  if (Str.startsWith("series")(path)) return 4;
+  if (Str.startsWith("issuingEntity")(path) || Str.startsWith("workspace")(path)) return 1;
+  return currentStep;
 };
 
-const failWorkspaceSetup = (
+const clearProvisionKey = (failure: Failure): boolean =>
+  failure.tag === "Invalid" || failure.tag === "Conflict";
+
+const failWorkspaceProvision = (
   model: Model,
-  { seq, setupDone, failure }: Extract<Message, { readonly _tag: "FailedSetup" }>,
+  { seq, failure }: Extract<Message, { readonly _tag: "FailedProvision" }>,
 ): PageReturn<Model, Message> => {
-  if (seq !== model.submitSeq || !model.submitting || model.createdWorkspace === null)
-    return { model };
+  if (seq !== model.submitSeq || !model.submitting || model.provisioned) return { model };
   return {
     model: {
       ...model,
-      step:
-        failure.tag === "Invalid"
-          ? !setupDone.issuingEntity
-            ? 1
-            : !setupDone.bankAccount
-              ? 3
-              : 4
-          : model.step,
+      step: invalidStepForFailure(failure, model.step),
       submitting: false,
       interruptedWrite: false,
-      setupDone,
       submitFailure: failure,
-      bankRequestKey:
-        setupDone.issuingEntity && !setupDone.bankAccount && failure.tag === "Invalid"
-          ? null
-          : model.bankRequestKey,
+      provisionRequestKey: clearProvisionKey(failure) ? null : model.provisionRequestKey,
     },
   };
 };
@@ -1232,40 +910,24 @@ const advanceWizard = (model: Model, ctx: PageContext): PageReturn<Model, Messag
   return { model: { ...model, step: clampStep(model.step + 1), stepError: null } };
 };
 
-const failWorkspaceCreation = (
+const completeWorkspaceProvision = (
   model: Model,
-  { seq, failure }: Extract<Message, { readonly _tag: "FailedCreate" }>,
+  { seq, workspace }: Extract<Message, { readonly _tag: "CompletedProvision" }>,
 ): PageReturn<Model, Message> => {
-  if (seq !== model.submitSeq || !model.submitting || model.createdWorkspace !== null)
-    return { model };
+  if (seq !== model.submitSeq || !model.submitting || model.provisioned) return { model };
   return {
     model: {
       ...model,
       submitting: false,
       interruptedWrite: false,
-      submitFailure: failure,
-      createRequestKey: failure.tag === "Invalid" ? null : model.createRequestKey,
-    },
-  };
-};
-
-const completeWorkspaceSetup = (
-  model: Model,
-  { seq, slug }: Extract<Message, { readonly _tag: "CompletedSetup" }>,
-): PageReturn<Model, Message> => {
-  if (seq !== model.submitSeq || !model.submitting || model.createdWorkspace === null)
-    return { model };
-  return {
-    model: {
-      ...model,
-      submitting: false,
-      interruptedWrite: false,
-      setupDone: { issuingEntity: true, bankAccount: true, series: true },
+      provisioned: true,
     },
     outMessage: Intent_.reloadSession({
       _tag: "Path",
       path:
-        model.importAfterSetup === true ? importHref(slug) : href({ _tag: "Dashboard", ws: slug }),
+        model.importAfterSetup === true
+          ? importHref(workspace.slug)
+          : href({ _tag: "Dashboard", ws: workspace.slug }),
       replace: true,
     }),
   };
@@ -1283,7 +945,9 @@ const updateImpl = (
     result.model === model ||
     result.model.submitting ||
     message._tag === "RestoredDraft" ||
-    (result.model.createRequestKey === null && model.createRequestKey === null)
+    (result.model.provisionRequestKey === null &&
+      model.provisionRequestKey === null &&
+      !result.model.provisioned)
   )
     return result;
   return {
@@ -1324,17 +988,12 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup =
     { num: 5, label: local(ctx.locale, "stepPreview") },
   ] as const;
 
-  const workspaceCreated = model.createdWorkspace !== null;
-  const disableStepFields =
-    editingLocked(model) ||
-    (model.step === 1 && model.setupDone.issuingEntity) ||
-    (model.step === 2 && workspaceCreated) ||
-    (model.step === 3 && bankLocked(model));
+  const disableStepFields = editingLocked(model);
 
   const stepContent = (() => {
     switch (model.step) {
       case 1:
-        return entityStep(model, ctx, send, t, workspaceCreated);
+        return entityStep(model, ctx, send, t);
 
       case 2:
         return taxStep(model, send, t);
@@ -1343,7 +1002,7 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup =
         return bankStep(model, ctx, send, t);
 
       case 4:
-        return numberingStep(model, ctx, send, t, workspaceCreated);
+        return numberingStep(model, ctx, send, t);
 
       default:
         return previewStep(model, ctx, t);
@@ -1384,7 +1043,7 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup =
       <fieldset class="m-0 min-w-0 border-0 p-0" disabled={disableStepFields}>
         {stepContent}
       </fieldset>
-      {wizardStepActions(model, ctx, send, t, workspaceCreated)}
+      {wizardStepActions(model, ctx, send, t)}
     </div>
   );
 };
@@ -1399,7 +1058,6 @@ const entityStep = (
   ctx: PageContext,
   send: Send<Message>,
   t: ReturnType<typeof translator>,
-  workspaceCreated: boolean,
 ) => {
   const pasteAddress = (field: Format.AddressField) => (text: string) => {
     const next = Format.applyAddressPaste(
@@ -1449,7 +1107,7 @@ const entityStep = (
               variant="secondary"
               icon={<Icon name="search" size={16} />}
               busy={aresBusy}
-              disabled={aresBusy || workspaceCreated}
+              disabled={aresBusy}
               testId="onboarding-ares-lookup"
             />
           }
@@ -1486,7 +1144,6 @@ const entityStep = (
           />
           <TextField
             id="onb-ws-name"
-            disabled={workspaceCreated}
             label={t.t("onboarding.wizard.entity.workspaceName")}
             nativeLabel={true}
             value={model.workspaceName}
@@ -1494,7 +1151,6 @@ const entityStep = (
           />
           <TextField
             id="onb-slug"
-            disabled={workspaceCreated}
             label={t.t("onboarding.wizard.entity.slug")}
             nativeLabel={true}
             value={model.slug}
@@ -1805,7 +1461,6 @@ const numberingStep = (
   ctx: PageContext,
   send: Send<Message>,
   t: ReturnType<typeof translator>,
-  workspaceCreated: boolean,
 ) => {
   const series = eligibleSeries(model.taxRegime);
   return (
@@ -1847,7 +1502,6 @@ const numberingStep = (
           <div class="grid grid-cols-1 gap-4 @[561px]:grid-cols-2" data-slot="onboarding-defaults">
             <SelectField
               id="onb-def-currency"
-              disabled={workspaceCreated}
               label={local(ctx.locale, "defaultCurrency")}
               value={model.defaultCurrency}
               options={ISO_CURRENCY_OPTIONS}
@@ -1862,7 +1516,6 @@ const numberingStep = (
             />
             <SelectField
               id="onb-def-lang"
-              disabled={workspaceCreated}
               label={local(ctx.locale, "defaultLanguage")}
               value={model.defaultLanguage}
               options={localeOptions}
@@ -1970,7 +1623,6 @@ const wizardStepActions = (
   ctx: PageContext,
   send: Send<Message>,
   t: ReturnType<typeof translator>,
-  workspaceCreated: boolean,
 ) => (
   <div class="flex flex-wrap items-center justify-between gap-3 pt-2">
     {model.step > 1 ? (
@@ -1991,7 +1643,7 @@ const wizardStepActions = (
           variant="ghost"
         />
       )}
-      {model.step === 5 && !workspaceCreated && (
+      {model.step === 5 && (
         <Button
           label={local(ctx.locale, "createAndImport")}
           onClick={send(Message.ClickedCreateAndImport())}
@@ -2008,11 +1660,7 @@ const wizardStepActions = (
       ) : (
         <Button
           label={
-            model.submitting
-              ? t.t("onboarding.wizard.creating")
-              : workspaceCreated
-                ? local(ctx.locale, "resume")
-                : t.t("onboarding.wizard.submit")
+            model.submitting ? t.t("onboarding.wizard.creating") : t.t("onboarding.wizard.submit")
           }
           onClick={send(Message.ClickedCreateWorkspace())}
           variant="primary"

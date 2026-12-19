@@ -88,16 +88,22 @@ describe("Invoice row actions", () => {
   test("payment requires confirmation, uses the current balance and reuses the key on retry", async () => {
     const selected = updateQuickAction(emptyQuickActionModel, select("payment"), ctx);
     const outstanding = { amount: "123.45", currency: "CZK" };
+    const receivablesQueries: Array<string | null> = [];
     const loaded = await runCommand({
       commands: selected.commands,
-      fetch: (request) =>
-        Str.endsWith("/receivables")(new URL(request.url).pathname)
-          ? Response.json({
-              report: "receivables",
-              buckets: [{ bucket: "not_due", documents: [{ id: DOC_ID, outstanding }] }],
-            })
-          : jsonDocument(invoice),
+      fetch: (request) => {
+        const url = new URL(request.url);
+        if (Str.endsWith("/receivables")(url.pathname)) {
+          receivablesQueries.push(url.searchParams.get("contactId"));
+          return Response.json({
+            report: "receivables",
+            buckets: [{ bucket: "not_due", documents: [{ id: DOC_ID, outstanding }] }],
+          });
+        }
+        return jsonDocument(invoice);
+      },
     });
+    expect(receivablesQueries).toEqual(["0193a000-0000-7000-8000-000000000201"]);
     const ready = updateQuickAction(selected.model, loaded, ctx);
     expect(ready.commands).toBeUndefined();
     expect(ready.model.action?.kind).toBe("payment");

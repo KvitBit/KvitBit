@@ -23,6 +23,7 @@ import {
   NumberingSeriesView,
   PriceListItemId,
   type TaxRegime,
+  TemplateId,
   type VatTreatment,
   type WorkspaceId,
 } from "@kvitbit/domain";
@@ -969,6 +970,10 @@ export const Model = Schema.Struct({
   revisionChanges: Schema.Array(Schema.String),
   submitting: Schema.Boolean,
   submitError: Schema.NullOr(Schema.String),
+  templateSeed: Schema.Struct({
+    seq: Remote.Seq,
+    fallbackId: Schema.NullOr(Schema.String),
+  }),
 });
 export type Model = typeof Model.Type;
 
@@ -987,6 +992,13 @@ export const Message = UiSchema.TaggedEnum({
   LoadedFx: { seq: Remote.Seq, data: FxRateView },
   FailedFx: { seq: Remote.Seq, failure: Failure },
   SelectedTemplate: { templateId: Schema.String },
+  LoadedTemplateSeed: { seq: Remote.Seq, input: DocumentInput, scheduleEdit: Schema.Boolean },
+  FailedTemplateSeed: {
+    seq: Remote.Seq,
+    templateId: Schema.String,
+    scheduleEdit: Schema.Boolean,
+    failure: Failure,
+  },
   SelectedContact: { contactId: Schema.String },
   ToggledAres: {},
   ChangedAresIco: { value: Schema.String },
@@ -1253,6 +1265,24 @@ const loadFxCommand = (
     (failure): Message => Message.FailedFx({ seq, failure }),
   );
 
+const loadTemplatePreviewCommand = (
+  workspaceId: WorkspaceId,
+  templateId: TemplateId,
+  seq: Remote.Seq,
+  scheduleEdit: boolean,
+): PageCommand<Message> =>
+  apiCommand(
+    Message,
+    "PreviewUseTemplate",
+    (client) =>
+      client.templates.previewUse({
+        params: { workspaceId, templateId },
+        payload: {},
+      }),
+    (input): Message => Message.LoadedTemplateSeed({ seq, input, scheduleEdit }),
+    (failure): Message => Message.FailedTemplateSeed({ seq, templateId, scheduleEdit, failure }),
+  );
+
 const applyTemplateToModel = (model: Model, tpl: TemplateViewData): Model => {
   const lines: Array<EditorLine> = Arr.map(tpl.input.lines, (line, i) => ({
     key: `tpl-${i + 1}`,
@@ -1366,8 +1396,8 @@ const hydrateFromInput = (model: Model, input: DocumentInput): Model => {
     manualFx: input.fx !== undefined,
     fxRateInput: input.fx !== undefined ? decimalToInput(input.fx.manual.rate) : "",
     fxQuantityInput: input.fx !== undefined ? String(input.fx.manual.quantity) : "1",
-    lines,
-    nextLineKey: lines.length + 1,
+    lines: lines.length > 0 ? lines : model.lines,
+    nextLineKey: lines.length > 0 ? lines.length + 1 : model.nextLineKey,
   };
 };
 
@@ -1398,6 +1428,16 @@ const initWorkspace = (
     };
   }
   const lookups = Remote.load(Remote.idle);
+  if (route._tag === "DocumentNew" && route.from?._tag === "Template") {
+    const seq = base.templateSeed.seq + 1;
+    return {
+      model: { ...base, lookups, templateSeed: { seq, fallbackId: null } },
+      commands: [
+        loadLookupsCommand(workspace.id, Remote.seqOf(lookups)),
+        loadTemplatePreviewCommand(workspace.id, route.from.id, seq, false),
+      ],
+    };
+  }
   return {
     model: { ...base, lookups },
     commands: [loadLookupsCommand(workspace.id, Remote.seqOf(lookups))],
@@ -1461,6 +1501,7 @@ const initImpl = (route: Route, ctx: PageContext): PageReturn<Model, Message> =>
     revisionChanges: [],
     submitting: false,
     submitError: null,
+    templateSeed: { seq: 0, fallbackId: null },
   };
   return ctx.workspace === null ? { model: base } : initWorkspace(base, route, ctx.workspace);
 };
@@ -1674,7 +1715,7 @@ const draftCandidate = (model: Model, candidate: Schema.Json) => {
   const patch = Option.getOrUndefined(
     Schema.decodeOption(Schema.toCodecJson(DraftPatch))(candidate),
   );
-  if (patch?.contact === undefined || patch.lines === undefined) return undefined;
+  if (patch?.contact === undefined || patch.lines === undefined) return;
   const { fx, emailTexts, ...fields } = patch;
   const input: DocumentInput = {
     ...fields,
@@ -1720,9 +1761,9 @@ const reviewedDraftPayload = (model: Model, candidate: Schema.Json, ctx: PageCon
     model.reviewBaseline === undefined ||
     fields === undefined
   )
-    return undefined;
+    return;
   const live = buildDocumentInput(model, ctx.locale);
-  if (!live.ok) return undefined;
+  if (!live.ok) return;
   const delta = encodeDraft(buildDraftPatch(live.input, model.reviewBaseline));
   return delta !== undefined ? { ...fields, ...delta } : undefined;
 };
@@ -2142,7 +2183,7 @@ const updateImpl = (
     FailedLookups: ({ seq, failure }) => ({
       model: { ...model, lookups: Remote.fail(model.lookups, seq, failure) },
     }),
-    LoadedSyncedLookups: (reply) => onLoadedSyncedLookups(model, route, ws, reply),
+    LoadedSyncedLookups: (reply) => onLoadedSyncedLookups(model, ws, reply),
     FailedSyncedLookups: ({ seq, failure }) => ({
       model: { ...model, syncedLookups: Remote.fail(model.syncedLookups, seq, failure) },
     }),
@@ -2153,6 +2194,8 @@ const updateImpl = (
       model: { ...model, fxLookup: Remote.fail(model.fxLookup, seq, failure) },
     }),
     SelectedTemplate: (reply) => onSelectedTemplate(model, ws, reply),
+    LoadedTemplateSeed: (reply) => onLoadedTemplateSeed(model, ws, reply),
+    FailedTemplateSeed: (reply) => onFailedTemplateSeed(model, ws, ctx, reply),
     SelectedContact: (reply) => onSelectedContact(model, ws, reply),
     ToggledAres: () => ({
       model: { ...model, aresOpen: !model.aresOpen, aresError: null },
@@ -2490,24 +2533,20 @@ const onLoadedPendingDraft = (
 
 const onLoadedSyncedLookups = (
   model: Model,
-  route: Route,
   ws: PageContext["workspace"],
   { seq, data }: Extract<Message, { readonly _tag: "LoadedSyncedLookups" }>,
 ) => {
   const firstLoad = Remote.dataOf(model.syncedLookups) === undefined;
   const syncedLookups = Remote.succeed(model.syncedLookups, seq, data);
   if (syncedLookups === model.syncedLookups) return { model };
-  let next = { ...model, syncedLookups };
+  let next: Model = { ...model, syncedLookups };
   if (firstLoad) next = withDraftDefaults(next);
-  if (
-    firstLoad &&
-    route._tag === "DocumentNew" &&
-    route.from?._tag === "Template" &&
-    !model.dirty
-  ) {
-    const tpl = Arr.findFirst(data.templates, (template) => template.id === route.from?.id).pipe(
-      Option.getOrUndefined,
-    );
+  if (next.templateSeed.fallbackId !== null && !next.dirty) {
+    const tpl = Arr.findFirst(
+      data.templates,
+      (template) => template.id === next.templateSeed.fallbackId,
+    ).pipe(Option.getOrUndefined);
+    next = { ...next, templateSeed: { ...next.templateSeed, fallbackId: null } };
     if (tpl !== undefined) next = applyTemplateToModel(next, tpl);
   }
   return maybeLoadFx(next, ws?.id);
@@ -2517,14 +2556,73 @@ const onSelectedTemplate = (
   model: Model,
   ws: PageContext["workspace"],
   { templateId }: Extract<Message, { readonly _tag: "SelectedTemplate" }>,
-) => {
-  const data = lookupsData(model);
-  const tpl = Arr.findFirst(data?.templates ?? [], (t) => t.id === templateId).pipe(
+): PageReturn<Model, Message> => {
+  if (ws === null || templateId === "") return { model };
+  const decoded = Schema.decodeOption(TemplateId)(templateId);
+  if (Option.isNone(decoded)) return { model };
+  const seq = model.templateSeed.seq + 1;
+  return {
+    model: { ...model, templateSeed: { seq, fallbackId: null }, submitError: null },
+    commands: [loadTemplatePreviewCommand(ws.id, decoded.value, seq, true)],
+  };
+};
+
+const onLoadedTemplateSeed = (
+  model: Model,
+  ws: PageContext["workspace"],
+  { seq, input, scheduleEdit }: Extract<Message, { readonly _tag: "LoadedTemplateSeed" }>,
+): PageReturn<Model, Message> => {
+  if (seq !== model.templateSeed.seq || (!scheduleEdit && model.dirty)) return { model };
+  const seeded = hydrateFromInput(
+    { ...model, templateSeed: { ...model.templateSeed, fallbackId: null }, submitError: null },
+    input,
+  );
+  const fxRes = maybeLoadFx(seeded, ws?.id);
+  return scheduleEdit ? scheduleAfterEdit(fxRes.model, ws?.id, fxRes.commands) : fxRes;
+};
+
+const applyCachedTemplateFallback = (
+  model: Model,
+  ws: PageContext["workspace"],
+  templateId: string,
+  scheduleEdit: boolean,
+): PageReturn<Model, Message> => {
+  const tpl = Arr.findFirst(lookupsData(model)?.templates ?? [], (t) => t.id === templateId).pipe(
     Option.getOrUndefined,
   );
-  if (tpl === undefined) return { model };
-  const fxRes = maybeLoadFx(applyTemplateToModel(model, tpl), ws?.id);
-  return scheduleAfterEdit(fxRes.model, ws?.id, fxRes.commands);
+  if (tpl === undefined) {
+    return Remote.dataOf(model.syncedLookups) === undefined
+      ? { model: { ...model, templateSeed: { ...model.templateSeed, fallbackId: templateId } } }
+      : { model };
+  }
+  const fxRes = maybeLoadFx(
+    applyTemplateToModel(
+      { ...model, templateSeed: { ...model.templateSeed, fallbackId: null } },
+      tpl,
+    ),
+    ws?.id,
+  );
+  return scheduleEdit ? scheduleAfterEdit(fxRes.model, ws?.id, fxRes.commands) : fxRes;
+};
+
+const onFailedTemplateSeed = (
+  model: Model,
+  ws: PageContext["workspace"],
+  ctx: PageContext,
+  {
+    seq,
+    templateId,
+    scheduleEdit,
+    failure,
+  }: Extract<Message, { readonly _tag: "FailedTemplateSeed" }>,
+): PageReturn<Model, Message> => {
+  if (seq !== model.templateSeed.seq || (!scheduleEdit && model.dirty)) return { model };
+  if (failure.tag === "Offline") {
+    return applyCachedTemplateFallback(model, ws, templateId, scheduleEdit);
+  }
+  return scheduleEdit
+    ? { model: { ...model, submitError: textOf(translator(ctx.locale), failure.text) } }
+    : { model };
 };
 
 const onSelectedContact = (

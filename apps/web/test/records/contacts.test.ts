@@ -557,4 +557,38 @@ describe("Contacts page TEA", () => {
     expect(readonlyHeader).toContain("Browse address books");
     expect(readonlyHeader).not.toContain("New contact");
   });
+
+  test("contact detail requests related expenses filtered by supplierContactId", async () => {
+    const contactId = ContactId.make("0193a000-0000-7000-8000-000000000202");
+    const route: Contacts.Route = { _tag: "Contact", ws: WS, id: contactId, mode: "view" };
+    const ctx = ctxFor({ route, locale: "en" });
+    const initialized = Contacts.init(route, ctx);
+    const expensesCmd = initialized.commands?.[2];
+    if (expensesCmd?._tag !== "Effect") {
+      throw new Error("Expected ContactsRelatedExpenses command");
+    }
+    const queries: Array<unknown> = [];
+    const reply = await Effect.runPromise(
+      expensesCmd.effect.pipe(
+        Effect.provide(
+          testRunApi({
+            store: {
+              list: (req) => {
+                queries.push({ collection: req.collection, query: req.query });
+                return Effect.succeed({
+                  value: { items: [], nextCursor: null },
+                  source: "server",
+                  pending: [],
+                });
+              },
+            },
+          }),
+        ),
+      ),
+    );
+    expect(reply._tag).toBe("LoadedRelatedExpenses");
+    expect(queries).toEqual([
+      { collection: "expenses", query: { supplierContactId: contactId, limit: 25 } },
+    ]);
+  });
 });

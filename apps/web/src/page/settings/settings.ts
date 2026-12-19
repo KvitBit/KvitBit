@@ -26,7 +26,7 @@ import {
   type WorkspaceSettingsPatch,
 } from "@kvitbit/domain";
 import { Api, I18n, Theme, ViewModels } from "@kvitbit/ui-port";
-import { CachedCollection, LocalStore } from "@kvitbit/ui-port/local";
+import { LocalStore } from "@kvitbit/ui-port/local";
 import { Autosave, type AutosaveInput } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -1052,9 +1052,7 @@ export const subscriptions = (ctx: PageContext) => {
   }
   return [
     Subscription.make("settings-view-cache", workspace.id, (workspaceId) =>
-      Stream.map(localCacheChanges(workspaceId, CachedCollection.literals), () =>
-        Message.ClickedRetry(),
-      ),
+      Stream.map(localCacheChanges(workspaceId, []), () => Message.ClickedRetry()),
     ),
   ];
 };

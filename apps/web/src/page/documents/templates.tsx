@@ -22,7 +22,7 @@ import {
 } from "@kvitbit/domain";
 import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
 import { I18n } from "@kvitbit/ui-port";
-import { CachedCollection, LocalStore, snapshotTime } from "@kvitbit/ui-port/local";
+import { LocalStore, snapshotTime } from "@kvitbit/ui-port/local";
 import { Autosave, type AutosaveInput } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -2390,7 +2390,7 @@ export const subscriptions = ({ workspace, route }: PageContext) =>
           ([workspaceId]) => templateOutbox(workspaceId),
         ),
         Subscription.make("templates-cache", workspace.id, (workspaceId) =>
-          Stream.map(localCacheChanges(workspaceId, CachedCollection.literals), () =>
+          Stream.map(localCacheChanges(workspaceId, ["contacts", "documents"]), () =>
             Message.CacheChanged(),
           ),
         ),

@@ -14,7 +14,6 @@ import { InvitationPeek, RegistryResult, WorkspaceSummary, WorkspaceView } from 
 import { createSend, renderActions } from "@kvitbit/effect-ui-jsx/runtime";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
-import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 
@@ -451,29 +450,19 @@ describe("Workspace Onboarding Wizard (Screen 07)", () => {
     m = Onboarding.update(m, Onboarding.Message.ClickedNext(), ctx).model;
     expect(m.step).toBe(5);
 
-    // Finish configuration before asking the shell to refresh membership.
+    // Atomic provisioning mints a single idempotency key and completes in one call.
     const submit = Onboarding.Message.ClickedCreateWorkspace();
     const minting = Onboarding.update(m, submit, ctx);
     const replay = Onboarding.update(m, submit, ctx);
     expect(replay.model).toEqual(minting.model);
     expect(Arr.map(replay.commands ?? [], (command) => command.name)).toEqual([
-      "OnboardingRequestKeys",
+      "OnboardingProvisionRequestKey",
     ]);
-    expect(minting.model.createRequestKey).toBeNull();
-    expect(minting.model.bankRequestKey).toBeNull();
-    const creating = Onboarding.update(minting.model, await run(minting.commands?.[0]), ctx);
-    expect(creating.model.submitting).toBe(true);
-    expect(creating.commands?.length).toBe(1);
-    const seriesRequestKeys = creating.model.seriesRequestKeys;
-    if (seriesRequestKeys === undefined) throw new Error("Missing numbering series request keys");
-    const keys = [
-      creating.model.createRequestKey,
-      creating.model.bankRequestKey,
-      ...Rec.values(seriesRequestKeys),
-    ];
-    expect(keys).toHaveLength(6);
-    expect(new Set(keys).size).toBe(keys.length);
-    for (const key of keys) expect(key).toMatch(requestKeyPattern);
+    expect(minting.model.provisionRequestKey).toBeNull();
+    const provisioning = Onboarding.update(minting.model, await run(minting.commands?.[0]), ctx);
+    expect(provisioning.model.submitting).toBe(true);
+    expect(provisioning.commands?.length).toBe(1);
+    expect(provisioning.model.provisionRequestKey).toMatch(requestKeyPattern);
 
     const wsView = Effect.runSync(
       Schema.decodeEffect(WorkspaceView)({
@@ -490,18 +479,12 @@ describe("Workspace Onboarding Wizard (Screen 07)", () => {
         revision: 1,
       }),
     );
-    const created = Onboarding.update(
-      creating.model,
-      Onboarding.Message.CompletedCreate({ seq: 1, workspace: wsView }),
-      ctx,
-    );
-    expect(created.outMessage).toBeUndefined();
-    expect(created.commands).toHaveLength(1);
     const completed = Onboarding.update(
-      created.model,
-      Onboarding.Message.CompletedSetup({ seq: 1, slug: wsView.slug }),
+      provisioning.model,
+      Onboarding.Message.CompletedProvision({ seq: 1, workspace: wsView }),
       ctx,
     );
+    expect(completed.model.provisioned).toBe(true);
     expect(completed.outMessage?._tag).toBe("ReloadSession");
     expect(completed.outMessage).toHaveProperty("destination", {
       _tag: "Path",
@@ -512,8 +495,8 @@ describe("Workspace Onboarding Wizard (Screen 07)", () => {
     const importing = Onboarding.update(m, Onboarding.Message.ClickedCreateAndImport(), ctx);
     expect(importing.model.importAfterSetup).toBe(true);
     const completedForImport = Onboarding.update(
-      { ...created.model, importAfterSetup: importing.model.importAfterSetup === true },
-      Onboarding.Message.CompletedSetup({ seq: 1, slug: wsView.slug }),
+      { ...provisioning.model, importAfterSetup: importing.model.importAfterSetup === true },
+      Onboarding.Message.CompletedProvision({ seq: 1, workspace: wsView }),
       ctx,
     );
     expect(completedForImport.outMessage).toHaveProperty("destination", {
@@ -524,20 +507,34 @@ describe("Workspace Onboarding Wizard (Screen 07)", () => {
 
     const failedImport = Onboarding.update(
       importing.model,
-      Onboarding.Message.FailedCreate({ seq: 1, failure: sampleFailure("Unavailable") }),
+      Onboarding.Message.FailedProvision({ seq: 1, failure: sampleFailure("Unavailable") }),
       ctx,
     );
     const retriedWithoutImport = Onboarding.update(failedImport.model, submit, ctx);
     expect(retriedWithoutImport.model.importAfterSetup).toBe(false);
 
-    // Failure path keeps wizard on step 5 with submitFailure
+    // Transient failure keeps wizard on step 5 with submitFailure and preserves request key
     const failed = Onboarding.update(
-      creating.model,
-      Onboarding.Message.FailedCreate({ seq: 1, failure: sampleFailure("Unavailable") }),
+      provisioning.model,
+      Onboarding.Message.FailedProvision({ seq: 1, failure: sampleFailure("Unavailable") }),
       ctx,
     );
     expect(failed.model.submitting).toBe(false);
     expect(failed.model.submitFailure?.tag).toBe("Unavailable");
+    expect(failed.model.provisionRequestKey).toBe(provisioning.model.provisionRequestKey);
+
+    // Validation failure clears request key so the user can edit and resubmit
+    const invalidFailure: Failure = {
+      ...sampleFailure("Invalid"),
+      issues: [{ path: "bankAccount.iban", text: { key: "error.invalid" } }],
+    };
+    const invalid = Onboarding.update(
+      provisioning.model,
+      Onboarding.Message.FailedProvision({ seq: 1, failure: invalidFailure }),
+      ctx,
+    );
+    expect(invalid.model.step).toBe(3);
+    expect(invalid.model.provisionRequestKey).toBeNull();
   });
 
   test("SSR renders /onboarding wizard in cs and en", async () => {
@@ -576,7 +573,7 @@ describe("Workspace Onboarding Wizard (Screen 07)", () => {
     expect(en.html).toContain("Live miniature invoice preview");
   });
 
-  test("writes the issuer, bank and numbering through the typed API and resumes lost replies", async () => {
+  test("provisions workspace atomically, persists idempotency key across retries, and cleans up draft", async () => {
     const route: Onboarding.Route = { _tag: "Onboarding", step: 5 };
     const ctx = ctxFor({ route, locale: "en", session: signedIn });
     const workspace = {
@@ -592,79 +589,21 @@ describe("Workspace Onboarding Wizard (Screen 07)", () => {
         stamp: null,
       },
     };
-    const base = `/api/v1/workspaces/${workspace.id}`;
-    let invoice = {
-      id: "10000000-0000-7000-8000-000000000001",
-      kind: "invoice",
-      name: "Invoices",
-      pattern: "YYYY-NNNN",
-      isDefault: true,
-      periodKey: "2026",
-      nextCounter: 1,
-      nextNumber: "2026-0001",
-    };
     const calls: Array<string> = [];
-    const createKeys: Array<string | null> = [];
-    const bankKeys: Array<string | null> = [];
-    const seriesKeys: Record<string, string | null> = {};
-    const createBodies: Schema.Json[] = [];
-    const bankBodies: Schema.Json[] = [];
-    const seriesUpdates: Schema.Json[] = [];
-    const seriesKinds: string[] = [];
-    let issuerWrite: { revision: string | null; body: Schema.Json } | undefined;
+    const provisionKeys: Array<string | null> = [];
+    const provisionBodies: Schema.Json[] = [];
     const decodeBody = Schema.decodeUnknownEffect(Schema.Json);
     const requestBody = (request: Request) =>
       request.json().then((body) => decodeBody(body).pipe(Effect.runSync));
     const fetch = mockWire(async (request) => {
       const path = new URL(request.url).pathname;
       calls.push(`${request.method} ${path}`);
-      if (path === "/api/v1/workspaces" && request.method === "POST") {
-        createKeys.push(request.headers.get("idempotency-key"));
-        createBodies.push(await requestBody(request));
-        if (createKeys.length === 1)
-          throw new TypeError("Connection lost after workspace creation");
+      if (path === "/api/v1/workspaces/provision" && request.method === "POST") {
+        provisionKeys.push(request.headers.get("idempotency-key"));
+        provisionBodies.push(await requestBody(request));
+        if (provisionKeys.length === 1)
+          throw new TypeError("Connection lost after workspace provisioning");
         return Response.json(workspace, { status: 201 });
-      }
-      if (path === base) return Response.json(workspace);
-      if (path === `${base}/issuing-entity`) {
-        issuerWrite = {
-          revision: request.headers.get("if-match"),
-          body: await requestBody(request),
-        };
-        return Response.json({ ...workspace, revision: 2 });
-      }
-      if (path === `${base}/bank-accounts`) {
-        bankKeys.push(request.headers.get("idempotency-key"));
-        bankBodies.push(await requestBody(request));
-        return bankKeys.length === 1
-          ? Response.json({ _tag: "Unavailable" }, { status: 503 })
-          : Response.json({ id: "bank-created" }, { status: 201 });
-      }
-      if (path === `${base}/numbering-series` && request.method === "GET") {
-        return Response.json([invoice]);
-      }
-      if (path === `${base}/numbering-series/${invoice.id}`) {
-        seriesUpdates.push(await requestBody(request));
-        invoice = {
-          ...invoice,
-          pattern: "INV-YYYY-NNNN",
-          nextCounter: 42,
-          nextNumber: "INV-2026-0042",
-        };
-        return Response.json(invoice);
-      }
-      if (path === `${base}/numbering-series` && request.method === "POST") {
-        const body = Effect.runSync(
-          Schema.decodeUnknownEffect(
-            Schema.Struct({ kind: Schema.String, name: Schema.String, pattern: Schema.String }),
-          )(await request.json()),
-        );
-        seriesKeys[body.kind] = request.headers.get("idempotency-key");
-        seriesKinds.push(body.kind);
-        return Response.json(
-          { ...invoice, ...body, nextCounter: 1, nextNumber: "2026-0001" },
-          { status: 201 },
-        );
       }
       throw new Error(`Unexpected request ${path}`);
     });
@@ -691,80 +630,70 @@ describe("Workspace Onboarding Wizard (Screen 07)", () => {
           ctx,
         );
       }
-      const creating = Onboarding.update(
+      const starting = Onboarding.update(
         current.model,
         Onboarding.Message.ClickedCreateWorkspace(),
         ctx,
       );
       expect(
-        Onboarding.update(creating.model, Onboarding.Message.ClickedCreateWorkspace(), ctx)
+        Onboarding.update(starting.model, Onboarding.Message.ClickedCreateWorkspace(), ctx)
           .commands,
       ).toBeUndefined();
-      const ready = Onboarding.update(creating.model, await run(creating.commands?.[0]), ctx);
-      const failedCreate = Onboarding.update(ready.model, await run(ready.commands?.[0]), ctx);
-      expect(failedCreate.model.submitFailure).not.toBeNull();
-      expect(failedCreate.model.createdWorkspace).toBeNull();
-      const retryCreate = Onboarding.update(
-        failedCreate.model,
-        Onboarding.Message.ClickedCreateWorkspace(),
-        ctx,
-      );
-      const retryCreateReady = Onboarding.update(
-        retryCreate.model,
-        await run(retryCreate.commands?.[0]),
-        ctx,
-      );
-      const created = Onboarding.update(
-        retryCreateReady.model,
-        await run(retryCreateReady.commands?.[0]),
-        ctx,
-      );
-      const failed = Onboarding.update(created.model, await run(created.commands?.[0]), ctx);
-      expect(failed.outMessage).toBeUndefined();
-      expect(failed.model.setupDone).toEqual({
-        issuingEntity: true,
-        bankAccount: false,
-        series: false,
-      });
-      const restored = Onboarding.update(
-        Onboarding.init(route, ctx).model,
-        Onboarding.Message.RestoredDraft({ draft: failed.model }),
-        ctx,
-      );
+      const ready = Onboarding.update(starting.model, await run(starting.commands?.[0]), ctx);
+      const firstKey = ready.model.provisionRequestKey;
+      expect(firstKey).toMatch(requestKeyPattern);
+
+      // First attempt fails with a dropped connection; draft + key remain persisted for safe retry
+      const failedProvision = Onboarding.update(ready.model, await run(ready.commands?.[0]), ctx);
+      expect(failedProvision.model.submitFailure).not.toBeNull();
+      expect(failedProvision.model.provisioned).toBe(false);
+      expect(failedProvision.model.provisionRequestKey).toBe(firstKey);
+
+      // Reloading the page restores the persisted draft with the same idempotency key
+      const reloadedInit = Onboarding.init(route, ctx);
+      const restoredMsg = await run(reloadedInit.commands?.[0]);
+      const restored = Onboarding.update(reloadedInit.model, restoredMsg, ctx);
+      expect(restored.model.provisionRequestKey).toBe(firstKey);
+      expect(restored.model.interruptedWrite).toBe(true);
+
+      // Fields stay locked so the idempotent retry cannot mutate the payload
       const edited = Onboarding.update(
         restored.model,
         Onboarding.Message.ChangedField({ field: "bic", value: "WRONGBIC" }),
         ctx,
       );
       expect(edited.model.bic).toBe("FIOBCZPPXXX");
+
+      // Retry reuses the persisted key and completes in a single atomic POST
       const retry = Onboarding.update(
         edited.model,
         Onboarding.Message.ClickedCreateWorkspace(),
         ctx,
       );
-      const retrySetup = Onboarding.update(retry.model, await run(retry.commands?.[0]), ctx);
-      expect(retrySetup.model.bankRequestKey).toBe(failed.model.bankRequestKey);
-      expect(retrySetup.model.seriesRequestKeys).toEqual(failed.model.seriesRequestKeys);
-      const retryMessage = await run(retrySetup.commands?.[0]);
-      expect({ retryMessage, calls }).toMatchObject({ retryMessage: { _tag: "CompletedSetup" } });
-      const done = Onboarding.update(retrySetup.model, retryMessage, ctx);
+      const retryReady = Onboarding.update(retry.model, await run(retry.commands?.[0]), ctx);
+      expect(retryReady.model.provisionRequestKey).toBe(firstKey);
+      const retryMessage = await run(retryReady.commands?.[0]);
+      expect(retryMessage._tag).toBe("CompletedProvision");
+      const done = Onboarding.update(retryReady.model, retryMessage, ctx);
+      expect(done.model.provisioned).toBe(true);
       expect(done.outMessage?._tag).toBe("ReloadSession");
       expect(done.outMessage).toHaveProperty("destination", {
         _tag: "Path",
         path: "/w/wire-setup",
         replace: true,
       });
-      expect(createBodies).toHaveLength(2);
-      for (const body of createBodies) {
-        expect(body).toMatchObject({
+
+      // Persisted draft is removed upon completion
+      const afterCompleteRead = await run(Onboarding.init(route, ctx).commands?.[0]);
+      expect(afterCompleteRead).toEqual(Onboarding.Message.RestoredDraft({ draft: null }));
+
+      const expectedBody = {
+        workspace: {
           name: "Test Workspace",
           taxRegime: "non_vat_payer",
           defaults: { currency: "CZK", language: "en" },
-        });
-      }
-      expect(issuerWrite).toEqual({
-        revision: '"1"',
-        body: {
+        },
+        issuingEntity: {
           name: "Manual Issuer",
           ico: null,
           dic: null,
@@ -772,46 +701,41 @@ describe("Workspace Onboarding Wizard (Screen 07)", () => {
           legalForm: null,
           registerEntry: null,
         },
-      });
-      const bankBody = {
-        iban: "CZ9320100000002000145399",
-        bic: "FIOBCZPPXXX",
-        currency: "CZK",
-        isDefault: true,
-      };
-      expect(bankBodies).toEqual([bankBody, bankBody]);
-      expect(seriesUpdates).toEqual([
-        {
-          kind: "invoice",
-          name: "Invoices",
-          pattern: "INV-YYYY-NNNN",
-          nextNumber: 42,
+        bankAccount: {
+          iban: "CZ9320100000002000145399",
+          bic: "FIOBCZPPXXX",
+          currency: "CZK",
           isDefault: true,
         },
-      ]);
-      expect(seriesKinds).not.toContain("payment_tax_document");
-      expect(createKeys[0]).toBeTruthy();
-      expect(createKeys[1]).toBe(createKeys[0]);
-      expect(bankKeys[0]).toBeTruthy();
-      expect(bankKeys[1]).toBe(bankKeys[0]);
-      const savedSeriesKeys = ready.model.seriesRequestKeys;
-      if (savedSeriesKeys === undefined)
-        throw new Error("Expected request keys before the first write");
-      expect(seriesKeys).toEqual({
-        proforma: savedSeriesKeys.proforma,
-        credit_note: savedSeriesKeys.credit_note,
-      });
+        series: [
+          {
+            kind: "invoice",
+            name: "Invoices",
+            pattern: "INV-YYYY-NNNN",
+            nextNumber: 42,
+            isDefault: true,
+          },
+          {
+            kind: "proforma",
+            name: "Proformas",
+            pattern: "ZF-YYYY-NNNN",
+            nextNumber: 1,
+            isDefault: true,
+          },
+          {
+            kind: "credit_note",
+            name: "Credit notes",
+            pattern: "OD-YYYY-NNNN",
+            nextNumber: 1,
+            isDefault: true,
+          },
+        ],
+      };
+      expect(provisionBodies).toEqual([expectedBody, expectedBody]);
+      expect(provisionKeys).toEqual([firstKey, firstKey]);
       expect(calls).toEqual([
-        "POST /api/v1/workspaces",
-        "POST /api/v1/workspaces",
-        `GET ${base}`,
-        `PATCH ${base}/issuing-entity`,
-        `POST ${base}/bank-accounts`,
-        `POST ${base}/bank-accounts`,
-        `GET ${base}/numbering-series`,
-        `PUT ${base}/numbering-series/${invoice.id}`,
-        `POST ${base}/numbering-series`,
-        `POST ${base}/numbering-series`,
+        "POST /api/v1/workspaces/provision",
+        "POST /api/v1/workspaces/provision",
       ]);
     } finally {
       fetch.mockRestore();
@@ -878,6 +802,7 @@ describe("Demo API routes (src/demo/public.ts)", () => {
       ["POST", "/api/v1/oauth/consents/demo-consent"],
       ["GET", "/api/v1/registry/companies/01234567"],
       ["POST", "/api/v1/workspaces"],
+      ["POST", "/api/v1/workspaces/provision"],
     ];
     for (const [method, path] of expected) {
       expect(match(publicDemoRoutes, method, path)).toBeDefined();

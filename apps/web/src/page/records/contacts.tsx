@@ -805,12 +805,20 @@ const loadRelatedDocsCommand = (
     ),
   );
 
-const loadRelatedExpensesCommand = (workspaceId: string, seq: number): PageCommand<Message> =>
+const loadRelatedExpensesCommand = (
+  workspaceId: string,
+  contactId: string,
+  seq: number,
+): PageCommand<Message> =>
   apiCommand(
     Message,
     "ContactsRelatedExpenses",
     cachedList(
-      { collection: "expenses", workspaceId: WorkspaceId.make(workspaceId), query: { limit: 25 } },
+      {
+        collection: "expenses",
+        workspaceId: WorkspaceId.make(workspaceId),
+        query: { supplierContactId: ContactId.make(contactId), limit: 25 },
+      },
       (pageRes): Message =>
         Message.LoadedRelatedExpenses({
           seq,
@@ -1309,7 +1317,7 @@ export const init: {
         : [
             loadDetailCommand(wsId, route.id, Remote.seqOf(detail)),
             loadRelatedDocsCommand(wsId, route.id, Remote.seqOf(relatedDocs)),
-            loadRelatedExpensesCommand(wsId, Remote.seqOf(relatedExpenses)),
+            loadRelatedExpensesCommand(wsId, route.id, Remote.seqOf(relatedExpenses)),
           ],
   };
 });
@@ -2119,7 +2127,7 @@ const refreshContactsAfterCacheChange = (
   const relatedExpenses = Remote.load(model.relatedExpenses);
   return {
     model: { ...model, relatedExpenses },
-    commands: [loadRelatedExpensesCommand(workspaceId, Remote.seqOf(relatedExpenses))],
+    commands: [loadRelatedExpensesCommand(workspaceId, route.id, Remote.seqOf(relatedExpenses))],
   };
 };
 
@@ -3523,12 +3531,7 @@ const viewContactDetail = (
   );
 
   const docs = Remote.dataOf(model.relatedDocs) ?? [];
-  const expenses = Arr.filter(
-    Remote.dataOf(model.relatedExpenses) ?? [],
-    (ex) =>
-      ex.supplierName !== null &&
-      Str.toLowerCase(ex.supplierName) === Str.toLowerCase(contact.name),
-  );
+  const expenses = Remote.dataOf(model.relatedExpenses) ?? [];
 
   const sourceBadge = (source: ViewModels.SettingSource) => (
     <Badge

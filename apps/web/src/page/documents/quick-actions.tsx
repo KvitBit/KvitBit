@@ -1,11 +1,13 @@
 /** @jsxImportSource @kvitbit/effect-ui-jsx */
 import { UiSchema } from "@effect/ui";
 import {
+  ContactId,
   CurrencyCode,
   DocumentId,
   DocumentView,
   IsoDate,
   Money,
+  type ReportView,
   type WorkspaceId,
 } from "@kvitbit/domain";
 import type { Action } from "@kvitbit/effect-ui-jsx/runtime";
@@ -13,6 +15,7 @@ import { Api, I18n } from "@kvitbit/ui-port";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { Failure } from "../../app/api";
 import { type PageCommand, apiCommand as storeCommand } from "../../app/commands";
@@ -81,6 +84,31 @@ export const emptyQuickActionModel: QuickActionModel = {
   busy: false,
 };
 
+const decodeDocumentContactId = Schema.decodeUnknownOption(
+  Schema.Struct({ contactId: Schema.NullOr(ContactId) }),
+);
+
+const documentContactId = (contact: DocumentView["contact"]): ContactId | undefined =>
+  decodeDocumentContactId(contact).pipe(
+    Option.flatMap(({ contactId }) => Option.fromNullishOr(contactId)),
+    Option.getOrUndefined,
+  );
+
+const outstandingForDocument = (raw: ReportView, documentId: DocumentId): Money | null => {
+  const report = normalizeReport(raw, "receivables");
+  if (report.report !== "receivables") return null;
+  const row = Arr.findFirst(
+    Arr.flatMap(report.buckets, (bucket) => bucket.documents),
+    (candidate) => candidate.id === documentId,
+  );
+  if (Option.isNone(row)) return null;
+  const amount = parseDecimalText(row.value.outstanding.amount);
+  const currency = Schema.decodeOption(CurrencyCode)(row.value.outstanding.currency);
+  return amount !== undefined && Option.isSome(currency)
+    ? { amount, currency: currency.value }
+    : null;
+};
+
 const loadQuickAction = (workspaceId: WorkspaceId, selection: QuickActionSelection) =>
   storeCommand(
     QuickActionMessage,
@@ -104,42 +132,21 @@ const loadQuickAction = (workspaceId: WorkspaceId, selection: QuickActionSelecti
           paidOn,
         };
       }
+      const contactId = documentContactId(document.contact);
       const raw = yield* requestStrict((client) =>
         client.reports.run({
           params: { workspaceId, report: "receivables" },
-          query: { from: paidOn, to: paidOn },
+          query:
+            contactId === undefined
+              ? { from: paidOn, to: paidOn }
+              : { from: paidOn, to: paidOn, contactId },
         }),
       );
-      const report = normalizeReport(raw, "receivables");
-      if (report.report !== "receivables") {
-        return {
-          kind: "payment" as const,
-          id: document.id,
-          document,
-          outstanding: null,
-          requestKey,
-          paidOn,
-        };
-      }
-      const row = Arr.findFirst(
-        Arr.flatMap(report.buckets, (bucket) => bucket.documents),
-        (candidate) => candidate.id === document.id,
-      );
-      const amount =
-        row._tag === "Some" ? parseDecimalText(row.value.outstanding.amount) : undefined;
-      const currency =
-        row._tag === "Some"
-          ? Schema.decodeOption(CurrencyCode)(row.value.outstanding.currency)
-          : undefined;
-      const outstanding =
-        amount !== undefined && currency !== undefined && currency._tag === "Some"
-          ? { amount, currency: currency.value }
-          : null;
       return {
         kind: "payment" as const,
         id: document.id,
         document,
-        outstanding,
+        outstanding: outstandingForDocument(raw, document.id),
         requestKey,
         paidOn,
       };

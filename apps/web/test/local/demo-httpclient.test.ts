@@ -399,4 +399,64 @@ describe("Shared DemoStore cross-group visibility and test isolation", () => {
       items: expect.arrayContaining([expect.objectContaining({ name: "Only In Store A" })]),
     });
   });
+
+  test("supports server-side filters for contacts ico, expenses supplierContactId, and receivables contactId", async () => {
+    const store = createDemoStore();
+    const http = clientForStore(store);
+
+    // 1. contacts.search?ico=...
+    const byIco = await http.get(`${ORIGIN}/api/v1/workspaces/${WS}/contacts?ico=27082440`).pipe(
+      Effect.flatMap((res) => res.json),
+      Effect.runPromise,
+    );
+    expect(byIco).toMatchObject({
+      items: [expect.objectContaining({ ico: "27082440", name: "Alza.cz a.s." })],
+    });
+
+    // 2. expenses.list?supplierContactId=...
+    const supplierId = demoId(202);
+    const bySupplier = await http
+      .get(`${ORIGIN}/api/v1/workspaces/${WS}/expenses?supplierContactId=${supplierId}`)
+      .pipe(
+        Effect.flatMap((res) => res.json),
+        Effect.runPromise,
+      );
+    const supplierItems = Effect.runSync(
+      Schema.decodeUnknownEffect(
+        Schema.Struct({
+          items: Schema.Array(Schema.Struct({ supplierContactId: Schema.NullOr(Schema.String) })),
+        }),
+      )(bySupplier),
+    );
+    expect(supplierItems.items.length).toBeGreaterThan(0);
+    for (const item of supplierItems.items) {
+      expect(item.supplierContactId).toBe(supplierId);
+    }
+
+    // 3. reports.run(receivables)?contactId=...
+    const contactId = demoId(203);
+    const byContact = await http
+      .get(
+        `${ORIGIN}/api/v1/workspaces/${WS}/reports/receivables?from=2026-11-01&to=2026-11-30&contactId=${contactId}`,
+      )
+      .pipe(
+        Effect.flatMap((res) => res.json),
+        Effect.runPromise,
+      );
+    expect(byContact).toMatchObject({
+      report: "receivables",
+      total: { amount: "18150", currency: "CZK" },
+      overdue: { total: { amount: "18150", currency: "CZK" }, count: 1 },
+      buckets: [
+        { bucket: "not_due", count: 0, documents: [] },
+        {
+          bucket: "1_30",
+          count: 1,
+          documents: [
+            expect.objectContaining({ contact: { id: contactId, name: "Studio Křivánek s.r.o." } }),
+          ],
+        },
+      ],
+    });
+  });
 });
