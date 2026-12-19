@@ -1,8 +1,6 @@
 import * as Arr from "effect/Array";
-import * as Effect from "effect/Effect";
 import { type ComponentRef, useCallback, useEffect, useRef, useState } from "react";
 import {
-  AccessibilityInfo,
   Animated,
   Easing,
   type LayoutChangeEvent,
@@ -13,9 +11,9 @@ import {
 } from "react-native";
 import { SafeAreaView as RNSafeAreaView } from "react-native-safe-area-context";
 import { withUniwind } from "uniwind";
-import { forkMobileEffect, fromMobilePromise } from "../runtime/request-intent";
 import { useTheme } from "../theme/theme-provider";
 import { useWindowSizeClass } from "./layout";
+import { MOTION_DURATION_MS, useReducedMotion } from "./motion";
 import { SplitRow } from "./responsive-grid";
 import { cn, listRowVariants } from "./styles";
 import { Card } from "./surface";
@@ -23,7 +21,7 @@ import { Card } from "./surface";
 const SafeAreaView = withUniwind(RNSafeAreaView);
 
 /** Viewport-synchronized left-to-right shimmer parameters (DESIGN.md). */
-const SHIMMER_DURATION_MS = 1150;
+const SHIMMER_DURATION_MS = MOTION_DURATION_MS.shimmer;
 const SHIMMER_BAND_RATIO = 0.18;
 
 const shimmerProgress = new Animated.Value(0);
@@ -51,33 +49,6 @@ const acquireShimmer = (): (() => void) => {
       shimmerAnimation = null;
     }
   };
-};
-
-const initialWebReducedMotion = (): boolean =>
-  globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
-
-const useReducedMotion = (): boolean => {
-  const [reduced, setReduced] = useState(initialWebReducedMotion);
-  useEffect(() => {
-    let live = true;
-    fromMobilePromise(() => AccessibilityInfo.isReduceMotionEnabled()).pipe(
-      Effect.tap((enabled) =>
-        Effect.sync(() => {
-          if (live) setReduced(enabled || initialWebReducedMotion());
-        }),
-      ),
-      Effect.ignore,
-      forkMobileEffect,
-    );
-    const sub = AccessibilityInfo.addEventListener("reduceMotionChanged", (enabled) => {
-      if (live) setReduced(enabled);
-    });
-    return () => {
-      live = false;
-      sub.remove();
-    };
-  }, []);
-  return reduced;
 };
 
 const useShimmerActive = (active: boolean): void => {

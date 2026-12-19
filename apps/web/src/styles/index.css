@@ -134,6 +134,22 @@
     --kb-inset-left: env(safe-area-inset-left, 0px);
     /* Viewport top of in-page content below the sticky shell header (~3.75rem tall). */
     --kb-below-header: calc(3.75rem + var(--kb-inset-top));
+    /* Material Design 3 motion tokens (packages/ui-port/src/theme/motion.ts). */
+    --kb-motion-duration-exit-quick: 100ms;
+    --kb-motion-duration-micro: 150ms;
+    --kb-motion-duration-palette-enter: 150ms;
+    --kb-motion-duration-exit: 150ms;
+    --kb-motion-duration-indicator: 200ms;
+    --kb-motion-duration-toast-enter: 200ms;
+    --kb-motion-duration-sheet-exit: 200ms;
+    --kb-motion-duration-dialog-enter: 250ms;
+    --kb-motion-duration-sheet-enter: 350ms;
+    --kb-motion-duration-spinner: 750ms;
+    --kb-motion-ease-standard: cubic-bezier(0.2, 0, 0, 1);
+    --kb-motion-ease-standard-decelerate: cubic-bezier(0, 0, 0, 1);
+    --kb-motion-ease-standard-accelerate: cubic-bezier(0.3, 0, 1, 1);
+    --kb-motion-ease-emphasized-decelerate: cubic-bezier(0.05, 0.7, 0.1, 1);
+    --kb-motion-ease-emphasized-accelerate: cubic-bezier(0.3, 0, 0.8, 0.15);
   }
 
   html {
@@ -223,15 +239,6 @@
   ui-textarea {
     display: block;
     width: 100%;
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    *,
-    *::before,
-    *::after {
-      animation-duration: 0.01ms !important;
-      transition-duration: 0.01ms !important;
-    }
   }
 }
 
@@ -387,6 +394,11 @@
   color: var(--md-sys-color-on-surface);
   box-shadow: 0 24px 48px -16px color-mix(in srgb, var(--md-sys-color-shadow) 45%, transparent);
   overflow: hidden;
+  opacity: 0;
+  transition-property: opacity, translate, scale, display, overlay;
+  transition-duration: var(--kb-motion-duration-exit-quick);
+  transition-timing-function: var(--kb-motion-ease-emphasized-accelerate);
+  transition-behavior: allow-discrete;
 }
 
 .kb-palette:modal {
@@ -394,13 +406,34 @@
   flex-direction: column;
   /* Scroll gestures inside the palette never chain to the page behind it. */
   overscroll-behavior: contain;
+  opacity: 1;
+  transition-duration: var(--kb-motion-duration-palette-enter);
+  transition-timing-function: var(--kb-motion-ease-emphasized-decelerate);
+
+  @starting-style {
+    opacity: 0;
+  }
 }
 
 .kb-palette::backdrop {
-  background: color-mix(in srgb, var(--md-sys-color-scrim) 45%, transparent);
+  background-color: transparent;
   /* ::backdrop is no scroll container, so it needs overflow for overscroll-behavior to apply. */
   overflow: hidden;
   overscroll-behavior: contain;
+  transition-property: background-color, display, overlay;
+  transition-duration: var(--kb-motion-duration-exit-quick);
+  transition-timing-function: var(--kb-motion-ease-standard-accelerate);
+  transition-behavior: allow-discrete;
+}
+
+.kb-palette:modal::backdrop {
+  background-color: color-mix(in srgb, var(--md-sys-color-scrim) 45%, transparent);
+  transition-duration: var(--kb-motion-duration-palette-enter);
+  transition-timing-function: var(--kb-motion-ease-standard-decelerate);
+
+  @starting-style {
+    background-color: transparent;
+  }
 }
 
 .kb-palette mark {
@@ -419,15 +452,90 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .kb-palette:modal {
-    animation: kb-palette-in 140ms ease-out;
+  .kb-palette:not(:modal) {
+    translate: 0 -4px;
+    scale: 0.99;
   }
 
-  @keyframes kb-palette-in {
-    from {
-      opacity: 0;
-      transform: translateY(-8px) scale(0.98);
+  .kb-palette:modal {
+    translate: 0 0;
+    scale: 1;
+
+    @starting-style {
+      translate: 0 -6px;
+      scale: 0.98;
     }
+  }
+}
+
+/* Native modal <dialog> transitions (NativeDialog in apps/web/src/ui/kit.etsx). */
+dialog.kb-dialog {
+  opacity: 0;
+  transition-property: opacity, translate, scale, display, overlay;
+  transition-duration: var(--kb-motion-duration-exit);
+  transition-timing-function: var(--kb-motion-ease-emphasized-accelerate);
+  transition-behavior: allow-discrete;
+
+  @media (prefers-reduced-motion: no-preference) {
+    translate: 0 4px;
+    scale: 0.98;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    transition-duration: var(--kb-motion-duration-exit-quick);
+  }
+}
+
+dialog.kb-dialog:modal {
+  overscroll-behavior: contain;
+  opacity: 1;
+  transition-duration: var(--kb-motion-duration-dialog-enter);
+  transition-timing-function: var(--kb-motion-ease-emphasized-decelerate);
+
+  @starting-style {
+    opacity: 0;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    translate: 0 0;
+    scale: 1;
+
+    @starting-style {
+      translate: 0 8px;
+      scale: 0.97;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    transition-duration: var(--kb-motion-duration-micro);
+  }
+}
+
+dialog.kb-dialog::backdrop {
+  background-color: transparent;
+  overflow: hidden;
+  overscroll-behavior: contain;
+  transition-property: background-color, display, overlay;
+  transition-duration: var(--kb-motion-duration-exit);
+  transition-timing-function: var(--kb-motion-ease-standard-accelerate);
+  transition-behavior: allow-discrete;
+
+  @media (prefers-reduced-motion: reduce) {
+    transition-duration: var(--kb-motion-duration-exit-quick);
+  }
+}
+
+dialog.kb-dialog:modal::backdrop {
+  background-color: color-mix(in srgb, var(--md-sys-color-scrim) 40%, transparent);
+  transition-duration: var(--kb-motion-duration-dialog-enter);
+  transition-timing-function: var(--kb-motion-ease-standard-decelerate);
+
+  @starting-style {
+    background-color: transparent;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    transition-duration: var(--kb-motion-duration-micro);
   }
 }
 
@@ -514,6 +622,33 @@
   font-size: 0.75rem;
   line-height: 1.4;
   box-shadow: 0 8px 24px -12px color-mix(in srgb, var(--md-sys-color-shadow) 40%, transparent);
+  opacity: 0;
+  transition-property: opacity, translate, display, overlay;
+  transition-duration: var(--kb-motion-duration-exit-quick);
+  transition-timing-function: var(--kb-motion-ease-standard-accelerate);
+  transition-behavior: allow-discrete;
+
+  @media (prefers-reduced-motion: no-preference) {
+    translate: 0 -2px;
+  }
+}
+
+[popover].kb-infotip:popover-open {
+  opacity: 1;
+  transition-duration: var(--kb-motion-duration-micro);
+  transition-timing-function: var(--kb-motion-ease-standard-decelerate);
+
+  @starting-style {
+    opacity: 0;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    translate: 0 0;
+
+    @starting-style {
+      translate: 0 -2px;
+    }
+  }
 }
 
 @supports (position-area: block-end) {

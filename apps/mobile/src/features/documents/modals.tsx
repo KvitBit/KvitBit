@@ -61,6 +61,7 @@ function DialogShell(props: {
   readonly visible: boolean;
   readonly title: string;
   readonly onClose: () => void;
+  readonly onDismissed?: (() => void) | undefined;
   readonly children: React.ReactNode;
   readonly actions: React.ReactNode;
 }) {
@@ -72,7 +73,12 @@ function DialogShell(props: {
     base: 16,
   });
   return (
-    <BackdropModal visible={props.visible} onClose={props.onClose} backdropStyle={padding}>
+    <BackdropModal
+      visible={props.visible}
+      onClose={props.onClose}
+      onDismissed={props.onDismissed}
+      backdropStyle={padding}
+    >
       <View
         className="max-h-[88%] w-full max-w-xl gap-3 bg-surface-container-high p-6"
         style={{ borderRadius: theme.shape.panel + 12 }}
@@ -108,6 +114,7 @@ export function RecordPaymentModal(props: {
   readonly showPtdNotice: boolean;
   readonly busy: boolean;
   readonly onClose: () => void;
+  readonly onDismissed?: (() => void) | undefined;
   readonly onSubmit: (values: RecordPaymentFormValues) => void;
 }) {
   const { t, local } = useI18n();
@@ -173,6 +180,7 @@ export function RecordPaymentModal(props: {
       visible={props.visible}
       title={t("documents.payment.title")}
       onClose={props.onClose}
+      onDismissed={props.onDismissed}
       actions={
         <>
           <Button kind="text" label={t("common.action.cancel")} onPress={props.onClose} />
@@ -231,6 +239,10 @@ export function RemovePaymentModal(props: {
   const { t, local } = useI18n();
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [shownTaxDoc, setShownTaxDoc] = useState<boolean>(props.hasTaxDocument);
+  if (props.visible && shownTaxDoc !== props.hasTaxDocument) {
+    setShownTaxDoc(props.hasTaxDocument);
+  }
 
   useEffect(() => {
     if (props.visible) {
@@ -278,7 +290,7 @@ export function RemovePaymentModal(props: {
       <Text variant="bodyMedium" color="onSurfaceVariant">
         {t("documents.payment.removeBody")}
       </Text>
-      {props.hasTaxDocument && (
+      {shownTaxDoc && (
         <Banner
           tone="warning"
           text={local({

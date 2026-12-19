@@ -101,15 +101,6 @@ const quickActionLabel = (local: I18n["local"], number: string | null) =>
     vi: `Thao tác nhanh cho hóa đơn ${number ?? ""}`,
   });
 
-const canShare = (doc: DocumentView, workspace: WorkspaceSummary) =>
-  doc.share !== null || canWriteWorkspace(workspace);
-
-const currentDocument =
-  (workspaceId: WorkspaceSummary["id"], id: DocumentId) => (store: LocalStoreService) =>
-    store
-      .get({ collection: "documents", workspaceId, id, policy: "serverOnly" })
-      .pipe(Effect.map((got) => got.value));
-
 function QuickActionsSheet({
   documentId,
   workspace,
@@ -131,18 +122,46 @@ function QuickActionsSheet({
   const { run, store } = useApi();
   const overlay = useOverlay();
   const [mode, setMode] = useState<"menu" | "payment" | "copy">("menu");
+  const [closing, setClosing] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const docRemote = useManualStoreRemote(
     useMemo(() => currentDocument(workspace.id, documentId), [workspace.id, documentId]),
   );
   const doc = docRemote.state._tag === "Ready" ? docRemote.state.value : null;
+  const requestClose = () => setClosing(true);
+  const handleDismissed = () => {
+    if (closing === true) onClose();
+  };
+  const handleCopyShareLink = (loaded: DocumentView) => {
+    setError(null);
+    setMode("copy");
+    runFeatureEffect(
+      copyShareLink({
+        doc: loaded,
+        workspaceId: workspace.id,
+        run,
+        store,
+        onRefresh: docRemote.set,
+        local,
+        text,
+        overlay,
+        t,
+        onFailure: (message) => {
+          setError(message);
+          setMode("menu");
+        },
+        onSuccess: requestClose,
+      }),
+    );
+  };
   return (
     <>
       <FilterSheet
-        visible={mode !== "payment"}
+        visible={closing === false && mode !== "payment"}
         title={title}
         closeLabel={t("common.action.close")}
-        onClose={onClose}
+        onClose={requestClose}
+        onDismissed={handleDismissed}
         testID="document-quick-actions-sheet"
       >
         {error !== null && <Banner text={error} />}
@@ -151,40 +170,17 @@ function QuickActionsSheet({
           onRetry={docRemote.reload}
           loading={<ListSkeleton rows={2} label={t("common.state.loading")} />}
         >
-          {(loaded) =>
-            mode === "menu" ? (
-              <QuickActionMenu
-                doc={loaded}
-                canRecordPayment={canRecordPayment}
-                canCopyShareLink={canCopyShareLink && canShare(loaded, workspace)}
-                onRecordPayment={() => setMode("payment")}
-                onCopyShareLink={() => {
-                  setError(null);
-                  setMode("copy");
-                  runFeatureEffect(
-                    copyShareLink({
-                      doc: loaded,
-                      workspaceId: workspace.id,
-                      run,
-                      store,
-                      onRefresh: docRemote.set,
-                      local,
-                      text,
-                      overlay,
-                      t,
-                      onFailure: (message) => {
-                        setError(message);
-                        setMode("menu");
-                      },
-                      onSuccess: onClose,
-                    }),
-                  );
-                }}
-              />
-            ) : (
-              <ListSkeleton rows={1} label={t("common.state.loading")} />
-            )
-          }
+          {(loaded) => (
+            <QuickActionsBody
+              mode={mode}
+              doc={loaded}
+              workspace={workspace}
+              canRecordPayment={canRecordPayment}
+              canCopyShareLink={canCopyShareLink}
+              onRecordPayment={() => setMode("payment")}
+              onCopyShareLink={() => handleCopyShareLink(loaded)}
+            />
+          )}
         </RemoteView>
       </FilterSheet>
       {mode === "payment" && doc !== null && (
@@ -198,6 +194,45 @@ function QuickActionsSheet({
     </>
   );
 }
+
+function QuickActionsBody({
+  mode,
+  doc,
+  workspace,
+  canRecordPayment,
+  canCopyShareLink,
+  onRecordPayment,
+  onCopyShareLink,
+}: {
+  readonly mode: "menu" | "payment" | "copy";
+  readonly doc: DocumentView;
+  readonly workspace: WorkspaceSummary;
+  readonly canRecordPayment: boolean;
+  readonly canCopyShareLink: boolean;
+  readonly onRecordPayment: () => void;
+  readonly onCopyShareLink: () => void;
+}) {
+  const { t } = useI18n();
+  if (mode === "copy") return <ListSkeleton rows={1} label={t("common.state.loading")} />;
+  return (
+    <QuickActionMenu
+      doc={doc}
+      canRecordPayment={canRecordPayment}
+      canCopyShareLink={canCopyShareLink && canShare(doc, workspace)}
+      onRecordPayment={onRecordPayment}
+      onCopyShareLink={onCopyShareLink}
+    />
+  );
+}
+
+const canShare = (doc: DocumentView, workspace: WorkspaceSummary) =>
+  doc.share !== null || canWriteWorkspace(workspace);
+
+const currentDocument =
+  (workspaceId: WorkspaceSummary["id"], id: DocumentId) => (store: LocalStoreService) =>
+    store
+      .get({ collection: "documents", workspaceId, id, policy: "serverOnly" })
+      .pipe(Effect.map((got) => got.value));
 
 function QuickActionMenu({
   doc,
@@ -333,19 +368,32 @@ function PaymentQuickAction({
   const overlay = useOverlay();
   const runPayment = usePaymentMutation(workspace.id);
   const [busy, setBusy] = useState(false);
+  const [closing, setClosing] = useState(false);
+  const [openedPayment, setOpenedPayment] = useState(false);
   const today = useMemo(() => todayIsoPrague(), []);
   const receivablesRemote = useReceivables(workspace.id, today);
   const receivable = getReceivable(receivablesRemote.state, doc.id);
+  if (closing === false && receivable !== null && openedPayment === false) {
+    setOpenedPayment(true);
+  }
   // The modal resets edited fields when its default changes, including during a retry.
   const balance = receivable?.outstanding.amount;
   const defaultAmount = useMemo(() => amountOf(balance ?? "0"), [balance]);
+  const requestClose = () => setClosing(true);
+  const handleLoadingDismissed = () => {
+    if (closing === true && openedPayment === false) onClose();
+  };
+  const handlePaymentDismissed = () => {
+    if (closing === true) onClose();
+  };
   return (
     <>
       <FilterSheet
-        visible={receivable === null}
+        visible={closing === false && openedPayment === false}
         title={t("documents.payment.title")}
         closeLabel={t("common.action.close")}
-        onClose={onClose}
+        onClose={requestClose}
+        onDismissed={handleLoadingDismissed}
         testID="document-quick-actions-payment-loading"
       >
         <RemoteView
@@ -356,15 +404,16 @@ function PaymentQuickAction({
           {() => <NoOutstandingBalance />}
         </RemoteView>
       </FilterSheet>
-      {receivable !== null && (
+      {openedPayment === true && (
         <RecordPaymentModal
-          visible
+          visible={closing === false}
           currency={doc.totals.gross.currency}
           defaultAmount={defaultAmount}
           defaultMethod={doc.paymentMethod}
           showPtdNotice={false}
           busy={busy}
-          onClose={onClose}
+          onClose={requestClose}
+          onDismissed={handlePaymentDismissed}
           onSubmit={(values) => {
             setBusy(true);
             runFeatureEffect(
@@ -377,7 +426,7 @@ function PaymentQuickAction({
                 errorTranslator: { local, text },
                 overlay,
                 onActionComplete,
-                onClose,
+                onClose: requestClose,
                 setBusy,
               }),
             );

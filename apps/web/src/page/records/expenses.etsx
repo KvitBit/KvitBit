@@ -3254,7 +3254,7 @@ const viewExpenseCapture = (
       <div
         data-slot={"capture-stage"}
         class={cn(
-          "flex min-h-70 flex-col items-center justify-center gap-3 rounded-panel border border-dashed px-5 py-7 text-center transition-[background-color,border-color] duration-150 ease-out",
+          "flex min-h-70 flex-col items-center justify-center gap-3 rounded-panel border border-dashed px-5 py-7 text-center transition-[background-color,border-color] duration-[var(--kb-motion-duration-micro)] ease-[var(--kb-motion-ease-standard)]",
           model.dragActive
             ? "border-primary bg-primary-container text-on-primary-container"
             : "border-outline bg-surface-container-low",
