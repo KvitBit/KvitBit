@@ -1,6 +1,6 @@
 operation	http_routes	http_gap	mcp	web	mobile
 Workspaces.create	myWorkspaces.create		myWorkspaces.create=session: This operation uses an account session. MCP grants are bound to an existing workspace.	routes myWorkspaces.create	routes myWorkspaces.create
-Workspaces.provision	myWorkspaces.provision		myWorkspaces.provision=session: This operation uses an account session. MCP grants are bound to an existing workspace.	gap: Adopt atomic onboarding provisioning in WS-09B2.	gap: Adopt atomic onboarding provisioning in WS-10B.
+Workspaces.provision	myWorkspaces.provision		myWorkspaces.provision=session: This operation uses an account session. MCP grants are bound to an existing workspace.	routes myWorkspaces.provision	routes myWorkspaces.provision
 Workspaces.listMine	myWorkspaces.listMine		myWorkspaces.listMine=session: This operation uses an account session. MCP grants are bound to an existing workspace.	routes myWorkspaces.listMine	routes myWorkspaces.listMine
 Workspaces.acceptInvitation	invitations.accept		invitations.accept=channel: The invitation token belongs to a prospective member outside the grant's workspace context.	routes invitations.accept	routes invitations.accept
 Workspaces.lookupCompany	registry.lookupCompany		registry.lookupCompany=legacy lookup_ares	routes registry.lookupCompany	routes registry.lookupCompany
@@ -64,7 +64,7 @@ Templates.archive	templates.archive		templates.archive=tool templates_archive (c
 Templates.schedule	templates.setSchedule, templates.removeSchedule		templates.setSchedule=tool templates_set_schedule (confirm); templates.removeSchedule=tool templates_remove_schedule (confirm)	routes templates.setSchedule, templates.removeSchedule	routes templates.setSchedule, templates.removeSchedule
 Templates.resume	templates.resume		templates.resume=tool templates_resume (confirm)	routes templates.resume	routes templates.resume
 Templates.use	templates.use		templates.use=legacy create_from_template	routes templates.use	routes templates.use
-Templates.previewUse	templates.previewUse		templates.previewUse=tool templates_preview_use (read)	gap: Adopt template draft-seed preview in WS-09B2.	gap: Adopt template draft-seed preview in WS-10B.
+Templates.previewUse	templates.previewUse		templates.previewUse=tool templates_preview_use (read)	routes templates.previewUse	routes templates.previewUse
 Templates.get	templates.get		templates.get=tool templates_get (read)	routes templates.get	routes templates.get
 Templates.list	templates.list		templates.list=legacy list_invoice_templates	routes templates.list	routes templates.list
 Templates.runs	templates.runs		templates.runs=tool templates_runs (read)	routes templates.runs	routes templates.runs
