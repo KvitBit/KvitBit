@@ -1,7 +1,8 @@
 /**
  * Replays the RequestLogCas.tla traces on the real code: `Contacts.save` (withIdempotency over
  * requestLog.claim/complete, getForUpdate + update compare-and-set) on the in-memory CoreStore.
- * Each test is one selected trace reachable in the base model; its name lists the model steps per attempt
+ * The base traces exclude expiry. One extra trace checks a replay-only claim after expiry.
+ * Each base trace is reachable in the model; its name lists the model steps per attempt
  * (Claim, Existing, Lock, Commit, Abort) and it asserts the model's invariants on real state:
  * AtMostOnceEffect, ReplayReturnsStoredResult, MismatchNeverReplayed, NoLostUpdate.
  *
@@ -35,7 +36,7 @@ import {
   UserId,
   WorkspaceId,
 } from "../../packages/domain/src/contract";
-import { RequestOutcome } from "../../packages/domain/src/ports";
+import { ReplayOnly, RequestOutcome } from "../../packages/domain/src/ports";
 
 const WORKSPACE = WorkspaceId.make("01900000-0000-7000-8000-00000000a001");
 const owner: MemberCaller = {
@@ -273,5 +274,26 @@ describe("RequestLogCas traces on Contacts.save", () => {
     // NoLostUpdate: the row holds the winner's edit at revision 2
     const winner = ok(win);
     expect(row).toEqual(expect.objectContaining({ revision: 2, name: winner.name }));
+  });
+
+  test("r4 compatibility retry: Existing replays, Claim after expiry aborts before insert", async () => {
+    const result = await run(() =>
+      Effect.gen(function* () {
+        const retry = attempt(r4, k3).pipe(Effect.provideService(ReplayOnly, true));
+        const first = yield* attempt(r4, k3);
+        const live = yield* retry;
+        yield* TestClock.adjust("24 hours");
+        const expired = yield* retry;
+        return { first, live, expired, count: yield* contactCount };
+      }),
+    );
+    expect(ok(result.live)).toEqual(ok(result.first));
+    expect(result.live.replayed).toBe(true);
+    expect(failure(result.expired)).toMatchObject({
+      _tag: "Conflict",
+      reason: "idempotency_mismatch",
+    });
+    expect(result.expired.replayed).toBe(false);
+    expect(result.count).toBe(2);
   });
 });

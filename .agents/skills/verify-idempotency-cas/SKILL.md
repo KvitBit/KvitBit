@@ -35,7 +35,7 @@ Other methods that wrap `withIdempotency` or take `expectedRevision` (expenses, 
 bun run verify:formal --only idempotency.request-log-cas --only idempotency.request-log-cas-replay
 ```
 
-Exit 0 means the base model passed, each of the six mutants failed with its declared violation, and the 7 replay tests passed. About 17 s on an idle machine (base about 7 s, six mutants about 1.5 s each, replay under 1 s); 28 s measured under a load average of 21 on 12 cores. The nightly `bun run verify:formal --wide` runs `RequestLogCas_wide.cfg`. Tools: tla2tools 1.7.4 and JDK 17 (pinned in `formal/toolchain/toolchain.json`), bun 1.4.2 (also confirmed on 1.4.4), effect 4.1.4. TLC logs land in `formal/.cache/logs/idempotency.request-log-cas.*.log`.
+Exit 0 means the base model passed, each of the six mutants failed with its declared violation, and the 8 replay tests passed. About 17 s on an idle machine (base about 7 s, six mutants about 1.5 s each, replay under 1 s); 28 s measured under a load average of 21 on 12 cores. The nightly `bun run verify:formal --wide` runs `RequestLogCas_wide.cfg`. Tools: tla2tools 1.7.4 and JDK 17 (pinned in `formal/toolchain/toolchain.json`), bun 1.4.2 (also confirmed on 1.4.4), effect 4.1.4. TLC logs land in `formal/.cache/logs/idempotency.request-log-cas.*.log`.
 
 Read every TLC result, passing or failing, with `/statechart`: it turns a violation into its shortest path in plain words and charts the passing model. Give it `formal/idempotency/RequestLogCas.tla` and the config the runner used.
 
@@ -70,12 +70,12 @@ Mutants (each must fail; `Bug` constant in the mutant config):
 
 - Base (`RequestLogCas.cfg`): overlapping attempts per request r1..r5 = 2, 1, 2, 2, 1 (8 attempts), any attempt may abort before COMMIT: 120,320 distinct states, complete search.
 - Wide (`RequestLogCas_wide.cfg`, nightly): 2 attempts of every request (10 attempts), 2,774,656 distinct states, complete search, 2 min 40 s through the runner (timeout 900 s). Three attempts of r1..r4 (12) passed 2 million distinct states with a growing queue within 10 minutes, so it is not a nightly bound.
-- Replay: 7 traces on one seeded Contact at revision 1 (`requestLogCas.replay.test.ts`), each named by its model steps and reachable in the base model: replay after commit; mismatch on a reused key; r3 stale twice, r5 commits on the same key, then r1's retry replays r1's result while the row is at revision 3; abort after `Lock` then retry; overlapping duplicate edit; overlapping duplicate create; overlapping competing edits.
+- Replay: one extra create across expiry plus 7 traces on one seeded Contact at revision 1 (`requestLogCas.replay.test.ts`), each named by its model steps and reachable in the base model: replay after commit; mismatch on a reused key; r3 stale twice, r5 commits on the same key, then r1's retry replays r1's result while the row is at revision 3; abort after `Lock` then retry; overlapping duplicate edit; overlapping duplicate create; overlapping competing edits.
 
 ## Assumptions and what is not covered
 
 - Claim waiting and row locks follow the `CoreStore` port docblocks (Postgres semantics). Only the in-memory store exists in core today; it serializes whole transactions, so the replay interleaves attempts only between transactions. The SQL adapter's waits, `SELECT … FOR UPDATE`, unique-violation handling and serialization retries belong to the Postgres 17 contention job (`*.contention.ts`), not to this skill.
-- The request-key TTL (24 h) never passes inside a run: a replay after expiry runs the body again by design and is not modelled. One Workspace scope; User scopes behave the same and are not modelled.
+- The TLC model excludes TTL expiry. The extra in-memory trace advances 24 hours. An ordinary expired key can run again. A ReplayOnly compatibility retry must abort a fresh claim before the body runs. One Workspace scope; User scopes behave the same and are not modelled.
 - `Contacts.save`'s same-content no-op edit (returns the row unchanged, no revision bump) and IČO unique-index conflicts (`ensureIcoFree`, `UniqueViolation`) are not modelled.
 - The model's payload stands for the whole fingerprint (`[method, encoded payload]`); a method that leaves an input out of its payload (rule in the `withIdempotency` docblock) is a per-method bug this model cannot see.
 - MCP preview → confirm tokens (single use, bound to revision and args, ADR-0005 table row) are not covered: core has no confirmation-token issuance or redemption yet, only the api-contract helpers `confirmStep`, `confirmationBoundArgs` and `mcpConfirmRequestKey` in `packages/api-contract/src/mcp.ts`. When the MCP edge lands, extend the model with a token issue/redeem step bound to the preview's revision and `confirmationBoundArgs` hash, and a mutant that redeems twice.
@@ -94,6 +94,8 @@ Mutants (each must fail; `Bug` constant in the mutant config):
 When a change to the covered files is intended: re-read the changed code against the step table; change the model or the replay traces to match; keep every invariant as written; run the command above; commit your intended change first (a WIP commit is fine), so the scratch break can be undone without losing it; break the real code once (for example `if (false && …)` around the fingerprint compare in `idempotency.ts`) to see the replay fail; undo only the break with `git checkout HEAD -- <file>`; check `git diff HEAD` is empty; rerun green; then `bun run verify:formal --update-digests --only idempotency.request-log-cas --only idempotency.request-log-cas-replay` and move the sync commit below and in the manifest entries. Commit verification and digest updates separately from product fixes.
 
 ## Coverage record
+
+- Sync commit `f38ace69d`: the TLC model remains in sync. A replay-only miss follows Claim then Abort. Expiry is outside the model, so the replay harness checks both a live match and a miss at expiry. Removing the fresh-claim guard caused this new trace to fail. Restoring it passed all traces.
 
 - Sync commit: `d8f312f54` (updated: renamed `CoreStoreShape` to `CoreStoreService` in `CoreStore.ts`, `formal/manifest.json` `guardedSymbols`, and this skill; `store/memory.ts` and `contacts/live.ts` only refactored nested ternaries without behavior changes; model, mutants and 7 replays rerun green).
 
