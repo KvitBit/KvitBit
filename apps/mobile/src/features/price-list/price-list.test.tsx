@@ -13,6 +13,7 @@ import { Autosave } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import * as Network from "expo-network";
 import { act, type ReactElement } from "react";
@@ -358,14 +359,23 @@ describe("usePriceList autosave", () => {
       const network = reconnectNetwork();
       const writes: Array<string | null> = [];
       let revision = sampleItem.revision;
-      const item = () => ({ ...sampleItem, revision, unitPrice: "2400" });
+      let itemId: PriceListItemId = sampleItem.id;
+      const item = () => ({ ...sampleItem, id: itemId, revision, unitPrice: "2400" });
       const server = Bun.serve({
         port: 0,
-        fetch: (req) => {
+        fetch: async (req) => {
           if (Str.endsWith("/changes")(new URL(req.url).pathname))
             return Response.json({ changes: [], nextCursor: "0", hasMore: false, tag: "feed-v1" });
           if (req.method === "GET") return Response.json([item()]);
-          if (req.method === "POST") return Response.json(item(), { status: 201 });
+          if (req.method === "POST") {
+            const decoded = Schema.decodeUnknownOption(Schema.Struct({ id: PriceListItemId }))(
+              await req.json(),
+            );
+            if (Option.isSome(decoded)) {
+              itemId = decoded.value.id;
+            }
+            return Response.json(item(), { status: 201 });
+          }
           const match = req.headers.get("if-match");
           writes.push(match);
           if (match !== `"${revision}"`)
@@ -452,7 +462,7 @@ describe("usePriceList autosave", () => {
           attempts: 150,
         });
         expect(current().draft.form?.name).toBe("Still typing");
-        expect(current().draft.form?.editingId).toBe(sampleItem.id);
+        expect(current().draft.form?.editingId).toBe(itemId);
         await act(() => current().autosave.flush());
         await waitForRender({
           check: () => current().draft.form?.editingRevision === 4,
@@ -562,7 +572,7 @@ describe("usePriceList autosave", () => {
       expect(pendingPriceListForm(restored)).toMatchObject({
         name: "Edited locally",
         unitPrice: "25.5",
-        editingId: { pendingIntentId: initial.head.id },
+        editingId: draft.editingId,
         editingRevision: null,
       });
       expect(restored.latest.target).toEqual({ _tag: "Pending", intentId: initial.head.id });

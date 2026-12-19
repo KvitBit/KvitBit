@@ -3,8 +3,8 @@ import { Remote } from "@kvitbit/ui-port/api";
 import {
   EditConflicts,
   type EditReview,
+  hasReviewConflict,
   type Intent,
-  isReviewKind,
   type LocalStoreShape,
   OutboxReducer,
   type UnavailableEdit,
@@ -122,7 +122,7 @@ export function editReminders({
     )
       return [];
     const { kind, target } = row;
-    if (!isReviewKind(kind)) return [];
+    if (!hasReviewConflict(kind)) return [];
     const key = kind + target.id;
     if (seen.has(key)) return [];
     seen.add(key);

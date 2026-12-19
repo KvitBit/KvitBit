@@ -1,9 +1,4 @@
-import {
-  emptyPlan,
-  StorageAborted,
-  type StorageError,
-  StorageVersionChanged,
-} from "@kvitbit/ui-port/local";
+import { StorageAborted, type StorageError, StorageVersionChanged } from "@kvitbit/ui-port/local";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
@@ -39,19 +34,14 @@ const status = Effect.fn("SQLite.importStatus")(function* (sql: Database) {
 });
 
 const copy = Effect.fn("SQLite.copyScope")(function* (sql: Database, entry: Entry) {
-  const { scope, cache, rows, confirmations, lostAt } = entry;
+  const { scope, cache, rows, lostAt } = entry;
   const { lifetime } = yield* ensureScope(sql, scope);
   const key = yield* scopeKey(scope).pipe(Effect.mapError(invalid));
-  yield* reduce(sql, lifetime, scope, [], () => [rows, undefined, confirmations]);
+  yield* reduce(sql, lifetime, scope, () => [rows, undefined]);
   yield* statement(
     sql`UPDATE local_session SET lost_at=${Option.getOrNull(lostAt)} WHERE lifetime=${lifetime}`,
   );
-  yield* importCache(sql)(key).write({
-    ...emptyPlan,
-    putRecords: cache.records,
-    putLists: cache.lists,
-    checkpoint: Option.fromNullishOr(cache.checkpoint),
-  });
+  yield* importCache(sql)(key).write(cache);
 });
 
 const verifyScope = Effect.fn("SQLite.verifyScope")(function* (sql: Database, entry: Entry) {
@@ -65,13 +55,7 @@ const verifyScope = Effect.fn("SQLite.verifyScope")(function* (sql: Database, en
   );
   const meta = yield* metadata(sql, lifetime, scope);
   const rows = yield* readRows(sql, lifetime, scope);
-  if (
-    !(
-      Equal.equals(rows, entry.rows) &&
-      Equal.equals(meta.confirmations, entry.confirmations) &&
-      Equal.equals(meta.lost, entry.lostAt)
-    )
-  )
+  if (!(Equal.equals(rows, entry.rows) && Equal.equals(meta.lost, entry.lostAt)))
     return yield* invalid();
   const read = importCache(sql)(key);
   const checkpoint = yield* read.readCheckpoint;
@@ -83,6 +67,18 @@ const verifyScope = Effect.fn("SQLite.verifyScope")(function* (sql: Database, en
   for (const list of cache.lists) {
     const saved = yield* read.readList(list.collection, list.key);
     if (!Equal.equals(saved, Option.some(list))) return yield* invalid();
+  }
+  for (const row of cache.lookups) {
+    const saved = yield* read.readLookup(row.id);
+    if (!Equal.equals(saved, Option.some(row))) return yield* invalid();
+  }
+  for (const row of cache.progress) {
+    const saved = yield* read.readProgress(row.collection);
+    if (!Equal.equals(saved, Option.some(row))) return yield* invalid();
+  }
+  for (const row of cache.views) {
+    const saved = yield* read.readView(row.key);
+    if (!Equal.equals(saved, Option.some(row))) return yield* invalid();
   }
 });
 

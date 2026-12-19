@@ -6,7 +6,7 @@ import {
   type PriceListItemView,
   VatTreatment,
 } from "@kvitbit/domain/contract";
-import type { LocalStoreShape, RecordRef } from "@kvitbit/ui-port/local";
+import { type LocalStoreShape, type RecordRef, recordIdOf } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
@@ -202,9 +202,14 @@ export function pendingPriceListForm({
   const decoded = decodePendingItem(latest.payload);
   if (Option.isNone(decoded)) return null;
   const item = decoded.value;
+  const minted = head.target === null ? recordIdOf(head) : null;
   const editingId =
     head.target === null
-      ? { pendingIntentId: head.id }
+      ? minted !== null
+        ? Option.getOrElse(Schema.decodeOption(PriceListItemId)(minted), () => ({
+            pendingIntentId: head.id,
+          }))
+        : { pendingIntentId: head.id }
       : head.target._tag === "Server"
         ? Option.getOrNull(Schema.decodeOption(PriceListItemId)(head.target.id))
         : null;

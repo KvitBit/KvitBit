@@ -163,6 +163,7 @@ describe("Contacts over LocalStore", () => {
           intentId: intent.id,
           kind: "contacts.update",
           targetId: CONTACT_ID,
+          recordId: CONTACT_ID,
           attention: false,
         },
       }),

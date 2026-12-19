@@ -169,10 +169,9 @@ const guard = Effect.fn("LocalEngine.guard")(function* (engine: Engine, call: On
   // a write from a tab whose user signed out, switched or lost the session could land under
   // another user's cookie; one racing this tab's own sign-in waits for it instead
   if (!isReadOnly(call)) yield* EngineContext.settled(engine);
-  const [user, paused] = yield* Effect.all([Ref.get(engine.user), Ref.get(engine.paused)], {
-    concurrency: 1,
-  });
-  if (!isReadOnly(call) && (Option.isNone(user) || paused)) return yield* UiError.signedOut;
+  const state = yield* Ref.get(engine.session);
+  if (!isReadOnly(call) && (state._tag !== "Active" || state.paused))
+    return yield* UiError.signedOut;
   const touched = touchedAggregates(call);
   if (touched.aggregates.length === 0) return;
   const scopes = yield* EngineContext.userScopes(engine).pipe(

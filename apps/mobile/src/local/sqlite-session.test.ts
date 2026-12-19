@@ -130,7 +130,7 @@ test("a 401 pauses delivery until the same user resumes with the original reques
       const rows = yield* stored.readOutbox;
       const pending = Option.getOrThrow(Arr.head(rows));
       expect(pending.state._tag).toBe("NeedsSignIn");
-      const paused = yield* Ref.get(engine.paused);
+      const paused = (yield* Ref.get(engine.session)).paused;
       expect(paused).toBe(true);
       yield* LocalEngine.tick(engine);
       expect(server.sent).toHaveLength(1);

@@ -28,7 +28,10 @@ export const scopeStorage = (connection: Connection): ScopeStorage => {
   return {
     readRecord: (collection, id) => connection.run(CACHE_READ, Bodies.readRecord(collection, id)),
     readList: (collection, key) => connection.run(CACHE_READ, Bodies.readList(collection, key)),
-    readCoverage: (key) => connection.run(CACHE_READ, Bodies.readCoverage(key)),
+    readLookup: (id) => connection.run(CACHE_READ, Bodies.readLookup(id)),
+    readProgress: (collection) => connection.run(CACHE_READ, Bodies.readProgress(collection)),
+    readView: (key) => connection.run(CACHE_READ, Bodies.readView(key)),
+    readCoverage: connection.run(CACHE_READ, Bodies.readCoverage),
     readCheckpoint: connection.run(CACHE_READ, Bodies.readCheckpoint),
     commitCache: (plan) =>
       CachePlanner.preserveOnQuota(plan)
@@ -39,7 +42,6 @@ export const scopeStorage = (connection: Connection): ScopeStorage => {
             ),
           ),
     readOutbox: connection.run(OUTBOX_READ, Bodies.readOutbox),
-    readConfirmations: connection.run(RETENTION_READ, Bodies.readConfirmations),
     updateOutbox: (f) => connection.run(OUTBOX_WRITE, Bodies.updateOutbox(f)),
     wipeCache,
     readLostAt: connection.run(RETENTION_READ, Bodies.readLostAt),

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { IsoDate } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Option from "effect/Option";
@@ -6,6 +7,8 @@ import * as Option from "effect/Option";
 import {
   CachePlanner,
   emptyCache,
+  hasReviewConflict,
+  INTENT_SPECS,
   type Intent,
   OutboxReducer,
   REPLAY_WINDOW_MS,
@@ -194,18 +197,46 @@ describe("checkpoint compare-and-set", () => {
     expect(Option.map(plan.checkpoint, (c) => c.tag)).toEqual(Option.some(null));
   });
 
-  test("quoted document collection tags expire at Prague midnight", () => {
-    const list = {
+  test("document lists expire at Prague midnight via explicit validForDate", () => {
+    const beforeMidnight = Date.parse("2026-07-01T21:59:59Z");
+    const afterMidnight = Date.parse("2026-07-01T22:00:00Z");
+    const planned = CachePlanner.planList(
+      "documents",
+      "[]",
+      { _tag: "Fresh", ids: [], revisions: [], tag: '"opaque-tag"', body: [] },
+      beforeMidnight,
+    );
+    const list = planned.putLists[0];
+    expect(list?.validForDate).toBe(IsoDate.make("2026-07-01"));
+    expect(list !== undefined && CachePlanner.isListFresh(list, beforeMidnight)).toBe(true);
+    expect(list !== undefined && CachePlanner.isListFresh(list, afterMidnight)).toBe(false);
+    const legacy = {
       collection: "documents",
       key: "[]",
       tag: '"16.20260701"',
       stale: false,
       ids: [],
       body: [],
-      storedAt: T0,
+      storedAt: beforeMidnight,
     } as const;
-    expect(CachePlanner.isListFresh(list, Date.parse("2026-07-01T21:59:59Z"))).toBe(true);
-    expect(CachePlanner.isListFresh(list, Date.parse("2026-07-01T22:00:00Z"))).toBe(false);
+    expect(CachePlanner.isListFresh(legacy, beforeMidnight)).toBe(false);
+    const contacts = CachePlanner.planList(
+      "contacts",
+      "[]",
+      { _tag: "Fresh", ids: [], revisions: [], tag: "tag", body: [] },
+      beforeMidnight,
+    );
+    expect(contacts.putLists[0]?.validForDate).toBeNull();
+  });
+
+  test("spec conflictStrategy classifies review, stale, and idempotent intents structurally", () => {
+    expect(hasReviewConflict("contacts.update")).toBe(true);
+    expect(hasReviewConflict("documents.editDraft")).toBe(true);
+    expect(hasReviewConflict("templates.removeSchedule")).toBe(false);
+    expect(INTENT_SPECS["templates.removeSchedule"].conflictStrategy).toBe("stale");
+    expect(INTENT_SPECS["notifications.markRead"].conflictStrategy).toBe("idempotent");
+    expect(INTENT_SPECS["contacts.create"].isCreate).toBe(true);
+    expect(INTENT_SPECS["contacts.update"].isCreate).toBe(false);
   });
 
   test("a feed page read after cursor 2 advances a stored cursor 2", () => {

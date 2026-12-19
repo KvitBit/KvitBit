@@ -11,7 +11,7 @@ import { LOOKUP_SCHEMAS, type LookupKind, type LookupRequest, type LookupValue }
 import type { ScopeStorage } from "../ports";
 import { databaseName, type Intent, type Reply, type StorageScope } from "../schema";
 import { TemplateOverlay } from "../templateOverlay";
-import { type Engine, EngineContext } from "./context";
+import { type Engine, EngineContext, isEphemeralSession } from "./context";
 import { Reads } from "./reads";
 import { type Dispatch, Sync } from "./sync";
 import { Tracking } from "./tracking";
@@ -92,12 +92,12 @@ const lookup = <K extends LookupKind>(
 ): Effect.Effect<LookupValue<K>, UiError> =>
   Effect.gen(function* () {
     yield* EngineContext.settled(engine);
-    const user = yield* Ref.get(engine.user);
-    if (Option.isNone(user) || (yield* Ref.get(engine.paused))) return yield* UiError.signedOut;
+    const state = yield* Ref.get(engine.session);
+    if (state._tag !== "Active" || state.paused) return yield* UiError.signedOut;
     const scope: StorageScope =
       request.workspaceId === undefined
-        ? { _tag: "Account", userId: user.value }
-        : { _tag: "Workspace", userId: user.value, workspaceId: request.workspaceId };
+        ? { _tag: "Account", userId: state.userId }
+        : { _tag: "Workspace", userId: state.userId, workspaceId: request.workspaceId };
     const sent = yield* Sync.dispatch(engine, scope);
     const storage = yield* open(engine, scope);
     const cacheFirst = (request.policy ?? "cacheFirst") === "cacheFirst";
@@ -194,9 +194,9 @@ const lookupValue = <K extends LookupKind>(
 
 interface Snapshot {
   readonly entries: Entries;
-  readonly revision: number;
+  readonly generation: number;
 }
-const empty: Snapshot = { entries: {}, revision: 0 };
+const empty: Snapshot = { entries: {}, generation: 0 };
 
 const read = Effect.fn("LocalEngine.readLookups")(function* (
   engine: Engine,
@@ -204,15 +204,13 @@ const read = Effect.fn("LocalEngine.readLookups")(function* (
   storage: ScopeStorage | null,
 ) {
   if (storage === null) return empty;
-  const row = yield* storage
-    .readRecord("lookups", ROW)
-    .pipe(Effect.orElseSucceed(() => Option.none()));
+  const row = yield* storage.readLookup(ROW).pipe(Effect.orElseSucceed(() => Option.none()));
   // A concurrent redaction can block the snapshot while storage is reading it.
   if (Option.isNone(row) || !(yield* Tracking.snapshotsAllowed(engine, scope))) return empty;
   const entries = row.value.stale
     ? {}
     : Option.getOrElse(decodeEntries(row.value.body), () => ({}));
-  return { entries, revision: row.value.revision } satisfies Snapshot;
+  return { entries, generation: row.value.generation } satisfies Snapshot;
 });
 
 const tagsOf = (entries: Entries, requested?: LookupKind) => {
@@ -282,7 +280,7 @@ const persist = Effect.fn("LocalEngine.persistLookups")(function* (
 ) {
   const now = yield* engine.clock.now;
   const replace = (body: Entries) => {
-    const plan = CachePlanner.planRecord("lookups", ROW, before.revision + 1, body, now);
+    const plan = CachePlanner.planLookup(ROW, before.generation + 1, body, now);
     return storage.commitCache(EngineContext.tagRead(plan, cursor));
   };
   const saved = yield* Effect.result(replace(entries));
@@ -311,7 +309,8 @@ const locked = (engine: Engine, scope: StorageScope, work: Effect.Effect<Entries
     : work;
 
 const open = Effect.fn("LocalEngine.openLookups")(function* (engine: Engine, scope: StorageScope) {
-  if (yield* Ref.get(engine.ephemeral)) return null;
+  const state = yield* Ref.get(engine.session);
+  if (isEphemeralSession(state)) return null;
   if ((yield* Tracking.access(engine, scope)) === "denied")
     return yield* Forbidden.make({ action: "workspace.read" });
   if (scope._tag === "Workspace") yield* Tracking.track(engine, scope.workspaceId);
@@ -328,12 +327,12 @@ const open = Effect.fn("LocalEngine.openLookups")(function* (engine: Engine, sco
 
 const sync = Effect.fn("LocalEngine.syncLookups")(
   function* (engine: Engine, workspaceId?: string) {
-    const user = yield* EngineContext.storedUser(engine);
-    if (Option.isNone(user) || (yield* Ref.get(engine.paused))) return;
+    const state = yield* Ref.get(engine.session);
+    if (state._tag !== "Active" || state.mode !== "stored" || state.paused) return;
     const scope: StorageScope =
       workspaceId === undefined
-        ? { _tag: "Account", userId: user.value }
-        : { _tag: "Workspace", userId: user.value, workspaceId };
+        ? { _tag: "Account", userId: state.userId }
+        : { _tag: "Workspace", userId: state.userId, workspaceId };
     const sent = yield* Sync.dispatch(engine, scope);
     const storage = yield* open(engine, scope);
     if (storage === null) return;

@@ -5,8 +5,9 @@ import {
   type CachePlan,
   CachePlanner,
   Checkpoint,
-  emptyCache,
-  emptyPlan,
+  CollectionProgress,
+  LookupSnapshot,
+  SavedView,
   type ScopeStorage,
   StorageAborted,
   type StorageError,
@@ -21,36 +22,65 @@ import { checkVersion, scopeKey, statement, transaction } from "./sqlite-store";
 
 type Cache = Pick<
   ScopeStorage,
-  "readRecord" | "readList" | "readCheckpoint" | "readCoverage" | "commitCache" | "wipeCache"
+  | "readRecord"
+  | "readList"
+  | "readLookup"
+  | "readProgress"
+  | "readView"
+  | "readCheckpoint"
+  | "readCoverage"
+  | "commitCache"
+  | "wipeCache"
 >;
 type Database = SqlClient.SqlClient;
 const invalid = () => StorageAborted.make({ reason: "Invalid SQLite cache row" });
 const encode = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
-const json = (value: CachedList | CachedRecord | Checkpoint | null) =>
-  encode(value).pipe(Effect.mapError(invalid));
+const json = (
+  value:
+    | CachedList
+    | CachedRecord
+    | Checkpoint
+    | CollectionProgress
+    | LookupSnapshot
+    | SavedView
+    | null,
+) => encode(value).pipe(Effect.mapError(invalid));
 
-const decode = <A>(schema: Schema.Codec<A>) => {
-  const parse = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
-  const valid = Schema.is(schema);
-  return Effect.fnUntraced(function* (rows: readonly object[]) {
-    const [row] = rows;
-    if (row === undefined) return Option.none<A>();
-    if (!("payload" in row)) return yield* invalid();
-    const value = yield* parse(row.payload).pipe(Effect.mapError(invalid));
-    // Keep original key order for the planner’s serialized progress comparison.
-    if (!valid(value)) return yield* invalid();
-    return Option.some(
-      "invalidated" in row && row.invalidated === 1 ? { ...value, stale: true } : value,
-    );
+interface StoredRow {
+  readonly payload?: unknown;
+  readonly invalidated?: unknown;
+}
+
+const decodeRow = <A, E>(schema: Schema.Codec<A, E>) => {
+  const decode = Schema.decodeUnknownEffect(Schema.fromJsonString(schema));
+  return Effect.fnUntraced(function* (row: StoredRow) {
+    if (row.payload === undefined) return yield* invalid();
+    const value = yield* decode(row.payload).pipe(Effect.mapError(invalid));
+    return row.invalidated === 1 ? { ...value, stale: true } : value;
   });
 };
-const record = decode(CachedRecord);
-const list = decode(CachedList);
-const checkpoint = decode(Checkpoint);
+
+const decodeOne = <A, E>(schema: Schema.Codec<A, E>) => {
+  const one = decodeRow(schema);
+  return Effect.fnUntraced(function* (rows: readonly StoredRow[]) {
+    const [row] = rows;
+    if (row === undefined) return Option.none<A>();
+    const decoded = yield* one(row);
+    return Option.some(decoded);
+  });
+};
+
+const record = decodeOne(CachedRecord);
+const list = decodeOne(CachedList);
+const lookup = decodeOne(LookupSnapshot);
+const progress = decodeOne(CollectionProgress);
+const view = decodeOne(SavedView);
+const viewRow = decodeRow(SavedView);
+const checkpoint = decodeOne(Checkpoint);
 
 function readers(sql: Database, scope: string) {
   return {
-    readRecord: (collection: CachedRecord["collection"], id: string) =>
+    readRecord: (collection: CachedCollection, id: string) =>
       statement(
         sql`SELECT payload, invalidated FROM cache_record WHERE scope_key=${scope} AND collection=${collection} AND id=${id}`,
       ).pipe(Effect.flatMap(record)),
@@ -58,6 +88,21 @@ function readers(sql: Database, scope: string) {
       statement(
         sql`SELECT payload, invalidated FROM cache_list WHERE scope_key=${scope} AND collection=${collection} AND page=${key}`,
       ).pipe(Effect.flatMap(list)),
+    readLookup: (id: string) =>
+      statement(
+        sql`SELECT payload, invalidated FROM cache_lookup WHERE scope_key=${scope} AND id=${id}`,
+      ).pipe(Effect.flatMap(lookup)),
+    readProgress: (collection: CachedCollection) =>
+      statement(
+        sql`SELECT payload, invalidated FROM cache_progress WHERE scope_key=${scope} AND collection=${collection}`,
+      ).pipe(Effect.flatMap(progress)),
+    readView: (key: string) =>
+      statement(
+        sql`SELECT payload FROM cache_view WHERE scope_key=${scope} AND view_key=${key}`,
+      ).pipe(Effect.flatMap(view)),
+    readViews: statement(
+      sql`SELECT payload FROM cache_view WHERE scope_key=${scope} ORDER BY saved_at DESC, view_key ASC`,
+    ).pipe(Effect.flatMap((rows) => Effect.forEach(rows, viewRow, { concurrency: 1 }))),
     readCheckpoint: statement(
       sql`SELECT payload FROM cache_checkpoint WHERE scope_key=${scope}`,
     ).pipe(Effect.flatMap(checkpoint)),
@@ -96,25 +141,7 @@ const updateRecords = Effect.fn("SQLite.updateRecords")(function* (
   scope: string,
   plan: CachePlan,
 ) {
-  const ordinary = Arr.filter(plan.putRecords, (row) => row.collection !== "lookups");
-  const lookups = Arr.filter(plan.putRecords, (row) => row.collection === "lookups");
-  yield* writeRecords(sql, scope, ordinary);
-  // Replay just this snapshot through the shared generation and redaction rule.
-  for (const row of lookups) {
-    const key = CachePlanner.recordKey(row.collection, row.id);
-    const current = yield* readers(sql, scope).readRecord(row.collection, row.id);
-    const records = new Map(
-      current.pipe(
-        Option.toArray,
-        Arr.map((value) => [key, value] as const),
-      ),
-    );
-    const next = CachePlanner.applyCachePlan(
-      { ...emptyCache, records },
-      { ...emptyPlan, putRecords: [row] },
-    );
-    yield* writeRecords(sql, scope, Array.from(next.records.values()));
-  }
+  yield* writeRecords(sql, scope, plan.putRecords);
   for (const { collection, id } of plan.staleRecords)
     yield* statement(
       sql`UPDATE cache_record SET invalidated=1 WHERE scope_key=${scope} AND collection=${collection} AND id=${id}`,
@@ -125,24 +152,62 @@ const updateRecords = Effect.fn("SQLite.updateRecords")(function* (
     );
 });
 
-// One point read for the backfill marker: its invalidation records the changed ids in its body.
-// Its ids stay empty, so membership links never need rewriting.
-const invalidate = Effect.fn("SQLite.invalidate")(function* (
+const writeLookupRow = Effect.fn("SQLite.writeLookupRow")(function* (
   sql: Database,
   scope: string,
-  collection: CachedCollection,
+  row: LookupSnapshot,
+) {
+  const payload = yield* json(row);
+  const invalidated = row.stale ? 1 : 0;
+  yield* statement(sql`INSERT INTO cache_lookup(scope_key,id,generation,payload,invalidated)
+    VALUES (${scope},${row.id},${row.generation},${payload},${invalidated})
+    ON CONFLICT(scope_key, id) DO UPDATE SET
+    generation=excluded.generation, payload=excluded.payload, invalidated=excluded.invalidated`);
+});
+
+const updateLookup = Effect.fn("SQLite.updateLookup")(function* (
+  sql: Database,
+  scope: string,
   plan: CachePlan,
 ) {
-  const key = CachePlanner.backfillKey;
-  const marker = yield* readers(sql, scope).readList(collection, key);
-  yield* statement(
-    sql`UPDATE cache_list SET invalidated=1 WHERE scope_key=${scope} AND collection=${collection} AND invalidated=0`,
-  );
-  if (Option.isNone(marker)) return;
-  const payload = yield* json(CachePlanner.invalidateList(marker.value, plan));
-  yield* statement(
-    sql`UPDATE cache_list SET payload=${payload}, invalidated=1 WHERE scope_key=${scope} AND collection=${collection} AND page=${key}`,
-  );
+  if (plan.putLookup !== undefined) {
+    const current = yield* readers(sql, scope).readLookup(plan.putLookup.id);
+    const merged = CachePlanner.mergeLookup(current, plan.putLookup);
+    if (Option.isSome(merged)) yield* writeLookupRow(sql, scope, merged.value);
+  }
+  if (plan.deleteLookup !== undefined) {
+    yield* statement(
+      sql`DELETE FROM cache_lookup WHERE scope_key=${scope} AND id=${plan.deleteLookup}`,
+    );
+  }
+});
+
+const writeProgressRow = Effect.fn("SQLite.writeProgressRow")(function* (
+  sql: Database,
+  scope: string,
+  row: CollectionProgress,
+) {
+  const payload = yield* json(row);
+  const invalidated = row.stale ? 1 : 0;
+  yield* statement(sql`INSERT INTO cache_progress(scope_key,collection,payload,invalidated)
+    VALUES (${scope},${row.collection},${payload},${invalidated})
+    ON CONFLICT(scope_key, collection) DO UPDATE SET
+    payload=excluded.payload, invalidated=excluded.invalidated`);
+});
+
+const updateProgress = Effect.fn("SQLite.updateProgress")(function* (
+  sql: Database,
+  scope: string,
+  plan: CachePlan,
+) {
+  if (plan.putProgress !== undefined) yield* writeProgressRow(sql, scope, plan.putProgress);
+  const read = readers(sql, scope);
+  for (const collection of plan.staleLists) {
+    const current = yield* read.readProgress(collection);
+    if (Option.isSome(current)) {
+      yield* writeProgressRow(sql, scope, CachePlanner.invalidateProgress(current.value, plan));
+    }
+  }
 });
 
 const updateLists = Effect.fn("SQLite.updateLists")(function* (
@@ -164,10 +229,56 @@ const updateLists = Effect.fn("SQLite.updateLists")(function* (
       yield* statement(sql`INSERT INTO cache_member ${sql.insert(links)} ON CONFLICT DO NOTHING`);
     }
   }
-  for (const collection of plan.staleLists) yield* invalidate(sql, scope, collection, plan);
+  for (const collection of plan.staleLists) {
+    yield* statement(
+      sql`UPDATE cache_list SET invalidated=1 WHERE scope_key=${scope} AND collection=${collection} AND invalidated=0`,
+    );
+  }
   for (const { collection, id } of plan.dropListsWith)
     yield* statement(sql`DELETE FROM cache_list WHERE scope_key=${scope} AND collection=${collection} AND page IN
       (SELECT page FROM cache_member WHERE scope_key=${scope} AND collection=${collection} AND id=${id})`);
+});
+
+const writeViewRow = Effect.fn("SQLite.writeViewRow")(function* (
+  sql: Database,
+  scope: string,
+  row: SavedView,
+) {
+  const payload = yield* json(row);
+  yield* statement(sql`INSERT INTO cache_view(scope_key,view_key,saved_at,payload)
+    VALUES (${scope},${row.key},${row.savedAt},${payload})
+    ON CONFLICT(scope_key, view_key) DO UPDATE SET
+    saved_at=excluded.saved_at, payload=excluded.payload`);
+});
+
+const updateViews = Effect.fn("SQLite.updateViews")(function* (
+  sql: Database,
+  scope: string,
+  head: Option.Option<Checkpoint>,
+  plan: CachePlan,
+) {
+  if (plan.view !== undefined) {
+    if (plan.view.value === null) {
+      yield* statement(sql`DELETE FROM cache_view WHERE scope_key=${scope}`);
+      return;
+    }
+    const existing = yield* readers(sql, scope).readViews;
+    const kept = CachePlanner.boundViews(existing, plan.view.value);
+    const keptKeys = new Set(Arr.map(kept, (row) => row.key));
+    for (const row of existing) {
+      if (!keptKeys.has(row.key)) {
+        yield* statement(
+          sql`DELETE FROM cache_view WHERE scope_key=${scope} AND view_key=${row.key}`,
+        );
+      }
+    }
+    const saved = Arr.findFirst(kept, (row) => row.key === plan.view?.value?.key);
+    if (Option.isSome(saved)) yield* writeViewRow(sql, scope, saved.value);
+    return;
+  }
+  if (CachePlanner.viewsClearedByCheckpoint(head, plan.checkpoint)) {
+    yield* statement(sql`DELETE FROM cache_view WHERE scope_key=${scope}`);
+  }
 });
 
 const apply = Effect.fn("SQLite.apply")(function* (sql: Database, scope: string, raw: CachePlan) {
@@ -175,12 +286,14 @@ const apply = Effect.fn("SQLite.apply")(function* (sql: Database, scope: string,
   const head = yield* read.readCheckpoint;
   const plan = CachePlanner.guardPlan(head, raw);
   if (plan.progressAfter !== undefined) {
-    const { collection, key, previous } = plan.progressAfter;
-    const saved = yield* read.readList(collection, key);
-    if ((yield* saved.pipe(Option.getOrNull, json)) !== (yield* json(previous))) return;
+    const saved = yield* read.readProgress(plan.progressAfter.collection);
+    if (!CachePlanner.sameProgress(Option.getOrNull(saved), plan.progressAfter.previous)) return;
   }
   yield* updateRecords(sql, scope, plan);
   yield* updateLists(sql, scope, plan);
+  yield* updateLookup(sql, scope, plan);
+  yield* updateProgress(sql, scope, plan);
+  yield* updateViews(sql, scope, head, plan);
   if (Option.isSome(plan.checkpoint))
     yield* statement(sql`INSERT INTO cache_checkpoint(scope_key,payload) VALUES (${scope},${yield* json(plan.checkpoint.value)})
       ON CONFLICT(scope_key) DO UPDATE SET payload=excluded.payload`);
@@ -188,6 +301,9 @@ const apply = Effect.fn("SQLite.apply")(function* (sql: Database, scope: string,
 
 const wipe = Effect.fn("SQLite.wipe")(function* (sql: Database, scope: string) {
   yield* statement(sql`DELETE FROM cache_checkpoint WHERE scope_key=${scope}`);
+  yield* statement(sql`DELETE FROM cache_view WHERE scope_key=${scope}`);
+  yield* statement(sql`DELETE FROM cache_progress WHERE scope_key=${scope}`);
+  yield* statement(sql`DELETE FROM cache_lookup WHERE scope_key=${scope}`);
   yield* statement(sql`DELETE FROM cache_list WHERE scope_key=${scope}`);
   yield* statement(sql`DELETE FROM cache_record WHERE scope_key=${scope}`);
 });
@@ -203,18 +319,21 @@ export const openCache = Effect.fn("SQLite.openCache")(function* (
   const read = readers(sql, scope);
   const atomic = <A>(work: Effect.Effect<A, StorageError>) =>
     guard.pipe(Effect.andThen(work), transaction(sql), run);
-  const coverage = Effect.fn("SQLite.coverage")(function* (key: string) {
+  const coverage = Effect.fn("SQLite.coverage")(function* () {
     const head = yield* read.readCheckpoint;
-    const markers = yield* Effect.forEach(CachedCollection.literals, (c) => read.readList(c, key), {
+    const rows = yield* Effect.forEach(CachedCollection.literals, (c) => read.readProgress(c), {
       concurrency: 1,
     });
-    return { checkpoint: head, markers: Arr.getSomes(markers) };
+    return { checkpoint: head, progress: Arr.getSomes(rows) };
   });
   const cache: Cache = {
     readRecord: (collection, id) => atomic(read.readRecord(collection, id)),
     readList: (collection, key) => atomic(read.readList(collection, key)),
+    readLookup: (id) => atomic(read.readLookup(id)),
+    readProgress: (collection) => atomic(read.readProgress(collection)),
+    readView: (key) => atomic(read.readView(key)),
     readCheckpoint: atomic(read.readCheckpoint),
-    readCoverage: (key) => atomic(coverage(key)),
+    readCoverage: atomic(coverage()),
     wipeCache: atomic(wipe(sql, scope)),
     commitCache: (plan) => {
       const commit = atomic(apply(sql, scope, plan));
@@ -232,13 +351,41 @@ export const openCache = Effect.fn("SQLite.openCache")(function* (
   return cache;
 });
 
-// Import runs inside the caller’s transaction. Never retry quota failures with a partial cache.
+export interface RestoreCacheInput {
+  readonly records: ReadonlyArray<CachedRecord>;
+  readonly lists: ReadonlyArray<CachedList>;
+  readonly lookups: ReadonlyArray<LookupSnapshot>;
+  readonly progress: ReadonlyArray<CollectionProgress>;
+  readonly views: ReadonlyArray<SavedView>;
+  readonly checkpoint: Checkpoint | null;
+}
+
+// Import runs inside the caller's transaction. Never retry quota failures with a partial cache.
 export const importCache = (sql: Database) => (scope: string) => ({
   ...readers(sql, scope),
   // A snapshot can contain any lookup generation, including a redaction.
   // The live planner only accepts the immediate successor of the current row.
-  write: Effect.fn("SQLite.restoreCache")(function* (plan: CachePlan) {
-    yield* writeRecords(sql, scope, plan.putRecords);
-    yield* apply(sql, scope, { ...plan, putRecords: [] });
+  write: Effect.fn("SQLite.restoreCache")(function* (snapshot: RestoreCacheInput) {
+    yield* writeRecords(sql, scope, snapshot.records);
+    for (const row of snapshot.lookups) yield* writeLookupRow(sql, scope, row);
+    for (const row of snapshot.progress) yield* writeProgressRow(sql, scope, row);
+    for (const row of snapshot.views) yield* writeViewRow(sql, scope, row);
+    if (snapshot.lists.length > 0) {
+      yield* updateLists(sql, scope, {
+        putRecords: [],
+        deleteRecords: [],
+        staleRecords: [],
+        putLists: snapshot.lists,
+        staleLists: [],
+        dropListsWith: [],
+        checkpoint: Option.none(),
+        readAtCursor: Option.none(),
+        checkpointAfter: Option.none(),
+      });
+    }
+    if (snapshot.checkpoint !== null) {
+      yield* statement(sql`INSERT INTO cache_checkpoint(scope_key,payload) VALUES (${scope},${yield* json(snapshot.checkpoint)})
+        ON CONFLICT(scope_key) DO UPDATE SET payload=excluded.payload`);
+    }
   }),
 });

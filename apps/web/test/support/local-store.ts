@@ -362,7 +362,6 @@ const makeTestLocalStoreImpl = (
       }),
     );
   },
-  confirmation: () => Effect.succeed(null),
   outbox: () => Effect.succeed([]),
   discard: () => Effect.void,
   resolve: () => Effect.void,

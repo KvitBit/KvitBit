@@ -291,10 +291,10 @@ describe("session boundary", () => {
         yield* Effect.yieldNow;
         yield* LocalEngine.drainAll(tab.engine);
         const databases = yield* Ref.get(origin.databases);
-        const user = yield* Ref.get(tab.engine.user);
+        const state = yield* Ref.get(tab.engine.session);
         return {
-          paused: yield* Ref.get(tab.engine.paused),
-          user: Option.isNone(user),
+          paused: state.paused,
+          user: state._tag === "SignedOut",
           databases: databases.size,
         };
       }),
@@ -323,9 +323,10 @@ describe("council fixes", () => {
         yield* tab.store.get({ collection: "contacts", workspaceId: WS, id: "c-1" });
         const written = yield* tab.store.write("contacts.create", create("Beta"));
         const db = yield* database(origin);
+        const state = yield* Ref.get(tab.engine.session);
         return {
-          ephemeral: yield* Ref.get(tab.engine.ephemeral),
-          paused: yield* Ref.get(tab.engine.paused),
+          ephemeral: state._tag === "Active" && state.mode === "ephemeral",
+          paused: state.paused,
           written: written._tag,
           records: db?.cache.records.size ?? 0,
           outbox: db?.outbox.length ?? 0,
@@ -389,7 +390,7 @@ describe("council fixes", () => {
         yield* tab.session.activate(USER);
         server.next.push({ _tag: "Http", status: 401, code: null, lostWorkspace: false });
         const first = yield* tab.store.write("contacts.create", create("A"));
-        const paused = yield* Ref.get(tab.engine.paused);
+        const paused = (yield* Ref.get(tab.engine.session)).paused;
         server.sent.length = 0;
         const second = yield* Effect.exit(tab.store.write("contacts.create", create("B")));
         const online = yield* Effect.exit(
@@ -487,18 +488,18 @@ describe("council fixes", () => {
         };
         const waited = yield* tab.engine.activation.withPermits(1)(
           Effect.gen(function* () {
-            yield* Ref.set(tab.engine.paused, true);
+            yield* Ref.update(tab.engine.session, (state) => ({ ...state, paused: true }));
             const fiber = yield* LocalEngine.guard(tab.engine, call).pipe(
               Effect.exit,
               Effect.forkChild,
             );
             yield* Effect.yieldNow;
-            yield* Ref.set(tab.engine.paused, false);
+            yield* Ref.update(tab.engine.session, (state) => ({ ...state, paused: false }));
             return fiber;
           }),
         );
         const exit = yield* Fiber.join(waited);
-        yield* Ref.set(tab.engine.paused, true);
+        yield* Ref.update(tab.engine.session, (state) => ({ ...state, paused: true }));
         const refused = yield* Effect.exit(LocalEngine.guard(tab.engine, call));
         return { waited: Exit.isSuccess(exit), refused: Exit.isFailure(refused) };
       }),
@@ -510,21 +511,21 @@ describe("council fixes", () => {
     const result = await run(
       Effect.gen(function* () {
         const { tab } = yield* setup();
-        const since = yield* Ref.get(tab.engine.sessionAt);
+        const since = (yield* Ref.get(tab.engine.session)).sessionAt;
         yield* LocalEngine.onNotice(tab.engine, {
           database: `kvitbit-web:${USER}:account`,
           store: "signedOut",
           generation: 1,
           epoch: since - 1,
         });
-        const kept = yield* tab.engine.user.pipe(Ref.get, Effect.map(Option.isSome));
+        const kept = (yield* Ref.get(tab.engine.session))._tag === "Active";
         yield* LocalEngine.onNotice(tab.engine, {
           database: `kvitbit-web:${USER}:account`,
           store: "signedOut",
           generation: 2,
           epoch: since + 1,
         });
-        const forgotten = yield* tab.engine.user.pipe(Ref.get, Effect.map(Option.isNone));
+        const forgotten = (yield* Ref.get(tab.engine.session))._tag === "SignedOut";
         return { since: since > 0, kept, forgotten };
       }),
     );
@@ -549,7 +550,7 @@ describe("council fixes", () => {
         if (signedOut !== undefined) yield* LocalEngine.onNotice(tab.engine, signedOut);
         return {
           store: signedOut?.store,
-          forgotten: yield* tab.engine.user.pipe(Ref.get, Effect.map(Option.isNone)),
+          forgotten: (yield* Ref.get(tab.engine.session))._tag === "SignedOut",
         };
       }),
     );
@@ -560,11 +561,11 @@ describe("council fixes", () => {
     const result = await run(
       Effect.gen(function* () {
         const { tab, origin, server, clock } = yield* setup();
-        const first = yield* Ref.get(tab.engine.sessionAt);
+        const first = (yield* Ref.get(tab.engine.session)).sessionAt;
         const other = yield* Fake.openTab(origin, server, clock);
         yield* clock.advance(-1_000 * HOUR);
         yield* other.session.activate(USER);
-        return { first, second: yield* Ref.get(other.engine.sessionAt) };
+        return { first, second: (yield* Ref.get(other.engine.session)).sessionAt };
       }),
     );
     expect(result.second).toBeGreaterThan(result.first);
@@ -584,7 +585,7 @@ describe("council fixes", () => {
           database: `kvitbit-web:${USER}:account`,
           store: "activated",
           generation: 1,
-          epoch: yield* Ref.get(other.engine.sessionAt),
+          epoch: (yield* Ref.get(other.engine.session)).sessionAt,
         });
         return { stamped, after: (yield* database(origin))?.lostAt };
       }),
@@ -608,7 +609,7 @@ describe("council fixes", () => {
         return {
           before,
           after: db?.lostAt.pipe(Option.isSome),
-          paused: yield* Ref.get(tab.engine.paused),
+          paused: (yield* Ref.get(tab.engine.session)).paused,
         };
       }),
     );
@@ -667,12 +668,12 @@ describe("council fixes", () => {
               generation: 1,
             }).pipe(Effect.forkChild);
             yield* Effect.yieldNow;
-            const during = yield* tab.engine.user.pipe(Ref.get, Effect.map(Option.isSome));
+            const during = (yield* Ref.get(tab.engine.session))._tag === "Active";
             return { heard, during };
           }),
         );
         yield* Fiber.join(fiber.heard);
-        const after = yield* tab.engine.user.pipe(Ref.get, Effect.map(Option.isNone));
+        const after = (yield* Ref.get(tab.engine.session))._tag === "SignedOut";
         return { during: fiber.during, after };
       }),
     );
@@ -712,7 +713,7 @@ describe("council fixes", () => {
           database: `kvitbit-web:${USER}:account`,
           store: "signedOut",
           generation: 1,
-          epoch: (yield* Ref.get(a.engine.sessionAt)) - 1,
+          epoch: (yield* Ref.get(a.engine.session)).sessionAt - 1,
         });
         yield* clock.advance(8 * 24 * HOUR);
         yield* LocalEngine.tick(b.engine);
@@ -735,7 +736,7 @@ describe("council fixes", () => {
         const storage = yield* a.engine.persistence.open(scope);
         yield* storage.commitCache(CachePlanner.planCheckpoint("1", null, 0));
         yield* a.store.get({ collection: "contacts", workspaceId: WS, id: "c-1" });
-        const epochC = yield* Ref.get(c.engine.sessionAt);
+        const epochC = (yield* Ref.get(c.engine.session)).sessionAt;
         yield* LocalEngine.onNotice(a.engine, {
           database: "kvitbit-web:user-2:account",
           store: "activated",
@@ -760,7 +761,7 @@ describe("council fixes", () => {
         const { tab: b, origin, server, clock } = yield* setup();
         const a = yield* Fake.openTab(origin, server, clock);
         yield* a.session.activate(USER);
-        const activatedEpoch = yield* Ref.get(a.engine.sessionAt);
+        const activatedEpoch = (yield* Ref.get(a.engine.session)).sessionAt;
         yield* goOffline(origin, server);
         yield* a.store.write("contacts.create", create("Queued"));
         yield* a.session.onSessionLost;

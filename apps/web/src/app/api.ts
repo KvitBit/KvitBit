@@ -13,8 +13,8 @@ import {
   type CachedCollection,
   type GetRequest,
   type GettableCollection,
+  hasReviewConflict,
   type IntentKind,
-  isReviewKind,
   type ListRequest,
   type ListValue,
   LocalStore,
@@ -289,7 +289,7 @@ const withdrawn = <K extends IntentKind>(
     written._tag === "Stale" &&
     (written.intent.kind === "priceList.update" ||
       written.intent.kind === "expenses.edit" ||
-      (written.intent.target?._tag === "Server" && isReviewKind(written.intent.kind)))
+      (written.intent.target?._tag === "Server" && hasReviewConflict(written.intent.kind)))
   )
     return Effect.succeed(written);
   if (intent === null) return Effect.succeed(written);

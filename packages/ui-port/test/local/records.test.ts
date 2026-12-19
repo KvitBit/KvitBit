@@ -5,9 +5,16 @@ import * as Arr from "effect/Array";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import type * as Schema from "effect/Schema";
-import { LocalEngine, type Reply, type ScopeStorage, touchedAggregates } from "../../src/local";
+import {
+  LocalEngine,
+  type Reply,
+  recordIdOf,
+  type ScopeStorage,
+  touchedAggregates,
+} from "../../src/local";
 import { Fake, run, setup, USER, WS, WS2 } from "./support";
 
 const scope = { _tag: "Workspace", workspaceId: WS } as const;
@@ -31,6 +38,9 @@ test("restart preserves a price edit behind its create and a lost reply reuses t
         payload: item("first"),
       });
       if (created._tag !== "Queued") return yield* Effect.die("expected queued create");
+      const mintedId = recordIdOf(created.intent);
+      expect(mintedId).toBeTruthy();
+      expect(created.intent.aggregate).toBe(`item:${mintedId}`);
       const pending = { pendingIntentId: created.intent.id };
       const wrong = yield* tab.store.write("expenses.edit", {
         workspaceId: WS,
@@ -51,7 +61,7 @@ test("restart preserves a price edit behind its create and a lost reply reuses t
       expect(otherWorkspace).toEqual([]);
       const pendingRows = yield* restored.store.outbox(scope);
       expect(pendingRows).toHaveLength(2);
-      server.next.push({ _tag: "Network" }, ok("item", 4), stale);
+      server.next.push({ _tag: "Network" }, ok(mintedId ?? "item", 4), stale);
       yield* Ref.set(origin.online, true);
       yield* LocalEngine.drainAll(restored.engine);
       yield* clock.advance(60000);
@@ -64,9 +74,9 @@ test("restart preserves a price edit behind its create and a lost reply reuses t
       expect(server.sent[1]?.requestKey).toBe(created.intent.requestKey);
       const [edit] = yield* restored.store.outbox(scope);
       expect(edit).toMatchObject({
-        aggregate: "item:item",
+        aggregate: `item:${mintedId}`,
         expectedRevision: 4,
-        target: { _tag: "Server", id: "item" },
+        target: { _tag: "Server", id: mintedId },
         state: { _tag: "Stale" },
         payload: { name: "second" },
       });
@@ -81,40 +91,37 @@ test("expense edits preserve user input on conflict until explicit retry", async
   await run(
     Effect.gen(function* () {
       const { tab, origin, server } = yield* setup();
+      yield* tab.session.sync(WS);
       yield* Ref.set(origin.online, false);
       const created = yield* tab.store.write("expenses.record", {
         workspaceId: WS,
         payload: receipt,
       });
       if (created._tag !== "Queued") return yield* Effect.die("expected queued create");
+      const mintedId = recordIdOf(created.intent) ?? "expense";
       yield* tab.store.write("expenses.edit", {
         workspaceId: WS,
         expenseId: { pendingIntentId: created.intent.id },
         expectedRevision: null,
         payload: { note: "second" },
       });
-      server.next.push(ok("expense", 5), stale);
+      server.next.push(ok(mintedId, 5), stale);
       yield* Ref.set(origin.online, true);
       yield* LocalEngine.drainAll(tab.engine);
       const [edit] = yield* tab.store.outbox(scope);
       expect(edit).toMatchObject({
-        aggregate: "expense:expense",
+        aggregate: `expense:${mintedId}`,
         expectedRevision: 5,
         state: { _tag: "Stale" },
         payload: { note: "second" },
       });
-      server.next.push(ok("expense", 7));
+      server.next.push(ok(mintedId, 7));
       if (edit !== undefined) yield* tab.store.resolve(scope, edit.id, 6);
       yield* LocalEngine.drainAll(tab.engine);
       expect(server.sent.at(-1)?.expectedRevision).toBe(6);
-      if (edit === undefined) return yield* Effect.die("expected expense edit");
-      const acknowledged = yield* tab.store.confirmation(scope, edit.id);
-      expect(acknowledged).toEqual({ id: "expense", revision: 7 });
-      const other = yield* tab.store.confirmation({ ...scope, workspaceId: WS2 }, edit.id);
-      expect(other).toBeNull();
-      yield* tab.session.onSessionLost;
-      const paused = yield* tab.store.confirmation(scope, edit.id);
-      expect(paused).toBeNull();
+      const storage = yield* tab.engine.persistence.open({ ...scope, userId: USER });
+      const cached = yield* storage.readRecord("expenses", mintedId);
+      expect(Option.map(cached, (record) => record.revision)).toEqual(Option.some(7));
       const afterRetry = yield* tab.store.outbox(scope);
       expect(afterRetry).toEqual([]);
     }),
@@ -158,144 +165,89 @@ test("archive, removal and expense payments guard their record aggregates", () =
 });
 
 for (const price of [true, false]) {
-  test(`a peer drains the ${price ? "price" : "expense"} chain between editor lookup and admission`, async () => {
+  test(`client-minted UUIDv7 chains ${price ? "price" : "expense"} edits directly while keeping CreateBeforeEdit strict`, async () => {
     await run(
       Effect.gen(function* () {
         const { tab, origin, server, clock } = yield* setup();
+        yield* tab.session.sync(WS);
         const peer = yield* Fake.openTab(origin, server, clock);
         yield* peer.session.activate(USER);
-        // Let activation finish its initial drain before staging offline work.
         yield* Effect.yieldNow;
         yield* Ref.set(origin.online, false);
         const created = yield* price
           ? tab.store.write("priceList.create", { workspaceId: WS, payload: item("first") })
           : tab.store.write("expenses.record", { workspaceId: WS, payload: receipt });
         if (created._tag !== "Queued") return yield* Effect.die("expected queued create");
-        const pending = { pendingIntentId: created.intent.id };
-        const save = (afterIntentId: string, note: string) =>
-          price
-            ? tab.store.write("priceList.update", {
-                workspaceId: WS,
-                itemId: pending,
-                expectedRevision: null,
-                afterIntentId,
-                payload: item(note),
-              })
-            : tab.store.write("expenses.edit", {
-                workspaceId: WS,
-                expenseId: pending,
-                expectedRevision: null,
-                afterIntentId,
-                payload: { note },
-              });
-        // The 200-entry history will retain the follower but evict the create.
-        const intervening = Arr.range(1, 199);
-        yield* Effect.forEach(
-          intervening,
-          () => tab.store.write("expenses.record", { workspaceId: WS, payload: receipt }),
-          { discard: true, concurrency: 1 },
-        );
-        const edited = yield* save(created.intent.id, "second");
+        const mintedId = recordIdOf(created.intent);
+        if (mintedId === null) return yield* Effect.die("expected client-minted id");
+        const edited = yield* price
+          ? tab.store.write("priceList.update", {
+              workspaceId: WS,
+              itemId: mintedId,
+              expectedRevision: null,
+              payload: item("second"),
+            })
+          : tab.store.write("expenses.edit", {
+              workspaceId: WS,
+              expenseId: mintedId,
+              expectedRevision: null,
+              payload: { note: "second" },
+            });
         if (edited._tag !== "Queued") return yield* Effect.die("expected queued edit");
-        const before = yield* tab.store.confirmation(scope, edited.intent.id);
-        expect(before).toBeNull();
-        const next = save(edited.intent.id, "third");
-        server.next.push(
-          ok("record", 1),
-          ...Arr.map(intervening, (n) => ok(`other-${n}`, 1)),
-          ok("record", 2),
-          stale,
-        );
+        expect(edited.intent.aggregate).toBe(created.intent.aggregate);
+        expect(edited.intent.target).toEqual({ _tag: "Pending", intentId: created.intent.id });
+        expect(edited.intent.expectedRevision).toBeNull();
+
+        server.next.push(ok(mintedId, 1), ok(mintedId, 2));
         yield* Ref.set(origin.online, true);
         yield* LocalEngine.drainAll(peer.engine);
         yield* LocalEngine.drainAll(peer.engine);
-        const expired = yield* tab.store.confirmation(scope, created.intent.id);
-        expect(expired).toBeNull();
-        const after = yield* tab.store.confirmation(scope, edited.intent.id);
-        expect(after).toEqual({
-          id: "record",
-          revision: 2,
-        });
-        const result = yield* next;
-        expect(result._tag).toBe("Stale");
-        expect(Arr.map(server.sent.slice(-2), (row) => row.expectedRevision)).toEqual([1, 2]);
-        expect(server.sent.at(-1)?.target).toEqual({ _tag: "Server", id: "record" });
+        expect(Arr.map(server.sent.slice(-2), (row) => row.expectedRevision)).toEqual([null, 1]);
+        expect(server.sent.at(-1)?.target).toEqual({ _tag: "Server", id: mintedId });
+        const storage = yield* tab.engine.persistence.open({ ...scope, userId: USER });
+        const cached = yield* storage.readRecord(price ? "priceListItems" : "expenses", mintedId);
+        expect(Option.map(cached, (record) => record.revision)).toEqual(Option.some(2));
       }),
     );
   });
 }
 
-for (const stage of ["backoff", "confirmed", "evicted before admission"] as const) {
-  const confirmed = stage !== "backoff";
-  test(`restart keeps the latest expense after the create expires (${stage})`, async () => {
-    await run(
-      Effect.gen(function* () {
-        const { tab, origin, server, clock } = yield* setup();
-        yield* Effect.yieldNow;
-        yield* Ref.set(origin.online, false);
-        const created = yield* tab.store.write("expenses.record", {
-          workspaceId: WS,
-          payload: receipt,
-        });
-        if (created._tag !== "Queued") return yield* Effect.die("expected create");
-        const createIntentId = created.intent.id;
-        const pending = { pendingIntentId: createIntentId };
-        const replay = Effect.gen(function* () {
-          yield* Ref.set(origin.online, true);
-          yield* LocalEngine.drainAll(tab.engine);
-          yield* Ref.set(origin.online, false);
-        });
-        server.next.push(ok("record", 1));
-        const storage = yield* tab.engine.persistence.open({ ...scope, userId: USER });
-        if (confirmed) yield* replay;
-        const resolved = yield* tab.store.confirmation(scope, createIntentId);
-        expect(resolved).toEqual(confirmed ? { id: "record", revision: 1 } : null);
-        if (stage === "evicted before admission") {
-          yield* storage.updateOutbox((current) => [current, undefined, []]);
-        }
-        const edit = yield* tab.store.write("expenses.edit", {
-          workspaceId: WS,
-          expenseId: confirmed ? "record" : pending,
-          expectedRevision: confirmed ? 1 : null,
-          afterIntentId: createIntentId,
-          resolvedCreateId: stage === "evicted before admission" ? createIntentId : undefined,
-          payload: { note: "second" },
-        });
-        if (edit._tag !== "Queued") return yield* Effect.die("expected edit");
-        if (!confirmed) {
-          server.next.push({ _tag: "Network" });
-          yield* replay;
-        }
-        // The next save can rely only on the follower, even across a restart.
-        yield* storage.updateOutbox((current) => [current, undefined, []]);
-        if (confirmed) {
-          server.next.push(ok("record", 2));
-          yield* replay;
-        }
-        const last = yield* tab.store.write("expenses.edit", {
-          workspaceId: WS,
-          expenseId: pending,
-          expectedRevision: null,
-          afterIntentId: edit.intent.id,
-          payload: { note: "latest" },
-        });
-        expect(last._tag).toBe("Queued");
-        const reopened = yield* Fake.openTab(origin, server, clock);
-        yield* reopened.session.activate(USER);
-        const rows = yield* reopened.store.outbox(scope);
-        expect(rows.at(-1)).toMatchObject({
-          createIntentId,
-          target: { _tag: "Server", id: "record" },
-          expectedRevision: confirmed ? 2 : null,
-          payload: { note: "latest" },
-        });
-        expect(Arr.map(rows.slice(0, -1), (row) => row.state._tag)).toEqual(
-          confirmed ? [] : ["Backoff"],
-        );
-      }),
-    );
-  });
-}
+test("discarding a client-minted create orphans its permanent-id follower (OrphanEditsNeedUser)", async () => {
+  await run(
+    Effect.gen(function* () {
+      const { tab, origin, server, clock } = yield* setup();
+      yield* Ref.set(origin.online, false);
+      const created = yield* tab.store.write("expenses.record", {
+        workspaceId: WS,
+        payload: receipt,
+      });
+      if (created._tag !== "Queued") return yield* Effect.die("expected create");
+      const mintedId = recordIdOf(created.intent);
+      if (mintedId === null) return yield* Effect.die("expected client-minted id");
+      const edit = yield* tab.store.write("expenses.edit", {
+        workspaceId: WS,
+        expenseId: mintedId,
+        expectedRevision: null,
+        payload: { note: "second" },
+      });
+      if (edit._tag !== "Queued") return yield* Effect.die("expected edit");
+      yield* tab.store.discard(scope, created.intent.id);
+      const reopened = yield* Fake.openTab(origin, server, clock);
+      yield* reopened.session.activate(USER);
+      const [orphaned] = yield* reopened.store.outbox(scope);
+      expect(orphaned).toMatchObject({
+        id: edit.intent.id,
+        aggregate: `expense:${mintedId}`,
+        target: { _tag: "Pending", intentId: created.intent.id },
+        expectedRevision: null,
+        state: { _tag: "Stale" },
+      });
+      yield* reopened.store.resolve(scope, edit.intent.id, 1);
+      const [stillStale] = yield* reopened.store.outbox(scope);
+      expect(stillStale?.state._tag).toBe("Stale");
+    }),
+  );
+});
 
 test("offline activation leaves unsent creates eligible after a day without connectivity", async () => {
   await run(

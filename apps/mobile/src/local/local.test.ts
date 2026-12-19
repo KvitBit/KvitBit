@@ -157,23 +157,13 @@ describe("mobile local adapters", () => {
         Intent.pipe(Schema.Array, Schema.fromJsonString, Schema.encodeEffect)([create]),
       ),
     );
-    const confirmation = {
-      intentId: "earlier",
-      collection: "expenses",
-      id: "server",
-      revision: 2,
-    } as const;
     const save = Effect.flatMap(open, (storage) =>
-      storage.updateOutbox((rows) => [[...rows, edit], undefined, [confirmation]]),
+      storage.updateOutbox((rows) => [[...rows, edit], undefined]),
     );
     await Effect.runPromise(save.pipe(Effect.provide(nativePersistenceLayer)));
     const read = Effect.flatMap(open, (storage) => storage.readOutbox);
     const restored = await Effect.runPromise(read.pipe(Effect.provide(nativePersistenceLayer)));
     expect(restored).toEqual([create, edit]);
-    const confirmations = Effect.flatMap(open, (storage) => storage.readConfirmations);
-    expect(
-      await Effect.runPromise(confirmations.pipe(Effect.provide(nativePersistenceLayer))),
-    ).toEqual([confirmation]);
     await Effect.runPromise(
       LocalPersistence.pipe(
         Effect.flatMap((p) => p.drop(scope)),
@@ -196,8 +186,8 @@ describe("mobile local adapters", () => {
     await Effect.runPromise(
       Effect.gen(function* () {
         const storage = yield* open;
-        const before = yield* storage.readCheckpoint;
-        expect(Option.getOrThrow(before).views).toEqual([value]);
+        const before = yield* storage.readView("roster");
+        expect(before).toEqual(Option.some(value));
         yield* storage.commitCache(
           CachePlanner.planChanges(
             {
@@ -212,8 +202,8 @@ describe("mobile local adapters", () => {
             2,
           ),
         );
-        const after = yield* storage.readCheckpoint;
-        expect(Option.getOrThrow(after).views).toBeUndefined();
+        const after = yield* storage.readView("roster");
+        expect(after).toEqual(Option.none());
         yield* storage.wipeCache;
       }).pipe(Effect.provide(nativePersistenceLayer)),
     );

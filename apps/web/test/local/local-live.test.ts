@@ -281,7 +281,7 @@ test("IndexedDB restart isolates a switched account and shared-device sessions",
       return yield* storage.readOutbox;
     }).pipe(Effect.provide(Persistence.layer(idb.environment))),
   );
-  expect(Arr.map(retained, (row) => row.payload)).toEqual([{ name: "Private" }]);
+  expect(Arr.map(retained, (row) => row.payload)).toMatchObject([{ name: "Private" }]);
   await run(
     Effect.gen(function* () {
       const session = yield* LocalSession;

@@ -317,6 +317,7 @@ describe("expenses screens and API/transfer integration", () => {
   let paymentConfirmed = false;
   let paymentRemoved = false;
   let rejectPaymentRemoval = false;
+  let expenseRevision = sampleExpenseView.revision;
   const requests: Array<{
     readonly method: string;
     readonly path: string;
@@ -380,12 +381,14 @@ describe("expenses screens and API/transfer integration", () => {
                 paymentConfirmed
                   ? {
                       ...sampleExpenseView,
+                      revision: expenseRevision,
                       supplier: { ...sampleExpenseView.supplier, name: "Refreshed supplier" },
                     }
-                  : sampleExpenseView,
+                  : { ...sampleExpenseView, revision: expenseRevision },
               );
             }
             if (Str.endsWith(`/expenses/${EXP_1}`)(url.pathname) && req.method === "PATCH") {
+              expenseRevision = 4;
               return Response.json({ ...sampleExpenseView, revision: 4, note: "Updated note" });
             }
             if (Str.endsWith(`/expenses/${EXP_1}/payments`)(url.pathname) && req.method === "GET") {
@@ -454,6 +457,7 @@ describe("expenses screens and API/transfer integration", () => {
     paymentConfirmed = false;
     paymentRemoved = false;
     rejectPaymentRemoval = false;
+    expenseRevision = sampleExpenseView.revision;
     await root.render(null);
     await tokenStore.clear();
   });

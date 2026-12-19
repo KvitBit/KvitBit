@@ -591,7 +591,7 @@ describe("reads and sync", () => {
         yield* session.sync(WS);
         const storage = yield* tab.engine.persistence.open(scope);
         const checkpoint = yield* storage.readCheckpoint;
-        return [yield* Ref.get(tab.engine.paused), Option.isNone(checkpoint)];
+        return [(yield* Ref.get(tab.engine.session)).paused, Option.isNone(checkpoint)];
       }),
     );
     expect(result).toEqual([true, true]);
@@ -799,7 +799,7 @@ describe("session", () => {
           record: yield* storage.readRecord("contacts", "c-1"),
           outbox: (yield* storage.readOutbox).length,
           sent: server.sent.length,
-          paused: yield* Ref.get(tab.engine.paused),
+          paused: (yield* Ref.get(tab.engine.session)).paused,
         };
       }),
     );
@@ -826,17 +826,17 @@ describe("session", () => {
         yield* Effect.yieldNow;
         server.sent.length = 0;
         yield* LocalEngine.tick(tab.engine);
-        const whileOther = { paused: yield* Ref.get(tab.engine.paused), sent: server.sent.length };
-        const user = yield* Ref.get(tab.engine.user);
+        const state = yield* Ref.get(tab.engine.session);
+        const whileOther = { paused: state.paused, sent: server.sent.length };
         const written = yield* Effect.exit(tab.store.write("contacts.create", create("Late")));
         // the tab forgot its user: only its own sign-in resumes it, never another tab's
         yield* other.session.activate(USER);
         yield* Effect.yieldNow;
         return {
           whileOther,
-          user: Option.isNone(user),
+          user: state._tag === "SignedOut",
           refused: Exit.isFailure(written),
-          resumed: !(yield* Ref.get(tab.engine.paused)),
+          resumed: !(yield* Ref.get(tab.engine.session)).paused,
         };
       }),
     );
@@ -863,7 +863,7 @@ describe("session", () => {
           written: written._tag,
           record: Option.isSome(record),
           outbox: (yield* storage.readOutbox).length,
-          paused: yield* Ref.get(tab.engine.paused),
+          paused: (yield* Ref.get(tab.engine.session)).paused,
         };
       }),
     );

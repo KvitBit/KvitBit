@@ -28,10 +28,10 @@ export const makeTracking = Effect.fn("LocalEngine.tracking")(function* (foregro
 // activation notice epoch, without advancing sessionAt past intervening session notices.
 const epoch = (engine: Engine) =>
   Effect.map(
-    Effect.all([Ref.get(engine.sessionAt), Ref.get(engine.push.activationEpoch)], {
+    Effect.all([Ref.get(engine.session), Ref.get(engine.push.activationEpoch)], {
       concurrency: 1,
     }),
-    ([boundary, activation]) => Math.max(boundary, activation),
+    ([state, activation]) => Math.max(state.sessionAt, activation),
   );
 
 // IndexedDB may itself be unavailable when access is denied.
@@ -99,7 +99,7 @@ const access = Effect.fn("LocalEngine.access")(function* (engine: Engine, scope:
 const wake = (engine: Engine) => Effect.asVoid(Queue.offer(engine.push.wake, undefined));
 
 const restart = Effect.fn("LocalEngine.restart")(function* (engine: Engine) {
-  if (yield* Ref.get(engine.paused)) yield* Ref.set(engine.push.editBases, new Map());
+  if ((yield* Ref.get(engine.session)).paused) yield* Ref.set(engine.push.editBases, new Map());
   yield* Ref.update(engine.push.revision, (n) => n + 1);
   yield* Ref.set(engine.push.health, new Map());
   yield* wake(engine);

@@ -7,7 +7,7 @@
 import { ContactId, DocumentId } from "@kvitbit/domain";
 import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
 import { I18n, ViewModels } from "@kvitbit/ui-port";
-import { isReviewKind } from "@kvitbit/ui-port/local";
+import { hasReviewConflict } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -229,7 +229,10 @@ const statusLine = (model: Model, locale: Locale): string | null => {
 };
 
 const stateLabel = (intent: SyncIntent, locale: Locale): string => {
-  if (intent.comparison !== undefined || (intent.state === "Stale" && isReviewKind(intent.kind)))
+  if (
+    intent.comparison !== undefined ||
+    (intent.state === "Stale" && hasReviewConflict(intent.kind))
+  )
     return I18n.translator(locale).t("error.staleRevision.title");
   switch (intent.state) {
     case "Stale":
@@ -287,24 +290,23 @@ const reviewPath = (model: Model, intent: SyncIntent) => {
   const { scope, kind, targetId } = intent;
   if (
     intent.state !== "Stale" ||
-    !isReviewKind(kind) ||
+    !hasReviewConflict(kind) ||
     scope._tag !== "Workspace" ||
     model.session._tag !== "SignedIn" ||
     model.sync.status.needsSession
   )
-    return undefined;
+    return;
   const workspace = Option.getOrUndefined(
     Arr.findFirst(model.session.workspaces, (w) => w.id === scope.workspaceId),
   );
   const action = kind === "contacts.update" ? "contact.write" : "document.edit";
   if (workspace === undefined || workspace.closed || !ViewModels.roleCan(workspace.role, action))
-    return undefined;
+    return;
   const ws = workspace.slug;
   if (kind === "contacts.update" && Schema.is(ContactId)(targetId))
     return href({ _tag: "Contact", ws, id: targetId, mode: "edit" });
   if (kind === "documents.editDraft" && Schema.is(DocumentId)(targetId))
     return href({ _tag: "DocumentEdit", ws, id: targetId });
-  return undefined;
 };
 
 const ReviewLink = ({

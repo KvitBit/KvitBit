@@ -4,7 +4,7 @@
  * merges a queued payload into the confirmed value.
  */
 
-import { type Intent, IntentKind } from "@kvitbit/ui-port/local";
+import { type Intent, IntentKind, recordIdOf } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Fn from "effect/Function";
 import * as Schema from "effect/Schema";
@@ -19,6 +19,8 @@ export const PendingEdit = Schema.Struct({
   kind: IntentKind,
   /** The confirmed record it edits; `null` for a queued create or a Workspace/account edit. */
   targetId: Schema.NullOr(Schema.String),
+  /** Client-minted or server canonical record id for record intents, when known. */
+  recordId: Schema.String.pipe(Schema.NullOr, Schema.optionalKey),
   /** The intent waits on the user (see the shell's sync panel), not on the network. */
   attention: Schema.Boolean,
 });
@@ -28,6 +30,7 @@ export const pendingEdit = (intent: Intent): PendingEdit => ({
   intentId: intent.id,
   kind: intent.kind,
   targetId: intent.target?._tag === "Server" ? intent.target.id : null,
+  recordId: recordIdOf(intent),
   attention: ATTENTION.has(intent.state._tag),
 });
 

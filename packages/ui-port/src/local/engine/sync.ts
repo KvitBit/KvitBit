@@ -148,8 +148,8 @@ const stillCurrent = Effect.fn("LocalEngine.stillCurrent")(function* (
     scope: { userId },
     started,
   } = sent;
-  const user = yield* Ref.get(engine.user);
-  if (!Option.contains(user, userId) || (yield* Ref.get(engine.paused))) return false;
+  const state = yield* Ref.get(engine.session);
+  if (state._tag !== "Active" || state.userId !== userId || state.paused) return false;
   if ((started?.userId ?? userId) !== userId) return false;
   const current = yield* Revoke.resumed(engine);
   if (

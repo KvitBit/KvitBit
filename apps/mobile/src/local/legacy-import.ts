@@ -9,9 +9,11 @@ import {
   CachedList,
   CachedRecord,
   Checkpoint,
+  CollectionProgress,
   EpochMillis,
   Intent,
-  RecordConfirmations,
+  LookupSnapshot,
+  SavedView,
   StorageAborted,
   type StorageError,
   type StorageScope,
@@ -37,13 +39,15 @@ export interface LegacySource {
 export interface LegacyCache {
   readonly records: ReadonlyArray<CachedRecord>;
   readonly lists: ReadonlyArray<CachedList>;
+  readonly lookups: ReadonlyArray<LookupSnapshot>;
+  readonly progress: ReadonlyArray<CollectionProgress>;
+  readonly views: ReadonlyArray<SavedView>;
   readonly checkpoint: Checkpoint | null;
 }
 
 export interface LegacyScope {
   readonly scope: StorageScope;
   readonly rows: ReadonlyArray<Intent>;
-  readonly confirmations: RecordConfirmations;
   readonly lostAt: Option.Option<number>;
   readonly cache: LegacyCache;
 }
@@ -66,11 +70,14 @@ const strict = { onExcessProperty: "error" } as const;
 const CachePayload = Schema.Struct({
   records: Schema.Array(CachedRecord),
   lists: Schema.Array(CachedList),
+  lookups: LookupSnapshot.pipe(Schema.Array, Schema.optionalKey),
+  progress: CollectionProgress.pipe(Schema.Array, Schema.optionalKey),
+  views: SavedView.pipe(Schema.Array, Schema.optionalKey),
   checkpoint: Schema.NullOr(Checkpoint),
 });
 const OutboxPayload = Schema.Struct({
   rows: Schema.Array(Intent),
-  confirmations: RecordConfirmations,
+  confirmations: Schema.Unknown.pipe(Schema.Array, Schema.optional),
 });
 const decodeCache = Schema.decodeUnknownOption(Schema.fromJsonString(CachePayload), strict);
 const decodeOutbox = Schema.decodeUnknownOption(
@@ -82,7 +89,14 @@ const decodeRegistry = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Array(Schema.String)),
 );
 
-const EMPTY_CACHE: LegacyCache = { records: [], lists: [], checkpoint: null };
+const EMPTY_CACHE: LegacyCache = {
+  records: [],
+  lists: [],
+  lookups: [],
+  progress: [],
+  views: [],
+  checkpoint: null,
+};
 
 // Reasons name the failure only: legacy values may hold user data and must not reach logs.
 const refuse = (reason: string) => Effect.fail(StorageAborted.make({ reason }));
@@ -147,10 +161,10 @@ const readOutbox = Effect.fnUntraced(function* (source: LegacySource, key: strin
   const decoded = decodeOutbox(found.raw);
   if (Option.isNone(decoded)) return yield* refuse("legacy outbox is undecodable");
   const value = decoded.value;
-  const outbox = Schema.is(OutboxPayload)(value) ? value : { rows: value, confirmations: [] };
-  const ids = new Set(Arr.map(outbox.rows, (row) => row.id));
-  if (ids.size !== outbox.rows.length) return yield* refuse("legacy outbox repeats an intent id");
-  return outbox;
+  const rows = Schema.is(OutboxPayload)(value) ? value.rows : value;
+  const ids = new Set(Arr.map(rows, (row) => row.id));
+  if (ids.size !== rows.length) return yield* refuse("legacy outbox repeats an intent id");
+  return rows;
 });
 
 const readLostAt = Effect.fnUntraced(function* (source: LegacySource, key: string, limit: number) {
@@ -167,7 +181,17 @@ const readCache = Effect.fnUntraced(function* (source: LegacySource, key: string
   const { raw, oversized } = yield* read(source, key, limit);
   if (oversized) return yield* refuse("legacy cache exceeds the size limit");
   const cache = decodeCache(raw);
-  return Option.getOrElse(cache, () => EMPTY_CACHE);
+  return Option.match(cache, {
+    onNone: () => EMPTY_CACHE,
+    onSome: (value): LegacyCache => ({
+      records: value.records,
+      lists: value.lists,
+      lookups: value.lookups ?? [],
+      progress: value.progress ?? [],
+      views: value.views ?? [],
+      checkpoint: value.checkpoint,
+    }),
+  });
 });
 
 const readScope = Effect.fnUntraced(function* (
@@ -176,17 +200,15 @@ const readScope = Effect.fnUntraced(function* (
   present: ReadonlySet<Suffix>,
   limit: number,
 ) {
-  const outbox = present.has("outbox")
-    ? yield* readOutbox(source, `${base}:outbox`, limit)
-    : { rows: [], confirmations: [] };
-  const scope = yield* resolveScope(base, outbox.rows);
+  const rows = present.has("outbox") ? yield* readOutbox(source, `${base}:outbox`, limit) : [];
+  const scope = yield* resolveScope(base, rows);
   const lostAt = present.has("lostAt")
     ? yield* readLostAt(source, `${base}:lostAt`, limit)
     : Option.none<number>();
   const cache = present.has("cache")
     ? yield* readCache(source, `${base}:cache`, limit)
     : EMPTY_CACHE;
-  return { scope, rows: outbox.rows, confirmations: outbox.confirmations, lostAt, cache };
+  return { scope, rows, lostAt, cache };
 });
 
 const readRegistry = Effect.fnUntraced(function* (source: LegacySource, limit: number) {

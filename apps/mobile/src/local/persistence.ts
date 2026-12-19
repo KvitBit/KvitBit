@@ -11,11 +11,13 @@ import {
   CachePlanner,
   type CacheState,
   Checkpoint,
+  CollectionProgress,
   Intent,
   LocalPersistence,
   type LocalPersistenceShape,
+  LookupSnapshot,
   type PersistenceEvent,
-  RecordConfirmations,
+  SavedView,
   type ScopeStorage,
   StorageAborted,
   type StorageError,
@@ -42,22 +44,25 @@ const REGISTRY_KEY = "kvitbit-native:scopes";
 const CachePayload = Schema.Struct({
   records: Schema.Array(CachedRecord),
   lists: Schema.Array(CachedList),
+  lookups: LookupSnapshot.pipe(Schema.Array, Schema.optionalKey),
+  progress: CollectionProgress.pipe(Schema.Array, Schema.optionalKey),
+  views: SavedView.pipe(Schema.Array, Schema.optionalKey),
   checkpoint: Schema.NullOr(Checkpoint),
 });
 
 type CachePayload = typeof CachePayload.Type;
 
-const OutboxPayload = Schema.Struct({
+const LegacyOutboxPayload = Schema.Struct({
   rows: Schema.Array(Intent),
-  confirmations: RecordConfirmations,
+  confirmations: Schema.Unknown.pipe(Schema.Array, Schema.optional),
 });
-const StoredOutbox = Schema.Union([Schema.Array(Intent), OutboxPayload]);
+const StoredOutbox = Schema.Union([Schema.Array(Intent), LegacyOutboxPayload]);
 const LostAtPayload = Schema.NullOr(Schema.Finite);
 
 const decodeCache = Schema.decodeUnknownOption(Schema.fromJsonString(CachePayload));
 const encodeCache = Schema.encodeEffect(Schema.fromJsonString(CachePayload));
 const decodeOutbox = Schema.decodeUnknownEffect(Schema.fromJsonString(StoredOutbox));
-const encodeOutbox = Schema.encodeEffect(Schema.fromJsonString(OutboxPayload));
+const encodeOutbox = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Intent)));
 const decodeLostAt = Schema.decodeUnknownOption(Schema.fromJsonString(LostAtPayload));
 const encodeLostAt = Schema.encodeEffect(Schema.fromJsonString(LostAtPayload));
 const decodeScopeList = Schema.decodeUnknownOption(
@@ -121,6 +126,27 @@ function indexedCache(base: string, indexes: Map<string, CacheState>) {
   });
 }
 
+function cacheReaders(
+  read: <A>(select: (state: CacheState) => A) => Effect.Effect<A, StorageError>,
+) {
+  return {
+    readRecord: (collection: CachedRecord["collection"], id: string) =>
+      read((state) =>
+        Option.fromNullishOr(state.records.get(CachePlanner.recordKey(collection, id))),
+      ),
+    readList: (collection: CachedList["collection"], key: string) =>
+      read((state) =>
+        Option.fromNullishOr(state.lists.get(CachePlanner.recordKey(collection, key))),
+      ),
+    readLookup: (id: string) => read((state) => Option.fromNullishOr(state.lookups.get(id))),
+    readProgress: (collection: CollectionProgress["collection"]) =>
+      read((state) => Option.fromNullishOr(state.progress.get(collection))),
+    readView: (key: string) => read((state) => Option.fromNullishOr(state.views.get(key))),
+    readCoverage: read((state) => CachePlanner.coverage(state)),
+    readCheckpoint: read((state) => state.checkpoint),
+  };
+}
+
 function makeScopeStorage(
   base: string,
   locked: <A>(effect: Effect.Effect<A, StorageError>) => Effect.Effect<A, StorageError>,
@@ -129,16 +155,7 @@ function makeScopeStorage(
   const indexed = indexedCache(base, indexes);
   const read = <A>(select: (state: CacheState) => A) => indexed.pipe(Effect.map(select), locked);
   return {
-    readRecord: (collection, id) =>
-      read((state) =>
-        Option.fromNullishOr(state.records.get(CachePlanner.recordKey(collection, id))),
-      ),
-    readList: (collection, key) =>
-      read((state) =>
-        Option.fromNullishOr(state.lists.get(CachePlanner.recordKey(collection, key))),
-      ),
-    readCoverage: (key) => read((state) => CachePlanner.coverage(state, key)),
-    readCheckpoint: read((state) => state.checkpoint),
+    ...cacheReaders(read),
     commitCache: (plan: CachePlan) =>
       locked(
         indexed.pipe(
@@ -146,23 +163,13 @@ function makeScopeStorage(
           Effect.flatMap((next) => persistIndexedCache(base, indexes, next)),
         ),
       ),
-    readOutbox: loadOutbox(base).pipe(
-      Effect.map((x) => x.rows),
-      locked,
-    ),
-    readConfirmations: loadOutbox(base).pipe(
-      Effect.map((x) => x.confirmations),
-      locked,
-    ),
+    readOutbox: locked(loadOutbox(base)),
     updateOutbox: (f) =>
       locked(
         loadOutbox(base).pipe(
           Effect.flatMap((current) => {
-            const [rows, result, confirmations = current.confirmations] = f(
-              current.rows,
-              current.confirmations,
-            );
-            return saveOutbox(base, { rows, confirmations }).pipe(Effect.as(result));
+            const [rows, result] = f(current);
+            return saveOutbox(base, rows).pipe(Effect.as(result));
           }),
         ),
       ),
@@ -193,7 +200,7 @@ function persistIndexedCache(base: string, indexes: Map<string, CacheState>, nex
 }
 
 function emptyCache(): CachePayload {
-  return { records: [], lists: [], checkpoint: null };
+  return { records: [], lists: [], lookups: [], progress: [], views: [], checkpoint: null };
 }
 
 function scopeKey(scope: StorageScope): string {
@@ -270,15 +277,15 @@ function saveCache(base: string, payload: CachePayload): Effect.Effect<void, Sto
   );
 }
 
-function loadOutbox(base: string): Effect.Effect<typeof OutboxPayload.Type, StorageError> {
+function loadOutbox(base: string): Effect.Effect<ReadonlyArray<Intent>, StorageError> {
   return getItem(outboxKeyFor(base)).pipe(
     Effect.flatMap((raw) =>
       raw === null
-        ? Effect.succeed({ rows: [], confirmations: [] })
+        ? Effect.succeed<ReadonlyArray<Intent>>([])
         : decodeOutbox(raw).pipe(
             Effect.mapBoth({
               onFailure: aborted,
-              onSuccess: (value) => ("rows" in value ? value : { rows: value, confirmations: [] }),
+              onSuccess: (value) => ("rows" in value ? value.rows : value),
             }),
           ),
     ),
@@ -287,7 +294,7 @@ function loadOutbox(base: string): Effect.Effect<typeof OutboxPayload.Type, Stor
 
 function saveOutbox(
   base: string,
-  intents: typeof OutboxPayload.Type,
+  intents: ReadonlyArray<Intent>,
 ): Effect.Effect<void, StorageError> {
   return encodeOutbox(intents).pipe(
     Effect.mapError(aborted),
@@ -355,6 +362,9 @@ function toCacheState(payload: CachePayload): CacheState {
     lists: new Map(
       Arr.map(payload.lists, (l) => [CachePlanner.recordKey(l.collection, l.key), l] as const),
     ),
+    lookups: new Map(Arr.map(payload.lookups ?? [], (l) => [l.id, l] as const)),
+    progress: new Map(Arr.map(payload.progress ?? [], (p) => [p.collection, p] as const)),
+    views: new Map(Arr.map(payload.views ?? [], (v) => [v.key, v] as const)),
     checkpoint: Option.fromNullishOr(payload.checkpoint),
   };
 }
@@ -363,6 +373,9 @@ function fromCacheState(state: CacheState): CachePayload {
   return {
     records: Array.from(state.records.values()),
     lists: Array.from(state.lists.values()),
+    lookups: Array.from(state.lookups.values()),
+    progress: Array.from(state.progress.values()),
+    views: Array.from(state.views.values()),
     checkpoint: Option.getOrNull(state.checkpoint),
   };
 }

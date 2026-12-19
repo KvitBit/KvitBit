@@ -1,13 +1,24 @@
-import { WorkspaceId } from "@kvitbit/domain/contract";
-import { type Intent, LocalStore } from "@kvitbit/ui-port/local";
+import { ExpenseId, WorkspaceId } from "@kvitbit/domain/contract";
+import {
+  aggregateKey,
+  type Intent,
+  LocalStore,
+  type LocalStoreShape,
+  type RecordRef,
+  recordIdOf,
+} from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Order from "effect/Order";
+import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 import { apiCommand } from "../../app/commands";
 import { pendingEdit } from "../../app/pending";
+
+export type RecordGroup = "priceList" | "expenses";
 
 export const PendingRecord = Schema.Struct({
   id: Schema.String,
@@ -20,7 +31,7 @@ export type PendingRecord = typeof PendingRecord.Type;
 
 // The head owns the revision. Each editor writes a complete form, so the last
 // payload is the draft to reopen, even when its target is still a create.
-const drafts = (rows: readonly Intent[], group: "priceList" | "expenses") => {
+const drafts = (rows: readonly Intent[], group: RecordGroup) => {
   const result = new Map<string, PendingRecord>();
   for (const row of Arr.sort(
     rows,
@@ -28,8 +39,11 @@ const drafts = (rows: readonly Intent[], group: "priceList" | "expenses") => {
   )) {
     if (!Str.startsWith(row.kind, `${group}.`)) continue;
     const previous = result.get(row.aggregate);
+    const id =
+      recordIdOf(row) ??
+      (row.target?._tag === "Server" ? row.target.id : (row.target?.intentId ?? row.id));
     result.set(row.aggregate, {
-      id: row.target?._tag === "Server" ? row.target.id : (row.target?.intentId ?? row.id),
+      id,
       revision: previous === undefined ? row.expectedRevision : previous.revision,
       payload: row.payload,
       attention: previous?.attention === true || pendingEdit(row).attention,
@@ -46,7 +60,7 @@ export const pendingRecords = ({
   group,
 }: {
   workspaceId: string;
-  group: "priceList" | "expenses";
+  group: RecordGroup;
 }) =>
   LocalStore.pipe(
     Effect.map((store) => {
@@ -84,25 +98,61 @@ export const Replay = Schema.Struct({
   revision: Schema.Int,
 });
 
-// A cache refresh could include another user's change. Only advance If-Match
-// from this editor's own writes, newest first in case a chain partially drained.
+const readConfirmed = Effect.fnUntraced(function* (
+  store: LocalStoreShape,
+  workspaceId: WorkspaceId,
+  group: RecordGroup,
+  id: string,
+): Effect.fn.Return<{ readonly id: string; readonly revision: number } | null> {
+  if (group === "expenses") {
+    if (!Schema.is(ExpenseId)(id)) return null;
+    return yield* store.get({ collection: "expenses", workspaceId, id, policy: "cacheFirst" }).pipe(
+      Effect.map(({ value }) => ({
+        id: Predicate.isString(value["id"]) ? value["id"] : id,
+        revision: value.revision,
+      })),
+      Effect.orElseSucceed(() => null),
+    );
+  }
+  return yield* store
+    .list({ collection: "priceListItems", workspaceId, query: {}, policy: "cacheFirst" })
+    .pipe(
+      Effect.map(({ value }) => {
+        const found = Arr.findFirst(
+          value,
+          (item) => Predicate.isString(item["id"]) && item["id"] === id,
+        );
+        return Option.match(found, {
+          onNone: () => null,
+          onSome: (item) => ({ id, revision: item.revision }),
+        });
+      }),
+      Effect.orElseSucceed(() => null),
+    );
+});
+
+const recordAggregate = (group: RecordGroup, id: string): string =>
+  group === "expenses"
+    ? aggregateKey.expense({ _tag: "Server", id })
+    : aggregateKey.item({ _tag: "Server", id });
+
+// With client-minted UUIDv7 ids, a drained create or edit is already cached under its
+// permanent record id. Only adopt when this editor's own session intent has left the outbox.
 const replayed = Effect.fn("Records.replayed")(function* (
   workspaceId: WorkspaceId,
+  group: RecordGroup,
   editor: RecordEditor,
 ) {
+  const latestIntent = editor.autosave.sessionIntents.at(-1);
+  if (editor.id === null || latestIntent === undefined) return null;
   const store = yield* LocalStore;
   const scope = { _tag: "Workspace" as const, workspaceId };
-  for (const intentId of Arr.reverse(editor.autosave.sessionIntents)) {
-    const confirmed = yield* store.confirmation(scope, intentId);
-    if (confirmed === null) continue;
-    if (
-      editor.revision !== null &&
-      (editor.id !== confirmed.id || editor.revision >= confirmed.revision)
-    )
-      return null;
-    return { ...confirmed, intentId, editorKey: editor.idempotencyKey };
-  }
-  return null;
+  const rows = yield* store.outbox(scope).pipe(Effect.orElseSucceed((): readonly Intent[] => []));
+  if (Arr.some(rows, (row) => row.id === latestIntent)) return null;
+  const confirmed = yield* readConfirmed(store, workspaceId, group, editor.id);
+  if (confirmed === null) return null;
+  if (editor.revision !== null && editor.revision >= confirmed.revision) return null;
+  return { ...confirmed, intentId: latestIntent, editorKey: editor.idempotencyKey };
 });
 
 export const adoptReplay = <E extends RecordEditor>({
@@ -127,23 +177,39 @@ export const adoptReplay = <E extends RecordEditor>({
   };
 };
 
-// A blur can beat the outbox notification or its confirmation lookup.
-export const recordRef = ({
+// A blur can beat the outbox notification or its cache adoption.
+export const recordRef = Effect.fn("Records.recordRef")(function* ({
   workspaceId,
+  group,
   editor,
   id,
 }: {
   workspaceId: WorkspaceId;
+  group: RecordGroup;
   editor: RecordEditor;
   id: string;
-}) =>
-  replayed(workspaceId, editor).pipe(
-    Effect.map((confirmed) => ({
-      id: confirmed?.id ?? (editor.revision === null ? { pendingIntentId: id } : id),
-      revision: confirmed?.revision ?? editor.revision,
-      resolvedCreateId: confirmed !== null && editor.revision === null ? id : undefined,
-    })),
-  );
+}): Effect.fn.Return<
+  { readonly id: RecordRef<string>; readonly revision: number | null },
+  never,
+  LocalStore
+> {
+  const store = yield* LocalStore;
+  const scope = { _tag: "Workspace" as const, workspaceId };
+  const rows = yield* store.outbox(scope).pipe(Effect.orElseSucceed((): readonly Intent[] => []));
+  const aggregate = recordAggregate(group, id);
+  if (Arr.some(rows, (row) => row.aggregate === aggregate)) {
+    return { id, revision: editor.revision };
+  }
+  if (editor.revision === null && Arr.some(rows, (row) => row.id === id)) {
+    return { id: { pendingIntentId: id }, revision: null };
+  }
+  const confirmed = yield* replayed(workspaceId, group, editor);
+  if (confirmed !== null) return { id: confirmed.id, revision: confirmed.revision };
+  return {
+    id: editor.revision === null ? { pendingIntentId: id } : id,
+    revision: editor.revision,
+  };
+});
 
 export const pendingRows = ({
   pending,
@@ -162,12 +228,14 @@ export const replayCommands = <M>({
   message,
   reply,
   wsId,
+  group,
   editor,
   pending,
 }: {
   message: Schema.Codec<M, unknown, never, never>;
   reply: (value: { replay: typeof Replay.Type | null }) => M;
   wsId: string;
+  group: RecordGroup;
   editor: RecordEditor;
   pending: readonly PendingRecord[];
 }) => {
@@ -180,7 +248,9 @@ export const replayCommands = <M>({
     apiCommand(
       message,
       "Records.Replay",
-      replayed(WorkspaceId.make(wsId), editor).pipe(Effect.map((replay) => reply({ replay }))),
+      replayed(WorkspaceId.make(wsId), group, editor).pipe(
+        Effect.map((replay) => reply({ replay })),
+      ),
     ),
   ];
 };

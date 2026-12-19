@@ -716,6 +716,7 @@ export const Message = UiSchema.TaggedEnum({
     seq: Schema.Int,
     editorKey: Schema.String,
     outcome: AutosaveOutcome,
+    recordId: Schema.optionalKey(Schema.String),
   },
   ClickedRetryAutosave: {},
   ClickedReloadAutosave: {},
@@ -999,14 +1000,22 @@ const writeExpense = (ws: string, ed: ExpenseEditorDraft, seq?: number) => {
             seq,
             expense: normalizeExpenseView(raw),
           }),
-    queued: ({ intentId }) =>
-      seq === undefined
-        ? Message.QueuedExpense({ intentId })
-        : Message.AutosaveSettled({
-            editorKey: ed.idempotencyKey,
-            seq,
-            outcome: { _tag: "Queued", intentId },
-          }),
+    queued: ({ intentId, recordId }) => {
+      if (seq === undefined) return Message.QueuedExpense({ intentId });
+      if (recordId !== undefined && recordId !== null) {
+        return Message.AutosaveSettled({
+          editorKey: ed.idempotencyKey,
+          seq,
+          outcome: { _tag: "Queued", intentId },
+          recordId,
+        });
+      }
+      return Message.AutosaveSettled({
+        editorKey: ed.idempotencyKey,
+        seq,
+        outcome: { _tag: "Queued", intentId },
+      });
+    },
     failed: (failure) =>
       seq === undefined
         ? Message.FailedSave({ failure })
@@ -1025,7 +1034,7 @@ const writeExpense = (ws: string, ed: ExpenseEditorDraft, seq?: number) => {
           { workspaceId, payload: ExpenseInput.make(payload), requestKey: ed.idempotencyKey },
           handlers,
         )
-      : recordRef({ workspaceId, editor: ed, id: ed.id }).pipe(
+      : recordRef({ workspaceId, group: "expenses", editor: ed, id: ed.id }).pipe(
           Effect.flatMap((target) =>
             queuedWrite<"expenses.edit", Message>(
               "expenses.edit",
@@ -1034,8 +1043,6 @@ const writeExpense = (ws: string, ed: ExpenseEditorDraft, seq?: number) => {
                 payload: ExpensePatch.make(payload),
                 expenseId: target.id,
                 expectedRevision: target.revision,
-                resolvedCreateId: target.resolvedCreateId,
-                afterIntentId: ed.autosave.sessionIntents.at(-1),
               },
               handlers,
             ),
@@ -1563,7 +1570,14 @@ const refreshPendingExpenses = (
     model: { ...next, editor: { ...ed, autosave: step.state } },
     commands: [
       ...autosaveCommands(step.directive, expenseAutosaveRun(wsId, ed)),
-      ...replayCommands({ message: Message, reply: Message.Replayed, wsId, editor: ed, pending }),
+      ...replayCommands({
+        message: Message,
+        reply: Message.Replayed,
+        wsId,
+        group: "expenses",
+        editor: ed,
+        pending,
+      }),
     ],
   };
 };
@@ -2171,11 +2185,18 @@ const handleExpenseAutosaveConfirmed = (
     revision: expense.revision,
     autosave: { ...ed.autosave, sessionIntents: [] },
   };
+  const gate = expenseGate(withId, model.pending);
   const step = Autosave.settle(
     withId.autosave,
     seq,
     { _tag: "Confirmed" },
-    expenseGate(withId, model.pending),
+    {
+      ...gate,
+      pending: Arr.filter(
+        gate.pending,
+        (row) => !ed.autosave.sessionIntents.includes(row.intentId),
+      ),
+    },
   );
   const updated: ExpenseEditorDraft = { ...withId, autosave: step.state };
   return {
@@ -2262,7 +2283,7 @@ const expenseAutosaveHandlers = (
 
 const settleWrite = (
   model: Model,
-  { seq, editorKey, outcome }: Extract<Message, { _tag: "AutosaveSettled" }>,
+  { seq, editorKey, outcome, recordId }: Extract<Message, { _tag: "AutosaveSettled" }>,
   wsId: string | undefined,
   ctx: PageContext,
 ): PageReturn<Model, Message> => {
@@ -2276,9 +2297,10 @@ const settleWrite = (
   ) {
     return { model };
   }
+  const queuedId = recordId ?? (outcome._tag === "Queued" ? outcome.intentId : undefined);
   const target =
-    outcome._tag === "Queued" && ed.id === null && outcome.intentId !== undefined
-      ? { ...ed, id: outcome.intentId }
+    outcome._tag === "Queued" && ed.id === null && queuedId !== undefined
+      ? { ...ed, id: queuedId }
       : ed;
   return applyExpenseAutosaveStep(
     model,

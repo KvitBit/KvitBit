@@ -110,6 +110,8 @@ export function usePriceList({
   };
   usePendingCompletion({
     workspaceId,
+    collection: "priceListItems",
+    recordId: draft.form?.editingId,
     intentId: draft.form?.queuedIntentId,
     ready,
     records: pending,
@@ -282,7 +284,7 @@ const updatePriceListItem = (
   form: PriceListFormState,
   id: NonNullable<PriceListFormState["editingId"]>,
 ) =>
-  resolveEditorTarget(store, workspaceId, {
+  resolveEditorTarget(store, workspaceId, "priceListItems", {
     id,
     revision: form.editingRevision,
     queuedIntentId: form.queuedIntentId,
@@ -292,8 +294,6 @@ const updatePriceListItem = (
         workspaceId,
         itemId: target.id,
         expectedRevision: target.revision,
-        resolvedCreateId: target.resolvedCreateId,
-        afterIntentId: form.queuedIntentId,
         payload: buildPriceListInput(form),
       }),
     ),

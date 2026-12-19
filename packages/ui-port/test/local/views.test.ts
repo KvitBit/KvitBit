@@ -138,7 +138,7 @@ test("view quota preserves collections unless a denied reply cannot be removed",
       };
       const full = yield* withViews({ ...tab, engine: { ...tab.engine, persistence } }, state);
       yield* full.roster();
-      const marker = yield* storage.readList("contacts", "backfill:v1");
+      const marker = yield* storage.readProgress("contacts");
       expect(Option.isSome(marker)).toBe(true);
       expect((yield* SubscriptionRef.get(tab.engine.status)).backfill).toBe("quota");
       state.forbidden = true;
@@ -368,11 +368,11 @@ test("an oversized replacement evicts its stale reply and preserves other warmed
   const apply = CachePlanner.applyCachePlan;
   let cache = apply(emptyCache, CachePlanner.planCheckpoint("a", null, 0, "1"));
   for (let i = 0; i < 33; i++) cache = apply(cache, save(String(i), "small"));
-  const rows = Option.getOrThrow(cache.checkpoint).views;
-  expect(rows?.length).toBe(32);
-  expect(rows?.at(-1)?.key).toBe("1");
+  const rows = [...cache.views.values()];
+  expect(rows.length).toBe(32);
+  expect(rows.at(-1)?.key).toBe("1");
   const replaced = apply(cache, save("32", Str.repeat("x", 512 * 1024)));
-  expect(Option.getOrThrow(replaced.checkpoint).views).toEqual(rows?.slice(1));
+  expect([...replaced.views.values()]).toEqual(rows.slice(1));
 });
 
 test("a hung warmed request restores the exact reply before the mobile operation times out", () =>

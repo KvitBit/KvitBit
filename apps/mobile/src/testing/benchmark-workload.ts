@@ -17,6 +17,7 @@ import {
   type Intent,
   Intent as IntentSchema,
   type LocalPersistenceShape,
+  LookupSnapshot,
   type ScopeStorage,
   type StorageScope,
 } from "@kvitbit/ui-port/local";
@@ -298,10 +299,9 @@ const lookupEntry = (records: number) => (kind: string) =>
     },
   ] as const;
 
-const lookupRecord = (config: Required<WorkloadConfig>): CachedRecord => ({
-  collection: "lookups",
+const lookupRecord = (config: Required<WorkloadConfig>): LookupSnapshot => ({
   id: LOOKUP_ROW,
-  revision: 1,
+  generation: 1,
   stale: false,
   storedAt: config.now,
   body: Rec.fromEntries(Arr.map(WORKSPACE_LOOKUPS, lookupEntry(config.records))),
@@ -346,7 +346,7 @@ const seed = Effect.fn("Workload.seed")(function* (
     { discard: true, concurrency: 1 },
   );
   yield* read({ putLists: Arr.map(lists, (list) => cachedList(config, list, false)) });
-  yield* storage.commitCache({ ...emptyPlan, putRecords: [lookupRecord(config)] });
+  yield* storage.commitCache({ ...emptyPlan, putLookup: lookupRecord(config) });
   const seeded = times(config.pendingEdits, (q) => intent(config, q));
   yield* storage.updateOutbox(() => [seeded, undefined]);
   return {
@@ -396,10 +396,10 @@ const listRead = Effect.fn("Workload.listRead")(function* (
 
 const lookupRead = Effect.fn("Workload.lookupRead")(function* (storage: ScopeStorage) {
   const row = yield* storage
-    .readRecord("lookups", LOOKUP_ROW)
+    .readLookup(LOOKUP_ROW)
     .pipe(Effect.flatMap(expectSome("lookupRead", LOOKUP_ROW)));
-  if (row.revision !== 1 || row.body === null)
-    return yield* mismatch("lookupRead", 1, row.revision);
+  if (row.generation !== 1 || row.body === null)
+    return yield* mismatch("lookupRead", 1, row.generation);
   return row;
 });
 
@@ -532,8 +532,8 @@ const verify = Effect.fn("Workload.verify")(function* (
   const sequential = { discard: true, concurrency: 1 } as const;
   yield* Effect.forEach(indices, verifyRecord(config, storage, p.edits), sequential);
   yield* Effect.forEach(lists, verifyList(config, storage, p.edits), sequential);
-  const lookup = yield* storage.readRecord("lookups", LOOKUP_ROW);
-  yield* compare(sameRecord, "lookups", lookupRecord(config), normalRecord(lookup));
+  const lookup = yield* storage.readLookup(LOOKUP_ROW);
+  yield* compare(sameLookup, "lookups", lookupRecord(config), normalLookup(lookup));
   const outbox = expectedOutbox(config, p);
   const stored = yield* storage.readOutbox;
   yield* compare(sameOutbox, "outbox", outbox, stored);
@@ -544,6 +544,13 @@ const verify = Effect.fn("Workload.verify")(function* (
     cursor,
   } satisfies Verification;
 });
+
+const sameLookup = Schema.toEquivalence(Schema.NullOr(LookupSnapshot));
+
+const normalLookup = (row: Option.Option<LookupSnapshot>): LookupSnapshot | null =>
+  Option.map(row, ({ raced, ...rest }) => (raced === true ? { ...rest, raced } : rest)).pipe(
+    Option.getOrNull,
+  );
 
 const normalRecord = (row: Option.Option<CachedRecord>): CachedRecord | null =>
   Option.map(row, ({ raced, ...rest }) => (raced === true ? { ...rest, raced } : rest)).pipe(

@@ -1,15 +1,24 @@
-import type { WorkspaceId } from "@kvitbit/domain/contract";
+import { ExpenseId, type WorkspaceId } from "@kvitbit/domain/contract";
 import { UiError } from "@kvitbit/ui-port/api";
-import type { Intent, LocalStoreShape, RecordRef } from "@kvitbit/ui-port/local";
+import {
+  aggregateKey,
+  type Intent,
+  type LocalStoreShape,
+  type RecordRef,
+} from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
+import * as Schema from "effect/Schema";
 import { useCallback, useEffect, useEffectEvent } from "react";
 import { editorWrite } from "../../runtime/api-context";
 import { useApi, useScopedStoreRemote } from "../../runtime/api-runtime";
 import { runFeatureCallback } from "../ui-effect";
 import type { UseAutosaveResult } from "./use-autosave";
+
+export type PendingCollection = "expenses" | "priceListItems";
 
 export interface PendingRecord {
   readonly head: Intent;
@@ -22,7 +31,7 @@ function pendingRecords({
   collection,
 }: {
   readonly rows: readonly Intent[];
-  readonly collection: "expenses" | "priceListItems";
+  readonly collection: PendingCollection;
 }) {
   const groups = new Map<string, PendingRecord>();
   for (const row of rows) {
@@ -41,7 +50,7 @@ export function usePendingRecords({
   collection,
 }: {
   readonly workspaceId: WorkspaceId;
-  readonly collection: "expenses" | "priceListItems";
+  readonly collection: PendingCollection;
 }) {
   const api = useApi();
   const remote = useScopedStoreRemote({
@@ -78,7 +87,6 @@ export const closeStatus = (status: UseAutosaveResult["state"]["status"]) =>
   status._tag === "WaitingToSync" && status.reason === "Queued" ? "Saved" : status._tag;
 
 export interface EditorTarget {
-  readonly resolvedCreateId?: string | undefined;
   readonly id: RecordRef<string>;
   readonly revision: number | null;
   readonly queuedIntentId?: string | undefined;
@@ -89,31 +97,70 @@ interface Confirmation {
   readonly revision: number;
 }
 
-// A save can race the React subscription. Resolve the last submitted intent again
-// at the write boundary. A missing row alone cannot distinguish replay from discard.
+const readCachedConfirmation = Effect.fnUntraced(function* (
+  store: LocalStoreShape,
+  workspaceId: WorkspaceId,
+  collection: PendingCollection,
+  id: string,
+): Effect.fn.Return<Confirmation | null> {
+  if (collection === "expenses") {
+    if (!Schema.is(ExpenseId)(id)) return null;
+    return yield* store.get({ collection: "expenses", workspaceId, id, policy: "cacheFirst" }).pipe(
+      Effect.map(({ value }) => ({
+        id: Predicate.isString(value["id"]) ? value["id"] : id,
+        revision: value.revision,
+      })),
+      Effect.orElseSucceed(() => null),
+    );
+  }
+  return yield* store
+    .list({ collection: "priceListItems", workspaceId, query: {}, policy: "cacheFirst" })
+    .pipe(
+      Effect.map(({ value }) => {
+        const found = Arr.findFirst(
+          value,
+          (item) => Predicate.isString(item["id"]) && item["id"] === id,
+        );
+        return Option.match(found, {
+          onNone: () => null,
+          onSome: (item) => ({ id, revision: item.revision }),
+        });
+      }),
+      Effect.orElseSucceed(() => null),
+    );
+});
+
+const recordAggregate = (collection: PendingCollection, id: string): string =>
+  collection === "expenses"
+    ? aggregateKey.expense({ _tag: "Server", id })
+    : aggregateKey.item({ _tag: "Server", id });
+
+// A save can race the React subscription. Check the outbox first; if the queued intent already
+// drained, adopt its confirmed revision from the cache under the permanent UUIDv7 record id.
 export const resolveEditorTarget = Effect.fn("Editor.resolveTarget")(function* (
   store: LocalStoreShape,
   workspaceId: WorkspaceId,
+  collection: PendingCollection,
   target: EditorTarget,
 ) {
   const intentId = target.queuedIntentId;
   if (intentId === undefined) return target;
   const scope = { _tag: "Workspace", workspaceId } as const;
   const rows = yield* store.outbox(scope);
-  const confirmed = yield* store.confirmation(scope, intentId);
-  const resolvedCreateId = Predicate.isString(target.id) ? undefined : target.id.pendingIntentId;
-  if (confirmed !== null) return { ...confirmed, resolvedCreateId };
-  if (!Arr.some(rows, (row) => row.id === intentId)) return yield* Effect.fail(UiError.pendingSync);
-  // A queued follower may already have been retargeted while its create drained.
-  if (!Predicate.isString(target.id) && target.id.pendingIntentId !== intentId) {
-    const created = yield* store.confirmation(scope, target.id.pendingIntentId);
-    if (created !== null) return { ...created, resolvedCreateId };
+  if (Arr.some(rows, (row) => row.id === intentId)) return target;
+  if (Predicate.isString(target.id)) {
+    const aggregate = recordAggregate(collection, target.id);
+    if (Arr.some(rows, (row) => row.aggregate === aggregate)) return target;
+    const confirmed = yield* readCachedConfirmation(store, workspaceId, collection, target.id);
+    if (confirmed !== null) return confirmed;
   }
-  return target;
+  return yield* Effect.fail(UiError.pendingSync);
 });
 
 export function usePendingCompletion({
   workspaceId,
+  collection,
+  recordId,
   intentId,
   ready,
   records,
@@ -121,6 +168,8 @@ export function usePendingCompletion({
   accept,
 }: {
   readonly workspaceId: WorkspaceId;
+  readonly collection: PendingCollection;
+  readonly recordId: RecordRef<string> | null | undefined;
   readonly intentId: string | undefined;
   readonly ready: boolean;
   readonly records: readonly PendingRecord[];
@@ -134,16 +183,18 @@ export function usePendingCompletion({
     const status = autosave.state.status;
     if (status._tag === "WaitingToSync" && status.reason === "Queued") autosave.markReloaded();
   });
+  const canonicalId = Predicate.isString(recordId) ? recordId : undefined;
   useEffect(() => {
     if (
       !ready ||
       intentId === undefined ||
+      canonicalId === undefined ||
       Arr.some(records, ({ latest }) => latest.id === intentId)
     )
       return;
     return runFeatureCallback({
       effect: Effect.promise(() =>
-        api.store((store) => store.confirmation({ _tag: "Workspace", workspaceId }, intentId)),
+        api.store((store) => readCachedConfirmation(store, workspaceId, collection, canonicalId)),
       ),
       onExit: (exit) => {
         if (Exit.isFailure(exit)) return;
@@ -151,5 +202,5 @@ export function usePendingCompletion({
         if (result._tag === "Ok" && result.value !== null) publish(intentId, result.value);
       },
     });
-  }, [api, workspaceId, ready, records, intentId]);
+  }, [api, workspaceId, collection, canonicalId, ready, records, intentId]);
 }

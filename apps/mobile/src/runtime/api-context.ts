@@ -23,7 +23,7 @@ import type {
   WriteValue,
   Written,
 } from "@kvitbit/ui-port/local";
-import { isReviewKind } from "@kvitbit/ui-port/local";
+import { hasReviewConflict } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import type * as Fiber from "effect/Fiber";
@@ -88,7 +88,7 @@ export const editorWrite =
       written._tag === "Stale" &&
       (kind === "priceList.update" ||
         kind === "expenses.edit" ||
-        (target?._tag === "Server" && isReviewKind(kind)))
+        (target?._tag === "Server" && hasReviewConflict(kind)))
     )
       return Effect.fail(written.error);
     return store.discard(scope, written.intent.id, written.intent.requestKey).pipe(

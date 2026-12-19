@@ -4,7 +4,6 @@ import {
   type CachedRecord,
   type Checkpoint,
   type Intent,
-  type RecordConfirmations,
   type StorageError,
   type StorageScope,
   StorageUnavailable,
@@ -47,9 +46,7 @@ const pendingCreate: Intent = {
   attempts: 0,
   state: { _tag: "Unconfirmed" },
 };
-const confirmations: RecordConfirmations = [
-  { intentId: "e1", collection: "expenses", id: "x1", revision: 4 },
-];
+const confirmations = [{ intentId: "e1", collection: "expenses", id: "x1", revision: 4 }] as const;
 const record: CachedRecord = {
   collection: "contacts",
   id: "c-1",
@@ -67,7 +64,14 @@ const list: CachedList = {
   storedAt: 11,
 };
 const checkpoint: Checkpoint = { cursor: "cur", tag: "ft", syncedAt: 12 };
-const cache = { records: [record], lists: [list], checkpoint };
+const cache = {
+  records: [record],
+  lists: [list],
+  lookups: [],
+  progress: [],
+  views: [],
+  checkpoint,
+};
 
 const encodeJson = Schema.encodeUnknownEffect(Schema.fromJsonString(Schema.Json));
 const json = <A>(value: A) => Effect.runSync(encodeJson(value));
@@ -130,9 +134,7 @@ test("a registered scope imports outbox, clocks and cache exactly and skips unre
     `${base}:outbox`,
     "kvitbit-native:scopes",
   ]);
-  expect(found.scopes).toEqual([
-    { scope: workspace, rows, confirmations, lostAt: Option.some(7_000), cache },
-  ]);
+  expect(found.scopes).toEqual([{ scope: workspace, rows, lostAt: Option.some(7_000), cache }]);
 });
 
 test("the array outbox form, a null loss clock and an account scope decode", async () => {
@@ -146,9 +148,8 @@ test("the array outbox form, a null loss clock and an account scope decode", asy
     {
       scope: account,
       rows: [row],
-      confirmations: [],
       lostAt: Option.none(),
-      cache: { records: [], lists: [], checkpoint: null },
+      cache: { records: [], lists: [], lookups: [], progress: [], views: [], checkpoint: null },
     },
   ]);
 });
@@ -264,9 +265,8 @@ test("invalid confirmed data imports an empty cache without a checkpoint and kee
       {
         scope: workspace,
         rows,
-        confirmations: [],
         lostAt: Option.none(),
-        cache: { records: [], lists: [], checkpoint: null },
+        cache: { records: [], lists: [], lookups: [], progress: [], views: [], checkpoint: null },
       },
     ]);
   }

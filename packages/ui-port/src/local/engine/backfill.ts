@@ -1,3 +1,4 @@
+import { pragueDate } from "@kvitbit/domain/engines";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -7,7 +8,13 @@ import * as Schema from "effect/Schema";
 import { isCursorMismatch, UiError } from "../../api/errors";
 import { CachePlanner, emptyPlan } from "../cache";
 import type { CachePlan, ListReply, ScopeStorage, StorageError } from "../ports";
-import { CachedCollection, type CachedList, type StorageScope } from "../schema";
+import { Progress } from "../progress";
+import {
+  CachedCollection,
+  type CollectionProgress,
+  type PendingDetail,
+  type StorageScope,
+} from "../schema";
 import type { BackfillStatus } from "../store";
 import { type Engine, EngineContext } from "./context";
 import { repairDelta } from "./delta";
@@ -24,16 +31,6 @@ export interface Backfill {
   readonly request: <A>(remote: Effect.Effect<A, UiError>) => Effect.Effect<A, UiError>;
 }
 
-// This key cannot collide with JSON-encoded list keys. Collection invalidation,
-// Prague midnight, quota and session cleanup apply to progress just like pages.
-const KEY = CachePlanner.backfillKey;
-const Pending = Schema.Struct({ id: Schema.String, revision: Schema.Int });
-const decode = Schema.decodeUnknownOption(
-  Schema.Struct({
-    cursor: Schema.NullOr(Schema.String),
-    pending: Schema.Array(Pending),
-  }),
-);
 const page = Schema.decodeUnknownOption(
   Schema.Struct({ nextCursor: Schema.NullOr(Schema.String) }),
 );
@@ -49,8 +46,8 @@ const commit = Effect.fn("Backfill.commit")(function* (
   job: Backfill,
   head: string,
   plan: CachePlan,
-  marker: CachedList,
-  previous: CachedList | null,
+  progress: CollectionProgress,
+  previous: CollectionProgress | null,
 ) {
   if (!(yield* current(job))) return yield* UiError.signedOut;
   yield* job.storage.commitCache(
@@ -58,8 +55,8 @@ const commit = Effect.fn("Backfill.commit")(function* (
       {
         ...plan,
         backfill: plan.putLists.length > 0 ? "page" : "batch",
-        progressAfter: { collection: marker.collection, key: KEY, previous },
-        putLists: [...plan.putLists, marker],
+        progressAfter: { collection: progress.collection, previous },
+        putProgress: progress,
       },
       head,
     ),
@@ -67,15 +64,15 @@ const commit = Effect.fn("Backfill.commit")(function* (
   const after = yield* job.storage.readCheckpoint;
   if (!Option.exists(after, (value) => value.cursor === head))
     return yield* Effect.fail(UiError.offline);
-  const saved = yield* job.storage.readList(marker.collection, KEY);
+  const saved = yield* job.storage.readProgress(progress.collection);
   if (Option.isNone(saved)) return yield* Effect.fail(UiError.offline);
   // A concurrent edit can invalidate progress without moving the feed head.
   // Retry from the new marker without announcing the rejected page or going offline.
-  if (saved.value.stale !== false) return "retry" as const;
+  if (saved.value.stale) return "retry" as const;
   yield* EngineContext.publish(job.engine, {
     _tag: "Cache",
     scope: job.scope,
-    collections: [marker.collection],
+    collections: [progress.collection],
   });
   return "saved" as const;
 });
@@ -83,15 +80,15 @@ const commit = Effect.fn("Backfill.commit")(function* (
 const details = Effect.fn("Backfill.details")(function* (
   job: Backfill,
   head: string,
-  marker: CachedList,
+  progress: CollectionProgress,
   collection: Summary,
-  pending: ReadonlyArray<typeof Pending.Type>,
+  pending: ReadonlyArray<PendingDetail>,
   cursor: string | null,
 ) {
   const ids = Arr.take(pending, 8);
   const records = yield* Effect.forEach(
     ids,
-    Effect.fn("Backfill.detail")(function* ({ id, revision }: typeof Pending.Type) {
+    Effect.fn("Backfill.detail")(function* ({ id, revision }: PendingDetail) {
       // A collection invalidation restarts pagination, but previously confirmed
       // details remain usable unless the feed marked that record stale.
       const cached = yield* job.storage.readRecord(collection, id);
@@ -127,8 +124,8 @@ const details = Effect.fn("Backfill.details")(function* (
     job,
     head,
     { ...emptyPlan, putRecords: Arr.getSomes(records) },
-    { ...marker, body: { cursor, pending: rest } },
-    marker,
+    { ...progress, cursor, pending: rest, delta: null },
+    progress,
   );
   return result === "retry" || rest.length > 0 || cursor !== null;
 });
@@ -138,7 +135,7 @@ const readPage = Effect.fn("Backfill.readPage")(function* (
   head: string,
   collection: CachedCollection,
   cursor: string | null,
-  previous: CachedList | null,
+  previous: CollectionProgress | null,
 ) {
   const { engine, scope, storage } = job;
   const query = CachePlanner.defaultQuery(collection, cursor);
@@ -164,12 +161,13 @@ const readPage = Effect.fn("Backfill.readPage")(function* (
     plan,
     {
       collection,
-      key: KEY,
-      ids: [],
-      body: { cursor: next, pending },
       tag: reply.tag,
-      storedAt: now,
+      validForDate: collection === "documents" ? pragueDate(now) : null,
+      cursor: next,
+      pending,
+      delta: null,
       stale: false,
+      storedAt: now,
     },
     previous,
   );
@@ -226,25 +224,25 @@ const advance = Effect.fn("Backfill.advance")(function* (
   collection: CachedCollection,
 ) {
   if (!(yield* current(job))) return yield* UiError.signedOut;
-  const row = yield* job.storage.readList(collection, KEY);
+  const row = yield* job.storage.readProgress(collection);
   const now = yield* job.engine.clock.now;
   if (Option.isNone(row)) return yield* readPage(job, head, collection, null, null);
-  if (!CachePlanner.isListFresh(row.value, now)) {
+  if (!CachePlanner.isProgressFresh(row.value, now)) {
     const pages = yield* repairDelta(job.storage, row.value, now);
     if (pages === undefined) return yield* readPage(job, head, collection, null, row.value);
-    const marker = {
+    const next: CollectionProgress = {
       ...row.value,
-      storedAt: Math.max(now, row.value.storedAt + 1),
+      validForDate: collection === "documents" ? pragueDate(now) : null,
+      cursor: null,
+      pending: [],
+      delta: null,
       stale: false,
-      body: { cursor: null, pending: [] },
+      storedAt: Math.max(now, row.value.storedAt + 1),
     };
-    const result = yield* commit(job, head, { ...emptyPlan, putLists: pages }, marker, row.value);
+    const result = yield* commit(job, head, { ...emptyPlan, putLists: pages }, next, row.value);
     return result === "retry";
   }
-  const saved = decode(row.value.body);
-  if (Option.isNone(saved))
-    return yield* readPage(job, head, collection, null, Option.getOrNull(row));
-  const { pending, cursor } = saved.value;
+  const { pending, cursor } = row.value;
   if (pending.length > 0 && (collection === "documents" || collection === "expenses"))
     return yield* details(job, head, row.value, collection, pending, cursor);
   return cursor === null ? false : yield* readPage(job, head, collection, cursor, row.value);
@@ -261,13 +259,8 @@ const failure = (error: StorageError | UiError): BackfillStatus => {
   return "interrupted";
 };
 
-const finished = (row: CachedList, now: number) =>
-  row.key === KEY &&
-  CachePlanner.isListFresh(row, now) &&
-  Option.exists(
-    decode(row.body),
-    (progress) => progress.cursor === null && progress.pending.length === 0,
-  );
+const finished = (row: CollectionProgress, now: number) =>
+  CachePlanner.isProgressFresh(row, now) && Progress.isFinished(row);
 
 // Rehydrating an unchanged feed restores the same cursor before any pages.
 // Only current, finished markers for every collection establish readiness.
@@ -279,13 +272,13 @@ const complete = Effect.fn("Backfill.complete")(function* (
 ) {
   const now = yield* engine.clock.now;
   if (!(yield* Tracking.snapshotsAllowed(engine, scope))) return false;
-  const snapshot = yield* Effect.option(storage.readCoverage(KEY));
+  const snapshot = yield* Effect.option(storage.readCoverage);
   if (Option.isNone(snapshot)) return false;
-  const { checkpoint, markers } = snapshot.value;
+  const { checkpoint, progress } = snapshot.value;
   return (
     Option.exists(checkpoint, (value) => head === undefined || value.cursor === head) &&
     Arr.every(CachedCollection.literals, (collection) =>
-      Arr.some(markers, (row) => row.collection === collection && finished(row, now)),
+      Arr.some(progress, (row) => row.collection === collection && finished(row, now)),
     )
   );
 });

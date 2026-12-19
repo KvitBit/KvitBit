@@ -1,9 +1,9 @@
 import type { WorkspaceId } from "@kvitbit/domain/contract";
 import { describeError } from "@kvitbit/ui-port/api";
 import {
+  hasReviewConflict,
   type Intent,
   type IntentKind,
-  isReviewKind,
   isTemplateConflict,
   type LocalStoreShape,
   OutboxReducer,
@@ -183,5 +183,5 @@ function pendingStatus(intent: Intent, t: I18n["t"]) {
 }
 
 function hasEditReminder(row: Intent) {
-  return row.state._tag === "Stale" && row.target?._tag === "Server" && isReviewKind(row.kind);
+  return row.state._tag === "Stale" && row.target?._tag === "Server" && hasReviewConflict(row.kind);
 }

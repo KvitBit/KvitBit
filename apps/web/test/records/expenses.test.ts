@@ -1227,7 +1227,7 @@ const pendingSave = () => {
     Expenses.update(model, message, ctx);
   const pending = [
     {
-      id: "create",
+      id: SAMPLE_VIEW.id,
       revision: null,
       intentIds: ["create"],
       attention: false,
@@ -1235,7 +1235,7 @@ const pendingSave = () => {
     },
   ];
   const loaded = update(Expenses.init(route, ctx).model, msg.PendingChanged({ pending }));
-  const opened = update(loaded.model, msg.EditPending({ id: "create" }));
+  const opened = update(loaded.model, msg.EditPending({ id: SAMPLE_VIEW.id }));
   const change = (value: string) => msg.ChangedEditorField({ field: "note", value });
   const edited = update(opened.model, change("Edited"));
   const save = update(edited.model, msg.BlurredEditor());
@@ -1301,8 +1301,12 @@ test("expenses uses its own replayed revision even if blur beats the outbox repl
   const writes: RecordedWrite[] = [];
   const store: Partial<LocalStoreShape> = {
     ...queuingStore({ writes, id: "edit" }),
-    confirmation: (_scope, id) =>
-      Effect.succeed(id === "edit" ? { id: SAMPLE_VIEW.id, revision: 4 } : null),
+    get: () =>
+      Effect.succeed({
+        value: { ...SAMPLE_VIEW, revision: 4 },
+        source: "cache" as const,
+        pending: [],
+      }),
   };
   const queued = update(
     save.model,
@@ -1323,7 +1327,6 @@ test("expenses uses its own replayed revision even if blur beats the outbox repl
     expect(writes.at(-1)?.input).toMatchObject({ expenseId: SAMPLE_VIEW.id, expectedRevision: 4 });
   };
   await assertBlur(changed);
-  expect(writes.at(-1)?.input).toMatchObject({ resolvedCreateId: "create" });
   await assertBlur(adopted);
 });
 

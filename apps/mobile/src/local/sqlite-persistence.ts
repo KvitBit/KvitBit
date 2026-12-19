@@ -12,7 +12,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import type * as SqlClient from "effect/sql/SqlClient";
 import { openCache } from "./sqlite-cache";
-import { confirmationCodec, invalid, readRows, reduce } from "./sqlite-outbox";
+import { invalid, readRows, reduce } from "./sqlite-outbox";
 import { checkVersion, initialize, scopeKey, statement, transaction } from "./sqlite-store";
 
 const decodeScope = Schema.decodeUnknownEffect(
@@ -41,7 +41,7 @@ const liveSession = Effect.fn("SQLite.liveSession")(function* (
   yield* checkVersion(sql);
   const key = yield* scopeKey(scope).pipe(Effect.mapError(invalid));
   const [row] = yield* statement(
-    sql`SELECT lost_at, confirmations FROM local_session WHERE lifetime=${lifetime} AND scope_key=${key}`,
+    sql`SELECT lost_at FROM local_session WHERE lifetime=${lifetime} AND scope_key=${key}`,
   );
   if (row === undefined)
     return yield* StorageAborted.make({ reason: "SQLite scope handle expired" });
@@ -57,10 +57,7 @@ export const metadata = Effect.fn("SQLite.metadata")(function* (
   const lost = yield* Schema.decodeUnknownEffect(Schema.NullOr(EpochMillis))(row["lost_at"]).pipe(
     Effect.mapError(invalid),
   );
-  const confirmations = yield* Schema.decodeUnknownEffect(confirmationCodec, {
-    onExcessProperty: "error",
-  })(row["confirmations"]).pipe(Effect.mapError(invalid));
-  return { lost: Option.fromNullishOr(lost), confirmations };
+  return { lost: Option.fromNullishOr(lost) };
 });
 
 type Run = <A>(work: Effect.Effect<A, StorageError>) => Effect.Effect<A, StorageError>;
@@ -77,15 +74,7 @@ const storage = Effect.fn("SQLite.storage")(function* (
   const result: ScopeStorage = {
     ...cache,
     readOutbox: checked(readRows(sql, lifetime, scope)),
-    readConfirmations: current.pipe(
-      Effect.map((m) => m.confirmations),
-      atomic,
-    ),
-    updateOutbox: (f) =>
-      current.pipe(
-        Effect.flatMap((m) => reduce(sql, lifetime, scope, m.confirmations, f)),
-        atomic,
-      ),
+    updateOutbox: (f) => checked(reduce(sql, lifetime, scope, f)),
     readLostAt: current.pipe(
       Effect.map((m) => m.lost),
       atomic,

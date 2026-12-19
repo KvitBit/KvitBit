@@ -30,16 +30,18 @@ const seed = (
   query: Readonly<Record<string, string | number>>,
   body: Schema.Json,
 ) =>
-  Effect.flatMap(tab.engine.persistence.open(scope), (storage) =>
-    storage.commitCache(
+  Effect.gen(function* () {
+    const now = yield* tab.engine.clock.now;
+    const storage = yield* tab.engine.persistence.open(scope);
+    yield* storage.commitCache(
       CachePlanner.planList(
         collection,
         CachePlanner.listKey(query),
         { _tag: "Fresh", body, ids: [], revisions: [], tag: null },
-        1,
+        now,
       ),
-    ),
-  );
+    );
+  });
 
 describe("LocalStore.snapshot", () => {
   test("serves the synced contacts and queued creates offline, without a request", async () => {
@@ -169,7 +171,7 @@ describe("LocalStore.snapshot", () => {
         const { tab, server } = yield* setup();
         Fake.serverPut(server, "c-1", "Acme");
         yield* tab.session.sync(WS);
-        yield* Ref.set(tab.engine.paused, true);
+        yield* Ref.update(tab.engine.session, (state) => ({ ...state, paused: true }));
         return yield* tab.store.snapshot(WS);
       }),
     );

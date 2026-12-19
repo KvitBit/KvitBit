@@ -6,14 +6,20 @@ import type { StorageScope } from "@kvitbit/ui-port/local";
  * an earlier one, because a database may skip any number of versions.
  */
 
-// v4 closes older connections before price list or expense intents enter the existing outbox.
-export const SCOPE_VERSION = 4;
+// v5 adds dedicated normalized cache stores for lookups, collection progress, and saved views.
+export const SCOPE_VERSION = 5;
 
 export const STORES = {
   /** `CachedRecord`, keyed `[collection, id]`. */
   records: "records",
   /** `CachedList`, keyed `[collection, key]`, indexed by `collection`. */
   lists: "lists",
+  /** `LookupSnapshot`, keyed `id`. */
+  lookups: "lookups",
+  /** `CollectionProgress`, keyed `collection`. */
+  progress: "progress",
+  /** `SavedView`, keyed `key`. */
+  views: "views",
   /** The `Checkpoint`, under `CHECKPOINT_KEY`. */
   meta: "meta",
   /** `Intent`, keyed `id`. Never wiped with the cache. */
@@ -24,7 +30,14 @@ export const STORES = {
 
 export type StoreName = (typeof STORES)[keyof typeof STORES];
 
-export const CACHE_STORES: ReadonlyArray<StoreName> = [STORES.records, STORES.lists, STORES.meta];
+export const CACHE_STORES: ReadonlyArray<StoreName> = [
+  STORES.records,
+  STORES.lists,
+  STORES.lookups,
+  STORES.progress,
+  STORES.views,
+  STORES.meta,
+];
 export const CHECKPOINT_KEY = "checkpoint";
 export const LOST_AT_KEY = "lostAt";
 export const LISTS_BY_COLLECTION = "collection";
@@ -38,6 +51,17 @@ const upgradeScope = (db: IDBDatabase, oldVersion: number): void => {
     db.createObjectStore(STORES.outbox, { keyPath: "id" });
   }
   if (oldVersion < 2) db.createObjectStore(STORES.retention);
+  if (oldVersion < 5) {
+    if (!db.objectStoreNames.contains(STORES.lookups)) {
+      db.createObjectStore(STORES.lookups, { keyPath: "id" });
+    }
+    if (!db.objectStoreNames.contains(STORES.progress)) {
+      db.createObjectStore(STORES.progress, { keyPath: "collection" });
+    }
+    if (!db.objectStoreNames.contains(STORES.views)) {
+      db.createObjectStore(STORES.views, { keyPath: "key" });
+    }
+  }
 };
 
 export const PWA_DATABASE_PREFIX = "kvitbit-pwa:";

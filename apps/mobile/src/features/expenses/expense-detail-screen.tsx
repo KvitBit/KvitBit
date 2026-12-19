@@ -15,7 +15,7 @@ import {
   UiError,
 } from "@kvitbit/ui-port/api";
 import { parseIsoDate } from "@kvitbit/ui-port/format";
-import type { LocalStoreShape, OnlineClient } from "@kvitbit/ui-port/local";
+import { type LocalStoreShape, type OnlineClient, recordIdOf } from "@kvitbit/ui-port/local";
 import type { AutosaveInput } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
@@ -123,7 +123,9 @@ export function ExpenseDetailScreen(props: ExpenseDetailScreenProps) {
 
 function pendingTarget(record: PendingRecord): ExpenseTarget | null {
   const { head } = record;
-  if (head.target === null) return { id: { pendingIntentId: head.id }, revision: null };
+  if (head.target === null) {
+    return { id: recordIdOf(head) ?? { pendingIntentId: head.id }, revision: null };
+  }
   if (head.target._tag !== "Server" || head.expectedRevision === null) return null;
   return { id: head.target.id, revision: head.expectedRevision };
 }
@@ -265,6 +267,8 @@ function usePendingExpenseCompletion(
   }, [expenseId, firstIntent, setCreatedId]);
   usePendingCompletion({
     workspaceId: workspace.id,
+    collection: "expenses",
+    recordId: targetRef.current?.id,
     intentId: targetRef.current?.queuedIntentId,
     ready: props.ready,
     records: props.records,
@@ -747,9 +751,13 @@ const recordExpenseEffect = Effect.fn("ExpenseDetail.record")(function* (
     return autosaveOutcomeFromError(result.error);
   }
   if (result.value._tag === "Queued") {
-    const { id } = result.value.intent;
-    createdRef.current = { id: { pendingIntentId: id }, revision: null, queuedIntentId: id };
-    return { _tag: "Queued", intentId: id };
+    const { intent } = result.value;
+    createdRef.current = {
+      id: recordIdOf(intent) ?? { pendingIntentId: intent.id },
+      revision: null,
+      queuedIntentId: intent.id,
+    };
+    return { _tag: "Queued", intentId: intent.id };
   }
   const created = decodeExpenseDetail(result.value.value);
   if (created === null) return { _tag: "Failed", error: UiError.unexpected() };
@@ -775,14 +783,12 @@ const editExpenseEffect = Effect.fn("ExpenseDetail.edit")(function* (
   }
   const result = yield* Effect.promise(() =>
     api.store((store) =>
-      resolveEditorTarget(store, workspace.id, loadedDetail).pipe(
+      resolveEditorTarget(store, workspace.id, "expenses", loadedDetail).pipe(
         Effect.flatMap((target) =>
           store.write("expenses.edit", {
             workspaceId: workspace.id,
             expenseId: target.id,
             expectedRevision: target.revision,
-            resolvedCreateId: target.resolvedCreateId,
-            afterIntentId: loadedDetail.queuedIntentId,
             payload,
           }),
         ),

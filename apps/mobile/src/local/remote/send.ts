@@ -25,7 +25,6 @@ import {
   INTENT_SPECS,
   type Intent,
   type IntentKind,
-  isCreateKind,
   type SendResult,
 } from "@kvitbit/ui-port/local";
 import * as Effect from "effect/Effect";
@@ -383,7 +382,7 @@ const succeeded = (
   response: ObservedResponse,
 ): SendResult => {
   const stamp = stampOf(body);
-  if (!isCreateKind(intent.kind)) {
+  if (!INTENT_SPECS[intent.kind].isCreate) {
     const id = targetId ?? scopeId(intent);
     const revision = stamp.revision ?? response.etag ?? null;
     return { reply: { _tag: "Ok", id, revision, body }, error: null };

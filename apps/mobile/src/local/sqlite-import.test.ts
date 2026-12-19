@@ -67,7 +67,7 @@ const confirmations = [
   { intentId: "sent", collection: "expenses", id: "expense", revision: 4 },
 ] as const;
 const cache: LegacyCache = {
-  records: CachePlanner.planRecord("lookups", "config", 2, { profile: "cached" }, now).putRecords,
+  records: CachePlanner.planRecord("contacts", "c-1", 2, { name: "Acme" }, now).putRecords,
   lists: [
     {
       collection: "documents",
@@ -79,15 +79,25 @@ const cache: LegacyCache = {
       stale: false,
     },
   ],
+  lookups: [
+    {
+      id: "config",
+      generation: 2,
+      body: { profile: "cached" },
+      stale: false,
+      storedAt: now,
+    },
+  ],
+  progress: [],
+  views: [],
   checkpoint: Option.getOrNull(
     CachePlanner.planCheckpoint("cursor", "tag", now, "view").checkpoint,
   ),
 };
 const other = { ...scope, workspaceId: "other" };
 const redacted = {
-  collection: "lookups",
   id: "config",
-  revision: 7,
+  generation: 7,
   body: null,
   storedAt: now,
   stale: true,
@@ -147,7 +157,7 @@ for (const boundary of boundaries)
     database(
       Effect.fnUntraced(function* (a, b) {
         const { source, values, locks } = yield* fixture();
-        const staleCache = yield* encode({ ...cache, records: [redacted] });
+        const staleCache = yield* encode({ ...cache, lookups: [redacted] });
         values.set(`kvitbit-native:scope:${USER}:other:cache`, staleCache);
         const stop = (step: Boundary) =>
           step === boundary ? Effect.fail(StorageQuota.make({})) : Effect.void;
@@ -159,20 +169,20 @@ for (const boundary of boundaries)
         const store = yield* upgradePersistence(b, source, locks);
         const db = yield* store.open(scope);
         const sibling = yield* store.open(other);
-        const stale = yield* sibling.readRecord("lookups", "config");
+        const stale = yield* sibling.readLookup("config");
         expect(stale).toEqual(Option.some(redacted));
         const saved = yield* db.readOutbox;
         expect(saved).toEqual(rows);
-        const confirmed = yield* db.readConfirmations;
-        expect(confirmed).toEqual(confirmations);
         const loss = yield* db.readLostAt;
         expect(loss).toEqual(Option.some(now));
         const head = yield* db.readCheckpoint;
         expect(Option.getOrNull(head)).toEqual(cache.checkpoint);
         const list = yield* db.readList("documents", "page");
         expect(Option.toArray(list)).toEqual([...cache.lists]);
-        const lookup = yield* db.readRecord("lookups", "config");
-        expect(Option.toArray(lookup)).toEqual([...cache.records]);
+        const lookup = yield* db.readLookup("config");
+        expect(Option.toArray(lookup)).toEqual([...cache.lookups]);
+        const record = yield* db.readRecord("contacts", "c-1");
+        expect(Option.toArray(record)).toEqual([...cache.records]);
         expect([...values]).toEqual([["preferences", "kept"]]);
         yield* db.updateOutbox(() => [[pending], undefined]);
         const next = yield* upgradePersistence(a, source, locks);

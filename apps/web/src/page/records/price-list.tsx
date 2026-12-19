@@ -330,7 +330,7 @@ const writeItem = (ws: string, draft: EditorDraft, seq?: number) => {
           { workspaceId, payload, requestKey: draft.idempotencyKey },
           handlers,
         )
-      : recordRef({ workspaceId, editor: draft, id: draft.id }).pipe(
+      : recordRef({ workspaceId, group: "priceList", editor: draft, id: draft.id }).pipe(
           Effect.flatMap((target) =>
             queuedWrite<"priceList.update", Message>(
               "priceList.update",
@@ -339,8 +339,6 @@ const writeItem = (ws: string, draft: EditorDraft, seq?: number) => {
                 payload,
                 itemId: target.id,
                 expectedRevision: target.revision,
-                resolvedCreateId: target.resolvedCreateId,
-                afterIntentId: draft.autosave.sessionIntents.at(-1),
               },
               handlers,
             ),
@@ -588,11 +586,18 @@ const handlePriceListAutosaveConfirmed = (
     revision: item.revision,
     autosave: { ...ed.autosave, sessionIntents: [] },
   };
+  const gate = priceListGate(withRev, model.pending);
   const step = Autosave.settle(
     withRev.autosave,
     seq,
     { _tag: "Confirmed" },
-    priceListGate(withRev, model.pending),
+    {
+      ...gate,
+      pending: Arr.filter(
+        gate.pending,
+        (row) => !ed.autosave.sessionIntents.includes(row.intentId),
+      ),
+    },
   );
   if (withRev.closingAfterSave && step.state.status._tag === "Saved") {
     return { model: { ...model, items: nextItems, editor: null } };
@@ -837,6 +842,7 @@ const pendingHandlers = (model: Model, ctx: PageContext, wsId: string | undefine
             message: Message,
             reply: Message.Replayed,
             wsId,
+            group: "priceList",
             editor: ed,
             pending,
           }),

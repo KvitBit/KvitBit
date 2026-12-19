@@ -49,6 +49,9 @@ const AUDITED_TABLES = [
   "cache_record",
   "cache_list",
   "cache_member",
+  "cache_lookup",
+  "cache_progress",
+  "cache_view",
   "cache_checkpoint",
   "local_intent",
   "local_session",
@@ -277,15 +280,14 @@ const seedWorkspace = Effect.fnUntraced(function* (
     putRecords: [
       ...Arr.map(docIds, (id) => makeRecord("documents", id)),
       ...Arr.map(contactIds, (id) => makeRecord("contacts", id)),
-      {
-        collection: "lookups",
-        id: "v1",
-        revision: 1,
-        body: { workspace: { tag: "t1", body: { name: "Demo" } } },
-        stale: false,
-        storedAt: NOW,
-      },
     ],
+    putLookup: {
+      id: "v1",
+      generation: 1,
+      body: { workspace: { tag: "t1", body: { name: "Demo" } } },
+      stale: false,
+      storedAt: NOW,
+    },
     putLists: [
       ...makePages("documents", "p", docIds, options.pageSize),
       ...makePages("contacts", "cp", contactIds, 10),
@@ -382,7 +384,8 @@ test("query plans across cache, outbox and session operations use indexes withou
       yield* record(db1.readRecord("documents", "doc-10"));
       yield* record(db1.readList("documents", "p-0"));
       yield* record(db1.readCheckpoint);
-      yield* record(db1.readCoverage("backfill:v1"));
+      yield* record(db1.readCoverage);
+      yield* record(db1.readLookup("v1"));
       yield* record(
         db1.commitCache(planner.planRecord("documents", "doc-10", 2, { id: "doc-10" }, NOW + 1)),
       );
@@ -408,7 +411,6 @@ test("query plans across cache, outbox and session operations use indexes withou
       yield* record(db1.updateOutbox((rows) => [reducer.begin(rows, "i-0", NOW + 3), undefined]));
       yield* record(db1.updateLostAt(() => Option.some(NOW + 4)));
       yield* record(db1.readLostAt);
-      yield* record(db1.readConfirmations);
       yield* record(db2.wipeCache);
       yield* record(persistence.drop(ws2));
 
@@ -448,10 +450,27 @@ const measurePointReadsAtScale = (docs: number, pageSize: number) => {
       yield* seedWorkspace(db2, { docs: 100, pageSize: 25, contacts: 40 });
       yield* db1.commitCache({
         ...emptyPlan,
-        putLists: [
-          makePage("documents", "backfill:v1", []),
-          makePage("contacts", "backfill:v1", []),
-        ],
+        putProgress: {
+          collection: "documents",
+          tag: null,
+          cursor: null,
+          pending: [],
+          delta: null,
+          storedAt: NOW,
+          stale: false,
+        },
+      });
+      yield* db1.commitCache({
+        ...emptyPlan,
+        putProgress: {
+          collection: "contacts",
+          tag: null,
+          cursor: null,
+          pending: [],
+          delta: null,
+          storedAt: NOW,
+          stale: false,
+        },
       });
 
       const hit = yield* measure(db1.readRecord("documents", `doc-${Math.floor(docs / 2)}`));
@@ -459,7 +478,7 @@ const measurePointReadsAtScale = (docs: number, pageSize: number) => {
       const listHit = yield* measure(db1.readList("documents", "p-1"));
       const listMiss = yield* measure(db1.readList("documents", "p-missing"));
       const checkpoint = yield* measure(db1.readCheckpoint);
-      const coverage = yield* measure(db1.readCoverage("backfill:v1"));
+      const coverage = yield* measure(db1.readCoverage);
 
       const runs = [hit, miss, listHit, listMiss, checkpoint, coverage];
       const allStatements = Arr.flatMap(runs, (run) => run.statements);
@@ -479,7 +498,7 @@ const measurePointReadsAtScale = (docs: number, pageSize: number) => {
           listHit: Option.isSome(listHit.result),
           listMiss: Option.isSome(listMiss.result),
           checkpoint: Option.isSome(checkpoint.result),
-          markers: coverage.result.markers.length,
+          markers: coverage.result.progress.length,
         },
         writes: Arr.map(runs, (run) => run.writes),
         unindexed: plans.unindexed,
@@ -622,13 +641,9 @@ test("single record, list page, feed and outbox edits avoid full workspace rewri
       expect(claimed.writes).toEqual({ "local_intent:DELETE": 1, "local_intent:INSERT": 1 });
 
       const settled = yield* measure(
-        db1.updateOutbox((rows) => [
-          Arr.filter(rows, (row) => row.id !== "w1-0"),
-          undefined,
-          [{ intentId: "w1-0", collection: "expenses", id: "e-0", revision: 2 }],
-        ]),
+        db1.updateOutbox((rows) => [Arr.filter(rows, (row) => row.id !== "w1-0"), undefined]),
       );
-      expect(settled.writes).toEqual({ "local_intent:DELETE": 1, "local_session:UPDATE": 1 });
+      expect(settled.writes).toEqual({ "local_intent:DELETE": 1 });
 
       const planCheck = yield* inspectPlans(
         reader,
@@ -658,110 +673,61 @@ test("lookup reads, updates and generation races touch only affected lookup rows
       const db2 = yield* persistence.open(ws2);
       yield* seedWorkspace(db1, { docs: 400, pageSize: 25, contacts: 100 });
       yield* seedWorkspace(db2, { docs: 50, pageSize: 25, contacts: 20 });
-      yield* db1.commitCache({
-        ...emptyPlan,
-        putRecords: [
-          {
-            collection: "lookups",
-            id: "alt-a",
-            revision: 1,
-            body: { a: 1 },
-            stale: false,
-            storedAt: NOW,
-          },
-          {
-            collection: "lookups",
-            id: "alt-b",
-            revision: 1,
-            body: { b: 1 },
-            stale: false,
-            storedAt: NOW,
-          },
-        ],
-      });
+      yield* db1.commitCache(planner.planLookup("alt-a", 1, { a: 1 }, NOW));
+      yield* db1.commitCache(planner.planLookup("alt-b", 1, { b: 1 }, NOW));
 
-      const readLookup = yield* measure(db1.readRecord("lookups", "v1"));
+      const readLookup = yield* measure(db1.readLookup("v1"));
       expect(readLookup.payloads).toBe(1);
       expect(readLookup.writes).toEqual({});
 
       // Single lookup update reads only checkpoint + target lookup row and writes 1 row.
       const single = yield* measure(
         db1.commitCache(
-          planner.planRecord("lookups", "v1", 2, { workspace: { tag: "t2", body: {} } }, NOW + 1),
+          planner.planLookup("v1", 2, { workspace: { tag: "t2", body: {} } }, NOW + 1),
         ),
       );
       expect(single.payloads).toBe(2);
-      expect(single.writes).toEqual({ "cache_record:UPDATE": 1 });
+      expect(single.writes).toEqual({ "cache_lookup:UPDATE": 1 });
 
-      // Batch of 3 lookup updates scales strictly with affected lookups (1 checkpoint + 3 reads, 3 writes).
-      const batch = yield* measure(
-        db1.commitCache({
-          ...emptyPlan,
-          putRecords: [
-            {
-              collection: "lookups",
-              id: "v1",
-              revision: 3,
-              body: { v: 3 },
-              stale: false,
-              storedAt: NOW + 2,
-            },
-            {
-              collection: "lookups",
-              id: "alt-a",
-              revision: 2,
-              body: { a: 2 },
-              stale: false,
-              storedAt: NOW + 2,
-            },
-            {
-              collection: "lookups",
-              id: "alt-b",
-              revision: 2,
-              body: { b: 2 },
-              stale: false,
-              storedAt: NOW + 2,
-            },
-          ],
-        }),
+      // Follow-up updates each read only checkpoint + target row and write 1 row.
+      const nextA = yield* measure(
+        db1.commitCache(planner.planLookup("alt-a", 2, { a: 2 }, NOW + 2)),
       );
-      expect(batch.payloads).toBe(4);
-      expect(batch.writes).toEqual({ "cache_record:UPDATE": 3 });
+      expect(nextA.payloads).toBe(2);
+      expect(nextA.writes).toEqual({ "cache_lookup:UPDATE": 1 });
 
       // Generation race redacts only the raced lookup row.
-      const race = yield* measure(
-        db1.commitCache(planner.planRecord("lookups", "v1", 3, { v: 99 }, NOW + 3)),
-      );
+      const race = yield* measure(db1.commitCache(planner.planLookup("v1", 2, { v: 99 }, NOW + 3)));
       expect(race.payloads).toBe(2);
-      expect(race.writes).toEqual({ "cache_record:UPDATE": 1 });
-      const redactedRow = yield* db1.readRecord("lookups", "v1");
+      expect(race.writes).toEqual({ "cache_lookup:UPDATE": 1 });
+      const redactedRow = yield* db1.readLookup("v1");
       expect(Option.getOrUndefined(redactedRow)).toMatchObject({
-        revision: 3,
+        generation: 2,
         body: null,
         stale: true,
       });
 
       // Missing lookup with non-initial generation writes 0 rows.
       const missingRace = yield* measure(
-        db1.commitCache(planner.planRecord("lookups", "missing", 2, { x: 1 }, NOW + 4)),
+        db1.commitCache(planner.planLookup("missing", 2, { x: 1 }, NOW + 4)),
       );
       expect(missingRace.payloads).toBe(1);
       expect(missingRace.writes).toEqual({});
-      const missingRow = yield* db1.readRecord("lookups", "missing");
+      const missingRow = yield* db1.readLookup("missing");
       expect(Option.isNone(missingRow)).toBe(true);
 
       const planCheck = yield* inspectPlans(
         reader,
-        Arr.flatMap([readLookup, single, batch, race, missingRace], (run) => run.statements),
+        Arr.flatMap([readLookup, single, nextA, race, missingRace], (run) => run.statements),
       );
       expect(planCheck.checked).toBeGreaterThan(0);
       expect(planCheck.unindexed).toEqual([]);
 
       // Sibling lookups and sibling workspace remain untouched.
-      const altA = yield* db1.readRecord("lookups", "alt-a");
-      const siblingLookup = yield* db2.readRecord("lookups", "v1");
+      const altA = yield* db1.readLookup("alt-a");
+      const siblingLookup = yield* db2.readLookup("v1");
       expect(Option.getOrUndefined(altA)?.body).toEqual({ a: 2 });
-      expect(Option.getOrUndefined(siblingLookup)?.revision).toBe(1);
+      expect(Option.getOrUndefined(siblingLookup)?.generation).toBe(1);
     }),
   ));
 
@@ -972,15 +938,14 @@ const seedEngineFixture = Effect.fnUntraced(function* (
         storedAt: NOW,
       })),
       ...Arr.makeBy(200, (i) => makeRecord("documents", `doc-${i}`)),
-      {
-        collection: "lookups",
-        id: "v1",
-        revision: 1,
-        body: { templates: { tag: "t1", body: [] } },
-        stale: false,
-        storedAt: NOW,
-      },
     ],
+    putLookup: {
+      id: "v1",
+      generation: 1,
+      body: { templates: { tag: "t1", body: [] } },
+      stale: false,
+      storedAt: NOW,
+    },
     putLists: makeCanonicalContactPages(4, 50),
   });
   yield* db2.commitCache({
