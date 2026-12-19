@@ -1,6 +1,6 @@
 /**
- * AES-256-GCM secret box over WebCrypto for BYO address book credentials (design §8).
- * Implements the shared `@kvitbit/domain/ports` `SecretBox` port directly.
+ * AES-256-GCM secret box over the shared AEAD primitive for BYO address book credentials
+ * (design §8). Implements `@kvitbit/domain/ports` `SecretBox` directly.
  */
 
 import {
@@ -19,16 +19,22 @@ import * as Redacted from "effect/Redacted";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
+import {
+  AES_GCM_IV_BYTES,
+  AES_GCM_KEY_BYTES,
+  type AesGcmKey,
+  importAesGcmKey,
+  openAesGcm,
+  sealAesGcm,
+} from "./aead";
 
-export { SecretBox, type SecretBoxAad, SecretBoxError, SecretBoxKeyringError };
+export { type SecretBoxAad, SecretBoxError, SecretBoxKeyringError };
 
 export interface Keyring {
   readonly activeKid: string;
-  readonly keys: ReadonlyMap<string, CryptoKey>;
+  readonly keys: ReadonlyMap<string, AesGcmKey>;
 }
 
-const IV_BYTES = 12;
-const KEY_BYTES = 32;
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder("utf-8", { fatal: true });
 
@@ -41,13 +47,6 @@ const encodeEnvelope = Schema.encodeEffect(Envelope);
 const fail = (reason: SecretBoxError["reason"]) => Effect.fail(SecretBoxError.make({ reason }));
 const keyringFail = (message: string) => Effect.fail(SecretBoxKeyringError.make({ message }));
 const aadBytes = (aad: SecretBoxAad) => textEncoder.encode(`${aad.workspaceId}|${aad.bookId}`);
-const bytes = (input: Uint8Array): Uint8Array<ArrayBuffer> => Uint8Array.from(input);
-
-const importKey = (kid: string, raw: Uint8Array) =>
-  Effect.tryPromise({
-    try: () => crypto.subtle.importKey("raw", bytes(raw), "AES-GCM", false, ["encrypt", "decrypt"]),
-    catch: () => SecretBoxKeyringError.make({ message: `key ${kid} is not a valid AES key` }),
-  });
 
 const parseEntry = Effect.fn("SecretBox.parseKeyringEntry")(function* (entry: string) {
   const parts = Fn.pipe(entry, Str.split(":"), Arr.map(Str.trim));
@@ -56,10 +55,14 @@ const parseEntry = Effect.fn("SecretBox.parseKeyringEntry")(function* (entry: st
     return yield* keyringFail("each keyring entry must be kid:base64key");
   }
   const raw = Base64.decode(encoded);
-  if (Result.isFailure(raw) || raw.success.length !== KEY_BYTES) {
-    return yield* keyringFail(`key ${kid} must be ${KEY_BYTES} base64-encoded bytes`);
+  if (Result.isFailure(raw) || raw.success.length !== AES_GCM_KEY_BYTES) {
+    return yield* keyringFail(`key ${kid} must be ${AES_GCM_KEY_BYTES} base64-encoded bytes`);
   }
-  const key = yield* importKey(kid, raw.success);
+  const key = yield* importAesGcmKey(raw.success).pipe(
+    Effect.mapError(() =>
+      SecretBoxKeyringError.make({ message: `key ${kid} is not a valid AES key` }),
+    ),
+  );
   return [kid, key] as const;
 });
 
@@ -88,28 +91,6 @@ export const parseKeyring = Effect.fn("SecretBox.parseKeyring")(function* (
   return { activeKid, keys } satisfies Keyring;
 });
 
-const encrypt = (key: CryptoKey, iv: Uint8Array, aad: SecretBoxAad, plaintext: Uint8Array) =>
-  Effect.tryPromise({
-    try: () =>
-      crypto.subtle.encrypt(
-        { name: "AES-GCM", iv: bytes(iv), additionalData: aadBytes(aad) },
-        key,
-        bytes(plaintext),
-      ),
-    catch: () => SecretBoxError.make({ reason: "no_key" }),
-  });
-
-const decrypt = (key: CryptoKey, iv: Uint8Array, aad: SecretBoxAad, ct: Uint8Array) =>
-  Effect.tryPromise({
-    try: () =>
-      crypto.subtle.decrypt(
-        { name: "AES-GCM", iv: bytes(iv), additionalData: aadBytes(aad) },
-        key,
-        bytes(ct),
-      ),
-    catch: () => SecretBoxError.make({ reason: "auth_failed" }),
-  });
-
 const decodeParts = (envelope: string) =>
   Fn.pipe(
     Base64.decodeString(envelope),
@@ -119,7 +100,7 @@ const decodeParts = (envelope: string) =>
       const iv = Result.getSuccess(Base64.decode(env.iv));
       const ct = Result.getSuccess(Base64.decode(env.ct));
       return Option.all({ iv, ct }).pipe(
-        Option.filter((parts) => parts.iv.length === IV_BYTES),
+        Option.filter((parts) => parts.iv.length === AES_GCM_IV_BYTES),
         Option.map((parts) => ({ kid: env.kid, ...parts })),
       );
     }),
@@ -137,15 +118,17 @@ export const makeSecretBox = (keyring: Option.Option<Keyring>) =>
       if (key === undefined) {
         return yield* fail("no_key");
       }
-      const iv = crypto.getRandomValues(new Uint8Array(IV_BYTES));
       const plain = textEncoder.encode(String(Redacted.value(plaintext)));
-      const sealed = yield* encrypt(key, iv, aad, plain);
-      const ct = new Uint8Array(sealed);
+      const { iv, ciphertext } = yield* sealAesGcm({
+        key,
+        plaintext: plain,
+        aad: aadBytes(aad),
+      }).pipe(Effect.mapError(() => SecretBoxError.make({ reason: "no_key" })));
       const json = yield* encodeEnvelope({
         v: 1,
         kid: activeKid,
         iv: Base64.encode(iv),
-        ct: Base64.encode(ct),
+        ct: Base64.encode(ciphertext),
       }).pipe(Effect.mapError(() => SecretBoxError.make({ reason: "malformed" })));
       return Base64.encode(json);
     }),
@@ -161,7 +144,12 @@ export const makeSecretBox = (keyring: Option.Option<Keyring>) =>
       if (key === undefined) {
         return yield* fail("unknown_kid");
       }
-      const plain = yield* decrypt(key, parts.value.iv, aad, parts.value.ct);
+      const plain = yield* openAesGcm({
+        key,
+        iv: parts.value.iv,
+        ciphertext: parts.value.ct,
+        aad: aadBytes(aad),
+      }).pipe(Effect.mapError(() => SecretBoxError.make({ reason: "auth_failed" })));
       const text = yield* Effect.try({
         try: () => textDecoder.decode(plain),
         catch: () => SecretBoxError.make({ reason: "malformed" }),

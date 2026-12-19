@@ -54,7 +54,7 @@ const authEffectRunner =
     );
   };
 
-export const runAuthEffect = authEffectRunner(Context.empty());
+const runAuthEffect = authEffectRunner(Context.empty());
 
 export const makeAuthEffectRunner = Effect.withFiberSucceed((fiber) =>
   authEffectRunner(pickAuthLogContext(fiber.context)),

@@ -27,8 +27,8 @@ import {
 } from "./schema";
 import type { ListQuery } from "./specs";
 
-export const SAVED_VIEW_MAX_COUNT = 32;
-export const SAVED_VIEW_MAX_BYTES = 512 * 1024;
+const SAVED_VIEW_MAX_COUNT = 32;
+const SAVED_VIEW_MAX_BYTES = 512 * 1024;
 
 export const emptyPlan: CachePlan = {
   putRecords: [],

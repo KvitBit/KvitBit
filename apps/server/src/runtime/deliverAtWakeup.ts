@@ -25,9 +25,9 @@ import type * as SqlClient from "effect/sql/SqlClient";
 import { resolveNeonClusterStorage, type WakeupDelayRow } from "./neonClusterStorage";
 
 /** Floor for a timer, so a due row that cannot be delivered never hot-loops the read. */
-export const MIN_WAKEUP_DELAY_MS = 5_000;
+const MIN_WAKEUP_DELAY_MS = 5_000;
 /** When the next-wakeup query fails, read again after this delay instead of parking. */
-export const WAKEUP_RETRY_DELAY_MS = 60_000;
+const WAKEUP_RETRY_DELAY_MS = 60_000;
 
 /**
  * One replaceable in-process timer that calls `Sharding.pollStorage` when it fires. The poll
@@ -67,7 +67,7 @@ export const StorageWakeupLive: Layer.Layer<StorageWakeup> = Layer.effect(
  * After a worker replacement, API servers keep the old address until their next runner discovery
  * (1 minute), and a push to it is dropped. One read after that window delivers what they stored.
  */
-export const CATCH_UP_POLL_DELAY: Duration.Duration = Duration.minutes(2);
+const CATCH_UP_POLL_DELAY: Duration.Duration = Duration.minutes(2);
 
 /** Binds the timer to `Sharding.pollStorage` and schedules the catch-up read; build after `Sharding`. */
 export const StorageWakeupPollLive: Layer.Layer<never, never, StorageWakeup | Sharding.Sharding> =

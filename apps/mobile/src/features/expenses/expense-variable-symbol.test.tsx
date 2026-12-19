@@ -1,19 +1,23 @@
-import { beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import {
   BankMovementId,
+  CurrencyCode,
   ExpenseId,
   type ExpenseView,
+  IsoDate,
   PaymentId,
+  type PaymentView,
   WorkspaceId,
   WorkspaceSlug,
   type WorkspaceSummary,
 } from "@kvitbit/domain/contract";
 import { Remote } from "@kvitbit/ui-port/api";
 import * as Arr from "effect/Array";
+import * as BigDecimal from "effect/BigDecimal";
 import * as Option from "effect/Option";
 import type { ReactElement } from "react";
 import { allText, findAll, hostTree } from "../../testing/element-tree";
-import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
+import { expoRouterStandIn, installExpoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { TestProviders } from "../../testing/providers";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
 import {
@@ -29,7 +33,7 @@ const mockRouter = () => ({
   ...expoRouterStandIn(),
   router: { ...expoRouterStandIn().router, push: (href: string) => pushed.push(href) },
 });
-mock.module("expo-router", mockRouter);
+installExpoRouterStandIn(mockRouter);
 
 const { ExpenseDetailView } = await import("./expense-detail-view");
 const { ExpenseEditor } = await import("./expense-editor");
@@ -57,6 +61,7 @@ const wrap = (node: ReactElement) => (
   </TestProviders>
 );
 
+const CZK = CurrencyCode.make("CZK");
 const sampleRawExpense: ExpenseView = {
   id: EXP_ID,
   revision: 2,
@@ -64,15 +69,23 @@ const sampleRawExpense: ExpenseView = {
   supplier: { contactId: null, name: "Alza.cz a.s.", ico: "27082440", dic: "CZ27082440" },
   supplierDocumentNumber: "FV-2026-120441",
   variableSymbol: "2026120441",
-  issuedOn: "2026-12-12",
-  taxableSupplyOn: "2026-12-12",
-  dueOn: "2026-12-26",
-  currency: "CZK",
-  total: "14890.00",
+  issuedOn: IsoDate.make("2026-12-12"),
+  taxableSupplyOn: IsoDate.make("2026-12-12"),
+  dueOn: IsoDate.make("2026-12-26"),
+  currency: CZK,
+  total: BigDecimal.fromStringUnsafe("14890.00"),
   vat: [],
-  totals: { buckets: [] },
+  totals: {
+    buckets: [],
+    net: { amount: BigDecimal.fromStringUnsafe("14890.00"), currency: CZK },
+    vat: { amount: BigDecimal.fromStringUnsafe("0"), currency: CZK },
+    roundingAdjustment: { amount: BigDecimal.fromStringUnsafe("0"), currency: CZK },
+    gross: { amount: BigDecimal.fromStringUnsafe("14890.00"), currency: CZK },
+    vatCzk: null,
+  },
+  selfAssessed: [],
   fx: null,
-  totalCzk: "14890.00",
+  totalCzk: BigDecimal.fromStringUnsafe("14890.00"),
   deductibility: "full",
   deductibleVat: null,
   deductibleVatCzk: null,
@@ -80,14 +93,31 @@ const sampleRawExpense: ExpenseView = {
   tags: [],
   note: null,
   attachments: [],
-  payment: { settlement: "paid", paid: { amount: "14890.00", currency: "CZK" }, payments: 1 },
+  payment: {
+    settlement: "paid",
+    paid: { amount: BigDecimal.fromStringUnsafe("14890.00"), currency: CZK },
+    payments: 1,
+  },
   createdAt: "2026-12-12T08:00:00.000Z",
   updatedAt: "2026-12-12T08:00:00.000Z",
 };
 
+const samplePayment: PaymentView = {
+  id: PAY_ID,
+  revision: 1,
+  target: { expense: EXP_ID },
+  amount: { amount: BigDecimal.fromStringUnsafe("14890.00"), currency: CZK },
+  paidOn: IsoDate.make("2026-12-15"),
+  method: "bank_transfer",
+  note: null,
+  taxDocument: null,
+  bankMovementId: MOV_ID,
+  createdAt: "2026-12-15T09:00:00.000Z",
+};
+
 describe("Expense variableSymbol & linked Bank Movement chip", () => {
   beforeAll(() => {
-    mock.module("expo-router", mockRouter);
+    installExpoRouterStandIn(mockRouter);
   });
 
   beforeEach(() => {
@@ -128,15 +158,7 @@ describe("Expense variableSymbol & linked Bank Movement chip", () => {
       "2026120441",
     );
 
-    const payment = decodePayment({
-      id: PAY_ID,
-      amount: { amount: "14890.00", currency: "CZK" },
-      paidOn: "2026-12-15",
-      method: "bank_transfer",
-      note: null,
-      bankMovementId: MOV_ID,
-      createdAt: "2026-12-15T09:00:00.000Z",
-    });
+    const payment = decodePayment(samplePayment);
     expect(payment?.bankMovementId).toBe(MOV_ID);
   });
 
@@ -168,17 +190,7 @@ describe("Expense variableSymbol & linked Bank Movement chip", () => {
   });
 
   test("ExpenseDetailView displays Variable symbol and navigable Bank Movement chip on linked payment", () => {
-    const rawPayments = [
-      {
-        id: PAY_ID,
-        amount: { amount: "14890.00", currency: "CZK" },
-        paidOn: "2026-12-15",
-        method: "bank_transfer",
-        note: null,
-        bankMovementId: MOV_ID,
-        createdAt: "2026-12-15T09:00:00.000Z",
-      },
-    ];
+    const rawPayments = [samplePayment];
     const tree = hostTree(
       <ExpenseDetailView
         raw={sampleRawExpense}

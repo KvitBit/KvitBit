@@ -36,7 +36,7 @@ import {
   toLegacyThemePresetId,
   WorkspaceId,
   WorkspaceSlug,
-} from "../src/index";
+} from "../src/contract";
 
 const accepts = <S extends Schema.Top & { readonly DecodingServices: never }>(
   schema: S,

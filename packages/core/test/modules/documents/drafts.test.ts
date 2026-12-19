@@ -17,13 +17,9 @@ import * as Exit from "effect/Exit";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import {
-  DocumentFixtures,
-  DocumentSummaryData,
-  DocumentsRepo,
-  fakePdfBytes,
-} from "../../../src/modules/documents";
+import { DocumentSummaryData, DocumentsRepo } from "../../../src/modules/documents";
 import { CoreStore } from "../../../src/store/CoreStore";
+import { DocumentFixtures, fakePdfBytes } from "../../../src/testing";
 import { member, WORKSPACE_B } from "../../helpers";
 import { TestCaller } from "../../helpers/callerContext";
 import {

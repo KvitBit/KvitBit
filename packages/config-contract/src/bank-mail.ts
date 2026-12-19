@@ -9,12 +9,12 @@ import * as Str from "effect/String";
 /** Internal signed webhook route between `apps/mail-forwarder` and `apps/server` (ADR-0015). */
 export const BANK_MAIL_INGEST_PATH = "/api/internal/bank-mail/ingest";
 export const MAX_BANK_BODY_BYTES = 512 * 1024;
-export const BANK_MAIL_SIGNATURE_PREFIX = "v1=";
-export const BANK_MAIL_MAX_SKEW_SECONDS = 300;
+const BANK_MAIL_SIGNATURE_PREFIX = "v1=";
+const BANK_MAIL_MAX_SKEW_SECONDS = 300;
 export const BANK_MAIL_TIMESTAMP_HEADER = "X-Kvitbit-Timestamp";
 export const BANK_MAIL_SIGNATURE_HEADER = "X-Kvitbit-Signature";
 
-export const BankMailSpfStatusSchema = Schema.Literals([
+const BankMailSpfStatusSchema = Schema.Literals([
   "pass",
   "fail",
   "softfail",
@@ -23,23 +23,20 @@ export const BankMailSpfStatusSchema = Schema.Literals([
   "temperror",
   "permerror",
 ] as const);
-export type BankMailSpfStatus = typeof BankMailSpfStatusSchema.Type;
 
-export const BankMailDkimStatusSchema = Schema.Literals([
+const BankMailDkimStatusSchema = Schema.Literals([
   "pass",
   "fail",
   "temperror",
   "permerror",
 ] as const);
-export type BankMailDkimStatus = typeof BankMailDkimStatusSchema.Type;
 
-export const BankMailDkimSignatureSchema = Schema.Struct({
+const BankMailDkimSignatureSchema = Schema.Struct({
   domain: Schema.String,
   selector: Schema.String,
   status: BankMailDkimStatusSchema,
   reason: Schema.optionalKey(Schema.String),
 });
-export type BankMailDkimSignature = typeof BankMailDkimSignatureSchema.Type;
 
 /** Canonical v1 wire envelope for signed `bank.<token>@<domain>` webhook ingestion (ADR-0015). */
 export const BankMailWebhookEnvelope = Schema.Struct({

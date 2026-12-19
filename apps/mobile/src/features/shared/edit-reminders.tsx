@@ -17,10 +17,9 @@ import { navigate } from "../../navigation/routes";
 import { useApi, useManualStoreRemote } from "../../runtime/api-runtime";
 import { SessionContext } from "../../session/session-context";
 import { Button, useOverlay } from "../../ui";
-import { forkFeatureEffect } from "../ui-effect";
-
 import { editReminders } from "./edit-model";
 import { useEditorHandoff } from "./editor-handoff-context";
+import { forkFeatureEffect } from "./ui-effect";
 
 type Reminder = ReturnType<typeof editReminders>[number];
 

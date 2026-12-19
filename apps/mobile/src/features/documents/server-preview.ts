@@ -30,7 +30,7 @@ const DEBOUNCE = Duration.millis(300);
 const off: ServerPreview<never> = { _tag: "Off" };
 const loading: ServerPreview<never> = { _tag: "Loading" };
 
-export const previewFromResult = <A>(result: ApiResult<A>): ServerPreview<A> =>
+const previewFromResult = <A>(result: ApiResult<A>): ServerPreview<A> =>
   result._tag === "Ok"
     ? { _tag: "Ready", value: result.value }
     : { _tag: "Failed", error: result.error };

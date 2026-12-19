@@ -77,7 +77,7 @@ const NO_CREDIT = monthsCredit(0, 0);
 
 // Deductions -----------------------------------------------------------------------------------
 
-export interface DpfoDeductions {
+interface DpfoDeductions {
   /** ř. 46 `kc_op15_8`. */
   readonly gifts: BigDecimal.BigDecimal;
   /** ř. 47 `kc_op28_5` and its months `m_uroky`. */
@@ -193,7 +193,7 @@ const deductionsOf = (d: TaxDeductions | undefined, base: BigDecimal.BigDecimal)
 // Credits --------------------------------------------------------------------------------------
 
 /** The §35ba credits besides the taxpayer's own (ř. 64 comes with the tax year). */
-export interface DpfoCredits {
+interface DpfoCredits {
   /** ř. 65a `kc_op15_1c` / `m_vyzmanzl`: the spouse without ZTP/P. */
   readonly spouse: MonthsCredit;
   /** ř. 65b `kc_manztpp` / `m_manz`: the spouse holding ZTP/P, double. */
@@ -260,7 +260,7 @@ export interface ChildClaim {
   readonly amount: BigDecimal.BigDecimal;
 }
 
-export interface ChildBenefit {
+interface ChildBenefit {
   readonly claims: ReadonlyArray<ChildClaim>;
   /** ř. 72 `kc_dazvyhod`. */
   readonly total: BigDecimal.BigDecimal;
@@ -294,7 +294,7 @@ const childBenefitOf = (profile: TaxProfile, facts: TaxProfileYear): ChildBenefi
 
 // Advances -------------------------------------------------------------------------------------
 
-export interface DpfoAdvances {
+interface DpfoAdvances {
   /** ř. 84 `kc_zalzavc`, ř. 85 `kc_zalpred`, ř. 86 `kc_pausal`. */
   readonly employer: BigDecimal.BigDecimal;
   readonly paid: BigDecimal.BigDecimal;

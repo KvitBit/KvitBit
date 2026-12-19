@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, expect, mock, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import {
   ContactId,
   WorkspaceId,
@@ -14,11 +14,11 @@ import type { ApiRunner } from "../../runtime/api-runtime";
 import { makeAuthFetch } from "../../session/auth-http";
 import { SessionContext } from "../../session/session-context";
 import { clientRoot, waitForRender } from "../../testing/client-root";
-import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
+import { expoRouterStandIn, installExpoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { TestProviders } from "../../testing/providers";
+import { installUiShim, restoreRealUi } from "../../testing/ui-stand-in";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
 import { reactEventHandler } from "../documents/react-event.test-utils";
-import { uiShim } from "../documents/test-ui-shim";
 
 interface MountedApi {
   current?: ApiRunner;
@@ -40,8 +40,7 @@ const mockRouter = () => ({
     replace: (href: string) => replaced.push(href),
   },
 });
-mock.module("expo-router", mockRouter);
-const realUi = { ...(await import("../../ui")) };
+installExpoRouterStandIn(mockRouter);
 const { ContactDetailScreen } = await import("./contact-detail-screen");
 const root = clientRoot();
 const workspace: WorkspaceSummary = {
@@ -67,6 +66,7 @@ const created = {
   phone: null,
   note: null,
   defaults: {},
+  registryFetchedAt: null,
   archived: false,
 };
 const fromIcoCalls: unknown[] = [];
@@ -77,8 +77,8 @@ let failedReads = 0;
 let offline = false;
 
 beforeAll(() => {
-  mock.module("../../ui", () => uiShim);
-  mock.module("expo-router", mockRouter);
+  installUiShim();
+  installExpoRouterStandIn(mockRouter);
   server = Bun.serve({
     port: 0,
     async fetch(req) {
@@ -131,7 +131,7 @@ beforeEach(() => {
 
 afterAll(() => {
   server.stop(true);
-  mock.module("../../ui", () => realUi);
+  restoreRealUi();
 });
 
 const container = () => root.container();

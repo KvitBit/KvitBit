@@ -7,6 +7,7 @@ import { documents } from "./sk/documents";
 import { enums } from "./sk/enums";
 import { errors } from "./sk/errors";
 import { issues } from "./sk/issues";
+import { mobile } from "./sk/mobile";
 import { notifications } from "./sk/notifications";
 import { publicScreens } from "./sk/public";
 import { records } from "./sk/records";
@@ -27,4 +28,5 @@ export const sk = {
   ...settings,
   ...taxProfile,
   ...notifications,
+  ...mobile,
 } as const satisfies LocaleSection<"sk", EnCatalog>;

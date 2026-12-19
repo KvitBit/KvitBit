@@ -41,13 +41,6 @@ export interface PriceListFormState {
 
 export type PriceListFormErrorCode = "name_required" | "price_invalid" | "currency_invalid";
 
-export const PRICE_LIST_CURRENCIES: ReadonlyArray<CurrencyCode> = [
-  CurrencyCode.make("CZK"),
-  CurrencyCode.make("EUR"),
-  CurrencyCode.make("USD"),
-  CurrencyCode.make("GBP"),
-];
-
 export const VAT_TREATMENTS: ReadonlyArray<VatTreatment> = [
   "standard",
   "reduced",
@@ -159,8 +152,8 @@ export const buildPriceListInput = (form: PriceListFormState): PriceListItemInpu
     name: Str.trim(form.name),
     description: emptyToNull(form.description),
     unit: emptyToNull(form.unit),
-    unitPrice: normalizeDecimalInput(form.unitPrice),
-    currency: Str.toUpperCase(Str.trim(form.currency)),
+    unitPrice: BigDecimal.fromStringUnsafe(normalizeDecimalInput(form.unitPrice)),
+    currency: CurrencyCode.make(Str.toUpperCase(Str.trim(form.currency))),
     vat: form.vat,
   });
 

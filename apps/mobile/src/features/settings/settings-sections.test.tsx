@@ -26,22 +26,22 @@ import { backButtonsAt } from "../../testing/back-buttons";
 import { clientRoot, waitForRender } from "../../testing/client-root";
 import { allText, findAll, hostTree } from "../../testing/element-tree";
 import { eventually } from "../../testing/eventually";
-import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
+import { expoRouterStandIn, installExpoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { lookupResponse } from "../../testing/lookups";
 import { SignedInTestSession, TestProviders } from "../../testing/providers";
 import { recordedOverlay } from "../../testing/recorded-overlay";
+import { installUiShim, restoreRealUi } from "../../testing/ui-stand-in";
 import { ThemeProvider } from "../../theme/theme-provider";
 import { DEFAULT_PREFERENCE, type ThemePreference } from "../../theme/theme-state";
 import { OverlayContextProvider } from "../../ui/overlay";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
 import { reactEventHandler } from "../documents/react-event.test-utils";
-import { uiShim } from "../documents/test-ui-shim";
 
 const push = mock((_url: string) => undefined);
 const systemBack = { blocked: () => undefined };
 let onBlockedBack: () => void = systemBack.blocked;
 
-mock.module("expo-router", () => ({
+installExpoRouterStandIn(() => ({
   ...expoRouterStandIn(),
   usePreventRemove: (prevent: boolean, blocked: () => void) => {
     onBlockedBack = prevent ? blocked : systemBack.blocked;
@@ -56,11 +56,12 @@ mock.module("expo-router", () => ({
 
 // Branding imports the native Transfer module, which Bun can't load.
 installFakeTransfer(fakeTransfer());
-const realUi = { ...(await import("../../ui")) };
 
 const { AddressBookForm } = await import("./address-book-form");
 const { ApiKeysSection } = await import("./api-keys-section");
 const { BrandingSection } = await import("./branding-section");
+const { DeleteAccountSection } = await import("../account/account-danger");
+const { ImportWizard } = await import("../imports/import-wizard");
 const { DangerZoneSection } = await import("./danger-zone-section");
 const { IssuingEntitySection } = await import("./issuing-entity-section");
 const { SettingsScreen } = await import("./settings-screen");
@@ -138,7 +139,9 @@ describe("SettingsScreen & static guards", () => {
   });
 
   test("opens import settings for owners and admins and restricts other roles", () => {
-    const screen = <SettingsScreen sectionParam="import-data" />;
+    const screen = (
+      <SettingsScreen sectionParam="import-data" panels={{ importData: <ImportWizard /> }} />
+    );
     expect(allText(hostTree(screen, wrap("owner")))).toContain("Choose your current app");
     expect(allText(hostTree(screen, wrap("admin")))).toContain("Fakturoid");
     expect(allText(hostTree(screen, wrap("member")))).not.toContain("Choose your current app");
@@ -183,11 +186,21 @@ describe("SettingsScreen & static guards", () => {
   });
 
   test("DangerZoneSection restricts workspace actions for non-owners while keeping Delete account", () => {
-    const adminTree = hostTree(<DangerZoneSection />, wrap("admin"));
+    const adminTree = hostTree(
+      <DangerZoneSection
+        deleteAccount={(returnTo) => <DeleteAccountSection returnTo={returnTo} />}
+      />,
+      wrap("admin"),
+    );
     expect(allText(adminTree)).toContain("Only the workspace owner can manage these actions.");
     expect(allText(adminTree)).toContain("Delete account");
 
-    const ownerTree = hostTree(<DangerZoneSection />, wrap("owner"));
+    const ownerTree = hostTree(
+      <DangerZoneSection
+        deleteAccount={(returnTo) => <DeleteAccountSection returnTo={returnTo} />}
+      />,
+      wrap("owner"),
+    );
     expect(allText(ownerTree)).toContain("Delete account");
   });
 });
@@ -206,7 +219,7 @@ describe("Settings sections wired to KvitbitApi", () => {
   let bookMutations: ((req: Request, path: string) => Promise<Response>) | null = null;
 
   beforeAll(() => {
-    mock.module("../../ui", () => uiShim);
+    installUiShim();
     server = Bun.serve({
       port: 0,
       fetch: async (req) => {
@@ -398,7 +411,7 @@ describe("Settings sections wired to KvitbitApi", () => {
 
   afterAll(() => {
     server.stop(true);
-    mock.module("../../ui", () => realUi);
+    restoreRealUi();
   });
 
   test("Address books shows the contacts backend and settings", async () => {
@@ -917,7 +930,9 @@ describe("Settings sections wired to KvitbitApi", () => {
               workspaces={[makeWorkspace({ role: "owner" })]}
               reload={() => undefined}
             >
-              <DangerZoneSection />
+              <DangerZoneSection
+                deleteAccount={(returnTo) => <DeleteAccountSection returnTo={returnTo} />}
+              />
             </WorkspaceProvider>
           </ApiProvider>
         </SessionContext.Provider>

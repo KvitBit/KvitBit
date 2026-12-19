@@ -1,18 +1,14 @@
-import { afterAll, afterEach, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import * as Arr from "effect/Array";
 import { Platform } from "react-native";
 import { ensureDom } from "../../testing/client-root";
+import {
+  installExpoDocumentPickerStandIn,
+  installExpoImagePickerStandIn,
+} from "../../testing/expo-modules-stand-in";
 
-mock.module("expo-image-picker", () => ({
-  CameraType: { back: "back", front: "front" },
-  requestCameraPermissionsAsync: async () => ({ granted: true }),
-  launchCameraAsync: async () => ({ canceled: true as const, assets: null }),
-  launchImageLibraryAsync: async () => ({ canceled: true as const, assets: null }),
-}));
-
-mock.module("expo-document-picker", () => ({
-  getDocumentAsync: async () => ({ canceled: true as const, assets: null }),
-}));
+installExpoImagePickerStandIn();
+installExpoDocumentPickerStandIn();
 
 const ImagePicker = await import("expo-image-picker");
 const { defaultReceiptPicker } = await import("./capture-picker");

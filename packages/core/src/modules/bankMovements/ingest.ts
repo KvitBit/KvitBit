@@ -33,7 +33,7 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { systemCaller } from "../../internal/system";
 import { orUnavailable } from "../../shared/errors";
-import { type IdGenerator, newId } from "../../shared/ids";
+import { newId } from "../../shared/ids";
 import { CoreStore } from "../../store/CoreStore";
 import { DocumentPayments } from "../documents/payments";
 import { DocumentsRepo } from "../documents/repo";
@@ -41,7 +41,7 @@ import { ExpensesRepo } from "../expenses/repo";
 import { Alerts } from "../notifications/emit";
 import { ExpensePayables } from "../payments/ports";
 import { PaymentsRepo } from "../payments/repo";
-import { type PaymentsDeps, recordForBankMovement } from "../payments/service";
+import { recordForBankMovement } from "../payments/service";
 import { WorkspacesRepo } from "../workspaces/repo";
 import { evaluateInboundAuth } from "./auth";
 import {
@@ -544,17 +544,6 @@ const handleNonMovementOutcome = Effect.fn("handleNonMovementOutcome")(function*
     inboundLogId: log.id,
   } satisfies BankMailIngestResult;
 });
-
-export type IngestDeps =
-  | CoreStore
-  | IdGenerator
-  | BankMovementsRepo
-  | WorkspacesRepo
-  | DocumentsRepo
-  | ExpensesRepo
-  | Alerts
-  | BankMailTokens
-  | PaymentsDeps;
 
 const recordDisabledFeed = Effect.fn("recordDisabledFeed")(function* (
   feed: BankMailFeedRow,

@@ -20,7 +20,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { type ApiRunner, editorWrite, useApi } from "../../runtime/api-runtime";
-import { forkFeatureEffect } from "../ui-effect";
+import { forkFeatureEffect } from "../shared/ui-effect";
 
 type Patch = typeof WorkspaceNotificationPreferencesPatch.Type;
 type WriteResult = ApiResult<

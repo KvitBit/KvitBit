@@ -6,13 +6,9 @@ import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as WorkflowEngine from "effect/workflow/WorkflowEngine";
 import { makeCronHandlers } from "../../src/runtime/crons";
-import {
-  DataExportWorkflow,
-  DisabledPushPortsForTests,
-  DisabledWebhookPortsForTests,
-  makeWorkflowHandlersLayer,
-} from "../../src/runtime/workflows";
+import { DataExportWorkflow, makeWorkflowHandlersLayer } from "../../src/runtime/workflows";
 import { runSqlCore } from "../persistence/conformance/sqlCore";
+import { DisabledPushPortsForTests, DisabledWebhookPortsForTests } from "./disabledPorts";
 
 test("outbox reconciliation resumes a failed export finalizer under the original workflow key", async () => {
   const owner = {

@@ -50,9 +50,9 @@ import {
   validateOriginUrl,
 } from "./validators";
 
-export const DEFAULT_DEV_APP_ORIGIN = "http://localhost:8080";
-export const DEFAULT_DEV_EMAIL_FROM = "Kvitbit <noreply@kvitbit.cz>";
-export const DEFAULT_BLOB_DIR = "/var/lib/kvitbit/blobs";
+const DEFAULT_DEV_APP_ORIGIN = "http://localhost:8080";
+const DEFAULT_DEV_EMAIL_FROM = "Kvitbit <noreply@kvitbit.cz>";
+const DEFAULT_BLOB_DIR = "/var/lib/kvitbit/blobs";
 
 export class InvalidRuntimeConfig extends Schema.TaggedError<
   InvalidRuntimeConfig,
@@ -450,7 +450,7 @@ export interface ResolvedFcmCredentials {
   readonly serviceAccount?: Redacted.Redacted<FcmServiceAccount> | undefined;
 }
 
-export interface ResolvedVapidCredentials {
+interface ResolvedVapidCredentials {
   readonly publicKey: string;
   readonly privateKey: string;
   readonly subject: string;

@@ -1,6 +1,6 @@
 import type { Dispatch, SetStateAction } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { todayIsoDate } from "../expenses/model";
+import { utcTodayIsoDate as todayIsoDate } from "../shared/dates";
 import {
   emptyTemplateForm,
   type ScheduleFormState,

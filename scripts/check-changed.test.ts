@@ -191,7 +191,7 @@ test("a surviving workspace manifest scopes typecheck to its workspace and depen
 });
 
 test("Knip config schedules scripts typechecking", () => {
-  const file = "knip.ts";
+  const file = "knip.config.ts";
   expect(
     planChecks({ files: [file], present: [file], workspaces: [], tests: [], covered: new Set() }),
   ).toContainEqual({

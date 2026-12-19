@@ -10,9 +10,12 @@
 
 import type { DocumentKind as DocumentKindType } from "@kvitbit/domain/contract";
 import {
+  DocumentAddress as AddressRecord,
   AdvanceDeduction,
   BankAccountId,
+  IssuerBankAccount as BankAccountRecord,
   ContactId,
+  ContactSnapshot as ContactSnapshotRecord,
   CurrencyCode,
   DocumentId,
   DocumentKind,
@@ -23,13 +26,13 @@ import {
   EmailTexts,
   FxOverride,
   IsoDate,
+  IssuerSnapshot as IssuerSnapshotRecord,
   LineId,
   Locale,
   NumberingSeriesId,
   PaymentMethod,
   PriceListItemId,
   ScheduleId,
-  TaxRegime,
   VatBreakdown,
   VatTreatment,
   WorkspaceId,
@@ -42,58 +45,9 @@ import * as Schema from "effect/Schema";
 import { ZERO } from "../../engines/decimal";
 import { defineCollection } from "../../store/tables";
 
+export { AddressRecord, BankAccountRecord, ContactSnapshotRecord, IssuerSnapshotRecord };
+
 const Text = Schema.NullOr(Schema.String);
-
-/** Postal address as printed (contacts' and the Issuing Entity's shape). */
-export const AddressRecord = Schema.Struct({
-  street: Text,
-  city: Text,
-  postalCode: Text,
-  /** ISO 3166-1 alpha-2. */
-  country: Schema.String,
-});
-export type AddressRecord = typeof AddressRecord.Type;
-
-/** Buyer particulars as printed (`DocumentView.contact`). Frozen at issue (rule D10). */
-export const ContactSnapshotRecord = Schema.Struct({
-  contactId: ContactId,
-  name: Schema.String,
-  ico: Text,
-  dic: Text,
-  legalForm: Text,
-  address: AddressRecord,
-  billingEmails: Schema.Array(Schema.String),
-});
-export type ContactSnapshotRecord = typeof ContactSnapshotRecord.Type;
-
-export const BankAccountRecord = Schema.Struct({
-  id: BankAccountId,
-  name: Text,
-  currency: CurrencyCode,
-  accountNumber: Text,
-  iban: Text,
-  bic: Text,
-});
-export type BankAccountRecord = typeof BankAccountRecord.Type;
-
-/** Issuing Entity particulars as printed (`DocumentView.issuer`). Frozen at issue (rule D10). */
-export const IssuerSnapshotRecord = Schema.Struct({
-  workspaceId: WorkspaceId,
-  name: Schema.String,
-  ico: Text,
-  dic: Text,
-  address: AddressRecord,
-  /** §435 commercial register line, verbatim. */
-  registerEntry: Text,
-  email: Text,
-  phone: Text,
-  web: Text,
-  /** Tax Regime in force on the tax point. */
-  regime: TaxRegime,
-  /** The account payments go to; null when the Workspace has none in the document currency. */
-  bankAccount: Schema.NullOr(BankAccountRecord),
-});
-export type IssuerSnapshotRecord = typeof IssuerSnapshotRecord.Type;
 
 /** One stored line, with its resolved treatment and rate (`DocumentView.lines`). */
 export const LineRecord = Schema.Struct({

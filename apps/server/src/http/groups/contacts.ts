@@ -4,7 +4,6 @@ import { API_PREFIX, Api, RequestCaller } from "@kvitbit/api-contract";
 import { Contacts, Sync, type WorkspaceId } from "@kvitbit/domain/contract";
 import * as Effect from "effect/Effect";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
-import * as Predicate from "effect/Predicate";
 import { Analytics } from "../../runtime/analytics";
 import {
   compact,
@@ -53,15 +52,10 @@ export const ContactsGroupLive = HttpApiBuilder.group(
       )
       .handle("create", ({ params, headers, payload }) =>
         Effect.flatMap(RequestCaller, (caller) =>
-          Effect.tap(
-            contacts.save(caller, payload, { ...requestOptions(headers), create: true }),
-            (view) => {
-              if (!Predicate.isString(view["id"])) return Effect.void;
-              return setLocation(
-                `${API_PREFIX}/workspaces/${params.workspaceId}/contacts/${view["id"]}`,
-              );
-            },
-          ).pipe(
+          contacts.save(caller, payload, { ...requestOptions(headers), create: true }).pipe(
+            Effect.tap((view) =>
+              setLocation(`${API_PREFIX}/workspaces/${params.workspaceId}/contacts/${view.id}`),
+            ),
             Effect.tap(() => captureContactSaved(params.workspaceId, "created")),
             Effect.flatMap(withRevisionTag),
           ),

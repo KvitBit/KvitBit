@@ -1,19 +1,16 @@
 import { expect, test } from "bun:test";
 import { inflateRawSync } from "node:zlib";
-import { ReportsModule } from "@kvitbit/core";
+import { exportBlobKey, ReportsSource } from "@kvitbit/core";
 import { exportJob, ExportJobs as RuntimeExportJobs } from "@kvitbit/core/runtime";
 import {
   Caller,
-  ContactId,
   Contacts,
   CurrencyCode,
   DocumentId,
   Documents,
-  ExpenseId,
   Expenses,
   ExportId,
   IsoDate,
-  PaymentId,
   Payments,
   UserId,
   Workspaces,
@@ -26,18 +23,13 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as EffectRecord from "effect/Record";
-import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as WorkflowEngine from "effect/workflow/WorkflowEngine";
-import {
-  DataExportWorkflow,
-  DisabledPushPortsForTests,
-  DisabledWebhookPortsForTests,
-  makeWorkflowHandlersLayer,
-} from "../../src/runtime/workflows";
+import { DataExportWorkflow, makeWorkflowHandlersLayer } from "../../src/runtime/workflows";
 import { runSqlCore } from "../persistence/conformance/sqlCore";
+import { DisabledPushPortsForTests, DisabledWebhookPortsForTests } from "./disabledPorts";
 
 test("exports canonical reporting bytes from bounded SQL pages after emitting its first ZIP header", async () => {
   // This fixture fits in the classic central directory, even if entry headers reserve ZIP64 sizes.
@@ -89,8 +81,6 @@ test("exports canonical reporting bytes from bounded SQL pages after emitting it
           name: "Report export fixture",
           taxRegime: "vat_payer",
           ico: "25596641",
-          dic: "CZ25596641",
-          address: { city: "Praha", country: "CZ" },
         },
       );
       const { workspaceId } = member;
@@ -104,7 +94,7 @@ test("exports canonical reporting bytes from bounded SQL pages after emitting it
         address: { city: "Brno", country: "CZ" },
         roles: ["customer", "supplier"],
       });
-      const contactId = yield* Schema.decodeUnknownEffect(ContactId)(contact["id"]);
+      const contactId = contact.id;
       const input = {
         kind: "proforma",
         contact: contactId,
@@ -144,27 +134,25 @@ test("exports canonical reporting bytes from bounded SQL pages after emitting it
         issuedOn: date,
         taxableSupplyOn: date,
         currency: eur,
-        total: "121.01",
+        total: BigDecimal.fromStringUnsafe("121.01"),
         vat: [
           {
             treatment: "standard",
-            base: "100.01",
-            vat: "21",
+            base: BigDecimal.fromStringUnsafe("100.01"),
+            vat: BigDecimal.fromStringUnsafe("21"),
           },
         ],
         tags: ["z", "á", "a"],
         deductibility: { partial: 73 },
       });
-      const expenseId = yield* Schema.decodeUnknownEffect(ExpenseId)(expense["id"]);
+      const expenseId = expense.id;
       yield* expenses.record(member, { status: "incomplete" });
       yield* expenses.attach(member, expenseId, {
         name: "receipt.pdf",
         contentType: "application/pdf",
         bytes: Stream.make(new TextEncoder().encode("%PDF-test receipt")),
       });
-      const { id: paymentId } = yield* Schema.decodeUnknownEffect(Schema.Struct({ id: PaymentId }))(
-        payment,
-      );
+      const paymentId = payment.id;
 
       // Sort these rows before the original records so the proforma's linked documents
       // fall on a different page. Give payments earlier IDs and later dates.
@@ -206,10 +194,10 @@ test("exports canonical reporting bytes from bounded SQL pages after emitting it
       yield* sql`insert into exports (id, workspace_id) values (${exportId}, ${workspaceId})`;
 
       const expectedFiles = yield* exportJob.reportingTables(workspaceId, "cs");
-      const source = yield* ReportsModule.ReportsSource;
+      const source = yield* ReportsSource;
       const jobs = yield* RuntimeExportJobs;
       const blobs = yield* BlobStorage;
-      const archiveKey = ReportsModule.exportBlobKey(workspaceId, exportId);
+      const archiveKey = exportBlobKey(workspaceId, exportId);
       const pageRows = {
         documents: Arr.empty<number>(),
         payments: Arr.empty<number>(),
@@ -227,7 +215,7 @@ test("exports canonical reporting bytes from bounded SQL pages after emitting it
 
       const outcome = yield* DataExportWorkflow.execute({ workspaceId, exportId }).pipe(
         Effect.provide(workflows),
-        Effect.provideService(ReportsModule.ReportsSource, {
+        Effect.provideService(ReportsSource, {
           ...source,
           documents: (ws, range) => observe(source.documents(ws, range), pageRows.documents),
           payments: (ws, range) => observe(source.payments(ws, range), pageRows.payments),

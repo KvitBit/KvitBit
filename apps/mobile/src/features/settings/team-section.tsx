@@ -30,8 +30,8 @@ import {
   useOverlay,
 } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
-import { requestOwner } from "../request-owner";
-import { forkFeatureEffect } from "../ui-effect";
+import { requestOwner } from "../shared/request-owner";
+import { forkFeatureEffect } from "../shared/ui-effect";
 import {
   canLeaveWorkspace,
   canManageInvitations,

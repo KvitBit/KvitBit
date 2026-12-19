@@ -1,7 +1,7 @@
 /** `addressBooks` group handlers (http-mcp-contracts 3.5.4a): one AddressBooks method per endpoint. */
 
 import { API_PREFIX, Api, RequestCaller } from "@kvitbit/api-contract";
-import { AddressBooks, type AddressBooksModule } from "@kvitbit/core";
+import { AddressBooks } from "@kvitbit/core";
 import { AddressBookId, ContactId } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -107,20 +107,26 @@ function updateAddressBook(
   ).pipe(Effect.flatMap(withRevisionTag));
 }
 
-export function toBookView(view: AddressBooksModule.AddressBookView) {
+type CoreAddressBookView = Effect.Success<ReturnType<AddressBooks["Service"]["get"]>>;
+type CoreContactsBackendSetting = Effect.Success<ReturnType<AddressBooks["Service"]["getBackend"]>>;
+type CoreBrowseCard = Effect.Success<
+  ReturnType<AddressBooks["Service"]["browse"]>
+>["items"][number];
+
+export function toBookView(view: CoreAddressBookView) {
   return {
     ...view,
     id: AddressBookId.make(view.id),
   };
 }
 
-export function toBackendSetting(setting: AddressBooksModule.ContactsBackendSetting) {
+export function toBackendSetting(setting: CoreContactsBackendSetting) {
   return setting.backend === "byo"
     ? { backend: "byo" as const, addressBookId: AddressBookId.make(setting.addressBookId) }
     : setting;
 }
 
-function toBrowseCard(card: AddressBooksModule.BrowseCard) {
+function toBrowseCard(card: CoreBrowseCard) {
   return {
     ...card,
     bookId: AddressBookId.make(card.bookId),
@@ -129,7 +135,7 @@ function toBrowseCard(card: AddressBooksModule.BrowseCard) {
 }
 
 export function toBrowsePage(page: {
-  readonly items: ReadonlyArray<AddressBooksModule.BrowseCard>;
+  readonly items: ReadonlyArray<CoreBrowseCard>;
   readonly nextCursor: string | null;
 }) {
   return {

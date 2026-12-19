@@ -22,7 +22,6 @@ import * as TestClock from "effect/testing/TestClock";
 import {
   DeliveriesRepo,
   DocumentContacts,
-  DocumentFixtures,
   DocumentsRepo,
   dueStep,
 } from "../../../../src/modules/documents";
@@ -40,7 +39,7 @@ import { ShareLinksRepo } from "../../../../src/modules/sharelinks";
 import { revoke as revokeShare } from "../../../../src/modules/sharelinks/members";
 import { resolveReminders } from "../../../../src/shared/overrides";
 import { StoreUnavailable } from "../../../../src/store/CoreStore";
-import { CaptureEmailSender } from "../../../../src/testing";
+import { CaptureEmailSender, DocumentFixtures } from "../../../../src/testing";
 import { member, system, WORKSPACE_A } from "../../../helpers";
 import {
   at,

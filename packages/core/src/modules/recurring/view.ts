@@ -1,16 +1,12 @@
 /**
- * The concrete `TemplateView` and `RecurringRunView` this module returns. The domain
- * `TemplateView` is an open struct (revision and schedule.pausedReason specified); this schema
- * fixes the rest, so request-log replays (C3) round-trip the template's decimals.
+ * Builders for `TemplateView` and `RecurringRunView`. Concrete schemas live in
+ * `@kvitbit/domain/contract` and are re-exported here under their legacy core aliases.
  */
 
-import type { RecurringRunView, TemplateView } from "@kvitbit/domain/contract";
+import type { RecurringRunView } from "@kvitbit/domain/contract";
 import {
-  IsoDate as IsoDateSchema,
-  IssueCode,
-  ScheduleId,
-  TemplateId,
-  TemplateInput,
+  ScheduleView as ScheduleViewSchema,
+  TemplateView as TemplateViewSchema,
 } from "@kvitbit/domain/contract";
 import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
@@ -20,36 +16,10 @@ import type { RunRow, ScheduleRow, TemplateRow } from "./repo";
 import { legacyPauseColumns } from "./repo";
 import { ruleOf } from "./sweep";
 
-export const ScheduleViewSchema = Schema.Struct({
-  id: ScheduleId,
-  every: Schema.Union([
-    Schema.Struct({ weeks: Schema.Int }),
-    Schema.Struct({ months: Schema.Int }),
-    Schema.Struct({ years: Schema.Int }),
-  ]),
-  startOn: IsoDateSchema,
-  endOn: Schema.NullOr(IsoDateSchema),
-  issueAs: Schema.Literals(["invoice", "proforma"]),
-  autoSend: Schema.Boolean,
-  /** The occurrence the next sweep issues; null when the schedule has ended. */
-  nextOccurrence: Schema.NullOr(IsoDateSchema),
-  paused: Schema.Boolean,
-  pausedReason: Schema.NullOr(IssueCode),
-  /** Set when no IssueCode names the pausing error, e.g. `NotFound:Contact`. */
-  pausedError: Schema.NullOr(Schema.String),
-});
+export { ScheduleViewSchema, TemplateViewSchema };
+export type TemplateViewValue = TemplateViewSchema;
 
-export const TemplateViewSchema = Schema.Struct({
-  id: TemplateId,
-  name: Schema.String,
-  revision: Schema.Int,
-  archived: Schema.Boolean,
-  input: TemplateInput,
-  schedule: Schema.NullOr(ScheduleViewSchema),
-});
-export type TemplateViewValue = typeof TemplateViewSchema.Type;
-
-export const scheduleView = (row: ScheduleRow): typeof ScheduleViewSchema.Type => {
+export const scheduleView = (row: ScheduleRow): ScheduleViewSchema => {
   const rule = ruleOf(row);
   const { pausedReason, pausedError } = legacyPauseColumns(row.pause);
   return {
@@ -67,19 +37,19 @@ export const scheduleView = (row: ScheduleRow): typeof ScheduleViewSchema.Type =
 };
 
 export const templateView: {
-  (schedule: ScheduleRow | null): (row: TemplateRow) => TemplateView;
-  (row: TemplateRow, schedule: ScheduleRow | null): TemplateView;
-} = Fn.dual(2, (row: TemplateRow, schedule: ScheduleRow | null): TemplateView => {
-  const view: TemplateViewValue = {
+  (schedule: ScheduleRow | null): (row: TemplateRow) => TemplateViewSchema;
+  (row: TemplateRow, schedule: ScheduleRow | null): TemplateViewSchema;
+} = Fn.dual(
+  2,
+  (row: TemplateRow, schedule: ScheduleRow | null): TemplateViewSchema => ({
     id: row.id,
     name: row.name,
     revision: row.revision,
     archived: row.archivedAt !== null,
     input: row.input,
     schedule: schedule === null ? null : scheduleView(schedule),
-  };
-  return view;
-});
+  }),
+);
 
 /** A run's delivery always exists (FK `schedule_runs_delivery_fk`); a missing one is a bug. */
 class MissingRunDelivery extends Schema.TaggedError<

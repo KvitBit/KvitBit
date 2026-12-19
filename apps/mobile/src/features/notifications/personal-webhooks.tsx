@@ -41,7 +41,7 @@ import {
   TextField,
   useOverlay,
 } from "../../ui";
-import { forkFeatureEffect } from "../ui-effect";
+import { forkFeatureEffect } from "../shared/ui-effect";
 import { type PersonalWebhooksController, usePersonalWebhooks } from "./use-personal-webhooks";
 import {
   confirmExpirePreviousSecret,

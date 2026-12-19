@@ -4,32 +4,29 @@
  * by `PersistenceLive`).
  */
 import { generateApiKey } from "@kvitbit/adapters/auth";
+import { CnbDaily, MemoryCache } from "@kvitbit/adapters/fx";
+import { AresV3 } from "@kvitbit/adapters/registry";
 import {
   ApiKeyGenerator,
   type CoreExternalPorts,
+  type CoreStore,
+  type DocumentsRepo,
   type UserDirectory,
-  type WebhookSecretGenerator,
+  type WorkspacesRepo,
 } from "@kvitbit/core";
-import type {
-  BlobUnavailable,
-  PushSender,
-  PushTokenCipher,
-  WebhookSecretCipher,
-  WebhookSender,
-} from "@kvitbit/domain/ports";
+import type { BlobUnavailable } from "@kvitbit/domain/ports";
 import type * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import type * as SqlClient from "effect/sql/SqlClient";
 import type * as WorkflowEngine from "effect/workflow/WorkflowEngine";
+import type { BootRuntimeConfig } from "../config-contract";
 import { AddressBookPortsLive } from "./addressBooks";
 import { BlobStorageLive } from "./blob";
 import { DeliveryEmailRendererLive } from "./delivery-email";
 import { EmailSenderLive } from "./email";
-import { ExchangeRatesLive } from "./fx";
 import { PdfRenderersLive } from "./pdf";
 import { PushPortsLive } from "./push";
-import { CompanyRegistryLive } from "./registry";
 import {
   BankMailTokensLive,
   InvitationTokensLive,
@@ -44,18 +41,17 @@ export type { EmailWiringConfig } from "./config";
 export { EmailWiringConfigSchema } from "./config";
 export { EmailSenderLive, makeEmailSenderLayer, parseSmtpUrl } from "./email";
 export { documentViewToRenderModel, makePdfRenderersLayer } from "./pdf";
-export { makePushLayers, PushPortsLive } from "./push";
 export {
-  deriveBankMailTokenKey,
   deriveInvitationTokenKey,
   deriveShareLinkKey,
   makeBankMailTokensLayer,
   makeInvitationTokensLayer,
   makeShareLinkKeysLayer,
 } from "./secrets";
-export { makeWebhookLayers, WebhookPortsLive } from "./webhook";
 
 type ServerExternalPorts = Exclude<CoreExternalPorts, UserDirectory>;
+
+const ExchangeRatesLive = MemoryCache.layer.pipe(Layer.provide(CnbDaily.layerFetch));
 
 const PdfSupportingPortsLive = Layer.mergeAll(BlobStorageLive, ShareLinkKeysLive);
 
@@ -69,19 +65,20 @@ export const ApiKeyGeneratorLive: Layer.Layer<ApiKeyGenerator> = Layer.succeed(
 /**
  * Live driven-port layer for `apps/server` (`main.ts` and `worker.ts`), plus the push and
  * webhook ports.
- * Requires only `SqlClient` (for `ExchangeRates` SQL cache) and `WorkflowEngine` (for workflow starters).
+ * Requires `BootRuntimeConfig`, `SqlClient`, `WorkflowEngine`, and the persistence ports needed
+ * by PDF rendering (`CoreStore`, `DocumentsRepo`, `WorkspacesRepo`).
  */
 export const CoreExternalPortsLive: Layer.Layer<
-  | ServerExternalPorts
-  | PushSender
-  | PushTokenCipher
-  | WebhookSender
-  | WebhookSecretCipher
-  | WebhookSecretGenerator,
+  ServerExternalPorts,
   Config.ConfigError | BlobUnavailable | KeyDerivationError,
-  SqlClient.SqlClient | WorkflowEngine.WorkflowEngine
+  | BootRuntimeConfig
+  | SqlClient.SqlClient
+  | WorkflowEngine.WorkflowEngine
+  | CoreStore
+  | DocumentsRepo
+  | WorkspacesRepo
 > = Layer.mergeAll(
-  CompanyRegistryLive,
+  AresV3.layer,
   ExchangeRatesLive,
   EmailSenderLive,
   DeliveryEmailRendererLive,

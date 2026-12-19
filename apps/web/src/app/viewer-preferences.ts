@@ -14,6 +14,7 @@ import * as Fn from "effect/Function";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import { browserLanguages, documentCookie } from "./browser";
 import {
   PREFS_COOKIE,
   type Prefs,
@@ -76,11 +77,10 @@ export const taxExportPrefsKey = ({
   return `kvitbit:tax-export:${userId}:${workspaceId}`;
 };
 
-const browserLanguages = (): ReadonlyArray<string> | undefined =>
-  globalThis.navigator === undefined ? undefined : (navigator.languages ?? [navigator.language]);
-
-const browserCookie = (name: string): string | undefined =>
-  globalThis.document === undefined ? undefined : readCookie(document.cookie, name);
+const browserCookie = (name: string): string | undefined => {
+  const rawCookie = documentCookie();
+  return rawCookie === undefined ? undefined : readCookie(rawCookie, name);
+};
 
 export interface ViewerPreferencesService {
   readonly loadPrefs: Effect.Effect<Prefs>;

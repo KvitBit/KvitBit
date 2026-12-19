@@ -6,13 +6,6 @@ import type { Unavailable } from "./errors";
 import type { BlobUnavailable } from "./ports";
 import { IsoDate, Money, VatTreatment } from "./vocabulary";
 
-/**
- * Runtime schema for a type the spec defines only partly: the specified fields are checked and
- * typed, and every other field passes through untouched (no stripping on decode).
- */
-export const OpenStruct = <const Fields extends Schema.Struct.Fields>(fields: Fields) =>
-  Schema.StructWithRest(Schema.Struct(fields), [Schema.Record(Schema.String, Schema.Unknown)]);
-
 export interface FileDownload {
   readonly filename: string;
   readonly contentType: string;
@@ -42,8 +35,16 @@ export const VatBreakdown = Schema.Struct({
 });
 export type VatBreakdown = typeof VatBreakdown.Type;
 
-/** Statutory note codes are not enumerated in the spec yet (core-ports 5.4). */
-export const StatutoryCode = Schema.Unknown.pipe(Schema.brand("StatutoryCode"));
+/** Statutory note codes (core-ports 5.4). */
+export const STATUTORY_CODES = [
+  "proforma_not_tax_document",
+  "not_vat_payer",
+  "identified_person",
+  "reverse_charge",
+  "exempt_intra_eu_goods",
+  "commercial_register",
+] as const;
+export const StatutoryCode = Schema.Literals(STATUTORY_CODES);
 export type StatutoryCode = typeof StatutoryCode.Type;
 export const StatutoryNote = Schema.Struct({ code: StatutoryCode, text: Schema.String });
 export type StatutoryNote = typeof StatutoryNote.Type;

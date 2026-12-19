@@ -176,8 +176,8 @@ describe("BankMovements core integration", () => {
           yield* ws.saveBankAccount(
             caller,
             BankAccountInput.make({
-              label: "Second CZK",
-              currency: "CZK",
+              name: "Second CZK",
+              currency: CurrencyCode.make("CZK"),
               iban: "CZ6508000000192000145399",
             }),
           );

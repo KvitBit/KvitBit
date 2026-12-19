@@ -68,10 +68,9 @@ export const PushDeviceDeliveryTarget = Schema.TaggedStruct("PushDevice", {
 });
 export type PushDeviceDeliveryTarget = typeof PushDeviceDeliveryTarget.Type;
 
-export const PersonalWebhookDeliveryTarget = Schema.TaggedStruct("PersonalWebhook", {
+const PersonalWebhookDeliveryTarget = Schema.TaggedStruct("PersonalWebhook", {
   webhookId: PersonalWebhookId,
 });
-export type PersonalWebhookDeliveryTarget = typeof PersonalWebhookDeliveryTarget.Type;
 
 /** Typed external delivery target: email address, push device id, or personal webhook id (never a `"digest"` sentinel). */
 export const NotificationDeliveryTarget = Schema.Union([

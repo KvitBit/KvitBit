@@ -1,5 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { BankAccountInput, IsoDate, NotFound, WorkspaceId } from "@kvitbit/domain/contract";
+import {
+  BankAccountInput,
+  CurrencyCode,
+  IsoDate,
+  NotFound,
+  WorkspaceId,
+} from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -26,13 +32,19 @@ describe("IssuerSnapshots.forDocument", () => {
         yield* as(s.admin)(
           ws.saveBankAccount(
             s.admin,
-            BankAccountInput.make({ iban: "CZ6508000000192000145399", currency: "CZK" }),
+            BankAccountInput.make({
+              iban: "CZ6508000000192000145399",
+              currency: CurrencyCode.make("CZK"),
+            }),
           ),
         );
         yield* as(s.admin)(
           ws.saveBankAccount(
             s.admin,
-            BankAccountInput.make({ iban: "DE89370400440532013000", currency: "EUR" }),
+            BankAccountInput.make({
+              iban: "DE89370400440532013000",
+              currency: CurrencyCode.make("EUR"),
+            }),
           ),
         );
         const ws_ = WorkspaceId.make(s.workspaceId);

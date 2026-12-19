@@ -130,9 +130,10 @@ export {
   UnprovisionedBankMailFeedView,
   UpdateBankMailFeedInput,
 } from "./modules/bankMovements";
-export type { ContactRole } from "./modules/contacts";
 export {
+  ContactAddress,
   ContactInput,
+  ContactRole,
   Contacts,
   ContactView,
   PriceList,
@@ -145,6 +146,7 @@ export {
   ContactSnapshot,
   CreateDraftInput,
   DeliveryStatus,
+  DocumentAddress,
   DocumentDetailView,
   DocumentInput,
   DocumentPatch,
@@ -157,6 +159,7 @@ export {
   DueInput,
   FxOverride,
   HistoricalDocumentInput,
+  IssuerBankAccount,
   IssuerSnapshot,
   LineView,
   RecurringOrigin,
@@ -164,22 +167,35 @@ export {
 export type { TemplateSchedule } from "./modules/expenses";
 export {
   AttachmentView,
+  Deductibility,
+  ExpenseFxView,
   ExpenseInput,
   ExpensePatch,
   ExpenseQuery,
+  ExpenseSettlement,
   ExpenseStatus,
   ExpenseSummary,
   ExpenseSupplierCountry,
   ExpenseSupplierRef,
+  ExpenseSupplierView,
   Expenses,
+  ExpenseVatLineInput,
+  ExpenseVatLineView,
   ExpenseView,
   RecurringRunView,
+  ScheduleView,
+  SelfAssessedTreatment,
   TemplateCreateInput,
   TemplateInput,
   Templates,
   TemplateView,
 } from "./modules/expenses";
-export type { UnknownAlertParams } from "./modules/notifications";
+export type {
+  PushDeviceRecord,
+  PushDeviceRegistration,
+  PushTestResult,
+  UnknownAlertParams,
+} from "./modules/notifications";
 export {
   AlertEventStatus,
   AlertParams,
@@ -208,23 +224,29 @@ export {
   PaymentRecordedV1,
   PaymentRemovedV1,
   PersonalChannel,
+  PushDevices,
   PushPlatform,
   RecurringFailedV1,
   TOPIC_DEFAULT_ENABLED,
   TOPIC_SCHEMAS,
   topicDefaultEnabled,
 } from "./modules/notifications";
-export type { PaymentTarget, RecordPaymentInput } from "./modules/payments";
+export type { RecordPaymentInput } from "./modules/payments";
 export {
   Payments,
+  PaymentTarget,
   PaymentView,
   PublicShareLinks,
   SharedDocumentView,
   ShareViewEvent,
 } from "./modules/payments";
-export type { ReportPeriod, ReportQuery } from "./modules/reports";
+export type { ReportQuery } from "./modules/reports";
 export {
+  AgingBucket,
+  AmountRow,
+  AmountTotals,
   CashflowPoint,
+  CashflowView,
   DashboardActivity,
   DashboardView,
   Dpfdp7FilingType,
@@ -240,16 +262,22 @@ export {
   DphshvFilingType,
   DphshvTaxExportQuery,
   DphshvTaxExportView,
+  ExpensesView,
   ExportJobView,
   FxRateView,
   IncomeExpenseMode,
   isCorrectiveFiling,
   MonthlyTaxExportPeriod,
+  ProfitRow,
+  ProfitView,
   QuarterlyTaxExportPeriod,
   ReceivableRow,
+  ReceivablesView,
   ReportKind,
+  ReportPeriod,
   Reports,
   ReportView,
+  RevenueView,
   TAX_FILING_TYPES,
   TaxExportPeriod,
   TaxExportProfileUse,
@@ -264,6 +292,9 @@ export {
   TaxSubjectType,
   TaxSummaryKey,
   TaxSummaryLine,
+  VatLine,
+  VatSource,
+  VatSummaryView,
   VatTaxExportPeriod,
   YearlyTaxExportPeriod,
 } from "./modules/reports";
@@ -304,11 +335,18 @@ export {
   TaxYearKey,
 } from "./modules/taxProfile";
 export { compatibleWorkplace, TAX_WORKPLACES, workplaceOffice } from "./modules/taxWorkplaces";
+export type {
+  WebhookCreateInput,
+  WebhookPatchInput,
+  WebhookTestResult,
+  WebhookView,
+} from "./modules/webhooks";
 export {
   WEBHOOK_TEST_TOPIC,
   WEBHOOK_TOPIC_EVENTS,
   WebhookEvent,
   WebhookPayload,
+  Webhooks,
   WebhookTestEvent,
 } from "./modules/webhooks";
 export type { AccessEvent } from "./modules/workspaces";
@@ -320,14 +358,21 @@ export {
   InvitationRole,
   InvitationStatus,
   InvitationView,
+  IssuingEntity,
   IssuingEntityPatch,
   MemberView,
   NewWorkspace,
   NumberingSeriesView,
+  PaymentRounding,
   ProvisionSeriesInput,
   ProvisionWorkspaceInput,
   RegistryResult,
+  ReminderSchedule,
+  SeriesByKind,
+  TaxRegimePeriod,
+  WorkspaceAddress,
   WorkspaceBranding,
+  WorkspaceDefaults,
   WorkspaceSettingsPatch,
   WorkspaceSummary,
   Workspaces,
@@ -345,8 +390,8 @@ export {
 export { SCOPE_AREAS, Scope, ScopeArea, ScopeLevel } from "./scope";
 export type { FileDownload } from "./shared";
 export {
-  OpenStruct,
   ScheduleRule,
+  STATUTORY_CODES,
   StatutoryCode,
   StatutoryNote,
   VatBreakdown,

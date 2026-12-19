@@ -1,5 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import {
+  type CoordinationEnvironment,
+  coordinationLayer,
+  type LockRequester,
+  WEB_NAMESPACE,
+} from "@kvitbit/local-adapters/browser";
+import {
   LocalCoordination,
   type LocalCoordinationService,
   type StoreNotice,
@@ -9,12 +15,8 @@ import * as Fiber from "effect/Fiber";
 import * as References from "effect/References";
 import * as Stream from "effect/Stream";
 
-import {
-  type CoordinationEnvironment,
-  type LockRequester,
-  layer,
-  NOTICE_CHANNEL,
-} from "../../src/local/coordination";
+const NOTICE_CHANNEL = WEB_NAMESPACE.noticeChannel;
+
 import { FakeBrowser } from "./fixtures";
 
 const environment = (
@@ -35,7 +37,7 @@ const run = <A, E>(
     Effect.gen(function* () {
       const coordination = yield* LocalCoordination;
       return yield* program(coordination);
-    }).pipe(Effect.provide(layer(env))),
+    }).pipe(Effect.provide(coordinationLayer({ namespace: WEB_NAMESPACE, environment: env }))),
   );
 
 describe("browser coordination: Web Locks (ADR-0014 invariant 3)", () => {
@@ -194,12 +196,18 @@ describe("browser coordination: notices and connectivity", () => {
               const tab = yield* LocalCoordination;
               yield* tab.notify(notice);
             }),
-            layer(environment({ channel: () => new BroadcastChannel(NOTICE_CHANNEL) })),
+            coordinationLayer({
+              namespace: WEB_NAMESPACE,
+              environment: environment({ channel: () => new BroadcastChannel(NOTICE_CHANNEL) }),
+            }),
           );
           return yield* Fiber.join(seen);
         }).pipe(
           Effect.provide(
-            layer(environment({ channel: () => new BroadcastChannel(NOTICE_CHANNEL) })),
+            coordinationLayer({
+              namespace: WEB_NAMESPACE,
+              environment: environment({ channel: () => new BroadcastChannel(NOTICE_CHANNEL) }),
+            }),
           ),
           Effect.timeout("2 seconds"),
         ),
@@ -240,10 +248,20 @@ describe("browser coordination: notices and connectivity", () => {
           yield* Effect.sleep("5 millis");
           yield* LocalCoordination.pipe(
             Effect.flatMap((tab) => tab.notify(notice)),
-            Effect.provide(layer(environment({ channel }))),
+            Effect.provide(
+              coordinationLayer({
+                namespace: WEB_NAMESPACE,
+                environment: environment({ channel }),
+              }),
+            ),
           );
           return yield* Fiber.join(seen);
-        }).pipe(Effect.provide(layer(environment({ channel }))), Effect.timeout("2 seconds")),
+        }).pipe(
+          Effect.provide(
+            coordinationLayer({ namespace: WEB_NAMESPACE, environment: environment({ channel }) }),
+          ),
+          Effect.timeout("2 seconds"),
+        ),
       );
       expect(received).toEqual([notice]);
     },

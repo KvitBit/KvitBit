@@ -125,7 +125,7 @@ export const DeliveryJobsLive: Layer.Layer<
  * J1a attempt protocol as `DeliveryJobsLive`: a finished execution whose intent row is still
  * active gets a fresh `workflow_attempt` execution.
  */
-export const AlertJobsLive: Layer.Layer<
+const AlertJobsLive: Layer.Layer<
   AlertJobs,
   never,
   WorkflowEngine.WorkflowEngine | SqlClient.SqlClient

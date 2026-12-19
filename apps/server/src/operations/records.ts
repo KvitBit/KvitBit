@@ -23,10 +23,8 @@ import {
   type Templates,
 } from "@kvitbit/domain/contract";
 import * as Effect from "effect/Effect";
-import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import { compact } from "../http/conventions";
-import { jsonizePriceListItem, jsonizeTemplate } from "../http/groups/records/json";
 import { streamSingleFile } from "../http/groups/records/multipart";
 import type { Analytics } from "../runtime/analytics";
 import {
@@ -91,10 +89,7 @@ function contactAndPriceListOps({
       id: "priceList.create",
       run: Effect.fnUntraced(function* ({ caller, payload, requestOptions }) {
         const decoded = yield* decodePayload({ schema: PriceListItemInput, payload });
-        return yield* Effect.map(
-          priceList.save(caller, decoded, { ...requestOptions, create: true }),
-          jsonizePriceListItem,
-        );
+        return yield* priceList.save(caller, decoded, { ...requestOptions, create: true });
       }),
     }),
     jsonOp({
@@ -102,17 +97,9 @@ function contactAndPriceListOps({
       run: Effect.fnUntraced(function* ({ caller, params, payload, expectedRevision }) {
         const { itemId } = yield* decodeParams({ schema: PriceListItemParams, params });
         const decoded = yield* decodePayload({ schema: PriceListItemInput, payload });
-        return yield* withRevisionValue(expectedRevision, (rev) => {
-          const fields = Predicate.isObject(decoded) ? decoded : {};
-          return Effect.map(
-            priceList.save(caller, {
-              ...PriceListItemInput.make(fields),
-              id: itemId,
-              expectedRevision: rev,
-            }),
-            jsonizePriceListItem,
-          );
-        });
+        return yield* withRevisionValue(expectedRevision, (rev) =>
+          priceList.save(caller, { ...decoded, id: itemId, expectedRevision: rev }),
+        );
       }),
     }),
     jsonOp({
@@ -176,17 +163,14 @@ function templateOps(templates: Templates["Service"]): ReadonlyArray<JsonOpEntry
       id: "templates.get",
       run: Effect.fnUntraced(function* ({ caller, params }) {
         const { templateId } = yield* decodeParams({ schema: TemplateParams, params });
-        return yield* Effect.map(templates.get(caller, templateId), jsonizeTemplate);
+        return yield* templates.get(caller, templateId);
       }),
     }),
     jsonOp({
       id: "templates.create",
       run: Effect.fnUntraced(function* ({ caller, payload, requestOptions }) {
         const decoded = yield* decodePayload({ schema: TemplateCreateInput, payload });
-        return yield* Effect.map(
-          templates.save(caller, decoded, { ...requestOptions, create: true }),
-          jsonizeTemplate,
-        );
+        return yield* templates.save(caller, decoded, { ...requestOptions, create: true });
       }),
     }),
     jsonOp({
@@ -195,10 +179,7 @@ function templateOps(templates: Templates["Service"]): ReadonlyArray<JsonOpEntry
         const { templateId } = yield* decodeParams({ schema: TemplateParams, params });
         const decoded = yield* decodePayload({ schema: TemplateInput, payload });
         return yield* withRevisionValue(expectedRevision, (rev) =>
-          Effect.map(
-            templates.save(caller, { ...decoded, id: templateId, expectedRevision: rev }),
-            jsonizeTemplate,
-          ),
+          templates.save(caller, { ...decoded, id: templateId, expectedRevision: rev }),
         );
       }),
     }),
@@ -215,7 +196,7 @@ function templateOps(templates: Templates["Service"]): ReadonlyArray<JsonOpEntry
         const { templateId } = yield* decodeParams({ schema: TemplateParams, params });
         const decoded = yield* decodePayload({ schema: ScheduleInput, payload });
         return yield* withRevisionValue(expectedRevision, (rev) =>
-          Effect.map(templates.schedule(caller, templateId, decoded, rev), jsonizeTemplate),
+          templates.schedule(caller, templateId, decoded, rev),
         );
       }),
     }),
@@ -224,7 +205,7 @@ function templateOps(templates: Templates["Service"]): ReadonlyArray<JsonOpEntry
       run: Effect.fnUntraced(function* ({ caller, params, expectedRevision }) {
         const { templateId } = yield* decodeParams({ schema: TemplateParams, params });
         return yield* withRevisionValue(expectedRevision, (rev) =>
-          Effect.map(templates.schedule(caller, templateId, null, rev), jsonizeTemplate),
+          templates.schedule(caller, templateId, null, rev),
         );
       }),
     }),
@@ -232,7 +213,7 @@ function templateOps(templates: Templates["Service"]): ReadonlyArray<JsonOpEntry
       id: "templates.resume",
       run: Effect.fnUntraced(function* ({ caller, params }) {
         const { templateId } = yield* decodeParams({ schema: TemplateParams, params });
-        return yield* Effect.map(templates.resume(caller, templateId), jsonizeTemplate);
+        return yield* templates.resume(caller, templateId);
       }),
     }),
     jsonOp({

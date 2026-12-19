@@ -1,10 +1,9 @@
 /**
- * Theme sources to effective app theme (spec 4.1, 4.2, 4.4): the `ThemeEngine` seam with its
- * pure local default delegating to `@kvitbit/theme`, `ThemeState`, and `effectiveTheme`.
+ * Theme sources to effective app theme (spec 4.1, 4.2): Android 12+ dynamic colour input
+ * (delegated to `@kvitbit/theme`), `ThemeState`, and `effectiveTheme`.
  */
 
 import type {
-  Hex,
   ResolvedTheme,
   ThemeContrast,
   ThemeMode,
@@ -14,74 +13,22 @@ import type {
 import {
   type DynamicRoles,
   dynamicSchemeRoles,
-  type ExtendedPair,
   type ExtendedScheme,
   extendedScheme,
-  harmonizeExtended,
   KvitbitDefaultTheme,
   type RoleMap,
-  resolveSource,
   variantOf,
 } from "@kvitbit/theme";
-import * as Context from "effect/Context";
-import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
-import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import type { UiError } from "../api/errors";
 import { StyleTokens } from "./style-tokens";
 
 export {
   type DynamicColorInput,
   type DynamicRoles,
   dynamicRoles,
-  dynamicSchemeRoles,
-  type ExtendedPair,
-  harmonizeExtended,
   resolveSource,
 } from "@kvitbit/theme";
-
-// ThemeEngine seam -----------------------------------------------------------------------------
-
-/** Spec 4.4: the port fails with ui-api's `UiError`; the local engine only ever fails `Invalid`. */
-export type ThemeEngineError = UiError;
-
-/**
- * Spec 4.4 port. The default layer is the pure local engine; a server-backed layer
- * (`POST /api/v1/themes/resolve`) can replace it without touching callers.
- */
-export class ThemeEngine extends Context.Service<
-  ThemeEngine,
-  {
-    /** Seeds, presets and Theme Builder files to a full `ResolvedTheme` (all six schemes). */
-    readonly resolve: (
-      source: ThemeSource,
-      contrast: ThemeContrast,
-    ) => Effect.Effect<ResolvedTheme, ThemeEngineError>;
-    /** Harmonized extended colours against an arbitrary primary (Android dynamic colour). */
-    readonly harmonizeExtended: (
-      primary: { readonly light: Hex; readonly dark: Hex },
-      contrast: ThemeContrast,
-    ) => Effect.Effect<ExtendedPair, ThemeEngineError>;
-  }
->()("@kvitbit/ui-port/theme/engine/ThemeEngine") {}
-
-/**
- * The pure engine as a layer, delegating to `@kvitbit/theme`. `resolve` produces all six schemes
- * and evaluates `theme.low_contrast` warnings against `contrast`.
- */
-export const LocalThemeEngine: Layer.Layer<ThemeEngine> = Layer.succeed(ThemeEngine, {
-  resolve: Effect.fn("ThemeEngine.resolve")(function* (
-    source: ThemeSource,
-    contrast: ThemeContrast,
-  ) {
-    return yield* Effect.fromResult(resolveSource(source, contrast));
-  }),
-  harmonizeExtended: Effect.fn("ThemeEngine.harmonizeExtended")(
-    (primary: { readonly light: Hex; readonly dark: Hex }, contrast: ThemeContrast) =>
-      Effect.sync(() => harmonizeExtended(primary, contrast)),
-  ),
-});
 
 // ThemeState and effectiveTheme -----------------------------------------------------------------
 
@@ -89,7 +36,7 @@ export const LocalThemeEngine: Layer.Layer<ThemeEngine> = Layer.succeed(ThemeEng
  * An editor preview. Appearance previews an account theme and/or a style; Branding previews a
  * Workspace theme and never carries a style (Workspace branding has none).
  */
-export type ThemeDraft =
+type ThemeDraft =
   | {
       readonly _tag: "Appearance";
       /** None previews only the style over the current colour source. */
@@ -120,7 +67,7 @@ export interface ThemeState {
   readonly draft: Option.Option<ThemeDraft>;
 }
 
-export type ThemeOrigin = "dynamic" | "account" | "workspace" | "default" | "draft";
+type ThemeOrigin = "dynamic" | "account" | "workspace" | "default" | "draft";
 
 export interface EffectiveTheme {
   readonly scheme: "light" | "dark";
@@ -137,7 +84,7 @@ export interface EffectiveTheme {
 const CONTRAST_RANK: Readonly<Record<ThemeContrast, number>> = { standard: 0, medium: 1, high: 2 };
 
 /** `preference.contrast`, raised to at least `medium` when the OS asks for more contrast. */
-export const effectiveContrast: {
+const effectiveContrast: {
   (systemHighContrast: boolean): (preferred: ThemeContrast) => ThemeContrast;
   (preferred: ThemeContrast, systemHighContrast: boolean): ThemeContrast;
 } = Fn.dual(
@@ -152,7 +99,7 @@ const draftThemeOf = (draft: ThemeDraft | undefined): ResolvedTheme | undefined 
 };
 
 /** Which source wins: draft > dynamic colour (when on and available) > account > workspace > default. */
-export const pickThemeSource = (
+const pickThemeSource = (
   state: ThemeState,
 ):
   | { readonly origin: "dynamic"; readonly dynamic: DynamicRoles }

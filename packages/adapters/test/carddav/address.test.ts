@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { isPublicAddress } from "../../src/carddav";
+import * as Option from "effect/Option";
+import { isPublicAddress, PublicAddress, parsePublicAddress } from "../../src/egress/address";
 
 describe("isPublicAddress", () => {
   test.each([
@@ -45,4 +46,9 @@ describe("isPublicAddress", () => {
     "::ffff:1.1.1.1",
     "64:ff9b::101:101",
   ])("%s is allowed", (ip) => expect(isPublicAddress(ip)).toBe(true));
+
+  test("parsePublicAddress trims and brands public addresses only", () => {
+    expect(parsePublicAddress(" 1.1.1.1 ")).toEqual(Option.some(PublicAddress.make("1.1.1.1")));
+    expect(parsePublicAddress(" 127.0.0.1 ")).toEqual(Option.none());
+  });
 });

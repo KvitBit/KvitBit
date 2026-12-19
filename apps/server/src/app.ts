@@ -9,7 +9,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { AuthServerLive, NoopBotProtection, PrincipalResolverLive } from "./auth";
 import { loadBotProtectionConfig } from "./config-contract";
-import { HttpConfigLive, HttpRoutesLive, RateLimiterSql } from "./http";
+import { HttpConfigLive, HttpCoreRoutesLive, RateLimiterSql, SsrRoutesLive } from "./http";
 import { OriginGuardLive } from "./http/edge/originGuard";
 import { MobileConfigLive, MobileRoutesLive, MobileStorageLive } from "./http/mobile";
 import { McpConfigLive, McpRoutesLive } from "./mcp";
@@ -30,9 +30,12 @@ export const BotProtectionLive = loadBotProtectionConfig.pipe(
 );
 
 /** All route groups registered on the `effect/http` `HttpRouter`. */
-export const AllRoutesLive = Layer.mergeAll(McpRoutesLive, MobileRoutesLive, HttpRoutesLive).pipe(
-  Layer.provide(OriginGuardLive),
-);
+export const AllRoutesLive = Layer.mergeAll(
+  McpRoutesLive,
+  MobileRoutesLive,
+  HttpCoreRoutesLive,
+  SsrRoutesLive,
+).pipe(Layer.provide(OriginGuardLive));
 
 /** All edge dependencies (config, auth, principal resolver, rate limiter, bot protection, mobile storage). */
 export const EdgeServicesLive = Layer.mergeAll(

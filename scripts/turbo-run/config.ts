@@ -59,7 +59,7 @@ const joinPosix = (...parts: ReadonlyArray<string>): string =>
 const isTruthyEnv = (value: string | undefined): boolean =>
   value !== undefined && value !== "" && value !== "0" && Str.toLowerCase(value) !== "false";
 
-export const hasCacheDirFlag = (args: ReadonlyArray<string>): boolean => {
+const hasCacheDirFlag = (args: ReadonlyArray<string>): boolean => {
   for (const arg of args) {
     if (arg === "--") break;
     if (arg === "--cache-dir" || Str.startsWith("--cache-dir=")(arg)) return true;
@@ -91,7 +91,7 @@ export const insertBeforeSeparator = (params: {
   ];
 };
 
-export const resolveBaseCacheHome = (env: TurboRunEnv): string => {
+const resolveBaseCacheHome = (env: TurboRunEnv): string => {
   if (env.XDG_CACHE_HOME !== undefined && env.XDG_CACHE_HOME !== "") {
     return env.XDG_CACHE_HOME;
   }

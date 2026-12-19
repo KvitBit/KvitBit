@@ -2,7 +2,6 @@ import { BRANDING_IMAGE_MAX_BYTES, BrandingPreviewInput, SeriesInput } from "@kv
 import {
   BankAccountId,
   BankAccountInput,
-  BankAccountView,
   BrandingImage,
   BrandingPatch,
   InvitationId,
@@ -14,10 +13,8 @@ import {
   type Workspaces,
 } from "@kvitbit/domain/contract";
 import { resolveTheme } from "@kvitbit/theme";
-import * as Arr from "effect/Array";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
-import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import type * as SqlClient from "effect/sql/SqlClient";
 import { downloadResponse, requestWasReplayed } from "../http/conventions";
@@ -67,8 +64,7 @@ function bankAccountWithId(
   id: BankAccountId,
   expectedRevision: number,
 ): BankAccountInput & { readonly id: BankAccountId; readonly expectedRevision: number } {
-  const fields = Predicate.isObject(payload) ? payload : {};
-  return { ...BankAccountInput.make(fields), id, expectedRevision };
+  return { ...payload, id, expectedRevision };
 }
 
 function workspaceCoreOps(workspaces: Workspaces["Service"]): ReadonlyArray<JsonOpEntry> {
@@ -93,12 +89,7 @@ function workspaceCoreOps(workspaces: Workspaces["Service"]): ReadonlyArray<Json
     }),
     jsonOp({
       id: "workspace.listBankAccounts",
-      run: ({ caller }) =>
-        Effect.map(workspaces.current(caller), (view) =>
-          Arr.isArray(view["bankAccounts"])
-            ? Arr.map(view["bankAccounts"], (account) => BankAccountView.make(account))
-            : [],
-        ),
+      run: ({ caller }) => Effect.map(workspaces.current(caller), (view) => view.bankAccounts),
     }),
     jsonOp({
       id: "workspace.createBankAccount",

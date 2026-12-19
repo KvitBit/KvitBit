@@ -20,9 +20,8 @@
 
 import { renderEmail } from "@kvitbit/adapters/templates/email";
 import {
+  exportBlobKey,
   InvitationTokens,
-  NotificationsModule,
-  ReportsModule,
   UserDirectory,
   WorkspacesRepo,
   wakeKey,
@@ -52,17 +51,7 @@ import {
   WebhookId,
   WorkspaceId,
 } from "@kvitbit/domain/contract";
-import {
-  BlobKey,
-  BlobStorage,
-  EmailSender,
-  PushNotAccepted,
-  PushSender,
-  PushTokenCipher,
-  WebhookNotAccepted,
-  WebhookSecretCipher,
-  WebhookSender,
-} from "@kvitbit/domain/ports";
+import { BlobKey, BlobStorage, EmailSender } from "@kvitbit/domain/ports";
 import * as Arr from "effect/Array";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
@@ -726,7 +715,7 @@ const buildExport = Effect.fnUntraced(function* (workspaceId: WorkspaceId, expor
     Stream.concat(pdfs),
   );
   const archive = streamZip(archiveEntries).pipe(Stream.provideContext(services), Stream.orDie);
-  const blobKey = ReportsModule.exportBlobKey(workspaceId, exportId);
+  const blobKey = exportBlobKey(workspaceId, exportId);
   const stored = yield* blobs.put(blobKey, archive, {
     contentType: "application/zip",
     maxBytes: MAX_ZIP_BYTES,
@@ -893,55 +882,8 @@ export const makeWorkflowHandlersLayer = (options: WorkflowHandlerOptions = {}) 
   );
 };
 
-/**
- * Disabled push ports (ADR-0010) for runtime tests: fan-out queues no push rows and the J3
- * re-check skips any existing one as `push_disabled`. Production gets the live ports from
- * `ServerExternalPorts` and the persistence layer.
- */
-export const DisabledPushPortsForTests = Layer.mergeAll(
-  Layer.succeed(
-    PushSender,
-    PushSender.of({
-      enabled: false,
-      transports: { fcm: false, webPush: false },
-      vapidPublicKey: null,
-      send: Effect.fn("PushSender.send")(() => Effect.fail(PushNotAccepted.make({}))),
-    }),
-  ),
-  Layer.succeed(
-    PushTokenCipher,
-    PushTokenCipher.of({
-      encrypt: Effect.fn("PushTokenCipher.encrypt")(() => Effect.die("push disabled")),
-      decrypt: Effect.fn("PushTokenCipher.decrypt")(() => Effect.die("push disabled")),
-      hash: Effect.fn("PushTokenCipher.hash")(() => Effect.die("push disabled")),
-    }),
-  ),
-  NotificationsModule.PushDevicesRepoMemory,
-);
-
 /** Live workflow handlers reading validated `APP_ORIGIN` from environment. */
 export const WorkflowHandlersLive = loadValidatedAppOrigin.pipe(
   Effect.map((appOrigin) => makeWorkflowHandlersLayer({ appOrigin })),
   Layer.unwrap,
-);
-
-/**
- * Disabled webhook ports (ADR-0011) for runtime tests: AlertFanout finds no targets and sends
- * nothing. The `WebhooksRepo` comes from the persistence layer.
- */
-export const DisabledWebhookPortsForTests = Layer.mergeAll(
-  Layer.succeed(
-    WebhookSender,
-    WebhookSender.of({
-      enabled: false,
-      send: Effect.fn("WebhookSender.send")(() => Effect.fail(WebhookNotAccepted.make({}))),
-    }),
-  ),
-  Layer.succeed(
-    WebhookSecretCipher,
-    WebhookSecretCipher.of({
-      encrypt: Effect.fn("WebhookSecretCipher.encrypt")(() => Effect.die("webhooks disabled")),
-      decrypt: Effect.fn("WebhookSecretCipher.decrypt")(() => Effect.die("webhooks disabled")),
-    }),
-  ),
 );

@@ -20,7 +20,7 @@ const PageBody = Schema.Struct({
   nextCursor: Schema.NullOr(Schema.String),
 });
 
-export interface CachedPageChain {
+interface CachedPageChain {
   readonly pages: ReadonlyArray<CachedList>;
   readonly complete: boolean;
 }
@@ -31,7 +31,7 @@ const incomplete = (pages: ReadonlyArray<CachedList>): CachedPageChain => ({
 });
 
 /** Read one contiguous collection chain. Missing, malformed, stale or cyclic chains stay incomplete. */
-export const readCachedPageChain = Effect.fn("LocalQuery.readCachedPageChain")(function* (
+const readCachedPageChain = Effect.fn("LocalQuery.readCachedPageChain")(function* (
   storage: ScopeStorage,
   collection: Exclude<CachedCollection, "priceListItems">,
 ) {
@@ -61,7 +61,7 @@ export const readCachedPageChain = Effect.fn("LocalQuery.readCachedPageChain")(f
 });
 
 /** Price-list reads have no cursor and return the full list in one server response. */
-export const readCachedCollection = Effect.fn("LocalQuery.readCachedCollection")(function* (
+const readCachedCollection = Effect.fn("LocalQuery.readCachedCollection")(function* (
   storage: ScopeStorage,
   collection: CachedCollection,
 ) {

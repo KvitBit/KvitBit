@@ -23,8 +23,8 @@ import * as Layer from "effect/Layer";
 import * as EffectRecord from "effect/Record";
 import type { WorkspaceBillingDefaults, WorkspaceReminderPolicy } from "../../shared/overrides";
 import type { StoreUnavailable } from "../../store/CoreStore";
+import { NumberingSeries } from "../numbering/service";
 import type { BankAccountViewFields, Branding, IssuingEntity, PaymentRounding } from "./model";
-import { WorkspaceSeries } from "./ports";
 import { WorkspacesRepo } from "./repo";
 import { regimeOn } from "./rules";
 
@@ -69,12 +69,12 @@ export class WorkspaceSnapshots extends Context.Service<
 export const WorkspaceSnapshotsLive: Layer.Layer<
   WorkspaceSnapshots,
   never,
-  WorkspacesRepo | WorkspaceSeries
+  WorkspacesRepo | NumberingSeries
 > = Layer.effect(
   WorkspaceSnapshots,
   Effect.gen(function* () {
     const repo = yield* WorkspacesRepo;
-    const series = yield* WorkspaceSeries;
+    const series = yield* NumberingSeries;
     const view = (
       account: { readonly id: BankAccountId; readonly currency: string },
       byCurrency: Readonly<Record<string, BankAccountId>>,

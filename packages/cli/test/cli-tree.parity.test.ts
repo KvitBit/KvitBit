@@ -33,6 +33,7 @@ import type * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { command } from "../src/cli";
 import { API_ERROR_STATUS } from "../src/errors";
+import { CliHostLive } from "../src/host";
 import { KeyringUnavailable } from "../src/keyring";
 import { contact } from "./fixtures";
 import { authedEnv, runCli } from "./harness";
@@ -49,7 +50,7 @@ const helpDoc = (path: ReadonlyArray<string>) =>
     };
     yield* Command.runWith(command, { version: "0.0.0" })([...path, "--help"]).pipe(
       Effect.provideService(CliOutput.Presenter, presenter),
-      Effect.provide([NodeServices.layer, FetchHttpClient.layer, KeyringUnavailable]),
+      Effect.provide([NodeServices.layer, FetchHttpClient.layer, CliHostLive, KeyringUnavailable]),
     );
     return yield* Effect.fromOption(Arr.last(shown));
   });

@@ -75,6 +75,7 @@
         "test/preview.test.ts",
         "test/turbo-cache.test.ts",
         "test/custom-providers.test.ts",
+        "test/edge-providers.test.ts",
         "test/cloudflare-dns-adoption.test.ts",
         "test/neon.test.ts",
         "test/state-encryption.test.ts",

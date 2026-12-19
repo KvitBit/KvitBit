@@ -223,7 +223,34 @@ describe("palette runners", () => {
   test("a revision-guarded call reads the record's revision first", async () => {
     const seen = answering((entry) =>
       entry.method === "GET"
-        ? Response.json({ id: expenseId, status: "complete", revision: 7 })
+        ? Response.json({
+            id: expenseId,
+            revision: 7,
+            status: "complete",
+            supplier: null,
+            supplierDocumentNumber: null,
+            variableSymbol: null,
+            issuedOn: null,
+            taxableSupplyOn: null,
+            dueOn: null,
+            currency: "CZK",
+            total: "100",
+            vat: null,
+            totals: null,
+            selfAssessed: [],
+            fx: null,
+            totalCzk: "100",
+            deductibility: "full",
+            deductibleVat: null,
+            deductibleVatCzk: null,
+            category: null,
+            tags: [],
+            note: null,
+            attachments: [],
+            payment: { settlement: "unpaid", paid: null, payments: 0 },
+            createdAt: "2026-12-01T00:00:00Z",
+            updatedAt: "2026-12-01T00:00:00Z",
+          })
         : new Response(null, { status: 204 }),
     );
     const outcome = await run(
@@ -328,7 +355,25 @@ describe("palette runners", () => {
     const seen = answering((entry) =>
       entry.method === "GET"
         ? jsonDocument(sampleProforma)
-        : Response.json({ payment: {}, settlement: "paid", issued: [] }, { status: 201 }),
+        : Response.json(
+            {
+              payment: {
+                id: "0193a000-0000-7000-8000-000000000901",
+                revision: 1,
+                target: { document: DOC_ID },
+                amount: { amount: "1234.5", currency: "CZK" },
+                paidOn: "2026-12-01",
+                method: "bank_transfer",
+                note: null,
+                taxDocument: null,
+                bankMovementId: null,
+                createdAt: "2026-12-01T00:00:00Z",
+              },
+              settlement: "paid",
+              issued: [],
+            },
+            { status: 201 },
+          ),
     );
     const outcome = await run(
       request({
@@ -427,7 +472,27 @@ describe("palette runners", () => {
   });
 
   test("a contact gone from its address book says so", async () => {
-    answering(() => Response.json({ outcome: "missing", contact: { defaults: {}, revision: 2 } }));
+    answering(() =>
+      Response.json({
+        outcome: "missing",
+        contact: {
+          id: contactId,
+          roles: ["customer"],
+          name: "Novák s.r.o.",
+          ico: null,
+          dic: null,
+          legalForm: null,
+          address: { street: null, city: null, postalCode: null, country: "CZ" },
+          billingEmails: [],
+          phone: null,
+          note: null,
+          defaults: {},
+          registryFetchedAt: null,
+          archived: false,
+          revision: 2,
+        },
+      }),
+    );
     const outcome = await run(
       request({
         id: "contact.refresh",

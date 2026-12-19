@@ -16,6 +16,7 @@ import {
   CoreModulesLive,
   CoreStore,
   DeliveriesRepo,
+  DeliveryRenderSnapshotSchema,
   DocumentRenderer,
   DocumentsRepo,
   StoreUnavailable,
@@ -31,6 +32,8 @@ import {
   CaptureInvitationDelivery,
   CoreReposMemory,
   DeliveryJobsMemory,
+  DisabledPushSender,
+  DisabledWebhookSender,
   FakeCompanyRegistry,
   FakeExportWorkflow,
   FakeRemoteBookLayer,
@@ -38,12 +41,16 @@ import {
   InMemoryCorePorts,
   InvitationTokensFake,
   NotificationTimersMemory,
+  PushTokenCipherTest,
   RecurringWakeupsMemory,
   SecretBoxTest,
   ShareLinkKeysTest,
   UserDirectoryFake,
+  WebhookSecretCipherTest,
+  WebhookSecretGeneratorTest,
 } from "@kvitbit/core/testing";
 import {
+  BankAccountId,
   BankAccountInput,
   Caller,
   ContactId,
@@ -81,6 +88,7 @@ import * as Str from "effect/String";
 import * as TestClock from "effect/testing/TestClock";
 import { PersistenceLive, PgliteTestDatabase } from "../../src/persistence";
 import {
+  DocumentProjectionReplayMemory,
   documentPdfCacheKey,
   resolveVariableSymbol,
   ServerDocumentProjectionsLive,
@@ -160,6 +168,11 @@ const makeLivePdfCore = (
     IdGeneratorTest,
     FakeCompanyRegistry.layer(),
     CaptureEmailSender.layer,
+    DisabledPushSender,
+    PushTokenCipherTest,
+    DisabledWebhookSender,
+    WebhookSecretCipherTest,
+    WebhookSecretGeneratorTest,
   );
   const pdfRenderers = makePdfRenderersLayer(makeCapturePdfEngine(capturedHtml)).pipe(
     Layer.provide(Layer.mergeAll(baseRepos, otherFakes)),
@@ -170,6 +183,7 @@ const makeLivePdfCore = (
   return {
     userId,
     layer: ServerDocumentProjectionsLive.pipe(
+      Layer.provide(DocumentProjectionReplayMemory),
       Layer.provideMerge(core),
       Layer.provideMerge(TestClock.layer()),
     ),
@@ -220,7 +234,7 @@ const sampleDocumentView = (overrides: Partial<DocumentView> = {}): DocumentView
   revision: 1,
   taxDocument: true,
   contact: ContactSnapshot.make({
-    contactId: "01950000-0000-7000-8000-000000000002",
+    contactId: ContactId.make("01950000-0000-7000-8000-000000000002"),
     name: "Odběratel a.s.",
     ico: "87654321",
     dic: "CZ87654321",
@@ -240,7 +254,7 @@ const sampleDocumentView = (overrides: Partial<DocumentView> = {}): DocumentView
     web: null,
     regime: "vat_payer",
     bankAccount: {
-      id: "01950000-0000-7000-8000-000000000004",
+      id: BankAccountId.make("01950000-0000-7000-8000-000000000004"),
       name: "Hlavní",
       accountNumber: "123456789/0100",
       iban: "CZ6508000000192000145399",
@@ -310,18 +324,7 @@ describe("Phase 3A Round 1 fixes 6–8: PDF, branding, and document/share read p
         });
         const memberCaller = yield* workspaces.create(accountCaller, {
           name: "Ateliér Kalný s.r.o.",
-          issuingEntity: {
-            name: "Ateliér Kalný s.r.o.",
-            ico: "12345678",
-            dic: "CZ12345678",
-            address: {
-              street: "Křižíkova 185/35",
-              city: "Praha 8",
-              postalCode: "186 00",
-              country: "CZ",
-            },
-          },
-          initialTaxRegime: "vat_payer",
+          taxRegime: "vat_payer",
         });
 
         // Add CZK bank account with IBAN, upload logo & stamp, set modern_minimal + accent + footer
@@ -330,7 +333,6 @@ describe("Phase 3A Round 1 fixes 6–8: PDF, branding, and document/share read p
           BankAccountInput.make({
             name: "Hlavní CZK",
             currency: CurrencyCode.make("CZK"),
-            accountNumber: "123456789/0100",
             iban: "CZ6508000000192000145399",
             bic: "GIBACZPX",
             isDefault: true,
@@ -518,7 +520,7 @@ describe("Phase 3A Round 1 fixes 6–8: PDF, branding, and document/share read p
       const owner = http.addUser("Petra");
       const member = await http.createWorkspace(owner, {
         name: "HTTP Studio s.r.o.",
-        initialTaxRegime: "vat_payer",
+        taxRegime: "vat_payer",
       });
       const authHeader = { authorization: `Bearer session:${owner.id}` };
 
@@ -530,7 +532,6 @@ describe("Phase 3A Round 1 fixes 6–8: PDF, branding, and document/share read p
             BankAccountInput.make({
               name: "CZK",
               currency: CurrencyCode.make("CZK"),
-              accountNumber: "123456789/0100",
               iban: "CZ6508000000192000145399",
               bic: "GIBACZPX",
               isDefault: true,
@@ -600,7 +601,7 @@ describe("Phase 3A Round 1 fixes 6–8: PDF, branding, and document/share read p
       const owner = mcp.addUser("Karel");
       const member = await mcp.createWorkspace(owner, {
         name: "MCP Studio s.r.o.",
-        initialTaxRegime: "vat_payer",
+        taxRegime: "vat_payer",
       });
       const grant = mcp.addGrant({
         user: owner,
@@ -621,7 +622,6 @@ describe("Phase 3A Round 1 fixes 6–8: PDF, branding, and document/share read p
             BankAccountInput.make({
               name: "CZK",
               currency: CurrencyCode.make("CZK"),
-              accountNumber: "123456789/0100",
               iban: "CZ6508000000192000145399",
               bic: "GIBACZPX",
               isDefault: true,
@@ -690,18 +690,7 @@ describe("Phase 3A Round 1 fixes 6–8: PDF, branding, and document/share read p
         });
         const memberCaller = yield* workspaces.create(accountCaller, {
           name: "Ateliér Kalný s.r.o.",
-          issuingEntity: {
-            name: "Ateliér Kalný s.r.o.",
-            ico: "12345678",
-            dic: "CZ12345678",
-            address: {
-              street: "Křižíkova 185/35",
-              city: "Praha 8",
-              postalCode: "186 00",
-              country: "CZ",
-            },
-          },
-          initialTaxRegime: "non_vat_payer",
+          taxRegime: "non_vat_payer",
         });
 
         yield* workspaces.saveBankAccount(
@@ -709,7 +698,6 @@ describe("Phase 3A Round 1 fixes 6–8: PDF, branding, and document/share read p
           BankAccountInput.make({
             name: "Hlavní CZK",
             currency: CurrencyCode.make("CZK"),
-            accountNumber: "123456789/0100",
             iban: "CZ6508000000192000145399",
             bic: "GIBACZPX",
             isDefault: true,
@@ -890,7 +878,7 @@ describe("Phase 3A Round 1 fixes 6–8: PDF, branding, and document/share read p
       const httpOwner = http.addUser("Hana");
       const httpMember = await http.createWorkspace(httpOwner, {
         name: "EUR Studio s.r.o.",
-        initialTaxRegime: "non_vat_payer",
+        taxRegime: "non_vat_payer",
       });
       const authHeader = { authorization: `Bearer session:${httpOwner.id}` };
 
@@ -962,7 +950,7 @@ describe("Phase 3A Round 1 fixes 6–8: PDF, branding, and document/share read p
       const mcpOwner = mcp.addUser("Marek");
       const mcpMember = await mcp.createWorkspace(mcpOwner, {
         name: "EUR Studio s.r.o.",
-        initialTaxRegime: "non_vat_payer",
+        taxRegime: "non_vat_payer",
       });
       const grant = mcp.addGrant({
         user: mcpOwner,
@@ -1084,6 +1072,11 @@ describe("Phase 3A Round 1 fixes 6–8: PDF, branding, and document/share read p
       FixtureRates.layer(),
       CaptureEmailSender.layer,
       MemoryBlobStorage.layer,
+      DisabledPushSender,
+      PushTokenCipherTest,
+      DisabledWebhookSender,
+      WebhookSecretCipherTest,
+      WebhookSecretGeneratorTest,
     );
     const pdfRenderers = makePdfRenderersLayer(makeCapturePdfEngine(capturedHtml)).pipe(
       Layer.provide(Layer.mergeAll(persistenceWithAuditSpy, otherPorts)),
@@ -1114,13 +1107,7 @@ describe("Phase 3A Round 1 fixes 6–8: PDF, branding, and document/share read p
         });
         const memberCaller = yield* workspaces.create(accountCaller, {
           name: "SQL Studio s.r.o.",
-          issuingEntity: {
-            name: "SQL Studio s.r.o.",
-            ico: "12345678",
-            dic: "CZ12345678",
-            address: { street: "Ulice 1", city: "Praha", postalCode: "110 00", country: "CZ" },
-          },
-          initialTaxRegime: "non_vat_payer",
+          taxRegime: "non_vat_payer",
         });
 
         yield* workspaces.saveBankAccount(
@@ -1128,7 +1115,6 @@ describe("Phase 3A Round 1 fixes 6–8: PDF, branding, and document/share read p
           BankAccountInput.make({
             name: "CZK",
             currency: CurrencyCode.make("CZK"),
-            accountNumber: "123456789/0100",
             iban: "CZ6508000000192000145399",
             bic: "GIBACZPX",
             isDefault: true,
@@ -1245,11 +1231,15 @@ describe("Phase 3A Round 1 fixes 6–8: PDF, branding, and document/share read p
         expect(deliveryRow.view.paymentQr?.payload).toContain("AM:700.00");
         expect(deliveryRow.view.paymentQr?.payload).toContain("X-VS:2612345678");
 
-        yield* renderer.render(deliveryRow.view, {
-          template: deliveryRow.attachment.template,
-          language: deliveryRow.language,
-          snapshot: deliveryRow.renderSnapshot,
-        });
+        yield* renderer.render(
+          deliveryRow.view,
+          {
+            template: deliveryRow.attachment.template,
+            language: deliveryRow.language,
+            deliverySnapshot: deliveryRow.renderSnapshot,
+          },
+          memberCaller.workspaceId,
+        );
         const deliveryHtml = capturedHtml.at(-1) ?? "";
         const origLogoB64 = Buffer.from(LOGO_PNG).toString("base64");
         const newLogoB64 = Buffer.from(STAMP_PNG).toString("base64");
@@ -1306,26 +1296,17 @@ describe("Phase 3A Round 1 fixes 6–8: PDF, branding, and document/share read p
         const malformedRowDefect = malformedRowExit.pipe(Exit.findDefect, Result.getOrThrow);
         expect(Schema.isSchemaError(malformedRowDefect)).toBe(true);
 
-        // Exercise the renderer independently of SQL decoding with the live cache still warm.
-        const validSnapshot = deliveryRow.renderSnapshot;
-        if (validSnapshot === null || validSnapshot === undefined) {
-          return yield* Effect.die(new Error("expected renderSnapshot on queued delivery"));
-        }
-        const corruptSnapshot = { ...validSnapshot, amountDue: money("700").amount };
-        Reflect.set(corruptSnapshot, "branding", { ...branding, logo: malformedLogo });
-        const malformedRenderExit = yield* renderer
-          .render(deliveryRow.view, {
-            template: deliveryRow.attachment.template,
-            language: deliveryRow.language,
-            snapshot: corruptSnapshot,
-          })
-          .pipe(Effect.exit);
-        expect(malformedRenderExit._tag).toBe("Failure");
-        const malformedRenderDefect = malformedRenderExit.pipe(Exit.findDefect, Result.getOrThrow);
-        const { cause: brandingIssue } = decode(
-          Schema.Struct({ cause: Schema.declare(SchemaIssue.isIssue) }),
-        )(malformedRenderDefect);
-        const { issues } = SchemaIssue.makeFormatterStandardSchemaV1()(brandingIssue);
+        // Malformed frozen snapshot fails DeliveryRenderSnapshot schema validation at the boundary.
+        const malformedDecode = Schema.decodeUnknownResult(DeliveryRenderSnapshotSchema)({
+          _tag: "Frozen",
+          ...malformedSnapshot,
+          amountDue: money("700").amount,
+        });
+        expect(Result.isFailure(malformedDecode)).toBe(true);
+        if (!Result.isFailure(malformedDecode)) throw new Error("Expected decode failure");
+        const { issues } = SchemaIssue.makeFormatterStandardSchemaV1()(
+          malformedDecode.failure.issue,
+        );
         expect(issues).toContainEqual({
           path: ["branding", "logo", "updatedAt"],
           message: "Missing key",
@@ -1345,12 +1326,17 @@ describe("Phase 3A Round 1 fixes 6–8: PDF, branding, and document/share read p
           memberCaller.workspaceId,
           sent.deliveryId,
         );
+        expect(legacyQueuedRow.renderSnapshot?._tag).toBe("Legacy");
         const directLegacyExit = yield* Effect.exit(
-          renderer.render(legacyQueuedRow.view, {
-            template: legacyQueuedRow.attachment.template,
-            language: legacyQueuedRow.language,
-            snapshot: legacyQueuedRow.renderSnapshot,
-          }),
+          renderer.render(
+            legacyQueuedRow.view,
+            {
+              template: legacyQueuedRow.attachment.template,
+              language: legacyQueuedRow.language,
+              deliverySnapshot: legacyQueuedRow.renderSnapshot,
+            },
+            memberCaller.workspaceId,
+          ),
         );
         expect(directLegacyExit._tag).toBe("Failure");
 
@@ -1446,12 +1432,11 @@ describe("Phase 3A Round 1 fixes 6–8: PDF, branding, and document/share read p
         expect(eurAfterPay.paymentQr?.format).toBe("epc");
         expect(eurAfterPay.paymentQr?.payload).toContain("EUR750.00");
 
-        // Render EUR PDF as System caller (export path, default workspace template)
+        // Render EUR PDF as System caller (export path, omitted template uses workspace default)
         yield* renderer.render(
           { ...eurAfterPay, paymentQr: null },
-          {
-            language: "en",
-          },
+          { language: "en" },
+          memberCaller.workspaceId,
         );
         const eurPdfHtml = capturedHtml.at(-1) ?? "";
         expect(eurPdfHtml).toContain("hero-val");
@@ -1528,6 +1513,11 @@ describe("Phase 3A Round 1 fixes 6–8: PDF, branding, and document/share read p
       FakeCompanyRegistry.layer(),
       FixtureRates.layer(),
       CaptureEmailSender.layer,
+      DisabledPushSender,
+      PushTokenCipherTest,
+      DisabledWebhookSender,
+      WebhookSecretCipherTest,
+      WebhookSecretGeneratorTest,
     );
     const spyPdf = makePdfRenderersLayer(makeCapturePdfEngine([])).pipe(
       Layer.provide(Layer.mergeAll(spyRepos, spyFakes)),
@@ -1536,6 +1526,7 @@ describe("Phase 3A Round 1 fixes 6–8: PDF, branding, and document/share read p
       Layer.provideMerge(Layer.mergeAll(spyRepos, spyFakes, spyPdf)),
     );
     const spyLayer = ServerDocumentProjectionsLive.pipe(
+      Layer.provide(DocumentProjectionReplayMemory),
       Layer.provideMerge(spyCore),
       Layer.provideMerge(TestClock.layer()),
     );
@@ -1548,7 +1539,7 @@ describe("Phase 3A Round 1 fixes 6–8: PDF, branding, and document/share read p
         const documents = yield* Documents;
         const memberCaller = yield* workspaces.create(
           Caller.account({ userId, email: "eva@example.cz", locale: "cs", channel: "web" }),
-          { name: "Spy Studio", initialTaxRegime: "non_vat_payer" },
+          { name: "Spy Studio", taxRegime: "non_vat_payer" },
         );
 
         yield* workspaces.saveBankAccount(
@@ -1850,12 +1841,6 @@ describe("Phase 3A Round 1 fixes 6–8: PDF, branding, and document/share read p
         });
         const owner = yield* workspaces.create(accountCaller, {
           name: "Ateliér Test s.r.o.",
-          issuingEntity: {
-            name: "Ateliér Test s.r.o.",
-            ico: "12345678",
-            dic: "CZ12345678",
-            address: { street: "Ulice 1", city: "Praha", postalCode: "110 00", country: "CZ" },
-          },
           taxRegime: "vat_payer",
         });
         const contact = yield* contacts.save(owner, {

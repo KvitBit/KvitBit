@@ -16,12 +16,13 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { NotificationsProvider } from "../src/features/notifications/notifications-provider";
 import { SystemNoticeFrame } from "../src/features/notifications/system-notice-bar";
 import { EditorHandoffProvider } from "../src/features/shared/editor-handoff";
-import { forkFeatureEffect } from "../src/features/ui-effect";
+import { forkFeatureEffect } from "../src/features/shared/ui-effect";
 import { I18nProvider } from "../src/i18n/i18n-provider";
 import {
   registerBackgroundCaptureDrain,
   unregisterBackgroundCaptureDrain,
 } from "../src/platform/capture/background-drain";
+import { defaultKeyValueStorage, KeyValueStorageContext } from "../src/platform/key-value-storage";
 import { ViewerPreferencesProvider } from "../src/preferences/viewer-preferences-provider";
 import { trackWebPageview } from "../src/runtime/analytics-platform";
 import { ApiProvider } from "../src/runtime/api-provider-view";
@@ -211,16 +212,18 @@ const styles = StyleSheet.create({
 export default function RootLayout() {
   return (
     <SafeAreaProvider>
-      <ViewerPreferencesProvider keyValue={viewerPreferencesKeyValue}>
-        <I18nProvider>
-          <ThemeProvider>
-            <SessionProvider>
-              {Platform.OS === "web" && <WebPageviews />}
-              <Navigator />
-            </SessionProvider>
-          </ThemeProvider>
-        </I18nProvider>
-      </ViewerPreferencesProvider>
+      <KeyValueStorageContext.Provider value={defaultKeyValueStorage}>
+        <ViewerPreferencesProvider keyValue={viewerPreferencesKeyValue}>
+          <I18nProvider>
+            <ThemeProvider>
+              <SessionProvider>
+                {Platform.OS === "web" && <WebPageviews />}
+                <Navigator />
+              </SessionProvider>
+            </ThemeProvider>
+          </I18nProvider>
+        </ViewerPreferencesProvider>
+      </KeyValueStorageContext.Provider>
     </SafeAreaProvider>
   );
 }

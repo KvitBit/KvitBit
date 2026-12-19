@@ -462,12 +462,15 @@ const replay = async <A>(regime: TaxRegime, body: (lab: Lab) => Fx<A>): Promise<
       owner,
       BankAccountInput.make({
         iban: "CZ65 0800 0000 1920 0014 5399",
-        currency: "CZK",
+        currency: CurrencyCode.make("CZK"),
       }),
     );
     yield* ws.saveBankAccount(
       owner,
-      BankAccountInput.make({ iban: "DE89370400440532013000", currency: "EUR" }),
+      BankAccountInput.make({
+        iban: "DE89370400440532013000",
+        currency: CurrencyCode.make("EUR"),
+      }),
     );
     const customer = yield* Effect.flatMap(Contacts, (c) =>
       c.save(owner, {
@@ -479,9 +482,7 @@ const replay = async <A>(regime: TaxRegime, body: (lab: Lab) => Fx<A>): Promise<
         billingEmails: ["fakturace@odberatel.cz"],
       }),
     );
-    const contactId = yield* Schema.decodeUnknownEffect(ContactId)(customer["id"]).pipe(
-      Effect.orDie,
-    );
+    const contactId = yield* Schema.decodeEffect(ContactId)(customer.id).pipe(Effect.orDie);
     const lab = new Lab(owner, regime === "vat_payer", contactId);
     return yield* body(lab);
   });

@@ -39,7 +39,7 @@ import type {
   RenderReference,
 } from "./model";
 
-export interface PrintedNote {
+interface PrintedNote {
   readonly code: string;
   readonly text: string;
 }

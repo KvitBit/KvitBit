@@ -14,20 +14,14 @@ import {
   makeWebPushSender,
 } from "@kvitbit/adapters/push";
 import { PushSender, type PushTokenCipher } from "@kvitbit/domain/ports";
-import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 import {
+  BootRuntimeConfig,
   type KvitbitEnv,
-  liftValidation,
-  loadKvitbitEnv,
-  PUSH_ENV_VARS,
-  pushConfigFromEnv,
   type ResolvedFcmCredentials,
   type ResolvedPushConfig,
-  resolvePushConfig,
 } from "../config-contract";
 
 const fcmSender = (fcm: ResolvedFcmCredentials) =>
@@ -62,7 +56,9 @@ const acquirePushSender = Effect.fnUntraced(function* (resolved: ResolvedPushCon
 });
 
 const cipherLayer = (env: KvitbitEnv, resolved: ResolvedPushConfig) => {
-  if (resolved.tokenKey !== undefined) return layerPushTokenCipher(resolved.tokenKey);
+  if (resolved.tokenKey !== undefined) {
+    return layerPushTokenCipher(resolved.tokenKey);
+  }
   return env === "production"
     ? layerUnconfiguredPushTokenCipher
     : layerPushTokenCipher(DEV_PUSH_TOKEN_KEY);
@@ -84,22 +80,9 @@ export const makePushLayers = ({
     Layer.merge(cipherLayer(env, resolved)),
   );
 
-const readPushEnv = Effect.gen(function* () {
-  const entries: Record<string, string | undefined> = {};
-  for (const key of PUSH_ENV_VARS) {
-    const value = yield* Config.option(Config.String(key));
-    entries[key] = Option.getOrUndefined(value);
-  }
-  return pushConfigFromEnv(entries);
-});
-
-/** Live push ports configured from `KVITBIT_ENV` and the `KVITBIT_PUSH_*` variables. */
-export const PushPortsLive: Layer.Layer<PushSender | PushTokenCipher, Config.ConfigError> =
-  Layer.unwrap(
-    Effect.gen(function* () {
-      const env = yield* loadKvitbitEnv;
-      const raw = yield* readPushEnv;
-      const resolved = yield* liftValidation(resolvePushConfig(env, raw));
-      return makePushLayers({ env, resolved });
-    }),
+/** Live push ports configured from validated `BootRuntimeConfig`. */
+export const PushPortsLive: Layer.Layer<PushSender | PushTokenCipher, never, BootRuntimeConfig> =
+  BootRuntimeConfig.pipe(
+    Effect.map((boot) => makePushLayers({ env: boot.env, resolved: boot.push })),
+    Layer.unwrap,
   );

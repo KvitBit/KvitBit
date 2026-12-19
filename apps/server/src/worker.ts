@@ -17,6 +17,7 @@ import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Str from "effect/String";
 import {
+  BootRuntimeConfig,
   loadBootRuntimeConfig,
   makeRuntimeEnvLayer,
   optionalDatabaseRoleUrl,
@@ -75,7 +76,9 @@ export const workerProgram = Effect.gen(function* () {
     pushMode: boot.push.mode,
     webhookMode: boot.webhook.mode,
   });
-  return yield* Layer.launch(WorkerLive);
+  return yield* Layer.launch(
+    WorkerLive.pipe(Layer.provide(Layer.succeed(BootRuntimeConfig, boot))),
+  );
 });
 
 // Older Node versions lack import.meta.main.

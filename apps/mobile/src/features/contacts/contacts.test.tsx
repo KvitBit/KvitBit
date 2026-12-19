@@ -1,8 +1,11 @@
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import {
   ContactId,
+  type ContactView,
   CurrencyCode,
+  DocumentId,
   ExpenseId,
+  type ExpenseView,
   IsoDate,
   type RegistryResult,
   ReportView,
@@ -26,7 +29,7 @@ import { View } from "react-native";
 import { makeApiRunner, makeSessionApiRunner } from "../../runtime/api-client-runtime";
 import { ApiProvider } from "../../runtime/api-provider-view";
 import { SessionProvider } from "../../session/session-provider";
-import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
+import { installExpoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { TestWindowDimensions } from "../../testing/window-dimensions";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
 import { decodeExpenseDetail } from "../expenses/model";
@@ -51,7 +54,7 @@ import {
   validateContactForm,
 } from "./model";
 
-mock.module("expo-router", () => expoRouterStandIn());
+installExpoRouterStandIn();
 
 const { allText, findAll, hostTree } = await import("../../testing/element-tree");
 const { TestProviders } = await import("../../testing/providers");
@@ -116,15 +119,33 @@ const within = (node: ReactElement) => <TestProviders>{node}</TestProviders>;
 
 const expenseId = (n: number) =>
   ExpenseId.make(`01937c7a-0000-7000-8000-${Str.padStart(12, "0")(String(n))}`);
-const linkedExpense = (id: ExpenseId, supplierDocumentNumber: string) => ({
+const linkedExpense = (id: ExpenseId, supplierDocumentNumber: string): ExpenseView => ({
   id,
   revision: 1,
-  status: "complete" as const,
-  supplier: { contactId: sampleContact.id, name: "Old supplier name" },
+  status: "complete",
+  supplier: { contactId: sampleContact.id, name: "Old supplier name", ico: null, dic: null },
   supplierDocumentNumber,
-  issuedOn: "2026-11-26",
-  total: "200",
-  currency: "CZK",
+  variableSymbol: null,
+  issuedOn: IsoDate.make("2026-11-26"),
+  taxableSupplyOn: IsoDate.make("2026-11-26"),
+  dueOn: IsoDate.make("2026-12-10"),
+  currency: CurrencyCode.make("CZK"),
+  total: BigDecimal.fromStringUnsafe("200"),
+  vat: [],
+  totals: null,
+  selfAssessed: [],
+  fx: null,
+  totalCzk: BigDecimal.fromStringUnsafe("200"),
+  deductibility: "full",
+  deductibleVat: null,
+  deductibleVatCzk: null,
+  category: null,
+  tags: [],
+  note: null,
+  attachments: [],
+  payment: { settlement: "unpaid", paid: null, payments: 0 },
+  createdAt: "2026-11-26T00:00:00Z",
+  updatedAt: "2026-11-26T00:00:00Z",
 });
 
 describe("supplier expense history", () => {
@@ -151,9 +172,14 @@ describe("supplier expense history", () => {
             supplierContactId: sampleContact.id,
             supplierName: sampleContact.name,
             supplierDocumentNumber,
+            variableSymbol: null,
             issuedOn: "2026-11-26",
             total: "200",
             currency: "CZK",
+            settlement: "unpaid",
+            category: null,
+            tags: [],
+            attachments: 0,
           });
           return Response.json({
             items: second
@@ -350,22 +376,37 @@ describe("contacts model", () => {
   });
 
   test("duplicate resolution checks the exact active IČO past partial matches and the edited row", async () => {
-    const match = { ...sampleContact, id: ContactId.make("01937c7a-0000-7000-8000-0717103dff71") };
+    const baseView: ContactView = {
+      id: sampleContact.id,
+      roles: sampleContact.roles,
+      name: sampleContact.name,
+      ico: sampleContact.ico,
+      dic: sampleContact.dic,
+      legalForm: sampleContact.legalForm,
+      address: sampleContact.address,
+      billingEmails: sampleContact.billingEmails,
+      phone: sampleContact.phone,
+      note: sampleContact.note,
+      defaults: sampleContact.defaults,
+      registryFetchedAt: sampleContact.registryFetchedAt,
+      archived: sampleContact.archived,
+      revision: sampleContact.revision,
+    };
+    const match: ContactView = {
+      ...baseView,
+      id: ContactId.make("01937c7a-0000-7000-8000-0717103dff71"),
+    };
     const cursors: Array<string | null> = [];
     const found = await Effect.runPromise(
       findActiveContactByIco({
-        ico: sampleContact.ico ?? "",
-        excludedId: sampleContact.id,
+        ico: baseView.ico ?? "",
+        excludedId: baseView.id,
         loadPage: (cursor) => {
           cursors.push(cursor);
           return Effect.succeed({
             items:
               cursor === null
-                ? [
-                    { ...sampleContact },
-                    { ...match, ico: "127074358" },
-                    { ...match, archived: true },
-                  ]
+                ? [{ ...baseView }, { ...match, ico: "127074358" }, { ...match, archived: true }]
                 : [match],
             nextCursor: cursor === null ? "another-page" : null,
           });
@@ -434,18 +475,42 @@ describe("contacts model", () => {
   });
 
   test("contact balance totals every matching receivable and counts only overdue rows", () => {
-    const row = (id: string, amount: string, daysOverdue: number) => ({
-      id: "01937c7a-0000-7000-8000-000000000092",
+    const czk = CurrencyCode.make("CZK");
+    const row = (id: ContactId, amount: string, daysOverdue: number) => ({
+      id: DocumentId.make("01937c7a-0000-7000-8000-000000000092"),
+      kind: "invoice" as const,
+      number: "2026-0001",
       contact: { id, name: sampleContact.name },
-      outstandingCzk: { amount, currency: "CZK" },
+      currency: czk,
+      dueOn: IsoDate.make("2026-10-01"),
+      outstanding: { amount: BigDecimal.fromStringUnsafe(amount), currency: czk },
+      outstandingCzk: { amount: BigDecimal.fromStringUnsafe(amount), currency: czk },
       daysOverdue,
     });
+    const otherContactId = ContactId.make("01937c7a-0000-7000-8000-000000000093");
     const report = decodeReportView(
       ReportView.make({
         report: "receivables",
+        period: { from: IsoDate.make("2026-11-01"), to: IsoDate.make("2026-11-26") },
+        asOf: IsoDate.make("2026-11-26"),
+        total: { amount: BigDecimal.fromStringUnsafe("100104.55"), currency: czk },
+        overdue: {
+          total: { amount: BigDecimal.fromStringUnsafe("100004.45"), currency: czk },
+          count: 2,
+        },
         buckets: [
-          { documents: [row(sampleContact.id, "100.1", 0)] },
-          { documents: [row(sampleContact.id, "5.45", 92), row("cnt_other", "99999", 50)] },
+          {
+            bucket: "not_due",
+            count: 1,
+            total: { amount: BigDecimal.fromStringUnsafe("100.1"), currency: czk },
+            documents: [row(sampleContact.id, "100.1", 0)],
+          },
+          {
+            bucket: "over_90",
+            count: 2,
+            total: { amount: BigDecimal.fromStringUnsafe("100004.45"), currency: czk },
+            documents: [row(sampleContact.id, "5.45", 92), row(otherContactId, "99999", 50)],
+          },
         ],
       }),
       "receivables",

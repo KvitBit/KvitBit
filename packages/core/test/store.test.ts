@@ -776,7 +776,7 @@ describe("in-memory CoreStore: council regressions", () => {
         const before = { a: 1 };
         const changes = [
           { path: "note", before, after: null },
-          { path: "newField", before: undefined, after: "set" },
+          { path: "newField", before: null, after: "set" },
         ];
         const entry = {
           id: AuditEntryId.make("01900000-0000-7000-8000-000000000001"),
@@ -816,7 +816,7 @@ describe("in-memory CoreStore: council regressions", () => {
       Exit.succeed([
         [
           { path: "note", before: { a: 1 }, after: null },
-          { path: "newField", before: undefined, after: "set" },
+          { path: "newField", before: null, after: "set" },
         ],
       ]),
     );

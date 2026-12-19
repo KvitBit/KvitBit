@@ -13,7 +13,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
-import { isPublicAddress } from "./address";
+import { isPublicAddress } from "../egress/address";
 import { CarddavRefused, CarddavUnavailable } from "./types";
 
 export interface EgressPolicy {
@@ -42,14 +42,14 @@ export interface EgressResponse {
   readonly url: string;
 }
 
-export interface PinnedTarget {
+interface PinnedTarget {
   readonly url: URL;
   readonly host: string;
   readonly ip: string;
 }
 
-export const MAX_REDIRECTS = 3;
-export const MAX_BODY_BYTES = 20 * 1024 * 1024;
+const MAX_REDIRECTS = 3;
+const MAX_BODY_BYTES = 20 * 1024 * 1024;
 const BRACKETS = /^\[|\]$/g;
 const TRAILING_DOT = /\.$/;
 const TLS_FAILURE = /CERT|TLS|SSL|SELF_SIGNED|UNABLE_TO_VERIFY|ALTNAME/i;

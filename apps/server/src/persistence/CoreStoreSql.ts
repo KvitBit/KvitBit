@@ -12,9 +12,10 @@ import {
   lookupRequest,
   peekCounter,
   setCounter,
+  transactionWithRetry,
   tryReserveNumber,
 } from "@kvitbit/adapters/sql";
-import { DocumentsModule } from "@kvitbit/core";
+import { DocumentRecord } from "@kvitbit/core";
 import type { CoreStoreService, RequestLogEntry, RequestScope } from "@kvitbit/core/ports";
 import { CoreStore, type StoreUnavailable } from "@kvitbit/core/ports";
 import {
@@ -72,8 +73,8 @@ const actorColumns = (actor: AuditEntry["actor"]) =>
         actor_job: encodeJson(actor.job),
       };
 
-// Preserve legacy JSON rows that omitted undefined change values alongside discriminated RedactedChange.
-const AuditChangeValue = Schema.Unknown.pipe(Schema.withDecodingDefaultKey(Effect.undefined));
+// Legacy JSON rows could omit undefined change values; decode missing keys as null.
+const AuditChangeValue = Schema.Json.pipe(Schema.withDecodingDefaultKey(Effect.succeed(null)));
 const StoredAudit = Schema.Struct({
   ...AuditEntry.fields,
   id: StoredUuid,
@@ -129,7 +130,7 @@ const EncodedView = Schema.Struct({
   kind: DocumentKind,
   status: Schema.Literals(["issued", "draft"]),
   paymentQr: Schema.Null,
-  issuer: DocumentsModule.DocumentRecord.fields.issuer,
+  issuer: DocumentRecord.fields.issuer,
   totals: Schema.Struct({ gross: Schema.Struct({ currency: CurrencyCode }) }),
   dates: Schema.Struct({ dueOn: Schema.optional(Schema.Unknown) }),
   number: Schema.optional(Schema.Unknown),
@@ -164,14 +165,9 @@ const transactionOperations = (sql: SqlClient.SqlClient) => {
         nested
           ? unavailable(sql.withTransaction(effect))
           : unavailable(
-              sql
-                .withTransaction(effect)
-                .pipe(
-                  Effect.provideService(
-                    SqlClient.BeginTransaction,
-                    "BEGIN ISOLATION LEVEL READ COMMITTED",
-                  ),
-                ),
+              transactionWithRetry(effect, { retries: 0 }).pipe(
+                Effect.provideService(SqlClient.SqlClient, sql),
+              ),
             ).pipe(Effect.retry({ while: isLockConflict, times: LOCK_RETRIES })),
     );
 

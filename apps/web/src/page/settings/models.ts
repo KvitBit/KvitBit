@@ -9,7 +9,6 @@ import {
   EmailTexts,
   Hex,
   ImageRef,
-  ISO_CURRENCY_CODES,
   IsoDate,
   Locale,
   PaymentMethod,
@@ -126,7 +125,6 @@ export const SessionItem = Schema.Struct({
 });
 export type SessionItem = typeof SessionItem.Type;
 
-export const CURRENCY_OPTIONS: ReadonlyArray<CurrencyCode> = ISO_CURRENCY_CODES;
 export const DOCUMENT_KINDS: ReadonlyArray<DocumentKind> = [
   "invoice",
   "proforma",

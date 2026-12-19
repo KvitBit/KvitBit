@@ -18,8 +18,8 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { DEFAULT_PREFERENCE, type ThemePreference } from "../theme/theme-state";
 
-export const PREFS_STORAGE_KEY = "kvitbit.prefs";
-export const LAST_WORKSPACE_STORAGE_KEY = "kvitbit.last-workspace";
+const PREFS_STORAGE_KEY = "kvitbit.prefs";
+const LAST_WORKSPACE_STORAGE_KEY = "kvitbit.last-workspace";
 
 export const ViewerPrefs = Schema.Struct({
   locale: Locale,

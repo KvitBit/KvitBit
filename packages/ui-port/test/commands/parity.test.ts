@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { Api } from "@kvitbit/api-contract";
-import { userOperationPort } from "@kvitbit/core";
+import { userOperationPort } from "@kvitbit/core/contract";
 import * as Arr from "effect/Array";
 import * as HttpApi from "effect/http-api/HttpApi";
 import * as Option from "effect/Option";

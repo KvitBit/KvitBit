@@ -21,7 +21,6 @@ import {
   Expenses,
   Forbidden,
   Payments,
-  Unavailable,
 } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -77,10 +76,7 @@ export const runImportInspect = Effect.fn("imports.runInspect")(function* (
   const preview = yield* previewImportBundle({
     caller: member,
     bundle: inspected.bundle,
-  }).pipe(
-    Effect.provideService(Contacts, contacts),
-    Effect.catchTag("SchemaError", () => Unavailable.make({ dependency: "database" })),
-  );
+  }).pipe(Effect.provideService(Contacts, contacts));
   return {
     detectedFiles: inspected.detectedFiles,
     lossyWarnings: inspected.lossyWarnings,
@@ -117,7 +113,6 @@ export const runImportExecute = Effect.fn("imports.runExecute")(function* (
     Effect.provideService(Documents, services.documents),
     Effect.provideService(Payments, services.payments),
     Effect.provideService(Expenses, services.expenses),
-    Effect.catchTag("SchemaError", () => Unavailable.make({ dependency: "database" })),
   );
   return {
     provider: result.provider,

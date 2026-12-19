@@ -1,15 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import * as Arr from "effect/Array";
 import {
   cam16FromRgb,
-  contrastRatio,
   Hct,
   harmonize,
   hexFromRgb,
   lstarFromRgb,
-  rgbFromHex,
   TonalPalette,
-} from "../../src/theme";
+} from "@kvitbit/theme";
+import * as Arr from "effect/Array";
+import { contrastRatio, rgbFromHex } from "../../src/theme";
 
 const channels = (hex: string) => {
   const n = rgbFromHex(hex);

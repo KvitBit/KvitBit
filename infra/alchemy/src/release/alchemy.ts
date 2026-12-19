@@ -7,7 +7,7 @@ import * as Record from "effect/Record";
 import * as Str from "effect/String";
 import type { ReleaseError, ReleaseManifest } from "./ledger";
 import type { AlchemyPort } from "./orchestrator";
-import { command, config, failure } from "./support";
+import { type CommandRunner, config, failure, makeCommand } from "./support";
 
 const RELEASE_INPUT_KEYS: ReadonlyArray<string> = [
   "CLOUDFLARE_ACCOUNT_ID",
@@ -112,11 +112,8 @@ export const releaseReplayConfig = Effect.fn(function* (release: ReleaseManifest
   });
 });
 
-export function makeAlchemyRelease(stage: string): AlchemyPort & {
-  readonly preflight: AlchemyPort["stage"];
-  readonly seal: (release: ReleaseManifest) => Effect.Effect<ReleaseManifest, ReleaseError>;
-  readonly verify: (release: ReleaseManifest) => Effect.Effect<void, ReleaseError>;
-} {
+export const makeAlchemyRelease = Effect.fn(function* (stage: string) {
+  const shell = yield* makeCommand();
   const seal = Effect.fn(function* (release: ReleaseManifest) {
     yield* validateManifest(release);
     if (release.inputs[sealKey] !== undefined) {
@@ -131,7 +128,7 @@ export function makeAlchemyRelease(stage: string): AlchemyPort & {
       ...release,
       inputs: { ...Record.getSomes(ambient), ...release.inputs },
     };
-    const fingerprint = yield* runRelease(stage, "seal", recorded, recorded, false);
+    const fingerprint = yield* runRelease(shell, stage, "seal", recorded, recorded, false);
     if (!digestPattern.test(fingerprint)) {
       return yield* failure("Alchemy returned an invalid release configuration fingerprint");
     }
@@ -139,9 +136,13 @@ export function makeAlchemyRelease(stage: string): AlchemyPort & {
   });
 
   const verify = (release: ReleaseManifest) =>
-    runRelease(stage, "verify", release, release, false).pipe(Effect.asVoid);
+    runRelease(shell, stage, "verify", release, release, false).pipe(Effect.asVoid);
 
-  return {
+  const port: AlchemyPort & {
+    readonly preflight: AlchemyPort["stage"];
+    readonly seal: (release: ReleaseManifest) => Effect.Effect<ReleaseManifest, ReleaseError>;
+    readonly verify: (release: ReleaseManifest) => Effect.Effect<void, ReleaseError>;
+  } = {
     seal,
     verify,
     preflight: Effect.fn(function* (candidate, active) {
@@ -157,20 +158,24 @@ export function makeAlchemyRelease(stage: string): AlchemyPort & {
         return yield* failure("Keep the serving Cloudflare account configured through cutback");
       }
       yield* verify(active);
-      yield* runRelease(stage, "plan", candidate, active, true);
+      yield* runRelease(shell, stage, "plan", candidate, active, true);
     }),
     stage: (candidate, active) =>
-      runRelease(stage, "apply", candidate, active, true).pipe(Effect.asVoid),
-    adopt: (release) => runRelease(stage, "adopt", release, release, false).pipe(Effect.asVoid),
-    activate: (release) => runRelease(stage, "apply", release, release, false).pipe(Effect.asVoid),
+      runRelease(shell, stage, "apply", candidate, active, true).pipe(Effect.asVoid),
+    adopt: (release) =>
+      runRelease(shell, stage, "adopt", release, release, false).pipe(Effect.asVoid),
+    activate: (release) =>
+      runRelease(shell, stage, "apply", release, release, false).pipe(Effect.asVoid),
   };
-}
+  return port;
+});
 
 const edgeCutoverEnabled = config(
   Config.Boolean("KVITBIT_EDGE_CUTOVER").pipe(Config.withDefault(false)),
 );
 
 const runRelease = Effect.fn(function* (
+  shell: CommandRunner,
   stage: string,
   action: "seal" | "verify" | "plan" | "apply" | "adopt",
   release: ReleaseManifest,
@@ -190,7 +195,7 @@ const runRelease = Effect.fn(function* (
   const edgeActivation = cutover && !staged && action === "apply";
   const refreshedToken = cutover
     ? {
-        GOOGLE_ACCESS_TOKEN: yield* command(["gcloud", "auth", "print-access-token"], {
+        GOOGLE_ACCESS_TOKEN: yield* shell(["gcloud", "auth", "print-access-token"], {
           cwd: new URL("../../", import.meta.url).pathname,
           label: "Refresh GCP access token",
         }),
@@ -215,7 +220,7 @@ const runRelease = Effect.fn(function* (
         )
       : "",
   } satisfies Record<string, string>;
-  return yield* command(
+  return yield* shell(
     [
       "bun",
       "--no-env-file",

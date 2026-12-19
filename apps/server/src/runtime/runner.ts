@@ -88,7 +88,7 @@ const LOW_IDLE_WAKE_OVERRIDES: ShardingOverrides = {
  * Single-worker poll interval. Sharding also uses it as a retry spacing, so it must stay finite.
  * Due `deliver_at` rows are read at their time by the worker's storage wakeup instead.
  */
-export const SINGLE_RUNNER_POLL_INTERVAL: Duration.Duration = Duration.hours(24);
+const SINGLE_RUNNER_POLL_INTERVAL: Duration.Duration = Duration.hours(24);
 
 /** Production/staging sharding overrides; other environments keep Effect's defaults. */
 export const clusterShardingOverridesForEnv = ({
@@ -135,7 +135,7 @@ export const makeSendCounter = Effect.map(
 );
 
 /** `SqlMessageStorage` (DML only) that bumps `sends` after every persisted send. */
-export const countingSqlMessageStorageLayer = (
+const countingSqlMessageStorageLayer = (
   sends: SendCounter,
 ): Layer.Layer<
   MessageStorage.MessageStorage,
@@ -244,7 +244,7 @@ const missingMachineId = () =>
  * `register` (prune every other `cluster_runners` row, upsert self, take its `machine_id` for
  * Snowflake ids) and `unregister`. No heartbeats or lock queries, so an idle worker issues no SQL.
  */
-export const singleRunnerStorageLayer: Layer.Layer<
+const singleRunnerStorageLayer: Layer.Layer<
   RunnerStorage.RunnerStorage,
   never,
   SqlClient.SqlClient

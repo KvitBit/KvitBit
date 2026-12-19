@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
+  ContactId,
   ContactSnapshot,
   CurrencyCode,
   DocumentId,
@@ -42,8 +43,28 @@ const sampleDoc = (revision: number): DocumentView => ({
   overdue: false,
   revision,
   taxDocument: false,
-  contact: ContactSnapshot.make({}),
-  issuer: IssuerSnapshot.make({}),
+  contact: ContactSnapshot.make({
+    contactId: ContactId.make("01937c7a-0000-7000-8000-000000000020"),
+    name: "Klient s.r.o.",
+    ico: null,
+    dic: null,
+    legalForm: null,
+    address: { street: null, city: "Praha", postalCode: null, country: "CZ" },
+    billingEmails: [],
+  }),
+  issuer: IssuerSnapshot.make({
+    workspaceId,
+    name: "Kvitbit s.r.o.",
+    ico: null,
+    dic: null,
+    address: { street: null, city: "Praha", postalCode: null, country: "CZ" },
+    registerEntry: null,
+    email: null,
+    phone: null,
+    web: null,
+    regime: "vat_payer",
+    bankAccount: null,
+  }),
   dates: {
     issuedOn: IsoDate.make("2026-11-24"),
     taxableSupplyOn: null,

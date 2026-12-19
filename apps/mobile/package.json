@@ -5,6 +5,7 @@
   "type": "module",
   "main": "./index.ts",
   "exports": {
+    "./capabilities": "./capabilities.ts",
     "./release/*": "./release/*.ts"
   },
   "scripts": {
@@ -18,7 +19,7 @@
     "test:suite": ":",
     "test:release": "bun test release",
     "test:pwa": "bun test scripts",
-    "test:core": "bun test src/config src/i18n src/local src/navigation src/platform src/preferences src/runtime src/session src/theme src/ui src/updates",
+    "test:core": "bun test src/config src/i18n src/local src/navigation src/platform src/preferences src/runtime src/session src/shell src/theme src/ui src/updates",
     "test:features": "bun test src/features",
     "release:apk": "bun ../../scripts/release/mobile-release.ts build",
     "coverage": "bun ../../scripts/coverage.ts --workspace apps/mobile"
@@ -29,6 +30,7 @@
     "@kvitbit/api-contract": "workspace:*",
     "@kvitbit/brand": "workspace:*",
     "@kvitbit/domain": "workspace:*",
+    "@kvitbit/local-adapters": "workspace:*",
     "@kvitbit/ui-port": "workspace:*",
     "@op-engineering/op-sqlite": "19.0.7",
     "@react-native-async-storage/async-storage": "3.1.1",
@@ -42,7 +44,6 @@
     "expo-crypto": "~58.0.8",
     "expo-document-picker": "~58.0.5",
     "expo-file-system": "~58.0.17",
-    "expo-font": "~58.0.12",
     "expo-image-picker": "~58.0.10",
     "expo-linking": "~58.0.17",
     "expo-localization": "~58.0.5",

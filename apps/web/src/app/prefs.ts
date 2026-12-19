@@ -72,11 +72,7 @@ export const readCookie: {
 } = Fn.dual(2, readCookieImpl);
 
 /** Browser-only: writes a lax 1-year cookie visible to SSR requests. */
-export const writeCookie = (input: { readonly name: string; readonly value: string }): void => {
-  if (globalThis.document !== undefined) {
-    document.cookie = `${input.name}=${encodeURIComponent(input.value)}; path=/; max-age=31536000; samesite=lax`;
-  }
-};
+export { writeDocumentCookie as writeCookie } from "./browser";
 
 /** Stored prefs, else the cookie's, else defaults in the first supported browser language. */
 export const prefsFrom = (input: {

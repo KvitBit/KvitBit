@@ -5,6 +5,13 @@
 
 import { describe, expect, test } from "bun:test";
 import { WorkspaceId } from "@kvitbit/domain/contract";
+import {
+  type CoordinationEnvironment,
+  coordinationLayer,
+  persistenceLayer,
+  WEB_NAMESPACE,
+} from "@kvitbit/local-adapters/browser";
+import { SiteOrigin } from "@kvitbit/local-adapters/remote";
 import { layer as apiLayer, sessionCookie } from "@kvitbit/ui-port/api/transport";
 import {
   LocalCoordination,
@@ -15,14 +22,7 @@ import {
 import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
-
-import {
-  type CoordinationEnvironment,
-  layer as coordinationLayer,
-} from "../../src/local/coordination";
-import * as Persistence from "../../src/local/idb/persistence";
 import { LocalLayers } from "../../src/local/layers";
-import { SiteOrigin } from "../../src/local/remote";
 import { BASE, CONTACT, contactJson, json, mockFetch, USER, WS } from "./remote/harness";
 
 const workspaceId = WorkspaceId.make(WS);
@@ -59,7 +59,11 @@ describe("a throwing browser accessor degrades the adapter (ADR-0014)", () => {
       Effect.gen(function* () {
         const persistence = yield* LocalPersistence;
         return yield* Effect.flip(persistence.open(scope));
-      }).pipe(Effect.provide(Persistence.layer(throwingIndexedDb))),
+      }).pipe(
+        Effect.provide(
+          persistenceLayer({ namespace: WEB_NAMESPACE, environment: throwingIndexedDb }),
+        ),
+      ),
     );
     expect(error._tag).toBe("StorageUnavailable");
   });
@@ -79,7 +83,11 @@ describe("a throwing browser accessor degrades the adapter (ADR-0014)", () => {
           generation: 1,
         });
         return { available: coordination.locksAvailable, outcome };
-      }).pipe(Effect.provide(coordinationLayer(throwingBrowser))),
+      }).pipe(
+        Effect.provide(
+          coordinationLayer({ namespace: WEB_NAMESPACE, environment: throwingBrowser }),
+        ),
+      ),
     );
     expect(result).toEqual({ available: false, outcome: { _tag: "Unsupported" } });
   });
@@ -100,7 +108,7 @@ describe("a throwing browser accessor degrades the adapter (ADR-0014)", () => {
           generation: 1,
         });
         return coordination.locksAvailable;
-      }).pipe(Effect.provide(coordinationLayer(env))),
+      }).pipe(Effect.provide(coordinationLayer({ namespace: WEB_NAMESPACE, environment: env }))),
     );
     expect(seen).toBe(false);
   });

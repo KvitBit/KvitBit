@@ -30,13 +30,13 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { DocumentSender } from "../../../src/modules/documents";
 import {
-  PaymentFixtures,
   PaymentsLive,
   PaymentsRepo,
   PaymentViewData,
   reportPayment,
 } from "../../../src/modules/payments";
 import { CoreStore, StoreUnavailable } from "../../../src/store/CoreStore";
+import { PaymentFixtures } from "../../../src/testing";
 import { account, member, WORKSPACE_B, WORKSPACE_A as WS } from "../../helpers";
 import { as, CZK, dec, EUR, fixing, invoiceInput, str } from "../documents/fixtures";
 import { run } from "./fixtures";
@@ -65,7 +65,7 @@ const hasTaxDocument = Conflict.make({
 
 const czk = (amount: string) => MoneyMath.make(dec(amount), CZK);
 const view = (value: PaymentView) =>
-  Schema.decodeUnknownOption(PaymentViewData)(value).pipe(Option.getOrThrow);
+  Schema.decodeOption(PaymentViewData)(value).pipe(Option.getOrThrow);
 const docId = (d: DocumentView) => DocumentId.make(d.id);
 
 /** 2 x 1000 standard + 500 reduced: gross 2980 CZK. */

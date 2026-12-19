@@ -53,7 +53,7 @@ export type SessionState =
 export const sessionUser = (state: SessionState): Option.Option<string> =>
   state._tag === "Active" ? Option.some(state.userId) : Option.none();
 
-export const sessionStoredUser = (state: SessionState): Option.Option<string> =>
+const sessionStoredUser = (state: SessionState): Option.Option<string> =>
   state._tag === "Active" && state.mode === "stored" ? Option.some(state.userId) : Option.none();
 
 export const isEphemeralSession = (state: SessionState): boolean =>

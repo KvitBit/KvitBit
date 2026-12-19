@@ -13,10 +13,8 @@ import { formatRegisterEntry, parseRegisterEntry, type RegisterEntry } from "../
 import { StatutoryCode, type StatutoryNote } from "../shared";
 import type { DocumentKind, Locale, TaxRegime, VatTreatment } from "../vocabulary";
 
-export type { StatutoryNote } from "../shared";
-
 /** Note codes (the domain's `StatutoryCode` is an opaque placeholder; these are its values). */
-export const STATUTORY_CODES = [
+const STATUTORY_CODES = [
   "proforma_not_tax_document",
   "not_vat_payer",
   "identified_person",
@@ -24,7 +22,7 @@ export const STATUTORY_CODES = [
   "exempt_intra_eu_goods",
   "commercial_register",
 ] as const;
-export type StatutoryCodeValue = (typeof STATUTORY_CODES)[number];
+type StatutoryCodeValue = (typeof STATUTORY_CODES)[number];
 
 const PROFORMA_TITLE: Localized<string> = {
   cs: "Zálohová faktura",

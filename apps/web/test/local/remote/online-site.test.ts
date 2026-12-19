@@ -8,7 +8,6 @@ import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
-
 import { ShellTransportLive } from "../../../src/local/transport";
 import {
   BASE,

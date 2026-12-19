@@ -5,6 +5,12 @@
 
 import { describe, expect, test } from "bun:test";
 import { WorkspaceId } from "@kvitbit/domain/contract";
+import {
+  type CoordinationEnvironment,
+  persistenceLayer,
+  WEB_NAMESPACE,
+} from "@kvitbit/local-adapters/browser";
+import { SiteOrigin } from "@kvitbit/local-adapters/remote";
 import { layer as apiLayer, sessionCookie } from "@kvitbit/ui-port/api/transport";
 import { LocalPersistence, LocalSession, LocalStore, snapshotTime } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
@@ -13,11 +19,7 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
-
-import type { CoordinationEnvironment } from "../../src/local/coordination";
-import * as Persistence from "../../src/local/idb/persistence";
 import { LocalLayers } from "../../src/local/layers";
-import { SiteOrigin } from "../../src/local/remote";
 import { FakeBrowser, fakeIndexedDb, MemoryStorage } from "./fixtures";
 import {
   BASE,
@@ -211,7 +213,11 @@ describe("LocalLive over IndexedDB, Web Locks and the typed client", () => {
           other: yield* storage.readRecord("contacts", OTHER),
           checkpoint: yield* storage.readCheckpoint,
         };
-      }).pipe(Effect.provide(Persistence.layer(idb.environment))),
+      }).pipe(
+        Effect.provide(
+          persistenceLayer({ namespace: WEB_NAMESPACE, environment: idb.environment }),
+        ),
+      ),
     );
     expect(stored.other).toEqual(Option.none());
     expect(Option.map(stored.checkpoint, (checkpoint) => checkpoint.cursor)).toEqual(
@@ -279,7 +285,9 @@ test("IndexedDB restart isolates a switched account and shared-device sessions",
       const persistence = yield* LocalPersistence;
       const storage = yield* persistence.open(scope);
       return yield* storage.readOutbox;
-    }).pipe(Effect.provide(Persistence.layer(idb.environment))),
+    }).pipe(
+      Effect.provide(persistenceLayer({ namespace: WEB_NAMESPACE, environment: idb.environment })),
+    ),
   );
   expect(Arr.map(retained, (row) => row.payload)).toMatchObject([{ name: "Private" }]);
   await run(

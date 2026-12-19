@@ -49,7 +49,7 @@ export const MAX_NUMBER_LENGTH = 20;
  */
 export const MAX_COUNTER = 2_147_483_646;
 
-export type PatternError =
+type PatternError =
   | "empty"
   | "counter_missing"
   | "counter_repeated"
@@ -262,7 +262,7 @@ const checkManualNumber = (number: string): Result.Result<string, Invalid> => {
  * and renders `count` consecutive sample numbers on `issuedOn`. Fails with `Invalid` if the
  * pattern or counter is invalid, or if any rendered sample exceeds `MAX_NUMBER_LENGTH`.
  */
-export const preview: {
+const preview: {
   (
     nextCounter: number,
     issuedOn: IsoDate,

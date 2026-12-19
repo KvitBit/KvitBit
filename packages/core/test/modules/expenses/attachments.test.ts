@@ -24,12 +24,10 @@ import {
   ExpensePayablesLive,
   ExpenseRecords,
   ExpenseRecordsLive,
-  ExpensesRepoMemory,
-  FakeExpenseSuppliers,
   makeExpensesLive,
 } from "../../../src/modules/expenses";
-import { AlertsTestLayer } from "../../../src/modules/notifications";
 import { CoreStore } from "../../../src/store/CoreStore";
+import { AlertsTestLayer, ExpensesRepoMemory, FakeExpenseSuppliers } from "../../../src/testing";
 import { MemoryBlobStorage, WORKSPACE_A, WORKSPACE_B } from "../../helpers";
 import { TestCaller } from "../../helpers/callerContext";
 import { withoutStackTrace } from "../../helpers/run";
@@ -433,7 +431,12 @@ describe("ExpensePayables (Payments seam)", () => {
         const s = yield* Expenses;
         const remove = yield* Effect.exit(s.remove(testCaller, id, 2));
         const currency = yield* Effect.exit(
-          s.edit(testCaller, id, { currency: "EUR", taxableSupplyOn: "2026-11-22" }, 2),
+          s.edit(
+            testCaller,
+            id,
+            { currency: CurrencyCode.make("EUR"), taxableSupplyOn: IsoDate.make("2026-11-22") },
+            2,
+          ),
         );
         const incomplete = yield* Effect.exit(s.edit(testCaller, id, { status: "incomplete" }, 2));
         // Removing the last Payment unblocks removal.
@@ -502,14 +505,14 @@ describe("ExpenseRecords (Reports seam)", () => {
         const nov = expenseId(result); // issued 11-20, tax point 11-19
         const result2 = yield* record({
           ...czkInput,
-          issuedOn: "2026-12-01",
+          issuedOn: IsoDate.make("2026-12-01"),
           taxableSupplyOn: null,
         });
         const dec = expenseId(result2);
         const result3 = yield* record(czkInput);
         const gone = expenseId(result3);
         yield* s.remove(testCaller, gone, 1);
-        yield* record({ status: "incomplete", issuedOn: "2026-11-20" });
+        yield* record({ status: "incomplete", issuedOn: IsoDate.make("2026-11-20") });
         yield* record({ ...czkInput, supplier: { manual: { name: "B supplier" } } }).pipe(
           asCaller(ownerB),
         );

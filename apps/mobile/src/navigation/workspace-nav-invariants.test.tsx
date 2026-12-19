@@ -1,4 +1,4 @@
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { WorkspaceId, WorkspaceSlug, type WorkspaceSummary } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Predicate from "effect/Predicate";
@@ -6,12 +6,12 @@ import type { ReactElement } from "react";
 import { SessionProvider } from "../session/session-provider";
 import { backButtonsAt } from "../testing/back-buttons";
 import { allText, hostTree } from "../testing/element-tree";
-import { expoRouterStandIn } from "../testing/expo-router-stand-in";
+import { installExpoRouterStandIn } from "../testing/expo-router-stand-in";
 import { TestProviders } from "../testing/providers";
 import { Screen, Text } from "../ui";
 import { WorkspaceProvider } from "../workspace/workspace-provider";
 
-mock.module("expo-router", () => expoRouterStandIn());
+installExpoRouterStandIn();
 
 const baseWorkspace: WorkspaceSummary = {
   id: WorkspaceId.make("01937c7a-0000-7000-8000-769446044ae9"),

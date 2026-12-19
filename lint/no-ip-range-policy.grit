@@ -1,0 +1,26 @@
+engine biome(1.0)
+language js(typescript, jsx)
+
+// Keep IP range and address-family policy in packages/adapters/src/egress/address.ts (`isIP` stays allowed).
+file($name, $body) where {
+  $body <: r"(?s).*(?:BlockList|isIPv4|isIPv6).*",
+  $body <: contains bubble {
+    or {
+      JsComputedMemberExpression(member=$key) as $use where {
+        $key <: r"^[\x22'\x60](?:BlockList|isIPv4|isIPv6)[\x22'\x60]$"
+      },
+      JsComputedMemberName(expression=$key) as $use where {
+        $key <: r"^[\x22'\x60](?:BlockList|isIPv4|isIPv6)[\x22'\x60]$"
+      },
+      or {
+        JsName() as $use,
+        JsReferenceIdentifier() as $use,
+        JsIdentifierBinding() as $use,
+        JsLiteralMemberName() as $use,
+        JsLiteralExportName() as $use
+      } where { $use <: r"^(?:BlockList|isIPv4|isIPv6)$" }
+    } as $match where {
+      register_diagnostic(span=$match, message="[no-ip-range-policy] Route egress IP checks through packages/adapters/src/egress/address.ts.", severity="error")
+    }
+  }
+}

@@ -6,7 +6,7 @@ import { CryptoDigestAlgorithm, digest } from "expo-crypto";
 import { readReceiptBytes } from "../../platform/capture/receipt-files";
 import type { LocalFile, SavedFile, SavedFileRef } from "../../platform/transfer";
 import { fromMobilePromise } from "../../runtime/request-intent";
-import { runFeatureEffect } from "../ui-effect";
+import { runFeatureEffect } from "../shared/ui-effect";
 import { ATTACHMENT_MAX_BYTES, validateAttachmentFile } from "./model";
 
 export class InvalidReceipt extends Schema.TaggedError<

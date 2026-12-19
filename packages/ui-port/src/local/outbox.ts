@@ -24,16 +24,16 @@ import { aggregateKey, INTENT_SPECS, serverAggregate } from "./specs";
 
 /** The server keeps a request key 24 hours (rule C3); the drainer stops replaying at 22. */
 export const REPLAY_WINDOW_MS = 22 * 60 * 60 * 1000;
-export const BACKOFF_BASE_MS = 1000;
+const BACKOFF_BASE_MS = 1000;
 /**
  * After a lost session an outbox lives until a week past its newest intent or 72 h past the
  * loss, whichever ends later (ADR-0014 "Retention").
  */
 export const RETAIN_AFTER_NEWEST_MS = 168 * 60 * 60 * 1000;
 export const RETAIN_AFTER_LOSS_MS = 72 * 60 * 60 * 1000;
-export const BACKOFF_MAX_MS = 5 * 60 * 1000;
+const BACKOFF_MAX_MS = 5 * 60 * 1000;
 
-export type Outbox = ReadonlyArray<Intent>;
+type Outbox = ReadonlyArray<Intent>;
 
 /** A new intent as the store builds it from a `WriteRequest`; ids and keys are minted outside. */
 export interface NewIntent {
@@ -72,7 +72,7 @@ export type IntentOutcome =
   | { readonly _tag: "Pending"; readonly state: IntentState }
   | { readonly _tag: "Gone" };
 
-export interface Settled {
+interface Settled {
   readonly outbox: Outbox;
   readonly effects: ReadonlyArray<SettleEffect>;
   readonly outcome: IntentOutcome;
@@ -102,7 +102,7 @@ const hasUndrained = (outbox: Outbox, aggregates: ReadonlyArray<string>): boolea
   Arr.some(outbox, (intent) => aggregates.includes(intent.aggregate));
 
 /** Whether a new intent may join the outbox (checked in the enqueue transaction). */
-export type Admission =
+type Admission =
   /** A create retried with the caller's key: the queued intent stands for it. */
   | { readonly _tag: "Duplicate"; readonly intent: Intent }
   /** The pending create it targets is no longer queued (confirmed or discarded). */
@@ -434,7 +434,7 @@ const staleFollowers = (outbox: Outbox, head: Intent): Outbox =>
       : intent;
   });
 
-export type DiscardResult =
+type DiscardResult =
   | { readonly _tag: "Discarded"; readonly outbox: Outbox }
   | { readonly _tag: "InFlight" }
   | { readonly _tag: "Missing" };
@@ -461,7 +461,7 @@ export interface ReviewedEdit {
   readonly base: Schema.Json;
 }
 
-export interface Resolution {
+interface Resolution {
   readonly edit?: ReviewedEdit | undefined;
   /** The server's current revision the user accepted (Stale), or `null` to keep the intent's. */
   readonly revision: number | null;

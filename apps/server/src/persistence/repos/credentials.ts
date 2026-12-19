@@ -7,7 +7,12 @@
  * `findConsent` and `mcp_confirmations`'s legacy FK remain satisfied, while deletes clean both
  * Kvitbit tables and legacy `auth.*` token/consent/apikey rows.
  */
-import { type CredentialsModule, CredentialsRepo } from "@kvitbit/core";
+import {
+  type CredentialAccessMode,
+  CredentialsRepo,
+  type McpWorkspaceGrantRow,
+  type WorkspaceApiKeyRow,
+} from "@kvitbit/core";
 import { StoreUnavailable } from "@kvitbit/core/ports";
 import { Scope, UserId, WorkspaceId } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
@@ -20,9 +25,7 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import * as SqlClient from "effect/sql/SqlClient";
 
-type WorkspaceApiKeyRow = CredentialsModule.WorkspaceApiKeyRow;
-type McpWorkspaceGrantRow = CredentialsModule.McpWorkspaceGrantRow;
-type AccessMode = CredentialsModule.CredentialAccessMode;
+type AccessMode = CredentialAccessMode;
 
 const isScope = Schema.is(Scope);
 

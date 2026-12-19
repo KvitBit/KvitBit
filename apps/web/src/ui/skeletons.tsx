@@ -232,7 +232,7 @@ export const SkeletonField = ({
   </div>
 );
 
-export const SkeletonTextArea = ({
+const SkeletonTextArea = ({
   labelWidth = "34%",
 }: {
   readonly labelWidth?: string | undefined;

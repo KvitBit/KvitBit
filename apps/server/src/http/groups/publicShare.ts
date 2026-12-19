@@ -9,7 +9,6 @@ import * as Option from "effect/Option";
 import * as Str from "effect/String";
 import { Analytics } from "../../runtime/analytics";
 import { compact, downloadResponse, fileDownload } from "../conventions";
-import { jsonizeSharedDocumentView } from "./documents/jsonize";
 
 type ShareDevice = "desktop" | "mobile" | "tablet" | "unknown";
 const TABLET_UA = /ipad|tablet|playbook|silk|kindle/i;
@@ -60,7 +59,7 @@ export const openPublicShare = Effect.fn("publicShare.open")(function* (input: {
   if (Option.isSome(input.analytics) && !view.viewerIsIssuer) {
     yield* input.analytics.value.capture({ event: "share_link_opened" });
   }
-  return jsonizeSharedDocumentView(view);
+  return view;
 });
 
 export const PublicShareGroupLive = HttpApiBuilder.group(

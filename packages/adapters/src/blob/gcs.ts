@@ -14,6 +14,7 @@
  */
 
 import { type BlobKey, BlobMissing, BlobStorage, BlobUnavailable } from "@kvitbit/domain/ports";
+import * as Arr from "effect/Array";
 import * as Config from "effect/Config";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -28,10 +29,22 @@ import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
-import { checkKey, consumeBounded } from "./common";
+import {
+  type BucketListOptions,
+  type BucketObjectEntry,
+  BucketObjectNotFound,
+  type BucketObjectRead,
+  type BucketObjectStat,
+  type BucketReader,
+  checkKey,
+  consumeBounded,
+  type RawObjectKey,
+  rawKeySegments,
+  rawPrefixSegments,
+} from "./common";
 import { GcsAccessToken } from "./gcs-access-token";
 
-export interface GcsBlobStorageOptions {
+interface GcsBucketReaderOptions {
   readonly bucket: string;
   /** Defaults to `https://storage.googleapis.com`; set for an emulator. */
   readonly endpoint?: string | undefined;
@@ -41,6 +54,9 @@ export interface GcsBlobStorageOptions {
   readonly retryBackoff?: Duration.Input | undefined;
   /** Deadline for response headers, per attempt, and for reading a small response body. */
   readonly timeout?: Duration.Input | undefined;
+}
+
+export interface GcsBlobStorageOptions extends GcsBucketReaderOptions {
   /** Longest wait for the next chunk of a download. Default 60 s. */
   readonly idleTimeout?: Duration.Input | undefined;
   /**
@@ -72,7 +88,7 @@ type ChunkAnswer =
   | { readonly _tag: "Persisted"; readonly bytes: number }
   | { readonly _tag: "Done" };
 
-type Operation = "put" | "get" | "delete" | "session";
+type Operation = "put" | "get" | "delete" | "session" | "list" | "stat" | "read";
 
 const makeResponses = (timeout: Duration.Input) => {
   /** Reads a small body under the deadline; "" when it cannot. */
@@ -505,8 +521,205 @@ const make = (
     });
   });
 
+const GcsListPage = Schema.Struct({
+  items: Schema.optional(
+    Schema.Struct({
+      name: Schema.String,
+      timeCreated: Schema.optional(Schema.String),
+    }).pipe(Schema.Array),
+  ),
+  nextPageToken: Schema.optional(Schema.String),
+});
+
+const GcsObjectMeta = Schema.Struct({
+  name: Schema.String,
+  size: Schema.optional(Schema.String),
+  contentType: Schema.optional(Schema.String),
+  timeCreated: Schema.optional(Schema.String),
+  updated: Schema.optional(Schema.String),
+});
+
+const parseNonNegativeInt = (raw: string | undefined): number | undefined => {
+  if (raw === undefined) return undefined;
+  const parsed = Number(raw);
+  return Number.isInteger(parsed) && parsed >= 0 ? parsed : undefined;
+};
+
+interface GcsListState {
+  readonly pageToken: string | undefined;
+  readonly seen: ReadonlySet<string>;
+}
+
+const buildListParams = (options: BucketListOptions | undefined, pageToken: string | undefined) => {
+  const params: Array<readonly [string, string]> = [
+    ["fields", "items(name,timeCreated),nextPageToken"],
+  ];
+  if (options?.prefix !== undefined && options.prefix !== "") {
+    params.push(["prefix", options.prefix]);
+  }
+  if (options?.matchGlob !== undefined && options.matchGlob !== "") {
+    params.push(["matchGlob", options.matchGlob]);
+  }
+  if (pageToken !== undefined && pageToken !== "") {
+    params.push(["pageToken", pageToken]);
+  }
+  return UrlParams.fromInput(params);
+};
+
+const readGcsListPage = Effect.fn("GcsBucketReader.listPage")(function* (
+  transport: Transport,
+  listUrl: string,
+  options: BucketListOptions | undefined,
+  state: GcsListState,
+) {
+  const request = HttpClientRequest.get(listUrl).pipe(
+    HttpClientRequest.setUrlParams(buildListParams(options, state.pageToken)),
+  );
+  const response = yield* transport.send("list", request);
+  if (response.status < 200 || response.status >= 300) {
+    return yield* transport.refused("list", response);
+  }
+  const page = yield* response.json.pipe(
+    Effect.flatMap(Schema.decodeUnknownEffect(GcsListPage)),
+    Effect.mapError((cause) => BlobUnavailable.make({ cause })),
+  );
+  const entries: ReadonlyArray<BucketObjectEntry> = Arr.map(
+    page.items ?? [],
+    ({ name, timeCreated }) => ({
+      key: name,
+      timestampMs: timeCreated === undefined ? undefined : Date.parse(timeCreated),
+    }),
+  );
+  const next = page.nextPageToken;
+  if (next === undefined || next === "") {
+    return [entries, Option.none<GcsListState>()] as const;
+  }
+  if (state.seen.has(next)) {
+    return yield* BlobUnavailable.make({ cause: "GCS list returned duplicate nextPageToken" });
+  }
+  const seen = new Set(state.seen);
+  seen.add(next);
+  return [entries, Option.some<GcsListState>({ pageToken: next, seen })] as const;
+});
+
+const listRaw = (
+  transport: Transport,
+  listUrl: string,
+  options?: BucketListOptions,
+): Stream.Stream<BucketObjectEntry, BlobUnavailable> => {
+  if (options?.prefix !== undefined && rawPrefixSegments(options.prefix) === undefined) {
+    return Stream.empty;
+  }
+  const initial: GcsListState = { pageToken: undefined, seen: new Set() };
+  return Stream.paginate(initial, (state) => readGcsListPage(transport, listUrl, options, state));
+};
+
+const statRaw = Effect.fn("GcsBucketReader.stat")(function* (
+  transport: Transport,
+  rawObjectUrl: (key: RawObjectKey) => string,
+  key: RawObjectKey,
+) {
+  if (rawKeySegments(key) === undefined) return yield* BucketObjectNotFound.make({ key });
+  const request = HttpClientRequest.get(rawObjectUrl(key)).pipe(
+    HttpClientRequest.setUrlParams({ fields: "name,size,contentType,timeCreated,updated" }),
+  );
+  const response = yield* transport.send("stat", request);
+  if (response.status === 404) {
+    yield* transport.drain(response);
+    return yield* BucketObjectNotFound.make({ key });
+  }
+  if (response.status < 200 || response.status >= 300) {
+    return yield* transport.refused("stat", response);
+  }
+  const meta = yield* response.json.pipe(
+    Effect.flatMap(Schema.decodeUnknownEffect(GcsObjectMeta)),
+    Effect.mapError((cause) => BlobUnavailable.make({ cause })),
+  );
+  const rawTimestamp = meta.updated ?? meta.timeCreated;
+  return {
+    key: meta.name,
+    size: parseNonNegativeInt(meta.size),
+    contentType: meta.contentType,
+    timestampMs: rawTimestamp === undefined ? undefined : Date.parse(rawTimestamp),
+  } satisfies BucketObjectStat;
+});
+
+const openRaw = Effect.fn("GcsBucketReader.open")(function* (
+  transport: Transport,
+  rawObjectUrl: (key: RawObjectKey) => string,
+  key: RawObjectKey,
+) {
+  if (rawKeySegments(key) === undefined) return yield* BucketObjectNotFound.make({ key });
+  const request = HttpClientRequest.get(rawObjectUrl(key)).pipe(
+    HttpClientRequest.setUrlParams({ alt: "media" }),
+  );
+  const response = yield* transport.send("read", request);
+  if (response.status === 404) {
+    yield* transport.drain(response);
+    return yield* BucketObjectNotFound.make({ key });
+  }
+  if (response.status < 200 || response.status >= 300) {
+    return yield* transport.refused("read", response);
+  }
+  return response;
+});
+
+const readRaw = Effect.fn("GcsBucketReader.read")(function* (
+  transport: Transport,
+  rawObjectUrl: (key: RawObjectKey) => string,
+  key: RawObjectKey,
+) {
+  const response = yield* openRaw(transport, rawObjectUrl, key);
+  return {
+    stream: response.stream.pipe(Stream.mapError((cause) => BlobUnavailable.make({ cause }))),
+    size: parseNonNegativeInt(response.headers["content-length"]),
+    contentType: response.headers["content-type"],
+  } satisfies BucketObjectRead;
+});
+
+const readRawText = Effect.fn("GcsBucketReader.readText")(function* (
+  transport: Transport,
+  rawObjectUrl: (key: RawObjectKey) => string,
+  timeout: Duration.Input,
+  key: RawObjectKey,
+) {
+  const response = yield* openRaw(transport, rawObjectUrl, key);
+  return yield* response.text.pipe(
+    Effect.timeout(timeout),
+    Effect.mapError((cause) => BlobUnavailable.make({ cause })),
+  );
+});
+
+const makeReader = (
+  options: GcsBucketReaderOptions,
+): Effect.Effect<BucketReader, never, HttpClient.HttpClient | GcsAccessToken> =>
+  Effect.gen(function* () {
+    const client = yield* HttpClient.HttpClient;
+    const tokens = yield* GcsAccessToken;
+    const endpoint = Str.replace(
+      trailingSlashes,
+      "",
+    )(options.endpoint ?? "https://storage.googleapis.com");
+    const bucket = encodeURIComponent(options.bucket);
+    const listUrl = `${endpoint}/storage/v1/b/${bucket}/o`;
+    const rawObjectUrl = (key: RawObjectKey) => `${listUrl}/${encodeURIComponent(key)}`;
+    const timeout = options.timeout ?? Duration.seconds(30);
+    const retries = options.retries ?? 2;
+    const backoff = Duration.toMillis(
+      Duration.fromInputUnsafe(options.retryBackoff ?? "200 millis"),
+    );
+    const transport = makeTransport(client, tokens, timeout, retries, backoff);
+    return {
+      list: (listOptions) => listRaw(transport, listUrl, listOptions),
+      stat: (key) => statRaw(transport, rawObjectUrl, key),
+      read: (key) => readRaw(transport, rawObjectUrl, key),
+      readText: (key) => readRawText(transport, rawObjectUrl, timeout, key),
+    } satisfies BucketReader;
+  });
+
 export const GcsBlobStorage = {
   make,
+  makeReader,
   layer: (
     options: GcsBlobStorageOptions,
   ): Layer.Layer<BlobStorage, never, HttpClient.HttpClient | GcsAccessToken> =>

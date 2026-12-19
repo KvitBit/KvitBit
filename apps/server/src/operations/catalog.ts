@@ -16,7 +16,6 @@ import { RequestOutcome } from "@kvitbit/domain/ports";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 import { captureWorkspaceOperation } from "../http/edge/productAnalytics";
 import { Analytics } from "../runtime/analytics";
@@ -32,10 +31,6 @@ import {
   buildWorkspaceUploadOps,
 } from "./workspace";
 
-const noopAnalytics: Analytics["Service"] = {
-  capture: () => Effect.void,
-};
-
 export type CoreOperationsRequirements =
   | Workspaces
   | Contacts
@@ -50,6 +45,7 @@ export type CoreOperationsRequirements =
   | AddressBooks
   | TaxProfiles
   | Webhooks
+  | Analytics
   | SqlClient.SqlClient;
 
 /**
@@ -75,8 +71,7 @@ export const CoreOperationsLive: Layer.Layer<CoreOperations, never, CoreOperatio
       const webhooks = yield* Webhooks;
       const sql = yield* SqlClient.SqlClient;
       const digest = yield* Digest.Digest;
-      const analyticsOption = yield* Effect.serviceOption(Analytics);
-      const analytics = Option.getOrElse(analyticsOption, () => noopAnalytics);
+      const analytics = yield* Analytics;
 
       const jsonOps = new Map([
         ...buildWorkspaceJsonOps({ workspaces, sql, analytics, digest }),

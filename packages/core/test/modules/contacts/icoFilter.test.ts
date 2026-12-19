@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { Contacts, Invalid } from "@kvitbit/domain/contract";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
-import { ContactsTestLayer } from "../../../src/modules/contacts";
+import { ContactsTestLayer } from "../../../src/testing";
 import { member, runTest, withoutStackTrace } from "../../helpers";
 import { ACME_ICO, CEZ_ICO, registry, successOf } from "./harness";
 

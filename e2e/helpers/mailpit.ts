@@ -122,7 +122,7 @@ export class MailpitClient {
   }
 }
 
-export const extractLinksFromEmail = (message: MailpitMessageDetail): ReadonlyArray<string> => {
+const extractLinksFromEmail = (message: MailpitMessageDetail): ReadonlyArray<string> => {
   const combined = `${message.HTML}\n${message.Text}`;
   const matches = combined.match(urlPattern) ?? [];
   return [...new Set(matches.map((link) => link.replace(ampPattern, "&")))];

@@ -141,12 +141,13 @@ const fromEffect = <E>(
   get: Effect.Effect<string, E>,
   toError: (error: E) => GcsAccessTokenError = () =>
     GcsAccessTokenError.make({ reason: "transport" }),
+  onInvalidate: (token: string) => Effect.Effect<void> = () => Effect.void,
 ): Layer.Layer<GcsAccessToken> =>
   Layer.succeed(
     GcsAccessToken,
     GcsAccessToken.of({
       get: Effect.mapError(get, toError),
-      invalidate: Effect.fn("GcsAccessToken.invalidate")(() => Effect.void),
+      invalidate: Effect.fn("GcsAccessToken.invalidate")((token) => onInvalidate(token)),
     }),
   );
 

@@ -40,7 +40,7 @@ const seedContact = (caller: MemberCaller, name: string) =>
         address: { city: "Praha", country: "CZ" },
         roles: ["customer", "supplier"],
       });
-      return yield* Schema.decodeUnknownEffect(Schema.String)(saved["id"]);
+      return saved.id;
     }),
   );
 

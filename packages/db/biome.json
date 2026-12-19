@@ -2,5 +2,13 @@
   "$schema": "https://biomejs.dev/schemas/2.6.10/schema.json",
   "root": false,
   "extends": "//",
-  "files": { "includes": ["**", "!drizzle/*/snapshot.json"] }
+  "files": { "includes": ["**", "!drizzle/*/snapshot.json"] },
+  "linter": {
+    "rules": {
+      "correctness": {
+        "noNodejsModules": "off",
+        "noProcessGlobal": "off"
+      }
+    }
+  }
 }

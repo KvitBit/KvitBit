@@ -1,0 +1,100 @@
+engine biome(1.0)
+language js(typescript, jsx)
+
+// Keep direct browser global reads in apps/web/src/app/** localized to browser.ts.
+
+pattern banned_browser_global() { r"^(?:document|navigator|location)$" }
+
+pattern banned_browser_member() { r"^[\x22'\x60]?(?:document|navigator|location)[\x22'\x60]?$" }
+
+pattern binding_name($local) {
+  contains ( JsIdentifierBinding() as $binding where { $binding <: $local }) until or {
+    JsInitializerClause(),
+    JsComputedMemberName()
+  }
+}
+
+pattern declares_binding($local) {
+  or {
+    JsForVariableDeclaration(declarator=JsVariableDeclarator(id=binding_name($local))),
+    JsVariableDeclaration(declarators=$declarators) where {
+      $declarators <: some JsVariableDeclarator(id=binding_name($local))
+    }
+  }
+}
+
+// Copied from no-raw-transport.grit (plugins cannot share patterns); keep in sync.
+pattern shadow_scope($local) {
+  or {
+    or {
+      JsFunctionDeclaration(parameters=$parameters),
+      JsFunctionExpression(parameters=$parameters),
+      JsArrowFunctionExpression(parameters=$parameters),
+      JsMethodClassMember(parameters=$parameters),
+      JsMethodObjectMember(parameters=$parameters),
+      JsConstructorClassMember(parameters=$parameters)
+    } where {
+      $parameters <: or {
+        JsIdentifierBinding() as $binding where { $binding <: $local },
+        or {
+          JsParameters(items=$items),
+          JsConstructorParameters(parameters=$items)
+        } where {
+          $items <: some or {
+            JsFormalParameter(binding=binding_name($local)),
+            JsRestParameter(binding=binding_name($local)),
+            TsPropertyParameter(formal_parameter=JsFormalParameter(binding=binding_name($local)))
+          }
+        }
+      }
+    },
+    or {
+      JsFunctionExpression(id=$local),
+      JsClassExpression(id=$local)
+    },
+    JsCatchClause(declaration=JsCatchDeclaration(binding=binding_name($local))),
+    or {
+      JsForStatement(initializer=declares_binding($local)),
+      JsForInStatement(initializer=declares_binding($local)),
+      JsForOfStatement(initializer=declares_binding($local))
+    },
+    or {
+      JsModule(items=$statements),
+      JsBlockStatement(statements=$statements),
+      JsFunctionBody(statements=$statements)
+    } where {
+      $statements <: some or {
+        JsVariableStatement(declaration=declares_binding($local)),
+        JsExport(export_clause=JsVariableDeclarationClause(declaration=declares_binding($local))),
+        JsFunctionDeclaration(id=$local),
+        JsClassDeclaration(id=$local),
+        JsImport() as $import where {
+          $import <: contains JsIdentifierBinding() as $binding where { $binding <: $local }
+        }
+      }
+    }
+  }
+}
+
+file($name, $body) where {
+  $body <: contains bubble {
+    or {
+      JsIdentifierExpression() as $use where {
+        $use <: banned_browser_global(),
+        not $use <: within shadow_scope($use)
+      },
+      or {
+        JsStaticMemberExpression(object=$object, member=$member),
+        JsComputedMemberExpression(object=$object, member=$member)
+      } as $use where {
+        $member <: banned_browser_member(),
+        $object <: JsIdentifierExpression() as $root where {
+          $root <: r"^(?:globalThis|window|self|top|parent|frames)$",
+          not $root <: within shadow_scope($root)
+        }
+      }
+    } where {
+      register_diagnostic(span=$use, message="[no-app-browser-globals] Route document, navigator, and location access through apps/web/src/app/browser.ts.", severity="error")
+    }
+  }
+}

@@ -1,6 +1,13 @@
 /** `DeliveriesRepo` over `deliveries`. */
 
-import { DeliveriesRepo, DocumentsModule } from "@kvitbit/core";
+import {
+  DeliveriesRepo,
+  type DeliveryBrandingSnapshot,
+  DeliveryLinkSnapshot,
+  type DeliveryRenderSnapshot,
+  DocumentRecord,
+  DocumentViewCodec,
+} from "@kvitbit/core";
 import {
   ContactId,
   DeliveryId,
@@ -54,11 +61,11 @@ const readLocale = decodeStored(Locale);
 const readText = decodeStored(Schema.String);
 const readContactId = decodeStored(ContactId);
 
-const readLinkSnapshot = parseJson(Schema.NullOr(DocumentsModule.DeliveryLinkSnapshot));
+const readLinkSnapshot = parseJson(Schema.NullOr(DeliveryLinkSnapshot));
 
 type DeliveryRecord = Effect.Success<ReturnType<DeliveriesRepo["Service"]["get"]>>;
 
-const documentViewJson = Schema.toCodecJson(DocumentsModule.DocumentViewCodec);
+const documentViewJson = Schema.toCodecJson(DocumentViewCodec);
 const encodeDocumentView = encodeStored(documentViewJson);
 const decodeDocumentView = decodeStored(documentViewJson);
 
@@ -83,7 +90,8 @@ const readRenderModel = parseJson(Schema.JsonObject);
 const emailAmountJson = Schema.toCodecJson(Money);
 const readEmailAmount = decodeStored(emailAmountJson);
 const encodeEmailAmount = encodeStored(emailAmountJson);
-const readFormatVersion = decodeStored(DocumentsModule.DeliveryFormatVersionSchema);
+const DeliveryFormatVersion = Schema.Literals([1, 2]);
+const readFormatVersion = decodeStored(DeliveryFormatVersion);
 const readSnapshot = decodeStored(DeliverySnapshotJson);
 const readJsonObject = decodeStored(Schema.JsonObject);
 const readAttachment = parseJson(
@@ -100,14 +108,13 @@ const missingLegacyAttachment = {
   template: "classic",
 } as const;
 const readImageRef = parseJson(ImageRef);
-const readIssuer = decodeStored(DocumentsModule.DocumentRecord.fields.issuer);
+const readIssuer = decodeStored(DocumentRecord.fields.issuer);
 
-const decodeSnapshot = (
-  raw: DbValue | undefined,
-): DocumentsModule.DeliveryRenderSnapshot | null => {
-  if (raw === undefined || raw === null) return null;
+const decodeSnapshot = (raw: DbValue | undefined): DeliveryRenderSnapshot => {
+  if (raw === undefined || raw === null) return { _tag: "Legacy" };
   const snapshotRaw = readSnapshot(raw);
   return {
+    _tag: "Frozen",
     variableSymbol: snapshotRaw.variableSymbol,
     orderNumber: snapshotRaw.orderNumber,
     note: snapshotRaw.note,
@@ -130,7 +137,7 @@ const encodeRenderModel = ({
       : { ...encoded, __emailAmount: encodeEmailAmount(emailAmount) };
   const withVersion =
     formatVersion === undefined ? withAmount : { ...withAmount, __formatVersion: formatVersion };
-  if (renderSnapshot === undefined || renderSnapshot === null) return encodeJson(withVersion);
+  if (renderSnapshot?._tag !== "Frozen") return encodeJson(withVersion);
   const serialized: typeof DeliverySnapshotJson.Type = {
     variableSymbol: renderSnapshot.variableSymbol,
     orderNumber: renderSnapshot.orderNumber,
@@ -163,17 +170,17 @@ const decodeReminder = (row: DbRow): DeliveryRecord["reminder"] => {
 const decodeFormatVersion = (
   rawVersion: DbValue | undefined,
   emailAmount: DbValue | undefined,
-): DocumentsModule.DeliveryFormatVersion => {
+): 1 | 2 => {
   if (rawVersion !== undefined) return readFormatVersion(rawVersion);
   return emailAmount === undefined ? 1 : 2;
 };
 
 const decodeDeliveryAttachment = (
   rawAttachment: DbValue | undefined,
-  renderSnapshot: DocumentsModule.DeliveryRenderSnapshot | null,
+  renderSnapshot: DeliveryRenderSnapshot,
 ) => {
   const missing = Predicate.isNullish(rawAttachment) || rawAttachment === "null";
-  if (missing && renderSnapshot === null) return missingLegacyAttachment;
+  if (missing && renderSnapshot._tag === "Legacy") return missingLegacyAttachment;
   return readAttachment(rawAttachment);
 };
 
@@ -303,7 +310,7 @@ type WorkspaceBrandingRow = {
 
 const decodeBrandingSnapshot = (
   wsRow: WorkspaceBrandingRow | undefined,
-): DocumentsModule.DeliveryBrandingSnapshot | undefined =>
+): DeliveryBrandingSnapshot | undefined =>
   wsRow === undefined
     ? undefined
     : {
@@ -319,8 +326,10 @@ const resolveBrandingSnapshot = Effect.fn("resolveBrandingSnapshot")(function* (
   row: DeliveryRecord,
 ) {
   const existingSnapshot = row.renderSnapshot;
-  if (existingSnapshot === null) return;
-  if (existingSnapshot?.branding !== undefined) return existingSnapshot.branding;
+  if (existingSnapshot?._tag === "Legacy") return;
+  if (existingSnapshot?._tag === "Frozen" && existingSnapshot.branding !== undefined) {
+    return existingSnapshot.branding;
+  }
   const wsRows = yield* sql<WorkspaceBrandingRow>`
     select revision, pdf_template, accent_color, footer_text, logo, stamp
     from workspaces
@@ -331,15 +340,16 @@ const resolveBrandingSnapshot = Effect.fn("resolveBrandingSnapshot")(function* (
 });
 
 const buildRenderSnapshot = (
-  existingSnapshot: DocumentsModule.DeliveryRenderSnapshot | null | undefined,
+  existingSnapshot: DeliveryRenderSnapshot | undefined,
   projected: Effect.Success<ReturnType<typeof projectDocumentFromSql>>,
   template: PdfTemplate,
-  brandingSnapshot: DocumentsModule.DeliveryBrandingSnapshot | undefined,
-): DocumentsModule.DeliveryRenderSnapshot | null | undefined => {
-  if (existingSnapshot === null) return null;
+  brandingSnapshot: DeliveryBrandingSnapshot | undefined,
+): DeliveryRenderSnapshot | undefined => {
+  if (existingSnapshot?._tag === "Legacy") return existingSnapshot;
   const brandingField = brandingSnapshot === undefined ? undefined : { branding: brandingSnapshot };
   if (projected !== undefined) {
     return {
+      _tag: "Frozen",
       variableSymbol: projected.variableSymbol,
       orderNumber: projected.orderNumber,
       note: projected.note,

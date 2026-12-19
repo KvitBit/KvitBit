@@ -1,7 +1,6 @@
 import { EmailSender, type OutboundEmail } from "@kvitbit/domain/ports";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
 import type { EmailSenderService } from "./shared";
 
 export const CONSOLE_PROVIDER = "console";
@@ -27,8 +26,3 @@ export const makeConsoleEmailSender = (): EmailSenderService =>
         ),
     ),
   });
-
-export const layerConsole: Layer.Layer<EmailSender> = Layer.sync(
-  EmailSender,
-  makeConsoleEmailSender,
-);

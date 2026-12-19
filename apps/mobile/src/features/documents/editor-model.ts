@@ -1,4 +1,5 @@
 import * as Fn from "effect/Function";
+import { PAYMENT_METHODS } from "../shared/domain-choices";
 /**
  * Pure document editor state, contact/price-list defaults, live VAT/FX calculation via
  * `@kvitbit/ui-port/view-models`, validation, and API payload builders.
@@ -7,7 +8,7 @@ import * as Fn from "effect/Function";
 import {
   type BankAccountId,
   type ContactId,
-  CurrencyCode,
+  type CurrencyCode,
   type DocumentInput,
   type DocumentKind,
   type DocumentPatch,
@@ -90,16 +91,7 @@ export interface EditorDraft {
   readonly lines: ReadonlyArray<EditorLineDraft>;
 }
 
-export const COMMON_CURRENCIES = Arr.map(["CZK", "EUR", "USD", "GBP", "PLN"], (currency) =>
-  CurrencyCode.make(currency),
-);
-
-export const PAYMENT_METHODS: ReadonlyArray<PaymentMethod> = [
-  "bank_transfer",
-  "cash",
-  "card",
-  "other",
-];
+export { PAYMENT_METHODS };
 
 export const VAT_TREATMENTS: ReadonlyArray<VatTreatment> = [
   "standard",
@@ -357,7 +349,7 @@ export const draftFromDocument: {
         key: nextLineKey(),
         itemId: line.item,
         description: line.description,
-        quantity: decimalToInputString(line.quantity),
+        quantity: line.quantity === null ? "1" : decimalToInputString(line.quantity),
         unit: line.unit ?? "",
         unitPrice: decimalToInputString(line.unitPrice),
         treatment: line.treatment,

@@ -189,8 +189,7 @@ const pageOwner = Symbol("page");
 const sendPage = createSend<typeof PageMessage.Type>(pageOwner);
 
 // Child component whose own props intentionally use reserved child framework option names.
-// @effect-diagnostics-next-line missingPipeableSignature:off
-export const ReservedPropChild = Html.component({
+const ReservedPropChild = Html.component({
   name: "ReservedPropChild",
   props: Schema.Struct({ key: Schema.String, fallback: Schema.String }),
   model: Schema.Null,
@@ -298,7 +297,7 @@ export const _assertPageRequirements: [PageReq] extends [TrackLike | Analytics]
     : never
   : never = true;
 
-export class OTHER extends Context.Service<OTHER, { readonly ok: boolean }>()(
+class OTHER extends Context.Service<OTHER, { readonly ok: boolean }>()(
   "@kvitbit/effect-ui-jsx/test/app/OTHER",
 ) {}
 const OtherMount = Mount.make("OtherMount", { args: {} }, () => Effect.as(OTHER, Component.noop));
@@ -336,7 +335,7 @@ type MappedRequirements = typeof MappedChildren extends {
   ? R
   : never;
 type IsAny<T> = 0 extends 1 & T ? true : false;
-export const _assertMappedRequirements: IsAny<MappedRequirements> extends true
+const _assertMappedRequirements: IsAny<MappedRequirements> extends true
   ? never
   : [MappedRequirements] extends [TrackLike | OTHER]
     ? [TrackLike | OTHER] extends [MappedRequirements]
@@ -389,7 +388,7 @@ const siblingRequirements = comp(Card, {
   children: [tag("input", { onMount: MountAnalytics() }), tag("span", { onMount: OtherMount() })],
 });
 type MixedRequirements = View.Requirements<typeof wrappedRequirements>;
-export const _assertMixedRequirements: IsAny<MixedRequirements> extends true
+const _assertMixedRequirements: IsAny<MixedRequirements> extends true
   ? never
   : [MixedRequirements] extends [Analytics | OTHER]
     ? [Analytics | OTHER] extends [MixedRequirements]
@@ -398,7 +397,7 @@ export const _assertMixedRequirements: IsAny<MixedRequirements> extends true
     : never = true;
 
 type SiblingRequirements = View.Requirements<typeof siblingRequirements>;
-export const _assertSiblingRequirements: IsAny<SiblingRequirements> extends true
+const _assertSiblingRequirements: IsAny<SiblingRequirements> extends true
   ? never
   : [SiblingRequirements] extends [Analytics | OTHER]
     ? [Analytics | OTHER] extends [SiblingRequirements]
@@ -411,9 +410,8 @@ const textFragment = <>text</>;
 const emptyCard = <Card title="Empty" />;
 const textCard = <Card title="Text">text</Card>;
 
-export const serviceFreeChildren: readonly View.Input<
-  import("@kvitbit/effect-ui-jsx/runtime").Action
->[] = [emptyFragment, textFragment, emptyCard, textCard];
+const serviceFreeChildren: readonly View.Input<import("@kvitbit/effect-ui-jsx/runtime").Action>[] =
+  [emptyFragment, textFragment, emptyCard, textCard];
 
 const Choice = (
   props:
@@ -421,10 +419,7 @@ const Choice = (
     | { readonly kind: "empty"; readonly label: string },
 ) => <span>{props.kind === "text" ? props.children : props.label}</span>;
 
-export const unionChoices = [
-  <Choice kind="text">Visible</Choice>,
-  <Choice kind="empty" label="Empty" />,
-];
+const unionChoices = [<Choice kind="text">Visible</Choice>, <Choice kind="empty" label="Empty" />];
 
 const TextWrapper = (props: { readonly text: string; readonly children?: string }) =>
   View.text(props.children ?? props.text);
@@ -435,3 +430,19 @@ export const keyedElements = {
   intrinsic: <li key="row-1">First</li>,
   custom: <UiSeparator key="sep-key" orientation="vertical" />,
 };
+
+((
+  _?: readonly [
+    typeof _assertMappedRequirements,
+    typeof _assertMixedRequirements,
+    typeof _assertSiblingRequirements,
+    typeof serviceFreeChildren,
+    typeof unionChoices,
+  ],
+) => undefined)([
+  _assertMappedRequirements,
+  _assertMixedRequirements,
+  _assertSiblingRequirements,
+  serviceFreeChildren,
+  unionChoices,
+]);

@@ -41,7 +41,7 @@ const WRITERS: ReadonlyArray<Role> = ["owner", "admin", "member"];
 const MANAGERS: ReadonlyArray<Role> = ["owner", "admin"];
 const OWNER: ReadonlyArray<Role> = ["owner"];
 
-export const ALL_SYSTEM_JOBS: ReadonlyArray<SystemJobTag> = [
+const ALL_SYSTEM_JOBS: ReadonlyArray<SystemJobTag> = [
   "RecurringIssuance",
   "PaymentReminders",
   "DocumentDelivery",

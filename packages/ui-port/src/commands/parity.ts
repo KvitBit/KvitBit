@@ -5,7 +5,7 @@
  * so the map is explicit rather than derived. Tests check both directions against `COMMANDS`.
  */
 
-import type { CoreOperationId } from "@kvitbit/core";
+import type { CoreOperationId } from "@kvitbit/core/contract";
 
 import type { CommandId } from "./types";
 

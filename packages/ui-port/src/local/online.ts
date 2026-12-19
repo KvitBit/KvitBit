@@ -5,7 +5,6 @@ import * as Predicate from "effect/Predicate";
 import * as Rec from "effect/Record";
 import type { LOCAL_POLICY } from "./policy";
 import { policyFor } from "./policy";
-import type { CachedCollection } from "./schema";
 import { aggregateKey, type ContractClient } from "./specs";
 
 type Policy = typeof LOCAL_POLICY;
@@ -124,23 +123,4 @@ export const touchedAggregates = (call: OnlineCall): Touched => {
     workspaceId: workspaces.length === 1 ? (workspaces[0] ?? null) : null,
     aggregates: Arr.dedupe([aggregateKey.workspace, ...scan.aggregates]),
   };
-};
-
-/** The cached collection a record id lives in, for invalidation after an online write. */
-export const collectionOfGroup = (group: string): CachedCollection | null => {
-  switch (group) {
-    case "contacts":
-      return "contacts";
-    case "priceList":
-      return "priceListItems";
-    case "expenses":
-      return "expenses";
-    case "documents":
-    case "payments":
-      return "documents";
-    case "bankMovements":
-      return "bankMovements";
-    default:
-      return null;
-  }
 };

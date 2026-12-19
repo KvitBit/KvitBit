@@ -1,6 +1,8 @@
 import type { View } from "@effect/ui";
 import {
   type Action,
+  type Children,
+  frag,
   type HtmlTag,
   type IntrinsicTagProps,
   type JsxComponent,
@@ -8,7 +10,9 @@ import {
   renderJsx,
 } from "./runtime";
 
-export { Fragment } from "./runtime";
+export function Fragment(props: { readonly children?: Children }): View.Children<Action, never> {
+  return "children" in props ? frag(props.children) : frag();
+}
 
 // Compiler-emitted JSX runtime factories; callers never invoke them in pipes.
 // @effect-diagnostics-next-line missingPipeableSignature:off

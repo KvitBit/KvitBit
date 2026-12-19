@@ -10,8 +10,7 @@ import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
 import * as TestClock from "effect/testing/TestClock";
-import { DeliveriesRepo, DeliveryJobs, StartedDeliveries } from "../../../../src/modules/documents";
-import { DeliveriesRepoMemory } from "../../../../src/modules/documents/deliveries";
+import { DeliveriesRepo, DeliveryJobs } from "../../../../src/modules/documents";
 import {
   claim,
   deliver,
@@ -19,7 +18,11 @@ import {
 } from "../../../../src/modules/documents/deliveries/steps";
 import { StoreUnavailable } from "../../../../src/store/CoreStore";
 import { MemoryTables } from "../../../../src/store/tables";
-import { CaptureEmailSender } from "../../../../src/testing";
+import {
+  CaptureEmailSender,
+  DeliveriesRepoMemory,
+  StartedDeliveries,
+} from "../../../../src/testing";
 import { member, system, WORKSPACE_A, WORKSPACE_B } from "../../../helpers";
 import { as, B_BUYER, dec, invoiceInput } from "../fixtures";
 import { issueInvoice, deliveryScenario as run } from "./helpers";

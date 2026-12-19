@@ -16,8 +16,8 @@ import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import { GcsAccessToken } from "../../src/blob/gcs-access-token";
 import {
-  GcsAccessToken,
   GcsAccessTokenError,
   GcsAccessTokens,
   GcsBlobStorage,

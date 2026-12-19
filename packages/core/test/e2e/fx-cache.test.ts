@@ -5,14 +5,14 @@
  * runs read through it without writing (core-ports 4: dry runs write nothing).
  */
 import { describe, expect, test } from "bun:test";
+import { FxFixingCache } from "@kvitbit/core";
+import { FixtureRates } from "@kvitbit/core/testing";
 import type { DocumentInput } from "@kvitbit/domain/contract";
 import { Documents, Expenses, IsoDate, Reports, Unavailable } from "@kvitbit/domain/contract";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
-import { FxFixingCache } from "../../src";
-import { FixtureRates } from "../../src/testing";
 import { TestCaller } from "../helpers/callerContext";
 import { withoutStackTrace } from "../helpers/run";
 import {
@@ -60,7 +60,7 @@ describe("FX fixings read through one shared cache", () => {
           );
           const flatMapResult = yield* Effect.flatMap(Expenses, (e) =>
             Effect.flatMap(TestCaller, (caller) =>
-              e.record(caller, { ...expenseInput(supplier), currency: "EUR" }),
+              e.record(caller, { ...expenseInput(supplier), currency: EUR }),
             ),
           );
           const expense = expenseFields(flatMapResult);

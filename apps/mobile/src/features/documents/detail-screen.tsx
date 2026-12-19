@@ -19,11 +19,11 @@ import {
   useOverlay,
 } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
+import { usePaymentMutation, useRequestMutation } from "../shared/request-mutation";
 import { parseContactSnapshot } from "./codecs";
 import { type DetailDialog, makeDetailActions, type RemovingPayment } from "./detail-actions";
 import { DetailContent } from "./detail-content";
 import { type DetailTab, useDetailRemotes } from "./detail-remotes";
-import { usePaymentMutation, useRequestMutation } from "./request-mutation";
 
 export function DocumentDetailScreen() {
   const { workspace } = useWorkspace();

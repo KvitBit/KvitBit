@@ -22,7 +22,7 @@ export type WebhookDeliveriesState = typeof WebhookDeliveriesState.Type;
 
 export type WebhookDeliveriesMap = Readonly<Record<string, WebhookDeliveriesState>>;
 
-export const emptyWebhookDeliveries: WebhookDeliveriesState = {
+const emptyWebhookDeliveries: WebhookDeliveriesState = {
   expanded: false,
   items: [],
   nextCursor: null,

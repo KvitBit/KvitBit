@@ -39,7 +39,7 @@ import { divideRound, HUNDRED, roundAt, sumAll, ZERO } from "./decimal";
 import type { FxRate } from "./fx";
 import { toCzk } from "./fx";
 
-export type { VatBreakdown, VatBucket } from "../shared";
+export type { VatBreakdown } from "../shared";
 
 /** A tax point before the rate table starts: a defect, not a user error (core-ports 5.1 rule 8). */
 export class VatRateUnavailable extends Schema.TaggedError<

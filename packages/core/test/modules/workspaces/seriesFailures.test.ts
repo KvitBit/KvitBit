@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   BankAccountInput,
   Conflict,
+  CurrencyCode,
   Invalid,
   IsoDate,
   NotFound,
@@ -9,18 +10,18 @@ import {
 } from "@kvitbit/domain/contract";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import { NumberingSeries } from "../../../src/modules/numbering";
 import {
   IssuerSnapshots,
   IssuerSnapshotsLive,
   makeWorkspaces,
-  WorkspaceSeries,
-  WorkspaceSeriesMemory,
   WorkspaceSnapshots,
   WorkspaceSnapshotsLive,
   WorkspacesRepo,
 } from "../../../src/modules/workspaces";
 import { StoreUnavailable } from "../../../src/store/CoreStore";
 import { MemoryTables } from "../../../src/store/tables";
+import { NumberingTestLayer } from "../../../src/testing";
 import { accountOf, as, bankAccountView, failure, OWNER, scenario, seed, W } from "./harness";
 
 const down = () => Effect.fail(StoreUnavailable.make({}));
@@ -35,7 +36,7 @@ const seriesOutage = (operation: "list" | "insert" | "update") =>
       collection: (def) => ({ ...tables.collection(def), [operation]: down }),
     });
     return yield* makeWorkspaces.pipe(
-      Effect.provide(WorkspaceSeriesMemory.pipe(Layer.provide(failing), Layer.fresh)),
+      Effect.provide(NumberingTestLayer.pipe(Layer.provide(failing), Layer.fresh)),
     );
   });
 
@@ -104,7 +105,7 @@ describe("workspace numbering series failures", () => {
         const { id } = yield* ws.configureSeries(owner, invoice).pipe(as(owner));
         const before = yield* ws.current(owner).pipe(as(owner));
         const patch = { name: "Renamed", defaults: { preferredSeriesByKind: { invoice: id } } };
-        const series = yield* WorkspaceSeries;
+        const series = yield* NumberingSeries;
         const conflict = Conflict.make({ reason: "illegal_transition" });
         const missing = NotFound.make({ entity: "NumberingSeries", id });
         const invalid = Invalid.make({
@@ -118,7 +119,7 @@ describe("workspace numbering series failures", () => {
           [missing, invalid],
         ] as const) {
           const broken = yield* makeWorkspaces.pipe(
-            Effect.provideService(WorkspaceSeries, {
+            Effect.provideService(NumberingSeries, {
               ...series,
               configure: () => Effect.fail(cause),
             }),
@@ -142,7 +143,10 @@ describe("workspace snapshots", () => {
         const ws = yield* W;
         const save = (iban: string) =>
           ws
-            .saveBankAccount(owner, BankAccountInput.make({ iban, currency: "CZK" }))
+            .saveBankAccount(
+              owner,
+              BankAccountInput.make({ iban, currency: CurrencyCode.make("CZK") }),
+            )
             .pipe(as(owner), Effect.flatMap(bankAccountView));
         const first = yield* save("CZ6508000000192000145399");
         const other = yield* save("CZ6907101781240000004159");
@@ -168,7 +172,10 @@ describe("workspace snapshots", () => {
         const account = yield* ws
           .saveBankAccount(
             owner,
-            BankAccountInput.make({ iban: "CZ6508000000192000145399", currency: "CZK" }),
+            BankAccountInput.make({
+              iban: "CZ6508000000192000145399",
+              currency: CurrencyCode.make("CZK"),
+            }),
           )
           .pipe(as(owner), Effect.flatMap(bankAccountView));
         const repo = yield* WorkspacesRepo;

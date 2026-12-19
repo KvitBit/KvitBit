@@ -39,7 +39,7 @@ import type { BankMovementRow } from "./record";
 
 const ZERO = BigDecimal.fromBigInt(0n);
 
-export const MovementCursor = Schema.StringFromBase64.pipe(
+const MovementCursor = Schema.StringFromBase64.pipe(
   Schema.decodeTo(
     Schema.fromJsonString(Schema.Tuple([Schema.String, IsoDateSchema, BankMovementIdSchema])),
   ),
@@ -56,7 +56,7 @@ export const remainingOf = (row: BankMovementRow): BigDecimal.BigDecimal => {
   return BigDecimal.isPositive(diff) ? diff : ZERO;
 };
 
-export const movementToSummary = (input: {
+const movementToSummary = (input: {
   readonly row: BankMovementRow;
   readonly linked: { readonly count: number; readonly primaryTargetLabel: string | null };
 }): BankMovementSummary => {
@@ -129,7 +129,7 @@ const hydrateExpenseAllocation = Effect.fn("hydrateExpenseAllocation")(function*
   } satisfies BankMovementAllocationView;
 });
 
-export const hydrateAllocations = Effect.fn("hydrateAllocations")(function* (
+const hydrateAllocations = Effect.fn("hydrateAllocations")(function* (
   workspaceId: WorkspaceId,
   payments: ReadonlyArray<PaymentRecord>,
 ) {

@@ -85,7 +85,7 @@ export const schemesOf: {
   },
 );
 
-export const resolveRecipe: {
+const resolveRecipe: {
   (source: ThemeSource, contrast?: ThemeContrast): (recipe: ThemeRecipe) => ResolvedTheme;
   (recipe: ThemeRecipe, source: ThemeSource, contrast?: ThemeContrast): ResolvedTheme;
 } = Fn.dual(

@@ -15,28 +15,8 @@ import {
 } from "./types";
 import { extractSenderDomain, foldDiacritics, unparseable } from "./util";
 
-export { parseAirBankEmail } from "./airbank";
-export { parseCsasEmail } from "./csas";
-export { parseCsobEmail } from "./csob";
-export { parseFioEmail } from "./fio";
-export { parseForwardingConfirmation } from "./forwarding";
-export { parseKbEmail } from "./kb";
-export { parseMonetaEmail } from "./moneta";
-export { parseRbEmail } from "./rb";
-export type {
-  BankProvider,
-  EmailParseOutcome,
-  InboundEmailInput,
-  ParsedBankMovement,
-  ParsedForwardingConfirmation,
-} from "./types";
-export {
-  BANK_PROVIDERS,
-  bankProviderForDomain,
-  isKnownBankDomain,
-  KNOWN_BANK_DOMAINS,
-} from "./types";
-export type { ParsedAmount } from "./util";
+export type { EmailParseOutcome, InboundEmailInput, ParsedBankMovement } from "./types";
+export { bankProviderForDomain, isKnownBankDomain, KNOWN_BANK_DOMAINS } from "./types";
 export {
   htmlToPlainLines,
   maskedAccountMatches,

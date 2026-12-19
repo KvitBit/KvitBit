@@ -22,7 +22,6 @@ import {
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { compact } from "../http/conventions";
-import { jsonizeDocumentView } from "../http/groups/documents/jsonize";
 import type { Analytics } from "../runtime/analytics";
 import {
   decodeParams,
@@ -64,7 +63,7 @@ function documentOps(documents: Documents["Service"]): ReadonlyArray<JsonOpEntry
       id: "documents.preview",
       run: Effect.fnUntraced(function* ({ caller, payload }) {
         const decoded = yield* decodePayload({ schema: DocumentInput, payload });
-        return yield* Effect.map(documents.preview(caller, decoded), jsonizeDocumentView);
+        return yield* documents.preview(caller, decoded);
       }),
     }),
     jsonOp({
@@ -81,10 +80,7 @@ function documentOps(documents: Documents["Service"]): ReadonlyArray<JsonOpEntry
       run: Effect.fnUntraced(function* ({ caller, params, payload }) {
         const { documentId } = yield* decodeParams({ schema: DocumentParams, params });
         const decoded = yield* decodePayload({ schema: UnlockInput, payload });
-        return yield* Effect.map(
-          documents.unlock(caller, documentId, decoded.reason),
-          jsonizeDocumentView,
-        );
+        return yield* documents.unlock(caller, documentId, decoded.reason);
       }),
     }),
     jsonOp({
@@ -92,13 +88,7 @@ function documentOps(documents: Documents["Service"]): ReadonlyArray<JsonOpEntry
       run: Effect.fnUntraced(function* ({ caller, params, payload, requestOptions }) {
         const { documentId } = yield* decodeParams({ schema: DocumentParams, params });
         const decoded = yield* decodePayload({ schema: CancelInput, payload });
-        return yield* Effect.map(
-          documents.cancel(caller, documentId, decoded, requestOptions),
-          (result) => ({
-            document: jsonizeDocumentView(result.document),
-            creditNote: result.creditNote === null ? null : jsonizeDocumentView(result.creditNote),
-          }),
-        );
+        return yield* documents.cancel(caller, documentId, decoded, requestOptions);
       }),
     }),
     jsonOp({
@@ -114,10 +104,7 @@ function documentOps(documents: Documents["Service"]): ReadonlyArray<JsonOpEntry
       run: Effect.fnUntraced(function* ({ caller, params, payload }) {
         const { documentId } = yield* decodeParams({ schema: DocumentParams, params });
         const decoded = yield* decodePayload({ schema: FinalInvoiceInput, payload });
-        return yield* Effect.map(
-          documents.previewFinalInvoice(caller, documentId, decoded),
-          jsonizeDocumentView,
-        );
+        return yield* documents.previewFinalInvoice(caller, documentId, decoded);
       }),
     }),
     jsonOp({
@@ -125,10 +112,7 @@ function documentOps(documents: Documents["Service"]): ReadonlyArray<JsonOpEntry
       run: Effect.fnUntraced(function* ({ caller, params, payload }) {
         const { documentId } = yield* decodeParams({ schema: DocumentParams, params });
         const decoded = yield* decodePayload({ schema: CorrectionInput, payload });
-        return yield* Effect.map(
-          documents.previewCorrection(caller, documentId, decoded),
-          jsonizeDocumentView,
-        );
+        return yield* documents.previewCorrection(caller, documentId, decoded);
       }),
     }),
   ];

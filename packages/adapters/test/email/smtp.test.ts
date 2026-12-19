@@ -1,12 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import {
-  makeSmtpEmailSender,
-  SMTP_PROVIDER,
-  type SmtpMail,
-  smtpMessageId,
-} from "@kvitbit/adapters/email";
+import { makeSmtpEmailSender, SMTP_PROVIDER } from "@kvitbit/adapters/email";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import { type SmtpMail, smtpMessageId } from "../../src/email/smtp";
 import { failureTags, message } from "./fixtures";
 
 interface SmtpErrorFields {

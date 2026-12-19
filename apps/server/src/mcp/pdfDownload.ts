@@ -104,7 +104,7 @@ export const mintPdfDownloadLink = Effect.fn("mintPdfDownloadLink")(function* (
 });
 
 /** Verifies signature, schema, and expiry of a signed PDF download token. */
-export const verifyPdfDownloadToken = Effect.fn("verifyPdfDownloadToken")(function* (
+const verifyPdfDownloadToken = Effect.fn("verifyPdfDownloadToken")(function* (
   config: McpConfigValues,
   token: string,
 ): Effect.fn.Return<Option.Option<PdfDownloadPayload>> {

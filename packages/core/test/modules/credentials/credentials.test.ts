@@ -16,9 +16,9 @@ import * as Ref from "effect/Ref";
 import * as TestClock from "effect/testing/TestClock";
 import { roleScopeCeiling } from "../../../src/contract";
 import { Credentials } from "../../../src/modules/credentials";
-import { CaptureInvitationDelivery, InvitationTokens } from "../../../src/modules/workspaces";
+import { InvitationTokens } from "../../../src/modules/workspaces";
 import { CoreStore } from "../../../src/store/CoreStore";
-import { TestCore, type TestCoreServices } from "../../../src/testing";
+import { CaptureInvitationDelivery, TestCore, type TestCoreServices } from "../../../src/testing";
 import { withoutStackTrace } from "../../helpers";
 
 const TEST_NOW = DateTime.toEpochMillis(DateTime.makeUnsafe("2026-11-23T09:00:00.000Z"));

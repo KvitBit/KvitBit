@@ -10,4 +10,3 @@ export * as CnbDaily from "./CnbDaily";
 export * as CnbDailyTxt from "./CnbDailyTxt";
 export * as FixtureRates from "./FixtureRates";
 export * as MemoryCache from "./MemoryCache";
-export { MalformedFeed, parseDailyTxt } from "./parse";

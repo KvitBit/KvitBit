@@ -8,6 +8,8 @@
  *   (J3) and `CoreStoreSql` (C3).
  * - Revision-aware field resolution using `DocumentSnapshot` fields (without replaying audit
  *   history backwards).
+ * - Explicit `DocumentProjectionReplay` service declaring whether `CoreStore` persists projected
+ *   views in SQL (`PersistenceLive`) or uses in-memory replay caching (memory test harnesses).
  * - Canonical PDF cache key including both document revision and workspace revision (core-ports §5.5, W7).
  */
 
@@ -15,9 +17,12 @@ import { PDF_RENDERER_VERSION } from "@kvitbit/adapters/pdf";
 import { type PaymentQrPayload, forDocument as qrForDocument } from "@kvitbit/adapters/qr";
 import {
   CoreStore,
-  DocumentsModule,
+  type DocumentRecord,
   DocumentsRepo,
+  DocumentViewData,
+  type IssuerSnapshotRecord,
   makeRequestOutcome,
+  outstandingOf,
   ShareLinksRepo,
   type StoreUnavailable,
 } from "@kvitbit/core";
@@ -42,6 +47,7 @@ import {
 import { BlobKey, RequestOutcome } from "@kvitbit/domain/ports";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
 import * as Layer from "effect/Layer";
@@ -49,9 +55,28 @@ import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-import * as SqlClient from "effect/sql/SqlClient";
+import type * as SqlClient from "effect/sql/SqlClient";
 
 const ZERO = BigDecimal.fromStringUnsafe("0");
+/**
+ * Declares whether the active `CoreStore` persists already-projected document views in its SQL
+ * request log (`CoreStoreSql.completeLoggedRequest`) or relies on in-memory replay caching in
+ * `ServerDocumentProjectionsLive` (memory test harnesses).
+ */
+export class DocumentProjectionReplay extends Context.Service<
+  DocumentProjectionReplay,
+  { readonly sqlRequestLog: boolean }
+>()("@kvitbit/server/projections/documents/DocumentProjectionReplay") {}
+
+export const DocumentProjectionReplaySql: Layer.Layer<DocumentProjectionReplay> = Layer.succeed(
+  DocumentProjectionReplay,
+  { sqlRequestLog: true },
+);
+
+export const DocumentProjectionReplayMemory: Layer.Layer<DocumentProjectionReplay> = Layer.succeed(
+  DocumentProjectionReplay,
+  { sqlRequestLog: false },
+);
 
 const sha256HexSync = (value: string): string =>
   new Bun.CryptoHasher("sha256").update(value).digest("hex");
@@ -85,7 +110,7 @@ export interface DocumentPaymentQrInput {
   readonly number: string | null;
   readonly currency: CurrencyCode;
   readonly amount: BigDecimal.BigDecimal;
-  readonly issuer: DocumentsModule.IssuerSnapshotRecord;
+  readonly issuer: IssuerSnapshotRecord;
   readonly variableSymbol?: string | null | undefined;
   readonly dueOn: IsoDate | null;
 }
@@ -125,7 +150,7 @@ const VatBreakdownJson = Schema.toCodecJson(VatBreakdown);
 const decodeTotals = Schema.decodeUnknownEffect(
   Schema.Union([Schema.fromJsonString(VatBreakdownJson), VatBreakdownJson]),
 );
-const IssuerSnapshotData = DocumentsModule.DocumentViewData.fields.issuer;
+const IssuerSnapshotData = DocumentViewData.fields.issuer;
 
 /**
  * Computes the exact frozen fields (`variableSymbol`, `orderNumber`, `note`, `amountDue`,
@@ -141,7 +166,7 @@ export const projectDocumentFromSql = Effect.fn("projectDocumentFromSql")(functi
     readonly status: DocumentView["status"];
     readonly number: string | null;
     readonly currency: CurrencyCode;
-    readonly issuer: DocumentsModule.IssuerSnapshotRecord;
+    readonly issuer: IssuerSnapshotRecord;
     readonly dueOn: IsoDate | null;
   },
 ) {
@@ -204,7 +229,7 @@ export const projectDocumentFromSql = Effect.fn("projectDocumentFromSql")(functi
           ),
         { concurrency: 1 },
       ).pipe(Effect.orDie);
-      amountDue = DocumentsModule.outstandingOf(
+      amountDue = outstandingOf(
         {
           kind: docRow.kind,
           status: docRow.status,
@@ -238,7 +263,7 @@ export const projectDocumentFromSql = Effect.fn("projectDocumentFromSql")(functi
 
 const currentAmountDue = Effect.fnUntraced(function* (
   workspaceId: WorkspaceId,
-  record: DocumentsModule.DocumentRecord,
+  record: DocumentRecord,
   documentsRepo: DocumentsRepo["Service"],
 ) {
   if (record.status === "draft") {
@@ -252,7 +277,7 @@ const currentAmountDue = Effect.fnUntraced(function* (
   );
   const creditNotes =
     creditIds.length === 0 ? [] : yield* documentsRepo.getMany(workspaceId, creditIds);
-  return DocumentsModule.outstandingOf(record, creditNotes);
+  return outstandingOf(record, creditNotes);
 });
 
 const historicalAmountDue = (view: DocumentView) =>
@@ -271,7 +296,7 @@ const historicalAmountDue = (view: DocumentView) =>
 export const resolveDocumentFieldsAtRevision = (params: {
   readonly workspaceId: WorkspaceId;
   readonly view: DocumentView;
-  readonly record: DocumentsModule.DocumentRecord;
+  readonly record: DocumentRecord;
   readonly documentsRepo: DocumentsRepo["Service"];
 }): Effect.Effect<ResolvedDocumentFields, StoreUnavailable> =>
   Effect.gen(function* () {
@@ -620,53 +645,57 @@ const projectDocumentOperations = (
   ),
 });
 
-const ProjectedDocumentsLive: Layer.Layer<Documents, never, Documents | DocumentsRepo> =
-  Layer.effect(
-    Documents,
-    Effect.gen(function* () {
-      const baseDocuments = yield* Documents;
-      const documentsRepo = yield* DocumentsRepo;
-      const sqlClient = yield* Effect.serviceOption(SqlClient.SqlClient);
-      const hasSqlRequestLog = Option.isSome(sqlClient);
-      const projectView: ProjectDocumentView = (caller, view, wasReplayed) =>
-        projectMemberDocumentView(caller, view, documentsRepo, hasSqlRequestLog, wasReplayed);
+const ProjectedDocumentsLive: Layer.Layer<
+  Documents,
+  never,
+  Documents | DocumentsRepo | DocumentProjectionReplay
+> = Layer.effect(
+  Documents,
+  Effect.gen(function* () {
+    const baseDocuments = yield* Documents;
+    const documentsRepo = yield* DocumentsRepo;
+    const { sqlRequestLog: hasSqlRequestLog } = yield* DocumentProjectionReplay;
+    const projectView: ProjectDocumentView = (caller, view, wasReplayed) =>
+      projectMemberDocumentView(caller, view, documentsRepo, hasSqlRequestLog, wasReplayed);
 
-      return Documents.of({
-        ...baseDocuments,
-        ...projectDocumentOperations(baseDocuments, projectView),
-        ...projectKeyedDocumentWrites(baseDocuments, projectView, hasSqlRequestLog),
-      });
-    }),
-  );
+    return Documents.of({
+      ...baseDocuments,
+      ...projectDocumentOperations(baseDocuments, projectView),
+      ...projectKeyedDocumentWrites(baseDocuments, projectView, hasSqlRequestLog),
+    });
+  }),
+);
 
-const ProjectedTemplatesLive: Layer.Layer<Templates, never, Templates | DocumentsRepo> =
-  Layer.effect(
-    Templates,
-    Effect.gen(function* () {
-      const baseTemplates = yield* Templates;
-      const documentsRepo = yield* DocumentsRepo;
-      const sqlClient = yield* Effect.serviceOption(SqlClient.SqlClient);
-      const hasSqlRequestLog = Option.isSome(sqlClient);
-      const memoryReplays = new Map<string, DocumentView>();
+const ProjectedTemplatesLive: Layer.Layer<
+  Templates,
+  never,
+  Templates | DocumentsRepo | DocumentProjectionReplay
+> = Layer.effect(
+  Templates,
+  Effect.gen(function* () {
+    const baseTemplates = yield* Templates;
+    const documentsRepo = yield* DocumentsRepo;
+    const { sqlRequestLog: hasSqlRequestLog } = yield* DocumentProjectionReplay;
+    const memoryReplays = new Map<string, DocumentView>();
 
-      return Templates.of({
-        ...baseTemplates,
-        use: Effect.fn("Templates.use")((caller, template, input, opts) =>
-          runKeyedProjection({
-            caller,
-            method: "templates.use",
-            requestKey: opts?.requestKey,
-            hasSqlRequestLog,
-            memoryReplays,
-            identityOf: (v) => `${v.id}:${v.revision}`,
-            execute: baseTemplates.use(caller, template, input, opts),
-            project: (view, wasReplayed) =>
-              projectMemberDocumentView(caller, view, documentsRepo, hasSqlRequestLog, wasReplayed),
-          }),
-        ),
-      });
-    }),
-  );
+    return Templates.of({
+      ...baseTemplates,
+      use: Effect.fn("Templates.use")((caller, template, input, opts) =>
+        runKeyedProjection({
+          caller,
+          method: "templates.use",
+          requestKey: opts?.requestKey,
+          hasSqlRequestLog,
+          memoryReplays,
+          identityOf: (v) => `${v.id}:${v.revision}`,
+          execute: baseTemplates.use(caller, template, input, opts),
+          project: (view, wasReplayed) =>
+            projectMemberDocumentView(caller, view, documentsRepo, hasSqlRequestLog, wasReplayed),
+        }),
+      ),
+    });
+  }),
+);
 
 const ProjectedPublicShareLinksLive: Layer.Layer<
   PublicShareLinks,
@@ -713,14 +742,17 @@ const ProjectedPublicShareLinksLive: Layer.Layer<
 
 /**
  * Wraps `Documents`, `Templates`, and `PublicShareLinks` with the server's canonical read
- * projections:
- * - populates `paymentQr` using the outstanding balance (`outstandingOf`, omitted for drafts
- *   and zero balances) and revision-aware `variableSymbol`;
- * - signals explicit template overrides on `Documents.pdf` without reading workspace state
- *   before core authorization (R1a).
+ * projections: populates `paymentQr` using the outstanding balance (`outstandingOf`, omitted
+ * for drafts and zero balances) and revision-aware `variableSymbol`.
  */
 export const ServerDocumentProjectionsLive: Layer.Layer<
   Documents | Templates | PublicShareLinks,
   never,
-  Documents | Templates | PublicShareLinks | CoreStore | DocumentsRepo | ShareLinksRepo
+  | Documents
+  | Templates
+  | PublicShareLinks
+  | CoreStore
+  | DocumentsRepo
+  | ShareLinksRepo
+  | DocumentProjectionReplay
 > = Layer.mergeAll(ProjectedDocumentsLive, ProjectedTemplatesLive, ProjectedPublicShareLinksLive);

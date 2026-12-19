@@ -13,8 +13,7 @@ import * as Str from "effect/String";
 export const invalid = (issue: Issue): Invalid => Invalid.make({ issues: [issue] });
 
 /** Removes spaces and uppercases, so "cz65 2010 ..." and "CZ652010..." compare equal. */
-export const normalizeIban = (iban: string): string =>
-  Str.toUpperCase(Str.replace(/\s+/g, "")(iban));
+const normalizeIban = (iban: string): string => Str.toUpperCase(Str.replace(/\s+/g, "")(iban));
 
 /**
  * Registered BBAN formats for every country in the SWIFT IBAN registry, in its notation
@@ -156,7 +155,7 @@ export const isValidIban = (iban: string): boolean => {
 /** ISO 9362 BIC: 8 or 11 characters. */
 const BIC_PATTERN = /^[A-Z]{6}[A-Z0-9]{2}(?:[A-Z0-9]{3})?$/;
 
-export const isValidBic = (bic: string): boolean => BIC_PATTERN.test(bic);
+const isValidBic = (bic: string): boolean => BIC_PATTERN.test(bic);
 
 export const validIban: {
   (raw: string): (field: string) => Result.Result<string, Invalid>;

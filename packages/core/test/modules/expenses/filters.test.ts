@@ -4,7 +4,7 @@ import * as EffectArray from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Ref from "effect/Ref";
-import { decodeSummary, FakeSupplierDirectory } from "../../../src/modules/expenses";
+import { FakeSupplierDirectory } from "../../../src/testing";
 import { member, WORKSPACE_A, withoutStackTrace } from "../../helpers";
 import { czkInput, record, SUPPLIER_CONTACT, scenario } from "./fixtures";
 
@@ -45,9 +45,9 @@ describe("Expenses.list supplierContactId filter and summary field", () => {
                 }),
               );
         return {
-          all: EffectArray.map(all.items, (item) => decodeSummary(item)),
-          onlyA: EffectArray.map(onlyA.items, (item) => decodeSummary(item)),
-          onlyB: EffectArray.map(onlyB.items, (item) => decodeSummary(item)),
+          all: all.items,
+          onlyA: onlyA.items,
+          onlyB: onlyB.items,
           mismatch,
         };
       }),

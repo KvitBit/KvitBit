@@ -12,6 +12,13 @@
 import { parseArgs } from "node:util";
 import * as BunRuntime from "@effect/platform-bun/BunRuntime";
 import * as BunServices from "@effect/platform-bun/BunServices";
+import {
+  type LedgerState,
+  makeGcsLedger,
+  ReleaseError,
+  type ReleaseManifest,
+} from "@kvitbit/alchemy/release/ledger";
+import { contractionSourceRefs, migrationRoot } from "@kvitbit/alchemy/release/migration-contracts";
 import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
@@ -25,16 +32,6 @@ import * as Option from "effect/Option";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-import {
-  type LedgerState,
-  makeGcsLedger,
-  ReleaseError,
-  type ReleaseManifest,
-} from "../infra/alchemy/src/release/ledger";
-import {
-  contractionSourceRefs,
-  migrationRoot,
-} from "../infra/alchemy/src/release/migration-contracts";
 import { runCommand } from "./check-migration-compat";
 
 class SoakError extends Schema.TaggedError<SoakError, { readonly brand: unique symbol }>()(
@@ -604,7 +601,7 @@ const livePorts = Effect.gen(function* () {
       SoakError.make({ message: `Could not obtain GCS access token: ${String(cause)}` }),
     ),
   );
-  const gcsLedger = makeGcsLedger({
+  const gcsLedger = yield* makeGcsLedger({
     bucket,
     object,
     accessToken: gcsToken.pipe(

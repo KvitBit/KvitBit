@@ -126,7 +126,7 @@ const makeDoc = (overrides: Partial<DocumentView> = {}): DocumentView => ({
   revision: 2,
   taxDocument: true,
   contact: ContactSnapshot.make({
-    contactId: "01937c7a-0000-7000-8000-000000000105",
+    contactId: ContactId.make("01937c7a-0000-7000-8000-000000000105"),
     name: "Acme s.r.o.",
     ico: "12345678",
     dic: "CZ12345678",
@@ -146,9 +146,9 @@ const makeDoc = (overrides: Partial<DocumentView> = {}): DocumentView => ({
     web: null,
     regime: "vat_payer",
     bankAccount: {
-      id: "01937c7a-0000-7000-8000-000000000103",
+      id: BankAccountId.make("01937c7a-0000-7000-8000-000000000103"),
       name: "CZK hlavní",
-      currency: "CZK",
+      currency: CurrencyCode.make("CZK"),
       accountNumber: null,
       iban: "CZ6508000000192000145399",
       bic: "GIBACZPX",
@@ -165,12 +165,12 @@ const makeDoc = (overrides: Partial<DocumentView> = {}): DocumentView => ({
       id: LineId.make("01937c7a-0000-7000-8000-000000000107"),
       item: null,
       description: "Consulting",
-      quantity: "2",
+      quantity: BigDecimal.fromStringUnsafe("2"),
       unit: "h",
-      unitPrice: "1000",
+      unitPrice: BigDecimal.fromStringUnsafe("1000"),
       treatment: "standard",
-      ratePercent: "21",
-      amount: "2000",
+      ratePercent: BigDecimal.fromStringUnsafe("21"),
+      amount: BigDecimal.fromStringUnsafe("2000"),
       deducts: null,
     }),
   ],
@@ -205,10 +205,12 @@ describe("documents codecs & badges", () => {
     expect(String(addDaysIso("2026-11-24", 14))).toBe("2026-12-08");
   });
 
-  test("parseDocumentSummary and parsePaymentView decode opaque wire shapes", () => {
+  test("parseDocumentSummary and parsePaymentView project closed wire views", () => {
+    const czk = CurrencyCode.make("CZK");
+    const docId = DocumentId.make("01937c7a-0000-7000-8000-000000000001");
     const summary = parseDocumentSummary(
       DocumentSummary.make({
-        id: "01937c7a-0000-7000-8000-000000000001",
+        id: docId,
         kind: "proforma",
         number: "ZF-2026-001",
         status: "issued",
@@ -216,10 +218,13 @@ describe("documents codecs & badges", () => {
         settlement: "partially_paid",
         overdue: true,
         revision: 3,
-        contact: { id: "01937c7a-0000-7000-8000-000000000002", name: "Acme s.r.o." },
-        issuedOn: "2026-11-01",
-        dueOn: "2026-11-15",
-        total: { amount: "12100.00", currency: "CZK" },
+        contact: {
+          id: ContactId.make("01937c7a-0000-7000-8000-000000000002"),
+          name: "Acme s.r.o.",
+        },
+        issuedOn: IsoDate.make("2026-11-01"),
+        dueOn: IsoDate.make("2026-11-15"),
+        total: { amount: BigDecimal.fromStringUnsafe("12100.00"), currency: czk },
       }),
     );
     expect(summary.number).toBe("ZF-2026-001");
@@ -230,11 +235,13 @@ describe("documents codecs & badges", () => {
       PaymentView.make({
         id: PaymentId.make("01937c7a-0000-7000-8000-000000000003"),
         revision: 1,
-        amount: { amount: "5000", currency: "CZK" },
-        paidOn: "2026-11-10",
+        target: { document: docId },
+        amount: { amount: BigDecimal.fromStringUnsafe("5000"), currency: czk },
+        paidOn: IsoDate.make("2026-11-10"),
         method: "bank_transfer",
         note: "Deposit",
-        taxDocument: "01937c7a-0000-7000-8000-000000000004",
+        taxDocument: DocumentId.make("01937c7a-0000-7000-8000-000000000004"),
+        bankMovementId: null,
         createdAt: "2026-11-10T10:00:00Z",
       }),
     );

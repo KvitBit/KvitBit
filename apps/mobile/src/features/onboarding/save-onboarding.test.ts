@@ -8,12 +8,12 @@ import {
   WorkspaceSlug,
 } from "@kvitbit/domain/contract";
 import { sessionCookie } from "@kvitbit/ui-port/api/transport";
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
 import { makeSessionApiRunner } from "../../runtime/api-client-runtime";
 import { isRequestIntentExpired } from "../../runtime/request-intent";
+import { testAsyncStorage } from "../../testing/key-value-storage-stand-in";
 import { jsonText, requestIntentSlot, sha256 } from "./onboarding.testkit";
 import {
   makeOnboardingStore,
@@ -33,6 +33,59 @@ const branding = {
   logo: null,
   stamp: null,
 };
+
+const workspaceWire = (overrides: {
+  readonly id?: string;
+  readonly slug?: string;
+  readonly revision: number;
+  readonly issuingEntity?: {
+    readonly dic?: string | null;
+    readonly address?: {
+      readonly street: string;
+      readonly city: string;
+      readonly postalCode: string;
+      readonly country: string;
+    };
+  };
+}) => ({
+  id: overrides.id ?? WORKSPACE_ID,
+  slug: overrides.slug ?? WORKSPACE_SLUG,
+  name: "Acme",
+  closed: false,
+  revision: overrides.revision,
+  issuingEntity: {
+    name: "Acme",
+    ico: "12345678",
+    dic: overrides.issuingEntity?.dic ?? "CZ123",
+    address: overrides.issuingEntity?.address ?? {
+      street: "Main 1",
+      city: "Prague",
+      postalCode: "11000",
+      country: "CZ",
+    },
+    legalForm: null,
+    registerEntry: null,
+    email: "info@acme.cz",
+    phone: null,
+    web: null,
+  },
+  taxRegime: "non_vat_payer",
+  taxRegimeHistory: [],
+  defaults: {
+    currency: "CZK",
+    language: "en",
+    dueDays: 14,
+    paymentMethod: "bank_transfer",
+    defaultNote: null,
+    paymentRounding: "none",
+    paymentTaxDocumentAutoSend: false,
+    preferredSeriesByKind: {},
+  },
+  reminderPolicy: { enabled: false, proformas: false, offsetsDays: [] },
+  bankAccounts: [],
+  branding,
+});
+
 const unavailable = () =>
   Response.json({ _tag: "Unavailable", dependency: "database" }, { status: 503 });
 const TRAILING_SLASH = /\/$/;
@@ -115,7 +168,7 @@ const memoryStorage = (): {
 };
 
 test("atomic provision sends workspace, issuingEntity, and bankAccount in one request and replays its idempotency key after transient failure", async () => {
-  const workspace = { id: WORKSPACE_ID, revision: 1, slug: WORKSPACE_SLUG, branding };
+  const workspace = workspaceWire({ id: WORKSPACE_ID, revision: 1, slug: WORKSPACE_SLUG });
   const keys: string[] = [];
   const bodies: unknown[] = [];
   const api = startApi({
@@ -133,7 +186,7 @@ test("atomic provision sends workspace, issuingEntity, and bankAccount in one re
   const input = {
     workspace: NewWorkspace.make({ name: "Acme" }),
     issuingEntity: IssuingEntityPatch.make({ dic: "CZ123" }),
-    bankAccount: BankAccountInput.make({ iban: "CZ0000" }),
+    bankAccount: BankAccountInput.make({ iban: "CZ0000", currency: CurrencyCode.make("CZK") }),
   };
 
   const first = await saveOnboarding(api, input, { scope, fields, store });
@@ -162,13 +215,13 @@ test("atomic provision sends workspace, issuingEntity, and bankAccount in one re
   expect(bodies[0]).toEqual({
     workspace: { name: "Acme" },
     issuingEntity: { dic: "CZ123" },
-    bankAccount: { iban: "CZ0000" },
+    bankAccount: { iban: "CZ0000", currency: "CZK" },
   });
   expect(await store.read(scope.origin, scope.userId)).toBeNull();
 });
 
 test("persistSuccess clears draft before removing the provision key and retains the key if clearing fails", async () => {
-  const workspace = { id: WORKSPACE_ID, revision: 1, slug: "acme-persist", branding };
+  const workspace = workspaceWire({ id: WORKSPACE_ID, revision: 1, slug: "acme-persist" });
   const keys: string[] = [];
   const api = startApi({
     provision: (request) => {
@@ -194,7 +247,7 @@ test("persistSuccess clears draft before removing the provision key and retains 
         throw new Error("simulated storage clear failure");
       }
       if (keyPresentDuringClear === null) {
-        keyPresentDuringClear = (await AsyncStorage.getItem(provisionSlot)) !== null;
+        keyPresentDuringClear = (await testAsyncStorage.getItem(provisionSlot)) !== null;
       }
       await baseStore.clear(origin, userId);
     },
@@ -202,21 +255,21 @@ test("persistSuccess clears draft before removing the provision key and retains 
 
   const input = {
     workspace: NewWorkspace.make({ name: "Acme Persist" }),
-    bankAccount: BankAccountInput.make({ iban: "CZ9999" }),
+    bankAccount: BankAccountInput.make({ iban: "CZ9999", currency: CurrencyCode.make("CZK") }),
   };
   const fields = sampleFields({ name: "Acme Persist", iban: "CZ9999" });
 
   // Attempt 1: provision commits on server, store.clear throws -> key stays intact.
   const first = await saveOnboarding(api, input, { scope, fields, store });
   expect(first._tag).toBe("Err");
-  expect(await AsyncStorage.getItem(provisionSlot)).not.toBeNull();
+  expect(await testAsyncStorage.getItem(provisionSlot)).not.toBeNull();
 
   // Attempt 2: replays the same key, clears draft while key is still present, then clears key.
   const second = await saveOnboarding(api, input, { scope, fields, store });
   expect(second._tag).toBe("Ok");
   expect(keys[0]).toBe(keys[1]);
   expect<boolean | null>(keyPresentDuringClear).toBe(true);
-  expect(await AsyncStorage.getItem(provisionSlot)).toBeNull();
+  expect(await testAsyncStorage.getItem(provisionSlot)).toBeNull();
   expect(await baseStore.read(scope.origin, scope.userId)).toBeNull();
 });
 
@@ -252,13 +305,13 @@ test("expired replay window returns expired error without resending", async () =
   const owner = onboardingOwner(scope);
   const input = {
     workspace: NewWorkspace.make({ name: "Acme" }),
-    bankAccount: BankAccountInput.make({ iban: "CZ7777" }),
+    bankAccount: BankAccountInput.make({ iban: "CZ7777", currency: CurrencyCode.make("CZK") }),
   };
   const fingerprint = await sha256(
-    jsonText({ bankAccount: { iban: "CZ7777" }, workspace: { name: "Acme" } }),
+    jsonText({ bankAccount: { currency: "CZK", iban: "CZ7777" }, workspace: { name: "Acme" } }),
   );
   const slot = await requestIntentSlot([owner, "onboard/provision"]);
-  await AsyncStorage.setItem(
+  await testAsyncStorage.setItem(
     slot,
     jsonText({
       [fingerprint]: {
@@ -277,5 +330,5 @@ test("expired replay window returns expired error without resending", async () =
   expect(outcome._tag === "Err" && isRequestIntentExpired(outcome.error)).toBe(true);
   expect(calls).toEqual([]);
   expect(await store.read(scope.origin, scope.userId)).not.toBeNull();
-  await AsyncStorage.removeItem(slot);
+  await testAsyncStorage.removeItem(slot);
 });

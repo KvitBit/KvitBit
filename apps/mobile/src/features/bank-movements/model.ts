@@ -25,8 +25,8 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import type { BadgeTone } from "../../ui";
-import { parseDecimalInput, parseDocumentSummary } from "../documents/codecs";
-import { decodeExpenseSummary } from "../expenses/model";
+import { parseDecimalInput, parseDocumentSummary } from "../shared/document-codecs";
+import { decodeExpenseSummary } from "../shared/expense-codecs";
 
 export type BankMovementStatusFilter = "all" | BankMovementStatus;
 export type BankMovementDirectionFilter = "all" | BankMovementDirection;
@@ -84,7 +84,7 @@ export const signedMovementAmount = ({
 export const isPositiveMoney = (money: Money): boolean =>
   BigDecimal.isGreaterThan(money.amount, BigDecimal.fromBigInt(0n));
 
-export const formatDecimalForInput = (value: BigDecimal.BigDecimal): string =>
+const formatDecimalForInput = (value: BigDecimal.BigDecimal): string =>
   value.pipe(BigDecimal.normalize, BigDecimal.format);
 
 export interface AllocationProportions {

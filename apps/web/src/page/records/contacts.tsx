@@ -906,12 +906,15 @@ const contactDefaultsFromEditor = (ed: ContactEditor): ContactDefaults => ({
 });
 
 const buildContactPayload = (ed: ContactEditor): ContactInput => {
-  const roles: Array<ContactRoleLiteral> = [];
-  if (ed.isCustomer) roles.push("customer");
-  if (ed.isSupplier) roles.push("supplier");
+  let roles: readonly [ContactRoleLiteral, ...Array<ContactRoleLiteral>] = ["customer"];
+  if (ed.isCustomer && ed.isSupplier) {
+    roles = ["customer", "supplier"];
+  } else if (ed.isSupplier) {
+    roles = ["supplier"];
+  }
 
   return ContactInput.make({
-    roles: roles.length > 0 ? roles : ["customer"],
+    roles,
     name: Str.trim(ed.name),
     ico: normalizeOptionalText(Format.normalizeIco)(ed.ico),
     dic: normalizeOptionalText(Format.normalizeVatId)(ed.dic),
@@ -947,12 +950,29 @@ const contactFields = new Map([
 const contactField = (key: string) => `contact-${contactFields.get(key) ?? key}`;
 
 const reviewEditor = (ed: ContactEditor, candidate: Schema.Json) => {
-  if (!Schema.is(Schema.JsonObject)(candidate)) return;
-  const decoded = Option.getOrUndefined(Schema.decodeOption(ContactInput)(candidate));
+  if (ed.id === null || !Schema.is(Schema.JsonObject)(candidate)) return;
+  const decoded = Option.getOrUndefined(
+    Schema.decodeOption(Schema.toCodecJson(ContactInput))(candidate),
+  );
   if (decoded === undefined) return;
   const normalized = normalizeContact({
-    ...decoded,
-    id: ed.id,
+    id: ContactId.make(ed.id),
+    roles: decoded.roles ?? ["customer"],
+    name: decoded.name ?? "",
+    ico: decoded.ico ?? null,
+    dic: decoded.dic ?? null,
+    legalForm: decoded.legalForm ?? null,
+    address: {
+      street: decoded.address?.street ?? null,
+      city: decoded.address?.city ?? null,
+      postalCode: decoded.address?.postalCode ?? null,
+      country: decoded.address?.country ?? "CZ",
+    },
+    billingEmails: decoded.billingEmails ?? [],
+    phone: decoded.phone ?? null,
+    note: decoded.note ?? null,
+    archived: false,
+    registryFetchedAt: null,
     revision: ed.revision ?? 1,
     defaults: decoded.defaults ?? {},
   });

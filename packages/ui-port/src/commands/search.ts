@@ -29,7 +29,7 @@ export type Section =
 export type EmptySection = "context" | "recent" | "quick" | "workspaces";
 
 /** `>` actions, `@` contacts, `#` documents, `/` pages; no prefix searches everything. */
-export type Scope = "all" | "actions" | "contacts" | "documents" | "navigate";
+type Scope = "all" | "actions" | "contacts" | "documents" | "navigate";
 
 const PREFIXES: Readonly<Record<string, Exclude<Scope, "all">>> = {
   ">": "actions",
@@ -73,7 +73,7 @@ export interface Group<A, S extends string> {
   readonly hits: ReadonlyArray<Hit<A>>;
 }
 
-export interface Target<A> {
+interface Target<A> {
   readonly t: Prepared;
   readonly a: Prepared;
   readonly d: Prepared;

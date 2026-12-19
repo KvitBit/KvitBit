@@ -4,12 +4,9 @@
  */
 export {
   type BookConnection,
-  type BookKind,
   type CarddavError,
   CarddavRefused,
   CarddavUnavailable,
   type CardFetchResult,
-  RemoteAddressBook,
   type RemoteCardData,
-  UnavailableReason,
 } from "@kvitbit/domain/ports";

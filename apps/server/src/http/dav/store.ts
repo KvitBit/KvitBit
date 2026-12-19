@@ -6,13 +6,7 @@ import type { VCardContact } from "@kvitbit/adapters/vcard";
 import type { ContactId, WorkspaceId } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
-import type {
-  DavCardEtagRow,
-  DavCardRow,
-  DavContactsRepo,
-} from "../../persistence/repos/davContacts";
-
-export type CardEtag = DavCardEtagRow;
+import type { DavCardRow, DavContactsRepo } from "../../persistence/repos/davContacts";
 
 export interface DavCard {
   readonly id: string;

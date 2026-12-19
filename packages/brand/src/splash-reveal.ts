@@ -371,9 +371,9 @@ const turnMotion = (u: number, t: SplashRevealTuning, l: SplashRevealLayout): Tu
 
 // ---------- frame ----------
 
-export type SplashRevealPhase = "mark" | "negative" | "slash";
+type SplashRevealPhase = "mark" | "negative" | "slash";
 
-export interface SplashRevealStrip {
+interface SplashRevealStrip {
   readonly k: number;
   /** Strip group transform (rotated frame shifted along the seam), or `undefined` once it has flown off. */
   readonly matrix: Affine | undefined;

@@ -48,7 +48,7 @@ beforeEach(async () => {
       });
     }),
   );
-  contactId = Schema.decodeUnknownEffect(Schema.String)(contact["id"]).pipe(Effect.runSync);
+  contactId = contact.id;
 });
 
 afterEach(async () => {

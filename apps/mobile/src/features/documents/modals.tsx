@@ -22,7 +22,6 @@ import * as Result from "effect/Result";
 import * as Str from "effect/String";
 import { useEffect, useMemo, useState } from "react";
 import { View } from "react-native";
-import type { LocalCopy } from "../../i18n/i18n-context";
 import { useI18n } from "../../i18n/i18n-provider";
 import { useTheme } from "../../theme/theme-provider";
 import {
@@ -117,7 +116,7 @@ export function RecordPaymentModal(props: {
   readonly onDismissed?: (() => void) | undefined;
   readonly onSubmit: (values: RecordPaymentFormValues) => void;
 }) {
-  const { t, local } = useI18n();
+  const { t } = useI18n();
   const defaultAmountText = decimalToInputString(props.defaultAmount);
   const [amountText, setAmountText] = useState(defaultAmountText);
   const [paidOn, setPaidOn] = useState<string>(() => todayIsoPrague());
@@ -141,29 +140,11 @@ export function RecordPaymentModal(props: {
       parsedAmount === null ||
       BigDecimal.isLessThanOrEqualTo(parsedAmount, BigDecimal.fromBigInt(0n))
     ) {
-      setError(
-        local({
-          cs: "Zadejte kladnou částku.",
-          en: "Enter a positive amount.",
-          pl: "Wpisz dodatnią kwotę.",
-          sk: "Zadajte kladnú sumu.",
-          uk: "Введіть додатну суму.",
-          vi: "Nhập số tiền dương.",
-        }),
-      );
+      setError(t("mobile.documents.enterAPositiveAmount"));
       return;
     }
     if (parseIsoDate(paidOn) === undefined) {
-      setError(
-        local({
-          cs: "Použijte datum RRRR-MM-DD.",
-          en: "Use YYYY-MM-DD date format.",
-          pl: "Wpisz datę w formacie RRRR-MM-DD.",
-          sk: "Zadajte dátum vo formáte RRRR-MM-DD.",
-          uk: "Введіть дату у форматі РРРР-ММ-ДД.",
-          vi: "Nhập ngày theo định dạng YYYY-MM-DD.",
-        }),
-      );
+      setError(t("mobile.documents.creditNoteDateFormat"));
       return;
     }
     setError(null);
@@ -236,7 +217,7 @@ export function RemovePaymentModal(props: {
   readonly onClose: () => void;
   readonly onSubmit: (reason: string) => void;
 }) {
-  const { t, local } = useI18n();
+  const { t } = useI18n();
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [shownTaxDoc, setShownTaxDoc] = useState<boolean>(props.hasTaxDocument);
@@ -253,16 +234,7 @@ export function RemovePaymentModal(props: {
 
   const submit = () => {
     if (Str.trim(reason) === "") {
-      setError(
-        local({
-          cs: "Zadejte důvod odstranění.",
-          en: "Enter a reason.",
-          pl: "Wpisz powód usunięcia.",
-          sk: "Zadajte dôvod odstránenia.",
-          uk: "Введіть причину видалення.",
-          vi: "Nhập lý do xóa.",
-        }),
-      );
+      setError(t("mobile.documents.enterAReason"));
       return;
     }
     setError(null);
@@ -291,17 +263,7 @@ export function RemovePaymentModal(props: {
         {t("documents.payment.removeBody")}
       </Text>
       {shownTaxDoc && (
-        <Banner
-          tone="warning"
-          text={local({
-            cs: "Vystavený daňový doklad k přijaté platbě zůstane zachován; opravte jej dobropisem.",
-            en: "The issued payment tax document stays issued and needs a credit note if wrong.",
-            pl: "Wystawiona faktura zaliczkowa pozostanie bez zmian; jeśli jest błędna, wystaw fakturę korygującą.",
-            sk: "Vystavený daňový doklad k prijatej platbe zostane zachovaný; ak je chybný, opravte ho opravným daňovým dokladom.",
-            uk: "Виставлений податковий документ до отриманого платежу залишиться чинним; якщо він помилковий, виправте його коригувальним податковим документом.",
-            vi: "Chứng từ thuế cho khoản thanh toán đã phát hành vẫn được giữ nguyên; nếu sai, hãy điều chỉnh bằng hóa đơn điều chỉnh.",
-          })}
-        />
+        <Banner tone="warning" text={t("mobile.documents.theIssuedPaymentTaxDocument")} />
       )}
       <TextField
         label={t("common.confirm.reasonLabel")}
@@ -447,7 +409,7 @@ export function SendEmailModal(props: {
 }
 
 function SendPreviewCard({ preview }: { readonly preview: ServerPreview<SendPreview> }) {
-  const { t, local } = useI18n();
+  const { t } = useI18n();
   return (
     <ServerPreviewCard preview={preview} rows={3} testID="send-preview">
       {(value) => (
@@ -457,39 +419,12 @@ function SendPreviewCard({ preview }: { readonly preview: ServerPreview<SendPrev
             value={Arr.join(value.to, ", ")}
             testID="send-preview-to"
           />
-          <PreviewRow
-            label={local({
-              cs: "Předmět",
-              en: "Subject",
-              pl: "Temat",
-              sk: "Predmet",
-              uk: "Тема",
-              vi: "Tiêu đề",
-            })}
-            value={value.subject}
-          />
+          <PreviewRow label={t("mobile.documents.subject")} value={value.subject} />
           {Predicate.isNotNullish(value.body) && (
-            <PreviewRow
-              label={local({
-                cs: "Zpráva",
-                en: "Message",
-                pl: "Wiadomość",
-                sk: "Správa",
-                uk: "Повідомлення",
-                vi: "Nội dung",
-              })}
-              value={value.body}
-            />
+            <PreviewRow label={t("mobile.documents.message")} value={value.body} />
           )}
           <PreviewRow
-            label={local({
-              cs: "Přílohy",
-              en: "Attachments",
-              pl: "Załączniki",
-              sk: "Prílohy",
-              uk: "Вкладення",
-              vi: "Tệp đính kèm",
-            })}
+            label={t("mobile.documents.attachments")}
             value={Arr.join(
               Arr.map(value.attachments, (a) => a.filename),
               ", ",
@@ -523,7 +458,7 @@ export function CancelDocumentModal(props: {
   readonly onClose: () => void;
   readonly onSubmit: (values: { readonly reason: string; readonly on?: IsoDate }) => void;
 }) {
-  const { t, local } = useI18n();
+  const { t } = useI18n();
   const [reason, setReason] = useState("");
   const [onDate, setOnDate] = useState<string>(() => todayIsoPrague());
   const [error, setError] = useState<string | null>(null);
@@ -538,29 +473,11 @@ export function CancelDocumentModal(props: {
 
   const submit = () => {
     if (Str.trim(reason) === "") {
-      setError(
-        local({
-          cs: "Zadejte důvod storna.",
-          en: "Enter a reason.",
-          pl: "Wpisz powód anulowania.",
-          sk: "Zadajte dôvod storna.",
-          uk: "Введіть причину скасування.",
-          vi: "Nhập lý do hủy.",
-        }),
-      );
+      setError(t("mobile.documents.enterAReason2"));
       return;
     }
     if (Str.trim(onDate) !== "" && parseIsoDate(onDate) === undefined) {
-      setError(
-        local({
-          cs: "Použijte datum RRRR-MM-DD.",
-          en: "Use YYYY-MM-DD date format.",
-          pl: "Wpisz datę w formacie RRRR-MM-DD.",
-          sk: "Zadajte dátum vo formáte RRRR-MM-DD.",
-          uk: "Введіть дату у форматі РРРР-ММ-ДД.",
-          vi: "Nhập ngày theo định dạng YYYY-MM-DD.",
-        }),
-      );
+      setError(t("mobile.documents.creditNoteDateFormat"));
       return;
     }
     setError(null);
@@ -642,31 +559,10 @@ function selectedCreditNoteLines(
 }
 
 const creditNoteErrorCopy = {
-  reason: {
-    cs: "Zadejte důvod opravy.",
-    en: "Enter a correction reason.",
-    pl: "Wpisz przyczynę korekty.",
-    sk: "Zadajte dôvod opravy.",
-    uk: "Введіть причину коригування.",
-    vi: "Nhập lý do điều chỉnh.",
-  },
-  date: {
-    cs: "Použijte datum RRRR-MM-DD.",
-    en: "Use YYYY-MM-DD date format.",
-    pl: "Wpisz datę w formacie RRRR-MM-DD.",
-    sk: "Zadajte dátum vo formáte RRRR-MM-DD.",
-    uk: "Введіть дату у форматі РРРР-ММ-ДД.",
-    vi: "Nhập ngày theo định dạng YYYY-MM-DD.",
-  },
-  lines: {
-    cs: "Vyberte alespoň jednu položku s kladným množstvím.",
-    en: "Enter a positive quantity on at least one line.",
-    pl: "Wpisz dodatnią ilość w co najmniej jednej pozycji.",
-    sk: "Zadajte kladné množstvo aspoň pri jednej položke.",
-    uk: "Введіть додатну кількість принаймні в одній позиції.",
-    vi: "Nhập số lượng dương cho ít nhất một mục.",
-  },
-} satisfies Readonly<Record<string, LocalCopy>>;
+  reason: "mobile.documents.creditNoteReasonRequired",
+  date: "mobile.documents.creditNoteDateFormat",
+  lines: "mobile.documents.creditNoteLinesRequired",
+} as const;
 
 function creditNoteValues(
   reason: string,
@@ -697,7 +593,7 @@ export function CreditNoteModal(props: {
   readonly onClose: () => void;
   readonly onSubmit: (values: CreditNoteFormValues) => void;
 }) {
-  const { t, local } = useI18n();
+  const { t } = useI18n();
   const form = useCreditNoteForm(props.visible, props.parsedLines);
   const { mode, setMode, reason, setReason, correctedOn, setCorrectedOn, error, setError } = form;
   const { values } = form;
@@ -712,7 +608,7 @@ export function CreditNoteModal(props: {
 
   const submit = () => {
     if (Result.isFailure(values)) {
-      setError(local(creditNoteErrorCopy[values.failure]));
+      setError(t(creditNoteErrorCopy[values.failure]));
       return;
     }
     if (!confirmable) return;
@@ -793,7 +689,11 @@ function useCreditNoteForm(visible: boolean, parsedLines: ReadonlyArray<LineItem
     setCorrectedOn(todayIsoPrague());
     setQuantities(
       EffectRecord.fromEntries(
-        Arr.map(parsedLines, (line) => [line.id, decimalToInputString(line.quantity)] as const),
+        Arr.map(
+          parsedLines,
+          (line) =>
+            [line.id, line.quantity === null ? "1" : decimalToInputString(line.quantity)] as const,
+        ),
       ),
     );
     setError(null);
@@ -871,7 +771,7 @@ export function UnlockDocumentModal(props: {
   readonly onClose: () => void;
   readonly onSubmit: (reason: string) => void;
 }) {
-  const { t, local } = useI18n();
+  const { t } = useI18n();
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
 
@@ -884,16 +784,7 @@ export function UnlockDocumentModal(props: {
 
   const submit = () => {
     if (Str.trim(reason) === "") {
-      setError(
-        local({
-          cs: "Zadejte důvod odemknutí.",
-          en: "Enter a reason.",
-          pl: "Wpisz powód odblokowania.",
-          sk: "Zadajte dôvod odomknutia.",
-          uk: "Введіть причину розблокування.",
-          vi: "Nhập lý do mở khóa.",
-        }),
-      );
+      setError(t("mobile.documents.enterAReason3"));
       return;
     }
     setError(null);

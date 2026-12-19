@@ -17,7 +17,7 @@ import {
 } from "../../platform/capture/share-intent";
 import { fromMobilePromise } from "../../runtime/request-intent";
 import { useOverlay } from "../../ui";
-import { runFeatureCallback, runFeatureEffect } from "../ui-effect";
+import { runFeatureCallback, runFeatureEffect } from "../shared/ui-effect";
 import { captureIssueText } from "./capture-feedback";
 import type { CaptureAccess, CaptureJob, CaptureNetwork } from "./capture-queue";
 import { type CaptureQueueInstance, useCaptureQueue } from "./capture-queue-instance";
@@ -35,7 +35,6 @@ export function ExpenseCaptureRuntime() {
     pathname: usePathname(),
     captureId: route.captureId,
     t: i18n.t,
-    local: i18n.local,
     toast: overlay.toast,
   };
   const active = useRef(latest);
@@ -51,7 +50,6 @@ interface CaptureRuntimeView {
   readonly pathname: string;
   readonly captureId: string | undefined;
   readonly t: I18n["t"];
-  readonly local: I18n["local"];
   readonly toast: ReturnType<typeof useOverlay>["toast"];
 }
 

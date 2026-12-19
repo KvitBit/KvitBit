@@ -14,22 +14,18 @@ import { renderModern } from "./modern";
 import { prepare } from "./prepare";
 import { renderReportHtml } from "./report";
 
-export type { ChromiumOptions } from "./engine";
 export {
   ChromiumPdfEngine,
   FakePdfEngine,
   makeChromiumPdfEngine,
   makeFakePdfEngine,
   PdfEngine,
-  PdfEngineError,
 } from "./engine";
 export type {
   DocumentRenderModel,
   RenderBranding,
   RenderImage,
-  RenderIssuer,
   RenderLine,
-  RenderParty,
   RenderReference,
   ReportCell,
   ReportRenderModel,

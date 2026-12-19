@@ -1,15 +1,18 @@
 import { describe, expect, test } from "bun:test";
+import {
+  Bodies,
+  type Connection,
+  makeConnection,
+  scopeStorage,
+  type TxBody,
+  type TxSpec,
+} from "@kvitbit/local-adapters/browser";
 import { CachePlanner, emptyPlan, type StorageError, StorageQuota } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import { IDBFactory } from "fake-indexeddb";
-
-import { Bodies } from "../../src/local/idb/bodies";
-import { type Connection, makeConnection } from "../../src/local/idb/connection";
-import type { TxBody, TxSpec } from "../../src/local/idb/request";
-import { scopeStorage } from "../../src/local/idb/scope-storage";
 import { Rows, workspace } from "./fixtures";
 
 /** A real connection whose first `quotaFailures` read-write transactions fail with QuotaExceeded. */

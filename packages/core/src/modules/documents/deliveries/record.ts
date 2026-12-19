@@ -35,16 +35,7 @@ export type ReminderStepRecord = typeof ReminderStepRecord.Type;
 
 const DeliveryViewCodec: Schema.Codec<DocumentView, unknown> = DocumentViewCodec;
 
-/** Frozen copy around each link placeholder, plus the non-secret derivation reference. */
-export const DeliveryLinkSnapshot = Schema.Struct({
-  id: ShareLinkId,
-  keyVersion: Schema.Int,
-  subjectParts: Schema.Array(Schema.String),
-  bodyParts: Schema.Array(Schema.String),
-});
-export type DeliveryLinkSnapshot = typeof DeliveryLinkSnapshot.Type;
-
-/** Frozen branding snapshot captured at delivery enqueue time (J3). */
+/** Frozen workspace branding captured when a delivery is queued (J3). */
 export const DeliveryBrandingSnapshot = Schema.Struct({
   workspaceRevision: Schema.Finite,
   accentColor: Schema.String,
@@ -54,16 +45,36 @@ export const DeliveryBrandingSnapshot = Schema.Struct({
 });
 export type DeliveryBrandingSnapshot = typeof DeliveryBrandingSnapshot.Type;
 
-/** Frozen document & branding fields captured at delivery enqueue time (J3). */
-export const DeliveryRenderSnapshot = Schema.Struct({
-  variableSymbol: Schema.NullOr(Schema.String),
-  orderNumber: Schema.NullOr(Schema.String),
-  note: Schema.NullOr(Schema.String),
-  amountDue: Schema.BigDecimal,
-  template: PdfTemplate,
-  branding: Schema.optional(DeliveryBrandingSnapshot),
-});
+/**
+ * Enqueue-time render metadata stored alongside a delivery (J3):
+ * - `Frozen`: complete snapshot captured at enqueue;
+ * - `Legacy`: decoded from an older row written before snapshots existed.
+ */
+export const DeliveryRenderSnapshot = Schema.Union([
+  Schema.TaggedStruct("Frozen", {
+    variableSymbol: Schema.NullOr(Schema.String),
+    orderNumber: Schema.NullOr(Schema.String),
+    note: Schema.NullOr(Schema.String),
+    amountDue: Schema.BigDecimal,
+    template: PdfTemplate,
+    branding: Schema.optional(DeliveryBrandingSnapshot),
+  }),
+  Schema.TaggedStruct("Legacy", {}),
+]);
 export type DeliveryRenderSnapshot = typeof DeliveryRenderSnapshot.Type;
+export type FrozenDeliveryRenderSnapshot = Extract<
+  DeliveryRenderSnapshot,
+  { readonly _tag: "Frozen" }
+>;
+
+/** Frozen copy around each link placeholder, plus the non-secret derivation reference. */
+export const DeliveryLinkSnapshot = Schema.Struct({
+  id: ShareLinkId,
+  keyVersion: Schema.Int,
+  subjectParts: Schema.Array(Schema.String),
+  bodyParts: Schema.Array(Schema.String),
+});
+export type DeliveryLinkSnapshot = typeof DeliveryLinkSnapshot.Type;
 
 /** Explicit email format version: 1 = plain copy layout, 2 = structured template layout. */
 export const DeliveryFormatVersion = Schema.Literals([1, 2]);
@@ -90,10 +101,10 @@ export const DeliveryRecord = Schema.Struct({
   emailAmount: Schema.optional(Money),
   body: Schema.String.pipe(Schema.NullOr, Schema.optional),
   linkSnapshot: DeliveryLinkSnapshot.pipe(Schema.NullOr, Schema.optional),
-  /** Frozen J3 render snapshot (null marks a legacy row missing its snapshot). */
-  renderSnapshot: DeliveryRenderSnapshot.pipe(Schema.NullOr, Schema.optional),
   /** The document as queued (J3); the PDF attachment is rendered from it. */
   view: DeliveryViewCodec,
+  /** Frozen enqueue-time render metadata (J3); `Legacy` for pre-snapshot rows. */
+  renderSnapshot: Schema.optional(DeliveryRenderSnapshot),
   attachment: Schema.Struct({
     filename: Schema.String,
     contentType: Schema.String,

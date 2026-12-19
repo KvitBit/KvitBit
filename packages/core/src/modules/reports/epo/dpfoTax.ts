@@ -35,7 +35,7 @@ export const dpfoYearSupported = (year: number): boolean => DPFO_YEARS.has(year)
 /** The year's constants; an unsupported year falls back to the latest known. */
 const dpfoYear = (year: number): DpfoYear => DPFO_YEARS.get(year) ?? LATEST_YEAR;
 
-export type FlatMode = Exclude<IncomeExpenseMode, "actual">;
+type FlatMode = Exclude<IncomeExpenseMode, "actual">;
 
 interface FlatRate {
   readonly percent: number;

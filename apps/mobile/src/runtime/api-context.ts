@@ -23,7 +23,7 @@ import type {
   WriteValue,
   Written,
 } from "@kvitbit/ui-port/local";
-import { hasReviewConflict } from "@kvitbit/ui-port/local";
+import { retainsStaleConflict } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import type * as Fiber from "effect/Fiber";
@@ -48,7 +48,7 @@ export type ApiCredentials =
 
 export type ApiCall<A, E> = (api: OnlineClient) => Effect.Effect<A, E, never>;
 export type StoreCall<A, E> = (store: LocalStoreService) => Effect.Effect<A, E, never>;
-export type SessionCall<A, E> = (session: LocalSessionService) => Effect.Effect<A, E, never>;
+type SessionCall<A, E> = (session: LocalSessionService) => Effect.Effect<A, E, never>;
 
 export interface ApiRunner {
   /** Runs one online-only call through `LocalStore.online` (guarded against queued edits). */
@@ -83,15 +83,7 @@ export const editorWrite =
     written: Written<K>,
   ): Effect.Effect<Extract<Written<K>, { readonly _tag: "Confirmed" | "Queued" }>, UiError> => {
     if (written._tag === "Confirmed" || written._tag === "Queued") return Effect.succeed(written);
-    if (written.intent === null) return Effect.fail(written.error);
-    const { kind, target } = written.intent;
-    if (
-      written._tag === "Stale" &&
-      (kind === "priceList.update" ||
-        kind === "expenses.edit" ||
-        (target?._tag === "Server" && hasReviewConflict(kind)))
-    )
-      return Effect.fail(written.error);
+    if (written.intent === null || retainsStaleConflict(written)) return Effect.fail(written.error);
     return store.discard(scope, written.intent.id, written.intent.requestKey).pipe(
       Effect.catchIf(
         (discardErr) => discardErr._tag !== "PendingSync",

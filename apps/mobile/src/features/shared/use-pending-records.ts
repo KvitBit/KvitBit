@@ -15,7 +15,7 @@ import * as Schema from "effect/Schema";
 import { useCallback, useEffect, useEffectEvent } from "react";
 import { editorWrite } from "../../runtime/api-context";
 import { useApi, useScopedStoreRemote } from "../../runtime/api-runtime";
-import { runFeatureCallback } from "../ui-effect";
+import { runFeatureCallback } from "./ui-effect";
 import type { UseAutosaveResult } from "./use-autosave";
 
 export type PendingCollection = "expenses" | "priceListItems";

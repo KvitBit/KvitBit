@@ -29,7 +29,7 @@ const BASIC = /^Basic\s+(\S+)\s*$/iu;
 const API_KEY_CHARS = /^[\x21-\x7e]+$/u;
 
 /** The API Key carried as the Basic password, if the header is a well-formed Basic credential. */
-export const basicApiKey = (header: string | undefined): Option.Option<string> => {
+const basicApiKey = (header: string | undefined): Option.Option<string> => {
   const match = BASIC.exec(header ?? "");
   if (match === null) return Option.none();
   const decoded = Base64.decodeString(match[1] ?? "");

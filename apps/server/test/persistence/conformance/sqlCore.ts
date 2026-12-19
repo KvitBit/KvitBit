@@ -14,6 +14,8 @@ import {
   CaptureEmailSender,
   CaptureInvitationDelivery,
   DeliveryJobsMemory,
+  DisabledPushSender,
+  DisabledWebhookSender,
   DocumentRendererFake,
   FakeCompanyRegistry,
   FakeExportWorkflow,
@@ -24,10 +26,13 @@ import {
   InvitationTokensFake,
   MemoryBlobStorage,
   NotificationTimersMemory,
+  PushTokenCipherTest,
   RecurringWakeupsMemory,
   SecretBoxTest,
   ShareLinkKeysTest,
   type TestCoreOptions,
+  WebhookSecretCipherTest,
+  WebhookSecretGeneratorTest,
 } from "@kvitbit/core/testing";
 import * as Effect from "effect/Effect";
 import type * as Exit from "effect/Exit";
@@ -80,6 +85,11 @@ export const SqlTestCore = (options: SqlTestCoreOptions = {}) => {
     ShareLinkKeysTest,
     FakeRemoteBookLayer,
     SecretBoxTest,
+    DisabledPushSender,
+    PushTokenCipherTest,
+    DisabledWebhookSender,
+    WebhookSecretCipherTest,
+    WebhookSecretGeneratorTest,
     // Later layers win: live wake starters replace the recording twins when given.
     wakes,
   );

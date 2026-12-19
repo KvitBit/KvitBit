@@ -8,7 +8,7 @@ import * as Schema from "effect/Schema";
 import { NativeModules, Platform } from "react-native";
 import { fromMobilePromise, runMobileEffect } from "./request-intent";
 
-export const JS_API_VERSION = 8;
+export const JS_API_VERSION = 9;
 
 const UpgradeRequiredBody = Schema.TaggedStruct("UpgradeRequired", UpgradeRequiredDetails);
 export type UpgradeRequired = typeof UpgradeRequiredBody.Type;

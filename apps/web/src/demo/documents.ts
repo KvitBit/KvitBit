@@ -566,6 +566,7 @@ const recordExpensePayment = (store: DemoStore, input: RecordPaymentInput) => {
     method: input.method ?? "bank_transfer",
     note: input.note ?? null,
     taxDocument: null,
+    bankMovementId: null,
     createdAt: nowIso(),
   };
   store.expensePayments.unshift(payment);
@@ -594,6 +595,7 @@ const recordDocumentPayment = (store: DemoStore, input: RecordPaymentInput | und
     method: input?.method ?? "bank_transfer",
     note: input?.note ?? null,
     taxDocument: null,
+    bankMovementId: null,
     createdAt: "2026-11-24T13:10:00Z",
   };
   const issued: Array<DemoDocument> = [];

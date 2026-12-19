@@ -26,10 +26,9 @@ import type * as Layer from "effect/Layer";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as EffectString from "effect/String";
-import { DocumentsModule } from "../../../src/index";
+import { DocumentViewData } from "../../../src/index";
 import type { ContactForDocument, IssuerForDocument } from "../../../src/modules/documents";
-import { DocumentFixtures, DocumentsTestLayer } from "../../../src/modules/documents";
-import type { InMemoryPortsLive } from "../../../src/testing";
+import { DocumentFixtures, DocumentsTestLayer, type InMemoryPortsLive } from "../../../src/testing";
 import { member, runTest, WORKSPACE_A, WORKSPACE_B } from "../../helpers";
 
 export const dec = (s: string) => BigDecimal.fromStringUnsafe(s);
@@ -41,9 +40,7 @@ export const present = <A>(value: A | null | undefined): A => {
   return value;
 };
 
-const { DocumentViewData } = DocumentsModule;
-
-export const concreteView = (view: DocumentView): typeof DocumentViewData.Type => {
+export const concreteView = (view: DocumentView): DocumentViewData => {
   Schema.asserts(DocumentViewData, view);
   return view;
 };

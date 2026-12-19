@@ -12,9 +12,9 @@ import { useI18n } from "../../i18n/i18n-provider";
 import { navigate, param } from "../../navigation/routes";
 import { DetailCardSkeleton, EmptyState, IconButton, RemoteView, Screen } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
-import { ErrorScreen } from "../auth/error-screen";
 import { useEditReview } from "../shared/edit-model";
 import { InlineReview } from "../shared/edit-review";
+import { ErrorScreen } from "../shared/error-screen";
 import { useConflictReload } from "../shared/use-conflict-reload";
 import { useContactDetailData } from "./contact-detail-data";
 import {

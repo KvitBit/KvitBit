@@ -18,7 +18,7 @@
  */
 
 import { cronSpecs, cronsLayer } from "@kvitbit/adapters/jobs";
-import { FxFixings, ReportsModule } from "@kvitbit/core";
+import { exportBlobKey, FxFixings } from "@kvitbit/core";
 import { pragueDate } from "@kvitbit/core/engines";
 import {
   AddressBookProbe,
@@ -125,7 +125,7 @@ const recurringSweep = Effect.gen(function* () {
  * `bookId:probeAttempt:dueAtMs` like the after-commit start, so a running wake is not duplicated
  * and a lost start (or a book in outage before wakes existed) gets one.
  */
-export const addressBookProbeSweep = Effect.gen(function* () {
+const addressBookProbeSweep = Effect.gen(function* () {
   const engine = yield* WorkflowEngine.WorkflowEngine;
   const due = yield* AddressBookProbe.dueProbes();
   yield* Effect.forEach(
@@ -181,17 +181,15 @@ const reconcileExports = Effect.fnUntraced(function* (repo: HousekeepingRepo, cu
       }
       if (Exit.isSuccess(result.value.exit) && result.value.exit.value === "ready") {
         const blobs = yield* BlobStorage;
-        const bytes = yield* blobs
-          .get(ReportsModule.exportBlobKey(payload.workspaceId, payload.exportId))
-          .pipe(
-            Effect.flatMap(
-              Stream.runFold(
-                () => 0,
-                (size, chunk) => size + chunk.byteLength,
-              ),
+        const bytes = yield* blobs.get(exportBlobKey(payload.workspaceId, payload.exportId)).pipe(
+          Effect.flatMap(
+            Stream.runFold(
+              () => 0,
+              (size, chunk) => size + chunk.byteLength,
             ),
-            Effect.catchTag("BlobMissing", () => Effect.succeed(null)),
-          );
+          ),
+          Effect.catchTag("BlobMissing", () => Effect.succeed(null)),
+        );
         if (bytes !== null) {
           yield* exportJob.finish(payload.workspaceId, payload.exportId, bytes);
           return;

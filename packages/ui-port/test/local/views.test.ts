@@ -16,7 +16,6 @@ import * as TestClock from "effect/testing/TestClock";
 import { attempt } from "../../src/api/result";
 import { stringifyJson } from "../../src/json";
 import {
-  LocalEngine,
   type LocalPersistenceService,
   type LocalRemoteService,
   onlineClient,
@@ -25,6 +24,7 @@ import {
   snapshotTime,
 } from "../../src/local";
 import { CachePlanner, emptyCache, emptyPlan } from "../../src/local/cache";
+import { LocalEngineTesting } from "../../src/testing";
 import { Fake, run, setup, type Tab, USER, WS, WS2 } from "./support";
 
 const scope = { _tag: "Workspace", workspaceId: WS, userId: USER } as const;
@@ -61,7 +61,22 @@ const withViews = (
       const resolveBody = () => {
         if (state.deleted === true) return { _tag: "NotFound", entity: "Document", id: WS };
         if (state.forbidden === true) return { _tag: "Forbidden", action: "member.read" };
-        return Str.includes(request.url, "/members") ? members : [];
+        if (Str.includes(request.url, "/members")) return members;
+        if (Str.includes(request.url, "/reports/")) {
+          return {
+            report: "revenue",
+            period: { from: "2026-01-01", to: "2026-01-31" },
+            groupBy: "month",
+            rows: [],
+            totals: {
+              count: 0,
+              net: { amount: "0", currency: "CZK" },
+              vat: { amount: "0", currency: "CZK" },
+              gross: { amount: "0", currency: "CZK" },
+            },
+          };
+        }
+        return [];
       };
       const resolveStatus = () => {
         if (state.deleted === true) return 404;
@@ -97,8 +112,8 @@ const withViews = (
             }),
     };
     const engine = { ...tab.engine, remote };
-    const store = LocalEngine.makeStore(engine);
-    const session = LocalEngine.makeSession(engine);
+    const store = LocalEngineTesting.makeStore(engine);
+    const session = LocalEngineTesting.makeSession(engine);
     return {
       session,
       roster: (workspaceId = WS) =>
@@ -213,7 +228,7 @@ test.each([true, false])(
         const notice = yield* Fiber.join(peerNotice).pipe(Effect.timeout("5 seconds"));
         const event = Option.getOrThrow(notice);
         expect(event).toMatchObject({ eviction: saved ? "quota" : "quarantine" });
-        yield* LocalEngine.onNotice(peer.engine, event);
+        yield* LocalEngineTesting.onNotice(peer.engine, event);
         expect((yield* SubscriptionRef.get(peer.engine.status)).backfill).toBe(
           saved ? "quota" : "interrupted",
         );
@@ -360,7 +375,9 @@ test("reconnect wakes a mounted view even when the feed is unchanged", () =>
       const { tab, origin } = yield* setup({ locksAvailable: false });
       yield* tab.session.sync(WS);
       yield* tab.session.sync(WS);
-      yield* Effect.forkChild(LocalEngine.background(tab.engine), { startImmediately: true });
+      yield* Effect.forkChild(LocalEngineTesting.background(tab.engine), {
+        startImmediately: true,
+      });
       const waiting = yield* Effect.forkChild(Stream.runHead(tab.store.changes), {
         startImmediately: true,
       });

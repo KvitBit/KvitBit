@@ -1,13 +1,7 @@
-/** Shared test support: a real-shaped CNB feed, a scripted `fetch` and a migrated PGlite. */
-import { fileURLToPath } from "node:url";
-import { PgliteClient } from "@effect/sql-pglite";
-import { PGlite } from "@electric-sql/pglite";
+/** Shared test support: a real-shaped CNB feed and a scripted `fetch`. */
 import { ExchangeRates } from "@kvitbit/domain/ports";
-import { drizzle } from "drizzle-orm/pglite";
-import { migrate } from "drizzle-orm/pglite/migrator";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import type * as SqlClient from "effect/sql/SqlClient";
 
 /** Friday 2026-11-20 in the shape CNB serves it (a few currencies, illustrative rates). */
 export const FRIDAY_FEED = `20.11.2026 #223
@@ -41,21 +35,6 @@ export const scriptedFetch = (replies: Readonly<Record<string, Reply>>) => {
   );
   return { fetch, calls };
 };
-
-const migrationsFolder = fileURLToPath(new URL("../../../db/drizzle", import.meta.url));
-
-/** A fresh in-memory PGlite with the committed migrations applied, as an Effect `SqlClient`. */
-export const migratedPglite: Layer.Layer<SqlClient.SqlClient | PgliteClient.PgliteClient> =
-  PgliteClient.layerFrom(
-    Effect.gen(function* () {
-      const client = yield* Effect.acquireRelease(
-        Effect.sync(() => new PGlite()),
-        (pglite) => Effect.promise(() => pglite.close()),
-      );
-      yield* Effect.promise(() => migrate(drizzle({ client }), { migrationsFolder }));
-      return yield* PgliteClient.fromClient({ liveClient: client });
-    }),
-  ).pipe(Layer.orDie);
 
 /** Wraps an `ExchangeRates` service and counts the calls that reach it. */
 export const counting = (inner: ExchangeRates["Service"]) => {

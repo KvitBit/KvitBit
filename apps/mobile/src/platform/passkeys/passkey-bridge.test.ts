@@ -1,5 +1,6 @@
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import * as EffectString from "effect/String";
+import { installPasskeysStandIn } from "../../testing/expo-modules-stand-in";
 import { makeNativePasskeyBridge, type NativePasskeyModule } from "./passkey-bridge.native";
 import { makeWebPasskeyBridge, type WebCredentialsEnv } from "./passkey-bridge.web";
 import { base64UrlToBytes, bytesToBase64Url, toBase64Url } from "./passkey-codec";
@@ -147,11 +148,11 @@ describe("makeNativePasskeyBridge", () => {
 describe("makeNativePasskeyBridge through react-native-passkeys", () => {
   // Expo modules reject with an Error carrying `code`; the default loader wraps the call in Effect.
   const nativeRejection = { current: new Error("unset") };
-  mock.module("react-native-passkeys", () => ({
+  installPasskeysStandIn({
     isSupported: () => true,
     create: () => Promise.reject(nativeRejection.current),
     get: () => Promise.reject(nativeRejection.current),
-  }));
+  });
   const creationOptions = {
     challenge: "Y2hhbGxlbmdl",
     rp: { id: "kvitbit.test", name: "Kvitbit" },

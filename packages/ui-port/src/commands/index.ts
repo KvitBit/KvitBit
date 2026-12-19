@@ -4,7 +4,7 @@
  */
 
 export { COMMANDS, commandSpec } from "./catalog";
-export { availability, isContextual, memberCan, surfaceOf } from "./context";
+export { availability, isContextual, surfaceOf } from "./context";
 export {
   COMMAND_COPY,
   COMMAND_IDS,
@@ -20,13 +20,7 @@ export {
   recordActions,
   recordEntries,
 } from "./entity-actions";
-export {
-  commandEntries,
-  type PaletteItem,
-  type PaletteSources,
-  type PaletteWorkspace,
-  paletteIndex,
-} from "./entries";
+export { commandEntries, type PaletteItem, type PaletteWorkspace, paletteIndex } from "./entries";
 export { CORE_OPERATION_COMMANDS } from "./parity";
 export {
   buildIndex,
@@ -36,7 +30,6 @@ export {
   type Group,
   type Hit,
   matches,
-  type ParsedQuery,
   parseQuery,
   type Range,
   Recent,
@@ -44,29 +37,17 @@ export {
   recentsKey,
   releaseSearchCaches,
   rememberRecent,
-  type Scope,
   type SearchIndex,
-  type SearchOptions,
   type Section,
   searchPalette,
   toRanges,
 } from "./search";
 export type {
-  Availability,
-  CommandGroup,
   CommandId,
   CommandSpec,
   DocumentFacts,
-  Execution,
-  HttpOperation,
   PaletteContext,
-  ParamKind,
-  ParamSpec,
-  Reach,
   RouteAt,
-  RouteBuilder,
   Subject,
   SubjectKind,
-  Surface,
 } from "./types";
-export { SURFACES } from "./types";

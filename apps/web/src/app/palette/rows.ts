@@ -34,7 +34,7 @@ import type { Model } from "../root";
 import { paletteContext, paletteWorkspaces, routeRecordKey, routeSubject } from "./context";
 import type { PaletteSnapshot, RecordFocus } from "./schema";
 
-export type RowItem =
+type RowItem =
   | { readonly _tag: "Item"; readonly item: PaletteItem }
   | { readonly _tag: "Action"; readonly action: RecordAction; readonly subject: Subject }
   | { readonly _tag: "Workspace"; readonly workspace: PaletteWorkspace };

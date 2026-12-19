@@ -13,7 +13,6 @@ import {
   type CachedCollection,
   type GetRequest,
   type GettableCollection,
-  hasReviewConflict,
   type IntentKind,
   type ListRequest,
   type ListValue,
@@ -26,6 +25,7 @@ import {
   type OutboxScope,
   type ReadSource,
   type RecordValue,
+  retainsStaleConflict,
   type SiteRequest,
   type SiteResponse,
   type WriteInput,
@@ -284,14 +284,8 @@ const withdrawn = <K extends IntentKind>(
   written: Written<K>,
 ): Effect.Effect<Written<K>> => {
   if (written._tag !== "Stale" && written._tag !== "Rejected") return Effect.succeed(written);
+  if (retainsStaleConflict(written)) return Effect.succeed(written);
   const intent = written.intent;
-  if (
-    written._tag === "Stale" &&
-    (written.intent.kind === "priceList.update" ||
-      written.intent.kind === "expenses.edit" ||
-      (written.intent.target?._tag === "Server" && hasReviewConflict(written.intent.kind)))
-  )
-    return Effect.succeed(written);
   if (intent === null) return Effect.succeed(written);
   const scope: OutboxScope =
     intent.scope._tag === "Account"

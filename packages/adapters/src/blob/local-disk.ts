@@ -20,17 +20,35 @@ import { rmdir } from "node:fs/promises"; // FileSystem.remove cannot remove onl
 import * as BunFileSystem from "@effect/platform-bun/BunFileSystem";
 import * as BunPath from "@effect/platform-bun/BunPath";
 import { type BlobKey, BlobMissing, BlobStorage, BlobUnavailable } from "@kvitbit/domain/ports";
+import * as Arr from "effect/Array";
 import * as Cause from "effect/Cause";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
-import type * as PlatformError from "effect/PlatformError";
+import * as PlatformError from "effect/PlatformError";
+import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
+import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
-import { checkKey, consumeBounded, partialDir } from "./common";
+import * as Str from "effect/String";
+import {
+  type BucketListOptions,
+  type BucketObjectEntry,
+  BucketObjectNotFound,
+  type BucketObjectRead,
+  type BucketObjectStat,
+  type BucketReader,
+  checkKey,
+  consumeBounded,
+  partialDir,
+  type RawObjectKey,
+  rawKeySegments,
+  rawPrefixSegments,
+} from "./common";
 
 export interface LocalDiskBlobStorageOptions {
   /** Directory holding the objects; created if missing. */
@@ -279,10 +297,343 @@ export const makeLocalDiskBlobStorage = Effect.fn("LocalDiskBlobStorage.make")(f
   });
 });
 
+const STREAM_CHUNK_BYTES = 64 * 1024;
+
+type SymlinkPolicy = "reject" | "skip";
+
+const allowMissing = <A, R>(operation: Effect.Effect<A, PlatformError.PlatformError, R>) =>
+  operation.pipe(
+    Effect.catchIf(isAbsent, () => Effect.undefined),
+    Effect.mapError(unavailable),
+  );
+
+// Bun's file finalizer reports close errors as defects. This scope owns only that descriptor.
+const closeFileScope = (scope: Scope.Closeable, exit: Exit.Exit<unknown, unknown>) =>
+  Scope.close(scope, exit).pipe(
+    Effect.catchDefect((cause) =>
+      PlatformError.isPlatformError(cause)
+        ? cause.pipe(unavailable, Effect.fail)
+        : Effect.die(cause),
+    ),
+  );
+
+const readFileChunks = (file: FileSystem.File) =>
+  Stream.fromEffectRepeat(
+    file.readAlloc(STREAM_CHUNK_BYTES).pipe(
+      // Wait for the native read before releasing the descriptor on interruption.
+      Effect.uninterruptible,
+      Effect.mapError(unavailable),
+      Effect.flatMap(Option.match({ onNone: () => Cause.done(), onSome: Effect.succeed })),
+    ),
+  );
+
+const readFileText = Effect.fnUntraced(function* (file: FileSystem.File) {
+  // Preserve the BOM the same way a UTF-8 file read does.
+  const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
+  const text = yield* readFileChunks(file).pipe(
+    Stream.runFold(
+      () => "",
+      (decoded, chunk) => decoded + decoder.decode(chunk, { stream: true }),
+    ),
+  );
+  return text + decoder.decode();
+});
+
+const isMissingCause = (cause: BlobUnavailable["cause"]): boolean => {
+  const code = Option.getOrUndefined(decodeErrno(cause))?.code;
+  return code === "ENOENT" || code === "ENOTDIR";
+};
+
+const bunStatIfPresent = (target: string) =>
+  Effect.tryPromise({
+    try: () => Bun.file(target).stat(),
+    catch: (cause) => BlobUnavailable.make({ cause }),
+  }).pipe(
+    Effect.asSome,
+    Effect.catchIf(
+      (error) => isMissingCause(error.cause),
+      () => Effect.succeedNone,
+    ),
+  );
+
+interface LocalReader {
+  readonly fs: FileSystem.FileSystem;
+  readonly path: Path.Path;
+  readonly resolveRoot: Effect.Effect<string | undefined, BlobUnavailable>;
+}
+
+interface LocalFileLocation {
+  readonly root: string;
+  readonly dirs: ReadonlyArray<string>;
+  readonly target: string;
+}
+
+const checkReaderAncestors = Effect.fn("LocalDiskBucketReader.checkAncestors")(function* (
+  { fs, path }: LocalReader,
+  root: string,
+  dirs: ReadonlyArray<string>,
+  symlinks: SymlinkPolicy,
+) {
+  let current = root;
+  for (const dir of dirs) {
+    current = path.join(current, dir);
+    const stats = yield* allowMissing(fs.lstat(current));
+    if (stats === undefined) return false;
+    if (stats.type === "SymbolicLink") {
+      if (symlinks === "skip") return false;
+      return yield* unavailable(UnsafePath.make({ path: current, reason: "symlink" }));
+    }
+    if (stats.type !== "Directory") return false;
+  }
+  return true;
+});
+
+const statRegularFile = Effect.fn("LocalDiskBucketReader.statRegularFile")(function* (
+  fs: FileSystem.FileSystem,
+  target: string,
+  symlinks: SymlinkPolicy,
+) {
+  const file = yield* allowMissing(fs.lstat(target));
+  if (file === undefined) return Option.none();
+  if (file.type === "SymbolicLink") {
+    if (symlinks === "skip") return Option.none();
+    return yield* unavailable(UnsafePath.make({ path: target, reason: "symlink" }));
+  }
+  if (file.type !== "File") return Option.none();
+  // Bun retains fractional mtime. Match the non-following stat to reject replacements.
+  const stats = yield* bunStatIfPresent(target);
+  if (
+    Option.isNone(stats) ||
+    !stats.value.isFile() ||
+    file.dev !== BigInt(stats.value.dev) ||
+    Option.getOrUndefined(file.ino) !== BigInt(stats.value.ino)
+  ) {
+    return Option.none();
+  }
+  return Option.some({ size: Number(file.size), timestampMs: stats.value.mtimeMs });
+});
+
+const withRegularFile = Effect.fn("LocalDiskBucketReader.withRegularFile")(function* <A>(
+  reader: LocalReader,
+  key: RawObjectKey,
+  use: (
+    file: FileSystem.File,
+    location: LocalFileLocation,
+    size: number,
+  ) => Effect.Effect<A, BlobUnavailable>,
+  reportCloseFailure: boolean,
+) {
+  const notFound = () => BucketObjectNotFound.make({ key });
+  const segments = rawKeySegments(key);
+  if (segments === undefined) return yield* notFound();
+  const root = yield* reader.resolveRoot;
+  if (root === undefined) return yield* notFound();
+  const dirs = Arr.dropRight(segments, 1);
+  if (!(yield* checkReaderAncestors(reader, root, dirs, "reject"))) return yield* notFound();
+  const target = reader.path.join(root, ...segments);
+  return yield* Effect.acquireUseRelease(
+    Scope.make(),
+    Effect.fnUntraced(function* (scope) {
+      const file = yield* reader.fs.open(target, { noFollow: true }).pipe(
+        Scope.provide(scope),
+        allowMissing,
+        Effect.filterOrFail((opened) => opened !== undefined, notFound),
+      );
+      const stats = yield* file.stat.pipe(Effect.uninterruptible, Effect.mapError(unavailable));
+      if (stats.type !== "File") return;
+      return yield* use(file, { root, dirs, target }, Number(stats.size));
+    }),
+    (scope, exit) => {
+      const close = closeFileScope(scope, exit);
+      return Exit.isSuccess(exit) && (reportCloseFailure || exit.value === undefined)
+        ? close
+        : Effect.ignore(close);
+    },
+  ).pipe(Effect.filterOrFail((result) => result !== undefined, notFound));
+});
+
+const streamReaderFile = (reader: LocalReader, { root, dirs, target }: LocalFileLocation) =>
+  Effect.map(Ref.make(false), (started) =>
+    Stream.unwrap(
+      Effect.gen(function* () {
+        // Each read result represents one single-use read of the file.
+        const alreadyStarted = yield* Ref.getAndSet(started, true);
+        if (alreadyStarted) return Stream.empty;
+        if (!(yield* checkReaderAncestors(reader, root, dirs, "reject"))) {
+          return yield* BlobUnavailable.make({
+            cause: new Error(`Missing parent directory for ${target}`),
+          });
+        }
+        const scope = yield* Effect.acquireRelease(Scope.make(), (fileScope, exit) =>
+          Effect.ignore(closeFileScope(fileScope, exit)),
+        );
+        const file = yield* reader.fs
+          .open(target, { noFollow: true })
+          .pipe(Scope.provide(scope), Effect.mapError(unavailable));
+        return readFileChunks(file);
+      }),
+    ),
+  );
+
+interface WalkContext {
+  readonly reader: LocalReader;
+  readonly matchPrefix: string;
+  readonly glob: ReadonlyArray<string> | undefined;
+  readonly symlinks: SymlinkPolicy;
+}
+
+const matchesSegment = (pattern: string | undefined, name: string): boolean =>
+  pattern === undefined || pattern === "*" || pattern === name;
+
+const walkGlobEntry = (
+  ctx: WalkContext,
+  glob: ReadonlyArray<string>,
+  target: string,
+  rel: string,
+  depth: number,
+  entry: FileSystem.DirectoryEntry,
+): Stream.Stream<BucketObjectEntry, BlobUnavailable> => {
+  const pattern = glob[depth];
+  if (pattern === undefined || !matchesSegment(pattern, entry.name)) return Stream.empty;
+  const isLeaf = depth === glob.length - 1;
+  if (entry.type === "Directory") {
+    return isLeaf ? Stream.empty : walkDirectory(ctx, target, rel, depth + 1);
+  }
+  if (entry.type === "File" && isLeaf && Str.startsWith(ctx.matchPrefix)(rel)) {
+    return statEntry(ctx, target, rel);
+  }
+  return Stream.empty;
+};
+
+const walkEntry = (
+  ctx: WalkContext,
+  dir: string,
+  relPrefix: string,
+  depth: number,
+  entry: FileSystem.DirectoryEntry,
+): Stream.Stream<BucketObjectEntry, BlobUnavailable> => {
+  const target = ctx.reader.path.join(dir, entry.name);
+  if (entry.type === "SymbolicLink") {
+    return ctx.symlinks === "skip"
+      ? Stream.empty
+      : UnsafePath.make({ path: target, reason: "symlink" }).pipe(unavailable, Stream.fail);
+  }
+  const rel = relPrefix === "" ? entry.name : `${relPrefix}/${entry.name}`;
+  if (ctx.glob !== undefined) {
+    return walkGlobEntry(ctx, ctx.glob, target, rel, depth, entry);
+  }
+  if (entry.type === "Directory") return walkDirectory(ctx, target, rel, depth + 1);
+  if (entry.type === "File" && Str.startsWith(ctx.matchPrefix)(rel)) {
+    return statEntry(ctx, target, rel);
+  }
+  return Stream.empty;
+};
+
+const statEntry = (ctx: WalkContext, target: string, key: RawObjectKey) =>
+  Stream.fromEffect(statRegularFile(ctx.reader.fs, target, ctx.symlinks)).pipe(
+    Stream.filter(Option.isSome),
+    Stream.map(({ value }): BucketObjectEntry => ({ key, timestampMs: value.timestampMs })),
+  );
+
+const walkDirectory = (
+  ctx: WalkContext,
+  dir: string,
+  relPrefix: string,
+  depth: number,
+): Stream.Stream<BucketObjectEntry, BlobUnavailable> =>
+  ctx.reader.fs.readDirectoryEntries(dir).pipe(
+    allowMissing,
+    Effect.map((entries) =>
+      entries === undefined
+        ? Stream.empty
+        : Stream.fromIterable(entries).pipe(
+            Stream.flatMap((entry) => walkEntry(ctx, dir, relPrefix, depth, entry)),
+          ),
+    ),
+    Stream.unwrap,
+  );
+
+const listReaderFiles = (
+  reader: LocalReader,
+  options?: BucketListOptions,
+): Stream.Stream<BucketObjectEntry, BlobUnavailable> => {
+  const prefix = options?.prefix ?? "";
+  const symlinks: SymlinkPolicy = options?.symlinks ?? "reject";
+  const segments = rawPrefixSegments(prefix);
+  if (segments === undefined) return Stream.empty;
+  const glob =
+    options?.matchGlob === undefined || options.matchGlob === ""
+      ? undefined
+      : Str.split(options.matchGlob, "/");
+  const dirSegments = Str.endsWith("/")(prefix) ? segments : Arr.dropRight(segments, 1);
+  return Stream.unwrap(
+    Effect.gen(function* () {
+      const root = yield* reader.resolveRoot;
+      if (root === undefined) return Stream.empty;
+      if (!(yield* checkReaderAncestors(reader, root, dirSegments, symlinks))) return Stream.empty;
+      const startDir = reader.path.join(root, ...dirSegments);
+      const ctx: WalkContext = { reader, matchPrefix: prefix, glob, symlinks };
+      return walkDirectory(ctx, startDir, Arr.join(dirSegments, "/"), dirSegments.length);
+    }),
+  );
+};
+
+const statReaderFile = Effect.fn("LocalDiskBucketReader.stat")(function* (
+  reader: LocalReader,
+  key: RawObjectKey,
+) {
+  const segments = rawKeySegments(key);
+  if (segments === undefined) return yield* BucketObjectNotFound.make({ key });
+  const root = yield* reader.resolveRoot;
+  if (root === undefined) return yield* BucketObjectNotFound.make({ key });
+  const dirs = Arr.dropRight(segments, 1);
+  if (!(yield* checkReaderAncestors(reader, root, dirs, "reject"))) {
+    return yield* BucketObjectNotFound.make({ key });
+  }
+  const target = reader.path.join(root, ...segments);
+  const stats = yield* statRegularFile(reader.fs, target, "reject");
+  if (Option.isNone(stats)) return yield* BucketObjectNotFound.make({ key });
+  return {
+    key,
+    size: stats.value.size,
+    timestampMs: stats.value.timestampMs,
+  } satisfies BucketObjectStat;
+});
+
+/** Read-only bucket reader rooted at `options.root` without creating missing directories. */
+const makeLocalDiskBucketReader = Effect.fn("LocalDiskBucketReader.make")(function* (
+  options: LocalDiskBlobStorageOptions,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const reader: LocalReader = {
+    fs,
+    path,
+    resolveRoot: allowMissing(fs.realPath(path.resolve(options.root))),
+  };
+  return {
+    list: (listOptions) => listReaderFiles(reader, listOptions),
+    stat: (key) => statReaderFile(reader, key),
+    read: (key) =>
+      withRegularFile(
+        reader,
+        key,
+        (_file, location, size) =>
+          Effect.map(
+            streamReaderFile(reader, location),
+            (stream): BucketObjectRead => ({ stream, size }),
+          ),
+        true,
+      ),
+    readText: (key) => withRegularFile(reader, key, readFileText, false),
+  } satisfies BucketReader;
+});
+
 const platform = Layer.merge(BunFileSystem.layer, BunPath.layer);
 
 export const LocalDiskBlobStorage = {
   make: makeLocalDiskBlobStorage,
+  makeReader: makeLocalDiskBucketReader,
   layer: (options: LocalDiskBlobStorageOptions): Layer.Layer<BlobStorage, BlobUnavailable> =>
     Layer.effect(BlobStorage, makeLocalDiskBlobStorage(options)).pipe(Layer.provide(platform)),
   /** Reads the root from `BLOB_LOCAL_ROOT`. */

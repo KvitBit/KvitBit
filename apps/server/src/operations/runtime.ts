@@ -153,7 +153,7 @@ const errorFieldsOf = Effect.fnUntraced(function* (error: OperationError) {
 });
 
 /** Encodes a typed core/edge error into the canonical `HttpToolFailure` envelope. */
-export const encodeOperationError = Effect.fnUntraced(function* (error: OperationError) {
+const encodeOperationError = Effect.fnUntraced(function* (error: OperationError) {
   const status = errorStatusOf(error);
   const fields = yield* errorFieldsOf(error);
   return HttpToolFailure.make({ status, body: makeApiErrorBody(status, fields) });
@@ -228,7 +228,7 @@ const encodeResult = Effect.fnUntraced(function* <A>(
   return { status, body };
 });
 
-export type CompiledJsonOperation = (
+type CompiledJsonOperation = (
   input: OperationCallInput,
 ) => Effect.Effect<
   { readonly status: number; readonly body: Schema.Json },
@@ -236,11 +236,11 @@ export type CompiledJsonOperation = (
   RequestOutcome
 >;
 
-export type CompiledDownloadOperation = (
+type CompiledDownloadOperation = (
   input: DownloadCallInput,
 ) => Effect.Effect<HttpServerResponse.HttpServerResponse, HttpToolFailure, RequestOutcome>;
 
-export type CompiledUploadOperation = (
+type CompiledUploadOperation = (
   input: UploadCallInput,
 ) => Effect.Effect<HttpServerResponse.HttpServerResponse, HttpToolFailure, RequestOutcome>;
 

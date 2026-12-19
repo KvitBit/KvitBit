@@ -13,13 +13,12 @@ import * as Layer from "effect/Layer";
 import * as Predicate from "effect/Predicate";
 import * as Str from "effect/String";
 import {
+  BootRuntimeConfig,
   type KvitbitEnv,
-  loadKvitbitEnv,
   type ResolvedBlobConfig,
   resolveBlobConfig,
   toConfigError,
 } from "../config-contract";
-import { BlobWiringConfigSchema } from "./config";
 
 /** Builds a `BlobStorage` layer from explicit discriminated config (used by live wiring and tests). */
 const makeBlobStorageLayerImpl = (
@@ -55,23 +54,13 @@ export const makeBlobStorageLayer: {
 } = Fn.dual((args) => Predicate.isObject(args[0]), makeBlobStorageLayerImpl);
 
 /**
- * Live `BlobStorage` configured from `KVITBIT_ENV`/`NODE_ENV`, `KVITBIT_BLOB_DRIVER` (`local` | `gcs`),
- * `KVITBIT_BLOB_DIR`, `KVITBIT_BLOB_BUCKET`, and `KVITBIT_GCS_PROJECT`.
+ * Live `BlobStorage` configured from validated `BootRuntimeConfig`.
  */
-export const BlobStorageLive: Layer.Layer<BlobStorage, BlobUnavailable | Config.ConfigError> =
-  Layer.unwrap(
-    Effect.gen(function* () {
-      const env = yield* loadKvitbitEnv;
-      const config = yield* BlobWiringConfigSchema;
-      return makeBlobStorageLayer(
-        config.driver === "local"
-          ? config
-          : {
-              driver: "gcs",
-              bucket: config.bucket,
-              gcsProject: config.gcsProject._tag === "Some" ? config.gcsProject.value : undefined,
-            },
-        env,
-      );
-    }),
-  );
+export const BlobStorageLive: Layer.Layer<
+  BlobStorage,
+  BlobUnavailable | Config.ConfigError,
+  BootRuntimeConfig
+> = BootRuntimeConfig.pipe(
+  Effect.map((boot) => makeBlobStorageLayer(boot.blob, boot.env)),
+  Layer.unwrap,
+);

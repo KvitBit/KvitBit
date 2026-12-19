@@ -37,7 +37,7 @@ import type * as SqlClient from "effect/sql/SqlClient";
 import type * as WorkflowEngine from "effect/workflow/WorkflowEngine";
 
 /** Time zone for every business-calendar cron (Czech invoicing day). */
-export const PRAGUE = "Europe/Prague";
+const PRAGUE = "Europe/Prague";
 
 /** One row of the cron table. */
 export interface CronSpec {
@@ -133,7 +133,7 @@ export const CurrentScheduledTime = ClusterCron.CurrentScheduledTime;
 export type CronHandler<E = never, R = never> = Effect.Effect<void, E, R>;
 
 /** One handler per cron in the table. */
-export type CronHandlers<E = never, R = never> = { readonly [K in CronJob]: CronHandler<E, R> };
+type CronHandlers<E = never, R = never> = { readonly [K in CronJob]: CronHandler<E, R> };
 
 /** What a set of cron layers needs from the composition root. */
 export type CronRequirements<R> =

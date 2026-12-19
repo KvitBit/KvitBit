@@ -16,7 +16,7 @@ import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import * as SqlClient from "effect/sql/SqlClient";
-import { layerUnpooled } from "../packages/db/src/client";
+import { PgWorkerDatabaseLive } from "../apps/server/src/persistence/database";
 
 class NoticeCliError extends Schema.TaggedError<
   NoticeCliError,
@@ -138,5 +138,5 @@ export const run = (args: ReadonlyArray<string>) => {
 };
 
 if (import.meta.main) {
-  BunRuntime.runMain(run(Bun.argv.slice(2)).pipe(Effect.provide(layerUnpooled)));
+  BunRuntime.runMain(run(Bun.argv.slice(2)).pipe(Effect.provide(PgWorkerDatabaseLive)));
 }

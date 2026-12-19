@@ -12,7 +12,7 @@ import type { DocumentRecord } from "./record";
 const actorOf = (caller: Caller): UserId | null =>
   caller._tag === "Member" ? caller.userId : null;
 
-export const isPaidSettlement = (settlement: DocumentSettlement): boolean =>
+const isPaidSettlement = (settlement: DocumentSettlement): boolean =>
   settlement === "paid" || settlement === "overpaid";
 
 export const emitDocumentIssued = Effect.fn("emitDocumentIssued")(function* (

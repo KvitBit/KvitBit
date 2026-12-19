@@ -8,8 +8,8 @@ import { ClientRef, EntityKind } from "../vocabulary";
 export const ValueChange = Schema.Struct({
   redacted: Schema.optional(Schema.Literal(false)),
   path: Schema.String,
-  before: Schema.optional(Schema.Unknown),
-  after: Schema.optional(Schema.Unknown),
+  before: Schema.optional(Schema.Json),
+  after: Schema.optional(Schema.Json),
 });
 export type ValueChange = typeof ValueChange.Type;
 

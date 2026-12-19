@@ -3,7 +3,7 @@ import { type EdgeInsets, useSafeAreaInsets } from "react-native-safe-area-conte
 
 export { type SafeAreaSurface, SafeAreaView, type SafeAreaViewProps } from "./safe-area-view";
 
-export type InsetEdge = keyof EdgeInsets;
+type InsetEdge = keyof EdgeInsets;
 
 export interface InsetPadding {
   readonly paddingTop: number;

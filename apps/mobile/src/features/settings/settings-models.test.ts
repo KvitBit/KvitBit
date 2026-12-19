@@ -1,11 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import { PreconditionFailed } from "@kvitbit/api-contract";
 import {
+  BankAccountId,
   BankAccountView,
   Conflict,
+  CurrencyCode,
   Invalid,
+  IsoDate,
   type RegistryResult,
   UserId,
+  WorkspaceId,
   WorkspaceSlug,
   WorkspaceView,
 } from "@kvitbit/domain/contract";
@@ -122,6 +126,7 @@ describe("workspace-data parsers", () => {
 
   test("parseWorkspaceView extracts nested core fields with safe defaults", () => {
     const raw = WorkspaceView.make({
+      id: WorkspaceId.make("01950000-0000-7000-8000-000000000010"),
       slug: WorkspaceSlug.make("acme-sro"),
       name: "Acme s.r.o.",
       closed: false,
@@ -139,19 +144,21 @@ describe("workspace-data parsers", () => {
       },
       taxRegime: "vat_payer",
       taxRegimeHistory: [
-        { regime: "vat_payer", effectiveFrom: "2026-01-01" },
-        { regime: "vat_payer", effectiveFrom: "2026-01-01" },
+        { regime: "vat_payer", effectiveFrom: IsoDate.make("2026-01-01") },
+        { regime: "vat_payer", effectiveFrom: IsoDate.make("2026-01-01") },
       ],
       defaults: {
-        currency: "EUR",
+        currency: CurrencyCode.make("EUR"),
         language: "en",
         dueDays: 30,
         paymentMethod: "card",
         defaultNote: "Thanks",
         paymentRounding: "whole_unit",
         paymentTaxDocumentAutoSend: false,
+        preferredSeriesByKind: {},
       },
       reminderPolicy: { enabled: true, proformas: true, offsetsDays: [5, 15] },
+      bankAccounts: [],
       branding: {
         pdfTemplate: "modern_minimal",
         accentColor: "#111111",
@@ -181,11 +188,11 @@ describe("workspace-data parsers", () => {
     const parsed = Result.getOrThrow(
       parseBankAccountView(
         BankAccountView.make({
-          id: bankAccountId,
+          id: BankAccountId.make(bankAccountId),
           name: "Main CZK",
           iban: "CZ6508000000192000145399",
           bic: "GIBACZPX",
-          currency: "CZK",
+          currency: CurrencyCode.make("CZK"),
           isDefault: true,
           revision: 2,
         }),
@@ -200,7 +207,7 @@ describe("workspace-data parsers", () => {
     const date = DateTime.makeZonedUnsafe("2026-11-05T00:00:00", {
       timeZone: DateTime.zoneMakeLocal(),
     }).pipe(DateTime.toDateUtc);
-    expect(todayIsoDate(date)).toBe("2026-11-05");
+    expect(todayIsoDate(date)).toBe(IsoDate.make("2026-11-05"));
   });
 });
 

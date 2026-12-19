@@ -9,7 +9,7 @@ import { useI18n } from "../../i18n/i18n-provider";
 import { savedFileDisplayUri, type Transfer, useTransfer } from "../../platform/transfer";
 import { fromMobilePromise } from "../../runtime/request-intent";
 import { Banner, Button, Card, LocaleSelect, Section, Skeleton, Text } from "../../ui";
-import { forkFeatureEffect } from "../ui-effect";
+import { forkFeatureEffect } from "../shared/ui-effect";
 
 type ImagePreview =
   | { readonly _tag: "Empty" }

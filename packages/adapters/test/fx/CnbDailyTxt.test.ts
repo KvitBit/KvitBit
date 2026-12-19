@@ -8,7 +8,8 @@ import * as Exit from "effect/Exit";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Option from "effect/Option";
 import * as Str from "effect/String";
-import { CnbDailyTxt, MalformedFeed } from "../../src/fx";
+import { CnbDailyTxt } from "../../src/fx";
+import { MalformedFeed } from "../../src/fx/parse";
 import { FRIDAY_FEED, type Reply, scriptedFetch } from "./support";
 
 const run = (

@@ -39,7 +39,7 @@ const formalTasksInputs = new Set([
 ]);
 const formalDependencies = /^packages\/(?:api-contract|core|db|domain)\//;
 const scriptsDependencies =
-  /^(?:(?:lint|scripts|apps\/mobile\/release)\/|(?:issue-pool\.config|knip)\.ts$)/;
+  /^(?:(?:lint|scripts|apps\/mobile\/release)\/|(?:issue-pool|knip)\.config\.ts$)/;
 const craploadSource = /^(?:apps|packages|infra)\/.*\.(?:[cm]ts|tsx?)$/s;
 const lintRuleInput = /(?:^|\/)biome\.jsonc?$|^lint\/.*\.grit$|^(?:bun\.lock|package\.json)$/;
 const lintRuleTest = "lint/lint-rules.test.ts";

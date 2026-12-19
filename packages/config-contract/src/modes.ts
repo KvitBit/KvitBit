@@ -3,17 +3,7 @@ import * as Schema from "effect/Schema";
 /** Canonical runtime environment modes. */
 export const KVITBIT_ENVS = ["production", "staging", "preview", "development", "test"] as const;
 export type KvitbitEnv = (typeof KVITBIT_ENVS)[number];
-export const KvitbitEnvSchema = Schema.Literals(KVITBIT_ENVS);
-
-/** Canonical deploy stages in Alchemy / CI. */
-export const DEPLOY_STAGES = ["prod", "staging"] as const;
-export type KvitbitStage = (typeof DEPLOY_STAGES)[number];
-export const KvitbitStageSchema = Schema.Literals(DEPLOY_STAGES);
-
-/** Canonical Alchemy deploy stack targets (replaces the 6 retired bootstrap boolean flags). */
-export const DEPLOY_STACKS = ["foundation", "workload"] as const;
-export type DeployStack = (typeof DEPLOY_STACKS)[number];
-export const DeployStackSchema = Schema.Literals(DEPLOY_STACKS);
+const KvitbitEnvSchema = Schema.Literals(KVITBIT_ENVS);
 
 /** Canonical email transport modes (input domain, including forbidden `disabled`). */
 export const EMAIL_MODES = [
@@ -25,10 +15,9 @@ export const EMAIL_MODES = [
   "disabled",
 ] as const;
 export type EmailMode = (typeof EMAIL_MODES)[number];
-export const EmailModeSchema = Schema.Literals(EMAIL_MODES);
+const EmailModeSchema = Schema.Literals(EMAIL_MODES);
 
 export const PROD_EMAIL_MODES = ["resend", "smtp", "resend+smtp"] as const;
-export type ProdEmailMode = (typeof PROD_EMAIL_MODES)[number];
 
 export const RESOLVED_EMAIL_MODES = [
   "resend",
@@ -42,12 +31,12 @@ export type ResolvedEmailMode = (typeof RESOLVED_EMAIL_MODES)[number];
 /** Canonical blob storage drivers. */
 export const BLOB_DRIVERS = ["gcs", "local"] as const;
 export type BlobDriver = (typeof BLOB_DRIVERS)[number];
-export const BlobDriverSchema = Schema.Literals(BLOB_DRIVERS);
+const BlobDriverSchema = Schema.Literals(BLOB_DRIVERS);
 
 /** Canonical HTTP bot protection modes (input domain, including forbidden `disabled`). */
 export const BOT_PROTECTION_MODES = ["altcha", "none", "disabled"] as const;
 export type BotProtectionMode = (typeof BOT_PROTECTION_MODES)[number];
-export const BotProtectionModeSchema = Schema.Literals(BOT_PROTECTION_MODES);
+const BotProtectionModeSchema = Schema.Literals(BOT_PROTECTION_MODES);
 
 export const PROD_BOT_PROTECTION_MODES = ["altcha"] as const;
 
@@ -64,7 +53,7 @@ export const PUSH_MODES = [
   "fcm+web-push",
 ] as const;
 export type PushMode = (typeof PUSH_MODES)[number];
-export const PushModeSchema = Schema.Literals(PUSH_MODES);
+const PushModeSchema = Schema.Literals(PUSH_MODES);
 
 export const PROD_PUSH_MODES = ["disabled", "fcm", "web-push", "fcm+web-push"] as const;
 export const ALCHEMY_PROD_PUSH_MODES = ["disabled", "fcm"] as const;
@@ -72,14 +61,12 @@ export const ALCHEMY_PROD_PUSH_MODES = ["disabled", "fcm"] as const;
 /** Canonical outbound webhook delivery modes (ADR-0011). */
 export const WEBHOOK_MODES = ["disabled", "console", "capture", "http"] as const;
 export type WebhookMode = (typeof WEBHOOK_MODES)[number];
-export const WebhookModeSchema = Schema.Literals(WEBHOOK_MODES);
+const WebhookModeSchema = Schema.Literals(WEBHOOK_MODES);
 
 export const PROD_WEBHOOK_MODES = ["disabled", "http"] as const;
 
 /** Canonical edge providers. */
 export const EDGE_PROVIDERS = ["gcp", "cloudflare"] as const;
-export type EdgeProvider = (typeof EDGE_PROVIDERS)[number];
-export const EdgeProviderSchema = Schema.Literals(EDGE_PROVIDERS);
 
 /** Canonical runtime server workloads. */
 export const SERVER_WORKLOADS = ["server", "worker"] as const;
@@ -88,7 +75,6 @@ export type ServerWorkload = (typeof SERVER_WORKLOADS)[number];
 /** Canonical Effect Cluster runner modes. */
 export const RUNNER_MODES = ["single", "cluster"] as const;
 export type RunnerMode = (typeof RUNNER_MODES)[number];
-export const RunnerModeSchema = Schema.Literals(RUNNER_MODES);
 
 /**
  * Explicit Postgres connection roles splitting the overloaded `DATABASE_URL` / `DATABASE_URL_UNPOOLED`
@@ -105,7 +91,6 @@ export const DATABASE_ROLES = [
   "MIGRATION_OWNER",
 ] as const;
 export type DatabaseRole = (typeof DATABASE_ROLES)[number];
-export const DatabaseRoleSchema = Schema.Literals(DATABASE_ROLES);
 
 export const DATABASE_ROLE_ENV_VARS = {
   APP_POOL: "KVITBIT_DB_APP_POOL_URL",
@@ -154,8 +139,6 @@ export const BANK_MAIL_ENV_VARS = [
 ] as const;
 
 export const isKvitbitEnv = Schema.is(KvitbitEnvSchema);
-export const isKvitbitStage = Schema.is(KvitbitStageSchema);
-export const isDeployStack = Schema.is(DeployStackSchema);
 export const isEmailMode = Schema.is(EmailModeSchema);
 export const isProdEmailMode = Schema.is(Schema.Literals(PROD_EMAIL_MODES));
 export const isBlobDriver = Schema.is(BlobDriverSchema);
@@ -166,4 +149,3 @@ export const isProdPushMode = Schema.is(Schema.Literals(PROD_PUSH_MODES));
 export const isAlchemyProdPushMode = Schema.is(Schema.Literals(ALCHEMY_PROD_PUSH_MODES));
 export const isWebhookMode = Schema.is(WebhookModeSchema);
 export const isProdWebhookMode = Schema.is(Schema.Literals(PROD_WEBHOOK_MODES));
-export const isEdgeProvider = Schema.is(EdgeProviderSchema);

@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { HtmlServer } from "@effect/ui/html";
 import { PreconditionFailed } from "@kvitbit/api-contract";
+import { PriceListItemView } from "@kvitbit/domain";
 import type { LocalStoreService } from "@kvitbit/ui-port/local";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import { definePage } from "../../src/app/page";
 import * as PriceList from "../../src/page/records/price-list";
 import type { PriceListItemRecord } from "../../src/page/records/shared";
@@ -476,11 +478,10 @@ test("price-list uses its own replayed revision even if blur beats the outbox re
   const store: Partial<LocalStoreService> = {
     ...queuingStore({ writes, id: "edit" }),
     list: () =>
-      Effect.succeed({
-        value: [{ ...SAMPLE_ITEM, revision: 4 }],
-        source: "cache" as const,
-        pending: [],
-      }),
+      Schema.decodeUnknownEffect(PriceListItemView)({ ...SAMPLE_ITEM, revision: 4 }).pipe(
+        Effect.orDie,
+        Effect.map((item) => ({ value: [item], source: "cache" as const, pending: [] })),
+      ),
   };
   const queued = update(
     save.model,

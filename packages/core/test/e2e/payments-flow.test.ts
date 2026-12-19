@@ -7,6 +7,15 @@ import { TestCaller } from "../helpers/callerContext";
  */
 
 import { describe, expect, test } from "bun:test";
+import {
+  CashflowView,
+  DocumentSummaryData,
+  ReceivablesView,
+  TemplateViewSchema,
+  VatSummaryView,
+} from "@kvitbit/core";
+import { deliveryJob, RecurringIssuance, reminderJob } from "@kvitbit/core/runtime";
+import { CaptureEmailSender } from "@kvitbit/core/testing";
 import type { DocumentId, ReportKind, ScheduleId, WorkspaceId } from "@kvitbit/domain/contract";
 import {
   Contacts,
@@ -25,13 +34,6 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as EffectString from "effect/String";
 import * as TestClock from "effect/testing/TestClock";
-import { deliver } from "../../src/modules/documents/deliveries/steps";
-import { enqueueReminder, selectDueReminders } from "../../src/modules/documents/reminders/select";
-import { DocumentSummaryData } from "../../src/modules/documents/view";
-import { TemplateViewSchema } from "../../src/modules/recurring/view";
-import { CashflowView, ReceivablesView, VatSummaryView } from "../../src/modules/reports/views";
-import { RecurringIssuance } from "../../src/runtime";
-import { CaptureEmailSender } from "../../src/testing";
 import { asCaller, system } from "../helpers";
 import {
   bodyText,
@@ -291,11 +293,10 @@ describe("D16 reminders (f)", () => {
 
           // The PaymentReminders sweep, three days after the due date (first offset).
           const today = yield* at("2026-12-10");
-          const worker = system({ _tag: "PaymentReminders", documentId: id }, workspaceId);
-          const due = yield* asCaller(worker, selectDueReminders(worker, workspaceId, today));
+          const due = yield* reminderJob.selectDue(workspaceId, today);
           const queued = yield* Effect.forEach(
             due,
-            (reminder) => asCaller(worker, enqueueReminder(worker, workspaceId, reminder)),
+            (reminder) => reminderJob.enqueue(workspaceId, reminder),
             { concurrency: 1 },
           );
           const deliveryId = queued[0];
@@ -323,8 +324,7 @@ describe("D16 reminders (f)", () => {
             defaults: { reminderPolicy: { mode: "disabled" } },
           });
 
-          const sender = system({ _tag: "DocumentDelivery", deliveryId }, workspaceId);
-          const outcome = yield* asCaller(sender, deliver(sender, workspaceId, deliveryId));
+          const outcome = yield* deliveryJob.deliver(workspaceId, deliveryId);
           const after = Option.getOrUndefined(
             EffectArray.findFirst(
               (yield* d.get(testCaller, id)).deliveries,

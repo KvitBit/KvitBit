@@ -1,8 +1,8 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { BankMovementId, WorkspaceSlug } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import type { Href } from "expo-router";
-import { expoRouterStandIn } from "../testing/expo-router-stand-in";
+import { installExpoRouterStandIn } from "../testing/expo-router-stand-in";
 
 const calls: Array<{
   readonly method: "back" | "dismissAll" | "navigate" | "push" | "replace";
@@ -10,8 +10,7 @@ const calls: Array<{
 }> = [];
 let canGoBackValue = false;
 
-mock.module("expo-router", () => ({
-  ...expoRouterStandIn(),
+installExpoRouterStandIn({
   router: {
     back: () => calls.push({ method: "back" }),
     canGoBack: () => canGoBackValue,
@@ -20,7 +19,7 @@ mock.module("expo-router", () => ({
     push: (href: Href) => calls.push({ method: "push", href }),
     replace: (href: Href) => calls.push({ method: "replace", href }),
   },
-}));
+});
 
 const { backOrReplace, isFlatTabDestination, isStackTabRoot, navigate, openWorkspaceAccount } =
   await import("./routes");

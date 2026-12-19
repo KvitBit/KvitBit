@@ -144,6 +144,7 @@ const buildShareFixture = (token: string): unknown | null => {
     lines: [
       {
         id: demoId(401),
+        item: null,
         description: isCreditNote
           ? "Dobropis: návrh vizuální identity"
           : "Návrh vizuální identity a typografie",
@@ -153,6 +154,7 @@ const buildShareFixture = (token: string): unknown | null => {
         ratePercent: isProforma ? "0" : "21",
         amount: lineAmount,
         treatment: isProforma ? "outside_scope" : "standard",
+        deducts: null,
       },
     ],
     totals: {
@@ -173,7 +175,7 @@ const buildShareFixture = (token: string): unknown | null => {
       vatCzk: isEur ? { amount: "7938.00", currency: "CZK" } : null,
     },
     statutoryNotes: isProforma
-      ? [{ code: "proforma.not_tax_document", text: "Zálohová faktura není daňovým dokladem." }]
+      ? [{ code: "proforma_not_tax_document", text: "Zálohová faktura není daňovým dokladem." }]
       : [],
     paymentQr: sharePaymentQr(isPaid || isCreditNote, isEur),
     language: isEur ? "en" : "cs",
@@ -392,10 +394,37 @@ const decodeProvisionWorkspace = Schema.decodeUnknownOption(
 );
 
 const createdWorkspaceResponse = (slug: WorkspaceSlug | undefined, name: string | undefined) => {
+  const workspaceName = name ?? "Nový prostor";
   const created = wire(WorkspaceView, {
     id: demoId(105),
     slug: slug ?? "novy-prostor",
-    name: name ?? "Nový prostor",
+    name: workspaceName,
+    closed: false,
+    issuingEntity: {
+      name: workspaceName,
+      ico: null,
+      dic: null,
+      legalForm: null,
+      address: { street: "", city: "", postalCode: "", country: "CZ" },
+      registerEntry: null,
+      email: null,
+      phone: null,
+      web: null,
+    },
+    taxRegime: "non_vat_payer",
+    taxRegimeHistory: [{ regime: "non_vat_payer", effectiveFrom: "2026-01-01" }],
+    defaults: {
+      currency: "CZK",
+      language: "cs",
+      dueDays: 14,
+      paymentMethod: "bank_transfer",
+      defaultNote: null,
+      paymentRounding: "none",
+      paymentTaxDocumentAutoSend: true,
+      preferredSeriesByKind: {},
+    },
+    reminderPolicy: { enabled: true, proformas: false, offsetsDays: [3, 10, 30] },
+    bankAccounts: [],
     branding: {
       pdfTemplate: "classic",
       accentColor: "#111111",

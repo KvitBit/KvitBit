@@ -1,5 +1,6 @@
 /** Rows and fake browser objects shared by the local-first adapter tests. */
 
+import type { IdbEnvironment, LockRequester } from "@kvitbit/local-adapters/browser";
 import type {
   CachedCollection,
   CachedList,
@@ -10,9 +11,6 @@ import type {
 } from "@kvitbit/ui-port/local";
 import * as Str from "effect/String";
 import { IDBFactory } from "fake-indexeddb";
-
-import type { LockRequester } from "../../src/local/coordination";
-import type { IdbEnvironment } from "../../src/local/idb/persistence";
 
 export const workspace: StorageScope = { _tag: "Workspace", userId: "u1", workspaceId: "w1" };
 export const account: StorageScope = { _tag: "Account", userId: "u1" };

@@ -8,6 +8,7 @@
     "./auth": "./src/auth.ts",
     "./bankWebhook": "./src/bankWebhook.ts",
     "./config": "./src/config.ts",
+    "./dkim-core": "./src/dkim-core.ts",
     "./mime": "./src/mime.ts",
     "./relay": "./src/relay.ts",
     "./server": "./src/server.ts",

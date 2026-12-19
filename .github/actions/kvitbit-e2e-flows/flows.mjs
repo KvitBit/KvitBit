@@ -89,10 +89,10 @@ const buildFlowSelection = (selected) => {
   };
 };
 
-export const validFlowListMessage = () =>
+const validFlowListMessage = () =>
   `Valid values: all, none, or a list from: ${KVITBIT_E2E_FLOW_IDS.join(", ")}`;
 
-export const parseFlowTokens = (tokens) => {
+const parseFlowTokens = (tokens) => {
   if (!Array.isArray(tokens) || tokens.length === 0) {
     return {
       ok: false,
@@ -275,7 +275,7 @@ export const encodeFlowShortCodes = (flowIds) => {
   return ordered.map((id) => KVITBIT_E2E_FLOW_SHORT_CODES[id]).join(",");
 };
 
-export const decodeFlowShortCodes = (encoded) => {
+const decodeFlowShortCodes = (encoded) => {
   const trimmed = String(encoded ?? "").trim();
   if (trimmed === "" || trimmed === "none") return [];
   if (trimmed === "all") return [...KVITBIT_E2E_FLOW_IDS];

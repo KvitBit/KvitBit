@@ -24,6 +24,29 @@ import { NoQueriesSqlLive } from "./no-queries-sql";
 import { describe, expect, test } from "bun:test";
 import { BotProtection } from "@kvitbit/adapters/altcha";
 import {
+  composeStackEnvLayers,
+  defaultSecretBindings,
+  KVITBIT_PROD_DEFAULTS,
+  type KvitbitEdgeConfig,
+  type KvitbitStackConfig,
+  loadStackConfig,
+  makeStackEnvLayer,
+  validateStackConfigSync,
+} from "@kvitbit/alchemy/config";
+import {
+  BOT_PROTECTION_MODES as DEPLOY_BOT_PROTECTION_MODES,
+  DEPLOY_MODES,
+  PROD_BOT_PROTECTION_MODES as DEPLOY_PROD_BOT_PROTECTION_MODES,
+  DEPLOY_STACKS,
+  DEPLOY_STAGES,
+  type BotProtectionMode as DeployBotProtectionMode,
+  type EmailMode as DeployEmailMode,
+  REQUIRED_GCP_VARS,
+  SECRET_FLAG_ENV_VARS,
+  validateDeployPreflight,
+} from "@kvitbit/alchemy/deploy-preflight";
+import { buildRunnerWorkerConfig, serverPlainEnv, serverSecretEnv } from "@kvitbit/alchemy/env";
+import {
   EmailSender,
   PushSender,
   PushTokenCipher,
@@ -39,33 +62,6 @@ import * as Redacted from "effect/Redacted";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-import {
-  composeStackEnvLayers,
-  defaultSecretBindings,
-  KVITBIT_PROD_DEFAULTS,
-  type KvitbitEdgeConfig,
-  type KvitbitStackConfig,
-  loadStackConfig,
-  makeStackEnvLayer,
-  validateStackConfigSync,
-} from "../../../../infra/alchemy/src/config";
-import {
-  BOT_PROTECTION_MODES as DEPLOY_BOT_PROTECTION_MODES,
-  DEPLOY_MODES,
-  PROD_BOT_PROTECTION_MODES as DEPLOY_PROD_BOT_PROTECTION_MODES,
-  DEPLOY_STACKS,
-  DEPLOY_STAGES,
-  type BotProtectionMode as DeployBotProtectionMode,
-  type EmailMode as DeployEmailMode,
-  REQUIRED_GCP_VARS,
-  SECRET_FLAG_ENV_VARS,
-  validateDeployPreflight,
-} from "../../../../infra/alchemy/src/deploy-preflight";
-import {
-  buildRunnerWorkerConfig,
-  serverPlainEnv,
-  serverSecretEnv,
-} from "../../../../infra/alchemy/src/env";
 import { BotProtectionLive } from "../../src/app";
 import {
   BANK_MAIL_ENV_VARS,

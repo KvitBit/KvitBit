@@ -9,7 +9,7 @@ import * as EffectString from "effect/String";
 import { sha256Hex } from "../../shared/hash";
 import { type IdGenerator, newId } from "../../shared/ids";
 
-export interface IssuedApiKey {
+interface IssuedApiKey {
   readonly keyId: string;
   readonly token: string;
   readonly hash: string;

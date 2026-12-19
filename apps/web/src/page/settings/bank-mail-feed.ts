@@ -38,7 +38,7 @@ import * as Remote from "../../app/remote";
 import { sCopy } from "./copy";
 import { canEditSettings, Message, type Model, type SettingsSection } from "./state";
 
-export { formatAllowedSenders, parseAllowedSenders } from "@kvitbit/ui-port/view-models";
+export { parseAllowedSenders } from "@kvitbit/ui-port/view-models";
 
 type UpdateHandlers = MessageHandlers<Message, PageReturn<Model, Message>>;
 type Panel = Model["bankMailFeedPanel"];

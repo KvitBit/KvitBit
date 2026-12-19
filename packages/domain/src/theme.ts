@@ -100,7 +100,7 @@ export const ThemeSource = Schema.Union([
   Schema.TaggedStruct("Preset", { id: ThemePresetId }),
   Schema.TaggedStruct("Seed", { seed: Hex }),
   /** Raw material-theme.json from Material Theme Builder, at most 64 KB encoded. */
-  Schema.TaggedStruct("MaterialThemeBuilder", { json: Schema.Unknown }),
+  Schema.TaggedStruct("MaterialThemeBuilder", { json: Schema.Json }),
 ]);
 export type ThemeSource = typeof ThemeSource.Type;
 
@@ -108,7 +108,7 @@ export type ThemeSource = typeof ThemeSource.Type;
 export const ThemeSourceInput = Schema.Union([
   Schema.TaggedStruct("Preset", { id: ThemePresetIdFromInput }),
   Schema.TaggedStruct("Seed", { seed: Hex }),
-  Schema.TaggedStruct("MaterialThemeBuilder", { json: Schema.Unknown }),
+  Schema.TaggedStruct("MaterialThemeBuilder", { json: Schema.Json }),
 ]);
 export type ThemeSourceInput = typeof ThemeSourceInput.Type;
 

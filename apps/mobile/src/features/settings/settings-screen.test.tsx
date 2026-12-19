@@ -1,4 +1,4 @@
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import {
   Locale,
   WorkspaceId,
@@ -14,12 +14,12 @@ import { ApiProvider } from "../../runtime/api-provider-view";
 import { SessionProvider } from "../../session/session-provider";
 import { backButtonsAt } from "../../testing/back-buttons";
 import { findAll, hostTree } from "../../testing/element-tree";
-import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
+import { expoRouterStandIn, installExpoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { TestProviders } from "../../testing/providers";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
 
 const navigated: Href[] = [];
-mock.module("expo-router", () => {
+installExpoRouterStandIn(() => {
   const standIn = expoRouterStandIn();
   return {
     ...standIn,

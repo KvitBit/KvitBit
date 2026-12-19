@@ -17,7 +17,7 @@ import * as Schema from "effect/Schema";
 import type { Intent } from "./schema";
 import { DraftPatch, hasReviewConflict } from "./specs";
 
-export const ReviewGroup = Schema.Struct({
+const ReviewGroup = Schema.Struct({
   key: Schema.String,
   fields: Schema.Array(Schema.String),
   original: Schema.NullOr(Schema.String),
@@ -25,7 +25,6 @@ export const ReviewGroup = Schema.Struct({
   latest: Schema.NullOr(Schema.String),
   conflict: Schema.Boolean,
 });
-export type ReviewGroup = typeof ReviewGroup.Type;
 
 export const EditReview = Schema.Struct({
   intentId: Schema.String,

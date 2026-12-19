@@ -1,4 +1,12 @@
 import { describe, expect, test } from "bun:test";
+import {
+  decodeMaterialTheme,
+  extendedScheme,
+  Hct,
+  parseMaterialThemeFile,
+  type RoleMap,
+  resolveMaterialTheme,
+} from "@kvitbit/theme";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
@@ -8,19 +16,12 @@ import * as Str from "effect/String";
 
 import {
   auditTheme,
-  decodeMaterialTheme,
-  extendedScheme,
-  fileWarningText,
-  Hct,
-  type MaterialThemeJson,
-  parseMaterialThemeFile,
-  type RoleMap,
-  resolveMaterialTheme,
   resolvePreset,
   resolveSource,
   rgbFromHex,
   SCHEME_VARIANTS,
 } from "../../src/theme";
+import { fileWarningText } from "../../src/theme/copy";
 
 const encodeJson = Fn.flow(
   Schema.encodeUnknownEffect(Schema.fromJsonString(Schema.Unknown)),
@@ -32,19 +33,21 @@ const ocean = resolvePreset("ocean").schemes;
 
 /** A Theme Builder export shaped like the real file (lower-case keys, extra roles, palettes). */
 const exportFile = (
-  overrides: Partial<
-    Pick<typeof MaterialThemeJson.Encoded, "description" | "seed" | "schemes">
-  > = {},
+  overrides: {
+    readonly description?: string;
+    readonly seed?: string;
+    readonly schemes?: Record<string, Record<string, string>>;
+  } = {},
 ) => ({
-  description: "TYPE: CUSTOM\nMaterial Theme Builder export 2026-11-20",
-  seed: "#0E6B8C",
+  description: overrides.description ?? "TYPE: CUSTOM\nMaterial Theme Builder export 2026-11-20",
+  seed: overrides.seed ?? "#0E6B8C",
   coreColors: { primary: "#0E6B8C" },
   extendedColors: [
     { name: "Paid", color: "#1F8A4C", description: "", harmonized: true },
     { name: "overdue", color: "#C2410C", description: "", harmonized: false },
     { name: "Brand accent", color: "#FF00AA", description: "", harmonized: true },
   ],
-  schemes: {
+  schemes: overrides.schemes ?? {
     light: { ...ocean.light.roles, surfaceContainerExtra: "#FFFFFF" },
     "light-medium-contrast": ocean.lightMedium.roles,
     "light-high-contrast": ocean.lightHigh.roles,
@@ -53,7 +56,6 @@ const exportFile = (
     "dark-high-contrast": ocean.darkHigh.roles,
   },
   palettes: { primary: { "0": "#000000", "100": "#FFFFFF" } },
-  ...overrides,
 });
 
 const codes = (r: Result.Result<unknown, { issues: ReadonlyArray<{ code: string }> }>) =>

@@ -32,11 +32,11 @@ test("Crapload scores production units and skips colocated test support", () =>
     const production = "apps/mobile/src/features/expenses/model.ts";
     const jsxProduction = "apps/web/src/app/shell.tsx";
     const fixtures = [
-      "apps/mobile/src/features/documents/test-ui-shim.tsx",
+      "apps/mobile/src/testing/test-ui-shim.tsx",
       "apps/mobile/src/features/expenses/capture-shell-fixture.tsx",
       "apps/mobile/src/features/expenses/expenses-probe.tsx",
       "apps/mobile/src/features/reports/test-probe.tsx",
-      "apps/mobile/src/features/test-probes.tsx",
+      "apps/mobile/src/testing/test-probes.tsx",
       "apps/mobile/src/platform/transfer/testing.ts",
       "apps/mobile/src/updates/expo-updates-stand-in.ts",
       "packages/core/src/modules/documents/fakes.ts",

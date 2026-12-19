@@ -5,11 +5,15 @@ import {
   WorkspaceId,
   WorkspaceSlug,
 } from "@kvitbit/domain/contract";
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { fromMobilePromise, runMobileEffect } from "../../runtime/request-intent";
+import {
+  defaultKeyValueStorage,
+  type KeyValueStorage,
+  makeKeyValueStorage,
+} from "../../platform/key-value-storage";
+import { runMobileEffect } from "../../runtime/request-intent";
 
 const OnboardingStep = Schema.Literals([1, 2, 3]);
 export type OnboardingStep = typeof OnboardingStep.Type;
@@ -53,7 +57,7 @@ const PersistedOnboarding = Schema.fromJsonString(
     fields: OnboardingFormFields,
   }),
 );
-export type PersistedOnboarding = typeof PersistedOnboarding.Type;
+type PersistedOnboarding = typeof PersistedOnboarding.Type;
 
 export interface OnboardingStorage {
   readonly getItem: (key: string) => Promise<string | null>;
@@ -79,11 +83,16 @@ const onboardingStorageKey = (scope: OnboardingScope): string =>
 const decodeOnboarding = Schema.decodeEffect(PersistedOnboarding);
 const encodeOnboarding = Schema.encodeEffect(PersistedOnboarding);
 
-export const makeOnboardingStore = (storage: OnboardingStorage): OnboardingStore => ({
+const makeOnboardingStoreFromKeyValue = (storage: KeyValueStorage): OnboardingStore => ({
   read: (origin, userId) =>
     runMobileEffect(
-      fromMobilePromise(() => storage.getItem(onboardingStorageKey({ origin, userId }))).pipe(
-        Effect.flatMap((raw) => (raw === null ? Effect.succeed(null) : decodeOnboarding(raw))),
+      storage.get(onboardingStorageKey({ origin, userId })).pipe(
+        Effect.flatMap(
+          Option.match({
+            onNone: () => Effect.succeed(null),
+            onSome: (raw) => decodeOnboarding(raw),
+          }),
+        ),
         Effect.map((state) => (state?.origin === origin && state.userId === userId ? state : null)),
         Effect.orElseSucceed(() => null),
       ),
@@ -91,15 +100,14 @@ export const makeOnboardingStore = (storage: OnboardingStorage): OnboardingStore
   write: (state) =>
     runMobileEffect(
       encodeOnboarding(state).pipe(
-        Effect.flatMap((raw) =>
-          fromMobilePromise(() => storage.setItem(onboardingStorageKey(state), raw)),
-        ),
+        Effect.flatMap((raw) => storage.set(onboardingStorageKey(state), raw)),
       ),
     ),
   clear: (origin, userId) =>
-    runMobileEffect(
-      fromMobilePromise(() => storage.removeItem(onboardingStorageKey({ origin, userId }))),
-    ),
+    runMobileEffect(storage.remove(onboardingStorageKey({ origin, userId }))),
 });
 
-export const onboardingStore = makeOnboardingStore(AsyncStorage);
+export const makeOnboardingStore = (storage: OnboardingStorage): OnboardingStore =>
+  makeOnboardingStoreFromKeyValue(makeKeyValueStorage(storage));
+
+export const onboardingStore = makeOnboardingStoreFromKeyValue(defaultKeyValueStorage);

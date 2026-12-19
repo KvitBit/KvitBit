@@ -48,8 +48,8 @@ describe("LocalStore.snapshot", () => {
     const result = await run(
       Effect.gen(function* () {
         const { tab, server, origin } = yield* setup();
-        Fake.serverPut(server, "c-1", "Řezník s.r.o.");
-        Fake.serverPut(server, "c-2", "Acme");
+        Fake.serverPut(server, "01932f5e-7b6a-7c3d-8e9f-000000000001", "Řezník s.r.o.");
+        Fake.serverPut(server, "01932f5e-7b6a-7c3d-8e9f-000000000002", "Acme");
         yield* tab.session.sync(WS);
         server.up = false;
         yield* Ref.set(origin.online, false);
@@ -80,26 +80,40 @@ describe("LocalStore.snapshot", () => {
   });
 
   test("follows stored cursors across pages and reads every cached collection", async () => {
+    const D1 = "01932f5e-7b6a-7c3d-8e9f-000000000d01";
+    const D2 = "01932f5e-7b6a-7c3d-8e9f-000000000d02";
+    const E1 = "01932f5e-7b6a-7c3d-8e9f-000000000e01";
+    const P1 = "01932f5e-7b6a-7c3d-8e9f-000000000f01";
+    const C = "01932f5e-7b6a-7c3d-8e9f-000000000001";
     const snapshot = await run(
       Effect.gen(function* () {
         const { tab } = yield* setup();
         const doc = (id: string, number: string) => ({
           id,
+          kind: "invoice",
           number,
-          contact: { id: "c", name: "Acme" },
+          status: "issued",
+          locked: false,
+          settlement: "unpaid",
+          overdue: false,
+          revision: 1,
+          contact: { id: C, name: "Acme" },
+          issuedOn: "2026-01-01",
+          dueOn: "2026-01-15",
+          total: { amount: "1000", currency: "CZK" },
         });
         yield* seed(
           tab,
           "documents",
           { limit: 100 },
-          { items: [doc("d-1", "2026-001")], nextCursor: "p2" },
+          { items: [doc(D1, "2026-001")], nextCursor: "p2" },
         );
         yield* seed(
           tab,
           "documents",
           { limit: 100, cursor: "p2" },
           {
-            items: [doc("d-2", "2026-002")],
+            items: [doc(D2, "2026-002")],
             nextCursor: null,
           },
         );
@@ -109,16 +123,43 @@ describe("LocalStore.snapshot", () => {
           { limit: 100 },
           {
             items: [
-              { id: "e-1", status: "complete", supplierContactId: null, supplierName: "Shell" },
+              {
+                id: E1,
+                revision: 1,
+                status: "complete",
+                supplierContactId: null,
+                supplierName: "Shell",
+                supplierDocumentNumber: null,
+                variableSymbol: null,
+                issuedOn: null,
+                total: null,
+                currency: null,
+                category: null,
+                tags: [],
+                attachments: 0,
+                settlement: "unpaid",
+              },
             ],
             nextCursor: null,
           },
         );
-        yield* seed(tab, "priceListItems", {}, [{ id: "p-1", name: "Hodina práce", revision: 1 }]);
+        yield* seed(tab, "priceListItems", {}, [
+          {
+            id: P1,
+            name: "Hodina práce",
+            description: null,
+            unit: null,
+            unitPrice: "1000",
+            currency: "CZK",
+            vat: null,
+            archived: false,
+            revision: 1,
+          },
+        ]);
         return yield* tab.store.snapshot(WS);
       }),
     );
-    expect(ids(snapshot.documents)).toEqual(["d-1", "d-2"]);
+    expect(ids(snapshot.documents)).toEqual([D1, D2]);
     expect(snapshot.expenses).toHaveLength(1);
     expect(named(snapshot.priceListItems)).toEqual(["Hodina práce"]);
     expect(snapshot.contacts).toEqual([]);
@@ -126,6 +167,7 @@ describe("LocalStore.snapshot", () => {
   });
 
   test("a page that points at a missing page is incomplete, keeping what it read", async () => {
+    const E1 = "01932f5e-7b6a-7c3d-8e9f-000000000e01";
     const snapshot = await run(
       Effect.gen(function* () {
         const { tab } = yield* setup();
@@ -134,14 +176,31 @@ describe("LocalStore.snapshot", () => {
           "expenses",
           { limit: 100 },
           {
-            items: [{ id: "e-1", status: "complete", supplierContactId: null }],
+            items: [
+              {
+                id: E1,
+                revision: 1,
+                status: "complete",
+                supplierContactId: null,
+                supplierName: null,
+                supplierDocumentNumber: null,
+                variableSymbol: null,
+                issuedOn: null,
+                total: null,
+                currency: null,
+                category: null,
+                tags: [],
+                attachments: 0,
+                settlement: "unpaid",
+              },
+            ],
             nextCursor: "p2",
           },
         );
         return yield* tab.store.snapshot(WS);
       }),
     );
-    expect(ids(snapshot.expenses)).toEqual(["e-1"]);
+    expect(ids(snapshot.expenses)).toEqual([E1]);
     expect(snapshot.incomplete).toContain("expenses");
   });
 
@@ -149,11 +208,11 @@ describe("LocalStore.snapshot", () => {
     const result = await run(
       Effect.gen(function* () {
         const { tab, server } = yield* setup();
-        Fake.serverPut(server, "c-1", "Řezník s.r.o.");
-        Fake.serverPut(server, "c-2", "Acme");
+        Fake.serverPut(server, "01932f5e-7b6a-7c3d-8e9f-000000000001", "Řezník s.r.o.");
+        Fake.serverPut(server, "01932f5e-7b6a-7c3d-8e9f-000000000002", "Acme");
         yield* tab.session.sync(WS);
         const before = yield* tab.store.snapshot(WS);
-        Fake.serverDelete(server, "c-1");
+        Fake.serverDelete(server, "01932f5e-7b6a-7c3d-8e9f-000000000001");
         yield* tab.session.sync(WS);
         const after = yield* tab.store.snapshot(WS);
         return { before, after };
@@ -161,7 +220,7 @@ describe("LocalStore.snapshot", () => {
     );
     expect(named(result.before.contacts)).toEqual(["Řezník s.r.o.", "Acme"]);
     expect(result.before.incomplete).not.toContain("contacts");
-    expect(ids(result.after.contacts)).not.toContain("c-1");
+    expect(ids(result.after.contacts)).not.toContain("01932f5e-7b6a-7c3d-8e9f-000000000001");
     expect(result.after.incomplete).toContain("contacts");
   });
 
@@ -169,7 +228,7 @@ describe("LocalStore.snapshot", () => {
     const snapshot = await run(
       Effect.gen(function* () {
         const { tab, server } = yield* setup();
-        Fake.serverPut(server, "c-1", "Acme");
+        Fake.serverPut(server, "01932f5e-7b6a-7c3d-8e9f-000000000001", "Acme");
         yield* tab.session.sync(WS);
         yield* Ref.update(tab.engine.session, (state) => ({ ...state, paused: true }));
         return yield* tab.store.snapshot(WS);

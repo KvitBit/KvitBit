@@ -125,7 +125,7 @@ const existing = (repo: Deps["repo"], userId: UserId, id: PersonalWebhookId) =>
     ),
   );
 
-export const toPersonalWebhookView = (row: PersonalWebhookRecord): PersonalWebhookView => ({
+const toPersonalWebhookView = (row: PersonalWebhookRecord): PersonalWebhookView => ({
   id: row.id,
   name: row.name,
   url: row.url,
@@ -151,7 +151,7 @@ const parseHttpStatus = (lastError: string | null): number | null => {
   return Number.isInteger(parsed) ? parsed : null;
 };
 
-export const toPersonalDeliveryView = (row: PersonalWebhookDeliveryRow): WebhookDeliveryView => ({
+const toPersonalDeliveryView = (row: PersonalWebhookDeliveryRow): WebhookDeliveryView => ({
   id: WebhookDeliveryId.make(row.id),
   eventId: row.alertEventId,
   topic: row.topic,

@@ -15,10 +15,10 @@
  * Migrations NEVER run at server or worker boot.
  */
 
-import { fileURLToPath } from "node:url";
 import { PgClient } from "@effect/sql-pg";
 import { clusterStorageMigrationsLayer } from "@kvitbit/adapters/jobs";
 import { requireDatabaseRoleUrl } from "@kvitbit/config-contract";
+import { migrationsFolder as defaultDbMigrationsFolder } from "@kvitbit/db";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import * as Arr from "effect/Array";
 import * as SqlMessageStorage from "effect/cluster/SqlMessageStorage";
@@ -29,10 +29,6 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import * as SqlClient from "effect/sql/SqlClient";
 import { runServerMain } from "./logging/logger";
-
-/** Resolves `packages/db/drizzle` via the `@kvitbit/db` workspace package. */
-export const defaultMigrationsFolder = (): string =>
-  fileURLToPath(new URL("../drizzle", import.meta.resolve("@kvitbit/db")));
 
 const readLocalDrizzleMigrations = (migrationsFolder: string) =>
   Effect.try({
@@ -85,7 +81,7 @@ export type PendingMigrationsReport = typeof PendingMigrationsReport.Type;
  * migration heads directly from Effect's `SqlMessageStorage` and `SqlRunnerStorage` loaders.
  */
 export const checkPendingMigrations = Effect.fn("checkPendingMigrations")(function* (
-  migrationsFolder = defaultMigrationsFolder(),
+  migrationsFolder = defaultDbMigrationsFolder,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const migrations = yield* readLocalDrizzleMigrations(migrationsFolder);
@@ -108,14 +104,13 @@ export const checkPendingMigrations = Effect.fn("checkPendingMigrations")(functi
     pending: drizzlePendingCount + Number(clusterPending),
   } satisfies PendingMigrationsReport;
 });
-
 /**
  * Applies all pending Drizzle SQL migrations from `migrationsFolder` through `SqlClient`.
  * Tracks applied migrations by hash in `drizzle.__drizzle_migrations` so parallel PRs whose
  * timestamps land out of order are still applied instead of being skipped behind `max(created_at)`.
  */
 export const applyDrizzleMigrations = Effect.fn("applyDrizzleMigrations")(function* (
-  migrationsFolder = defaultMigrationsFolder(),
+  migrationsFolder = defaultDbMigrationsFolder,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const migrations = yield* readLocalDrizzleMigrations(migrationsFolder);
@@ -159,7 +154,7 @@ export const applyDrizzleMigrations = Effect.fn("applyDrizzleMigrations")(functi
  * Requires `SqlClient` connected as the schema owner over the direct (unpooled) endpoint.
  */
 export const runMigrations = Effect.fn("runMigrations")(function* (
-  migrationsFolder = defaultMigrationsFolder(),
+  migrationsFolder = defaultDbMigrationsFolder,
 ) {
   const drizzleResult = yield* applyDrizzleMigrations(migrationsFolder);
   yield* Effect.logInfo("Applied Drizzle migrations", drizzleResult);

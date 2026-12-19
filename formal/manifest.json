@@ -2443,7 +2443,8 @@
         "Intents.guard",
         "Intents.resolve",
         "Intents.discard",
-        "LocalMemory (origin, tab, clock)"
+        "LocalEngineTesting",
+        "LocalMemory (makeOrigin, tab) + clock"
       ],
       "bounds": "11 TLC-generated witness traces (shortest path to each W_* predicate under LocalOutbox_witness.cfg: base bounds, named tabs, no VIEW or SYMMETRY) played step by step on the real LocalEngine with two in-memory tabs, comparing outbox rows, server revisions, cache revisions, per-intent create/apply counts, lock holders and the wire after every step: ChainedCreate, LostUpdateStale, CrashResend, Unconfirmed, UnconfirmedResent, GuardRefused, GuardStale, FollowerStale, BlockedCreateWindow, ForeignStale, NoLocks",
       "assumptions": [
@@ -2799,7 +2800,7 @@
         "Revoke (sessionLost, wipeCaches)",
         "Session (signOut, dropHeld, pause)",
         "Writes.write (enqueueIntent)",
-        "LocalEngine.onNotice",
+        "LocalEngineTesting.onNotice",
         "Reads (getThrough, listThrough, localList, refresh)",
         "Push.run (contend, connect, consume, event)",
         "Tracking (track, restart, resume, revoke)",
@@ -2943,8 +2944,8 @@
         "Revoke (sessionLost, wipeCaches)",
         "Session (signOut, dropHeld, pause)",
         "Writes.write (enqueueIntent)",
-        "LocalEngine.onNotice",
-        "LocalMemory (makeOrigin, tab, clock)",
+        "LocalEngineTesting.onNotice",
+        "LocalMemory (makeOrigin, tab) + clock",
         "Push.run (contend, connect, consume, event)",
         "Tracking (track, restart, resume, revoke)",
         "LocalRemoteShape.subscribeChanges, LocalCoordinationShape.foreground",
@@ -3307,7 +3308,7 @@
         "Drainer.drainScope (mayDrain before the first transaction)",
         "Writes.write (Unauthorized without a user, queued under the admission lock and stamped while paused, sendDirect)",
         "Intents.guard (Unauthorized without a user or while paused)",
-        "LocalEngine (onNotice, tick, the activation permit held by activate and the session-notice handler and awaited by write and guard)",
+        "LocalEngine / LocalEngineTesting (onNotice, tick, the activation permit held by activate and the session-notice handler and awaited by write and guard)",
         "Push.run (contend, connect, consume, event)",
         "Tracking (track, restart, resume, revoke)",
         "LocalRemoteShape.subscribeChanges, LocalCoordinationShape.foreground",
@@ -3473,7 +3474,7 @@
         "Drainer.drainScope (mayDrain before the first transaction)",
         "Writes.write (Unauthorized without a user, queued under the admission lock and stamped while paused, sendDirect)",
         "Intents.guard (Unauthorized without a user or while paused)",
-        "LocalEngine (onNotice, tick, the activation permit held by activate and the session-notice handler and awaited by write and guard)"
+        "LocalEngine / LocalEngineTesting (onNotice, tick, the activation permit held by activate and the session-notice handler and awaited by write and guard)"
       ],
       "bounds": "Tabs {a, b} under symmetry and one user; 2 queued writes on days 0..1; days 0..8; 1 sign-in, 1 session end, 1 sign-out, 1 clock set-back. 120,396 distinct states, depth 22. Wide: writes on days 0..8, 1,026,406 distinct states, depth 22, about 4.5 min",
       "assumptions": [
@@ -3592,7 +3593,7 @@
         "Drainer.drainScope (mayDrain before the first transaction)",
         "Writes.write (Unauthorized without a user, queued under the admission lock and stamped while paused, sendDirect)",
         "Intents.guard (Unauthorized without a user or while paused)",
-        "LocalEngine (onNotice, tick, the activation permit held by activate and the session-notice handler and awaited by write and guard)"
+        "LocalEngine / LocalEngineTesting (onNotice, tick, the activation permit held by activate and the session-notice handler and awaited by write and guard)"
       ],
       "bounds": "Tabs {a, b} under symmetry and one user; 1 queued write on days 0..1; days 0..8; 2 sign-ins, 1 session end, no sign-out, no clock set-back, so activate's sweep and resume run after a retention ended. 67,137 distinct states, depth 23. Wide: 1 clock set-back, 957,337 distinct states, depth 24, about 4.5 min",
       "assumptions": [
@@ -3691,7 +3692,7 @@
         "Drainer.drainScope (mayDrain before the first transaction)",
         "Writes.write (Unauthorized without a user, queued under the admission lock and stamped while paused, sendDirect)",
         "Intents.guard (Unauthorized without a user or while paused)",
-        "LocalEngine (onNotice, tick, the activation permit held by activate and the session-notice handler and awaited by write and guard)"
+        "LocalEngine / LocalEngineTesting (onNotice, tick, the activation permit held by activate and the session-notice handler and awaited by write and guard)"
       ],
       "bounds": "Tabs {a, b} and users {u, v} under symmetry; 1 queued write on day 0; day 0; 3 sign-ins, no session end, 1 sign-out, no clock set-back. Every LocalSession invariant but LiveSessionUnstamped, which fails there at depth 13 on an open product counterexample. 23,501 distinct states, depth 18",
       "assumptions": [
@@ -3817,8 +3818,8 @@
         "Drainer.drainScope (mayDrain before the first transaction)",
         "Writes.write (Unauthorized without a user, queued under the admission lock and stamped while paused, sendDirect)",
         "Intents.guard (Unauthorized without a user or while paused)",
-        "LocalEngine (onNotice, tick, the activation permit held by activate and the session-notice handler and awaited by write and guard)",
-        "LocalMemory (makeOrigin, tab, clock, the local KeyValue area shared by an origin's tabs)",
+        "LocalEngine / LocalEngineTesting (onNotice, tick, the activation permit held by activate and the session-notice handler and awaited by write and guard)",
+        "LocalMemory (makeOrigin, tab, the local KeyValue area shared by an origin's tabs) + clock",
         "Push.run (contend, connect, consume, event)",
         "Tracking (track, restart, resume, revoke)",
         "LocalRemoteShape.subscribeChanges, LocalCoordinationShape.foreground",
@@ -4438,6 +4439,7 @@
         "resolveBotProtectionConfig",
         "resolvePushConfig",
         "validateServerRuntimeEnv",
+        "BootRuntimeConfig",
         "loadBootRuntimeConfig",
         "loadBotProtectionConfig",
         "resolveEdgeConfig",
@@ -4587,6 +4589,7 @@
       ],
       "guardedSymbols": [
         "storeInKeyring",
+        "saveStoredConfig",
         "persistApiKey",
         "dropPreviousEntry",
         "keyringAccountFor",
@@ -4641,6 +4644,7 @@
       ],
       "guardedSymbols": [
         "storeInKeyring",
+        "saveStoredConfig",
         "persistApiKey",
         "dropPreviousEntry",
         "readStored",
@@ -4648,9 +4652,9 @@
         "Keyring",
         "saveCredentials"
       ],
-      "bounds": "Eight tests K1-K7 (K3 for setfail and readfail) on the real readStored, persistApiKey, writeStored and dropPreviousEntry against a temp config file, with a Keyring that gates every call over one shared in-memory store, so each test runs one model interleaving; K7 fails the config write.",
+      "bounds": "Eight tests K1-K7 (K3 for setfail and readfail) driving saveStoredConfig directly against a temp config file with a gated Keyring (over one shared in-memory store) and a gated FileSystem (pausing readFileString and rename), so each test runs one model interleaving; K7 fails the config rename.",
       "assumptions": [
-        "saveCredentials (commands/login.ts) is not exported; the replay repeats its readStored, persistApiKey, writeStored, dropPreviousEntry sequence for the default base URL. config set (commands/config.ts) runs the same sequence",
+        "Both saveCredentials (commands/login.ts) and config set (commands/config.ts) delegate to saveStoredConfig (settings.ts), which the replay drives directly",
         "Gates are deterministic; OS keychain tools are not run"
       ],
       "toolVersions": {
@@ -4817,14 +4821,20 @@
         {
           "path": "formal/cli-auth/CliAuthSession_mutant_reclaim_any_key.cfg",
           "sha256": "5787d131e5a5215a0c779f1e6b49c31de7dc52f155dd4807b1b3426f96c4b614"
+        },
+        {
+          "path": "apps/server/src/auth/cliAuthService.ts",
+          "sha256": "58b52a91cd0ab3c2ffe7cbec554899f27b2ba5b5268fdc6f695d7c8f5b52afac"
         }
       ],
       "guardedSymbols": [
-        "startHandler",
+        "CliAuthService",
+        "CliAuthServiceLive",
+        "makeStart",
         "purgeExpiredSessions",
-        "pollHandler",
+        "makePoll",
         "consumePollRow",
-        "decideHandler",
+        "makeDecide",
         "applyDecision",
         "lockPendingRow",
         "liveNow",
@@ -4892,14 +4902,20 @@
         {
           "path": "formal/cli-auth/cliAuthSession.replay.test.ts",
           "sha256": "bd8f327021a28bf2ee0554248425d00560e1e2b631b4b2ed11e80ab43f31a79d"
+        },
+        {
+          "path": "apps/server/src/auth/cliAuthService.ts",
+          "sha256": "58b52a91cd0ab3c2ffe7cbec554899f27b2ba5b5268fdc6f695d7c8f5b52afac"
         }
       ],
       "guardedSymbols": [
-        "startHandler",
+        "CliAuthService",
+        "CliAuthServiceLive",
+        "makeStart",
         "purgeExpiredSessions",
-        "pollHandler",
+        "makePoll",
         "consumePollRow",
-        "decideHandler",
+        "makeDecide",
         "applyDecision",
         "liveNow",
         "insertCliApiKey",

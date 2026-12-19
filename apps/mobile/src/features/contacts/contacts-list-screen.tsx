@@ -10,6 +10,7 @@ import {
 import { enumKey } from "@kvitbit/ui-port/i18n";
 import type { Listed } from "@kvitbit/ui-port/local";
 import type { Route } from "@kvitbit/ui-port/view-models";
+import { canWriteWorkspace } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -47,9 +48,8 @@ import {
   TextField,
 } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
-import { canWriteWorkspace } from "../dashboard/model";
-import { loadedPageCount } from "../loaded-page-count";
-import { forkFeatureEffect } from "../ui-effect";
+import { loadedPageCount } from "../shared/loaded-page-count";
+import { forkFeatureEffect } from "../shared/ui-effect";
 import { AddressBookBrowser } from "./address-book-browser";
 import {
   type ContactQuery,

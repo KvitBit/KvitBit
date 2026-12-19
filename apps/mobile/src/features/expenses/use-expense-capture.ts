@@ -9,7 +9,7 @@ import { useApi } from "../../runtime/api-runtime";
 import { fromMobilePromise } from "../../runtime/request-intent";
 import { useSession } from "../../session/session-provider";
 import { useWorkspace } from "../../workspace/workspace-provider";
-import { runFeatureEffect } from "../ui-effect";
+import { runFeatureEffect } from "../shared/ui-effect";
 import {
   type CaptureAccess,
   type CaptureNetwork,

@@ -27,7 +27,7 @@ import {
 
 export const VERSION = packageJson.version;
 
-export interface Session {
+interface Session {
   readonly json: boolean;
   readonly print: Printer;
   readonly settings: Settings;
@@ -121,7 +121,7 @@ export const decodeId =
 const decodeWorkspaceId = decodeId(WorkspaceId);
 
 /** The Workspace id to act on: the given one, else none (the caller reports it missing). */
-export const requireWorkspace = (candidate: Option.Option<string>) =>
+const requireWorkspace = (candidate: Option.Option<string>) =>
   Option.match(candidate, {
     onNone: () => Effect.fail(missingWorkspace),
     onSome: decodeWorkspaceId,

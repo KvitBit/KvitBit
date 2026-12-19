@@ -2,8 +2,8 @@ import type { ContactId, ExpenseSummary, WorkspaceId } from "@kvitbit/domain/con
 import { pageQuery, UiError } from "@kvitbit/ui-port/api";
 import type { LocalStoreService } from "@kvitbit/ui-port/local";
 import * as Effect from "effect/Effect";
-import { scanFeedPages } from "../dashboard/paged-feed";
-import { decodeExpenseSummary, type ExpenseSummaryData } from "../expenses/model";
+import { decodeExpenseSummary, type ExpenseSummaryData } from "../shared/expense-codecs";
+import { scanFeedPages } from "../shared/paged-feed";
 
 export type ContactExpense = Pick<
   ExpenseSummaryData,

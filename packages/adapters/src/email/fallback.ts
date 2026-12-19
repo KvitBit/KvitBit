@@ -17,7 +17,7 @@ export interface FallbackOptions {
 
 type Provider = "primary" | "secondary";
 
-export type FallbackSendOptions = Parameters<EmailSenderService["send"]>[1];
+type FallbackSendOptions = Parameters<EmailSenderService["send"]>[1];
 
 const resolvePinned = (
   pinnedProvider: string | null | undefined,

@@ -11,7 +11,7 @@ import {
   solveChallenge,
 } from "../../platform/altcha/bot-proof";
 import { useSession } from "../../session/session-provider";
-import { forkFeatureEffect, runFeatureEffect } from "../ui-effect";
+import { forkFeatureEffect, runFeatureEffect } from "../shared/ui-effect";
 import { type BotProofController, makeBotProof } from "./bot-proof-model";
 
 const BOT_PROOF_REVEAL_DELAY_MS = 2_000;

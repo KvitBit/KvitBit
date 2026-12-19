@@ -1,4 +1,4 @@
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import {
   CurrencyCode,
   type DashboardView,
@@ -16,18 +16,17 @@ import {
   formatMonth,
   formatMonthShort,
 } from "@kvitbit/ui-port/format";
-import { Period, type Route } from "@kvitbit/ui-port/view-models";
+import { canWriteWorkspace, Period, type Route } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Option from "effect/Option";
 import * as Str from "effect/String";
 import type { ReactElement } from "react";
 import { makeApiRunner } from "../../runtime/api-client-runtime";
-import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
+import { installExpoRouterStandIn } from "../../testing/expo-router-stand-in";
 import type { DashboardContentProps } from "./dashboard-screen";
 import { loadRecentDocuments } from "./data";
 import {
-  canWriteWorkspace,
   cashflowBarPercent,
   cashflowBarRatio,
   type DashboardDocument,
@@ -40,10 +39,11 @@ import {
   projectRemote,
 } from "./model";
 
-mock.module("expo-router", () => expoRouterStandIn());
+installExpoRouterStandIn();
 
 const { allText, findAll, hostTree } = await import("../../testing/element-tree");
 const { TestProviders } = await import("../../testing/providers");
+const { DocumentQuickActions } = await import("../documents/quick-actions");
 const { DashboardContent } = await import("./dashboard-screen");
 
 const CZK = CurrencyCode.make("CZK");
@@ -141,10 +141,17 @@ const activityId = (n: number) => `01937c7a-0000-7000-8000-${Str.padStart(12, "0
 test("the dashboard takes five recent documents from the bootstrap query", async () => {
   const limits: Array<string | null> = [];
   const items = Arr.makeBy(9, (i) => ({
-    ...sampleDoc,
     id: DocumentId.make(activityId(100 + i)),
+    kind: sampleDoc.kind,
+    number: sampleDoc.number,
+    status: sampleDoc.status,
+    locked: sampleDoc.locked,
+    settlement: sampleDoc.settlement,
+    overdue: sampleDoc.overdue,
     revision: 1,
-    contact: { name: sampleDoc.contactName },
+    contact: { id: activityId(200 + i), name: sampleDoc.contactName },
+    issuedOn: sampleDoc.issuedOn,
+    dueOn: sampleDoc.dueOn,
     total: { amount: "14500", currency: "CZK" },
   }));
   using server = Bun.serve({
@@ -187,6 +194,7 @@ const renderDashboard = (overrides: Partial<DashboardContentProps> = {}) =>
       onRetryRecent={() => undefined}
       hasExpenses={RemoteOps.ready(true)}
       onNavigate={() => undefined}
+      renderDocumentActions={(props) => <DocumentQuickActions {...props} />}
       {...overrides}
     />,
     within,
@@ -226,10 +234,11 @@ describe("dashboard model", () => {
         locked: true,
         settlement: "paid",
         overdue: false,
-        contact: { id: "c_1", name: "Beta a.s." },
+        revision: 1,
+        contact: { id: "01937c7a-0000-7000-8000-000000000201", name: "Beta a.s." },
         issuedOn: "2026-11-01",
         dueOn: "2026-11-15",
-        total: { amount: "12100.50", currency: "CZK" },
+        total: money(12100.5),
       },
       { id: "bad" },
       null,

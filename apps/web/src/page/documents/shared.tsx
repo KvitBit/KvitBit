@@ -605,10 +605,6 @@ export const copyTextCommand: {
   <M>(text: string, onResult: (ok: boolean) => M): PageCommand<M>;
 } = Fn.dual(2, copyTextCommandImpl);
 
-export const withIdempotencyKey = <A, E, R>(
-  fn: (headers: { readonly "idempotency-key": string }) => Effect.Effect<A, E, R>,
-): Effect.Effect<A, E, R> => Effect.flatMap(Api.uuidV7, (key) => fn(Api.idempotencyHeaders(key)));
-
 export const idempotencyHeaders = (key: string): { readonly "idempotency-key": string } =>
   Api.idempotencyHeaders(key);
 

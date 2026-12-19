@@ -1,0 +1,28 @@
+engine biome(1.0)
+language js(typescript, jsx)
+
+or {
+  JsStaticMemberExpression(object=r"^(?:Bun|globalThis\.Bun)$", member=r"^spawn$"),
+  JsComputedMemberExpression(object=r"^(?:Bun|globalThis\.Bun)$", member=r"^[\x22'\x60]spawn[\x22'\x60]$"),
+  JsImport() as $bunImport where {
+    $bunImport <: contains JsModuleSource() as $module where { $module <: r"^[\x22']bun[\x22']$" },
+    $bunImport <: contains or {
+      JsNamedImportSpecifier(name=r"^spawn$"),
+      JsShorthandNamedImportSpecifier(local_name=r"^spawn$")
+    }
+  },
+  JsStaticMemberExpression(object=$stream, member=r"^write$") where {
+    $stream <: or {
+      JsStaticMemberExpression(object=r"^(?:process|globalThis\.process)$", member=r"^(?:stdout|stderr)$"),
+      JsComputedMemberExpression(object=r"^(?:process|globalThis\.process)$", member=r"^[\x22'\x60](?:stdout|stderr)[\x22'\x60]$")
+    }
+  },
+  JsComputedMemberExpression(object=$stream, member=r"^[\x22'\x60]write[\x22'\x60]$") where {
+    $stream <: or {
+      JsStaticMemberExpression(object=r"^(?:process|globalThis\.process)$", member=r"^(?:stdout|stderr)$"),
+      JsComputedMemberExpression(object=r"^(?:process|globalThis\.process)$", member=r"^[\x22'\x60](?:stdout|stderr)[\x22'\x60]$")
+    }
+  }
+} as $use where {
+  register_diagnostic(span=$use, message="[no-direct-bun-spawn-or-stdio] Use Effect ChildProcessSpawner and Console in release modules instead of Bun.spawn or direct process stdio writes.", severity="error")
+}

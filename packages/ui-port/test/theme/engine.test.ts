@@ -1,38 +1,34 @@
 import { describe, expect, test } from "bun:test";
+import {
+  dynamicSchemeRoles,
+  exhaustiveColor,
+  extendedScheme,
+  failingPairs,
+  feasibleLuminance,
+  Hct,
+  variantOf,
+} from "@kvitbit/theme";
 import * as Arr from "effect/Array";
-import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
 import * as Fn from "effect/Function";
-import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Rec from "effect/Record";
 import * as Result from "effect/Result";
 import * as Str from "effect/String";
-import { UiError } from "../../src/api/errors";
 import {
   auditScheme,
   CHECKED_ROLE_PAIRS,
   contrastRatio,
   dynamicRoles,
-  dynamicSchemeRoles,
   effectiveTheme,
-  exhaustiveColor,
-  failingPairs,
-  feasibleLuminance,
-  Hct,
-  harmonizeExtended,
   initialThemeState,
   KvitbitDefaultTheme,
-  LocalThemeEngine,
   resolvePreset,
   resolveSeed,
   rgbFromHex,
   SCHEME_VARIANTS,
-  StyleTokens,
-  ThemeEngine,
   type ThemeState,
-  variantOf,
 } from "../../src/theme";
+import { StyleTokens } from "../../src/theme/style-tokens";
 
 const HEX_COLOR = /^#[0-9a-f]{6}$/i;
 
@@ -80,10 +76,7 @@ describe("effectiveTheme precedence (spec 4.1)", () => {
     const e = effectiveTheme(s);
     expect(e.origin).toBe("dynamic");
     expect(e.roles).toEqual(dynamic.light);
-    expect(e.extended).toEqual(
-      harmonizeExtended({ light: dynamic.light.primary, dark: dynamic.dark.primary }, "standard")
-        .light,
-    );
+    expect(e.extended).toEqual(extendedScheme(dynamic.light.primary, "light"));
     expect(Option.isNone(e.theme)).toBe(true);
     expect(
       effectiveTheme({ ...s, preference: { ...s.preference, dynamicColor: false } }).origin,
@@ -114,10 +107,7 @@ describe("effectiveTheme precedence (spec 4.1)", () => {
 
   test("dynamic dark harmonizes toward the dark system primary", () => {
     const s = state({ system: { dynamic: Option.some(dynamic), scheme: "dark" } });
-    expect(effectiveTheme(s).extended).toEqual(
-      harmonizeExtended({ light: dynamic.light.primary, dark: dynamic.dark.primary }, "standard")
-        .dark,
-    );
+    expect(effectiveTheme(s).extended).toEqual(extendedScheme(dynamic.dark.primary, "dark"));
   });
 
   test("mode and contrast pick the scheme variant", () => {
@@ -436,61 +426,5 @@ describe("dynamic colour hardening", () => {
     expect(e.roles.onSurfaceVariant).not.toBe(dynamic.light.onSurfaceVariant);
     expect(auditScheme({ roles: e.roles, extended: e.extended }, "lightMedium")).toEqual([]);
     expect(dynamicSchemeRoles(dynamic, "light")).toEqual(dynamic.light);
-  });
-});
-
-describe("ThemeEngine seam", () => {
-  const run = <A, E>(eff: Effect.Effect<A, E, ThemeEngine>) =>
-    eff.pipe(Effect.provide(LocalThemeEngine), Effect.runSyncExit);
-  const withEngine = Effect.fn("withEngine")(function* <A, E>(
-    f: (engine: ThemeEngine["Service"]) => Effect.Effect<A, E>,
-  ) {
-    const engine = yield* ThemeEngine;
-    return yield* f(engine);
-  });
-
-  test("LocalThemeEngine resolves presets and seeds", () => {
-    expect(ThemeEngine.key).toBe("@kvitbit/ui-port/theme/engine/ThemeEngine");
-    const exit = run(withEngine((e) => e.resolve({ _tag: "Preset", id: "sand" }, "standard")));
-    expect(Exit.isSuccess(exit) && exit.value).toEqual(resolvePreset("sand"));
-  });
-
-  test("LocalThemeEngine rejects a malformed seed", () => {
-    const exit = run(withEngine((e) => e.resolve({ _tag: "Seed", seed: "teal" }, "standard")));
-    expect(Exit.isFailure(exit)).toBe(true);
-  });
-
-  test("LocalThemeEngine fails a bad Theme Builder file with Invalid", () => {
-    const exit = run(
-      withEngine((e) => e.resolve({ _tag: "MaterialThemeBuilder", json: {} }, "standard")),
-    );
-    expect(Exit.isFailure(exit)).toBe(true);
-  });
-
-  test("harmonizeExtended matches the seed-resolved theme's extended colours", () => {
-    const seed = resolveSeed("#1D4ED8").schemes;
-    const primary = { light: seed.lightHigh.roles.primary, dark: seed.darkHigh.roles.primary };
-    const exit = run(withEngine((e) => e.harmonizeExtended(primary, "high")));
-    expect(Exit.isSuccess(exit) && exit.value).toEqual({
-      light: seed.lightHigh.extended,
-      dark: seed.darkHigh.extended,
-    });
-  });
-
-  test("a remote layer can fail with UiError, and callers handle Offline directly", () => {
-    const Remote = Layer.succeed(ThemeEngine, {
-      resolve: Effect.fn("ThemeEngine.resolve")(() => Effect.fail(UiError.offline)),
-      harmonizeExtended: Effect.fn("ThemeEngine.harmonizeExtended")(() =>
-        Effect.fail(UiError.timeout),
-      ),
-    });
-    const handled = withEngine((e) => e.resolve({ _tag: "Preset", id: "plum" }, "standard")).pipe(
-      Effect.as("resolved"),
-      Effect.catchTag("Offline", () => Effect.succeed("offline")),
-      Effect.orElseSucceed(() => "other"),
-      Effect.provide(Remote),
-      Effect.runSync,
-    );
-    expect(handled).toBe("offline");
   });
 });

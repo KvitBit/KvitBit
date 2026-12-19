@@ -9,7 +9,7 @@
  *   3. Pooled-endpoint-safe `cluster_runners` discovery and single-worker boot/shutdown
  *      registration without advisory locks or periodic heartbeats (`runner.ts`).
  *
- * Version boundary (`EFFECT_CLUSTER_SCHEMA_BOUNDARY = "effect@4.2.1"`):
+ * Version boundary (`effect@4.2.1`):
  *   - `cluster_messages(id, shard_id, entity_type, entity_id, tag, processed, deliver_at, last_read, request_id)`
  *   - `cluster_replies(id, request_id, kind, acked, payload)` where `kind = 0` is final reply
  *     and `payload::jsonb` encodes `Exit<Workflow.Result>` (`_tag: "Success"`, `value._tag: "Complete" | "Suspended"`)
@@ -20,14 +20,10 @@
 
 import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
-import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as SqlError from "effect/sql/SqlError";
-
-export const EFFECT_CLUSTER_SCHEMA_BOUNDARY = "effect@4.2.1" as const;
 
 export interface WakeupDelayRow {
   readonly deliver_in_ms: number | string | null;
@@ -87,15 +83,10 @@ export interface NeonClusterStorageService {
   }) => Effect.Effect<void, SqlError.SqlError>;
 }
 
-export class NeonClusterStorage extends Context.Service<
-  NeonClusterStorage,
-  NeonClusterStorageService
->()("@kvitbit/server/runtime/neonClusterStorage") {}
-
-export const makeNeonClusterStorage = (rawSql: SqlClient.SqlClient): NeonClusterStorageService => {
+const makeNeonClusterStorage = (rawSql: SqlClient.SqlClient): NeonClusterStorageService => {
   const sql = rawSql.withoutTransforms();
 
-  return NeonClusterStorage.of({
+  return {
     nextWakeupRow: Effect.fn("NeonClusterStorage.nextWakeupRow")(function* (
       shards: Arr.NonEmptyReadonlyArray<string>,
     ) {
@@ -209,22 +200,12 @@ export const makeNeonClusterStorage = (rawSql: SqlClient.SqlClient): NeonCluster
         WHERE address = ${address} AND machine_id = ${machineId}
       `;
     }),
-  });
+  };
 };
 
-/** Resolves `NeonClusterStorage` from context or constructs it from the active `SqlClient`. */
+/** Constructs `NeonClusterStorage` from the active `SqlClient`. */
 export const resolveNeonClusterStorage: Effect.Effect<
   NeonClusterStorageService,
   never,
   SqlClient.SqlClient
-> = Effect.serviceOption(NeonClusterStorage).pipe(
-  Effect.flatMap((opt) =>
-    Option.isSome(opt)
-      ? Effect.succeed(opt.value)
-      : Effect.map(SqlClient.SqlClient, makeNeonClusterStorage),
-  ),
-);
-
-/** Live `NeonClusterStorage` layer backed by `SqlClient`. */
-export const NeonClusterStorageLive: Layer.Layer<NeonClusterStorage, never, SqlClient.SqlClient> =
-  SqlClient.SqlClient.pipe(Effect.map(makeNeonClusterStorage), Layer.effect(NeonClusterStorage));
+> = Effect.map(SqlClient.SqlClient, makeNeonClusterStorage);

@@ -427,7 +427,7 @@ export const notificationRoute = ({
   }
 };
 
-export const UNREAD_BADGE_CAP = 99;
+const UNREAD_BADGE_CAP = 99;
 
 /** Badge label: none at zero, `99+` above the cap. */
 export const unreadBadge = (count: number): string | undefined => {

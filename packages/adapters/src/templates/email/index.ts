@@ -13,24 +13,7 @@ import { type EmailTemplate, emailContent } from "./templates";
 
 export { formatDate, formatDuration, formatFileSize, formatMoney, NBSP } from "./format";
 export { escapeHtml } from "./layout";
-export type {
-  E01AlreadyRegistered,
-  E01Verify,
-  E02MagicLink,
-  E03PasswordReset,
-  E04Invitation,
-  E05DocumentDelivery,
-  E06OverdueReminder,
-  E07ConfirmNew,
-  E07NoticeOld,
-  E08NeedsAttention,
-  E09SecurityNotice,
-  EmailAccent,
-  EmailIssuerFooter,
-  EmailTemplate,
-  EmailTemplateId,
-  EmailWorkspace,
-} from "./templates";
+export type { EmailTemplate } from "./templates";
 
 export interface RenderedEmail {
   readonly subject: string;

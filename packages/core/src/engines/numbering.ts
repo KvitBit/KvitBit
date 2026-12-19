@@ -1,5 +1,5 @@
 /** Thin re-export from `@kvitbit/domain/engines` (shared Numbering engine). */
-export type { NumberPattern, PatternError, PatternToken } from "@kvitbit/domain/engines";
+export type { NumberPattern, PatternToken } from "@kvitbit/domain/engines";
 export {
   checkNextCounter,
   fitsLength,
@@ -9,5 +9,4 @@ export {
   Numbering,
   parsePattern,
   periodKey,
-  preview,
 } from "@kvitbit/domain/engines";

@@ -1,6 +1,6 @@
 ---
 name: verify-cli-auth
-description: Model-check the CLI secret-URL sign-in (start, poll, decide and expiry under concurrent row locks, unpolled key cleanup) and the CLI keychain save (overlapping logins, readback failure) with bounded TLC models, and replay their traces on the real CliAuthGroupLive handlers and the real CLI persistApiKey and writeStored. Use before merging any change to apps/server/src/http/groups/cliAuth.ts, packages/adapters/src/sql/transaction.ts, packages/api-contract/src/{cliAuth,groups/cliAuth}.ts, apps/server/test/http/harness.ts, packages/cli/src/{keyring,settings}.ts, packages/cli/src/commands/{login,config}.ts, or formal/cli-auth/**.
+description: Model-check the CLI secret-URL sign-in (start, poll, decide and expiry under concurrent row locks, unpolled key cleanup) and the CLI keychain save (overlapping logins, readback failure) with bounded TLC models, and replay their traces on the real CliAuthGroupLive handlers and the real CLI saveStoredConfig. Use before merging any change to apps/server/src/auth/cliAuthService.ts, apps/server/src/http/groups/cliAuth.ts, packages/adapters/src/sql/transaction.ts, packages/api-contract/src/{cliAuth,groups/cliAuth}.ts, apps/server/test/http/harness.ts, packages/cli/src/{keyring,settings}.ts, packages/cli/src/commands/{login,config}.ts, or formal/cli-auth/**.
 ---
 
 # Verify CLI sign-in
@@ -31,12 +31,13 @@ Four checks: the session model (`cli-auth.session`, every interleaving of start,
 
 Covered files (`formal/manifest.json` holds their sha256 at the sync commit):
 
-- `apps/server/src/http/groups/cliAuth.ts`: `startHandler`, `purgeExpiredSessions` (expired rows, then disabled keys past `expires_at`, both `skip locked`), `consumePollRow` (lock, clock, expiry, enable `where enabled = false`), `lockPendingRow`, `liveNow`, `applyDecision`, `insertCliApiKey` (disabled, session expiry)
+- `apps/server/src/auth/cliAuthService.ts`: `makeStart`, `purgeExpiredSessions` (expired rows, then disabled keys past `expires_at`, both `skip locked`), `consumePollRow` (lock, clock, expiry, enable `where enabled = false`), `lockPendingRow`, `liveNow`, `applyDecision`, `insertCliApiKey` (disabled, session expiry)
+- `apps/server/src/http/groups/cliAuth.ts`: `CliAuthGroupLive` (thin HTTP adapter delegating to `CliAuthService`)
 - `packages/adapters/src/sql/transaction.ts`: `transactionWithRetry` (a retry re-runs the body, so the clock is re-read after the lock)
 - `packages/api-contract/src/cliAuth.ts`, `packages/api-contract/src/groups/cliAuth.ts`, `apps/server/test/http/harness.ts`: the wire shapes and the harness the session replay drives (replay only)
 - `packages/cli/src/keyring.ts`: `storeInKeyring` (set, readback, remove on fallback), the `Keyring` service the replay replaces
-- `packages/cli/src/settings.ts`: `keyringAccountFor` (one account per login), `persistApiKey` (store and verify), `dropPreviousEntry` (remove the previous pointer's account after the save), `readStored`, `writeStored` (atomic rename)
-- `packages/cli/src/commands/login.ts` (`saveCredentials`) and `packages/cli/src/commands/config.ts` (`config set`): the read, persist, write, drop sequence the keychain replay repeats
+- `packages/cli/src/settings.ts`: `saveStoredConfig` (the read, persist, write, drop sequence), `keyringAccountFor` (one account per login), `persistApiKey` (store and verify), `dropPreviousEntry` (remove the previous pointer's account after the save), `readStored`, `writeStored` (atomic rename)
+- `packages/cli/src/commands/login.ts` (`saveCredentials`) and `packages/cli/src/commands/config.ts` (`config set`): callers of `saveStoredConfig`
 
 If `bun run verify:formal --check-digests` names these checks, run them.
 
@@ -60,9 +61,9 @@ java -cp "$jar" tlc2.TLC -workers 1 -fp 0 -config CliAuthSession_probe_happy.cfg
 
 ## The session model (`formal/cli-auth/CliAuthSession.tla`)
 
-| Model step | Code (`cliAuth.ts` unless noted) | Effect |
+| Model step | Code (`cliAuthService.ts` unless noted) | Effect |
 |---|---|---|
-| `Start` | `startHandler`: clock, `expiresAt = now + TTL`, purge, insert Pending | row pending |
+| `Start` | `makeStart`: clock, `expiresAt = now + TTL`, purge, insert Pending | row pending |
 | `Tick` | time | now + 1 |
 | `Sweep` | first delete of `purgeExpiredSessions` (`skip locked`) and Better Auth's verification cleanup, which deletes any expired row at any time | expired, unlocked row absent; key untouched |
 | `Reclaim` | second delete of `purgeExpiredSessions`: `enabled = false and expires_at <= now` | an undelivered key past its expiry goes |
@@ -82,11 +83,11 @@ One process per login against one origin and config file; each step is one call 
 
 | Model step | Code | Effect |
 |---|---|---|
-| Begin | `readStored` in `saveCredentials` | remember the account the config points to |
+| Begin | `readStored` in `saveStoredConfig` | remember the account the config points to |
 | Write | `storeInKeyring`: `keyring.set` | `ok` and `readfail` store the key, `setfail` stores nothing |
 | Check | `storeInKeyring`: `keyring.get`, then `keyring.remove` on fallback | keychain on a matching readback, else config and the entry goes |
-| Save | `writeStored` (rename) | last writer wins |
-| Drop | `dropPreviousEntry`: `keyring.remove(previous.keyringAccount)` unless the new config names it | the previous login's entry goes |
+| Save | `writeStored` in `saveStoredConfig` (rename) | last writer wins |
+| Drop | `dropPreviousEntry` in `saveStoredConfig`: `keyring.remove(previous.keyringAccount)` unless the new config names it | the previous login's entry goes |
 
 Accounts: 0 is an earlier login's entry; with `Bug = "none"` login p writes account p (`keyringAccountFor` appends a uuid). Mutants: `shared-account` (one account per origin and file, the pre-fix code) violates `PointerResolves`; `keep-on-failure` (no removal on fallback) violates `FallbackLeavesNoEntry`; `drop-before-save` (Drop right after Begin, the pre-fix order) violates `PointerResolves`.
 
@@ -97,7 +98,7 @@ Accounts: 0 is an earlier login's entry; with `Bug = "none"` login p writes acco
 - Session replay (`cliAuthSession.replay.test.ts`): 9 sequential traces, each checking `NoLiveUndeliveredKey` and `DeliveredKeyLive` on real rows: S1 happy path (disabled at approve, enabled at delivery, survives a later sweep and reclaim); S2 deny; S3 deny then approve; S4 non-manager approve rolls back; S5 the `expires_at - 1 ms` and `expires_at` boundary on decide, poll, purge and reclaim; S6 past TTL; S7a unpolled key reclaimed after an expired poll; S7b unpolled key reclaimed after a Better Auth sweep; S8 a key deleted before delivery answers Expired.
 - Keychain base (`CliKeyring.cfg`): two overlapping logins, starting from no config or a pointer to an earlier entry, each `set` outcome `ok`, `readfail` or `setfail`: 672 distinct states, depth 11, complete search.
 - Keychain wide (`CliKeyring_wide.cfg`): three logins: 26,392 distinct states, depth 16, complete search.
-- Keychain replay (`cliKeyring.replay.test.ts`): 8 tests. Each login gets a `Keyring` that waits for the driver before every call over one shared in-memory store, and the driver also releases each config read and write, so each test runs one model interleaving on the real `persistApiKey` and `writeStored` against a temp config file: K1 one login; K2 relogin drops the previous entry; K3 `setfail` and `readfail` fall back with no entry left; K4 the `shared-account` counterexample (readbacks cross); K5 a failing login overlapping a good one; K6 Begin before the other login's Save; K7 a failed config write keeps the previous login.
+- Keychain replay (`cliKeyring.replay.test.ts`): 8 tests. Each login runs `saveStoredConfig` directly with a gated `Keyring` (over one shared in-memory store) and a gated `FileSystem` (pausing `readFileString` for Begin and `rename` for Save) against a temp config file, so each test runs one model interleaving on the real save protocol: K1 one login; K2 relogin drops the previous entry; K3 `setfail` and `readfail` fall back with no entry left; K4 the `shared-account` counterexample (readbacks cross); K5 a failing login overlapping a good one; K6 Begin before the other login's Save; K7 a failed config write keeps the previous login.
 
 ## Assumptions and what is not covered
 
@@ -108,7 +109,7 @@ Accounts: 0 is an earlier login's entry; with `Bug = "none"` login p writes acco
 - Not covered: key secrecy and sealing, the HTTP layer, rate limits, `getSessionHandler`. The harness fakes API-key authentication, so the replay checks the stored row (enabled, `expires_at`, hash); `PrincipalResolverLive` rejecting disabled and expired keys is assumed.
 - Keychain: the OS tools (`security`, `secret-tool`, PowerShell) are a black box with set, get and remove. Each keyring call and config read or write is atomic.
 - An overlapping login that loses the config save race, or whose config write fails, leaves its own entry behind. That is a leak, not a dangling pointer, and the model has no invariant for it; replays K6 and K7 pin it.
-- `saveCredentials` is not exported, so the keychain replay repeats its read, persist, write, drop steps for the default base URL; a reorder inside `login.ts` or `config.ts` shows only as digest drift. `config set` runs the same sequence.
+- Both `saveCredentials` (`login.ts`) and `config set` (`config.ts`) call `saveStoredConfig` (`settings.ts`), which the keychain replay drives directly through gated `Keyring` and `FileSystem` services.
 
 ## Drift or bug?
 

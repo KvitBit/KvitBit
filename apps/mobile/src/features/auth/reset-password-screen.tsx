@@ -5,10 +5,10 @@ import { useState } from "react";
 import { type I18n, useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
 import { Banner, Button, Card, EmptyState, Screen, Text, TextField } from "../../ui";
-import { runFeatureEffect } from "../ui-effect";
-import type { AuthClient } from "./auth-port";
+import type { AuthClient } from "../shared/auth-port";
+import { runFeatureEffect } from "../shared/ui-effect";
+import { useAuthClient } from "../shared/use-auth-client";
 import { BotProofWidget } from "./bot-proof-widget";
-import { useAuthClient } from "./use-auth-client";
 import { type BotProofHandle, useBotProof } from "./use-bot-proof";
 
 const MIN_PASSWORD_LENGTH = 10;

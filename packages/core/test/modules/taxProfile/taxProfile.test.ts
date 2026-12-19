@@ -16,14 +16,11 @@ import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Result from "effect/Result";
 import * as TestClock from "effect/testing/TestClock";
-import {
-  makeTaxProfiles,
-  TaxProfilesRepo,
-  TaxProfilesRepoMemory,
-} from "../../../src/modules/taxProfile";
+import { makeTaxProfiles, TaxProfilesRepo } from "../../../src/modules/taxProfile";
 import { WorkspacesRepo } from "../../../src/modules/workspaces/repo";
 import { CoreStore, StoreUnavailable, UniqueViolation } from "../../../src/store/CoreStore";
 import { MemoryTables } from "../../../src/store/tables";
+import { TaxProfilesRepoMemory } from "../../../src/testing";
 import { TestCore } from "../../../src/testing/TestCore";
 import { TEST_NOW } from "../../helpers";
 import { as, failure, historyOf, seed, USERS, W } from "../workspaces/harness";

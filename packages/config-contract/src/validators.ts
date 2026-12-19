@@ -93,7 +93,7 @@ const isLoopbackOrUnspecifiedIpv6 = (words: ReadonlyArray<number>): boolean => {
 };
 
 /** Returns true if `hostname` points to localhost, loopback, or an unspecified bind address. */
-export const isLocalhostHostname = (hostname: string): boolean => {
+const isLocalhostHostname = (hostname: string): boolean => {
   const normalized = Str.replace(
     trailingDotsPattern,
     "",
@@ -254,7 +254,7 @@ export const parseCsvDomainList = (raw: string | undefined): ReadonlyArray<strin
 export const isForbiddenOptOutPrefixKey = (key: string): boolean =>
   FORBIDDEN_OPT_OUT_PATTERN.test(key);
 
-export const isForbiddenOptOutKey = (key: string): boolean =>
+const isForbiddenOptOutKey = (key: string): boolean =>
   isForbiddenOptOutPrefixKey(key) || Arr.some(FORBIDDEN_OPT_OUT_ENV_VARS, (flag) => flag === key);
 
 /** Finds any forbidden opt-out flag in `env`, preferring non-empty values over empty keys. */
@@ -281,7 +281,7 @@ export const isValidBase64Key32 = (raw: string): boolean =>
 export const base64UrlByteLength = (raw: string): number =>
   Result.match(Base64Url.decode(raw), { onFailure: () => -1, onSuccess: (b) => b.byteLength });
 
-export const FcmServiceAccountSchema = Schema.Struct({
+const FcmServiceAccountSchema = Schema.Struct({
   project_id: Schema.optional(Schema.String),
   client_email: Schema.String,
   private_key: Schema.String,

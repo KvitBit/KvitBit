@@ -64,7 +64,7 @@ const memberCanImpl = (context: PaletteContext, action: Action): boolean =>
     action,
   );
 
-export const memberCan: {
+const memberCan: {
   (action: Action): (context: PaletteContext) => boolean;
   (context: PaletteContext, action: Action): boolean;
 } = Fn.dual(2, memberCanImpl);

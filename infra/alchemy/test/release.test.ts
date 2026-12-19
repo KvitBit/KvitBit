@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import * as BunFileSystem from "@effect/platform-bun/BunFileSystem";
+import * as BunServices from "@effect/platform-bun/BunServices";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -377,12 +378,12 @@ test("recovery finishes an interrupted adopting ledger via strict adoption until
 
 test("an incomplete declared runner fleet blocks promotion and the LKG commit", async () => {
   const fixture = harness();
-  const actualConvergence = makeConvergence({
+  const actualConvergence = await makeConvergence({
     stage: "prod",
     project: "fixture",
     region: "fixture",
     shell: () => Effect.succeed("kvitbit-prod-runner-0"),
-  });
+  }).pipe(Effect.provide(BunServices.layer), Effect.runPromise);
   const twoRunners = { ...candidate, inputs: { KVITBIT_RUNNER_COUNT: "2" } };
   const orchestrator = makeReleaseOrchestrator({
     ...fixture.ports,
@@ -609,7 +610,7 @@ test("release ancestry distinguishes a known commit from an unresolved commit", 
       Effect.result,
     );
     expect(unknown._tag).toBe("Failure");
-  }).pipe(Effect.runPromise));
+  }).pipe(Effect.provide(BunServices.layer), Effect.runPromise));
 
 test("automatic traffic restoration invalidates the soak of the restored LKG", () =>
   Effect.gen(function* () {

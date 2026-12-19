@@ -23,8 +23,13 @@ const { dirname, extname, join, relative, resolve, sep } = Path.Path.pipe(
 const CHECKOUT = resolve(import.meta.dirname, "../../../..");
 const FIXTURE = resolve(import.meta.dirname, "fixtures/reachability");
 
-// The web and mobile adapter directories are sinks: IndexedDB/AsyncStorage, locks, KeyValue, coordination and remote.
-const SINKS = ["packages/ui-port/src/api/transport", "apps/web/src/local", "apps/mobile/src/local"];
+// The local-adapters package and web/mobile adapter directories are sinks: IndexedDB/AsyncStorage, locks, KeyValue, coordination and remote.
+const SINKS = [
+  "packages/ui-port/src/api/transport",
+  "packages/local-adapters/src",
+  "apps/web/src/local",
+  "apps/mobile/src/local",
+];
 // Shell commands require the session; pages, UI, mobile features and WebMCP reach data through LocalStore.
 const CHECKS = [
   {

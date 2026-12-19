@@ -150,7 +150,7 @@ export const parseDeliveryPageQuery = Effect.fn("parseDeliveryPageQuery")(functi
   return { limit, after: [createdAt, id] as const };
 });
 
-export const encodeDeliveryCursor = (row: { readonly createdAt: string; readonly id: string }) =>
+const encodeDeliveryCursor = (row: { readonly createdAt: string; readonly id: string }) =>
   `${row.createdAt}~${row.id}`;
 
 export const toDeliveryPage = (input: {
@@ -166,7 +166,7 @@ export const toDeliveryPage = (input: {
   };
 };
 
-export const toView = (row: WebhookRecord): WebhookView => ({
+const toView = (row: WebhookRecord): WebhookView => ({
   id: row.id,
   name: row.name,
   url: row.url,
@@ -179,7 +179,7 @@ export const toView = (row: WebhookRecord): WebhookView => ({
   createdAt: row.createdAt,
 });
 
-export const toDeliveryView = (row: WebhookDeliveryRecord): WebhookDeliveryView => ({
+const toDeliveryView = (row: WebhookDeliveryRecord): WebhookDeliveryView => ({
   id: row.id,
   eventId: row.eventId,
   topic: row.topic,

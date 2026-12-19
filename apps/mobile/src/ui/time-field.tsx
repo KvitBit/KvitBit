@@ -5,7 +5,6 @@ import Minus from "lucide-react-native/icons/minus";
 import Plus from "lucide-react-native/icons/plus";
 import { useState } from "react";
 import { Keyboard, Platform, Pressable, View } from "react-native";
-import type { LocalCopy } from "../i18n/i18n-context";
 import { useI18n } from "../i18n/i18n-provider";
 import { useTheme } from "../theme/theme-provider";
 import { Button, IconButton } from "./button";
@@ -37,65 +36,6 @@ export interface TimeFieldProps {
   readonly inline?: boolean | undefined;
   readonly testID?: string | undefined;
 }
-
-const COPY = {
-  selectTime: {
-    cs: "Vyberte čas",
-    en: "Select time",
-    pl: "Wybierz godzinę",
-    sk: "Vyberte čas",
-    uk: "Виберіть час",
-    vi: "Chọn giờ",
-  },
-  hour: {
-    cs: "Hodina",
-    en: "Hour",
-    pl: "Godzina",
-    sk: "Hodina",
-    uk: "Година",
-    vi: "Giờ",
-  },
-  minute: {
-    cs: "Minuta",
-    en: "Minute",
-    pl: "Minuta",
-    sk: "Minúta",
-    uk: "Хвилина",
-    vi: "Phút",
-  },
-  prevHour: {
-    cs: "Předchozí hodina",
-    en: "Previous hour",
-    pl: "Poprzednia godzina",
-    sk: "Predchádzajúca hodina",
-    uk: "Попередня година",
-    vi: "Giờ trước",
-  },
-  nextHour: {
-    cs: "Další hodina",
-    en: "Next hour",
-    pl: "Następna godzina",
-    sk: "Ďalšia hodina",
-    uk: "Наступна година",
-    vi: "Giờ sau",
-  },
-  prevMinute: {
-    cs: "Předchozí minuta",
-    en: "Previous minute",
-    pl: "Poprzednia minuta",
-    sk: "Predchádzajúca minúta",
-    uk: "Попередня хвилина",
-    vi: "Phút trước",
-  },
-  nextMinute: {
-    cs: "Další minuta",
-    en: "Next minute",
-    pl: "Następna minuta",
-    sk: "Ďalšia minúta",
-    uk: "Наступна хвилина",
-    vi: "Phút sau",
-  },
-} satisfies Readonly<Record<string, LocalCopy>>;
 
 const pad2 = (n: number): string => Str.padStart(2, "0")(String(n));
 
@@ -247,7 +187,7 @@ function TimePickerBody(props: {
   readonly onCancel: () => void;
   readonly onConfirm: () => void;
 }) {
-  const { t, local } = useI18n();
+  const { t } = useI18n();
   const prefix = props.testID;
 
   return (
@@ -255,11 +195,11 @@ function TimePickerBody(props: {
       <Text variant="headlineSmall">{props.label}</Text>
       <View className="flex-row items-end gap-2">
         <StepperUnit
-          label={local(COPY.hour)}
+          label={t("mobile.timeField.hour")}
           valueText={pad2(props.draft.hour)}
           active={props.part === "hour"}
-          decLabel={local(COPY.prevHour)}
-          incLabel={local(COPY.nextHour)}
+          decLabel={t("mobile.timeField.prevHour")}
+          incLabel={t("mobile.timeField.nextHour")}
           decTestID={prefix === undefined ? undefined : `${prefix}-hour-dec`}
           incTestID={prefix === undefined ? undefined : `${prefix}-hour-inc`}
           selectTestID={prefix === undefined ? undefined : `${prefix}-part-hour`}
@@ -283,11 +223,11 @@ function TimePickerBody(props: {
           </Text>
         </View>
         <StepperUnit
-          label={local(COPY.minute)}
+          label={t("mobile.timeField.minute")}
           valueText={pad2(props.draft.minute)}
           active={props.part === "minute"}
-          decLabel={local(COPY.prevMinute)}
-          incLabel={local(COPY.nextMinute)}
+          decLabel={t("mobile.timeField.prevMinute")}
+          incLabel={t("mobile.timeField.nextMinute")}
           decTestID={prefix === undefined ? undefined : `${prefix}-minute-dec`}
           incTestID={prefix === undefined ? undefined : `${prefix}-minute-inc`}
           selectTestID={prefix === undefined ? undefined : `${prefix}-part-minute`}
@@ -311,7 +251,7 @@ function TimePickerBody(props: {
         <NumberGrid
           rows={HOUR_ROWS}
           selected={props.draft.hour}
-          unitLabel={local(COPY.hour)}
+          unitLabel={t("mobile.timeField.hour")}
           testIDPrefix={prefix === undefined ? undefined : `${prefix}-hour`}
           onPick={(hour) => {
             props.onChangeDraft({ ...props.draft, hour });
@@ -322,7 +262,7 @@ function TimePickerBody(props: {
         <NumberGrid
           rows={MINUTE_ROWS}
           selected={props.draft.minute}
-          unitLabel={local(COPY.minute)}
+          unitLabel={t("mobile.timeField.minute")}
           testIDPrefix={prefix === undefined ? undefined : `${prefix}-minute`}
           onPick={(minute) => props.onChangeDraft({ ...props.draft, minute })}
         />
@@ -342,7 +282,7 @@ function TimePickerBody(props: {
 }
 
 function NativeTimeField(props: TimeFieldProps) {
-  const { local } = useI18n();
+  const { t } = useI18n();
   const [open, setOpen] = useState<boolean>(false);
   const [part, setPart] = useState<"hour" | "minute">("hour");
   const [draft, setDraft] = useState<TimeOfDay>(() => initialTimeOfDay({ value: props.value }));
@@ -350,7 +290,7 @@ function NativeTimeField(props: TimeFieldProps) {
   const disabled = props.disabled === true;
   const hasError = (props.error ?? "").length > 0;
   const trimmed = Str.trim(props.value);
-  const placeholderText = props.placeholder ?? local(COPY.selectTime);
+  const placeholderText = props.placeholder ?? t("mobile.timeField.selectTime");
 
   const openPicker = () => {
     Keyboard.dismiss();

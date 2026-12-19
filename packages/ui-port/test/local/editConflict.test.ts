@@ -1,11 +1,12 @@
 import { expect, test } from "bun:test";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
-import { EditConflicts, LocalEngine, type LocalStoreService } from "../../src/local";
+import { EditConflicts, type LocalStoreService } from "../../src/local";
+import { LocalEngineTesting } from "../../src/testing";
 import { Fake, run, setup, USER, WS } from "./support";
 
 const scope = { _tag: "Workspace", workspaceId: WS } as const;
-const id = "c-9";
+const id = "01932f5e-7b6a-7c3d-8e9f-000000000009";
 const kind = "contacts.update";
 const read = (store: LocalStoreService) => EditConflicts.read(store, WS, kind, id);
 const input = { workspaceId: WS, contactId: id, expectedRevision: 1, payload: { name: "Mine" } };
@@ -24,7 +25,7 @@ const stale = Effect.fn("test.stale")(function* (offline: boolean) {
     return yield* Effect.die("unexpected write outcome");
   if (offline) {
     yield* Ref.set(origin.online, true);
-    yield* LocalEngine.drainAll(tab.engine);
+    yield* LocalEngineTesting.drainAll(tab.engine);
   }
   const review = yield* read(tab.store);
   if (review === null) return yield* Effect.die("Missing review");
@@ -39,7 +40,7 @@ test("immediate 412 pins the original and submits a replacement only against the
       expect(review.groups[0]?.mine).toContain("Mine");
       expect(review.groups[0]?.latest).toContain("Latest");
       yield* EditConflicts.submit(tab.store, review, { name: "Reviewed" });
-      yield* LocalEngine.drainAll(tab.engine);
+      yield* LocalEngineTesting.drainAll(tab.engine);
       expect(server.sent.at(-1)?.requestKey).not.toBe(review.requestKey);
       expect(server.sent.at(-1)?.expectedRevision).toBe(2);
       expect(server.sent.at(-1)?.payload).toEqual({ name: "Reviewed" });
@@ -85,7 +86,7 @@ test("a repeat 412 invalidates the first decision even when the row id survives"
       const { tab, server, review } = yield* stale(false);
       server.next.push({ _tag: "Http", status: 412, code: null, lostWorkspace: false });
       yield* EditConflicts.submit(tab.store, review, { name: "Reviewed" });
-      yield* LocalEngine.drainAll(tab.engine);
+      yield* LocalEngineTesting.drainAll(tab.engine);
       const second = yield* read(tab.store);
       expect(second?.intentId).toBe(review.intentId);
       expect(second?.requestKey).not.toBe(review.requestKey);
@@ -139,7 +140,7 @@ test("accepting the current record settles without replaying a lost acknowledgem
     Effect.gen(function* () {
       const { tab, server, review } = yield* stale(false);
       yield* EditConflicts.submit(tab.store, review, review.latest);
-      yield* LocalEngine.drainAll(tab.engine);
+      yield* LocalEngineTesting.drainAll(tab.engine);
       const rows = yield* tab.store.outbox(scope);
       expect(rows).toEqual([]);
       expect(server.sent).toHaveLength(1);

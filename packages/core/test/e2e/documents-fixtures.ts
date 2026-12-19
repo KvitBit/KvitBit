@@ -3,7 +3,6 @@
 import type { AccountCaller, DocumentView, TaxRegime } from "@kvitbit/domain/contract";
 import {
   BankAccountInput,
-  ContactId,
   Contacts,
   CurrencyCode,
   IsoDate,
@@ -13,7 +12,6 @@ import type { CnbFixing, RegistryRecord } from "@kvitbit/domain/ports";
 import * as EffectArray from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
 
 export const dec = (s: string) => BigDecimal.fromStringUnsafe(s);
 /** Normalized decimal string, for assertions. */
@@ -77,14 +75,12 @@ export const onboard = Effect.fn("onboard")(function* (account: AccountCaller, r
   );
   const contacts = yield* Contacts;
   const fromAres = yield* contacts.fromIco(owner, BUYER_ICO);
-  const id = yield* Schema.decodeUnknownEffect(ContactId)(fromAres["id"]);
   const buyer = yield* contacts.save(owner, {
-    id,
+    id: fromAres.id,
     expectedRevision: fromAres.revision,
     billingEmails: ["fakturace@odberatel.cz"],
   });
-  const buyerId = yield* Schema.decodeUnknownEffect(ContactId)(buyer["id"]);
-  return { owner, buyer: buyerId };
+  return { owner, buyer: buyer.id };
 });
 
 export const amounts = (view: Pick<DocumentView, "totals">) => ({

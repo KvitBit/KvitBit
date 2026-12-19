@@ -3,7 +3,7 @@
  * reads the additive 6-locale JSONB `bodies` column with fallback to legacy `body_cs`/`body_en`,
  * and dual-writes `body_cs`, `body_en`, and `bodies` on insert.
  */
-import { type NotificationsModule, SystemNoticesRepo } from "@kvitbit/core";
+import { type SystemNoticeBodies, type SystemNoticeRecord, SystemNoticesRepo } from "@kvitbit/core";
 import { AlertSeverity } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -14,9 +14,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { decodeStored, encodeJson } from "../codec";
 import { unavailable } from "../errors";
 import { col, type DbRow } from "../table";
-
-type SystemNoticeRecord = NotificationsModule.SystemNoticeRecord;
-type SystemNoticeBodies = NotificationsModule.SystemNoticeBodies;
 
 const text = decodeStored(Schema.String);
 const nullableText = decodeStored(Schema.NullOr(Schema.String));

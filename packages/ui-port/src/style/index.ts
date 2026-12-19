@@ -60,7 +60,7 @@ export const TAILWIND_FONT_TOKENS: ReadonlyArray<TailwindTokenBinding> = [
   { tailwindVar: "--font-mono", sourceVar: "--kb-font-mono" },
 ];
 
-export const TAILWIND_COLOR_NAMES: ReadonlyArray<string> = Arr.map(TAILWIND_COLOR_TOKENS, (t) =>
+const TAILWIND_COLOR_NAMES: ReadonlyArray<string> = Arr.map(TAILWIND_COLOR_TOKENS, (t) =>
   Str.slice("--color-".length)(t.tailwindVar),
 );
 

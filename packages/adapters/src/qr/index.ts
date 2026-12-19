@@ -4,10 +4,7 @@
  */
 export type { PaymentQrPayload, QrSource } from "./document";
 export { forDocument } from "./document";
-export type { EpcInput } from "./epc";
-export { EPC_LIMITS, epc } from "./epc";
-export { isValidBic, isValidIban, normalizeIban } from "./fields";
-export type { SpaydInput } from "./spayd";
-export { SPAYD_LIMITS, spayd } from "./spayd";
-export type { QrSvgOptions } from "./svg";
+export { epc } from "./epc";
+export { isValidIban } from "./fields";
+export { spayd } from "./spayd";
 export { toSvg } from "./svg";

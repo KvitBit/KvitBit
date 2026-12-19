@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import * as BunServices from "@effect/platform-bun/BunServices";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -32,7 +33,7 @@ const metadata = {
 test("waits for the declared runner and mail instance to become ready", async () => {
   let starts = 0;
   const probes: string[] = [];
-  const convergence = makeConvergence({
+  const convergence = await makeConvergence({
     ...cloud,
     shell: (args) =>
       Effect.sync(() => {
@@ -49,7 +50,7 @@ test("waits for the declared runner and mail instance to become ready", async ()
         probes.push(name ?? "");
         return isMail ? "mail-image|mail-config|mail-script" : "sha256:fixture|runner-config";
       }),
-  });
+  }).pipe(Effect.provide(BunServices.layer), Effect.runPromise);
   await Effect.gen(function* () {
     const fiber = yield* Effect.forkChild(convergence.verify(release));
     yield* TestClock.adjust("10 seconds");
@@ -60,10 +61,10 @@ test("waits for the declared runner and mail instance to become ready", async ()
 });
 
 test("rejects a runner fleet missing its configured instance", async () => {
-  const convergence = makeConvergence({
+  const convergence = await makeConvergence({
     ...cloud,
     shell: () => Effect.succeed("kvitbit-prod-runner-2"),
-  });
+  }).pipe(Effect.provide(BunServices.layer), Effect.runPromise);
   await expect(
     convergence.verify(release).pipe(Effect.provide(config), Effect.runPromise),
   ).rejects.toThrow("Deployed Kvitbit runners differ");
@@ -72,7 +73,7 @@ test("rejects a runner fleet missing its configured instance", async () => {
 test("verify is strictly read-only on stale runner acknowledgement and reads runner count from release.inputs", async () => {
   let resets = 0;
   let probes = 0;
-  const convergence = makeConvergence({
+  const convergence = await makeConvergence({
     ...cloud,
     shell: (args) =>
       Effect.sync(() => {
@@ -89,7 +90,7 @@ test("verify is strictly read-only on stale runner acknowledgement and reads run
             return "";
         }
       }),
-  });
+  }).pipe(Effect.provide(BunServices.layer), Effect.runPromise);
   const result = await Effect.gen(function* () {
     const fiber = yield* Effect.forkChild(
       convergence
@@ -140,7 +141,7 @@ test.each([true, false])(
       );
       yield* TestClock.adjust("7 minutes");
       return yield* Fiber.join(fiber);
-    }).pipe(Effect.provide(TestClock.layer()), Effect.runPromise);
+    }).pipe(Effect.provide(Layer.merge(TestClock.layer(), BunServices.layer)), Effect.runPromise);
     expect(result._tag).toBe(converges ? "Success" : "Failure");
     expect(resets).toEqual(["kvitbit-prod-runner-0"]);
     expect(probes).toBe(converges ? 1 : 36);
@@ -148,7 +149,7 @@ test.each([true, false])(
 );
 test("does not reset after repeated guest-attribute command failures", async () => {
   let resets = 0;
-  const convergence = makeConvergence({
+  const convergence = await makeConvergence({
     ...cloud,
     shell: (args) => {
       switch (args[3]) {
@@ -167,7 +168,7 @@ test("does not reset after repeated guest-attribute command failures", async () 
           return Effect.fail(failure("gcloud failed"));
       }
     },
-  });
+  }).pipe(Effect.provide(BunServices.layer), Effect.runPromise);
   const result = await Effect.gen(function* () {
     const fiber = yield* Effect.forkChild(
       convergence.verify({ ...release, inputs: { KVITBIT_MAIL_DOMAIN: "" } }).pipe(Effect.result),

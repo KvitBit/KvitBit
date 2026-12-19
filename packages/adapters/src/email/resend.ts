@@ -71,7 +71,7 @@ const buildResendBody = (message: OutboundEmail, from: string) => ({
 });
 
 /** Resend's `POST /emails` body for a message. */
-export const resendBody: {
+const resendBody: {
   (from: string): (message: OutboundEmail) => ReturnType<typeof buildResendBody>;
   (message: OutboundEmail, from: string): ReturnType<typeof buildResendBody>;
 } = Fn.dual(2, buildResendBody);
@@ -95,7 +95,7 @@ type SendError = EmailRejected | EmailNotAccepted | EmailOutcomeUnknown;
  * | other 4xx (400, 422 validation, 413) | Rejected | the message itself is refused |
  * | 5xx and anything else | NotAccepted | refused before acceptance |
  */
-export const classifyResendStatus = (status: number): SendError => {
+const classifyResendStatus = (status: number): SendError => {
   const cause = { status };
   if (status === 409 || status === 408)
     return EmailOutcomeUnknown.make({ provider: RESEND_PROVIDER, cause });
@@ -164,7 +164,7 @@ const safeCause = (reason: HttpClientError.HttpClientErrorReason) => ({
  * A request that could not be built or connect never left; any other transport failure may
  * have reached Resend, so its outcome is unknown.
  */
-export const classifyResendTransport = (error: HttpClientError.HttpClientError): SendError => {
+const classifyResendTransport = (error: HttpClientError.HttpClientError): SendError => {
   const reason = error.reason;
   const cause = safeCause(reason);
   switch (reason._tag) {

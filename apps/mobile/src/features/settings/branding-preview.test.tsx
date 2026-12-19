@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { type BrandingView, Hex } from "@kvitbit/api-contract";
 import { WorkspaceId, WorkspaceSlug, type WorkspaceSummary } from "@kvitbit/domain/contract";
 import { UiError } from "@kvitbit/ui-port/api";
@@ -13,12 +13,12 @@ import {
 } from "../../platform/transfer/testing";
 import { ApiProvider } from "../../runtime/api-provider-view";
 import { clientRoot, waitForRender } from "../../testing/client-root";
-import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
+import { installExpoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { lookupResponse } from "../../testing/lookups";
 import { SignedInTestSession, TestProviders } from "../../testing/providers";
 import { recordedOverlay } from "../../testing/recorded-overlay";
+import { installPartialUiShim, restoreRealUi, uiShim } from "../../testing/ui-stand-in";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
-import { uiShim } from "../documents/test-ui-shim";
 
 const WS = WorkspaceId.make("0193a1a2-b3c4-7d5e-8f90-1234567890ac");
 const WORKSPACE: WorkspaceSummary = {
@@ -65,9 +65,8 @@ const transfer = fakeTransfer({
         },
 });
 
-mock.module("expo-router", () => expoRouterStandIn());
+installExpoRouterStandIn();
 installFakeTransfer(transfer);
-const realUi = { ...(await import("../../ui")) };
 
 const { BrandingSection } = await import("./branding-section");
 
@@ -77,7 +76,7 @@ describe("BrandingSection saved images and PDF preview", () => {
 
   beforeAll(() => {
     // Swapped only while this file runs; a load-time mock leaks into other files' screens.
-    mock.module("../../ui", () => ({ ...realUi, ...uiShim }));
+    installPartialUiShim(uiShim);
     server = Bun.serve({
       port: 0,
       fetch: (req) => {
@@ -111,7 +110,7 @@ describe("BrandingSection saved images and PDF preview", () => {
   });
   afterAll(() => {
     server.stop(true);
-    mock.module("../../ui", () => realUi);
+    restoreRealUi();
   });
 
   // React Native host components render as raw tags here; testID is not forwarded to the DOM.

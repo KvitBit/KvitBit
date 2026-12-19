@@ -19,12 +19,17 @@ import {
 } from "@kvitbit/adapters/pdf";
 import {
   BrandingPreview,
+  type BrandingPreviewInput,
+  type DeliveryBrandingSnapshot,
+  type DocumentRecord,
   DocumentRenderer,
-  DocumentsModule,
   DocumentsRepo,
+  DocumentViewData,
+  type FrozenDeliveryRenderSnapshot,
+  type LineViewData,
+  type RenderOptions,
+  type ReportPdfInput,
   ReportPdfRenderer,
-  type ReportsModule,
-  type WorkspacesModule,
   WorkspacesRepo,
 } from "@kvitbit/core";
 import {
@@ -49,7 +54,6 @@ import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
-import * as SqlClient from "effect/sql/SqlClient";
 import {
   computeDocumentPaymentQr,
   documentPdfCacheKey,
@@ -207,7 +211,7 @@ const resolveQrAmount = (
 
 const resolveRenderPaymentQr = (
   view: DocumentView,
-  issuer: typeof DocumentsModule.DocumentViewData.fields.issuer.Type,
+  issuer: typeof DocumentViewData.fields.issuer.Type,
   variableSymbol: string | null,
   context: DocumentRenderContext | undefined,
 ): DocumentRenderModel["paymentQr"] => {
@@ -228,7 +232,7 @@ const resolveRenderPaymentQr = (
 };
 
 const deductionGrossTotal = (
-  line: DocumentsModule.LineViewData,
+  line: LineViewData,
   pricesIncludeVat: boolean,
 ): BigDecimal.BigDecimal | undefined => {
   if (line.deducts === null) return undefined;
@@ -239,10 +243,7 @@ const deductionGrossTotal = (
   return undefined;
 };
 
-const renderLineOf = (
-  line: DocumentsModule.LineViewData,
-  pricesIncludeVat: boolean,
-): RenderLine => {
+const renderLineOf = (line: LineViewData, pricesIncludeVat: boolean): RenderLine => {
   const isDeduction = line.deducts !== null;
   const grossTotal = deductionGrossTotal(line, pricesIncludeVat);
   const base: RenderLine = {
@@ -266,7 +267,7 @@ export const documentViewToRenderModel: {
   (args) => Predicate.hasProperty(args[0], "issuer"),
   (view: DocumentView, context?: DocumentRenderContext): DocumentRenderModel => {
     const { issuer, contact, lines: rawLines } = view;
-    const { fields } = DocumentsModule.DocumentViewData;
+    const { fields } = DocumentViewData;
     Schema.asserts(fields.issuer, issuer);
     Schema.asserts(fields.contact, contact);
     Schema.asserts(fields.lines, rawLines);
@@ -352,7 +353,7 @@ const czk = (n: string): Money => ({
 
 /** Builds a deterministic sample `DocumentRenderModel` for `Workspaces.previewBranding`. */
 const brandingPreviewToRenderModel = (
-  input: WorkspacesModule.BrandingPreviewInput,
+  input: BrandingPreviewInput,
   images?: {
     readonly logo?: RenderImage | null | undefined;
     readonly stamp?: RenderImage | null | undefined;
@@ -445,7 +446,7 @@ const brandingPreviewToRenderModel = (
 
 /** Maps `ReportPdfInput` (all 6 report kinds) to `ReportRenderModel` (D11). */
 const reportPdfInputToRenderModel = (
-  input: ReportsModule.ReportPdfInput,
+  input: ReportPdfInput,
   generatedAtIso: string,
   context?: ReportRenderContext,
 ): ReportRenderModel => {
@@ -660,37 +661,25 @@ const PdfEngineLive: Layer.Layer<PdfEngine, Config.ConfigError> = PdfWiringConfi
 );
 
 interface DocumentRenderServices {
-  readonly blobs: BlobStorage["Service"] | undefined;
-  readonly documents: DocumentsRepo["Service"] | undefined;
-  readonly workspaces: WorkspacesRepo["Service"] | undefined;
-  readonly sql: SqlClient.SqlClient | undefined;
+  readonly blobs: BlobStorage["Service"];
+  readonly documents: DocumentsRepo["Service"];
+  readonly workspaces: WorkspacesRepo["Service"];
 }
 
-const resolveWorkspaceId = Effect.fn("DocumentRenderer.resolveWorkspaceId")(function* (
-  sql: SqlClient.SqlClient | undefined,
-  documentId: DocumentView["id"],
-) {
-  if (sql === undefined) return;
-  const rows = yield* sql<{ readonly workspace_id: WorkspaceId }>`
-    SELECT workspace_id FROM documents WHERE id = ${documentId} LIMIT 1
-  `.pipe(Effect.orElseSucceed((): ReadonlyArray<{ readonly workspace_id: WorkspaceId }> => []));
-  return rows[0]?.workspace_id;
-});
-
 const getRenderWorkspace = (
-  workspaces: WorkspacesRepo["Service"] | undefined,
+  workspaces: WorkspacesRepo["Service"],
   workspaceId: WorkspaceId | undefined,
 ) =>
-  workspaces !== undefined && workspaceId !== undefined
+  workspaceId !== undefined
     ? workspaces.getWorkspace(workspaceId).pipe(Effect.orElseSucceed(() => undefined))
     : Effect.undefined;
 
 const getRenderRecord = (
-  documents: DocumentsRepo["Service"] | undefined,
+  documents: DocumentsRepo["Service"],
   workspaceId: WorkspaceId | undefined,
   view: DocumentView,
 ) =>
-  documents !== undefined && workspaceId !== undefined
+  workspaceId !== undefined
     ? documents.get(workspaceId, view.id).pipe(
         Effect.catchTag("NotFound", () => Effect.undefined),
         Effect.orDie,
@@ -698,21 +687,16 @@ const getRenderRecord = (
     : Effect.undefined;
 
 const loadCorrection = Effect.fnUntraced(function* (
-  documents: DocumentsRepo["Service"] | undefined,
+  documents: DocumentsRepo["Service"],
   workspaceId: WorkspaceId | undefined,
-  creditRecord: DocumentsModule.DocumentRecord | undefined,
+  creditRecord: DocumentRecord | undefined,
 ) {
   const originalLink = Arr.findFirst(
     creditRecord?.links ?? [],
     (link) => link.relation === "corrects",
   );
   const originalId = Option.getOrUndefined(originalLink)?.id;
-  if (
-    creditRecord === undefined ||
-    workspaceId === undefined ||
-    originalId === undefined ||
-    documents === undefined
-  ) {
+  if (creditRecord === undefined || workspaceId === undefined || originalId === undefined) {
     return yield* Effect.die(new Error("Credit Note correction reference is unavailable"));
   }
   // An unavailable original cannot be replaced by the Credit Note's own date.
@@ -747,8 +731,8 @@ const resolveRenderFields = Effect.fnUntraced(function* (
   services: DocumentRenderServices,
   workspaceId: WorkspaceId | undefined,
   view: DocumentView,
-  snapshot: DocumentsModule.DeliveryRenderSnapshot | undefined,
-  record: DocumentsModule.DocumentRecord | undefined,
+  snapshot: FrozenDeliveryRenderSnapshot | undefined,
+  record: DocumentRecord | undefined,
 ) {
   if (snapshot !== undefined) {
     return {
@@ -758,44 +742,37 @@ const resolveRenderFields = Effect.fnUntraced(function* (
       amountDue: snapshot.amountDue,
     };
   }
-  const { documents } = services;
-  if (workspaceId === undefined || record === undefined || documents === undefined) {
+  if (workspaceId === undefined || record === undefined) {
     return;
   }
   return yield* resolveDocumentFieldsAtRevision({
     workspaceId,
     view,
     record,
-    documentsRepo: documents,
+    documentsRepo: services.documents,
   }).pipe(Effect.orDie);
 });
 
 type RenderBrandingSource = Pick<
-  DocumentsModule.DeliveryBrandingSnapshot,
+  DeliveryBrandingSnapshot,
   "accentColor" | "footerText" | "logo" | "stamp"
 >;
 
 const loadDocumentBranding = Effect.fnUntraced(function* (
-  blobs: BlobStorage["Service"] | undefined,
+  blobs: BlobStorage["Service"],
   workspaceId: WorkspaceId | undefined,
   source: RenderBrandingSource | undefined,
 ) {
   if (workspaceId === undefined || source === undefined) {
     return { branding: undefined, complete: true };
   }
-  const [logo, stamp] =
-    blobs !== undefined
-      ? yield* Effect.all(
-          [
-            loadBrandingImage(blobs, workspaceId, "logo", source.logo),
-            loadBrandingImage(blobs, workspaceId, "stamp", source.stamp),
-          ],
-          { concurrency: 1 },
-        )
-      : ([
-          { image: null, complete: source.logo === null },
-          { image: null, complete: source.stamp === null },
-        ] as const);
+  const [logo, stamp] = yield* Effect.all(
+    [
+      loadBrandingImage(blobs, workspaceId, "logo", source.logo),
+      loadBrandingImage(blobs, workspaceId, "stamp", source.stamp),
+    ],
+    { concurrency: 1 },
+  );
   return {
     complete: logo.complete && stamp.complete,
     branding: {
@@ -809,22 +786,17 @@ const loadDocumentBranding = Effect.fnUntraced(function* (
 
 const prepareDocumentRender = Effect.fnUntraced(function* (
   services: DocumentRenderServices,
-  view: DocumentView,
-  options: DocumentsModule.RenderOptions,
-  knownWorkspaceId: WorkspaceId | undefined,
+  options: RenderOptions,
+  workspaceId: WorkspaceId | undefined,
 ) {
   // Legacy queued deliveries cannot recover enqueue-time branding, template, or balance (J3).
-  if (options.snapshot === null) {
+  if (options.deliverySnapshot?._tag === "Legacy") {
     return yield* Effect.die(
       new Error("delivery.snapshot_missing: legacy queued delivery missing frozen snapshot"),
     );
   }
-  let snapshot: DocumentsModule.DeliveryRenderSnapshot | undefined;
-  if (options.snapshot !== undefined) {
-    Schema.asserts(DocumentsModule.DeliveryRenderSnapshotSchema, options.snapshot);
-    snapshot = options.snapshot;
-  }
-  const workspaceId = knownWorkspaceId ?? (yield* resolveWorkspaceId(services.sql, view.id));
+  const snapshot =
+    options.deliverySnapshot?._tag === "Frozen" ? options.deliverySnapshot : undefined;
   const workspace = yield* getRenderWorkspace(services.workspaces, workspaceId);
   const template =
     snapshot !== undefined
@@ -836,10 +808,10 @@ const prepareDocumentRender = Effect.fnUntraced(function* (
 const loadDocumentRenderInput = Effect.fnUntraced(function* (
   services: DocumentRenderServices,
   view: DocumentView,
-  options: DocumentsModule.RenderOptions,
+  options: RenderOptions,
   knownWorkspaceId: WorkspaceId | undefined,
 ) {
-  const prepared = yield* prepareDocumentRender(services, view, options, knownWorkspaceId);
+  const prepared = yield* prepareDocumentRender(services, options, knownWorkspaceId);
   const { workspaceId } = prepared;
   const loadRecord = getRenderRecord(services.documents, workspaceId, view);
   const isCorrection = view.kind === "credit_note";
@@ -903,14 +875,14 @@ const renderDocument = (
 type PreparedRender = Effect.Success<ReturnType<typeof prepareDocumentRender>>;
 
 function documentCache(
-  blobs: BlobStorage["Service"] | undefined,
+  blobs: BlobStorage["Service"],
   view: DocumentView,
-  options: DocumentsModule.RenderOptions,
+  options: RenderOptions,
   { workspaceId, snapshot, workspace, template }: PreparedRender,
   correction: DocumentRenderContext["correction"],
 ) {
   const revision = snapshot?.branding?.workspaceRevision ?? workspace?.revision;
-  if (blobs === undefined || workspaceId === undefined || revision === undefined) return;
+  if (workspaceId === undefined || revision === undefined) return;
   return {
     blobs,
     key: documentPdfCacheKey({
@@ -925,65 +897,49 @@ function documentCache(
   };
 }
 
-const DocumentRendererLive: Layer.Layer<DocumentRenderer, never, PdfEngine> = Layer.effect(
-  DocumentRenderer,
-  Effect.gen(function* () {
-    const engine = yield* PdfEngine;
-    const blobs = yield* Effect.serviceOption(BlobStorage);
-    const documents = yield* Effect.serviceOption(DocumentsRepo);
-    const workspaces = yield* Effect.serviceOption(WorkspacesRepo);
-    const sql = yield* Effect.serviceOption(SqlClient.SqlClient);
-    return DocumentRenderer.of({
-      render: renderDocument(engine, {
-        blobs: Option.getOrUndefined(blobs),
-        documents: Option.getOrUndefined(documents),
-        workspaces: Option.getOrUndefined(workspaces),
-        sql: Option.getOrUndefined(sql),
-      }),
-    });
-  }),
-);
+export type PdfRenderersDeps = BlobStorage | DocumentsRepo | WorkspacesRepo;
 
-const ReportPdfRendererLive: Layer.Layer<ReportPdfRenderer, never, PdfEngine> = Layer.effect(
+const DocumentRendererLive: Layer.Layer<DocumentRenderer, never, PdfEngine | PdfRenderersDeps> =
+  Layer.effect(
+    DocumentRenderer,
+    Effect.gen(function* () {
+      const engine = yield* PdfEngine;
+      const blobs = yield* BlobStorage;
+      const documents = yield* DocumentsRepo;
+      const workspaces = yield* WorkspacesRepo;
+      return DocumentRenderer.of({
+        render: renderDocument(engine, { blobs, documents, workspaces }),
+      });
+    }),
+  );
+
+const ReportPdfRendererLive: Layer.Layer<
+  ReportPdfRenderer,
+  never,
+  PdfEngine | WorkspacesRepo | BlobStorage
+> = Layer.effect(
   ReportPdfRenderer,
   Effect.gen(function* () {
     const engine = yield* PdfEngine;
-    const workspacesRepoOpt = yield* Effect.serviceOption(WorkspacesRepo);
-    const blobsOpt = yield* Effect.serviceOption(BlobStorage);
+    const workspacesRepo = yield* WorkspacesRepo;
+    const blobs = yield* BlobStorage;
 
     return ReportPdfRenderer.of({
       render: Effect.fn("ReportPdfRenderer.render")(function* (input) {
         const now = yield* DateTime.now;
         const nowIso = DateTime.formatIso(now);
-        const workspace = Option.isSome(workspacesRepoOpt)
-          ? yield* workspacesRepoOpt.value
-              .getWorkspace(input.workspaceId)
-              .pipe(Effect.orElseSucceed(() => undefined))
-          : undefined;
+        const workspace = yield* workspacesRepo
+          .getWorkspace(input.workspaceId)
+          .pipe(Effect.orElseSucceed(() => undefined));
         let context: ReportRenderContext | undefined;
         if (workspace !== undefined) {
-          const [logoResult, stampResult] = Option.isSome(blobsOpt)
-            ? yield* Effect.all(
-                [
-                  loadBrandingImage(
-                    blobsOpt.value,
-                    input.workspaceId,
-                    "logo",
-                    workspace.branding.logo,
-                  ),
-                  loadBrandingImage(
-                    blobsOpt.value,
-                    input.workspaceId,
-                    "stamp",
-                    workspace.branding.stamp,
-                  ),
-                ],
-                { concurrency: 1 },
-              )
-            : ([
-                { image: null, complete: true },
-                { image: null, complete: true },
-              ] as const);
+          const [logoResult, stampResult] = yield* Effect.all(
+            [
+              loadBrandingImage(blobs, input.workspaceId, "logo", workspace.branding.logo),
+              loadBrandingImage(blobs, input.workspaceId, "stamp", workspace.branding.stamp),
+            ],
+            { concurrency: 1 },
+          );
           context = {
             workspace: {
               name: workspace.issuingEntity.name,
@@ -1007,48 +963,44 @@ const ReportPdfRendererLive: Layer.Layer<ReportPdfRenderer, never, PdfEngine> = 
   }),
 );
 
-const BrandingPreviewLive: Layer.Layer<BrandingPreview, never, PdfEngine> = Layer.effect(
-  BrandingPreview,
-  Effect.gen(function* () {
-    const engine = yield* PdfEngine;
-    const blobsOpt = yield* Effect.serviceOption(BlobStorage);
+const BrandingPreviewLive: Layer.Layer<BrandingPreview, never, PdfEngine | BlobStorage> =
+  Layer.effect(
+    BrandingPreview,
+    Effect.gen(function* () {
+      const engine = yield* PdfEngine;
+      const blobs = yield* BlobStorage;
 
-    return BrandingPreview.of({
-      render: Effect.fn("BrandingPreview.render")(function* (input) {
-        const [logoResult, stampResult] = Option.isSome(blobsOpt)
-          ? yield* Effect.all(
-              [
-                loadBrandingImage(blobsOpt.value, input.workspaceId, "logo", input.branding.logo),
-                loadBrandingImage(blobsOpt.value, input.workspaceId, "stamp", input.branding.stamp),
-              ],
-              { concurrency: 1 },
-            )
-          : ([
-              { image: null, complete: true },
-              { image: null, complete: true },
-            ] as const);
-        const bytes = yield* renderDocumentPdf(
-          brandingPreviewToRenderModel(input, {
-            logo: logoResult.image,
-            stamp: stampResult.image,
-          }),
-          input.branding.pdfTemplate,
-          input.language,
-        ).pipe(Effect.provideService(PdfEngine, engine), Effect.orDie);
-        return {
-          filename: `preview-${input.kind}.pdf`,
-          contentType: "application/pdf",
-          bytes: Stream.succeed(bytes),
-        };
-      }),
-    });
-  }),
-);
+      return BrandingPreview.of({
+        render: Effect.fn("BrandingPreview.render")(function* (input) {
+          const [logoResult, stampResult] = yield* Effect.all(
+            [
+              loadBrandingImage(blobs, input.workspaceId, "logo", input.branding.logo),
+              loadBrandingImage(blobs, input.workspaceId, "stamp", input.branding.stamp),
+            ],
+            { concurrency: 1 },
+          );
+          const bytes = yield* renderDocumentPdf(
+            brandingPreviewToRenderModel(input, {
+              logo: logoResult.image,
+              stamp: stampResult.image,
+            }),
+            input.branding.pdfTemplate,
+            input.language,
+          ).pipe(Effect.provideService(PdfEngine, engine), Effect.orDie);
+          return {
+            filename: `preview-${input.kind}.pdf`,
+            contentType: "application/pdf",
+            bytes: Stream.succeed(bytes),
+          };
+        }),
+      });
+    }),
+  );
 
 /** Builds all three PDF renderer ports over a supplied `PdfEngine` layer (useful in tests). */
 export const makePdfRenderersLayer = <E, R>(
   engineLayer: Layer.Layer<PdfEngine, E, R>,
-): Layer.Layer<DocumentRenderer | ReportPdfRenderer | BrandingPreview, E, R> =>
+): Layer.Layer<DocumentRenderer | ReportPdfRenderer | BrandingPreview, E, R | PdfRenderersDeps> =>
   Layer.mergeAll(DocumentRendererLive, ReportPdfRendererLive, BrandingPreviewLive).pipe(
     Layer.provide(engineLayer),
   );
@@ -1056,5 +1008,6 @@ export const makePdfRenderersLayer = <E, R>(
 /** Live PDF renderer ports over Chromium (`KVITBIT_CHROMIUM_PATH`). */
 export const PdfRenderersLive: Layer.Layer<
   DocumentRenderer | ReportPdfRenderer | BrandingPreview,
-  Config.ConfigError
+  Config.ConfigError,
+  PdfRenderersDeps
 > = makePdfRenderersLayer(PdfEngineLive);

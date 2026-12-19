@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodePath from "@effect/platform-node/NodePath";
-import { GcsAccessToken, LocalDiskBlobStorage, MemoryBlobStorage } from "@kvitbit/adapters/blob";
+import { GcsAccessTokens, LocalDiskBlobStorage, MemoryBlobStorage } from "@kvitbit/adapters/blob";
 import { ExportJobs as RuntimeExportJobs } from "@kvitbit/core/runtime";
 import { BlobKey } from "@kvitbit/domain/ports";
 import * as Arr from "effect/Array";
@@ -77,10 +77,7 @@ test("GCS inventory follows page tokens and selects only older attachment object
   const inventory = gcsAttachmentInventory("fixture").pipe(
     Layer.provide([
       Layer.succeed(HttpClient.HttpClient, client),
-      Layer.succeed(GcsAccessToken, {
-        get: Effect.succeed("fixture"),
-        invalidate: () => Effect.void,
-      }),
+      GcsAccessTokens.fromEffect(Effect.succeed("fixture")),
     ]),
   );
   const keys = await AttachmentInventory.pipe(

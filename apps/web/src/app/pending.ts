@@ -4,12 +4,14 @@
  * merges a queued payload into the confirmed value.
  */
 
+import type { I18n } from "@kvitbit/ui-port";
 import { type Intent, IntentKind, recordIdOf } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Fn from "effect/Function";
 import * as Schema from "effect/Schema";
 import { copy } from "./i18n";
-import type { Locale } from "./prefs";
+
+type Locale = I18n.Locale;
 
 /** Intent states that wait on the user (Stale, Blocked, Unconfirmed, NeedsSignIn). */
 const ATTENTION = new Set(["Stale", "Blocked", "Unconfirmed", "NeedsSignIn"]);

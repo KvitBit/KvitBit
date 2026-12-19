@@ -20,7 +20,6 @@ import {
   WorkspaceSlug,
   type WorkspaceSummary,
 } from "@kvitbit/domain/contract";
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as DateTime from "effect/DateTime";
@@ -39,15 +38,17 @@ import type { ApiRunner } from "../../runtime/api-runtime";
 import { SessionProvider } from "../../session/session-provider";
 import { tokenStore } from "../../session/token-store";
 import { clientRoot, waitForRender } from "../../testing/client-root";
-import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
+import { installExpoClipboardStandIn } from "../../testing/expo-modules-stand-in";
+import { expoRouterStandIn, installExpoRouterStandIn } from "../../testing/expo-router-stand-in";
+import { testAsyncStorage } from "../../testing/key-value-storage-stand-in";
 import { lookupResponse } from "../../testing/lookups";
 import { SignedInFixture, TestProviders } from "../../testing/providers";
 import { recordedOverlay } from "../../testing/recorded-overlay";
+import { installUiShim, restoreRealUi } from "../../testing/ui-stand-in";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
 import { parseLineView } from "./codecs";
 import type { CreditNoteFormValues } from "./modals";
 import { reactEventHandler } from "./react-event.test-utils";
-import { uiShim } from "./test-ui-shim";
 
 interface MountedApi {
   current?: ApiRunner;
@@ -60,7 +61,7 @@ const copiedStrings: string[] = [];
 let clipboardAvailable = true;
 const overlay = recordedOverlay();
 
-mock.module("expo-router", () => ({
+installExpoRouterStandIn(() => ({
   ...expoRouterStandIn({
     useLocalSearchParams: () => mockParams,
   }),
@@ -72,15 +73,14 @@ mock.module("expo-router", () => ({
   },
 }));
 
-mock.module("expo-clipboard", () => ({
+installExpoClipboardStandIn({
   setStringAsync: (value: string) =>
     Effect.sync(() => {
       if (clipboardAvailable) copiedStrings.push(value);
       return clipboardAvailable;
     }).pipe(Effect.runPromise),
-}));
+});
 
-const realUi = { ...(await import("../../ui")) };
 const transferFake = fakeTransfer();
 registerFakeTransfer(transferFake);
 
@@ -245,7 +245,7 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
   let testSessionId = 0;
 
   beforeAll(() => {
-    mock.module("../../ui", () => uiShim);
+    installUiShim();
     registerFakeTransfer(transferFake);
     server = Bun.serve({
       port: 0,
@@ -315,11 +315,32 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
         }
         if (Str.endsWith("/reports/receivables")(url.pathname)) {
           const outstanding = { amount: "100", currency: "EUR" };
+          const outstandingCzk = { amount: "2520", currency: "CZK" };
           return Response.json({
             report: "receivables",
             period: { from: "2026-11-01", to: "2026-11-30" },
+            asOf: "2026-11-30",
+            total: outstandingCzk,
+            overdue: { total: { amount: "0", currency: "CZK" }, count: 0 },
             buckets: [
-              { bucket: "not_due", documents: [{ id: DOC_ID, currency: "EUR", outstanding }] },
+              {
+                bucket: "not_due",
+                count: 1,
+                total: outstandingCzk,
+                documents: [
+                  {
+                    id: DOC_ID,
+                    kind: "proforma",
+                    number: "ZF-2026-001",
+                    contact: { id: CON_ID, name: "Beta s.r.o." },
+                    currency: "EUR",
+                    dueOn: "2026-12-04",
+                    daysOverdue: 0,
+                    outstanding,
+                    outstandingCzk,
+                  },
+                ],
+              },
             ],
           });
         }
@@ -398,12 +419,17 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
         }
         if (req.method === "GET" && Str.endsWith(`/templates/${TEMPLATE_ID}`)(url.pathname)) {
           return Response.json({
+            id: TEMPLATE_ID,
+            name: "Sample",
             revision: 9,
+            archived: false,
             schedule: null,
             input: {
+              name: "Sample",
               contact: CON_ID,
               kind: "invoice",
               pricesIncludeVat: true,
+              lines: [{ description: "Audit", unitPrice: "1000", quantity: "1", vat: "standard" }],
               note: dropNext === null ? "Newer template note" : "Imported template note",
             },
           });
@@ -411,7 +437,16 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
         if (req.method === "GET" && Str.endsWith(`/contacts/${CON_ID}`)(url.pathname)) {
           return Response.json({
             id: CON_ID,
+            roles: ["customer"],
             name: "Beta s.r.o.",
+            ico: "12345678",
+            dic: "CZ12345678",
+            legalForm: null,
+            address: { street: "Ulice 1", city: "Praha", postalCode: "11000", country: "CZ" },
+            billingEmails: ["billing@beta.cz"],
+            phone: null,
+            note: null,
+            registryFetchedAt: null,
             archived: false,
             revision: 1,
             defaults: { language: "en", preferredSeriesByKind: { invoice: CONTACT_SERIES } },
@@ -428,6 +463,7 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
               method: "bank_transfer",
               note: "Wire",
               taxDocument: "01930000-0000-7000-8000-000000000155",
+              bankMovementId: null,
               createdAt: "2026-11-21T10:00:00.000Z",
             },
           ]);
@@ -451,6 +487,7 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
                 method: "bank_transfer",
                 note: null,
                 taxDocument: null,
+                bankMovementId: null,
                 createdAt: "2026-11-21T10:00:00.000Z",
               },
               settlement: "partially_paid",
@@ -490,16 +527,34 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
           if (denyLookups) return new Response(null, { status: 503 });
           return lookupResponse({
             workspace: {
+              id: WS_ID,
               slug: WS_SLUG,
+              name: "Acme s.r.o.",
+              closed: false,
               revision: 1,
+              issuingEntity: {
+                name: "Acme s.r.o.",
+                ico: "87654321",
+                dic: "CZ87654321",
+                address: { street: "Hlavní 2", city: "Brno", postalCode: "60200", country: "CZ" },
+                legalForm: null,
+                registerEntry: null,
+                email: "info@acme.cz",
+                phone: null,
+                web: null,
+              },
               taxRegime: "vat_payer",
+              taxRegimeHistory: [],
+              reminderPolicy: { enabled: false, proformas: false, offsetsDays: [] },
+              bankAccounts: [],
               defaults: {
                 currency: "CZK",
                 language: "cs",
                 dueDays: 14,
                 paymentMethod: "bank_transfer",
+                defaultNote: null,
                 paymentRounding: "none",
-                note: null,
+                paymentTaxDocumentAutoSend: false,
                 preferredSeriesByKind: {},
               },
               branding: {
@@ -537,7 +592,9 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
             templates: [
               {
                 id: TEMPLATE_ID,
+                name: "Sample",
                 revision: 9,
+                archived: false,
                 schedule: null,
                 input: {
                   contact: CON_ID,
@@ -570,16 +627,34 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
             await held;
           }
           return Response.json({
+            id: WS_ID,
             slug: WS_SLUG,
+            name: "Acme s.r.o.",
+            closed: false,
             revision: 1,
+            issuingEntity: {
+              name: "Acme s.r.o.",
+              ico: "87654321",
+              dic: "CZ87654321",
+              address: { street: "Hlavní 2", city: "Brno", postalCode: "60200", country: "CZ" },
+              legalForm: null,
+              registerEntry: null,
+              email: "info@acme.cz",
+              phone: null,
+              web: null,
+            },
             taxRegime: "vat_payer",
+            taxRegimeHistory: [],
+            reminderPolicy: { enabled: false, proformas: false, offsetsDays: [] },
+            bankAccounts: [],
             defaults: {
               currency: "CZK",
               language: "cs",
               dueDays: 14,
               paymentMethod: "bank_transfer",
+              defaultNote: null,
               paymentRounding: "none",
-              note: null,
+              paymentTaxDocumentAutoSend: false,
               preferredSeriesByKind: {},
             },
             branding: {
@@ -597,10 +672,16 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
             items: [
               {
                 id: CON_ID,
+                roles: ["customer"],
                 name: "Beta s.r.o.",
                 ico: "12345678",
                 dic: "CZ12345678",
+                legalForm: null,
+                address: { street: "Ulice 1", city: "Praha", postalCode: "11000", country: "CZ" },
                 billingEmails: ["billing@beta.cz"],
+                phone: null,
+                note: null,
+                registryFetchedAt: null,
                 archived: false,
                 defaults: {},
                 revision: 1,
@@ -699,7 +780,7 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
 
   afterAll(() => {
     server.stop(true);
-    mock.module("../../ui", () => realUi);
+    restoreRealUi();
   });
 
   const show = (node: ReactNode, token = "tok") =>
@@ -2010,15 +2091,14 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
 
   test("a confirmed payment keeps its key when the next form scope cannot be stored", async () => {
     mockParams = { id: DOC_ID, tab: "payments", dialog: "payment" };
-    const setItem = AsyncStorage.setItem;
     let failScope = true;
-    AsyncStorage.setItem = (slot: string, value: string) => {
+    const storage = testAsyncStorage.spySetItem((slot, value, setItem) => {
       if (failScope && Str.startsWith("kvitbit.payment-form.v1.")(slot)) {
         failScope = false;
         return Promise.reject(new Error("storage full"));
       }
       return setItem(slot, value);
-    };
+    });
     try {
       await openPaymentForm();
       await submitPayment("300");
@@ -2034,7 +2114,7 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
       await submitPayment("300");
       await waitFor(() => recordedToasts() === 2, "next payment confirmed");
     } finally {
-      AsyncStorage.setItem = setItem;
+      storage.mockRestore();
     }
 
     const attempts = paymentAttempts();

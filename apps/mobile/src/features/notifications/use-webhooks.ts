@@ -15,7 +15,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { type ApiRunner, editorWrite, useApi } from "../../runtime/api-runtime";
-import { forkFeatureEffect } from "../ui-effect";
+import { forkFeatureEffect } from "../shared/ui-effect";
 import { useWebhookDeliveries } from "./use-webhook-deliveries";
 
 type WebhookId = WebhookView["id"];
@@ -24,14 +24,14 @@ type ToggleResult = ApiResult<
   Extract<Written<"workspaceWebhooks.updateWebhook">, { readonly _tag: "Confirmed" | "Queued" }>
 >;
 
-export interface WebhookTestNotice {
+interface WebhookTestNotice {
   readonly id: WebhookId;
   readonly delivered: boolean;
   readonly status: number | null;
   readonly error: string | null;
 }
 
-export interface WebhooksState {
+interface WebhooksState {
   /** The webhook with an action in flight, or "new" while creating. */
   readonly busy: WebhookId | "new" | null;
   readonly notice: WebhookTestNotice | null;

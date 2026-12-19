@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { BankMovementsRepo } from "@kvitbit/core";
 import {
   BankAccountId,
-  BankAccountInput,
   BankMailFeedView,
   BankMailInboundLogId,
   BankMailIngestResult,
@@ -151,10 +150,10 @@ describe("Bank Movements HTTP API & internal webhook", () => {
         const docs = yield* Documents;
         const ms = yield* Clock.currentTimeMillis;
 
-        yield* ws.saveBankAccount(
-          ownerCaller,
-          BankAccountInput.make({ iban: "CZ6508000000192000145399", currency: "CZK" }),
-        );
+        yield* ws.saveBankAccount(ownerCaller, {
+          iban: "CZ6508000000192000145399",
+          currency: CurrencyCode.make("CZK"),
+        });
         const current = yield* ws.current(ownerCaller);
         const decodedAccounts = yield* decodeAccounts(current).pipe(Effect.orDie);
         const firstAcc = decodedAccounts.bankAccounts[0];
@@ -393,10 +392,10 @@ describe("Bank Movements SQL persistence & 14-day log purge", () => {
           channel: "web",
         });
         const owner = yield* ws.create(account, { name: "SQL Purge s.r.o." });
-        yield* ws.saveBankAccount(
-          owner,
-          BankAccountInput.make({ iban: "CZ6508000000192000145399", currency: "CZK" }),
-        );
+        yield* ws.saveBankAccount(owner, {
+          iban: "CZ6508000000192000145399",
+          currency: CurrencyCode.make("CZK"),
+        });
         const current = yield* ws.current(owner);
         const accounts = yield* decodeAccounts(current).pipe(Effect.orDie);
         const bankAccountId = accounts.bankAccounts[0]?.id;

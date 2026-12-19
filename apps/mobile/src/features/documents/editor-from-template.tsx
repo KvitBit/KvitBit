@@ -5,6 +5,7 @@ import {
   type WorkspaceSummary,
 } from "@kvitbit/domain/contract";
 import { type ApiResult, err, isRetryable, ok, type UiError } from "@kvitbit/ui-port/api";
+import { canWriteWorkspace } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -21,8 +22,7 @@ import {
   Screen,
 } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
-import { canWriteWorkspace } from "../dashboard/model";
-import { requestErrorText } from "./request-mutation";
+import { requestErrorText } from "../shared/request-mutation";
 
 const decodeTemplatePrefill = Schema.decodeUnknownOption(Schema.toCodecJson(TemplateInput));
 
@@ -66,7 +66,7 @@ export function TemplateImportScreen({
   readonly renderDraft: (input: DocumentInput) => ReactNode;
 }) {
   const { workspace } = useWorkspace();
-  const { t, local, text } = useI18n();
+  const { t, text } = useI18n();
   const { writable, prefill, failure, retry } = useTemplatePreview(templateId);
   if (writable && prefill !== null) return renderDraft(prefill);
   let content: ReactNode = <DocumentEditorSkeleton label={t("common.state.loading")} />;
@@ -75,7 +75,7 @@ export function TemplateImportScreen({
   } else if (failure !== null) {
     content = (
       <>
-        <Banner text={requestErrorText(failure, { local, text })} />
+        <Banner text={requestErrorText(failure, { t, text })} />
         <Button label={t("common.action.retry")} testID="template-import-retry" onPress={retry} />
       </>
     );

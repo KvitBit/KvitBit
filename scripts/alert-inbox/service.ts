@@ -386,7 +386,7 @@ const planCandidates = (
   return { fresh, dueRetries };
 };
 
-export type DuplicateMatch = "delivery_hash" | "dedup_key" | "message_id";
+type DuplicateMatch = "delivery_hash" | "dedup_key" | "message_id";
 
 export interface AlertPollOptions {
   readonly bucket: string;
@@ -396,7 +396,7 @@ export interface AlertPollOptions {
   readonly state: AlertPollState;
 }
 
-export interface AlertPollResult {
+interface AlertPollResult {
   readonly scanned: number;
   readonly alerts: ReadonlyArray<VerifiedAlert>;
   readonly duplicates: ReadonlyArray<{

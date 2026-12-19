@@ -12,7 +12,7 @@ import * as Effect from "effect/Effect";
 import { useCallback, useRef, useState } from "react";
 import type { ApiCall } from "../../runtime/api-context";
 import { useApi } from "../../runtime/api-runtime";
-import { forkFeatureEffect } from "../ui-effect";
+import { forkFeatureEffect } from "../shared/ui-effect";
 
 export interface RedeliverNotice {
   readonly deliveryId: WebhookDeliveryId;
@@ -72,10 +72,6 @@ export function useWebhookDeliveries<Id extends string>(props: DeliveryCalls<Id>
 
   return { state, toggle, closeIf, loadMore, redeliver };
 }
-
-export type WebhookDeliveriesController<Id extends string> = ReturnType<
-  typeof useWebhookDeliveries<Id>
->;
 
 type SetState<Id extends string> = (
   update:

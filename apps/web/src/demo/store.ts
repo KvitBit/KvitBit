@@ -27,6 +27,7 @@ import {
   UserId,
   WorkspaceId,
   WorkspaceSlug,
+  type WorkspaceView,
 } from "@kvitbit/domain";
 import type {
   ContactDefaults,
@@ -42,7 +43,7 @@ import type {
   PaymentViewData,
   TemplateViewData,
 } from "../page/documents/shared";
-import type { PasskeyItem, SessionItem, WorkspaceDetail } from "../page/settings/models";
+import type { PasskeyItem, SessionItem } from "../page/settings/models";
 import { DEMO_USER, DEMO_WORKSPACE, demoId } from "./shell";
 
 // The JSON codec represents BigDecimal values as strings in the demo store.
@@ -92,13 +93,14 @@ export type DemoDocument = DemoWire<typeof DocumentView.Encoded> & {
 
 export type DemoDocumentPayment = Omit<DemoWire<typeof PaymentViewData.Encoded>, "target"> & {
   target: { document: string | undefined };
+  bankMovementId: string | null;
 };
 
 export type DemoTemplate = Omit<DemoWire<typeof TemplateViewData.Encoded>, "input"> & {
   input: Schema.Json;
 };
 
-export interface DemoTemplateRun {
+interface DemoTemplateRun {
   readonly occurrence: string;
   readonly outcome: string;
   readonly at: string;
@@ -119,6 +121,7 @@ export interface DemoExpense {
     dic: string | null;
   } | null;
   supplierDocumentNumber: string | null;
+  variableSymbol: string | null;
   issuedOn: string | null;
   taxableSupplyOn: string | null;
   dueOn: string | null;
@@ -172,6 +175,7 @@ export interface DemoExpensePayment {
   method: string;
   note: string | null;
   taxDocument: null;
+  bankMovementId: string | null;
   createdAt: string;
 }
 
@@ -193,7 +197,7 @@ export interface DemoStore {
   readonly runsByTemplate: Map<string, Array<DemoTemplateRun>>;
   readonly expenses: Array<DemoExpense>;
   readonly expensePayments: Array<DemoExpensePayment>;
-  workspace: WorkspaceDetail;
+  workspace: WorkspaceView;
   series: Array<NumberingSeriesView>;
   members: Array<MemberView>;
   invitations: Array<InvitationView>;
@@ -231,7 +235,7 @@ const accountantId = UserId.make(demoId(3));
 
 export const DEMO_CURRENT_SESSION_ID = "demo";
 
-export const toContactSnapshot = (c: DemoContact): typeof ContactSnapshotData.Encoded => ({
+export const toContactSnapshot = (c: DemoContact) => ({
   contactId: c.id,
   name: c.name,
   ico: c.ico,
@@ -446,7 +450,10 @@ const seedDocuments = (
       },
       fx: null,
       statutoryNotes: [
-        { code: "register", text: "Spisová značka C 351029 vedená u Městského soudu v Praze." },
+        {
+          code: "commercial_register",
+          text: "Spisová značka C 351029 vedená u Městského soudu v Praze.",
+        },
       ],
       paymentQr: null,
       related: [],
@@ -643,6 +650,7 @@ const seedDocumentPayments = (): Array<DemoDocumentPayment> => [
     method: "bank_transfer",
     note: "Bankovní převod",
     taxDocument: DOC_3_ID,
+    bankMovementId: null,
     createdAt: "2026-11-05T14:20:00Z",
   },
 ];
@@ -654,6 +662,7 @@ const seedTemplates = (): Array<DemoTemplate> => [
     revision: 2,
     archived: false,
     input: {
+      name: "Měsíční podpora webu — Alza",
       kind: "invoice",
       contact: CONTACT_2_ID,
       currency: "CZK",
@@ -689,6 +698,7 @@ const seedTemplates = (): Array<DemoTemplate> => [
     revision: 3,
     archived: false,
     input: {
+      name: "Kvartální retainer — Nordic Craft",
       kind: "invoice",
       contact: CONTACT_1_ID,
       currency: "EUR",
@@ -763,6 +773,7 @@ const seedExpenses = (): Array<DemoExpense> => [
       dic: "CZ27082440",
     },
     supplierDocumentNumber: "2026-ALZ-88412",
+    variableSymbol: null,
     issuedOn: "2026-11-16",
     taxableSupplyOn: "2026-11-16",
     dueOn: "2026-11-30",
@@ -822,6 +833,7 @@ const seedExpenses = (): Array<DemoExpense> => [
       dic: "DE812871812",
     },
     supplierDocumentNumber: "INV-DE-99104",
+    variableSymbol: null,
     issuedOn: "2026-11-10",
     taxableSupplyOn: "2026-11-10",
     dueOn: "2026-11-24",
@@ -874,6 +886,7 @@ const seedExpenses = (): Array<DemoExpense> => [
     status: "incomplete",
     supplier: null,
     supplierDocumentNumber: null,
+    variableSymbol: null,
     issuedOn: null,
     taxableSupplyOn: null,
     dueOn: null,
@@ -907,11 +920,12 @@ const seedExpensePayments = (): Array<DemoExpensePayment> => [
     method: "card",
     note: "Firemní karta",
     taxDocument: null,
+    bankMovementId: null,
     createdAt: "2026-11-16T09:00:00.000Z",
   },
 ];
 
-const seedWorkspace = (): WorkspaceDetail => ({
+const seedWorkspace = (): WorkspaceView => ({
   id: wsId,
   slug: WorkspaceSlug.make(DEMO_WORKSPACE.slug),
   name: DEMO_WORKSPACE.name,
@@ -946,6 +960,7 @@ const seedWorkspace = (): WorkspaceDetail => ({
     defaultNote: "Děkujeme za spolupráci.",
     paymentRounding: "whole_unit",
     paymentTaxDocumentAutoSend: true,
+    preferredSeriesByKind: {},
   },
   reminderPolicy: {
     enabled: true,

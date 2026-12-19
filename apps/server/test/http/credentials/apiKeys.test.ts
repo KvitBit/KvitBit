@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { apiKeyMatches } from "@kvitbit/adapters/auth";
 import { ALL_SCOPES, ApiKeyCreated, ApiKeyView, READ_SCOPES } from "@kvitbit/api-contract";
 import { CoreStore } from "@kvitbit/core/ports";
-import { Invalid, type MemberCaller, OpenStruct, Workspaces } from "@kvitbit/domain/contract";
+import { Invalid, type MemberCaller, Workspaces } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
@@ -53,7 +53,13 @@ const decodeWireKeyCreator = Fn.flow(
 );
 // Keep any extra fields so the list assertion can detect a leaked secret.
 const decodeKeyList = Fn.flow(
-  Schema.decodeUnknownEffect(Schema.Array(OpenStruct({ id: ApiKeyView.fields.id }))),
+  Schema.decodeUnknownEffect(
+    Schema.Array(
+      Schema.StructWithRest(Schema.Struct({ id: ApiKeyView.fields.id }), [
+        Schema.Record(Schema.String, Schema.Json),
+      ]),
+    ),
+  ),
   Effect.runSync,
 );
 const decodeInvalid = Fn.flow(

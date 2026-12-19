@@ -4,11 +4,12 @@ export {
   emptyCache,
   emptyPlan,
 } from "./cache";
-export { EditReview, ReviewGroup } from "./editComparison";
+export { ClockLive } from "./clock";
+export { EditReview } from "./editComparison";
 export { EditConflicts, UnavailableEdit } from "./editConflict";
 export { LocalEngine } from "./engine/layer";
 export { snapshotTime } from "./engine/views";
-export type { ViewRead } from "./facade";
+
 export { onlineClient } from "./facade";
 export {
   allowsFile,
@@ -20,45 +21,25 @@ export type {
   LookupValue,
 } from "./lookups";
 export { LOOKUP_SCHEMAS } from "./lookups";
-export { LocalMemory, type MemoryDatabase, type Origin, type TestClock } from "./memory";
+export { LocalMemory, type Origin } from "./memory";
 export type {
-  IssuedEdit,
   OnlineCall,
   OnlineClient,
-  Touched,
 } from "./online";
+export { touchedAggregates } from "./online";
+export type { NewIntent } from "./outbox";
 export {
-  collectionOfGroup,
-  isReadOnly,
-  touchedAggregates,
-} from "./online";
-export type {
-  Admission,
-  DiscardResult,
-  IntentOutcome,
-  NewIntent,
-  Outbox,
-  Resolution,
-  ReviewedEdit,
-  Settled,
-  SettleEffect,
-} from "./outbox";
-export {
-  BACKOFF_BASE_MS,
-  BACKOFF_MAX_MS,
   OutboxReducer,
   REPLAY_WINDOW_MS,
   RETAIN_AFTER_LOSS_MS,
   RETAIN_AFTER_NEWEST_MS,
 } from "./outbox";
 export { pendingDraftInput } from "./pendingDraft";
-export type {
-  LocalPolicy,
-  ViewCodec,
-} from "./policy";
+export type { LocalPolicy } from "./policy";
 export {
   LOCAL_POLICY,
   policyFor,
+  retainsStaleConflict,
 } from "./policy";
 export type {
   CacheCoverage,
@@ -67,7 +48,6 @@ export type {
   GetReply,
   KeyValueService,
   ListReply,
-  LocalClockService,
   LocalCoordinationService,
   LocalPersistenceService,
   LocalRemoteService,
@@ -94,9 +74,7 @@ export {
   StorageVersionChanged,
 } from "./ports";
 export { ExpenseSearch } from "./query-index";
-export type { IntentStateTag } from "./schema";
 export {
-  BlockReason,
   CachedCollection,
   CachedList,
   CachedRecord,
@@ -108,14 +86,10 @@ export {
   INTENT_KINDS,
   Intent,
   IntentKind,
-  IntentState,
   LookupSnapshot,
   Reply,
   SavedView,
-  StaleReason,
   StorageScope,
-  scopeFromDatabase,
-  TargetRef,
 } from "./schema";
 export type {
   ContractClient,
@@ -124,9 +98,7 @@ export type {
   ListValue,
   RecordRef,
   RecordValue,
-  Spec,
   WriteInput,
-  WriteRequest,
   WriteValue,
 } from "./specs";
 export {
@@ -139,10 +111,8 @@ export {
   recordIdOf,
 } from "./specs";
 export type {
-  ActivateOptions,
   BackfillStatus,
   GetRequest,
-  Got,
   Listed,
   ListRequest,
   LocalChange,
@@ -151,11 +121,8 @@ export type {
   LocalStoreService,
   OutboxScope,
   PendingCreate,
-  ReadPolicy,
   ReadSource,
-  SyncMode,
   SyncStatus,
-  UnsyncedIntents,
   Written,
 } from "./store";
 export {

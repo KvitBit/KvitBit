@@ -23,16 +23,9 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { isHex } from "./color/utils";
 import { failingPairs, repairContrast } from "./contrast-check";
-import { type ExtendedScheme, extendedScheme } from "./extended";
 import { resolveMaterialTheme } from "./material-theme-json";
 import { KvitbitDefaultTheme, resolvePreset, resolveSeed, seedRecipe } from "./resolve";
-import {
-  contrastLevelOf,
-  type RoleMap,
-  type SchemeVariant,
-  schemeRoles,
-  variantOf,
-} from "./scheme";
+import { contrastLevelOf, type RoleMap, type SchemeVariant, schemeRoles } from "./scheme";
 
 const seedInvalid = () =>
   Invalid.make({ issues: [{ path: ["seed"], code: "theme.seed_invalid" }] });
@@ -55,26 +48,6 @@ export const resolveSource: {
         return resolveMaterialTheme({ json: source.json, contrast });
     }
   },
-);
-
-export interface ExtendedPair {
-  readonly light: ExtendedScheme;
-  readonly dark: ExtendedScheme;
-}
-
-/** Extended colours harmonized toward an arbitrary primary pair, e.g. the dynamic system primary. */
-export const harmonizeExtended: {
-  (contrast: ThemeContrast): (primary: { readonly light: Hex; readonly dark: Hex }) => ExtendedPair;
-  (primary: { readonly light: Hex; readonly dark: Hex }, contrast: ThemeContrast): ExtendedPair;
-} = Fn.dual(
-  2,
-  (
-    primary: { readonly light: Hex; readonly dark: Hex },
-    contrast: ThemeContrast,
-  ): ExtendedPair => ({
-    light: extendedScheme(primary.light, variantOf("light", contrast)),
-    dark: extendedScheme(primary.dark, variantOf("dark", contrast)),
-  }),
 );
 
 // Android dynamic colour -----------------------------------------------------------------------

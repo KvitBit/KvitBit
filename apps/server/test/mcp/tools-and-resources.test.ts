@@ -4,12 +4,10 @@ import { CoreStore, type StoreUnavailable } from "@kvitbit/core/ports";
 import { MemoryBlobStorage, StartedDeliveries } from "@kvitbit/core/testing";
 import {
   BankAccountInput,
-  ContactId,
   Contacts,
   CurrencyCode,
   DocumentId,
   Documents,
-  ExpenseId,
   Expenses,
   IsoDate,
   PriceList,
@@ -106,8 +104,6 @@ const setupSeededWorkspace = async (logger: Layer.Layer<never> = Layer.empty) =>
     name: "Kvitbit Studio s.r.o.",
     taxRegime: "vat_payer",
     ico: "25596641",
-    dic: "CZ25596641",
-    address: { street: "Václavská 1", city: "Praha", postalCode: "11000", country: "CZ" },
   });
 
   // Seed a bank account, a price list item, a template, and an expense with attachment.
@@ -126,7 +122,7 @@ const setupSeededWorkspace = async (logger: Layer.Layer<never> = Layer.empty) =>
         billingEmails: ["fakturace@officedepot.cz"],
         roles: ["supplier", "customer"],
       });
-      const supplierContactId = yield* Schema.decodeUnknownEffect(ContactId)(supplierContact["id"]);
+      const supplierContactId = supplierContact.id;
 
       yield* ws.saveBankAccount(
         ownerCaller,
@@ -156,18 +152,24 @@ const setupSeededWorkspace = async (logger: Layer.Layer<never> = Layer.empty) =>
         issuedOn: IsoDate.make("2026-11-10"),
         taxableSupplyOn: IsoDate.make("2026-11-10"),
         currency: CurrencyCode.make("CZK"),
-        total: "1210.00",
-        vat: [{ treatment: "standard", base: "1000.00", vat: "210.00" }],
+        total: BigDecimal.fromStringUnsafe("1210.00"),
+        vat: [
+          {
+            treatment: "standard",
+            base: BigDecimal.fromStringUnsafe("1000.00"),
+            vat: BigDecimal.fromStringUnsafe("210.00"),
+          },
+        ],
         category: "office",
       });
-      const expenseId = yield* Schema.decodeUnknownEffect(ExpenseId)(expense["id"]);
+      const expenseId = expense.id;
 
       const attachment = yield* expenses.attach(ownerCaller, expenseId, {
         name: "receipt.pdf",
         contentType: "application/pdf",
         bytes: Stream.make(new TextEncoder().encode("%PDF-1.4 receipt")),
       });
-      const { id: attachmentId } = yield* Schema.decodeUnknownEffect(IdField)(attachment);
+      const attachmentId = attachment.id;
 
       const template = yield* templates.save(ownerCaller, {
         name: "Monthly Retainer",
@@ -184,7 +186,7 @@ const setupSeededWorkspace = async (logger: Layer.Layer<never> = Layer.empty) =>
           },
         ],
       });
-      const { id: templateId } = yield* Schema.decodeUnknownEffect(IdField)(template);
+      const templateId = template.id;
 
       return { supplierContactId, expenseId, attachmentId, templateId };
     }),

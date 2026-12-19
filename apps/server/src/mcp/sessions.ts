@@ -16,18 +16,16 @@ import {
 } from "../persistence/repos/mcpSessions";
 import type { AuthenticatedMcpCaller } from "./caller";
 
-export { MCP_MAX_SUBSCRIPTIONS_PER_SESSION, MCP_SESSION_HEADER } from "@kvitbit/api-contract";
-export const MCP_SESSION_TTL_MILLIS = 24 * 60 * 60 * 1000;
+const MCP_SESSION_TTL_MILLIS = 24 * 60 * 60 * 1000;
 export const MCP_SSE_RETRY_MS = 2_000;
 
 const VISIBLE_ASCII_SESSION_ID = /^[\x21-\x7E]{1,256}$/;
 const NON_NEGATIVE_INT = /^\d+$/;
 
-export const isValidSessionIdFormat = (value: string): boolean =>
-  VISIBLE_ASCII_SESSION_ID.test(value);
+const isValidSessionIdFormat = (value: string): boolean => VISIBLE_ASCII_SESSION_ID.test(value);
 
 /** Generates a 256-bit CSPRNG visible-ASCII `MCP-Session-Id` (`mcps_<base64url>`). */
-export const generateSessionId = (): string => {
+const generateSessionId = (): string => {
   const bytes = new Uint8Array(32);
   crypto.getRandomValues(bytes);
   return `mcps_${Buffer.from(bytes).toString("base64url")}`;

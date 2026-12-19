@@ -7,7 +7,7 @@ const NO_LOCALE = "";
 export type LocaleOption = Locale | typeof NO_LOCALE;
 
 /** A leading choice that clears the language, such as "Workspace default". */
-export interface LocaleClearChoice {
+interface LocaleClearChoice {
   readonly label: string;
   readonly onSelect: () => void;
 }

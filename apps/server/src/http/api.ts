@@ -19,6 +19,10 @@ import * as HttpApiScalar from "effect/http-api/HttpApiScalar";
 import * as OpenApi from "effect/http-api/OpenApi";
 import * as Layer from "effect/Layer";
 import type * as Types from "effect/Types";
+import { ApiKeysServiceLive } from "../auth/apiKeysService";
+import { CliAuthServiceLive } from "../auth/cliAuthService";
+import { MeServiceLive } from "../auth/meService";
+import { OauthConsentServiceLive } from "../auth/oauthConsentService";
 import { apiDocsRoute, openApiPaths, webhooksSchemaRoute } from "./apiPaths";
 import { HttpConfig } from "./config";
 import { apiRouteEntries, registerMethodNotAllowed } from "./edge/apiErrors";
@@ -92,7 +96,17 @@ const ApiGroupsLive = Layer.mergeAll(
   TaxProfileGroupLive,
   WorkspaceNotificationsGroupLive,
   WorkspaceWebhooksGroupLive,
-).pipe(Layer.provide([DeprecationHeadersLive, EdgeMiddlewareLive, SchemaErrorsLive]));
+).pipe(
+  Layer.provide([
+    DeprecationHeadersLive,
+    EdgeMiddlewareLive,
+    SchemaErrorsLive,
+    ApiKeysServiceLive,
+    CliAuthServiceLive,
+    MeServiceLive,
+    OauthConsentServiceLive,
+  ]),
+);
 
 const metadataPaths = new Set<string>([
   `${API_PREFIX}/config`,

@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import {
   type Role,
   WorkspaceId,
@@ -17,10 +17,9 @@ import { eventually } from "../../testing/eventually";
 import { lookupResponse } from "../../testing/lookups";
 import { SignedInTestSession, TestProviders } from "../../testing/providers";
 import { recordedOverlay } from "../../testing/recorded-overlay";
+import { installUiShim, restoreRealUi } from "../../testing/ui-stand-in";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
-import { uiShim } from "../documents/test-ui-shim";
 
-const realUi = { ...(await import("../../ui")) };
 const { TaxRegimeSection } = await import("./tax-regime-section");
 const { NumberingSection } = await import("./numbering-section");
 const { BankAccountsSection } = await import("./bank-accounts-section");
@@ -200,7 +199,7 @@ describe("Tax regime, Numbering series, and Bank accounts autosave", () => {
   let nextAccountStatus: number | null = null;
 
   beforeAll(() => {
-    mock.module("../../ui", () => uiShim);
+    installUiShim();
     server = Bun.serve({
       port: 0,
       fetch: async (req) => {
@@ -309,7 +308,7 @@ describe("Tax regime, Numbering series, and Bank accounts autosave", () => {
 
   afterAll(() => {
     server.stop(true);
-    mock.module("../../ui", () => realUi);
+    restoreRealUi();
   });
 
   const renderInWorkspace = (

@@ -26,6 +26,7 @@ import { useWorkspace } from "../../workspace/workspace-provider";
 import { AutosaveStatus } from "../shared/autosave-status";
 import { useEditReview } from "../shared/edit-model";
 import { InlineReview } from "../shared/edit-review";
+import { useRequestMutation, useRequestOwner } from "../shared/request-mutation";
 import { ReviewField, ReviewFields } from "../shared/review-fields";
 import { useAutosave } from "../shared/use-autosave";
 import { useConflictReload } from "../shared/use-conflict-reload";
@@ -51,7 +52,6 @@ import {
   useInitializeEditor,
 } from "./editor-state";
 import { editorWrites } from "./editor-write";
-import { useRequestMutation, useRequestOwner } from "./request-mutation";
 
 export { CreditNoteCreatorScreen } from "./editor-credit-note";
 export function DocumentFromTemplateScreen({ templateId }: { readonly templateId: TemplateId }) {
@@ -105,7 +105,7 @@ function useDocumentEditor(props: DocumentEditorProps) {
     draft: form.draft,
     workspaceDefaults: references.workspaceDefaults,
     cnbFx: controls.cnbFx,
-    local: i18n.local,
+    t: i18n.t,
   });
   const serverPreview = useEditorServerPreview({
     draft: form.draft,
@@ -400,7 +400,7 @@ interface EditorContentProps {
 }
 
 function EditorContent({ editor, isLocked, isIssued, hasSavedTerms }: EditorContentProps) {
-  const { t, local, text } = useI18n();
+  const { t, text } = useI18n();
   const { sourceDocRemote } = editor.references;
   const { draft, pendingDraftMissing } = editor.form;
   if (sourceDocRemote.state._tag === "Failed") {
@@ -414,29 +414,15 @@ function EditorContent({ editor, isLocked, isIssued, hasSavedTerms }: EditorCont
       </RemoteView>
     );
   }
-  const lookupFailure = lookupFailureBanner(editor.references, { t, local, text });
+  const lookupFailure = lookupFailureBanner(editor.references, { t, text });
   if (draft === null && lookupFailure !== null) return lookupFailure;
   if (draft === null && pendingDraftMissing) {
     return (
       <Banner
         tone="warning"
-        text={local({
-          cs: "Tento návrh už nečeká v zařízení. Otevřete seznam dokladů a ověřte, zda se synchronizoval.",
-          en: "This draft is no longer waiting on this device. Open Documents to check whether it synced.",
-          pl: "Ten szkic nie czeka już na tym urządzeniu. Otwórz listę dokumentów i sprawdź, czy został zsynchronizowany.",
-          sk: "Tento návrh už nečaká v zariadení. Otvorte zoznam dokladov a overte, či sa synchronizoval.",
-          uk: "Ця чернетка більше не очікує на пристрої. Перевірте список документів, чи вона синхронізувалася.",
-          vi: "Bản nháp này không còn chờ trên thiết bị. Hãy mở Danh sách chứng từ để kiểm tra trạng thái đồng bộ.",
-        })}
+        text={t("mobile.documents.thisDraftIsNoLonger")}
         action={{
-          label: local({
-            cs: "Doklady",
-            en: "Documents",
-            pl: "Dokumenty",
-            sk: "Doklady",
-            uk: "Документи",
-            vi: "Chứng từ",
-          }),
+          label: t("mobile.documents.documents"),
           onPress: () =>
             navigate(
               { _tag: "Documents", ws: editor.workspace.slug, query: {} },
@@ -465,7 +451,7 @@ function EditorContent({ editor, isLocked, isIssued, hasSavedTerms }: EditorCont
 
 function lookupFailureBanner(
   { wsRemote, contactsRemote, bankAccountsRemote, seriesRemote }: DocumentEditor["references"],
-  { t, local, text }: Pick<ReturnType<typeof useI18n>, "t" | "local" | "text">,
+  { t, text }: Pick<ReturnType<typeof useI18n>, "t" | "text">,
 ) {
   const lookups = [wsRemote, contactsRemote, bankAccountsRemote, seriesRemote];
   const failedLookup = Arr.findFirst(lookups, (remote) => remote.state._tag === "Failed");
@@ -473,14 +459,7 @@ function lookupFailureBanner(
     const error = describeError(failedLookup.value.state.error);
     return (
       <Banner
-        text={`${local({
-          cs: "Některá uložená nastavení faktury nejsou dostupná. Po obnovení připojení zkuste načtení znovu.",
-          en: "Some saved invoice settings are unavailable. Reconnect and retry before continuing.",
-          pl: "Niektóre zapisane ustawienia faktury są niedostępne. Po ponownym połączeniu spróbuj ponownie.",
-          sk: "Niektoré uložené nastavenia faktúry nie sú dostupné. Po obnovení pripojenia skúste načítanie znova.",
-          uk: "Деякі збережені налаштування рахунку недоступні. Відновіть з’єднання та повторіть спробу.",
-          vi: "Một số cài đặt hóa đơn đã lưu hiện không khả dụng. Hãy kết nối lại rồi thử lại.",
-        })} ${text(error.text)}`}
+        text={`${t("mobile.documents.someSavedInvoiceSettingsAre")} ${text(error.text)}`}
         tone="error"
         {...(error.retryable
           ? {
@@ -600,7 +579,7 @@ function EditorForm({
 }
 
 function EditorBanners({ editor, isLocked, isIssued, hasSavedTerms }: EditorContentProps) {
-  const { t, local } = useI18n();
+  const { t } = useI18n();
   const { bannerError, priceMismatchWarning } = editor.controls;
   return (
     <>
@@ -609,18 +588,7 @@ function EditorBanners({ editor, isLocked, isIssued, hasSavedTerms }: EditorCont
         <Banner tone="warning" text={t("documents.editor.issuedWarning")} />
       )}
       {bannerError !== null && <Banner text={bannerError} />}
-      {!hasSavedTerms && (
-        <Banner
-          text={local({
-            cs: "Některá uložená nastavení se v editoru nezobrazují. Uložením se změní jen upravená pole.",
-            en: "Some saved settings are unavailable in this editor. Saving changes only the fields you edit.",
-            pl: "Niektóre zapisane ustawienia nie są dostępne w tym edytorze. Zapisanie zmieni tylko edytowane pola.",
-            sk: "Niektoré uložené nastavenia sa v editore nezobrazujú. Uložením sa zmenia iba upravené polia.",
-            uk: "Деякі збережені налаштування недоступні в цьому редакторі. Під час збереження зміняться лише поля, які ви редагуєте.",
-            vi: "Một số cài đặt đã lưu không hiển thị trong trình chỉnh sửa này. Khi lưu, chỉ các trường bạn sửa mới thay đổi.",
-          })}
-        />
-      )}
+      {!hasSavedTerms && <Banner text={t("mobile.documents.someSavedSettingsAreUnavailable")} />}
       {priceMismatchWarning !== null && <Banner tone="warning" text={priceMismatchWarning} />}
     </>
   );

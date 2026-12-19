@@ -67,7 +67,7 @@ export interface DocumentLifecycleSubject {
 }
 
 /** Structural view of a document relation link. */
-export interface DocumentLinkRef {
+interface DocumentLinkRef {
   readonly relation: DocumentRelation;
 }
 

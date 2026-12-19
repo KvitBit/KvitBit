@@ -74,7 +74,7 @@ export const findReadyUpdate = (updates: OtaUpdateSource): Effect.Effect<ReadyUp
     ),
   );
 
-export class RequiredOtaUnavailable extends Schema.TaggedError<
+class RequiredOtaUnavailable extends Schema.TaggedError<
   RequiredOtaUnavailable,
   { readonly brand: unique symbol }
 >()("RequiredOtaUnavailable", {}) {}

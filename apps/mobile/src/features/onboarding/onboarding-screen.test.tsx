@@ -1,11 +1,11 @@
-import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import {
   CurrencyCode,
   WorkspaceId,
   WorkspaceSlug,
   type WorkspaceSummary,
 } from "@kvitbit/domain/contract";
-import AsyncStorage from "@react-native-async-storage/async-storage";
+import { translator } from "@kvitbit/ui-port/i18n";
 import * as Arr from "effect/Array";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -13,14 +13,15 @@ import * as Option from "effect/Option";
 import * as Str from "effect/String";
 import { act, createElement, type ReactElement } from "react";
 import { ApiProvider } from "../../runtime/api-provider-view";
-import { requestIntentReconciliationCopy } from "../../runtime/request-intent";
+import { requestIntentReconciliationKey } from "../../runtime/request-intent";
 import { SessionProvider } from "../../session/session-provider";
 import { tokenStore } from "../../session/token-store";
 import { clientRoot } from "../../testing/client-root";
 import { allText, findAll, hostTree } from "../../testing/element-tree";
-import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
+import { expoRouterStandIn, installExpoRouterStandIn } from "../../testing/expo-router-stand-in";
+import { testAsyncStorage } from "../../testing/key-value-storage-stand-in";
 import { TestProviders } from "../../testing/providers";
-import { uiShim } from "../documents/test-ui-shim";
+import { installUiShim, restoreRealUi } from "../../testing/ui-stand-in";
 import { jsonText, requestIntentSlot, sha256 } from "./onboarding.testkit";
 import { onboardingOwner, onboardingStore } from "./onboarding-persistence";
 
@@ -30,7 +31,7 @@ function renderRedirect({ href }: { readonly href: string }) {
   return createElement("div", { "data-redirect": href }, `REDIRECT:${href}`);
 }
 
-mock.module("expo-router", () => {
+installExpoRouterStandIn(() => {
   const standIn = expoRouterStandIn();
   return {
     ...standIn,
@@ -44,7 +45,6 @@ mock.module("expo-router", () => {
   };
 });
 
-const realUi = { ...(await import("../../ui")) };
 const { hrefOf } = await import("../../navigation/routes");
 const { OnboardingScreen } = await import("./onboarding-screen");
 const { default: Index } = await import("../../../app/index");
@@ -218,10 +218,10 @@ describe("OnboardingScreen", () => {
 
 describe("OnboardingScreen resume and root launcher", () => {
   beforeAll(() => {
-    mock.module("../../ui", () => uiShim);
+    installUiShim();
   });
   afterAll(() => {
-    mock.module("../../ui", () => realUi);
+    restoreRealUi();
   });
 
   test("step 1 formats ARES termination date for the active locale", async () => {
@@ -305,7 +305,39 @@ describe("OnboardingScreen resume and root launcher", () => {
       onProvision: async (req) => {
         receivedBodies.push(await req.json());
         return Response.json(
-          { id: RESUME_WS_ID, slug: RESUME_WS_SLUG, revision: 1, branding },
+          {
+            id: RESUME_WS_ID,
+            slug: RESUME_WS_SLUG,
+            name: "Acme s.r.o.",
+            closed: false,
+            revision: 1,
+            issuingEntity: {
+              name: "Acme s.r.o.",
+              ico: "12345678",
+              dic: "CZ12345678",
+              address: { street: "Main 1", city: "Prague", postalCode: "11000", country: "CZ" },
+              legalForm: null,
+              registerEntry: null,
+              email: null,
+              phone: null,
+              web: null,
+            },
+            taxRegime: "non_vat_payer",
+            taxRegimeHistory: [],
+            defaults: {
+              currency: "CZK",
+              language: "en",
+              dueDays: 14,
+              paymentMethod: "bank_transfer",
+              defaultNote: null,
+              paymentRounding: "none",
+              paymentTaxDocumentAutoSend: false,
+              preferredSeriesByKind: {},
+            },
+            reminderPolicy: { enabled: false, proformas: false, offsetsDays: [] },
+            bankAccounts: [],
+            branding,
+          },
           { status: 201 },
         );
       },
@@ -363,7 +395,7 @@ describe("OnboardingScreen resume and root launcher", () => {
     };
     const fingerprint = await sha256(jsonText(canonicalPayload));
     const slot = await requestIntentSlot([owner, "onboard/provision"]);
-    await AsyncStorage.setItem(
+    await testAsyncStorage.setItem(
       slot,
       jsonText({
         [fingerprint]: {
@@ -382,14 +414,17 @@ describe("OnboardingScreen resume and root launcher", () => {
         if (submit instanceof HTMLButtonElement) submit.click();
       });
       await waitFor(
-        () => Str.includes(requestIntentReconciliationCopy.en)(root.container().textContent ?? ""),
+        () =>
+          Str.includes(translator("en").t(requestIntentReconciliationKey))(
+            root.container().textContent ?? "",
+          ),
         "expiry reconciliation copy",
       );
 
       expect(calls).toEqual([]);
       expect(await onboardingStore.read(origin, userId)).not.toBeNull();
     } finally {
-      await AsyncStorage.removeItem(slot);
+      await testAsyncStorage.removeItem(slot);
       await onboardingStore.clear(origin, userId);
     }
   });

@@ -2,6 +2,11 @@ import type { Locale } from "@kvitbit/ui-port/i18n";
 import { type ReactNode, useMemo } from "react";
 import { EditorHandoffProvider } from "../features/shared/editor-handoff";
 import { I18nProvider } from "../i18n/i18n-provider";
+import {
+  defaultKeyValueStorage,
+  type KeyValueStorage,
+  KeyValueStorageContext,
+} from "../platform/key-value-storage";
 import { makeAuthFetch } from "../session/auth-http";
 import { type Session, SessionContext } from "../session/session-context";
 import { useSession } from "../session/session-provider";
@@ -65,14 +70,17 @@ export function TestProviders(props: {
   readonly children: ReactNode;
   readonly locale?: Locale;
   readonly overlay?: Overlay;
+  readonly storage?: KeyValueStorage;
 }) {
   return (
-    <I18nProvider initialLocale={props.locale ?? "en"}>
-      <ThemeProvider>
-        <OverlayContextProvider value={props.overlay ?? recordedOverlay()}>
-          <EditorHandoffProvider>{props.children}</EditorHandoffProvider>
-        </OverlayContextProvider>
-      </ThemeProvider>
-    </I18nProvider>
+    <KeyValueStorageContext.Provider value={props.storage ?? defaultKeyValueStorage}>
+      <I18nProvider initialLocale={props.locale ?? "en"}>
+        <ThemeProvider>
+          <OverlayContextProvider value={props.overlay ?? recordedOverlay()}>
+            <EditorHandoffProvider>{props.children}</EditorHandoffProvider>
+          </OverlayContextProvider>
+        </ThemeProvider>
+      </I18nProvider>
+    </KeyValueStorageContext.Provider>
   );
 }

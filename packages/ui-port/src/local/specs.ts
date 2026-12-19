@@ -92,7 +92,7 @@ export type RecordRef<Id extends string> = Id | { readonly pendingIntentId: stri
  * - `"stale"`: standard `If-Match` revisioned write (412 → `Stale` until user retry/discard)
  * - `"idempotent"`: creates (`Idempotency-Key` + client-minted UUIDv7) or revisionless idempotent writes
  */
-export type ConflictStrategy = "review" | "stale" | "idempotent";
+type ConflictStrategy = "review" | "stale" | "idempotent";
 
 export interface Spec<Input, Payload extends Schema.Top, Value extends Schema.Top> {
   readonly payload: Payload;
@@ -125,6 +125,11 @@ interface SpecDefinition {
   readonly expectedRevision: (input: never) => number | null;
   readonly requestKey: (input: never) => string | null;
 }
+
+const targetOf = (ref: RecordRef<string>): TargetRef =>
+  Predicate.isString(ref)
+    ? { _tag: "Server", id: ref }
+    : { _tag: "Pending", intentId: ref.pendingIntentId };
 
 /** `document:<id>`, `contact:<id>`, `workspace`, `account` (ADR-0014 "Ordering"). */
 export const aggregateKey = {
@@ -574,13 +579,3 @@ type Specs = typeof INTENT_SPECS;
 export type WriteInput<K extends IntentKind> = Parameters<Specs[K]["payloadOf"]>[0];
 /** The confirmed server value of one queueable write. */
 export type WriteValue<K extends IntentKind> = Specs[K]["value"]["Type"];
-/** `{ kind, ...input }`, the argument of `LocalStore.write`. */
-export type WriteRequest<K extends IntentKind = IntentKind> = K extends IntentKind
-  ? { readonly kind: K } & WriteInput<K>
-  : never;
-
-function targetOf(ref: RecordRef<string>): TargetRef {
-  return Predicate.isString(ref)
-    ? { _tag: "Server", id: ref }
-    : { _tag: "Pending", intentId: ref.pendingIntentId };
-}

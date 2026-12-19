@@ -196,12 +196,6 @@ const noopBankMovementPayments = BankMovementPayments.of({
   onPaymentRemoved: Effect.fn("BankMovementPayments.onPaymentRemoved")(() => Effect.void),
 });
 
-/** No-op `BankMovementPayments` for Payments module tests that do not wire `BankMovements`. */
-export const BankMovementPaymentsNoop: Layer.Layer<BankMovementPayments> = Layer.succeed(
-  BankMovementPayments,
-  noopBankMovementPayments,
-);
-
 export const PaymentFakesLive: Layer.Layer<
   ExpensePayables | PaymentSettings | DocumentSender | PaymentFixtures | BankMovementPayments,
   never,

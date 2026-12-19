@@ -5,20 +5,42 @@ import type * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type { Caller } from "../caller";
 import type { Conflict, CoreError, Forbidden, Invalid, NotFound, Unavailable } from "../errors";
-import type { DocumentId, ExpenseId, PaymentId } from "../ids";
-import { ShareViewId } from "../ids";
+import { BankMovementId, DocumentId, ExpenseId, PaymentId, ShareViewId } from "../ids";
 import type { RequestOptions } from "../ports";
 import type { FileDownload } from "../shared";
 import { StatutoryNote, VatBreakdown } from "../shared";
-import type { IsoDate, Page, PageRequest, PaymentMethod } from "../vocabulary";
-import { DocumentKind, DocumentSettlement, DocumentStatus, Locale, Money } from "../vocabulary";
+import type { Page, PageRequest } from "../vocabulary";
+import {
+  DocumentKind,
+  DocumentSettlement,
+  DocumentStatus,
+  IsoDate,
+  Locale,
+  Money,
+  PaymentMethod,
+} from "../vocabulary";
 import { ContactSnapshot, DocumentView, IssuerSnapshot, LineView } from "./documents";
 import { WorkspaceBranding } from "./workspaces";
 
-export const PaymentView = Schema.Unknown.pipe(Schema.brand("PaymentView"));
-export type PaymentView = typeof PaymentView.Type;
+export const PaymentTarget = Schema.Union([
+  Schema.Struct({ document: DocumentId }),
+  Schema.Struct({ expense: ExpenseId }),
+]);
+export type PaymentTarget = typeof PaymentTarget.Type;
 
-export type PaymentTarget = { readonly document: DocumentId } | { readonly expense: ExpenseId };
+export const PaymentView = Schema.Struct({
+  id: PaymentId,
+  revision: Schema.Finite,
+  target: PaymentTarget,
+  amount: Money,
+  paidOn: IsoDate,
+  method: PaymentMethod,
+  note: Schema.NullOr(Schema.String),
+  taxDocument: Schema.NullOr(DocumentId),
+  bankMovementId: Schema.NullOr(BankMovementId),
+  createdAt: Schema.String,
+});
+export type PaymentView = typeof PaymentView.Type;
 
 export interface RecordPaymentInput {
   readonly target: PaymentTarget;

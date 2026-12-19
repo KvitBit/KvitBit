@@ -1,7 +1,14 @@
 import { expect, test } from "bun:test";
-import type { Intent, LocalStoreService } from "@kvitbit/ui-port/local";
+import type {
+  Intent,
+  IntentKind,
+  LocalStoreService,
+  WriteInput,
+  WriteValue,
+  Written,
+} from "@kvitbit/ui-port/local";
+import { KIND_OPS, type KindOps } from "@kvitbit/ui-port/testing";
 import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import type { PageCommand } from "../../src/app/commands";
 import * as Expenses from "../../src/page/records/expenses";
@@ -16,32 +23,42 @@ const run = <M>(command: PageCommand<M> | undefined, store: Partial<LocalStoreSe
   if (command?._tag !== "Effect") throw new Error("Expected a write command");
   return Effect.runPromise(command.effect.pipe(Effect.provide(testRunApi({ store }))));
 };
+type Ops<K extends IntentKind> = KindOps<WriteInput<K>, WriteValue<K>>;
+
 const offline = () => {
   const rows: Intent[] = [];
   const inputs: unknown[] = [];
+  const write = <K extends IntentKind>(
+    kind: K,
+    input: WriteInput<K>,
+  ): Effect.Effect<Written<K>> => {
+    inputs.push({ kind, ...input });
+    const ops: Ops<K> = KIND_OPS[kind];
+    return ops.encode(input).pipe(
+      Effect.orDie,
+      Effect.map((payload) => {
+        const row: Intent = {
+          id: `intent-${rows.length}`,
+          kind,
+          scope,
+          aggregate: "pending:intent-0",
+          target: rows.length === 0 ? null : { _tag: "Pending", intentId: "intent-0" },
+          requestKey: "key",
+          expectedRevision: null,
+          payload,
+          attempts: 0,
+          firstSentAt: null,
+          createdAt: 0,
+          seq: rows.length,
+          state: { _tag: "Queued" },
+        };
+        rows.push(row);
+        return { _tag: "Queued", intent: row };
+      }),
+    );
+  };
   const store: Partial<LocalStoreService> = {
-    write: (kind, input) => {
-      inputs.push({ kind, ...input });
-      if (!("payload" in input) || !Schema.is(Schema.Json)(input.payload))
-        throw new Error("Missing JSON payload");
-      const row: Intent = {
-        id: `intent-${rows.length}`,
-        kind,
-        scope,
-        aggregate: "pending:intent-0",
-        target: rows.length === 0 ? null : { _tag: "Pending", intentId: "intent-0" },
-        requestKey: "key",
-        expectedRevision: null,
-        payload: input.payload,
-        attempts: 0,
-        firstSentAt: null,
-        createdAt: 0,
-        seq: rows.length,
-        state: { _tag: "Queued" },
-      };
-      rows.push(row);
-      return Effect.succeed({ _tag: "Queued", intent: row });
-    },
+    write,
     outbox: (requested) =>
       Effect.succeed(
         requested._tag === "Workspace" && requested.workspaceId === workspaceId ? rows : [],

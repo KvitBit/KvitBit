@@ -15,7 +15,7 @@ import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 
-export class NoFixingOnOrBefore extends Schema.TaggedError<
+class NoFixingOnOrBefore extends Schema.TaggedError<
   NoFixingOnOrBefore,
   { readonly brand: unique symbol }
 >()("NoFixingOnOrBefore", { message: Schema.String }) {}

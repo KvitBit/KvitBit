@@ -1,6 +1,4 @@
 import {
-  BankAccountId,
-  type BankAccountView,
   CurrencyCode,
   Locale,
   PaymentMethod,
@@ -9,15 +7,17 @@ import {
   type WorkspaceSlug,
   type WorkspaceView,
 } from "@kvitbit/domain/contract";
-import { pragueDate } from "@kvitbit/domain/engines";
 import { SettingsSection } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
-import * as DateTime from "effect/DateTime";
 import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
+import { type BankAccountData, parseBankAccountView } from "../shared/bank-account-codecs";
+import { pragueTodayIsoDate as todayIsoDate } from "../shared/dates";
+
+export { type BankAccountData, parseBankAccountView, todayIsoDate };
 
 interface AddressData {
   readonly street: string;
@@ -62,16 +62,6 @@ interface ReminderPolicyData {
   readonly offsetsDays: ReadonlyArray<number>;
 }
 
-export interface BankAccountData {
-  readonly id: BankAccountId;
-  readonly name: string | null;
-  readonly iban: string;
-  readonly bic: string | null;
-  readonly currency: CurrencyCode;
-  readonly isDefault: boolean;
-  readonly revision: number;
-}
-
 export interface ParsedWorkspace {
   readonly slug: WorkspaceSlug;
   readonly name: string;
@@ -106,7 +96,6 @@ const locale = Schema.decodeUnknownOption(Locale);
 const rounding = Schema.decodeUnknownOption(Schema.Literals(["none", "whole_unit"]));
 const currency = Schema.decodeUnknownOption(CurrencyCode);
 const czk = CurrencyCode.make("CZK");
-const bankAccountId = Schema.decodeUnknownResult(BankAccountId);
 const isPositive = Schema.is(Schema.Finite.check(Schema.isGreaterThan(0)));
 
 /** Safely extracts the concrete core fields from an open `WorkspaceView`. */
@@ -175,24 +164,6 @@ export const parseWorkspaceView = (raw: WorkspaceView): ParsedWorkspace => {
   };
 };
 
-/** Safely extracts the concrete fields from an opaque `BankAccountView`. */
-export const parseBankAccountView = (raw: BankAccountView) => {
-  const r = toRecord(raw);
-  return bankAccountId(r["id"]).pipe(
-    Result.map(
-      (id): BankAccountData => ({
-        id,
-        name: optText(r["name"]),
-        iban: Option.getOrElse(text(r["iban"]), () => ""),
-        bic: optText(r["bic"]),
-        currency: Option.getOrElse(currency(r["currency"]), () => czk),
-        isDefault: Option.getOrElse(boolean(r["isDefault"]), () => false),
-        revision: Option.getOrElse(integer(r["revision"]), () => 1),
-      }),
-    ),
-  );
-};
-
 const UPPERCASE_INITIAL = /[A-Z]/;
 const toKebab = (value: string): string =>
   Arr.join(
@@ -214,7 +185,3 @@ export const parseSettingsSection = (segment: string | undefined): SettingsSecti
 
 export const sectionTitleKey = (section: SettingsSection): `settings.nav.${SettingsSection}` =>
   `settings.nav.${section}`;
-
-/** Today's calendar date in Europe/Prague (`YYYY-MM-DD`). */
-export const todayIsoDate = (now: Date = DateTime.toDateUtc(DateTime.nowUnsafe())): string =>
-  pragueDate(now.getTime());

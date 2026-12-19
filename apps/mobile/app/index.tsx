@@ -5,7 +5,7 @@ import * as Effect from "effect/Effect";
 import { Redirect } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
 import { onboardingStore } from "../src/features/onboarding/onboarding-persistence";
-import { forkFeatureEffect } from "../src/features/ui-effect";
+import { forkFeatureEffect } from "../src/features/shared/ui-effect";
 import { hrefOf } from "../src/navigation/routes";
 import { useViewerPreferences } from "../src/preferences/viewer-preferences-context";
 import { useRemote } from "../src/runtime/api-runtime";

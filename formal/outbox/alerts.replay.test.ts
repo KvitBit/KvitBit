@@ -21,18 +21,18 @@ import * as Exit from "effect/Exit";
 import * as Order from "effect/Order";
 import * as Ref from "effect/Ref";
 import * as TestClock from "effect/testing/TestClock";
-import {
-  Alerts,
-  StartedAlertJobs,
-  StartedNotificationTimers,
-} from "../../packages/core/src/modules/notifications";
+import { Alerts } from "../../packages/core/src/modules/notifications";
 import { PushDevicesRepo } from "../../packages/core/src/modules/notifications/devices-repo";
 import { NotificationsRepo } from "../../packages/core/src/modules/notifications/repo";
 import { NotificationSettingsRepo } from "../../packages/core/src/modules/notifications/settings-repo";
 import * as steps from "../../packages/core/src/modules/notifications/steps";
 import { UserDirectoryFake } from "../../packages/core/src/modules/workspaces/ports";
 import { CoreStore } from "../../packages/core/src/store/CoreStore";
-import { CaptureEmailSender } from "../../packages/core/src/testing/ports";
+import {
+  CaptureEmailSender,
+  StartedAlertJobs,
+  StartedNotificationTimers,
+} from "../../packages/core/src/testing/index";
 import {
   CapturePush,
   type PushServices,

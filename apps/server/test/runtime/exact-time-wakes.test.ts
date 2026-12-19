@@ -5,13 +5,13 @@
  */
 import { expect, test } from "bun:test";
 import {
-  AddressBookHealthRepo,
   AddressBooks,
-  AddressBooksModule,
+  AddressBooksRepo,
   Alerts,
   CoreStore,
   Inbox,
   NotificationsRepo,
+  RemoteUnavailable,
 } from "@kvitbit/core";
 import { AddressBookProbe, alertSteps } from "@kvitbit/core/runtime";
 import { CaptureEmailSender, StartedAlertJobs } from "@kvitbit/core/testing";
@@ -29,14 +29,13 @@ import {
   AddressBookProbeWorkflow,
   addressBookProbeLayer,
   DigestWakeWorkflow,
-  DisabledPushPortsForTests,
-  DisabledWebhookPortsForTests,
   digestWakeLayer,
   NotificationReleaseWorkflow,
   notificationReleaseLayer,
 } from "../../src/runtime/workflows";
 import { AddressBookProbeJobsLive, NotificationTimersLive } from "../../src/wiring/workflows";
 import { SqlTestCore } from "../persistence/conformance/sqlCore";
+import { DisabledPushPortsForTests, DisabledWebhookPortsForTests } from "./disabledPorts";
 
 const alice = {
   userId: UserId.make("01950000-0000-7000-8000-000000000001"),
@@ -129,10 +128,10 @@ const createWorkspace = Effect.flatMap(Workspaces, (w) =>
   w.create(Caller.account({ ...alice, channel: "web", locale: "cs" }), { name: "Wakes" }),
 );
 
-const outage = AddressBooksModule.RemoteUnavailable.make({ reason: "server", detail: "503" });
+const outage = RemoteUnavailable.make({ reason: "server", detail: "503" });
 
 const healthOf = (workspaceId: WorkspaceId, bookId: string) =>
-  Effect.flatMap(AddressBookHealthRepo, (repo) => repo.get(workspaceId, bookId));
+  Effect.flatMap(AddressBooksRepo, (repo) => repo.get(workspaceId, bookId));
 
 test("a probe wake fires at nextProbeAt; after an edit resets the attempt, a new outage gets its own wake", async () => {
   const result = await run(

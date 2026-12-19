@@ -9,12 +9,11 @@ import { type I18n, useI18n } from "../../i18n/i18n-provider";
 import { useApi } from "../../runtime/api-runtime";
 import { Banner, Button, Text, useOverlay } from "../../ui";
 import { KeyboardScrollContext } from "../../ui/keyboard";
-import { forkFeatureEffect } from "../ui-effect";
-
 import { type Choices, candidate, type Fields, type useEditReview } from "./edit-model";
 import { DiscardReminder } from "./edit-reminders";
 import { useEditorHandoff } from "./editor-handoff-context";
 import { TargetsContext } from "./review-targets";
+import { forkFeatureEffect } from "./ui-effect";
 
 interface Props {
   readonly conflict: ReturnType<typeof useEditReview>;
@@ -80,7 +79,7 @@ type ReviewProps = Props & { readonly review: EditReview };
 function ReviewForm(props: ReviewProps) {
   const { review, edits, preview } = props;
   const i18n = useI18n();
-  const { local, t } = i18n;
+  const { t } = i18n;
   const [choices, setChoices] = useState<Choices>({});
   const [later, setLater] = useState<boolean>(false);
   const { anchors, focusGroup } = useGroupFocus(review);
@@ -114,18 +113,7 @@ function ReviewForm(props: ReviewProps) {
         busy={busy}
         onPress={save}
       />
-      <Button
-        kind="text"
-        label={local({
-          cs: "Zkontrolovat později",
-          en: "Review later",
-          pl: "Sprawdź później",
-          sk: "Skontrolovať neskôr",
-          uk: "Переглянути пізніше",
-          vi: "Xem lại sau",
-        })}
-        onPress={() => setLater(true)}
-      />
+      <Button kind="text" label={t("mobile.shared.reviewLater")} onPress={() => setLater(true)} />
     </View>
   );
 }
@@ -229,34 +217,13 @@ function GroupDetails({
   readonly setChoices: import("react").Dispatch<import("react").SetStateAction<Choices>>;
 }) {
   const i18n = useI18n();
-  const { local } = i18n;
+  const { t } = i18n;
   const labels = {
-    mine: local({ cs: "Vaše", en: "Yours", pl: "Twoje", sk: "Vaše", uk: "Ваше", vi: "Của bạn" }),
-    latest: local({
-      cs: "Aktuální",
-      en: "Latest",
-      pl: "Najnowsze",
-      sk: "Aktuálne",
-      uk: "Останнє",
-      vi: "Mới nhất",
-    }),
-    manual: local({
-      cs: "Použít úpravy ve formuláři",
-      en: "Use form edits",
-      pl: "Użyj zmian z formularza",
-      sk: "Použiť úpravy vo formulári",
-      uk: "Застосувати зміни з форми",
-      vi: "Dùng chỉnh sửa trong biểu mẫu",
-    }),
+    mine: t("mobile.shared.yours"),
+    latest: t("mobile.shared.latest"),
+    manual: t("mobile.shared.useFormEdits"),
   };
-  const original = local({
-    cs: "Původní",
-    en: "Original",
-    pl: "Pierwotne",
-    sk: "Pôvodné",
-    uk: "Початкове",
-    vi: "Ban đầu",
-  });
+  const original = t("mobile.shared.original");
   return (
     <View
       className="gap-2"

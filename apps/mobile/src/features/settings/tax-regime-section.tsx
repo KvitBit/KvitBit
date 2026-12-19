@@ -1,4 +1,9 @@
-import { IssuingEntityPatch, type TaxRegime, type WorkspaceView } from "@kvitbit/domain/contract";
+import {
+  IsoDate,
+  IssuingEntityPatch,
+  type TaxRegime,
+  type WorkspaceView,
+} from "@kvitbit/domain/contract";
 import { ifMatchHeaders, inWorkspace, type Remote, type UiError } from "@kvitbit/ui-port/api";
 import { formatDate, parseIsoDate } from "@kvitbit/ui-port/format";
 import type { LocalStoreService } from "@kvitbit/ui-port/local";
@@ -100,7 +105,7 @@ function TaxRegimeHistory({
   taxRegime,
   taxRegimeHistory,
 }: Pick<ParsedWorkspace, "taxRegime" | "taxRegimeHistory">) {
-  const { t, local, locale } = useI18n();
+  const { t, locale } = useI18n();
   return (
     <>
       <Card>
@@ -114,16 +119,7 @@ function TaxRegimeHistory({
         </Text>
       </Card>
 
-      <Section
-        title={local({
-          cs: "Historie daňového režimu",
-          en: "Regime history",
-          pl: "Historia statusu VAT",
-          sk: "História daňového režimu",
-          uk: "Історія податкового режиму",
-          vi: "Lịch sử chế độ thuế",
-        })}
-      >
+      <Section title={t("mobile.settings.regimeHistory")}>
         <Card density="list">
           {taxRegimeHistory.length === 0 ? (
             <ListRow
@@ -144,17 +140,7 @@ function TaxRegimeHistory({
                   subtitle={`${t("settings.taxRegime.effectiveFrom")}: ${formattedEffectiveFrom}`}
                   badge={
                     idx === taxRegimeHistory.length - 1 ? (
-                      <Badge
-                        label={local({
-                          cs: "Aktuální",
-                          en: "Current",
-                          pl: "Aktualny",
-                          sk: "Aktuálny",
-                          uk: "Поточний",
-                          vi: "Hiện tại",
-                        })}
-                        tone="success"
-                      />
+                      <Badge label={t("mobile.settings.current")} tone="success" />
                     ) : undefined
                   }
                 />
@@ -246,7 +232,7 @@ function useTaxRegimeSettings() {
         const publishError = whileCurrent(isCurrent)(setErrorState);
         publishError(noFormError);
         const payload = IssuingEntityPatch.make({
-          taxRegime: { regime, effectiveFrom },
+          taxRegime: { regime, effectiveFrom: IsoDate.make(effectiveFrom) },
         });
         const result = yield* Effect.promise(() =>
           api.run((client) =>

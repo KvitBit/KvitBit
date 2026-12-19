@@ -2,6 +2,8 @@ import type { Role, UserId } from "@kvitbit/domain/contract";
 import { roleCan } from "@kvitbit/ui-port/view-models";
 import * as Fn from "effect/Function";
 
+export { canManageInvitations } from "@kvitbit/ui-port/view-models";
+
 export type InvitationRole = Exclude<Role, "owner">;
 
 /**
@@ -21,11 +23,6 @@ export const canManageApiKeys: {
   (closed: boolean): (role: Role) => boolean;
   (role: Role, closed: boolean): boolean;
 } = Fn.dual(2, (role: Role, closed: boolean): boolean => !closed && roleCan(role, "apiKey.manage"));
-
-export const canManageInvitations: {
-  (closed: boolean): (role: Role) => boolean;
-  (role: Role, closed: boolean): boolean;
-} = Fn.dual(2, (role: Role, closed: boolean): boolean => !closed && roleCan(role, "member.invite"));
 
 /** Owner can invite admin/member/accountant; admin can invite member/accountant only. */
 export const invitableRolesFor = (role: Role): ReadonlyArray<InvitationRole> =>

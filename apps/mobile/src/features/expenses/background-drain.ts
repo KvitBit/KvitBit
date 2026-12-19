@@ -9,7 +9,7 @@ import { fromMobilePromise } from "../../runtime/request-intent";
 import { type AuthFetch, makeAuthFetch } from "../../session/auth-http";
 import { readSessionUser } from "../../session/session-user";
 import { tokenStore } from "../../session/token-store";
-import { runFeatureEffect } from "../ui-effect";
+import { runFeatureEffect } from "../shared/ui-effect";
 import { type CaptureAccess, type CaptureNetwork, mayCapture } from "./capture-queue";
 import { captureQueue } from "./capture-queue-instance";
 import { decodeExpenseDetail } from "./model";

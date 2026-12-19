@@ -1,9 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import {
-  makeResendEmailSender,
-  RESEND_PROVIDER,
-  resendIdempotencyKey,
-} from "@kvitbit/adapters/email";
+import { makeResendEmailSender, RESEND_PROVIDER } from "@kvitbit/adapters/email";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -14,6 +10,7 @@ import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
+import { resendIdempotencyKey } from "../../src/email/resend";
 import { failureTags, message } from "./fixtures";
 
 interface Seen {

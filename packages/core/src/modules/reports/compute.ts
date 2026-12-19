@@ -257,7 +257,7 @@ export const expenseVat: {
 } = Fn.dual(2, expenseVatImpl);
 
 /** What the Expense costs the Workspace in CZK: gross, plus self-assessed VAT owed, minus deductible input VAT. */
-export const expenseCostCzk: {
+const expenseCostCzk: {
   (regime: TaxRegime): (e: ReportExpense) => BigDecimal.BigDecimal;
   (e: ReportExpense, regime: TaxRegime): BigDecimal.BigDecimal;
 } = Fn.dual(2, (e: ReportExpense, regime: TaxRegime): BigDecimal.BigDecimal => {
@@ -272,7 +272,7 @@ export const expenseCostCzk: {
 // Ordering helpers ----------------------------------------------------------------------------
 
 /** Code-unit order (locale independent, so output is byte-identical everywhere). */
-export const compareStrings: {
+const compareStrings: {
   (b: string): (a: string) => number;
   (a: string, b: string): number;
 } = Fn.dual(2, (a: string, b: string): number => {
@@ -280,7 +280,7 @@ export const compareStrings: {
   return a > b ? 1 : 0;
 });
 
-export const monthOf = (date: IsoDate): string => EffectString.slice(0, 7)(date);
+const monthOf = (date: IsoDate): string => EffectString.slice(0, 7)(date);
 
 /** Months counted from year 0: `year * 12 + month - 1`. */
 const monthIndex = (date: IsoDate | string): number =>
@@ -376,7 +376,7 @@ const totalsOf = (rows: ReadonlyArray<AmountRow>) => ({
  * Notes correcting them. Proformas, Payment Tax Documents and Credit Notes correcting those are
  * advances, never revenue (flow 9.2).
  */
-export const isRevenueDocument = (d: ReportDocument): boolean =>
+const isRevenueDocument = (d: ReportDocument): boolean =>
   d.status === "issued" &&
   (d.kind === "invoice" || (d.kind === "credit_note" && d.correctsKind === "invoice"));
 
@@ -579,7 +579,7 @@ export const profit: {
 
 // Cashflow ------------------------------------------------------------------------------------
 
-export const cashflowPoints: {
+const cashflowPoints: {
   (
     months: ReadonlyArray<string>,
   ): (payments: ReadonlyArray<ReportPayment>) => ReadonlyArray<CashflowPoint>;
@@ -640,16 +640,10 @@ export const cashflow: {
 
 // Receivables aging ---------------------------------------------------------------------------
 
-export const AGING_BUCKETS: ReadonlyArray<AgingBucket> = [
-  "not_due",
-  "1_30",
-  "31_60",
-  "61_90",
-  "over_90",
-];
+const AGING_BUCKETS: ReadonlyArray<AgingBucket> = ["not_due", "1_30", "31_60", "61_90", "over_90"];
 
 /** Flow 9.5: not due, 1 to 30, 31 to 60, 61 to 90, over 90 days past due. */
-export const agingBucket = (daysOverdue: number): AgingBucket => {
+const agingBucket = (daysOverdue: number): AgingBucket => {
   if (daysOverdue <= 0) return "not_due";
   if (daysOverdue <= 30) return "1_30";
   if (daysOverdue <= 60) return "31_60";

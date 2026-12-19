@@ -22,6 +22,7 @@ import { type Dispatch, type SetStateAction, useEffect, useMemo, useRef, useStat
 import { Linking, Pressable, View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
+import { copyText } from "../../platform/clipboard";
 import {
   type ApiRunner,
   editorWrite,
@@ -45,9 +46,9 @@ import {
   TextField,
   useOverlay,
 } from "../../ui";
-import { copyText } from "../documents/clipboard";
 import { AutosaveStatus } from "../shared/autosave-status";
 import { InfoHint } from "../shared/info-hint";
+import { forkFeatureEffect } from "../shared/ui-effect";
 import {
   type AutosaveAdapterResult,
   autosaveOutcomeFromError,
@@ -55,7 +56,6 @@ import {
   type WriteAdapter,
   whileCurrent,
 } from "../shared/use-autosave";
-import { forkFeatureEffect } from "../ui-effect";
 import {
   areAllowedSendersValid,
   type BankMailFeedDirtyFields,

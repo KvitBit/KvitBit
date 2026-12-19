@@ -13,7 +13,7 @@ export type RequestScope =
   | { readonly workspaceId?: undefined; readonly userId: string };
 
 /** A completed request: what a replay with the same key compares against and returns. */
-export interface RequestLogEntry {
+interface RequestLogEntry {
   readonly requestKey: string;
   /** Operation name, e.g. `Documents.issue`. */
   readonly method: string;
@@ -22,15 +22,6 @@ export interface RequestLogEntry {
   /** ISO 8601 instant of the claim. */
   readonly createdAt: string;
 }
-
-/**
- * `Claimed`: this transaction owns the key until it ends and must `completeRequest` before
- * committing. `Existing`: an earlier, unexpired call completed it; compare its method and
- * payload hash and replay its result instead of doing the work.
- */
-export type ClaimOutcome =
-  | { readonly _tag: "Claimed" }
-  | { readonly _tag: "Existing"; readonly entry: RequestLogEntry };
 
 export interface ClaimOptions {
   /** ISO 8601 instant of this call; rows claimed `ttlHours` before it count as expired. */
@@ -206,7 +197,6 @@ export const completeRequest = Effect.fn("Sql.completeRequest")(function* (
     );
   }
 });
-
 /**
  * The completed entry for a key, if any, without locking or claiming it. When `options` is given,
  * entries older than `ttlHours` (default 24) count as expired and return `None`.

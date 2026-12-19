@@ -81,9 +81,10 @@ test("the legacy tool names, schemas, and annotations match the published contra
     annotations,
   }));
   const encode = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
-  // Includes ADR-0016 notification tools, ADR-0015 record_expense fields, ValueChange|RedactedChange (WS-04A),
-  // SystemJob.AddressBookHealth (ADR-0017), WS-04B1 expanded schemas, WS-06B server filters, and WS-07A create IDs.
+  // Closed domain schemas + ADR-0016 notification tools + ADR-0015 record_expense fields +
+  // ValueChange|RedactedChange (WS-04A), SystemJob.AddressBookHealth (ADR-0017), WS-04B1 expanded schemas,
+  // WS-06B server filters, and WS-07A create IDs.
   expect(CryptoHasher.hash("sha256", Effect.runSync(encode(snapshot)), "hex")).toBe(
-    "ca866c8efaa2cd6be4912889ba3944e89220a09c62c9a313a701bd0e10eb9c8a",
+    "ff700342a601132f6ea22bb555f72bb4fe66c188d6be29e88976b567f9cb5645",
   );
 });

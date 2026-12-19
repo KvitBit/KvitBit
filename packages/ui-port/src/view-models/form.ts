@@ -25,7 +25,7 @@ import * as SchemaTransformation from "effect/SchemaTransformation";
 import type * as StandardSchema from "effect/StandardSchema";
 import * as Str from "effect/String";
 
-import type { AnyIssueCode } from "../i18n";
+import type { AnyIssueCode } from "../i18n/issues";
 
 const DECIMAL_TEXT = /^-?\d+(?:[.,]\d+)?$/;
 const DECIMAL_SEPARATOR = /[.,]/;
@@ -101,7 +101,7 @@ export interface FormSpec<Draft, Input, Ctx extends FormContext = FormContext> {
  * `withIssueCode(code)` on Schema filters/annotations so codes are carried explicitly instead
  * of inferred from error text.
  */
-export const issueCodeAnnotation: unique symbol = Symbol.for("@kvitbit/ui-port/issueCode");
+const issueCodeAnnotation: unique symbol = Symbol.for("@kvitbit/ui-port/issueCode");
 
 /** Builds Schema annotations carrying a typed issue code for `Schema.annotate` / `Schema.makeFilter`. */
 export const withIssueCode = <Code extends AnyIssueCode>(

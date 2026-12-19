@@ -45,8 +45,7 @@ import {
 export const SESSION_COOKIE = "__Secure-kvitbit.session_token";
 
 /** How the credential was presented and what it is bound to. Built only by apps/server. */
-export const SessionTransport = Schema.Literals(["cookie", "bearer"]);
-export type SessionTransport = typeof SessionTransport.Type;
+const SessionTransport = Schema.Literals(["cookie", "bearer"]);
 
 export const PrincipalCredential = Schema.Union([
   Schema.TaggedStruct("Session", {

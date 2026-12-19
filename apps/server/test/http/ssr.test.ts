@@ -90,7 +90,7 @@ const makeSampleSharedDoc = () =>
       email: "billing@acme.test",
       phone: null,
       web: null,
-      regime: "non_vat",
+      regime: "non_vat_payer",
       bankAccount: null,
     },
     branding: {

@@ -34,6 +34,10 @@ import type {
   CompanyRegistry,
   EmailSender,
   ExchangeRates,
+  PushSender,
+  PushTokenCipher,
+  WebhookSecretCipher,
+  WebhookSender,
 } from "@kvitbit/domain/ports";
 import * as Layer from "effect/Layer";
 import {
@@ -82,6 +86,13 @@ import {
   type NotificationSettingsRepo,
   type NotificationsRepo,
   type NotificationTimers,
+  PersonalWebhooksLive,
+  type PersonalWebhooksRepo,
+  PushDevicesLive,
+  type PushDevicesRepo,
+  type WebhookSecretGenerator,
+  WebhooksLive,
+  type WebhooksRepo,
   WorkspaceAlertPreferencesLive,
 } from "../modules/notifications";
 import { NumberingSeriesLive, type NumberingSeriesRepo } from "../modules/numbering";
@@ -127,13 +138,8 @@ import { BankAccountReferencesLive } from "./bankAccounts";
 import {
   ContactSeriesLookupLive,
   DeliveryStatusLookupLive,
-  DocumentContactsLive,
-  DocumentIssuersLive,
-  DocumentPriceListLive,
   ExpenseSuppliersLive,
-  PaymentExpensePayablesLive,
   PaymentSettingsLive,
-  WorkspaceSeriesLive,
 } from "./bindings";
 import { DocumentActivityLive } from "./documentActivity";
 import { ReportsSourceLive } from "./reportsSource";
@@ -158,6 +164,9 @@ export type CoreRepos =
   | FxFixingCache
   | NotificationsRepo
   | NotificationSettingsRepo
+  | PushDevicesRepo
+  | WebhooksRepo
+  | PersonalWebhooksRepo
   | BankMovementsRepo
   | CredentialsRepo;
 
@@ -167,6 +176,11 @@ export type CoreExternalPorts =
   | ExchangeRates
   | EmailSender
   | BlobStorage
+  | PushSender
+  | PushTokenCipher
+  | WebhookSender
+  | WebhookSecretCipher
+  | WebhookSecretGenerator
   | UserDirectory
   | InvitationTokens
   | InvitationDelivery
@@ -196,6 +210,9 @@ const repoSeams = Layer.mergeAll(
   AlertsLive,
   InboxLive,
   WorkspaceAlertPreferencesLive,
+  PushDevicesLive,
+  WebhooksLive,
+  PersonalWebhooksLive,
   DocumentActivityLive,
   BankAccountReferencesLive,
   BankMovementPaymentsLive,
@@ -221,10 +238,6 @@ const readSeams = Layer.mergeAll(
 
 const identity = Layer.mergeAll(
   ReportsSourceLive,
-  WorkspaceSeriesLive,
-  DocumentPriceListLive,
-  DocumentContactsLive,
-  PaymentExpensePayablesLive,
   ContactsLive,
   PriceListLive,
   SyncLive,
@@ -242,9 +255,7 @@ const workspaces = Layer.mergeAll(
   ExpenseSuppliersLive,
 ).pipe(Layer.provideMerge(WorkspaceSnapshotsLive));
 
-const documentSeams = Layer.mergeAll(DocumentSenderLive, DocumentPaymentsLive).pipe(
-  Layer.provideMerge(DocumentIssuersLive),
-);
+const documentSeams = Layer.mergeAll(DocumentSenderLive, DocumentPaymentsLive);
 
 const documents = Layer.mergeAll(DocumentsLive, ExpensesLive);
 

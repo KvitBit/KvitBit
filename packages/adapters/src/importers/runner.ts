@@ -4,10 +4,10 @@
 
 import type { DocumentView, HistoricalDocumentInput, MemberCaller } from "@kvitbit/domain/contract";
 import {
-  ContactId,
+  type ContactId,
   Contacts,
   Documents,
-  ExpenseId,
+  type ExpenseId,
   Expenses,
   Payments,
   RequestKey,
@@ -15,7 +15,6 @@ import {
 import * as EffectArray from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
 import type {
   ImportBundle,
   ImportExecutionResult,
@@ -46,7 +45,7 @@ const findExistingContactByIco = Effect.fn("findExistingContactByIco")(function*
   if (found === null) {
     return null;
   }
-  return yield* Schema.decodeUnknownEffect(ContactId)(found["id"]);
+  return found.id;
 });
 
 /** Computes a dry-run preview (including IČO duplicate matches) without writing any records. */
@@ -123,7 +122,7 @@ const importContact = Effect.fn("importContact")(function* (
     },
     { requestKey: makeRequestKey(bundle, "contact", contact.externalId) },
   );
-  return yield* Schema.decodeUnknownEffect(ContactId)(saved["id"]);
+  return saved.id;
 });
 
 const recordDocumentPayments = Effect.fn("recordDocumentPayments")(function* (
@@ -240,7 +239,10 @@ const importExpense = Effect.fn("importExpense")(function* (
   const expenses = yield* Expenses;
   const contactId =
     exp.supplierExternalId !== undefined ? contactIdMap.get(exp.supplierExternalId) : undefined;
-  const resolveSupplier = () => {
+  const resolveSupplier = ():
+    | { readonly contact: ContactId }
+    | { readonly manual: NonNullable<ImportedExpense["supplierManual"]> }
+    | undefined => {
     if (contactId !== undefined) return { contact: contactId };
     if (exp.supplierManual !== undefined) return { manual: exp.supplierManual };
     return undefined;
@@ -257,16 +259,22 @@ const importExpense = Effect.fn("importExpense")(function* (
       taxableSupplyOn: exp.taxableSupplyOn,
       dueOn: exp.dueOn,
       currency: exp.currency,
-      total: exp.total,
-      vat: exp.vatLines.length > 0 ? exp.vatLines : undefined,
+      total: BigDecimal.fromStringUnsafe(exp.total),
+      vat:
+        exp.vatLines.length > 0
+          ? EffectArray.map(exp.vatLines, (line) => ({
+              treatment: line.treatment,
+              base: BigDecimal.fromStringUnsafe(line.base),
+              vat: BigDecimal.fromStringUnsafe(line.vat),
+            }))
+          : undefined,
       tags: [...exp.tags],
       note: exp.note,
     },
     { requestKey: makeRequestKey(bundle, "expense", exp.externalId) },
   );
 
-  const expenseId = yield* Schema.decodeUnknownEffect(ExpenseId)(recorded["id"]);
-  return includePayments ? yield* recordExpensePayments(caller, bundle, exp, expenseId) : 0;
+  return includePayments ? yield* recordExpensePayments(caller, bundle, exp, recorded.id) : 0;
 });
 
 /** Executes a canonical ImportBundle idempotently against Kvitbit Core services. */

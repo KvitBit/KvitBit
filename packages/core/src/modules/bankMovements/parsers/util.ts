@@ -419,7 +419,7 @@ export const decodeHtmlEntities = (text: string): string => {
   return Str.replaceAll("&amp;", "&")(Arr.join(out, ""));
 };
 
-export const splitPlainLines = (text: string): ReadonlyArray<string> => {
+const splitPlainLines = (text: string): ReadonlyArray<string> => {
   const unified = Str.replace(LINE_BREAK_RE, "\n")(stripBom(text));
   return Fn.pipe(
     Str.split("\n")(unified),

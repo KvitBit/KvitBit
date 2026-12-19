@@ -13,14 +13,9 @@ import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
 import * as Str from "effect/String";
-import {
-  PushDevices,
-  PushDevicesLive,
-  PushDevicesRepo,
-  PushDevicesRepoMemory,
-} from "../../../src/modules/notifications";
+import { PushDevices, PushDevicesLive, PushDevicesRepo } from "../../../src/modules/notifications";
 import { StoreUnavailable } from "../../../src/store/CoreStore";
-import { IdGeneratorTest } from "../../../src/testing";
+import { IdGeneratorTest, PushDevicesRepoMemory } from "../../../src/testing";
 
 const OLGA = UserId.make("01900000-0000-7000-8000-0000000000a1");
 const PETR = UserId.make("01900000-0000-7000-8000-0000000000a2");

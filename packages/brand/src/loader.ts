@@ -43,7 +43,7 @@ export const loaderMasters: Readonly<Record<MarkMaster, LoaderMasterGeometry>> =
   },
 };
 
-export interface LoaderPoint {
+interface LoaderPoint {
   readonly x: number;
   readonly y: number;
 }

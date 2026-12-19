@@ -19,6 +19,7 @@ import * as EffectArray from "effect/Array";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import type * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import { CoreStore } from "../../../store/CoreStore";
 import { Alerts } from "../../notifications/emit";
@@ -131,36 +132,24 @@ export const claim = Effect.fn("claim")(
     ),
 );
 
-const failMissingSnapshot = Effect.fnUntraced(function* (workspaceId: WorkspaceId, id: DeliveryId) {
-  const store = yield* CoreStore;
-  const updated = yield* store.transaction(
-    transition(workspaceId, id, (current) =>
-      current.status === "sending"
-        ? { status: "failed", failure: "delivery.snapshot_missing" }
-        : null,
-    ).pipe(Effect.tap(alertIfFailed)),
-  );
-  return updated.status;
-});
-
 /** Sends a `sending` delivery; any other status is returned unchanged without sending. */
 export const dispatch = Effect.fn("dispatch")(function* (workspaceId: WorkspaceId, id: DeliveryId) {
   const store = yield* CoreStore;
   const row = yield* (yield* DeliveriesRepo).get(workspaceId, id);
   if (row.status !== "sending") return row.status;
   // Legacy rows stored without a frozen J3 snapshot cannot recover enqueue-time branding/balance.
-  if (row.renderSnapshot === null) {
+  if (row.renderSnapshot?._tag === "Legacy") {
     return yield* failMissingSnapshot(workspaceId, id);
   }
-  const bytes = yield* (yield* DocumentDeliveryReads).render(
-    row.view,
-    {
-      language: row.language,
-      template: row.attachment.template,
-      snapshot: row.renderSnapshot,
-    },
-    workspaceId,
-  );
+  const renderOptions =
+    row.renderSnapshot === undefined
+      ? { template: row.attachment.template, language: row.language }
+      : {
+          template: row.attachment.template,
+          language: row.language,
+          deliverySnapshot: row.renderSnapshot,
+        };
+  const bytes = yield* (yield* DocumentDeliveryReads).render(row.view, renderOptions, workspaceId);
   const copy = yield* resolveEmailCopy(row);
   const renderEmail = yield* DeliveryEmailRenderer;
   const message = yield* renderDeliveryEmail(renderEmail)(row, copy, bytes.length);
@@ -190,31 +179,9 @@ export const dispatch = Effect.fn("dispatch")(function* (workspaceId: WorkspaceI
   // failed while this attempt was in flight: the email did go out. Otherwise an attempt that
   // finds the delivery terminal leaves its status alone.
   const next = yield* store.transaction(
-    transition(workspaceId, id, (current) => {
-      const attempts = current.attempts + 1;
-      if (outcome._tag === "Success" && current.status !== "sent") {
-        return {
-          status: "sent",
-          attempts,
-          failure: null,
-          attemptedProvider: outcome.success.provider,
-          provider: outcome.success.provider,
-          providerMessageId: outcome.success.providerMessageId,
-        };
-      }
-      if (current.status !== "sending" || outcome._tag === "Success") return { attempts };
-      if (outcome.failure._tag === "EmailRejected") {
-        return { status: "failed", attempts, failure: "rejected" };
-      }
-      if (outcome.failure._tag === "EmailNotAccepted") {
-        return { attempts, lastOutcome: "not_accepted" };
-      }
-      return {
-        attempts,
-        lastOutcome: "outcome_unknown",
-        attemptedProvider: outcome.failure.provider ?? current.attemptedProvider,
-      };
-    }).pipe(Effect.tap(alertIfFailed)),
+    transition(workspaceId, id, (current) => dispatchPatch(current, outcome)).pipe(
+      Effect.tap(alertIfFailed),
+    ),
   );
   if (
     next.status === "sending" &&
@@ -228,6 +195,49 @@ export const dispatch = Effect.fn("dispatch")(function* (workspaceId: WorkspaceI
   }
   return next.status;
 });
+
+const failMissingSnapshot = Effect.fnUntraced(function* (workspaceId: WorkspaceId, id: DeliveryId) {
+  const store = yield* CoreStore;
+  const updated = yield* store.transaction(
+    transition(workspaceId, id, (current) =>
+      current.status === "sending"
+        ? { status: "failed", failure: "delivery.snapshot_missing" }
+        : null,
+    ).pipe(Effect.tap(alertIfFailed)),
+  );
+  return updated.status;
+});
+
+type SendOutcome = Result.Result<
+  Effect.Success<ReturnType<EmailSender["Service"]["send"]>>,
+  Effect.Error<ReturnType<EmailSender["Service"]["send"]>>
+>;
+
+const dispatchPatch = (current: DeliveryRecord, outcome: SendOutcome): Partial<DeliveryRecord> => {
+  const attempts = current.attempts + 1;
+  if (outcome._tag === "Success" && current.status !== "sent") {
+    return {
+      status: "sent",
+      attempts,
+      failure: null,
+      attemptedProvider: outcome.success.provider,
+      provider: outcome.success.provider,
+      providerMessageId: outcome.success.providerMessageId,
+    };
+  }
+  if (current.status !== "sending" || outcome._tag === "Success") return { attempts };
+  if (outcome.failure._tag === "EmailRejected") {
+    return { status: "failed", attempts, failure: "rejected" };
+  }
+  if (outcome.failure._tag === "EmailNotAccepted") {
+    return { attempts, lastOutcome: "not_accepted" };
+  }
+  return {
+    attempts,
+    lastOutcome: "outcome_unknown",
+    attemptedProvider: outcome.failure.provider ?? current.attemptedProvider,
+  };
+};
 
 /** sending -> failed after the workflow exhausted its retries. */
 export const giveUp = Effect.fnUntraced(function* (

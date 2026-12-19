@@ -65,7 +65,7 @@ export const derivePdfDownloadKey = (authSecret: string) =>
   deriveKey(authSecret, "kvitbit/mcp-pdf-download/v1");
 
 /** Derives a 32-byte HMAC key for Bank Mail Feed routing tokens via HKDF-SHA256 (ADR-0015). */
-export const deriveBankMailTokenKey = (authSecret: string) =>
+const deriveBankMailTokenKey = (authSecret: string) =>
   deriveKey(authSecret, "kvitbit/bank-mail-token/v1");
 
 const BASE36_ALPHABET = "0123456789abcdefghijklmnopqrstuvwxyz";

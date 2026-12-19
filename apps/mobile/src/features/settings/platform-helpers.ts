@@ -14,25 +14,6 @@ import type { ApiCredentials } from "../../runtime/api-runtime";
 import { mobileApiFetch } from "../../runtime/app-version";
 import { fromMobilePromise } from "../../runtime/request-intent";
 
-/** Copies text to clipboard using expo-clipboard, with the browser API as a fallback. */
-export const copyToClipboard = Effect.fn("Settings.copyToClipboard")(
-  function* (value: string) {
-    const clipboard = yield* fromMobilePromise(() => import("expo-clipboard"));
-    yield* fromMobilePromise(() => clipboard.setStringAsync(value));
-    return true;
-  },
-  (effect, value) =>
-    Effect.catch(effect, () => {
-      const clipboard = globalThis.navigator?.clipboard;
-      return clipboard === undefined
-        ? Effect.succeed(false)
-        : fromMobilePromise(() => clipboard.writeText(value)).pipe(
-            Effect.as(true),
-            Effect.orElseSucceed(() => false),
-          );
-    }),
-);
-
 interface PickedBrandingImage {
   readonly uri: string;
   readonly name: string;

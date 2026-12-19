@@ -3,6 +3,7 @@ import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
+import { documentVisible } from "./browser";
 
 /** Current business date in Europe/Prague (core-ports section 1). */
 export const pragueDateAt = (now: number) => pragueDate(now);
@@ -19,11 +20,7 @@ const sleepUntilMidnight = Effect.flatMap(Clock.currentTimeMillis, (now) =>
 export const browserDates = Stream.suspend(() =>
   Stream.make(undefined).pipe(
     Stream.concat(Stream.fromEffectRepeat(sleepUntilMidnight)),
-    Stream.merge(
-      Stream.fromEventListener(document, "visibilitychange").pipe(
-        Stream.filter(() => document.visibilityState === "visible"),
-      ),
-    ),
+    Stream.merge(documentVisible),
     Stream.mapEffect(() => Effect.map(Clock.currentTimeMillis, pragueDateAt)),
     Stream.changes,
   ),

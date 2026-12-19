@@ -9,13 +9,20 @@ import * as Struct from "effect/Struct";
 import { IssueCode } from "../action";
 import type { Caller } from "../caller";
 import type { Conflict, CoreError, Forbidden, Invalid, NotFound, Unavailable } from "../errors";
-import type { AttachmentId } from "../ids";
-import { ContactId, DeliveryId, DocumentId, ExpenseId, TemplateId } from "../ids";
+import {
+  AttachmentId,
+  ContactId,
+  DeliveryId,
+  DocumentId,
+  ExpenseId,
+  ScheduleId,
+  TemplateId,
+} from "../ids";
 import type { RequestOptions } from "../ports";
 import type { FileDownload, ScheduleRule } from "../shared";
-import { OpenStruct } from "../shared";
+import { VatBreakdown, VatBucket } from "../shared";
 import type { Page } from "../vocabulary";
-import { IsoDate, PageRequest } from "../vocabulary";
+import { CurrencyCode, IsoDate, Money, PageRequest, VatTreatment } from "../vocabulary";
 import type { DocumentPatch, DocumentView } from "./documents";
 import { DocumentInput } from "./documents";
 
@@ -64,38 +71,164 @@ export const ExpenseSupplierRef = Schema.Union([
 ]);
 export type ExpenseSupplierRef = typeof ExpenseSupplierRef.Type;
 
+/** The rate a self-assessed line (reverse charge, intra-EU acquisition) is taxed at. */
+export const SelfAssessedTreatment = Schema.Literals(["standard", "reduced"]);
+export type SelfAssessedTreatment = typeof SelfAssessedTreatment.Type;
+
+/** One line of the received document's VAT breakdown, as the supplier printed it. */
+export const ExpenseVatLineInput = Schema.Struct({
+  treatment: VatTreatment,
+  base: Schema.BigDecimal,
+  /** Supplier VAT. Must be 0 for non-rated treatments (reverse charge included). */
+  vat: Schema.optional(Schema.BigDecimal),
+  /** reverse_charge and exempt_intra_eu_goods only (self-assessed by the recipient); default "standard". */
+  selfAssessed: Schema.optional(SelfAssessedTreatment),
+});
+export type ExpenseVatLineInput = typeof ExpenseVatLineInput.Type;
+
+/** Input VAT deductibility: full, none, or a partial percentage (coefficient, §76). */
+export const Deductibility = Schema.Union([
+  Schema.Literals(["full", "none"]),
+  Schema.Struct({
+    partial: Schema.Int.pipe(Schema.check(Schema.isBetween({ minimum: 1, maximum: 99 }))),
+  }),
+]);
+export type Deductibility = typeof Deductibility.Type;
+
+const optionalNullable = <S extends Schema.Top>(schema: S) =>
+  schema.pipe(Schema.NullOr, Schema.optional);
+
 /** Supplier, dates, VAT breakdown, category, tags; `status?: ExpenseStatus` (default "complete"). */
-export const ExpenseInput = OpenStruct({
+export const ExpenseInput = Schema.Struct({
   id: Schema.optional(ExpenseId),
-  status: Schema.optional(ExpenseStatus), // default "complete"
+  status: Schema.optional(ExpenseStatus),
+  supplier: optionalNullable(ExpenseSupplierRef),
+  supplierDocumentNumber: optionalNullable(Schema.String),
+  variableSymbol: optionalNullable(Schema.String),
+  issuedOn: optionalNullable(IsoDate),
+  taxableSupplyOn: optionalNullable(IsoDate),
+  dueOn: optionalNullable(IsoDate),
+  currency: optionalNullable(CurrencyCode),
+  /** Gross amount of the received document in `currency`. */
+  total: optionalNullable(Schema.BigDecimal),
+  /** Absent or null: a receipt with a single total and no VAT lines. */
+  vat: ExpenseVatLineInput.pipe(Schema.Array, optionalNullable),
+  deductibility: Schema.optional(Deductibility),
+  category: optionalNullable(Schema.String),
+  tags: Schema.String.pipe(Schema.Array, Schema.optional),
+  note: optionalNullable(Schema.String),
 });
 export type ExpenseInput = typeof ExpenseInput.Type;
+
 /** `status?: ExpenseStatus`; "complete" runs the full validation. */
-export const ExpensePatch = OpenStruct({
-  status: Schema.optional(ExpenseStatus),
-});
+export const ExpensePatch = ExpenseInput;
 export type ExpensePatch = typeof ExpensePatch.Type;
-/** Carries `status: ExpenseStatus`. */
-export const ExpenseView = OpenStruct({
+
+export const ExpenseSupplierView = Schema.Struct({
+  contactId: Schema.NullOr(ContactId),
+  name: Schema.NullOr(Schema.String),
+  ico: Schema.NullOr(Schema.String),
+  dic: Schema.NullOr(Schema.String),
+  country: ExpenseSupplierCountry.pipe(Schema.NullOr, Schema.optional),
+});
+export type ExpenseSupplierView = typeof ExpenseSupplierView.Type;
+
+export const ExpenseVatLineView = Schema.Struct({
+  treatment: VatTreatment,
+  base: Schema.BigDecimal,
+  vat: Schema.BigDecimal,
+  selfAssessed: Schema.NullOr(SelfAssessedTreatment),
+});
+export type ExpenseVatLineView = typeof ExpenseVatLineView.Type;
+
+export const ExpenseFxView = Schema.Struct({
+  rate: Schema.BigDecimal,
+  quantity: Schema.Int,
+  fixingDate: Schema.NullOr(IsoDate),
+  source: Schema.Literals(["cnb", "manual"]),
+});
+export type ExpenseFxView = typeof ExpenseFxView.Type;
+
+export const ExpenseSettlement = Schema.Literals(["unpaid", "partially_paid", "paid", "overpaid"]);
+export type ExpenseSettlement = typeof ExpenseSettlement.Type;
+
+export const AttachmentView = Schema.Struct({
+  id: AttachmentId,
+  expenseId: ExpenseId,
+  name: Schema.String,
+  contentType: Schema.String,
+  bytes: Schema.Finite,
+  sha256: Schema.String,
+  createdAt: Schema.String,
+  /** Set on `attach` responses (attach bumps the Expense revision). */
+  expenseRevision: Schema.optionalKey(Schema.Int),
+});
+export type AttachmentView = typeof AttachmentView.Type;
+
+const NullableMoney = Schema.NullOr(Money);
+
+/** Carries `status: ExpenseStatus` and `revision` (edit and remove take expectedRevision, rule C2). */
+export const ExpenseView = Schema.Struct({
+  id: ExpenseId,
+  revision: Schema.Int,
   status: ExpenseStatus,
-  revision: Schema.Int, // edit and remove take expectedRevision (rule C2)
+  supplier: Schema.NullOr(ExpenseSupplierView),
+  supplierDocumentNumber: Schema.NullOr(Schema.String),
+  variableSymbol: Schema.NullOr(Schema.String),
+  issuedOn: Schema.NullOr(IsoDate),
+  taxableSupplyOn: Schema.NullOr(IsoDate),
+  dueOn: Schema.NullOr(IsoDate),
+  currency: Schema.NullOr(CurrencyCode),
+  /** As entered; shown even before a currency is chosen (incomplete). */
+  total: Schema.NullOr(Schema.BigDecimal),
+  vat: ExpenseVatLineView.pipe(Schema.Array, Schema.NullOr),
+  totals: Schema.NullOr(VatBreakdown),
+  selfAssessed: Schema.Array(VatBucket),
+  fx: Schema.NullOr(ExpenseFxView),
+  totalCzk: Schema.NullOr(Schema.BigDecimal),
+  deductibility: Deductibility,
+  deductibleVat: NullableMoney,
+  deductibleVatCzk: Schema.NullOr(Schema.BigDecimal),
+  category: Schema.NullOr(Schema.String),
+  tags: Schema.Array(Schema.String),
+  note: Schema.NullOr(Schema.String),
+  attachments: Schema.Array(AttachmentView),
+  payment: Schema.Struct({
+    settlement: ExpenseSettlement,
+    paid: NullableMoney,
+    payments: Schema.Int,
+  }),
+  createdAt: Schema.String,
+  updatedAt: Schema.String,
 });
 export type ExpenseView = typeof ExpenseView.Type;
 /** Carries `status: ExpenseStatus` and `supplierContactId: ContactId | null`. */
-export const ExpenseSummary = OpenStruct({
+export const ExpenseSummary = Schema.Struct({
+  id: ExpenseId,
+  revision: Schema.Int,
   status: ExpenseStatus,
   supplierContactId: Schema.NullOr(ContactId),
+  supplierName: Schema.NullOr(Schema.String),
+  supplierDocumentNumber: Schema.NullOr(Schema.String),
+  variableSymbol: Schema.NullOr(Schema.String),
+  issuedOn: Schema.NullOr(IsoDate),
+  /** As entered; shown even before a currency is chosen (incomplete). */
+  total: Schema.NullOr(Schema.BigDecimal),
+  currency: Schema.NullOr(CurrencyCode),
+  category: Schema.NullOr(Schema.String),
+  tags: Schema.Array(Schema.String),
+  attachments: Schema.Int,
+  settlement: ExpenseSettlement,
 });
 export type ExpenseSummary = typeof ExpenseSummary.Type;
+
 /** `incomplete?: boolean`, `supplierContactId?: ContactId`, plus cursor and limit (PageRequest). */
-export const ExpenseQuery = OpenStruct({
+export const ExpenseQuery = Schema.Struct({
   incomplete: Schema.optional(Schema.Boolean), // true lists only incomplete Expenses
   supplierContactId: Schema.optional(ContactId),
   ...PageRequest.fields,
 });
 export type ExpenseQuery = typeof ExpenseQuery.Type;
-export const AttachmentView = Schema.Unknown.pipe(Schema.brand("AttachmentView"));
-export type AttachmentView = typeof AttachmentView.Type;
 
 export class Expenses extends Context.Service<
   Expenses,
@@ -154,22 +287,41 @@ export const TemplateInput = Schema.Struct({
   due: Schema.optional(Schema.Struct({ inDays: Schema.Int })),
 });
 export type TemplateInput = typeof TemplateInput.Type;
-
 /** Template creation payload: accepts an optional client-minted UUIDv7 `id`. */
 export const TemplateCreateInput = Schema.Struct({
   ...TemplateInput.fields,
   id: Schema.optional(TemplateId),
 });
 export type TemplateCreateInput = typeof TemplateCreateInput.Type;
-/** Partly specified: revision and schedule.pausedReason (open). */
-export const TemplateView = OpenStruct({
+
+export const ScheduleView = Schema.Struct({
+  id: ScheduleId,
+  every: Schema.Union([
+    Schema.Struct({ weeks: Schema.Int }),
+    Schema.Struct({ months: Schema.Int }),
+    Schema.Struct({ years: Schema.Int }),
+  ]),
+  startOn: IsoDate,
+  endOn: Schema.NullOr(IsoDate),
+  issueAs: Schema.Literals(["invoice", "proforma"]),
+  autoSend: Schema.Boolean,
+  /** The occurrence the next sweep issues; null when the schedule has ended. */
+  nextOccurrence: Schema.NullOr(IsoDate),
+  paused: Schema.Boolean,
+  pausedReason: Schema.NullOr(IssueCode), // set when a failed occurrence paused the schedule
+  /** Set when no IssueCode names the pausing error, e.g. `NotFound:Contact`. */
+  pausedError: Schema.NullOr(Schema.String),
+});
+export type ScheduleView = typeof ScheduleView.Type;
+
+export const TemplateView = Schema.Struct({
+  id: TemplateId,
+  name: Schema.String,
   revision: Schema.Int, // save (existing) and schedule take expectedRevision (rule C2)
-  /** The Recurring Schedule, null when none is attached. Other schedule fields are open. */
-  schedule: Schema.NullOr(
-    OpenStruct({
-      pausedReason: Schema.NullOr(IssueCode), // set when a failed occurrence paused the schedule
-    }),
-  ),
+  archived: Schema.Boolean,
+  input: TemplateInput,
+  /** The Recurring Schedule, null when none is attached. */
+  schedule: Schema.NullOr(ScheduleView),
 });
 export type TemplateView = typeof TemplateView.Type;
 

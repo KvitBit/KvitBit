@@ -1,4 +1,5 @@
 import { DocumentView } from "@kvitbit/domain";
+import { LocalRemoteLive, SiteOrigin } from "@kvitbit/local-adapters/remote";
 import { layer as apiLayer, sessionCookie } from "@kvitbit/ui-port/api/transport";
 import { type Intent, type IntentKind, LocalRemote } from "@kvitbit/ui-port/local";
 import * as BigDecimal from "effect/BigDecimal";
@@ -6,8 +7,6 @@ import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
-
-import { LocalRemoteLive, SiteOrigin } from "../../../src/local/remote";
 
 export const BASE = "https://app.kvitbit.test";
 export const WS = "0193a000-0000-7000-8000-000000000100";
@@ -76,7 +75,7 @@ export const withRemote = (respond: Responder) => {
   const run = <A, E>(f: (remote: LocalRemote["Service"]) => Effect.Effect<A, E>) =>
     Effect.runPromise(
       LocalRemote.use(f).pipe(
-        Effect.provide(LocalRemoteLive.pipe(Layer.provide(transport))),
+        Effect.provide(LocalRemoteLive().pipe(Layer.provide(transport))),
         Effect.provideService(FetchHttpClient.Fetch, mock.fetch),
         Effect.provideService(SiteOrigin, BASE),
       ),
@@ -103,7 +102,22 @@ export const intent =
     ...overrides,
   });
 
-export const contactJson = { id: CONTACT, name: "Acme s.r.o.", defaults: {}, revision: 4 };
+export const contactJson = {
+  id: CONTACT,
+  roles: ["customer"],
+  name: "Acme s.r.o.",
+  ico: null,
+  dic: null,
+  legalForm: null,
+  address: { street: null, city: null, postalCode: null, country: "CZ" },
+  billingEmails: [],
+  phone: null,
+  note: null,
+  defaults: {},
+  registryFetchedAt: null,
+  archived: false,
+  revision: 4,
+};
 
 const bd = (n: number) => BigDecimal.fromBigInt(BigInt(n));
 const money = (n: number) => ({ amount: bd(n), currency: "CZK" as const });

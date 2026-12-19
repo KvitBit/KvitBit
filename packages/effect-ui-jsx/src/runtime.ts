@@ -159,7 +159,7 @@ export type CustomElementProps<
     readonly [Prop in Exclude<ControlledProp, keyof P>]?: never;
   } & EventProps<Omit<Html.Events, keyof E> & SchemaTypesOf<E>, Msg>;
 
-export type CustomElementJsxProps<
+type CustomElementJsxProps<
   P extends PropSchemas,
   E extends EventSchemas,
   Tag extends string,
@@ -491,10 +491,6 @@ function invokeComp<P>(target: (...args: never[]) => unknown, props: P): unknown
 export type JsxComponent = (props: never) => Children;
 
 export type JsxProps = RuntimeProps;
-
-export function Fragment(props: { readonly children?: Children }): View.Children<Action, never> {
-  return "children" in props ? frag(props.children) : frag();
-}
 
 // Compiler-emitted JSX runtime helper; callers never invoke renderJsx in pipes.
 // @effect-diagnostics-next-line missingPipeableSignature:off

@@ -738,8 +738,9 @@ const completeClaim = (state: MemoryState, entry: RequestLogEntry): Effect.Effec
   return Effect.void;
 };
 
-const encodeAudit = Schema.encodeResult(Schema.fromJsonString(Schema.Unknown));
-const decodeAudit = Schema.decodeResult(Schema.fromJsonString(AuditEntry));
+const AuditJson = Schema.fromJsonString(AuditEntry);
+const encodeAudit = Schema.encodeResult(AuditJson);
+const decodeAudit = Schema.decodeResult(AuditJson);
 
 const appendAudit = (
   state: MemoryState,

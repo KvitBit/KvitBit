@@ -6,10 +6,11 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
 import { CredentialRevokerLive } from "./api";
 import { run } from "./cli";
+import { CliHostLive } from "./host";
 import { KeyringLive } from "./keyring";
 
 const appLayer = Layer.mergeAll(
-  KeyringLive.pipe(Layer.provideMerge(NodeServices.layer)),
+  KeyringLive.pipe(Layer.provideMerge(CliHostLive), Layer.provideMerge(NodeServices.layer)),
   CredentialRevokerLive.pipe(Layer.provideMerge(FetchHttpClient.layer)),
 );
 

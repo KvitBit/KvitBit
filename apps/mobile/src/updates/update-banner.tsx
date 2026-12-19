@@ -217,7 +217,7 @@ export function UpdateBannerView(
     readonly onDismiss: () => void;
   },
 ) {
-  const { local, t } = useI18n();
+  const { t } = useI18n();
   const placement = useBottomOverlayPlacement(space.sm);
   if (props.prompt === undefined) return null;
 
@@ -226,7 +226,7 @@ export function UpdateBannerView(
   const { message, action } = updateStatus[kind];
   const dismissible = kind === "idle" || kind === "error";
   const dismissLabel = t("shell.updateDismiss");
-  const messageText = message === undefined ? t("shell.updateAvailable") : local(message);
+  const messageText = message === undefined ? t("shell.updateAvailable") : t(message);
 
   const shellClass =
     tone === "error"
@@ -262,10 +262,10 @@ export function UpdateBannerView(
           <DrawerTray
             activity={props.activity}
             tone={tone}
-            actionLabel={action === undefined ? undefined : local(action)}
+            actionLabel={action === undefined ? undefined : t(action)}
             dismissLabel={dismissLabel}
-            fallbackLabel={local(updateCopy.fallback)}
-            workingLabel={local(updateCopy.working)}
+            fallbackLabel={t(updateCopy.fallback)}
+            workingLabel={t(updateCopy.working)}
             onAccept={props.onAccept}
             onDismiss={props.onDismiss}
             onFallback={props.onFallback}

@@ -26,7 +26,7 @@ import * as Schema from "effect/Schema";
 import { Failure } from "../api";
 import { RunOutcome } from "./run/contract";
 
-export const CommandIdSchema = Schema.Literals(COMMAND_IDS);
+const CommandIdSchema = Schema.Literals(COMMAND_IDS);
 
 const DocumentFacts = Schema.Struct({
   status: Schema.NullOr(DocumentStatus),
@@ -35,7 +35,7 @@ const DocumentFacts = Schema.Struct({
   settled: Schema.Boolean,
 });
 
-export const SubjectSchema = Schema.Union([
+const SubjectSchema = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal("document"),
     id: DocumentId,
@@ -57,7 +57,7 @@ export const SubjectSchema = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("template"), id: TemplateId }),
 ]);
 
-export const PaletteRecordSchema = Schema.Union([
+const PaletteRecordSchema = Schema.Union([
   Schema.TaggedStruct("Confirmed", { subject: SubjectSchema }),
   Schema.TaggedStruct("Pending", {
     intentId: Schema.String,

@@ -11,8 +11,3 @@ export {
   layerFetch,
   sessionCookie,
 } from "./client";
-export type { ApiCommand } from "./command";
-export {
-  call,
-  runCommand,
-} from "./command";

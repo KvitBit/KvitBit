@@ -4,9 +4,7 @@
  * files use a conditional GET. Every request goes through the egress guard.
  */
 import * as Arr from "effect/Array";
-import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Result from "effect/Result";
@@ -38,7 +36,7 @@ export interface CarddavClientOptions {
   readonly now?: () => number;
 }
 
-export interface CardRef {
+interface CardRef {
   readonly href: string;
   readonly uid: string;
   readonly etag: string | null;
@@ -58,14 +56,6 @@ export interface CarddavClientService {
     ref: CardRef,
   ) => Effect.Effect<CardFetchResult, Failure>;
 }
-
-/** Adapter-level service; apps/server binds it to the core `RemoteAddressBook` port. */
-export class CarddavClient extends Context.Service<CarddavClient, CarddavClientService>()(
-  "@kvitbit/adapters/carddav/client/CarddavClient",
-) {}
-
-export const layer = (options: CarddavClientOptions): Layer.Layer<CarddavClient> =>
-  Layer.sync(CarddavClient, () => makeCarddavClient(options));
 
 export const makeCarddavClient = (options: CarddavClientOptions): CarddavClientService => {
   const ctx: Ctx = {

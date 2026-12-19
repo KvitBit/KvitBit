@@ -14,9 +14,9 @@ import { divideRound, HUNDRED, roundAt, sumAll, ZERO } from "./decimal";
 import { Fx, type FxRate } from "./fx";
 import { TREATMENTS, VatMath } from "./vat";
 
-export type ExpenseSelfAssessedTreatment = "standard" | "reduced";
+type ExpenseSelfAssessedTreatment = "standard" | "reduced";
 
-export interface ExpenseVatLine {
+interface ExpenseVatLine {
   readonly treatment: VatTreatment;
   readonly base: BigDecimal.BigDecimal;
   readonly vat: BigDecimal.BigDecimal;
@@ -32,7 +32,7 @@ export interface ExpenseFiguresInput {
   readonly fx: FxRate | null;
 }
 
-export const ExpenseFx = Schema.Struct({
+const ExpenseFx = Schema.Struct({
   rate: Schema.BigDecimal,
   quantity: Schema.Int,
   fixingDate: Schema.NullOr(IsoDate),

@@ -32,17 +32,16 @@ import * as EffectString from "effect/String";
 import { VatMath } from "../../../src/engines/vat";
 import {
   DocumentDeliveryReads,
-  DocumentFixtures,
   DocumentPayments,
   type DocumentRecord,
   DocumentsRepo,
-  fakePdfBytes,
   reportFigures,
 } from "../../../src/modules/documents";
 import { NumberingSeries } from "../../../src/modules/numbering";
 import { ReportCompute } from "../../../src/modules/reports";
 import { FxFixings } from "../../../src/shared/fx";
 import { CoreStore, StoreUnavailable } from "../../../src/store/CoreStore";
+import { DocumentFixtures, fakePdfBytes } from "../../../src/testing";
 import { member, WORKSPACE_B, WORKSPACE_A as WS } from "../../helpers";
 import type { Services } from "./fixtures";
 import {

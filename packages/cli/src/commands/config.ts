@@ -1,5 +1,5 @@
 /** `kvitbit config set|show|clear`: the stored API key, Workspace and base URL. */
-import { CLI_DEFAULT_BASE_URL, CLI_GROUPS } from "@kvitbit/api-contract";
+import { CLI_GROUPS } from "@kvitbit/api-contract";
 import { WorkspaceId } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Console from "effect/Console";
@@ -8,25 +8,21 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
-import * as Stdio from "effect/Stdio";
-import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 import { session } from "../api";
 import { usageError } from "../errors";
+import { readStdinKey } from "../input";
 import { printJson, renderRecord } from "../output";
 import { root } from "../root";
 import {
   checkBaseUrl,
   clearStored,
   configPath,
-  dropPreviousEntry,
   type GlobalFlags,
-  persistApiKey,
   type Resolved,
-  readStored,
   redactApiKey,
   type StoredConfig,
-  writeStored,
+  saveStoredConfig,
 } from "../settings";
 import { switchFlag } from "../spec";
 
@@ -36,13 +32,6 @@ interface Update {
   readonly workspace: Option.Option<string>;
   readonly baseUrl: Option.Option<string>;
 }
-
-/** Reads the key from stdin, so it stays out of shell history and the process list. */
-const readStdinKey = Effect.fn("cli.config.readStdinKey")(function* () {
-  const stdio = yield* Stdio.Stdio;
-  const text = yield* stdio.stdin.pipe(Stream.decodeText, Stream.mkString);
-  return Str.trim(text);
-});
 
 const readUpdate = Effect.fn("cli.config.readUpdate")(function* (
   flags: GlobalFlags,
@@ -91,8 +80,7 @@ const withBaseUrl = (stored: StoredConfig, baseUrl: Option.Option<string>): Stor
     onSome: (url) => ({ ...stored, baseUrl: url }),
   });
 
-const applyUpdate = Effect.fn("cli.config.applyUpdate")(function* (
-  path: string,
+const resolveConfigCredential = Effect.fn("cli.config.resolveCredential")(function* (
   previous: StoredConfig,
   update: ValidUpdate,
 ) {
@@ -105,18 +93,7 @@ const applyUpdate = Effect.fn("cli.config.applyUpdate")(function* (
         "Saving an API key requires --workspace (or use `kvitbit login --api-key-stdin` to detect it automatically).",
       );
     }
-    const baseUrl = Option.getOrElse(
-      update.baseUrl,
-      () => previous.baseUrl ?? CLI_DEFAULT_BASE_URL,
-    );
-    const saved = yield* persistApiKey({
-      file: path,
-      previous,
-      apiKey: update.apiKey.value,
-      workspaceId: workspaceId.value,
-      baseUrl,
-    });
-    return withBaseUrl(saved.stored, update.baseUrl);
+    return Option.some({ apiKey: update.apiKey.value, workspaceId: workspaceId.value });
   }
   if (Option.isSome(update.workspaceId)) {
     if (previous.credential === undefined) {
@@ -129,9 +106,8 @@ const applyUpdate = Effect.fn("cli.config.applyUpdate")(function* (
         "Changing --workspace requires a matching --api-key (or --api-key-stdin), because stored credentials are bound to one workspace.",
       );
     }
-    return withBaseUrl(previous, update.baseUrl);
   }
-  return withBaseUrl(previous, update.baseUrl);
+  return Option.none();
 });
 
 const { commands: spec } = CLI_GROUPS.config;
@@ -144,10 +120,12 @@ const set = Command.make(
     const update = yield* readUpdate(flags, apiKeyStdin);
     const valid = yield* checkUpdate(update);
     const path = yield* configPath();
-    const previous = yield* readStored(path);
-    const stored = yield* applyUpdate(path, previous, valid);
-    yield* writeStored({ file: path, stored });
-    yield* dropPreviousEntry(previous, stored);
+    yield* saveStoredConfig({
+      file: path,
+      credential: (previous) => resolveConfigCredential(previous, valid),
+      baseUrl: valid.baseUrl,
+      build: (current) => withBaseUrl(current, valid.baseUrl),
+    });
     yield* flags.json
       ? printJson({
           path,

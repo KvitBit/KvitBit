@@ -3,13 +3,13 @@
  * thin transport layer over Core's `Credentials` service.
  */
 import { Api, type ConnectedAppView } from "@kvitbit/api-contract";
-import { Credentials, type CredentialsModule } from "@kvitbit/core";
+import { Credentials, type McpWorkspaceGrantRow } from "@kvitbit/core";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import { normalizeStoredAccess, redirectHostOf, requireMemberCaller } from "./credentials/helpers";
 
-const toConnectedAppView = (row: CredentialsModule.McpWorkspaceGrantRow): ConnectedAppView => {
+const toConnectedAppView = (row: McpWorkspaceGrantRow): ConnectedAppView => {
   const granted = normalizeStoredAccess({ access: row.access, scopes: row.scopes });
   return {
     grantId: row.id,

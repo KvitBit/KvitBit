@@ -15,8 +15,8 @@ import * as Str from "effect/String";
 import type { KvitbitStackConfig, KvitbitWorkload } from "../config";
 import { resourceNames, secretResourceName, serviceAccountEmail, stackLabels } from "../config";
 
-export const CLOUD_DNS_API_ID = "CloudDnsApi";
-export const CLOUD_MONITORING_API_ID = "CloudMonitoringApi";
+const CLOUD_DNS_API_ID = "CloudDnsApi";
+const CLOUD_MONITORING_API_ID = "CloudMonitoringApi";
 /** Google-managed IAM role carrying `cloudmessaging.messages.create` for FCM HTTP v1. */
 export const FCM_SEND_ROLE = "roles/firebasecloudmessaging.admin";
 

@@ -5,7 +5,8 @@ import type * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
-import { GcsAccessToken, GcsAccessTokens, metadataServerTokenUrl } from "../../src/blob/index";
+import { GcsAccessToken, metadataServerTokenUrl } from "../../src/blob/gcs-access-token";
+import { GcsAccessTokens } from "../../src/blob/index";
 
 /** A metadata server answering with `answers` in turn (the last one repeats). */
 const metadata = (answers: ReadonlyArray<() => Response>) => {

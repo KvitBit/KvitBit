@@ -43,7 +43,7 @@ export const ImportExecuteInput = Schema.Struct({
   include: Schema.optionalKey(ImportIncludeSchema),
 });
 
-export const DetectedFileSchema = Schema.Struct({
+const DetectedFileSchema = Schema.Struct({
   name: Schema.String,
   format: Schema.Literals([
     "fakturoid_xml",
@@ -59,7 +59,7 @@ export const DetectedFileSchema = Schema.Struct({
   lossyReason: Schema.optional(Schema.String),
 });
 
-export const LossyFormatWarningSchema = Schema.Struct({
+const LossyFormatWarningSchema = Schema.Struct({
   fileName: Schema.String,
   format: DetectedFileSchema.fields.format,
   title: Schema.String,
@@ -68,7 +68,7 @@ export const LossyFormatWarningSchema = Schema.Struct({
   recommendation: Schema.String,
 });
 
-export const ImportWarningSchema = Schema.Struct({
+const ImportWarningSchema = Schema.Struct({
   entity: Schema.Literals(["contact", "document", "expense", "payment", "file"]),
   externalId: Schema.String,
   documentNumber: Schema.optional(Schema.String),
@@ -79,7 +79,7 @@ export const ImportWarningSchema = Schema.Struct({
   message: Schema.String,
 });
 
-export const ImportPreviewSchema = Schema.Struct({
+const ImportPreviewSchema = Schema.Struct({
   provider: ImportProviderIdSchema,
   contactsTotal: Schema.Int,
   contactsNew: Schema.Int,

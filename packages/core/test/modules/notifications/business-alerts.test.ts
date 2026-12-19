@@ -1,10 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import {
-  ContactId,
   Contacts,
   CurrencyCode,
   Documents,
-  ExpenseId,
   Expenses,
   IsoDate,
   IssuingEntityPatch,
@@ -22,12 +20,8 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
-import {
-  AlertEventsTable,
-  StartedAlertJobs,
-  SuppressBusinessAlerts,
-} from "../../../src/modules/notifications";
-import { MemoryTables } from "../../../src/testing";
+import { AlertEventsTable, SuppressBusinessAlerts } from "../../../src/modules/notifications";
+import { MemoryTables, StartedAlertJobs } from "../../../src/testing";
 import { account, asCaller, runCore } from "../../helpers";
 
 const dec = BigDecimal.fromStringUnsafe;
@@ -59,7 +53,7 @@ const setupWorkspace = Effect.gen(function* () {
     owner,
     contacts.save(owner, { name: "Buyer a.s.", billingEmails: ["buyer@example.cz"] }),
   );
-  const contactId = yield* Schema.decodeUnknownEffect(ContactId)(contact["id"]);
+  const contactId = contact.id;
   return { owner, workspaceId: owner.workspaceId, contactId };
 });
 
@@ -79,7 +73,7 @@ describe("9 business AlertTopic mutation seams & SuppressBusinessAlerts (ADR-001
             owner,
             contacts.save(owner, { name: "Beta s.r.o.", phone: "+420111" }),
           );
-          const cid = yield* Schema.decodeUnknownEffect(ContactId)(c["id"]);
+          const cid = c.id;
           yield* asCaller(
             owner,
             contacts.save(owner, {
@@ -104,13 +98,13 @@ describe("9 business AlertTopic mutation seams & SuppressBusinessAlerts (ADR-001
             owner,
             expenses.record(owner, {
               supplier: { manual: { name: "Cloud s.r.o." } },
-              issuedOn: "2026-11-23",
-              currency: "CZK",
-              total: "1000",
+              issuedOn: TODAY,
+              currency: CZK,
+              total: dec("1000"),
               note: "Hosting",
             }),
           );
-          const eid = yield* Schema.decodeUnknownEffect(ExpenseId)(exp["id"]);
+          const eid = exp.id;
           const pay = yield* asCaller(
             owner,
             payments.record(owner, { target: { expense: eid }, amount: czk("1000") }),
@@ -233,7 +227,7 @@ describe("9 business AlertTopic mutation seams & SuppressBusinessAlerts (ADR-001
               IssuingEntityPatch.make({
                 name: "Alert Test s.r.o.",
                 dic: "CZ12345678",
-                taxRegime: { regime: "vat_payer", effectiveFrom: "2026-11-23" },
+                taxRegime: { regime: "vat_payer", effectiveFrom: TODAY },
               }),
               1,
             ),
@@ -400,9 +394,9 @@ describe("9 business AlertTopic mutation seams & SuppressBusinessAlerts (ADR-001
                 owner,
                 expenses.record(owner, {
                   supplier: { manual: { name: "Old Sup" } },
-                  issuedOn: "2026-11-23",
-                  currency: "CZK",
-                  total: "200",
+                  issuedOn: TODAY,
+                  currency: CZK,
+                  total: dec("200"),
                 }),
               );
               yield* asCaller(

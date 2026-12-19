@@ -83,7 +83,7 @@ export const setLocation = (path: string) =>
   );
 
 /** Sets `ETag: "<revision>"` on 2xx responses directly from a typed revision without re-parsing JSON. */
-export const setRevisionTag = (revision: number) =>
+const setRevisionTag = (revision: number) =>
   HttpEffect.appendPreResponseHandler((_request, response) =>
     response.status < 300
       ? response.pipe(HttpServerResponse.setHeader("etag", entityTag(revision)), Effect.succeed)

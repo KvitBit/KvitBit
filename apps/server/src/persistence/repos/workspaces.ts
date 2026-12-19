@@ -2,7 +2,14 @@
  * `WorkspacesRepo` over `workspaces`, `issuing_entities`, `tax_regime_periods`,
  * `workspace_slug_aliases`, `memberships`, `invitations` and `bank_accounts`.
  */
-import { WorkspacesModule, WorkspacesRepo } from "@kvitbit/core";
+import {
+  DEFAULT_BRANDING,
+  MEMBERSHIP_USER_UNIQUE,
+  PaymentRounding,
+  SLUG_ALIAS_UNIQUE,
+  StoredImageRef,
+  WorkspacesRepo,
+} from "@kvitbit/core";
 import { type StoreUnavailable, UniqueViolation } from "@kvitbit/core/ports";
 import {
   BankAccountId,
@@ -48,8 +55,6 @@ type MembershipRow = Option.Option.Value<
 type InvitationRow = Effect.Success<ReturnType<WorkspacesRepo["Service"]["getInvitation"]>>;
 type BankAccountRow = Effect.Success<ReturnType<WorkspacesRepo["Service"]["getBankAccount"]>>;
 
-const { MEMBERSHIP_USER_UNIQUE, SLUG_ALIAS_UNIQUE } = WorkspacesModule;
-
 const invalidStoredValue = () => new Error("Invalid stored value");
 
 const readEmailTexts = parseJson(Schema.NullOr(EmailTexts));
@@ -67,13 +72,13 @@ const decodeNullableString = decodeStored(Schema.NullOr(Schema.String));
 const decodeTaxRegime = decodeStored(TaxRegime);
 const decodeLocale = decodeStored(Locale);
 const decodePaymentMethod = decodeStored(PaymentMethod);
-const decodePaymentRounding = decodeStored(WorkspacesModule.PaymentRounding);
+const decodePaymentRounding = decodeStored(PaymentRounding);
 const decodePdfTemplate = decodeStored(PdfTemplate);
 const decodeInvitationRole = decodeStored(InvitationRole);
 const decodeInvitationStatus = decodeStored(InvitationStatus);
 const decodeRole = decodeStored(Role);
 const decodeTheme = decodeBranding(ThemeSource);
-const decodeImageRef = decodeBranding(WorkspacesModule.StoredImageRef);
+const decodeImageRef = decodeBranding(StoredImageRef);
 
 const writeWorkspaceChildren: NonNullable<TableSpec<WorkspaceRow>["writeChildren"]> = Effect.fn(
   "WorkspacesRepo.writeWorkspaceChildren",
@@ -226,9 +231,7 @@ const decodeWorkspace = (
     },
     branding: {
       pdfTemplate: decodePdfTemplate(row["pdf_template"]),
-      accentColor: Hex.make(
-        decodeString(row["accent_color"] ?? WorkspacesModule.DEFAULT_BRANDING.accentColor),
-      ),
+      accentColor: Hex.make(decodeString(row["accent_color"] ?? DEFAULT_BRANDING.accentColor)),
       footerText: decodeNullableString(row["footer_text"] ?? null),
       theme: row["theme_source"] === null ? null : decodeTheme(row["theme_source"]),
       logo: row["logo"] === null ? null : decodeImageRef(row["logo"]),

@@ -11,13 +11,13 @@ import * as Record from "effect/Record";
 import * as Str from "effect/String";
 import { failure } from "./support";
 
-export interface NativePlanResourceNode {
+interface NativePlanResourceNode {
   readonly action: string;
   readonly state?: { readonly status?: string } | undefined;
   readonly resource: { readonly Type: string };
 }
 
-export interface NativePlanDeletionNode {
+interface NativePlanDeletionNode {
   readonly resource: { readonly Type: string };
 }
 
@@ -27,7 +27,7 @@ export interface NativeDeploymentPlan {
   readonly actionDeletions: Readonly<Record<string, object | undefined>>;
 }
 
-export interface ResourceGroupRule {
+interface ResourceGroupRule {
   readonly type: string;
   readonly id?: string | undefined;
   readonly idPattern?: RegExp | undefined;

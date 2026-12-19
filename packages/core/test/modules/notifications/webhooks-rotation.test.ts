@@ -15,14 +15,13 @@ import * as Ref from "effect/Ref";
 import * as Str from "effect/String";
 import * as TestClock from "effect/testing/TestClock";
 import {
-  StartedAlertJobs,
   WebhookSecretGenerator,
   Webhooks,
   WebhooksLive,
   WebhooksRepo,
-  WebhooksRepoMemory,
 } from "../../../src/modules/notifications";
 import { webhookJob } from "../../../src/runtime";
+import { StartedAlertJobs, WebhooksRepoMemory } from "../../../src/testing";
 import { member } from "../../helpers/callers";
 import { type Env, failure, historyOf, scenario, seed } from "../workspaces/harness";
 

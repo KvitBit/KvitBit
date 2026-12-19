@@ -19,26 +19,15 @@ import {
 import * as Schema from "effect/Schema";
 
 export {
-  CANONICAL_THEME_PRESET_IDS,
-  CANONICAL_THEME_PRESET_SEEDS,
-  CanonicalThemePresetId,
-  CanonicalThemePresetIdFromInput,
   DEFAULT_THEME_PRESET,
   DEFAULT_THEME_STYLE,
   Hex,
-  LEGACY_THEME_PRESET_ALIASES,
-  normalizeThemePresetId,
   ThemeContrast,
   ThemeMode,
   ThemePreference,
-  ThemePreferenceInput,
   ThemePresetId,
-  ThemePresetIdFromInput,
-  ThemePresetIdInput,
   ThemeSource,
-  ThemeSourceInput,
   ThemeStyle,
-  toLegacyThemePresetId,
 } from "@kvitbit/domain/contract";
 
 const presetSeedEntry = (

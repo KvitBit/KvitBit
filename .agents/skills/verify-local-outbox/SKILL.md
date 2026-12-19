@@ -381,7 +381,7 @@ The harness runs two tabs on one `LocalMemory` origin, offline, against a fake s
   - The replay runs with Web Locks available; no `locksAvailable: false` mode is tested.
   - `sessionLost` runs in the model only on an unpaused tab, which bounds it. The product's `onSessionLost` has no permit and no paused check. A repeat on a paused tab stamps nothing new and sweeps as a paused tab's tick does. It also posts another `session` notice, which the model does not explore.
   - `signOut` marks a boundary even with no user; the model's `SignOut` needs a user. A user-less tab ignoring older notices changes no database.
-  - The web adapter carries `epoch` across the BroadcastChannel (`apps/web/src/local/coordination.ts`). That file is outside the covered files; `apps/web/test/local/coordination.test.ts` unit-tests it.
+  - The browser adapter (`@kvitbit/local-adapters`, `packages/local-adapters/src/browser/coordination.ts`) carries `epoch` across the BroadcastChannel. That file is outside the covered files; `apps/web/test/local/coordination.test.ts` unit-tests it.
   - A long shared-device session does not sweep the user's earlier stamped outbox: `tick` sweeps only when paused or user-less. The next sign-in, loss or paused tick sweeps it.
   - Writes create contacts only; each intent is its own aggregate. Day-sized ticks; hours within a day are not modelled.
   - The replay keeps the origin offline and answers each send at once, so it checks no in-flight reply across a session change (LocalCache does).
@@ -412,6 +412,8 @@ When a change to the covered files is intended, work in this order:
 Commit verification and digest updates separately from product fixes.
 
 ## Coverage record
+
+- At `d78b33588`, all nine checks remain in sync after merging `#850` (`UNREVISIONED_KINDS` in `outbox.ts` and `schema.ts`, with `UNREVISIONED_KINDS` made non-exported for Knip). All three replay suites (`localOutbox.replay.test.ts` 12/12, `localCache.replay.test.ts` 64/64, `localSession.replay.test.ts` 33/33) passed against the merged `LocalEngine`, and all six `.tla`/`.cfg` specs are unchanged from `2495ae223`.
 
 - At `2495ae223`, all nine PR checks (the outbox, cache, session, retention, resume and sign-ins models plus all three replays) remain in sync at their base bounds after generalizing the revisionless exemption to `UNREVISIONED_KINDS` (`notifications.markRead`, `notifications.updatePreferences`, `workspaceNotifications.updatePreferences`, `workspaceWebhooks.updateWebhook`, `bankMovements.updateFeed`) in `schema.ts`, `outbox.ts` (`sendable`, `confirm`) and `engine/writes.ts` (`revisionMissing`). The TLC models do not exercise those unrevisioned PATCH kinds; the "unrevisioned config PATCH writes" tests in `packages/ui-port/test/local/engine.test.ts` and the unrevisioned FIFO test in `packages/ui-port/test/local/pure.test.ts` cover them. Able-to-fail checks verified and restored: removing the `isUnrevisionedKind` exemption in `writes.ts` `revisionMissing` failed both `engine.test.ts` unrevisioned PATCH tests with `Unexpected`; restricting `outbox.ts` `sendable` back to `notifications.markRead` failed the `pure.test.ts` unrevisioned FIFO test (`OutboxReducer.next` returned `None`). Restoring both passed all tests and all nine formal checks.
 

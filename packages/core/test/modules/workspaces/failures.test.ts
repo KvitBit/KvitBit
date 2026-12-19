@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   BankAccountInput,
   Conflict,
+  CurrencyCode,
   Forbidden,
   Invalid,
   IssuingEntityPatch,
@@ -16,14 +17,10 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as TestClock from "effect/testing/TestClock";
-import {
-  BankAccountReferencesFake,
-  makeWorkspaces,
-  UserDirectory,
-  WorkspacesRepo,
-} from "../../../src/modules/workspaces";
+import { makeWorkspaces, UserDirectory, WorkspacesRepo } from "../../../src/modules/workspaces";
 import { CoreStore, StoreUnavailable } from "../../../src/store/CoreStore";
 import { MemoryTables } from "../../../src/store/tables";
+import { BankAccountReferencesFake } from "../../../src/testing";
 import { invitationHolder } from "../../helpers";
 import {
   ADMIN,
@@ -422,8 +419,8 @@ describe("workspace settings failures", () => {
     ));
 });
 
-const primary = { iban: "CZ6508000000192000145399", currency: "CZK" } as const;
-const alternate = { iban: "CZ6907101781240000004159", currency: "CZK" } as const;
+const primary = { iban: "CZ6508000000192000145399", currency: CurrencyCode.make("CZK") } as const;
+const alternate = { iban: "CZ6907101781240000004159", currency: CurrencyCode.make("CZK") } as const;
 
 const bankSetup = Effect.gen(function* () {
   const { owner, workspaceId } = yield* seed();
@@ -485,12 +482,12 @@ describe("workspace bank account failures", () => {
         const { owner, ws, first } = yield* bankSetup;
         const repo = yield* WorkspacesRepo;
         const before = yield* ws.current(owner).pipe(as(owner));
-        const change = BankAccountInput.make({
+        const change = {
           ...primary,
           id: first.id,
           expectedRevision: first.revision,
-          currency: "EUR",
-        });
+          currency: CurrencyCode.make("EUR"),
+        };
         // The currency check reads the old row and default selection reads the saved row.
         const failWhileCurrencyIs = (currency: "CZK" | "EUR") =>
           withRepo({

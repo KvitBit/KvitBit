@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { inflateRawSync } from "node:zlib";
-import { ReportsModule } from "@kvitbit/core";
+import { exportBlobKey } from "@kvitbit/core";
 import { Caller, ExportId, UserId, Workspaces } from "@kvitbit/domain/contract";
 import { BlobStorage } from "@kvitbit/domain/ports";
 import * as Cause from "effect/Cause";
@@ -9,13 +9,9 @@ import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as WorkflowEngine from "effect/workflow/WorkflowEngine";
-import {
-  DataExportWorkflow,
-  DisabledPushPortsForTests,
-  DisabledWebhookPortsForTests,
-  makeWorkflowHandlersLayer,
-} from "../../src/runtime/workflows";
+import { DataExportWorkflow, makeWorkflowHandlersLayer } from "../../src/runtime/workflows";
 import { runSqlCore } from "../persistence/conformance/sqlCore";
+import { DisabledPushPortsForTests, DisabledWebhookPortsForTests } from "./disabledPorts";
 
 // Entry names and bodies from the classic central directory (the fixture is small).
 const unzip = (bytes: Uint8Array) => {
@@ -61,7 +57,6 @@ test("the Workspace export carries the Tax Profile only when the export row allo
           name: "Tax profile export fixture",
           taxRegime: "non_vat_payer",
           ico: "25596641",
-          address: { city: "Praha", country: "CZ" },
         },
       );
       const profile = JSON.stringify({ firstName: "Jan", birthNumber: "8001011234" });
@@ -79,7 +74,7 @@ test("the Workspace export carries the Tax Profile only when the export row allo
           Effect.provide(workflows),
         );
         expect(outcome).toBe("ready");
-        const body = yield* blobs.get(ReportsModule.exportBlobKey(workspaceId, exportId));
+        const body = yield* blobs.get(exportBlobKey(workspaceId, exportId));
         const chunks = yield* Stream.runCollect(body);
         return unzip(Buffer.concat(chunks));
       });

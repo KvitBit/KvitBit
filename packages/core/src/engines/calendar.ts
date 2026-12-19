@@ -1,5 +1,4 @@
 /** Thin re-export from `@kvitbit/domain/engines` (shared pure Prague calendar engine). */
-export type { CalendarDay } from "@kvitbit/domain/engines";
 export {
   addDays,
   addDaysWithinRange,

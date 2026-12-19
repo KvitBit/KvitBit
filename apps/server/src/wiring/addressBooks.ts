@@ -1,21 +1,23 @@
 /**
- * Wires the CardDAV client and secret box adapters directly to the shared
- * `@kvitbit/domain/ports` `RemoteAddressBook` and `SecretBox` services.
+ * Wires the CardDAV client onto the shared `@kvitbit/domain/ports` `RemoteAddressBook` port
+ * and maps boot-time `SecretBox` keyring errors onto runtime config errors.
  */
 
 import * as Carddav from "@kvitbit/adapters/carddav";
 import { RemoteAddressBook, SecretBox } from "@kvitbit/domain/ports";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import { InvalidRuntimeConfig, loadValidatedAppOrigin, toConfigError } from "../config-contract";
+import { BootRuntimeConfig, InvalidRuntimeConfig, toConfigError } from "../config-contract";
 import { SecretBoxLive } from "./secretBox";
 
 /** Shared `RemoteAddressBook` over the SSRF-pinned CardDAV client. */
 export const bindRemoteAddressBook = (client: Carddav.CarddavClientService) =>
   RemoteAddressBook.of(client);
 
-const RemoteAddressBookLive = loadValidatedAppOrigin.pipe(
-  Effect.map((appOrigin) => bindRemoteAddressBook(Carddav.makeCarddavClient({ appOrigin }))),
+const RemoteAddressBookLive = BootRuntimeConfig.pipe(
+  Effect.map((boot) =>
+    bindRemoteAddressBook(Carddav.makeCarddavClient({ appOrigin: boot.appOrigin })),
+  ),
   Layer.effect(RemoteAddressBook),
 );
 

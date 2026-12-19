@@ -135,3 +135,26 @@ export const PdfWiringConfigSchema: Config.Config<PdfWiringConfig> = Config.all(
     Config.withDefault("/usr/bin/chromium"),
   ),
 });
+
+export const SecretBoxConfigSchema = Effect.gen(function* () {
+  const keys = yield* Config.option(Config.Redacted("KVITBIT_SECRETS_KEYS"));
+  const activeKid = yield* Config.option(Config.String("KVITBIT_SECRETS_ACTIVE_KID"));
+  const presentKeys = Option.filter(keys, (value) =>
+    Str.isNonEmpty(value.pipe(Redacted.value, Str.trim)),
+  );
+  const presentKid = activeKid.pipe(Option.map(Str.trim), Option.filter(Str.isNonEmpty));
+  if (Option.isNone(presentKeys)) {
+    return Option.none();
+  }
+  if (Option.isNone(presentKid)) {
+    return yield* Fn.pipe(
+      InvalidRuntimeConfig.make({
+        field: "KVITBIT_SECRETS_ACTIVE_KID",
+        reason: "KVITBIT_SECRETS_ACTIVE_KID must be set when KVITBIT_SECRETS_KEYS is set",
+      }),
+      toConfigError,
+      Effect.fail,
+    );
+  }
+  return Option.some({ keys: presentKeys.value, activeKid: presentKid.value });
+});

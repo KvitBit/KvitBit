@@ -6,14 +6,16 @@ import * as Schema from "effect/Schema";
 import type { Caller } from "../caller";
 import { EmailTexts } from "../emailTexts";
 import type { Conflict, CoreError, Forbidden, Invalid, NotFound, Unavailable } from "../errors";
-import type { LineId } from "../ids";
 import {
   BankAccountId,
   ContactId,
   DeliveryId,
   DocumentId,
+  LineId,
   NumberingSeriesId,
+  PriceListItemId,
   ScheduleId,
+  WorkspaceId,
 } from "../ids";
 import type { RequestOptions } from "../ports";
 import type { FileDownload } from "../shared";
@@ -30,6 +32,7 @@ import {
   Locale,
   Money,
   PaymentMethod,
+  TaxRegime,
   VatTreatment,
 } from "../vocabulary";
 import type { AuditEntry } from "./audit";
@@ -104,17 +107,93 @@ export const DocumentPatch = Schema.Struct({
 });
 export type DocumentPatch = typeof DocumentPatch.Type;
 
-/** Buyer particulars as printed. Fields not yet specified. */
-export const ContactSnapshot = Schema.Unknown.pipe(Schema.brand("ContactSnapshot"));
+const NullableText = Schema.NullOr(Schema.String);
+
+/** Postal address as printed (contacts' and the Issuing Entity's shape). */
+export const DocumentAddress = Schema.Struct({
+  street: NullableText,
+  city: NullableText,
+  postalCode: NullableText,
+  /** ISO 3166-1 alpha-2. */
+  country: Schema.String,
+});
+export type DocumentAddress = typeof DocumentAddress.Type;
+
+/** Buyer particulars as printed (`DocumentView.contact`). Frozen at issue (rule D10). */
+export const ContactSnapshot = Schema.Struct({
+  contactId: ContactId,
+  name: Schema.String,
+  ico: NullableText,
+  dic: NullableText,
+  legalForm: NullableText,
+  address: DocumentAddress,
+  billingEmails: Schema.Array(Schema.String),
+});
 export type ContactSnapshot = typeof ContactSnapshot.Type;
-/** Issuing Entity particulars, §435 register entry, bank account. Fields not yet specified. */
-export const IssuerSnapshot = Schema.Unknown.pipe(Schema.brand("IssuerSnapshot"));
+
+export const IssuerBankAccount = Schema.Struct({
+  id: BankAccountId,
+  name: NullableText,
+  currency: CurrencyCode,
+  accountNumber: NullableText,
+  iban: NullableText,
+  bic: NullableText,
+});
+export type IssuerBankAccount = typeof IssuerBankAccount.Type;
+
+/** Issuing Entity particulars, §435 register entry, bank account. Frozen at issue (rule D10). */
+export const IssuerSnapshot = Schema.Struct({
+  workspaceId: WorkspaceId,
+  name: Schema.String,
+  ico: NullableText,
+  dic: NullableText,
+  address: DocumentAddress,
+  /** §435 commercial register line, verbatim. */
+  registerEntry: NullableText,
+  email: NullableText,
+  phone: NullableText,
+  web: NullableText,
+  /** Tax Regime in force on the tax point. */
+  regime: TaxRegime,
+  /** The account payments go to; null when the Workspace has none in the document currency. */
+  bankAccount: Schema.NullOr(IssuerBankAccount),
+});
 export type IssuerSnapshot = typeof IssuerSnapshot.Type;
-/** A line with its resolved VatTreatment and rate %. Fields not yet specified. */
-export const LineView = Schema.Unknown.pipe(Schema.brand("LineView"));
+
+/** A line with its resolved VatTreatment and rate %. */
+export const LineView = Schema.Struct({
+  id: LineId,
+  item: Schema.NullOr(PriceListItemId),
+  description: Schema.String,
+  quantity: Schema.NullOr(Schema.BigDecimal),
+  unit: Schema.NullOr(Schema.String),
+  unitPrice: Schema.BigDecimal,
+  treatment: VatTreatment,
+  ratePercent: Schema.BigDecimal,
+  /** quantity x unitPrice, full precision. */
+  amount: Schema.BigDecimal,
+  /** Final Invoice deduction line: the deducted Payment Tax Document (relation "deducts"). */
+  deducts: Schema.NullOr(DocumentId),
+  /** Frozen negative VAT of a deducted PTD bucket, so PDFs compute the exact gross advance deducted. */
+  deductedVat: Schema.BigDecimal.pipe(Schema.NullOr, Schema.optional),
+});
 export type LineView = typeof LineView.Type;
-/** List row: number or draft, contact, dates, total, badges (ui-port notes). Fields not yet specified. */
-export const DocumentSummary = Schema.Unknown.pipe(Schema.brand("DocumentSummary"));
+
+/** List row: number or draft, contact, dates, total, badges (ui-port notes). */
+export const DocumentSummary = Schema.Struct({
+  id: DocumentId,
+  kind: DocumentKind,
+  number: Schema.NullOr(Schema.String),
+  status: DocumentStatus,
+  locked: Schema.Boolean,
+  settlement: DocumentSettlement,
+  overdue: Schema.Boolean,
+  revision: Schema.Int,
+  contact: Schema.Struct({ id: ContactId, name: Schema.String }),
+  issuedOn: IsoDate,
+  dueOn: IsoDate,
+  total: Money,
+});
 export type DocumentSummary = typeof DocumentSummary.Type;
 
 /**

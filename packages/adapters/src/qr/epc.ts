@@ -36,7 +36,7 @@ export interface EpcInput {
   readonly remittance: { readonly reference: string } | { readonly text: string };
 }
 
-export const EPC_LIMITS = { name: 70, reference: 35, text: 140, payloadBytes: 331 } as const;
+const EPC_LIMITS = { name: 70, reference: 35, text: 140, payloadBytes: 331 } as const;
 
 const utf8Length = (s: string): number => new TextEncoder().encode(s).length;
 

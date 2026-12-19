@@ -82,13 +82,6 @@ describe("PersistenceLive SQL conformance (all 12 CoreRepos over PGlite)", () =>
           name: "Kvitbit SQL Test s.r.o.",
           taxRegime: "vat_payer",
           ico: "25596641",
-          dic: "CZ25596641",
-          address: {
-            street: "Václavská 1",
-            city: "Praha",
-            postalCode: "11000",
-            country: "CZ",
-          },
         });
 
         const bank = yield* workspaces.saveBankAccount(
@@ -187,8 +180,14 @@ describe("PersistenceLive SQL conformance (all 12 CoreRepos over PGlite)", () =>
           issuedOn: IsoDate.make("2026-11-20"),
           taxableSupplyOn: IsoDate.make("2026-11-20"),
           currency: CurrencyCode.make("CZK"),
-          total: "2420.00",
-          vat: [{ treatment: "standard", base: "2000.00", vat: "420.00" }],
+          total: BigDecimal.fromStringUnsafe("2420.00"),
+          vat: [
+            {
+              treatment: "standard",
+              base: BigDecimal.fromStringUnsafe("2000.00"),
+              vat: BigDecimal.fromStringUnsafe("420.00"),
+            },
+          ],
           category: "office",
         });
         const expenseId = yield* readExpenseId(expense["id"]);

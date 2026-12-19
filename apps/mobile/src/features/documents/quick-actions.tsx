@@ -14,6 +14,7 @@ import {
   type Remote,
 } from "@kvitbit/ui-port/api";
 import type { LocalStoreService } from "@kvitbit/ui-port/local";
+import { canWriteWorkspace } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
@@ -34,12 +35,11 @@ import {
   RemoteView,
   useOverlay,
 } from "../../ui";
-import { canWriteWorkspace } from "../dashboard/model";
-import { decodeReportView } from "../reports/model";
-import { runFeatureEffect } from "../ui-effect";
+import { decodeReportView } from "../shared/report-codecs";
+import { requestErrorText, usePaymentMutation } from "../shared/request-mutation";
+import { runFeatureEffect } from "../shared/ui-effect";
 import { parseContactSnapshot, todayIsoPrague } from "./codecs";
 import { type RecordPaymentFormValues, RecordPaymentModal } from "./modals";
-import { requestErrorText, usePaymentMutation } from "./request-mutation";
 
 export function DocumentQuickActions({
   documentId,
@@ -59,21 +59,14 @@ export function DocumentQuickActions({
   readonly testID: string;
 }) {
   const [open, setOpen] = useState(false);
-  const { local } = useI18n();
+  const { t } = useI18n();
   if (!(canRecordPayment || canCopyShareLink)) return null;
-  const title = local({
-    cs: "Rychlé akce",
-    en: "Quick actions",
-    pl: "Szybkie akcje",
-    sk: "Rýchle akcie",
-    uk: "Швидкі дії",
-    vi: "Thao tác nhanh",
-  });
+  const title = t("mobile.documents.quickActions");
   return (
     <>
       <IconButton
         icon={Ellipsis}
-        label={quickActionLabel(local, invoiceNumber)}
+        label={quickActionLabel(t, invoiceNumber)}
         testID={testID}
         onPress={() => setOpen(true)}
       />
@@ -92,15 +85,8 @@ export function DocumentQuickActions({
   );
 }
 
-const quickActionLabel = (local: I18n["local"], number: string | null) =>
-  local({
-    cs: `Rychlé akce pro fakturu ${number ?? ""}`,
-    en: `Quick actions for invoice ${number ?? ""}`,
-    pl: `Szybkie akcje dla faktury ${number ?? ""}`,
-    sk: `Rýchle akcie pre faktúru ${number ?? ""}`,
-    uk: `Швидкі дії для рахунку ${number ?? ""}`,
-    vi: `Thao tác nhanh cho hóa đơn ${number ?? ""}`,
-  });
+const quickActionLabel = (t: I18n["t"], number: string | null) =>
+  t("mobile.documents.quickActionsForInvoice", { number: number ?? "" });
 
 function QuickActionsSheet({
   documentId,
@@ -119,7 +105,7 @@ function QuickActionsSheet({
   readonly title: string;
   readonly onClose: () => void;
 }) {
-  const { t, local, text } = useI18n();
+  const { t, text } = useI18n();
   const { run, store } = useApi();
   const overlay = useOverlay();
   const [mode, setMode] = useState<"menu" | "payment" | "copy">("menu");
@@ -143,7 +129,6 @@ function QuickActionsSheet({
         run,
         store,
         onRefresh: docRemote.set,
-        local,
         text,
         overlay,
         t,
@@ -248,7 +233,7 @@ function QuickActionMenu({
   readonly onRecordPayment: () => void;
   readonly onCopyShareLink: () => void;
 }) {
-  const { t, local } = useI18n();
+  const { t } = useI18n();
   return (
     <View className="gap-2">
       {canRecordPayment && (
@@ -262,7 +247,7 @@ function QuickActionMenu({
       {canCopyShareLink ? (
         <Button
           kind="outlined"
-          label={copyShareLabel(doc, t, local)}
+          label={copyShareLabel(doc, t)}
           testID="quick-action-copy-share-link"
           onPress={onCopyShareLink}
         />
@@ -273,17 +258,8 @@ function QuickActionMenu({
   );
 }
 
-const copyShareLabel = (doc: DocumentView, t: I18n["t"], local: I18n["local"]) =>
-  doc.share === null
-    ? local({
-        cs: "Vytvořit odkaz a zkopírovat",
-        en: "Create link and copy",
-        pl: "Utwórz link i skopiuj",
-        sk: "Vytvoriť odkaz a skopírovať",
-        uk: "Створити посилання й скопіювати",
-        vi: "Tạo liên kết và sao chép",
-      })
-    : t("documents.share.copy");
+const copyShareLabel = (doc: DocumentView, t: I18n["t"]) =>
+  doc.share === null ? t("mobile.documents.createLinkAndCopy") : t("documents.share.copy");
 
 interface CopyShareLinkParams {
   readonly store: ReturnType<typeof useApi>["store"];
@@ -291,7 +267,6 @@ interface CopyShareLinkParams {
   readonly doc: DocumentView;
   readonly workspaceId: WorkspaceSummary["id"];
   readonly run: ReturnType<typeof useApi>["run"];
-  readonly local: I18n["local"];
   readonly text: I18n["text"];
   readonly overlay: ReturnType<typeof useOverlay>;
   readonly t: I18n["t"];
@@ -315,13 +290,13 @@ const copyShareLink = Effect.fn("copyShareLink")(function* (params: CopyShareLin
   }
   const url = yield* shareUrl({ ...params, doc: current.value });
   if (url === null) return;
-  const { copyText } = yield* fromMobilePromise(() => import("./clipboard"));
+  const { copyText } = yield* fromMobilePromise(() => import("../../platform/clipboard"));
   const copied = yield* fromMobilePromise(() => copyText(url));
   if (copied) {
     params.overlay.toast(params.t("common.toast.linkCopied"));
     params.onSuccess();
   } else {
-    params.onFailure(clipboardError(params.local));
+    params.onFailure(clipboardError(params.t));
   }
 });
 
@@ -344,15 +319,7 @@ const shareUrl = (params: CopyShareLinkParams) =>
         }),
       );
 
-const clipboardError = (local: I18n["local"]) =>
-  local({
-    cs: "Odkaz se nepodařilo zkopírovat.",
-    en: "Could not copy link.",
-    pl: "Nie udało się skopiować linku.",
-    sk: "Odkaz sa nepodarilo skopírovať.",
-    uk: "Не вдалося скопіювати посилання.",
-    vi: "Không thể sao chép liên kết.",
-  });
+const clipboardError = (t: I18n["t"]) => t("mobile.documents.couldNotCopyLink");
 
 function PaymentQuickAction({
   doc,
@@ -365,7 +332,7 @@ function PaymentQuickAction({
   readonly onActionComplete: () => void;
   readonly onClose: () => void;
 }) {
-  const { t, local, text } = useI18n();
+  const { t, text } = useI18n();
   const overlay = useOverlay();
   const runPayment = usePaymentMutation(workspace.id);
   const [busy, setBusy] = useState(false);
@@ -425,7 +392,7 @@ function PaymentQuickAction({
                 values,
                 runPayment,
                 t,
-                errorTranslator: { local, text },
+                errorTranslator: { t, text },
                 overlay,
                 onActionComplete,
                 onClose: requestClose,
@@ -469,20 +436,8 @@ const amountOf = (amount: string) =>
   Option.getOrElse(BigDecimal.fromString(amount), () => BigDecimal.fromBigInt(0n));
 
 function NoOutstandingBalance() {
-  const { local } = useI18n();
-  return (
-    <Banner
-      tone="info"
-      text={local({
-        cs: "K této faktuře už není evidována dlužná částka.",
-        en: "This invoice no longer has an outstanding balance.",
-        pl: "Ta faktura nie ma już zaległej kwoty.",
-        sk: "K tejto faktúre už nie je evidovaná dlžná suma.",
-        uk: "За цим рахунком більше немає непогашеного залишку.",
-        vi: "Hóa đơn này không còn số dư chưa thanh toán.",
-      })}
-    />
-  );
+  const { t } = useI18n();
+  return <Banner tone="info" text={t("mobile.documents.thisInvoiceNoLongerHas")} />;
 }
 
 const recordPayment = (params: {
@@ -491,7 +446,7 @@ const recordPayment = (params: {
   readonly values: RecordPaymentFormValues;
   readonly runPayment: ReturnType<typeof usePaymentMutation>;
   readonly t: I18n["t"];
-  readonly errorTranslator: Pick<I18n, "local" | "text">;
+  readonly errorTranslator: Pick<I18n, "t" | "text">;
   readonly overlay: ReturnType<typeof useOverlay>;
   readonly onActionComplete: () => void;
   readonly onClose: () => void;

@@ -4,7 +4,7 @@
  * column, so rows report revision 1; deliveries use theirs. Idempotent inserts use
  * ON CONFLICT DO NOTHING so a retry never aborts the host transaction.
  */
-import { NotificationsModule, NotificationsRepo } from "@kvitbit/core";
+import { deliveryChannel, deliveryTargetKey, NotificationsRepo } from "@kvitbit/core";
 import {
   AlertEventId,
   AlertEventStatus,
@@ -399,8 +399,8 @@ const insertDeliveryOp = (
   sends: ReturnType<SqlClient.SqlClient["unsafe"]>,
 ): Repo["insertDelivery"] =>
   Effect.fn("NotificationsRepo.insertDelivery")(function* (row) {
-    const channel = NotificationsModule.deliveryChannel(row.target);
-    const targetAddress = NotificationsModule.deliveryTargetKey(row.target);
+    const channel = deliveryChannel(row.target);
+    const targetAddress = deliveryTargetKey(row.target);
     const targetEmail = row.target._tag === "Email" ? row.target.address : null;
     const targetDeviceId = row.target._tag === "PushDevice" ? row.target.deviceId : null;
     const targetPersonalWebhookId =

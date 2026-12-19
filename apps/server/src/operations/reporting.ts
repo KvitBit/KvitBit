@@ -8,7 +8,7 @@ import {
   PageQueryFields,
   ReportGroupBy,
 } from "@kvitbit/api-contract";
-import { type AddressBooks, ReportsModule } from "@kvitbit/core";
+import { type AddressBooks, parseTaxExportQuery } from "@kvitbit/core";
 import {
   AddressBookId,
   ContactId,
@@ -115,7 +115,7 @@ function reportAndImportOps({
       run: Effect.fnUntraced(function* ({ caller, params, payload }) {
         const { form } = yield* decodeParams({ schema: TaxExportParams, params });
         const decoded = yield* decodePayload({ schema: TaxExportPayload, payload });
-        const query = yield* ReportsModule.Epo.parseTaxExportQuery({ ...decoded, form });
+        const query = yield* parseTaxExportQuery({ ...decoded, form });
         return yield* reports.taxExportPreview(caller, query);
       }),
     }),
@@ -279,7 +279,7 @@ export const buildReportingDownloadOps = ({
     run: Effect.fnUntraced(function* ({ caller, params, payload }) {
       const { workspaceId, form } = yield* decodeParams({ schema: TaxExportParams, params });
       const decoded = yield* decodePayload({ schema: TaxExportPayload, payload });
-      const query = yield* ReportsModule.Epo.parseTaxExportQuery({ ...decoded, form });
+      const query = yield* parseTaxExportQuery({ ...decoded, form });
       const download = yield* reports.taxExportFile(caller, query);
       yield* analytics.capture({
         event: "tax_export_downloaded",

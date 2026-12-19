@@ -8,16 +8,45 @@ import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import type * as Schema from "effect/Schema";
-import {
-  LocalEngine,
-  type Reply,
-  recordIdOf,
-  type ScopeStorage,
-  touchedAggregates,
-} from "../../src/local";
+import { type Reply, recordIdOf, type ScopeStorage, touchedAggregates } from "../../src/local";
+import { LocalEngineTesting } from "../../src/testing";
 import { Fake, run, setup, USER, WS, WS2 } from "./support";
 
 const scope = { _tag: "Workspace", workspaceId: WS } as const;
+const CAPTURE_ID = "01932f5e-7b6a-7c3d-8e9f-0000000000c1";
+const expenseOk = (id: string, revision: number): Reply => ({
+  _tag: "Ok",
+  id,
+  revision,
+  body: {
+    id,
+    revision,
+    status: "incomplete",
+    supplier: null,
+    supplierDocumentNumber: null,
+    variableSymbol: null,
+    issuedOn: null,
+    taxableSupplyOn: null,
+    dueOn: null,
+    currency: null,
+    total: null,
+    vat: null,
+    totals: null,
+    selfAssessed: [],
+    fx: null,
+    totalCzk: null,
+    deductibility: "full",
+    deductibleVat: null,
+    deductibleVatCzk: null,
+    category: null,
+    tags: [],
+    note: "first",
+    attachments: [],
+    payment: { settlement: "unpaid", paid: null, payments: 0 },
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+  },
+});
 const ok = (id: string, revision: number): Reply => ({
   _tag: "Ok",
   id,
@@ -63,9 +92,9 @@ test("restart preserves a price edit behind its create and a lost reply reuses t
       expect(pendingRows).toHaveLength(2);
       server.next.push({ _tag: "Network" }, ok(mintedId ?? "item", 4), stale);
       yield* Ref.set(origin.online, true);
-      yield* LocalEngine.drainAll(restored.engine);
+      yield* LocalEngineTesting.drainAll(restored.engine);
       yield* clock.advance(60000);
-      yield* LocalEngine.drainAll(restored.engine);
+      yield* LocalEngineTesting.drainAll(restored.engine);
       expect(Arr.map(server.sent, (row) => row.kind)).toEqual([
         "priceList.create",
         "priceList.create",
@@ -107,7 +136,7 @@ test("expense edits preserve user input on conflict until explicit retry", async
       });
       server.next.push(ok(mintedId, 5), stale);
       yield* Ref.set(origin.online, true);
-      yield* LocalEngine.drainAll(tab.engine);
+      yield* LocalEngineTesting.drainAll(tab.engine);
       const [edit] = yield* tab.store.outbox(scope);
       expect(edit).toMatchObject({
         aggregate: `expense:${mintedId}`,
@@ -117,7 +146,7 @@ test("expense edits preserve user input on conflict until explicit retry", async
       });
       server.next.push(ok(mintedId, 7));
       if (edit !== undefined) yield* tab.store.resolve(scope, edit.id, 6);
-      yield* LocalEngine.drainAll(tab.engine);
+      yield* LocalEngineTesting.drainAll(tab.engine);
       expect(server.sent.at(-1)?.expectedRevision).toBe(6);
       const storage = yield* tab.engine.persistence.open({ ...scope, userId: USER });
       const cached = yield* storage.readRecord("expenses", mintedId);
@@ -138,13 +167,13 @@ test("only the capture job retries its create, including after a lost reply", as
         headers: { "idempotency-key": key },
         payload: receipt,
       };
-      server.next.push({ _tag: "Network" }, ok("capture", 1));
+      server.next.push({ _tag: "Network" }, expenseOk(CAPTURE_ID, 1));
       const lost = yield* Effect.flip(tab.store.recordForCapture(request));
       expect(lost).toBeDefined();
       const outbox = yield* tab.store.outbox(scope);
       expect(outbox).toEqual([]);
       const confirmed = yield* tab.store.recordForCapture(request);
-      expect(confirmed).toMatchObject({ id: "capture" });
+      expect(confirmed).toMatchObject({ id: CAPTURE_ID });
       expect(Arr.map(server.sent, (row) => row.requestKey)).toEqual([key, key]);
       yield* tab.session.onSessionLost;
       const paused = yield* Effect.flip(tab.store.recordForCapture(request));
@@ -200,8 +229,8 @@ for (const price of [true, false]) {
 
         server.next.push(ok(mintedId, 1), ok(mintedId, 2));
         yield* Ref.set(origin.online, true);
-        yield* LocalEngine.drainAll(peer.engine);
-        yield* LocalEngine.drainAll(peer.engine);
+        yield* LocalEngineTesting.drainAll(peer.engine);
+        yield* LocalEngineTesting.drainAll(peer.engine);
         expect(Arr.map(server.sent.slice(-2), (row) => row.expectedRevision)).toEqual([null, 1]);
         expect(server.sent.at(-1)?.target).toEqual({ _tag: "Server", id: mintedId });
         const storage = yield* tab.engine.persistence.open({ ...scope, userId: USER });
@@ -259,7 +288,7 @@ test("offline activation leaves unsent creates eligible after a day without conn
       yield* tab.store.write("priceList.create", { workspaceId: WS, payload: item("offline") });
       const restored = yield* Fake.openTab(origin, server, clock);
       yield* restored.session.activate(USER);
-      yield* LocalEngine.drainAll(restored.engine);
+      yield* LocalEngineTesting.drainAll(restored.engine);
       const rows = yield* restored.store.outbox(scope);
       expect(rows).toHaveLength(2);
       for (const row of rows) {
@@ -270,7 +299,7 @@ test("offline activation leaves unsent creates eligible after a day without conn
       server.up = true;
       server.next.push(ok("expense", 1), ok("item", 1));
       yield* Ref.set(origin.online, true);
-      yield* LocalEngine.drainAll(restored.engine);
+      yield* LocalEngineTesting.drainAll(restored.engine);
       expect(Arr.map(server.sent, (row) => row.requestKey)).toEqual(
         Arr.map(rows, (row) => row.requestKey),
       );
@@ -318,7 +347,7 @@ test.each(["expenses.record", "priceList.create"] as const)(
           persistence: { ...restored.engine.persistence, open: () => Effect.succeed(delayed) },
         };
         yield* Ref.set(online, true);
-        yield* LocalEngine.makeSession(engine).activate(USER);
+        yield* LocalEngineTesting.makeSession(engine).activate(USER);
         yield* Deferred.await(picked);
         server.up = false;
         yield* Ref.set(online, false);
@@ -331,7 +360,7 @@ test.each(["expenses.record", "priceList.create"] as const)(
         server.up = true;
         server.next.push(ok("record", 1));
         yield* Ref.set(online, true);
-        yield* LocalEngine.drainAll(engine);
+        yield* LocalEngineTesting.drainAll(engine);
         expect(Arr.map(server.sent, (sent) => sent.requestKey)).toEqual(
           Arr.map(queued, (entry) => entry.requestKey),
         );
@@ -351,14 +380,14 @@ test("cancelling an offline retry preserves the replay cutoff of a lost reply", 
       expect(original?.attempts).toBe(1);
       yield* clock.advance(60000);
       const connected = yield* Ref.make(true);
-      yield* LocalEngine.drainAll({
+      yield* LocalEngineTesting.drainAll({
         ...tab.engine,
         coordination: { ...tab.engine.coordination, online: Ref.getAndSet(connected, false) },
       });
       const [cancelled] = yield* tab.store.outbox(scope);
       expect(cancelled).toEqual(original);
       yield* clock.advance(24 * 60 * 60 * 1000);
-      yield* LocalEngine.drainAll(tab.engine);
+      yield* LocalEngineTesting.drainAll(tab.engine);
       const [expired] = yield* tab.store.outbox(scope);
       expect(expired?.state._tag).toBe("Unconfirmed");
       expect(server.sent).toHaveLength(1);
@@ -388,9 +417,9 @@ test.each(["discardUnsynced", "sessionLost"] as const)(
           ...tab.engine,
           coordination: { ...tab.engine.coordination, online },
         };
-        const draining = yield* Effect.forkChild(LocalEngine.drainAll(engine));
+        const draining = yield* Effect.forkChild(LocalEngineTesting.drainAll(engine));
         yield* Deferred.await(probing);
-        const session = LocalEngine.makeSession(engine);
+        const session = LocalEngineTesting.makeSession(engine);
         if (action === "sessionLost") yield* session.onSessionLost;
         else yield* session.signOut(action);
         yield* Deferred.succeed(release, undefined);
@@ -404,7 +433,7 @@ test.each(["discardUnsynced", "sessionLost"] as const)(
         yield* clock.advance(24 * 60 * 60 * 1000);
         server.next.push(ok("expense", 1));
         yield* session.activate(USER);
-        yield* LocalEngine.drainAll(engine);
+        yield* LocalEngineTesting.drainAll(engine);
         expect(server.sent).toHaveLength(1);
         expect(server.sent[0]?.requestKey).toBe(paused?.requestKey);
         const remaining = yield* storage.readOutbox;

@@ -54,7 +54,7 @@ import { createAddressBookRoutes } from "./address-books";
 import { demoTemplates } from "./documents";
 import { type DemoRoute, status } from "./router";
 import { DEMO_USER, demoId } from "./shell";
-import { DEMO_CURRENT_SESSION_ID, type DemoStore, defaultDemoStore } from "./store";
+import { DEMO_CURRENT_SESSION_ID, type DemoStore } from "./store";
 import { createTaxProfileRoutes, demoTaxDefaults, demoTaxProfile } from "./tax-profile";
 
 const ownerId = UserId.make(DEMO_USER.id);
@@ -792,5 +792,3 @@ export const createSettingsRoutes = (store: DemoStore): ReadonlyArray<DemoRoute>
   ...passkeyRoutes(store),
   ...sessionRoutes(store),
 ];
-
-export const routes: ReadonlyArray<DemoRoute> = createSettingsRoutes(defaultDemoStore);

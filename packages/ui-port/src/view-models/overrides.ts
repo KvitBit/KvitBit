@@ -19,8 +19,6 @@ export type {
   DocumentOverrides as DocumentBillingValues,
   EffectiveBilling,
   PartialWorkspaceBillingDefaults as WorkspaceBillingDefaults,
-  Resolved,
-  SettingLayers,
   SettingSource,
 } from "@kvitbit/domain/engines";
 export {

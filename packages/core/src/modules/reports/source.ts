@@ -80,7 +80,7 @@ export interface ReportDocument {
 }
 
 /** A counterparty's tax identity: DIČ or EU VAT ID as entered, IČO, ISO 3166-1 alpha-2 country. */
-export interface ReportCounterparty {
+interface ReportCounterparty {
   readonly dic: string | null;
   readonly ico: string | null;
   readonly country: string;

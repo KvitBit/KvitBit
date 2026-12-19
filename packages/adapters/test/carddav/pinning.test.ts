@@ -5,7 +5,7 @@
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import * as Effect from "effect/Effect";
-import { defaultPolicy, type EgressPolicy, makeEgress } from "../../src/carddav";
+import { defaultPolicy, type EgressPolicy, makeEgress } from "../../src/carddav/egress";
 import { outcome, startServer, startSniServer, testPolicy } from "./harness";
 
 const redirect = (to: string, status = 302) =>

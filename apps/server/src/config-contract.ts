@@ -11,9 +11,11 @@ import {
   resolveEdgeConfig,
   resolveKvitbitEnv,
   resolveOAuthPair,
+  type ValidatedRuntimeEnv,
   validateAppOrigin,
 } from "@kvitbit/config-contract";
 import * as Config from "effect/Config";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
@@ -21,20 +23,14 @@ import * as Redacted from "effect/Redacted";
 export {
   BANK_MAIL_ENV_VARS,
   BLOB_DRIVERS,
-  type BlobDriver,
   BOT_PROTECTION_MODES,
-  bankMailConfigFromEnv,
   composeRawEnvLayers as composeRuntimeEnvLayers,
-  DATABASE_ROLE_ENV_VARS,
-  DATABASE_ROLES,
-  type DatabaseRole,
   EDGE_PROVIDERS,
   EMAIL_MODES,
   FORBIDDEN_OPT_OUT_ENV_VARS,
   InvalidRuntimeConfig,
   KVITBIT_ENVS,
   type KvitbitEnv,
-  LEGACY_DATABASE_ROLE_ENV_VARS,
   liftValidation,
   loadBootRuntimeConfig,
   makeRawEnvLayer as makeRuntimeEnvLayer,
@@ -43,48 +39,38 @@ export {
   PROD_EMAIL_MODES,
   PROD_PUSH_MODES,
   PROD_WEBHOOK_MODES,
-  PUSH_ENV_VARS,
   PUSH_MODES,
-  type PushMode,
-  pushConfigFromEnv,
-  type RawBankMailConfig,
-  RawEnv as RuntimeEnv,
-  type RawPushConfig,
-  type RawWebhookConfig,
   RESOLVED_BOT_PROTECTION_MODES,
   RESOLVED_EMAIL_MODES,
-  type ResolvedBankMailConfig,
-  type ResolvedBankMailDomain,
   type ResolvedBlobConfig,
   type ResolvedBotProtectionConfig,
   type ResolvedEdgeConfig,
   type ResolvedEmailConfig,
   type ResolvedFcmCredentials,
   type ResolvedPushConfig,
-  type ResolvedVapidCredentials,
   type ResolvedWebhookCipher,
   type ResolvedWebhookConfig,
-  requireDatabaseRoleUrl,
   resolveBankMailConfig,
-  resolveBankMailDomain,
   resolveBlobConfig,
   resolveBotProtectionConfig,
-  resolveEdgeConfig,
   resolveEmailConfig,
   resolveKvitbitEnv,
   resolvePushConfig,
   resolveWebhookConfig,
   SERVER_WORKLOADS,
-  type ServerWorkload,
   toConfigError,
   type ValidatedRuntimeEnv,
-  type ValidationResult,
   validateServerRuntimeEnv,
-  WEBHOOK_ENV_VARS,
   WEBHOOK_MODES,
-  type WebhookMode,
-  webhookConfigFromEnv,
 } from "@kvitbit/config-contract";
+
+/**
+ * Validated boot-time runtime configuration provided once at process startup (`main.ts` and
+ * `worker.ts`) after `loadBootRuntimeConfig` succeeds. Secret fields are `Redacted`.
+ */
+export class BootRuntimeConfig extends Context.Service<BootRuntimeConfig, ValidatedRuntimeEnv>()(
+  "@kvitbit/server/config-contract/BootRuntimeConfig",
+) {}
 
 const loadOAuthPair = Effect.fn("loadOAuthPair")(function* (
   idKey: string,

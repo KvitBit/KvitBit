@@ -19,10 +19,10 @@ import {
   ExpenseRecords,
   ExpenseRecordsLive,
   ExpensesRepo,
-  ExpensesRepoMemory,
 } from "../../../src/modules/expenses";
 import { viewFields } from "../../../src/modules/expenses/model";
 import { CoreStore, StoreUnavailable, UniqueViolation } from "../../../src/store/CoreStore";
+import { ExpensesRepoMemory } from "../../../src/testing";
 import { MemoryTables, WORKSPACE_B, WORKSPACE_A as ws } from "../../helpers";
 import { TestCaller } from "../../helpers/callerContext";
 import { attachmentFields, bytesOf, czkInput, expenseId, record, scenario } from "./fixtures";

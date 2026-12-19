@@ -42,8 +42,64 @@
         "!packages/adapters/src/carddav/egress.ts",
         // The separate daily text file is outside ČNB's Swagger API.
         "!packages/adapters/src/fx/CnbDailyTxt.ts",
-        "!apps/server/src/http/{analyticsProxy,feedback/issue,feedback/routes,mobile/storage}.ts",
-        "!apps/server/src/wiring/attachmentInventory.ts"
+        "!apps/server/src/http/{analyticsProxy,feedback/issue,feedback/routes}.ts"
+      ]
+    },
+    {
+      "path": "./lint/no-raw-aead.grit",
+      "resolutionKind": "config",
+      "includes": [
+        "{apps,packages,infra}/*/src/**",
+        "apps/mobile/app/**",
+        "src/**",
+        "!**/{test,tests,testing,__tests__,__fixtures__,generated}/**",
+        "!**/*.{test,spec,test-utils}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
+        "!packages/adapters/src/crypto/**",
+        // RFC 8291 Web Push content encryption derives a per-message aes128gcm CEK.
+        "!packages/adapters/src/push/webpush.ts",
+        // Alchemy CLI state encryption runs outside the server adapter stack.
+        "!infra/alchemy/src/state-encryption.ts"
+      ]
+    },
+    {
+      "path": "./lint/no-ip-range-policy.grit",
+      "resolutionKind": "config",
+      "includes": [
+        "{apps,packages,infra}/*/src/**",
+        "apps/mobile/app/**",
+        "src/**",
+        "!**/{test,tests,testing,__tests__,__fixtures__,generated}/**",
+        "!**/*.{test,spec,test-utils}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
+        "!packages/adapters/src/egress/address.ts",
+        // Validates PostHog URL hostname syntax without enforcing egress IP ranges.
+        "!infra/alchemy/src/config.ts"
+      ]
+    },
+    {
+      "path": "./lint/no-optional-service-lookup.grit",
+      "resolutionKind": "config",
+      "includes": ["apps/server/src/**"]
+    },
+    {
+      "path": "./lint/no-hidden-metadata.grit",
+      "resolutionKind": "config",
+      "includes": ["apps/server/src/**", "packages/core/src/**"]
+    },
+    {
+      "path": "./lint/no-wiring-config-read.grit",
+      "resolutionKind": "config",
+      "includes": ["apps/server/src/wiring/**", "!apps/server/src/wiring/config.ts"]
+    },
+    {
+      "path": "./lint/no-sql-in-handlers.grit",
+      "resolutionKind": "config",
+      "includes": [
+        "apps/server/src/http/groups/**",
+        // Remaining SQL-backed groups not yet extracted into services.
+        "!apps/server/src/http/groups/connectedApps.ts",
+        "!apps/server/src/http/groups/notifications.ts",
+        "!apps/server/src/http/groups/team.ts",
+        "!apps/server/src/http/groups/workspace/revokeCredentials.ts"
       ]
     },
     {
@@ -133,6 +189,11 @@
       "includes": ["**", "!**/generated/**"]
     },
     {
+      "path": "./lint/no-direct-bun-spawn-or-stdio.grit",
+      "resolutionKind": "config",
+      "includes": ["infra/alchemy/src/release/**"]
+    },
+    {
       "path": "./lint/no-bare-promises.grit",
       "resolutionKind": "config",
       "includes": [
@@ -210,6 +271,47 @@
         "!apps/web/src/start.ts",
         "!apps/web/src/entry-server.ts",
         "!apps/web/src/demo/layer.ts"
+      ]
+    },
+    {
+      "path": "./lint/no-ui-port-testing-in-prod.grit",
+      "resolutionKind": "config",
+      "includes": [
+        "{apps,packages,infra}/*/src/**",
+        "apps/mobile/app/**",
+        "src/**",
+        "!**/{test,tests,testing,__tests__,__fixtures__,generated}/**",
+        "!**/*.{test,spec,test-utils}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"
+      ]
+    },
+    {
+      "path": "./lint/no-mock-module-outside-testing.grit",
+      "resolutionKind": "config",
+      "includes": [
+        "apps/mobile/src/**",
+        "!apps/mobile/src/testing/**",
+        "!apps/mobile/src/**/*-stand-in.{ts,tsx}"
+      ]
+    },
+    {
+      "path": "./lint/no-direct-async-storage.grit",
+      "resolutionKind": "config",
+      "includes": [
+        "apps/mobile/src/**",
+        "apps/mobile/app/**",
+        "!apps/mobile/src/local/**",
+        "!apps/mobile/src/platform/**",
+        "!apps/mobile/src/testing/**"
+      ]
+    },
+    {
+      "path": "./lint/no-app-browser-globals.grit",
+      "resolutionKind": "config",
+      "includes": [
+        "apps/web/src/app/**",
+        "!apps/web/src/app/browser.ts",
+        // WebAuthn calls navigator.credentials.{get,create} directly as a browser credential SDK.
+        "!apps/web/src/app/webauthn.ts"
       ]
     },
     {
@@ -405,7 +507,9 @@
         "apps/web/**",
         "apps/server/**",
         "!**/{test,tests,testing,__tests__,__fixtures__,generated}/**",
-        "!**/*.{test,spec,test-utils}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"
+        "!**/*.{test,spec,test-utils}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
+        // Cross-surface capability audit script comparing HTTP, web, and mobile dispositions.
+        "!apps/server/core-surface-audit.ts"
       ]
     },
     {
@@ -492,6 +596,27 @@
         "!apps/mobile/src/ui/**",
         "!**/{test,tests,testing,__tests__,__fixtures__,generated}/**",
         "!**/*.{test,spec,test-utils}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"
+      ]
+    },
+    {
+      "path": "./lint/no-passthrough-service-alias.grit",
+      "resolutionKind": "config",
+      "includes": ["packages/core/src/**"]
+    },
+    {
+      "path": "./lint/no-scripts-relative-workspace-imports.grit",
+      "resolutionKind": "config",
+      "includes": [
+        "scripts/**",
+        // Alert inbox parses raw mail with the forwarder's internal MIME parser.
+        "!scripts/alert-inbox/{dkim,format}.ts",
+        // Migration safety checks read Alchemy's internal release migration contracts.
+        "!scripts/check-{contraction-soak,migration-compat}.ts",
+        // Mobile release scripts share pure release layout helpers under apps/mobile/release.
+        "!scripts/release/mobile-{auto-release,release}.ts",
+        // System notice CLI and its test connect through the server's database layers.
+        "!scripts/system-notice.ts",
+        "!scripts/system-notice.test.ts"
       ]
     },
     {
@@ -642,7 +767,8 @@
               "level": "error",
               "options": {
                 "paths": {
-                  "@kvitbit/core/runtime": "The core runtime port is reserved for server runtime and worker wiring."
+                  "@kvitbit/core/runtime": "The core runtime port is reserved for server runtime and worker wiring.",
+                  "@kvitbit/core/testing": "@kvitbit/core/testing is reserved for tests and trace replays; never import it in app source."
                 },
                 "patterns": [
                   {
@@ -680,7 +806,8 @@
               "level": "error",
               "options": {
                 "paths": {
-                  "@kvitbit/core/runtime": "The core runtime port is reserved for server runtime and worker wiring."
+                  "@kvitbit/core/runtime": "The core runtime port is reserved for server runtime and worker wiring.",
+                  "@kvitbit/core/testing": "@kvitbit/core/testing is reserved for tests and trace replays; never import it in app source."
                 },
                 "patterns": [
                   {
@@ -725,7 +852,12 @@
             "noRestrictedImports": {
               "level": "error",
               "options": {
-                "paths": {},
+                "paths": {
+                  "@kvitbit/core": "ui-port is browser/RN safe; import from @kvitbit/core/contract or @kvitbit/core/engines.",
+                  "@kvitbit/core/runtime": "ui-port is browser/RN safe; import from @kvitbit/core/contract or @kvitbit/core/engines.",
+                  "@kvitbit/core/ports": "ui-port is browser/RN safe; import from @kvitbit/core/contract or @kvitbit/core/engines.",
+                  "@kvitbit/core/testing": "@kvitbit/core/testing is reserved for tests; never import it in ui-port source."
+                },
                 "patterns": [
                   {
                     "group": [
@@ -762,7 +894,8 @@
               "level": "error",
               "options": {
                 "paths": {
-                  "@kvitbit/core/runtime": "The core runtime port is reserved for server runtime and worker wiring."
+                  "@kvitbit/core/runtime": "The core runtime port is reserved for server runtime and worker wiring.",
+                  "@kvitbit/core/testing": "@kvitbit/core/testing is reserved for tests and trace replays; never import it in app source."
                 },
                 "patterns": [
                   {
@@ -800,6 +933,10 @@
                     // Relative only: a bare `**/local` would also catch the `@kvitbit/ui-port/local` port.
                     "group": ["../**/local", "../**/local/**", "./**/local", "./**/local/**"],
                     "message": "The local adapter (IndexedDB, Web Locks, KeyValue, coordination) stays inside apps/web/src/local; import the ports from @kvitbit/ui-port/local (ADR-0014)."
+                  },
+                  {
+                    "group": ["@kvitbit/local-adapters", "@kvitbit/local-adapters/**"],
+                    "message": "Only composition roots and apps/web/src/local use @kvitbit/local-adapters; import the ports from @kvitbit/ui-port/local (ADR-0014)."
                   },
                   {
                     "group": ["effect/http", "effect/http/**"],
@@ -842,7 +979,8 @@
               "level": "error",
               "options": {
                 "paths": {
-                  "@kvitbit/core/runtime": "The core runtime port is reserved for server runtime and worker wiring."
+                  "@kvitbit/core/runtime": "The core runtime port is reserved for server runtime and worker wiring.",
+                  "@kvitbit/core/testing": "@kvitbit/core/testing is reserved for tests and trace replays; never import it in app source."
                 },
                 "patterns": [
                   {
@@ -882,6 +1020,10 @@
                     "message": "The local adapter (IndexedDB, Web Locks, KeyValue, coordination) stays inside apps/web/src/local; import the ports from @kvitbit/ui-port/local (ADR-0014)."
                   },
                   {
+                    "group": ["@kvitbit/local-adapters", "@kvitbit/local-adapters/**"],
+                    "message": "Only composition roots and apps/web/src/local use @kvitbit/local-adapters; import the ports from @kvitbit/ui-port/local (ADR-0014)."
+                  },
+                  {
                     "group": ["effect/http", "effect/http/**"],
                     "message": "Raw HTTP belongs to apps/web/src/local and the composition roots (ADR-0014)."
                   },
@@ -914,7 +1056,12 @@
             "noRestrictedImports": {
               "level": "error",
               "options": {
-                "paths": {},
+                "paths": {
+                  "@kvitbit/core": "ui-port is browser/RN safe; import from @kvitbit/core/contract or @kvitbit/core/engines.",
+                  "@kvitbit/core/runtime": "ui-port is browser/RN safe; import from @kvitbit/core/contract or @kvitbit/core/engines.",
+                  "@kvitbit/core/ports": "ui-port is browser/RN safe; import from @kvitbit/core/contract or @kvitbit/core/engines.",
+                  "@kvitbit/core/testing": "@kvitbit/core/testing is reserved for tests; never import it in ui-port source."
+                },
                 "patterns": [
                   {
                     "group": [
@@ -934,6 +1081,10 @@
                   {
                     "group": ["effect/http", "effect/http/**"],
                     "message": "Raw HTTP belongs to apps/web/src/local and the composition roots (ADR-0014)."
+                  },
+                  {
+                    "group": ["@kvitbit/local-adapters", "@kvitbit/local-adapters/**"],
+                    "message": "The ui-port local engine must never depend on @kvitbit/local-adapters (ADR-0014)."
                   }
                 ]
               }
@@ -1007,6 +1158,33 @@
         }
       }
     },
+    // Keep Node globals and host-OS reads in host.ts and main.ts; commands use CliHost and Stdio.
+    {
+      "includes": ["packages/cli/src/**", "!packages/cli/src/host.ts", "!packages/cli/src/main.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedGlobals": {
+              "level": "error",
+              "options": {
+                "deniedGlobals": {
+                  "process": "Use CliHost or Effect Stdio instead of the process global."
+                }
+              }
+            },
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "node:os": "Read host platform, hostname and home directory through CliHost.",
+                  "node:process": "Use CliHost or Effect Stdio instead of node:process."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     // Metro loads the configuration in its Node host.
     {
       "includes": ["apps/mobile/metro.config.cjs"],
@@ -1019,7 +1197,7 @@
     },
     // Keep the cookie mirror synchronous for browsers without Cookie Store.
     {
-      "includes": ["apps/web/src/app/prefs.ts"],
+      "includes": ["apps/web/src/app/browser.ts"],
       "linter": { "rules": { "suspicious": { "noDocumentCookie": "off" } } }
     },
     // Feedback captures rendered text, including CSS transforms and layout-dependent whitespace.
@@ -1031,8 +1209,9 @@
       "includes": [
         // Vite resolves ?inline and embeds the CSS in the feedback shadow root.
         "apps/web/src/runtime/feedback/view.ts",
-        // The test exercises Bun and TypeScript self-resolution through package exports.
-        "packages/brand/test/package-exports.test.ts"
+        // These tests exercise Bun and TypeScript self-resolution through package exports.
+        "packages/brand/test/package-exports.test.ts",
+        "packages/core/test/e2e/**"
       ],
       "linter": { "rules": { "correctness": { "noUnresolvedImports": "off" } } }
     },
@@ -1058,6 +1237,24 @@
       "includes": ["apps/mobile/src/config/env.ts"],
       "linter": {
         "rules": { "correctness": { "noProcessGlobal": "off" }, "style": { "noProcessEnv": "off" } }
+      }
+    },
+    {
+      "includes": ["infra/alchemy/src/release/**", "infra/alchemy/test/release-*.test.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedGlobals": {
+              "level": "error",
+              "options": {
+                "deniedGlobals": {
+                  "fetch": "Release HTTP calls go through Effect HttpClient.HttpClient.",
+                  "globalThis": "Inject Effect services (HttpClient, Console, ChildProcessSpawner) instead of accessing or spying on globalThis."
+                }
+              }
+            }
+          }
+        }
       }
     },
     // Mobile design-system import guards. An override replaces noRestrictedImports options, so each
@@ -1146,15 +1343,15 @@
         }
       }
     },
-    // Mobile features and routes use LocalStore, never the transport or local adapter directly (ADR-0014).
+    // Mobile routes and shell use LocalStore, never the transport or local adapter directly (ADR-0014).
     {
       "includes": [
-        "apps/mobile/src/features/**/*.ts",
-        "apps/mobile/src/features/**/*.tsx",
         "apps/mobile/app/**/*.ts",
         "apps/mobile/app/**/*.tsx",
-        "!apps/mobile/src/features/**/*.test.ts",
-        "!apps/mobile/src/features/**/*.test.tsx"
+        "apps/mobile/src/shell/**/*.ts",
+        "apps/mobile/src/shell/**/*.tsx",
+        "!apps/mobile/src/shell/**/*.test.ts",
+        "!apps/mobile/src/shell/**/*.test.tsx"
       ],
       "linter": {
         "rules": {
@@ -1190,11 +1387,244 @@
                   },
                   {
                     "group": ["**/api/transport", "**/api/transport/**"],
+                    "message": "Only composition roots and apps/mobile/src/local use the transport; mobile routes and shell use LocalStore (ADR-0014)."
+                  },
+                  {
+                    "group": ["../**/local", "../**/local/**", "./**/local", "./**/local/**"],
+                    "message": "The mobile local adapter stays inside apps/mobile/src/local; import the ports from @kvitbit/ui-port/local (ADR-0014)."
+                  },
+                  {
+                    "group": ["@kvitbit/local-adapters", "@kvitbit/local-adapters/**"],
+                    "message": "Only composition roots and apps/mobile/src/local use @kvitbit/local-adapters; mobile routes and shell use LocalStore (ADR-0014)."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    // Mobile features use LocalStore (ADR-0014) and stay isolated from sibling features (only ../shared/** is allowed).
+    {
+      "includes": [
+        "apps/mobile/src/features/**/*.ts",
+        "apps/mobile/src/features/**/*.tsx",
+        "!apps/mobile/src/features/**/*.test.ts",
+        "!apps/mobile/src/features/**/*.test.tsx"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "@kvitbit/core/runtime": "The core runtime port is reserved for server runtime and worker wiring.",
+                  "@kvitbit/core/testing": "@kvitbit/core/testing is reserved for tests and trace replays; never import it in app source.",
+                  "lucide-react-native": "Import each icon from its own entry, as in `import Mail from \"lucide-react-native/icons/mail\"`: Metro bundles every icon the root entry exports.",
+                  "lucide-react-native/icons": "Import each icon from its own entry, as in `import Mail from \"lucide-react-native/icons/mail\"`: Metro bundles every icon the barrel entry exports.",
+                  "react-native": {
+                    "importNames": ["Text", "TextInput"],
+                    "message": "Use Text (src/ui/text.ts) or TextField (src/ui/field.tsx), which apply the theme type scale and font settings."
+                  }
+                },
+                "patterns": [
+                  {
+                    "group": [
+                      "**/core/src/runtime*",
+                      "**/core/src/jobs*",
+                      "**/core/src/internal/system*",
+                      "**/core/src/modules/documents/deliveries/steps*",
+                      "**/core/src/modules/documents/reminders/select*",
+                      "**/core/src/modules/notifications/steps*",
+                      "**/core/src/modules/notifications/webhook-steps*",
+                      "**/core/src/modules/reports/exports*",
+                      "**/core/src/modules/notifications/digests*",
+                      "**/core/src/modules/recurring/issuance*",
+                      "**/core/src/modules/addressBooks/probe*"
+                    ],
+                    "message": "Surface adapters use the core user port."
+                  },
+                  {
+                    "group": ["**/api/transport", "**/api/transport/**"],
                     "message": "Only composition roots and apps/mobile/src/local use the transport; mobile features use LocalStore (ADR-0014)."
                   },
                   {
                     "group": ["../**/local", "../**/local/**", "./**/local", "./**/local/**"],
                     "message": "The mobile local adapter stays inside apps/mobile/src/local; import the ports from @kvitbit/ui-port/local (ADR-0014)."
+                  },
+                  {
+                    "group": ["@kvitbit/local-adapters", "@kvitbit/local-adapters/**"],
+                    "message": "Only composition roots and apps/mobile/src/local use @kvitbit/local-adapters; mobile features use LocalStore (ADR-0014)."
+                  },
+                  {
+                    "group": [
+                      "../*",
+                      "../*/**",
+                      "!../shared",
+                      "!../shared/**",
+                      "!../..",
+                      "!../../**"
+                    ],
+                    "message": "Mobile features stay isolated: import shared helpers from ../shared/** or @kvitbit/ui-port, and compose across features in app/ or src/shell/."
+                  },
+                  {
+                    "group": [
+                      "**/features",
+                      "**/features/**",
+                      "!**/features/shared",
+                      "!**/features/shared/**"
+                    ],
+                    "message": "Mobile features stay isolated: import shared helpers from ../shared/** or @kvitbit/ui-port, and compose across features in app/ or src/shell/."
+                  },
+                  {
+                    "group": ["**/shell", "**/shell/**"],
+                    "message": "Mobile features must not depend on src/shell/; shell composes features, not the reverse."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    // Nested files under a mobile feature (features/<name>/<sub>/**) may import ../sibling inside the same feature,
+    // while sibling features (../../<other>, **/features/<other>) and shell/local/core sinks remain banned.
+    {
+      "includes": [
+        "apps/mobile/src/features/*/*/**/*.ts",
+        "apps/mobile/src/features/*/*/**/*.tsx",
+        "!apps/mobile/src/features/**/*.test.ts",
+        "!apps/mobile/src/features/**/*.test.tsx"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "@kvitbit/core/runtime": "The core runtime port is reserved for server runtime and worker wiring.",
+                  "@kvitbit/core/testing": "@kvitbit/core/testing is reserved for tests and trace replays; never import it in app source.",
+                  "lucide-react-native": "Import each icon from its own entry, as in `import Mail from \"lucide-react-native/icons/mail\"`: Metro bundles every icon the root entry exports.",
+                  "lucide-react-native/icons": "Import each icon from its own entry, as in `import Mail from \"lucide-react-native/icons/mail\"`: Metro bundles every icon the barrel entry exports.",
+                  "react-native": {
+                    "importNames": ["Text", "TextInput"],
+                    "message": "Use Text (src/ui/text.ts) or TextField (src/ui/field.tsx), which apply the theme type scale and font settings."
+                  }
+                },
+                "patterns": [
+                  {
+                    "group": [
+                      "**/core/src/runtime*",
+                      "**/core/src/jobs*",
+                      "**/core/src/internal/system*",
+                      "**/core/src/modules/documents/deliveries/steps*",
+                      "**/core/src/modules/documents/reminders/select*",
+                      "**/core/src/modules/notifications/steps*",
+                      "**/core/src/modules/notifications/webhook-steps*",
+                      "**/core/src/modules/reports/exports*",
+                      "**/core/src/modules/notifications/digests*",
+                      "**/core/src/modules/recurring/issuance*",
+                      "**/core/src/modules/addressBooks/probe*"
+                    ],
+                    "message": "Surface adapters use the core user port."
+                  },
+                  {
+                    "group": ["**/api/transport", "**/api/transport/**"],
+                    "message": "Only composition roots and apps/mobile/src/local use the transport; mobile features use LocalStore (ADR-0014)."
+                  },
+                  {
+                    "group": ["../**/local", "../**/local/**", "./**/local", "./**/local/**"],
+                    "message": "The mobile local adapter stays inside apps/mobile/src/local; import the ports from @kvitbit/ui-port/local (ADR-0014)."
+                  },
+                  {
+                    "group": ["@kvitbit/local-adapters", "@kvitbit/local-adapters/**"],
+                    "message": "Only composition roots and apps/mobile/src/local use @kvitbit/local-adapters; mobile features use LocalStore (ADR-0014)."
+                  },
+                  {
+                    "group": [
+                      "../../*",
+                      "../../*/**",
+                      "!../../shared",
+                      "!../../shared/**",
+                      "!../../..",
+                      "!../../../**"
+                    ],
+                    "message": "Mobile features stay isolated: import shared helpers from ../../shared/** or @kvitbit/ui-port, and compose across features in app/ or src/shell/."
+                  },
+                  {
+                    "group": [
+                      "**/features",
+                      "**/features/**",
+                      "!**/features/shared",
+                      "!**/features/shared/**"
+                    ],
+                    "message": "Mobile features stay isolated: import shared helpers from ../../shared/** or @kvitbit/ui-port, and compose across features in app/ or src/shell/."
+                  },
+                  {
+                    "group": ["**/shell", "**/shell/**"],
+                    "message": "Mobile features must not depend on src/shell/; shell composes features, not the reverse."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["apps/server/src/runtime/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "@kvitbit/core/testing": "@kvitbit/core/testing is reserved for tests and trace replays; never import it in server runtime source."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["packages/core/src/**", "!packages/core/src/testing/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "@kvitbit/core/testing": "Production core source must never import @kvitbit/core/testing."
+                },
+                "patterns": [
+                  {
+                    "group": ["**/testing", "**/testing/**"],
+                    "message": "Production core source must never import from src/testing."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["packages/core/test/e2e/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["**/src", "**/src/**"],
+                    "message": "Core e2e tests import through public @kvitbit/core entry points, not internal src paths."
                   }
                 ]
               }

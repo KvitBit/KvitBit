@@ -8,13 +8,11 @@ import {
   ContactSnapshots,
   ContactSnapshotsLive,
   ContactsRepo,
-  ContactsRepoMemory,
-  FakeContactSeries,
   makeContacts,
 } from "../../../src/modules/contacts";
-import { AlertsTestLayer } from "../../../src/modules/notifications";
 import { RegistryLookup } from "../../../src/modules/workspaces/registry";
 import { CoreStore, StoreUnavailable } from "../../../src/store/CoreStore";
+import { AlertsTestLayer, ContactsRepoMemory, FakeContactSeries } from "../../../src/testing";
 import { member, runTest, WORKSPACE_A } from "../../helpers";
 import { ACME_ICO, acmeRecord, registry, successOf } from "./harness";
 

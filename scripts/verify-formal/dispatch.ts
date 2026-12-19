@@ -3,7 +3,7 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 
-export interface ParsedFormalArgs {
+interface ParsedFormalArgs {
   readonly wide: boolean;
   readonly mode: "all" | "check-digests" | "update-digests" | "selftest";
   readonly only: ReadonlyArray<string>;
@@ -41,7 +41,7 @@ const decodeFormalManifestRaw = Schema.decodeUnknownResult(
 
 export const parseFormalManifest = (text: string) => decodeFormalManifestRaw(text);
 
-export const parseFormalCliArgs = (
+const parseFormalCliArgs = (
   argv: ReadonlyArray<string>,
 ): Result.Result<ParsedFormalArgs, string> => {
   const sepIndex = argv.indexOf("--");

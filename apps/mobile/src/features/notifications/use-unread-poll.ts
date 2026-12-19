@@ -2,7 +2,7 @@ import * as Effect from "effect/Effect";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
 import { useApi } from "../../runtime/api-runtime";
-import { forkFeatureEffect } from "../ui-effect";
+import { forkFeatureEffect } from "../shared/ui-effect";
 import { initialUnreadPoll, nextUnreadPoll, type UnreadPoll, unreadQuery } from "./model";
 
 /** The unread count, polled with ETag on sign-in and app foreground. */

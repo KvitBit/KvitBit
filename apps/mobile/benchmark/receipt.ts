@@ -1,4 +1,4 @@
-import { WorkspaceId, WorkspaceSlug } from "@kvitbit/domain/contract";
+import { CurrencyCode, WorkspaceId, WorkspaceSlug } from "@kvitbit/domain/contract";
 import * as Effect from "effect/Effect";
 import type { CaptureJob } from "../src/features/expenses/capture-journal";
 import type { CaptureBinding } from "../src/platform/capture/capture-binding";
@@ -38,7 +38,7 @@ export const seedReceipt = Effect.fn("seedReceipt")(function* (binding: CaptureB
     ],
     submission: {
       fields: { currency: "CZK", total: "", supplierName: "", note: "" },
-      payload: { status: "incomplete", currency: "CZK" },
+      payload: { status: "incomplete", currency: CurrencyCode.make("CZK") },
     },
   };
   const rows = binding.storage.rows;

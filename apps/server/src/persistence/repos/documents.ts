@@ -1,6 +1,10 @@
 /** `DocumentsRepo` over `documents`, `document_lines`, and `document_relations`. */
 
-import { DocumentsModule, DocumentsRepo } from "@kvitbit/core";
+import {
+  advanceDeductionsOf,
+  DocumentRecord as DocumentRecordSchema,
+  DocumentsRepo,
+} from "@kvitbit/core";
 import { StoreUnavailable } from "@kvitbit/core/ports";
 import {
   ContactId,
@@ -81,7 +85,7 @@ const {
   contact: ContactSnapshot,
   issuer: IssuerSnapshot,
   given: Given,
-} = DocumentsModule.DocumentRecord.fields;
+} = DocumentRecordSchema.fields;
 const readContact = parseJson(
   Schema.Unknown.pipe(Schema.refine(Schema.is(Schema.NullOr(ContactSnapshot)))),
 );
@@ -265,7 +269,7 @@ const decodeDocument = (
   const kind = readDocumentKind(row["kind"]);
   const currency = readCurrencyCode(row["currency"]);
   const pricesIncludeVat = Boolean(row["prices_include_vat"]);
-  const advanceDeductions = DocumentsModule.advanceDeductionsOf({
+  const advanceDeductions = advanceDeductionsOf({
     kind,
     lines,
     currency,

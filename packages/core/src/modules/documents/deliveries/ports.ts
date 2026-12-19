@@ -8,7 +8,7 @@ import type * as Effect from "effect/Effect";
 import type * as Option from "effect/Option";
 import type { StoreUnavailable } from "../../../store/CoreStore";
 
-export interface ActiveShareLinkRef {
+interface ActiveShareLinkRef {
   readonly id: ShareLinkId;
   readonly keyVersion: number;
 }

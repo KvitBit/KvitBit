@@ -3,21 +3,23 @@ import {
   DEV_WEBHOOK_SECRET_KEY,
   disabledWebhookSender,
   generateWebhookSecret,
-  isForbiddenAddress,
   layerUnconfiguredWebhookSecretCipher,
   makeCaptureWebhookSender,
   makeConsoleWebhookSender,
   makeHttpWebhookSender,
   makeWebhookSecretCipher,
-  SIGNATURE_HEADER,
-  signedHeaders,
-  signWebhook,
-  validateWebhookUrl,
-  verifyWebhookSignature,
 } from "@kvitbit/adapters/webhook";
 import { WebhookSecretCipher } from "@kvitbit/domain/ports";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import { isPublicAddress } from "../../src/egress/address";
+import { validateWebhookUrl } from "../../src/webhook/http";
+import {
+  SIGNATURE_HEADER,
+  signedHeaders,
+  signWebhook,
+  verifyWebhookSignature,
+} from "../../src/webhook/sign";
 
 const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromiseExit(effect);
 const failureTag = async <A, E>(effect: Effect.Effect<A, E>) => {
@@ -27,7 +29,7 @@ const failureTag = async <A, E>(effect: Effect.Effect<A, E>) => {
 
 const message = (url: string) => ({ url, secret: "s3cret", body: '{"a":1}', eventId: "evt-1" });
 
-describe("isForbiddenAddress", () => {
+describe("egress isPublicAddress (shared SSRF policy)", () => {
   test.each([
     "127.0.0.1",
     "10.1.2.3",
@@ -47,12 +49,14 @@ describe("isForbiddenAddress", () => {
     "::ffff:127.0.0.1",
     "::ffff:7f00:1",
     "64:ff9b::a9fe:a9fe",
+    "2002:c000:0204::1",
+    "2001:0:4136:e378::1",
     "not-an-ip",
-  ])("refuses %s", (ip) => expect(isForbiddenAddress(ip)).toBe(true));
+  ])("refuses %s", (ip) => expect(isPublicAddress(ip)).toBe(false));
 
   test.each(["8.8.8.8", "1.1.1.1", "172.32.0.1", "2606:4700::1111", "::ffff:8.8.8.8"])(
     "allows %s",
-    (ip) => expect(isForbiddenAddress(ip)).toBe(false),
+    (ip) => expect(isPublicAddress(ip)).toBe(true),
   );
 });
 

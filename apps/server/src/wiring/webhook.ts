@@ -14,18 +14,12 @@ import {
 } from "@kvitbit/adapters/webhook";
 import { WebhookSecretGenerator } from "@kvitbit/core";
 import { type WebhookSecretCipher, WebhookSender } from "@kvitbit/domain/ports";
-import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 import {
-  liftValidation,
-  loadKvitbitEnv,
+  BootRuntimeConfig,
   type ResolvedWebhookCipher,
   type ResolvedWebhookConfig,
-  resolveWebhookConfig,
-  WEBHOOK_ENV_VARS,
-  webhookConfigFromEnv,
 } from "../config-contract";
 
 const senderOf = (mode: ResolvedWebhookConfig["mode"]) => {
@@ -64,24 +58,12 @@ export const makeWebhookLayers = ({
     Layer.succeed(WebhookSecretGenerator, { generate: generateWebhookSecret }),
   );
 
-const readWebhookEnv = Effect.gen(function* () {
-  const entries: Record<string, string | undefined> = {};
-  for (const key of WEBHOOK_ENV_VARS) {
-    const value = yield* Config.option(Config.String(key));
-    entries[key] = Option.getOrUndefined(value);
-  }
-  return webhookConfigFromEnv(entries);
-});
-
-/** Live webhook ports configured from `KVITBIT_ENV` and the `KVITBIT_WEBHOOK_*` variables. */
+/** Live webhook ports configured from validated `BootRuntimeConfig`. */
 export const WebhookPortsLive: Layer.Layer<
   WebhookSender | WebhookSecretCipher | WebhookSecretGenerator,
-  Config.ConfigError
-> = Layer.unwrap(
-  Effect.gen(function* () {
-    const env = yield* loadKvitbitEnv;
-    const raw = yield* readWebhookEnv;
-    const resolved = yield* liftValidation(resolveWebhookConfig(env, raw));
-    return makeWebhookLayers({ resolved });
-  }),
+  never,
+  BootRuntimeConfig
+> = BootRuntimeConfig.pipe(
+  Effect.map((boot) => makeWebhookLayers({ resolved: boot.webhook })),
+  Layer.unwrap,
 );

@@ -108,28 +108,14 @@
  * (validation, with the allocated number at issue) and in `toView`.
  */
 import type { DocumentView } from "@kvitbit/domain/contract";
-import * as Layer from "effect/Layer";
 import type * as Schema from "effect/Schema";
-import { AlertsTestLayer } from "../notifications/emit";
-import { NumberingTestLayer } from "../numbering";
-import { DeliveryShareLinksLive } from "../sharelinks/delivery";
-import { ShareLinkKeysTest } from "../sharelinks/ports";
-import { ShareLinksRepoMemory } from "../sharelinks/repo";
-import { type DocumentActivity, DocumentActivityNone } from "./activity";
-import { DeliveriesRepoMemory, DeliveryJobsMemory, DocumentSenderLive } from "./deliveries";
-import { DocumentDeliveryReadsLive } from "./delivery";
-import { DocumentFakesLive } from "./fakes";
-import { DocumentPaymentsLive } from "./payments";
-import { DocumentsRepoMemory } from "./repo";
-import { DocumentSenderStub } from "./sender";
-import { DocumentsLive } from "./service";
 import { DocumentViewCodec as ConcreteDocumentViewCodec } from "./view";
 
 export { DeliveryLinkSnapshot } from "./deliveries/record";
 
 export const DocumentViewCodec: Schema.Codec<DocumentView, unknown> = ConcreteDocumentViewCodec;
 
-export { DocumentActivity, DocumentActivityNone } from "./activity";
+export { DocumentActivity } from "./activity";
 export type { Composed, ComposeOptions, Deduction, DocumentSpec, LineSpec } from "./compose";
 export {
   applyPatch,
@@ -165,6 +151,7 @@ export type {
   DeliveryRenderSnapshot,
   DeliveryStatus,
   DocumentSenderDeps,
+  FrozenDeliveryRenderSnapshot,
   ReminderStepRecord,
   SendPlan,
   StartedDelivery,
@@ -172,12 +159,10 @@ export type {
 export {
   attachmentOf,
   DeliveriesRepo,
-  DeliveriesRepoMemory,
   DeliveriesTable,
   DeliveryBrandingSnapshotSchema,
   DeliveryFormatVersionSchema,
   DeliveryJobs,
-  DeliveryJobsMemory,
   DeliveryRenderSnapshotSchema,
   DeliveryRetry,
   DeliveryShareLinks,
@@ -191,14 +176,11 @@ export {
   queueDelivery,
   REMINDER_STEP,
   SendResultCodec,
-  StartedDeliveries,
   send,
   subjectOf,
 } from "./deliveries";
 export type { DeliveryDocument, SharedDocumentLock } from "./delivery";
 export { DocumentDeliveryReads, DocumentDeliveryReadsLive } from "./delivery";
-export type { RenderCall } from "./fakes";
-export { DocumentFakesLive, DocumentFixtures, DocumentRendererFake, fakePdfBytes } from "./fakes";
 export { issueFinalInvoice, previewFinalInvoice } from "./final";
 export type { CancelInput, CancelResult, IssueFrom } from "./lifecycle";
 export {
@@ -271,9 +253,9 @@ export {
   stillOwed,
 } from "./reminders";
 export type { DocumentPage, DocumentSearch } from "./repo";
-export { DocumentsRepo, DocumentsRepoMemory } from "./repo";
+export { DocumentsRepo } from "./repo";
 export { reportFigures } from "./reports";
-export { DocumentSender, DocumentSenderStub } from "./sender";
+export { DocumentSender } from "./sender";
 export type { DocumentsDeps } from "./service";
 export { DocumentsLive } from "./service";
 export {
@@ -310,54 +292,3 @@ export {
   toSummary,
   toView,
 } from "./view";
-
-/**
- * `Documents` plus both stage-2 seams (`DocumentPayments`, `DocumentDeliveryReads`) on the
- * memory repo, the in-memory numbering module, the port fakes and the sender stub, exposing
- * `DocumentsRepo`, `NumberingSeries` and `DocumentFixtures` for seeding.
- * Requires `InMemoryPortsLive` (CoreStore, MemoryTables, IdGenerator, ExchangeRates).
- */
-export const DocumentsTestLayer = Layer.mergeAll(
-  DocumentsLive,
-  DocumentPaymentsLive,
-  DocumentDeliveryReadsLive,
-).pipe(
-  Layer.provideMerge(
-    Layer.mergeAll(
-      DocumentsRepoMemory,
-      NumberingTestLayer,
-      DocumentFakesLive,
-      DocumentSenderStub,
-      DocumentActivityNone,
-      AlertsTestLayer,
-    ),
-  ),
-);
-
-/**
- * `DocumentsTestLayer` with the real `DocumentSenderLive` instead of the stub, plus the memory
- * `DeliveriesRepo` and `DeliveryJobs`; exposes `DeliveriesRepo` and `StartedDeliveries`, with
- * the given `DocumentActivity` (compose tests bind `DocumentActivityLive`).
- * Requires `InMemoryPortsLive` (also EmailSender via CaptureEmailSender).
- */
-export const documentsDeliveryTestLayer = <R>(activity: Layer.Layer<DocumentActivity, never, R>) =>
-  Layer.mergeAll(DocumentsLive, DocumentPaymentsLive, DocumentDeliveryReadsLive).pipe(
-    Layer.provideMerge(DocumentSenderLive),
-    Layer.provideMerge(DeliveryShareLinksLive),
-    Layer.provideMerge(
-      Layer.mergeAll(
-        DocumentsRepoMemory,
-        NumberingTestLayer,
-        DocumentFakesLive,
-        DeliveriesRepoMemory,
-        DeliveryJobsMemory,
-        ShareLinkKeysTest,
-        ShareLinksRepoMemory,
-        AlertsTestLayer,
-        activity,
-      ),
-    ),
-  );
-
-/** `documentsDeliveryTestLayer` without share links or deliveries in views. */
-export const DocumentsDeliveryTestLayer = documentsDeliveryTestLayer(DocumentActivityNone);

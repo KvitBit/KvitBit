@@ -67,12 +67,7 @@ import type { ExpenseFields, ExpenseRow, SupplierRecord, SupplierRef } from "./m
 import {
   computeFigures,
   decodeFields,
-  decodeRecordFields,
-  encodeAttachment,
-  encodeSummary,
-  encodeView,
   invalid,
-  isJsonValue,
   needsFixing,
   percentOf,
   resolveFx,
@@ -80,6 +75,7 @@ import {
   taxPointOf,
   validateComplete,
   viewFields,
+  viewToJsonObject,
 } from "./model";
 import { ExpensesRepo } from "./repo";
 import { SNIFFABLE_TYPES, sniffing } from "./sniff";
@@ -409,11 +405,11 @@ const finish = (row: ExpenseRow, fx: FxRate | null) =>
     : Effect.map(validate(row), () => ({ ...row, figures: computeFigures(row, fx) }));
 
 const viewOf = (repo: ExpensesRepo["Service"], ws: WorkspaceId, row: ExpenseRow) =>
-  Effect.map(repo.attachmentsOf(ws, [row.id]), (atts) => encodeView(viewFields(row, atts)));
+  Effect.map(repo.attachmentsOf(ws, [row.id]), (atts) => viewFields(row, atts));
 
 const auditChanges = (before: ExpenseRow, after: ExpenseRow) => {
-  const b = encodeView(viewFields(before, []));
-  const a = encodeView(viewFields(after, []));
+  const b = viewToJsonObject(viewFields(before, []));
+  const a = viewToJsonObject(viewFields(after, []));
   return EffectArray.flatMap(AUDITED, (key) =>
     canonicalJson(b[key]) === canonicalJson(a[key])
       ? []
@@ -422,10 +418,6 @@ const auditChanges = (before: ExpenseRow, after: ExpenseRow) => {
 };
 
 const subject = (id: ExpenseId) => ({ entity: "Expense" as const, id });
-
-/** Open fields must be plain JSON (what the wire delivers) to be fingerprinted (C3). */
-const requireJson = (value: ExpenseInputType | ExpensePatch) =>
-  isJsonValue(value) ? Effect.void : Effect.fail(invalid("request.malformed", []));
 
 /** An Expense with payments stays complete and keeps the currency of its payments (P1). */
 const preservePaymentTerms = (current: ExpenseRow, prepared: ExpenseRow) => {
@@ -440,7 +432,6 @@ const preservePaymentTerms = (current: ExpenseRow, prepared: ExpenseRow) => {
 };
 
 const duplicateExpense = Conflict.make({ reason: "duplicate" });
-const isExpenseId = Schema.is(ExpenseIdSchema);
 
 const recordExpense = Effect.fnUntraced(
   function* (
@@ -451,21 +442,18 @@ const recordExpense = Effect.fnUntraced(
       caller,
       "expense.write",
     );
-    yield* requireJson(input);
-    if (input.id !== undefined && !isExpenseId(input.id)) {
-      return yield* invalid("request.malformed", ["id"]);
-    }
+    const decoded = yield* decodeFields(input);
+    const { id: clientId, ...fields } = decoded;
     return yield* withIdempotency(
       {
         scope: { _tag: "Workspace", workspaceId },
         key: opts?.requestKey,
         onClaim: opts?.onClaim,
         method: "Expenses.record",
-        payload: { schema: ExpenseInput, value: input },
+        payload: { schema: ExpenseInput, value: decoded },
         result: ExpenseViewSchema,
       },
       Effect.gen(function* () {
-        const { id: clientId, ...fields } = yield* decodeRecordFields(input);
         const now = yield* nowIso;
         const empty: ExpenseRow = {
           id: clientId ?? (yield* newId(ExpenseIdSchema.make)),
@@ -552,8 +540,8 @@ const editExpense = Effect.fnUntraced(
       caller,
       "expense.write",
     );
-    yield* requireJson(patch);
     const fields = yield* decodeFields(patch);
+    if (fields.id !== undefined) return yield* invalid("request.malformed", ["id"]);
     const existing = yield* getLive(repo, workspaceId, id);
     // The CNB fixing (read-only, may call out) is fetched before the lock, from an unlocked
     // read at the expected revision; the supplier is resolved inside the transaction because
@@ -711,7 +699,7 @@ const attachFile = Effect.fnUntraced(
         }),
       );
     const { row, expenseRevision } = result;
-    return encodeAttachment({
+    return {
       id: row.id,
       expenseId: row.expenseId,
       name: row.name,
@@ -720,7 +708,7 @@ const attachFile = Effect.fnUntraced(
       sha256: row.sha256,
       createdAt: row.createdAt,
       expenseRevision,
-    });
+    };
   },
   // The Expense row is locked in the transaction, so its update cannot race.
   Effect.catchTag("Conflict", (e) => Effect.die(e)),
@@ -810,7 +798,7 @@ const getExpense = Effect.fnUntraced(function* (
   // One snapshot for the row and its attachments, so the view matches its revision.
   const { row, attachments } = yield* store.transaction(repo.detail(workspaceId, id));
   if (row.removedAt !== null) return yield* notFound(id);
-  return encodeView(viewFields(row, attachments));
+  return viewFields(row, attachments);
 }, orUnavailable);
 
 const decodePageBoundary = (cursor: ExpenseQuery["cursor"], filter: string) => {
@@ -848,7 +836,7 @@ const listExpenses = Effect.fnUntraced(function* (
   const items = rows.slice(0, limit);
   const last = items.at(-1);
   return {
-    items: EffectArray.map(items, (r) => encodeSummary(summaryFields(r.row, r.attachments))),
+    items: EffectArray.map(items, (r) => summaryFields(r.row, r.attachments)),
     nextCursor:
       rows.length > limit && last !== undefined
         ? yield* encodeCursor([filter, last.row.id]).pipe(Effect.orDie)

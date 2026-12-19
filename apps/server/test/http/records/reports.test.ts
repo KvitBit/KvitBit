@@ -1,8 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { PaymentsModule, ReportsModule } from "@kvitbit/core";
+import { exportBlobKey } from "@kvitbit/core";
 import { ExportJobs as RuntimeExportJobs } from "@kvitbit/core/runtime";
 import {
-  ContactId,
   Contacts,
   CurrencyCode,
   type DocumentId,
@@ -66,7 +65,7 @@ beforeEach(async () => {
         address: { city: "Brno", country: "CZ" },
         roles: ["customer"],
       });
-      const contactId = yield* Schema.decodeUnknownEffect(ContactId)(contact["id"]);
+      const contactId = contact.id;
       const invoice = yield* documents.issue(member, {
         input: {
           kind: "invoice",
@@ -101,9 +100,7 @@ describe("reports group", () => {
         }),
       ),
     );
-    const paymentView = await Effect.runPromise(
-      Schema.decodeUnknownEffect(PaymentsModule.PaymentViewData)(payment.payment),
-    );
+    const paymentView = payment.payment;
     const dash = await h.fetch(`${wsBase}/reports/dashboard?from=2026-11-01&to=2026-11-30`, {
       headers: as.mobile(owner),
     });
@@ -305,7 +302,7 @@ describe("reports group", () => {
       Effect.gen(function* () {
         const blobs = yield* BlobStorage;
         const jobs = yield* RuntimeExportJobs;
-        const key = ReportsModule.exportBlobKey(member.workspaceId, job.id);
+        const key = exportBlobKey(member.workspaceId, job.id);
         yield* blobs.put(key, Stream.make(zipBytes), {
           contentType: "application/zip",
           maxBytes: 1024 * 1024,

@@ -49,9 +49,6 @@ const InvalidBotProofReason = Schema.Literals([
   "replayed",
 ]);
 
-/** Why a proof was refused. Logged by the edge; the HTTP answer carries only the tag (B3). */
-export type InvalidBotProofReason = typeof InvalidBotProofReason.Type;
-
 /** The payload is missing, malformed, for another scope, expired, wrong, or already used. */
 export class InvalidBotProof extends Schema.TaggedError<
   InvalidBotProof,
@@ -88,7 +85,7 @@ export class BotProtection extends Context.Service<
 // --- Options ---------------------------------------------------------------------------------
 
 /** Key derivation for the proof of work. ARGON2ID is the ADR 0002 preference. */
-export type AltchaAlgorithm = "ARGON2ID" | "PBKDF2/SHA-256";
+type AltchaAlgorithm = "ARGON2ID" | "PBKDF2/SHA-256";
 
 export interface AltchaOptions {
   /** HMAC secret that signs challenges. */
@@ -111,7 +108,7 @@ export interface AltchaOptions {
  * does not exist yet); until it runs these values are provisional, and `cost`, `memoryCost`
  * and `keyPrefix` are tuned together from its measurements.
  */
-export const ALTCHA_DEFAULTS = {
+const ALTCHA_DEFAULTS = {
   ttlSeconds: 300,
   algorithm: "ARGON2ID",
   cost: 2,

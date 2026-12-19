@@ -1,9 +1,8 @@
 import { expect, test } from "bun:test";
-import { RecurringModule, type RecurringWake, RecurringWakeups } from "@kvitbit/core";
+import { type RecurringWake, RecurringWakeups, TemplateViewSchema } from "@kvitbit/core";
 import { RequestedRecurringWakes } from "@kvitbit/core/testing";
 import {
   Caller,
-  ContactId,
   Contacts,
   IsoDate,
   type TemplateSchedule,
@@ -68,7 +67,7 @@ const workflowsRecording = (started: Array<string>) =>
   );
 const workflows = workflowsRecording([]);
 
-const decodeView = Schema.decodeUnknownEffect(RecurringModule.TemplateViewSchema);
+const decodeView = Schema.decodeUnknownEffect(TemplateViewSchema);
 
 /** Workspace, Contact (with a billing email) and a Template scheduled `schedule`. */
 const setup = (schedule: TemplateSchedule) =>
@@ -83,7 +82,7 @@ const setup = (schedule: TemplateSchedule) =>
       roles: ["customer"],
       billingEmails: ["buyer@example.test"],
     });
-    const contactId = yield* Schema.decodeUnknownEffect(ContactId)(contact["id"]);
+    const contactId = contact.id;
     const templates = yield* Templates;
     const savedView = yield* templates.save(caller, {
       name: "Monthly hosting",
@@ -195,7 +194,7 @@ test("a run that pauses, then a resume: the held occurrence issues exactly once 
     effect: Effect.gen(function* () {
       const s = yield* setup({ ...MONTHLY, startOn: d("2026-11-23"), autoSend: true });
       const contacts = yield* Contacts;
-      const withEmail = { name: "Buyer", roles: ["customer" as const] };
+      const withEmail = { name: "Buyer", roles: ["customer"] as const };
       const dropped = yield* contacts.save(s.caller, {
         ...withEmail,
         id: s.contactId,

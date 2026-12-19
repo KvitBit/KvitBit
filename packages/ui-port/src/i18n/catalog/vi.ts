@@ -7,6 +7,7 @@ import { documents } from "./vi/documents";
 import { enums } from "./vi/enums";
 import { errors } from "./vi/errors";
 import { issues } from "./vi/issues";
+import { mobile } from "./vi/mobile";
 import { notifications } from "./vi/notifications";
 import { publicScreens } from "./vi/public";
 import { records } from "./vi/records";
@@ -27,4 +28,5 @@ export const vi = {
   ...settings,
   ...taxProfile,
   ...notifications,
+  ...mobile,
 } as const satisfies LocaleSection<"vi", EnCatalog>;

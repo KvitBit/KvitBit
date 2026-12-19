@@ -31,7 +31,7 @@ import { httpEndpointSchemas, policyAdmits } from "./httpOperations";
 import { type generatedHttpTools, HttpToolArgs } from "./httpToolsCatalog";
 import { mintTransfer } from "./transfer";
 
-export class HttpToolInvalidParams extends Schema.TaggedError<
+class HttpToolInvalidParams extends Schema.TaggedError<
   HttpToolInvalidParams,
   { readonly brand: unique symbol }
 >()("HttpToolInvalidParams", { message: Schema.String }) {}

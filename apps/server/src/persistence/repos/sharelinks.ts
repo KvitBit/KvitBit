@@ -2,7 +2,7 @@
  * `ShareLinksRepo` over `share_links` and `share_view_events`.
  * `share_links` has no revision column: `revoke` and `markViewed` are state-conditional updates.
  */
-import { ShareLinksModule, ShareLinksRepo } from "@kvitbit/core";
+import { type ShareLink, ShareLinkId, ShareLinksRepo, type ShareViewEventRow } from "@kvitbit/core";
 import { DocumentId, NotFound, ShareViewId, UserId, VisitorHash } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -29,8 +29,8 @@ interface ShareViewEventSqlRow {
   readonly id: string;
   readonly workspace_id: string;
   readonly share_link_id: string;
-  readonly kind: ShareLinksModule.ShareViewEventRow["kind"];
-  readonly device: ShareLinksModule.ShareViewEventRow["device"];
+  readonly kind: ShareViewEventRow["kind"];
+  readonly device: ShareViewEventRow["device"];
   readonly visitor_hash: string;
   readonly at: string;
 }
@@ -63,8 +63,8 @@ const EVENT_SELECT = Arr.join(
   ", ",
 );
 
-const decodeLink = (row: ShareLinkSqlRow): ShareLinksModule.ShareLink => ({
-  id: ShareLinksModule.ShareLinkId.make(row.id),
+const decodeLink = (row: ShareLinkSqlRow): ShareLink => ({
+  id: ShareLinkId.make(row.id),
   workspaceId: decodeWorkspaceId(row.workspace_id),
   documentId: DocumentId.make(row.document_id),
   tokenHash: row.token_hash,
@@ -75,10 +75,10 @@ const decodeLink = (row: ShareLinkSqlRow): ShareLinksModule.ShareLink => ({
   createdAt: row.created_at,
 });
 
-const decodeEvent = (row: ShareViewEventSqlRow): ShareLinksModule.ShareViewEventRow => ({
+const decodeEvent = (row: ShareViewEventSqlRow): ShareViewEventRow => ({
   id: ShareViewId.make(row.id),
   workspaceId: decodeWorkspaceId(row.workspace_id),
-  shareLinkId: ShareLinksModule.ShareLinkId.make(row.share_link_id),
+  shareLinkId: ShareLinkId.make(row.share_link_id),
   kind: row.kind,
   device: row.device,
   visitorHash: VisitorHash.make(row.visitor_hash),

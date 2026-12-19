@@ -77,12 +77,12 @@ const invoiceInput = (contact: ContactId): DocumentInput => ({
 const expenseInput = (contact: ContactId) => ({
   supplier: { contact },
   supplierDocumentNumber: "FV-2026-001",
-  issuedOn: "2026-11-20",
-  taxableSupplyOn: "2026-11-19",
-  dueOn: "2026-12-04",
-  currency: "CZK",
-  total: "121.00",
-  vat: [{ treatment: "standard", base: "100.00", vat: "21.00" }],
+  issuedOn: IsoDate.make("2026-11-20"),
+  taxableSupplyOn: IsoDate.make("2026-11-19"),
+  dueOn: IsoDate.make("2026-12-04"),
+  currency: CurrencyCode.make("CZK"),
+  total: dec("121.00"),
+  vat: [{ treatment: "standard" as const, base: dec("100.00"), vat: dec("21.00") }],
   category: "software",
 });
 
@@ -138,7 +138,7 @@ describe("Sync.changes over module writes", () => {
                   name: "Konzultace",
                   unit: "hod",
                   unitPrice: dec("1500"),
-                  currency: "CZK",
+                  currency: CurrencyCode.make("CZK"),
                   vat: "standard",
                 }),
               ),

@@ -50,7 +50,7 @@ export const siteKeywords: readonly string[] = [
 ];
 
 /** schema.org SoftwareApplication fields; `offers` describes the free public service. */
-export interface ApplicationStructuredData {
+interface ApplicationStructuredData {
   readonly applicationCategory: string;
   readonly operatingSystem: string;
   readonly offers: {

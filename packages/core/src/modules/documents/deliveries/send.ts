@@ -57,7 +57,7 @@ import { DeliveryShareLinks } from "./ports";
 import type {
   DeliveryBrandingSnapshot,
   DeliveryRecord,
-  DeliveryRenderSnapshot,
+  FrozenDeliveryRenderSnapshot,
   ReminderStepRecord,
 } from "./record";
 import { REMINDER_STEP } from "./record";
@@ -257,10 +257,11 @@ const frozenVariableSymbol = (record: Pick<DocumentRecord, "variableSymbol" | "n
 
 const renderSnapshotOf = (
   p: Omit<SendPlan, "choice" | "armsReminders">,
-  amountDue: DeliveryRenderSnapshot["amountDue"],
-): DeliveryRenderSnapshot => {
+  amountDue: FrozenDeliveryRenderSnapshot["amountDue"],
+): FrozenDeliveryRenderSnapshot => {
   const brandingField = p.branding === undefined ? undefined : { branding: p.branding };
   return {
+    _tag: "Frozen",
     variableSymbol: frozenVariableSymbol(p.record),
     orderNumber: p.record.orderNumber,
     note: p.record.note,

@@ -1,11 +1,14 @@
 /**
  * Mobile `LocalStore` compositions: `LocalEngine.layer` from `@kvitbit/ui-port/local` over the
  * platform persistence/coordination/key-value adapters (`.web.ts` IndexedDB + Web Locks +
- * BroadcastChannel on PWA, native SQLite + OS locks on Android/iOS).
+ * BroadcastChannel on PWA via `@kvitbit/local-adapters/browser`, native SQLite + OS locks
+ * on Android/iOS).
  */
 
+import { LocalRemoteLive, SiteOrigin } from "@kvitbit/local-adapters/remote";
 import type { KvitbitApi } from "@kvitbit/ui-port/api/transport";
 import {
+  ClockLive,
   LocalCoordination,
   LocalEngine,
   LocalPersistence,
@@ -23,12 +26,11 @@ import * as Stream from "effect/Stream";
 import { type CaptureBinding, CaptureRuntime } from "../platform/capture/capture-binding";
 import { mobileApiFetch } from "../runtime/app-version";
 
-import { ClockLive } from "./clock";
 import * as Coordination from "./coordination";
 import * as KeyValueStorage from "./key-value";
 import { nativeDatabaseOpener } from "./native-database-slot";
 import * as Persistence from "./persistence";
-import { LocalRemoteLive, SiteOrigin } from "./remote";
+import { streamFetch } from "./remote/stream-fetch";
 
 export type MobileLocalLayer = Layer.Layer<
   LocalStore | LocalSession | CaptureRuntime,
@@ -84,7 +86,7 @@ export const makeMobileLocalLayer = (origin: string): MobileLocalLayer => {
     Layer.effect(FetchHttpClient.Fetch)(mobileApiFetch),
     storage,
     KeyValueStorage.defaultLayer,
-    LocalRemoteLive.pipe(Layer.provide(Layer.succeed(SiteOrigin)(origin))),
+    LocalRemoteLive({ streamFetch }).pipe(Layer.provide(Layer.succeed(SiteOrigin)(origin))),
     ClockLive,
   );
   return Layer.merge(LocalEngine.layer.pipe(Layer.provide(base)), storage);

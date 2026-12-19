@@ -46,7 +46,7 @@ export interface McpResourceEventRecord {
   readonly createdAt: string;
 }
 
-export type McpSubscribeOutcome = "subscribed" | "cap_exceeded" | "session_closed";
+type McpSubscribeOutcome = "subscribed" | "cap_exceeded" | "session_closed";
 
 export interface McpSessionsRepoService {
   readonly create: (input: {

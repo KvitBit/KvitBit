@@ -12,10 +12,10 @@ import { useViewerPreferences } from "../../preferences/viewer-preferences-conte
 import { type ApiRunner, useApi } from "../../runtime/api-runtime";
 import {
   isRequestIntentExpired,
-  requestIntentReconciliationCopy,
+  requestIntentReconciliationKey,
 } from "../../runtime/request-intent";
 import { useSession } from "../../session/session-provider";
-import { forkFeatureEffect, runFeatureCallback } from "../ui-effect";
+import { forkFeatureEffect, runFeatureCallback } from "../shared/ui-effect";
 import { onboardingInput } from "./onboarding-input";
 import {
   type OnboardingFormFields,
@@ -244,7 +244,7 @@ function useOnboardingSubmit(input: {
   readonly setErrorBanner: (message: string | null) => void;
 }) {
   const { api, userId, fields, wizard, requireName, setErrorBanner } = input;
-  const { text, local } = useI18n();
+  const { t, text } = useI18n();
   const { saveLastWorkspace } = useViewerPreferences();
   const [busy, setBusy] = useState(false);
 
@@ -265,7 +265,7 @@ function useOnboardingSubmit(input: {
       onError: (error) =>
         setErrorBanner(
           isRequestIntentExpired(error)
-            ? local(requestIntentReconciliationCopy)
+            ? t(requestIntentReconciliationKey)
             : text(describeError(error).text),
         ),
       onDone: () => setBusy(false),

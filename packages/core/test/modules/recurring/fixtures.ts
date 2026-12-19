@@ -9,7 +9,6 @@ import type { Caller, CoreError, TemplateInput, TemplateView } from "@kvitbit/do
 import {
   Conflict,
   ContactId,
-  ContactSnapshot,
   CurrencyCode,
   DeliveryId,
   DocumentId,
@@ -17,8 +16,7 @@ import {
   Documents,
   type DocumentView,
   IsoDate,
-  IssuerSnapshot,
-  LineView,
+  LineId,
   NotFound,
   ScheduleId,
   WorkspaceId,
@@ -34,12 +32,13 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as EffectString from "effect/String";
 import { type ContactForDocument, DocumentContacts } from "../../../src/modules/documents/ports";
-import { RecurringTestLayer, TemplateViewSchema } from "../../../src/modules/recurring";
+import { TemplateViewSchema } from "../../../src/modules/recurring";
 import { authorizeInWorkspace, type WorkspaceCaller } from "../../../src/policy/Policy";
 import { orUnavailable } from "../../../src/shared/errors";
 import { IdGenerator, newId } from "../../../src/shared/ids";
 import { CoreStore, type StoreUnavailable } from "../../../src/store/CoreStore";
 import { defineCollection, MemoryTables } from "../../../src/store/tables";
+import { RecurringTestLayer } from "../../../src/testing";
 import { runTest, system, WORKSPACE_A } from "../../helpers";
 
 const CONTACT = ContactId.make("01900000-0000-7000-8000-0000000c0a01");
@@ -137,9 +136,41 @@ const viewOf = (row: StubDocument): DocumentView => ({
   settlement: "unpaid",
   overdue: false,
   taxDocument: false,
-  contact: ContactSnapshot.make({ id: row.input.contact }),
-  issuer: IssuerSnapshot.make({}),
-  lines: EffectArray.map(row.input.lines, (line) => LineView.make(line)),
+  contact: {
+    contactId: row.input.contact,
+    name: "Stub Contact",
+    ico: null,
+    dic: null,
+    legalForm: null,
+    address: { street: null, city: null, postalCode: null, country: "CZ" },
+    billingEmails: [],
+  },
+  issuer: {
+    workspaceId: row.workspaceId,
+    name: "Stub Issuer",
+    ico: null,
+    dic: null,
+    address: { street: null, city: null, postalCode: null, country: "CZ" },
+    registerEntry: null,
+    email: null,
+    phone: null,
+    web: null,
+    regime: "non_vat_payer",
+    bankAccount: null,
+  },
+  lines: EffectArray.map(row.input.lines, (line, index) => ({
+    id: LineId.make(`01900000-0000-7000-8000-${EffectString.padStart(12, "0")(String(index + 1))}`),
+    item: line.item ?? null,
+    description: line.description ?? "",
+    quantity: line.quantity ?? null,
+    unit: line.unit ?? null,
+    unitPrice: line.unitPrice ?? BigDecimal.fromBigInt(0n),
+    treatment: line.vat ?? "outside_scope",
+    ratePercent: BigDecimal.fromBigInt(0n),
+    amount: line.unitPrice ?? BigDecimal.fromBigInt(0n),
+    deducts: null,
+    deductedVat: null,
+  })),
   dates: {
     issuedOn: row.issuedOn ?? VIEW_DATE,
     taxableSupplyOn: row.issuedOn,

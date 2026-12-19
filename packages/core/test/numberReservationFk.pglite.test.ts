@@ -20,11 +20,12 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import * as Schema from "effect/Schema";
-import { DocumentPayments, DocumentRecord, DocumentsTestLayer } from "../src/modules/documents";
+import { DocumentPayments, DocumentRecord } from "../src/modules/documents";
 import { NumberingSeries } from "../src/modules/numbering";
 import { CoreStore, type Reservation } from "../src/store/CoreStore";
 import type { Collection, Row } from "../src/store/tables";
 import { MemoryTables } from "../src/store/tables";
+import { DocumentsTestLayer } from "../src/testing";
 import { member, runTest, WORKSPACE_A } from "./helpers";
 import { CZ_BUYER, invoiceInput, seed } from "./modules/documents/fixtures";
 

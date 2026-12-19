@@ -21,6 +21,7 @@ import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 import { CredentialRevokerLive } from "../src/api";
 import { run } from "../src/cli";
+import { CliHost, type CliHostService } from "../src/host";
 import { KeyringMemory, KeyringUnavailable } from "../src/keyring";
 import { CredentialRevoker, type CredentialRevokerService } from "../src/settings";
 
@@ -47,14 +48,14 @@ export interface Reply {
   readonly invalidUrl?: boolean;
 }
 
-export interface Recorded {
+interface Recorded {
   readonly method: string;
   readonly url: URL;
   readonly headers: Readonly<Record<string, string>>;
   readonly body: Schema.Json | undefined;
 }
 
-export interface Outcome {
+interface Outcome {
   readonly code: number;
   readonly stdout: string;
   readonly stderr: string;
@@ -151,6 +152,11 @@ const invoke = Effect.fn("test.invoke")(function* (invocation: Invocation) {
   const env = { XDG_CONFIG_HOME: configDir, ...invocation.env };
   const keyringLayer =
     invocation.keyring === undefined ? KeyringUnavailable : KeyringMemory(invocation.keyring);
+  const fakeHost: CliHostService = {
+    platform: "linux",
+    hostname: Effect.succeed("test-host"),
+    homedir: Effect.succeedSome(configDir),
+  };
   let runEffect = run(invocation.args);
   if (invocation.revoker === "live") {
     runEffect = runEffect.pipe(
@@ -165,6 +171,7 @@ const invoke = Effect.fn("test.invoke")(function* (invocation: Invocation) {
   }
   const code = yield* runEffect.pipe(
     Effect.provide(keyringLayer),
+    Effect.provideService(CliHost, CliHost.of(fakeHost)),
     Effect.provideService(HttpClient.HttpClient, client),
     Effect.provideService(ConfigProvider.ConfigProvider, ConfigProvider.fromEnv({ env })),
     Effect.provideService(Console.Console, capture(stdout, stderr)),

@@ -3,7 +3,6 @@
  * environment, then the config file (the API key from the keyring account it names, coupled
  * atomically to its Workspace id), then the built-in default.
  */
-import * as os from "node:os";
 import { CLI_CONFIG_FILE, CLI_DEFAULT_BASE_URL, CLI_ENV } from "@kvitbit/api-contract";
 import { WorkspaceId } from "@kvitbit/domain/contract";
 import * as Config from "effect/Config";
@@ -13,9 +12,11 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { usageError, usageFailure } from "./errors";
+import { CliHost } from "./host";
 import { Keyring, storeInKeyring } from "./keyring";
 
 /** The config file stays readable by its owner only: it holds an API key. */
@@ -26,7 +27,7 @@ const DIRECTORY_MODE = 0o700;
  * Stored credentials always couple the API key (or its keyring pointer) with the Workspace it
  * belongs to, making an unlinked key or orphan Workspace unrepresentable on disk.
  */
-export const StoredCredential = Schema.Union([
+const StoredCredential = Schema.Union([
   Schema.TaggedStruct("Keychain", {
     account: Schema.NonEmptyString,
     workspaceId: WorkspaceId,
@@ -36,7 +37,7 @@ export const StoredCredential = Schema.Union([
     workspaceId: WorkspaceId,
   }),
 ]);
-export type StoredCredential = typeof StoredCredential.Type;
+type StoredCredential = typeof StoredCredential.Type;
 
 export const StoredConfig = Schema.Struct({
   credential: Schema.optionalKey(StoredCredential),
@@ -81,14 +82,14 @@ const normalizeStored = (disk: typeof StoredConfigDisk.Type): StoredConfig => {
 export const keyringAccountOf = (stored: StoredConfig): string | undefined =>
   stored.credential?._tag === "Keychain" ? stored.credential.account : undefined;
 
-export type Source = "flag" | "env" | "keychain" | "config" | "default";
+type Source = "flag" | "env" | "keychain" | "config" | "default";
 
 export interface Resolved<A> {
   readonly value: Option.Option<A>;
   readonly source: Option.Option<Source>;
 }
 
-export interface BoundStoredCredential {
+interface BoundStoredCredential {
   readonly apiKey: string;
   readonly workspaceId: WorkspaceId;
   readonly source: "keychain" | "config";
@@ -153,19 +154,24 @@ export const configPath = Effect.fn("cli.configPath")(function* () {
   const xdg = yield* envValue("XDG_CONFIG_HOME");
   if (Option.isSome(xdg))
     return path.join(xdg.value, CLI_CONFIG_FILE.directory, CLI_CONFIG_FILE.file);
-  // os.homedir() throws when neither HOME nor the user database names one.
-  const home = yield* Effect.try({
-    try: () => os.homedir(),
-    catch: () => usageError("Cannot find the home directory. Set XDG_CONFIG_HOME."),
-  });
-  return path.join(home, ".config", CLI_CONFIG_FILE.directory, CLI_CONFIG_FILE.file);
+  const host = yield* CliHost;
+  const home = yield* host.homedir;
+  if (Option.isNone(home)) {
+    return yield* usageError("Cannot find the home directory. Set XDG_CONFIG_HOME.");
+  }
+  return path.join(home.value, ".config", CLI_CONFIG_FILE.directory, CLI_CONFIG_FILE.file);
 });
 
 export const readStored = Effect.fn("cli.readStored")(function* (file: string) {
   const fs = yield* FileSystem.FileSystem;
-  if (!(yield* fs.exists(file))) return {} satisfies StoredConfig;
-  const text = yield* fs.readFileString(file);
-  return yield* Schema.decodeEffect(StoredConfigDiskJson, { onExcessProperty: "error" })(text).pipe(
+  const text = yield* fs.readFileString(file).pipe(
+    Effect.asSome,
+    Effect.catchReason("PlatformError", "NotFound", () => Effect.succeedNone),
+  );
+  if (Option.isNone(text)) return {} satisfies StoredConfig;
+  return yield* Schema.decodeEffect(StoredConfigDiskJson, { onExcessProperty: "error" })(
+    text.value,
+  ).pipe(
     Effect.mapBoth({
       onSuccess: normalizeStored,
       onFailure: () =>
@@ -174,7 +180,7 @@ export const readStored = Effect.fn("cli.readStored")(function* (file: string) {
   );
 });
 
-export interface StoredWrite {
+interface StoredWrite {
   readonly file: string;
   readonly stored: StoredConfig;
 }
@@ -183,7 +189,7 @@ export interface StoredWrite {
  * Writes a new file at mode 0600 next to the config and renames it over the old one, so the key
  * is never in a file with wider permissions and a crash leaves the previous config intact.
  */
-export const writeStored = Effect.fn("cli.writeStored")(function* ({ file, stored }: StoredWrite) {
+const writeStored = Effect.fn("cli.writeStored")(function* ({ file, stored }: StoredWrite) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   yield* fs.makeDirectory(path.dirname(file), { recursive: true, mode: DIRECTORY_MODE });
@@ -197,7 +203,7 @@ export const writeStored = Effect.fn("cli.writeStored")(function* ({ file, store
   }).pipe(Effect.onError(() => Effect.ignore(fs.remove(staged))));
 });
 
-export const removeStored = Effect.fn("cli.removeStored")(function* (file: string) {
+const removeStored = Effect.fn("cli.removeStored")(function* (file: string) {
   const fs = yield* FileSystem.FileSystem;
   const existed = yield* fs.exists(file);
   if (existed) yield* fs.remove(file);
@@ -273,7 +279,7 @@ const keyringAccountFor = (baseUrl: string, file: string) =>
     return `api-key@${origin}#${pathTag(file)}#${SecureRandom.uuidV4Unsafe()}`;
   });
 
-export interface PersistCredentialInput {
+interface PersistCredentialInput {
   readonly file: string;
   readonly previous: StoredConfig;
   readonly apiKey: string;
@@ -285,7 +291,7 @@ export interface PersistCredentialInput {
  * Saves the key in the keyring (verified by reading it back) or, failing that, in the file,
  * coupled with its Workspace id. Call `dropPreviousEntry` once the new config is written.
  */
-export const persistApiKey = Effect.fn("cli.persistApiKey")(function* ({
+const persistApiKey = Effect.fn("cli.persistApiKey")(function* ({
   file,
   previous,
   apiKey,
@@ -309,7 +315,7 @@ export const persistApiKey = Effect.fn("cli.persistApiKey")(function* ({
  * Removes the previous login's keyring entry after the config that replaced it is written, so a
  * failed or interrupted save never leaves the old config pointing at a removed entry.
  */
-export const dropPreviousEntry = Effect.fn("cli.dropPreviousEntry")(function* (
+const dropPreviousEntry = Effect.fn("cli.dropPreviousEntry")(function* (
   previous: StoredConfig,
   stored: StoredConfig,
 ) {
@@ -318,6 +324,57 @@ export const dropPreviousEntry = Effect.fn("cli.dropPreviousEntry")(function* (
   if (previousAccount === keyringAccountOf(stored)) return;
   const keyring = yield* Keyring;
   yield* keyring.remove(previousAccount);
+});
+
+export type KeyStorage = "keychain" | "config";
+
+export interface CredentialToSave {
+  readonly apiKey: string;
+  readonly workspaceId: WorkspaceId;
+}
+
+export interface SaveStoredConfig<E = never> {
+  readonly file: string;
+  /** Credential to persist, or a check over `previous` returning the credential to persist (or none). */
+  readonly credential?:
+    | Option.Option<CredentialToSave>
+    | ((previous: StoredConfig) => Effect.Effect<Option.Option<CredentialToSave>, E>);
+  /** Base URL for the keyring slot when saving a key; defaults to `previous.baseUrl ?? CLI_DEFAULT_BASE_URL`. */
+  readonly baseUrl?: Option.Option<string>;
+  /** Pure transform producing the config to write from the state after persisting any credential. */
+  readonly build: (current: StoredConfig) => StoredConfig;
+}
+
+/**
+ * Coordinates the config save sequence (`readStored` -> `persistApiKey` when a credential is given ->
+ * `build` -> `writeStored` -> `dropPreviousEntry`). Overlapping saves can still race on the
+ * config file (last rename wins), while each login's unique keyring slot keeps pointers valid.
+ */
+export const saveStoredConfig = Effect.fn("cli.saveStoredConfig")(function* <E = never>(
+  params: SaveStoredConfig<E>,
+) {
+  const previous = yield* readStored(params.file);
+  const credential = Predicate.isFunction(params.credential)
+    ? yield* params.credential(previous)
+    : (params.credential ?? Option.none<CredentialToSave>());
+  const baseUrl = params.baseUrl ?? Option.none();
+  const persisted = yield* Option.match(credential, {
+    onNone: () => Effect.succeed({ stored: previous, storage: Option.none<KeyStorage>() }),
+    onSome: ({ apiKey, workspaceId }) =>
+      persistApiKey({
+        file: params.file,
+        previous,
+        apiKey,
+        workspaceId,
+        baseUrl: Option.getOrElse(baseUrl, () => previous.baseUrl ?? CLI_DEFAULT_BASE_URL),
+      }).pipe(
+        Effect.map((saved) => ({ stored: saved.stored, storage: Option.some(saved.storage) })),
+      ),
+  });
+  const stored = params.build(persisted.stored);
+  yield* writeStored({ file: params.file, stored });
+  yield* dropPreviousEntry(previous, stored);
+  return { stored, storage: persisted.storage };
 });
 
 const forgetKeyringEntry = Effect.fn("cli.forgetKeyringEntry")(function* (stored: StoredConfig) {
@@ -353,7 +410,7 @@ const revokeStoredCredential = Effect.fn("cli.revokeStoredCredential")(function*
   });
 });
 
-export interface SignOutResult {
+interface SignOutResult {
   readonly removed: boolean;
   readonly revocation: RevokeOutcome;
 }

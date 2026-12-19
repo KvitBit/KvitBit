@@ -31,7 +31,7 @@ const PublicConfig = Schema.Struct({
   oauthProviders: ConfigView.fields.oauthProviders,
   analytics: ConfigView.fields.analytics,
 });
-export type PublicConfig = typeof PublicConfig.Type;
+type PublicConfig = typeof PublicConfig.Type;
 
 const trailingSlashes = /\/+$/;
 

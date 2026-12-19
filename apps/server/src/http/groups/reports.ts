@@ -4,7 +4,7 @@
  */
 
 import { Api, RequestCaller } from "@kvitbit/api-contract";
-import { ReportsModule } from "@kvitbit/core";
+import { parseTaxExportQuery } from "@kvitbit/core";
 import {
   Reports,
   type TaxExportWireQuery,
@@ -16,7 +16,6 @@ import * as Effect from "effect/Effect";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import { Analytics } from "../../runtime/analytics";
 import { compact, fileDownload, requestOptions } from "../conventions";
-import { jsonizeReport } from "./records/json";
 
 interface TaxExportParams {
   readonly workspaceId: WorkspaceId;
@@ -31,12 +30,12 @@ const taxExportHandlers = (
 ) => {
   const preview = Effect.fn("preview")(function* (params: TaxExportParams, input: TaxExportInput) {
     const caller = yield* RequestCaller;
-    const query = yield* ReportsModule.Epo.parseTaxExportQuery({ ...input, form: params.form });
+    const query = yield* parseTaxExportQuery({ ...input, form: params.form });
     return yield* reports.taxExportPreview(caller, query);
   });
   const file = Effect.fn("file")(function* (params: TaxExportParams, input: TaxExportInput) {
     const caller = yield* RequestCaller;
-    const query = yield* ReportsModule.Epo.parseTaxExportQuery({ ...input, form: params.form });
+    const query = yield* parseTaxExportQuery({ ...input, form: params.form });
     const download = yield* reports.taxExportFile(caller, query);
     if (caller._tag === "Member") {
       yield* analytics.capture({
@@ -66,14 +65,11 @@ export const ReportsGroupLive = HttpApiBuilder.group(
       )
       .handle("run", ({ params, query }) =>
         Effect.flatMap(RequestCaller, (caller) =>
-          Effect.map(
-            reports.run(caller, {
-              report: params.report,
-              period: { from: query.from, to: query.to },
-              ...compact({ groupBy: query.groupBy, contactId: query.contactId }),
-            }),
-            jsonizeReport,
-          ),
+          reports.run(caller, {
+            report: params.report,
+            period: { from: query.from, to: query.to },
+            ...compact({ groupBy: query.groupBy, contactId: query.contactId }),
+          }),
         ),
       )
       .handle("export", ({ params, query }) =>

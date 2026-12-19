@@ -1,6 +1,11 @@
 /** `RecurringRepo` over `templates`, `schedules`, and `schedule_runs` (`templates.body` JSONB is authoritative). */
 
-import { RecurringModule, RecurringRepo } from "@kvitbit/core";
+import {
+  decodeLegacyPauseColumns,
+  legacyPauseColumns,
+  RecurringRepo,
+  SchedulePauseReason,
+} from "@kvitbit/core";
 import {
   DeliveryId,
   DocumentId,
@@ -40,12 +45,12 @@ type RunRow = Effect.Success<ReturnType<RecurringRepo["Service"]["insertRun"]>>;
 const templateInputJson = Schema.toCodecJson(TemplateInputSchema);
 const encodeTemplateInput = encodeStored(templateInputJson);
 const decodeTemplateInput = parseJson(templateInputJson);
-const readPauseReason = parseJson(Schema.toCodecJson(RecurringModule.SchedulePauseReason));
+const readPauseReason = parseJson(Schema.toCodecJson(SchedulePauseReason));
 
 const decodePauseReason = (row: DbRow): ScheduleRow["pause"] => {
   const rawJson = row["pause_reason_json"] ?? null;
   if (rawJson !== null) return readPauseReason(rawJson);
-  return RecurringModule.decodeLegacyPauseColumns({
+  return decodeLegacyPauseColumns({
     pausedReason: readNullableIssueCode(row["paused_reason"] ?? null),
     pausedError: readNullableText(row["paused_error"] ?? null),
   });
@@ -144,7 +149,7 @@ const scheduleSpec: TableSpec<ScheduleRow> = {
     }),
   ),
   encode: (row) => {
-    const legacy = RecurringModule.legacyPauseColumns(row.pause);
+    const legacy = legacyPauseColumns(row.pause);
     return {
       id: row.id,
       workspace_id: row.workspaceId,

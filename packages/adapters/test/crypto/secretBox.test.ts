@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { SecretBox, type SecretBoxError } from "@kvitbit/domain/ports";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Base64 from "effect/encoding/Base64";
@@ -10,8 +11,6 @@ import {
   makeSecretBox,
   makeSecretBoxLayer,
   parseKeyring,
-  SecretBox,
-  type SecretBoxError,
   type SecretBoxKeyringError,
 } from "../../src/crypto";
 

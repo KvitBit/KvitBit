@@ -266,7 +266,7 @@ const Metadata = Schema.Struct({
   generation: Schema.Int,
   migration_state: Schema.String,
 });
-export const ensureScope = Effect.fn("SQLite.ensureScope")(function* (
+const ensureScope = Effect.fn("SQLite.ensureScope")(function* (
   sql: SqlClient.SqlClient,
   scope: StorageScope,
 ) {

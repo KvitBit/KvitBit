@@ -2,7 +2,9 @@
  * One Effect runtime per signed-in session over `@kvitbit/ui-port/local` (`LocalStore` +
  * `LocalSession`, ADR-0014). Composition root only — features import `api-context` / `api-runtime`.
  */
+
 import type { Locale } from "@kvitbit/domain/contract";
+import { LocalRemoteLive, SiteOrigin } from "@kvitbit/local-adapters/remote";
 import { type ApiResult, attempt, err, fromCause } from "@kvitbit/ui-port/api";
 import {
   bearer,
@@ -10,7 +12,13 @@ import {
   layerFetch,
   sessionCookie,
 } from "@kvitbit/ui-port/api/transport";
-import { LocalEngine, LocalMemory, LocalSession, LocalStore } from "@kvitbit/ui-port/local";
+import {
+  ClockLive,
+  LocalEngine,
+  LocalMemory,
+  LocalSession,
+  LocalStore,
+} from "@kvitbit/ui-port/local";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
@@ -21,9 +29,8 @@ import * as ManagedRuntime from "effect/ManagedRuntime";
 import * as Option from "effect/Option";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
-import { makeMobileLocalLayer, SiteOrigin } from "../local";
-import { ClockLive } from "../local/clock";
-import { LocalRemoteLive } from "../local/remote";
+import { makeMobileLocalLayer } from "../local";
+import { streamFetch } from "../local/remote/stream-fetch";
 import { type CaptureBinding, CaptureRuntime } from "../platform/capture/capture-binding";
 import type { ApiRunner } from "./api-context";
 import { mobileApiFetch } from "./app-version";
@@ -37,7 +44,7 @@ export type SessionApiRunner = ApiRunner & {
   readonly dispose: () => Promise<void>;
 };
 
-export interface ApiRunnerOptions {
+interface ApiRunnerOptions {
   /** Signed-in user id when known at construction time (activates synchronously before first call). */
   readonly userId?: string | null;
   /** Shared-device ephemeral mode (ADR-0014). */
@@ -195,7 +202,9 @@ function makeIsolatedMemoryLayer(origin: string) {
           Layer.provide(
             Layer.mergeAll(
               ports,
-              LocalRemoteLive.pipe(Layer.provide(Layer.succeed(SiteOrigin)(origin))),
+              LocalRemoteLive({ streamFetch }).pipe(
+                Layer.provide(Layer.succeed(SiteOrigin)(origin)),
+              ),
               ClockLive,
             ),
           ),

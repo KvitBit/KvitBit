@@ -26,7 +26,6 @@ import {
   InboxLive,
   PersonalWebhooks,
   PersonalWebhooksLive,
-  StartedAlertJobs,
   WebhookSecretGenerator,
   WorkspaceAlertPreferences,
   WorkspaceAlertPreferencesLive,
@@ -34,6 +33,7 @@ import {
 import { NotificationsRepo } from "../../../src/modules/notifications/repo";
 import * as steps from "../../../src/modules/notifications/steps";
 import { CoreStore } from "../../../src/store/CoreStore";
+import { StartedAlertJobs } from "../../../src/testing";
 import { type Env, failure, scenario, seed, W } from "../workspaces/harness";
 import { type PushServices, withPush } from "./push-fakes";
 

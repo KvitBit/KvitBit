@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import type { Caller, CoreError, PriceListItemView } from "@kvitbit/domain/contract";
 import {
+  CurrencyCode,
   PriceList,
   PriceListItemId,
-  PriceListItemInput,
   RequestKey,
   Unavailable,
 } from "@kvitbit/domain/contract";
@@ -14,17 +14,15 @@ import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as EffectRecord from "effect/Record";
-import * as Schema from "effect/Schema";
 import {
   type PriceListItemSaveInput,
   PriceListItems,
   PriceListItemsLive,
-  PriceListItemViewSchema,
   PriceListLive,
   PriceListRepo,
-  PriceListTestLayer,
 } from "../../../src/modules/pricelist";
 import { type CoreStore, StoreUnavailable } from "../../../src/store/CoreStore";
+import { PriceListTestLayer } from "../../../src/testing";
 import { member, runTest, shareVisitor, system, WORKSPACE_A, WORKSPACE_B } from "../../helpers";
 import { TestCaller } from "../../helpers/callerContext";
 import { as, failureOf, history, successOf } from "../contacts/harness";
@@ -35,29 +33,30 @@ const run = <A, E>(
 ) => runTest(caller, Effect.provide(effect, PriceListTestLayer));
 
 const owner = member("owner");
-const view = (value: PriceListItemView) =>
-  Schema.decodeUnknownOption(PriceListItemViewSchema)(value).pipe(Option.getOrThrow);
+const view = (value: PriceListItemView) => value;
 type FixtureFields = Omit<typeof PriceListItemSaveInput.Encoded, "vat"> & {
   readonly colour?: string;
   readonly vat?: (typeof PriceListItemSaveInput.Encoded)["vat"] | "21";
 };
 const dec = (s: string) => BigDecimal.fromStringUnsafe(s);
+const CZK = CurrencyCode.make("CZK");
 
 const saveHour = (fields: FixtureFields = {}) =>
   Effect.flatMap(PriceList, (p) =>
-    Effect.flatMap(TestCaller, (caller) =>
-      p.save(
+    Effect.flatMap(TestCaller, (caller) => {
+      const call: ReturnType<typeof p.save> = Reflect.apply(p.save, p, [
         caller,
-        PriceListItemInput.make({
+        {
           name: "Konzultace",
           unit: "hod",
           unitPrice: dec("1500"),
-          currency: "CZK",
+          currency: CZK,
           vat: "standard",
           ...fields,
-        }),
-      ),
-    ),
+        },
+      ]);
+      return call;
+    }),
   ).pipe(Effect.map(view));
 
 describe("PriceList.save", () => {
@@ -96,9 +95,7 @@ describe("PriceList.save", () => {
     const noPrice = await run(
       owner,
       Effect.flatMap(PriceList, (p) =>
-        Effect.flatMap(TestCaller, (caller) =>
-          p.save(caller, PriceListItemInput.make({ name: "X", currency: "CZK" })),
-        ),
+        Effect.flatMap(TestCaller, (caller) => p.save(caller, { name: "X", currency: CZK })),
       ),
     );
     const noPriceFailure = failureOf<unknown, CoreError>(noPrice);
@@ -151,34 +148,30 @@ describe("PriceList.save", () => {
         const testCaller = yield* TestCaller;
         const prices = yield* PriceList;
         const created = yield* saveHour();
-        const saveResult = yield* prices.save(
-          testCaller,
-          PriceListItemInput.make({
-            id: created.id,
-            expectedRevision: 1,
-            unitPrice: dec("1800"),
-            unit: null,
-          }),
-        );
+        const saveResult = yield* prices.save(testCaller, {
+          id: created.id,
+          expectedRevision: 1,
+          unitPrice: dec("1800"),
+          unit: null,
+        });
         const second = view(saveResult);
-        const saveResult2 = yield* prices.save(
-          testCaller,
-          PriceListItemInput.make({ id: created.id, expectedRevision: 2, name: "Konzultace+" }),
-        );
+        const saveResult2 = yield* prices.save(testCaller, {
+          id: created.id,
+          expectedRevision: 2,
+          name: "Konzultace+",
+        });
         const third = view(saveResult2);
-        const saveResult3 = yield* prices.save(
-          testCaller,
-          PriceListItemInput.make({ id: created.id, expectedRevision: 3, unitPrice: "1800.00" }),
-        );
+        const saveResult3 = yield* prices.save(testCaller, {
+          id: created.id,
+          expectedRevision: 3,
+          unitPrice: dec("1800.00"),
+        });
         const unchanged = view(saveResult3);
         const stale = yield* Effect.flip(
-          prices.save(
-            testCaller,
-            PriceListItemInput.make({ id: created.id, expectedRevision: 2, name: "Old" }),
-          ),
+          prices.save(testCaller, { id: created.id, expectedRevision: 2, name: "Old" }),
         );
         const missing = yield* Effect.flip(
-          prices.save(testCaller, PriceListItemInput.make({ id: created.id, name: "Old" })),
+          prices.save(testCaller, { id: created.id, name: "Old" }),
         );
         return { second, third, unchanged, stale, missing };
       }),
@@ -204,7 +197,7 @@ describe("PriceList.save", () => {
       Effect.gen(function* () {
         const testCaller = yield* TestCaller;
         const prices = yield* PriceList;
-        const body = PriceListItemInput.make({ name: "Hodina", unitPrice: "100", currency: "CZK" });
+        const body = { name: "Hodina", unitPrice: dec("100"), currency: CZK };
         const saveResult = yield* prices.save(testCaller, body, { requestKey: key });
         const first = view(saveResult);
         const saveResult2 = yield* prices.save(testCaller, body, { requestKey: key });
@@ -212,7 +205,7 @@ describe("PriceList.save", () => {
         const mismatch = yield* Effect.flip(
           prices.save(
             testCaller,
-            PriceListItemInput.make({ name: "Jiné", unitPrice: "100", currency: "CZK" }),
+            { name: "Jiné", unitPrice: dec("100"), currency: CZK },
             {
               requestKey: key,
             },
@@ -282,12 +275,7 @@ describe("PriceList.archive and list", () => {
         const prices = yield* PriceList;
         return [
           yield* Effect.exit(prices.archive(testCaller, id)),
-          yield* Effect.exit(
-            prices.save(
-              testCaller,
-              PriceListItemInput.make({ id, expectedRevision: 1, name: "X" }),
-            ),
-          ),
+          yield* Effect.exit(prices.save(testCaller, { id, expectedRevision: 1, name: "X" })),
         ] as const;
       }),
     );
@@ -311,10 +299,7 @@ describe("PriceList authorization and tenancy", () => {
               list: Effect.exit(prices.list(caller)),
               create: Effect.exit(saveHour()),
               save: Effect.exit(
-                prices.save(
-                  caller,
-                  PriceListItemInput.make({ id: saved.id, expectedRevision: 1, name: "Edited" }),
-                ),
+                prices.save(caller, { id: saved.id, expectedRevision: 1, name: "Edited" }),
               ),
               archive: Effect.exit(prices.archive(caller, saved.id)),
             },
@@ -436,10 +421,7 @@ describe("PriceList typed error propagation", () => {
         const createErr = yield* withFailingRepo(saveHour());
         const editErr = yield* PriceList.pipe(
           Effect.flatMap((p) =>
-            p.save(
-              testCaller,
-              PriceListItemInput.make({ id: saved.id, expectedRevision: 1, name: "Y" }),
-            ),
+            p.save(testCaller, { id: saved.id, expectedRevision: 1, name: "Y" }),
           ),
           withFailingRepo,
         );
@@ -474,12 +456,12 @@ describe("PriceList typed error propagation", () => {
       Effect.gen(function* () {
         const testCaller = yield* TestCaller;
         const prices = yield* PriceList;
-        const input = PriceListItemInput.make({
+        const input = {
           id: clientId,
           name: "Client Minted Item",
-          unitPrice: "250.00",
-          currency: "CZK",
-        });
+          unitPrice: dec("250.00"),
+          currency: CZK,
+        };
         const createdRaw = yield* prices.save(testCaller, input, { requestKey: key, create: true });
         const created = view(createdRaw);
         const replayedRaw = yield* prices.save(testCaller, input, {
@@ -492,7 +474,7 @@ describe("PriceList typed error propagation", () => {
           prices.save(member("owner", { workspaceId: WORKSPACE_B }), input, { create: true }),
         );
         const updateMissingRev = yield* Effect.flip(
-          prices.save(testCaller, PriceListItemInput.make({ id: clientId, name: "Updated" })),
+          prices.save(testCaller, { id: clientId, name: "Updated" }),
         );
         return { created, replayed, collision, crossWs, updateMissingRev };
       }),

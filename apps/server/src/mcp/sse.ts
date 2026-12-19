@@ -23,7 +23,7 @@ import {
 import type { Subscription } from "../runtime/syncBroadcaster";
 import { MCP_SSE_RETRY_MS, sessionTimestamps, supportsSsePriming } from "./sessions";
 
-export interface McpSseTiming {
+interface McpSseTiming {
   readonly keepaliveMillis: number;
   readonly recheckEveryTicks: number;
   readonly rolloverMillis: number;
@@ -31,7 +31,7 @@ export interface McpSseTiming {
   readonly retryMs: number;
 }
 
-export const DEFAULT_MCP_SSE_TIMING: McpSseTiming = {
+const DEFAULT_MCP_SSE_TIMING: McpSseTiming = {
   keepaliveMillis: 20_000,
   recheckEveryTicks: 3,
   rolloverMillis: 240_000,

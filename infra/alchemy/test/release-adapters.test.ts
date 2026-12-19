@@ -1,7 +1,15 @@
-import { expect, spyOn, test } from "bun:test";
+import { expect, test } from "bun:test";
+import * as BunServices from "@effect/platform-bun/BunServices";
 import * as Arr from "effect/Array";
 import * as ConfigProvider from "effect/ConfigProvider";
+import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientError from "effect/http/HttpClientError";
+import type * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
+import * as Option from "effect/Option";
 import * as Str from "effect/String";
 import { makeNeonSnapshots } from "../src/release/neon-snapshot";
 import {
@@ -79,7 +87,11 @@ const release = { releaseId: "test", revision: "server-test", imageDigest: "test
 const neon = { project: "project", branch: "main", apiKey: "test", retention: 2 };
 
 test("snapshot retention waits for creation and only prunes release snapshots on the selected branch", async () => {
-  const calls: { url: URL; init: RequestInit }[] = [];
+  const calls: {
+    url: URL;
+    request: HttpClientRequest.HttpClientRequest;
+    redirect: string | undefined;
+  }[] = [];
   const snapshot = (id: string, name: string, branch: string, day: string) => ({
     id,
     name,
@@ -97,16 +109,16 @@ test("snapshot retention waits for creation and only prunes release snapshots on
     updated_at: "2026-12-05T00:00:00Z",
     total_duration_ms: 10,
   };
-  const snapshots = makeNeonSnapshots({
-    ...neon,
-    fetch: (url, init) => {
-      const request = new URL(url);
-      const path = Str.replace(request.pathname, "/api/v2/projects/project", "");
-      calls.push({ url: request, init });
+  const client = HttpClient.make((request, url) =>
+    Effect.gen(function* () {
+      const init = yield* Effect.serviceOption(FetchHttpClient.RequestInit);
+      const path = Str.replace(url.pathname, "/api/v2/projects/project", "");
+      calls.push({ url, request, redirect: Option.getOrUndefined(init)?.redirect });
       switch (path) {
         case "/branches/main/snapshot": {
-          const name = request.searchParams.get("name") ?? "";
-          return Promise.resolve(
+          const name = url.searchParams.get("name") ?? "";
+          return HttpClientResponse.fromWeb(
+            request,
             Response.json({
               snapshot: snapshot("new", name, "main", "05"),
               operations: [operation],
@@ -114,9 +126,10 @@ test("snapshot retention waits for creation and only prunes release snapshots on
           );
         }
         case "/operations/create":
-          return Promise.resolve(Response.json({ operation }));
+          return HttpClientResponse.fromWeb(request, Response.json({ operation }));
         case "/snapshots":
-          return Promise.resolve(
+          return HttpClientResponse.fromWeb(
+            request,
             Response.json({
               snapshots: [
                 {
@@ -132,12 +145,19 @@ test("snapshot retention waits for creation and only prunes release snapshots on
             }),
           );
         default:
-          return Promise.resolve(Response.json({ operations: [] }, { status: 202 }));
+          return HttpClientResponse.fromWeb(
+            request,
+            Response.json({ operations: [] }, { status: 202 }),
+          );
       }
-    },
-  });
+    }),
+  );
+  const snapshots = await makeNeonSnapshots(neon).pipe(
+    Effect.provideService(HttpClient.HttpClient, client),
+    Effect.runPromise,
+  );
   await snapshots.create(release).pipe(Effect.runPromise);
-  expect(Arr.map(calls, ({ url, init }) => `${init.method} ${url.pathname}`)).toEqual([
+  expect(Arr.map(calls, ({ url, request }) => `${request.method} ${url.pathname}`)).toEqual([
     "POST /api/v2/projects/project/branches/main/snapshot",
     "GET /api/v2/projects/project/operations/create",
     "GET /api/v2/projects/project/snapshots",
@@ -148,26 +168,46 @@ test("snapshot retention waits for creation and only prunes release snapshots on
   expect(create?.url.origin).toBe("https://console.neon.tech");
   expect(createdName).toMatch(snapshotName);
   expect([...(create?.url.searchParams ?? [])]).toEqual([["name", createdName]]);
-  expect(create?.init.body).toBeUndefined();
-  expect(new Headers(create?.init.headers).get("authorization")).toBe("Bearer test");
-  expect(create?.init.redirect).toBe("error");
+  expect(create?.request.body._tag).toBe("Empty");
+  expect(create?.request.headers["authorization"]).toBe("Bearer test");
+  expect(create?.redirect).toBe("error");
 });
 
 test.each([
   [
     "server error",
-    () => Promise.resolve(Response.json({ message: "Unavailable" }, { status: 503 })),
+    (request: HttpClientRequest.HttpClientRequest) =>
+      Effect.succeed(
+        HttpClientResponse.fromWeb(
+          request,
+          Response.json({ message: "Unavailable" }, { status: 503 }),
+        ),
+      ),
   ],
-  ["network error", () => Promise.reject(new TypeError("Connection reset"))],
+  [
+    "network error",
+    (request: HttpClientRequest.HttpClientRequest) =>
+      Effect.fail(
+        new HttpClientError.HttpClientError({
+          reason: new HttpClientError.TransportError({
+            request,
+            cause: new TypeError("Connection reset"),
+          }),
+        }),
+      ),
+  ],
 ] as const)("snapshot creation does not retry after a transient %s", async (_label, respond) => {
-  const methods: (string | undefined)[] = [];
-  const snapshots = makeNeonSnapshots({
-    ...neon,
-    fetch: (_url, init) => {
-      methods.push(init.method);
-      return respond();
-    },
-  });
+  const methods: string[] = [];
+  const client = HttpClient.make((request) =>
+    Effect.suspend(() => {
+      methods.push(request.method);
+      return respond(request);
+    }),
+  );
+  const snapshots = await makeNeonSnapshots(neon).pipe(
+    Effect.provideService(HttpClient.HttpClient, client),
+    Effect.runPromise,
+  );
   await expect(snapshots.create(release).pipe(Effect.runPromise)).rejects.toThrow(
     "Neon could not create snapshot",
   );
@@ -175,23 +215,27 @@ test.each([
 });
 
 test("snapshot creation rejects a response without an ID before listing snapshots", async () => {
-  const methods: (string | undefined)[] = [];
-  const snapshots = makeNeonSnapshots({
-    ...neon,
-    fetch: (url, init) => {
-      methods.push(init.method);
-      return Promise.resolve(
+  const methods: string[] = [];
+  const client = HttpClient.make((request, url) =>
+    Effect.sync(() => {
+      methods.push(request.method);
+      return HttpClientResponse.fromWeb(
+        request,
         Response.json({
           snapshot: {
-            name: new URL(url).searchParams.get("name"),
+            name: url.searchParams.get("name"),
             source_branch_id: neon.branch,
             created_at: "2026-12-05T00:00:00Z",
           },
           operations: [],
         }),
       );
-    },
-  });
+    }),
+  );
+  const snapshots = await makeNeonSnapshots(neon).pipe(
+    Effect.provideService(HttpClient.HttpClient, client),
+    Effect.runPromise,
+  );
   await expect(snapshots.create(release).pipe(Effect.runPromise)).rejects.toThrow(
     "Invalid Neon snapshot response",
   );
@@ -206,38 +250,52 @@ test("single-slot retention frees the release snapshot slot before creation", as
     source_branch_id: "main",
     created_at: "2026-12-01T00:00:00Z",
   };
-  const snapshots = makeNeonSnapshots({
-    ...neon,
-    retention: 1,
-    fetch: (url, init) => {
-      const request = new URL(url);
-      const path = Str.replace(request.pathname, "/api/v2/projects/project", "");
-      calls.push(`${init.method} ${path}`);
+  const client = HttpClient.make((request, url) =>
+    Effect.suspend(() => {
+      const path = Str.replace(url.pathname, "/api/v2/projects/project", "");
+      calls.push(`${request.method} ${path}`);
       switch (path) {
         case "/snapshots":
-          return Promise.resolve(
-            Response.json({
-              snapshots: [
-                snapshot,
-                { ...snapshot, id: "manual", name: "manual" },
-                { ...snapshot, id: "preview", source_branch_id: "preview" },
-              ],
-            }),
+          return Effect.succeed(
+            HttpClientResponse.fromWeb(
+              request,
+              Response.json({
+                snapshots: [
+                  snapshot,
+                  { ...snapshot, id: "manual", name: "manual" },
+                  { ...snapshot, id: "preview", source_branch_id: "preview" },
+                ],
+              }),
+            ),
           );
         case "/snapshots/prior":
-          return Promise.resolve(Response.json({}));
+          return Effect.succeed(HttpClientResponse.fromWeb(request, Response.json({})));
         case "/branches/main/snapshot":
-          return Promise.resolve(
-            Response.json({
-              snapshot: { ...snapshot, id: "new", name: request.searchParams.get("name") },
-              operations: [],
-            }),
+          return Effect.succeed(
+            HttpClientResponse.fromWeb(
+              request,
+              Response.json({
+                snapshot: { ...snapshot, id: "new", name: url.searchParams.get("name") },
+                operations: [],
+              }),
+            ),
           );
         default:
-          return Promise.reject(new Error("Unexpected Neon request"));
+          return Effect.fail(
+            new HttpClientError.HttpClientError({
+              reason: new HttpClientError.TransportError({
+                request,
+                cause: new Error("Unexpected Neon request"),
+              }),
+            }),
+          );
       }
-    },
-  });
+    }),
+  );
+  const snapshots = await makeNeonSnapshots({ ...neon, retention: 1 }).pipe(
+    Effect.provideService(HttpClient.HttpClient, client),
+    Effect.runPromise,
+  );
   await snapshots.create(release).pipe(Effect.runPromise);
   expect(calls).toEqual([
     "GET /snapshots",
@@ -251,11 +309,10 @@ const snapshotLimitError =
 
 test("snapshot failures include the Neon message with the configured API key redacted", async () => {
   const apiKey = "test-neon-api-key";
-  const snapshots = makeNeonSnapshots({
-    ...neon,
-    apiKey,
-    fetch: () =>
-      Promise.resolve(
+  const client = HttpClient.make((request) =>
+    Effect.succeed(
+      HttpClientResponse.fromWeb(
+        request,
         Response.json(
           {
             message: `Manual snapshot limit reached (Bearer ${apiKey})`,
@@ -263,7 +320,12 @@ test("snapshot failures include the Neon message with the configured API key red
           { status: 422 },
         ),
       ),
-  });
+    ),
+  );
+  const snapshots = await makeNeonSnapshots({ ...neon, apiKey }).pipe(
+    Effect.provideService(HttpClient.HttpClient, client),
+    Effect.runPromise,
+  );
 
   await expect(snapshots.create(release).pipe(Effect.runPromise)).rejects.toThrow(
     snapshotLimitError,
@@ -272,6 +334,43 @@ test("snapshot failures include the Neon message with the configured API key red
 
 const withEnvironment = (env: Record<string, string>) =>
   Effect.provideService(ConfigProvider.ConfigProvider, ConfigProvider.fromEnv({ env }));
+
+const noop = () => {
+  /* intentionally empty */
+};
+
+const makeCaptureConsole = (written: Array<string>): Console.Console => ({
+  assert: noop,
+  clear: noop,
+  count: noop,
+  countReset: noop,
+  debug: noop,
+  dir: noop,
+  dirxml: noop,
+  error: (...args) => {
+    written.push(`${Arr.join(Arr.map(args, String), " ")}\n`);
+  },
+  group: noop,
+  groupCollapsed: noop,
+  groupEnd: noop,
+  info: noop,
+  log: noop,
+  table: noop,
+  time: noop,
+  timeEnd: noop,
+  timeLog: noop,
+  trace: noop,
+  warn: noop,
+});
+
+const captureStderr = async <A, E>(effect: Effect.Effect<A, E>) => {
+  const written: Array<string> = [];
+  const result = await effect.pipe(
+    Effect.provideService(Console.Console, makeCaptureConsole(written)),
+    Effect.runPromise,
+  );
+  return { result, written: Arr.join(written, "") };
+};
 
 test("a failing subprocess surfaces its exit code and redacted stderr tail", async () => {
   const token = "cf-token-value-1234";
@@ -288,18 +387,20 @@ test("a failing subprocess surfaces its exit code and redacted stderr tail", asy
     ],
     "\n",
   );
-  const failure = await command(["env", `STATE_PASSPHRASE=${passphrase}`, "bun", "-e", script], {
-    cwd: process.cwd(),
-    label: "Alchemy release stage apply",
-  }).pipe(
-    withEnvironment({
-      CF_API_TOKEN: token,
-      lower_api_key: lowerKey,
-      SHORT_KEY: "true",
-      ODD_99999999: "array-shaped name",
-    }),
-    Effect.flip,
-    Effect.runPromise,
+  const { result: failure } = await captureStderr(
+    command(["env", `STATE_PASSPHRASE=${passphrase}`, "bun", "-e", script], {
+      cwd: process.cwd(),
+      label: "Alchemy release stage apply",
+    }).pipe(
+      withEnvironment({
+        CF_API_TOKEN: token,
+        lower_api_key: lowerKey,
+        SHORT_KEY: "true",
+        ODD_99999999: "array-shaped name",
+      }),
+      Effect.provide(BunServices.layer),
+      Effect.flip,
+    ),
   );
 
   expect(failure.message).toStartWith(
@@ -330,24 +431,18 @@ const stdoutOnlyFailure = (token: string) =>
     "\n",
   );
 
-const captureStderr = async <A>(run: () => Promise<A>) => {
-  const written: Array<string> = [];
-  const spy = spyOn(process.stderr, "write").mockImplementation((chunk) => {
-    written.push(String(chunk));
-    return true;
-  });
-  const result = await run().finally(() => spy.mockRestore());
-  return { result, written: Arr.join(written, "") };
-};
-
 test("a failing subprocess that writes only to stdout echoes and reports its redacted tail", async () => {
   const token = "cf-token-value-1234";
-  const { result: failure, written } = await captureStderr(() =>
+  const { result: failure, written } = await captureStderr(
     command(["bun", "-e", stdoutOnlyFailure(token)], {
       cwd: process.cwd(),
       label: "Alchemy release activate apply",
       diagnosticStdout: true,
-    }).pipe(withEnvironment({ CF_API_TOKEN: token }), Effect.flip, Effect.runPromise),
+    }).pipe(
+      withEnvironment({ CF_API_TOKEN: token }),
+      Effect.provide(BunServices.layer),
+      Effect.flip,
+    ),
   );
 
   expect(written).toContain("progress 0\n");
@@ -365,16 +460,16 @@ test("a failing subprocess that writes only to stdout echoes and reports its red
 test("diagnostic stdout is echoed only on request and returned unredacted", async () => {
   const token = "cf-token-value-1234";
   const script = `console.log(" ${token} ")`;
-  const quiet = await captureStderr(() =>
+  const quiet = await captureStderr(
     command(["bun", "-e", script], { cwd: process.cwd() }).pipe(
       withEnvironment({ CF_API_TOKEN: token }),
-      Effect.runPromise,
+      Effect.provide(BunServices.layer),
     ),
   );
-  const echoed = await captureStderr(() =>
+  const echoed = await captureStderr(
     command(["bun", "-e", script], { cwd: process.cwd(), diagnosticStdout: true }).pipe(
       withEnvironment({ CF_API_TOKEN: token }),
-      Effect.runPromise,
+      Effect.provide(BunServices.layer),
     ),
   );
 
@@ -383,12 +478,11 @@ test("diagnostic stdout is echoed only on request and returned unredacted", asyn
 });
 
 test("a successful subprocess returns its exact trimmed stdout", async () => {
-  const output = await command(
-    ["bun", "-e", 'console.error("warn"); console.log(" sha256:abc ")'],
-    {
+  const { result: output } = await captureStderr(
+    command(["bun", "-e", 'console.error("warn"); console.log(" sha256:abc ")'], {
       cwd: process.cwd(),
-    },
-  ).pipe(withEnvironment({}), Effect.runPromise);
+    }).pipe(withEnvironment({}), Effect.provide(BunServices.layer)),
+  );
 
   expect(output).toBe("sha256:abc");
 });
