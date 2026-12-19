@@ -319,22 +319,25 @@ describe("preferences", () => {
   });
 });
 
-test("dismissed system notices stay hidden until their text changes", () => {
+test("dismissed system notices stay hidden until their version changes", () => {
   const n = {
     id: "n1",
+    version: "a1b2c3d4e5f60708",
     dismissible: true,
     severity: "info" as const,
     text: { cs: "Údržba", en: "Maintenance" },
   };
+  expect(systemNoticeKey(n)).toBe("n1:a1b2c3d4e5f60708");
   const dismissed = new Set([systemNoticeKey(n)]);
   expect(visibleSystemNotices({ notices: [n], dismissed })).toHaveLength(0);
-  const changed = { ...n, text: { ...n.text, en: "Other" } };
+  const changed = { ...n, version: "1122334455667788", text: { ...n.text, en: "Other" } };
   expect(visibleSystemNotices({ notices: [changed], dismissed })).toHaveLength(1);
 });
 
 test("system notice text: uses direct locale translation when present, else falls back to cs (for sk) or en", () => {
   const bilingual = {
     id: "n1",
+    version: "a1b2c3d4e5f60708",
     dismissible: true,
     severity: "info" as const,
     text: { cs: "Údržba", en: "Maintenance" },
@@ -345,6 +348,7 @@ test("system notice text: uses direct locale translation when present, else fall
 
   const full = {
     id: "n2",
+    version: "0011223344556677",
     dismissible: true,
     severity: "info" as const,
     text: {
@@ -367,7 +371,11 @@ test("system notice text: uses direct locale translation when present, else fall
 
   const dismissed = new Set([systemNoticeKey(full)]);
   expect(visibleSystemNotices({ notices: [full], dismissed })).toHaveLength(0);
-  const updatedPl = { ...full, text: { ...full.text, pl: "Przerwa techniczna" } };
+  const updatedPl = {
+    ...full,
+    version: "8899aabbccddeeff",
+    text: { ...full.text, pl: "Przerwa techniczna" },
+  };
   expect(visibleSystemNotices({ notices: [updatedPl], dismissed })).toHaveLength(1);
 });
 

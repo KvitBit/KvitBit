@@ -465,4 +465,50 @@ describe("PriceList typed error propagation", () => {
     expect(listErr).toBeInstanceOf(Unavailable);
     expect(forLineErr).toEqual(storeDown);
   });
+
+  test("PriceList.save create accepts client-minted UUIDv7 id, replays cleanly, and rejects collisions", async () => {
+    const clientId = PriceListItemId.make("0193aaaa-0000-7000-8000-000000000003");
+    const key = RequestKey.make("pricelist-client-id-1");
+    const exit = await run(
+      owner,
+      Effect.gen(function* () {
+        const testCaller = yield* TestCaller;
+        const prices = yield* PriceList;
+        const input = PriceListItemInput.make({
+          id: clientId,
+          name: "Client Minted Item",
+          unitPrice: "250.00",
+          currency: "CZK",
+        });
+        const createdRaw = yield* prices.save(testCaller, input, { requestKey: key, create: true });
+        const created = view(createdRaw);
+        const replayedRaw = yield* prices.save(testCaller, input, {
+          requestKey: key,
+          create: true,
+        });
+        const replayed = view(replayedRaw);
+        const collision = yield* Effect.flip(prices.save(testCaller, input, { create: true }));
+        const crossWs = yield* Effect.flip(
+          prices.save(member("owner", { workspaceId: WORKSPACE_B }), input, { create: true }),
+        );
+        const updateMissingRev = yield* Effect.flip(
+          prices.save(testCaller, PriceListItemInput.make({ id: clientId, name: "Updated" })),
+        );
+        return { created, replayed, collision, crossWs, updateMissingRev };
+      }),
+    );
+    const r = successOf(exit);
+    expect(r.created.id).toBe(clientId);
+    expect(r.replayed.id).toBe(r.created.id);
+    expect(r.replayed.revision).toBe(r.created.revision);
+    expect(r.replayed.name).toBe(r.created.name);
+    expect(BigDecimal.equals(r.replayed.unitPrice, r.created.unitPrice)).toBe(true);
+    expect(r.collision).toMatchObject({ _tag: "Conflict", reason: "duplicate" });
+    expect(r.crossWs).toMatchObject({ _tag: "Conflict", reason: "duplicate" });
+    expect(r.updateMissingRev).toMatchObject({
+      _tag: "Conflict",
+      reason: "revision_changed",
+      currentRevision: 1,
+    });
+  });
 });

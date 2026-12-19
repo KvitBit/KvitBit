@@ -17,6 +17,15 @@ import * as Str from "effect/String";
 import * as SqlClient from "effect/sql/SqlClient";
 import { as, type Harness, json, makeHarness, type TestUser } from "./harness";
 
+const NOTICE_VERSION_RE = /^[0-9a-f]{16}$/;
+const decodeNoticeVersions = Fn.flow(
+  Schema.decodeUnknownEffect(
+    Schema.Struct({
+      notices: Schema.Array(Schema.Struct({ id: Schema.String, version: Schema.String })),
+    }),
+  ),
+  Effect.runSync,
+);
 const decodePage = Fn.flow(Schema.decodeUnknownEffect(NotificationPage), Effect.runSync);
 const decodeWorkspacePreferences = Fn.flow(
   Schema.decodeUnknownEffect(WorkspaceNotificationPreferences),
@@ -240,7 +249,7 @@ describe("notifications group", () => {
     });
 
     const inherited = await patch({
-      preferences: [{ topic: "member.joined", channel: "email", enabled: false, inherit: true }],
+      preferences: [{ topic: "member.joined", channel: "email", inherit: true }],
     });
     expect(inherited.status).toBe(200);
     expect(findPref(await read(), isJoinedEmail)).toMatchObject({ inherited: true, enabled: true });
@@ -287,21 +296,41 @@ describe("notifications group", () => {
             ('00000000-0000-4000-8000-000000000004', 'info', 'Později', 'Later', now() + interval '1 hour', NULL, true)`;
       }),
     );
-    expect(await (await get("/system-notices")).json()).toEqual({
+    const first = await (await get("/system-notices")).json();
+    expect(first).toEqual({
       notices: [
         {
           id: "00000000-0000-4000-8000-000000000002",
+          version: expect.stringMatching(NOTICE_VERSION_RE),
           severity: "critical",
           dismissible: true,
           text: { cs: "Výpadek", en: "Outage" },
         },
         {
           id: "00000000-0000-4000-8000-000000000001",
+          version: expect.stringMatching(NOTICE_VERSION_RE),
           severity: "warning",
           dismissible: false,
           text: { cs: "Údržba", en: "Maintenance" },
         },
       ],
     });
+    // Deterministic across reads; editing body or severity rotates the version.
+    const second = await (await get("/system-notices")).json();
+    expect(second).toEqual(first);
+    await h.run(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`
+          UPDATE system_notices
+          SET body_en = 'Updated outage'
+          WHERE id = '00000000-0000-4000-8000-000000000002'`;
+      }),
+    );
+    const updated = await (await get("/system-notices")).json();
+    const beforeVersions = decodeNoticeVersions(first).notices;
+    const afterVersions = decodeNoticeVersions(updated).notices;
+    expect(afterVersions[0]?.version).not.toBe(beforeVersions[0]?.version);
+    expect(afterVersions[1]?.version).toBe(beforeVersions[1]?.version);
   });
 });

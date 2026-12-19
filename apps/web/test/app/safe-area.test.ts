@@ -370,6 +370,7 @@ describe("rendered chrome pads by the insets", () => {
         notices: [
           {
             id: "n1",
+            version: "0123456789abcdef",
             dismissible: true,
             severity: "warning",
             text: { cs: "Údržba", en: "Maintenance" },

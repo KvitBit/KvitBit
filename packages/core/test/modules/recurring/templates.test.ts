@@ -362,4 +362,45 @@ describe("Templates.use", () => {
     expect(issuedRow?.actor).toBe("Member");
     expect(Exit.isFailure(numberPatch)).toBe(true);
   });
+
+  test("Templates.save create accepts client-minted UUIDv7 id, replays cleanly, and rejects collisions", async () => {
+    const clientId = TemplateId.make("0193aaaa-0000-7000-8000-000000000004");
+    const key = RequestKey.make("template-client-id-1");
+    const exit = await scenario(member("owner"))(
+      Effect.gen(function* () {
+        const caller = member("owner");
+        const t = yield* Templates;
+        const createdRaw = yield* t.save(
+          caller,
+          { ...templateInput(), id: clientId },
+          { requestKey: key, create: true },
+        );
+        const created = yield* templateView(createdRaw);
+        const replayedRaw = yield* t.save(
+          caller,
+          { ...templateInput(), id: clientId },
+          { requestKey: key, create: true },
+        );
+        const replayed = yield* templateView(replayedRaw);
+        const collision = yield* Effect.flip(
+          t.save(caller, { ...templateInput(), id: clientId }, { create: true }),
+        );
+        const updateMissingRev = yield* Effect.flip(
+          t.save(caller, { ...templateInput({ name: "Edited" }), id: clientId }),
+        );
+        return { created, replayed, collision, updateMissingRev };
+      }),
+    );
+    const r = ok(exit);
+    expect(r.created.id).toBe(clientId);
+    expect(r.replayed.id).toBe(r.created.id);
+    expect(r.replayed.revision).toBe(r.created.revision);
+    expect(r.replayed.name).toBe(r.created.name);
+    expect(r.collision).toMatchObject({ _tag: "Conflict", reason: "duplicate" });
+    expect(r.updateMissingRev).toMatchObject({
+      _tag: "Conflict",
+      reason: "revision_changed",
+      currentRevision: 1,
+    });
+  });
 });

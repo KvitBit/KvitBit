@@ -1,5 +1,4 @@
 export * from "./errors";
-export * from "./observer";
 export * from "./optimistic";
 export * from "./query";
 export * from "./remote";

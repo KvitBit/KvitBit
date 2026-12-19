@@ -17,7 +17,7 @@ import * as Schedule from "effect/Schedule";
 import type { CoordinationEnvironment } from "../../src/local/coordination";
 import * as Persistence from "../../src/local/idb/persistence";
 import { LocalLayers } from "../../src/local/layers";
-import { SiteOrigin, withIfNoneMatch } from "../../src/local/remote";
+import { SiteOrigin } from "../../src/local/remote";
 import { FakeBrowser, fakeIndexedDb, MemoryStorage } from "./fixtures";
 import {
   BASE,
@@ -103,7 +103,6 @@ const setup = () => {
     baseUrl: BASE,
     credentials: sessionCookie,
     acceptLanguage: () => "cs",
-    transformClient: withIfNoneMatch,
   }).pipe(Layer.provideMerge(FetchHttpClient.layer));
   const local = new MemoryStorage();
   const session = new MemoryStorage();

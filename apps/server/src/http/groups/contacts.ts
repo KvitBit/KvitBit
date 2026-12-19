@@ -53,12 +53,15 @@ export const ContactsGroupLive = HttpApiBuilder.group(
       )
       .handle("create", ({ params, headers, payload }) =>
         Effect.flatMap(RequestCaller, (caller) =>
-          Effect.tap(contacts.save(caller, payload, requestOptions(headers)), (view) => {
-            if (!Predicate.isString(view["id"])) return Effect.void;
-            return setLocation(
-              `${API_PREFIX}/workspaces/${params.workspaceId}/contacts/${view["id"]}`,
-            );
-          }).pipe(
+          Effect.tap(
+            contacts.save(caller, payload, { ...requestOptions(headers), create: true }),
+            (view) => {
+              if (!Predicate.isString(view["id"])) return Effect.void;
+              return setLocation(
+                `${API_PREFIX}/workspaces/${params.workspaceId}/contacts/${view["id"]}`,
+              );
+            },
+          ).pipe(
             Effect.tap(() => captureContactSaved(params.workspaceId, "created")),
             Effect.flatMap(withRevisionTag),
           ),

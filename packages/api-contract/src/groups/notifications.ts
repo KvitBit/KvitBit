@@ -111,13 +111,20 @@ export const WorkspaceNotificationPreferences = Schema.Struct({
 /** `inherit: true` drops the override for that topic/channel. */
 export const WorkspaceNotificationPreferencesPatch = Schema.Struct({
   preferences: Schema.NonEmptyArray(
-    Schema.Struct({
-      topic: AlertTopic,
-      channel: NotificationChannel,
-      enabled: Schema.Boolean,
-      digestMode: Schema.optional(DigestMode),
-      inherit: Schema.optional(Schema.Boolean),
-    }),
+    Schema.Union([
+      Schema.Struct({
+        topic: AlertTopic,
+        channel: NotificationChannel,
+        inherit: Schema.Literal(true),
+      }),
+      Schema.Struct({
+        topic: AlertTopic,
+        channel: NotificationChannel,
+        enabled: Schema.Boolean,
+        digestMode: Schema.optional(DigestMode),
+        inherit: Schema.optional(Schema.Literal(false)),
+      }),
+    ]),
   ),
 });
 
@@ -168,6 +175,7 @@ const WebhookParams = { ...WorkspaceParams, webhookId: WebhookId };
 
 export const SystemNoticeView = Schema.Struct({
   id: Schema.String,
+  version: Schema.NonEmptyString,
   dismissible: Schema.Boolean,
   severity: Schema.Literals(["info", "warning", "critical"]),
   text: Schema.Struct({

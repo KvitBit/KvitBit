@@ -247,6 +247,7 @@ describe("shell notifications", () => {
   test("the bell caps its badge and a dismissed System Notice stays hidden", async () => {
     const notice = {
       id: "n1",
+      version: "0123456789abcdef",
       dismissible: true,
       severity: "warning",
       text: { cs: "Údržba", en: "Maintenance" },

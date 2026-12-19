@@ -22,7 +22,7 @@ import {
 } from "../../src/local/coordination";
 import * as Persistence from "../../src/local/idb/persistence";
 import { LocalLayers } from "../../src/local/layers";
-import { SiteOrigin, withIfNoneMatch } from "../../src/local/remote";
+import { SiteOrigin } from "../../src/local/remote";
 import { BASE, CONTACT, contactJson, json, mockFetch, USER, WS } from "./remote/harness";
 
 const workspaceId = WorkspaceId.make(WS);
@@ -111,7 +111,6 @@ describe("a throwing browser accessor degrades the adapter (ADR-0014)", () => {
       baseUrl: BASE,
       credentials: sessionCookie,
       acceptLanguage: () => "cs",
-      transformClient: withIfNoneMatch,
     }).pipe(Layer.provideMerge(FetchHttpClient.layer));
     const live = LocalLayers.live({
       persistence: throwingIndexedDb,

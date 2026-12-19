@@ -92,7 +92,7 @@ export const TemplatesGroupLive = HttpApiBuilder.group(
 function createHandler(templates: Templates["Service"]) {
   return HttpApiBuilder.handler(Api, "templates", "create", ({ params, headers, payload }) =>
     Effect.flatMap(RequestCaller, (caller) =>
-      templates.save(caller, payload, requestOptions(headers)).pipe(
+      templates.save(caller, payload, { ...requestOptions(headers), create: true }).pipe(
         Effect.map(jsonizeTemplate),
         Effect.tap((view) => {
           if (!Predicate.isString(view["id"])) return Effect.void;

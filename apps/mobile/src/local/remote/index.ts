@@ -18,7 +18,6 @@ import { makeSite, SiteOrigin } from "./site";
 import { streamFetch } from "./stream-fetch";
 
 export { SiteOrigin } from "./site";
-export { IfNoneMatch, withIfNoneMatch } from "./wire";
 
 export const LocalRemoteLive: Layer.Layer<LocalRemote, never, KvitbitApi | HttpClient.HttpClient> =
   Layer.effect(LocalRemote)(

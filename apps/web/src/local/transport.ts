@@ -10,8 +10,6 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import type * as HttpClient from "effect/http/HttpClient";
 import * as Layer from "effect/Layer";
 
-import { withIfNoneMatch } from "./remote/wire";
-
 const browserOrigin = (): string => {
   const location = globalThis.location;
   return location === undefined || location.origin === "null"
@@ -37,7 +35,6 @@ export const makeShellTransport = (
       baseUrl: browserOrigin(),
       credentials: sessionCookie,
       acceptLanguage: currentLanguage,
-      transformClient: withIfNoneMatch,
     }).pipe(Layer.provideMerge(httpClientLayer)),
   );
 

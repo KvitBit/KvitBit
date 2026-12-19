@@ -848,7 +848,7 @@ describe("digest switches through overrides", () => {
         expect(thursday.sent).toBe(1);
         yield* Effect.flatMap(WorkspaceAlertPreferences, (prefs) =>
           prefs.set(s.admin, [
-            { topic: "workspace.api_key_created", channel: "email", enabled: true, inherit: true },
+            { topic: "workspace.api_key_created", channel: "email", inherit: true },
           ]),
         );
         const monday = yield* mondayDigest;
@@ -1041,7 +1041,7 @@ describe("WorkspaceAlertPreferences", () => {
         // The override silences this Workspace's email.
         yield* Effect.flatMap(W, (ws) => as(s.owner)(ws.recordAccessEvent(s.owner, apiKey)));
         yield* fanoutAll;
-        const dropped = yield* prefs.set(s.admin, [{ ...key, enabled: false, inherit: true }]);
+        const dropped = yield* prefs.set(s.admin, [{ ...key, inherit: true }]);
         expect(pick(dropped)).toMatchObject({ enabled: true, inherited: true });
         const mandatory = yield* failure(
           prefs.set(s.admin, [

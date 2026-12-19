@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { DocumentView } from "@kvitbit/domain/contract";
 import {
   Conflict,
+  DocumentId,
   Documents,
   Forbidden,
   IsoDate,
@@ -790,5 +791,53 @@ describe("list and pdf", () => {
       expect(doc.totals.vat.amount.pipe(str)).toBe("37800");
       expect(doc.totals.gross.amount.pipe(str)).toBe("217800");
     }
+  });
+
+  test("createDraft accepts a client-minted UUIDv7 id, replays cleanly, and rejects collisions with Conflict{duplicate}", async () => {
+    const clientId = DocumentId.make("0193aaaa-0000-7000-8000-000000000001");
+    const key = RequestKey.make("draft-client-id-1");
+    const result = ok(
+      await scenario(
+        Effect.gen(function* () {
+          const testCaller = yield* TestCaller;
+          const docs = yield* Documents;
+          const created = yield* docs.createDraft(
+            testCaller,
+            { ...invoiceInput(), id: clientId },
+            { requestKey: key },
+          );
+          const replayed = yield* docs.createDraft(
+            testCaller,
+            { ...invoiceInput(), id: clientId },
+            { requestKey: key },
+          );
+          const sameWorkspaceCollision = yield* Effect.flip(
+            docs.createDraft(testCaller, { ...invoiceInput(), id: clientId }),
+          );
+          const otherWorkspaceCaller = member("owner", { workspaceId: WORKSPACE_B });
+          const crossWorkspaceCollision = yield* Effect.flip(
+            as(
+              otherWorkspaceCaller,
+              docs.createDraft(otherWorkspaceCaller, {
+                ...invoiceInput({
+                  contact: B_BUYER,
+                  lines: [{ description: "Service", quantity: dec("1"), unitPrice: dec("100") }],
+                }),
+                id: clientId,
+              }),
+            ),
+          );
+          return { created, replayed, sameWorkspaceCollision, crossWorkspaceCollision };
+        }),
+      ),
+    );
+    expect(result.created.id).toBe(clientId);
+    expect(result.replayed.id).toBe(result.created.id);
+    expect(result.replayed.revision).toBe(result.created.revision);
+    expect(result.replayed.totals.gross.amount.pipe(str)).toBe(
+      result.created.totals.gross.amount.pipe(str),
+    );
+    expect(result.sameWorkspaceCollision).toMatchObject({ _tag: "Conflict", reason: "duplicate" });
+    expect(result.crossWorkspaceCollision).toMatchObject({ _tag: "Conflict", reason: "duplicate" });
   });
 });

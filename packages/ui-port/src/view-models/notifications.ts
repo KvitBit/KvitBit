@@ -25,7 +25,6 @@ import {
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
-import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import type { Locale } from "../i18n/locale";
 import { message } from "../i18n/translate";
@@ -495,17 +494,9 @@ type LocalizableSystemNotice = Omit<SystemNotice, "text"> & {
   >;
 };
 
-const EXTRA_NOTICE_LOCALES = ["pl", "sk", "uk", "vi"] as const;
-
-/** Stable dismissal key: a changed notice text shows again after a dismissal. */
-export const systemNoticeKey = (notice: LocalizableSystemNotice): string => {
-  const base = `${notice.id}:${notice.severity}:${notice.text.en}:${notice.text.cs}`;
-  const extra = Arr.filterMap(EXTRA_NOTICE_LOCALES, (l) => {
-    const value = notice.text[l];
-    return value === undefined ? Result.failVoid : Result.succeed(`${l}=${value}`);
-  });
-  return extra.length === 0 ? base : `${base}:${Arr.join(extra, ":")}`;
-};
+/** Stable dismissal key: a changed notice version shows again after a dismissal. */
+export const systemNoticeKey = (notice: LocalizableSystemNotice): string =>
+  `${notice.id}:${notice.version}`;
 
 export const systemNoticeText = ({
   notice,

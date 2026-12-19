@@ -39,6 +39,7 @@ import {
   TaxExportView,
   TaxExportWireQuery,
   TaxForm,
+  TemplateCreateInput,
   TemplateId,
   TemplateInput,
   TemplateView,
@@ -424,7 +425,7 @@ export class TemplatesGroup extends HttpApiGroup.make("templates")
     HttpApiEndpoint.post("create", "/", {
       params: WorkspaceParams,
       headers: IdempotencyHeaders,
-      payload: TemplateInput,
+      payload: TemplateCreateInput,
       success: Created(TemplateView),
       error: [InvalidHttpError, NotFoundHttpError, ConflictHttpError, UnavailableHttpError],
     })

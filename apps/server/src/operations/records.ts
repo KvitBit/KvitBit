@@ -17,6 +17,7 @@ import {
   type PriceList,
   PriceListItemId,
   PriceListItemInput,
+  TemplateCreateInput,
   TemplateId,
   TemplateInput,
   type Templates,
@@ -91,7 +92,7 @@ function contactAndPriceListOps({
       run: Effect.fnUntraced(function* ({ caller, payload, requestOptions }) {
         const decoded = yield* decodePayload({ schema: PriceListItemInput, payload });
         return yield* Effect.map(
-          priceList.save(caller, decoded, requestOptions),
+          priceList.save(caller, decoded, { ...requestOptions, create: true }),
           jsonizePriceListItem,
         );
       }),
@@ -181,8 +182,11 @@ function templateOps(templates: Templates["Service"]): ReadonlyArray<JsonOpEntry
     jsonOp({
       id: "templates.create",
       run: Effect.fnUntraced(function* ({ caller, payload, requestOptions }) {
-        const decoded = yield* decodePayload({ schema: TemplateInput, payload });
-        return yield* Effect.map(templates.save(caller, decoded, requestOptions), jsonizeTemplate);
+        const decoded = yield* decodePayload({ schema: TemplateCreateInput, payload });
+        return yield* Effect.map(
+          templates.save(caller, decoded, { ...requestOptions, create: true }),
+          jsonizeTemplate,
+        );
       }),
     }),
     jsonOp({

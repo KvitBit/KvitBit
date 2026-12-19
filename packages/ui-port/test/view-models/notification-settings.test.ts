@@ -149,7 +149,7 @@ describe("workspace overrides", () => {
   test("reset only applies to overridden cells", () => {
     expect(overrideResetPatch({ rows, topic: "member.joined", channel: "email" })).toEqual(
       Option.some({
-        preferences: [{ topic: "member.joined", channel: "email", enabled: false, inherit: true }],
+        preferences: [{ topic: "member.joined", channel: "email", inherit: true }],
       }),
     );
     expect(

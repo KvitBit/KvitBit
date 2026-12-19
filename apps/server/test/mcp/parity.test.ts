@@ -82,9 +82,9 @@ test("the legacy tool names, schemas, and annotations match the published contra
   }));
   const encode = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
   // Includes ValueChange|RedactedChange (WS-04A), SystemJob.AddressBookHealth (ADR-0017),
-  // WS-04B1 expanded EntityKind/IssueCode/AlertTopic schemas, and WS-06B ExpenseSummary.supplierContactId
-  // and server filter query fields.
+  // WS-04B1 expanded EntityKind/IssueCode/AlertTopic schemas, WS-06B ExpenseSummary.supplierContactId
+  // and server filter query fields, and WS-07A optional client-minted UUIDv7 create IDs.
   expect(CryptoHasher.hash("sha256", Effect.runSync(encode(snapshot)), "hex")).toBe(
-    "19e54fe4f91dc64a61215eaa3af1019e98334fb04d3eccd9edc3220d91d7f2e3",
+    "7fce14401d0f0d96b3972f84840d18b4e65706bfa8529de718a365cb951a31cd",
   );
 });

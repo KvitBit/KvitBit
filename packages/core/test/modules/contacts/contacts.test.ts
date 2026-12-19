@@ -1162,4 +1162,66 @@ describe("Contacts.findByIco", () => {
     expect(r.forbidden).toMatchObject({ _tag: "Forbidden", action: "contact.read" });
     expect(r.afterArchive).toBeNull();
   });
+
+  test("Contacts.save create accepts client-minted UUIDv7 id, replays cleanly, and rejects collisions without breaking update revision checks", async () => {
+    const clientId = ContactId.make("0193aaaa-0000-7000-8000-000000000002");
+    const key = RequestKey.make("contact-client-id-1");
+    const exit = await run(
+      owner,
+      Effect.gen(function* () {
+        const contacts = yield* Contacts;
+        const createdRaw = yield* contacts.save(
+          owner,
+          { id: clientId, name: "Client Minted s.r.o." },
+          { requestKey: key, create: true },
+        );
+        const created = view(createdRaw);
+        const replayedRaw = yield* contacts.save(
+          owner,
+          { id: clientId, name: "Client Minted s.r.o." },
+          { requestKey: key, create: true },
+        );
+        const replayed = view(replayedRaw);
+        const collision = yield* Effect.flip(
+          contacts.save(owner, { id: clientId, name: "Other" }, { create: true }),
+        );
+        const crossWs = yield* Effect.flip(
+          contacts.save(
+            member("owner", { workspaceId: WORKSPACE_B }),
+            { id: clientId, name: "Other WS" },
+            { create: true },
+          ),
+        );
+        const createWithRev = yield* Effect.flip(
+          contacts.save(
+            owner,
+            {
+              id: ContactId.make("0193aaaa-0000-7000-8000-000000000099"),
+              expectedRevision: 1,
+              name: "Bad",
+            },
+            { create: true },
+          ),
+        );
+        const updateMissingRev = yield* Effect.flip(
+          contacts.save(owner, { id: clientId, name: "Edited without rev" }),
+        );
+        return { created, replayed, collision, crossWs, createWithRev, updateMissingRev };
+      }),
+    );
+    const r = successOf(exit);
+    expect(r.created.id).toBe(clientId);
+    expect(r.replayed).toEqual(r.created);
+    expect(r.collision).toMatchObject({ _tag: "Conflict", reason: "duplicate" });
+    expect(r.crossWs).toMatchObject({ _tag: "Conflict", reason: "duplicate" });
+    expect(r.createWithRev).toMatchObject({
+      _tag: "Invalid",
+      issues: [{ path: ["expectedRevision"], code: "request.malformed" }],
+    });
+    expect(r.updateMissingRev).toMatchObject({
+      _tag: "Conflict",
+      reason: "revision_changed",
+      currentRevision: 1,
+    });
+  });
 });

@@ -15,7 +15,6 @@ import { makeSend } from "./send";
 import { makeSite, SiteOrigin } from "./site";
 
 export { SiteOrigin } from "./site";
-export { IfNoneMatch, withIfNoneMatch } from "./wire";
 
 export const LocalRemoteLive: Layer.Layer<LocalRemote, never, KvitbitApi | HttpClient.HttpClient> =
   Layer.effect(LocalRemote)(

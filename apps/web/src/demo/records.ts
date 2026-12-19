@@ -139,6 +139,7 @@ const toExpenseSummary = (e: DemoExpense) => ({
   id: e.id,
   revision: e.revision,
   status: e.status,
+  supplierContactId: e.supplier?.contactId ?? null,
   supplierName: e.supplier?.name ?? null,
   supplierDocumentNumber: e.supplierDocumentNumber,
   issuedOn: e.issuedOn,

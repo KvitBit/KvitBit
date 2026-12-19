@@ -104,6 +104,7 @@ const respond = (req: Request, path: string): Response => {
       notices: [
         {
           id: WS,
+          version: "0123456789abcdef",
           severity: "warning",
           dismissible: true,
           text: { cs: "Údržba", en: "Maintenance" },

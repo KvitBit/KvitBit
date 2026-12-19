@@ -49,14 +49,20 @@ export interface WorkspacePreferenceView {
   readonly inherited: boolean;
 }
 
-export interface WorkspacePreferenceChange {
-  readonly topic: AlertTopic;
-  readonly channel: NotificationChannel;
-  readonly enabled: boolean;
-  readonly digestMode?: DigestMode | undefined;
-  /** `true` drops the override. */
-  readonly inherit?: boolean | undefined;
-}
+export type WorkspacePreferenceChange =
+  | {
+      readonly topic: AlertTopic;
+      readonly channel: NotificationChannel;
+      /** `true` drops the override. */
+      readonly inherit: true;
+    }
+  | {
+      readonly topic: AlertTopic;
+      readonly channel: NotificationChannel;
+      readonly enabled: boolean;
+      readonly digestMode?: DigestMode | undefined;
+      readonly inherit?: false | undefined;
+    };
 
 export class WorkspaceAlertPreferences extends Context.Service<
   WorkspaceAlertPreferences,
@@ -109,13 +115,19 @@ const viewsOf = Effect.fn("WorkspaceAlertPreferences.views")(function* (member: 
 
 const isPersonalChannel = Schema.is(PersonalChannel);
 
-interface PersonalWorkspaceChange {
-  readonly topic: AlertTopic;
-  readonly channel: PersonalChannel;
-  readonly enabled: boolean;
-  readonly digestMode?: DigestMode | undefined;
-  readonly inherit?: boolean | undefined;
-}
+type PersonalWorkspaceChange =
+  | {
+      readonly topic: AlertTopic;
+      readonly channel: PersonalChannel;
+      readonly inherit: true;
+    }
+  | {
+      readonly topic: AlertTopic;
+      readonly channel: PersonalChannel;
+      readonly enabled: boolean;
+      readonly digestMode?: DigestMode | undefined;
+      readonly inherit?: false | undefined;
+    };
 
 const toPersonalWorkspaceChanges = (
   changes: ReadonlyArray<WorkspacePreferenceChange>,
@@ -182,7 +194,7 @@ export const WorkspaceAlertPreferencesLive: Layer.Layer<
       const member = yield* memberOf(caller);
       // Dropping an override stores nothing, so a mandatory topic may be inherited.
       const checked = EffectArray.map(changes, (c) =>
-        c.inherit === true ? { ...c, enabled: true } : c,
+        c.inherit === true ? { topic: c.topic, channel: c.channel, enabled: true } : c,
       );
       const refused = refusedChange(checked);
       if (refused !== null) {

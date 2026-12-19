@@ -2,6 +2,7 @@
 
 import {
   AuditEntry,
+  CreateDraftInput,
   DeliveryId,
   DeliveryPurpose,
   DocumentId,
@@ -130,7 +131,7 @@ export class DocumentsGroup extends HttpApiGroup.make("documents")
     HttpApiEndpoint.post("createDraft", "/", {
       params: WorkspaceParams,
       headers: IdempotencyHeaders,
-      payload: DocumentInput,
+      payload: CreateDraftInput,
       success: Created(DocumentView),
       error: [InvalidHttpError, NotFoundHttpError, UnavailableHttpError, ConflictHttpError],
     })

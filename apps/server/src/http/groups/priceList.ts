@@ -34,7 +34,7 @@ export const PriceListGroupLive = HttpApiBuilder.group(
       )
       .handle("create", ({ params, headers, payload }) =>
         Effect.flatMap(RequestCaller, (caller) =>
-          priceList.save(caller, payload, requestOptions(headers)).pipe(
+          priceList.save(caller, payload, { ...requestOptions(headers), create: true }).pipe(
             Effect.map(jsonizePriceListItem),
             Effect.tap((view) => {
               if (!Predicate.isString(view["id"])) return Effect.void;

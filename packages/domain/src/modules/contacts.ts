@@ -6,13 +6,15 @@ import * as Schema from "effect/Schema";
 import type { Caller } from "../caller";
 import { ContactDefaults } from "../contact";
 import type { Conflict, Forbidden, Invalid, NotFound, Unavailable } from "../errors";
-import type { ContactId, PriceListItemId } from "../ids";
+import type { PriceListItemId } from "../ids";
+import { ContactId } from "../ids";
 import type { RequestOptions } from "../ports";
 import { OpenStruct } from "../shared";
 import type { Page } from "../vocabulary";
 
 /** Partly specified: particulars, VAT IDs and invoicing emails are not yet defined (open). */
 export const ContactInput = OpenStruct({
+  id: Schema.optional(ContactId),
   defaults: Schema.optional(ContactDefaults), // billing overrides, Document → Contact → Workspace
 });
 export type ContactInput = typeof ContactInput.Type;
@@ -34,8 +36,11 @@ export class Contacts extends Context.Service<
     ) => Effect.Effect<ContactView, Invalid | NotFound | Unavailable | Forbidden>;
     readonly save: (
       caller: Caller,
-      input: ContactInput & { readonly id?: ContactId; readonly expectedRevision?: number },
-      opts?: RequestOptions,
+      input: ContactInput & {
+        readonly id?: ContactId | undefined;
+        readonly expectedRevision?: number | undefined;
+      },
+      opts?: RequestOptions & { readonly create?: boolean },
     ) => Effect.Effect<ContactView, Invalid | NotFound | Conflict | Unavailable | Forbidden>;
     readonly archive: (
       caller: Caller,
@@ -76,10 +81,10 @@ export class PriceList extends Context.Service<
     readonly save: (
       caller: Caller,
       input: PriceListItemInput & {
-        readonly id?: PriceListItemId;
-        readonly expectedRevision?: number;
+        readonly id?: PriceListItemId | undefined;
+        readonly expectedRevision?: number | undefined;
       },
-      opts?: RequestOptions,
+      opts?: RequestOptions & { readonly create?: boolean },
     ) => Effect.Effect<PriceListItemView, Invalid | NotFound | Conflict | Unavailable | Forbidden>;
     readonly archive: (
       caller: Caller,

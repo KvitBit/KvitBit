@@ -80,8 +80,11 @@ type CoreFailure = Invalid | Conflict | Forbidden | Unavailable;
 export interface TemplatesImpl {
   readonly save: (
     caller: Caller,
-    input: TemplateInput & { readonly id?: TemplateId; readonly expectedRevision?: number },
-    opts?: RequestOptions,
+    input: TemplateInput & {
+      readonly id?: TemplateId | undefined;
+      readonly expectedRevision?: number | undefined;
+    },
+    opts?: RequestOptions & { readonly create?: boolean },
   ) => Effect.Effect<TemplateView, CoreFailure | NotFound>;
   readonly archive: (
     caller: Caller,
@@ -210,7 +213,11 @@ const SavePayload = Schema.Struct({
   ...TemplateInputSchema.fields,
   id: Schema.optional(TemplateIdSchema),
   expectedRevision: Schema.optional(Schema.Int),
+  create: Schema.optional(Schema.Literal(true)),
 });
+
+const isTemplateId = Schema.is(TemplateIdSchema);
+const duplicateTemplate = Conflict.make({ reason: "duplicate" });
 
 const encodeInput = Schema.encodeEffect(Schema.toCodecJson(TemplateInputSchema));
 const InputFields = Schema.Record(Schema.String, Schema.Unknown);
@@ -420,56 +427,100 @@ export const makeTemplates = Effect.gen(function* () {
 const provide = <A, E, R>(effect: Effect.Effect<A, E, R>, { store, ids }: TemplateServices) =>
   effect.pipe(Effect.provideService(CoreStore, store), Effect.provideService(IdGenerator, ids));
 
+const createTemplate = Effect.fnUntraced(function* (
+  repo: RecurringRepo["Service"],
+  caller: Caller,
+  workspaceId: WorkspaceId,
+  fields: TemplateInput,
+  at: string,
+  clientId?: TemplateId,
+) {
+  const valid = yield* Effect.fromResult(validateInput(fields));
+  const row = yield* repo
+    .insertTemplate({
+      id: clientId ?? (yield* newId(TemplateIdSchema.make)),
+      workspaceId,
+      revision: 1,
+      name: valid.name,
+      input: valid,
+      archivedAt: null,
+      createdAt: at,
+      updatedAt: at,
+    })
+    .pipe(
+      Effect.catchTag("UniqueViolation", (e) =>
+        clientId !== undefined && e.constraint === "primary"
+          ? Effect.fail(duplicateTemplate)
+          : Effect.die(e),
+      ),
+    );
+  const changes = yield* inputChanges(null, row.input);
+  yield* audit(caller, row, "template.create", changes);
+  return templateView(row, null);
+});
+
+const updateTemplate = Effect.fnUntraced(function* (
+  repo: RecurringRepo["Service"],
+  caller: Caller,
+  workspaceId: WorkspaceId,
+  id: TemplateId,
+  expectedRevision: number | undefined,
+  fields: TemplateInput,
+  at: string,
+) {
+  // An update without expectedRevision cannot be checked (C2): report the current
+  // revision as a revision conflict so the caller refetches and retries.
+  if (expectedRevision === undefined) {
+    const locked = yield* repo.lockTemplateState(workspaceId, id);
+    return yield* Conflict.make({
+      reason: "revision_changed",
+      currentRevision: locked.revision,
+    });
+  }
+  const current = yield* repo.lockTemplate(workspaceId, id, expectedRevision);
+  if (current.archivedAt !== null) return yield* illegal();
+  const valid = yield* Effect.fromResult(validateInput(fields));
+  const row = yield* repo.updateTemplate(
+    { ...current, name: valid.name, input: valid, updatedAt: at },
+    current.revision,
+  );
+  const changes = yield* inputChanges(current.input, row.input);
+  yield* audit(caller, row, "template.save", changes);
+  return yield* viewOf(repo, row);
+});
+
 const save = Effect.fn("save")(
-  function* ({ repo }: TemplateServices, caller: Caller, input: SaveInput, opts?: RequestOptions) {
+  function* (
+    { repo }: TemplateServices,
+    caller: Caller,
+    input: SaveInput,
+    opts?: RequestOptions & { readonly create?: boolean },
+  ) {
     const { workspaceId } = yield* authorizeInWorkspace(caller, "template.write");
     const { id, expectedRevision, ...fields } = input;
+    if (id !== undefined && !isTemplateId(id)) {
+      return yield* Invalid.make({ issues: [{ path: ["id"], code: "request.malformed" }] });
+    }
+    if ((opts?.create === true || id === undefined) && expectedRevision !== undefined) {
+      return yield* Invalid.make({
+        issues: [{ path: ["expectedRevision"], code: "request.malformed" }],
+      });
+    }
+    const payloadValue = opts?.create === true ? { ...input, create: true as const } : input;
     return yield* withIdempotency(
       {
         scope: { _tag: "Workspace", workspaceId },
         key: opts?.requestKey,
         onClaim: opts?.onClaim,
         method: "Templates.save",
-        payload: { schema: SavePayload, value: input },
+        payload: { schema: SavePayload, value: payloadValue },
         result: TemplateViewSchema,
       },
       Effect.gen(function* () {
         const at = yield* nowIso;
-        if (id === undefined) {
-          const valid = yield* Effect.fromResult(validateInput(fields));
-          const row = yield* repo.insertTemplate({
-            id: yield* newId(TemplateIdSchema.make),
-            workspaceId,
-            revision: 1,
-            name: valid.name,
-            input: valid,
-            archivedAt: null,
-            createdAt: at,
-            updatedAt: at,
-          });
-          const changes = yield* inputChanges(null, row.input);
-          yield* audit(caller, row, "template.create", changes);
-          return templateView(row, null);
-        }
-        // An update without expectedRevision cannot be checked (C2): report the current
-        // revision as a revision conflict so the caller refetches and retries.
-        if (expectedRevision === undefined) {
-          const locked = yield* repo.lockTemplateState(workspaceId, id);
-          return yield* Conflict.make({
-            reason: "revision_changed",
-            currentRevision: locked.revision,
-          });
-        }
-        const current = yield* repo.lockTemplate(workspaceId, id, expectedRevision);
-        if (current.archivedAt !== null) return yield* illegal();
-        const valid = yield* Effect.fromResult(validateInput(fields));
-        const row = yield* repo.updateTemplate(
-          { ...current, name: valid.name, input: valid, updatedAt: at },
-          current.revision,
-        );
-        const changes = yield* inputChanges(current.input, row.input);
-        yield* audit(caller, row, "template.save", changes);
-        return yield* viewOf(repo, row);
+        return opts?.create === true || id === undefined
+          ? yield* createTemplate(repo, caller, workspaceId, fields, at, id)
+          : yield* updateTemplate(repo, caller, workspaceId, id, expectedRevision, fields, at);
       }),
     );
   },

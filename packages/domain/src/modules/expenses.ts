@@ -9,8 +9,8 @@ import * as Struct from "effect/Struct";
 import { IssueCode } from "../action";
 import type { Caller } from "../caller";
 import type { Conflict, CoreError, Forbidden, Invalid, NotFound, Unavailable } from "../errors";
-import type { AttachmentId, ExpenseId, TemplateId } from "../ids";
-import { ContactId, DeliveryId, DocumentId } from "../ids";
+import type { AttachmentId } from "../ids";
+import { ContactId, DeliveryId, DocumentId, ExpenseId, TemplateId } from "../ids";
 import type { RequestOptions } from "../ports";
 import type { FileDownload, ScheduleRule } from "../shared";
 import { OpenStruct } from "../shared";
@@ -66,6 +66,7 @@ export type ExpenseSupplierRef = typeof ExpenseSupplierRef.Type;
 
 /** Supplier, dates, VAT breakdown, category, tags; `status?: ExpenseStatus` (default "complete"). */
 export const ExpenseInput = OpenStruct({
+  id: Schema.optional(ExpenseId),
   status: Schema.optional(ExpenseStatus), // default "complete"
 });
 export type ExpenseInput = typeof ExpenseInput.Type;
@@ -153,6 +154,13 @@ export const TemplateInput = Schema.Struct({
   due: Schema.optional(Schema.Struct({ inDays: Schema.Int })),
 });
 export type TemplateInput = typeof TemplateInput.Type;
+
+/** Template creation payload: accepts an optional client-minted UUIDv7 `id`. */
+export const TemplateCreateInput = Schema.Struct({
+  ...TemplateInput.fields,
+  id: Schema.optional(TemplateId),
+});
+export type TemplateCreateInput = typeof TemplateCreateInput.Type;
 /** Partly specified: revision and schedule.pausedReason (open). */
 export const TemplateView = OpenStruct({
   revision: Schema.Int, // save (existing) and schedule take expectedRevision (rule C2)
@@ -192,8 +200,11 @@ export class Templates extends Context.Service<
   {
     readonly save: (
       caller: Caller,
-      input: TemplateInput & { readonly id?: TemplateId; readonly expectedRevision?: number },
-      opts?: RequestOptions,
+      input: TemplateInput & {
+        readonly id?: TemplateId | undefined;
+        readonly expectedRevision?: number | undefined;
+      },
+      opts?: RequestOptions & { readonly create?: boolean },
     ) => Effect.Effect<TemplateView, Invalid | NotFound | Conflict | Unavailable | Forbidden>;
     readonly archive: (
       caller: Caller,

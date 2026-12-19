@@ -112,7 +112,14 @@ export const ExpenseFields = Schema.Struct({
 });
 export type ExpenseFields = typeof ExpenseFields.Type;
 
+export const ExpenseRecordFields = Schema.Struct({
+  ...ExpenseFields.fields,
+  id: Schema.optional(ExpenseId),
+});
+export type ExpenseRecordFields = typeof ExpenseRecordFields.Type;
+
 const ExpenseFieldsJson = Schema.toCodecJson(ExpenseFields);
+const ExpenseRecordFieldsJson = Schema.toCodecJson(ExpenseRecordFields);
 const formatIssues = SchemaIssue.makeFormatterStandardSchemaV1();
 
 export const invalid: {
@@ -145,31 +152,36 @@ const encodePath = Schema.encodeOption(
   Schema.fromJsonString(Schema.Array(Schema.Union([Schema.String, Schema.Finite]))),
 );
 
+const decodeStrictFields =
+  <A, E>(codec: Schema.Codec<A, E>) =>
+  (input: ExpenseInput | ExpensePatch): Effect.Effect<A, Invalid> =>
+    Schema.decodeUnknownEffect(codec)(input, {
+      onExcessProperty: "error",
+      errors: "all",
+    }).pipe(
+      Effect.mapError((error) => {
+        const seen = new Set<string>();
+        const issues: Array<Issue> = [];
+        for (const i of formatIssues(error.issue).issues) {
+          const path = EffectArray.map(i.path ?? [], toSegment);
+          const key = Option.getOrThrow(encodePath(path));
+          if (seen.has(key)) continue;
+          seen.add(key);
+          issues.push(issue("request.malformed", path));
+        }
+        const [first, ...rest] = issues;
+        return Invalid.make({ issues: [first ?? issue("request.malformed", []), ...rest] });
+      }),
+    );
+
 /**
- * Decodes the open part of an `ExpenseInput` / `ExpensePatch` strictly: unknown keys and wrong
+ * Decodes the open part of an `ExpensePatch` strictly: unknown keys and wrong
  * shapes are `request.malformed`, one issue per failing path.
  */
-export const decodeFields = (
-  input: ExpenseInput | ExpensePatch,
-): Effect.Effect<ExpenseFields, Invalid> =>
-  Schema.decodeUnknownEffect(ExpenseFieldsJson)(input, {
-    onExcessProperty: "error",
-    errors: "all",
-  }).pipe(
-    Effect.mapError((error) => {
-      const seen = new Set<string>();
-      const issues: Array<Issue> = [];
-      for (const i of formatIssues(error.issue).issues) {
-        const path = EffectArray.map(i.path ?? [], toSegment);
-        const key = Option.getOrThrow(encodePath(path));
-        if (seen.has(key)) continue;
-        seen.add(key);
-        issues.push(issue("request.malformed", path));
-      }
-      const [first, ...rest] = issues;
-      return Invalid.make({ issues: [first ?? issue("request.malformed", []), ...rest] });
-    }),
-  );
+export const decodeFields = decodeStrictFields(ExpenseFieldsJson);
+
+/** Decodes an `ExpenseInput` strictly, allowing an optional client-minted UUIDv7 `id`. */
+export const decodeRecordFields = decodeStrictFields(ExpenseRecordFieldsJson);
 
 /** Plain JSON data (what the wire delivers); anything else in an open field is malformed. */
 export const isJsonValue = <A>(value: A): value is A & Schema.Json => {

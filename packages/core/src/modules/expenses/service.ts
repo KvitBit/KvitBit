@@ -66,6 +66,7 @@ import type { ExpenseFields, ExpenseRow, SupplierRecord, SupplierRef } from "./m
 import {
   computeFigures,
   decodeFields,
+  decodeRecordFields,
   encodeAttachment,
   encodeSummary,
   encodeView,
@@ -434,6 +435,9 @@ const preservePaymentTerms = (current: ExpenseRow, prepared: ExpenseRow) => {
   return Effect.void;
 };
 
+const duplicateExpense = Conflict.make({ reason: "duplicate" });
+const isExpenseId = Schema.is(ExpenseIdSchema);
+
 const recordExpense = Effect.fnUntraced(
   function* (
     { repo, rates, suppliers }: ExpenseServices,
@@ -444,6 +448,9 @@ const recordExpense = Effect.fnUntraced(
       "expense.write",
     );
     yield* requireJson(input);
+    if (input.id !== undefined && !isExpenseId(input.id)) {
+      return yield* invalid("request.malformed", ["id"]);
+    }
     return yield* withIdempotency(
       {
         scope: { _tag: "Workspace", workspaceId },
@@ -454,10 +461,10 @@ const recordExpense = Effect.fnUntraced(
         result: ExpenseViewSchema,
       },
       Effect.gen(function* () {
-        const fields = yield* decodeFields(input);
+        const { id: clientId, ...fields } = yield* decodeRecordFields(input);
         const now = yield* nowIso;
         const empty: ExpenseRow = {
-          id: yield* newId(ExpenseIdSchema.make),
+          id: clientId ?? (yield* newId(ExpenseIdSchema.make)),
           workspaceId,
           revision: 1,
           status: "complete",
@@ -484,7 +491,15 @@ const recordExpense = Effect.fnUntraced(
         const merged = yield* applyFields(suppliers, workspaceCaller, empty, fields);
         const fx = yield* prepareRate(rates, merged, null);
         const row = yield* finish(merged, fx);
-        const saved = yield* repo.insert(row);
+        const saved = yield* repo
+          .insert(row)
+          .pipe(
+            Effect.catchTag("UniqueViolation", (e) =>
+              clientId !== undefined && e.constraint === "primary"
+                ? Effect.fail(duplicateExpense)
+                : Effect.die(e),
+            ),
+          );
         yield* appendAudit(workspaceCaller, {
           workspaceId,
           subject: subject(saved.id),

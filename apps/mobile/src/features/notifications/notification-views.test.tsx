@@ -153,6 +153,7 @@ describe("SystemNoticeBarView", () => {
         notices={[
           {
             id: "n1",
+            version: "0123456789abcdef",
             dismissible: true,
             severity: "warning",
             text: { en: "Maintenance tonight", cs: "Údržba dnes" },
@@ -190,7 +191,13 @@ describe("SystemNoticeFrameView", () => {
       <SafeAreaInsetsContext.Provider value={{ top: 59, right: 0, bottom: 34, left: 0 }}>
         <SystemNoticeFrameView
           notices={[
-            { id: "n1", dismissible: false, severity: "info", text: { en: "Hi", cs: "Ahoj" } },
+            {
+              id: "n1",
+              version: "0123456789abcdef",
+              dismissible: false,
+              severity: "info",
+              text: { en: "Hi", cs: "Ahoj" },
+            },
           ]}
           onDismiss={() => undefined}
         >

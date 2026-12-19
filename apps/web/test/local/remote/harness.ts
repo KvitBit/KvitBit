@@ -7,7 +7,7 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 
-import { LocalRemoteLive, SiteOrigin, withIfNoneMatch } from "../../../src/local/remote";
+import { LocalRemoteLive, SiteOrigin } from "../../../src/local/remote";
 
 export const BASE = "https://app.kvitbit.test";
 export const WS = "0193a000-0000-7000-8000-000000000100";
@@ -68,7 +68,6 @@ const transport = apiLayer({
   baseUrl: BASE,
   credentials: sessionCookie,
   acceptLanguage: () => "cs",
-  transformClient: withIfNoneMatch,
 }).pipe(Layer.provideMerge(FetchHttpClient.layer));
 
 /** Runs `f` against LocalRemoteLive over the real typed client and a scripted fetch. */

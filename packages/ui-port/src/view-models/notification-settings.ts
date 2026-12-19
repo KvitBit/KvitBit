@@ -229,8 +229,8 @@ export const overrideResetPatch = ({
 }: OverrideIntent & { readonly rows: ReadonlyArray<OverrideRow> }) =>
   findOverrideCell(rows, { topic, channel }).pipe(
     Option.filter((c) => !c.inherited),
-    Option.map((c) => ({
-      preferences: [{ topic, channel, enabled: c.enabled, inherit: true }] as const,
+    Option.map(() => ({
+      preferences: [{ topic, channel, inherit: true as const }] as const,
     })),
   );
 

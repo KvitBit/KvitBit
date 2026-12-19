@@ -93,4 +93,5 @@ export const PriceListItemSavePayload = Schema.Struct({
   fields: PriceListItemSaveFields,
   id: Schema.optional(PriceListItemIdSchema),
   expectedRevision: Schema.optional(Schema.Int),
+  create: Schema.optional(Schema.Literal(true)),
 });

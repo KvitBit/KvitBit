@@ -157,6 +157,7 @@ export const ContactSavePayload = Schema.Struct({
   fields: ContactSaveFields,
   id: Schema.optional(ContactIdSchema),
   expectedRevision: Schema.optional(Schema.Int),
+  create: Schema.optional(Schema.Literal(true)),
 });
 
 /** Roles without duplicates, in first-seen order. */

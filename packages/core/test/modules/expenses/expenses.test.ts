@@ -734,4 +734,38 @@ describe("Expenses.list", () => {
     expect(v.mismatch).toEqual(["page.cursor_mismatch"]);
     expect(v.garbage).toEqual(["request.malformed"]);
   });
+
+  test("Expenses.record accepts client-minted UUIDv7 id, replays cleanly, and rejects collisions", async () => {
+    const clientId = ExpenseId.make("0193aaaa-0000-7000-8000-000000000005");
+    const exit = await scenario(
+      Effect.gen(function* () {
+        const created = yield* recordWithKey("expense-client-id-1")({
+          ...czkInput,
+          id: clientId,
+        });
+        const replayed = yield* recordWithKey("expense-client-id-1")({
+          ...czkInput,
+          id: clientId,
+        });
+        const collision = yield* Effect.flip(record({ ...czkInput, id: clientId }));
+        const crossWs = yield* record({
+          ...czkInput,
+          supplier: { contact: SUPPLIER_CONTACT_B },
+          id: clientId,
+        }).pipe(asCaller(ownerB), Effect.flip);
+        return {
+          createdId: expenseId(created),
+          replayedId: expenseId(replayed),
+          collision,
+          crossWs,
+        };
+      }),
+    );
+    expect(Exit.isSuccess(exit)).toBe(true);
+    if (!Exit.isSuccess(exit)) return;
+    expect(exit.value.createdId).toBe(clientId);
+    expect(exit.value.replayedId).toBe(clientId);
+    expect(exit.value.collision).toMatchObject({ _tag: "Conflict", reason: "duplicate" });
+    expect(exit.value.crossWs).toMatchObject({ _tag: "Conflict", reason: "duplicate" });
+  });
 });

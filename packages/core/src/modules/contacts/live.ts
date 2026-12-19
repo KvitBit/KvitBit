@@ -69,8 +69,11 @@ export interface ContactsImpl {
   ) => Effect.Effect<ContactViewData, Invalid | NotFound | Unavailable | Forbidden>;
   readonly save: (
     caller: Caller,
-    input: ContactInput & { readonly id?: ContactId; readonly expectedRevision?: number },
-    opts?: RequestOptions,
+    input: ContactInput & {
+      readonly id?: ContactId | undefined;
+      readonly expectedRevision?: number | undefined;
+    },
+    opts?: RequestOptions & { readonly create?: boolean },
   ) => Effect.Effect<ContactViewData, Invalid | NotFound | Conflict | Forbidden | Unavailable>;
   readonly archive: (
     caller: Caller,
@@ -106,6 +109,14 @@ const onUniqueViolation = (violation: UniqueViolation): Effect.Effect<never, Con
   violation.constraint === CONTACTS_ACTIVE_ICO_UNIQUE
     ? Effect.fail(duplicateIco)
     : Effect.die(violation);
+
+/** On create, a client-minted primary key collision is also `Conflict{duplicate}`. */
+const onCreateUniqueViolation =
+  (clientId: ContactId | undefined) =>
+  (violation: UniqueViolation): Effect.Effect<never, Conflict> =>
+    clientId !== undefined && violation.constraint === "primary"
+      ? Effect.fail(duplicateIco)
+      : onUniqueViolation(violation);
 
 /** One change per view field that differs (audit `changes`, rule C5). */
 const changesOf = (
@@ -292,11 +303,12 @@ const create = Effect.fn("create")(function* (
   caller: Caller,
   workspaceId: WorkspaceId,
   fields: ContactSaveFields,
+  clientId?: ContactId,
 ) {
   if (fields.name === undefined) return yield* invalidAt(["name"], "request.malformed");
   const now = yield* nowIso;
   const row: ContactRow = {
-    id: yield* newId(ContactIdSchema.make),
+    id: clientId ?? (yield* newId(ContactIdSchema.make)),
     workspaceId,
     revision: 1,
     roles: uniqueRoles(fields.roles ?? ["customer"]),
@@ -323,7 +335,7 @@ const create = Effect.fn("create")(function* (
   yield* ensureIcoFree(repo, row);
   const inserted = yield* repo
     .insert(row)
-    .pipe(Effect.catchTag("UniqueViolation", onUniqueViolation));
+    .pipe(Effect.catchTag("UniqueViolation", onCreateUniqueViolation(clientId)));
   yield* audit(caller, null, inserted, "contact.save");
   return inserted;
 });
@@ -490,7 +502,14 @@ const makeSave = (
       const { workspaceId } = yield* authorizeInWorkspace(caller, "contact.write");
       // The whole input, strictly: unknown fields, a malformed id or revision are Invalid.
       const { id, expectedRevision, ...fields } = yield* decodeInput(ContactSaveInput, input);
+      if ((opts?.create === true || id === undefined) && expectedRevision !== undefined) {
+        return yield* invalidAt(["expectedRevision"], "request.malformed");
+      }
       yield* checkFields(fields);
+      const payloadValue =
+        opts?.create === true
+          ? { fields, id, expectedRevision, create: true as const }
+          : { fields, id, expectedRevision };
       const row = yield* withIdempotency(
         {
           scope: { _tag: "Workspace", workspaceId },
@@ -499,14 +518,14 @@ const makeSave = (
           method: "Contacts.save",
           payload: {
             schema: ContactSavePayload,
-            value: { fields, id, expectedRevision },
+            value: payloadValue,
           },
           result: ContactViewSchema,
         },
         Effect.gen(function* () {
           const saved =
-            id === undefined
-              ? yield* create(repo, seriesLookup, caller, workspaceId, fields)
+            opts?.create === true || id === undefined
+              ? yield* create(repo, seriesLookup, caller, workspaceId, fields, id)
               : yield* edit(repo, seriesLookup, caller, workspaceId, id, expectedRevision, fields);
           return toContactView(saved);
         }),

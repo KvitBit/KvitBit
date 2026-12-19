@@ -15,9 +15,8 @@ import {
   WorkspaceId,
 } from "@kvitbit/domain/contract";
 import {
-  emptyResponseCell,
   type ObservedResponse,
-  ResponseObserver,
+  observedResponseOf,
   toUiError,
   UiError,
 } from "@kvitbit/ui-port/api";
@@ -40,15 +39,17 @@ import {
   stampOf,
   UnexpectedBody,
 } from "./reply";
-import { decodeStored, encodeBody } from "./wire";
+import { decodeStored, encodeResponse } from "./wire";
 
-/** The encoded response body (`null` for 204) of one sent intent. */
+const WITH_RESPONSE = "decoded-and-response" as const;
+
+/** The encoded response body (`null` for 204) and response metadata of one sent intent. */
 type Sender = (
   api: KvitbitApiClient,
   intent: Intent,
   targetId: string | null,
   stillCurrent: Effect.Effect<boolean>,
-) => Effect.Effect<Schema.Json, SendFailure>;
+) => Effect.Effect<readonly [Schema.Json, ObservedResponse], SendFailure>;
 
 const payloadOf = <T, E>(schema: Schema.Codec<T, E>, intent: Intent) =>
   decodeStored(Schema.toCodecJson(schema))(intent.payload);
@@ -84,8 +85,15 @@ const createPriceListItem = Effect.fn("priceList.create")(function* (
   const workspaceId = yield* workspaceOf(intent);
   const headers = yield* idempotency(intent);
   const payload = yield* payloadOf(INTENT_SPECS["priceList.create"].payload, intent);
-  const value = yield* sent(api.priceList.create({ params: { workspaceId }, headers, payload }));
-  return yield* encodeBody(INTENT_SPECS["priceList.create"].value)(value);
+  const reply = yield* sent(
+    api.priceList.create({
+      params: { workspaceId },
+      headers,
+      payload,
+      responseMode: WITH_RESPONSE,
+    }),
+  );
+  return yield* encodeResponse(INTENT_SPECS["priceList.create"].value)(reply);
 });
 
 const updatePriceListItem = Effect.fn("priceList.update")(function* (
@@ -98,8 +106,10 @@ const updatePriceListItem = Effect.fn("priceList.update")(function* (
   const itemId = yield* recordOf(PriceListItemId, targetId);
   const payload = yield* payloadOf(INTENT_SPECS["priceList.update"].payload, intent);
   const params = { workspaceId, itemId };
-  const value = yield* sent(api.priceList.update({ params, headers, payload }));
-  return yield* encodeBody(INTENT_SPECS["priceList.update"].value)(value);
+  const reply = yield* sent(
+    api.priceList.update({ params, headers, payload, responseMode: WITH_RESPONSE }),
+  );
+  return yield* encodeResponse(INTENT_SPECS["priceList.update"].value)(reply);
 });
 
 const createExpense = Effect.fn("expenses.record")(function* (
@@ -109,8 +119,15 @@ const createExpense = Effect.fn("expenses.record")(function* (
   const workspaceId = yield* workspaceOf(intent);
   const headers = yield* idempotency(intent);
   const payload = yield* payloadOf(INTENT_SPECS["expenses.record"].payload, intent);
-  const value = yield* sent(api.expenses.record({ params: { workspaceId }, headers, payload }));
-  return yield* encodeBody(INTENT_SPECS["expenses.record"].value)(value);
+  const reply = yield* sent(
+    api.expenses.record({
+      params: { workspaceId },
+      headers,
+      payload,
+      responseMode: WITH_RESPONSE,
+    }),
+  );
+  return yield* encodeResponse(INTENT_SPECS["expenses.record"].value)(reply);
 });
 
 const updateExpense = Effect.fn("expenses.edit")(function* (
@@ -123,8 +140,10 @@ const updateExpense = Effect.fn("expenses.edit")(function* (
   const expenseId = yield* recordOf(ExpenseId, targetId);
   const payload = yield* payloadOf(INTENT_SPECS["expenses.edit"].payload, intent);
   const params = { workspaceId, expenseId };
-  const value = yield* sent(api.expenses.edit({ params, headers, payload }));
-  return yield* encodeBody(INTENT_SPECS["expenses.edit"].value)(value);
+  const reply = yield* sent(
+    api.expenses.edit({ params, headers, payload, responseMode: WITH_RESPONSE }),
+  );
+  return yield* encodeResponse(INTENT_SPECS["expenses.edit"].value)(reply);
 });
 
 const createTemplate = Effect.fn("templates.create")(function* (
@@ -135,8 +154,15 @@ const createTemplate = Effect.fn("templates.create")(function* (
   const headers = yield* idempotency(intent);
   const spec = INTENT_SPECS["templates.create"];
   const payload = yield* payloadOf(spec.payload, intent);
-  const value = yield* sent(api.templates.create({ params: { workspaceId }, headers, payload }));
-  return yield* encodeBody(spec.value)(value);
+  const reply = yield* sent(
+    api.templates.create({
+      params: { workspaceId },
+      headers,
+      payload,
+      responseMode: WITH_RESPONSE,
+    }),
+  );
+  return yield* encodeResponse(spec.value)(reply);
 });
 
 const updateTemplate = Effect.fn("templates.update")(function* (
@@ -158,8 +184,10 @@ const updateTemplate = Effect.fn("templates.update")(function* (
   if (!(yield* stillCurrent)) return yield* Effect.fail(UiError.cancelled);
   if (current.schedule !== null)
     return yield* PreconditionFailed.make({ currentRevision: current.revision });
-  const value = yield* sent(api.templates.update({ params, headers, payload }));
-  return yield* encodeBody(spec.value)(value);
+  const reply = yield* sent(
+    api.templates.update({ params, headers, payload, responseMode: WITH_RESPONSE }),
+  );
+  return yield* encodeResponse(spec.value)(reply);
 });
 
 const removeSchedule = Effect.fn("templates.removeSchedule")(function* (
@@ -174,8 +202,10 @@ const removeSchedule = Effect.fn("templates.removeSchedule")(function* (
   };
   const spec = INTENT_SPECS["templates.removeSchedule"];
   yield* payloadOf(spec.payload, intent);
-  const value = yield* sent(api.templates.removeSchedule({ params, headers }));
-  return yield* encodeBody(spec.value)(value);
+  const reply = yield* sent(
+    api.templates.removeSchedule({ params, headers, responseMode: WITH_RESPONSE }),
+  );
+  return yield* encodeResponse(spec.value)(reply);
 });
 
 const markRead = Effect.fn("notifications.markRead")(function* (
@@ -184,8 +214,10 @@ const markRead = Effect.fn("notifications.markRead")(function* (
 ) {
   yield* accountOf(intent);
   const id = yield* payloadOf(NotificationId, intent);
-  yield* sent(api.notifications.markRead({ params: { id } }));
-  return null;
+  const [, response] = yield* sent(
+    api.notifications.markRead({ params: { id }, responseMode: WITH_RESPONSE }),
+  );
+  return [null, observedResponseOf(response)] as const;
 });
 
 const createContact = Effect.fn("contacts.create")(function* (
@@ -195,8 +227,15 @@ const createContact = Effect.fn("contacts.create")(function* (
   const workspaceId = yield* workspaceOf(intent);
   const headers = yield* idempotency(intent);
   const payload = yield* payloadOf(INTENT_SPECS["contacts.create"].payload, intent);
-  const value = yield* sent(api.contacts.create({ params: { workspaceId }, headers, payload }));
-  return yield* encodeBody(INTENT_SPECS["contacts.create"].value)(value);
+  const reply = yield* sent(
+    api.contacts.create({
+      params: { workspaceId },
+      headers,
+      payload,
+      responseMode: WITH_RESPONSE,
+    }),
+  );
+  return yield* encodeResponse(INTENT_SPECS["contacts.create"].value)(reply);
 });
 
 const updateContact = Effect.fn("contacts.update")(function* (
@@ -209,8 +248,10 @@ const updateContact = Effect.fn("contacts.update")(function* (
   const contactId = yield* recordOf(ContactId, targetId);
   const payload = yield* payloadOf(INTENT_SPECS["contacts.update"].payload, intent);
   const params = { workspaceId, contactId };
-  const value = yield* sent(api.contacts.update({ params, headers, payload }));
-  return yield* encodeBody(INTENT_SPECS["contacts.update"].value)(value);
+  const reply = yield* sent(
+    api.contacts.update({ params, headers, payload, responseMode: WITH_RESPONSE }),
+  );
+  return yield* encodeResponse(INTENT_SPECS["contacts.update"].value)(reply);
 });
 
 const createDraft = Effect.fn("documents.createDraft")(function* (
@@ -220,10 +261,15 @@ const createDraft = Effect.fn("documents.createDraft")(function* (
   const workspaceId = yield* workspaceOf(intent);
   const headers = yield* idempotency(intent);
   const payload = yield* payloadOf(INTENT_SPECS["documents.createDraft"].payload, intent);
-  const value = yield* sent(
-    api.documents.createDraft({ params: { workspaceId }, headers, payload }),
+  const reply = yield* sent(
+    api.documents.createDraft({
+      params: { workspaceId },
+      headers,
+      payload,
+      responseMode: WITH_RESPONSE,
+    }),
   );
-  return yield* encodeBody(INTENT_SPECS["documents.createDraft"].value)(value);
+  return yield* encodeResponse(INTENT_SPECS["documents.createDraft"].value)(reply);
 });
 
 const editDraft = Effect.fn("documents.editDraft")(function* (
@@ -236,8 +282,10 @@ const editDraft = Effect.fn("documents.editDraft")(function* (
   const documentId = yield* recordOf(DocumentId, targetId);
   const payload = yield* payloadOf(INTENT_SPECS["documents.editDraft"].payload, intent);
   const params = { workspaceId, documentId };
-  const value = yield* sent(api.documents.edit({ params, headers, payload }));
-  return yield* encodeBody(INTENT_SPECS["documents.editDraft"].value)(value);
+  const reply = yield* sent(
+    api.documents.edit({ params, headers, payload, responseMode: WITH_RESPONSE }),
+  );
+  return yield* encodeResponse(INTENT_SPECS["documents.editDraft"].value)(reply);
 });
 
 const discardDraft = Effect.fn("documents.discardDraft")(function* (
@@ -250,8 +298,10 @@ const discardDraft = Effect.fn("documents.discardDraft")(function* (
   const documentId = yield* recordOf(DocumentId, targetId);
   yield* payloadOf(INTENT_SPECS["documents.discardDraft"].payload, intent);
   const params = { workspaceId, documentId };
-  yield* sent(api.documents.discardDraft({ params, headers }));
-  return null;
+  const [, response] = yield* sent(
+    api.documents.discardDraft({ params, headers, responseMode: WITH_RESPONSE }),
+  );
+  return [null, observedResponseOf(response)] as const;
 });
 
 const updateSettings = Effect.fn("workspace.updateSettings")(function* (
@@ -261,10 +311,15 @@ const updateSettings = Effect.fn("workspace.updateSettings")(function* (
   const headers = yield* ifMatch(intent);
   const workspaceId = yield* workspaceOf(intent);
   const payload = yield* payloadOf(INTENT_SPECS["workspace.updateSettings"].payload, intent);
-  const value = yield* sent(
-    api.workspace.updateSettings({ params: { workspaceId }, headers, payload }),
+  const reply = yield* sent(
+    api.workspace.updateSettings({
+      params: { workspaceId },
+      headers,
+      payload,
+      responseMode: WITH_RESPONSE,
+    }),
   );
-  return yield* encodeBody(INTENT_SPECS["workspace.updateSettings"].value)(value);
+  return yield* encodeResponse(INTENT_SPECS["workspace.updateSettings"].value)(reply);
 });
 
 const updateBranding = Effect.fn("branding.updateBranding")(function* (
@@ -274,10 +329,15 @@ const updateBranding = Effect.fn("branding.updateBranding")(function* (
   const headers = yield* ifMatch(intent);
   const workspaceId = yield* workspaceOf(intent);
   const payload = yield* payloadOf(INTENT_SPECS["branding.updateBranding"].payload, intent);
-  const value = yield* sent(
-    api.branding.updateBranding({ params: { workspaceId }, headers, payload }),
+  const reply = yield* sent(
+    api.branding.updateBranding({
+      params: { workspaceId },
+      headers,
+      payload,
+      responseMode: WITH_RESPONSE,
+    }),
   );
-  return yield* encodeBody(INTENT_SPECS["branding.updateBranding"].value)(value);
+  return yield* encodeResponse(INTENT_SPECS["branding.updateBranding"].value)(reply);
 });
 
 const updatePreferences = Effect.fn("account.updatePreferences")(function* (
@@ -287,8 +347,10 @@ const updatePreferences = Effect.fn("account.updatePreferences")(function* (
   yield* accountOf(intent);
   const headers = yield* ifMatch(intent);
   const payload = yield* payloadOf(INTENT_SPECS["account.updatePreferences"].payload, intent);
-  const value = yield* sent(api.me.updatePreferences({ headers, payload }));
-  return yield* encodeBody(INTENT_SPECS["account.updatePreferences"].value)(value);
+  const reply = yield* sent(
+    api.me.updatePreferences({ headers, payload, responseMode: WITH_RESPONSE }),
+  );
+  return yield* encodeResponse(INTENT_SPECS["account.updatePreferences"].value)(reply);
 });
 
 export const SENDERS = {
@@ -318,17 +380,16 @@ const succeeded = (
   intent: Intent,
   targetId: string | null,
   body: Schema.Json,
-  response: ObservedResponse | null,
+  response: ObservedResponse,
 ): SendResult => {
   const stamp = stampOf(body);
-  const status = response?.status ?? 200;
   if (!isCreateKind(intent.kind)) {
     const id = targetId ?? scopeId(intent);
-    const revision = stamp.revision ?? response?.etag ?? null;
+    const revision = stamp.revision ?? response.etag ?? null;
     return { reply: { _tag: "Ok", id, revision, body }, error: null };
   }
-  if (stamp.id === undefined) return failedSend(status)(UnexpectedBody.make());
-  const revision = stamp.revision ?? response?.etag ?? null;
+  if (stamp.id === undefined) return failedSend(UnexpectedBody.make({ status: response.status }));
+  const revision = stamp.revision ?? response.etag ?? null;
   return { reply: { _tag: "Ok", id: stamp.id, revision, body }, error: null };
 };
 
@@ -338,13 +399,10 @@ export const makeSend = (api: KvitbitApiClient) =>
     targetId: string | null,
     stillCurrent: Effect.Effect<boolean> = Effect.succeed(false),
   ) {
-    // The cell outlives a failure: an unencodable 2xx still reports its own status.
-    const cell = emptyResponseCell();
     return yield* SENDERS[intent.kind](api, intent, targetId, stillCurrent).pipe(
-      Effect.provideService(ResponseObserver, cell),
       Effect.match({
-        onFailure: (failure) => failedSend(cell.current?.status ?? 200)(failure),
-        onSuccess: (body) => succeeded(intent, targetId, body, cell.current),
+        onFailure: failedSend,
+        onSuccess: ([body, response]) => succeeded(intent, targetId, body, response),
       }),
     );
   });

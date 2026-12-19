@@ -66,6 +66,12 @@ export const DocumentInput = Schema.Struct({
 });
 export type DocumentInput = typeof DocumentInput.Type;
 
+export const CreateDraftInput = Schema.Struct({
+  ...DocumentInput.fields,
+  id: Schema.optional(DocumentId),
+});
+export type CreateDraftInput = typeof CreateDraftInput.Type;
+
 /** Historical document import input: preserves the source number without advancing a series counter. */
 export const HistoricalDocumentInput = Schema.Struct({
   ...DocumentInput.fields,
@@ -283,7 +289,7 @@ export class Documents extends Context.Service<
     ) => Effect.Effect<DocumentDetailView, Invalid | NotFound | Unavailable | Forbidden>;
     readonly createDraft: (
       caller: Caller,
-      input: DocumentInput,
+      input: CreateDraftInput,
       opts?: RequestOptions,
     ) => Effect.Effect<DocumentDetailView, Invalid | NotFound | Conflict | Unavailable | Forbidden>;
     /** Drafts only. Hard delete. */

@@ -258,7 +258,7 @@ const accountCommands: ReadonlyArray<CommandSpec> = [
   }),
   command("workspace.create", "workspace", "signedIn", editor(fixed({ _tag: "Onboarding" })), {
     online: true,
-    core: ["Workspaces.create"],
+    core: ["Workspaces.create", "Workspaces.provision"],
   }),
   command("workspace.switch", "workspace", "signedIn", run("none", [param("workspace", "text")]), {
     core: ["Workspaces.listMine"],
@@ -937,7 +937,7 @@ const templateCommands: ReadonlyArray<CommandSpec> = [
     requires: "document.draft",
     online: true,
     mutates: true,
-    core: ["Templates.use"],
+    core: ["Templates.use", "Templates.previewUse"],
   }),
   onTpl("template.runs", navigate(templateTab("runs")), {
     requires: "template.read",
