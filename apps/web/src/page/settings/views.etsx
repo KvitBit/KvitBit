@@ -2572,7 +2572,27 @@ export const viewSettingsPage: {
       {model.actionFailure !== null &&
         model.route._tag === "Settings" &&
         model.route.section === section && (
-          <Banner tone="error" text={textOf(t, model.actionFailure.text)} />
+          <Banner
+            tone="error"
+            text={textOf(t, model.actionFailure.text)}
+            action={
+              model.actionFailure.text.key === "error.unauthorized.reauthentication_required" ? (
+                <a
+                  class={buttonVariants({ size: "small" })}
+                  href={href(
+                    workspace === null
+                      ? { _tag: "SignIn" }
+                      : {
+                          _tag: "SignIn",
+                          returnTo: href({ _tag: "Settings", ws: workspace.slug, section }),
+                        },
+                  )}
+                >
+                  {t.t("common.action.signIn")}
+                </a>
+              ) : undefined
+            }
+          />
         )}
       {body}
       {sectionFailure(model, section, t, send)}

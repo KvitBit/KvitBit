@@ -1777,4 +1777,126 @@ describe("Account & Security page (Screen 22)", () => {
       wire.mockRestore();
     }
   });
+
+  test("maps SESSION_NOT_FRESH and passwordless delete-user SESSION_EXPIRED to re-auth banner with sign-in link", async () => {
+    const fetch = mockFetch((input) => {
+      const path = new URL(String(input)).pathname;
+      if (
+        path === "/api/auth/unlink-account" ||
+        path === "/api/auth/passkey/generate-register-options"
+      ) {
+        return Response.json(
+          { code: "SESSION_NOT_FRESH", message: "Session is not fresh" },
+          { status: 403 },
+        );
+      }
+      if (path === "/api/auth/delete-user") {
+        return Response.json(
+          { code: "SESSION_EXPIRED", message: "Session expired" },
+          { status: 400 },
+        );
+      }
+      return Response.json({});
+    });
+
+    try {
+      // Unlink OAuth account -> 403 SESSION_NOT_FRESH -> actionFailure with sign-in action
+      const secRoute: Account.Route = { _tag: "Account", tab: "security" };
+      const secCtx = ctxFor({ route: secRoute, locale: "en" });
+      const baseSec = Account.init(secRoute, secCtx).model;
+      const withAccounts = Account.update(
+        Account.update(
+          baseSec,
+          Account.Message.GotOAuthConfig({ providers: ["google"], callbackError: null }),
+          secCtx,
+        ).model,
+        Account.Message.GotAccounts({
+          seq: 1,
+          hasPassword: true,
+          oauthAccounts: [{ provider: "google", id: "acc-1" }],
+        }),
+        secCtx,
+      ).model;
+      const unlinking = Account.update(
+        withAccounts,
+        Account.Message.ClickedUnlinkOAuth({ provider: "google" }),
+        secCtx,
+      );
+      const unlinkResult = await runCommand(unlinking.commands, "UnlinkOAuth");
+      expect(unlinkResult).toEqual(
+        Account.Message.FinishedOAuthUnlink({
+          provider: "google",
+          error: "reauthenticationRequired",
+        }),
+      );
+      const afterUnlink = Account.update(unlinking.model, unlinkResult, secCtx).model;
+      expect(afterUnlink.actionFailure?.text.key).toBe(
+        "error.unauthorized.reauthentication_required",
+      );
+      expect(afterUnlink.security.oauthError).toBeNull();
+      const secHtml = await renderText((send) => Account.view(afterUnlink, secCtx, send));
+      expect(secHtml).toContain("For your security, please sign in again.");
+      expect(secHtml).toContain('href="/sign-in?returnTo=%2Faccount%2Fsecurity"');
+
+      // Add passkey (with query string ?name=...) -> 403 SESSION_NOT_FRESH -> re-auth banner
+      const previousConstructor = Object.getOwnPropertyDescriptor(
+        globalThis,
+        "PublicKeyCredential",
+      );
+      const previousCredentials = Object.getOwnPropertyDescriptor(navigator, "credentials");
+      Object.defineProperty(globalThis, "PublicKeyCredential", {
+        configurable: true,
+        value: class PublicKeyCredentialFixture {},
+      });
+      Object.defineProperty(navigator, "credentials", {
+        configurable: true,
+        value: { create: () => Promise.resolve(null) },
+      });
+      try {
+        const named = Account.update(
+          baseSec,
+          Account.Message.ChangedNewPasskeyName({ value: "Pixel 9" }),
+          secCtx,
+        ).model;
+        const addingPasskey = Account.update(named, Account.Message.ClickedAddPasskey(), secCtx);
+        const passkeyResult = await runCommand(addingPasskey.commands, "AddPasskey");
+        const afterPasskey = Account.update(addingPasskey.model, passkeyResult, secCtx).model;
+        expect(afterPasskey.actionFailure?.text.key).toBe(
+          "error.unauthorized.reauthentication_required",
+        );
+      } finally {
+        if (previousConstructor === undefined) {
+          Reflect.deleteProperty(globalThis, "PublicKeyCredential");
+        } else {
+          Object.defineProperty(globalThis, "PublicKeyCredential", previousConstructor);
+        }
+        if (previousCredentials === undefined) {
+          Reflect.deleteProperty(navigator, "credentials");
+        } else {
+          Object.defineProperty(navigator, "credentials", previousCredentials);
+        }
+      }
+
+      // Delete account without password -> 400 SESSION_EXPIRED -> actionFailure with sign-in action
+      const dangerRoute: Account.Route = { _tag: "Account", tab: "danger" };
+      const dangerCtx = ctxFor({ route: dangerRoute, locale: "en" });
+      const baseDanger = Account.init(dangerRoute, dangerCtx).model;
+      const confirmed = Account.update(
+        baseDanger,
+        Account.Message.ChangedDeleteConfirm({ value: DEMO_USER.email }),
+        dangerCtx,
+      ).model;
+      const deleting = Account.update(confirmed, Account.Message.ClickedDeleteAccount(), dangerCtx);
+      const deleteResult = await runCommand(deleting.commands, "DeleteAccount");
+      const afterDelete = Account.update(deleting.model, deleteResult, dangerCtx).model;
+      expect(afterDelete.actionFailure?.text.key).toBe(
+        "error.unauthorized.reauthentication_required",
+      );
+      const dangerHtml = await renderText((send) => Account.view(afterDelete, dangerCtx, send));
+      expect(dangerHtml).toContain("For your security, please sign in again.");
+      expect(dangerHtml).toContain('href="/sign-in?returnTo=%2Faccount%2Fdanger"');
+    } finally {
+      fetch.mockRestore();
+    }
+  });
 });

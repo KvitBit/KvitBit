@@ -499,4 +499,29 @@ describe("AuthClient", () => {
     });
     expect(h.getCleared()).toBe(0);
   });
+
+  test("maps SESSION_NOT_FRESH and passwordless deleteAccount SESSION_EXPIRED to reauthentication_required", async () => {
+    const stalePasskey = makeHarness(() => ({
+      ok: false,
+      status: 403,
+      body: { code: "SESSION_NOT_FRESH", message: "Session is not fresh" },
+      token: null,
+    }));
+    expect(await stalePasskey.client.passkeyAdd("Pixel 9")).toMatchObject({
+      _tag: "Err",
+      error: { _tag: "Unauthorized", reason: "reauthentication_required" },
+    });
+
+    const staleDelete = makeHarness(() => ({
+      ok: false,
+      status: 400,
+      body: { code: "SESSION_EXPIRED", message: "Session expired" },
+      token: null,
+    }));
+    expect(await staleDelete.client.deleteAccount({})).toMatchObject({
+      _tag: "Err",
+      error: { _tag: "Unauthorized", reason: "reauthentication_required" },
+    });
+    expect(staleDelete.getCleared()).toBe(0);
+  });
 });
