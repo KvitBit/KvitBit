@@ -267,7 +267,7 @@ test("a quiet-hours deferral is released at its deliver_after instant by its wak
   expect(result.deliveries).toHaveLength(1);
   expect(result.deliveries[0]).toMatchObject({
     status: "deferred",
-    targetAddress: alice.email,
+    target: { _tag: "Email", address: alice.email },
     deliverAfter: "2026-12-02T06:00:00.000Z",
   });
   expect(result.early).toEqual([]);

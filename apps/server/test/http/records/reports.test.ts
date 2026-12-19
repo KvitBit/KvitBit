@@ -430,7 +430,7 @@ describe("reports group", () => {
       const res = await taxExport("DPHDP3", { year: 2026, month: 11, office: "451" });
       expect(res.status).toBe(422);
       expect(await issueCode(res)).toMatchObject({
-        code: "request.malformed",
+        code: "report.export_invalid",
         params: { reason: "tax_export_blocked" },
       });
       expect(analytics.capture.mock.calls).toEqual([]);
@@ -477,7 +477,7 @@ describe("reports group", () => {
         office: "451",
       });
       expect(both.status).toBe(422);
-      expect(await issueCode(both)).toMatchObject({ code: "request.malformed" });
+      expect(await issueCode(both)).toMatchObject({ code: "report.export_invalid" });
 
       const monthly = await taxExport("DPFDP7/preview", { year: 2025, month: 1, office: "451" });
       expect(monthly.status).toBe(422);
@@ -493,7 +493,7 @@ describe("reports group", () => {
       });
       expect(mismatch.status).toBe(422);
       expect(await issueCode(mismatch)).toMatchObject({
-        code: "request.malformed",
+        code: "report.export_invalid",
         params: { reason: "office_mismatch" },
       });
 
@@ -540,7 +540,7 @@ describe("reports group", () => {
       });
       expect(unused.status).toBe(422);
       expect(await issueCode(unused)).toMatchObject({
-        code: "request.malformed",
+        code: "report.export_invalid",
         params: { reason: "not_applicable" },
       });
     });

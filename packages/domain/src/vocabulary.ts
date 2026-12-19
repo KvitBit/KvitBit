@@ -1,10 +1,8 @@
 /** Shared vocabulary (core-ports section 1). Terms follow CONTEXT.md. */
 import * as DateTime from "effect/DateTime";
-import type * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import type { Unavailable } from "./errors";
-import { PriceListItemId, RequestKey } from "./ids";
+import { PriceListItemId } from "./ids";
 
 /** URL name of a Workspace: lowercase letters, digits and hyphens, 3 to 40 chars, unique across the install. */
 export const WorkspaceSlug = Schema.String.pipe(
@@ -119,22 +117,6 @@ export const PageRequest = Schema.Struct({
   ),
 });
 export type PageRequest = typeof PageRequest.Type;
-
-/**
- * Retry-safety token. HTTP maps the Idempotency-Key header. MCP maps the optional
- * idempotencyKey tool argument (`mcp:<grantId>:<idempotencyKey>`) on single-call writes and the
- * confirmation id (`mcp-confirm:<confirmationId>`) on confirmed two-step calls; it never uses
- * JSON-RPC call ids, which restart per connection. Workflows derive their keys.
- */
-export const RequestOptions = Schema.Struct({ requestKey: Schema.optional(RequestKey) });
-export interface RequestOptions {
-  readonly requestKey?: RequestKey | undefined;
-  /**
-   * Server-side hook executed inside the same transaction immediately after the request-log row
-   * is claimed (for example MCP confirmation verification). Never part of wire DTO schemas.
-   */
-  readonly onClaim?: ((replayed: boolean) => Effect.Effect<void, Unavailable>) | undefined;
-}
 
 /** The API Key or MCP client a Member acts through. Shown in audit as "X via <name>". */
 export const ClientRef = Schema.Struct({

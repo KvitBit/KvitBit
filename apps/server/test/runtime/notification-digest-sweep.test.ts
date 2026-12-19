@@ -18,6 +18,7 @@ import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
+import * as SqlClient from "effect/sql/SqlClient";
 import { makeCronHandlers, notificationDigestSweep } from "../../src/runtime/crons";
 import { AttachmentInventory } from "../../src/wiring/attachmentInventory";
 import { runSqlCore } from "../persistence/conformance/sqlCore";
@@ -277,4 +278,25 @@ test("housekeeping's daily pass releases stranded deferrals and sends due digest
       started: [{ _tag: "Dispatch", id: id(901) }],
     },
   });
+}, 30_000);
+
+test("housekeeping purges expired auth_ceremonies rows while keeping active ones", async () => {
+  const exit = await runSqlCore({
+    effect: Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`
+        INSERT INTO auth_ceremonies (id, kind, payload, expires_at)
+        VALUES
+          ('expired-consent', 'oauth_consent', '', '2026-11-23T08:59:59.000Z'::timestamptz),
+          ('active-consent', 'oauth_consent', '', '2026-11-23T09:05:00.000Z'::timestamptz)
+      `;
+      yield* makeCronHandlers().housekeeping.pipe(Effect.provide(housekeepingPorts));
+      const rows = yield* sql<{ readonly id: string }>`
+        SELECT id FROM auth_ceremonies ORDER BY id
+      `;
+      return Arr.map(rows, (row) => row.id);
+    }),
+    options: { users: [alice] },
+  });
+  expect(exit).toMatchObject({ _tag: "Success", value: ["active-consent"] });
 }, 30_000);

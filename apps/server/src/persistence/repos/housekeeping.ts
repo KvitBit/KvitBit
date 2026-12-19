@@ -83,6 +83,14 @@ export const makeHousekeepingRepo = (sql: SqlClient.SqlClient) => {
       `.pipe(Effect.asVoid),
   );
 
+  /** Expired auth ceremony markers (OAuth consent replay guards, abandoned CLI/mobile auth flows). */
+  const purgeExpiredAuthCeremonies = Effect.fn("HousekeepingRepo.purgeExpiredAuthCeremonies")(
+    (nowIso: string) =>
+      sql`
+        DELETE FROM auth_ceremonies WHERE expires_at < ${nowIso}::timestamptz
+      `.pipe(Effect.asVoid),
+  );
+
   /** Keep consumed confirmations available while their core request result can still be replayed. */
   const purgeExpiredMcpConfirmations = Effect.fn("HousekeepingRepo.purgeExpiredMcpConfirmations")(
     (nowIso: string, requestLogCutoffIso: string) =>
@@ -123,6 +131,7 @@ export const makeHousekeepingRepo = (sql: SqlClient.SqlClient) => {
     purgeOldBankMailInboundLogs,
     purgeExpiredRequestLog,
     purgeExpiredAltchaReplays,
+    purgeExpiredAuthCeremonies,
     purgeExpiredMcpConfirmations,
     rollupShareViewEvents,
     hasAttachmentForBlobKey,

@@ -397,8 +397,9 @@ const runHousekeeping = Effect.fnUntraced(function* (
   // 2. Expired idempotency request_log rows (> 24h)
   yield* repo.purgeExpiredRequestLog(requestLogCutoff);
 
-  // 3. Expired ALTCHA replay rows
+  // 3. Expired ALTCHA replay rows & expired auth ceremony markers
   yield* repo.purgeExpiredAltchaReplays(nowIso);
+  yield* repo.purgeExpiredAuthCeremonies(nowIso);
 
   // Keep consumed confirmations available while their core request result can still be replayed.
   yield* repo.purgeExpiredMcpConfirmations(nowIso, requestLogCutoff);
