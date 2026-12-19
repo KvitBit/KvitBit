@@ -9,6 +9,7 @@ import {
   Documents,
   type ExpenseId,
   Expenses,
+  type Invalid,
   Payments,
   RequestKey,
 } from "@kvitbit/domain/contract";
@@ -97,10 +98,25 @@ export const previewImportBundle = Effect.fn("previewImportBundle")(function* ({
   } satisfies ImportPreview;
 });
 
+// Recover only at the initial write. A failed edit or payment after issue must
+// never make a persisted document look like a skipped row.
+const skipInvalid =
+  (warnings: ImportWarning[], row: Omit<ImportWarning, "message" | "code">) => (error: Invalid) =>
+    Effect.sync(() => {
+      const [issue] = error.issues;
+      warnings.push({
+        ...row,
+        code: "import.invalid",
+        message: `${EffectArray.join(EffectArray.map(issue.path, String), ".")} (${issue.params?.["reason"] ?? issue.code})`,
+      });
+      return null;
+    });
+
 const importContact = Effect.fn("importContact")(function* (
   caller: MemberCaller,
   bundle: ImportBundle,
   contact: ImportedContact,
+  warnings: ImportWarning[],
 ) {
   if (contact.ico !== null) {
     const existing = yield* findExistingContactByIco(caller, contact.ico);
@@ -109,21 +125,33 @@ const importContact = Effect.fn("importContact")(function* (
     }
   }
   const contacts = yield* Contacts;
-  const saved = yield* contacts.save(
-    caller,
-    {
-      name: contact.name,
-      roles: [...contact.roles],
-      ico: contact.ico,
-      dic: contact.dic,
-      address: contact.address,
-      billingEmails: [...contact.billingEmails],
-      phone: contact.phone,
-      note: contact.note,
-      defaults: contact.defaults,
-    },
-    { requestKey: makeRequestKey(bundle, "contact", contact.externalId) },
-  );
+  const saved = yield* contacts
+    .save(
+      caller,
+      {
+        name: contact.name,
+        roles: [...contact.roles],
+        ico: contact.ico,
+        dic: contact.dic,
+        address: contact.address,
+        billingEmails: [...contact.billingEmails],
+        phone: contact.phone,
+        note: contact.note,
+        defaults: contact.defaults,
+      },
+      { requestKey: makeRequestKey(bundle, "contact", contact.externalId) },
+    )
+    .pipe(
+      Effect.catchTag(
+        "Invalid",
+        skipInvalid(warnings, {
+          entity: "contact",
+          externalId: contact.externalId,
+          contactName: contact.name,
+        }),
+      ),
+    );
+  if (saved === null) return null;
   return saved.id;
 });
 
@@ -157,6 +185,7 @@ const importDocument = Effect.fn("importDocument")(function* (
   doc: ImportedDocument,
   contactId: ContactId,
   includePayments: boolean,
+  warnings: ImportWarning[],
 ) {
   const documents = yield* Documents;
 
@@ -191,11 +220,20 @@ const importDocument = Effect.fn("importDocument")(function* (
         : undefined,
   };
 
-  const issued = yield* documents.issue(
-    caller,
-    { input },
-    { requestKey: makeRequestKey(bundle, "document", doc.externalId) },
-  );
+  const issued = yield* documents
+    .issue(caller, { input }, { requestKey: makeRequestKey(bundle, "document", doc.externalId) })
+    .pipe(
+      Effect.catchTag(
+        "Invalid",
+        skipInvalid(warnings, {
+          entity: "document",
+          externalId: doc.externalId,
+          documentNumber: doc.number,
+          date: doc.issuedOn,
+        }),
+      ),
+    );
+  if (issued === null) return null;
 
   let current = yield* documents.get(caller, issued.id);
   if (current.number !== doc.number) {
@@ -242,47 +280,96 @@ const recordExpensePayments = Effect.fn("recordExpensePayments")(function* (
   return count;
 });
 
+const importContacts = Effect.fn("importContacts")(function* (
+  caller: MemberCaller,
+  bundle: ImportBundle,
+  warnings: ImportWarning[],
+  enabled: boolean,
+) {
+  const ids = new Map<string, ContactId>();
+  const rejected = new Set<string>();
+  if (enabled) {
+    for (const contact of bundle.contacts) {
+      const id = yield* importContact(caller, bundle, contact, warnings);
+      if (id === null) rejected.add(contact.externalId);
+      else ids.set(contact.externalId, id);
+    }
+  }
+  return { ids, rejected };
+});
+
+interface ContactMatches {
+  readonly ids: ReadonlyMap<string, ContactId>;
+  readonly rejected: ReadonlySet<string>;
+}
+
+const resolveSupplier = (exp: ImportedExpense, matches: ContactMatches) => {
+  const id = exp.supplierExternalId;
+  const contact = id === undefined ? undefined : matches.ids.get(id);
+  if (contact !== undefined) return { contact };
+  if (exp.supplierManual !== undefined) return { manual: exp.supplierManual };
+  return id !== undefined && matches.rejected.has(id) ? null : undefined;
+};
+
 const importExpense = Effect.fn("importExpense")(function* (
   caller: MemberCaller,
   bundle: ImportBundle,
   exp: ImportedExpense,
-  contactIdMap: ReadonlyMap<string, ContactId>,
+  matches: ContactMatches,
   includePayments: boolean,
+  warnings: ImportWarning[],
 ) {
   const expenses = yield* Expenses;
-  const contactId =
-    exp.supplierExternalId !== undefined ? contactIdMap.get(exp.supplierExternalId) : undefined;
-  const resolveSupplier = () => {
-    if (contactId !== undefined) return { contact: contactId };
-    if (exp.supplierManual !== undefined) return { manual: exp.supplierManual };
-    return undefined;
-  };
-  const supplier = resolveSupplier();
+  const supplier = resolveSupplier(exp, matches);
+  if (supplier === null) {
+    warnings.push({
+      entity: "expense",
+      externalId: exp.externalId,
+      documentNumber: exp.supplierDocumentNumber ?? undefined,
+      code: "import.invalid",
+      message: "supplier (contact.invalid)",
+    });
+    return null;
+  }
 
-  const recorded = yield* expenses.record(
-    caller,
-    {
-      status: supplier !== undefined ? "complete" : "incomplete",
-      supplier,
-      supplierDocumentNumber: exp.supplierDocumentNumber,
-      issuedOn: exp.issuedOn,
-      taxableSupplyOn: exp.taxableSupplyOn,
-      dueOn: exp.dueOn,
-      currency: exp.currency,
-      total: BigDecimal.fromStringUnsafe(exp.total),
-      vat:
-        exp.vatLines.length > 0
-          ? EffectArray.map(exp.vatLines, (line) => ({
-              treatment: line.treatment,
-              base: BigDecimal.fromStringUnsafe(line.base),
-              vat: BigDecimal.fromStringUnsafe(line.vat),
-            }))
-          : undefined,
-      tags: [...exp.tags],
-      note: exp.note,
-    },
-    { requestKey: makeRequestKey(bundle, "expense", exp.externalId) },
-  );
+  const recorded = yield* expenses
+    .record(
+      caller,
+      {
+        status: supplier !== undefined ? "complete" : "incomplete",
+        supplier,
+        supplierDocumentNumber: exp.supplierDocumentNumber,
+        issuedOn: exp.issuedOn,
+        taxableSupplyOn: exp.taxableSupplyOn,
+        dueOn: exp.dueOn,
+        currency: exp.currency,
+        total: BigDecimal.fromStringUnsafe(exp.total),
+        vat:
+          exp.vatLines.length > 0
+            ? EffectArray.map(exp.vatLines, (line) => ({
+                treatment: line.treatment,
+                base: BigDecimal.fromStringUnsafe(line.base),
+                vat: BigDecimal.fromStringUnsafe(line.vat),
+              }))
+            : undefined,
+        tags: [...exp.tags],
+        note: exp.note,
+      },
+      { requestKey: makeRequestKey(bundle, "expense", exp.externalId) },
+    )
+    .pipe(
+      Effect.catchTag(
+        "Invalid",
+        skipInvalid(warnings, {
+          entity: "expense",
+          externalId: exp.externalId,
+          documentNumber: exp.supplierDocumentNumber ?? undefined,
+          date: exp.issuedOn,
+          total: exp.total,
+        }),
+      ),
+    );
+  if (recorded === null) return null;
 
   return includePayments ? yield* recordExpensePayments(caller, bundle, exp, recorded.id) : 0;
 });
@@ -298,41 +385,42 @@ export const executeImportBundle = Effect.fn("executeImportBundle")(function* ({
   readonly include?: ImportInclude;
 }) {
   const warnings: Array<ImportWarning> = [...bundle.warnings];
-  const contactIdMap = new Map<string, ContactId>();
-
-  if (include.contacts) {
-    for (const contact of bundle.contacts) {
-      const id = yield* importContact(caller, bundle, contact);
-      contactIdMap.set(contact.externalId, id);
-    }
-  }
+  const matches = yield* importContacts(caller, bundle, warnings, include.contacts);
+  const contactIdMap = matches.ids;
 
   let documentsImported = 0;
   let paymentsImported = 0;
-  if (include.documents) {
-    for (const doc of bundle.documents) {
-      const contactId = contactIdMap.get(doc.contactExternalId);
-      if (contactId === undefined) {
-        warnings.push({
-          entity: "document",
-          externalId: doc.externalId,
-          documentNumber: doc.number,
-          code: "document.missing_contact",
-          message: `Skipped ${doc.number}: contact not found.`,
-        });
-        continue;
-      }
-      paymentsImported += yield* importDocument(caller, bundle, doc, contactId, include.payments);
-      documentsImported += 1;
+  for (const doc of include.documents ? bundle.documents : []) {
+    const contactId = contactIdMap.get(doc.contactExternalId);
+    if (contactId === undefined) {
+      warnings.push({
+        entity: "document",
+        externalId: doc.externalId,
+        documentNumber: doc.number,
+        code: "document.missing_contact",
+        message: `Skipped ${doc.number}: contact not found.`,
+      });
+      continue;
     }
+    const recorded = yield* importDocument(
+      caller,
+      bundle,
+      doc,
+      contactId,
+      include.payments,
+      warnings,
+    );
+    if (recorded === null) continue;
+    paymentsImported += recorded;
+    documentsImported += 1;
   }
 
   let expensesImported = 0;
-  if (include.expenses) {
-    for (const exp of bundle.expenses) {
-      paymentsImported += yield* importExpense(caller, bundle, exp, contactIdMap, include.payments);
-      expensesImported += 1;
-    }
+  for (const exp of include.expenses ? bundle.expenses : []) {
+    const recorded = yield* importExpense(caller, bundle, exp, matches, include.payments, warnings);
+    if (recorded === null) continue;
+    paymentsImported += recorded;
+    expensesImported += 1;
   }
 
   return {

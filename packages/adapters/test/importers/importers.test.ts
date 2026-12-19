@@ -12,6 +12,8 @@ import * as EffectArray from "effect/Array";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Fn from "effect/Function";
+import * as Str from "effect/String";
 import {
   executeImportBundle,
   IMPORT_PROVIDERS,
@@ -303,5 +305,84 @@ describe("export-only provider importers", () => {
     expect(outcome.docs.items.length).toBe(1);
     expect(outcome.exps.items.length).toBe(1);
     expect(outcome.second.documentsImported).toBe(1);
+  });
+
+  test("invalid rows do not abort a mixed export or count as imported on retry", async () => {
+    const { bundle } = inspectImportFiles({
+      provider: "fakturoid",
+      files: [
+        {
+          name: "contacts.xml",
+          content: Str.replace(
+            FAKTUROID_SUBJECTS_XML,
+            "<subjects>",
+            `<subjects>
+          <subject><id>99</id><name>Foreign supplier</name><registration_no>GB12345</registration_no></subject>`,
+          ),
+        },
+        {
+          name: "bad-invoice.xml",
+          content: Fn.pipe(
+            FAKTUROID_INVOICES_XML,
+            Str.replace("1001", "1000"),
+            Str.replace("2025-0042", "bad"),
+            Str.replace("20250042", "not-digits"),
+          ),
+        },
+        { name: "invoices.xml", content: FAKTUROID_INVOICES_XML },
+        {
+          name: "bad-expense.xml",
+          content: Str.replace(
+            Str.replace(FAKTUROID_EXPENSES_XML, "3001", "3000"),
+            "<total>2420",
+            "<total>2000",
+          ),
+        },
+        {
+          name: "missing-supplier.xml",
+          content: Str.replace(
+            Str.replace(FAKTUROID_EXPENSES_XML, "3001", "2999"),
+            "<subject_id>202",
+            "<subject_id>99",
+          ),
+        },
+        { name: "expenses.xml", content: FAKTUROID_EXPENSES_XML },
+      ],
+    });
+    const results = ok(
+      await runCore(
+        account(),
+        Effect.gen(function* () {
+          const { owner } = yield* onboard(account(), "vat_payer");
+          return yield* asCaller(
+            owner,
+            Effect.gen(function* () {
+              const input = {
+                caller: owner,
+                bundle,
+                include: { contacts: true, documents: true, expenses: true, payments: false },
+              };
+              const preview = yield* previewImportBundle(input);
+              expect(preview.contactsTotal).toBe(3);
+              return [yield* executeImportBundle(input), yield* executeImportBundle(input)];
+            }),
+          );
+        }),
+        { registry },
+      ),
+    );
+    for (const result of results) {
+      expect(result.contactsImported).toBe(2);
+      expect(result.documentsImported).toBe(1);
+      expect(result.expensesImported).toBe(1);
+      expect(result.paymentsImported).toBe(0);
+      expect(
+        Fn.pipe(
+          result.warnings,
+          EffectArray.filter((w) => w.code === "import.invalid"),
+          EffectArray.map((w) => w.externalId),
+        ),
+      ).toEqual(["99", "1000", "3000", "2999"]);
+    }
   });
 });
