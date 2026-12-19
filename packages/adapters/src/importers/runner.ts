@@ -13,6 +13,7 @@ import {
   Payments,
   RequestKey,
 } from "@kvitbit/domain/contract";
+import { ReplayOnly } from "@kvitbit/domain/ports";
 import * as EffectArray from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
@@ -39,17 +40,27 @@ const DEFAULT_INCLUDE: ImportInclude = {
 const makeRequestKey = (bundle: ImportBundle, entity: string, externalId: string): RequestKey =>
   RequestKey.make(`import:${bundle.provider}:${entity}:${externalId}`);
 
-const findExistingContactByIco = Effect.fn("findExistingContactByIco")(function* (
+const findContact = Effect.fn("findContact")(function* (
   caller: MemberCaller,
-  ico: string,
+  contact: ImportedContact,
 ) {
+  const ico = contact.ico ?? contact.previousRegistration?.ico;
+  if (ico === null || ico === undefined) return null;
   const contacts = yield* Contacts;
   const found = yield* contacts.search(caller, { text: ico, limit: 10 });
-  const match = EffectArray.findFirst(found.items, (item) => item.ico === ico);
-  if (Option.isNone(match)) {
-    return null;
-  }
-  return match.value.id;
+  // Older imports stored some foreign registrations in IČO and shared the contact
+  // across source IDs. Never match a foreign registration by number alone.
+  const match = EffectArray.findFirst(
+    found.items,
+    (item) =>
+      item.ico === ico &&
+      (contact.ico !== null ||
+        (item.address.country === contact.address.country &&
+          item.name === contact.name &&
+          item.note === contact.previousRegistration?.note &&
+          item.dic === contact.dic)),
+  );
+  return Option.isSome(match) ? match.value.id : null;
 });
 
 /** Computes a dry-run preview (including IČO duplicate matches) without writing any records. */
@@ -65,7 +76,7 @@ export const previewImportBundle = Effect.fn("previewImportBundle")(function* ({
     if (contact.ico === null) {
       continue;
     }
-    const existing = yield* findExistingContactByIco(caller, contact.ico);
+    const existing = yield* findContact(caller, contact);
     if (existing !== null) {
       contactsMatchedByIco += 1;
     }
@@ -119,12 +130,8 @@ const importContact = Effect.fn("importContact")(function* (
   contact: ImportedContact,
   warnings: ImportWarning[],
 ) {
-  if (contact.ico !== null) {
-    const existing = yield* findExistingContactByIco(caller, contact.ico);
-    if (existing !== null) {
-      return existing;
-    }
-  }
+  const existing = yield* findContact(caller, contact);
+  if (existing !== null) return existing;
   const contacts = yield* Contacts;
   const save = (fields: Pick<ImportedContact, "ico" | "note">) =>
     contacts.save(
@@ -146,6 +153,7 @@ const importContact = Effect.fn("importContact")(function* (
     Effect.catchTag("Conflict", (error) =>
       error.reason === "idempotency_mismatch" && contact.previousRegistration !== undefined
         ? save(contact.previousRegistration).pipe(
+            Effect.provideService(ReplayOnly, true),
             Effect.catchTag("Invalid", () => Effect.fail(error)),
           )
         : Effect.fail(error),
@@ -412,6 +420,7 @@ const importExpense = Effect.fn("importExpense")(function* (
       exp.previousFields !== undefined &&
       sameVat(exp.vatLines, exp.previousFields.vatLines)
         ? record(previousExpense(exp, exp.previousFields)).pipe(
+            Effect.provideService(ReplayOnly, true),
             Effect.catchTag("Invalid", () => Effect.fail(error)),
           )
         : Effect.fail(error),

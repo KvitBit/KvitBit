@@ -7,13 +7,15 @@ import {
   registry,
   runCore,
 } from "@kvitbit/core/testing/scenarios";
-import { Documents, Expenses } from "@kvitbit/domain/contract";
+import { Contacts, Documents, Expenses } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
 import * as Cause from "effect/Cause";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fn from "effect/Function";
 import * as Str from "effect/String";
+import * as TestClock from "effect/testing/TestClock";
 import {
   executeImportBundle,
   IMPORT_PROVIDERS,
@@ -545,5 +547,96 @@ describe("export-only provider importers", () => {
     expect(outcome.rows.items).toHaveLength(2);
     expect(outcome.changedVat).toMatchObject({ _tag: "Conflict", reason: "idempotency_mismatch" });
     expect(outcome.changed).toMatchObject({ _tag: "Conflict", reason: "idempotency_mismatch" });
+  });
+
+  test("legacy aliases reuse a verified foreign contact but never a different country", async () => {
+    const subject = (id: string, country: string) => `<subject><id>${id}</id><name>Example</name>
+      <country>${country}</country><registration_no>27074358</registration_no></subject>`;
+    const { bundle } = inspectImportFiles({
+      provider: "fakturoid",
+      files: [
+        {
+          name: "contacts.xml",
+          content: `<subjects>${subject("a", "DE")}${subject("b", "DE")}${subject("c", "AT")}</subjects>`,
+        },
+      ],
+    });
+    const result = ok(
+      await runCore(
+        account(),
+        Effect.gen(function* () {
+          const { owner } = yield* onboard(account(), "vat_payer");
+          return yield* asCaller(
+            owner,
+            Effect.gen(function* () {
+              const original = yield* (yield* Contacts).save(owner, {
+                name: "Example",
+                ico: "27074358",
+                address: { country: "DE" },
+              });
+              const retry = yield* executeImportBundle({ caller: owner, bundle });
+              return { original, retry };
+            }),
+          );
+        }),
+        { registry },
+      ),
+    );
+    expect(result.retry.contactIdMap.get("a")).toBe(result.original.id);
+    expect(result.retry.contactIdMap.get("b")).toBe(result.original.id);
+    expect(result.retry.contactIdMap.get("c")).not.toBe(result.original.id);
+    expect(result.retry.contactsImported).toBe(3);
+  });
+
+  test("manual supplier replay reuses the saved expense and expiry cannot create another", async () => {
+    const inspect = (country: string) =>
+      inspectImportFiles({
+        provider: "fakturoid",
+        files: [
+          {
+            name: "expenses.xml",
+            content: `<expenses><expense><id>85</id><supplier_name>Example</supplier_name>
+        <supplier_registration_no>27074358</supplier_registration_no><supplier_country>${country}</supplier_country>
+        <issued_on>2025-01-02</issued_on><total>100</total></expense></expenses>`,
+          },
+        ],
+      }).bundle;
+    const outcome = ok(
+      await runCore(
+        account(),
+        Effect.gen(function* () {
+          const { owner } = yield* onboard(account(), "vat_payer");
+          return yield* asCaller(
+            owner,
+            Effect.gen(function* () {
+              const expenses = yield* Expenses;
+              const run = (country: string) =>
+                executeImportBundle({ caller: owner, bundle: inspect(country) });
+              const now = yield* Clock.currentTimeMillis;
+              yield* run("CZ");
+              const original = yield* expenses.list(owner, {});
+              const replay = yield* run("DE");
+              const expired = yield* Effect.flip(
+                run("DE").pipe(
+                  Effect.provideService(Expenses, {
+                    ...expenses,
+                    record: (...args) =>
+                      expenses
+                        .record(...args)
+                        .pipe(Effect.tapError(() => TestClock.setTime(now + 86_400_000))),
+                  }),
+                ),
+              );
+              return { original, replay, expired, after: yield* expenses.list(owner, {}) };
+            }),
+          );
+        }),
+        { registry },
+      ),
+    );
+    expect(outcome.replay.expensesImported).toBe(1);
+    expect(outcome.expired).toMatchObject({ _tag: "Conflict", reason: "idempotency_mismatch" });
+    expect(outcome.after.items).toHaveLength(1);
+    expect(outcome.after.items[0]?.id).toBe(outcome.original.items[0]?.id);
   });
 });

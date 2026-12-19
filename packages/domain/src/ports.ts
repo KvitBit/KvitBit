@@ -368,3 +368,8 @@ export class RequestOutcome extends Context.Service<
     readonly replayed: Effect.Effect<boolean>;
   }
 >()("@kvitbit/domain/ports/RequestOutcome") {}
+
+/** A compatibility retry may return a live matching request, never create a new one. */
+export const ReplayOnly = Context.Reference<boolean>("@kvitbit/domain/ports/ReplayOnly", {
+  defaultValue: () => false,
+});
