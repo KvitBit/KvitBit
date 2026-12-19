@@ -299,7 +299,11 @@ const tabOf = (world: World, name: string | undefined) =>
 /** The value as a one-element array, or none when it is missing. */
 const present = <A>(value: A | undefined): ReadonlyArray<A> => (value === undefined ? [] : [value]);
 
-const userOf = (tab: Tab) => tab.engine.user.pipe(Ref.get, Effect.map(Option.getOrUndefined));
+const userOf = (tab: Tab) =>
+  tab.engine.session.pipe(
+    Ref.get,
+    Effect.map((state) => (state._tag === "Active" ? state.userId : undefined)),
+  );
 
 /** The outcome the model names for a write or an online call. */
 const outcome = <A>(effect: Effect.Effect<A, UiError>, ok: (a: A) => string) =>
@@ -480,11 +484,11 @@ const ranked = (views: ReadonlyArray<TabView>) => {
 const observeTab = (tab: Tab) =>
   Effect.gen(function* () {
     yield* collect(tab);
-    const held = yield* userOf(tab);
-    const user = modelUser(held);
-    const eph = yield* Ref.get(tab.engine.ephemeral);
-    const paused = yield* Ref.get(tab.engine.paused);
-    const sat = yield* Ref.get(tab.engine.sessionAt);
+    const state = yield* Ref.get(tab.engine.session);
+    const user = modelUser(state._tag === "Active" ? state.userId : undefined);
+    const eph = state._tag === "Active" && state.mode === "ephemeral";
+    const paused = state.paused;
+    const sat = state.sessionAt;
     const inbox = Arr.map(tab.pending, (n): readonly [string, number] => [
       n.store === "activatedEphemeral" ? "activated+e" : n.store,
       n.epoch ?? Number.NaN,
@@ -783,7 +787,7 @@ test("W_PushUnauthorized: session loss arrives on an open stream", async () => {
         });
         const db = field(state.vars.get("db"), user);
         const checkpoint = yield* storage.readCheckpoint;
-        const paused = yield* Ref.get(engine.paused);
+        const paused = (yield* Ref.get(engine.session)).paused;
         expect({
           cached: bool(field(db, "cache")),
           paused: bool(field(state.vars.get("paused"), text(act[1]) ?? "")),
