@@ -3401,6 +3401,10 @@
     url = "https://registry.npmjs.org/playwright-core/-/playwright-core-1.65.1.tgz";
     hash = "sha512-hqPpz7blSMPxWVdoeE1yiBSzXsKiVOd2k+kjCvmUywD2GPO2Dd9HfcWnq9NN0GHbNZDFgZ9JfBFr+X5/BLo0qw==";
   };
+  "playwright-core@1.66.0" = fetchurl {
+    url = "https://registry.npmjs.org/playwright-core/-/playwright-core-1.66.0.tgz";
+    hash = "sha512-VjAtmvoI0E5oNYeas7l4sVNybr2Q0fW67YLQGdXQgYvG4YV2DivtSDRaKnVuJuRYhqE6lBs/Mbq7B0FELupSjA==";
+  };
   "playwright@1.65.1" = fetchurl {
     url = "https://registry.npmjs.org/playwright/-/playwright-1.65.1.tgz";
     hash = "sha512-vJ1FuoOrNwOKHUIVEvSt3jT1L+wjjDpwhwIstKtfvTh8XIG4FG4bIFuvNdMxi81LGfAhUgUZleVFaOLY4RIUUw==";
