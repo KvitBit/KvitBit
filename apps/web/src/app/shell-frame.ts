@@ -49,7 +49,7 @@ export const composeWorkspaceFrame = (input: {
     "div",
     {
       class:
-        "grid min-h-dvh grid-cols-[minmax(0,1fr)] min-[901px]:grid-cols-[calc(248px+var(--kb-inset-left))_minmax(0,1fr)]",
+        "grid min-h-dvh grid-cols-[minmax(0,1fr)] nav:grid-cols-[calc(248px+var(--kb-inset-left))_minmax(0,1fr)]",
       "data-slot": "app",
     },
     input.sidebar,
@@ -57,14 +57,14 @@ export const composeWorkspaceFrame = (input: {
       "div",
       {
         class:
-          "@container flex min-w-0 flex-col [--kb-column-inset-left:var(--kb-inset-left)] min-[901px]:[--kb-column-inset-left:0px]",
+          "@container flex min-w-0 flex-col [--kb-column-inset-left:var(--kb-inset-left)] nav:[--kb-column-inset-left:0px]",
       },
       input.header,
       tag(
         "main",
         {
           class:
-            "@container grow pr-[var(--kb-inset-right)] pl-[var(--kb-column-inset-left)] min-[901px]:pb-[var(--kb-inset-bottom)]",
+            "@container grow pr-[var(--kb-inset-right)] pl-[var(--kb-column-inset-left)] nav:pb-[var(--kb-inset-bottom)]",
           id: "main",
         },
         input.main,

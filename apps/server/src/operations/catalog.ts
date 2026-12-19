@@ -1,4 +1,4 @@
-import { AddressBooks, makeRequestOutcome } from "@kvitbit/core";
+import { AddressBooks, makeRequestOutcome, Webhooks } from "@kvitbit/core";
 import {
   BankMovements,
   Contacts,
@@ -25,6 +25,7 @@ import { buildRecordsJsonOps, buildRecordsUploadOps } from "./records";
 import { buildReportingDownloadOps, buildReportingJsonOps } from "./reporting";
 import { responseError } from "./runtime";
 import { CoreOperations } from "./types";
+import { buildWebhookJsonOps } from "./webhooks";
 import {
   buildWorkspaceDownloadOps,
   buildWorkspaceJsonOps,
@@ -48,6 +49,7 @@ export type CoreOperationsRequirements =
   | Reports
   | AddressBooks
   | TaxProfiles
+  | Webhooks
   | SqlClient.SqlClient;
 
 /**
@@ -70,6 +72,7 @@ export const CoreOperationsLive: Layer.Layer<CoreOperations, never, CoreOperatio
       const reports = yield* Reports;
       const addressBooks = yield* AddressBooks;
       const taxProfiles = yield* TaxProfiles;
+      const webhooks = yield* Webhooks;
       const sql = yield* SqlClient.SqlClient;
       const digest = yield* Digest.Digest;
       const analyticsOption = yield* Effect.serviceOption(Analytics);
@@ -89,6 +92,7 @@ export const CoreOperationsLive: Layer.Layer<CoreOperations, never, CoreOperatio
           taxProfiles,
           analytics,
         }),
+        ...buildWebhookJsonOps({ webhooks }),
       ]);
 
       const downloadOps = new Map([
