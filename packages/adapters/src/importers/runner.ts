@@ -43,10 +43,9 @@ const makeRequestKey = (bundle: ImportBundle, entity: string, externalId: string
 const findContact = Effect.fn("findContact")(function* (
   caller: MemberCaller,
   contact: ImportedContact,
-  history?: { bundle: ImportBundle; include: ImportInclude },
 ) {
   const ico = contact.ico ?? contact.previousRegistration?.ico;
-  if (ico === null || ico === undefined) return null;
+  if (ico === null || ico === undefined) return { match: null, candidates: [] };
   const contacts = yield* Contacts;
   const found = yield* contacts.search(caller, { text: ico, limit: 10 });
   // Older imports stored some foreign registrations in IČO and shared the contact
@@ -61,23 +60,10 @@ const findContact = Effect.fn("findContact")(function* (
           item.note === contact.previousRegistration?.note &&
           item.dic === contact.dic)),
   );
-  if (Option.isSome(match)) return match.value.id;
-  if (history !== undefined && contact.previousRegistration !== undefined) {
-    for (const candidate of found.items) {
-      if (candidate.ico !== ico) continue;
-      if (
-        yield* hasLinkedRequest(
-          caller,
-          history.bundle,
-          history.include,
-          contact.externalId,
-          candidate.id,
-        )
-      )
-        return candidate.id;
-    }
-  }
-  return null;
+  return {
+    match: Option.isSome(match) ? match.value.id : null,
+    candidates: EffectArray.filter(found.items, (item) => item.ico === ico),
+  };
 });
 
 /** Computes a dry-run preview (including IČO duplicate matches) without writing any records. */
@@ -93,7 +79,7 @@ export const previewImportBundle = Effect.fn("previewImportBundle")(function* ({
     if (contact.ico === null) {
       continue;
     }
-    const existing = yield* findContact(caller, contact);
+    const { match: existing } = yield* findContact(caller, contact);
     if (existing !== null) {
       contactsMatchedByIco += 1;
     }
@@ -148,8 +134,20 @@ const importContact = Effect.fn("importContact")(function* (
   warnings: ImportWarning[],
   include: ImportInclude,
 ) {
-  const existing = yield* findContact(caller, contact, { bundle, include });
-  if (existing !== null) return existing;
+  const { match, candidates } = yield* findContact(caller, contact);
+  if (match !== null) return match;
+  if (contact.previousRegistration !== undefined) {
+    for (const candidate of candidates) {
+      const linked = yield* hasLinkedRequest(
+        caller,
+        bundle,
+        include,
+        contact.externalId,
+        candidate.id,
+      );
+      if (linked) return candidate.id;
+    }
+  }
   const contacts = yield* Contacts;
   const save = (fields: Pick<ImportedContact, "ico" | "note">) =>
     contacts.save(
