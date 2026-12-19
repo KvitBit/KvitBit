@@ -11,12 +11,11 @@ import { ClockLive, LocalEngine, type LocalSession, type LocalStore } from "@kvi
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import type * as HttpClient from "effect/http/HttpClient";
 import * as Layer from "effect/Layer";
+import { streamFetch } from "../platform/stream-fetch";
 import { mobileApiFetch } from "../updates/app-version";
-
 import * as Coordination from "./coordination";
 import * as KeyValueStorage from "./key-value";
 import * as Persistence from "./persistence";
-import { streamFetch } from "./remote/stream-fetch";
 
 export type MobileLocalLayer = Layer.Layer<
   LocalStore | LocalSession,

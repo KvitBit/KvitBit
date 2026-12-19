@@ -12,6 +12,7 @@ import { LoadingIndicator } from "../../ui/loading-indicator";
 import { Text } from "../../ui/text";
 
 export interface AutosaveStatusProps {
+  readonly quiet?: boolean;
   readonly state: Autosave<UiError>;
   readonly onRetry?: (() => void) | undefined;
   readonly onReload?: (() => void) | undefined;
@@ -40,6 +41,11 @@ const TONE_ICON = {
 export function AutosaveStatus(props: AutosaveStatusProps) {
   const { translate } = useI18n();
   const view = Autosave.view(props.state);
+  if (
+    props.quiet === true &&
+    (view.tone === "busy" || view.tone === "success" || view.label === null)
+  )
+    return null;
   const color = TONE_COLOR[view.tone];
   const glyph = TONE_ICON[view.tone];
   const action = view.action;

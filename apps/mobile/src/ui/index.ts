@@ -38,7 +38,6 @@ export { SplitRow } from "./responsive-grid";
 export { type SafeAreaSurface, SafeAreaView, type SafeAreaViewProps } from "./safe-area";
 export { AppBar, Screen, type ScreenProps } from "./screen";
 export {
-  BrandingSkeleton,
   CardListSkeleton,
   DetailCardSkeleton,
   DocumentDetailSkeleton,

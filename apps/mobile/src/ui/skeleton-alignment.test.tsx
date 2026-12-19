@@ -10,7 +10,6 @@ import { TestProviders } from "../testing/providers";
 import { TestWindowDimensions } from "../testing/window-dimensions";
 import { RemoteView } from "./remote-view";
 import {
-  BrandingSkeleton,
   CardListSkeleton,
   DetailCardSkeleton,
   DocumentDetailSkeleton,
@@ -177,12 +176,6 @@ describe("skeleton alignment across distinct screen sizes", () => {
         name: "TaxRegimeSkeleton (read-only)",
         element: <TaxRegimeSkeleton editable={false} label="Loading" />,
         minCards: 2,
-      },
-      {
-        name: "BrandingSkeleton",
-        element: <BrandingSkeleton label="Loading" />,
-        minCards: 3,
-        minFieldBoxes: 4,
       },
       {
         name: "ToggleListSkeleton",
