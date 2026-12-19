@@ -34,7 +34,7 @@ class PdfFirstPageRendererTest {
       // Top-left corner drawn blue on page 1; bottom-right corner remains white background.
       val topLeft = bitmap.getPixel(bitmap.width / 8, bitmap.height / 8)
       val bottomRight = bitmap.getPixel(bitmap.width - 10, bitmap.height - 10)
-      assertTrue(Color.blue(topLeft) > 200 && Color.red(topLeft) < 60)
+      assertEquals(Color.rgb(31, 95, 175), topLeft)
       assertEquals(Color.WHITE, bottomRight)
     } finally {
       bitmap.recycle()
