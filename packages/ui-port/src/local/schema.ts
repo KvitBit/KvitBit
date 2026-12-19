@@ -106,6 +106,10 @@ export const INTENT_KINDS = [
   "templates.update",
   "templates.removeSchedule",
   "notifications.markRead",
+  "notifications.updatePreferences",
+  "workspaceNotifications.updatePreferences",
+  "workspaceWebhooks.updateWebhook",
+  "bankMovements.updateFeed",
   "contacts.create",
   "contacts.update",
   "documents.createDraft",
@@ -130,6 +134,16 @@ export const CREATE_KINDS: ReadonlyArray<IntentKind> = [
   "documents.createDraft",
 ];
 export const isCreateKind = (kind: IntentKind): boolean => CREATE_KINDS.includes(kind);
+
+/** Idempotent field-level writes that carry no optimistic revision (`expectedRevision === null`). */
+export const UNREVISIONED_KINDS: ReadonlyArray<IntentKind> = [
+  "notifications.markRead",
+  "notifications.updatePreferences",
+  "workspaceNotifications.updatePreferences",
+  "workspaceWebhooks.updateWebhook",
+  "bankMovements.updateFeed",
+];
+export const isUnrevisionedKind = (kind: IntentKind): boolean => UNREVISIONED_KINDS.includes(kind);
 
 /**
  * Which record an intent writes: a server id, or the server id a queued create will return

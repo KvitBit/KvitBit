@@ -551,6 +551,47 @@ describe("review round 1 regressions", () => {
       expect(cols).toContain(col);
     }
   });
+
+  test("workspace_webhooks, address_books, and contacts_backend writes advance view_seq", async () => {
+    const viewSeq = async () => {
+      const found = await rows<{ view_seq: string }>(
+        "select view_seq::text as view_seq from sync_watermarks where workspace_id = $1",
+        [ws],
+      );
+      return Number(found[0]?.view_seq ?? 0);
+    };
+
+    const before = await viewSeq();
+    await client.query(
+      `insert into workspace_webhooks (id, workspace_id, name, url, secret_ciphertext, topics, enabled)
+       values (gen_random_uuid(), $1, 'Hook', 'https://hooks.example.test/v1', 'enc', array['member.joined'], true)`,
+      [ws],
+    );
+    const afterWebhook = await viewSeq();
+    expect(afterWebhook).toBeGreaterThan(before);
+
+    const bookId = "01940000-0000-7000-8000-0000000000ab";
+    await client.query(
+      `insert into address_books (id, workspace_id, name, kind, url)
+       values ($1, $2, 'Team Book', 'carddav', 'https://dav.example.test/book')`,
+      [bookId, ws],
+    );
+    const afterBook = await viewSeq();
+    expect(afterBook).toBeGreaterThan(afterWebhook);
+
+    await client.query(
+      "update workspaces set contacts_backend = 'byo', address_book_id = $2 where id = $1",
+      [ws, bookId],
+    );
+    const afterBackend = await viewSeq();
+    expect(afterBackend).toBeGreaterThan(afterBook);
+
+    // Clean up so later assertions see the original workspace state.
+    await client.query(
+      "update workspaces set contacts_backend = 'builtin', address_book_id = null where id = $1",
+      [ws],
+    );
+  });
 });
 
 describe("ADR-0016 MCP subscriptions and expanded webhooks", () => {

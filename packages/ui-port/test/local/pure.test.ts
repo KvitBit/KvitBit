@@ -7,6 +7,7 @@ import {
   CachePlanner,
   emptyCache,
   type Intent,
+  type NewIntent,
   OutboxReducer,
   REPLAY_WINDOW_MS,
   touchedAggregates,
@@ -27,7 +28,7 @@ const draft = (id: string, kind: Intent["kind"], aggregate: string | null) => ({
   payload: {},
 });
 
-const enqueue = (outbox: ReadonlyArray<Intent>, d: ReturnType<typeof draft>) =>
+const enqueue = (outbox: ReadonlyArray<Intent>, d: NewIntent) =>
   OutboxReducer.enqueue(outbox, d, T0).outbox;
 
 describe("OutboxReducer", () => {
@@ -136,6 +137,37 @@ describe("OutboxReducer", () => {
   test("an in-flight intent cannot be discarded", () => {
     const outbox = OutboxReducer.begin(enqueue([], draft("a", "contacts.create", null)), "a", T0);
     expect(OutboxReducer.discard(outbox, "a")._tag).toBe("InFlight");
+  });
+
+  test("unrevisioned idempotent PATCH intents drain FIFO per aggregate and keep follower expectedRevision null", () => {
+    const agg = "bankMailFeed:acc-1";
+    const first = {
+      ...draft("a", "bankMovements.updateFeed", agg),
+      expectedRevision: null,
+      target: { _tag: "Server" as const, id: "acc-1" },
+    };
+    const second = {
+      ...draft("b", "bankMovements.updateFeed", agg),
+      expectedRevision: null,
+      target: { _tag: "Server" as const, id: "acc-1" },
+    };
+    const queued = enqueue(enqueue([], first), second);
+    expect(Option.map(OutboxReducer.next(queued, T0), (i) => i.id)).toEqual(Option.some("a"));
+    const inFlight = OutboxReducer.begin(queued, "a", T0);
+    // While head is in flight, follower on the same aggregate is not sendable.
+    expect(OutboxReducer.next(inFlight, T0)).toEqual(Option.none());
+    const settled = OutboxReducer.settle(
+      inFlight,
+      "a",
+      { _tag: "Ok", id: "acc-1", revision: 2, body: { enabled: false } },
+      T0,
+    );
+    expect(settled.outbox.length).toBe(1);
+    expect(settled.outbox[0]?.id).toBe("b");
+    expect(settled.outbox[0]?.expectedRevision).toBeNull();
+    expect(Option.map(OutboxReducer.next(settled.outbox, T0), (i) => i.id)).toEqual(
+      Option.some("b"),
+    );
   });
 });
 

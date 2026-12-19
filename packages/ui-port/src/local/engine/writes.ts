@@ -16,7 +16,13 @@ import { UiError } from "../../api/errors";
 import { baseKey, editBase } from "../editBase";
 import { type NewIntent, OutboxReducer } from "../outbox";
 import type { RecordConfirmations, ScopeStorage, SendResult } from "../ports";
-import { type Intent, type IntentKind, isReviewKind, type StorageScope } from "../schema";
+import {
+  type Intent,
+  type IntentKind,
+  isReviewKind,
+  isUnrevisionedKind,
+  type StorageScope,
+} from "../schema";
 import { aggregateKey, type WriteInput, type WriteValue } from "../specs";
 import type { Written } from "../store";
 import { KIND_OPS, type KindOps } from "./codecs";
@@ -356,9 +362,15 @@ const queued = <K extends IntentKind>(
 
 /**
  * An update without an expected revision is valid only behind a queued create (its revision
- * comes from the create's reply); against a server record it would skip the 412 check.
+ * comes from the create's reply) or for an unrevisioned idempotent PATCH; against a revisioned
+ * server record it would skip the 412 check.
  */
-const revisionMissing = <K extends IntentKind>(ops: Ops<K>, input: WriteInput<K>): boolean => {
+const revisionMissing = <K extends IntentKind>(
+  kind: K,
+  ops: Ops<K>,
+  input: WriteInput<K>,
+): boolean => {
+  if (isUnrevisionedKind(kind)) return false;
   const target = ops.target(input);
   return target?._tag === "Server" && ops.expectedRevision(input) === null;
 };
@@ -382,7 +394,7 @@ const write = <K extends IntentKind>(
 ): Effect.Effect<Written<K>, UiError> =>
   Effect.gen(function* () {
     const ops: Ops<K> = KIND_OPS[kind];
-    if (revisionMissing(ops, input)) return yield* Effect.fail(UiError.unexpected());
+    if (revisionMissing(kind, ops, input)) return yield* Effect.fail(UiError.unexpected());
     yield* EngineContext.settled(engine);
     const [user, ephemeral, paused, readOnly] = yield* sessionNow(engine);
     if (Option.isNone(user)) return yield* UiError.signedOut;

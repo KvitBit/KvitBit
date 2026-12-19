@@ -1,7 +1,15 @@
-import { WorkspaceNotificationPreferences } from "@kvitbit/api-contract";
+import {
+  AddressBookView,
+  ContactsBackendSetting,
+  Webhooks,
+  WorkspaceNotificationPreferences,
+} from "@kvitbit/api-contract";
 import {
   AuditEntry,
+  BankMailFeedView,
+  BankMailInboundLogView,
   DashboardView,
+  InvitationView,
   MemberView,
   Page,
   PaymentView,
@@ -125,10 +133,7 @@ export const LOCAL_POLICY = {
       kind: "read",
       ...server("Account notification state spans workspaces and has no account change feed"),
     },
-    updatePreferences: {
-      kind: "write",
-      ...server("Delivery and device subscriptions belong to the notification service"),
-    },
+    updatePreferences: { kind: "queue", intent: "notifications.updatePreferences" },
     systemNotices: {
       kind: "read",
       ...server("Delivery and device subscriptions belong to the notification service"),
@@ -192,24 +197,15 @@ export const LOCAL_POLICY = {
   },
   workspaceNotifications: {
     getPreferences: snapshot(WorkspaceNotificationPreferences),
-    updatePreferences: {
-      kind: "write",
-      ...server("Webhook delivery and notification routing run on the server"),
-    },
+    updatePreferences: { kind: "queue", intent: "workspaceNotifications.updatePreferences" },
   },
   workspaceWebhooks: {
-    listWebhooks: {
-      kind: "read",
-      ...server("Webhook delivery and notification routing run on the server"),
-    },
+    listWebhooks: snapshot(Webhooks),
     createWebhook: {
       kind: "write",
       ...server("Webhook delivery and notification routing run on the server"),
     },
-    updateWebhook: {
-      kind: "write",
-      ...server("Webhook delivery and notification routing run on the server"),
-    },
+    updateWebhook: { kind: "queue", intent: "workspaceWebhooks.updateWebhook" },
     deleteWebhook: {
       kind: "write",
       ...server("Webhook delivery and notification routing run on the server"),
@@ -274,7 +270,7 @@ export const LOCAL_POLICY = {
     setRole: { kind: "write", ...server("Membership and role policy must be current") },
     removeMember: { kind: "write", ...server("Membership and role policy must be current") },
     leave: { kind: "write", ...server("Membership and role policy must be current") },
-    listInvitations: { kind: "read", ...server("Membership and role policy must be current") },
+    listInvitations: InvitationView.pipe(Schema.Array, snapshot),
     invite: { kind: "write", ...server("Membership and role policy must be current") },
     revokeInvitation: { kind: "write", ...server("Membership and role policy must be current") },
     resendInvitation: { kind: "write", ...server("Membership and role policy must be current") },
@@ -396,26 +392,14 @@ export const LOCAL_POLICY = {
     listForExpense: PaymentView.pipe(Schema.Array, snapshot),
   },
   bankMovements: {
-    listFeeds: {
-      kind: "read",
-      ...server("Bank mail feed addresses and routing state belong to the server"),
-    },
-    getFeed: {
-      kind: "read",
-      ...server("Bank mail feed addresses and routing state belong to the server"),
-    },
-    updateFeed: {
-      kind: "write",
-      ...server("Bank mail feed configuration runs on the server"),
-    },
+    listFeeds: BankMailFeedView.pipe(Schema.Array, snapshot),
+    getFeed: snapshot(BankMailFeedView),
+    updateFeed: { kind: "queue", intent: "bankMovements.updateFeed" },
     rotateFeed: {
       kind: "write",
       ...server("Rotating a bank mail feed token invalidates the previous address immediately"),
     },
-    listInboundLogs: {
-      kind: "read",
-      ...server("Inbound bank mail logs are operational server diagnostics"),
-    },
+    listInboundLogs: BankMailInboundLogView.pipe(Page, snapshot),
     list: { kind: "list", collection: "bankMovements" },
     get: { kind: "get", collection: "bankMovements" },
     allocate: {
@@ -532,14 +516,8 @@ export const LOCAL_POLICY = {
     },
   },
   addressBooks: {
-    list: {
-      kind: "read",
-      ...server("External address book configuration requires live backend and credential checks"),
-    },
-    get: {
-      kind: "read",
-      ...server("External address book configuration requires live backend and credential checks"),
-    },
+    list: AddressBookView.pipe(Schema.Array, snapshot),
+    get: snapshot(AddressBookView),
     create: {
       kind: "write",
       ...server("Connecting an external backend requires live credential validation"),
@@ -554,10 +532,7 @@ export const LOCAL_POLICY = {
         "Removal disconnects an external contact source and must check current dependencies",
       ),
     },
-    getBackend: {
-      kind: "read",
-      ...server("External address book configuration requires live backend and credential checks"),
-    },
+    getBackend: snapshot(ContactsBackendSetting),
     setBackend: {
       kind: "write",
       ...server("External address book access requires server credentials"),

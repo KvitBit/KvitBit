@@ -17,6 +17,7 @@ import {
   WebhookTestResult,
   WebhookView,
   WorkspaceNotificationPreferences,
+  WorkspaceNotificationPreferenceView,
 } from "@kvitbit/api-contract";
 import {
   BankAccountId,
@@ -129,11 +130,28 @@ const BankForm = Schema.Struct({
   autosave: AutosaveModel,
 });
 
+const BankMailFeedDraftState = Schema.Struct({
+  enabled: Schema.Boolean,
+  allowForwarded: Schema.Boolean,
+  sendersText: Schema.String,
+});
+
+const DetachedBankMailSave = Schema.Struct({
+  bankAccountId: BankAccountId,
+  seq: Schema.Int,
+  draft: BankMailFeedDraftState,
+  trailing: Schema.NullOr(BankMailFeedDraftState),
+  queuedIntentId: Schema.optionalKey(Schema.String),
+});
+
 const BankMailFeedPanel = Schema.Struct({
   selectedAccountId: Schema.NullOr(BankAccountId),
+  enabled: Schema.Boolean,
   allowForwarded: Schema.Boolean,
   allowedSendersText: Schema.String,
-  saving: Schema.Boolean,
+  autosave: AutosaveModel,
+  nextDetachedSeq: Schema.Int,
+  detachedSaves: Schema.Array(DetachedBankMailSave),
   rotating: Schema.Boolean,
   confirmRotate: Schema.Boolean,
   logsOpen: Schema.Boolean,
@@ -245,6 +263,9 @@ const WebhooksForm = Schema.Struct({
   expiringId: Schema.NullOr(WebhookId),
   testResult: Schema.NullOr(Schema.Struct({ id: WebhookId, result: WebhookTestResult })),
   deliveries: Schema.Record(Schema.String, WebhookDeliveriesState),
+  overrideInFlight: Schema.Int,
+  overrideCellSeq: Schema.Record(Schema.String, Schema.Int),
+  webhookToggleSeq: Schema.Record(Schema.String, Schema.Int),
 });
 
 const ConnectedAppsForm = Schema.Struct({
@@ -485,8 +506,14 @@ export const Message = UiSchema.TaggedEnum({
   ClickedEditBank: { id: BankAccountId },
   ClickedNewBank: {},
   ClickedSaveBank: {},
-  SavedBank: { item: BankAccount },
+  SavedBank: { item: BankAccount, silent: Schema.optionalKey(Schema.Boolean) },
   ClickedMakeBankDefault: { id: BankAccountId },
+  FailedMakeBankDefault: {
+    id: BankAccountId,
+    currency: CurrencyCode,
+    previousDefaultId: Schema.NullOr(BankAccountId),
+    failure: Failure,
+  },
   ClickedAskRemoveBank: { id: BankAccountId },
   ChangedBankReplacement: { value: Schema.String },
   ClickedCancelRemoveBank: {},
@@ -501,8 +528,20 @@ export const Message = UiSchema.TaggedEnum({
   ToggledBankMailEnabled: { bankAccountId: BankAccountId, enabled: Schema.Boolean },
   ToggledBankMailForwarded: { checked: Schema.Boolean },
   ChangedBankMailSenders: { value: Schema.String },
-  ClickedSaveBankMailFeed: {},
-  SavedBankMailFeed: { feed: BankMailFeedView },
+  BlurredBankMailSenders: {},
+  BankMailFeedAutosaveDue: { seq: Schema.Int },
+  ClickedRetryBankMailFeed: {},
+  SavedBankMailFeed: { seq: Schema.Int, feed: BankMailFeedView },
+  QueuedBankMailFeedSave: {
+    bankAccountId: BankAccountId,
+    seq: Schema.Int,
+    edit: PendingEdit,
+  },
+  FailedBankMailFeedSave: {
+    bankAccountId: BankAccountId,
+    seq: Schema.Int,
+    failure: Failure,
+  },
   ClickedCopyBankMailAddress: { address: Schema.String },
   CopiedBankMailAddress: {},
   ClickedCopyForwardingCode: { code: Schema.String },
@@ -652,6 +691,14 @@ export const Message = UiSchema.TaggedEnum({
   ToggledOverride: { topic: AlertTopic, channel: NotificationChannel, enabled: Schema.Boolean },
   ClickedResetOverride: { topic: AlertTopic, channel: NotificationChannel },
   SavedOverrides: { data: WorkspaceNotificationPreferences },
+  QueuedOverrides: { edit: PendingEdit },
+  FailedSaveOverrides: {
+    topic: AlertTopic,
+    channel: NotificationChannel,
+    previous: Schema.NullOr(WorkspaceNotificationPreferenceView),
+    seq: Schema.Int,
+    failure: Failure,
+  },
   GotWebhooks: { seq: Remote.Seq, data: Webhooks },
   FailedWebhooks: { seq: Remote.Seq, failure: Failure },
   ClickedToggleCreateWebhook: {},
@@ -664,7 +711,14 @@ export const Message = UiSchema.TaggedEnum({
   CopiedWebhookSecret: { copied: Schema.Boolean },
   ClickedDismissWebhookSecret: {},
   ToggledWebhookEnabled: { id: WebhookId, enabled: Schema.Boolean },
-  UpdatedWebhook: { webhook: WebhookView },
+  UpdatedWebhook: { webhook: WebhookView, seq: Schema.optionalKey(Schema.Int) },
+  QueuedWebhookToggle: { id: WebhookId, edit: PendingEdit },
+  FailedWebhookToggle: {
+    id: WebhookId,
+    enabled: Schema.Boolean,
+    seq: Schema.Int,
+    failure: Failure,
+  },
   ClickedTestWebhook: { id: WebhookId },
   TestedWebhook: { id: WebhookId, result: WebhookTestResult },
   ClickedAskDeleteWebhook: { id: WebhookId },

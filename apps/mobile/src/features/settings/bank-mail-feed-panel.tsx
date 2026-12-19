@@ -3,13 +3,13 @@ import type {
   BankMailFeedView,
   BankMailInboundLogView,
   Page,
-  UpdateBankMailFeedInput,
   WorkspaceId,
   WorkspaceSlug,
 } from "@kvitbit/domain/contract";
-import { describeError } from "@kvitbit/ui-port/api";
+import { describeError, type UiError } from "@kvitbit/ui-port/api";
 import { enumKey } from "@kvitbit/ui-port/i18n";
 import type { OnlineClient } from "@kvitbit/ui-port/local";
+import type { Autosave } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import ArrowUpRight from "lucide-react-native/icons/arrow-up-right";
@@ -18,11 +18,17 @@ import ExternalLink from "lucide-react-native/icons/external-link";
 import RefreshCw from "lucide-react-native/icons/refresh-cw";
 import ShieldCheck from "lucide-react-native/icons/shield-check";
 import ShieldAlert from "lucide-react-native/icons/shield-exclamation-point";
-import { useEffect, useMemo, useState } from "react";
+import { type Dispatch, type SetStateAction, useEffect, useMemo, useRef, useState } from "react";
 import { Linking, Pressable, View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
-import { type RemoteHandle, useApi, useRemote } from "../../runtime/api-runtime";
+import {
+  type ApiRunner,
+  editorWrite,
+  type RemoteHandle,
+  useApi,
+  useRemote,
+} from "../../runtime/api-runtime";
 import { fromMobilePromise } from "../../runtime/request-intent";
 import { useTheme } from "../../theme/theme-provider";
 import {
@@ -40,13 +46,33 @@ import {
   useOverlay,
 } from "../../ui";
 import { copyText } from "../documents/clipboard";
+import { AutosaveStatus } from "../shared/autosave-status";
 import { InfoHint } from "../shared/info-hint";
+import {
+  type AutosaveAdapterResult,
+  autosaveOutcomeFromError,
+  useAutosave,
+  type WriteAdapter,
+  whileCurrent,
+} from "../shared/use-autosave";
 import { forkFeatureEffect } from "../ui-effect";
 import {
-  formatAllowedSenders,
+  areAllowedSendersValid,
+  type BankMailFeedDirtyFields,
+  type BankMailFeedDraft,
+  CLEAN_FEED_DIRTY_FIELDS,
+  canAutosaveFeedDraft,
+  diffFeedPatch,
+  dirtyFieldsFromDiff,
+  feedDraftFromView,
   inboundOutcomeTone,
+  isOlderFeedRevision,
   isSafeGmailApproveUrl,
+  mergeFeedWithDraft,
   parseAllowedSenders,
+  rebaseUntouchedDraft,
+  sameFeedDraft,
+  selectNewerFeed,
   shortTimestamp,
 } from "./bank-mail-feed-model";
 import type { BankAccountData } from "./workspace-data";
@@ -56,6 +82,7 @@ export interface BankMailFeedPanelProps {
   readonly workspaceSlug: WorkspaceSlug;
   readonly account: BankAccountData;
   readonly editable: boolean;
+  readonly initialFeed?: BankMailFeedView | undefined;
   readonly onFeedChanged: (feed: BankMailFeedView) => void;
 }
 
@@ -69,6 +96,7 @@ export function BankMailFeedPanel({
   workspaceSlug,
   account,
   editable,
+  initialFeed,
   onFeedChanged,
 }: BankMailFeedPanelProps) {
   const { t } = useI18n();
@@ -92,28 +120,38 @@ export function BankMailFeedPanel({
     ),
   );
 
+  const resolvedFeed = selectNewerFeed({
+    remote: feedRemote.state._tag === "Ready" ? feedRemote.state.value : undefined,
+    fallback: initialFeed,
+  });
+  const renderContent = (feed: BankMailFeedView) => (
+    <BankMailFeedContent
+      workspaceId={workspaceId}
+      workspaceSlug={workspaceSlug}
+      bankAccountId={account.id}
+      feed={feed}
+      editable={editable}
+      logsRemote={logsRemote}
+      onFeedChanged={onFeedChanged}
+      onUpdated={(next) => {
+        feedRemote.set(next);
+      }}
+    />
+  );
+
   return (
     <Section title={`${account.name ?? account.iban} · ${t("settings.bankMailFeed.title")}`}>
-      <RemoteView
-        state={feedRemote.state}
-        onRetry={feedRemote.reload}
-        loading={<ListSkeleton rows={2} showLeading={false} label={t("common.state.loading")} />}
-      >
-        {(feed) => (
-          <BankMailFeedContent
-            workspaceId={workspaceId}
-            workspaceSlug={workspaceSlug}
-            bankAccountId={account.id}
-            feed={feed}
-            editable={editable}
-            logsRemote={logsRemote}
-            onUpdated={(next) => {
-              feedRemote.set(next);
-              onFeedChanged(next);
-            }}
-          />
-        )}
-      </RemoteView>
+      {resolvedFeed !== undefined ? (
+        renderContent(resolvedFeed)
+      ) : (
+        <RemoteView
+          state={feedRemote.state}
+          onRetry={feedRemote.reload}
+          loading={<ListSkeleton rows={2} showLeading={false} label={t("common.state.loading")} />}
+        >
+          {renderContent}
+        </RemoteView>
+      )}
     </Section>
   );
 }
@@ -125,44 +163,303 @@ interface BankMailFeedContentProps {
   readonly feed: BankMailFeedView;
   readonly editable: boolean;
   readonly logsRemote: Pick<RemoteHandle<Page<BankMailInboundLogView>>, "state" | "reload">;
+  readonly onFeedChanged: (feed: BankMailFeedView) => void;
   readonly onUpdated: (feed: BankMailFeedView) => void;
 }
 
-function useFeedMutations({
+type FeedAutosaveStatusTag = Autosave<UiError>["status"]["_tag"];
+
+interface FeedSyncRefs {
+  readonly draft: { current: BankMailFeedDraft };
+  readonly dirtyFields: { current: BankMailFeedDirtyFields };
+  readonly serverFeed: { current: BankMailFeedView };
+  readonly publishedFeeds: { current: WeakSet<BankMailFeedView> };
+  readonly status: { current: FeedAutosaveStatusTag };
+  readonly onFeedChanged: { current: (feed: BankMailFeedView) => void };
+}
+
+function useFeedAutosave({
   workspaceId,
   bankAccountId,
-  editable,
+  feed,
+  canEdit,
+  onFeedChanged,
   onUpdated,
-}: Pick<BankMailFeedContentProps, "workspaceId" | "bankAccountId" | "editable" | "onUpdated">) {
+}: {
+  readonly workspaceId: WorkspaceId;
+  readonly bankAccountId: BankAccountId;
+  readonly feed: BankMailFeedView;
+  readonly canEdit: boolean;
+  readonly onFeedChanged: (feed: BankMailFeedView) => void;
+  readonly onUpdated: (feed: BankMailFeedView) => void;
+}) {
+  const api = useApi();
+  const { text } = useI18n();
+  const [draft, setDraft] = useState<BankMailFeedDraft>(() => feedDraftFromView(feed));
+  const [error, setError] = useState<string | null>(null);
+  const refs = useFeedSyncRefs(draft, feed, onFeedChanged);
+
+  const autosave = useAutosave<BankMailFeedDraft, BankMailFeedView>({
+    adapter: makeFeedWriteAdapter({
+      api,
+      workspaceId,
+      bankAccountId,
+      getServerFeed: () => refs.serverFeed.current,
+      describeUiError: (err) => text(describeError(err).text),
+      setError,
+      onStart: () => refs.onFeedChanged.current(publishMergedFeed(refs, refs.serverFeed.current)),
+      onRollback: () => refs.onFeedChanged.current(refs.serverFeed.current),
+    }),
+    getPayload: () => refs.draft.current,
+    validate: () => ({
+      valid: canAutosaveFeedDraft({ draft: refs.draft.current, server: refs.serverFeed.current }),
+    }),
+    onAcknowledged: (serverFeed) => {
+      const merged = confirmServerFeed(refs, serverFeed);
+      if (merged !== null) refs.onFeedChanged.current(merged);
+    },
+    onConfirmed: (serverFeed) => {
+      if (serverFeed === undefined) return;
+      if (isOlderFeedRevision({ incoming: serverFeed, current: refs.serverFeed.current })) return;
+      syncDraftState(setDraft, refs.draft.current);
+      onUpdated(publishMergedFeed(refs, refs.serverFeed.current));
+    },
+  });
+
+  syncStatusRefs(refs, autosave.state.status._tag);
+  useFeedLifecycleEffects(feed, refs, setDraft);
+
+  const applyToggle = (patch: Partial<Pick<BankMailFeedDraft, "enabled" | "allowForwarded">>) => {
+    if (!canEdit) return;
+    const next: BankMailFeedDraft = { ...refs.draft.current, ...patch };
+    refs.draft.current = next;
+    refs.dirtyFields.current = markDirtyFields(refs.dirtyFields.current, patch);
+    refs.status.current = "Dirty";
+    setDraft(next);
+    refs.onFeedChanged.current(publishMergedFeed(refs, refs.serverFeed.current));
+    autosave.markDirty("discrete");
+  };
+
+  const editSendersText = (sendersText: string) => {
+    if (!canEdit) return;
+    const next: BankMailFeedDraft = { ...refs.draft.current, sendersText };
+    refs.draft.current = next;
+    refs.dirtyFields.current = { ...refs.dirtyFields.current, senders: true };
+    refs.status.current = "Dirty";
+    setDraft(next);
+    autosave.markDirty("text");
+  };
+
+  const acceptExternalFeed = (serverFeed: BankMailFeedView) => {
+    const merged = confirmServerFeed(refs, serverFeed);
+    if (merged === null) return;
+    syncDraftState(setDraft, refs.draft.current);
+    refs.onFeedChanged.current(merged);
+    onUpdated(merged);
+  };
+
+  return {
+    draft,
+    error,
+    setError,
+    autosave,
+    toggleEnabled: (enabled: boolean) => applyToggle({ enabled }),
+    toggleAllowForwarded: (allowForwarded: boolean) => applyToggle({ allowForwarded }),
+    editSendersText,
+    acceptExternalFeed,
+  };
+}
+
+function useFeedSyncRefs(
+  draft: BankMailFeedDraft,
+  feed: BankMailFeedView,
+  onFeedChanged: (feed: BankMailFeedView) => void,
+): FeedSyncRefs {
+  const draftRef = useRef<BankMailFeedDraft>(draft);
+  const dirtyFieldsRef = useRef<BankMailFeedDirtyFields>(CLEAN_FEED_DIRTY_FIELDS);
+  const serverFeedRef = useRef<BankMailFeedView>(feed);
+  const publishedFeedsRef = useRef<WeakSet<BankMailFeedView>>(new WeakSet());
+  const statusRef = useRef<FeedAutosaveStatusTag>("Clean");
+  const onFeedChangedRef = useRef(onFeedChanged);
+  onFeedChangedRef.current = onFeedChanged;
+  const bundleRef = useRef<FeedSyncRefs | null>(null);
+  if (bundleRef.current === null) {
+    bundleRef.current = {
+      draft: draftRef,
+      dirtyFields: dirtyFieldsRef,
+      serverFeed: serverFeedRef,
+      publishedFeeds: publishedFeedsRef,
+      status: statusRef,
+      onFeedChanged: onFeedChangedRef,
+    };
+  }
+  return bundleRef.current;
+}
+
+function syncDraftState(
+  setDraft: Dispatch<SetStateAction<BankMailFeedDraft>>,
+  next: BankMailFeedDraft,
+) {
+  setDraft((prev) => (sameFeedDraft({ left: prev, right: next }) ? prev : next));
+}
+
+function syncStatusRefs(refs: FeedSyncRefs, status: FeedAutosaveStatusTag) {
+  refs.status.current = status;
+  if (status === "Clean") {
+    refs.dirtyFields.current = CLEAN_FEED_DIRTY_FIELDS;
+  } else if (status === "Saved") {
+    refs.dirtyFields.current = dirtyFieldsFromDiff({
+      draft: refs.draft.current,
+      server: refs.serverFeed.current,
+    });
+  }
+}
+
+function markDirtyFields(
+  current: BankMailFeedDirtyFields,
+  patch: Partial<Pick<BankMailFeedDraft, "enabled" | "allowForwarded">>,
+): BankMailFeedDirtyFields {
+  return {
+    enabled: patch.enabled !== undefined ? true : current.enabled,
+    allowForwarded: patch.allowForwarded !== undefined ? true : current.allowForwarded,
+    senders: current.senders,
+  };
+}
+
+function publishMergedFeed(refs: FeedSyncRefs, serverFeed: BankMailFeedView): BankMailFeedView {
+  const merged = mergeFeedWithDraft({ server: serverFeed, draft: refs.draft.current });
+  refs.publishedFeeds.current.add(merged);
+  return merged;
+}
+
+function confirmServerFeed(
+  refs: FeedSyncRefs,
+  serverFeed: BankMailFeedView,
+): BankMailFeedView | null {
+  if (isOlderFeedRevision({ incoming: serverFeed, current: refs.serverFeed.current })) return null;
+  refs.serverFeed.current = serverFeed;
+  refs.draft.current = rebaseUntouchedDraft({
+    draft: refs.draft.current,
+    server: serverFeed,
+    dirty: refs.dirtyFields.current,
+  });
+  return publishMergedFeed(refs, serverFeed);
+}
+
+function isPendingFeedStatus(status: FeedAutosaveStatusTag): boolean {
+  return status === "Dirty" || status === "Saving" || status === "WaitingToSync";
+}
+
+function useFeedLifecycleEffects(
+  feed: BankMailFeedView,
+  refs: FeedSyncRefs,
+  setDraft: Dispatch<SetStateAction<BankMailFeedDraft>>,
+) {
+  useEffect(() => {
+    if (refs.publishedFeeds.current.has(feed)) return;
+    if (isOlderFeedRevision({ incoming: feed, current: refs.serverFeed.current })) return;
+    refs.serverFeed.current = feed;
+    const status = refs.status.current;
+    const nextDraft =
+      status === "Clean"
+        ? feedDraftFromView(feed)
+        : rebaseUntouchedDraft({
+            draft: refs.draft.current,
+            server: feed,
+            dirty: refs.dirtyFields.current,
+          });
+    refs.draft.current = nextDraft;
+    syncDraftState(setDraft, nextDraft);
+    const activeFlagsDiffer =
+      isPendingFeedStatus(status) &&
+      (nextDraft.enabled !== feed.enabled || nextDraft.allowForwarded !== feed.allowForwarded);
+    if (activeFlagsDiffer) {
+      refs.onFeedChanged.current(publishMergedFeed(refs, feed));
+    }
+  }, [feed, refs, setDraft]);
+
+  // Roll back the shared list badge if the panel unmounts with an abandoned failed/invalid draft.
+  useEffect(
+    () => () => {
+      const status = refs.status.current;
+      if (status === "Failed" || status === "ValidationError") {
+        refs.onFeedChanged.current(refs.serverFeed.current);
+      }
+    },
+    [refs],
+  );
+}
+
+function makeFeedWriteAdapter({
+  api,
+  workspaceId,
+  bankAccountId,
+  getServerFeed,
+  describeUiError,
+  setError,
+  onStart,
+  onRollback,
+}: {
+  readonly api: ApiRunner;
+  readonly workspaceId: WorkspaceId;
+  readonly bankAccountId: BankAccountId;
+  readonly getServerFeed: () => BankMailFeedView;
+  readonly describeUiError: (error: Parameters<typeof describeError>[0]) => string;
+  readonly setError: (error: string | null) => void;
+  readonly onStart: () => void;
+  readonly onRollback: () => void;
+}): WriteAdapter<BankMailFeedDraft, BankMailFeedView> {
+  return {
+    write: Effect.fnUntraced(function* (
+      current: BankMailFeedDraft,
+      isCurrent: () => boolean,
+    ): Effect.fn.Return<AutosaveAdapterResult<BankMailFeedView>> {
+      const publishError = whileCurrent(isCurrent)(setError);
+      publishError(null);
+      const payload = diffFeedPatch({ draft: current, server: getServerFeed() });
+      if (payload === null) return { _tag: "Confirmed" };
+      onStart();
+      const result = yield* Effect.promise(() =>
+        api.store((store) =>
+          store
+            .write("bankMovements.updateFeed", { workspaceId, bankAccountId, payload })
+            .pipe(
+              Effect.flatMap(editorWrite({ store, scope: { _tag: "Workspace", workspaceId } })),
+            ),
+        ),
+      );
+      if (result._tag === "Ok") {
+        return result.value._tag === "Queued"
+          ? { _tag: "Queued", intentId: result.value.intent.id }
+          : { _tag: "Confirmed", value: result.value.value };
+      }
+      onRollback();
+      publishError(describeUiError(result.error));
+      return autosaveOutcomeFromError(result.error);
+    }),
+  };
+}
+
+function useRotateFeed({
+  workspaceId,
+  bankAccountId,
+  canEdit,
+  setError,
+  onRotated,
+}: {
+  readonly workspaceId: WorkspaceId;
+  readonly bankAccountId: BankAccountId;
+  readonly canEdit: boolean;
+  readonly setError: (error: string | null) => void;
+  readonly onRotated: (feed: BankMailFeedView) => void;
+}) {
   const api = useApi();
   const { t, text } = useI18n();
   const overlay = useOverlay();
-  const [busy, setBusy] = useState<boolean>(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const patchFeed = Effect.fn("bank-mail-feed.patch")(function* (payload: UpdateBankMailFeedInput) {
-    if (!editable || busy === true) return;
-    setBusy(true);
-    setError(null);
-    const result = yield* fromMobilePromise(() =>
-      api.run((client) =>
-        client.bankMovements.updateFeed({
-          params: { workspaceId, bankAccountId },
-          payload,
-        }),
-      ),
-    );
-    setBusy(false);
-    if (result._tag !== "Ok") {
-      setError(text(describeError(result.error).text));
-      return;
-    }
-    onUpdated(result.value);
-    overlay.toast(t("settings.bankMailFeed.saved"));
-  });
+  const [rotating, setRotating] = useState<boolean>(false);
 
   const rotateFeed = Effect.fn("bank-mail-feed.rotate")(function* () {
-    if (!editable || busy === true) return;
+    if (!canEdit || rotating === true) return;
     const confirmed = yield* fromMobilePromise(() =>
       overlay.confirm({
         title: t("settings.bankMailFeed.rotateTitle"),
@@ -173,7 +470,7 @@ function useFeedMutations({
       }),
     );
     if (!confirmed) return;
-    setBusy(true);
+    setRotating(true);
     setError(null);
     const result = yield* fromMobilePromise(() =>
       api.run((client) =>
@@ -182,16 +479,16 @@ function useFeedMutations({
         }),
       ),
     );
-    setBusy(false);
+    setRotating(false);
     if (result._tag !== "Ok") {
       setError(text(describeError(result.error).text));
       return;
     }
-    onUpdated(result.value);
+    onRotated(result.value);
     overlay.toast(t("settings.bankMailFeed.rotated"));
   });
 
-  return { busy, error, patchFeed, rotateFeed };
+  return { rotating, rotateFeed };
 }
 
 function BankMailFeedContent({
@@ -201,32 +498,31 @@ function BankMailFeedContent({
   feed,
   editable,
   logsRemote,
+  onFeedChanged,
   onUpdated,
 }: BankMailFeedContentProps) {
   const { t } = useI18n();
   const overlay = useOverlay();
-  const [sendersText, setSendersText] = useState(() => formatAllowedSenders(feed.allowedSenders));
-  const { busy, error, patchFeed, rotateFeed } = useFeedMutations({
+  const canEdit = editable && feed.configured;
+  const controller = useFeedAutosave({
     workspaceId,
     bankAccountId,
-    editable,
+    feed,
+    canEdit,
+    onFeedChanged,
     onUpdated,
   });
-
-  useEffect(() => {
-    setSendersText(formatAllowedSenders(feed.allowedSenders));
-  }, [feed.allowedSenders]);
-
-  const handleCopyAddress = (address: string) =>
-    forkFeatureEffect(
-      fromMobilePromise(() => copyText(address)).pipe(
-        Effect.tap((ok) =>
-          Effect.sync(() => {
-            if (ok) overlay.toast(t("settings.bankMailFeed.copied"));
-          }),
-        ),
-      ),
-    );
+  const { rotating, rotateFeed } = useRotateFeed({
+    workspaceId,
+    bankAccountId,
+    canEdit,
+    setError: controller.setError,
+    onRotated: controller.acceptExternalFeed,
+  });
+  const { draft, error, autosave } = controller;
+  const sendersError = areAllowedSendersValid(parseAllowedSenders(draft.sendersText))
+    ? null
+    : t("issue.bank_mail_feed.allowed_sender_invalid");
 
   return (
     <View className="gap-3">
@@ -235,11 +531,11 @@ function BankMailFeedContent({
           <View className="flex-row items-center gap-2">
             <Badge
               label={
-                feed.enabled
+                draft.enabled
                   ? t("common.action.ok")
                   : t("enum.bankMailInboundOutcome.feed_disabled")
               }
-              tone={feed.enabled ? "success" : "neutral"}
+              tone={draft.enabled ? "success" : "neutral"}
             />
             {feed.lastReceivedAt !== null && (
               <Text variant="meta" color="onSurfaceVariant" numeric>
@@ -258,32 +554,35 @@ function BankMailFeedContent({
         {!feed.configured && <Banner text={t("settings.bankMailFeed.notConfigured")} tone="info" />}
         <SwitchRow
           label={t("settings.bankMailFeed.enabled")}
-          value={feed.enabled}
-          disabled={!(editable && feed.configured) || busy}
-          onChange={(enabled) => forkFeatureEffect(patchFeed({ enabled }))}
+          value={draft.enabled}
+          disabled={!canEdit}
+          onChange={controller.toggleEnabled}
         />
         {feed.address !== null && (
           <FeedAddressBox
             address={feed.address}
-            editable={editable && feed.configured}
-            busy={busy}
-            onCopy={() => handleCopyAddress(feed.address ?? "")}
+            editable={canEdit}
+            rotating={rotating}
+            onCopy={() =>
+              copyWithToast(feed.address ?? "", t("settings.bankMailFeed.copied"), overlay)
+            }
             onRotate={() => forkFeatureEffect(rotateFeed())}
           />
         )}
         <FeedForwardingControls
-          allowForwarded={feed.allowForwarded}
-          sendersText={sendersText}
-          editable={editable && feed.configured}
-          busy={busy}
-          onChangeAllowForwarded={(allowForwarded) =>
-            forkFeatureEffect(patchFeed({ allowForwarded }))
-          }
-          onChangeSendersText={setSendersText}
-          onSaveSenders={() =>
-            forkFeatureEffect(patchFeed({ allowedSenders: parseAllowedSenders(sendersText) }))
-          }
+          allowForwarded={draft.allowForwarded}
+          sendersText={draft.sendersText}
+          sendersError={sendersError}
+          editable={canEdit}
+          onChangeAllowForwarded={controller.toggleAllowForwarded}
+          onChangeSendersText={controller.editSendersText}
+          onBlurSenders={autosave.flush}
         />
+        {canEdit && (
+          <View className="min-h-6 justify-center">
+            <AutosaveStatus state={autosave.state} onRetry={autosave.retry} />
+          </View>
+        )}
       </Card>
       <InboundLogsCard workspaceSlug={workspaceSlug} logsRemote={logsRemote} />
     </View>
@@ -293,13 +592,13 @@ function BankMailFeedContent({
 function FeedAddressBox({
   address,
   editable,
-  busy,
+  rotating,
   onCopy,
   onRotate,
 }: {
   readonly address: string;
   readonly editable: boolean;
-  readonly busy: boolean;
+  readonly rotating: boolean;
   readonly onCopy: () => void;
   readonly onRotate: () => void;
 }) {
@@ -328,7 +627,7 @@ function FeedAddressBox({
           icon={RefreshCw}
           label={t("settings.bankMailFeed.rotate")}
           disabled={!editable}
-          busy={busy}
+          busy={rotating}
           onPress={onRotate}
         />
       </View>
@@ -339,19 +638,19 @@ function FeedAddressBox({
 function FeedForwardingControls({
   allowForwarded,
   sendersText,
+  sendersError,
   editable,
-  busy,
   onChangeAllowForwarded,
   onChangeSendersText,
-  onSaveSenders,
+  onBlurSenders,
 }: {
   readonly allowForwarded: boolean;
   readonly sendersText: string;
+  readonly sendersError: string | null;
   readonly editable: boolean;
-  readonly busy: boolean;
   readonly onChangeAllowForwarded: (value: boolean) => void;
   readonly onChangeSendersText: (value: string) => void;
-  readonly onSaveSenders: () => void;
+  readonly onBlurSenders: () => void;
 }) {
   const { t } = useI18n();
   return (
@@ -361,36 +660,26 @@ function FeedForwardingControls({
           <SwitchRow
             label={t("settings.bankMailFeed.allowForwarded")}
             value={allowForwarded}
-            disabled={!editable || busy}
+            disabled={!editable}
             onChange={onChangeAllowForwarded}
           />
         </View>
         <InfoHint text={t("settings.bankMailFeed.allowForwardedHint")} />
       </View>
       {allowForwarded && (
-        <View className="gap-2">
-          <TextField
-            testID="bank-mail-feed-allowed-senders"
-            label={t("settings.bankMailFeed.allowedSenders")}
-            labelAction={<InfoHint text={t("settings.bankMailFeed.allowedSendersHint")} />}
-            value={sendersText}
-            onChangeText={onChangeSendersText}
-            disabled={!editable || busy}
-            multiline
-            autoCapitalize="none"
-            autoCorrect={false}
-          />
-          <View className="items-start">
-            <Button
-              testID="bank-mail-feed-save-senders"
-              kind="tonal"
-              label={t("common.action.save")}
-              disabled={!editable}
-              busy={busy}
-              onPress={onSaveSenders}
-            />
-          </View>
-        </View>
+        <TextField
+          testID="bank-mail-feed-allowed-senders"
+          label={t("settings.bankMailFeed.allowedSenders")}
+          labelAction={<InfoHint text={t("settings.bankMailFeed.allowedSendersHint")} />}
+          value={sendersText}
+          error={sendersError}
+          onChangeText={onChangeSendersText}
+          onBlur={onBlurSenders}
+          disabled={!editable}
+          multiline
+          autoCapitalize="none"
+          autoCorrect={false}
+        />
       )}
     </View>
   );

@@ -273,6 +273,7 @@ export const Message = UiSchema.TaggedEnum({
     enabled: Schema.Boolean,
   },
   SavedNotificationPrefs: { data: NotificationPreferences },
+  QueuedNotificationPrefs: { edit: PendingEdit },
   FailedSaveNotificationPref: {
     topic: AlertTopic,
     channel: NotificationChannel,
@@ -408,10 +409,14 @@ const cmdSaveNotificationPref = (
   cmd(
     Message,
     "Account.SaveNotificationPref",
-    request(
-      (c) => c.notifications.updatePreferences({ payload }),
-      (data): Message => Message.SavedNotificationPrefs({ data }),
-      (failure): Message => Message.FailedSaveNotificationPref({ ...toggle, failure }),
+    queuedWrite(
+      "notifications.updatePreferences",
+      { payload },
+      {
+        confirmed: (data): Message => Message.SavedNotificationPrefs({ data }),
+        queued: (edit): Message => Message.QueuedNotificationPrefs({ edit }),
+        failed: (failure): Message => Message.FailedSaveNotificationPref({ ...toggle, failure }),
+      },
     ),
   );
 
@@ -423,10 +428,15 @@ const cmdSaveNotificationSettings = (
   cmd(
     Message,
     "Account.SaveNotificationSettings",
-    request(
-      (c) => c.notifications.updatePreferences({ payload }),
-      (data): Message => Message.SavedNotificationPrefs({ data }),
-      (failure): Message => Message.FailedSaveNotificationSettings({ previous, payload, failure }),
+    queuedWrite(
+      "notifications.updatePreferences",
+      { payload },
+      {
+        confirmed: (data): Message => Message.SavedNotificationPrefs({ data }),
+        queued: (edit): Message => Message.QueuedNotificationPrefs({ edit }),
+        failed: (failure): Message =>
+          Message.FailedSaveNotificationSettings({ previous, payload, failure }),
+      },
     ),
   );
 
@@ -1272,6 +1282,7 @@ const notificationHandlers = (model: Model) =>
       };
     },
     SavedNotificationPrefs: ({ data }) => ({ model: mapNotificationPrefs(model, () => data) }),
+    QueuedNotificationPrefs: () => ({ model }),
     FailedSaveNotificationPref: ({ failure, ...toggle }) => ({
       model: {
         ...mapNotificationPrefs(model, (d) =>

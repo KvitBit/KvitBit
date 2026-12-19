@@ -6,8 +6,10 @@ import type { StorageScope } from "@kvitbit/ui-port/local";
  * an earlier one, because a database may skip any number of versions.
  */
 
-// v4 closes older connections before price list or expense intents enter the existing outbox.
-export const SCOPE_VERSION = 4;
+// v5 closes older connections before notifications.updatePreferences,
+// workspaceNotifications.updatePreferences, workspaceWebhooks.updateWebhook,
+// or bankMovements.updateFeed intents enter the existing outbox.
+export const SCOPE_VERSION = 5;
 
 export const STORES = {
   /** `CachedRecord`, keyed `[collection, id]`. */

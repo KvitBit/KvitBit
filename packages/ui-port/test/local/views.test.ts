@@ -104,6 +104,8 @@ const withViews = (
       roster: (workspaceId = WS) =>
         store.online((api) => api.team.listMembers({ params: { workspaceId } })),
       invitations: store.online((api) => api.team.listInvitations({ params: { workspaceId: WS } })),
+      feeds: store.online((api) => api.bankMovements.listFeeds({ params: { workspaceId: WS } })),
+      apiKeys: store.online((api) => api.apiKeys.listApiKeys({ params: { workspaceId: WS } })),
       report: (from: string) =>
         store.online((api) =>
           api.reports.run({
@@ -253,6 +255,8 @@ test("confirmed workspace replies survive restart and retain the original fetch 
       expect(snapshotTime(roster)).toBeUndefined();
       yield* live.payments;
       yield* live.invitations;
+      yield* live.feeds;
+      yield* live.apiKeys;
       yield* live.session.sync(WS);
       state.online = false;
       const restart = yield* Fake.openTab(origin, server, clock);
@@ -264,8 +268,12 @@ test("confirmed workspace replies survive restart and retain the original fetch 
       expect(snapshotTime(saved[0])).toBe(snapshotTime(saved));
       const payments = yield* offline.payments;
       expect(snapshotTime(payments)).toBeDefined();
-      const missedInvitation = yield* Effect.isFailure(offline.invitations);
-      expect(missedInvitation).toBe(true);
+      const invitations = yield* offline.invitations;
+      expect(snapshotTime(invitations)).toBeDefined();
+      const feeds = yield* offline.feeds;
+      expect(snapshotTime(feeds)).toBeDefined();
+      const missedApiKeys = yield* Effect.isFailure(offline.apiKeys);
+      expect(missedApiKeys).toBe(true);
       const missedWorkspace = yield* Effect.isFailure(offline.roster(WS2));
       expect(missedWorkspace).toBe(true);
       yield* restart.session.activate("other");

@@ -443,7 +443,93 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
     expect(reopened.model.bankAccounts).toMatchObject({
       data: [{ ...replacement, isDefault: true }],
     });
-    expect(reopened.commands).toEqual([]);
+    expect(reopened.commands).toMatchObject([{ args: { name: "Settings.LoadPending" } }]);
+  });
+
+  test("optimistically sets a bank account as default without toast and rolls back on failure", async () => {
+    const route = { _tag: "Settings", ws: WS, section: "bankAccounts" } as const;
+    const ctx = ctxFor({ route });
+    const czkA = {
+      id: BankAccountId.make("0190a0a0-0000-7000-8000-0000000000b1"),
+      name: "CZK A",
+      iban: "CZ6508000000192000145399",
+      bic: "GIBACZPX",
+      currency: CurrencyCode.make("CZK"),
+      isDefault: true,
+      revision: 1,
+    };
+    const czkB = {
+      ...czkA,
+      id: BankAccountId.make("0190a0a0-0000-7000-8000-0000000000b2"),
+      name: "CZK B",
+      iban: "CZ1208000000192000145300",
+      isDefault: false,
+    };
+    const eurA = {
+      ...czkA,
+      id: BankAccountId.make("0190a0a0-0000-7000-8000-0000000000b3"),
+      name: "EUR A",
+      iban: "CZ9808000000192000145301",
+      currency: CurrencyCode.make("EUR"),
+      isDefault: true,
+    };
+    const loaded = Settings.update(
+      Settings.init(route, ctx).model,
+      Settings.Message.GotBankAccounts({ seq: 1, items: [czkA, czkB, eurA] }),
+      ctx,
+    ).model;
+
+    // Clicking Make default flips CZK accounts immediately while leaving EUR untouched
+    const promoted = Settings.update(
+      loaded,
+      Settings.Message.ClickedMakeBankDefault({ id: czkB.id }),
+      ctx,
+    );
+    expect(
+      Arr.map(Remote.dataOf(promoted.model.bankAccounts) ?? [], (b) => ({
+        id: b.id,
+        isDefault: b.isDefault,
+      })),
+    ).toEqual([
+      { id: czkA.id, isDefault: false },
+      { id: czkB.id, isDefault: true },
+      { id: eurA.id, isDefault: true },
+    ]);
+
+    // Confirming adopts the server revision without emitting a Saved toast
+    const okWire = mockWire(() => Response.json({ ...czkB, isDefault: true, revision: 2 }));
+    try {
+      const okReply = await run(promoted.commands?.[0]);
+      expect(okReply).toMatchObject({ _tag: "SavedBank", silent: true });
+      const confirmed = Settings.update(promoted.model, okReply, ctx);
+      expect(confirmed.outMessage).toBeUndefined();
+      expect(
+        Arr.findFirst(Remote.dataOf(confirmed.model.bankAccounts) ?? [], (b) => b.id === czkB.id),
+      ).toEqual(Option.some({ ...czkB, isDefault: true, revision: 2 }));
+    } finally {
+      okWire.mockRestore();
+    }
+
+    // Failing rolls back isDefault to czkA and sets actionFailure
+    const failWire = mockWire(() => new Response("down", { status: 503 }));
+    try {
+      const failReply = await run(promoted.commands?.[0]);
+      expect(failReply._tag).toBe("FailedMakeBankDefault");
+      const rolledBack = Settings.update(promoted.model, failReply, ctx).model;
+      expect(rolledBack.actionFailure).not.toBeNull();
+      expect(
+        Arr.map(Remote.dataOf(rolledBack.bankAccounts) ?? [], (b) => ({
+          id: b.id,
+          isDefault: b.isDefault,
+        })),
+      ).toEqual([
+        { id: czkA.id, isDefault: true },
+        { id: czkB.id, isDefault: false },
+        { id: eurA.id, isDefault: true },
+      ]);
+    } finally {
+      failWire.mockRestore();
+    }
   });
 
   test("refreshes cached credentials after a member role changes", () => {

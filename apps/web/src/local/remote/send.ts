@@ -6,12 +6,14 @@
 
 import { entityTag, IdempotencyKey, PreconditionFailed } from "@kvitbit/api-contract";
 import {
+  BankAccountId,
   ContactId,
   DocumentId,
   ExpenseId,
   NotificationId,
   PriceListItemId,
   TemplateId,
+  WebhookId,
   WorkspaceId,
 } from "@kvitbit/domain/contract";
 import {
@@ -188,6 +190,59 @@ const markRead = Effect.fn("notifications.markRead")(function* (
   return null;
 });
 
+const updateNotificationPreferences = Effect.fn("notifications.updatePreferences")(function* (
+  api: KvitbitApiClient,
+  intent: Intent,
+) {
+  yield* accountOf(intent);
+  const spec = INTENT_SPECS["notifications.updatePreferences"];
+  const payload = yield* payloadOf(spec.payload, intent);
+  const value = yield* sent(api.notifications.updatePreferences({ payload }));
+  return yield* encodeBody(spec.value)(value);
+});
+
+const updateWorkspaceNotificationPreferences = Effect.fn(
+  "workspaceNotifications.updatePreferences",
+)(function* (api: KvitbitApiClient, intent: Intent) {
+  const workspaceId = yield* workspaceOf(intent);
+  const spec = INTENT_SPECS["workspaceNotifications.updatePreferences"];
+  const payload = yield* payloadOf(spec.payload, intent);
+  const value = yield* sent(
+    api.workspaceNotifications.updatePreferences({ params: { workspaceId }, payload }),
+  );
+  return yield* encodeBody(spec.value)(value);
+});
+
+const updateWorkspaceWebhook = Effect.fn("workspaceWebhooks.updateWebhook")(function* (
+  api: KvitbitApiClient,
+  intent: Intent,
+  targetId: string | null,
+) {
+  const workspaceId = yield* workspaceOf(intent);
+  const webhookId = yield* recordOf(WebhookId, targetId);
+  const spec = INTENT_SPECS["workspaceWebhooks.updateWebhook"];
+  const payload = yield* payloadOf(spec.payload, intent);
+  const value = yield* sent(
+    api.workspaceWebhooks.updateWebhook({ params: { workspaceId, webhookId }, payload }),
+  );
+  return yield* encodeBody(spec.value)(value);
+});
+
+const updateBankMailFeed = Effect.fn("bankMovements.updateFeed")(function* (
+  api: KvitbitApiClient,
+  intent: Intent,
+  targetId: string | null,
+) {
+  const workspaceId = yield* workspaceOf(intent);
+  const bankAccountId = yield* recordOf(BankAccountId, targetId);
+  const spec = INTENT_SPECS["bankMovements.updateFeed"];
+  const payload = yield* payloadOf(spec.payload, intent);
+  const value = yield* sent(
+    api.bankMovements.updateFeed({ params: { workspaceId, bankAccountId }, payload }),
+  );
+  return yield* encodeBody(spec.value)(value);
+});
+
 const createContact = Effect.fn("contacts.create")(function* (
   api: KvitbitApiClient,
   intent: Intent,
@@ -300,6 +355,10 @@ export const SENDERS = {
   "templates.update": updateTemplate,
   "templates.removeSchedule": removeSchedule,
   "notifications.markRead": markRead,
+  "notifications.updatePreferences": updateNotificationPreferences,
+  "workspaceNotifications.updatePreferences": updateWorkspaceNotificationPreferences,
+  "workspaceWebhooks.updateWebhook": updateWorkspaceWebhook,
+  "bankMovements.updateFeed": updateBankMailFeed,
   "contacts.create": createContact,
   "contacts.update": updateContact,
   "documents.createDraft": createDraft,
