@@ -642,6 +642,10 @@ describe("export-only provider importers", () => {
                     expenses: previous === "expense" ? bundle.expenses : [],
                   },
                 });
+                // Text search also matches names, pushing the exact registration onto page two.
+                for (let index = 0; index < 10; index += 1) {
+                  yield* contacts.save(owner, { name: `A reference ${index} (27074358)` });
+                }
                 const beforeDocs = yield* documents.list(owner, {});
                 const beforeExpenses = yield* expenses.list(owner, {});
                 const retry = yield* executeImportBundle({ caller: owner, bundle });

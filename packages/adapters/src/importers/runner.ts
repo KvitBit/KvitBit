@@ -6,6 +6,7 @@ import type { DocumentInput, DocumentView, MemberCaller } from "@kvitbit/domain/
 import {
   type ContactId,
   Contacts,
+  type ContactView,
   Documents,
   type ExpenseId,
   Expenses,
@@ -47,22 +48,28 @@ const findContact = Effect.fn("findContact")(function* (
   const ico = contact.ico ?? contact.previousRegistration?.ico;
   if (ico === null || ico === undefined) return { match: null, candidates: [] };
   const contacts = yield* Contacts;
-  const found = yield* contacts.search(caller, { text: ico, limit: 10 });
+  // Text search also matches names. Exact registrations may be on later pages.
+  const candidates: ContactView[] = [];
+  let page = yield* contacts.search(caller, { text: ico, limit: 10 });
+  while (true) {
+    candidates.push(...EffectArray.filter(page.items, (item) => item.ico === ico));
+    if (page.nextCursor === null) break;
+    page = yield* contacts.search(caller, { text: ico, limit: 10, cursor: page.nextCursor });
+  }
   // Older imports stored some foreign registrations in IČO and shared the contact
   // across source IDs. Never match a foreign registration by number alone.
   const match = EffectArray.findFirst(
-    found.items,
+    candidates,
     (item) =>
-      item.ico === ico &&
-      (contact.ico !== null ||
-        (item.address.country === contact.address.country &&
-          item.name === contact.name &&
-          item.note === contact.previousRegistration?.note &&
-          item.dic === contact.dic)),
+      contact.ico !== null ||
+      (item.address.country === contact.address.country &&
+        item.name === contact.name &&
+        item.note === contact.previousRegistration?.note &&
+        item.dic === contact.dic),
   );
   return {
     match: Option.isSome(match) ? match.value.id : null,
-    candidates: EffectArray.filter(found.items, (item) => item.ico === ico),
+    candidates,
   };
 });
 
