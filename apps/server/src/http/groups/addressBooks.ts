@@ -66,7 +66,10 @@ export const AddressBooksGroupLive = HttpApiBuilder.group(
       )
       .handle("adopt", ({ params, headers, payload }) =>
         Effect.flatMap(RequestCaller, (caller) =>
-          books.adopt(caller, params.bookId, payload, requestOptions(headers)),
+          Effect.flatMap(
+            books.adopt(caller, params.bookId, payload, requestOptions(headers)),
+            withRevisionTag,
+          ),
         ),
       )
       .handle("refresh", ({ params }) =>

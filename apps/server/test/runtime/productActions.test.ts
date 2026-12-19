@@ -15,6 +15,7 @@ const handlerEvents = [
   "cliAuth.decide",
   "oauthConsent.decide",
   "myWorkspaces.create",
+  "myWorkspaces.provision",
   "team.invite",
   "apiKeys.createApiKey",
   "apiKeys.revokeApiKey",
@@ -41,6 +42,7 @@ const background = [
   "documents.previewCorrection",
   "documents.previewFinalInvoice",
   "reports.taxExportPreview",
+  "templates.previewUse",
 ];
 
 test("every write has one analytics policy and mapped events run through the authenticated edge", () => {
