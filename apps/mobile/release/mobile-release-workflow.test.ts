@@ -308,6 +308,24 @@ test("deploy.yml stages a floor-gated OTA in mobile-ota before deploying a JS AP
   expect(prod.if).toContain("needs.stage-mobile-ota.result == 'success'");
   expect(prod.if).toContain("needs.stage-mobile-ota.result == 'skipped'");
 
+  // GitHub Actions' implicit success() skips jobs whose transitive ancestor (stage-mobile-ota)
+  // was skipped, so notify-mobile must guard explicitly on deploy's own result.
+  const notify = Rec.get(deploy.jobs, "notify-mobile").pipe(Option.getOrThrow);
+  expect(notify.needs).toBe("deploy");
+  expect(notify.if).toContain("always() && !cancelled() && needs.deploy.result == 'success'");
+
+  // mobile-release.yml PR triggers cover deploy.yml and read-mobile-js-floor.sh so workflow tests run.
+  const prTriggerSchema = Schema.Struct({
+    on: Schema.Struct({
+      pull_request: Schema.Struct({ paths: Schema.Array(Schema.String) }),
+    }),
+  });
+  const prPaths = Schema.decodeUnknownOption(prTriggerSchema)(
+    Bun.YAML.parse(await Bun.file(workflowPath).text()),
+  ).pipe(Option.getOrThrow).on.pull_request.paths;
+  expect(prPaths).toContain(".github/workflows/deploy.yml");
+  expect(prPaths).toContain("scripts/release/read-mobile-js-floor.sh");
+
   // Verify publish-ota in mobile-release.yml promotes matching staged OTAs verbatim.
   const publishOta = Rec.get(workflow.jobs, "publish-ota").pipe(Option.getOrThrow);
   const otaStep = Arr.findFirst(publishOta.steps ?? [], ({ id }) => id === "ota").pipe(

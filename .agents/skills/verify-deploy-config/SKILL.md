@@ -95,6 +95,8 @@ The repo-wide coverage record is `formal/manifest.json`; this skill's entry is `
 
 ## Coverage record
 
+- Sync commit `50be81db8` (in sync: `.github/workflows/deploy.yml` adds explicit `always() && !cancelled() && needs.deploy.result == 'success'` on `notify-mobile` so GitHub Actions does not skip it when transitive ancestor `stage-mobile-ota` is skipped; no runtime, preflight, secret-binding, or Alchemy config contract changed; all 30 tests in `deploy-config.exhaustive.test.ts` and `google-oauth-config.test.ts` plus all 20 tests in `infra/alchemy/test/selfhost.test.ts` pass on Bun 1.4.4).
+
 - Sync commit `6e8724290` (in sync: `.github/workflows/deploy.yml` reads `MOBILE_MIN_SUPPORTED_JS_API_VERSION` via shared `scripts/release/read-mobile-js-floor.sh` in `check-pending` so unparseable floors fail loudly; no runtime, preflight, secret-binding, or Alchemy config contract changed; all 30 tests in `deploy-config.exhaustive.test.ts` and `google-oauth-config.test.ts` plus all 20 tests in `infra/alchemy/test/selfhost.test.ts` pass on Bun 1.4.4).
 
 - Sync commit `7a3898913` (in sync: `.github/workflows/deploy.yml` adds floor-bump detection in `check-pending` and a `stage-mobile-ota` job in the `mobile-ota` environment before `deploy` when `MOBILE_MIN_SUPPORTED_JS_API_VERSION` increases; no runtime, preflight, secret-binding, or Alchemy config contract changed; all 30 tests in `deploy-config.exhaustive.test.ts` and `google-oauth-config.test.ts` plus all 20 tests in `infra/alchemy/test/selfhost.test.ts` pass on Bun 1.4.4).

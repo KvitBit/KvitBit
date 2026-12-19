@@ -17,14 +17,13 @@ import {
   sampleLoaderRunFrame,
   sampleLoaderSettleFrame,
 } from "@kvitbit/brand";
-import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
 import { type RefObject, useEffect, useId, useRef, useState } from "react";
-import { AccessibilityInfo, Animated, Easing, Platform, View } from "react-native";
+import { Animated, Easing, Platform, View } from "react-native";
 import Svg, { Defs, G, LinearGradient, Mask, Path, Rect, Stop } from "react-native-svg";
-import { forkMobileEffect, fromMobilePromise } from "../runtime/request-intent";
 import { useAppTheme } from "../theme/theme-context";
 import { startFrameClock } from "./frame-clock";
+import { MOTION_DURATION_MS, useReducedMotion } from "./motion";
 
 type TranslationTransform = [{ translateX: number }, { translateY: number }];
 
@@ -194,28 +193,6 @@ const applyLoaderFrame = (
   applyUnitFrame(nodes.tintUnit, frame.units[tintUnitIndex]);
 };
 
-const useReducedMotion = (): boolean => {
-  const [reduced, setReduced] = useState(false);
-  useEffect(() => {
-    let live = true;
-    fromMobilePromise(() => AccessibilityInfo.isReduceMotionEnabled()).pipe(
-      Effect.tap((enabled) =>
-        Effect.sync(() => {
-          if (live) setReduced(enabled);
-        }),
-      ),
-      Effect.ignore,
-      forkMobileEffect,
-    );
-    const sub = AccessibilityInfo.addEventListener("reduceMotionChanged", setReduced);
-    return () => {
-      live = false;
-      sub.remove();
-    };
-  }, []);
-  return reduced;
-};
-
 const usePulseOpacity = (active: boolean): Animated.Value => {
   const opacity = useRef(new Animated.Value(1)).current;
   useEffect(() => {
@@ -223,17 +200,18 @@ const usePulseOpacity = (active: boolean): Animated.Value => {
       opacity.setValue(1);
       return;
     }
+    const halfPulseMs = MOTION_DURATION_MS.reducedPulse / 2;
     const loop = Animated.loop(
       Animated.sequence([
         Animated.timing(opacity, {
           toValue: 0.42,
-          duration: 1100,
+          duration: halfPulseMs,
           easing: Easing.inOut(Easing.ease),
           useNativeDriver: true,
         }),
         Animated.timing(opacity, {
           toValue: 1,
-          duration: 1100,
+          duration: halfPulseMs,
           easing: Easing.inOut(Easing.ease),
           useNativeDriver: true,
         }),

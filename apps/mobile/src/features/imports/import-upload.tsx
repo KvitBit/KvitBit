@@ -139,10 +139,14 @@ export function ImportUpload({
 }
 
 export function ImportLossyDialog({
+  visible = true,
+  onDismissed,
   provider,
   inspection,
   wizard,
 }: {
+  readonly visible?: boolean | undefined;
+  readonly onDismissed?: (() => void) | undefined;
   readonly provider: ImportProvider;
   readonly inspection: ImportInspection;
   readonly wizard: ReturnType<typeof useImportWizard>;
@@ -155,7 +159,9 @@ export function ImportLossyDialog({
   const padding = useInsetPadding({ base: 16 });
   return (
     <BackdropModal
+      visible={visible}
       onClose={() => wizard.back(provider)}
+      onDismissed={onDismissed}
       backdropClassName="justify-center"
       backdropStyle={padding}
     >

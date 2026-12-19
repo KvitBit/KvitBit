@@ -21,6 +21,17 @@ export {
   resolveSource,
   type ThemeState,
 } from "./engine";
+export {
+  type CubicBezierTuple,
+  cubicBezierCss,
+  MOTION_CSS_VARIABLES,
+  MOTION_DURATION_MS,
+  MOTION_EASING,
+  MOTION_EASING_CSS,
+  MOTION_SPEC,
+  type MotionEasingName,
+  type MotionPhase,
+} from "./motion";
 export { PRESET_IDS, PresetDefinitions } from "./presets";
 export { KvitbitDefaultTheme, resolvePreset, resolveSeed } from "./resolve";
 export { SCHEME_VARIANTS, type SchemeVariant } from "./scheme";

@@ -1,9 +1,15 @@
-import { expect, test } from "bun:test";
+import { expect, mock, spyOn, test } from "bun:test";
 import { WorkspaceId, WorkspaceSlug, type WorkspaceSummary } from "@kvitbit/domain/contract";
 import type { ImportInspection } from "@kvitbit/ui-port/view-models";
-import type { ReactElement } from "react";
+import * as Arr from "effect/Array";
+import * as Option from "effect/Option";
+import * as Predicate from "effect/Predicate";
+import * as Str from "effect/String";
+import { act, type ReactElement } from "react";
+import { Animated } from "react-native";
 import { SafeAreaInsetsContext } from "react-native-safe-area-context";
 import { ApiProvider } from "../../runtime/api-provider-view";
+import { clientRoot } from "../../testing/client-root";
 import { find, findAll, hostTree } from "../../testing/element-tree";
 import { installExpoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { TestProviders } from "../../testing/providers";
@@ -81,4 +87,82 @@ test("the lossy-import dialog draws edge to edge and keeps 16dp inside every saf
     paddingBottom: 50,
     paddingLeft: 60,
   });
+});
+
+const root = clientRoot();
+
+const reactProp = (node: Element, name: string): unknown => {
+  const keys = Arr.filter(Reflect.ownKeys(node), Predicate.isString);
+  return Option.match(Arr.findFirst(keys, Str.startsWith("__reactProps")), {
+    onNone: () => undefined,
+    onSome: (key) => {
+      const props: unknown = Reflect.get(node, key);
+      return props instanceof Object ? Reflect.get(props, name) : undefined;
+    },
+  });
+};
+
+// biome-ignore lint/style/useComponentExportOnlyModules: Test-only lossy dialog wrapper.
+function ControlledLossyDialog(props: {
+  readonly visible: boolean;
+  readonly onDismissed: () => void;
+}) {
+  const wizard = useImportWizard();
+  return (
+    <ImportLossyDialog
+      visible={props.visible}
+      onDismissed={props.onDismissed}
+      provider="fakturoid"
+      inspection={inspection}
+      wizard={wizard}
+    />
+  );
+}
+
+test("ImportLossyDialog animates exit before calling onDismissed", async () => {
+  const toValues: number[] = [];
+  let pendingFinish: ((result: { finished: boolean }) => void) | undefined;
+  const timingSpy = spyOn(Animated, "timing").mockImplementation((_value, config) => {
+    if (Predicate.isNumber(config.toValue)) toValues.push(config.toValue);
+    return {
+      start: (done?: (result: { finished: boolean }) => void) => {
+        pendingFinish = done;
+      },
+      stop: () => undefined,
+      reset: () => undefined,
+    };
+  });
+  const parallelSpy = spyOn(Animated, "parallel").mockImplementation(() => ({
+    start: (done?: (result: { finished: boolean }) => void) => {
+      pendingFinish = done;
+    },
+    stop: () => undefined,
+    reset: () => undefined,
+  }));
+
+  try {
+    const onDismissed = mock(() => undefined);
+    await root.render(withInsets(<ControlledLossyDialog visible onDismissed={onDismissed} />));
+    await act(() => {
+      pendingFinish?.({ finished: true });
+    });
+
+    toValues.length = 0;
+    await root.render(
+      withInsets(<ControlledLossyDialog visible={false} onDismissed={onDismissed} />),
+    );
+    expect(toValues).toEqual([0, 0]);
+    const modal = root.container().querySelector("modal");
+    expect(modal === null ? undefined : reactProp(modal, "visible")).toBe(true);
+    expect(onDismissed).toHaveBeenCalledTimes(0);
+
+    await act(() => {
+      pendingFinish?.({ finished: true });
+    });
+    expect(modal === null ? undefined : reactProp(modal, "visible")).toBe(false);
+    expect(onDismissed).toHaveBeenCalledTimes(1);
+  } finally {
+    timingSpy.mockRestore();
+    parallelSpy.mockRestore();
+  }
 });

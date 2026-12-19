@@ -1,9 +1,10 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Str from "effect/String";
 import { act, createContext, type ReactNode, useContext, useEffect } from "react";
+import { Animated } from "react-native";
 import { SafeAreaInsetsContext } from "react-native-safe-area-context";
 import { clientRoot } from "../testing/client-root";
 import { installExpoRouterStandIn } from "../testing/expo-router-stand-in";
@@ -189,5 +190,112 @@ describe("OverlayProvider confirm dialog", () => {
 
     expect(outcomes).toEqual([false]);
     expect(modal === undefined ? undefined : reactProp(modal, "visible")).toBe(false);
+  });
+
+  test("preserves confirm dialog copy throughout its exit fade until animation finishes", async () => {
+    let pendingFinish: ((result: { finished: boolean }) => void) | undefined;
+    const parallelSpy = spyOn(Animated, "parallel").mockImplementation(() => ({
+      start: (done?: (result: { finished: boolean }) => void) => {
+        pendingFinish = done;
+      },
+      stop: () => undefined,
+      reset: () => undefined,
+    }));
+    try {
+      await mount(<OpenConfirm onResolve={() => undefined} />);
+      await act(() => {
+        pendingFinish?.({ finished: true });
+      });
+      const backdropPressable = Option.getOrUndefined(
+        Arr.findFirst(tags("Pressable"), (node) => reactProp(node, "testID") === "modal-backdrop"),
+      );
+      await act(() => {
+        const onPress =
+          backdropPressable === undefined ? undefined : reactProp(backdropPressable, "onPress");
+        if (Predicate.isFunction(onPress)) onPress();
+      });
+
+      // While exit is in flight, dialog text stays visible rather than flashing blank.
+      const modal = Option.getOrUndefined(Arr.head(tags("Modal")));
+      expect(modal === undefined ? undefined : reactProp(modal, "visible")).toBe(true);
+      expect(root.container().textContent).toContain("Sign out");
+      expect(root.container().textContent).toContain("Pending changes are kept.");
+
+      await act(() => {
+        pendingFinish?.({ finished: true });
+      });
+      expect(modal === undefined ? undefined : reactProp(modal, "visible")).toBe(false);
+    } finally {
+      parallelSpy.mockRestore();
+    }
+  });
+});
+
+type ToastTrigger = (msg: string, action?: { label: string; onPress: () => void }) => void;
+
+// biome-ignore lint/style/useComponentExportOnlyModules: Test-only overlay handle.
+function CaptureOverlay(props: { readonly onBind: (trigger: ToastTrigger) => void }) {
+  const overlay = useOverlay();
+  props.onBind((msg, action) => overlay.toast(msg, action));
+  return null;
+}
+
+describe("OverlayProvider toast exit animation", () => {
+  test("stays mounted through exit and cancels unmount if replaced mid-exit", async () => {
+    let pendingFinish: ((result: { finished: boolean }) => void) | undefined;
+    const timingSpy = spyOn(Animated, "timing").mockImplementation(() => ({
+      start: (done?: (result: { finished: boolean }) => void) => {
+        pendingFinish = done;
+      },
+      stop: () => undefined,
+      reset: () => undefined,
+    }));
+
+    let triggerToast: ToastTrigger | undefined;
+
+    try {
+      await root.render(
+        <TestProviders locale="en">
+          <SafeAreaInsetsContext.Provider value={INSETS}>
+            <OverlayProvider>
+              <CaptureOverlay
+                onBind={(trigger) => {
+                  triggerToast = trigger;
+                }}
+              />
+            </OverlayProvider>
+          </SafeAreaInsetsContext.Provider>
+        </TestProviders>,
+      );
+
+      await act(() => {
+        triggerToast?.("Saved", { label: "Undo", onPress: () => undefined });
+      });
+      await act(() => {
+        pendingFinish?.({ finished: true });
+      });
+      expect(root.container().textContent).toContain("Saved");
+
+      // Clicking the toast action starts exit; toast stays mounted until finish.
+      const undoButton = Option.getOrUndefined(
+        Arr.findFirst(tags("Pressable"), (node) => node.textContent === "Undo"),
+      );
+      await act(() => {
+        const onPress = undoButton === undefined ? undefined : reactProp(undoButton, "onPress");
+        if (Predicate.isFunction(onPress)) onPress();
+      });
+      expect(root.container().textContent).toContain("Saved");
+
+      // Replacing mid-exit cancels unmount and shows the new toast.
+      await act(() => {
+        triggerToast?.("Second notice");
+      });
+      await act(() => {
+        pendingFinish?.({ finished: false });
+      });
+      expect(root.container().textContent).toContain("Second notice");
+    } finally {
+      timingSpy.mockRestore();
+    }
   });
 });
