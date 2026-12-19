@@ -99,7 +99,6 @@ export const settings = {
   "settings.bankMailFeed.forwardingConfirm": "Підтвердження пересилання від {email}",
   "settings.bankMailFeed.forwardingApprove": "Підтвердити пересилання",
   "settings.bankMailFeed.forwardingCode": "Код підтвердження: {code}",
-  "settings.bankMailFeed.saved": "Налаштування поштового прийому збережено.",
 
   "settings.branding.title": "Брендинг",
   "settings.branding.logo": "Логотип",

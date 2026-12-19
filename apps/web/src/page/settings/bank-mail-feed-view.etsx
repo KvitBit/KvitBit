@@ -9,6 +9,7 @@ import { Format, I18n } from "@kvitbit/ui-port";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import * as Str from "effect/String";
+import { AutosaveStatus } from "../../app/autosave-view.etsx";
 import { textOf, translator } from "../../app/i18n";
 import type { PageContext } from "../../app/page";
 import * as Remote from "../../app/remote";
@@ -21,7 +22,6 @@ import {
   Banner,
   Button,
   Card,
-  CardActions,
   Checkbox,
   Dialog,
   InfoTip,
@@ -358,7 +358,10 @@ const viewEnabledControls = ({
   const addressBlock = viewReceivingAddress({ feed, panel, ctx, send });
   return [
     ...(addressBlock === null ? [] : [addressBlock]),
-    <div class="flex flex-col gap-2 border-t border-outline-variant pt-3">
+    <div
+      class="flex flex-col gap-2 border-t border-outline-variant pt-3"
+      use={(el) => el.on("focusout", send(Message.BlurredBankMailSenders()))}
+    >
       <div class={ui.row}>
         <Checkbox
           id="kb-bank-mail-forwarded"
@@ -390,16 +393,6 @@ const viewEnabledControls = ({
           onInput={(value) => send(Message.ChangedBankMailSenders({ value }))}
         />
       )}
-      <CardActions>
-        <Button
-          label={t.t("common.action.save")}
-          variant="primary"
-          small={true}
-          busy={panel.saving}
-          testId="bank-mail-save"
-          onClick={send(Message.ClickedSaveBankMailFeed())}
-        />
-      </CardActions>
     </div>,
   ];
 };
@@ -461,7 +454,7 @@ export const viewBankMailFeedPanel = ({
   const feeds = Remote.dataOf(model.bankMailFeeds) ?? [];
   const feed = findFeedForAccount(feeds, account.id);
   const configured = feed?.configured ?? true;
-  const enabled = feed?.enabled ?? false;
+  const enabled = panel.enabled;
   const primaryAccount = Format.formatBankAccount(account) ?? Format.formatIban(account.iban);
 
   return (
@@ -488,8 +481,7 @@ export const viewBankMailFeedPanel = ({
             label={sCopy(ctx.locale, enabled ? "mailFeed.disable" : "mailFeed.enable")}
             variant={enabled ? "secondary" : "primary"}
             small={true}
-            disabled={!enabled && !configured}
-            busy={panel.saving}
+            disabled={!(enabled || configured)}
             testId="bank-mail-toggle-enabled"
             onClick={send(
               Message.ToggledBankMailEnabled({ bankAccountId: account.id, enabled: !enabled }),
@@ -506,6 +498,13 @@ export const viewBankMailFeedPanel = ({
         </div>
       </div>
       {feed !== undefined && enabled && viewEnabledControls({ feed, panel, ctx, send })}
+      <div class="min-h-5">
+        <AutosaveStatus
+          state={panel.autosave}
+          locale={ctx.locale}
+          onRetry={send(Message.ClickedRetryBankMailFeed())}
+        />
+      </div>
       {viewInboundLogs({ model, ctx, send })}
       {viewRotateDialog({ panel, ctx, send })}
     </Card>

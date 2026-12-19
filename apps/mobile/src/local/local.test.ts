@@ -1,8 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import { databaseNameFor, PWA_NAMESPACE, parseScope } from "@kvitbit/local-adapters/browser";
+import {
+  databaseNameFor,
+  PWA_NAMESPACE,
+  parseScope,
+  SCOPE_VERSION,
+} from "@kvitbit/local-adapters/browser";
 import {
   CachePlanner,
   emptyPlan,
+  INTENT_KINDS,
   Intent,
   KeyValue,
   LocalCoordination,
@@ -49,6 +55,34 @@ describe("mobile local adapters", () => {
     expect(parseScope(PWA_NAMESPACE, "kvitbit-pwa:u1:account")).toEqual(Option.some(accScope));
     expect(parseScope(PWA_NAMESPACE, "kvitbit-web:u1:w1")).toEqual(Option.none());
     expect(parseScope(PWA_NAMESPACE, "kvitbit-expense-capture")).toEqual(Option.none());
+  });
+
+  test("PWA SCOPE_VERSION matches the known INTENT_KINDS vocabulary (ADR-0014 invariant 2)", () => {
+    // Adding an IntentKind must bump SCOPE_VERSION in both apps/web and apps/mobile so older tabs
+    // receive versionchange instead of failing to decode the new outbox row.
+    expect(SCOPE_VERSION).toBe(5);
+    expect([...INTENT_KINDS]).toEqual([
+      "priceList.create",
+      "priceList.update",
+      "expenses.record",
+      "expenses.edit",
+      "templates.create",
+      "templates.update",
+      "templates.removeSchedule",
+      "notifications.markRead",
+      "notifications.updatePreferences",
+      "workspaceNotifications.updatePreferences",
+      "workspaceWebhooks.updateWebhook",
+      "bankMovements.updateFeed",
+      "contacts.create",
+      "contacts.update",
+      "documents.createDraft",
+      "documents.editDraft",
+      "documents.discardDraft",
+      "workspace.updateSettings",
+      "branding.updateBranding",
+      "account.updatePreferences",
+    ]);
   });
 
   test("native coordination acquires exclusive in-process locks", async () => {

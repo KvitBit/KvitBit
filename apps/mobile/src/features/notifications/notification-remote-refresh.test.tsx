@@ -106,6 +106,11 @@ describe("mounted notifications refresh", () => {
         completed += 1;
         return result;
       },
+      store: async (call) => {
+        const result = await base.store(call);
+        completed += 1;
+        return result;
+      },
       subscribe: (listener) => {
         listeners.add(listener);
         return () => listeners.delete(listener);
@@ -216,28 +221,44 @@ describe("mounted notifications refresh", () => {
         label: "initial workspace notification controls",
       });
 
-      const firstToggle = root
-        .container()
-        .querySelector<HTMLInputElement>('input[type="checkbox"]');
-      expect(firstToggle).not.toBeNull();
-      await act(() => firstToggle?.click());
+      const firstToggle = () =>
+        root.container().querySelector<HTMLInputElement>('input[type="checkbox"]');
+      expect(firstToggle()).not.toBeNull();
+      expect(firstToggle()?.checked).toBe(true);
+      await act(() => firstToggle()?.click());
+      expect(firstToggle()?.checked).toBe(false);
+      expect(firstToggle()?.disabled).toBe(false);
       await Deferred.await(patchStarted).pipe(Effect.runPromise);
 
-      preferences = workspacePreferences(false);
+      preferences = {
+        preferences: [
+          {
+            topic: "member.joined",
+            channel: "email",
+            enabled: false,
+            mandatory: false,
+            digestMode: "instant",
+            inherited: false,
+          },
+        ],
+      };
       await api.notifyCache();
       await waitForRender({
-        check: () => preferenceReads === 2,
+        check: () => preferenceReads === 2 && api.completed() === 2,
         attempts: 100,
         label: "cache refresh during pending preference edit",
       });
-      expect(hasText("Custom for this workspace")).toBe(false);
+      expect(firstToggle()?.checked).toBe(false);
+      expect(Str.split("Custom for this workspace")(text()).length - 1).toBe(1);
 
       Deferred.succeed(patchGate, undefined).pipe(Effect.runSync);
       await waitForRender({
-        check: () => hasText("Custom for this workspace"),
+        check: () => api.completed() === 3,
         attempts: 100,
         label: "saved preference edit",
       });
+      expect(firstToggle()?.checked).toBe(false);
+      expect(hasText("Custom for this workspace")).toBe(true);
     } finally {
       Deferred.succeed(patchGate, undefined).pipe(Effect.runSync);
       await root.render(null);
@@ -403,7 +424,11 @@ describe("mounted notifications refresh", () => {
 
       await act(() => toggle()?.click());
       await waitForRender({
-        check: () => patches === 1 && toggle()?.checked === false && toggle()?.disabled === false,
+        check: () =>
+          patches === 1 &&
+          api.completed() === 2 &&
+          toggle()?.checked === false &&
+          toggle()?.disabled === false,
         attempts: 100,
         label: "confirmed webhook toggle",
       });
@@ -465,7 +490,7 @@ describe("mounted notifications refresh", () => {
 
       await act(() => toggle()?.click());
       await waitForRender({
-        check: () => patches === 1 && hasText("Custom for this workspace"),
+        check: () => patches === 1 && api.completed() === 2 && hasText("Custom for this workspace"),
         attempts: 100,
         label: "confirmed preferences",
       });

@@ -68,7 +68,12 @@ import { href } from "../../app/routing";
 import type { ImportMessage } from "../import/state";
 import { updateImport } from "../import/update";
 import { AddressBooks } from "./address-books";
-import { BankMailFeedSection, initialBankMailFeedPanel } from "./bank-mail-feed";
+import {
+  BankMailFeedSection,
+  closeRemovedBankFeedPanel,
+  initialBankMailFeedPanel,
+  reconcileBankMailFeedPending,
+} from "./bank-mail-feed";
 import { sCopy } from "./copy";
 import { BankAccount, previewNumberingPattern, WorkspaceDetail } from "./models";
 import { blockedNotice, saveUnlessPending } from "./save-guard";
@@ -470,6 +475,7 @@ const cmdUpdateSettings = (
 const PENDING_KINDS: ReadonlyArray<string> = [
   "workspace.updateSettings",
   "branding.updateBranding",
+  "bankMovements.updateFeed",
 ];
 
 const settingsPending = (edits: ReadonlyArray<PendingEdit>): ReadonlyArray<PendingEdit> =>
@@ -478,6 +484,7 @@ const settingsPending = (edits: ReadonlyArray<PendingEdit>): ReadonlyArray<Pendi
 // Sections that show queued edits; the outbox is re-read each time one opens, so a fresh
 // visit sees edits queued earlier and a drained edit drops its badge.
 const PENDING_SECTIONS: ReadonlySet<SettingsSection> = new Set([
+  "bankAccounts",
   "branding",
   "documentDefaults",
   "reminders",
@@ -539,6 +546,48 @@ const cmdSaveBankAccount = (
             }),
         }),
       (failure) => Message.FailedAction({ failure }),
+    ),
+  );
+
+const cmdMakeBankDefault = (
+  workspaceId: WorkspaceId,
+  account: BankAccount,
+  previousDefaultId: BankAccountId | null,
+) =>
+  cmd(
+    Message,
+    "Settings.SaveBankAccount",
+    req(
+      (c) =>
+        c.workspace.updateBankAccount({
+          params: { workspaceId, bankAccountId: account.id },
+          headers: Api.ifMatchHeaders(account.revision),
+          payload: BankAccountInput.make({
+            name: account.name,
+            iban: account.iban,
+            bic: account.bic,
+            currency: account.currency,
+            isDefault: true,
+          }),
+        }),
+      (raw) =>
+        Option.match(parseBankAccount(raw), {
+          onSome: (item) => Message.SavedBank({ item, silent: true }),
+          onNone: () =>
+            Message.FailedMakeBankDefault({
+              id: account.id,
+              currency: account.currency,
+              previousDefaultId,
+              failure: failureFromUnknown(new Error("Invalid bank account response")),
+            }),
+        }),
+      (failure) =>
+        Message.FailedMakeBankDefault({
+          id: account.id,
+          currency: account.currency,
+          previousDefaultId,
+          failure,
+        }),
     ),
   );
 
@@ -1422,7 +1471,11 @@ const handleGotPending = (
       commands.push(...autosaveCommands(step.directive, settingsAutosaveRun(next, form, wsId)));
     }
   }
-  return { model: next, commands };
+  const feedStep = reconcileBankMailFeedPending({ model: next, pending, wsId });
+  return {
+    model: feedStep.model,
+    commands: [...commands, ...(feedStep.commands ?? [])],
+  };
 };
 
 const issuingEntityHandlers = (
@@ -1623,10 +1676,10 @@ const bankAccountRemovalHandlers = (
             ),
           },
           bankForm: { ...model.bankForm, removingId: null, replacementId: "" },
-          bankMailFeedPanel:
-            model.bankMailFeedPanel.selectedAccountId === id
-              ? initialBankMailFeedPanel
-              : model.bankMailFeedPanel,
+          bankMailFeedPanel: closeRemovedBankFeedPanel({
+            panel: model.bankMailFeedPanel,
+            bankAccountId: id,
+          }),
         },
         outMessage: Intent_.toast(t.t("common.toast.deleted")),
       };
@@ -1659,10 +1712,88 @@ const nextBankFormDefault = (form: Model["bankForm"], item: BankAccount): boolea
   return form.isDefault;
 };
 
+const applyBankDefault = (
+  accounts: ReadonlyArray<BankAccount>,
+  defaultId: BankAccountId | null,
+  currency: CurrencyCode,
+): ReadonlyArray<BankAccount> =>
+  Arr.map(accounts, (b) => (b.currency === currency ? { ...b, isDefault: b.id === defaultId } : b));
+
+const mapBankAccounts = (
+  remote: Model["bankAccounts"],
+  f: (accounts: ReadonlyArray<BankAccount>) => ReadonlyArray<BankAccount>,
+): Model["bankAccounts"] =>
+  remote._tag === "Loaded" || remote._tag === "Refreshing"
+    ? { ...remote, data: f(remote.data) }
+    : remote;
+
+const syncBankFormDefault = (
+  f: Model["bankForm"],
+  defaultId: BankAccountId | null,
+  currency: CurrencyCode,
+): Model["bankForm"] =>
+  f.editingId === null || f.currency !== currency
+    ? f
+    : { ...f, isDefault: f.editingId === defaultId };
+
+const makeBankDefault = (
+  model: Model,
+  id: BankAccountId,
+  wsId: WorkspaceId | undefined,
+): PageReturn<Model, Message> => {
+  if (wsId === undefined) return { model };
+  const accounts = Remote.dataOf(model.bankAccounts) ?? [];
+  const found = Option.getOrUndefined(Arr.findFirst(accounts, (b) => b.id === id));
+  if (found === undefined || found.isDefault) return { model };
+  const previousDefaultId = Option.match(
+    Arr.findFirst(accounts, (b) => b.currency === found.currency && b.isDefault),
+    { onNone: () => null, onSome: (b) => b.id },
+  );
+  return {
+    model: {
+      ...model,
+      actionFailure: null,
+      bankAccounts: mapBankAccounts(model.bankAccounts, (list) =>
+        applyBankDefault(list, found.id, found.currency),
+      ),
+      bankForm: syncBankFormDefault(model.bankForm, found.id, found.currency),
+    },
+    commands: [cmdMakeBankDefault(wsId, found, previousDefaultId)],
+  };
+};
+
+const revertBankDefault = (
+  model: Model,
+  id: BankAccountId,
+  currency: CurrencyCode,
+  previousDefaultId: BankAccountId | null,
+  failure: Failure,
+): PageReturn<Model, Message> => {
+  const accounts = Remote.dataOf(model.bankAccounts);
+  const stillPending =
+    accounts !== undefined &&
+    Arr.some(accounts, (b) => b.id === id && b.currency === currency && b.isDefault);
+  return {
+    model: {
+      ...model,
+      bankAccounts: stillPending
+        ? mapBankAccounts(model.bankAccounts, (list) =>
+            applyBankDefault(list, previousDefaultId, currency),
+          )
+        : model.bankAccounts,
+      bankForm: stillPending
+        ? syncBankFormDefault(model.bankForm, previousDefaultId, currency)
+        : model.bankForm,
+      actionFailure: failure,
+    },
+  };
+};
+
 const savedBankAccount = (
   model: Model,
   item: BankAccount,
   t: ReturnType<typeof translator>,
+  silent?: boolean,
 ): PageReturn<Model, Message> => {
   const next = upsertBankAccount(Remote.dataOf(model.bankAccounts) ?? [], item);
   const f = model.bankForm;
@@ -1683,14 +1814,14 @@ const savedBankAccount = (
           isDefault: nextBankFormDefault(f, item),
           saving: false,
         };
-  return {
-    model: {
-      ...model,
-      bankAccounts: { _tag: "Loaded", seq: Remote.seqOf(model.bankAccounts) + 1, data: next },
-      bankForm,
-    },
-    outMessage: Intent_.toast(t.t("common.toast.saved")),
+  const nextModel: Model = {
+    ...model,
+    bankAccounts: { _tag: "Loaded", seq: Remote.seqOf(model.bankAccounts) + 1, data: next },
+    bankForm,
   };
+  return silent === true
+    ? { model: nextModel }
+    : { model: nextModel, outMessage: Intent_.toast(t.t("common.toast.saved")) };
 };
 
 const saveBankAccountFromForm = (model: Model, wsId: WorkspaceId | undefined) => {
@@ -1777,30 +1908,10 @@ const bankAccountHandlers = (
       };
     },
     ClickedSaveBank: () => saveBankAccountFromForm(model, wsId),
-    SavedBank: ({ item }) => savedBankAccount(model, item, t),
-    ClickedMakeBankDefault: ({ id }) => {
-      if (wsId === undefined) return { model };
-      const found = Option.getOrUndefined(
-        Arr.findFirst(Remote.dataOf(model.bankAccounts) ?? [], (b) => b.id === id),
-      );
-      if (found === undefined) return { model };
-      return {
-        model: { ...model, actionFailure: null },
-        commands: [
-          cmdSaveBankAccount(
-            wsId,
-            { id: found.id, revision: found.revision },
-            {
-              name: found.name,
-              iban: found.iban,
-              bic: found.bic,
-              currency: CurrencyCode.make(found.currency),
-              isDefault: true,
-            },
-          ),
-        ],
-      };
-    },
+    SavedBank: ({ item, silent }) => savedBankAccount(model, item, t, silent),
+    ClickedMakeBankDefault: ({ id }) => makeBankDefault(model, id, wsId),
+    FailedMakeBankDefault: ({ id, currency, previousDefaultId, failure }) =>
+      revertBankDefault(model, id, currency, previousDefaultId, failure),
     ...bankAccountRemovalHandlers(model, t, wsId),
   }) satisfies Partial<UpdateHandlers>;
 
@@ -3625,6 +3736,7 @@ const refreshAfterMutation = (
   if (id === undefined) return result;
   const stale =
     (message._tag === "FailedAction" && message.failure.staleRevision) ||
+    (message._tag === "FailedMakeBankDefault" && message.failure.staleRevision) ||
     (message._tag === "SettingsAutosaveSettled" && message.outcome._tag === "Stale");
   const changedRevision =
     stale ||

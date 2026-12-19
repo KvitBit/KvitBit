@@ -203,13 +203,7 @@ describe("WorkspaceOverridesView", () => {
     const rows = overrideRows({ prefs, channels: NOTIFICATION_CHANNELS });
     const onReset = mock(noop);
     const tree = hostTree(
-      <WorkspaceOverridesView
-        rows={rows}
-        error={null}
-        busy={false}
-        onToggle={noop}
-        onReset={onReset}
-      />,
+      <WorkspaceOverridesView rows={rows} error={null} onToggle={noop} onReset={onReset} />,
       within,
     );
     const text = allText(tree);

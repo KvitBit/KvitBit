@@ -8,14 +8,22 @@ import {
   type WebhookCreate,
   type WebhookRotateInput,
   type WebhookView,
+  type WorkspaceNotificationPreferences,
   type WorkspaceNotificationPreferencesPatch,
+  type WorkspaceNotificationPreferenceView,
 } from "@kvitbit/api-contract";
-import type { WebhookDeliveryId, WebhookId, WorkspaceId } from "@kvitbit/domain/contract";
+import type {
+  AlertTopic,
+  NotificationChannel,
+  WebhookDeliveryId,
+  WebhookId,
+  WorkspaceId,
+} from "@kvitbit/domain/contract";
 import { ViewModels } from "@kvitbit/ui-port";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import { request } from "../../app/api";
+import { type Failure, queuedWrite, request } from "../../app/api";
 import { writeClipboard } from "../../app/browser";
 import { apiCommand as cmd, type PageCommand } from "../../app/commands";
 import { translator } from "../../app/i18n";
@@ -32,6 +40,8 @@ import {
 } from "./webhook-deliveries";
 
 type UpdateHandlers = MessageHandlers<Message, PageReturn<Model, Message>>;
+type OverridePrefs = typeof WorkspaceNotificationPreferences.Type;
+type OverrideEntry = typeof WorkspaceNotificationPreferenceView.Type;
 
 export const initialWebhooksForm: Model["webhooksForm"] = {
   draft: null,
@@ -46,6 +56,9 @@ export const initialWebhooksForm: Model["webhooksForm"] = {
   expiringId: null,
   testResult: null,
   deliveries: {},
+  overrideInFlight: 0,
+  overrideCellSeq: {},
+  webhookToggleSeq: {},
 };
 
 /** Channels shown for per-workspace overrides: email, in-app, and personal webhooks. */
@@ -67,7 +80,7 @@ export const WorkspaceNotifications = {
 
 function notificationsHandlers(model: Model, ctx: PageContext, wsId: WorkspaceId | undefined) {
   return {
-    ...overrideHandlers(model, wsId),
+    ...overrideHandlers(model, ctx, wsId),
     ...webhookLoadHandlers(model),
     ...webhookDraftHandlers(model, wsId),
     ...webhookActionHandlers(model, ctx, wsId),
@@ -103,7 +116,7 @@ function startLoads({
   };
 }
 
-function overrideHandlers(model: Model, wsId: WorkspaceId | undefined) {
+function overrideHandlers(model: Model, ctx: PageContext, wsId: WorkspaceId | undefined) {
   return {
     GotOverrides: ({ seq, data }) => ({
       model: { ...model, overrides: Remote.succeed(model.overrides, seq, data) },
@@ -111,33 +124,40 @@ function overrideHandlers(model: Model, wsId: WorkspaceId | undefined) {
     FailedOverrides: ({ seq, failure }) => ({
       model: { ...model, overrides: Remote.fail(model.overrides, seq, failure) },
     }),
-    ToggledOverride: ({ topic, channel, enabled }) => {
-      const patch = ViewModels.overrideTogglePatch({
-        rows: overrideRowsOf(model),
-        topic,
-        channel,
-        enabled,
-      });
-      if (wsId === undefined || Option.isNone(patch)) return { model };
+    ToggledOverride: ({ topic, channel, enabled }) =>
+      toggleOverride(model, wsId, topic, channel, enabled),
+    ClickedResetOverride: ({ topic, channel }) => resetOverride(model, wsId, topic, channel),
+    SavedOverrides: ({ data }) => {
+      const nextInFlight = Math.max(0, model.webhooksForm.overrideInFlight - 1);
       return {
-        model: { ...model, actionFailure: null },
-        commands: [cmdSaveOverrides(wsId, patch.value)],
+        model: {
+          ...withForm(model, { overrideInFlight: nextInFlight }),
+          overrides:
+            nextInFlight === 0
+              ? { _tag: "Loaded", seq: Remote.seqOf(model.overrides), data }
+              : model.overrides,
+        },
       };
     },
-    ClickedResetOverride: ({ topic, channel }) => {
-      const patch = ViewModels.overrideResetPatch({ rows: overrideRowsOf(model), topic, channel });
-      if (wsId === undefined || Option.isNone(patch)) return { model };
-      return {
-        model: { ...model, actionFailure: null },
-        commands: [cmdSaveOverrides(wsId, patch.value)],
-      };
-    },
-    SavedOverrides: ({ data }) => ({
-      model: {
-        ...model,
-        overrides: { _tag: "Loaded", seq: Remote.seqOf(model.overrides), data },
-      },
+    QueuedOverrides: () => ({
+      model: withForm(model, {
+        overrideInFlight: Math.max(0, model.webhooksForm.overrideInFlight - 1),
+      }),
     }),
+    FailedSaveOverrides: ({ topic, channel, previous, seq, failure }) => {
+      const nextInFlight = Math.max(0, model.webhooksForm.overrideInFlight - 1);
+      const isLatest =
+        (model.webhooksForm.overrideCellSeq[overrideCellKey(topic, channel)] ?? 0) === seq;
+      return {
+        model: {
+          ...withForm(model, { overrideInFlight: nextInFlight }),
+          overrides: isLatest
+            ? mapOverrides(model, (d) => restoreOverrideEntry(d, topic, channel, previous))
+            : model.overrides,
+          actionFailure: notificationsFailure(ctx, model, failure),
+        },
+      };
+    },
   } satisfies Partial<UpdateHandlers>;
 }
 
@@ -228,14 +248,30 @@ function onCreatedWebhook(
 function webhookActionHandlers(model: Model, ctx: PageContext, wsId: WorkspaceId | undefined) {
   const t = translator(ctx.locale);
   return {
-    ToggledWebhookEnabled: ({ id, enabled }) =>
-      busyWith(model, id, wsId === undefined ? undefined : cmdSetWebhookEnabled(wsId, id, enabled)),
-    UpdatedWebhook: ({ webhook }) => ({
-      model: {
-        ...withForm(model, { busyId: null }),
-        webhooks: mapWebhooks(model, (webhooks) => ViewModels.upsertWebhook({ webhooks, webhook })),
-      },
-    }),
+    ToggledWebhookEnabled: ({ id, enabled }) => toggleWebhookEnabled(model, wsId, id, enabled),
+    UpdatedWebhook: ({ webhook, seq }) => {
+      const latest = model.webhooksForm.webhookToggleSeq[webhook.id] ?? 0;
+      if (seq !== undefined && seq !== latest) return { model };
+      return {
+        model: {
+          ...model,
+          webhooks: mapWebhooks(model, (webhooks) =>
+            ViewModels.upsertWebhook({ webhooks, webhook }),
+          ),
+        },
+      };
+    },
+    QueuedWebhookToggle: () => ({ model }),
+    FailedWebhookToggle: ({ id, enabled, seq, failure }) => {
+      const isLatest = (model.webhooksForm.webhookToggleSeq[id] ?? 0) === seq;
+      return {
+        model: {
+          ...model,
+          webhooks: isLatest ? setWebhookEnabledInList(model, id, !enabled) : model.webhooks,
+          actionFailure: notificationsFailure(ctx, model, failure),
+        },
+      };
+    },
     ClickedTestWebhook: ({ id }) =>
       busyWith(model, id, wsId === undefined ? undefined : cmdTestWebhook(wsId, id)),
     TestedWebhook: ({ id, result }) => ({
@@ -479,6 +515,158 @@ function isNotificationsSection(ctx: PageContext): boolean {
   return ctx.route._tag === "Settings" && ctx.route.section === "notifications";
 }
 
+function notificationsFailure(ctx: PageContext, model: Model, failure: Failure): Failure | null {
+  return isNotificationsSection(ctx) ? failure : model.actionFailure;
+}
+
+function overrideCellKey(topic: AlertTopic, channel: NotificationChannel): string {
+  return `${topic}:${channel}`;
+}
+
+function toggleOverride(
+  model: Model,
+  wsId: WorkspaceId | undefined,
+  topic: AlertTopic,
+  channel: NotificationChannel,
+  enabled: boolean,
+): PageReturn<Model, Message> {
+  const data = Remote.dataOf(model.overrides);
+  if (wsId === undefined || data === undefined) return { model };
+  const patch = ViewModels.overrideTogglePatch({
+    rows: overrideRowsOf(model),
+    topic,
+    channel,
+    enabled,
+  });
+  if (Option.isNone(patch)) return { model };
+  const previous = findOverrideEntry(data, topic, channel);
+  const key = overrideCellKey(topic, channel);
+  const seq = (model.webhooksForm.overrideCellSeq[key] ?? 0) + 1;
+  return {
+    model: {
+      ...withForm(model, {
+        overrideInFlight: model.webhooksForm.overrideInFlight + 1,
+        overrideCellSeq: { ...model.webhooksForm.overrideCellSeq, [key]: seq },
+      }),
+      actionFailure: null,
+      overrides: mapOverrides(model, (d) => withOverrideToggle(d, topic, channel, enabled)),
+    },
+    commands: [cmdSaveOverrides(wsId, patch.value, { topic, channel, previous, seq })],
+  };
+}
+
+function resetOverride(
+  model: Model,
+  wsId: WorkspaceId | undefined,
+  topic: AlertTopic,
+  channel: NotificationChannel,
+): PageReturn<Model, Message> {
+  const data = Remote.dataOf(model.overrides);
+  if (wsId === undefined || data === undefined) return { model };
+  const patch = ViewModels.overrideResetPatch({ rows: overrideRowsOf(model), topic, channel });
+  if (Option.isNone(patch)) return { model };
+  const previous = findOverrideEntry(data, topic, channel);
+  const key = overrideCellKey(topic, channel);
+  const seq = (model.webhooksForm.overrideCellSeq[key] ?? 0) + 1;
+  return {
+    model: {
+      ...withForm(model, {
+        overrideInFlight: model.webhooksForm.overrideInFlight + 1,
+        overrideCellSeq: { ...model.webhooksForm.overrideCellSeq, [key]: seq },
+      }),
+      actionFailure: null,
+      overrides: mapOverrides(model, (d) => withOverrideReset(d, topic, channel)),
+    },
+    commands: [cmdSaveOverrides(wsId, patch.value, { topic, channel, previous, seq })],
+  };
+}
+
+function toggleWebhookEnabled(
+  model: Model,
+  wsId: WorkspaceId | undefined,
+  id: WebhookId,
+  enabled: boolean,
+): PageReturn<Model, Message> {
+  if (wsId === undefined) return { model };
+  const seq = (model.webhooksForm.webhookToggleSeq[id] ?? 0) + 1;
+  return {
+    model: {
+      ...withForm(model, {
+        webhookToggleSeq: { ...model.webhooksForm.webhookToggleSeq, [id]: seq },
+      }),
+      actionFailure: null,
+      webhooks: setWebhookEnabledInList(model, id, enabled),
+    },
+    commands: [cmdSetWebhookEnabled(wsId, id, enabled, seq)],
+  };
+}
+
+function mapOverrides(
+  model: Model,
+  f: (prefs: OverridePrefs) => OverridePrefs,
+): Model["overrides"] {
+  return model.overrides._tag === "Loaded" || model.overrides._tag === "Refreshing"
+    ? { ...model.overrides, data: f(model.overrides.data) }
+    : model.overrides;
+}
+
+function findOverrideEntry(
+  prefs: OverridePrefs,
+  topic: AlertTopic,
+  channel: NotificationChannel,
+): OverrideEntry | null {
+  return Option.getOrNull(
+    Arr.findFirst(prefs.preferences, (p) => p.topic === topic && p.channel === channel),
+  );
+}
+
+function withOverrideToggle(
+  prefs: OverridePrefs,
+  topic: AlertTopic,
+  channel: NotificationChannel,
+  enabled: boolean,
+): OverridePrefs {
+  const matches = (p: OverrideEntry) => p.topic === topic && p.channel === channel;
+  return Arr.some(prefs.preferences, matches)
+    ? {
+        preferences: Arr.map(prefs.preferences, (p) =>
+          matches(p) && !p.mandatory ? { ...p, enabled, inherited: false } : p,
+        ),
+      }
+    : {
+        preferences: [
+          ...prefs.preferences,
+          { topic, channel, enabled, digestMode: "instant", mandatory: false, inherited: false },
+        ],
+      };
+}
+
+function withOverrideReset(
+  prefs: OverridePrefs,
+  topic: AlertTopic,
+  channel: NotificationChannel,
+): OverridePrefs {
+  return {
+    preferences: Arr.filter(
+      prefs.preferences,
+      (p) => !(p.topic === topic && p.channel === channel),
+    ),
+  };
+}
+
+function restoreOverrideEntry(
+  prefs: OverridePrefs,
+  topic: AlertTopic,
+  channel: NotificationChannel,
+  previous: OverrideEntry | null,
+): OverridePrefs {
+  if (previous === null) return withOverrideReset(prefs, topic, channel);
+  const matches = (p: OverrideEntry) => p.topic === topic && p.channel === channel;
+  return Arr.some(prefs.preferences, matches)
+    ? { preferences: Arr.map(prefs.preferences, (p) => (matches(p) ? previous : p)) }
+    : { preferences: [...prefs.preferences, previous] };
+}
+
 function withForm(model: Model, form: Partial<Model["webhooksForm"]>): Model {
   return { ...model, webhooksForm: { ...model.webhooksForm, ...form } };
 }
@@ -487,9 +675,15 @@ function mapWebhooks(
   model: Model,
   f: (webhooks: ReadonlyArray<WebhookView>) => ReadonlyArray<WebhookView>,
 ): Model["webhooks"] {
-  return model.webhooks._tag === "Loaded"
+  return model.webhooks._tag === "Loaded" || model.webhooks._tag === "Refreshing"
     ? { ...model.webhooks, data: { webhooks: f(model.webhooks.data.webhooks) } }
     : model.webhooks;
+}
+
+function setWebhookEnabledInList(model: Model, id: WebhookId, enabled: boolean): Model["webhooks"] {
+  return mapWebhooks(model, (webhooks) =>
+    Arr.map(webhooks, (w) => (w.id === id ? { ...w, enabled } : w)),
+  );
 }
 
 /** Starts one webhook request unless another is in flight. */
@@ -534,14 +728,24 @@ function cmdLoadWebhooks(workspaceId: WorkspaceId, seq: number) {
 function cmdSaveOverrides(
   workspaceId: WorkspaceId,
   payload: typeof WorkspaceNotificationPreferencesPatch.Type,
+  rollback: {
+    readonly topic: AlertTopic;
+    readonly channel: NotificationChannel;
+    readonly previous: OverrideEntry | null;
+    readonly seq: number;
+  },
 ) {
   return cmd(
     Message,
     "Settings.SaveOverrides",
-    request(
-      (c) => c.workspaceNotifications.updatePreferences({ params: { workspaceId }, payload }),
-      (data): Message => Message.SavedOverrides({ data }),
-      (failure): Message => Message.FailedWebhookAction({ failure }),
+    queuedWrite(
+      "workspaceNotifications.updatePreferences",
+      { workspaceId, payload },
+      {
+        confirmed: (data): Message => Message.SavedOverrides({ data }),
+        queued: (edit): Message => Message.QueuedOverrides({ edit }),
+        failed: (failure): Message => Message.FailedSaveOverrides({ ...rollback, failure }),
+      },
     ),
   );
 }
@@ -566,18 +770,24 @@ function cmdCopyWebhookSecret(secret: string): PageCommand<Message> {
   );
 }
 
-function cmdSetWebhookEnabled(workspaceId: WorkspaceId, webhookId: WebhookId, enabled: boolean) {
+function cmdSetWebhookEnabled(
+  workspaceId: WorkspaceId,
+  webhookId: WebhookId,
+  enabled: boolean,
+  seq: number,
+) {
   return cmd(
     Message,
     "Settings.UpdateWebhook",
-    request(
-      (c) =>
-        c.workspaceWebhooks.updateWebhook({
-          params: { workspaceId, webhookId },
-          payload: { enabled },
-        }),
-      (webhook): Message => Message.UpdatedWebhook({ webhook }),
-      (failure): Message => Message.FailedWebhookAction({ failure }),
+    queuedWrite(
+      "workspaceWebhooks.updateWebhook",
+      { workspaceId, webhookId, payload: { enabled } },
+      {
+        confirmed: (webhook): Message => Message.UpdatedWebhook({ webhook, seq }),
+        queued: (edit): Message => Message.QueuedWebhookToggle({ id: webhookId, edit }),
+        failed: (failure): Message =>
+          Message.FailedWebhookToggle({ id: webhookId, enabled, seq, failure }),
+      },
     ),
   );
 }

@@ -18,6 +18,7 @@ import {
   type IntentState,
   isCreateKind,
   isReviewKind,
+  isUnrevisionedKind,
   type Reply,
   type StorageScope,
   type TargetRef,
@@ -174,7 +175,7 @@ const sendable = (intent: Intent, now: number): boolean =>
   !replayExpired(intent, now) &&
   intent.target?._tag !== "Pending" &&
   (isCreateKind(intent.kind) ||
-    intent.kind === "notifications.markRead" ||
+    isUnrevisionedKind(intent.kind) ||
     intent.expectedRevision !== null);
 
 /** The heads of every aggregate, in creation order. Only a head may drain. */
@@ -286,7 +287,10 @@ const confirm = (outbox: Outbox, intent: Intent, reply: Extract<Reply, { _tag: "
   return Option.match(Arr.head(onAggregate(retargeted, aggregate)), {
     onNone: () => retargeted,
     onSome: (follower) =>
-      follower.expectedRevision === null && !isCreateKind(follower.kind) && reply.revision !== null
+      follower.expectedRevision === null &&
+      !isCreateKind(follower.kind) &&
+      !isUnrevisionedKind(follower.kind) &&
+      reply.revision !== null
         ? replace(retargeted, { ...follower, expectedRevision: reply.revision })
         : retargeted,
   });

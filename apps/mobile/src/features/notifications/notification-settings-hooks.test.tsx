@@ -6,14 +6,18 @@ import {
   WorkspaceNotificationPreferences,
 } from "@kvitbit/api-contract";
 import { WebhookDeliveryId, WorkspaceId } from "@kvitbit/domain/contract";
+import { sessionCookie } from "@kvitbit/ui-port/api/transport";
 import { NOTIFICATION_CHANNELS, overrideRows } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import type { ReactNode } from "react";
+import { makeSessionApiRunner } from "../../runtime/api-client-runtime";
 import { ApiProvider } from "../../runtime/api-provider-view";
+import { ApiContext } from "../../runtime/api-runtime";
 import { clientRoot, waitForRender } from "../../testing/client-root";
 import { installExpoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { TestProviders } from "../../testing/providers";
@@ -114,6 +118,8 @@ const deliveryJson = (id: string, redeliveredFromId: string | null = null) =>
 
 const requests: Array<{ readonly line: string; readonly body: string }> = [];
 let failNext = false;
+let unavailable = false;
+let holdPatch: Deferred.Deferred<void> | null = null;
 
 const respondPersonalWebhook = (req: Request, path: string): Response => {
   if (Str.endsWith("/rotate-secret")(path))
@@ -142,7 +148,13 @@ const respondPersonalWebhook = (req: Request, path: string): Response => {
   return Response.json({ _tag: "NotFound", entity: "Route" }, { status: 404 });
 };
 
-const respond = (req: Request, path: string, body: string): Response => {
+const respond = async (req: Request, path: string, body: string): Promise<Response> => {
+  if (holdPatch !== null && req.method === "PATCH") {
+    await Deferred.await(holdPatch).pipe(Effect.runPromise);
+  }
+  if (unavailable) {
+    return Response.json({ _tag: "Unavailable" }, { status: 503 });
+  }
   if (failNext) {
     failNext = false;
     return Response.json({ _tag: "Unavailable" }, { status: 503 });
@@ -326,15 +338,20 @@ describe("notification settings hooks against a stub API", () => {
         Option.flatMap((row) => Arr.findFirst(row.cells, (c) => c.channel === "email")),
         Option.getOrUndefined,
       );
+    const beforeToggle = requests.length;
     current().toggle({ topic: "member.joined", channel: "email" }, true);
     await waitForRender({
-      check: () => requests.length > 0 && emailCell()?.inherited === false,
+      check: () => requests.length > beforeToggle && emailCell()?.inherited === false,
       attempts: 50,
     });
     expect(sent(`PATCH /api/v1/workspaces/${WS}/notification-preferences`)).toBe(true);
 
+    const beforeReset = requests.length;
     current().reset({ topic: "member.joined", channel: "email" });
-    await waitForRender({ check: () => emailCell()?.inherited === true, attempts: 50 });
+    await waitForRender({
+      check: () => requests.length > beforeReset && emailCell()?.inherited === true,
+      attempts: 50,
+    });
     expect(requests.at(-1)?.body).toContain('"inherit":true');
   });
 
@@ -495,5 +512,245 @@ describe("notification settings hooks against a stub API", () => {
     current().remove(loaded.id);
     await waitForRender({ check: () => current().webhooks.length === 0, attempts: 50 });
     expect(current().deliveries.openId).toBeNull();
+  });
+
+  test("useNotificationTiming keeps optimistic timezone and quiet hours when queued offline", async () => {
+    const api = makeSessionApiRunner({
+      origin: server.url.origin,
+      credentials: sessionCookie,
+      acceptLanguage: () => "en",
+      userId: "timing-offline-test",
+    });
+    let timing: Probed<Parameters<typeof TimingProbe>[0]> | undefined;
+    const current = () => {
+      if (timing === undefined) throw new Error("timing not rendered");
+      return timing;
+    };
+    const loaded = decode(NotificationPreferences, prefsJson("Europe/Prague"));
+    try {
+      unavailable = true;
+      await root.render(
+        <TestProviders>
+          <ApiContext.Provider value={api}>
+            <TimingProbe
+              key="timing-offline"
+              loaded={loaded}
+              sink={(v) => {
+                timing = v;
+              }}
+            />
+          </ApiContext.Provider>
+        </TestProviders>,
+      );
+
+      current().setTimeZone("UTC");
+      current().commitQuiet({ enabled: true, start: "22:00", end: "07:00" });
+      await waitForRender({
+        check: () => current().quietAutosave.state.status._tag === "WaitingToSync",
+        attempts: 100,
+        label: "quiet hours queued",
+      });
+      expect(current().prefs.timeZone).toBe("UTC");
+      expect(current().prefs.quietHours).toEqual({ enabled: true, start: "22:00", end: "07:00" });
+      expect(current().error).toBeNull();
+      const outbox = await api.store((store) => store.outbox({ _tag: "Account" }));
+      if (outbox._tag === "Err") throw new Error(outbox.error._tag);
+      expect(Arr.map(outbox.value, (row) => row.kind)).toContain("notifications.updatePreferences");
+    } finally {
+      unavailable = false;
+      await root.render(null);
+      await api.dispose();
+    }
+  });
+
+  test("useWorkspaceOverrides updates optimistically, rolls back on failure, and keeps queued edits offline", async () => {
+    let overrides: Probed<Parameters<typeof OverridesProbe>[0]> | undefined;
+    const current = () => {
+      if (overrides === undefined) throw new Error("overrides not rendered");
+      return overrides;
+    };
+    const emailCell = () =>
+      Arr.findFirst(current().rows, (r) => r.topic === "member.joined").pipe(
+        Option.flatMap((row) => Arr.findFirst(row.cells, (c) => c.channel === "email")),
+        Option.getOrUndefined,
+      );
+    const loaded = overrideRows({
+      prefs: decode(WorkspaceNotificationPreferences, workspacePrefsJson(true)),
+      channels: NOTIFICATION_CHANNELS,
+    });
+
+    // 1. Optimistic flip while PATCH is in flight, then rollback on failure.
+    const gate = Deferred.makeUnsafe<void>();
+    holdPatch = gate;
+    failNext = true;
+    try {
+      await root.render(
+        within(
+          <OverridesProbe
+            key="overrides-optimistic"
+            workspaceId={WS}
+            loaded={loaded}
+            sink={(v) => {
+              overrides = v;
+            }}
+          />,
+        ),
+      );
+      expect(emailCell()?.enabled).toBe(false);
+      expect(emailCell()?.inherited).toBe(true);
+
+      current().toggle({ topic: "member.joined", channel: "email" }, true);
+      await waitForRender({
+        check: () => emailCell()?.enabled === true && emailCell()?.inherited === false,
+        attempts: 50,
+        label: "optimistic override while PATCH in flight",
+      });
+
+      Deferred.succeed(gate, undefined).pipe(Effect.runSync);
+      await waitForRender({
+        check: () => current().error !== null && emailCell()?.enabled === false,
+        attempts: 100,
+        label: "failed override rolled back",
+      });
+      expect(emailCell()?.inherited).toBe(true);
+    } finally {
+      holdPatch = null;
+      Deferred.succeed(gate, undefined).pipe(Effect.runSync);
+    }
+
+    // 2. Offline queued override keeps optimistic cell without error.
+    const api = makeSessionApiRunner({
+      origin: server.url.origin,
+      credentials: sessionCookie,
+      acceptLanguage: () => "en",
+      userId: "overrides-offline-test",
+    });
+    try {
+      unavailable = true;
+      await root.render(
+        <TestProviders>
+          <ApiContext.Provider value={api}>
+            <OverridesProbe
+              key="overrides-offline"
+              workspaceId={WS}
+              loaded={loaded}
+              sink={(v) => {
+                overrides = v;
+              }}
+            />
+          </ApiContext.Provider>
+        </TestProviders>,
+      );
+      const beforeRequests = requests.length;
+      current().toggle({ topic: "member.joined", channel: "email" }, true);
+      await waitForRender({
+        check: () => requests.length > beforeRequests,
+        attempts: 100,
+        label: "queued workspace override sent",
+      });
+      const outbox = await api.store((store) =>
+        store.outbox({ _tag: "Workspace", workspaceId: WS }),
+      );
+      if (outbox._tag === "Err") throw new Error(outbox.error._tag);
+      expect(Arr.map(outbox.value, (row) => row.kind)).toContain(
+        "workspaceNotifications.updatePreferences",
+      );
+      expect(emailCell()?.enabled).toBe(true);
+      expect(emailCell()?.inherited).toBe(false);
+      expect(current().error).toBeNull();
+    } finally {
+      unavailable = false;
+      await root.render(null);
+      await api.dispose();
+    }
+  });
+
+  test("useWebhooks toggles enabled optimistically without busy lock, rolls back on failure, and keeps queued state offline", async () => {
+    let hooks: Probed<Parameters<typeof WebhooksProbe>[0]> | undefined;
+    const current = () => {
+      if (hooks === undefined) throw new Error("webhooks not rendered");
+      return hooks;
+    };
+    const loadedHook = decode(WebhookView, hookJson(true));
+
+    // 1. Optimistic flip without busy lock while PATCH is in flight, then rollback on failure.
+    const gate = Deferred.makeUnsafe<void>();
+    holdPatch = gate;
+    failNext = true;
+    try {
+      await root.render(
+        within(
+          <WebhooksProbe
+            key="webhooks-optimistic"
+            workspaceId={WS}
+            loaded={[loadedHook]}
+            sink={(v) => {
+              hooks = v;
+            }}
+          />,
+        ),
+      );
+      current().setEnabled(loadedHook.id, false);
+      await waitForRender({
+        check: () => current().webhooks[0]?.enabled === false,
+        attempts: 50,
+        label: "optimistic webhook disable while PATCH in flight",
+      });
+      expect(current().busy).toBeNull();
+
+      Deferred.succeed(gate, undefined).pipe(Effect.runSync);
+      await waitForRender({
+        check: () => current().error !== null && current().webhooks[0]?.enabled === true,
+        attempts: 100,
+        label: "failed webhook toggle rolled back",
+      });
+    } finally {
+      holdPatch = null;
+      Deferred.succeed(gate, undefined).pipe(Effect.runSync);
+    }
+
+    // 2. Offline queued toggle keeps optimistic state without error.
+    const api = makeSessionApiRunner({
+      origin: server.url.origin,
+      credentials: sessionCookie,
+      acceptLanguage: () => "en",
+      userId: "webhooks-offline-test",
+    });
+    try {
+      unavailable = true;
+      await root.render(
+        <TestProviders>
+          <ApiContext.Provider value={api}>
+            <WebhooksProbe
+              key="webhooks-offline"
+              workspaceId={WS}
+              loaded={[loadedHook]}
+              sink={(v) => {
+                hooks = v;
+              }}
+            />
+          </ApiContext.Provider>
+        </TestProviders>,
+      );
+      const beforeRequests = requests.length;
+      current().setEnabled(loadedHook.id, false);
+      await waitForRender({
+        check: () => requests.length > beforeRequests,
+        attempts: 100,
+        label: "queued webhook toggle sent",
+      });
+      const outbox = await api.store((store) =>
+        store.outbox({ _tag: "Workspace", workspaceId: WS }),
+      );
+      if (outbox._tag === "Err") throw new Error(outbox.error._tag);
+      expect(Arr.map(outbox.value, (row) => row.kind)).toContain("workspaceWebhooks.updateWebhook");
+      expect(current().webhooks[0]?.enabled).toBe(false);
+      expect(current().busy).toBeNull();
+      expect(current().error).toBeNull();
+    } finally {
+      unavailable = false;
+      await root.render(null);
+      await api.dispose();
+    }
   });
 });

@@ -97,7 +97,6 @@ export const settings = {
   "settings.bankMailFeed.forwardingConfirm": "Potvrzení přeposílání od {email}",
   "settings.bankMailFeed.forwardingApprove": "Potvrdit přeposílání",
   "settings.bankMailFeed.forwardingCode": "Potvrzovací kód: {code}",
-  "settings.bankMailFeed.saved": "Nastavení příjmu plateb uloženo.",
 
   "settings.branding.title": "Vzhled dokladů",
   "settings.branding.logo": "Logo",

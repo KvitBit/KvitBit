@@ -32,7 +32,6 @@ import { useWorkspaceOverrides } from "./use-workspace-overrides";
 
 function OverrideTopicCard(props: {
   readonly row: OverrideRow;
-  readonly busy: boolean;
   readonly onToggle: (intent: OverrideIntent, enabled: boolean) => void;
   readonly onReset: (intent: OverrideIntent) => void;
 }) {
@@ -50,7 +49,7 @@ function OverrideTopicCard(props: {
                 label={text(cell.label)}
                 description={text(cell.source)}
                 value={cell.enabled}
-                disabled={cell.locked || props.busy}
+                disabled={cell.locked}
                 onChange={(enabled) => props.onToggle(intent, enabled)}
               />
               {!cell.inherited && (
@@ -58,7 +57,6 @@ function OverrideTopicCard(props: {
                   <Button
                     label={t("workspace.notifications.reset")}
                     kind="text"
-                    disabled={props.busy}
                     className="-ml-3"
                     onPress={() => props.onReset(intent)}
                   />
@@ -75,7 +73,6 @@ function OverrideTopicCard(props: {
 export function WorkspaceOverridesView(props: {
   readonly rows: ReadonlyArray<OverrideRow>;
   readonly error: UiError | null;
-  readonly busy: boolean;
   readonly onToggle: (intent: OverrideIntent, enabled: boolean) => void;
   readonly onReset: (intent: OverrideIntent) => void;
 }) {
@@ -91,7 +88,6 @@ export function WorkspaceOverridesView(props: {
             <OverrideTopicCard
               key={row.topic}
               row={row}
-              busy={props.busy}
               onToggle={props.onToggle}
               onReset={props.onReset}
             />
@@ -104,7 +100,6 @@ export function WorkspaceOverridesView(props: {
             <OverrideTopicCard
               key={row.topic}
               row={row}
-              busy={props.busy}
               onToggle={props.onToggle}
               onReset={props.onReset}
             />
@@ -121,7 +116,6 @@ function LoadedOverrides(props: Parameters<typeof useWorkspaceOverrides>[0]) {
     <WorkspaceOverridesView
       rows={overrides.rows}
       error={overrides.error}
-      busy={overrides.busy}
       onToggle={overrides.toggle}
       onReset={overrides.reset}
     />

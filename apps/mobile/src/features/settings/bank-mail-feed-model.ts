@@ -3,10 +3,27 @@ import type {
   BankMailFeedView,
   BankMailInboundOutcome,
 } from "@kvitbit/domain/contract";
+import { isOlderFeedRevision } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Result from "effect/Result";
 import * as Str from "effect/String";
 import type { BadgeTone } from "../../ui";
+
+export {
+  areAllowedSendersValid,
+  type BankMailFeedDirtyFields,
+  type BankMailFeedDraft,
+  CLEAN_FEED_DIRTY_FIELDS,
+  canAutosaveFeedDraft,
+  diffFeedPatch,
+  dirtyFieldsFromDiff,
+  feedDraftFromView,
+  isOlderFeedRevision,
+  mergeFeedWithDraft,
+  parseAllowedSenders,
+  rebaseUntouchedDraft,
+  sameFeedDraft,
+} from "@kvitbit/ui-port/view-models";
 
 const ALLOWED_GMAIL_HOSTS: ReadonlySet<string> = new Set([
   "mail-settings.google.com",
@@ -15,7 +32,6 @@ const ALLOWED_GMAIL_HOSTS: ReadonlySet<string> = new Set([
 ]);
 
 const GMAIL_APPROVE_PATH = /^\/mail\/vf-[A-Za-z0-9_%-]+$/;
-const SENDER_SPLIT = /[\n,;]+/;
 
 /** Strictly permits Gmail forwarding approval links (`/mail/vf-...`) and rejects cancel/other URLs. */
 export const isSafeGmailApproveUrl = (raw: string | null | undefined): raw is string => {
@@ -29,23 +45,6 @@ export const isSafeGmailApproveUrl = (raw: string | null | undefined): raw is st
   if (!ALLOWED_GMAIL_HOSTS.has(Str.toLowerCase(url.hostname))) return false;
   return GMAIL_APPROVE_PATH.test(url.pathname);
 };
-
-/** Parses newline- or comma-separated allowed forwarding senders (emails or domains). */
-export const parseAllowedSenders = (raw: string): ReadonlyArray<string> => {
-  const seen = new Set<string>();
-  const out: Array<string> = [];
-  for (const part of Str.split(SENDER_SPLIT)(raw)) {
-    const clean = Str.toLowerCase(Str.trim(part));
-    if (clean !== "" && !seen.has(clean)) {
-      seen.add(clean);
-      out.push(clean);
-    }
-  }
-  return out;
-};
-
-export const formatAllowedSenders = (senders: ReadonlyArray<string>): string =>
-  Arr.join(senders, "\n");
 
 export const inboundOutcomeTone = (outcome: BankMailInboundOutcome): BadgeTone => {
   switch (outcome) {
@@ -70,6 +69,18 @@ export const indexFeedsByAccount = (
 ): ReadonlyMap<BankAccountId, BankMailFeedView> =>
   new Map(Arr.map(feeds, (feed) => [feed.bankAccountId, feed] as const));
 
+export const selectNewerFeed = ({
+  remote,
+  fallback,
+}: {
+  readonly remote: BankMailFeedView | undefined;
+  readonly fallback: BankMailFeedView | undefined;
+}): BankMailFeedView | undefined => {
+  if (remote === undefined) return fallback;
+  if (fallback === undefined) return remote;
+  return isOlderFeedRevision({ incoming: remote, current: fallback }) ? fallback : remote;
+};
+
 export const upsertFeed = ({
   feeds,
   updated,
@@ -77,10 +88,17 @@ export const upsertFeed = ({
   readonly feeds: ReadonlyArray<BankMailFeedView>;
   readonly updated: BankMailFeedView;
 }): ReadonlyArray<BankMailFeedView> => {
-  const hasMatch = Arr.some(feeds, (feed) => feed.bankAccountId === updated.bankAccountId);
-  return hasMatch
-    ? Arr.map(feeds, (feed) => (feed.bankAccountId === updated.bankAccountId ? updated : feed))
-    : [...feeds, updated];
+  let matched = false;
+  let changed = false;
+  const next = Arr.map(feeds, (feed) => {
+    if (feed.bankAccountId !== updated.bankAccountId) return feed;
+    matched = true;
+    if (isOlderFeedRevision({ incoming: updated, current: feed })) return feed;
+    changed = true;
+    return updated;
+  });
+  if (!matched) return [...feeds, updated];
+  return changed ? next : feeds;
 };
 
 export const shortTimestamp = (iso: string): string => Str.replace("T", " ")(Str.slice(0, 16)(iso));

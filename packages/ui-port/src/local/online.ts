@@ -54,6 +54,8 @@ const ID_KEYS: ReadonlyMap<string, (id: string) => string> = new Map([
   ["expenseId", (id: string) => aggregateKey.expense({ _tag: "Server", id })],
   ["contactId", (id: string) => aggregateKey.contact({ _tag: "Server", id })],
   ["contact", (id: string) => aggregateKey.contact({ _tag: "Server", id })],
+  ["bankAccountId", aggregateKey.bankMailFeed],
+  ["webhookId", aggregateKey.webhook],
 ]);
 const MAX_SCAN_DEPTH = 6;
 

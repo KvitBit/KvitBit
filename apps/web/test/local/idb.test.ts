@@ -15,6 +15,7 @@ import {
   databaseName,
   emptyCache,
   emptyPlan,
+  INTENT_KINDS,
   type Intent,
   LocalPersistence,
   type LocalPersistenceService,
@@ -438,6 +439,10 @@ describe("IndexedDB persistence: connection lifecycle", () => {
     [2, "contacts.create", "templates.removeSchedule"],
     [3, "templates.create", "priceList.create"],
     [3, "templates.create", "expenses.record"],
+    [4, "priceList.create", "notifications.updatePreferences"],
+    [4, "priceList.create", "workspaceNotifications.updatePreferences"],
+    [4, "expenses.record", "workspaceWebhooks.updateWebhook"],
+    [4, "expenses.record", "bankMovements.updateFeed"],
   ] as const)(
     "upgrading a live v%i outbox preserves %s and fences old clients before %s",
     async (version, priorKind, newKind) => {
@@ -469,6 +474,34 @@ describe("IndexedDB persistence: connection lifecycle", () => {
       );
     },
   );
+
+  test("SCOPE_VERSION matches the known INTENT_KINDS vocabulary (ADR-0014 invariant 2)", () => {
+    // Adding an IntentKind must bump SCOPE_VERSION in both apps/web and apps/mobile so older tabs
+    // receive versionchange instead of failing to decode the new outbox row.
+    expect(SCOPE_VERSION).toBe(5);
+    expect([...INTENT_KINDS]).toEqual([
+      "priceList.create",
+      "priceList.update",
+      "expenses.record",
+      "expenses.edit",
+      "templates.create",
+      "templates.update",
+      "templates.removeSchedule",
+      "notifications.markRead",
+      "notifications.updatePreferences",
+      "workspaceNotifications.updatePreferences",
+      "workspaceWebhooks.updateWebhook",
+      "bankMovements.updateFeed",
+      "contacts.create",
+      "contacts.update",
+      "documents.createDraft",
+      "documents.editDraft",
+      "documents.discardDraft",
+      "workspace.updateSettings",
+      "branding.updateBranding",
+      "account.updatePreferences",
+    ]);
+  });
 
   test("versionchange closes the connection and turns the scope read-only", async () => {
     const { environment, real } = fakeIndexedDb();

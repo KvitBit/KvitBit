@@ -506,4 +506,83 @@ describe("offline template and inbox writes", () => {
     expect(result.reply).toMatchObject({ _tag: "Ok", body: null });
     expect(result.calls[0]?.url.pathname).toEndWith("/notifications/" + DOC + "/read");
   });
+
+  test("idempotent config writes route to their PATCH endpoints without If-Match", async () => {
+    const accountPrefs = {
+      preferences: [],
+      timeZone: "Europe/Prague",
+      quietHours: { enabled: false, start: "22:00", end: "07:00" },
+    };
+    const accountResult = await send(
+      () => json(200)(accountPrefs),
+      intent("notifications.updatePreferences")({
+        scope: { _tag: "Account", userId: USER },
+        payload: { timeZone: "Europe/Prague" },
+        expectedRevision: null,
+      }),
+    );
+    expect(accountResult.reply).toMatchObject({ _tag: "Ok" });
+    expect(accountResult.calls[0]?.method).toBe("PATCH");
+    expect(accountResult.calls[0]?.url.pathname).toEndWith("/account/notification-preferences");
+
+    const wsPrefs = { preferences: [] };
+    const wsPrefsResult = await send(
+      () => json(200)(wsPrefs),
+      intent("workspaceNotifications.updatePreferences")({
+        payload: { preferences: [{ topic: "member.joined", channel: "email", enabled: false }] },
+        expectedRevision: null,
+      }),
+    );
+    expect(wsPrefsResult.reply).toMatchObject({ _tag: "Ok" });
+    expect(wsPrefsResult.calls[0]?.method).toBe("PATCH");
+    expect(wsPrefsResult.calls[0]?.url.pathname).toEndWith("/notification-preferences");
+
+    const webhook = {
+      id: DOC,
+      name: "Hook",
+      url: "https://hooks.example.test/v1",
+      topics: ["member.joined"],
+      enabled: false,
+      lastDeliveredAt: null,
+      lastError: null,
+      previousSecretExpiresAt: null,
+      createdAt: "2026-01-01T00:00:00.000Z",
+    };
+    const webhookResult = await send(
+      () => json(200)(webhook),
+      intent("workspaceWebhooks.updateWebhook")({
+        payload: { enabled: false },
+        expectedRevision: null,
+      }),
+      DOC,
+    );
+    expect(webhookResult.reply).toMatchObject({ _tag: "Ok" });
+    expect(webhookResult.calls[0]?.method).toBe("PATCH");
+    expect(webhookResult.calls[0]?.url.pathname).toEndWith(`/webhooks/${DOC}`);
+
+    const feed = {
+      id: DOC,
+      bankAccountId: DOC,
+      configured: true,
+      enabled: true,
+      address: "bank.token12345678901234567890abcd@kvitbit.com",
+      tokenEpoch: 1,
+      allowForwarded: false,
+      allowedSenders: [],
+      lastReceivedAt: null,
+      lastOutcome: null,
+      revision: 2,
+    };
+    const feedResult = await send(
+      () => json(200)(feed),
+      intent("bankMovements.updateFeed")({
+        payload: { enabled: true },
+        expectedRevision: null,
+      }),
+      DOC,
+    );
+    expect(feedResult.reply).toMatchObject({ _tag: "Ok", revision: 2 });
+    expect(feedResult.calls[0]?.method).toBe("PATCH");
+    expect(feedResult.calls[0]?.url.pathname).toEndWith(`/bank-mail/feeds/${DOC}`);
+  });
 });

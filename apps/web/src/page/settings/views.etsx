@@ -56,7 +56,7 @@ import { bannerVariants, buttonVariants, cn, ui } from "../../ui/styles";
 import { canOpenImport } from "../import/access";
 import { viewImport } from "../import/view.etsx";
 import { viewAddressBooks } from "./address-books-view.etsx";
-import { findFeedForAccount } from "./bank-mail-feed";
+import { effectiveBankMailFeeds, findFeedForAccount } from "./bank-mail-feed";
 import { viewBankMailFeedCell, viewBankMailFeedPanel } from "./bank-mail-feed-view.etsx";
 import { sCopy } from "./copy";
 import { EmailTextsEditor } from "./email-texts-view.etsx";
@@ -478,7 +478,7 @@ const viewBankAccountTable = (
   editable: boolean,
   rows: ReadonlyArray<BankAccount>,
 ): Markup => {
-  const feeds = Remote.dataOf(model.bankMailFeeds) ?? [];
+  const feeds = effectiveBankMailFeeds(model);
   const selectedFeedId = model.bankMailFeedPanel.selectedAccountId;
   return (
     <Table<BankAccount>
