@@ -1,85 +1,36 @@
+import * as Domain from "@kvitbit/domain/contract";
 import { pgEnum } from "drizzle-orm/pg-core";
 
 /**
- * Literal tuples copied from the spec unions, in spec order. Each tuple backs one Postgres enum.
- * `@kvitbit/domain` will own the canonical unions; a cross-package equality test pins them together.
- * Citations are `docs/design/<file>:<line>`.
+ * Postgres enum definitions. Domain-backed tuples derive directly from `@kvitbit/domain/contract`;
+ * DB-owned tuples carry their spec citations (`docs/design/<file>:<line>`).
  */
+// Tuple order is Postgres enum order (append only; reordering/removing causes drizzle-kit to drop & recreate the type).
 
-/** core-ports.md:75 `Role`. */
-export const roleValues = ["owner", "admin", "member", "accountant"] as const;
-/** core-ports.md:536,544 invitation role (`Role` without "owner"). */
-export const invitationRoleValues = ["admin", "member", "accountant"] as const;
-/** core-ports.md:537,546 invitation status. */
-export const invitationStatusValues = ["pending", "expired", "revoked", "accepted"] as const;
-/** core-ports.md:76 `TaxRegime`. */
-export const taxRegimeValues = ["non_vat_payer", "vat_payer", "identified_person"] as const;
-/** core-ports.md:77 `Locale`. */
-export const localeValues = ["cs", "en", "pl", "sk", "uk", "vi"] as const;
-/** core-ports.md:78 `DocumentKind`. */
-export const documentKindValues = [
-  "invoice",
-  "proforma",
-  "payment_tax_document",
-  "credit_note",
-] as const;
+export const roleValues = Domain.Role.literals;
+export const invitationRoleValues = Domain.InvitationRole.literals;
+export const invitationStatusValues = Domain.InvitationStatus.literals;
+export const taxRegimeValues = Domain.TaxRegime.literals;
+export const localeValues = Domain.Locale.literals;
+export const documentKindValues = Domain.DocumentKind.literals;
 /** core-ports.md:652 `DocumentInput.kind`; also Schedule `issueAs` (core-ports.md:943). */
 export const draftableKindValues = ["invoice", "proforma"] as const;
-/** core-ports.md:684-685 document status. */
-export const documentStatusValues = ["draft", "issued", "cancelled"] as const;
-/** core-ports.md:686-688 document settlement. */
-export const documentSettlementValues = [
-  "unpaid",
-  "partially_paid",
-  "paid",
-  "overpaid",
-  "credited",
-] as const;
-/** core-ports.md:80 `PaymentMethod`. */
-export const paymentMethodValues = ["bank_transfer", "cash", "card", "other"] as const;
-/** core-ports.md:91-98 `VatTreatment`. */
-export const vatTreatmentValues = [
-  "standard",
-  "reduced",
-  "exempt_intra_eu_goods",
-  "reverse_charge",
-  "outside_scope",
-] as const;
-/** core-ports.md:700 document relation. */
-export const documentRelationValues = [
-  "corrects",
-  "corrected_by",
-  "advance_of",
-  "tax_document_for",
-  "final_invoice_for",
-  "deducts",
-] as const;
+export const documentStatusValues = Domain.DocumentStatus.literals;
+export const documentSettlementValues = Domain.DocumentSettlement.literals;
+export const paymentMethodValues = Domain.PaymentMethod.literals;
+export const vatTreatmentValues = Domain.VatTreatment.literals;
+export const documentRelationValues = Domain.DocumentRelation.literals;
 /** core-ports.md:697 FX source. */
 export const fxSourceValues = ["cnb", "manual"] as const;
-/** core-ports.md:702 delivery purpose. */
-export const deliveryPurposeValues = ["document", "reminder"] as const;
-/** core-ports.md:702,763 delivery status. */
+export const deliveryPurposeValues = Domain.DeliveryPurpose.literals;
 /** `deferred` is notification-only (quiet hours, ADR-0011); a CHECK keeps it off `deliveries`. */
-export const deliveryStatusValues = [
-  "queued",
-  "sending",
-  "sent",
-  "failed",
-  "skipped",
-  "deferred",
-] as const;
-/** ADR-0009 Member Alert severity. */
-export const alertSeverityValues = ["info", "warning", "critical"] as const;
-/** ADR-0009 `alert_events.status`: fan-out intent state. */
-export const alertEventStatusValues = ["pending", "fanning_out", "fanned_out", "failed"] as const;
-/** ADR-0009 notification channels; only external channels get delivery rows. */
-export const notificationChannelValues = ["in_app", "email", "push", "webhook"] as const;
-/** ADR-0011 email cadence. */
-export const digestModeValues = ["instant", "daily", "weekly", "off"] as const;
-/** ADR-0010 push transports. */
-export const pushPlatformValues = ["android_fcm", "ios_apns", "web_push"] as const;
-/** core-ports.md:779 `PdfTemplate`. */
-export const pdfTemplateValues = ["classic", "modern_minimal"] as const;
+export const deliveryStatusValues = Domain.NotificationDeliveryStatus.literals;
+export const alertSeverityValues = Domain.AlertSeverity.literals;
+export const alertEventStatusValues = Domain.AlertEventStatus.literals;
+export const notificationChannelValues = Domain.NotificationChannel.literals;
+export const digestModeValues = Domain.DigestMode.literals;
+export const pushPlatformValues = Domain.PushPlatform.literals;
+export const pdfTemplateValues = Domain.PdfTemplate.literals;
 /** core-ports.md:1085 payment rounding. */
 export const paymentRoundingValues = ["none", "whole_unit"] as const;
 /** core-ports.md:591,597 Contact role. */
@@ -92,8 +43,7 @@ export const remindersChoiceValues = ["on", "off", "inherit"] as const;
 export const shareEventKindValues = ["view", "download"] as const;
 /** core-ports.md:888-890 share event device. */
 export const shareDeviceValues = ["desktop", "mobile", "tablet", "unknown"] as const;
-/** core-ports.md:919-923 expense status. */
-export const expenseStatusValues = ["complete", "incomplete"] as const;
+export const expenseStatusValues = Domain.ExpenseStatus.literals;
 /** core-ports.md:939-943,1190-1194 `ScheduleRule.every` keys (structural union in the spec). */
 export const cadenceUnitValues = ["weeks", "months", "years"] as const;
 /** core-ports.md:963-966 recurring run outcome. */
@@ -102,8 +52,7 @@ export const recurringOutcomeValues = ["issued", "failed", "skipped_missed"] as 
 export const recurringSendStateValues = ["none", "pending", "queued", "failed"] as const;
 /** core-ports.md:1014-1018 export status. */
 export const exportStatusValues = ["running", "ready", "failed"] as const;
-/** core-ports.md:165 `Channel`. */
-export const channelValues = ["web", "mobile", "api", "mcp"] as const;
+export const channelValues = Domain.Channel.literals;
 /** core-ports.md:126 `ClientRef.kind`. */
 export const clientKindValues = ["api_key", "mcp"] as const;
 /** core-ports.md:222-226 System caller job tags. */
@@ -114,44 +63,8 @@ export const systemJobValues = [
   "DataExport",
   "BankMailFeed",
 ] as const;
-/** core-ports.md:313-316 `EntityKind`. */
-export const entityKindValues = [
-  "Workspace",
-  "Member",
-  "Invitation",
-  "Contact",
-  "PriceListItem",
-  "Document",
-  "Payment",
-  "Expense",
-  "Attachment",
-  "Template",
-  "Schedule",
-  "NumberingSeries",
-  "BankAccount",
-  "BankMailFeed",
-  "BankMovement",
-  "ShareLink",
-  "BrandingImage",
-  "Export",
-  "ApiKey",
-  "McpGrant",
-] as const;
-/** core-ports.md:168-170 `ScopeArea`. Stored scopes are `${ScopeArea}:${"read" | "write"}` text. */
-export const scopeAreaValues = [
-  "workspace",
-  "members",
-  "contacts",
-  "catalog",
-  "documents",
-  "payments",
-  "expenses",
-  "templates",
-  "reports",
-  "share",
-  "notifications",
-  "webhooks",
-] as const;
+export const entityKindValues = Domain.EntityKind.literals;
+export const scopeAreaValues = Domain.SCOPE_AREAS;
 /** http-mcp-contracts.md:98 `AccessMode`. */
 export const accessModeValues = ["read", "read_write", "custom"] as const;
 /** core-ports.md:1266 `BotScope`. */
@@ -162,21 +75,10 @@ export const botScopeValues = [
   "password_reset",
   "invitation_accept",
 ] as const;
-/** core-ports.md:144, http-mcp-contracts.md:640 `ThemePresetId`. */
-export const themePresetIdValues = [
-  "graphite_atelier",
-  "forest",
-  "ocean",
-  "plum",
-  "sand",
-  "graphite",
-] as const;
-/** http-mcp-contracts.md:643 `ThemeMode`. */
-export const themeModeValues = ["system", "light", "dark"] as const;
-/** http-mcp-contracts.md:645 `ThemeStyle`; default "elegant" (core-ports.md:151). */
-export const themeStyleValues = ["elegant", "cozy"] as const;
-/** http-mcp-contracts.md:642 `ThemeContrast`. */
-export const themeContrastValues = ["standard", "medium", "high"] as const;
+export const themePresetIdValues = Domain.ThemePresetId.literals;
+export const themeModeValues = Domain.ThemeMode.literals;
+export const themeStyleValues = Domain.ThemeStyle.literals;
+export const themeContrastValues = Domain.ThemeContrast.literals;
 
 export const role = pgEnum("role", roleValues);
 export const invitationRole = pgEnum("invitation_role", invitationRoleValues);
@@ -229,34 +131,11 @@ export const contactsBackend = pgEnum("contacts_backend", contactsBackendValues)
 export const addressBookKind = pgEnum("address_book_kind", addressBookKindValues);
 export const addressBookHealth = pgEnum("address_book_health", addressBookHealthValues);
 
-/** ADR-0015 Bank Mail Feed & Bank Movements enums. */
-export const bankProviderValues = ["fio", "airbank", "csas", "csob", "kb", "rb", "moneta"] as const;
-export const bankMovementDirectionValues = ["in", "out"] as const;
-export const bankMovementStatusValues = [
-  "unmatched",
-  "partially_matched",
-  "matched",
-  "ignored",
-] as const;
-export const bankMovementReviewReasonValues = [
-  "unmatched",
-  "ambiguous_match",
-  "currency_mismatch",
-  "target_not_payable",
-  "possible_duplicate",
-  "manual_reopen",
-  "ambiguous_vs_in_description",
-] as const;
-export const bankMailInboundOutcomeValues = [
-  "matched",
-  "unmatched",
-  "duplicate",
-  "ignored_non_payment",
-  "forwarding_confirmation",
-  "unparseable",
-  "auth_rejected",
-  "feed_disabled",
-] as const;
+export const bankProviderValues = Domain.BankProvider.literals;
+export const bankMovementDirectionValues = Domain.BankMovementDirection.literals;
+export const bankMovementStatusValues = Domain.BankMovementStatus.literals;
+export const bankMovementReviewReasonValues = Domain.BankMovementReviewReason.literals;
+export const bankMailInboundOutcomeValues = Domain.BankMailInboundOutcome.literals;
 export const bankProvider = pgEnum("bank_provider", bankProviderValues);
 export const bankMovementDirection = pgEnum("bank_movement_direction", bankMovementDirectionValues);
 export const bankMovementStatus = pgEnum("bank_movement_status", bankMovementStatusValues);

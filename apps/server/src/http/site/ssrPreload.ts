@@ -25,7 +25,6 @@ import type { Analytics } from "../../runtime/analytics";
 import { visitorHash } from "../edge/middleware";
 import type { RateLimiter } from "../edge/RateLimiter";
 import { acceptLanguageLocale, type ClientIpConfig, clientIp } from "../edge/request";
-import { jsonizeSharedDocumentView } from "../groups/documents/jsonize";
 import { deviceFromUserAgent } from "../groups/publicShare";
 
 export type SsrInitialPageData =
@@ -92,7 +91,7 @@ const preloadShare = Effect.fn("preloadSsrShare")(function* (
   if (Option.isSome(deps.analytics) && !view.value.viewerIsIssuer) {
     yield* deps.analytics.value.capture({ event: "share_link_opened" });
   }
-  return { _tag: "Share", token, doc: jsonizeSharedDocumentView(view.value) };
+  return { _tag: "Share", token, doc: view.value };
 });
 
 const preloadInvitation = Effect.fn("preloadSsrInvitation")(function* (

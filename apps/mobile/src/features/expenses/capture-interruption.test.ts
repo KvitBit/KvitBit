@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { ExpenseId, Invalid, WorkspaceSummary } from "@kvitbit/domain/contract";
+import { ExpenseId, ExpenseInput, Invalid, WorkspaceSummary } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
@@ -52,7 +52,7 @@ const decodeScope = Fn.flow(
   Effect.runSync,
 );
 const encodePayload = Fn.flow(
-  Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown)),
+  Schema.encodeEffect(Schema.fromJsonString(Schema.toCodecJson(ExpenseInput))),
   Effect.runSync,
 );
 

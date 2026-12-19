@@ -13,7 +13,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import { useEffect, useRef, useState } from "react";
-import { runFeatureCallback } from "../ui-effect";
+import { runFeatureCallback } from "./ui-effect";
 
 export type AutosaveAdapterResult<TResult = void> =
   | { readonly _tag: "Confirmed"; readonly value?: TResult | undefined }

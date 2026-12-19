@@ -13,7 +13,9 @@
         "@effect/openapi-generator": "4.2.0",
         "@effect/platform-bun": "4.2.1",
         "@effect/tsgo": "0.76.0",
+        "@kvitbit/alchemy": "workspace:*",
         "@kvitbit/effect-ui-jsx": "workspace:*",
+        "@kvitbit/mobile": "workspace:*",
         "@playwright/test": "1.65.1",
         "@types/bun": "1.4.5",
         "@types/pg": "8.23.1",
@@ -39,6 +41,7 @@
         "@kvitbit/api-contract": "workspace:*",
         "@kvitbit/brand": "workspace:*",
         "@kvitbit/domain": "workspace:*",
+        "@kvitbit/local-adapters": "workspace:*",
         "@kvitbit/ui-port": "workspace:*",
         "@op-engineering/op-sqlite": "19.0.7",
         "@react-native-async-storage/async-storage": "3.1.1",
@@ -52,7 +55,6 @@
         "expo-crypto": "~58.0.8",
         "expo-document-picker": "~58.0.5",
         "expo-file-system": "~58.0.17",
-        "expo-font": "~58.0.12",
         "expo-image-picker": "~58.0.10",
         "expo-linking": "~58.0.17",
         "expo-localization": "~58.0.5",
@@ -111,6 +113,11 @@
         "effect": "4.2.1",
         "posthog-node": "^6.8.4",
       },
+      "devDependencies": {
+        "@kvitbit/alchemy": "workspace:*",
+        "@kvitbit/mobile": "workspace:*",
+        "@kvitbit/web": "workspace:*",
+      },
     },
     "apps/web": {
       "name": "@kvitbit/web",
@@ -120,6 +127,7 @@
         "@kvitbit/api-contract": "workspace:*",
         "@kvitbit/domain": "workspace:*",
         "@kvitbit/effect-ui-jsx": "workspace:*",
+        "@kvitbit/local-adapters": "workspace:*",
         "@kvitbit/ui-port": "workspace:*",
         "@ui-sdk/core": "0.1.0-beta.24",
         "@ui-sdk/web": "0.1.0-beta.24",
@@ -182,6 +190,7 @@
       },
       "devDependencies": {
         "@effect/sql-pg": "4.2.0",
+        "@kvitbit/core": "workspace:*",
         "@types/qrcode": "1.5.6",
       },
     },
@@ -228,7 +237,6 @@
       "name": "@kvitbit/db",
       "version": "0.0.0",
       "dependencies": {
-        "@effect/sql-pg": "4.2.0",
         "@kvitbit/domain": "workspace:*",
         "drizzle-orm": "1.0.0-rc.5",
         "effect": "4.2.1",
@@ -266,6 +274,16 @@
       },
       "peerDependencies": {
         "vite": "8.4.2",
+      },
+    },
+    "packages/local-adapters": {
+      "name": "@kvitbit/local-adapters",
+      "version": "0.0.0",
+      "dependencies": {
+        "@kvitbit/api-contract": "workspace:*",
+        "@kvitbit/domain": "workspace:*",
+        "@kvitbit/ui-port": "workspace:*",
+        "effect": "4.2.1",
       },
     },
     "packages/ui-port": {
@@ -766,6 +784,8 @@
     "@kvitbit/domain": ["@kvitbit/domain@workspace:packages/domain"],
 
     "@kvitbit/effect-ui-jsx": ["@kvitbit/effect-ui-jsx@workspace:packages/effect-ui-jsx"],
+
+    "@kvitbit/local-adapters": ["@kvitbit/local-adapters@workspace:packages/local-adapters"],
 
     "@kvitbit/mobile": ["@kvitbit/mobile@workspace:apps/mobile"],
 

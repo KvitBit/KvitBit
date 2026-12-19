@@ -10,12 +10,21 @@ import type {
   Invalid,
   NotFound,
   Unavailable,
+  WebhookCreateInput,
   WebhookDeliveryId,
   WebhookId,
+  WebhookPatchInput,
+  WebhookTestResult,
 } from "@kvitbit/domain/contract";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 import type { WebhookDeliveryLogStatus } from "./webhooks-repo";
+
+export type {
+  WebhookCreateInput,
+  WebhookPatchInput,
+  WebhookTestResult,
+} from "@kvitbit/domain/contract";
 
 export const WEBHOOK_ROTATE_GRACE_DEFAULT_SECONDS = 86_400;
 export const WEBHOOK_ROTATE_GRACE_MAX_SECONDS = 604_800;
@@ -32,25 +41,6 @@ export interface WebhookView {
   readonly lastDeliveredAt: string | null;
   readonly lastError: string | null;
   readonly createdAt: string;
-}
-
-export interface WebhookCreateInput {
-  readonly name: string;
-  readonly url: string;
-  readonly topics: ReadonlyArray<AlertTopic>;
-}
-
-export interface WebhookPatchInput {
-  readonly name?: string | undefined;
-  readonly url?: string | undefined;
-  readonly topics?: ReadonlyArray<AlertTopic> | undefined;
-  readonly enabled?: boolean | undefined;
-}
-
-export interface WebhookTestResult {
-  readonly delivered: boolean;
-  readonly status: number | null;
-  readonly error: string | null;
 }
 
 export interface WebhookRotateInput {

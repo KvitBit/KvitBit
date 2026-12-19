@@ -5,9 +5,14 @@
  * their field annotations, so a description here is public documentation.
  */
 import * as Arr from "effect/Array";
+import * as Context from "effect/Context";
+import type * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import * as Struct from "effect/Struct";
+import type { Caller } from "../caller";
+import type { Forbidden, Invalid, NotFound, Unavailable } from "../errors";
+import type { WebhookId } from "../ids";
 import {
   AlertSeverity,
   type AlertTopic,
@@ -391,3 +396,64 @@ export const WebhookPayload = Schema.Union([WebhookEvent, WebhookTestEvent]).ann
   identifier: "WebhookPayload",
   title: "Kvitbit webhook payload",
 });
+
+export interface WebhookView {
+  readonly id: WebhookId;
+  readonly name: string;
+  readonly url: string;
+  readonly topics: ReadonlyArray<AlertTopic>;
+  readonly enabled: boolean;
+  readonly lastDeliveredAt: string | null;
+  readonly lastError: string | null;
+  readonly createdAt: string;
+}
+
+export interface WebhookCreateInput {
+  readonly name: string;
+  readonly url: string;
+  readonly topics: ReadonlyArray<AlertTopic>;
+}
+
+export interface WebhookPatchInput {
+  readonly name?: string | undefined;
+  readonly url?: string | undefined;
+  readonly topics?: ReadonlyArray<AlertTopic> | undefined;
+  readonly enabled?: boolean | undefined;
+}
+
+export interface WebhookTestResult {
+  readonly delivered: boolean;
+  readonly status: number | null;
+  readonly error: string | null;
+}
+
+type WebhookFail = Unavailable | Forbidden;
+
+/**
+ * `Webhooks` (ADR-0011): Workspace webhook configuration. Owners and admins only; every
+ * create, update, delete and test writes an AuditEntry without the secret. The secret is
+ * generated in core, stored encrypted and returned only by `create`.
+ */
+export class Webhooks extends Context.Service<
+  Webhooks,
+  {
+    readonly list: (caller: Caller) => Effect.Effect<ReadonlyArray<WebhookView>, WebhookFail>;
+    readonly create: (
+      caller: Caller,
+      input: WebhookCreateInput,
+    ) => Effect.Effect<
+      { readonly webhook: WebhookView; readonly secret: string },
+      Invalid | WebhookFail
+    >;
+    readonly update: (
+      caller: Caller,
+      id: WebhookId,
+      patch: WebhookPatchInput,
+    ) => Effect.Effect<WebhookView, Invalid | NotFound | WebhookFail>;
+    readonly remove: (caller: Caller, id: WebhookId) => Effect.Effect<void, NotFound | WebhookFail>;
+    readonly test: (
+      caller: Caller,
+      id: WebhookId,
+    ) => Effect.Effect<WebhookTestResult, NotFound | WebhookFail>;
+  }
+>()("@kvitbit/domain/modules/webhooks") {}

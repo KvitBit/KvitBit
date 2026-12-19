@@ -22,7 +22,8 @@ import {
   useState,
 } from "react";
 import { useReloadSignal } from "../../runtime/api-runtime";
-import { runFeatureEffect } from "../ui-effect";
+import type { useRequestOwner } from "../shared/request-mutation";
+import { runFeatureEffect } from "../shared/ui-effect";
 import type { BankAccountOption, WorkspaceDefaultsView } from "./codecs";
 import {
   createEmptyLine,
@@ -41,7 +42,6 @@ import {
   editorReferencesReady,
   findEditorContact,
 } from "./editor-references";
-import type { useRequestOwner } from "./request-mutation";
 import { openImportedDraft, type recordImportedDraftWrite } from "./template-import";
 
 export type DocumentEditorProps =

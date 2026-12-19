@@ -26,15 +26,11 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as EffectString from "effect/String";
 import * as TestClock from "effect/testing/TestClock";
-import { Alerts, StartedAlertJobs } from "../../../src/modules/notifications";
+import { Alerts } from "../../../src/modules/notifications";
 import {
   EXPORT_RETENTION_MILLIS,
   exportBlobKey,
-  FakeExportWorkflow,
-  FakeReportPdfRenderer,
   ReportsSource,
-  ReportsSourceFake,
-  ReportsTestLayer,
 } from "../../../src/modules/reports";
 import {
   ExportJobs,
@@ -47,7 +43,14 @@ import { ReceivablesView, ReportViewData, RevenueView } from "../../../src/modul
 import { withIdempotency } from "../../../src/shared/idempotency";
 import { CoreStore, StoreUnavailable } from "../../../src/store/CoreStore";
 import type { InMemoryPortsLive } from "../../../src/testing";
-import { FixtureRates } from "../../../src/testing";
+import {
+  FakeExportWorkflow,
+  FakeReportPdfRenderer,
+  FixtureRates,
+  ReportsSourceFake,
+  ReportsTestLayer,
+  StartedAlertJobs,
+} from "../../../src/testing";
 import {
   account,
   MemoryBlobStorage,
@@ -76,7 +79,7 @@ const run = <A, E>(
 ) => runTest(caller, Effect.provide(body, ReportsTestLayer), { fixings });
 
 const reportView = (value: ReportView) =>
-  Schema.decodeUnknownOption(ReportViewData)(value).pipe(Option.getOrThrow);
+  Schema.decodeOption(ReportViewData)(value).pipe(Option.getOrThrow);
 const receivablesView = (value: ReportView) =>
   Schema.decodeUnknownOption(ReceivablesView)(value).pipe(Option.getOrThrow);
 const revenueView = (value: ReportView) =>

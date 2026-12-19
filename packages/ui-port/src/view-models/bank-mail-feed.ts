@@ -8,7 +8,7 @@ import * as Str from "effect/String";
 
 const SENDER_SEPARATORS = /[\n,;]+/;
 /** Matches `ALLOWED_SENDER_PATTERN` in `@kvitbit/core` (`bankMovements/feeds.ts`). */
-export const ALLOWED_BANK_MAIL_SENDER_PATTERN =
+const ALLOWED_BANK_MAIL_SENDER_PATTERN =
   /^(?:@?[a-z0-9.-]+\.[a-z]{2,}|[^@\s]+@[a-z0-9.-]+\.[a-z]{2,})$/i;
 
 export interface BankMailFeedDraft {
@@ -34,7 +34,7 @@ export const parseAllowedSenders = (raw: string): ReadonlyArray<string> => {
 export const formatAllowedSenders = (senders: ReadonlyArray<string>): string =>
   Arr.join(senders, "\n");
 
-export const isValidAllowedSender = (entry: string): boolean =>
+const isValidAllowedSender = (entry: string): boolean =>
   ALLOWED_BANK_MAIL_SENDER_PATTERN.test(entry);
 
 export const areAllowedSendersValid = (senders: ReadonlyArray<string>): boolean =>

@@ -3,7 +3,6 @@
  * environment, then the config file (the API key from the keyring account it names), then the
  * built-in default.
  */
-import * as os from "node:os";
 import { CLI_CONFIG_FILE, CLI_DEFAULT_BASE_URL, CLI_ENV } from "@kvitbit/api-contract";
 import * as Config from "effect/Config";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -14,6 +13,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { usageError, usageFailure } from "./errors";
+import { CliHost } from "./host";
 import { Keyring, storeInKeyring } from "./keyring";
 
 /** The config file stays readable by its owner only: it holds an API key. */
@@ -31,7 +31,7 @@ export type StoredConfig = typeof StoredConfig.Type;
 const StoredConfigJson = Schema.fromJsonString(StoredConfig);
 const StoredConfigText = Schema.fromJsonString(StoredConfig, { space: 2 });
 
-export type Source = "flag" | "env" | "keychain" | "config" | "default";
+type Source = "flag" | "env" | "keychain" | "config" | "default";
 
 export interface Resolved<A> {
   readonly value: Option.Option<A>;
@@ -74,26 +74,29 @@ export const configPath = Effect.fn("cli.configPath")(function* () {
   const xdg = yield* envValue("XDG_CONFIG_HOME");
   if (Option.isSome(xdg))
     return path.join(xdg.value, CLI_CONFIG_FILE.directory, CLI_CONFIG_FILE.file);
-  // os.homedir() throws when neither HOME nor the user database names one.
-  const home = yield* Effect.try({
-    try: () => os.homedir(),
-    catch: () => usageError("Cannot find the home directory. Set XDG_CONFIG_HOME."),
-  });
-  return path.join(home, ".config", CLI_CONFIG_FILE.directory, CLI_CONFIG_FILE.file);
+  const host = yield* CliHost;
+  const home = yield* host.homedir;
+  if (Option.isNone(home)) {
+    return yield* usageError("Cannot find the home directory. Set XDG_CONFIG_HOME.");
+  }
+  return path.join(home.value, ".config", CLI_CONFIG_FILE.directory, CLI_CONFIG_FILE.file);
 });
 
 export const readStored = Effect.fn("cli.readStored")(function* (file: string) {
   const fs = yield* FileSystem.FileSystem;
-  if (!(yield* fs.exists(file))) return {};
-  const text = yield* fs.readFileString(file);
-  return yield* Schema.decodeEffect(StoredConfigJson)(text).pipe(
+  const text = yield* fs.readFileString(file).pipe(
+    Effect.asSome,
+    Effect.catchReason("PlatformError", "NotFound", () => Effect.succeedNone),
+  );
+  if (Option.isNone(text)) return {};
+  return yield* Schema.decodeEffect(StoredConfigJson)(text.value).pipe(
     Effect.mapError(() =>
       usageError(`The config file ${file} is not valid. Fix it or run \`kvitbit config clear\`.`),
     ),
   );
 });
 
-export interface StoredWrite {
+interface StoredWrite {
   readonly file: string;
   readonly stored: StoredConfig;
 }
@@ -102,7 +105,7 @@ export interface StoredWrite {
  * Writes a new file at mode 0600 next to the config and renames it over the old one, so the key
  * is never in a file with wider permissions and a crash leaves the previous config intact.
  */
-export const writeStored = Effect.fn("cli.writeStored")(function* ({ file, stored }: StoredWrite) {
+const writeStored = Effect.fn("cli.writeStored")(function* ({ file, stored }: StoredWrite) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   yield* fs.makeDirectory(path.dirname(file), { recursive: true, mode: DIRECTORY_MODE });
@@ -116,7 +119,7 @@ export const writeStored = Effect.fn("cli.writeStored")(function* ({ file, store
   }).pipe(Effect.onError(() => Effect.ignore(fs.remove(staged))));
 });
 
-export const removeStored = Effect.fn("cli.removeStored")(function* (file: string) {
+const removeStored = Effect.fn("cli.removeStored")(function* (file: string) {
   const fs = yield* FileSystem.FileSystem;
   const existed = yield* fs.exists(file);
   if (existed) yield* fs.remove(file);
@@ -168,7 +171,7 @@ const keyringAccountFor = (baseUrl: string, file: string) =>
  * Saves the key in the keyring (verified by reading it back) or, failing that, in the file, and
  * records which one in `keyringAccount`. Call `dropPreviousEntry` once the new config is written.
  */
-export const persistApiKey = Effect.fn("cli.persistApiKey")(function* (
+const persistApiKey = Effect.fn("cli.persistApiKey")(function* (
   file: string,
   previous: StoredConfig,
   apiKey: string,
@@ -186,7 +189,7 @@ export const persistApiKey = Effect.fn("cli.persistApiKey")(function* (
  * Removes the previous login's keyring entry after the config that replaced it is written, so a
  * failed or interrupted save never leaves the old config pointing at a removed entry.
  */
-export const dropPreviousEntry = Effect.fn("cli.dropPreviousEntry")(function* (
+const dropPreviousEntry = Effect.fn("cli.dropPreviousEntry")(function* (
   previous: StoredConfig,
   stored: StoredConfig,
 ) {
@@ -194,6 +197,46 @@ export const dropPreviousEntry = Effect.fn("cli.dropPreviousEntry")(function* (
   if (previous.keyringAccount === stored.keyringAccount) return;
   const keyring = yield* Keyring;
   yield* keyring.remove(previous.keyringAccount);
+});
+
+export type KeyStorage = "keychain" | "config";
+
+export interface SaveStoredConfig {
+  readonly file: string;
+  readonly apiKey?: Option.Option<string>;
+  /** Base URL for the keyring slot when saving a key; defaults to `previous.baseUrl ?? CLI_DEFAULT_BASE_URL`. */
+  readonly baseUrl?: Option.Option<string>;
+  /** Pure transform producing the config to write from the state after persisting any API key. */
+  readonly build: (current: StoredConfig) => StoredConfig;
+}
+
+/**
+ * Coordinates the config save sequence (`readStored` -> `persistApiKey` when a key is given ->
+ * `build` -> `writeStored` -> `dropPreviousEntry`). Overlapping saves can still race on the
+ * config file (last rename wins), while each login's unique keyring slot keeps pointers valid.
+ */
+export const saveStoredConfig = Effect.fn("cli.saveStoredConfig")(function* (
+  params: SaveStoredConfig,
+) {
+  const previous = yield* readStored(params.file);
+  const apiKey = params.apiKey ?? Option.none();
+  const baseUrl = params.baseUrl ?? Option.none();
+  const persisted = yield* Option.match(apiKey, {
+    onNone: () => Effect.succeed({ stored: previous, storage: Option.none<KeyStorage>() }),
+    onSome: (key) =>
+      persistApiKey(
+        params.file,
+        previous,
+        key,
+        Option.getOrElse(baseUrl, () => previous.baseUrl ?? CLI_DEFAULT_BASE_URL),
+      ).pipe(
+        Effect.map((saved) => ({ stored: saved.stored, storage: Option.some(saved.storage) })),
+      ),
+  });
+  const stored = params.build(persisted.stored);
+  yield* writeStored({ file: params.file, stored });
+  yield* dropPreviousEntry(previous, stored);
+  return { stored, storage: persisted.storage };
 });
 
 const forgetKeyringEntry = Effect.fn("cli.forgetKeyringEntry")(function* (stored: StoredConfig) {

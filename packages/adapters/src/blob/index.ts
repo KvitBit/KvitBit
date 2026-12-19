@@ -1,19 +1,6 @@
-/** BlobStorage adapters (core-ports section 6): GCS (hosted), local disk (self-hosted), memory. */
-export { InvalidBlobKey } from "./common";
+/** BlobStorage and bucket-reader adapters (core-ports section 6): GCS, local disk, memory. */
+export { BucketObjectNotFound, type BucketReader, InvalidBlobKey } from "./common";
 export { GcsBlobStorage, type GcsBlobStorageOptions } from "./gcs";
-export {
-  GcsAccessToken,
-  GcsAccessTokenError,
-  type GcsAccessTokenService,
-  GcsAccessTokens,
-  metadataServerTokenUrl,
-} from "./gcs-access-token";
-export {
-  type GcsServiceAccountKey,
-  type GcsSignedUrlRequest,
-  gcsSignedUrl,
-  gcsV4CanonicalRequest,
-  signGcsV4Url,
-} from "./gcs-signed-url";
-export { LocalDiskBlobStorage, type LocalDiskBlobStorageOptions } from "./local-disk";
+export { GcsAccessTokenError, GcsAccessTokens } from "./gcs-access-token";
+export { LocalDiskBlobStorage } from "./local-disk";
 export { MemoryBlobStorage } from "./memory";

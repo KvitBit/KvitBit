@@ -18,7 +18,6 @@ export {
   diffFeedPatch,
   dirtyFieldsFromDiff,
   feedDraftFromView,
-  formatAllowedSenders,
   isOlderFeedRevision,
   mergeFeedWithDraft,
   parseAllowedSenders,

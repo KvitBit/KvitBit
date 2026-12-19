@@ -40,6 +40,8 @@ on:
       - "packages/brand/package.json"
       - "packages/domain/src/**"
       - "packages/domain/package.json"
+      - "packages/local-adapters/src/**"
+      - "packages/local-adapters/package.json"
       - "packages/ui-port/src/**"
       - "packages/ui-port/package.json"
       - "bun.lock"

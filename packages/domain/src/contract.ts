@@ -138,9 +138,10 @@ export {
   ReopenBankMovementInput,
   UpdateBankMailFeedInput,
 } from "./modules/bankMovements";
-export type { ContactRole } from "./modules/contacts";
 export {
+  ContactAddress,
   ContactInput,
+  ContactRole,
   Contacts,
   ContactView,
   PriceList,
@@ -155,6 +156,7 @@ export type {
 export {
   ContactSnapshot,
   DeliveryStatus,
+  DocumentAddress,
   DocumentInput,
   DocumentPatch,
   DocumentQuery,
@@ -164,27 +166,41 @@ export {
   DocumentView,
   DueInput,
   FxOverride,
+  IssuerBankAccount,
   IssuerSnapshot,
   LineView,
 } from "./modules/documents";
 export type { TemplateSchedule } from "./modules/expenses";
 export {
   AttachmentView,
+  Deductibility,
+  ExpenseFxView,
   ExpenseInput,
   ExpensePatch,
   ExpenseQuery,
+  ExpenseSettlement,
   ExpenseStatus,
   ExpenseSummary,
   ExpenseSupplierCountry,
   ExpenseSupplierRef,
+  ExpenseSupplierView,
   Expenses,
+  ExpenseVatLineInput,
+  ExpenseVatLineView,
   ExpenseView,
   RecurringRunView,
+  ScheduleView,
+  SelfAssessedTreatment,
   TemplateInput,
   Templates,
   TemplateView,
 } from "./modules/expenses";
-export type { UnknownAlertParams } from "./modules/notifications";
+export type {
+  PushDeviceRecord,
+  PushDeviceRegistration,
+  PushTestResult,
+  UnknownAlertParams,
+} from "./modules/notifications";
 export {
   AlertEventStatus,
   AlertParams,
@@ -211,40 +227,46 @@ export {
   NotificationDeliveryStatus,
   PaymentRecordedV1,
   PaymentRemovedV1,
+  PushDevices,
   PushPlatform,
   RecurringFailedV1,
   TOPIC_DEFAULT_ENABLED,
   TOPIC_SCHEMAS,
   topicDefaultEnabled,
 } from "./modules/notifications";
-export type {
-  PaymentTarget,
-  RecordPaymentInput,
-} from "./modules/payments";
+export type { RecordPaymentInput } from "./modules/payments";
 export {
   Payments,
+  PaymentTarget,
   PaymentView,
   PublicShareLinks,
   SharedDocumentView,
   ShareViewEvent,
 } from "./modules/payments";
-export type {
-  ReportPeriod,
-  ReportQuery,
-} from "./modules/reports";
+export type { ReportQuery } from "./modules/reports";
 export {
+  AgingBucket,
+  AmountRow,
+  AmountTotals,
   CashflowPoint,
+  CashflowView,
   DashboardActivity,
   DashboardView,
   Dphdp3Field,
+  ExpensesView,
   ExportJobView,
   FxRateView,
   IncomeExpenseMode,
   isCorrectiveFiling,
+  ProfitRow,
+  ProfitView,
   ReceivableRow,
+  ReceivablesView,
   ReportKind,
+  ReportPeriod,
   Reports,
   ReportView,
+  RevenueView,
   TAX_FILING_TYPES,
   TaxExportProfileUse,
   TaxExportQuery,
@@ -257,6 +279,9 @@ export {
   TaxSubjectType,
   TaxSummaryKey,
   TaxSummaryLine,
+  VatLine,
+  VatSource,
+  VatSummaryView,
 } from "./modules/reports";
 export type { ChangeFeedQuery } from "./modules/sync";
 export {
@@ -299,11 +324,18 @@ export {
   TAX_WORKPLACES,
   workplaceOffice,
 } from "./modules/taxWorkplaces";
+export type {
+  WebhookCreateInput,
+  WebhookPatchInput,
+  WebhookTestResult,
+  WebhookView,
+} from "./modules/webhooks";
 export {
   WEBHOOK_TEST_TOPIC,
   WEBHOOK_TOPIC_EVENTS,
   WebhookEvent,
   WebhookPayload,
+  Webhooks,
   WebhookTestEvent,
 } from "./modules/webhooks";
 export type { AccessEvent } from "./modules/workspaces";
@@ -315,12 +347,19 @@ export {
   InvitationRole,
   InvitationStatus,
   InvitationView,
+  IssuingEntity,
   IssuingEntityPatch,
   MemberView,
   NewWorkspace,
   NumberingSeriesView,
+  PaymentRounding,
   RegistryResult,
+  ReminderSchedule,
+  SeriesByKind,
+  TaxRegimePeriod,
+  WorkspaceAddress,
   WorkspaceBranding,
+  WorkspaceDefaults,
   WorkspaceSettingsPatch,
   WorkspaceSummary,
   Workspaces,
@@ -339,8 +378,8 @@ export {
 } from "./scope";
 export type { FileDownload } from "./shared";
 export {
-  OpenStruct,
   ScheduleRule,
+  STATUTORY_CODES,
   StatutoryCode,
   StatutoryNote,
   VatBreakdown,

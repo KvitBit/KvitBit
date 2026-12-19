@@ -29,7 +29,6 @@ import type {
   LifecycleState,
 } from "../../../src/modules/documents";
 import {
-  DocumentFixtures,
   DocumentsRepo,
   isFullyCredited,
   LIFECYCLE_ACTIONS,
@@ -39,6 +38,7 @@ import {
 } from "../../../src/modules/documents";
 import { NumberingSeries } from "../../../src/modules/numbering";
 import { CoreStore } from "../../../src/store/CoreStore";
+import { DocumentFixtures } from "../../../src/testing";
 import { member, WORKSPACE_B, WORKSPACE_A as WS } from "../../helpers";
 import type { Services } from "./fixtures";
 import {

@@ -28,26 +28,29 @@ import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import {
-  DocumentActivityNone,
-  DocumentFakesLive,
-  DocumentFixtures,
   DocumentIssuers,
   DocumentPriceList,
   DocumentSender,
-  DocumentSenderStub,
   DocumentSummaryData,
   DocumentsLive,
   DocumentsRepo,
-  DocumentsRepoMemory,
   NUMBER_PER_KIND,
   SCHEDULE_OCCURRENCE,
 } from "../../../src/modules/documents";
 import { applyPatch, specFromInput } from "../../../src/modules/documents/compose";
-import { AlertsTestLayer } from "../../../src/modules/notifications";
-import { NumberingSeries, NumberingTestLayer } from "../../../src/modules/numbering";
+import { NumberingSeries } from "../../../src/modules/numbering";
 import { FxFixings } from "../../../src/shared/fx";
 import { makeRequestOutcome } from "../../../src/shared/requestOutcome";
 import { CoreStore, StoreUnavailable, UniqueViolation } from "../../../src/store/CoreStore";
+import {
+  AlertsTestLayer,
+  DocumentActivityNone,
+  DocumentFakesLive,
+  DocumentFixtures,
+  DocumentSenderStub,
+  DocumentsRepoMemory,
+  NumberingTestLayer,
+} from "../../../src/testing";
 import { member, runTest } from "../../helpers";
 import {
   as,

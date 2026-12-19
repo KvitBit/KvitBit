@@ -16,16 +16,16 @@ import { useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
 import { useRemote } from "../../runtime/api-runtime";
 import { useOverlay } from "../../ui";
-import { authErrorText } from "../auth/auth-error-text";
-import type { AuthClient, AuthResult, PasskeyView, SessionView } from "../auth/auth-port";
-import { useConfirmSignOut } from "../auth/confirm-sign-out";
+import { authErrorText } from "../shared/auth-error-text";
+import type { AuthClient, AuthResult, PasskeyView, SessionView } from "../shared/auth-port";
+import { useConfirmSignOut } from "../shared/confirm-sign-out";
+import { runFeatureEffect } from "../shared/ui-effect";
 import {
   type AutosaveAdapterResult,
   autosaveOutcomeFromError,
   useAutosave,
   type WriteAdapter,
 } from "../shared/use-autosave";
-import { runFeatureEffect } from "../ui-effect";
 import { confirmsOwnEmail } from "./account-delete-confirm";
 import type { AccountTab } from "./account-tab";
 

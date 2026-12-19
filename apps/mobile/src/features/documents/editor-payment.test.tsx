@@ -1,4 +1,4 @@
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { CurrencyCode } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
@@ -6,11 +6,11 @@ import * as Str from "effect/String";
 import type { ReactElement, SetStateAction } from "react";
 import { View } from "react-native";
 import { allText, findAll, hostTree } from "../../testing/element-tree";
-import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
+import { installExpoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { TestProviders } from "../../testing/providers";
 import type { EditorDraft } from "./editor-model";
 
-mock.module("expo-router", () => expoRouterStandIn({}));
+installExpoRouterStandIn();
 
 const { draftForNew } = await import("./editor-model");
 const { EditorPaymentSection } = await import("./editor-payment");

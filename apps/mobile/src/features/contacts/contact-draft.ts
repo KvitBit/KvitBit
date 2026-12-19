@@ -40,7 +40,7 @@ export const stashRegistryDraft = (form: ContactFormState & { readonly id: strin
 };
 
 /** The stashed draft for `record`, only while it still matches the loaded revision. */
-export const takeRegistryDraft = (record: ContactRecord): ContactFormState | null => {
+const takeRegistryDraft = (record: ContactRecord): ContactFormState | null => {
   const pending = pendingRegistryDrafts.get(record.id);
   pendingRegistryDrafts.delete(record.id);
   return pending?.editingRevision === record.revision ? pending : null;

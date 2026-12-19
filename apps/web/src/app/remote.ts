@@ -1,5 +1,7 @@
 /**
  * Remote data with sequence guards (ui-port-contracts 2.4, ADR-0005 Tier 2).
+ * Kept separate from `@kvitbit/ui-port/api`'s `Remote` because web models need `seq` guards
+ * and a Schema-encoded hydration shape (`remoteSchema`).
  *
  * Every load bumps `seq` in the Model and stamps the Command with it; a reply whose `seq` is not the
  * current one is stale (superseded by a newer load, a route change or a refresh) and is dropped, so

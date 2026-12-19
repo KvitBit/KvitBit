@@ -1,11 +1,17 @@
 import { describe, expect, test } from "bun:test";
+import {
+  account,
+  asCaller,
+  fixing,
+  onboard,
+  registry,
+  runCore,
+} from "@kvitbit/core/testing/scenarios";
 import { Documents, Expenses } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
-import { fixing, onboard, registry } from "../../../core/test/e2e/documents-fixtures";
-import { account, asCaller, runCore } from "../../../core/test/helpers";
 import {
   executeImportBundle,
   IMPORT_PROVIDERS,

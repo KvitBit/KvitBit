@@ -2,7 +2,7 @@
  * `PushDevicesRepo`: the user-level `push_devices` table (ADR-0010) and its in-memory twin.
  * Tokens are stored only as ciphertext; callers encrypt/decrypt with the PushTokenCipher.
  */
-import type { PushDeviceId, PushPlatform, UserId } from "@kvitbit/domain/contract";
+import type { PushDeviceId, PushDeviceRecord, UserId } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -11,17 +11,7 @@ import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import type { StoreUnavailable } from "../../store/CoreStore";
 
-export interface PushDeviceRecord {
-  readonly id: PushDeviceId;
-  readonly userId: UserId;
-  readonly platform: PushPlatform;
-  readonly tokenCiphertext: string;
-  readonly tokenHash: string;
-  readonly deviceLabel: string;
-  readonly lastSeenAt: string;
-  readonly revokedAt: string | null;
-  readonly createdAt: string;
-}
+export type { PushDeviceRecord };
 
 type Fail = StoreUnavailable;
 

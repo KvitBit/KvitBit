@@ -4,7 +4,7 @@ import { HtmlServer } from "@effect/ui/html";
 import { HtmlScene } from "@effect/ui/html/testing";
 import { Locator } from "@effect/ui/testing";
 import { PreconditionFailed } from "@kvitbit/api-contract";
-import { ExpenseId, type ExpensePatch } from "@kvitbit/domain";
+import { ExpenseId, type ExpensePatch, ExpenseView } from "@kvitbit/domain";
 import type { LocalStoreService } from "@kvitbit/ui-port/local";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -188,7 +188,7 @@ describe("Expenses page TEA", () => {
       sha256: "abc",
       createdAt: SAMPLE_VIEW.createdAt,
     };
-    let server = { ...SAMPLE_VIEW, attachments: [receipt] };
+    let server = { ...SAMPLE_VIEW, variableSymbol: null, attachments: [receipt] };
     const sent: string[] = [];
     const matchHeaders: Array<string | null> = [];
     const fetch = (request: Request) => {
@@ -639,10 +639,14 @@ describe("Expenses page TEA", () => {
       mode: "edit",
     };
     const ctx = ctxFor({ route, locale: "en" });
-    const expense = normalizeExpenseView({
-      ...SAMPLE_VIEW,
-      supplier: { ...SAMPLE_VIEW.supplier, country: "DE" },
-    });
+    const rawExpense = Effect.runSync(
+      Schema.decodeEffect(Schema.toCodecJson(ExpenseView))({
+        ...SAMPLE_VIEW,
+        variableSymbol: null,
+        supplier: { ...SAMPLE_VIEW.supplier, country: "DE" },
+      }),
+    );
+    const expense = normalizeExpenseView(rawExpense);
     const loaded = Expenses.update(
       Expenses.init(route, ctx).model,
       Expenses.Message.LoadedDetail({ seq: 1, expense }),

@@ -6,8 +6,8 @@ import { apiOrigin } from "../../config/env";
 import { runMobileSync } from "../../runtime/request-intent";
 import { type AndroidAppInfo, readAndroidAppInfo } from "../../updates/app-info";
 
-export type UpdateLaunchKind = "embedded" | "ota" | "web";
-export type BuildEnvironment = "development" | "production";
+type UpdateLaunchKind = "embedded" | "ota" | "web";
+type BuildEnvironment = "development" | "production";
 
 export interface AppAboutInfo {
   readonly appName: string;

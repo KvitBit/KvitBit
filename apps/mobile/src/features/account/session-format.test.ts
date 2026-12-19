@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
-import type { SessionView } from "../auth/auth-port";
+import type { SessionView } from "../shared/auth-port";
 import {
   describeSession,
   lastActiveDate,

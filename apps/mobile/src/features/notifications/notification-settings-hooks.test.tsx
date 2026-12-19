@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import {
   NotificationPreferences,
   PersonalWebhookView,
@@ -19,10 +19,10 @@ import { makeSessionApiRunner } from "../../runtime/api-client-runtime";
 import { ApiProvider } from "../../runtime/api-provider-view";
 import { ApiContext } from "../../runtime/api-runtime";
 import { clientRoot, waitForRender } from "../../testing/client-root";
-import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
+import { installExpoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { TestProviders } from "../../testing/providers";
 
-mock.module("expo-router", () => expoRouterStandIn());
+installExpoRouterStandIn();
 
 const { OverridesProbe, PersonalWebhooksProbe, TimingProbe, WebhooksProbe } = await import(
   "../../testing/notification-probes"

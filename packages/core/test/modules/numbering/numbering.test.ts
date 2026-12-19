@@ -22,12 +22,11 @@ import {
   NumberingSeries,
   NumberingSeriesLive,
   NumberingSeriesRepo,
-  NumberingSeriesRepoMemory,
-  NumberingTestLayer,
 } from "../../../src/modules/numbering";
 import type { CoreStoreService } from "../../../src/store/CoreStore";
 import { CoreStore, StoreUnavailable, UniqueViolation } from "../../../src/store/CoreStore";
 import { MemoryTables } from "../../../src/store/tables";
+import { NumberingSeriesRepoMemory, NumberingTestLayer } from "../../../src/testing";
 import { rng, SEEDS } from "../../engines/random";
 import { ensureDocumentRow, member, runTest, WORKSPACE_A, WORKSPACE_B } from "../../helpers";
 import { withoutStackTrace } from "../../helpers/run";

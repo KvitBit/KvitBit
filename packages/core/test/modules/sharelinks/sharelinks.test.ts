@@ -32,17 +32,19 @@ import { DocumentDeliveryReads } from "../../../src/modules/documents";
 import { NumberingSeries } from "../../../src/modules/numbering";
 import {
   deriveToken,
-  ShareFixtures,
   ShareLinkKeys,
   ShareLinksRepo,
-  ShareLinksRepoMemory,
-  ShareLinksTestLayer,
   ShareVisitorDevice,
   ShareWorkspaces,
-  shareLinkKeysTest,
   tokenVersion,
 } from "../../../src/modules/sharelinks";
 import { CoreStore, StoreUnavailable } from "../../../src/store/CoreStore";
+import {
+  ShareFixtures,
+  ShareLinksRepoMemory,
+  ShareLinksTestLayer,
+  shareLinkKeysTest,
+} from "../../../src/testing";
 import {
   MemoryTables,
   member,

@@ -8,7 +8,7 @@ import * as ImagePicker from "expo-image-picker";
 import { Platform } from "react-native";
 import type { LocalFile } from "../../platform/transfer";
 import { fromMobilePromise } from "../../runtime/request-intent";
-import { runFeatureEffect } from "../ui-effect";
+import { runFeatureEffect } from "../shared/ui-effect";
 import { takeInAppPhoto } from "./in-app-camera";
 import { ALLOWED_ATTACHMENT_TYPES, ATTACHMENT_MAX_BYTES, validateAttachmentFile } from "./model";
 import { InvalidReceipt, readReceipt } from "./receipt-file";

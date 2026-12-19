@@ -72,7 +72,7 @@ export interface UnreadCount {
   readonly tag: string;
 }
 
-export interface PreferenceView {
+interface PreferenceView {
   readonly topic: AlertTopic;
   readonly channel: NotificationChannel;
   readonly enabled: boolean;
@@ -136,7 +136,7 @@ export class Inbox extends Context.Service<
   }
 >()("@kvitbit/core/modules/notifications/inbox") {}
 
-export const INBOX_MAX_LIMIT = 100;
+const INBOX_MAX_LIMIT = 100;
 
 const TOPICS: ReadonlyArray<AlertTopic> = AlertTopic.literals;
 /** Personal channels: in-app, email, push, and personal webhooks (ADR-0016). */

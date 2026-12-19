@@ -12,13 +12,15 @@ import {
   BankMovementId,
   CurrencyCode,
   DocumentId,
-  type DocumentView,
+  DocumentView,
   ExpenseId,
   IsoDate,
   Money,
   MoneyMath,
   PaymentId,
   PaymentMethod,
+  PaymentTarget as PaymentTargetSchema,
+  PaymentView,
   WorkspaceId,
 } from "@kvitbit/domain/contract";
 import * as BigDecimal from "effect/BigDecimal";
@@ -26,7 +28,8 @@ import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { defineCollection } from "../../store/tables";
-import { DocumentViewCodec } from "../documents/view";
+
+export { PaymentTargetSchema, PaymentView as PaymentViewCodec, PaymentView as PaymentViewData };
 
 export const PaymentRecord = Schema.Struct({
   id: PaymentId,
@@ -61,11 +64,6 @@ export const PaymentsTable = defineCollection<PaymentRecord>({
   ],
 });
 
-export const PaymentTargetSchema = Schema.Union([
-  Schema.Struct({ document: DocumentId }),
-  Schema.Struct({ expense: ExpenseId }),
-]);
-
 /** `Payments.record` input, fingerprinted for the request key (C3). */
 export const RecordPaymentInputSchema = Schema.Struct({
   target: PaymentTargetSchema,
@@ -75,29 +73,11 @@ export const RecordPaymentInputSchema = Schema.Struct({
   note: Schema.optional(Schema.String),
 });
 
-/** Concrete shape of the domain `PaymentView` placeholder; every default resolved (C4). */
-export const PaymentViewData = Schema.Struct({
-  id: PaymentId,
-  revision: Schema.Finite,
-  target: PaymentTargetSchema,
-  amount: Money,
-  paidOn: IsoDate,
-  method: PaymentMethod,
-  note: Schema.NullOr(Schema.String),
-  taxDocument: Schema.NullOr(DocumentId),
-  bankMovementId: Schema.NullOr(BankMovementId),
-  createdAt: Schema.String,
-});
-export type PaymentViewData = typeof PaymentViewData.Type;
-export const PaymentViewCodec = PaymentViewData.pipe(Schema.brand("PaymentView"));
-
-const IssuedDocumentCodec: Schema.Codec<DocumentView, unknown> = DocumentViewCodec;
-
 /** The C3 result codec of `Payments.record`. */
 export const RecordResultCodec = Schema.Struct({
-  payment: PaymentViewCodec,
+  payment: PaymentView,
   settlement: Schema.Literals(["partially_paid", "paid", "overpaid"]),
-  issued: Schema.Array(IssuedDocumentCodec),
+  issued: Schema.Array(DocumentView),
 });
 export type RecordResult = typeof RecordResultCodec.Type;
 
@@ -109,19 +89,18 @@ export const targetOf = (
     ? { document: row.documentId }
     : { expense: Option.getOrThrow(Option.fromNullOr(row.expenseId)) };
 
-export const toView = (row: PaymentRecord) =>
-  PaymentViewCodec.make({
-    id: row.id,
-    revision: row.revision,
-    target: targetOf(row),
-    amount: MoneyMath.make(row.amount, row.currency),
-    paidOn: row.paidOn,
-    method: row.method,
-    note: row.note,
-    taxDocument: row.taxDocumentId,
-    bankMovementId: row.bankMovementId,
-    createdAt: row.createdAt,
-  });
+export const toView = (row: PaymentRecord): PaymentView => ({
+  id: row.id,
+  revision: row.revision,
+  target: targetOf(row),
+  amount: MoneyMath.make(row.amount, row.currency),
+  paidOn: row.paidOn,
+  method: row.method,
+  note: row.note,
+  taxDocument: row.taxDocumentId,
+  bankMovementId: row.bankMovementId,
+  createdAt: row.createdAt,
+});
 
 /** A payment as `ReportsSource.payments` returns it (board #397). */
 export interface ReportPayment {

@@ -2,8 +2,8 @@
 import type { PersonalWebhookRow, WebhookRow } from "@kvitbit/ui-port/view-models";
 import * as Effect from "effect/Effect";
 import type { I18n } from "../../i18n/i18n-provider";
+import { copyToClipboard } from "../../platform/clipboard";
 import type { Overlay } from "../../ui";
-import { copyToClipboard } from "../settings/platform-helpers";
 
 type WebhookId = WebhookRow["id"];
 type PersonalWebhookId = PersonalWebhookRow["id"];

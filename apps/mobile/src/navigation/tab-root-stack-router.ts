@@ -29,7 +29,7 @@ const navigateTargetName = (action: {
  *   route replaces any earlier instances of the same route in the stack instead of stacking
  *   `[[tab]{old}, [tab]{new}]`, while preserving `[index]` underneath on wide screens.
  */
-export const createTabRootStackRouterOverride =
+const createTabRootStackRouterOverride =
   (options?: { readonly singularRouteName?: string }) =>
   <Action extends { readonly type: string; readonly payload?: unknown }>(original: {
     readonly getStateForAction: (

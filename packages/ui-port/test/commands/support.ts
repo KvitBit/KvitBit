@@ -14,15 +14,15 @@ import type { DocumentFacts, PaletteContext, Subject, SubjectKind } from "../../
 
 const uuid = (tail: string) => `01932f5e-7b6a-7c3d-8e9f-${tail}`;
 
-export const USER = UserId.make(uuid("000000000001"));
-export const WS = WorkspaceId.make(uuid("000000000002"));
+const USER = UserId.make(uuid("000000000001"));
+const WS = WorkspaceId.make(uuid("000000000002"));
 export const WS2 = WorkspaceId.make(uuid("000000000003"));
 export const SLUG = WorkspaceSlug.make("acme");
 export const DOC = DocumentId.make(uuid("0000000000d1"));
 export const CONTACT = ContactId.make(uuid("0000000000c1"));
 export const EXPENSE = ExpenseId.make(uuid("0000000000e1"));
 export const ITEM = PriceListItemId.make(uuid("0000000000f1"));
-export const TEMPLATE = TemplateId.make(uuid("0000000000a1"));
+const TEMPLATE = TemplateId.make(uuid("0000000000a1"));
 
 export const draft: DocumentFacts = {
   status: "draft",

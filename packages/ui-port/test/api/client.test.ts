@@ -10,9 +10,7 @@ import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Rec from "effect/Record";
-import * as Scheduler from "effect/Scheduler";
 import * as Schema from "effect/Schema";
-import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import {
   attempt,
@@ -21,7 +19,6 @@ import {
   idempotencyHeaders,
   ifMatchHeaders,
   inWorkspace,
-  keyAfter,
   pageQuery,
   ResponseObserver,
   toUiError,
@@ -29,11 +26,9 @@ import {
 import {
   layer as apiLayer,
   bearer,
-  call,
   KvitbitApi,
   type KvitbitApiConfig,
   layerFetch,
-  runCommand,
   sessionCookie,
   subscribeChangesWith,
 } from "../../src/api/transport";
@@ -45,7 +40,22 @@ const parseJson = (source: string): unknown => Effect.runSync(decodeJson(source)
 
 const ws = WorkspaceId.make("01932f5e-7b6a-7c3d-8e9f-0a1b2c3d4e5f");
 const contactId = ContactId.make("01932f5e-7b6a-7c3d-8e9f-0a1b2c3d4e60");
-const contact = { id: "c1", name: "Acme s.r.o.", defaults: {}, revision: 3 };
+const contact = {
+  id: contactId,
+  name: "Acme s.r.o.",
+  roles: ["customer"],
+  ico: null,
+  dic: null,
+  legalForm: null,
+  address: { street: null, city: null, postalCode: null, country: "CZ" },
+  billingEmails: [],
+  phone: null,
+  note: null,
+  archived: false,
+  registryFetchedAt: null,
+  defaults: {},
+  revision: 3,
+};
 const base = "https://app.kvitbit.test";
 
 const cookieConfig: KvitbitApiConfig = {
@@ -240,7 +250,7 @@ describe("typed error decoding into UiError", () => {
   test("409 Conflict{idempotency_mismatch} clears the request key", async () => {
     const error = await failWith(409, { _tag: "Conflict", reason: "idempotency_mismatch" });
     expect(describeError(error).text.key).toBe("error.unknown");
-    expect(keyAfter(Option.some("key-00000001"), { _tag: "Err", error })).toEqual(Option.none());
+    expect(describeError(error).clearRequestKey).toBe(true);
   });
 
   test("429 RateLimited -> retryable after Retry-After, fresh bot proof", async () => {
@@ -366,29 +376,6 @@ describe("client configuration", () => {
       `GET ${base}/api/v1/workspaces/${ws}/contacts Bearer kvb_key1_secret`,
     ]);
   });
-
-  test("call() ends in a Message, with a precomputed one for runner interruption (T2)", async () => {
-    const mock = mockFetch(() => json({ status: 200, body: { items: [], nextCursor: null } }));
-    const command = call(
-      "contacts.search",
-      (api) => api.contacts.search({ params: inWorkspace(ws), query: pageQuery({}) }),
-      (result) => ({ _tag: "GotContacts" as const, result }),
-      { key: "contacts" },
-    );
-    expect(command.key).toBe("contacts");
-    expect(command.cancelled).toEqual({
-      _tag: "GotContacts",
-      result: { _tag: "Err", error: { _tag: "Cancelled" } },
-    });
-    const msg = await run(command.effect, mock.fetch);
-    expect(msg.result._tag).toBe("Ok");
-    const unkeyed = call(
-      "x",
-      () => Effect.succeed(1),
-      (r) => r,
-    );
-    expect("key" in unkeyed).toBe(false);
-  });
 });
 
 describe("review round 1 regressions", () => {
@@ -425,80 +412,6 @@ describe("review round 1 regressions", () => {
       _tag: "Err",
       error: { _tag: "Unexpected", status: 200, requestId: "second" },
     });
-  });
-
-  const probe = () =>
-    call(
-      "probe",
-      () => Effect.never,
-      (result) => ({ _tag: "Probe" as const, result }),
-    );
-  const cancelledMsg = { _tag: "Probe", result: { _tag: "Err", error: { _tag: "Cancelled" } } };
-
-  test("runCommand: interrupting a running command delivers exactly one cancelled Message", async () => {
-    const delivered: Array<unknown> = [];
-    await run(
-      Effect.scoped(
-        Effect.gen(function* () {
-          const fiber = yield* runCommand(probe(), (msg) => delivered.push(msg));
-          yield* Effect.sleep("10 millis");
-          yield* Fiber.interrupt(fiber);
-          yield* Effect.sleep("5 millis");
-        }),
-      ),
-      hangingFetch(),
-    );
-    await Bun.sleep(5);
-    expect(delivered).toEqual([cancelledMsg]);
-  });
-
-  test("runCommand: interrupted before it starts, or by closing the scope, still one Message", async () => {
-    const early: Array<unknown> = [];
-    const closed: Array<unknown> = [];
-    await run(
-      Effect.gen(function* () {
-        yield* runCommand(probe(), (msg) => early.push(msg)).pipe(
-          Effect.flatMap(Fiber.interrupt),
-          Effect.scoped,
-        );
-        yield* runCommand(probe(), (msg) => closed.push(msg)).pipe(
-          Effect.andThen(Effect.sleep("5 millis")),
-          Effect.scoped,
-        );
-      }),
-      hangingFetch(),
-    );
-    await Bun.sleep(5);
-    expect(early).toEqual([cancelledMsg]);
-    expect(closed).toEqual([cancelledMsg]);
-  });
-
-  test("runCommand: success and failure results arrive once, as the command's own Message", async () => {
-    const delivered: Array<unknown> = [];
-    const mock = mockFetch(() => json({ status: 200, body: { items: [], nextCursor: null } }));
-    const command = call(
-      "contacts.search",
-      (api) => api.contacts.search({ params: inWorkspace(ws), query: pageQuery({}) }),
-      (result) => result._tag,
-    );
-    const failing = call(
-      "boom",
-      () => Effect.fail("nope"),
-      (result) => (result._tag === "Err" ? result.error._tag : "Ok"),
-    );
-    await run(
-      Effect.scoped(
-        Effect.gen(function* () {
-          const success = yield* runCommand(command, (msg) => delivered.push(msg));
-          yield* Fiber.await(success);
-          const failure = yield* runCommand(failing, (msg) => delivered.push(msg));
-          yield* Fiber.await(failure);
-          yield* Effect.sleep("5 millis");
-        }),
-      ),
-      mock.fetch,
-    );
-    expect(delivered).toEqual(["Ok", "Unexpected"]);
   });
 
   test("a Better Auth Invalid is a typed UiError; malformed shapes are not", () => {
@@ -546,60 +459,6 @@ describe("review round 2 regressions", () => {
       _tag: "Err",
       error: { _tag: "Unexpected", status: null, requestId: null },
     });
-  });
-
-  test("runCommand: a runner interrupted between fork and observer still delivers the Message", async () => {
-    // The command interrupts its runner as it runs; with a small op budget the interrupt lands
-    // right after the fork. Every budget must still dispatch the command's own Message.
-    const client = await run(KvitbitApi, hangingFetch());
-    await Effect.forEach(
-      Arr.range(2, 16),
-      (budget) =>
-        Effect.promise(async () => {
-          const delivered: Array<unknown> = [];
-          const firstDelivery = Promise.withResolvers<"delivered">();
-          const scope = Scope.makeUnsafe();
-          Effect.runFork(
-            Effect.withFiber((runner) =>
-              runCommand(
-                {
-                  name: "self-interrupt",
-                  effect: Effect.sync(() => {
-                    runner.interruptUnsafe();
-                    return "done";
-                  }),
-                  cancelled: "cancelled",
-                  failed: () => "defect",
-                },
-                (msg) => {
-                  delivered.push(msg);
-                  firstDelivery.resolve("delivered");
-                },
-              ),
-            ).pipe(
-              // the command never calls the API
-              Effect.provideService(KvitbitApi, client),
-              Effect.provideService(Scope.Scope, scope),
-              Effect.provideService(Scheduler.MaxOpsBeforeYield, budget),
-            ),
-          );
-          // Close the scope only once the command ran and dispatched, so cleanup cannot cancel it
-          // first; a delivery that never comes fails at the deadline instead of hanging.
-          const outcome = await Promise.race([
-            firstDelivery.promise,
-            Bun.sleep(2_000).then(() => "missing" as const),
-          ]);
-          await Effect.runPromise(Scope.close(scope, Exit.void));
-          // a duplicate dispatch would land after cleanup; give it a turn of the event loop
-          await Bun.sleep(0);
-          expect({ budget, outcome, delivered }).toEqual({
-            budget,
-            outcome: "delivered",
-            delivered: ["done"],
-          });
-        }),
-      { concurrency: 1, discard: true },
-    ).pipe(Effect.runPromise);
   });
 });
 

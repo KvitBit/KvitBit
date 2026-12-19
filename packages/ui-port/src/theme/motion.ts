@@ -59,14 +59,12 @@ export const MOTION_DURATION_MS = {
   reducedPulse: 2200,
 } as const;
 
-export type MotionDurationName = keyof typeof MOTION_DURATION_MS;
-
 export interface MotionPhase {
   readonly durationMs: number;
   readonly easing: MotionEasingName;
 }
 
-export interface OverlayMotionSpec {
+interface OverlayMotionSpec {
   readonly enter: MotionPhase;
   readonly exit: MotionPhase;
   readonly reducedEnter: MotionPhase;

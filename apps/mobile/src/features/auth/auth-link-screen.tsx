@@ -7,10 +7,10 @@ import { useI18n } from "../../i18n/i18n-provider";
 import { safeReturnTo } from "../../navigation/return-to";
 import { navigate } from "../../navigation/routes";
 import { Banner, Button, EmptyState, MarkLoader, Screen, Text } from "../../ui";
-import { forkFeatureEffect } from "../ui-effect";
-import { verifiedSignInHref } from "./auth-links";
-import type { AuthClient } from "./auth-port";
-import { useAuthClient } from "./use-auth-client";
+import { verifiedSignInHref } from "../shared/auth-links";
+import type { AuthClient } from "../shared/auth-port";
+import { forkFeatureEffect } from "../shared/ui-effect";
+import { useAuthClient } from "../shared/use-auth-client";
 
 export type AuthLinkKind = "verify" | "magic" | "reset";
 type AuthLinkStatus = "verifying" | "expired" | "error";

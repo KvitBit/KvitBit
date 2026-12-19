@@ -16,8 +16,14 @@ import {
   EmailRejected,
   EmailSender,
   ExchangeRates,
+  PushNotAccepted,
+  PushSender,
+  PushTokenCipher,
   RatesUnavailable,
   RegistryUnavailable,
+  WebhookNotAccepted,
+  WebhookSecretCipher,
+  WebhookSender,
 } from "@kvitbit/domain/ports";
 import * as EffectArray from "effect/Array";
 import * as Context from "effect/Context";
@@ -27,6 +33,8 @@ import * as Option from "effect/Option";
 import * as EffectRecord from "effect/Record";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
+import * as EffectString from "effect/String";
+import { WebhookSecretGenerator } from "../modules/notifications/webhooks-live";
 import { sha256Hex } from "../shared/hash";
 
 // CompanyRegistry ---------------------------------------------------------------------------
@@ -280,3 +288,60 @@ export class MemoryBlobStorage extends Context.Service<
     ),
   );
 }
+
+// Push & Webhooks ---------------------------------------------------------------------------
+
+/** Disabled `PushSender` for tests: no transports enabled and every send fails `PushNotAccepted`. */
+export const DisabledPushSender: Layer.Layer<PushSender> = Layer.succeed(
+  PushSender,
+  PushSender.of({
+    enabled: false,
+    transports: { fcm: false, webPush: false },
+    vapidPublicKey: null,
+    send: Effect.fn("PushSender.send")(() => Effect.fail(PushNotAccepted.make({}))),
+  }),
+);
+
+/** Reversible test `PushTokenCipher` (prefix `"enc:"`, SHA-256 hash). */
+export const PushTokenCipherTest: Layer.Layer<PushTokenCipher> = Layer.succeed(
+  PushTokenCipher,
+  PushTokenCipher.of({
+    encrypt: Effect.fn("PushTokenCipher.encrypt")((token) => Effect.succeed(`enc:${token}`)),
+    decrypt: Effect.fn("PushTokenCipher.decrypt")((ciphertext) =>
+      EffectString.startsWith("enc:")(ciphertext)
+        ? Effect.succeed(EffectString.slice(4)(ciphertext))
+        : Effect.die(new Error("invalid test push token ciphertext")),
+    ),
+    hash: Effect.fn("PushTokenCipher.hash")((token) => sha256Hex(token)),
+  }),
+);
+
+/** Disabled `WebhookSender` for tests: enabled=false and every send fails `WebhookNotAccepted`. */
+export const DisabledWebhookSender: Layer.Layer<WebhookSender> = Layer.succeed(
+  WebhookSender,
+  WebhookSender.of({
+    enabled: false,
+    send: Effect.fn("WebhookSender.send")(() => Effect.fail(WebhookNotAccepted.make({}))),
+  }),
+);
+
+/** Reversible test `WebhookSecretCipher` (prefix `"enc:"`). */
+export const WebhookSecretCipherTest: Layer.Layer<WebhookSecretCipher> = Layer.succeed(
+  WebhookSecretCipher,
+  WebhookSecretCipher.of({
+    encrypt: Effect.fn("WebhookSecretCipher.encrypt")((secret) => Effect.succeed(`enc:${secret}`)),
+    decrypt: Effect.fn("WebhookSecretCipher.decrypt")((ciphertext) =>
+      EffectString.startsWith("enc:")(ciphertext)
+        ? Effect.succeed(EffectString.slice(4)(ciphertext))
+        : Effect.die(new Error("invalid test webhook secret ciphertext")),
+    ),
+  }),
+);
+
+/** Deterministic `WebhookSecretGenerator` for tests. */
+export const WebhookSecretGeneratorTest: Layer.Layer<WebhookSecretGenerator> = Layer.succeed(
+  WebhookSecretGenerator,
+  WebhookSecretGenerator.of({
+    generate: Effect.succeed("test-webhook-secret"),
+  }),
+);

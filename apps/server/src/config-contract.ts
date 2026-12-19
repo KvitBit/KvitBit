@@ -89,7 +89,7 @@ export const PUSH_MODES = [
   "web-push",
   "fcm+web-push",
 ] as const;
-export type PushMode = (typeof PUSH_MODES)[number];
+type PushMode = (typeof PUSH_MODES)[number];
 
 export const PROD_PUSH_MODES = ["disabled", "fcm", "web-push", "fcm+web-push"] as const;
 
@@ -147,6 +147,9 @@ const trimOptional = (raw: string | undefined): string | undefined => {
   const trimmed = Str.trim(raw);
   return trimmed.length > 0 ? trimmed : undefined;
 };
+
+const redactOptional = (value: string | undefined): Redacted.Redacted<string> | undefined =>
+  value === undefined ? undefined : Redacted.make(value);
 
 const isKvitbitEnv = Schema.is(Schema.Literals(KVITBIT_ENVS));
 
@@ -392,8 +395,8 @@ const isValidSmtpUrl = (raw: string | undefined): boolean => {
 export interface ResolvedEmailConfig {
   readonly mode: ResolvedEmailMode;
   readonly from: string;
-  readonly resendApiKey: string | undefined;
-  readonly smtpUrl: string | undefined;
+  readonly resendApiKey: Redacted.Redacted<string> | undefined;
+  readonly smtpUrl: Redacted.Redacted<string> | undefined;
 }
 
 const localRuntime = (env: KvitbitEnv): boolean => env === "development" || env === "test";
@@ -501,7 +504,12 @@ const resolveEmailConfigImpl = (
   if (!credentials.ok) return credentials;
   const from = resolveEmailFrom(env, mode.value, emailFrom);
   if (!from.ok) return from;
-  return ok({ mode: mode.value, from: from.value, resendApiKey, smtpUrl });
+  return ok({
+    mode: mode.value,
+    from: from.value,
+    resendApiKey: redactOptional(resendApiKey),
+    smtpUrl: redactOptional(smtpUrl),
+  });
 };
 
 export const resolveEmailConfig: {
@@ -612,7 +620,7 @@ export const resolveBlobConfig: {
 
 export interface ResolvedBotProtectionConfig {
   readonly mode: ResolvedBotProtectionMode;
-  readonly hmacKey: string | undefined;
+  readonly hmacKey: Redacted.Redacted<string> | undefined;
 }
 
 const validateBotProtectionMode = (
@@ -678,7 +686,7 @@ function resolveBotProtectionKey(
         "ALTCHA_HMAC_KEY must be non-empty when KVITBIT_ENV=production",
       );
     }
-    return ok({ mode: "altcha", hmacKey });
+    return ok({ mode: "altcha", hmacKey: Redacted.make(hmacKey) });
   }
 
   if (env === "staging" || env === "preview") {
@@ -693,7 +701,7 @@ function resolveBotProtectionKey(
           : `ALTCHA_HMAC_KEY must be non-empty when KVITBIT_ENV=${env} unless KVITBIT_BOT_PROTECTION_MODE=none is explicitly set`,
       );
     }
-    return ok({ mode: "altcha", hmacKey });
+    return ok({ mode: "altcha", hmacKey: Redacted.make(hmacKey) });
   }
 
   // development / test: zero-config local DX.
@@ -707,10 +715,10 @@ function resolveBotProtectionKey(
         "ALTCHA_HMAC_KEY is required when KVITBIT_BOT_PROTECTION_MODE=altcha",
       );
     }
-    return ok({ mode: "altcha", hmacKey });
+    return ok({ mode: "altcha", hmacKey: Redacted.make(hmacKey) });
   }
   return hmacKey !== undefined
-    ? ok({ mode: "altcha", hmacKey })
+    ? ok({ mode: "altcha", hmacKey: Redacted.make(hmacKey) })
     : ok({ mode: "none", hmacKey: undefined });
 }
 
@@ -739,12 +747,19 @@ const validateWorkerBotProtectionMode = (
 export interface ResolvedPushConfig {
   readonly mode: PushMode;
   /** Base64 32-byte AES key; required by `fcm`/`web-push` modes. */
-  readonly tokenKey: string | undefined;
+  readonly tokenKey: Redacted.Redacted<string> | undefined;
   readonly fcm:
-    | { readonly projectId: string; readonly serviceAccount: FcmServiceAccount | undefined }
+    | {
+        readonly projectId: string;
+        readonly serviceAccount: Redacted.Redacted<FcmServiceAccount> | undefined;
+      }
     | undefined;
   readonly vapid:
-    | { readonly publicKey: string; readonly privateKey: string; readonly subject: string }
+    | {
+        readonly publicKey: string;
+        readonly privateKey: Redacted.Redacted<string>;
+        readonly subject: string;
+      }
     | undefined;
 }
 
@@ -781,7 +796,7 @@ const resolvePushMode = (env: KvitbitEnv, raw: string | undefined): ValidationRe
 const resolvePushTokenKey = (
   mode: PushMode,
   raw: string | undefined,
-): ValidationResult<string | undefined> => {
+): ValidationResult<Redacted.Redacted<string> | undefined> => {
   if (raw === undefined) {
     return usesFcm(mode) || usesWebPush(mode)
       ? fail(
@@ -791,7 +806,7 @@ const resolvePushTokenKey = (
       : ok(undefined);
   }
   return Option.isSome(decodePushTokenKey(raw))
-    ? ok(raw)
+    ? ok(Redacted.make(raw))
     : fail("KVITBIT_PUSH_TOKEN_ENCRYPTION_KEY", "must be 32 bytes of base64");
 };
 
@@ -822,7 +837,7 @@ const resolveFcm = (
         "KVITBIT_FCM_PROJECT_ID",
         "set KVITBIT_FCM_PROJECT_ID or project_id in the service account",
       )
-    : ok({ projectId, serviceAccount: account.value });
+    : ok({ projectId, serviceAccount: Redacted.make(account.value) });
 };
 
 const VAPID_SUBJECT_PATTERN = /^(?:mailto:\S+@\S+|https:\/\/\S+)$/;
@@ -847,7 +862,7 @@ const resolveVapid = (
   if (subject === undefined || !VAPID_SUBJECT_PATTERN.test(subject)) {
     return fail("KVITBIT_VAPID_SUBJECT", "must be a mailto: or https:// contact");
   }
-  return ok({ publicKey, privateKey, subject });
+  return ok({ publicKey, privateKey: Redacted.make(privateKey), subject });
 };
 
 const resolvePushConfigImpl = (
@@ -880,7 +895,7 @@ export const resolvePushConfig: {
 } = Fn.dual(2, resolvePushConfigImpl);
 
 /** The push variables of a raw environment map. */
-export const pushConfigFromEnv = (
+const pushConfigFromEnv = (
   envMap: Readonly<Record<string, string | undefined>>,
 ): RawPushConfig => ({
   mode: envMap["KVITBIT_PUSH_MODE"],
@@ -893,7 +908,7 @@ export const pushConfigFromEnv = (
 });
 
 /** Every push variable `loadBootRuntimeConfig` reads. */
-export const PUSH_ENV_VARS = [
+const PUSH_ENV_VARS = [
   "KVITBIT_PUSH_MODE",
   "KVITBIT_PUSH_TOKEN_ENCRYPTION_KEY",
   "KVITBIT_FCM_SERVICE_ACCOUNT_JSON",
@@ -905,7 +920,7 @@ export const PUSH_ENV_VARS = [
 
 /** ADR-0011: webhooks are optional, so `disabled` is the default and allowed in production. */
 export const WEBHOOK_MODES = ["disabled", "console", "capture", "http"] as const;
-export type WebhookMode = (typeof WEBHOOK_MODES)[number];
+type WebhookMode = (typeof WEBHOOK_MODES)[number];
 
 export const PROD_WEBHOOK_MODES = ["disabled", "http"] as const;
 
@@ -915,7 +930,7 @@ const isProdWebhookMode = Schema.is(Schema.Literals(PROD_WEBHOOK_MODES));
 export interface ResolvedWebhookConfig {
   readonly mode: WebhookMode;
   /** Base64 32-byte AES key for webhook secrets; required by `http` in production. */
-  readonly secretKey: string | undefined;
+  readonly secretKey: Redacted.Redacted<string> | undefined;
 }
 
 export interface RawWebhookConfig {
@@ -947,7 +962,7 @@ const resolveWebhookSecretKey = (
   env: KvitbitEnv,
   mode: WebhookMode,
   raw: string | undefined,
-): ValidationResult<string | undefined> => {
+): ValidationResult<Redacted.Redacted<string> | undefined> => {
   if (raw === undefined) {
     return env === "production" && mode === "http"
       ? fail(
@@ -957,7 +972,7 @@ const resolveWebhookSecretKey = (
       : ok(undefined);
   }
   return Option.isSome(decodePushTokenKey(raw))
-    ? ok(raw)
+    ? ok(Redacted.make(raw))
     : fail("KVITBIT_WEBHOOK_SECRET_ENCRYPTION_KEY", "must be 32 bytes of base64");
 };
 
@@ -983,7 +998,7 @@ export const resolveWebhookConfig: {
 } = Fn.dual(2, resolveWebhookConfigImpl);
 
 /** The webhook variables of a raw environment map. */
-export const webhookConfigFromEnv = (
+const webhookConfigFromEnv = (
   envMap: Readonly<Record<string, string | undefined>>,
 ): RawWebhookConfig => ({
   mode: envMap["KVITBIT_WEBHOOK_MODE"],
@@ -991,10 +1006,7 @@ export const webhookConfigFromEnv = (
 });
 
 /** Every webhook variable `loadBootRuntimeConfig` reads. */
-export const WEBHOOK_ENV_VARS = [
-  "KVITBIT_WEBHOOK_MODE",
-  "KVITBIT_WEBHOOK_SECRET_ENCRYPTION_KEY",
-] as const;
+const WEBHOOK_ENV_VARS = ["KVITBIT_WEBHOOK_MODE", "KVITBIT_WEBHOOK_SECRET_ENCRYPTION_KEY"] as const;
 
 export type ResolvedBankMailConfig =
   | { readonly enabled: false }
@@ -1050,13 +1062,6 @@ export const resolveBankMailConfig: {
   (raw: RawBankMailConfig, workload?: ServerWorkload): ValidationResult<ResolvedBankMailConfig>;
 } = Fn.dual((args) => Predicate.isObject(args[0]), resolveBankMailConfigImpl);
 
-export const bankMailConfigFromEnv = (
-  envMap: Readonly<Record<string, string | undefined>>,
-): RawBankMailConfig => ({
-  domain: envMap["KVITBIT_BANK_MAIL_DOMAIN"],
-  webhookSecret: envMap["KVITBIT_BANK_MAIL_WEBHOOK_SECRET"],
-});
-
 export const BANK_MAIL_ENV_VARS = [
   "KVITBIT_BANK_MAIL_DOMAIN",
   "KVITBIT_BANK_MAIL_WEBHOOK_SECRET",
@@ -1096,7 +1101,7 @@ const resolveEdgeConfigImpl = (
   return ok({ provider });
 };
 
-export const resolveEdgeConfig: {
+const resolveEdgeConfig: {
   (
     raw: EdgeConfigInput,
     workload?: ServerWorkload,
@@ -1120,6 +1125,14 @@ export interface ValidatedRuntimeEnv {
   readonly webhook: ResolvedWebhookConfig;
   readonly bankMail: ResolvedBankMailConfig;
 }
+
+/**
+ * Validated boot-time runtime configuration provided once at process startup (`main.ts` and
+ * `worker.ts`) after `loadBootRuntimeConfig` succeeds. Every secret field is `Redacted`.
+ */
+export class BootRuntimeConfig extends Context.Service<BootRuntimeConfig, ValidatedRuntimeEnv>()(
+  "@kvitbit/server/config-contract/BootRuntimeConfig",
+) {}
 
 const FORBIDDEN_OPT_OUT_PATTERN = /^KVITBIT_(?:PREVIEW_)?DISABLE_/;
 
@@ -1304,9 +1317,6 @@ export const validateServerRuntimeEnv: {
 
 const optionalEnvString = (name: string): Effect.Effect<string | undefined, Config.ConfigError> =>
   Config.String(name).pipe(Config.option, Effect.map(Option.getOrUndefined));
-
-const redactOptional = (value: string | undefined): Redacted.Redacted<string> | undefined =>
-  value === undefined ? undefined : Redacted.make(value);
 
 const resolveOAuthPair = (
   envKey: string,

@@ -19,7 +19,7 @@ export const pwaIcons: ReadonlyArray<{
 export const appleTouchIcon = "apple-touch-icon.png";
 
 /** Same colours as app.json `web.themeColor` / `web.backgroundColor`. */
-export const pwaColors = {
+const pwaColors = {
   theme: brandColors.inkOnLight,
   background: brandColors.splashBackground,
 } as const;

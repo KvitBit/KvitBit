@@ -142,29 +142,44 @@ const loadSsrCandidate = Effect.fn("loadSsrCandidate")(function* (
   return Option.flatMap(loaded, decodeSsrModule).pipe(Option.flatMap(wrapSsrModule));
 });
 
-/** Collects optional runtime services used for SSR session resolution and data preloading. */
-export const collectSsrDeps = Effect.fn("collectSsrDeps")(function* (
+/** Empty SSR deps for static-only mounts without session or preload services. */
+export const emptySsrDeps = (config: {
+  readonly feedback?: FeedbackConfig | undefined;
+}): SsrSessionDeps => ({
+  auth: Option.none(),
+  workspaces: Option.none(),
+  sql: Option.none(),
+  feedback: config.feedback,
+});
+
+/** Loads all required runtime services for live SSR session resolution and data preloading. */
+export const loadSsrDeps = Effect.fn("loadSsrDeps")(function* (
   config: ClientIpConfig & {
     readonly feedback?: FeedbackConfig | undefined;
     readonly visitorSecret: Redacted.Redacted<string>;
   },
-): Effect.fn.Return<SsrSessionDeps> {
-  const workspaces = yield* Effect.serviceOption(Workspaces);
+) {
+  const workspaces = yield* Workspaces;
+  const auth = yield* AuthServer;
+  const sql = yield* SqlClient.SqlClient;
+  const shareLinks = yield* PublicShareLinks;
+  const limiter = yield* RateLimiter;
+  const analytics = yield* Analytics;
   return {
-    auth: yield* Effect.serviceOption(AuthServer),
-    workspaces,
-    sql: yield* Effect.serviceOption(SqlClient.SqlClient),
+    auth: Option.some(auth),
+    workspaces: Option.some(workspaces),
+    sql: Option.some(sql),
     feedback: config.feedback,
     preload: {
-      shareLinks: yield* Effect.serviceOption(PublicShareLinks),
-      workspaces,
-      limiter: yield* Effect.serviceOption(RateLimiter),
-      analytics: yield* Effect.serviceOption(Analytics),
+      shareLinks: Option.some(shareLinks),
+      workspaces: Option.some(workspaces),
+      limiter: Option.some(limiter),
+      analytics: Option.some(analytics),
       trustedProxyHops: config.trustedProxyHops,
       edge: config.edge,
       visitorSecret: config.visitorSecret,
     },
-  };
+  } satisfies SsrSessionDeps;
 });
 
 /** Loads the compiled Vite SSR entry sibling to `webDir`, if present. */

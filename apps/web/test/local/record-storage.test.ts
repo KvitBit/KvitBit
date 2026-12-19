@@ -1,9 +1,18 @@
 import { expect, test } from "bun:test";
+import {
+  type IdbEnvironment,
+  PWA_NAMESPACE,
+  persistenceLayer,
+  WEB_NAMESPACE,
+} from "@kvitbit/local-adapters/browser";
 import { type Intent, LocalPersistence } from "@kvitbit/ui-port/local";
 import * as Effect from "effect/Effect";
-import { layer as pwa } from "../../../mobile/src/local/idb/persistence.web";
-import { layer as web } from "../../src/local/idb/persistence";
 import { fakeIndexedDb, Rows, workspace } from "./fixtures";
+
+const pwa = (environment?: IdbEnvironment) =>
+  persistenceLayer({ namespace: PWA_NAMESPACE, environment });
+const web = (environment?: IdbEnvironment) =>
+  persistenceLayer({ namespace: WEB_NAMESPACE, environment });
 
 test("web and PWA retain ordered pending record chains across reopen in separate databases", async () => {
   const { environment } = fakeIndexedDb();

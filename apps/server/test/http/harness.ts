@@ -29,13 +29,16 @@ import { ApiKeyId, type Principal, SESSION_COOKIE, Unauthorized } from "@kvitbit
 import {
   type AddressBooks,
   PersonalWebhooksLive,
-  PersonalWebhooksRepoMemory,
   PushDevicesLive,
   WebhookSecretGenerator,
   WebhooksLive,
-  WebhooksRepoMemory,
 } from "@kvitbit/core";
-import { TestCore, type TestCoreOptions } from "@kvitbit/core/testing";
+import {
+  PersonalWebhooksRepoMemory,
+  TestCore,
+  type TestCoreOptions,
+  WebhooksRepoMemory,
+} from "@kvitbit/core/testing";
 import {
   Caller,
   type NewWorkspace,
@@ -70,7 +73,10 @@ import { OriginGuardLive } from "../../src/http/edge/originGuard";
 import { acceptLanguageLocale, bearerToken } from "../../src/http/edge/request";
 import { McpConfigTest, McpRoutesLive } from "../../src/mcp";
 import { McpSessionsRepoSql, PushDevicesRepoSql } from "../../src/persistence";
-import { ServerDocumentProjectionsLive } from "../../src/projections/documents";
+import {
+  DocumentProjectionReplayMemory,
+  ServerDocumentProjectionsLive,
+} from "../../src/projections/documents";
 import { type Analytics, AnalyticsNoop } from "../../src/runtime/analytics";
 import { TestDatabase } from "./database";
 
@@ -178,6 +184,7 @@ export const makeHarness = (options: HarnessOptions = {}) => {
   // `run` share one instance.
   const configLayer = HttpConfigTest(options.config);
   const projectedTestCore = ServerDocumentProjectionsLive.pipe(
+    Layer.provide(DocumentProjectionReplayMemory),
     Layer.provideMerge(TestCore(options)),
   );
   const dbAndCore = Layer.mergeAll(
@@ -187,7 +194,8 @@ export const makeHarness = (options: HarnessOptions = {}) => {
     options.analytics ?? AnalyticsNoop,
   ).pipe(Layer.provideMerge(TestClock.layer()));
   const botLayer = (options.botProtection ?? NoopBotProtection).pipe(Layer.provide(dbAndCore));
-  const pushLayer = PushDevicesLive.pipe(
+  // Layer.fresh avoids sharing memoMap instances with TestCore's default disabled push/webhook wiring.
+  const pushLayer = Layer.fresh(PushDevicesLive).pipe(
     Layer.provideMerge(
       Layer.mergeAll(
         PushDevicesRepoSql,
@@ -199,16 +207,16 @@ export const makeHarness = (options: HarnessOptions = {}) => {
   );
   // Memory repo: TestCore keeps Workspaces in memory, so the SQL table's FK has no parent row.
   const webhookPorts = Layer.mergeAll(
-    WebhooksRepoMemory,
-    PersonalWebhooksRepoMemory,
+    Layer.fresh(WebhooksRepoMemory),
+    Layer.fresh(PersonalWebhooksRepoMemory),
     options.webhookSender ?? layerDisabledWebhooks,
     layerWebhookSecretCipher(DEV_WEBHOOK_SECRET_KEY),
     Layer.succeed(WebhookSecretGenerator, { generate: generateWebhookSecret }),
   );
-  const webhookLayer = Layer.mergeAll(WebhooksLive, PersonalWebhooksLive).pipe(
-    Layer.provideMerge(webhookPorts),
-    Layer.provide(dbAndCore),
-  );
+  const webhookLayer = Layer.mergeAll(
+    Layer.fresh(WebhooksLive),
+    Layer.fresh(PersonalWebhooksLive),
+  ).pipe(Layer.provideMerge(webhookPorts), Layer.provide(dbAndCore));
   const mcpSessionsLayer = McpSessionsRepoSql.pipe(Layer.provide(dbAndCore));
   const baseCore = Layer.mergeAll(dbAndCore, botLayer, pushLayer, webhookLayer, mcpSessionsLayer);
   const authLayer = (

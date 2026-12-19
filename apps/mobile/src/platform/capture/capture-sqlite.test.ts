@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { ExpenseId, WorkspaceId, WorkspaceSlug } from "@kvitbit/domain/contract";
+import { CurrencyCode, ExpenseId, WorkspaceId, WorkspaceSlug } from "@kvitbit/domain/contract";
 import * as Effect from "effect/Effect";
 import type { CaptureJob } from "../../features/expenses/capture-journal";
 import { encodeCaptureJournal } from "../../features/expenses/capture-journal";
@@ -37,7 +37,7 @@ const pdf: CaptureJob = {
   files: [receipt("file", "application/pdf")],
   submission: {
     fields: { currency: "CZK", total: "", supplierName: "", note: "" },
-    payload: { status: "incomplete", currency: "CZK" },
+    payload: { status: "incomplete", currency: CurrencyCode.make("CZK") },
   },
 };
 const photos: CaptureJob = {

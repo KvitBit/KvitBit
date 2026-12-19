@@ -80,7 +80,7 @@ export const schemesOf: {
   },
 );
 
-export const resolveRecipe: {
+const resolveRecipe: {
   (source: ThemeSource): (recipe: ThemeRecipe) => ResolvedTheme;
   (recipe: ThemeRecipe, source: ThemeSource): ResolvedTheme;
 } = Fn.dual(

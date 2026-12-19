@@ -50,11 +50,9 @@ import {
   PersonalWebhooks,
   PersonalWebhooksLive,
   PersonalWebhooksRepo,
-  StartedAlertJobs,
   WebhookSecretGenerator,
   Webhooks,
   WebhooksLive,
-  WebhooksRepoMemory,
   WorkspaceAlertPreferencesLive,
 } from "../../packages/core/src/modules/notifications";
 import { NotificationsRepo } from "../../packages/core/src/modules/notifications/repo";
@@ -62,7 +60,11 @@ import { NotificationSettingsRepo } from "../../packages/core/src/modules/notifi
 import * as alertSteps from "../../packages/core/src/modules/notifications/steps";
 import * as webhookSteps from "../../packages/core/src/modules/notifications/webhook-steps";
 import { CoreStore } from "../../packages/core/src/store/CoreStore";
-import { MemoryTables } from "../../packages/core/src/testing";
+import {
+  MemoryTables,
+  StartedAlertJobs,
+  WebhooksRepoMemory,
+} from "../../packages/core/src/testing";
 import { account, asCaller, runCore } from "../../packages/core/test/helpers";
 import {
   type PushServices,
@@ -81,7 +83,6 @@ import {
 import {
   type AccessEvent,
   AlertEventId,
-  ContactId,
   Contacts,
   CurrencyCode,
   Documents,
@@ -796,13 +797,12 @@ describe("WebhookLifecycle.tla replay", () => {
             owner,
             contacts.save(owner, { name: "Buyer a.s.", billingEmails: ["buyer@example.cz"] }),
           );
-          const contactId = yield* Schema.decodeUnknownEffect(ContactId)(contact["id"]);
           const issued = yield* asCaller(
             owner,
             docs.issue(owner, {
               input: {
                 kind: "invoice",
-                contact: contactId,
+                contact: contact.id,
                 issuedOn: TODAY,
                 lines: [{ description: "Work", quantity: dec("1"), unitPrice: dec("1000") }],
               },

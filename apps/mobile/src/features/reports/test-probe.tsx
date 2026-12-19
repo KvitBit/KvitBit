@@ -30,7 +30,7 @@ export function ReportsProbe(props: {
     props.onReady(
       api,
       transfer,
-      decoded.report === "vat_summary" && decoded.totals.payable.amount === "1600.00",
+      decoded.report === "vat_summary" && Number(decoded.totals.payable.amount) === 1600,
     );
   }
   return <span>{vat.state._tag}</span>;

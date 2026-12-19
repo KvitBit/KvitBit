@@ -72,6 +72,7 @@
   },
   "devDependencies": {
     "@effect/sql-pg": "4.2.0",
+    "@kvitbit/core": "workspace:*",
     "@types/qrcode": "1.5.6"
   }
 }

@@ -40,7 +40,6 @@ test("tax_regime_periods stores each period's history index as position and read
         name: "Position s.r.o.",
         taxRegime: "non_vat_payer",
         ico: "25596641",
-        address: { street: "Václavská 1", city: "Praha", postalCode: "11000", country: "CZ" },
       });
       const created = yield* repo.getWorkspace(member.workspaceId);
       const vat = { regime: "vat_payer", effectiveFrom: IsoDate.make("2027-01-01") } as const;
@@ -86,7 +85,6 @@ test("tax_regime_periods keeps same-day periods apart by position, including a c
         name: "Same Day s.r.o.",
         taxRegime: "non_vat_payer",
         ico: "25596641",
-        address: { street: "Václavská 1", city: "Praha", postalCode: "11000", country: "CZ" },
       });
       const created = yield* repo.getWorkspace(member.workspaceId);
       const creationDay = IsoDate.make("2026-11-23");

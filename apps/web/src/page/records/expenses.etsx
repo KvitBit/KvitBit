@@ -22,6 +22,7 @@ import {
   type Money,
   PaymentId,
   PaymentMethod,
+  VatTreatment,
   WorkspaceId,
 } from "@kvitbit/domain/contract";
 import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
@@ -909,16 +910,24 @@ const createCaptureExpenseCommand = (
     ),
   );
 
+const decodeOptionalIsoDate = (raw: string): IsoDate | null => {
+  const trimmed = trimToNull(raw);
+  return trimmed === null ? null : Option.getOrNull(Schema.decodeOption(IsoDate)(trimmed));
+};
+
 const expenseSupplierPayload = (ed: ExpenseEditorDraft) => {
   if (ed.supplierContactId !== null) return { contact: ContactId.make(ed.supplierContactId) };
   const name = trimToNull(ed.supplierName);
   if (name === null) return null;
+  const rawCountry = trimToNull(Str.toUpperCase(ed.supplierCountry));
+  const country =
+    rawCountry !== null && Schema.is(ExpenseSupplierCountry)(rawCountry) ? rawCountry : null;
   return {
     manual: {
       name,
       ico: normalizeOptionalText(Format.normalizeIco)(ed.supplierIco),
       dic: normalizeOptionalText(Format.normalizeVatId)(ed.supplierDic),
-      country: trimToNull(Str.toUpperCase(ed.supplierCountry)),
+      country,
     },
   };
 };
@@ -928,9 +937,9 @@ const expenseVatPayload = (ed: ExpenseEditorDraft) =>
     ? null
     : Arr.map(ed.vatLines, (row) => {
         const amounts = {
-          treatment: row.treatment,
-          base: formatDecimalFixed(parseUserDecimal(row.base) ?? 0, 2),
-          vat: formatDecimalFixed(parseUserDecimal(row.vat) ?? 0, 2),
+          treatment: Schema.is(VatTreatment)(row.treatment) ? row.treatment : ("standard" as const),
+          base: BigDecimal.fromStringUnsafe(formatDecimalFixed(parseUserDecimal(row.base) ?? 0, 2)),
+          vat: BigDecimal.fromStringUnsafe(formatDecimalFixed(parseUserDecimal(row.vat) ?? 0, 2)),
         };
         return row.selfAssessed === null ? amounts : { ...amounts, selfAssessed: row.selfAssessed };
       });
@@ -942,7 +951,7 @@ const expenseDeductibilityPayload = (ed: ExpenseEditorDraft) => {
   return ed.deductibilityMode;
 };
 
-const buildExpensePayload = (ed: ExpenseEditorDraft) => {
+const buildExpensePayload = (ed: ExpenseEditorDraft): ExpenseInput => {
   const totalNum = parseUserDecimal(ed.total);
   const tags = Arr.filter(
     Arr.map(Str.split(ed.tagsText, ","), (t) => Str.trim(t)),
@@ -954,11 +963,14 @@ const buildExpensePayload = (ed: ExpenseEditorDraft) => {
     supplier: expenseSupplierPayload(ed),
     supplierDocumentNumber: trimToNull(ed.supplierDocumentNumber),
     variableSymbol: trimToNull(ed.variableSymbol),
-    issuedOn: trimToNull(ed.issuedOn),
-    taxableSupplyOn: trimToNull(ed.taxableSupplyOn),
-    dueOn: trimToNull(ed.dueOn),
-    currency: ed.currency,
-    total: totalNum === null ? null : formatDecimalFixed(totalNum, 2),
+    issuedOn: decodeOptionalIsoDate(ed.issuedOn),
+    taxableSupplyOn: decodeOptionalIsoDate(ed.taxableSupplyOn),
+    dueOn: decodeOptionalIsoDate(ed.dueOn),
+    currency:
+      ed.currency === null
+        ? null
+        : Option.getOrNull(Schema.decodeOption(CurrencyCode)(ed.currency)),
+    total: totalNum === null ? null : BigDecimal.fromStringUnsafe(formatDecimalFixed(totalNum, 2)),
     vat: expenseVatPayload(ed),
     deductibility: expenseDeductibilityPayload(ed),
     category: trimToNull(ed.category),

@@ -106,24 +106,4 @@ export class RemoteAddressBook extends Context.Service<
   }
 >()("@kvitbit/core/modules/addressBooks/ports/RemoteAddressBook") {}
 
-/** AES-256-GCM envelope `{v, kid, iv, ct}` with AAD `workspaceId|bookId` (design §8). */
-export class SecretBox extends Context.Service<
-  SecretBox,
-  {
-    readonly seal: (
-      aad: { readonly workspaceId: string; readonly bookId: string },
-      plaintext: Redacted.Redacted,
-    ) => Effect.Effect<string, SecretBoxError>;
-    readonly open: (
-      aad: { readonly workspaceId: string; readonly bookId: string },
-      envelope: string,
-    ) => Effect.Effect<Redacted.Redacted, SecretBoxError>;
-  }
->()("@kvitbit/core/modules/addressBooks/ports/SecretBox") {}
-
-export class SecretBoxError extends Schema.TaggedError<
-  SecretBoxError,
-  { readonly brand: unique symbol }
->()("SecretBoxError", {
-  reason: Schema.Literals(["unknown_kid", "malformed", "auth_failed", "no_key"]),
-}) {}
+export { SecretBox, type SecretBoxAad, SecretBoxError } from "@kvitbit/domain/ports";

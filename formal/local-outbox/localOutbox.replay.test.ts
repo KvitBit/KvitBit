@@ -39,7 +39,6 @@ import {
   LocalClock,
   LocalCoordination,
   type LocalCoordinationService,
-  LocalEngine,
   LocalMemory,
   LocalPersistence,
   type LocalPersistenceService,
@@ -48,15 +47,17 @@ import {
   type Reply,
   type ScopeStorage,
   type SendResult,
-  type TestClock,
 } from "../../packages/ui-port/src/local";
 import { Drainer } from "../../packages/ui-port/src/local/engine/drain";
 import {
+  LocalEngineTesting,
+  clock as makeTestClock,
   remoteOf,
   makeServer as supportServer,
+  type TestClock,
   USER,
   WS,
-} from "../../packages/ui-port/test/local/support";
+} from "../../packages/ui-port/src/testing";
 import { ToolchainServicesLive } from "../toolchain/toolchain";
 import {
   bool,
@@ -121,7 +122,7 @@ interface Wire {
 
 interface Tab {
   readonly io: Io;
-  readonly engine: Effect.Success<typeof LocalEngine.makeEngine>;
+  readonly engine: Effect.Success<typeof LocalEngineTesting.makeEngine>;
   readonly scope: Scope.Closeable;
 }
 
@@ -322,18 +323,18 @@ const openTab = (world: World, name: TabName, locksAvailable: boolean) =>
       Layer.succeed(LocalClock, world.clock),
     );
     const scope = yield* Scope.make();
-    const engine = yield* LocalEngine.makeEngine.pipe(
+    const engine = yield* LocalEngineTesting.makeEngine.pipe(
       Effect.provide(layer),
       Effect.provideService(Scope.Scope, scope),
     );
-    yield* LocalEngine.makeSession(engine).activate(USER);
+    yield* LocalEngineTesting.makeSession(engine).activate(USER);
     world.tabs.set(name, { io, engine, scope });
   });
 
 const makeWorld = (locksAvailable: boolean) =>
   Effect.gen(function* () {
     const origin = yield* LocalMemory.makeOrigin;
-    const clock = yield* LocalMemory.clock(T0);
+    const clock = yield* makeTestClock(T0);
     const ports = yield* LocalMemory.tab(origin, { locksAvailable });
     const persistence = yield* LocalPersistence.pipe(Effect.service, Effect.provide(ports));
     const storage = yield* persistence.open(SCOPE);
@@ -443,7 +444,7 @@ const update = (world: World, tab: Tab, i: number, model: ReadonlyMap<string, Tl
   const createdId = text(model.get("createdId")) ?? "none";
   const pending = i === 2 && world.ids.has(1) && createdId === "none";
   const target = i === 2 ? createdId : "e";
-  return LocalEngine.makeStore(tab.engine).write("contacts.update", {
+  return LocalEngineTesting.makeStore(tab.engine).write("contacts.update", {
     workspaceId: WS,
     contactId: pending ? { pendingIntentId: world.ids.get(1) ?? "" } : target,
     expectedRevision: pending ? null : (int(field(model.get("cacheRev"), target)) ?? 0),
@@ -454,7 +455,7 @@ const update = (world: World, tab: Tab, i: number, model: ReadonlyMap<string, Tl
 const write = (world: World, tab: Tab, i: number, model: ReadonlyMap<string, TlaValue>) =>
   Effect.map(
     i === 1
-      ? LocalEngine.makeStore(tab.engine).write("contacts.create", {
+      ? LocalEngineTesting.makeStore(tab.engine).write("contacts.create", {
           workspaceId: WS,
           payload: { name: "n" },
         })
@@ -470,7 +471,7 @@ const online = (world: World, id: string, done: boolean) =>
   Effect.gen(function* () {
     const tab = yield* anyTab(world);
     const exit = yield* Effect.exit(
-      LocalEngine.guard(tab.engine, {
+      LocalEngineTesting.guard(tab.engine, {
         group: "contacts",
         endpoint: "archive",
         method: "POST",
@@ -493,7 +494,7 @@ const resolve = (world: World, i: number, rev: number) =>
     world.created[i] = 0;
     world.applied[i] = 0;
     const tab = yield* anyTab(world);
-    const store = LocalEngine.makeStore(tab.engine);
+    const store = LocalEngineTesting.makeStore(tab.engine);
     const intentId = world.ids.get(i) ?? "";
     const rows = yield* store.outbox(OUTBOX_SCOPE);
     const row = Option.getOrNull(Arr.findFirst(rows, (candidate) => candidate.id === intentId));
@@ -520,7 +521,7 @@ const resolve = (world: World, i: number, rev: number) =>
 const discard = (world: World, i: number) =>
   Effect.gen(function* () {
     const tab = yield* anyTab(world);
-    yield* LocalEngine.makeStore(tab.engine).discard(OUTBOX_SCOPE, world.ids.get(i) ?? "");
+    yield* LocalEngineTesting.makeStore(tab.engine).discard(OUTBOX_SCOPE, world.ids.get(i) ?? "");
     yield* settle;
   });
 

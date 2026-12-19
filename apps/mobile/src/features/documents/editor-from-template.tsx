@@ -1,5 +1,6 @@
 import type { TemplateId, TemplateInput } from "@kvitbit/domain/contract";
 import { UiError } from "@kvitbit/ui-port/api";
+import { canWriteWorkspace } from "@kvitbit/ui-port/view-models";
 import * as Effect from "effect/Effect";
 import { type ReactNode, useEffect, useState } from "react";
 import { type I18n, useI18n } from "../../i18n/i18n-provider";
@@ -20,9 +21,8 @@ import {
   useOverlay,
 } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
-import { canWriteWorkspace } from "../dashboard/model";
-import { runFeatureEffect } from "../ui-effect";
-import { requestErrorText, useRequestOwner } from "./request-mutation";
+import { requestErrorText, useRequestOwner } from "../shared/request-mutation";
+import { runFeatureEffect } from "../shared/ui-effect";
 import { discardExpiredTemplateImport, importTemplate } from "./template-import";
 
 export function TemplateImportScreen({
@@ -34,7 +34,7 @@ export function TemplateImportScreen({
 }) {
   const { workspace } = useWorkspace();
   const i18n = useI18n();
-  const { t, local, text } = i18n;
+  const { t, text } = i18n;
   const { writable, prefill, failure, restarting, startNewImport, retry } =
     useTemplateImport(templateId);
   const expired = failure !== null && isRequestIntentExpired(failure);
@@ -45,19 +45,12 @@ export function TemplateImportScreen({
   } else if (failure !== null) {
     content = (
       <>
-        <Banner text={requestErrorText(failure, { local, text })} />
+        <Banner text={requestErrorText(failure, { t, text })} />
         {expired ? (
           <>
             <Button
               kind="outlined"
-              label={local({
-                cs: "Zkontrolovat doklady",
-                en: "Review documents",
-                pl: "Sprawdź dokumenty",
-                sk: "Skontrolovať doklady",
-                uk: "Перевірити документи",
-                vi: "Kiểm tra chứng từ",
-              })}
+              label={t("mobile.documents.reviewDocuments")}
               testID="template-import-review-documents"
               disabled={restarting}
               onPress={() =>
@@ -65,14 +58,7 @@ export function TemplateImportScreen({
               }
             />
             <Button
-              label={local({
-                cs: "Zahájit nový import",
-                en: "Start new import",
-                pl: "Rozpocznij nowy import",
-                sk: "Spustiť nový import",
-                uk: "Почати новий імпорт",
-                vi: "Bắt đầu lần nhập mới",
-              })}
+              label={t("mobile.documents.startNewImport")}
               testID="template-import-start-new"
               busy={restarting}
               onPress={() => startNewImport()}
@@ -145,7 +131,7 @@ function useTemplateImport(templateId: TemplateId) {
 function useTemplateImportRestart({
   requestOwner,
   templateId,
-  i18n: { local, t },
+  i18n: { t },
   overlay,
   retry,
   setFailure,
@@ -161,26 +147,12 @@ function useTemplateImportRestart({
   const startNewImport = Effect.fn("startNewImport")(function* () {
     if (requestOwner === null || restarting === true) return;
     setRestarting(true);
-    const label = local({
-      cs: "Zahájit nový import",
-      en: "Start new import",
-      pl: "Rozpocznij nowy import",
-      sk: "Spustiť nový import",
-      uk: "Почати новий імпорт",
-      vi: "Bắt đầu lần nhập mới",
-    });
+    const label = t("mobile.documents.startNewImport");
     yield* Effect.gen(function* () {
       const confirmed = yield* fromMobilePromise(() =>
         overlay.confirm({
           title: label,
-          body: local({
-            cs: "Zkontrolujte, zda už předchozí import nevytvořil koncept. Pokračováním vytvoříte nový koncept.",
-            en: "Check whether the earlier import already created a draft. Continuing will start a new draft.",
-            pl: "Sprawdź, czy poprzedni import nie utworzył już wersji roboczej. Jeśli przejdziesz dalej, powstanie nowa wersja robocza.",
-            sk: "Skontrolujte, či predchádzajúci import už nevytvoril koncept. Pokračovaním vytvoríte nový koncept.",
-            uk: "Перевірте, чи попередній імпорт уже не створив чернетку. Якщо продовжите, буде створено нову чернетку.",
-            vi: "Hãy kiểm tra xem lần nhập trước đã tạo bản nháp chưa. Nếu tiếp tục, một bản nháp mới sẽ được tạo.",
-          }),
+          body: t("mobile.documents.checkWhetherTheEarlierImport"),
           confirmLabel: label,
           cancelLabel: t("common.action.cancel"),
         }),

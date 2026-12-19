@@ -1,4 +1,4 @@
-import { WorkspaceId, WorkspaceSlug } from "@kvitbit/domain/contract";
+import { CurrencyCode, WorkspaceId, WorkspaceSlug } from "@kvitbit/domain/contract";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Effect from "effect/Effect";
 import { type CaptureJob, encodeCaptureJournal } from "../src/features/expenses/capture-journal";
@@ -38,7 +38,7 @@ export const seedReceipt = Effect.gen(function* () {
     ],
     submission: {
       fields: { currency: "CZK", total: "", supplierName: "", note: "" },
-      payload: { status: "incomplete", currency: "CZK" },
+      payload: { status: "incomplete", currency: CurrencyCode.make("CZK") },
     },
   };
   const rows = currentBinding()?.storage.rows;

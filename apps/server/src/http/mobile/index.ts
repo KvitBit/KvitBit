@@ -20,7 +20,6 @@ export {
   type StoredRollback,
   type StoredUpdate,
   stagedPublicationKey,
-  stagedPublicationPrefix,
 } from "./layout";
 export { MobileRoutesLive } from "./routes";
 export {

@@ -25,19 +25,21 @@ import {
   ContactSnapshots,
   ContactsLive,
   ContactsRepo,
-  ContactsTestLayer,
   ContactViewSchema,
-  FakeContactSeries,
 } from "../../../src/modules/contacts";
 import type { ContactSaveFields } from "../../../src/modules/contacts/model";
 import type { FakeSeries } from "../../../src/modules/contacts/series";
-import { AlertsTestLayer } from "../../../src/modules/notifications";
 import { RegistryLookup } from "../../../src/modules/workspaces/registry";
 import type { WorkspaceBillingDefaults } from "../../../src/shared/overrides";
 import { resolveDocumentDefaults, resolveReminders } from "../../../src/shared/overrides";
 import type { CoreStore } from "../../../src/store/CoreStore";
 import { StoreUnavailable } from "../../../src/store/CoreStore";
-import { FakeCompanyRegistry } from "../../../src/testing";
+import {
+  AlertsTestLayer,
+  ContactsTestLayer,
+  FakeCompanyRegistry,
+  FakeContactSeries,
+} from "../../../src/testing";
 import {
   account,
   member,
@@ -79,7 +81,7 @@ const run = <A, E>(
 
 const owner = member("owner");
 const view = (value: ContactView) =>
-  Schema.decodeUnknownOption(ContactViewSchema)(value).pipe(Option.getOrThrow);
+  Schema.decodeOption(ContactViewSchema)(value).pipe(Option.getOrThrow);
 const VAT_KEY = /vat/i;
 type SaveInput = Parameters<Contacts["Service"]["save"]>[1];
 
@@ -558,7 +560,10 @@ describe("Contacts.fromIco", () => {
       registryFetchedAt: DateTime.makeUnsafe(TEST_NOW).pipe(DateTime.formatIso),
       revision: 1,
     });
-    expect(EffectArray.some(EffectRecord.keys(rawContact), (k) => VAT_KEY.test(k))).toBe(false);
+    const { remote: _remote, ...rawContactFields } = rawContact;
+    expect(EffectArray.some(EffectRecord.keys(rawContactFields), (k) => VAT_KEY.test(k))).toBe(
+      false,
+    );
     expect(EffectArray.map(entries, (e) => e.action)).toEqual(["contact.save"]);
   });
 

@@ -16,7 +16,6 @@ import { forkMobileEffect, fromMobilePromise } from "../runtime/request-intent";
 
 export {
   MOTION_DURATION_MS,
-  MOTION_EASING,
   MOTION_SPEC,
   type MotionEasingName,
   type MotionPhase,

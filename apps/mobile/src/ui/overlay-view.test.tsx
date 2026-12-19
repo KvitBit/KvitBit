@@ -1,4 +1,4 @@
-import { describe, expect, mock, spyOn, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
@@ -7,18 +7,17 @@ import { act, createContext, type ReactNode, useContext, useEffect } from "react
 import { Animated } from "react-native";
 import { SafeAreaInsetsContext } from "react-native-safe-area-context";
 import { clientRoot } from "../testing/client-root";
-import { expoRouterStandIn } from "../testing/expo-router-stand-in";
+import { installExpoRouterStandIn } from "../testing/expo-router-stand-in";
 import { TestProviders } from "../testing/providers";
 
 // Focus effects run while `Focused` is true (the default) and clean up on blur or unmount.
 const Focused = createContext<boolean>(true);
-mock.module("expo-router", () => ({
-  ...expoRouterStandIn(),
+installExpoRouterStandIn({
   useFocusEffect: (effect: () => undefined | (() => void)) => {
     const focused = useContext(Focused);
     useEffect(() => (focused === true ? effect() : undefined), [effect, focused]);
   },
-}));
+});
 
 const { OverlayProvider } = await import("./overlay-view");
 const { useOverlay } = await import("./overlay-context");

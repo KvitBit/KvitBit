@@ -3,34 +3,20 @@
  * Recurring Schedules, the steps RecurringIssuance / RecurringSweep call, and the
  * `RecurringWakeups` starter port (./wakeups). Reminders and
  * deliveries live in the Documents module.
- *
- * - `TemplatesLive`: the domain `Templates` tag.
- * - `RecurringIssuanceLive`: core-internal steps (issue, send, run, pauseMissed, due, sweep)
- *   for the workflow and cron defined later; they run only as the System caller of the job.
- * - `decideDue` and friends (./sweep): the pure sweep decisions.
  */
-import * as Layer from "effect/Layer";
-import { AlertsTestLayer } from "../notifications/emit";
-import { FakeDeliveryStatuses } from "./deliveries";
-import { RecurringIssuanceLive } from "./issuance";
-import { FakeDocumentLinks } from "./links";
-import { RecurringRepoMemory } from "./repo";
-import { TemplatesLive } from "./service";
-import { RecurringWakeupsMemory } from "./wakeups";
 
 export type { DeliveryStatus } from "./deliveries";
-export { DeliveryStatusLookup, FakeDeliveryStatuses } from "./deliveries";
+export { DeliveryStatusLookup } from "./deliveries";
 export type { IssueOutcome, OccurrenceResult, SendOutcome, SkipReason } from "./issuance";
 export { occurrenceKey, RecurringIssuanceLive } from "./issuance";
 export type { OccurrenceLink } from "./links";
-export { FakeDocumentLinks, RecurringDocumentLink } from "./links";
+export { RecurringDocumentLink } from "./links";
 export type { RunOutcome, RunSend, RunsQuery } from "./repo";
 export {
   CadenceUnit,
   dieOnUnique,
   ONE_ATTACHED_PER_TEMPLATE,
   RecurringRepo,
-  RecurringRepoMemory,
   RUN_PER_OCCURRENCE,
   RunRow,
   ScheduleRow,
@@ -60,31 +46,12 @@ export {
   TemplateViewSchema,
   templateView,
 } from "./view";
-export type { RecurringWake, WakeStatus } from "./wakeups";
+export type { RecurringWake } from "./wakeups";
 export {
   RecurringWakeups,
-  RecurringWakeupsMemory,
-  RequestedRecurringWakes,
   WAKE_MARGIN_MS,
   wakeDueAt,
   wakeKey,
   wakeOf,
   wakeStatus,
 } from "./wakeups";
-
-/**
- * `Templates` + `RecurringIssuance` on the in-memory repo, fake delivery statuses and fake
- * document links (also exposed: `FakeDeliveryStatuses`, `FakeDocumentLinks`). Needs `InMemoryPortsLive` (CoreStore,
- * MemoryTables, IdGenerator) and a `Documents` layer (a stub in tests).
- */
-export const RecurringTestLayer = Layer.mergeAll(TemplatesLive, RecurringIssuanceLive).pipe(
-  Layer.provideMerge(
-    Layer.mergeAll(
-      RecurringRepoMemory,
-      FakeDeliveryStatuses.layer,
-      FakeDocumentLinks.layer,
-      AlertsTestLayer,
-      RecurringWakeupsMemory,
-    ),
-  ),
-);

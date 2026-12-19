@@ -63,7 +63,7 @@ const emailBodyHtml = (text: string): string => {
   );
 };
 
-export const plainDeliveryEmail = ({ subject, body }: ResolvedCopy): RenderedEmail => {
+const plainDeliveryEmail = ({ subject, body }: ResolvedCopy): RenderedEmail => {
   const text = body ?? subject;
   return { subject, html: emailBodyHtml(text), text };
 };

@@ -105,7 +105,7 @@ const disabledWebhookLayer = Layer.mergeAll(
   ),
 );
 
-export const pushLayer = (enabled = true) =>
+const pushLayer = (enabled = true) =>
   Layer.mergeAll(
     senderLayer(enabled),
     cipherLayer,

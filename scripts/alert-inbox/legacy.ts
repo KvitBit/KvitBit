@@ -8,7 +8,7 @@ import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-export class LegacyExportError extends Schema.TaggedError<
+class LegacyExportError extends Schema.TaggedError<
   LegacyExportError,
   { readonly brand: unique symbol }
 >()("LegacyExportError", {

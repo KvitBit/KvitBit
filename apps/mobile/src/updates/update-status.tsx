@@ -24,7 +24,7 @@ export function UpdateProgress({
   readonly fraction: number;
   readonly tone?: "default" | "inverted";
 }) {
-  const { local } = useI18n();
+  const { t } = useI18n();
   const percent = clampProgressPercent(fraction);
   const trackClass = tone === "inverted" ? "bg-inverse-on-surface/20" : "bg-surface-variant";
   const fillClass = tone === "inverted" ? "bg-inverse-on-surface" : "bg-primary";
@@ -32,7 +32,7 @@ export function UpdateProgress({
     <View
       accessible
       accessibilityRole="progressbar"
-      accessibilityLabel={local(updateCopy.downloading)}
+      accessibilityLabel={t(updateCopy.downloading)}
       accessibilityValue={{ min: 0, max: 100, now: percent }}
       className={cn("h-2 w-full overflow-hidden rounded-full", trackClass)}
     >

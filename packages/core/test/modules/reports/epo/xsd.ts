@@ -34,7 +34,7 @@ interface ElementSpec {
   readonly children: ReadonlyArray<ElementSpec>;
 }
 
-export const SCHEMAS: Readonly<Record<string, ElementSpec>> = {
+const SCHEMAS: Readonly<Record<string, ElementSpec>> = {
   DPHDP3: dphdp3,
   DPHKH1: dphkh1,
   DPHSHV: dphshv,

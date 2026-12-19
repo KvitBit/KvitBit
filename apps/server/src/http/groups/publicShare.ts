@@ -11,7 +11,6 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 import { compact, downloadResponse, fileDownload } from "../conventions";
-import { jsonizeSharedDocumentView } from "./documents/jsonize";
 
 type ShareDevice = "desktop" | "mobile" | "tablet" | "unknown";
 const TABLET_UA = /ipad|tablet|playbook|silk|kindle/i;
@@ -73,7 +72,6 @@ export const PublicShareGroupLive = HttpApiBuilder.group(
                 .capture({ event: "share_link_opened" })
                 .pipe(Effect.when(Effect.succeed(!view.viewerIsIssuer))),
             ),
-            Effect.map(jsonizeSharedDocumentView),
           ),
         ),
       )

@@ -53,29 +53,23 @@ export const DocumentListQuery = Schema.Struct({
 });
 export type DocumentListQuery = typeof DocumentListQuery.Type;
 
-export const ContactListQuery = Schema.Struct({
+const ContactListQuery = Schema.Struct({
   text: Schema.optionalKey(Schema.String),
   role: Schema.optionalKey(Schema.Literals(["customer", "supplier"])),
   archived: Schema.optionalKey(Schema.Boolean),
 });
 
-export type ContactListQuery = typeof ContactListQuery.Type;
-
-export const ExpenseListQuery = Schema.Struct({
+const ExpenseListQuery = Schema.Struct({
   text: Schema.optionalKey(Schema.String),
   incomplete: Schema.optionalKey(Schema.Boolean),
 });
 
-export type ExpenseListQuery = typeof ExpenseListQuery.Type;
-
-export const BankMovementListQuery = Schema.Struct({
+const BankMovementListQuery = Schema.Struct({
   status: Schema.optionalKey(BankMovementStatus),
   direction: Schema.optionalKey(BankMovementDirection),
   bankAccountId: Schema.optionalKey(BankAccountId),
   search: Schema.optionalKey(Schema.String),
 });
-
-export type BankMovementListQuery = typeof BankMovementListQuery.Type;
 
 export const ReportTab = ReportKind;
 export type ReportTab = typeof ReportTab.Type;
@@ -111,14 +105,14 @@ export type SettingsSection = typeof SettingsSection.Type;
 export const DocumentDialog = Schema.Literals(["issue", "payment", "send", "cancel", "correct"]);
 export type DocumentDialog = typeof DocumentDialog.Type;
 
-export const ContactRef = Schema.TaggedStruct("Contact", { id: ContactId });
-export const TemplateRef = Schema.TaggedStruct("Template", { id: TemplateId });
-export const DuplicateRef = Schema.TaggedStruct("Duplicate", { id: DocumentId });
+const ContactRef = Schema.TaggedStruct("Contact", { id: ContactId });
+const TemplateRef = Schema.TaggedStruct("Template", { id: TemplateId });
+const DuplicateRef = Schema.TaggedStruct("Duplicate", { id: DocumentId });
 const PendingRef = Schema.TaggedStruct("Pending", {
   id: Schema.String.pipe(Schema.check(Schema.isUUID(7))),
 });
-export const EditorSource = Schema.Union([ContactRef, TemplateRef, DuplicateRef, PendingRef]);
-export type EditorSource = typeof EditorSource.Type;
+const EditorSource = Schema.Union([ContactRef, TemplateRef, DuplicateRef, PendingRef]);
+type EditorSource = typeof EditorSource.Type;
 
 // --- Route ---------------------------------------------------------------------------------------
 
@@ -223,7 +217,6 @@ export const Route = Schema.Union([
 ]);
 export type Route = typeof Route.Type;
 export type RouteTag = Route["_tag"];
-export type RouteOf<T extends RouteTag> = Extract<Route, { readonly _tag: T }>;
 export type WorkspaceRoute = Extract<Route, { readonly ws: WorkspaceSlug }>;
 
 export type RouteBase = "/" | "/app/";

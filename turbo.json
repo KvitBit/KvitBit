@@ -90,7 +90,7 @@
         "!scripts/**/*.tsbuildinfo",
         "!**/*.md",
         "lint/**",
-        "knip.ts"
+        "knip.config.ts"
       ],
       "outputs": []
     },
@@ -164,7 +164,11 @@
       "outputs": []
     },
     "//#test:alert-inbox": {
-      "inputs": ["scripts/alert-inbox/**", "infra/alchemy/src/mail-forwarder/mime.ts"],
+      "inputs": [
+        "scripts/alert-inbox/**",
+        "infra/alchemy/src/mail-forwarder/dkim-core.ts",
+        "infra/alchemy/src/mail-forwarder/mime.ts"
+      ],
       "outputs": []
     },
     "//#test:system-notice": {
@@ -1053,6 +1057,9 @@
         "scripts/check-import-cycles.mjs",
         "scripts/check-ts-directives.mjs",
         "scripts/check-ts-directives.test.ts",
+        "scripts/release/mobile-auto-release.ts",
+        "scripts/release/mobile-auto-release.test.ts",
+        "apps/mobile/release/storage-layout.ts",
         "scripts/crapload-config.test.ts",
         "scripts/check-migration-compat*.ts",
         "scripts/check-contraction-soak*.ts",
@@ -1075,7 +1082,7 @@
         "package.json",
         "bun.lock",
         "biome.jsonc",
-        "knip.ts",
+        "knip.config.ts",
         "lint/**",
         ".githooks/**"
       ],

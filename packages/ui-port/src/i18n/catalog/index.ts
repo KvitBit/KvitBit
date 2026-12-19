@@ -10,10 +10,6 @@ import { vi } from "./vi";
 
 export { cs } from "./cs";
 export { type EnCatalog, en, enSections } from "./en";
-export { pl } from "./pl";
-export { sk } from "./sk";
-export { uk } from "./uk";
-export { vi } from "./vi";
 
 /** Closed union of every catalog key. */
 export type MessageKey = keyof EnCatalog;

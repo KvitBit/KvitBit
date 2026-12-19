@@ -11,7 +11,7 @@ import Trash2 from "lucide-react-native/icons/trash";
 import Upload from "lucide-react-native/icons/upload";
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { View } from "react-native";
-import type { I18n, LocalCopy } from "../../i18n/i18n-context";
+import type { I18n } from "../../i18n/i18n-context";
 import { useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
 import { fromMobilePromise } from "../../runtime/request-intent";
@@ -28,7 +28,7 @@ import {
   TextField,
   useOverlay,
 } from "../../ui";
-import { runFeatureEffect, runFeatureSync } from "../ui-effect";
+import { runFeatureEffect, runFeatureSync } from "../shared/ui-effect";
 import { captureIssueText } from "./capture-feedback";
 import { type CaptureFailure, type CaptureFile, encodeCaptureJournal } from "./capture-journal";
 import { defaultReceiptPicker, type PickerOutcome, type ReceiptPicker } from "./capture-picker";
@@ -341,23 +341,9 @@ const submitCapture = Effect.fn("ExpenseCapture.submit")(function* (
 });
 
 const discardCaptureCopy = {
-  title: {
-    cs: "Odstranit místní kopie?",
-    en: "Discard local copies?",
-    pl: "Usunąć kopie lokalne?",
-    sk: "Odstrániť lokálne kópie?",
-    uk: "Видалити локальні копії?",
-    vi: "Xóa các bản sao cục bộ?",
-  },
-  body: {
-    cs: "Přijaté účtenky budou z tohoto zařízení odstraněny.",
-    en: "The queued receipts will be removed from this device.",
-    pl: "Paragony w kolejce zostaną usunięte z tego urządzenia.",
-    sk: "Účtenky v poradí sa z tohto zariadenia odstránia.",
-    uk: "Чеки в черзі буде видалено з цього пристрою.",
-    vi: "Các biên lai đang chờ sẽ bị xóa khỏi thiết bị này.",
-  },
-} satisfies Readonly<Record<string, LocalCopy>>;
+  title: "mobile.expenses.discardLocalCopiesTitle",
+  body: "mobile.expenses.discardLocalCopiesBody",
+} as const;
 
 const discardCapture = Effect.fn("ExpenseCapture.discard")(function* (actions: CaptureFormActions) {
   const {
@@ -367,13 +353,13 @@ const discardCapture = Effect.fn("ExpenseCapture.discard")(function* (actions: C
     overlay,
     setCaptureId,
     setBannerError,
-    i18n: { t, local },
+    i18n: { t },
   } = actions;
   if (!access.canWrite() || job === undefined || busy.current) return;
   const confirmed = yield* fromMobilePromise(() =>
     overlay.confirm({
-      title: local(discardCaptureCopy.title),
-      body: local(discardCaptureCopy.body),
+      title: t(discardCaptureCopy.title),
+      body: t(discardCaptureCopy.body),
       confirmLabel: t("common.action.discard"),
       cancelLabel: t("common.action.cancel"),
       destructive: true,
@@ -448,17 +434,9 @@ function CaptureFailureNotice({
   );
 }
 
-function captureFailureText(failure: CaptureFailure | undefined, { local, text }: I18n) {
+function captureFailureText(failure: CaptureFailure | undefined, { t, text }: I18n) {
   if (failure === undefined) return null;
-  if (failure.kind === "expired")
-    return local({
-      cs: "Uložení se nepodařilo potvrdit. Zkontrolujte, zda už je výdaj v seznamu.",
-      en: "We couldn't confirm the save. Check your Expenses list for this receipt.",
-      pl: "Nie udało się potwierdzić zapisu. Sprawdź, czy ten paragon jest już na liście wydatków.",
-      sk: "Uloženie sa nepodarilo potvrdiť. Skontrolujte, či už je účtenka v zozname nákladov.",
-      uk: "Не вдалося підтвердити збереження. Перевірте, чи є цей чек у списку витрат.",
-      vi: "Không thể xác nhận đã lưu. Hãy kiểm tra xem biên lai này đã có trong danh sách Chi phí chưa.",
-    });
+  if (failure.kind === "expired") return t("mobile.expenses.weCouldntConfirmTheSave");
   return text(describeError(failure.error).text);
 }
 
@@ -625,18 +603,9 @@ function CaptureQuickDetails({
   readonly submitted: boolean;
   readonly updateField: (field: keyof CaptureFields, value: string) => void;
 }) {
-  const { t, local } = useI18n();
+  const { t } = useI18n();
   return (
-    <Section
-      title={local({
-        cs: "Rychlé údaje (nepovinné)",
-        en: "Quick details (optional)",
-        pl: "Podstawowe dane (opcjonalnie)",
-        sk: "Rýchle údaje (nepovinné)",
-        uk: "Основні дані (необов’язково)",
-        vi: "Thông tin nhanh (không bắt buộc)",
-      })}
-    >
+    <Section title={t("mobile.expenses.quickDetailsOptional")}>
       <TextField
         label={t("expenses.editor.supplier")}
         value={visibleFields.supplierName}

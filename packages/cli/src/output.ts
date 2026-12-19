@@ -15,8 +15,7 @@ import * as Str from "effect/String";
 type Json = Schema.Json;
 type JsonObject = Schema.JsonObject;
 
-export const isJsonArray = (value: Json | undefined): value is Schema.JsonArray =>
-  Arr.isArray(value);
+const isJsonArray = (value: Json | undefined): value is Schema.JsonArray => Arr.isArray(value);
 export const isJsonObject = (value: Json | undefined): value is JsonObject =>
   Predicate.isObjectKeyword(value) && !Arr.isArray(value);
 // Encoding a Json value to text cannot fail; the fallback only satisfies the Option.

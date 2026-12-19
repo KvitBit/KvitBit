@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { Pressable, View } from "react-native";
 import { BrandMark, type BrandMarkProps, BrandPattern, Card, Screen, Text } from "../../ui";
 
-export function AuthBrandMark(props: BrandMarkProps) {
+function AuthBrandMark(props: BrandMarkProps) {
   return <BrandMark {...props} />;
 }
 

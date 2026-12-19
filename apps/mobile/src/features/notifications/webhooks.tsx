@@ -33,7 +33,7 @@ import {
   TextField,
   useOverlay,
 } from "../../ui";
-import { forkFeatureEffect } from "../ui-effect";
+import { forkFeatureEffect } from "../shared/ui-effect";
 import { useWebhooks, type Webhooks } from "./use-webhooks";
 import {
   confirmExpirePreviousSecret,

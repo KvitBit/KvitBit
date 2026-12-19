@@ -133,7 +133,7 @@ export const timeZoneOptions = ({
 
 const CLOCK = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
 
-export const isClockTime = (value: string): boolean => CLOCK.test(value);
+const isClockTime = (value: string): boolean => CLOCK.test(value);
 
 /** The PATCH body for quiet hours, or a validation message for a malformed time. */
 export const quietHoursPatch = (
@@ -520,7 +520,7 @@ export interface WebhookDeliveryRow {
 
 const isAlertTopic = Schema.is(AlertTopic);
 
-export const webhookDeliveryTopicLabel = (topic: string): Text => {
+const webhookDeliveryTopicLabel = (topic: string): Text => {
   if (topic === WEBHOOK_TEST_TOPIC) return message("workspace.webhooks.deliveries.topicTest");
   if (isAlertTopic(topic)) return topicLabel(topic);
   return message("notifications.topic.unknown.title");
@@ -537,7 +537,7 @@ export const webhookDeliveryStatusLabel = (status: WebhookDeliveryStatus): Text 
   }
 };
 
-export const webhookDeliveryStatusTone = (status: WebhookDeliveryStatus): WebhookDeliveryTone => {
+const webhookDeliveryStatusTone = (status: WebhookDeliveryStatus): WebhookDeliveryTone => {
   switch (status) {
     case "delivered":
       return "success";
@@ -548,7 +548,7 @@ export const webhookDeliveryStatusTone = (status: WebhookDeliveryStatus): Webhoo
   }
 };
 
-export type WebhookDeliveryRowInput =
+type WebhookDeliveryRowInput =
   | WebhookDeliveryView
   | {
       readonly delivery: WebhookDeliveryView;
@@ -556,7 +556,7 @@ export type WebhookDeliveryRowInput =
       readonly webhookEnabled?: boolean;
     };
 
-export const webhookDeliveryRow = (input: WebhookDeliveryRowInput): WebhookDeliveryRow => {
+const webhookDeliveryRow = (input: WebhookDeliveryRowInput): WebhookDeliveryRow => {
   const delivery = "delivery" in input ? input.delivery : input;
   const webhookEnabled = "delivery" in input ? (input.webhookEnabled ?? true) : true;
   return {

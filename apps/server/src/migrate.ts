@@ -11,9 +11,9 @@ import * as Str from "effect/String";
  * Migrations NEVER run at server or worker boot.
  */
 
-import { fileURLToPath } from "node:url";
 import { PgClient } from "@effect/sql-pg";
 import { clusterStorageMigrationsLayer } from "@kvitbit/adapters/jobs";
+import { migrationsFolder as defaultDbMigrationsFolder } from "@kvitbit/db";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import * as Arr from "effect/Array";
 import * as Config from "effect/Config";
@@ -22,17 +22,13 @@ import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 import { runServerMain } from "./logging/logger";
 
-/** Resolves `packages/db/drizzle` via the `@kvitbit/db` workspace package. */
-export const defaultMigrationsFolder = (): string =>
-  fileURLToPath(new URL("../drizzle", import.meta.resolve("@kvitbit/db")));
-
 /**
  * Applies all pending Drizzle SQL migrations from `migrationsFolder` through `SqlClient`.
  * Tracks applied migrations by hash in `drizzle.__drizzle_migrations` so parallel PRs whose
  * timestamps land out of order are still applied instead of being skipped behind `max(created_at)`.
  */
 export const applyDrizzleMigrations = Effect.fn("applyDrizzleMigrations")(function* (
-  migrationsFolder = defaultMigrationsFolder(),
+  migrationsFolder = defaultDbMigrationsFolder,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const migrations = yield* Effect.try({
@@ -82,7 +78,7 @@ export const applyDrizzleMigrations = Effect.fn("applyDrizzleMigrations")(functi
  * Requires `SqlClient` connected as the schema owner over the direct (unpooled) endpoint.
  */
 export const runMigrations = Effect.fn("runMigrations")(function* (
-  migrationsFolder = defaultMigrationsFolder(),
+  migrationsFolder = defaultDbMigrationsFolder,
 ) {
   const drizzleResult = yield* applyDrizzleMigrations(migrationsFolder);
   yield* Effect.logInfo("Applied Drizzle migrations", drizzleResult);

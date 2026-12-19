@@ -226,7 +226,7 @@ export const armDigests = Effect.fn("armDigests")(function* (userId: UserId, at:
     );
 });
 
-export type DigestWakeOutcome = "sent" | "skipped" | "stale";
+type DigestWakeOutcome = "sent" | "skipped" | "stale";
 
 /**
  * One digest wake: sends the user's digest only while `wake.slot` is still the user's current

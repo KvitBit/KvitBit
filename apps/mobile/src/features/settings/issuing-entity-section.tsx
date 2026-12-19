@@ -28,13 +28,13 @@ import {
 } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { AutosaveStatus } from "../shared/autosave-status";
+import { forkFeatureEffect } from "../shared/ui-effect";
 import {
   autosaveOutcomeFromError,
   type UseAutosaveResult,
   useAutosave,
   whileCurrent,
 } from "../shared/use-autosave";
-import { forkFeatureEffect } from "../ui-effect";
 import {
   type AresFieldDiff,
   type AresLookupState,
@@ -289,7 +289,7 @@ function IssuingEntityForm({
   onReload: () => void;
 }) {
   const i18n = useI18n();
-  const { t, local } = i18n;
+  const { t } = i18n;
   if (draft === null) return null;
   const readOnly = !editable;
 
@@ -362,16 +362,7 @@ function IssuingEntityForm({
         onBlur={autosave.flush}
       />
 
-      <Section
-        title={local({
-          cs: "Kontaktní údaje",
-          en: "Contact details",
-          pl: "Dane kontaktowe",
-          sk: "Kontaktné údaje",
-          uk: "Контактні дані",
-          vi: "Thông tin liên hệ",
-        })}
-      >
+      <Section title={t("mobile.settings.contactDetails")}>
         <Card>
           <TextField
             label={t("common.field.email")}
@@ -528,7 +519,7 @@ function AresLookupFeedback({
   onCancel: () => void;
 }) {
   const i18n = useI18n();
-  const { local, locale } = i18n;
+  const { t, locale } = i18n;
   if (ares._tag === "Failed") {
     return <Banner text={i18n.text(describeError(ares.error).text)} tone="error" />;
   }
@@ -540,14 +531,7 @@ function AresLookupFeedback({
       {terminatedDate !== null && (
         <Banner
           tone="warning"
-          text={local({
-            cs: `Subjekt byl v ARES ukončen dne ${terminatedDate}.`,
-            en: `Entity was terminated in ARES on ${terminatedDate}.`,
-            pl: `Według ARES podmiot zakończył działalność ${terminatedDate}.`,
-            sk: `Podľa ARES subjekt zanikol dňa ${terminatedDate}.`,
-            uk: `Згідно з ARES, суб’єкт припинив діяльність ${terminatedDate}.`,
-            vi: `Theo ARES, chủ thể đã chấm dứt hoạt động vào ngày ${terminatedDate}.`,
-          })}
+          text={t("mobile.settings.entityWasTerminatedInAres", { date: terminatedDate })}
         />
       )}
       <AresDiffs diffs={ares.diffs} onApply={onApply} onCancel={onCancel} />
@@ -564,39 +548,23 @@ function AresDiffs({
   onApply: () => void;
   onCancel: () => void;
 }) {
-  const { t, local, locale } = useI18n();
+  const { t, locale } = useI18n();
   const diffValue = (field: AresFieldDiff["field"], value: string) =>
     field === "legalForm" ? (legalFormLabel(value, locale) ?? "—") : value;
   if (diffs.length === 0) {
     return (
       <Text variant="meta" color="onSurfaceVariant">
-        {local({
-          cs: "Údaje jsou aktuální podle ARES.",
-          en: "Details already match ARES.",
-          pl: "Dane są już zgodne z ARES.",
-          sk: "Údaje sú aktuálne podľa ARES.",
-          uk: "Дані вже відповідають ARES.",
-          vi: "Thông tin đã khớp với ARES.",
-        })}
+        {t("mobile.settings.detailsAlreadyMatchAres")}
       </Text>
     );
   }
   return (
     <>
-      <Text variant="titleSmall">
-        {local({
-          cs: "Změny z ARES",
-          en: "Changes from ARES",
-          pl: "Zmiany z ARES",
-          sk: "Zmeny z ARES",
-          uk: "Зміни з ARES",
-          vi: "Thay đổi từ ARES",
-        })}
-      </Text>
+      <Text variant="titleSmall">{t("mobile.contacts.changesFromAres")}</Text>
       {Arr.map(diffs, (diff) => (
         <View key={diff.field} className="gap-0.5">
           <Text variant="labelSmall" color="onSurfaceVariant">
-            {diffFieldLabel(diff.field, t, local)}
+            {diffFieldLabel(diff.field, t)}
           </Text>
           <Text variant="meta" color="onSurfaceVariant">
             {diffValue(diff.field, diff.before) || "—"} → {diffValue(diff.field, diff.after)}
@@ -619,7 +587,6 @@ function AresDiffs({
 const diffFieldLabel = (
   field: AresFieldDiff["field"],
   t: ReturnType<typeof useI18n>["t"],
-  local: ReturnType<typeof useI18n>["local"],
 ): string => {
   switch (field) {
     case "name":
@@ -635,14 +602,7 @@ const diffFieldLabel = (
     case "country":
       return t("common.field.country");
     case "legalForm":
-      return local({
-        cs: "Právní forma",
-        en: "Legal form",
-        pl: "Forma prawna",
-        sk: "Právna forma",
-        uk: "Організаційно-правова форма",
-        vi: "Loại hình pháp lý",
-      });
+      return t("mobile.contacts.legalForm");
     case "registerEntry":
       return t("settings.issuingEntity.registerEntry");
   }

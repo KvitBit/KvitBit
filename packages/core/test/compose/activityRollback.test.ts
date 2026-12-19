@@ -31,28 +31,23 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as EffectString from "effect/String";
 import { DocumentActivityLive } from "../../src/compose/documentActivity";
-import {
-  DeliveriesRepoMemory,
-  DocumentActivity,
-  documentsDeliveryTestLayer,
-} from "../../src/modules/documents";
+import { DocumentActivity } from "../../src/modules/documents";
 import { DocumentViewCodec } from "../../src/modules/documents/view";
 import { NumberingSeries } from "../../src/modules/numbering";
-import {
-  PaymentDocumentsLive,
-  PaymentFakesLive,
-  PaymentsLive,
-  PaymentsRepoMemory,
-} from "../../src/modules/payments";
+import { PaymentDocumentsLive, PaymentsLive } from "../../src/modules/payments";
 import { RecordResultCodec } from "../../src/modules/payments/record";
-import {
-  ShareLinkKeysTest,
-  ShareLinksRepoMemory,
-  ShareLinksTestLayer,
-} from "../../src/modules/sharelinks";
 import { makeRequestOutcome } from "../../src/shared/requestOutcome";
 import { CoreStore, StoreUnavailable } from "../../src/store/CoreStore";
 import type { InMemoryPortsLive } from "../../src/testing";
+import {
+  DeliveriesRepoMemory,
+  documentsDeliveryTestLayer,
+  PaymentFakesLive,
+  PaymentsRepoMemory,
+  ShareLinkKeysTest,
+  ShareLinksRepoMemory,
+  ShareLinksTestLayer,
+} from "../../src/testing";
 import { member, runTest, TEST_NOW, WORKSPACE_A } from "../helpers";
 import { invoiceInput, seed } from "../modules/documents/fixtures";
 

@@ -4,145 +4,29 @@
  * Workspace. All run inside the caller's CoreStore transaction; another Workspace's record is
  * `NotFound` (rule R2).
  *
- * `DocumentContacts` and `DocumentPriceList` are structurally identical to core-identity's
- * `ContactSnapshots.forDocument` and `PriceListItems.forLine` (board agreement #402); the
- * Issuing Entity shape is #407 as accepted in #414 and amended in #418 (it checks the
- * caller passed to it: a workspaceId other than the caller's is NotFound{Workspace}). Integration binds each with a one-line layer, e.g.
- * `Layer.effect(DocumentContacts, Effect.map(ContactSnapshots, (s) => DocumentContacts.of(s)))`.
+ * `DocumentContacts`, `DocumentPriceList` and `DocumentIssuers` are renaming re-exports of the
+ * canonical read ports owned by contacts, pricelist and workspaces.
  */
-import type {
-  BankAccountId,
-  Caller,
-  ContactDefaults,
-  ContactId,
-  ContactRole,
-  CurrencyCode,
-  DocumentView,
-  EmailTexts,
-  IsoDate,
-  Locale,
-  NotFound,
-  PdfTemplate,
-  PriceListItemId,
-  TaxRegime,
-  VatTreatment,
-  WorkspaceId,
-} from "@kvitbit/domain/contract";
-import type * as BigDecimal from "effect/BigDecimal";
+import type { DocumentView, Locale, PdfTemplate, WorkspaceId } from "@kvitbit/domain/contract";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
-import type { WorkspaceBillingDefaults, WorkspaceReminderPolicy } from "../../shared/overrides";
-import type { StoreUnavailable } from "../../store/CoreStore";
-import type { AddressRecord } from "./record";
+import type { DeliveryRenderSnapshot } from "./deliveries/record";
 
-// Contacts (core-identity #402 (1)) ---------------------------------------------------------
-
-export interface ContactForDocument {
-  readonly party: {
-    readonly contactId: ContactId;
-    readonly name: string;
-    readonly ico: string | null;
-    /** DIČ (VAT ID) as stored. */
-    readonly dic: string | null;
-    readonly legalForm: string | null;
-    readonly address: AddressRecord;
-  };
-  /** The Contact level of the override chain (`reminderPolicy` always set). */
-  readonly defaults: ContactDefaults;
-  readonly roles: ReadonlyArray<ContactRole>;
-  readonly billingEmails: ReadonlyArray<string>;
-  readonly archived: boolean;
-  readonly revision: number;
-}
-
-export class DocumentContacts extends Context.Service<
-  DocumentContacts,
-  {
-    readonly forDocument: (
-      workspaceId: WorkspaceId,
-      id: ContactId,
-    ) => Effect.Effect<ContactForDocument, NotFound | StoreUnavailable>;
-  }
->()("@kvitbit/core/modules/documents/ports/DocumentContacts") {}
-
-// Price List (core-identity #402 (2)) -------------------------------------------------------
-
-export interface PriceListItemForLine {
-  readonly id: PriceListItemId;
-  readonly name: string;
-  readonly description: string | null;
-  readonly unit: string | null;
-  /** Excl. VAT, in `currency`. */
-  readonly unitPrice: BigDecimal.BigDecimal;
-  readonly currency: CurrencyCode;
-  /** null leaves the treatment to the Tax Regime and Contact (rule D9). */
-  readonly vat: VatTreatment | null;
-  readonly archived: boolean;
-  readonly revision: number;
-}
-
-export class DocumentPriceList extends Context.Service<
-  DocumentPriceList,
-  {
-    readonly forLine: (
-      workspaceId: WorkspaceId,
-      id: PriceListItemId,
-    ) => Effect.Effect<PriceListItemForLine, NotFound | StoreUnavailable>;
-  }
->()("@kvitbit/core/modules/documents/ports/DocumentPriceList") {}
-
-// Issuing Entity (proposal #407 to core-identity / ci-workspaces) ---------------------------
-
-export interface IssuerBankAccount {
-  readonly id: BankAccountId;
-  readonly name: string | null;
-  readonly currency: CurrencyCode;
-  /** Czech domestic form, e.g. `123456789/0100`. */
-  readonly accountNumber: string | null;
-  readonly iban: string | null;
-  readonly bic: string | null;
-  /** The default account for its currency. */
-  readonly isDefault: boolean;
-}
-
-export interface IssuerForDocument {
-  readonly party: {
-    readonly workspaceId: WorkspaceId;
-    readonly name: string;
-    readonly ico: string | null;
-    readonly dic: string | null;
-    readonly address: AddressRecord;
-    readonly registerEntry: string | null;
-    readonly email: string | null;
-    readonly phone: string | null;
-    readonly web: string | null;
-  };
-  /** Tax Regime in force on the date asked for (the tax point). */
-  readonly regime: TaxRegime;
-  readonly bankAccounts: ReadonlyArray<IssuerBankAccount>;
-  readonly billing: WorkspaceBillingDefaults;
-  readonly reminders: WorkspaceReminderPolicy;
-  readonly emailTexts?: EmailTexts | null | undefined;
-  readonly paymentRounding: "none" | "whole_unit";
-  readonly revision: number;
-}
-
-export class DocumentIssuers extends Context.Service<
-  DocumentIssuers,
-  {
-    readonly forDocument: (
-      caller: Caller,
-      workspaceId: WorkspaceId,
-      on: IsoDate,
-    ) => Effect.Effect<IssuerForDocument, NotFound | StoreUnavailable>;
-  }
->()("@kvitbit/core/modules/documents/ports/DocumentIssuers") {}
+export type { ContactForDocument } from "../contacts/snapshots";
+export { ContactSnapshots as DocumentContacts } from "../contacts/snapshots";
+export { PriceListItems as DocumentPriceList } from "../pricelist";
+export type { PriceListItemViewData as PriceListItemForLine } from "../pricelist/model";
+export type { IssuerBankAccount, IssuerForDocument } from "../workspaces/issuer";
+export { IssuerSnapshots as DocumentIssuers } from "../workspaces/issuer";
 
 // Renderer ----------------------------------------------------------------------------------
 
 export interface RenderOptions {
-  readonly template: PdfTemplate;
+  /** Explicit template override; absent lets the renderer apply the workspace default. */
+  readonly template?: PdfTemplate | undefined;
   readonly language: Locale;
+  /** Frozen enqueue-time render snapshot for email delivery attachments (J3). */
+  readonly deliverySnapshot?: DeliveryRenderSnapshot | undefined;
 }
 
 /**

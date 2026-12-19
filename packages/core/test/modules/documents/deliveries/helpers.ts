@@ -14,15 +14,12 @@ import type * as Layer from "effect/Layer";
 import * as Predicate from "effect/Predicate";
 import * as TestClock from "effect/testing/TestClock";
 import type { DocumentRecord, IssuerForDocument } from "../../../../src/modules/documents";
-import {
-  DocumentFixtures,
-  DocumentsDeliveryTestLayer,
-  DocumentsRepo,
-} from "../../../../src/modules/documents";
+import { DocumentsRepo } from "../../../../src/modules/documents";
 import { NumberingSeries } from "../../../../src/modules/numbering";
 import type { StoreUnavailable, UniqueViolation } from "../../../../src/store/CoreStore";
 import { CoreStore } from "../../../../src/store/CoreStore";
 import type { InMemoryPortsLive } from "../../../../src/testing";
+import { DocumentFixtures, DocumentsDeliveryTestLayer } from "../../../../src/testing";
 import { member, runTest, WORKSPACE_A, WORKSPACE_B } from "../../../helpers";
 import { TestCaller } from "../../../helpers/callerContext";
 import { CZ_BUYER, contact, invoiceInput, issuer, seed } from "../fixtures";

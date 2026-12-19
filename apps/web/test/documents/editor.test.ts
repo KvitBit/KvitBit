@@ -108,7 +108,7 @@ const newInvoiceRoute: Editor.Route = { _tag: "DocumentNew", ws: WS, kind: "invo
 const editRoute: Editor.Route = { _tag: "DocumentEdit", ws: WS, id: DOC_ID };
 const savedLine = (description: string) =>
   Effect.runSync(
-    Schema.decodeEffect(LineView)({
+    Schema.decodeEffect(Schema.toCodecJson(LineView))({
       id: "0193a000-0000-7000-8000-000000000651",
       item: null,
       description,
@@ -649,7 +649,10 @@ describe("DocumentEditor page (Screen 10)", () => {
       ...draft,
       statutoryNotes: [
         Effect.runSync(
-          Schema.decodeEffect(StatutoryNote)({ code: "test", text: "Authoritative tax note" }),
+          Schema.decodeEffect(StatutoryNote)({
+            code: "commercial_register",
+            text: "Authoritative tax note",
+          }),
         ),
       ],
       paymentQr: { format: "spayd" as const, payload: "SPD*1.0*AM:14520*CC:CZK" },

@@ -194,20 +194,11 @@ function PendingDrafts({
   readonly workspace: WorkspaceSummary;
   readonly snapshot: LocalSnapshot;
 }) {
-  const { local } = useI18n();
+  const { t } = useI18n();
   const pendingDocuments = Arr.filter(snapshot.pendingCreates, isEditablePendingDocument);
   if (pendingDocuments.length === 0) return null;
   return (
-    <Section
-      title={local({
-        cs: "Návrhy čekající na synchronizaci",
-        en: "Drafts waiting to sync",
-        pl: "Szkice oczekujące na synchronizację",
-        sk: "Návrhy čakajúce na synchronizáciu",
-        uk: "Чернетки очікують на синхронізацію",
-        vi: "Bản nháp đang chờ đồng bộ",
-      })}
-    >
+    <Section title={t("mobile.documents.draftsWaitingToSync")}>
       <Card density="list">
         {Arr.map(pendingDocuments, (pending) => (
           <ListRow
@@ -215,44 +206,11 @@ function PendingDrafts({
             testID={`pending-document-${pending.intentId}`}
             title={
               pending.input.kind === "invoice"
-                ? local({
-                    cs: "Návrh faktury",
-                    en: "Invoice draft",
-                    pl: "Szkic faktury",
-                    sk: "Návrh faktúry",
-                    uk: "Чернетка рахунку",
-                    vi: "Bản nháp hóa đơn",
-                  })
-                : local({
-                    cs: "Návrh zálohové faktury",
-                    en: "Proforma draft",
-                    pl: "Szkic faktury pro forma",
-                    sk: "Návrh zálohovej faktúry",
-                    uk: "Чернетка проформи",
-                    vi: "Bản nháp hóa đơn tạm tính",
-                  })
+                ? t("mobile.documents.invoiceDraft")
+                : t("mobile.documents.proformaDraft")
             }
-            subtitle={local({
-              cs: "Uloženo v zařízení. Odešle se po připojení.",
-              en: "Saved on this device. It will sync when you reconnect.",
-              pl: "Zapisano na tym urządzeniu. Synchronizacja nastąpi po połączeniu.",
-              sk: "Uložené v zariadení. Synchronizuje sa po pripojení.",
-              uk: "Збережено на цьому пристрої. Синхронізується після відновлення з’єднання.",
-              vi: "Đã lưu trên thiết bị này. Bản nháp sẽ đồng bộ khi có kết nối.",
-            })}
-            badge={
-              <Badge
-                label={local({
-                  cs: "Čeká",
-                  en: "Waiting",
-                  pl: "Oczekuje",
-                  sk: "Čaká",
-                  uk: "Очікує",
-                  vi: "Đang chờ",
-                })}
-                tone="draft"
-              />
-            }
+            subtitle={t("mobile.documents.savedOnThisDeviceIt")}
+            badge={<Badge label={t("mobile.documents.waiting")} tone="draft" />}
             onPress={() =>
               navigate({
                 _tag: "DocumentNew",

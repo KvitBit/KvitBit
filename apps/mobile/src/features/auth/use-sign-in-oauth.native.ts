@@ -1,5 +1,5 @@
 import type { OAuthProviderId } from "@kvitbit/api-contract";
-import { forkFeatureEffect } from "../ui-effect";
+import { forkFeatureEffect } from "../shared/ui-effect";
 import { useOAuthSignIn } from "./use-google-sign-in";
 import type { GoogleSignInProps, SignInOAuthState } from "./use-sign-in-oauth";
 

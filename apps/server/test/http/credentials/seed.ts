@@ -5,7 +5,7 @@
  * to exercise every real foreign key, check constraint, and index.
  */
 import type { AccessMode } from "@kvitbit/api-contract";
-import { WorkspacesModule } from "@kvitbit/core";
+import { InvitationTokens } from "@kvitbit/core";
 import { CaptureInvitationDelivery } from "@kvitbit/core/testing";
 import {
   Caller,
@@ -74,7 +74,7 @@ export const joinMember = Effect.fn("joinMember")(
     if (latest === undefined) {
       return yield* Effect.die(new Error("Expected captured invitation delivery"));
     }
-    const tokens = yield* WorkspacesModule.InvitationTokens;
+    const tokens = yield* InvitationTokens;
     const token = yield* tokens.token(latest.invitationId, latest.epoch);
     return yield* ws.acceptInvitation(
       Caller.account({

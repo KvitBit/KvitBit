@@ -1,7 +1,7 @@
 /**
- * Zero-dependency RFC 7208 (SPF) and RFC 6376 / RFC 8301 / RFC 8463 (DKIM) verifier.
+ * RFC 7208 (SPF) and RFC 6376 / RFC 8301 / RFC 8463 (DKIM) verifier.
  *
- * Operates strictly on exact wire bytes using WebCrypto (`globalThis.crypto.subtle`),
+ * Operates strictly on exact wire bytes using `dkim-core.ts` (`node:crypto`),
  * `node:dns/promises`, and `node:net` behind an injectable `DnsResolver` Effect service
  * so unit tests never touch live DNS.
  */
@@ -16,9 +16,22 @@ import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
-import * as EffectRecord from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
+import {
+  buildDkimSigningInput,
+  type DkimAlgorithm,
+  type DkimKeyFailureCode,
+  type DkimSigParseFailureCode,
+  normalizeDomain,
+  type ParsedDkimSignature,
+  parseDkimSignatureField,
+  parseRawHeaderFields,
+  type RawHeaderField,
+  splitRawMessage,
+  verifyDkimBodyHash,
+  verifyDkimSignatureAgainstTxtRecords,
+} from "./dkim-core";
 
 const DNS_QUERY_TIMEOUT = Duration.seconds(3);
 const MAX_SPF_DNS_LOOKUPS = 10;
@@ -26,8 +39,6 @@ const MAX_SPF_VOID_LOOKUPS = 2;
 const MAX_SPF_MX_HOSTS = 10;
 const MAX_DKIM_SIGNATURES = 10;
 const MAX_DKIM_HEADER_BYTES = 64 * 1024;
-const MIN_RSA_MODULUS_BITS = 1024;
-const ED25519_SPKI_PREFIX = Buffer.from("302a300506032b6570032100", "hex");
 
 const CRITICAL_DKIM_HEADERS: ReadonlyArray<string> = ["from", "subject", "date", "content-type"];
 
@@ -35,7 +46,6 @@ const spfVersionPattern = /^v=spf1(?:[ \t]|$)/i;
 const ipv4OctetPattern = /^\d{1,3}$/;
 const ipv6GroupPattern = /^[0-9a-fA-F]{1,4}$/;
 const unsignedIntPattern = /^\d+$/;
-const trailingDotPattern = /\.$/;
 const domainPattern =
   /^[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?(?:\.[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?)+$/i;
 const modifierNamePattern = /^[a-z][a-z0-9_.-]*$/i;
@@ -48,8 +58,6 @@ const DnsCauseSchema = Schema.Struct({
 });
 
 const decodeDnsCause = Schema.decodeUnknownOption(DnsCauseSchema);
-
-export type DnsErrorKind = "notfound" | "nodata" | "temperror";
 
 export class DnsLookupError extends Schema.TaggedError<
   DnsLookupError,
@@ -73,18 +81,11 @@ export interface DnsResolverService {
   readonly resolveMx: (domain: string) => Effect.Effect<ReadonlyArray<MxRecord>, DnsLookupError>;
 }
 
-export class DnsResolver extends Context.Service<DnsResolver, DnsResolverService>()(
+class DnsResolver extends Context.Service<DnsResolver, DnsResolverService>()(
   "@kvitbit/alchemy/mail-forwarder/auth/DnsResolver",
 ) {}
 
-export type SpfStatus =
-  | "pass"
-  | "fail"
-  | "softfail"
-  | "neutral"
-  | "none"
-  | "temperror"
-  | "permerror";
+type SpfStatus = "pass" | "fail" | "softfail" | "neutral" | "none" | "temperror" | "permerror";
 
 export interface SpfResult {
   readonly status: SpfStatus;
@@ -97,7 +98,7 @@ export interface SpfCheckInput {
   readonly heloDomain: string;
 }
 
-export type DkimStatus = "pass" | "fail" | "temperror" | "permerror";
+type DkimStatus = "pass" | "fail" | "temperror" | "permerror";
 
 export interface DkimSignatureResult {
   readonly domain: string;
@@ -142,42 +143,16 @@ interface ParsedSpfTerms {
 
 type MechanismOutcome = "match" | "nomatch" | "temperror" | "permerror";
 
-interface RawHeaderEntry {
-  readonly name: string;
-  readonly lowerName: string;
-  readonly raw: string;
-}
-
-type DkimAlgorithm = "rsa-sha256" | "ed25519-sha256";
-
-interface ParsedDkimSig {
-  readonly algorithm: DkimAlgorithm;
-  readonly domain: string;
-  readonly selector: string;
-  readonly headerCanon: "simple" | "relaxed";
-  readonly bodyCanon: "simple" | "relaxed";
-  readonly signedHeaders: ReadonlyArray<string>;
-  readonly bodyHash: Buffer;
-  readonly signature: Buffer;
-}
-
-type KeyLoadOutcome =
-  | { readonly ok: true; readonly key: CryptoKey }
-  | { readonly ok: false; readonly status: "fail" | "permerror"; readonly reason: string };
-
 // ---------------------------------------------------------------------------
 // Public entrypoints (top-down layout for clarity and low reader load)
 // ---------------------------------------------------------------------------
 
-export const liveDnsResolver: DnsResolverService = {
+const liveDnsResolver: DnsResolverService = {
   resolveTxt: (domain) => runDnsQuery(() => dnsPromises.resolveTxt(domain)),
   resolve4: (domain) => runDnsQuery(() => dnsPromises.resolve4(domain)),
   resolve6: (domain) => runDnsQuery(() => dnsPromises.resolve6(domain)),
   resolveMx: (domain) => runDnsQuery(() => dnsPromises.resolveMx(domain)),
 };
-
-export const normalizeDomain = (raw: string): string =>
-  Str.replace(trailingDotPattern, "")(Str.toLowerCase(Str.trim(raw)));
 
 export const extractHeaderFromDomain = (fromAddress: string | undefined): string | null => {
   if (fromAddress === undefined || fromAddress.length === 0) return null;
@@ -224,13 +199,10 @@ const verifyDkimImpl = (
   options?: DkimVerifyOptions,
 ): Effect.Effect<ReadonlyArray<DkimSignatureResult>> =>
   Effect.gen(function* () {
-    const rawBuf = Buffer.from(rawBytes);
-    const { headerEnd, bodyStart, lineSep } = findHeaderBodySeparator(rawBuf);
+    const { headerRaw, bodyBytes, headerEnd } = splitRawMessage(rawBytes);
     if (headerEnd > MAX_DKIM_HEADER_BYTES) return [];
-    const headerBlock = rawBuf.subarray(0, headerEnd).toString("latin1");
-    const body = rawBuf.subarray(bodyStart);
-    const headers = parseRawHeaders(headerBlock, lineSep);
-    const dkimHeaders = Arr.filter(headers, (h) => h.lowerName === "dkim-signature").slice(
+    const headers = parseRawHeaderFields(headerRaw);
+    const dkimHeaders = Arr.filter(headers, (h) => h.nameLower === "dkim-signature").slice(
       0,
       MAX_DKIM_SIGNATURES,
     );
@@ -243,7 +215,7 @@ const verifyDkimImpl = (
 
     return yield* Effect.forEach(
       dkimHeaders,
-      (sigEntry) => verifyOneDkimSignature(dns, headers, body, sigEntry, nowSec),
+      (sigEntry) => verifyOneDkimSignature(dns, headers, bodyBytes, sigEntry, nowSec),
       { concurrency: 1 },
     );
   });
@@ -797,297 +769,21 @@ function matchesCidr(ipVal: bigint, netVal: bigint, prefix: number, bits: 32 | 1
 }
 
 // ---------------------------------------------------------------------------
-// DKIM verifier (RFC 6376 / RFC 8301 / RFC 8463)
+// DKIM verifier (RFC 6376 / RFC 8301 / RFC 8463, delegating to dkim-core)
 // ---------------------------------------------------------------------------
 
-function verifyOneDkimSignature(
-  dns: DnsResolverService,
-  headers: ReadonlyArray<RawHeaderEntry>,
-  body: Buffer,
-  sigEntry: RawHeaderEntry,
-  nowSec: number,
-): Effect.Effect<DkimSignatureResult> {
-  return Effect.gen(function* () {
-    const parsed = parseDkimSignature(sigEntry, nowSec);
-    if (!parsed.ok) return parsed.result;
-    const { sig } = parsed;
-
-    if (hasDuplicateUnoversignedCriticalHeader(headers, sig.signedHeaders)) {
-      return failDkim(sig.domain, sig.selector, "fail", "duplicate_critical_header");
-    }
-
-    const bodyMatches = yield* verifyDkimBodyHash(body, sig);
-    if (!bodyMatches) {
-      return failDkim(sig.domain, sig.selector, "fail", "body_hash_mismatch");
-    }
-
-    return yield* verifyDkimWithDnsKey(dns, headers, sigEntry, sig);
-  });
+function mapSigParseReason(code: DkimSigParseFailureCode): string {
+  return code === "unsupported_version" ? "missing_required_tag" : code;
 }
 
-function verifyDkimBodyHash(body: Buffer, sig: ParsedDkimSig): Effect.Effect<boolean> {
-  return Effect.gen(function* () {
-    const canonBody =
-      sig.bodyCanon === "relaxed" ? canonicalizeBodyRelaxed(body) : canonicalizeBodySimple(body);
-    const computedBh = yield* sha256Bytes(canonBody);
-    return constantTimeEqual(computedBh, sig.bodyHash);
-  });
-}
-
-function verifyDkimWithDnsKey(
-  dns: DnsResolverService,
-  headers: ReadonlyArray<RawHeaderEntry>,
-  sigEntry: RawHeaderEntry,
-  sig: ParsedDkimSig,
-): Effect.Effect<DkimSignatureResult> {
-  return Effect.gen(function* () {
-    const keyDomain = `${sig.selector}._domainkey.${sig.domain}`;
-    const txtRes = yield* Effect.result(dns.resolveTxt(keyDomain));
-    if (txtRes._tag === "Failure") {
-      if (txtRes.failure.kind === "temperror") {
-        return failDkim(sig.domain, sig.selector, "temperror", "dns_temperror");
-      }
-      return failDkim(sig.domain, sig.selector, "permerror", "key_not_found");
-    }
-
-    const keyParsed = yield* parseDkimKeyTxt(txtRes.success, sig.algorithm);
-    if (!keyParsed.ok) {
-      return failDkim(sig.domain, sig.selector, keyParsed.status, keyParsed.reason);
-    }
-
-    const signingInput = buildSigningInput(headers, sigEntry, sig);
-    const valid = yield* verifyWebCryptoSignature(
-      sig.algorithm,
-      signingInput,
-      keyParsed.key,
-      sig.signature,
-    );
-    if (!valid) {
-      return failDkim(sig.domain, sig.selector, "fail", "signature_mismatch");
-    }
-    return { domain: sig.domain, selector: sig.selector, status: "pass" };
-  });
-}
-
-function parseDkimSignature(
-  entry: RawHeaderEntry,
-  nowSec: number,
-):
-  | { readonly ok: true; readonly sig: ParsedDkimSig }
-  | { readonly ok: false; readonly result: DkimSignatureResult } {
-  const tags = parseRawHeaderTags(entry.raw);
-  const domain = normalizeDomain(stripWhitespace(tagVal(tags, "d")));
-  const selector = Str.toLowerCase(stripWhitespace(tagVal(tags, "s")));
-  const metaErr = checkDkimMetadataTags(tags, domain, selector, nowSec);
-  if (metaErr !== undefined) return { ok: false, result: metaErr };
-
-  const alg = validateDkimAlgorithm(tagVal(tags, "a"), domain, selector);
-  if (!Predicate.isString(alg)) return { ok: false, result: alg };
-
-  const canon = parseCanonicalization(EffectRecord.get(tags, "c").pipe(Option.getOrUndefined));
-  if (canon === null) {
-    return {
-      ok: false,
-      result: failDkim(domain, selector, "permerror", "invalid_canonicalization"),
-    };
+function mapKeyFailureReason(code: DkimKeyFailureCode, algorithm: DkimAlgorithm): string {
+  if (code === "malformed_key_record" || code === "invalid_key_version") {
+    return "invalid_key_record";
   }
-  return buildParsedDkimSig(tags, { algorithm: alg, domain, selector, ...canon });
-}
-
-function checkDkimMetadataTags(
-  tags: Record<string, string>,
-  domain: string,
-  selector: string,
-  nowSec: number,
-): DkimSignatureResult | undefined {
-  if (stripWhitespace(tagVal(tags, "v")) !== "1") {
-    return failDkim(domain, selector, "permerror", "missing_required_tag");
+  if (code === "invalid_public_key") {
+    return algorithm === "ed25519-sha256" ? "invalid_ed25519_key" : "invalid_rsa_key";
   }
-  if (domain.length === 0 || selector.length === 0) {
-    return failDkim(domain, selector, "permerror", "missing_required_tag");
-  }
-  if ("l" in tags) {
-    return failDkim(domain, selector, "fail", "body_length_tag_rejected");
-  }
-  return checkDkimExpiration(
-    EffectRecord.get(tags, "x").pipe(Option.getOrUndefined),
-    nowSec,
-    domain,
-    selector,
-  );
-}
-
-function buildParsedDkimSig(
-  tags: Record<string, string>,
-  meta: {
-    readonly algorithm: DkimAlgorithm;
-    readonly domain: string;
-    readonly selector: string;
-    readonly headerCanon: "simple" | "relaxed";
-    readonly bodyCanon: "simple" | "relaxed";
-  },
-):
-  | { readonly ok: true; readonly sig: ParsedDkimSig }
-  | { readonly ok: false; readonly result: DkimSignatureResult } {
-  const signedHeaders = Arr.filter(
-    Arr.map(Str.split(stripWhitespace(tagVal(tags, "h")), ":"), Str.toLowerCase),
-    (h) => h.length > 0,
-  );
-  if (!signedHeaders.includes("from")) {
-    return { ok: false, result: failDkim(meta.domain, meta.selector, "fail", "missing_from_in_h") };
-  }
-  const bhClean = stripWhitespace(tagVal(tags, "bh"));
-  const bClean = stripWhitespace(tagVal(tags, "b"));
-  if (bhClean.length === 0 || bClean.length === 0) {
-    return {
-      ok: false,
-      result: failDkim(meta.domain, meta.selector, "permerror", "missing_signature_bytes"),
-    };
-  }
-  return {
-    ok: true,
-    sig: {
-      ...meta,
-      signedHeaders,
-      bodyHash: Buffer.from(bhClean, "base64"),
-      signature: Buffer.from(bClean, "base64"),
-    },
-  };
-}
-
-function tagVal(tags: Record<string, string>, key: string): string {
-  return Option.getOrElse(EffectRecord.get(tags, key), () => "");
-}
-
-function parseRawHeaderTags(rawHeader: string): Record<string, string> {
-  const colonIdx = Option.getOrElse(Str.indexOf(":")(rawHeader), () => -1);
-  if (colonIdx === -1) return {};
-  return parseTagList(Str.slice(colonIdx + 1)(rawHeader));
-}
-
-function findHeaderBodySeparator(raw: Buffer): {
-  readonly headerEnd: number;
-  readonly bodyStart: number;
-  readonly lineSep: string;
-} {
-  const crlfIdx = raw.indexOf("\r\n\r\n");
-  if (crlfIdx !== -1) {
-    return { headerEnd: crlfIdx, bodyStart: crlfIdx + 4, lineSep: "\r\n" };
-  }
-  const lfIdx = raw.indexOf("\n\n");
-  if (lfIdx !== -1) {
-    return { headerEnd: lfIdx, bodyStart: lfIdx + 2, lineSep: "\n" };
-  }
-  return { headerEnd: raw.length, bodyStart: raw.length, lineSep: "\r\n" };
-}
-
-function parseRawHeaders(headerBlock: string, lineSep: string): ReadonlyArray<RawHeaderEntry> {
-  const lines = Str.split(headerBlock, lineSep);
-  const entries: Array<RawHeaderEntry> = [];
-  let current: { name: string; lowerName: string; raw: string } | undefined;
-
-  for (const line of lines) {
-    if ((Str.startsWith(" ")(line) || Str.startsWith("\t")(line)) && current !== undefined) {
-      current.raw += `${lineSep}${line}`;
-      continue;
-    }
-    if (current !== undefined) entries.push(current);
-    const colonIdx = Option.getOrElse(Str.indexOf(":")(line), () => -1);
-    if (colonIdx <= 0) {
-      current = undefined;
-      continue;
-    }
-    const name = Str.slice(0, colonIdx)(line);
-    current = {
-      name,
-      lowerName: Str.toLowerCase(Str.trim(name)),
-      raw: line,
-    };
-  }
-  if (current !== undefined) entries.push(current);
-  return entries;
-}
-
-function parseTagList(raw: string): Record<string, string> {
-  const tags: Record<string, string> = {};
-  for (const part of Str.split(raw, ";")) {
-    const eqIdx = Option.getOrElse(Str.indexOf("=")(part), () => -1);
-    if (eqIdx <= 0) continue;
-    const key = Str.toLowerCase(Str.trim(Str.replace(/\r?\n/g, "")(Str.slice(0, eqIdx)(part))));
-    const val = Str.trim(Str.slice(eqIdx + 1)(part));
-    if (key.length > 0 && !(key in tags)) {
-      tags[key] = val;
-    }
-  }
-  return tags;
-}
-
-function stripBTagFromSegment(segment: string): string {
-  const eqIdx = Option.getOrElse(Str.indexOf("=")(segment), () => -1);
-  if (eqIdx === -1) return segment;
-  const name = Str.toLowerCase(Str.trim(Str.replace(/\r?\n/g, "")(Str.slice(0, eqIdx)(segment))));
-  return name === "b" ? Str.slice(0, eqIdx + 1)(segment) : segment;
-}
-
-function stripBTagValue(rawHeader: string): string {
-  const colonIdx = Option.getOrElse(Str.indexOf(":")(rawHeader), () => -1);
-  if (colonIdx === -1) return rawHeader;
-  const prefix = Str.slice(0, colonIdx + 1)(rawHeader);
-  const segments = Str.split(Str.slice(colonIdx + 1)(rawHeader), ";");
-  const stripped = Arr.map(segments, stripBTagFromSegment);
-  return `${prefix}${Arr.join(stripped, ";")}`;
-}
-
-function canonicalizeHeaderRelaxed(rawHeader: string): string {
-  const colonIdx = Option.getOrElse(Str.indexOf(":")(rawHeader), () => -1);
-  if (colonIdx === -1) return Str.toLowerCase(rawHeader);
-  const name = Str.toLowerCase(Str.replace(/[ \t]+$/g, "")(Str.slice(0, colonIdx)(rawHeader)));
-  const rawVal = Str.slice(colonIdx + 1)(rawHeader);
-  const unfolded = Str.replace(/\r\n([ \t])/g, "$1")(rawVal);
-  const collapsed = Str.replace(/[ \t]+/g, " ")(unfolded);
-  const trimmed = Str.replace(/^[ \t]+|[ \t]+$/g, "")(collapsed);
-  return `${name}:${trimmed}`;
-}
-
-function canonicalizeBodySimple(body: Buffer): Buffer {
-  let end = body.length;
-  while (end >= 2 && body[end - 2] === 13 && body[end - 1] === 10) {
-    end -= 2;
-  }
-  if (end === 0) return Buffer.from("\r\n");
-  return Buffer.concat([body.subarray(0, end), Buffer.from("\r\n")]);
-}
-
-function canonicalizeBodyRelaxed(body: Buffer): Buffer {
-  const rawStr = body.toString("latin1");
-  const rawLines = Str.split(rawStr, "\r\n");
-  const lines = Arr.map(rawLines, (line) =>
-    Str.replace(/[ \t]+/g, " ")(Str.replace(/[ \t]+$/g, "")(line)),
-  );
-  while (lines.length > 0 && lines.at(-1) === "") {
-    lines.pop();
-  }
-  if (lines.length === 0) return Buffer.alloc(0);
-  return Buffer.from(`${Arr.join(lines, "\r\n")}\r\n`, "latin1");
-}
-
-function parseCanonicalization(raw: string | undefined): {
-  readonly headerCanon: "simple" | "relaxed";
-  readonly bodyCanon: "simple" | "relaxed";
-} | null {
-  const spec = Str.toLowerCase(Str.trim(raw ?? "simple/simple"));
-  const parts = Str.split(spec, "/");
-  if (parts.length > 2) return null;
-  const h = parts[0] ?? "simple";
-  const b = parts[1] ?? "simple";
-  if ((h !== "simple" && h !== "relaxed") || (b !== "simple" && b !== "relaxed")) {
-    return null;
-  }
-  return { headerCanon: h, bodyCanon: b };
-}
-
-function stripWhitespace(value: string): string {
-  return Str.replace(/[\r\n \t]+/g, "")(value);
+  return code;
 }
 
 function failDkim(
@@ -1099,44 +795,14 @@ function failDkim(
   return { domain, selector, status, reason };
 }
 
-function validateDkimAlgorithm(
-  rawAlg: string,
-  domain: string,
-  selector: string,
-): DkimAlgorithm | DkimSignatureResult {
-  const alg = Str.toLowerCase(stripWhitespace(rawAlg));
-  if (alg === "rsa-sha1") return failDkim(domain, selector, "fail", "rsa_sha1_rejected");
-  if (alg === "rsa-sha256") return "rsa-sha256";
-  if (alg === "ed25519-sha256") return "ed25519-sha256";
-  return failDkim(domain, selector, "permerror", "unsupported_algorithm");
-}
-
-function checkDkimExpiration(
-  rawX: string | undefined,
-  nowSec: number,
-  domain: string,
-  selector: string,
-): DkimSignatureResult | undefined {
-  if (rawX === undefined) return undefined;
-  const cleaned = stripWhitespace(rawX);
-  if (!unsignedIntPattern.test(cleaned)) {
-    return failDkim(domain, selector, "permerror", "invalid_expiration");
-  }
-  const expiresAt = Number.parseInt(cleaned, 10);
-  if (expiresAt < nowSec) {
-    return failDkim(domain, selector, "fail", "signature_expired");
-  }
-  return undefined;
-}
-
 function hasDuplicateUnoversignedCriticalHeader(
-  headers: ReadonlyArray<RawHeaderEntry>,
+  headers: ReadonlyArray<RawHeaderField>,
   signedHeaders: ReadonlyArray<string>,
 ): boolean {
   for (const crit of CRITICAL_DKIM_HEADERS) {
     let actualCount = 0;
     for (const h of headers) {
-      if (h.lowerName === crit) actualCount += 1;
+      if (h.nameLower === crit) actualCount += 1;
     }
     if (actualCount <= 1) continue;
     let signedCount = 0;
@@ -1148,194 +814,86 @@ function hasDuplicateUnoversignedCriticalHeader(
   return false;
 }
 
-function buildSigningInput(
-  headers: ReadonlyArray<RawHeaderEntry>,
-  sigEntry: RawHeaderEntry,
-  sig: ParsedDkimSig,
-): Buffer {
-  const byName = new Map<string, Array<RawHeaderEntry>>();
-  for (const h of headers) {
-    const list = byName.get(h.lowerName) ?? [];
-    list.push(h);
-    byName.set(h.lowerName, list);
-  }
-  const canonHeader = (raw: string) =>
-    sig.headerCanon === "relaxed" ? canonicalizeHeaderRelaxed(raw) : raw;
-  const parts: Array<string> = [];
-  for (const fieldName of sig.signedHeaders) {
-    const bucket = byName.get(fieldName);
-    const picked = bucket?.pop();
-    if (picked !== undefined) {
-      parts.push(`${canonHeader(picked.raw)}\r\n`);
-    }
-  }
-  parts.push(canonHeader(stripBTagValue(sigEntry.raw)));
-  return Buffer.from(Arr.join(parts, ""), "latin1");
-}
-
-function parseDkimKeyTxt(
-  txtRecords: ReadonlyArray<ReadonlyArray<string>>,
-  algorithm: DkimAlgorithm,
-): Effect.Effect<KeyLoadOutcome> {
+function verifyOneDkimSignature(
+  dns: DnsResolverService,
+  headers: ReadonlyArray<RawHeaderField>,
+  body: Buffer,
+  sigEntry: RawHeaderField,
+  nowSec: number,
+): Effect.Effect<DkimSignatureResult> {
   return Effect.gen(function* () {
-    for (const chunks of txtRecords) {
-      const tags = parseTagList(Arr.join(chunks, ""));
-      const version = stripWhitespace(tagVal(tags, "v"));
-      if (version.length > 0 && Str.toUpperCase(version) !== "DKIM1") continue;
-      if (!("p" in tags)) continue;
-      return yield* validateAndImportDkimKey(tags, algorithm);
+    const parsed = parseDkimSignatureField({
+      field: sigEntry,
+      nowSec,
+      lowercaseSelector: true,
+    });
+    if (!parsed.ok) {
+      return failDkim(
+        parsed.domain,
+        parsed.selector,
+        parsed.status,
+        mapSigParseReason(parsed.code),
+      );
     }
-    return { ok: false, status: "permerror", reason: "invalid_key_record" };
+    const { sig } = parsed;
+
+    if (hasDuplicateUnoversignedCriticalHeader(headers, sig.signedHeaders)) {
+      return failDkim(sig.domain, sig.selector, "fail", "duplicate_critical_header");
+    }
+
+    if (
+      !verifyDkimBodyHash({ bodyBytes: body, bodyCanon: sig.bodyCanon, expectedBh: sig.bodyHash })
+    ) {
+      return failDkim(sig.domain, sig.selector, "fail", "body_hash_mismatch");
+    }
+
+    return yield* verifyDkimWithDnsKey(dns, headers, sigEntry, sig);
   });
 }
 
-function validateAndImportDkimKey(
-  tags: Record<string, string>,
-  algorithm: DkimAlgorithm,
-): Effect.Effect<KeyLoadOutcome> {
-  const pClean = stripWhitespace(tagVal(tags, "p"));
-  if (pClean.length === 0) {
-    return Effect.succeed({ ok: false, status: "fail", reason: "revoked_key" });
-  }
-  const policyErr = checkDkimKeyRecordTags(tags);
-  if (policyErr !== undefined) return Effect.succeed(policyErr);
-  const rawK = Str.toLowerCase(stripWhitespace(tagVal(tags, "k")));
-  const keyType = rawK.length > 0 ? rawK : "rsa";
-  return importWebCryptoPublicKey(algorithm, keyType, pClean);
-}
-
-function checkDkimKeyRecordTags(tags: Record<string, string>): KeyLoadOutcome | undefined {
-  const flags = Arr.map(Str.split(stripWhitespace(tagVal(tags, "t")), ":"), Str.toLowerCase);
-  if (flags.includes("y")) {
-    return { ok: false, status: "fail", reason: "testing_key_rejected" };
-  }
-  const services = Arr.filter(
-    Arr.map(Str.split(stripWhitespace(tagVal(tags, "s")), ":"), Str.toLowerCase),
-    (s) => s.length > 0,
-  );
-  if (services.length > 0 && !services.includes("*") && !services.includes("email")) {
-    return { ok: false, status: "fail", reason: "service_type_mismatch" };
-  }
-  const hashes = Arr.filter(
-    Arr.map(Str.split(stripWhitespace(tagVal(tags, "h")), ":"), Str.toLowerCase),
-    (h) => h.length > 0,
-  );
-  if (hashes.length > 0 && !hashes.includes("sha256")) {
-    return { ok: false, status: "fail", reason: "hash_algorithm_mismatch" };
-  }
-  return undefined;
-}
-
-function importWebCryptoPublicKey(
-  algorithm: DkimAlgorithm,
-  keyType: string,
-  pBase64: string,
-): Effect.Effect<KeyLoadOutcome> {
-  const rawKeyBytes = Buffer.from(pBase64, "base64");
-  if (algorithm === "rsa-sha256") {
-    return importRsaPublicKey(keyType, rawKeyBytes);
-  }
-  return importEd25519PublicKey(keyType, rawKeyBytes);
-}
-
-function toArrayBufferBytes(data: Uint8Array): Uint8Array<ArrayBuffer> {
-  const copy = new Uint8Array(new ArrayBuffer(data.byteLength));
-  copy.set(data);
-  return copy;
-}
-
-function importRsaPublicKey(keyType: string, spki: Buffer): Effect.Effect<KeyLoadOutcome> {
-  if (keyType !== "rsa") {
-    return Effect.succeed({ ok: false, status: "fail", reason: "key_type_mismatch" });
-  }
-  return Effect.tryPromise({
-    try: () =>
-      globalThis.crypto.subtle.importKey(
-        "spki",
-        toArrayBufferBytes(spki),
-        { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
-        true,
-        ["verify"],
-      ),
-    catch: () => "invalid_rsa_key" as const,
-  }).pipe(
-    Effect.map((key): KeyLoadOutcome => {
-      const modLen =
-        "modulusLength" in key.algorithm && Predicate.isNumber(key.algorithm.modulusLength)
-          ? key.algorithm.modulusLength
-          : 0;
-      if (modLen < MIN_RSA_MODULUS_BITS) {
-        return { ok: false, status: "fail", reason: "weak_rsa_key" };
-      }
-      return { ok: true, key };
-    }),
-    Effect.orElseSucceed(
-      (): KeyLoadOutcome => ({ ok: false, status: "permerror", reason: "invalid_rsa_key" }),
-    ),
-  );
-}
-
-function importEd25519PublicKey(
-  keyType: string,
-  rawKeyBytes: Buffer,
-): Effect.Effect<KeyLoadOutcome> {
-  if (keyType !== "ed25519") {
-    return Effect.succeed({ ok: false, status: "fail", reason: "key_type_mismatch" });
-  }
-  const spki =
-    rawKeyBytes.length === 32 ? Buffer.concat([ED25519_SPKI_PREFIX, rawKeyBytes]) : rawKeyBytes;
-  return Effect.tryPromise({
-    try: () =>
-      globalThis.crypto.subtle.importKey(
-        "spki",
-        toArrayBufferBytes(spki),
-        { name: "Ed25519" },
-        true,
-        ["verify"],
-      ),
-    catch: () => "invalid_ed25519_key" as const,
-  }).pipe(
-    Effect.map((key): KeyLoadOutcome => ({ ok: true, key })),
-    Effect.orElseSucceed(
-      (): KeyLoadOutcome => ({ ok: false, status: "permerror", reason: "invalid_ed25519_key" }),
-    ),
-  );
-}
-
-function sha256Bytes(data: Uint8Array): Effect.Effect<Uint8Array<ArrayBuffer>> {
-  return Effect.promise(() =>
-    globalThis.crypto.subtle
-      .digest("SHA-256", toArrayBufferBytes(data))
-      .then((buf) => new Uint8Array(buf)),
-  );
-}
-
-function constantTimeEqual(a: Uint8Array, b: Uint8Array): boolean {
-  if (a.byteLength !== b.byteLength) return false;
-  let diff = 0;
-  for (let i = 0; i < a.byteLength; i += 1) {
-    diff |= (a[i] ?? 0) ^ (b[i] ?? 0);
-  }
-  return diff === 0;
-}
-
-function verifyWebCryptoSignature(
-  algorithm: DkimAlgorithm,
-  signingInput: Buffer,
-  publicKey: CryptoKey,
-  signature: Buffer,
-): Effect.Effect<boolean> {
+function verifyDkimWithDnsKey(
+  dns: DnsResolverService,
+  headers: ReadonlyArray<RawHeaderField>,
+  sigEntry: RawHeaderField,
+  sig: ParsedDkimSignature,
+): Effect.Effect<DkimSignatureResult> {
   return Effect.gen(function* () {
-    const payload =
-      algorithm === "rsa-sha256"
-        ? toArrayBufferBytes(signingInput)
-        : // RFC 8463 §3.3: Ed25519-SHA256 signs the 32-byte SHA-256 digest of the canonicalized headers.
-          yield* sha256Bytes(signingInput);
-    const algName = algorithm === "rsa-sha256" ? "RSASSA-PKCS1-v1_5" : "Ed25519";
-    return yield* Effect.tryPromise({
-      try: () =>
-        globalThis.crypto.subtle.verify(algName, publicKey, toArrayBufferBytes(signature), payload),
-      catch: () => false as const,
-    }).pipe(Effect.orElseSucceed(() => false));
+    const keyDomain = `${sig.selector}._domainkey.${sig.domain}`;
+    const txtRes = yield* Effect.result(dns.resolveTxt(keyDomain));
+    if (txtRes._tag === "Failure") {
+      return txtRes.failure.kind === "temperror"
+        ? failDkim(sig.domain, sig.selector, "temperror", "dns_temperror")
+        : failDkim(sig.domain, sig.selector, "permerror", "key_not_found");
+    }
+
+    const built = buildDkimSigningInput({
+      fields: headers,
+      sigField: sigEntry,
+      signedHeaders: sig.signedHeaders,
+      headerCanon: sig.headerCanon,
+    });
+    if (built === undefined) {
+      return failDkim(sig.domain, sig.selector, "permerror", "missing_signature_bytes");
+    }
+
+    const outcome = yield* verifyDkimSignatureAgainstTxtRecords({
+      algorithm: sig.algorithm,
+      signingDomain: sig.domain,
+      identityDomain: sig.identityDomain,
+      dnsHost: keyDomain,
+      signingInput: built.signingInput,
+      signature: sig.signature,
+      txtRecords: Arr.map(txtRes.success, (chunks) => Arr.join(chunks, "")),
+      rejectTestingKey: true,
+    });
+    if (!outcome.ok) {
+      return failDkim(
+        sig.domain,
+        sig.selector,
+        outcome.status,
+        mapKeyFailureReason(outcome.code, sig.algorithm),
+      );
+    }
+    return { domain: sig.domain, selector: sig.selector, status: "pass" };
   });
 }

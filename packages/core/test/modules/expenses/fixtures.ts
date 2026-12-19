@@ -16,12 +16,8 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import type { ExpenseViewFields } from "../../../src/modules/expenses";
-import {
-  decodeView,
-  ExpensesTestLayer,
-  FakeSupplierDirectory,
-} from "../../../src/modules/expenses";
 import { AttachResultFields } from "../../../src/modules/expenses/model";
+import { ExpensesTestLayer, FakeSupplierDirectory } from "../../../src/testing";
 import { type InMemoryPortsLive, member, runTest, WORKSPACE_A, WORKSPACE_B } from "../../helpers";
 import { TestCaller } from "../../helpers/callerContext";
 
@@ -79,22 +75,28 @@ export const scenario = scenarioWithLayer(ExpensesTestLayer);
 export const asCaller = (caller: Caller) => Effect.provideService(TestCaller, caller);
 
 /** A valid complete CZK Expense: 100 + 21 % VAT. */
-export const czkInput = {
+export const czkInput: ExpenseInput = {
   supplier: { contact: SUPPLIER_CONTACT },
   supplierDocumentNumber: "FV-2026-001",
-  issuedOn: "2026-11-20",
-  taxableSupplyOn: "2026-11-19",
-  dueOn: "2026-12-04",
-  currency: "CZK",
-  total: "121.00",
-  vat: [{ treatment: "standard", base: "100.00", vat: "21.00" }],
+  issuedOn: IsoDate.make("2026-11-20"),
+  taxableSupplyOn: IsoDate.make("2026-11-19"),
+  dueOn: IsoDate.make("2026-12-04"),
+  currency: CurrencyCode.make("CZK"),
+  total: BigDecimal.fromStringUnsafe("121.00"),
+  vat: [
+    {
+      treatment: "standard",
+      base: BigDecimal.fromStringUnsafe("100.00"),
+      vat: BigDecimal.fromStringUnsafe("21.00"),
+    },
+  ],
   category: "software",
   tags: ["saas"],
 };
 
-export const fields = (view: ExpenseView): ExpenseViewFields => decodeView(view);
+export const fields = (view: ExpenseView): ExpenseViewFields => view;
 
-const decodeAttachment = Schema.decodeUnknownEffect(Schema.toCodecJson(AttachResultFields));
+const decodeAttachment = Schema.decodeUnknownEffect(AttachResultFields);
 export const attachmentFields = (view: AttachmentView) => decodeAttachment(view);
 
 export const recordWithKey = (requestKey?: string) => (input: ExpenseInput) =>

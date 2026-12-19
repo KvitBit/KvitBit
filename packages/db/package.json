@@ -12,7 +12,6 @@
     "typecheck": "effect-tsgo tsc -p tsconfig.json",
     "test": "bun test --pass-with-no-tests",
     "test:suite": ":",
-    "test:domain-parity": "bun test test/domain-parity.test.ts",
     "test:migration": "bun test test/migration.test.ts",
     "test:core-alignment": "bun test test/core-alignment.test.ts",
     "test:server-alignment": "bun test test/server-persistence-alignment.test.ts",
@@ -20,7 +19,6 @@
     "coverage": "bun ../../scripts/coverage.ts --workspace packages/db"
   },
   "dependencies": {
-    "@effect/sql-pg": "4.2.0",
     "@kvitbit/domain": "workspace:*",
     "drizzle-orm": "1.0.0-rc.5",
     "effect": "4.2.1",

@@ -11,7 +11,6 @@ import Pencil from "lucide-react-native/icons/pencil";
 import X from "lucide-react-native/icons/x";
 import { type ReactNode, useState } from "react";
 import { Keyboard, Platform, Pressable, View } from "react-native";
-import type { LocalCopy } from "../i18n/i18n-context";
 import { useI18n } from "../i18n/i18n-provider";
 import { useTheme } from "../theme/theme-provider";
 import { Button, IconButton } from "./button";
@@ -61,96 +60,13 @@ export interface DateFieldProps {
 
 type PickerMode = "calendar" | "year" | "input";
 
-const COPY = {
-  selectDate: {
-    cs: "Vyberte datum",
-    en: "Select date",
-    pl: "Wybierz datę",
-    sk: "Vyberte dátum",
-    uk: "Виберіть дату",
-    vi: "Chọn ngày",
-  },
-  prevMonth: {
-    cs: "Předchozí měsíc",
-    en: "Previous month",
-    pl: "Poprzedni miesiąc",
-    sk: "Predchádzajúci mesiac",
-    uk: "Попередній місяць",
-    vi: "Tháng trước",
-  },
-  nextMonth: {
-    cs: "Další měsíc",
-    en: "Next month",
-    pl: "Następny miesiąc",
-    sk: "Ďalší mesiac",
-    uk: "Наступний місяць",
-    vi: "Tháng sau",
-  },
-  prevYears: {
-    cs: "Předchozí roky",
-    en: "Previous years",
-    pl: "Poprzednie lata",
-    sk: "Predchádzajúce roky",
-    uk: "Попередні роки",
-    vi: "Các năm trước",
-  },
-  nextYears: {
-    cs: "Další roky",
-    en: "Next years",
-    pl: "Następne lata",
-    sk: "Ďalšie roky",
-    uk: "Наступні роки",
-    vi: "Các năm sau",
-  },
-  chooseYear: {
-    cs: "Vybrat rok",
-    en: "Choose year",
-    pl: "Wybierz rok",
-    sk: "Vybrať rok",
-    uk: "Вибрати рік",
-    vi: "Chọn năm",
-  },
-  switchToInput: {
-    cs: "Zadat datum ručně",
-    en: "Enter date manually",
-    pl: "Wpisz datę ręcznie",
-    sk: "Zadať dátum ručne",
-    uk: "Ввести дату вручну",
-    vi: "Nhập ngày thủ công",
-  },
-  switchToCalendar: {
-    cs: "Přepnout na kalendář",
-    en: "Switch to calendar",
-    pl: "Przełącz na kalendarz",
-    sk: "Prepnúť na kalendár",
-    uk: "Перемкнути на календар",
-    vi: "Chuyển sang lịch",
-  },
-  invalidDate: {
-    cs: "Použijte datum RRRR-MM-DD.",
-    en: "Use YYYY-MM-DD date format.",
-    pl: "Wpisz datę w formacie RRRR-MM-DD.",
-    sk: "Zadajte dátum vo formáte RRRR-MM-DD.",
-    uk: "Введіть дату у форматі РРРР-ММ-ДД.",
-    vi: "Nhập ngày theo định dạng YYYY-MM-DD.",
-  },
-  outOfRange: {
-    cs: "Datum je mimo povolený rozsah.",
-    en: "Date is outside the allowed range.",
-    pl: "Data jest poza dozwolonym zakresem.",
-    sk: "Dátum je mimo povoleného rozsahu.",
-    uk: "Дата виходить за допустимі межі.",
-    vi: "Ngày nằm ngoài phạm vi cho phép.",
-  },
-} satisfies Readonly<Record<string, LocalCopy>>;
-
 /** M3 calendar date picker field (ISO `YYYY-MM-DD` value, locale-formatted display, native `<input type="date">` on web). */
 export function DateField(props: DateFieldProps) {
   return Platform.OS === "web" ? <WebDateField {...props} /> : <NativeDateField {...props} />;
 }
 
 function NativeDateField(props: DateFieldProps) {
-  const { locale, local } = useI18n();
+  const { locale, t } = useI18n();
   const state = useDateFieldState(props);
   const disabled = props.disabled === true;
   const clearable = props.clearable === true;
@@ -163,7 +79,7 @@ function NativeDateField(props: DateFieldProps) {
       <DateFieldTrigger
         label={props.label}
         displayText={displayText}
-        placeholderText={props.placeholder ?? local(COPY.selectDate)}
+        placeholderText={props.placeholder ?? t("mobile.dateField.selectDate")}
         open={state.open}
         disabled={disabled}
         hasError={hasError}
@@ -226,7 +142,7 @@ function initialPickerState(value: string, todayIso: IsoDate): DatePickerState {
 }
 
 function useDateFieldState(props: DateFieldProps) {
-  const { local } = useI18n();
+  const { t } = useI18n();
   const todayIso = todayIsoDate();
   const [state, setState] = useState<DatePickerState>(() =>
     initialPickerState(props.value, todayIso),
@@ -262,8 +178,9 @@ function useDateFieldState(props: DateFieldProps) {
       commit(checked.value);
       return;
     }
-    const copy = checked.reason === "range" ? COPY.outOfRange : COPY.invalidDate;
-    setState((prev) => ({ ...prev, draftError: local(copy) }));
+    const copyKey =
+      checked.reason === "range" ? "mobile.dateField.outOfRange" : "mobile.dateField.invalidDate";
+    setState((prev) => ({ ...prev, draftError: t(copyKey) }));
   };
 
   return {
@@ -435,12 +352,12 @@ function DatePickerBody(props: {
   readonly onPick: (iso: string) => void;
   readonly onClose: () => void;
 }) {
-  const { local } = useI18n();
+  const { t } = useI18n();
   return (
     <>
       <PickerHeader
         label={props.label}
-        selectedText={props.displayText ?? local(COPY.selectDate)}
+        selectedText={props.displayText ?? t("mobile.dateField.selectDate")}
         mode={props.mode}
         testID={props.testID}
         onToggleInput={props.onToggleInput}
@@ -503,7 +420,7 @@ function PickerHeader(props: {
   readonly testID?: string | undefined;
   readonly onToggleInput: () => void;
 }) {
-  const { local } = useI18n();
+  const { t } = useI18n();
   const isInput = props.mode === "input";
   return (
     <View className="flex-row items-center justify-between gap-2 border-b border-outline-variant pb-3">
@@ -517,7 +434,7 @@ function PickerHeader(props: {
       </View>
       <IconButton
         icon={isInput ? Calendar : Pencil}
-        label={local(isInput ? COPY.switchToCalendar : COPY.switchToInput)}
+        label={t(isInput ? "mobile.dateField.switchToCalendar" : "mobile.dateField.switchToInput")}
         testID={props.testID === undefined ? undefined : `${props.testID}-toggle-mode`}
         onPress={props.onToggleInput}
       />
@@ -536,7 +453,7 @@ function CalendarPanel(props: {
   readonly onOpenYears: () => void;
   readonly onPick: (iso: string) => void;
 }) {
-  const { locale, local } = useI18n();
+  const { locale, t } = useI18n();
   const weeks = monthWeeks(props.viewMonth);
   const headers = weekdayHeaders(locale);
   const monthLabel = formatMonth(locale, {
@@ -550,7 +467,7 @@ function CalendarPanel(props: {
       <View className="flex-row items-center justify-between gap-1">
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={local(COPY.chooseYear)}
+          accessibilityLabel={t("mobile.dateField.chooseYear")}
           testID={props.testID === undefined ? undefined : `${props.testID}-year-toggle`}
           onPress={props.onOpenYears}
           className="min-h-12 flex-row items-center gap-1 rounded-control px-2"
@@ -561,13 +478,13 @@ function CalendarPanel(props: {
         <View className="flex-row items-center">
           <IconButton
             icon={ChevronLeft}
-            label={local(COPY.prevMonth)}
+            label={t("mobile.dateField.prevMonth")}
             testID={props.testID === undefined ? undefined : `${props.testID}-prev-month`}
             onPress={() => props.onChangeMonth(shiftMonth({ view: props.viewMonth, delta: -1 }))}
           />
           <IconButton
             icon={ChevronRight}
-            label={local(COPY.nextMonth)}
+            label={t("mobile.dateField.nextMonth")}
             testID={props.testID === undefined ? undefined : `${props.testID}-next-month`}
             onPress={() => props.onChangeMonth(shiftMonth({ view: props.viewMonth, delta: 1 }))}
           />
@@ -660,7 +577,7 @@ function YearPanel(props: {
   readonly onPickYear: (year: number) => void;
   readonly onCloseYears: () => void;
 }) {
-  const { local } = useI18n();
+  const { t } = useI18n();
   const rows = yearPage(props.yearStart);
   const rangeLabel = `${props.yearStart}–${props.yearStart + 11}`;
 
@@ -669,7 +586,7 @@ function YearPanel(props: {
       <View className="flex-row items-center justify-between gap-1">
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={local(COPY.switchToCalendar)}
+          accessibilityLabel={t("mobile.dateField.switchToCalendar")}
           onPress={props.onCloseYears}
           className="min-h-12 flex-row items-center gap-1 rounded-control px-2"
         >
@@ -681,12 +598,12 @@ function YearPanel(props: {
         <View className="flex-row items-center">
           <IconButton
             icon={ChevronLeft}
-            label={local(COPY.prevYears)}
+            label={t("mobile.dateField.prevYears")}
             onPress={() => props.onShiftYears(-12)}
           />
           <IconButton
             icon={ChevronRight}
-            label={local(COPY.nextYears)}
+            label={t("mobile.dateField.nextYears")}
             onPress={() => props.onShiftYears(12)}
           />
         </View>

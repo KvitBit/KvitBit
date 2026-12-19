@@ -13,7 +13,7 @@ export type RequestScope =
   | { readonly workspaceId?: undefined; readonly userId: string };
 
 /** A completed request: what a replay with the same key compares against and returns. */
-export interface RequestLogEntry {
+interface RequestLogEntry {
   readonly requestKey: string;
   /** Operation name, e.g. `Documents.issue`. */
   readonly method: string;
@@ -22,15 +22,6 @@ export interface RequestLogEntry {
   /** ISO 8601 instant of the claim. */
   readonly createdAt: string;
 }
-
-/**
- * `Claimed`: this transaction owns the key until it ends and must `completeRequest` before
- * committing. `Existing`: an earlier, unexpired call completed it; compare its method and
- * payload hash and replay its result instead of doing the work.
- */
-export type ClaimOutcome =
-  | { readonly _tag: "Claimed" }
-  | { readonly _tag: "Existing"; readonly entry: RequestLogEntry };
 
 export interface ClaimOptions {
   /** ISO 8601 instant of this call; rows claimed `ttlHours` before it count as expired. */
@@ -209,21 +200,4 @@ export const completeRequest = Effect.fn("Sql.completeRequest")(function* (
       new Error(`sql: request key ${requestKey} is not claimed by this transaction`),
     );
   }
-});
-
-/**
- * The completed entry for a key, if any, without locking or claiming it. Expiry is not applied:
- * Housekeeping purges old rows, and `claimRequest` takes expired ones over.
- */
-export const lookupRequest = Effect.fn("Sql.lookupRequest")(function* (
-  scope: RequestScope,
-  requestKey: string,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<LogRow>`
-      select method, payload_hash, result, to_json(created_at) #>> '{}' as created_at,
-        false as expired, false as mine
-      from request_log where ${scopeWhere(sql, scope, requestKey)} and method <> ${PENDING}`;
-  const row = rows[0];
-  return row === undefined ? Option.none() : Option.some(toEntry(requestKey, row));
 });

@@ -1,0 +1,28 @@
+engine biome(1.0)
+language js(typescript, jsx)
+
+// Route AES-GCM encryption through @kvitbit/adapters/crypto instead of raw WebCrypto or node:crypto.
+file($name, $body) where {
+  $body <: r"(?is).*(?:aes-(?:\d+-)?gcm|createCipheriv|createDecipheriv).*",
+  $body <: contains bubble {
+    or {
+      JsStringLiteralExpression() as $use where { $use <: r"(?i)^[\x22']aes-(?:\d+-)?gcm[\x22']$" },
+      JsTemplateExpression() as $use where { $use <: r"(?i)^\x60aes-(?:\d+-)?gcm\x60$" },
+      JsComputedMemberExpression(member=$key) as $use where {
+        $key <: r"^[\x22'\x60](?:createCipheriv|createDecipheriv)[\x22'\x60]$"
+      },
+      JsComputedMemberName(expression=$key) as $use where {
+        $key <: r"^[\x22'\x60](?:createCipheriv|createDecipheriv)[\x22'\x60]$"
+      },
+      or {
+        JsName() as $use,
+        JsReferenceIdentifier() as $use,
+        JsIdentifierBinding() as $use,
+        JsLiteralMemberName() as $use,
+        JsLiteralExportName() as $use
+      } where { $use <: r"^(?:createCipheriv|createDecipheriv)$" }
+    } as $match where {
+      register_diagnostic(span=$match, message="[no-raw-aead] Use the shared AES-256-GCM primitive in @kvitbit/adapters/crypto.", severity="error")
+    }
+  }
+}

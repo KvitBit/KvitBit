@@ -5,6 +5,8 @@
  */
 
 import { describe, expect, test } from "bun:test";
+import { LineViewData } from "@kvitbit/core";
+import { StartedDeliveries } from "@kvitbit/core/testing";
 import type { DocumentInput, DocumentView } from "@kvitbit/domain/contract";
 import {
   Contacts,
@@ -22,8 +24,6 @@ import * as Exit from "effect/Exit";
 import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
-import { LineViewData } from "../../src/modules/documents/view";
-import { StartedDeliveries } from "../../src/testing";
 import { account, asCaller, runCore } from "../helpers";
 import {
   amounts,
@@ -70,9 +70,7 @@ describe("onboarding", () => {
                   vat: "standard",
                 }),
               );
-              const unitPrice = yield* Schema.decodeUnknownEffect(Schema.toType(Schema.BigDecimal))(
-                item["unitPrice"],
-              );
+              const unitPrice = item.unitPrice;
               const items = yield* priceList.list(owner);
               const found = yield* Effect.flatMap(Contacts, (c) =>
                 c.search(owner, { text: "Odběratel" }),

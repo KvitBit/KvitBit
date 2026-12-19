@@ -32,7 +32,29 @@ const malformedFile = /malformed\.etsx:\d+/;
 const siblingCollision = /sibling .*round-trip\.tsx already exists/;
 
 const rules = {
+  "no-app-browser-globals": "export const title = document.title;",
+  "no-direct-async-storage":
+    'import AsyncStorage from "@react-native-async-storage/async-storage";\nexport const read = () => AsyncStorage.getItem("k");',
+  "no-direct-bun-spawn-or-stdio": 'export const run = () => Bun.spawn(["echo", "hi"]);',
+  "no-hidden-metadata": 'export const key = Symbol.for("kvitbit.hidden");',
+  "no-ip-range-policy":
+    'import { BlockList } from "node:net";\nexport const list = new BlockList();',
   "no-manual-provider-http": "export const send = globalThis.fetch;",
+  "no-mock-module-outside-testing":
+    'export const stub = () => mock.module("expo-router", () => ({}));',
+  "no-optional-service-lookup":
+    'import * as Effect from "effect/Effect";\nexport const opt = Effect.serviceOption(MyService);',
+  "no-passthrough-service-alias":
+    "export const AliasLive = Layer.effect(Alias, Effect.service(Canonical));",
+  "no-raw-aead": 'export const alg = "AES-GCM";',
+  "no-scripts-relative-workspace-imports":
+    'import { x } from "../packages/core/src/index";\nexport const y = () => x;',
+  "no-sql-in-handlers":
+    'import * as SqlClient from "effect/sql/SqlClient";\nexport const client = SqlClient;',
+  "no-ui-port-testing-in-prod":
+    'import { LocalEngineTesting } from "@kvitbit/ui-port/testing";\nexport const t = LocalEngineTesting;',
+  "no-wiring-config-read":
+    'import * as Config from "effect/Config";\nexport const val = Config.string("SECRET");',
   "no-leaked-send": "export const capture = () => ({ send });",
   "no-create-send": "const { createSend: make } = runtime; make(owner);",
   "no-non-jsx-effect-ui": 'export const result = Kit?.["Card"]((h), props);',
@@ -111,7 +133,17 @@ const rules = {
 };
 
 const ruleDirs = {
+  "no-app-browser-globals": "apps/web/src/app/parity",
+  "no-direct-async-storage": "apps/mobile/src/features/parity",
+  "no-direct-bun-spawn-or-stdio": "infra/alchemy/src/release/parity",
+  "no-hidden-metadata": "apps/server/src/parity",
   "no-manual-provider-http": "packages/adapters/src/fx",
+  "no-mock-module-outside-testing": "apps/mobile/src/features/parity",
+  "no-optional-service-lookup": "apps/server/src/parity",
+  "no-passthrough-service-alias": "packages/core/src/parity",
+  "no-scripts-relative-workspace-imports": "scripts/parity",
+  "no-sql-in-handlers": "apps/server/src/http/groups/parity",
+  "no-wiring-config-read": "apps/server/src/wiring/parity",
   "design-system-classname-passthrough": "apps/web/src/ui",
   "design-system-closed-variants": "apps/web/src/ui",
   "design-system-no-boolean-variants": "apps/web/src/ui",

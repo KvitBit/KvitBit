@@ -2,7 +2,7 @@
  * Per-locale copy for the server-built PDF models: report labels and the branding-preview
  * sample. Terms follow the ui-port catalogs (`reports.suite.*`) and the PDF adapter labels.
  */
-import type { ReportsModule } from "@kvitbit/core";
+import type { AgingBucket } from "@kvitbit/core";
 import type { Localized, VatTreatment } from "@kvitbit/domain/contract";
 
 export interface ReportCopy {
@@ -41,7 +41,7 @@ export interface ReportCopy {
   readonly output: string;
   readonly input: string;
   readonly vatPayable: string;
-  readonly agingBuckets: Readonly<Record<ReportsModule.AgingBucket, string>>;
+  readonly agingBuckets: Readonly<Record<AgingBucket, string>>;
   readonly treatments: Readonly<Record<VatTreatment, string>>;
 }
 

@@ -6,7 +6,7 @@ export const RECEIPT_ROOT = "expense-capture";
 /** Per-user directory for bytes that are not yet complete; never referenced by a job. */
 export const STAGING_SEGMENT = ".staging";
 
-export interface ReceiptLocation {
+interface ReceiptLocation {
   readonly user: string;
   readonly key: string;
   readonly name: string;
@@ -19,7 +19,7 @@ const QUERY_OR_FRAGMENT = /[?#]/;
 const SEPARATORS = /[/\\\0]/g;
 
 /** A single path segment that can neither climb nor nest. */
-export const isSafeSegment = (segment: string): boolean =>
+const isSafeSegment = (segment: string): boolean =>
   segment !== "" && segment !== "." && segment !== ".." && !UNSAFE_SEGMENT.test(segment);
 
 /** A user or key segment; keys never name the staging area. */

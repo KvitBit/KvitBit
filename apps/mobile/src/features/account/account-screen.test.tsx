@@ -15,21 +15,21 @@ import { backButtonsAt } from "../../testing/back-buttons";
 import { clientRoot, waitForRender } from "../../testing/client-root";
 import { allText, findAll, hostTree } from "../../testing/element-tree";
 import { eventually } from "../../testing/eventually";
-import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
+import { expoRouterStandIn, installExpoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { TestProviders } from "../../testing/providers";
 import { recordedOverlay } from "../../testing/recorded-overlay";
+import { installUiShim, restoreRealUi } from "../../testing/ui-stand-in";
 import type { Overlay } from "../../ui/overlay";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
-import type { AuthClient, AuthResult, SessionView } from "../auth/auth-port";
 import { reactEventHandler } from "../documents/react-event.test-utils";
-import { uiShim } from "../documents/test-ui-shim";
+import type { AuthClient, AuthResult, SessionView } from "../shared/auth-port";
 import { ACCOUNT_MENU_TABS, ACCOUNT_TABS, parseAccountTab } from "./account-tab";
 
 let localSearchParams: Record<string, string | string[] | undefined> = {};
 const navigated: Href[] = [];
 const pushed: Href[] = [];
 const replaced: string[] = [];
-mock.module("expo-router", () => {
+installExpoRouterStandIn(() => {
   const standIn = expoRouterStandIn();
   return {
     ...standIn,
@@ -52,7 +52,6 @@ mock.module("expo-router", () => {
   };
 });
 
-const realUi = { ...(await import("../../ui")) };
 const { AccountIndexScreen, AccountScreen } = await import("./account-screen");
 const { DeleteAccountSection } = await import("./account-danger");
 const { default: AccountRoute } = await import("../../../app/account/[tab]");
@@ -454,10 +453,10 @@ describe("AccountSessions", () => {
 describe("AccountScreen profile draft", () => {
   const root = clientRoot();
   beforeAll(() => {
-    mock.module("../../ui", () => uiShim);
+    installUiShim();
   });
   afterAll(() => {
-    mock.module("../../ui", () => realUi);
+    restoreRealUi();
   });
 
   const addPasskeyWith = async (result: Awaited<ReturnType<AuthClient["passkeyAdd"]>>) => {

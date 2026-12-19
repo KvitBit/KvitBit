@@ -35,7 +35,7 @@ export interface HealthState {
 export type FailureReason = RemoteUnavailable["reason"] | "refused" | "sealed_credentials";
 
 /** A refresh failure only opens an outage; probes drive the schedule and the attempt counter. */
-export type EventSource = "probe" | "refresh";
+type EventSource = "probe" | "refresh";
 
 export type HealthEvent =
   | { readonly _tag: "Success"; readonly source: EventSource }
@@ -46,7 +46,7 @@ export type HealthAlert =
   | { readonly topic: "carddav.server_damaged"; readonly dedupeKey: string };
 
 /** `pause`: pause every schedule anchored on the book (reason `address_book_damaged`); `resume`: undo only those. */
-export type ScheduleIntent = "pause" | "resume" | null;
+type ScheduleIntent = "pause" | "resume" | null;
 
 export interface Transition {
   readonly next: HealthState;
@@ -87,7 +87,7 @@ const unstableProbeAt = (unstableSince: string, now: string): string => {
 };
 
 /** Calendar date of `iso` in Europe/Prague, `YYYY-MM-DD`. */
-export const pragueDay = (iso: string): string => pragueDate(Date.parse(iso));
+const pragueDay = (iso: string): string => pragueDate(Date.parse(iso));
 
 /** The 16h probe (until the first daily one is due), then one key per Prague day. */
 const unstableDedupeKey = (

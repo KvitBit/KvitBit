@@ -4,88 +4,46 @@
  * `BankAccountInput`), and the views built from them.
  */
 import {
+  WorkspaceAddress as Address,
   BankAccountId,
+  BankAccountInput,
+  BankAccountView as BankAccountViewFields,
+  WorkspaceBranding as Branding,
   CurrencyCode,
-  DocumentKind,
   EmailTexts,
-  Hex,
-  ImageRef,
   InvitationId,
-  IsoDate,
+  IssuingEntity,
+  IssuingEntityPatch as IssuingEntityPatchFields,
   Locale,
-  NumberingSeriesId,
   PaymentMethod,
+  PaymentRounding,
   PdfTemplate,
+  ReminderSchedule,
   Role,
+  SeriesByKind,
   TaxRegime,
-  ThemeSource,
+  TaxRegimePeriod,
   UserId,
+  WorkspaceDefaults,
   WorkspaceId,
   WorkspaceSlug,
+  WorkspaceView as WorkspaceViewFields,
 } from "@kvitbit/domain/contract";
 import * as Schema from "effect/Schema";
 
-// Values ------------------------------------------------------------------------------------
-
-export const Address = Schema.Struct({
-  street: Schema.String,
-  city: Schema.String,
-  postalCode: Schema.String,
-  country: Schema.String,
-});
-export type Address = typeof Address.Type;
-
-/** The legal identity printed on every document (W1: exactly one per Workspace). */
-export const IssuingEntity = Schema.Struct({
-  name: Schema.String,
-  ico: Schema.NullOr(Schema.String),
-  dic: Schema.NullOr(Schema.String),
-  address: Address,
-  legalForm: Schema.NullOr(Schema.String),
-  /** §435 commercial register line. */
-  registerEntry: Schema.NullOr(Schema.String),
-  email: Schema.NullOr(Schema.String),
-  phone: Schema.NullOr(Schema.String),
-  web: Schema.NullOr(Schema.String),
-});
-export type IssuingEntity = typeof IssuingEntity.Type;
-
-/** One Tax Regime period (W2): applies to tax points on or after `effectiveFrom`. */
-export const TaxRegimePeriod = Schema.Struct({ regime: TaxRegime, effectiveFrom: IsoDate });
-export type TaxRegimePeriod = typeof TaxRegimePeriod.Type;
-
-export const PaymentRounding = Schema.Literals(["none", "whole_unit"]);
-export type PaymentRounding = typeof PaymentRounding.Type;
-
-/** Workspace billing defaults (the Workspace level of the override chain, core-ports 4.2). */
-export const WorkspaceDefaults = Schema.Struct({
-  currency: CurrencyCode,
-  language: Locale,
-  dueDays: Schema.Int,
-  paymentMethod: PaymentMethod,
-  defaultNote: Schema.NullOr(Schema.String),
-  paymentRounding: PaymentRounding,
-  paymentTaxDocumentAutoSend: Schema.Boolean,
-});
-export type WorkspaceDefaults = typeof WorkspaceDefaults.Type;
-
-/** The Workspace reminder schedule (rule D16, `WorkspaceReminderPolicy`). */
-export const ReminderSchedule = Schema.Struct({
-  enabled: Schema.Boolean,
-  proformas: Schema.Boolean,
-  offsetsDays: Schema.Array(Schema.Int),
-});
-export type ReminderSchedule = typeof ReminderSchedule.Type;
-
-export const Branding = Schema.Struct({
-  pdfTemplate: PdfTemplate,
-  accentColor: Hex,
-  footerText: Schema.NullOr(Schema.String),
-  theme: Schema.NullOr(ThemeSource),
-  logo: Schema.NullOr(ImageRef),
-  stamp: Schema.NullOr(ImageRef),
-});
-export type Branding = typeof Branding.Type;
+export {
+  Address,
+  BankAccountViewFields,
+  Branding,
+  IssuingEntity,
+  IssuingEntityPatchFields,
+  PaymentRounding,
+  ReminderSchedule,
+  SeriesByKind,
+  TaxRegimePeriod,
+  WorkspaceDefaults,
+  WorkspaceViewFields,
+};
 
 export const DEFAULT_BRANDING: Branding = {
   pdfTemplate: "classic",
@@ -192,7 +150,7 @@ export type BankAccountRow = typeof BankAccountRow.Type;
 
 // Inputs ------------------------------------------------------------------------------------
 
-/** Concrete `NewWorkspace` (open in the domain). */
+/** Permissive `NewWorkspace` decode schema so core can report `workspace.slug_invalid`. */
 export const NewWorkspaceFields = Schema.Struct({
   /** Required unless `ico` prefills it from the registry. */
   name: Schema.optional(Schema.String),
@@ -208,26 +166,7 @@ export const NewWorkspaceFields = Schema.Struct({
 });
 export type NewWorkspaceFields = typeof NewWorkspaceFields.Type;
 
-/** Concrete `IssuingEntityPatch` (opaque in the domain). Address replaces as a whole. */
-export const IssuingEntityPatchFields = Schema.Struct({
-  name: Schema.optional(Schema.String),
-  ico: Schema.String.pipe(Schema.NullOr, Schema.optional),
-  dic: Schema.String.pipe(Schema.NullOr, Schema.optional),
-  address: Schema.optional(Address),
-  legalForm: Schema.String.pipe(Schema.NullOr, Schema.optional),
-  registerEntry: Schema.String.pipe(Schema.NullOr, Schema.optional),
-  email: Schema.String.pipe(Schema.NullOr, Schema.optional),
-  phone: Schema.String.pipe(Schema.NullOr, Schema.optional),
-  web: Schema.String.pipe(Schema.NullOr, Schema.optional),
-  /** A Tax Regime change; documents with an earlier tax point keep the old regime (W2). */
-  taxRegime: Schema.optional(TaxRegimePeriod),
-});
-export type IssuingEntityPatchFields = typeof IssuingEntityPatchFields.Type;
-
-export const SeriesByKind = Schema.Record(DocumentKind, Schema.optionalKey(NumberingSeriesId));
-export type SeriesByKind = typeof SeriesByKind.Type;
-
-/** Concrete extra fields of `WorkspaceSettingsPatch` (open in the domain). */
+/** Permissive `WorkspaceSettingsPatch` decode schema so core can report slug/theme/accent issue codes. */
 export const SettingsPatchFields = Schema.Struct({
   emailTexts: Schema.optional(EmailTexts),
   name: Schema.optional(Schema.String),
@@ -264,52 +203,10 @@ export const SettingsPatchFields = Schema.Struct({
 });
 export type SettingsPatchFields = typeof SettingsPatchFields.Type;
 
-/** Concrete `BankAccountInput` (opaque in the domain). */
+/** Full `saveBankAccount` input: `BankAccountInput` plus optional `id` and `expectedRevision`. */
 export const BankAccountFields = Schema.Struct({
   id: Schema.optional(BankAccountId),
   expectedRevision: Schema.optional(Schema.Int),
-  name: Schema.String.pipe(Schema.NullOr, Schema.optional),
-  iban: Schema.String,
-  bic: Schema.String.pipe(Schema.NullOr, Schema.optional),
-  currency: CurrencyCode,
-  /** Makes it the default account for its currency; the first account of a currency is. */
-  isDefault: Schema.optional(Schema.Boolean),
+  ...BankAccountInput.fields,
 });
 export type BankAccountFields = typeof BankAccountFields.Type;
-
-// Views -------------------------------------------------------------------------------------
-
-/** Concrete `BankAccountView` (opaque in the domain). */
-export const BankAccountViewFields = Schema.Struct({
-  id: BankAccountId,
-  name: Schema.NullOr(Schema.String),
-  iban: Schema.String,
-  bic: Schema.NullOr(Schema.String),
-  currency: CurrencyCode,
-  isDefault: Schema.Boolean,
-  revision: Schema.Int,
-});
-export type BankAccountViewFields = typeof BankAccountViewFields.Type;
-
-/** Concrete `WorkspaceView`: the domain's open struct plus these fields. */
-export const WorkspaceViewFields = Schema.Struct({
-  id: WorkspaceId,
-  slug: WorkspaceSlug,
-  name: Schema.String,
-  closed: Schema.Boolean,
-  revision: Schema.Int,
-  issuingEntity: IssuingEntity,
-  /** The regime in force today (Prague). */
-  taxRegime: TaxRegime,
-  taxRegimeHistory: Schema.Array(TaxRegimePeriod),
-  defaults: Schema.Struct({
-    ...WorkspaceDefaults.fields,
-    /** The default Numbering Series of each kind (W3). */
-    preferredSeriesByKind: SeriesByKind,
-  }),
-  reminderPolicy: ReminderSchedule,
-  emailTexts: EmailTexts.pipe(Schema.NullOr, Schema.optional),
-  bankAccounts: Schema.Array(BankAccountViewFields),
-  branding: Branding,
-});
-export type WorkspaceViewFields = typeof WorkspaceViewFields.Type;

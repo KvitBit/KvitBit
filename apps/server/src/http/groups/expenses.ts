@@ -7,7 +7,6 @@ import { API_PREFIX, Api, ATTACHMENT_MAX_BYTES, RequestCaller } from "@kvitbit/a
 import { Expenses, Sync } from "@kvitbit/domain/contract";
 import * as Effect from "effect/Effect";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
-import * as Predicate from "effect/Predicate";
 import { Analytics } from "../../runtime/analytics";
 import {
   compact,
@@ -26,13 +25,10 @@ const attachHandler = (expenses: Expenses["Service"], analytics: Analytics["Serv
         streamSingleFile(payload, ATTACHMENT_MAX_BYTES, (file) =>
           expenses.attach(caller, params.expenseId, file),
         ),
-        (view) => {
-          if (!(Predicate.hasProperty(view, "id") && Predicate.isString(view.id)))
-            return Effect.void;
-          return setLocation(
+        (view) =>
+          setLocation(
             `${API_PREFIX}/workspaces/${params.workspaceId}/expenses/${params.expenseId}/attachments/${view.id}`,
-          );
-        },
+          ),
       ).pipe(
         Effect.tap(
           Effect.fn("Analytics.captureReceipt")(function* () {
@@ -67,12 +63,9 @@ export const ExpensesGroupLive = HttpApiBuilder.group(
       )
       .handle("record", ({ params, headers, payload }) =>
         Effect.flatMap(RequestCaller, (caller) =>
-          Effect.tap(expenses.record(caller, payload, requestOptions(headers)), (view) => {
-            if (!Predicate.isString(view["id"])) return Effect.void;
-            return setLocation(
-              `${API_PREFIX}/workspaces/${params.workspaceId}/expenses/${view["id"]}`,
-            );
-          }),
+          Effect.tap(expenses.record(caller, payload, requestOptions(headers)), (view) =>
+            setLocation(`${API_PREFIX}/workspaces/${params.workspaceId}/expenses/${view.id}`),
+          ),
         ),
       )
       .handle("get", ({ params }) =>

@@ -3,16 +3,14 @@
  * the `UserDirectory` over Better Auth's user table. Everything requires only `SqlClient`;
  * provide `PgDatabaseLive` in production and `PgliteTestDatabase` in tests.
  */
-import type {
-  CoreRepos,
-  PersonalWebhooksRepo,
-  PushDevicesRepo,
-  UserDirectory,
-  WebhooksRepo,
-} from "@kvitbit/core";
+import type { CoreRepos, UserDirectory } from "@kvitbit/core";
 import type { CoreStore } from "@kvitbit/core/ports";
 import * as Layer from "effect/Layer";
 import type * as SqlClient from "effect/sql/SqlClient";
+import {
+  type DocumentProjectionReplay,
+  DocumentProjectionReplaySql,
+} from "../projections/documents";
 import { CoreStoreSql } from "./CoreStoreSql";
 import { AddressBooksRepoSql, ContactsBackendRepoSql } from "./repos/addressBooks";
 import { BankMovementsRepoSql } from "./repos/bankMovements";
@@ -55,6 +53,9 @@ const CoreReposSql: Layer.Layer<CoreRepos, never, SqlClient.SqlClient> = Layer.m
   FxFixingCacheSql,
   NotificationsRepoSql,
   NotificationSettingsRepoSql,
+  PushDevicesRepoSql,
+  WebhooksRepoSql,
+  PersonalWebhooksRepoSql,
   AddressBooksRepoSql,
   ContactsBackendRepoSql,
   TaxProfilesRepoSql,
@@ -64,25 +65,16 @@ const CoreReposSql: Layer.Layer<CoreRepos, never, SqlClient.SqlClient> = Layer.m
 export { McpSessionsRepo, McpSessionsRepoSql } from "./repos/mcpSessions";
 export { PersonalWebhooksRepoSql } from "./repos/personalWebhooks";
 export { PushDevicesRepoSql } from "./repos/pushDevices";
-export { WebhooksRepoSql } from "./repos/workspaceWebhooks";
 
-/** The SQL `CoreStore`, every repository port, push/webhook registries, MCP sessions and `UserDirectory`. */
+/** The SQL `CoreStore`, every repository port, MCP sessions, `UserDirectory`, and document projection replay. */
 export const PersistenceLive: Layer.Layer<
-  | CoreStore
-  | CoreRepos
-  | PushDevicesRepo
-  | WebhooksRepo
-  | PersonalWebhooksRepo
-  | McpSessionsRepo
-  | UserDirectory,
+  CoreStore | CoreRepos | McpSessionsRepo | UserDirectory | DocumentProjectionReplay,
   never,
   SqlClient.SqlClient
 > = Layer.mergeAll(
   CoreStoreSql,
   CoreReposSql,
-  PushDevicesRepoSql,
-  WebhooksRepoSql,
-  PersonalWebhooksRepoSql,
   McpSessionsRepoSql,
   UserDirectorySql,
+  DocumentProjectionReplaySql,
 );

@@ -46,9 +46,35 @@ const SAMPLE_CONTACT: ContactRecord = {
 
 describe("Contacts page TEA", () => {
   test("normalizes source metadata on adopted and built-in contacts", () => {
-    const contact = { id: SAMPLE_CONTACT.id, name: SAMPLE_CONTACT.name, defaults: {}, revision: 1 };
+    const contact = {
+      id: ContactId.make(SAMPLE_CONTACT.id),
+      roles: ["customer" as const] as const,
+      name: SAMPLE_CONTACT.name,
+      ico: null,
+      dic: null,
+      legalForm: null,
+      address: { street: null, city: null, postalCode: null, country: "CZ" },
+      billingEmails: [],
+      phone: null,
+      note: null,
+      archived: false,
+      registryFetchedAt: null,
+      defaults: {},
+      revision: 1,
+    };
     expect(normalizeContact(contact).sourceBookId).toBeUndefined();
-    expect(normalizeContact({ ...contact, remote: { bookId: "book-a" } })).toMatchObject({
+    expect(
+      normalizeContact({
+        ...contact,
+        remote: {
+          bookId: "book-a",
+          uid: "uid-1",
+          uidSynthetic: false,
+          particularsAt: null,
+          missingAt: null,
+        },
+      }),
+    ).toMatchObject({
       id: contact.id,
       name: contact.name,
       sourceBookId: "book-a",

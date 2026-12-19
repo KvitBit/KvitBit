@@ -1,23 +1,16 @@
-import {
-  CurrencyCode,
-  type DashboardView,
-  DocumentId,
-  DocumentKind,
-  DocumentSettlement,
-  DocumentStatus,
-  IsoDate,
-  type WorkspaceSummary,
-} from "@kvitbit/domain/contract";
+import { type DashboardView, IsoDate, type WorkspaceSummary } from "@kvitbit/domain/contract";
 import { type Remote, Remote as RemoteOps } from "@kvitbit/ui-port/api";
-import { BUSINESS_TIME_ZONE, parseIsoDate } from "@kvitbit/ui-port/format";
-import { Period } from "@kvitbit/ui-port/view-models";
-import * as Arr from "effect/Array";
+import { parseIsoDate } from "@kvitbit/ui-port/format";
+import { canWriteWorkspace, Period } from "@kvitbit/ui-port/view-models";
 import * as BigDecimal from "effect/BigDecimal";
 import * as DateTime from "effect/DateTime";
 import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
+import { pragueTodayIsoDate as pragueToday } from "../shared/dates";
+import { type DashboardDocument, parseDocumentSummaries } from "../shared/document-codecs";
+
+export { type DashboardDocument, parseDocumentSummaries, pragueToday };
 
 export const DASHBOARD_LIST_LIMIT = 5;
 
@@ -27,20 +20,6 @@ export interface DashboardPeriodRange {
   readonly from: IsoDate;
   readonly to: IsoDate;
   readonly reportPeriod: Period;
-}
-
-export interface DashboardDocument {
-  readonly id: DocumentId;
-  readonly kind: DocumentKind;
-  readonly number: string | null;
-  readonly status: DocumentStatus;
-  readonly locked: boolean;
-  readonly settlement: DocumentSettlement;
-  readonly overdue: boolean;
-  readonly contactName: string;
-  readonly issuedOn: IsoDate;
-  readonly dueOn: IsoDate;
-  readonly total: { readonly amount: BigDecimal.BigDecimal; readonly currency: CurrencyCode };
 }
 
 export interface RecentDashboardDocuments {
@@ -74,26 +53,6 @@ const isoOf = (year: number, month: number, day: number): IsoDate =>
 const lastDayOfMonth = (year: number, month: number): number =>
   DateTime.makeUnsafe({ year, month, day: 1 }).pipe(DateTime.endOf("month"), DateTime.toPartsUtc)
     .day;
-
-/** The calendar date in Europe/Prague (`YYYY-MM-DD`) of an instant. */
-export const pragueDate = (at: Date): IsoDate => {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: BUSINESS_TIME_ZONE,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(at);
-  const year =
-    Option.getOrUndefined(Arr.findFirst(parts, (p) => p.type === "year"))?.value ?? "2026";
-  const month =
-    Option.getOrUndefined(Arr.findFirst(parts, (p) => p.type === "month"))?.value ?? "01";
-  const day = Option.getOrUndefined(Arr.findFirst(parts, (p) => p.type === "day"))?.value ?? "01";
-  return IsoDate.make(`${year}-${month}-${day}`);
-};
-
-/** Current calendar date in Europe/Prague (`YYYY-MM-DD`). */
-export const pragueToday = (now: Date = DateTime.toDateUtc(DateTime.nowUnsafe())): IsoDate =>
-  pragueDate(now);
 
 /** Inclusive `[from, to]` ISO dates and canonical `Period` string for a dashboard preset. */
 export const periodRange: {
@@ -136,58 +95,6 @@ export const periodRange: {
       };
   }
 });
-
-const decodeDocumentSummary = Schema.decodeUnknownOption(
-  Schema.Struct({
-    id: DocumentId,
-    kind: DocumentKind,
-    status: DocumentStatus,
-    settlement: DocumentSettlement,
-    issuedOn: IsoDate,
-    dueOn: IsoDate,
-    total: Schema.Struct({
-      amount: Schema.Union([Schema.BigDecimal, Schema.BigDecimalFromString, Schema.Finite]),
-      currency: CurrencyCode,
-    }),
-    number: Schema.optional(Schema.Unknown),
-    contact: Schema.optional(Schema.Unknown),
-    locked: Schema.optional(Schema.Unknown),
-    overdue: Schema.optional(Schema.Unknown),
-  }),
-);
-const decodeContactName = Schema.decodeUnknownOption(Schema.Struct({ name: Schema.String }));
-const decodeDocumentNumber = Schema.decodeUnknownOption(Schema.String);
-export const parseDocumentSummaries = (
-  items: ReadonlyArray<unknown>,
-): ReadonlyArray<DashboardDocument> =>
-  Arr.flatMap(items, (item) => {
-    const decoded = decodeDocumentSummary(item);
-    if (decoded._tag === "None") return [];
-    const row = decoded.value;
-    return [
-      {
-        id: row.id,
-        kind: row.kind,
-        number: Option.getOrNull(decodeDocumentNumber(row.number)),
-        status: row.status,
-        locked: row.locked === true,
-        settlement: row.settlement,
-        overdue: row.overdue === true,
-        contactName: Option.match(decodeContactName(row.contact), {
-          onNone: () => "",
-          onSome: (contact) => contact.name,
-        }),
-        issuedOn: row.issuedOn,
-        dueOn: row.dueOn,
-        total: {
-          amount: BigDecimal.isBigDecimal(row.total.amount)
-            ? row.total.amount
-            : BigDecimal.fromNumberUnsafe(row.total.amount),
-          currency: row.total.currency,
-        },
-      },
-    ];
-  });
 
 /** Returns a clamped 0..1 ratio for rendering cashflow bars without NaN/Infinity. */
 export const cashflowBarRatio: {
@@ -284,6 +191,3 @@ export const dashboardViewMode = ({
   if (isInitialLoad(documents) || isInitialLoad(hasExpenses)) return "loading";
   return "dashboard";
 };
-
-export const canWriteWorkspace = (workspace: WorkspaceSummary): boolean =>
-  !workspace.closed && workspace.role !== "accountant";

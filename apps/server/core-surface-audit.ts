@@ -2,11 +2,11 @@
 // It reads this tree's capability maps; test/mcp/core-surface-audit.parity.test.ts keeps the file current.
 import { httpEndpointPolicies, httpMcpToolName } from "@kvitbit/api-contract";
 import { userOperationPort } from "@kvitbit/core";
+import { mobileCoreCapabilities } from "@kvitbit/mobile/capabilities";
+import { webCoreCapabilities } from "@kvitbit/web/capabilities";
 import * as Arr from "effect/Array";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
-import { mobileCoreCapabilities } from "../mobile/capabilities";
-import { webCoreCapabilities } from "../web/capabilities";
 import { httpCoreCapabilities, httpCoreGaps } from "./src/http/coreCapabilities";
 
 type Policy = typeof httpEndpointPolicies extends Map<string, infer P> ? P : never;

@@ -1,0 +1,11 @@
+engine biome(1.0)
+language js(typescript, jsx)
+
+or {
+  JsModuleSource() as $use where { $use <: r"^[\x22']effect/sql(?:/SqlClient)?[\x22']$" },
+  JsStaticMemberExpression(object=r"^SqlClient$") as $use,
+  JsComputedMemberExpression(object=r"^SqlClient$") as $use,
+  JsTemplateExpression(tag=$tag) as $use where { $tag <: r"^sql$" }
+} where {
+  register_diagnostic(span=$use, message="[no-sql-in-handlers] Keep HTTP group handlers as thin decode/call/encode adapters; move SQL queries and transactions into a dedicated service or repository.", severity="error")
+}

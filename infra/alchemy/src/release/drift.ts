@@ -10,8 +10,8 @@ import * as Str from "effect/String";
 import { parseOptionalBoolean } from "../deploy-preflight";
 import { observeResendDomain } from "../resources/resend";
 import type { CloudRunTarget } from "./cloud-run";
-import { type NeonFetch, neonRequest } from "./neon-http";
-import { command, config, decode, failure, json } from "./support";
+import { neonRequest } from "./neon-http";
+import { type CommandRunner, config, decode, failure, json, makeCommand } from "./support";
 
 const dnsZones = decode(
   Schema.Array(
@@ -39,11 +39,9 @@ const normalize = (name: string) => Str.replace(Str.toLowerCase(name), trailingD
 const nsSet = (names: readonly string[]) => Arr.join(Arr.map(names, normalize).sort(), ",");
 
 interface DriftReaders {
-  readonly shell: typeof command;
+  readonly shell: CommandRunner;
   readonly nameservers: typeof resolveNs;
 }
-
-const driftReaders: DriftReaders = { shell: command, nameservers: resolveNs };
 
 const checkDns = Effect.fn(function* (
   project: string,
@@ -79,7 +77,7 @@ const oauthEnabled = Effect.fn(function* (provider: string) {
   return parsed.value;
 });
 
-const checkOAuth = (target: CloudRunTarget, shell: typeof command) =>
+const checkOAuth = (target: CloudRunTarget, shell: CommandRunner) =>
   Effect.forEach(
     ["google", "github", "gitlab", "chatgpt"],
     Effect.fn(function* (provider) {
@@ -107,13 +105,8 @@ const checkOAuth = (target: CloudRunTarget, shell: typeof command) =>
     { discard: true, concurrency: "unbounded" },
   );
 
-export const checkNeon = Effect.fn(function* (
-  project: string,
-  branch: string,
-  apiKey: string,
-  fetcher?: NeonFetch,
-) {
-  const observed = yield* neonRequest({ apiKey, fetch: fetcher })(
+export const checkNeon = Effect.fn(function* (project: string, branch: string, apiKey: string) {
+  const observed = yield* neonRequest({ apiKey })(
     Neon.getProjectBranch({ project_id: project, branch_id: branch }),
     "get branch",
   ).pipe(Effect.flatMap(neonBranch));
@@ -145,7 +138,6 @@ export const checkMigrationEndpoint = Effect.fn(function* (options: {
   readonly apiKey: string;
   readonly database: Redacted.Redacted<string>;
   readonly identity?: { readonly databaseName: string; readonly ownerRole: string } | undefined;
-  readonly fetch?: NeonFetch;
 }) {
   const database = yield* Effect.try({
     try: () => {
@@ -196,7 +188,7 @@ const checkResend = Effect.fn(function* () {
   }
 });
 
-const checkGitHub = Effect.fn(function* (target: CloudRunTarget, shell: typeof command) {
+const checkGitHub = Effect.fn(function* (target: CloudRunTarget, shell: CommandRunner) {
   const repository = yield* config(
     Config.String("KVITBIT_MANAGED_GITHUB_REPO").pipe(Config.withDefault("")),
   );
@@ -225,14 +217,18 @@ const checkGitHub = Effect.fn(function* (target: CloudRunTarget, shell: typeof c
 export const checkConsoleDrift = Effect.fn(function* (
   target: CloudRunTarget,
   zones: string,
-  readers: DriftReaders = driftReaders,
+  readers?: DriftReaders,
 ) {
+  const bound: DriftReaders = readers ?? {
+    shell: yield* makeCommand(),
+    nameservers: resolveNs,
+  };
   yield* checkDns(
     target.project,
     Arr.filter(Arr.map(Str.split(zones, ","), Str.trim), (domain) => domain !== ""),
-    readers,
+    bound,
   );
-  yield* checkOAuth(target, readers.shell);
+  yield* checkOAuth(target, bound.shell);
   yield* checkResend();
-  yield* checkGitHub(target, readers.shell);
+  yield* checkGitHub(target, bound.shell);
 });

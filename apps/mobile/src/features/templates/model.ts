@@ -4,11 +4,11 @@ import {
   IsoDate,
   Locale,
   type PaymentMethod,
-  ScheduleId,
-  TemplateId,
+  type ScheduleView,
+  type TemplateId,
   type TemplateInput,
   type TemplateView,
-  VatTreatment,
+  type VatTreatment,
 } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
@@ -26,18 +26,7 @@ export type ScheduleEvery =
   | { readonly months: number }
   | { readonly years: number };
 
-export interface ScheduleViewData {
-  readonly id: ScheduleId;
-  readonly every: ScheduleEvery;
-  readonly startOn: IsoDate;
-  readonly endOn: IsoDate | null;
-  readonly issueAs: "invoice" | "proforma";
-  readonly autoSend: boolean;
-  readonly nextOccurrence: IsoDate | null;
-  readonly paused: boolean;
-  readonly pausedReason: string | null;
-  readonly pausedError: string | null;
-}
+export type ScheduleViewData = ScheduleView;
 
 interface TemplateLineData {
   readonly description: string;
@@ -68,100 +57,40 @@ export type ScheduleState = "none" | "active" | "paused" | "ended";
 
 export type TemplateFilter = "all" | "active" | "paused" | "one_off";
 
-// --- Safe decoders --------------------------------------------------------------------------------
+// --- Closed TemplateView projection ---------------------------------------------------------------
 
-const TemplateRecord = Schema.Record(Schema.String, Schema.Unknown);
-const emptyTemplateRecord = (): typeof TemplateRecord.Type => ({});
-const asRecord = Fn.flow(
-  Schema.decodeUnknownOption(TemplateRecord),
-  Option.getOrElse(emptyTemplateRecord),
-);
-const asString = Fn.flow(Schema.decodeUnknownOption(Schema.String), Option.getOrNull);
-const asNumber = Fn.flow(Schema.decodeUnknownOption(Schema.Finite), Option.getOrNull);
-const asDate = Fn.flow(Schema.decodeUnknownOption(IsoDate), Option.getOrNull);
-const asTemplateId = Fn.flow(Schema.decodeUnknownOption(TemplateId), Option.getOrNull);
-const asScheduleId = Fn.flow(Schema.decodeUnknownOption(ScheduleId), Option.getOrNull);
-const asContactId = Fn.flow(Schema.decodeUnknownOption(ContactId), Option.getOrNull);
-const decodeLocale = Schema.decodeUnknownOption(Locale);
-const asCurrency = Fn.flow(Schema.decodeUnknownOption(CurrencyCode), Option.getOrNull);
-const asVatTreatment = Fn.flow(
-  Schema.decodeUnknownOption(VatTreatment),
-  Option.getOrElse(() => "standard" as const),
-);
-const asDecimalString = Fn.flow(
-  Schema.decodeUnknownOption(Schema.Union([Schema.BigDecimal, Schema.String, Schema.Finite])),
-  Option.map((value) =>
-    BigDecimal.isBigDecimal(value) ? BigDecimal.format(value) : Str.trim(String(value)),
-  ),
-  Option.filter((value) => value !== ""),
-  Option.getOrElse(() => "0"),
-);
-
-const decodeEvery = Fn.flow(asRecord, (r): ScheduleEvery => {
-  const weeks = asNumber(r["weeks"]);
-  if (weeks !== null && weeks >= 1) return { weeks: Math.round(weeks) };
-  const years = asNumber(r["years"]);
-  if (years !== null && years >= 1) return { years: Math.round(years) };
-  const months = asNumber(r["months"]);
-  return { months: months !== null && months >= 1 ? Math.round(months) : 1 };
-});
-
-const decodeSchedule = Fn.flow(asRecord, (r): ScheduleViewData | null => {
-  const startOn = asDate(r["startOn"]);
-  const id = asScheduleId(r["id"]);
-  if (startOn === null || id === null) return null;
-  return {
-    id,
-    every: decodeEvery(r["every"]),
-    startOn,
-    endOn: asDate(r["endOn"]),
-    issueAs: r["issueAs"] === "proforma" ? "proforma" : "invoice",
-    autoSend: r["autoSend"] === true,
-    nextOccurrence: asDate(r["nextOccurrence"]),
-    paused: r["paused"] === true || r["pausedReason"] !== null,
-    pausedReason: asString(r["pausedReason"]),
-    pausedError: asString(r["pausedError"]),
-  };
-});
+const asDate = Fn.flow(Schema.decodeOption(IsoDate), Option.getOrNull);
+const asContactId = Fn.flow(Schema.decodeOption(ContactId), Option.getOrNull);
+const asCurrency = Fn.flow(Schema.decodeOption(CurrencyCode), Option.getOrNull);
 
 export const decodeTemplate = (view: TemplateView): TemplateViewData | null => {
-  const r = asRecord(view);
-  const id = asTemplateId(r["id"]);
-  if (id === null) return null;
-  const input = asRecord(r["input"]);
-  const due = asRecord(input["due"]);
-  const rawLines = Arr.isArray(input["lines"]) ? input["lines"] : [];
+  const { input } = view;
+  const language =
+    input.language !== undefined && Schema.is(Locale)(input.language) ? input.language : null;
   return {
-    id,
-    name: asString(r["name"]) ?? asString(input["name"]) ?? "",
-    revision: asNumber(r["revision"]) ?? 1,
-    archived: r["archived"] === true,
-    kind: input["kind"] === "proforma" ? "proforma" : "invoice",
-    contact: asContactId(input["contact"]),
-    currency: asCurrency(input["currency"]),
-    language: Option.getOrNull(decodeLocale(input["language"])),
-    dueInDays: asNumber(due["inDays"]),
-    paymentMethod:
-      input["paymentMethod"] === "bank_transfer" ||
-      input["paymentMethod"] === "card" ||
-      input["paymentMethod"] === "cash" ||
-      input["paymentMethod"] === "other"
-        ? input["paymentMethod"]
-        : null,
-    note: asString(input["note"]),
-    lines: Arr.map(rawLines, (entry) => {
-      const line = asRecord(entry);
-      return {
-        description: asString(line["description"]) ?? "",
-        quantity: asDecimalString(line["quantity"] ?? "1"),
-        unit: asString(line["unit"]) ?? "",
-        unitPrice: asDecimalString(line["unitPrice"] ?? "0"),
-        vat: asVatTreatment(line["vat"]),
-      };
-    }),
-    // A partial schedule can lack display fields and still drive recurring issuance.
+    id: view.id,
+    name: view.name,
+    revision: view.revision,
+    archived: view.archived,
+    kind: input.kind,
+    contact: input.contact,
+    currency: input.currency ?? null,
+    language,
+    dueInDays: input.due?.inDays ?? null,
+    paymentMethod: input.paymentMethod ?? null,
+    note: input.note ?? null,
+    lines: Arr.map(input.lines, (line) => ({
+      description: line.description ?? "",
+      quantity:
+        line.quantity === undefined || line.quantity === null
+          ? "1"
+          : BigDecimal.format(line.quantity),
+      unit: line.unit ?? "",
+      unitPrice: line.unitPrice === undefined ? "0" : BigDecimal.format(line.unitPrice),
+      vat: line.vat ?? "standard",
+    })),
     hasSchedule: view.schedule !== null,
-    schedule: decodeSchedule(r["schedule"]),
+    schedule: view.schedule,
   };
 };
 

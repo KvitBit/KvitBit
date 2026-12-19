@@ -4,13 +4,12 @@
  * composition roots see it.
  */
 
+import { withIfNoneMatch } from "@kvitbit/local-adapters/remote";
 import { type KvitbitApi, layer, sessionCookie } from "@kvitbit/ui-port/api/transport";
 import { DEFAULT_LOCALE } from "@kvitbit/ui-port/i18n";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import type * as HttpClient from "effect/http/HttpClient";
 import * as Layer from "effect/Layer";
-
-import { withIfNoneMatch } from "./remote/wire";
 
 const browserOrigin = (): string => {
   const location = globalThis.location;

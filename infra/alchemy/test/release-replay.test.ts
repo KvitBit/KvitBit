@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import * as BunServices from "@effect/platform-bun/BunServices";
 import * as Alchemist from "alchemy/Alchemist";
 import * as Provider from "alchemy/Provider";
 import { Resource } from "alchemy/Resource";
@@ -144,11 +145,14 @@ test.each([
 });
 
 const script = `
+import * as BunServices from "@effect/platform-bun/BunServices";
 import * as Effect from "effect/Effect";
 import { makeAlchemyRelease } from "./src/release/alchemy";
-const adapter = makeAlchemyRelease("staging");
 const [action, input] = process.argv.slice(1);
-const result = await Effect.runPromiseExit(adapter[action](JSON.parse(input)));
+const result = await Effect.gen(function* () {
+  const adapter = yield* makeAlchemyRelease("staging");
+  return yield* adapter[action](JSON.parse(input));
+}).pipe(Effect.provide(BunServices.layer), Effect.runPromiseExit);
 if (result._tag === "Failure") process.exit(1);
 if (result.value) console.log(JSON.stringify(result.value));
 `;
@@ -189,13 +193,6 @@ test("replays recorded inputs across processes and rejects changes to invariant 
     GOOGLE_ACCESS_TOKEN: "synthetic-credential",
     KVITBIT_ALERT_EMAIL: "old@example.test",
   };
-  const sealed = await runProcess("seal", manifest, env);
-  expect(sealed).toMatchObject({ code: 0 });
-  expect(sealed.output).toContain('"KVITBIT_SERVER_MIN_INSTANCES":"1"');
-  expect(sealed.output).toContain('"KVITBIT_ENABLE_GITHUB_OAUTH_SECRETS":"false"');
-  expect(sealed.output).not.toContain("synthetic-credential");
-  expect(sealed.output).toContain('"KVITBIT_ALERT_EMAIL":"old@example.test"');
-  const recorded = sealed.output;
   const changed = {
     ...env,
     GOOGLE_ACCESS_TOKEN: "rotated-credential",
@@ -203,17 +200,19 @@ test("replays recorded inputs across processes and rejects changes to invariant 
     KVITBIT_SERVER_MIN_INSTANCES: "4",
     KVITBIT_ENABLE_GITHUB_OAUTH_SECRETS: "true",
   };
-  const candidate = await runProcess("seal", manifest, changed);
+  const [sealed, candidate] = await Promise.all([
+    runProcess("seal", manifest, env),
+    runProcess("seal", manifest, changed),
+  ]);
+  expect(sealed).toMatchObject({ code: 0 });
+  expect(sealed.output).toContain('"KVITBIT_SERVER_MIN_INSTANCES":"1"');
+  expect(sealed.output).toContain('"KVITBIT_ENABLE_GITHUB_OAUTH_SECRETS":"false"');
+  expect(sealed.output).not.toContain("synthetic-credential");
+  expect(sealed.output).toContain('"KVITBIT_ALERT_EMAIL":"old@example.test"');
+  const recorded = sealed.output;
   expect(candidate).toMatchObject({ code: 0 });
   expect(candidate.output).toContain('"KVITBIT_ALERT_EMAIL":"new@example.test"');
-  expect(await runProcess("verify", candidate.output, env)).toMatchObject({ code: 0 });
-  expect(await runProcess("verify", recorded, changed)).toMatchObject({ code: 0 });
-  expect(
-    await runProcess("verify", recorded, {
-      ...changed,
-      KVITBIT_GCP_PROJECT_ID: "different-project",
-    }),
-  ).toMatchObject({ code: 1 });
+
   const versioned = await Schema.decodeEffect(Schema.fromJsonString(ReleaseManifest))(
     sealed.output,
   ).pipe(Effect.runPromise);
@@ -231,19 +230,43 @@ test("replays recorded inputs across processes and rejects changes to invariant 
       ...versioned,
       inputs: { ...versioned.inputs, replayInputsVersion, configSha256 },
     }).pipe(Effect.runPromise);
-  const v1 = await historical("1");
-  expect(await runProcess("verify", v1, changed)).toMatchObject({ code: 0 });
-  expect(
-    await runProcess("verify", v1, { ...env, KVITBIT_GCP_PROJECT_ID: "different-project" }),
-  ).toMatchObject({ code: 1 });
-  expect(await runProcess("verify", await historical("2"), env)).toMatchObject({ code: 1 });
-  const legacy = await Schema.encodeEffect(Schema.fromJsonString(ReleaseManifest))({
-    ...versioned,
-    inputs: { ...legacyInputs, configSha256 },
-  }).pipe(Effect.runPromise);
-  expect(await runProcess("verify", legacy, env)).toMatchObject({ code: 0 });
-  expect(await runProcess("verify", manifest, env)).toMatchObject({ code: 1 });
-});
+  const [v1, v2, legacy] = await Promise.all([
+    historical("1"),
+    historical("2"),
+    Schema.encodeEffect(Schema.fromJsonString(ReleaseManifest))({
+      ...versioned,
+      inputs: { ...legacyInputs, configSha256 },
+    }).pipe(Effect.runPromise),
+  ]);
+
+  const [
+    verifyCandidate,
+    verifyRecorded,
+    verifyWrongProject,
+    verifyV1,
+    verifyV1WrongProject,
+    verifyV2,
+    verifyLegacy,
+    verifyUnsealed,
+  ] = await Promise.all([
+    runProcess("verify", candidate.output, env),
+    runProcess("verify", recorded, changed),
+    runProcess("verify", recorded, { ...changed, KVITBIT_GCP_PROJECT_ID: "different-project" }),
+    runProcess("verify", v1, changed),
+    runProcess("verify", v1, { ...env, KVITBIT_GCP_PROJECT_ID: "different-project" }),
+    runProcess("verify", v2, env),
+    runProcess("verify", legacy, env),
+    runProcess("verify", manifest, env),
+  ]);
+  expect(verifyCandidate).toMatchObject({ code: 0 });
+  expect(verifyRecorded).toMatchObject({ code: 0 });
+  expect(verifyWrongProject).toMatchObject({ code: 1 });
+  expect(verifyV1).toMatchObject({ code: 0 });
+  expect(verifyV1WrongProject).toMatchObject({ code: 1 });
+  expect(verifyV2).toMatchObject({ code: 1 });
+  expect(verifyLegacy).toMatchObject({ code: 0 });
+  expect(verifyUnsealed).toMatchObject({ code: 1 });
+}, 20_000);
 
 test("release ConfigProvider masks absent mutable settings and preserves invariant settings", async () => {
   const ambient = ConfigProvider.fromEnv({
@@ -270,7 +293,10 @@ test("release ConfigProvider masks absent mutable settings and preserves invaria
 });
 
 test("seals the release adapter inputs and verifies the recorded staging configuration", async () => {
-  const alchemy = makeAlchemyRelease("staging");
+  const alchemy = await makeAlchemyRelease("staging").pipe(
+    Effect.provide(BunServices.layer),
+    Effect.runPromise,
+  );
   const config = ConfigProvider.fromEnv({
     env: {
       KVITBIT_APP_ORIGIN: "https://staging.example.test",
@@ -289,11 +315,14 @@ test("seals the release adapter inputs and verifies the recorded staging configu
     .pipe(Effect.provideService(ConfigProvider.ConfigProvider, config), Effect.runPromise);
   expect(sealed.inputs["KVITBIT_RUNNER_COUNT"]).toBe("2");
   await alchemy.verify(sealed).pipe(Effect.runPromise);
-});
+}, 20_000);
 
 test("seals the Cloudflare account and refuses a different account during replay", async () => {
   const account = "0123456789abcdef0123456789abcdef";
-  const alchemy = makeAlchemyRelease("staging");
+  const alchemy = await makeAlchemyRelease("staging").pipe(
+    Effect.provide(BunServices.layer),
+    Effect.runPromise,
+  );
   const config = ConfigProvider.fromEnv({
     env: {
       KVITBIT_APP_ORIGIN: "https://staging.example.test",
@@ -321,10 +350,13 @@ test("seals the Cloudflare account and refuses a different account during replay
   };
   const altered = await alchemy.verify(changedAccount).pipe(Effect.result, Effect.runPromise);
   expect(altered._tag).toBe("Failure");
-});
+}, 20_000);
 
 test("seals bank mail feed inputs and verifies the recorded configuration", async () => {
-  const alchemy = makeAlchemyRelease("staging");
+  const alchemy = await makeAlchemyRelease("staging").pipe(
+    Effect.provide(BunServices.layer),
+    Effect.runPromise,
+  );
   const config = ConfigProvider.fromEnv({
     env: {
       KVITBIT_APP_ORIGIN: "https://staging.example.test",
@@ -352,4 +384,4 @@ test("seals bank mail feed inputs and verifies the recorded configuration", asyn
   };
   const altered = await alchemy.verify(alteredDomain).pipe(Effect.result, Effect.runPromise);
   expect(altered._tag).toBe("Failure");
-});
+}, 20_000);

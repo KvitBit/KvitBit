@@ -21,8 +21,8 @@ import * as Str from "effect/String";
 import { subtle, utf8 } from "../push/shared";
 
 export const SIGNATURE_HEADER = WEBHOOK_HEADERS.signature;
-export const TIMESTAMP_HEADER = WEBHOOK_HEADERS.timestamp;
-export const EVENT_ID_HEADER = WEBHOOK_HEADERS.eventId;
+const TIMESTAMP_HEADER = WEBHOOK_HEADERS.timestamp;
+const EVENT_ID_HEADER = WEBHOOK_HEADERS.eventId;
 
 const INTEGER_TIMESTAMP = /^\d+$/;
 

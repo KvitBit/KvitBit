@@ -54,7 +54,7 @@ export const useReportObstruction = (): ((obstruction: OverlayObstruction | unde
 };
 
 /** Places a bottom toast or banner 16 dp above the system bar or covering chrome, inside the side insets and right of the navigation pane. */
-export const bottomOverlayPlacement = ({
+const bottomOverlayPlacement = ({
   insets,
   covered,
   horizontalMargin = space.lg,

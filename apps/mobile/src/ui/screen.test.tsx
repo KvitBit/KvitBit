@@ -8,14 +8,14 @@ import { Keyboard } from "react-native";
 import { SafeAreaInsetsContext } from "react-native-safe-area-context";
 import { clientRoot } from "../testing/client-root";
 import { findAll, hostTree } from "../testing/element-tree";
-import { expoRouterStandIn } from "../testing/expo-router-stand-in";
+import { installExpoRouterStandIn } from "../testing/expo-router-stand-in";
 import { TestProviders } from "../testing/providers";
 import { Button } from "./button";
 import { Section } from "./surface";
 import { NO_TAB_BAR, TabBarClearance, type TabBarMetrics } from "./tab-bar-clearance";
 import { Text } from "./text";
 
-mock.module("expo-router", () => expoRouterStandIn());
+installExpoRouterStandIn();
 
 const { Screen } = await import("./screen");
 

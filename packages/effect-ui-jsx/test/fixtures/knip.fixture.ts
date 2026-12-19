@@ -1,4 +1,4 @@
-import config from "../../../../knip.ts";
+import config from "../../../../knip.config.ts";
 
 export default {
   entry: ["test/fixtures/knip/entry.ts"],

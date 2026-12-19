@@ -11,24 +11,14 @@ import type {
   DocumentKind,
   Locale,
   Localized,
+  StatutoryCode as StatutoryCodeType,
   StatutoryNote,
   TaxRegime,
   VatTreatment,
 } from "@kvitbit/domain/contract";
 import { localizeRegisterEntry, StatutoryCode } from "@kvitbit/domain/contract";
 
-export type { StatutoryNote } from "@kvitbit/domain/contract";
-
-/** Note codes (the domain's `StatutoryCode` is an opaque placeholder; these are its values). */
-export const STATUTORY_CODES = [
-  "proforma_not_tax_document",
-  "not_vat_payer",
-  "identified_person",
-  "reverse_charge",
-  "exempt_intra_eu_goods",
-  "commercial_register",
-] as const;
-export type StatutoryCodeValue = (typeof STATUTORY_CODES)[number];
+type StatutoryCodeValue = StatutoryCodeType;
 
 const PROFORMA_TITLE: Localized<string> = {
   cs: "Zálohová faktura",

@@ -19,9 +19,9 @@ import { useCallback } from "react";
 import { View } from "react-native";
 import { type I18n, useI18n } from "../../i18n/i18n-provider";
 import { useApi, useManualStoreRemote, useStoreRemote } from "../../runtime/api-runtime";
-import { requestIntentReconciliationCopy } from "../../runtime/request-intent";
+import { requestIntentReconciliationKey } from "../../runtime/request-intent";
 import { Button, Text, useOverlay } from "../../ui";
-import { forkFeatureEffect } from "../ui-effect";
+import { forkFeatureEffect } from "./ui-effect";
 
 const named = Schema.decodeUnknownOption(Schema.Struct({ name: Schema.String }));
 
@@ -55,13 +55,13 @@ function ConflictRow({
 }
 
 function PendingRow({ intent, scope, comparison }: RowProps) {
-  const { t, text, local } = useI18n();
+  const { t, text } = useI18n();
   const api = useApi();
   const overlay = useOverlay();
   const label = pendingLabel(intent, t);
   const status =
     intent.state._tag === "Unconfirmed"
-      ? local(requestIntentReconciliationCopy)
+      ? t(requestIntentReconciliationKey)
       : pendingStatus(intent, t);
   const settle = (retry: boolean) =>
     forkFeatureEffect(

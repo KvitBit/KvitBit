@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import {
-  ContactId,
   Contacts,
   CurrencyCode,
   ExpenseId,
@@ -276,7 +275,7 @@ describe("MCP wire-codec output encoding and per-grant rate limiting", () => {
             vat: "standard",
           }),
         );
-        const id = yield* Schema.decodeUnknownEffect(ContactId)(created["id"]);
+        const id = created.id;
         const templates = yield* Templates;
         yield* templates.save(ws, {
           name: "Monthly Retainer",

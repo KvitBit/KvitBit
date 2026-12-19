@@ -4,9 +4,7 @@ import {
   type ContactInput,
   type ContactRole,
   type ContactView,
-  CurrencyCode,
   type Page,
-  type PaymentMethod,
   type RegistryResult,
   type ReminderPolicy,
   type WorkspaceId,
@@ -15,7 +13,7 @@ import {
 import { Paged, type Paged as PagedState } from "@kvitbit/ui-port/api";
 import { normalizeIco, normalizeVatId, validateIco } from "@kvitbit/ui-port/format";
 import type { LocalStoreService } from "@kvitbit/ui-port/local";
-import { OverrideForm } from "@kvitbit/ui-port/view-models";
+import { canWriteWorkspace, OverrideForm } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
@@ -27,8 +25,10 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { unwrapWritten } from "../../runtime/api-runtime";
-import { canWriteWorkspace } from "../dashboard/model";
-import type { ReceivablesReportData } from "../reports/model";
+import { PAYMENT_METHODS as CONTACT_PAYMENT_METHODS } from "../shared/domain-choices";
+import type { ReceivablesReportData } from "../shared/report-codecs";
+
+export { CONTACT_PAYMENT_METHODS };
 
 interface ContactAddressRecord {
   readonly street: string | null;
@@ -44,7 +44,7 @@ const ContactSource = Schema.Struct({
 });
 
 export interface ContactRecord {
-  readonly remote?: typeof ContactSource.Type | undefined;
+  readonly remote?: typeof ContactSource.Type;
   readonly id: ContactId;
   readonly roles: readonly [ContactRole, ...Array<ContactRole>];
   readonly name: string;
@@ -101,20 +101,6 @@ export type ContactFormErrorCode =
   | "country_invalid"
   | "due_days_invalid"
   | "reminder_offsets_invalid";
-
-export const CONTACT_CURRENCIES: ReadonlyArray<CurrencyCode> = [
-  CurrencyCode.make("CZK"),
-  CurrencyCode.make("EUR"),
-  CurrencyCode.make("USD"),
-  CurrencyCode.make("GBP"),
-];
-
-export const CONTACT_PAYMENT_METHODS: ReadonlyArray<PaymentMethod> = [
-  "bank_transfer",
-  "cash",
-  "card",
-  "other",
-];
 
 export const COMMON_COUNTRIES = ["CZ", "SK", "DE", "AT", "PL"] as const;
 
@@ -183,7 +169,7 @@ export const parseContactView = Fn.flow(
           return email._tag === "Some" ? [email.value] : [];
         })
       : [];
-    return {
+    const record: ContactRecord = {
       id: row.id,
       name: row.name,
       revision: row.revision,
@@ -203,8 +189,8 @@ export const parseContactView = Fn.flow(
       defaults: Option.getOrElse(decodeDefaults(row.defaults), (): ContactDefaults => ({})),
       registryFetchedAt: asNullableString(row.registryFetchedAt),
       archived: row.archived === true,
-      remote: row.remote,
     };
+    return row.remote === undefined ? record : { ...record, remote: row.remote };
   }),
   Option.getOrNull,
 );

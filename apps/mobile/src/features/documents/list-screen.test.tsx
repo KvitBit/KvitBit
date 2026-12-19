@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import {
   ContactId,
   IsoDate,
@@ -15,20 +15,20 @@ import * as Str from "effect/String";
 import { act } from "react";
 import { ApiProvider } from "../../runtime/api-provider-view";
 import { clientRoot, waitForRender } from "../../testing/client-root";
-import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
+import { expoRouterStandIn, installExpoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { TestProviders } from "../../testing/providers";
 import { recordedOverlay } from "../../testing/recorded-overlay";
+import { installUiShim, restoreRealUi } from "../../testing/ui-stand-in";
 import { TestWindowDimensions } from "../../testing/window-dimensions";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
 import { reactEventHandler } from "./react-event.test-utils";
-import { uiShim } from "./test-ui-shim";
 
 const pushed: string[] = [];
 const replaced: string[] = [];
 let mockParams: Record<string, string | string[]> = {};
 const overlay = recordedOverlay();
 
-mock.module("expo-router", () => ({
+installExpoRouterStandIn(() => ({
   ...expoRouterStandIn({
     useLocalSearchParams: () => mockParams,
   }),
@@ -40,7 +40,6 @@ mock.module("expo-router", () => ({
   },
 }));
 
-const realUi = { ...(await import("../../ui")) };
 const { default: DocumentsRoute } = await import("../../../app/w/[ws]/documents/index");
 
 const waitFor = (check: () => boolean, label?: string): Promise<void> =>
@@ -123,7 +122,7 @@ describe("DocumentsListScreen", () => {
   };
 
   beforeAll(() => {
-    mock.module("../../ui", () => uiShim);
+    installUiShim();
     server = Bun.serve({
       port: 0,
       fetch(req) {
@@ -197,7 +196,7 @@ describe("DocumentsListScreen", () => {
 
   afterAll(() => {
     server.stop(true);
-    mock.module("../../ui", () => realUi);
+    restoreRealUi();
   });
 
   const renderScreen = (ws = makeWorkspace(), width = 360) =>

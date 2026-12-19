@@ -16,7 +16,7 @@ import { type Dispatch, type SetStateAction, useRef, useState } from "react";
 import { useI18n } from "../../i18n/i18n-provider";
 import { type ApiRunner, useApi } from "../../runtime/api-runtime";
 import { useWorkspace } from "../../workspace/workspace-provider";
-import { forkFeatureEffect } from "../ui-effect";
+import { forkFeatureEffect } from "../shared/ui-effect";
 import { type PickedImportFile, pickImportFiles, shareImportReport } from "./import-files";
 
 export const importCategories = ["contacts", "documents", "payments", "expenses"] as const;
@@ -173,7 +173,7 @@ function useImportActions(state: {
 }) {
   const { workspace } = useWorkspace();
   const api = useApi();
-  const { locale, local } = useI18n();
+  const { t, locale } = useI18n();
   const copy = importCopy(locale);
   const { busy, error, setError, run } = useImportOperation();
   const requests = { ...state, api, workspaceId: workspace.id, copy, setError };
@@ -202,18 +202,7 @@ function useImportActions(state: {
           "share",
           shareImportReport(importReport(result.warnings, locale)).pipe(
             Effect.catch(() =>
-              Effect.sync(() =>
-                setError(
-                  local({
-                    en: "Couldn’t share the report.",
-                    cs: "Přehled se nepodařilo sdílet.",
-                    pl: "Nie udało się udostępnić raportu.",
-                    sk: "Prehľad sa nepodarilo zdieľať.",
-                    uk: "Не вдалося поділитися звітом.",
-                    vi: "Không thể chia sẻ báo cáo.",
-                  }),
-                ),
-              ),
+              Effect.sync(() => setError(t("mobile.imports.couldntShareTheReport"))),
             ),
           ),
         ),

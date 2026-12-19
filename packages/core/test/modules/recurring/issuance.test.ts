@@ -25,20 +25,23 @@ import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
-import { AlertsTestLayer, StartedAlertJobs } from "../../../src/modules/notifications";
 import type { SweepDecision } from "../../../src/modules/recurring";
 import {
-  FakeDeliveryStatuses,
-  FakeDocumentLinks,
   RecurringIssuanceLive,
   RecurringRepo,
-  RecurringRepoMemory,
-  RecurringWakeupsMemory,
   TemplatesLive,
 } from "../../../src/modules/recurring";
 import { RecurringIssuance } from "../../../src/runtime";
 import { sha256Hex } from "../../../src/shared/hash";
 import { CoreStore } from "../../../src/store/CoreStore";
+import {
+  AlertsTestLayer,
+  FakeDeliveryStatuses,
+  FakeDocumentLinks,
+  RecurringRepoMemory,
+  RecurringWakeupsMemory,
+  StartedAlertJobs,
+} from "../../../src/testing";
 import { member, runTest, system, WORKSPACE_A, WORKSPACE_B } from "../../helpers";
 import { TestCaller } from "../../helpers/callerContext";
 import { withoutStackTrace } from "../../helpers/run";

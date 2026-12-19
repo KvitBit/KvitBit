@@ -63,7 +63,6 @@ import {
   PriceList,
   Reports,
   type RequestKey,
-  TemplateInput,
   Templates,
   type TemplateView,
   Workspaces,
@@ -73,7 +72,6 @@ import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
-import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as SchemaIssue from "effect/SchemaIssue";
@@ -90,7 +88,7 @@ import { callHttpTool, type HttpToolRouter } from "./httpDispatch";
 import { policyAdmits } from "./httpOperations";
 import { generatedHttpTools } from "./httpToolsCatalog";
 import { mintPdfDownloadLink } from "./pdfDownload";
-import { encodeToolOutput, jsonizeOpenValue, prepareDocumentView } from "./wire";
+import { encodeToolOutput } from "./wire";
 
 class ToolInvalidParams extends Schema.TaggedError<
   ToolInvalidParams,
@@ -268,20 +266,17 @@ const formatDecimal = (value: BigDecimal.BigDecimal): string =>
 const confirmedDocument = (tool: McpToolName, text: string, document: DocumentView) =>
   okResult(tool, text, {
     _tag: "Confirmed",
-    result: { document: prepareDocumentView(document) },
+    result: { document },
   });
 
 type ConfirmationSendSummaryType = typeof ConfirmationSendSummary.Type;
-
-const contactName = Schema.decodeUnknownOption(Schema.Struct({ name: Schema.String }));
-const missingBankAccount = Schema.is(Schema.Struct({ bankAccount: Schema.Null }));
 
 const documentSummaryOf = (
   doc: DocumentView,
   estimated?: boolean,
 ): ConfirmationDocumentSummary => ({
   kind: doc.kind,
-  contact: Option.match(contactName(doc.contact), { onNone: () => "", onSome: ({ name }) => name }),
+  contact: doc.contact.name,
   currency: doc.totals.gross.currency,
   total: formatDecimal(doc.totals.gross.amount),
   vat: Arr.map(doc.totals.buckets, (b) => ({
@@ -294,19 +289,17 @@ const documentSummaryOf = (
   ...(estimated === true ? { estimated: true } : undefined),
 });
 
-const documentWarnings = (doc: DocumentView): ReadonlyArray<string> => {
-  const { issuer } = doc;
-  return doc.paymentMethod === "bank_transfer" && missingBankAccount(issuer)
+const documentWarnings = (doc: DocumentView): ReadonlyArray<string> =>
+  doc.paymentMethod === "bank_transfer" && doc.issuer.bankAccount === null
     ? ["document.no_bank_account_for_currency"]
     : [];
-};
 
 const templatePreviewInput = Effect.fn("templatePreviewInput")(function* (
   template: TemplateView,
   patch: DocumentPatch | undefined,
 ) {
   const { number, refreshParties, fx, emailTexts, ...fields } = patch ?? {};
-  if (template["archived"] === true || number !== undefined || refreshParties !== undefined) {
+  if (template.archived || number !== undefined || refreshParties !== undefined) {
     return yield* Conflict.make({ reason: "illegal_transition" });
   }
   const {
@@ -314,9 +307,7 @@ const templatePreviewInput = Effect.fn("templatePreviewInput")(function* (
     fx: templateFx,
     emailTexts: templateEmailTexts,
     ...defaults
-  } = yield* Schema.decodeUnknownEffect(Schema.toType(TemplateInput))(template["input"]).pipe(
-    Effect.orDie,
-  );
+  } = template.input;
   const resolvedFx = fx === undefined ? templateFx : fx;
   const resolvedEmailTexts = emailTexts === undefined ? templateEmailTexts : emailTexts;
   const emailTextsField =
@@ -439,11 +430,8 @@ const getWorkspace = Effect.fnUntraced(function* ({ caller, normalizedInput }: T
   const series = yield* ws.listSeries(caller);
   return yield* okResult(
     "get_workspace",
-    `Workspace ${workspace["name"]} (${series.length} numbering series).`,
-    {
-      workspace: jsonizeOpenValue(workspace),
-      series: jsonizeOpenValue(series),
-    },
+    `Workspace ${workspace.name} (${series.length} numbering series).`,
+    { workspace, series },
   );
 });
 
@@ -451,10 +439,7 @@ const listDocuments = Effect.fnUntraced(function* ({ caller, normalizedInput }: 
   const args = yield* decodeArgs(ListDocumentsArgs, normalizedInput);
   const documents = yield* Documents;
   const page = yield* documents.list(caller, args);
-  return yield* okResult("list_documents", `Listed ${page.items.length} document(s).`, {
-    ...page,
-    items: Arr.map(page.items, jsonizeOpenValue),
-  });
+  return yield* okResult("list_documents", `Listed ${page.items.length} document(s).`, page);
 });
 
 const getDocument = Effect.fnUntraced(function* ({ caller, normalizedInput }: ToolRequest) {
@@ -464,7 +449,7 @@ const getDocument = Effect.fnUntraced(function* ({ caller, normalizedInput }: To
   return yield* okResult(
     "get_document",
     `Document ${document.number ?? document.id} (${document.kind}, ${document.status}).`,
-    { document: prepareDocumentView(document) },
+    { document },
   );
 });
 
@@ -473,9 +458,7 @@ const getDocumentHistory = Effect.fnUntraced(function* ({ caller, normalizedInpu
   const documents = yield* Documents;
   const items = yield* documents.history(caller, args.documentId);
   return yield* okResult("get_document_history", `Document history (${items.length} entries).`, {
-    items: Arr.map(items, (entry) =>
-      entry.changes === undefined ? entry : { ...entry, changes: jsonizeOpenValue(entry.changes) },
-    ),
+    items,
   });
 });
 
@@ -537,9 +520,7 @@ const listPayments = Effect.fnUntraced(function* ({ caller, normalizedInput }: T
   const args = yield* decodeArgs(ListPaymentsArgs, normalizedInput);
   const payments = yield* Payments;
   const items = yield* payments.listFor(caller, args.target);
-  return yield* okResult("list_payments", `Listed ${items.length} payment(s).`, {
-    items: Arr.map(items, jsonizeOpenValue),
-  });
+  return yield* okResult("list_payments", `Listed ${items.length} payment(s).`, { items });
 });
 
 const listInvoiceTemplates = Effect.fnUntraced(function* ({
@@ -550,7 +531,7 @@ const listInvoiceTemplates = Effect.fnUntraced(function* ({
   const templates = yield* Templates;
   const items = yield* templates.list(caller);
   return yield* okResult("list_invoice_templates", `Listed ${items.length} invoice template(s).`, {
-    items: Arr.map(items, jsonizeOpenValue),
+    items,
   });
 });
 
@@ -558,10 +539,7 @@ const listExpenses = Effect.fnUntraced(function* ({ caller, normalizedInput }: T
   const args = yield* decodeArgs(ListExpensesArgs, normalizedInput);
   const expenses = yield* Expenses;
   const page = yield* expenses.list(caller, args);
-  return yield* okResult("list_expenses", `Listed ${page.items.length} expense(s).`, {
-    ...page,
-    items: Arr.map(page.items, jsonizeOpenValue),
-  });
+  return yield* okResult("list_expenses", `Listed ${page.items.length} expense(s).`, page);
 });
 
 const getExpense = Effect.fnUntraced(function* ({ caller, normalizedInput }: ToolRequest) {
@@ -569,7 +547,7 @@ const getExpense = Effect.fnUntraced(function* ({ caller, normalizedInput }: Too
   const expenses = yield* Expenses;
   const expense = yield* expenses.get(caller, args.expenseId);
   return yield* okResult("get_expense", `Expense ${args.expenseId} (${expense.status}).`, {
-    expense: jsonizeOpenValue(expense),
+    expense,
   });
 });
 
@@ -582,10 +560,7 @@ const listContacts = Effect.fnUntraced(function* ({ caller, normalizedInput }: T
     ...(args.text === undefined ? undefined : { text: args.text }),
     ...(args.role === undefined ? undefined : { role: args.role }),
   });
-  return yield* okResult("list_contacts", `Listed ${page.items.length} contact(s).`, {
-    ...page,
-    items: Arr.map(page.items, jsonizeOpenValue),
-  });
+  return yield* okResult("list_contacts", `Listed ${page.items.length} contact(s).`, page);
 });
 
 const lookupAres = Effect.fnUntraced(function* ({ caller, normalizedInput }: ToolRequest) {
@@ -593,11 +568,7 @@ const lookupAres = Effect.fnUntraced(function* ({ caller, normalizedInput }: Too
   yield* requireActions(caller, ["contact.read"]);
   const ws = yield* Workspaces;
   const result = yield* ws.lookupCompany(caller, args.ico);
-  return yield* okResult(
-    "lookup_ares",
-    `ARES lookup for IČO ${args.ico} completed.`,
-    jsonizeOpenValue(result),
-  );
+  return yield* okResult("lookup_ares", `ARES lookup for IČO ${args.ico} completed.`, result);
 });
 
 const listPriceListItems = Effect.fnUntraced(function* ({ caller, normalizedInput }: ToolRequest) {
@@ -608,7 +579,7 @@ const listPriceListItems = Effect.fnUntraced(function* ({ caller, normalizedInpu
     ...(args.includeArchived === undefined ? undefined : { includeArchived: args.includeArchived }),
   });
   return yield* okResult("list_price_list_items", `Listed ${items.length} price list item(s).`, {
-    items: Arr.map(items, jsonizeOpenValue),
+    items,
   });
 });
 
@@ -639,7 +610,7 @@ const getReport = Effect.fnUntraced(function* ({ caller, normalizedInput }: Tool
     report,
     from: args.from,
     to: args.to,
-    data: jsonizeOpenValue(data),
+    data,
   });
 });
 
@@ -664,7 +635,7 @@ const createDraft = Effect.fnUntraced(function* ({ caller, normalizedInput, gran
   return yield* okResult(
     "create_draft",
     `Created draft ${document.id} (rev ${document.revision}).`,
-    { document: prepareDocumentView(document) },
+    { document },
   );
 });
 
@@ -680,7 +651,7 @@ const updateDraft = Effect.fnUntraced(function* ({ caller, normalizedInput }: To
   return yield* okResult(
     "update_draft",
     `Updated draft ${document.id} (rev ${document.revision}).`,
-    { document: prepareDocumentView(document) },
+    { document },
   );
 });
 
@@ -692,7 +663,7 @@ const editDocument = Effect.fnUntraced(function* ({ caller, normalizedInput }: T
   return yield* okResult(
     "edit_document",
     `Updated document ${document.id} (rev ${document.revision}).`,
-    { document: prepareDocumentView(document) },
+    { document },
   );
 });
 
@@ -726,7 +697,7 @@ const upsertContact = Effect.fnUntraced(function* ({
             : undefined,
         );
   return yield* okResult("upsert_contact", `Saved contact (rev ${contact.revision}).`, {
-    contact: jsonizeOpenValue(contact),
+    contact,
   });
 });
 
@@ -747,7 +718,7 @@ const recordExpense = Effect.fnUntraced(function* ({
   return yield* okResult(
     "record_expense",
     `Recorded expense (${expense.status}, rev ${expense.revision}).`,
-    { expense: jsonizeOpenValue(expense) },
+    { expense },
   );
 });
 
@@ -766,11 +737,11 @@ const recordPayment = Effect.fnUntraced(function* ({
       ? { requestKey: mcpRequestKey(grant.grantId, idempotencyKey) }
       : undefined,
   );
-  return yield* okResult("record_payment", `Recorded payment (settlement: ${result.settlement}).`, {
-    ...result,
-    payment: jsonizeOpenValue(result.payment),
-    issued: Arr.map(result.issued, prepareDocumentView),
-  });
+  return yield* okResult(
+    "record_payment",
+    `Recorded payment (settlement: ${result.settlement}).`,
+    result,
+  );
 });
 
 const settleProforma = Effect.fnUntraced(function* ({
@@ -801,11 +772,7 @@ const settleProforma = Effect.fnUntraced(function* ({
   return yield* okResult(
     "settle_proforma",
     `Settled proforma ${proforma.number ?? proforma.id} (settlement: ${result.settlement}).`,
-    {
-      ...result,
-      payment: jsonizeOpenValue(result.payment),
-      issued: Arr.map(result.issued, prepareDocumentView),
-    },
+    result,
   );
 });
 
@@ -814,7 +781,7 @@ const lockDocument = Effect.fnUntraced(function* ({ caller, normalizedInput }: T
   const documents = yield* Documents;
   const document = yield* documents.lock(caller, args.documentId);
   return yield* okResult("lock_document", `Locked document ${document.number ?? document.id}.`, {
-    document: prepareDocumentView(document),
+    document,
   });
 });
 
@@ -830,12 +797,11 @@ const previewTemplateIssue = Effect.fnUntraced(function* (
   const previewDoc = yield* documents.preview(caller, input);
   const summary = documentSummaryOf(previewDoc);
   const minted = yield* mint(template.revision);
-  const templateName = template["name"];
   return yield* confirmationPreview({
     action: "create_from_template",
     token: minted.token,
     expiresAt: minted.expiresAt,
-    text: `Issue ${summary.kind} for ${summary.contact}, ${summary.total} ${summary.currency}, due ${summary.dueOn}, from template "${templateName}". The number will be assigned on confirm.`,
+    text: `Issue ${summary.kind} for ${summary.contact}, ${summary.total} ${summary.currency}, due ${summary.dueOn}, from template "${template.name}". The number will be assigned on confirm.`,
     document: summary,
     warnings: documentWarnings(previewDoc),
   });
@@ -861,7 +827,7 @@ const createFromTemplate = Effect.fnUntraced(function* (request: ToolRequest) {
         : undefined,
     );
     return yield* okResult("create_from_template", `Created draft ${document.id} from template.`, {
-      document: prepareDocumentView(document),
+      document,
     });
   }
 

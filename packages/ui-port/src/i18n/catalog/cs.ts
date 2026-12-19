@@ -6,6 +6,7 @@ import { documents } from "./cs/documents";
 import { enums } from "./cs/enums";
 import { errors } from "./cs/errors";
 import { issues } from "./cs/issues";
+import { mobile } from "./cs/mobile";
 import { notifications } from "./cs/notifications";
 import { publicScreens } from "./cs/public";
 import { records } from "./cs/records";
@@ -27,4 +28,5 @@ export const cs = {
   ...settings,
   ...taxProfile,
   ...notifications,
+  ...mobile,
 } as const satisfies LocaleSection<"cs", EnCatalog>;

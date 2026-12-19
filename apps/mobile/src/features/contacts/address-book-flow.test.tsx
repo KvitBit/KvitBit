@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, mock, test } from "bun:test";
+import { afterAll, beforeAll, expect, test } from "bun:test";
 import { WorkspaceId, WorkspaceSlug, type WorkspaceSummary } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
@@ -8,11 +8,11 @@ import { ApiProvider } from "../../runtime/api-provider-view";
 import { makeAuthFetch } from "../../session/auth-http";
 import { SessionContext } from "../../session/session-context";
 import { clientRoot, waitForRender } from "../../testing/client-root";
-import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
+import { expoRouterStandIn, installExpoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { TestProviders } from "../../testing/providers";
+import { installUiShim, restoreRealUi } from "../../testing/ui-stand-in";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
 import { reactEventHandler } from "../documents/react-event.test-utils";
-import { uiShim } from "../documents/test-ui-shim";
 
 const contactId = "01937c7a-0000-7000-8000-000000000002";
 const contactPath = `/contacts/${contactId}`;
@@ -24,8 +24,7 @@ const mockRouter = () => ({
   }),
   router: { ...expoRouterStandIn().router, push: (href: string) => pushed.push(href) },
 });
-mock.module("expo-router", mockRouter);
-const realUi = { ...(await import("../../ui")) };
+installExpoRouterStandIn(mockRouter);
 const { ContactsListScreen } = await import("./contacts-list-screen");
 const { ContactDetailScreen } = await import("./contact-detail-screen");
 const root = clientRoot();
@@ -46,17 +45,32 @@ let failBrowse = false;
 let missingCard = false;
 const contact = {
   id: contactId,
-  name: "First card",
-  revision: 1,
-  defaults: {},
   roles: ["customer"],
-  remote: { bookId: "book-a", uid: "first", uidSynthetic: false },
+  name: "First card",
+  ico: null,
+  dic: null,
+  legalForm: null,
+  address: { street: null, city: null, postalCode: null, country: "CZ" },
+  billingEmails: [],
+  phone: null,
+  note: null,
+  defaults: {},
+  registryFetchedAt: null,
+  archived: false,
+  revision: 1,
+  remote: {
+    bookId: "book-a",
+    uid: "first",
+    uidSynthetic: false,
+    particularsAt: null,
+    missingAt: null,
+  },
 };
 let server: ReturnType<typeof Bun.serve>;
 
 beforeAll(() => {
-  mock.module("../../ui", () => uiShim);
-  mock.module("expo-router", mockRouter);
+  installUiShim();
+  installExpoRouterStandIn(mockRouter);
   server = Bun.serve({
     port: 0,
     async fetch(req) {
@@ -119,7 +133,7 @@ beforeAll(() => {
 afterAll(() => {
   detailOpen = false;
   server.stop(true);
-  mock.module("../../ui", () => realUi);
+  restoreRealUi();
 });
 
 const button = (label: string) =>

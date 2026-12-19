@@ -1,7 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import { DocumentSummary, WorkspaceSlug } from "@kvitbit/domain/contract";
+import {
+  ContactId,
+  CurrencyCode,
+  DocumentSummary,
+  IsoDate,
+  WorkspaceSlug,
+} from "@kvitbit/domain/contract";
 import type { LocalSnapshot } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
+import * as BigDecimal from "effect/BigDecimal";
 import * as Str from "effect/String";
 
 import {
@@ -28,41 +35,90 @@ import {
   workspaceContext,
 } from "./support";
 
-const docRow = (status: string, settlement = "unpaid") => ({
+const docRow = (
+  status: DocumentSummary["status"],
+  settlement: DocumentSummary["settlement"] = "unpaid",
+) => ({
   id: DOC,
   number: status === "draft" ? null : "2026-0042",
-  kind: "invoice",
+  kind: "invoice" as const,
   status,
   locked: false,
   settlement,
-  issuedOn: "2026-12-01",
+  overdue: false,
+  revision: 1,
+  issuedOn: IsoDate.make("2026-12-01"),
+  dueOn: IsoDate.make("2026-12-15"),
   contact: { id: CONTACT, name: "Řezník s.r.o." },
-  total: { amount: "1210", currency: "CZK" },
+  total: { amount: BigDecimal.fromStringUnsafe("1210"), currency: CurrencyCode.make("CZK") },
 });
 
-const snapshotWith = (status: string): LocalSnapshot => ({
+const snapshotWith = (status: DocumentSummary["status"]): LocalSnapshot => ({
   contacts: [
     {
       id: CONTACT,
       name: "Řezník s.r.o.",
+      roles: ["customer"],
       ico: "27074358",
+      dic: null,
+      legalForm: null,
+      address: { street: null, city: null, postalCode: null, country: "CZ" },
       billingEmails: ["fakturace@reznik.cz"],
+      phone: null,
+      note: null,
+      archived: false,
+      registryFetchedAt: null,
       revision: 1,
       defaults: {},
     },
-    { id: "not-a-uuid", name: "Broken row", revision: 1, defaults: {} },
+    {
+      id: ContactId.make("not-a-uuid", { disableChecks: true }),
+      name: "Broken row",
+      roles: ["customer"],
+      ico: null,
+      dic: null,
+      legalForm: null,
+      address: { street: null, city: null, postalCode: null, country: "CZ" },
+      billingEmails: [],
+      phone: null,
+      note: null,
+      archived: false,
+      registryFetchedAt: null,
+      revision: 1,
+      defaults: {},
+    },
   ],
   documents: [DocumentSummary.make(docRow(status))],
   expenses: [
     {
       id: EXPENSE,
+      revision: 1,
       status: "complete",
       supplierName: "Shell",
       supplierDocumentNumber: "FV-7",
+      variableSymbol: null,
+      issuedOn: null,
+      total: BigDecimal.fromStringUnsafe("1000"),
+      currency: CurrencyCode.make("CZK"),
+      category: null,
       tags: ["palivo"],
+      attachments: 0,
+      settlement: "unpaid",
     },
   ],
-  priceListItems: [{ id: ITEM, name: "Hodina práce", unit: "h", revision: 1 }],
+  priceListItems: [
+    {
+      id: ITEM,
+      name: "Hodina práce",
+      description: null,
+      unit: "h",
+      unitPrice: BigDecimal.fromStringUnsafe("1000"),
+      currency: CurrencyCode.make("CZK"),
+      vat: null,
+      archived: false,
+      revision: 1,
+    },
+  ],
   pendingCreates: [
     { _tag: "Contact", intentId: "intent-1", input: { name: "Offline s.r.o." } },
     {
@@ -134,7 +190,10 @@ describe("record entries", () => {
 });
 
 describe("drill-down actions", () => {
-  const actionsFor = (status: string, role: "owner" | "accountant" = "owner") => {
+  const actionsFor = (
+    status: DocumentSummary["status"],
+    role: "owner" | "accountant" = "owner",
+  ) => {
     const index = paletteIndex({
       context: asRole(role),
       snapshot: snapshotWith(status),

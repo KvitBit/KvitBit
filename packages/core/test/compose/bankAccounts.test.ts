@@ -12,13 +12,10 @@ import { BankAccountReferencesLive } from "../../src/compose/bankAccounts";
 import { DocumentsRepo } from "../../src/modules/documents";
 import { NumberingSeries } from "../../src/modules/numbering";
 import type { TemplateRow } from "../../src/modules/recurring";
-import { RecurringRepo, RecurringRepoMemory } from "../../src/modules/recurring";
-import {
-  BankAccountReferences,
-  WorkspacesRepo,
-  WorkspacesRepoMemory,
-} from "../../src/modules/workspaces";
+import { RecurringRepo } from "../../src/modules/recurring";
+import { BankAccountReferences, WorkspacesRepo } from "../../src/modules/workspaces";
 import { CoreStore, StoreUnavailable } from "../../src/store/CoreStore";
+import { RecurringRepoMemory, WorkspacesRepoMemory } from "../../src/testing";
 import { member, WORKSPACE_A, WORKSPACE_B } from "../helpers";
 import {
   as,

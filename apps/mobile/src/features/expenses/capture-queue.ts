@@ -1,4 +1,5 @@
 import {
+  CurrencyCode,
   type ExpenseId,
   type ExpenseInput,
   Invalid,
@@ -12,7 +13,9 @@ import {
   UiError,
   uuidV7,
 } from "@kvitbit/ui-port/api";
+import { canWriteWorkspace } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
+import * as BigDecimal from "effect/BigDecimal";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
@@ -21,13 +24,13 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Str from "effect/String";
+import type * as Types from "effect/Types";
 import { unavailableRef } from "../../platform/capture/capture-keys";
 import { recordCaptureActivity } from "../../platform/capture/capture-session";
 import type { CaptureStorage } from "../../platform/capture/capture-storage-port";
 import type { SavedFile, TransferResult, UploadRequest } from "../../platform/transfer";
 import { fromMobilePromise, requestKeyReplayWindowOpen } from "../../runtime/request-intent";
-import { canWriteWorkspace } from "../dashboard/model";
-import { runFeatureEffect, runFeatureSync } from "../ui-effect";
+import { runFeatureEffect, runFeatureSync } from "../shared/ui-effect";
 import {
   type CaptureFailure,
   type CaptureFields,
@@ -112,15 +115,15 @@ function capturePayload(fields: CaptureFields): ExpenseInput {
   const total = Str.replace(",", ".")(Str.replace(/\s+/g, "")(Str.trim(fields.total)));
   const supplier = Str.trim(fields.supplierName);
   const note = Str.trim(fields.note);
-  const payload: Record<string, string | { readonly manual: { readonly name: string } }> & {
-    readonly status: "incomplete";
-  } = {
+  const payload: Types.Mutable<ExpenseInput> = {
     status: "incomplete",
-    currency: Str.toUpperCase(Str.trim(fields.currency)) || "CZK",
+    currency: CurrencyCode.make(Str.toUpperCase(Str.trim(fields.currency)) || "CZK"),
   };
-  if (supplier !== "") payload["supplier"] = { manual: { name: supplier } };
-  if (decimalInput.test(total)) payload["total"] = total;
-  if (note !== "") payload["note"] = note;
+  if (supplier !== "") payload.supplier = { manual: { name: supplier } };
+  if (decimalInput.test(total)) {
+    payload.total = BigDecimal.normalize(BigDecimal.fromStringUnsafe(total));
+  }
+  if (note !== "") payload.note = note;
   return payload;
 }
 

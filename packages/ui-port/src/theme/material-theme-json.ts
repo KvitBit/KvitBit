@@ -32,7 +32,7 @@ import { type RoleMap, SCHEME_VARIANTS, type SchemeVariant } from "./scheme";
 /** Theme Builder allows any role key; Kvitbit picks the `M3ColorRole` ones (rule M2). */
 const RoleScheme = Schema.Record(Schema.String, Schema.String);
 
-export const MaterialThemeJson = Schema.Struct({
+const MaterialThemeJson = Schema.Struct({
   description: Schema.optional(Schema.String),
   seed: HexSchema,
   coreColors: Schema.Struct({
@@ -59,12 +59,12 @@ export const MaterialThemeJson = Schema.Struct({
   }),
   palettes: Schema.optional(Schema.Unknown),
 });
-export type MaterialThemeJson = typeof MaterialThemeJson.Type;
+type MaterialThemeJson = typeof MaterialThemeJson.Type;
 
 /** `uploads.themeJson.maxBytes` default (64 KB); callers pass the configured value. */
-export const MATERIAL_THEME_MAX_BYTES = 64 * 1024;
+const MATERIAL_THEME_MAX_BYTES = 64 * 1024;
 
-export const MATERIAL_THEME_FILE_WARNINGS = [
+const MATERIAL_THEME_FILE_WARNINGS = [
   "missing_contrast_schemes",
   "unknown_roles_ignored",
   "no_extended_colours",
@@ -94,7 +94,7 @@ const FILE_SCHEME_KEY = {
 } as const satisfies Record<SchemeVariant, keyof MaterialThemeJson["schemes"]>;
 
 const ROLE_SET: ReadonlySet<string> = new Set(M3_COLOR_ROLES);
-const RawThemeFile = Schema.Record(Schema.String, Schema.Unknown);
+const RawThemeFile = Schema.JsonObject;
 const isRawThemeFile = Schema.is(RawThemeFile);
 const Json = Schema.fromJsonString(Schema.Unknown);
 const decodeJson = Schema.decodeExit(Schema.fromJsonString(Schema.Json));

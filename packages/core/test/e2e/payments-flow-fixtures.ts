@@ -1,15 +1,18 @@
 import { TestCaller } from "../helpers/callerContext";
+
 /**
  * Shared setup for the payments-flow e2e tests: a vat_payer Workspace onboarded through
  * `Workspaces.create` on a fresh `TestCore`, with CZK and EUR bank accounts and a customer and a
  * supplier saved through `Contacts`. Every step goes through the service tags.
  */
 
+import type { TestCoreServices } from "@kvitbit/core/testing";
 import type {
   ContactView,
   DocumentInput,
   DocumentView,
   ExpenseId,
+  ExpenseInput,
   MemberCaller,
 } from "@kvitbit/domain/contract";
 import {
@@ -33,8 +36,6 @@ import type * as Exit from "effect/Exit";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import { decodeView } from "../../src/modules/expenses";
-import type { TestCoreServices } from "../../src/testing";
 import { account, asCaller, runCore } from "../helpers";
 import { fixing } from "../modules/documents/fixtures";
 
@@ -84,12 +85,12 @@ export const inWorkspace = <A, E>(body: Body<A, E>) =>
             owner,
             BankAccountInput.make({
               iban: "CZ65 0800 0000 1920 0014 5399",
-              currency: "CZK",
+              currency: CZK,
             }),
           );
           yield* ws.saveBankAccount(
             owner,
-            BankAccountInput.make({ iban: "DE89370400440532013000", currency: "EUR" }),
+            BankAccountInput.make({ iban: "DE89370400440532013000", currency: EUR }),
           );
           const contacts = yield* Contacts;
           const customer = yield* contacts.save(owner, {
@@ -189,20 +190,20 @@ export const payExpense = ({
 /**
  * A complete CZK Expense from `supplier`: 100 + 21 % VAT = 121 CZK, tax point TODAY.
  */
-export const expenseInput = (supplier: ContactId) => ({
+export const expenseInput = (supplier: ContactId): ExpenseInput => ({
   supplier: { contact: supplier },
   supplierDocumentNumber: "FV-2026-001",
   issuedOn: TODAY,
   taxableSupplyOn: TODAY,
-  dueOn: "2026-12-04",
-  currency: "CZK",
-  total: "121.00",
-  vat: [{ treatment: "standard", base: "100.00", vat: "21.00" }],
+  dueOn: IsoDate.make("2026-12-04"),
+  currency: CZK,
+  total: dec("121.00"),
+  vat: [{ treatment: "standard", base: dec("100.00"), vat: dec("21.00") }],
   category: "software",
   tags: [],
 });
 
-export const expenseFields = (view: ExpenseView) => decodeView(view);
+export const expenseFields = (view: ExpenseView) => view;
 
 export const bodyText = (bytes: Stream.Stream<Uint8Array>) =>
   bytes.pipe(

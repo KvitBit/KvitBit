@@ -28,7 +28,7 @@ export interface SpaydInput {
   readonly message?: string;
 }
 
-export const SPAYD_LIMITS = { acc: 46, recipientName: 35, message: 60, symbol: 10 } as const;
+const SPAYD_LIMITS = { acc: 46, recipientName: 35, message: 60, symbol: 10 } as const;
 
 const DIGITS = /^\d+$/;
 

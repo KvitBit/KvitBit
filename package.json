@@ -10,7 +10,7 @@
   ],
   "scripts": {
     "lint": "bun scripts/turbo-run.ts lint //#lint:root && bun run check:cycles && bun run check:ts-directives",
-    "lint:root": "biome check --error-on-warnings biome.jsonc crapload.config.json crapload-crap-baseline.json issue-pool.config.ts knip.ts package.json tsconfig.base.json tsconfig.effect.json turbo.json formal scripts lint && bun scripts/biome-etsx.mjs check formal scripts lint",
+    "lint:root": "biome check --error-on-warnings biome.jsonc crapload.config.json crapload-crap-baseline.json issue-pool.config.ts knip.config.ts package.json tsconfig.base.json tsconfig.effect.json turbo.json formal scripts lint && bun scripts/biome-etsx.mjs check formal scripts lint",
     "format": "biome format --write . && bun scripts/biome-etsx.mjs format --write .",
     "format:check": "biome format . && bun scripts/biome-etsx.mjs format .",
     "typecheck": "bun scripts/turbo-run.ts typecheck //#typecheck:formal //#typecheck:scripts //#typecheck:e2e",
@@ -109,7 +109,7 @@
     "mutants:domain": "bun --cwd packages/domain mutant-cafe --tsconfig tsconfig.mutants.json",
     "mutants:domain:changed": "bun --cwd packages/domain mutant-cafe --tsconfig tsconfig.mutants.json --in-diff-range origin/main...HEAD",
     "prepare": "if [ -f .githooks/install.sh ]; then sh .githooks/install.sh; fi",
-    "test:static-checks": "bun test scripts/check-changed.test.ts scripts/crapload-config.test.ts scripts/check-migration-compat.test.ts scripts/check-contraction-soak.test.ts scripts/check-openapi-compat.test.ts scripts/check-ts-directives.test.ts",
+    "test:static-checks": "bun test scripts/check-changed.test.ts scripts/crapload-config.test.ts scripts/check-migration-compat.test.ts scripts/check-contraction-soak.test.ts scripts/check-openapi-compat.test.ts scripts/check-ts-directives.test.ts scripts/release/mobile-auto-release.test.ts",
     "check:ts-directives": "bun scripts/check-ts-directives.mjs",
     "check:cycles": "bun scripts/check-import-cycles.mjs apps packages infra formal scripts lint"
   },
@@ -122,7 +122,9 @@
     "@effect/openapi-generator": "4.2.0",
     "@effect/platform-bun": "4.2.1",
     "@effect/tsgo": "0.76.0",
+    "@kvitbit/alchemy": "workspace:*",
     "@kvitbit/effect-ui-jsx": "workspace:*",
+    "@kvitbit/mobile": "workspace:*",
     "@playwright/test": "1.65.1",
     "@types/bun": "1.4.5",
     "@types/pg": "8.23.1",

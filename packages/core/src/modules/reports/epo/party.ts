@@ -58,7 +58,7 @@ export const EU_VAT_PREFIXES: ReadonlySet<string> = new Set([
 ]);
 
 /** ISO country → VAT prefix (they differ only for Greece). */
-export const vatPrefixOf = (country: string): string => {
+const vatPrefixOf = (country: string): string => {
   const upper = EffectString.toUpperCase(country);
   return upper === "GR" ? "EL" : upper;
 };

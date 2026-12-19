@@ -37,6 +37,8 @@ describe("records browser helpers over LocalStore", () => {
   });
 
   test("uploadAttachment posts the file as multipart through the typed client", async () => {
+    const attachmentId = "0193a000-0000-7000-8000-000000000003";
+    const expenseId = "0193a000-0000-7000-8000-000000000002";
     const sent: Array<Request> = [];
     const spy = spyOn(globalThis, "fetch").mockImplementation(
       Object.assign(
@@ -44,7 +46,15 @@ describe("records browser helpers over LocalStore", () => {
           sent.push(new Request(input, init));
           return Promise.resolve(
             Response.json(
-              { id: "att-1", expenseId: "exp-1", name: "receipt.pdf", bytes: 3 },
+              {
+                id: attachmentId,
+                expenseId,
+                name: "receipt.pdf",
+                contentType: "application/pdf",
+                bytes: 3,
+                sha256: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+                createdAt: "2026-12-01T00:00:00Z",
+              },
               { status: 201 },
             ),
           );
@@ -57,13 +67,13 @@ describe("records browser helpers over LocalStore", () => {
     const result = await Effect.runPromise(
       uploadAttachment({
         workspaceId: "0193a000-0000-7000-8000-000000000001",
-        expenseId: "0193a000-0000-7000-8000-000000000002",
+        expenseId,
         file,
         onSuccess: (attachment) => attachment,
         onFailure: (failure) => failure,
       }).pipe(Effect.provide(testLocalStore())),
     );
-    expect(result).toMatchObject({ id: "att-1", name: "receipt.pdf", bytes: 3 });
+    expect(result).toMatchObject({ id: attachmentId, name: "receipt.pdf", bytes: 3 });
     expect(sent[0]?.method).toBe("POST");
     expect(new URL(sent[0]?.url ?? "").pathname).toBe(
       "/api/v1/workspaces/0193a000-0000-7000-8000-000000000001/expenses/0193a000-0000-7000-8000-000000000002/attachments",

@@ -3,8 +3,13 @@
  * payloads. The literal lists mirror the `alert_severity`, `alert_event_status` and
  * `notification_channel` and `push_platform` enums of packages/db (domain-parity test).
  */
+import * as Context from "effect/Context";
+import type * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import type { Invalid, NotFound, Unavailable } from "../errors";
+import type { PushDeviceId, UserId } from "../ids";
+import type { Locale } from "../vocabulary";
 
 export const AlertSeverity = Schema.Literals(["info", "warning", "critical"]);
 export type AlertSeverity = typeof AlertSeverity.Type;
@@ -270,3 +275,57 @@ export const decodeAlertParams = (stored: {
     decodeKnown(stored.params),
     (): UnknownAlertParams => ({ topic: stored.topic, version: "unknown", raw: stored.params }),
   );
+
+export interface PushDeviceRecord {
+  readonly id: PushDeviceId;
+  readonly userId: UserId;
+  readonly platform: PushPlatform;
+  readonly tokenCiphertext: string;
+  readonly tokenHash: string;
+  readonly deviceLabel: string;
+  readonly lastSeenAt: string;
+  readonly revokedAt: string | null;
+  readonly createdAt: string;
+}
+
+export interface PushDeviceRegistration {
+  readonly platform: PushPlatform;
+  readonly token: string;
+  readonly deviceLabel: string;
+}
+
+export interface PushTestResult {
+  readonly sent: boolean;
+}
+
+/**
+ * `PushDevices` (ADR-0010): the signed-in user's push endpoints. Tokens are encrypted at rest
+ * and deduplicated by their SHA-256 hash; they never leave this service in clear. A test push
+ * is PII-free and a dead token found by it revokes the device.
+ */
+export class PushDevices extends Context.Service<
+  PushDevices,
+  {
+    /** Active devices, newest `lastSeenAt` first. */
+    readonly list: (userId: UserId) => Effect.Effect<ReadonlyArray<PushDeviceRecord>, Unavailable>;
+    /**
+     * Registers or refreshes (same token hash) a device and reactivates it if revoked.
+     * `Invalid` while push is disabled.
+     */
+    readonly register: (
+      userId: UserId,
+      input: PushDeviceRegistration,
+    ) => Effect.Effect<PushDeviceRecord, Invalid | Unavailable>;
+    /** `NotFound` unless the device is the user's own and still active. */
+    readonly revoke: (
+      userId: UserId,
+      id: PushDeviceId,
+    ) => Effect.Effect<void, NotFound | Unavailable>;
+    /** `sent: false` when push is off, the provider refused, or the token was dead (revoked). */
+    readonly sendTest: (
+      userId: UserId,
+      id: PushDeviceId,
+      locale: Locale,
+    ) => Effect.Effect<PushTestResult, NotFound | Unavailable>;
+  }
+>()("@kvitbit/domain/modules/notifications/PushDevices") {}

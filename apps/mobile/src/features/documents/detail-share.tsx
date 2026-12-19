@@ -60,7 +60,7 @@ function ShareLink({
   handlers,
   busyAction,
 }: ShareLinkProps) {
-  const { t, local } = i18n;
+  const { t } = i18n;
   const { handleCreateShareLink } = handlers;
   if (doc.share !== null) {
     return (
@@ -86,14 +86,7 @@ function ShareLink({
     />
   ) : (
     <Text variant="meta" color="onSurfaceVariant">
-      {local({
-        cs: "Odkaz pro sdílení je k dispozici po vystavení dokladu.",
-        en: "Share links are available once the document is issued.",
-        pl: "Linki do udostępnienia są dostępne po wystawieniu dokumentu.",
-        sk: "Zdieľané odkazy sú k dispozícii po vystavení dokladu.",
-        uk: "Посилання для доступу стануть доступні після виставлення документа.",
-        vi: "Liên kết chia sẻ sẽ khả dụng sau khi chứng từ được phát hành.",
-      })}
+      {t("mobile.documents.shareLinksAreAvailableOnce")}
     </Text>
   );
 }

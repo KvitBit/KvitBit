@@ -712,16 +712,9 @@ const completeClaim = (state: MemoryState, entry: RequestLogEntry): Effect.Effec
   return Effect.void;
 };
 
-const encodeAudit = Schema.encodeResult(Schema.fromJsonString(Schema.Unknown));
-// JSON omits undefined change values. Restore them when reading an audit entry.
-const AuditChangeValue = Schema.Unknown.pipe(Schema.withDecodingDefaultKey(Effect.undefined));
-const StoredAudit = Schema.Struct({
-  ...AuditEntry.fields,
-  changes: Schema.Array(
-    Schema.Struct({ path: Schema.String, before: AuditChangeValue, after: AuditChangeValue }),
-  ),
-});
-const decodeAudit = Schema.decodeResult(Schema.fromJsonString(StoredAudit));
+const AuditJson = Schema.fromJsonString(AuditEntry);
+const encodeAudit = Schema.encodeResult(AuditJson);
+const decodeAudit = Schema.decodeResult(AuditJson);
 
 const appendAudit = (
   state: MemoryState,

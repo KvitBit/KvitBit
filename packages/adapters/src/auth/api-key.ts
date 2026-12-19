@@ -22,11 +22,10 @@ import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
 import { generateId } from "./ids";
 
-export type { ApiKeyId, ApiKeyParts, ApiKeyToken } from "@kvitbit/api-contract";
 export { API_KEY_PREFIX, isApiKeyBearer, parseApiKey } from "@kvitbit/api-contract";
 
 /** Random bytes in a generated secret: 256 bits, 43 base64url characters. */
-export const API_KEY_SECRET_BYTES = 32;
+const API_KEY_SECRET_BYTES = 32;
 
 /** A freshly issued key. Show `token` once; store only the other fields. */
 export interface IssuedApiKey {
@@ -76,7 +75,7 @@ export const apiKeyMatches: {
 });
 
 /** Why a bearer value was not accepted as an API Key. */
-export type ApiKeyRejection = "malformed" | "unknown_key" | "wrong_secret";
+type ApiKeyRejection = "malformed" | "unknown_key" | "wrong_secret";
 
 type FindHash = (keyId: ApiKeyId) => Promise<string | undefined>;
 type ApiKeyVerification =

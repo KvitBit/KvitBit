@@ -17,7 +17,6 @@ import {
   UiError,
   uuidV7,
 } from "@kvitbit/ui-port/api";
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -25,6 +24,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import type * as Types from "effect/Types";
+import { defaultKeyValueStorage, type KeyValueStorage } from "../../platform/key-value-storage";
 import type { ApiRunner } from "../../runtime/api-runtime";
 import {
   acquireRequestKey,
@@ -34,21 +34,10 @@ import {
   requestIntentFailure,
   reuseRequestKey,
 } from "../../runtime/request-intent";
-import { runFeatureEffect } from "../ui-effect";
+import { runFeatureEffect } from "../shared/ui-effect";
 import { parseWorkspaceDefaults } from "./codecs";
 
 const fields = TemplateInput.fields;
-const Source = Schema.Struct({
-  contact: ContactId,
-  kind: fields.kind,
-  language: fields.language,
-  series: fields.series,
-  pricesIncludeVat: fields.pricesIncludeVat,
-  bankAccount: fields.bankAccount,
-  variableSymbol: fields.variableSymbol,
-  orderNumber: fields.orderNumber,
-  note: fields.note,
-});
 const Seed = Schema.Struct({
   contact: ContactId,
   language: Locale,
@@ -113,8 +102,12 @@ const locked = <A, E>(slot: string, work: Effect.Effect<A, E>) => {
   );
 };
 
-const readPending = Effect.fn("TemplateImport.readPending")(function* (slot: string) {
-  const text = yield* fromMobilePromise(() => AsyncStorage.getItem(slot));
+const readPending = Effect.fn("TemplateImport.readPending")(function* (
+  slot: string,
+  storage: KeyValueStorage,
+) {
+  const raw = yield* storage.get(slot);
+  const text = Option.getOrNull(raw);
   return text === null ? null : yield* decodePending(text);
 });
 
@@ -128,14 +121,11 @@ const readTemplate = Effect.fn("TemplateImport.readTemplate")(function* (
   );
   if (template._tag === "Err") return template;
   const savedTemplate = Option.getOrNull(
-    Arr.findFirst(template.value, (row) => row["id"] === templateId),
+    Arr.findFirst(template.value, (row) => row.id === templateId),
   );
   if (savedTemplate === null) return err(UiError.unexpected());
-  const input = savedTemplate["input"];
-  const decoded = Schema.decodeUnknownOption(Source)(input);
-  if (Option.isNone(decoded)) return err(UiError.unexpected());
-  const prefill = Schema.decodeUnknownOption(Schema.toCodecJson(TemplateInput))(input);
-  return ok({ value: { source: decoded.value, prefill } });
+  const input = savedTemplate.input;
+  return ok({ value: { source: input, prefill: Option.some(input) } });
 });
 
 const offlinePrefill = (decoded: Option.Option<TemplateInput>) =>
@@ -208,6 +198,7 @@ const prepareTemplateImport = Effect.fn("TemplateImport.prepare")(function* (
   workspace: WorkspaceSummary,
   templateId: TemplateId,
   api: ApiRunner,
+  storage: KeyValueStorage,
 ) {
   if (pending !== null) {
     // A stored import may already have created its draft. Retry only within the replay window.
@@ -225,17 +216,23 @@ const prepareTemplateImport = Effect.fn("TemplateImport.prepare")(function* (
   const key = yield* fromMobilePromise(() => acquireRequestKey(owner, operation, payloadFor(seed)));
   const created = { seed, key, operation, document: null };
   const serialized = yield* encodePending(created);
-  yield* fromMobilePromise(() => AsyncStorage.setItem(slot, serialized));
+  yield* storage.set(slot, serialized);
   return ok({ value: created });
 });
 
 export const importTemplate = Effect.fn("TemplateImport.import")(
-  function* (owner: string, workspace: WorkspaceSummary, templateId: TemplateId, api: ApiRunner) {
+  function* (
+    owner: string,
+    workspace: WorkspaceSummary,
+    templateId: TemplateId,
+    api: ApiRunner,
+    storage: KeyValueStorage = defaultKeyValueStorage,
+  ) {
     const slot = yield* pendingSlot(owner, templateId);
     return yield* locked(
       slot,
       Effect.gen(function* () {
-        const pending = yield* readPending(slot);
+        const pending = yield* readPending(slot, storage);
         if (pending !== null && pending.document !== null) return ok({ value: pending.document });
         const prepared = yield* prepareTemplateImport(
           pending,
@@ -244,6 +241,7 @@ export const importTemplate = Effect.fn("TemplateImport.import")(
           workspace,
           templateId,
           api,
+          storage,
         );
         if (prepared._tag === "Err") return prepared;
 
@@ -262,15 +260,16 @@ export const importTemplate = Effect.fn("TemplateImport.import")(
         const { id, revision } = result.value;
         const snapshotSlot = yield* draftSlot(owner, id);
         const snapshot = yield* encodeStored({ seed, revision, templateId });
-        yield* fromMobilePromise(() => AsyncStorage.setItem(snapshotSlot, snapshot));
+        yield* storage.set(snapshotSlot, snapshot);
         const completed = yield* encodePending({ ...prepared.value, document: { id, revision } });
-        yield* fromMobilePromise(() => AsyncStorage.setItem(slot, completed));
+        yield* storage.set(slot, completed);
         yield* Effect.ignore(fromMobilePromise(() => completeRequestKey(owner, operation, key)));
         return ok({ value: { id, revision } });
       }),
     );
   },
   Effect.catchTags({
+    KeyValueStorageError: (error) => Effect.succeed(err(requestIntentFailure(error.cause))),
     MobileBridgeError: (error) => Effect.succeed(err(requestIntentFailure(error.cause))),
     SchemaError: () => Effect.succeed(err(UiError.offline)),
   }),
@@ -279,12 +278,13 @@ export const importTemplate = Effect.fn("TemplateImport.import")(
 export const discardExpiredTemplateImport = Effect.fn("TemplateImport.discardExpired")(function* (
   owner: string,
   templateId: TemplateId,
+  storage: KeyValueStorage = defaultKeyValueStorage,
 ) {
   const slot = yield* pendingSlot(owner, templateId);
   yield* locked(
     slot,
     Effect.gen(function* () {
-      const pending = yield* readPending(slot);
+      const pending = yield* readPending(slot, storage);
       if (pending === null || pending.document !== null) return;
       yield* fromMobilePromise(() =>
         reuseRequestKey(owner, pending.operation, payloadFor(pending.seed), pending.key),
@@ -293,23 +293,29 @@ export const discardExpiredTemplateImport = Effect.fn("TemplateImport.discardExp
         Effect.catchIf(
           (error) => isRequestIntentExpired(requestIntentFailure(error.cause)),
           () =>
-            fromMobilePromise(() => AsyncStorage.removeItem(slot)).pipe(
-              Effect.andThen(
-                Effect.ignore(
-                  fromMobilePromise(() =>
-                    completeRequestKey(owner, pending.operation, pending.key),
+            storage
+              .remove(slot)
+              .pipe(
+                Effect.andThen(
+                  Effect.ignore(
+                    fromMobilePromise(() =>
+                      completeRequestKey(owner, pending.operation, pending.key),
+                    ),
                   ),
                 ),
               ),
-            ),
         ),
       );
     }),
   );
 });
 
-const readStored = Effect.fn("TemplateImport.readStored")(function* (key: string) {
-  const text = yield* fromMobilePromise(() => AsyncStorage.getItem(key));
+const readStored = Effect.fn("TemplateImport.readStored")(function* (
+  key: string,
+  storage: KeyValueStorage,
+) {
+  const raw = yield* storage.get(key);
+  const text = Option.getOrNull(raw);
   return text === null ? null : yield* decodeStored(text);
 });
 
@@ -319,10 +325,11 @@ const unsavedSnapshots = new Map<string, typeof StoredSeed.Type>();
 const saveSnapshot = Effect.fn("TemplateImport.saveSnapshot")(function* (
   key: string,
   snapshot: typeof StoredSeed.Type,
+  storage: KeyValueStorage,
 ) {
   unsavedSnapshots.set(key, snapshot);
   const serialized = yield* encodeStored(snapshot);
-  yield* fromMobilePromise(() => AsyncStorage.setItem(key, serialized));
+  yield* storage.set(key, serialized);
   unsavedSnapshots.delete(key);
 });
 
@@ -338,21 +345,21 @@ export const openImportedDraft = Effect.fn("TemplateImport.openDraft")(function*
   owner: string,
   documentId: DocumentId,
   revision: number,
+  storage: KeyValueStorage = defaultKeyValueStorage,
 ) {
   const key = yield* draftSlot(owner, documentId);
-  const cached = yield* readStored(key);
+  const cached = yield* readStored(key, storage);
   if (cached === null) return null;
   const slot = yield* pendingSlot(owner, cached.templateId);
   return yield* locked(
     slot,
     Effect.gen(function* () {
-      const pending = yield* readPending(slot);
-      if (pending?.document?.id === documentId)
-        yield* fromMobilePromise(() => AsyncStorage.removeItem(slot));
-      const latest = (yield* readStored(key)) ?? cached;
+      const pending = yield* readPending(slot, storage);
+      if (pending?.document?.id === documentId) yield* storage.remove(slot);
+      const latest = (yield* readStored(key, storage)) ?? cached;
       const unsaved = unsavedSnapshots.get(key);
       if (unsaved?.revision === revision && latest.revision < revision) {
-        yield* saveSnapshot(key, unsaved);
+        yield* saveSnapshot(key, unsaved, storage);
         return unsaved.seed;
       }
       if (unsaved !== undefined && latest.revision >= unsaved.revision)
@@ -389,15 +396,16 @@ export const recordImportedDraftWrite = Effect.fn("TemplateImport.recordWrite")(
   patch: DocumentPatch | null,
   baseRevision: number,
   revision: number,
+  storage: KeyValueStorage = defaultKeyValueStorage,
 ) {
   const key = yield* draftSlot(owner, documentId);
-  const cached = yield* readStored(key);
+  const cached = yield* readStored(key, storage);
   if (cached === null) return;
   const slot = yield* pendingSlot(owner, cached.templateId);
   yield* locked(
     slot,
     Effect.gen(function* () {
-      const latest = yield* readStored(key);
+      const latest = yield* readStored(key, storage);
       if (latest === null) return;
       if (latest.revision === revision) {
         unsavedSnapshots.delete(key);
@@ -405,7 +413,7 @@ export const recordImportedDraftWrite = Effect.fn("TemplateImport.recordWrite")(
       }
       if (latest.revision !== baseRevision) return yield* StaleImportedDraft.make();
       const seed = patch === null ? latest.seed : seedAfterPatch(latest.seed, patch);
-      yield* saveSnapshot(key, { ...latest, seed, revision });
+      yield* saveSnapshot(key, { ...latest, seed, revision }, storage);
     }),
   );
 });

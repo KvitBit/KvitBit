@@ -111,7 +111,7 @@ type LifecycleProps = Omit<OverviewProps, "contact" | "lines" | "pdf">;
 
 function LifecycleActions({
   doc,
-  i18n: { t, local },
+  i18n: { t },
   workspaceSlug,
   flags,
   handlers,
@@ -120,16 +120,7 @@ function LifecycleActions({
 }: LifecycleProps) {
   const { handleIssue, handleIssueFinalInvoice, handleLock, handleDiscard } = handlers;
   return (
-    <Section
-      title={local({
-        cs: "Akce",
-        en: "Actions",
-        pl: "Akcje",
-        sk: "Akcie",
-        uk: "Дії",
-        vi: "Thao tác",
-      })}
-    >
+    <Section title={t("mobile.documents.actions")}>
       <Card>
         <View className="flex-row flex-wrap gap-2">
           <AvailableAction
@@ -318,7 +309,7 @@ function LineItems({
           <ListRow
             key={line.id}
             title={line.description}
-            subtitle={`${formatQuantity({ locale, value: line.quantity })}${(line.unit ?? "") !== "" ? ` ${line.unit}` : ""} × ${formatMoney(
+            subtitle={`${formatQuantity({ locale, value: line.quantity ?? BigDecimal.fromBigInt(1n) })}${(line.unit ?? "") !== "" ? ` ${line.unit}` : ""} × ${formatMoney(
               locale,
               MoneyMath.make(line.unitPrice, currency),
             )} · ${t("common.field.vat")} ${formatVatRate(locale, Number(BigDecimal.format(line.ratePercent)))}`}

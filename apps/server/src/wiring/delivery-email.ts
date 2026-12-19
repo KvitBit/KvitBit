@@ -1,11 +1,10 @@
 import { renderEmail } from "@kvitbit/adapters/templates/email";
-import { type DeliveryEmailInput, DeliveryEmailRenderer, DocumentsModule } from "@kvitbit/core";
+import { type DeliveryEmailInput, DeliveryEmailRenderer, DocumentRecord } from "@kvitbit/core";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
-import { readDeliverySnapshot } from "../projections/documents";
 
-const readIssuer = Schema.decodeUnknownEffect(DocumentsModule.DocumentRecord.fields.issuer);
+const readIssuer = Schema.decodeUnknownEffect(DocumentRecord.fields.issuer);
 
 const renderDocumentEmail = Effect.fn("renderDocumentEmail")(function* ({
   row,
@@ -15,7 +14,7 @@ const renderDocumentEmail = Effect.fn("renderDocumentEmail")(function* ({
   daysOverdue,
 }: DeliveryEmailInput) {
   const { view } = row;
-  const snapshot = readDeliverySnapshot(view);
+  const snapshot = row.renderSnapshot?._tag === "Frozen" ? row.renderSnapshot : undefined;
   const variableSymbol = snapshot?.variableSymbol ?? view.variableSymbol;
   const paymentQr = view.paymentQr?.format;
   const issuer = yield* readIssuer(view.issuer).pipe(Effect.orDie);

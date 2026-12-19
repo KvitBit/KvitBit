@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { makeFakePdfEngine, PdfEngine } from "@kvitbit/adapters/pdf";
-import { BrandingPreview, ReportPdfRenderer, type ReportsModule } from "@kvitbit/core";
+import { BrandingPreview, ReportPdfRenderer, type ReportViewData } from "@kvitbit/core";
+import { CoreReposMemory, InMemoryCorePorts } from "@kvitbit/core/testing";
 import {
   CurrencyCode,
   IsoDate,
@@ -31,7 +32,7 @@ const vatLine = {
   documents: [],
 } as const;
 
-const vatSummary: ReportsModule.ReportViewData = {
+const vatSummary: ReportViewData = {
   report: "vat_summary",
   period,
   output: [{ ...vatLine, base: money("1000"), vat: money("210") }],
@@ -39,7 +40,7 @@ const vatSummary: ReportsModule.ReportViewData = {
   totals: { output: money("210"), input: money("84"), payable: money("126") },
 };
 
-const cashflow: ReportsModule.ReportViewData = {
+const cashflow: ReportViewData = {
   report: "cashflow",
   period,
   points: [{ month: "2026-01", in: money("1000"), out: money("400"), net: money("600") }],
@@ -52,7 +53,10 @@ const renderWith = <A, E>(
   ) => Effect.Effect<A, E, ReportPdfRenderer | BrandingPreview>,
 ) => {
   const engine = makeFakePdfEngine();
-  const layer = makePdfRenderersLayer(Layer.succeed(PdfEngine, engine.service));
+  const pdfDeps = CoreReposMemory.pipe(Layer.provideMerge(InMemoryCorePorts()));
+  const layer = makePdfRenderersLayer(Layer.succeed(PdfEngine, engine.service)).pipe(
+    Layer.provide(pdfDeps),
+  );
   return Effect.runPromise(use(engine).pipe(Effect.provide(layer)));
 };
 

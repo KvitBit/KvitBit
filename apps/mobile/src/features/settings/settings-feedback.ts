@@ -9,7 +9,7 @@ import * as Fn from "effect/Function";
 import type { I18n } from "../../i18n/i18n-provider";
 import {
   isRequestIntentExpired,
-  requestIntentReconciliationCopy,
+  requestIntentReconciliationKey,
 } from "../../runtime/request-intent";
 
 export interface FormErrorState {
@@ -31,7 +31,7 @@ export const formErrorFrom: {
   (error: UiError, i18n: I18n): FormErrorState;
 } = Fn.dual(2, (error: UiError, i18n: I18n): FormErrorState => {
   if (isRequestIntentExpired(error)) {
-    return { ...noFormError, banner: i18n.local(requestIntentReconciliationCopy) };
+    return { ...noFormError, banner: i18n.t(requestIntentReconciliationKey) };
   }
   const view = describeError(error);
   return {

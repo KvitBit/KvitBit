@@ -86,6 +86,7 @@ const decodeExpense = Schema.decodeUnknownResult(
     status: Schema.optionalKey(ExpenseStatus),
     supplier: ExpenseSupplierRef.pipe(Schema.NullOr, Schema.optionalKey),
     supplierDocumentNumber: TextField,
+    variableSymbol: TextField,
     issuedOn: ExpenseDateField,
     taxableSupplyOn: ExpenseDateField,
     dueOn: ExpenseDateField,
@@ -281,6 +282,7 @@ interface DemoExpense {
     dic: string | null;
   } | null;
   supplierDocumentNumber: string | null;
+  variableSymbol: string | null;
   issuedOn: string | null;
   taxableSupplyOn: string | null;
   dueOn: string | null;
@@ -338,6 +340,7 @@ const expenses: Array<DemoExpense> = [
       dic: "CZ27082440",
     },
     supplierDocumentNumber: "2026-ALZ-88412",
+    variableSymbol: null,
     issuedOn: "2026-11-16",
     taxableSupplyOn: "2026-11-16",
     dueOn: "2026-11-30",
@@ -397,6 +400,7 @@ const expenses: Array<DemoExpense> = [
       dic: "DE812871812",
     },
     supplierDocumentNumber: "INV-DE-99104",
+    variableSymbol: null,
     issuedOn: "2026-11-10",
     taxableSupplyOn: "2026-11-10",
     dueOn: "2026-11-24",
@@ -449,6 +453,7 @@ const expenses: Array<DemoExpense> = [
     status: "incomplete",
     supplier: null,
     supplierDocumentNumber: null,
+    variableSymbol: null,
     issuedOn: null,
     taxableSupplyOn: null,
     dueOn: null,
@@ -481,6 +486,7 @@ interface DemoPayment {
   method: string;
   note: string | null;
   taxDocument: null;
+  bankMovementId: string | null;
   createdAt: string;
 }
 
@@ -494,6 +500,7 @@ const expensePayments: Array<DemoPayment> = [
     method: "card",
     note: "Firemní karta",
     taxDocument: null,
+    bankMovementId: null,
     createdAt: "2026-11-16T09:00:00.000Z",
   },
 ];
@@ -504,6 +511,7 @@ const toExpenseSummary = (e: DemoExpense) => ({
   status: e.status,
   supplierName: e.supplier?.name ?? null,
   supplierDocumentNumber: e.supplierDocumentNumber,
+  variableSymbol: e.variableSymbol,
   issuedOn: e.issuedOn,
   total: e.total,
   currency: e.currency,
@@ -1059,6 +1067,7 @@ const createExpense: DemoRoute["respond"] = (req) => {
     status: body.status ?? "complete",
     supplier: expenseSupplier(body.supplier),
     supplierDocumentNumber: body.supplierDocumentNumber ?? null,
+    variableSymbol: body.variableSymbol ?? null,
     issuedOn: body.issuedOn ?? null,
     taxableSupplyOn: body.taxableSupplyOn ?? null,
     dueOn: body.dueOn ?? null,
@@ -1140,6 +1149,7 @@ const expenseRoutes: ReadonlyArray<DemoRoute> = [
         status: expenseStatus = existing.status,
         supplier,
         supplierDocumentNumber = existing.supplierDocumentNumber,
+        variableSymbol = existing.variableSymbol,
         issuedOn = existing.issuedOn,
         taxableSupplyOn = existing.taxableSupplyOn,
         dueOn = existing.dueOn,
@@ -1155,6 +1165,7 @@ const expenseRoutes: ReadonlyArray<DemoRoute> = [
         status: expenseStatus,
         supplier: supplier === undefined ? existing.supplier : expenseSupplier(supplier),
         supplierDocumentNumber,
+        variableSymbol,
         issuedOn,
         taxableSupplyOn,
         dueOn,
@@ -1247,6 +1258,7 @@ const recordExpensePayment: DemoRoute["respond"] = (req) => {
     method: method ?? "bank_transfer",
     note: note ?? null,
     taxDocument: null,
+    bankMovementId: null,
     createdAt: nowIso(),
   };
   expensePayments.unshift(payment);

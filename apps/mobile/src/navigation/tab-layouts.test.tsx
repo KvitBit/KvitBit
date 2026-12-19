@@ -1,9 +1,9 @@
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import * as Arr from "effect/Array";
 import type { ReactElement } from "react";
-import { expoRouterStandIn } from "../testing/expo-router-stand-in";
+import { installExpoRouterStandIn } from "../testing/expo-router-stand-in";
 
-mock.module("expo-router", () => expoRouterStandIn());
+installExpoRouterStandIn();
 
 const [{ default: ReportsLayout }, { findAll, hostTree }, { TestProviders }] = await Promise.all([
   import("../../app/w/[ws]/reports/_layout"),

@@ -5,8 +5,9 @@ import { act } from "react";
 import { I18nContext, makeI18n } from "../../i18n/i18n-context";
 import { type Session, SessionContext } from "../../session/session-context";
 import { clientRoot, waitForRender } from "../../testing/client-root";
-import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
-import { runFeatureEffect } from "../ui-effect";
+import { installExpoWebBrowserStandIn } from "../../testing/expo-modules-stand-in";
+import { expoRouterStandIn, installExpoRouterStandIn } from "../../testing/expo-router-stand-in";
+import { runFeatureEffect } from "../shared/ui-effect";
 import type { GoogleSignInProps } from "./use-sign-in-oauth";
 
 const openBrowser = mock(
@@ -16,10 +17,10 @@ const openBrowser = mock(
   ): Promise<{ type: "cancel" } | { type: "success"; url: string }> =>
     Promise.resolve({ type: "cancel" }),
 );
-mock.module("expo-web-browser", () => ({ openAuthSessionAsync: openBrowser }));
+installExpoWebBrowserStandIn({ openAuthSessionAsync: openBrowser });
 
 const destinations: string[] = [];
-mock.module("expo-router", () => {
+installExpoRouterStandIn(() => {
   const standIn = expoRouterStandIn();
   return {
     ...standIn,

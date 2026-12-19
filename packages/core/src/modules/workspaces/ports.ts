@@ -1,9 +1,6 @@
 /**
  * Narrow ports the Workspaces module depends on, each with an in-memory implementation for tests:
  * - `UserDirectory`: Member names and emails (Better Auth owns users; apps/server implements it).
- * - `WorkspaceSeries`: Numbering Series storage, owned by the numbering module (board agreement
- *   #335 on #331/#333). Structurally identical to its `NumberingSeries` configure/list/
- *   ensureDefaults, so integration provides it from that service.
  * - `InvitationDelivery`: starts the `MemberInvitation` email after commit (section 7).
  * - `BrandingPreview`: renders the sample document of `previewBranding` (PdfRenderer).
  * - `BankAccountReferences`: drafts and Templates that use a bank account (documents, templates
@@ -15,34 +12,20 @@ import type {
   DocumentKind,
   FileDownload,
   InvitationId,
-  IsoDate,
   Locale,
-  NotFound,
-  NumberingSeriesId,
-  NumberingSeriesView,
   UserId,
 } from "@kvitbit/domain/contract";
-import {
-  Conflict,
-  DocumentKind as DocumentKindSchema,
-  Invalid,
-  NumberingSeriesId as NumberingSeriesIdSchema,
-  WorkspaceId,
-} from "@kvitbit/domain/contract";
+import { WorkspaceId } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
-import * as Fn from "effect/Function";
 import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import * as EffectString from "effect/String";
 import { sha256Hex } from "../../shared/hash";
-import type { IdGenerator } from "../../shared/ids";
-import { newId } from "../../shared/ids";
 import { CoreStore, type StoreUnavailable } from "../../store/CoreStore";
-import { type Collection, defineCollection, MemoryTables } from "../../store/tables";
+import { defineCollection, MemoryTables } from "../../store/tables";
 import type { Branding, IssuingEntity } from "./model";
 import { storeOnly } from "./rules";
 
@@ -96,277 +79,6 @@ export class UserDirectoryFake extends Context.Service<
       }),
     );
 }
-
-// WorkspaceSeries ------------------------------------------------------------------------------
-
-/** Exactly the domain `configureSeries` input. */
-export interface SeriesInput {
-  readonly id?: NumberingSeriesId;
-  readonly kind: DocumentKind;
-  readonly name: string;
-  readonly pattern: string;
-  readonly nextNumber?: number;
-  readonly isDefault?: boolean;
-}
-
-export class WorkspaceSeries extends Context.Service<
-  WorkspaceSeries,
-  {
-    /** Runs inside the caller's transaction. Validates the pattern and the counter guard (W3). */
-    readonly configure: (
-      workspaceId: WorkspaceId,
-      input: SeriesInput,
-      today: IsoDate,
-    ) => Effect.Effect<
-      { readonly view: NumberingSeriesView; readonly before: NumberingSeriesView | null },
-      Invalid | NotFound | Conflict | StoreUnavailable
-    >;
-    readonly list: (
-      workspaceId: WorkspaceId,
-      today: IsoDate,
-    ) => Effect.Effect<ReadonlyArray<NumberingSeriesView>, StoreUnavailable>;
-    /** Creates the default series of each listed kind that has none. */
-    readonly ensureDefaults: (
-      workspaceId: WorkspaceId,
-      kinds: ReadonlyArray<DocumentKind>,
-    ) => Effect.Effect<void, StoreUnavailable>;
-  }
->()("@kvitbit/core/modules/workspaces/ports/WorkspaceSeries") {}
-
-/** Default patterns per kind (core-engines `DEFAULT_SERIES_PATTERNS`, user-flows 260). */
-export const DEFAULT_SERIES_PATTERNS = {
-  invoice: "YYYY-NNNN",
-  proforma: "ZF-YYYY-NNNN",
-  payment_tax_document: "DD-YYYY-NNNN",
-  credit_note: "OD-YYYY-NNNN",
-} satisfies { readonly [K in DocumentKind]: string };
-
-const DEFAULT_SERIES_NAMES = {
-  invoice: "Faktury",
-  proforma: "Zálohové faktury",
-  payment_tax_document: "Daňové doklady k platbě",
-  credit_note: "Opravné doklady",
-} satisfies { readonly [K in DocumentKind]: string };
-
-const FakeSeriesRow = Schema.Struct({
-  id: NumberingSeriesIdSchema,
-  workspaceId: WorkspaceId,
-  revision: Schema.Finite,
-  kind: DocumentKindSchema,
-  name: Schema.String,
-  pattern: Schema.String,
-  isDefault: Schema.Boolean,
-  /** Next counter per period key. */
-  counters: Schema.Record(Schema.String, Schema.Finite),
-});
-type FakeSeriesRow = typeof FakeSeriesRow.Type;
-
-const FakeSeries = defineCollection<FakeSeriesRow>({
-  name: "numbering_series_fake",
-  entity: "NumberingSeries",
-  schema: FakeSeriesRow,
-});
-
-const PATTERN = /^(?:[^N]*?)(N+)(?:[^N]*)$/;
-const COUNTER_PATTERN = /N+/;
-
-/** Period key of `pattern` on `today`: month, year, or "all". */
-const periodKeyOf = (pattern: string, today: IsoDate): string => {
-  if (EffectString.includes("MM")(pattern)) return EffectString.slice(0, 7)(today);
-  if (EffectString.includes("YY")(pattern)) return EffectString.slice(0, 4)(today);
-  return "all";
-};
-
-const formatNumber = (pattern: string, counter: number, today: IsoDate): string => {
-  const counterWidth = COUNTER_PATTERN.exec(pattern)?.[0].length ?? 0;
-  return Fn.pipe(
-    pattern,
-    EffectString.replace(
-      COUNTER_PATTERN,
-      EffectString.padStart(counterWidth, "0")(String(counter)),
-    ),
-    EffectString.replace("YYYY", EffectString.slice(0, 4)(today)),
-    EffectString.replace("YY", EffectString.slice(2, 4)(today)),
-    EffectString.replace("MM", EffectString.slice(5, 7)(today)),
-  );
-};
-
-const patternInvalid = (params?: Record<string, string>) =>
-  Invalid.make({
-    issues: [
-      {
-        path: ["pattern"],
-        code: "numbering.pattern_invalid",
-        params,
-      },
-    ],
-  });
-
-/**
- * In-memory `WorkspaceSeries` on `MemoryTables` (transactional), approximating the numbering
- * module: one run of N, YYYY/YY/MM tokens, a counter per period that only grows.
- */
-type FakeSeriesRows = Collection<FakeSeriesRow>;
-
-const fakeSeriesView = (row: FakeSeriesRow, today: IsoDate): NumberingSeriesView => {
-  const periodKey = periodKeyOf(row.pattern, today);
-  const nextCounter = row.counters[periodKey] ?? 1;
-  return {
-    id: row.id,
-    kind: row.kind,
-    name: row.name,
-    pattern: row.pattern,
-    isDefault: row.isDefault,
-    periodKey,
-    nextCounter,
-    nextNumber: formatNumber(row.pattern, nextCounter, today),
-  };
-};
-
-const listFakeSeries = (rows: FakeSeriesRows, workspaceId: WorkspaceId) =>
-  rows.list(workspaceId, { orderBy: ["kind"] });
-
-const demoteOtherSeries = Effect.fn("demoteOthers")(function* (
-  rows: FakeSeriesRows,
-  workspaceId: WorkspaceId,
-  kind: DocumentKind,
-  keep: string,
-) {
-  for (const other of yield* listFakeSeries(rows, workspaceId)) {
-    if (other.kind === kind && other.id !== keep && other.isDefault) {
-      yield* storeOnly(rows.update({ ...other, isDefault: false }, other.revision));
-    }
-  }
-});
-
-const createFakeSeries = Effect.fnUntraced(function* (
-  rows: FakeSeriesRows,
-  ids: Context.Context<IdGenerator>,
-  workspaceId: WorkspaceId,
-  input: SeriesInput,
-  today: IsoDate,
-  periodKey: string,
-  all: ReadonlyArray<FakeSeriesRow>,
-) {
-  const first = !EffectArray.some(all, (s) => s.kind === input.kind);
-  const isDefault = first || input.isDefault === true;
-  const id = yield* Effect.provide(newId(NumberingSeriesIdSchema.make), ids);
-  const row = yield* storeOnly(
-    rows.insert({
-      id,
-      workspaceId,
-      revision: 1,
-      kind: input.kind,
-      name: input.name,
-      pattern: input.pattern,
-      isDefault,
-      counters: input.nextNumber === undefined ? {} : { [periodKey]: input.nextNumber },
-    }),
-  );
-  if (isDefault) yield* demoteOtherSeries(rows, workspaceId, input.kind, id);
-  return { view: fakeSeriesView(row, today), before: null };
-});
-
-const updateFakeSeries = Effect.fnUntraced(function* (
-  rows: FakeSeriesRows,
-  workspaceId: WorkspaceId,
-  id: NumberingSeriesId,
-  input: SeriesInput,
-  today: IsoDate,
-  periodKey: string,
-) {
-  const current = yield* rows.lock(workspaceId, id);
-  const before = fakeSeriesView(current, today);
-  if (current.kind !== input.kind) return yield* Conflict.make({ reason: "illegal_transition" });
-  if (input.isDefault === false && current.isDefault) {
-    return yield* Conflict.make({ reason: "illegal_transition" });
-  }
-  const used = current.counters[periodKey] ?? 1;
-  if (input.nextNumber !== undefined && input.nextNumber < used) {
-    return yield* patternInvalid({ reason: "below_used", minimum: String(used) });
-  }
-  const isDefault = current.isDefault || input.isDefault === true;
-  const next = yield* storeOnly(
-    rows.update(
-      {
-        ...current,
-        name: input.name,
-        pattern: input.pattern,
-        isDefault,
-        counters:
-          input.nextNumber === undefined
-            ? current.counters
-            : { ...current.counters, [periodKey]: input.nextNumber },
-      },
-      current.revision,
-    ),
-  );
-  if (isDefault) yield* demoteOtherSeries(rows, workspaceId, input.kind, next.id);
-  return { view: fakeSeriesView(next, today), before };
-});
-
-const configureFakeSeries = Effect.fn("WorkspaceSeries.configure")(function* (
-  rows: FakeSeriesRows,
-  ids: Context.Context<IdGenerator>,
-  workspaceId: WorkspaceId,
-  input: SeriesInput,
-  today: IsoDate,
-) {
-  if (!PATTERN.test(input.pattern)) return yield* patternInvalid();
-  if (
-    input.nextNumber !== undefined &&
-    !(Number.isSafeInteger(input.nextNumber) && input.nextNumber >= 1)
-  ) {
-    return yield* Invalid.make({
-      issues: [{ path: ["nextNumber"], code: "request.malformed" }],
-    });
-  }
-  const periodKey = periodKeyOf(input.pattern, today);
-  const all = yield* listFakeSeries(rows, workspaceId);
-  return input.id === undefined
-    ? yield* createFakeSeries(rows, ids, workspaceId, input, today, periodKey, all)
-    : yield* updateFakeSeries(rows, workspaceId, input.id, input, today, periodKey);
-});
-
-export const WorkspaceSeriesMemory: Layer.Layer<
-  WorkspaceSeries,
-  never,
-  MemoryTables | IdGenerator
-> = Layer.effect(
-  WorkspaceSeries,
-  Effect.gen(function* () {
-    const tables = yield* MemoryTables;
-    const ids = yield* Effect.context<IdGenerator>();
-    const rows = tables.collection(FakeSeries);
-    return {
-      configure: configureFakeSeries.bind(undefined, rows, ids),
-      list: Effect.fn("WorkspaceSeries.list")((workspaceId, today) =>
-        Effect.map(listFakeSeries(rows, workspaceId), (all) =>
-          EffectArray.map(all, (row) => fakeSeriesView(row, today)),
-        ),
-      ),
-      ensureDefaults: Effect.fn("WorkspaceSeries.ensureDefaults")(function* (workspaceId, kinds) {
-        const all = yield* listFakeSeries(rows, workspaceId);
-        for (const kind of kinds) {
-          if (EffectArray.some(all, (s) => s.kind === kind)) continue;
-          const id = yield* Effect.provide(newId(NumberingSeriesIdSchema.make), ids);
-          yield* storeOnly(
-            rows.insert({
-              id,
-              workspaceId,
-              revision: 1,
-              kind,
-              name: DEFAULT_SERIES_NAMES[kind],
-              pattern: DEFAULT_SERIES_PATTERNS[kind],
-              isDefault: true,
-              counters: {},
-            }),
-          );
-        }
-      }),
-    };
-  }),
-);
 
 // InvitationDelivery ---------------------------------------------------------------------------
 
@@ -487,9 +199,8 @@ const FakeReferences = defineCollection<FakeReferenceRow>({
 });
 
 /**
- * In-memory references on `MemoryTables` (transactional, like `WorkspaceSeriesMemory`): a
- * rolled-back `removeBankAccount` restores the counts (C1). The controls run their own
- * transaction.
+ * In-memory references on `MemoryTables` (transactional): a rolled-back `removeBankAccount`
+ * restores the counts (C1). The controls run their own transaction.
  */
 export class BankAccountReferencesFake extends Context.Service<
   BankAccountReferencesFake,

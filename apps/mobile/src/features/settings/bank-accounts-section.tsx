@@ -2,7 +2,7 @@ import {
   type BankAccountId,
   BankAccountInput,
   type BankMailFeedView,
-  type CurrencyCode,
+  CurrencyCode,
   type WorkspaceId,
   type WorkspaceSlug,
 } from "@kvitbit/domain/contract";
@@ -40,8 +40,9 @@ import {
   useOverlay,
 } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
-import { requestOwner } from "../request-owner";
 import { AutosaveStatus } from "../shared/autosave-status";
+import { requestOwner } from "../shared/request-owner";
+import { forkFeatureEffect } from "../shared/ui-effect";
 import {
   type AutosaveAdapterResult,
   autosaveOutcomeFromError,
@@ -49,7 +50,6 @@ import {
   useAutosaveRefresh,
   whileCurrent,
 } from "../shared/use-autosave";
-import { forkFeatureEffect } from "../ui-effect";
 import { indexFeedsByAccount, upsertFeed } from "./bank-mail-feed-model";
 import { BankMailFeedPanel } from "./bank-mail-feed-panel";
 import { canEditWorkspaceSettings } from "./permissions";
@@ -530,7 +530,7 @@ function bankAccountInput(draft: BankAccountDraft): BankAccountInput {
     name: Str.trim(draft.name) || null,
     iban: Str.toUpperCase(Str.replace(/\s+/g, "")(draft.iban)),
     bic: Str.toUpperCase(Str.trim(draft.bic)) || null,
-    currency: Str.toUpperCase(Str.trim(draft.currency)),
+    currency: CurrencyCode.make(Str.toUpperCase(Str.trim(draft.currency))),
     isDefault: draft.isDefault,
   });
 }
@@ -681,7 +681,7 @@ function ReplacementCard({
 }: Pick<BankAccountListProps, "accounts" | "removal"> & {
   readonly target: BankAccountData;
 }) {
-  const { t, local } = useI18n();
+  const { t } = useI18n();
   const { replacementId, setReplacementId, removingId, performRemove, clearReplacement } = removal;
   const replacementChoices = Arr.filter(
     accounts,
@@ -692,14 +692,7 @@ function ReplacementCard({
       <Text variant="titleSmall">{t("settings.bankAccounts.replacement")}</Text>
       {replacementChoices.length === 0 ? (
         <Text variant="meta" color="onSurfaceVariant">
-          {local({
-            cs: `Přidejte nejprve jiný účet v měně ${target.currency}.`,
-            en: `Add another ${target.currency} account first to replace this one.`,
-            pl: `Najpierw dodaj inny rachunek w walucie ${target.currency}, który zastąpi ten.`,
-            sk: `Najprv pridajte iný účet v mene ${target.currency}, ktorý tento nahradí.`,
-            uk: `Спочатку додайте інший банківський рахунок у валюті ${target.currency}, щоб замінити цей.`,
-            vi: `Hãy thêm một tài khoản ${target.currency} khác trước để thay thế tài khoản này.`,
-          })}
+          {t("mobile.settings.addAnotherAccountFirstTo", { currency: target.currency })}
         </Text>
       ) : (
         <>

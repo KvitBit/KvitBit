@@ -6,7 +6,6 @@ import {
   type CachePlan,
   emptyPlan,
   LocalClock,
-  LocalEngine,
   LocalMemory,
   LocalPersistence,
   LocalRemote,
@@ -16,6 +15,15 @@ import {
   type ScopeStorage,
   type StorageScope,
 } from "@kvitbit/ui-port/local";
+import {
+  LocalEngineTesting,
+  makeServer,
+  clock as makeTestClock,
+  remoteOf,
+  USER,
+  WS,
+  WS2,
+} from "@kvitbit/ui-port/testing";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -26,13 +34,6 @@ import * as Str from "effect/String";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as SqlConnection from "effect/sql/SqlConnection";
 import * as Statement from "effect/sql/Statement";
-import {
-  makeServer,
-  remoteOf,
-  USER,
-  WS,
-  WS2,
-} from "../../../../packages/ui-port/test/local/support";
 import { database } from "../testing/sqlite";
 import { sqlitePersistence } from "./sqlite-persistence";
 
@@ -923,16 +924,23 @@ test("tombstone deletes and reverse-index list drops scale with affected pages a
     }),
   ));
 
+const contactUuid = (i: number) => `01930000-0000-7000-8000-${Str.padStart(12, "0")(String(i))}`;
+
 const makeContactBody = (i: number) => ({
-  id: `con-${i}`,
+  id: contactUuid(i),
+  roles: ["customer"],
   name: i % 10 === 0 ? `Alpha Client ${i}` : `Beta Client ${i}`,
   ico: null,
   dic: null,
+  legalForm: null,
+  address: { street: null, city: null, postalCode: null, country: "CZ" },
   billingEmails: [],
-  archived: false,
-  roles: ["customer"],
-  revision: 1,
+  phone: null,
+  note: null,
   defaults: {},
+  registryFetchedAt: null,
+  archived: false,
+  revision: 1,
 });
 
 const makeCanonicalContactPages = (
@@ -940,7 +948,7 @@ const makeCanonicalContactPages = (
   pageSize: number,
 ): ReadonlyArray<CachedList> =>
   Arr.makeBy(pageCount, (p) => {
-    const ids = Arr.makeBy(pageSize, (k) => `con-${p * pageSize + k}`);
+    const ids = Arr.makeBy(pageSize, (k) => contactUuid(p * pageSize + k));
     const items = Arr.makeBy(pageSize, (k) => makeContactBody(p * pageSize + k));
     const cursor = p === 0 ? null : `c-${p}`;
     const nextCursor = p + 1 < pageCount ? `c-${p + 1}` : null;
@@ -965,7 +973,7 @@ const seedEngineFixture = Effect.fnUntraced(function* (
     putRecords: [
       ...Arr.makeBy(200, (i) => ({
         collection: "contacts" as const,
-        id: `con-${i}`,
+        id: contactUuid(i),
         revision: 1,
         body: makeContactBody(i),
         stale: false,
@@ -1001,20 +1009,20 @@ const startOfflineEngine = Effect.fnUntraced(function* (
   persistence: Effect.Success<ReturnType<typeof sqlitePersistence>>,
 ) {
   const origin = yield* LocalMemory.makeOrigin;
-  const clock = yield* LocalMemory.clock(NOW);
+  const clock = yield* makeTestClock(NOW);
   const server = makeServer();
   server.up = false;
   yield* Ref.set(origin.online, false);
   const remote = yield* remoteOf(server);
   const ports = yield* LocalMemory.tab(origin, { locksAvailable: true });
-  const engine = yield* LocalEngine.makeEngine.pipe(
+  const engine = yield* LocalEngineTesting.makeEngine.pipe(
     Effect.provideService(LocalPersistence, persistence),
     Effect.provideService(LocalClock, clock),
     Effect.provideService(LocalRemote, remote),
     Effect.provide(ports),
   );
-  yield* LocalEngine.makeSession(engine).activate(USER);
-  return { engine, store: LocalEngine.makeStore(engine) };
+  yield* LocalEngineTesting.makeSession(engine).activate(USER);
+  return { engine, store: LocalEngineTesting.makeStore(engine) };
 });
 
 test("LocalEngine over SQLite keeps warm reads, #710 indexed queries, lookups and offline edits bounded", () =>
@@ -1026,7 +1034,7 @@ test("LocalEngine over SQLite keeps warm reads, #710 indexed queries, lookups an
 
       // 1. Warm point detail read decodes 1 cache_record row and writes nothing.
       const detail = yield* measure(
-        store.get({ workspaceId: WS, collection: "contacts", id: "con-42" }),
+        store.get({ workspaceId: WS, collection: "contacts", id: contactUuid(42) }),
       );
       expect(detail.result.source).toBe("cache");
       expect(detail.payloads).toBe(1);
@@ -1085,7 +1093,7 @@ test("LocalEngine over SQLite keeps warm reads, #710 indexed queries, lookups an
       const coldEdit = yield* measure(
         store.write("contacts.update", {
           workspaceId: WS,
-          contactId: "con-43",
+          contactId: contactUuid(43),
           expectedRevision: 1,
           payload: { name: "Updated 43" },
         }),
@@ -1097,7 +1105,7 @@ test("LocalEngine over SQLite keeps warm reads, #710 indexed queries, lookups an
       const warmEdit = yield* measure(
         store.write("contacts.update", {
           workspaceId: WS,
-          contactId: "con-42",
+          contactId: contactUuid(42),
           expectedRevision: 1,
           payload: { name: "Updated 42" },
         }),

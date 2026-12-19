@@ -3,20 +3,10 @@ import { formatMoney } from "@kvitbit/ui-port/format";
 import * as Arr from "effect/Array";
 import type { ReactNode } from "react";
 import { View } from "react-native";
-import type { LocalCopy } from "../../i18n/i18n-context";
 import { useI18n } from "../../i18n/i18n-provider";
 import { Banner, Card, Skeleton, Text } from "../../ui";
-import { requestErrorText } from "./request-mutation";
+import { requestErrorText } from "../shared/request-mutation";
 import type { ServerPreview } from "./server-preview";
-
-const previewTitle: LocalCopy = {
-  cs: "Náhled ze serveru",
-  en: "Server preview",
-  pl: "Podgląd z serwera",
-  sk: "Náhľad zo servera",
-  uk: "Попередній перегляд із сервера",
-  vi: "Bản xem trước từ máy chủ",
-};
 
 /** Card that keeps its row layout while loading, so the result resolves in place. */
 export function ServerPreviewCard<A>({
@@ -38,7 +28,7 @@ export function ServerPreviewCard<A>({
     <View testID={testID}>
       <Card>
         <Text variant="labelMedium" color="onSurfaceVariant">
-          {i18n.local(previewTitle)}
+          {i18n.t("mobile.documents.serverPreview")}
         </Text>
         {preview._tag === "Ready" ? (
           children(preview.value)
@@ -46,7 +36,7 @@ export function ServerPreviewCard<A>({
           <View
             className="gap-2"
             accessibilityRole="progressbar"
-            accessibilityLabel={i18n.local(previewTitle)}
+            accessibilityLabel={i18n.t("mobile.documents.serverPreview")}
             testID={`${testID}-loading`}
           >
             {Arr.makeBy(rows, (row) => (

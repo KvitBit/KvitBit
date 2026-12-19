@@ -8,7 +8,7 @@ import * as Option from "effect/Option";
 import { useEffect, useMemo } from "react";
 import { AppState } from "react-native";
 import { useRemote } from "../../runtime/api-runtime";
-import { forkFeatureEffect } from "../ui-effect";
+import { forkFeatureEffect } from "../shared/ui-effect";
 
 /** Active notices, refetched on app foreground and retried after a failed load (stale ones stay). */
 export function useSystemNotices({

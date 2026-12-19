@@ -1,0 +1,14 @@
+engine biome(1.0)
+language js(typescript, jsx)
+
+// Keep test hooks, test clocks, and testkits out of production bundles.
+or {
+  JsModuleSource() as $source,
+  JsCallExpression(callee=r"^require$", arguments=JsCallArguments(args=[
+    JsStringLiteralExpression() as $source
+  ])),
+  JsImportCallExpression(arguments=JsCallArguments(args=[JsStringLiteralExpression() as $source]))
+} where {
+  $source <: r"^[\x22'\x60]@kvitbit/ui-port/testing(?:/.*)?[\x22'\x60]$",
+  register_diagnostic(span=$source, message="[no-ui-port-testing-in-prod] @kvitbit/ui-port/testing is for tests and trace replays only; never import it in production source.", severity="error")
+}

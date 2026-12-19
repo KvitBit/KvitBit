@@ -19,19 +19,19 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useApi } from "../../runtime/api-runtime";
-import { forkFeatureEffect } from "../ui-effect";
+import { forkFeatureEffect } from "../shared/ui-effect";
 import { useWebhookDeliveries } from "./use-webhook-deliveries";
 
 type PersonalWebhookId = PersonalWebhookView["id"];
 
-export interface PersonalWebhookTestNotice {
+interface PersonalWebhookTestNotice {
   readonly id: PersonalWebhookId;
   readonly delivered: boolean;
   readonly status: number | null;
   readonly error: string | null;
 }
 
-export interface PersonalWebhooksState {
+interface PersonalWebhooksState {
   /** The personal webhook with an action in flight, or "new" while creating. */
   readonly busy: PersonalWebhookId | "new" | null;
   readonly notice: PersonalWebhookTestNotice | null;

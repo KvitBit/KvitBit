@@ -2,8 +2,6 @@ export type { LaunchLayers } from "./launch-reveal";
 export { hidesNativeSplash, launchLayers } from "./launch-reveal";
 export { LaunchSplashSurface } from "./launch-splash-surface";
 export { resolveLaunchGate } from "./launch-update";
-export { LaunchUpdateScreen } from "./launch-update-screen";
-export { RequiredUpdateScreen } from "./required-update-screen";
 export { SplashRevealOverlay } from "./splash-reveal-overlay";
 export { UpdateBannerView } from "./update-banner";
 export { useAppUpdate, useRequiredUpdate } from "./use-app-update";

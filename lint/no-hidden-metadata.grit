@@ -1,0 +1,60 @@
+engine biome(1.0)
+language js(typescript, jsx)
+
+pattern enumerable_key() {
+  or {
+    JsLiteralMemberName() as $name where { $name <: r"^[\x22']?enumerable[\x22']?$" },
+    JsComputedMemberName(expression=r"^[\x22']enumerable[\x22']$")
+  }
+}
+
+pattern enumerable_true_prop() {
+  JsPropertyObjectMember(name=enumerable_key(), value=$val) where { $val <: r"^true$" }
+}
+
+pattern enumerable_false_prop() {
+  JsPropertyObjectMember(name=enumerable_key(), value=$val) where { $val <: r"^false$" }
+}
+
+pattern symbol_key_expr() {
+  or {
+    JsCallExpression(callee=r"^Symbol$"),
+    JsCallExpression(callee=JsStaticMemberExpression(object=`Symbol`, member=`for`)),
+    JsStaticMemberExpression(object=`Symbol`)
+  }
+}
+
+or {
+  JsCallExpression(callee=JsStaticMemberExpression(object=`Symbol`, member=`for`)) as $use,
+  JsCallExpression(callee=JsComputedMemberExpression(object=`Symbol`, member=r"^[\x22']for[\x22']$")) as $use,
+  JsCallExpression(callee=JsIdentifierExpression() as $sym) as $use where { $sym <: r"^Symbol$" },
+  JsCallExpression(callee=or {
+    JsStaticMemberExpression(object=or {
+      `Object`,
+      `Reflect`
+    }, member=`defineProperty`),
+    JsComputedMemberExpression(object=or {
+      `Object`,
+      `Reflect`
+    }, member=r"^[\x22']defineProperty[\x22']$")
+  }, arguments=JsCallArguments(args=[$obj, $key, $descriptor])) as $use where {
+    or {
+      $key <: symbol_key_expr(),
+      not $descriptor <: JsObjectExpression(members=$members) where {
+        $members <: some enumerable_true_prop()
+      }
+    }
+  },
+  JsCallExpression(callee=or {
+    JsStaticMemberExpression(object=`Object`, member=`defineProperties`),
+    JsComputedMemberExpression(object=`Object`, member=r"^[\x22']defineProperties[\x22']$")
+  }, arguments=JsCallArguments(args=[$obj, $descriptors])) as $use where {
+    or {
+      $descriptors <: contains enumerable_false_prop(),
+      $descriptors <: contains JsComputedMemberName(expression=symbol_key_expr()),
+      not $descriptors <: contains enumerable_true_prop()
+    }
+  }
+} where {
+  register_diagnostic(span=$use, message="[no-hidden-metadata] Do not smuggle hidden metadata via Symbol, Symbol.for, or non-enumerable defineProperty; use explicit typed fields instead.", severity="error")
+}

@@ -1,6 +1,8 @@
 import type { Role, UserId } from "@kvitbit/domain/contract";
 import * as Fn from "effect/Function";
 
+export { canManageInvitations } from "@kvitbit/ui-port/view-models";
+
 export type InvitationRole = Exclude<Role, "owner">;
 
 /**
@@ -16,14 +18,6 @@ export const canEditWorkspaceSettings: {
 );
 
 export const canManageApiKeys: {
-  (closed: boolean): (role: Role) => boolean;
-  (role: Role, closed: boolean): boolean;
-} = Fn.dual(
-  2,
-  (role: Role, closed: boolean): boolean => !closed && (role === "owner" || role === "admin"),
-);
-
-export const canManageInvitations: {
   (closed: boolean): (role: Role) => boolean;
   (role: Role, closed: boolean): boolean;
 } = Fn.dual(

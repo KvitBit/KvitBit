@@ -17,16 +17,16 @@ import { useSession } from "../../session/session-provider";
 import { tokenStore } from "../../session/token-store";
 import { Banner, Button, Screen, SwitchRow, Text, TextField, useWindowSizeClass } from "../../ui";
 import { lastWorkspace } from "../../workspace/last-workspace";
-import { forkFeatureEffect, runFeatureEffect } from "../ui-effect";
+import { checkEmailHref, inviteReturnTo } from "../shared/auth-links";
+import type { AuthClient, AuthResult, AuthSession } from "../shared/auth-port";
+import { forkFeatureEffect, runFeatureEffect } from "../shared/ui-effect";
+import { useAuthClient } from "../shared/use-auth-client";
 import { acceptInvitedSignup } from "./accept-invited-signup";
-import { checkEmailHref, inviteReturnTo } from "./auth-links";
 import { buildSignUpMethods, type SignupMethod } from "./auth-method-helpers";
 import { type AuthMethodItem, AuthMethods } from "./auth-methods";
-import type { AuthClient, AuthResult, AuthSession } from "./auth-port";
 import { AuthFooterLink, AuthShell } from "./auth-shell";
 import { BotProofWidget } from "./bot-proof-widget";
 import { CheckEmailScreen } from "./check-email-screen";
-import { useAuthClient } from "./use-auth-client";
 import { type BotProofHandle, useBotProof } from "./use-bot-proof";
 import { useSignInOAuth } from "./use-sign-in-oauth";
 
@@ -68,7 +68,7 @@ function SignUpFormBody({
   readonly methods: ReadonlyArray<AuthMethodItem>;
   readonly isWide: boolean;
 }) {
-  const { t, local } = i18n;
+  const { t } = i18n;
   const { bot, busy, errorBanner, handleSubmit } = actions;
   return (
     <View className="gap-4">
@@ -112,14 +112,7 @@ function SignUpFormBody({
           />
         ) : (
           <Text variant="bodySmall" color="onSurfaceVariant">
-            {local({
-              cs: "Po potvrzení e-mailu si vytvoříte přístupový klíč.",
-              en: "Confirm your email to set up a passkey.",
-              pl: "Po potwierdzeniu adresu e-mail utworzysz klucz dostępu.",
-              sk: "Po potvrdení e-mailu si vytvoríte prístupový kľúč.",
-              uk: "Після підтвердження email-адреси ви створите ключ доступу.",
-              vi: "Xác nhận email để thiết lập khóa truy cập.",
-            })}
+            {t("mobile.auth.confirmYourEmailToSet")}
           </Text>
         )}
 
@@ -209,7 +202,6 @@ export function SignUpScreen(props: {
   const invited = props.invitation !== undefined;
   const methods = buildSignUpMethods({
     t: i18n.t,
-    local: i18n.local,
     method: form.method,
     invited,
     busy: actions.busy,

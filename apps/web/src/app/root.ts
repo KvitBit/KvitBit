@@ -19,7 +19,7 @@ export const Toast = Schema.Struct({
 });
 export type Toast = typeof Toast.Type;
 
-export const InboxTab = Schema.Literals(["unread", "all"]);
+const InboxTab = Schema.Literals(["unread", "all"]);
 
 /** Bell, inbox and System Notice state of a signed-in session (ADR-0009 phase 1). */
 export const NotificationsState = Schema.Struct({
@@ -43,7 +43,7 @@ export const SyncScope = Schema.Union([
 ]);
 export type SyncScope = typeof SyncScope.Type;
 
-export const IntentStateTag = Schema.Literals([
+const IntentStateTag = Schema.Literals([
   "Queued",
   "InFlight",
   "Backoff",
@@ -65,7 +65,7 @@ export const SyncIntent = Schema.Struct({
 });
 export type SyncIntent = typeof SyncIntent.Type;
 
-export const SyncStatus = Schema.Struct({
+const SyncStatus = Schema.Struct({
   mode: Schema.Literals(["queueing", "readThrough", "readOnly"]),
   backfill: Schema.optionalKey(
     Schema.Literals(["incomplete", "interrupted", "quota", "denied", "complete"]),

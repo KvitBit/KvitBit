@@ -189,7 +189,10 @@ const runReplay = <A>(
       });
       yield* ws.saveBankAccount(
         owner,
-        BankAccountInput.make({ iban: "CZ6508000000192000145399", currency: "CZK" }),
+        BankAccountInput.make({
+          iban: "CZ6508000000192000145399",
+          currency: CurrencyCode.make("CZK"),
+        }),
       );
       const current = yield* ws.current(owner);
       const decoded = yield* decodeAccounts(current).pipe(Effect.orDie);
@@ -245,10 +248,10 @@ const runReplay = <A>(
         supplierDocumentNumber: "EXP-2026-1",
         issuedOn: TODAY,
         taxableSupplyOn: TODAY,
-        dueOn: "2026-12-07",
-        currency: "CZK",
-        total: "2000.00",
-        vat: [{ treatment: "standard", base: "1652.89", vat: "347.11" }],
+        dueOn: IsoDate.make("2026-12-07"),
+        currency: CurrencyCode.make("CZK"),
+        total: dec("2000.00"),
+        vat: [{ treatment: "standard", base: dec("1652.89"), vat: dec("347.11") }],
         category: "software",
         tags: [],
       });
@@ -568,7 +571,10 @@ describe("BankMovements.tla traces on real core", () => {
         const beforeArchive = yield* decodeAccounts(wsBefore).pipe(Effect.orDie);
         yield* ws.saveBankAccount(
           seed.owner,
-          BankAccountInput.make({ iban: "CZ6508000000192000145399", currency: "CZK" }),
+          BankAccountInput.make({
+            iban: "CZ6508000000192000145399",
+            currency: CurrencyCode.make("CZK"),
+          }),
         );
         const wsAfter = yield* ws.current(seed.owner);
         const afterSave = yield* decodeAccounts(wsAfter).pipe(Effect.orDie);

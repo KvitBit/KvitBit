@@ -23,9 +23,9 @@ import {
   Text,
 } from "../../ui";
 import { lastWorkspace } from "../../workspace/last-workspace";
-import { runFeatureEffect } from "../ui-effect";
-import type { AuthClient } from "./auth-port";
-import { useAuthClient } from "./use-auth-client";
+import type { AuthClient } from "../shared/auth-port";
+import { runFeatureEffect } from "../shared/ui-effect";
+import { useAuthClient } from "../shared/use-auth-client";
 
 export function InviteScreen(props: { readonly token: string; readonly authClient?: AuthClient }) {
   const i18n = useI18n();

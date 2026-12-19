@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import {
   ExpenseId,
   Invalid,
@@ -22,10 +22,15 @@ import { SessionProvider } from "../../session/session-provider";
 import { tokenStore } from "../../session/token-store";
 import { clientRoot } from "../../testing/client-root";
 import { eventually } from "../../testing/eventually";
-import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
+import {
+  installExpoDocumentPickerStandIn,
+  installExpoImagePickerStandIn,
+} from "../../testing/expo-modules-stand-in";
+import { expoRouterStandIn, installExpoRouterStandIn } from "../../testing/expo-router-stand-in";
+import { testAsyncStorage } from "../../testing/key-value-storage-stand-in";
 import { TestProviders } from "../../testing/providers";
+import { installUiShim, restoreRealUi } from "../../testing/ui-stand-in";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
-import { uiShim } from "../documents/test-ui-shim";
 import { RedirectMock, TabsMock } from "./capture-shell-fixture";
 
 interface TabsScreenOptions {
@@ -66,7 +71,7 @@ const expensesBadge = (): DockBadge | undefined => {
   );
 };
 
-mock.module("expo-router", () => ({
+installExpoRouterStandIn(() => ({
   ...expoRouterStandIn({
     useLocalSearchParams: () => ({ ws: layoutWsSlug }),
     usePathname: () => `/w/${layoutWsSlug}`,
@@ -80,18 +85,15 @@ mock.module("expo-router", () => ({
     replace: () => undefined,
   },
 }));
-mock.module("expo-image-picker", () => ({
-  CameraType: { back: "back", front: "front" },
-  requestCameraPermissionsAsync: async () => ({ granted: true }),
+installExpoImagePickerStandIn({
   launchCameraAsync: async () => ({ canceled: true, assets: [] }),
   launchImageLibraryAsync: async () => ({ canceled: true, assets: [] }),
-}));
-mock.module("expo-document-picker", () => ({
+});
+installExpoDocumentPickerStandIn({
   getDocumentAsync: async () => ({ canceled: true, assets: [] }),
-}));
+});
 installFakeTransfer(fakeTransfer());
 
-const realUi = { ...(await import("../../ui")) };
 const { PendingCaptures } = await import("./pending-expenses");
 const { ExpenseDetailScreen } = await import("./expense-detail-screen");
 const { default: WorkspaceLayout } = await import("../../../app/w/[ws]/_layout");
@@ -125,13 +127,14 @@ const sampleExpenseView = {
   status: "incomplete",
   supplier: { contactId: null, name: "Cafe", ico: null, dic: null },
   supplierDocumentNumber: null,
+  variableSymbol: null,
   issuedOn: null,
   taxableSupplyOn: null,
   dueOn: null,
   currency: "CZK",
   total: "150.00",
   vat: [],
-  totals: { buckets: [] },
+  totals: null,
   selfAssessed: [],
   fx: null,
   totalCzk: "150.00",
@@ -159,7 +162,7 @@ let server: ReturnType<typeof Bun.serve>;
 let origin = "";
 
 beforeAll(() => {
-  mock.module("../../ui", () => uiShim);
+  installUiShim();
   server = Bun.serve({
     port: 0,
     hostname: "127.0.0.1",
@@ -206,7 +209,7 @@ afterEach(async () => {
 });
 
 afterAll(() => {
-  mock.module("../../ui", () => realUi);
+  restoreRealUi();
   server.stop(true);
 });
 
@@ -236,25 +239,24 @@ describe("receipt capture shell badge and rejected receipts UI", () => {
       workspaceSlug: WORKSPACE_1.slug,
     };
 
-    const AsyncStorage = (await import("@react-native-async-storage/async-storage")).default;
     const key1 = `expense-capture:v1:${stringifyFixture([scope1.principalId, scope1.workspaceId])}`;
     const key2 = `expense-capture:v1:${stringifyFixture([scope2.principalId, scope2.workspaceId])}`;
     const keyOther = `expense-capture:v1:${stringifyFixture([otherUserScope.principalId, otherUserScope.workspaceId])}`;
 
-    await AsyncStorage.setItem(
+    await testAsyncStorage.setItem(
       key1,
       stringifyFixture([
         { key: "job-1", scope: scope1, targetExpenseId: null, expenseId: null, files: [] },
       ]),
     );
-    await AsyncStorage.setItem(
+    await testAsyncStorage.setItem(
       key2,
       stringifyFixture([
         { key: "job-2", scope: scope2, targetExpenseId: null, expenseId: null, files: [] },
       ]),
     );
     // Another account's job must not be counted for user-shell-1.
-    await AsyncStorage.setItem(
+    await testAsyncStorage.setItem(
       keyOther,
       stringifyFixture([
         {
@@ -286,7 +288,7 @@ describe("receipt capture shell badge and rejected receipts UI", () => {
       expect(expensesBadge()?.blocked).toBe(false);
 
       // Mark job-2 in workspace 2 as blocked, then remount cleanly to verify blocked error tone.
-      await AsyncStorage.setItem(
+      await testAsyncStorage.setItem(
         key2,
         stringifyFixture([
           {
@@ -341,18 +343,17 @@ describe("receipt capture shell badge and rejected receipts UI", () => {
       await renderPending(WORKSPACE_1);
       expect(root.container().textContent).not.toContain("Beta receipt");
     } finally {
-      await AsyncStorage.removeItem(key1);
-      await AsyncStorage.removeItem(key2);
-      await AsyncStorage.removeItem(keyOther);
+      await testAsyncStorage.removeItem(key1);
+      await testAsyncStorage.removeItem(key2);
+      await testAsyncStorage.removeItem(keyOther);
     }
   });
 
   test("ExpenseDetailScreen renders persisted rejected receipt filename and issue when reopened in edit and view modes", async () => {
     activeUserId = "user-rejected-1";
     await tokenStore.write("token-user-rejected-1");
-    const AsyncStorage = (await import("@react-native-async-storage/async-storage")).default;
     const rejectedStorageKey = `expense-capture:v1:${stringifyFixture(["rejected", "user-rejected-1", WS_1, EXP_1])}`;
-    await AsyncStorage.setItem(
+    await testAsyncStorage.setItem(
       rejectedStorageKey,
       stringifyFixture([
         {
@@ -405,7 +406,7 @@ describe("receipt capture shell badge and rejected receipts UI", () => {
       );
       expect(root.container().textContent).toContain("bad-mime-receipt.pdf");
     } finally {
-      await AsyncStorage.removeItem(rejectedStorageKey);
+      await testAsyncStorage.removeItem(rejectedStorageKey);
     }
   });
 });

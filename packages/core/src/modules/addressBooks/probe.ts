@@ -50,7 +50,7 @@ export class AddressBookAnchors extends Context.Service<
   }
 >()("@kvitbit/core/modules/addressBooks/probe/AddressBookAnchors") {}
 
-export type ProbeOutcome =
+type ProbeOutcome =
   | { readonly _tag: "Applied"; readonly transition: Transition }
   /** The book is gone, or another run already processed this attempt. */
   | { readonly _tag: "Stale" };

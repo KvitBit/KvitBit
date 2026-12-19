@@ -2,65 +2,36 @@ import type { OAuthProviderId } from "@kvitbit/api-contract";
 import * as Arr from "effect/Array";
 import KeyRound from "lucide-react-native/icons/key-round";
 import Lock from "lucide-react-native/icons/lock";
-import type { I18n, LocalCopy } from "../../i18n/i18n-context";
+import type { I18n } from "../../i18n/i18n-context";
 import { Icon } from "../../ui";
 import type { AuthMethodItem } from "./auth-methods";
 import { OAuthProviderIcon } from "./oauth-provider-icon";
 
 export type SignupMethod = "password" | "passkey";
 
-const PROVIDER_LABELS: Readonly<
-  Record<OAuthProviderId, { readonly label: LocalCopy; readonly short: string }>
-> = {
+const PROVIDER_LABELS = {
   google: {
-    label: {
-      en: "Continue with Google",
-      cs: "Pokračovat přes Google",
-      pl: "Kontynuuj przez Google",
-      sk: "Pokračovať cez Google",
-      uk: "Продовжити через Google",
-      vi: "Tiếp tục với Google",
-    },
+    labelKey: "mobile.auth.continueWithGoogle",
     short: "Google",
   },
   github: {
-    label: {
-      en: "Continue with GitHub",
-      cs: "Pokračovat přes GitHub",
-      pl: "Kontynuuj przez GitHub",
-      sk: "Pokračovať cez GitHub",
-      uk: "Продовжити через GitHub",
-      vi: "Tiếp tục với GitHub",
-    },
+    labelKey: "mobile.auth.continueWithGitHub",
     short: "GitHub",
   },
   gitlab: {
-    label: {
-      en: "Continue with GitLab",
-      cs: "Pokračovat přes GitLab",
-      pl: "Kontynuuj przez GitLab",
-      sk: "Pokračovať cez GitLab",
-      uk: "Продовжити через GitLab",
-      vi: "Tiếp tục với GitLab",
-    },
+    labelKey: "mobile.auth.continueWithGitLab",
     short: "GitLab",
   },
   chatgpt: {
-    label: {
-      en: "Continue with ChatGPT",
-      cs: "Pokračovat přes ChatGPT",
-      pl: "Kontynuuj przez ChatGPT",
-      sk: "Pokračovať cez ChatGPT",
-      uk: "Продовжити через ChatGPT",
-      vi: "Tiếp tục với ChatGPT",
-    },
+    labelKey: "mobile.auth.continueWithChatGPT",
     short: "ChatGPT",
   },
-};
+} as const satisfies Readonly<
+  Record<OAuthProviderId, { readonly labelKey: string; readonly short: string }>
+>;
 
 export function buildSignUpMethods({
   t,
-  local,
   method,
   invited,
   busy,
@@ -70,7 +41,6 @@ export function buildSignUpMethods({
   onChangeMethod,
 }: {
   readonly t: I18n["t"];
-  readonly local: I18n["local"];
   readonly method: SignupMethod;
   readonly invited: boolean;
   readonly busy: boolean;
@@ -83,7 +53,7 @@ export function buildSignUpMethods({
     makeOAuthMethodItem({
       provider,
       size,
-      local,
+      t,
       busy,
       disabled: oauthDisabled,
       onSelect: onSelectOAuth,
@@ -108,21 +78,21 @@ export function buildSignUpMethods({
 export function makeOAuthMethodItem({
   provider,
   size,
-  local,
+  t,
   busy,
   disabled,
   onSelect,
 }: {
   readonly provider: OAuthProviderId;
   readonly size: "large" | "compact";
-  readonly local: I18n["local"];
+  readonly t: I18n["t"];
   readonly busy: boolean;
   readonly disabled?: boolean;
   readonly onSelect: (provider: OAuthProviderId) => void;
 }): AuthMethodItem {
   return {
     id: provider,
-    label: local(PROVIDER_LABELS[provider].label),
+    label: t(PROVIDER_LABELS[provider].labelKey),
     shortLabel: PROVIDER_LABELS[provider].short,
     size,
     icon: <OAuthProviderIcon provider={provider} size={18} />,

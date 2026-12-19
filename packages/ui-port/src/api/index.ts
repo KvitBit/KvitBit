@@ -1,11 +1,8 @@
 export type {
   AuthInvalid,
   AuthIssueCode,
-  FailedResponse,
   FieldIssue,
   IssuePath,
-  UiErrorView,
-  WireError,
 } from "./errors";
 export {
   annotateFailedResponse,
@@ -16,29 +13,19 @@ export {
   isCursorMismatch,
   isRetryable,
   issuesAt,
-  isUiError,
   partitionIssues,
   retryAfterSeconds,
   toUiError,
   UiError,
 } from "./errors";
-export type {
-  ObservedResponse,
-  ResponseCell,
-} from "./observer";
+export type { ObservedResponse } from "./observer";
 export {
   emptyResponseCell,
   ResponseObserver,
 } from "./observer";
-export type {
-  ListOp,
-  OptimisticOps,
-} from "./optimistic";
+
 export { optimisticList } from "./optimistic";
-export type {
-  CleanFilters,
-  PageQuery,
-} from "./query";
+
 export {
   cleanFilters,
   filterHash,
@@ -51,29 +38,16 @@ export {
   Remote,
 } from "./remote";
 export {
-  ensureRequestKey,
   idempotencyHeaders,
   ifMatchHeaders,
-  keyAfter,
   uuidV7,
 } from "./request-key";
-export type {
-  ApiResult,
-  CallOptions,
-  ResponseMeta,
-} from "./result";
+export type { ApiResult } from "./result";
 export {
   attempt,
   DEFAULT_TIMEOUT,
   err,
-  matchResult,
   ok,
 } from "./result";
-export type { Backoff } from "./retry";
-export {
-  Connectivity,
-  RetryState,
-  retryDelayMillis,
-  retryTransient,
-} from "./retry";
+export { Connectivity } from "./retry";
 export { inWorkspace } from "./workspace";

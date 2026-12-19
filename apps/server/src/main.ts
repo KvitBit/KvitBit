@@ -12,13 +12,7 @@
 
 import { createServer } from "node:http";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
-import {
-  CoreLive,
-  IdGeneratorLive,
-  PersonalWebhooksLive,
-  PushDevicesLive,
-  WebhooksLive,
-} from "@kvitbit/core";
+import { CoreLive, IdGeneratorLive } from "@kvitbit/core";
 import * as Effect from "effect/Effect";
 import * as HttpMiddleware from "effect/http/HttpMiddleware";
 import * as HttpRouter from "effect/http/HttpRouter";
@@ -26,7 +20,7 @@ import * as Layer from "effect/Layer";
 import * as Str from "effect/String";
 import { AllRoutesLive, EdgeServicesLive } from "./app";
 import { ServerConfig } from "./config";
-import { loadBootRuntimeConfig, makeRuntimeEnvLayer } from "./config-contract";
+import { BootRuntimeConfig, loadBootRuntimeConfig, makeRuntimeEnvLayer } from "./config-contract";
 import { withRequestLogging } from "./http/edge/requestId";
 import { runServerMain } from "./logging/logger";
 import { PersistenceLive, PgDatabaseLive } from "./persistence";
@@ -41,12 +35,7 @@ import { AnalyticsLive } from "./runtime/analytics";
 import { pgSyncBroadcaster } from "./runtime/syncBroadcaster";
 import { CoreExternalPortsLive } from "./wiring";
 
-const ServerCoreLive = Layer.mergeAll(
-  ServerDocumentProjectionsLive.pipe(Layer.provideMerge(CoreLive)),
-  PushDevicesLive,
-  WebhooksLive,
-  PersonalWebhooksLive,
-);
+const ServerCoreLive = ServerDocumentProjectionsLive.pipe(Layer.provideMerge(CoreLive));
 
 const ServerRuntimeLive = Layer.unwrap(
   Effect.gen(function* () {
@@ -104,7 +93,9 @@ export const serverProgram = Effect.gen(function* () {
     pushMode: boot.push.mode,
     webhookMode: boot.webhook.mode,
   });
-  return yield* Layer.launch(ServerRuntimeLive);
+  return yield* Layer.launch(
+    ServerRuntimeLive.pipe(Layer.provide(Layer.succeed(BootRuntimeConfig, boot))),
+  );
 });
 
 // Older Node versions lack import.meta.main.

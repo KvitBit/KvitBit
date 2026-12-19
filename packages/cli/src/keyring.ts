@@ -15,6 +15,7 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
+import { CliHost } from "./host";
 
 export const KEYRING_SERVICE = "com.kvitbit.cli";
 
@@ -26,7 +27,7 @@ const encoder = new TextEncoder();
  * quotes, so anything outside this set (quotes, backslashes, whitespace, newlines) is refused.
  */
 const SAFE_VALUE = /^[A-Za-z0-9_.~+/=:#@[\]-]+$/;
-export const isSafeKeyringValue = (value: string): boolean => SAFE_VALUE.test(value);
+const isSafeKeyringValue = (value: string): boolean => SAFE_VALUE.test(value);
 
 export interface KeyringService {
   readonly get: (account: string) => Effect.Effect<Option.Option<string>>;
@@ -252,24 +253,29 @@ const disabledByEnv = Config.String("KVITBIT_NO_KEYRING").pipe(
 );
 
 const platformKeyring = (
+  platform: string,
   spawner: ChildProcessSpawner.ChildProcessSpawner["Service"],
 ): KeyringService => {
-  if (process.platform === "darwin") return guarded(makeDarwinKeyring(spawner));
-  if (process.platform === "linux") return guarded(makeLinuxKeyring(spawner));
-  if (process.platform === "win32") return guarded(makeWindowsKeyring(spawner));
+  if (platform === "darwin") return guarded(makeDarwinKeyring(spawner));
+  if (platform === "linux") return guarded(makeLinuxKeyring(spawner));
+  if (platform === "win32") return guarded(makeWindowsKeyring(spawner));
   return unavailableKeyring;
 };
 
-export const KeyringLive: Layer.Layer<Keyring, never, ChildProcessSpawner.ChildProcessSpawner> =
-  Layer.effect(
-    Keyring,
-    Effect.gen(function* () {
-      const disabled = yield* disabledByEnv.pipe(Effect.orElseSucceed(() => false));
-      if (disabled) return Keyring.of(unavailableKeyring);
-      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-      return Keyring.of(platformKeyring(spawner));
-    }),
-  );
+export const KeyringLive: Layer.Layer<
+  Keyring,
+  never,
+  ChildProcessSpawner.ChildProcessSpawner | CliHost
+> = Layer.effect(
+  Keyring,
+  Effect.gen(function* () {
+    const disabled = yield* disabledByEnv.pipe(Effect.orElseSucceed(() => false));
+    if (disabled) return Keyring.of(unavailableKeyring);
+    const host = yield* CliHost;
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+    return Keyring.of(platformKeyring(host.platform, spawner));
+  }),
+);
 
 /**
  * Writes the key and reads it back. On any failure the entry is removed, so a stale key never

@@ -24,8 +24,13 @@ import {
 } from "../../runtime/request-intent";
 import type { useOverlay } from "../../ui";
 import type { useWorkspace } from "../../workspace/workspace-provider";
+import {
+  requestErrorText,
+  type useRequestMutation,
+  type useRequestOwner,
+} from "../shared/request-mutation";
+import { runFeatureEffect } from "../shared/ui-effect";
 import { type AutosaveAdapterResult, autosaveOutcomeFromError } from "../shared/use-autosave";
-import { runFeatureEffect } from "../ui-effect";
 import {
   buildDocumentInput,
   buildDocumentPatch,
@@ -35,11 +40,6 @@ import {
 } from "./editor-model";
 import type { EditorReferences } from "./editor-references";
 import type { DocumentEditorProps, EditorControls } from "./editor-state";
-import {
-  requestErrorText,
-  type useRequestMutation,
-  type useRequestOwner,
-} from "./request-mutation";
 import { recordImportedDraftWrite } from "./template-import";
 
 type WriteIntent = "save" | "issue";
@@ -95,16 +95,7 @@ export function editorWrites({
     )
       return;
     if (intent === "issue" && context.pendingDraftBaseline.current !== null) {
-      setBannerError(
-        context.i18n.local({
-          cs: "Nejdřív se musí návrh synchronizovat. Potom jej otevřete ze seznamu dokladů a vystavte.",
-          en: "This draft must sync first. Reopen it from Documents before issuing it.",
-          pl: "Ten szkic musi się najpierw zsynchronizować. Następnie otwórz go z listy dokumentów i wystaw.",
-          sk: "Tento návrh sa musí najskôr synchronizovať. Potom ho otvorte v zozname dokladov a vystavte.",
-          uk: "Спочатку чернетка має синхронізуватися. Потім відкрийте її зі списку документів, щоб виставити.",
-          vi: "Bản nháp cần đồng bộ trước. Sau đó hãy mở lại từ Danh sách chứng từ để phát hành.",
-        }),
-      );
+      setBannerError(context.i18n.t("mobile.documents.thisDraftMustSyncFirst"));
       return;
     }
     setValidationShown(true);
@@ -271,9 +262,9 @@ const saveOrIssue = Effect.fn("saveOrIssue")(function* (
 
 function applyWriteError(context: EditorWriteContext, error: UiError, requestIntent: boolean) {
   const described = describeError(error);
-  const { local, text } = context.i18n;
+  const { t, text } = context.i18n;
   context.controls.setBannerError(
-    requestIntent ? requestErrorText(error, { local, text }) : text(described.text),
+    requestIntent ? requestErrorText(error, { t, text }) : text(described.text),
   );
   context.controls.setServerIssues(described.issues);
 }
@@ -429,16 +420,7 @@ const updateDocument = Effect.fnUntraced(function* (
   const base = context.controls.savedDraft.current;
   if (originalDoc === null || base === null) return null;
   if (base.id !== originalDoc.id || base.revision !== originalDoc.revision) {
-    context.controls.setBannerError(
-      context.i18n.local({
-        cs: "Doklad se během úprav změnil. Otevřete jej znovu a načtěte aktuální verzi.",
-        en: "This document changed while you were editing it. Reopen it to load the current revision.",
-        pl: "Dokument zmienił się podczas edycji. Otwórz go ponownie, aby wczytać aktualną wersję.",
-        sk: "Doklad sa počas úprav zmenil. Otvorte ho znova a načítajte aktuálnu verziu.",
-        uk: "Документ змінився, поки ви його редагували. Відкрийте його знову, щоб завантажити актуальну версію.",
-        vi: "Chứng từ đã thay đổi trong lúc bạn chỉnh sửa. Hãy mở lại để tải phiên bản hiện tại.",
-      }),
-    );
+    context.controls.setBannerError(context.i18n.t("mobile.documents.thisDocumentChangedWhileYou"));
     return null;
   }
 

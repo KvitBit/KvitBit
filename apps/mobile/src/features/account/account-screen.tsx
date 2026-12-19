@@ -7,7 +7,7 @@ import * as Str from "effect/String";
 import { router } from "expo-router";
 import KeyRound from "lucide-react-native/icons/key-round";
 import LogOut from "lucide-react-native/icons/log-out";
-import { type ComponentRef, useEffect, useRef } from "react";
+import { type ComponentRef, type ReactNode, useEffect, useRef } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { hrefOf } from "../../navigation/routes";
@@ -30,12 +30,11 @@ import {
   Text,
   TextField,
 } from "../../ui";
-import type { AuthClient, PasskeyView } from "../auth/auth-port";
-import { useAuthClient } from "../auth/use-auth-client";
-import { NotificationPreferences } from "../notifications/notification-preferences";
+import type { AuthClient, PasskeyView } from "../shared/auth-port";
 import { AutosaveStatus } from "../shared/autosave-status";
 import { ReauthErrorBanner } from "../shared/reauth-error-banner";
-import { forkFeatureEffect } from "../ui-effect";
+import { forkFeatureEffect } from "../shared/ui-effect";
+import { useAuthClient } from "../shared/use-auth-client";
 import { AccountDanger } from "./account-danger";
 import { useAccountFeedback, useAccountForms } from "./account-forms";
 import { AccountMenuCard } from "./account-menu";
@@ -114,6 +113,7 @@ function AccountTabs({ active }: { readonly active: AccountTab }) {
 export function AccountScreen(props: {
   readonly tab: AccountTab;
   readonly authClient?: AuthClient;
+  readonly notificationsPanel?: ReactNode;
 }) {
   const { t } = useI18n();
   const { state } = useSession();
@@ -158,7 +158,7 @@ export function AccountScreen(props: {
         onRetry={retrySessions}
       />
     ),
-    notifications: <NotificationPreferences />,
+    notifications: props.notificationsPanel ?? null,
     danger: <AccountDanger form={danger} busy={busy} />,
   };
   return (

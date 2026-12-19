@@ -1,5 +1,6 @@
 import * as BunRuntime from "@effect/platform-bun/BunRuntime";
 import * as Alchemist from "alchemy/Alchemist";
+import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import { gateNativeAdoptionPlan, gateNativeDeploymentPlan } from "./plan-gate";
 import { DirectDatabaseBinding, releaseConfigurationFingerprint } from "./replay-config";
@@ -17,7 +18,7 @@ const execute = Effect.fn(function* (args: readonly string[]) {
   const [action, stage, expected, targetProvider] = args;
   const fingerprint = yield* releaseConfigurationFingerprint();
   if (action === "seal") {
-    process.stdout.write(`${fingerprint}\n`);
+    yield* Console.log(fingerprint);
     return;
   }
   if (fingerprint !== expected) {

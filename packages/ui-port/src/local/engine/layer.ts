@@ -345,9 +345,11 @@ const layer: Layer.Layer<
   Layer.effectContext,
 );
 
-/** The engine pieces, for tests and the Phase 3 trace replay (no browser, no fibers needed). */
-export const LocalEngine = {
-  layer,
+/** Production local-store engine layer. */
+export const LocalEngine = { layer } as const;
+
+/** Engine test and trace-replay hooks; exported only via `@kvitbit/ui-port/testing`. */
+export const LocalEngineTesting = {
   makeEngine,
   makeStore,
   makeSession,

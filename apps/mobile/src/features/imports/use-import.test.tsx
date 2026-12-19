@@ -1,4 +1,4 @@
-import { afterAll, expect, mock, spyOn, test } from "bun:test";
+import { afterAll, expect, spyOn, test } from "bun:test";
 import { WorkspaceId, WorkspaceSlug, type WorkspaceSummary } from "@kvitbit/domain/contract";
 import { importCopy } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
@@ -10,20 +10,21 @@ import { act } from "react";
 import { Animated } from "react-native";
 import { ApiProvider } from "../../runtime/api-provider-view";
 import { clientRoot, waitForRender } from "../../testing/client-root";
-import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
+import { installImportFilesStandIn } from "../../testing/expo-modules-stand-in";
+import { installExpoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { TestProviders } from "../../testing/providers";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
 
-mock.module("expo-router", expoRouterStandIn);
+installExpoRouterStandIn();
 
 const file = { name: "export.xml", content: "<export/>" };
 const summary = { name: "summary.csv", content: "number,total" };
 let nextFile = summary;
 
-mock.module("./import-files", () => ({
+installImportFilesStandIn({
   pickImportFiles: () => Effect.succeed([{ ...nextFile, uri: `file:///cache/${nextFile.name}` }]),
   shareImportReport: () => Effect.void,
-}));
+});
 
 const workspace: WorkspaceSummary = {
   id: WorkspaceId.make("0193a1a2-b3c4-7d5e-8f90-1234567890ab"),

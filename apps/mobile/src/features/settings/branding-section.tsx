@@ -34,7 +34,7 @@ import Trash2 from "lucide-react-native/icons/trash";
 import Upload from "lucide-react-native/icons/upload";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
-import type { I18n, LocalCopy } from "../../i18n/i18n-context";
+import type { I18n } from "../../i18n/i18n-context";
 import { useI18n } from "../../i18n/i18n-provider";
 import type { RemoteHandle, StoreRemoteHandle } from "../../runtime/api-runtime";
 import {
@@ -65,8 +65,8 @@ import {
 } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { AutosaveStatus } from "../shared/autosave-status";
+import { forkFeatureEffect } from "../shared/ui-effect";
 import { autosaveOutcomeFromError, useAutosave, whileCurrent } from "../shared/use-autosave";
-import { forkFeatureEffect } from "../ui-effect";
 import { BrandingImageThumb, BrandingPdfPreview } from "./branding-preview";
 import { canEditWorkspaceSettings } from "./permissions";
 import { pickBrandingImage, uploadBrandingImage } from "./platform-helpers";
@@ -293,7 +293,7 @@ function applyLocalPreferencePatch(
 }
 
 function PersonalAppearanceSection() {
-  const { t, text, locale, local } = useI18n();
+  const { t, text, locale } = useI18n();
   const appTheme = useAppTheme();
   const { syncAccountPreferences, autosave, onReload } = useSyncAccountPreferences();
   return (
@@ -337,7 +337,7 @@ function PersonalAppearanceSection() {
           description={
             appTheme.dynamicAvailable
               ? t("account.appearance.dynamicColorHint")
-              : `${t("account.appearance.dynamicColorHint")} (${local({ cs: "na tomto zařízení nedostupné", en: "not available on this device", pl: "niedostępne na tym urządzeniu", sk: "na tomto zariadení nedostupné", uk: "недоступно на цьому пристрої", vi: "không khả dụng trên thiết bị này" })})`
+              : `${t("account.appearance.dynamicColorHint")} (${t("mobile.settings.notAvailableOnThisDevice")})`
           }
           value={appTheme.preference.dynamicColor}
           disabled={!appTheme.dynamicAvailable}
@@ -555,23 +555,9 @@ function updateBranding(
 }
 
 const brandingImageCopy = {
-  tooLarge: {
-    cs: "Obrázek je příliš velký (max. 2 MB).",
-    en: "Image is too large (max 2 MB).",
-    pl: "Obraz jest za duży (maks. 2 MB).",
-    sk: "Obrázok je príliš veľký (max. 2 MB).",
-    uk: "Зображення завелике (макс. 2 МБ).",
-    vi: "Hình ảnh quá lớn (tối đa 2 MB).",
-  },
-  pickerUnavailable: {
-    cs: "Výběr obrázku není dostupný.",
-    en: "Image picker is unavailable.",
-    pl: "Wybór obrazu jest niedostępny.",
-    sk: "Výber obrázka nie je dostupný.",
-    uk: "Вибір зображення недоступний.",
-    vi: "Không thể chọn hình ảnh.",
-  },
-} satisfies Readonly<Record<string, LocalCopy>>;
+  tooLarge: "mobile.settings.brandingImageTooLarge",
+  pickerUnavailable: "mobile.settings.brandingPickerUnavailable",
+} as const;
 
 function useBrandingImages(
   workspaceId: WorkspaceId,
@@ -654,13 +640,10 @@ function applyImageMutationResult(
   deps.setErrorState(formErrorFrom(result.error, deps.i18n));
 }
 
-function invalidBrandingImageMessage(
-  reason: "type" | "size" | "unavailable",
-  { t, local }: I18n,
-): string {
-  if (reason === "size") return local(brandingImageCopy.tooLarge);
+function invalidBrandingImageMessage(reason: "type" | "size" | "unavailable", { t }: I18n): string {
+  if (reason === "size") return t(brandingImageCopy.tooLarge);
   if (reason === "type") return t("settings.branding.uploadHint");
-  return local(brandingImageCopy.pickerUnavailable);
+  return t(brandingImageCopy.pickerUnavailable);
 }
 
 interface BrandingFormProps {
@@ -728,7 +711,7 @@ function BrandingForm({
   readonly errorState: FormErrorState;
 }) {
   const i18n = useI18n();
-  const { t, local } = i18n;
+  const { t } = i18n;
   const {
     pdfTemplate,
     setPdfTemplate,
@@ -778,14 +761,7 @@ function BrandingForm({
             autoCapitalize="characters"
             error={
               invalidAccent
-                ? local({
-                    cs: "Zadejte hex barvu (#RRGGBB).",
-                    en: "Enter a hex color (#RRGGBB).",
-                    pl: "Podaj kolor w formacie hex (#RRGGBB).",
-                    sk: "Zadajte farbu v hex formáte (#RRGGBB).",
-                    uk: "Введіть колір у форматі hex (#RRGGBB).",
-                    vi: "Nhập màu dạng hex (#RRGGBB).",
-                  })
+                ? t("mobile.settings.enterAHexColorRrggbb")
                 : fieldErrorText(errorState, ["accentColor"], i18n)
             }
             onChangeText={setAccentColor}

@@ -7,7 +7,7 @@ import * as Str from "effect/String";
 import { KVITBIT_PROD_DEFAULTS } from "../config";
 import type { CloudRunTarget } from "./cloud-run";
 import type { ConvergencePort } from "./orchestrator";
-import { command, config, decode, failure, json } from "./support";
+import { type CommandRunner, config, decode, failure, json, makeCommand } from "./support";
 
 class StaleAcknowledgement extends Schema.TaggedError<
   StaleAcknowledgement,
@@ -26,18 +26,19 @@ const instanceMetadata = decode(
   "Invalid Compute Engine instance metadata",
 );
 
-type ConvergenceTarget = CloudRunTarget & { readonly shell?: typeof command };
+type ConvergenceTarget = CloudRunTarget & { readonly shell?: CommandRunner };
+type BoundConvergenceTarget = CloudRunTarget & { readonly shell: CommandRunner };
 
 const describeTarget = Effect.fn(
   function* (
-    target: ConvergenceTarget,
+    target: BoundConvergenceTarget,
     name: string,
     zone: string,
     mailbox: boolean,
     digest: string,
   ) {
     const flags = ["--project", target.project, "--zone", zone] as const;
-    const shell = target.shell ?? command;
+    const { shell } = target;
     const { metadata, status } = yield* shell([
       "gcloud",
       "compute",
@@ -66,14 +67,14 @@ const describeTarget = Effect.fn(
 );
 
 const instance = Effect.fn(function* (
-  target: ConvergenceTarget,
+  target: BoundConvergenceTarget,
   name: string,
   zone: string,
   mailbox: boolean,
   digest: string,
 ) {
   const flags = ["--project", target.project, "--zone", zone] as const;
-  const shell = target.shell ?? command;
+  const { shell } = target;
   const expected = yield* describeTarget(target, name, zone, mailbox, digest);
   const probe = shell([
     "gcloud",
@@ -108,8 +109,8 @@ const instance = Effect.fn(function* (
   );
 });
 
-const verifyRunnerInventory = Effect.fn(function* (target: ConvergenceTarget, zone: string) {
-  const shell = target.shell ?? command;
+const verifyRunnerInventory = Effect.fn(function* (target: BoundConvergenceTarget, zone: string) {
+  const { shell } = target;
   const names = yield* shell([
     "gcloud",
     "compute",
@@ -137,14 +138,18 @@ const verifyRunnerInventory = Effect.fn(function* (target: ConvergenceTarget, zo
   return configured;
 });
 
-export function makeConvergence(target: ConvergenceTarget): ConvergencePort {
-  return {
+export const makeConvergence = Effect.fn(function* (target: ConvergenceTarget) {
+  const bound: BoundConvergenceTarget = {
+    ...target,
+    shell: target.shell ?? (yield* makeCommand()),
+  };
+  const port: ConvergencePort = {
     verify: Effect.fn(function* (release) {
       const zone = yield* config(Config.String("KVITBIT_GCP_ZONE"));
-      const configured = yield* verifyRunnerInventory(target, zone);
+      const configured = yield* verifyRunnerInventory(bound, zone);
       yield* Effect.forEach(
         configured,
-        (name) => instance(target, name, zone, false, release.imageDigest),
+        (name) => instance(bound, name, zone, false, release.imageDigest),
         {
           concurrency: 4,
           discard: true,
@@ -160,8 +165,8 @@ export function makeConvergence(target: ConvergenceTarget): ConvergencePort {
             Config.String("KVITBIT_MAIL_ZONE").pipe(Config.withDefault("us-east1-b")),
           ));
         yield* instance(
-          target,
-          `kvitbit-${target.stage}-mail-ingress`,
+          bound,
+          `kvitbit-${bound.stage}-mail-ingress`,
           mailZone || "us-east1-b",
           true,
           release.imageDigest,
@@ -169,4 +174,5 @@ export function makeConvergence(target: ConvergenceTarget): ConvergencePort {
       }
     }),
   };
-}
+  return port;
+});

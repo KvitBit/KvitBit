@@ -18,14 +18,14 @@ const markdownLink =
   /<link\b(?=[^>]*\brel\s*=\s*["']alternate["'])(?=[^>]*\btype\s*=\s*["']text\/markdown["'])[^>]*>/gi;
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
-export const escapeHtml = (text: string) =>
+const escapeHtml = (text: string) =>
   Str.replaceAll(
     '"',
     "&quot;",
   )(Str.replaceAll(">", "&gt;")(Str.replaceAll("<", "&lt;")(Str.replaceAll("&", "&amp;")(text))));
 
 /** Kvitbit is a personal project: the Organization names no legal entity or street address. */
-export const organization = (origin: string) => ({
+const organization = (origin: string) => ({
   "@type": "Organization",
   "@id": `${origin}/#organization`,
   name: "Kvitbit",

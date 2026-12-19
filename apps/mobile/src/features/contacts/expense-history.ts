@@ -2,12 +2,12 @@ import type { ContactId, ExpenseId, ExpenseSummary, WorkspaceId } from "@kvitbit
 import { pageQuery, UiError } from "@kvitbit/ui-port/api";
 import type { LocalStoreService } from "@kvitbit/ui-port/local";
 import * as Effect from "effect/Effect";
-import { feedRequest, scanFeedPages } from "../dashboard/paged-feed";
 import {
   decodeExpenseDetail,
   decodeExpenseSummary,
   type ExpenseDetailData,
-} from "../expenses/model";
+} from "../shared/expense-codecs";
+import { feedRequest, scanFeedPages } from "../shared/paged-feed";
 
 export type ContactExpense = Pick<
   ExpenseDetailData,

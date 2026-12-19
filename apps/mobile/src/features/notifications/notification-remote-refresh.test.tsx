@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { WebhookView, WorkspaceNotificationPreferences } from "@kvitbit/api-contract";
 import {
   WebhookId,
@@ -17,28 +17,26 @@ import { act, type ReactNode } from "react";
 import { makeApiRunner } from "../../runtime/api-client-runtime";
 import { ApiContext, type ApiRunner } from "../../runtime/api-context";
 import { clientRoot, waitForRender } from "../../testing/client-root";
-import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
+import { installExpoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { TestProviders } from "../../testing/providers";
 import { recordedOverlay } from "../../testing/recorded-overlay";
+import { installPartialUiShim, restoreRealUi, uiShim } from "../../testing/ui-stand-in";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
-import { uiShim } from "../documents/test-ui-shim";
 
-mock.module("expo-router", () => expoRouterStandIn());
+installExpoRouterStandIn();
 const overlay = recordedOverlay();
-const realUi = { ...(await import("../../ui")) };
 const { WorkspaceNotifications } = await import("./workspace-notifications");
 const { WebhooksPanel } = await import("./webhooks");
 describe("mounted notifications refresh", () => {
   beforeAll(() => {
-    mock.module("../../ui", () => ({
-      ...realUi,
+    installPartialUiShim({
       SwitchRow: uiShim.SwitchRow,
       TextField: uiShim.TextField,
       Button: uiShim.Button,
-    }));
+    });
   });
   afterAll(() => {
-    mock.module("../../ui", () => realUi);
+    restoreRealUi();
   });
 
   const WORKSPACE: WorkspaceSummary = {

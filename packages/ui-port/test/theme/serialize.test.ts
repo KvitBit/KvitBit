@@ -5,16 +5,15 @@ import * as Option from "effect/Option";
 import * as Rec from "effect/Record";
 import * as Str from "effect/String";
 import {
-  cssVariables,
   effectiveTheme,
   initialThemeState,
   KvitbitDefaultTheme,
   nativeTheme,
-  StyleTokens,
-  styleVariables,
   type ThemeState,
   themeStylesheet,
 } from "../../src/theme";
+import { cssVariables, styleVariables } from "../../src/theme/serialize";
+import { StyleTokens } from "../../src/theme/style-tokens";
 
 const withStyle = (style: "elegant" | "cozy", scheme: "light" | "dark" = "light"): ThemeState => {
   const base = initialThemeState({ scheme });

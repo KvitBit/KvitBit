@@ -7,7 +7,7 @@ import * as Redacted from "effect/Redacted";
 import * as Str from "effect/String";
 import { contractionSourceRefs, discoverMigrationFiles } from "./migration-contracts";
 import type { MigrationPort } from "./orchestrator";
-import { command, config, failure } from "./support";
+import { type CommandRunner, command, config, failure, makeCommand } from "./support";
 
 const root = new URL("../../../../", import.meta.url).pathname;
 // Drizzle derives the journal position from the first fourteen characters of the directory.
@@ -134,26 +134,42 @@ export const isSourceAncestor = Effect.fn(function* (ancestor: string, descendan
   }).pipe(Effect.map((bases) => Arr.contains(Str.split(bases, "\n"), ancestor)));
 });
 
-const contractionPrerequisites = Effect.fn(function* (fs: FileSystem.FileSystem, file: string) {
+const contractionPrerequisites = Effect.fn(function* (
+  fs: FileSystem.FileSystem,
+  shell: CommandRunner,
+  file: string,
+) {
   const sql = yield* fs
     .readFileString(file)
     .pipe(Effect.mapError(() => failure(`Could not read pending migration ${file}`)));
-  return yield* Effect.forEach(contractionSourceRefs(sql), resolveSourceSha, { concurrency: 1 });
+  return yield* Effect.forEach(
+    contractionSourceRefs(sql),
+    (ref) =>
+      shell(["git", "rev-parse", "--verify", "--end-of-options", `${ref}^{commit}`], {
+        cwd: root,
+        label: "Resolve release source commit",
+      }),
+    { concurrency: 1 },
+  );
 });
 
-export const makeMigrations = (fs: FileSystem.FileSystem): MigrationPort => ({
-  pending: () => Effect.map(pendingMigrations(fs), ({ pending }) => pending),
-  preflight: Effect.fn(function* () {
-    const { pendingFiles, pending } = yield* pendingMigrations(fs);
-    const prerequisites = yield* Effect.forEach(
-      pendingFiles,
-      (file) => contractionPrerequisites(fs, file),
-      { concurrency: 1 },
-    );
-    return { pending, contractionPrerequisites: [...new Set(prerequisites.flat())] };
-  }),
-  migrate: () =>
-    command(["bun", "apps/server/src/migrate.ts"], { cwd: root, diagnosticStdout: true }).pipe(
-      Effect.asVoid,
-    ),
+export const makeMigrations = Effect.fn(function* (fs: FileSystem.FileSystem) {
+  const shell = yield* makeCommand();
+  const port: MigrationPort = {
+    pending: () => Effect.map(pendingMigrations(fs), ({ pending }) => pending),
+    preflight: Effect.fn(function* () {
+      const { pendingFiles, pending } = yield* pendingMigrations(fs);
+      const prerequisites = yield* Effect.forEach(
+        pendingFiles,
+        (file) => contractionPrerequisites(fs, shell, file),
+        { concurrency: 1 },
+      );
+      return { pending, contractionPrerequisites: [...new Set(prerequisites.flat())] };
+    }),
+    migrate: () =>
+      shell(["bun", "apps/server/src/migrate.ts"], { cwd: root, diagnosticStdout: true }).pipe(
+        Effect.asVoid,
+      ),
+  };
+  return port;
 });

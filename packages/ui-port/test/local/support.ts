@@ -25,15 +25,15 @@ import {
   type ChangesReply,
   type Intent,
   LocalClock,
-  LocalEngine,
   LocalMemory,
   LocalRemote,
   type LocalRemoteService,
   type Origin,
   type Reply,
   type SendResult,
-  type TestClock,
 } from "../../src/local";
+import { LocalEngineTesting } from "../../src/local/engine/layer";
+import { clock as makeTestClock, type TestClock } from "../../src/local/memory";
 
 export const WS = WorkspaceId.make("01932f5e-7b6a-7c3d-8e9f-0a1b2c3d4e5f");
 export const WS2 = WorkspaceId.make("01932f5e-7b6a-7c3d-8e9f-0a1b2c3d4e60");
@@ -73,6 +73,16 @@ export const makeServer = (): Server => ({
 const contactBody = (id: string, revision: number, name: string) => ({
   id,
   name,
+  roles: ["customer"],
+  ico: null,
+  dic: null,
+  legalForm: null,
+  address: { street: null, city: null, postalCode: null, country: "CZ" },
+  billingEmails: [],
+  phone: null,
+  note: null,
+  archived: false,
+  registryFetchedAt: null,
   revision,
   defaults: {},
 });
@@ -111,7 +121,7 @@ const nameOf = (intent: Intent): string =>
 
 const accept = (server: Server, intent: Intent, targetId: string | null): Reply => {
   if (intent.kind === "contacts.create") {
-    const id = `c-${server.contacts.size + 1}`;
+    const id = `01932f5e-7b6a-7c3d-8e9f-${Str.padStart(12, "0")(String(server.contacts.size + 1))}`;
     serverPut(server, id, nameOf(intent));
     const row = server.contacts.get(id);
     return { _tag: "Ok", id, revision: row?.revision ?? 1, body: row?.body ?? {} };
@@ -210,9 +220,18 @@ export const remoteOf = (server: Server) =>
           server.sendDelay === null ? Effect.void : Effect.sleep(server.sendDelay),
           Effect.sync(() => send(server, intent, targetId)),
         ),
-      list: (_workspaceId, _collection, _query, ifNoneMatch) =>
+      list: (_workspaceId, collection, _query, ifNoneMatch) =>
         unreachable(server, () => {
-          const page = contactsPage(server);
+          const page =
+            collection === "documents"
+              ? {
+                  _tag: "Fresh" as const,
+                  body: { items: [], nextCursor: null },
+                  ids: [],
+                  revisions: [],
+                  tag: "empty",
+                }
+              : contactsPage(server);
           return ifNoneMatch === page.tag ? { _tag: "NotModified" as const } : page;
         }),
       get: (_workspaceId, _collection, id) =>
@@ -235,9 +254,9 @@ export const remoteOf = (server: Server) =>
   );
 
 export interface Tab {
-  readonly engine: Effect.Success<typeof LocalEngine.makeEngine>;
-  readonly store: ReturnType<typeof LocalEngine.makeStore>;
-  readonly session: ReturnType<typeof LocalEngine.makeSession>;
+  readonly engine: Effect.Success<typeof LocalEngineTesting.makeEngine>;
+  readonly store: ReturnType<typeof LocalEngineTesting.makeStore>;
+  readonly session: ReturnType<typeof LocalEngineTesting.makeSession>;
 }
 
 /** One tab on `origin` with the engine built directly (no background fibers). */
@@ -256,14 +275,14 @@ const openTab = (
       Layer.succeed(LocalClock, clock),
     );
     const scope = yield* Scope.make();
-    const engine = yield* LocalEngine.makeEngine.pipe(
+    const engine = yield* LocalEngineTesting.makeEngine.pipe(
       Effect.provide(layer),
       Effect.provideService(Scope.Scope, scope),
     );
     const tab: Tab = {
       engine,
-      store: LocalEngine.makeStore(engine),
-      session: LocalEngine.makeSession(engine),
+      store: LocalEngineTesting.makeStore(engine),
+      session: LocalEngineTesting.makeSession(engine),
     };
     return tab;
   });
@@ -271,7 +290,7 @@ const openTab = (
 export const setup = (options: { readonly locksAvailable: boolean } = { locksAvailable: true }) =>
   Effect.gen(function* () {
     const origin = yield* LocalMemory.makeOrigin;
-    const clock = yield* LocalMemory.clock(1_700_000_000_000);
+    const clock = yield* makeTestClock(1_700_000_000_000);
     const server = makeServer();
     const tab = yield* openTab(origin, server, clock, options);
     yield* tab.session.activate(USER);
@@ -289,7 +308,7 @@ const activatePeer = (engine: Tab["engine"], peer: Tab) =>
     );
     yield* peer.session.activate(USER);
     const notice = yield* Fiber.join(heard).pipe(Effect.timeout("5 seconds"));
-    yield* LocalEngine.onNotice(engine, Option.getOrThrow(notice));
+    yield* LocalEngineTesting.onNotice(engine, Option.getOrThrow(notice));
   }).pipe(Effect.scoped, Effect.orDie);
 
 export const Fake = { activatePeer, contactBody, serverPut, serverDelete, openTab } as const;

@@ -28,7 +28,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as EffectRecord from "effect/Record";
 import * as EffectString from "effect/String";
-import { NumberingModule } from "../../packages/core/src/index";
+import { NumberingSeries } from "../../packages/core/src/index";
 import { CoreStore } from "../../packages/core/src/ports";
 import {
   DocumentFixtures,
@@ -215,7 +215,7 @@ const World = DocumentsTestLayer.pipe(Layer.provideMerge(InMemoryPortsLive()));
 const replay = (steps: ReadonlyArray<Step>) =>
   Effect.gen(function* () {
     const documents = yield* Documents;
-    const numbering = yield* NumberingModule.NumberingSeries;
+    const numbering = yield* NumberingSeries;
     const store = yield* CoreStore;
     const fixtures = yield* DocumentFixtures;
     yield* fixtures.putIssuer(issuer);

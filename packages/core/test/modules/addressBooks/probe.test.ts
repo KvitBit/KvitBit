@@ -33,16 +33,11 @@ import {
   recordRefresh,
   refreshEvent,
 } from "../../../src/modules/addressBooks/probe";
-import {
-  type AlertInput,
-  Alerts,
-  AlertsTestLayer,
-  NotificationsRepo,
-  StartedAlertJobs,
-} from "../../../src/modules/notifications";
+import { type AlertInput, Alerts, NotificationsRepo } from "../../../src/modules/notifications";
 import { RecurringIssuance } from "../../../src/runtime";
 import { IdGeneratorTest } from "../../../src/shared/ids";
 import { CoreStore, StoreUnavailable } from "../../../src/store/CoreStore";
+import { AlertsTestLayer, StartedAlertJobs } from "../../../src/testing";
 import { member, WORKSPACE_A } from "../../helpers";
 import { TestCaller } from "../../helpers/callerContext";
 import {

@@ -2,42 +2,17 @@ import { RequestCaller } from "@kvitbit/api-contract";
 /** `workspace` group handlers (http-mcp-contracts 3.5.3): Issuing Entity, settings, bank accounts, numbering series and close. */
 
 import { API_PREFIX, Api } from "@kvitbit/api-contract";
-import {
-  type BankAccountId,
-  BankAccountInput,
-  BankAccountView,
-  Workspaces,
-} from "@kvitbit/domain/contract";
-import * as Arr from "effect/Array";
+import { Workspaces } from "@kvitbit/domain/contract";
 import * as Effect from "effect/Effect";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
-import * as Predicate from "effect/Predicate";
 import { requestOptions, setLocation, withRevision } from "../conventions";
-
-const bankAccountIdOf = (view: BankAccountView): string | undefined =>
-  Predicate.isObjectOrArray(view) &&
-  Predicate.hasProperty(view, "id") &&
-  Predicate.isString(view.id)
-    ? view.id
-    : undefined;
-
-const bankAccountWithId = (
-  payload: BankAccountInput,
-  id: BankAccountId,
-  expectedRevision: number,
-): BankAccountInput & { readonly id: BankAccountId; readonly expectedRevision: number } => {
-  const fields = Predicate.isObject(payload) ? payload : {};
-  return { ...BankAccountInput.make(fields), id, expectedRevision };
-};
 
 const createBankAccountHandler = (workspaces: Workspaces["Service"]) =>
   HttpApiBuilder.handler(Api, "workspace", "createBankAccount", ({ params, headers, payload }) =>
     Effect.flatMap(RequestCaller, (caller) =>
-      Effect.tap(workspaces.saveBankAccount(caller, payload, requestOptions(headers)), (view) => {
-        const id = bankAccountIdOf(view);
-        if (id === undefined) return Effect.void;
-        return setLocation(`${API_PREFIX}/workspaces/${params.workspaceId}/bank-accounts/${id}`);
-      }),
+      Effect.tap(workspaces.saveBankAccount(caller, payload, requestOptions(headers)), (view) =>
+        setLocation(`${API_PREFIX}/workspaces/${params.workspaceId}/bank-accounts/${view.id}`),
+      ),
     ),
   );
 
@@ -73,21 +48,18 @@ export const WorkspaceGroupLive = HttpApiBuilder.group(
       )
       .handle("listBankAccounts", () =>
         Effect.flatMap(RequestCaller, (caller) =>
-          Effect.map(workspaces.current(caller), (view) =>
-            Arr.isArray(view["bankAccounts"])
-              ? Arr.map(view["bankAccounts"], (account) => BankAccountView.make(account))
-              : [],
-          ),
+          Effect.map(workspaces.current(caller), (view) => view.bankAccounts),
         ),
       )
       .handle("createBankAccount", createBankAccountHandler(workspaces))
       .handle("updateBankAccount", ({ params, headers, payload }) =>
         Effect.flatMap(RequestCaller, (caller) =>
           withRevision(headers["if-match"], (expectedRevision) =>
-            workspaces.saveBankAccount(
-              caller,
-              bankAccountWithId(payload, params.bankAccountId, expectedRevision),
-            ),
+            workspaces.saveBankAccount(caller, {
+              ...payload,
+              id: params.bankAccountId,
+              expectedRevision,
+            }),
           ),
         ),
       )

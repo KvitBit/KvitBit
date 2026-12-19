@@ -73,8 +73,8 @@ export const nextLaunchReveal = ({
   return state.kind === "revealing" ? { kind: "done" } : state;
 };
 
-export type LaunchBase = "routes" | "skeleton" | "none";
-export type LaunchOverlay =
+type LaunchBase = "routes" | "skeleton" | "none";
+type LaunchOverlay =
   | "none"
   | "splash"
   | "loader"

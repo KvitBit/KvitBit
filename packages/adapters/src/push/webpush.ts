@@ -10,7 +10,6 @@ import * as Effect from "effect/Effect";
 import * as Base64Url from "effect/encoding/Base64Url";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
-import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
@@ -26,7 +25,7 @@ import {
 import { signJwt } from "./jwt";
 import { bytes, concat, type PushSenderService, pushPayloadJson, subtle, utf8 } from "./shared";
 
-export const WEB_PUSH_PROVIDER = "web-push";
+const WEB_PUSH_PROVIDER = "web-push";
 
 export interface VapidConfig {
   /** Uncompressed P-256 public key, base64url (65 bytes). */
@@ -71,7 +70,7 @@ const PUSH_SERVICE_HOSTS = [
 ] as const;
 
 /** Whether `hostname` belongs to a known Web Push service. */
-export const isPushServiceHost = (hostname: string): boolean =>
+const isPushServiceHost = (hostname: string): boolean =>
   Arr.some(PUSH_SERVICE_HOSTS, (allowed) =>
     Str.startsWith(".")(allowed) ? Str.endsWith(allowed)(hostname) : hostname === allowed,
   );
@@ -262,8 +261,3 @@ export const makeWebPushSender = (
       send,
     });
   });
-
-export const layerWebPush = (
-  config: VapidConfig,
-): Layer.Layer<PushSender, never, HttpClient.HttpClient> =>
-  Layer.effect(PushSender, makeWebPushSender(config));

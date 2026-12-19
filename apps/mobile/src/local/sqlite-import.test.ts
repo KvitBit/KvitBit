@@ -4,7 +4,6 @@ import {
   type Intent,
   type IntentState,
   LocalClock,
-  LocalEngine,
   LocalMemory,
   LocalPersistence,
   LocalRemote,
@@ -12,13 +11,20 @@ import {
   StorageQuota,
   StorageUnavailable,
 } from "@kvitbit/ui-port/local";
+import {
+  LocalEngineTesting,
+  makeServer,
+  clock as makeTestClock,
+  remoteOf,
+  USER,
+  WS,
+} from "@kvitbit/ui-port/testing";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
-import { makeServer, remoteOf, USER, WS } from "../../../../packages/ui-port/test/local/support";
 import { makeSqliteLocks } from "../platform/sqlite-lock-factory";
 import { database } from "../testing/sqlite";
 import { type ImportSource, legacyAccess, legacySource } from "./legacy-fence";
@@ -216,18 +222,18 @@ test("concurrent offline boots resume one request with the original idempotency 
       );
       const origin = yield* LocalMemory.makeOrigin;
       const server = makeServer();
-      const clock = yield* LocalMemory.clock(now + 1);
+      const clock = yield* makeTestClock(now + 1);
       const remote = yield* remoteOf(server);
       const boot = Effect.fnUntraced(function* (store: typeof first) {
         const ports = yield* LocalMemory.tab(origin, { locksAvailable: true });
-        const engine = yield* LocalEngine.makeEngine.pipe(
+        const engine = yield* LocalEngineTesting.makeEngine.pipe(
           Effect.provideService(LocalPersistence, store),
           Effect.provideService(LocalClock, clock),
           Effect.provideService(LocalRemote, remote),
           Effect.provide(ports),
         );
-        yield* LocalEngine.makeSession(engine).activate(USER);
-        yield* LocalEngine.drainAll(engine);
+        yield* LocalEngineTesting.makeSession(engine).activate(USER);
+        yield* LocalEngineTesting.drainAll(engine);
       });
       server.up = false;
       yield* Ref.set(origin.online, false);
@@ -280,16 +286,16 @@ test("session loss and a different user retire imported data after interrupted c
       const store = yield* upgradePersistence(b, source, locks);
       const origin = yield* LocalMemory.makeOrigin;
       yield* Ref.set(origin.online, false);
-      const clock = yield* LocalMemory.clock(now + 1);
+      const clock = yield* makeTestClock(now + 1);
       const remote = yield* remoteOf(makeServer());
       const ports = yield* LocalMemory.tab(origin, { locksAvailable: true });
-      const engine = yield* LocalEngine.makeEngine.pipe(
+      const engine = yield* LocalEngineTesting.makeEngine.pipe(
         Effect.provideService(LocalPersistence, store),
         Effect.provideService(LocalClock, clock),
         Effect.provideService(LocalRemote, remote),
         Effect.provide(ports),
       );
-      const session = LocalEngine.makeSession(engine);
+      const session = LocalEngineTesting.makeSession(engine);
       yield* session.onSessionLost;
       const loss = yield* (yield* store.open(scope)).readLostAt;
       expect(loss).toEqual(Option.some(now));

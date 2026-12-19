@@ -10,6 +10,7 @@ import type {
   BankAccountId,
   Caller,
   CurrencyCode,
+  EmailTexts,
   IsoDate,
   NotFound,
   TaxRegime,
@@ -62,6 +63,7 @@ export interface IssuerForDocument {
   readonly bankAccounts: ReadonlyArray<IssuerBankAccount>;
   readonly billing: WorkspaceBillingDefaults;
   readonly reminders: WorkspaceReminderPolicy;
+  readonly emailTexts?: EmailTexts | null | undefined;
   readonly paymentRounding: PaymentRounding;
   readonly revision: number;
 }

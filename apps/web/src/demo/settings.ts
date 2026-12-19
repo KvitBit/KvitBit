@@ -34,6 +34,7 @@ import {
   UserId,
   WorkspaceId,
   WorkspaceSlug,
+  type WorkspaceView,
 } from "@kvitbit/domain";
 import { EmailTexts, mergeEmailTexts } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
@@ -53,7 +54,6 @@ import {
   SessionItem,
   TaxRegimePeriod,
   WorkspaceDefaults,
-  type WorkspaceDetail,
 } from "../page/settings/models";
 import { addressBookRoutes } from "./address-books";
 import { demoTemplates } from "./documents";
@@ -139,7 +139,7 @@ const PasskeyUpdate = Schema.Struct({ id: PasskeyItem.fields.id, name: PasskeyIt
 const PasskeyDelete = Schema.Struct({ id: PasskeyItem.fields.id });
 const SessionRevoke = Schema.Struct({ token: SessionItem.fields.token });
 
-let workspaceState: WorkspaceDetail = {
+let workspaceState: WorkspaceView = {
   id: wsId,
   slug: WorkspaceSlug.make(DEMO_WORKSPACE.slug),
   name: DEMO_WORKSPACE.name,
@@ -174,6 +174,7 @@ let workspaceState: WorkspaceDetail = {
     defaultNote: "Děkujeme za spolupráci.",
     paymentRounding: "whole_unit",
     paymentTaxDocumentAutoSend: true,
+    preferredSeriesByKind: {},
   },
   reminderPolicy: {
     enabled: true,

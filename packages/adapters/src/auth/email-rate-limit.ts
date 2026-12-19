@@ -22,14 +22,14 @@ export interface EmailRateLimitRule {
   readonly max: number;
 }
 
-export const EMAIL_RATE_LIMIT: EmailRateLimitRule = { windowSeconds: 60, max: 5 };
+const EMAIL_RATE_LIMIT: EmailRateLimitRule = { windowSeconds: 60, max: 5 };
 
 export class EmailRateLimitUnavailable extends Schema.TaggedError<
   EmailRateLimitUnavailable,
   { readonly brand: unique symbol }
 >()("EmailRateLimitUnavailable", { cause: Schema.optionalKey(Schema.Unknown) }) {}
 
-export type EmailRateLimitDecision =
+type EmailRateLimitDecision =
   | { readonly allowed: true }
   | { readonly allowed: false; readonly retryAfterSeconds: number };
 

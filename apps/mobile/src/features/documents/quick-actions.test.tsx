@@ -1,4 +1,4 @@
-import { afterAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
+import { afterAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import {
   DocumentId,
   WorkspaceId,
@@ -15,12 +15,12 @@ import { ApiProvider } from "../../runtime/api-provider-view";
 import { makeAuthFetch } from "../../session/auth-http";
 import { SessionContext } from "../../session/session-context";
 import { clientRoot, waitForRender } from "../../testing/client-root";
-import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
+import { installExpoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { TestProviders } from "../../testing/providers";
 import { OverlayProvider } from "../../ui/overlay-view";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
 
-mock.module("expo-router", expoRouterStandIn);
+installExpoRouterStandIn();
 
 const { DocumentQuickActions } = await import("./quick-actions");
 

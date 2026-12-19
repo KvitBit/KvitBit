@@ -1,5 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import {
+  databaseNameFor,
+  PWA_NAMESPACE,
+  parseScope,
+  SCOPE_VERSION,
+} from "@kvitbit/local-adapters/browser";
+import {
   CachePlanner,
   emptyPlan,
   INTENT_KINDS,
@@ -32,26 +38,23 @@ import {
   layer as coordinationLayer,
   defaultLayer as nativeCoordinationLayer,
 } from "./coordination";
-import { NOTICE_CHANNEL } from "./coordination.web";
-import { parseScope } from "./idb/persistence.web";
-import { PWA_DATABASE_PREFIX, pwaDatabaseName, REGISTRY_NAME, SCOPE_VERSION } from "./idb/schema";
 import { defaultLayer as nativeKeyValueLayer } from "./key-value";
 import { defaultLayer as nativePersistenceLayer } from "./persistence";
 
 describe("mobile local adapters", () => {
   test("PWA IndexedDB names are isolated from kvitbit-web:*", () => {
-    expect(PWA_DATABASE_PREFIX).toBe("kvitbit-pwa:");
-    expect(REGISTRY_NAME).toBe("kvitbit-pwa-registry");
-    expect(NOTICE_CHANNEL).toBe("kvitbit-pwa:store-notices");
+    expect(PWA_NAMESPACE.databasePrefix).toBe("kvitbit-pwa:");
+    expect(PWA_NAMESPACE.registryName).toBe("kvitbit-pwa-registry");
+    expect(PWA_NAMESPACE.noticeChannel).toBe("kvitbit-pwa:store-notices");
 
     const wsScope = { _tag: "Workspace" as const, userId: "u1", workspaceId: "w1" };
     const accScope = { _tag: "Account" as const, userId: "u1" };
-    expect(pwaDatabaseName(wsScope)).toBe("kvitbit-pwa:u1:w1");
-    expect(pwaDatabaseName(accScope)).toBe("kvitbit-pwa:u1:account");
-    expect(parseScope("kvitbit-pwa:u1:w1")).toEqual(Option.some(wsScope));
-    expect(parseScope("kvitbit-pwa:u1:account")).toEqual(Option.some(accScope));
-    expect(parseScope("kvitbit-web:u1:w1")).toEqual(Option.none());
-    expect(parseScope("kvitbit-expense-capture")).toEqual(Option.none());
+    expect(databaseNameFor(PWA_NAMESPACE, wsScope)).toBe("kvitbit-pwa:u1:w1");
+    expect(databaseNameFor(PWA_NAMESPACE, accScope)).toBe("kvitbit-pwa:u1:account");
+    expect(parseScope(PWA_NAMESPACE, "kvitbit-pwa:u1:w1")).toEqual(Option.some(wsScope));
+    expect(parseScope(PWA_NAMESPACE, "kvitbit-pwa:u1:account")).toEqual(Option.some(accScope));
+    expect(parseScope(PWA_NAMESPACE, "kvitbit-web:u1:w1")).toEqual(Option.none());
+    expect(parseScope(PWA_NAMESPACE, "kvitbit-expense-capture")).toEqual(Option.none());
   });
 
   test("PWA SCOPE_VERSION matches the known INTENT_KINDS vocabulary (ADR-0014 invariant 2)", () => {

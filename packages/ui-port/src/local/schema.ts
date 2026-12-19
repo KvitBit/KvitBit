@@ -126,7 +126,7 @@ export const isReviewKind = (kind: IntentKind) =>
   kind === "contacts.update" || kind === "documents.editDraft";
 
 /** Kinds that create a record and replay by `Idempotency-Key`. */
-export const CREATE_KINDS: ReadonlyArray<IntentKind> = [
+const CREATE_KINDS: ReadonlyArray<IntentKind> = [
   "templates.create",
   "priceList.create",
   "expenses.record",
@@ -136,7 +136,7 @@ export const CREATE_KINDS: ReadonlyArray<IntentKind> = [
 export const isCreateKind = (kind: IntentKind): boolean => CREATE_KINDS.includes(kind);
 
 /** Idempotent field-level writes that carry no optimistic revision (`expectedRevision === null`). */
-export const UNREVISIONED_KINDS: ReadonlyArray<IntentKind> = [
+const UNREVISIONED_KINDS: ReadonlyArray<IntentKind> = [
   "notifications.markRead",
   "notifications.updatePreferences",
   "workspaceNotifications.updatePreferences",
@@ -156,12 +156,10 @@ export const TargetRef = Schema.Union([
 export type TargetRef = typeof TargetRef.Type;
 
 /** Why a Blocked intent cannot drain without the user (ADR-0014 "Replies"). */
-export const BlockReason = Schema.Literals(["lostAccess", "notFound", "rejected"]);
-export type BlockReason = typeof BlockReason.Type;
+const BlockReason = Schema.Literals(["lostAccess", "notFound", "rejected"]);
 
 /** Why an intent is Stale: a 412, or the blocked or stale head before it was discarded or resolved. */
-export const StaleReason = Schema.Literals(["revisionChanged", "headResolved"]);
-export type StaleReason = typeof StaleReason.Type;
+const StaleReason = Schema.Literals(["revisionChanged", "headResolved"]);
 
 export const IntentState = Schema.Union([
   Schema.TaggedStruct("Queued", {}),
@@ -177,7 +175,6 @@ export const IntentState = Schema.Union([
   Schema.TaggedStruct("Unconfirmed", {}),
 ]);
 export type IntentState = typeof IntentState.Type;
-export type IntentStateTag = IntentState["_tag"];
 
 /**
  * One queued user intent (ADR-0014 "Outbox intents"). `requestKey` is minted once and reused on

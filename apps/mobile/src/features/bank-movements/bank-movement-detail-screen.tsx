@@ -20,6 +20,7 @@ import {
 import { formatDate, formatMoney } from "@kvitbit/ui-port/format";
 import { enumKey } from "@kvitbit/ui-port/i18n";
 import type { LocalStoreService } from "@kvitbit/ui-port/local";
+import { canWriteWorkspace } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Clock from "effect/Clock";
@@ -59,10 +60,9 @@ import {
   useOverlay,
 } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
-import { canWriteWorkspace } from "../dashboard/model";
-import { useRequestOwner } from "../documents/request-mutation";
 import { InfoHint } from "../shared/info-hint";
-import { forkFeatureEffect, runFeatureSync } from "../ui-effect";
+import { useRequestOwner } from "../shared/request-mutation";
+import { forkFeatureEffect, runFeatureSync } from "../shared/ui-effect";
 import { AllocationsListSection, SplitAllocationSection } from "./allocation-section";
 import {
   allocationProportions,

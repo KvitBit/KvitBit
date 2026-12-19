@@ -215,8 +215,7 @@ const SavePayload = Schema.Struct({
 });
 
 const encodeInput = Schema.encodeEffect(Schema.toCodecJson(TemplateInputSchema));
-const InputFields = Schema.Record(Schema.String, Schema.Unknown);
-const decodeInputFields = Schema.decodeUnknownEffect(InputFields);
+const decodeInputFields = Schema.decodeUnknownEffect(Schema.JsonObject);
 
 /** Field-level audit changes between two saved inputs (encoded, so decimals compare by value). */
 const inputChanges = Effect.fn("Templates.inputChanges")(function* (
@@ -822,8 +821,8 @@ const audit = (
   action: string,
   changes: ReadonlyArray<{
     readonly path: string;
-    readonly before: unknown;
-    readonly after: unknown;
+    readonly before: Schema.Json;
+    readonly after: Schema.Json;
   }>,
 ) =>
   appendAudit(caller, {

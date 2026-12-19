@@ -1,4 +1,4 @@
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import type { ReactElement } from "react";
@@ -8,15 +8,15 @@ import { SessionContext, type SessionState } from "../../session/session-context
 import { SessionProvider } from "../../session/session-provider";
 import { clientRoot } from "../../testing/client-root";
 import { allText, findAll, hostTree } from "../../testing/element-tree";
-import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
+import { expoRouterStandIn, installExpoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { TestProviders } from "../../testing/providers";
 import { recordedOverlay } from "../../testing/recorded-overlay";
 import { TestWindowDimensions } from "../../testing/window-dimensions";
-import { parseErrorKind } from "./auth-links";
-import type { AuthClient } from "./auth-port";
+import { parseErrorKind } from "../shared/auth-links";
+import type { AuthClient } from "../shared/auth-port";
 
 const replacements: string[] = [];
-mock.module("expo-router", () => {
+installExpoRouterStandIn(() => {
   const standIn = expoRouterStandIn();
   return {
     ...standIn,
@@ -34,7 +34,7 @@ const { AuthMethods } = await import("./auth-methods");
 const { AuthLinkScreen } = await import("./auth-link-screen");
 const { BotProofWidget } = await import("./bot-proof-widget");
 const { CheckEmailScreen } = await import("./check-email-screen");
-const { ErrorScreen } = await import("./error-screen");
+const { ErrorScreen } = await import("../shared/error-screen");
 const { ResetPasswordScreen } = await import("./reset-password-screen");
 const { SignInScreen, safeReturnTo } = await import("./sign-in-screen");
 const { buildSignUpMethods } = await import("./auth-method-helpers");
@@ -290,13 +290,12 @@ describe("auth screens", () => {
   });
 
   test("buildSignUpMethods scales OAuth and passkey toggle into 2 large plus compact row on overflow", () => {
-    const { t, local } = makeI18n("en", () => undefined);
+    const { t } = makeI18n("en", () => undefined);
     const selected: string[] = [];
     const modes: string[] = [];
 
     const openOverflow = buildSignUpMethods({
       t,
-      local,
       method: "password",
       invited: false,
       busy: false,
@@ -318,7 +317,6 @@ describe("auth screens", () => {
 
     const passkeyMode = buildSignUpMethods({
       t,
-      local,
       method: "passkey",
       invited: false,
       busy: false,
@@ -337,7 +335,6 @@ describe("auth screens", () => {
 
     const invitedOverflow = buildSignUpMethods({
       t,
-      local,
       method: "password",
       invited: true,
       busy: false,

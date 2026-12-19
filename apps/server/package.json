@@ -36,5 +36,10 @@
     "drizzle-orm": "1.0.0-rc.5",
     "effect": "4.2.1",
     "posthog-node": "^6.8.4"
+  },
+  "devDependencies": {
+    "@kvitbit/alchemy": "workspace:*",
+    "@kvitbit/mobile": "workspace:*",
+    "@kvitbit/web": "workspace:*"
   }
 }

@@ -56,7 +56,7 @@ const isFakturoidInvoicesCsv = (content: string): boolean => {
   );
 };
 
-export const detectFormat = (file: ImportFileInput): DetectedFormat => {
+const detectFormat = (file: ImportFileInput): DetectedFormat => {
   const lowerName = EffectString.toLowerCase(file.name);
   const trimmed = EffectString.trim(file.content);
 

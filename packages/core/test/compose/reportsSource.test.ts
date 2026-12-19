@@ -30,42 +30,34 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import * as Ref from "effect/Ref";
-import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 import { ReportsSourceLive } from "../../src/compose/reportsSource";
 import { ContactsRepo, ContactsRepoMemory } from "../../src/modules/contacts/repo";
-import {
-  DocumentFixtures,
-  DocumentPayments,
-  DocumentsRepo,
-  DocumentsRepoMemory,
-} from "../../src/modules/documents";
+import { DocumentPayments, DocumentsRepo } from "../../src/modules/documents";
 import { DeliveriesRepo, DeliveriesRepoMemory } from "../../src/modules/documents/deliveries/repo";
 import type { DocumentRecord } from "../../src/modules/documents/record";
-import {
-  ExpenseRecordsLive,
-  ExpensesRepo,
-  ExpensesRepoMemory,
-  ExpensesTestLayer,
-  FakeSupplierDirectory,
-} from "../../src/modules/expenses";
+import { ExpenseRecordsLive, ExpensesRepo } from "../../src/modules/expenses";
 import { NumberingSeries } from "../../src/modules/numbering";
-import {
-  PaymentsRepo,
-  PaymentsRepoMemory,
-  PaymentsTestLayer,
-  PaymentViewData,
-} from "../../src/modules/payments";
+import { PaymentsRepo } from "../../src/modules/payments";
 import { ReportCompute } from "../../src/modules/reports";
 import type { DateRange, StoredFx } from "../../src/modules/reports/source";
 import { ReportsSource } from "../../src/modules/reports/source";
 import { ShareLinkId } from "../../src/modules/sharelinks/record";
 import { ShareLinksRepo, ShareLinksRepoMemory } from "../../src/modules/sharelinks/repo";
 import { TaxProfilesRepoMemory } from "../../src/modules/taxProfile/repo";
-import { WorkspacesTestLayer } from "../../src/modules/workspaces";
 import { WorkspacesRepo, WorkspacesRepoMemory } from "../../src/modules/workspaces/repo";
 import { CoreStore, StoreUnavailable } from "../../src/store/CoreStore";
-import { InMemoryPortsLive } from "../../src/testing";
+import {
+  DocumentFixtures,
+  DocumentsRepoMemory,
+  ExpensesRepoMemory,
+  ExpensesTestLayer,
+  FakeSupplierDirectory,
+  InMemoryPortsLive,
+  PaymentsRepoMemory,
+  PaymentsTestLayer,
+  WorkspacesTestLayer,
+} from "../../src/testing";
 import { member, runTest, TEST_NOW, WORKSPACE_A, WORKSPACE_B } from "../helpers";
 import {
   as,
@@ -344,8 +336,8 @@ describe("ReportsSourceLive repository failures", () => {
           const store = yield* CoreStore;
           const expense = yield* recordExpense({
             ...czkInput,
-            currency: "EUR",
-            taxableSupplyOn: "2026-11-22",
+            currency: EUR,
+            taxableSupplyOn: IsoDate.make("2026-11-22"),
           });
           yield* insertExpensePayment(store, expense);
           const contacts = yield* ContactsRepo;
@@ -414,7 +406,7 @@ describe("ReportsSourceLive", () => {
         yield* pay(doc, "10");
         const removed = yield* pay(doc, "10");
         const payments = yield* Payments;
-        const removedView = yield* Schema.decodeUnknownEffect(PaymentViewData)(removed.payment);
+        const removedView = removed.payment;
         yield* payments.remove(caller, removedView.id, "duplicate");
 
         const deliveries = yield* DeliveriesRepo;
@@ -558,8 +550,8 @@ describe("ReportsSourceLive", () => {
 
           const expense = yield* recordExpense({
             ...czkInput,
-            currency: "EUR",
-            taxableSupplyOn: "2026-11-22",
+            currency: EUR,
+            taxableSupplyOn: IsoDate.make("2026-11-22"),
           });
           yield* recordExpense({ status: "incomplete" });
           const store = yield* CoreStore;
@@ -841,7 +833,7 @@ describe("ReportsSourceLive", () => {
           ws.create(accountOf(OWNER), { name: "Acme s.r.o." }),
         );
         const change = IssuingEntityPatch.make({
-          taxRegime: { regime: "vat_payer", effectiveFrom: "2027-01-01" },
+          taxRegime: { regime: "vat_payer", effectiveFrom: IsoDate.make("2027-01-01") },
         });
         yield* as(owner, ws.updateIssuingEntity(owner, change, 1));
         return {

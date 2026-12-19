@@ -22,6 +22,7 @@ import Trash2 from "lucide-react-native/icons/trash";
 import { useMemo, useState } from "react";
 import { View } from "react-native";
 import { type I18n, useI18n } from "../../i18n/i18n-provider";
+import { copyToClipboard } from "../../platform/clipboard";
 import { useApi, useRemote } from "../../runtime/api-runtime";
 import {
   Badge,
@@ -39,9 +40,8 @@ import {
   useOverlay,
 } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
-import { forkFeatureEffect } from "../ui-effect";
+import { forkFeatureEffect } from "../shared/ui-effect";
 import { canManageApiKeys } from "./permissions";
-import { copyToClipboard } from "./platform-helpers";
 import {
   type FormErrorState,
   fieldErrorText,

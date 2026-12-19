@@ -38,14 +38,14 @@ import {
   todayPrague,
 } from "./shared.etsx";
 
-export const QuickActionSelection = Schema.Struct({
+const QuickActionSelection = Schema.Struct({
   kind: Schema.Literals(["payment", "share"]),
   id: DocumentId,
   number: Schema.String,
 });
-export type QuickActionSelection = typeof QuickActionSelection.Type;
+type QuickActionSelection = typeof QuickActionSelection.Type;
 
-export const QuickActionLoaded = Schema.Struct({
+const QuickActionLoaded = Schema.Struct({
   kind: Schema.Literals(["payment", "share"]),
   id: DocumentId,
   document: DocumentView,
@@ -53,7 +53,7 @@ export const QuickActionLoaded = Schema.Struct({
   requestKey: Schema.String,
   paidOn: IsoDate,
 });
-export type QuickActionLoaded = typeof QuickActionLoaded.Type;
+type QuickActionLoaded = typeof QuickActionLoaded.Type;
 
 export const QuickActionModel = Schema.Struct({
   selection: Schema.NullOr(QuickActionSelection),

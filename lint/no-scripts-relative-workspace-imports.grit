@@ -1,0 +1,14 @@
+engine biome(1.0)
+language js(typescript, jsx)
+
+// Scripts import workspace packages through declared package exports instead of relative paths.
+or {
+  JsModuleSource() as $source,
+  JsCallExpression(callee=r"^require$", arguments=JsCallArguments(args=[
+    JsStringLiteralExpression() as $source
+  ])),
+  JsImportCallExpression(arguments=JsCallArguments(args=[JsStringLiteralExpression() as $source]))
+} where {
+  $source <: r"^[\x22'\x60](?:\.\./)+(?:apps|packages|infra)(?:/.*)?[\x22'\x60]$",
+  register_diagnostic(span=$source, message="[no-scripts-relative-workspace-imports] Import workspace modules through declared package exports instead of relative paths into apps/, packages/, or infra/.", severity="error")
+}

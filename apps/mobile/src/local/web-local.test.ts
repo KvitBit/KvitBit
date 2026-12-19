@@ -1,4 +1,12 @@
 import { describe, expect, test } from "bun:test";
+import type {
+  CoordinationEnvironment,
+  IdbEnvironment,
+  KeyValueEnvironment,
+  LockRequester,
+  NoticeChannel,
+} from "@kvitbit/local-adapters/browser";
+import { makeSite } from "@kvitbit/local-adapters/remote";
 import {
   KeyValue,
   type KeyValueService,
@@ -8,6 +16,7 @@ import {
   type LocalPersistenceService,
   type StorageScope,
 } from "@kvitbit/ui-port/local";
+import { olderDetails } from "@kvitbit/ui-port/testing";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -15,17 +24,9 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
-import { olderDetails } from "../../../../packages/ui-port/test/local/backfill.testkit";
-
-import {
-  type CoordinationEnvironment,
-  layer as coordinationLayer,
-  type LockRequester,
-  type NoticeChannel,
-} from "./coordination.web";
-import { type IdbEnvironment, layer as idbLayer } from "./idb/persistence.web";
-import { type KeyValueEnvironment, layer as kvLayer } from "./key-value.web";
-import { makeSite } from "./remote/site";
+import { layer as coordinationLayer } from "./coordination.web";
+import { layer as kvLayer } from "./key-value.web";
+import { layer as idbLayer } from "./persistence.web";
 
 const asIdb = <T, V>(value: V): T => {
   const erased: unknown = value;
@@ -551,7 +552,7 @@ test("PWA resumes a failed batch and opens older expenses and drafts offline", a
   const result = await adapter.pipe(olderDetails, Effect.runPromise);
   expect(result).toEqual({
     offset: 50,
-    firstOnSecondPage: { id: "e-5-5", status: "complete" },
+    firstOnSecondPage: { id: "0193a000-0000-7000-8000-000005000005", status: "complete" },
     cursor: null,
     draft: "0193a000-0000-7000-8000-000000000108",
     source: "cache",
@@ -563,7 +564,7 @@ test("PWA resumes a failed batch and opens older expenses and drafts offline", a
 }, 30000);
 
 test("mobile LocalRemote exposes exactly the approved operations", async () => {
-  const { LocalRemoteLive } = await import("./remote");
+  const { LocalRemoteLive } = await import("@kvitbit/local-adapters/remote");
   const { LocalRemote, LOCAL_POLICY } = await import("@kvitbit/ui-port/local");
   const { layer, sessionCookie } = await import("@kvitbit/ui-port/api/transport");
   const FetchHttpClient = await import("effect/http/FetchHttpClient");
@@ -576,7 +577,7 @@ test("mobile LocalRemote exposes exactly the approved operations", async () => {
   }).pipe(Layer.provideMerge(FetchHttpClient.layer));
   const client = await Effect.runPromise(
     LocalRemote.useSync((r) => r.online(() => Effect.void)).pipe(
-      Effect.provide(LocalRemoteLive.pipe(Layer.provide(transport))),
+      Effect.provide(LocalRemoteLive().pipe(Layer.provide(transport))),
     ),
   );
   for (const [group, ops] of Rec.toEntries(LOCAL_POLICY)) {

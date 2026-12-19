@@ -1,7 +1,6 @@
 /**
- * Write headers (ui-port-contracts section 2.3, AG-UI-1): one UUIDv7 `Idempotency-Key` per user
- * intent, minted on the first submit, reused on every retry, cleared on success, on edit, or when
- * the server reports `Conflict{idempotency_mismatch}`; `If-Match` carries the loaded revision.
+ * Write headers (ui-port-contracts section 2.3, AG-UI-1): UUIDv7 `Idempotency-Key` generation and
+ * `Idempotency-Key` / `If-Match` header builders.
  */
 
 import { type EntityTag, entityTag, type IdempotencyKey } from "@kvitbit/api-contract";
@@ -9,11 +8,8 @@ import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
-import * as Option from "effect/Option";
 import * as Random from "effect/Random";
 import * as Str from "effect/String";
-
-import { describeError, type UiError } from "./errors";
 
 const hex = (n: number, width: number): string => Fn.pipe(n.toString(16), Str.padStart(width, "0"));
 
@@ -35,30 +31,6 @@ export const uuidV7: Effect.Effect<string> = Effect.gen(function* () {
   );
   return `${Fn.pipe(time, Str.slice(0, 8))}-${Fn.pipe(time, Str.slice(8))}-${randA}-${randB}-${tail}`;
 });
-
-/** The intent's key: the one already stored, else a fresh UUIDv7. */
-export const ensureRequestKey = (
-  current: Option.Option<IdempotencyKey>,
-): Effect.Effect<IdempotencyKey> =>
-  Option.isSome(current) ? Effect.succeed(current.value) : uuidV7;
-
-/** What to keep after an attempt: cleared on success or on idempotency_mismatch, else reused. */
-export const keyAfter: {
-  (
-    outcome: { readonly _tag: "Ok" } | { readonly _tag: "Err"; readonly error: UiError },
-  ): (current: Option.Option<IdempotencyKey>) => Option.Option<IdempotencyKey>;
-  (
-    current: Option.Option<IdempotencyKey>,
-    outcome: { readonly _tag: "Ok" } | { readonly _tag: "Err"; readonly error: UiError },
-  ): Option.Option<IdempotencyKey>;
-} = Fn.dual(
-  2,
-  (
-    current: Option.Option<IdempotencyKey>,
-    outcome: { readonly _tag: "Ok" } | { readonly _tag: "Err"; readonly error: UiError },
-  ): Option.Option<IdempotencyKey> =>
-    outcome._tag === "Ok" || describeError(outcome.error).clearRequestKey ? Option.none() : current,
-);
 
 export const idempotencyHeaders = (
   key: IdempotencyKey,

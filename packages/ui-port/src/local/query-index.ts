@@ -24,7 +24,7 @@ export interface QueryIndex {
 
 const RecordSchema = Schema.Record(Schema.String, Schema.Json);
 const decodeRecord = Schema.decodeUnknownOption(RecordSchema);
-export const MAX_QUERY_INDEXES = 24;
+const MAX_QUERY_INDEXES = 24;
 
 const asRow = (value: Schema.Json): Option.Option<Row> => decodeRecord(value);
 

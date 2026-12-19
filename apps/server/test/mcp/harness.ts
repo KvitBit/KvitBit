@@ -160,7 +160,8 @@ export const makeMcpHarness = (options: McpHarnessOptions = {}) => {
   ).pipe(Layer.provideMerge(TestClock.layer()));
   const core = ServerDocumentProjectionsLive.pipe(
     Layer.provideMerge(
-      WebhooksLive.pipe(
+      // Layer.fresh avoids sharing memoMap with SqlTestCore's default WebhookSecretGeneratorTest wiring.
+      Layer.fresh(WebhooksLive).pipe(
         Layer.provideMerge(
           Layer.mergeAll(
             layerDisabledWebhooks,

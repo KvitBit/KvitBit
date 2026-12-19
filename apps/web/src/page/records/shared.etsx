@@ -963,10 +963,7 @@ export const formatBytes = (bytes: number): string => {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 };
 
-export {
-  ISO_CURRENCY_CODES as CURRENCIES,
-  ISO_CURRENCY_OPTIONS as CURRENCY_SELECT_OPTIONS,
-} from "@kvitbit/domain/contract";
+export { ISO_CURRENCY_OPTIONS as CURRENCY_SELECT_OPTIONS } from "@kvitbit/domain/contract";
 
 export const VAT_TREATMENTS: ReadonlyArray<VatTreatment> = [
   "standard",

@@ -24,15 +24,19 @@ import { normalizeContact } from "../../src/page/records/shared.etsx";
 import { ctxFor, DEMO_USER, DEMO_WORKSPACE, testLocalStore, WS } from "../support";
 import { testRunApi } from "../support/local-store";
 
-const CONTACT_ID = "0193a000-0000-7000-8000-000000000201";
+const CONTACT_ID = ContactId.make("0193a000-0000-7000-8000-000000000201");
 const CONTACT_VIEW = {
   id: CONTACT_ID,
-  roles: ["customer"],
+  roles: ["customer" as const] as const,
   name: "Nordic Craft s.r.o.",
   ico: null,
   dic: null,
+  legalForm: null,
   address: { street: null, city: null, postalCode: null, country: "CZ" },
-  billingEmails: [],
+  billingEmails: [] as const,
+  phone: null,
+  note: null,
+  registryFetchedAt: null,
   defaults: {},
   archived: false,
   revision: 3,

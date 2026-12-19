@@ -4,14 +4,12 @@
  *   and `paymentQr` (SPAYD for CZK, EPC for EUR, rule D12) using the outstanding balance
  *   (`outstandingOf`, omitting QR for drafts/cancelled/paid/credited, flow 8.3) shared across
  *   HTTP, MCP, Share, and PDF.
- * - Frozen delivery snapshot attachment (`attachDeliverySnapshot` / `readDeliverySnapshot`) and
- *   SQL transactional projection helper (`projectDocumentFromSql`) used by `DeliveriesRepoSql`
+ * - SQL transactional projection helper (`projectDocumentFromSql`) used by `DeliveriesRepoSql`
  *   (J3) and `CoreStoreSql` (C3).
  * - Revision-aware reconstruction from audit history (propagating `StoreUnavailable`, never
  *   substituting newer edited fields on read failure).
- * - Explicit template signal (`ExplicitPdfTemplate`) so `DocumentRendererLive` resolves the
- *   workspace default `pdfTemplate` AFTER core authorization (R1a) for Member and Export
- *   callers while honoring explicit overrides and frozen delivery templates.
+ * - Explicit `DocumentProjectionReplay` service declaring whether `CoreStore` persists projected
+ *   views in SQL (`PersistenceLive`) or uses in-memory replay caching (memory test harnesses).
  * - Canonical PDF cache key including both document revision and workspace revision (core-ports §5.5, W7).
  */
 
@@ -19,9 +17,12 @@ import { PDF_RENDERER_VERSION } from "@kvitbit/adapters/pdf";
 import { type PaymentQrPayload, forDocument as qrForDocument } from "@kvitbit/adapters/qr";
 import {
   CoreStore,
-  DocumentsModule,
+  type DocumentRecord,
   DocumentsRepo,
+  DocumentViewData,
+  type IssuerSnapshotRecord,
   makeRequestOutcome,
+  outstandingOf,
   ShareLinksRepo,
   type StoreUnavailable,
 } from "@kvitbit/core";
@@ -30,21 +31,19 @@ import {
   type AuditEntry,
   type Caller,
   type CurrencyCode,
-  DeliveryId,
   type DocumentId,
   type DocumentRelation,
   Documents,
   type DocumentView,
-  ImageRef,
   type IsoDate,
   type Locale,
-  PdfTemplate,
+  type PdfTemplate,
   PublicShareLinks,
   type SharedDocumentView,
   Templates,
   Unavailable,
   VatBreakdown,
-  WorkspaceId,
+  type WorkspaceId,
 } from "@kvitbit/domain/contract";
 import { BlobKey, RequestOutcome } from "@kvitbit/domain/ports";
 import * as Arr from "effect/Array";
@@ -58,89 +57,29 @@ import * as Order from "effect/Order";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-import * as SqlClient from "effect/sql/SqlClient";
+import type * as SqlClient from "effect/sql/SqlClient";
 
 const ZERO = BigDecimal.fromStringUnsafe("0");
-const DELIVERY_SNAPSHOT_SYMBOL = Symbol.for("kvitbit/server/DeliveryRenderSnapshot");
-const LEGACY_DELIVERY_SYMBOL = Symbol.for("kvitbit/server/LegacyDeliveryView");
-
-const DeliveryRenderSnapshot = Schema.Struct({
-  variableSymbol: Schema.NullOr(Schema.String),
-  orderNumber: Schema.NullOr(Schema.String),
-  note: Schema.NullOr(Schema.String),
-  amountDue: Schema.BigDecimal,
-  template: PdfTemplate,
-  branding: Schema.optional(
-    Schema.Struct({
-      workspaceRevision: Schema.Finite,
-      accentColor: Schema.String,
-      footerText: Schema.NullOr(Schema.String),
-      logo: Schema.NullOr(ImageRef),
-      stamp: Schema.NullOr(ImageRef),
-    }),
-  ),
-});
-export type DeliveryRenderSnapshot = typeof DeliveryRenderSnapshot.Type;
-export type DeliveryBrandingSnapshot = NonNullable<DeliveryRenderSnapshot["branding"]>;
-
-/** Attaches frozen J3 delivery snapshot metadata as a non-enumerable symbol on `view`. */
-export const attachDeliverySnapshot: {
-  (snapshot: DeliveryRenderSnapshot): (view: DocumentView) => DocumentView;
-  (view: DocumentView, snapshot: DeliveryRenderSnapshot): DocumentView;
-} = Fn.dual(2, (view: DocumentView, snapshot: DeliveryRenderSnapshot): DocumentView => {
-  Object.defineProperty(view, DELIVERY_SNAPSHOT_SYMBOL, {
-    value: snapshot,
-    enumerable: false,
-    configurable: true,
-    writable: false,
-  });
-  return view;
-});
-
-/** Validates attached delivery metadata before callers can fall back to live document data. */
-export const readDeliverySnapshot = (view: DocumentView): DeliveryRenderSnapshot | undefined => {
-  if (!(DELIVERY_SNAPSHOT_SYMBOL in view)) return;
-  const snapshot = view[DELIVERY_SNAPSHOT_SYMBOL];
-  Schema.asserts(DeliveryRenderSnapshot, snapshot);
-  return snapshot;
-};
-
-const LegacyDeliveryInfo = Schema.Struct({
-  deliveryId: DeliveryId,
-  workspaceId: WorkspaceId,
-});
-type LegacyDeliveryInfo = typeof LegacyDeliveryInfo.Type;
-
-/** Marks a delivery `view` decoded from a legacy row that lacked `__snapshot`. */
-export const markLegacyDeliveryView: {
-  (info: LegacyDeliveryInfo): (view: DocumentView) => DocumentView;
-  (view: DocumentView, info: LegacyDeliveryInfo): DocumentView;
-} = Fn.dual(2, (view: DocumentView, info: LegacyDeliveryInfo): DocumentView => {
-  Object.defineProperty(view, LEGACY_DELIVERY_SYMBOL, {
-    value: info,
-    enumerable: false,
-    configurable: true,
-    writable: false,
-  });
-  return view;
-});
-
-/** Returns legacy delivery metadata when `view` came from a legacy row without frozen `__snapshot`. */
-export const readLegacyDeliveryInfo = (view: DocumentView): LegacyDeliveryInfo | undefined => {
-  if (!(LEGACY_DELIVERY_SYMBOL in view)) return;
-  const legacy = view[LEGACY_DELIVERY_SYMBOL];
-  Schema.asserts(LegacyDeliveryInfo, legacy);
-  return legacy;
-};
 
 /**
- * Signals whether the caller explicitly specified a `template` override on `Documents.pdf`.
- * Absent or `false` lets `DocumentRendererLive` apply the workspace default `pdfTemplate`
- * after core authorization (R1a), covering Member and Export callers uniformly.
+ * Declares whether the active `CoreStore` persists already-projected document views in its SQL
+ * request log (`CoreStoreSql.completeLoggedRequest`) or relies on in-memory replay caching in
+ * `ServerDocumentProjectionsLive` (memory test harnesses).
  */
-export class ExplicitPdfTemplate extends Context.Service<ExplicitPdfTemplate, boolean>()(
-  "@kvitbit/server/projections/documents/ExplicitPdfTemplate",
-) {}
+export class DocumentProjectionReplay extends Context.Service<
+  DocumentProjectionReplay,
+  { readonly sqlRequestLog: boolean }
+>()("@kvitbit/server/projections/documents/DocumentProjectionReplay") {}
+
+export const DocumentProjectionReplaySql: Layer.Layer<DocumentProjectionReplay> = Layer.succeed(
+  DocumentProjectionReplay,
+  { sqlRequestLog: true },
+);
+
+export const DocumentProjectionReplayMemory: Layer.Layer<DocumentProjectionReplay> = Layer.succeed(
+  DocumentProjectionReplay,
+  { sqlRequestLog: false },
+);
 
 const sha256HexSync = (value: string): string =>
   new Bun.CryptoHasher("sha256").update(value).digest("hex");
@@ -174,7 +113,7 @@ export interface DocumentPaymentQrInput {
   readonly number: string | null;
   readonly currency: CurrencyCode;
   readonly amount: BigDecimal.BigDecimal;
-  readonly issuer: DocumentsModule.IssuerSnapshotRecord;
+  readonly issuer: IssuerSnapshotRecord;
   readonly variableSymbol?: string | null | undefined;
   readonly dueOn: IsoDate | null;
 }
@@ -215,7 +154,7 @@ const VatBreakdownJson = Schema.toCodecJson(VatBreakdown);
 const decodeTotals = Schema.decodeUnknownEffect(
   Schema.Union([Schema.fromJsonString(VatBreakdownJson), VatBreakdownJson]),
 );
-const IssuerSnapshotData = DocumentsModule.DocumentViewData.fields.issuer;
+const IssuerSnapshotData = DocumentViewData.fields.issuer;
 
 /**
  * Computes the exact frozen fields (`variableSymbol`, `orderNumber`, `note`, `amountDue`,
@@ -231,7 +170,7 @@ export const projectDocumentFromSql = Effect.fn("projectDocumentFromSql")(functi
     readonly status: DocumentView["status"];
     readonly number: string | null;
     readonly currency: CurrencyCode;
-    readonly issuer: DocumentsModule.IssuerSnapshotRecord;
+    readonly issuer: IssuerSnapshotRecord;
     readonly dueOn: IsoDate | null;
   },
 ) {
@@ -294,7 +233,7 @@ export const projectDocumentFromSql = Effect.fn("projectDocumentFromSql")(functi
           ),
         { concurrency: 1 },
       ).pipe(Effect.orDie);
-      amountDue = DocumentsModule.outstandingOf(
+      amountDue = outstandingOf(
         {
           kind: docRow.kind,
           status: docRow.status,
@@ -355,7 +294,7 @@ const documentTextAtRevision = (
 
 const currentAmountDue = Effect.fnUntraced(function* (
   workspaceId: WorkspaceId,
-  record: DocumentsModule.DocumentRecord,
+  record: DocumentRecord,
   documentsRepo: DocumentsRepo["Service"],
 ) {
   if (record.status === "draft") {
@@ -369,7 +308,7 @@ const currentAmountDue = Effect.fnUntraced(function* (
   );
   const creditNotes =
     creditIds.length === 0 ? [] : yield* documentsRepo.getMany(workspaceId, creditIds);
-  return DocumentsModule.outstandingOf(record, creditNotes);
+  return outstandingOf(record, creditNotes);
 });
 
 const historicalAmountDue = (view: DocumentView) =>
@@ -388,7 +327,7 @@ const historicalAmountDue = (view: DocumentView) =>
 export const resolveDocumentFieldsAtRevision = (params: {
   readonly workspaceId: WorkspaceId;
   readonly view: DocumentView;
-  readonly record: DocumentsModule.DocumentRecord;
+  readonly record: DocumentRecord;
   readonly documentsRepo: DocumentsRepo["Service"];
   readonly coreStore?: CoreStore["Service"] | undefined;
 }): Effect.Effect<ResolvedDocumentFields, StoreUnavailable> =>
@@ -703,14 +642,7 @@ const projectDocumentOperations = (
   projectView: ProjectDocumentView,
 ): Pick<
   Documents["Service"],
-  | "preview"
-  | "edit"
-  | "lock"
-  | "unlock"
-  | "previewFinalInvoice"
-  | "previewCorrection"
-  | "get"
-  | "pdf"
+  "preview" | "edit" | "lock" | "unlock" | "previewFinalInvoice" | "previewCorrection" | "get"
 > => ({
   preview: Effect.fn("Documents.preview")((caller, input) =>
     baseDocuments
@@ -741,76 +673,75 @@ const projectDocumentOperations = (
   get: Effect.fn("Documents.get")((caller, id) =>
     baseDocuments.get(caller, id).pipe(Effect.flatMap((view) => projectView(caller, view))),
   ),
-  pdf: Effect.fn("Documents.pdf")((caller, id, opts) =>
-    baseDocuments
-      .pdf(caller, id, opts)
-      .pipe(Effect.provideService(ExplicitPdfTemplate, opts?.template !== undefined)),
-  ),
 });
 
-const ProjectedDocumentsLive: Layer.Layer<Documents, never, Documents | CoreStore | DocumentsRepo> =
-  Layer.effect(
-    Documents,
-    Effect.gen(function* () {
-      const baseDocuments = yield* Documents;
-      const coreStore = yield* CoreStore;
-      const documentsRepo = yield* DocumentsRepo;
-      const sqlClient = yield* Effect.serviceOption(SqlClient.SqlClient);
-      const hasSqlRequestLog = Option.isSome(sqlClient);
-      const projectView: ProjectDocumentView = (caller, view, wasReplayed) =>
-        projectMemberDocumentView(
+const ProjectedDocumentsLive: Layer.Layer<
+  Documents,
+  never,
+  Documents | CoreStore | DocumentsRepo | DocumentProjectionReplay
+> = Layer.effect(
+  Documents,
+  Effect.gen(function* () {
+    const baseDocuments = yield* Documents;
+    const coreStore = yield* CoreStore;
+    const documentsRepo = yield* DocumentsRepo;
+    const { sqlRequestLog: hasSqlRequestLog } = yield* DocumentProjectionReplay;
+    const projectView: ProjectDocumentView = (caller, view, wasReplayed) =>
+      projectMemberDocumentView(
+        caller,
+        view,
+        documentsRepo,
+        coreStore,
+        hasSqlRequestLog,
+        wasReplayed,
+      );
+
+    return Documents.of({
+      ...baseDocuments,
+      ...projectDocumentOperations(baseDocuments, projectView),
+      ...projectKeyedDocumentWrites(baseDocuments, projectView, hasSqlRequestLog),
+    });
+  }),
+);
+
+const ProjectedTemplatesLive: Layer.Layer<
+  Templates,
+  never,
+  Templates | CoreStore | DocumentsRepo | DocumentProjectionReplay
+> = Layer.effect(
+  Templates,
+  Effect.gen(function* () {
+    const baseTemplates = yield* Templates;
+    const coreStore = yield* CoreStore;
+    const documentsRepo = yield* DocumentsRepo;
+    const { sqlRequestLog: hasSqlRequestLog } = yield* DocumentProjectionReplay;
+    const memoryReplays = new Map<string, DocumentView>();
+
+    return Templates.of({
+      ...baseTemplates,
+      use: Effect.fn("Templates.use")((caller, template, input, opts) =>
+        runKeyedProjection({
           caller,
-          view,
-          documentsRepo,
-          coreStore,
+          method: "templates.use",
+          requestKey: opts?.requestKey,
           hasSqlRequestLog,
-          wasReplayed,
-        );
-
-      return Documents.of({
-        ...baseDocuments,
-        ...projectDocumentOperations(baseDocuments, projectView),
-        ...projectKeyedDocumentWrites(baseDocuments, projectView, hasSqlRequestLog),
-      });
-    }),
-  );
-
-const ProjectedTemplatesLive: Layer.Layer<Templates, never, Templates | CoreStore | DocumentsRepo> =
-  Layer.effect(
-    Templates,
-    Effect.gen(function* () {
-      const baseTemplates = yield* Templates;
-      const coreStore = yield* CoreStore;
-      const documentsRepo = yield* DocumentsRepo;
-      const sqlClient = yield* Effect.serviceOption(SqlClient.SqlClient);
-      const hasSqlRequestLog = Option.isSome(sqlClient);
-      const memoryReplays = new Map<string, DocumentView>();
-
-      return Templates.of({
-        ...baseTemplates,
-        use: Effect.fn("Templates.use")((caller, template, input, opts) =>
-          runKeyedProjection({
-            caller,
-            method: "templates.use",
-            requestKey: opts?.requestKey,
-            hasSqlRequestLog,
-            memoryReplays,
-            identityOf: (v) => `${v.id}:${v.revision}`,
-            execute: baseTemplates.use(caller, template, input, opts),
-            project: (view, wasReplayed) =>
-              projectMemberDocumentView(
-                caller,
-                view,
-                documentsRepo,
-                coreStore,
-                hasSqlRequestLog,
-                wasReplayed,
-              ),
-          }),
-        ),
-      });
-    }),
-  );
+          memoryReplays,
+          identityOf: (v) => `${v.id}:${v.revision}`,
+          execute: baseTemplates.use(caller, template, input, opts),
+          project: (view, wasReplayed) =>
+            projectMemberDocumentView(
+              caller,
+              view,
+              documentsRepo,
+              coreStore,
+              hasSqlRequestLog,
+              wasReplayed,
+            ),
+        }),
+      ),
+    });
+  }),
+);
 
 const ProjectedPublicShareLinksLive: Layer.Layer<
   PublicShareLinks,
@@ -857,14 +788,17 @@ const ProjectedPublicShareLinksLive: Layer.Layer<
 
 /**
  * Wraps `Documents`, `Templates`, and `PublicShareLinks` with the server's canonical read
- * projections:
- * - populates `paymentQr` using the outstanding balance (`outstandingOf`, omitted for drafts
- *   and zero balances) and revision-aware `variableSymbol`;
- * - signals explicit template overrides on `Documents.pdf` without reading workspace state
- *   before core authorization (R1a).
+ * projections: populates `paymentQr` using the outstanding balance (`outstandingOf`, omitted
+ * for drafts and zero balances) and revision-aware `variableSymbol`.
  */
 export const ServerDocumentProjectionsLive: Layer.Layer<
   Documents | Templates | PublicShareLinks,
   never,
-  Documents | Templates | PublicShareLinks | CoreStore | DocumentsRepo | ShareLinksRepo
+  | Documents
+  | Templates
+  | PublicShareLinks
+  | CoreStore
+  | DocumentsRepo
+  | ShareLinksRepo
+  | DocumentProjectionReplay
 > = Layer.mergeAll(ProjectedDocumentsLive, ProjectedTemplatesLive, ProjectedPublicShareLinksLive);

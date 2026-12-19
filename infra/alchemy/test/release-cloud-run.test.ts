@@ -1,6 +1,10 @@
 import { expect, test } from "bun:test";
+import * as BunServices from "@effect/platform-bun/BunServices";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientError from "effect/http/HttpClientError";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as TestClock from "effect/testing/TestClock";
 import { makeCloudRun } from "../src/release/cloud-run";
 
@@ -18,27 +22,39 @@ const candidate = {
   inputs: {},
 };
 
+const noopHttp = HttpClient.make((request) =>
+  Effect.succeed(HttpClientResponse.fromWeb(request, new Response(null, { status: 404 }))),
+);
+
 test("managed release drift rejects traffic following an unpinned latest revision", async () => {
-  const cloud = makeCloudRun({
+  const cloud = await makeCloudRun({
     target: project,
     shell: () =>
       Effect.succeed(
         '{"status":{"url":"https://service.test","traffic":[{"revisionName":"stable","latestRevision":true,"percent":100}]}}',
       ),
-  });
+  }).pipe(
+    Effect.provideService(HttpClient.HttpClient, noopHttp),
+    Effect.provide(BunServices.layer),
+    Effect.runPromise,
+  );
   await expect(cloud.check(active).pipe(Effect.runPromise)).rejects.toThrow(
     "Cloud Run traffic differs",
   );
 });
 
 test("candidate smoke requires the declared LKG revision to carry all serving traffic", async () => {
-  const cloud = makeCloudRun({
+  const cloud = await makeCloudRun({
     target: project,
     shell: () =>
       Effect.succeed(
         '{"status":{"url":"https://service.test","traffic":[{"revisionName":"unrelated","percent":100},{"revisionName":"candidate","tag":"candidate","url":"https://candidate.test"}]}}',
       ),
-  });
+  }).pipe(
+    Effect.provideService(HttpClient.HttpClient, noopHttp),
+    Effect.provide(BunServices.layer),
+    Effect.runPromise,
+  );
   const failedProbe = Effect.gen(function* () {
     const fiber = yield* Effect.forkChild(cloud.candidate(candidate, active));
     yield* TestClock.adjust("65 seconds");
@@ -55,7 +71,7 @@ test.each([
 ])(
   "active smoke rejects an invalid static response at $path ($status, $mediaType)",
   async (invalid) => {
-    const cloud = fixtureCloud(invalid);
+    const cloud = await fixtureCloud(invalid);
     const smoke = Effect.gen(function* () {
       const fiber = yield* Effect.forkChild(cloud.active(active));
       yield* TestClock.adjust("65 seconds");
@@ -66,6 +82,23 @@ test.each([
 );
 
 function fixtureCloud(invalid?: { path: string; status: number; mediaType: string }) {
+  const client = HttpClient.make((request, url) =>
+    Effect.sync(() => {
+      const path = url.pathname;
+      if (path === "/readyz") {
+        return HttpClientResponse.fromWeb(request, Response.json({ status: "ok" }));
+      }
+      const mediaType = path === "/" ? "text/html; charset=utf-8" : "application/manifest+json";
+      const response = invalid?.path === path ? invalid : { status: 200, mediaType };
+      return HttpClientResponse.fromWeb(
+        request,
+        new Response(null, {
+          status: response.status,
+          headers: { "content-type": response.mediaType },
+        }),
+      );
+    }),
+  );
   return makeCloudRun({
     target: project,
     shell: (args) =>
@@ -74,28 +107,27 @@ function fixtureCloud(invalid?: { path: string; status: number; mediaType: strin
           ? '{"status":{"imageDigest":"sha256:stable"}}'
           : '{"status":{"url":"https://service.test","traffic":[{"revisionName":"stable","percent":100}]}}',
       ),
-    fetcher: (url) => {
-      const path = new URL(url).pathname;
-      if (path === "/readyz") return Promise.resolve(Response.json({ status: "ok" }));
-      const mediaType = path === "/" ? "text/html; charset=utf-8" : "application/manifest+json";
-      const response = invalid?.path === path ? invalid : { status: 200, mediaType };
-      return Promise.resolve(
-        new Response(null, {
-          status: response.status,
-          headers: { "content-type": response.mediaType },
-        }),
-      );
-    },
-  });
+  }).pipe(
+    Effect.provideService(HttpClient.HttpClient, client),
+    Effect.provide(BunServices.layer),
+    Effect.runPromise,
+  );
 }
 
 test("active smoke accepts readiness and both static mounts", async () => {
-  await expect(fixtureCloud().active(active).pipe(Effect.runPromise)).resolves.toBeUndefined();
+  const cloud = await fixtureCloud();
+  await expect(cloud.active(active).pipe(Effect.runPromise)).resolves.toBeUndefined();
 });
 
 test("candidate smoke rejects unhealthy readiness after validating candidate traffic and digest", async () => {
   const paths: string[] = [];
-  const cloud = makeCloudRun({
+  const client = HttpClient.make((request, url) =>
+    Effect.sync(() => {
+      paths.push(url.href);
+      return HttpClientResponse.fromWeb(request, Response.json({ status: "unhealthy" }));
+    }),
+  );
+  const cloud = await makeCloudRun({
     target: project,
     shell: (args) =>
       Effect.succeed(
@@ -103,11 +135,11 @@ test("candidate smoke rejects unhealthy readiness after validating candidate tra
           ? '{"status":{"imageDigest":"sha256:candidate"}}'
           : '{"status":{"url":"https://service.test","traffic":[{"revisionName":"stable","percent":100},{"revisionName":"candidate","tag":"candidate","url":"https://candidate.test"}]}}',
       ),
-    fetcher: (url) => {
-      paths.push(url);
-      return Promise.resolve(Response.json({ status: "unhealthy" }));
-    },
-  });
+  }).pipe(
+    Effect.provideService(HttpClient.HttpClient, client),
+    Effect.provide(BunServices.layer),
+    Effect.runPromise,
+  );
   const smoke = Effect.gen(function* () {
     const fiber = yield* Effect.forkChild(cloud.candidate(candidate, active));
     yield* TestClock.adjust("65 seconds");
@@ -124,7 +156,13 @@ test.each([
   "internal-LB candidate smoke verifies revision Ready=$readyStatus without direct *.run.app HTTP",
   async ({ readyStatus, passes }) => {
     let fetched = 0;
-    const cloud = makeCloudRun({
+    const client = HttpClient.make((request) =>
+      Effect.sync(() => {
+        fetched++;
+        return HttpClientResponse.fromWeb(request, new Response(null, { status: 404 }));
+      }),
+    );
+    const cloud = await makeCloudRun({
       target: project,
       shell: (args) =>
         Effect.succeed(
@@ -132,11 +170,11 @@ test.each([
             ? `{"status":{"imageDigest":"sha256:candidate","conditions":[{"type":"Ready","status":"${readyStatus}"}]}}`
             : '{"metadata":{"annotations":{"run.googleapis.com/ingress":"internal-and-cloud-load-balancing"}},"status":{"url":"https://service.test","traffic":[{"revisionName":"stable","percent":100},{"revisionName":"candidate","tag":"candidate","url":"https://candidate.test"}]}}',
         ),
-      fetcher: () => {
-        fetched++;
-        return Promise.resolve(new Response(null, { status: 404 }));
-      },
-    });
+    }).pipe(
+      Effect.provideService(HttpClient.HttpClient, client),
+      Effect.provide(BunServices.layer),
+      Effect.runPromise,
+    );
     const result = await Effect.gen(function* () {
       const fiber = yield* Effect.forkChild(cloud.candidate(candidate, active).pipe(Effect.result));
       yield* TestClock.adjust("65 seconds");
@@ -149,7 +187,17 @@ test.each([
 
 test("GCP cutback checks the untagged revision while Cloudflare still serves", async () => {
   const commands: string[][] = [];
-  const cloud = makeCloudRun({
+  const client = HttpClient.make((request) =>
+    Effect.fail(
+      new HttpClientError.HttpClientError({
+        reason: new HttpClientError.TransportError({
+          request,
+          cause: new Error("An untagged revision has no public URL"),
+        }),
+      }),
+    ),
+  );
+  const cloud = await makeCloudRun({
     target: project,
     shell: (args) => {
       commands.push([...args]);
@@ -159,8 +207,11 @@ test("GCP cutback checks the untagged revision while Cloudflare still serves", a
           : '{"status":{"url":"https://service.test","traffic":[{"revisionName":"stable","percent":100}]}}',
       );
     },
-    fetcher: () => Promise.reject(new Error("An untagged revision has no public URL")),
-  });
+  }).pipe(
+    Effect.provideService(HttpClient.HttpClient, client),
+    Effect.provide(BunServices.layer),
+    Effect.runPromise,
+  );
   const serving = { ...active, inputs: { KVITBIT_EDGE_PROVIDER: "cloudflare" } };
   const cutback = { ...active, revision: "cutback", imageDigest: "sha256:cutback" };
   await expect(cloud.candidate(cutback, serving).pipe(Effect.runPromise)).resolves.toBeUndefined();

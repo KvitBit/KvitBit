@@ -1,4 +1,4 @@
-import { describe, expect, mock, spyOn, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import * as Arr from "effect/Array";
 import * as Str from "effect/String";
 import { act } from "react";
@@ -6,9 +6,9 @@ import { AppState, type AppStateStatus, NativeModules } from "react-native";
 import { clientRoot, waitForRender } from "../testing/client-root";
 import type { UpgradeRequired } from "./app-version";
 import * as appVersion from "./app-version";
-import { expoUpdatesStandIn } from "./expo-updates-stand-in";
+import { installExpoUpdatesStandIn } from "./expo-updates-stand-in";
 
-mock.module("expo-updates", () => expoUpdatesStandIn);
+installExpoUpdatesStandIn();
 const Updates = await import("expo-updates");
 const { useAppUpdate } = await import("./use-app-update");
 const { useLaunchUpdate } = await import("./use-launch-update");

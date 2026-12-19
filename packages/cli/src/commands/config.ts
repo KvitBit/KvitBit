@@ -1,5 +1,5 @@
 /** `kvitbit config set|show|clear`: the stored API key, Workspace and base URL. */
-import { CLI_DEFAULT_BASE_URL, CLI_GROUPS } from "@kvitbit/api-contract";
+import { CLI_GROUPS } from "@kvitbit/api-contract";
 import { WorkspaceId } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Console from "effect/Console";
@@ -8,25 +8,21 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
-import * as Stdio from "effect/Stdio";
-import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 import { session } from "../api";
 import { usageError } from "../errors";
+import { readStdinKey } from "../input";
 import { printJson, renderRecord } from "../output";
 import { root } from "../root";
 import {
   checkBaseUrl,
   clearStored,
   configPath,
-  dropPreviousEntry,
   type GlobalFlags,
-  persistApiKey,
   type Resolved,
-  readStored,
   redactApiKey,
   type StoredConfig,
-  writeStored,
+  saveStoredConfig,
 } from "../settings";
 import { switchFlag } from "../spec";
 
@@ -36,13 +32,6 @@ interface Update {
   readonly workspace: Option.Option<string>;
   readonly baseUrl: Option.Option<string>;
 }
-
-/** Reads the key from stdin, so it stays out of shell history and the process list. */
-const readStdinKey = Effect.fn("cli.config.readStdinKey")(function* () {
-  const stdio = yield* Stdio.Stdio;
-  const text = yield* stdio.stdin.pipe(Stream.decodeText, Stream.mkString);
-  return Str.trim(text);
-});
 
 const readUpdate = Effect.fn("cli.config.readUpdate")(function* (
   flags: GlobalFlags,
@@ -72,7 +61,6 @@ const checkUpdate = Effect.fn("cli.config.checkUpdate")(function* (update: Updat
 
 const merge = (stored: StoredConfig, update: Update): StoredConfig => ({
   ...stored,
-  ...Option.match(update.apiKey, { onNone: () => ({}), onSome: (apiKey) => ({ apiKey }) }),
   ...Option.match(update.workspace, {
     onNone: () => ({}),
     onSome: (workspaceId) => ({ workspaceId }),
@@ -90,19 +78,12 @@ const set = Command.make(
     const update = yield* readUpdate(flags, apiKeyStdin);
     yield* checkUpdate(update);
     const path = yield* configPath();
-    const previous = yield* readStored(path);
-    const stored = yield* Option.match(update.apiKey, {
-      onNone: () => Effect.succeed(merge(previous, update)),
-      onSome: (apiKey) =>
-        persistApiKey(
-          path,
-          previous,
-          apiKey,
-          Option.getOrElse(update.baseUrl, () => previous.baseUrl ?? CLI_DEFAULT_BASE_URL),
-        ).pipe(Effect.map((saved) => merge(saved.stored, { ...update, apiKey: Option.none() }))),
+    yield* saveStoredConfig({
+      file: path,
+      apiKey: update.apiKey,
+      baseUrl: update.baseUrl,
+      build: (current) => merge(current, update),
     });
-    yield* writeStored({ file: path, stored });
-    yield* dropPreviousEntry(previous, stored);
     yield* flags.json
       ? printJson({
           path,

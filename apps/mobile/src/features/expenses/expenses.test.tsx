@@ -1,7 +1,10 @@
-import { afterAll, afterEach, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import {
   ContactId,
+  CurrencyCode,
   ExpenseId,
+  ExpenseView,
+  IsoDate,
   WorkspaceId,
   WorkspaceSlug,
   type WorkspaceSummary,
@@ -9,10 +12,12 @@ import {
 import { idempotencyHeaders, UiError, uuidV7 } from "@kvitbit/ui-port/api";
 import { sessionCookie } from "@kvitbit/ui-port/api/transport";
 import * as Arr from "effect/Array";
+import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Rec from "effect/Record";
+import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import * as Network from "expo-network";
 import { act, type ReactElement } from "react";
@@ -28,12 +33,16 @@ import { tokenStore } from "../../session/token-store";
 import { clientRoot, waitForRender } from "../../testing/client-root";
 import { allText, hostTree } from "../../testing/element-tree";
 import { eventually } from "../../testing/eventually";
-import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
+import {
+  installExpoDocumentPickerStandIn,
+  installExpoImagePickerStandIn,
+} from "../../testing/expo-modules-stand-in";
+import { expoRouterStandIn, installExpoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { SignedInFixture, TestProviders } from "../../testing/providers";
 import { recordedOverlay } from "../../testing/recorded-overlay";
+import { installUiShim, restoreRealUi, uiShim } from "../../testing/ui-stand-in";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
 import { reactEventHandler } from "../documents/react-event.test-utils";
-import { uiShim } from "../documents/test-ui-shim";
 import { reconnectNetwork } from "../shared/reconnect.test-utils";
 import type { ReceiptPicker } from "./capture-picker";
 import {
@@ -54,7 +63,7 @@ const transferFake = fakeTransfer();
 const ISSUED_ON_PATCH_RE = /"issuedOn":"([^"]+)"/;
 let expenseRouteParams: Record<string, string> = {};
 
-mock.module("expo-router", () => ({
+installExpoRouterStandIn(() => ({
   ...expoRouterStandIn({ useLocalSearchParams: () => expenseRouteParams }),
   router: {
     back: () => undefined,
@@ -63,18 +72,15 @@ mock.module("expo-router", () => ({
     replace: () => undefined,
   },
 }));
-mock.module("expo-image-picker", () => ({
-  CameraType: { back: "back", front: "front" },
-  requestCameraPermissionsAsync: async () => ({ granted: true }),
+installExpoImagePickerStandIn({
   launchCameraAsync: async () => ({ canceled: true, assets: [] }),
   launchImageLibraryAsync: async () => ({ canceled: true, assets: [] }),
-}));
-mock.module("expo-document-picker", () => ({
+});
+installExpoDocumentPickerStandIn({
   getDocumentAsync: async () => ({ canceled: true, assets: [] }),
-}));
+});
 installFakeTransfer(transferFake);
 
-const realUi = { ...(await import("../../ui")) };
 const { ExpensesListScreen } = await import("./expenses-list-screen");
 const { ExpenseDetailScreen } = await import("./expense-detail-screen");
 const { ExpenseCaptureScreen } = await import("./expense-capture-screen");
@@ -98,12 +104,14 @@ const WORKSPACE: WorkspaceSummary = {
   closed: false,
 };
 
-const sampleExpenseView = {
+const CZK = CurrencyCode.make("CZK");
+const sampleExpenseWire = {
   id: EXP_1,
   revision: 3,
   status: "complete" as const,
   supplier: { contactId: null, name: "CloudHost s.r.o.", ico: "12345678", dic: "CZ12345678" },
   supplierDocumentNumber: "INV-2026-99",
+  variableSymbol: null,
   issuedOn: "2026-11-10",
   taxableSupplyOn: "2026-11-10",
   dueOn: "2026-11-24",
@@ -121,6 +129,11 @@ const sampleExpenseView = {
         vatCzk: null,
       },
     ],
+    net: { amount: "1000.00", currency: "CZK" },
+    vat: { amount: "210.00", currency: "CZK" },
+    roundingAdjustment: { amount: "0", currency: "CZK" },
+    gross: { amount: "1210.00", currency: "CZK" },
+    vatCzk: null,
   },
   selfAssessed: [],
   fx: null,
@@ -151,6 +164,10 @@ const sampleExpenseView = {
   updatedAt: "2026-11-10T10:00:00Z",
 };
 
+const sampleExpenseView: ExpenseView = Effect.runSync(
+  Schema.decodeEffect(Schema.toCodecJson(ExpenseView))(sampleExpenseWire),
+);
+
 interface MountedExpenseApi {
   current?: ApiRunner;
 }
@@ -165,9 +182,10 @@ describe("expenses model", () => {
           status: "complete",
           supplierName: "CloudHost s.r.o.",
           supplierDocumentNumber: "INV-99",
-          issuedOn: "2026-11-10",
-          total: "1210.00",
-          currency: "CZK",
+          variableSymbol: null,
+          issuedOn: IsoDate.make("2026-11-10"),
+          total: BigDecimal.fromStringUnsafe("1210.00"),
+          currency: CZK,
           category: "Hosting",
           tags: ["infra"],
           attachments: 1,
@@ -179,9 +197,10 @@ describe("expenses model", () => {
           status: "incomplete",
           supplierName: "Cafe Praha",
           supplierDocumentNumber: null,
+          variableSymbol: null,
           issuedOn: null,
-          total: "145.00",
-          currency: "CZK",
+          total: BigDecimal.fromStringUnsafe("145.00"),
+          currency: CZK,
           category: "Travel",
           tags: [],
           attachments: 1,
@@ -219,7 +238,7 @@ describe("expenses model", () => {
       tags: "infra, monthly",
     });
     expect(Rec.keys(valid.errors)).toHaveLength(0);
-    expect(valid.payload.total).toBe("1210.00");
+    expect(valid.payload.total).toEqual(BigDecimal.fromStringUnsafe("1210.00"));
     expect(valid.payload.deductibility).toEqual({ partial: 80 });
     expect(valid.payload.tags).toEqual(["infra", "monthly"]);
 
@@ -234,8 +253,19 @@ describe("expenses model", () => {
 
   test("a country-only edit keeps reduced self-assessment on services and EU goods", () => {
     for (const treatment of ["reverse_charge", "exempt_intra_eu_goods"] as const) {
-      const vat = [{ treatment, base: "100", vat: "0", selfAssessed: "reduced" as const }];
-      const detail = decodeExpenseDetail({ ...sampleExpenseView, total: "100", vat });
+      const vat = [
+        {
+          treatment,
+          base: BigDecimal.fromStringUnsafe("100"),
+          vat: BigDecimal.fromStringUnsafe("0"),
+          selfAssessed: "reduced" as const,
+        },
+      ];
+      const detail = decodeExpenseDetail({
+        ...sampleExpenseView,
+        total: BigDecimal.fromStringUnsafe("100"),
+        vat,
+      });
       if (detail === null) throw new Error("Missing expense");
       const form = expenseFormFromDetail(detail);
       const saved = buildExpensePayload({ ...form, supplierCountry: "IE" });
@@ -245,14 +275,26 @@ describe("expenses model", () => {
         ...form,
         vatRows: Arr.map(form.vatRows, (row) => ({ ...row, treatment: "standard" as const })),
       });
-      expect(changed.payload.vat).toEqual([{ treatment: "standard", base: "100", vat: "0" }]);
+      expect(changed.payload.vat).toEqual([
+        {
+          treatment: "standard",
+          base: BigDecimal.fromStringUnsafe("100"),
+          vat: BigDecimal.fromStringUnsafe("0"),
+        },
+      ]);
     }
   });
 
   test("manual supplier country survives edits, normalizes, clears and rejects unknown codes", () => {
+    const baseSupplier = sampleExpenseView.supplier ?? {
+      contactId: null,
+      name: null,
+      ico: null,
+      dic: null,
+    };
     const detail = decodeExpenseDetail({
       ...sampleExpenseView,
-      supplier: { ...sampleExpenseView.supplier, country: "CZ" },
+      supplier: { ...baseSupplier, country: "CZ" },
     });
     if (detail === null) throw new Error("Missing expense");
     const form = expenseFormFromDetail(detail);
@@ -265,9 +307,15 @@ describe("expenses model", () => {
 
   test("an unrelated edit keeps the linked supplier", () => {
     const contactId = ContactId.make("01937c7a-0000-7000-8000-000000000201");
+    const baseSupplier = sampleExpenseView.supplier ?? {
+      contactId: null,
+      name: null,
+      ico: null,
+      dic: null,
+    };
     const detail = decodeExpenseDetail({
       ...sampleExpenseView,
-      supplier: { ...sampleExpenseView.supplier, contactId, country: "CZ" },
+      supplier: { ...baseSupplier, contactId, country: "CZ" },
     });
     if (detail === null) throw new Error("Missing expense");
     const form = expenseFormFromDetail(detail);
@@ -324,10 +372,9 @@ describe("expenses screens and API/transfer integration", () => {
   }> = [];
 
   beforeAll(() => {
-    mock.module("../../ui", () => ({
-      ...uiShim,
+    installUiShim({
       Screen: screenWithBack,
-    }));
+    });
     server = Bun.serve({
       port: 0,
       fetch: (req) =>
@@ -355,6 +402,7 @@ describe("expenses screens and API/transfer integration", () => {
                     status: "complete",
                     supplierName: "CloudHost s.r.o.",
                     supplierDocumentNumber: "INV-2026-99",
+                    variableSymbol: null,
                     issuedOn: "2026-11-10",
                     total: "1210.00",
                     currency: "CZK",
@@ -370,20 +418,20 @@ describe("expenses screens and API/transfer integration", () => {
             if (Str.endsWith("/expenses")(url.pathname) && req.method === "POST") {
               if (rejectExpenseWrites)
                 return Response.json({ _tag: "Unavailable" }, { status: 503 });
-              return Response.json({ ...sampleExpenseView, id: EXP_2 }, { status: 201 });
+              return Response.json({ ...sampleExpenseWire, id: EXP_2 }, { status: 201 });
             }
             if (Str.endsWith(`/expenses/${EXP_1}`)(url.pathname) && req.method === "GET") {
               return Response.json(
                 paymentConfirmed
                   ? {
-                      ...sampleExpenseView,
-                      supplier: { ...sampleExpenseView.supplier, name: "Refreshed supplier" },
+                      ...sampleExpenseWire,
+                      supplier: { ...sampleExpenseWire.supplier, name: "Refreshed supplier" },
                     }
-                  : sampleExpenseView,
+                  : sampleExpenseWire,
               );
             }
             if (Str.endsWith(`/expenses/${EXP_1}`)(url.pathname) && req.method === "PATCH") {
-              return Response.json({ ...sampleExpenseView, revision: 4, note: "Updated note" });
+              return Response.json({ ...sampleExpenseWire, revision: 4, note: "Updated note" });
             }
             if (Str.endsWith(`/expenses/${EXP_1}/payments`)(url.pathname) && req.method === "GET") {
               return Response.json([
@@ -396,6 +444,7 @@ describe("expenses screens and API/transfer integration", () => {
                   method: "bank_transfer",
                   note: paymentNote(),
                   taxDocument: null,
+                  bankMovementId: null,
                   createdAt: "2026-11-12T09:00:00Z",
                 },
               ]);
@@ -420,6 +469,7 @@ describe("expenses screens and API/transfer integration", () => {
                     method: "bank_transfer",
                     note: null,
                     taxDocument: null,
+                    bankMovementId: null,
                     createdAt: "2026-11-24T10:00:00Z",
                   },
                   settlement: "paid",
@@ -457,7 +507,7 @@ describe("expenses screens and API/transfer integration", () => {
 
   afterAll(() => {
     server.stop(true);
-    mock.module("../../ui", () => realUi);
+    restoreRealUi();
   });
 
   const paymentNote = () => {
@@ -665,12 +715,12 @@ describe("expenses screens and API/transfer integration", () => {
           if (revision === 3) category = "Hosting";
           else if (revision === 4) category = "Remote category";
           return Response.json({
-            ...sampleExpenseView,
+            ...sampleExpenseWire,
             id: expenseId,
             revision,
             category,
-            note: revision === 3 ? sampleExpenseView.note : "Remote note",
-            attachments: Arr.map(sampleExpenseView.attachments, (attachment) => ({
+            note: revision === 3 ? sampleExpenseWire.note : "Remote note",
+            attachments: Arr.map(sampleExpenseWire.attachments, (attachment) => ({
               ...attachment,
               expenseId,
             })),
@@ -803,6 +853,7 @@ describe("expenses screens and API/transfer integration", () => {
         status: "complete" as const,
         supplierName: `Vendor${number}`,
         supplierDocumentNumber: `INV-${number}`,
+        variableSymbol: null,
         issuedOn: "2026-11-10",
         total: "1210.00",
         currency: "CZK",
@@ -1044,7 +1095,7 @@ describe("expenses screens and API/transfer integration", () => {
       store.recordForCapture({
         params: { workspaceId: WS_ID },
         headers: idempotencyHeaders(key),
-        payload: { status: "incomplete", currency: "CZK" },
+        payload: { status: "incomplete", currency: CZK },
       }),
     );
     expect(created._tag).toBe("Ok");
@@ -1081,7 +1132,8 @@ describe("expenses screens and API/transfer integration", () => {
       c.payments.listForExpense({ params: { workspaceId: WS_ID, expenseId: EXP_1 } }),
     );
     expect(paymentsRes._tag).toBe("Ok");
-    expect(paymentsRes._tag === "Ok" ? decodePayment(paymentsRes.value[0])?.note : undefined).toBe(
+    const firstPayment = paymentsRes._tag === "Ok" ? paymentsRes.value[0] : undefined;
+    expect(firstPayment !== undefined ? decodePayment(firstPayment)?.note : undefined).toBe(
       "Deposit",
     );
 
@@ -1214,7 +1266,7 @@ describe("expenses screens and API/transfer integration", () => {
         input()?.blur();
       });
       await waitForScreen(
-        () => Str.includes("678.90")(root.container().textContent ?? ""),
+        () => Str.includes("678.9")(root.container().textContent ?? ""),
         "pending edit",
       );
       const rows = await pending();
@@ -1223,11 +1275,11 @@ describe("expenses screens and API/transfer integration", () => {
       expect(rows[1]).toMatchObject({
         target: { _tag: "Pending", intentId: create.id },
         expectedRevision: null,
-        payload: { total: "678.90" },
+        payload: { total: "678.9" },
       });
       await root.render(null);
       await mount(<ExpenseDetailScreen expenseId="new" pendingId={create.id} />);
-      await waitForScreen(() => input()?.value === "678.90");
+      await waitForScreen(() => input()?.value === "678.9");
     } finally {
       await clients.current?.session((session) => session.signOut("discardUnsynced"));
       rejectExpenseWrites = false;
@@ -1259,11 +1311,11 @@ describe("expenses screens and API/transfer integration", () => {
           const gate = Promise.withResolvers<void>();
           releasePost = gate.resolve;
           await gate.promise;
-          return Response.json({ ...sampleExpenseView, id: EXP_2, revision: rev }, { status: 201 });
+          return Response.json({ ...sampleExpenseWire, id: EXP_2, revision: rev }, { status: 201 });
         }
         if (req.method === "PATCH") {
           rev += 1;
-          return Response.json({ ...sampleExpenseView, id: EXP_2, revision: rev });
+          return Response.json({ ...sampleExpenseWire, id: EXP_2, revision: rev });
         }
         if (req.method === "GET" && Str.endsWith("/changes")(path)) {
           return Response.json({ changes: [], nextCursor: "0", hasMore: false, tag: "feed-v1" });
@@ -1359,7 +1411,7 @@ describe("expenses screens and API/transfer integration", () => {
       fetch: async (req) => {
         const path = new URL(req.url).pathname;
         if (req.method === "GET" && Str.endsWith(`/expenses/${EXP_1}`)(path)) {
-          return Response.json({ ...sampleExpenseView, revision: rev });
+          return Response.json({ ...sampleExpenseWire, revision: rev });
         }
         if (req.method === "GET" && Str.endsWith("/payments")(path)) {
           return Response.json([]);
@@ -1376,7 +1428,7 @@ describe("expenses screens and API/transfer integration", () => {
             return Response.json({ _tag: "Unavailable" }, { status: 503 });
           }
           rev += 1;
-          return Response.json({ ...sampleExpenseView, revision: rev });
+          return Response.json({ ...sampleExpenseWire, revision: rev });
         }
         return Response.json({ _tag: "NotFound" }, { status: 404 });
       },
@@ -1401,7 +1453,7 @@ describe("expenses screens and API/transfer integration", () => {
 
       const totalInput = () =>
         root.container().querySelector<HTMLInputElement>('[data-testid="expense-total"]');
-      await waitForScreen(() => totalInput()?.value === "1210.00");
+      await waitForScreen(() => totalInput()?.value === "1210");
 
       await act(() => {
         reactEventHandler(totalInput(), "onChange")({ target: { value: "1300.00" } });
@@ -1465,7 +1517,7 @@ describe("expenses screens and API/transfer integration", () => {
       fetch: async (req) => {
         const path = new URL(req.url).pathname;
         if (req.method === "GET" && Str.endsWith(`/expenses/${EXP_1}`)(path)) {
-          return Response.json({ ...sampleExpenseView, revision: rev });
+          return Response.json({ ...sampleExpenseWire, revision: rev });
         }
         if (req.method === "GET" && Str.endsWith("/payments")(path)) {
           return Response.json([]);
@@ -1475,7 +1527,7 @@ describe("expenses screens and API/transfer integration", () => {
           const match = ISSUED_ON_PATCH_RE.exec(body);
           if (match?.[1] !== undefined) patchedDates.push(match[1]);
           rev += 1;
-          return Response.json({ ...sampleExpenseView, revision: rev });
+          return Response.json({ ...sampleExpenseWire, revision: rev });
         }
         return Response.json({ _tag: "NotFound" }, { status: 404 });
       },

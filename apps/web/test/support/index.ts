@@ -16,7 +16,7 @@ import { DEMO_USER, DEMO_WORKSPACE, DEMO_WORKSPACES } from "../../src/demo/shell
 import { type Flags, makeApp, Navigate } from "../../src/main.etsx";
 import { testRunApi } from "./local-store";
 
-export { testLocalSession, testLocalStore, testRunApi } from "./local-store";
+export { testLocalStore, testRunApi } from "./local-store";
 
 const App = makeApp();
 

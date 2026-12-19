@@ -46,7 +46,7 @@ export interface HealthProbePort {
   readonly active: (release: ReleaseManifest) => Operation;
 }
 
-export interface DriftPort {
+interface DriftPort {
   readonly check: (active: ReleaseManifest, candidate?: ReleaseManifest) => Operation;
 }
 

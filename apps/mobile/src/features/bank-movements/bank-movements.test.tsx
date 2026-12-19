@@ -1,10 +1,11 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import {
   BankAccountId,
   BankMovementId,
   CurrencyCode,
   DocumentId,
   ExpenseId,
+  IsoDate,
   MoneyMath,
   PaymentId,
   WorkspaceId,
@@ -22,12 +23,12 @@ import { ApiContext } from "../../runtime/api-runtime";
 import { SessionProvider } from "../../session/session-provider";
 import { clientRoot, waitForRender } from "../../testing/client-root";
 import { eventually } from "../../testing/eventually";
-import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
+import { expoRouterStandIn, installExpoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { lookupResponse } from "../../testing/lookups";
 import { TestProviders } from "../../testing/providers";
 import { recordedOverlay } from "../../testing/recorded-overlay";
+import { installUiShim, restoreRealUi } from "../../testing/ui-stand-in";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
-import { uiShim } from "../documents/test-ui-shim";
 import {
   allocationProportions,
   bankMovementListQuery,
@@ -42,9 +43,8 @@ const mockRouter = () => ({
   ...expoRouterStandIn(),
   router: { ...expoRouterStandIn().router, push: (href: string) => pushed.push(href) },
 });
-mock.module("expo-router", mockRouter);
+installExpoRouterStandIn(mockRouter);
 
-const realUi = { ...(await import("../../ui")) };
 const { BankMovementsListScreen } = await import("./bank-movements-list-screen");
 const { BankMovementDetailScreen } = await import("./bank-movement-detail-screen");
 
@@ -301,13 +301,12 @@ describe("bank-movements model", () => {
           supplierDocumentNumber: "INV-42",
           variableSymbol: "42",
           currency: CZK,
-          total: "1200.00",
-          paid: "0.00",
+          total: BigDecimal.fromStringUnsafe("1200.00"),
           settlement: "unpaid",
-          issuedOn: "2026-11-20",
-          dueOn: "2026-12-01",
+          issuedOn: IsoDate.make("2026-11-20"),
           category: null,
-          attachmentCount: 0,
+          tags: [],
+          attachments: 0,
           revision: 1,
         },
         {
@@ -317,13 +316,12 @@ describe("bank-movements model", () => {
           supplierDocumentNumber: null,
           variableSymbol: null,
           currency: CurrencyCode.make("EUR"),
-          total: "50.00",
-          paid: "0.00",
+          total: BigDecimal.fromStringUnsafe("50.00"),
           settlement: "unpaid",
-          issuedOn: "2026-11-20",
-          dueOn: null,
+          issuedOn: IsoDate.make("2026-11-20"),
           category: null,
-          attachmentCount: 0,
+          tags: [],
+          attachments: 0,
           revision: 1,
         },
       ],
@@ -350,8 +348,8 @@ describe("Bank Movements screens", () => {
   let lastActionIfMatch: string | null = null;
 
   beforeAll(() => {
-    mock.module("../../ui", () => uiShim);
-    mock.module("expo-router", mockRouter);
+    installUiShim();
+    installExpoRouterStandIn(mockRouter);
     server = Bun.serve({
       port: 0,
       fetch: (req) => {
@@ -471,7 +469,7 @@ describe("Bank Movements screens", () => {
 
   afterAll(() => {
     server.stop(true);
-    mock.module("../../ui", () => realUi);
+    restoreRealUi();
   });
 
   const renderInWorkspace = (node: ReactElement) =>

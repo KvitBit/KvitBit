@@ -2,7 +2,7 @@ import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import type { IncomingSharedFile } from "../../platform/capture/share-intent";
 import { fromMobilePromise } from "../../runtime/request-intent";
-import { runFeatureEffect } from "../ui-effect";
+import { runFeatureEffect } from "../shared/ui-effect";
 import type { CaptureAccess, makeCaptureQueue } from "./capture-queue";
 
 export const importSharedReceipts = Effect.fn("CaptureShare.import")(

@@ -11,7 +11,7 @@
         "!**/*.md",
         "$TURBO_ROOT$/biome.jsonc",
         "$TURBO_ROOT$/lint/**",
-        "$TURBO_ROOT$/knip.ts",
+        "$TURBO_ROOT$/knip.config.ts",
         "$TURBO_ROOT$/scripts/biome-etsx.mjs",
         "$TURBO_ROOT$/scripts/check-import-cycles.mjs"
       ]

@@ -151,7 +151,7 @@ function ReminderOffsets({
 export function RemindersSection() {
   const { workspace } = useWorkspace();
   const i18n = useI18n();
-  const { t, local } = i18n;
+  const { t } = i18n;
 
   const editable = canEditWorkspaceSettings(workspace.role, workspace.closed);
   const remote = useScopedStoreRemote({
@@ -246,14 +246,7 @@ export function RemindersSection() {
                 onChange={handleToggleEnabled}
               />
               <SwitchRow
-                label={local({
-                  cs: "Posílat upomínky i pro zálohové faktury",
-                  en: "Also send reminders for proforma invoices",
-                  pl: "Wysyłaj przypomnienia także dla faktur proforma",
-                  sk: "Posielať upomienky aj k zálohovým faktúram",
-                  uk: "Надсилати нагадування також для рахунків-проформ",
-                  vi: "Gửi nhắc thanh toán cả cho hóa đơn chiếu lệ",
-                })}
+                label={t("mobile.settings.alsoSendRemindersForProforma")}
                 value={proformas}
                 disabled={!editable || enabled !== true}
                 onChange={handleToggleProformas}
