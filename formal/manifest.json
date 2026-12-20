@@ -5085,11 +5085,11 @@
       "coveredFiles": [
         {
           "path": "apps/server/src/mcp/routes.ts",
-          "sha256": "6a69742d5c7aa39bd86b8be5c6597f5df7e822255562cefdb357deb96ebc6e71"
+          "sha256": "de15a2eda8b3890fea5df5d54ac187ea43da8dc0709d013745d8b1c0ac98b23f"
         },
         {
           "path": "apps/server/src/mcp/transport.ts",
-          "sha256": "0aa95cedeaaa29506310fbbc2e98b6796c82df226c8a5f6d0fbd5ea00c478146"
+          "sha256": "e2a825e951a495272dc58eb7b32a3773e354081761e2eb64323f985fc2194e90"
         },
         {
           "path": "apps/server/src/mcp/resources.ts",
@@ -5172,7 +5172,7 @@
         "tla2tools": "1.7.4",
         "java": "17"
       },
-      "syncCommit": "d5f6e8a10"
+      "syncCommit": "bd8705268"
     },
     {
       "id": "mcp-webhooks.webhooks",
@@ -5348,7 +5348,7 @@
         "tla2tools": "1.7.4",
         "java": "17"
       },
-      "syncCommit": "d5f6e8a10"
+      "syncCommit": "bd8705268"
     },
     {
       "id": "mcp-webhooks.replay",
@@ -5360,11 +5360,11 @@
       "coveredFiles": [
         {
           "path": "apps/server/src/mcp/routes.ts",
-          "sha256": "6a69742d5c7aa39bd86b8be5c6597f5df7e822255562cefdb357deb96ebc6e71"
+          "sha256": "de15a2eda8b3890fea5df5d54ac187ea43da8dc0709d013745d8b1c0ac98b23f"
         },
         {
           "path": "apps/server/src/mcp/transport.ts",
-          "sha256": "0aa95cedeaaa29506310fbbc2e98b6796c82df226c8a5f6d0fbd5ea00c478146"
+          "sha256": "e2a825e951a495272dc58eb7b32a3773e354081761e2eb64323f985fc2194e90"
         },
         {
           "path": "apps/server/src/mcp/resources.ts",
@@ -5435,7 +5435,7 @@
       "toolVersions": {
         "bun": "1.4.2"
       },
-      "syncCommit": "d5f6e8a10"
+      "syncCommit": "bd8705268"
     }
   ]
 }
