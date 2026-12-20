@@ -164,7 +164,7 @@
       "tier": 1,
       "kind": "tlc",
       "turboSlug": "lifecycle",
-      "syncCommit": "31f06a998",
+      "syncCommit": "9680439dd",
       "spec": "formal/lifecycle/DocumentLifecycle.tla",
       "config": "formal/lifecycle/DocumentLifecycle.cfg",
       "wideConfig": "formal/lifecycle/DocumentLifecycle_wide.cfg",
@@ -448,7 +448,7 @@
       "kind": "replay",
       "turboSlug": "lifecycle",
       "turboInputs": ["packages/core/src/**", "packages/domain/src/**"],
-      "syncCommit": "31f06a998",
+      "syncCommit": "9680439dd",
       "replay": ["formal/lifecycle/lifecycle.replay.test.ts"],
       "timeoutSeconds": 120,
       "coveredFiles": [
@@ -543,7 +543,7 @@
       "id": "release.model",
       "skill": "verify-release-rollback",
       "tier": 1,
-      "syncCommit": "cc1e062f",
+      "syncCommit": "9680439dd",
       "kind": "tlc",
       "turboSlug": "release",
       "spec": "formal/release/ReleaseRollback.tla",
@@ -750,7 +750,7 @@
       "id": "release.replay",
       "skill": "verify-release-rollback",
       "tier": 1,
-      "syncCommit": "cc1e062f",
+      "syncCommit": "9680439dd",
       "kind": "replay",
       "turboSlug": "release",
       "turboInputs": ["infra/alchemy/src/release/**"],
@@ -941,7 +941,7 @@
       "tier": 1,
       "kind": "tlc",
       "turboSlug": "outbox",
-      "syncCommit": "31f06a998",
+      "syncCommit": "9680439dd",
       "spec": "formal/outbox/OutboxRecurring.tla",
       "config": "formal/outbox/OutboxRecurring.cfg",
       "wideConfig": "formal/outbox/OutboxRecurring_wide.cfg",
@@ -1209,7 +1209,7 @@
       "kind": "replay",
       "turboSlug": "outbox",
       "turboInputs": ["packages/core/src/**", "packages/domain/src/**"],
-      "syncCommit": "31f06a998",
+      "syncCommit": "9680439dd",
       "replay": ["formal/outbox/outbox.replay.test.ts"],
       "timeoutSeconds": 120,
       "coveredFiles": [
@@ -1308,7 +1308,7 @@
       "tier": 1,
       "kind": "tlc",
       "turboSlug": "outbox-alerts",
-      "syncCommit": "31f06a998",
+      "syncCommit": "9680439dd",
       "spec": "formal/outbox/AlertFanout.tla",
       "config": "formal/outbox/AlertFanout.cfg",
       "mutants": [
@@ -1495,7 +1495,7 @@
       "tier": 1,
       "kind": "tlc",
       "turboSlug": "outbox-alerts-quiet",
-      "syncCommit": "31f06a998",
+      "syncCommit": "9680439dd",
       "spec": "formal/outbox/AlertFanout.tla",
       "config": "formal/outbox/AlertFanout_quiet.cfg",
       "mutants": [
@@ -1613,7 +1613,7 @@
       "kind": "replay",
       "turboSlug": "outbox-alerts",
       "turboInputs": ["packages/core/src/**", "packages/domain/src/**"],
-      "syncCommit": "31f06a998",
+      "syncCommit": "9680439dd",
       "replay": ["formal/outbox/alerts.replay.test.ts"],
       "timeoutSeconds": 120,
       "coveredFiles": [
@@ -1694,7 +1694,7 @@
       "tier": 1,
       "kind": "tlc",
       "turboSlug": "numbering",
-      "syncCommit": "31f06a998",
+      "syncCommit": "9680439dd",
       "spec": "formal/numbering/Numbering.tla",
       "config": "formal/numbering/Numbering.cfg",
       "wideConfig": "formal/numbering/Numbering_wide.cfg",
@@ -1871,7 +1871,7 @@
       "kind": "replay",
       "turboSlug": "numbering",
       "turboInputs": ["packages/core/src/**", "packages/domain/src/**"],
-      "syncCommit": "31f06a998",
+      "syncCommit": "9680439dd",
       "replay": ["formal/numbering/numbering.replay.test.ts"],
       "timeoutSeconds": 120,
       "coveredFiles": [
@@ -1939,7 +1939,7 @@
       "tier": 1,
       "kind": "tlc",
       "turboSlug": "idempotency",
-      "syncCommit": "31f06a998",
+      "syncCommit": "9680439dd",
       "spec": "formal/idempotency/RequestLogCas.tla",
       "config": "formal/idempotency/RequestLogCas.cfg",
       "wideConfig": "formal/idempotency/RequestLogCas_wide.cfg",
@@ -2104,7 +2104,7 @@
       "kind": "replay",
       "turboSlug": "idempotency",
       "turboInputs": ["packages/core/src/**", "packages/domain/src/**"],
-      "syncCommit": "31f06a998",
+      "syncCommit": "9680439dd",
       "replay": ["formal/idempotency/requestLogCas.replay.test.ts"],
       "timeoutSeconds": 120,
       "coveredFiles": [
@@ -2164,7 +2164,7 @@
       "tier": 1,
       "kind": "tlc",
       "turboSlug": "local-outbox",
-      "syncCommit": "941603e71",
+      "syncCommit": "9680439dd",
       "spec": "formal/local-outbox/LocalOutbox.tla",
       "config": "formal/local-outbox/LocalOutbox.cfg",
       "wideConfig": "formal/local-outbox/LocalOutbox_wide.cfg",
@@ -2394,7 +2394,7 @@
         "packages/ui-port/src/**",
         "packages/ui-port/test/local/support.ts"
       ],
-      "syncCommit": "941603e71",
+      "syncCommit": "9680439dd",
       "replay": ["formal/local-outbox/localOutbox.replay.test.ts"],
       "timeoutSeconds": 600,
       "coveredFiles": [
@@ -2464,7 +2464,7 @@
       "tier": 1,
       "kind": "tlc",
       "turboSlug": "local-cache",
-      "syncCommit": "941603e71",
+      "syncCommit": "9680439dd",
       "spec": "formal/local-outbox/LocalCache.tla",
       "config": "formal/local-outbox/LocalCache.cfg",
       "wideConfig": "formal/local-outbox/LocalCache_wide.cfg",
@@ -2838,7 +2838,7 @@
         "packages/ui-port/src/**",
         "packages/ui-port/test/local/support.ts"
       ],
-      "syncCommit": "941603e71",
+      "syncCommit": "9680439dd",
       "replay": ["formal/local-outbox/localCache.replay.test.ts"],
       "timeoutSeconds": 300,
       "coveredFiles": [
@@ -2970,7 +2970,7 @@
       "tier": 1,
       "kind": "tlc",
       "turboSlug": "local-session",
-      "syncCommit": "941603e71",
+      "syncCommit": "9680439dd",
       "spec": "formal/local-outbox/LocalSession.tla",
       "config": "formal/local-outbox/LocalSession.cfg",
       "wideConfig": "formal/local-outbox/LocalSession_wide.cfg",
@@ -3338,7 +3338,7 @@
       "tier": 1,
       "kind": "tlc",
       "turboSlug": "local-retention",
-      "syncCommit": "941603e71",
+      "syncCommit": "9680439dd",
       "spec": "formal/local-outbox/LocalSession.tla",
       "config": "formal/local-outbox/LocalSession_retention.cfg",
       "wideConfig": "formal/local-outbox/LocalSession_retention_wide.cfg",
@@ -3499,7 +3499,7 @@
       "tier": 1,
       "kind": "tlc",
       "turboSlug": "local-resume",
-      "syncCommit": "941603e71",
+      "syncCommit": "9680439dd",
       "spec": "formal/local-outbox/LocalSession.tla",
       "config": "formal/local-outbox/LocalSession_resume.cfg",
       "wideConfig": "formal/local-outbox/LocalSession_resume_wide.cfg",
@@ -3618,7 +3618,7 @@
       "tier": 1,
       "kind": "tlc",
       "turboSlug": "local-signins",
-      "syncCommit": "941603e71",
+      "syncCommit": "9680439dd",
       "spec": "formal/local-outbox/LocalSession.tla",
       "config": "formal/local-outbox/LocalSession_signins.cfg",
       "mutants": [
@@ -3725,7 +3725,7 @@
         "packages/ui-port/src/**",
         "packages/ui-port/test/local/support.ts"
       ],
-      "syncCommit": "941603e71",
+      "syncCommit": "9680439dd",
       "replay": ["formal/local-outbox/localSession.replay.test.ts"],
       "timeoutSeconds": 900,
       "coveredFiles": [
@@ -3844,7 +3844,7 @@
       "skill": "verify-auth-policy",
       "tier": 1,
       "kind": "exhaustive",
-      "syncCommit": "31215281c",
+      "syncCommit": "9680439dd",
       "command": "bun test --cwd packages/core ./test/policy/can.property.test.ts ./test/store.test.ts ./test/modules/contacts/contacts.test.ts",
       "coveredFiles": [
         {
@@ -4031,7 +4031,7 @@
       "skill": "verify-vat-numbering-math",
       "tier": 1,
       "kind": "exhaustive",
-      "syncCommit": "7a6aa3a28",
+      "syncCommit": "9680439dd",
       "command": "bun test --cwd packages/core ./test/engines/vat-rounding.property.test.ts",
       "coveredFiles": [
         {
@@ -4080,7 +4080,7 @@
       "skill": "verify-vat-numbering-math",
       "tier": 1,
       "kind": "property",
-      "syncCommit": "7a6aa3a28",
+      "syncCommit": "9680439dd",
       "command": "bun test --cwd packages/core ./test/engines/vat-rounding.property.test.ts",
       "coveredFiles": [
         {
@@ -4129,7 +4129,7 @@
       "skill": "verify-vat-numbering-math",
       "tier": 1,
       "kind": "exhaustive",
-      "syncCommit": "7a6aa3a28",
+      "syncCommit": "9680439dd",
       "command": "bun test --cwd packages/core ./test/engines/numbering.property.test.ts",
       "coveredFiles": [
         {
@@ -4160,7 +4160,7 @@
       "skill": "verify-vat-numbering-math",
       "tier": 1,
       "kind": "property",
-      "syncCommit": "7a6aa3a28",
+      "syncCommit": "9680439dd",
       "command": "bun test --cwd packages/core ./test/engines/numbering.property.test.ts",
       "coveredFiles": [
         {
@@ -4206,7 +4206,7 @@
       "skill": "verify-vat-numbering-math",
       "tier": 1,
       "kind": "property",
-      "syncCommit": "7a6aa3a28",
+      "syncCommit": "9680439dd",
       "command": "bun test --cwd packages/core ./test/engines/advance-chain.property.test.ts",
       "coveredFiles": [
         {
@@ -4290,7 +4290,7 @@
       "skill": "verify-deploy-config",
       "tier": 1,
       "kind": "exhaustive",
-      "syncCommit": "7a6aa3a28",
+      "syncCommit": "9680439dd",
       "command": "bun test --cwd apps/server ./test/runtime/deploy-config.exhaustive.test.ts ./test/runtime/google-oauth-config.test.ts",
       "coveredFiles": [
         {
@@ -4507,7 +4507,7 @@
       "tier": 1,
       "kind": "tlc",
       "turboSlug": "cli-auth-keyring",
-      "syncCommit": "7a6aa3a28",
+      "syncCommit": "9680439dd",
       "spec": "formal/cli-auth/CliKeyring.tla",
       "config": "formal/cli-auth/CliKeyring.cfg",
       "wideConfig": "formal/cli-auth/CliKeyring_wide.cfg",
@@ -4617,7 +4617,7 @@
       "kind": "replay",
       "turboSlug": "cli-auth-keyring",
       "turboInputs": ["packages/cli/src/**"],
-      "syncCommit": "7a6aa3a28",
+      "syncCommit": "9680439dd",
       "replay": ["formal/cli-auth/cliKeyring.replay.test.ts"],
       "timeoutSeconds": 120,
       "coveredFiles": [
@@ -4667,7 +4667,7 @@
       "tier": 1,
       "kind": "tlc",
       "turboSlug": "cli-auth",
-      "syncCommit": "33810b3e",
+      "syncCommit": "9680439dd",
       "spec": "formal/cli-auth/CliAuthSession.tla",
       "config": "formal/cli-auth/CliAuthSession.cfg",
       "wideConfig": "formal/cli-auth/CliAuthSession_wide.cfg",
@@ -4875,7 +4875,7 @@
         "packages/db/src/**",
         "packages/domain/src/**"
       ],
-      "syncCommit": "33810b3e",
+      "syncCommit": "9680439dd",
       "replay": ["formal/cli-auth/cliAuthSession.replay.test.ts"],
       "timeoutSeconds": 120,
       "coveredFiles": [
@@ -5097,7 +5097,8 @@
       "toolVersions": {
         "tla2tools": "1.7.4",
         "java": "17"
-      }
+      },
+      "syncCommit": "9680439dd"
     },
     {
       "id": "bank-movements.replay",
@@ -5151,7 +5152,8 @@
       ],
       "toolVersions": {
         "bun": "1.4.4"
-      }
+      },
+      "syncCommit": "9680439dd"
     },
     {
       "id": "mcp-webhooks.subscriptions",
@@ -5325,7 +5327,7 @@
         "tla2tools": "1.7.4",
         "java": "17"
       },
-      "syncCommit": "c0e1d760e",
+      "syncCommit": "9680439dd",
       "turboSlug": "mcp-subscriptions",
       "turboInputs": [
         "formal/mcp-webhooks/McpSubscriptions*.tla",
@@ -5507,7 +5509,7 @@
         "tla2tools": "1.7.4",
         "java": "17"
       },
-      "syncCommit": "c0e1d760e",
+      "syncCommit": "9680439dd",
       "turboSlug": "webhook-lifecycle",
       "turboInputs": [
         "formal/mcp-webhooks/WebhookLifecycle*.tla",
@@ -5600,7 +5602,7 @@
       "toolVersions": {
         "bun": "1.4.2"
       },
-      "syncCommit": "c0e1d760e",
+      "syncCommit": "9680439dd",
       "turboSlug": "mcp-webhooks",
       "turboInputs": [
         "formal/mcp-webhooks/mcpWebhooks.replay.test.ts",
