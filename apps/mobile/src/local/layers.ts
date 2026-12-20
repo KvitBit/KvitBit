@@ -24,13 +24,12 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import { type CaptureBinding, CaptureRuntime } from "../platform/capture/capture-binding";
+import { streamFetch } from "../platform/stream-fetch";
 import { mobileApiFetch } from "../runtime/app-version";
-
 import * as Coordination from "./coordination";
 import * as KeyValueStorage from "./key-value";
 import { nativeDatabaseOpener } from "./native-database-slot";
 import * as Persistence from "./persistence";
-import { streamFetch } from "./remote/stream-fetch";
 
 export type MobileLocalLayer = Layer.Layer<
   LocalStore | LocalSession | CaptureRuntime,

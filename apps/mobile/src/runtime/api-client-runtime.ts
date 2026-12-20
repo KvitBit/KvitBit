@@ -30,8 +30,8 @@ import * as Option from "effect/Option";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import { makeMobileLocalLayer } from "../local";
-import { streamFetch } from "../local/remote/stream-fetch";
 import { type CaptureBinding, CaptureRuntime } from "../platform/capture/capture-binding";
+import { streamFetch } from "../platform/stream-fetch";
 import type { ApiRunner } from "./api-context";
 import { mobileApiFetch } from "./app-version";
 
