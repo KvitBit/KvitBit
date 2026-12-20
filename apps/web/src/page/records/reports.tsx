@@ -998,6 +998,67 @@ const renderAmountReport = (
   );
 };
 
+const renderCashflowChart = (
+  ctx: PageContext,
+  tr: ReturnType<typeof translator>,
+  points: CashflowReportRecord["points"],
+): Markup =>
+  points.length === 0 ? (
+    <EmptyState title={tr.t("reports.suite.empty")} />
+  ) : (
+    reportBarChart(
+      tLocal(ctx.locale, "chartTitleCashflow"),
+      Arr.map(points, (pt) => ({
+        label: pt.month,
+        value: parseUserDecimal(pt.in.amount) ?? 0,
+        secondary: parseUserDecimal(pt.out.amount) ?? 0,
+      })),
+      [
+        { label: tr.t("reports.suite.cashflow.in"), cls: "bg-primary" },
+        { label: tr.t("reports.suite.cashflow.out"), cls: "bg-tertiary" },
+      ],
+    )
+  );
+
+const renderCashflowTable = (
+  ctx: PageContext,
+  tr: ReturnType<typeof translator>,
+  points: CashflowReportRecord["points"],
+): Markup =>
+  points.length === 0 ? (
+    View.text("")
+  ) : (
+    <Table<CashflowReportRecord["points"][number]>
+      caption={enumLabel(tr, "reportKind", "cashflow")}
+      rows={points}
+      rowKey={(p) => p.month}
+      columns={[
+        {
+          header: tLocal(ctx.locale, "monthCol"),
+          cell: (p) => Format.formatMonth(ctx.locale, p.month),
+        },
+        {
+          header: tr.t("reports.suite.cashflow.in"),
+          align: "end",
+          numeric: true,
+          cell: (p) => moneyText(ctx.locale, p.in.amount, p.in.currency),
+        },
+        {
+          header: tr.t("reports.suite.cashflow.out"),
+          align: "end",
+          numeric: true,
+          cell: (p) => moneyText(ctx.locale, p.out.amount, p.out.currency),
+        },
+        {
+          header: tr.t("reports.suite.cashflow.net"),
+          align: "end",
+          numeric: true,
+          cell: (p) => <strong>{moneyText(ctx.locale, p.net.amount, p.net.currency)}</strong>,
+        },
+      ]}
+    />
+  );
+
 const renderCashflowReport = (ctx: PageContext, data: CashflowReportRecord): Markup => {
   const tr = translator(ctx.locale);
   return (
@@ -1016,69 +1077,21 @@ const renderCashflowReport = (ctx: PageContext, data: CashflowReportRecord): Mar
           value={moneyText(ctx.locale, data.totals.net.amount, data.totals.net.currency)}
         />
       </div>
-      {data.points.length === 0 ? (
-        <EmptyState title={tr.t("reports.suite.empty")} />
-      ) : (
-        reportBarChart(
-          tLocal(ctx.locale, "chartTitleCashflow"),
-          Arr.map(data.points, (pt) => ({
-            label: pt.month,
-            value: parseUserDecimal(pt.in.amount) ?? 0,
-            secondary: parseUserDecimal(pt.out.amount) ?? 0,
-          })),
-          [
-            { label: tr.t("reports.suite.cashflow.in"), cls: "bg-primary" },
-            { label: tr.t("reports.suite.cashflow.out"), cls: "bg-tertiary" },
-          ],
-        )
-      )}
-      {data.points.length === 0 ? (
-        View.text("")
-      ) : (
-        <Table<CashflowReportRecord["points"][number]>
-          caption={enumLabel(tr, "reportKind", "cashflow")}
-          rows={data.points}
-          rowKey={(p) => p.month}
-          columns={[
-            {
-              header: tLocal(ctx.locale, "monthCol"),
-              cell: (p) => Format.formatMonth(ctx.locale, p.month),
-            },
-            {
-              header: tr.t("reports.suite.cashflow.in"),
-              align: "end",
-              numeric: true,
-              cell: (p) => moneyText(ctx.locale, p.in.amount, p.in.currency),
-            },
-            {
-              header: tr.t("reports.suite.cashflow.out"),
-              align: "end",
-              numeric: true,
-              cell: (p) => moneyText(ctx.locale, p.out.amount, p.out.currency),
-            },
-            {
-              header: tr.t("reports.suite.cashflow.net"),
-              align: "end",
-              numeric: true,
-              cell: (p) => <strong>{moneyText(ctx.locale, p.net.amount, p.net.currency)}</strong>,
-            },
-          ]}
-        />
-      )}
+      {renderCashflowChart(ctx, tr, data.points)}
+      {renderCashflowTable(ctx, tr, data.points)}
     </div>
   );
 };
 
-const renderReceivablesReport = (
+type ReceivableDocRow = ReceivablesReportRecord["buckets"][number]["documents"][number];
+
+function renderReceivablesReport(
   ctx: PageContext,
   data: ReceivablesReportRecord,
   wsSlug: string,
-): Markup => {
+): Markup {
   const tr = translator(ctx.locale);
   const allDocs = Arr.flatMap(data.buckets, (b) => b.documents);
-  const bucketLabel = (b: ReceivablesReportRecord["buckets"][number]["bucket"]): string =>
-    tLocal(ctx.locale, `aging_${b}`);
-
   return (
     <div class={ui.stack}>
       <div class={"grid grid-cols-[repeat(auto-fit,minmax(190px,1fr))] gap-3"}>
@@ -1092,98 +1105,116 @@ const renderReceivablesReport = (
           note={tLocal(ctx.locale, "revenueCountNote", { count: data.overdue.count })}
         />
       </div>
-      {data.buckets.length === 0
-        ? View.text("")
-        : reportBarChart(
-            tLocal(ctx.locale, "chartTitleReceivables"),
-            Arr.map(data.buckets, (b) => ({
-              label: bucketLabel(b.bucket),
-              value: parseUserDecimal(b.total.amount) ?? 0,
-              tone: b.bucket === "not_due" ? "primary" : "overdue",
-            })),
-          )}
-      {allDocs.length === 0 ? (
-        <EmptyState title={tr.t("reports.suite.empty")} />
-      ) : (
-        <Table<(typeof allDocs)[number]>
-          caption={enumLabel(tr, "reportKind", "receivables")}
-          rows={allDocs}
-          rowKey={(d) => d.id}
-          columns={[
-            {
-              header: tLocal(ctx.locale, "docCol"),
-              cell: (d) => (
-                <a
-                  data-row-primary="true"
-                  href={href({
-                    _tag: "Document",
-                    ws: WorkspaceSlug.make(wsSlug),
-                    id: DocumentId.make(d.id),
-                    tab: "preview",
-                  })}
-                >
-                  <Mono value={d.number ?? Str.slice(0, 8)(d.id)} />
-                </a>
-              ),
-            },
-            {
-              header: tLocal(ctx.locale, "customerCol"),
-              cell: (d) => d.contact.name,
-            },
-            {
-              header: tLocal(ctx.locale, "agingCol"),
-              cell: (d) =>
-                d.daysOverdue > 0 ? (
-                  <Badge
-                    label={tr.t("common.time.daysOverdue", { count: d.daysOverdue })}
-                    tone={"overdue"}
-                  />
-                ) : (
-                  <Badge label={tLocal(ctx.locale, "notDue")} tone={"neutral"} />
-                ),
-            },
-            {
-              header: tLocal(ctx.locale, "dueCol"),
-              align: "end",
-              numeric: true,
-              cell: (d) => (
-                <strong>
-                  {moneyText(ctx.locale, d.outstanding.amount, d.outstanding.currency)}
-                </strong>
-              ),
-            },
-            {
-              header: tLocal(ctx.locale, "dueCzkCol"),
-              align: "end",
-              numeric: true,
-              cell: (d) =>
-                moneyText(ctx.locale, d.outstandingCzk.amount, d.outstandingCzk.currency),
-            },
-            {
-              header: "",
-              align: "end",
-              cell: (d) => (
-                <LinkButton
-                  label={
-                    d.daysOverdue > 0 ? tLocal(ctx.locale, "remind") : tLocal(ctx.locale, "pay")
-                  }
-                  href={href({
-                    _tag: "Document",
-                    ws: WorkspaceSlug.make(wsSlug),
-                    id: DocumentId.make(d.id),
-                    tab: "payments",
-                    dialog: d.daysOverdue > 0 ? "send" : "payment",
-                  })}
-                  small={true}
-                />
-              ),
-            },
-          ]}
-        />
-      )}
+      {renderReceivablesChart(ctx, data.buckets)}
+      {renderReceivablesTable(ctx, tr, allDocs, wsSlug)}
     </div>
   );
-};
+}
+
+function renderReceivablesChart(
+  ctx: PageContext,
+  buckets: ReceivablesReportRecord["buckets"],
+): Markup {
+  if (buckets.length === 0) return View.text("");
+  return reportBarChart(
+    tLocal(ctx.locale, "chartTitleReceivables"),
+    Arr.map(buckets, (b) => ({
+      label: tLocal(ctx.locale, `aging_${b.bucket}`),
+      value: parseUserDecimal(b.total.amount) ?? 0,
+      tone: b.bucket === "not_due" ? "primary" : "overdue",
+    })),
+  );
+}
+
+function renderReceivablesTable(
+  ctx: PageContext,
+  tr: ReturnType<typeof translator>,
+  allDocs: ReadonlyArray<ReceivableDocRow>,
+  wsSlug: string,
+): Markup {
+  if (allDocs.length === 0) return <EmptyState title={tr.t("reports.suite.empty")} />;
+  return (
+    <Table<ReceivableDocRow>
+      caption={enumLabel(tr, "reportKind", "receivables")}
+      rows={allDocs}
+      rowKey={(d) => d.id}
+      columns={[
+        {
+          header: tLocal(ctx.locale, "docCol"),
+          cell: (d) => (
+            <a
+              data-row-primary="true"
+              href={href({
+                _tag: "Document",
+                ws: WorkspaceSlug.make(wsSlug),
+                id: DocumentId.make(d.id),
+                tab: "preview",
+              })}
+            >
+              <Mono value={d.number ?? Str.slice(0, 8)(d.id)} />
+            </a>
+          ),
+        },
+        {
+          header: tLocal(ctx.locale, "customerCol"),
+          cell: (d) => d.contact.name,
+        },
+        {
+          header: tLocal(ctx.locale, "agingCol"),
+          cell: (d) => renderReceivableAgingBadge(ctx, tr, d.daysOverdue),
+        },
+        {
+          header: tLocal(ctx.locale, "dueCol"),
+          align: "end",
+          numeric: true,
+          cell: (d) => (
+            <strong>{moneyText(ctx.locale, d.outstanding.amount, d.outstanding.currency)}</strong>
+          ),
+        },
+        {
+          header: tLocal(ctx.locale, "dueCzkCol"),
+          align: "end",
+          numeric: true,
+          cell: (d) => moneyText(ctx.locale, d.outstandingCzk.amount, d.outstandingCzk.currency),
+        },
+        {
+          header: "",
+          align: "end",
+          cell: (d) => renderReceivableAction(ctx, wsSlug, d),
+        },
+      ]}
+    />
+  );
+}
+
+function renderReceivableAgingBadge(
+  ctx: PageContext,
+  tr: ReturnType<typeof translator>,
+  daysOverdue: number,
+): Markup {
+  return daysOverdue > 0 ? (
+    <Badge label={tr.t("common.time.daysOverdue", { count: daysOverdue })} tone={"overdue"} />
+  ) : (
+    <Badge label={tLocal(ctx.locale, "notDue")} tone={"neutral"} />
+  );
+}
+
+function renderReceivableAction(ctx: PageContext, wsSlug: string, doc: ReceivableDocRow): Markup {
+  const overdue = doc.daysOverdue > 0;
+  return (
+    <LinkButton
+      label={tLocal(ctx.locale, overdue ? "remind" : "pay")}
+      href={href({
+        _tag: "Document",
+        ws: WorkspaceSlug.make(wsSlug),
+        id: DocumentId.make(doc.id),
+        tab: "payments",
+        dialog: overdue ? "send" : "payment",
+      })}
+      small={true}
+    />
+  );
+}
 
 const viewVatThreshold = (
   ctx: PageContext,

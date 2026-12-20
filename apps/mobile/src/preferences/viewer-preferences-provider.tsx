@@ -19,14 +19,6 @@ import {
   type ViewerPreferencesContextValue,
 } from "./viewer-preferences-context";
 
-const deviceLocale = (): Locale =>
-  runMobileSync(
-    Effect.try({
-      try: () => negotiateLocale(Arr.map(getLocales(), (locale) => locale.languageTag)),
-      catch: () => "DeviceLocaleUnavailable" as const,
-    }).pipe(Effect.orElseSucceed(() => DEFAULT_LOCALE)),
-  );
-
 export function ViewerPreferencesProvider(props: {
   readonly children: ReactNode;
   readonly keyValue: KeyValueService;
@@ -35,23 +27,7 @@ export function ViewerPreferencesProvider(props: {
   const service = useMemo(() => makeViewerPreferences(keyValue), [keyValue]);
   const [prefs, setPrefs] = useState<ViewerPrefs>(() => defaultViewerPrefs(deviceLocale()));
   const dirtyRef = useRef(false);
-
-  useEffect(() => {
-    let live = true;
-    const fallback = deviceLocale();
-    service.loadPrefs(fallback).pipe(
-      Effect.tap((loaded) =>
-        Effect.sync(() => {
-          if (live && !dirtyRef.current) setPrefs(loaded);
-        }),
-      ),
-      Effect.ignore,
-      forkMobileEffect,
-    );
-    return () => {
-      live = false;
-    };
-  }, [service]);
+  useHydrateViewerPrefs(service, dirtyRef, setPrefs);
 
   const applyPatch = useCallback(
     (patch: ViewerPrefsPatch) => {
@@ -65,31 +41,58 @@ export function ViewerPreferencesProvider(props: {
     [service],
   );
 
-  const loadLastWorkspace = useCallback(
-    () => runMobileEffect(service.loadLastWorkspace),
-    [service],
-  );
-
-  const saveLastWorkspace = useCallback(
-    (slug: string) => runMobileEffect(service.saveLastWorkspace(slug)),
-    [service],
-  );
-
-  const value = useMemo<ViewerPreferencesContextValue>(
-    () => ({
-      prefs,
-      setLocale: (locale) => applyPatch({ locale }),
-      setThemePreference: (theme: ThemePreference) => applyPatch(theme),
-      patchPrefs: applyPatch,
-      loadLastWorkspace,
-      saveLastWorkspace,
-    }),
-    [prefs, applyPatch, loadLastWorkspace, saveLastWorkspace],
+  const value = useMemo(
+    () => buildContextValue(prefs, applyPatch, service),
+    [prefs, applyPatch, service],
   );
 
   return (
     <ViewerPreferencesContext.Provider value={value}>
       {props.children}
     </ViewerPreferencesContext.Provider>
+  );
+}
+
+function useHydrateViewerPrefs(
+  service: ReturnType<typeof makeViewerPreferences>,
+  dirtyRef: { readonly current: boolean },
+  setPrefs: (next: ViewerPrefs) => void,
+) {
+  useEffect(() => {
+    let live = true;
+    const applyLoaded = (loaded: ViewerPrefs) =>
+      Effect.sync(() => {
+        if (live && !dirtyRef.current) setPrefs(loaded);
+      });
+    service
+      .loadPrefs(deviceLocale())
+      .pipe(Effect.tap(applyLoaded), Effect.ignore, forkMobileEffect);
+    return () => {
+      live = false;
+    };
+  }, [service, dirtyRef, setPrefs]);
+}
+
+function buildContextValue(
+  prefs: ViewerPrefs,
+  applyPatch: (patch: ViewerPrefsPatch) => void,
+  service: ReturnType<typeof makeViewerPreferences>,
+): ViewerPreferencesContextValue {
+  return {
+    prefs,
+    setLocale: (locale) => applyPatch({ locale }),
+    setThemePreference: (theme: ThemePreference) => applyPatch(theme),
+    patchPrefs: applyPatch,
+    loadLastWorkspace: () => runMobileEffect(service.loadLastWorkspace),
+    saveLastWorkspace: (slug: string) => runMobileEffect(service.saveLastWorkspace(slug)),
+  };
+}
+
+function deviceLocale(): Locale {
+  return runMobileSync(
+    Effect.try({
+      try: () => negotiateLocale(Arr.map(getLocales(), (locale) => locale.languageTag)),
+      catch: () => "DeviceLocaleUnavailable" as const,
+    }).pipe(Effect.orElseSucceed(() => DEFAULT_LOCALE)),
   );
 }

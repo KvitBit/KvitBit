@@ -59,23 +59,10 @@ interface DetailActionContext {
   readonly pdfLanguage: Locale;
 }
 
-const handleIssue = Effect.fn("handleIssue")(function* (
-  context: DetailActionContext,
-  doc: DocumentView,
-) {
-  const {
-    workspace,
-    i18n,
-    runMutation,
-    overlay,
-    setBusyAction,
-    setActionError,
-    reportError,
-    setDocument,
-  } = context;
-  const { t } = i18n;
-  const confirmed = yield* fromMobilePromise(() =>
-    overlay.confirm({
+const confirmIssueDraft = (context: DetailActionContext, doc: DocumentView) => {
+  const { t } = context.i18n;
+  return fromMobilePromise(() =>
+    context.overlay.confirm({
       title: t("documents.issue.title", {
         kind: t(enumKey({ name: "documentKind", value: doc.kind })),
       }),
@@ -84,25 +71,36 @@ const handleIssue = Effect.fn("handleIssue")(function* (
       cancelLabel: t("common.action.cancel"),
     }),
   );
-  if (!confirmed) return;
-  setBusyAction("issue");
-  setActionError(null);
-  const result = yield* fromMobilePromise(() =>
-    runMutation(`documents.issueDraft:${doc.id}`, { revision: doc.revision }, (api, key) =>
+};
+
+const issueDraftDocument = (context: DetailActionContext, doc: DocumentView) =>
+  fromMobilePromise(() =>
+    context.runMutation(`documents.issueDraft:${doc.id}`, { revision: doc.revision }, (api, key) =>
       api.documents.issueDraft({
-        params: { workspaceId: workspace.id, documentId: doc.id },
+        params: { workspaceId: context.workspace.id, documentId: doc.id },
         headers: { ...ifMatchHeaders(doc.revision), ...idempotencyHeaders(key) },
         payload: {},
       }),
     ),
   );
-  setBusyAction(null);
+
+const handleIssue = Effect.fn("handleIssue")(function* (
+  context: DetailActionContext,
+  doc: DocumentView,
+) {
+  if (!(yield* confirmIssueDraft(context, doc))) return;
+  context.setBusyAction("issue");
+  context.setActionError(null);
+  const result = yield* issueDraftDocument(context, doc);
+  context.setBusyAction(null);
   if (result._tag === "Err") {
-    reportError(requestErrorText(result.error, i18n));
+    context.reportError(requestErrorText(result.error, context.i18n));
     return;
   }
-  setDocument(result.value);
-  overlay.toast(t("documents.issue.done", { number: result.value.number ?? "" }));
+  context.setDocument(result.value);
+  context.overlay.toast(
+    context.i18n.t("documents.issue.done", { number: result.value.number ?? "" }),
+  );
 }, runFeatureEffect);
 
 function discardDraftDocument(

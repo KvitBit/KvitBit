@@ -210,6 +210,37 @@ function teamOps({
   ];
 }
 
+const preResolvePatchedTheme = Effect.fnUntraced(function* (
+  theme: BrandingPatch["theme"],
+  digest: Digest.Digest["Service"],
+) {
+  if (theme === null) return null;
+  if (theme === undefined) return;
+  return yield* resolveTheme(theme).pipe(Effect.provideService(Digest.Digest, digest));
+});
+
+const updateBrandingRun = (
+  workspaces: WorkspaceOpsDeps["workspaces"],
+  digest: WorkspaceOpsDeps["digest"],
+) =>
+  Effect.fnUntraced(function* ({
+    caller,
+    payload,
+    expectedRevision,
+  }: Parameters<Parameters<typeof jsonOp>[0]["run"]>[0]) {
+    const decoded = yield* decodePayload({ schema: BrandingPatch, payload });
+    return yield* withRevisionValue(
+      expectedRevision,
+      Effect.fnUntraced(function* (rev) {
+        const preResolved = yield* preResolvePatchedTheme(decoded.theme, digest);
+        const view = yield* workspaces.updateSettings(caller, { branding: decoded }, rev);
+        return yield* toBrandingView(view, preResolved).pipe(
+          Effect.provideService(Digest.Digest, digest),
+        );
+      }),
+    );
+  });
+
 function brandingOps({
   workspaces,
   digest,
@@ -224,26 +255,7 @@ function brandingOps({
     }),
     jsonOp({
       id: "branding.updateBranding",
-      run: Effect.fnUntraced(function* ({ caller, payload, expectedRevision }) {
-        const decoded = yield* decodePayload({ schema: BrandingPatch, payload });
-        return yield* withRevisionValue(
-          expectedRevision,
-          Effect.fnUntraced(function* (rev) {
-            let preResolved: Effect.Success<ReturnType<typeof resolveTheme>> | null | undefined;
-            if (decoded.theme === null) {
-              preResolved = null;
-            } else if (decoded.theme !== undefined) {
-              preResolved = yield* resolveTheme(decoded.theme).pipe(
-                Effect.provideService(Digest.Digest, digest),
-              );
-            }
-            const view = yield* workspaces.updateSettings(caller, { branding: decoded }, rev);
-            return yield* toBrandingView(view, preResolved).pipe(
-              Effect.provideService(Digest.Digest, digest),
-            );
-          }),
-        );
-      }),
+      run: updateBrandingRun(workspaces, digest),
     }),
     jsonOp({
       id: "branding.removeImage",
