@@ -367,3 +367,41 @@ test("describeImportOutcome distinguishes conflicts, outages, uncertainty and pr
     ).not.toBe("");
   }
 });
+
+test("uncertain writes cannot start corrections, even on a stopped attempt", () => {
+  expect(correctionPredecessorOf(sampleStatus({ unknown: 1 }))).toBeNull();
+  expect(correctionPredecessorOf(sampleStatus({ action: "reconcile" }))).toBeNull();
+});
+
+test("completion distinguishes fulfilled items from new records, matches and replays", () => {
+  const result = describeImportOutcome(
+    {
+      status: sampleStatus({
+        state: "completed",
+        action: "done",
+        selected: 2,
+        fulfilled: 2,
+        stopped: 0,
+        committed: 0,
+        created: 0,
+        matched: 1,
+        replayed: 1,
+      }),
+      handle: null,
+      requestId: null,
+      delivery: "response_received",
+      statusLookupError: null,
+      recovered: false,
+    },
+    "en",
+  );
+  expect(result.counts).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ key: "committed", count: 0 }),
+      expect.objectContaining({ key: "created", count: 0, label: "New records" }),
+      expect.objectContaining({ key: "fulfilled", count: 2 }),
+      expect.objectContaining({ key: "matched", count: 1 }),
+      expect.objectContaining({ key: "replayed", count: 1 }),
+    ]),
+  );
+});

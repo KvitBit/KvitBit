@@ -96,6 +96,8 @@ export const classifyImportStatusError = (tag: string): ImportStatusLookupError 
 export const correctionPredecessorOf = (status: ImportStatusView | null): string | null =>
   status !== null &&
   (status.state === "stopped" || status.state === "completed") &&
+  status.unknown === 0 &&
+  status.action !== "reconcile" &&
   status.attemptId !== undefined &&
   status.attemptId !== ""
     ? status.attemptId
@@ -250,6 +252,12 @@ const outcomeCounts = (
       label: copy.counts.committed,
       count: status.committed,
       tone: status.committed > 0 ? "positive" : "neutral",
+    },
+    {
+      key: "created",
+      label: copy.counts.created,
+      count: status.created,
+      tone: status.created > 0 ? "positive" : "neutral",
     },
     { key: "selected", label: copy.counts.selected, count: status.selected, tone: "neutral" },
     ...Arr.filter(optionalRows, (row) => row.count > 0),

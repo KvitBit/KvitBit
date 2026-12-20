@@ -61,13 +61,16 @@ const correction = Effect.fn("Import.correction")(function* (
   const previous = input.predecessor;
   if (previous === undefined) return null;
   if (!valid(previous)) return yield* conflict();
-  const [row] = yield* db(sql<{
-    grants: Action[];
-  }>`select grants from import_attempts where id=${previous}
+  const [row] = yield* db(sql`select id from import_attempts where id=${previous}
     and user_id=${caller.userId} and workspace_id=${caller.workspaceId} and provider=${input.provider}
     and state in ('stopped','completed') and updated_at>now()-interval '30 days'`);
-  if (row === undefined || Arr.some(decodeGrants(row.grants), (a) => !can(caller, a)))
-    return yield* conflict();
+  if (row === undefined) return yield* conflict();
+  // Reuse status accounting so only transaction proof, never the age of a
+  // stopped attempt, can resolve a missing acknowledgement.
+  const prior = yield* lookup(sql, caller, previous).pipe(
+    Effect.catchTag("Forbidden", () => Effect.fail(conflict())),
+  );
+  if (prior.unknown !== 0 || prior.action === "reconcile") return yield* conflict();
   return previous;
 });
 export const prepare = Effect.fn("Import.prepare")(function* (
@@ -82,6 +85,23 @@ export const prepare = Effect.fn("Import.prepare")(function* (
  values(${uuid()},${caller.workspaceId},${caller.userId},${handle},${fingerprint(input)},${encodeJson(grants)}::jsonb,${input.provider},${caller.channel},'prepared',${previous})`);
   return { handle };
 });
+const latestAttempt = (sql: Sql, caller: MemberCaller, input: Input) =>
+  sql`select id from import_attempts where workspace_id=${caller.workspaceId} and user_id=${caller.userId}
+    and fingerprint=${fingerprint(input)} and state in ('stopped','completed')
+    and updated_at>now()-interval '30 days' order by updated_at desc,id limit 1`;
+
+const admissionLineage = Effect.fn("Import.admissionLineage")(function* (
+  sql: Sql,
+  caller: MemberCaller,
+  input: Input,
+) {
+  const [latest] = yield* db(sql<{ id: string }>`${latestAttempt(sql, caller, input)}`);
+  if (latest !== undefined && latest.id !== input.predecessor)
+    yield* correction(sql, caller, { ...input, predecessor: latest.id });
+  const previous = yield* correction(sql, caller, input);
+  return { previous, latestId: latest?.id ?? null };
+});
+
 export const admit = Effect.fn("Import.admit")(function* (
   sql: Sql,
   caller: MemberCaller,
@@ -90,7 +110,7 @@ export const admit = Effect.fn("Import.admit")(function* (
 ) {
   const handle = input.handle ?? (yield* prepare(sql, caller, input, grants)).handle;
   if (!valid(handle)) return yield* conflict();
-  const previous = yield* correction(sql, caller, input);
+  const { previous, latestId } = yield* admissionLineage(sql, caller, input);
   const requestId = (yield* RequestLogContext)?.requestId ?? uuid();
   yield* db(expireAttempts(sql, caller.workspaceId));
   const [row] = yield* sql<{
@@ -98,9 +118,9 @@ export const admit = Effect.fn("Import.admit")(function* (
     predecessor: string | null;
   }>`with admitted as (update import_attempts a set report=${encodeJson(input.warnings ?? [])}::jsonb,request_id=${requestId},state='running',parser_rejections=${input.parserRejections ?? 0},
  generation=1,lease=now()+interval '5 minutes',updated_at=now(),channel=${caller.channel},
- predecessor=coalesce(a.predecessor,(select id from import_attempts b where b.workspace_id=a.workspace_id and b.user_id=a.user_id
- and b.fingerprint=a.fingerprint and b.state in ('stopped','completed') and b.updated_at>now()-interval '30 days' order by updated_at desc limit 1))
+ predecessor=coalesce(a.predecessor,${latestId}::uuid)
  where handle=${handle} and workspace_id=${caller.workspaceId} and user_id=${caller.userId} and state='prepared'
+ and (${latestAttempt(sql, caller, input)}) is not distinct from ${latestId}::uuid
  and predecessor is not distinct from ${previous}::uuid and fingerprint=${fingerprint(input)} and created_at>now()-interval '30 days'
  returning id,predecessor,workspace_id), selected as (
  insert into import_events(workspace_id,attempt,sequence,event)

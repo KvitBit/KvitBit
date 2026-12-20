@@ -542,3 +542,33 @@ test(
     ),
   30000,
 );
+
+test(
+  "a stopped unknown write blocks corrections and exact resubmissions until reconciled",
+  () =>
+    runStore(
+      Effect.gen(function* () {
+        const { sql, caller, input } = yield* fixture;
+        const { id } = yield* admit(sql, caller, input, ["document.issue"]);
+        const log = journal({ sql, caller, id });
+        yield* log.observe(started);
+        const status = yield* log.finish({ failureClass: "Unavailable", reason: "database" });
+        expect(status).toMatchObject({ state: "stopped", unknown: 1, action: "reconcile" });
+        const corrected = {
+          ...input,
+          predecessor: id,
+          files: [{ name: "new", content: "corrected" }],
+        };
+        const denied = yield* Effect.flip(prepare(sql, caller, corrected, ["document.issue"]));
+        expect(denied._tag).toBe("Conflict");
+        const fresh = yield* prepare(sql, caller, input, ["document.issue"]);
+        const repeated = yield* Effect.flip(
+          admit(sql, caller, { ...input, ...fresh }, ["document.issue"]),
+        );
+        expect(repeated._tag).toBe("Conflict");
+        const pending = yield* lookup(sql, caller, fresh.handle);
+        expect(pending.state).toBe("prepared");
+      }),
+    ),
+  30000,
+);

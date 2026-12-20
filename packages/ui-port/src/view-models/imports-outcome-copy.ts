@@ -41,6 +41,7 @@ export interface ImportOutcomeCopy {
   readonly counts: {
     readonly selected: string;
     readonly committed: string;
+    readonly created: string;
     readonly fulfilled: string;
     readonly skipped: string;
     readonly blocked: string;
@@ -168,6 +169,7 @@ const en: ImportOutcomeCopy = {
   counts: {
     selected: "Selected",
     committed: "Confirmed writes",
+    created: "New records",
     fulfilled: "Fulfilled",
     skipped: "Skipped",
     blocked: "Blocked",
@@ -294,6 +296,7 @@ const cs: ImportOutcomeCopy = {
   counts: {
     selected: "Vybráno",
     committed: "Potvrzené zápisy",
+    created: "Nové záznamy",
     fulfilled: "Dokončeno",
     skipped: "Přeskočeno",
     blocked: "Zablokováno",
@@ -308,6 +311,20 @@ const cs: ImportOutcomeCopy = {
 
 const pl: ImportOutcomeCopy = {
   ...en,
+  counts: {
+    selected: "Wybrano",
+    committed: "Potwierdzone zapisy",
+    created: "Nowe rekordy",
+    fulfilled: "Zrealizowano",
+    skipped: "Pominięto",
+    blocked: "Zablokowano",
+    stopped: "Zatrzymano",
+    pending: "Pozostało",
+    inProgress: "W toku",
+    unknown: "Niepotwierdzone",
+    replayed: "Już zaimportowano",
+    matched: "Dopasowano istniejące",
+  },
   states: {
     prepared: "Przygotowano",
     running: "W toku",
@@ -380,6 +397,20 @@ const pl: ImportOutcomeCopy = {
 
 const sk: ImportOutcomeCopy = {
   ...cs,
+  counts: {
+    selected: "Vybrané",
+    committed: "Potvrdené zápisy",
+    created: "Nové záznamy",
+    fulfilled: "Dokončené",
+    skipped: "Preskočené",
+    blocked: "Zablokované",
+    stopped: "Zastavené",
+    pending: "Zostáva",
+    inProgress: "Spracúva sa",
+    unknown: "Nepotvrdené",
+    replayed: "Už importované",
+    matched: "Spárované",
+  },
   states: {
     prepared: "Pripravené",
     running: "Prebieha",
@@ -453,6 +484,20 @@ const sk: ImportOutcomeCopy = {
 
 const uk: ImportOutcomeCopy = {
   ...en,
+  counts: {
+    selected: "Вибрано",
+    committed: "Підтверджені операції запису",
+    created: "Нові записи",
+    fulfilled: "Виконано",
+    skipped: "Пропущено",
+    blocked: "Заблоковано",
+    stopped: "Зупинено",
+    pending: "Залишилося",
+    inProgress: "Виконується",
+    unknown: "Не підтверджено",
+    replayed: "Уже імпортовано",
+    matched: "Знайдено наявні",
+  },
   states: {
     prepared: "Підготовлено",
     running: "Виконується",
@@ -525,6 +570,20 @@ const uk: ImportOutcomeCopy = {
 
 const vi: ImportOutcomeCopy = {
   ...en,
+  counts: {
+    selected: "Đã chọn",
+    committed: "Thao tác ghi đã xác nhận",
+    created: "Bản ghi mới",
+    fulfilled: "Đã hoàn thành",
+    skipped: "Đã bỏ qua",
+    blocked: "Bị chặn",
+    stopped: "Đã dừng",
+    pending: "Còn lại",
+    inProgress: "Đang xử lý",
+    unknown: "Chưa xác nhận",
+    replayed: "Đã nhập trước đó",
+    matched: "Đã khớp với bản ghi hiện có",
+  },
   states: {
     prepared: "Đã chuẩn bị",
     running: "Đang chạy",
