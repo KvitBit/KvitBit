@@ -59,6 +59,7 @@ export type {
 } from "./imports-outcome";
 export {
   classifyImportStatusError,
+  correctionPredecessorOf,
   decodePendingImport,
   describeImportOutcome,
   encodePendingImport,
@@ -67,6 +68,7 @@ export {
   isImportConfirmedComplete,
   PendingImportRecord,
   pendingImportStorageKey,
+  sanitizePendingImportStatus,
 } from "./imports-outcome";
 
 export const importGuide: {

@@ -616,4 +616,431 @@ describe("import preparation, delivery observations, and restart recovery (R4/R6
       wire.mockRestore();
     }
   });
+
+  test("scopes web recovery by user and workspace across account and workspace switches", async () => {
+    const kv = makeMemoryKv();
+    const userAKey = importRecoveryKey({ ctx, workspaceId });
+    if (userAKey === null) throw new Error("Expected scoped recovery key");
+    const encoded = encodePendingImport({
+      handle: "handle-user-a",
+      provider: "fakturoid",
+      include: { contacts: true, documents: true, payments: false, expenses: false },
+      phase: "submitted",
+      updatedAt: "2026-12-20T12:00:00.000Z",
+    });
+    if (Option.isNone(encoded)) throw new Error("Expected encoded pending record");
+    kv.store.set(`local:${userAKey}`, encoded.value);
+
+    const userBSession = {
+      _tag: "SignedIn" as const,
+      user: { ...DEMO_USER, id: "user-b-other" },
+      workspaces: [DEMO_WORKSPACE],
+    };
+    const userBCtx = ctxFor({ route, locale: "en", session: userBSession });
+    const otherWorkspaceId = WorkspaceId.make("0193a1a2-b3c4-7d5e-8f90-999999999999");
+
+    let statusCalls = 0;
+    const wire = mockWire(() => {
+      statusCalls += 1;
+      return Response.json(makeStatus());
+    });
+    try {
+      const userBReply = await runCmd(
+        restorePendingImportCommand({ ctx: userBCtx, workspaceId }),
+        kv.keyValue,
+      );
+      expect(userBReply._tag).toBe("NoPending");
+      const otherWsReply = await runCmd(
+        restorePendingImportCommand({ ctx, workspaceId: otherWorkspaceId }),
+        kv.keyValue,
+      );
+      expect(otherWsReply._tag).toBe("NoPending");
+      expect(statusCalls).toBe(0);
+    } finally {
+      wire.mockRestore();
+    }
+  });
+
+  test("clears storage and suppresses cached status, references, and warnings when access is revoked", async () => {
+    const kv = makeMemoryKv();
+    const key = importRecoveryKey({ ctx, workspaceId });
+    if (key === null) throw new Error("Expected scoped recovery key");
+    const encoded = encodePendingImport({
+      handle: "handle-revoked-1",
+      provider: "fakturoid",
+      include: { contacts: true, documents: true, payments: false, expenses: false },
+      phase: "submitted",
+      updatedAt: "2026-12-20T12:00:00.000Z",
+      reference: "req-cached-secret",
+      status: makeStatus({
+        state: "stopped",
+        action: "support",
+        reference: "req-cached-secret",
+        attemptId: "att-cached-secret",
+        committed: 3,
+      }),
+    });
+    if (Option.isNone(encoded)) throw new Error("Expected encoded pending record");
+    kv.store.set(`local:${key}`, encoded.value);
+
+    let statusStep = 0;
+    const wire = mockWire(() => {
+      statusStep += 1;
+      if (statusStep === 1) {
+        return Response.json(
+          { _tag: "Forbidden", action: "document.edit" },
+          { status: 403, headers: { "x-request-id": "req-403-deny" } },
+        );
+      }
+      if (statusStep === 2) {
+        return Response.json(
+          makeStatus({
+            state: "stopped",
+            action: "support",
+            reference: "req-live-before-revoke",
+            attemptId: "att-live-1",
+            committed: 2,
+            warnings: [warning],
+          }),
+        );
+      }
+      return Response.json(
+        { _tag: "Unauthorized", reason: "expired" },
+        { status: 401, headers: { "x-request-id": "req-401-deny" } },
+      );
+    });
+
+    try {
+      // Case 1: Revoked during restart recovery.
+      const restored = await runCmd(restorePendingImportCommand({ ctx, workspaceId }), kv.keyValue);
+      const outcome = step(choose, restored);
+      expect(kv.store.has(`local:${key}`)).toBe(false);
+      const deniedHtml = (await renderWizard(outcome.model, "en")).html;
+      expect(deniedHtml).toContain("no longer have permission");
+      expect(deniedHtml).not.toContain("req-cached-secret");
+      expect(deniedHtml).not.toContain("att-cached-secret");
+      expect(deniedHtml).not.toContain("handle-revoked-1");
+      expect(deniedHtml).not.toContain("req-403-deny");
+      expect(deniedHtml).not.toContain("Check status");
+      expect(deniedHtml).not.toContain("Copy reference");
+      expect(deniedHtml).not.toContain("Download report");
+
+      // Case 2: Authorized first, then revoked on manual CheckStatus.
+      kv.store.set(`local:${key}`, encoded.value);
+      const restoredOk = await runCmd(
+        restorePendingImportCommand({ ctx, workspaceId }),
+        kv.keyValue,
+      );
+      const active = step(choose, restoredOk);
+      const activeHtml = (await renderWizard(active.model, "en")).html;
+      expect(activeHtml).toContain("req-live-before-revoke");
+      expect(activeHtml).toContain("Download report");
+
+      const checking = step(active.model, ImportMessage.CheckStatus());
+      const revokedCheck = await runCmd(checking.commands?.[0], kv.keyValue);
+      const afterRevoke = step(checking.model, revokedCheck);
+      expect(kv.store.has(`local:${key}`)).toBe(false);
+      const afterHtml = (await renderWizard(afterRevoke.model, "en")).html;
+      expect(afterHtml).toContain("no longer have permission");
+      expect(afterHtml).not.toContain("req-live-before-revoke");
+      expect(afterHtml).not.toContain("att-live-1");
+      expect(afterHtml).not.toContain("handle-revoked-1");
+      expect(afterHtml).not.toContain("Download report");
+      expect(afterHtml).not.toContain("Check status");
+    } finally {
+      wire.mockRestore();
+    }
+  });
+
+  test("blocks execution before admission when local recovery storage fails to persist", async () => {
+    const failingKv: LocalStoreService["keyValue"] = {
+      localPresence: () => Effect.succeedNone,
+      get: () => Effect.succeedNone,
+      // Mimics browser KeyValue adapter swallowing QuotaExceededError / SecurityError.
+      set: () => Effect.void,
+      remove: () => Effect.void,
+    };
+    let executeCalled = false;
+    const wire = mockWire((req) => {
+      const url = new URL(req.url);
+      if (Str.endsWith("/imports/prepare")(url.pathname)) {
+        return Response.json({ handle: "handle-unpersisted" });
+      }
+      if (Str.endsWith("/imports/execute")(url.pathname)) {
+        executeCalled = true;
+      }
+      return new Response("unexpected", { status: 404 });
+    });
+
+    try {
+      const running = step(previewState(), ImportMessage.Execute());
+      const reply = await runCmd(running.commands?.[0], failingKv);
+      expect(executeCalled).toBe(false);
+      const back = step(running.model, reply);
+      expect(back.model._tag).toBe("Preview");
+      const html = (await renderWizard(back.model, "en")).html;
+      expect(html).toContain("Import did not start");
+      expect(html).toContain("local storage");
+      expect(html).toContain("No changes were saved");
+      expect(html).not.toContain("handle-unpersisted");
+      expect(html).not.toContain("Copy reference");
+    } finally {
+      wire.mockRestore();
+    }
+  });
+
+  test("never shows or copies handle as reference when missing, while still allowing status check", async () => {
+    const kv = makeMemoryKv();
+    let statusCalls = 0;
+    let lastStatusRef: string | undefined;
+
+    const wire = mockWire(async (req) => {
+      const url = new URL(req.url);
+      if (Str.endsWith("/imports/prepare")(url.pathname)) {
+        return Response.json({ handle: "private-lookup-handle-99" });
+      }
+      if (Str.endsWith("/imports/execute")(url.pathname)) {
+        throw new TypeError("Failed to fetch");
+      }
+      if (Str.endsWith("/imports/status")(url.pathname)) {
+        statusCalls += 1;
+        const decoded = Schema.decodeUnknownOption(Schema.Struct({ reference: Schema.String }))(
+          await req.json(),
+        );
+        lastStatusRef = Option.getOrUndefined(decoded)?.reference;
+        if (statusCalls === 1) {
+          return Response.json({ _tag: "Unavailable", dependency: "database" }, { status: 503 });
+        }
+        return Response.json(
+          makeStatus({
+            state: "completed",
+            action: "done",
+            reference: "req-confirmed-after-recheck",
+            attemptId: "att-recheck-1",
+          }),
+        );
+      }
+      return new Response("unexpected", { status: 404 });
+    });
+
+    try {
+      const running = step(previewState(), ImportMessage.Execute());
+      const reply = await runCmd(running.commands?.[0], kv.keyValue);
+      const outcome = step(running.model, reply);
+      const html = (await renderWizard(outcome.model, "en")).html;
+      expect(html).not.toContain("private-lookup-handle-99");
+      expect(html).not.toContain("Copy reference");
+      expect(html).toContain("Check status");
+
+      const checking = step(outcome.model, ImportMessage.CheckStatus());
+      const rechecked = await runCmd(checking.commands?.[0], kv.keyValue);
+      expect(lastStatusRef).toBe("private-lookup-handle-99");
+      const settled = step(checking.model, rechecked);
+      const settledHtml = (await renderWizard(settled.model, "en")).html;
+      expect(settledHtml).toContain("req-confirmed-after-recheck");
+      expect(settledHtml).toContain("Copy reference");
+      expect(settledHtml).not.toContain("private-lookup-handle-99");
+    } finally {
+      wire.mockRestore();
+    }
+  });
+
+  test("restores authorized warnings after restart without caching private report rows in storage", async () => {
+    const kv = makeMemoryKv();
+    const key = importRecoveryKey({ ctx, workspaceId });
+    if (key === null) throw new Error("Expected scoped recovery key");
+    const privateWarning = {
+      entity: "document" as const,
+      externalId: "inv-77",
+      documentNumber: "FV-SECRET-077",
+      contactName: "Confidential Customer s.r.o.",
+      date: "2026-12-10",
+      total: "12345 CZK",
+      code: "document.unsupported_type",
+      message: "Unsupported document type.",
+    };
+    const encoded = encodePendingImport({
+      handle: "handle-restart-warn",
+      provider: "fakturoid",
+      include: { contacts: true, documents: true, payments: false, expenses: false },
+      phase: "submitted",
+      updatedAt: "2026-12-20T12:00:00.000Z",
+    });
+    if (Option.isNone(encoded)) throw new Error("Expected encoded pending record");
+    kv.store.set(`local:${key}`, encoded.value);
+
+    const wire = mockWire(() =>
+      Response.json(
+        makeStatus({
+          state: "stopped",
+          action: "review",
+          reference: "req-warn-1",
+          attemptId: "att-warn-1",
+          committed: 1,
+          stopped: 1,
+          fulfilled: 1,
+          warnings: [privateWarning],
+        }),
+      ),
+    );
+
+    try {
+      const restored = await runCmd(restorePendingImportCommand({ ctx, workspaceId }), kv.keyValue);
+      const recovered = step(choose, restored);
+      const persisted = kv.store.get(`local:${key}`) ?? "";
+      expect(persisted).not.toBe("");
+      expect(persisted).not.toContain("warnings");
+      expect(persisted).not.toContain("FV-SECRET-077");
+      expect(persisted).not.toContain("Confidential Customer");
+
+      const html = (await renderWizard(recovered.model, "en")).html;
+      expect(html).toContain("Skipped items: 1");
+      expect(html).toContain("Download report");
+      expect(html).toContain(encodeURIComponent("FV-SECRET-077"));
+    } finally {
+      wire.mockRestore();
+    }
+  });
+
+  test("wires explicit correction predecessor on prepare and execute after reviewing outcome without auto-retry", async () => {
+    const kv = makeMemoryKv();
+    const key = importRecoveryKey({ ctx, workspaceId });
+    if (key === null) throw new Error("Expected scoped recovery key");
+    const encoded = encodePendingImport({
+      handle: "handle-prior-stopped",
+      provider: "fakturoid",
+      include: { contacts: true, documents: true, payments: false, expenses: false },
+      phase: "submitted",
+      updatedAt: "2026-12-20T12:00:00.000Z",
+    });
+    if (Option.isNone(encoded)) throw new Error("Expected encoded pending record");
+    kv.store.set(`local:${key}`, encoded.value);
+
+    const seenPayloads: Array<{
+      readonly endpoint: string;
+      readonly predecessor: string | undefined;
+      readonly handle: string | undefined;
+    }> = [];
+    const wire = mockWire(async (req) => {
+      const url = new URL(req.url);
+      if (Str.endsWith("/imports/status")(url.pathname)) {
+        return Response.json(
+          makeStatus({
+            state: "stopped",
+            action: "review",
+            reference: "req-prior-stop",
+            attemptId: "att-prior-stop-1",
+            committed: 1,
+            stopped: 1,
+            fulfilled: 1,
+            reason: "duplicate_number",
+          }),
+        );
+      }
+      if (Str.endsWith("/imports/prepare")(url.pathname)) {
+        const body = Option.getOrUndefined(
+          Schema.decodeUnknownOption(
+            Schema.Struct({ predecessor: Schema.optionalKey(Schema.String) }),
+          )(await req.json()),
+        );
+        seenPayloads.push({
+          endpoint: "prepare",
+          predecessor: body?.predecessor,
+          handle: undefined,
+        });
+        return Response.json({ handle: "handle-correction-2" });
+      }
+      if (Str.endsWith("/imports/execute")(url.pathname)) {
+        const body = Option.getOrUndefined(
+          Schema.decodeUnknownOption(
+            Schema.Struct({
+              predecessor: Schema.optionalKey(Schema.String),
+              handle: Schema.optionalKey(Schema.String),
+            }),
+          )(await req.json()),
+        );
+        seenPayloads.push({
+          endpoint: "execute",
+          predecessor: body?.predecessor,
+          handle: body?.handle,
+        });
+        return Response.json({
+          outcome: makeStatus({
+            state: "completed",
+            action: "done",
+            reference: "req-corr-2",
+            attemptId: "att-corr-2",
+            predecessor: "att-prior-stop-1",
+          }),
+          provider: "fakturoid",
+          contactsImported: 1,
+          documentsImported: 1,
+          paymentsImported: 0,
+          expensesImported: 0,
+          warnings: [],
+        });
+      }
+      return new Response("unexpected", { status: 404 });
+    });
+
+    try {
+      const restored = await runCmd(restorePendingImportCommand({ ctx, workspaceId }), kv.keyValue);
+      const outcome = step(choose, restored);
+      const outcomeHtml = (await renderWizard(outcome.model, "en")).html;
+      expect(outcomeHtml).toContain("Import corrected files");
+
+      const correcting = step(outcome.model, ImportMessage.StartCorrection());
+      await runCmd(correcting.commands?.[0], kv.keyValue);
+      expect(kv.store.has(`local:${key}`)).toBe(false);
+      expect(correcting.model).toMatchObject({
+        _tag: "Upload",
+        provider: "fakturoid",
+        predecessor: "att-prior-stop-1",
+      });
+
+      const added = step(
+        correcting.model,
+        ImportMessage.AddFiles({ files: [new File(["<fixed/>"], "fixed.xml")] }),
+      );
+      const inspecting = step(added.model, ImportMessage.Inspect());
+      const reviewed = step(
+        inspecting.model,
+        ImportMessage.Inspected({
+          inspection: {
+            detectedFiles: [],
+            lossyWarnings: [],
+            preview: {
+              provider: "fakturoid",
+              contactsTotal: 1,
+              contactsNew: 1,
+              contactsMatchedByIco: 0,
+              invoicesCount: 1,
+              proformasCount: 0,
+              paymentsCount: 0,
+              expensesCount: 0,
+              warnings: [],
+            },
+          },
+        }),
+      );
+      expect((await renderWizard(reviewed.model, "en")).html).toContain("linked as a correction");
+
+      // Navigating back to Choose drops the predecessor for fresh imports.
+      const backUpload = step(reviewed.model, ImportMessage.Back());
+      expect(backUpload.model).toMatchObject({ _tag: "Upload", predecessor: "att-prior-stop-1" });
+      expect(step(backUpload.model, ImportMessage.Back()).model).toEqual(choose);
+
+      // Executing the corrected preview sends the same predecessor on prepare and execute once.
+      const running = step(reviewed.model, ImportMessage.Execute());
+      const reply = await runCmd(running.commands?.[0], kv.keyValue);
+      const done = step(running.model, reply);
+      expect(done.model._tag).toBe("Done");
+      expect(seenPayloads).toEqual([
+        { endpoint: "prepare", predecessor: "att-prior-stop-1", handle: undefined },
+        { endpoint: "execute", predecessor: "att-prior-stop-1", handle: "handle-correction-2" },
+      ]);
+    } finally {
+      wire.mockRestore();
+    }
+  });
 });

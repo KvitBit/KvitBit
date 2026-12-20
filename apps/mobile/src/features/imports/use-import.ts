@@ -2,6 +2,7 @@ import type { Locale, WorkspaceId } from "@kvitbit/domain/contract";
 import { type DeliveryObservation, describeError, inWorkspace } from "@kvitbit/ui-port/api";
 import {
   classifyImportStatusError,
+  correctionPredecessorOf,
   type ImportFile,
   type ImportInspection,
   type ImportProvider,
@@ -20,6 +21,7 @@ import { useI18n } from "../../i18n/i18n-provider";
 import { copyToClipboard } from "../../platform/clipboard";
 import { type KeyValueStorage, useKeyValueStorage } from "../../platform/key-value-storage";
 import { type ApiRunner, useApi } from "../../runtime/api-runtime";
+import { useSession } from "../../session/session-provider";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { forkFeatureEffect, runFeatureCallback } from "../shared/ui-effect";
 import { type PickedImportFile, pickImportFiles, shareImportReport } from "./import-files";
@@ -42,6 +44,7 @@ interface ReviewStep {
 export interface OutcomeStep {
   readonly tag: "outcome";
   readonly handle: string | null;
+  readonly provider: ImportProvider | null;
   readonly status: ImportStatusView | null;
   readonly requestId: string | null;
   readonly delivery: DeliveryObservation | null;
@@ -67,7 +70,10 @@ type Copy = ReturnType<typeof importCopy>;
 interface ImportRequests {
   readonly api: ApiRunner;
   readonly storage: KeyValueStorage;
+  readonly userId: string | null;
   readonly workspaceId: WorkspaceId;
+  readonly predecessor: string | null;
+  readonly isCurrentScope: () => boolean;
   readonly files: readonly PickedImportFile[];
   readonly copy: Copy;
   readonly setStep: Dispatch<SetStateAction<ImportStep>>;
@@ -75,7 +81,22 @@ interface ImportRequests {
   readonly setPreAdmissionFailure: Dispatch<SetStateAction<PreAdmissionFailure | null>>;
   readonly setInclude: Dispatch<SetStateAction<ImportSelection>>;
   readonly setCopyFeedback: Dispatch<SetStateAction<CopyFeedback>>;
+  readonly setPredecessor: Dispatch<SetStateAction<string | null>>;
 }
+
+const forbiddenMobileOutcome = (): OutcomeStep => ({
+  tag: "outcome",
+  handle: null,
+  provider: null,
+  status: null,
+  requestId: null,
+  delivery: null,
+  statusLookupError: "forbidden",
+  fallbackReason: null,
+  recovered: false,
+  preview: null,
+  warnings: [],
+});
 
 const includeNone: ImportSelection = {
   contacts: false,
@@ -84,121 +105,238 @@ const includeNone: ImportSelection = {
   expenses: false,
 };
 
+interface WizardSetters {
+  readonly setFiles: Dispatch<SetStateAction<readonly PickedImportFile[]>>;
+  readonly setStep: Dispatch<SetStateAction<ImportStep>>;
+  readonly setInclude: Dispatch<SetStateAction<ImportSelection>>;
+  readonly setPreAdmissionFailure: Dispatch<SetStateAction<PreAdmissionFailure | null>>;
+  readonly setCopyFeedback: Dispatch<SetStateAction<CopyFeedback>>;
+  readonly setPredecessor: Dispatch<SetStateAction<string | null>>;
+}
+
+interface WizardActionState extends WizardSetters {
+  readonly files: readonly PickedImportFile[];
+  readonly include: ImportSelection;
+  readonly predecessor: string | null;
+}
+
 export function useImportWizard() {
   const [step, setStep] = useState<ImportStep>({ tag: "choose" });
   const [files, setFiles] = useState<readonly PickedImportFile[]>([]);
   const [include, setInclude] = useState(includeNone);
   const [preAdmissionFailure, setPreAdmissionFailure] = useState<PreAdmissionFailure | null>(null);
   const [copyFeedback, setCopyFeedback] = useState<CopyFeedback>("idle");
-  const { setError, pick, storage, workspaceId, api, ...actions } = useImportActions({
-    files,
-    include,
+  const [predecessor, setPredecessor] = useState<string | null>(null);
+  const setters: WizardSetters = {
     setFiles,
     setStep,
     setInclude,
     setPreAdmissionFailure,
     setCopyFeedback,
-  });
+    setPredecessor,
+  };
+  const { setError, pick, storage, userId, workspaceId, api, scopeRef, scopeKey, ...actions } =
+    useImportActions({ ...setters, files, include, predecessor });
 
-  useRestoredPendingImport({ api, storage, workspaceId, setStep });
+  useScopeReset({ scopeKey, scopeRef, setError, setters });
+  useRestoredPendingImport({ api, storage, userId, workspaceId, setStep });
 
   return {
     ...actions,
+    ...buildWizardTransitions({ files, pick, storage, userId, workspaceId, setError, setters }),
     step,
     files,
     include,
     preAdmissionFailure,
     copyFeedback,
-    choose: (provider: ImportProvider) => {
-      setFiles([]);
-      setInclude(includeNone);
-      setError(null);
-      setPreAdmissionFailure(null);
-      setCopyFeedback("idle");
-      setStep({ tag: "upload", provider });
-    },
-    replaceLossy: ({ provider, inspection }: ReviewStep) => {
-      setStep({ tag: "upload", provider });
-      return pick((replacement) => {
-        if (replacement.length === 0) return;
-        setFiles(replaceRejectedFiles({ files, detected: inspection.detectedFiles, replacement }));
-      });
-    },
-    acceptLossy: (review: ReviewStep) => {
-      setPreAdmissionFailure(null);
-      setStep({ ...review, tag: "preview" });
-    },
-    returnToPreview: (outcome: OutcomeStep) => {
-      if (outcome.preview === null || outcome.status?.state === "running") return;
-      setPreAdmissionFailure(null);
-      setCopyFeedback("idle");
-      setStep({ ...outcome.preview, tag: "preview" });
-    },
-    dismissOutcome: (handle: string | null) => {
-      setError(null);
-      setPreAdmissionFailure(null);
-      setCopyFeedback("idle");
-      setFiles([]);
-      setStep({ tag: "choose" });
-      forkFeatureEffect(
-        clearPendingImport({ storage, slot: importRecoverySlot(workspaceId), handle }),
-      );
-    },
-    restart: () => {
-      setError(null);
-      setPreAdmissionFailure(null);
-      setCopyFeedback("idle");
-      setFiles([]);
-      setStep({ tag: "choose" });
-    },
-    back: (provider: ImportProvider) => {
-      setError(null);
-      setPreAdmissionFailure(null);
-      setStep({ tag: "upload", provider });
-    },
-    toggle: (category: keyof ImportSelection) => setInclude(toggleImportCategory(category)),
-    remove: (index: number) => setFiles((current) => Arr.remove(current, index)),
+    predecessor,
   };
 }
 
-function useImportActions(state: {
-  readonly files: readonly PickedImportFile[];
-  readonly include: ImportSelection;
-  readonly setFiles: Dispatch<SetStateAction<readonly PickedImportFile[]>>;
-  readonly setStep: Dispatch<SetStateAction<ImportStep>>;
-  readonly setInclude: Dispatch<SetStateAction<ImportSelection>>;
-  readonly setPreAdmissionFailure: Dispatch<SetStateAction<PreAdmissionFailure | null>>;
-  readonly setCopyFeedback: Dispatch<SetStateAction<CopyFeedback>>;
+function useScopeReset(params: {
+  readonly scopeKey: string;
+  readonly scopeRef: { current: string };
+  readonly setError: Dispatch<SetStateAction<string | null>>;
+  readonly setters: WizardSetters;
 }) {
+  const { scopeKey, scopeRef, setError, setters } = params;
+  const { setStep, setFiles, setInclude, setPreAdmissionFailure, setCopyFeedback, setPredecessor } =
+    setters;
+  useEffect(() => {
+    if (scopeRef.current === scopeKey) return;
+    scopeRef.current = scopeKey;
+    setStep({ tag: "choose" });
+    setFiles([]);
+    setInclude(includeNone);
+    setError(null);
+    setPreAdmissionFailure(null);
+    setCopyFeedback("idle");
+    setPredecessor(null);
+  }, [
+    scopeKey,
+    scopeRef,
+    setError,
+    setStep,
+    setFiles,
+    setInclude,
+    setPreAdmissionFailure,
+    setCopyFeedback,
+    setPredecessor,
+  ]);
+}
+
+function buildWizardTransitions(params: {
+  readonly files: readonly PickedImportFile[];
+  readonly pick: (onPicked: (files: readonly PickedImportFile[]) => void) => void;
+  readonly storage: KeyValueStorage;
+  readonly userId: string | null;
+  readonly workspaceId: WorkspaceId;
+  readonly setError: Dispatch<SetStateAction<string | null>>;
+  readonly setters: WizardSetters;
+}) {
+  const { files, pick, storage, userId, workspaceId, setError, setters } = params;
+  const resetTransient = () => {
+    setError(null);
+    setters.setPreAdmissionFailure(null);
+    setters.setCopyFeedback("idle");
+  };
+  const clearSlot = (handle: string | null) =>
+    forkFeatureEffect(
+      clearPendingImport({ storage, slot: importRecoverySlot({ userId, workspaceId }), handle }),
+    );
+  return {
+    choose: (provider: ImportProvider) => {
+      resetTransient();
+      setters.setFiles([]);
+      setters.setInclude(includeNone);
+      setters.setPredecessor(null);
+      setters.setStep({ tag: "upload", provider });
+    },
+    replaceLossy: ({ provider, inspection }: ReviewStep) => {
+      setters.setStep({ tag: "upload", provider });
+      return pick((replacement) => {
+        if (replacement.length === 0) return;
+        setters.setFiles(
+          replaceRejectedFiles({ files, detected: inspection.detectedFiles, replacement }),
+        );
+      });
+    },
+    acceptLossy: (review: ReviewStep) => {
+      setters.setPreAdmissionFailure(null);
+      setters.setStep({ ...review, tag: "preview" });
+    },
+    returnToPreview: (outcome: OutcomeStep) => {
+      if (!canReturnToPreview(outcome)) return;
+      resetTransient();
+      setters.setPredecessor((current) => correctionPredecessorOf(outcome.status) ?? current);
+      if (outcome.preview !== null) setters.setStep({ ...outcome.preview, tag: "preview" });
+    },
+    startCorrection: (provider: ImportProvider, attemptId: string, handle: string | null) => {
+      resetTransient();
+      setters.setFiles([]);
+      setters.setInclude(includeNone);
+      setters.setPredecessor(attemptId);
+      setters.setStep({ tag: "upload", provider });
+      if (handle !== null) clearSlot(handle);
+    },
+    dismissOutcome: (handle: string | null) => {
+      resetTransient();
+      setters.setFiles([]);
+      setters.setPredecessor(null);
+      setters.setStep({ tag: "choose" });
+      clearSlot(handle);
+    },
+    restart: () => {
+      resetTransient();
+      setters.setFiles([]);
+      setters.setPredecessor(null);
+      setters.setStep({ tag: "choose" });
+    },
+    back: (provider: ImportProvider) => {
+      setError(null);
+      setters.setPreAdmissionFailure(null);
+      setters.setStep({ tag: "upload", provider });
+    },
+    toggle: (category: keyof ImportSelection) => setters.setInclude(toggleImportCategory(category)),
+    remove: (index: number) => setters.setFiles((current) => Arr.remove(current, index)),
+  };
+}
+
+const canReturnToPreview = (outcome: OutcomeStep): boolean =>
+  outcome.preview !== null &&
+  outcome.status?.state !== "running" &&
+  outcome.statusLookupError !== "forbidden";
+
+const sessionUserId = (session: ReturnType<typeof useSession>["state"]): string | null =>
+  session.status === "signed-in" ? session.user.id : null;
+
+const scopeKeyFor = (userId: string | null, workspaceId: WorkspaceId): string =>
+  `${userId ?? ""}:${workspaceId}`;
+
+function useImportActions(state: WizardActionState) {
   const { workspace } = useWorkspace();
+  const userId = sessionUserId(useSession().state);
+  const scopeKey = scopeKeyFor(userId, workspace.id);
+  const scopeRef = useRef(scopeKey);
   const api = useApi();
   const storage = useKeyValueStorage();
   const { t, locale } = useI18n();
   const copy = importCopy(locale);
   const { busy, error, setError, run } = useImportOperation();
-  const requests = { ...state, api, storage, workspaceId: workspace.id, copy, setError };
-  const pick = (onPicked: (files: readonly PickedImportFile[]) => void) =>
-    forkFeatureEffect(
-      run("pick", selectFiles({ onPicked, onError: () => setError(copy.readError) })),
-    );
-  const shareWarnings = (warnings: ImportResult["warnings"]) =>
-    forkFeatureEffect(
-      run(
-        "share",
-        shareWarningsEffect(warnings, locale, () =>
-          setError(t("mobile.imports.couldntShareTheReport")),
-        ),
-      ),
-    );
+  const requests: ImportRequests = {
+    ...state,
+    api,
+    storage,
+    userId,
+    workspaceId: workspace.id,
+    isCurrentScope: () => scopeRef.current === scopeKey,
+    copy,
+    setError,
+  };
   return {
     busy,
     error,
     setError,
     storage,
+    userId,
     workspaceId: workspace.id,
     api,
-    addFiles: () => pick((incoming) => state.setFiles((current) => [...current, ...incoming])),
+    scopeRef,
+    scopeKey,
+    ...buildImportEffects({
+      requests,
+      state,
+      run,
+      locale,
+      readError: copy.readError,
+      shareError: t("mobile.imports.couldntShareTheReport"),
+      setError,
+    }),
+  };
+}
+
+function buildImportEffects(params: {
+  readonly requests: ImportRequests;
+  readonly state: WizardActionState;
+  readonly run: (operation: Operation, effect: Effect.Effect<unknown>) => Effect.Effect<void>;
+  readonly locale: Locale;
+  readonly readError: string;
+  readonly shareError: string;
+  readonly setError: Dispatch<SetStateAction<string | null>>;
+}) {
+  const { requests, state, run, locale, readError, shareError, setError } = params;
+  const pick = (onPicked: (files: readonly PickedImportFile[]) => void) =>
+    forkFeatureEffect(run("pick", selectFiles({ onPicked, onError: () => setError(readError) })));
+  const shareWarnings = (warnings: ImportResult["warnings"]) =>
+    forkFeatureEffect(
+      run(
+        "share",
+        shareWarningsEffect(warnings, locale, () => setError(shareError)),
+      ),
+    );
+  return {
     pick,
+    addFiles: () => pick((incoming) => state.setFiles((current) => [...current, ...incoming])),
     inspect: (provider: ImportProvider) =>
       forkFeatureEffect(run("inspect", requestInspect(requests, provider))),
     execute: (preview: ReviewStep) =>
@@ -243,12 +381,14 @@ function useImportOperation() {
 function useRestoredPendingImport(params: {
   readonly api: ApiRunner;
   readonly storage: KeyValueStorage;
+  readonly userId: string | null;
   readonly workspaceId: WorkspaceId;
   readonly setStep: Dispatch<SetStateAction<ImportStep>>;
 }) {
-  const { api, storage, workspaceId, setStep } = params;
+  const { api, storage, userId, workspaceId, setStep } = params;
   useEffect(() => {
-    const slot = importRecoverySlot(workspaceId);
+    const slot = importRecoverySlot({ userId, workspaceId });
+    if (slot === null) return;
     const restore = Effect.gen(function* () {
       const pending = yield* readPendingImport({ storage, slot });
       if (pending === null) return;
@@ -272,6 +412,7 @@ function useRestoredPendingImport(params: {
             ? {
                 tag: "outcome",
                 handle: pending.handle,
+                provider: pending.provider,
                 status: checked.value,
                 requestId: pending.reference ?? null,
                 delivery: pending.delivery ?? null,
@@ -279,19 +420,25 @@ function useRestoredPendingImport(params: {
                 fallbackReason: null,
                 recovered: true,
                 preview: null,
-                warnings: [],
+                warnings: checked.value.warnings ?? [],
               }
             : current,
         );
         return;
       }
       const lookupError = classifyImportStatusError(checked.error._tag);
+      if (lookupError === "forbidden") {
+        yield* clearPendingImport({ storage, slot, handle: pending.handle });
+        setStep((current) => (current.tag === "choose" ? forbiddenMobileOutcome() : current));
+        return;
+      }
       const requestId = describeError(checked.error).requestId ?? pending.reference ?? null;
       setStep((current) =>
         current.tag === "choose"
           ? {
               tag: "outcome",
               handle: pending.handle,
+              provider: pending.provider,
               status: pending.status ?? null,
               requestId,
               delivery: pending.delivery ?? null,
@@ -305,7 +452,7 @@ function useRestoredPendingImport(params: {
       );
     });
     return runFeatureCallback({ effect: restore, onExit: () => undefined });
-  }, [api, storage, workspaceId, setStep]);
+  }, [api, storage, userId, workspaceId, setStep]);
 }
 
 const payloadFiles = (files: Arr.NonEmptyReadonlyArray<PickedImportFile>) =>
@@ -364,14 +511,18 @@ const requestExecute = Effect.fn("imports.nativeExecute")(function* (
   const outcome = yield* runPreparedNativeExecute({
     api: context.api,
     storage: context.storage,
+    userId: context.userId,
     workspaceId: context.workspaceId,
     provider: preview.provider,
     files: payloadFiles(context.files),
     include,
+    predecessor: context.predecessor,
     previewWarnings: preview.inspection.preview.warnings,
   });
+  if (!context.isCurrentScope()) return;
   if (outcome._tag === "Completed") {
     clearFiles();
+    context.setPredecessor(null);
     context.setStep({ tag: "done", result: outcome.result });
     return;
   }
@@ -380,9 +531,15 @@ const requestExecute = Effect.fn("imports.nativeExecute")(function* (
     context.setStep({ ...preview, tag: "preview" });
     return;
   }
+  context.setPredecessor(null);
+  if (outcome.statusLookupError === "forbidden") {
+    context.setStep(forbiddenMobileOutcome());
+    return;
+  }
   context.setStep({
     tag: "outcome",
     handle: outcome.handle,
+    provider: outcome.provider,
     status: outcome.status,
     requestId: outcome.requestId,
     delivery: outcome.delivery,
@@ -398,9 +555,11 @@ const requestStatus = Effect.fn("imports.nativeStatus")(function* (
   context: ImportRequests,
   outcome: OutcomeStep,
 ) {
+  if (outcome.statusLookupError === "forbidden") return;
   const reference =
     outcome.handle ?? outcome.status?.attemptId ?? outcome.status?.reference ?? outcome.requestId;
   if (reference === null) return;
+  const slot = importRecoverySlot({ userId: context.userId, workspaceId: context.workspaceId });
   const checked = yield* Effect.promise(() =>
     context.api.run((client) =>
       client.imports.status({
@@ -413,19 +572,32 @@ const requestStatus = Effect.fn("imports.nativeStatus")(function* (
     if (outcome.handle !== null) {
       yield* updatePendingAfterStatus({
         storage: context.storage,
-        slot: importRecoverySlot(context.workspaceId),
+        slot,
         handle: outcome.handle,
         status: checked.value,
       });
     }
+    if (!context.isCurrentScope()) return;
     context.setStep((current) =>
       current.tag === "outcome"
-        ? { ...current, status: checked.value, statusLookupError: null }
+        ? {
+            ...current,
+            status: checked.value,
+            statusLookupError: null,
+            warnings: checked.value.warnings ?? current.warnings,
+          }
         : current,
     );
     return;
   }
   const lookupError = classifyImportStatusError(checked.error._tag);
+  if (lookupError === "forbidden") {
+    yield* clearPendingImport({ storage: context.storage, slot, handle: outcome.handle });
+    if (!context.isCurrentScope()) return;
+    context.setStep((current) => (current.tag === "outcome" ? forbiddenMobileOutcome() : current));
+    return;
+  }
+  if (!context.isCurrentScope()) return;
   const requestId = describeError(checked.error).requestId;
   context.setStep((current) =>
     current.tag === "outcome"

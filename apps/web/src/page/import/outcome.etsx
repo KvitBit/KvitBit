@@ -1,5 +1,6 @@
 import type { Action } from "@kvitbit/effect-ui-jsx/runtime";
 import {
+  correctionPredecessorOf,
   describeImportOutcome,
   type ImportOutcomeCountItem,
   type ImportOutcomeView,
@@ -167,7 +168,16 @@ export const viewOutcome = ({
     ctx.locale,
   );
   const slug = ctx.workspace?.slug;
+  const canCorrect =
+    state.statusLookupError !== "forbidden" &&
+    state.provider !== null &&
+    correctionPredecessorOf(state.status) !== null;
+  const canReturnToPreview =
+    state.statusLookupError !== "forbidden" &&
+    state.preview !== null &&
+    state.status?.state !== "running";
   const showInvoices =
+    state.statusLookupError !== "forbidden" &&
     slug !== undefined &&
     ((state.status?.committed ?? 0) > 0 || state.status?.state === "completed");
 
@@ -222,7 +232,13 @@ export const viewOutcome = ({
             onClick={send(ImportMessage.CheckStatus())}
           />
         )}
-        {state.preview !== null && state.status?.state !== "running" && (
+        {canCorrect && (
+          <Button
+            label={outcomeCopy.startCorrection}
+            onClick={send(ImportMessage.StartCorrection())}
+          />
+        )}
+        {canReturnToPreview && (
           <Button
             label={outcomeCopy.backToPreview}
             onClick={send(ImportMessage.ReturnToPreview())}

@@ -11,11 +11,18 @@ import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
+import * as Rec from "effect/Record";
 import * as Str from "effect/String";
-import { act } from "react";
+import { act, type ReactNode } from "react";
 import { Animated } from "react-native";
-import { KeyValueStorageContext, makeKeyValueStorage } from "../../platform/key-value-storage";
+import {
+  type KeyValueStorage,
+  KeyValueStorageContext,
+  makeKeyValueStorage,
+} from "../../platform/key-value-storage";
 import { ApiProvider } from "../../runtime/api-provider-view";
+import { makeAuthFetch } from "../../session/auth-http";
+import { type Session, SessionContext } from "../../session/session-context";
 import { clientRoot, waitForRender } from "../../testing/client-root";
 import { installImportFilesStandIn } from "../../testing/expo-modules-stand-in";
 import { installExpoRouterStandIn } from "../../testing/expo-router-stand-in";
@@ -145,6 +152,7 @@ const makeMemoryStorage = () => {
 
 const root = clientRoot();
 const requests: Array<{ readonly endpoint: string; readonly body: unknown }> = [];
+let onInspect: (() => Response) | null = null;
 let onPrepare: (() => Response) | null = null;
 let onExecute: (() => Response) | null = null;
 let onStatus: (() => Response) | null = null;
@@ -156,6 +164,7 @@ const server = Bun.serve({
       POST: async (req: Request) => {
         const body = await req.json();
         requests.push({ endpoint: "inspect", body });
+        if (onInspect !== null) return onInspect();
         const inspectCount = Arr.filter(requests, (r) => r.endpoint === "inspect").length;
         return Response.json(inspectCount === 1 ? lossyResult : inspectResult);
       },
@@ -240,13 +249,63 @@ function WizardControls() {
   );
 }
 
+const USER_A = "user-mobile-a";
+const USER_B = "user-mobile-b";
+
+const makeSession = (userId: string): Session => ({
+  state: {
+    status: "signed-in",
+    user: { id: userId, email: `${userId}@acme.test`, name: userId, emailVerified: true },
+    token: null,
+  },
+  origin: server.url.origin,
+  auth: makeAuthFetch(server.url.origin, () => null),
+  signedIn: () => Promise.resolve(true),
+  refresh: () => Promise.resolve(),
+  clear: () => Promise.resolve(),
+});
+
+// biome-ignore lint/style/useComponentExportOnlyModules: Test fixture wrapper.
+function MobileImportHost({
+  children,
+  storage,
+  locale = "en",
+  userId = USER_A,
+  activeWorkspace = workspace,
+}: {
+  readonly children: ReactNode;
+  readonly storage: KeyValueStorage;
+  readonly locale?: "en" | "cs";
+  readonly userId?: string;
+  readonly activeWorkspace?: WorkspaceSummary;
+}) {
+  return (
+    <TestProviders locale={locale}>
+      <SessionContext.Provider value={makeSession(userId)}>
+        <KeyValueStorageContext.Provider value={storage}>
+          <ApiProvider token={null} origin={server.url.origin}>
+            <WorkspaceProvider
+              workspace={activeWorkspace}
+              workspaces={[activeWorkspace]}
+              reload={() => undefined}
+            >
+              {children}
+            </WorkspaceProvider>
+          </ApiProvider>
+        </KeyValueStorageContext.Provider>
+      </SessionContext.Provider>
+    </TestProviders>
+  );
+}
+
 test("native wizard prepares and persists handle before execute, then clears storage on completion", async () => {
   requests.length = 0;
   onPrepare = null;
   onStatus = null;
   nextFile = summary;
   const mem = makeMemoryStorage();
-  const slot = importRecoverySlot(workspace.id);
+  const slot = importRecoverySlot({ userId: USER_A, workspaceId: workspace.id });
+  if (slot === null) throw new Error("Expected scoped recovery slot");
   let persistedDuringExecute: string | undefined;
   onExecute = () => {
     persistedDuringExecute = mem.data.get(slot);
@@ -262,19 +321,9 @@ test("native wizard prepares and persists handle before execute, then clears sto
   };
 
   await root.render(
-    <TestProviders locale="en">
-      <KeyValueStorageContext.Provider value={mem.storage}>
-        <ApiProvider token={null} origin={server.url.origin}>
-          <WorkspaceProvider
-            workspace={workspace}
-            workspaces={[workspace]}
-            reload={() => undefined}
-          >
-            <WizardControls />
-          </WorkspaceProvider>
-        </ApiProvider>
-      </KeyValueStorageContext.Provider>
-    </TestProviders>,
+    <MobileImportHost storage={mem.storage}>
+      <WizardControls />
+    </MobileImportHost>,
   );
   const button = (id: string) =>
     root.container().querySelector<HTMLButtonElement>(`button[aria-label="${id}"]`);
@@ -386,19 +435,9 @@ test("native wizard stops without auto-retry on 503, queries status once, and re
 
   await root.render(null);
   await root.render(
-    <TestProviders locale="cs">
-      <KeyValueStorageContext.Provider value={mem.storage}>
-        <ApiProvider token={null} origin={server.url.origin}>
-          <WorkspaceProvider
-            workspace={workspace}
-            workspaces={[workspace]}
-            reload={() => undefined}
-          >
-            <ImportWizard />
-          </WorkspaceProvider>
-        </ApiProvider>
-      </KeyValueStorageContext.Provider>
-    </TestProviders>,
+    <MobileImportHost locale="cs" storage={mem.storage}>
+      <ImportWizard />
+    </MobileImportHost>,
   );
 
   const copy = importCopy("cs");
@@ -441,7 +480,8 @@ test("native wizard recovers persisted handle after restart, supports manual sta
   onPrepare = null;
   onExecute = null;
   const mem = makeMemoryStorage();
-  const slot = importRecoverySlot(workspace.id);
+  const slot = importRecoverySlot({ userId: USER_A, workspaceId: workspace.id });
+  if (slot === null) throw new Error("Expected scoped recovery slot");
   const encoded = encodePendingImport({
     handle: "handle-restart-mob",
     provider: "fakturoid",
@@ -481,19 +521,9 @@ test("native wizard recovers persisted handle after restart, supports manual sta
 
   await root.render(null);
   await root.render(
-    <TestProviders locale="en">
-      <KeyValueStorageContext.Provider value={mem.storage}>
-        <ApiProvider token={null} origin={server.url.origin}>
-          <WorkspaceProvider
-            workspace={workspace}
-            workspaces={[workspace]}
-            reload={() => undefined}
-          >
-            <ImportWizard />
-          </WorkspaceProvider>
-        </ApiProvider>
-      </KeyValueStorageContext.Provider>
-    </TestProviders>,
+    <MobileImportHost storage={mem.storage}>
+      <ImportWizard />
+    </MobileImportHost>,
   );
 
   const outcomeCopy = importOutcomeCopy("en");
@@ -552,19 +582,9 @@ test("ImportWizard keeps ImportLossyDialog mounted through its exit animation wh
   try {
     await root.render(null);
     await root.render(
-      <TestProviders locale="en">
-        <KeyValueStorageContext.Provider value={mem.storage}>
-          <ApiProvider token={null} origin={server.url.origin}>
-            <WorkspaceProvider
-              workspace={workspace}
-              workspaces={[workspace]}
-              reload={() => undefined}
-            >
-              <ImportWizard />
-            </WorkspaceProvider>
-          </ApiProvider>
-        </KeyValueStorageContext.Provider>
-      </TestProviders>,
+      <MobileImportHost storage={mem.storage}>
+        <ImportWizard />
+      </MobileImportHost>,
     );
 
     const copy = importCopy("en");
@@ -597,4 +617,413 @@ test("ImportWizard keeps ImportLossyDialog mounted through its exit animation wh
     timingSpy.mockRestore();
     parallelSpy.mockRestore();
   }
+});
+
+test("scopes mobile pending recovery by authenticated user and workspace across switches", async () => {
+  requests.length = 0;
+  onInspect = null;
+  onPrepare = null;
+  onExecute = null;
+  onStatus = () =>
+    Response.json(
+      makeStatus({
+        state: "stopped",
+        action: "support",
+        reference: "req-user-a-only",
+        attemptId: "att-user-a-1",
+        committed: 1,
+        stopped: 1,
+      }),
+    );
+
+  const mem = makeMemoryStorage();
+  const slotA = importRecoverySlot({ userId: USER_A, workspaceId: workspace.id });
+  if (slotA === null) throw new Error("Expected slot for USER_A");
+  const encoded = encodePendingImport({
+    handle: "handle-user-a-mob",
+    provider: "fakturoid",
+    include: { contacts: true, documents: true, payments: false, expenses: false },
+    phase: "submitted",
+    updatedAt: "2026-12-20T12:00:00.000Z",
+    reference: "req-user-a-only",
+  });
+  if (Option.isNone(encoded)) throw new Error("Expected encoded pending record");
+  mem.data.set(slotA, encoded.value);
+
+  // User B in the same workspace must not read or display User A's pending import.
+  await root.render(null);
+  await root.render(
+    <MobileImportHost storage={mem.storage} userId={USER_B}>
+      <ImportWizard />
+    </MobileImportHost>,
+  );
+  await waitForRender({
+    check: () => Str.includes(importCopy("en").choose)(root.container().textContent ?? ""),
+    attempts: 200,
+    label: "user B sees choose",
+  });
+  expect(root.container().textContent).not.toContain("req-user-a-only");
+  expect(Arr.filter(requests, (r) => r.endpoint === "status")).toHaveLength(0);
+
+  // Switching to User A restores User A's own scoped record.
+  await root.render(
+    <MobileImportHost storage={mem.storage} userId={USER_A}>
+      <ImportWizard />
+    </MobileImportHost>,
+  );
+  await waitForRender({
+    check: () => Str.includes("req-user-a-only")(root.container().textContent ?? ""),
+    attempts: 200,
+    label: "user A recovers own record",
+  });
+
+  // Switching back to User B clears User A's outcome from screen immediately.
+  await root.render(
+    <MobileImportHost storage={mem.storage} userId={USER_B}>
+      <ImportWizard />
+    </MobileImportHost>,
+  );
+  await waitForRender({
+    check: () => Str.includes(importCopy("en").choose)(root.container().textContent ?? ""),
+    attempts: 200,
+    label: "user B cleared after switch",
+  });
+  expect(root.container().textContent).not.toContain("req-user-a-only");
+});
+
+test("clears storage and suppresses cached outcome, references, and warnings when mobile access is revoked", async () => {
+  requests.length = 0;
+  onInspect = null;
+  onPrepare = null;
+  onExecute = null;
+
+  const mem = makeMemoryStorage();
+  const slot = importRecoverySlot({ userId: USER_A, workspaceId: workspace.id });
+  if (slot === null) throw new Error("Expected scoped slot");
+  const encoded = encodePendingImport({
+    handle: "handle-mob-revoked",
+    provider: "fakturoid",
+    include: { contacts: true, documents: true, payments: false, expenses: false },
+    phase: "submitted",
+    updatedAt: "2026-12-20T12:00:00.000Z",
+    reference: "req-mob-cached-secret",
+    status: makeStatus({
+      state: "stopped",
+      action: "support",
+      reference: "req-mob-cached-secret",
+      attemptId: "att-mob-cached-secret",
+      committed: 3,
+    }),
+  });
+  if (Option.isNone(encoded)) throw new Error("Expected encoded pending record");
+  mem.data.set(slot, encoded.value);
+
+  // Case 1: 403 Forbidden during restart recovery.
+  onStatus = () =>
+    Response.json(
+      { _tag: "Forbidden", action: "document.edit" },
+      { status: 403, headers: { "x-request-id": "req-mob-403" } },
+    );
+
+  const outcomeCopy = importOutcomeCopy("en");
+  await root.render(null);
+  await root.render(
+    <MobileImportHost storage={mem.storage}>
+      <ImportWizard />
+    </MobileImportHost>,
+  );
+  await waitForRender({
+    check: () =>
+      Str.includes(outcomeCopy.lookupErrors.forbidden)(root.container().textContent ?? ""),
+    attempts: 200,
+    label: "revoked restart banner",
+  });
+  const deniedText = root.container().textContent ?? "";
+  expect(mem.data.has(slot)).toBe(false);
+  expect(deniedText).not.toContain("req-mob-cached-secret");
+  expect(deniedText).not.toContain("att-mob-cached-secret");
+  expect(deniedText).not.toContain("handle-mob-revoked");
+  expect(deniedText).not.toContain("req-mob-403");
+  expect(deniedText).not.toContain(outcomeCopy.checkStatus);
+  expect(deniedText).not.toContain(outcomeCopy.copyReference);
+  expect(deniedText).not.toContain(importCopy("en").share);
+
+  // Case 2: Authorized first with warnings, then 401 Unauthorized on manual Check status.
+  mem.data.set(slot, encoded.value);
+  let statusCalls = 0;
+  onStatus = () => {
+    statusCalls += 1;
+    if (statusCalls === 1) {
+      return Response.json(
+        makeStatus({
+          state: "stopped",
+          action: "review",
+          reference: "req-mob-before-revoke",
+          attemptId: "att-mob-live",
+          committed: 2,
+          stopped: 1,
+          warnings: [
+            {
+              entity: "document",
+              externalId: "doc-1",
+              documentNumber: "FV-100",
+              code: "document.unsupported_type",
+              message: "Unsupported",
+            },
+          ],
+        }),
+      );
+    }
+    return Response.json({ _tag: "Unauthorized", reason: "expired" }, { status: 401 });
+  };
+
+  await root.render(null);
+  await root.render(
+    <MobileImportHost storage={mem.storage}>
+      <ImportWizard />
+    </MobileImportHost>,
+  );
+  await waitForRender({
+    check: () => Str.includes("req-mob-before-revoke")(root.container().textContent ?? ""),
+    attempts: 200,
+    label: "authorized before revoke",
+  });
+  expect(root.container().textContent).toContain(importCopy("en").share);
+
+  await tapText(outcomeCopy.checkStatus);
+  await waitForRender({
+    check: () =>
+      Str.includes(outcomeCopy.lookupErrors.forbidden)(root.container().textContent ?? ""),
+    attempts: 200,
+    label: "revoked on manual recheck",
+  });
+  const afterText = root.container().textContent ?? "";
+  expect(mem.data.has(slot)).toBe(false);
+  expect(afterText).not.toContain("req-mob-before-revoke");
+  expect(afterText).not.toContain("att-mob-live");
+  expect(afterText).not.toContain(importCopy("en").share);
+  expect(afterText).not.toContain(outcomeCopy.checkStatus);
+});
+
+test("blocks mobile execute before admission when local storage fails to persist recovery handle", async () => {
+  requests.length = 0;
+  nextFile = file;
+  onInspect = () => Response.json(inspectResult);
+  onPrepare = () => Response.json({ handle: "handle-mob-unpersisted" });
+  onExecute = () => Response.json({ ok: true });
+  onStatus = null;
+
+  const failingStorage = makeKeyValueStorage({
+    getItem: () => Promise.resolve(null),
+    setItem: () => Promise.reject(new Error("Disk full")),
+    removeItem: () => Promise.resolve(),
+  });
+
+  await root.render(null);
+  await root.render(
+    <MobileImportHost storage={failingStorage}>
+      <ImportWizard />
+    </MobileImportHost>,
+  );
+
+  const copy = importCopy("en");
+  const outcomeCopy = importOutcomeCopy("en");
+  await tapText("Fakturoid");
+  await tapText(copy.addFiles);
+  await tapText(copy.continue);
+  await tapText(copy.start);
+
+  const storageReason = Option.getOrThrow(Rec.get(outcomeCopy.reasons, "local_storage"));
+  await waitForRender({
+    check: () => Str.includes(storageReason)(root.container().textContent ?? ""),
+    attempts: 200,
+    label: "local storage pre-admission error",
+  });
+  const text = root.container().textContent ?? "";
+  expect(text).toContain(outcomeCopy.headlines.not_started);
+  expect(text).toContain(outcomeCopy.preAdmissionSafe);
+  expect(text).not.toContain("handle-mob-unpersisted");
+  expect(text).not.toContain(outcomeCopy.copyReference);
+  expect(Arr.filter(requests, (r) => r.endpoint === "prepare")).toHaveLength(1);
+  expect(Arr.filter(requests, (r) => r.endpoint === "execute")).toHaveLength(0);
+});
+
+test("keeps lookup handle private when no support reference exists and still allows status checks on mobile", async () => {
+  requests.length = 0;
+  nextFile = file;
+  const mem = makeMemoryStorage();
+  onInspect = () => Response.json(inspectResult);
+  onPrepare = () => Response.json({ handle: "mob-private-handle-only" });
+  onExecute = () => Response.json({ _tag: "Unavailable", dependency: "database" }, { status: 503 });
+  let statusCalls = 0;
+  onStatus = () => {
+    statusCalls += 1;
+    if (statusCalls === 1) {
+      return Response.json({ _tag: "Unavailable", dependency: "database" }, { status: 503 });
+    }
+    return Response.json(
+      makeStatus({
+        state: "completed",
+        action: "done",
+        reference: "req-mob-resolved-after-check",
+        attemptId: "att-mob-resolved",
+      }),
+    );
+  };
+
+  await root.render(null);
+  await root.render(
+    <MobileImportHost storage={mem.storage}>
+      <ImportWizard />
+    </MobileImportHost>,
+  );
+
+  const copy = importCopy("en");
+  const outcomeCopy = importOutcomeCopy("en");
+  await tapText("Fakturoid");
+  await tapText(copy.addFiles);
+  await tapText(copy.continue);
+  await tapText(copy.start);
+
+  await waitForRender({
+    check: () => Str.includes(outcomeCopy.checkStatus)(root.container().textContent ?? ""),
+    attempts: 200,
+    label: "check status shown without reference",
+  });
+  const unconfirmedText = root.container().textContent ?? "";
+  expect(unconfirmedText).not.toContain("mob-private-handle-only");
+  expect(unconfirmedText).not.toContain(outcomeCopy.copyReference);
+
+  await tapText(outcomeCopy.checkStatus);
+  await waitForRender({
+    check: () => Str.includes("req-mob-resolved-after-check")(root.container().textContent ?? ""),
+    attempts: 200,
+    label: "reference appears after authorized check",
+  });
+  expect(root.container().textContent).not.toContain("mob-private-handle-only");
+  expect(Arr.filter(requests, (r) => r.endpoint === "status")).toEqual([
+    { endpoint: "status", body: { reference: "mob-private-handle-only" } },
+    { endpoint: "status", body: { reference: "mob-private-handle-only" } },
+  ]);
+});
+
+test("restores authorized warnings after restart without caching private reports, and wires explicit correction predecessor", async () => {
+  requests.length = 0;
+  nextFile = file;
+  const mem = makeMemoryStorage();
+  const slot = importRecoverySlot({ userId: USER_A, workspaceId: workspace.id });
+  if (slot === null) throw new Error("Expected scoped slot");
+  const encoded = encodePendingImport({
+    handle: "handle-mob-corr-prior",
+    provider: "fakturoid",
+    include: { contacts: true, documents: true, payments: false, expenses: false },
+    phase: "submitted",
+    updatedAt: "2026-12-20T12:00:00.000Z",
+  });
+  if (Option.isNone(encoded)) throw new Error("Expected encoded pending record");
+  mem.data.set(slot, encoded.value);
+
+  onInspect = () => Response.json(inspectResult);
+  onPrepare = () => Response.json({ handle: "handle-mob-corr-next" });
+  onExecute = () =>
+    Response.json({
+      outcome: makeStatus({
+        state: "completed",
+        action: "done",
+        reference: "req-mob-corr-done",
+        attemptId: "att-mob-corr-2",
+        predecessor: "att-mob-stop-prior",
+      }),
+      provider: "fakturoid",
+      contactsImported: 1,
+      documentsImported: 1,
+      paymentsImported: 0,
+      expensesImported: 0,
+      warnings: [],
+    });
+  onStatus = () =>
+    Response.json(
+      makeStatus({
+        state: "stopped",
+        action: "review",
+        reference: "req-mob-stop-prior",
+        attemptId: "att-mob-stop-prior",
+        committed: 1,
+        stopped: 1,
+        fulfilled: 1,
+        reason: "duplicate_number",
+        warnings: [
+          {
+            entity: "document",
+            externalId: "inv-mob-secret",
+            documentNumber: "FV-MOB-PRIVATE",
+            contactName: "Secret Mobile Client",
+            code: "document.unsupported_type",
+            message: "Unsupported",
+          },
+        ],
+      }),
+    );
+
+  const copy = importCopy("en");
+  const outcomeCopy = importOutcomeCopy("en");
+  await root.render(null);
+  await root.render(
+    <MobileImportHost storage={mem.storage}>
+      <ImportWizard />
+    </MobileImportHost>,
+  );
+
+  await waitForRender({
+    check: () => Str.includes(outcomeCopy.startCorrection)(root.container().textContent ?? ""),
+    attempts: 200,
+    label: "recovered stopped outcome with correction action",
+  });
+  // Private warnings are restored in UI from authorized status but never cached in storage.
+  expect(root.container().textContent).toContain(copy.share);
+  const persistedRaw = mem.data.get(slot) ?? "";
+  expect(persistedRaw).not.toBe("");
+  expect(persistedRaw).not.toContain("warnings");
+  expect(persistedRaw).not.toContain("FV-MOB-PRIVATE");
+  expect(persistedRaw).not.toContain("Secret Mobile Client");
+
+  // Explicitly start correction after reviewing the outcome.
+  await tapText(outcomeCopy.startCorrection);
+  await tapText(copy.addFiles);
+  await tapText(copy.continue);
+  await waitForRender({
+    check: () => Str.includes(outcomeCopy.correctionNotice)(root.container().textContent ?? ""),
+    attempts: 200,
+    label: "correction notice on preview",
+  });
+  await tapText(copy.start);
+  await waitForRender({
+    check: () => Str.includes("req-mob-corr-done")(root.container().textContent ?? ""),
+    attempts: 200,
+    label: "correction completed",
+  });
+
+  expect(Arr.filter(requests, (r) => r.endpoint === "prepare")).toEqual([
+    {
+      endpoint: "prepare",
+      body: {
+        provider: "fakturoid",
+        files: [file],
+        include: { contacts: true, documents: true, payments: true, expenses: false },
+        predecessor: "att-mob-stop-prior",
+      },
+    },
+  ]);
+  expect(Arr.filter(requests, (r) => r.endpoint === "execute")).toEqual([
+    {
+      endpoint: "execute",
+      body: {
+        provider: "fakturoid",
+        files: [file],
+        include: { contacts: true, documents: true, payments: true, expenses: false },
+        predecessor: "att-mob-stop-prior",
+        handle: "handle-mob-corr-next",
+      },
+    },
+  ]);
 });

@@ -97,10 +97,12 @@ export interface MobileOutcomeProps {
   readonly sharing: boolean;
   readonly copyFeedback: "idle" | "copied" | "failed";
   readonly canReturnToPreview: boolean;
+  readonly canStartCorrection: boolean;
   readonly warnings: ImportResult["warnings"];
   readonly onCheckStatus: () => void;
   readonly onCopyReference: (reference: string) => void;
   readonly onReturnToPreview: () => void;
+  readonly onStartCorrection: () => void;
   readonly onShareWarnings: () => void;
   readonly onDismiss: () => void;
 }
@@ -132,7 +134,9 @@ export function ImportOutcome(props: MobileOutcomeProps) {
     (entry): entry is readonly [string, string] => entry[1] !== null,
   );
   const skipped = Arr.filter(props.warnings, isSkippedImportItem).length;
-  const showInvoices = (props.status?.committed ?? 0) > 0 || props.status?.state === "completed";
+  const showInvoices =
+    props.statusLookupError !== "forbidden" &&
+    ((props.status?.committed ?? 0) > 0 || props.status?.state === "completed");
 
   return (
     <View className="gap-4">
@@ -225,6 +229,13 @@ export function ImportOutcome(props: MobileOutcomeProps) {
           onPress={() =>
             navigate({ _tag: "Documents", ws: workspace.slug, query: {} }, { replace: true })
           }
+        />
+      )}
+      {props.canStartCorrection && (
+        <Button
+          kind="outlined"
+          label={outcomeCopy.startCorrection}
+          onPress={props.onStartCorrection}
         />
       )}
       {props.canReturnToPreview && (

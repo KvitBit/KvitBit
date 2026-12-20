@@ -14,6 +14,7 @@ const selection = Schema.Struct({
   provider: ImportProviderIdSchema,
   files: Schema.Array(Schema.instanceOf(File)),
   picker: Schema.Int,
+  predecessor: Schema.String.pipe(Schema.NullOr, Schema.optionalKey),
 });
 
 const review = Schema.Struct({
@@ -48,6 +49,7 @@ export const Wizard = Schema.Union([
   }),
   Schema.TaggedStruct("Outcome", {
     handle: Schema.NullOr(Schema.String),
+    provider: Schema.NullOr(ImportProviderIdSchema),
     status: Schema.NullOr(ImportStatus),
     requestId: Schema.NullOr(Schema.String),
     delivery: Schema.NullOr(Api.DeliveryObservationSchema),
@@ -79,19 +81,23 @@ export const ImportMessage = UiSchema.TaggedEnum({
   SetDetails: { details: Schema.Literals(["closed", "inline", "sheet"]) },
   Include: { category: Schema.Literals(["contacts", "documents", "payments", "expenses"]) },
   Execute: {},
-  Executed: { result: ImportExecuteResponse },
+  Executed: {
+    result: ImportExecuteResponse,
+    handle: Schema.optionalKey(Schema.String),
+  },
   PrepareFailed: { failure: Failure, reason: Schema.String },
   ExecuteUnconfirmed: {
-    handle: Schema.String,
+    handle: Schema.NullOr(Schema.String),
     status: Schema.NullOr(ImportStatus),
     requestId: Schema.NullOr(Schema.String),
-    delivery: Api.DeliveryObservationSchema,
+    delivery: Schema.NullOr(Api.DeliveryObservationSchema),
     statusLookupError: Schema.NullOr(StatusLookupError),
     fallbackReason: Schema.NullOr(Schema.String),
   },
   ExecuteFailed: { failure: Failure },
   RestoredPending: {
-    handle: Schema.String,
+    handle: Schema.NullOr(Schema.String),
+    provider: Schema.NullOr(ImportProviderIdSchema),
     status: Schema.NullOr(ImportStatus),
     requestId: Schema.NullOr(Schema.String),
     delivery: Schema.NullOr(Api.DeliveryObservationSchema),
@@ -105,6 +111,7 @@ export const ImportMessage = UiSchema.TaggedEnum({
     requestId: Schema.NullOr(Schema.String),
   },
   ReturnToPreview: {},
+  StartCorrection: {},
   CopyReference: { reference: Schema.String },
   CopiedReference: { copied: Schema.Boolean },
   DismissOutcome: {},

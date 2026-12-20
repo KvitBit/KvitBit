@@ -17,7 +17,16 @@ import {
 export type ImportStatusView = typeof ImportStatus.Type;
 export type { ImportStatusLookupError } from "./imports-outcome-copy";
 
-/** Persisted workspace-scoped recovery metadata; never stores file names or export contents. */
+const { warnings: _warnings, ...cachedStatusFields } = ImportStatus.fields;
+const CachedImportStatus = Schema.Struct(cachedStatusFields);
+type CachedImportStatusView = typeof CachedImportStatus.Type;
+
+export const sanitizePendingImportStatus = (status: ImportStatusView): CachedImportStatusView => {
+  const { warnings: _ignored, ...safe } = status;
+  return safe;
+};
+
+/** Persisted user+workspace recovery metadata; never stores file contents or private reports. */
 export const PendingImportRecord = Schema.Struct({
   handle: Schema.String,
   provider: ImportProviderIdSchema,
@@ -27,7 +36,7 @@ export const PendingImportRecord = Schema.Struct({
   reference: Schema.optionalKey(Schema.String),
   attemptId: Schema.optionalKey(Schema.String),
   delivery: Schema.optionalKey(DeliveryObservationSchema),
-  status: Schema.optionalKey(ImportStatus),
+  status: Schema.optionalKey(CachedImportStatus),
 });
 export type PendingImportRecord = typeof PendingImportRecord.Type;
 
@@ -39,18 +48,19 @@ export const decodePendingImport = (raw: string): Option.Option<PendingImportRec
   decodePendingJson(raw);
 
 export const encodePendingImport = (record: PendingImportRecord): Option.Option<string> =>
-  encodePendingJson(record);
+  encodePendingJson(
+    record.status === undefined
+      ? record
+      : { ...record, status: sanitizePendingImportStatus(record.status) },
+  );
 
 export const pendingImportStorageKey = ({
   workspaceId,
   userId,
 }: {
   readonly workspaceId: string;
-  readonly userId?: string | null | undefined;
-}): string =>
-  userId !== undefined && userId !== null && userId !== ""
-    ? `kvitbit:import-recovery:${userId}:${workspaceId}`
-    : `kvitbit:import-recovery:${workspaceId}`;
+  readonly userId: string;
+}): string => `kvitbit:import-recovery:${userId}:${workspaceId}`;
 
 export const importOutcomeCopy = (locale: Locale): ImportOutcomeCopy =>
   byLocale(locale, importOutcomeCopies);
@@ -77,10 +87,19 @@ const importReasonLabel: {
 });
 
 export const classifyImportStatusError = (tag: string): ImportStatusLookupError => {
-  if (tag === "Forbidden" || tag === "NotFound") return "forbidden";
+  if (tag === "Unauthorized" || tag === "Forbidden" || tag === "NotFound") return "forbidden";
   if (tag === "Offline" || tag === "Timeout" || tag === "Cancelled") return "transport";
   return "unavailable";
 };
+
+/** Returns the prior attempt id eligible as an explicit correction predecessor. */
+export const correctionPredecessorOf = (status: ImportStatusView | null): string | null =>
+  status !== null &&
+  (status.state === "stopped" || status.state === "completed") &&
+  status.attemptId !== undefined &&
+  status.attemptId !== ""
+    ? status.attemptId
+    : null;
 
 export const importFailureReasonCode = (error: UiError): string => {
   switch (error._tag) {
@@ -145,6 +164,39 @@ export interface ImportOutcomeView {
   readonly showSupportNote: boolean;
 }
 
+export const describeImportOutcome: {
+  (locale: Locale): (input: ImportOutcomeInput) => ImportOutcomeView;
+  (input: ImportOutcomeInput, locale: Locale): ImportOutcomeView;
+} = Fn.dual(2, (input: ImportOutcomeInput, locale: Locale): ImportOutcomeView => {
+  const copy = importOutcomeCopy(locale);
+  if (input.statusLookupError === "forbidden") return forbiddenOutcomeView(copy);
+  const reference = resolveReference(input);
+  const reasonCode = input.status?.reason ?? input.fallbackReason ?? null;
+  const operation = resolveOperation(input.status);
+  const lastConfirmed = input.status?.lastConfirmed ?? null;
+  return {
+    ...resolveTitleAndBadge(input, copy),
+    reference,
+    attemptId: resolveAttemptId(input, reference),
+    recoveredNotice: input.recovered ? copy.recoveredNotice : null,
+    deliveryText: input.delivery !== null ? copy.delivery[input.delivery] : null,
+    lookupErrorText:
+      input.statusLookupError !== null ? copy.lookupErrors[input.statusLookupError] : null,
+    uncertaintyText: outcomeUncertainty(input, copy),
+    actionText: outcomeActionText(input, copy),
+    operationText: operation !== null ? importOperationLabel(operation, locale) : null,
+    lastConfirmedText: lastConfirmed !== null ? importOperationLabel(lastConfirmed, locale) : null,
+    reasonText: reasonCode !== null ? importReasonLabel(reasonCode, locale) : null,
+    counts: outcomeCounts(input.status, copy),
+    canCheckStatus: canRecheckStatus(input),
+    showSupportNote: needsSupportNotice(input),
+  };
+});
+
+/** True when a server status is terminally complete with zero unconfirmed operations. */
+export const isImportConfirmedComplete = (status: ImportStatusView | undefined): boolean =>
+  status === undefined || (status.state === "completed" && status.unknown === 0);
+
 const badgeToneForState = (state: ImportState): ImportOutcomeView["badgeTone"] => {
   switch (state) {
     case "completed":
@@ -204,11 +256,18 @@ const outcomeCounts = (
   ];
 };
 
+const nonEmptyDistinct = (
+  value: string | null | undefined,
+  handle: string | null,
+): string | null =>
+  value !== undefined && value !== null && value !== "" && value !== handle ? value : null;
+
 const resolveReference = (input: ImportOutcomeInput): string | null =>
-  input.status?.reference ?? input.requestId ?? input.handle ?? null;
+  nonEmptyDistinct(input.status?.reference, input.handle) ??
+  nonEmptyDistinct(input.requestId, input.handle);
 
 const resolveAttemptId = (input: ImportOutcomeInput, reference: string | null): string | null => {
-  const attemptId = input.status?.attemptId ?? null;
+  const attemptId = nonEmptyDistinct(input.status?.attemptId, input.handle);
   return attemptId !== null && attemptId !== reference ? attemptId : null;
 };
 
@@ -231,8 +290,8 @@ const resolveTitleAndBadge = (
   };
 };
 
-const canRecheckStatus = (input: ImportOutcomeInput, reference: string | null): boolean => {
-  if (reference === null || input.handle === null) return false;
+const canRecheckStatus = (input: ImportOutcomeInput): boolean => {
+  if (input.handle === null) return false;
   if (input.status === null) return true;
   return input.status.state !== "completed" || input.status.unknown > 0;
 };
@@ -244,34 +303,24 @@ const needsSupportNotice = (input: ImportOutcomeInput): boolean =>
   input.status.state === "stopped" ||
   input.status.state === "unresolved";
 
-export const describeImportOutcome: {
-  (locale: Locale): (input: ImportOutcomeInput) => ImportOutcomeView;
-  (input: ImportOutcomeInput, locale: Locale): ImportOutcomeView;
-} = Fn.dual(2, (input: ImportOutcomeInput, locale: Locale): ImportOutcomeView => {
-  const copy = importOutcomeCopy(locale);
-  const reference = resolveReference(input);
-  const reasonCode = input.status?.reason ?? input.fallbackReason ?? null;
-  const operation = input.status?.operation ?? null;
-  const lastConfirmed = input.status?.lastConfirmed ?? null;
-  return {
-    ...resolveTitleAndBadge(input, copy),
-    reference,
-    attemptId: resolveAttemptId(input, reference),
-    recoveredNotice: input.recovered ? copy.recoveredNotice : null,
-    deliveryText: input.delivery !== null ? copy.delivery[input.delivery] : null,
-    lookupErrorText:
-      input.statusLookupError !== null ? copy.lookupErrors[input.statusLookupError] : null,
-    uncertaintyText: outcomeUncertainty(input, copy),
-    actionText: outcomeActionText(input, copy),
-    operationText: operation !== null ? importOperationLabel(operation, locale) : null,
-    lastConfirmedText: lastConfirmed !== null ? importOperationLabel(lastConfirmed, locale) : null,
-    reasonText: reasonCode !== null ? importReasonLabel(reasonCode, locale) : null,
-    counts: outcomeCounts(input.status, copy),
-    canCheckStatus: canRecheckStatus(input, reference),
-    showSupportNote: needsSupportNotice(input),
-  };
+const forbiddenOutcomeView = (copy: ImportOutcomeCopy): ImportOutcomeView => ({
+  title: copy.headlines.unconfirmed,
+  badgeLabel: copy.states.unresolved,
+  badgeTone: "error",
+  reference: null,
+  attemptId: null,
+  recoveredNotice: null,
+  deliveryText: null,
+  lookupErrorText: copy.lookupErrors.forbidden,
+  uncertaintyText: null,
+  actionText: copy.forbiddenAction,
+  operationText: null,
+  lastConfirmedText: null,
+  reasonText: null,
+  counts: [],
+  canCheckStatus: false,
+  showSupportNote: false,
 });
 
-/** True when a server status is terminally complete with zero unconfirmed operations. */
-export const isImportConfirmedComplete = (status: ImportStatusView | undefined): boolean =>
-  status === undefined || (status.state === "completed" && status.unknown === 0);
+const resolveOperation = (status: ImportStatusView | null): string | null =>
+  status?.operation ?? (status?.phase === "finalization" ? "import.finalize" : null);

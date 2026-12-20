@@ -20,6 +20,7 @@ import {
   isImportConfirmedComplete,
   type PendingImportRecord,
   pendingImportStorageKey,
+  sanitizePendingImportStatus,
 } from "@kvitbit/ui-port/view-models";
 import type * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
@@ -31,7 +32,7 @@ import type { ApiRunner } from "../../runtime/api-runtime";
 
 export interface PreAdmissionFailure {
   readonly requestId: string | null;
-  readonly delivery: DeliveryObservation;
+  readonly delivery: DeliveryObservation | null;
   readonly reason: string;
 }
 
@@ -40,34 +41,63 @@ export type PreparedExecuteOutcome =
   | { readonly _tag: "Completed"; readonly result: ImportResult }
   | {
       readonly _tag: "Outcome";
-      readonly handle: string;
+      readonly handle: string | null;
+      readonly provider: ImportProvider | null;
       readonly status: ImportStatusView | null;
       readonly requestId: string | null;
-      readonly delivery: DeliveryObservation;
+      readonly delivery: DeliveryObservation | null;
       readonly statusLookupError: ImportStatusLookupError | null;
       readonly fallbackReason: string | null;
       readonly warnings: ImportResult["warnings"];
     };
 
-export const importRecoverySlot = (workspaceId: WorkspaceId): string =>
-  pendingImportStorageKey({ workspaceId });
+export const importRecoverySlot = ({
+  userId,
+  workspaceId,
+}: {
+  readonly userId: string | null | undefined;
+  readonly workspaceId: WorkspaceId;
+}): string | null =>
+  userId !== undefined && userId !== null && userId !== ""
+    ? pendingImportStorageKey({ userId, workspaceId })
+    : null;
+
+const localStoragePreAdmissionFailure = (): PreparedExecuteOutcome => ({
+  _tag: "PreAdmissionFailed",
+  failure: { requestId: null, delivery: null, reason: "local_storage" },
+});
 
 export const runPreparedNativeExecute = Effect.fn("imports.runPreparedNativeExecute")(
   function* (input: {
     readonly api: ApiRunner;
     readonly storage: KeyValueStorage;
+    readonly userId: string | null;
     readonly workspaceId: WorkspaceId;
     readonly provider: ImportProvider;
     readonly files: Arr.NonEmptyReadonlyArray<ImportFile>;
     readonly include: ImportSelection;
+    readonly predecessor: string | null;
     readonly previewWarnings: ImportResult["warnings"];
   }) {
-    const slot = importRecoverySlot(input.workspaceId);
+    const slot = importRecoverySlot({ userId: input.userId, workspaceId: input.workspaceId });
+    if (slot === null) {
+      return localStoragePreAdmissionFailure();
+    }
+    const basePayload =
+      input.predecessor !== null
+        ? {
+            provider: input.provider,
+            files: input.files,
+            include: input.include,
+            predecessor: input.predecessor,
+          }
+        : { provider: input.provider, files: input.files, include: input.include };
+
     const prepared = yield* Effect.promise(() =>
       input.api.run((client) =>
         client.imports.prepare({
           params: inWorkspace(input.workspaceId),
-          payload: { provider: input.provider, files: input.files, include: input.include },
+          payload: basePayload,
         }),
       ),
     );
@@ -77,8 +107,8 @@ export const runPreparedNativeExecute = Effect.fn("imports.runPreparedNativeExec
     }
     const handle = prepared.value.handle;
 
-    // Persist the server handle before submitting execute so restart or disconnect can recover.
-    yield* writePendingImport({
+    // Verify the server handle is durably stored before submitting execution.
+    const persisted = yield* persistPendingImportStrict({
       storage: input.storage,
       slot,
       record: {
@@ -89,12 +119,15 @@ export const runPreparedNativeExecute = Effect.fn("imports.runPreparedNativeExec
         updatedAt: yield* currentIso,
       },
     });
+    if (!persisted) {
+      return localStoragePreAdmissionFailure();
+    }
 
     const executed = yield* Effect.promise(() =>
       input.api.run((client) =>
         client.imports.execute({
           params: inWorkspace(input.workspaceId),
-          payload: { provider: input.provider, files: input.files, include: input.include, handle },
+          payload: { ...basePayload, handle },
         }),
       ),
     );
@@ -104,6 +137,7 @@ export const runPreparedNativeExecute = Effect.fn("imports.runPreparedNativeExec
         storage: input.storage,
         slot,
         handle,
+        provider: input.provider,
         result: executed.value,
       });
     }
@@ -122,12 +156,14 @@ export const readPendingImport = ({
   slot,
 }: {
   readonly storage: KeyValueStorage;
-  readonly slot: string;
+  readonly slot: string | null;
 }) =>
-  storage.get(slot).pipe(
-    Effect.map((raw) => raw.pipe(Option.flatMap(decodePendingImport), Option.getOrNull)),
-    Effect.orElseSucceed(() => null),
-  );
+  slot === null
+    ? Effect.succeed(null)
+    : storage.get(slot).pipe(
+        Effect.map((raw) => raw.pipe(Option.flatMap(decodePendingImport), Option.getOrNull)),
+        Effect.orElseSucceed(() => null),
+      );
 
 const writePendingImport = ({
   storage,
@@ -135,13 +171,36 @@ const writePendingImport = ({
   record,
 }: {
   readonly storage: KeyValueStorage;
-  readonly slot: string;
+  readonly slot: string | null;
   readonly record: PendingImportRecord;
 }) =>
-  Option.match(encodePendingImport(record), {
-    onNone: () => Effect.void,
-    onSome: (json) => Effect.ignore(storage.set(slot, json)),
-  });
+  slot === null
+    ? Effect.void
+    : Option.match(encodePendingImport(record), {
+        onNone: () => Effect.void,
+        onSome: (json) => Effect.ignore(storage.set(slot, json)),
+      });
+
+const persistPendingImportStrict = Effect.fn("imports.persistPendingStrict")(function* ({
+  storage,
+  slot,
+  record,
+}: {
+  readonly storage: KeyValueStorage;
+  readonly slot: string | null;
+  readonly record: PendingImportRecord;
+}) {
+  if (slot === null) return false;
+  const encoded = encodePendingImport(record);
+  if (Option.isNone(encoded)) return false;
+  const written = yield* storage.set(slot, encoded.value).pipe(
+    Effect.as(true),
+    Effect.catchCause(() => Effect.succeed(false)),
+  );
+  if (!written) return false;
+  const verified = yield* readPendingImport({ storage, slot });
+  return verified !== null && verified.handle === record.handle;
+});
 
 export const clearPendingImport = Effect.fn("imports.clearPending")(function* ({
   storage,
@@ -149,9 +208,10 @@ export const clearPendingImport = Effect.fn("imports.clearPending")(function* ({
   handle,
 }: {
   readonly storage: KeyValueStorage;
-  readonly slot: string;
+  readonly slot: string | null;
   readonly handle: string | null;
 }) {
+  if (slot === null) return;
   if (handle === null) {
     yield* Effect.ignore(storage.remove(slot));
     return;
@@ -169,7 +229,7 @@ export const updatePendingAfterStatus = Effect.fn("imports.updatePendingAfterSta
   status,
 }: {
   readonly storage: KeyValueStorage;
-  readonly slot: string;
+  readonly slot: string | null;
   readonly handle: string;
   readonly status: ImportStatusView;
 }) {
@@ -179,6 +239,7 @@ export const updatePendingAfterStatus = Effect.fn("imports.updatePendingAfterSta
   }
   const existing = yield* readPendingImport({ storage, slot });
   if (existing === null || existing.handle !== handle) return;
+  const cachedStatus = sanitizePendingImportStatus(status);
   const next: PendingImportRecord =
     status.attemptId === undefined
       ? {
@@ -186,7 +247,7 @@ export const updatePendingAfterStatus = Effect.fn("imports.updatePendingAfterSta
           phase: "submitted",
           updatedAt: status.updatedAt,
           reference: status.reference,
-          status,
+          status: cachedStatus,
         }
       : {
           ...existing,
@@ -194,7 +255,7 @@ export const updatePendingAfterStatus = Effect.fn("imports.updatePendingAfterSta
           updatedAt: status.updatedAt,
           reference: status.reference,
           attemptId: status.attemptId,
-          status,
+          status: cachedStatus,
         };
   yield* writePendingImport({ storage, slot, record: next });
 });
@@ -216,11 +277,13 @@ const settleNativeExecuteSuccess = Effect.fn("imports.settleNativeExecuteSuccess
   storage,
   slot,
   handle,
+  provider,
   result,
 }: {
   readonly storage: KeyValueStorage;
   readonly slot: string;
   readonly handle: string;
+  readonly provider: ImportProvider;
   readonly result: ImportResult;
 }) {
   if (isImportConfirmedComplete(result.outcome)) {
@@ -235,12 +298,13 @@ const settleNativeExecuteSuccess = Effect.fn("imports.settleNativeExecuteSuccess
   const partial: PreparedExecuteOutcome = {
     _tag: "Outcome",
     handle,
+    provider,
     status: outcome,
     requestId: outcome?.reference ?? null,
     delivery: "response_received",
     statusLookupError: null,
     fallbackReason: outcome?.reason ?? null,
-    warnings: result.warnings,
+    warnings: outcome?.warnings ?? result.warnings,
   };
   return partial;
 });
@@ -298,23 +362,42 @@ const handleNativeExecuteFailure = Effect.fn("imports.handleNativeExecuteFailure
     const verified: PreparedExecuteOutcome = {
       _tag: "Outcome",
       handle,
+      provider,
       status: checked.value,
       requestId,
       delivery,
       statusLookupError: null,
       fallbackReason,
-      warnings: previewWarnings,
+      warnings: checked.value.warnings ?? previewWarnings,
     };
     return verified;
+  }
+
+  const lookupError = classifyImportStatusError(checked.error._tag);
+  if (lookupError === "forbidden") {
+    yield* clearPendingImport({ storage, slot, handle });
+    const denied: PreparedExecuteOutcome = {
+      _tag: "Outcome",
+      handle: null,
+      provider: null,
+      status: null,
+      requestId: null,
+      delivery: null,
+      statusLookupError: "forbidden",
+      fallbackReason: null,
+      warnings: [],
+    };
+    return denied;
   }
 
   const unconfirmed: PreparedExecuteOutcome = {
     _tag: "Outcome",
     handle,
+    provider,
     status: null,
     requestId: requestId ?? describeError(checked.error).requestId,
     delivery,
-    statusLookupError: classifyImportStatusError(checked.error._tag),
+    statusLookupError: lookupError,
     fallbackReason,
     warnings: previewWarnings,
   };

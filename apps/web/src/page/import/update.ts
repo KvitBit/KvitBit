@@ -1,5 +1,6 @@
 import type { WorkspaceId } from "@kvitbit/domain";
 import {
+  correctionPredecessorOf,
   type ImportFile,
   type ImportInspection,
   type ImportSelection,
@@ -41,7 +42,14 @@ const uploadHandlers = (
   AddFiles: ({ files }) => {
     if (state._tag !== "Upload" || state.phase !== "idle" || files.length === 0)
       return { model: state };
-    return { model: upload(state.provider, [...state.files, ...files], state.picker + 1) };
+    return {
+      model: upload(
+        state.provider,
+        [...state.files, ...files],
+        state.picker + 1,
+        state.predecessor,
+      ),
+    };
   },
   RemoveFile: ({ index }) =>
     state._tag === "Upload" && state.phase === "idle"
@@ -50,6 +58,7 @@ const uploadHandlers = (
             state.provider,
             Arr.filter(state.files, (_, i) => i !== index),
             state.picker,
+            state.predecessor,
           ),
         }
       : { model: state },
@@ -80,8 +89,9 @@ const uploadHandlers = (
   },
   Inspected: ({ inspection }) => {
     if (state._tag !== "Upload" || state.phase !== "inspecting") return { model: state };
-    const { provider, files, picker } = state;
-    const review = { provider, files, picker, inspection, include: defaultSelection(inspection) };
+    const { provider, files, picker, predecessor } = state;
+    const base = { provider, files, picker, inspection, include: defaultSelection(inspection) };
+    const review = predecessor === undefined ? base : { ...base, predecessor };
     return {
       model:
         inspection.lossyWarnings.length > 0
@@ -107,7 +117,7 @@ const reviewHandlers = (
     switch (state._tag) {
       case "Lossy":
       case "Preview":
-        return { model: upload(state.provider, state.files, state.picker) };
+        return { model: upload(state.provider, state.files, state.picker, state.predecessor) };
       case "Upload":
         return { model: state.phase === "idle" ? { _tag: "Choose" } : state };
       default:
@@ -119,7 +129,7 @@ const reviewHandlers = (
     // Inspection returns one detection per upload in the original order.
     const { detectedFiles } = state.inspection;
     const remaining = Arr.filter(state.files, (_, index) => detectedFiles[index]?.lossy !== true);
-    return { model: upload(state.provider, remaining, state.picker) };
+    return { model: upload(state.provider, remaining, state.picker, state.predecessor) };
   },
   AcceptLossy: () =>
     state._tag === "Lossy" && hasImportSelection(state.include)
@@ -138,9 +148,13 @@ const reviewHandlers = (
       !Arr.isReadonlyArrayNonEmpty(state.files)
     )
       return { model: state };
-    const { provider, files, picker, inspection, include } = state;
+    const { provider, files, picker, inspection, include, predecessor } = state;
+    const runningModel =
+      predecessor === undefined
+        ? { _tag: "Running" as const, provider, files, picker, inspection, include }
+        : { _tag: "Running" as const, provider, files, picker, inspection, include, predecessor };
     return {
-      model: { _tag: "Running", provider, files, picker, inspection, include },
+      model: runningModel,
       commands: [
         preparedExecuteCommand({
           workspaceId,
@@ -148,36 +162,25 @@ const reviewHandlers = (
           provider,
           files,
           include,
+          predecessor: predecessor ?? null,
         }),
       ],
     };
   },
 });
 
-const reviewSnapshot = (state: Extract<Wizard, { _tag: "Running" }>) => ({
-  provider: state.provider,
-  files: state.files,
-  picker: state.picker,
-  inspection: state.inspection,
-  include: state.include,
-});
-
-const applyCopyFeedback = (state: Wizard, feedback: CopyFeedback): Wizard => {
-  if (state._tag === "Outcome" || state._tag === "Preview" || state._tag === "Done") {
-    return { ...state, copyFeedback: feedback };
-  }
-  return state;
-};
-
-const outcomeHandlers = (
+const executionOutcomeHandlers = (
   state: Wizard,
-  ctx: PageContext,
-  workspaceId: WorkspaceId,
-): Omit<
+): Pick<
   Handlers,
-  keyof ReturnType<typeof uploadHandlers> | keyof ReturnType<typeof reviewHandlers>
+  | "Executed"
+  | "PrepareFailed"
+  | "ExecuteUnconfirmed"
+  | "ExecuteFailed"
+  | "RestoredPending"
+  | "NoPending"
 > => ({
-  Executed: ({ result }) => {
+  Executed: ({ result, handle }) => {
     if (state._tag !== "Running") return { model: state };
     if (isImportConfirmedComplete(result.outcome)) {
       return { model: { _tag: "Done", result } };
@@ -186,7 +189,8 @@ const outcomeHandlers = (
     return {
       model: {
         _tag: "Outcome",
-        handle: state.handle ?? null,
+        handle: handle ?? state.handle ?? null,
+        provider: state.provider,
         status: outcome,
         requestId: outcome?.reference ?? null,
         delivery: "response_received",
@@ -196,7 +200,7 @@ const outcomeHandlers = (
         checking: false,
         copyFeedback: "idle",
         preview: reviewSnapshot(state),
-        warnings: result.warnings,
+        warnings: outcome?.warnings ?? result.warnings,
       },
     };
   },
@@ -220,31 +224,34 @@ const outcomeHandlers = (
     delivery,
     statusLookupError,
     fallbackReason,
-  }) =>
-    state._tag === "Running"
-      ? {
-          model: {
-            _tag: "Outcome",
-            handle,
-            status,
-            requestId,
-            delivery,
-            statusLookupError,
-            fallbackReason,
-            recovered: false,
-            checking: false,
-            copyFeedback: "idle",
-            preview: reviewSnapshot(state),
-            warnings: state.inspection.preview.warnings,
-          },
-        }
-      : { model: state },
+  }) => {
+    if (state._tag !== "Running") return { model: state };
+    if (statusLookupError === "forbidden") return { model: forbiddenOutcome() };
+    return {
+      model: {
+        _tag: "Outcome",
+        handle,
+        provider: state.provider,
+        status,
+        requestId,
+        delivery,
+        statusLookupError,
+        fallbackReason,
+        recovered: false,
+        checking: false,
+        copyFeedback: "idle",
+        preview: reviewSnapshot(state),
+        warnings: status?.warnings ?? state.inspection.preview.warnings,
+      },
+    };
+  },
   ExecuteFailed: ({ failure }) =>
     state._tag === "Running"
       ? {
           model: {
             _tag: "Outcome",
             handle: state.handle ?? null,
+            provider: state.provider,
             status: null,
             requestId: failure.requestId,
             delivery: failure.delivery ?? "response_received",
@@ -258,43 +265,47 @@ const outcomeHandlers = (
           },
         }
       : { model: state },
-  RestoredPending: ({ handle, status, requestId, delivery, statusLookupError }) =>
-    state._tag === "Choose"
-      ? {
-          model: {
-            _tag: "Outcome",
-            handle,
-            status,
-            requestId,
-            delivery,
-            statusLookupError,
-            fallbackReason: null,
-            recovered: true,
-            checking: false,
-            copyFeedback: "idle",
-            preview: null,
-            warnings: [],
-          },
-        }
-      : { model: state },
-  NoPending: () => ({ model: state }),
-  CheckStatus: () => {
-    if (state._tag !== "Outcome" || state.checking) return { model: state };
-    const reference =
-      state.handle ?? state.status?.attemptId ?? state.status?.reference ?? state.requestId;
-    if (reference === null) return { model: state };
+  RestoredPending: ({ handle, provider, status, requestId, delivery, statusLookupError }) => {
+    if (state._tag !== "Choose") return { model: state };
+    if (statusLookupError === "forbidden") return { model: forbiddenOutcome() };
     return {
-      model: { ...state, checking: true, statusLookupError: null },
-      commands: [
-        checkImportStatusCommand({
-          workspaceId,
-          storageKey: importRecoveryKey({ ctx, workspaceId }),
-          reference,
-          handle: state.handle,
-        }),
-      ],
+      model: {
+        _tag: "Outcome",
+        handle,
+        provider,
+        status,
+        requestId,
+        delivery,
+        statusLookupError,
+        fallbackReason: null,
+        recovered: true,
+        checking: false,
+        copyFeedback: "idle",
+        preview: null,
+        warnings: status?.warnings ?? [],
+      },
     };
   },
+  NoPending: () => ({ model: state }),
+});
+
+const statusOutcomeHandlers = (
+  state: Wizard,
+  ctx: PageContext,
+  workspaceId: WorkspaceId,
+): Pick<
+  Handlers,
+  | "CheckStatus"
+  | "StatusChecked"
+  | "StatusCheckFailed"
+  | "ReturnToPreview"
+  | "StartCorrection"
+  | "CopyReference"
+  | "CopiedReference"
+  | "DismissOutcome"
+  | "Restart"
+> => ({
+  CheckStatus: () => checkStatusReturn(state, ctx, workspaceId),
   StatusChecked: ({ status }) =>
     state._tag === "Outcome"
       ? {
@@ -303,35 +314,24 @@ const outcomeHandlers = (
             status,
             checking: false,
             statusLookupError: null,
+            warnings: status.warnings ?? state.warnings,
           },
         }
       : { model: state },
-  StatusCheckFailed: ({ error, requestId }) =>
-    state._tag === "Outcome"
-      ? {
-          model: {
-            ...state,
-            checking: false,
-            statusLookupError: error,
-            requestId: requestId ?? state.requestId,
-          },
-        }
-      : { model: state },
-  ReturnToPreview: () => {
-    if (state._tag !== "Outcome" || state.preview === null || state.status?.state === "running") {
-      return { model: state };
-    }
+  StatusCheckFailed: ({ error, requestId }) => {
+    if (state._tag !== "Outcome") return { model: state };
+    if (error === "forbidden") return { model: forbiddenOutcome() };
     return {
       model: {
-        ...state.preview,
-        _tag: "Preview",
-        details: "closed",
-        failure: null,
-        failureReason: null,
-        copyFeedback: "idle",
+        ...state,
+        checking: false,
+        statusLookupError: error,
+        requestId: requestId ?? state.requestId,
       },
     };
   },
+  ReturnToPreview: () => returnToPreviewReturn(state),
+  StartCorrection: () => startCorrectionReturn(state, ctx, workspaceId),
   CopyReference: ({ reference }) => ({
     model: applyCopyFeedback(state, "idle"),
     commands: [copyReferenceCommand(reference)],
@@ -364,7 +364,8 @@ const updateImportImpl = (
   return ImportMessage.match(message, {
     ...uploadHandlers(state, workspaceId),
     ...reviewHandlers(state, ctx, workspaceId),
-    ...outcomeHandlers(state, ctx, workspaceId),
+    ...executionOutcomeHandlers(state),
+    ...statusOutcomeHandlers(state, ctx, workspaceId),
   });
 };
 
@@ -414,15 +415,122 @@ const defaultSelection = (inspection: ImportInspection): ImportSelection => {
 export const hasImportSelection = (include: ImportSelection): boolean =>
   include.contacts || include.documents || include.payments || include.expenses;
 
+const reviewSnapshot = (state: Extract<Wizard, { _tag: "Running" }>) =>
+  state.predecessor === undefined
+    ? {
+        provider: state.provider,
+        files: state.files,
+        picker: state.picker,
+        inspection: state.inspection,
+        include: state.include,
+      }
+    : {
+        provider: state.provider,
+        files: state.files,
+        picker: state.picker,
+        inspection: state.inspection,
+        include: state.include,
+        predecessor: state.predecessor,
+      };
+
+const forbiddenOutcome = (): Extract<Wizard, { _tag: "Outcome" }> => ({
+  _tag: "Outcome",
+  handle: null,
+  provider: null,
+  status: null,
+  requestId: null,
+  delivery: null,
+  statusLookupError: "forbidden",
+  fallbackReason: null,
+  recovered: false,
+  checking: false,
+  copyFeedback: "idle",
+  preview: null,
+  warnings: [],
+});
+
+const applyCopyFeedback = (state: Wizard, feedback: CopyFeedback): Wizard => {
+  if (state._tag === "Outcome" || state._tag === "Preview" || state._tag === "Done") {
+    return { ...state, copyFeedback: feedback };
+  }
+  return state;
+};
+
+const checkStatusReturn = (state: Wizard, ctx: PageContext, workspaceId: WorkspaceId): Return => {
+  if (state._tag !== "Outcome" || state.checking || state.statusLookupError === "forbidden") {
+    return { model: state };
+  }
+  const reference =
+    state.handle ?? state.status?.attemptId ?? state.status?.reference ?? state.requestId;
+  if (reference === null) return { model: state };
+  return {
+    model: { ...state, checking: true, statusLookupError: null },
+    commands: [
+      checkImportStatusCommand({
+        workspaceId,
+        storageKey: importRecoveryKey({ ctx, workspaceId }),
+        reference,
+        handle: state.handle,
+      }),
+    ],
+  };
+};
+
+const returnToPreviewReturn = (state: Wizard): Return => {
+  if (
+    state._tag !== "Outcome" ||
+    state.preview === null ||
+    state.status?.state === "running" ||
+    state.statusLookupError === "forbidden"
+  ) {
+    return { model: state };
+  }
+  const predecessor = correctionPredecessorOf(state.status) ?? state.preview.predecessor ?? null;
+  return {
+    model: {
+      ...state.preview,
+      _tag: "Preview",
+      predecessor,
+      details: "closed",
+      failure: null,
+      failureReason: null,
+      copyFeedback: "idle",
+    },
+  };
+};
+
+const startCorrectionReturn = (
+  state: Wizard,
+  ctx: PageContext,
+  workspaceId: WorkspaceId,
+): Return => {
+  if (state._tag === "Outcome" && state.statusLookupError !== "forbidden") {
+    const predecessor = correctionPredecessorOf(state.status);
+    if (predecessor === null || state.provider === null) return { model: state };
+    return {
+      model: upload(state.provider, [], 0, predecessor),
+      commands: [
+        dismissPendingImportCommand({
+          storageKey: importRecoveryKey({ ctx, workspaceId }),
+          handle: state.handle,
+        }),
+      ],
+    };
+  }
+  if (state._tag === "Done") {
+    const predecessor = correctionPredecessorOf(state.result.outcome ?? null);
+    if (predecessor === null) return { model: state };
+    return { model: upload(state.result.provider, [], 0, predecessor) };
+  }
+  return { model: state };
+};
+
 const upload = (
   provider: Extract<Wizard, { _tag: "Upload" }>["provider"],
   files: ReadonlyArray<File> = [],
   picker = 0,
-): Extract<Wizard, { _tag: "Upload" }> => ({
-  _tag: "Upload",
-  provider,
-  files,
-  picker,
-  phase: "idle",
-  failure: null,
-});
+  predecessor?: string | null,
+): Extract<Wizard, { _tag: "Upload" }> =>
+  predecessor === undefined || predecessor === null
+    ? { _tag: "Upload", provider, files, picker, phase: "idle", failure: null }
+    : { _tag: "Upload", provider, files, picker, predecessor, phase: "idle", failure: null };

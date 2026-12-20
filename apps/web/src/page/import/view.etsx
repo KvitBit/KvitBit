@@ -1,7 +1,9 @@
 import type { Action } from "@kvitbit/effect-ui-jsx/runtime";
 import {
+  correctionPredecessorOf,
   importCopy,
   importGuide,
+  importOutcomeCopy,
   importProviders,
   importReport,
   isSkippedImportItem,
@@ -183,9 +185,12 @@ const done = (
   send: (message: ImportMessage) => Action,
 ): Markup => {
   const copy = importCopy(ctx.locale);
+  const outcomeCopy = importOutcomeCopy(ctx.locale);
   const { result } = state;
   const skipped = Arr.filter(result.warnings, isSkippedImportItem).length;
   const slug = ctx.workspace?.slug;
+  const canCorrect =
+    result.warnings.length > 0 && correctionPredecessorOf(result.outcome ?? null) !== null;
   const counts = [
     [copy.contacts, result.contactsImported],
     [copy.documents, result.documentsImported],
@@ -224,16 +229,26 @@ const done = (
           </a>
         </div>
       )}
-      {result.outcome !== undefined && (
+      {result.outcome !== undefined && result.outcome.reference !== "" && (
         <CopyableReference
           reference={result.outcome.reference}
-          attemptId={result.outcome.attemptId}
+          attemptId={
+            result.outcome.attemptId !== result.outcome.reference
+              ? result.outcome.attemptId
+              : undefined
+          }
           copyFeedback={state.copyFeedback ?? "idle"}
           locale={ctx.locale}
           send={send}
         />
       )}
       <CardActions>
+        {canCorrect && (
+          <Button
+            label={outcomeCopy.startCorrection}
+            onClick={send(ImportMessage.StartCorrection())}
+          />
+        )}
         <Button label={copy.restart} onClick={send(ImportMessage.Restart())} />
         {slug !== undefined && (
           <LinkButton

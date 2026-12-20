@@ -5,6 +5,7 @@ import {
   type ImportSelection,
   type ImportWarning,
   importCopy,
+  importOutcomeCopy,
   importWarningReason,
   isSkippedImportItem,
 } from "@kvitbit/ui-port/view-models";
@@ -159,6 +160,9 @@ export function ImportPreview({
       )}
       {Arr.every(importCategories, (category) => counts[category] === 0) && (
         <Banner text={copy.noData} tone="warning" />
+      )}
+      {wizard.predecessor !== null && (
+        <Banner text={importOutcomeCopy(locale).correctionNotice} tone="info" />
       )}
       {inspection.preview.warnings.length > 0 && (
         <>

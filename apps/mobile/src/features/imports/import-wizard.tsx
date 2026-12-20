@@ -1,8 +1,10 @@
 import {
   canImportData,
+  correctionPredecessorOf,
   type ImportResult,
   type ImportSelection,
   importCopy,
+  importOutcomeCopy,
   isSkippedImportItem,
 } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
@@ -12,12 +14,97 @@ import { useState } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
+import { useSession } from "../../session/session-provider";
 import { Badge, Banner, Button, Card, LoadingIndicator, Text } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { ImportOutcome, ImportReferenceCard } from "./import-outcome";
 import { ImportPreview } from "./import-preview";
 import { ChooseImportProvider, ImportLossyDialog, ImportUpload } from "./import-upload";
-import { importCategories, useImportWizard } from "./use-import";
+import { importCategories, type OutcomeStep, useImportWizard } from "./use-import";
+
+export function ImportWizard() {
+  const { workspace } = useWorkspace();
+  const { state: session } = useSession();
+  const { t } = useI18n();
+  const userId = session.status === "signed-in" ? session.user.id : null;
+  return canImportData(workspace.role) && !workspace.closed ? (
+    <Wizard key={`${userId ?? ""}:${workspace.id}`} />
+  ) : (
+    <Banner text={t("common.state.readOnlyHint")} tone="info" />
+  );
+}
+
+function Wizard() {
+  const wizard = useImportWizard();
+  return (
+    <View className="gap-4">
+      {wizard.error !== null && <Banner text={wizard.error} />}
+      <WizardStep wizard={wizard} />
+      <LossyDialogHost wizard={wizard} />
+    </View>
+  );
+}
+
+function WizardStep({ wizard }: { readonly wizard: ReturnType<typeof useImportWizard> }) {
+  const { step } = wizard;
+  switch (step.tag) {
+    case "choose":
+      return <ChooseImportProvider choose={wizard.choose} />;
+    case "upload":
+    case "lossy":
+      return <ImportUpload provider={step.provider} wizard={wizard} />;
+    case "preview":
+      return (
+        <ImportPreview provider={step.provider} inspection={step.inspection} wizard={wizard} />
+      );
+    case "importing":
+      return <ImportProgress include={step.include} />;
+    case "outcome":
+      return <OutcomeStepView step={step} wizard={wizard} />;
+    case "done":
+      return <ImportDone result={step.result} wizard={wizard} />;
+  }
+}
+
+function OutcomeStepView({
+  step,
+  wizard,
+}: {
+  readonly step: OutcomeStep;
+  readonly wizard: ReturnType<typeof useImportWizard>;
+}) {
+  const allowed = step.statusLookupError !== "forbidden";
+  const predecessor = allowed ? correctionPredecessorOf(step.status) : null;
+  const provider = step.provider;
+  const canStartCorrection = predecessor !== null && provider !== null;
+  const onStartCorrection = () => {
+    if (predecessor === null || provider === null) return;
+    wizard.startCorrection(provider, predecessor, step.handle);
+  };
+  return (
+    <ImportOutcome
+      handle={step.handle}
+      status={step.status}
+      requestId={step.requestId}
+      delivery={step.delivery}
+      statusLookupError={step.statusLookupError}
+      fallbackReason={step.fallbackReason}
+      recovered={step.recovered}
+      checking={wizard.busy === "status"}
+      sharing={wizard.busy === "share"}
+      copyFeedback={wizard.copyFeedback}
+      canReturnToPreview={allowed && step.preview !== null && step.status?.state !== "running"}
+      canStartCorrection={canStartCorrection}
+      warnings={step.warnings}
+      onCheckStatus={() => wizard.checkStatus(step)}
+      onCopyReference={wizard.copyReference}
+      onReturnToPreview={() => wizard.returnToPreview(step)}
+      onStartCorrection={onStartCorrection}
+      onShareWarnings={() => wizard.shareWarnings(step.warnings)}
+      onDismiss={() => wizard.dismissOutcome(step.handle)}
+    />
+  );
+}
 
 function ImportProgress({ include }: { readonly include: ImportSelection }) {
   const { locale } = useI18n();
@@ -56,7 +143,10 @@ function ImportDone({
   const { locale } = useI18n();
   const { workspace } = useWorkspace();
   const copy = importCopy(locale);
+  const outcomeCopy = importOutcomeCopy(locale);
   const skipped = Arr.filter(result.warnings, isSkippedImportItem).length;
+  const donePredecessor =
+    result.warnings.length > 0 ? correctionPredecessorOf(result.outcome ?? null) : null;
   return (
     <View className="gap-4">
       <View className="flex-row items-center justify-between gap-2">
@@ -94,12 +184,23 @@ function ImportDone({
           />
         </View>
       )}
-      {result.outcome !== undefined && (
+      {result.outcome !== undefined && result.outcome.reference !== "" && (
         <ImportReferenceCard
           reference={result.outcome.reference}
-          attemptId={result.outcome.attemptId}
+          attemptId={
+            result.outcome.attemptId !== result.outcome.reference
+              ? result.outcome.attemptId
+              : undefined
+          }
           copyFeedback={wizard.copyFeedback}
           onCopy={wizard.copyReference}
+        />
+      )}
+      {donePredecessor !== null && (
+        <Button
+          kind="outlined"
+          label={outcomeCopy.startCorrection}
+          onPress={() => wizard.startCorrection(result.provider, donePredecessor, null)}
         />
       )}
       <Button
@@ -112,47 +213,6 @@ function ImportDone({
       <Button label={copy.restart} kind="text" onPress={wizard.restart} />
     </View>
   );
-}
-
-function WizardStep({ wizard }: { readonly wizard: ReturnType<typeof useImportWizard> }) {
-  const { step } = wizard;
-  switch (step.tag) {
-    case "choose":
-      return <ChooseImportProvider choose={wizard.choose} />;
-    case "upload":
-    case "lossy":
-      return <ImportUpload provider={step.provider} wizard={wizard} />;
-    case "preview":
-      return (
-        <ImportPreview provider={step.provider} inspection={step.inspection} wizard={wizard} />
-      );
-    case "importing":
-      return <ImportProgress include={step.include} />;
-    case "outcome":
-      return (
-        <ImportOutcome
-          handle={step.handle}
-          status={step.status}
-          requestId={step.requestId}
-          delivery={step.delivery}
-          statusLookupError={step.statusLookupError}
-          fallbackReason={step.fallbackReason}
-          recovered={step.recovered}
-          checking={wizard.busy === "status"}
-          sharing={wizard.busy === "share"}
-          copyFeedback={wizard.copyFeedback}
-          canReturnToPreview={step.preview !== null && step.status?.state !== "running"}
-          warnings={step.warnings}
-          onCheckStatus={() => wizard.checkStatus(step)}
-          onCopyReference={wizard.copyReference}
-          onReturnToPreview={() => wizard.returnToPreview(step)}
-          onShareWarnings={() => wizard.shareWarnings(step.warnings)}
-          onDismiss={() => wizard.dismissOutcome(step.handle)}
-        />
-      );
-    case "done":
-      return <ImportDone result={step.result} wizard={wizard} />;
-  }
 }
 
 function LossyDialogHost({ wizard }: { readonly wizard: ReturnType<typeof useImportWizard> }) {
@@ -178,26 +238,5 @@ function LossyDialogHost({ wizard }: { readonly wizard: ReturnType<typeof useImp
       inspection={shown.inspection}
       wizard={wizard}
     />
-  );
-}
-
-function Wizard() {
-  const wizard = useImportWizard();
-  return (
-    <View className="gap-4">
-      {wizard.error !== null && <Banner text={wizard.error} />}
-      <WizardStep wizard={wizard} />
-      <LossyDialogHost wizard={wizard} />
-    </View>
-  );
-}
-
-export function ImportWizard() {
-  const { workspace } = useWorkspace();
-  const { t } = useI18n();
-  return canImportData(workspace.role) && !workspace.closed ? (
-    <Wizard key={workspace.id} />
-  ) : (
-    <Banner text={t("common.state.readOnlyHint")} tone="info" />
   );
 }

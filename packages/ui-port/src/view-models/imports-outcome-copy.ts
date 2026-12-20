@@ -32,7 +32,10 @@ export interface ImportOutcomeCopy {
   readonly uncertaintyNoStatus: string;
   readonly preAdmissionSafe: string;
   readonly preparedNotStarted: string;
+  readonly forbiddenAction: string;
   readonly noExportUploadNotice: string;
+  readonly startCorrection: string;
+  readonly correctionNotice: string;
   readonly backToPreview: string;
   readonly dismiss: string;
   readonly counts: {
@@ -108,6 +111,7 @@ const en: ImportOutcomeCopy = {
     "expense.lookup": "Check existing expense",
     "expense.record": "Record expense",
     finalize: "Finalize import",
+    "import.finalize": "Finalize import",
   },
   reasons: {
     duplicate_number: "Duplicate document number in workspace",
@@ -120,6 +124,7 @@ const en: ImportOutcomeCopy = {
     company_registry: "Company registry temporarily unavailable",
     email: "Email service temporarily unavailable",
     storage: "File storage temporarily unavailable",
+    local_storage: "Could not save recovery data in local storage on this device",
     forbidden: "Missing permission for this workspace",
     not_found: "Required record was not found",
     interrupted: "Execution was interrupted on the server",
@@ -152,7 +157,12 @@ const en: ImportOutcomeCopy = {
     "No changes were saved to your workspace. Review the reason above before starting again.",
   preparedNotStarted:
     "The import was prepared but did not start writing yet. You can check status again or return to preview.",
+  forbiddenAction:
+    "This account cannot view the import status for this workspace. Ask a workspace owner or admin to check it.",
   noExportUploadNotice: "Never email or upload your original export file to support.",
+  startCorrection: "Import corrected files",
+  correctionNotice:
+    "This submission will be linked as a correction to your previous import attempt.",
   backToPreview: "Back to preview",
   dismiss: "Start a new import",
   counts: {
@@ -228,6 +238,7 @@ const cs: ImportOutcomeCopy = {
     "expense.lookup": "Kontrola existujícího nákladu",
     "expense.record": "Zapsání nákladu",
     finalize: "Dokončení importu",
+    "import.finalize": "Dokončení importu",
   },
   reasons: {
     duplicate_number: "Duplicitní číslo dokladu v pracovním prostoru",
@@ -240,6 +251,7 @@ const cs: ImportOutcomeCopy = {
     company_registry: "Registr firem je dočasně nedostupný",
     email: "E-mailová služba je dočasně nedostupná",
     storage: "Úložiště souborů je dočasně nedostupné",
+    local_storage: "Nepodařilo se uložit data pro obnovu do místního úložiště na tomto zařízení",
     forbidden: "Chybí oprávnění pro tento pracovní prostor",
     not_found: "Požadovaný záznam nebyl nalezen",
     interrupted: "Zpracování na serveru bylo přerušeno",
@@ -272,7 +284,11 @@ const cs: ImportOutcomeCopy = {
     "V pracovním prostoru se nic neuložilo. Před dalším spuštěním zkontrolujte uvedený důvod.",
   preparedNotStarted:
     "Import byl připraven, ale zápis ještě nezačal. Můžete znovu zkontrolovat stav nebo se vrátit na náhled.",
+  forbiddenAction:
+    "Tento účet nemá oprávnění zobrazit stav importu v tomto pracovním prostoru. Požádejte vlastníka nebo správce o kontrolu.",
   noExportUploadNotice: "Původní exportní soubor nikdy neposílejte podpoře.",
+  startCorrection: "Importovat opravené soubory",
+  correctionNotice: "Tento import bude navázán jako oprava předchozího pokusu o import.",
   backToPreview: "Zpět na náhled",
   dismiss: "Začít nový import",
   counts: {
@@ -353,7 +369,11 @@ const pl: ImportOutcomeCopy = {
   preAdmissionSafe: "Nic nie zostało zapisane. Sprawdź przyczynę przed kolejnym uruchomieniem.",
   preparedNotStarted:
     "Import został przygotowany, ale zapis jeszcze się nie rozpoczął. Sprawdź status lub wróć do podglądu.",
+  forbiddenAction:
+    "To konto nie może wyświetlić statusu importu w tej przestrzeni roboczej. Poproś właściciela lub administratora o sprawdzenie.",
   noExportUploadNotice: "Nigdy nie wysyłaj pliku eksportu do pomocy technicznej.",
+  startCorrection: "Importuj poprawione pliki",
+  correctionNotice: "To przesłanie zostanie powiązane jako poprawka poprzedniej próby importu.",
   backToPreview: "Wróć do podglądu",
   dismiss: "Rozpocznij nowy import",
 };
@@ -422,7 +442,11 @@ const sk: ImportOutcomeCopy = {
     "V pracovnom priestore sa nič neuložilo. Pred ďalším spustením skontrolujte uvedený dôvod.",
   preparedNotStarted:
     "Import bol pripravený, ale zápis ešte nezačal. Môžete znova skontrolovať stav alebo sa vrátiť na náhľad.",
+  forbiddenAction:
+    "Tento účet nemá oprávnenie zobraziť stav importu v tomto pracovnom priestore. Požiadajte vlastníka alebo správcu o kontrolu.",
   noExportUploadNotice: "Pôvodný exportný súbor nikdy neposielajte podpore.",
+  startCorrection: "Importovať opravené súbory",
+  correctionNotice: "Tento import bude prepojený ako oprava predchádzajúceho pokusu o import.",
   backToPreview: "Späť na náhľad",
   dismiss: "Začať nový import",
 };
@@ -490,7 +514,11 @@ const uk: ImportOutcomeCopy = {
   preAdmissionSafe: "У робочому просторі нічого не збережено. Перевірте причину перед повтором.",
   preparedNotStarted:
     "Імпорт підготовлено, але запис ще не почався. Перевірте статус або поверніться до перегляду.",
+  forbiddenAction:
+    "Цей обліковий запис не може переглядати статус імпорту для цього робочого простору. Попросіть власника або адміністратора перевірити його.",
   noExportUploadNotice: "Ніколи не надсилайте файл експорту до підтримки.",
+  startCorrection: "Імпортувати виправлені файли",
+  correctionNotice: "Це подання буде пов’язано як виправлення попередньої спроби імпорту.",
   backToPreview: "Назад до перегляду",
   dismiss: "Почати новий імпорт",
 };
@@ -559,7 +587,11 @@ const vi: ImportOutcomeCopy = {
     "Chưa có dữ liệu nào được lưu vào không gian làm việc. Hãy xem lý do trên trước khi chạy lại.",
   preparedNotStarted:
     "Phiên nhập đã chuẩn bị nhưng chưa bắt đầu ghi. Bạn có thể kiểm tra lại trạng thái hoặc quay lại bản xem trước.",
+  forbiddenAction:
+    "Tài khoản này không có quyền xem trạng thái nhập của không gian làm việc này. Hãy nhờ chủ sở hữu hoặc quản trị viên kiểm tra.",
   noExportUploadNotice: "Không bao giờ gửi tệp xuất gốc cho bộ phận hỗ trợ.",
+  startCorrection: "Nhập các tệp đã sửa",
+  correctionNotice: "Lần gửi này sẽ được liên kết như bản sửa lỗi của lần nhập trước.",
   backToPreview: "Quay lại bản xem trước",
   dismiss: "Bắt đầu nhập mới",
 };

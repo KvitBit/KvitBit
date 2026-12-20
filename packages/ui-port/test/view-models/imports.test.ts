@@ -7,6 +7,7 @@ import * as Rec from "effect/Record";
 import * as Str from "effect/String";
 import {
   classifyImportStatusError,
+  correctionPredecessorOf,
   decodePendingImport,
   describeImportOutcome,
   encodePendingImport,
@@ -21,6 +22,7 @@ import {
   isImportConfirmedComplete,
   isSkippedImportItem,
   pendingImportStorageKey,
+  sanitizePendingImportStatus,
   toggleImportCategory,
 } from "../../src/view-models";
 
@@ -138,10 +140,26 @@ const sampleStatus = (overrides: Partial<ImportStatusView> = {}): ImportStatusVi
   ...overrides,
 });
 
-test("pending import recovery record round-trips without storing file payloads", () => {
+test("pending import recovery record round-trips scoped by user+workspace without private warnings", () => {
   const key = pendingImportStorageKey({ workspaceId: "ws-1", userId: "usr-1" });
   expect(key).toBe("kvitbit:import-recovery:usr-1:ws-1");
-  expect(pendingImportStorageKey({ workspaceId: "ws-1" })).toBe("kvitbit:import-recovery:ws-1");
+  expect(pendingImportStorageKey({ workspaceId: "ws-1", userId: "usr-2" })).toBe(
+    "kvitbit:import-recovery:usr-2:ws-1",
+  );
+
+  const privateWarning = {
+    entity: "document" as const,
+    externalId: "inv-secret-99",
+    documentNumber: "FV-PRIVATE-99",
+    contactName: "Private Client s.r.o.",
+    date: "2026-12-01",
+    total: "99000 CZK",
+    code: "document.unsupported_type",
+    message: "Unsupported document type",
+  };
+  const statusWithWarnings = sampleStatus({ warnings: [privateWarning] });
+  const sanitized = sanitizePendingImportStatus(statusWithWarnings);
+  expect("warnings" in sanitized).toBe(false);
 
   const record = {
     handle: "handle-123",
@@ -151,11 +169,102 @@ test("pending import recovery record round-trips without storing file payloads",
     updatedAt: "2026-12-20T12:00:00.000Z",
     reference: "req-stop-1",
     delivery: "transport_failure" as const,
-    status: sampleStatus(),
+    status: sanitized,
   };
   const encoded = encodePendingImport(record);
+  const encodedJson = Option.getOrThrow(encoded);
+  expect(encodedJson).not.toContain("warnings");
+  expect(encodedJson).not.toContain("FV-PRIVATE-99");
+  expect(encodedJson).not.toContain("Private Client");
   expect(Option.flatMap(encoded, decodePendingImport)).toEqual(Option.some(record));
   expect(decodePendingImport("not-json")).toEqual(Option.none());
+});
+
+test("outcome view keeps lookup handles private, allows status check with no reference, and suppresses revoked data", () => {
+  const missingRef = describeImportOutcome(
+    {
+      status: null,
+      handle: "private-handle-secret",
+      requestId: null,
+      delivery: "transport_failure",
+      statusLookupError: "unavailable",
+      recovered: false,
+    },
+    "en",
+  );
+  expect(missingRef.reference).toBeNull();
+  expect(missingRef.attemptId).toBeNull();
+  expect(missingRef.canCheckStatus).toBe(true);
+
+  const handleEchoed = describeImportOutcome(
+    {
+      status: sampleStatus({ reference: "private-handle-secret", attemptId: "att-1" }),
+      handle: "private-handle-secret",
+      requestId: "private-handle-secret",
+      delivery: "response_received",
+      statusLookupError: null,
+      recovered: false,
+    },
+    "en",
+  );
+  expect(handleEchoed.reference).toBeNull();
+  expect(handleEchoed.canCheckStatus).toBe(true);
+
+  expect(classifyImportStatusError("Unauthorized")).toBe("forbidden");
+  const revoked = describeImportOutcome(
+    {
+      status: sampleStatus({ reference: "req-secret", attemptId: "att-secret", committed: 4 }),
+      handle: "private-handle-secret",
+      requestId: "req-secret",
+      delivery: "transport_failure",
+      statusLookupError: "forbidden",
+      fallbackReason: "duplicate_number",
+      recovered: true,
+    },
+    "en",
+  );
+  expect(revoked.reference).toBeNull();
+  expect(revoked.attemptId).toBeNull();
+  expect(revoked.counts).toEqual([]);
+  expect(revoked.operationText).toBeNull();
+  expect(revoked.lastConfirmedText).toBeNull();
+  expect(revoked.reasonText).toBeNull();
+  expect(revoked.deliveryText).toBeNull();
+  expect(revoked.uncertaintyText).toBeNull();
+  expect(revoked.recoveredNotice).toBeNull();
+  expect(revoked.canCheckStatus).toBe(false);
+  expect(revoked.showSupportNote).toBe(false);
+  expect(revoked.lookupErrorText).toContain("permission");
+
+  const finalization = describeImportOutcome(
+    {
+      status: sampleStatus({ phase: "finalization", operation: "import.finalize" }),
+      handle: "h-fin",
+      requestId: "req-fin",
+      delivery: "response_received",
+      statusLookupError: null,
+      recovered: false,
+    },
+    "cs",
+  );
+  expect(finalization.operationText).toBe("Dokončení importu");
+
+  expect(correctionPredecessorOf(sampleStatus({ state: "stopped", attemptId: "att-1" }))).toBe(
+    "att-1",
+  );
+  expect(correctionPredecessorOf(sampleStatus({ state: "completed", attemptId: "att-2" }))).toBe(
+    "att-2",
+  );
+  expect(
+    correctionPredecessorOf(sampleStatus({ state: "running", attemptId: "att-3" })),
+  ).toBeNull();
+  expect(
+    correctionPredecessorOf(sampleStatus({ state: "unresolved", attemptId: "att-4" })),
+  ).toBeNull();
+  expect(
+    correctionPredecessorOf(sampleStatus({ state: "prepared", attemptId: "att-5" })),
+  ).toBeNull();
+  expect(correctionPredecessorOf(null)).toBeNull();
 });
 
 test("describeImportOutcome distinguishes conflicts, outages, uncertainty and pre-admission failures in CS and EN", () => {
@@ -245,7 +354,16 @@ test("describeImportOutcome distinguishes conflicts, outages, uncertainty and pr
     const outcomeCopy = importOutcomeCopy(locale);
     expect(Str.trim(outcomeCopy.checkStatus)).not.toBe("");
     expect(Str.trim(outcomeCopy.noExportUploadNotice)).not.toBe("");
+    expect(Str.trim(outcomeCopy.forbiddenAction)).not.toBe("");
+    expect(Str.trim(outcomeCopy.startCorrection)).not.toBe("");
+    expect(Str.trim(outcomeCopy.correctionNotice)).not.toBe("");
     expect(Str.trim(outcomeCopy.actions.support)).not.toBe("");
     expect(Str.trim(outcomeCopy.delivery.transport_failure)).not.toBe("");
+    expect(
+      Rec.get(outcomeCopy.reasons, "local_storage").pipe(Option.getOrThrow, Str.trim),
+    ).not.toBe("");
+    expect(
+      Rec.get(outcomeCopy.operations, "import.finalize").pipe(Option.getOrThrow, Str.trim),
+    ).not.toBe("");
   }
 });

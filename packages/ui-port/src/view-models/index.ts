@@ -79,6 +79,7 @@ export type {
 export {
   canImportData,
   classifyImportStatusError,
+  correctionPredecessorOf,
   decodePendingImport,
   describeImportOutcome,
   encodePendingImport,
@@ -93,6 +94,7 @@ export {
   isSkippedImportItem,
   PendingImportRecord,
   pendingImportStorageKey,
+  sanitizePendingImportStatus,
   toggleImportCategory,
 } from "./imports";
 export type {
