@@ -1249,4 +1249,174 @@ describe("export-only provider importers", () => {
       EffectArray.map(documentExpiry.before.items, (row) => row.id),
     );
   });
+
+  test("pre-upgrade invoice and expense replays survive an intervening contacts-only alias save while new rows use the alias", async () => {
+    const contactFile = {
+      name: "contacts.xml",
+      content: `<subjects><subject><id>b</id><name>Trading Name</name>
+        <country>DE</country><registration_no>27074358</registration_no></subject></subjects>`,
+    };
+    const invoiceXml = (id: string, number: string, price: string) =>
+      `<invoice><id>${id}</id><number>${number}</number><subject_id>b</subject_id>
+        <issued_on>2025-01-02</issued_on><currency>CZK</currency><lines><line><name>Service</name>
+        <quantity>1</quantity><unit_price>${price}</unit_price><vat_rate>21</vat_rate></line></lines>
+        </invoice>`;
+    const expenseFile = {
+      name: "expenses.xml",
+      content: `<expenses><expense><id>301</id><subject_id>b</subject_id>
+        <supplier_name>Trading Name</supplier_name><issued_on>2025-01-02</issued_on>
+        <currency>CZK</currency><total>100</total></expense></expenses>`,
+    };
+    const inspect = (invoices: string, includeExpense = true) =>
+      inspectImportFiles({
+        provider: "fakturoid",
+        files: [
+          contactFile,
+          { name: "invoices.xml", content: `<invoices>${invoices}</invoices>` },
+          ...(includeExpense ? [expenseFile] : []),
+        ],
+      }).bundle;
+
+    const outcome = ok(
+      await runCore(
+        account(),
+        Effect.gen(function* () {
+          const { owner } = yield* onboard(account(), "vat_payer");
+          return yield* asCaller(
+            owner,
+            Effect.gen(function* () {
+              const contacts = yield* Contacts;
+              const documents = yield* Documents;
+              const expenses = yield* Expenses;
+              const original = yield* contacts.save(owner, {
+                name: "Trading Name",
+                ico: "27074358",
+                address: { country: "DE" },
+              });
+              // Seed pre-upgrade invoice (Documents.issue + number edit) and expense under original IČO contact.
+              const legacyDoc = yield* documents.issue(
+                owner,
+                {
+                  input: {
+                    kind: "invoice",
+                    contact: original.id,
+                    lines: [
+                      {
+                        description: "Service",
+                        quantity: BigDecimal.fromStringUnsafe("1"),
+                        unit: undefined,
+                        unitPrice: BigDecimal.fromStringUnsafe("100"),
+                        vat: "standard",
+                      },
+                    ],
+                    currency: CurrencyCode.make("CZK"),
+                    issuedOn: IsoDate.make("2025-01-02"),
+                    taxableSupplyOn: undefined,
+                    due: { on: IsoDate.make("2025-01-02") },
+                    language: undefined,
+                    pricesIncludeVat: false,
+                    variableSymbol: undefined,
+                    orderNumber: undefined,
+                    note: undefined,
+                    paymentMethod: undefined,
+                    fx: undefined,
+                  },
+                },
+                { requestKey: RequestKey.make("import:fakturoid:document:101") },
+              );
+              yield* documents.edit(
+                owner,
+                legacyDoc.id,
+                { number: "2025-0001" },
+                legacyDoc.revision,
+              );
+              const legacyExp = yield* expenses.record(
+                owner,
+                {
+                  status: "complete",
+                  supplier: { contact: original.id },
+                  supplierDocumentNumber: undefined,
+                  issuedOn: IsoDate.make("2025-01-02"),
+                  taxableSupplyOn: undefined,
+                  dueOn: undefined,
+                  currency: CurrencyCode.make("CZK"),
+                  total: BigDecimal.fromStringUnsafe("100"),
+                  vat: undefined,
+                  tags: [],
+                  note: undefined,
+                },
+                { requestKey: RequestKey.make("import:fakturoid:expense:301") },
+              );
+
+              // Rename original, run contacts-only import to save a separate alias, then restore original name.
+              const renamed = yield* contacts.save(owner, {
+                id: original.id,
+                expectedRevision: original.revision,
+                name: "Legal Name",
+              });
+              const contactsOnly = yield* executeImportBundle({
+                caller: owner,
+                bundle: inspect(invoiceXml("101", "2025-0001", "100")),
+                include: { contacts: true, documents: false, expenses: false, payments: false },
+              });
+              yield* contacts.save(owner, {
+                id: original.id,
+                expectedRevision: renamed.revision,
+                name: "Trading Name",
+              });
+
+              const retry = yield* executeImportBundle({
+                caller: owner,
+                bundle: inspect(
+                  invoiceXml("101", "2025-0001", "100") + invoiceXml("102", "2025-0002", "250"),
+                ),
+              });
+              const changedConflict = yield* Effect.flip(
+                executeImportBundle({
+                  caller: owner,
+                  bundle: inspect(invoiceXml("101", "2025-0001", "999"), false),
+                }),
+              );
+              const docs = yield* documents.list(owner, {});
+              const exps = yield* expenses.list(owner, {});
+              return {
+                original,
+                legacyDoc,
+                legacyExp,
+                contactsOnly,
+                retry,
+                changedConflict,
+                docs,
+                exps,
+              };
+            }),
+          );
+        }),
+        { registry },
+      ),
+    );
+
+    const aliasId = outcome.contactsOnly.contactIdMap.get("b");
+    expect(aliasId).toBeDefined();
+    expect(aliasId).not.toBe(outcome.original.id);
+    expect(outcome.retry.contactIdMap.get("b")).toBe(aliasId);
+    expect(outcome.retry.documentsImported).toBe(2);
+    expect(outcome.retry.expensesImported).toBe(1);
+    expect(outcome.docs.items).toHaveLength(2);
+    const replayedDocs = EffectArray.filter(
+      outcome.docs.items,
+      (row) => row.id === outcome.legacyDoc.id,
+    );
+    const newDocs = EffectArray.filter(
+      outcome.docs.items,
+      (row) => row.id !== outcome.legacyDoc.id,
+    );
+    expect(replayedDocs[0]?.contact.id).toBe(outcome.original.id);
+    expect(newDocs[0]?.contact.id).toBe(aliasId);
+    expect(EffectArray.map(outcome.exps.items, (row) => row.id)).toEqual([outcome.legacyExp.id]);
+    expect(outcome.changedConflict).toMatchObject({
+      _tag: "Conflict",
+      reason: "idempotency_mismatch",
+    });
+  });
 });

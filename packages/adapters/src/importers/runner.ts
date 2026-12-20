@@ -132,6 +132,7 @@ interface ReplayedRows {
     ImportedExpense,
     { readonly supplierContactId: ContactId; readonly expense: ExpenseView }
   >;
+  readonly legacyContacts: Map<string, ContactId>;
 }
 
 const contactInput = (contact: ImportedContact, fields: Pick<ImportedContact, "ico" | "note">) => ({
@@ -186,7 +187,10 @@ const resolveExistingContact = Effect.fn("resolveExistingContact")(function* (
   if (contact.ico !== null) return candidate.id;
   // Prefer an exact saved alias replay before falling back to legacy IČO heuristics.
   const saved = yield* replaySavedContact(caller, bundle, contact);
-  if (saved !== null) return saved.id;
+  if (saved !== null) {
+    if (candidate.id !== saved.id) replayed.legacyContacts.set(contact.externalId, candidate.id);
+    return saved.id;
+  }
   // A previous parser stored foreign registrations as IČO. Require matching
   // identity fields or a linked historical write when no saved alias request exists.
   if (
@@ -389,6 +393,24 @@ const reconcileLegacyDocument = Effect.fn("reconcileLegacyDocument")(function* (
   return paymentsRecorded;
 });
 
+const issueWithLegacyFallback = (
+  caller: MemberCaller,
+  bundle: ImportBundle,
+  doc: ImportedDocument,
+  contactId: ContactId,
+  legacyContactId: ContactId | undefined,
+) =>
+  issueDocument(caller, bundle, doc, contactId).pipe(
+    Effect.catchTag("Conflict", (error) =>
+      error.reason === "idempotency_mismatch" && legacyContactId !== undefined
+        ? issueDocument(caller, bundle, doc, legacyContactId).pipe(
+            Effect.provideService(ReplayOnly, true),
+            Effect.catchTag("Invalid", () => Effect.fail(error)),
+          )
+        : Effect.fail(error),
+    ),
+  );
+
 const importDocument = Effect.fn("importDocument")(function* (
   caller: MemberCaller,
   bundle: ImportBundle,
@@ -397,10 +419,11 @@ const importDocument = Effect.fn("importDocument")(function* (
   includePayments: boolean,
   warnings: ImportWarning[],
   replayed?: IssuedDocument,
+  legacyContactId?: ContactId,
 ) {
   const imported =
     replayed ??
-    (yield* issueDocument(caller, bundle, doc, contactId).pipe(
+    (yield* issueWithLegacyFallback(caller, bundle, doc, contactId, legacyContactId).pipe(
       Effect.catchTag(
         "Invalid",
         skipInvalid(warnings, {
@@ -456,7 +479,11 @@ const importContacts = Effect.fn("importContacts")(function* (
 ) {
   const ids = new Map<string, ContactId>();
   const rejected = new Set<string>();
-  const replayed: ReplayedRows = { documents: new WeakMap(), expenses: new WeakMap() };
+  const replayed: ReplayedRows = {
+    documents: new WeakMap(),
+    expenses: new WeakMap(),
+    legacyContacts: new Map(),
+  };
   if (include.contacts) {
     for (const contact of bundle.contacts) {
       const id = yield* importContact(caller, bundle, contact, warnings, include, replayed);
@@ -620,6 +647,33 @@ const hasLinkedRequest = Effect.fn("hasLinkedRequest")(function* (
   return false;
 });
 
+const recordExpenseWithLegacyFallback = (
+  caller: MemberCaller,
+  bundle: ImportBundle,
+  exp: ImportedExpense,
+  matches: ContactMatches,
+  legacyContactId: ContactId | undefined,
+) =>
+  recordExpense(caller, bundle, exp, matches).pipe(
+    Effect.catchTag("Conflict", (error) => {
+      if (
+        error.reason !== "idempotency_mismatch" ||
+        legacyContactId === undefined ||
+        exp.supplierExternalId === undefined
+      ) {
+        return Effect.fail(error);
+      }
+      const legacyMatches: ContactMatches = {
+        ids: new Map([[exp.supplierExternalId, legacyContactId]]),
+        rejected: new Set(),
+      };
+      return recordExpense(caller, bundle, exp, legacyMatches).pipe(
+        Effect.provideService(ReplayOnly, true),
+        Effect.catchTag("Invalid", () => Effect.fail(error)),
+      );
+    }),
+  );
+
 const importExpense = Effect.fn("importExpense")(function* (
   caller: MemberCaller,
   bundle: ImportBundle,
@@ -628,6 +682,7 @@ const importExpense = Effect.fn("importExpense")(function* (
   includePayments: boolean,
   warnings: ImportWarning[],
   replayed?: { readonly supplierContactId: ContactId; readonly expense: ExpenseView },
+  legacyContactId?: ContactId,
 ) {
   const supplier = resolveSupplier(exp, matches);
   if (supplier === null) {
@@ -650,7 +705,7 @@ const importExpense = Effect.fn("importExpense")(function* (
       : undefined;
   const recorded =
     reused ??
-    (yield* recordExpense(caller, bundle, exp, matches).pipe(
+    (yield* recordExpenseWithLegacyFallback(caller, bundle, exp, matches, legacyContactId).pipe(
       Effect.catchTag(
         "Invalid",
         skipInvalid(warnings, {
@@ -666,6 +721,18 @@ const importExpense = Effect.fn("importExpense")(function* (
 
   return includePayments ? yield* recordExpensePayments(caller, bundle, exp, recorded.id) : 0;
 });
+
+const legacyContactFor = (
+  matches: {
+    readonly ids: ReadonlyMap<string, ContactId>;
+    readonly replayed: ReplayedRows;
+  },
+  externalId: string | undefined,
+): ContactId | undefined => {
+  if (externalId === undefined) return undefined;
+  const legacy = matches.replayed.legacyContacts.get(externalId);
+  return legacy !== undefined && legacy !== matches.ids.get(externalId) ? legacy : undefined;
+};
 
 /** Executes a canonical ImportBundle idempotently against Kvitbit Core services. */
 export const executeImportBundle = Effect.fn("executeImportBundle")(function* ({
@@ -706,6 +773,7 @@ export const executeImportBundle = Effect.fn("executeImportBundle")(function* ({
       include.payments,
       warnings,
       replayedDoc,
+      legacyContactFor(matches, doc.contactExternalId),
     );
     if (recorded === null) continue;
     paymentsImported += recorded;
@@ -722,6 +790,7 @@ export const executeImportBundle = Effect.fn("executeImportBundle")(function* ({
       include.payments,
       warnings,
       matches.replayed.expenses.get(exp),
+      legacyContactFor(matches, exp.supplierExternalId),
     );
     if (recorded === null) continue;
     paymentsImported += recorded;
