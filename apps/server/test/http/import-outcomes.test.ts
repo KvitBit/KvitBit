@@ -1,4 +1,6 @@
 import { expect, test } from "bun:test";
+import { executeImportBundle, inspectImportFiles } from "@kvitbit/adapters/importers";
+import { Contacts, Unavailable } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
@@ -8,7 +10,10 @@ import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as Tracer from "effect/Tracer";
+import { coordinate } from "../../src/imports/coordinator";
+import { lookup, prepare } from "../../src/imports/journal";
 import { makeServerLogger } from "../../src/logging/logger";
 import { encodeJson } from "../../src/persistence/codec";
 import { captureAnalytics } from "../analytics-fixture";
@@ -374,6 +379,84 @@ test("created record count includes the payment tax document from a paid VAT pro
       documentsImported: 1,
       paymentsImported: 1,
       outcome: { created: 4, fulfilled: 3 },
+    });
+  } finally {
+    await h.dispose();
+  }
+}, 30000);
+
+test("losing a known saved-alias replay result keeps unknown at zero and allows a safe retry", async () => {
+  const h = makeHarness();
+  try {
+    const owner = h.addUser("Olga");
+    const caller = await h.createWorkspace(owner);
+    const aliasPayload = {
+      provider: "fakturoid" as const,
+      files: [
+        {
+          name: "contacts.xml",
+          content: `<subjects><subject><id>b</id><name>Trading Name</name>
+            <country>DE</country><registration_no>27074358</registration_no></subject></subjects>`,
+        },
+      ],
+    };
+    const { bundle } = inspectImportFiles(aliasPayload);
+    const firstStatus = await h.run(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const contacts = yield* Contacts;
+        const original = yield* contacts.save(caller, {
+          name: "Legal Name",
+          ico: "27074358",
+          address: { country: "DE" },
+        });
+        yield* executeImportBundle({ caller, bundle });
+        yield* contacts.save(caller, {
+          id: original.id,
+          expectedRevision: original.revision,
+          name: "Trading Name",
+        });
+        const prep = yield* prepare(sql, caller, aliasPayload, ["import.run", "contact.write"]);
+        const err = yield* Effect.flip(
+          coordinate(
+            sql,
+            caller,
+            { ...aliasPayload, handle: prep.handle },
+            ["import.run", "contact.write"],
+            (observe) =>
+              executeImportBundle({
+                caller,
+                bundle,
+                observe: (event) =>
+                  event.operation === "contact.save" && event.effect === "replayed"
+                    ? Effect.fail(Unavailable.make({ dependency: "database" }))
+                    : observe(event),
+              }),
+          ),
+        );
+        expect(err._tag).toBe("Unavailable");
+        return yield* lookup(sql, caller, prep.handle);
+      }),
+    );
+    expect(firstStatus).toMatchObject({
+      state: "stopped",
+      committed: 0,
+      unknown: 0,
+    });
+    expect(firstStatus.action).not.toBe("reconcile");
+
+    const post = (path: string, body: Schema.JsonObject) =>
+      h.fetch(`/api/v1/workspaces/${caller.workspaceId}/imports/${path}`, {
+        ...json(body),
+        method: "POST",
+        headers: { ...as.mobile(owner), "content-type": "application/json" },
+      });
+    const { handle } = await prepared(await (await post("prepare", aliasPayload)).json());
+    const retried = await post("execute", { ...aliasPayload, handle });
+    expect(retried.status).toBe(200);
+    expect(await retried.json()).toMatchObject({
+      contactsImported: 1,
+      outcome: { state: "completed", replayed: 1, committed: 0, unknown: 0 },
     });
   } finally {
     await h.dispose();

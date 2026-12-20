@@ -1188,8 +1188,15 @@ describe("importer runner R2/R3 accounting and replay isolation", () => {
       }),
     );
 
-    // Pure replay run marks both document and expense as replayed with zero commits.
+    // Pure replay run marks both document and expense as replayed with zero commits
+    // and never emits a keyed started event for the already-proven cached document replay.
     expect(EffectArray.some(outcome.replayEvents, (e) => e.effect === "committed")).toBe(false);
+    expect(
+      EffectArray.filter(
+        outcome.replayEvents,
+        (e) => e.operation === "document.import" && e.effect === "started",
+      ),
+    ).toEqual([]);
     expect(
       EffectArray.map(
         EffectArray.filter(outcome.replayEvents, (e) => e.effect === "replayed"),
@@ -2033,6 +2040,64 @@ describe("importer runner R2/R3 accounting and replay isolation", () => {
       effect: "unknown",
       reason: "unavailable.database",
       retryAfterSeconds: 5,
+    });
+  });
+
+  test("records already-proven saved-alias replays directly without a keyed started event", async () => {
+    const contactFile = {
+      name: "contacts.xml",
+      content: `<subjects><subject><id>b</id><name>Trading Name</name>
+        <country>DE</country><registration_no>27074358</registration_no></subject></subjects>`,
+    };
+    const bundle = inspectImportFiles({ provider: "fakturoid", files: [contactFile] }).bundle;
+    const outcome = ok(
+      await runCore(
+        account(),
+        Effect.gen(function* () {
+          const { owner } = yield* onboard(account(), "vat_payer");
+          return yield* asCaller(
+            owner,
+            Effect.gen(function* () {
+              const contacts = yield* Contacts;
+              const original = yield* contacts.save(owner, {
+                name: "Legal Name",
+                ico: "27074358",
+                address: { country: "DE" },
+              });
+              const first = yield* executeImportBundle({ caller: owner, bundle });
+              yield* contacts.save(owner, {
+                id: original.id,
+                expectedRevision: original.revision,
+                name: "Trading Name",
+              });
+              const obs = collectObserver();
+              const retry = yield* executeImportBundle({
+                caller: owner,
+                bundle,
+                observe: obs.observe,
+              });
+              return { first, retry, events: obs.events };
+            }),
+          );
+        }),
+        { registry },
+      ),
+    );
+
+    const aliasId = outcome.first.contactIdMap.get("b");
+    expect(aliasId).toBeDefined();
+    expect(outcome.retry.contactIdMap.get("b")).toBe(aliasId);
+    expect(
+      EffectArray.filter(outcome.events, (e) => e.effect === "started" && e.key !== undefined),
+    ).toEqual([]);
+    expect(outcome.events).toContainEqual({
+      kind: "contact",
+      ordinal: 0,
+      disposition: "fulfilled",
+      operation: "contact.save",
+      effect: "replayed",
+      key: "import:fakturoid:contact:b",
+      recordId: aliasId,
     });
   });
 });

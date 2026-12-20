@@ -586,7 +586,6 @@ const tryReplayAliasContact = Effect.fn("tryReplayAliasContact")(function* (
   );
   if (saved === null) return null;
   yield* accounting.emit({ ...lookupBase, disposition: "in_progress", effect: "noop" });
-  yield* accounting.emit({ ...saveBase, disposition: "in_progress", effect: "started" });
   yield* recordMutationOutcome(
     accounting,
     {
@@ -1075,14 +1074,6 @@ const recordCachedDocument = Effect.fn("recordCachedDocument")(function* (
   issueKey: string,
   replayed: IssuedDocument,
 ) {
-  yield* accounting.emit({
-    kind: "document",
-    ordinal,
-    disposition: "in_progress",
-    operation: "document.import",
-    effect: "started",
-    key: issueKey,
-  });
   yield* recordMutationOutcome(
     accounting,
     {
@@ -1498,14 +1489,6 @@ const recordCachedExpense = Effect.fn("recordCachedExpense")(function* (
   key: string,
   expense: ExpenseView,
 ) {
-  yield* accounting.emit({
-    kind: "expense",
-    ordinal,
-    disposition: "in_progress",
-    operation: "expense.record",
-    effect: "started",
-    key,
-  });
   yield* recordMutationOutcome(
     accounting,
     {

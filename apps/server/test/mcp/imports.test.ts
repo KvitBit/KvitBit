@@ -163,4 +163,60 @@ describe("MCP bulk import authorizes every scope area the files touch", () => {
     expect(swapped.result?.isError === true || swapped.error !== undefined).toBe(true);
     expect(await stored()).toEqual({ contacts: 0, documents: 0 });
   });
+
+  test("a workspace:write-only grant lists, prepares, executes, and recovers a document-only historical import", async () => {
+    const { h, grant } = await setup();
+    const workspaceOnly = grant(["workspace:write"], "workspace-only");
+    const listed = await decodeTools(
+      (await h.rpc(workspaceOnly.token, "tools/list")).json["result"],
+    );
+    const names = Arr.map(listed.tools, (tool) => tool.name);
+    expect(names).toContain("imports_prepare");
+    expect(names).toContain("imports_status");
+    expect(names).toContain("imports_execute");
+
+    const docOnlyPayload = {
+      provider: "other",
+      files: [{ name: "inv.isdoc", content: ISDOC_XML }],
+      include: { contacts: false, documents: true, payments: false, expenses: false },
+    };
+    const prepared = await h.callTool(workspaceOnly.token, "imports_prepare", {
+      payload: docOnlyPayload,
+    });
+    expect(prepared.result?.isError).toBe(false);
+    const {
+      result: { handle },
+    } = await Schema.decodeUnknownPromise(
+      Schema.Struct({ result: Schema.Struct({ handle: Schema.String }) }),
+    )(prepared.result?.structuredContent);
+
+    const status = (token: string) =>
+      h.callTool(token, "imports_status", { payload: { reference: handle } });
+    expect((await status(workspaceOnly.token)).result?.structuredContent).toMatchObject({
+      result: { state: "prepared" },
+    });
+
+    const payload = { ...docOnlyPayload, handle };
+    const preview = await decodePreview(
+      (await h.callTool(workspaceOnly.token, "imports_execute", { payload })).result
+        ?.structuredContent,
+    );
+    const executed = await h.callTool(workspaceOnly.token, "imports_execute", {
+      payload,
+      confirm: true,
+      confirmationToken: preview.confirmationToken,
+    });
+    expect(executed.result?.isError).toBe(false);
+    expect((await status(workspaceOnly.token)).result?.structuredContent).toMatchObject({
+      result: { state: "completed" },
+    });
+
+    const deniedStatus = await status(
+      h.addGrant({ ...workspaceOnly, scopes: CONTACTS_ONLY }).token,
+    );
+    expect(deniedStatus.result?.isError).toBe(true);
+    expect((await decodeForbidden(deniedStatus.result?.structuredContent)).error._tag).toBe(
+      "Forbidden",
+    );
+  });
 });

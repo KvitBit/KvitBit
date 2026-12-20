@@ -301,12 +301,14 @@ const endpointPolicies: EndpointPolicies = {
   },
   imports: {
     prepare: importAreas("read", [
+      "import.run",
       "contact.write",
       "document.issue",
       "payment.write",
       "expense.write",
     ]),
     status: importAreas("read", [
+      "import.run",
       "contact.write",
       "document.issue",
       "payment.write",
@@ -314,6 +316,7 @@ const endpointPolicies: EndpointPolicies = {
     ]),
     inspect: importAreas("read", ["contact.read", "document.read", "payment.read", "expense.read"]),
     execute: importAreas("confirm", [
+      "import.run",
       "contact.write",
       "document.issue",
       "payment.write",
