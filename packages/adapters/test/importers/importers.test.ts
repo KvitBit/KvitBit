@@ -795,4 +795,253 @@ describe("export-only provider importers", () => {
     expect(outcome.after.items).toHaveLength(1);
     expect(outcome.after.items[0]?.id).toBe(outcome.original.items[0]?.id);
   });
+
+  test("foreign alias lookup rejects changed line data and mid-probe expiry without duplicating contacts or invoices", async () => {
+    const bundleFor = (unitPrice: string) =>
+      inspectImportFiles({
+        provider: "fakturoid",
+        files: [
+          {
+            name: "contacts.xml",
+            content: `<subjects><subject><id>b</id><name>Trading Name</name>
+          <registration_no>27074358</registration_no><country>DE</country></subject></subjects>`,
+          },
+          {
+            name: "invoices.xml",
+            content: `<invoices><invoice><id>101</id><number>2025-0001</number>
+          <subject_id>b</subject_id><issued_on>2025-01-02</issued_on><currency>CZK</currency>
+          <lines><line><name>Service</name><quantity>1</quantity><unit_price>${unitPrice}</unit_price>
+          <vat_rate>21</vat_rate></line></lines></invoice></invoices>`,
+          },
+        ],
+      }).bundle;
+
+    const outcome = ok(
+      await runCore(
+        account(),
+        Effect.gen(function* () {
+          const { owner } = yield* onboard(account(), "vat_payer");
+          return yield* asCaller(
+            owner,
+            Effect.gen(function* () {
+              const contacts = yield* Contacts;
+              const documents = yield* Documents;
+              const now = yield* Clock.currentTimeMillis;
+              const original = yield* contacts.save(owner, {
+                name: "Legal Name",
+                ico: "27074358",
+                address: { country: "DE" },
+              });
+              yield* documents.issue(
+                owner,
+                {
+                  input: {
+                    kind: "invoice",
+                    contact: original.id,
+                    lines: [
+                      {
+                        description: "Service",
+                        quantity: BigDecimal.fromStringUnsafe("1"),
+                        unit: undefined,
+                        unitPrice: BigDecimal.fromStringUnsafe("100"),
+                        vat: "standard",
+                      },
+                    ],
+                    currency: CurrencyCode.make("CZK"),
+                    issuedOn: IsoDate.make("2025-01-02"),
+                    taxableSupplyOn: undefined,
+                    due: { on: IsoDate.make("2025-01-02") },
+                    language: undefined,
+                    pricesIncludeVat: false,
+                    variableSymbol: undefined,
+                    orderNumber: undefined,
+                    note: undefined,
+                    paymentMethod: undefined,
+                    fx: undefined,
+                  },
+                },
+                { requestKey: RequestKey.make("import:fakturoid:document:101") },
+              );
+
+              const changedLines = yield* Effect.flip(
+                executeImportBundle({ caller: owner, bundle: bundleFor("200") }),
+              );
+              const contactsAfterChanged = yield* contacts.search(owner, { limit: 50 });
+
+              const expiredBetweenProbes = yield* Effect.flip(
+                executeImportBundle({ caller: owner, bundle: bundleFor("100") }).pipe(
+                  Effect.provideService(Documents, {
+                    ...documents,
+                    importHistorical: (...args) =>
+                      documents
+                        .importHistorical(...args)
+                        .pipe(Effect.tapError(() => TestClock.setTime(now + 86_400_000))),
+                  }),
+                ),
+              );
+              const contactsAfterExpiry = yield* contacts.search(owner, { limit: 50 });
+              const docsAfterExpiry = yield* documents.list(owner, {});
+              return {
+                changedLines,
+                contactsAfterChanged,
+                expiredBetweenProbes,
+                contactsAfterExpiry,
+                docsAfterExpiry,
+              };
+            }),
+          );
+        }),
+        { registry },
+      ),
+    );
+
+    expect(outcome.changedLines).toMatchObject({
+      _tag: "Conflict",
+      reason: "idempotency_mismatch",
+    });
+    expect(
+      EffectArray.filter(
+        outcome.contactsAfterChanged.items,
+        (item) => item.address.country === "DE",
+      ),
+    ).toHaveLength(1);
+    expect(outcome.expiredBetweenProbes).toMatchObject({
+      _tag: "Conflict",
+      reason: "idempotency_mismatch",
+    });
+    expect(
+      EffectArray.filter(
+        outcome.contactsAfterExpiry.items,
+        (item) => item.address.country === "DE",
+      ),
+    ).toHaveLength(1);
+    expect(outcome.docsAfterExpiry.items).toHaveLength(1);
+  });
+
+  test("completed legacy imports reject changed numbers and cancellation state on retry", async () => {
+    const proformaBundle = (id: string, number: string, status: "open" | "cancelled") =>
+      inspectImportFiles({
+        provider: "fakturoid",
+        files: [
+          {
+            name: "contacts.xml",
+            content: `<subjects><subject><id>c1</id><name>Czech Buyer</name>
+          <registration_no>27074358</registration_no><country>CZ</country></subject></subjects>`,
+          },
+          {
+            name: "invoices.xml",
+            content: `<invoices><invoice><id>${id}</id><document_type>proforma</document_type>
+          <number>${number}</number><status>${status}</status><subject_id>c1</subject_id>
+          <issued_on>2025-01-02</issued_on><currency>CZK</currency>
+          <lines><line><name>Deposit</name><quantity>1</quantity><unit_price>100</unit_price>
+          <vat_rate>21</vat_rate></line></lines></invoice></invoices>`,
+          },
+        ],
+      }).bundle;
+
+    const outcome = ok(
+      await runCore(
+        account(),
+        Effect.gen(function* () {
+          const { owner } = yield* onboard(account(), "vat_payer");
+          return yield* asCaller(
+            owner,
+            Effect.gen(function* () {
+              const contacts = yield* Contacts;
+              const documents = yield* Documents;
+              const buyer = yield* contacts.save(owner, {
+                name: "Czech Buyer",
+                ico: "27074358",
+                address: { country: "CZ" },
+              });
+              const seedLegacy = (id: string, number: string, cancel: boolean) =>
+                Effect.gen(function* () {
+                  const issued = yield* documents.issue(
+                    owner,
+                    {
+                      input: {
+                        kind: "proforma",
+                        contact: buyer.id,
+                        lines: [
+                          {
+                            description: "Deposit",
+                            quantity: BigDecimal.fromStringUnsafe("1"),
+                            unit: undefined,
+                            unitPrice: BigDecimal.fromStringUnsafe("100"),
+                            vat: "standard",
+                          },
+                        ],
+                        currency: CurrencyCode.make("CZK"),
+                        issuedOn: IsoDate.make("2025-01-02"),
+                        taxableSupplyOn: undefined,
+                        due: { on: IsoDate.make("2025-01-02") },
+                        language: undefined,
+                        pricesIncludeVat: false,
+                        variableSymbol: undefined,
+                        orderNumber: undefined,
+                        note: undefined,
+                        paymentMethod: undefined,
+                        fx: undefined,
+                      },
+                    },
+                    { requestKey: RequestKey.make(`import:fakturoid:document:${id}`) },
+                  );
+                  const renamed = yield* documents.edit(
+                    owner,
+                    issued.id,
+                    { number },
+                    issued.revision,
+                  );
+                  if (cancel) {
+                    yield* documents.cancel(
+                      owner,
+                      renamed.id,
+                      {
+                        reason: "Imported as cancelled from fakturoid",
+                        on: IsoDate.make("2025-01-02"),
+                      },
+                      { requestKey: RequestKey.make(`import:fakturoid:cancel:${id}`) },
+                    );
+                  }
+                  return renamed.id;
+                });
+
+              const openId = yield* seedLegacy("201", "HIST-101", false);
+              const cancelledId = yield* seedLegacy("202", "HIST-102", true);
+
+              const renumberConflict = yield* Effect.flip(
+                executeImportBundle({
+                  caller: owner,
+                  bundle: proformaBundle("201", "HIST-CHANGED", "open"),
+                }),
+              );
+              const openAfter = yield* documents.get(owner, openId);
+
+              const reopenConflict = yield* Effect.flip(
+                executeImportBundle({
+                  caller: owner,
+                  bundle: proformaBundle("202", "HIST-102", "open"),
+                }),
+              );
+              const cancelledAfter = yield* documents.get(owner, cancelledId);
+
+              return { renumberConflict, openAfter, reopenConflict, cancelledAfter };
+            }),
+          );
+        }),
+        { registry },
+      ),
+    );
+
+    expect(outcome.renumberConflict).toMatchObject({
+      _tag: "Conflict",
+      reason: "idempotency_mismatch",
+    });
+    expect(outcome.openAfter.number).toBe("HIST-101");
+    expect(outcome.reopenConflict).toMatchObject({
+      _tag: "Conflict",
+      reason: "idempotency_mismatch",
+    });
+    expect(outcome.cancelledAfter.status).toBe("cancelled");
+  });
 });
