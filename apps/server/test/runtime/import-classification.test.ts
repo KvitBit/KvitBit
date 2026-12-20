@@ -9,7 +9,7 @@ import {
 } from "@kvitbit/domain/contract";
 import * as Cause from "effect/Cause";
 import * as Rec from "effect/Record";
-import { classify, failureOf } from "../src/imports/evidence";
+import { classify, failureOf } from "../../src/imports/evidence";
 
 const cases = {
   Conflict: [Conflict.make({ reason: "duplicate" }), "duplicate"],
