@@ -40,13 +40,12 @@ const divotOnStem = (master: MarkMaster, frame: LoaderFrame): boolean => {
 const runTrace = (master: MarkMaster, untilMs: number): readonly LoaderFrame[] =>
   Arr.makeBy(untilMs + 1, (runMs) => sampleLoaderRunFrame({ master, runMs }));
 
+const unitPixels = Arr.filter(pixelCentres, ([, y]) => y > 106 && y < 150);
+
 // Largest visible move between 1ms frames. Units count only while they are visible, so the loop's
 // own hidden resets (behind the chevron, past the fade) don't register.
 const unitVisible = (master: MarkMaster, frame: LoaderFrame, index: number): boolean =>
-  Arr.some(
-    Arr.filter(pixelCentres, ([, y]) => y > 106 && y < 150),
-    (point) => unitsCoverage({ master, frame, point, only: index }) > 0,
-  );
+  Arr.some(unitPixels, (point) => unitsCoverage({ master, frame, point, only: index }) > 0);
 
 const unitStep = (before: LoaderFrame, after: LoaderFrame, index: number): number => {
   const was = before.units[index];
@@ -196,10 +195,11 @@ describe("loader intro", () => {
     }
   });
 
-  test("settling from any intro instant starts on the running frame and ends on the mark", () => {
-    const ends: [MarkMaster, LoaderFrame][] = [];
+  const introTimes = Arr.makeBy(Math.ceil(LOADER_INTRO_MS / 23) + 1, (i) => i * 23);
+
+  test("settling from any intro instant starts on the running frame without snaps", () => {
     for (const master of masters) {
-      for (const runMs of Arr.makeBy(Math.ceil(LOADER_INTRO_MS / 23) + 1, (i) => i * 23)) {
+      for (const runMs of introTimes) {
         const plan = planLoaderSettleFrom({ master, clock: loaderRunClock(runMs) });
         const start = sampleLoaderSettleFrame({ plan, settleMs: 0 });
         const running = channels(sampleLoaderClockFrame({ master, clock: loaderRunClock(runMs) }));
@@ -209,18 +209,31 @@ describe("loader intro", () => {
         );
         // The settle's warp speeds the strike and the fuse push up (loader-settle.test bounds).
         expect(snaps(master, trace, { step: 6, unitStep: 4 })).toEqual([]);
-        ends.push([master, sampleLoaderSettleFrame({ plan, settleMs: LOADER_SETTLE_MS })]);
       }
     }
-    // Settle ends share a handful of distinct poses; rasterize each distinct one.
-    const poseKey = ([master, frame]: readonly [MarkMaster, LoaderFrame]): string =>
-      `${master}:${Arr.join(
+  });
+
+  const endPoses = (master: MarkMaster) => {
+    const ends = Arr.map(introTimes, (runMs) => {
+      const plan = planLoaderSettleFrom({ master, clock: loaderRunClock(runMs) });
+      return sampleLoaderSettleFrame({ plan, settleMs: LOADER_SETTLE_MS });
+    });
+    const poseKey = (frame: LoaderFrame) =>
+      Arr.join(
         Arr.map(channels(frame), (v) => v.toFixed(6)),
         ",",
-      )}`;
-    const distinct = Arr.dedupeWith(ends, (a, b) => poseKey(a) === poseKey(b));
-    expect(distinct.length).toBeLessThan(12);
-    for (const [master, end] of distinct)
-      expect(differingPixels({ master, frame: end })).toEqual([]);
+      );
+    return Arr.dedupeWith(ends, (a, b) => poseKey(a) === poseKey(b));
+  };
+
+  test("settles share a bounded set of end poses across both masters", () => {
+    expect(Arr.flatMap(masters, endPoses).length).toBeLessThan(12);
   });
+
+  // Rasterize each distinct pose once, with a separate time budget for each master.
+  for (const master of masters) {
+    test(`settling from any intro instant ends on the ${master} mark`, () => {
+      for (const frame of endPoses(master)) expect(differingPixels({ master, frame })).toEqual([]);
+    });
+  }
 });

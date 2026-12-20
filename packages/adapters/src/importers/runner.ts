@@ -9,18 +9,22 @@ import {
   Documents,
   type ExpenseId,
   Expenses,
+  type Invalid,
   Payments,
   RequestKey,
 } from "@kvitbit/domain/contract";
+import { ReplayOnly } from "@kvitbit/domain/ports";
 import * as EffectArray from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import type {
   ImportBundle,
   ImportExecutionResult,
   ImportedContact,
   ImportedDocument,
   ImportedExpense,
+  ImportedExpenseVatLine,
   ImportInclude,
   ImportPreview,
   ImportWarning,
@@ -36,16 +40,14 @@ const DEFAULT_INCLUDE: ImportInclude = {
 const makeRequestKey = (bundle: ImportBundle, entity: string, externalId: string): RequestKey =>
   RequestKey.make(`import:${bundle.provider}:${entity}:${externalId}`);
 
-const findExistingContactByIco = Effect.fn("findExistingContactByIco")(function* (
+const findContact = Effect.fn("findContact")(function* (
   caller: MemberCaller,
-  ico: string,
+  contact: ImportedContact,
 ) {
+  const ico = contact.ico ?? contact.previousRegistration?.ico;
+  if (ico === null || ico === undefined) return null;
   const contacts = yield* Contacts;
-  const found = yield* contacts.findByIco(caller, ico);
-  if (found === null) {
-    return null;
-  }
-  return found.id;
+  return yield* contacts.findByIco(caller, ico);
 });
 
 /** Computes a dry-run preview (including IČO duplicate matches) without writing any records. */
@@ -61,7 +63,7 @@ export const previewImportBundle = Effect.fn("previewImportBundle")(function* ({
     if (contact.ico === null) {
       continue;
     }
-    const existing = yield* findExistingContactByIco(caller, contact.ico);
+    const existing = yield* findContact(caller, contact);
     if (existing !== null) {
       contactsMatchedByIco += 1;
     }
@@ -95,33 +97,86 @@ export const previewImportBundle = Effect.fn("previewImportBundle")(function* ({
   } satisfies ImportPreview;
 });
 
+// Recover only at the initial write. A failed edit or payment after issue must
+// never make a persisted document look like a skipped row.
+const skipInvalid =
+  (warnings: ImportWarning[], row: Omit<ImportWarning, "message" | "code">) => (error: Invalid) =>
+    Effect.sync(() => {
+      const [issue] = error.issues;
+      warnings.push({
+        ...row,
+        code: "import.invalid",
+        message: `${EffectArray.join(EffectArray.map(issue.path, String), ".")} (${issue.params?.["reason"] ?? issue.code})`,
+      });
+      return null;
+    });
+
 const importContact = Effect.fn("importContact")(function* (
   caller: MemberCaller,
   bundle: ImportBundle,
   contact: ImportedContact,
+  warnings: ImportWarning[],
+  include: ImportInclude,
 ) {
-  if (contact.ico !== null) {
-    const existing = yield* findExistingContactByIco(caller, contact.ico);
-    if (existing !== null) {
-      return existing;
-    }
+  const candidate = yield* findContact(caller, contact);
+  if (candidate !== null) {
+    if (contact.ico !== null) return candidate.id;
+    // A previous parser stored foreign registrations as IČO. Require matching
+    // identity fields or a historical request linking this alias to the contact.
+    if (
+      candidate.address.country === contact.address.country &&
+      candidate.name === contact.name &&
+      candidate.note === contact.previousRegistration?.note &&
+      candidate.dic === contact.dic
+    )
+      return candidate.id;
+    const linked = yield* hasLinkedRequest(
+      caller,
+      bundle,
+      include,
+      contact.externalId,
+      candidate.id,
+    );
+    if (linked) return candidate.id;
   }
   const contacts = yield* Contacts;
-  const saved = yield* contacts.save(
-    caller,
-    {
-      name: contact.name,
-      roles: [...contact.roles],
-      ico: contact.ico,
-      dic: contact.dic,
-      address: contact.address,
-      billingEmails: [...contact.billingEmails],
-      phone: contact.phone,
-      note: contact.note,
-      defaults: contact.defaults,
-    },
-    { requestKey: makeRequestKey(bundle, "contact", contact.externalId) },
+  const save = (fields: Pick<ImportedContact, "ico" | "note">) =>
+    contacts.save(
+      caller,
+      {
+        name: contact.name,
+        roles: [...contact.roles],
+        ico: fields.ico,
+        dic: contact.dic,
+        address: contact.address,
+        billingEmails: [...contact.billingEmails],
+        phone: contact.phone,
+        note: fields.note,
+        defaults: contact.defaults,
+      },
+      { requestKey: makeRequestKey(bundle, "contact", contact.externalId) },
+    );
+  const write = save(contact).pipe(
+    Effect.catchTag("Conflict", (error) =>
+      error.reason === "idempotency_mismatch" && contact.previousRegistration !== undefined
+        ? save(contact.previousRegistration).pipe(
+            Effect.provideService(ReplayOnly, true),
+            Effect.catchTag("Invalid", () => Effect.fail(error)),
+          )
+        : Effect.fail(error),
+    ),
   );
+  const saved = yield* write.pipe(
+    Effect.catchTag(
+      "Invalid",
+      skipInvalid(warnings, {
+        entity: "contact",
+        externalId: contact.externalId,
+        contactName: contact.name,
+      }),
+    ),
+  );
+  if (saved === null) return null;
   return saved.id;
 });
 
@@ -149,12 +204,11 @@ const recordDocumentPayments = Effect.fn("recordDocumentPayments")(function* (
   return count;
 });
 
-const importDocument = Effect.fn("importDocument")(function* (
+const issueDocument = Effect.fn("issueDocument")(function* (
   caller: MemberCaller,
   bundle: ImportBundle,
   doc: ImportedDocument,
   contactId: ContactId,
-  includePayments: boolean,
 ) {
   const documents = yield* Documents;
 
@@ -166,7 +220,7 @@ const importDocument = Effect.fn("importDocument")(function* (
     vat: line.vat,
   }));
   if (firstLine === undefined) {
-    return 0;
+    return null;
   }
 
   const input: HistoricalDocumentInput = {
@@ -194,9 +248,31 @@ const importDocument = Effect.fn("importDocument")(function* (
     }),
   };
 
-  const imported = yield* documents.importHistorical(caller, input, {
+  return yield* documents.importHistorical(caller, input, {
     requestKey: makeRequestKey(bundle, "document", doc.externalId),
   });
+});
+
+const importDocument = Effect.fn("importDocument")(function* (
+  caller: MemberCaller,
+  bundle: ImportBundle,
+  doc: ImportedDocument,
+  contactId: ContactId,
+  includePayments: boolean,
+  warnings: ImportWarning[],
+) {
+  const imported = yield* issueDocument(caller, bundle, doc, contactId).pipe(
+    Effect.catchTag(
+      "Invalid",
+      skipInvalid(warnings, {
+        entity: "document",
+        externalId: doc.externalId,
+        documentNumber: doc.number,
+        date: doc.issuedOn,
+      }),
+    ),
+  );
+  if (imported === null) return null;
 
   if (!includePayments || imported.status !== "issued") {
     return 0;
@@ -229,50 +305,185 @@ const recordExpensePayments = Effect.fn("recordExpensePayments")(function* (
   return count;
 });
 
+const importContacts = Effect.fn("importContacts")(function* (
+  caller: MemberCaller,
+  bundle: ImportBundle,
+  warnings: ImportWarning[],
+  include: ImportInclude,
+) {
+  const ids = new Map<string, ContactId>();
+  const rejected = new Set<string>();
+  if (include.contacts) {
+    for (const contact of bundle.contacts) {
+      const id = yield* importContact(caller, bundle, contact, warnings, include);
+      if (id === null) rejected.add(contact.externalId);
+      else ids.set(contact.externalId, id);
+    }
+  }
+  return { ids, rejected };
+});
+
+interface ContactMatches {
+  readonly ids: ReadonlyMap<string, ContactId>;
+  readonly rejected: ReadonlySet<string>;
+}
+
+const resolveSupplier = (exp: ImportedExpense, matches: ContactMatches) => {
+  const id = exp.supplierExternalId;
+  const contact = id === undefined ? undefined : matches.ids.get(id);
+  if (contact !== undefined) return { contact };
+  // A corrected contact must not change the supplier under an already used expense request key.
+  if (id !== undefined && matches.rejected.has(id)) return null;
+  return exp.supplierManual === undefined ? undefined : { manual: exp.supplierManual };
+};
+
+// A summary can group several lines, but a change in the tax breakdown is not a replay.
+const vatTotals = (lines: readonly ImportedExpenseVatLine[]) => {
+  const totals = new Map<string, BigDecimal.BigDecimal>();
+  for (const line of lines) {
+    for (const field of ["base", "vat"] as const) {
+      const amount = BigDecimal.fromString(line[field]);
+      if (Option.isNone(amount)) return;
+      const key = `${line.treatment}.${field}`;
+      totals.set(key, BigDecimal.sum(totals.get(key) ?? BigDecimal.fromBigInt(0n), amount.value));
+    }
+  }
+  return totals;
+};
+
+const sameVat = (left: ImportedExpense["vatLines"], right: ImportedExpense["vatLines"]) => {
+  const before = vatTotals(left);
+  const after = vatTotals(right);
+  if (before === undefined || after === undefined || before.size !== after.size) return false;
+  for (const [key, value] of before) {
+    const current = after.get(key);
+    if (current === undefined || !BigDecimal.equals(value, current)) return false;
+  }
+  return true;
+};
+
+// Only retry a mismatched request with the previous parser's fields and the same key.
+// Core still requires the stored fingerprint to match before returning the original row.
+const previousExpense = (
+  exp: ImportedExpense,
+  fields: NonNullable<ImportedExpense["previousFields"]>,
+): ImportedExpense => ({
+  ...exp,
+  supplierManual:
+    exp.supplierManual === undefined ? undefined : { ...exp.supplierManual, ico: fields.ico },
+  note: fields.note,
+  vatLines: fields.vatLines,
+});
+
+const recordExpense = Effect.fn("recordExpense")(function* (
+  caller: MemberCaller,
+  bundle: ImportBundle,
+  exp: ImportedExpense,
+  matches: ContactMatches,
+) {
+  const expenses = yield* Expenses;
+  const supplier = resolveSupplier(exp, matches);
+  const record = (fields: ImportedExpense) =>
+    expenses.record(
+      caller,
+      {
+        status: supplier !== undefined ? "complete" : "incomplete",
+        supplier: resolveSupplier(fields, matches) ?? undefined,
+        supplierDocumentNumber: exp.supplierDocumentNumber,
+        issuedOn: exp.issuedOn,
+        taxableSupplyOn: exp.taxableSupplyOn,
+        dueOn: exp.dueOn,
+        currency: exp.currency,
+        total: BigDecimal.fromStringUnsafe(exp.total),
+        vat:
+          fields.vatLines.length > 0
+            ? EffectArray.map(fields.vatLines, (line) => ({
+                treatment: line.treatment,
+                base: BigDecimal.fromStringUnsafe(line.base),
+                vat: BigDecimal.fromStringUnsafe(line.vat),
+              }))
+            : undefined,
+        tags: [...exp.tags],
+        note: fields.note,
+      },
+      { requestKey: makeRequestKey(bundle, "expense", exp.externalId) },
+    );
+  return yield* record(exp).pipe(
+    Effect.catchTag("Conflict", (error) =>
+      error.reason === "idempotency_mismatch" &&
+      exp.previousFields !== undefined &&
+      sameVat(exp.vatLines, exp.previousFields.vatLines)
+        ? record(previousExpense(exp, exp.previousFields)).pipe(
+            Effect.provideService(ReplayOnly, true),
+            Effect.catchTag("Invalid", () => Effect.fail(error)),
+          )
+        : Effect.fail(error),
+    ),
+  );
+});
+
+// The old importer could reuse an IČO without saving a request for the alias.
+// Only an exact replay of a linked write can establish a different-name association.
+const hasLinkedRequest = Effect.fn("hasLinkedRequest")(function* (
+  caller: MemberCaller,
+  bundle: ImportBundle,
+  include: ImportInclude,
+  externalId: string,
+  id: ContactId,
+) {
+  for (const doc of include.documents ? bundle.documents : []) {
+    if (doc.contactExternalId !== externalId) continue;
+    const issued = yield* issueDocument(caller, bundle, doc, id).pipe(
+      Effect.provideService(ReplayOnly, true),
+      Effect.catchTag("Conflict", () => Effect.succeed(null)),
+    );
+    if (issued !== null) return true;
+  }
+  const matches: ContactMatches = { ids: new Map([[externalId, id]]), rejected: new Set() };
+  for (const exp of include.expenses ? bundle.expenses : []) {
+    if (exp.supplierExternalId !== externalId) continue;
+    const recorded = yield* recordExpense(caller, bundle, exp, matches).pipe(
+      Effect.provideService(ReplayOnly, true),
+      Effect.catchTag("Conflict", () => Effect.succeed(null)),
+    );
+    if (recorded !== null) return true;
+  }
+  return false;
+});
+
 const importExpense = Effect.fn("importExpense")(function* (
   caller: MemberCaller,
   bundle: ImportBundle,
   exp: ImportedExpense,
-  contactIdMap: ReadonlyMap<string, ContactId>,
+  matches: ContactMatches,
   includePayments: boolean,
+  warnings: ImportWarning[],
 ) {
-  const expenses = yield* Expenses;
-  const contactId =
-    exp.supplierExternalId !== undefined ? contactIdMap.get(exp.supplierExternalId) : undefined;
-  const resolveSupplier = ():
-    | { readonly contact: ContactId }
-    | { readonly manual: NonNullable<ImportedExpense["supplierManual"]> }
-    | undefined => {
-    if (contactId !== undefined) return { contact: contactId };
-    if (exp.supplierManual !== undefined) return { manual: exp.supplierManual };
-    return undefined;
-  };
-  const supplier = resolveSupplier();
+  const supplier = resolveSupplier(exp, matches);
+  if (supplier === null) {
+    warnings.push({
+      entity: "expense",
+      externalId: exp.externalId,
+      documentNumber: exp.supplierDocumentNumber ?? undefined,
+      code: "import.invalid",
+      message: "supplier (contact.invalid)",
+    });
+    return null;
+  }
 
-  const recorded = yield* expenses.record(
-    caller,
-    {
-      status: supplier !== undefined ? "complete" : "incomplete",
-      supplier,
-      supplierDocumentNumber: exp.supplierDocumentNumber,
-      issuedOn: exp.issuedOn,
-      taxableSupplyOn: exp.taxableSupplyOn,
-      dueOn: exp.dueOn,
-      currency: exp.currency,
-      total: BigDecimal.fromStringUnsafe(exp.total),
-      vat:
-        exp.vatLines.length > 0
-          ? EffectArray.map(exp.vatLines, (line) => ({
-              treatment: line.treatment,
-              base: BigDecimal.fromStringUnsafe(line.base),
-              vat: BigDecimal.fromStringUnsafe(line.vat),
-            }))
-          : undefined,
-      tags: [...exp.tags],
-      note: exp.note,
-    },
-    { requestKey: makeRequestKey(bundle, "expense", exp.externalId) },
+  const recorded = yield* recordExpense(caller, bundle, exp, matches).pipe(
+    Effect.catchTag(
+      "Invalid",
+      skipInvalid(warnings, {
+        entity: "expense",
+        externalId: exp.externalId,
+        documentNumber: exp.supplierDocumentNumber ?? undefined,
+        date: exp.issuedOn,
+        total: exp.total,
+      }),
+    ),
   );
+  if (recorded === null) return null;
 
   return includePayments ? yield* recordExpensePayments(caller, bundle, exp, recorded.id) : 0;
 });
@@ -288,41 +499,42 @@ export const executeImportBundle = Effect.fn("executeImportBundle")(function* ({
   readonly include?: ImportInclude;
 }) {
   const warnings: Array<ImportWarning> = [...bundle.warnings];
-  const contactIdMap = new Map<string, ContactId>();
-
-  if (include.contacts) {
-    for (const contact of bundle.contacts) {
-      const id = yield* importContact(caller, bundle, contact);
-      contactIdMap.set(contact.externalId, id);
-    }
-  }
+  const matches = yield* importContacts(caller, bundle, warnings, include);
+  const contactIdMap = matches.ids;
 
   let documentsImported = 0;
   let paymentsImported = 0;
-  if (include.documents) {
-    for (const doc of bundle.documents) {
-      const contactId = contactIdMap.get(doc.contactExternalId);
-      if (contactId === undefined) {
-        warnings.push({
-          entity: "document",
-          externalId: doc.externalId,
-          documentNumber: doc.number,
-          code: "document.missing_contact",
-          message: `Skipped ${doc.number}: contact not found.`,
-        });
-        continue;
-      }
-      paymentsImported += yield* importDocument(caller, bundle, doc, contactId, include.payments);
-      documentsImported += 1;
+  for (const doc of include.documents ? bundle.documents : []) {
+    const contactId = contactIdMap.get(doc.contactExternalId);
+    if (contactId === undefined) {
+      warnings.push({
+        entity: "document",
+        externalId: doc.externalId,
+        documentNumber: doc.number,
+        code: "document.missing_contact",
+        message: `Skipped ${doc.number}: contact not found.`,
+      });
+      continue;
     }
+    const recorded = yield* importDocument(
+      caller,
+      bundle,
+      doc,
+      contactId,
+      include.payments,
+      warnings,
+    );
+    if (recorded === null) continue;
+    paymentsImported += recorded;
+    documentsImported += 1;
   }
 
   let expensesImported = 0;
-  if (include.expenses) {
-    for (const exp of bundle.expenses) {
-      paymentsImported += yield* importExpense(caller, bundle, exp, contactIdMap, include.payments);
-      expensesImported += 1;
-    }
+  for (const exp of include.expenses ? bundle.expenses : []) {
+    const recorded = yield* importExpense(caller, bundle, exp, matches, include.payments, warnings);
+    if (recorded === null) continue;
+    paymentsImported += recorded;
+    expensesImported += 1;
   }
 
   return {

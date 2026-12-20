@@ -12,6 +12,7 @@ import {
   importProviders,
   importReport,
   importWarningReason,
+  isSkippedImportItem,
   toggleImportCategory,
 } from "../../src/view-models";
 
@@ -103,4 +104,10 @@ test("import copy, guides and warning reasons exist and differ for every locale"
   );
   expect(new Set(reasons).size).toBe(LOCALES.length);
   expect(importGuide("fakturoid")("pl")[0]).toContain("Kontakty → Exportovat");
+});
+
+test("rejected rows count as skipped and identify the failing field in the report", () => {
+  const row = { ...warning("import.invalid"), message: "vat (vat_total_mismatch)" };
+  expect(isSkippedImportItem(row)).toBe(true);
+  expect(importReport([row], "en")).toContain("Invalid data — vat (vat_total_mismatch)");
 });

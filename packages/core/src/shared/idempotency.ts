@@ -9,7 +9,7 @@
 
 import type { OnClaimError, RequestKey } from "@kvitbit/domain/contract";
 import { Conflict } from "@kvitbit/domain/contract";
-import { RequestOutcome } from "@kvitbit/domain/ports";
+import { ReplayOnly, RequestOutcome } from "@kvitbit/domain/ports";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -115,7 +115,11 @@ export const withIdempotency: {
   ) {
     const store = yield* CoreStore;
     const key = options.key;
-    if (key === undefined) return yield* store.transaction(body);
+    const replayOnly = yield* ReplayOnly;
+    if (key === undefined) {
+      if (replayOnly) return yield* Conflict.make({ reason: "idempotency_mismatch" });
+      return yield* store.transaction(body);
+    }
     const encodedPayload = yield* Schema.encodeUnknownEffect(
       Schema.toCodecJson(options.payload.schema),
     )(options.payload.value).pipe(Effect.orDie);
@@ -137,6 +141,9 @@ export const withIdempotency: {
             resultJson,
           });
         }
+        // An expired key can be reclaimed between a mismatch and a compatibility retry.
+        // Fail inside the transaction so the fresh claim rolls back without running the body.
+        if (replayOnly) return yield* Conflict.make({ reason: "idempotency_mismatch" });
         const result = yield* body;
         const encoded = yield* Schema.encodeUnknownEffect(resultJson)(result).pipe(Effect.orDie);
         yield* store.requestLog.complete({

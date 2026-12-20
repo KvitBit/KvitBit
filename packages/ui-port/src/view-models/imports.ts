@@ -84,11 +84,14 @@ const isExplained = (code: string): code is ExplainedImportWarning => explained.
 export const importWarningReason: {
   (locale: Locale): (warning: ImportWarning) => string;
   (warning: ImportWarning, locale: Locale): string;
-} = Fn.dual(2, (warning: ImportWarning, locale: Locale): string =>
-  isExplained(warning.code) ? byLocale(locale, importWarningReasons)[warning.code] : warning.code,
-);
+} = Fn.dual(2, (warning: ImportWarning, locale: Locale): string => {
+  if (!isExplained(warning.code)) return warning.code;
+  const reason = byLocale(locale, importWarningReasons)[warning.code];
+  return warning.code === "import.invalid" ? `${reason} — ${warning.message}` : reason;
+});
 
 export const isSkippedImportItem = (warning: ImportWarning) =>
+  warning.code === "import.invalid" ||
   warning.code === "document.unsupported_type" ||
   warning.code === "document.missing_date" ||
   warning.code === "document.empty_lines" ||
