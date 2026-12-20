@@ -8,7 +8,9 @@ Use an individually authenticated database session with the production incident 
 SELECT public.import_diagnostics($1::uuid);
 ```
 
-A null result means no retained admitted attempt was found. Check the trusted request ID in ingress logs for a rejection before admission. Missing evidence cannot establish rollback. The application accepts a preparation handle through imports.status for the submitting member only. A handle cannot authorize operator access.
+A null result means no retained preparation or admitted attempt was found. Check the trusted request ID in ingress logs for a rejection before admission. Missing evidence cannot establish rollback. The application accepts a preparation handle through imports.status for the submitting member only. A handle cannot authorize operator access.
+
+A prepared result identifies a reservation only. The support reference stays valid if the request reaches admission later. Ask the member to check status again and investigate delivery before advising a new submission. No worker lease runs for a preparation. Never infer rejection from elapsed time.
 
 Read steps in sequence. For each kind and ordinal, use the latest disposition. On a fatal stop, unfinished active items are stopped. Count a proved start and its matching committed result once. A proved start records the mutation in the same transaction as the core audit entry. A matched read, lookup or replay creates nothing. An unfinished mutation without proof or an unknown acknowledgement needs reconciliation. Record the last confirmed operation, first unresolved operation, failure class and reason. A dependency retry delay gives no assurance that a repeated mutation is safe.
 

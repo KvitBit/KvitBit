@@ -35,10 +35,14 @@ test("a lost import response is recoverable only in the authorized workspace", a
       });
     const { handle } = await prepared(await (await post("prepare", payload)).json());
     const waiting = await post("status", { reference: handle });
-    expect(await waiting.json()).toMatchObject({
-      state: "prepared",
-      reference: waiting.headers.get("x-request-id"),
-    });
+    const reservation = await Schema.decodeUnknownPromise(
+      Schema.Struct({
+        state: Schema.Literal("prepared"),
+        reference: Schema.String,
+      }),
+    )(await waiting.json());
+    expect(reservation.reference).not.toBe(handle);
+    expect(reservation.reference).not.toBe(waiting.headers.get("x-request-id"));
     expect(waiting.headers.get("x-request-id")).not.toBe(handle);
     expect((await post("execute", { ...payload, provider: "idoklad", handle })).status).toBe(409);
     const response = await post("execute", { ...payload, handle });
@@ -53,6 +57,9 @@ test("a lost import response is recoverable only in the authorized workspace", a
       unknown: 0,
     });
     expect(await (await post("status", { reference })).json()).toEqual(result);
+    expect(await (await post("status", { reference: reservation.reference })).json()).toEqual(
+      result,
+    );
     expect((await post("status", { reference }, other.workspaceId)).status).toBe(403);
     expect((await post("execute", { ...payload, handle })).status).toBe(409);
     const again = await post("execute", payload);

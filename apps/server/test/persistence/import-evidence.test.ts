@@ -625,6 +625,18 @@ test(
         const stillValid = yield* lookup(sql, caller, valid.handle);
         expect(unavailable).toMatchObject({ _tag: "Forbidden", action: "document.edit" });
         expect(stillValid.state).toBe("prepared");
+        expect(stillValid.attemptId).toBeUndefined();
+        const [prepared] =
+          yield* sql`select public.import_diagnostics(${stillValid.reference}) as evidence, public.import_diagnostics(${valid.handle}) as by_handle`;
+        expect(prepared).toEqual({
+          evidence: {
+            state: "prepared",
+            schemaVersion: 1,
+            preparationId: stillValid.reference,
+            updatedAt: expect.any(String),
+          },
+          by_handle: null,
+        });
       }),
     ),
   30000,

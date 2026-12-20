@@ -1827,6 +1827,7 @@ test.each([503, 504])("an uncertain %i response cannot reopen execution", async 
       status: { state: "prepared", committed: 0, unknown: 0 },
     });
     const html = (await renderWizard(outcome.model)).html;
+    expect(html).toContain("Contact support and share the reference below");
     expect(html).not.toContain("or return to preview");
     expect(html).not.toContain("Start a new import");
     const dismiss = step(outcome.model, ImportMessage.DismissOutcome());
@@ -1838,11 +1839,74 @@ test.each([503, 504])("an uncertain %i response cannot reopen execution", async 
     const restored = step(choose, onRestart);
     expect(step(restored.model, ImportMessage.DismissOutcome()).model).toBe(restored.model);
     expect((await renderWizard(restored.model)).html).not.toContain("Start a new import");
+    expect((await renderWizard(restored.model)).html).toContain(
+      "Contact support and share the reference below",
+    );
     expect({
       recoveryAfterRestart: onRestart._tag,
       button: Str.includes(">Back to preview<")(html),
       page: back.model._tag,
     }).toEqual({ recoveryAfterRestart: "RestoredPending", button: false, page: "Outcome" });
+  } finally {
+    wire.mockRestore();
+  }
+});
+
+test("Next saved import discards displayed details when reauthorization denies every saved candidate", async () => {
+  const kv = makeMemoryKv();
+  const key = importRecoveryKey({ ctx, workspaceId });
+  for (const [suffix, handle] of [
+    ["", "earlier-handle"],
+    [":slot:1", "later-handle"],
+  ] as const) {
+    const record = encodePendingImport({
+      handle,
+      provider: "fakturoid",
+      include: { contacts: true, documents: true, payments: false, expenses: false },
+      phase: "submitted",
+      updatedAt: "2026-12-20T12:00:00.000Z",
+    });
+    kv.store.set(`local:${key}${suffix}`, Option.getOrThrow(record));
+  }
+  let revoked = false;
+  const lookedUp: string[] = [];
+  const wire = mockWire(async (req) => {
+    const { reference } = Option.getOrThrow(
+      Schema.decodeUnknownOption(Schema.Struct({ reference: Schema.String }))(await req.json()),
+    );
+    lookedUp.push(reference);
+    if (revoked) {
+      return Response.json({ _tag: "Forbidden", action: "document.edit" }, { status: 403 });
+    }
+    return Response.json(
+      makeStatus({
+        state: "stopped",
+        action: "review",
+        reference: "ref-before-revocation",
+        committed: 1,
+      }),
+    );
+  });
+  try {
+    const first = step(
+      choose,
+      await runCmd(restorePendingImportCommand({ ctx, workspaceId }), kv.keyValue),
+    );
+    const firstHtml = (await renderWizard(first.model, "en")).html;
+    expect(firstHtml).toContain("ref-before-revocation");
+    expect(firstHtml).toContain("Next saved import");
+    revoked = true;
+    const advance = step(first.model, ImportMessage.NextPending());
+    const reply = await runCmd(advance.commands?.[0], kv.keyValue);
+    expect(lookedUp).toEqual(["earlier-handle", "later-handle", "earlier-handle"]);
+    expect(reply).toMatchObject({ _tag: "RestoredPending", statusLookupError: "forbidden" });
+    expect(kv.store.size).toBe(0);
+    const shown = step(advance.model, reply);
+    const shownHtml = (await renderWizard(shown.model, "en")).html;
+    expect({
+      priorReferenceVisible: Str.includes("ref-before-revocation")(shownHtml),
+      deniedStatusVisible: Str.includes("This account cannot view the import status")(shownHtml),
+    }).toEqual({ priorReferenceVisible: false, deniedStatusVisible: true });
   } finally {
     wire.mockRestore();
   }

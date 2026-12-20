@@ -253,6 +253,8 @@ const outcomeUncertainty = (input: ImportOutcomeInput, copy: ImportOutcomeCopy):
   const { status, handle } = input;
   if (status === null) return handle === null ? null : copy.uncertaintyNoStatus;
   if (status.unknown > 0) return copy.uncertaintyWithCount(status.unknown, status.committed);
+  if (status.state === "prepared" && input.canDismiss !== true && input.canReturnToPreview !== true)
+    return copy.uncertaintyNoStatus;
   if (status.state === "unresolved") return copy.uncertaintyUnresolved(status.committed);
   return null;
 };
@@ -262,7 +264,7 @@ const outcomeActionText = (input: ImportOutcomeInput, copy: ImportOutcomeCopy): 
   if (status === null) return handle === null ? copy.preAdmissionSafe : copy.actions.reconcile;
   if (status.state === "prepared" && status.committed === 0 && status.unknown === 0) {
     if (input.canReturnToPreview === true) return copy.preparedNotStarted;
-    return input.canDismiss === true ? copy.preAdmissionSafe : copy.actions.wait;
+    return input.canDismiss === true ? copy.preAdmissionSafe : copy.actions.support;
   }
   return copy.actions[status.action];
 };
@@ -343,6 +345,7 @@ const canRecheckStatus = (input: ImportOutcomeInput): boolean => {
 
 const needsSupportNotice = (input: ImportOutcomeInput): boolean =>
   input.status === null ||
+  (input.status.state === "prepared" && input.canDismiss !== true) ||
   input.status.action === "support" ||
   input.status.action === "reconcile" ||
   input.status.state === "stopped" ||

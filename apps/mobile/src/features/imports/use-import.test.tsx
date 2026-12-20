@@ -1853,6 +1853,8 @@ test.each([413, 503])(
     expect(Str.includes(outcome.backToPreview)(text)).toBe(code === 413);
     expect(Str.includes(outcome.preparedNotStarted)(text)).toBe(code === 413);
     expect(Str.includes(outcome.dismiss)(text)).toBe(code === 413);
+    expect(Str.includes(outcome.actions.support)(text)).toBe(code === 503);
+    expect(Str.includes(outcome.uncertaintyNoStatus)(text)).toBe(code === 503);
     await root.render(null);
     await root.render(
       <MobileImportHost storage={mem.storage}>

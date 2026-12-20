@@ -53,7 +53,9 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
   evidence jsonb;
 BEGIN
-  SELECT jsonb_build_object(
+  SELECT CASE WHEN a.state = 'prepared' THEN jsonb_build_object(
+    'schemaVersion', 1, 'preparationId', a.id, 'state', a.state, 'updatedAt', a.updated_at
+  ) ELSE jsonb_build_object(
     'schemaVersion', 1, 'parserVersion', 1, 'attemptId', a.id,
     'requestId', a.request_id, 'predecessor', a.predecessor,
     'parserRejections', a.parser_rejections, 'provider', a.provider, 'channel', a.channel, 'updatedAt', a.updated_at,
@@ -70,11 +72,11 @@ BEGIN
     FROM public.import_events e LEFT JOIN public.import_effects w
       ON (w.workspace_id,w.attempt,w.sequence)=(e.workspace_id,e.attempt,e.sequence)
     WHERE e.workspace_id=a.workspace_id AND e.attempt=a.id)
-  ) INTO evidence
+  ) END INTO evidence
   FROM public.import_attempts a
-  WHERE a.request_id IS NOT NULL AND (a.id=ref OR a.request_id=ref)
+  WHERE (a.id=ref OR a.request_id=ref)
     AND a.updated_at>now()-interval '30 days';
-  RAISE LOG 'import_diagnostics operator=% attempt=%', session_user, evidence->>'attemptId';
+  RAISE LOG 'import_diagnostics operator=% attempt=% preparation=%', session_user, evidence->>'attemptId', evidence->>'preparationId';
   RETURN evidence;
 END
 $$;

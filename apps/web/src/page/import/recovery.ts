@@ -144,8 +144,9 @@ export const copyReferenceCommand = (reference: string): PageCommand<ImportMessa
     ),
   );
 
-const forbiddenRestoredPending = () =>
+const forbiddenRestoredPending = (after?: string) =>
   ImportMessage.RestoredPending({
+    after,
     handle: null,
     provider: null,
     status: null,
@@ -244,7 +245,7 @@ const restoreNextPending = Effect.fn("Import.restoreNextPending")(function* (
       statusLookupError: lookupError,
     });
   }
-  return sawDenied ? forbiddenRestoredPending() : ImportMessage.NoPending();
+  return sawDenied ? forbiddenRestoredPending(after) : ImportMessage.NoPending();
 });
 
 const executePreparedImport = Effect.fn("Import.executePrepared")(function* ({

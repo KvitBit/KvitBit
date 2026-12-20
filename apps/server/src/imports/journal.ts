@@ -170,8 +170,8 @@ export const lookup = Effect.fn("Import.lookup")(function* (
       ? yield* reconcileStop(sql, row.id, last)
       : undefined;
   const current = decision ?? row;
-  // A prepared handle is a lookup credential, never a support reference.
-  const supportReference = row.request_id ?? (yield* RequestLogContext)?.requestId ?? uuid();
+  // The independently generated reservation ID remains resolvable if admission happens later.
+  const supportReference = row.request_id ?? row.id;
   return summarize({
     meta: {
       state: current.state,
