@@ -1,19 +1,20 @@
 import type { BrandingView } from "@kvitbit/api-contract";
-import type { BrandingImage, Locale, WorkspaceId } from "@kvitbit/domain/contract";
+import type { BrandingImage, PdfTemplate, WorkspaceId } from "@kvitbit/domain/contract";
 import { describeError, UiError } from "@kvitbit/ui-port/api";
 import * as Effect from "effect/Effect";
-import FileText from "lucide-react-native/icons/file-text";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Image, View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
+import { requestBrandingPdf } from "../../platform/branding-pdf";
+import { PdfPage } from "../../platform/pdf-page";
 import { type Transfer, useTransfer } from "../../platform/transfer";
+import { useApi } from "../../runtime/api-runtime";
 import { fromMobilePromise } from "../../runtime/request-intent";
-import { Banner, Button, Card, LocaleSelect, Section, Skeleton, Text } from "../../ui";
-import { forkFeatureEffect } from "../shared/ui-effect";
+import { Banner, Section } from "../../ui";
+import { forkFeatureEffect, runFeatureCallback } from "../shared/ui-effect";
 
 type ImagePreview =
   | { readonly _tag: "Empty" }
-  | { readonly _tag: "Loading" }
   | { readonly _tag: "Ready"; readonly uri: string }
   | { readonly _tag: "Failed"; readonly error: UiError };
 
@@ -51,7 +52,7 @@ function useBrandingImagePreview(
       return;
     }
     let active = true;
-    setState({ _tag: "Loading" });
+
     forkFeatureEffect(
       readImage(transfer, brandingPath(workspaceId, kind), `${kind}-${version}`).pipe(
         Effect.andThen((next) => Effect.sync(() => active && setState(next))),
@@ -65,7 +66,7 @@ function useBrandingImagePreview(
   return { state, retry };
 }
 
-/** The thumbnail slot of a branding image row: skeleton, image, empty hint or retryable error. */
+/** The thumbnail slot of a branding image row: image, empty hint or retryable error. */
 export function BrandingImageThumb(props: {
   readonly workspaceId: WorkspaceId;
   readonly kind: BrandingImage;
@@ -76,12 +77,6 @@ export function BrandingImageThumb(props: {
   switch (state._tag) {
     case "Empty":
       return null;
-    case "Loading":
-      return (
-        <View testID={`branding-${props.kind}-loading`}>
-          <Skeleton className="size-16" />
-        </View>
-      );
     case "Ready":
       return (
         <Image
@@ -104,89 +99,76 @@ export function BrandingImageThumb(props: {
   }
 }
 
-const openPreview = Effect.fn("branding-preview.open")(function* (
-  transfer: Transfer,
-  workspaceId: WorkspaceId,
-  branding: BrandingView,
-  language: Locale,
-) {
-  const downloaded = yield* fromMobilePromise(() =>
-    transfer.download({
-      path: brandingPath(workspaceId, "preview-pdf"),
-      json: {
-        branding: {
-          pdfTemplate: branding.pdfTemplate,
-          accentColor: branding.accentColor,
-          footerText: branding.footerText,
-        },
-        kind: "invoice",
-        language,
-      },
-      filename: `branding-preview-${branding.revision}-${language}.pdf`,
-      contentType: "application/pdf",
-    }),
-  );
-  if (downloaded._tag === "Err") return downloaded;
-  return yield* fromMobilePromise(() => transfer.open(downloaded.value));
-});
-
-/**
- * Opens `branding.previewPdf` for the saved branding in the system document viewer, as the
- * document detail does. The preview follows the last saved revision, not unsaved edits.
- */
-export function BrandingPdfPreview(props: {
+interface PreviewProps {
   readonly workspaceId: WorkspaceId;
-  readonly branding: BrandingView;
-}) {
+  readonly pdfTemplate: PdfTemplate;
+  readonly accentColor: string | null;
+  readonly footerText: string | null;
+  readonly images: string;
+}
+
+export function BrandingPdfPreview({
+  workspaceId,
+  pdfTemplate,
+  accentColor,
+  footerText,
+  images,
+}: PreviewProps) {
   const { t, text, locale } = useI18n();
-  const transfer = useTransfer();
-  const [language, setLanguage] = useState<Locale>(locale);
-  const [busy, setBusy] = useState(false);
+  const api = useApi();
+  const [pdf, setPdf] = useState<string | null>(null);
+  const [attempt, retry] = useState(0);
   const [error, setError] = useState<UiError | null>(null);
-  const run = () => {
-    setBusy(true);
-    setError(null);
-    forkFeatureEffect(
-      openPreview(transfer, props.workspaceId, props.branding, language).pipe(
-        Effect.map((result) => (result._tag === "Ok" ? null : result.error)),
-        Effect.orElseSucceed(() => null),
-        Effect.andThen((next) =>
+  const previousFooter = useRef(footerText);
+  // Only text needs a pause. The endpoint merges the saved images into the draft.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: image changes and retries invalidate the rendered sample.
+  useEffect(() => {
+    if (accentColor === null) return;
+    const delay = previousFooter.current === footerText ? 0 : 350;
+    previousFooter.current = footerText;
+    return runFeatureCallback({
+      effect: requestBrandingPdf({
+        api,
+        workspaceId,
+        locale,
+        branding: {
+          pdfTemplate,
+          accentColor,
+          footerText,
+        },
+      }).pipe(
+        Effect.delay(delay),
+        Effect.orElseSucceed(() => ({ _tag: "Err" as const, error: UiError.unexpected() })),
+        Effect.tap((result) =>
           Effect.sync(() => {
-            setBusy(false);
-            setError(next);
+            if (result._tag === "Err") setError(result.error);
+            else {
+              setPdf(result.value);
+              setError(null);
+            }
           }),
         ),
       ),
-    );
-  };
+      onExit: () => undefined,
+    });
+  }, [api, workspaceId, pdfTemplate, accentColor, footerText, images, locale, attempt]);
+
   return (
     <Section title={t("settings.branding.pdfPreview")}>
-      <Card>
-        <LocaleSelect
-          label={t("account.profile.language")}
-          value={language}
-          onChange={setLanguage}
-          testID="branding-preview-language"
+      {pdf !== null && (
+        <PdfPage
+          pdf={pdf}
+          downloadLabel={t("documents.detail.actions.downloadPdf")}
+          accessibilityLabel={t("settings.branding.pdfPreview")}
+          onRenderError={() => setError(UiError.unexpected())}
         />
-        {error !== null && (
-          <Banner
-            text={text(describeError(error).text)}
-            action={{ label: t("common.action.retry"), onPress: run }}
-          />
-        )}
-        <Button
-          testID="branding-preview-pdf"
-          kind="tonal"
-          icon={FileText}
-          label={t("common.action.preview")}
-          busy={busy}
-          onPress={run}
+      )}
+      {error !== null && (
+        <Banner
+          text={text(describeError(error).text)}
+          action={{ label: t("common.action.retry"), onPress: () => retry((n) => n + 1) }}
         />
-        <Text variant="meta" color="onSurfaceVariant">
-          {t("settings.branding.defaultTemplate")}:{" "}
-          {t(`enum.pdfTemplate.${props.branding.pdfTemplate}`)}
-        </Text>
-      </Card>
+      )}
     </Section>
   );
 }

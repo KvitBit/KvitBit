@@ -28,7 +28,7 @@ import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
 import * as Stream from "effect/Stream";
 import { makeMobileLocalLayer } from "../local";
-import { streamFetch } from "../local/remote/stream-fetch";
+import { streamFetch } from "../platform/stream-fetch";
 import { mobileApiFetch } from "../updates/app-version";
 import type { ApiRunner } from "./api-context";
 

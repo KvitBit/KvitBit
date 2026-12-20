@@ -49,7 +49,6 @@ import { useAppTheme, useTheme } from "../../theme/theme-provider";
 import {
   Badge,
   Banner,
-  BrandingSkeleton,
   Button,
   Card,
   cn,
@@ -83,6 +82,11 @@ const THEME_STYLES: ReadonlyArray<ThemeStyle> = ["elegant", "cozy"];
 const THEME_CONTRASTS: ReadonlyArray<ThemeContrast> = ["standard", "medium", "high"];
 
 const HEX_RE = /^#[0-9A-Fa-f]{6}$/;
+
+const pdfFooter = (value: string) => {
+  const trimmed = Str.trim(value);
+  return trimmed === "" ? null : trimmed;
+};
 
 const parseHex = (value: string): Hex | undefined =>
   HEX_RE.test(value) ? Hex.make(value) : undefined;
@@ -120,11 +124,7 @@ export function BrandingSection() {
   return (
     <View className="gap-4">
       <PersonalAppearanceSection />
-      <RemoteView
-        state={remote.state}
-        onRetry={remote.reload}
-        loading={<BrandingSkeleton label={t("common.state.loading")} />}
-      >
+      <RemoteView state={remote.state} onRetry={remote.reload} loading={null}>
         {(branding) => (
           <View className="gap-4">
             {!editable && <Banner text={t("settings.readOnly")} tone="info" />}
@@ -350,7 +350,7 @@ function PersonalAppearanceSection() {
           testID="branding-language"
           onChange={(nextLocale) => syncAccountPreferences({ locale: nextLocale })}
         />
-        <AutosaveStatus state={autosave.state} onRetry={autosave.retry} onReload={onReload} />
+        <AutosaveStatus quiet state={autosave.state} onRetry={autosave.retry} onReload={onReload} />
       </Card>
 
       <Card>
@@ -384,18 +384,18 @@ function useBrandingForm(
   const [revision, setRevision] = useState<number>(1);
   const stateRef = useRef({ pdfTemplate, accentColor, footerText, themeSource, revision });
   stateRef.current = { pdfTemplate, accentColor, footerText, themeSource, revision };
-  const hydratedRef = useRef(false);
+  const [hydrated, setHydrated] = useState<boolean>(false);
   const reloadingFromRef = useRef<BrandingView | null>(null);
 
   useEffect(() => {
     if (
       remote.state._tag !== "Ready" ||
       remote.state.refreshing ||
-      hydratedRef.current ||
+      hydrated === true ||
       remote.state.value === reloadingFromRef.current
     )
       return;
-    hydratedRef.current = true;
+    setHydrated(true);
     reloadingFromRef.current = null;
     const b = remote.state.value;
     setPdfTemplateState(b.pdfTemplate);
@@ -405,7 +405,7 @@ function useBrandingForm(
     setCustomSeed(b.theme?._tag === "Seed" ? b.theme.seed : "");
     setRevision(b.revision);
     setErrorState(noFormError);
-  }, [remote.state, setErrorState]);
+  }, [hydrated, remote.state, setErrorState]);
 
   const autosave = useBrandingAutosave({
     workspaceId,
@@ -438,6 +438,7 @@ function useBrandingForm(
   };
 
   return {
+    hydrated,
     pdfTemplate,
     setPdfTemplate,
     accentColor,
@@ -451,7 +452,7 @@ function useBrandingForm(
     autosave,
     onReload: () => {
       reloadingFromRef.current = remote.state._tag === "Ready" ? remote.state.value : null;
-      hydratedRef.current = false;
+      setHydrated(false);
       remote.reloadWith((store) =>
         store.lookup({ kind: "branding", workspaceId, policy: "serverOnly" }),
       );
@@ -498,7 +499,7 @@ function useBrandingAutosave({
         const payload: BrandingPatch = {
           pdfTemplate: cur.pdfTemplate,
           accentColor: parseHex(Str.trim(cur.accentColor)),
-          footerText: Str.trim(cur.footerText) || null,
+          footerText: pdfFooter(cur.footerText),
           theme: cur.themeSource,
         };
         const result = yield* updateBranding(api, workspaceId, cur.revision, payload);
@@ -723,6 +724,7 @@ function BrandingForm({
     onReload,
   } = form;
   const trimmedAccent = Str.trim(accentColor);
+  const previewAccent = trimmedAccent === "" ? branding.accentColor : trimmedAccent;
   const invalidAccent = trimmedAccent !== "" && !HEX_RE.test(trimmedAccent);
   return (
     <>
@@ -780,10 +782,19 @@ function BrandingForm({
       </Section>
 
       {editable && (
-        <AutosaveStatus state={autosave.state} onRetry={autosave.retry} onReload={onReload} />
+        <AutosaveStatus quiet state={autosave.state} onRetry={autosave.retry} onReload={onReload} />
       )}
 
-      <BrandingPdfPreview workspaceId={workspaceId} branding={branding} />
+      {editable && (
+        <BrandingPdfPreview
+          key={workspaceId}
+          workspaceId={workspaceId}
+          pdfTemplate={pdfTemplate}
+          accentColor={form.hydrated === true && !invalidAccent ? previewAccent : null}
+          footerText={form.hydrated === true ? pdfFooter(footerText) : branding.footerText}
+          images={`${branding.logo?.sha256}:${branding.stamp?.sha256}`}
+        />
+      )}
     </>
   );
 }
@@ -866,7 +877,7 @@ function BrandingImageRow({
             kind="tonal"
             icon={Upload}
             label={t("common.action.upload")}
-            busy={busy}
+            disabled={busy}
             onPress={() => forkFeatureEffect(handleUploadImage(kind))}
           />
           {image !== null && (
@@ -874,7 +885,7 @@ function BrandingImageRow({
               kind="text"
               icon={Trash2}
               label={t("common.action.remove")}
-              busy={busy}
+              disabled={busy}
               onPress={() => forkFeatureEffect(handleRemoveImage(kind))}
             />
           )}
