@@ -12,7 +12,7 @@ import * as SqlError from "effect/sql/SqlError";
 const authorizationHeaderCookiesPattern =
   /(?:authorization(?:header)?|cookies?|password(?:hash)?|passwd|(?:auth|smtp)pass|secret|token|apikey|databaseurl(?:unpooled)?|smtpurl|connectionstring|privatekey|verificationcode|resetcode|invitecode)$/;
 const credentialsPassParamsPattern =
-  /^(?:credentials?|pass|params|parameters|sql|query|sessionid|otp|magiclink|(?:smtp)?response(?:body|text)?|(?:magiclink|resetpassword|passwordreset|verification|verifyemail|invite|invitation|share|callback|redirect)(?:url|link))$/;
+  /^(?:credentials?|pass|params|parameters|sql|query|sessionid|otp|magiclink|(?:smtp)?response(?:body|text)?|(?:magiclink|resetpassword|passwordreset|verification|verifyemail|invite|invitation|share|callback|redirect)(?:url|link)|xrequestid|xcorrelationid|xcloudtracecontext|traceparent|tracestate|baggage|b3|xb3(?:traceid|spanid|parentspanid|sampled|flags)|idempotencykey|requestkey|payloadhash|lookuphandle|rpcid|xml|rawxml|sourcexml|sourcefile|sourcecontent|filecontent|filename|warningtext|registrationnumber|documentnumber)$/;
 const failedQueryParamsPattern = /\bFailed query:|(?:^|\n)\s*(?:params|parameters):/i;
 const urlsPattern = /^(?:[a-z][a-z\d+.-]*:)?\/\/[^/?#\s]*@/i;
 const sanitizeLogValuePattern = /^[\dA-Z]{5}$/;
@@ -73,7 +73,7 @@ const sensitiveKey = (key: string): boolean => {
 const SECURE_PATH =
   /\/(?:s|i|share|invite|invitation|invitations|accept-invitation|reset-password|password-reset|verify-email|email-verification|magic-link|auth\/magic|consent|consents|cli-auth\/sessions|cli\/authorize)(?:\/|[?#]|$)/i;
 const SENSITIVE_QUERY =
-  /[?&#](?:[^=&#]*token|[^=&#]*password|[^=&#]*secret|api[-_]?key|code|state|oauth_query|consent(?:_?id)?|signature|x-goog-signature|callbackurl|redirect_uri)=/i;
+  /[?&#](?:[^=&#]*token|[^=&#]*password|[^=&#]*secret|api[-_]?key|code|state|oauth_query|consent(?:_?id)?|signature|x-goog-signature|callbackurl|redirect_uri|lookup_?handle|handle)=/i;
 const PRIVATE_SCHEME =
   /^(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|redis(?:s)?|smtp(?:s)?|sqlserver):\/\//i;
 const URL = /\b[a-z][a-z\d+.-]*:\/\/[^\s"'<>]+|(?:^|(?<=[\s("'=]))\/{1,2}[^\s"'<>]+/gi;

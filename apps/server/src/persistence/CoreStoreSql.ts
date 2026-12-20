@@ -38,6 +38,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import { witnessCommit } from "../imports/commit";
 import { projectDocumentFromSql } from "../projections/documents";
 import { decodeStored, encodeJson, parseJson, StoredUuid } from "./codec";
 import { isLockConflict, unavailable } from "./errors";
@@ -320,7 +321,9 @@ function auditOperations(
   return {
     append: (workspaceId, entry) =>
       Effect.andThen(
-        requireTransaction("audit.append"),
+        requireTransaction("audit.append").pipe(
+          Effect.andThen(witnessCommit(sql, workspaceId, entry.action)),
+        ),
         unavailable(
           sql`insert into audit_entries ${sql.insert({
             id: entry.id,

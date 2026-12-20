@@ -3399,11 +3399,198 @@ describe("Cloud Monitoring", () => {
     });
     const unconfigured = await compile(sampleProdConfig());
     expect(unconfigured.resources["MonitoringEmail"]).toBeUndefined();
-    for (const policy of ["MonitoringCloudRunErrors", "MonitoringReadinessFailure"]) {
-      expect(await resolveOutputs(unconfigured.resources[policy]?.Props, upstream)).toMatchObject({
+    for (const policy of [
+      "MonitoringCloudRunErrors",
+      "MonitoringReadinessFailure",
+      "MonitoringDiagnosticDeliveryFailures",
+      "MonitoringUnknownClassifications",
+      "MonitoringMissingTerminalEvidence",
+      "MonitoringImportAttemptFailures",
+    ]) {
+      expect(
+        await resolveOutputs(unconfigured.resources[policy]?.Props, {
+          ...upstream,
+          DiagnosticSignals: { metricId: "kvitbit-prod-diagnostic-signals" },
+          ImportAttemptEvents: { metricId: "kvitbit-prod-import-attempt-events" },
+        }),
+      ).toMatchObject({
         notificationChannels: [],
       });
     }
+  });
+
+  test("wires bounded log-based metrics and alert policies for diagnostic sink failures, unknown classifications, missing terminal evidence, and import attempts", async () => {
+    const configured = await compile(sampleProdConfig({ alertEmail: "ops@kvitbit.com" }));
+    const channel = "projects/kvitbit-prod/notificationChannels/123";
+    const upstream = {
+      CloudMonitoringApi: { state: "ENABLED" },
+      KvitbitServer: { serviceId: "kvitbit-prod-server" },
+      MonitoringEmail: { name: channel },
+      DiagnosticSignals: { metricId: "kvitbit-prod-diagnostic-signals" },
+      ImportAttemptEvents: { metricId: "kvitbit-prod-import-attempt-events" },
+    };
+
+    const signalMetric = await resolveOutputs(
+      configured.resources["DiagnosticSignals"]?.Props,
+      upstream,
+    );
+    expect(signalMetric).toMatchObject({
+      metricId: "kvitbit-prod-diagnostic-signals",
+      filter:
+        'resource.type="cloud_run_revision" AND resource.labels.service_name="kvitbit-prod-server" AND severity=ERROR AND jsonPayload.annotations.event="diagnostic_signal" AND jsonPayload.annotations.signal:*',
+      labelExtractors: {
+        signal: "EXTRACT(jsonPayload.annotations.signal)",
+        event_kind: "EXTRACT(jsonPayload.annotations.eventKind)",
+        operation: "EXTRACT(jsonPayload.annotations.operation)",
+        provider: "EXTRACT(jsonPayload.annotations.provider)",
+        phase: "EXTRACT(jsonPayload.annotations.phase)",
+        reason: "EXTRACT(jsonPayload.annotations.reason)",
+      },
+    });
+
+    const attemptMetric = await resolveOutputs(
+      configured.resources["ImportAttemptEvents"]?.Props,
+      upstream,
+    );
+    expect(attemptMetric).toMatchObject({
+      metricId: "kvitbit-prod-import-attempt-events",
+      filter:
+        'resource.type="cloud_run_revision" AND resource.labels.service_name="kvitbit-prod-server" AND jsonPayload.annotations.event=~"^diagnostic\\.(attempt_started|attempt_terminal|attempt_unresolved|attempt_reconciled|operation_failure)$" AND jsonPayload.annotations.operation="imports.execute" AND jsonPayload.annotations.eventKind=~"^(attempt_started|attempt_terminal|attempt_unresolved|attempt_reconciled|operation_failure)$"',
+      labelExtractors: {
+        event_kind: "EXTRACT(jsonPayload.annotations.eventKind)",
+        operation: "EXTRACT(jsonPayload.annotations.operation)",
+        provider: "EXTRACT(jsonPayload.annotations.provider)",
+        phase: "EXTRACT(jsonPayload.annotations.phase)",
+        failure_class: "EXTRACT(jsonPayload.annotations.failureClass)",
+        reason: "EXTRACT(jsonPayload.annotations.reason)",
+      },
+    });
+
+    // Metric labels strictly exclude request, attempt, trace, and event references.
+    const encodeMetricJson = Fn.flow(
+      Schema.encodeResult(Schema.fromJsonString(Schema.Unknown)),
+      Result.getOrThrow,
+    );
+    for (const metricProps of [signalMetric, attemptMetric]) {
+      const encoded = encodeMetricJson(metricProps);
+      for (const forbidden of ["requestId", "attemptId", "traceId", "eventId", "predecessor"]) {
+        expect(encoded).not.toContain(forbidden);
+      }
+    }
+
+    expect(
+      await resolveOutputs(
+        configured.resources["MonitoringDiagnosticDeliveryFailures"]?.Props,
+        upstream,
+      ),
+    ).toMatchObject({
+      notificationChannels: [channel],
+      condition: {
+        conditionThreshold: {
+          filter:
+            'metric.type="logging.googleapis.com/user/kvitbit-prod-diagnostic-signals" AND resource.type="cloud_run_revision" AND metric.label.signal="sink_delivery_failed"',
+          aggregations: [
+            {
+              alignmentPeriod: "300s",
+              perSeriesAligner: "ALIGN_SUM",
+              crossSeriesReducer: "REDUCE_SUM",
+              groupByFields: ["metric.label.operation", "metric.label.reason"],
+            },
+          ],
+          comparison: "COMPARISON_GT",
+          thresholdValue: 0,
+        },
+      },
+    });
+
+    expect(
+      await resolveOutputs(
+        configured.resources["MonitoringUnknownClassifications"]?.Props,
+        upstream,
+      ),
+    ).toMatchObject({
+      notificationChannels: [channel],
+      condition: {
+        conditionThreshold: {
+          filter:
+            'metric.type="logging.googleapis.com/user/kvitbit-prod-diagnostic-signals" AND resource.type="cloud_run_revision" AND metric.label.signal="unknown_classification"',
+          aggregations: [
+            {
+              alignmentPeriod: "300s",
+              perSeriesAligner: "ALIGN_SUM",
+              crossSeriesReducer: "REDUCE_SUM",
+              groupByFields: [
+                "metric.label.operation",
+                "metric.label.provider",
+                "metric.label.reason",
+              ],
+            },
+          ],
+          comparison: "COMPARISON_GT",
+          thresholdValue: 0,
+        },
+      },
+    });
+
+    expect(
+      await resolveOutputs(
+        configured.resources["MonitoringMissingTerminalEvidence"]?.Props,
+        upstream,
+      ),
+    ).toMatchObject({
+      notificationChannels: [channel],
+      condition: {
+        conditionThreshold: {
+          filter:
+            'metric.type="logging.googleapis.com/user/kvitbit-prod-diagnostic-signals" AND resource.type="cloud_run_revision" AND (metric.label.signal="attempt_unresolved" OR metric.label.signal="missing_terminal_evidence")',
+          aggregations: [
+            {
+              alignmentPeriod: "300s",
+              perSeriesAligner: "ALIGN_SUM",
+              crossSeriesReducer: "REDUCE_SUM",
+              groupByFields: [
+                "metric.label.signal",
+                "metric.label.operation",
+                "metric.label.provider",
+                "metric.label.phase",
+              ],
+            },
+          ],
+          comparison: "COMPARISON_GT",
+          thresholdValue: 0,
+        },
+      },
+    });
+
+    expect(
+      await resolveOutputs(
+        configured.resources["MonitoringImportAttemptFailures"]?.Props,
+        upstream,
+      ),
+    ).toMatchObject({
+      notificationChannels: [channel],
+      condition: {
+        conditionThreshold: {
+          filter:
+            'metric.type="logging.googleapis.com/user/kvitbit-prod-import-attempt-events" AND resource.type="cloud_run_revision" AND metric.label.event_kind="attempt_terminal" AND metric.label.failure_class!=""',
+          aggregations: [
+            {
+              alignmentPeriod: "1200s",
+              perSeriesAligner: "ALIGN_SUM",
+              crossSeriesReducer: "REDUCE_SUM",
+              groupByFields: [
+                "metric.label.provider",
+                "metric.label.phase",
+                "metric.label.failure_class",
+                "metric.label.reason",
+              ],
+            },
+          ],
+          comparison: "COMPARISON_GT",
+          thresholdValue: 2,
+        },
+      },
+    });
   });
 });
 

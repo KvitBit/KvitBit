@@ -1,10 +1,12 @@
 /** @jsxImportSource @kvitbit/effect-ui-jsx */
 import type { Action } from "@kvitbit/effect-ui-jsx/runtime";
 import {
+  describeImportOutcome,
   type ImportInspection,
   type ImportSelection,
   type ImportWarning,
   importCopy,
+  importOutcomeCopy,
   importWarningReason,
   isSkippedImportItem,
 } from "@kvitbit/ui-port/view-models";
@@ -22,6 +24,7 @@ import {
   Dialog,
   Table,
 } from "../../ui/kit";
+import { CopyableReference } from "./outcome";
 import { ImportMessage, type Wizard } from "./state";
 import { hasImportSelection } from "./update";
 
@@ -70,8 +73,11 @@ export const viewPreview = ({
         )}
       </div>
       {Arr.every(counts, ([, count]) => count === 0) && <Banner text={copy.noData} />}
+      {state.predecessor !== undefined && state.predecessor !== null && (
+        <Banner text={importOutcomeCopy(locale).correctionNotice} tone="info" />
+      )}
       {reviewWarnings(state, locale, copy, send)}
-      {state.failure !== null && <Banner tone="error" text={copy.executeError} />}
+      {preAdmissionFailure(state, locale, send)}
       <CardActions>
         <Button label={copy.back} onClick={send(ImportMessage.Back())} />
         <Button
@@ -236,4 +242,44 @@ const categoryDependency = (
     return copy.paymentsNeedRecords;
   }
   return undefined;
+};
+
+const preAdmissionFailure = (
+  state: Preview,
+  locale: PageContext["locale"],
+  send: (message: ImportMessage) => Action,
+): Markup | null => {
+  if (state.failure === null) return null;
+  const view = describeImportOutcome(
+    {
+      status: null,
+      handle: null,
+      requestId: state.failure.requestId,
+      delivery: state.failure.delivery ?? null,
+      statusLookupError: null,
+      fallbackReason: state.failureReason ?? null,
+      recovered: false,
+    },
+    locale,
+  );
+  const summary = Arr.join(
+    Arr.filter(
+      [view.title, view.reasonText, view.deliveryText, view.actionText],
+      (text): text is string => text !== null,
+    ),
+    " · ",
+  );
+  return (
+    <div class="grid gap-2">
+      <Banner tone="error" text={summary} />
+      {view.reference !== null && (
+        <CopyableReference
+          reference={view.reference}
+          copyFeedback={state.copyFeedback ?? "idle"}
+          locale={locale}
+          send={send}
+        />
+      )}
+    </div>
+  );
 };

@@ -61,12 +61,20 @@ describe("Edge routes: health, config, botProtection, invitations, oauthConsent,
     expect(await ready.json()).toEqual({ status: "ok" });
   });
 
-  test("echoes UUID request IDs and generates one for errors without a valid ID", async () => {
+  test("generates fresh trusted request IDs independently of client UUID headers", async () => {
     harness = makeHarness();
 
-    const id = "01950000-0000-7000-8000-000000000001";
-    const health = await harness.fetch("/healthz", { headers: { "X-Request-Id": id } });
-    expect(health.headers.get("x-request-id")).toBe(id);
+    const untrustedId = "01950000-0000-7000-8000-000000000001";
+    const first = await harness.fetch("/healthz", { headers: { "X-Request-Id": untrustedId } });
+    const firstId = first.headers.get("x-request-id");
+    expect(firstId).toMatch(randomRequestId);
+    expect(firstId).not.toBe(untrustedId);
+
+    const second = await harness.fetch("/healthz", { headers: { "X-Request-Id": untrustedId } });
+    const secondId = second.headers.get("x-request-id");
+    expect(secondId).toMatch(randomRequestId);
+    expect(secondId).not.toBe(untrustedId);
+    expect(secondId).not.toBe(firstId);
 
     const missing = await harness.fetch("/api/v1/unknown", {
       headers: { "X-Request-Id": "untrusted" },

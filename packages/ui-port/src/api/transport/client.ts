@@ -78,8 +78,12 @@ const decodingResponse = <A, E, R>(decoded: Effect.Effect<A, E, R>): Effect.Effe
     return decoded.pipe(
       Effect.tapError((error) =>
         Effect.sync(() => {
-          if (!(isUiError(error) || HttpClientError.isHttpClientError(error))) {
-            annotateFailedResponse(error, response);
+          if (!HttpClientError.isHttpClientError(error)) {
+            annotateFailedResponse(error, {
+              status: response.status,
+              requestId: response.requestId,
+              undecodable: !isUiError(error),
+            });
           }
         }),
       ),

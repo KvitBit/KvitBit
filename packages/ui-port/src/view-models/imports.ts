@@ -65,6 +65,27 @@ export const canImportData = (role: string | null | undefined) =>
   isRole(role) && roleCan(role, "import.run");
 
 export type { ImportCopy, ImportGuide } from "./imports-copy";
+export type {
+  ImportOutcomeCountItem,
+  ImportOutcomeView,
+  ImportStatusLookupError,
+  ImportStatusView,
+} from "./imports-outcome";
+export {
+  canDismissImportOutcome,
+  classifyImportStatusError,
+  correctionPredecessorOf,
+  decodePendingImport,
+  describeImportOutcome,
+  encodePendingImport,
+  importFailureReasonCode,
+  importOutcomeCopy,
+  isConfirmedImportRejection,
+  isImportConfirmedComplete,
+  PendingImportRecord,
+  pendingImportStorageKey,
+  sanitizePendingImportStatus,
+} from "./imports-outcome";
 
 export const importGuide: {
   (provider: ImportProvider): (locale: Locale) => ImportGuide;

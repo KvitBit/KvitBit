@@ -511,6 +511,14 @@ export const LOCAL_POLICY = {
         "The server previews the uploaded bundle against existing records without committing it",
       ),
     },
+    prepare: {
+      kind: "write",
+      ...server("Reserving an import recovery handle creates workspace-scoped server evidence"),
+    },
+    status: {
+      kind: "read",
+      ...server("Reading import evidence checks current authorization and committed state"),
+    },
     execute: {
       kind: "write",
       ...server("Bulk import checks existing records and commits as a batch"),

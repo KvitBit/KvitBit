@@ -9,6 +9,8 @@ import { act, type ReactElement } from "react";
 import { Animated } from "react-native";
 import { SafeAreaInsetsContext } from "react-native-safe-area-context";
 import { ApiProvider } from "../../runtime/api-provider-view";
+import { makeAuthFetch } from "../../session/auth-http";
+import { type Session, SessionContext } from "../../session/session-context";
 import { clientRoot } from "../../testing/client-root";
 import { find, findAll, hostTree } from "../../testing/element-tree";
 import { installExpoRouterStandIn } from "../../testing/expo-router-stand-in";
@@ -49,13 +51,28 @@ const inspection: ImportInspection = {
   },
 };
 
+const testSession: Session = {
+  state: {
+    status: "signed-in",
+    user: { id: "user-upload-1", email: "owner@acme.test", name: "Owner", emailVerified: true },
+    token: null,
+  },
+  origin: "http://127.0.0.1:9",
+  auth: makeAuthFetch("http://127.0.0.1:9", () => null),
+  signedIn: () => Promise.resolve(true),
+  refresh: () => Promise.resolve(),
+  clear: () => Promise.resolve(),
+};
+
 const withInsets = (node: ReactElement) => (
   <TestProviders locale="en">
-    <ApiProvider token={null} origin="http://127.0.0.1:9">
-      <WorkspaceProvider workspace={workspace} workspaces={[workspace]} reload={() => undefined}>
-        <SafeAreaInsetsContext.Provider value={INSETS}>{node}</SafeAreaInsetsContext.Provider>
-      </WorkspaceProvider>
-    </ApiProvider>
+    <SessionContext.Provider value={testSession}>
+      <ApiProvider token={null} origin="http://127.0.0.1:9">
+        <WorkspaceProvider workspace={workspace} workspaces={[workspace]} reload={() => undefined}>
+          <SafeAreaInsetsContext.Provider value={INSETS}>{node}</SafeAreaInsetsContext.Provider>
+        </WorkspaceProvider>
+      </ApiProvider>
+    </SessionContext.Provider>
   </TestProviders>
 );
 

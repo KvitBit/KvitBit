@@ -14,6 +14,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import {
   attempt,
+  deliveryObservationOf,
   describeError,
   fromExit,
   idempotencyHeaders,
@@ -307,6 +308,18 @@ describe("typed error decoding into UiError", () => {
   test("2xx body that does not decode -> Unexpected keeping status and X-Request-Id", async () => {
     const error = await failWith(201, { nope: true }, { "x-request-id": "req-2" });
     expect(error).toEqual({ _tag: "Unexpected", status: 201, requestId: "req-2" });
+    expect(deliveryObservationOf(error)).toBe("response_undecodable");
+  });
+
+  test("503 Unavailable keeps response X-Request-Id and response_received observation", async () => {
+    const error = await failWith(
+      503,
+      { _tag: "Unavailable", dependency: "database", retryAfterSeconds: 10 },
+      { "x-request-id": "req-503" },
+    );
+    expect(error._tag).toBe("Unavailable");
+    expect(describeError(error).requestId).toBe("req-503");
+    expect(deliveryObservationOf(error)).toBe("response_received");
   });
 
   test("transport failure -> Offline", async () => {

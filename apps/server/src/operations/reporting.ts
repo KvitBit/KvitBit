@@ -5,6 +5,7 @@ import {
   ExportFormat,
   ImportExecuteInput,
   ImportInspectInput,
+  ImportPrepareInput,
   PageQueryFields,
   ReportGroupBy,
 } from "@kvitbit/api-contract";
@@ -12,12 +13,8 @@ import { type AddressBooks, parseTaxExportQuery } from "@kvitbit/core";
 import {
   AddressBookId,
   ContactId,
-  type Contacts,
-  type Documents,
-  type Expenses,
   ExportId,
   IsoDate,
-  type Payments,
   ReportKind,
   type Reports,
   TaxExportWireQuery,
@@ -30,7 +27,14 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { compact, fileDownload } from "../http/conventions";
 import { toBackendSetting, toBookView, toBrowsePage } from "../http/groups/addressBooks";
-import { runImportExecute, runImportInspect } from "../http/groups/imports";
+import {
+  runImportExecute,
+  runImportInspect,
+  runImportPrepare,
+  runImportStatus,
+} from "../http/groups/imports";
+import { rejection } from "../imports/coordinator";
+import type { ImportOperations } from "../imports/service";
 import type { Analytics } from "../runtime/analytics";
 import {
   type DownloadOpEntry,
@@ -64,12 +68,11 @@ const BrowseQuery = Schema.Struct({
 });
 const RefreshParams = Schema.Struct({ ...WorkspaceParams, contactId: ContactId });
 
+const ImportStatusPayload = Schema.Struct({ reference: Schema.String });
+
 export interface ReportingOpsDeps {
   readonly reports: Reports["Service"];
-  readonly contacts: Contacts["Service"];
-  readonly documents: Documents["Service"];
-  readonly payments: Payments["Service"];
-  readonly expenses: Expenses["Service"];
+  readonly imports: ImportOperations;
   readonly addressBooks: AddressBooks["Service"];
   readonly taxProfiles: TaxProfiles["Service"];
   readonly analytics: Analytics["Service"];
@@ -83,14 +86,8 @@ export const buildReportingJsonOps = (deps: ReportingOpsDeps): ReadonlyArray<Jso
 
 function reportAndImportOps({
   reports,
-  contacts,
-  documents,
-  payments,
-  expenses,
-}: Pick<
-  ReportingOpsDeps,
-  "reports" | "contacts" | "documents" | "payments" | "expenses"
->): ReadonlyArray<JsonOpEntry> {
+  imports,
+}: Pick<ReportingOpsDeps, "reports" | "imports">): ReadonlyArray<JsonOpEntry> {
   return [
     jsonOp({
       id: "reports.dashboard",
@@ -123,18 +120,34 @@ function reportAndImportOps({
       id: "imports.inspect",
       run: Effect.fnUntraced(function* ({ caller, payload }) {
         const decoded = yield* decodePayload({ schema: ImportInspectInput, payload });
-        return yield* runImportInspect(contacts, caller, decoded);
+        return yield* runImportInspect(imports.contacts, caller, decoded).pipe(
+          Effect.tapError(rejection({ operation: "imports.inspect", provider: decoded.provider })),
+        );
+      }),
+    }),
+    jsonOp({
+      id: "imports.prepare",
+      run: Effect.fnUntraced(function* ({ caller, payload }) {
+        const decoded = yield* decodePayload({ schema: ImportPrepareInput, payload });
+        return yield* runImportPrepare(imports, caller, decoded).pipe(
+          Effect.tapError(rejection({ operation: "imports.prepare", provider: decoded.provider })),
+        );
+      }),
+    }),
+    jsonOp({
+      id: "imports.status",
+      run: Effect.fnUntraced(function* ({ caller, payload }) {
+        const decoded = yield* decodePayload({ schema: ImportStatusPayload, payload });
+        return yield* runImportStatus(imports, caller, decoded.reference).pipe(
+          Effect.tapError(rejection({ operation: "imports.status" })),
+        );
       }),
     }),
     jsonOp({
       id: "imports.execute",
       run: Effect.fnUntraced(function* ({ caller, payload }) {
         const decoded = yield* decodePayload({ schema: ImportExecuteInput, payload });
-        return yield* runImportExecute(
-          { contacts, documents, payments, expenses },
-          caller,
-          decoded,
-        );
+        return yield* runImportExecute(imports, caller, decoded);
       }),
     }),
   ];

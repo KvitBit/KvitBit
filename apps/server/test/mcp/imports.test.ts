@@ -4,39 +4,8 @@ import { Contacts, Documents, type Scope } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import { ISDOC_XML } from "../import-fixture";
 import { makeMcpHarness, type TestMcpGrant } from "./harness";
-
-const ISDOC_XML = `<?xml version="1.0" encoding="UTF-8"?>
-<Invoice xmlns="http://isdoc.cz/namespace/2013" version="6.0.2">
-  <DocumentType>1</DocumentType>
-  <ID>ISDOC-2025-01</ID>
-  <UUID>11111111-2222-3333-4444-555555555555</UUID>
-  <IssueDate>2025-07-01</IssueDate>
-  <TaxPointDate>2025-07-01</TaxPointDate>
-  <LocalCurrencyCode>CZK</LocalCurrencyCode>
-  <AccountingCustomerParty>
-    <Party>
-      <PartyIdentification><ID>25596641</ID></PartyIdentification>
-      <PartyName><Name>ISDOC Buyer a.s.</Name></PartyName>
-      <PostalAddress>
-        <StreetName>Nádražní 10</StreetName>
-        <CityName>Ostrava</CityName>
-        <PostalZone>70200</PostalZone>
-        <Country><IdentificationCode>CZ</IdentificationCode></Country>
-      </PostalAddress>
-      <PartyTaxScheme><CompanyID>CZ25596641</CompanyID></PartyTaxScheme>
-    </Party>
-  </AccountingCustomerParty>
-  <InvoiceLines>
-    <InvoiceLine>
-      <InvoicedQuantity>1</InvoicedQuantity>
-      <UnitPrice>5000</UnitPrice>
-      <ClassifiedTaxCategory><Percent>21</Percent></ClassifiedTaxCategory>
-      <Item><Description>Audit</Description></Item>
-    </InvoiceLine>
-  </InvoiceLines>
-  <PaymentMeans><Payment><Details><PaymentDueDate>2025-07-15</PaymentDueDate><VariableSymbol>202501</VariableSymbol></Details></Payment></PaymentMeans>
-</Invoice>`;
 
 /** Contacts and an issued invoice: the import spans the contacts and documents areas. */
 const mixedPayload = {
@@ -116,6 +85,38 @@ describe("MCP bulk import authorizes every scope area the files touch", () => {
     const replay = await execute(h, full.token, preview.confirmationToken);
     expect(replay.result?.isError).toBe(false);
     expect(await stored()).toEqual({ contacts: 2, documents: 1 });
+  });
+
+  test("a handle survives lost delivery and status rechecks the grant", async () => {
+    const { h, grant, stored } = await setup();
+    const full = grant(ALL_SCOPES);
+    const prepared = await h.callTool(full.token, "imports_prepare", { payload: mixedPayload });
+    const {
+      result: { handle },
+    } = await Schema.decodeUnknownPromise(
+      Schema.Struct({ result: Schema.Struct({ handle: Schema.String }) }),
+    )(prepared.result?.structuredContent);
+    const payload = { ...mixedPayload, handle };
+    const preview = await decodePreview(
+      (await h.callTool(full.token, "imports_execute", { payload })).result?.structuredContent,
+    );
+    const status = (token: string) =>
+      h.callTool(token, "imports_status", { payload: { reference: handle } });
+    expect((await status(full.token)).result?.structuredContent).toMatchObject({
+      result: { state: "prepared" },
+    });
+    await h.callTool(full.token, "imports_execute", {
+      payload,
+      confirm: true,
+      confirmationToken: preview.confirmationToken,
+    });
+    expect(await stored()).toEqual({ contacts: 2, documents: 1 });
+    expect((await status(full.token)).result?.structuredContent).toMatchObject({
+      result: { state: "completed", created: 3 },
+    });
+    expect(
+      (await status(h.addGrant({ ...full, scopes: CONTACTS_ONLY }).token)).result?.isError,
+    ).toBe(true);
   });
 
   test("a grant missing one area is denied before disclosure or any write", async () => {

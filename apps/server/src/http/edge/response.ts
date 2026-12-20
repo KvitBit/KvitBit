@@ -25,6 +25,87 @@ import * as Predicate from "effect/Predicate";
 import type * as Types from "effect/Types";
 
 import { logUnavailable } from "../../logging/dependency";
+import {
+  classifyBoundaryFailure,
+  emitPreAdmissionOutcome,
+  isPreAdmissionEdgeError,
+} from "../../logging/diagnostics";
+import { RequestLogContext } from "../../logging/trace";
+
+export const SchemaErrorsLive = Layer.succeed(
+  SchemaErrors,
+  SchemaErrors.of(
+    Effect.fnUntraced(function* (handler, { group, endpoint }) {
+      const outcome = yield* makeRequestOutcome;
+      const request = yield* HttpServerRequest.HttpServerRequest;
+      yield* recordApiRouteContext(group.identifier, endpoint.identifier, endpoint.path);
+
+      const response = yield* handler.pipe(
+        Effect.provideService(RequestOutcome, outcome),
+        Effect.catchIf(isHttpApiSchemaError, mapSchemaDecodeError),
+        Effect.tapError(logUnavailable),
+        Effect.tapError(emitIfPreAdmissionError),
+        Effect.tapError((error) =>
+          errorHeaders(error, request.headers["authorization"] !== undefined),
+        ),
+      );
+      return yield* finalizeApiResponse(response, outcome);
+    }),
+  ),
+);
+
+// --- Helpers (declared after SchemaErrorsLive for top-down readability and low complexity) -----
+
+const isHttpApiSchemaError = (
+  error: Invalid | Types.unhandled,
+): error is Types.unhandled & HttpApiError.HttpApiSchemaError =>
+  HttpApiError.HttpApiSchemaError.is(error);
+
+const mapSchemaDecodeError = Effect.fnUntraced(function* (
+  error: Types.unhandled & HttpApiError.HttpApiSchemaError,
+) {
+  const mapped = yield* schemaErrorToInvalid(error).pipe(Effect.result);
+  if (mapped._tag === "Success") return mapped.success;
+  // HttpApiBuilder turns response-side schema errors into defects.
+  if (HttpApiError.HttpApiSchemaError.is(mapped.failure)) {
+    return yield* Effect.fail(error);
+  }
+  yield* emitPreAdmissionOutcome({
+    status: 422,
+    failureClass: "invalid",
+    reason: "request.malformed",
+    commitCertainty: "none",
+    recommendedAction: "correct",
+    observationSource: "http_edge",
+  });
+  return yield* mapped.failure;
+});
+
+const recordApiRouteContext = Effect.fnUntraced(function* (
+  groupId: string,
+  endpointId: string,
+  matchedRoute: string,
+) {
+  const logContext = yield* RequestLogContext;
+  const operation = `${groupId}.${endpointId}`;
+  if (logContext !== undefined) {
+    logContext.route = matchedRoute;
+    logContext.operation = operation;
+    logContext.admitted = true;
+  }
+  yield* Effect.annotateCurrentSpan("http.route", matchedRoute);
+  yield* Effect.annotateCurrentSpan("kvitbit.operation", operation);
+});
+
+const finalizeApiResponse = Effect.fnUntraced(function* (
+  response: HttpServerResponse.HttpServerResponse,
+  outcome: RequestOutcome["Service"],
+) {
+  if (yield* outcome.replayed) {
+    yield* header("idempotent-replayed", "true");
+  }
+  return response;
+});
 
 const header = (name: string, value: string) =>
   HttpEffect.appendPreResponseHandler((_request, response) =>
@@ -68,34 +149,16 @@ const errorHeaders = (
   }
 };
 
-export const SchemaErrorsLive = Layer.succeed(
-  SchemaErrors,
-  SchemaErrors.of(
-    Effect.fnUntraced(function* (handler) {
-      const outcome = yield* makeRequestOutcome;
-      const request = yield* HttpServerRequest.HttpServerRequest;
-      const response = yield* handler.pipe(
-        Effect.provideService(RequestOutcome, outcome),
-        Effect.catchIf(
-          (error): error is Types.unhandled & HttpApiError.HttpApiSchemaError =>
-            HttpApiError.HttpApiSchemaError.is(error),
-          (error) =>
-            schemaErrorToInvalid(error).pipe(
-              // HttpApiBuilder turns the original response-side error into a defect.
-              Effect.mapError((mapped) =>
-                HttpApiError.HttpApiSchemaError.is(mapped) ? error : mapped,
-              ),
-            ),
-        ),
-        Effect.tapError(logUnavailable),
-        Effect.tapError((error) =>
-          errorHeaders(error, request.headers["authorization"] !== undefined),
-        ),
-      );
-      if (yield* outcome.replayed) {
-        yield* header("idempotent-replayed", "true");
-      }
-      return response;
-    }),
-  ),
-);
+const emitIfPreAdmissionError = Effect.fnUntraced(function* (error: Invalid | Types.unhandled) {
+  if (!isPreAdmissionEdgeError(error)) return;
+  const classified = classifyBoundaryFailure(error);
+  yield* emitPreAdmissionOutcome({
+    status: classified.status ?? 400,
+    failureClass: classified.failureClass,
+    reason: classified.reason,
+    dependency: classified.dependency,
+    commitCertainty: "none",
+    recommendedAction: classified.recommendedAction,
+    observationSource: "http_edge",
+  });
+});

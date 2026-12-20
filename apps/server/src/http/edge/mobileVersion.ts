@@ -8,7 +8,7 @@ import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import type * as Types from "effect/Types";
-
+import { emitPreAdmissionOutcome } from "../../logging/diagnostics";
 import { apiPath } from "../apiPaths";
 
 const appVersionPattern = /^([0-9]+)\/([0-9]+)$/;
@@ -22,8 +22,9 @@ const upgradeReason = (version: string | undefined) => {
   if (BigInt(match[2] ?? "") < MOBILE_COMPATIBILITY_FLOOR.minSupportedJsApiVersion) return "js";
 };
 
+// Untraced so fiber context retains HttpRouter.RouteContext for RequestIdsLive route capture.
 export const MobileVersionLive = HttpRouter.middleware(
-  Effect.fn("MobileVersion.apply")(function* (
+  Effect.fnUntraced(function* (
     handle: Effect.Effect<HttpServerResponse.HttpServerResponse, Types.unhandled>,
   ) {
     const request = yield* HttpServerRequest.HttpServerRequest;
@@ -34,6 +35,15 @@ export const MobileVersionLive = HttpRouter.middleware(
 
     const reason = upgradeReason(request.headers[APP_VERSION_HEADER]);
     if (reason === undefined) return yield* handle;
+
+    yield* emitPreAdmissionOutcome({
+      status: 426,
+      failureClass: "upgrade_required",
+      reason: reason === "native" ? "upgrade_required_native" : "upgrade_required_js",
+      commitCertainty: "none",
+      recommendedAction: "none",
+      observationSource: "http_edge",
+    });
 
     return HttpServerResponse.jsonUnsafe(
       makeApiErrorBody(426, { _tag: "UpgradeRequired", ...MOBILE_COMPATIBILITY_FLOOR, reason }),

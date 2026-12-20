@@ -11,7 +11,6 @@ import type * as LogLevel from "effect/LogLevel";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as EffectRecord from "effect/Record";
-import * as Ref from "effect/Ref";
 import * as References from "effect/References";
 import * as Result from "effect/Result";
 import * as Runtime from "effect/Runtime";
@@ -141,12 +140,19 @@ const traceFields = (trace: ReturnType<typeof parseCloudTrace>, projectId: strin
   return { ...traceId, ...span, ...sampled };
 };
 
-const logAnnotations = (annotations: LogValue, route: string | undefined): LogValue => {
-  if (route === undefined) return annotations;
-  const fields: Readonly<Record<string, LogValue>> = Predicate.isObject(annotations)
-    ? annotations
-    : {};
-  return { ...fields, "http.route": route };
+const logAnnotations = (
+  annotations: LogValue,
+  route: string | undefined,
+  operation: string | undefined,
+): LogValue => {
+  if (route === undefined && operation === undefined) return annotations;
+  const fields = Object.assign(
+    EffectRecord.empty<string, LogValue>(),
+    Predicate.isObject(annotations) && !Arr.isArray(annotations) ? annotations : {},
+  );
+  if (route !== undefined) fields["http.route"] = route;
+  if (operation !== undefined && !("operation" in fields)) fields["operation"] = operation;
+  return fields;
 };
 
 const elapsedSpans = ({ date, fiber }: Logger.Options<unknown>) =>
@@ -161,9 +167,16 @@ const readLogContext = ({ fiber }: Logger.Options<unknown>) => {
     ...annotations
   } = fiber.getRef(References.CurrentLogAnnotations);
   const correlation = fiber.getRef(RequestLogContext);
-  const matchedRoute = correlation === undefined ? undefined : Ref.getUnsafe(correlation.route);
-  const route = rawRequestPath === undefined ? undefined : (matchedRoute ?? "<unmatched>");
-  return { id: correlation?.requestId ?? requestId, trace: correlation?.trace, route, annotations };
+  const isHttpResponseLog = rawRequestPath !== undefined;
+  const route = isHttpResponseLog ? (correlation?.route ?? "<unmatched>") : undefined;
+  const operation = isHttpResponseLog ? correlation?.operation : undefined;
+  return {
+    id: correlation?.requestId ?? requestId,
+    trace: correlation?.trace,
+    route,
+    operation,
+    annotations,
+  };
 };
 
 const logDetails = (details: ReadonlyArray<unknown>, cause: Cause.Cause<unknown>) => {
@@ -178,7 +191,7 @@ const buildLogEntry = (
   projectId?: string,
 ) => {
   const timestamp = options.date.toISOString();
-  const { id, trace, route, annotations } = readLogContext(options);
+  const { id, trace, route, operation, annotations } = readLogContext(options);
   const annotated = sanitizeLogValue(annotations);
   const spans = elapsedSpans(options);
   const [first, ...details] = Arr.isArray(options.message) ? options.message : [options.message];
@@ -193,14 +206,15 @@ const buildLogEntry = (
   const detailsFields = logDetails(details, options.cause);
   const entry = {
     ...headline,
-    annotations: logAnnotations(annotated, route),
+    annotations: logAnnotations(annotated, route, operation),
     spans: sanitizeLogValue(spans),
     ...detailsFields,
   };
   return {
     headline,
     entry,
-    showAnnotations: EffectRecord.keys(annotations).length > 0,
+    showAnnotations:
+      EffectRecord.keys(annotations).length > 0 || route !== undefined || operation !== undefined,
     showSpans: EffectRecord.keys(spans).length > 0,
   };
 };

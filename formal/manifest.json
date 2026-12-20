@@ -3917,7 +3917,7 @@
       ],
       "bounds": "57 Actions x 4 roles x (3^10 normalized grants + session) = 13,463,400 calls; raw two-area lists in 2 orders + all-writes = 328,776; 12 non-Member callers; 44 callers x 57 Actions for Workspace scoping; 36 callers x 25 membership changes; wide (KVITBIT_FORMAL_WIDE=1, nightly): 4^10 raw lists x 4 x 57 = 239,075,328",
       "assumptions": [
-        "oracle from core-ports.md 2.3 rows 272-286 and http-mcp-contracts.md 1468-1497",
+        "oracle from core-ports.md 2.3 rows 272-286 and http-mcp-contracts.md section 6.5 tool scope table",
         "invitation->members and schedule->templates are conventions",
         "R2 covered by store/Contacts example tests only"
       ],
@@ -5244,7 +5244,7 @@
         },
         {
           "path": "apps/server/src/mcp/transport.ts",
-          "sha256": "0aa95cedeaaa29506310fbbc2e98b6796c82df226c8a5f6d0fbd5ea00c478146"
+          "sha256": "e2a825e951a495272dc58eb7b32a3773e354081761e2eb64323f985fc2194e90"
         },
         {
           "path": "apps/server/src/mcp/resources.ts",
@@ -5531,7 +5531,7 @@
         },
         {
           "path": "apps/server/src/mcp/transport.ts",
-          "sha256": "0aa95cedeaaa29506310fbbc2e98b6796c82df226c8a5f6d0fbd5ea00c478146"
+          "sha256": "e2a825e951a495272dc58eb7b32a3773e354081761e2eb64323f985fc2194e90"
         },
         {
           "path": "apps/server/src/mcp/resources.ts",

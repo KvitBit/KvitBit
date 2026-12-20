@@ -14,6 +14,7 @@
     "./api/transport": "./src/api/transport/index.ts",
     "./local": "./src/local/index.ts",
     "./testing": "./src/testing/index.ts",
+    "./routes": "./src/view-models/routes.ts",
     "./view-models": "./src/view-models/index.ts"
   },
   "scripts": {

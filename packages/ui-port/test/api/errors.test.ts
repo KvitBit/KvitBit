@@ -15,6 +15,7 @@ import * as Schema from "effect/Schema";
 
 import {
   annotateFailedResponse,
+  deliveryObservationOf,
   describeError,
   fromCause,
   isAutoRetryable,
@@ -211,5 +212,29 @@ describe("review follow-ups", () => {
     expect(error).toBe(fromAuth);
     expect(describeError(error).freshBotProof).toBe(true);
     expect(toUiError({ _tag: "Invalid", issues: [] })._tag).toBe("Unexpected");
+  });
+
+  test("deliveryObservationOf distinguishes received, undecodable, transport and local cancellation", () => {
+    const wire = Unavailable.make({ dependency: "database" });
+    annotateFailedResponse(wire, { status: 503, requestId: "req-503", undecodable: false });
+    expect(deliveryObservationOf(wire)).toBe("response_received");
+    expect(describeError(wire).requestId).toBe("req-503");
+
+    const schemaErr = Schema.decodeUnknownEffect(Schema.Finite)("bad").pipe(
+      Effect.flip,
+      Effect.runSync,
+    );
+    annotateFailedResponse(schemaErr, { status: 500, requestId: "req-bad", undecodable: true });
+    const undecodable = toUiError(schemaErr);
+    expect(undecodable).toEqual(UiError.unexpected(500, "req-bad"));
+    expect(deliveryObservationOf(undecodable)).toBe("response_undecodable");
+
+    expect(deliveryObservationOf(UiError.unexpected(200, "req-200"))).toBe("response_undecodable");
+    expect(deliveryObservationOf(UiError.unexpected(502, "req-502"))).toBe("response_received");
+    expect(deliveryObservationOf(UiError.offline)).toBe("transport_failure");
+    expect(deliveryObservationOf(UiError.timeout)).toBe("transport_failure");
+    expect(deliveryObservationOf(UiError.unexpected(null, null))).toBe("transport_failure");
+    expect(deliveryObservationOf(UiError.cancelled)).toBe("local_cancellation");
+    expect(deliveryObservationOf(UiError.pendingSync)).toBe("local_cancellation");
   });
 });

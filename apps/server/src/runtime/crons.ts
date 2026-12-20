@@ -52,6 +52,7 @@ import * as Str from "effect/String";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as WorkflowEngine from "effect/workflow/WorkflowEngine";
 import { loadKvitbitEnv } from "../config-contract";
+import { maintainImports } from "../imports/reconciliation";
 import { type HousekeepingRepo, makeHousekeepingRepo } from "../persistence/repos/housekeeping";
 import { AttachmentInventory, AttachmentInventoryLive } from "../wiring/attachmentInventory";
 import { pruneCompletedWorkflow } from "./wakeRetention";
@@ -391,6 +392,8 @@ const runHousekeeping = Effect.fnUntraced(function* (
 
   // 1d. Bank Mail inbound diagnostic logs older than 14 days (ADR-0015)
   yield* repo.purgeOldBankMailInboundLogs(nowIso);
+
+  yield* maintainImports(sql);
 
   // 2. Expired idempotency request_log rows (> 24h)
   yield* repo.purgeExpiredRequestLog(requestLogCutoff);

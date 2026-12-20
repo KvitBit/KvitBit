@@ -10,7 +10,7 @@
 
 import * as BunFileSystem from "@effect/platform-bun/BunFileSystem";
 import * as BunPath from "@effect/platform-bun/BunPath";
-import { Routes } from "@kvitbit/ui-port/view-models";
+import { Routes } from "@kvitbit/ui-port/routes";
 import * as Arr from "effect/Array";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";

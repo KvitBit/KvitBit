@@ -300,6 +300,18 @@ const endpointPolicies: EndpointPolicies = {
     taxExport: download("report.export"),
   },
   imports: {
+    prepare: importAreas("read", [
+      "contact.write",
+      "document.issue",
+      "payment.write",
+      "expense.write",
+    ]),
+    status: importAreas("read", [
+      "contact.write",
+      "document.issue",
+      "payment.write",
+      "expense.write",
+    ]),
     inspect: importAreas("read", ["contact.read", "document.read", "payment.read", "expense.read"]),
     execute: importAreas("confirm", [
       "contact.write",

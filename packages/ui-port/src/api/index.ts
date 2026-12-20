@@ -1,11 +1,14 @@
 export type {
   AuthInvalid,
   AuthIssueCode,
+  DeliveryObservation,
   FieldIssue,
   IssuePath,
 } from "./errors";
 export {
   annotateFailedResponse,
+  DeliveryObservationSchema,
+  deliveryObservationOf,
   describeError,
   fromCause,
   fromExit,

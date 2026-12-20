@@ -18,6 +18,8 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 import { captureWorkspaceOperation } from "../http/edge/productAnalytics";
+import { ImportActivity } from "../imports/coordinator";
+import { makeImportOperations } from "../imports/service";
 import { Analytics } from "../runtime/analytics";
 import { buildDocumentsJsonOps } from "./documents";
 import { buildRecordsJsonOps, buildRecordsUploadOps } from "./records";
@@ -73,16 +75,15 @@ export const CoreOperationsLive: Layer.Layer<CoreOperations, never, CoreOperatio
       const digest = yield* Digest.Digest;
       const analytics = yield* Analytics;
 
+      const imports = makeImportOperations({ sql, contacts, documents, payments, expenses });
+
       const jsonOps = new Map([
         ...buildWorkspaceJsonOps({ workspaces, sql, analytics, digest }),
         ...buildRecordsJsonOps({ contacts, priceList, payments, expenses, templates, analytics }),
         ...buildDocumentsJsonOps({ documents, shareLinks, bankMovements, analytics }),
         ...buildReportingJsonOps({
           reports,
-          contacts,
-          documents,
-          payments,
-          expenses,
+          imports,
           addressBooks,
           taxProfiles,
           analytics,
@@ -105,8 +106,10 @@ export const CoreOperationsLive: Layer.Layer<CoreOperations, never, CoreOperatio
           const op = jsonOps.get(operationId);
           if (op === undefined) return yield* responseError();
           const outcome = yield* makeRequestOutcome;
+          const activity = { committed: false };
           const { status, body } = yield* op(input).pipe(
             Effect.provideService(RequestOutcome, outcome),
+            Effect.provideService(ImportActivity, activity),
           );
           yield* captureWorkspaceOperation({
             key: operationId,
@@ -114,7 +117,10 @@ export const CoreOperationsLive: Layer.Layer<CoreOperations, never, CoreOperatio
             workspaceId: input.caller.workspaceId,
             status,
             analytics,
-          }).pipe(Effect.provideService(RequestOutcome, outcome));
+          }).pipe(
+            Effect.provideService(RequestOutcome, outcome),
+            Effect.provideService(ImportActivity, activity),
+          );
           return body;
         }),
         download: Effect.fn("CoreOperations.download")(function* (operationId, input) {

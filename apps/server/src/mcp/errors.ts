@@ -20,11 +20,30 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 
 import { logUnavailable } from "../logging/dependency";
+import { emitPreAdmissionOutcome } from "../logging/diagnostics";
+
+const emitConfirmationRejection = Effect.fnUntraced(function* (error: CoreError) {
+  if (error._tag !== "Invalid") return;
+  const code = error.issues[0]?.code;
+  if (code === undefined || !Str.startsWith("mcp.confirmation_")(code)) return;
+  yield* emitPreAdmissionOutcome({
+    status: 200,
+    failureClass:
+      code === "mcp.confirmation_required" ? "confirmation_required" : "confirmation_denied",
+    reason: code,
+    commitCertainty: "none",
+    recommendedAction: "correct",
+    observationSource: "mcp_transport",
+    channel: "mcp",
+    route: "/mcp",
+  });
+});
 
 const encodeError = Schema.encodeEffect(Schema.toCodecJson(McpToolError));
 export const encodeToolError = (error: CoreError) =>
   encodeError({ error }).pipe(
     Effect.tap(() => logUnavailable(error)),
+    Effect.tap(() => emitConfirmationRejection(error)),
     Effect.flatMap(Schema.decodeUnknownEffect(Schema.JsonObject)),
     Effect.orDie,
   );
