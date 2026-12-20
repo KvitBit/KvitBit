@@ -108,7 +108,11 @@ export class StartupConfig extends Context.Service<StartupConfig, ConfigEffect>(
 }
 
 export interface RecoveryLockService {
-  readonly withLock: <A>(name: string, effect: Effect.Effect<A>) => Effect.Effect<A>;
+  readonly withLock: <A>(
+    name: string,
+    effect: Effect.Effect<A>,
+    unavailable: Effect.Effect<A>,
+  ) => Effect.Effect<A>;
 }
 
 /** Optional cross-tab exclusive lock backed by browser Web Locks in `apps/web/src/local`. */

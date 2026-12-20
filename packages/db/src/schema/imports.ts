@@ -24,6 +24,7 @@ export const importAttempts = pgTable(
     requestId: uuid("request_id").unique(),
     predecessor: uuid("predecessor"),
     fingerprint: text("fingerprint").notNull(),
+    selectionDigest: text("selection_digest").notNull(),
     grants: jsonb("grants").notNull(),
     provider: text("provider").notNull(),
     channel: text("channel").notNull(),

@@ -318,6 +318,7 @@ const runCmd = <M>(
   if (command?._tag !== "Effect") throw new Error("Expected an Effect page command");
   return Effect.runPromise(
     command.effect.pipe(
+      Effect.provideService(RecoveryLocks, { withLock: (_name, work) => work }),
       Effect.provide(testRunApi({ store: { keyValue } })),
       Effect.provideService(FetchHttpClient.Fetch, globalThis.fetch),
     ),
@@ -1513,4 +1514,110 @@ describe("import preparation, delivery observations, and restart recovery (R4/R6
       predecessor: "att-replay-done-1",
     });
   });
+});
+
+test("uncertain stop cannot submit a changed selection from back to preview", async () => {
+  const preview = previewState();
+  const running = step(
+    {
+      ...preview,
+      inspection: {
+        ...preview.inspection,
+        preview: { ...preview.inspection.preview, expensesCount: 1 },
+      },
+    },
+    ImportMessage.Execute(),
+  );
+  const outcome = step(
+    running.model,
+    ImportMessage.ExecuteUnconfirmed({
+      handle: "opaque-handle",
+      status: makeStatus({ state: "stopped", unknown: 1, action: "reconcile" }),
+      requestId: null,
+      delivery: "response_received",
+      statusLookupError: null,
+      fallbackReason: null,
+    }),
+  );
+  const html = (await renderWizard(outcome.model)).html;
+  const back = step(outcome.model, ImportMessage.ReturnToPreview());
+  const changed = step(back.model, ImportMessage.Include({ category: "expenses" }));
+  const command = step(changed.model, ImportMessage.Execute());
+  expect({
+    backButton: Str.includes("Back to preview")(html),
+    submission: command.model._tag,
+    commands: command.commands?.length ?? 0,
+  }).toEqual({ backButton: false, submission: "Outcome", commands: 0 });
+});
+
+test("expired recovery handle does not clear unrelated live attempt on restart", async () => {
+  const kv = makeMemoryKv();
+  const key = importRecoveryKey({ ctx, workspaceId });
+  for (const [suffix, handle] of [
+    ["", "expired-handle"],
+    [":slot:1", "live-handle"],
+  ] as const) {
+    const encoded = encodePendingImport({
+      handle,
+      provider: "fakturoid",
+      include: { contacts: true, documents: true, payments: false, expenses: false },
+      phase: "submitted",
+      updatedAt: "2026-12-20T12:00:00.000Z",
+    });
+    if (Option.isNone(encoded)) throw new Error("could not encode fixture");
+    kv.store.set(`local:${key}${suffix}`, encoded.value);
+  }
+  const lookup: string[] = [];
+  const wire = mockWire(async (req) => {
+    const body = Option.getOrThrow(
+      Schema.decodeUnknownOption(Schema.Struct({ reference: Schema.String }))(await req.json()),
+    );
+    lookup.push(body.reference);
+    if (body.reference === "expired-handle") {
+      return Response.json({ _tag: "Forbidden", action: "document.edit" }, { status: 403 });
+    }
+    return Response.json(makeStatus({ state: "running", action: "wait" }));
+  });
+  try {
+    await runCmd(restorePendingImportCommand({ ctx, workspaceId }), kv.keyValue);
+    expect({ lookup, liveHandleRetained: kv.store.has(`local:${key}:slot:1`) }).toEqual({
+      lookup: ["expired-handle", "live-handle"],
+      liveHandleRetained: true,
+    });
+  } finally {
+    wire.mockRestore();
+  }
+});
+
+test("simultaneous tabs without Web Locks cannot submit or overwrite a handle", async () => {
+  const kv = makeMemoryKv();
+  let preparations = 0;
+  let executions = 0;
+  const wire = mockWire((req) => {
+    if (Str.endsWith("/imports/prepare")(new URL(req.url).pathname)) {
+      preparations++;
+      return Response.json({ handle: `prepared-${preparations}` });
+    }
+    executions++;
+    return new Response("unexpected", { status: 500 });
+  });
+  const submit = () => {
+    const command = step(previewState(), ImportMessage.Execute()).commands?.[0];
+    if (command?._tag !== "Effect") throw new Error("Missing execution");
+    return command.effect.pipe(
+      Effect.provideService(RecoveryLocks, {
+        withLock: (_name, _work, unavailable) => unavailable,
+      }),
+      Effect.provide(testRunApi({ store: { keyValue: kv.keyValue } })),
+      Effect.provideService(FetchHttpClient.Fetch, globalThis.fetch),
+    );
+  };
+  try {
+    await Effect.all([submit(), submit()], { concurrency: 2 }).pipe(Effect.runPromise);
+    expect(preparations).toBe(2);
+    expect(executions).toBe(0);
+    expect(kv.store.size).toBe(0);
+  } finally {
+    wire.mockRestore();
+  }
 });

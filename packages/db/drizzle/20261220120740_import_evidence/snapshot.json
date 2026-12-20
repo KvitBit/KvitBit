@@ -346,6 +346,22 @@
       "row": {
         "schema": "public",
         "table": "import_attempts",
+        "name": "selection_digest",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "import_attempts",
         "name": "grants",
         "type": "jsonb",
         "typeSchema": null,

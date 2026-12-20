@@ -36,12 +36,18 @@ const withLocalLock = <A>(storageKey: string, work: Effect.Effect<A>): Effect.Ef
   );
 
 /** Serializes recovery slot mutations in-process and across tabs via browser Web Locks. */
-const withRecoveryLock = <A>(storageKey: string, work: Effect.Effect<A>): Effect.Effect<A> =>
+const withRecoveryLock = <A>(
+  storageKey: string,
+  work: Effect.Effect<A>,
+  unavailable: Effect.Effect<A>,
+): Effect.Effect<A> =>
   withLocalLock(
     storageKey,
     Effect.serviceOption(RecoveryLocks).pipe(
       Effect.flatMap((locks) =>
-        Option.isSome(locks) ? locks.value.withLock(`import-recovery:${storageKey}`, work) : work,
+        Option.isSome(locks)
+          ? locks.value.withLock(`import-recovery:${storageKey}`, work, unavailable)
+          : unavailable,
       ),
     ),
   );
@@ -126,9 +132,7 @@ export const readAllPending = ({
   readonly store: LocalStoreService;
   readonly storageKey: string | null;
 }): Effect.Effect<ReadonlyArray<PendingImportRecord>> =>
-  storageKey === null
-    ? Effect.succeed([])
-    : withRecoveryLock(storageKey, readSlotsUnlocked(store, storageKey));
+  storageKey === null ? Effect.succeed([]) : readSlotsUnlocked(store, storageKey);
 
 /** Persists a prepared handle into an unoccupied slot and verifies readback before admission. */
 export const persistPreparedSlot = Effect.fn("Import.persistPreparedSlot")(function* ({
@@ -157,6 +161,7 @@ export const persistPreparedSlot = Effect.fn("Import.persistPreparedSlot")(funct
       const verified = yield* readSlot(store, targetKey);
       return verified !== null && verified.handle === opaque.handle;
     }),
+    Effect.succeed(false),
   );
 });
 
@@ -181,6 +186,7 @@ export const upsertOpaquePending = ({
       if (targetKey === null) return;
       yield* store.keyValue.set("local", targetKey, encoded.value).pipe(Effect.ignore);
     }),
+    Effect.void,
   );
 };
 
@@ -212,6 +218,7 @@ export const updateOpaquePending = ({
         return;
       }
     }),
+    Effect.void,
   );
 };
 
@@ -236,24 +243,6 @@ export const removePendingHandle = ({
         }
       }
     }),
-  );
-};
-
-/** Removes every recovery slot for this user+workspace (used only on workspace auth revocation). */
-export const removeAllPending = ({
-  store,
-  storageKey,
-}: {
-  readonly store: LocalStoreService;
-  readonly storageKey: string | null;
-}): Effect.Effect<void> => {
-  if (storageKey === null) return Effect.void;
-  return withRecoveryLock(
-    storageKey,
-    Effect.forEach(
-      slotKeys(storageKey),
-      (key) => store.keyValue.remove("local", key).pipe(Effect.ignore),
-      { concurrency: 1, discard: true },
-    ),
+    Effect.void,
   );
 };

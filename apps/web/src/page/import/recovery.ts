@@ -22,7 +22,6 @@ import {
   hasLegacyCachedDetails,
   persistPreparedSlot,
   readAllPending,
-  removeAllPending,
   removePendingHandle,
   updateOpaquePending,
   upsertOpaquePending,
@@ -75,7 +74,7 @@ export const checkImportStatusCommand = (input: {
       }
       const lookupError = classifyImportStatusError(checked.error._tag);
       if (lookupError === "forbidden") {
-        yield* clearOnForbidden(store, input.storageKey, input.handle, checked.error._tag);
+        yield* clearOnForbidden(store, input.storageKey, input.handle);
         return ImportMessage.StatusCheckFailed({
           error: "forbidden",
           requestId: null,
@@ -155,7 +154,7 @@ const restoreNextPending = Effect.fn("Import.restoreNextPending")(function* (
 ) {
   const candidates = yield* readAllPending({ store, storageKey });
   if (candidates.length === 0) return ImportMessage.NoPending();
-  let sawNotFound = false;
+  let sawDenied = false;
   for (const pending of candidates) {
     const checked = yield* callOnline(store, (client) =>
       client.imports.status({
@@ -176,12 +175,9 @@ const restoreNextPending = Effect.fn("Import.restoreNextPending")(function* (
     }
     const lookupError = classifyImportStatusError(checked.error._tag);
     if (lookupError === "forbidden") {
-      yield* clearOnForbidden(store, storageKey, pending.handle, checked.error._tag);
-      if (checked.error._tag === "NotFound") {
-        sawNotFound = true;
-        continue;
-      }
-      return forbiddenRestoredPending();
+      yield* clearOnForbidden(store, storageKey, pending.handle);
+      sawDenied = true;
+      continue;
     }
     // Withhold all historic counts, reasons, delivery causes, and references until reauthorized.
     if (hasLegacyCachedDetails(pending)) {
@@ -196,7 +192,7 @@ const restoreNextPending = Effect.fn("Import.restoreNextPending")(function* (
       statusLookupError: lookupError,
     });
   }
-  return sawNotFound ? forbiddenRestoredPending() : ImportMessage.NoPending();
+  return sawDenied ? forbiddenRestoredPending() : ImportMessage.NoPending();
 });
 
 const executePreparedImport = Effect.fn("Import.executePrepared")(function* ({
@@ -356,7 +352,7 @@ const handleExecuteFailure = Effect.fn("Import.handleExecuteFailure")(function* 
 
   const lookupError = classifyImportStatusError(checked.error._tag);
   if (lookupError === "forbidden") {
-    yield* clearOnForbidden(store, storageKey, handle, checked.error._tag);
+    yield* clearOnForbidden(store, storageKey, handle);
     return ImportMessage.ExecuteUnconfirmed({
       handle: null,
       status: null,
@@ -394,11 +390,7 @@ const clearOnForbidden = (
   store: LocalStoreService,
   key: string | null,
   handle: string | null,
-  errorTag: string,
-): Effect.Effect<void> =>
-  errorTag === "NotFound"
-    ? removePendingHandle({ store, storageKey: key, handle })
-    : removeAllPending({ store, storageKey: key });
+): Effect.Effect<void> => removePendingHandle({ store, storageKey: key, handle });
 
 const currentIso = Clock.currentTimeMillis.pipe(
   Effect.map((millis) => DateTime.formatIso(DateTime.makeUnsafe(millis))),

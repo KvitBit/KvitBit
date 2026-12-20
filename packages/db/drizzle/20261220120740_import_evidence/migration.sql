@@ -6,6 +6,7 @@ CREATE TABLE "import_attempts" (
 	"request_id" uuid UNIQUE,
 	"predecessor" uuid,
 	"fingerprint" text NOT NULL,
+	"selection_digest" text NOT NULL,
 	"grants" jsonb NOT NULL,
 	"provider" text NOT NULL,
 	"channel" text NOT NULL,

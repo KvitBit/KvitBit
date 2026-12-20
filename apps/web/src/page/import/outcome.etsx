@@ -219,10 +219,7 @@ export const viewOutcome = ({
   const authorized = state.statusLookupError === null;
   const canCorrect =
     authorized && state.provider !== null && correctionPredecessorOf(state.status) !== null;
-  const canReturnToPreview =
-    state.statusLookupError !== "forbidden" &&
-    state.preview !== null &&
-    state.status?.state !== "running";
+  const canReturnToPreview = canCorrect && state.preview !== null;
   const showInvoices =
     authorized &&
     slug !== undefined &&

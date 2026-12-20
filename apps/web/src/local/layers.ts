@@ -38,16 +38,16 @@ export type LocalLayer = Layer.Layer<
 const recoveryLocksLayer = LocalCoordination.pipe(
   Effect.map(
     (coordination): RecoveryLockService => ({
-      withLock: (name, effect) =>
+      withLock: (name, effect, unavailable) =>
         coordination.locksAvailable
           ? coordination
               .withLock(name, { wait: true }, effect)
               .pipe(
                 Effect.flatMap((outcome) =>
-                  outcome._tag === "Acquired" ? Effect.succeed(outcome.value) : effect,
+                  outcome._tag === "Acquired" ? Effect.succeed(outcome.value) : unavailable,
                 ),
               )
-          : effect,
+          : unavailable,
     }),
   ),
   Layer.effect(RecoveryLocks),

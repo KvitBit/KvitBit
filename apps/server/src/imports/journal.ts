@@ -43,14 +43,14 @@ const valid = Schema.is(StoredUuid);
 const conflict = () => Conflict.make({ reason: "idempotency_mismatch" });
 const database = () => Unavailable.make({ dependency: "database" });
 const db = <A>(op: Effect.Effect<A, SqlError.SqlError>) => Effect.mapError(op, database);
-const fingerprint = (input: Input) =>
+// Keep the source stable across selection changes, but bind each prepared
+// handle to exactly the categories that the caller authorized.
+const fingerprint = (input: Input) => digest(encodeJson([1, input.provider, input.files]));
+const selectionDigest = (input: Input) =>
   digest(
-    encodeJson([
-      1,
-      input.provider,
-      input.files,
+    encodeJson(
       input.include ?? { contacts: true, documents: true, payments: true, expenses: true },
-    ]),
+    ),
   );
 const decodeGrants = parseJson(Schema.Array(Action));
 const correction = Effect.fn("Import.correction")(function* (
@@ -81,8 +81,8 @@ export const prepare = Effect.fn("Import.prepare")(function* (
 ) {
   const handle = uuid();
   const previous = yield* correction(sql, caller, input);
-  yield* db(sql`insert into import_attempts(id,workspace_id,user_id,handle,fingerprint,grants,provider,channel,state,predecessor)
- values(${uuid()},${caller.workspaceId},${caller.userId},${handle},${fingerprint(input)},${encodeJson(grants)}::jsonb,${input.provider},${caller.channel},'prepared',${previous})`);
+  yield* db(sql`insert into import_attempts(id,workspace_id,user_id,handle,fingerprint,selection_digest,grants,provider,channel,state,predecessor)
+ values(${uuid()},${caller.workspaceId},${caller.userId},${handle},${fingerprint(input)},${selectionDigest(input)},${encodeJson(grants)}::jsonb,${input.provider},${caller.channel},'prepared',${previous})`);
   return { handle };
 });
 const latestAttempt = (sql: Sql, caller: MemberCaller, input: Input) =>
@@ -121,7 +121,7 @@ export const admit = Effect.fn("Import.admit")(function* (
  predecessor=coalesce(a.predecessor,${latestId}::uuid)
  where handle=${handle} and workspace_id=${caller.workspaceId} and user_id=${caller.userId} and state='prepared'
  and (${latestAttempt(sql, caller, input)}) is not distinct from ${latestId}::uuid
- and predecessor is not distinct from ${previous}::uuid and fingerprint=${fingerprint(input)} and created_at>now()-interval '30 days'
+ and predecessor is not distinct from ${previous}::uuid and fingerprint=${fingerprint(input)} and selection_digest=${selectionDigest(input)} and created_at>now()-interval '30 days'
  returning id,predecessor,workspace_id), selected as (
  insert into import_events(workspace_id,attempt,sequence,event)
  select workspace_id,id,position::int,step from admitted cross join

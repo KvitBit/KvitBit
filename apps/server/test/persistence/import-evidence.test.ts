@@ -572,3 +572,57 @@ test(
     ),
   30000,
 );
+
+test(
+  "changing selection from the uncertain attempt still requires reconciliation",
+  () =>
+    runStore(
+      Effect.gen(function* () {
+        const { sql, caller, input } = yield* fixture;
+        const original = {
+          ...input,
+          include: { contacts: true, documents: true, payments: false, expenses: false },
+        };
+        const preparedOriginal = yield* prepare(sql, caller, original, ["document.issue"]);
+        const { id } = yield* admit(sql, caller, { ...original, ...preparedOriginal }, [
+          "document.issue",
+        ]);
+        const log = journal({ sql, caller, id });
+        yield* log.observe(started);
+        const previous = yield* log.finish({ failureClass: "Unavailable", reason: "database" });
+        expect(previous).toMatchObject({ state: "stopped", action: "reconcile", unknown: 1 });
+        const changed = { ...original, include: { ...original.include, expenses: true } };
+        const persisted = yield* prepare(sql, caller, changed, ["document.issue"]);
+        const result = yield* Effect.result(
+          admit(sql, caller, { ...changed, ...persisted }, ["document.issue"]),
+        );
+        expect(result._tag).toBe("Failure");
+      }),
+    ),
+  30000,
+);
+
+test(
+  "expired and current handles of the same workspace resolve independently",
+  () =>
+    runStore(
+      Effect.gen(function* () {
+        const { sql, caller, input } = yield* fixture;
+        const { id } = yield* admit(sql, caller, input, ["document.issue"]);
+        const log = journal({ sql, caller, id });
+        yield* log.finish({ failureClass: "Unavailable", reason: "database" });
+        yield* sql`update import_attempts set updated_at=now()-interval '31 days' where id=${id}`;
+        const valid = yield* prepare(
+          sql,
+          caller,
+          { ...input, files: [{ name: "other", content: "synthetic valid" }] },
+          ["document.issue"],
+        );
+        const unavailable = yield* Effect.flip(lookup(sql, caller, input.handle));
+        const stillValid = yield* lookup(sql, caller, valid.handle);
+        expect(unavailable).toMatchObject({ _tag: "Forbidden", action: "document.edit" });
+        expect(stillValid.state).toBe("prepared");
+      }),
+    ),
+  30000,
+);

@@ -494,12 +494,12 @@ const returnToPreviewReturn = (state: Wizard): Return => {
   if (
     state._tag !== "Outcome" ||
     state.preview === null ||
-    state.status?.state === "running" ||
-    state.statusLookupError === "forbidden"
+    state.statusLookupError !== null ||
+    correctionPredecessorOf(state.status) === null
   ) {
     return { model: state };
   }
-  const predecessor = correctionPredecessorOf(state.status) ?? state.preview.predecessor ?? null;
+  const predecessor = correctionPredecessorOf(state.status);
   return {
     model: {
       ...state.preview,
