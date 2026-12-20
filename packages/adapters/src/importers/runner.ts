@@ -31,6 +31,7 @@ import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Ref from "effect/Ref";
+import * as Str from "effect/String";
 import type {
   ImportBlockReason,
   ImportBundle,
@@ -831,7 +832,7 @@ const replayDocumentAttempt = Effect.fnUntraced(function* (
   doc: ImportedDocument,
   contactId: ContactId,
   options: DocumentRequestOptions,
-  mode: "historical" | "issue",
+  mode: "historical" | "issue" | "issueImportNumber",
 ) {
   const inputs = documentInputs(bundle, doc, contactId);
   if (inputs === null) return null;
@@ -841,14 +842,20 @@ const replayDocumentAttempt = Effect.fnUntraced(function* (
       .pipe(Effect.provideService(ReplayOnly, true));
     return { document, legacy: false } satisfies IssuedDocument;
   }
+  const from =
+    mode === "issueImportNumber"
+      ? { input: inputs.legacy, importNumber: doc.number }
+      : { input: inputs.legacy };
   const document = yield* documents
-    .issue(caller, { input: inputs.legacy }, options)
+    .issue(caller, from, options)
     .pipe(Effect.provideService(ReplayOnly, true));
   return { document, legacy: true } satisfies IssuedDocument;
 });
 
 // Probe historical ReplayOnly against the legacy IČO contact before Documents.issue so
-// workspace:write callers without document.issue still recover historical replays.
+// workspace:write callers without document.issue still recover historical replays, and
+// probe plain Documents.issue before importNumber so scoped callers without overrideNumber
+// recover pre-#877 imports while #877 imports also replay cleanly.
 const replayDocumentFallback = Effect.fn("replayDocumentFallback")(function* (
   documents: Documents["Service"],
   caller: MemberCaller,
@@ -859,14 +866,21 @@ const replayDocumentFallback = Effect.fn("replayDocumentFallback")(function* (
   originalError: Conflict,
   legacyContactId: ContactId | undefined,
 ) {
-  const attempts: ReadonlyArray<readonly [ContactId, "historical" | "issue"]> =
+  const attempts: ReadonlyArray<
+    readonly [ContactId, "historical" | "issue" | "issueImportNumber"]
+  > =
     legacyContactId !== undefined
       ? [
           [legacyContactId, "historical"],
           [contactId, "issue"],
+          [contactId, "issueImportNumber"],
           [legacyContactId, "issue"],
+          [legacyContactId, "issueImportNumber"],
         ]
-      : [[contactId, "issue"]];
+      : [
+          [contactId, "issue"],
+          [contactId, "issueImportNumber"],
+        ];
   let lastError = originalError;
   for (const [targetContactId, mode] of attempts) {
     const res = yield* replayDocumentAttempt(
@@ -880,6 +894,7 @@ const replayDocumentFallback = Effect.fn("replayDocumentFallback")(function* (
     ).pipe(Effect.result);
     if (res._tag === "Success") return res.success;
     if (res.failure._tag === "Invalid") return yield* lastError;
+    if (mode === "issueImportNumber" && res.failure._tag === "Forbidden") continue;
     if (res.failure._tag !== "Conflict" || res.failure.reason !== "idempotency_mismatch") {
       return yield* res.failure;
     }
@@ -936,7 +951,7 @@ const legacyStateMatches = (
   current: DocumentView,
 ): boolean => {
   if (current.status === "cancelled" && !doc.cancelled) return false;
-  if (current.number === doc.number) return true;
+  if (current.number === Str.trim(doc.number)) return true;
   return current.number === replayed.number && current.status !== "cancelled";
 };
 
@@ -975,7 +990,7 @@ const fetchAndRenumberLegacyDocument = Effect.fn("fetchAndRenumberLegacyDocument
 
   const editKey = makeWriteKey(bundle, "edit", doc.externalId);
   const afterEditDisposition: FinalDisposition = doc.cancelled ? "in_progress" : "fulfilled";
-  if (fetched.number !== doc.number) {
+  if (fetched.number !== Str.trim(doc.number)) {
     return yield* runMutation(accounting, {
       kind: "document",
       ordinal,

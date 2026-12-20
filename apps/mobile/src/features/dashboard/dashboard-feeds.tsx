@@ -11,7 +11,6 @@ import { canWriteWorkspace, type Route } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import FileText from "lucide-react-native/icons/file-text";
 import type { ReactNode } from "react";
-import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import {
   Badge,
@@ -20,6 +19,7 @@ import {
   Card,
   EmptyState,
   ListRow,
+  ListRowWithActions,
   ListSkeleton,
   RemoteView,
   Section,
@@ -103,22 +103,18 @@ export function OverdueDocuments({
                 });
                 const eligible = !workspace.closed && doc.kind === "invoice";
                 return (
-                  <View key={doc.id} className="flex-row items-center">
-                    <View className="min-w-0 flex-1">
-                      <ListRow
-                        layout="stacked"
-                        {...(!eligible ? { leading: FileText } : {})}
-                        title={row.title}
-                        subtitle={row.meta}
-                        trailing={formatMoney(locale, doc.outstanding)}
-                        badge={<Badge tone="warning" label={t("enum.badge.overdue")} />}
-                        {...(eligible ? { chevron: false } : {})}
-                        onPress={() =>
-                          onNavigate({ _tag: "Document", ws, id: doc.id, tab: "preview" })
-                        }
-                      />
-                    </View>
-                    {eligible &&
+                  <ListRowWithActions
+                    key={doc.id}
+                    layout="stacked"
+                    {...(!eligible ? { leading: FileText } : {})}
+                    title={row.title}
+                    subtitle={row.meta}
+                    trailing={formatMoney(locale, doc.outstanding)}
+                    badge={<Badge tone="warning" label={t("enum.badge.overdue")} />}
+                    {...(eligible ? { chevron: false } : {})}
+                    onPress={() => onNavigate({ _tag: "Document", ws, id: doc.id, tab: "preview" })}
+                    actions={
+                      eligible &&
                       renderDocumentActions?.({
                         documentId: doc.id,
                         workspace,
@@ -127,8 +123,9 @@ export function OverdueDocuments({
                         canCopyShareLink: true,
                         onActionComplete,
                         testID: `dashboard-quick-actions-${doc.id}`,
-                      })}
-                  </View>
+                      })
+                    }
+                  />
                 );
               })}
             </Card>
@@ -256,22 +253,18 @@ export function RecentDocuments({
                   fallbackLabel: t(enumKey({ name: "documentKind", value: doc.kind })),
                 });
                 return (
-                  <View key={doc.id} className="flex-row items-center">
-                    <View className="min-w-0 flex-1">
-                      <ListRow
-                        layout="stacked"
-                        {...(!hasQuickActions ? { leading: FileText } : {})}
-                        title={row.title}
-                        subtitle={row.meta}
-                        trailing={formatMoney(locale, doc.total)}
-                        badge={<Badge tone={badge.tone} label={t(badge.key)} />}
-                        {...(hasQuickActions ? { chevron: false } : {})}
-                        onPress={() =>
-                          onNavigate({ _tag: "Document", ws, id: doc.id, tab: "preview" })
-                        }
-                      />
-                    </View>
-                    {hasQuickActions &&
+                  <ListRowWithActions
+                    key={doc.id}
+                    layout="stacked"
+                    {...(!hasQuickActions ? { leading: FileText } : {})}
+                    title={row.title}
+                    subtitle={row.meta}
+                    trailing={formatMoney(locale, doc.total)}
+                    badge={<Badge tone={badge.tone} label={t(badge.key)} />}
+                    {...(hasQuickActions ? { chevron: false } : {})}
+                    onPress={() => onNavigate({ _tag: "Document", ws, id: doc.id, tab: "preview" })}
+                    actions={
+                      hasQuickActions &&
                       renderDocumentActions?.({
                         documentId: doc.id,
                         workspace,
@@ -282,8 +275,9 @@ export function RecentDocuments({
                         canCopyShareLink: true,
                         onActionComplete,
                         testID: `recent-document-quick-actions-${doc.id}`,
-                      })}
-                  </View>
+                      })
+                    }
+                  />
                 );
               })}
             </Card>

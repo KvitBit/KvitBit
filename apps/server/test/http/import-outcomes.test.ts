@@ -182,6 +182,7 @@ test("a duplicate document number stops atomically with HTTP 409 without committ
       reason: "duplicate",
       action: "review",
       committed: 0,
+      unknown: 0,
       skipped: 0,
       byKind: { document: { stopped: 1 } },
     });

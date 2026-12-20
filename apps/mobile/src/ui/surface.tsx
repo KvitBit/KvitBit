@@ -166,6 +166,24 @@ export interface ListRowProps {
   readonly testID?: string;
 }
 
+const rowDivider = "border-b border-outline-variant";
+
+/** Keep the menu outside the row press target but inside its divider. */
+export function ListRowWithActions({
+  actions,
+  ...row
+}: ListRowProps & { readonly actions: ReactNode }) {
+  const divider = useContext(ListRowDividerContext);
+  return (
+    <View className={cn("flex-row items-center", (row.divider ?? divider) && rowDivider)}>
+      <View className="min-w-0 flex-1">
+        <ListRow {...row} divider={false} />
+      </View>
+      {actions}
+    </View>
+  );
+}
+
 function rowChevron(props: ListRowProps): IconComponent | undefined {
   if (props.onPress === undefined || props.chevron === false) return undefined;
   if (props.expanded === undefined) return ChevronRight;
@@ -217,7 +235,7 @@ export function ListRow(props: ListRowProps) {
   const contextInset = useContext(ListRowInsetContext);
   const showDivider = props.divider ?? contextDivider;
   const inset = props.inset ?? contextInset;
-  const dividerClass = showDivider === true ? "border-b border-outline-variant" : undefined;
+  const dividerClass = showDivider === true ? rowDivider : undefined;
   const chevron = rowChevron(props);
   const content =
     props.layout === "stacked" ? (

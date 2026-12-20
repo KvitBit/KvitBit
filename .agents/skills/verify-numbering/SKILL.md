@@ -139,6 +139,8 @@ After an intended change:
 
 ## Coverage record
 
+- Sync commit `cc169fccf`. The allocator and standalone override model remain in sync. The additional serial replay checks both operations inside one imported issue, including rollback, permissions and permanent reservations. TLC schedules standalone overrides separately and does not cover interleavings of combined imports. The SQL regression in apps/server/test/persistence/import-replay.test.ts checks repeated conflicts after claim loss.
+
 - Sync commit: `d8f312f54` (in sync: `numbering/service.ts`, `store/CoreStore.ts`, `store/memory.ts`, and `numbering.replay.test.ts` only renamed `*Shape` types to `*Service` and refactored nested ternaries; allocator model, mutants, and replay rerun green).
 
 - In sync at `31f06a998` for the allocator and replay. The memory transaction promotes a separate set of workspace identifiers. Counter locks, reservations and rollback rules are unchanged.

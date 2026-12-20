@@ -382,7 +382,7 @@ export class Documents extends Context.Service<
       caller: Caller,
       from:
         | { readonly draft: DocumentId; readonly expectedRevision: number }
-        | { readonly input: DocumentInput },
+        | { readonly input: DocumentInput; readonly importNumber?: string },
       opts?: RequestOptions & {
         readonly send?: SendOptions;
         readonly origin?: RecurringOrigin;

@@ -84,6 +84,7 @@ export {
   ListRow,
   type ListRowInset,
   type ListRowProps,
+  ListRowWithActions,
   Section,
 } from "./surface";
 export { Text, type TextProps, type TextVariant, textStyle } from "./text";

@@ -43,6 +43,7 @@ const seedLegacyIssuedDocument = Effect.fn("seedLegacyIssuedDocument")(function*
   provider: ImportBundle["provider"],
   doc: ImportBundle["documents"][number],
   contactId: ContactId,
+  importNumber?: string,
 ) {
   const documents = yield* Documents;
   const [firstLine, ...restLines] = EffectArray.map(doc.lines, (line) => ({
@@ -74,7 +75,7 @@ const seedLegacyIssuedDocument = Effect.fn("seedLegacyIssuedDocument")(function*
   };
   return yield* documents.issue(
     caller,
-    { input },
+    importNumber !== undefined ? { input, importNumber } : { input },
     { requestKey: RequestKey.make(`import:${provider}:document:${doc.externalId}`) },
   );
 });
@@ -2099,5 +2100,74 @@ describe("importer runner R2/R3 accounting and replay isolation", () => {
       key: "import:fakturoid:contact:b",
       recordId: aliasId,
     });
+  });
+
+  test("replays a pre-upgrade #877 Documents.issue(importNumber) import without duplicating the invoice", async () => {
+    const { bundle } = inspectImportFiles({
+      provider: "fakturoid",
+      files: [
+        { name: "contacts.xml", content: SUBJECTS_XML },
+        { name: "invoices.xml", content: INVOICE_XML },
+      ],
+    });
+    const outcome = ok(
+      await runCore(
+        account(),
+        Effect.gen(function* () {
+          const { owner } = yield* onboard(account(), "vat_payer");
+          return yield* asCaller(
+            owner,
+            Effect.gen(function* () {
+              const firstDoc = bundle.documents[0];
+              if (firstDoc === undefined) return yield* Effect.die("expected document");
+              const seededContacts = yield* executeImportBundle({
+                caller: owner,
+                bundle,
+                include: { contacts: true, documents: false, expenses: false, payments: false },
+              });
+              const buyerId = seededContacts.contactIdMap.get(firstDoc.contactExternalId);
+              if (buyerId === undefined) return yield* Effect.die("expected buyer");
+              const preUpgrade = yield* seedLegacyIssuedDocument(
+                owner,
+                bundle.provider,
+                firstDoc,
+                buyerId,
+                firstDoc.number,
+              );
+              const obs = collectObserver();
+              const replayed = yield* executeImportBundle({
+                caller: owner,
+                bundle,
+                include: { contacts: true, documents: true, expenses: false, payments: false },
+                observe: obs.observe,
+              });
+              const docs = yield* (yield* Documents).list(owner, {});
+              return { preUpgrade, replayed, docs, events: obs.events };
+            }),
+          );
+        }),
+        { registry },
+      ),
+    );
+
+    expect(outcome.replayed.documentsImported).toBe(1);
+    expect(outcome.docs.items).toHaveLength(1);
+    expect(outcome.docs.items[0]?.id).toBe(outcome.preUpgrade.id);
+    expect(outcome.docs.items[0]?.number).toBe("2025-0042");
+    expect(outcome.events).toContainEqual(
+      expect.objectContaining({
+        kind: "document",
+        ordinal: 0,
+        operation: "document.import",
+        effect: "replayed",
+        recordId: outcome.preUpgrade.id,
+      }),
+    );
+    expect(
+      EffectArray.some(
+        outcome.events,
+        (e) => e.operation === "document.edit" && e.effect === "committed",
+      ),
+    ).toBe(false);
   });
 });
