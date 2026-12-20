@@ -178,6 +178,11 @@ const replaySavedContact = Effect.fn("replaySavedContact")(function* (
   );
 });
 
+interface ResolvedContact {
+  readonly id: ContactId;
+  readonly legacyId?: ContactId | undefined;
+}
+
 const resolveExistingContact = Effect.fn("resolveExistingContact")(function* (
   caller: MemberCaller,
   bundle: ImportBundle,
@@ -187,17 +192,14 @@ const resolveExistingContact = Effect.fn("resolveExistingContact")(function* (
 ) {
   const candidate = yield* findContact(caller, contact);
   if (candidate === null) return null;
-  if (contact.ico !== null) return candidate.id;
+  if (contact.ico !== null) return { id: candidate.id } satisfies ResolvedContact;
   // Prefer an exact saved alias replay before falling back to legacy IČO heuristics.
   const saved = yield* replaySavedContact(caller, bundle, contact);
   if (saved !== null) {
-    if (candidate.id !== saved.id) {
-      replayed.legacyContacts.set(contact.externalId, {
-        aliasId: saved.id,
-        legacyId: candidate.id,
-      });
-    }
-    return saved.id;
+    return {
+      id: saved.id,
+      legacyId: candidate.id !== saved.id ? candidate.id : undefined,
+    } satisfies ResolvedContact;
   }
   // A previous parser stored foreign registrations as IČO. Require matching
   // identity fields or a linked historical write when no saved alias request exists.
@@ -207,7 +209,7 @@ const resolveExistingContact = Effect.fn("resolveExistingContact")(function* (
     candidate.note === contact.previousRegistration?.note &&
     candidate.dic === contact.dic
   ) {
-    return candidate.id;
+    return { id: candidate.id } satisfies ResolvedContact;
   }
   const linked = yield* hasLinkedRequest(
     caller,
@@ -217,7 +219,7 @@ const resolveExistingContact = Effect.fn("resolveExistingContact")(function* (
     candidate.id,
     replayed,
   );
-  return linked ? candidate.id : null;
+  return linked ? ({ id: candidate.id } satisfies ResolvedContact) : null;
 });
 
 const importContact = Effect.fn("importContact")(function* (
@@ -256,7 +258,7 @@ const importContact = Effect.fn("importContact")(function* (
     ),
   );
   if (saved === null) return null;
-  return saved.id;
+  return { id: saved.id } satisfies ResolvedContact;
 });
 
 const recordDocumentPayments = Effect.fn("recordDocumentPayments")(function* (
@@ -551,10 +553,20 @@ const importContacts = Effect.fn("importContacts")(function* (
   };
   if (include.contacts) {
     for (const contact of bundle.contacts) {
-      replayed.legacyContacts.delete(contact.externalId);
-      const id = yield* importContact(caller, bundle, contact, warnings, include, replayed);
-      if (id === null) rejected.add(contact.externalId);
-      else ids.set(contact.externalId, id);
+      const resolved = yield* importContact(caller, bundle, contact, warnings, include, replayed);
+      if (resolved === null) {
+        rejected.add(contact.externalId);
+        continue;
+      }
+      ids.set(contact.externalId, resolved.id);
+      if (resolved.legacyId !== undefined) {
+        replayed.legacyContacts.set(contact.externalId, {
+          aliasId: resolved.id,
+          legacyId: resolved.legacyId,
+        });
+      } else {
+        replayed.legacyContacts.delete(contact.externalId);
+      }
     }
   }
   return { ids, rejected, replayed };

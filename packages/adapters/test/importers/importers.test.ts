@@ -1600,5 +1600,87 @@ describe("export-only provider importers", () => {
       reason: "idempotency_mismatch",
     });
     expect(expenseOutcome.rows.items).toHaveLength(1);
+
+    const rejectedDuplicate = ok(
+      await runCore(
+        account(),
+        Effect.gen(function* () {
+          const { owner } = yield* onboard(account(), "vat_payer");
+          return yield* asCaller(
+            owner,
+            Effect.gen(function* () {
+              const contacts = yield* Contacts;
+              const documents = yield* Documents;
+              const expenses = yield* Expenses;
+              const original = yield* contacts.save(owner, {
+                name: "Trading Name",
+                ico: "27074358",
+                address: { country: "DE" },
+              });
+              const baseBundle = inspect(invoiceFile, expenseFile("100"));
+              const legacyBundle = {
+                ...baseBundle,
+                contacts: EffectArray.map(baseBundle.contacts, (row) => ({
+                  ...row,
+                  ...row.previousRegistration,
+                })),
+              };
+              yield* executeImportBundle({ caller: owner, bundle: legacyBundle });
+              const docsBefore = yield* documents.list(owner, {});
+              const expsBefore = yield* expenses.list(owner, {});
+              const renamed = yield* contacts.save(owner, {
+                id: original.id,
+                expectedRevision: original.revision,
+                name: "Legal Name",
+              });
+              const contactsOnly = yield* executeImportBundle({
+                caller: owner,
+                bundle: baseBundle,
+                include: { contacts: true, documents: false, expenses: false, payments: false },
+              });
+              yield* contacts.save(owner, {
+                id: original.id,
+                expectedRevision: renamed.revision,
+                name: "Trading Name",
+              });
+
+              const invalidDuplicateBundle = inspect(invoiceFile, expenseFile("100"), {
+                name: "contacts-invalid.xml",
+                content: `<subjects><subject><id>b</id><name>Invalid Czech Duplicate</name>
+                  <country>CZ</country><registration_no>12345678</registration_no></subject></subjects>`,
+              });
+              const retry = yield* executeImportBundle({
+                caller: owner,
+                bundle: invalidDuplicateBundle,
+              });
+              const docsAfter = yield* documents.list(owner, {});
+              const expsAfter = yield* expenses.list(owner, {});
+              return { contactsOnly, retry, docsBefore, docsAfter, expsBefore, expsAfter };
+            }),
+          );
+        }),
+        { registry },
+      ),
+    );
+    const retainedAliasId = rejectedDuplicate.contactsOnly.contactIdMap.get("b");
+    expect(retainedAliasId).toBeDefined();
+    expect(rejectedDuplicate.retry.contactIdMap.get("b")).toBe(retainedAliasId);
+    expect(rejectedDuplicate.retry.documentsImported).toBe(1);
+    expect(rejectedDuplicate.retry.expensesImported).toBe(1);
+    expect(rejectedDuplicate.retry.warnings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          entity: "contact",
+          externalId: "b",
+          code: "import.invalid",
+        }),
+      ]),
+    );
+    expect(EffectArray.map(rejectedDuplicate.docsAfter.items, (row) => row.id)).toEqual(
+      EffectArray.map(rejectedDuplicate.docsBefore.items, (row) => row.id),
+    );
+    expect(EffectArray.map(rejectedDuplicate.expsAfter.items, (row) => row.id)).toEqual(
+      EffectArray.map(rejectedDuplicate.expsBefore.items, (row) => row.id),
+    );
   });
 });
