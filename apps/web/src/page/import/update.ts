@@ -1,5 +1,6 @@
 import type { WorkspaceId } from "@kvitbit/domain";
 import {
+  canDismissImportOutcome,
   correctionPredecessorOf,
   type ImportFile,
   type ImportInspection,
@@ -21,6 +22,7 @@ import {
   copyReferenceCommand,
   dismissPendingImportCommand,
   importRecoveryKey,
+  nextSavedCommand,
   preparedExecuteCommand,
 } from "./recovery";
 import { type CopyFeedback, canReturnToImportPreview, ImportMessage, type Wizard } from "./state";
@@ -274,6 +276,9 @@ const executionOutcomeHandlers = (
         }
       : { model: state },
   RestoredPending: ({
+    after,
+    multiple,
+    rejectedBeforeAdmission,
     dismissed,
     handle,
     provider,
@@ -282,7 +287,12 @@ const executionOutcomeHandlers = (
     delivery,
     statusLookupError,
   }) => {
-    if (state._tag !== "Choose") return { model: state };
+    if (
+      after === undefined
+        ? state._tag !== "Choose"
+        : state._tag !== "Outcome" || state.handle !== after
+    )
+      return { model: state };
     if (statusLookupError === "forbidden") return { model: forbiddenOutcome() };
     return {
       model: {
@@ -295,6 +305,8 @@ const executionOutcomeHandlers = (
         statusLookupError,
         fallbackReason: null,
         recovered: true,
+        multiple: multiple ?? false,
+        rejectedBeforeAdmission: rejectedBeforeAdmission ?? false,
         dismissed: dismissed ?? [],
         checking: false,
         copyFeedback: "idle",
@@ -319,6 +331,7 @@ const statusOutcomeHandlers = (
   | "StartCorrection"
   | "CopyReference"
   | "CopiedReference"
+  | "NextPending"
   | "DismissOutcome"
   | "Restart"
 > => ({
@@ -362,8 +375,29 @@ const statusOutcomeHandlers = (
   CopiedReference: ({ copied }) => ({
     model: applyCopyFeedback(state, copied ? "copied" : "failed"),
   }),
+  NextPending: () => {
+    const storageKey = importRecoveryKey({ ctx, workspaceId });
+    if (
+      state._tag !== "Outcome" ||
+      state.multiple !== true ||
+      state.handle === null ||
+      storageKey === null
+    )
+      return { model: state };
+    return {
+      model: state,
+      commands: [
+        nextSavedCommand({
+          workspaceId,
+          storageKey,
+          after: state.handle,
+          dismissed: state.dismissed ?? [],
+        }),
+      ],
+    };
+  },
   DismissOutcome: () =>
-    state._tag === "Outcome"
+    state._tag === "Outcome" && canDismissImportOutcome(state)
       ? {
           model: { _tag: "Choose" },
           commands: [

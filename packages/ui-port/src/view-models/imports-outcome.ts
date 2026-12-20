@@ -31,7 +31,7 @@ export const PendingImportRecord = Schema.Struct({
   handle: Schema.String,
   provider: ImportProviderIdSchema,
   include: ImportIncludeSchema,
-  phase: Schema.Literals(["prepared", "submitted"]),
+  phase: Schema.Literals(["prepared", "submitted", "rejected"]),
   updatedAt: Schema.String,
   reference: Schema.optionalKey(Schema.String),
   attemptId: Schema.optionalKey(Schema.String),
@@ -141,6 +141,29 @@ export const isConfirmedImportRejection = ({
 }): boolean =>
   delivery === "response_received" && (reason === "payload_too_large" || reason === "rate_limited");
 
+export const canDismissImportOutcome = (outcome: {
+  readonly status: ImportStatusView | null;
+  readonly statusLookupError: ImportStatusLookupError | null;
+  readonly rejectedBeforeAdmission?: boolean;
+}): boolean => {
+  if (outcome.statusLookupError === "forbidden") return true;
+  const { status } = outcome;
+  if (
+    outcome.statusLookupError !== null ||
+    status === null ||
+    status.unknown !== 0 ||
+    status.action === "reconcile"
+  )
+    return false;
+  return (
+    status.state === "completed" ||
+    status.state === "stopped" ||
+    (status.state === "prepared" &&
+      status.committed === 0 &&
+      outcome.rejectedBeforeAdmission === true)
+  );
+};
+
 export interface ImportOutcomeCountItem {
   readonly key: keyof ImportOutcomeCopy["counts"];
   readonly label: string;
@@ -150,6 +173,7 @@ export interface ImportOutcomeCountItem {
 
 interface ImportOutcomeInput {
   readonly canReturnToPreview?: boolean;
+  readonly canDismiss?: boolean;
   readonly status: ImportStatusView | null;
   readonly handle: string | null;
   readonly requestId: string | null;
@@ -237,7 +261,8 @@ const outcomeActionText = (input: ImportOutcomeInput, copy: ImportOutcomeCopy): 
   const { status, handle } = input;
   if (status === null) return handle === null ? copy.preAdmissionSafe : copy.actions.reconcile;
   if (status.state === "prepared" && status.committed === 0 && status.unknown === 0) {
-    return input.canReturnToPreview === true ? copy.preparedNotStarted : copy.actions.wait;
+    if (input.canReturnToPreview === true) return copy.preparedNotStarted;
+    return input.canDismiss === true ? copy.preAdmissionSafe : copy.actions.wait;
   }
   return copy.actions[status.action];
 };

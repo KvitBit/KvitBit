@@ -17,6 +17,7 @@ import {
   type ImportStatusLookupError,
   type ImportStatusView,
   importFailureReasonCode,
+  isConfirmedImportRejection,
   isImportConfirmedComplete,
   type PendingImportRecord,
   pendingImportStorageKey,
@@ -276,11 +277,13 @@ const updatePendingOwned = Effect.fn("imports.updatePendingOwned")(function* ({
   slot,
   handle,
   updatedAt,
+  rejected = false,
 }: {
   readonly storage: KeyValueStorage;
   readonly slot: string | null;
   readonly handle: string;
   readonly updatedAt: string;
+  readonly rejected?: boolean;
 }) {
   if (slot === null) return;
   const existing = yield* readPendingImport({ storage, slot });
@@ -292,7 +295,7 @@ const updatePendingOwned = Effect.fn("imports.updatePendingOwned")(function* ({
       handle: existing.handle,
       provider: existing.provider,
       include: existing.include,
-      phase: "submitted",
+      phase: rejected || existing.phase === "rejected" ? "rejected" : "submitted",
       updatedAt,
     }),
   });
@@ -404,7 +407,13 @@ const handleNativeExecuteFailure = Effect.fn("imports.handleNativeExecuteFailure
   const requestId = describeError(error).requestId;
   const fallbackReason = importFailureReasonCode(error);
   const submittedAt = yield* currentIso;
-  yield* updatePendingOwned({ storage, slot, handle, updatedAt: submittedAt });
+  yield* updatePendingOwned({
+    storage,
+    slot,
+    handle,
+    updatedAt: submittedAt,
+    rejected: isConfirmedImportRejection({ delivery, fallbackReason }),
+  });
 
   const checked = yield* Effect.promise(() =>
     api.run((client) =>

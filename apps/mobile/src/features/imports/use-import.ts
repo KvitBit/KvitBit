@@ -1,6 +1,7 @@
 import type { Locale, WorkspaceId } from "@kvitbit/domain/contract";
 import { type DeliveryObservation, inWorkspace } from "@kvitbit/ui-port/api";
 import {
+  canDismissImportOutcome,
   classifyImportStatusError,
   correctionPredecessorOf,
   type ImportFile,
@@ -242,12 +243,13 @@ function buildWizardTransitions(params: {
       setters.setStep({ tag: "upload", provider });
       if (handle !== null) clearSlot(handle);
     },
-    dismissOutcome: (handle: string | null) => {
+    dismissOutcome: (outcome: OutcomeStep) => {
+      if (!canDismissImportOutcome(outcome)) return;
       resetTransient();
       setters.setFiles([]);
       setters.setPredecessor(null);
       setters.setStep({ tag: "choose" });
-      clearSlot(handle);
+      clearSlot(outcome.handle);
     },
     restart: () => {
       resetTransient();
@@ -458,6 +460,7 @@ const restorePendingImport = Effect.fn("imports.restorePendingImport")(function*
     applyRestoredOutcome(isCurrentScope, setStep, {
       tag: "outcome",
       handle: pending.handle,
+      rejectedBeforeAdmission: pending.phase === "rejected",
       provider: pending.provider,
       status: checked.value,
       requestId: null,
@@ -480,6 +483,7 @@ const restorePendingImport = Effect.fn("imports.restorePendingImport")(function*
   applyRestoredOutcome(isCurrentScope, setStep, {
     tag: "outcome",
     handle: pending.handle,
+    rejectedBeforeAdmission: pending.phase === "rejected",
     provider: pending.provider,
     status: null,
     requestId: null,

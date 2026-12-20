@@ -105,7 +105,7 @@ export interface MobileOutcomeProps {
   readonly onReturnToPreview: () => void;
   readonly onStartCorrection: () => void;
   readonly onShareWarnings: () => void;
-  readonly onDismiss: () => void;
+  readonly onDismiss: (() => void) | null;
 }
 
 export function ImportOutcome(props: MobileOutcomeProps) {
@@ -115,6 +115,7 @@ export function ImportOutcome(props: MobileOutcomeProps) {
   const outcomeCopy = importOutcomeCopy(locale);
   const view = describeImportOutcome(
     {
+      canDismiss: props.onDismiss !== null,
       canReturnToPreview: props.canReturnToPreview,
       status: props.status,
       handle: props.handle,
@@ -247,11 +248,13 @@ export function ImportOutcome(props: MobileOutcomeProps) {
           onPress={props.onReturnToPreview}
         />
       )}
-      <Button
-        kind="text"
-        label={props.dismissLabel ?? outcomeCopy.dismiss}
-        onPress={props.onDismiss}
-      />
+      {props.onDismiss !== null && (
+        <Button
+          kind="text"
+          label={props.dismissLabel ?? outcomeCopy.dismiss}
+          onPress={props.onDismiss}
+        />
+      )}
     </View>
   );
 }

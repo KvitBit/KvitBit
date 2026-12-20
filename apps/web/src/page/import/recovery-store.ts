@@ -209,9 +209,7 @@ export const updateOpaquePending = ({
       for (const key of slotKeys(storageKey)) {
         const existing = yield* readSlot(store, key);
         if (existing === null || existing.handle !== handle) continue;
-        const encoded = encodePendingImport(
-          toOpaquePending({ ...existing, phase: "submitted", updatedAt }),
-        );
+        const encoded = encodePendingImport(toOpaquePending({ ...existing, updatedAt }));
         if (Option.isSome(encoded)) {
           yield* store.keyValue.set("local", key, encoded.value).pipe(Effect.ignore);
         }

@@ -50,6 +50,7 @@ export const Wizard = Schema.Union([
   }),
   Schema.TaggedStruct("Outcome", {
     rejectedBeforeAdmission: Schema.optionalKey(Schema.Boolean),
+    multiple: Schema.optionalKey(Schema.Boolean),
     dismissed: Schema.String.pipe(Schema.Array, Schema.optionalKey),
     handle: Schema.NullOr(Schema.String),
     provider: Schema.NullOr(ImportProviderIdSchema),
@@ -100,6 +101,9 @@ export const ImportMessage = UiSchema.TaggedEnum({
   },
   ExecuteFailed: { failure: Failure },
   RestoredPending: {
+    after: Schema.optional(Schema.String),
+    rejectedBeforeAdmission: Schema.optionalKey(Schema.Boolean),
+    multiple: Schema.optionalKey(Schema.Boolean),
     dismissed: Schema.String.pipe(Schema.Array, Schema.optionalKey),
     handle: Schema.NullOr(Schema.String),
     provider: Schema.NullOr(ImportProviderIdSchema),
@@ -120,6 +124,7 @@ export const ImportMessage = UiSchema.TaggedEnum({
   StartCorrection: {},
   CopyReference: { reference: Schema.String },
   CopiedReference: { copied: Schema.Boolean },
+  NextPending: {},
   DismissOutcome: {},
   Restart: {},
 });

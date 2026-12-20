@@ -6,9 +6,12 @@ import {
   type ImportProvider,
   type ImportSelection,
   importFailureReasonCode,
+  isConfirmedImportRejection,
   isImportConfirmedComplete,
+  type PendingImportRecord,
   pendingImportStorageKey,
 } from "@kvitbit/ui-port/view-models";
+import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -151,19 +154,56 @@ const forbiddenRestoredPending = () =>
     statusLookupError: "forbidden",
   });
 
+export const nextSavedCommand = (input: {
+  workspaceId: WorkspaceId;
+  storageKey: string;
+  after: string;
+  dismissed: readonly string[];
+}) =>
+  apiCommand(
+    ImportMessage,
+    "Import.NextPending",
+    LocalStore.pipe(
+      Effect.flatMap((store) =>
+        restoreNextPending(
+          store,
+          input.workspaceId,
+          input.storageKey,
+          input.dismissed,
+          input.after,
+        ),
+      ),
+    ),
+  );
+
+const recoveryOrder = (
+  candidates: readonly PendingImportRecord[],
+  dismissed: readonly string[],
+  after: string | undefined,
+) => {
+  // A read-only session can advance even when storage cleanup could not acquire a lock.
+  const skipped = new Set(dismissed);
+  const remaining = Arr.filter(candidates, (entry) => !skipped.has(entry.handle));
+  const pivot = Arr.findFirstIndex(remaining, (entry) => entry.handle === after);
+  return pivot._tag === "Some" ? Arr.rotate(remaining, -(pivot.value + 1)) : remaining;
+};
+
 const restoreNextPending = Effect.fn("Import.restoreNextPending")(function* (
   store: LocalStoreService,
   workspaceId: WorkspaceId,
   storageKey: string,
   dismissed: readonly string[] = [],
+  after?: string,
 ) {
   const candidates = yield* readAllPending({ store, storageKey });
-  if (candidates.length === 0) return ImportMessage.NoPending();
   let sawDenied = false;
-  // A read-only session can advance even when storage cleanup could not acquire a lock.
-  const skipped = new Set(dismissed);
-  for (const pending of candidates) {
-    if (skipped.has(pending.handle)) continue;
+  const ordered = recoveryOrder(candidates, dismissed, after);
+  for (const pending of ordered) {
+    const cursor = {
+      multiple: ordered.length > 1,
+      rejectedBeforeAdmission: pending.phase === "rejected",
+      after,
+    };
     const checked = yield* callOnline(store, (client) =>
       client.imports.status({
         params: { workspaceId },
@@ -173,6 +213,7 @@ const restoreNextPending = Effect.fn("Import.restoreNextPending")(function* (
     if (checked._tag === "Ok") {
       yield* updatePendingAfterStatus(store, storageKey, pending.handle, checked.value);
       return ImportMessage.RestoredPending({
+        ...cursor,
         dismissed,
         handle: pending.handle,
         provider: pending.provider,
@@ -193,6 +234,7 @@ const restoreNextPending = Effect.fn("Import.restoreNextPending")(function* (
       yield* upsertOpaquePending({ store, storageKey, record: pending });
     }
     return ImportMessage.RestoredPending({
+      ...cursor,
       dismissed,
       handle: pending.handle,
       provider: pending.provider,
@@ -334,7 +376,7 @@ const handleExecuteFailure = Effect.fn("Import.handleExecuteFailure")(function* 
       handle,
       provider,
       include,
-      phase: "submitted",
+      phase: isConfirmedImportRejection({ delivery, fallbackReason }) ? "rejected" : "submitted",
       updatedAt,
       delivery,
     },

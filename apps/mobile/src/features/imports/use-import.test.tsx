@@ -1852,5 +1852,18 @@ test.each([413, 503])(
     const text = root.container().textContent ?? "";
     expect(Str.includes(outcome.backToPreview)(text)).toBe(code === 413);
     expect(Str.includes(outcome.preparedNotStarted)(text)).toBe(code === 413);
+    expect(Str.includes(outcome.dismiss)(text)).toBe(code === 413);
+    await root.render(null);
+    await root.render(
+      <MobileImportHost storage={mem.storage}>
+        <ImportWizard />
+      </MobileImportHost>,
+    );
+    await waitForRender({
+      check: () => Str.includes(outcome.recoveredNotice)(root.container().textContent ?? ""),
+      attempts: 200,
+      label: "recovered prepared attempt",
+    });
+    expect(Str.includes(outcome.dismiss)(root.container().textContent ?? "")).toBe(code === 413);
   },
 );

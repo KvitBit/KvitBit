@@ -37,6 +37,7 @@ export interface ImportOutcomeCopy {
   readonly startCorrection: string;
   readonly correctionNotice: string;
   readonly backToPreview: string;
+  readonly nextSaved: string;
   readonly dismiss: string;
   readonly counts: {
     readonly selected: string;
@@ -165,6 +166,7 @@ const en: ImportOutcomeCopy = {
   correctionNotice:
     "This submission will be linked as a correction to your previous import attempt.",
   backToPreview: "Back to preview",
+  nextSaved: "Next saved import",
   dismiss: "Start a new import",
   counts: {
     selected: "Selected",
@@ -292,6 +294,7 @@ const cs: ImportOutcomeCopy = {
   startCorrection: "Importovat opravené soubory",
   correctionNotice: "Tento import bude navázán jako oprava předchozího pokusu o import.",
   backToPreview: "Zpět na náhled",
+  nextSaved: "Další uložený import",
   dismiss: "Začít nový import",
   counts: {
     selected: "Vybráno",
@@ -392,6 +395,7 @@ const pl: ImportOutcomeCopy = {
   startCorrection: "Importuj poprawione pliki",
   correctionNotice: "To przesłanie zostanie powiązane jako poprawka poprzedniej próby importu.",
   backToPreview: "Wróć do podglądu",
+  nextSaved: "Następny zapisany import",
   dismiss: "Rozpocznij nowy import",
 };
 
@@ -479,6 +483,7 @@ const sk: ImportOutcomeCopy = {
   startCorrection: "Importovať opravené súbory",
   correctionNotice: "Tento import bude prepojený ako oprava predchádzajúceho pokusu o import.",
   backToPreview: "Späť na náhľad",
+  nextSaved: "Ďalší uložený import",
   dismiss: "Začať nový import",
 };
 
@@ -565,6 +570,7 @@ const uk: ImportOutcomeCopy = {
   startCorrection: "Імпортувати виправлені файли",
   correctionNotice: "Це подання буде пов’язано як виправлення попередньої спроби імпорту.",
   backToPreview: "Назад до перегляду",
+  nextSaved: "Наступний збережений імпорт",
   dismiss: "Почати новий імпорт",
 };
 
@@ -652,6 +658,7 @@ const vi: ImportOutcomeCopy = {
   startCorrection: "Nhập các tệp đã sửa",
   correctionNotice: "Lần gửi này sẽ được liên kết như bản sửa lỗi của lần nhập trước.",
   backToPreview: "Quay lại bản xem trước",
+  nextSaved: "Lần nhập đã lưu tiếp theo",
   dismiss: "Bắt đầu nhập mới",
 };
 

@@ -1,4 +1,5 @@
 import {
+  canDismissImportOutcome,
   canImportData,
   type ImportResult,
   type ImportSelection,
@@ -106,7 +107,7 @@ function OutcomeStepView({
       onReturnToPreview={() => wizard.returnToPreview(step)}
       onStartCorrection={onStartCorrection}
       onShareWarnings={() => wizard.shareWarnings(step.warnings)}
-      onDismiss={() => wizard.dismissOutcome(step.handle)}
+      onDismiss={canDismissImportOutcome(step) ? () => wizard.dismissOutcome(step) : null}
     />
   );
 }

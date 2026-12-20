@@ -77,6 +77,7 @@ export type {
   ImportWarning,
 } from "./imports";
 export {
+  canDismissImportOutcome,
   canImportData,
   classifyImportStatusError,
   correctionPredecessorOf,

@@ -1448,6 +1448,10 @@ describe("import preparation, delivery observations, and restart recovery (R4/R6
       const restored1 = await runInTab(restorePendingImportCommand({ ctx, workspaceId }), tabA);
       const outcome1 = step(choose, restored1);
       expect((await renderWizard(outcome1.model, "en")).html).toContain("req-for-race-handle-1");
+      const advance = step(outcome1.model, ImportMessage.NextPending());
+      const other = step(advance.model, await runInTab(advance.commands?.[0], tabA));
+      expect(other.model).toMatchObject({ handle: "race-handle-2" });
+      expect(kv.store.size).toBe(2);
 
       const dismissed1 = step(outcome1.model, ImportMessage.DismissOutcome());
       const restored2 = await runInTab(dismissed1.commands?.[0], tabA);
@@ -1685,7 +1689,8 @@ test("dismissal advances between saved outcomes with browser locks unavailable",
       ).model,
     ).toEqual(active.model);
     const last = step(next.model, ImportMessage.DismissOutcome());
-    expect(await run(last.commands?.[0])).toMatchObject({ _tag: "NoPending" });
+    expect(last.model).toBe(next.model);
+    expect(last.commands).toBeUndefined();
     expect({
       handle: next.model._tag === "Outcome" ? next.model.handle : null,
       lookup,
@@ -1765,6 +1770,12 @@ test("a recheck retains a confirmed rejection when status recovers", async () =>
       page: back.model._tag,
       include: back.model._tag === "Preview" ? back.model.include : undefined,
     }).toEqual({ guidance: true, button: true, page: "Preview", include: preview.include });
+    const restart = step(
+      choose,
+      await runCmd(restorePendingImportCommand({ ctx, workspaceId }), kv.keyValue),
+    );
+    expect((await renderWizard(restart.model)).html).toContain("Start a new import");
+    expect(step(restart.model, ImportMessage.DismissOutcome()).model._tag).toBe("Choose");
   } finally {
     wire.mockRestore();
   }
@@ -1817,9 +1828,16 @@ test.each([503, 504])("an uncertain %i response cannot reopen execution", async 
     });
     const html = (await renderWizard(outcome.model)).html;
     expect(html).not.toContain("or return to preview");
+    expect(html).not.toContain("Start a new import");
+    const dismiss = step(outcome.model, ImportMessage.DismissOutcome());
+    expect(dismiss.model).toBe(outcome.model);
+    expect(dismiss.commands).toBeUndefined();
     const back = step(outcome.model, ImportMessage.ReturnToPreview());
     if (back.commands?.[0] !== undefined) await runCmd(back.commands[0], kv.keyValue);
     const onRestart = await runCmd(restorePendingImportCommand({ ctx, workspaceId }), kv.keyValue);
+    const restored = step(choose, onRestart);
+    expect(step(restored.model, ImportMessage.DismissOutcome()).model).toBe(restored.model);
+    expect((await renderWizard(restored.model)).html).not.toContain("Start a new import");
     expect({
       recoveryAfterRestart: onRestart._tag,
       button: Str.includes(">Back to preview<")(html),

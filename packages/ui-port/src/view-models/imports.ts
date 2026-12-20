@@ -58,6 +58,7 @@ export type {
   ImportStatusView,
 } from "./imports-outcome";
 export {
+  canDismissImportOutcome,
   classifyImportStatusError,
   correctionPredecessorOf,
   decodePendingImport,

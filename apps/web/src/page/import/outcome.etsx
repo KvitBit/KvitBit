@@ -1,5 +1,6 @@
 import type { Action } from "@kvitbit/effect-ui-jsx/runtime";
 import {
+  canDismissImportOutcome,
   correctionPredecessorOf,
   describeImportOutcome,
   type ImportOutcomeCountItem,
@@ -205,6 +206,7 @@ export const viewOutcome = ({
   const outcomeCopy = importOutcomeCopy(ctx.locale);
   const view = describeImportOutcome(
     {
+      canDismiss: canDismissImportOutcome(state),
       canReturnToPreview: canReturnToImportPreview(state),
       status: state.status,
       handle: state.handle,
@@ -269,7 +271,12 @@ export const viewOutcome = ({
             onClick={send(ImportMessage.ReturnToPreview())}
           />
         )}
-        <Button label={outcomeCopy.dismiss} onClick={send(ImportMessage.DismissOutcome())} />
+        {state.multiple === true && (
+          <Button label={outcomeCopy.nextSaved} onClick={send(ImportMessage.NextPending())} />
+        )}
+        {canDismissImportOutcome(state) && (
+          <Button label={outcomeCopy.dismiss} onClick={send(ImportMessage.DismissOutcome())} />
+        )}
         {showInvoices && (
           <LinkButton
             label={copy.invoices}
