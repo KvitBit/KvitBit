@@ -15,6 +15,7 @@ CREATE TABLE "import_attempts" (
 	"lease" timestamp with time zone,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"report" jsonb,
 	"failure" jsonb,
 	CONSTRAINT "import_attempts_workspace_id_id_unique" UNIQUE("workspace_id","id")
 );
@@ -57,12 +58,13 @@ BEGIN
     'parserRejections', a.parser_rejections, 'provider', a.provider, 'channel', a.channel, 'updatedAt', a.updated_at,
     'state', CASE WHEN a.state = 'running' AND a.lease <= clock_timestamp()
       THEN 'unresolved' ELSE a.state END,
+    'phase', a.failure->>'phase', 'retryAfterSeconds', a.failure->'retryAfterSeconds',
     'failureClass', a.failure->>'failureClass', 'reason', a.failure->>'reason',
     'steps', (SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
       'ordinal', e.event->'ordinal', 'kind', e.event->'kind',
       'operation', e.event->'operation', 'effect', e.event->'effect',
       'disposition', e.event->'disposition', 'reason', e.event->'reason',
-      'mutation', e.event ? 'key', 'proved', w.sequence IS NOT NULL, 'at', e.created_at
+      'generated', e.event->'generated', 'mutation', e.event ? 'key', 'proved', w.sequence IS NOT NULL, 'at', e.created_at
     )) ORDER BY e.sequence)
     FROM public.import_events e LEFT JOIN public.import_effects w
       ON (w.workspace_id,w.attempt,w.sequence)=(e.workspace_id,e.attempt,e.sequence)

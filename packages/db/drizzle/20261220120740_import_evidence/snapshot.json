@@ -490,6 +490,22 @@
       "row": {
         "schema": "public",
         "table": "import_attempts",
+        "name": "report",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "import_attempts",
         "name": "failure",
         "type": "jsonb",
         "typeSchema": null,

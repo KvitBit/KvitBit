@@ -41,11 +41,23 @@ const ImportPrepareInput = Schema.Struct({
   provider: ImportProviderIdSchema,
   files: Schema.NonEmptyArray(ImportFilePayload),
   include: Schema.optionalKey(ImportIncludeSchema),
+  predecessor: Schema.optionalKey(Schema.String),
 });
 
 const ImportExecuteInput = Schema.Struct({
   ...ImportPrepareInput.fields,
   handle: Schema.optionalKey(Schema.String),
+});
+
+const ImportWarningSchema = Schema.Struct({
+  entity: Schema.Literals(["contact", "document", "expense", "payment", "file"]),
+  externalId: Schema.String,
+  documentNumber: Schema.optional(Schema.String),
+  contactName: Schema.optional(Schema.String),
+  date: Schema.optional(Schema.String),
+  total: Schema.optional(Schema.String),
+  code: Schema.String,
+  message: Schema.String,
 });
 
 const Counts = Schema.Struct({
@@ -59,6 +71,8 @@ const Counts = Schema.Struct({
 });
 export const ImportStatus = Schema.Struct({
   ...Counts.fields,
+  warnings: ImportWarningSchema.pipe(Schema.Array, Schema.optionalKey),
+  phase: Schema.optionalKey(Schema.Literals(["finalization"])),
   parserRejections: Schema.optionalKey(Schema.Int),
   state: Schema.Literals(["prepared", "running", "completed", "stopped", "unresolved"]),
   reference: Schema.String,
@@ -105,17 +119,6 @@ const LossyFormatWarningSchema = Schema.Struct({
   summary: Schema.String,
   missing: Schema.Array(Schema.String),
   recommendation: Schema.String,
-});
-
-const ImportWarningSchema = Schema.Struct({
-  entity: Schema.Literals(["contact", "document", "expense", "payment", "file"]),
-  externalId: Schema.String,
-  documentNumber: Schema.optional(Schema.String),
-  contactName: Schema.optional(Schema.String),
-  date: Schema.optional(Schema.String),
-  total: Schema.optional(Schema.String),
-  code: Schema.String,
-  message: Schema.String,
 });
 
 const ImportPreviewSchema = Schema.Struct({

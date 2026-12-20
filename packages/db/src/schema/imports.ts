@@ -33,6 +33,7 @@ export const importAttempts = pgTable(
     lease: instant("lease"),
     createdAt: createdAt(),
     updatedAt: createdAt("updated_at"),
+    report: jsonb("report"),
     failure: jsonb("failure"),
   },
   (t) => [
