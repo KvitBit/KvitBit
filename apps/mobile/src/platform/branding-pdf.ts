@@ -7,16 +7,21 @@ import type { ApiRunner } from "../runtime/api-runtime";
 import { fromMobilePromise } from "../runtime/request-intent";
 import { streamFetch } from "./stream-fetch";
 
-export const requestBrandingPdf = (
-  api: ApiRunner,
-  workspaceId: WorkspaceId,
-  locale: Locale,
-  branding: {
+export const requestBrandingPdf = ({
+  api,
+  workspaceId,
+  locale,
+  branding,
+}: {
+  readonly api: ApiRunner;
+  readonly workspaceId: WorkspaceId;
+  readonly locale: Locale;
+  readonly branding: {
     readonly pdfTemplate: PdfTemplate;
     readonly accentColor: string;
     readonly footerText: string | null;
-  },
-) =>
+  };
+}) =>
   fromMobilePromise(() =>
     api.run((client) =>
       client.branding

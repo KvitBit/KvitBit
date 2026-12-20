@@ -127,10 +127,15 @@ export function BrandingPdfPreview({
     const delay = previousFooter.current === footerText ? 0 : 350;
     previousFooter.current = footerText;
     return runFeatureCallback({
-      effect: requestBrandingPdf(api, workspaceId, locale, {
-        pdfTemplate,
-        accentColor,
-        footerText,
+      effect: requestBrandingPdf({
+        api,
+        workspaceId,
+        locale,
+        branding: {
+          pdfTemplate,
+          accentColor,
+          footerText,
+        },
       }).pipe(
         Effect.delay(delay),
         Effect.orElseSucceed(() => ({ _tag: "Err" as const, error: UiError.unexpected() })),
