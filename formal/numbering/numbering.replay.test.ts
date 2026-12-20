@@ -608,13 +608,14 @@ test("an import rolls back allocation on collision and retains both numbers on s
       expect(denied).toMatchObject({ _tag: "Forbidden", action: "document.overrideNumber" });
       const issued = yield* documents.issue(OWNER, from);
       expect(issued.number).toBe("2026-0003");
+      expect(issued.revision).toBe(2);
       for (const importNumber of ["2026-0001", "2026-0003"]) {
         const conflict = yield* Effect.flip(documents.issue(OWNER, { ...from, importNumber }));
         expect(conflict).toMatchObject({ _tag: "Conflict", reason: "duplicate" });
       }
       const next = yield* documents.issue(OWNER, { ...from, importNumber: "2026-0002" });
       expect(next.number).toBe("2026-0002");
-      expect(next.revision).toBe(2);
+      expect(next.revision).toBe(1);
       const skipped = yield* documents.issue(OWNER, { input: input("2026") });
       expect(skipped.number).toBe("2026-0004");
     }).pipe(Effect.provide(World)),
