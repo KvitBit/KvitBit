@@ -161,6 +161,8 @@ reports.startExport | POST | write | server — Exports and exchange rates use a
 reports.getExport | GET | read | server — Exports and exchange rates use authoritative financial data
 reports.exportFile | GET | download | server — Exports and exchange rates use authoritative financial data
 imports.inspect | POST | read | server — The server previews the uploaded bundle against existing records without committing it
+imports.prepare | POST | write | server — Reserving an import recovery handle creates workspace-scoped server evidence
+imports.status | POST | read | server — Reading import evidence checks current authorization and committed state
 imports.execute | POST | write | server — Bulk import checks existing records and commits as a batch
 addressBooks.list | GET | read | server — Exact workspace snapshot on connection loss, invalidated by the change feed
 addressBooks.get | GET | read | server — Exact workspace snapshot on connection loss, invalidated by the change feed

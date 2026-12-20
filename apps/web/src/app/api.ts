@@ -61,6 +61,7 @@ export const Failure = Schema.Struct({
   staleRevision: Schema.Boolean,
   freshBotProof: Schema.Boolean,
   requestId: Schema.NullOr(Schema.String),
+  delivery: Schema.optionalKey(Api.DeliveryObservationSchema),
 });
 export type Failure = typeof Failure.Type;
 
@@ -78,6 +79,7 @@ export const failureOf = (error: Api.UiError): Failure => {
     staleRevision: v.staleRevision,
     freshBotProof: v.freshBotProof,
     requestId: v.requestId,
+    delivery: Api.deliveryObservationOf(error),
   };
 };
 
@@ -104,6 +106,19 @@ export class StartupConfig extends Context.Service<StartupConfig, ConfigEffect>(
     Layer.effect(this),
   );
 }
+
+export interface RecoveryLockService {
+  readonly withLock: <A>(
+    name: string,
+    effect: Effect.Effect<A>,
+    unavailable: Effect.Effect<A>,
+  ) => Effect.Effect<A>;
+}
+
+/** Optional cross-tab exclusive lock backed by browser Web Locks in `apps/web/src/local`. */
+export class RecoveryLocks extends Context.Service<RecoveryLocks, RecoveryLockService>()(
+  "@kvitbit/web/app/api/RecoveryLocks",
+) {}
 
 /** Browser analytics, the landing page and sign-in share the startup config request. */
 export const getPublicConfig = (client: Client) =>

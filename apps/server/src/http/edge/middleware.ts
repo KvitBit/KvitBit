@@ -1,4 +1,5 @@
 import { RATE_LIMITS, RequestCaller } from "@kvitbit/api-contract";
+import { ImportActivity } from "../../imports/coordinator";
 /**
  * The HttpApi middleware of `@kvitbit/api-contract` security.ts (http-mcp-contracts 2.3):
  * Authentication, EdgeGuard, SessionOnly, WorkspaceMember and ShareLinkVisitor. SchemaErrors
@@ -280,8 +281,12 @@ const EdgeGuardLive = Layer.effect(
 
         yield* checkWriteOrigin(request, principal, config.trustedOrigins);
         yield* checkRateLimits(limiter, principal, endpointKey);
-        const response = yield* withBodyLimit(handler, request, endpointKey);
+        const activity = { committed: false };
+        const response = yield* withBodyLimit(handler, request, endpointKey).pipe(
+          Effect.provideService(ImportActivity, activity),
+        );
         yield* captureOperation(endpointKey, principal, response.status).pipe(
+          Effect.provideService(ImportActivity, activity),
           Effect.provideService(Analytics, analytics),
         );
         return response;

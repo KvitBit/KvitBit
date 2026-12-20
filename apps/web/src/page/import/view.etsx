@@ -1,10 +1,11 @@
 import type { Action } from "@kvitbit/effect-ui-jsx/runtime";
 import {
+  correctionPredecessorOf,
+  describeImportOutcome,
   importCopy,
   importGuide,
+  importOutcomeCopy,
   importProviders,
-  importReport,
-  isSkippedImportItem,
 } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
@@ -25,6 +26,15 @@ import {
 } from "../../ui/kit.etsx";
 import { buttonVariants, cn } from "../../ui/styles";
 import { canOpenImport } from "./access";
+import {
+  CopyableReference,
+  diagnosticDetails,
+  OutcomeGuidance,
+  outcomeCountsList,
+  viewOutcome,
+  warningsDownload,
+  webBadgeTone,
+} from "./outcome.etsx";
 import { viewPreview } from "./preview.etsx";
 import { ImportMessage, type Wizard } from "./state";
 import { hasImportSelection } from "./update";
@@ -176,14 +186,78 @@ const uploadFiles = (
   );
 };
 
-const done = (
-  state: Extract<Wizard, { _tag: "Done" }>,
+type DoneState = Extract<Wizard, { _tag: "Done" }>;
+
+const canonicalDone = (
+  state: DoneState,
+  outcome: NonNullable<DoneState["result"]["outcome"]>,
   ctx: PageContext,
   send: (message: ImportMessage) => Action,
 ): Markup => {
   const copy = importCopy(ctx.locale);
-  const { result } = state;
-  const skipped = Arr.filter(result.warnings, isSkippedImportItem).length;
+  const outcomeCopy = importOutcomeCopy(ctx.locale);
+  const view = describeImportOutcome(
+    {
+      status: outcome,
+      handle: state.handle ?? null,
+      requestId: null,
+      delivery: null,
+      statusLookupError: null,
+      fallbackReason: null,
+      recovered: false,
+    },
+    ctx.locale,
+  );
+  const warnings = outcome.warnings ?? state.result.warnings;
+  const slug = ctx.workspace?.slug;
+  const hasIssues =
+    warnings.length > 0 || outcome.skipped > 0 || outcome.blocked > 0 || outcome.stopped > 0;
+  const canCorrect = hasIssues && correctionPredecessorOf(outcome) !== null;
+  return (
+    <Card>
+      <CardTitle
+        title={view.title}
+        actions={[<Badge label={view.badgeLabel} tone={webBadgeTone(view.badgeTone)} />]}
+      />
+      {outcomeCountsList(view.counts)}
+      {diagnosticDetails({ view, locale: ctx.locale })}
+      <OutcomeGuidance view={view} locale={ctx.locale} />
+      {view.reference !== null && (
+        <CopyableReference
+          reference={view.reference}
+          attemptId={view.attemptId}
+          copyFeedback={state.copyFeedback ?? "idle"}
+          locale={ctx.locale}
+          send={send}
+        />
+      )}
+      {warningsDownload({ warnings, locale: ctx.locale })}
+      <CardActions>
+        {canCorrect && (
+          <Button
+            label={outcomeCopy.startCorrection}
+            onClick={send(ImportMessage.StartCorrection())}
+          />
+        )}
+        <Button label={copy.restart} onClick={send(ImportMessage.Restart())} />
+        {slug !== undefined && (
+          <LinkButton
+            label={copy.invoices}
+            variant="primary"
+            href={href({ _tag: "Documents", ws: slug, query: {} })}
+          />
+        )}
+      </CardActions>
+    </Card>
+  );
+};
+
+const legacyDone = (
+  result: DoneState["result"],
+  ctx: PageContext,
+  send: (message: ImportMessage) => Action,
+): Markup => {
+  const copy = importCopy(ctx.locale);
   const slug = ctx.workspace?.slug;
   const counts = [
     [copy.contacts, result.contactsImported],
@@ -202,27 +276,7 @@ const done = (
           </div>
         ))}
       </dl>
-      {result.warnings.length > 0 && (
-        <div
-          class={cn(
-            "flex flex-wrap items-center justify-between gap-2 rounded-panel border p-3",
-            skipped > 0
-              ? "border-overdue-container bg-overdue-container/40"
-              : "border-outline-variant bg-surface-container-low",
-          )}
-        >
-          <p>
-            {skipped > 0 ? `${copy.skipped(skipped)}. ${copy.addSkippedManually}` : copy.details}
-          </p>
-          <a
-            class={buttonVariants()}
-            href={`data:text/csv;charset=utf-8,${encodeURIComponent(`\uFEFF${importReport(result.warnings, ctx.locale)}`)}`}
-            use={(builder) => builder.attr("download", "kvitbit-import.csv")}
-          >
-            {copy.download}
-          </a>
-        </div>
-      )}
+      {warningsDownload({ warnings: result.warnings, locale: ctx.locale })}
       <CardActions>
         <Button label={copy.restart} onClick={send(ImportMessage.Restart())} />
         {slug !== undefined && (
@@ -236,6 +290,15 @@ const done = (
     </Card>
   );
 };
+
+const done = (
+  state: DoneState,
+  ctx: PageContext,
+  send: (message: ImportMessage) => Action,
+): Markup =>
+  state.result.outcome !== undefined
+    ? canonicalDone(state, state.result.outcome, ctx, send)
+    : legacyDone(state.result, ctx, send);
 
 const tSteps = copyTable({
   cs: {
@@ -278,7 +341,15 @@ const tSteps = copyTable({
 
 const STEP_KEYS = ["stepCurrentApp", "stepExport", "stepPreview", "stepImport"] as const;
 
-const stepOf = { Choose: 0, Upload: 1, Lossy: 1, Preview: 2, Running: 3, Done: 3 } as const;
+const stepOf = {
+  Choose: 0,
+  Upload: 1,
+  Lossy: 1,
+  Preview: 2,
+  Running: 3,
+  Outcome: 3,
+  Done: 3,
+} as const;
 
 const stepper = (state: Wizard, copy: Copy, locale: PageContext["locale"]): Markup => {
   const steps = Arr.map(STEP_KEYS, (key) => tSteps(locale, key));
@@ -335,6 +406,8 @@ const renderStep = (
       return viewPreview({ state, locale: ctx.locale, send });
     case "Running":
       return running(state, copy);
+    case "Outcome":
+      return viewOutcome({ state, ctx, send });
     case "Done":
       return done(state, ctx, send);
   }

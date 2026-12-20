@@ -92,6 +92,7 @@ type Endpoint = Pick<typeof Api.groups.contacts.endpoints.get, "payload" | "succ
 const readPosts = new Set([
   "themes.resolve",
   "imports.inspect",
+  "imports.status",
   "documents.preview",
   "documents.previewSend",
   "documents.previewCorrection",

@@ -3,12 +3,15 @@
  */
 
 import type {
+  ConflictReason,
   ContactId,
   ContactRole,
   CurrencyCode,
   IsoDate,
+  IssueCode,
   Locale,
   PaymentMethod,
+  UnavailableDependency,
   VatTreatment,
 } from "@kvitbit/domain/contract";
 
@@ -208,6 +211,67 @@ export interface ImportExecutionResult {
   readonly expensesImported: number;
   readonly contactIdMap: ReadonlyMap<string, ContactId>;
   readonly warnings: ReadonlyArray<ImportWarning>;
+}
+
+export type ImportItemKind = "contact" | "document" | "expense" | "payment";
+
+type ImportItemDisposition =
+  | "pending"
+  | "in_progress"
+  | "fulfilled"
+  | "skipped"
+  | "blocked"
+  | "stopped";
+
+export type ImportOperation =
+  | "contact.lookup"
+  | "contact.probe"
+  | "contact.save"
+  | "document.issue"
+  | "document.get"
+  | "document.edit"
+  | "document.cancel"
+  | "expense.record"
+  | "payment.record";
+
+type ImportEffect =
+  | "started"
+  | "matched"
+  | "committed"
+  | "replayed"
+  | "noop"
+  | "rejected"
+  | "unknown";
+
+export type ImportBlockReason =
+  | "contact.rejected"
+  | "document.missing_contact"
+  | "document.blocked"
+  | "document.skipped"
+  | "expense.blocked"
+  | "expense.skipped";
+
+export type ImportReason =
+  | ImportBlockReason
+  | IssueCode
+  | `conflict.${ConflictReason}`
+  | `unavailable.${UnavailableDependency}`
+  | "forbidden"
+  | "not_found"
+  | "unknown";
+
+export interface ImportEvent {
+  readonly kind: ImportItemKind;
+  readonly ordinal: number;
+  readonly disposition: ImportItemDisposition;
+  readonly operation?: ImportOperation | undefined;
+  readonly effect?: ImportEffect | undefined;
+  readonly reason?: ImportReason | undefined;
+  readonly retryAfterSeconds?: number | undefined;
+  readonly created?: number | undefined;
+  readonly warning?: ImportWarning | undefined;
+  readonly key?: string | undefined;
+  readonly recordId?: string | undefined;
 }
 
 interface ProviderExportStep {

@@ -1,4 +1,5 @@
 import * as Arr from "effect/Array";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Str from "effect/String";
 
 interface StaticCache {
@@ -24,6 +25,22 @@ const publicCacheControl = /(?:^|,)\s*public\s*(?:,|$)/i;
 const freshnessDirective = /(?:^|,)\s*(?:s-maxage|max-age)\s*=\s*[1-9]\d*\s*(?:,|$)/i;
 const blockedCacheControl = /(?:^|,)\s*(?:private|no-store|no-cache)(?:\s*[,=]|\s*$)/i;
 
+// Strip untrusted client correlation and trace context before forwarding to Cloud Run.
+const untrustedCorrelationHeaders = [
+  "X-Request-Id",
+  "X-Correlation-Id",
+  "X-Cloud-Trace-Context",
+  "traceparent",
+  "tracestate",
+  "baggage",
+  "b3",
+  "X-B3-TraceId",
+  "X-B3-SpanId",
+  "X-B3-ParentSpanId",
+  "X-B3-Sampled",
+  "X-B3-Flags",
+] as const;
+
 const isSharedStaticResponse = (response: Response) => {
   const cacheControl = response.headers.get("Cache-Control") ?? "";
   const vary = Str.toLowerCase(response.headers.get("Vary") ?? "");
@@ -37,19 +54,35 @@ const isSharedStaticResponse = (response: Response) => {
   );
 };
 
+const withTrustedRequestId = (response: Response, requestId: string): Response => {
+  if (response.headers.get("X-Request-Id") === requestId) return response;
+  const headers = new Headers(response.headers);
+  headers.set("X-Request-Id", requestId);
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+};
+
 const forward = (
   request: Request,
   publicUrl: URL,
   origin: URL,
   secret: string,
   clientIp: string,
+  requestId: string,
 ) => {
   origin.pathname = publicUrl.pathname;
   origin.search = publicUrl.search;
   const headers = new Headers(request.headers);
   headers.delete("Host");
   headers.delete("Forwarded");
+  for (const name of untrustedCorrelationHeaders) {
+    headers.delete(name);
+  }
   headers.set("X-Origin-Secret", secret);
+  headers.set("X-Request-Id", requestId);
   headers.set("X-Forwarded-Host", publicUrl.host);
   headers.set("X-Forwarded-Proto", "https");
   headers.set("X-Forwarded-For", clientIp);
@@ -67,36 +100,50 @@ const forward = (
 export default {
   // @effect-diagnostics-next-line asyncFunction:off -- Cloudflare Worker fetch entry point.
   async fetch(request: Request, env: EdgeEnv, ctx: EdgeContext): Promise<Response> {
+    const requestId = SecureRandom.uuidV4Unsafe();
     const url = new URL(request.url);
     if (url.protocol === "http:") {
       url.protocol = "https:";
-      return Response.redirect(url.href, 308);
+      return new Response(null, {
+        status: 308,
+        headers: {
+          Location: url.href,
+          "X-Request-Id": requestId,
+          "Cache-Control": "no-store",
+        },
+      });
     }
 
     const clientIp = request.headers.get("CF-Connecting-IP");
     if (clientIp === null || clientIp === "" || env.KVITBIT_EDGE_ORIGIN_SECRET === "") {
-      return new Response(null, { status: 503 });
+      return new Response(null, {
+        status: 503,
+        headers: {
+          "X-Request-Id": requestId,
+          "Cache-Control": "no-store",
+        },
+      });
     }
 
     const origin = new URL(env.ORIGIN);
     const fetchOrigin = () =>
-      forward(request, url, origin, env.KVITBIT_EDGE_ORIGIN_SECRET, clientIp);
+      forward(request, url, origin, env.KVITBIT_EDGE_ORIGIN_SECRET, clientIp, requestId);
     if (
       env.STATIC_CACHE_ENABLED !== "true" ||
       request.method !== "GET" ||
       request.headers.has("Range") ||
       !Arr.some(staticPaths, (prefix) => Str.startsWith(prefix)(url.pathname))
     ) {
-      return await fetchOrigin();
+      return withTrustedRequestId(await fetchOrigin(), requestId);
     }
 
     const cache = await caches.open("kvitbit-static");
     const cached = await cache.match(url.href);
-    if (cached !== undefined) return cached;
+    if (cached !== undefined) return withTrustedRequestId(cached, requestId);
     const response = await fetchOrigin();
     if (isSharedStaticResponse(response)) {
       ctx.waitUntil(cache.put(url.href, response.clone()));
     }
-    return response;
+    return withTrustedRequestId(response, requestId);
   },
 };

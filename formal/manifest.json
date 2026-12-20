@@ -3778,7 +3778,7 @@
       "skill": "verify-auth-policy",
       "tier": 1,
       "kind": "exhaustive",
-      "syncCommit": "d5f6e8a10",
+      "syncCommit": "6ba796c29",
       "command": "bun test --cwd packages/core ./test/policy/can.property.test.ts ./test/store.test.ts ./test/modules/contacts/contacts.test.ts",
       "coveredFiles": [
         {
@@ -3835,7 +3835,7 @@
         },
         {
           "path": "docs/design/http-mcp-contracts.md",
-          "sha256": "04d8452e82565bb27dd644b36b6bfee47701f76c69c66e243b41563f46a2e4f3"
+          "sha256": "85de678b0fcb478597bc6cf6461b2d7b855eb089a04c91212cb1c8697f9d7764"
         }
       ],
       "guardedSymbols": [
@@ -3851,7 +3851,7 @@
       ],
       "bounds": "60 Actions x 4 roles x (factored 6+6 halves 4x3^6 + 324 cross-half pairs + 36 single-area perturbations + session) = 786,480 calls; raw two-area lists in 2 orders + all-writes = 507,360; 14 non-Member callers; 48 callers x 60 Actions for Workspace scoping; 38 callers x 25 membership changes; wide (KVITBIT_FORMAL_WIDE=1, nightly): 3^12 normalized grants x 4 x 60 = 127,545,840",
       "assumptions": [
-        "oracle from core-ports.md 2.3 rows 272-286 and http-mcp-contracts.md 1468-1497",
+        "oracle from core-ports.md 2.3 rows 272-286 and http-mcp-contracts.md section 6.5 tool scope table",
         "invitation->members and schedule->templates are conventions",
         "R2 covered by store/Contacts example tests only"
       ],
@@ -5085,11 +5085,11 @@
       "coveredFiles": [
         {
           "path": "apps/server/src/mcp/routes.ts",
-          "sha256": "6a69742d5c7aa39bd86b8be5c6597f5df7e822255562cefdb357deb96ebc6e71"
+          "sha256": "de15a2eda8b3890fea5df5d54ac187ea43da8dc0709d013745d8b1c0ac98b23f"
         },
         {
           "path": "apps/server/src/mcp/transport.ts",
-          "sha256": "0aa95cedeaaa29506310fbbc2e98b6796c82df226c8a5f6d0fbd5ea00c478146"
+          "sha256": "e2a825e951a495272dc58eb7b32a3773e354081761e2eb64323f985fc2194e90"
         },
         {
           "path": "apps/server/src/mcp/resources.ts",
@@ -5172,7 +5172,7 @@
         "tla2tools": "1.7.4",
         "java": "17"
       },
-      "syncCommit": "d5f6e8a10"
+      "syncCommit": "bd8705268"
     },
     {
       "id": "mcp-webhooks.webhooks",
@@ -5348,7 +5348,7 @@
         "tla2tools": "1.7.4",
         "java": "17"
       },
-      "syncCommit": "d5f6e8a10"
+      "syncCommit": "bd8705268"
     },
     {
       "id": "mcp-webhooks.replay",
@@ -5360,11 +5360,11 @@
       "coveredFiles": [
         {
           "path": "apps/server/src/mcp/routes.ts",
-          "sha256": "6a69742d5c7aa39bd86b8be5c6597f5df7e822255562cefdb357deb96ebc6e71"
+          "sha256": "de15a2eda8b3890fea5df5d54ac187ea43da8dc0709d013745d8b1c0ac98b23f"
         },
         {
           "path": "apps/server/src/mcp/transport.ts",
-          "sha256": "0aa95cedeaaa29506310fbbc2e98b6796c82df226c8a5f6d0fbd5ea00c478146"
+          "sha256": "e2a825e951a495272dc58eb7b32a3773e354081761e2eb64323f985fc2194e90"
         },
         {
           "path": "apps/server/src/mcp/resources.ts",
@@ -5435,7 +5435,7 @@
       "toolVersions": {
         "bun": "1.4.2"
       },
-      "syncCommit": "d5f6e8a10"
+      "syncCommit": "bd8705268"
     }
   ]
 }

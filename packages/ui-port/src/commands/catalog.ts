@@ -648,7 +648,7 @@ const createCommands: ReadonlyArray<CommandSpec> = [
     requires: "workspace.settings",
     online: true,
     mutates: true,
-    http: ["imports.inspect", "imports.execute"],
+    http: ["imports.inspect", "imports.prepare", "imports.status", "imports.execute"],
   }),
   scoped("report.dataExport", "report", run("default"), {
     requires: "report.export",

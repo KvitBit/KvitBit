@@ -52,6 +52,7 @@ import * as Str from "effect/String";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as WorkflowEngine from "effect/workflow/WorkflowEngine";
 import { loadKvitbitEnv } from "../config-contract";
+import { maintainImports } from "../imports/reconciliation";
 import { AttachmentInventory, AttachmentInventoryLive } from "../wiring/attachmentInventory";
 import { pruneCompletedWorkflow } from "./wakeRetention";
 import {
@@ -410,6 +411,8 @@ const runHousekeeping = Effect.fnUntraced(function* (
     DELETE FROM bank_mail_inbound_logs
     WHERE received_at < ${nowIso}::timestamptz - interval '14 days'
   `;
+
+  yield* maintainImports(sql);
 
   // 2. Expired idempotency request_log rows (> 24h)
   yield* sql`

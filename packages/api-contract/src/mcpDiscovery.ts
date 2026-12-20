@@ -300,6 +300,18 @@ const endpointPolicies: EndpointPolicies = {
     legacyTaxExport: channel("Deprecated GET alias of taxExport for HTTP clients."),
   },
   imports: {
+    prepare: importAreas("read", [
+      "contact.write",
+      "document.issue",
+      "payment.write",
+      "expense.write",
+    ]),
+    status: importAreas("read", [
+      "contact.write",
+      "document.issue",
+      "payment.write",
+      "expense.write",
+    ]),
     inspect: importAreas("read", ["contact.read", "document.read", "payment.read", "expense.read"]),
     execute: importAreas("confirm", [
       "contact.write",

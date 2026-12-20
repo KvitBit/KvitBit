@@ -281,7 +281,7 @@ const en = {
   restart: "Import more files",
   readError: "Couldn’t open the selected files.",
   inspectError: "Couldn’t check the files. Try again.",
-  executeError: "Couldn’t complete the import. Try again.",
+  executeError: "Couldn’t confirm the import. Check the status before trying again.",
 };
 
 export type ImportCopy = typeof en;
@@ -337,7 +337,7 @@ export const importCopies: Localized<ImportCopy> = {
     restart: "Importovat další soubory",
     readError: "Vybrané soubory se nepodařilo otevřít.",
     inspectError: "Soubory se nepodařilo zkontrolovat. Zkuste to znovu.",
-    executeError: "Import se nepodařilo dokončit. Zkuste to znovu.",
+    executeError: "Import se nepodařilo potvrdit. Před dalším pokusem zkontrolujte jeho stav.",
   },
   en,
   pl: {
@@ -390,7 +390,7 @@ export const importCopies: Localized<ImportCopy> = {
     restart: "Importuj kolejne pliki",
     readError: "Nie udało się otworzyć wybranych plików.",
     inspectError: "Nie udało się sprawdzić plików. Spróbuj ponownie.",
-    executeError: "Nie udało się dokończyć importu. Spróbuj ponownie.",
+    executeError: "Nie udało się potwierdzić importu. Przed kolejną próbą sprawdź jego status.",
   },
   sk: {
     title: "Import údajov",
@@ -442,7 +442,7 @@ export const importCopies: Localized<ImportCopy> = {
     restart: "Importovať ďalšie súbory",
     readError: "Vybrané súbory sa nepodarilo otvoriť.",
     inspectError: "Súbory sa nepodarilo skontrolovať. Skúste to znova.",
-    executeError: "Import sa nepodarilo dokončiť. Skúste to znova.",
+    executeError: "Import sa nepodarilo potvrdiť. Pred ďalším pokusom skontrolujte jeho stav.",
   },
   uk: {
     title: "Імпорт даних",
@@ -494,7 +494,7 @@ export const importCopies: Localized<ImportCopy> = {
     restart: "Імпортувати інші файли",
     readError: "Не вдалося відкрити вибрані файли.",
     inspectError: "Не вдалося перевірити файли. Спробуйте ще раз.",
-    executeError: "Не вдалося завершити імпорт. Спробуйте ще раз.",
+    executeError: "Не вдалося підтвердити імпорт. Перевірте його статус перед новою спробою.",
   },
   vi: {
     title: "Nhập dữ liệu",
@@ -546,7 +546,8 @@ export const importCopies: Localized<ImportCopy> = {
     restart: "Nhập thêm tệp",
     readError: "Không thể mở các tệp đã chọn.",
     inspectError: "Không thể kiểm tra tệp. Hãy thử lại.",
-    executeError: "Không thể hoàn tất việc nhập. Hãy thử lại.",
+    executeError:
+      "Không thể xác nhận việc nhập dữ liệu. Hãy kiểm tra trạng thái trước khi thử lại.",
   },
 };
 

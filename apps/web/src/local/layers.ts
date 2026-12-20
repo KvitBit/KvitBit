@@ -18,6 +18,7 @@ import type { KvitbitApi } from "@kvitbit/ui-port/api/transport";
 import {
   ClockLive,
   type KeyValue,
+  LocalCoordination,
   LocalEngine,
   LocalMemory,
   type LocalSession,
@@ -26,12 +27,31 @@ import {
 import * as Effect from "effect/Effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import * as Layer from "effect/Layer";
+import { type RecoveryLockService, RecoveryLocks } from "../app/api";
 
 export type LocalLayer = Layer.Layer<
-  LocalStore | LocalSession,
+  LocalStore | LocalSession | RecoveryLocks,
   never,
   KvitbitApi | HttpClient.HttpClient
 >;
+
+const recoveryLocksLayer = LocalCoordination.pipe(
+  Effect.map(
+    (coordination): RecoveryLockService => ({
+      withLock: (name, effect, unavailable) =>
+        coordination.locksAvailable
+          ? coordination
+              .withLock(name, { wait: true }, effect)
+              .pipe(
+                Effect.flatMap((outcome) =>
+                  outcome._tag === "Acquired" ? Effect.succeed(outcome.value) : unavailable,
+                ),
+              )
+          : unavailable,
+    }),
+  ),
+  Layer.effect(RecoveryLocks),
+);
 
 interface BrowserEnvironment {
   readonly persistence?: IdbEnvironment;
@@ -41,7 +61,7 @@ interface BrowserEnvironment {
 
 /** IndexedDB, Web Locks, BroadcastChannel, Web Storage and the typed client. */
 const live = (environment: BrowserEnvironment = {}): LocalLayer =>
-  LocalEngine.layer.pipe(
+  Layer.merge(LocalEngine.layer, recoveryLocksLayer).pipe(
     Layer.provide(
       Layer.mergeAll(
         persistenceLayer({ namespace: WEB_NAMESPACE, environment: environment.persistence }),
@@ -64,7 +84,7 @@ const memory = (
   LocalMemory.makeOrigin.pipe(
     Effect.flatMap((origin) => LocalMemory.tab(origin, options)),
     Effect.map((ports) =>
-      LocalEngine.layer.pipe(
+      Layer.merge(LocalEngine.layer, recoveryLocksLayer).pipe(
         Layer.provide(
           Layer.mergeAll(
             keyValue === null ? ports : Layer.merge(ports, keyValue),

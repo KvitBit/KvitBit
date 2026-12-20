@@ -37,6 +37,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import { witnessCommit } from "../imports/commit";
 import { projectDocumentFromSql } from "../projections/documents";
 import { decodeStored, encodeJson, parseJson, StoredUuid } from "./codec";
 import { isLockConflict, unavailable } from "./errors";
@@ -280,24 +281,7 @@ const makeCoreStoreSql = Effect.gen(function* () {
     requestLog: { claim: claimLoggedRequest(db), complete: completeLoggedRequest(sql, db) },
     changes: changeLogSql(sql),
     audit: {
-      append: (workspaceId, entry) =>
-        Effect.andThen(
-          requireTransaction("audit.append"),
-          unavailable(
-            sql`insert into audit_entries ${sql.insert({
-              id: entry.id,
-              workspace_id: workspaceId,
-              at: entry.at,
-              ...actorColumns(entry.actor),
-              subject_entity: entry.subject.entity,
-              subject_id: entry.subject.id,
-              subject_revision: entry.revision,
-              action: entry.action,
-              changes: encodeJson(entry.changes),
-              reason: entry.reason,
-            })}`,
-          ),
-        ),
+      append: auditAppend(sql, requireTransaction),
       history: (workspaceId: WorkspaceId, subject) =>
         sql<DbRow>`select id, ${sql.unsafe(col.instant("at"))}, actor_user_id, actor_channel,
                 actor_client_kind, actor_client_id, actor_client_name, actor_system_job, actor_job,
@@ -388,3 +372,29 @@ const changeLogSql = (sql: SqlClient.SqlClient): CoreStoreService["changes"] => 
     return Arr.map(rows, toChangeEntry);
   }),
 });
+
+const auditAppend =
+  (
+    sql: SqlClient.SqlClient,
+    requireTransaction: ReturnType<typeof transactionOperations>["requireTransaction"],
+  ): CoreStoreService["audit"]["append"] =>
+  (workspaceId, entry) =>
+    Effect.andThen(
+      requireTransaction("audit.append").pipe(
+        Effect.andThen(witnessCommit(sql, workspaceId, entry.action)),
+      ),
+      unavailable(
+        sql`insert into audit_entries ${sql.insert({
+          id: entry.id,
+          workspace_id: workspaceId,
+          at: entry.at,
+          ...actorColumns(entry.actor),
+          subject_entity: entry.subject.entity,
+          subject_id: entry.subject.id,
+          subject_revision: entry.revision,
+          action: entry.action,
+          changes: encodeJson(entry.changes),
+          reason: entry.reason,
+        })}`,
+      ),
+    );
